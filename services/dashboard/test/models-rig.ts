@@ -234,7 +234,7 @@ export async function rig(t: { after: (fn: () => unknown) => void }, o: RigOpts 
   const st = await testStore({ edits: Object.keys(renderer).length ? { renderer } : {} });
   t.after(() => st.close());
   const store = st.store;
-  Object.assign(process.env, { COHOST_DATA_DIR: data });
+  Object.assign(process.env, { COHOST_TEST_ENV: "1", COHOST_DATA_DIR: data }); // COHOST_DATA_DIR counts only in the test environment
   const port = await freePort(), lanPort = await freePort();
   const bus = o.bus ?? new DashBus();
   const rec = recordingLog();

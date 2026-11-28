@@ -413,7 +413,7 @@ test("the shipped example configures the capture hook on its own small ollama mo
 });
 
 // @spec CFG-DIR-006, CFG-DIR-007
-test("dataDir is <workspace root>/data, else <cwd>/data; COHOST_DATA_DIR counts only under COHOST_TEST_ENV", () => {
+test("dataDir is <workspace root>/data, else <cwd>/data; COHOST_DATA_DIR counts, and is required, only under COHOST_TEST_ENV", () => {
   const root = mkdtempSync(join(tmpdir(), "cohost-data-ws-"));
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages:\n  - services/*\n");
   const svc = join(root, "services", "ears");
@@ -432,9 +432,11 @@ test("dataDir is <workspace root>/data, else <cwd>/data; COHOST_DATA_DIR counts 
     assert.equal(dataDir(), "/explicit/data");
     process.env.COHOST_DATA_DIR = "relative/data";
     assert.equal(dataDir(), join(realpathSync(svc), "relative", "data"), "resolved to an absolute path");
-    process.env.COHOST_DATA_DIR = "";
-    assert.equal(dataDir(), join(realpathSync(root), "data"), "an empty COHOST_DATA_DIR names no directory");
-    delete process.env.COHOST_DATA_DIR;
+    for (const empty of ["", undefined]) {
+      if (empty === undefined) delete process.env.COHOST_DATA_DIR; else process.env.COHOST_DATA_DIR = empty;
+      assert.throws(() => dataDir(), (e: Error) => /COHOST_DATA_DIR/.test(e.message) && e.message.includes(join(realpathSync(root), "data")), "the test environment has no default data directory");
+    }
+    delete process.env.COHOST_TEST_ENV;
     const lone = mkdtempSync(join(tmpdir(), "cohost-data-lone-"));
     process.chdir(lone);
     assert.equal(dataDir(), join(realpathSync(lone), "data"));

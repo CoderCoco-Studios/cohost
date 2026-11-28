@@ -61,3 +61,48 @@ test("the stack read fails as checkStore reports when the store cannot be used: 
     assert.throws(() => s2.stackRead(), (e: unknown) => e instanceof StoreError && e.kind === "key-missing" && e.message === keyProblems[0]!.message);
   } finally { s2.close(); }
 });
+
+// @spec STORE-SET-008, STORE-RCV-001
+test("the stack read fails on every problem checkStore reports: an unknown stored key, a credential row that does not decrypt", async () => {
+  const sb = sandbox();
+  const s0 = await sb.open();
+  assert.equal(s0.write({ secrets: { "connections.discord.token": "SECRET-DISCORD-TOKEN" } }).ok, true);
+  s0.close();
+
+  editSection(sb.data, "llm", (doc) => { doc.not_a_key = 1; });
+  assert.deepEqual((await checkStore(sb.opts)).map((p) => [p.cause, p.path]), [["settings", "llm.not_a_key"]]);
+  const s1 = await sb.open();
+  try {
+    assert.doesNotThrow(() => s1.config(), "the schema alone accepts an unknown key");
+    assert.throws(() => s1.stackRead(), (e: unknown) => e instanceof StoreError && e.kind === "invalid" && e.issues.some((i) => i.path === "llm.not_a_key"));
+  } finally { s1.close(); }
+  editSection(sb.data, "llm", (doc) => { delete doc.not_a_key; });
+
+  const db = new DatabaseSync(storeFile(sb.data));
+  try { db.prepare("UPDATE secrets SET ciphertext = ? WHERE path = ?").run(Buffer.from("not the sealed value"), "connections.discord.token"); } finally { db.close(); }
+  assert.deepEqual((await checkStore(sb.opts)).map((p) => p.cause), ["damaged"]);
+  const s2 = await sb.open({ keyOptional: true });
+  try {
+    assert.throws(() => s2.stackRead(), (e: unknown) => e instanceof StoreError && e.kind === "damaged" && !/SECRET/.test(e.message));
+  } finally { s2.close(); }
+});
+
+// @spec STORE-SET-008
+test("the stack read is one read transaction: a write another program commits while it reads does not reach its result", async () => {
+  const sb = sandbox();
+  const s = await sb.open();
+  const other = await sb.open();
+  try {
+    const config = s.config.bind(s);
+    let wrote = false;
+    s.config = () => {
+      const c = config();
+      if (!wrote) { wrote = true; assert.equal(other.write({ secrets: { "llm.openai.api_key": "sk-SECRET" } }).ok, true); }
+      return c;
+    };
+    const r = s.stackRead();
+    assert.ok(wrote, "the other program wrote in the middle of the read");
+    assert.deepEqual(r.credentials, [], "the credential written after the read began is not in its result");
+    assert.deepEqual(s.secretPaths(), ["llm.openai.api_key"], "a later read sees it");
+  } finally { other.close(); s.close(); }
+});

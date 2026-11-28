@@ -16,7 +16,8 @@ SERVICES=("$@"); [ ${#SERVICES[@]} -gt 0 ] || SERVICES=(salience affect avatar)
 store=$(mktemp -d)
 cleanup() { docker compose down -v >/dev/null 2>&1 || true; rm -rf "$store"; }
 trap cleanup EXIT
-COHOST_DATA_DIR="$store/data" COHOST_KEY_FILE="$store/master.key" mise run config:project >/dev/null
+# COHOST_TEST_ENV makes the temporary store and key count (config CFG-DIR-006, settings-store STORE-KEY-001).
+COHOST_TEST_ENV=1 COHOST_DATA_DIR="$store/data" COHOST_KEY_FILE="$store/master.key" mise run config:project >/dev/null
 
 # deliver <service>...: every waiting service gets an empty credentials message for its own unit through `docker exec -i`
 # into its /run/cohost tmpfs, as the control plane delivers one (settings-store STORE-DLV-003); a unit that declares no

@@ -13,7 +13,7 @@ You will send a clip of speech to the ears service from your own program and wat
 
 - A running `ears` service with its `http` [audio source](../../start/glossary.md#audio-source) turned on. [One service on its own](../testing/isolated.md) shows how to start a service with no accounts.
 - A clip: a WAV file. For anything else (MP3, M4A, Ogg), the converters below turn it into a WAV.
-- cohost's [control token](../../start/glossary.md#control-token), from your password manager, exported as `CONTROL_TOKEN` in the shell you run a client in (never written to `.env`). ears checks a key derived from it on every clip, on loopback too.
+- cohost's [control token](../../start/glossary.md#control-token), from your password manager, exported as `CONTROL_TOKEN` in the shell you run a client in (never written to a shell profile or a file). ears checks a key derived from it on every clip, on loopback too.
 - A checkout of cohost with mise: each client runs from it through an `example:audio-send:*` task, with the Python and Node from `mise.toml`. A copy of a client outside the checkout needs Python 3 (standard library only), Node 22.18 or later, or `curl` and `openssl`. The TypeScript client runs with `node` on Node 22.18 or later, which strips the types, so there is nothing to install.
 - For the converters: `sox` or `ffmpeg`, whichever you already have.
 

@@ -3,8 +3,7 @@
 # dashboard's Settings screen or with `mise run config:set`, never by editing a file. Every value is a literal: no environment
 # variable is read and a placeholder written as a dollar sign and braces is refused.
 # Credentials (API keys, tokens, passwords) are not settings: they are kept encrypted in the settings store, set on the Settings
-# screen or with `mise run config:secret`; .env holds only what must exist before the store can be read, and the dashboard's
-# own access controls.
+# screen or with `mise run config:secret`. No setting is read from an environment variable or an env file.
 cohost:
   name: "Coco"                 # how the co-host refers to itself / is addressed in chat
   streamer: "Chris"            # your name as the LLM should know it
@@ -286,7 +285,7 @@ ears:
     host: 127.0.0.1
     port: 8765
     # Every POST /audio, on this computer too, must carry Authorization: Bearer <listener key>, the key the audio clients derive
-    # from CONTROL_TOKEN in .env (ears gets only that key, never the token). A clip names its source with ?source=<tag> (default http).
+    # from the control token, exported as CONTROL_TOKEN in the client's own shell (ears gets only that key, never the token). A clip names its source with ?source=<tag> (default http).
   # The `dir` source: the directory to watch (created if missing) and how often to look. Empty path = not configured (ears idles degraded).
   dir:
     path: ""

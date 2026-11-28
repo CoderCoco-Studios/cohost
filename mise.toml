@@ -105,7 +105,7 @@ description = "Run the Rust tests and check the desktop audio helper's Windows b
 run = ["cargo test --workspace", "cargo check --target x86_64-pc-windows-msvc -p cohost-desktop-audio"]
 
 # The test tasks run through scripts/test-env.sh: a temporary COHOST_DATA_DIR and CONFIG_DIR (copies of the examples), with
-# COHOST_ENV_FILE and COHOST_KEY_FILE inside it, removed when the run ends (DEPLOY-TOOL-022).
+# COHOST_KEY_FILE inside it and COHOST_TEST_ENV set, removed when the run ends (DEPLOY-TOOL-022).
 [tasks.test]
 description = "Run every test: Rust, then the build, then the TypeScript suite"
 depends = ["build", "test:rust"]
@@ -312,15 +312,18 @@ depends = ["build:native", "build:ts"]
 raw = true
 run = "node packages/control/dist/run-unit.js memory services/memory/dist/reembed.js"
 
+# Through cohostctl compose (control-plane CTRL-CLI-020), so the containers get the GPU overlay and the engine images Launch
+# uses; `stop` is an observe-scope command and works while the settings store cannot be used.
+# @spec DEPLOY-TOOL-015
 [tasks."infra:up"]
 description = "Start the infrastructure containers for the Docker-free dev loop"
 depends = ["doctor:docker"]
-run = "docker compose up -d redis postgres ollama tts stt"
+run = "mise run cohostctl -- compose up -d redis postgres ollama tts stt"
 
 [tasks."infra:down"]
 description = "Stop the infrastructure containers"
 depends = ["doctor:docker"]
-run = "docker compose stop redis postgres ollama tts stt"
+run = "mise run cohostctl -- compose stop redis postgres ollama tts stt"
 
 # ------------------------------------------------------------------------------------------ dev loop
 # One task per directory under services/ except dashboard. `outputs = []`: a clean exit never marks a

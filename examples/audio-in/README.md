@@ -14,7 +14,7 @@ convert a recording into the WAV ears reads without resampling.
 Each client reads `CONTROL_TOKEN` from its environment, derives the
 listener key from it and sends that key as its bearer, never the token
 itself; it exits 1 when the variable is empty or unset. Paste the token from
-your password manager at `read -rs` (never into `.env`), then run a client from
+your password manager at `read -rs` (never into a file), then run a client from
 the checkout, giving the clip's path from the repository root:
 
 ```sh

@@ -125,7 +125,7 @@ The shared message channel every cohost service plugs into. A service puts [even
 
 ### Compose profile {#compose-profile}
 
-A label in [Docker Compose](#docker-compose) files that marks a service as optional. Services with a profile only start when you ask for that profile. In cohost the optional services are `eyes`, `ears`, `mouth` and `discord`.
+A label in [Docker Compose](#docker-compose) files that marks a service as optional. Services with a profile start only when that profile is passed. In cohost each Launch passes the profiles of the optional services your settings call for: `eyes`, `ears`, `mouth`, `discord` and the speech engine servers.
 
 ### connector {#connector}
 

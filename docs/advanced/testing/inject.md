@@ -13,7 +13,7 @@ Every service that talks to the outside world is a publisher and subscriber of [
 
 - A built workspace (`mise run build`) and [Redis](../../start/glossary.md#redis) running (`mise run infra:up`). See [Developer setup](../dev-setup.md).
 - The services you want to watch running. [One service on its own](isolated.md) shows how to start them with no accounts.
-- For the dashboard routes: the [dashboard](../../guide/operate/dashboard.md) running (`mise run dashboard`) and the [control token](../../start/glossary.md#control-token) from your password manager, exported as `CONTROL_TOKEN` in the shell you run `curl` from (never in `.env`).
+- For the dashboard routes: the [dashboard](../../guide/operate/dashboard.md) running (`mise run dashboard`) and the [control token](../../start/glossary.md#control-token) from your password manager, exported as `CONTROL_TOKEN` in the shell you run `curl` from (never in a shell profile or a file).
 
 ## Injection surfaces
 
@@ -73,7 +73,6 @@ Everything except `chat`, `memory`, `eyes` and `ears`, using the stand-in server
 mise run build
 mise run stub:tts &
 mise run stub:llm &
-export VOICE_URL=http://127.0.0.1:8700
 mise run --jobs 5 dev:salience ::: dev:affect ::: dev:cortex ::: dev:voice ::: dev:avatar &
 
 mise run bus:tail -- attention.focus brain.status brain.say voice.utterance voice.playing voice.done affect.state

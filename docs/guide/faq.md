@@ -63,15 +63,14 @@ Each reply passes through hearing, deciding, writing and speaking, and the writi
 
 ## Is it safe to open the dashboard to other computers?
 
-Only the sink page (the audio for a second PC's OBS) listens on the network, on `dashboard.lan_port` (3001 by default). The full dashboard listens on your own PC unless you change `DASHBOARD_HOST`. Either listener answers only requests that address it by IP address, `localhost` or a name you list in `dashboard.allowed_hosts`. If you open the full dashboard to the network, the [control token](../start/glossary.md#control-token) guards it as it always does, and the token travels over plain HTTP, so do it only on a network you trust. To reach the dashboard from another machine, set `DASHBOARD_HOST`; never put a port forward or a proxy in front of the dashboard's port on your own PC, because that makes every machine that reaches it look local to the dashboard. An `ssh -L` tunnel opened from your own machine is fine.
+Only the sink page (the audio for a second PC's OBS) listens on the network, on `dashboard.lan_port` (3001 by default). The full dashboard listens on your own PC unless you start it with `mise run dashboard --host <address>`. Either listener answers only requests that address it by IP address, `localhost` or a name you list in `dashboard.allowed_hosts`. If you open the full dashboard to the network, the [control token](../start/glossary.md#control-token) guards it as it always does, and the token travels over plain HTTP, so do it only on a network you trust. To reach the dashboard from another machine, start it with `mise run dashboard --host <address>`, such as `--host 0.0.0.0`; never put a port forward or a proxy in front of the dashboard's port on your own PC, because that makes every machine that reaches it look local to the dashboard. An `ssh -L` tunnel opened from your own machine is fine.
 
 ## Where are my files?
 
 - `data/store/cohost.db`: the [settings store](../start/glossary.md#settings-store), one database file with your settings, personality, avatar expressions and credentials (the credentials encrypted). Git ignores it. Change it on the **Settings** screen or with the `mise run config:*` commands, never by hand.
 - `~/.config/cohost/master.key`: the [master key](../start/glossary.md#master-key) that encrypts those credentials, kept in your home folder, outside the checkout. Never share it; its text is the [recovery key](../start/glossary.md#recovery-key) you saved when it was made.
 - `data/store/backups/`: the store's automatic backups, the ten newest. They hold credentials only encrypted, so they need the master key.
-- `.env`: a few per-machine settings, such as which optional services to run. It holds no password or key.
-- `data/`: everything else the co-host must remember between runs, such as refreshed Twitch tokens (encrypted) and the logs. `COHOST_DATA_DIR` moves it.
+- `data/`: everything else the co-host must remember between runs, such as refreshed Twitch tokens (encrypted) and the logs. It is always `data/` in the checkout.
 
 [Settings, backups and recovery](operate/settings.md) covers backups, moving to a new machine and settings files from an older install.
 

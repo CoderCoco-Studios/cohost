@@ -7,7 +7,7 @@ verified: a86e930
 
 # Configuration reference
 
-The [settings store](../../start/glossary.md#settings-store) holds all of cohost's behaviour: which model answers, the brain's timings, the voice, the avatar driver and where the co-host's voice goes, together with the personality, the emotion map and every credential. It is one SQLite file, `data/store/cohost.db` in the checkout (`COHOST_DATA_DIR` moves `data/`), and no file is edited by hand: you change it on the dashboard's Settings screen or with the `mise run config:*` tasks below. Every value is a literal: no environment variable is read for any setting, and `.env` holds only non-secret host and [Compose](../../start/glossary.md#docker-compose) variables; see [Environment and ports](env.md). This page lists every setting, spelled as its dotted path. Settings under a named entry are written out in full, such as `mouth.outputs.discord.gain_db`, and settings inside a list item use `[]`, such as `brain.salience.reflexes[].match`.
+The [settings store](../../start/glossary.md#settings-store) holds all of cohost's behaviour: which model answers, the brain's timings, the voice, the avatar driver and where the co-host's voice goes, together with the personality, the emotion map and every credential. It is one SQLite file, `data/store/cohost.db` under the workspace root (the data directory is always `data/`), and no file is edited by hand: you change it on the dashboard's Settings screen or with the `mise run config:*` tasks below. Every value is a literal: no environment variable or `.env` file is read for any setting, and the [Compose](../../start/glossary.md#docker-compose) choices are the [`stack`](#stack) section; see [Environment and ports](env.md). This page lists every setting, spelled as its dotted path. Settings under a named entry are written out in full, such as `mouth.outputs.discord.gain_db`, and settings inside a list item use `[]`, such as `brain.salience.reflexes[].match`.
 
 Terms used in the tables, defined once in the [glossary](../../start/glossary.md): [Ollama](../../start/glossary.md#ollama), [Postgres](../../start/glossary.md#postgres), [pgvector](../../start/glossary.md#pgvector), [embedding](../../start/glossary.md#embedding), [OBS](../../start/glossary.md#obs), [obs-websocket](../../start/glossary.md#obs-websocket), [Redis](../../start/glossary.md#redis), [bus](../../start/glossary.md#bus), [event](../../start/glossary.md#event), [hook](../../start/glossary.md#hook), [reflex](../../start/glossary.md#reflex), [connector](../../start/glossary.md#connector), [sink](../../start/glossary.md#sink), [Whisper](../../start/glossary.md#whisper), [Kokoro](../../start/glossary.md#kokoro), [VTube Studio](../../start/glossary.md#vtube-studio), [VMC](../../start/glossary.md#vmc), [valence and arousal](../../start/glossary.md#valence-arousal), [cortex](../../start/glossary.md#cortex), [salience](../../start/glossary.md#salience), [affect](../../start/glossary.md#affect), [STT](../../start/glossary.md#stt) and [GPU](../../start/glossary.md#gpu).
 
@@ -48,7 +48,7 @@ mise run config:secret -- llm.claude.api_key
 | `config:backup` | Takes a backup now, to `data/store/backups/cohost-<yyyymmddThhmmssZ>.db` |
 | `config:restore -- <file>` | Restores a backup, after backing up the live store |
 | `config:check` | Lists every problem that stops the store's use (integrity, the master key, settings that fail the schema) and prints `ok` when there is none |
-| `config:project` | Writes every unit's projection under `data/projections/`, which a hand-run `docker compose up` needs first |
+| `config:project` | Writes every unit's projection under `data/projections/`, which a hand-run `mise run cohostctl -- compose up` needs first |
 | `deliver` | Runs `cohostctl deliver`: delivers credentials to every running unit that waits for them, as after a reboot when the dashboard is not running |
 
 Backups are also taken at the dashboard's first start of each UTC day and before an import, a restore or a migration; the ten newest are kept. They hold credentials only encrypted, so they need the master key, or a rotated key file kept beside it, to be of use.
@@ -447,7 +447,7 @@ The `mouth` service: where her voice goes. Each key under `mouth.outputs` is one
 
 ## `dashboard`
 
-The host-run dashboard. Where it listens (`DASHBOARD_HOST`) is in `.env`, and the control token is set with `mise run config:token`; see [Environment and ports](env.md).
+The host-run dashboard. Where it listens is the `--host <address>` flag of `mise run dashboard` (default `127.0.0.1`), and the control token is set with `mise run config:token`; see [Environment and ports](env.md).
 
 | Key | Default | What it does |
 | --- | --- | --- |
@@ -545,7 +545,7 @@ A failed load names the key (`tools.servers.<name>.url`, `tools.allow.<name>`, a
 
 ## Credentials
 
-These are the credential paths (`SECRET_PATHS` in `packages/config/src/schema.ts`), and no other credential is stored. Set each on the dashboard's Settings screen, in its write-only field, or with `mise run config:secret -- <path>`, which reads the value without echo; `mise run config:secret -- <path> --clear` clears it. They are stored encrypted (AES-256-GCM) under the master key, never in a section, never in `.env` and never in a file. The Settings screen and `config:get` report each only as set or not set.
+These are the credential paths (`SECRET_PATHS` in `packages/config/src/schema.ts`), and no other credential is stored. Set each on the dashboard's Settings screen, in its write-only field, or with `mise run config:secret -- <path>`, which reads the value without echo; `mise run config:secret -- <path> --clear` clears it. They are stored encrypted (AES-256-GCM) under the master key, never in a section and never in a file. The Settings screen and `config:get` report each only as set or not set.
 
 A unit receives only the credentials its manifest entry declares. After a container starts, the control plane writes them into a RAM-only `/run/cohost` tmpfs inside it with `docker exec -i`; the service reads them, deletes the file and keeps them in memory. A host-run service gets them on a pipe from the unit runner. `ears` also receives `ears.http.verifier`, the `http` listener's key, which the store derives from the control token whenever the token is set; it is not a credential path you set. A change applies at each unit's next start. After a reboot the containers wait, reporting `waiting for credentials`, until the dashboard starts or you run `mise run deliver`.
 

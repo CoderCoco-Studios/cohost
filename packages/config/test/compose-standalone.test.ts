@@ -9,7 +9,7 @@ import { parse } from "yaml";
 
 // Structural checks of the deployment half of the standalone dashboard: Compose has no dashboard
 // service, voice is published on loopback, containers reach the host dashboard through the host
-// gateway, and .env.example and the smoke script match. Docker is not run.
+// gateway, no service reads an env file, and the smoke script matches. Docker is not run.
 
 const root = (rel: string) => fileURLToPath(new URL(`../../../${rel}`, import.meta.url));
 interface Svc {
@@ -60,7 +60,6 @@ const IN_NETWORK = {
   STT_URL: "http://stt:8000",
   VOICE_URL: "http://voice:8700",
   CONFIG_DIR: "/app/config",
-  COHOST_DATA_DIR: "/app/data", // pinned so each program's log file lands in the ./data/logs mount (DEPLOY-COMPOSE-003, DEPLOY-COMPOSE-029)
 };
 const TOOLS_ENVIRONMENT = ["COHOST_ISOLATION", "CONFIG_DIR", "REDIS_URL"];
 /** The long-syntax mount of a unit's projection, read-only at /app/config and never created by Compose (DEPLOY-COMPOSE-025). */
@@ -76,8 +75,8 @@ test("every application service builds the root Dockerfile with SERVICE set to i
     assert.equal(svc.build?.dockerfile, undefined, `${name}: the single root Dockerfile`);
     assert.equal(svc.build?.args.SERVICE, name, `${name}: SERVICE is its directory name`);
     assert.equal(svc.restart, "unless-stopped", `${name}: restart`);
+    assert.equal(svc.env_file, undefined, `${name}: no env_file (DEPLOY-COMPOSE-035)`);
     if (name !== "tools") {
-      assert.equal(svc.env_file, ".env", `${name}: env_file`);
       for (const [k, v] of Object.entries(IN_NETWORK)) assert.equal(svc.environment?.[k], v, `${name}: ${k}`);
     }
     assert.deepEqual(svc.volumes?.filter((m) => typeof m !== "string"), [projectionMount(name)], `${name}: its own projection, read-only at /app/config`);
@@ -93,15 +92,36 @@ test("every application service builds the root Dockerfile with SERVICE set to i
 });
 
 // @spec DEPLOY-COMPOSE-003
-test("the in-network addresses are literals in each application service's environment block, so .env (env_file) cannot change them", () => {
+test("the in-network addresses and the config directory are literal constants in each application service's environment block, and no block sets COHOST_DATA_DIR", () => {
   for (const name of appServices.filter((n) => n !== "tools")) {
     const env = compose.services[name]!.environment ?? {};
-    assert.equal(compose.services[name]!.env_file, ".env", `${name}: .env is still loaded`);
     for (const [k, v] of Object.entries(IN_NETWORK)) {
       assert.equal(env[k], v, `${name}: ${k} is set in environment`);
-      assert.ok(!env[k].includes("${"), `${name}: ${k} is not read from .env through substitution`);
+      assert.ok(!env[k].includes("${"), `${name}: ${k} is a constant, not an interpolation`);
     }
   }
+  for (const [name, svc] of Object.entries(compose.services)) assert.equal(svc.environment?.COHOST_DATA_DIR, undefined, `${name}: the data directory is /app/data, the image's own (config CFG-DIR-007)`);
+});
+
+/** The Compose files' text with comments removed and `$$` escapes dropped: what Compose interpolates. */
+const interpolated = (text: string): { line: number; name: string }[] =>
+  text.split("\n").flatMap((raw, i) => {
+    const code = raw.replace(/(^|\s)#.*$/, "").replaceAll("$$", "");
+    return [...code.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => ({ line: i + 1, name: m[1]! }));
+  });
+
+// @spec DEPLOY-COMPOSE-035
+test("no Compose file carries an env_file key, and the only variables they interpolate are COHOST_ISOLATION, KOKORO_IMAGE and SPEACHES_IMAGE", () => {
+  for (const file of ["docker-compose.yml", "docker-compose.gpu.yml"]) {
+    const text = readFileSync(root(file), "utf8");
+    const envFile = text.split("\n").map((l, i) => [i + 1, l.replace(/(^|\s)#.*$/, "")] as const).filter(([, l]) => /^\s*env_file\s*:/.test(l));
+    assert.deepEqual(envFile.map(([n]) => `${file}:${n}`), [], "no env_file key");
+    const parsed = parse(text, { merge: true }) as { services: Record<string, Svc> };
+    for (const [n, s] of Object.entries(parsed.services)) assert.equal(s.env_file, undefined, `${file}: ${n}`);
+    const other = interpolated(text).filter((v) => !["COHOST_ISOLATION", "KOKORO_IMAGE", "SPEACHES_IMAGE"].includes(v.name));
+    assert.deepEqual(other.map((v) => `${file}:${v.line} ${v.name}`), [], "an interpolation of another variable");
+  }
+  assert.deepEqual(interpolated("a: ${COHOST_ISOLATION:-}\nb: $$SERVICE # ${NOT_THIS}\nc: ${OTHER}\nd: $BARE").map((v) => v.name), ["COHOST_ISOLATION", "OTHER", "BARE"], "the scan itself");
 });
 
 // @spec DEPLOY-COMPOSE-003
@@ -117,33 +137,6 @@ test("every published port is loopback-only, and voice publishes 8700", () => {
   assert.deepEqual(all.map(([n]) => n).toSorted(), ["ollama", "postgres", "redis", "stt", "stt-kyutai", "stt-nemotron", "tts", "tts-pocket", "voice"]); // the engine servers publish on loopback too (DEPLOY-ENG-008)
 });
 
-// @spec DEPLOY-HOST-002
-test(".env.example carries no CONTROL_TOKEN line but says mise run config:token sets it, no CONTROL_ENABLED, the host and the docker bin hint, and no port", () => {
-  const env = readFileSync(root(".env.example"), "utf8");
-  const line = (k: string) => env.split("\n").find((l) => l.startsWith(`${k}=`));
-  assert.doesNotMatch(env, /CONTROL_ENABLED/, "no CONTROL_ENABLED line or mention");
-  assert.ok(!env.split("\n").some((l) => /^#?\s*CONTROL_TOKEN=/.test(l)), "no CONTROL_TOKEN line, set or commented");
-  // The comment naming the control token: set with mise run config:token, printed once for the password manager, and the
-  // settings store keeps only its verifier. Comment lines are joined so a sentence may wrap.
-  const comments = env.split("\n").filter((l) => l.startsWith("#")).map((l) => l.replace(/^#\s?/, "")).join(" ");
-  assert.match(comments, /control token[^.]*mise run config:token/i);
-  assert.match(comments, /prints it\s+once for your password manager/);
-  assert.match(comments, /settings store keeps only its verifier/);
-  assert.match(env, /0\.0\.0\.0 opens the full dashboard to other machines,\n# and the control token and the unlock cookie then cross the network in cleartext/);
-  assert.equal(line("DASHBOARD_PORT"), undefined, "the ports are the settings dashboard.port and dashboard.lan_port");
-  assert.equal(line("DASHBOARD_LAN_PORT"), undefined);
-  assert.equal(line("DASHBOARD_HOST"), "DASHBOARD_HOST=127.0.0.1");
-  assert.match(env, /^# COHOST_DOCKER_BIN=/m);
-  assert.match(env, /docker\.exe/);
-});
-
-// @spec CFG-USR-012
-test(".env.example lists a commented COHOST_KEY_FILE and no credential path variable", () => {
-  const env = readFileSync(root(".env.example"), "utf8");
-  assert.match(env, /^# COHOST_KEY_FILE=$/m);
-  assert.doesNotMatch(env, /COHOST_ISOLATION/);
-});
-
 // @spec DEPLOY-CI-002
 test("compose-smoke.sh no longer expects a compose dashboard", () => {
   const sh = readFileSync(root("scripts/compose-smoke.sh"), "utf8");
@@ -153,9 +146,10 @@ test("compose-smoke.sh no longer expects a compose dashboard", () => {
 });
 
 // @spec DEPLOY-IMG-004, DEPLOY-IMG-005
-test(".dockerignore keeps data/ (the settings store, its backups and the projections) and .env out of the build context, names no retired settings file, and keeps the examples in", () => {
+test(".dockerignore keeps data/ (the settings store, its backups and the projections) and the build outputs out of the build context, names no .env, and keeps the examples in", () => {
   const lines = readFileSync(root(".dockerignore"), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
-  for (const f of ["data", ".env"]) assert.ok(lines.includes(f), `${f} is excluded`);
+  for (const f of ["node_modules", "**/dist", ".git", "data", "**/*.tsbuildinfo", "**/*.log", "**/*.node", "target"]) assert.ok(lines.includes(f), `${f} is excluded`);
+  assert.ok(!lines.some((l) => /(^|\/)\.env\b/.test(l)), "no .env pattern: there is no such file (DEPLOY-REPO-008)");
   assert.ok(!lines.some((l) => l === "config" || l === "config/*" || (/example/.test(l) && !l.startsWith("!"))), "the config/*.example.* files stay in the context");
 });
 
@@ -183,11 +177,11 @@ test(".gitignore and .dockerignore keep the plaintext settings and credential fi
 });
 
 // @spec DEPLOY-CI-002
-test("compose-smoke.sh starts the services from .env.example alone: it sets no operator setting and needs no credential", () => {
+test("compose-smoke.sh seeds no .env, sets no operator setting and needs no credential", () => {
   const sh = readFileSync(root("scripts/compose-smoke.sh"), "utf8");
   const code = sh.split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n");
-  assert.match(code, /\[ -f \.env \] \|\| cp \.env\.example \.env/);
-  assert.doesNotMatch(code, /COHOST_ISOLATION|LLM_PROVIDER|CHAT_SOURCE|AVATAR_DRIVER|DISCORD_TOKEN/);
+  assert.doesNotMatch(code, /\.env\b/, "no .env is read, written or copied");
+  assert.doesNotMatch(code, /COHOST_ISOLATION|LLM_PROVIDER|CHAT_SOURCE|AVATAR_DRIVER|DISCORD_TOKEN|cohostctl/);
   // the services it starts need no model, credential or optional profile
   for (const s of ["salience", "affect", "avatar"]) assert.equal(compose.services[s]!.profiles, undefined, s);
 });
@@ -242,8 +236,9 @@ test("the root tsconfig.json is a solution file referencing the 9 packages, the 
 });
 
 /**
- * Runs compose-smoke.sh against a copy of the repository's scripts, Compose file and .env.example with a stand-in `docker`.
- * The stand-in logs every command to `cmds.txt`, answers every health probe healthy (the container of service `tools` as
+ * Runs compose-smoke.sh against a copy of the repository's scripts and Compose file with a stand-in `docker`.
+ * The stand-in logs every command to `cmds.txt`: a Compose command run as `docker compose -f docker-compose.yml <args>` is
+ * logged as `compose <args>`, any other Compose command as `BARE compose ...`. It answers every health probe healthy (the container of service `tools` as
  * `TOOLS_STATE`), and answers `compose exec ... <name>`: a name containing `salience` exits SALIENCE_EXIT (default 1: it does
  * not resolve), one containing `redis` exits REDIS_EXIT (default 0: it resolves). `compose config` fails here.
  */
@@ -252,12 +247,12 @@ function smoke(env: Record<string, string> = {}) {
   mkdirSync(join(work, "scripts"));
   copyFileSync(root("scripts/compose-smoke.sh"), join(work, "scripts", "compose-smoke.sh"));
   copyFileSync(root("docker-compose.yml"), join(work, "docker-compose.yml"));
-  copyFileSync(root(".env.example"), join(work, ".env.example"));
   const bin = join(work, "bin");
   mkdirSync(bin);
   const cmds = join(work, "cmds.txt");
   writeFileSync(join(bin, "docker"), [
     "#!/bin/bash",
+    'if [ "$1" = compose ]; then if [ "$2" = -f ] && [ "$3" = docker-compose.yml ] && [ "$4" != -f ]; then set -- compose "${@:4}"; else echo "BARE $*" >> "' + cmds + '"; exit 0; fi; fi',
     `echo "$*" >> "${cmds}"`,
     'if [ "$1" = exec ]; then cat > /dev/null; fi',
     'case "$1 $2" in',
@@ -288,6 +283,15 @@ test("compose-smoke.sh writes the projections from a temporary store before its 
   assert.ok(!/data=.*\/cohost-smoke-/.test(log[project]!), "the store is not the checkout's");
   const delivered = log.filter((l) => /^exec -i cid-\S+ sh -c umask 077 && cat > \/run\/cohost\/\.credentials\.json\.tmp && mv /.test(l)).map((l) => l.split(" ")[2]);
   assert.deepEqual(delivered, ["cid-salience", "cid-affect", "cid-avatar", "cid-tools"]);
+});
+
+// @spec DEPLOY-CI-002
+test("compose-smoke.sh runs every Compose command as docker compose -f docker-compose.yml, with no overlay, no profile and no cohostctl", () => {
+  const { r, log } = smoke();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(log.filter((l) => l.startsWith("BARE")), [], "a Compose command without -f docker-compose.yml alone");
+  assert.ok(log.some((l) => l.startsWith("compose up")) && log.some((l) => l.startsWith("compose down -v")), log.join(" | "));
+  assert.ok(!log.some((l) => /--profile|docker-compose\.gpu/.test(l)));
 });
 
 // @spec DEPLOY-NET-004
@@ -321,4 +325,73 @@ test("compose-smoke.sh fails the run when salience resolves from tools, when red
   assert.ok(!sick.log.some((l) => l.startsWith("compose exec")), "no lookup runs against an unhealthy tools");
   const restarted = smoke({ TOOLS_STATE: "running healthy restarts=2" });
   assert.notEqual(restarted.r.status, 0, "a restart of tools fails the run");
+});
+
+/** Every file under `dir` (relative to the repository root), recursively, skipping dependencies and build output. */
+function filesUnder(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (rel: string) => {
+    for (const e of readdirSync(root(rel), { withFileTypes: true })) {
+      const p = `${rel}/${e.name}`;
+      if (e.isDirectory()) { if (!["node_modules", "dist", "cache", ".vitepress"].includes(e.name)) walk(p); }
+      else out.push(p);
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+/** In prose: a command that copies, reads, writes or sources a `.env` file, or names its template. */
+const DOTENV_USE = /\.env\.example|\bcp\s+\S*\s*\.env\b|>>?\s*\.env\b|<\s*\.env\b|\b(?:source|grep|sed|cat|awk)\b[^\n]*\s\.env\b|^\s*\.\s+\.env\b|env_file|COHOST_ENV_FILE/m;
+/** In code (a script, a workflow, a task, a fenced block of a doc): any path ending in `.env`, or an env-file option. */
+const DOTENV_CODE = /(^|[\s"'`/=$}(<>])\.env\b|--env-file|env_file|COHOST_ENV_FILE/;
+/** A whole-line comment of a script, a TOML or YAML file or a JavaScript, TypeScript or Rust source. */
+const COMMENT = /^\s*(#|\/\/|\/\*|\*)/;
+/** The tracked files that run something: every shell script, the repository's scripts, examples, crates and workflows. */
+const codeFile = (f: string): boolean =>
+  ["mise.toml", "Dockerfile", "docker-compose.yml", "docker-compose.gpu.yml"].includes(f) ||
+  (/\.(sh|bash|mjs|cjs|js|ts|tsx|rs|py|toml|ya?ml)$/.test(f) && (/\.(sh|bash)$/.test(f) || /^(scripts|examples|crates|\.github)\//.test(f) || /^services\/[^/]+\/scripts\//.test(f)));
+// The docs check's own refusals name the file they refuse (DOCS-README-003).
+const REFUSAL = /DOCS-README-003/;
+/** The refusal of a leftover `.env` (control-plane CTRL-STACK-037): an existence test and its message, which read nothing. */
+const LEFTOVER = /-[eL]\s+"?[^"\s]*\.env"?|\/\.env exists|cohost reads no \.env/g;
+
+/** `<file>:<line>` of each use of a `.env` file in `text`: code lines in code files, fenced lines and prose commands in docs. */
+function dotenvUses(file: string, text: string): string[] {
+  const doc = file.endsWith(".md");
+  let fenced = false;
+  const out: string[] = [];
+  text.split("\n").forEach((line, i) => {
+    if (doc && /^\s*(```|~~~)/.test(line)) { fenced = !fenced; return; }
+    const bad = doc ? (fenced ? DOTENV_CODE.test(line) : DOTENV_USE.test(line)) : !COMMENT.test(line) && !REFUSAL.test(line) && DOTENV_CODE.test(line.replace(LEFTOVER, ""));
+    if (bad) out.push(`${file}:${i + 1}`);
+  });
+  return out;
+}
+
+// @spec DEPLOY-REPO-008
+test("the repository holds no .env.example and no .env, and no doc, script, workflow or mise task copies, reads or writes one", () => {
+  const tracked = spawnSync("git", ["ls-files"], { cwd: root(""), encoding: "utf8" });
+  assert.equal(tracked.status, 0, tracked.stderr);
+  const files = tracked.stdout.split("\n").filter(Boolean);
+  assert.deepEqual(files.filter((f) => /(^|\/)\.env(\.example)?$/.test(f)), [], "a tracked .env or .env.example");
+  assert.equal(existsSync(root(".env.example")), false);
+  const code = files.filter((f) => codeFile(f) && !f.includes("/test/") && existsSync(root(f)));
+  assert.ok(code.includes("scripts/install.sh") && code.includes("mise.toml") && code.some((f) => f.startsWith("crates/")) && code.some((f) => f.startsWith("examples/")), "the scan sees the scripts, the tasks, the crates and the examples");
+  const docs = ["README.md", ...filesUnder("docs").filter((f) => f.endsWith(".md") && !/^docs\/(intent|decisions|arrows|project|plans)\//.test(f))];
+  const offenders = [...code, ...docs].flatMap((f) => dotenvUses(f, readFileSync(root(f), "utf8")));
+  assert.deepEqual(offenders, []);
+});
+
+// @spec DEPLOY-REPO-008
+test("the .env scan catches every way a script or a doc's code names one, and passes the environment object and prose that says there is none", () => {
+  const sh = (line: string) => dotenvUses("scripts/x.sh", line);
+  for (const bad of ["cp .env.example .env", "echo X=1 >> .env", "grep -E '^A=' .env", "[ -f .env ] || cp x .env", "env_file: .env", ". .env",
+    'cp "$x" ./.env', 'source "$ROOT/.env"', "docker compose --env-file x up", "[ -e .env ] && source .env", 'x=$(<.env)', 'f="${root}/.env"', "set -a; . ./.env; set +a", "cat .env | head"]) assert.deepEqual(sh(bad), ["scripts/x.sh:1"], bad);
+  assert.deepEqual(dotenvUses("crates/a/src/x.rs", 'let p = root.join(".env");'), ["crates/a/src/x.rs:1"]);
+  assert.deepEqual(dotenvUses("examples/x.ts", 'readFileSync(join(root, ".env"))'), ["examples/x.ts:1"]);
+  for (const fine of ['if [ -e .env ] || [ -L .env ]; then echo "$(pwd)/.env exists: cohost reads no .env and Compose would apply it; delete it" >&2; exit 1; fi', 'if [[ -e "$ROOT/.env" || -L "$ROOT/.env" ]]; then', "process.env.PATH", "const e = import.meta.env;", "# a comment about .env", "// cohost reads no .env", "x = foo.env.bar"]) assert.deepEqual(sh(fine), [], fine);
+  assert.deepEqual(dotenvUses("docs/x.md", "Text.\n\n```bash\nsource .env\n```\n"), ["docs/x.md:4"], "a fenced command");
+  assert.deepEqual(dotenvUses("docs/x.md", "cohost reads no `.env` file.\n\n```bash\nmise run dashboard\n```\n"), [], "prose that says there is none");
+  assert.deepEqual(dotenvUses("docs/x.md", "Run `cp .env.example .env`.\n"), ["docs/x.md:1"], "a command in prose");
 });

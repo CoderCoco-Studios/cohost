@@ -190,16 +190,12 @@ export function baseFiles(): Record<string, string> {
     "mouth.outputs.discord.gain_db", "mouth.list", "mouth.list[].a", "mouth.list[].b",
   ];
   const envNames = [
-    "DASHBOARD_PORT", "DASHBOARD_LAN_PORT", "COMPOSE_PROFILES", "LLM_PROVIDER", "MEMORY_STORE", "MEMORY_EMBEDDER", "VOICE_ENGINE",
-    "CHAT_SOURCES", "6379", "11434", "3000", "3001",
+    "DASHBOARD_PORT", "DASHBOARD_LAN_PORT", "LLM_PROVIDER", "COHOST_ISOLATION", "CONFIG_DIR", "COHOST_TEST_ENV", "6379", "11434", "3000", "3001",
   ];
   return {
     "package.json": JSON.stringify({ devDependencies: { "beautiful-mermaid": "1.1.3", vitepress: "1.6.4" } }),
     "mise.toml": MISE_TOML,
-    ".env.example": [
-      "DASHBOARD_PORT=3000", "DASHBOARD_LAN_PORT=3001", "# COMPOSE_PROFILES=discord", "LLM_PROVIDER=ollama", "MEMORY_STORE=postgres",
-      "MEMORY_EMBEDDER=ollama", "VOICE_ENGINE=kokoro", "CHAT_SOURCES=[twitch]", "# a prose comment, not a variable", "",
-    ].join("\n"),
+    "docs/intent/config/config-specs.md": "# config specs\n\n- [x] **CFG-ENV-011**: Not this line: `NOT_LISTED`.\n- [ ] **CFG-ENV-012**: The system shall read from the environment only `COHOST_ISOLATION` (CFG-ISO-007), `CONFIG_DIR` and `COHOST_TEST_ENV` (`mise run config:get` is no variable).\n",
     "docker-compose.yml": `services:\n  redis:\n    ports: ["127.0.0.1:6379:6379"]\n  models:\n    ports: ["127.0.0.1:\${OLLAMA_PORT:-11434}:11434"]\n`,
     "config/config.example.yaml": `llm:\n  provider: x\n  openai:\n    base_url: y\nmouth:\n  outputs:\n    discord:\n      gain_db: 1\n  list:\n    - a: 1\n      b: 2\n`,
     "packages/bus/src/events.ts": `export const EventPayloads = {\n  "chat.message": z.object({\n    text: z.string(),\n  }),\n  "speech.heard": z.object({}),\n} as const;\n`,
@@ -249,7 +245,7 @@ scripts/install.sh
 mise run dashboard
 \`\`\`
 
-Open the dashboard, tick isolated on the Services screen and press Start on chat, memory, cortex and voice; edit no file and append nothing to .env. For real accounts see [Install for real](https://codercoco-studios.github.io/cohost/guide/install/real-install).
+Open the dashboard, tick isolated on the Services screen and press Start on chat, memory, cortex and voice; edit no file. For real accounts see [Install for real](https://codercoco-studios.github.io/cohost/guide/install/real-install).
 
 ## Documentation
 

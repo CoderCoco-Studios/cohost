@@ -11,12 +11,12 @@ Every service can run with only [Redis](../../start/glossary.md#redis) beside it
 
 ## What you need
 
-- A built workspace and Redis on `127.0.0.1:6379`. See [Developer setup](../dev-setup.md): `mise run build`, then `docker compose up -d redis`, or `mise run infra:up` for all the infrastructure.
+- A built workspace and Redis on `127.0.0.1:6379`. See [Developer setup](../dev-setup.md): `mise run build`, then `mise run cohostctl -- compose up -d redis`, or `mise run infra:up` for all the infrastructure.
 - A [settings store](../../start/glossary.md#settings-store), which the first program you start creates, seeded from `config/config.example.yaml` when there is none. Every setting has a default, so the seed is fine for local runs.
 
 ## The overrides
 
-An isolation override is one entry in `COHOST_ISOLATION`, a JSON object in the environment that maps an override name to a value. The control plane sets it for an isolated start of one unit, and each name selects one setting for that process. The names are labels inside the JSON object, not environment variables: a plain `LLM_PROVIDER=mock` in `.env` or the shell is read by nothing. You never change a stored setting to use one, and a start without **isolated** gets the live backends. A service on a stand-in logs a warning at start and reports its [heartbeat](../../start/glossary.md#heartbeat) mode as `mock` or `off`. A service missing a setting or credential, such as an empty `chat.twitch.channel` or no `connections.discord.token` credential, idles as `degraded` instead of exiting.
+An isolation override is one entry in `COHOST_ISOLATION`, a JSON object in the environment that maps an override name to a value. The control plane sets it for an isolated start of one unit, and each name selects one setting for that process. The names are labels inside the JSON object, not environment variables: a plain `LLM_PROVIDER=mock` in the shell is read by nothing. You never change a stored setting to use one, and a start without **isolated** gets the live backends. A service on a stand-in logs a warning at start and reports its [heartbeat](../../start/glossary.md#heartbeat) mode as `mock` or `off`. A service missing a setting or credential, such as an empty `chat.twitch.channel` or no `connections.discord.token` credential, idles as `degraded` instead of exiting.
 
 | Service | Override (key it selects) | Result (mode) |
 | --- | --- | --- |
@@ -59,7 +59,7 @@ mise run dev:salience
 COHOST_ISOLATION='{"LLM_PROVIDER":"mock"}' mise run dev:cortex
 ```
 
-`mise watch --restart dev:salience` does the same and rebuilds and restarts the service on every saved change. Its log prints in the terminal as readable lines and goes in full to `data/logs/<service>.log`. Set `logging.level` to `debug` (`mise run config:set -- logging.level debug`) for more output; stop with ctrl-c. A variable you set in the shell wins over the same variable in `.env`.
+`mise watch --restart dev:salience` does the same and rebuilds and restarts the service on every saved change. Its log prints in the terminal as readable lines and goes in full to `data/logs/<service>.log`. Set `logging.level` to `debug` (`mise run config:set -- logging.level debug`) for more output; stop with ctrl-c.
 
 ## Scripting the mock's replies
 
@@ -82,7 +82,7 @@ Each was started with only Redis available:
 | `affect` | Redis | Works fully with its rules appraiser |
 | `avatar` | Redis | Works with `avatar.driver: "null"` (the isolated start); publishes `avatar.state` at 5 Hz |
 | `dashboard` | Nothing (a host process) | Works with Redis down at <http://localhost:3000> (`dashboard.port`). Audio needs `voice` |
-| `voice` | Redis and a TTS server at `TTS_URL` | With `voice.engine: stub` (the isolated start) it needs no TTS server. Otherwise each `brain.say` logs a synthesis failure and still emits `voice.done` |
+| `voice` | Redis and a TTS server (the `tts` container) | With `voice.engine: stub` (the isolated start) it needs no TTS server. Otherwise each `brain.say` logs a synthesis failure and still emits `voice.done` |
 | `cortex` | Redis and a chat model | With `llm.provider: mock` (the isolated start) it answers by itself. Otherwise it logs `waiting for the model backend` every 3 seconds until the model answers |
 | `memory` | Redis, and Postgres plus Ollama unless stubbed | With `brain.memory.store: memory` and `brain.memory.embedder: hash` (the isolated start) it needs neither. Without them it logs `waiting for ollama (embeddings)...` until Ollama answers |
 | `chat` | `chat.twitch.channel` for the real source | Idles `degraded` without a channel and still accepts injected chat |
@@ -115,9 +115,8 @@ When you are done, stop the background jobs with `pkill -f "scripts/dev/"` and `
 [Cortex](../../start/glossary.md#cortex) answering with the mock model. Cortex needs `salience` and `affect` beside it; `memory` is optional.
 
 ```bash
-docker compose up -d redis
+mise run cohostctl -- compose up -d redis
 mise run build
-export REDIS_URL=redis://localhost:6379
 COHOST_ISOLATION='{"LLM_PROVIDER":"mock"}' mise run dev:cortex &
 mise run --jobs 2 dev:salience ::: dev:affect &
 COHOST_ISOLATION='{"CHAT_SOURCES":"[fake]"}' mise run dev:chat &

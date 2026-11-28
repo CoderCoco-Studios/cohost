@@ -1,19 +1,17 @@
-# Base stack. CPU-only by default; GPU is layered on via docker-compose.gpu.yml
-# (install.sh writes COMPOSE_FILE into .env so plain `docker compose up` picks both).
+# Base stack. CPU-only by default; the GPU overlay docker-compose.gpu.yml is layered on by the control plane when the
+# setting stack.gpu asks for it (control-plane CTRL-STACK-033).
 #
-#   The dashboard is not a Compose service: it runs on the host (`mise run dashboard`) and its Launch button
-#   runs `docker compose up -d` for the stack, writing each unit's projection first and delivering each started unit's
-#   credentials into its /run/cohost tmpfs after. By hand (`mise run config:project` first; the services then wait for their
-#   credentials until the dashboard or `mise run deliver` delivers them):
-#   docker compose up -d                 # everything
-#   docker compose up -d --build         # everything, rebuilding the service images first (cohostctl rebuild)
-#   docker compose up -d chat salience affect memory cortex voice avatar   # minimal talking path
-#   docker compose --profile ears up -d  # add the listener (reads what connectors publish)
-#   docker compose --profile mouth up -d # add the speaker (writes her voice to the sinks)
-#   docker compose --profile discord up -d # add the Discord connector (the one bot login: source and sink `discord`)
-#   docker compose --profile eyes up -d  # add OBS vision
-#   cohostctl consolidate                # one-shot viewer-note pass (profile maintenance; best-effort, see below)
-#   cohostctl reembed                    # one-shot vector migration after changing the embedder (memory stopped first)
+#   The dashboard is not a Compose service: it runs on the host (`mise run dashboard`) and its Launch button runs Compose for
+#   the stack with `-f` for each file and a `--profile` for each optional service the settings call for (eyes, ears, mouth,
+#   discord, pocket, nemotron, kyutai; control-plane CTRL-STACK-025), writing each unit's projection first and delivering each
+#   started unit's credentials into its /run/cohost tmpfs after. By hand, through the same files, profiles and images
+#   (`mise run config:project` first; the services then wait for their credentials until the dashboard or `mise run deliver`
+#   delivers them):
+#   mise run cohostctl -- compose up -d          # everything the settings call for
+#   mise run cohostctl -- compose up -d --build  # the same, rebuilding the service images first (cohostctl rebuild)
+#   mise run cohostctl -- compose up -d chat salience affect memory cortex voice avatar   # minimal talking path
+#   cohostctl consolidate                        # one-shot viewer-note pass (profile maintenance; best-effort, see below)
+#   cohostctl reembed                            # one-shot vector migration after changing the embedder (memory stopped first)
 
 # The settings every application service gets, whatever its environment: the restart policy, the host gateway, the bus
 # dependency and the container healthcheck. A service that must hold less (tools, DEPLOY-COMPOSE-026) takes this block
@@ -42,13 +40,13 @@ x-ts-service-base: &ts-base  # @spec DEPLOY-COMPOSE-026, DEPLOY-COMPOSE-031
   # No core file: a crash must not write a process's memory, credentials included, to disk.
   ulimits: { core: 0 }  # @spec DEPLOY-COMPOSE-034
 
-x-ts-service: &ts-service  # @spec DEPLOY-COMPOSE-002, DEPLOY-COMPOSE-015, DEPLOY-COMPOSE-025
+x-ts-service: &ts-service  # @spec DEPLOY-COMPOSE-002, DEPLOY-COMPOSE-015, DEPLOY-COMPOSE-025, DEPLOY-COMPOSE-035
   <<: *ts-base
-  env_file: .env
-  # The environment every application service gets: the in-network addresses, and the one pass-through for an isolated
-  # start. Operator settings and credentials live in the settings store (data/store/), which no container mounts: each service
-  # mounts its own projection and receives its credentials in memory. Nothing else is interpolated here, and .env adds only
-  # the bootstrap variables of the HLD's "what lives where" table.
+  # The environment every application service gets: the in-network addresses and the config directory as constants
+  # (internal wiring, config CFG-ENV-013), and the one pass-through for an isolated start. Operator settings and credentials
+  # live in the settings store (data/store/), which no container mounts: each service mounts its own projection and receives
+  # its credentials in memory. No service reads an env file. A container's data directory is /app/data, `data` under the
+  # image's workspace root, so each program's log file lands in the ./data/logs mount (DEPLOY-COMPOSE-029).
   environment:  # @spec DEPLOY-COMPOSE-003
     REDIS_URL: redis://redis:6379
     DATABASE_URL: postgres://cohost:cohost@postgres:5432/cohost
@@ -57,8 +55,6 @@ x-ts-service: &ts-service  # @spec DEPLOY-COMPOSE-002, DEPLOY-COMPOSE-015, DEPLO
     STT_URL: http://stt:8000
     VOICE_URL: http://voice:8700
     CONFIG_DIR: /app/config
-    # Pinned so each program's log file lands in the ./data/logs mount whatever .env says (DEPLOY-COMPOSE-029).
-    COHOST_DATA_DIR: /app/data
     # The JSON preset the control plane sets on the `docker compose` process for an isolated start; empty leaves the
     # stored settings in charge (CTRL-RUNTIME-009).
     COHOST_ISOLATION: ${COHOST_ISOLATION:-}  # @spec DEPLOY-COMPOSE-017
@@ -146,9 +142,9 @@ services:  # @spec DEPLOY-COMPOSE-001
     ports: ["127.0.0.1:8000:8000"]
 
   # ---------- optional speech engine servers (DEPLOY-ENG-001..020) ----------
-  # Each is built from a pinned source and runs behind its own profile; the owner enables it in COMPOSE_PROFILES in .env and
-  # selects it in the settings. Each caches its weights under /root/.cache, in its own volume. None is an application service:
-  # no SERVICE build argument, no x-ts-service anchor, no ./config mount, no env_file. Engine servers publish on loopback only.
+  # Each is built from a pinned source and runs behind its own profile, which the control plane passes when the settings
+  # select that engine (control-plane CTRL-STACK-030). Each caches its weights under /root/.cache, in its own volume. None is an application service:
+  # no SERVICE build argument, no x-ts-service anchor, no ./config mount. Engine servers publish on loopback only.
   tts-pocket:  # @spec DEPLOY-ENG-001, DEPLOY-ENG-004, DEPLOY-ENG-008, DEPLOY-ENG-009, DEPLOY-ENG-011, DEPLOY-ENG-012, DEPLOY-ENG-014, DEPLOY-ENG-015, DEPLOY-ENG-019
     image: cohost-tts-pocket:4.0.1
     build:
@@ -264,7 +260,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # One-shot viewer-note consolidation (the memory image, `consolidate` entry point): run it by hand after
   # shutting the AI down, `cohostctl consolidate`, which delivers the memory unit's credentials it waits for. Profile `maintenance`
   # keeps it out of `docker compose up`. Best-effort: memory catches up at its next start if it never runs.
-  # No redis: the entry point never opens the bus. Inherits the anchor's env_file, environment and extra_hosts, and restates
+  # No redis: the entry point never opens the bus. Inherits the anchor's environment and extra_hosts, and restates
   # its volumes (./data/logs and the memory unit's projection); depends_on is restated because a service's own map replaces the anchor's.
   consolidate:  # @spec DEPLOY-COMPOSE-018, DEPLOY-COMPOSE-019
     <<: *ts-service
@@ -335,9 +331,9 @@ services:  # @spec DEPLOY-COMPOSE-001
       tts: { condition: service_started }
       tts-pocket: { condition: service_started, required: false }
 
-  # The tool-calling unit (services/tools, TOOL-SVC-*). Least privilege (DEPLOY-COMPOSE-026): no env_file, and no database
+  # The tool-calling unit (services/tools, TOOL-SVC-*). Least privilege (DEPLOY-COMPOSE-026): no database
   # or engine address; it gets the bus address, the config directory it reads and the isolation pass-through, plus its projection
-  # and the host gateway (host-side MCP servers). It has no profile, so a plain `docker compose up -d` runs it.
+  # and the host gateway (host-side MCP servers). It has no profile, so every `up` of the stack runs it.
   tools:  # @spec DEPLOY-COMPOSE-026, DEPLOY-COMPOSE-027
     <<: *ts-base
     build: { context: ., args: { SERVICE: tools } }

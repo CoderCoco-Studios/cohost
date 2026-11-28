@@ -3,17 +3,28 @@ import assert from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { randomBytes } from "node:crypto";
 import { resolveDockerBin } from "@cohost/control";
+import { openStore } from "@cohost/store";
 
 // MOD-TEST-007 end to end: the whole stack under Docker with every unit's isolation preset, a real dashboard process
 // in front of it, and each unit's declared input answered by that unit. Heavy (the first run pulls images), so it runs
-// only where COHOST_LIVE_STACK=1, Docker answers, and the environment carries the mock presets (README quickstart:
-// `set -a; . ./.env; set +a`, with COMPOSE_PROFILES=eyes,ears,mouth,discord and the presets (CONNECTIONS_DISCORD_ENABLED=false among them) of CTRL-MANIFEST-003 in `.env`) and ports
-// 3000 and 3001 are free (the dashboard under test binds them).
+// only where COHOST_LIVE_STACK=1, Docker answers, and ports 3000 and 3001 are free (the dashboard under test binds them).
+// The dashboard opens the test environment's temporary settings store (scripts/test-env.sh), seeded from the examples. Before
+// it starts, the test sets there a control token of its own (sent as the bearer; the dashboard refuses a CONTROL_TOKEN in its
+// own environment, settings-store STORE-TOK-005) and the settings of STAND_INS: each unit's stand-in backends (the values of
+// its isolation preset, control-plane CTRL-MANIFEST-003) with ears (the http source) and mouth (the dryrun sink) on, and vision
+// and Discord off. A Launch passes no isolation preset, so the stand-ins are settings here. Launch derives the optional
+// services from them (control-plane CTRL-STACK-025 to CTRL-STACK-030): ears and mouth on, eyes, connector-discord and the
+// engine servers off; the test checks that derivation, that every unit it turns on is up and that no container of one it turns
+// off exists. It then starts eyes and connector-discord isolated (their presets; the start adds the named service's profile,
+// CTRL-STACK-032), waits for them, and injects into each unit that runs.
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const env: NodeJS.ProcessEnv = { ...process.env };
-const TOKEN = env.CONTROL_TOKEN ?? "";
+delete env.CONTROL_TOKEN;
+/** This run's control token, set in the test environment's store before the dashboard starts: never the owner's. */
+const TOKEN = randomBytes(24).toString("hex");
 const BASE = "http://127.0.0.1:3000";
 const docker = resolveDockerBin("auto", env);
 
@@ -23,7 +34,7 @@ const sh = (args: string[]) => new Promise<string>((resolve, reject) => {
   execFile(docker.bin, args, { env, cwd: root, timeout: 30_000, maxBuffer: 64 << 20 }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
 });
 const skip = process.env.COHOST_LIVE_STACK !== "1" ? "set COHOST_LIVE_STACK=1 to run the live stack test"
-  : !TOKEN ? "CONTROL_TOKEN is not in the environment"
+  : !process.env.COHOST_TEST_ENV ? "run through scripts/test-env.sh (mise run test), so the store is a temporary one"
   : !docker.ok ? docker.detail
   : await sh(["info"]).then(() => undefined, () => "no reachable Docker daemon");
 
@@ -60,10 +71,40 @@ async function waitSpeakingGateOpen(deadline: number): Promise<void> {
     await sleep(1000);
   }
 }
+/** The stand-in settings of the stack under test: each unit's isolation preset as settings, ears and mouth on. */
+const STAND_INS: Record<string, unknown> = {
+  "chat.sources": ["fake"],
+  "brain.memory.store": "memory",
+  "brain.memory.embedder": "hash",
+  "llm.provider": "mock",
+  "tools.mode": "mock",
+  "voice.engine": "stub",
+  "avatar.driver": "null",
+  "vision.enabled": false,
+  "vision.provider": "stub",
+  "ears.sources": ["http"],
+  "ears.stt_engine": "stub",
+  "mouth.outputs.discord.enabled": false,
+  "mouth.outputs.dryrun.enabled": true,
+  "connections.discord.enabled": false,
+};
+/** The optional services STAND_INS turns on and off (control-plane CTRL-STACK-025). */
+const DERIVED_ON = ["ears", "mouth"];
+const DERIVED_OFF = ["eyes", "connector-discord", "tts-pocket", "stt-nemotron", "stt-kyutai"];
+/** Derived off, started isolated after Launch: eyes needs no OBS and the connector no Discord under their presets. */
+const ISOLATED = ["eyes", "connector-discord"];
 const chat = (text: string) => ({ platform: "twitch", user: "live_verify", text, mentionsCohost: true });
 
 // @spec MOD-TEST-007, MOD-TEST-008
 test("every unit of the isolated stack answers its declared input", { skip, timeout: 900_000 }, async () => {
+  const store = await openStore({ profile: "other" });
+  try {
+    store.setToken(TOKEN);
+    for (const [path, value] of Object.entries(STAND_INS)) {
+      const r = store.setKey(path, value);
+      assert.ok(r.ok, `${path}: ${JSON.stringify(r)}`);
+    }
+  } finally { store.close(); }
   const dash: ChildProcess = spawn(process.execPath, [join(root, "services/dashboard/dist/index.js")], { env, cwd: root, stdio: "ignore" });
   let launchedHere = false;
   try {
@@ -78,26 +119,34 @@ test("every unit of the isolated stack answers its declared input", { skip, time
       if ((await api("GET", "/stack").catch(() => ({ status: 0 }))).status === 200) break;
       await sleep(1000);
     }
-    const stack0 = (await api("GET", "/stack")).json;
-    if (stack0.state !== "up") {
-      launchedHere = true;
-      let status = 0;
-      for (let i = 0; i < 30 && status !== 202; i++) {
-        status = (await api("POST", "/stack/launch")).status;
-        if (status !== 202) await sleep(2000);
-      }
-      assert.equal(status, 202, "the stack launch was not accepted");
-      for (let i = 0; ; i++) {
-        assert.ok(i < 120, "the stack did not reach up");
-        const s = (await api("GET", "/stack")).json;
-        if (s.state === "up" && !s.action) break;
-        await sleep(5000);
-      }
+    const derived: { service: string; on: boolean; reason?: string }[] = (await api("GET", "/stack")).json.derived ?? [];
+    assert.deepEqual(derived.filter((d) => d.on).map((d) => d.service), DERIVED_ON, `the derivation: ${JSON.stringify(derived)}`);
+    assert.deepEqual(derived.filter((d) => !d.on).map((d) => d.service), DERIVED_OFF);
+    // Launch always, so the stack runs this store's settings whatever was running before.
+    launchedHere = true;
+    let status = 0;
+    for (let i = 0; i < 30 && status !== 202; i++) {
+      status = (await api("POST", "/stack/launch")).status;
+      if (status !== 202) await sleep(2000);
     }
-    // every unit up before injecting
+    assert.equal(status, 202, "the stack launch was not accepted");
+    for (let i = 0; ; i++) {
+      assert.ok(i < 120, "the stack did not reach up");
+      const s = (await api("GET", "/stack")).json;
+      if (s.state === "up" && !s.action) break;
+      await sleep(5000);
+    }
+    for (const off of DERIVED_OFF) {
+      assert.equal((await sh(["ps", "-aq", "--filter", `label=com.docker.compose.service=${off}`])).trim(), "", `${off} is derived off: no container`);
+    }
+    for (const unit of ISOLATED) {
+      const r = await api("POST", `/services/${unit}/start`, { isolated: true }, { "content-type": "application/json" });
+      assert.ok((r.status === 200 || r.status === 202) && r.json?.ok === true, `${unit}: isolated start answered ${r.status} ${JSON.stringify(r.json)}`);
+    }
+    // every unit the settings run is up before injecting
     for (let i = 0; ; i++) {
       const states: Record<string, string> = Object.fromEntries((await api("GET", "/services")).json.services.map((s: any) => [s.service, s.state]));
-      const bad = Object.entries(states).filter(([, st]) => st !== "up");
+      const bad = Object.entries(states).filter(([u, st]) => (!DERIVED_OFF.includes(u) || ISOLATED.includes(u)) && st !== "up");
       if (bad.length === 0) break;
       assert.ok(i < 60, `units not up: ${bad.map((b) => b.join("=")).join(", ")}`);
       await sleep(3000);

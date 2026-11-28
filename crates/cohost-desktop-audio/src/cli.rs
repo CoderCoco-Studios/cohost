@@ -124,7 +124,7 @@ impl Options {
             .unwrap_or_else(|| DEFAULT_REDIS_URL.to_string());
         let Some(token) = resolve_token(token_flag, env_value(env, "CONTROL_TOKEN")) else {
             return Err(UsageError(
-                "no control token: set CONTROL_TOKEN to the value in cohost's .env (or pass --token)"
+                "no control token: export CONTROL_TOKEN with cohost's control token from your password manager (or pass --token)"
                     .into(),
             ));
         };

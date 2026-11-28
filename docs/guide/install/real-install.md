@@ -30,9 +30,8 @@ By the end of this page you will have the real stack running: a language model a
    ./scripts/install.sh
    ```
 
-   This installs [Docker](../../start/glossary.md#docker) and mise if they are missing, installs the project's Node, pnpm, Rust, Zig and Python through mise, builds the code and the connection to the [bus](../../start/glossary.md#bus), and downloads the images and models. If it installs Docker, it stops and asks you to log out and back in; do that and run it again. [What you need](prerequisites.md#what-the-installer-does) lists every step. Along the way it sets up four things you need to know about:
+   This installs [Docker](../../start/glossary.md#docker) and mise if they are missing, installs the project's Node, pnpm, Rust, Zig and Python through mise, builds the code and the connection to the [bus](../../start/glossary.md#bus), and downloads the images and models. If it installs Docker, it stops and asks you to log out and back in; do that and run it again. [What you need](prerequisites.md#what-the-installer-does) lists every step. Along the way it sets up three things you need to know about:
 
-   - **`.env`**, copied from `.env.example`. It holds only a few per-machine settings (which optional services to run, the Docker program, image tags) and never a password or key. The [environment and ports](../../advanced/reference/env.md) page lists them.
    - **The [settings store](../../start/glossary.md#settings-store)**, `data/store/cohost.db`, seeded with the default settings, personality and avatar expressions from the examples in `config/`. Every setting and credential lives here; you change them on the dashboard, never by editing a file.
    - **The [master key](../../start/glossary.md#master-key)**, which encrypts your credentials in the store. It lives in your home folder, outside the checkout. When it is made, the installer prints its [recovery key](../../start/glossary.md#recovery-key) once. Save it in your password manager: it is the only way to get your credentials back if the key file is lost. See [the recovery key](../operate/settings.md#the-recovery-key).
    - **The [control token](../../start/glossary.md#control-token)**, cohost's one lock: the password the dashboard asks for. The installer makes one and prints it once. Save it in your password manager too; the store keeps only a check value, so no file on the machine holds it. If you lose it, `mise run config:token` makes a new one.
@@ -66,44 +65,38 @@ By the end of this page you will have the real stack running: a language model a
 
 ## Optional pieces
 
-Four services are off until you ask. They are [Compose profiles](../../start/glossary.md#compose-profile):
+Some services run only when your settings call for them. Each Launch works out which ones from the settings, so there is no list to edit: fill in the settings on the **Settings** screen and press Launch.
 
-| Profile | What it adds | Page |
-| --- | --- | --- |
-| `eyes` | Looks at your game through [OBS](../../start/glossary.md#obs) | [OBS and the voice on stream](../connect/obs.md) |
-| `ears` | Listens: turns what the [connectors](../../start/glossary.md#connector) hear into text with [speech-to-text](../../start/glossary.md#stt) | [Discord](../connect/discord.md) |
-| `mouth` | Speaks into the connectors' outputs | [Discord](../connect/discord.md) |
-| `discord` | The one Discord bot | [Discord](../connect/discord.md) |
+| Service | What it adds | Runs when | Page |
+| --- | --- | --- | --- |
+| `eyes` | Looks at your game through [OBS](../../start/glossary.md#obs) | `vision.enabled` is on | [OBS and the voice on stream](../connect/obs.md) |
+| `ears` | Listens: turns what the [connectors](../../start/glossary.md#connector) hear into text with [speech-to-text](../../start/glossary.md#stt) | A source in `ears.sources` needs it | [Discord](../connect/discord.md) |
+| `mouth` | Speaks into the connectors' outputs | An enabled output in `mouth.outputs` needs it | [Discord](../connect/discord.md) |
+| `discord` | The one Discord bot | `connections.discord.enabled` is on, the bot token is set and the server and voice channel are filled in | [Discord](../connect/discord.md) |
 
-To keep the ones you want on across restarts and Launch, list them in `.env`:
+The optional speech engine servers follow the engine you select: the Pocket voice engine server runs when `voice.engine` is `pocket`, and the streaming transcription servers when `ears` runs and `ears.stt_engine` is `nemotron` or `kyutai`. Select the engine on the **Settings** screen (Voice or Hearing) and press Launch. Each is built from source on its first use, which takes minutes.
 
-```dotenv
-COMPOSE_PROFILES=discord,ears,mouth
-```
-
-Add `eyes` to the list when you turn on vision. You can also start one by hand: `docker compose --profile ears up -d`.
-
-The optional speech engine servers have their own profiles: `pocket` (the Pocket voice engine, `voice.engine: pocket`), `nemotron` and `kyutai` (the streaming transcription servers, `ears.stt_engine: nemotron` or `kyutai`). Add the ones you use to `COMPOSE_PROFILES`, select the engine on the **Settings** screen (Voice or Hearing), and press Launch. Each is built from source on its first use, which takes minutes.
+The Services screen shows a service your settings leave off as an `Off` row with the reason, and its **Start** still offers an isolated test start. A change to these settings applies at the next Launch, which also removes the containers of optional services the settings leave off (their data is kept).
 
 ## A graphics card
 
-If the installer found an NVIDIA card it set `COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml` in `.env`, which adds the GPU overlay. You do not need to do anything else.
+The setting `stack.gpu` (Settings screen, **Stack** section) chooses the GPU overlay, `docker-compose.gpu.yml`. At its default, `auto`, Launch uses the overlay when Docker reports an NVIDIA runtime, which the installer sets up when it finds an NVIDIA card. You do not need to do anything else; `on` and `off` force the choice.
 
-The GPU overlay runs the [TTS](../../start/glossary.md#tts) engine, [Kokoro](../../start/glossary.md#kokoro), from its CUDA 12.8 build, `ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu128`. That build is the one RTX 50-series cards need, and it needs an NVIDIA driver of the R570 series or newer (on [WSL2](../../start/glossary.md#wsl2), the Windows driver). If `docker compose ps` shows `tts` restarting, or its log says "no kernel image is available" or names an unsupported driver, update the driver, or switch to the CUDA 12.6 build by adding this line to `.env` and pressing Launch again. Use the CUDA 12.6 build from the start on a GTX 9xx or 10xx card (Maxwell or Pascal), which the CUDA 12.8 build does not support, or on an arm64 host, for which the CUDA 12.8 build is not published:
+The GPU overlay runs the [TTS](../../start/glossary.md#tts) engine, [Kokoro](../../start/glossary.md#kokoro), from its CUDA 12.8 build, `ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu128`. That build is the one RTX 50-series cards need, and it needs an NVIDIA driver of the R570 series or newer (on [WSL2](../../start/glossary.md#wsl2), the Windows driver). If the Services screen shows `tts` restarting, or its log says "no kernel image is available" or names an unsupported driver, update the driver, or switch to the CUDA 12.6 build by setting `stack.images.kokoro` on the **Stack** section of the Settings screen and pressing Launch again. Use the CUDA 12.6 build from the start on a GTX 9xx or 10xx card (Maxwell or Pascal), which the CUDA 12.8 build does not support, or on an arm64 host, for which the CUDA 12.8 build is not published:
 
-```sh
-KOKORO_IMAGE=ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu126
+```bash
+mise run config:set -- stack.images.kokoro ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu126
 ```
 
 The CUDA 12.6 build does not run on RTX 50-series cards.
 
-If you run a Windows `docker.exe` from WSL2, that program splits the list on `;` instead of `:`. Also set `COMPOSE_PATH_SEPARATOR` to `:` in `.env` in that case. The GPU overlay has not been run through `docker.exe`.
+If you run a Windows `docker.exe` from WSL2, leave `stack.docker_bin` at `auto`, which runs `docker.exe` when `docker` is not on the WSL path, or set it to `docker.exe`. The GPU overlay has not been run through `docker.exe`.
 
 ## How you know it worked
 
 - The Services screen shows each running service as `up`, with mode `live` (or `off` for a feature you have not enabled).
 - Typing a line into **Test inputs** gets a reply from the real model, and the reply is spoken on the dashboard page once audio is on in the header.
-- `docker compose ps` lists `redis`, `postgres`, `ollama`, `tts` and `stt` as running.
+- The Services screen lists `redis`, `postgres`, `ollama`, `tts` and `stt` as `up`.
 
 ::: aside
 Real model, real voice, real me. Try not to get attached. I will remember it if you do.
@@ -114,7 +107,7 @@ Real model, real voice, real me. Try not to get attached. I will remember it if 
 - **Launch fails or `models` exits with an error.** A model download failed, usually the network. Check your connection and press Launch again. The models are the ones the `llm.model`, `llm.embed_model` and `vision.model` settings name; a failed download of a [hook](../../start/glossary.md#hook) model is only a warning.
 - **A service shows `degraded`.** That usually means it is waiting for an account you have not filled in. Fill it in on its Connect page (the setting or credential on the **Settings** screen), then restart that service from the Services screen.
 - **Replies are very slow.** There is no GPU, or the model is too big for it. Pick a smaller `llm.model`; see [choose a model](../tune/model.md).
-- **The dashboard refuses to start, naming `CONTROL_TOKEN`.** Either no control token is set, so run `mise run config:token` and save the token it prints, or `.env` or your shell defines `CONTROL_TOKEN`, which the dashboard refuses: the token belongs only in your password manager, so remove that line or variable. See [troubleshooting](../troubleshooting.md#the-dashboard-will-not-start-mentioning-control-token).
+- **The dashboard refuses to start, naming `CONTROL_TOKEN`.** Either no control token is set, so run `mise run config:token` and save the token it prints, or the shell that started it defines `CONTROL_TOKEN`, for example from a shell profile, which the dashboard refuses: the token belongs only in your password manager, so remove that variable. See [troubleshooting](../troubleshooting.md#the-dashboard-will-not-start-mentioning-control-token).
 - **Services show `waiting for credentials` after a reboot.** Docker restarted them, and they wait until the dashboard hands them their credentials. Start the dashboard, or run `mise run deliver`. See [after a reboot](../operate/settings.md#after-a-reboot).
 
 More cases are on the [troubleshooting page](../troubleshooting.md).

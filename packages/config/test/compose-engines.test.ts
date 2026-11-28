@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { ConfigSchema } from "../src/index.js";
+import { ConfigSchema, PRESENTATION } from "../src/index.js";
 
 // Structural checks of the optional engine servers (tts-pocket, stt-nemotron, stt-kyutai): the Compose files and the
 // Dockerfiles and script under docker/. Docker is not run: the files are parsed as YAML with merge keys resolved. No test
@@ -305,7 +305,7 @@ test("the GPU overlay reserves every NVIDIA device for ollama, tts and stt and s
 });
 
 // @spec DEPLOY-ENG-017
-test("the GPU overlay's tts defaults to Kokoro-FastAPI v0.10.0-cu128 with a dated reason; latest-cu128 is named nowhere; .env.example offers v0.10.0-cu126", () => {
+test("the GPU overlay's tts defaults to Kokoro-FastAPI v0.10.0-cu128 with a dated reason naming stack.images.kokoro; latest-cu128 is named nowhere; the setting's help offers v0.10.0-cu126", () => {
   assert.equal(gpu.services.tts!.image, "${KOKORO_IMAGE:-ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu128}");
   const lines = read("docker-compose.gpu.yml").split("\n");
   const at = lines.findIndex((l) => /^\s*image:.*kokoro-fastapi-gpu:v0\.10\.0-cu128/.test(l));
@@ -316,8 +316,11 @@ test("the GPU overlay's tts defaults to Kokoro-FastAPI v0.10.0-cu128 with a date
   const comment = lines.slice(from, at).join("\n");
   assert.match(comment, /RTX 50/, "the reason names RTX 50-series cards");
   assert.match(comment, /\b\d{4}-\d{2}-\d{2}\b/, "the comment dates the lookup");
-  for (const f of ["docker-compose.yml", "docker-compose.gpu.yml", ".env.example"]) assert.doesNotMatch(read(f), /latest-cu128/, f);
-  assert.ok(read(".env.example").split("\n").some((l) => /^#\s*KOKORO_IMAGE=ghcr\.io\/remsky\/kokoro-fastapi-gpu:v0\.10\.0-cu126$/.test(l)), "a commented KOKORO_IMAGE line naming v0.10.0-cu126");
+  assert.match(comment, /stack\.images\.kokoro/, "the comment names the setting that chooses another build");
+  assert.doesNotMatch(comment, /\.env\b|KOKORO_IMAGE=/, "no env file or variable to edit");
+  const help = PRESENTATION.keys["stack.images.kokoro"]!.help;
+  for (const [name, text] of [["docker-compose.yml", read("docker-compose.yml")], ["docker-compose.gpu.yml", read("docker-compose.gpu.yml")], ["stack.images.kokoro help", help]] as const) assert.doesNotMatch(text, /latest-cu128/, name);
+  assert.ok(help.includes("ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu126"), "the help names the CUDA 12.6 build");
 });
 
 // @spec DEPLOY-ENG-019, DEPLOY-COMPOSE-033, DEPLOY-COMPOSE-034

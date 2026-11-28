@@ -29,7 +29,7 @@ Mock mode means my answers are canned echoes and my voice is silence. Think of i
    cd cohost
    ```
 
-2. Run the installer. It installs what is missing, including mise and the project's toolchains (see [what the installer does](prerequisites.md#what-the-installer-does)), builds the code and the connection to the [bus](../../start/glossary.md#bus), writes your `.env`, and creates the [settings store](../../start/glossary.md#settings-store) with the default settings. If it installs [Docker](../../start/glossary.md#docker) for you, it will ask you to log out and back in and run it again.
+2. Run the installer. It installs what is missing, including mise and the project's toolchains (see [what the installer does](prerequisites.md#what-the-installer-does)), builds the code and the connection to the [bus](../../start/glossary.md#bus), and creates the [settings store](../../start/glossary.md#settings-store) with the default settings. If it installs [Docker](../../start/glossary.md#docker) for you, it will ask you to log out and back in and run it again.
 
    ```bash
    ./scripts/install.sh --no-pull
@@ -40,13 +40,12 @@ Mock mode means my answers are canned echoes and my voice is silence. Think of i
    <details>
    <summary>Already have Docker and mise?</summary>
 
-   You can skip the installer. Check the system prerequisites, install the project's toolchains, create `.env` from its example and set the control token:
+   You can skip the installer. Check the system prerequisites, install the project's toolchains and set the control token:
 
    ```bash
    mise run doctor
    mise trust
    mise install
-   cp .env.example .env
    mise run config:token
    ```
 
@@ -65,7 +64,7 @@ Mock mode means my answers are canned echoes and my voice is silence. Think of i
 
 5. Press **Launch**. This builds and starts everything else. Be patient: the first time it downloads images and, through the `models` service, the language models.
 
-6. Switch the outside dependencies to their stand-ins with an isolated start, which edits no file and writes nothing to `.env`. On the Services screen, press **Start** (or **Restart**) on `chat`, `memory`, `cortex` and `voice`, switch on **Isolated** in each dialog and confirm (starting `cortex` isolated also starts `salience` and `affect`). In order, they now run on: scripted fake chat, one message every eight seconds; memory kept in the program and lost when it stops, with simple offline [embeddings](../../start/glossary.md#embedding); canned echo replies from the [LLM](../../start/glossary.md#llm); and a voice that returns silent audio. The avatar is off by default.
+6. Switch the outside dependencies to their stand-ins with an isolated start, which edits no file. On the Services screen, press **Start** (or **Restart**) on `chat`, `memory`, `cortex` and `voice`, switch on **Isolated** in each dialog and confirm (starting `cortex` isolated also starts `salience` and `affect`). In order, they now run on: scripted fake chat, one message every eight seconds; memory kept in the program and lost when it stops, with simple offline [embeddings](../../start/glossary.md#embedding); canned echo replies from the [LLM](../../start/glossary.md#llm); and a voice that returns silent audio. The avatar is off by default.
 
 7. When the Services screen settles, press **Audio off** in the header (it then reads **Audio on**) so your browser is allowed to play sound.
 
@@ -76,13 +75,13 @@ Mock mode means my answers are canned echoes and my voice is silence. Think of i
 - The preview face on the dashboard moves its mouth in time with each reply. The audio is silent, so the face is all you get.
 - A line you type in **Test inputs** takes the same road and gets an echoed reply.
 
-Optional pieces (`eyes`, `ears`, `mouth` and the Discord [connector](../../start/glossary.md#connector)) are [Compose profiles](../../start/glossary.md#compose-profile), which means they stay off until you ask for them. You do not need them to see a healthy stack.
+Optional pieces (`eyes`, `ears`, `mouth` and the Discord [connector](../../start/glossary.md#connector)) run only when your settings call for them, so with the default settings the Services screen shows them as `Off` rows with the reason. You do not need them to see a healthy stack.
 
 ## If it didn't
 
 - **The installer stopped after installing Docker.** That is expected: it needs you to log out and back in so your user is in the `docker` group. Run it again.
 - **`mise run dashboard` says a tool is missing or `mise` is not found.** Open a new terminal so the mise activate line the installer added takes effect, or run `mise install` in the cohost folder. `mise run doctor` lists any system prerequisite that is missing and how to fix it.
-- **The dashboard says `docker` is not found on WSL2.** Docker Desktop's WSL integration is probably off for your distribution. Either turn it on in Docker Desktop (Settings, Resources, WSL integration) or put `COHOST_DOCKER_BIN=docker.exe` in `.env` so cohost runs every Docker command through the Windows program.
+- **The dashboard says `docker` is not found on WSL2.** Docker Desktop's WSL integration is probably off for your distribution. Either turn it on in Docker Desktop (Settings, Resources, WSL integration) or set `stack.docker_bin` to `docker.exe` (Settings screen, **Stack** section) so cohost runs every Docker command through the Windows program, and press Launch again. At its default, `auto`, it runs `docker.exe` when `docker` is not on the WSL path. The [Single-PC checklist](../../advanced/testing/single-pc.md) walks a whole run on one WSL2 machine.
 - **A service stays `degraded` or `down`.** Open the Services screen, read its note, and see [service health](../operate/health.md).
 - **The first Launch seems stuck.** It is probably downloading models. That can take a long time on a slow connection.
 

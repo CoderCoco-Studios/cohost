@@ -43,8 +43,6 @@ test("the shipped example sets the file and http outputs to literals, with the o
   assert.match(block, /http:[^\n]*\n\s+enabled: false\s+#/);
   assert.match(block, /url: ""\s+#/);
   for (const line of block.split("\n").filter((l) => /^\s{6}[a-z_]+:/.test(l))) assert.match(line, /#/, `a comment on: ${line.trim()}`);
-  const env = readFileSync(join(repo, ".env.example"), "utf8");
-  for (const name of ["MOUTH_FILE_ENABLED", "MOUTH_HTTP_ENABLED", "MOUTH_HTTP_URL"]) assert.doesNotMatch(env, new RegExp(name), name);
   const text = parse(example) as { mouth: { outputs: Record<string, Record<string, unknown>> } };
   const parsed = ConfigSchema.parse({ ...baseCfg(), mouth: text.mouth });
   assert.deepEqual(parsed.mouth.outputs.file, { enabled: false, dir: "mouth/outputs", max_files: 100 });

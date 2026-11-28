@@ -18,8 +18,8 @@ The co-host speaks each line through one speech engine, chosen by the setting `v
 
 | Engine (`voice.engine`) | Speech server | Where it runs | Text leaves the machine? | Parallel requests |
 | --- | --- | --- | --- | --- |
-| `kokoro` (default) | Kokoro-FastAPI, the [`tts`](../../start/glossary.md#tts) [container](../../start/glossary.md#container) | Inside the [Docker Compose](../../start/glossary.md#docker-compose) stack | No, unless you point `TTS_URL` elsewhere | 2 |
-| `pocket` | Kyutai Pocket TTS, the `tts-pocket` container | Inside the stack, behind the `pocket` [profile](../../start/glossary.md#compose-profile) | No, unless `voice.pocket.url` names another host | 1 |
+| `kokoro` (default) | Kokoro-FastAPI, the [`tts`](../../start/glossary.md#tts) [container](../../start/glossary.md#container) | Inside the [Docker Compose](../../start/glossary.md#docker-compose) stack | No | 2 |
+| `pocket` | Kyutai Pocket TTS, the `tts-pocket` container | Inside the stack, started by Launch when `voice.engine` is `pocket` | No, unless `voice.pocket.url` names another host | 1 |
 | `openai` | Any server that speaks the OpenAI speech route | Wherever you run it, or a hosted service | Yes, to the address you write in `voice.openai.base_url` | 2 |
 | `stub` | None | Nowhere | No | none |
 
@@ -35,9 +35,8 @@ Kyutai's Pocket TTS runs on the CPU (about two cores). It handles one request at
 
 To use it:
 
-1. Enable its [Compose profile](../../start/glossary.md#compose-profile): add `pocket` to `COMPOSE_PROFILES` in `.env`, then start the stack again. The server is published on `127.0.0.1:8881` for checks.
-2. Set `voice.engine` to `pocket`. Leave `voice.pocket.url` at its default, `http://tts-pocket:8000`, which is the container's address on the Compose network.
-3. Restart the voice service. The first start downloads the model into the `tts-pocket-cache` volume, which can take a while. Until the model has loaded the dashboard shows voice as degraded; cohost checks the server's `/health` every 10 seconds and clears the state when the model answers.
+1. Set `voice.engine` to `pocket`. Leave `voice.pocket.url` at its default, `http://tts-pocket:8000`, which is the container's address on the Compose network; with both, the `tts-pocket` server runs at the next Launch. The server is published on `127.0.0.1:8881` for checks.
+2. Press **Launch**. The first Launch builds the server from source, which takes minutes. The first start downloads the model into the `tts-pocket-cache` volume, which can take a while. Until the model has loaded the dashboard shows voice as degraded; cohost checks the server's `/health` every 10 seconds and clears the state when the model answers.
 
 Pocket's server adds 200 ms of silence to every reply. cohost keeps it, so a line lasts that much longer and the mouth closes after the speech.
 
@@ -72,4 +71,4 @@ If a server is slow to answer, raise `voice.timeout_ms` (default 15000). It is t
 ## Related
 
 - [Configuration reference](../../advanced/reference/config.md#voice): every `voice.*` key and its default.
-- [Environment and ports](../../advanced/reference/env.md): the Compose profiles and the ports they publish.
+- [Environment and ports](../../advanced/reference/env.md): the ports the engine servers publish.

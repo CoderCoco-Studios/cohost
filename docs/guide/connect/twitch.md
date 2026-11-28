@@ -44,7 +44,7 @@ mise run config:secret -- chat.twitch.access_token
 mise run config:secret -- chat.twitch.refresh_token
 ```
 
-cohost keeps credentials encrypted in its [settings store](../operate/settings.md), never in `.env` or a file of yours. Both tokens are required together: the refresh token must be set whenever the access token is. Twitch tokens expire, and cohost renews them itself. It keeps the renewed token on your machine in `data/chat/twitch-token.enc`, encrypted under a key only the `chat` service is given, so the folder holds no readable token and a restart does not lose it. If you generate a new pair, set it as above and restart `chat`: cohost notices and uses the new pair.
+cohost keeps credentials encrypted in its [settings store](../operate/settings.md), never in a file of yours. Both tokens are required together: the refresh token must be set whenever the access token is. Twitch tokens expire, and cohost renews them itself. It keeps the renewed token on your machine in `data/chat/twitch-token.enc`, encrypted under a key only the `chat` service is given, so the folder holds no readable token and a restart does not lose it. If you generate a new pair, set it as above and restart `chat`: cohost notices and uses the new pair.
 
 The co-host does not write into Twitch chat. It reads chat and speaks. The logged-in path has not been run against real Twitch yet, so treat it as the least-tested part of this page.
 
@@ -59,7 +59,7 @@ Whether Twitch sends these removal notices to the anonymous, read-only connectio
 ## How you know it worked
 
 - The Services screen shows `chat` as `up` with mode `live`.
-- The `chat` log says it connected to Twitch chat (`docker compose logs chat` shows it). The line `authenticated: false` is normal without a login.
+- The `chat` log says it connected to Twitch chat (`mise run cohostctl -- compose logs chat` shows it). The line `authenticated: false` is normal without a login.
 - Lines typed in your channel appear on the dashboard's live feed within a few seconds. A quiet channel stays quiet.
 
 ::: aside
@@ -71,7 +71,7 @@ If chat is quiet, I will not make things up. Well. Not until the idle chatter ki
 - **`chat` shows `degraded`.** `chat.twitch.channel` is empty, so the service is waiting for you. Set it and restart `chat`.
 - **Fake messages keep arriving.** `chat.sources` still lists `fake`. Remove `fake` from it in the **Chat** section and restart `chat`.
 - **`chat` will not start once the access token is set.** The refresh token is missing. Both are required together.
-- **Nothing appears and the channel is busy.** Check the channel name for a typo, and read the `chat` log with `docker compose logs chat`.
+- **Nothing appears and the channel is busy.** Check the channel name for a typo, and read the `chat` log with `mise run cohostctl -- compose logs chat`.
 
 More cases are on the [troubleshooting page](../troubleshooting.md).
 

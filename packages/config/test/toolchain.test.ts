@@ -440,8 +440,8 @@ test("each dev:<service> runs the unit runner with its unit over its and the pac
 
 // @spec DEPLOY-TOOL-015
 test("the infra, smoke, lid-check, hooks, bus, perf and stub tasks run their programs, last, so arguments after the task name reach them", () => {
-  assert.deepEqual(task("infra:up").run, ["docker compose up -d redis postgres ollama tts stt"]);
-  assert.deepEqual(task("infra:down").run, ["docker compose stop redis postgres ollama tts stt"]);
+  assert.deepEqual(task("infra:up").run, ["mise run cohostctl -- compose up -d redis postgres ollama tts stt"], "the overlay and engine images Launch uses (control-plane CTRL-CLI-020)");
+  assert.deepEqual(task("infra:down").run, ["mise run cohostctl -- compose stop redis postgres ollama tts stt"], "an observe-scope command, usable while the store cannot be");
   assert.deepEqual(task("smoke").run, ["scripts/compose-smoke.sh"]);
   assert.deepEqual(task("lid-check").run, ["node scripts/lid-check.mjs"]);
   assert.deepEqual(task("hooks:schemas").run, ["node scripts/gen-hook-schemas.mjs"]);
@@ -732,7 +732,7 @@ test("the test tasks run through test-env.sh, which gives the run temporary data
   assert.ok(data && conf && data !== conf, r.stdout);
   for (const dir of [data, conf]) assert.ok(dir.startsWith(tmpdir()) || dir.startsWith("/tmp"), `${dir} is a temporary directory`);
   assert.ok(!data.startsWith(repoRoot) && !conf.startsWith(repoRoot));
-  assert.equal(vars.COHOST_ENV_FILE, join(conf, ".env"));
+  assert.equal(vars.COHOST_ENV_FILE, "", "no env file is pointed at: cohost reads none");
   assert.equal(vars.COHOST_KEY_FILE, join(conf, "master.key"), "no test reads or creates the owner's master key");
   assert.equal(vars.COHOST_TEST_ENV, "1", "the store refuses its default key path under the test environment (STORE-KEY-001)");
   const examples = readdirSync(join(repoRoot, "config")).filter((f) => f.includes(".example.")).toSorted();

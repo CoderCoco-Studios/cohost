@@ -2,7 +2,6 @@ node_modules/
 dist/
 services/dashboard/dist-ui/
 *.tsbuildinfo
-.env
 data/
 *.log
 .DS_Store

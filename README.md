@@ -28,7 +28,7 @@ http://127.0.0.1:3000/unlock?n=...`), which unlocks your browser without typing
 the token, and press Launch. To reach mock mode, edit no file: on the Services
 screen, press Start (or Restart) on `chat`, `memory`, `cortex` and `voice` and
 switch on **Isolated** in each dialog, which gives each a stand-in backend.
-Nothing is appended to `.env`. For real accounts, follow
+For real accounts, follow
 [Install for real](https://codercoco-studios.github.io/cohost/guide/install/real-install).
 
 ## Documentation

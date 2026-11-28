@@ -4,7 +4,7 @@
 
 ## Status
 
-**#393 no `.env`, steps 1 and 3 built:** 274 specs: 270 `[x]`, 4 `[ ]`, 0 `[D]`; no cohost source reads the dashboard's former exposure variables, and the CFG-ENV-012 scan tolerates no pending read (CFG-ENV-008, -009, -012); see the index entry for the open gaps.
+**#393 no `.env`, built (steps 1, 3 and 4):** 274 specs: 272 `[x]`, 2 `[ ]`, 0 `[D]`; no cohost source reads the dashboard's former exposure variables, and the CFG-ENV-012 scan tolerates no pending read (CFG-ENV-008, -009, -012); the internal wiring is no setting anywhere an owner reads (CFG-ENV-013); no `.env.example` ships (CFG-USR-012 retired). Open: CFG-SCH-054 and CFG-RCV-001.
 
 **#372 settings-store design (docs only, not built):** 268 specs: 236 `[x]`, 32 `[ ]`, 0 `[D]`; the loader reads the unit's projection and the delivered credentials; the YAML and secrets-file specs are retired (still `[ ]` while the code has them) ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
 

@@ -16,7 +16,7 @@ The words your co-host says are written by a [language model](../../start/glossa
 
 ## How the choice works
 
-Which model answers is the setting `llm.provider`, in the **Language model** section of the dashboard's **Settings** screen. The model's name goes in `llm.model`, written the way that provider names it. Credentials such as API keys are set apart from the other settings: on the Settings screen they have a masked field marked **Set** or **Not set**, and from a terminal `mise run config:secret -- <path>` asks for one without showing it. Both store it encrypted in the [settings store](../operate/settings.md#where-your-settings-live); it never goes in a file or in `.env`.
+Which model answers is the setting `llm.provider`, in the **Language model** section of the dashboard's **Settings** screen. The model's name goes in `llm.model`, written the way that provider names it. Credentials such as API keys are set apart from the other settings: on the Settings screen they have a masked field marked **Set** or **Not set**, and from a terminal `mise run config:secret -- <path>` asks for one without showing it. Both store it encrypted in the [settings store](../operate/settings.md#where-your-settings-live); it never goes in a file.
 
 Each recipe below is a few `mise run config:set -- <path> <value>` lines and, for a hosted model, one or two `mise run config:secret` lines. Type the same values on the Settings screen if you prefer. [Changing a setting](../operate/settings.md#changing-a-setting) has the details.
 
@@ -160,7 +160,7 @@ A bigger brain will not make me funnier on its own. It will just make me wrong i
 
 - The dashboard's **Services** screen shows `cortex` as `up` with mode `live` ([Service health](../operate/health.md) explains the columns).
 - Send a line with **Test inputs** on the **Live** screen and the reply reads in the new model's style.
-- For a local model, `docker compose ps` lists the `models` one-shot as exited after it has downloaded.
+- For a local model, the Services screen's **Infrastructure** rows show the `models` one-shot as `completed` after it has downloaded.
 
 ## If it didn't
 

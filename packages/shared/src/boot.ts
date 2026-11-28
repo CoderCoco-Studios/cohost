@@ -40,7 +40,7 @@ export interface RunServiceOptions<B extends BootBus = Bus> {
   /** Time allowed to all `onStop` steps together, ms (default 5000). */
   stopTimeoutMs?: number;
   /** The heartbeat's `intervalMs` option, for tests only: a service always beats every 5000 ms (SHARED-LIFE-007). */
-  heartbeatIntervalMs?: number;
+  heartbeatIntervalMs?: number; // @spec SHARED-BOOT-008
 }
 
 /** The heartbeat detail while a service waits for its credentials message (settings-store STORE-DLV-004). */

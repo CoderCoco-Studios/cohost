@@ -1,9 +1,10 @@
 import type { Logger } from "@cohost/config";
 import {
-  BuildProgress, ONE_SHOTS, SERVICE_MANIFEST, StackController, containerService, stackState,
+  BuildProgress, BuildTerminal, ONE_SHOTS, SERVICE_MANIFEST, StackController, containerService, stackState,
   type BuildEvent, type ContainerStatus, type RuntimeResult, type ServiceController, type StackActionKind, type StackControllerOptions,
   type LockResult, type StackResult, type StackState, type StackStatus,
 } from "@cohost/control";
+import { PlainLog, createScreen, type Screen } from "./build-log.js";
 
 export type BusState = "connected" | "unreachable";
 
@@ -44,26 +45,53 @@ export interface StackProgress {
   ok?: boolean;
   finishedAt?: number;
   rows: ProgressRow[];
-  lines: string[];
+  /** Every plain line the record's `BuildTerminal` has yielded, dropped ones included (DASH-STACK-019). */
+  logLines: number;
   failure?: { service?: string; lines: string[] };
+}
+
+/**
+ * A `stack-log` message's body (DASH-FEED-014 to 017): a delta (one frame's bytes, `seq` counting up from 1 within the run
+ * `run`, the record's `startedAt`) or, with `reset`, a snapshot of the record's headless terminal holding the deltas up to `seq`.
+ */
+export interface StackLogMessage {
+  run: number;
+  seq: number;
+  reset?: true;
+  data: string;
+}
+
+/** The record's plain-text log as `GET /stack/log` answers it (DASH-STACK-020). */
+export interface StackLogFile {
+  name: string;
+  text: string;
 }
 
 /** The kinds that keep a progress record. */
 const RECORDED: ReadonlySet<StackActionKind> = new Set(["launch", "rebuild", "restart"]);
-export const PROGRESS_LINES = 200;
 export const PROGRESS_MS = 250;
+/** How often the record's `BuildTerminal` is asked for a frame (DASH-STACK-018). */
+export const FRAME_MS = 100;
 const FAILURE_LINES = 10;
+export const WAITING_LINE = "waiting for the containers to be ready";
 
 interface ProgressState {
   kind: StackActionKind;
   startedAt: number;
   running: boolean;
+  /** Set once the end sequence (DASH-STACK-023) has begun: no more output is taken. */
+  ending: boolean;
   ok?: boolean;
   finishedAt?: number;
-  lines: string[];
   parser?: BuildProgress;
   restarts: ProgressRow[];
   failure?: { service?: string; lines: string[] };
+  terminal: BuildTerminal;
+  screen: Screen;
+  log: PlainLog;
+  /** The number of the last delta written to `screen` (DASH-FEED-015). */
+  seq: number;
+  frames?: NodeJS.Timeout;
 }
 
 /** The slice of `StackController` the service drives. */
@@ -137,6 +165,7 @@ export class StackService {
   private progressListeners = new Set<(p: StackProgress) => void>();
   private progressTimer?: NodeJS.Timeout;
   private progressDirty = false;
+  private logListeners = new Set<(m: StackLogMessage) => void>();
   /** The last restart count of each container, by container id, for the containers of the latest status (DASH-STACK-016). */
   private counts = new Map<string, number>();
 
@@ -245,7 +274,7 @@ export class StackService {
     return {
       kind: r.kind, startedAt: r.startedAt, running: r.running,
       ...(r.ok !== undefined ? { ok: r.ok } : {}), ...(r.finishedAt !== undefined ? { finishedAt: r.finishedAt } : {}),
-      rows, lines: [...r.lines],
+      rows, logLines: r.log.count,
       ...(r.failure ? { failure: { ...r.failure, lines: [...r.failure.lines] } } : {}),
     };
   }
@@ -298,38 +327,98 @@ export class StackService {
     this.progressTimer.unref?.();
   }
 
-  private appendLine(r: ProgressState, line: string): void {
-    r.lines.push(line);
-    if (r.lines.length > PROGRESS_LINES) r.lines.splice(0, r.lines.length - PROGRESS_LINES);
+  /** Hears each `stack-log` delta and each new record's empty snapshot (DASH-FEED-015, DASH-FEED-017). */
+  onLog(cb: (m: StackLogMessage) => void): () => void {
+    this.logListeners.add(cb);
+    return () => { this.logListeners.delete(cb); };
   }
 
-  /** One `up` output line: into the ring, the parser and the log (DASH-STACK-011, DASH-STACK-012). */
-  // @spec DASH-STACK-011, DASH-STACK-012
+  private emitLog(m: StackLogMessage): void {
+    for (const cb of this.logListeners) cb(m);
+  }
+
+  /**
+   * A `reset` snapshot of the record's headless terminal, taken from the completion callback of a write issued after every
+   * earlier frame's, so it holds every delta up to its `seq` and none after it; null when there is no record (DASH-FEED-014).
+   */
+  // @spec DASH-FEED-014
+  logSnapshot(): Promise<StackLogMessage | null> {
+    const r = this.record;
+    if (!r) return Promise.resolve(null);
+    const seq = r.seq;
+    return new Promise((resolve) => r.screen.write("", () => resolve({ run: r.startedAt, seq, reset: true, data: r.screen.serialize() })));
+  }
+
+  /** The record's plain-text log as a file, or null when there is no record (DASH-STACK-020). */
+  // @spec DASH-STACK-020
+  logFile(): StackLogFile | null {
+    const r = this.record;
+    return r ? { name: `cohost-${r.kind}-${r.startedAt}.log`, text: r.log.text() } : null;
+  }
+
+  /** A new record: its `BuildTerminal`, headless terminal and plain-text log, and the 100 ms frames (DASH-STACK-011, -018). */
+  // @spec DASH-STACK-011, DASH-STACK-012, DASH-STACK-018, DASH-STACK-019
+  private newRecord(kind: StackActionKind, startedAt: number): ProgressState {
+    const log = new PlainLog();
+    const r: ProgressState = {
+      kind, startedAt, running: true, ending: false, restarts: [], seq: 0, log, screen: createScreen(),
+      terminal: new BuildTerminal({
+        start: startedAt,
+        onPlain: (line) => {
+          log.add(line);
+          this.o.log.info(`${kind} | ${line}`);
+        },
+      }),
+      ...(kind === "restart" ? {} : { parser: new BuildProgress([...SERVICE_MANIFEST.map((d) => d.composeName), ...ONE_SHOTS]) }),
+    };
+    r.frames = setInterval(() => void this.writeFrame(r), FRAME_MS);
+    r.frames.unref?.();
+    return r;
+  }
+
+  /** Asks the record's `BuildTerminal` for a frame and writes a non-empty one; its delta goes out once written (DASH-FEED-015). */
+  // @spec DASH-STACK-018, DASH-FEED-015
+  private writeFrame(r: ProgressState): Promise<void> {
+    const data = r.terminal.frame(this.now());
+    if (data === "") return Promise.resolve();
+    const seq = ++r.seq;
+    return new Promise((resolve) => r.screen.write(data, () => {
+      this.emitLog({ run: r.startedAt, seq, data });
+      resolve();
+    }));
+  }
+
+  /** One decoded `up` output line: to the record's `BuildTerminal` and the parser (DASH-STACK-011). */
+  // @spec DASH-STACK-011
   private onOutput(kind: StackActionKind, event: BuildEvent): void {
     const r = this.record;
-    if (!r || !r.running || r.kind !== kind) return;
-    // TODO(dashboard segment): render through BuildTerminal and keep its plain lines; this stopgap keeps only non-solve events as lines.
-    const line = event.type === "text" ? event.line : event.type === "compose" ? `${event.id} ${event.text}` : event.type === "compose-error" ? event.message : undefined;
-    if (line !== undefined) {
-      this.appendLine(r, line);
-      this.o.log.info(`${kind} | ${line}`);
-    }
-    if (r.parser?.push(event)) this.refresh(); // a container line can end a container's stale mark
-    this.progressChanged();
+    if (!r || !r.running || r.ending || r.kind !== kind) return;
+    const before = r.log.count;
+    r.terminal.push(event);
+    const rowsChanged = r.parser?.push(event) ?? false;
+    if (rowsChanged) this.refresh(); // a container line can end a container's stale mark
+    if (rowsChanged || r.log.count !== before) this.progressChanged();
   }
 
   private onPhase(kind: StackActionKind, phase: string): void {
     if (!this.action || this.action.kind !== kind) return;
     this.action.phase = phase;
     const r = this.record;
-    if (kind === "restart" && r?.running && r.kind === "restart" && phase.startsWith("restarting ")) { // DASH-STACK-013
+    const live = r?.running && !r.ending && r.kind === kind ? r : undefined;
+    if (kind === "restart" && live && phase.startsWith("restarting ")) { // DASH-STACK-013
       const id = phase.slice("restarting ".length);
-      for (const row of r.restarts) if (row.state === "restarting") row.state = "done";
-      r.restarts.push({ service: id, state: "restarting" });
-      this.appendLine(r, phase);
+      for (const row of live.restarts) if (row.state === "restarting") row.state = "done";
+      live.restarts.push({ service: id, state: "restarting" });
+      live.terminal.line(phase);
       this.progressChanged();
     }
-    if ((kind === "launch" || kind === "rebuild") && phase === "waiting") this.waiting = true;
+    if ((kind === "launch" || kind === "rebuild") && phase === "waiting") {
+      this.waiting = true;
+      if (live) { // DASH-STACK-022
+        live.terminal.line(WAITING_LINE);
+        this.progressChanged();
+      }
+    }
     this.refresh();
     if (!this.waiting) void this.probe();
   }
@@ -403,7 +492,12 @@ export class StackService {
     this.unlock = held.release;
     this.action = { kind, phase: "starting", startedAt: this.now() };
     if (RECORDED.has(kind)) {
-      this.record = { kind, startedAt: this.action.startedAt, running: true, lines: [], restarts: [], ...(kind === "restart" ? {} : { parser: new BuildProgress([...SERVICE_MANIFEST.map((d) => d.composeName), ...ONE_SHOTS]) }) };
+      const old = this.record;
+      const r = this.newRecord(kind, this.action.startedAt);
+      this.record = r;
+      // Disposed once every write queued on it (a connect's snapshot included) has completed.
+      old?.screen.write("", () => old.screen.dispose());
+      this.emitLog({ run: r.startedAt, seq: 0, reset: true, data: r.screen.serialize() }); // DASH-FEED-017: before its first stack-progress
       this.progressChanged(true);
     }
     this.o.log.info({ kind }, `stack ${kind} started`);
@@ -424,12 +518,17 @@ export class StackService {
     } catch (err) {
       res = { ok: false, detail: message(err) };
     }
+    const r = this.record;
+    if (r?.running && r.kind === kind) await this.endRecord(r, res);
     const notReady = ((res as StackResult).services ?? [])
       .filter((c) => !ONE_SHOTS.includes(c.service) && !isReady(c))
       .map((c) => ({ service: c.service, status: c.status, ...(c.health ? { health: c.health } : {}) }));
     this.last = { kind, ok: res.ok, ...(res.detail ? { detail: res.detail } : {}), ...(notReady.length ? { services: notReady } : {}), finishedAt: this.now() };
-    const r = this.record;
-    if (r?.running && r.kind === kind) this.finishRecord(r, res);
+    if (r?.running && r.kind === kind) {
+      r.running = false;
+      r.ok = res.ok;
+      r.finishedAt = this.now();
+    }
     this.slot = undefined;
     this.unlock?.();
     this.unlock = undefined;
@@ -442,12 +541,16 @@ export class StackService {
     void this.probe();
   }
 
-  /** Ends the record: its outcome, a restart-all's per-unit rows, and the failure (DASH-STACK-013, DASH-STACK-017). */
-  // @spec DASH-STACK-013, DASH-STACK-017
-  private finishRecord(r: ProgressState, res: StackResult | RuntimeResult): void {
-    r.running = false;
-    r.ok = res.ok;
-    r.finishedAt = this.now();
+  /**
+   * The end of a record's action, in the order of DASH-STACK-023: restart-all's per-unit outcomes and their lines; the failure;
+   * the result's detail line of a launch or rebuild; then the `BuildTerminal` stream ended and its last frame written at once,
+   * resolving once that frame's delta has gone out (DASH-FEED-018), so the final `stack-progress` follows it.
+   */
+  // @spec DASH-STACK-013, DASH-STACK-017, DASH-STACK-018, DASH-STACK-022, DASH-STACK-023, DASH-FEED-018
+  private async endRecord(r: ProgressState, res: StackResult | RuntimeResult): Promise<void> {
+    r.ending = true;
+    if (r.frames) clearInterval(r.frames);
+    r.frames = undefined;
     if (r.kind === "restart") {
       for (const o of (res as StackResult).restarts ?? []) {
         let row = r.restarts.find((x) => x.service === o.id);
@@ -457,16 +560,20 @@ export class StackService {
         }
         row.state = o.ok ? "done" : "failed";
         if (!o.ok) row.detail = o.detail ?? "failed";
-        this.appendLine(r, o.ok ? `${o.id} restarted` : `${o.id} failed: ${o.detail ?? "failed"}`);
+        r.terminal.line(o.ok ? `${o.id} restarted` : `${o.id} failed: ${o.detail ?? "failed"}`);
       }
       const failed = r.restarts.find((x) => x.state === "failed");
       if (failed) r.failure = { service: failed.service, lines: [failed.detail ?? "failed"] };
       else if (!res.ok) r.failure = { lines: [res.detail ?? "failed"] };
-      return;
+    } else {
+      if (!res.ok) {
+        const built = r.log.tail(FAILURE_LINES);
+        r.failure = r.parser?.failure() ?? (built.length ? { lines: built } : { lines: [res.detail ?? "failed"] });
+      }
+      if (res.detail) r.terminal.line(res.detail);
     }
-    if (res.ok) return;
-    const parsed = r.parser?.failure();
-    r.failure = parsed ?? (r.lines.length ? { lines: r.lines.slice(-FAILURE_LINES) } : { lines: [res.detail ?? "failed"] });
+    r.terminal.finish(res.ok, this.now());
+    await this.writeFrame(r);
   }
 }
 

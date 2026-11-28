@@ -83,7 +83,8 @@ function Progress({ p, alert }: { p: StackProgress; alert: boolean }) {
           <pre className="launch-pre">{p.failure.lines.join("\n")}</pre>
         </div>
       ) : null}
-      {p.lines.length ? <LogPane lines={p.lines} label={p.kind === "restart" ? "Output" : "Build log"} /> : null}
+      {/* TODO(ui segment): the build log is the stack-log terminal (DASH-UI-057, DASH-UI-071); the record no longer carries lines. */}
+      {p.logLines ? <LogPane lines={[]} label={p.kind === "restart" ? "Output" : "Build log"} /> : null}
     </>
   );
 }

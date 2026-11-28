@@ -202,7 +202,8 @@ export function createFeed(deps: FeedDeps): Feed {
         return { ...s, stack, progress: keep ? s.progress : null, progressUnconfirmed: false };
       });
     }
-    else if (m.type === "stack-progress" && Array.isArray(m.rows) && Array.isArray(m.lines)) { const { type: _t, ...rec } = m; state.set((s) => ({ ...s, progress: rec as unknown as StackProgress, progressUnconfirmed: false })); }
+    else if (m.type === "stack-progress" && Array.isArray(m.rows)) { // TODO(ui segment): the record carries logLines, not lines; read stack-log too
+      const { type: _t, ...rec } = m; state.set((s) => ({ ...s, progress: rec as unknown as StackProgress, progressUnconfirmed: false })); }
     else if (typeof m.type === "string") onEvent(m as unknown as FeedEvent);
   }
 

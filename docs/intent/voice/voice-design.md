@@ -121,7 +121,7 @@ interface TtsAudio {
 
 **`openai`** is the generic adapter for any server that speaks the OpenAI speech route with audio out, which includes a hosted service reached with a URL and a key; it has no hosted-specific code. The URL carries its own version path, as `llm.openai.base_url` does (for example one ending in `/v1`). It has no default URL, so nothing is sent anywhere until the owner writes one. Pointing it at a host outside the LAN is configured egress ([Egress](#egress)).
 
-**`pocket`** sends the text only; the server has no voices list, so the voice is typed and the dashboard's voice pick list is not offered for it. Voice cloning (`voice_wav`) is not used: it needs the model's gated weights and a reference file, and the catalogue voices need neither. Its default URL names the Compose service `tts-pocket`, which runs under the Compose profile `pocket` ([deployment](../deployment/deployment-design.md) Speech engine servers); a Pocket server the owner runs elsewhere is reached by writing its URL.
+**`pocket`** sends the text only; the server has no voices list, so the voice is typed and the dashboard's voice pick list is not offered for it. Voice cloning (`voice_wav`) is not used: it needs the model's gated weights and a reference file, and the catalogue voices need neither. Its default URL names the Compose service `tts-pocket`, which runs under the Compose profile `pocket` ([deployment](../deployment/deployment-design.md) Speech engine servers); the control plane runs it at Launch when `voice.engine` is `pocket` and `voice.pocket.url` is that default (control-plane CTRL-STACK-030), and a Pocket server the owner runs elsewhere is reached by writing its URL, which leaves `tts-pocket` off.
 
 **Qwen3-TTS** has no engine. No maintained server with a stable API exists yet; its prerequisite is one. A server for it that speaks the OpenAI speech route is already served by `openai`.
 
@@ -404,7 +404,7 @@ Other segments (arrow shows direction):
 - voice <-> [dashboard](../dashboard/dashboard-design.md): dashboard is the `dashboard` sink and proxies `GET /audio/*` to voice.
 - voice -> [avatar](../avatar/avatar-design.md): `voice.utterance` envelope + `voice.playing` / `voice.done` drive lip-sync.
 - voice -> [control-plane](../control-plane/control-plane-design.md): heartbeat contract; manifest entry sets `VOICE_ENGINE=stub` for isolated starts (`packages/control/src/manifest.ts`).
-- voice -> [deployment](../deployment/deployment-design.md): compose service `voice` depends on `tts` (the Kokoro container, whichever engine is selected) and on `tts-pocket` where its profile is enabled, and publishes its port on the host's loopback address only (`127.0.0.1:8700`); the Pocket server is the Compose service `tts-pocket`.
+- voice -> [deployment](../deployment/deployment-design.md): compose service `voice` depends on `tts` (the Kokoro container, whichever engine is selected) and on `tts-pocket` where it runs, and publishes its port on the host's loopback address only (`127.0.0.1:8700`); the Pocket server is the Compose service `tts-pocket`.
 
 External: Kokoro-FastAPI (OpenAI-compatible `POST /v1/audio/speech`), any server speaking the OpenAI speech route (`openai`), Kyutai Pocket TTS (`pocket-tts serve`, `POST /tts`, `GET /health`), Node `http`.
 

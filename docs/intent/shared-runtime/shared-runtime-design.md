@@ -73,7 +73,7 @@ The entry file (`src/index.ts`) only calls `runService`; `main` lives in a modul
 `onShutdown(fn)`, `beforeShutdown(fn)` and `startHeartbeat(bus, opts)` are the process lifecycle:
 
 - **Shutdown.** On SIGINT or SIGTERM, every `beforeShutdown` hook runs and is awaited, all of them capped together at 2 s, then each service callback, its returned promise awaited, then `process.exit(0)`. A second signal during the sequence does not start it again.
-- **Heartbeat publisher.** The payload, cadence, change watcher, dependency-derived `degraded`, standing `detail` precedence, interval from `HEARTBEAT_INTERVAL_MS` and the `stopping` beat registered with `beforeShutdown` are as the control plane's heartbeat contract states them (control-plane, Heartbeat contract). The publisher sends through the bus's `publishHealth`; a rejected publish is logged at warn and swallowed.
+- **Heartbeat publisher.** The payload, cadence, change watcher, dependency-derived `degraded`, standing `detail` precedence, fixed 5000 ms interval (the `intervalMs` option overrides it for tests, SHARED-LIFE-007) and the `stopping` beat registered with `beforeShutdown` are as the control plane's heartbeat contract states them (control-plane, Heartbeat contract). The publisher sends through the bus's `publishHealth`; a rejected publish is logged at warn and swallowed.
 
 The heartbeat also gets `setDetail(detail)`, which replaces the standing detail; the control reader uses it to publish `paused`. A failed publish is logged at most once per 60 s, with the count of failures since the last warning, so a dashboard running while Redis is down does not log every interval.
 

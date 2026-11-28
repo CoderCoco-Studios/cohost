@@ -151,6 +151,7 @@ Where `vision.provider` is `stub` (CFG-SCH-021; the isolation preset sets it; ow
 - `@cohost/shared` (depends on, workspace package): `createInjectHandler`, `subscribeInject`, `INJECT_STALE_MS`; see Test Injection.
 - `salience`, `affect` (consumed by): subscribe to `vision.summary` (`services/salience/src/main.ts`, `services/affect/src/main.ts`).
 - `deployment`: compose service `eyes`, profile `eyes` (`docker-compose.yml`).
+- `control-plane`: Launch runs eyes when `vision.enabled` is true (CTRL-STACK-029); an isolated test start runs it whatever the setting, and with vision off it then idles (EYES-ENAB-002).
 
 ### External
 - `obs-websocket-js` (`^5.0.6`), OBS 28+ obs-websocket v5 (`GetSourceScreenshot`).

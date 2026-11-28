@@ -1,8 +1,10 @@
 # Arrow: config
 
-`@cohost/config`: YAML + env configuration schema and loader, service URL helpers, logger, and the user-owned personality and expressions files, plus the shipped example files.
+`@cohost/config`: configuration schema and loader, service URL helpers, logger, and the user-owned personality and expressions files, plus the shipped example files.
 
 ## Status
+
+**#393 no `.env` (docs only, not built):** 274 specs; see the index entry for the open gaps.
 
 **#372 settings-store design (docs only, not built):** 268 specs: 236 `[x]`, 32 `[ ]`, 0 `[D]`; the loader reads the unit's projection and the delivered credentials; the YAML and secrets-file specs are retired (still `[ ]` while the code has them) ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
 
@@ -14,7 +16,7 @@ Orientation:
 
 - Design: LLD § Files, directory resolution and seeding; Loading pipeline; Schema key groups; Environment variables; Decisions & Alternatives.
 - Keys owned by other segments live in the config schema and are specified here (CFG-SCH-*), but the behaviour that reads them is the reader's: salience (SAL-*), affect (AFF-*), eyes (EYES-*), ears (EARS-*), mouth (MOUTH-*, see [mouth.md](mouth.md)), voice (VOICE-*), model-backends (LLM-*), connections (CONN-*).
-- Environment-only values (`CONTROL_*`, `DASHBOARD_HOST`, `HEARTBEAT_INTERVAL_MS`, `VOICE_PORT`) are read by their owning packages and have no schema key (CFG-ENV-008, CFG-ENV-009); every other operator setting is a `config.yaml` key and every credential a `secrets.yaml` key (CFG-ENV-012).
+- No operator setting is an environment variable: the one environment input to a setting is `COHOST_ISOLATION` (CFG-ISO-007), the service addresses are internal wiring (CFG-ENV-013), and the dashboard's exposure switches are `mise run dashboard` flags (CFG-ENV-008); CFG-ENV-012 lists every variable cohost source reads.
 
 ## References
 
@@ -25,7 +27,7 @@ Orientation:
 - docs/intent/config/config-design.md
 
 ### EARS
-- docs/intent/config/config-specs.md (268 specs, prefix `CFG`: 266 `[x]`, 2 `[ ]`, 0 `[D]`; CFG-URL-003 is a retired placeholder, CFG-USR-005 does not exist, and no number is reused)
+- docs/intent/config/config-specs.md (274 specs, prefix `CFG`: 252 `[x]`, 22 `[ ]`, 0 `[D]`; CFG-URL-003 is a retired placeholder, CFG-USR-005 does not exist, and no number is reused)
 
 ### Tests
 `@spec CFG-` annotations are in:
@@ -53,7 +55,7 @@ Orientation:
 - packages/config/src/schema.ts (zod schemas, `Emotion`)
 - services/dashboard/src/control.ts (CFG-ENV-009)
 - packages/config/src/editor.ts, packages/config/package.json, packages/config/tsconfig.json (no `CFG-` annotations)
-- config/config.example.yaml, config/expressions.example.yaml, config/personality.example.md, .env.example (realize CFG-ISO-004, CFG-ISO-005, CFG-USR-*; no annotations: the settings store imports them as its seed, settings-store STORE-IO-005)
+- config/config.example.yaml, config/expressions.example.yaml, config/personality.example.md (realize CFG-ISO-004, CFG-ISO-005, CFG-USR-*; no annotations: the settings store imports them as its seed, settings-store STORE-IO-005)
 
 ## Architecture
 

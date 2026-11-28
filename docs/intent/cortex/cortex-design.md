@@ -504,7 +504,7 @@ loader's message and exits 1 (`CTX-START-004`).
 
 Config keys read: `brain.working_memory_events` and `brain.working_memory_own_lines` (through `Context.forBrain`), `viewer_text.max_chars`, `viewer_text.max_name_chars`, `brain.input_limits.speech_max_chars`, `brain.memory.recall_k`,
 `brain.cortex.{recall_timeout_ms, speaking_timeout_ms, hold_limit_ms, fallback_ack_chance, repeat_similarity, clause_min_chars, clause_max_chars, max_clauses, critic.*}`, `tools.{timeout_ms, max_result_chars, owner_sources, reply.*}`, `brain.salience.thinking_timeout_ms` (the half interval of the thinking status), `cohost.{name,
-streamer, timezone}`, `llm.*`. Env: `HEARTBEAT_INTERVAL_MS`; an isolated start's `LLM_PROVIDER`
+streamer, timezone}`, `llm.*`. Env: an isolated start's `LLM_PROVIDER`
 override selects the mock preset through `COHOST_ISOLATION` (config CFG-ISO-007).
 
 ## Latency stamps

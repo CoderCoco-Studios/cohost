@@ -28,10 +28,11 @@ export const LOG_LOCKED = "Unlock the dashboard to copy, download or read the lo
 type LogControl = "Copy" | "Download .log" | "Text view";
 type LogFetch = { ok: true; text: string; headers?: Headers } | { ok: false; message: string };
 
-/** The file name in a `content-disposition` header, if it names one. */
+/** The file name in a `content-disposition` header, if it names one; as written when it is not valid percent-encoding. */
 function dispositionName(header: string | null | undefined): string | undefined {
   const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header ?? "");
-  return m?.[1] ? decodeURIComponent(m[1]) : undefined;
+  if (!m?.[1]) return undefined;
+  try { return decodeURIComponent(m[1]); } catch { return m[1]; }
 }
 
 /**
@@ -90,10 +91,14 @@ function BuildLogPane({ p }: { p: StackProgress }) {
   }, [rt]);
   useEffect(() => unschedule, [unschedule]);
 
+  const latest = useRef(0);
+  /** Fetches the text view; an answer to a request older than the newest is dropped, so it never replaces newer text. */
   const loadText = useCallback(async (): Promise<void> => {
     unschedule();
     lastFetch.current = rt.now();
+    const n = ++latest.current;
     const r = await fetchLog();
+    if (n !== latest.current) return;
     if (r.ok) { setText(r.text); setOutcome((o) => ({ ...o, "Text view": "" })); return; }
     setOutcome((o) => ({ ...o, "Text view": r.message }));
     if (r.message === LOG_LOCKED) setTextOn(false); // the terminal stays shown (DASH-UI-075)

@@ -43,7 +43,7 @@ export interface FeedDeps {
     /** Each `stack-log` delta and each new record's empty snapshot (DASH-FEED-015, DASH-FEED-017). */
     onLog?(cb: (m: StackLogBody) => void): () => void;
     /** A snapshot of the record's terminal in order with the deltas, or null without a record (DASH-FEED-014). */
-    logSnapshot?(): Promise<StackLogBody | null>;
+    logSnapshot?(done: (m: StackLogBody | null) => void): void;
   };
   /** Where the seed retry's warnings go. */
   log?: { warn(obj: unknown, msg: string): void };
@@ -254,14 +254,25 @@ function logFeed(d: FeedDeps) {
   const sendsTo = (c: FeedSocket): boolean => c.readyState === OPEN && !d.redacts?.(c);
   const drained = (c: FeedSocket): boolean => (c.bufferedAmount ?? 0) <= LOG_BACKLOG_MAX;
 
-  /** Takes a snapshot for `c` and sends it, unless `c` has been reset or closed meanwhile; resolves once it is settled. */
-  const snapshotTo = async (c: FeedSocket): Promise<void> => {
+  /**
+   * Takes a snapshot for `c` and sends it, unless `c` has been reset or closed meanwhile; resolves once it is settled. The send
+   * and the end of `pending` happen inside the snapshot's write callback, so a delta whose write was queued after the snapshot's
+   * finds `c` live and follows the snapshot.
+   */
+  const snapshotTo = (c: FeedSocket): Promise<void> => {
     const st: State = { mode: "pending" };
     states.set(c, st);
-    const snap = await d.stack.logSnapshot?.();
-    if (states.get(c) !== st) return; // a new record's reset reached it meanwhile
-    states.delete(c);
-    if (snap && c.readyState === OPEN) c.send(logMessage(snap));
+    return new Promise<void>((resolve) => {
+      const done = (snap: StackLogBody | null): void => {
+        try {
+          if (states.get(c) !== st) return; // a new record's reset reached it meanwhile
+          states.delete(c);
+          if (snap && c.readyState === OPEN) c.send(logMessage(snap));
+        } finally { resolve(); }
+      };
+      if (d.stack.logSnapshot) d.stack.logSnapshot(done);
+      else done(null);
+    });
   };
 
   const flush = (): void => {

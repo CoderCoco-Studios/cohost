@@ -162,6 +162,23 @@ test("live block: running steps oldest first with their elapsed time, bar lines 
 });
 
 // @spec CTRL-STACK-029
+test("live block: lines cut to 119 display columns, tabs shown as one space, wide characters two columns, never a split pair", () => {
+  const block = (name: string): string => {
+    const { t } = term();
+    t.push(vtx("sha256:a", name, { started: T(0) }));
+    return t.frame(START + 1000).replace(`${ESC}[J`, "").split("\r\n")[0]!;
+  };
+  // "=> " + name + " 1.0s": the tab is one column, so the line fits whole.
+  assert.equal(block("RUN\techo hi"), "=> RUN echo hi 1.0s");
+  // 18 columns of prefix, then 50 wide characters (100 columns) fit in 119; the 51st would make 120.
+  assert.equal(block("[1/1] RUN\techo " + "漢".repeat(100)), "=> [1/1] RUN echo " + "漢".repeat(50));
+  // An emoji is a surrogate pair two columns wide: 57 fit after "=> a", and no half pair is left behind.
+  assert.equal(block("a" + "😀".repeat(80)), "=> a" + "😀".repeat(57));
+  // A combining mark takes no column and stays with its base character.
+  assert.equal(block("e\u0301".repeat(130)), "=> " + "e\u0301".repeat(116));
+});
+
+// @spec CTRL-STACK-029
 test("live block: at most 12 lines, bar lines included; the twelfth reads ... <n> more running", () => {
   const { t } = term();
   t.push(vtx("sha256:s0", "step 0", { started: T(0) }));

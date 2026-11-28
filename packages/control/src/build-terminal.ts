@@ -83,6 +83,43 @@ function clean(s: string, keepSgr: boolean, max: number): string {
   return out;
 }
 
+/** Code points a terminal draws in no column: combining marks, zero-width spaces and joiners, variation selectors. */
+const ZERO_WIDTH: ReadonlyArray<readonly [number, number]> = [
+  [0x0300, 0x036f], [0x0483, 0x0489], [0x0591, 0x05bd], [0x0610, 0x061a], [0x064b, 0x065f], [0x1ab0, 0x1aff], [0x1dc0, 0x1dff],
+  [0x200b, 0x200f], [0x20d0, 0x20ff], [0xfe00, 0xfe0f], [0xfe20, 0xfe2f], [0xe0100, 0xe01ef],
+];
+/** Code points a terminal draws in two columns: East Asian Wide and Fullwidth, and emoji. */
+const WIDE: ReadonlyArray<readonly [number, number]> = [
+  [0x1100, 0x115f], [0x231a, 0x231b], [0x2329, 0x232a], [0x23e9, 0x23ec], [0x23f0, 0x23f0], [0x23f3, 0x23f3], [0x25fd, 0x25fe],
+  [0x2614, 0x2615], [0x2648, 0x2653], [0x267f, 0x267f], [0x2693, 0x2693], [0x26a1, 0x26a1], [0x26aa, 0x26ab], [0x26bd, 0x26be],
+  [0x26c4, 0x26c5], [0x26ce, 0x26ce], [0x26d4, 0x26d4], [0x26ea, 0x26ea], [0x26f2, 0x26f3], [0x26f5, 0x26f5], [0x26fa, 0x26fa],
+  [0x26fd, 0x26fd], [0x2705, 0x2705], [0x270a, 0x270b], [0x2728, 0x2728], [0x274c, 0x274c], [0x274e, 0x274e], [0x2753, 0x2755],
+  [0x2757, 0x2757], [0x2795, 0x2797], [0x27b0, 0x27b0], [0x27bf, 0x27bf], [0x2b1b, 0x2b1c], [0x2b50, 0x2b50], [0x2b55, 0x2b55],
+  [0x2e80, 0x303e], [0x3041, 0x33ff], [0x3400, 0x4dbf], [0x4e00, 0x9fff], [0xa000, 0xa4cf], [0xa960, 0xa97f], [0xac00, 0xd7a3],
+  [0xf900, 0xfaff], [0xfe10, 0xfe19], [0xfe30, 0xfe6f], [0xff00, 0xff60], [0xffe0, 0xffe6], [0x16fe0, 0x18cff], [0x1b000, 0x1b2ff],
+  [0x1f004, 0x1f004], [0x1f0cf, 0x1f0cf], [0x1f18e, 0x1f18e], [0x1f191, 0x1f19a], [0x1f200, 0x1f2ff], [0x1f300, 0x1f64f],
+  [0x1f680, 0x1f6ff], [0x1f7e0, 0x1f7eb], [0x1f90c, 0x1f9ff], [0x1fa70, 0x1faff], [0x20000, 0x2fffd], [0x30000, 0x3fffd],
+];
+const inTable = (c: number, table: ReadonlyArray<readonly [number, number]>): boolean => table.some(([lo, hi]) => inRange(c, lo, hi));
+/** The columns a terminal draws one code point in: 0, 1 or 2. */
+const columnsOf = (c: number): number => (inTable(c, ZERO_WIDTH) ? 0 : inTable(c, WIDE) ? 2 : 1);
+
+/**
+ * A live-block line that fits `max` columns: tabs shown as one space, then cut by display width, a wide character two columns
+ * and a combining mark none, walking whole code points so a surrogate pair is never split (CTRL-STACK-029).
+ */
+function fitColumns(line: string, max: number): string {
+  let out = "";
+  let used = 0;
+  for (const ch of line.replaceAll("\t", " ")) {
+    const w = columnsOf(ch.codePointAt(0)!);
+    if (used + w > max) break;
+    used += w;
+    out += ch;
+  }
+  return out;
+}
+
 const afterLastCr = (line: string): string => line.slice(line.lastIndexOf("\r") + 1);
 
 /** A scroll-area line's text: the text after its last `\r`, SGR kept, other escapes and controls removed, cut, then reset. */
@@ -293,12 +330,12 @@ export class BuildTerminal {
     }
   }
 
-  /** The live block: running steps oldest first, each with its bars, at most 12 lines, each cut to 119 columns. */
+  /** The live block: running steps oldest first, each with its bars, at most 12 lines, each cut to 119 display columns. */
   private block(now: number): string[] {
     if (this.finished) return [];
     const running = [...this.steps.values()].filter((s) => s.startedAt !== undefined && !s.completed)
       .toSorted((a, b) => a.startedAt! - b.startedAt! || a.n - b.n);
-    const cut = (l: string): string => l.slice(0, LIVE_COLUMNS);
+    const cut = (l: string): string => fitColumns(l, LIVE_COLUMNS);
     const groups = running.map((s) => [
       cut(`=> ${stripEscapes(s.name)} ${formatDuration(now - s.startedAt!)}`),
       ...[...(this.statuses.get(s.digest)?.values() ?? [])]

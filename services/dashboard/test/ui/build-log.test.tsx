@@ -140,6 +140,23 @@ test("Download .log saves the answer under its content-disposition name through 
   }
 });
 
+// @spec DASH-UI-073
+test("Download .log with a content-disposition name that is not valid percent-encoding saves under that name as written", async () => {
+  const revoked: string[] = [], saved: string[] = [];
+  const orig = [[URL, "createObjectURL"], [URL, "revokeObjectURL"], [HTMLAnchorElement.prototype, "click"]].map(([o, k]) => [o, k, Object.getOwnPropertyDescriptor(o, k as string)] as const);
+  URL.createObjectURL = () => "blob:1";
+  URL.revokeObjectURL = (u: string) => { revoked.push(u); };
+  HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) { saved.push(this.download); };
+  try {
+    const { details } = await withLog({ text: "x\n", headers: { "content-disposition": "attachment; filename*=UTF-8''bad%ZZname.log" } });
+    await userEvent.setup().click(within(details).getByRole("button", { name: "Download .log" }));
+    await waitFor(() => assert.deepEqual(revoked, ["blob:1"]));
+    assert.deepEqual(saved, ["bad%ZZname.log"]);
+  } finally {
+    for (const [o, k, d] of orig) { if (d) Object.defineProperty(o, k as string, d); else Reflect.deleteProperty(o as object, k as string); }
+  }
+});
+
 // @spec DASH-UI-074
 test("Text view is a pressed toggle showing the plain log in a focusable preformatted region at its last line, in place of the terminal", async () => {
   const { details } = await withLog({ text: "one\ntwo\n" });
@@ -225,6 +242,20 @@ test("while the record runs, a growth of logLines schedules one fetch 2 s after 
   act(() => { app.clock.tick(5000); });
   await flush();
   assert.equal(calls(), 4, "no growth fetch after the record stopped");
+});
+
+// @spec DASH-UI-076
+test("an older Text view fetch answered after a newer one does not replace the newer text", async () => {
+  let answerFirst: (a: { text: string }) => void = () => {};
+  const { app, details } = await withLog(() => new Promise<{ text: string }>((r) => { answerFirst = r; }));
+  await userEvent.setup().click(within(details).getByRole("button", { name: "Text view" }));
+  await waitFor(() => assert.equal(app.fetch.callsTo("GET /stack/log").length, 1));
+  app.fetch.on("GET /stack/log", { text: "new\n" });
+  push(app, { running: false, ok: true, finishedAt: 2, logLines: 1 });
+  await waitFor(() => assert.equal(details.querySelector("pre.launch-text")!.textContent, "new\n"));
+  answerFirst({ text: "old\n" });
+  await flush();
+  assert.equal(details.querySelector("pre.launch-text")!.textContent, "new\n");
 });
 
 const TERM_KEYS: [string, string][] = [

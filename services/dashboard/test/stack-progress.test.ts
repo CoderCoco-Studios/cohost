@@ -26,6 +26,8 @@ function fakeOps(initial: StackStatus) {
 const up: StackStatus = { docker: { ok: true }, services: [{ service: "redis", status: "exited", exitCode: 0 }, { service: "cortex", status: "running" }] };
 const restarter = { restart: async () => ({ ok: true }) };
 const tick = () => new Promise<void>((r) => setImmediate(r));
+/** The record's terminal snapshot, as the feed takes it (DASH-FEED-014). */
+const snapshotOf = (svc: StackService) => new Promise<StackLogMessage | null>((r) => svc.logSnapshot(r));
 
 function service(o: { progressMs?: number; initial?: StackStatus } = {}) {
   const rec = recordingLog();
@@ -102,7 +104,7 @@ test("a stop or consolidate leaves the record, its terminal and log included; th
   await settled();
   const kept = svc.progress();
   const keptLog = svc.logFile();
-  const keptScreen = await svc.logSnapshot();
+  const keptScreen = await snapshotOf(svc);
   for (const kind of ["stop", "consolidate"] as const) {
     assert.ok(svc.request(kind, restarter).ok);
     f.finish({ ok: true });
@@ -110,12 +112,12 @@ test("a stop or consolidate leaves the record, its terminal and log included; th
   }
   assert.deepEqual(svc.progress(), kept);
   assert.deepEqual(svc.logFile(), keptLog);
-  assert.deepEqual(await svc.logSnapshot(), keptScreen);
+  assert.deepEqual(await snapshotOf(svc), keptScreen);
   assert.ok(svc.request("rebuild", restarter).ok);
   assert.equal(svc.progress()!.kind, "rebuild");
   assert.equal(svc.progress()!.logLines, 0);
   assert.deepEqual(logLines(svc), []);
-  assert.equal((await svc.logSnapshot())!.data, "", "a new, empty terminal");
+  assert.equal((await snapshotOf(svc))!.data, "", "a new, empty terminal");
 });
 
 // @spec DASH-STACK-012
@@ -247,7 +249,7 @@ test("every 100 ms a non-empty frame goes to the headless terminal; the end writ
   t.mock.timers.tick(100);
   await settled();
   assert.equal(deltas.length, 1, "an empty frame is not written");
-  assert.match((await svc.logSnapshot())!.data, /first/);
+  assert.match((await snapshotOf(svc))!.data, /first/);
   f.finish({ ok: true });
   await settled();
   assert.equal(deltas.length, 2, "the last frame, written at once");

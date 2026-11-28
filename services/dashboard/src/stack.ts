@@ -121,7 +121,7 @@ export interface StackHooks {
 }
 
 export interface StackServiceOptions {
-  log: Pick<Logger, "info" | "warn">;
+  log: Pick<Logger, "info" | "warn" | "error">;
   /** The feed's bus reachability (DASH-FEED-009). */
   bus: () => BusState;
   now?: () => number;
@@ -333,20 +333,28 @@ export class StackService {
     return () => { this.logListeners.delete(cb); };
   }
 
+  /** Hands `m` to every listener; one that throws is logged and does not stop the others (this runs inside xterm's write callbacks). */
   private emitLog(m: StackLogMessage): void {
-    for (const cb of this.logListeners) cb(m);
+    for (const cb of this.logListeners) {
+      try { cb(m); } catch (err) { this.o.log.error({ err }, "stack-log listener failed"); }
+    }
   }
 
   /**
    * A `reset` snapshot of the record's headless terminal, taken from the completion callback of a write issued after every
-   * earlier frame's, so it holds every delta up to its `seq` and none after it; null when there is no record (DASH-FEED-014).
+   * earlier frame's, so it holds every delta up to its `seq` and none after it (DASH-FEED-014). `done` is called synchronously
+   * inside that callback, before the callback of any frame written after it, so a receiver that sends the snapshot there sends
+   * it ahead of the next delta; with null at once when there is no record. A `done` that throws is logged.
    */
   // @spec DASH-FEED-014
-  logSnapshot(): Promise<StackLogMessage | null> {
+  logSnapshot(done: (m: StackLogMessage | null) => void): void {
+    const call = (m: StackLogMessage | null): void => {
+      try { done(m); } catch (err) { this.o.log.error({ err }, "stack-log snapshot receiver failed"); }
+    };
     const r = this.record;
-    if (!r) return Promise.resolve(null);
+    if (!r) { call(null); return; }
     const seq = r.seq;
-    return new Promise((resolve) => r.screen.write("", () => resolve({ run: r.startedAt, seq, reset: true, data: r.screen.serialize() })));
+    r.screen.write("", () => call({ run: r.startedAt, seq, reset: true, data: r.screen.serialize() }));
   }
 
   /** The record's plain-text log as a file, or null when there is no record (DASH-STACK-020). */
@@ -519,7 +527,13 @@ export class StackService {
       res = { ok: false, detail: message(err) };
     }
     const r = this.record;
-    if (r?.running && r.kind === kind) await this.endRecord(r, res);
+    if (r?.running && r.kind === kind) {
+      try {
+        await this.endRecord(r, res);
+      } catch (err) { // the slot and the lock below are freed whatever happens here
+        this.o.log.error({ err, kind }, `stack ${kind}: ending its progress record failed`);
+      }
+    }
     const notReady = ((res as StackResult).services ?? [])
       .filter((c) => !ONE_SHOTS.includes(c.service) && !isReady(c))
       .map((c) => ({ service: c.service, status: c.status, ...(c.health ? { health: c.health } : {}) }));

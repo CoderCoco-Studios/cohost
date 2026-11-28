@@ -36,7 +36,8 @@ class Sock implements FeedSocket {
 }
 
 async function rig() {
-  const svc = new StackService({ log: recordingLog().log, bus: () => "connected", pid: 1, progressMs: 0 });
+  const rec = recordingLog();
+  const svc = new StackService({ log: rec.log, bus: () => "connected", pid: 1, progressMs: 0 });
   const f = fakeOps(up);
   svc.attach(f.ops);
   await svc.probe();
@@ -44,7 +45,7 @@ async function rig() {
   const bus = { recent: async () => [], tail: async () => {}, recentHealth: async () => [], tailHealth: async () => {} };
   const feed = createFeed({ bus: bus as never, tracker: new HealthTracker(), clients: () => socks, stack: svc, redacts: (ws) => lanSocks.has(ws) });
   const add = (s: Sock) => { socks.add(s); return s; };
-  return { svc, f, feed, socks, add };
+  return { svc, f, feed, socks, add, rec };
 }
 
 // @spec DASH-FEED-014
@@ -204,4 +205,65 @@ test("a waiting socket that drains after the action ended gets its reset at a 10
   await settled();
   assert.equal(slow.logs().length, 1, "sent once");
   feed.stop();
+});
+
+// @spec DASH-FEED-014
+test("a frame queued while a connect's snapshot is being taken reaches that socket as the next delta, after the snapshot", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { svc, feed, add } = await rig();
+  assert.ok(svc.request("launch", restarter).ok);
+  svc.hooks.onOutput("launch", text("alpha"));
+  t.mock.timers.tick(100);
+  await settled();
+  const late = add(new Sock());
+  const connected = feed.onConnection(late); // the snapshot's write is queued now
+  svc.hooks.onOutput("launch", text("beta"));
+  t.mock.timers.tick(100); // this frame's write is queued right behind it, before either completes
+  await settled();
+  await connected;
+  assert.deepEqual(late.logs().map((m) => [m.seq, m.reset ?? false]), [[1, true], [2, false]]);
+  assert.match(late.logs()[1]!.data, /beta/);
+  feed.stop();
+});
+
+// @spec DASH-FEED-014, DASH-FEED-016
+test("a frame queued while a drained socket's resync snapshot is being taken reaches it as the next delta, after the snapshot", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { svc, feed, add } = await rig();
+  const slow = add(new Sock());
+  assert.ok(svc.request("launch", restarter).ok);
+  slow.sent.length = 0;
+  slow.bufferedAmount = 2_000_000;
+  svc.hooks.onOutput("launch", text("a"));
+  t.mock.timers.tick(100);
+  await settled();
+  assert.equal(slow.logs().length, 0, "skipped while over the limit");
+  slow.bufferedAmount = 0;
+  t.mock.timers.tick(100); // no new frame; the flush tick asks for the resync snapshot
+  svc.hooks.onOutput("launch", text("b"));
+  t.mock.timers.tick(100); // this frame's write is queued behind the snapshot's, before either completes
+  await settled();
+  assert.deepEqual(slow.logs().map((m) => [m.seq, m.reset ?? false]), [[1, true], [2, false]]);
+  feed.stop();
+});
+
+// @spec DASH-FEED-014, DASH-FEED-015
+test("a stack-log listener or snapshot receiver that throws is logged; the other listeners still get every message", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { svc, feed, rec } = await rig();
+  feed.stop();
+  const got: Array<[number, boolean]> = [];
+  svc.onLog(() => { throw new Error("listener boom"); });
+  svc.onLog((m) => { got.push([m.seq, m.reset ?? false]); });
+  assert.ok(svc.request("launch", restarter).ok);
+  svc.hooks.onOutput("launch", text("one"));
+  t.mock.timers.tick(100);
+  await settled();
+  assert.deepEqual(got, [[0, true], [1, false]]);
+  let snapped = false;
+  svc.logSnapshot(() => { snapped = true; throw new Error("snapshot boom"); });
+  await settled();
+  assert.ok(snapped);
+  const errors = rec.lines.filter((l) => l.level === "error").map((l) => String((l.obj as { err?: Error }).err?.message));
+  assert.deepEqual(errors, ["listener boom", "listener boom", "snapshot boom"]);
 });

@@ -549,12 +549,16 @@ test("NAME= assignments in shell and env fences must be named on the environment
 });
 
 // @spec DOCS-FACT-003
-test("the environment page names every variable .env.example assigns or comments", () => {
+test("the environment page names every variable config CFG-ENV-012 lets cohost read", () => {
   const env = base("docs/advanced/reference/env.md");
-  fails(check({ "docs/advanced/reference/env.md": env.replace("- `LLM_PROVIDER`\n", "") }), /env\.md.*DOCS-FACT-003.*LLM_PROVIDER/);
-  fails(check({ "docs/advanced/reference/env.md": env.replace("- `COMPOSE_PROFILES`\n", "") }), /DOCS-FACT-003.*COMPOSE_PROFILES/);
-  fails(check({ "docs/advanced/reference/env.md": env.replace("- `LLM_PROVIDER`\n", "- LLM_PROVIDER in prose, not a code span\n") }), /DOCS-FACT-003.*LLM_PROVIDER/);
-  passes(check({ "docs/advanced/reference/env.md": env.replace("- `LLM_PROVIDER`\n", "- `LLM_PROVIDER=ollama`\n") }));
+  fails(check({ "docs/advanced/reference/env.md": env.replace("- `COHOST_TEST_ENV`\n", "") }), /env\.md.*DOCS-FACT-003.*COHOST_TEST_ENV/);
+  fails(check({ "docs/advanced/reference/env.md": env.replace("- `CONFIG_DIR`\n", "") }), /DOCS-FACT-003.*CONFIG_DIR/);
+  fails(check({ "docs/advanced/reference/env.md": env.replace("- `COHOST_TEST_ENV`\n", "- COHOST_TEST_ENV in prose, not a code span\n") }), /DOCS-FACT-003.*COHOST_TEST_ENV/);
+  passes(check({ "docs/advanced/reference/env.md": env.replace("- `COHOST_TEST_ENV`\n", "- `COHOST_TEST_ENV=1`\n") }));
+  // only the CFG-ENV-012 line counts, and a lower-case code span on it is no variable
+  const r = check({});
+  assert.doesNotMatch(r.out + r.err, /NOT_LISTED|config:get/);
+  fails(check({ "docs/intent/config/config-specs.md": "# config specs\n" }), /config-specs\.md.*DOCS-FACT-003.*CFG-ENV-012/);
 });
 
 // @spec DOCS-FACT-004
@@ -922,6 +926,7 @@ test("the README quick start clones, changes directory, then at most five comman
   // nothing is appended to .env, whatever the form
   fails(check(readmeWith((t) => t.replace("mise run dashboard\n", "echo X=1 >> .env\nmise run dashboard\n"))), /DOCS-README-003.*\.env/);
   fails(check(readmeWith((t) => t.replace("mise run dashboard\n", "cp .env.example .env\nmise run dashboard\n"))), /DOCS-README-003.*\.env/);
+  fails(check(readmeWith((t) => t.replace(/tick isolated/, "edit .env, then tick isolated"))), /DOCS-README-003.*\.env/);
   // the isolated start is named in the prose of the section
   fails(check(readmeWith((t) => t.replace(/tick isolated[^;]*;/, "start the services;"))), /DOCS-README-003.*isolated/);
   passes(check(readmeWith((t) => t.replace("scripts/install.sh\n", "scripts/install.sh\ntrue\ntrue\n"))));

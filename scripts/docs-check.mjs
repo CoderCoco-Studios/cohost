@@ -43,6 +43,7 @@ const ALLOW = '<!-- docs-check: allow -->';
 const EXAMPLES_SKIP = new Set(['node_modules', 'target']);
 const GLOSSARY = 'start/glossary.md';
 const ENV_PAGE = 'advanced/reference/env.md';
+const CONFIG_SPECS = 'docs/intent/config/config-specs.md';
 const CONFIG_PAGE = 'advanced/reference/config.md';
 const EVENTS_PAGE = 'advanced/reference/events.md';
 const REQUIRED_TERMS = ['vtuber', 'obs', 'browser-source', 'obs-websocket', 'stt', 'tts', 'llm', 'embedding', 'ollama', 'redis', 'redis-streams', 'bus', 'event', 'consumer-group', 'docker', 'container', 'docker-compose', 'compose-profile', 'postgres', 'pgvector', 'wsl2', 'gpu', 'vtube-studio', 'vrm', 'vmc', 'osc', 'salience', 'affect', 'valence-arousal', 'cortex', 'hook', 'reflex', 'connector', 'sink', 'heartbeat', 'mock-mode'];
@@ -1246,14 +1247,15 @@ export async function runSource(root) {
     if (!page) add(`docs/${rel}`, 0, spec, 'the page does not exist');
     return page;
   };
-  const envText = readIf(join(root, '.env.example'));
-  if (mustExist(envPage, ENV_PAGE, 'DOCS-FACT-003') && envText !== null) {
-    const names = new Set();
-    for (const line of envText.split('\n')) {
-      const m = /^#?\s?([A-Z][A-Z0-9_]*)=/.exec(line);
-      if (m && !/^#\s{2,}/.test(line)) names.add(m[1]);
+  if (mustExist(envPage, ENV_PAGE, 'DOCS-FACT-003')) {
+    // The variables cohost reads are the ones config CFG-ENV-012 lists: every upper-snake-case code span of that spec line.
+    const cfgSpecs = readIf(join(root, CONFIG_SPECS));
+    const envLine = cfgSpecs?.split('\n').find((l) => /^- \[.\] \*\*CFG-ENV-012\*\*:/.test(l));
+    if (!envLine) add(CONFIG_SPECS, 0, 'DOCS-FACT-003', 'defines no CFG-ENV-012 line, the list of the variables cohost reads');
+    else {
+      const names = new Set([...envLine.matchAll(/`([A-Z][A-Z0-9_]*)`/g)].map((m) => m[1]));
+      for (const name of names) if (!spanNames(envSpans, name)) add(envPage.file, 0, 'DOCS-FACT-003', `does not name ${name}, which config CFG-ENV-012 lets cohost read`);
     }
-    for (const name of names) if (!spanNames(envSpans, name)) add(envPage.file, 0, 'DOCS-FACT-003', `does not name ${name}, which .env.example assigns or shows commented out`);
     const ports = new Set(['3000', '3001']);
     const compose = readIf(join(root, 'docker-compose.yml'));
     if (compose !== null) {
@@ -1360,6 +1362,7 @@ export async function runSource(root) {
         if (/\.env\b/.test(body)) add('README.md', fence.line, 'DOCS-README-003', 'the quick start must write nothing to .env: mock mode is an isolated start from the dashboard');
         const sectionText = ra.plain.filter((l) => inSec(l.n)).map((l) => l.text).join('\n');
         if (!/\bisolated\b/i.test(sectionText)) add('README.md', fence.line, 'DOCS-README-003', 'the Quick start prose must reach mock mode by an isolated start from the dashboard');
+        if (/\.env\b/.test(sectionText)) add('README.md', fence.line, 'DOCS-README-003', 'the Quick start names a .env file; cohost has none (deployment DEPLOY-REPO-008)');
         const after = ra.links.filter((l) => l.n > (fence.end ?? fence.line) && inSec(l.n));
         if (!after.some((l) => l.href.replace(/[#?].*$/, '').replace(/\/$/, '') === `${SITE}guide/install/real-install`)) add('README.md', fence.end ?? fence.line, 'DOCS-README-003', `the fence must be followed by a link to ${SITE}guide/install/real-install`);
       }

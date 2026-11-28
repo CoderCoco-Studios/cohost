@@ -105,13 +105,7 @@ Use this when OBS runs on a different computer (a gaming PC, say) from the one r
    mise run config:secret -- vision.obs.password
    ```
 
-4. Start the `eyes` service by listing its profile in `COMPOSE_PROFILES` in the `.env` file:
-
-   ```dotenv
-   COMPOSE_PROFILES=eyes
-   ```
-
-   If you already list other profiles in `COMPOSE_PROFILES`, add `eyes` to that list instead of replacing it.
+4. With `vision.enabled` on, the `eyes` service runs at the next Launch. Until then the Services screen shows it as an `Off` row with the reason.
 
 5. Press **Launch** in the dashboard again, or from a terminal:
 

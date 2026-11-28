@@ -51,7 +51,7 @@ Speech from a Discord voice channel takes the same road with a shorter start. Th
 - Messages between programs live on the bus, which is built on [Redis](glossary.md#redis).
 - Memories and viewer notes live in [Postgres](glossary.md#postgres).
 - The language, speech and vision models run on [Ollama](glossary.md#ollama), a text-to-speech server and a speech-to-text server, all on your own machine. If you choose a hosted model instead, only the brain's chat call and the after-stream reflection leave your machine.
-- Your settings, the co-host's personality, the avatar's expressions and every credential live in one database file, the [settings store](glossary.md#settings-store), changed on the dashboard's Settings screen. The credentials in it are encrypted with a [master key](glossary.md#master-key) kept in your home folder, outside the checkout. `.env` holds only a few per-machine settings and no password or key.
+- Your settings, the co-host's personality, the avatar's expressions and every credential live in one database file, the [settings store](glossary.md#settings-store), changed on the dashboard's Settings screen. The credentials in it are encrypted with a [master key](glossary.md#master-key) kept in your home folder, outside the checkout. No setting comes from an environment variable.
 
 ## Where to go next
 

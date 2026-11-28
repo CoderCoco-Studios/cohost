@@ -46,10 +46,10 @@ test("models builds the shared Dockerfile with SERVICE memory, mounts the models
 });
 
 // @spec DEPLOY-COMPOSE-008
-test("models takes its model names from its projection alone: no model-name variable in .env or its environment, no STT model", () => {
+test("models takes its model names from its projection alone: no model-name variable and no env file in its environment, no STT model", () => {
   const code = source.split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n");
   assert.doesNotMatch(code, /LLM_MODEL|VISION_MODEL|EMBED_MODEL|NOTES_MODEL|STT_MODEL/);
-  assert.equal(models.env_file, undefined, "nothing in .env reaches it");
+  assert.equal(models.env_file, undefined, "no env file");
   assert.deepEqual(Object.keys(models.environment ?? {}).toSorted(), ["CONFIG_DIR", "OLLAMA_URL"]);
   assert.equal(models.environment!.OLLAMA_URL, "http://ollama:11434");
   assert.equal(models.environment!.CONFIG_DIR, "/app/config");

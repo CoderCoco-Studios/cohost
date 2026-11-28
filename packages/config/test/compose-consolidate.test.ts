@@ -39,9 +39,9 @@ test("consolidate builds the memory image and runs the consolidate entry point i
 });
 
 // @spec DEPLOY-COMPOSE-018, DEPLOY-COMPOSE-025, DEPLOY-COMPOSE-033
-test("consolidate inherits the shared env and environment, mounts ./data/logs and the memory unit's projection, has the /run/cohost tmpfs, and restates nothing that hides them", () => {
+test("consolidate inherits the shared environment (no env file), mounts ./data/logs and the memory unit's projection, has the /run/cohost tmpfs, and restates nothing that hides them", () => {
   const memory = compose.services.memory!;
-  assert.equal(svc.env_file, ".env");
+  assert.equal(svc.env_file, undefined, "no service reads an env file (DEPLOY-COMPOSE-035)");
   assert.deepEqual(svc.volumes, [
     "./data/logs:/app/data/logs",
     { type: "bind", source: "./data/projections/memory", target: "/app/config", read_only: true, bind: { create_host_path: false } },

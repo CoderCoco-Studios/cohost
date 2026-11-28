@@ -21,9 +21,9 @@ One bot. One seat. I do not need a second account to talk over myself. I can man
 
 ## How the pieces fit
 
-Three separate, optional services cooperate: the Discord connector, ears (listening) and mouth (speaking). Each is a [Compose profile](../../start/glossary.md#compose-profile) named `discord`, `ears` and `mouth`, so none of them runs until you list it in `COMPOSE_PROFILES`:
+Three separate, optional services cooperate: the Discord connector, ears (listening) and mouth (speaking). Each runs only when your settings call for it, and each Launch works out which ones from the settings:
 
-| Service (profile) | Job | Holds the Discord login? |
+| Service | Job | Holds the Discord login? |
 | --- | --- | --- |
 | `discord` | The [connector](../../start/glossary.md#connector): the one bot login and the one voice connection. It carries the channel's audio in and the co-host's voice out. | Yes, the only one |
 | `ears` | Listens: turns the audio the connector hears into text with [speech-to-text](../../start/glossary.md#stt) | No |
@@ -47,7 +47,7 @@ Because only the connector logs in, `ears` and `mouth` need no Discord token, an
    mise run config:secret -- connections.discord.token
    ```
 
-   cohost keeps the token encrypted in its [settings store](../operate/settings.md), never in `.env` or a file of yours.
+   cohost keeps the token encrypted in its [settings store](../operate/settings.md), never in a file of yours.
 
 6. Set the server and voice channel IDs as the settings `connections.discord.guild_id` and `connections.discord.voice_channel_id`, in the same **Discord** section, or from the terminal. An ID is text: on the terminal keep the inner double quotes, because a YAML number loses digits:
 
@@ -56,13 +56,7 @@ Because only the connector logs in, `ears` and `mouth` need no Discord token, an
    mise run config:set -- connections.discord.voice_channel_id '"your-voice-channel-id"'
    ```
 
-7. Tell [Compose](../../start/glossary.md#docker-compose) to run the three services, and keep them on across restarts and Launch, by listing the profiles `discord`, `ears` and `mouth` in `COMPOSE_PROFILES` in the `.env` file in the cohost folder:
-
-   ```dotenv
-   COMPOSE_PROFILES=discord,ears,mouth
-   ```
-
-   If you also turned on vision, add `eyes` to the list. `.env` holds only names like this one, never a token.
+7. Make sure `connections.discord.enabled` is on (it is by default) in the **Discord** section. With it on, the bot token set and the server and voice channel filled in, the connector runs at the next Launch. `ears` runs when a source of `ears.sources` needs it, and the default `[discord]` does once the connector runs; `mouth` runs when an enabled output of `mouth.outputs` needs it, and the default `discord` output does too. Until then the Services screen shows each as an `Off` row with the reason.
 
 8. Start them. In the dashboard press **Launch** again, or from a terminal:
 
@@ -93,7 +87,7 @@ mouth:
     min_interval_ms: 20000   # at most one fallback line per 20 s on an output
 ```
 
-The `guild_id` and `voice_channel_id` shown are placeholders for your own IDs. To change a key from a terminal, use its path, such as `mise run config:set -- mouth.outputs.discord.gain_db -6`. A change applies at the service's next start, so restart it from the Services screen: `mouth` for a routing key, the connector for `connections.discord`.
+The `guild_id` and `voice_channel_id` shown are placeholders for your own IDs. To change a key from a terminal, use its path, such as `mise run config:set -- mouth.outputs.discord.gain_db -6`. A change applies at the service's next start, so restart it from the Services screen: `mouth` for a routing key, the connector for `connections.discord`. A change that turns one of the three services on or off applies at the next Launch.
 
 The dashboard's sink page in a browser (often an [OBS](../../start/glossary.md#obs) [Browser Source](../../start/glossary.md#browser-source)) is a different [sink](../../start/glossary.md#sink), not one of these outputs: open it wherever else you want the voice. See [OBS and the voice on stream](obs.md).
 
@@ -108,11 +102,11 @@ Listening is a list of [audio sources](../../start/glossary.md#audio-source) in 
 
 ## If it didn't
 
-- **`discord` shows `degraded`.** The credential `connections.discord.token` is not set, so the connector idles and registers nothing. Set it (step 5) and restart the connector.
+- **`discord` shows as an `Off` row.** Its reason names what is missing: `connections.discord.enabled` is off, the credential `connections.discord.token` is not set, or the server or voice channel is empty. Fill it in (steps 5 to 7) and press Launch.
 - **`discord` stays unhealthy after a reboot, its log saying `waiting for credentials`.** [Docker](../../start/glossary.md#docker) restarted the [container](../../start/glossary.md#container), but only the dashboard or `mise run deliver` hands it the token. Start the dashboard; see [after a reboot](../operate/settings.md#after-a-reboot).
 - **It joins but nothing is heard.** Check you turned on the **Server Members** intent, that the bot has **Connect** and **Speak** in that channel, and that the guild and channel IDs are the right ones.
 - **It hears you but never speaks.** Check that `mouth` is running and that `mouth.outputs.discord.enabled` is `true`.
-- **Voice quality or joining problems.** The Discord voice path depends on native audio libraries that have not yet been run against a real Discord server. If it fails to join, read the connector's log with `docker compose logs connector-discord` and open an issue.
+- **Voice quality or joining problems.** The Discord voice path depends on native audio libraries that have not yet been run against a real Discord server. If it fails to join, read the connector's log with `mise run cohostctl -- compose logs connector-discord` and open an issue.
 
 More cases are on the [troubleshooting page](../troubleshooting.md).
 

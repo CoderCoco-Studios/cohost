@@ -3,18 +3,20 @@
 # where `pnpm prune --prod` dropped @cohost/* links and every container crash-looped).
 # Only services that need no models/credentials: redis + salience affect avatar (the dashboard runs on the host, not in Compose), then tools to check its redis-only network (DEPLOY-NET-004).
 # Each service must reach Compose health status `healthy` with restarts=0 within SMOKE_WAIT seconds (default 60).
+# A test of the base Compose file alone: every Compose command is `docker compose -f docker-compose.yml`, run directly and not
+# through cohostctl compose, so the GPU overlay, the derived profiles and the Stack settings play no part.
 # Usage: scripts/compose-smoke.sh [service...]
 # @spec DEPLOY-CI-002
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SERVICES=("$@"); [ ${#SERVICES[@]} -gt 0 ] || SERVICES=(salience affect avatar)
-[ -f .env ] || cp .env.example .env
+dc() { docker compose -f docker-compose.yml "$@"; }
 
 # The run uses no credential: a temporary settings store seeded from the committed examples, with its master key beside it,
 # gives every unit its projection under ./data/projections/ (the directories the Compose file mounts), so `up` finds them.
 # @spec DEPLOY-SECRET-011
 store=$(mktemp -d)
-cleanup() { docker compose down -v >/dev/null 2>&1 || true; rm -rf "$store"; }
+cleanup() { dc down -v >/dev/null 2>&1 || true; rm -rf "$store"; }
 trap cleanup EXIT
 # COHOST_TEST_ENV makes the temporary store and key count (config CFG-DIR-006, settings-store STORE-KEY-001).
 COHOST_TEST_ENV=1 COHOST_DATA_DIR="$store/data" COHOST_KEY_FILE="$store/master.key" mise run config:project >/dev/null
@@ -26,14 +28,14 @@ deliver() {
   local s id
   for s in "$@"; do
     case "$s" in mouth|redis) continue ;; esac
-    id=$(docker compose ps -q "$s")
+    id=$(dc ps -q "$s")
     [ -n "$id" ] || continue
     printf '{"format":1,"unit":"%s","revision":0,"credentials":{}}' "$s" |
       docker exec -i "$id" sh -c 'umask 077 && cat > /run/cohost/.credentials.json.tmp && mv /run/cohost/.credentials.json.tmp /run/cohost/credentials.json'
   done
 }
 
-docker compose up -d --build redis "${SERVICES[@]}"
+dc up -d --build redis "${SERVICES[@]}"
 deliver "${SERVICES[@]}"
 deadline=$((SECONDS + ${SMOKE_WAIT:-60}))   # one budget for all services; a healthy stack passes in about 15 s
 
@@ -42,14 +44,14 @@ fail=0
 # @spec DEPLOY-IMG-002, DEPLOY-IMG-003
 wait_healthy() {
   local s=$1 id state
-  id=$(docker compose ps -aq "$s")   # -a: a service that already exited must still be found and reported
-  if [ -z "$id" ]; then echo "FAIL $s (no container)"; docker compose logs --tail 20 "$s" || true; return 1; fi
+  id=$(dc ps -aq "$s")   # -a: a service that already exited must still be found and reported
+  if [ -z "$id" ]; then echo "FAIL $s (no container)"; dc logs --tail 20 "$s" || true; return 1; fi
   while :; do
     state=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}} restarts={{.RestartCount}}' "$id")
     if [ "$state" = "running healthy restarts=0" ]; then echo "ok   $s"; return 0; fi
     # Only "still starting, never restarted" can recover; a restart, an exit or an unhealthy verdict cannot.
     if [ "$state" = "running starting restarts=0" ] && (( SECONDS < deadline )); then sleep 1; continue; fi
-    echo "FAIL $s ($state)"; docker compose logs --tail 20 "$s"; return 1
+    echo "FAIL $s ($state)"; dc logs --tail 20 "$s"; return 1
   done
 }
 for s in "${SERVICES[@]}"; do wait_healthy "$s" || fail=1; done
@@ -57,12 +59,12 @@ for s in "${SERVICES[@]}"; do wait_healthy "$s" || fail=1; done
 # The tools network (DEPLOY-NET-004): once the named services are healthy, start tools and check, from inside it, that the bus
 # name resolves and that another service's name does not: tools shares a network with redis alone.
 if [ $fail -eq 0 ]; then
-  docker compose up -d --build tools
+  dc up -d --build tools
   deliver tools
   if wait_healthy tools; then
     lookup='const dns = require("node:dns"); dns.lookup(process.argv[1], (err) => process.exit(err ? 1 : 0));'
-    if docker compose exec -T tools node -e "$lookup" redis; then echo "ok   tools resolves redis"; else echo "FAIL tools cannot resolve redis"; fail=1; fi
-    if docker compose exec -T tools node -e "$lookup" salience; then echo "FAIL tools resolves salience (it shares a network with it)"; fail=1; else echo "ok   tools does not resolve salience"; fi
+    if dc exec -T tools node -e "$lookup" redis; then echo "ok   tools resolves redis"; else echo "FAIL tools cannot resolve redis"; fail=1; fi
+    if dc exec -T tools node -e "$lookup" salience; then echo "FAIL tools resolves salience (it shares a network with it)"; fail=1; else echo "ok   tools does not resolve salience"; fi
   else
     fail=1
   fi

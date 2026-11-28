@@ -16,10 +16,10 @@ All commands run from the repository root.
 | Need | Why |
 | --- | --- |
 | The toolchains from `mise install` | `mise run test` builds the workspace, the native [bus](../../start/glossary.md#bus) addon included, before it tests; see [Developer setup](../dev-setup.md) |
-| [Redis](../../start/glossary.md#redis) 6.2 or newer at `redis://127.0.0.1:6379` (or `REDIS_URL`) | The bus round-trip tests. Without it they skip themselves |
+| [Redis](../../start/glossary.md#redis) 6.2 or newer at `redis://127.0.0.1:6379` | The bus round-trip tests. Without it they skip themselves |
 | [Postgres](../../start/glossary.md#postgres) with [pgvector](../../start/glossary.md#pgvector), pointed to by `COHOST_TEST_DATABASE_URL` | The memory store tests against a real database. Without the variable they skip themselves |
 
-The easiest Redis is the [Compose](../../start/glossary.md#docker-compose) one: `docker compose up -d redis`, or `mise run infra:up` for all the infrastructure. It binds `127.0.0.1:6379`, which is where the suite looks. Any Redis 6.2 or newer on that port works too.
+The easiest Redis is the [Compose](../../start/glossary.md#docker-compose) one: `mise run cohostctl -- compose up -d redis`, or `mise run infra:up` for all the infrastructure. It binds `127.0.0.1:6379`, which is where the suite looks. Any Redis 6.2 or newer on that port works too.
 
 ## Run everything
 
@@ -30,7 +30,7 @@ mise run test:rust    # the Rust tests only
 mise run typecheck    # tsc -b, the dashboard UI and every test directory
 ```
 
-Every test task runs the tests through `scripts/test-env.sh`, which sets a temporary `COHOST_DATA_DIR` and a temporary `CONFIG_DIR` holding copies of the `config/*.example.*` files, with `COHOST_ENV_FILE` and `COHOST_KEY_FILE` pointed inside it, and removes both afterwards. A test that needs a settings store makes its own under that data directory, under a master key in that folder, so no test writes log files into your `data/`, opens your settings store, or reads your `.env` or your master key. The script also sets `COHOST_TEST_ENV=1`, under which the settings store refuses to fall back to `~/.config/cohost/master.key`: a test that opens a store without `COHOST_KEY_FILE` fails instead of touching your key. A test that starts a program with an environment it builds itself (not a copy of `process.env`) must put `COHOST_KEY_FILE` in it; `packages/config/test/toolchain.test.ts` checks that.
+Every test task runs the tests through `scripts/test-env.sh`, which sets a temporary `COHOST_DATA_DIR` and a temporary `CONFIG_DIR` holding copies of the `config/*.example.*` files, with `COHOST_KEY_FILE` pointed inside it, and `COHOST_TEST_ENV`, and removes both folders afterwards. A test that needs a settings store makes its own under that data directory, under a master key in that folder, so no test writes log files into your `data/`, opens your settings store, or reads your master key. `COHOST_DATA_DIR` and `COHOST_KEY_FILE` take effect only while `COHOST_TEST_ENV` is set, and under `COHOST_TEST_ENV=1` the settings store refuses to fall back to `~/.config/cohost/master.key`: a test that opens a store without `COHOST_KEY_FILE` fails instead of touching your key. A test that starts a program with an environment it builds itself (not a copy of `process.env`) must put `COHOST_KEY_FILE` in it; `packages/config/test/toolchain.test.ts` checks that.
 
 `mise run test` runs the `test:rust` and `build` tasks first (`build` catches type errors in the source; `mise run typecheck`, part of `mise run lint`, also checks the tests), then runs every `test/*.test.ts` under `packages/*` and `services/*`, and the dashboard UI's `.test.tsx` files, with Node's `node:test` runner through `tsx`. Run `mise run test:only` for a quick loop once the workspace is built. `mise run lint` adds oxlint, `cargo fmt --check` and Clippy; CI runs it beside the tests.
 
@@ -42,9 +42,9 @@ A skipped test is not a failed one, but a run with skips is not a full pass. The
 
 | Test | Skips unless |
 | --- | --- |
-| Bus round trips in `packages/bus/test/bus.test.ts`, each titled with `(needs Redis)` | A Redis answers at `REDIS_URL` |
+| Bus round trips in `packages/bus/test/bus.test.ts`, each titled with `(needs Redis)` | A Redis answers at `redis://127.0.0.1:6379` |
 | Memory store against real Postgres, `services/memory/test/notes-store.pg.test.ts` | `COHOST_TEST_DATABASE_URL` names a reachable pgvector database, for example `postgres://cohost:cohost@127.0.0.1:5432/cohost_test`. When `CI` is set and the database is unreachable, the test fails instead of skipping |
-| The live-stack test, `services/dashboard/test/live-stack.e2e.test.ts` | `COHOST_LIVE_STACK=1`, [Docker](../../start/glossary.md#docker) answers, `CONTROL_TOKEN` is in the environment of the command (exported from your password manager, never in `.env`), and ports 3000 and 3001 are free |
+| The live-stack test, `services/dashboard/test/live-stack.e2e.test.ts` | `COHOST_LIVE_STACK=1`, [Docker](../../start/glossary.md#docker) answers, `CONTROL_TOKEN` is in the environment of the command (exported in that shell from your password manager, never in a shell profile or a file), and ports 3000 and 3001 are free |
 | The Claude API smoke test in `packages/llm/test/backends.test.ts` | `ANTHROPIC_API_KEY` and `COHOST_LIVE_CLAUDE_MODEL` are both set |
 
 ## Run one package, one service or one test
@@ -86,5 +86,5 @@ On pull requests the `cla` workflow also runs `mise run cla`, which checks that 
 
 ## Known problems
 
-- **Bus state persists in Redis between runs.** Services that subscribe from `latest` ignore old [events](../../start/glossary.md#event), but `mise run bus:tail -- --replay 20` shows them. Reset the stream with `docker compose exec redis redis-cli DEL cohost:events`.
+- **Bus state persists in Redis between runs.** Services that subscribe from `latest` ignore old [events](../../start/glossary.md#event), but `mise run bus:tail -- --replay 20` shows them. Reset the stream with `mise run cohostctl -- compose exec redis redis-cli DEL cohost:events`.
 - **Real integrations are not run by the suite.** The suite never touches the [Kokoro](../../start/glossary.md#kokoro) GPU image, [OBS](../../start/glossary.md#obs), Discord, the authenticated Twitch path or [VTube Studio](../../start/glossary.md#vtube-studio). [Real hardware and accounts](real-backends.md) says which of those have been run and how to check the rest, and [Status](../../project/status.md) lists what has run against the real services.

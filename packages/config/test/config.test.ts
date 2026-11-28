@@ -400,7 +400,7 @@ test("the bind address is no setting: the dashboard section has no host key, and
 });
 
 // @spec CFG-USR-008
-test("the shipped example configures the capture hook on its own small ollama model as a literal, and .env.example holds no model name", () => {
+test("the shipped example configures the capture hook on its own small ollama model as a literal", () => {
   const { cfg } = loadShippedBare();
   const c = cfg.brain.memory.notes.capture;
   assert.equal(c.kind, "llm");
@@ -409,7 +409,6 @@ test("the shipped example configures the capture hook on its own small ollama mo
   assert.equal(c.timeout_ms, 20000);
   assert.notEqual(c.llm.model, cfg.llm.model, "its own model slot, not the cortex's");
   assert.match(readFileSync(join(repo, "config", "config.example.yaml"), "utf8"), /^\s+model: "gemma3:4b"/m, "a literal in the file");
-  assert.doesNotMatch(readFileSync(join(repo, ".env.example"), "utf8"), /NOTES_MODEL/);
 });
 
 // @spec CFG-DIR-006, CFG-DIR-007

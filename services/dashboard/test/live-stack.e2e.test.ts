@@ -7,9 +7,10 @@ import { resolveDockerBin } from "@cohost/control";
 
 // MOD-TEST-007 end to end: the whole stack under Docker with every unit's isolation preset, a real dashboard process
 // in front of it, and each unit's declared input answered by that unit. Heavy (the first run pulls images), so it runs
-// only where COHOST_LIVE_STACK=1, Docker answers, and the environment carries the mock presets (README quickstart:
-// `set -a; . ./.env; set +a`, with COMPOSE_PROFILES=eyes,ears,mouth,discord and the presets (CONNECTIONS_DISCORD_ENABLED=false among them) of CTRL-MANIFEST-003 in `.env`) and ports
-// 3000 and 3001 are free (the dashboard under test binds them).
+// only where COHOST_LIVE_STACK=1, Docker answers, CONTROL_TOKEN (the store's control token) is in the environment of the
+// command, and ports 3000 and 3001 are free (the dashboard under test binds them). Which optional units run is what Launch
+// derives from the settings store (control-plane CTRL-STACK-025): set it so eyes, ears and mouth are on and every unit's
+// backends are its stand-ins before running.
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const env: NodeJS.ProcessEnv = { ...process.env };

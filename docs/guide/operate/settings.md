@@ -17,17 +17,19 @@ Every setting, the co-host's personality, its emotion map and every credential (
 
 ## Where your settings live
 
-The settings store is one database file, `data/store/cohost.db` in the cohost folder (`COHOST_DATA_DIR` moves the whole `data/` folder, the store with it). Backups go beside it in `data/store/backups/`.
+The settings store is one database file, `data/store/cohost.db` in the cohost folder. Backups go beside it in `data/store/backups/`.
 
-Credentials are stored encrypted (AES-256-GCM) under a **master key**, a small file kept outside the cohost folder: `~/.config/cohost/master.key` (or under `$XDG_CONFIG_HOME/cohost/` when that is set; `COHOST_KEY_FILE` names another place). Only you can read it (mode 0600). Because the key is outside the folder, a copy of the folder, of `data/` or of a backup carries no usable credential.
+Credentials are stored encrypted (AES-256-GCM) under a **master key**, a small file kept outside the cohost folder: `~/.config/cohost/master.key`. Only you can read it (mode 0600). Because the key is outside the folder, a copy of the folder, of `data/` or of a backup carries no usable credential.
 
-Your services never open the store. Before each start cohost hands every service a copy of the settings it reads, and after the start it hands over that service's credentials in memory only; nothing writes a credential to a file, an environment variable or the `.env` file. `.env` holds only a few plain host settings, such as `COMPOSE_PROFILES` and `DASHBOARD_HOST`.
+Your services never open the store. Before each start cohost hands every service a copy of the settings it reads, and after the start it hands over that service's credentials in memory only; nothing writes a credential to a file or an environment variable. cohost reads no setting from a `.env` file or the environment: even the choices about the stack itself (the [GPU](../../start/glossary.md#gpu) overlay, the speech server images, the Docker program) are the **Stack** section of the store, and where the dashboard listens is the `--host` flag of `mise run dashboard`.
 
 The committed files `config/config.example.yaml`, `config/personality.example.md` and `config/expressions.example.yaml` are the starting values of a new store, and the example file documents every setting. Editing them changes nothing in a store that already exists.
 
 ## Changing a setting
 
 On the dashboard, open **Settings** and pick a section. Change a value, press **Check** to validate it and **Save** to store it. A value you stored is marked `saved`; one you never changed shows `default`. A change applies when the services that read it next start, and after a save a banner names them with a **Restart** button. The [dashboard tour](dashboard.md#the-settings-screen) covers the screen.
+
+The **Stack** section (in the System group) holds `stack.gpu`, `stack.images.kokoro`, `stack.images.speaches` and `stack.docker_bin`. They apply at the next Launch, and saving them restarts nothing. So do the settings that turn an optional service on or off, such as `vision.enabled` or `connections.discord.enabled`: Launch works out from them which optional services run.
 
 From a terminal, name the setting by its dotted path. Arguments go after `--`:
 
@@ -78,7 +80,7 @@ It asks you to type `delete credentials`, then deletes every stored credential a
 
 ## The control token and the unlock link
 
-The **control token** is the one password of the dashboard: every button that changes something needs it. The installer sets one and prints it once. Keep it in your password manager. The store keeps only a check value (an scrypt hash), never the token, and the token never goes in `.env`: the dashboard refuses to start if `.env` or its environment defines `CONTROL_TOKEN`.
+The **control token** is the one password of the dashboard: every button that changes something needs it. The installer sets one and prints it once. Keep it in your password manager. The store keeps only a check value (an scrypt hash), never the token, and the token never goes in a file or a shell profile: the dashboard refuses to start if your shell's environment defines `CONTROL_TOKEN`.
 
 ```bash
 mise run config:token
@@ -95,7 +97,7 @@ Unlock this browser: http://127.0.0.1:3000/unlock?n=...
 
 Opening it unlocks that browser for 90 days. Each link works once, within 10 minutes. For another browser, or once the link expired, run `mise run dashboard:unlock` while the dashboard runs: it asks for the token without showing it (or takes it from `CONTROL_TOKEN` in that command's own shell) and prints a fresh link. A browser that is not unlocked asks for the token in the [Access dialog](dashboard.md#the-access-dialog).
 
-A script or `curl` sends the token as `Authorization: Bearer <token>`. To run such an example, export `CONTROL_TOKEN` in that one shell from your password manager; never write it into `.env`.
+A script or `curl` sends the token as `Authorization: Bearer <token>`. To run such an example, export `CONTROL_TOKEN` in that one shell from your password manager; never write it into a shell profile or a file.
 
 ## After a reboot
 
@@ -188,7 +190,7 @@ An install from before the settings store kept its settings in files: `config/co
 
    It prints `ok`.
 
-4. Keep the control token: run `mise run config:token -- --stdin` and paste the old `CONTROL_TOKEN` value at the hidden prompt (or set a new one with `mise run config:token`), and save it in your password manager. Then remove the `CONTROL_TOKEN` line from `.env`.
+4. Keep the control token: run `mise run config:token -- --stdin` and paste the old `CONTROL_TOKEN` value at the hidden prompt (or set a new one with `mise run config:token`), and save it in your password manager. Then delete the old `.env` file.
 5. Delete `config/config.yaml`, `config/config.yaml.bak`, `config/personality.md`, `config/expressions.yaml`, `config/.vts-token`, `secrets/secrets.yaml`, `data/chat/twitch-token.json` and the `data/tts-pocket-secret/` folder. The store holds the settings and credentials they held; the runtime tokens of chat and avatar are kept encrypted under `data/chat/` and `data/avatar/` from their next start.
 
 ## How you know it worked
@@ -200,6 +202,6 @@ An install from before the settings store kept its settings in files: `config/co
 ## If it didn't
 
 - A program refuses and names the master key: the key file is missing or wrong. Run `mise run config:key -- --restore` with your recovery key. See [The recovery key](#the-recovery-key).
-- The dashboard refuses to start and names `CONTROL_TOKEN`: `.env` or your shell defines it. Remove it, and set the token with `mise run config:token -- --stdin` if the store has none yet.
+- The dashboard refuses to start and names `CONTROL_TOKEN`: your shell's environment defines it, for example from a shell profile. Remove it, and set the token with `mise run config:token -- --stdin` if the store has none yet.
 - Services stay `waiting for credentials`: start the dashboard or run `mise run deliver`. See [After a reboot](#after-a-reboot).
 - Anything else: [Troubleshooting](../troubleshooting.md).

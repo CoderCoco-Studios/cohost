@@ -222,7 +222,7 @@ async function token(s: Store, args: readonly string[], io: CliIo): Promise<numb
     return 0;
   }
   if (flags.has("stdin")) {
-    // On a terminal the token is asked for without echo; piped in (from a password manager's runner, from .env through sed) it is read to the end.
+    // On a terminal the token is asked for without echo; piped in (from a password manager's runner, from another program) it is read to the end.
     const t = (io.stdinIsTTY ? await io.askHidden("control token: ") : await io.readStdin()).trim();
     if (t.length < MIN_TOKEN_LENGTH) throw new StoreError("usage", `the token read from standard input is shorter than ${MIN_TOKEN_LENGTH} characters; nothing was changed`);
     s.setToken(t);

@@ -10,20 +10,20 @@ verified: a86e930
 Find the step you were on, then the symptom. Each entry gives the likely cause and what to do. When a service misbehaves, two tools help every time: the **Services** screen of the [dashboard](operate/dashboard.md) (read it with [Service health](operate/health.md)) and a service's [container](../start/glossary.md#container) log:
 
 ```bash
-docker compose logs --tail 50 cortex
+mise run cohostctl -- compose logs --tail 50 cortex
 ```
 
 Swap `cortex` for the service you are chasing. The images for every service build and start, so a service that will not run almost always has a setting or an outside dependency to fix, and its log says which.
 
 ### Where the logs are
 
-Each line in the terminal and in `docker compose logs` reads `14:03:22.517 ERROR cortex: message`: the time, the level, the program and the message. A message of several lines, such as the list of problems in settings that fail their checks, prints as indented lines below it, and details such as an error's stack print indented underneath.
+Each line in the terminal and in a container log reads `14:03:22.517 ERROR cortex: message`: the time, the level, the program and the message. A message of several lines, such as the list of problems in settings that fail their checks, prints as indented lines below it, and details such as an error's stack print indented underneath.
 
-Every program also writes its full log to `data/logs/<program>.log` in the checkout: `dashboard.log`, `chat.log`, `cortex.log`, `consolidate.log` and so on. Each line there is one JSON entry with every detail, including the exact time. A file that grows past 10 MiB is moved aside as `<program>.1.log` (then `.2.log`, `.3.log`) and the oldest beyond three is deleted; the `logging` settings (the Logging section of the Settings screen) change the level, the terminal format and those limits (see [Configuration](../advanced/reference/config.md#logging)). The `tools` service writes no file: read it with `docker compose logs tools`.
+Every program also writes its full log to `data/logs/<program>.log` in the checkout: `dashboard.log`, `chat.log`, `cortex.log`, `consolidate.log` and so on. Each line there is one JSON entry with every detail, including the exact time. A file that grows past 10 MiB is moved aside as `<program>.1.log` (then `.2.log`, `.3.log`) and the oldest beyond three is deleted; the `logging` settings (the Logging section of the Settings screen) change the level, the terminal format and those limits (see [Configuration](../advanced/reference/config.md#logging)). The `tools` service writes no file: read it with `mise run cohostctl -- compose logs tools`.
 
 ### `data/logs` or its files belong to root
 
-- **Cause:** the containers run as root, so the log files they write are root's (mode 0644: you can read them, and only root can delete them). The dashboard, `cohostctl` and the installer create `data/logs` as you before any container starts; a `docker compose up` run by hand on a checkout with no `data/logs` lets Docker create the folder as root, and programs you then run on your PC cannot write their log there. They warn once in the terminal and carry on without a file.
+- **Cause:** the containers run as root, so the log files they write are root's (mode 0644: you can read them, and only root can delete them). The dashboard, `cohostctl` and the installer create `data/logs` as you before any container starts; a plain `docker compose up` run by hand on a checkout with no `data/logs` lets Docker create the folder as root, and programs you then run on your PC cannot write their log there. They warn once in the terminal and carry on without a file.
 - **Fix:** `sudo chown -R "$USER" data/logs` gives the folder back to you. To remove container-written files, use `sudo rm data/logs/<file>`.
 
 ### Removing chat text from the logs
@@ -44,8 +44,8 @@ The full message continues `(...): looked for cohost-bus.linux-x64-gnu.node for 
 
 The terminal shows `the dashboard cannot start:` followed by the reason.
 
-- **Cause:** one of two things. `.env` or the environment of the shell that started the dashboard defines `CONTROL_TOKEN`: the [control token](../start/glossary.md#control-token) belongs only in your password manager, so the dashboard refuses to start while a copy sits in a file or a variable, and says which of the two it found (never the value). Or the [settings store](../start/glossary.md#settings-store) holds no control token yet. The control plane refuses a `CONTROL_TOKEN` in `.env` or the environment the same way, before it starts any container.
-- **Fix:** for a `CONTROL_TOKEN` in `.env` or the environment, keep the token: run `mise run config:token -- --stdin` and paste it at the hidden prompt, save it in your password manager, then delete the line from `.env` (or `unset CONTROL_TOKEN` in that shell). When no token is set, run `mise run config:token`, which makes one and prints it once: save it. Then start the dashboard again and open the [unlock link](../start/glossary.md#unlock-link) it prints.
+- **Cause:** one of two things. The environment of the shell that started the dashboard defines `CONTROL_TOKEN`, for example from a shell profile: the [control token](../start/glossary.md#control-token) belongs only in your password manager, so the dashboard refuses to start while a copy sits in its environment, and names the variable (never the value). Or the [settings store](../start/glossary.md#settings-store) holds no control token yet. The control plane refuses a `CONTROL_TOKEN` in its own environment the same way, before it starts any container.
+- **Fix:** for a `CONTROL_TOKEN` in the environment, keep the token: run `mise run config:token -- --stdin` and paste it at the hidden prompt, save it in your password manager, then `unset CONTROL_TOKEN` in that shell and remove it from any shell profile that sets it. When no token is set, run `mise run config:token`, which makes one and prints it once: save it. Then start the dashboard again and open the [unlock link](../start/glossary.md#unlock-link) it prints.
 
 ### The dashboard shows Config recovery
 
@@ -86,17 +86,17 @@ The page shows **Config recovery** instead of the usual screens, and the termina
 
 ### My settings are not being read
 
-- **Cause:** the co-host reads the settings store, `data/store/cohost.db`, and `.env` from the workspace root, the nearest folder above where it runs that holds `pnpm-workspace.yaml` (the cohost checkout's top folder). A store or `.env` in some other folder is ignored. The example files under `config/` are only the seed of a new store: editing them changes nothing in a store that exists.
-- **Fix:** change settings on the **Settings** screen or with `mise run config:set -- <path> <value>`; `mise run config:get -- <path>` prints the stored value. Setting `COHOST_DATA_DIR` moves the `data/` folder and the store with it, and `COHOST_ENV_FILE` moves the `.env` file. A changed setting applies when the service that reads it next starts.
+- **Cause:** the co-host reads the settings store, `data/store/cohost.db`, from the workspace root, the nearest folder above where it runs that holds `pnpm-workspace.yaml` (the cohost checkout's top folder). A store in some other folder is ignored, and no environment variable or file overrides a setting. The example files under `config/` are only the seed of a new store: editing them changes nothing in a store that exists.
+- **Fix:** change settings on the **Settings** screen or with `mise run config:set -- <path> <value>`; `mise run config:get -- <path>` prints the stored value. The data folder is always `data/` under the workspace root. A changed setting applies when the service that reads it next starts.
 
 ### A program on my PC cannot reach the voice service
 
-- **Cause:** `VOICE_URL` is where programs look for the voice service. On the host it defaults to `http://127.0.0.1:8700`, your own PC, and the stack publishes that port only on your own PC. In the stack, [Compose](../start/glossary.md#docker-compose) sets it to `http://voice:8700` for the containers.
-- **Fix:** if the voice service runs somewhere else, set `VOICE_URL` in `.env`. Otherwise check the voice service is `up` on the Services screen.
+- **Cause:** a program on your PC finds the voice service at `http://127.0.0.1:8700`, and the stack publishes that port only on your own PC; the containers reach it at `http://voice:8700` on the [Compose](../start/glossary.md#docker-compose) network. Both addresses are internal wiring, not settings.
+- **Fix:** check the voice service is `up` on the Services screen, and start or restart it if it is not.
 
 ### Services say `waiting for credentials` after a reboot
 
-- **Cause:** Docker restarted the containers, but a container gets its credentials only from the control plane, into memory that a restart empties. Until then each service reports `waiting for credentials` and shows as unhealthy. The same happens after a `docker compose up` run by hand.
+- **Cause:** Docker restarted the containers, but a container gets its credentials only from the control plane, into memory that a restart empties. Until then each service reports `waiting for credentials` and shows as unhealthy. The same happens after a Compose `up` run by hand with `mise run cohostctl -- compose up`.
 - **Fix:** start the dashboard with `mise run dashboard`, which hands every waiting service its credentials when it starts and whenever one waits, or run `mise run deliver` without the dashboard. See [after a reboot](operate/settings.md#after-a-reboot).
 
 ### The master key is lost
@@ -111,7 +111,7 @@ The dashboard starts in recovery mode with the cause `missing key`, or a `mise r
 ### The stack status says `Docker unavailable`
 
 - **Cause:** the dashboard could not run the `docker` command. On [WSL2](../start/glossary.md#wsl2) without Docker Desktop's WSL integration, there is no `docker` on the path; [Docker](../start/glossary.md#docker) lives in Windows as `docker.exe`.
-- **Fix:** set `COHOST_DOCKER_BIN=docker.exe` in `.env` and restart the dashboard. If a [GPU](../start/glossary.md#gpu) overlay list in `COMPOSE_FILE` then breaks (Windows splits it on `;`), also set `COMPOSE_PATH_SEPARATOR=:`. The **Stack** card shows what Docker said, which usually names the real problem (for example, the Docker daemon is not running).
+- **Fix:** set `stack.docker_bin` to `docker.exe` on the Settings screen (**Stack** section), or run `mise run config:set -- stack.docker_bin docker.exe`, then press **Launch**. At its default, `auto`, cohost runs `docker` when it is on the path and `docker.exe` otherwise. The **Stack** card shows what Docker said, which usually names the real problem (for example, the Docker daemon is not running).
 
 ### Launch takes forever the first time
 
@@ -121,7 +121,7 @@ The dashboard starts in recovery mode with the cause `missing key`, or a `mise r
 ### A model did not download
 
 - **Cause:** the `models` one-shot exits with an error if the main, vision or [embedding](../start/glossary.md#embedding) model fails to download. The models are the ones the `llm.model`, `llm.embed_model` and `vision.model` settings name. A failed download of a hook model is only a warning.
-- **Fix:** check disk space and your connection, then press **Launch** again to retry. `docker compose ps` shows whether `models` ended in an error.
+- **Fix:** check disk space and your connection, then press **Launch** again to retry. The **Infrastructure** rows of the Services screen show whether `models` ended in an error.
 
 ### Launch, Stop or a restart answers `busy`
 
@@ -133,7 +133,7 @@ The dashboard starts in recovery mode with the cause `missing key`, or a `mise r
 ### A service is `stale`, `down` or `crash-looping`
 
 - **Cause:** it stopped, crashed, or cannot start. `crash-looping` means it restarted three times in a minute.
-- **Fix:** read its log with `docker compose logs --tail 50 <service>`. Common finds are a missing account setting, a model server that is not running, or the native addon error above. See [Service health](operate/health.md) for what each state means.
+- **Fix:** read its log with `mise run cohostctl -- compose logs --tail 50 <service>`. Common finds are a missing account setting, a model server that is not running, or the native addon error above. See [Service health](operate/health.md) for what each state means.
 
 ### Everything is `unknown`
 
@@ -148,7 +148,7 @@ The dashboard starts in recovery mode with the cause `missing key`, or a `mise r
 ### `ears` answers 401, or `deps.http` is `down` with the listener key missing
 
 - **Cause:** the `http` audio listener checks every clip for a key derived from the control token, on loopback too. Either `ears` has not received its credentials (it says `waiting for credentials`; see above), the control token changed since `ears` started, or the client sending the clip uses a different token.
-- **Fix:** start or restart `ears` from the dashboard or `cohostctl`; after setting a new control token, press **Restart all**. In the client's shell, export `CONTROL_TOKEN` with the token from your password manager (never in `.env`). See [Send audio to ears](../advanced/extend/audio-in.md).
+- **Fix:** start or restart `ears` from the dashboard or `cohostctl`; after setting a new control token, press **Restart all**. In the client's shell, export `CONTROL_TOKEN` with the token from your password manager (never in a shell profile or a file). See [Send audio to ears](../advanced/extend/audio-in.md).
 
 ### The `chat` service does nothing
 
@@ -189,7 +189,7 @@ Work down the list:
 ### I changed a setting and nothing happened
 
 - **Cause:** services read their settings when they start.
-- **Fix:** restart the services that read them; the **Settings** screen names them after a save and offers to restart them, and [Starting and stopping](operate/start-stop.md) shows how. A credential saved on the **Settings** screen or with `mise run config:secret` applies the same way: restart the service that reads it. Changes to `.env` need a **Launch**.
+- **Fix:** restart the services that read them; the **Settings** screen names them after a save and offers to restart them, and [Starting and stopping](operate/start-stop.md) shows how. A credential saved on the **Settings** screen or with `mise run config:secret` applies the same way: restart the service that reads it. The **Stack** settings and the settings that turn an optional service on or off apply at the next **Launch**.
 
 ### A reflex never fires
 

@@ -75,7 +75,7 @@ I do like knowing my regulars. I do not enjoy being asked to forget them. But ye
 - **Everything:** stop the stack and remove the database's volume with [Docker](../../start/glossary.md#docker). That is a deliberate, destructive step: it deletes every stored message, memory and note.
 
   ```bash
-  docker compose down
+  mise run cohostctl -- compose down
   docker volume rm <project>_pg18-data
   ```
 

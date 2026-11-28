@@ -76,7 +76,7 @@ arrows:
     blocks: [event-bus, model-backends, region-hooks, working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory, cortex, voice, avatar, dashboard]
     blockedBy: []
     detail: config.md
-    next: "274 specs: 270 [x], 4 [ ], 0 [D]. #393 step 1 built: the fixed data directory with a test-only override (CFG-DIR-006/007), no dotenv loading (CFG-ENV-004 to -007, -010, CFG-ISO-008, CFG-LOG-002), the `stack` section (CFG-SCH-115 to -117, CFG-PRES-007, -022, CFG-USR-023). #393 step 3 built: no cohost source reads CONTROL_ADVANCED, DASHBOARD_HOST or COHOST_DOCKER_BIN, and the CFG-ENV-012 test tolerates no pending read (CFG-ENV-008, -009, -012). #393 open: the internal wiring in the shipped examples and docs (CFG-ENV-013) and `.env.example` (CFG-USR-012), which the deployment step removes. #372 built: the projection loader with delivered credentials (CFG-LOAD, CFG-SEC), the placeholder refusal of every store write (CFG-ENV-011), the settings editor over the stored tree; the YAML and secrets-file readers are gone and their lines retired. Open: CFG-SCH-054 and CFG-RCV-001's store-write clause."
+    next: "274 specs: 272 [x], 2 [ ], 0 [D]. #393 step 1 built: the fixed data directory with a test-only override (CFG-DIR-006/007), no dotenv loading (CFG-ENV-004 to -007, -010, CFG-ISO-008, CFG-LOG-002), the `stack` section (CFG-SCH-115 to -117, CFG-PRES-007, -022, CFG-USR-023). #393 step 3 built: no cohost source reads CONTROL_ADVANCED, DASHBOARD_HOST or COHOST_DOCKER_BIN, and the CFG-ENV-012 test tolerates no pending read (CFG-ENV-008, -009, -012). #393 step 4 built: the internal wiring is presented as no setting in the examples, tasks and owner pages (CFG-ENV-013), and no `.env.example` ships (CFG-USR-012 retired). #372 built: the projection loader with delivered credentials (CFG-LOAD, CFG-SEC), the placeholder refusal of every store write (CFG-ENV-011), the settings editor over the stored tree; the YAML and secrets-file readers are gone and their lines retired. Open: CFG-SCH-054 and CFG-RCV-001's store-write clause."
     drift: null
 
   event-bus:
@@ -304,7 +304,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "181 specs: 157 [x], 24 [ ], 0 [D]. #393 step 3 built: the `mise run dashboard` and `dashboard:unlock` flags (DEPLOY-TOOL-025). #393 (no .env) specified, not built: 21 gaps (Compose without env_file, the installer's .env steps retired and its Compose through cohostctl compose, the test-only COHOST_DATA_DIR/COHOST_KEY_FILE, the docs lines); see deployment.md. #372 built, docs included: projection mounts, the /run/cohost tmpfs and ulimits, the installer's config:token, dev tasks through the unit runner, the legacy plaintext files kept out of git and the build context (DEPLOY-REPO-007), the test tasks on temporary key and data paths with COHOST_TEST_ENV (DEPLOY-TOOL-022), the store-opening tasks raw (DEPLOY-TOOL-024, #382), the DEPLOY-README and DEPLOY-HOST-003 docs lines. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 and DEPLOY-NET-006."
+    next: "181 specs: 178 [x], 3 [ ], 0 [D]. #393 built (steps 3 and 4): the `mise run dashboard` and `dashboard:unlock` flags (DEPLOY-TOOL-025), Compose without env_file and with constants only, no `.env`/`.env.example`, the installer's Compose through cohostctl compose, `infra:*` through cohostctl compose, the test-only COHOST_DATA_DIR/COHOST_KEY_FILE, the docs lines; see deployment.md. #372 built, docs included: projection mounts, the /run/cohost tmpfs and ulimits, the installer's config:token, dev tasks through the unit runner, the legacy plaintext files kept out of git and the build context (DEPLOY-REPO-007), the test tasks on temporary key and data paths with COHOST_TEST_ENV (DEPLOY-TOOL-022), the store-opening tasks raw (DEPLOY-TOOL-024, #382), the DEPLOY-README and DEPLOY-HOST-003 docs lines. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 and DEPLOY-NET-006."
     drift: null
 
   docs-site:
@@ -316,7 +316,7 @@ arrows:
     blocks: [deployment]
     blockedBy: [region-hooks, model-backends, ears, avatar, module-contract, event-bus]
     detail: docs-site.md
-    next: "156 specs: 153 [x], 3 [ ], 0 [D]. #393: DOCS-FACT-003 and DOCS-README-003, the Environment and ports page and the README quick start for a cohost with no `.env`. #372 step 4 built: every page describes the settings store, the Settings, backups and recovery page, DOCS-README-003 and DOCS-EX-004. Open: DOCS-THEME-017 until the favicon is viewed in a browser; run a separate audit to move MAPPED to AUDITED."
+    next: "156 specs: 155 [x], 1 [ ], 0 [D]. #393 built: the Environment and ports page names the CFG-ENV-012 variables and the docs check reads that list from the config specs (DOCS-FACT-003); the README quick start names no `.env` (DOCS-README-003). #372 step 4 built: every page describes the settings store, the Settings, backups and recovery page, DOCS-README-003 and DOCS-EX-004. Open: DOCS-THEME-017 until the favicon is viewed in a browser; run a separate audit to move MAPPED to AUDITED."
     drift: null
 
   settings-store:

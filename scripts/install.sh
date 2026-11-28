@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # cohost installer — Ubuntu/Debian (native) and WSL2.
-#   ./scripts/install.sh            # install docker + nvidia toolkit, write .env, pull images
+#   ./scripts/install.sh            # install docker + nvidia toolkit, build, create the settings store, pull images
 #   ./scripts/install.sh --no-pull  # skip image/model pulls
 set -euo pipefail
 
@@ -145,46 +145,21 @@ activate_shell() {
 # end shell-activate
 activate_shell
 
-# ---------------------------------------------------------------- .env  @spec DEPLOY-INST-005, DEPLOY-INST-006
+# ---------------------------------------------------------------- data/logs  @spec DEPLOY-INST-017
 # begin seed-files
-# Copies .env from its template when it is missing and never overwrites one that exists. No settings, personality,
-# expressions or credentials file is written: the settings store is created and seeded from the committed examples at its first
-# open (mise run config:project below).
-# @spec DEPLOY-INST-005
+# The installer writes no configuration file: every setting and credential lives in the settings store, created and seeded from
+# the committed examples at its first open (mise run config:project below). Whether the GPU overlay is used is the setting
+# stack.gpu, decided at each Launch (control-plane CTRL-STACK-033).
 seed_files() {
-  if [[ ! -f .env ]]; then
-    cp .env.example .env
-    log "Wrote .env from its template: the dashboard's access controls and Compose settings."
-  fi
   # Every program's log file lives in data/logs; made here as the user running the installer, so Compose never creates it as root.
   mkdir -p data/logs  # @spec DEPLOY-INST-017
 }
 # end seed-files
 seed_files
-if [[ $HAS_NVIDIA -eq 1 ]]; then
-  sed -i 's#^COMPOSE_FILE=.*#COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml#' .env
-  log "GPU overlay enabled in .env (COMPOSE_FILE)"
-else
-  sed -i 's#^COMPOSE_FILE=.*#COMPOSE_FILE=docker-compose.yml#' .env
-fi
-mkdir -p data
 
 # begin control-token
-# The control token is cohost's one lock and the owner keeps it: the settings store holds only its verifier, and .env never
-# holds it (the dashboard and the control plane refuse a CONTROL_TOKEN there). A .env line holding a value is reported by its
-# line number, never its value, and left for the owner to remove once the token is kept elsewhere
-# (`mise run config:token -- --stdin` keeps the same token). The line is matched as text (nothing sourced).
+# The control token is cohost's one lock and the owner keeps it: the settings store holds only its verifier, and no file holds it.
 # @spec DEPLOY-INST-013
-warn_env_token() {
-  local n val
-  n=$(grep -nE '^[[:space:]]*(export[[:space:]]+)?CONTROL_TOKEN[[:space:]]*=' .env 2>/dev/null | head -1 | cut -d: -f1) || true
-  [[ -n "$n" ]] || return 0
-  val=$(sed -n "${n}p" .env | sed -E 's/^[^=]*=//; s/[[:space:]]+#.*$//; s/^[[:space:]]+//; s/[[:space:]]+$//; s/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/; s/^[[:space:]]+//; s/[[:space:]]+$//')
-  if [[ -n "$val" ]]; then
-    warn ".env defines CONTROL_TOKEN on line ${n}: remove that line once the token is in your password manager (mise run config:token -- --stdin sets the same token in the settings store). The dashboard and the control plane refuse to start anything while it is there."
-  fi
-}
-
 # Sets a control token when the settings store holds none: the token is printed once, straight to the owner's terminal, and
 # written to no file and no log. A store that already holds a verifier is left alone.
 set_control_token() {
@@ -192,7 +167,6 @@ set_control_token() {
   "$MISE" run config:token -- --if-unset || die "mise run config:token failed (see the message above)."
 }
 # end control-token
-warn_env_token
 
 # ---------------------------------------------------------------- build  @spec DEPLOY-INST-007, DEPLOY-INST-012, DEPLOY-INST-014
 # One task builds everything: its install dependency runs pnpm install --frozen-lockfile (a lockfile mismatch
@@ -212,16 +186,19 @@ set_control_token
 log "Building the docs site (mise run docs:build)"
 "$MISE" run docs:build || warn "mise run docs:build failed (see above); the dashboard serves a 'docs not built' page until it succeeds. Continuing."
 
-# ---------------------------------------------------------------- pull
+# ---------------------------------------------------------------- pull  @spec DEPLOY-INST-007
+# Every Compose command from here on runs as mise run cohostctl -- compose (control-plane CTRL-CLI-020), so the GPU overlay and
+# the engine images are the ones Launch uses; the store exists by now, so the command's config gate passes.
 if [[ $PULL -eq 1 ]]; then
   log "Pulling images (this is the slow part)"
-  docker compose pull --ignore-buildable
+  "$MISE" run -q cohostctl -- compose pull --ignore-buildable
   log "Starting ollama + model pull"
-  docker compose up -d ollama models
-  docker compose logs -f models &
+  "$MISE" run -q cohostctl -- compose up -d ollama models
+  # The log follow runs in its own session, so stopping it stops mise and the docker process it started.
+  setsid "$MISE" run -q cohostctl -- compose logs -f models &
   LOGPID=$!
-  docker compose wait models >/dev/null 2>&1 || true
-  kill $LOGPID 2>/dev/null || true
+  "$MISE" run -q cohostctl -- compose wait models >/dev/null 2>&1 || true
+  kill -- -"$LOGPID" 2>/dev/null || kill "$LOGPID" 2>/dev/null || true
 fi
 
 # ---------------------------------------------------------------- smoke test  @spec DEPLOY-INST-007
@@ -237,12 +214,12 @@ probe() {
   echo "  $name ok"
 }
 # Each attempt is bounded (timeout / --max-time) so a stalled command cannot starve the deadline check.
-probe_redis()    { [[ "$(timeout 10 docker compose exec -T redis redis-cli ping)" == *PONG* ]]; }
-probe_postgres() { [[ "$(timeout 10 docker compose exec -T postgres pg_isready -U cohost)" == *accepting* ]]; }
+probe_redis()    { [[ "$(timeout 30 "$MISE" run -q cohostctl -- compose exec -T redis redis-cli ping)" == *PONG* ]]; }
+probe_postgres() { [[ "$(timeout 30 "$MISE" run -q cohostctl -- compose exec -T postgres pg_isready -U cohost)" == *accepting* ]]; }
 probe_ollama()   { [[ "$(curl -sf --max-time 5 http://127.0.0.1:11434/api/tags)" == *models* ]]; }
 
 log "Smoke test"
-docker compose up -d redis postgres
+"$MISE" run -q cohostctl -- compose up -d redis postgres
 probe redis 60 probe_redis
 probe postgres 60 probe_postgres
 if [[ $PULL -eq 1 ]]; then probe ollama 60 probe_ollama; fi
@@ -274,16 +251,17 @@ Done. Next:
   3. open the unlock link the dashboard prints (or ${url} and enter the control token when asked), set your
      values on the Settings screen (models, voice, Twitch channel, OBS host, API keys, ...), then press Launch
 ${port_note:+${port_note}
-}     (the dashboard's startup log shows the URL it actually listens on; it differs when DASHBOARD_HOST is set)
-  4. docker compose --profile eyes --profile ears --profile mouth --profile discord up -d
-     # when ready for vision (eyes), listening (ears), speaking (mouth) and Discord (the Discord connector)
-     # the one Discord bot is the credential connections.discord.token (the dashboard's Settings screen or
-     # mise run config:secret -- connections.discord.token), used by the Discord connector; ears and mouth need no token
-     # a hand-run docker compose up starts services that wait for their credentials until the dashboard delivers them
-     # (or mise run deliver); run mise run config:project first so they read the current settings
-  5. optional speech engines: to use the pocket TTS (voice.engine: pocket) or a streaming STT server (ears.stt_engine:
-     nemotron or kyutai), add pocket, nemotron or kyutai to COMPOSE_PROFILES in .env (for example COMPOSE_PROFILES=pocket,nemotron),
-     select it on the Settings screen, then press Launch again. The first build of an enabled profile takes minutes; later launches reuse it.
+}     (the dashboard's startup log shows the URL it actually listens on; mise run dashboard --host <address> makes the
+     dashboard reachable from another machine)
+  4. the optional services run at the next Launch once their settings are set, on the Settings screen:
+     # the Discord connector: connections.discord.enabled on, the one Discord bot's token connections.discord.token set
+     #   (on the Settings screen or with mise run config:secret -- connections.discord.token), and
+     #   connections.discord.guild_id and connections.discord.voice_channel_id filled in
+     # ears (listening) and mouth (speaking): when a source of ears.sources or an enabled output of mouth.outputs needs them
+     # eyes (OBS vision): when vision.enabled is on
+  5. optional speech engines: select voice.engine: pocket, or ears.stt_engine: nemotron or kyutai, on the Settings screen
+     and press Launch again; Launch then builds and starts that engine's server.
+     The first build of such a server takes minutes; later launches reuse it.
 
 Dev loop without Docker for the TS services:
   mise run infra:up                       # the infrastructure containers: redis postgres ollama tts stt

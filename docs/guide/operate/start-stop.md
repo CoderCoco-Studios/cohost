@@ -48,7 +48,7 @@ The **Start** and **Restart** dialog holds two options that change how a start b
 
 The three brain parts [salience](../../start/glossary.md#salience), [affect](../../start/glossary.md#affect) and [cortex](../../start/glossary.md#cortex) also have **Pause** and **Resume**. Pausing idles one in place without stopping its container.
 
-The [Redis](../../start/glossary.md#redis) and [Postgres](../../start/glossary.md#postgres) rows are read-only unless you set `CONTROL_ADVANCED=1` in `.env`. The dashboard can never stop itself.
+The [Redis](../../start/glossary.md#redis) and [Postgres](../../start/glossary.md#postgres) rows are read-only unless the dashboard was started with `mise run dashboard --advanced` (`--advanced` on `cohostctl start`, `stop` or `restart` does the same from a terminal); either still needs the control token on the dashboard. The dashboard can never stop itself.
 
 ## Do it from a terminal
 
@@ -74,23 +74,18 @@ The dashboard and `cohostctl` take turns. While one is running a stack or servic
 
 ## Switch the optional parts on
 
-The core of the co-host starts with Launch. Some parts are optional and live behind [Compose profiles](../../start/glossary.md#compose-profile), named switches in [Docker Compose](../../start/glossary.md#docker-compose), the tool that runs the containers:
+The core of the co-host starts with Launch. Some parts are optional: each Launch works out from your settings which of them to run, so you switch one on by filling in its settings and pressing **Launch** again.
 
-| Profile | Switches on | Needs |
+| Service | Switches on | Runs when |
 | --- | --- | --- |
-| `discord` | The Discord [connector](../../start/glossary.md#connector), which holds the bot's one voice connection. | [Discord setup](../connect/discord.md) |
-| `ears` | The listener that turns voice into text. | A source to listen to; see [Discord](../connect/discord.md) |
-| `mouth` | The speaker that sends the co-host's voice to its outputs. | [Discord](../connect/discord.md) or the [OBS sink](../connect/obs.md) |
-| `eyes` | The screenshot sense that looks at your game. | [OBS](../connect/obs.md) |
-| `maintenance` | The one-shot jobs `consolidate` and `reembed`. Never started by Launch. | nothing |
+| `discord` | The Discord [connector](../../start/glossary.md#connector), which holds the bot's one voice connection. | `connections.discord.enabled` is on, the bot token is set and the server and voice channel are filled in; see [Discord setup](../connect/discord.md) |
+| `ears` | The listener that turns voice into text. | A source of `ears.sources` needs it: `http` always, `dir` when `ears.dir.path` is set, `discord` when the connector runs; see [Discord](../connect/discord.md) |
+| `mouth` | The speaker that sends the co-host's voice to its outputs. | An enabled output of `mouth.outputs` needs it: `discord` when the connector runs, `dryrun` and `file` always, `http` when its URL is set |
+| `eyes` | The screenshot sense that looks at your game. | `vision.enabled` is on; see [OBS](../connect/obs.md) |
 
-To keep profiles on across restarts and Launch, list them in `.env`:
+The speech engine servers follow the engine you select: `tts-pocket` runs when `voice.engine` is `pocket`, and `stt-nemotron` or `stt-kyutai` when `ears` runs and `ears.stt_engine` is `nemotron` or `kyutai`. The first build of one takes minutes. The one-shot jobs `consolidate` and `reembed` never start with Launch.
 
-```dotenv
-COMPOSE_PROFILES=discord,ears,mouth
-```
-
-Then press **Launch** again.
+A service your settings leave off shows on the Services screen as an `Off` row with the reason; its **Start** still offers an isolated test start. A settings change that turns one of these on or off applies at the next Launch, and Launch removes the containers of the optional services the settings leave off (their data is kept).
 
 ## Change the embedding model
 

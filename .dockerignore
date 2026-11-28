@@ -4,7 +4,6 @@ node_modules
 **/dist
 .git
 data
-.env
 **/*.tsbuildinfo
 **/*.log
 **/*.node
@@ -15,4 +14,3 @@ config/*.yaml
 config/*.md
 !config/*.example.*
 config/.vts-token
-# @spec DEPLOY-IMG-004, DEPLOY-IMG-005

@@ -7,7 +7,7 @@ verified: a86e930
 
 # Commands
 
-Three families of commands: the tasks in the root `mise.toml`, `cohostctl` (a command-line twin of the dashboard's stack controls), and the `docker compose` profiles and one-shot jobs that both of them drive. Run everything from the repository root.
+Three families of commands: the tasks in the root `mise.toml`, `cohostctl` (a command-line twin of the dashboard's stack controls), and the [Compose](../../start/glossary.md#docker-compose) services and one-shot jobs that both of them drive. Run everything from the repository root.
 
 ## mise tasks
 
@@ -53,16 +53,16 @@ Adding or removing a dependency is the one thing that is not a task: run `pnpm a
 
 | Task | What it does |
 | --- | --- |
-| `dashboard` | Rebuilds the documentation site when the docs changed (`docs:build`), then builds `services/dashboard` and runs it on the host, so the docs it serves match your checkout. If the docs build fails, it says so and the dashboard still starts, without fresh docs; only a failed dashboard build stops it. It refuses to start while the settings store holds no control token (set one with `mise run config:token`) or while `.env` or its environment defines `CONTROL_TOKEN`. At start it prints a one-time unlock link to the terminal (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`, pinned at the bottom of the terminal until a browser is unlocked; `mise run dashboard --open` also opens it in the browser), delivers credentials to every running unit that waits for them, and, when the settings store cannot be used, serves the config recovery screen instead of exiting. It is the one thing you start by hand |
-| `dashboard:unlock` | Prints a fresh one-time unlock link (`http://127.0.0.1:3000/unlock?n=...`) for the running dashboard, as `mise run dashboard` prints at start. It takes the control token from `CONTROL_TOKEN` in its own environment (export it in that shell from your password manager), or else asks for it without echo; it reads `DASHBOARD_HOST` from the environment and `.env` and the port from the setting `dashboard.port` (the default when the store cannot be read), and asks the dashboard through `POST /unlock/link`. It exits 1 and says why when no token is given, the dashboard is not running at that address, or the token is refused. See [HTTP routes](http.md#dashboard-unlock) |
+| `dashboard` | Rebuilds the documentation site when the docs changed (`docs:build`), then builds `services/dashboard` and runs it on the host, so the docs it serves match your checkout. If the docs build fails, it says so and the dashboard still starts, without fresh docs; only a failed dashboard build stops it. It refuses to start while the settings store holds no control token (set one with `mise run config:token`) or while its own process environment defines `CONTROL_TOKEN`. Its flags are read once at start: `--host <address>` is where the full dashboard listens (default `127.0.0.1`; another address, such as `0.0.0.0`, opens it to other machines, the control token and the unlock cookie then crossing the network in cleartext, and the startup log prints the URL it actually listens on), `--advanced` lets Redis and [Postgres](../../start/glossary.md#postgres) be stopped and restarted from the dashboard (still behind the token), and `--open` opens the unlock link in the browser once it listens. At start it prints a one-time unlock link to the terminal (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`, pinned at the bottom of the terminal until a browser is unlocked), delivers credentials to every running unit that waits for them, and, when the settings store cannot be used, serves the config recovery screen instead of exiting. It is the one thing you start by hand |
+| `dashboard:unlock` | Prints a fresh one-time unlock link (`http://127.0.0.1:3000/unlock?n=...`) for the running dashboard, as `mise run dashboard` prints at start. It takes the control token from `CONTROL_TOKEN` in its own environment (export it in that shell from your password manager), or else asks for it without echo; `--host <address>` names the address the dashboard was started with (default `127.0.0.1`), and the port comes from the setting `dashboard.port` (the default when the store cannot be read), and asks the dashboard through `POST /unlock/link`. It exits 1 and says why when no token is given, the dashboard is not running at that address, or the token is refused. See [HTTP routes](http.md#dashboard-unlock) |
 | `dashboard:ui` | The dashboard UI's Vite dev server |
 | `cohostctl` | Builds `packages/control`, then runs `cohostctl` with the arguments after `--` (see below) |
 | `reflect` | The reflection pass of `memory`, through the unit runner: appends a dated block of bullets to `## Learned` in the personality, which the runner saves to the settings store when the pass exits cleanly |
 | `consolidate` | The viewer-note consolidation pass of `memory`, on the host, through the unit runner |
 | `reembed` | Re-embeds every stored memory vector on the host, through the unit runner, after an embedder change |
 | `deliver` | Runs `cohostctl deliver`: delivers credentials to every running unit that waits for them. After a reboot the containers wait, reporting `waiting for credentials`, until the dashboard starts or this runs |
-| `infra:up` | `doctor:docker`, then `docker compose up -d redis postgres ollama tts stt`: the infrastructure for the dev loop, from [Compose](../../start/glossary.md#docker-compose) |
-| `infra:down` | Stops those containers |
+| `infra:up` | `doctor:docker`, then `mise run cohostctl -- compose up -d redis postgres ollama tts stt`: the infrastructure for the dev loop, from [Compose](../../start/glossary.md#docker-compose) |
+| `infra:down` | `mise run cohostctl -- compose stop redis postgres ollama tts stt`: stops those containers |
 | `dev:<service>` | Builds what changed, then runs one service through the unit runner (`packages/control/dist/run-unit.js`), which writes the unit's projection, points `CONFIG_DIR` at it and passes the unit's credentials on a pipe (`dev:salience`, `dev:cortex`, and so on for each folder under `services/` except `dashboard`). `mise watch --restart dev:<service>` rebuilds and restarts it on every saved change |
 | `dev` | Every `dev:<service>` task under one `mise watch --restart`, against the infrastructure from `infra:up`; see [Developer setup](../dev-setup.md) |
 
@@ -134,7 +134,7 @@ Each program under `examples/` that a page tells you to run has a task; the [Ext
 
 ## cohostctl
 
-`cohostctl` drives services through [Docker](../../start/glossary.md#docker) Compose, using the same controller as the [dashboard](../../guide/operate/dashboard.md). It runs as you, with your access to the settings store and the master key, so the control token, which gates the dashboard's HTTP routes, does not apply to it; it refuses to start anything while `.env` or its environment defines `CONTROL_TOKEN`. Before each start it writes the projections, and after it delivers the started units' credentials. It honours `CONTROL_ADVANCED` and `REDIS_URL`.
+`cohostctl` drives services through [Docker](../../start/glossary.md#docker) Compose, using the same controller as the [dashboard](../../guide/operate/dashboard.md). It runs as you, with your access to the settings store and the master key, so the control token, which gates the dashboard's HTTP routes, does not apply to it; it refuses to start anything while its environment defines `CONTROL_TOKEN`. Before each start it writes the projections, and after it delivers the started units' credentials. `--advanced` on `start`, `stop` and `restart` lets them act on `redis` and `postgres`, which they refuse otherwise.
 
 ```bash
 mise run cohostctl -- status
@@ -144,9 +144,9 @@ mise run cohostctl -- restart cortex --mode fresh
 | Command | What it does |
 | --- | --- |
 | `status [service]` | One line per service: name, state (`up`, `degraded`, `stale`, `down`, `crash-looping` or `unknown`), mode (`live`, `mock` or `off`) and the age of its last [heartbeat](../../start/glossary.md#heartbeat) |
-| `start <service> [--mode resume\|fresh] [--isolated]` | Starts one service. `fresh` resets its [consumer groups](../../start/glossary.md#consumer-group) so it ignores [events](../../start/glossary.md#event) published while it was away, and `resume` keeps its place. `--isolated` sets the isolation presets and also starts the services it needs |
-| `stop <service>` | Stops one service. Takes no options |
-| `restart <service> [--mode resume\|fresh] [--isolated]` | Stops and starts one service |
+| `start <service> [--mode resume\|fresh] [--isolated] [--advanced]` | Starts one service. `fresh` resets its [consumer groups](../../start/glossary.md#consumer-group) so it ignores [events](../../start/glossary.md#event) published while it was away, and `resume` keeps its place. `--isolated` sets the isolation presets and also starts the services it needs |
+| `stop <service> [--advanced]` | Stops one service |
+| `restart <service> [--mode resume\|fresh] [--isolated] [--advanced]` | Stops and starts one service |
 | `latency [--count N]` | Per-stage p50 and p95 latency of the speech and vision paths, from the last N events on the [bus](../../start/glossary.md#bus) (default 5000). Read-only. A streamed reply is one sample: `tts`, `sink` and `total` are measured on its clause 0 (the earliest non-virtual `voice.playing` with `seq` 0, else the earliest one with `seq` 0), and `llm` ends at the `brain.say`'s `llmEndedAt`. The speech path starts with `endpoint` (the end-of-speech wait, `audioEndedAt` to `closedAt`, `0` when no `closedAt`) and `stt` from `closedAt`. A reply released from a prepared think is cut at its `confirmedAt`, so its stages still add up to `total`; `think` (focus to the end of the provisional think) is printed after `total` and is not in the sum. Lines marked `interjected` or `injected` are not samples. After the speech rows, an `early transcripts:` line counts published, retracted, reused, released, interjected and still-running early transcripts (absent when all are zero), and an `early stt` row gives the count, p50 and p95 of their speech-to-text time. To measure the connector path, run `mise run perf:baseline -- --mode connector` (the default `--mode http` posts whole clips and has no `endpoint` row) |
 | `consolidate` | The viewer-note consolidation one-shot. Works with the stack down. Exit 0 ok, 1 failed |
 | `reembed` | Re-embeds stored memory vectors after an embedder change. Stop `memory` first. Exit 0 ok, 1 failed |
@@ -155,31 +155,35 @@ mise run cohostctl -- restart cortex --mode fresh
 | `stop-all` | Stops every [container](../../start/glossary.md#container) of the stack without removing any, then suggests `cohostctl consolidate` |
 | `restart-all` | Restarts every running application service |
 | `deliver` | Delivers credentials to every running unit that reports `waiting for credentials` or was started since its last delivery, printing one line per unit; exits 1 naming each unit whose delivery failed. Without Redis it warns and judges by the containers' start times alone. Also `mise run deliver` |
+| `compose <args>...` | Runs `docker compose -f docker-compose.yml [-f docker-compose.gpu.yml] <--profile flags> <args>` with the same GPU overlay, images and derived optional services Launch uses: the hand-run Compose. It takes no lock, writes no projection and delivers no credential. Like `launch` it is refused while the settings store cannot be used, except for commands that only observe or stop, such as `ps`, `logs`, `stop` and `down` |
 
-Exit codes: 0 for success, 1 for a failure or a refusal, 2 for a usage error. Every command except `status` and `latency` takes a lock shared with the dashboard (`data/control.lock`): while one runs an action, the other refuses with a message naming the action and who holds it, and a lock left by a crashed process is cleared automatically. `launch`, `rebuild`, `start`, `restart`, `restart-all`, `deliver`, `consolidate` and `reembed` check the settings store first and refuse, printing why and suggesting `mise run config:check`, when it cannot be used; `stop`, `stop-all`, `status` and `latency` never open it. `launch`, `rebuild`, `stop-all` and `consolidate` never open the bus, so they work when [Redis](../../start/glossary.md#redis) is stopped. Every start, stop and restart is recorded as a `service.lifecycle` event with `by` set to `cohostctl`.
+Exit codes: 0 for success, 1 for a failure or a refusal, 2 for a usage error. Every command except `status`, `latency` and `compose` takes a lock shared with the dashboard (`data/control.lock`): while one runs an action, the other refuses with a message naming the action and who holds it, and a lock left by a crashed process is cleared automatically. `launch`, `rebuild`, `start`, `restart`, `restart-all`, `deliver`, `consolidate` and `reembed` check the settings store first and refuse, printing why and suggesting `mise run config:check`, when it cannot be used; `stop`, `stop-all`, `status` and `latency` never open it. `launch`, `rebuild`, `stop-all` and `consolidate` never open the bus, so they work when [Redis](../../start/glossary.md#redis) is stopped. Every start, stop and restart is recorded as a `service.lifecycle` event with `by` set to `cohostctl`.
 
 ## Docker Compose
 
-`docker compose up -d` starts the core stack. The dashboard is not a Compose service: it runs on the host and its Launch button runs Compose for you, writing each unit's projection first and delivering each started unit's credentials after. A hand-run `docker compose up` or `restart` does neither: run `mise run config:project` first, and the services wait, reporting `waiting for credentials`, until the dashboard delivers them or you run `mise run deliver`.
+The dashboard is not a Compose service: it runs on the host and its Launch button runs Compose for you, writing each unit's projection first and delivering each started unit's credentials after. Each Launch derives the optional services from the settings and passes their profiles itself, so there is no profile list to keep; it removes the containers of the optional services the settings leave off (volumes are kept), and the Services screen shows each as an `Off` row with the reason.
 
-| Profile | Services | Why it is optional |
+| Profile | Services | Launch runs it when |
 | --- | --- | --- |
-| none (always started) | `redis`, `postgres`, `ollama`, `models`, `tts`, `stt`, `chat`, `salience`, `affect`, `memory`, `cortex`, `tools`, `voice`, `avatar` | The core talking path and its infrastructure. `models` pulls the [Ollama](../../start/glossary.md#ollama) models once and exits |
-| `eyes` | `eyes` | [OBS](../../start/glossary.md#obs) vision; needs `vision.enabled: true` |
-| `ears` | `ears` | The listener; reads what [connectors](../../start/glossary.md#connector) publish |
-| `mouth` | `mouth` | The speaker; writes the co-host's voice to its outputs |
-| `discord` | `connector-discord` | The Discord connector: the one bot login, with source and [sink](../../start/glossary.md#sink) `discord` |
-| `maintenance` | `consolidate`, `reembed` | One-shot jobs that never start with `up` |
+| none (always started) | `redis`, `postgres`, `ollama`, `models`, `tts`, `stt`, `chat`, `salience`, `affect`, `memory`, `cortex`, `tools`, `voice`, `avatar` | Always: the core talking path and its infrastructure. `models` pulls the [Ollama](../../start/glossary.md#ollama) models once and exits |
+| `eyes` | `eyes` | `vision.enabled` is on ([OBS](../../start/glossary.md#obs) vision) |
+| `ears` | `ears` | A source of `ears.sources` needs it: `http` always, `dir` when `ears.dir.path` is set, `discord` when the Discord [connector](../../start/glossary.md#connector) runs, any other tag (such as `desktop`) always |
+| `mouth` | `mouth` | An enabled output of `mouth.outputs` needs it: `discord` when the connector runs, `dryrun` and `file` always, `http` when `mouth.outputs.http.url` is set |
+| `discord` | `connector-discord` | `connections.discord.enabled` is on, the credential `connections.discord.token` is set, and `connections.discord.guild_id` and `connections.discord.voice_channel_id` are filled in. It is the one bot login, with source and [sink](../../start/glossary.md#sink) `discord` |
+| `pocket` | `tts-pocket` | `voice.engine` is `pocket` and `voice.pocket.url` is its default |
+| `nemotron`, `kyutai` | `stt-nemotron`, `stt-kyutai` | `ears` runs, `ears.stt_engine` names the engine and `ears.nemotron.url` or `ears.kyutai.url` is its default |
+| `maintenance` | `consolidate`, `reembed` | Never: one-shot jobs |
+
+To run Compose by hand, use `mise run cohostctl -- compose <args>`, which passes the same files, profiles and images Launch uses:
 
 ```bash
-docker compose --profile eyes up -d                       # add OBS vision
-docker compose --profile ears --profile mouth up -d       # add the listener and the speaker
-docker compose --profile discord up -d                    # add the Discord connector
-docker compose up -d --build                              # everything, rebuilding the service images first
-docker compose up -d chat salience affect memory cortex voice avatar   # the minimal talking path
+mise run cohostctl -- compose ps                              # what is running
+mise run cohostctl -- compose logs --tail 50 cortex           # one service's log
+mise run cohostctl -- compose up -d --build                   # everything the settings select, rebuilding the images first
+mise run cohostctl -- compose up -d chat salience affect memory cortex voice avatar   # the minimal talking path
 ```
 
-Setting `COMPOSE_PROFILES=discord,ears,mouth` in `.env` keeps those profiles on across restarts and Launch; see [Environment and ports](env.md).
+A hand-run `up` or `restart` writes no projection and delivers no credential: run `mise run config:project` first, and the services wait, reporting `waiting for credentials`, until the dashboard delivers them or you run `mise run deliver`.
 
 ### One-shot jobs
 
@@ -193,4 +197,4 @@ Run them through `cohostctl` or the tasks, which write the projection and delive
 
 ### The GPU overlay
 
-`docker-compose.gpu.yml` adds an NVIDIA device request to `ollama`, `tts` and `stt`, and switches the [TTS](../../start/glossary.md#tts) and [STT](../../start/glossary.md#stt) images to their CUDA builds. Layer it in `COMPOSE_FILE` (`docker-compose.yml:docker-compose.gpu.yml`), which the installer does when it finds a [GPU](../../start/glossary.md#gpu), or pass both files with `-f`.
+`docker-compose.gpu.yml` adds an NVIDIA device request to `ollama`, `tts` and `stt`, and switches the [TTS](../../start/glossary.md#tts) and [STT](../../start/glossary.md#stt) images to their CUDA builds. The setting `stack.gpu` chooses it: `auto` (the default) layers it when Docker reports an `nvidia` runtime, which the installer sets up when it finds a [GPU](../../start/glossary.md#gpu); `on` and `off` force the choice. Launch and `mise run cohostctl -- compose` pass it with `-f`. `stack.images.kokoro` and `stack.images.speaches` replace the pinned TTS and STT images (an image reference with an explicit tag or digest, never `latest`); set `stack.images.kokoro` to `ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu126` where the default CUDA 12.8 build does not run (GTX 9xx and 10xx cards, drivers older than R570, arm64 hosts).

@@ -6,45 +6,44 @@
 # streams the clip onto audio.in.perf at real time, then silence, so ears closes the utterance itself and the samples
 # carry an `endpoint` row (scripts/dev/perf-connector.ts, CTRL-LAT-030). Which source ears listens to is set through
 # COHOST_ISOLATION, because a plain EARS_SOURCES variable has no effect (CFG-ISO-009).
-# Usage: mise run perf:baseline -- [--mode connector|http] [--runs N] [--down]
+# Usage: mise run perf:baseline -- [--mode connector|http] [--runs N] [--kokoro-image REF] [--down]
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-RUNS=10; DOWN=0; MODE=http
+RUNS=10; DOWN=0; MODE=http; KOKORO=ghcr.io/remsky/kokoro-fastapi-cpu:v0.10.0
 while [ $# -gt 0 ]; do
   case "$1" in
     --runs) RUNS="$2"; shift 2 ;;
+    --kokoro-image) KOKORO="$2"; shift 2 ;;
     --mode) MODE="$2"; shift 2 ;;
     --down) DOWN=1; shift ;;
-    *) echo "usage: $0 [--mode connector|http] [--runs N] [--down]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--mode connector|http] [--runs N] [--kokoro-image REF] [--down]" >&2; exit 2 ;;
   esac
 done
 # @spec CTRL-LAT-030, CTRL-LAT-031
 case "$MODE" in
   http) COHOST_ISOLATION='{"EARS_SOURCES":"[http]","MOUTH_DRYRUN_ENABLED":"true"}' ;;
   connector) COHOST_ISOLATION='{"EARS_SOURCES":"[perf]","MOUTH_DRYRUN_ENABLED":"true"}' ;;
-  *) echo "usage: $0 [--mode connector|http] [--runs N] [--down]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--mode connector|http] [--runs N] [--kokoro-image REF] [--down]" >&2; exit 2 ;;
 esac
 
-[ -f .env ] || { cp .env.example .env; echo "created .env from .env.example"; }
-
-# Shell env beats .env for Compose, so nothing in .env needs editing.
-export COMPOSE_PATH_SEPARATOR=:
-export COMPOSE_FILE=docker-compose.yml
-if nvidia-smi >/dev/null 2>&1; then COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml; echo "GPU overlay on"; else echo "no GPU: numbers will not be representative"; fi
-# TTS runs on the Kokoro CPU image, as in the recorded baseline (docs/high-level-design.md), so runs stay comparable.
-# The GPU overlay's CUDA 12.8 build is unconfirmed on the owner's RTX 5080 (#235); set KOKORO_IMAGE to measure it.
-export KOKORO_IMAGE="${KOKORO_IMAGE:-ghcr.io/remsky/kokoro-fastapi-cpu:v0.10.0}"
-export COMPOSE_PROFILES=ears,mouth
+# The stack runs from the Compose files directly, with the profiles the baseline needs (ears, mouth) whatever the settings
+# derive, so runs stay comparable. GPU overlay when nvidia-smi works.
+files=(-f docker-compose.yml)
+if nvidia-smi >/dev/null 2>&1; then files+=(-f docker-compose.gpu.yml); echo "GPU overlay on"; else echo "no GPU: numbers will not be representative"; fi
+dc() { docker compose "${files[@]}" --profile ears --profile mouth "$@"; }
+# TTS runs on the Kokoro CPU image, as in the recorded baseline (docs/high-level-design.md), so runs stay comparable. The
+# GPU overlay's CUDA 12.8 build is unconfirmed on the owner's RTX 5080 (#235); pass --kokoro-image <ref> to measure it.
+export KOKORO_IMAGE="$KOKORO"
 export COHOST_ISOLATION
 
-if [ "$DOWN" = 1 ]; then docker compose down; exit 0; fi
+if [ "$DOWN" = 1 ]; then dc down; exit 0; fi
 
 echo "== starting stack (first run pulls images and models: can take a long while)"
-docker compose up -d --build
-docker compose wait models >/dev/null 2>&1 || { echo "model pull failed: docker compose logs models" >&2; exit 1; }
+dc up -d --build
+dc wait models >/dev/null 2>&1 || { echo "model pull failed: mise run cohostctl -- compose logs models" >&2; exit 1; }
 
-STT_MODEL="$(grep -E '^STT_MODEL=' .env | cut -d= -f2 || true)"; STT_MODEL="${STT_MODEL:-Systran/faster-whisper-small}"
+STT_MODEL="$(mise run -q config:get -- ears.stt_model 2>/dev/null | tail -1 || true)"; STT_MODEL="${STT_MODEL:-Systran/faster-whisper-small}"
 echo "== waiting for stt/tts, downloading $STT_MODEL"
 until curl -sf -XPOST "localhost:8000/v1/models/$STT_MODEL" >/dev/null 2>&1; do sleep 3; done
 
@@ -52,15 +51,15 @@ DIR="$(mktemp -d)"; CLIP="$DIR/clip.wav"
 echo "== making a speech clip"
 for _ in $(seq 1 40); do curl -sf localhost:8880/v1/audio/speech -H 'content-type: application/json' \
   -d '{"model":"kokoro","input":"Hey, what do you think about this game so far?","voice":"af_heart","response_format":"wav"}' -o "$CLIP" && break; sleep 3; done
-[ -s "$CLIP" ] || { echo "tts never answered: docker compose logs tts" >&2; exit 1; }
+[ -s "$CLIP" ] || { echo "tts never answered: mise run cohostctl -- compose logs tts" >&2; exit 1; }
 
-if [ "$MODE" = http ]; then docker compose cp "$CLIP" ears:/tmp/clip.wav >/dev/null; fi
+if [ "$MODE" = http ]; then dc cp "$CLIP" ears:/tmp/clip.wav >/dev/null; fi
 send() {
   if [ "$MODE" = connector ]; then
     mise run -q perf:connector "$CLIP"
     return
   fi
-  docker compose exec -T ears node -e '
+  dc exec -T ears node -e '
     const fs=require("fs");
     fetch("http://127.0.0.1:8765/audio",{method:"POST",headers:{"content-type":"audio/wav"},body:fs.readFileSync("/tmp/clip.wav")})
       .then(r=>console.log("ears:",r.status));'

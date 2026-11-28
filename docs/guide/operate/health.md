@@ -15,14 +15,14 @@ cohost is a handful of small programs, called services, working together. Each o
 
 ## How services report in
 
-Every service sends a small "I am alive" message, a [heartbeat](../../start/glossary.md#heartbeat), every `HEARTBEAT_INTERVAL_MS` milliseconds (5000 by default, so every five seconds; you can change it in `.env`). Heartbeats travel on their own stream, so they never get lost in the busy chat traffic. A heartbeat says:
+Every service sends a small "I am alive" message, a [heartbeat](../../start/glossary.md#heartbeat), every five seconds. Heartbeats travel on their own stream, so they never get lost in the busy chat traffic. A heartbeat says:
 
 - the service's own state: `starting` when it boots, `ready` once it is working, `degraded` when something it relies on is down, `stopping` when it is shutting down;
 - its **mode**: `live`, `mock` or `off`;
 - its **dependencies**: the things it relies on, each marked `ok`, `down` or `n/a`;
 - an optional **detail** note, such as `paused`.
 
-The dashboard watches those heartbeats and works out a verdict for each service. It reflects the same signal in `docker compose ps`, where each application [container](../../start/glossary.md#container)'s health check passes only while its heartbeat is fresh.
+The dashboard watches those heartbeats and works out a verdict for each service. It reflects the same signal in `mise run cohostctl -- compose ps`, where each application [container](../../start/glossary.md#container)'s health check passes only while its heartbeat is fresh.
 
 ## The states
 
@@ -65,7 +65,7 @@ A `—` in the column means no heartbeat has been seen.
 
 ## Infrastructure rows
 
-Below the services, an **Infrastructure** group lists the containers that send no heartbeat: Redis, [Postgres](../../start/glossary.md#postgres), [Ollama](../../start/glossary.md#ollama), the speech servers and the `models` job. Their state is what Docker reports (`running`, `running, healthy`, `exited`, ...), and the why and last-seen cells read "n/a — container only", since there is no heartbeat to show; the restart count is Docker's, as for the other rows. `models` downloads the configured models and stops, so after a good Launch it reads `completed`, and `failed (exit n)` if the download failed. Ollama, the speech servers and, with `CONTROL_ADVANCED=1`, Redis and Postgres have a **Restart** button.
+Below the services, an **Infrastructure** group lists the containers that send no heartbeat: Redis, [Postgres](../../start/glossary.md#postgres), [Ollama](../../start/glossary.md#ollama), the speech servers and the `models` job. Their state is what Docker reports (`running`, `running, healthy`, `exited`, ...), and the why and last-seen cells read "n/a — container only", since there is no heartbeat to show; the restart count is Docker's, as for the other rows. `models` downloads the configured models and stops, so after a good Launch it reads `completed`, and `failed (exit n)` if the download failed. Ollama, the speech servers and, when the dashboard was started with `mise run dashboard --advanced`, Redis and Postgres have a **Restart** button.
 
 ## Live, from your dashboard
 

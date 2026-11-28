@@ -82,17 +82,16 @@ The infrastructure runs in containers; the services run on your host and are reb
    mise run infra:up
    ```
 
-   This runs `docker compose up -d redis postgres ollama tts stt`, which starts the containers `redis`, `postgres`, `ollama`, `tts` and `stt`. Compose publishes them on `127.0.0.1` at the ports the services default to: Redis on 6379, Postgres on 5432, Ollama on 11434, the [TTS](../start/glossary.md#tts) server on 8880 and the [STT](../start/glossary.md#stt) server on 8000. The [Environment and ports](reference/env.md) page lists them all. `mise run infra:down` stops them.
+   This runs `mise run cohostctl -- compose up -d redis postgres ollama tts stt`, which starts the containers `redis`, `postgres`, `ollama`, `tts` and `stt`. Compose publishes them on `127.0.0.1` at the ports the services default to: Redis on 6379, Postgres on 5432, Ollama on 11434, the [TTS](../start/glossary.md#tts) server on 8880 and the [STT](../start/glossary.md#stt) server on 8000. The [Environment and ports](reference/env.md) page lists them all. `mise run infra:down` stops them.
 
-2. Create your `.env`, the settings store and the control token:
+2. Create the settings store and the control token:
 
    ```bash
-   cp .env.example .env
    mise run config:check
    mise run config:token
    ```
 
-   `.env` holds only non-secret host and Compose variables. Every setting, the personality, the emotion map and every credential live in the [settings store](../start/glossary.md#settings-store), one SQLite file at `data/store/cohost.db` (`COHOST_DATA_DIR` moves `data/`). The first program that opens it creates it, seeded from the committed `config/*.example.*` files, and creates the master key at `~/.config/cohost/master.key` (outside the checkout). On a terminal it prints the master key's text once: that is the recovery key, the only way to recover the stored credentials if the key file is lost, so save it in your password manager. `mise run config:check` prints `ok` once the store can be used. `mise run config:token` generates the control token, prints it once for your password manager, and keeps only its verifier in the store; the dashboard does not start without one. `./scripts/install.sh` does all three for you.
+   cohost reads no setting from a `.env` file or the environment. Every setting, the personality, the emotion map and every credential live in the [settings store](../start/glossary.md#settings-store), one SQLite file at `data/store/cohost.db` under the workspace root. The first program that opens it creates it, seeded from the committed `config/*.example.*` files, and creates the master key at `~/.config/cohost/master.key` (outside the checkout). On a terminal it prints the master key's text once: that is the recovery key, the only way to recover the stored credentials if the key file is lost, so save it in your password manager. `mise run config:check` prints `ok` once the store can be used. `mise run config:token` generates the control token, prints it once for your password manager, and keeps only its verifier in the store; the dashboard does not start without one. `./scripts/install.sh` does both for you.
 
    Change a setting on the dashboard's Settings screen, or from a shell with `mise run config:set -- <path> <value>`; set a credential with `mise run config:secret -- <path>`, which reads it without echo. The [Configuration](reference/config.md) page lists every setting and every `config:*` task.
 
@@ -104,7 +103,7 @@ The infrastructure runs in containers; the services run on your host and are reb
 
    This is one `mise watch --restart` over every `dev:<service>` task. Each runs its service through the unit runner (`packages/control/dist/run-unit.js`), which opens the settings store, writes the unit's projection (`data/projections/<unit>/settings.json`: the sections and documents the unit declares, no credential), starts the service's built `dist/index.js` with `CONFIG_DIR` pointed at that projection, and hands it its credentials on a pipe (`COHOST_CREDENTIALS_FD`), so a host-run service reads what its container would and never opens the store itself. A saved change under a service's `src/` or any package's `src/` rebuilds what changed (`build:ts`, and `build:native` after a Rust change) and restarts the services.
 
-   mise puts each task's name in front of its lines, so a log line reads `[dev:chat] 14:03:22.519 INFO  chat: joined channel channel=cocostream`, and the indented lines below an entry (the rest of a long message, an error's stack) carry the same prefix. Each service also writes its full log, one JSON line per entry, to `data/logs/<service>.log` in the checkout (`$COHOST_DATA_DIR/logs` when you set that variable). Setting `logging.level` to `debug` shows more (`mise run config:set -- logging.level debug`); `logging.terminal` set to `json` prints the raw JSON lines instead. A setting applies at each service's next start, which under `mise watch` is the next restart.
+   mise puts each task's name in front of its lines, so a log line reads `[dev:chat] 14:03:22.519 INFO  chat: joined channel channel=cocostream`, and the indented lines below an entry (the rest of a long message, an error's stack) carry the same prefix. Each service also writes its full log, one JSON line per entry, to `data/logs/<service>.log` in the checkout. Setting `logging.level` to `debug` shows more (`mise run config:set -- logging.level debug`); `logging.terminal` set to `json` prints the raw JSON lines instead. A setting applies at each service's next start, which under `mise watch` is the next restart.
 
 4. Run the dashboard on the host in a second terminal:
 

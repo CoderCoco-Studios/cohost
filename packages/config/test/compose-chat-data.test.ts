@@ -81,15 +81,17 @@ test("secrets.example.yaml, the credentials part of config:import, carries the D
   const config = readFileSync(root("config/config.example.yaml"), "utf8");
   assert.match(config, /^\s+guild_id: ""/m);
   assert.match(config, /^\s+voice_channel_id: ""/m);
-  assert.doesNotMatch(readFileSync(root(".env.example"), "utf8"), /DISCORD_/);
 });
 
 // @spec DEPLOY-README-005
-test("the Discord page describes ears, mouth and the Discord connector as separate optional profiles, the one bot, the routing table and the guild and channel keys", () => {
+test("the Discord page describes ears, mouth and the Discord connector as separate optional services that run at the next Launch from their settings, the one bot, the routing table and the guild and channel keys", () => {
   const md = readFileSync(root("docs/guide/connect/discord.md"), "utf8");
   assert.match(md, /\| `discord` \|[\s\S]*\| `ears` \|[\s\S]*\| `mouth` \|/);
   assert.match(md, /mouth\.outputs/);
-  assert.match(md, /COMPOSE_PROFILES=discord,ears,mouth/);
+  assert.match(md, /ears\.sources/, "ears runs when a source of ears.sources needs it");
+  assert.match(md, /`connections\.discord\.enabled`/, "the connector's switch");
+  assert.match(md, /next Launch/);
+  assert.doesNotMatch(md, /COMPOSE_PROFILES|--profile\b|\.env\b/, "no profile list to edit");
   assert.match(md, /mise run config:secret -- connections\.discord\.token/, "the bot token is a credential set with config:secret or on the Settings screen");
   assert.match(md, /Settings/);
   assert.doesNotMatch(md, /secrets\.yaml|config\.yaml|DISCORD_TOKEN/);

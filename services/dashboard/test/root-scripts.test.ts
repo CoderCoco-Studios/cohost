@@ -53,11 +53,12 @@ test("the built UI is git-ignored", () => {
 });
 
 // @spec DEPLOY-REPO-003
-test("the .gitignore excludes data/ (the settings store, its backups, the projections and the logs) and the build outputs", () => {
+test("the .gitignore excludes data/ (the settings store, its backups, the projections and the logs) and the build outputs, and names no .env", () => {
   const lines = root(".gitignore").split("\n").map((l) => l.trim());
-  for (const f of ["node_modules/", "dist/", "*.tsbuildinfo", ".env", "data/", "services/dashboard/dist-ui/", "*.log", ".DS_Store"]) {
+  for (const f of ["node_modules/", "dist/", "*.tsbuildinfo", "data/", "services/dashboard/dist-ui/", "*.log", ".DS_Store"]) {
     assert.ok(lines.includes(f), `${f} is ignored`);
   }
+  assert.ok(!lines.some((l) => /(^|\/)\.env\b/.test(l)), "no .env pattern: there is no such file (DEPLOY-REPO-008)");
 });
 
 // @spec DASH-BUILD-008

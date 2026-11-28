@@ -124,26 +124,6 @@ test("writeFileAtomic replaces through a temp file and a failed write leaves the
   assert.equal(readFileSync(join(dir, "personality.md"), "utf8"), "new\n");
 });
 
-// @spec CFG-USR-012
-test(".env.example lists exactly the bootstrap, access-control and compose variables, none a config key, credential or isolation name", () => {
-  const text = readFileSync(join(repo, ".env.example"), "utf8");
-  const names = [...text.matchAll(/^#?\s*([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1]!);
-  const want = ["COMPOSE_FILE", "COMPOSE_PROFILES", "KOKORO_IMAGE", "SPEACHES_IMAGE", "DASHBOARD_HOST", "CONTROL_ADVANCED", "COHOST_DOCKER_BIN", "HEARTBEAT_INTERVAL_MS", "COHOST_DATA_DIR", "COHOST_KEY_FILE"];
-  assert.deepEqual([...new Set(names)].toSorted(), [...want].toSorted());
-  assert.doesNotMatch(text, /COHOST_ISOLATION/);
-  assert.doesNotMatch(text, /^\s*#?\s*CONTROL_TOKEN=/m, "no CONTROL_TOKEN line: the owner keeps the token and the settings store its verifier");
-  assert.match(text, /mise run config:token/);
-  // each variable carries a comment, and a variable with a default is commented out
-  const lines = text.split("\n");
-  for (const n of want) {
-    const i = lines.findIndex((l) => new RegExp(`^#?\\s*${n}=`).test(l));
-    assert.ok(i > 0, n);
-    assert.ok(/#/.test(lines[i]!) || lines[i - 1]!.startsWith("#"), `${n} has a comment`);
-  }
-  for (const n of ["COMPOSE_FILE", "DASHBOARD_HOST"]) assert.match(text, new RegExp(`^${n}=`, "m"), `${n} is set`);
-  for (const n of ["COMPOSE_PROFILES", "KOKORO_IMAGE", "SPEACHES_IMAGE", "CONTROL_ADVANCED", "COHOST_DOCKER_BIN", "HEARTBEAT_INTERVAL_MS", "COHOST_DATA_DIR", "COHOST_KEY_FILE"]) assert.match(text, new RegExp(`^# ${n}=`, "m"), `${n} is commented out`);
-});
-
 // @spec CFG-USR-015, CFG-USR-021
 test("the shipped example writes the former per-machine values as literals, holds no placeholder and no secret key", () => {
   const text = readFileSync(join(repo, "config", "config.example.yaml"), "utf8");

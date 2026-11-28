@@ -39,7 +39,7 @@ About 1 GB of images plus two small models. The base [compose](../../start/gloss
 
 ```bash
 mise run infra:up
-docker compose ps
+mise run cohostctl -- compose ps
 curl -s localhost:11434/api/pull -d '{"name":"nomic-embed-text"}'
 curl -s localhost:11434/api/pull -d '{"name":"qwen2.5:0.5b-instruct"}'
 curl -s localhost:8880/v1/audio/speech -H 'content-type: application/json' \
@@ -47,24 +47,23 @@ curl -s localhost:8880/v1/audio/speech -H 'content-type: application/json' \
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8000/health
 ```
 
-`docker compose ps` should show Postgres and [Redis](../../start/glossary.md#redis) `healthy`. The first pull is the 768-dimension embedding model; the second is a tiny chat model that answers fast and says silly things. It is for checking the plumbing; use the default `llm.model` for real quality. The speech request should return a WAV, and the health check should print `200`.
+`mise run cohostctl -- compose ps` should show Postgres and [Redis](../../start/glossary.md#redis) `healthy`. The first pull is the 768-dimension embedding model; the second is a tiny chat model that answers fast and says silly things. It is for checking the plumbing; use the default `llm.model` for real quality. The speech request should return a WAV, and the health check should print `200`.
 
-Then run the services on the host against them. Set the model first with `mise run config:set -- llm.model qwen2.5:0.5b-instruct`. A variable you set in the shell overrides the same variable in `.env`:
+Then run the services on the host against them. Set the model first with `mise run config:set -- llm.model qwen2.5:0.5b-instruct`:
 
 ```bash
-export VOICE_URL=http://127.0.0.1:8700
 mise run --jobs 6 dev:salience ::: dev:affect ::: dev:memory ::: dev:cortex ::: dev:voice ::: dev:avatar
 ```
 
 `memory` logs `memory ready` with `dims: 768` and creates its tables (`memories`, `viewers`, `viewer_notes`, `viewer_note_deletions`, `viewer_links` and `meta`) in Postgres. Publish the chat message from [Recipe B](inject.md#recipe-b-the-full-talking-loop-no-gpu-no-accounts) and you get a real reply, real Kokoro audio in `voice.utterance`, a `memory.viewer` for the new user and an on-time, empty `memory.recall.reply`. Afterwards the exchange is in the database:
 
 ```bash
-docker compose exec postgres psql -U cohost -c 'select kind, who, text from memories'
+mise run cohostctl -- compose exec postgres psql -U cohost -c 'select kind, who, text from memories'
 ```
 
 It shows the chat line (kind `chat`) and the reply (kind `self`).
 
-Stop the services with ctrl-c, then everything else with `docker compose down`; add `-v` to drop the Postgres and model volumes too.
+Stop the services with ctrl-c, then everything else with `mise run cohostctl -- compose down`; add `-v` to drop the Postgres and model volumes too.
 
 ### Speech to text with real audio
 
@@ -79,28 +78,29 @@ The transcription should come back as `{"text":"Hello there."}`. The default `ea
 
 ### The GPU overlay
 
-With the NVIDIA container toolkit installed, `docker run --rm --gpus all ubuntu nvidia-smi -L` lists the card. Start Ollama with the GPU overlay and check that it uses it:
+With the NVIDIA container toolkit installed, `docker run --rm --gpus all ubuntu nvidia-smi -L` lists the card. Set `stack.gpu` to `on` (or leave it at `auto`, which uses the overlay when Docker reports an NVIDIA runtime), start Ollama with the GPU overlay and check that it uses it:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d ollama
-docker compose exec ollama ollama ps
+mise run config:set -- stack.gpu on
+mise run cohostctl -- compose up -d ollama
+mise run cohostctl -- compose exec ollama ollama ps
 ```
 
-`ollama ps` reports the loaded model's processor, `100% GPU` when it fits. Setting `COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml` in `.env` makes a plain `docker compose up -d` use both files, and the installer does that when it sees a GPU. The overlay also switches the `tts` and `stt` images to their CUDA builds.
+`ollama ps` reports the loaded model's processor, `100% GPU` when it fits. Launch and `mise run cohostctl -- compose` pass both files whenever `stack.gpu` selects the overlay. The overlay also switches the `tts` and `stt` images to their CUDA builds.
 
 ### The services as containers
 
-`docker compose build` builds every service image, and `mise run smoke` (run in CI) checks that `salience`, `affect` and `avatar` come up healthy, then starts `tools` and checks from inside it that `redis` resolves and `salience` does not. The Dockerfile deliberately does not run `pnpm prune --prod`. To run the talking path in containers:
+`mise run cohostctl -- compose build` builds every service image, and `mise run smoke` (run in CI) checks that `salience`, `affect` and `avatar` come up healthy, then starts `tools` and checks from inside it that `redis` resolves and `salience` does not. The Dockerfile deliberately does not run `pnpm prune --prod`. To run the talking path in containers:
 
 ```bash
 mise run config:project
-docker compose up -d redis postgres ollama tts stt salience affect memory cortex voice avatar
+mise run cohostctl -- compose up -d redis postgres ollama tts stt salience affect memory cortex voice avatar
 mise run deliver
 ```
 
-The first line writes each service's projection of the settings store under `data/projections/`, which a hand-run `docker compose up` does not do; the services then wait for their credentials until the last line delivers them into each container's memory. The dashboard and `cohostctl` do both around every start.
+The first line writes each service's projection of the settings store under `data/projections/`, which a hand-run Compose `up` does not do; the services then wait for their credentials until the last line delivers them into each container's memory. The dashboard and `cohostctl` do both around every start.
 
-Publish a chat message with `mise run bus:pub` ([Fake inputs](inject.md)) and it should travel `salience`, `cortex`, Ollama, Kokoro and `voice.done`. The dashboard is not a Compose service: start it on the host with `mise run dashboard`, and `http://localhost:<dashboard.port>/audio/<id>-<seq>.wav` returns the WAV through the voice service on `127.0.0.1:8700`. Compose sets `VOICE_URL=http://voice:8700` for the containers itself. Leave `chat` out unless you set `chat.twitch.channel` or list `fake` in `chat.sources`.
+Publish a chat message with `mise run bus:pub` ([Fake inputs](inject.md)) and it should travel `salience`, `cortex`, Ollama, Kokoro and `voice.done`. The dashboard is not a Compose service: start it on the host with `mise run dashboard`, and `http://localhost:<dashboard.port>/audio/<id>-<seq>.wav` returns the WAV through the voice service on `127.0.0.1:8700`. Compose sets the containers' voice address, `http://voice:8700`, itself. Leave `chat` out unless you set `chat.twitch.channel` or list `fake` in `chat.sources`.
 
 ## Twitch
 
@@ -148,10 +148,10 @@ One Discord connector holds the bot's login and its voice connection. `ears` (he
 | Credential | `connections.discord.token`, the only Discord token, set on the Settings screen or with `mise run config:secret -- connections.discord.token` |
 | Bot permissions in the voice channel | Connect and Speak |
 | Privileged intents | Server Members |
-| [Compose profile](../../start/glossary.md#compose-profile) | `discord`, beside `ears` and `mouth` |
-| Without its token | `degraded`; it registers nothing |
+| When Launch runs it | `connections.discord.enabled` on, the token set, and the server and voice channel filled in; `ears` and `mouth` follow `ears.sources` and `mouth.outputs` |
+| Without its token | Launch leaves it off, an `Off` row naming the missing token |
 
-Also set the settings `connections.discord.guild_id` and `connections.discord.voice_channel_id` (ids are strings), and `COMPOSE_PROFILES=discord,ears,mouth` keeps the profiles on across Launch. Checks, in order:
+Also set the settings `connections.discord.guild_id` and `connections.discord.voice_channel_id` (ids are strings); with those, the next Launch runs the connector, `ears` and `mouth`. Checks, in order:
 
 1. Start only `ears`, with no connector: `deps.discord` is `down` (`discord connector not connected`) and injected audio still works. Start the connector and `deps.discord` returns to `ok` without restarting `ears`.
 2. With the connector joined, undeafened and unmuted, speak in the channel. `speech.heard` appears on the feed with your display name and `source` `discord`. This is where the native voice dependencies (`libsodium-wrappers`, `@snazzah/davey`, `opusscript`) are confirmed or found missing.

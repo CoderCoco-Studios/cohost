@@ -12,7 +12,7 @@ import { startCortex, trackLlm, waitForLlm } from "./startup.js";
 export type CortexBus = Publisher & HealthPublisher & Pick<Bus, "subscribe" | "resetGroup" | "stop">;
 
 /** The process-level collaborators of the service, replaceable so a test runs it without Redis, a model or signals. */
-export type CortexEnv = Pick<RunServiceOptions<CortexBus>, "loadConfig" | "createBus" | "onShutdown" | "exit" | "log" | "stopTimeoutMs"> & {
+export type CortexEnv = Pick<RunServiceOptions<CortexBus>, "loadConfig" | "createBus" | "onShutdown" | "exit" | "log" | "stopTimeoutMs" | "heartbeatIntervalMs"> & {
   createChatProvider?: typeof createChatProviderFor;
   createCritic?: typeof createCriticFor;
   loadPersonality?: () => string;

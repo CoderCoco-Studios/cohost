@@ -9,7 +9,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { dotEnvPath, setLoggingSource, UNIT_SETTINGS, type UnitSettings } from "@cohost/config";
+import { setLoggingSource, UNIT_SETTINGS, type UnitSettings } from "@cohost/config";
 import { credentialsMessage, messageText, openStore, pocketToken, writeProjections, type Store, type StoreOptions } from "@cohost/store";
 import { SERVICE_MANIFEST, type ServiceDef } from "./manifest.js";
 import type { RuntimeResult } from "./runtime.js";
@@ -51,23 +51,13 @@ export function storeSource(root: string, opts: StoreOptions = {}): CredentialSo
 }
 
 /**
- * Why `CONTROL_TOKEN` stops the control plane (settings-store STORE-TOK-005): `.env` (the file `dotEnvPath()` names) or the
- * environment defines it with a value that is not empty after trimming. Names the file and line or the environment, never the
- * value; undefined when neither does.
+ * Why `CONTROL_TOKEN` stops the control plane (settings-store STORE-TOK-005): its own process environment defines it with a
+ * value that is not empty after trimming. Names the environment, never the value; undefined when it does not. No file is read.
  */
 // @spec STORE-TOK-005
-export function controlTokenRefusal(env: NodeJS.ProcessEnv = process.env, envFile: string = dotEnvPath()): string | undefined {
-  const advice = "the control token belongs in your password manager and is set with mise run config:token -- --stdin; the settings store keeps only its verifier";
-  let text = "";
-  try { text = readFileSync(envFile, "utf8"); } catch { /* no .env */ }
-  const lines = text.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const m = /^\s*(?:export\s+)?CONTROL_TOKEN\s*=(.*)$/.exec(lines[i]!);
-    const value = m?.[1]?.replace(/\s+#.*$/, "").trim().replace(/^(["'])(.*)\1$/, "$2").trim();
-    if (value) return `${envFile} defines CONTROL_TOKEN on line ${i + 1}: remove that line; ${advice}`;
-  }
-  if ((env.CONTROL_TOKEN ?? "").trim() !== "") return `the environment defines CONTROL_TOKEN: unset it; ${advice}`;
-  return undefined;
+export function controlTokenRefusal(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if ((env.CONTROL_TOKEN ?? "").trim() === "") return undefined;
+  return "CONTROL_TOKEN is set in the environment: the control token belongs in your password manager and is set with mise run config:token -- --stdin; the settings store keeps only its verifier";
 }
 
 /** One container of the project, as the delivery reads it. */
@@ -118,8 +108,6 @@ export interface ProvisionerOptions {
   root: string;
   docker: DockerRun;
   env: NodeJS.ProcessEnv;
-  /** The `.env` file checked for `CONTROL_TOKEN` (default `dotEnvPath()`). */
-  envFile?: string;
   source: CredentialSource;
   manifest?: readonly ServiceDef[];
   units?: readonly UnitSettings[];
@@ -210,7 +198,7 @@ export class ComposeProvisioner implements Provisioner {
 
   // @spec STORE-TOK-005, STORE-PROJ-003, STORE-DLV-003, CTRL-RUNTIME-014, CTRL-RUNTIME-018
   async before(): Promise<{ ok: true; after: AfterStart } | { ok: false; detail: string }> {
-    const refusal = controlTokenRefusal(this.o.env, this.o.envFile);
+    const refusal = controlTokenRefusal(this.o.env);
     if (refusal) return { ok: false, detail: refusal };
     try {
       await this.o.source.project();

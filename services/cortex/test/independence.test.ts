@@ -15,13 +15,12 @@ class AloneBus extends FakeBus {
 
 // @spec MOD-LIFE-003
 test("cortex, which uses salience, affect and memory, starts, turns ready and keeps publishing heartbeats while none of them exists", async () => {
-  const prev = process.env.HEARTBEAT_INTERVAL_MS;
-  process.env.HEARTBEAT_INTERVAL_MS = "20";
   const bus = new AloneBus();
   const shutdown: (() => void | Promise<void>)[] = [];
   const exits: number[] = [];
   try {
     await runCortex({
+      heartbeatIntervalMs: 20,
       loadConfig: () => testConfig({ llm: { provider: "mock" }, brain: { memory: { recall_k: 0 }, cortex: { recall_timeout_ms: 50 } } }),
       createBus: () => bus as unknown as CortexBus, loadPersonality: () => "You are Coco.", log: recordingLog().log,
       onShutdown: (fn) => { shutdown.push(fn); }, exit: (c) => { exits.push(c); },
@@ -32,6 +31,5 @@ test("cortex, which uses salience, affect and memory, starts, turns ready and ke
     assert.equal(bus.stopped, false);
   } finally {
     for (const fn of shutdown) await fn();
-    if (prev === undefined) delete process.env.HEARTBEAT_INTERVAL_MS; else process.env.HEARTBEAT_INTERVAL_MS = prev;
   }
 });

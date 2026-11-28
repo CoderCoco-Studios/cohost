@@ -28,7 +28,7 @@ test("a store with invalid settings under the dashboard prints its problems as t
     cwd: repo, stdio: ["ignore", "pipe", "pipe"],
     env: {
       PATH: process.env.PATH, COHOST_DATA_DIR: data, COHOST_KEY_FILE: st.opts.keyFile, CONFIG_DIR: join(root, "config"),
-      COHOST_ENV_FILE: join(root, ".env"), REDIS_URL: "redis://127.0.0.1:1",
+      COHOST_TEST_ENV: "1", REDIS_URL: "redis://127.0.0.1:1",
     },
   });
   let stdout = "";

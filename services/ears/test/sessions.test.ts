@@ -10,7 +10,8 @@ import { SILENCE, SPEECH, boot, connectorOffer, fakeStreaming, fakeStt, fakeVad,
 // on a fake bus and the gap endpointing (150 ms of silence closes an utterance). Test seams the code phase must provide, besides
 // those of rig.ts: `SttCapacityError` exported by src/engines.ts: an engine's `open()` rejects with it when the server answers
 // that it has no free channel (EARS-SES-009); any other rejection is an outage-class failure (EARS-ENG-009).
-process.env.HEARTBEAT_INTERVAL_MS = "40";
+/** A quick heartbeat, so the tests read deps from it soon (the bootstrap's test-only interval). */
+const HB = 40;
 
 const reg = (b: Parameters<NonNullable<Parameters<typeof boot>[1]>["setup"] & {}>[0]) => b.register("discord", connectorOffer);
 const cfg = (over: Record<string, unknown> = {}) => ({
@@ -22,7 +23,7 @@ const FRAME_BYTES = 640;
 type Rig = Awaited<ReturnType<typeof boot>>;
 async function run<T>(ears: Record<string, unknown>, streaming: ReturnType<typeof fakeStreaming>, stt: ReturnType<typeof fakeStt>, body: (r: Rig) => Promise<T>, o: Parameters<typeof boot>[1] = {}): Promise<T> {
   resetSeq();
-  const r = await boot(ears, { setup: reg, streaming: streaming.engine, ...o });
+  const r = await boot(ears, { setup: reg, streaming: streaming.engine, heartbeatIntervalMs: HB, ...o });
   try { await sleep(60); return await body(r); } finally { await r.stop(); stt.restore(); }
 }
 /** `n` speech frames of one speaker, 15 ms apart (the gap endpointing closes it 150 ms later). */
@@ -161,7 +162,7 @@ test("when the source stops, the open session is aborted: a session does not out
   const stt = fakeStt(() => "unused");
   const s = fakeStreaming({ finish: () => "late" });
   resetSeq();
-  const r = await boot(cfg({ silence_ms: 5000 }), { setup: reg, streaming: s.engine });
+  const r = await boot(cfg({ silence_ms: 5000 }), { setup: reg, streaming: s.engine, heartbeatIntervalMs: HB });
   try {
     await sleep(60);
     await say(r, "u1", 6);
@@ -324,7 +325,7 @@ test("a connect still pending when its source stops is aborted, and one that nev
   const seen: AbortSignal[] = [];
   const s = fakeStreaming({ open: (_n, { signal }) => { seen.push(signal); return new Promise<void>(() => {}); } });
   resetSeq();
-  const r = await boot(cfg({ silence_ms: 5000, stt_timeout_ms: 5000 }), { setup: reg, streaming: s.engine });
+  const r = await boot(cfg({ silence_ms: 5000, stt_timeout_ms: 5000 }), { setup: reg, streaming: s.engine, heartbeatIntervalMs: HB });
   try {
     await sleep(60);
     await say(r);
@@ -349,7 +350,7 @@ test("kyutai: an unechoed Marker is not a failure: speech.heard carries the word
   const stt = fakeStt(() => "from the batch engine");
   const ears = cfg({ stt_engine: "kyutai", stt_timeout_ms: 300, kyutai: { url: srv.url } });
   resetSeq();
-  const r = await boot(ears, { setup: reg, streaming: createKyutaiEngine(earsCfg(ears)) });
+  const r = await boot(ears, { setup: reg, streaming: createKyutaiEngine(earsCfg(ears)), heartbeatIntervalMs: HB });
   try {
     await sleep(60);
     await say(r);

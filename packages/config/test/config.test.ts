@@ -4,9 +4,9 @@ import { mkdtempSync, writeFileSync, realpathSync, readFileSync, mkdirSync } fro
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig, loadDotEnv, configDir, findWorkspaceRoot, loadExpressions, loadPersonality, parseYaml, env, envOr, urls, EMOTIONS, dataDir, setConfigLogger, earsSources, parseConfigText, ExpressionMapSchema, Emotion } from "../src/index.js";
+import { loadConfig, configDir, findWorkspaceRoot, loadExpressions, loadPersonality, parseYaml, env, envOr, urls, EMOTIONS, dataDir, setConfigLogger, earsSources, parseConfigText, ExpressionMapSchema, Emotion } from "../src/index.js";
 
-/** Every test starts from the environment the file started with; sandbox() and loaders mutate CONFIG_DIR, COHOST_ENV_FILE and .env values. */
+/** Every test starts from the environment the file started with; sandbox() and loaders mutate CONFIG_DIR and other variables. */
 const initialEnv = { ...process.env };
 function restoreEnv(to: NodeJS.ProcessEnv = initialEnv): void {
   for (const k of Object.keys(process.env)) if (!(k in to)) delete process.env[k];
@@ -49,7 +49,6 @@ function sandbox(files: Record<string, string> = {}): string {
   mkdirSync(dir);
   for (const [name, text] of Object.entries(files)) writeFileSync(join(name === ".env" ? root : dir, name), text);
   process.env.CONFIG_DIR = dir;
-  process.env.COHOST_ENV_FILE = join(root, ".env");
   return dir;
 }
 function captureWarnings(fn: () => void): string[] {
@@ -113,21 +112,6 @@ test("loadConfig warns about keys the schema doesn't know", () => {
   assert.match(warnings[0]!, /ignoring unknown keys: brain\.tick_ms/);
 });
 
-// @spec CFG-ENV-004, CFG-ENV-005
-test("loadDotEnv: comments, quotes, blank lines, and never overrides the real environment", () => {
-  const dir = sandbox({ ".env": "# comment\n\nT_A=plain\nT_B=\"double quoted\"\nT_C='single'\n  T_D = spaced  \nT_E=from-file\n=novalue\nnoequals\nT_F=a=b\n" });
-  process.env.T_E = "from-env";
-  for (const k of ["T_A", "T_B", "T_C", "T_D", "T_F"]) delete process.env[k];
-  loadDotEnv(join(dir, "..", ".env"));
-  assert.equal(process.env.T_A, "plain");
-  assert.equal(process.env.T_B, "double quoted");
-  assert.equal(process.env.T_C, "single");
-  assert.equal(process.env.T_D, "spaced");
-  assert.equal(process.env.T_E, "from-env");
-  assert.equal(process.env.T_F, "a=b");
-  loadDotEnv(join(dir, "nope.env")); // missing file is fine
-});
-
 // @spec CFG-USR-001
 test("loadPersonality reads the projection's personality document anew on every call", () => {
   const dir = projectionDir(minimalYaml, { documents: { personality: "# Coco\n" } });
@@ -143,7 +127,7 @@ test("env() requires a non-empty value; envOr() and urls fall back", () => {
   process.env.T_REQ = "x";
   assert.equal(env("T_REQ"), "x");
   process.env.T_REQ = "";
-  assert.throws(() => env("T_REQ"), /Missing required environment variable T_REQ/);
+  assert.throws(() => env("T_REQ"), (e: Error) => /Missing required environment variable T_REQ/.test(e.message) && !/\.env/.test(e.message), "names the variable and points at no .env");
   assert.equal(envOr("T_REQ", "fb"), "fb");
   const saved = process.env.REDIS_URL;
   delete process.env.REDIS_URL;
@@ -237,22 +221,6 @@ function loadShippedBare() {
   const warnings = captureWarnings(() => { cfg = loadSettings(exampleYaml()); });
   return { cfg, warnings };
 }
-
-// @spec CFG-ENV-006
-test("loadDotEnv strips an unquoted ' #' suffix, keeps '#' in quotes and inside a word", () => {
-  const keys = ["T_C1", "T_C2", "T_C3", "T_C4", "T_C5", "T_C6", "T_C7"];
-  for (const k of keys) delete process.env[k];
-  const dir = sandbox({ ".env": "T_C1= # only a comment\nT_C2=value # trailing\nT_C3=\"a # b\"\nT_C4=a#b\nT_C5='x # y' # note\nT_C6=tab\t# tabbed\nT_C7=#nospace\n" });
-  loadDotEnv(join(dir, "..", ".env"));
-  assert.equal(process.env.T_C1, "");
-  assert.equal(process.env.T_C2, "value");
-  assert.equal(process.env.T_C3, "a # b");
-  assert.equal(process.env.T_C4, "a#b");
-  assert.equal(process.env.T_C5, "x # y");
-  assert.equal(process.env.T_C6, "tab");
-  assert.equal(process.env.T_C7, "#nospace");
-  for (const k of keys) delete process.env[k];
-});
 
 // @spec CFG-LOAD-006
 test("unknownKeys descends into arrays and reports path[index].key", () => {
@@ -445,29 +413,45 @@ test("the shipped example configures the capture hook on its own small ollama mo
 });
 
 // @spec CFG-DIR-006, CFG-DIR-007
-test("dataDir honours COHOST_DATA_DIR, else <workspace root>/data, else <cwd>/data", () => {
+test("dataDir is <workspace root>/data, else <cwd>/data; COHOST_DATA_DIR counts only under COHOST_TEST_ENV", () => {
   const root = mkdtempSync(join(tmpdir(), "cohost-data-ws-"));
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages:\n  - services/*\n");
   const svc = join(root, "services", "ears");
   mkdirSync(svc, { recursive: true });
   const prevCwd = process.cwd();
-  const prevEnv = process.env.COHOST_DATA_DIR;
   delete process.env.COHOST_DATA_DIR;
+  delete process.env.COHOST_TEST_ENV;
   try {
     process.chdir(svc);
     assert.equal(dataDir(), join(realpathSync(root), "data"));
     process.env.COHOST_DATA_DIR = "/explicit/data";
+    assert.equal(dataDir(), join(realpathSync(root), "data"), "outside the test environment COHOST_DATA_DIR has no effect");
+    process.env.COHOST_TEST_ENV = "";
+    assert.equal(dataDir(), join(realpathSync(root), "data"), "an empty COHOST_TEST_ENV is no test environment");
+    process.env.COHOST_TEST_ENV = "1";
     assert.equal(dataDir(), "/explicit/data");
     process.env.COHOST_DATA_DIR = "relative/data";
     assert.equal(dataDir(), join(realpathSync(svc), "relative", "data"), "resolved to an absolute path");
+    process.env.COHOST_DATA_DIR = "";
+    assert.equal(dataDir(), join(realpathSync(root), "data"), "an empty COHOST_DATA_DIR names no directory");
     delete process.env.COHOST_DATA_DIR;
     const lone = mkdtempSync(join(tmpdir(), "cohost-data-lone-"));
     process.chdir(lone);
     assert.equal(dataDir(), join(realpathSync(lone), "data"));
   } finally {
     process.chdir(prevCwd);
-    if (prevEnv === undefined) delete process.env.COHOST_DATA_DIR; else process.env.COHOST_DATA_DIR = prevEnv;
   }
+});
+
+// @spec CFG-ENV-012, CFG-LOAD-001
+test("no .env is read: loadConfig leaves a .env beside the config directory unread, and @cohost/config exports no dotenv loader", async () => {
+  sandbox({ ".env": "COHOST_DOTENV_PROBE=from-dotenv\n" });
+  delete process.env.COHOST_DOTENV_PROBE;
+  loadSettings(MINIMAL_YAML);
+  assert.equal(process.env.COHOST_DOTENV_PROBE, undefined);
+  const api = await import("../src/index.js") as Record<string, unknown>;
+  assert.equal(api.loadDotEnv, undefined);
+  assert.equal(api.dotEnvPath, undefined);
 });
 
 // @spec CFG-SCH-018
@@ -867,12 +851,3 @@ test("brain.affect.count_window_ms defaults to 30000 and is a positive integer",
   for (const v of [0, -5, 1.5]) assert.deepEqual(issuePaths(affect({ count_window_ms: v })), ["brain.affect.count_window_ms"], `count_window_ms=${v}`);
 });
 
-// @spec CFG-ENV-004
-test("loadConfig loads .env first, setting only the variables the environment does not define", () => {
-  sandbox({ ".env": "COHOST_DOTENV_PROBE=from-dotenv\nCOHOST_DOTENV_KEPT=from-dotenv\n" });
-  delete process.env.COHOST_DOTENV_PROBE;
-  process.env.COHOST_DOTENV_KEPT = "from-the-environment";
-  loadSettings(MINIMAL_YAML);
-  assert.equal(process.env.COHOST_DOTENV_PROBE, "from-dotenv");
-  assert.equal(process.env.COHOST_DOTENV_KEPT, "from-the-environment", "a defined variable is not overridden");
-});

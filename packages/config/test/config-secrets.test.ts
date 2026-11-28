@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { loadDotEnv, writeFileAtomic, SECRET_PATHS, ConfigSchema, sectionJsonSchema, earsListenerVerifier, type Config } from "../src/index.js";
+import { writeFileAtomic, SECRET_PATHS, ConfigSchema, sectionJsonSchema, earsListenerVerifier, type Config } from "../src/index.js";
 import { MINIMAL_YAML, isolateEnv, sandbox, captureWarnings, loadSettings } from "./helpers/config-sandbox.js";
 
 isolateEnv();
@@ -69,9 +69,9 @@ test("no warning or error of the loader contains a credential value", () => {
 });
 
 // @spec CFG-SEC-002
-test("loadDotEnv still works beside credentials: a credential-looking variable in .env reaches no config key", () => {
-  const dir = sandbox({ ".env": "LLM_API_KEY=from-env\nANTHROPIC_API_KEY=from-env\nDISCORD_TOKEN=from-env\nOBS_PASSWORD=from-env\nTWITCH_CLIENT_ID=from-env\n" });
-  loadDotEnv(join(dir, "..", ".env"));
+test("a credential-looking variable in the environment or in a .env file reaches no config key", () => {
+  sandbox({ ".env": "LLM_API_KEY=from-env\nANTHROPIC_API_KEY=from-env\nDISCORD_TOKEN=from-env\nOBS_PASSWORD=from-env\nTWITCH_CLIENT_ID=from-env\n" });
+  for (const n of ["LLM_API_KEY", "ANTHROPIC_API_KEY", "DISCORD_TOKEN", "OBS_PASSWORD", "TWITCH_CLIENT_ID"]) process.env[n] = "from-env";
   const cfg = loadSettings(MINIMAL_YAML);
   for (const p of SIXTEEN) assert.equal(getPath(cfg, p), "", p);
 });

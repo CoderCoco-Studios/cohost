@@ -586,6 +586,20 @@ export class Store {
     return body === undefined ? undefined : JSON.parse(body);
   }
 
+  /**
+   * The stack read (STORE-SET-008): from one read transaction, the validated configuration and the secret paths that hold a
+   * credential, never a value, from which the control plane derives the optional services and its Compose choices. Fails as
+   * `checkStore` reports when the store cannot be used: the key problem, a row that does not decrypt, or the settings' issues.
+   */
+  // @spec STORE-SET-008
+  stackRead(): { config: Config; credentials: string[] } {
+    return this.snapshot(() => {
+      if (this.keyProblem) throw this.keyProblem;
+      this.verifyRows();
+      return { config: this.config(), credentials: this.secretPaths() };
+    });
+  }
+
   /** The secret paths the store holds a credential for, sorted. */
   secretPaths(): string[] { return this.db.all("SELECT path FROM secrets ORDER BY path").map((r) => String(r.path)); }
 

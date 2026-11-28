@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { loadDotEnv, earsSources, parseConfigText, ISOLATION_OVERRIDES, ISOLATION_ENV, encodeIsolation, isolationOverriddenKeys, type Config } from "../src/index.js";
-import { MINIMAL_YAML, isolateEnv, sandbox, loadSettings, exampleYaml, captureWarnings, repo } from "./helpers/config-sandbox.js";
+import { earsSources, parseConfigText, ISOLATION_OVERRIDES, ISOLATION_ENV, encodeIsolation, isolationOverriddenKeys, type Config } from "../src/index.js";
+import { MINIMAL_YAML, isolateEnv, loadSettings, exampleYaml, captureWarnings, repo } from "./helpers/config-sandbox.js";
 
 isolateEnv();
 
@@ -143,21 +143,8 @@ test("isolationOverriddenKeys reports the name and key of each override in a COH
   assert.deepEqual(isolationOverriddenKeys(), [{ name: "LLM_PROVIDER", key: "llm.provider" }]);
 });
 
-// @spec CFG-ISO-008
-test("loadDotEnv never sets COHOST_ISOLATION, so only the process environment can supply an override", () => {
-  const dir = sandbox({ ".env": `COHOST_ISOLATION={"AVATAR_DRIVER":"vmc"}\nT_OTHER=1\n` });
-  delete process.env.COHOST_ISOLATION;
-  delete process.env.T_OTHER;
-  loadDotEnv(join(dir, "..", ".env"));
-  assert.equal(process.env.T_OTHER, "1");
-  assert.equal(process.env.COHOST_ISOLATION, undefined);
-});
-
 // @spec CFG-ISO-009
-test("variables and .env lines named like an override have no effect on the loaded config", () => {
-  const lines = Object.keys(MAP).map((n) => `${n}=bogus-value`).join("\n");
-  const dir = sandbox({ ".env": `${lines}\n` });
-  loadDotEnv(join(dir, "..", ".env"));
+test("variables named like an override have no effect on the loaded config", () => {
   for (const n of Object.keys(MAP)) process.env[n] = "bogus-value";
   let cfg!: Config;
   captureWarnings(() => { cfg = loadSettings(exampleYaml()); });

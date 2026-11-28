@@ -35,6 +35,7 @@ function setup(logging?: string, isTTY = false) {
   if (logging !== undefined) writeProjection(dir, { logging: loggingOf(logging) });
   const data = mkdtempSync(join(tmpdir(), "cohost-data-"));
   process.env.COHOST_DATA_DIR = data;
+  process.env.COHOST_TEST_ENV = "1"; // COHOST_DATA_DIR counts only in the test environment (CFG-DIR-006)
   delete process.env.NO_COLOR;
   const out = terminal(isTTY);
   resetLoggingForTest(out);
@@ -114,15 +115,17 @@ test("createLogger is named for the service at logging.level, read once per proc
   assert.equal(configLogger().level, "debug");
 });
 
-// @spec CFG-URL-004, CFG-LOG-002, CFG-LOG-004
-test("the bootstrap read loads .env first, so CONFIG_DIR there is honoured, and LOG_LEVEL in .env changes nothing", () => {
+// @spec CFG-LOG-002, CFG-LOG-004
+test("the bootstrap read loads no .env: a CONFIG_DIR or LOG_LEVEL written in one beside the config directory changes nothing", () => {
   const other = sandbox();
   writeProjection(other, { logging: { level: "trace" } });
-  const { dir } = setup();
-  delete process.env.CONFIG_DIR;
+  const { dir } = setup("  level: warn\n");
   writeFileSync(join(dir, "..", ".env"), `CONFIG_DIR=${other}\nLOG_LEVEL=error\n`);
-  assert.equal(createLogger("svc").level, "trace");
-  assert.equal(loggingSettings().level, "trace");
+  delete process.env.LOG_LEVEL;
+  assert.equal(createLogger("svc").level, "warn");
+  assert.equal(loggingSettings().level, "warn");
+  assert.equal(process.env.CONFIG_DIR, dir, "the environment is untouched");
+  assert.equal(process.env.LOG_LEVEL, undefined);
 });
 
 // @spec CFG-LOG-002
@@ -422,7 +425,7 @@ test("a crashing program logs the error to its file and still exits with Node's 
     const data = process.env.COHOST_DATA_DIR!;
     const code = `import { createLogger } from ${JSON.stringify(index)}; createLogger("crashy").info("up"); ${crash};`;
     const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
-      encoding: "utf8", env: { PATH: process.env.PATH, CONFIG_DIR: dir, COHOST_DATA_DIR: data, COHOST_ENV_FILE: join(dir, "none.env") },
+      encoding: "utf8", env: { PATH: process.env.PATH, CONFIG_DIR: dir, COHOST_DATA_DIR: data, COHOST_TEST_ENV: "1" },
     });
     assert.equal(r.status, 1, r.stderr);
     assert.match(r.stderr, /kaboom/, "Node's own report still prints");

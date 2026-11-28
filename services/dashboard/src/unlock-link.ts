@@ -2,7 +2,6 @@
  * `mise run dashboard:unlock`: asks the running dashboard for a fresh unlock link and prints it (DASH-UNL-007). The request
  * carries the control token (`POST /unlock/link`, DASH-UNL-006), so it gives nothing the token does not already give.
  */
-import { loadDotEnv } from "@cohost/config";
 import { peekStore, processIo, type StoreOptions } from "@cohost/store";
 import { unlockBase } from "./access.js";
 import { recoveryAddress } from "./recovery.js";
@@ -45,10 +44,7 @@ export async function freshUnlockLink(d: UnlockLinkDeps = {}): Promise<{ ok: tru
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  // The token is the one this command was started with, never one `.env` holds; `.env` gives only DASHBOARD_HOST.
-  const own = process.env.CONTROL_TOKEN;
-  loadDotEnv();
-  const r = await freshUnlockLink({ env: { ...process.env, CONTROL_TOKEN: own } });
+  const r = await freshUnlockLink();
   if (r.ok) { process.stdout.write(`Unlock this browser: ${r.url}\n`); process.exit(0); }
   process.stderr.write(`dashboard:unlock: ${r.why}\n`);
   process.exit(1);

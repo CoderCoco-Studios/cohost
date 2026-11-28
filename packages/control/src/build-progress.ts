@@ -1,8 +1,120 @@
 /**
- * The parser of `docker compose --progress plain` output: BuildKit's numbered build vertices (`#7 [voice 3/8] RUN ...`,
- * `#7 CACHED`, `#7 DONE 3.2s`, `#7 ERROR: ...`) and Compose's container lines (`Container cohost-redis-1  Recreated`).
- * Pure: it holds what the lines said and nothing else. A line it does not recognise changes nothing.
+ * The build events of `docker compose --progress json up --build` and the per-service rows they add up to.
+ *
+ * Compose writes one JSON object per line on both streams: BuildKit's `SolveStatus` objects (the build steps, their
+ * progress, output and warnings) on standard output, and Compose's own events (`Image ...`, `Container ...`, and a last
+ * `{"error": true, "message"}` on a failure) on standard error. The format is not a documented contract, so whatever is not
+ * recognised degrades to a text line and changes no row.
  */
+import { plainOutputLine } from "./build-terminal.js";
+import type { OutputStream } from "./runtime.js";
+
+/** One build step record (a `vertexes` entry); a step is sent again each time it changes. */
+export interface SolveVertex {
+  digest: string;
+  name: string;
+  inputs?: string[];
+  started?: string;
+  completed?: string;
+  cached?: boolean;
+  error?: string;
+}
+
+/** Progress inside a step (a pull, an export), with `total` when the size is known. */
+export interface SolveStatusEntry {
+  id: string;
+  vertex: string;
+  name?: string;
+  current: number;
+  total?: number;
+  timestamp?: string;
+  started?: string;
+  completed?: string;
+}
+
+/** A step's output, its base64 `data` decoded as UTF-8 (cut anywhere, not at line ends). */
+export interface SolveLog {
+  vertex: string;
+  stream: number;
+  text: string;
+  timestamp?: string;
+}
+
+/** A build warning, its base64 `short` decoded as `text` and each `detail` entry decoded. */
+export interface SolveWarning {
+  vertex?: string;
+  level?: number;
+  text: string;
+  detail: string[];
+  url?: string;
+}
+
+/** One decoded line of the `up` of a launch or rebuild (CTRL-STACK-026). */
+export type BuildEvent =
+  | { type: "compose-error"; message: string }
+  | { type: "solve"; vertexes: SolveVertex[]; statuses: SolveStatusEntry[]; logs: SolveLog[]; warnings: SolveWarning[] }
+  | { type: "compose"; id: string; status: string; text: string }
+  | { type: "text"; stream: OutputStream; line: string };
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const base64 = (v: unknown): string => (typeof v === "string" ? Buffer.from(v, "base64").toString("utf8") : "");
+const objects = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : []);
+/** Copies the optional string fields `keys` of `o` that are strings. */
+const pick = (o: Obj, keys: readonly string[]): Record<string, string> =>
+  Object.fromEntries(keys.flatMap((k) => (typeof o[k] === "string" ? [[k, o[k]]] : [])));
+
+function solveEvent(o: Obj): BuildEvent {
+  const vertexes: SolveVertex[] = objects(o.vertexes).flatMap((v) => {
+    const digest = str(v.digest);
+    if (digest === undefined) return [];
+    return [{
+      digest, name: str(v.name) ?? "",
+      ...(Array.isArray(v.inputs) ? { inputs: v.inputs.filter((i): i is string => typeof i === "string") } : {}),
+      ...pick(v, ["started", "completed", "error"]),
+      ...(v.cached === true ? { cached: true } : {}),
+    }];
+  });
+  const statuses: SolveStatusEntry[] = objects(o.statuses).flatMap((s) => {
+    const id = str(s.id);
+    const vertex = str(s.vertex);
+    if (id === undefined || vertex === undefined) return [];
+    const total = num(s.total);
+    return [{ id, vertex, current: num(s.current) ?? 0, ...(total !== undefined ? { total } : {}), ...pick(s, ["name", "timestamp", "started", "completed"]) }];
+  });
+  const logs: SolveLog[] = objects(o.logs).flatMap((l) => {
+    const vertex = str(l.vertex);
+    if (vertex === undefined) return [];
+    return [{ vertex, stream: num(l.stream) ?? 1, text: base64(l.data), ...pick(l, ["timestamp"]) }];
+  });
+  const warnings: SolveWarning[] = objects(o.warnings).map((w) => {
+    const level = num(w.level);
+    return {
+      text: base64(w.short), detail: Array.isArray(w.detail) ? w.detail.map(base64) : [],
+      ...(level !== undefined ? { level } : {}), ...pick(w, ["vertex", "url"]),
+    };
+  });
+  return { type: "solve", vertexes, statuses, logs, warnings };
+}
+
+/**
+ * Decodes one line of the `up` of a launch or rebuild, parsed as JSON whichever stream it came on; the first matching shape
+ * wins, and anything else, a line that is not JSON included, is a text line. An empty text line is undefined. Never throws.
+ */
+// @spec CTRL-STACK-026
+export function decodeBuildLine(line: string, stream: OutputStream): BuildEvent | undefined {
+  let o: unknown;
+  try { o = JSON.parse(line); } catch { o = undefined; }
+  if (isObj(o)) {
+    if (o.error === true && typeof o.message === "string") return { type: "compose-error", message: o.message };
+    if (["vertexes", "statuses", "logs", "warnings"].some((k) => Array.isArray(o[k]))) return solveEvent(o);
+    if (typeof o.id === "string" && typeof o.status === "string") return { type: "compose", id: o.id, status: o.status, text: str(o.text) ?? "" };
+  }
+  const text = line.trimEnd();
+  return text === "" ? undefined : { type: "text", stream, line: text };
+}
 
 export type BuildRowState = "building" | "cached" | "built" | "failed";
 
@@ -10,12 +122,12 @@ export type BuildRowState = "building" | "cached" | "built" | "failed";
 export interface BuildRow {
   service: string;
   state: BuildRowState;
-  /** The latest numbered step started, and the step count of its stage. */
+  /** The numbered step started most recently, and the step count of its stage. */
   step?: number;
   of?: number;
   /** Every stage's step count, summed. */
   total: number;
-  /** Numbered steps finished (cached or done), and how many of them were cache hits. */
+  /** Numbered steps done, and how many of them were cache hits. */
   done: number;
   cached: number;
   /** The latest step's text, cut to 120 characters. */
@@ -23,148 +135,229 @@ export interface BuildRow {
 }
 
 export interface BuildFailure {
-  /** The service whose step failed; absent when the failing vertex belongs to no service. */
+  /** The service whose step failed; absent when the failing step belongs to no service. */
   service?: string;
   lines: string[];
 }
 
-interface Row {
-  service: string;
-  failed: boolean;
-  built: boolean;
-  step?: number;
-  of?: number;
-  current?: string;
-  stages: Map<string, number>;
-  done: Set<number>;
-  cached: Set<number>;
-  numbered: Set<number>;
+/** The longest service name in `services` that `base` equals or ends with as `-<service>`. */
+function longestSuffix(base: string, services: readonly string[]): string | undefined {
+  // The longest matching service wins, so `connector-discord` is not read as `discord`.
+  return services.filter((s) => base === s || base.endsWith(`-${s}`)).toSorted((a, b) => b.length - a.length)[0];
 }
-
-const HEADER = /^#(\d+) \[([^\]]+)\] ?(.*)$/;
-const VERTEX = /^#(\d+) (.*)$/;
-const STEP = /^(\d+)\/(\d+)$/;
-const OUTPUT = /^\d+(?:\.\d+)? (.*)$/;
-const CONTAINER = /^\s*(?:\S\s+)?Container (\S+)\s+\S/;
-const BUILT = /^\s*(?:\S\s+)?(?:Service\s+|Image\s+)?(\S+)\s+Built\s*$/;
-const ERROR_LINES = 10;
-const TEXT_MAX = 120;
 
 /** The Compose service a container name belongs to: the service itself, or `<project>-<service>-<n>`. */
 export function containerService(name: string, services: readonly string[]): string | undefined {
   if (services.includes(name)) return name;
   const base = /^(.+)-\d+$/.exec(name)?.[1];
-  if (base === undefined) return undefined;
-  // The longest matching service wins, so `connector-discord` is not read as `discord`.
-  return services.filter((s) => base === s || base.endsWith(`-${s}`)).toSorted((a, b) => b.length - a.length)[0];
+  return base === undefined ? undefined : services.filter((s) => base.endsWith(`-${s}`) || base === s).toSorted((a, b) => b.length - a.length)[0];
 }
 
-/** Collects the lines of `docker compose --progress plain up --build` into per-service rows, a failure and the touched containers. */
-// @spec CTRL-STACK-022, CTRL-STACK-023, CTRL-STACK-024
+/** The service an image belongs to: a `docker.io/library/` prefix and the tag removed, then equal to or ending in `-<service>`; else the image name itself. */
+export function imageService(image: string, services: readonly string[]): string {
+  let name = image.startsWith("docker.io/library/") ? image.slice("docker.io/library/".length) : image;
+  const colon = name.lastIndexOf(":");
+  if (colon > name.lastIndexOf("/")) name = name.slice(0, colon);
+  return longestSuffix(name, services) ?? name;
+}
+
+const BRACKETS = /^\[([^\]]*)\]\s*(.*)$/;
+const MULTI_MARK = /^\[\S+ internal\]/;
+const NUMBERED = /^(\d+)\/(\d+)$/;
+const ERROR_LINES = 10;
+/** The longest partial output line held for a step while waiting for its end. */
+const HELD_MAX = 1_048_576;
+const TEXT_MAX = 120;
+
+interface NumberedStep { n: number; m: number; stage: string; text: string; started: boolean; done: boolean; cached: boolean }
+
+interface Row {
+  service: string;
+  state: BuildRowState;
+  stages: Map<string, number>;
+  steps: Map<string, NumberedStep>;
+  latest?: string;
+}
+
+/** A step, identified by digest and name, and its service once attributed (`null` for none). */
+interface Step { key: string; name: string; service?: string | null }
+
+/** The parts of a step name: the words inside its leading brackets and the text after them. */
+function nameParts(name: string): { words: string[]; text: string } | undefined {
+  const m = BRACKETS.exec(name);
+  return m ? { words: m[1]!.trim().split(/\s+/).filter(Boolean), text: m[2]! } : undefined;
+}
+
+/**
+ * Collects the build events of a launch's or rebuild's `up` into per-service rows, the first failure and the containers
+ * Compose acted on. Pure: it holds what the events said and nothing else; an event it does not recognise changes no row.
+ * `services` are the Compose service names it may meet (the manifest's Compose names and the one-shots).
+ */
+// @spec CTRL-STACK-022, CTRL-STACK-023, CTRL-STACK-024, CTRL-STACK-027, CTRL-STACK-032, CTRL-STACK-033, CTRL-STACK-034, CTRL-STACK-035
 export class BuildProgress {
   private rowsBy = new Map<string, Row>();
-  private vertexService = new Map<number, string>();
-  private output = new Map<number, string[]>();
-  private fail?: BuildFailure;
+  private steps = new Map<string, Step>();
+  /** Step records of steps not yet attributed, in arrival order, applied in that order once their service is known. */
+  private waiting: Array<{ step: Step; v: SolveVertex }> = [];
+  private multi = false;
+  private image?: string;
+  /** Each digest's plain output: its last complete lines and the partial line waiting for its end. */
+  private output = new Map<string, { lines: string[]; rest: string }>();
+  private fail?: { step: Step; lines: string[] };
   private containers: string[] = [];
 
-  /** Takes one line; true when a row, the failure or the touched containers changed. */
-  push(line: string): boolean {
-    const header = HEADER.exec(line);
-    if (header) return this.onHeader(Number(header[1]), header[2]!.trim().split(/\s+/), header[3] ?? "");
-    const vertex = VERTEX.exec(line);
-    if (vertex) return this.onVertex(Number(vertex[1]), vertex[2]!);
-    const container = CONTAINER.exec(line);
-    if (container) {
-      const name = container[1]!;
+  constructor(private readonly services: readonly string[]) {}
+
+  /** Takes one event; true when a row, the failure or the touched containers changed. */
+  push(event: BuildEvent): boolean {
+    if (event.type === "solve") {
+      if (event.logs.length === 0 && event.vertexes.length === 0) return false;
+      for (const l of event.logs) this.onLog(l);
+      if (event.vertexes.length === 0) return false;
+      const before = this.signature();
+      for (const v of event.vertexes) this.onVertex(v);
+      return this.signature() !== before;
+    }
+    if (event.type !== "compose") return false;
+    const before = this.signature();
+    const [kind, ...rest] = event.id.split(" ");
+    const name = rest.join(" ");
+    if (kind === "Image" && name !== "") {
+      if (event.text === "Building" && this.image === undefined) {
+        this.image = imageService(name, this.services);
+        this.attributePending();
+      } else if (event.text === "Built") {
+        const r = this.rowsBy.get(imageService(name, this.services));
+        if (r && r.state !== "failed") r.state = "built";
+      }
+    } else if (kind === "Container" && name !== "") {
+      if (this.containers.length === 0) for (const r of this.rowsBy.values()) if (r.state === "building") r.state = "built";
       if (!this.containers.includes(name)) this.containers.push(name);
-      for (const r of this.rowsBy.values()) if (state(r) === "building") r.built = true;
-      return true;
     }
-    const built = BUILT.exec(line);
-    if (built) {
-      const r = [...this.rowsBy.values()].find((x) => x.service === built[1] || built[1]!.endsWith(`-${x.service}`));
-      if (r && !r.built) { r.built = true; return true; }
-    }
-    return false;
+    return this.signature() !== before;
   }
 
   rows(): BuildRow[] {
-    return [...this.rowsBy.values()].map((r) => ({
-      service: r.service, state: state(r),
-      ...(r.step !== undefined ? { step: r.step, of: r.of! } : {}),
-      total: [...r.stages.values()].reduce((a, b) => a + b, 0),
-      done: r.done.size, cached: r.cached.size,
-      ...(r.current !== undefined ? { current: r.current } : {}),
-    }));
+    return [...this.rowsBy.values()].map((r) => {
+      const latest = r.latest === undefined ? undefined : r.steps.get(r.latest);
+      const done = [...r.steps.values()].filter((s) => s.done);
+      return {
+        service: r.service, state: r.state,
+        ...(latest ? { step: latest.n, of: latest.m } : {}),
+        total: total(r), done: done.length, cached: done.filter((s) => s.cached).length,
+        ...(latest ? { current: latest.text } : {}),
+      };
+    });
   }
 
-  failure(): BuildFailure | undefined { return this.fail ? { ...this.fail, lines: [...this.fail.lines] } : undefined; }
+  /** The first failed step: its service (as attributed now) and its last output lines, then `ERROR: <error>`. */
+  failure(): BuildFailure | undefined {
+    if (!this.fail) return undefined;
+    const service = this.fail.step.service;
+    return { ...(typeof service === "string" ? { service } : {}), lines: [...this.fail.lines] };
+  }
 
   /** The container names Compose has acted on, in first-seen order. */
   touched(): string[] { return [...this.containers]; }
 
+  /** The known services of the touched containers, in first-seen order. */
+  touchedServices(): string[] {
+    return [...new Set(this.containers.flatMap((n) => containerService(n, this.services) ?? []))];
+  }
+
+  private signature(): string {
+    return JSON.stringify([this.rows(), this.failure(), this.containers.length]);
+  }
+
+  private onLog(l: SolveLog): void {
+    const o = this.output.get(l.vertex) ?? { lines: [], rest: "" };
+    const parts = (o.rest + l.text).split("\n");
+    const rest = parts.pop() ?? "";
+    o.rest = rest.slice(rest.lastIndexOf("\r") + 1).slice(0, HELD_MAX); // only the text after the last \r is ever shown
+    for (const line of parts) o.lines.push(plainOutputLine(line));
+    if (o.lines.length > ERROR_LINES) o.lines.splice(0, o.lines.length - ERROR_LINES);
+    this.output.set(l.vertex, o);
+  }
+
+  private onVertex(v: SolveVertex): void {
+    if (MULTI_MARK.test(v.name) && !this.multi) {
+      this.multi = true;
+      this.attributePending();
+    }
+    const key = `${v.digest}\n${v.name}`;
+    let step = this.steps.get(key);
+    if (!step) {
+      step = { key, name: v.name };
+      this.steps.set(key, step);
+    }
+    if (v.error !== undefined && !this.fail) {
+      const o = this.output.get(v.digest);
+      const lines = [...(o?.lines ?? []), ...(o?.rest ? [plainOutputLine(o.rest)] : [])].slice(-ERROR_LINES);
+      this.fail = { step, lines: [...lines, `ERROR: ${v.error}`] };
+    }
+    if (this.settle(step)) {
+      if (step.service !== null) this.apply(this.row(step.service!), step, v);
+    } else {
+      this.waiting.push({ step, v });
+    }
+  }
+
+  /** Attributes every step still waiting for a service, now that the run's kind or its image is known. */
+  private attributePending(): void {
+    const waiting = this.waiting;
+    this.waiting = [];
+    for (const w of waiting) {
+      if (!this.settle(w.step)) this.waiting.push(w);
+      else if (w.step.service !== null) this.apply(this.row(w.step.service!), w.step, w.v);
+    }
+  }
+
+  /** Settles a step's service if it can be known now; false while it cannot (a single-target run with no image named yet). */
+  private settle(step: Step): boolean {
+    if (step.service !== undefined) return true;
+    if (this.multi) {
+      const words = nameParts(step.name)?.words ?? [];
+      step.service = words.length === 0 || (words.length === 1 && words[0] === "internal") ? null : words[0]!;
+      return true;
+    }
+    if (this.image === undefined) return false;
+    step.service = this.image;
+    return true;
+  }
+
   private row(service: string): Row {
     let r = this.rowsBy.get(service);
     if (!r) {
-      r = { service, failed: false, built: false, stages: new Map(), done: new Set(), cached: new Set(), numbered: new Set() };
+      r = { service, state: "building", stages: new Map(), steps: new Map() };
       this.rowsBy.set(service, r);
     }
     return r;
   }
 
-  private onHeader(n: number, tokens: string[], text: string): boolean {
-    const last = tokens.at(-1)!;
-    const step = STEP.exec(last);
-    if (tokens.length < 2) {
-      // `[internal]` or `[2/6]` of a single unnamed build: no service to attribute.
-      return false;
+  private apply(r: Row, step: Step, v: SolveVertex): void {
+    if (v.error !== undefined) r.state = "failed";
+    const parts = nameParts(step.name);
+    const last = parts?.words.at(-1);
+    const numbered = last === undefined ? null : NUMBERED.exec(last);
+    if (!parts || !numbered) return;
+    const words = this.multi ? parts.words.slice(1, -1) : parts.words.slice(0, -1);
+    let s = r.steps.get(step.key);
+    if (!s) {
+      s = { n: Number(numbered[1]), m: Number(numbered[2]), stage: words.join(" "), text: parts.text.slice(0, TEXT_MAX), started: false, done: false, cached: false };
+      r.steps.set(step.key, s);
+      r.stages.set(s.stage, s.m);
     }
-    const service = tokens[0]!;
-    this.vertexService.set(n, service);
-    const r = this.row(service);
-    // BuildKit prints a vertex's header again when its output resumes: only the first one moves the row's current step.
-    if (step && !r.numbered.has(n)) {
-      const stage = tokens.slice(1, -1).join(" ");
-      r.stages.set(stage, Number(step[2]));
-      r.step = Number(step[1]);
-      r.of = Number(step[2]);
-      r.current = text.slice(0, TEXT_MAX);
-      r.numbered.add(n);
+    if (v.cached) s.cached = true;
+    if (v.started !== undefined && !s.started) {
+      s.started = true;
+      r.latest = step.key;
+      if (r.state === "cached" || r.state === "built") r.state = "building";
     }
-    return true;
-  }
-
-  private onVertex(n: number, rest: string): boolean {
-    const service = this.vertexService.get(n);
-    const r = service ? this.rowsBy.get(service) : undefined;
-    if (rest === "CACHED" || rest.startsWith("DONE")) {
-      if (!r || !r.numbered.has(n) || r.done.has(n)) return false;
-      r.done.add(n);
-      if (rest === "CACHED") r.cached.add(n);
-      return true;
-    }
-    if (rest.startsWith("ERROR")) {
-      const lines = [...(this.output.get(n) ?? []).slice(-ERROR_LINES), rest];
-      if (r) r.failed = true;
-      this.fail ??= { ...(service ? { service } : {}), lines };
-      return true;
-    }
-    const out = OUTPUT.exec(rest);
-    if (out) {
-      const list = this.output.get(n) ?? [];
-      list.push(out[1]!);
-      if (list.length > ERROR_LINES) list.shift();
-      this.output.set(n, list);
-    }
-    return false;
+    if (v.completed !== undefined && v.error === undefined) s.done = true;
+    if (r.state === "failed") return;
+    const done = [...r.steps.values()].filter((x) => x.done);
+    if (done.length > 0 && done.length === total(r)) r.state = done.every((x) => x.cached) ? "cached" : "built";
   }
 }
 
-function state(r: Row): BuildRowState {
-  if (r.failed) return "failed";
-  const all = r.numbered.size > 0 && r.done.size === r.numbered.size && [...r.stages.values()].reduce((a, b) => a + b, 0) <= r.done.size;
-  if (all) return r.cached.size === r.done.size ? "cached" : "built";
-  if (r.built) return "built";
-  return "building";
-}
+const total = (r: Row): number => [...r.stages.values()].reduce((a, b) => a + b, 0);

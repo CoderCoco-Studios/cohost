@@ -1,7 +1,7 @@
 import type { Logger } from "@cohost/config";
 import {
-  BuildProgress, ONE_SHOTS, StackController, containerService, stackState,
-  type ContainerStatus, type RuntimeResult, type ServiceController, type StackActionKind, type StackControllerOptions,
+  BuildProgress, ONE_SHOTS, SERVICE_MANIFEST, StackController, containerService, stackState,
+  type BuildEvent, type ContainerStatus, type RuntimeResult, type ServiceController, type StackActionKind, type StackControllerOptions,
   type LockResult, type StackResult, type StackState, type StackStatus,
 } from "@cohost/control";
 
@@ -84,8 +84,8 @@ export type StackRequest = { ok: true; action: StackActionKind } | { ok: false; 
 /** Callbacks the stack controller reports through (DASH-STACK-007). */
 export interface StackHooks {
   onPhase(kind: StackActionKind, phase: string): void;
-  /** One output line of a launch's or rebuild's `docker compose up` (control-plane CTRL-STACK-020). */
-  onOutput(kind: StackActionKind, line: string): void;
+  /** One output line of a launch's or rebuild's `docker compose up`, decoded into a build event (control-plane CTRL-STACK-020). */
+  onOutput(kind: StackActionKind, event: BuildEvent): void;
   /** Takes a status the controller read itself (the launch readiness wait) as the current one. */
   observe(status: StackStatus): void;
   /** Runs `fn` after every earlier exclusive job, so two status probes never overlap. */
@@ -305,12 +305,16 @@ export class StackService {
 
   /** One `up` output line: into the ring, the parser and the log (DASH-STACK-011, DASH-STACK-012). */
   // @spec DASH-STACK-011, DASH-STACK-012
-  private onOutput(kind: StackActionKind, line: string): void {
+  private onOutput(kind: StackActionKind, event: BuildEvent): void {
     const r = this.record;
     if (!r || !r.running || r.kind !== kind) return;
-    this.appendLine(r, line);
-    this.o.log.info(`${kind} | ${line}`);
-    if (r.parser?.push(line)) this.refresh(); // a container line can end a container's stale mark
+    // TODO(dashboard segment): render through BuildTerminal and keep its plain lines; this stopgap keeps only non-solve events as lines.
+    const line = event.type === "text" ? event.line : event.type === "compose" ? `${event.id} ${event.text}` : event.type === "compose-error" ? event.message : undefined;
+    if (line !== undefined) {
+      this.appendLine(r, line);
+      this.o.log.info(`${kind} | ${line}`);
+    }
+    if (r.parser?.push(event)) this.refresh(); // a container line can end a container's stale mark
     this.progressChanged();
   }
 
@@ -399,7 +403,7 @@ export class StackService {
     this.unlock = held.release;
     this.action = { kind, phase: "starting", startedAt: this.now() };
     if (RECORDED.has(kind)) {
-      this.record = { kind, startedAt: this.action.startedAt, running: true, lines: [], restarts: [], ...(kind === "restart" ? {} : { parser: new BuildProgress() }) };
+      this.record = { kind, startedAt: this.action.startedAt, running: true, lines: [], restarts: [], ...(kind === "restart" ? {} : { parser: new BuildProgress([...SERVICE_MANIFEST.map((d) => d.composeName), ...ONE_SHOTS]) }) };
       this.progressChanged(true);
     }
     this.o.log.info({ kind }, `stack ${kind} started`);

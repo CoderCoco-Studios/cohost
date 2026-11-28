@@ -10,10 +10,14 @@ import { openStore } from "@cohost/store";
 // MOD-TEST-007 end to end: the whole stack under Docker with every unit's isolation preset, a real dashboard process
 // in front of it, and each unit's declared input answered by that unit. Heavy (the first run pulls images), so it runs
 // only where COHOST_LIVE_STACK=1, Docker answers, and ports 3000 and 3001 are free (the dashboard under test binds them).
-// The dashboard opens the test environment's temporary settings store (scripts/test-env.sh), seeded from the examples; the
-// test sets a control token of its own there and sends it as the bearer. The dashboard refuses a CONTROL_TOKEN in its own
-// environment (settings-store STORE-TOK-005), so it starts with none. Which optional units run is what Launch derives from
-// that store (control-plane CTRL-STACK-025).
+// The dashboard opens the test environment's temporary settings store (scripts/test-env.sh), seeded from the examples. Before
+// it starts, the test sets there a control token of its own (sent as the bearer; the dashboard refuses a CONTROL_TOKEN in its
+// own environment, settings-store STORE-TOK-005) and the settings of STAND_INS: each unit's stand-in backends (the values of
+// its isolation preset, control-plane CTRL-MANIFEST-003) with eyes, ears (the http source) and mouth (the dryrun sink) on and
+// Discord off. A Launch passes no isolation preset, so the stand-ins are settings here. Launch derives the optional services
+// from them (control-plane CTRL-STACK-025 to CTRL-STACK-030): eyes, ears and mouth on, connector-discord and the engine
+// servers off; the test checks that derivation, that every unit it turns on is up and that no container of one it turns off
+// exists, then injects into each unit that runs.
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const env: NodeJS.ProcessEnv = { ...process.env };
@@ -66,12 +70,38 @@ async function waitSpeakingGateOpen(deadline: number): Promise<void> {
     await sleep(1000);
   }
 }
+/** The stand-in settings of the stack under test: each unit's isolation preset as settings, eyes, ears and mouth on. */
+const STAND_INS: Record<string, unknown> = {
+  "chat.sources": ["fake"],
+  "brain.memory.store": "memory",
+  "brain.memory.embedder": "hash",
+  "llm.provider": "mock",
+  "tools.mode": "mock",
+  "voice.engine": "stub",
+  "avatar.driver": "null",
+  "vision.enabled": true,
+  "vision.provider": "stub",
+  "ears.sources": ["http"],
+  "ears.stt_engine": "stub",
+  "mouth.outputs.discord.enabled": false,
+  "mouth.outputs.dryrun.enabled": true,
+  "connections.discord.enabled": false,
+};
+/** The optional services STAND_INS turns on and off (control-plane CTRL-STACK-025). */
+const DERIVED_ON = ["eyes", "ears", "mouth"];
+const DERIVED_OFF = ["connector-discord", "tts-pocket", "stt-nemotron", "stt-kyutai"];
 const chat = (text: string) => ({ platform: "twitch", user: "live_verify", text, mentionsCohost: true });
 
 // @spec MOD-TEST-007, MOD-TEST-008
 test("every unit of the isolated stack answers its declared input", { skip, timeout: 900_000 }, async () => {
   const store = await openStore({ profile: "other" });
-  try { store.setToken(TOKEN); } finally { store.close(); }
+  try {
+    store.setToken(TOKEN);
+    for (const [path, value] of Object.entries(STAND_INS)) {
+      const r = store.setKey(path, value);
+      assert.ok(r.ok, `${path}: ${JSON.stringify(r)}`);
+    }
+  } finally { store.close(); }
   const dash: ChildProcess = spawn(process.execPath, [join(root, "services/dashboard/dist/index.js")], { env, cwd: root, stdio: "ignore" });
   let launchedHere = false;
   try {
@@ -86,26 +116,30 @@ test("every unit of the isolated stack answers its declared input", { skip, time
       if ((await api("GET", "/stack").catch(() => ({ status: 0 }))).status === 200) break;
       await sleep(1000);
     }
-    const stack0 = (await api("GET", "/stack")).json;
-    if (stack0.state !== "up") {
-      launchedHere = true;
-      let status = 0;
-      for (let i = 0; i < 30 && status !== 202; i++) {
-        status = (await api("POST", "/stack/launch")).status;
-        if (status !== 202) await sleep(2000);
-      }
-      assert.equal(status, 202, "the stack launch was not accepted");
-      for (let i = 0; ; i++) {
-        assert.ok(i < 120, "the stack did not reach up");
-        const s = (await api("GET", "/stack")).json;
-        if (s.state === "up" && !s.action) break;
-        await sleep(5000);
-      }
+    const derived: { service: string; on: boolean; reason?: string }[] = (await api("GET", "/stack")).json.derived ?? [];
+    assert.deepEqual(derived.filter((d) => d.on).map((d) => d.service), DERIVED_ON, `the derivation: ${JSON.stringify(derived)}`);
+    assert.deepEqual(derived.filter((d) => !d.on).map((d) => d.service), DERIVED_OFF);
+    // Launch always, so the stack runs this store's settings whatever was running before.
+    launchedHere = true;
+    let status = 0;
+    for (let i = 0; i < 30 && status !== 202; i++) {
+      status = (await api("POST", "/stack/launch")).status;
+      if (status !== 202) await sleep(2000);
     }
-    // every unit up before injecting
+    assert.equal(status, 202, "the stack launch was not accepted");
+    for (let i = 0; ; i++) {
+      assert.ok(i < 120, "the stack did not reach up");
+      const s = (await api("GET", "/stack")).json;
+      if (s.state === "up" && !s.action) break;
+      await sleep(5000);
+    }
+    for (const off of DERIVED_OFF) {
+      assert.equal((await sh(["ps", "-aq", "--filter", `label=com.docker.compose.service=${off}`])).trim(), "", `${off} is derived off: no container`);
+    }
+    // every unit the settings run is up before injecting
     for (let i = 0; ; i++) {
       const states: Record<string, string> = Object.fromEntries((await api("GET", "/services")).json.services.map((s: any) => [s.service, s.state]));
-      const bad = Object.entries(states).filter(([, st]) => st !== "up");
+      const bad = Object.entries(states).filter(([u, st]) => !DERIVED_OFF.includes(u) && st !== "up");
       if (bad.length === 0) break;
       assert.ok(i < 60, `units not up: ${bad.map((b) => b.join("=")).join(", ")}`);
       await sleep(3000);
@@ -117,7 +151,6 @@ test("every unit of the isolated stack answers its declared input", { skip, time
       { unit: "tools", send: () => api("POST", "/inject/text", { level: "service", as: "tool", text: JSON.stringify({ tool: "live_verify__noop", arguments: {} }) }), types: ["inject.result"], pred: (d) => d.includes('"ok":true'), also: "tool.result" },
       { unit: "eyes", send: () => api("POST", "/inject/image?level=service", PNG, { "content-type": "image/png" }), types: ["inject.result"], pred: (d) => d.includes('"ok":true') },
       { unit: "ears", send: () => api("POST", "/inject/audio?level=service", wav(), { "content-type": "audio/wav" }), types: ["inject.result"], pred: (d) => d.includes('"ok":true') },
-      { unit: "connector-discord", send: () => api("POST", "/inject/audio?level=service&target=connector-discord", wav(), { "content-type": "audio/wav" }), types: ["inject.result"], pred: (d) => d.includes('"ok":true') && d.includes("Discord is off") },
       { unit: "salience", send: () => api("POST", "/inject/event", { unit: "salience", type: "chat.message", data: chat("hey Coco, salience check?") }), types: ["attention.focus"], pred: (d) => d.includes("salience check") },
       { unit: "affect", send: () => api("POST", "/inject/event", { unit: "affect", type: "chat.message", data: chat("this is awesome and amazing!!") }), types: ["affect.state"], pred: (d) => d.includes("live_verify") },
       { unit: "memory", send: () => api("POST", "/inject/event", { unit: "memory", type: "memory.recall.request", data: { id: "lv-recall", query: "live verify" } }), types: ["memory.recall.reply"], pred: (d) => d.includes("lv-recall") },

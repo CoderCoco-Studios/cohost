@@ -6,7 +6,7 @@ The operator's web UI and HTTP/WebSocket API: the React UI (live feed, controls,
 
 **#372 settings-store design (docs only, not built):** 465 specs: 395 `[x]`, 70 `[ ]`, 0 `[D]`; the token check against the store's verifier, the store's session key, personality and secret writes to the store, recovery for three causes ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
 
-**Build log terminal design (docs only, not built):** 511 specs: 477 `[x]`, 34 `[ ]`, 0 `[D]`. The launch progress record keeps a headless terminal fed by the control plane's `BuildTerminal` (DASH-STACK-018) and a 2 MiB plain-text log (DASH-STACK-019) served at `GET /stack/log` (DASH-STACK-020, -021); `/ws` carries it as `stack-log` snapshots and 100 ms deltas (DASH-FEED-014 to -016), `stack-progress` loses its lines and gains `logLines` (DASH-FEED-013); the dialog's Build log is an xterm.js terminal with Copy, Download .log and Text view (DASH-UI-057, DASH-UI-071 to 075), with a plain line for the readiness wait (DASH-STACK-022) in the terminal tokens of both themes (DASH-THEME-001, -007, -008). Revised in place: DASH-STACK-011 to 014, -017. The status paragraph below describes the code before that design.
+**Build log terminal design (docs only, not built):** 516 specs: 477 `[x]`, 39 `[ ]`, 0 `[D]`. The launch progress record keeps a headless terminal fed by the control plane's `BuildTerminal` (DASH-STACK-018) and a 2 MiB plain-text log (DASH-STACK-019) served at `GET /stack/log` (DASH-STACK-020, -021); `/ws` carries it as `stack-log` snapshots and 100 ms deltas (DASH-FEED-014 to -018), `stack-progress` loses its lines and gains `logLines` (DASH-FEED-013); the dialog's Build log is an xterm.js terminal with Copy, Download .log and Text view (DASH-UI-057, DASH-UI-071 to 076), with a plain line for the readiness wait and a fixed end order (DASH-STACK-022, -023) in the terminal tokens of both themes (DASH-THEME-001, -007 to -009). Revised in place: DASH-STACK-011 to 014, -017. The status paragraph below describes the code before that design.
 
 **MAPPED.** 496 specs: 485 implemented, 11 gaps, 0 deferred. Launch, rebuild and restart-all progress shows in a launch progress dialog over every operator screen, driven by the `stack-progress` record and not dismissible while the action runs (DASH-UI-055 to 057, DASH-UI-060 to 064, DASH-A11Y-005), with mute, tool confirmations and the connection state kept in reach inside it (DASH-UI-069, -070), the result beside the stack buttons follows the outcome (DASH-UI-068), and the containers without a heartbeat are Infrastructure rows of the Services table with the one-shot `models` read as completed (DASH-STACK-001, DASH-FEED-008, DASH-UI-058, DASH-UI-065 to 067). The Services screen shows one Docker restart count per row in a fixed-width table (DASH-UI-059). The dashboard runs over the settings store (#372): its entry opens the store, registers its `logging` section and refuses a `CONTROL_TOKEN` in `.env` or the environment and a store with no token verifier (DASH-CTRL-002); the one gate checks a bearer against the store's verifier and a session cookie against the store's session key (DASH-CTRL-011, DASH-UNL-005); the settings, personality and secret routes read and write the store (MOD-CFG-*, DASH-HTTP-005, -006, DASH-SECRET-*); config recovery mode covers a damaged store, a newer store, a missing key and stored settings that fail the schema, with backups, an import, the recovery key and the discard of credentials (DASH-RCV-001 to -029; the raw editor, the placeholder fallback and the secret-path rows are retired); a banner asks the owner to confirm a new recovery key (DASH-RCV-029). The 11 gaps are the renderer page specs that need a browser or GPU (DASH-AVP-006 to -008, -016 to -019, -025, -031, -034, -037).
 
@@ -53,7 +53,7 @@ Orientation:
 2. `host.ts` — the full-surface and LAN listeners, the LAN allow-list, the Host and Origin checks, port resolution.
 3. `routes.ts` — `createDashboardHandler`: all HTTP routes, the bearer gate, the audio proxy, lifecycle body parsing and refusal mapping; `body.ts` is the shared body reader.
 4. `feed.ts` — `createFeed`: shared `bus.tail`, 60-event backfill per client, health stream seeding and tailing, `services` and `stack` pushes, the 1 s staleness tick, bus reachability.
-5. `stack.ts` — `StackService`: the stack probe, the one action slot, the last result, and the launch progress record (rows, the build terminal with its headless `@xterm/headless` replica, the plain-text log, the failure) pushed as `stack-progress` and `stack-log` (DASH-STACK-011 to 022, DASH-FEED-013 to 016).
+5. `stack.ts` — `StackService`: the stack probe, the one action slot, the last result, and the launch progress record (rows, the build terminal with its headless `@xterm/headless` replica, the plain-text log, the failure) pushed as `stack-progress` and `stack-log` (DASH-STACK-011 to 023, DASH-FEED-013 to 018).
 6. `control.ts` — `setupControl`: reads `CONTROL_*` and `DASHBOARD_HOST`, builds `ServiceController` (from `@cohost/control`) with a `service.lifecycle` audit publisher.
 7. `inject.ts` + `uploads.ts` — `/inject/*`; the upload size caps and TTL, with the bytes written to Redis through `Bus.putUpload`.
 8. `routing.ts`, `settings.ts`, `viewers.ts` — `POST /mouth/routing`, the settings editor routes, the `/viewers` routes.
@@ -71,7 +71,7 @@ Orientation:
 |----------|----------|-------------|----------|------|
 | HTTP routes | DASH-HTTP-001 to DASH-HTTP-017 | 17 | 0 | 0 |
 | Audio proxy and sink | DASH-SINK-001 to DASH-SINK-007 | 7 | 0 | 0 |
-| WebSocket feed | DASH-FEED-001 to DASH-FEED-016 | 12 | 0 | 4 |
+| WebSocket feed | DASH-FEED-001 to DASH-FEED-018 | 12 | 0 | 6 |
 | Control gating | DASH-CTRL-001 to DASH-CTRL-011 (006 retired) | 10 | 0 | 0 |
 | Service lifecycle | DASH-SVC-001 to DASH-SVC-004 | 4 | 0 | 0 |
 | Mouth routing | DASH-ROUTE-001 to DASH-ROUTE-003 | 3 | 0 | 0 |
@@ -79,9 +79,9 @@ Orientation:
 | Upload store (Redis) | DASH-UPL-001 to DASH-UPL-003 | 3 | 0 | 0 |
 | Web page | DASH-UI-001 to DASH-UI-037 (016 retired) | 37 | 0 | 0 |
 | Streamed lines on the page | DASH-UI-038 to DASH-UI-054 | 17 | 0 | 0 |
-| Launch progress dialog and Infrastructure rows | DASH-UI-055 to DASH-UI-075 | 15 | 0 | 6 |
+| Launch progress dialog and Infrastructure rows | DASH-UI-055 to DASH-UI-076 | 15 | 0 | 7 |
 | Host process and listeners | DASH-HOST-001 to DASH-HOST-010 | 10 | 0 | 0 |
-| Stack control and launch progress record | DASH-STACK-001 to DASH-STACK-022 | 12 | 0 | 10 |
+| Stack control and launch progress record | DASH-STACK-001 to DASH-STACK-023 | 12 | 0 | 11 |
 | Docs site | DASH-DOCS-001 to DASH-DOCS-016 | 16 | 0 | 0 |
 | Viewers page | DASH-VIEWERS-001 to DASH-VIEWERS-023 | 23 | 0 | 0 |
 | Build and serving | DASH-BUILD-001 to DASH-BUILD-011 | 11 | 0 | 0 |
@@ -91,7 +91,7 @@ Orientation:
 | Access dialog | DASH-ACC-001 to DASH-ACC-012 | 12 | 0 | 0 |
 | Unlock link | DASH-UNL-001 to DASH-UNL-015 | 15 | 0 | 0 |
 | Navigation and shortcuts | DASH-NAV-001 to DASH-NAV-004 | 4 | 0 | 0 |
-| Theme | DASH-THEME-001 to DASH-THEME-008 | 5 | 0 | 3 |
+| Theme | DASH-THEME-001 to DASH-THEME-009 | 5 | 0 | 4 |
 | Accessibility and layout | DASH-A11Y-001 to DASH-A11Y-008 | 8 | 0 | 0 |
 | Settings screen | DASH-SET-001 to DASH-SET-034 | 34 | 0 | 0 |
 | Health | DASH-HEALTH-001 | 1 | 0 | 0 |

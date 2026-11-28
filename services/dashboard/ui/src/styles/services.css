@@ -59,7 +59,7 @@
 .launch-pre { font-family: var(--mono); margin: 0; max-height: 320px; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .launch-log > summary { cursor: pointer; }
 .launch-log .launch-pre { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
-/* The build log's controls, each with its outcome beside it (DASH-UI-072 to 075). */
+/* The build log's controls, each with its outcome beside it (DASH-UI-073 to 076). */
 .launch-log-controls { margin-top: 6px; flex-wrap: wrap; align-items: center; gap: 6px; }
 .launch-log-outcome:empty { display: none; }
 /*

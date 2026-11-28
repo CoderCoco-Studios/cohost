@@ -1,5 +1,3 @@
-// Heartbeat checks run at least once per HEARTBEAT_INTERVAL_MS; keep the tests quick.
-process.env.HEARTBEAT_INTERVAL_MS = "40";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
@@ -125,7 +123,7 @@ function rig(o: RigOpts = {}) {
   });
   const done = runService({
     service: "connector-discord", ...svc,
-    loadConfig: () => cfg, createBus: () => bus as never, log: rec.log,
+    loadConfig: () => cfg, createBus: () => bus as never, log: rec.log, heartbeatIntervalMs: 40, // heartbeats every 40 ms keep the tests quick
     onShutdown: (fn) => { shutdown = fn; }, exit: (c) => { exits.push(c); },
   });
   const stop = async () => { await shutdown?.(); };

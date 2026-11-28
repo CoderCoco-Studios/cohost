@@ -22,7 +22,7 @@ export function useLaunchDialog(): LaunchDialogControl { return useContext(Ctx);
 /** A row whose build or restart has finished: it reads complete, with no step (DASH-UI-055). */
 const FINISHED: ReadonlySet<ProgressRow["state"]> = new Set(["built", "cached", "done"]);
 
-/** What the build log disclosure shows beside a control when `GET /stack/log` is answered 401 (DASH-UI-075). */
+/** What the build log disclosure shows beside a control when `GET /stack/log` is answered 401 (DASH-UI-076). */
 export const LOG_LOCKED = "Unlock the dashboard to copy, download or read the log as text.";
 
 type LogControl = "Copy" | "Download .log" | "Text view";
@@ -36,13 +36,13 @@ function dispositionName(header: string | null | undefined): string | undefined 
 }
 
 /**
- * The record's build log in a collapsed disclosure (DASH-UI-057): the page's one terminal (DASH-UI-071), attached to a region of
+ * The record's build log in a collapsed disclosure (DASH-UI-057): the page's one terminal (DASH-UI-072), attached to a region of
  * its own that scrolls sideways, and above it `Copy`, `Download .log` and the `Text view` toggle, each reading `GET /stack/log`
- * through the `api` module with the token the page holds, else the session cookie (DASH-UI-072 to 074). A 401 never opens the
- * Access dialog over this one: the control says to unlock and the terminal stays (DASH-UI-075). The text view is fetched when it
- * is turned on and once when the record stops running (DASH-UI-076), and follows its last line while scrolled to the bottom.
+ * through the `api` module with the token the page holds, else the session cookie (DASH-UI-073 to 075). A 401 never opens the
+ * Access dialog over this one: the control says to unlock and the terminal stays (DASH-UI-076). The text view is fetched when it
+ * is turned on and once when the record stops running (DASH-UI-077), and follows its last line while scrolled to the bottom.
  */
-// @spec DASH-UI-057, DASH-UI-072, DASH-UI-073, DASH-UI-074, DASH-UI-075, DASH-UI-076
+// @spec DASH-UI-057, DASH-UI-073, DASH-UI-074, DASH-UI-075, DASH-UI-076, DASH-UI-077
 function BuildLogPane({ p }: { p: StackProgress }) {
   const rt = useRuntime();
   const label = p.kind === "restart" ? "Output" : "Build log";
@@ -58,7 +58,7 @@ function BuildLogPane({ p }: { p: StackProgress }) {
 
   const fetchLog = useCallback(async (keepHeaders = false): Promise<LogFetch> => {
     const token = rt.access.getToken("control");
-    // The held token if any, else the session cookie; never the Access dialog, which would cover this one (DASH-UI-075).
+    // The held token if any, else the session cookie; never the Access dialog, which would cover this one (DASH-UI-076).
     const r = await rt.api.get<string>("/stack/log", { ...(token !== undefined ? { token } : {}), keepHeaders });
     if (r.ok) return { ok: true, text: typeof r.data === "string" ? r.data : "", headers: r.headers };
     return { ok: false, message: r.status === 401 ? LOG_LOCKED : `Failed: ${r.detail}` };
@@ -101,7 +101,7 @@ function BuildLogPane({ p }: { p: StackProgress }) {
     if (n !== latest.current) return;
     if (r.ok) { setText(r.text); setOutcome((o) => ({ ...o, "Text view": "" })); return; }
     setOutcome((o) => ({ ...o, "Text view": r.message }));
-    if (r.message === LOG_LOCKED) setTextOn(false); // the terminal stays shown (DASH-UI-075)
+    if (r.message === LOG_LOCKED) setTextOn(false); // the terminal stays shown (DASH-UI-076)
   }, [fetchLog, rt, unschedule]);
 
   const toggleText = (): void => {
@@ -113,7 +113,7 @@ function BuildLogPane({ p }: { p: StackProgress }) {
 
   // While the record runs, a growth of logLines with no fetch scheduled schedules one for 2 s after the previous fetch started
   // (at once when that has passed), covering later growth: a throttle with a trailing fetch. Once more when the record stops
-  // running, which replaces a scheduled fetch (DASH-UI-076).
+  // running, which replaces a scheduled fetch (DASH-UI-077).
   const wasRunning = useRef(p.running);
   const lastLines = useRef(p.logLines);
   useEffect(() => {

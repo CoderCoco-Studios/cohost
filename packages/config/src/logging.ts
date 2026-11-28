@@ -9,7 +9,7 @@ import { isatty } from "node:tty";
 import { join } from "node:path";
 import pino from "pino";
 import { LoggingSchema, type LoggingSettings } from "./schema.js";
-import { configDir, dataDir, loadDotEnv } from "./paths.js";
+import { configDir, dataDir } from "./paths.js";
 import { coerceEmptyNumbers } from "./pipeline.js";
 import { formatPretty } from "./log-pretty.js";
 import { LogFile } from "./log-file.js";
@@ -144,9 +144,8 @@ export type LoggingSource = () => unknown;
 export function setLoggingSource(fn: LoggingSource | undefined): void { source = fn; }
 
 /**
- * The process's one read of the `logging` section: `.env` first (it never overrides a set variable), then the section from the
- * registered logging source (`setLoggingSource`), else from the projection's `settings.json` in the config directory, that
- * section alone. A missing or unparsable file, or an invalid section, gives the defaults silently: `loadConfig` or the store
+ * The process's one read of the `logging` section: the section from the registered logging source (`setLoggingSource`), else
+ * from the projection's `settings.json` in the config directory, that section alone; no dotenv file is read. A missing or unparsable file, or an invalid section, gives the defaults silently: `loadConfig` or the store
  * reports the same fault.
  */
 // @spec CFG-LOG-002, CFG-LOG-003, CFG-LOG-004
@@ -154,7 +153,6 @@ export function loggingSettings(): LoggingSettings {
   if (settings) return settings;
   let section: unknown;
   try {
-    loadDotEnv();
     if (source) section = source();
     else {
       const raw = JSON.parse(readFileSync(join(configDir(), "settings.json"), "utf8")) as { sections?: Record<string, unknown> } | null;

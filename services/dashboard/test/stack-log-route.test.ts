@@ -34,7 +34,7 @@ async function boot() {
   return { svc, finish: (r: StackResult) => release(r), get, lanGet: () => get({ authorization: `Bearer ${TOKEN}` }, lan), origin: at(full) };
 }
 
-// @spec DASH-STACK-020
+// @spec DASH-STACK-021
 test("GET /stack/log answers 404 with no record, and the plain-text log as an attachment while the action runs and after it ends", async () => {
   const t = await boot();
   const none = await t.get();
@@ -57,7 +57,7 @@ test("GET /stack/log answers 404 with no record, and the plain-text log as an at
   assert.match(await ended.text(), /^step one\nstep two\nFINISHED \S+\n$/);
 });
 
-// @spec DASH-STACK-021
+// @spec DASH-STACK-022
 test("GET /stack/log passes only the control-token gate, and the LAN listener answers it 404", async () => {
   const t = await boot();
   assert.ok(t.svc.request("launch", restarter).ok);

@@ -27,7 +27,7 @@ Weighted criteria:
 
 - **Independent lifecycle** (major; owner direction): listening, speaking and the Discord connection restart, fail and deploy separately; a failure is contained to what depends on it.
 - **A path for non-Discord audio** (major; owner direction): the desktop-audio helper and any later source or output attach without a new transport per source.
-- **Setup burden** (moderate): what the owner creates and configures in Discord and `.env`.
+- **Setup burden** (moderate): what the owner creates and configures in Discord and in cohost's settings.
 - **What viewers see** (moderate): one co-host in the channel, the bot they know.
 - **Moving parts** (minor): processes, transports and failure modes added.
 

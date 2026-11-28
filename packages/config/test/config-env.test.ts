@@ -44,17 +44,21 @@ test("a placeholder is never substituted, a placeholder in a comment is not chec
 // ---- CFG-ENV-012: cohost source reads only the permitted environment variables
 
 const ALLOWED = new Set([
-  "COHOST_ISOLATION", "CONFIG_DIR", "COHOST_ENV_FILE", "COHOST_DATA_DIR", "COHOST_DOCKER_BIN", "COHOST_VERSION", "HEARTBEAT_INTERVAL_MS",
+  "COHOST_ISOLATION", "CONFIG_DIR", "COHOST_TEST_ENV", "COHOST_DATA_DIR", "COHOST_KEY_FILE", "COHOST_CREDENTIALS_FD", "COHOST_VERSION",
   "REDIS_URL", "DATABASE_URL", "OLLAMA_URL", "TTS_URL", "STT_URL", "VOICE_URL", "VOICE_PORT",
-  "CONTROL_TOKEN", "CONTROL_ADVANCED", "DASHBOARD_HOST", "PATH", "HOSTNAME", "WSLENV", "NO_COLOR",
-  "COHOST_KEY_FILE", "XDG_CONFIG_HOME", "COHOST_TEST_ENV", "EDITOR", "COHOST_CREDENTIALS_FD",
+  "CONTROL_TOKEN", "EDITOR", "PATH", "HOME", "HOSTNAME", "WSLENV", "NO_COLOR",
 ]);
 
 /**
- * Reads still tolerated (`<file>::<NAME>`); empty. The test fails on a read that is neither allowed nor listed here, and on a
- * listed read that no longer exists.
+ * Reads still tolerated (`<file>::<NAME>`): the dashboard's exposure switches and the Docker executable, which become the
+ * `--host`/`--advanced` flags (dashboard DASH-CTRL-012) and the `stack.docker_bin` setting (control-plane CTRL-STACK-012). The test
+ * fails on a read that is neither allowed nor listed here, and on a listed read that no longer exists.
  */
 const PENDING = new Set<string>([
+  "packages/control/src/config.ts::CONTROL_ADVANCED",
+  "packages/control/src/docker.ts::COHOST_DOCKER_BIN",
+  "services/dashboard/src/control.ts::DASHBOARD_HOST",
+  "services/dashboard/src/unlock-link.ts::DASHBOARD_HOST",
 ]);
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
@@ -109,6 +113,8 @@ test("CONTROL_TOKEN is read only by the dashboard and @cohost/control, by no ser
   assert.ok(token.length > 0, "the scan sees the CONTROL_TOKEN reads");
   assert.deepEqual(token.filter((f) => !f.startsWith("services/dashboard/") && !f.startsWith("packages/control/")), [], "CONTROL_TOKEN read outside the dashboard and @cohost/control");
   assert.deepEqual(found.filter((r) => r.endsWith("::CONTROL_ENABLED")), []);
+  assert.deepEqual(found.filter((r) => r.endsWith("::HEARTBEAT_INTERVAL_MS")), [], "the heartbeat interval is fixed (shared-runtime SHARED-LIFE-007)");
+  assert.deepEqual(found.filter((r) => /::(CONTROL_ADVANCED|DASHBOARD_HOST|COHOST_DOCKER_BIN)$/.test(r) && !PENDING.has(r)), []);
 });
 
 // @spec CFG-ENV-012

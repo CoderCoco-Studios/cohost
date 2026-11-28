@@ -619,8 +619,8 @@ existing tables (`MEM-STORE-002`). The `reembed` one-shot (`mise run reembed`,
 
 Config read: `brain.memory.{store, embedder, recall_k, min_similarity, regular_messages, notes.*}` (the isolation
 overrides `MEMORY_STORE`, `MEMORY_EMBEDDER` replace them by key path, config CFG-ISO-007),
-`cohost.name`, `cohost.streamer` (reflect), `llm.*` (Ollama client), `DATABASE_URL`,
-`HEARTBEAT_INTERVAL_MS` (heartbeat package).
+`cohost.name`, `cohost.streamer` (reflect), `llm.*` (Ollama client), and `DATABASE_URL` (internal wiring, config
+CFG-ENV-013); the heartbeat interval is the heartbeat package's fixed 5000 ms (shared-runtime SHARED-LIFE-007).
 
 The one-shots `consolidate`, `reembed` and `reflect` do not run on `runService`; each creates its logger first and loads the configuration inside a `try`, so a missing projection or an invalid section ends the one-shot with the loader's message in the readable terminal form and in its log file and status 1 (MEM-START-007), as `runService` does for the service (shared-runtime SHARED-BOOT-002).
 

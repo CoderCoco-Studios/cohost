@@ -369,6 +369,15 @@ dashboard:
   models:                      # the model store for browser-renderer .vrm files
     max_bytes: 104857600       # largest .vrm file accepted (100 MiB; 1 MiB to 1 GiB)
 
+# How the dashboard and cohostctl run Docker Compose. Read on this machine, by no service: the Docker program applies at the next
+# Docker command, the GPU and the images at the next command that creates or starts a container; a save restarts nothing.
+stack:
+  gpu: auto                    # auto uses the GPU overlay when Docker reports an NVIDIA runtime; on always; off never
+  images:
+    kokoro: ""                 # blank runs the Compose file's image; ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu126 is the CUDA 12.6 build for GTX 9xx/10xx cards and drivers older than R570
+    speaches: ""               # blank runs the Compose file's image; otherwise an image with a tag (not latest) or a sha256 digest
+  docker_bin: auto             # auto runs docker, else docker.exe (Docker Desktop's Windows program from WSL); docker or docker.exe picks one
+
 # The MCP servers the co-host may call and the tools it may use. No tool is enabled until tools.allow names it; a server
 # listed here is called only for an allowed tool. A server's token is kept in the settings store, never here.
 tools:

@@ -65,7 +65,7 @@ export interface SectionPresentation {
 export const SECTION_PATHS: readonly string[] = [
   "cohost", "llm", "brain.salience", "brain.working_memory_events", "brain.working_memory_own_lines", "brain.affect", "brain.memory", "brain.cortex",
   "brain.input_limits", "viewer_text",
-  "chat", "vision", "ears", "voice", "mouth", "avatar", "renderer", "connections", "dashboard", "network", "logging", "tools",
+  "chat", "vision", "ears", "voice", "mouth", "avatar", "renderer", "connections", "dashboard", "stack", "network", "logging", "tools",
 ];
 
 const sections: Record<string, SectionPresentation> = {
@@ -93,6 +93,8 @@ const sections: Record<string, SectionPresentation> = {
   "tools": { title: "Tools", group: "Brain", about: "Which MCP servers the co-host may call and which of their tools it may use, with the limits on how long a call runs, how many run at once and how a reply uses them." },
   // @spec CFG-PRES-021
   "logging": { title: "Logging", group: "System", about: "How much each program logs, how its lines look in the terminal and how large its log files under data/logs may grow. A change applies at each program's next start." },
+  // @spec CFG-PRES-022
+  "stack": { title: "Stack", group: "System", about: "Whether the containers use your NVIDIA GPU, which speech engine images run and which Docker program is called. The Docker program applies at the next Docker command, the GPU and images at the next command that creates or starts a container (Launch, Rebuild, a service's Start or Restart, cohostctl compose up, mise run infra:up); a save restarts nothing." },
   "network": { title: "Network", group: "System", about: "Which machines and address ranges count as your own network, so the co-host can tell what private data leaves it for a server outside your LAN." },
 };
 
@@ -439,6 +441,28 @@ const keys: Record<string, KeyPresentation> = {
   "connections.discord.guild_id": { help: "The id of your Discord server (its \"guild\"), copied with Developer Mode on and written in quotes; a plain number would lose digits.", label: "Server id" },
   "connections.discord.voice_channel_id": { help: "The id of the voice channel the bot joins, copied with Developer Mode on and written in quotes.", label: "Voice channel id" },
   "connections.discord.token": { help: "The token of the co-host's one Discord bot, used by the Discord connector, from the Discord developer portal; the bot must be invited with Connect and Speak permissions and the Server Members intent enabled. It is kept encrypted in the settings store and is never shown again once saved.", label: "Bot token" },
+
+  // ---- stack
+  "stack.gpu": {
+    help: "Whether the speech engines and Ollama run on your NVIDIA graphics card. Auto uses it when Docker reports an NVIDIA runtime; on always asks for it, which fails to start without one; off always runs on the processor.",
+    label: "GPU",
+    widget: { type: "options", options: [
+      { value: "auto", label: "Auto: use the GPU when Docker reports one" },
+      { value: "on", label: "On: always use the NVIDIA GPU" },
+      { value: "off", label: "Off: run on the processor only" },
+    ] },
+  },
+  "stack.images.kokoro": { help: "The Kokoro speech engine image the tts service runs, with a tag or digest other than latest; blank runs the image the Compose file names. On a card or driver the default CUDA 12.8 build does not run on, such as a GTX 9xx or 10xx card or a driver older than the R570 series, use ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu126.", label: "Kokoro image" },
+  "stack.images.speaches": { help: "The Speaches speech-to-text image the stt service runs, with a tag or digest other than latest; blank runs the image the Compose file names.", label: "Speaches image" },
+  "stack.docker_bin": {
+    help: "The Docker program cohost runs for every container command. Auto uses docker when it is on the PATH and docker.exe otherwise, which is Docker Desktop's Windows program seen from WSL.",
+    label: "Docker program",
+    widget: { type: "options", options: [
+      { value: "auto", label: "Auto: docker, else docker.exe" },
+      { value: "docker", label: "docker: the Linux or macOS program" },
+      { value: "docker.exe", label: "docker.exe: Docker Desktop's Windows program from WSL" },
+    ] },
+  },
 
   // ---- dashboard
   "dashboard.port": { help: "The port of the dashboard's full surface: the page you are using and its controls, including Launch and Stop. It applies at the dashboard's next start, and the page's address then changes to the new port." },

@@ -271,7 +271,7 @@ function smoke(env: Record<string, string> = {}) {
   ].join("\n"));
   chmodSync(join(bin, "docker"), 0o755);
   // The store task the script runs before its first `up` (DEPLOY-SECRET-011): recorded, with the store and key it is given.
-  writeFileSync(join(bin, "mise"), ["#!/bin/bash", `echo "mise $* data=\${COHOST_DATA_DIR:-} key=\${COHOST_KEY_FILE:-}" >> "${cmds}"`, "exit 0"].join("\n"));
+  writeFileSync(join(bin, "mise"), ["#!/bin/bash", `echo "mise $* data=\${COHOST_DATA_DIR:-} key=\${COHOST_KEY_FILE:-} test=\${COHOST_TEST_ENV:-}" >> "${cmds}"`, "exit 0"].join("\n"));
   chmodSync(join(bin, "mise"), 0o755);
   const r = spawnSync("bash", [join(work, "scripts", "compose-smoke.sh")], { cwd: work, encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH}`, HOME: process.env.HOME ?? "/", SMOKE_WAIT: "3", ...env } });
   const log = existsSync(cmds) ? readFileSync(cmds, "utf8").trim().split("\n") : [];
@@ -282,9 +282,9 @@ function smoke(env: Record<string, string> = {}) {
 test("compose-smoke.sh writes the projections from a temporary store before its first up, and delivers an empty message to each waiting service", () => {
   const { r, log } = smoke();
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const project = log.findIndex((l) => /^mise run config:project data=\/\S+ key=\/\S+master\.key$/.test(l));
+  const project = log.findIndex((l) => /^mise run config:project data=\/\S+ key=\/\S+master\.key test=1$/.test(l));
   const up = log.findIndex((l) => l.startsWith("compose up"));
-  assert.ok(project >= 0 && project < up, `config:project runs against a temporary store before the first up: ${log.join(" | ")}`);
+  assert.ok(project >= 0 && project < up, `config:project runs against a temporary store, in the test environment (COHOST_TEST_ENV=1, so the store and key named count), before the first up: ${log.join(" | ")}`);
   assert.ok(!/data=.*\/cohost-smoke-/.test(log[project]!), "the store is not the checkout's");
   const delivered = log.filter((l) => /^exec -i cid-\S+ sh -c umask 077 && cat > \/run\/cohost\/\.credentials\.json\.tmp && mv /.test(l)).map((l) => l.split(" ")[2]);
   assert.deepEqual(delivered, ["cid-salience", "cid-affect", "cid-avatar", "cid-tools"]);

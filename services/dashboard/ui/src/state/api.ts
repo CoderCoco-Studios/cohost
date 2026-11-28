@@ -25,7 +25,7 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Let the request outlive the page (the sink's unload report, DASH-UI-051). */
   keepalive?: boolean;
-  /** Return the response headers with a success (a download's `content-disposition`, DASH-UI-073). */
+  /** Return the response headers with a success (a download's `content-disposition`, DASH-UI-074). */
   keepHeaders?: boolean;
 }
 

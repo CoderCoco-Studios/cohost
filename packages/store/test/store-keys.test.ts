@@ -16,19 +16,21 @@ const rejection = async (p: Promise<unknown>): Promise<StoreError> => {
 };
 
 // @spec STORE-KEY-001
-test("the key file is COHOST_KEY_FILE, else $XDG_CONFIG_HOME/cohost/master.key, else ~/.config/cohost/master.key", () => {
-  assert.equal(keyFilePath({ COHOST_KEY_FILE: "/k/x.key", XDG_CONFIG_HOME: "/xdg" }), "/k/x.key");
-  assert.equal(keyFilePath({ COHOST_KEY_FILE: "", XDG_CONFIG_HOME: "/xdg" }), "/xdg/cohost/master.key");
-  assert.equal(keyFilePath({ XDG_CONFIG_HOME: "" }), join(homedir(), ".config", "cohost", "master.key"));
+test("the key file is ~/.config/cohost/master.key: XDG_CONFIG_HOME never moves it and COHOST_KEY_FILE counts only under COHOST_TEST_ENV", () => {
+  const home = join(homedir(), ".config", "cohost", "master.key");
+  assert.equal(keyFilePath({}), home);
+  assert.equal(keyFilePath({ XDG_CONFIG_HOME: "/xdg" }), home, "XDG_CONFIG_HOME does not move it");
+  assert.equal(keyFilePath({ COHOST_KEY_FILE: "/k/x.key", XDG_CONFIG_HOME: "/xdg" }), home, "outside the test environment COHOST_KEY_FILE has no effect");
+  assert.equal(keyFilePath({ COHOST_TEST_ENV: "", COHOST_KEY_FILE: "/k/x.key" }), home, "an empty marker is no marker");
+  assert.equal(keyFilePath({ COHOST_TEST_ENV: "1", COHOST_KEY_FILE: "/k/x.key", XDG_CONFIG_HOME: "/xdg" }), "/k/x.key");
+  assert.equal(keyFilePath({ COHOST_TEST_ENV: "1", COHOST_KEY_FILE: "k/x.key" }), join(process.cwd(), "k", "x.key"), "resolved to an absolute path");
 });
 
 // @spec STORE-KEY-001
-test("under the test environment the key file has no default: COHOST_TEST_ENV with no COHOST_KEY_FILE fails, naming both", () => {
+test("under the test environment the key file has no default: COHOST_TEST_ENV with no COHOST_KEY_FILE fails, naming COHOST_KEY_FILE and the refused path", () => {
   for (const env of [{ COHOST_TEST_ENV: "1" }, { COHOST_TEST_ENV: "1", COHOST_KEY_FILE: "", XDG_CONFIG_HOME: "/xdg" }]) {
-    assert.throws(() => keyFilePath(env), (e: Error) => /COHOST_KEY_FILE/.test(e.message) && /COHOST_TEST_ENV/.test(e.message) && e.message.includes("master.key"));
+    assert.throws(() => keyFilePath(env), (e: Error) => /COHOST_KEY_FILE/.test(e.message) && e.message.includes(join(homedir(), ".config", "cohost", "master.key")));
   }
-  assert.equal(keyFilePath({ COHOST_TEST_ENV: "1", COHOST_KEY_FILE: "/k/x.key" }), "/k/x.key");
-  assert.equal(keyFilePath({ COHOST_TEST_ENV: "", XDG_CONFIG_HOME: "/xdg" }), "/xdg/cohost/master.key", "an empty marker is no marker");
 });
 
 // @spec STORE-KEY-001

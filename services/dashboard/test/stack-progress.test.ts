@@ -133,7 +133,7 @@ test("each plain line the BuildTerminal yields is logged at info as `<kind> | <l
   assert.ok(!info.some((m) => m.includes("vertexes") || m.includes('"type"')), "no build event logged as JSON");
 });
 
-// @spec DASH-STACK-013, DASH-STACK-017, DASH-STACK-023
+// @spec DASH-STACK-013, DASH-STACK-017, DASH-STACK-024
 test("restart-all rows come from the phases and the per-unit outcomes, with a plain line for each, before FAILED", async () => {
   const { svc, f } = await started("restart");
   svc.hooks.onPhase("restart", "restarting voice");
@@ -150,7 +150,7 @@ test("restart-all rows come from the phases and the per-unit outcomes, with a pl
   assert.deepEqual(p.failure, { service: "chat", lines: ["boom"] });
 });
 
-// @spec DASH-STACK-017, DASH-STACK-023
+// @spec DASH-STACK-017, DASH-STACK-024
 test("a failed launch's failure is the parser's, else the last 10 lines of the build's own log, else the result's detail", async () => {
   {
     const { svc, f } = await started("launch");
@@ -175,7 +175,7 @@ test("a failed launch's failure is the parser's, else the last 10 lines of the b
   }
 });
 
-// @spec DASH-STACK-022, DASH-STACK-023
+// @spec DASH-STACK-023, DASH-STACK-024
 test("a launch's waiting phase and its result's detail are plain lines; the detail comes after the build and before FINISHED", async () => {
   const { svc, f } = await started("launch");
   svc.hooks.onOutput("launch", text("built"));
@@ -187,7 +187,7 @@ test("a launch's waiting phase and its result's detail are plain lines; the deta
   assert.match(lines.at(-1)!, /^FINISHED /);
 });
 
-// @spec DASH-STACK-019
+// @spec DASH-STACK-020
 test("the plain-text log keeps at most 2 MiB, drops the oldest lines behind a marker, and counts every line as logLines", async () => {
   const { svc, f } = await started("launch");
   const N = 3000;
@@ -206,7 +206,7 @@ test("the plain-text log keeps at most 2 MiB, drops the oldest lines behind a ma
   assert.equal(svc.progress()!.logLines, N + 1);
 });
 
-// @spec DASH-STACK-019
+// @spec DASH-STACK-020
 test("plain log: a line that alone passes the cap is cut to fit, keeping its start; the marker and each newline count", () => {
   const log = new PlainLog(40);
   log.add("a".repeat(10));
@@ -221,7 +221,7 @@ test("plain log: a line that alone passes the cap is cut to fit, keeping its sta
   assert.equal(first.text(), `${"é".repeat(4)}\n`);
 });
 
-// @spec DASH-STACK-018
+// @spec DASH-STACK-019
 test("the headless terminal is 120 by 20 with 5000 rows of scrollback, older rows dropped", async () => {
   const screen = createScreen();
   assert.deepEqual([screen.terminal.cols, screen.terminal.rows, screen.terminal.options.scrollback], [120, 20, 5000]);
@@ -232,7 +232,7 @@ test("the headless terminal is 120 by 20 with 5000 rows of scrollback, older row
   screen.dispose();
 });
 
-// @spec DASH-STACK-018
+// @spec DASH-STACK-019
 test("every 100 ms a non-empty frame goes to the headless terminal; the end writes the last frame at once and stops the frames", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { svc, f } = await started("launch");

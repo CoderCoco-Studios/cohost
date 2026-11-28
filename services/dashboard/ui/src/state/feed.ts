@@ -67,7 +67,7 @@ export interface Feed {
   stop(): void;
   /** Subscribes to every first-seen event (all types, not only the rendered ones); returns the unsubscribe function. */
   onEvent(listener: EventListener): () => void;
-  /** Subscribes to the `stack-log` messages, in arrival order (DASH-UI-071); returns the unsubscribe function. */
+  /** Subscribes to the `stack-log` messages, in arrival order (DASH-UI-072); returns the unsubscribe function. */
   onStackLog(listener: (msg: StackLog) => void): () => void;
 }
 

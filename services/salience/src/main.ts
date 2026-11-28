@@ -10,7 +10,7 @@ import { salienceHealth } from "./health.js";
 export type SalienceBus = Publisher & HealthPublisher & Pick<Bus, "subscribe" | "resetGroup" | "stop">;
 
 /** The process-level collaborators of the service, replaceable so a test runs it without Redis, signals or exit. */
-export type SalienceEnv = Pick<RunServiceOptions<SalienceBus>, "loadConfig" | "createBus" | "onShutdown" | "exit" | "log" | "stopTimeoutMs"> & {
+export type SalienceEnv = Pick<RunServiceOptions<SalienceBus>, "loadConfig" | "createBus" | "onShutdown" | "exit" | "log" | "stopTimeoutMs" | "heartbeatIntervalMs"> & {
   createScorer?: typeof createScorerFor;
 };
 

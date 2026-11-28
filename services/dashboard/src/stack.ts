@@ -45,7 +45,7 @@ export interface StackProgress {
   ok?: boolean;
   finishedAt?: number;
   rows: ProgressRow[];
-  /** Every plain line the record's `BuildTerminal` has yielded, dropped ones included (DASH-STACK-019). */
+  /** Every plain line the record's `BuildTerminal` has yielded, dropped ones included (DASH-STACK-020). */
   logLines: number;
   failure?: { service?: string; lines: string[] };
 }
@@ -61,7 +61,7 @@ export interface StackLogMessage {
   data: string;
 }
 
-/** The record's plain-text log as `GET /stack/log` answers it (DASH-STACK-020). */
+/** The record's plain-text log as `GET /stack/log` answers it (DASH-STACK-021). */
 export interface StackLogFile {
   name: string;
   text: string;
@@ -70,7 +70,7 @@ export interface StackLogFile {
 /** The kinds that keep a progress record. */
 const RECORDED: ReadonlySet<StackActionKind> = new Set(["launch", "rebuild", "restart"]);
 export const PROGRESS_MS = 250;
-/** How often the record's `BuildTerminal` is asked for a frame (DASH-STACK-018). */
+/** How often the record's `BuildTerminal` is asked for a frame (DASH-STACK-019). */
 export const FRAME_MS = 100;
 const FAILURE_LINES = 10;
 export const WAITING_LINE = "waiting for the containers to be ready";
@@ -79,7 +79,7 @@ interface ProgressState {
   kind: StackActionKind;
   startedAt: number;
   running: boolean;
-  /** Set once the end sequence (DASH-STACK-023) has begun: no more output is taken. */
+  /** Set once the end sequence (DASH-STACK-024) has begun: no more output is taken. */
   ending: boolean;
   ok?: boolean;
   finishedAt?: number;
@@ -357,15 +357,15 @@ export class StackService {
     r.screen.write("", () => call({ run: r.startedAt, seq, reset: true, data: r.screen.serialize() }));
   }
 
-  /** The record's plain-text log as a file, or null when there is no record (DASH-STACK-020). */
-  // @spec DASH-STACK-020
+  /** The record's plain-text log as a file, or null when there is no record (DASH-STACK-021). */
+  // @spec DASH-STACK-021
   logFile(): StackLogFile | null {
     const r = this.record;
     return r ? { name: `cohost-${r.kind}-${r.startedAt}.log`, text: r.log.text() } : null;
   }
 
-  /** A new record: its `BuildTerminal`, headless terminal and plain-text log, and the 100 ms frames (DASH-STACK-011, -018). */
-  // @spec DASH-STACK-011, DASH-STACK-012, DASH-STACK-018, DASH-STACK-019
+  /** A new record: its `BuildTerminal`, headless terminal and plain-text log, and the 100 ms frames (DASH-STACK-011, -019). */
+  // @spec DASH-STACK-011, DASH-STACK-012, DASH-STACK-019, DASH-STACK-020
   private newRecord(kind: StackActionKind, startedAt: number): ProgressState {
     const log = new PlainLog();
     const r: ProgressState = {
@@ -385,7 +385,7 @@ export class StackService {
   }
 
   /** Asks the record's `BuildTerminal` for a frame and writes a non-empty one; its delta goes out once written (DASH-FEED-015). */
-  // @spec DASH-STACK-018, DASH-FEED-015
+  // @spec DASH-STACK-019, DASH-FEED-015
   private writeFrame(r: ProgressState): Promise<void> {
     const data = r.terminal.frame(this.now());
     if (data === "") return Promise.resolve();
@@ -422,7 +422,7 @@ export class StackService {
     }
     if ((kind === "launch" || kind === "rebuild") && phase === "waiting") {
       this.waiting = true;
-      if (live) { // DASH-STACK-022
+      if (live) { // DASH-STACK-023
         live.terminal.line(WAITING_LINE);
         this.progressChanged();
       }
@@ -556,11 +556,11 @@ export class StackService {
   }
 
   /**
-   * The end of a record's action, in the order of DASH-STACK-023: restart-all's per-unit outcomes and their lines; the failure;
+   * The end of a record's action, in the order of DASH-STACK-024: restart-all's per-unit outcomes and their lines; the failure;
    * the result's detail line of a launch or rebuild; then the `BuildTerminal` stream ended and its last frame written at once,
    * resolving once that frame's delta has gone out (DASH-FEED-018), so the final `stack-progress` follows it.
    */
-  // @spec DASH-STACK-013, DASH-STACK-017, DASH-STACK-018, DASH-STACK-022, DASH-STACK-023, DASH-FEED-018
+  // @spec DASH-STACK-013, DASH-STACK-017, DASH-STACK-019, DASH-STACK-023, DASH-STACK-024, DASH-FEED-018
   private async endRecord(r: ProgressState, res: StackResult | RuntimeResult): Promise<void> {
     r.ending = true;
     if (r.frames) clearInterval(r.frames);

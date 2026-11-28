@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { handleUnlock, hasSession, pass, pathOf, unlockBase, unlockLine, unlockUrl, UnlockLinks, type Gate } from "./access.js";
 import { plainTerminal, processTerminal, type UnlockTerminal } from "./pinned-line.js";
 import {
-  ConfigSchema, PRESENTATION, canSetKey, dotEnvPath, findWorkspaceRoot, inputValue, loadDotEnv, resetPathOf, setLoggingSource, type Config, type ConfigIssue, type Logger,
+  ConfigSchema, PRESENTATION, canSetKey, findWorkspaceRoot, inputValue, resetPathOf, setLoggingSource, type Config, type ConfigIssue, type Logger,
 } from "@cohost/config";
 import {
   LifecycleLock, StackController, configRefusal, controlTokenRefusal, isLoopback, isLoopbackPeer, type LockResult, type StackResult,
@@ -558,8 +558,6 @@ export interface StartOptions {
   store?: StoreOptions;
   /** The workspace root projections are written under; the one found from the working directory by default. */
   root?: string;
-  /** The `.env` file checked for `CONTROL_TOKEN`; `dotEnvPath()` by default. */
-  envFile?: string;
   /** Recovery mode's options for tests (its UI directory, its signal handlers, its terminal). */
   recovery?: Pick<RecoveryOptions, "uiDir" | "signals" | "print" | "terminal" | "notice">;
   /** Set by `--open`: hands recovery mode's unlock link to the browser opener (DASH-UNL-014). */
@@ -570,7 +568,7 @@ export interface StartOptions {
 
 /**
  * The dashboard's start (DASH-HTTP-016): checks the store; opens it and registers its `logging` section as the logging source
- * before the first log line (STORE-PKG-003); refuses a `CONTROL_TOKEN` in `.env` or the environment and a store with no token
+ * before the first log line (STORE-PKG-003); refuses a `CONTROL_TOKEN` in its own environment and a store with no token
  * verifier, binding nothing (DASH-CTRL-002); while `checkStore()` finds problems, runs config recovery mode (DASH-RCV-001); then
  * applies the reflection outbox (STORE-OUT-002), takes the day's first backup (STORE-DB-008) and starts normal operation with
  * the assembled configuration in this process. A failure that is not the store's is left to the caller, which exits.
@@ -589,9 +587,8 @@ export async function startDashboard(o: StartOptions): Promise<void> {
   const log = o.makeLog();
   const fail = (message: string): void => { log.fatal(`the dashboard cannot start: ${message}`); store?.close(); exit(1); };
 
-  if (env === process.env) loadDotEnv();
-  const refusal = controlTokenRefusal(env, o.envFile ?? dotEnvPath());
-  if (refusal) { fail(`${refusal}; delete the line once the token is in your password manager`); return; }
+  const refusal = controlTokenRefusal(env);
+  if (refusal) { fail(`${refusal}; unset it once the token is in your password manager`); return; }
   const noVerifier = "the settings store holds no control token: run mise run config:token (or mise run config:token -- --stdin with your own) and keep the token in your password manager";
   if (store && !store.hasVerifier()) { fail(noVerifier); return; }
 

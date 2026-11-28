@@ -231,6 +231,7 @@ export async function bootUnit<B = Bus>(unit: string, opts: BootOptions<B>): Pro
     else Object.assign(process.env, { [name]: value });
   };
   setEnv("CONFIG_DIR", configDir);
+  setEnv("COHOST_TEST_ENV", "1"); // COHOST_DATA_DIR counts only in the test environment (config CFG-DIR-006)
   setEnv("COHOST_DATA_DIR", dataDir);
   setEnv(ISOLATION_ENV, encodeIsolation(entry.isolatedEnv));
   if (getsCredentials(unit)) {

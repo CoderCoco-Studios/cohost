@@ -76,6 +76,7 @@ export interface HeartbeatOptions {
   deps: Record<string, DepStatus> | (() => Record<string, DepStatus>);
   /** Standing note shown while no explicit `degraded(detail)` or dependency-down detail applies. */
   detail?: string;
+  /** The republish interval, ms, for tests only: floored when a positive finite number, else 5000 (SHARED-LIFE-007). */
   intervalMs?: number;
   log?: Logger;
   /** Monotonic millisecond clock for the publish-failure warning rate limit (default `performance.now`). */
@@ -112,9 +113,12 @@ const processStartedAt = Date.now();
 /** At most one failed-publish warning per heartbeat in this window. */
 const FAIL_WARN_EVERY_MS = 60_000;
 
-export function heartbeatIntervalMs(): number {
-  const n = Number(process.env.HEARTBEAT_INTERVAL_MS);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 5000;
+/** Every service's heartbeat interval, fixed (SHARED-LIFE-007); no environment variable sets it. */
+const HEARTBEAT_EVERY_MS = 5000;
+
+/** The `intervalMs` option floored when it is a positive finite number, otherwise the fixed interval (SHARED-LIFE-007). */
+function heartbeatInterval(option: number | undefined): number {
+  return option !== undefined && Number.isFinite(option) && option > 0 ? Math.floor(option) : HEARTBEAT_EVERY_MS;
 }
 
 /**
@@ -125,7 +129,7 @@ export function heartbeatIntervalMs(): number {
  */
 // @spec SHARED-LIFE-006, SHARED-LIFE-007, SHARED-LIFE-008, SHARED-LIFE-009, SHARED-LIFE-010, SHARED-LIFE-011, SHARED-LIFE-013, SHARED-LIFE-014
 export function startHeartbeat(bus: HealthPublisher, opts: HeartbeatOptions): Heartbeat {
-  const intervalMs = opts.intervalMs ?? heartbeatIntervalMs();
+  const intervalMs = heartbeatInterval(opts.intervalMs);
   const clock = opts.now ?? (() => performance.now());
   let base: "starting" | "ready" | "degraded" = "starting";
   let detail: string | undefined;

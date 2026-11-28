@@ -50,7 +50,7 @@ export interface StackControllerOptions {
   env?: NodeJS.ProcessEnv;
   manifest?: readonly ServiceDef[];
   onPhase?: (kind: StackActionKind, phase: string) => void;
-  /** Each line the `docker compose up` of a launch or rebuild prints, decoded into a build event (CTRL-STACK-020, CTRL-STACK-026). */
+  /** Each line the `docker compose up` of a launch or rebuild prints, decoded into a build event (CTRL-STACK-020, CTRL-STACK-039). */
   onOutput?: (kind: StackActionKind, event: BuildEvent) => void;
   /** PATH lookup used to find the docker binary (injectable for tests). */
   onPath?: (name: string, env: NodeJS.ProcessEnv) => boolean;
@@ -129,7 +129,7 @@ export type SplitLine = { line: string } | { dropped: number };
  * Splits one stream's chunks into lines on `\n`, one trailing `\r` removed, holding a partial line until its end arrives or
  * `end()` is called. A line longer than `LINE_MAX_CHARS` is dropped as it arrives, no more of it held, and stands as its length.
  */
-// @spec CTRL-STACK-025
+// @spec CTRL-STACK-038
 export class LineSplitter {
   private rest = "";
   /** The length of the line being dropped, when the held line has passed the limit. */
@@ -310,7 +310,7 @@ export class StackController {
   // @spec CTRL-STACK-002, CTRL-STACK-003, CTRL-STACK-004, CTRL-STACK-005, CTRL-STACK-018
   launch(): Promise<StackResult> { return this.bringUp("launch"); }
 
-  // @spec CTRL-RUNTIME-016, CTRL-RUNTIME-014, CTRL-RUNTIME-018, CTRL-STACK-020, CTRL-STACK-025
+  // @spec CTRL-RUNTIME-016, CTRL-RUNTIME-014, CTRL-RUNTIME-018, CTRL-STACK-020, CTRL-STACK-038
   private async bringUp(kind: "launch" | "rebuild"): Promise<StackResult> {
     this.phase(kind, "compose-build");
     const docker = resolveDockerBin(this.env, this.o.onPath);

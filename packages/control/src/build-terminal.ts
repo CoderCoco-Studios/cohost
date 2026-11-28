@@ -18,7 +18,7 @@ const HELD_MAX = 1_048_576;
 
 const ESC = "\u001b";
 const RESET = `${ESC}[0m`;
-/** The renderer's own colours: the basic sixteen, bold and reset only, never dim (CTRL-STACK-031). */
+/** The renderer's own colours: the basic sixteen, bold and reset only, never dim (CTRL-STACK-044). */
 const COLOUR = { red: "31", green: "32", yellow: "33", blue: "34", grey: "90", boldGreen: "1;32", boldRed: "1;31" } as const;
 
 const code = (s: string, i: number): number => s.charCodeAt(i);
@@ -106,7 +106,7 @@ const columnsOf = (c: number): number => (inTable(c, ZERO_WIDTH) ? 0 : inTable(c
 
 /**
  * A live-block line that fits `max` columns: tabs shown as one space, then cut by display width, a wide character two columns
- * and a combining mark none, walking whole code points so a surrogate pair is never split (CTRL-STACK-029).
+ * and a combining mark none, walking whole code points so a surrogate pair is never split (CTRL-STACK-042).
  */
 function fitColumns(line: string, max: number): string {
   let out = "";
@@ -132,7 +132,7 @@ export const plainOutputLine = (line: string): string => clean(afterLastCr(line)
 export const stripEscapes = (s: string): string => clean(s, false, Number.POSITIVE_INFINITY);
 
 /** `<s>.<d>s` below a minute, `<m>m<ss>s` from a minute up. */
-// @spec CTRL-STACK-037
+// @spec CTRL-STACK-050
 export function formatDuration(ms: number): string {
   const tenths = Math.round(Math.max(0, ms) / 100);
   if (tenths < 600) return `${Math.floor(tenths / 10)}.${tenths % 10}s`;
@@ -174,7 +174,7 @@ interface Step {
 export interface BuildTerminalOptions {
   /** When the stream started (epoch ms): the `FINISHED`/`FAILED` duration counts from it. */
   start: number;
-  /** Takes each scroll-area line as plain text, in the order appended (CTRL-STACK-039). */
+  /** Takes each scroll-area line as plain text, in the order appended (CTRL-STACK-052). */
   onPlain?: (line: string) => void;
 }
 
@@ -182,7 +182,7 @@ export interface BuildTerminalOptions {
  * Renders build events as a console build: `push` takes each event, `line` adds a line of the caller's, `frame(now)` returns
  * the bytes to write since the previous frame, and `finish(ok, now)` ends the stream. Pure: no clock and no I/O of its own.
  */
-// @spec CTRL-STACK-028, CTRL-STACK-029, CTRL-STACK-030, CTRL-STACK-031, CTRL-STACK-036, CTRL-STACK-038, CTRL-STACK-039
+// @spec CTRL-STACK-041, CTRL-STACK-042, CTRL-STACK-043, CTRL-STACK-044, CTRL-STACK-049, CTRL-STACK-051, CTRL-STACK-052
 export class BuildTerminal {
   private steps = new Map<string, Step>();
   /** For each digest, the step whose record with that digest arrived most recently: the one its output is shown under. */

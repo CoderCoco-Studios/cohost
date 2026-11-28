@@ -38,7 +38,7 @@ const openLog = (): HTMLDetailsElement => {
 const flush = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); });
 const LOCKED = "Unlock the dashboard to copy, download or read the log as text.";
 
-// @spec DASH-UI-071
+// @spec DASH-UI-072
 test("one terminal: a reset snapshot resets it and is written, then only the next delta of the same run, fed while the dialog is closed", async () => {
   const { app } = await boot();
   assert.equal(screen.queryByRole("dialog"), null);
@@ -57,7 +57,7 @@ test("one terminal: a reset snapshot resets it and is written, then only the nex
   assert.deepEqual(t.ops.filter((o) => o === "reset" || o.startsWith("write:")), ["reset", "write:SNAP", "write:a", "write:b", "reset", "write:SNAP2", "write:c"]);
 });
 
-// @spec DASH-UI-071
+// @spec DASH-UI-072
 test("the terminal is opened once on an element of its own, which the pane keeps across closing and reopening the dialog", async () => {
   const { app } = await boot({}, "#services");
   await screen.findByRole("heading", { level: 1, name: "Services" });
@@ -87,7 +87,7 @@ async function withLog(reply: Parameters<App["fetch"]["on"]>[1], over: Record<st
   return { ...b, details, term: FakeTerminal.instances[0]! };
 }
 
-// @spec DASH-UI-072
+// @spec DASH-UI-073
 test("Copy fetches GET /stack/log with the held token and writes its text to the clipboard, then says Copied", async () => {
   const copied: string[] = [];
   const { app, details } = await withLog({ text: "line 1\nline 2\n" });
@@ -100,7 +100,7 @@ test("Copy fetches GET /stack/log with the held token and writes its text to the
   await waitFor(() => assert.match(details.textContent ?? "", /Copied/));
 });
 
-// @spec DASH-UI-072
+// @spec DASH-UI-073
 test("Copy without a held token relies on the session cookie, and shows the failure's reason beside the button", async () => {
   const { app, details } = await withLog({ text: "x\n" });
   const user = userEvent.setup();
@@ -113,7 +113,7 @@ test("Copy without a held token relies on the session cookie, and shows the fail
   await waitFor(() => assert.match(details.textContent ?? "", /no build log/));
 });
 
-// @spec DASH-UI-073
+// @spec DASH-UI-074
 test("Download .log saves the answer under its content-disposition name through an object URL it revokes, else cohost-<kind>-<startedAt>.log", async () => {
   const made: Blob[] = [], revoked: string[] = [], saved: { href: string; download: string }[] = [];
   // The own descriptors to put back; an inherited one (undefined here) is restored by deleting the stub.
@@ -140,7 +140,7 @@ test("Download .log saves the answer under its content-disposition name through 
   }
 });
 
-// @spec DASH-UI-073
+// @spec DASH-UI-074
 test("Download .log with a content-disposition name that is not valid percent-encoding saves under that name as written", async () => {
   const revoked: string[] = [], saved: string[] = [];
   const orig = [[URL, "createObjectURL"], [URL, "revokeObjectURL"], [HTMLAnchorElement.prototype, "click"]].map(([o, k]) => [o, k, Object.getOwnPropertyDescriptor(o, k as string)] as const);
@@ -157,7 +157,7 @@ test("Download .log with a content-disposition name that is not valid percent-en
   }
 });
 
-// @spec DASH-UI-074
+// @spec DASH-UI-075
 test("Text view is a pressed toggle showing the plain log in a focusable preformatted region at its last line, in place of the terminal", async () => {
   const { details } = await withLog({ text: "one\ntwo\n" });
   const toggle = within(details).getByRole("button", { name: "Text view" });
@@ -180,7 +180,7 @@ test("Text view is a pressed toggle showing the plain log in a focusable preform
   } finally { delete (HTMLPreElement.prototype as { scrollHeight?: number }).scrollHeight; }
 });
 
-// @spec DASH-UI-075
+// @spec DASH-UI-076
 test("a 401 for Copy, Download .log or Text view shows the unlock message there, opens no dialog and leaves the terminal shown and unchanged", async () => {
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => {} } });
   const { app, details, term } = await withLog({ status: 401, text: "unauthorized" });
@@ -200,7 +200,7 @@ test("a 401 for Copy, Download .log or Text view shows the unlock message there,
   assert.deepEqual(term.ops, before, "the terminal is unchanged");
 });
 
-// @spec DASH-UI-076
+// @spec DASH-UI-077
 test("Text view fetches when pressed and once when the record stops running", async () => {
   const { app, details } = await withLog({ text: "one\n" });
   await userEvent.setup().click(within(details).getByRole("button", { name: "Text view" }));
@@ -214,7 +214,7 @@ test("Text view fetches when pressed and once when the record stops running", as
   assert.equal(app.fetch.callsTo("GET /stack/log").length, 2, "once");
 });
 
-// @spec DASH-UI-076
+// @spec DASH-UI-077
 test("while the record runs, a growth of logLines schedules one fetch 2 s after the previous fetch started, covering later growth; at once when that has passed", async () => {
   const { app, details } = await withLog({ text: "one\n" }, { logLines: 1 });
   const calls = () => app.fetch.callsTo("GET /stack/log").length;
@@ -244,7 +244,7 @@ test("while the record runs, a growth of logLines schedules one fetch 2 s after 
   assert.equal(calls(), 4, "no growth fetch after the record stopped");
 });
 
-// @spec DASH-UI-076
+// @spec DASH-UI-077
 test("an older Text view fetch answered after a newer one does not replace the newer text", async () => {
   let answerFirst: (a: { text: string }) => void = () => {};
   const { app, details } = await withLog(() => new Promise<{ text: string }>((r) => { answerFirst = r; }));

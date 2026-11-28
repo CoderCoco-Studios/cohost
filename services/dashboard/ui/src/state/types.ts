@@ -57,7 +57,7 @@ export interface StackProgress {
   ok?: boolean;
   finishedAt?: number;
   rows: ProgressRow[];
-  /** Every plain line the record's build log has produced, dropped ones included (DASH-STACK-019). */
+  /** Every plain line the record's build log has produced, dropped ones included (DASH-STACK-020). */
   logLines: number;
   failure?: { service?: string; lines: string[] };
 }

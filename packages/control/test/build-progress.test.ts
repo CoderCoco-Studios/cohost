@@ -33,7 +33,7 @@ const container = (name: string): BuildEvent => ({ type: "compose", id: `Contain
 
 // ---- decodeBuildLine ----
 
-// @spec CTRL-STACK-026
+// @spec CTRL-STACK-039
 test("decode: Compose's error object is a compose-error, whichever stream it came on", () => {
   for (const stream of ["stdout", "stderr"] as const) {
     assert.deepEqual(decodeBuildLine('{"error":true,"message":"failed to solve: x","id":"a","status":"b"}', stream), { type: "compose-error", message: "failed to solve: x" });
@@ -42,7 +42,7 @@ test("decode: Compose's error object is a compose-error, whichever stream it cam
   assert.deepEqual(decodeBuildLine('{"error":"yes","message":"m","id":"Image x","status":"Working"}', "stderr"), { type: "compose", id: "Image x", status: "Working", text: "" });
 });
 
-// @spec CTRL-STACK-026
+// @spec CTRL-STACK-039
 test("decode: a SolveStatus object is a solve event with every log's and warning's base64 text decoded as UTF-8", () => {
   const line = JSON.stringify({
     vertexes: [{ digest: "sha256:a", name: "[2/3] RUN x", started: T0 }],
@@ -63,14 +63,14 @@ test("decode: a SolveStatus object is a solve event with every log's and warning
   assert.equal(decodeBuildLine('{"warnings":[]}', "stdout")?.type, "solve");
 });
 
-// @spec CTRL-STACK-026
+// @spec CTRL-STACK-039
 test("decode: an object with string id and status is a compose event, text empty when it is not a string", () => {
   assert.deepEqual(decodeBuildLine('{"id":"Container cohost-redis-1","status":"Done","text":"Started"}', "stderr"), { type: "compose", id: "Container cohost-redis-1", status: "Done", text: "Started" });
   assert.deepEqual(decodeBuildLine('{"id":"Network n","status":"Working","text":3}', "stderr"), { type: "compose", id: "Network n", status: "Working", text: "" });
   assert.deepEqual(decodeBuildLine('{"id":1,"status":"Working"}', "stderr"), { type: "text", stream: "stderr", line: '{"id":1,"status":"Working"}' });
 });
 
-// @spec CTRL-STACK-026
+// @spec CTRL-STACK-039
 test("decode: anything else is a text line, trailing whitespace trimmed; an empty one is dropped; nothing throws", () => {
   assert.deepEqual(decodeBuildLine("#5 [voice 2/3] RUN make   \t", "stdout"), { type: "text", stream: "stdout", line: "#5 [voice 2/3] RUN make" });
   assert.deepEqual(decodeBuildLine('{"vertexes": [', "stderr"), { type: "text", stream: "stderr", line: '{"vertexes": [' });
@@ -84,7 +84,7 @@ test("decode: anything else is a text line, trailing whitespace trimmed; an empt
 
 // ---- BuildProgress: single-target runs ----
 
-// @spec CTRL-STACK-027
+// @spec CTRL-STACK-040
 test("single target: steps belong to the service of the image Compose reports Building, resolved against the known services", () => {
   const out = fixture("single-ok", "stdout");
   const err = fixture("single-ok", "stderr");
@@ -93,7 +93,7 @@ test("single target: steps belong to the service of the image Compose reports Bu
   assert.equal(p.failure(), undefined);
 });
 
-// @spec CTRL-STACK-027
+// @spec CTRL-STACK-040
 test("single target: steps that arrive before the Image event are attributed once it arrives; none while no image is named", () => {
   const out = fixture("single-ok", "stdout");
   const err = fixture("single-ok", "stderr");
@@ -103,13 +103,13 @@ test("single target: steps that arrive before the Image event are attributed onc
   assert.deepEqual(p.rows(), [{ service: "ok", state: "built", step: 3, of: 3, total: 3, done: 3, cached: 0, current: "RUN echo done" }]);
 });
 
-// @spec CTRL-STACK-027
+// @spec CTRL-STACK-040
 test("single target: an image of no known service is a row under its name without the tag", () => {
   const p = feed(new BuildProgress(["redis"]), [image("cohostfx-ok:latest", "Building"), ...fixture("single-ok", "stdout")]);
   assert.deepEqual(p.rows().map((r) => r.service), ["cohostfx-ok"]);
 });
 
-// @spec CTRL-STACK-027
+// @spec CTRL-STACK-040
 test("single target: the image name loses a docker.io/library/ prefix and its tag; the longest -<service> suffix wins; a later image keeps the attribution", () => {
   const p = new BuildProgress(["tts", "tts-pocket", "pocket"]);
   p.push(image("docker.io/library/cohost-tts-pocket:4.0.1", "Building"));
@@ -121,7 +121,7 @@ test("single target: the image name loses a docker.io/library/ prefix and its ta
 
 // ---- BuildProgress: multi-target runs ----
 
-// @spec CTRL-STACK-022, CTRL-STACK-032, CTRL-STACK-033
+// @spec CTRL-STACK-022, CTRL-STACK-045, CTRL-STACK-046
 test("multi target: one row per service in first-appearance order, step counts summed over stages, cached and done counted once", () => {
   const p = feed(new BuildProgress(["ok", "two"]), fixture("two-services", "stdout"));
   assert.deepEqual(p.rows(), [
@@ -131,7 +131,7 @@ test("multi target: one row per service in first-appearance order, step counts s
   ]);
 });
 
-// @spec CTRL-STACK-035
+// @spec CTRL-STACK-048
 test("multi target: Compose's Image Built event marks that service's row built", () => {
   const p = feed(new BuildProgress(["ok", "two"]), [...fixture("two-services", "stdout"), ...fixture("two-services", "stderr")]);
   assert.deepEqual(p.rows().map((r) => [r.service, r.state]), [["two", "built"], ["ok", "built"]]);
@@ -154,7 +154,7 @@ test("multi target: the first word in the brackets is the service; no brackets o
   assert.equal(p.failure()?.service, undefined);
 });
 
-// @spec CTRL-STACK-032
+// @spec CTRL-STACK-045
 test("numbered steps: the row shows the step whose first started record arrived most recently, not a step sent again", () => {
   const p = new BuildProgress([]);
   p.push(vtx("sha256:i", "[eyes internal] load build definition", { started: T0 }));
@@ -164,7 +164,7 @@ test("numbered steps: the row shows the step whose first started record arrived 
   assert.deepEqual([p.rows()[0]!.step, p.rows()[0]!.current, p.rows()[0]!.done], [3, "RUN make install", 1]);
 });
 
-// @spec CTRL-STACK-033, CTRL-STACK-034
+// @spec CTRL-STACK-046, CTRL-STACK-047
 test("numbered steps: all done and cached is cached; a new step returns the row to building; a failed row stays failed", () => {
   const p = new BuildProgress([]);
   p.push(vtx("sha256:i", "[chat internal] load", { started: T0 }));
@@ -184,7 +184,7 @@ test("numbered steps: all done and cached is cached; a new step returns the row 
 
 // ---- BuildProgress: failure ----
 
-// @spec CTRL-STACK-023, CTRL-STACK-034
+// @spec CTRL-STACK-023, CTRL-STACK-047
 test("failure: the failing step's service, its last output lines and the error, from captured output", () => {
   const out = fixture("single-fail", "stdout");
   const err = fixture("single-fail", "stderr");
@@ -320,7 +320,7 @@ test("standard output and standard error are split apart: a partial line of one 
   ]);
 });
 
-// @spec CTRL-STACK-025
+// @spec CTRL-STACK-038
 test("a line over LINE_MAX_CHARS is dropped as it arrives and stands as a text line naming its length", async () => {
   assert.equal(LINE_MAX_CHARS, 1_048_576);
   const big = LINE_MAX_CHARS + 10;

@@ -20,7 +20,7 @@ async function world() {
   s.setToken(TOKEN);
   s.close();
   const root = join(base, "ws");
-  return { root, source: storeSource(root, opts), envFile: join(base, "no.env") };
+  return { root, source: storeSource(root, opts) };
 }
 
 /**
@@ -46,32 +46,28 @@ const box = (id: string, service: string, startedAt: string, running = true): Co
   ({ id: id.padEnd(12, "0"), name: `cohost-${service}-1`, service, startedAt, running });
 
 // @spec STORE-TOK-005
-test("CONTROL_TOKEN in .env or the environment is refused, naming the line or the environment and never the value", () => {
-  const dir = mkdtempSync(join(tmpdir(), "cohost-env-"));
-  const env = join(dir, ".env");
-  writeFileSync(env, "DASHBOARD_HOST=127.0.0.1\n# CONTROL_TOKEN=commented\nCONTROL_TOKEN=\n");
-  assert.equal(controlTokenRefusal({}, env), undefined, "an empty or commented line is no token");
-  writeFileSync(env, `DASHBOARD_HOST=127.0.0.1\nCONTROL_TOKEN="${TOKEN}"\n`);
-  const r = controlTokenRefusal({}, env)!;
-  assert.match(r, /\.env defines CONTROL_TOKEN on line 2: remove that line/);
-  assert.match(r, /password manager/);
-  assert.match(r, /mise run config:token -- --stdin/);
-  assert.doesNotMatch(r, new RegExp(TOKEN));
-  const e = controlTokenRefusal({ CONTROL_TOKEN: ` ${TOKEN} ` }, join(dir, "none"))!;
-  assert.match(e, /the environment defines CONTROL_TOKEN/);
+test("CONTROL_TOKEN in the process environment is refused, naming the environment and never the value; no .env file is read", () => {
+  const e = controlTokenRefusal({ CONTROL_TOKEN: ` ${TOKEN} ` })!;
+  assert.match(e, /CONTROL_TOKEN is set in the environment/);
+  assert.match(e, /password manager/);
+  assert.match(e, /mise run config:token -- --stdin/);
   assert.doesNotMatch(e, new RegExp(TOKEN));
-  assert.equal(controlTokenRefusal({ CONTROL_TOKEN: "  " }, join(dir, "none")), undefined);
+  assert.equal(controlTokenRefusal({ CONTROL_TOKEN: "  " }), undefined, "a value empty after trimming is no token");
+  assert.equal(controlTokenRefusal({}), undefined);
+  assert.equal(controlTokenRefusal.length <= 1, true, "the refusal takes the environment alone: there is no .env to check");
 });
 
 // @spec STORE-PROJ-003, CTRL-RUNTIME-014, STORE-TOK-005
 test("before refuses a token before writing anything, and otherwise writes every unit's projection", async () => {
   const w = await world();
   const d = fakeDocker(() => []);
-  const refused = await new ComposeProvisioner({ root: w.root, docker: d.docker, env: { CONTROL_TOKEN: TOKEN }, envFile: w.envFile, source: w.source }).before();
+  const refused = await new ComposeProvisioner({ root: w.root, docker: d.docker, env: { CONTROL_TOKEN: TOKEN }, source: w.source }).before();
   assert.equal(refused.ok, false);
   assert.equal(existsSync(join(w.root, "data", "projections")), false, "nothing written");
   assert.equal(d.calls.length, 0, "no docker command");
-  const ok = await new ComposeProvisioner({ root: w.root, docker: d.docker, env: {}, envFile: w.envFile, source: w.source }).before();
+  mkdirSync(w.root, { recursive: true });
+  writeFileSync(join(w.root, ".env"), `CONTROL_TOKEN=${TOKEN}\n`); // read by nothing: only the process environment is checked
+  const ok = await new ComposeProvisioner({ root: w.root, docker: d.docker, env: {}, source: w.source }).before();
   assert.equal(ok.ok, true);
   const cortex = readFileSync(join(w.root, "data", "projections", "cortex", "settings.json"), "utf8");
   assert.doesNotMatch(cortex, /sk-llm-secret/);
@@ -84,7 +80,7 @@ test("a projection that cannot be written fails before, naming the reason", asyn
   const w = await world();
   const blocked = mkdtempSync(join(tmpdir(), "cohost-blocked-"));
   writeFileSync(join(blocked, "data"), "a file where the data directory belongs");
-  const r = await new ComposeProvisioner({ root: blocked, docker: fakeDocker(() => []).docker, env: {}, envFile: w.envFile, source: storeSource(blocked, { ...quiet, dataDir: join(w.root, "..", "data-store"), keyFile: join(w.root, "..", "key", "master.key") }) }).before();
+  const r = await new ComposeProvisioner({ root: blocked, docker: fakeDocker(() => []).docker, env: {}, source: storeSource(blocked, { ...quiet, dataDir: join(w.root, "..", "data-store"), keyFile: join(w.root, "..", "key", "master.key") }) }).before();
   assert.equal(r.ok, false);
   assert.match((r as { detail: string }).detail, /^the projections could not be written: /);
   w.source.close();
@@ -95,7 +91,7 @@ test("after delivers to every container the command started (new or a changed St
   const w = await world();
   let state = [box("a1", "cortex", "t1"), box("b1", "voice", "t1"), box("c1", "mouth", "t1")];
   const d = fakeDocker(() => state);
-  const p = new ComposeProvisioner({ root: w.root, docker: d.docker, env: {}, envFile: w.envFile, source: w.source });
+  const p = new ComposeProvisioner({ root: w.root, docker: d.docker, env: {}, source: w.source });
   const before = await p.before();
   assert.ok(before.ok);
   // cortex restarted, voice untouched, salience and tts-pocket new, mouth restarted (it gets no message).
@@ -128,7 +124,7 @@ test("after delivers the memory unit's message to a one-shot named by --name, an
   const w = await world();
   let state: ContainerStart[] = [];
   const d = fakeDocker(() => state, new Set(["d20000000000"]));
-  const p = new ComposeProvisioner({ root: w.root, docker: d.docker, env: {}, envFile: w.envFile, source: w.source });
+  const p = new ComposeProvisioner({ root: w.root, docker: d.docker, env: {}, source: w.source });
   const before = await p.before();
   assert.ok(before.ok);
   assert.deepEqual(await before.after({ name: "cohost-consolidate-x", unit: "memory" }), { ok: true });
@@ -151,7 +147,7 @@ test("redeliver: a waiting unit and a unit whose StartedAt differs from its reco
   const w = await world();
   const state = [box("a3", "cortex", "t1"), box("b3", "voice", "t5"), box("c3", "salience", "t1"), box("e3", "tts-pocket", "t1"), box("f3", "mouth", "t1")];
   const d = fakeDocker(() => state);
-  const p = new ComposeProvisioner({ root: w.root, docker: d.docker, env: {}, envFile: w.envFile, source: w.source });
+  const p = new ComposeProvisioner({ root: w.root, docker: d.docker, env: {}, source: w.source });
   // voice was delivered at t4 and restarted by Docker since; salience is ready with no record; cortex waits.
   const before = readDeliveries(w.root);
   assert.deepEqual(before, {});
@@ -172,7 +168,7 @@ test("after delivers to a container Docker restarted since its recorded delivery
   const w = await world();
   let state = [box("aaa", "cortex", "t1")];
   const d = fakeDocker(() => state);
-  const p = new ComposeProvisioner({ root: w.root, docker: d.docker, env: {}, envFile: w.envFile, source: w.source });
+  const p = new ComposeProvisioner({ root: w.root, docker: d.docker, env: {}, source: w.source });
   const first = await p.before();
   assert.ok(first.ok);
   state = [box("aaa", "cortex", "t2")];
@@ -199,7 +195,7 @@ test("before fails, delivering nothing, when the project's containers cannot be 
     if (args[0] === "compose" && args[1] === "ps") throw new Error("Cannot connect to the Docker daemon");
     return { stdout: "", stderr: "" };
   };
-  const r = await new ComposeProvisioner({ root: w.root, docker, env: {}, envFile: w.envFile, source: w.source }).before();
+  const r = await new ComposeProvisioner({ root: w.root, docker, env: {}, source: w.source }).before();
   assert.equal(r.ok, false);
   assert.match((r as { detail: string }).detail, /docker compose ps failed: Cannot connect to the Docker daemon/);
   w.source.close();

@@ -49,7 +49,7 @@ export interface SolveWarning {
   url?: string;
 }
 
-/** One decoded line of the `up` of a launch or rebuild (CTRL-STACK-026). */
+/** One decoded line of the `up` of a launch or rebuild (CTRL-STACK-039). */
 export type BuildEvent =
   | { type: "compose-error"; message: string }
   | { type: "solve"; vertexes: SolveVertex[]; statuses: SolveStatusEntry[]; logs: SolveLog[]; warnings: SolveWarning[] }
@@ -103,7 +103,7 @@ function solveEvent(o: Obj): BuildEvent {
  * Decodes one line of the `up` of a launch or rebuild, parsed as JSON whichever stream it came on; the first matching shape
  * wins, and anything else, a line that is not JSON included, is a text line. An empty text line is undefined. Never throws.
  */
-// @spec CTRL-STACK-026
+// @spec CTRL-STACK-039
 export function decodeBuildLine(line: string, stream: OutputStream): BuildEvent | undefined {
   let o: unknown;
   try { o = JSON.parse(line); } catch { o = undefined; }
@@ -193,7 +193,7 @@ function nameParts(name: string): { words: string[]; text: string } | undefined 
  * Compose acted on. Pure: it holds what the events said and nothing else; an event it does not recognise changes no row.
  * `services` are the Compose service names it may meet (the manifest's Compose names and the one-shots).
  */
-// @spec CTRL-STACK-022, CTRL-STACK-023, CTRL-STACK-024, CTRL-STACK-027, CTRL-STACK-032, CTRL-STACK-033, CTRL-STACK-034, CTRL-STACK-035
+// @spec CTRL-STACK-022, CTRL-STACK-023, CTRL-STACK-024, CTRL-STACK-040, CTRL-STACK-045, CTRL-STACK-046, CTRL-STACK-047, CTRL-STACK-048
 export class BuildProgress {
   private rowsBy = new Map<string, Row>();
   private steps = new Map<string, Step>();

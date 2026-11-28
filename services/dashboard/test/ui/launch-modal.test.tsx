@@ -292,7 +292,7 @@ test("a failure reopened from the stack card's link is a status, not an alert", 
   assert.match(failure.textContent ?? "", /voice failed to build/);
 });
 
-// @spec DASH-UI-057, DASH-UI-071
+// @spec DASH-UI-057, DASH-UI-072
 test("the build log is a collapsed disclosure labelled with logLines, holding the 120 by 20 read-only terminal in a region that scrolls sideways", async () => {
   const { app } = await boot("#live");
   raw(app, { type: "stack-log", run: 1, seq: 0, reset: true, data: "" });

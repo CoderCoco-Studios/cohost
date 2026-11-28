@@ -8,7 +8,7 @@ export interface TerminalTheme {
   brightBlue: string; brightMagenta: string; brightCyan: string; brightWhite: string;
 }
 
-/** What the page makes its build log terminal with (DASH-UI-071), a subset of xterm's `ITerminalOptions`. */
+/** What the page makes its build log terminal with (DASH-UI-072), a subset of xterm's `ITerminalOptions`. */
 export interface TerminalOptions {
   cols: number; rows: number; scrollback: number;
   disableStdin: boolean; cursorBlink: boolean; screenReaderMode: boolean;
@@ -56,16 +56,16 @@ export function readTerminalTheme(root: HTMLElement): TerminalTheme {
   return Object.fromEntries(Object.entries(TOKENS).map(([key, token]) => [key, cs.getPropertyValue(token).trim()])) as unknown as TerminalTheme;
 }
 
-/** The fixed geometry and the read-only settings of the build log terminal (DASH-UI-071). */
+/** The fixed geometry and the read-only settings of the build log terminal (DASH-UI-072). */
 export const TERMINAL_OPTIONS = { cols: 120, rows: 20, scrollback: 5000, disableStdin: true, cursorBlink: false, screenReaderMode: false } as const;
 
 /**
- * The page's one build log terminal (DASH-UI-071). It is made on the first `stack-log` or the first attach, with its theme read
+ * The page's one build log terminal (DASH-UI-072). It is made on the first `stack-log` or the first attach, with its theme read
  * from the tokens, and re-themed whenever `data-theme` changes on `<html>` or `prefers-color-scheme` changes (DASH-THEME-008).
  * A `reset` snapshot resets it and is written; a delta is written only when it is the next `seq` of the current run, so an
  * out-of-order delta is ignored and the next reconnect's snapshot repairs it.
  */
-// @spec DASH-UI-071, DASH-THEME-008
+// @spec DASH-UI-072, DASH-THEME-008
 export function createBuildLog(deps: BuildLogDeps): BuildLog {
   let term: BuildLogTerminal | undefined;
   let element: HTMLElement | undefined;

@@ -1,6 +1,5 @@
-import { readFileSync, existsSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { ISOLATION_ENV } from "./pipeline.js";
 
 /**
  * Walk up from `start` to the nearest dir containing pnpm-workspace.yaml.
@@ -21,38 +20,18 @@ export const configDir = (): string =>
   resolve(process.env.CONFIG_DIR ?? join(findWorkspaceRoot() ?? process.cwd(), "config"));
 
 /**
- * Where services keep generated files they must remember across restarts: `COHOST_DATA_DIR`, else `data` under the
- * workspace root (cwd when there is none). Each service writes only under `<dataDir()>/<service>/`.
+ * Where services keep generated files they must remember across restarts: `data` under the workspace root (cwd when there is
+ * none; `/app/data` in a container, whose workspace root is `/app`). Each service writes only under `<dataDir()>/<service>/`.
+ * The test environment (`COHOST_TEST_ENV` set and non-empty, deployment DEPLOY-TOOL-022) names its own with `COHOST_DATA_DIR`
+ * and has no default: resolving one there without it throws. Elsewhere `COHOST_DATA_DIR` has no effect, so the data directory
+ * is never an operator setting.
  */
 // @spec CFG-DIR-006, CFG-DIR-007
-export const dataDir = (): string =>
-  resolve(process.env.COHOST_DATA_DIR ?? join(findWorkspaceRoot() ?? process.cwd(), "data"));
-
-/**
- * Dev convenience: if a .env sits next to the config dir (repo root) and we're
- * not inside compose (which injects env itself), load it without overriding
- * anything already set. Handles `KEY=value`, `KEY="quoted value"`, comments.
- */
-// @spec CFG-ENV-010
-export const dotEnvPath = (): string =>
-  process.env.COHOST_ENV_FILE || join(findWorkspaceRoot() ?? dirname(configDir()), ".env");
-
-// @spec CFG-ENV-004, CFG-ENV-005, CFG-ENV-006, CFG-ISO-008
-export function loadDotEnv(file = dotEnvPath()): void {
-  if (!existsSync(file)) return;
-  for (const raw of readFileSync(file, "utf8").split("\n")) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
-    const eq = line.indexOf("=");
-    if (eq < 1) continue;
-    const key = line.slice(0, eq).trim();
-    const rest = line.slice(eq + 1);
-    let val = rest.trim();
-    const q = val[0];
-    const close = q === '"' || q === "'" ? val.indexOf(q, 1) : -1;
-    if (close > 0 && /^\s*(#.*)?$/.test(val.slice(close + 1))) val = val.slice(1, close); // quoted, optionally followed by a comment
-    else if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) val = val.slice(1, -1);
-    else val = rest.replace(/\s+#.*$/, "").trim(); // unquoted: whitespace then `#` starts a comment (Compose env_file)
-    if (key !== ISOLATION_ENV && process.env[key] === undefined) process.env[key] = val; // only the process itself can carry an override
-  }
+export function dataDir(): string {
+  const fixed = resolve(findWorkspaceRoot() ?? process.cwd(), "data");
+  if (!process.env.COHOST_TEST_ENV) return fixed;
+  const named = process.env.COHOST_DATA_DIR;
+  if (named) return resolve(named);
+  // A test that got here would read or write the checkout's data/, so it fails instead.
+  throw new Error(`COHOST_TEST_ENV is set but COHOST_DATA_DIR is not: refusing the default data directory ${fixed}; a test must point COHOST_DATA_DIR at a temporary directory`);
 }

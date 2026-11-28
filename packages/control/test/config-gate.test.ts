@@ -21,7 +21,9 @@ test("configRefusal is undefined for a usable store and otherwise names the coun
 test("configRefusal checks the settings store fresh by default", async () => {
   const saved = process.env.COHOST_DATA_DIR;
   const savedKey = process.env.COHOST_KEY_FILE;
+  const savedTest = process.env.COHOST_TEST_ENV;
   try {
+    process.env.COHOST_TEST_ENV = "1"; // COHOST_DATA_DIR and COHOST_KEY_FILE count only in the test environment
     process.env.COHOST_DATA_DIR = mkdtempSync(join(tmpdir(), "cohost-gate-"));
     // Never the owner's key file, even when this file runs outside scripts/test-env.sh.
     process.env.COHOST_KEY_FILE = join(process.env.COHOST_DATA_DIR, "master.key");
@@ -35,6 +37,7 @@ test("configRefusal checks the settings store fresh by default", async () => {
   } finally {
     if (saved === undefined) delete process.env.COHOST_DATA_DIR; else process.env.COHOST_DATA_DIR = saved;
     if (savedKey === undefined) delete process.env.COHOST_KEY_FILE; else process.env.COHOST_KEY_FILE = savedKey;
+    if (savedTest === undefined) delete process.env.COHOST_TEST_ENV; else process.env.COHOST_TEST_ENV = savedTest;
   }
 });
 
@@ -81,9 +84,11 @@ test("stop, stop-all, status and latency are not gated, and a usable store lets 
 // @spec CTRL-GATE-002
 test("a StackController is built and stops the stack without opening the settings store, while the store is damaged", async () => {
   const saved = process.env.COHOST_DATA_DIR;
+  const savedTest = process.env.COHOST_TEST_ENV;
   const damaged = mkdtempSync(join(tmpdir(), "cohost-gate-stop-"));
   mkdirSync(join(damaged, "store"));
   writeFileSync(join(damaged, "store", "cohost.db"), "not a database at all, just text that is long enough to be read as a header");
+  process.env.COHOST_TEST_ENV = "1"; // COHOST_DATA_DIR counts only in the test environment
   process.env.COHOST_DATA_DIR = damaged;
   try {
     assert.match((await configRefusal())!, /^the settings store cannot be used/, "the store really is damaged");
@@ -94,5 +99,6 @@ test("a StackController is built and stops the stack without opening the setting
     assert.deepEqual(calls, [{ file: "/opt/docker", args: ["compose", "stop"], cwd: "/ws", isolation: "", composeFile: "docker-compose.yml:docker-compose.gpu.yml" }]);
   } finally {
     if (saved === undefined) delete process.env.COHOST_DATA_DIR; else process.env.COHOST_DATA_DIR = saved;
+    if (savedTest === undefined) delete process.env.COHOST_TEST_ENV; else process.env.COHOST_TEST_ENV = savedTest;
   }
 });

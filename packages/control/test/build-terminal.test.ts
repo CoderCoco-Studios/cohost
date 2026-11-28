@@ -22,7 +22,7 @@ function term() {
   return { t, plain };
 }
 
-// @spec CTRL-STACK-037
+// @spec CTRL-STACK-050
 test("durations: <s>.<d>s below a minute, <m>m<ss>s from a minute up", () => {
   assert.equal(formatDuration(0), "0.0s");
   assert.equal(formatDuration(400), "0.4s");
@@ -33,7 +33,7 @@ test("durations: <s>.<d>s below a minute, <m>m<ss>s from a minute up", () => {
   assert.equal(formatDuration(3_725_000), "62m05s");
 });
 
-// @spec CTRL-STACK-028
+// @spec CTRL-STACK-041
 test("step output: numbered in first-arrival order, a header before a step's first line and again after another line, SGR kept and reset", () => {
   const { t, plain } = term();
   t.push(vtx("sha256:a", "[1/2] FROM busybox"));
@@ -48,7 +48,7 @@ test("step output: numbered in first-arrival order, a header before a step's fir
   assert.ok(bytes.includes(`${ESC}[90m#2 ${ESC}[0m${ESC}[32mok${ESC}[0m one${ESC}[0m\r\n`), JSON.stringify(bytes));
 });
 
-// @spec CTRL-STACK-028
+// @spec CTRL-STACK-041
 test("step output: split on \\n, only the text after the last \\r kept, every non-SGR escape and control character but tab removed", () => {
   const { t, plain } = term();
   t.push(vtx("sha256:a", "[1/1] RUN x"));
@@ -61,7 +61,7 @@ test("step output: split on \\n, only the text after the last \\r kept, every no
   assert.ok(!bytes.includes(`${ESC}[2J`) && !bytes.includes(`${ESC}[3A`) && !bytes.includes(`${ESC}]`) && !bytes.includes("\x07") && !bytes.includes("\x00"));
 });
 
-// @spec CTRL-STACK-028
+// @spec CTRL-STACK-041
 test("step output: a line is cut after 4096 visible characters, SGR not counted, never split, and any after the cut dropped", () => {
   const { t, plain } = term();
   t.push(vtx("sha256:a", "[1/1] RUN x"));
@@ -74,7 +74,7 @@ test("step output: a line is cut after 4096 visible characters, SGR not counted,
   assert.equal(plain[2], `#1 ${"c".repeat(4096)}`);
 });
 
-// @spec CTRL-STACK-028
+// @spec CTRL-STACK-041
 test("step output: text after a step's last \\n is held, written when a later \\n ends it, when the step completes, or at finish", () => {
   const { t, plain } = term();
   t.push(vtx("sha256:a", "[1/3] RUN a", { started: T(0) }));
@@ -96,7 +96,7 @@ test("step output: text after a step's last \\n is held, written when a later \\
   assert.ok(bytes.includes(`#3 ${ESC}[0mheld to finish${ESC}[0m\r\n`), JSON.stringify(bytes));
 });
 
-// @spec CTRL-STACK-036, CTRL-STACK-031
+// @spec CTRL-STACK-049, CTRL-STACK-044
 test("completion lines: => name duration in blue, => CACHED name in blue, => ERROR name duration in red with the error text; once per step", () => {
   const { t, plain } = term();
   t.push(vtx("sha256:a", "[1/3] FROM x", { started: T(0), completed: T(1500) }));
@@ -112,7 +112,7 @@ test("completion lines: => name duration in blue, => CACHED name in blue, => ERR
   assert.ok(bytes.includes(`${ESC}[31mexit code: 2${ESC}[0m\r\n`));
 });
 
-// @spec CTRL-STACK-036, CTRL-STACK-031
+// @spec CTRL-STACK-049, CTRL-STACK-044
 test("warnings, Compose events, compose-error messages and text lines go to the scroll area unnumbered", () => {
   const { t, plain } = term();
   t.push(solve({ warnings: [{ text: "FromAsCasing: 'as' and 'FROM' keywords' casing do not match" }] }));
@@ -140,7 +140,7 @@ test("warnings, Compose events, compose-error messages and text lines go to the 
   assert.equal(long.plain[0], "z".repeat(4096));
 });
 
-// @spec CTRL-STACK-029
+// @spec CTRL-STACK-042
 test("live block: running steps oldest first with their elapsed time, bar lines for statuses with a total, lines cut to 119 columns", () => {
   const { t } = term();
   t.push(vtx("sha256:late", "[2/3] RUN later " + "n".repeat(200), { started: T(5000) }));
@@ -161,7 +161,7 @@ test("live block: running steps oldest first with their elapsed time, bar lines 
   assert.ok(frame.endsWith(`${block[2]}\r\n`));
 });
 
-// @spec CTRL-STACK-029
+// @spec CTRL-STACK-042
 test("live block: lines cut to 119 display columns, tabs shown as one space, wide characters two columns, never a split pair", () => {
   const block = (name: string): string => {
     const { t } = term();
@@ -178,7 +178,7 @@ test("live block: lines cut to 119 display columns, tabs shown as one space, wid
   assert.equal(block("e\u0301".repeat(130)), "=> " + "e\u0301".repeat(116));
 });
 
-// @spec CTRL-STACK-029
+// @spec CTRL-STACK-042
 test("live block: at most 12 lines, bar lines included; the twelfth reads ... <n> more running", () => {
   const { t } = term();
   t.push(vtx("sha256:s0", "step 0", { started: T(0) }));
@@ -193,7 +193,7 @@ test("live block: at most 12 lines, bar lines included; the twelfth reads ... <n
   assert.equal(lines[11], "... 6 more running");
 });
 
-// @spec CTRL-STACK-038
+// @spec CTRL-STACK-051
 test("frames: move up over the previous block, erase down, new scroll lines, then the block; empty when nothing changed", () => {
   const { t } = term();
   assert.equal(t.frame(START), ""); // nothing yet
@@ -215,7 +215,7 @@ test("frames: move up over the previous block, erase down, new scroll lines, the
   assert.equal(f.match(new RegExp(`${ESC}\\[\\d+A`, "g")), null);
 });
 
-// @spec CTRL-STACK-030, CTRL-STACK-031
+// @spec CTRL-STACK-043, CTRL-STACK-044
 test("finish: erases the live block and appends FINISHED in bold green or FAILED in bold red with the time since the start", () => {
   const ok = term();
   ok.t.push(vtx("sha256:a", "[1/1] RUN a", { started: T(0) }));
@@ -230,7 +230,7 @@ test("finish: erases the live block and appends FINISHED in bold green or FAILED
   assert.deepEqual(bad.plain, ["FAILED 12.3s"]);
 });
 
-// @spec CTRL-STACK-031
+// @spec CTRL-STACK-044
 test("the renderer's own escape sequences use only SGR 0, 1, 30-37 and 90-97, never dim", () => {
   const { t } = term();
   t.push(vtx("sha256:a", "[1/2] FROM x", { started: T(0) }));
@@ -255,7 +255,7 @@ test("the renderer's own escape sequences use only SGR 0, 1, 30-37 and 90-97, ne
   assert.ok(!other.includes(ESC));
 });
 
-// @spec CTRL-STACK-039
+// @spec CTRL-STACK-052
 test("plain text: every scroll-area line is yielded without escape sequences, in the order appended; line(text) is a text line", () => {
   const { t, plain } = term();
   t.push(vtx("sha256:a", "[voice 2/8] COPY . .", { started: T(0) }));
@@ -273,7 +273,7 @@ test("plain text: every scroll-area line is yielded without escape sequences, in
   assert.ok(t.frame(START + 252_000).includes(`waiting for ${ESC}[31mreadiness${ESC}[0m${ESC}[0m\r\n`));
 });
 
-// @spec CTRL-STACK-028
+// @spec CTRL-STACK-041
 test("step output: a partial line is held until its end arrives, and written when the step completes", () => {
   const { t, plain } = term();
   t.push(vtx("sha256:a", "[1/1] RUN x", { started: T(0) }));

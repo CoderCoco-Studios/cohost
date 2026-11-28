@@ -209,7 +209,7 @@ export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
         return;
       }
       // The LAN listener never reaches this route (DASH-HOST-002): build output can name host paths and settings.
-      // @spec DASH-STACK-020, DASH-STACK-021
+      // @spec DASH-STACK-021, DASH-STACK-022
       if (req.method === "GET" && url.pathname === "/stack/log") {
         if (!(await pass(gate, req, res, "json"))) return;
         const file = d.stack.logFile();

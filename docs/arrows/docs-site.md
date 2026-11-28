@@ -6,7 +6,7 @@ The published documentation site: a VitePress site under `docs/` with a plain-la
 
 **#372 settings store (built, step 4):** 156 specs: 155 `[x]`, 1 `[ ]`, 0 `[D]`; every operator and developer page describes the settings store ([settings-store.md](settings-store.md)), the new Operate page `guide/operate/settings.md` covers the recovery key, backups, export and import, recovery mode and the one-time import of older settings files, and DOCS-README-003 and DOCS-EX-004 are built. The status paragraphs below describe the code before that design.
 
-**MAPPED** — 156 specs: 155 implemented, 0 deferred, 1 gap (DOCS-THEME-017, the favicon). DOCS-BUILD-001, -002, -006, DOCS-README-003, DOCS-FACT-001, DOCS-GUIDE-005 and -026 follow the `mise run docs:*` tasks of deployment #344 and are implemented. The README quick start (DOCS-README-003) and the ports the Environment page names (DOCS-FACT-004) follow the config-owned settings and are implemented and tested. The pages, loaders, sidebar data, config, docs check and theme (DOCS-THEME-001 to DOCS-THEME-056) exist and are tested; DOCS-THEME-049 was reviewed by eye on 2026-11-15 (Verification log); DOCS-THEME-017 stays open until the favicon's drawing is checked in a browser. DOCS-LIVE-001 to 013 (the live health table on the Service health page) are implemented and tested, and the dashboard-served site and table were observed in a browser on 2026-11-15 (Verification log). The extension guides (LLD § Extension guides) are built and tested: the docs check's Extend rules and `docs-guides.test.ts` (DOCS-GUIDE-001 to 026), the examples READMEs (DOCS-EX-002, DOCS-EX-005), the twelve Extend pages and the reworded DOCS-PAGE-006. The example specs in the owning segments are implemented too; the Rust bus example's round trip (BUS-NAT-EX-002 to 005) ran in CI against Redis. The Dashboard tour (`guide/operate/dashboard.md`) and the HTTP routes page (`advanced/reference/http.md`) describe the React dashboard (dashboard DASH-DOCS-013 to 016), and the operator guides name its screens and controls. A separate audit has not been run.
+**MAPPED** — 156 specs: 153 implemented, 0 deferred, 3 gaps (DOCS-THEME-017, the favicon; DOCS-FACT-003 and DOCS-README-003, #393: the Environment and ports page and the README quick start describe a cohost with no `.env`). DOCS-BUILD-001, -002, -006, DOCS-FACT-001, DOCS-GUIDE-005 and -026 follow the `mise run docs:*` tasks of deployment #344 and are implemented. The ports the Environment page names (DOCS-FACT-004) follow the config-owned settings and are implemented and tested. The pages, loaders, sidebar data, config, docs check and theme (DOCS-THEME-001 to DOCS-THEME-056) exist and are tested; DOCS-THEME-049 was reviewed by eye on 2026-11-15 (Verification log); DOCS-THEME-017 stays open until the favicon's drawing is checked in a browser. DOCS-LIVE-001 to 013 (the live health table on the Service health page) are implemented and tested, and the dashboard-served site and table were observed in a browser on 2026-11-15 (Verification log). The extension guides (LLD § Extension guides) are built and tested: the docs check's Extend rules and `docs-guides.test.ts` (DOCS-GUIDE-001 to 026), the examples READMEs (DOCS-EX-002, DOCS-EX-005), the twelve Extend pages and the reworded DOCS-PAGE-006. The example specs in the owning segments are implemented too; the Rust bus example's round trip (BUS-NAT-EX-002 to 005) ran in CI against Redis. The Dashboard tour (`guide/operate/dashboard.md`) and the HTTP routes page (`advanced/reference/http.md`) describe the React dashboard (dashboard DASH-DOCS-013 to 016), and the operator guides name its screens and controls. A separate audit has not been run.
 
 ## Orientation
 
@@ -22,7 +22,7 @@ The published documentation site: a VitePress site under `docs/` with a plain-la
 - docs/intent/docs-site/docs-site-design.md
 
 ### EARS
-- docs/intent/docs-site/docs-site-specs.md (156 specs, prefix `DOCS`: 155 `[x]`, 1 `[ ]`, 0 `[D]`)
+- docs/intent/docs-site/docs-site-specs.md (156 specs, prefix `DOCS`: 153 `[x]`, 3 `[ ]`, 0 `[D]`)
 
 ### Tests
 - packages/config/test/docs-check.test.ts (the docs check, sidebar, loaders and README/examples shape)
@@ -42,7 +42,7 @@ Cited with `<!-- impl: -->` (unannotated): the `docs:*` scripts in `package.json
 1. Hand-written pages under `docs/` in four tracks (`start`, `simple`, `advanced`, `project`), one sidebar.
 2. Glossary with machine-checked links from every page that uses a term.
 3. Architecture excerpts: dynamic routes over the HLD, each leaf LLD's Context and Design Philosophy, and the current decision documents.
-4. `scripts/docs-check.mjs`: frontmatter, sidebar, glossary, facts against `package.json`, `.env.example`, `config.example.yaml` and the bus event registry, GitHub links, narration phrases, README and examples shape; a built-site pass for the publishing boundary and anchors.
+4. `scripts/docs-check.mjs`: frontmatter, sidebar, glossary, facts against `package.json`, the environment variables config CFG-ENV-012 lists, `config.example.yaml` and the bus event registry, GitHub links, narration phrases, README and examples shape; a built-site pass for the publishing boundary and anchors.
 5. Theme (`docs/.vitepress/theme/`): extends VitePress's default theme with a token palette, the cohost mark, track badges, aside and callout styling, the home flow and the 404 page; Mermaid fences rendered to SVG at build time; theme checks for contrast, network origins, motion, focus, print and narrow screens, plus a manual review on the Verification log.
 6. Live health: `LiveHealth.vue` over `live-health.mjs`, on the Service health page; reads the dashboard's `GET /services` when the dashboard serves the site and shows a note anywhere else.
 7. Extension guides: twelve Extend pages, examples under `examples/` shown by VitePress code imports, and the Extend page checks (snippet imports, fence languages, command words, paths, config fragments, tested examples, the Tested examples table, the connector constants).
@@ -57,15 +57,15 @@ Cited with `<!-- impl: -->` (unannotated): the `docs:*` scripts in `package.json
 | Page authoring | DOCS-PAGE-001 to DOCS-PAGE-007 | 7 | 7 | 0 | 0 |
 | Glossary | DOCS-GLOSS-001 to DOCS-GLOSS-004 | 4 | 4 | 0 | 0 |
 | Links | DOCS-LINK-001 to DOCS-LINK-003 | 3 | 3 | 0 | 0 |
-| Facts | DOCS-FACT-001 to DOCS-FACT-006 | 6 | 6 | 0 | 0 |
+| Facts | DOCS-FACT-001 to DOCS-FACT-006 | 6 | 5 | 0 | 1 |
 | Architecture excerpts | DOCS-ARCH-001 to DOCS-ARCH-010 | 10 | 10 | 0 | 0 |
-| README | DOCS-README-001 to DOCS-README-004 | 4 | 4 | 0 | 0 |
+| README | DOCS-README-001 to DOCS-README-004 | 4 | 3 | 0 | 1 |
 | Examples | DOCS-EX-001 to DOCS-EX-005 | 5 | 5 | 0 | 0 |
 | Theme and personality | DOCS-THEME-001 to DOCS-THEME-056 | 56 | 55 | 0 | 1 |
 | Served by the dashboard | DOCS-LIVE-001 to DOCS-LIVE-013 | 13 | 13 | 0 | 0 |
 | Extension guides | DOCS-GUIDE-001 to DOCS-GUIDE-026 | 26 | 26 | 0 | 0 |
 
-**Summary:** 155 of 156 specs implemented; the gap is DOCS-THEME-017 (the favicon's drawing, checked by eye).
+**Summary:** 153 of 156 specs implemented; the gaps are DOCS-THEME-017 (the favicon's drawing, checked by eye) and DOCS-FACT-003 and DOCS-README-003 (#393).
 
 ## Work Required
 

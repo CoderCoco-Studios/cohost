@@ -1,7 +1,7 @@
 import { execFile as nodeExecFile, spawn } from "node:child_process";
-import { ISOLATION_ENV, encodeIsolation, findWorkspaceRoot } from "@cohost/config";
+import { findWorkspaceRoot } from "@cohost/config";
 import { findService, SERVICE_MANIFEST, type ServiceDef } from "./manifest.js";
-import { resolveDockerBin, dockerEnv } from "./docker.js";
+import { ComposeBuilder, type ComposeCommand, type GpuState, type StackSettings } from "./compose.js";
 import { ensureLogsDir, stderrWarn } from "./logs-dir.js";
 import { ComposeProvisioner, storeSource, type DockerRun, type Provisioner } from "./provision.js";
 
@@ -149,6 +149,10 @@ export interface ComposeRuntimeOptions {
   warn?: (msg: string) => void;
   /** What runs around a command that may start a container: the projections and the delivery; the settings store's by default. */
   provision?: Provisioner;
+  /** The observe-scope read of the `stack` section (CTRL-STACK-035); the settings store's by default. */
+  observeRead?: () => Promise<StackSettings | undefined>;
+  /** The GPU detection state (CTRL-STACK-033); the process's by default. */
+  gpu?: GpuState;
 }
 
 /** The detail of a failed exec: trimmed stderr, else the error message, cut to 500 characters. */
@@ -157,61 +161,71 @@ export function execDetail(err: unknown): string {
   return (e.stderr?.trim() || e.message || String(err)).slice(0, 500);
 }
 
-/** `docker compose up -d|stop|restart <composeName>` through the docker CLI. */
+/** The Compose argv builder of a runtime or stack controller built from these options (CTRL-STACK-031). */
+export function builderOf(o: { exec?: ExecFile; cwd?: string; env?: NodeJS.ProcessEnv; onPath?: (name: string, env: NodeJS.ProcessEnv) => boolean; observeRead?: () => Promise<StackSettings | undefined>; gpu?: GpuState }): ComposeBuilder {
+  return new ComposeBuilder({
+    exec: o.exec ?? defaultExec, cwd: o.cwd ?? findWorkspaceRoot() ?? process.cwd(), env: o.env ?? process.env,
+    ...(o.onPath ? { onPath: o.onPath } : {}), ...(o.observeRead ? { observeRead: o.observeRead } : {}), ...(o.gpu ? { gpu: o.gpu } : {}),
+  });
+}
+
+/**
+ * `docker compose up -d|stop|restart <composeName>` through the docker CLI, each built by the Compose argv builder: `up` and a
+ * recreate as start-scope commands, `stop` and a native `restart` as observe-scope commands (CTRL-STACK-032).
+ */
 // @spec CTRL-RUNTIME-001
 export class ComposeRuntime implements Runtime {
   readonly name = "compose" as const;
   private exec: ExecFile;
   private manifest: readonly ServiceDef[];
   private provisioner: Provisioner | undefined;
+  /** The Compose argv builder every command of this runtime goes through. */
+  readonly builder: ComposeBuilder;
   constructor(private o: ComposeRuntimeOptions = {}) {
     this.exec = o.exec ?? defaultExec;
     this.manifest = o.manifest ?? SERVICE_MANIFEST;
     this.provisioner = o.provision;
+    this.builder = builderOf({ ...o, cwd: this.root });
   }
 
   /** The workspace root: Compose's working directory, where `data/` is. */
   private get root(): string { return this.o.cwd ?? findWorkspaceRoot() ?? process.cwd(); }
 
-  /** The provisioner, built at first use over the settings store and this runtime's docker binary. */
-  private provision(bin: string, base: NodeJS.ProcessEnv): Provisioner {
-    this.provisioner ??= defaultProvisioner(this.exec, bin, base, this.root, this.manifest);
+  /** The provisioner, built at first use over the settings store and this runtime's builder. */
+  private provision(): Provisioner {
+    this.provisioner ??= defaultProvisioner(this.exec, this.builder, this.o.env ?? process.env, this.root, this.manifest);
     return this.provisioner;
   }
 
-  /**
-   * The environment of a `docker compose` process: `COHOST_ISOLATION` is the JSON of `preset` (names and values of
-   * `ISOLATION_OVERRIDES`), or the empty string when there is none, replacing any value this process inherited.
-   */
-  // @spec CTRL-RUNTIME-009, CTRL-RUNTIME-012, CTRL-RUNTIME-013
-  private composeEnv(bin: string, base: NodeJS.ProcessEnv, preset?: Readonly<Record<string, string>>): NodeJS.ProcessEnv {
-    return dockerEnv(bin, base, { [ISOLATION_ENV]: preset ? encodeIsolation(preset) : "" });
-  }
-
-  // @spec CTRL-RUNTIME-014, CTRL-RUNTIME-016, CTRL-RUNTIME-003, CTRL-RUNTIME-004, CTRL-RUNTIME-009, CTRL-RUNTIME-013, CTRL-STACK-012
-  private async run(id: string, verb: string[], preset?: Readonly<Record<string, string>>): Promise<RuntimeResult> {
-    const def = findService(id, this.manifest);
-    if (!def) return unknown(id);
-    const base = this.o.env ?? process.env;
-    const docker = resolveDockerBin(base, this.o.onPath);
-    if (!docker.ok) return { ok: false, detail: docker.detail };
-    // A command that creates, starts or restarts a container projects first and delivers after; stop only stops (CTRL-RUNTIME-014).
-    if (verb[0] === "stop") {
-      try {
-        await this.exec(docker.bin, ["compose", ...verb, def.composeName], { env: this.composeEnv(docker.bin, base, preset), cwd: this.o.cwd });
-        return { ok: true };
-      } catch (err) {
-        return { ok: false, detail: execDetail(err) };
-      }
-    }
-    const before = await this.provision(docker.bin, base).before();
-    if (!before.ok) return { ok: false, detail: before.detail };
-    ensureLogsDir(this.root, this.o.warn ?? stderrWarn); // CTRL-RUNTIME-016
+  /** Runs a built command, or returns why it could not be built. */
+  private async runBuilt(cmd: ComposeCommand, timeoutMs?: number): Promise<RuntimeResult> {
+    if (!cmd.ok) return { ok: false, detail: cmd.detail };
     try {
-      await this.exec(docker.bin, ["compose", ...verb, def.composeName], { env: this.composeEnv(docker.bin, base, preset), cwd: this.o.cwd });
+      await this.exec(cmd.bin, cmd.args, { env: cmd.env, cwd: this.root, ...(timeoutMs !== undefined ? { timeoutMs } : {}) });
+      return { ok: true };
     } catch (err) {
       return { ok: false, detail: execDetail(err) };
     }
+  }
+
+  // @spec CTRL-RUNTIME-014, CTRL-RUNTIME-016, CTRL-RUNTIME-003, CTRL-RUNTIME-004, CTRL-RUNTIME-009, CTRL-RUNTIME-013, CTRL-STACK-012, CTRL-STACK-032, CTRL-STACK-037
+  private async run(id: string, verb: string[], preset?: Readonly<Record<string, string>>): Promise<RuntimeResult> {
+    const def = findService(id, this.manifest);
+    if (!def) return unknown(id);
+    // CTRL-STACK-037: a leftover .env stops the action before anything, with the refusal's own words.
+    const refusal = this.builder.dotEnvRefusal();
+    if (refusal) return { ok: false, detail: refusal };
+    // `stop` only stops: observe scope, no projection and no delivery (CTRL-RUNTIME-014).
+    if (verb[0] === "stop") return this.runBuilt(await this.builder.observe([...verb, def.composeName]));
+    const before = await this.provision().before();
+    if (!before.ok) return { ok: false, detail: before.detail };
+    ensureLogsDir(this.root, this.o.warn ?? stderrWarn); // CTRL-RUNTIME-016
+    // A native `restart` is an observe-scope command (CTRL-STACK-032); `up` and a recreate are start-scope commands.
+    const args = [...verb, def.composeName];
+    const cmd = verb[0] === "restart" ? await this.builder.observe(args)
+      : await this.builder.start(before.plan, args, { named: def.composeName, ...(preset ? { isolation: preset } : {}) });
+    const r = await this.runBuilt(cmd);
+    if (!r.ok) return r;
     return before.after(); // CTRL-RUNTIME-018
   }
 
@@ -235,27 +249,29 @@ export class ComposeRuntime implements Runtime {
   // @spec CTRL-RUNTIME-011
   reembed(): Promise<RuntimeResult> { return this.oneShot("reembed"); }
 
-  // @spec CTRL-RUNTIME-010, CTRL-RUNTIME-011, CTRL-RUNTIME-018
+  // @spec CTRL-RUNTIME-010, CTRL-RUNTIME-011, CTRL-RUNTIME-018, CTRL-STACK-032
   private async oneShot(job: "consolidate" | "reembed"): Promise<RuntimeResult> {
-    const base = this.o.env ?? process.env;
-    const docker = resolveDockerBin(base, this.o.onPath);
-    if (!docker.ok) return { ok: false, detail: docker.detail };
-    const before = await this.provision(docker.bin, base).before();
+    const refusal = this.builder.dotEnvRefusal(); // CTRL-STACK-037
+    if (refusal) return { ok: false, detail: refusal };
+    const before = await this.provision().before();
     if (!before.ok) return { ok: false, detail: before.detail };
     ensureLogsDir(this.root, this.o.warn ?? stderrWarn); // CTRL-RUNTIME-016
-    const env = this.composeEnv(docker.bin, base);
     const name = oneShotName(job);
+    const cmd = await this.builder.start(before.plan, ["run", "-d", "--rm", "--name", name, job], { named: job });
+    if (!cmd.ok) return { ok: false, detail: cmd.detail };
+    const base = this.o.env ?? process.env;
+    const bin = cmd.bin;
     try {
-      await this.exec(docker.bin, ["compose", "run", "-d", "--rm", "--name", name, job], { env, cwd: this.o.cwd });
+      await this.exec(bin, cmd.args, { env: cmd.env, cwd: this.root });
     } catch (err) {
       return { ok: false, detail: execDetail(err) };
     }
     // Waiting and following start before the delivery, so a pass that ends at once is still seen before Docker removes it.
-    const waited = this.exec(docker.bin, ["wait", name], { env: base, cwd: this.o.cwd, timeoutMs: CONSOLIDATE_TIMEOUT_MS }).then((r) => ({ ok: true as const, r }), (err: unknown) => ({ ok: false as const, err }));
-    const followed = this.exec(docker.bin, ["logs", "-f", name], { env: base, cwd: this.o.cwd, timeoutMs: CONSOLIDATE_TIMEOUT_MS }).then((r) => r, (err: unknown) => err as { stdout?: string; stderr?: string });
+    const waited = this.exec(bin, ["wait", name], { env: base, cwd: this.root, timeoutMs: CONSOLIDATE_TIMEOUT_MS }).then((r) => ({ ok: true as const, r }), (err: unknown) => ({ ok: false as const, err }));
+    const followed = this.exec(bin, ["logs", "-f", name], { env: base, cwd: this.root, timeoutMs: CONSOLIDATE_TIMEOUT_MS }).then((r) => r, (err: unknown) => err as { stdout?: string; stderr?: string });
     const delivered = await before.after({ name, unit: "memory" });
     if (!delivered.ok) {
-      try { await this.exec(docker.bin, ["rm", "-f", name], { env: base, cwd: this.o.cwd }); } catch { /* already gone */ }
+      try { await this.exec(bin, ["rm", "-f", name], { env: base, cwd: this.root }); } catch { /* already gone */ }
       await Promise.all([waited, followed]);
       return delivered;
     }
@@ -264,7 +280,7 @@ export class ComposeRuntime implements Runtime {
     const tail = (logs.stderr?.trim() || lastLine(out)).slice(0, 500);
     if (!w.ok) {
       // A job that does not end within the wait is removed, so it holds no credentials and no lock beyond the action.
-      try { await this.exec(docker.bin, ["rm", "-f", name], { env: base, cwd: this.o.cwd }); } catch { /* already gone */ }
+      try { await this.exec(bin, ["rm", "-f", name], { env: base, cwd: this.root }); } catch { /* already gone */ }
       return { ok: false, detail: `${job} did not finish (${execDetail(w.err)}); its container ${name} was removed` };
     }
     const status = Number(w.r.stdout.trim());
@@ -279,13 +295,27 @@ export class ComposeRuntime implements Runtime {
 /** The name of a one-shot's container: the job and a random suffix, so two runs never collide. */
 const oneShotName = (job: string): string => `cohost-${job}-${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
 
-/** The settings store's provisioner over `exec` and the docker binary `bin`, under the workspace root `root`. */
-export function defaultProvisioner(exec: ExecFile, bin: string, env: NodeJS.ProcessEnv, root: string, manifest: readonly ServiceDef[]): Provisioner {
-  const docker: DockerRun = (args, opts = {}) => exec(bin, args, {
-    env: args[0] === "compose" ? dockerEnv(bin, env, { [ISOLATION_ENV]: "" }) : env, cwd: root,
-    ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}), ...(opts.input !== undefined ? { input: opts.input } : {}),
-  });
-  return new ComposeProvisioner({ root, docker, env, source: storeSource(root), manifest });
+/**
+ * The settings store's provisioner under the workspace root `root`: its Compose commands (`ps -q`) are observe-scope commands
+ * of `builder`, every other Docker command runs the executable the builder selects with the base environment.
+ */
+export function defaultProvisioner(exec: ExecFile, builder: ComposeBuilder, env: NodeJS.ProcessEnv, root: string, manifest: readonly ServiceDef[]): Provisioner {
+  return new ComposeProvisioner({ root, docker: builderDocker(exec, builder, root), env, source: storeSource(root), manifest });
+}
+
+/** A `DockerRun` over `builder`: a `compose` command as an observe-scope command, any other with the builder's executable. */
+export function builderDocker(exec: ExecFile, builder: ComposeBuilder, root: string): DockerRun {
+  return async (args, opts = {}) => {
+    const extra = { cwd: root, ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}), ...(opts.input !== undefined ? { input: opts.input } : {}) };
+    if (args[0] === "compose") {
+      const cmd = await builder.observe(args.slice(1));
+      if (!cmd.ok) throw new Error(cmd.detail);
+      return exec(cmd.bin, cmd.args, { env: cmd.env, ...extra });
+    }
+    const d = await builder.docker();
+    if (!d.ok) throw new Error(d.detail);
+    return exec(d.bin, args, { env: d.env, ...extra });
+  };
 }
 
 const lastLine = (text: string): string => text.split("\n").map((l) => l.trim()).filter(Boolean).at(-1) ?? "";

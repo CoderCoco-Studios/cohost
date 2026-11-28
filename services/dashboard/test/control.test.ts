@@ -286,12 +286,12 @@ test("the dashboard's own ComposeRuntime runs docker compose in the workspace ro
   const bin = join(dir, "docker");
   writeFileSync(bin, `#!/bin/sh\npwd -P > "${out}"\n`);
   chmodSync(bin, 0o755);
-  const before = { cwd: process.cwd(), bin: process.env.COHOST_DOCKER_BIN };
+  const before = { cwd: process.cwd(), path: process.env.PATH };
   // The known exception to DEPLOY-TOOL-022: this test is about the workspace root itself, and setupControl builds its
   // ComposeRuntime there with no seam for another directory, so the restart creates data/logs, the projections and the delivery record in the checkout
   // (CTRL-RUNTIME-016). It writes no file there, and removes the directories it created.
   const created = ["data", join("data", "logs"), join("data", "projections"), join("data", "control")].map((d) => join(root, d)).filter((d) => !existsSync(d)).toReversed();
-  process.env.COHOST_DOCKER_BIN = bin;
+  process.env.PATH = `${dir}:${process.env.PATH ?? ""}`; // the docker on PATH (control-plane CTRL-STACK-012)
   process.chdir(join(root, "services", "dashboard")); // as a task whose working directory is the package starts it
   try {
     const setup = setupControl(ON, new CtlBus(), recordingLog().log, TEST_GATE);
@@ -300,7 +300,7 @@ test("the dashboard's own ComposeRuntime runs docker compose in the workspace ro
     assert.equal(readFileSync(out, "utf8").trim(), root);
   } finally {
     process.chdir(before.cwd);
-    if (before.bin === undefined) delete process.env.COHOST_DOCKER_BIN; else process.env.COHOST_DOCKER_BIN = before.bin;
+    process.env.PATH = before.path;
     for (const d of created) if (existsSync(d)) rmSync(d, { recursive: true, force: true });
   }
 });

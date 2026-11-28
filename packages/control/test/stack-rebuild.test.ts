@@ -1,4 +1,4 @@
-import { WS } from "./workspace.js";
+import { WS, noGpu, BASE, OBSERVE } from "./workspace.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { StackController, type ExecFile, NO_PROVISION } from "../src/index.js";
@@ -22,18 +22,18 @@ function harness(o: { psJson?: string; psQ?: string | Error; inspect?: string | 
       if (o.inspect instanceof Error) throw o.inspect;
       return { stdout: o.inspect ?? "", stderr: "" };
     }
-    if (args[1] === "ps" && args.includes("-q")) {
+    if (args.includes("ps") && args.includes("-q")) {
       if (o.psQ instanceof Error) throw o.psQ;
       return { stdout: o.psQ ?? "", stderr: "" };
     }
-    if (args[1] === "ps") return { stdout: o.psJson ?? JSON.stringify([{ Service: "redis", State: "running", Health: "healthy" }]), stderr: "" };
+    if (args.includes("ps")) return { stdout: o.psJson ?? JSON.stringify([{ Service: "redis", State: "running", Health: "healthy" }]), stderr: "" };
     if (args.includes("up") && o.upFail) {
       opts.onOutput?.(`${o.upFail}\n`, "stderr");
       throw Object.assign(new Error("exit 1"), { stderr: o.upFail });
     }
     return { stdout: "", stderr: "" };
   };
-  const stack = new StackController({ provision: NO_PROVISION,
+  const stack = new StackController({ observeRead: noGpu, provision: NO_PROVISION,
     exec, cwd: WS, env: {}, onPath: (n) => n === "docker",
     onPhase: (k, p) => phases.push([k, p]), now: () => t, sleep: async (ms) => { t += ms; },
   });
@@ -45,7 +45,7 @@ test("rebuild: reports compose-build, runs --progress json up -d --build --remov
   const h = harness();
   const r = await h.stack.rebuild();
   assert.equal(r.ok, true);
-  assert.deepEqual(h.calls[0], { args: ["compose", "--progress", "json", "up", "-d", "--build", "--remove-orphans"], timeoutMs: 30 * 60_000 });
+  assert.deepEqual(h.calls.find((c) => c.args.includes("up")), { args: [...BASE, "--progress", "json", "up", "-d", "--build", "--remove-orphans"], timeoutMs: 30 * 60_000 });
   assert.deepEqual(h.phases, [["rebuild", "compose-build"], ["rebuild", "waiting"]]);
   assert.deepEqual(r.services, [{ service: "redis", status: "running", health: "healthy" }]);
 });
@@ -54,10 +54,11 @@ test("rebuild: reports compose-build, runs --progress json up -d --build --remov
 test("rebuild: a failing build resolves ok:false with its last text line and never polls; launch passes --build too (it is the same command)", async () => {
   const h = harness({ upFail: "build failed  " });
   assert.deepEqual(await h.stack.rebuild(), { ok: false, detail: "build failed" });
-  assert.deepEqual(h.calls.map((c) => c.args[3]), ["up"]);
+  assert.deepEqual(h.calls.filter((c) => !c.args.includes("ps")).map((c) => c.args.includes("up")), [true], "only up after the probe, no poll");
   const l = harness();
   await l.stack.launch();
-  assert.deepEqual(l.calls[0]!.args, h.calls[0]!.args);
+  const upOf = (calls: { args: string[] }[]) => calls.find((c) => c.args.includes("up"))!.args;
+  assert.deepEqual(upOf(l.calls), upOf(h.calls));
 });
 
 // @spec CTRL-STACK-014
@@ -73,7 +74,7 @@ test("statusWithRestarts: ps -q then one fixed-format inspect over the ids, coun
     { service: "cortex", status: "restarting", restartCount: 7, overrides: {} },
   ]);
   const ps = h.calls.find((c) => c.args.includes("-q"))!;
-  assert.deepEqual(ps.args, ["compose", "ps", "--all", "-q"]);
+  assert.deepEqual(ps.args, [...OBSERVE, "ps", "--all", "-q"]);
   const inspect = h.calls.find((c) => c.args[0] === "inspect")!;
   assert.deepEqual(inspect.args, ["inspect", "--format", '{{index .Config.Labels "com.docker.compose.service"}} {{.RestartCount}} {{json .Config.Env}}', ID_A, ID_B]);
 });

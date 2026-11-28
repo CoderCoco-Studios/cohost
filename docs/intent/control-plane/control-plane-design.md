@@ -117,8 +117,8 @@ The owner's decisions are settled: the host-run dashboard has a Launch button th
 |---|---|---|---|
 | `status()` | `docker compose ps --all --format json` | none | 10 s |
 | `statusWithRestarts()` | `status()`, then `docker compose ps --all -q` and one `docker inspect` over the ids (restart counts and preset overrides) | none | 10 s each |
-| `launch()` | `docker compose --progress json up -d --build --remove-orphans`, then `status()` every 2 s until ready | `compose-build`, `waiting` | 30 min for `up` (a build can be long); 180 s for readiness |
-| `rebuild()` | the same as `launch()`, reported under kind `rebuild` | `compose-build`, `waiting` | as `launch()` |
+| `launch()` | `status()`, `docker compose rm --stop --force <service>...` for the optional services derived off that have a container, `docker compose --progress json up -d --build --remove-orphans`, then `status()` every 2 s until ready | `removing` (only when something is removed), `compose-build`, `waiting` | 120 s for `rm`; 30 min for `up` (a build can be long); 180 s for readiness |
+| `rebuild()` | the same as `launch()`, reported under kind `rebuild` | `removing`, `compose-build`, `waiting` | as `launch()` |
 | `stopAll()` | `docker compose stop` | `stopping` | 300 s |
 | `restartAll(controller)` | `status()`, then `ServiceController.restart` per running application unit | `restarting <id>` | per restart, 120 s (CTRL-RUNTIME-001) |
 | `consolidate()` | `ComposeRuntime.consolidate` (CTRL-RUNTIME-010) | `running` | 30 min |

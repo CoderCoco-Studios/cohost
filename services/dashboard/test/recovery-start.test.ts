@@ -7,6 +7,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writePersonalityOutbox, sha256Hex } from "@cohost/config";
+import { COMPOSE_PROFILES } from "@cohost/control";
 import { DatabaseSync } from "node:sqlite";
 import { SCHEMA_VERSION, backupDir, checkStore, importToStore, listBackups, openStore, personalityUnits, projectionDir, projectionsDir, readExport, storeFile, type Store, type StoreOptions } from "@cohost/store";
 import { runRecovery, startDashboard } from "../src/recovery.js";
@@ -52,9 +53,14 @@ async function built(cause: BrokenCause, o: { before?: (s: Store) => unknown; cw
   const [port, lanPort] = [await freePort(), await freePort()];
   const st = await brokenStore(cause, { edits: { dashboard: { port, lan_port: lanPort } }, ...(o.before ? { before: o.before } : {}) });
   const root = mkdtempSync(join(tmpdir(), "cohost-dash-built-"));
+  // The dashboard finds `docker` on PATH (control-plane CTRL-STACK-012): a directory holding only the test's stand-in comes
+  // first, so the host's own Docker is never run. Without one, the stand-in fails every command.
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "docker"), o.docker ? `#!/bin/sh\nexec '${o.docker}' "$@"\n` : "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   const env: NodeJS.ProcessEnv = {
-    PATH: process.env.PATH, COHOST_DATA_DIR: st.opts.dataDir, COHOST_KEY_FILE: st.opts.keyFile, CONFIG_DIR: join(root, "config"),
-    COHOST_TEST_ENV: "1", REDIS_URL: "redis://127.0.0.1:1", COHOST_DOCKER_BIN: o.docker ?? join(root, "no-docker"),
+    PATH: `${bin}:${process.env.PATH ?? ""}`, COHOST_DATA_DIR: st.opts.dataDir, COHOST_KEY_FILE: st.opts.keyFile, CONFIG_DIR: join(root, "config"),
+    COHOST_TEST_ENV: "1", REDIS_URL: "redis://127.0.0.1:1",
   };
   const child = spawn(process.execPath, [join(repo, "services", "dashboard", "dist", "index.js")], { cwd: o.cwd ?? repo, env, stdio: ["ignore", "pipe", "pipe"] });
   let out = "";
@@ -107,7 +113,7 @@ test("the built dashboard on invalid settings serves recovery mode, reset-all fi
 });
 
 /**
- * A missing master key: the screen's Stop runs `docker compose stop` through `COHOST_DOCKER_BIN` (a script that records its
+ * A missing master key: the screen's Stop runs `docker compose stop` through the `docker` on PATH (a script that records its
  * argv) with no usable store, no unlock link is printed (no session key can be read), the recovery key restores the key file
  * and the same process comes up normally.
  */
@@ -118,7 +124,7 @@ test("the built dashboard with a missing key prints no link, stops the stack, an
   writeFileSync(join(ws, "pnpm-workspace.yaml"), "packages: []\n");
   const calls = join(ws, "docker-calls");
   const docker = join(ws, "docker");
-  writeFileSync(docker, `#!/bin/sh\necho "$@" >> '${calls}'\nif [ "$1 $2" = "compose ps" ]; then echo '[]'; fi\nexit 0\n`, { mode: 0o755 });
+  writeFileSync(docker, `#!/bin/sh\necho "$@" >> '${calls}'\ncase " $* " in *" ps "*) echo '[]';; esac\nexit 0\n`, { mode: 0o755 });
   let recoveryKey = "";
   const d = await built("missing-key", { cwd: ws, docker, before: (s) => { recoveryKey = s.recoveryKey(); } });
   try {
@@ -128,7 +134,8 @@ test("the built dashboard with a missing key prints no link, stops the stack, an
     const stop = await fetch(`${d.base}/stack/stop`, { method: "POST", headers: AUTH });
     assert.equal(stop.status, 200);
     assert.deepEqual(await stop.json(), { ok: true, action: "stop" });
-    assert.equal(readFileSync(calls, "utf8"), "compose stop\n");
+    // The store cannot be used, so the Stop takes every stack default: the GPU detection, then the stop with every profile.
+    assert.equal(readFileSync(calls, "utf8"), `info --format {{json .Runtimes}}\ncompose -f docker-compose.yml ${COMPOSE_PROFILES.map((p) => `--profile ${p}`).join(" ")} stop\n`);
     assert.equal(existsSync(join(ws, "data", "control.lock")), false, "the lifecycle lock, taken in the temp workspace root, is released");
 
     const fixed = await fetch(`${d.base}/recovery/key`, { method: "POST", headers: { ...AUTH, "content-type": "application/json" }, body: JSON.stringify({ recoveryKey }) });

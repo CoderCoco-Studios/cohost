@@ -13,14 +13,19 @@ import { setLoggingSource, UNIT_SETTINGS, type UnitSettings } from "@cohost/conf
 import { credentialsMessage, messageText, openStore, pocketToken, writeProjections, type Store, type StoreOptions } from "@cohost/store";
 import { SERVICE_MANIFEST, type ServiceDef } from "./manifest.js";
 import type { RuntimeResult } from "./runtime.js";
+import { OPTIONAL_SERVICES, STACK_DEFAULTS, startPlan, type StackRead, type StartPlan } from "./compose.js";
 
 /** Runs the docker CLI with fixed arguments: `compose` commands run with the project's environment and working directory. */
 export type DockerRun = (args: string[], opts?: { input?: string; timeoutMs?: number }) => Promise<{ stdout: string; stderr: string }>;
 
 /** Where the control plane takes what it projects and delivers: the settings store, opened by the control plane alone. */
 export interface CredentialSource {
-  /** Writes every unit's projection (STORE-PROJ-003); throws with the reason, naming no secret value. */
-  project(): Promise<void>;
+  /**
+   * Writes every unit's projection (STORE-PROJ-003) and returns, from the same read, the settings and the secret paths that
+   * hold a credential (STORE-SET-008), from which the optional services are derived (CTRL-STACK-025); throws with the reason,
+   * naming no secret value.
+   */
+  project(): Promise<StackRead>;
   /** The credentials message of a unit id as text, or undefined for a unit that gets none (STORE-DLV-002). */
   message(unit: string): Promise<string | undefined>;
   /** The Pocket engine's token, empty when none is stored (STORE-DLV-006). */
@@ -40,7 +45,14 @@ export function storeSource(root: string, opts: StoreOptions = {}): CredentialSo
     return store;
   };
   return {
-    project: async () => { writeProjections(await open(), root); },
+    project: async () => {
+      const s = await open();
+      return s.snapshot(() => {
+        const read = s.stackRead();
+        writeProjections(s, root);
+        return read;
+      });
+    },
     message: async (unit) => {
       const m = credentialsMessage(await open(), unit);
       return m === undefined ? undefined : messageText(m);
@@ -116,14 +128,32 @@ export interface ProvisionerOptions {
 /** After the command: deliver to what it started. `oneShot` is the container a `run -d --name` created. */
 export type AfterStart = (oneShot?: { name: string; unit: string }) => Promise<RuntimeResult>;
 
+/** The preparation of a command that may start a container: what to deliver after it, and the plan its Compose command is built from. */
+export type Prepared = { ok: true; after: AfterStart; plan: StartPlan } | { ok: false; detail: string };
+
 /** What runs around every command that may start a container. */
 export interface Provisioner {
-  /** Refuses `CONTROL_TOKEN`, writes the projections and reads `StartedAt`; a refusal or failure names no secret value. */
-  before(): Promise<{ ok: true; after: AfterStart } | { ok: false; detail: string }>;
+  /**
+   * Refuses `CONTROL_TOKEN`, writes the projections, derives the optional services from the same store read and reads
+   * `StartedAt`; a refusal or failure names no secret value.
+   */
+  before(): Promise<Prepared>;
 }
 
-/** No projection and no delivery: for a test of the commands alone. */
-export const NO_PROVISION: Provisioner = { before: async () => ({ ok: true, after: async () => ({ ok: true }) }) };
+/**
+ * No projection and no delivery: for a test of the commands alone. Its plan derives every optional service off (`plan` can
+ * replace it) and uses the `stack` defaults with the GPU overlay off, so no GPU detection runs.
+ */
+export function noProvision(plan: Partial<StartPlan> = {}): Provisioner {
+  const full: StartPlan = {
+    stack: plan.stack ?? { ...STACK_DEFAULTS, gpu: "off" },
+    derivation: plan.derivation ?? OPTIONAL_SERVICES.map((s) => ({ service: s.service, on: false, reason: "not provisioned (test)" })),
+  };
+  return { before: async () => ({ ok: true, plan: full, after: async () => ({ ok: true }) }) };
+}
+
+/** `noProvision()`: every optional service off, no GPU overlay. */
+export const NO_PROVISION: Provisioner = noProvision();
 
 const firstLine = (err: unknown): string => ((err as Error)?.message ?? String(err)).split("\n")[0]!.slice(0, 300);
 
@@ -196,12 +226,13 @@ export class ComposeProvisioner implements Provisioner {
     return { unit, ...(error ? { error } : {}) };
   }
 
-  // @spec STORE-TOK-005, STORE-PROJ-003, STORE-DLV-003, CTRL-RUNTIME-014, CTRL-RUNTIME-018
-  async before(): Promise<{ ok: true; after: AfterStart } | { ok: false; detail: string }> {
+  // @spec STORE-TOK-005, STORE-PROJ-003, STORE-DLV-003, CTRL-RUNTIME-014, CTRL-RUNTIME-018, CTRL-STACK-025
+  async before(): Promise<Prepared> {
     const refusal = controlTokenRefusal(this.o.env);
     if (refusal) return { ok: false, detail: refusal };
+    let plan: StartPlan;
     try {
-      await this.o.source.project();
+      plan = startPlan(await this.o.source.project());
     } catch (err) {
       return { ok: false, detail: `the projections could not be written: ${firstLine(err)}` };
     }
@@ -210,6 +241,7 @@ export class ComposeProvisioner implements Provisioner {
     if (!(seen instanceof Map)) return { ok: false, detail: `${seen.error}; nothing was started, so no credentials would be delivered to the wrong container` };
     return {
       ok: true,
+      plan,
       after: async (oneShot) => {
         const records = readDeliveries(this.o.root);
         const failures: string[] = [];

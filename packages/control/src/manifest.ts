@@ -21,7 +21,7 @@ export interface ServiceDef {
   groups: readonly string[];
   /** Start mode when the caller does not pick one. */
   defaultMode: StartMode;
-  /** redis/postgres: read-only unless CONTROL_ADVANCED=1. */
+  /** redis/postgres: refused unless the program was started with --advanced (CTRL-GUARD-003). */
   infra: boolean;
   /** Units an isolated start of this unit also starts (transitively); never applied to restart or stop. */
   requires?: readonly string[];

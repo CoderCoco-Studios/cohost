@@ -24,7 +24,8 @@ const nonEmpty = (v: string | undefined): string | undefined => (v !== undefined
 // @spec DASH-CTRL-003, CFG-ENV-009
 export function fullSurfaceBind(env: NodeJS.ProcessEnv): { bind: string; cfg: ControlConfig } {
   const bind = nonEmpty(env.DASHBOARD_HOST) ?? LOOPBACK_BIND;
-  return { bind, cfg: loadControlConfig(env) };
+  // The dashboard's own --advanced flag replaces this read (dashboard DASH-CTRL-012).
+  return { bind, cfg: loadControlConfig({ advanced: env.CONTROL_ADVANCED === "1" }) };
 }
 
 // @spec DASH-CTRL-001, DASH-CTRL-003, DASH-CTRL-008, CTRL-STACK-001

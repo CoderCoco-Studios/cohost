@@ -92,7 +92,10 @@ test("unknown id: refused 'unknown', nothing executed or audited", async () => {
 test("infra is forbidden unless advanced, then executed (never reset)", async () => {
   const off = setup();
   assert.equal((await off.c.stop("redis")).refused, "forbidden");
-  assert.equal((await off.c.start("postgres")).refused, "forbidden");
+  const refused = await off.c.start("postgres");
+  assert.equal(refused.refused, "forbidden");
+  assert.match(refused.detail!, /--advanced/, "the detail names the flag");
+  assert.doesNotMatch(refused.detail!, /CONTROL_ADVANCED/);
   assert.deepEqual(off.log, []);
   const on = setup({ advanced: true });
   assert.equal((await on.c.stop("postgres")).ok, true);

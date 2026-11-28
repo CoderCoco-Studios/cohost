@@ -14,7 +14,7 @@ const env = { ...process.env };
 for (const k of ["COMPOSE_FILE", "COMPOSE_PROFILES", "COMPOSE_PROJECT_NAME", "COMPOSE_ENV_FILES"]) delete env[k];
 
 async function dockerUsable(): Promise<string | undefined> {
-  const d = resolveDockerBin(env);
+  const d = resolveDockerBin("auto", env);
   if (!d.ok) return d.detail;
   const run = (args: string[]) => new Promise<boolean>((resolve) => {
     execFile(d.bin, args, { env, timeout: 15_000 }, (err) => resolve(!err));
@@ -41,8 +41,10 @@ test("launch brings a health-checked container to running and healthy, stopAll s
   const dir = mkdtempSync(join(tmpdir(), "cohost-e2e-"));
   const project = `cohost-e2e-${process.pid}-${Date.now()}`;
   writeFileSync(join(dir, "docker-compose.yml"), COMPOSE(project));
+  // Every Compose command names the GPU overlay where a GPU is found (CTRL-STACK-033): an empty one here.
+  writeFileSync(join(dir, "docker-compose.gpu.yml"), "services: {}\n");
   const stack = new StackController({ cwd: dir, env });
-  const bin = (resolveDockerBin(env) as { bin: string }).bin;
+  const bin = (resolveDockerBin("auto", env) as { bin: string }).bin;
   try {
     const launched = await stack.launch();
     assert.equal(launched.ok, true, launched.detail ?? "no detail");

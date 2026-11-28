@@ -3,7 +3,8 @@
  * cohostctl: a second client of the same ServiceController the dashboard uses.
  *
  *   cohostctl status [service]
- *   cohostctl start|stop|restart <service> [--mode resume|fresh] [--isolated]
+ *   cohostctl start|restart <service> [--mode resume|fresh] [--isolated] [--advanced]
+ *   cohostctl stop <service> [--advanced]
  *   cohostctl latency [--count N]  speech- and vision-path latency per stage from bus history (read-only, takes no lock)
  *   cohostctl consolidate     one-shot viewer-note pass (the compose `consolidate` job; best-effort, works with the stack down)
  *   cohostctl reembed         one-shot re-embedding of stored memory vectors after an embedder change (the compose `reembed` job)
@@ -12,8 +13,10 @@
  *   cohostctl stop-all        stop every container of the stack, never removing any (never opens the bus)
  *   cohostctl restart-all     restart every running application service
  *   cohostctl deliver         deliver credentials to every running unit that waits for them or was started since its last delivery
+ *   cohostctl compose <arg>...  the project's own docker compose command with these arguments (no lock, projection or delivery)
  *
- * Always drives services through the compose runtime. Honours CONTROL_ADVANCED and REDIS_URL.
+ * Always drives services through the compose runtime. `--advanced` (start, stop, restart only) lets a command act on redis or
+ * postgres; REDIS_URL is internal wiring.
  * It runs as the invoking user (the OS user and the Docker socket are its boundary), so CONTROL_TOKEN, the dashboard's lock,
  * does not apply; it never reads it, and refuses to start anything while its own process environment defines it.
  * Publishes `service.lifecycle` with by:"cohostctl". Every command but `status` and `latency` holds the lifecycle lock shared
@@ -30,14 +33,16 @@ import { HealthTracker, withContainerRestarts, type ServiceHealth } from "./heal
 import { appServiceIds } from "./manifest.js";
 import { latencyReport } from "./latency.js";
 import { configRefusal } from "./config-gate.js";
-import { ComposeProvisioner, storeSource } from "./provision.js";
-import { resolveDockerBin, dockerEnv } from "./docker.js";
-import { defaultExec, type ExecFile } from "./runtime.js";
+import { ComposeProvisioner, controlTokenRefusal, storeSource } from "./provision.js";
+import { builderDocker, defaultExec, type ExecFile } from "./runtime.js";
+import { ComposeBuilder, startPlan, type ComposeScope, type StackRead } from "./compose.js";
+import { spawn } from "node:child_process";
+import { openStore } from "@cohost/store";
 import { WAITING_DETAIL as WAITING } from "./healthcheck.js";
 
 export type CliCommand =
   | { cmd: "status"; id?: string }
-  | { cmd: "start" | "stop" | "restart"; id: string; opts: ActionOptions }
+  | { cmd: "start" | "stop" | "restart"; id: string; opts: ActionOptions; advanced: boolean }
   | { cmd: "latency"; count: number }
   | { cmd: "consolidate" }
   | { cmd: "reembed" }
@@ -45,11 +50,13 @@ export type CliCommand =
   | { cmd: "rebuild" }
   | { cmd: "stop-all" }
   | { cmd: "restart-all" }
-  | { cmd: "deliver" };
+  | { cmd: "deliver" }
+  | { cmd: "compose"; args: string[]; scope: ComposeScope };
 
 export const USAGE = `usage:
   cohostctl status [service]
-  cohostctl start|stop|restart <service> [--mode resume|fresh] [--isolated]
+  cohostctl start|restart <service> [--mode resume|fresh] [--isolated] [--advanced]
+  cohostctl stop <service> [--advanced]   --advanced lets start, stop and restart act on redis or postgres
   cohostctl latency [--count N]  per-stage p50 and p95 of the speech and vision paths from the last N bus events (default 5000)
   cohostctl consolidate        run the viewer-note consolidation one-shot (exit 0 ok, 1 failed)
   cohostctl reembed            re-embed stored memory vectors after changing the embedder (exit 0 ok, 1 failed)
@@ -57,26 +64,46 @@ export const USAGE = `usage:
   cohostctl rebuild            the same as launch
   cohostctl stop-all           stop every container of the stack (nothing is removed)
   cohostctl restart-all        restart every running application service
-  cohostctl deliver            deliver credentials to every running unit that waits for them or was started since its last delivery`;
+  cohostctl deliver            deliver credentials to every running unit that waits for them or was started since its last delivery
+  cohostctl compose <arg>...   run the project's docker compose (its files, profiles and images) with these arguments`;
+
+/** The Compose subcommands that only look at or stop containers: observe scope, which needs no usable settings store. */
+const OBSERVE_SUBCOMMANDS = new Set(["stop", "ps", "rm", "down", "logs"]);
+
+/**
+ * The scope of `cohostctl compose <arg>...` (CTRL-CLI-020): from the first argument that does not begin with `-`, observe for
+ * `stop`, `ps`, `rm`, `down` and `logs`, start for every other subcommand (and when there is none).
+ */
+export function composeScope(args: readonly string[]): ComposeScope {
+  const sub = args.find((a) => !a.startsWith("-"));
+  return sub !== undefined && OBSERVE_SUBCOMMANDS.has(sub) ? "observe" : "start";
+}
 
 export class UsageError extends Error {}
 
-// @spec CTRL-CLI-001, CTRL-LAT-001
+// @spec CTRL-CLI-001, CTRL-CLI-020, CTRL-CLI-021, CTRL-LAT-001
 export function parseCli(argv: readonly string[]): CliCommand {
+  // `compose` passes its arguments on unparsed, options included.
+  if (argv[0] === "compose") {
+    const args = argv.slice(1);
+    if (args.length === 0) throw new UsageError("compose needs the arguments of a docker compose command");
+    return { cmd: "compose", args, scope: composeScope(args) };
+  }
   let parsed;
   try {
     parsed = parseArgs({
       args: [...argv],
       allowPositionals: true,
-      options: { mode: { type: "string" }, isolated: { type: "boolean", default: false }, count: { type: "string" } },
+      options: { mode: { type: "string" }, isolated: { type: "boolean", default: false }, count: { type: "string" }, advanced: { type: "boolean", default: false } },
     });
   } catch (err) {
     throw new UsageError(err instanceof Error ? err.message : String(err));
   }
   const [cmd, id, ...rest] = parsed.positionals;
   if (rest.length > 0) throw new UsageError(`unexpected argument: ${rest[0]}`);
-  const { mode, isolated, count } = parsed.values;
+  const { mode, isolated, count, advanced } = parsed.values;
   if (count !== undefined && cmd !== "latency") throw new UsageError("--count is only for latency");
+  if (advanced && cmd !== "start" && cmd !== "stop" && cmd !== "restart") throw new UsageError("--advanced is only for start, stop and restart");
   if (mode !== undefined && mode !== "resume" && mode !== "fresh") throw new UsageError(`--mode must be resume or fresh, got ${JSON.stringify(mode)}`);
   if (cmd === "status") {
     if (mode !== undefined || isolated) throw new UsageError("status takes no options");
@@ -100,8 +127,8 @@ export function parseCli(argv: readonly string[]): CliCommand {
   }
   if (cmd === "start" || cmd === "stop" || cmd === "restart") {
     if (!id) throw new UsageError(`${cmd} needs a service name`);
-    if (cmd === "stop" && (mode !== undefined || isolated)) throw new UsageError("stop takes no options");
-    return { cmd, id, opts: { ...(mode ? { mode } : {}), ...(isolated ? { isolated: true } : {}) } };
+    if (cmd === "stop" && (mode !== undefined || isolated)) throw new UsageError("stop takes only --advanced");
+    return { cmd, id, opts: { ...(mode ? { mode } : {}), ...(isolated ? { isolated: true } : {}) }, advanced };
   }
   throw new UsageError(cmd ? `unknown command: ${cmd}` : "missing command");
 }
@@ -122,6 +149,8 @@ export interface CliDeps {
   };
   /** Delivers to every running unit that waits or was started since its last delivery (CTRL-CLI-019). */
   deliver: () => Promise<DeliverResult>;
+  /** Runs `cohostctl compose` (CTRL-CLI-020) and resolves its exit status; absent, the command fails. */
+  compose?: (c: { args: string[]; scope: ComposeScope }) => Promise<number>;
   /** The lifecycle lock shared with the dashboard (CTRL-LOCK-004); absent means no locking. */
   lock?: { tryAcquire(action: string): LockResult };
   out: (line: string) => void;
@@ -136,13 +165,18 @@ export async function runCli(argv: readonly string[], d: CliDeps): Promise<numbe
     d.err(`${(e as Error).message}\n${USAGE}`);
     return 2;
   }
+  // `compose` takes no lifecycle lock (CTRL-CLI-020).
+  if (c.cmd === "compose") {
+    if (!d.compose) { d.err("compose: not available"); return 1; }
+    return d.compose({ args: c.args, scope: c.scope });
+  }
   if (c.cmd === "status" || c.cmd === "latency" || !d.lock) return runCommand(c, d);
   const held = d.lock.tryAcquire(c.cmd);
   if (!held.ok) { d.err(`refused: ${held.detail}`); return 1; }
   try { return await runCommand(c, d); } finally { held.release(); }
 }
 
-async function runCommand(c: CliCommand, d: CliDeps): Promise<number> {
+async function runCommand(c: Exclude<CliCommand, { cmd: "compose" }>, d: CliDeps): Promise<number> {
   if (c.cmd === "status") {
     const all = await d.health();
     const rows = c.id ? all.filter((s) => s.service === c.id) : all;
@@ -217,15 +251,13 @@ async function runCommand(c: CliCommand, d: CliDeps): Promise<number> {
  */
 export function storeRedeliver(env: NodeJS.ProcessEnv, exec: ExecFile = defaultExec): NonNullable<CliWiring["redeliver"]> {
   return async (sets) => {
-    const docker = resolveDockerBin(env);
-    if (!docker.ok) return { delivered: [], failures: [docker.detail] };
     const root = findWorkspaceRoot() ?? process.cwd();
+    const builder = new ComposeBuilder({ exec, cwd: root, env });
+    const docker = await builder.docker();
+    if (!docker.ok) return { delivered: [], failures: [docker.detail] };
     const source = storeSource(root);
     try {
-      const p = new ComposeProvisioner({
-        root, env, source,
-        docker: (args, opts = {}) => exec(docker.bin, args, { env: args[0] === "compose" ? dockerEnv(docker.bin, env, {}) : env, cwd: root, ...opts }),
-      });
+      const p = new ComposeProvisioner({ root, env, source, docker: builderDocker(exec, builder, root) });
       return await p.redeliver(sets);
     } finally {
       source.close();
@@ -233,9 +265,59 @@ export function storeRedeliver(env: NodeJS.ProcessEnv, exec: ExecFile = defaultE
   };
 }
 
+/** Runs a program with the terminal as its standard input, output and error and no timeout; resolves its exit status. */
+export type InteractiveRun = (bin: string, args: string[], opts: { env: NodeJS.ProcessEnv; cwd: string }) => Promise<number>;
+
+const SIGNAL_NUMBERS: Readonly<Record<string, number>> = { SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGKILL: 9, SIGTERM: 15 };
+
+/** `spawn` with the terminal inherited (no shell); a program killed by a signal exits 128 plus its number. */
+export const interactiveRun: InteractiveRun = (bin, args, opts) => new Promise((resolve, reject) => {
+  const child = spawn(bin, args, { ...opts, stdio: "inherit" });
+  child.on("error", reject);
+  child.on("exit", (code, signal) => { resolve(code ?? 128 + (signal ? SIGNAL_NUMBERS[signal] ?? 0 : 0)); });
+});
+
+/** The settings store's stack read (STORE-SET-008), writing no projection: what a start-scope `cohostctl compose` derives from. */
+export async function storeStackRead(): Promise<StackRead> {
+  const store = await openStore({ profile: "other" });
+  try { return store.stackRead(); } finally { store.close(); }
+}
+
+/**
+ * `cohostctl compose <arg>...` (CTRL-CLI-020): refused while the process environment defines `CONTROL_TOKEN`; then the
+ * Compose argv builder's prefix for the scope (start: from a store read, the optional services it derives; observe: every
+ * profile and the `stack` section or its defaults) followed by the arguments verbatim, run with the terminal and no timeout.
+ * No lifecycle lock, no bus, no projection and no delivery.
+ */
+// @spec CTRL-CLI-020, CTRL-RUNTIME-014
+export async function runCompose(c: { args: string[]; scope: ComposeScope }, o: {
+  env: NodeJS.ProcessEnv; err: (line: string) => void; root?: string; exec?: ExecFile; run?: InteractiveRun;
+  stackRead?: () => Promise<StackRead>; builder?: ComposeBuilder;
+}): Promise<number> {
+  const refusal = controlTokenRefusal(o.env);
+  if (refusal) { o.err(refusal); return 1; }
+  const root = o.root ?? findWorkspaceRoot() ?? process.cwd();
+  const builder = o.builder ?? new ComposeBuilder({ exec: o.exec ?? defaultExec, cwd: root, env: o.env });
+  let cmd;
+  if (c.scope === "start") {
+    let read: StackRead;
+    try { read = await (o.stackRead ?? storeStackRead)(); } catch (e) { o.err(`compose: the settings store cannot be read: ${(e as Error).message.split("\n")[0]}`); return 1; }
+    cmd = await builder.start(startPlan(read), c.args);
+  } else {
+    cmd = await builder.observe(c.args);
+  }
+  if (!cmd.ok) { o.err(cmd.detail); return 1; }
+  try {
+    return await (o.run ?? interactiveRun)(cmd.bin, cmd.args, { env: cmd.env, cwd: root });
+  } catch (e) {
+    o.err(`compose: cannot run ${cmd.bin}: ${(e as Error).message}`);
+    return 1;
+  }
+}
+
 /** Compose is the only runtime. */
 export function buildRuntime(): ComposeRuntime {
-  // Compose finds docker-compose.yml, .env and the project name from its working directory, wherever cohostctl was started.
+  // Compose finds docker-compose.yml and the project name from its working directory, wherever cohostctl was started.
   return new ComposeRuntime({ cwd: findWorkspaceRoot() ?? process.cwd() });
 }
 
@@ -264,6 +346,8 @@ export interface CliWiring {
   redeliver?: (o: { waiting: ReadonlySet<string>; ready: ReadonlySet<string> }) => Promise<{ delivered: string[]; failures: string[] }>;
   /** Runs docker for the default delivery (tests). */
   exec?: ExecFile;
+  /** Runs `cohostctl compose` (tests); `runCompose` over the terminal by default. */
+  compose?: (c: { args: string[]; scope: ComposeScope }) => Promise<number>;
 }
 
 /** The commands that start a service or deliver credentials, refused while the settings store cannot be used (CTRL-CLI-018). */
@@ -306,7 +390,7 @@ function redisUrl(env: NodeJS.ProcessEnv | undefined): string {
  * The whole of cohostctl: parse, then build what the command needs. Arguments that do not parse never build a
  * runtime, open the bus or run Docker; the bus is opened on first use and always stopped.
  */
-// @spec CTRL-CLI-018, CTRL-CLI-002, CTRL-CLI-004, CTRL-CLI-009, CTRL-CLI-010, CTRL-CLI-012, CTRL-CLI-013, CTRL-CLI-014, CTRL-CLI-015, CTRL-CLI-016, CTRL-CLI-017, CTRL-STACK-001, CTRL-LOCK-004
+// @spec CTRL-CLI-018, CTRL-CLI-002, CTRL-CLI-004, CTRL-CLI-009, CTRL-CLI-020, CTRL-CLI-021, CTRL-CLI-010, CTRL-CLI-012, CTRL-CLI-013, CTRL-CLI-014, CTRL-CLI-015, CTRL-CLI-016, CTRL-CLI-017, CTRL-STACK-001, CTRL-LOCK-004
 export async function executeCli(argv: readonly string[], w: CliWiring = {}): Promise<number> {
   const out = w.out ?? console.log;
   const err = w.err ?? console.error;
@@ -316,10 +400,15 @@ export async function executeCli(argv: readonly string[], w: CliWiring = {}): Pr
     return 2;
   }
   // @spec CTRL-CLI-018
-  if (GATED.has(cmd.cmd)) {
+  if (GATED.has(cmd.cmd) || (cmd.cmd === "compose" && cmd.scope === "start")) {
     let refusal: string | undefined;
     try { refusal = await (w.configRefusal ?? (() => configRefusal()))(); } catch (e) { err(e instanceof Error ? e.message : String(e)); return 1; }
     if (refusal !== undefined) { err(refusal); return 1; }
+  }
+  // `compose` builds no runtime, opens no bus and takes no lock (CTRL-CLI-009, CTRL-CLI-020).
+  if (cmd.cmd === "compose") {
+    const env = w.env ?? process.env;
+    return (w.compose ?? ((c) => runCompose(c, { env, err, ...(w.exec ? { exec: w.exec } : {}) })))({ args: cmd.args, scope: cmd.scope });
   }
   // Opened on first use, so `consolidate`, `launch`, `rebuild` and `stop-all` (run when redis may be stopped) never connect.
   let bus: CliBus | undefined;
@@ -331,7 +420,8 @@ export async function executeCli(argv: readonly string[], w: CliWiring = {}): Pr
       runtime,
       groups,
       by: "cohostctl",
-      advanced: (w.env ?? process.env).CONTROL_ADVANCED === "1",
+      // CTRL-CLI-021: only the command's own --advanced flag; restart-all and every other command run with it off.
+      advanced: "advanced" in cmd && cmd.advanced,
       audit: async (rec: LifecycleRecord) => { await getBus().publish("service.lifecycle", rec); },
     });
     let phase: (p: string) => void = () => {};

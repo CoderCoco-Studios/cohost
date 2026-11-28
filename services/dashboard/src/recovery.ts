@@ -110,9 +110,9 @@ export interface RecoveryHandlerDeps {
   boundPort?: number;
   /** Called once a response that found the store usable has been sent, or its client has gone. */
   onValid: () => void;
-  /** The environment the Stop's Compose command runs with (`COHOST_DOCKER_BIN`, `COMPOSE_FILE`, ...); the process's by default. */
+  /** The environment the Stop's Compose command is made from (control-plane CTRL-STACK-031); the process's by default. */
   env?: NodeJS.ProcessEnv;
-  /** What the Stop runs: a `StackController`, which reads no configuration (control-plane CTRL-GATE-002); built per request by default. */
+  /** What the Stop runs: a `StackController`, which needs no usable store (control-plane CTRL-GATE-002, CTRL-STACK-035); built per request by default. */
   stack?: Pick<StackController, "stopAll">;
   /** The control plane's lifecycle lock the Stop takes (DASH-STACK-009); the workspace's by default. */
   lock?: { tryAcquire(action: string): LockResult };

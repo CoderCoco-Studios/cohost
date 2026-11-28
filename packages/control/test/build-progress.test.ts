@@ -7,6 +7,7 @@ import {
   BuildProgress, LINE_MAX_CHARS, StackController, containerService, decodeBuildLine, defaultExec, streamExecWith, NO_PROVISION,
   type BuildEvent, type ExecFile, type OutputStream,
 } from "../src/index.js";
+import { noGpu, BASE } from "./workspace.js";
 
 /**
  * Output captured from `docker compose --progress json up -d --build` (Compose 5.6.1, buildx 0.38.1) for the project in
@@ -249,7 +250,7 @@ function streaming(chunks: Array<[string, OutputStream]>, fail?: { message: stri
     if (args.includes("ps")) return { stdout: JSON.stringify([{ Service: "redis", State: "running", Health: "healthy" }]), stderr: "" };
     return { stdout: "", stderr: "" };
   };
-  const stack = new StackController({
+  const stack = new StackController({ observeRead: noGpu,
     provision: NO_PROVISION, exec, cwd: mkdtempSync(join(tmpdir(), "cohost-bp-")), env: {}, onPath: (n) => n === "docker",
     now: () => 0, sleep: async () => {},
     onOutput: (k, e) => { events.push([k, e]); if (e.type === "text" && e.line === "THROW") throw new Error("callback broke"); },
@@ -261,7 +262,7 @@ function streaming(chunks: Array<[string, OutputStream]>, fail?: { message: stri
 test("launch: runs compose with --progress json before up", async () => {
   const h = streaming([]);
   await h.stack.launch();
-  assert.deepEqual(h.seen[0]!.args, ["compose", "--progress", "json", "up", "-d", "--build", "--remove-orphans"]);
+  assert.deepEqual(h.seen.find((c) => c.args.includes("up"))!.args, [...BASE, "--progress", "json", "up", "-d", "--build", "--remove-orphans"]);
 });
 
 // @spec CTRL-STACK-002
@@ -352,7 +353,7 @@ test("stop-all, restart-all and consolidate run no command with onOutput and nev
     return { stdout: args.includes("ps") && !args.includes("-q") ? JSON.stringify([{ Service: "cortex", State: "running" }]) : "", stderr: "" };
   };
   const heard: BuildEvent[] = [];
-  const stack = new StackController({ provision: NO_PROVISION, exec, cwd: mkdtempSync(join(tmpdir(), "cohost-bp-")), env: {}, onPath: (n) => n === "docker",
+  const stack = new StackController({ observeRead: noGpu, provision: NO_PROVISION, exec, cwd: mkdtempSync(join(tmpdir(), "cohost-bp-")), env: {}, onPath: (n) => n === "docker",
     now: () => 0, sleep: async () => {}, onOutput: (_k, e) => heard.push(e) });
   assert.equal((await stack.stopAll()).ok, true);
   await stack.restartAll({ restart: async () => ({ ok: true }) });
@@ -364,7 +365,7 @@ test("stop-all, restart-all and consolidate run no command with onOutput and nev
 // @spec CTRL-STACK-008
 test("status: carries each container's ID as id when Compose reports one", async () => {
   const exec: ExecFile = async () => ({ stdout: JSON.stringify([{ ID: "abc123", Service: "redis", State: "running", Health: "" }, { Service: "cortex", State: "exited", ExitCode: 1 }]), stderr: "" });
-  const st = await new StackController({ provision: NO_PROVISION, exec, cwd: tmpdir(), env: {}, onPath: (n) => n === "docker" }).status();
+  const st = await new StackController({ observeRead: noGpu, provision: NO_PROVISION, exec, cwd: tmpdir(), env: {}, onPath: (n) => n === "docker" }).status();
   assert.deepEqual(st.services, [{ service: "redis", status: "running", id: "abc123" }, { service: "cortex", status: "exited", exitCode: 1 }]);
 });
 

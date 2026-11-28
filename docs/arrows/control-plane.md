@@ -4,7 +4,7 @@ Service manifest, heartbeat contract and health derivation, start/stop/restart c
 
 ## Status
 
-**#393 no `.env` (docs only, not built):** 138 specs; see the index entry for the open gaps.
+**#393 no `.env` (docs only, not built):** 140 specs; see the index entry for the open gaps.
 
 **#372 settings-store design (docs only, not built):** 120 specs: 114 `[x]`, 4 `[ ]`, 2 `[D]`; projection before and credential delivery after every start, the listener key from the store, `configRefusal` over `checkStore` ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
 
@@ -30,7 +30,7 @@ Built since the one-place configuration design ([decision](../decisions/config-i
 - docs/intent/control-plane/control-plane-design.md
 
 ### EARS
-- docs/intent/control-plane/control-plane-specs.md (138 specs, prefix `CTRL`: 106 `[x]`, 30 `[ ]`, 2 `[D]`; CTRL-LAT-030 and -031 name the `perf:baseline` task of deployment #344)
+- docs/intent/control-plane/control-plane-specs.md (140 specs, prefix `CTRL`: 105 `[x]`, 33 `[ ]`, 2 `[D]`; CTRL-LAT-030 and -031 name the `perf:baseline` task of deployment #344)
 
 ### Tests
 - packages/control/test/build-progress.test.ts (build output streaming and the plain-progress parser, CTRL-STACK-020 to 024)

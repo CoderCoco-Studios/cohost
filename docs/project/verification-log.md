@@ -8,6 +8,8 @@ verified: f126b949cf41b503f28c7935d3c8522bb7b659d6
 
 # Verification log: quickstart and the module contract
 
+The `.env` and environment-variable steps in these records (for example `COHOST_DOCKER_BIN`) are superseded by #393: cohost reads no `.env`, and those choices are settings (the `stack` section) and `mise run dashboard` flags.
+
 Run 2026-11-11 on [WSL2](../start/glossary.md#wsl2) (Ubuntu) with [Docker](../start/glossary.md#docker) Desktop 29.9.2 driven through `docker.exe` (`COHOST_DOCKER_BIN=docker.exe`),
 [mock mode](../start/glossary.md#mock-mode), no Twitch, Discord, [OBS](../start/glossary.md#obs), avatar app, [GPU](../start/glossary.md#gpu) or API key. Evidence is the output of the commands below; the
 credential values were never printed.

@@ -13,6 +13,8 @@ export interface SettingsDeps {
   manifest: readonly ServiceDef[];
   /** The latest stack status. */
   stack: () => Pick<StackSnapshot, "docker" | "services">;
+  /** Called after each successful save (not a dry run): the stack snapshot's derivation is read again (DASH-STACK-018). */
+  onWritten?: () => void;
   /** The one lock: every `PUT /config/:section` but a dry run needs the token or a session cookie (DASH-CTRL-004). */
   gate: Gate;
   /** The request body as text, capped at 64 KiB (throws past the cap). */
@@ -37,9 +39,12 @@ const json = (res: http.ServerResponse, status: number, value: unknown): void =>
 /** The etag of every section read and write: the settings store's revision (settings-store STORE-DB-006), as text. */
 const etagOf = (revision: number): string => String(revision);
 
-/** The declared sections, in manifest order, then `dashboard` and `renderer` (host-run, read by no unit's start-up config). */
+/**
+ * The declared sections, in manifest order, then `dashboard` and `renderer` (read by the dashboard alone) and `stack` (read by
+ * the control plane alone when it builds a Docker command, config CFG-SCH-115): none is read by a unit's start-up config.
+ */
 // @spec MOD-CFG-001
-export const declaredSections = (manifest: readonly ServiceDef[]): string[] => [...new Set(manifest.flatMap((s) => s.config)), "dashboard", "renderer"];
+export const declaredSections = (manifest: readonly ServiceDef[]): string[] => [...new Set(manifest.flatMap((s) => s.config)), "dashboard", "renderer", "stack"];
 const readers = (manifest: readonly ServiceDef[], section: string): string[] => manifest.filter((s) => s.config.includes(section)).map((s) => s.id);
 /** The ids of the units that declare `section`, in manifest order. */
 export const unitsReading = readers;
@@ -76,8 +81,8 @@ function parseBody(raw: string): Body | "notjson" | undefined {
 /**
  * The settings editor's routes: `GET /config/schema`, `GET /config/:section`, `PUT /config/:section`. They read the settings
  * store's sections and write a section through the store's one write (settings-store STORE-SET-001), with the store's revision
- * as the etag compared inside the write's transaction (STORE-SET-003); they never touch `.env`, never write a credential and
- * never start, stop or restart a unit.
+ * as the etag compared inside the write's transaction (STORE-SET-003); they never write a credential and never start, stop or
+ * restart a unit.
  */
 // @spec MOD-CFG-001, MOD-CFG-003, MOD-CFG-007, MOD-CFG-008, MOD-CFG-009, MOD-CFG-010, MOD-CFG-012, MOD-CFG-014, MOD-CFG-015
 // @spec MOD-CFG-016, MOD-CFG-017, MOD-CFG-018, MOD-CFG-019, MOD-CFG-020
@@ -144,6 +149,7 @@ export async function handleConfig(d: SettingsDeps, req: http.IncomingMessage, r
     }
     if (dryRun) { json(res, 200, { ok: true, dryRun: true, warnings }); return; }
     if (framing && d.models) d.models.applied.apply(framing, models);
+    d.onWritten?.();
 
     const stack = d.stack();
     const running = new Set(stack.docker.ok ? stack.services.filter((s) => s.status === "running").map((s) => s.service) : []);

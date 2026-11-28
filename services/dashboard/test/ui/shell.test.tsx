@@ -275,6 +275,16 @@ test("the Services nav item carries a count of services that are down, crash-loo
   assert.equal(count.getAttribute("aria-label"), "3 need attention");
 });
 
+// @spec DASH-UI-007, DASH-UI-071
+test("the nav count leaves out a service the stack derives off that has no container", () => {
+  const { app } = boot();
+  frame(app, { type: "services", services: [{ service: "voice", state: "down", restarts: 0 }, { service: "eyes", state: "down", restarts: 0 }] });
+  assert.equal(document.querySelector("nav .count")!.textContent, "2");
+  frame(app, { type: "stack", state: "up", docker: { ok: true }, bus: "connected", action: null, last: null, services: [], derived: [{ service: "eyes", on: false, reason: "vision.enabled is false" }] });
+  assert.equal(document.querySelector("nav .count")!.textContent, "1");
+  assert.equal(document.querySelector("nav .count")!.getAttribute("aria-label"), "1 needs attention");
+});
+
 // @spec DASH-UI-001
 test("when the socket closes a banner says live updates stopped, when, and when the next attempt is; it clears on reconnect", () => {
   const { app } = boot();

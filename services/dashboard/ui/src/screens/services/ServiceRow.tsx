@@ -10,7 +10,7 @@ import { needsAttention } from "../../state/derive";
 import type { ApiResult } from "../../state/api";
 import type { ServiceHealth, UnitDescriptor } from "../../state/types";
 import { egressNote, type EgressEntry } from "../../state/egress";
-import { lastSeen, restartLine, unitTest, whyOf } from "./model";
+import { lastSeen, restartLine, unitTest, whyOf, type Why } from "./model";
 
 type Op = "start" | "restart" | "stop";
 const ING: Record<Op, string> = { start: "Starting", restart: "Restarting", stop: "Stopping" };
@@ -27,6 +27,8 @@ function Age({ s }: { s: ServiceHealth }) {
 
 export interface RowProps {
   s: ServiceHealth;
+  /** The reason the settings keep this optional service off, when the stack derives it off and it has no container (DASH-UI-071). */
+  off?: string | undefined;
   /** The manifest's descriptor when this service is a manifest unit. */
   unit: UnitDescriptor | undefined;
   /** Why a request cannot be sent now (a stack action runs, Docker is unavailable), shown on the dialogs' confirm buttons. */
@@ -48,21 +50,24 @@ export function lifecycleResult(r: ApiResult<{ ok: boolean; detail?: string }>):
  * One service row, keyed by the service name by its parent so it is patched in place (DASH-UI-007): the status, the plain
  * why, the last-seen text, and, for a manifest unit, its actions with per-action feedback (DASH-UI-008, DASH-UI-015).
  */
-// @spec DASH-UI-007, DASH-UI-008, DASH-UI-035, DASH-UI-037, MOD-PAUSE-001, MOD-PAUSE-002, MOD-PAUSE-003, MOD-LIFE-002
-export const ServiceRow = memo(function ServiceRow({ s, unit, blocked, isolatedBy, onTest, egress }: RowProps) {
+// @spec DASH-UI-007, DASH-UI-008, DASH-UI-035, DASH-UI-037, DASH-UI-071, MOD-PAUSE-001, MOD-PAUSE-002, MOD-PAUSE-003, MOD-LIFE-002
+export const ServiceRow = memo(function ServiceRow({ s, off, unit, blocked, isolatedBy, onTest, egress }: RowProps) {
   const api = useApi();
   const act = useAction();
   const [dialog, setDialog] = useState<Op | null>(null);
   const [mode, setMode] = useState("");
   const [isolated, setIsolated] = useState(false);
   const [working, setWorking] = useState("");
-  const info = serviceStatus(s);
+  // Off is not a fault: a stopped status with the reason, keeping Start (an isolated start included) and Test (DASH-UI-071).
+  const isOff = off !== undefined;
+  const info = isOff ? { status: "stopped" as const, word: "Off" } : serviceStatus(s);
+  const attention = !isOff && needsAttention(s);
   const id = s.service;
   const pending = act.state.kind === "pending";
   const paused = s.heartbeat?.detail === "paused";
   const test = unit ? unitTest(unit) : null;
-  const why = whyOf(s);
-  const running = s.state !== "down" && s.state !== "unknown";
+  const why: Why = isOff ? { lead: off } : whyOf(s);
+  const running = !isOff && s.state !== "down" && s.state !== "unknown";
 
   const open = (op: Op) => { act.dismiss(); setMode(""); setIsolated(false); setDialog(op); };
   const send = async (op: Op) => {
@@ -76,7 +81,7 @@ export const ServiceRow = memo(function ServiceRow({ s, unit, blocked, isolatedB
   const rowState = dialogError !== undefined ? { kind: "idle" as const } : act.state;
 
   return (
-    <tr className={needsAttention(s) ? "svc-row svc-attn" : "svc-row"}>
+    <tr className={attention ? "svc-row svc-attn" : "svc-row"}>
       <th scope="row" className="svc-name"><span className="mono wrap">{id}</span></th>
       <td data-label="State">
         <div className="svc-state">
@@ -99,7 +104,7 @@ export const ServiceRow = memo(function ServiceRow({ s, unit, blocked, isolatedB
             <div className="row">
               {running ? (
                 <>
-                  <Button size="sm" variant={needsAttention(s) ? "primary" : undefined} aria-label={`Restart ${id}`} disabled={pending} onClick={() => open("restart")}>Restart</Button>
+                  <Button size="sm" variant={attention ? "primary" : undefined} aria-label={`Restart ${id}`} disabled={pending} onClick={() => open("restart")}>Restart</Button>
                   <Button size="sm" aria-label={`Stop ${id}`} disabled={pending} onClick={() => open("stop")}>Stop</Button>
                 </>
               ) : <Button size="sm" variant="primary" aria-label={`Start ${id}`} disabled={pending} onClick={() => open("start")}>Start</Button>}

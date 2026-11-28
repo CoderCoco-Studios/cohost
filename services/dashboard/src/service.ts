@@ -10,9 +10,9 @@ import { ModelStore, modelsDir } from "./models.js";
 import { uploadLimits } from "./uploads.js";
 import { createFeed, serveClient, startFeed } from "./feed.js";
 import { dashboardHealth } from "./health.js";
-import { setupControl } from "./control.js";
+import { setupControl, type ControlFlags } from "./control.js";
 import { ViewersClient } from "./viewers.js";
-import { ObservedStackController, StackService } from "./stack.js";
+import { ObservedStackController, StackService, storeDerivation } from "./stack.js";
 import { resolvePorts, startListeners, type FeedConnection } from "./host.js";
 import { createAvatarRelay, systemClock, type Clock } from "./avatar-relay.js";
 import { hasSession, unlockBase, UnlockLinks, type Gate } from "./access.js";
@@ -32,6 +32,8 @@ export interface DashboardDeps {
   /** The credentials re-delivery (STORE-DLV-005); the control plane's over the store and the docker CLI by default. */
   redeliver?: Redeliver;
   env?: NodeJS.ProcessEnv;
+  /** The start flags `--host` and `--advanced` (DASH-CTRL-012); none by default. */
+  flags?: ControlFlags;
   /** Called when a listener cannot bind; default exits the process. */
   exit?: (code: number) => void;
   /** Writes the unlock line to the terminal (DASH-UNL-001); standard output by default, never the logger. */
@@ -71,7 +73,7 @@ export function dashboardService(deps: DashboardDeps) {
       const VOICE = urls.voice();
       // @spec DASH-CTRL-002, DASH-CTRL-003
       const gate = storeGate(deps.store);
-      const { control, bind } = setupControl(env, bus, log, gate);
+      const { control, bind } = setupControl(deps.flags ?? {}, bus, log, gate);
       const links = new UnlockLinks();
 
       // @spec DASH-UPL-001, DASH-UPL-002
@@ -79,8 +81,8 @@ export function dashboardService(deps: DashboardDeps) {
 
       const viewers = new ViewersClient(bus);
 
-      // @spec DASH-STACK-007
-      const stack = new StackService({ log, bus: () => feed.busState(), lock: new LifecycleLock({ by: "dashboard" }) });
+      // @spec DASH-STACK-007, DASH-STACK-018
+      const stack = new StackService({ log, bus: () => feed.busState(), lock: new LifecycleLock({ by: "dashboard" }), derive: storeDerivation(deps.store) });
       const attach = deps.attachStack ?? ((s: StackService) => s.attach(new ObservedStackController({ onPhase: (kind, phase) => s.hooks.onPhase(kind, phase), onOutput: (kind, event) => s.hooks.onOutput(kind, event), warn: (msg) => log.warn(msg) }, s.hooks)));
       attach(stack);
 

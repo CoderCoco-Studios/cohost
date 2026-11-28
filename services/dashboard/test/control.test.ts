@@ -8,13 +8,13 @@ import { fileURLToPath } from "node:url";
 import { FakeBus, recordingLog } from "@cohost/testing";
 import type { Runtime } from "@cohost/control";
 import { createDashboardHandler } from "../src/routes.js";
-import { setupControl } from "../src/control.js";
+import { setupControl, type ControlFlags } from "../src/control.js";
 import { StackService } from "../src/stack.js";
 import { TEST_GATE, TOKEN } from "./control-fixture.js";
 import { testStore } from "./store-fixture.js";
 
-/** The environment of a run: the gate is the store's, so no variable carries the token (DASH-CTRL-011). */
-const ON: NodeJS.ProcessEnv = {};
+/** The start flags of a run without any (DASH-CTRL-012): the gate is the store's, so nothing carries the token (DASH-CTRL-011). */
+const ON: ControlFlags = {};
 
 class CtlBus extends FakeBus {
   resets: string[] = [];
@@ -32,11 +32,11 @@ function fakeRuntime() {
   return { rt, calls };
 }
 
-async function boot(env: NodeJS.ProcessEnv, docsDir?: string, extra: Partial<Parameters<typeof createDashboardHandler>[0]> = {}) {
+async function boot(flags: ControlFlags, docsDir?: string, extra: Partial<Parameters<typeof createDashboardHandler>[0]> = {}) {
   const bus = new CtlBus();
   const rec = recordingLog();
   const { rt, calls } = fakeRuntime();
-  const setup = setupControl(env, bus, rec.log, TEST_GATE, rt);
+  const setup = setupControl(flags, bus, rec.log, TEST_GATE, rt);
   const st = await testStore({ token: false });
   after(() => st.close());
   assert.equal(st.store.write({ personality: "p" }).ok, true);
@@ -58,9 +58,9 @@ async function boot(env: NodeJS.ProcessEnv, docsDir?: string, extra: Partial<Par
 }
 
 // @spec DASH-CTRL-001
-test("the service and stack routes are served on every run behind the gate; CONTROL_ENABLED switches nothing off", async () => {
-  for (const flag of [undefined, "0", "1"]) {
-    const t = await boot({ ...ON, ...(flag !== undefined ? { CONTROL_ENABLED: flag } : {}) });
+test("the service and stack routes are served on every run behind the gate, whatever the flags", async () => {
+  for (const flags of [ON, { advanced: true }, { host: "127.0.0.1" }]) {
+    const t = await boot(flags);
     assert.ok(t.setup.control, "a controller on every run");
     assert.equal(t.setup.bind, "127.0.0.1");
     assert.equal((await t.send("/services/cortex/stop")).status, 401, "behind the gate, not a 404");
@@ -71,51 +71,52 @@ test("the service and stack routes are served on every run behind the gate; CONT
 });
 
 // @spec DASH-CTRL-011
-test("setupControl reads no control token: the control dependency carries the gate it is given, whatever CONTROL_TOKEN holds", () => {
-  for (const env of [{}, { CONTROL_TOKEN: "" }, { CONTROL_TOKEN: "s3cret-control-token-in-the-env-0123456789" }]) {
-    const setup = setupControl(env, new CtlBus(), recordingLog().log, TEST_GATE);
-    assert.equal(setup.control.gate, TEST_GATE, JSON.stringify(env));
-  }
+test("setupControl reads no control token: the control dependency carries the gate it is given", () => {
+  const setup = setupControl(ON, new CtlBus(), recordingLog().log, TEST_GATE);
+  assert.equal(setup.control.gate, TEST_GATE);
 });
 
 // @spec DASH-CTRL-003
-test("bind: loopback by default; an empty DASHBOARD_HOST is skipped; a non-loopback address warns", () => {
+test("bind: the --host address, else loopback; a non-loopback address warns that the tokens travel in cleartext", () => {
   const a = recordingLog();
   assert.equal(setupControl(ON, new CtlBus(), a.log, TEST_GATE).bind, "127.0.0.1");
   assert.deepEqual(a.msgs("warn"), []);
-  const off = recordingLog();
-  assert.equal(setupControl({ ...ON, DASHBOARD_HOST: "" }, new CtlBus(), off.log, TEST_GATE).bind, "127.0.0.1");
-  assert.equal(setupControl({ ...ON, DASHBOARD_HOST: "  " }, new CtlBus(), off.log, TEST_GATE).bind, "127.0.0.1");
-  assert.deepEqual(off.msgs("warn"), []);
   const b = recordingLog();
-  assert.equal(setupControl({ ...ON, DASHBOARD_HOST: "0.0.0.0" }, new CtlBus(), b.log, TEST_GATE).bind, "0.0.0.0");
+  assert.equal(setupControl({ host: "0.0.0.0" }, new CtlBus(), b.log, TEST_GATE).bind, "0.0.0.0");
   assert.equal(b.msgs("warn").length, 1);
+  assert.match(String(b.msgs("warn")[0]), /cleartext/);
   const c = recordingLog();
-  assert.equal(setupControl({ ...ON, DASHBOARD_HOST: "127.0.0.1" }, new CtlBus(), c.log, TEST_GATE).bind, "127.0.0.1");
+  assert.equal(setupControl({ host: "127.0.0.1" }, new CtlBus(), c.log, TEST_GATE).bind, "127.0.0.1");
   assert.deepEqual(c.msgs("warn"), []);
   const d = recordingLog();
-  assert.equal(setupControl({ ...ON, DASHBOARD_HOST: "192.168.1.5" }, new CtlBus(), d.log, TEST_GATE).bind, "192.168.1.5");
+  assert.equal(setupControl({ host: "192.168.1.5" }, new CtlBus(), d.log, TEST_GATE).bind, "192.168.1.5");
   assert.equal(d.msgs("warn").length, 1);
-  assert.equal(setupControl({ ...ON, DASHBOARD_HOST: "::1" }, new CtlBus(), recordingLog().log, TEST_GATE).bind, "::1");
+  assert.equal(setupControl({ host: "::1" }, new CtlBus(), recordingLog().log, TEST_GATE).bind, "::1");
+});
+
+// @spec DASH-CTRL-003, DASH-CTRL-008, CFG-ENV-008
+test("control.ts reads no environment variable for the address or advanced control", () => {
+  const src = readFileSync(fileURLToPath(new URL("../src/control.ts", import.meta.url)), "utf8");
+  assert.doesNotMatch(src, /process\.env|\benv\b|DASHBOARD_HOST|CONTROL_ADVANCED/);
 });
 
 // @spec DASH-CTRL-008
-test("CONTROL_ADVANCED=1 warns at startup that redis and postgres can be stopped; any other value does not", () => {
-  const warned = (env: NodeJS.ProcessEnv) => {
+test("--advanced warns at startup that redis and postgres can be stopped and builds the controller with advanced; without it, nothing", () => {
+  const warned = (flags: ControlFlags) => {
     const r = recordingLog();
-    setupControl(env, new CtlBus(), r.log, TEST_GATE, fakeRuntime().rt);
-    return r.msgs("warn").filter((m) => /redis/.test(String(m)) && /postgres/.test(String(m)) && /stopped/.test(String(m)));
+    const setup = setupControl(flags, new CtlBus(), r.log, TEST_GATE, fakeRuntime().rt);
+    return { advanced: setup.control.advanced, warns: r.msgs("warn").filter((m) => /redis/.test(String(m)) && /postgres/.test(String(m)) && /stopped/.test(String(m))) };
   };
-  assert.equal(warned({ ...ON, CONTROL_ADVANCED: "1" }).length, 1);
-  assert.equal(warned(ON).length, 0);
-  assert.equal(warned({ ...ON, CONTROL_ADVANCED: "0" }).length, 0);
-  assert.equal(warned({ ...ON, CONTROL_ADVANCED: "true" }).length, 0);
+  assert.deepEqual(warned({ advanced: true }).warns.length, 1);
+  assert.equal(warned({ advanced: true }).advanced, true);
+  assert.deepEqual(warned(ON), { advanced: false, warns: [] });
+  assert.deepEqual(warned({ advanced: false }), { advanced: false, warns: [] });
 });
 
 // @spec DASH-CTRL-003
-test("a non-loopback full-surface address starts, CONTROL_ENABLED or not", () => {
-  assert.doesNotThrow(() => setupControl({ ...ON, DASHBOARD_HOST: "0.0.0.0" }, new CtlBus(), recordingLog().log, TEST_GATE));
-  assert.doesNotThrow(() => setupControl({ ...ON, DASHBOARD_HOST: "192.168.1.5", CONTROL_ENABLED: "0" }, new CtlBus(), recordingLog().log, TEST_GATE));
+test("a non-loopback full-surface address starts", () => {
+  assert.doesNotThrow(() => setupControl({ host: "0.0.0.0" }, new CtlBus(), recordingLog().log, TEST_GATE));
+  assert.doesNotThrow(() => setupControl({ host: "192.168.1.5", advanced: true }, new CtlBus(), recordingLog().log, TEST_GATE));
 });
 
 // @spec DASH-HOST-006
@@ -155,7 +156,7 @@ test("with the token: POST /control (incl. targeted pause) and PUT /personality 
 test("GET /services/control answers {runtime, advanced, unlocked} without needing a token", async () => {
   const t = await boot(ON);
   assert.deepEqual(await (await t.send("/services/control", { method: "GET" })).json(), { runtime: "compose", advanced: false, unlocked: false });
-  const adv = await boot({ ...ON, CONTROL_ADVANCED: "1" });
+  const adv = await boot({ advanced: true });
   assert.deepEqual(await (await adv.send("/services/control", { method: "GET" })).json(), { runtime: "compose", advanced: true, unlocked: false });
 });
 
@@ -192,7 +193,7 @@ test("control mode leaves the UI files and the pick-list routes unauthenticated,
 
 // @spec DASH-CTRL-007
 test("setupControl without an injected runtime always selects the compose runtime", () => {
-  const setup = setupControl({ ...ON, CONTROL_RUNTIME: "process", CONTROL_PROCESS_MODE: "start" }, new CtlBus(), recordingLog().log, TEST_GATE);
+  const setup = setupControl(ON, new CtlBus(), recordingLog().log, TEST_GATE);
   assert.equal(setup.control.runtime, "compose");
 });
 
@@ -236,13 +237,13 @@ test("unknown id 404, crafted id 404, nothing executed or audited", async () => 
 });
 
 // @spec DASH-SVC-003
-test("dashboard is not a manifest unit (404); infra is 403 unless CONTROL_ADVANCED=1", async () => {
+test("dashboard is not a manifest unit (404); infra is 403 unless the dashboard was started with --advanced", async () => {
   const t = await boot(ON);
   assert.equal((await t.send("/services/dashboard/stop", { token: TOKEN })).status, 404);
   assert.equal((await t.send("/services/dashboard/restart", { token: TOKEN })).status, 404);
   assert.equal((await t.send("/services/redis/stop", { token: TOKEN })).status, 403);
   assert.deepEqual(t.calls, []);
-  const adv = await boot({ ...ON, CONTROL_ADVANCED: "1" });
+  const adv = await boot({ advanced: true });
   assert.equal((await adv.send("/services/postgres/stop", { token: TOKEN })).status, 200);
   assert.deepEqual(adv.calls, ["stop postgres"]);
 });

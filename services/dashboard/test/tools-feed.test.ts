@@ -6,6 +6,7 @@ import { FakeBus, recordingLog, testConfig, waitFor } from "@cohost/testing";
 import { runService } from "@cohost/shared";
 import type { BusEvent, EventType } from "@cohost/bus";
 import type { StackService, StackOps } from "../src/stack.js";
+import type { ControlFlags } from "../src/control.js";
 import { dashboardService } from "../src/service.js";
 import { testStore } from "./store-fixture.js";
 
@@ -44,11 +45,11 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-const LOOPBACK: NodeJS.ProcessEnv = {};
-/** The full surface bound to every interface. */
-const NON_LOOPBACK: NodeJS.ProcessEnv = { DASHBOARD_HOST: "0.0.0.0" };
+const LOOPBACK: ControlFlags = {};
+/** The full surface bound to every interface (`--host 0.0.0.0`). */
+const NON_LOOPBACK: ControlFlags = { host: "0.0.0.0" };
 
-async function rig(env: NodeJS.ProcessEnv, replay: BusEvent[] = []) {
+async function rig(flags: ControlFlags, replay: BusEvent[] = []) {
   const dashboard = { port: await freePort(), lan_port: await freePort() };
   const bus = new FeedBus();
   bus.replay = replay;
@@ -58,7 +59,7 @@ async function rig(env: NodeJS.ProcessEnv, replay: BusEvent[] = []) {
   after(() => st.close());
   const svc = dashboardService({
     store: st.store, root: st.root, redeliver: async () => ({ delivered: [], failures: [] }), print: () => {},
-    env, exit: () => {}, lanHost: "127.0.0.1", attachStack: idleStack,
+    flags, exit: () => {}, lanHost: "127.0.0.1", attachStack: idleStack,
   });
   await runService({
     service: "dashboard", health: svc.health, main: svc.main,

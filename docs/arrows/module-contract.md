@@ -8,7 +8,7 @@ The four obligations every application service meets (dashboard-configurable thr
 
 Under the one-place configuration design ([decision](../decisions/config-in-one-place.md)) the settings editor reports secrets as set or not set, lists the units that run an isolation override, serves the presentation table with the schema and answers the success and error shapes of MOD-CFG-001 to -021, `?dryRun=1` (MOD-CFG-013) included, both realized by the dashboard's Settings screen. MOD-UI-001 to -006 are retired lines whose behaviour is the dashboard's DASH-SET-*, marked `[x]` like the dashboard's other retired lines. The MOD-CFG and MOD-UI specs total 28: 27 `[x]`, 1 `[ ]`, 0 `[D]`.
 
-**MAPPED.** 65 specs: 62 implemented, 0 deferred, 3 gaps (MOD-TEST-007, -008: the live-stack tools run, which needs Docker; MOD-CFG-001: the `stack` section in `GET /config/schema`, #393). The settings routes read and write the settings store (MOD-CFG-003 to -017); the manifest declares each unit's settings, documents, secrets and state key (MOD-MAN-015 to -017); every unit has a contract test against the seed (MOD-MAN-011) and a boot test that runs it through `runService` against a projection of only its declared sections and documents, with fake backends, through one declared test input (MOD-MAN-018, `packages/testing/src/boot-projection.ts`, `services/*/test/boot-projection.test.ts`).
+**MAPPED.** 65 specs: 63 implemented, 0 deferred, 2 gaps (MOD-TEST-007, -008: the live-stack tools run, which needs Docker). `GET /config/schema` serves the `stack` section, read by the control plane alone (MOD-CFG-001, #393). The settings routes read and write the settings store (MOD-CFG-003 to -017); the manifest declares each unit's settings, documents, secrets and state key (MOD-MAN-015 to -017); every unit has a contract test against the seed (MOD-MAN-011) and a boot test that runs it through `runService` against a projection of only its declared sections and documents, with fake backends, through one declared test input (MOD-MAN-018, `packages/testing/src/boot-projection.ts`, `services/*/test/boot-projection.test.ts`).
 
 ## Spec Coverage
 
@@ -22,7 +22,7 @@ Under the one-place configuration design ([decision](../decisions/config-in-one-
 | Page (retired to DASH-SET-*) | MOD-UI-001 to MOD-UI-006 | 6 | 0 | 0 |
 | Example service | MOD-EX-001 to MOD-EX-005 | 5 | 0 | 0 |
 
-**Summary:** 62 of 65 specs implemented; 0 deferred; 3 open (MOD-TEST-007, -008, MOD-CFG-001). The six MOD-UI lines are retired placeholders and carry no test. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 63 of 65 specs implemented; 0 deferred; 2 open (MOD-TEST-007, -008). The six MOD-UI lines are retired placeholders and carry no test. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Work required
 

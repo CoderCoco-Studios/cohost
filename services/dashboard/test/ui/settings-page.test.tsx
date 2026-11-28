@@ -936,3 +936,16 @@ test("a slider widget on a key with no bounds, or on a non-number, is treated as
   assert.ok(within(row("turn")).getByRole("spinbutton", { name: "Turn" }));
   assert.ok(within(row("deep_thing")).getByRole("switch"), "a boolean keeps its switch");
 });
+
+// @spec DASH-SET-035
+test("the stack section's page says, in place of its readers, when docker_bin, gpu and images apply and that saving restarts nothing", async () => {
+  const plain = schemaPayload.sections.find((s) => s.path === "plain")!;
+  const schema = { ...schemaPayload, sections: [...schemaPayload.sections, { ...plain, path: "stack", title: "Stack", group: "System", services: [] }] };
+  await open("stack", { schema, routes: { "GET /config/stack": { json: { section: "stack", etag: "s1", unknown: [], keys: { speak_rate_ms: { source: "default", editable: true, value: 10 }, deep_thing: { source: "default", editable: true, value: false } } } } } });
+  const header = text(screen.getByRole("heading", { level: 1, name: "Stack" }).closest(".card-h"));
+  assert.match(header, /settings · stack · \d+ settings?/);
+  assert.match(header, /docker_bin applies at the next Docker command/);
+  assert.match(header, /gpu and images at the next command that creates or starts a container \(Launch, Rebuild, a service's Start or Restart, cohostctl compose up, mise run infra:up\)/);
+  assert.match(header, /saving restarts nothing/);
+  assert.doesNotMatch(header, /read by the dashboard itself|applies at its next start|changes apply when they restart/);
+});

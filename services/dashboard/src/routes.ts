@@ -84,11 +84,13 @@ export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
     store: d.store,
     manifest: SERVICE_MANIFEST,
     stack: () => d.stack.snapshot(),
+    // @spec DASH-STACK-018
+    onWritten: () => d.stack.rederive(),
     gate,
     body: readText,
     models: { store, applied },
   };
-  const secrets = { gate, store: d.store, manifest: SERVICE_MANIFEST, stack: settings.stack, log: d.log };
+  const secrets = { gate, store: d.store, manifest: SERVICE_MANIFEST, stack: settings.stack, onWritten: settings.onWritten, log: d.log };
   const options: OptionsDeps = { urls: d.options?.urls ?? urls, config: () => d.store.config(), ...(d.options?.timeoutMs ? { timeoutMs: d.options.timeoutMs } : {}) };
   const viewers = { client: d.viewers ?? new ViewersClient(d.bus), gate };
   const uiDir = d.uiDir ?? locateUiDir(); // once, at startup; its files are read per request (DASH-BUILD-005)
@@ -202,8 +204,9 @@ export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
         res.end(JSON.stringify({ ok: out.ok, ...(out.detail ? { detail: out.detail } : {}) }));
         return;
       }
-      // @spec DASH-STACK-001, DASH-CTRL-005
+      // @spec DASH-STACK-001, DASH-STACK-018, DASH-CTRL-005
       if (req.method === "GET" && url.pathname === "/stack") {
+        d.stack.rederive(); // the derivation from the store at the request
         res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
         res.end(JSON.stringify(d.stack.snapshot()));
         return;

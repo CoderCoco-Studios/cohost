@@ -392,7 +392,7 @@ test("the shipped example sets brain.cortex.fallback_ack_chance to 0.25 with a c
 });
 
 // @spec CFG-ENV-009
-test("DASHBOARD_HOST is env-only: the dashboard section has no host key, and a YAML key for it is reported as unknown", () => {
+test("the bind address is no setting: the dashboard section has no host key, and a YAML key for it is reported as unknown", () => {
   const shipped = loadShipped() as unknown as { dashboard: Record<string, unknown> };
   assert.equal(Object.keys(shipped.dashboard).some((k) => /^(dashboard_?)?host$/i.test(k)), false);
   assert.equal(Object.keys(shipped).some((k) => /^dashboard_?host$/i.test(k)), false);

@@ -419,3 +419,34 @@ test("freshUnlockLink takes the token from its own environment, else asks for it
   assert.equal(down.ok, false);
   assert.match((down as { why: string }).why, /not running/);
 });
+
+// @spec DASH-UNL-007
+test("freshUnlockLink finds the dashboard at its --host address (127.0.0.1 by default, 0.0.0.0 at 127.0.0.1, :: at [::1]) and reads no DASHBOARD_HOST", async () => {
+  const port = await freePort();
+  const st = await testStore({ edits: { dashboard: { port } } });
+  st.close();
+  const server = http.createServer((_req, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ ok: true, url: "http://x/unlock?n=abc" })); });
+  await new Promise<void>((r) => server.listen(port, "127.0.0.1", r));
+  const store = { dataDir: st.opts.dataDir! };
+  const env = { CONTROL_TOKEN: TOKEN, DASHBOARD_HOST: "10.255.255.1" };
+  try {
+    assert.deepEqual(await freshUnlockLink({ env, store }), { ok: true, url: "http://x/unlock?n=abc" }, "127.0.0.1 by default, whatever DASHBOARD_HOST holds");
+    assert.deepEqual(await freshUnlockLink({ env, store, host: "0.0.0.0" }), { ok: true, url: "http://x/unlock?n=abc" }, "0.0.0.0 is reached at 127.0.0.1");
+    assert.deepEqual(await freshUnlockLink({ env, store, host: "127.0.0.1" }), { ok: true, url: "http://x/unlock?n=abc" });
+  } finally { server.close(); }
+  const six = await freshUnlockLink({ env, store, host: "::" });
+  assert.equal(six.ok, false);
+  assert.match((six as { why: string }).why, new RegExp(`not running at http://\\[::1\\]:${port}`), ":: is reached at ::1, in brackets");
+  const named = await freshUnlockLink({ env, store, host: "fe80::1" });
+  assert.match((named as { why: string }).why, new RegExp(`http://\\[fe80::1\\]:${port}`));
+});
+
+// @spec DASH-UNL-007
+test("the built dashboard:unlock refuses an unknown argument or a --host without a valid address with its usage, exit 2", () => {
+  for (const args of [["--bogus"], ["--host"], ["--host", "not a host"], ["--advanced"]]) {
+    const r = spawnSync(process.execPath, [join(repo, "services", "dashboard", "dist", "unlock-link.js"), ...args], { cwd: repo, env: { PATH: process.env.PATH ?? "", CONTROL_TOKEN: TOKEN, COHOST_TEST_ENV: "1", COHOST_DATA_DIR: join(tmpdir(), "cohost-unlock-args-none"), COHOST_KEY_FILE: join(tmpdir(), "cohost-unlock-args-none.key") }, encoding: "utf8" });
+    assert.equal(r.status, 2, `${args.join(" ")}: ${r.stderr}`);
+    assert.match(r.stderr, /usage: mise run dashboard:unlock \[--host <address>\]/);
+    assert.equal(r.stdout, "");
+  }
+});

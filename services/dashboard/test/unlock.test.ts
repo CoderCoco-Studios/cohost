@@ -59,7 +59,7 @@ async function normal(token: string = TOKEN, o: { links?: UnlockLinks } = {}) {
   const handler = createDashboardHandler({
     bus, log: rec.log, cohostName: "Coco", voiceUrl: "http://127.0.0.1:1",
     store: st.store, root: st.root, services: () => [],
-    stack: { snapshot: () => snap } as unknown as StackService,
+    stack: { snapshot: () => snap, rederive: () => {} } as unknown as StackService,
     uiDir: join(dir, "no-ui"), docsDir: join(dir, "no-docs"),
     unlock: links,
     control: testControl({ gate: gateOf(token) }),
@@ -200,7 +200,7 @@ test("after the link, a reload of / is the page with no nonce, and the page's GE
   const handler = createDashboardHandler({
     bus: new FakeBus(), log: recordingLog().log, cohostName: "Coco", voiceUrl: "http://127.0.0.1:1",
     store: {} as never, services: () => [],
-    stack: { snapshot: () => ({ state: "up", docker: { ok: true }, bus: "connected", action: null, last: null, services: [] }) } as unknown as StackService,
+    stack: { snapshot: () => ({ state: "up", docker: { ok: true }, bus: "connected", action: null, last: null, services: [] }), rederive: () => {} } as unknown as StackService,
     uiDir: dir, docsDir: join(dir, "no-docs"), unlock: links, control: testControl(),
   });
   const port = await listen(guardFullSurface(handler, { loopback: true }));
@@ -282,7 +282,7 @@ test("through the store's gate the right bearer passes, a wrong one is 401, and 
   const port = await listen(guardFullSurface(createDashboardHandler({
     bus: new FakeBus(), log: recordingLog().log, cohostName: "Coco", voiceUrl: "http://127.0.0.1:1",
     store: st.store, root: st.root, services: () => [],
-    stack: { snapshot: () => ({ state: "up", docker: { ok: true }, bus: "connected", action: null, last: null, services: [] }) } as unknown as StackService,
+    stack: { snapshot: () => ({ state: "up", docker: { ok: true }, bus: "connected", action: null, last: null, services: [] }), rederive: () => {} } as unknown as StackService,
     control: testControl({ gate: storeGate(st.store) }),
   }), { loopback: true }));
   assert.equal((await call(port, "POST", "/control", { authorization: `Bearer ${TOKEN}` }, { cmd: "mute" })).status, 204);
@@ -292,7 +292,7 @@ test("through the store's gate the right bearer passes, a wrong one is 401, and 
   const busyPort = await listen(guardFullSurface(createDashboardHandler({
     bus: new FakeBus(), log: recordingLog().log, cohostName: "Coco", voiceUrl: "http://127.0.0.1:1",
     store: st.store, root: st.root, services: () => [],
-    stack: { snapshot: () => ({ state: "up", docker: { ok: true }, bus: "connected", action: null, last: null, services: [] }) } as unknown as StackService,
+    stack: { snapshot: () => ({ state: "up", docker: { ok: true }, bus: "connected", action: null, last: null, services: [] }), rederive: () => {} } as unknown as StackService,
     control: testControl({ gate: storeGate({ checkBearer: async () => "busy", sessionKey: () => undefined }) }),
   }), { loopback: true }));
   for (const [method, path, body] of [["POST", "/control", { cmd: "mute" }], ["PUT", "/secrets/llm.openai.api_key", { value: "x" }], ["POST", "/unlock/link", {}]] as const) {
@@ -435,7 +435,7 @@ async function freePort(): Promise<number> {
 }
 
 // @spec DASH-RCV-002, DASH-RCV-003, DASH-UNL-001, DASH-CTRL-007
-test("runRecovery on DASHBOARD_HOST=0.0.0.0 with invalid settings: the token gates reset-all, the unlock line goes to the terminal printer only", async () => {
+test("runRecovery started with --host 0.0.0.0 --advanced on invalid settings: the token gates reset-all, the unlock line goes to the terminal printer only", async () => {
   const port = await freePort();
   const st = await brokenStore("invalid-settings", { edits: { dashboard: { port } } });
   const { checkStore } = await import("@cohost/store");
@@ -445,7 +445,7 @@ test("runRecovery on DASHBOARD_HOST=0.0.0.0 with invalid settings: the token gat
   const logged: string[] = [];
   const log = { info: (...a: unknown[]) => logged.push(JSON.stringify(a)), warn: (...a: unknown[]) => logged.push(JSON.stringify(a)), error: (...a: unknown[]) => logged.push(JSON.stringify(a)), fatal: (...a: unknown[]) => logged.push(JSON.stringify(a)) };
   const running = runRecovery({
-    env: { DASHBOARD_HOST: "0.0.0.0" }, log, problems, store: st.opts, uiDir: join(dir, "no-ui"), signals: false, exit: () => {}, print: (l) => lines.push(l),
+    env: {}, host: "0.0.0.0", advanced: true, log, problems, store: st.opts, uiDir: join(dir, "no-ui"), signals: false, exit: () => {}, print: (l) => lines.push(l),
   });
   for (let i = 0; i < 100 && lines.length === 0; i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal(lines.length, 1);
@@ -453,7 +453,7 @@ test("runRecovery on DASHBOARD_HOST=0.0.0.0 with invalid settings: the token gat
   const nonce = lines[0]!.split("n=")[1]!;
   assert.ok(!logged.some((l) => l.includes(nonce)), "the nonce never goes through the logger");
   const control = JSON.parse((await call(port, "GET", "/services/control")).text) as { enabled: boolean; unlocked: boolean };
-  assert.deepEqual(control, { runtime: "compose", advanced: false, unlocked: false });
+  assert.deepEqual(control, { runtime: "compose", advanced: true, unlocked: false }, "advanced is the --advanced flag in recovery mode too");
   const etag = (JSON.parse((await call(port, "GET", "/recovery")).text) as { etag: string }).etag;
   assert.equal((await call(port, "POST", "/recovery/reset-all", {}, { etag })).status, 401, "beyond loopback nothing is exempt");
   const fixed = await call(port, "POST", "/recovery/reset-all", { authorization: `Bearer ${TOKEN}` }, { etag });

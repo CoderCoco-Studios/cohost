@@ -32,6 +32,8 @@ export interface StackSnapshot {
   action: null | { kind: StackActionKind; phase: string; startedAt: number };
   last: null | { kind: StackActionKind; ok: boolean; detail?: string; services?: { service: string; status: string; health?: string }[]; finishedAt: number };
   services: { service: string; status: string; health?: string; restartCount?: number; overrides?: Record<string, string>; stale?: boolean; oneShot?: boolean; exitCode?: number }[];
+  /** Whether the next Launch runs each optional service and, when not, the setting that keeps it off; absent while the store cannot be read (DASH-STACK-018). */
+  derived?: { service: string; on: boolean; reason?: string }[];
 }
 
 export type ProgressRowState = "building" | "cached" | "built" | "failed" | "restarting" | "done";
@@ -88,7 +90,7 @@ export interface FeedEvent {
 export interface ControlInfo {
   /** The container runtime: always `compose`. */
   runtime: string;
-  /** True only when `CONTROL_ADVANCED=1`. */
+  /** True only when the dashboard was started with `--advanced` (DASH-CTRL-007). */
   advanced: boolean;
   /** The request carried a valid session cookie: this browser was unlocked by the unlock link (DASH-CTRL-007). */
   unlocked: boolean;

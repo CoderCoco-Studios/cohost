@@ -18,6 +18,8 @@ export interface SecretsDeps {
   manifest: readonly ServiceDef[];
   /** The latest stack status, for the `restart` list. */
   stack: () => Pick<StackSnapshot, "docker" | "services">;
+  /** Called after each successful write: the stack snapshot's derivation is read again (DASH-STACK-018). */
+  onWritten?: () => void;
   log: Pick<Logger, "warn" | "error">;
 }
 
@@ -72,7 +74,7 @@ const scrub = (text: string, values: readonly (string | null)[]): string =>
 /**
  * `PUT /secrets/:path` sets or clears one secret and `PUT /secrets` several in one store write (settings-store STORE-SET-001,
  * which encrypts each value). Always behind the one gate (DASH-CTRL-011), checked before the path, so a wrong token and an
- * unknown path answer 401 and the right token 404; write-only, and never touches a setting, `.env` or a unit. Writes are applied
+ * unknown path answer 401 and the right token 404; write-only, and never touches a setting or a unit. Writes are applied
  * one after the other in arrival order (DASH-SECRET-009).
  */
 // @spec DASH-SECRET-001, DASH-SECRET-002, DASH-SECRET-003, DASH-SECRET-005, DASH-SECRET-006, DASH-SECRET-007, DASH-SECRET-008, DASH-SECRET-009, DASH-SECRET-010, DASH-SECRET-011, DASH-SECRET-012
@@ -153,6 +155,7 @@ export async function handleSecrets(d: SecretsDeps, req: http.IncomingMessage, r
     return true;
   }
 
+  d.onWritten?.();
   const restart = restartFor(d, changes.map(([p]) => p));
   json(res, 200, multi
     ? { ok: true, set: Object.fromEntries(changes.map(([p, v]) => [p, v !== null])), restart }

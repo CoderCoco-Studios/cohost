@@ -48,20 +48,22 @@ export function agoWords(ms: number): string {
   return s < 60 ? unit(s, "second") : s < 3600 ? unit(Math.floor(s / 60), "minute") : unit(Math.floor(s / 3600), "hour");
 }
 
-/** Rows needing attention (down, crash-looping, stale) first; each group keeps the snapshot's (manifest) order. */
-export function sortServices(list: readonly ServiceHealth[]): ServiceHealth[] {
-  return [...list.filter(needsAttention), ...list.filter((s) => !needsAttention(s))];
+/** Rows needing attention (down, crash-looping, stale) first, an Off one never (DASH-UI-071); each group keeps the snapshot's (manifest) order. */
+export function sortServices(list: readonly ServiceHealth[], off: ReadonlyMap<string, string> = new Map()): ServiceHealth[] {
+  const attn = (s: ServiceHealth) => !off.has(s.service) && needsAttention(s);
+  return [...list.filter(attn), ...list.filter((s) => !attn(s))];
 }
 
 /** What a stack action's phase means, in words (DASH-UI-020). */
 export function phaseWords(phase: string): string {
+  if (phase === "removing") return "removing the containers of services turned off";
   if (phase === "compose-build") return "building images and starting containers";
   if (phase === "waiting") return "waiting for every service";
   if (phase === "starting") return "starting";
   return phase; // `stopping`, `running`, `restarting <service>` read as they are
 }
 
-/** The step of a launch or rebuild: 1 while building, 2 while waiting; other kinds have none. */
+/** The step of a launch or rebuild: 1 while removing and building, 2 while waiting; other kinds have none. */
 export function stackStep(kind: StackActionKind, phase: string): 1 | 2 | undefined {
   if (kind !== "launch" && kind !== "rebuild") return undefined;
   return phase === "waiting" ? 2 : 1;
@@ -86,10 +88,21 @@ export function containerStatus(c: Pick<Container, "status" | "health" | "oneSho
   return { status: "stopped", word };
 }
 
-/** The containers of the snapshot that have no row of their own in the `services` message, by service name (DASH-UI-065). */
-export function infraContainers(stack: StackSnapshot | null, services: readonly Pick<ServiceHealth, "service">[] | null): Container[] {
+/** A row of the Infrastructure group: a container, or an optional service derived off that has no container (DASH-UI-071). */
+export type InfraEntry = { kind: "container"; c: Container } | { kind: "off"; service: string; reason: string };
+
+/**
+ * The containers of the snapshot that have no row of their own in the `services` message, and the Off services without such a
+ * row (the engine servers), together by service name (DASH-UI-065, DASH-UI-071).
+ */
+export function infraContainers(stack: StackSnapshot | null, services: readonly Pick<ServiceHealth, "service">[] | null, off: ReadonlyMap<string, string> = new Map()): InfraEntry[] {
   const rows = new Set((services ?? []).map((s) => s.service));
-  return (stack?.services ?? []).filter((c) => !rows.has(c.service)).toSorted((a, b) => (a.service < b.service ? -1 : a.service > b.service ? 1 : 0));
+  const entries: InfraEntry[] = [
+    ...(stack?.services ?? []).filter((c) => !rows.has(c.service)).map((c) => ({ kind: "container" as const, c })),
+    ...[...off].filter(([service]) => !rows.has(service)).map(([service, reason]) => ({ kind: "off" as const, service, reason })),
+  ];
+  const name = (e: InfraEntry) => (e.kind === "container" ? e.c.service : e.service);
+  return entries.toSorted((a, b) => (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0));
 }
 
 /** A launch progress row's state in words (DASH-UI-055). */
@@ -122,9 +135,10 @@ export function stackCause(s: StackSnapshot): string[] {
   return out;
 }
 
-/** Services whose derived state is up, of all listed: `2 of 3 services healthy`. */
-export function healthySummary(list: readonly Pick<ServiceHealth, "state">[]): string {
-  return `${list.filter((x) => x.state === "up").length} of ${list.length} services healthy`;
+/** Services whose derived state is up, of all listed but the Off ones (DASH-UI-071): `2 of 3 services healthy`. */
+export function healthySummary(list: readonly Pick<ServiceHealth, "service" | "state">[], off: ReadonlyMap<string, string> = new Map()): string {
+  const counted = list.filter((x) => !off.has(x.service));
+  return `${counted.filter((x) => x.state === "up").length} of ${counted.length} services healthy`;
 }
 
 /** Why a start, restart, stop or stack action cannot be sent right now, or undefined (DASH-UI-008). */

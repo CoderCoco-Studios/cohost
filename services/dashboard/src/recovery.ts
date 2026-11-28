@@ -14,7 +14,7 @@ import {
   personalityUnits, readExport, restoreBackup, sectionOf, writeProjections, type NoticeOut, type Store, type StoreOptions, type StorePeek, type StoreProblem,
 } from "@cohost/store";
 import { BodyTooLarge, readBody } from "./body.js";
-import { fullSurfaceBind } from "./control.js";
+import { fullSurfaceBind, type ControlFlags } from "./control.js";
 import { guardFullSurface } from "./host.js";
 import { handleUi, locateUiDir } from "./static.js";
 
@@ -100,7 +100,7 @@ export interface RecoveryHandlerDeps {
   log: Pick<Logger, "info" | "error">;
   /** Where the store and the key file are (tests point at temporary ones); the defaults otherwise. */
   store?: StoreOptions;
-  /** `CONTROL_ADVANCED`, reported by `GET /services/control` as in normal mode. */
+  /** The `--advanced` flag, reported by `GET /services/control` as in normal mode (DASH-CTRL-007). */
   advanced?: boolean;
   /** The unlock link's nonces (DASH-UNL-002); a private set by default. */
   unlock?: UnlockLinks;
@@ -447,7 +447,8 @@ export function createRecoveryHandler(d: RecoveryHandlerDeps): http.RequestListe
   };
 }
 
-export interface RecoveryOptions {
+/** `host` and `advanced` are the start flags `--host` and `--advanced` (DASH-CTRL-012), read as in normal mode. */
+export interface RecoveryOptions extends ControlFlags {
   env: NodeJS.ProcessEnv;
   log: Pick<Logger, "info" | "warn" | "error" | "fatal">;
   /** The problems that started recovery mode (`checkStore()`). */
@@ -505,7 +506,7 @@ export function showUnlockLine(o: { base: string; links: UnlockLinks; terminal: 
 // @spec DASH-RCV-001, DASH-RCV-002, DASH-RCV-003, DASH-RCV-011, DASH-UNL-001
 export async function runRecovery(o: RecoveryOptions): Promise<boolean> {
   const exit = o.exit ?? ((c: number) => process.exit(c));
-  const { bind, cfg } = fullSurfaceBind(o.env);
+  const { bind, cfg } = fullSurfaceBind({ host: o.host, advanced: o.advanced });
   const links = new UnlockLinks();
   const { port, allowedHosts, fromStore } = recoveryAddress(peekStore(o.store ?? {}));
   let resolveValid: () => void = () => {};
@@ -549,7 +550,8 @@ export async function runRecovery(o: RecoveryOptions): Promise<boolean> {
   return true;
 }
 
-export interface StartOptions {
+/** `host` and `advanced` are the start flags `--host` and `--advanced` (DASH-CTRL-012), handed to config recovery mode. */
+export interface StartOptions extends ControlFlags {
   env?: NodeJS.ProcessEnv;
   /** Creates the logger, once the store's `logging` section is registered as the logging source (STORE-PKG-003). */
   makeLog: () => Pick<Logger, "info" | "warn" | "error" | "fatal">;
@@ -598,7 +600,7 @@ export async function startDashboard(o: StartOptions): Promise<void> {
     if (peek !== undefined && peek.verifier === undefined) { fail(noVerifier); return; }
     let ok: boolean;
     try {
-      ok = await runRecovery({ env, log, problems, store: storeOpts, ...(o.exit ? { exit: o.exit } : {}), ...(o.open ? { open: o.open } : {}), ...o.recovery });
+      ok = await runRecovery({ env, host: o.host, advanced: o.advanced, log, problems, store: storeOpts, ...(o.exit ? { exit: o.exit } : {}), ...(o.open ? { open: o.open } : {}), ...o.recovery });
     } catch (err) {
       log.error(err instanceof Error ? err.message : String(err));
       exit(1);

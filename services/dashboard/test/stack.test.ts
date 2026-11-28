@@ -4,7 +4,7 @@ import http from "node:http";
 import { FakeBus, recordingLog } from "@cohost/testing";
 import type { Runtime, StackResult, StackStatus } from "@cohost/control";
 import { createDashboardHandler } from "../src/routes.js";
-import { setupControl } from "../src/control.js";
+import { setupControl, type ControlFlags } from "../src/control.js";
 import { UNUSED_STORE, gateFor } from "./control-fixture.js";
 import { StackService, type StackOps, type StackSnapshot } from "../src/stack.js";
 
@@ -269,12 +269,12 @@ test("onChange fires when the state, a container, the action, last or the bus ch
 // ---------- the routes
 
 const TOKEN = "s3cret-control-token-for-stack-000001";
-/** The environment of a run: no variable switches the stack routes off (DASH-CTRL-001); the gate is the test's. */
-const ON: NodeJS.ProcessEnv = {};
+/** The start flags of a run: none switches the stack routes off (DASH-CTRL-001); the gate is the test's. */
+const ON: ControlFlags = {};
 
 class CtlBus extends FakeBus { async resetGroup() {} }
 
-async function boot(env: NodeJS.ProcessEnv, statusAtBoot: StackStatus | null = up()) {
+async function boot(flags: ControlFlags, statusAtBoot: StackStatus | null = up()) {
   const bus = new CtlBus();
   const rec = recordingLog();
   const lifecycle: string[] = [];
@@ -285,7 +285,7 @@ async function boot(env: NodeJS.ProcessEnv, statusAtBoot: StackStatus | null = u
     async stop(id) { lifecycle.push(`stop ${id}`); await lifeGate; return { ok: true }; },
     async restart(id) { lifecycle.push(`restart ${id}`); await lifeGate; return { ok: true }; },
   };
-  const setup = setupControl(env, bus, rec.log, gateFor(TOKEN), rt);
+  const setup = setupControl(flags, bus, rec.log, gateFor(TOKEN), rt);
   const svc = new StackService({ log: rec.log, bus: () => "connected", pid: 4242 });
   const f = fakeOps(statusAtBoot ?? none);
   // statusAtBoot === null: nothing has been probed yet
@@ -313,9 +313,9 @@ test("GET /stack answers the snapshot without a token", async () => {
 });
 
 // @spec DASH-STACK-002, DASH-CTRL-001
-test("every POST /stack/* is served on every run, CONTROL_ENABLED or not, behind the gate", async () => {
-  for (const flag of ["0", "1"]) {
-    const t = await boot({ ...ON, CONTROL_ENABLED: flag });
+test("every POST /stack/* is served on every run, whatever the flags, behind the gate", async () => {
+  for (const flags of [ON, { advanced: true }]) {
+    const t = await boot(flags);
     for (const k of ["launch", "stop", "restart", "consolidate", "rebuild"]) assert.equal((await t.send(`/stack/${k}`)).status, 401, k);
     assert.deepEqual(t.f.calls.filter((c) => c !== "status"), []);
   }

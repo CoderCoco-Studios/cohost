@@ -360,19 +360,18 @@ test("Change token in the panel opens the field for that token, checks it, and r
 });
 
 // @spec DASH-ACC-010
-test("the dialog explains that the .env variables are read once at start and take effect after a restart, and that the token is set with mise run config:token at once", () => {
+test("the dialog explains that --host and --advanced are flags of mise run dashboard read once at start and changed by restarting it, not on the Settings screen, and that the token is set with mise run config:token at once", () => {
   const { app } = mount();
   ask(app, "control");
   const where = within(dlg()).getByText(/Where these are set/i).closest("details")!;
-  for (const name of ["CONTROL_ADVANCED", "DASHBOARD_HOST"]) assert.ok(where.textContent!.includes(name), name);
-  assert.ok(!where.textContent!.includes("CONTROL_TOKEN"), "the token is not a .env variable");
-  assert.ok(!dlg().textContent!.includes("CONTROL_ENABLED"), "CONTROL_ENABLED does not exist");
-  assert.ok(!where.textContent!.includes("VIEWERS_TOKEN"), "one token");
-  assert.match(where.textContent!, /\.env/);
-  assert.match(where.textContent!, /once when it starts/i);
-  assert.match(where.textContent!, /after it restarts/i);
-  assert.match(where.textContent!, /mise run config:token and takes effect at once/i);
-  assert.match(where.textContent!, /never sets anything/i);
+  const t = where.textContent!;
+  for (const flag of ["--host", "--advanced", "mise run dashboard"]) assert.ok(t.includes(flag), flag);
+  for (const gone of ["CONTROL_ADVANCED", "DASHBOARD_HOST", ".env", "CONTROL_ENABLED", "VIEWERS_TOKEN"]) assert.ok(!dlg().textContent!.includes(gone), gone);
+  assert.match(t, /once when it starts/i);
+  assert.match(t, /restart(ing)? (it|the dashboard) with or without the flag/i);
+  assert.match(t, /neither is on the Settings screen/i);
+  assert.match(t, /mise run config:token and takes effect at once/i);
+  assert.match(t, /never sets anything/i);
 });
 
 // @spec DASH-ACC-011

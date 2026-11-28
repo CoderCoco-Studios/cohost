@@ -188,6 +188,8 @@ test("the other kinds show their phase words and no step: stopping, restarting <
   show("consolidate", "running"); assert.match(t(), /Consolidation.*running/); assert.ok(!/step/.test(t()));
   show("rebuild", "compose-build"); assert.match(t(), /Rebuild.*step 1 of 2/);
   show("launch", "starting"); assert.match(t(), /step 1 of 2/);
+  show("launch", "removing"); assert.match(t(), /Launch.*removing the containers of services turned off · step 1 of 2/);
+  show("rebuild", "removing"); assert.match(t(), /Rebuild.*removing the containers of services turned off · step 1 of 2/);
 });
 
 // @spec DASH-UI-020

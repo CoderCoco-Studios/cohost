@@ -141,7 +141,7 @@ test("every unit of the isolated stack answers its declared input", { skip, time
     }
     for (const unit of ISOLATED) {
       const r = await api("POST", `/services/${unit}/start`, { isolated: true }, { "content-type": "application/json" });
-      assert.ok(r.status === 200 || r.status === 202, `${unit}: isolated start answered ${r.status} ${JSON.stringify(r.json)}`);
+      assert.ok((r.status === 200 || r.status === 202) && r.json?.ok === true, `${unit}: isolated start answered ${r.status} ${JSON.stringify(r.json)}`);
     }
     // every unit the settings run is up before injecting
     for (let i = 0; ; i++) {

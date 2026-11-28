@@ -101,19 +101,19 @@ to the LAN with only the cleartext token in front of it.
 
 ### How it listens: two listeners (chosen)
 
-The full surface on `DASHBOARD_HOST` (default `127.0.0.1`; `0.0.0.0` makes it
-reachable from another machine) at the dashboard port (default 3000); a second
-listener on all interfaces at `DASHBOARD_LAN_PORT`
+The full surface on the address of `mise run dashboard --host <address>`
+(default `127.0.0.1`; `--host 0.0.0.0` makes it reachable from another machine) at the dashboard port (default 3000); a second
+listener on all interfaces at `dashboard.lan_port`
 (default 3001) whose handler knows only the ungated routes a sink page
 needs: `GET /`, `/ws`, `GET /audio/*`, `POST /sink`, `/health`. Host-locality holds by construction: the LAN
 listener has no code path to a gated route. The owner's own URL
 (`http://localhost:3000`) and a same-PC OBS source (`http://localhost:3000/?sink=1`)
-are unchanged; a second-PC OBS source moves to port 3001. When the owner sets
-`DASHBOARD_HOST` to a non-loopback address, the full surface is reachable from
+are unchanged; a second-PC OBS source moves to port 3001. When the owner starts
+the dashboard with a non-loopback `--host` address, the full surface is reachable from
 other machines, and every stack and lifecycle action there needs
 `CONTROL_TOKEN`, as every Viewers route does (the dashboard does not start
 without it). One more port
-and one more environment variable.
+and one more start flag.
 
 ## Selection
 
@@ -134,7 +134,7 @@ on the same PC at `http://localhost:3001/?sink=1`; test uploads reach eyes and e
 (not over HTTP from a container to the host), and voice is reached on the Compose network; the dashboard reaches
 Redis and voice on loopback ports Docker Desktop forwards into the distro; and
 the control plane runs `docker.exe` when `docker` is not on the WSL path
-(`COHOST_DOCKER_BIN`). The dashboard LLD (One PC: WSL2 with Docker Desktop)
+(the setting `stack.docker_bin`, `auto` by default). The dashboard LLD (One PC: WSL2 with Docker Desktop)
 and the deployment single-PC checklist specify each path.
 
 Fit: the selection would flip to the peer-check option if a second-PC OBS

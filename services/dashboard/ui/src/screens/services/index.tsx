@@ -4,11 +4,11 @@ import type { ScreenProps } from "../../app/screens";
 import { PageHeading } from "../../components/PageHeading";
 import { EmptyState, ErrorState, LoadingState } from "../../components/StateBlocks";
 import { useApi, useFeed } from "../../state/hooks";
-import { attentionCount } from "../../state/derive";
+import { attentionCount, offServices } from "../../state/derive";
 import { useEgress, type EgressEntry } from "../../state/egress";
 import type { UnitDescriptor } from "../../state/types";
 import { blockReason, infraContainers, sortServices } from "./model";
-import { InfraRow } from "./InfraRow";
+import { InfraRow, OffInfraRow } from "./InfraRow";
 import { ServiceRow } from "./ServiceRow";
 import { StackCard } from "./StackCard";
 import { TestSheet } from "./TestSheet";
@@ -43,10 +43,11 @@ function useControlAndManifest(): [Loaded, () => void] {
 /**
  * The Services screen: the always-visible stack card, then the service list as a real table (one row per service, keyed
  * by name, needing-attention rows first) with the lifecycle, pause and Test actions of the manifest's units, then the
- * Infrastructure group of the containers that send no heartbeat, and the per-unit test side sheet. Loading, empty, error
+ * Infrastructure group of the containers that send no heartbeat (and the engine servers the settings turn off), and the
+ * per-unit test side sheet. An optional service the stack derives off and that has no container reads Off (DASH-UI-071). Loading, empty, error
  * and stale (socket closed) states follow the design.
  */
-// @spec DASH-UI-007, DASH-UI-059, DASH-UI-021, DASH-UI-025, DASH-UI-030, DASH-UI-031, DASH-UI-032, DASH-UI-001, DASH-UI-065
+// @spec DASH-UI-007, DASH-UI-059, DASH-UI-021, DASH-UI-025, DASH-UI-030, DASH-UI-031, DASH-UI-032, DASH-UI-001, DASH-UI-065, DASH-UI-071
 export function Screen(_props: ScreenProps) {
   const [load, reload] = useControlAndManifest();
   const services = useFeed((f) => f.services);
@@ -54,9 +55,10 @@ export function Screen(_props: ScreenProps) {
   const stale = useStale();
   const [testing, setTesting] = useState<string | null>(null);
   const blocked = blockReason(stack);
-  const rows = useMemo(() => (services ? sortServices(services) : null), [services]);
-  const attention = attentionCount(services);
-  const infra = useMemo(() => infraContainers(stack, services), [stack, services]);
+  const off = useMemo(() => offServices(stack), [stack]);
+  const rows = useMemo(() => (services ? sortServices(services, off) : null), [services, off]);
+  const attention = attentionCount(services, off);
+  const infra = useMemo(() => infraContainers(stack, services, off), [stack, services, off]);
   const overrides = useMemo(() => new Map((stack?.services ?? []).map((c) => [c.service, Object.entries(c.overrides ?? {}).map(([k, v]) => `${k}=${v}`).join(", ")])), [stack]);
   const onTest = useCallback((id: string) => setTesting(id), []);
   const egress = useEgress();
@@ -87,15 +89,16 @@ export function Screen(_props: ScreenProps) {
                 <thead><tr><th scope="col">Service</th><th scope="col">State</th><th scope="col">Why</th><th scope="col">Last seen</th><th scope="col">Actions</th></tr></thead>
                 <tbody>
                   {rows!.map((s) => (
-                    <ServiceRow key={s.service} s={s} unit={load.units.get(s.service)} blocked={blocked} isolatedBy={overrides.get(s.service) ?? ""} onTest={onTest} egress={egressBy.get(s.service) ?? []} />
+                    <ServiceRow key={s.service} s={s} off={off.get(s.service)} unit={load.units.get(s.service)} blocked={blocked} isolatedBy={overrides.get(s.service) ?? ""} onTest={onTest} egress={egressBy.get(s.service) ?? []} />
                   ))}
                 </tbody>
                 {infra.length ? (
                   <tbody className="svc-group">
                     <tr className="svc-group-h"><th scope="colgroup" colSpan={5}>Infrastructure</th></tr>
-                    {infra.map((c) => {
-                      const unit = load.units.get(c.service);
-                      return <InfraRow key={c.service} c={c} action={stack?.action?.kind} restartable={unit !== undefined && (!unit.infra || load.advanced)} blocked={blocked} />;
+                    {infra.map((e) => {
+                      if (e.kind === "off") return <OffInfraRow key={e.service} service={e.service} reason={e.reason} />;
+                      const unit = load.units.get(e.c.service);
+                      return <InfraRow key={e.c.service} c={e.c} action={stack?.action?.kind} restartable={unit !== undefined && (!unit.infra || load.advanced)} blocked={blocked} />;
                     })}
                   </tbody>
                 ) : null}

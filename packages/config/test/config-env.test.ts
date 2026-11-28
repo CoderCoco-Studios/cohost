@@ -49,17 +49,6 @@ const ALLOWED = new Set([
   "CONTROL_TOKEN", "EDITOR", "PATH", "HOME", "HOSTNAME", "WSLENV", "NO_COLOR",
 ]);
 
-/**
- * Reads still tolerated (`<file>::<NAME>`): the dashboard's exposure switches, which become its `--host`/`--advanced` flags
- * (dashboard DASH-CTRL-012). The test
- * fails on a read that is neither allowed nor listed here, and on a listed read that no longer exists.
- */
-const PENDING = new Set<string>([
-  "services/dashboard/src/control.ts::CONTROL_ADVANCED",
-  "services/dashboard/src/control.ts::DASHBOARD_HOST",
-  "services/dashboard/src/unlock-link.ts::DASHBOARD_HOST",
-]);
-
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     // dist-ui is the UI build output (minified third-party code, not source): the scan reads source only.
@@ -83,7 +72,7 @@ function envReads(file: string, text: string): string[] {
 }
 
 // @spec CFG-ENV-012
-test("cohost source reads only the permitted environment variables; the pending list shrinks to empty", () => {
+test("cohost source reads only the permitted environment variables", () => {
   const found: string[] = [];
   for (const top of ["packages", "services"]) {
     for (const pkg of readdirSync(join(repo, top))) {
@@ -92,10 +81,8 @@ test("cohost source reads only the permitted environment variables; the pending 
       for (const f of sourceFiles(src)) found.push(...envReads(relative(repo, f).split(sep).join("/"), readFileSync(f, "utf8")));
     }
   }
-  const unexpected = found.filter((r) => !ALLOWED.has(r.split("::")[1]!) && !PENDING.has(r));
+  const unexpected = found.filter((r) => !ALLOWED.has(r.split("::")[1]!));
   assert.deepEqual(unexpected, [], "an environment variable that is not in the permitted set; operator settings live in the settings store");
-  const stale = [...PENDING].filter((r) => !found.includes(r));
-  assert.deepEqual(stale, [], "a pending read that no longer exists: delete it from PENDING");
 });
 
 // @spec CFG-ENV-008
@@ -113,7 +100,7 @@ test("CONTROL_TOKEN is read only by the dashboard and @cohost/control, by no ser
   assert.deepEqual(token.filter((f) => !f.startsWith("services/dashboard/") && !f.startsWith("packages/control/")), [], "CONTROL_TOKEN read outside the dashboard and @cohost/control");
   assert.deepEqual(found.filter((r) => r.endsWith("::CONTROL_ENABLED")), []);
   assert.deepEqual(found.filter((r) => r.endsWith("::HEARTBEAT_INTERVAL_MS")), [], "the heartbeat interval is fixed (shared-runtime SHARED-LIFE-007)");
-  assert.deepEqual(found.filter((r) => /::(CONTROL_ADVANCED|DASHBOARD_HOST|COHOST_DOCKER_BIN)$/.test(r) && !PENDING.has(r)), []);
+  assert.deepEqual(found.filter((r) => /::(CONTROL_ADVANCED|DASHBOARD_HOST|COHOST_DOCKER_BIN)$/.test(r)), [], "the exposure switches are flags of mise run dashboard (dashboard DASH-CTRL-012)");
 });
 
 // @spec CFG-ENV-012

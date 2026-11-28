@@ -6,6 +6,7 @@ import type { Publisher } from "@cohost/bus";
 import { findWorkspaceRoot, type Logger } from "@cohost/config";
 import type { DashboardDeps } from "./routes.js";
 import type { Gate } from "./access.js";
+import type { DashboardFlags } from "./args.js";
 
 export interface ControlSetup {
   /** Pass to createDashboardHandler: the one lock and the service controller. */
@@ -14,35 +15,34 @@ export interface ControlSetup {
   bind: string;
 }
 
-const nonEmpty = (v: string | undefined): string | undefined => (v !== undefined && v.trim() !== "" ? v.trim() : undefined);
+/** The start flags the control setup reads (DASH-CTRL-012): the full-surface address and advanced control. */
+export type ControlFlags = Partial<Pick<DashboardFlags, "host" | "advanced">>;
 
 /**
- * The full-surface address (`DASHBOARD_HOST`, else loopback) and the control configuration (`CONTROL_ADVANCED`), shared by
- * normal mode and config recovery mode. No control token is read: the gate checks a bearer against the settings store's
- * verifier (DASH-CTRL-011).
+ * The full-surface address (`--host`, else loopback) and the control configuration (`--advanced`), shared by normal mode and
+ * config recovery mode. No environment variable and no setting is read, and no control token: the gate checks a bearer against
+ * the settings store's verifier (DASH-CTRL-011).
  */
-// @spec DASH-CTRL-003, CFG-ENV-009
-export function fullSurfaceBind(env: NodeJS.ProcessEnv): { bind: string; cfg: ControlConfig } {
-  const bind = nonEmpty(env.DASHBOARD_HOST) ?? LOOPBACK_BIND;
-  // The dashboard's own --advanced flag replaces this read (dashboard DASH-CTRL-012).
-  return { bind, cfg: loadControlConfig({ advanced: env.CONTROL_ADVANCED === "1" }) };
+// @spec DASH-CTRL-003, DASH-CTRL-008
+export function fullSurfaceBind(flags: ControlFlags): { bind: string; cfg: ControlConfig } {
+  return { bind: flags.host ?? LOOPBACK_BIND, cfg: loadControlConfig({ advanced: flags.advanced === true }) };
 }
 
 // @spec DASH-CTRL-001, DASH-CTRL-003, DASH-CTRL-008, CTRL-STACK-001
 /**
- * Reads CONTROL_ADVANCED and DASHBOARD_HOST env and builds the controller, on every run: no variable switches the stack and
- * lifecycle routes off. `gate` is the one lock over the settings store. `runtime` can be injected for tests.
+ * Builds the controller from the start flags, on every run: no flag switches the stack and lifecycle routes off. `gate` is the
+ * one lock over the settings store. `runtime` can be injected for tests.
  */
 export function setupControl(
-  env: NodeJS.ProcessEnv,
+  flags: ControlFlags,
   bus: Publisher & GroupResetter,
   log: Logger,
   gate: Gate,
   runtime?: Runtime,
 ): ControlSetup {
-  const { bind, cfg } = fullSurfaceBind(env);
-  if (!isLoopback(bind)) log.warn({ bind }, "the dashboard is bound to a non-loopback address: the control token and the session cookie travel in cleartext over plain HTTP; use a reverse proxy or SSH tunnel");
-  if (cfg.advanced) log.warn("CONTROL_ADVANCED=1: redis/postgres can be stopped from the dashboard");
+  const { bind, cfg } = fullSurfaceBind(flags);
+  if (!isLoopback(bind)) log.warn({ bind }, "the dashboard is bound to a non-loopback address: the control token and the session cookie travel in cleartext over plain HTTP; use it on a network you trust, or reach it through an SSH tunnel");
+  if (cfg.advanced) log.warn("--advanced: redis/postgres can be stopped from the dashboard");
   const rt = runtime ?? new ComposeRuntime({ cwd: findWorkspaceRoot() ?? process.cwd(), warn: (msg) => log.warn(msg) });
   const controller = new ServiceController({
     runtime: rt,

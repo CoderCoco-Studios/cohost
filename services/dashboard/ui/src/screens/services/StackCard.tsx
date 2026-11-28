@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useStale } from "../../app/connection";
 import { useLaunchDialog } from "../../app/LaunchDialog";
 import { ActionStatus } from "../../components/ActionStatus";
@@ -7,6 +7,7 @@ import { ConfirmDialog } from "../../components/Dialog";
 import { Status, stackStatus } from "../../components/Status";
 import { useAction, useApi, useFeed } from "../../state/hooks";
 import type { StackActionKind, StackSnapshot } from "../../state/types";
+import { offServices } from "../../state/derive";
 import { KIND_LABEL, blockReason, healthySummary, phaseWords, stackCause, stackStep } from "./model";
 import { Since } from "./Since";
 
@@ -46,6 +47,7 @@ export function StackCard() {
   const api = useApi();
   const stack = useFeed((f) => f.stack);
   const services = useFeed((f) => f.services);
+  const off = useMemo(() => offServices(stack), [stack]);
   const progress = useFeed((f) => f.progress);
   const launchDialog = useLaunchDialog();
   const stale = useStale();
@@ -82,7 +84,7 @@ export function StackCard() {
         <div className="card-h">
           <h2 id="stack-h">Stack</h2>
           {info ? <Status status={info.status} label={info.word} /> : null}
-          {services && services.length > 0 ? <span className="small muted">{healthySummary(services)}</span> : null}
+          {services && services.length > 0 ? <span className="small muted">{healthySummary(services, off)}</span> : null}
         </div>
         <div className="card-b stack-y">
           {stack === null ? <p className="muted">Waiting for the stack status…</p> : (

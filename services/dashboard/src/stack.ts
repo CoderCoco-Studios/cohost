@@ -2,8 +2,9 @@ import type { Logger } from "@cohost/config";
 import {
   BuildProgress, BuildTerminal, ONE_SHOTS, SERVICE_MANIFEST, StackController, containerService, stackState,
   type BuildEvent, type ContainerStatus, type RuntimeResult, type ServiceController, type StackActionKind, type StackControllerOptions,
-  type LockResult, type StackResult, type StackState, type StackStatus,
+  deriveOptionalServices, type LockResult, type ServiceDerivation, type StackRead, type StackResult, type StackState, type StackStatus,
 } from "@cohost/control";
+import { StoreError } from "@cohost/store";
 import { PlainLog, createScreen, type Screen } from "./build-log.js";
 
 export type BusState = "connected" | "unreachable";
@@ -20,6 +21,40 @@ export interface StackSnapshot {
    * `oneShot` marks a one-shot job's container, and `exitCode` is its code once it has exited (DASH-STACK-001).
    */
   services: { service: string; status: string; health?: string; restartCount?: number; overrides?: Record<string, string>; stale?: true; oneShot?: true; exitCode?: number }[];
+  /**
+   * Whether the next Launch runs each optional service, and why not (control-plane CTRL-STACK-025 to CTRL-STACK-030); absent
+   * while the settings store cannot be read (DASH-STACK-018).
+   */
+  derived?: ServiceDerivation[];
+}
+
+/** SQLite's primary result code for a lock another connection holds. */
+const SQLITE_BUSY = 5;
+
+/** Whether a failed read only met another connection's lock: the store's own `busy`, or SQLite's `SQLITE_BUSY`. */
+function busy(e: unknown): boolean {
+  if (e instanceof StoreError) return e.kind === "busy";
+  const code = (e as { errcode?: unknown } | undefined)?.errcode;
+  return typeof code === "number" && (code & 0xff) === SQLITE_BUSY;
+}
+
+/**
+ * The optional services' derivation from one read of the settings store (settings-store STORE-SET-008). A read that fails only
+ * because the store is busy answers the last derivation, so lock contention does not drop it; any other failure means the store
+ * cannot be used, and answers undefined. The read carries which credentials are set, never a value, and the derivation names
+ * settings only.
+ */
+// @spec DASH-STACK-018
+export function storeDerivation(store: { stackRead(): StackRead }): () => ServiceDerivation[] | undefined {
+  let last: ServiceDerivation[] | undefined;
+  return () => {
+    try {
+      last = deriveOptionalServices(store.stackRead());
+    } catch (e) {
+      if (!busy(e)) last = undefined;
+    }
+    return last;
+  };
 }
 
 export type ProgressRowState = "building" | "cached" | "built" | "failed" | "restarting" | "done";
@@ -132,6 +167,8 @@ export interface StackServiceOptions {
   pid?: number;
   /** The least time between two `stack-progress` pushes (default 250 ms); 0 pushes every change. */
   progressMs?: number;
+  /** The optional services' derivation (DASH-STACK-018), read at each `rederive`; undefined while the store cannot be read. */
+  derive?: () => ServiceDerivation[] | undefined;
 }
 
 export const PROBE_MS = 5000;
@@ -149,6 +186,7 @@ const message = (err: unknown): string => (err instanceof Error ? err.message : 
 export class StackService {
   private ops?: StackOps;
   private status?: StackStatus;
+  private derived?: ServiceDerivation[];
   private slot?: string;
   private unlock?: () => void;
   private foreign?: string;
@@ -208,7 +246,19 @@ export class StackService {
           };
         })
         .toSorted((a, b) => (a.service < b.service ? -1 : a.service > b.service ? 1 : 0)),
+      ...(this.derived ? { derived: this.derived.map((d) => ({ ...d })) } : {}),
     };
+  }
+
+  /**
+   * Reads the derivation again (one read of the settings store) and tells listeners when the snapshot changed: called after each
+   * status probe and after each successful settings or secret write, never by `GET /stack` (DASH-STACK-018).
+   */
+  // @spec DASH-STACK-018, DASH-FEED-008
+  rederive(): void {
+    if (!this.o.derive) return;
+    this.derived = this.o.derive();
+    this.refresh();
   }
 
   // @spec DASH-FEED-008
@@ -245,6 +295,7 @@ export class StackService {
   private observe(s: StackStatus): void {
     if (!s.docker.ok) { // a failed read lists no containers: it says nothing about the counts, so they are kept
       this.status = s;
+      this.rederive();
       this.refresh();
       return;
     }
@@ -260,6 +311,7 @@ export class StackService {
     });
     this.counts = next;
     this.status = { ...s, services };
+    this.rederive();
     this.refresh();
   }
 

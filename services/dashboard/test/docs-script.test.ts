@@ -15,7 +15,7 @@ test("the dashboard task depends on build:native and build:ui, then runs the doc
   assert.deepEqual(dashboard.run, [
     `mise run docs:build || echo '${NOTICE}' >&2`,
     "tsc -b services/dashboard",
-    "node services/dashboard/dist/index.js ${usage_open:+--open}",
+    'node services/dashboard/dist/index.js ${usage_host:+--host "$usage_host"} ${usage_advanced:+--advanced} ${usage_open:+--open}',
   ]);
   assert.equal((dashboard.dir ?? "").replace(/\/$/, ""), repoRoot.replace(/\/$/, ""), "runs from the repository root wherever it is started");
   assert.ok(dependencyClosure("dashboard").has("install"), "build:ui installs the workspace first");
@@ -55,13 +55,32 @@ test("docs build, then the dashboard build, then the dashboard", () => {
   assert.equal(r.stderr, "");
 });
 
-// @spec DEPLOY-HOST-001, DASH-UNL-014
-test("the task declares an --open flag and passes --open to the dashboard exactly when it was given", () => {
+// @spec DEPLOY-HOST-001, DEPLOY-TOOL-025, DASH-UNL-014
+test("the task declares --host <address>, --advanced and --open and passes each to the dashboard exactly when it was given", () => {
   const usage = (dashboard as unknown as { usage?: string }).usage ?? "";
+  assert.match(usage, /flag "--host <address>"/);
+  assert.match(usage, /flag "--advanced"/);
   assert.match(usage, /flag "--open"/);
-  // mise sets usage_open=true for `mise run dashboard --open` and leaves it unset otherwise.
-  assert.deepEqual(run({}, { usage_open: "true" }).calls.at(-1), "node services/dashboard/dist/index.js --open");
-  assert.deepEqual(run({}).calls.at(-1), "node services/dashboard/dist/index.js");
+  // mise sets usage_<flag> for each flag given (`true` for a switch, the value for --host) and leaves it unset otherwise.
+  const last = (env: Record<string, string>) => run({}, env).calls.at(-1);
+  assert.equal(last({ usage_open: "true" }), "node services/dashboard/dist/index.js --open");
+  assert.equal(last({}), "node services/dashboard/dist/index.js");
+  assert.equal(last({ usage_advanced: "true" }), "node services/dashboard/dist/index.js --advanced");
+  assert.equal(last({ usage_host: "::", usage_advanced: "true", usage_open: "true" }), "node services/dashboard/dist/index.js --host :: --advanced --open");
+  assert.equal(last({ usage_host: "0.0.0.0" }), "node services/dashboard/dist/index.js --host 0.0.0.0");
+});
+
+// @spec DEPLOY-TOOL-025, DASH-UNL-007
+test("dashboard:unlock declares --host <address> and passes it to unlock-link.js exactly when it was given", () => {
+  const unlock = task("dashboard:unlock") as unknown as { usage?: string; run: string[] };
+  assert.match(unlock.usage ?? "", /flag "--host <address>"/);
+  const cmd = unlock.run.at(-1)!;
+  const dir = mkdtempSync(join(tmpdir(), "dash-unlock-task-"));
+  writeFileSync(join(dir, "node"), `#!/bin/sh\necho "node $*"\n`);
+  chmodSync(join(dir, "node"), 0o755);
+  const out = (env: Record<string, string>) => spawnSync("sh", ["-c", cmd], { env: { PATH: `${dir}:/usr/bin:/bin`, ...env }, encoding: "utf8" }).stdout.trim();
+  assert.equal(out({}), "node services/dashboard/dist/unlock-link.js");
+  assert.equal(out({ usage_host: "::" }), "node services/dashboard/dist/unlock-link.js --host ::");
 });
 
 // @spec DEPLOY-HOST-006

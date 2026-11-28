@@ -156,10 +156,15 @@ export class UnlockLinks {
   }
 }
 
-/** The address an unlock link names: the bound address, `127.0.0.1` for an unspecified one, an IPv6 one in brackets. */
+/**
+ * Where the dashboard bound to `bind` is reached from this machine, the base of its unlock links and of the unlock task's
+ * request: the bound address, an unspecified one at the loopback address of its family (`0.0.0.0` at `127.0.0.1`, `::` at
+ * `::1`), an IPv6 address in brackets.
+ */
+// @spec DASH-UNL-001, DASH-UNL-007
 export function unlockBase(bind: string, port: number): string {
-  const host = bind === "0.0.0.0" || bind === "::" || bind === "" ? "127.0.0.1" : bind.includes(":") ? `[${bind}]` : bind;
-  return `http://${host}:${port}`;
+  const host = bind === "0.0.0.0" || bind === "" ? "127.0.0.1" : bind === "::" ? "::1" : bind;
+  return `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
 }
 
 /** A request's path without its query string, for logs: `/unlock?n=` carries a one-time nonce that must never be logged. */

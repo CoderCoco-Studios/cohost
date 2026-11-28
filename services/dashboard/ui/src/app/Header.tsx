@@ -1,10 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { SegmentedGroup } from "../components/SegmentedGroup";
 import { ActionStatus } from "../components/ActionStatus";
 import { Status, stackStatus, type StatusInfo } from "../components/Status";
-import { attentionCount } from "../state/derive";
+import { attentionCount, offServices } from "../state/derive";
 import { useAccess, useApi, useFeed, useMute } from "../state/hooks";
 import { useStale } from "./connection";
 import { useRuntime } from "./providers";
@@ -32,7 +32,8 @@ function brainStatus(state: unknown): StatusInfo {
 // @spec DASH-NAV-002, DASH-UI-024, DASH-UI-003, DASH-UI-018, DASH-ACC-001
 export function Header({ name, route, onNavigate, mute }: { name: string; route: Route; onNavigate: (r: Route) => void; /** The shell owns it so the `m` shortcut and this button share one pending state. */ mute: ReturnType<typeof useMute> }) {
   const { theme, audio } = useRuntime();
-  const attention = attentionCount(useFeed((f) => f.services));
+  const stackSnap = useFeed((f) => f.stack);
+  const attention = attentionCount(useFeed((f) => f.services), useMemo(() => offServices(stackSnap), [stackSnap]));
   const brain = brainStatus(useFeed((f) => (f.latest["brain.status"]?.data as { state?: unknown } | undefined)?.state));
   const stack = useFeed((f) => f.stack?.state);
   const stale = useStale();

@@ -67,3 +67,20 @@ export const InfraRow = memo(function InfraRow({ c, action, restartable, blocked
     </tr>
   );
 });
+
+/**
+ * An engine server the stack derives off that has no container, under the Infrastructure group: Off, a stopped status, with the
+ * reason the settings keep it off as its why, and no action (DASH-UI-071).
+ */
+// @spec DASH-UI-071
+export const OffInfraRow = memo(function OffInfraRow({ service, reason }: { service: string; reason: string }) {
+  return (
+    <tr className="svc-row svc-infra">
+      <th scope="row" className="svc-name"><span className="mono wrap">{service}</span></th>
+      <td data-label="State"><div className="svc-state"><Status status="stopped" label="Off" /></div></td>
+      <td data-label="Why"><span className="small">{reason}</span></td>
+      <td data-label="Last seen"><span className="svc-age small muted">{NA}</span><span className="svc-restarts small muted" /></td>
+      <td data-label="Actions" />
+    </tr>
+  );
+});

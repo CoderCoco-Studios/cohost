@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { FakeBus, recordingLog } from "@cohost/testing";
 import { createDashboardHandler } from "../src/routes.js";
-import { setupControl } from "../src/control.js";
+import { setupControl, type ControlFlags } from "../src/control.js";
 import { StackService } from "../src/stack.js";
 import { TEST_GATE, TOKEN, UNUSED_STORE } from "./control-fixture.js";
 
@@ -21,11 +21,11 @@ class CtlBus extends FakeBus {
   }
 }
 
-async function boot(env: NodeJS.ProcessEnv = {}, maxImage = 64, ttlMs = 300_000) {
+async function boot(flags: ControlFlags = {}, maxImage = 64, ttlMs = 300_000) {
   const bus = new CtlBus();
   const rec = recordingLog();
   const uploads = { maxImageBytes: maxImage, maxAudioBytes: 64, ttlMs };
-  const setup = setupControl(env, bus, rec.log, TEST_GATE);
+  const setup = setupControl(flags, bus, rec.log, TEST_GATE);
   const server = http.createServer(createDashboardHandler({
     bus, log: rec.log, cohostName: "Coco", voiceUrl: "http://127.0.0.1:1",
     store: UNUSED_STORE, services: () => UP,
@@ -172,9 +172,9 @@ test("there is no upload route: GET /uploads/<id> is 404 even for a stored uploa
 });
 
 // @spec DASH-CTRL-004, DASH-CTRL-005
-test("gate: the three routes need the bearer token, CONTROL_ENABLED or not", async () => {
-  for (const flag of ["0", "1"]) {
-    const t = await boot({ CONTROL_ENABLED: flag });
+test("gate: the three routes need the bearer token, whatever the flags", async () => {
+  for (const flags of [{}, { advanced: true }]) {
+    const t = await boot(flags);
     assert.equal((await t.text({ level: "bus", text: "hi" }, null)).status, 401);
     assert.equal((await t.text({ level: "bus", text: "hi" }, "wrong")).status, 401);
     assert.equal((await t.bin("/inject/image", Buffer.from("x"), "image/png", null)).status, 401);

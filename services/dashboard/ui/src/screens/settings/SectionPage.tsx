@@ -17,6 +17,11 @@ import { validateKey, type Errors } from "./validate";
 
 /** What a live section's save says about the units that read it (DASH-SET-002). */
 export const LIVE_LINE = "a save applies at once, open pages included, and restarts nothing";
+/**
+ * What the `stack` section's page says in place of its readers: the control plane reads it when it builds a Docker command, so
+ * each key applies at the next command that uses it and a save restarts nothing (DASH-SET-035).
+ */
+export const STACK_LINE = "read by the control plane · docker_bin applies at the next Docker command, gpu and images at the next command that creates or starts a container (Launch, Rebuild, a service's Start or Restart, cohostctl compose up, mise run infra:up); saving restarts nothing";
 
 /** The settings keys whose engine or provider sends private data somewhere, and the service that sends it (DASH-SET-034). */
 const EGRESS_KEYS: Record<string, EgressEntry["service"]> = {
@@ -135,7 +140,7 @@ function UnknownKeys({ paths, onRemove }: { paths: string[]; onRemove: () => Pro
  * One settings page: the title, the about line, the config path with the setting count and readers, then the keys in
  * collapsible groups and the save bar (design: Page header, Rows and groups). A section shown on this page (`page`) is a group.
  */
-// @spec DASH-SET-002, DASH-SET-003, DASH-SET-004, DASH-SET-025, DASH-SET-033
+// @spec DASH-SET-002, DASH-SET-003, DASH-SET-004, DASH-SET-025, DASH-SET-033, DASH-SET-035
 export function SectionPage({ primary, members }: { primary: SectionModel; members: SectionModel[] }) {
   const settings = useSettings();
   const sections = useSettingsState((s) => s.sections);
@@ -159,8 +164,12 @@ export function SectionPage({ primary, members }: { primary: SectionModel; membe
         {primary.about ? <p className="muted">{primary.about}</p> : null}
         <p className="small muted">
           {`settings · `}<code className="mono">{primary.path}</code>{` · ${count} ${count === 1 ? "setting" : "settings"} · `}
-          {primary.services.length > 0 ? `read by ${primary.services.join(", ")}` : "read by the dashboard itself"}
-          {primary.live ? ` · ${LIVE_LINE}` : primary.services.length > 0 ? " · changes apply when they restart" : " · applies at its next start"}
+          {primary.path === "stack" ? STACK_LINE : (
+            <>
+              {primary.services.length > 0 ? `read by ${primary.services.join(", ")}` : "read by the dashboard itself"}
+              {primary.live ? ` · ${LIVE_LINE}` : primary.services.length > 0 ? " · changes apply when they restart" : " · applies at its next start"}
+            </>
+          )}
         </p>
       </div>
       <div className="card-b">

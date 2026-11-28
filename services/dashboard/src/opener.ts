@@ -26,9 +26,6 @@ export function firstOnly<A extends unknown[]>(open: (...args: A) => void): (...
   return (...args) => { if (done) return; done = true; open(...args); };
 }
 
-/** True when the dashboard was started with `--open` (`mise run dashboard --open`, deployment DEPLOY-HOST-001). */
-export const wantsOpen = (argv: readonly string[]): boolean => argv.slice(2).includes("--open");
-
 /** The opener for this machine and the arguments that go before the URL, or undefined when the platform has none. */
 // @spec DASH-UNL-014
 export function openerFor(host: OpenerHost): { cmd: string; args: string[] } | undefined {

@@ -131,8 +131,9 @@ export function TokenForm({ kind, action, rejected, onStored, onCancel }: TokenF
       <details className="where">
         <summary>Where these are set</summary>
         <p className="help">
-          <code>CONTROL_ADVANCED</code> and <code>DASHBOARD_HOST</code> are set in <code>.env</code>, in the cohost folder. The dashboard
-          reads them once when it starts, so a change takes effect only after it restarts. The token is set with
+          <code>--host</code> (the address other machines reach the dashboard at) and <code>--advanced</code> (Redis and Postgres
+          can be restarted and stopped here) are flags of <code>mise run dashboard</code>. The dashboard reads them once when it
+          starts, so each is changed by restarting it with or without the flag; neither is on the Settings screen. The token is set with
           <code> mise run config:token</code> and takes effect at once; it ends every unlocked browser session.
           This dialog never sets anything: it only checks a token you paste and remembers it for this page.
         </p>

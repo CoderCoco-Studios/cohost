@@ -38,7 +38,7 @@ async function boot(o: Opts = {}) {
   const server = http.createServer(createDashboardHandler({
     bus, log: rec.log, cohostName: "Coco", voiceUrl: "http://127.0.0.1:1",
     store, root: st.root, services: () => [],
-    stack: { snapshot: () => snap } as unknown as StackService,
+    stack: { snapshot: () => snap, rederive: () => {} } as unknown as StackService,
     control: testControl({ controller }),
   }));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -55,13 +55,16 @@ async function boot(o: Opts = {}) {
 }
 
 // @spec MOD-CFG-001
-test("GET /config/schema lists every declared section and dashboard with its readers, JSON Schema and secrets, ungated", async () => {
+test("GET /config/schema lists every declared section, dashboard, renderer and stack with its readers, JSON Schema and secrets, ungated", async () => {
   const t = await boot();
   const r = await t.get("/config/schema");
   assert.equal(r.status, 200);
   const { sections } = (await r.json()) as { sections: { path: string; services: string[]; schema: any; secrets: string[] }[] };
   const declared = [...new Set(SERVICE_MANIFEST.flatMap((s) => s.config))];
-  assert.deepEqual(sections.map((s) => s.path), [...declared, "dashboard", "renderer"]);
+  assert.deepEqual(sections.map((s) => s.path), [...declared, "dashboard", "renderer", "stack"]);
+  const stack = sections.find((s) => s.path === "stack")!;
+  assert.deepEqual([stack.services, stack.secrets], [[], []], "stack is read by no unit and holds no credential");
+  assert.deepEqual(Object.keys(stack.schema.properties).toSorted(), ["docker_bin", "gpu", "images"]);
   assert.deepEqual(sections.find((s) => s.path === "renderer")!.services, []);
   assert.deepEqual(sections.find((s) => s.path === "renderer")!.secrets, []);
   const llm = sections.find((s) => s.path === "llm")!;
@@ -507,4 +510,17 @@ test("GET /config/schema serves the avatar-model and slider widgets and live: tr
   assert.deepEqual(renderer.keys["model"]!.widget, { type: "avatar-model" });
   assert.deepEqual(renderer.keys["turn"]!.widget, { type: "slider", step: 1 });
   for (const s of sections.filter((x) => x.path !== "renderer")) assert.equal("live" in s, false, `${s.path} has no live field`);
+});
+
+// @spec MOD-CFG-001, DASH-SET-035
+test("the stack section is read, checked and saved like any other, and a save of it lists no unit to restart", async () => {
+  const t = await boot({ stack: { services: [{ service: "voice", status: "running" }, { service: "tts", status: "running" }] } });
+  const r = (await (await t.get("/config/stack")).json()) as { keys: Record<string, unknown> };
+  assert.ok("gpu" in r.keys && "docker_bin" in r.keys);
+  const bad = await t.put("/config/stack", { etag: t.etag(), values: { docker_bin: "/usr/bin/evil" } });
+  assert.equal(bad.status, 400);
+  const saved = await t.put("/config/stack", { etag: t.etag(), values: { gpu: "off" } });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(((await saved.json()) as { restart: string[] }).restart, []);
+  assert.equal(t.section("stack")["gpu"], "off");
 });

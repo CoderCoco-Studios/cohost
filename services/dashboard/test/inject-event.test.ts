@@ -4,7 +4,7 @@ import http from "node:http";
 import { FakeBus, recordingLog } from "@cohost/testing";
 import type { HealthState, ServiceHealth } from "@cohost/control";
 import { createDashboardHandler } from "../src/routes.js";
-import { setupControl } from "../src/control.js";
+import { setupControl, type ControlFlags } from "../src/control.js";
 import { StackService } from "../src/stack.js";
 import { AUTH, TEST_GATE, TOKEN, UNUSED_STORE } from "./control-fixture.js";
 
@@ -14,10 +14,10 @@ import { AUTH, TEST_GATE, TOKEN, UNUSED_STORE } from "./control-fixture.js";
 const ids = ["chat", "eyes", "ears", "salience", "affect", "memory", "cortex", "tools", "voice", "mouth", "avatar"];
 const health = (state: HealthState): ServiceHealth[] => ids.map((service) => ({ service, state, restarts: 0 }));
 
-async function boot(env: NodeJS.ProcessEnv = {}, states: Record<string, HealthState> = {}) {
+async function boot(flags: ControlFlags = {}, states: Record<string, HealthState> = {}) {
   const bus = new (class extends FakeBus { async resetGroup() {} })();
   const rec = recordingLog();
-  const setup = setupControl(env, bus, rec.log, TEST_GATE);
+  const setup = setupControl(flags, bus, rec.log, TEST_GATE);
   const services = () => health("up").map((s) => (states[s.service] ? { ...s, state: states[s.service]! } : s));
   const server = http.createServer(createDashboardHandler({
     bus, log: rec.log, cohostName: "Coco", voiceUrl: "http://127.0.0.1:1",

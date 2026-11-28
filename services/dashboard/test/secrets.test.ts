@@ -43,7 +43,7 @@ async function boot(o: Opts = {}) {
   const handler = createDashboardHandler({
     bus, log: rec.log, cohostName: "Coco", voiceUrl: "http://127.0.0.1:1",
     store, root: st.root, services: () => [],
-    stack: { snapshot: () => snap } as unknown as StackService,
+    stack: { snapshot: () => snap, rederive: () => {} } as unknown as StackService,
     control: testControl({ gate: gateFor(TOKEN) }),
   });
   const mk = (h: http.RequestListener) => new Promise<http.Server>((r) => { const s = http.createServer(h); s.listen(0, "127.0.0.1", () => r(s)); });

@@ -4,7 +4,7 @@
 
 ## Status
 
-**#393 no `.env`, step 1 built:** 274 specs: 267 `[x]`, 7 `[ ]`, 0 `[D]`; see the index entry for the open gaps.
+**#393 no `.env`, steps 1 and 3 built:** 274 specs: 270 `[x]`, 4 `[ ]`, 0 `[D]`; no cohost source reads the dashboard's former exposure variables, and the CFG-ENV-012 scan tolerates no pending read (CFG-ENV-008, -009, -012); see the index entry for the open gaps.
 
 **#372 settings-store design (docs only, not built):** 268 specs: 236 `[x]`, 32 `[ ]`, 0 `[D]`; the loader reads the unit's projection and the delivered credentials; the YAML and secrets-file specs are retired (still `[ ]` while the code has them) ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
 
@@ -27,7 +27,7 @@ Orientation:
 - docs/intent/config/config-design.md
 
 ### EARS
-- docs/intent/config/config-specs.md (274 specs, prefix `CFG`: 252 `[x]`, 22 `[ ]`, 0 `[D]`; CFG-URL-003 is a retired placeholder, CFG-USR-005 does not exist, and no number is reused)
+- docs/intent/config/config-specs.md (274 specs, prefix `CFG`: 270 `[x]`, 4 `[ ]`, 0 `[D]`; CFG-URL-003 is a retired placeholder, CFG-USR-005 does not exist, and no number is reused)
 
 ### Tests
 `@spec CFG-` annotations are in:

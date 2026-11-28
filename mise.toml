@@ -159,18 +159,25 @@ run = "scripts/compose-smoke.sh"
 description = "Build and start the dashboard on this machine (it brings up the stack)"
 depends = ["build:native", "build:ui"]
 raw = true
-usage = 'flag "--open" help="Open the unlock link in the browser once the dashboard is listening"'
+# Each flag given is passed on to the dashboard, which reads it once at start (deployment DEPLOY-TOOL-025, dashboard DASH-CTRL-012).
+# @spec DEPLOY-TOOL-025
+usage = '''
+flag "--host <address>" help="The address the full dashboard listens on (default 127.0.0.1); another address lets other machines reach it"
+flag "--advanced" help="Let Redis and Postgres be restarted and stopped from the dashboard"
+flag "--open" help="Open the unlock link in the browser once the dashboard is listening"
+'''
 run = [
   "mise run docs:build || echo 'mise run dashboard: the docs build failed (see above); starting the dashboard anyway' >&2",
   "tsc -b services/dashboard",
-  "node services/dashboard/dist/index.js ${usage_open:+--open}",
+  'node services/dashboard/dist/index.js ${usage_host:+--host "$usage_host"} ${usage_advanced:+--advanced} ${usage_open:+--open}',
 ]
 
 [tasks."dashboard:unlock"]
 description = "Print a fresh unlock link for the running dashboard (the control token from CONTROL_TOKEN in this command's environment, else a hidden prompt)"
 depends = ["build:native"]
 raw = true
-run = ["tsc -b services/dashboard", "node services/dashboard/dist/unlock-link.js"]
+usage = 'flag "--host <address>" help="The address the dashboard was started with (default 127.0.0.1)"'
+run = ["tsc -b services/dashboard", 'node services/dashboard/dist/unlock-link.js ${usage_host:+--host "$usage_host"}']
 
 [tasks."dashboard:ui"]
 description = "Run the dashboard UI's Vite dev server"

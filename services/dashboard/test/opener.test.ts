@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import type { ChildProcess, SpawnOptions } from "node:child_process";
-import { openInBrowser, openerFor, spawnOpener, wantsOpen, type OpenerHost, type Spawn } from "../src/opener.js";
+import { openInBrowser, openerFor, spawnOpener, type OpenerHost, type Spawn } from "../src/opener.js";
+import { parseDashboardArgs } from "../src/args.js";
 
 const URL_ = "http://127.0.0.1:3000/unlock?n=SECRETNONCE";
 
@@ -20,9 +21,10 @@ test("the opener: wslview under WSL when it is on PATH, else cmd.exe /c start; x
 
 // @spec DASH-UNL-014
 test("--open is asked for by the argument alone", () => {
-  assert.equal(wantsOpen(["node", "index.js", "--open"]), true);
-  assert.equal(wantsOpen(["node", "index.js"]), false);
-  assert.equal(wantsOpen(["node", "index.js", "--opened"]), false);
+  const open = (args: string[]) => { const r = parseDashboardArgs(args); assert.ok(r.ok); return r.flags.open; };
+  assert.equal(open(["--open"]), true);
+  assert.equal(open([]), false);
+  assert.equal(parseDashboardArgs(["--opened"]).ok, false);
 });
 
 // @spec DASH-UNL-014

@@ -71,7 +71,7 @@ test("an infrastructure unit has Restart, Redis and Postgres only with advanced 
   const containers: C[] = [{ service: "ollama", status: "running" }, { service: "redis", status: "running" }, { service: "models", status: "exited", oneShot: true, exitCode: 0 }];
   const a = await mountServices({ manifest: MANIFEST, services: [svc("chat")], stack: stackMsg({ services: containers }) });
   assert.ok(within(rowOf("ollama")).getByRole("button", { name: "Restart ollama" }));
-  assert.equal(within(rowOf("redis")).queryByRole("button"), null, "redis needs CONTROL_ADVANCED");
+  assert.equal(within(rowOf("redis")).queryByRole("button"), null, "redis needs --advanced");
   assert.equal(within(rowOf("models")).queryByRole("button"), null, "models is not a unit");
   a.unmount();
   await mountServices({ manifest: MANIFEST, control: { runtime: "compose", advanced: true, unlocked: false }, services: [svc("chat")], stack: stackMsg({ services: containers }) });

@@ -13,11 +13,12 @@ import { openStore } from "@cohost/store";
 // The dashboard opens the test environment's temporary settings store (scripts/test-env.sh), seeded from the examples. Before
 // it starts, the test sets there a control token of its own (sent as the bearer; the dashboard refuses a CONTROL_TOKEN in its
 // own environment, settings-store STORE-TOK-005) and the settings of STAND_INS: each unit's stand-in backends (the values of
-// its isolation preset, control-plane CTRL-MANIFEST-003) with eyes, ears (the http source) and mouth (the dryrun sink) on and
-// Discord off. A Launch passes no isolation preset, so the stand-ins are settings here. Launch derives the optional services
-// from them (control-plane CTRL-STACK-025 to CTRL-STACK-030): eyes, ears and mouth on, connector-discord and the engine
-// servers off; the test checks that derivation, that every unit it turns on is up and that no container of one it turns off
-// exists, then injects into each unit that runs.
+// its isolation preset, control-plane CTRL-MANIFEST-003) with ears (the http source) and mouth (the dryrun sink) on, and vision
+// and Discord off. A Launch passes no isolation preset, so the stand-ins are settings here. Launch derives the optional
+// services from them (control-plane CTRL-STACK-025 to CTRL-STACK-030): ears and mouth on, eyes, connector-discord and the
+// engine servers off; the test checks that derivation, that every unit it turns on is up and that no container of one it turns
+// off exists. It then starts eyes and connector-discord isolated (their presets; the start adds the named service's profile,
+// CTRL-STACK-032), waits for them, and injects into each unit that runs.
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const env: NodeJS.ProcessEnv = { ...process.env };
@@ -70,7 +71,7 @@ async function waitSpeakingGateOpen(deadline: number): Promise<void> {
     await sleep(1000);
   }
 }
-/** The stand-in settings of the stack under test: each unit's isolation preset as settings, eyes, ears and mouth on. */
+/** The stand-in settings of the stack under test: each unit's isolation preset as settings, ears and mouth on. */
 const STAND_INS: Record<string, unknown> = {
   "chat.sources": ["fake"],
   "brain.memory.store": "memory",
@@ -79,7 +80,7 @@ const STAND_INS: Record<string, unknown> = {
   "tools.mode": "mock",
   "voice.engine": "stub",
   "avatar.driver": "null",
-  "vision.enabled": true,
+  "vision.enabled": false,
   "vision.provider": "stub",
   "ears.sources": ["http"],
   "ears.stt_engine": "stub",
@@ -88,8 +89,10 @@ const STAND_INS: Record<string, unknown> = {
   "connections.discord.enabled": false,
 };
 /** The optional services STAND_INS turns on and off (control-plane CTRL-STACK-025). */
-const DERIVED_ON = ["eyes", "ears", "mouth"];
-const DERIVED_OFF = ["connector-discord", "tts-pocket", "stt-nemotron", "stt-kyutai"];
+const DERIVED_ON = ["ears", "mouth"];
+const DERIVED_OFF = ["eyes", "connector-discord", "tts-pocket", "stt-nemotron", "stt-kyutai"];
+/** Derived off, started isolated after Launch: eyes needs no OBS and the connector no Discord under their presets. */
+const ISOLATED = ["eyes", "connector-discord"];
 const chat = (text: string) => ({ platform: "twitch", user: "live_verify", text, mentionsCohost: true });
 
 // @spec MOD-TEST-007, MOD-TEST-008
@@ -136,10 +139,14 @@ test("every unit of the isolated stack answers its declared input", { skip, time
     for (const off of DERIVED_OFF) {
       assert.equal((await sh(["ps", "-aq", "--filter", `label=com.docker.compose.service=${off}`])).trim(), "", `${off} is derived off: no container`);
     }
+    for (const unit of ISOLATED) {
+      const r = await api("POST", `/services/${unit}/start`, { isolated: true }, { "content-type": "application/json" });
+      assert.ok(r.status === 200 || r.status === 202, `${unit}: isolated start answered ${r.status} ${JSON.stringify(r.json)}`);
+    }
     // every unit the settings run is up before injecting
     for (let i = 0; ; i++) {
       const states: Record<string, string> = Object.fromEntries((await api("GET", "/services")).json.services.map((s: any) => [s.service, s.state]));
-      const bad = Object.entries(states).filter(([u, st]) => !DERIVED_OFF.includes(u) && st !== "up");
+      const bad = Object.entries(states).filter(([u, st]) => (!DERIVED_OFF.includes(u) || ISOLATED.includes(u)) && st !== "up");
       if (bad.length === 0) break;
       assert.ok(i < 60, `units not up: ${bad.map((b) => b.join("=")).join(", ")}`);
       await sleep(3000);
@@ -151,6 +158,7 @@ test("every unit of the isolated stack answers its declared input", { skip, time
       { unit: "tools", send: () => api("POST", "/inject/text", { level: "service", as: "tool", text: JSON.stringify({ tool: "live_verify__noop", arguments: {} }) }), types: ["inject.result"], pred: (d) => d.includes('"ok":true'), also: "tool.result" },
       { unit: "eyes", send: () => api("POST", "/inject/image?level=service", PNG, { "content-type": "image/png" }), types: ["inject.result"], pred: (d) => d.includes('"ok":true') },
       { unit: "ears", send: () => api("POST", "/inject/audio?level=service", wav(), { "content-type": "audio/wav" }), types: ["inject.result"], pred: (d) => d.includes('"ok":true') },
+      { unit: "connector-discord", send: () => api("POST", "/inject/audio?level=service&target=connector-discord", wav(), { "content-type": "audio/wav" }), types: ["inject.result"], pred: (d) => d.includes('"ok":true') && d.includes("Discord is off") },
       { unit: "salience", send: () => api("POST", "/inject/event", { unit: "salience", type: "chat.message", data: chat("hey Coco, salience check?") }), types: ["attention.focus"], pred: (d) => d.includes("salience check") },
       { unit: "affect", send: () => api("POST", "/inject/event", { unit: "affect", type: "chat.message", data: chat("this is awesome and amazing!!") }), types: ["affect.state"], pred: (d) => d.includes("live_verify") },
       { unit: "memory", send: () => api("POST", "/inject/event", { unit: "memory", type: "memory.recall.request", data: { id: "lv-recall", query: "live verify" } }), types: ["memory.recall.reply"], pred: (d) => d.includes("lv-recall") },

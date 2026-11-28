@@ -117,3 +117,34 @@ test("every colour the stylesheets use is a custom property declared on :root", 
   const colourish = [...used].filter((v) => /^--(bg|surface|line|ctl|fg|muted|faint|accent|current|on-|ok|warn|bad|build|shadow|lift|scrim|thumb)/.test(v));
   for (const v of colourish) assert.ok(declared.has(v), `${v} is used but not declared on :root`);
 });
+
+const TERM = ["--term-bg", "--term-fg", "--term-cursor", "--term-selection",
+  ...["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"].flatMap((c) => [`--term-${c}`, `--term-bright-${c}`])];
+
+// @spec DASH-THEME-007
+test("the light set and both dark sets define every build log terminal token", () => {
+  assert.equal(TERM.length, 20);
+  for (const [name, set] of [["light", light], ["dark", darkAuto], ["dark (manual)", darkManual]] as const) {
+    for (const t of TERM) assert.ok(set[t], `${name} ${t}`);
+  }
+  for (const t of TERM) assert.equal(darkAuto[t], darkManual[t], `dark ${t} is the same in both dark blocks`);
+});
+
+// @spec DASH-THEME-009
+for (const [name, set, exempt] of [["light", light, ["--term-white", "--term-bright-white"]], ["dark", darkAuto, ["--term-black"]]] as const) {
+  test(`${name}: --term-fg and every ANSI colour but the set's exemptions reach 4.5:1 on --term-bg; --term-bright-black is not exempt`, () => {
+    assert.ok(!(exempt as readonly string[]).includes("--term-bright-black"));
+    const bg = set["--term-bg"]!;
+    for (const t of TERM.filter((k) => !["--term-bg", "--term-cursor", "--term-selection", ...exempt].includes(k))) {
+      assert.match(set[t]!, /^#[0-9a-fA-F]{6}$/, `${name} ${t} is a hex colour`);
+      assert.ok(ratio(set[t]!, bg) >= 4.5, `${name} ${t} on --term-bg: ${ratio(set[t]!, bg).toFixed(2)}`);
+    }
+  });
+}
+
+// @spec DASH-THEME-001
+test("the @xterm/xterm stylesheet is imported as bundled, from the package, not copied into the UI's own stylesheets", () => {
+  const main = readFileSync(new URL("../../ui/src/main.tsx", import.meta.url), "utf8");
+  assert.match(main, /^import "@xterm\/xterm\/css\/xterm\.css";$/m);
+  assert.ok(!readdirSync(stylesDir).some((f) => /xterm/i.test(f)), "no copy under ui/src/styles");
+});

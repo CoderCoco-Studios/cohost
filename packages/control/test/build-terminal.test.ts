@@ -74,6 +74,28 @@ test("step output: a line is cut after 4096 visible characters, SGR not counted,
   assert.equal(plain[2], `#1 ${"c".repeat(4096)}`);
 });
 
+// @spec CTRL-STACK-028
+test("step output: text after a step's last \\n is held, written when a later \\n ends it, when the step completes, or at finish", () => {
+  const { t, plain } = term();
+  t.push(vtx("sha256:a", "[1/3] RUN a", { started: T(0) }));
+  t.push(vtx("sha256:b", "[2/3] RUN b", { started: T(0) }));
+  t.push(vtx("sha256:c", "[3/3] RUN c", { started: T(0) }));
+  t.push(out("sha256:a", "one\npar"));
+  assert.deepEqual(plain, ["#1 [1/3] RUN a", "#1 one"], "the partial line is held");
+  t.push(out("sha256:a", "tial\n"));
+  assert.deepEqual(plain.slice(2), ["#1 partial"], "a later \\n ends it");
+  t.push(out("sha256:b", "held to completion"));
+  assert.equal(plain.length, 3);
+  t.push(vtx("sha256:b", "[2/3] RUN b", { started: T(0), completed: T(1000) }));
+  assert.deepEqual(plain.slice(3), ["#2 [2/3] RUN b", "#2 held to completion", "=> [2/3] RUN b 1.0s"], "written when the step completes, before its completion line");
+  t.push(out("sha256:c", "held to finish"));
+  assert.equal(plain.length, 6);
+  t.finish(true, START + 2000);
+  assert.deepEqual(plain.slice(6), ["#3 [3/3] RUN c", "#3 held to finish", "FINISHED 2.0s"], "written at finish, before FINISHED");
+  const bytes = t.frame(START + 2000);
+  assert.ok(bytes.includes(`#3 ${ESC}[0mheld to finish${ESC}[0m\r\n`), JSON.stringify(bytes));
+});
+
 // @spec CTRL-STACK-036, CTRL-STACK-031
 test("completion lines: => name duration in blue, => CACHED name in blue, => ERROR name duration in red with the error text; once per step", () => {
   const { t, plain } = term();

@@ -1,10 +1,11 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { ActionStatus } from "../components/ActionStatus";
 import { Button } from "../components/Button";
 import { Dialog } from "../components/Dialog";
 import { Icon } from "../components/Icon";
 import { useFeed, type useMute } from "../state/hooks";
 import { ConfirmBars } from "./ConfirmBars";
+import { useRuntime } from "./providers";
 
 type Mute = ReturnType<typeof useMute>;
 import type { ProgressRow, StackProgress } from "../state/types";
@@ -21,27 +22,111 @@ export function useLaunchDialog(): LaunchDialogControl { return useContext(Ctx);
 /** A row whose build or restart has finished: it reads complete, with no step (DASH-UI-055). */
 const FINISHED: ReadonlySet<ProgressRow["state"]> = new Set(["built", "cached", "done"]);
 
+/** What the build log disclosure shows beside a control when `GET /stack/log` is answered 401 (DASH-UI-075). */
+export const LOG_LOCKED = "Unlock the dashboard to copy, download or read the log as text.";
+
+type LogControl = "Copy" | "Download .log" | "Text view";
+type LogFetch = { ok: true; text: string; headers?: Headers } | { ok: false; message: string };
+
+/** The file name in a `content-disposition` header, if it names one. */
+function dispositionName(header: string | null | undefined): string | undefined {
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header ?? "");
+  return m?.[1] ? decodeURIComponent(m[1]) : undefined;
+}
+
 /**
- * The kept output in a collapsed disclosure, following its last line while the reader is at the bottom: on new lines and when
- * the pane is opened, since a closed pane cannot scroll (DASH-UI-057).
+ * The record's build log in a collapsed disclosure (DASH-UI-057): the page's one terminal (DASH-UI-071), attached to a region of
+ * its own that scrolls sideways, and above it `Copy`, `Download .log` and the `Text view` toggle, each reading `GET /stack/log`
+ * through the `api` module with the token the page holds, else the session cookie (DASH-UI-072 to 074). A 401 never opens the
+ * Access dialog over this one: the control says to unlock and the terminal stays (DASH-UI-075). The text view is fetched when it
+ * is turned on and once when the record stops running (DASH-UI-076), and follows its last line while scrolled to the bottom.
  */
-function LogPane({ lines, label }: { lines: string[]; label: string }) {
-  const ref = useRef<HTMLPreElement>(null);
+// @spec DASH-UI-057, DASH-UI-072, DASH-UI-073, DASH-UI-074, DASH-UI-075, DASH-UI-076
+function BuildLogPane({ p }: { p: StackProgress }) {
+  const rt = useRuntime();
+  const label = p.kind === "restart" ? "Output" : "Build log";
+  const termRef = useRef<HTMLDivElement>(null);
+  const preRef = useRef<HTMLPreElement>(null);
   const atBottom = useRef(true);
-  const follow = () => {
-    const el = ref.current;
+  const [textOn, setTextOn] = useState(false);
+  const [text, setText] = useState("");
+  const [outcome, setOutcome] = useState<Partial<Record<LogControl, string>>>({});
+  const say = (c: LogControl, message: string): void => setOutcome((o) => ({ ...o, [c]: message }));
+
+  useLayoutEffect(() => { if (termRef.current) rt.buildLog?.attach(termRef.current); }, [rt]);
+
+  const fetchLog = useCallback(async (keepHeaders = false): Promise<LogFetch> => {
+    const token = rt.access.getToken("control");
+    // The held token if any, else the session cookie; never the Access dialog, which would cover this one (DASH-UI-075).
+    const r = await rt.api.get<string>("/stack/log", { ...(token !== undefined ? { token } : {}), keepHeaders });
+    if (r.ok) return { ok: true, text: typeof r.data === "string" ? r.data : "", headers: r.headers };
+    return { ok: false, message: r.status === 401 ? LOG_LOCKED : `Failed: ${r.detail}` };
+  }, [rt]);
+
+  const copy = async (): Promise<void> => {
+    say("Copy", "");
+    const r = await fetchLog();
+    if (!r.ok) { say("Copy", r.message); return; }
+    try { await navigator.clipboard.writeText(r.text); say("Copy", "Copied"); }
+    catch (err) { say("Copy", `Failed: ${err instanceof Error ? err.message : String(err)}`); }
+  };
+
+  const download = async (): Promise<void> => {
+    say("Download .log", "");
+    const r = await fetchLog(true);
+    if (!r.ok) { say("Download .log", r.message); return; }
+    const url = URL.createObjectURL(new Blob([r.text], { type: "text/plain;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = dispositionName(r.headers?.get("content-disposition")) ?? `cohost-${p.kind}-${p.startedAt}.log`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+
+  const loadText = useCallback(async (): Promise<void> => {
+    const r = await fetchLog();
+    if (r.ok) { setText(r.text); setOutcome((o) => ({ ...o, "Text view": "" })); return; }
+    setOutcome((o) => ({ ...o, "Text view": r.message }));
+    if (r.message === LOG_LOCKED) setTextOn(false); // the terminal stays shown (DASH-UI-075)
+  }, [fetchLog]);
+
+  const toggleText = (): void => {
+    if (textOn) { setTextOn(false); return; }
+    atBottom.current = true;
+    setTextOn(true);
+    void loadText();
+  };
+
+  // Once more when the record stops running while the text view is on (DASH-UI-076).
+  const wasRunning = useRef(p.running);
+  useEffect(() => {
+    const stopped = wasRunning.current && !p.running;
+    wasRunning.current = p.running;
+    if (stopped && textOn) void loadText();
+  }, [p.running, textOn, loadText]);
+
+  const follow = (): void => {
+    const el = preRef.current;
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
   };
-  useLayoutEffect(follow, [lines]);
-  const onScroll = () => {
-    const el = ref.current;
+  useLayoutEffect(follow, [text, textOn]);
+  const onScroll = (): void => {
+    const el = preRef.current;
     if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
   };
-  const onToggle = (e: SyntheticEvent<HTMLDetailsElement>) => { if (e.currentTarget.open) follow(); };
+  const onToggle = (e: SyntheticEvent<HTMLDetailsElement>): void => { if (e.currentTarget.open) follow(); };
+  const status = (c: LogControl) => <span className="small launch-log-outcome" role="status" data-outcome={c}>{outcome[c] ?? ""}</span>;
+
   return (
     <details className="launch-log" onToggle={onToggle}>
-      <summary>{`${label} (${lines.length} ${lines.length === 1 ? "line" : "lines"})`}</summary>
-      <pre ref={ref} className="launch-pre" tabIndex={0} aria-label={`${label}, last lines`} onScroll={onScroll}>{lines.join("\n")}</pre>
+      <summary>{`${label} (${p.logLines} ${p.logLines === 1 ? "line" : "lines"})`}</summary>
+      <div className="row launch-log-controls">
+        <Button size="sm" onClick={() => void copy()}>Copy</Button>{status("Copy")}
+        <Button size="sm" onClick={() => void download()}>Download .log</Button>{status("Download .log")}
+        <Button size="sm" aria-pressed={textOn} onClick={toggleText}>Text view</Button>{status("Text view")}
+      </div>
+      <div ref={termRef} className="launch-term" hidden={textOn} />
+      {textOn ? <pre ref={preRef} className="launch-pre launch-text" tabIndex={0} aria-label={`${label}, as text`} onScroll={onScroll}>{text}</pre> : null}
     </details>
   );
 }
@@ -83,8 +168,7 @@ function Progress({ p, alert }: { p: StackProgress; alert: boolean }) {
           <pre className="launch-pre">{p.failure.lines.join("\n")}</pre>
         </div>
       ) : null}
-      {/* TODO(ui segment): the build log is the stack-log terminal (DASH-UI-057, DASH-UI-071); the record no longer carries lines. */}
-      {p.logLines ? <LogPane lines={[]} label={p.kind === "restart" ? "Output" : "Build log"} /> : null}
+      <BuildLogPane p={p} />
     </>
   );
 }

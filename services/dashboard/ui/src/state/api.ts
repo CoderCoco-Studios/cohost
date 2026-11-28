@@ -7,7 +7,7 @@ import type { ControlInfo, ServiceHealth, StackActionKind, StackSnapshot, TokenK
  * server's `detail`, taken from a JSON `{detail}` body or the plain-text body, so a screen shows one shape (DASH-UI-015).
  */
 export type ApiResult<T> =
-  | { ok: true; status: number; data: T }
+  | { ok: true; status: number; data: T; /** The response headers, when the request asked for them (`keepHeaders`). */ headers?: Headers }
   | { ok: false; status: number; detail: string; /** The parsed JSON body when the server sent one (`issues`, `problems`, ...). */ data?: unknown; /** The operator cancelled the Access dialog. */ locked?: boolean; network?: boolean };
 
 export interface RequestOptions {
@@ -25,6 +25,8 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Let the request outlive the page (the sink's unload report, DASH-UI-051). */
   keepalive?: boolean;
+  /** Return the response headers with a success (a download's `content-disposition`, DASH-UI-073). */
+  keepHeaders?: boolean;
 }
 
 export interface Api {
@@ -89,7 +91,7 @@ export function createApi(deps: ApiDeps): Api {
     try { res = await doFetch(path, { method, headers, body: payload, signal: opts.signal, keepalive: opts.keepalive }); }
     catch (err) { return { ok: false, status: 0, detail: err instanceof Error ? err.message : String(err), network: true }; }
     const { data, detail } = await parse(res);
-    if (res.ok) return { ok: true, status: res.status, data: data as T };
+    if (res.ok) return { ok: true, status: res.status, data: data as T, ...(opts.keepHeaders ? { headers: res.headers } : {}) };
     return { ok: false, status: res.status, detail: detail || res.statusText || `HTTP ${res.status}`, ...(data !== undefined && typeof data === "object" ? { data } : {}) };
   }
 

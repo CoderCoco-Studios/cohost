@@ -4,6 +4,7 @@ import {
   type BuildEvent, type ContainerStatus, type RuntimeResult, type ServiceController, type StackActionKind, type StackControllerOptions,
   deriveOptionalServices, type LockResult, type ServiceDerivation, type StackRead, type StackResult, type StackState, type StackStatus,
 } from "@cohost/control";
+import { StoreError } from "@cohost/store";
 import { PlainLog, createScreen, type Screen } from "./build-log.js";
 
 export type BusState = "connected" | "unreachable";
@@ -27,16 +28,32 @@ export interface StackSnapshot {
   derived?: ServiceDerivation[];
 }
 
+/** SQLite's primary result code for a lock another connection holds. */
+const SQLITE_BUSY = 5;
+
+/** Whether a failed read only met another connection's lock: the store's own `busy`, or SQLite's `SQLITE_BUSY`. */
+function busy(e: unknown): boolean {
+  if (e instanceof StoreError) return e.kind === "busy";
+  const code = (e as { errcode?: unknown } | undefined)?.errcode;
+  return typeof code === "number" && (code & 0xff) === SQLITE_BUSY;
+}
+
 /**
- * The optional services' derivation from one read of the settings store (settings-store STORE-SET-008), or undefined when the
- * store cannot be read. The read carries which credentials are set, never a value, and the derivation names settings only.
+ * The optional services' derivation from one read of the settings store (settings-store STORE-SET-008). A read that fails only
+ * because the store is busy answers the last derivation, so lock contention does not drop it; any other failure means the store
+ * cannot be used, and answers undefined. The read carries which credentials are set, never a value, and the derivation names
+ * settings only.
  */
 // @spec DASH-STACK-018
 export function storeDerivation(store: { stackRead(): StackRead }): () => ServiceDerivation[] | undefined {
+  let last: ServiceDerivation[] | undefined;
   return () => {
-    let read: StackRead;
-    try { read = store.stackRead(); } catch { return undefined; }
-    return deriveOptionalServices(read);
+    try {
+      last = deriveOptionalServices(store.stackRead());
+    } catch (e) {
+      if (!busy(e)) last = undefined;
+    }
+    return last;
   };
 }
 
@@ -234,8 +251,8 @@ export class StackService {
   }
 
   /**
-   * Reads the derivation again (one read of the settings store) and tells listeners when the snapshot changed: called for each
-   * `GET /stack`, after each status probe and after each successful settings or secret write (DASH-STACK-018).
+   * Reads the derivation again (one read of the settings store) and tells listeners when the snapshot changed: called after each
+   * status probe and after each successful settings or secret write, never by `GET /stack` (DASH-STACK-018).
    */
   // @spec DASH-STACK-018, DASH-FEED-008
   rederive(): void {

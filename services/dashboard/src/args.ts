@@ -19,11 +19,21 @@ export const UNLOCK_USAGE = "usage: mise run dashboard:unlock [--host <address>]
 
 export type Parsed<T> = { ok: true; flags: T } | { ok: false; why: string; usage: string };
 
-/** A host name: letters, digits, hyphens and dots, led by a letter or digit (so an option such as `--open` is never taken for one). */
-const HOST_NAME = /^[A-Za-z0-9][A-Za-z0-9.-]*$/;
+/** One RFC 1123 label: 1 to 63 letters, digits and hyphens, neither led nor ended by a hyphen. */
+const LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
 
-/** An IPv4 address of four decimal octets, an IPv6 address literal without brackets, or a host name of letters, digits, hyphens and dots. */
-export const validHost = (v: string): boolean => isIPv4(v) || isIPv6(v) || HOST_NAME.test(v);
+/**
+ * A host name of RFC 1123 labels joined by dots (no empty label, so no leading, trailing or doubled dot), not all digits and
+ * dots, which only an IPv4 address may be (so `999.1.1.1` is refused, not looked up), and never led by a hyphen, so an option
+ * such as `--open` is never taken for one.
+ */
+const hostName = (v: string): boolean => v.length <= 253 && !/^[0-9.]+$/.test(v) && v.split(".").every((l) => LABEL.test(l));
+
+/**
+ * An IPv4 address of four decimal octets, an IPv6 address literal without brackets and without a zone ID (`%eth0`, which no
+ * URL the unlock link or the task builds could carry), or a host name.
+ */
+export const validHost = (v: string): boolean => isIPv4(v) || (isIPv6(v) && !v.includes("%")) || hostName(v);
 
 /**
  * Reads `args` (the arguments after the program) against the options `known`: each `--host` takes the next argument as its

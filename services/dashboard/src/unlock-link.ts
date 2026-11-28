@@ -3,6 +3,7 @@
  * carries the control token (`POST /unlock/link`, DASH-UNL-006), so it gives nothing the token does not already give.
  */
 import { peekStore, processIo, type StoreOptions } from "@cohost/store";
+import { unlockBase } from "./access.js";
 import { recoveryAddress } from "./recovery.js";
 import { parseUnlockArgs } from "./args.js";
 
@@ -15,15 +16,6 @@ export interface UnlockLinkDeps {
   askToken?: () => Promise<string> | undefined;
   /** Where the settings store is (tests); the default otherwise. */
   store?: Pick<StoreOptions, "dataDir">;
-}
-
-/**
- * Where the dashboard bound to `host` is reached from this machine: an unspecified address at the loopback address of its
- * family (`0.0.0.0` at `127.0.0.1`, `::` at `::1`), an IPv6 address in brackets.
- */
-export function dashboardAt(host: string, port: number): string {
-  const h = host === "0.0.0.0" ? "127.0.0.1" : host === "::" ? "::1" : host;
-  return `http://${h.includes(":") ? `[${h}]` : h}:${port}`;
 }
 
 /**
@@ -42,7 +34,7 @@ export async function freshUnlockLink(d: UnlockLinkDeps = {}): Promise<{ ok: tru
     token = (await asked).trim();
     if (token === "") return { ok: false, why: "no control token given" };
   }
-  const base = dashboardAt(d.host ?? "127.0.0.1", recoveryAddress(peekStore(d.store)).port);
+  const base = unlockBase(d.host ?? "127.0.0.1", recoveryAddress(peekStore(d.store)).port);
   let res: Response;
   try {
     res = await fetch(`${base}/unlock/link`, { method: "POST", headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) });

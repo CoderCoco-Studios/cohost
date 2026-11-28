@@ -7,6 +7,7 @@ import { createDashboardHandler } from "../src/routes.js";
 import { StackService, storeDerivation, type StackSnapshot } from "../src/stack.js";
 import { TOKEN, testControl } from "./control-fixture.js";
 import { testStore } from "./store-fixture.js";
+import { StoreError } from "@cohost/store";
 
 const ORDER = ["eyes", "ears", "mouth", "connector-discord", "tts-pocket", "stt-nemotron", "stt-kyutai"];
 const DISCORD_TOKEN = "discord-bot-token-value-never-shown-0123456789";
@@ -77,7 +78,8 @@ async function boot() {
   const st = await testStore();
   after(() => st.close());
   const rec = recordingLog();
-  const { svc, pushed } = service(storeDerivation(st.store));
+  let reads = 0;
+  const { svc, pushed } = service(storeDerivation({ stackRead: () => { reads++; return st.store.stackRead(); } }));
   await svc.probe();
   const server = http.createServer(createDashboardHandler({
     bus: new FakeBus(), log: rec.log, cohostName: "Coco", voiceUrl: "http://127.0.0.1:1",
@@ -89,15 +91,44 @@ async function boot() {
   const put = (path: string, body: unknown) => fetch(base + path, { method: "PUT", body: JSON.stringify(body), headers: { authorization: `Bearer ${TOKEN}` } });
   const stack = async () => (await (await fetch(`${base}/stack`)).json()) as StackSnapshot;
   const of = (s: StackSnapshot | undefined, service: string) => s?.derived?.find((d) => d.service === service);
-  return { st, svc, pushed, put, stack, of };
+  return { st, svc, pushed, put, stack, of, reads: () => reads };
 }
 
 // @spec DASH-STACK-018
-test("GET /stack computes derived from the store at the request", async () => {
+test("GET /stack answers the last derivation and reads no store; the next probe reads it again", async () => {
   const t = await boot();
   const before = t.of(await t.stack(), "eyes")!;
   assert.equal(t.st.store.setKey("vision.enabled", !before.on).ok, true, "a write the dashboard did not make");
-  assert.equal(t.of(await t.stack(), "eyes")!.on, !before.on);
+  const reads = t.reads();
+  assert.equal(t.of(await t.stack(), "eyes")!.on, before.on, "the cached derivation");
+  assert.equal(t.reads(), reads, "GET /stack read nothing");
+  await t.svc.probe();
+  assert.equal(t.of(await t.stack(), "eyes")!.on, !before.on, "the probe read the store");
+});
+
+// @spec DASH-STACK-018
+test("a busy store keeps the last derivation; a store that cannot be used drops it", async () => {
+  const st = await testStore();
+  after(() => st.close());
+  let fail: Error | undefined;
+  const { svc } = service(storeDerivation({ stackRead: () => { if (fail) throw fail; return st.store.stackRead(); } }));
+  await svc.probe();
+  const good = svc.snapshot().derived;
+  assert.ok(good);
+  fail = new StoreError("busy", "the settings store is busy");
+  await svc.probe();
+  assert.deepEqual(svc.snapshot().derived, good, "kept under a busy store");
+  fail = Object.assign(new Error("database is locked"), { errcode: 5 });
+  await svc.probe();
+  assert.deepEqual(svc.snapshot().derived, good, "kept under SQLite's SQLITE_BUSY");
+  fail = new StoreError("invalid", "the stored settings fail the schema");
+  await svc.probe();
+  assert.equal("derived" in svc.snapshot(), false, "dropped when the store cannot be used");
+  fail = undefined;
+  await svc.probe();
+  fail = new Error("disk I/O error");
+  await svc.probe();
+  assert.equal("derived" in svc.snapshot(), false, "any other failure drops it too");
 });
 
 // @spec DASH-STACK-018, DASH-FEED-008
@@ -113,7 +144,7 @@ test("a successful PUT /config/:section, PUT /secrets/:path and PUT /secrets rec
 
   // connector-discord needs the token: clearing and setting it moves the reason.
   assert.equal(t.st.store.setKey("connections.discord.enabled", true).ok, true);
-  await t.stack();
+  await t.svc.probe();
   assert.equal((await t.put("/secrets/connections.discord.token", { value: null })).status, 200);
   assert.equal(t.of(t.pushed.at(-1), "connector-discord")!.reason, "connections.discord.token is not set");
   const pushes = t.pushed.length;

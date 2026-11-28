@@ -31,6 +31,11 @@ test("the dashboard takes --host <address>, --advanced and --open, each at most 
 
 // @spec DASH-CTRL-012
 test("an unknown argument, a --host without a valid value and an option given twice are refused with a usage line naming the three options", () => {
+  const label63 = "a".repeat(63);
+  for (const host of ["fe80::1%eth0", "fe80::1%25eth0", "-pc", "pc-", "a..b", ".pc", "pc.", "a.-b", `${label63}b`, "999.1.1.1", "1.2.3", "12345", "256.0.0.1"]) {
+    assert.equal(parseDashboardArgs(["--host", host]).ok, false, host);
+  }
+  for (const host of ["a-b", "x1", "1pc", label63, `${label63}.lan`, "0.0.0.0", "10.0.0.1"]) assert.equal(parseDashboardArgs(["--host", host]).ok, true, host);
   for (const args of [["--bogus"], ["open"], ["--host"], ["--host", ""], ["--host", "[::1]"], ["--host", "a b"], ["--host", "x_y"], ["--host=0.0.0.0"],
     ["--open", "--open"], ["--advanced", "--advanced"], ["--host", "a", "--host", "b"], ["--host", "--open"]]) {
     const r = refused(args);

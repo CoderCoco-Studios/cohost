@@ -124,7 +124,7 @@ test("through the store's gate a session is made under the store's session key; 
 test("the terminal line names the bound address, 127.0.0.1 for an unspecified one, an IPv6 one in brackets", () => {
   assert.equal(unlockLine(unlockBase("127.0.0.1", 3000), "abc"), "Unlock this browser: http://127.0.0.1:3000/unlock?n=abc");
   assert.equal(unlockBase("0.0.0.0", 3000), "http://127.0.0.1:3000");
-  assert.equal(unlockBase("::", 3000), "http://127.0.0.1:3000");
+  assert.equal(unlockBase("::", 3000), "http://[::1]:3000");
   assert.equal(unlockBase("::1", 3000), "http://[::1]:3000");
   assert.equal(unlockBase("192.168.1.5", 3000), "http://192.168.1.5:3000");
 });

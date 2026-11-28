@@ -205,8 +205,8 @@ export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
         return;
       }
       // @spec DASH-STACK-001, DASH-STACK-018, DASH-CTRL-005
+      // The last snapshot: the route is ungated, so it never reads the store (the derivation follows probes and writes).
       if (req.method === "GET" && url.pathname === "/stack") {
-        d.stack.rederive(); // the derivation from the store at the request
         res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
         res.end(JSON.stringify(d.stack.snapshot()));
         return;

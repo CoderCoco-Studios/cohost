@@ -29,7 +29,7 @@ Weighted criteria:
 
 - **Independent lifecycle** (major; owner direction): restarting, stopping or crashing one direction leaves the other running, with its own health, Compose service and manifest unit.
 - **Owner-defined routing** (major; owner direction): where the co-host's voice goes, and which sources are heard, is set per direction without touching the other.
-- **Setup burden** (moderate): what the owner must create and configure in Discord and `.env`.
+- **Setup burden** (moderate): what the owner must create and configure in Discord and in cohost's settings.
 - **What viewers see** (moderate): the bot people see speak should be the co-host they know.
 - **Moving parts** (minor): new transports, processes and failure modes.
 

@@ -17,10 +17,10 @@ Built since the one-place configuration design ([decision](../decisions/config-i
 | ears | consumes connector sources; holds no Discord client or token | new EARS-CON-001 to 005; amended EARS-START-004, 005, 008, EARS-HEAR-001, 002, 011, EARS-CAP-003, EARS-INJ-009, EARS-HLTH-002, EARS-SRC-001 to 006 |
 | mouth | the `discord` output is a connector sink writing `audio.out.discord`; no token, no join | new MOUTH-CONN-001 to 005; amended MOUTH-START-003, 004, 006, MOUTH-PLAY-001, MOUTH-AUD-002, MOUTH-DRY-005, MOUTH-HLTH-002 |
 | shared-runtime | the Discord voice session's only user is the connector (text only; SHARED-DVS-* unchanged) | SHARED-DVS-001 to 007 |
-| deployment | new Compose service and profile; one bot in `.env.example`, installer and README | DEPLOY-COMPOSE-004, 020 (amended), DEPLOY-COMPOSE-023 (new), DEPLOY-INST-008, DEPLOY-README-004, 005 |
+| deployment | new Compose service and profile; one bot in the installer and README | DEPLOY-COMPOSE-004, 020 (amended), DEPLOY-COMPOSE-023 (new), DEPLOY-INST-008, DEPLOY-README-004, 005 |
 | event-bus | connector streams and keys share the bus prefix | BUS-EVT-013, BUS-AUD-001, 002 |
 
-Cascaded: config (CFG-SCH-020, CFG-SCH-030, CFG-SCH-032, CFG-USR-011), control-plane (manifest unit `connector-discord`, CTRL-MANIFEST-001 to 003, 005, CTRL-HEALTH-005), dashboard (DASH-HTTP-014), event-bus (BUS-EVT-013, BUS-AUD-001, 002), ears (EARS-SRC-*, EARS-CON-*), README, `.env.example` and `docs/TESTING.md`.
+Cascaded: config (CFG-SCH-020, CFG-SCH-030, CFG-SCH-032, CFG-USR-011), control-plane (manifest unit `connector-discord`, CTRL-MANIFEST-001 to 003, 005, CTRL-HEALTH-005), dashboard (DASH-HTTP-014), event-bus (BUS-EVT-013, BUS-AUD-001, 002), ears (EARS-SRC-*, EARS-CON-*), README and `docs/TESTING.md`.
 
 ## Build order
 
@@ -31,7 +31,7 @@ Each chunk is one PR, tests first, specs flipped to `[x]` as they land.
 | 1. Client library | connections (+ bus pointer) | Registration, tag validation, frame encode and decode, paced writer, live `XREAD` reader, with a fake Redis. No service yet. |
 | 2. Discord connector | connections, config, control-plane, deployment | `services/connector-discord` reusing `createDiscordVoiceSession` undeafened and unmuted, with a fake Discord session; manifest unit, Compose service and profile, config keys. |
 | 3. ears consumer (built) | ears | Connector source in `earsPlan` and the service, utterance assembler by `spk` with the endpointing of EARS-VAD-*, per-source health, registry liveness for stream and `http` tags. |
-| 4. mouth sink (built) | mouth, deployment, config | Connector-sink output with the registry readiness check and paced frame writer; Compose passes no Discord token to ears and mouth; README, installer and `.env.example` name the one bot. |
+| 4. mouth sink (built) | mouth, deployment, config | Connector-sink output with the registry readiness check and paced frame writer; Compose passes no Discord token to ears and mouth; README and installer name the one bot. |
 | 5. Live verification | ears, mouth, connections | Real guild, one bot, kill and restart the connector. |
 
 ## Edge audit (open)

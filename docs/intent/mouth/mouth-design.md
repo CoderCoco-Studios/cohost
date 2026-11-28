@@ -98,13 +98,13 @@ Environment and config read by mouth:
 
 | Source | Key | Use |
 | --- | --- | --- |
-| env | `VOICE_URL` | via `urls.voice()`: the base of the fallback clip routes; utterance audio comes from each event's `audioUrl` |
+| env | `VOICE_URL` | internal wiring (config CFG-ENV-013), via `urls.voice()`: the base of the fallback clip routes; utterance audio comes from each event's `audioUrl` |
 | config | `mouth.outputs.discord.{enabled, gain_db}` | the Discord output (CFG-SCH-020) |
 | config | `mouth.outputs.dryrun.{enabled, fail_every}` | the dry-run output (CFG-SCH-023) |
 | config | `mouth.outputs.file.{enabled, dir, max_files}` | the file output (CFG-SCH-031) |
 | config | `mouth.outputs.http.{enabled, url, timeout_ms, retries, max_queue}` | the HTTP output (CFG-SCH-031) |
 | config | `mouth.fallback.min_interval_ms` (20000) | the storm limit (CFG-SCH-018) |
-| env | `COHOST_DATA_DIR` | via `dataDir()`: the clip cache under `<dataDir()>/mouth/fallback-clips` |
+| bootstrap | `dataDir()` | the workspace's `data` directory (config CFG-DIR-007; `/app/data` in the container): the clip cache under `<dataDir()>/mouth/fallback-clips` |
 
 ## Discord Output
 
@@ -279,7 +279,7 @@ ears and mouth share no process, consumer group or file, and reach Discord only 
 | Both up, connector up | hears every human (the connector reads no bot account, CONN-DISC-007) | speaks in the channel |
 | mouth down or restarting | unaffected | lines published meanwhile are covered by the virtual sink or the dashboard page and never replayed (`latest`); no `voice.failed`, no fallback; after restart the clip cache comes from the mirror |
 | ears down or restarting | `speech.heard` and audio injection stop; nothing replays | unaffected, including the fallback line |
-| Only mouth deployed (profile `mouth` without `ears`) | — | the co-host speaks in Discord but does not hear it; chat and the dashboard still drive her |
+| Only mouth runs (the control plane derives `mouth` on and `ears` off, control-plane CTRL-STACK-027, CTRL-STACK-028) | — | the co-host speaks in Discord but does not hear it; chat and the dashboard still drive her |
 | Only ears deployed | hears Discord through the connector | no Discord output; the dashboard page or the virtual sink times every line |
 | Discord connector down | `deps.discord` `down`; other sources keep running | the `discord` output is not ready and skips lines; the dashboard page or the virtual sink covers them; `file`, `http` and `dryrun` outputs are unaffected (CONN-ISO-001) |
 | voice down | unaffected | every line gives up; fallback clips play from the cache, at most one per 20 s |
@@ -356,6 +356,7 @@ Other segments (arrow shows direction):
 - mouth -> [config](../config/config-design.md): `loadConfig` (`mouth.*`), `urls.voice()`, `dataDir()`, `env()`.
 - mouth -> [control-plane](../control-plane/control-plane-design.md): heartbeat contract; manifest unit `mouth` with group `mouth` and isolated preset `MOUTH_DISCORD_ENABLED=false`.
 - mouth -> [deployment](../deployment/deployment-design.md): Compose service `mouth` in profile `mouth`.
+- mouth -> [control-plane](../control-plane/control-plane-design.md): mouth runs when at least one enabled output under `mouth.outputs` has what it needs (CTRL-STACK-028).
 - mouth -> [avatar](../avatar/avatar-design.md), [cortex](../cortex/cortex-design.md), [working-memory](../working-memory/working-memory-design.md): consumers of the `voice.*` events it publishes.
 - mouth -> [connections](../connections/connections-design.md): writes `audio.out.discord` (and the flush frame after a stop) and reads connector registrations, including whether a sink declares flush support; the Discord connector plays it.
 - mouth <-> [ears](../ears/ears-design.md): no runtime link; both reach Discord through the connector.

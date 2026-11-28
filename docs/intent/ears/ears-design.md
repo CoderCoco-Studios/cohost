@@ -439,7 +439,8 @@ Other segments (arrow shows direction):
 - ears <- [dashboard](../dashboard/dashboard-design.md): sends `inject.request` and stores the upload in Redis.
 - ears -> [salience](../salience/salience-design.md) / [cortex](../cortex/cortex-design.md) / [memory](../memory/memory-design.md): consumers of `speech.heard` (not touched by ears).
 - ears -> [control-plane](../control-plane/control-plane-design.md): heartbeat contract (`startHeartbeat`, `tracked`).
-- ears -> [deployment](../deployment/deployment-design.md): compose profile `ears`, depends on `stt` (the speaches container, whichever engine is selected); the Nemotron and Kyutai servers are the Compose services `stt-nemotron` and `stt-kyutai` under the profiles `nemotron` and `kyutai`, which `ears` waits for where enabled.
+- ears -> [deployment](../deployment/deployment-design.md): compose profile `ears`, depends on `stt` (the speaches container, whichever engine is selected); the Nemotron and Kyutai servers are the Compose services `stt-nemotron` and `stt-kyutai` under the profiles `nemotron` and `kyutai`, which `ears` waits for where they run.
+- ears -> [control-plane](../control-plane/control-plane-design.md): ears runs when at least one source of the effective `ears.sources` has what it needs (CTRL-STACK-027), and the Nemotron or Kyutai server runs when ears does, `ears.stt_engine` selects it and its URL is the in-Compose default (CTRL-STACK-030).
 - ears <- [connections](../connections/connections-design.md): consumes `audio.in.<source>` and reads connector registrations; the Discord connector serves `discord`. Decision doc: [connector-protocol](../connections/decisions/connector-protocol.md).
 - ears <-> [mouth](../mouth/mouth-design.md): no runtime link; both reach Discord through the connector. Earlier decision doc: [listen-speak-split](decisions/listen-speak-split.md).
 

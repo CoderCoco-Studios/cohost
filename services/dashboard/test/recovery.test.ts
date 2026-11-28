@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { LifecycleLock, StackController, type ExecFile } from "@cohost/control";
+import { COMPOSE_PROFILES, GpuState, LifecycleLock, StackController, type ExecFile } from "@cohost/control";
 import { backupDir, exportStore, formatKey, listBackups, openStore, peekStore, type Store } from "@cohost/store";
 import { createRecoveryHandler, recoveryAddress, HOST_COMMANDS, type RecoveryHandlerDeps, type RecoveryProblem } from "../src/recovery.js";
 import { SESSION_COOKIE, newSession } from "../src/access.js";
@@ -542,7 +542,9 @@ test("Stop runs docker compose stop with no usable store, behind the gate and th
   const calls: { file: string; args: string[]; cwd?: string }[] = [];
   const exec: ExecFile = async (file, args, opts) => { calls.push({ file, args, cwd: opts.cwd }); return { stdout: "", stderr: "" }; };
   const lockDir = mkdtempSync(join(tmpdir(), "cohost-rcv-lock-"));
-  const on = await rig("invalid-settings", { stack: new StackController({ exec, cwd: "/ws", env: { COHOST_DOCKER_BIN: "/opt/docker" } }), lock: new LifecycleLock({ by: "dashboard", dir: lockDir }) });
+  // The store cannot be used: the Stop takes the stack defaults (control-plane CTRL-STACK-035), here with no GPU found.
+  const stack = (x: ExecFile) => new StackController({ exec: x, cwd: "/ws", env: {}, onPath: (n) => n === "docker", observeRead: async () => undefined, gpu: Object.assign(new GpuState(), { last: false }) });
+  const on = await rig("invalid-settings", { stack: stack(exec), lock: new LifecycleLock({ by: "dashboard", dir: lockDir }) });
   try {
     const no = await fetch(`${on.url}/stack/stop`, { method: "POST" });
     assert.equal(no.status, 401);
@@ -551,7 +553,7 @@ test("Stop runs docker compose stop with no usable store, behind the gate and th
     const res = await fetch(`${on.url}/stack/stop`, { method: "POST", headers: AUTH });
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { ok: true, action: "stop" });
-    assert.deepEqual(calls, [{ file: "/opt/docker", args: ["compose", "stop"], cwd: "/ws" }]);
+    assert.deepEqual(calls, [{ file: "docker", args: ["compose", "-f", "docker-compose.yml", ...COMPOSE_PROFILES.flatMap((p) => ["--profile", p]), "stop"], cwd: "/ws" }]);
     assert.equal(existsSync(join(lockDir, "control.lock")), false, "the lock is released");
     assert.ok(on.logs.includes("info config recovery: stop"), on.logs.join("\n"));
     const held = new LifecycleLock({ by: "cohostctl", dir: lockDir, pid: process.ppid }).tryAcquire("launch");
@@ -565,7 +567,7 @@ test("Stop runs docker compose stop with no usable store, behind the gate and th
 
   const failExec: ExecFile = async () => { throw Object.assign(new Error("exit 1"), { stderr: "Cannot connect to the Docker daemon\n" }); };
   const failLock = mkdtempSync(join(tmpdir(), "cohost-rcv-lock-"));
-  const failing = await rig("invalid-settings", { stack: new StackController({ exec: failExec, cwd: "/ws", env: { COHOST_DOCKER_BIN: "/opt/docker" } }), lock: new LifecycleLock({ by: "dashboard", dir: failLock }) });
+  const failing = await rig("invalid-settings", { stack: stack(failExec), lock: new LifecycleLock({ by: "dashboard", dir: failLock }) });
   try {
     const res = await fetch(`${failing.url}/stack/stop`, { method: "POST", headers: AUTH });
     assert.equal(res.status, 502);

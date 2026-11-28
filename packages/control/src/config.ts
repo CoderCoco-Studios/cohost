@@ -1,6 +1,6 @@
 import type { BearerResult } from "@cohost/store";
 
-/** The control configuration: the infrastructure safety switch (`CONTROL_ADVANCED`). */
+/** The control configuration: the infrastructure safety switch (the program's `--advanced` flag). */
 export interface ControlConfig {
   advanced: boolean;
 }
@@ -32,14 +32,15 @@ export function isLoopback(host: string): boolean {
 }
 
 /**
- * Parses CONTROL_* env: the infrastructure safety switch (`CONTROL_ADVANCED`). No control token is read: the dashboard checks a
- * bearer against the settings store's verifier (settings-store STORE-TOK-003) and refuses to start while the store holds none
- * (dashboard DASH-CTRL-002). `CONTROL_ENABLED` is not read: no variable switches control off. There is no runtime setting:
- * compose is the only runtime.
+ * The control configuration from the flags its caller was started with: `advanced` only when the program was given
+ * `--advanced` (the dashboard's, a `cohostctl` command's); no environment variable is read. No control token is read: the
+ * dashboard checks a bearer against the settings store's verifier (settings-store STORE-TOK-003) and refuses to start while
+ * the store holds none (dashboard DASH-CTRL-002). It carries no listen address (the dashboard's `--host` flag) and no runtime
+ * choice: compose is the only runtime.
  */
 // @spec CTRL-CONFIG-001, CTRL-CONFIG-002
-export function loadControlConfig(env: NodeJS.ProcessEnv = process.env): ControlConfig {
-  return { advanced: env.CONTROL_ADVANCED === "1" };
+export function loadControlConfig(flags: { advanced?: boolean } = {}): ControlConfig {
+  return { advanced: flags.advanced === true };
 }
 
 /**

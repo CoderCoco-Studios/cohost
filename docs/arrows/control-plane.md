@@ -4,7 +4,7 @@ Service manifest, heartbeat contract and health derivation, start/stop/restart c
 
 ## Status
 
-**#393 no `.env` (docs only, not built):** 140 specs; see the index entry for the open gaps.
+**#393 no `.env`, control-plane step built:** 140 specs: 138 `[x]`, 0 `[ ]`, 2 `[D]`. The optional services are derived from one store read (CTRL-STACK-025 to -030, `compose.ts`), every Compose command goes through one argv builder with start and observe scopes (CTRL-STACK-031 to -037), Launch removes the containers of services derived off before `up` (CTRL-STACK-034), and `cohostctl` has `compose <args>` and `--advanced` (CTRL-CLI-020, -021).
 
 **#372 settings-store design (docs only, not built):** 120 specs: 114 `[x]`, 4 `[ ]`, 2 `[D]`; projection before and credential delivery after every start, the listener key from the store, `configRefusal` over `checkStore` ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
 

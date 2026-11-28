@@ -6,16 +6,32 @@ const T = "0123456789abcdef0123456789abcdef";
 
 // @spec CTRL-CONFIG-001
 test("loadControlConfig reads no control token and no CONTROL_ENABLED: a token in the environment changes nothing", () => {
-  for (const flag of [undefined, "0", "1", "false"]) {
-    assert.deepEqual(loadControlConfig({ CONTROL_TOKEN: T, ...(flag !== undefined ? { CONTROL_ENABLED: flag } : {}) }), { advanced: false });
+  const saved = { ...process.env };
+  try {
+    for (const flag of [undefined, "0", "1", "false"]) {
+      process.env.CONTROL_TOKEN = T;
+      if (flag !== undefined) process.env.CONTROL_ENABLED = flag;
+      assert.deepEqual(loadControlConfig(), { advanced: false });
+    }
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
   }
-  assert.deepEqual(loadControlConfig({}), { advanced: false });
 });
 
 // @spec CTRL-CONFIG-002
-test("CONTROL_ADVANCED is set only by exactly 1; CONTROL_RUNTIME and CONTROL_PROCESS_MODE are ignored", () => {
-  assert.deepEqual(loadControlConfig({ CONTROL_ADVANCED: "1", CONTROL_RUNTIME: "process", CONTROL_PROCESS_MODE: "bogus" }), { advanced: true });
-  assert.deepEqual(loadControlConfig({ CONTROL_ADVANCED: "true" }), { advanced: false });
+test("advanced comes only from the caller's --advanced flag; CONTROL_ADVANCED, CONTROL_RUNTIME and CONTROL_PROCESS_MODE are not read", () => {
+  assert.deepEqual(loadControlConfig({ advanced: true }), { advanced: true });
+  assert.deepEqual(loadControlConfig({ advanced: false }), { advanced: false });
+  const saved = { ...process.env };
+  try {
+    Object.assign(process.env, { CONTROL_ADVANCED: "1", CONTROL_RUNTIME: "process", CONTROL_PROCESS_MODE: "bogus" });
+    assert.deepEqual(loadControlConfig(), { advanced: false });
+    assert.deepEqual(Object.keys(loadControlConfig({ advanced: true })), ["advanced"], "no listen address, no runtime choice");
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
 });
 
 // @spec CTRL-CONFIG-002

@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BuildProgress, LINE_MAX_CHARS, LineSplitter, StackController, containerService, defaultExec, streamExecWith, NO_PROVISION, type ExecFile } from "../src/index.js";
+import { noGpu, BASE } from "./workspace.js";
 
 /**
  * What `docker compose --progress plain up -d --build --remove-orphans` prints for a two-service project: one service's
@@ -180,7 +181,7 @@ function streaming(chunks: string[], fail?: { stderr: string }) {
     if (args.includes("ps")) return { stdout: JSON.stringify([{ Service: "redis", State: "running", Health: "healthy" }]), stderr: "" };
     return { stdout: "", stderr: "" };
   };
-  const stack = new StackController({
+  const stack = new StackController({ observeRead: noGpu,
     provision: NO_PROVISION, exec, cwd: mkdtempSync(join(tmpdir(), "cohost-bp-")), env: {}, onPath: (n) => n === "docker",
     now: () => 0, sleep: async () => {}, onOutput: (k, l) => { lines.push([k, l]); if (l === "THROW") throw new Error("callback broke"); },
   });
@@ -191,7 +192,7 @@ function streaming(chunks: string[], fail?: { stderr: string }) {
 test("launch: runs compose with --progress plain before up", async () => {
   const h = streaming([]);
   await h.stack.launch();
-  assert.deepEqual(h.seen[0]!.args, ["compose", "--progress", "plain", "up", "-d", "--build", "--remove-orphans"]);
+  assert.deepEqual(h.seen.find((c) => c.args.includes("up"))!.args, [...BASE, "--progress", "plain", "up", "-d", "--build", "--remove-orphans"]);
 });
 
 // @spec CTRL-STACK-002
@@ -236,7 +237,7 @@ test("defaultExec with onOutput forwards both streams as they arrive and keeps o
 // @spec CTRL-STACK-008
 test("status: carries each container's ID as id when Compose reports one", async () => {
   const exec: ExecFile = async () => ({ stdout: JSON.stringify([{ ID: "abc123", Service: "redis", State: "running", Health: "" }, { Service: "cortex", State: "exited", ExitCode: 1 }]), stderr: "" });
-  const st = await new StackController({ provision: NO_PROVISION, exec, cwd: tmpdir(), env: {}, onPath: (n) => n === "docker" }).status();
+  const st = await new StackController({ observeRead: noGpu, provision: NO_PROVISION, exec, cwd: tmpdir(), env: {}, onPath: (n) => n === "docker" }).status();
   assert.deepEqual(st.services, [{ service: "redis", status: "running", id: "abc123" }, { service: "cortex", status: "exited", exitCode: 1 }]);
 });
 
@@ -262,7 +263,7 @@ test("standard output and standard error are split apart: a partial line of one 
     }
     return { stdout: args.includes("ps") ? JSON.stringify([{ Service: "chat", State: "running" }]) : "", stderr: "" };
   };
-  await new StackController({ provision: NO_PROVISION, exec, cwd: mkdtempSync(join(tmpdir(), "cohost-bp-")), env: {}, onPath: (n) => n === "docker",
+  await new StackController({ observeRead: noGpu, provision: NO_PROVISION, exec, cwd: mkdtempSync(join(tmpdir(), "cohost-bp-")), env: {}, onPath: (n) => n === "docker",
     now: () => 0, sleep: async () => {}, onOutput: (_k, l) => lines.push(l) }).launch();
   assert.deepEqual(lines, [" Container cohost-chat-1  Created", "#1 [chat 1/2] FROM node"]);
 });
@@ -277,7 +278,7 @@ test("stop-all, restart-all and consolidate run no command with onOutput and nev
     return { stdout: args.includes("ps") && !args.includes("-q") ? JSON.stringify([{ Service: "cortex", State: "running" }]) : "", stderr: "" };
   };
   const heard: string[] = [];
-  const stack = new StackController({ provision: NO_PROVISION, exec, cwd: mkdtempSync(join(tmpdir(), "cohost-bp-")), env: {}, onPath: (n) => n === "docker",
+  const stack = new StackController({ observeRead: noGpu, provision: NO_PROVISION, exec, cwd: mkdtempSync(join(tmpdir(), "cohost-bp-")), env: {}, onPath: (n) => n === "docker",
     now: () => 0, sleep: async () => {}, onOutput: (_k, l) => heard.push(l) });
   assert.equal((await stack.stopAll()).ok, true);
   await stack.restartAll({ restart: async () => ({ ok: true }) });

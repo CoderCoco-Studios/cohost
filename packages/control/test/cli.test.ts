@@ -3,16 +3,20 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseCli, runCli, buildRuntime, ComposeRuntime, UsageError, ServiceController, type Runtime, type ServiceHealth, type StackResult, type CliDeps } from "../src/index.js";
 
-// @spec CTRL-CLI-001
+// @spec CTRL-CLI-001, CTRL-CLI-020, CTRL-CLI-021
 test("parseCli: commands, flags, defaults", () => {
   assert.deepEqual(parseCli(["rebuild"]), { cmd: "rebuild" });
   assert.throws(() => parseCli(["rebuild", "x"]), UsageError);
   assert.throws(() => parseCli(["rebuild", "--isolated"]), UsageError);
   assert.deepEqual(parseCli(["status"]), { cmd: "status" });
   assert.deepEqual(parseCli(["status", "cortex"]), { cmd: "status", id: "cortex" });
-  assert.deepEqual(parseCli(["stop", "memory"]), { cmd: "stop", id: "memory", opts: {} });
-  assert.deepEqual(parseCli(["restart", "cortex", "--mode", "fresh", "--isolated"]), { cmd: "restart", id: "cortex", opts: { mode: "fresh", isolated: true } });
-  assert.deepEqual(parseCli(["start", "voice", "--mode=resume"]), { cmd: "start", id: "voice", opts: { mode: "resume" } });
+  assert.deepEqual(parseCli(["stop", "memory"]), { cmd: "stop", id: "memory", opts: {}, advanced: false });
+  assert.deepEqual(parseCli(["restart", "cortex", "--mode", "fresh", "--isolated"]), { cmd: "restart", id: "cortex", opts: { mode: "fresh", isolated: true }, advanced: false });
+  assert.deepEqual(parseCli(["start", "voice", "--mode=resume"]), { cmd: "start", id: "voice", opts: { mode: "resume" }, advanced: false });
+  assert.deepEqual(parseCli(["stop", "redis", "--advanced"]), { cmd: "stop", id: "redis", opts: {}, advanced: true });
+  assert.deepEqual(parseCli(["start", "postgres", "--advanced", "--mode", "resume"]), { cmd: "start", id: "postgres", opts: { mode: "resume" }, advanced: true });
+  assert.deepEqual(parseCli(["compose", "up", "-d", "--build"]), { cmd: "compose", args: ["up", "-d", "--build"], scope: "start" });
+  assert.deepEqual(parseCli(["compose", "--ansi=never", "logs", "-f", "--mode", "x"]), { cmd: "compose", args: ["--ansi=never", "logs", "-f", "--mode", "x"], scope: "observe" }, "arguments pass on unparsed");
   assert.deepEqual(parseCli(["consolidate"]), { cmd: "consolidate" });
   assert.deepEqual(parseCli(["reembed"]), { cmd: "reembed" });
   assert.deepEqual(parseCli(["launch"]), { cmd: "launch" });
@@ -22,7 +26,7 @@ test("parseCli: commands, flags, defaults", () => {
 
 // @spec CTRL-CLI-001
 test("parseCli: bad input throws UsageError", () => {
-  for (const argv of [[], ["bogus"], ["start"], ["start", "a", "b"], ["start", "a", "--mode", "x"], ["start", "a", "--nope"], ["stop", "a", "--isolated"], ["status", "--isolated"], ["consolidate", "memory"], ["reembed", "memory"], ["reembed", "--isolated"], ["reembed", "--mode", "fresh"], ["consolidate", "--isolated"], ["consolidate", "--mode", "fresh"], ["launch", "x"], ["launch", "--isolated"], ["launch", "--mode", "fresh"], ["stop-all", "cortex"], ["stop-all", "--isolated"], ["restart-all", "cortex"], ["restart-all", "--mode", "resume"], ["stop", "a", "--mode", "fresh"]]) {
+  for (const argv of [[], ["bogus"], ["start"], ["start", "a", "b"], ["start", "a", "--mode", "x"], ["start", "a", "--nope"], ["stop", "a", "--isolated"], ["status", "--isolated"], ["consolidate", "memory"], ["reembed", "memory"], ["reembed", "--isolated"], ["reembed", "--mode", "fresh"], ["consolidate", "--isolated"], ["consolidate", "--mode", "fresh"], ["launch", "x"], ["launch", "--isolated"], ["launch", "--mode", "fresh"], ["stop-all", "cortex"], ["stop-all", "--isolated"], ["restart-all", "cortex"], ["restart-all", "--mode", "resume"], ["stop", "a", "--mode", "fresh"], ["compose"], ["restart-all", "--advanced"], ["status", "--advanced"], ["consolidate", "--advanced"], ["deliver", "--advanced"]]) {
     assert.throws(() => parseCli(argv), UsageError, JSON.stringify(argv));
   }
 });

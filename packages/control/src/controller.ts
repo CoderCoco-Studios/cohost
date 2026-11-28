@@ -29,7 +29,7 @@ export interface ControllerOptions {
   by: string;
   /** Called after every executed attempt (publishes `service.lifecycle`). Errors are swallowed. */
   audit?: (rec: LifecycleRecord) => void | Promise<void>;
-  /** CONTROL_ADVANCED: allow infra (redis, postgres) mutations. */
+  /** The program's `--advanced` flag: allow infra (redis, postgres) mutations. */
   advanced?: boolean;
   manifest?: readonly ServiceDef[];
 }
@@ -62,7 +62,7 @@ export class ServiceController {
   private guard(action: LifecycleAction, id: string): { def: ServiceDef } | { refusal: ControlResult } {
     const def = findService(id, this.manifest);
     if (!def) return { refusal: { ok: false, refused: "unknown", detail: "unknown service" } };
-    if (def.infra && !this.o.advanced) return { refusal: { ok: false, refused: "forbidden", detail: `${id} is infrastructure; set CONTROL_ADVANCED=1 to control it` } };
+    if (def.infra && !this.o.advanced) return { refusal: { ok: false, refused: "forbidden", detail: `${id} is infrastructure; start the dashboard with mise run dashboard --advanced, or pass --advanced to cohostctl start, stop or restart, to control it` } };
     return { def };
   }
 

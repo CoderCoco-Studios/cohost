@@ -15,7 +15,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const env: NodeJS.ProcessEnv = { ...process.env };
 const TOKEN = env.CONTROL_TOKEN ?? "";
 const BASE = "http://127.0.0.1:3000";
-const docker = resolveDockerBin(env);
+const docker = resolveDockerBin("auto", env);
 
 const sh = (args: string[]) => new Promise<string>((resolve, reject) => {
   if (!docker.ok) return reject(new Error(docker.detail));

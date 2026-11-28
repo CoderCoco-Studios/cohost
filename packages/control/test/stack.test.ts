@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { WS } from "./workspace.js";
+import { WS, noGpu, BASE, OBSERVE } from "./workspace.js";
 import {
   StackController, ServiceController, stackState,
-  type ExecFile, type ContainerStatus, type Runtime, type StackStatus, NO_PROVISION,
+  type ExecFile, type ContainerStatus, type Runtime, type StackStatus, NO_PROVISION, noProvision, GpuState, STACK_DEFAULTS,
+  type Provisioner, type StackSettings,
 } from "../src/index.js";
 
 type Call = { file: string; args: string[]; env: NodeJS.ProcessEnv; cwd?: string; timeoutMs?: number };
@@ -16,7 +17,7 @@ const ps = (rows: Array<Partial<{ Service: string; State: string; Health: string
 const ndjson = (rows: Array<Record<string, unknown>>) => rows.map((r) => JSON.stringify(r)).join("\n");
 
 /** A scripted exec: `ps` answers come from `psAnswers` (the last repeats); a fake clock advances only through sleep. */
-function harness(o: { psAnswers?: Array<string | Error>; upFail?: string; stopFail?: string } = {}) {
+function harness(o: { psAnswers?: Array<string | Error>; upFail?: string; stopFail?: string; rmFail?: string; provision?: Provisioner } = {}) {
   const calls: Call[] = [];
   const phases: Array<[string, string]> = [];
   const sleeps: number[] = [];
@@ -24,18 +25,19 @@ function harness(o: { psAnswers?: Array<string | Error>; upFail?: string; stopFa
   let psN = 0;
   const exec: ExecFile = async (file, args, opts) => {
     calls.push({ file, args, env: opts.env, cwd: opts.cwd, timeoutMs: opts.timeoutMs });
-    if (args[1] === "ps") {
+    if (args.includes("ps")) {
       const a = o.psAnswers ?? [ps([])];
       const v = a[Math.min(psN++, a.length - 1)]!;
       if (v instanceof Error) throw v;
       return { stdout: v, stderr: "" };
     }
     if (args.includes("up") && o.upFail) throw Object.assign(new Error("exit 1"), { stderr: ` ${o.upFail} \n` });
-    if (args[1] === "stop" && o.stopFail) throw Object.assign(new Error("exit 1"), { stderr: o.stopFail });
+    if (args.includes("stop") && !args.includes("rm") && o.stopFail) throw Object.assign(new Error("exit 1"), { stderr: o.stopFail });
+    if (args.includes("rm") && o.rmFail) throw Object.assign(new Error("exit 1"), { stderr: `${o.rmFail}\n`, stdout: "" });
     return { stdout: "", stderr: "" };
   };
   const cwd = mkdtempSync(join(tmpdir(), "cohost-stack-")); // a writable workspace: data/logs goes under it
-  const stack = new StackController({ provision: NO_PROVISION,
+  const stack = new StackController({ observeRead: noGpu, provision: o.provision ?? NO_PROVISION,
     exec, cwd, env: { BASE: "1" }, onPath: (n) => n === "docker",
     onPhase: (k, p) => phases.push([k, p]),
     now: () => t, sleep: async (ms) => { sleeps.push(ms); t += ms; },
@@ -59,7 +61,7 @@ test("status: fixed argv, 10 s timeout, workspace cwd, base env; parses a JSON a
     { service: "redis", status: "running", health: "healthy" },
     { service: "models", status: "exited", exitCode: 3 },
   ] });
-  assert.deepEqual(h.calls, [{ file: "docker", args: ["compose", "ps", "--all", "--format", "json"], env: { BASE: "1", COHOST_ISOLATION: "" }, cwd: h.cwd, timeoutMs: 10_000 }]);
+  assert.deepEqual(h.calls, [{ file: "docker", args: [...OBSERVE, "ps", "--all", "--format", "json"], env: { BASE: "1", COHOST_ISOLATION: "", KOKORO_IMAGE: "", SPEACHES_IMAGE: "" }, cwd: h.cwd, timeoutMs: 10_000 }]);
 });
 
 // @spec CTRL-STACK-008
@@ -82,11 +84,11 @@ test("status: a failing command, a timeout or unparsable output is docker unavai
   assert.equal(d.docker.detail!.length, 500);
 });
 
-// @spec CTRL-STACK-002
-test("launch: reports compose-build, runs --progress plain up -d --build --remove-orphans with a 30 minute timeout, then waits", async () => {
+// @spec CTRL-STACK-002, CTRL-STACK-032
+test("launch: reports compose-build, runs --progress plain up -d --build --remove-orphans in start scope with a 30 minute timeout, then waits", async () => {
   const h = harness({ psAnswers: [ps(ready)] });
   assert.equal((await h.stack.launch()).ok, true);
-  assert.deepEqual(h.calls[0], { file: "docker", args: ["compose", "--progress", "plain", "up", "-d", "--build", "--remove-orphans"], env: { BASE: "1", COHOST_ISOLATION: "" }, cwd: h.cwd, timeoutMs: 30 * 60_000 });
+  assert.deepEqual(h.calls[1], { file: "docker", args: [...BASE, "--progress", "plain", "up", "-d", "--build", "--remove-orphans"], env: { BASE: "1", COHOST_ISOLATION: "", KOKORO_IMAGE: "", SPEACHES_IMAGE: "" }, cwd: h.cwd, timeoutMs: 30 * 60_000 });
   assert.deepEqual(h.phases, [["launch", "compose-build"], ["launch", "waiting"]]);
 });
 
@@ -94,7 +96,7 @@ test("launch: reports compose-build, runs --progress plain up -d --build --remov
 test("launch: a failing up resolves ok:false with trimmed stderr cut to 500 and never polls", async () => {
   const h = harness({ upFail: "pull access denied" });
   assert.deepEqual(await h.stack.launch(), { ok: false, detail: "pull access denied" });
-  assert.deepEqual(h.calls.map((c) => c.args[3]), ["up"]);
+  assert.deepEqual(h.calls.map((c) => c.args.includes("up") ? "up" : c.args.includes("ps") ? "ps" : "?"), ["ps", "up"], "the probe before up, no poll after it");
   assert.deepEqual(h.phases, [["launch", "compose-build"]]);
   assert.equal((await harness({ upFail: "z".repeat(900) }).stack.launch()).detail!.length, 500);
 });
@@ -102,7 +104,7 @@ test("launch: a failing up resolves ok:false with trimmed stderr cut to 500 and 
 // @spec CTRL-STACK-003
 test("launch: polls every 2000 ms until every long-running container is running and healthy or has no healthcheck", async () => {
   const starting = ps([{ Service: "redis", State: "running", Health: "starting" }, { Service: "ollama", State: "running" }]);
-  const h = harness({ psAnswers: [starting, starting, ps(ready)] });
+  const h = harness({ psAnswers: [ps([]), starting, starting, ps(ready)] });
   const r = await h.stack.launch();
   assert.equal(r.ok, true);
   assert.deepEqual(h.sleeps, [2000, 2000]);
@@ -131,7 +133,7 @@ test("launch: not ready 180 s after up fails naming each container with status a
   assert.doesNotMatch(r.detail!, /redis/);
   assert.equal(r.services!.length, 3);
   assert.ok(h.now() >= 180_000 && h.now() < 190_000);
-  assert.ok(h.calls.every((c) => !["stop", "down", "rm", "restart"].includes(c.args[1]!)));
+  assert.ok(h.calls.every((c) => !c.args.some((a) => ["stop", "down", "rm", "restart"].includes(a))));
 });
 
 // @spec CTRL-STACK-004
@@ -157,7 +159,7 @@ test("launch: a one-shot that exited non-zero is appended to detail, ok unchange
 test("stopAll: reports stopping, runs docker compose stop with 300 s, never down", async () => {
   const h = harness();
   assert.deepEqual(await h.stack.stopAll(), { ok: true });
-  assert.deepEqual(h.calls, [{ file: "docker", args: ["compose", "stop"], env: { BASE: "1", COHOST_ISOLATION: "" }, cwd: h.cwd, timeoutMs: 300_000 }]);
+  assert.deepEqual(h.calls, [{ file: "docker", args: [...OBSERVE, "stop"], env: { BASE: "1", COHOST_ISOLATION: "", KOKORO_IMAGE: "", SPEACHES_IMAGE: "" }, cwd: h.cwd, timeoutMs: 300_000 }]);
   assert.deepEqual(h.phases, [["stop", "stopping"]]);
   assert.deepEqual(await harness({ stopFail: "boom" }).stack.stopAll(), { ok: false, detail: "boom" });
 });
@@ -220,34 +222,34 @@ test("restartAll: docker unavailable is ok:false with the probe's detail", async
 test("consolidate: runs the fixed one-shot through the compose runtime with the running phase", async () => {
   const h = harness();
   assert.equal((await h.stack.consolidate()).ok, true);
-  assert.deepEqual(h.calls[0]!.args.filter((a) => !a.startsWith("cohost-consolidate-")), ["compose", "run", "-d", "--rm", "--name", "consolidate"]);
+  assert.deepEqual(h.calls[0]!.args.filter((a) => !a.startsWith("cohost-consolidate-")), [...BASE, "--profile", "maintenance", "run", "-d", "--rm", "--name", "consolidate"]);
   assert.equal(h.calls.find((c) => c.args[0] === "wait")!.timeoutMs, 30 * 60_000);
   assert.deepEqual(h.phases, [["consolidate", "running"]]);
 });
 
 // @spec CTRL-STACK-012
-test("stack: docker binary lookup is COHOST_DOCKER_BIN, else docker, else docker.exe; none found names the variable", async () => {
-  const mk = (env: NodeJS.ProcessEnv, onPath: (n: string) => boolean) => {
+test("stack: the executable is stack.docker_bin, else docker, else docker.exe; none found names the executable and the setting", async () => {
+  const mk = (settings: StackSettings | undefined, onPath: (n: string) => boolean) => {
     const calls: Call[] = [];
     const exec: ExecFile = async (file, args, opts) => { calls.push({ file, args, env: opts.env }); return { stdout: "[]", stderr: "" }; };
-    return { calls, stack: new StackController({ provision: NO_PROVISION, exec, env, onPath, cwd: WS }) };
+    return { calls, stack: new StackController({ observeRead: async () => settings, gpu: Object.assign(new GpuState(), { last: false }), provision: noProvision({ ...(settings ? { stack: settings } : {}) }), exec, env: {}, onPath, cwd: WS }) };
   };
-  const a = mk({ COHOST_DOCKER_BIN: "/opt/d" }, () => true);
+  const a = mk({ ...STACK_DEFAULTS, gpu: "off", docker_bin: "docker.exe" }, () => true);
   await a.stack.status();
-  assert.equal(a.calls[0]!.file, "/opt/d");
-  const b = mk({ COHOST_DOCKER_BIN: "" }, () => true);
+  assert.equal(a.calls[0]!.file, "docker.exe");
+  const b = mk(undefined, () => true);
   await b.stack.status();
-  assert.equal(b.calls[0]!.file, "docker");
-  const c = mk({}, (n) => n === "docker.exe");
+  assert.equal(b.calls[0]!.file, "docker", "an unusable store: auto");
+  const c = mk({ ...STACK_DEFAULTS, gpu: "off" }, (n) => n === "docker.exe");
   await c.stack.status();
-  assert.deepEqual([c.calls[0]!.file, ...c.calls[0]!.args], ["docker.exe", "compose", "ps", "--all", "--format", "json"]);
-  const none = mk({}, () => false);
+  assert.deepEqual([c.calls[0]!.file, ...c.calls[0]!.args], ["docker.exe", ...OBSERVE, "ps", "--all", "--format", "json"]);
+  const none = mk({ ...STACK_DEFAULTS, gpu: "off" }, () => false);
   const s = await none.stack.status();
   assert.equal(s.docker.ok, false);
-  assert.match(s.docker.detail!, /COHOST_DOCKER_BIN/);
+  assert.match(s.docker.detail!, /docker\.exe.*stack\.docker_bin/);
   for (const r of [await none.stack.launch(), await none.stack.stopAll(), await none.stack.consolidate()]) {
     assert.equal(r.ok, false);
-    assert.match(r.detail!, /COHOST_DOCKER_BIN/);
+    assert.match(r.detail!, /stack\.docker_bin/);
   }
   assert.equal(none.calls.length, 0);
 });
@@ -271,42 +273,125 @@ test("stackState: precedence docker-unavailable, stopping, starting, down, up, s
   assert.equal(stackState(st([run("cortex", "starting"), exited("tts", 1)]), undefined), "degraded");
 });
 
-// @spec CTRL-STACK-017
-test("every docker compose call sets COHOST_ISOLATION to the empty string, whatever the process environment holds; WSLENV forwards it for docker.exe", async () => {
-  for (const bin of ["docker", "docker.exe"]) {
+// @spec CTRL-STACK-017, CTRL-STACK-036
+test("every docker compose call sets COHOST_ISOLATION to the empty string and removes COMPOSE_*, whatever the process environment holds; WSLENV forwards the builder's names for docker.exe", async () => {
+  for (const bin of ["docker", "docker.exe"] as const) {
     const calls: Call[] = [];
-    const exec: ExecFile = async (file, args, opts) => { calls.push({ file, args, env: opts.env }); return { stdout: args[1] === "ps" ? ps([]) : "", stderr: "" }; };
-    const stack = new StackController({ provision: NO_PROVISION,
-      exec, cwd: WS, env: { COHOST_ISOLATION: '{"AVATAR_DRIVER":"null"}', WSLENV: "PATH/l" }, onPath: (n) => n === bin,
+    const exec: ExecFile = async (file, args, opts) => { calls.push({ file, args, env: opts.env }); return { stdout: args.includes("ps") ? ps([{ Service: "eyes" }]) : "", stderr: "" }; };
+    const settings: StackSettings = { ...STACK_DEFAULTS, gpu: "off", docker_bin: bin };
+    const stack = new StackController({ observeRead: async () => settings, provision: noProvision({ stack: settings }),
+      exec, cwd: WS, env: { COHOST_ISOLATION: '{"AVATAR_DRIVER":"null"}', WSLENV: "PATH/l:COMPOSE_FILE", COMPOSE_FILE: "x.yml", COMPOSE_PROJECT_NAME: "p" }, onPath: (n) => n === bin,
       now: () => 0, sleep: async () => {},
     });
     await stack.status();
+    await stack.statusWithRestarts();
     await stack.launch();
     await stack.stopAll();
     const compose = calls.filter((c) => c.args[0] === "compose");
-    assert.ok(compose.length >= 3, "ps, up and stop all ran");
+    assert.deepEqual(new Set(compose.map((c) => c.args.find((a) => ["ps", "rm", "up", "stop"].includes(a)))), new Set(["ps", "rm", "up", "stop"]), "ps, rm, up and stop all ran");
     for (const c of compose) {
       assert.equal(c.env.COHOST_ISOLATION, "", `${c.args.join(" ")} on ${bin}`);
-      if (bin === "docker.exe") assert.equal(c.env.WSLENV, "PATH/l:COHOST_ISOLATION");
-      else assert.equal(c.env.WSLENV, "PATH/l");
+      assert.ok(!Object.keys(c.env).some((k) => k.startsWith("COMPOSE_")), "no COMPOSE_* variable");
+      if (bin === "docker.exe") assert.equal(c.env.WSLENV, "PATH/l:COHOST_ISOLATION:KOKORO_IMAGE:SPEACHES_IMAGE");
+      else assert.equal(c.env.WSLENV, "PATH/l:COMPOSE_FILE");
     }
   }
 });
 
-// @spec CTRL-STACK-018
-test("launch: enabled engine profiles add no argument: the command is the same with COMPOSE_PROFILES naming pocket, nemotron and kyutai, or none of them", async () => {
-  const argv = ["compose", "--progress", "plain", "up", "-d", "--build", "--remove-orphans"];
+// @spec CTRL-STACK-018, CTRL-STACK-032
+test("launch: an engine server the settings derive on starts through its profile flag in the one up; the variable COMPOSE_PROFILES changes nothing", async () => {
   const dir = mkdtempSync(join(tmpdir(), "cohost-stack-")); // data/logs goes under the workspace root, so a writable one
-  for (const profiles of [undefined, "pocket", "nemotron,kyutai", "discord,ears,pocket,nemotron,kyutai"]) {
+  for (const ambient of [undefined, "pocket", "eyes,ears,mouth,discord,pocket,nemotron,kyutai"]) {
     const calls: Call[] = [];
-    const exec: ExecFile = async (file, args, opts) => { calls.push({ file, args, env: opts.env, cwd: opts.cwd, timeoutMs: opts.timeoutMs }); return { stdout: args[1] === "ps" ? ps(ready) : "", stderr: "" }; };
-    const env: NodeJS.ProcessEnv = { BASE: "1", ...(profiles ? { COMPOSE_PROFILES: profiles } : {}) };
-    const stack = new StackController({ provision: NO_PROVISION, exec, cwd: dir, env, onPath: (n) => n === "docker", now: () => 0, sleep: async () => {} });
+    const exec: ExecFile = async (file, args, opts) => { calls.push({ file, args, env: opts.env, cwd: opts.cwd, timeoutMs: opts.timeoutMs }); return { stdout: args.includes("ps") ? ps(ready) : "", stderr: "" }; };
+    const env: NodeJS.ProcessEnv = { BASE: "1", ...(ambient ? { COMPOSE_PROFILES: ambient } : {}) };
+    const provision = noProvision({ derivation: [{ service: "ears", on: true }, { service: "tts-pocket", on: true }, { service: "stt-nemotron", on: true }, { service: "stt-kyutai", on: false, reason: "ears.stt_engine is nemotron, not kyutai" }] });
+    const stack = new StackController({ observeRead: noGpu, provision, exec, cwd: dir, env, onPath: (n) => n === "docker", now: () => 0, sleep: async () => {} });
     assert.equal((await stack.launch()).ok, true);
     const up = calls.find((c) => c.args.includes("up"))!;
-    assert.deepEqual([up.file, ...up.args], ["docker", ...argv], `COMPOSE_PROFILES=${profiles}`);
-    assert.equal(up.env.COMPOSE_PROFILES, profiles, "the variable reaches Compose unchanged, which selects the profiles");
-    assert.ok(!calls.some((c) => c.args.includes("--profile")), "no --profile argument is added");
+    assert.deepEqual([up.file, ...up.args], ["docker", ...BASE, "--profile", "ears", "--profile", "pocket", "--profile", "nemotron", "--progress", "plain", "up", "-d", "--build", "--remove-orphans"], `COMPOSE_PROFILES=${ambient}`);
+    assert.equal(up.env.COMPOSE_PROFILES, undefined);
   }
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const offEngines = noProvision({ derivation: [
+  { service: "eyes", on: false, reason: "vision.enabled is false" }, { service: "ears", on: true },
+  { service: "tts-pocket", on: false, reason: "voice.engine is kokoro, not pocket" }, { service: "stt-kyutai", on: false, reason: "x" },
+] });
+
+// @spec CTRL-STACK-034, CTRL-STACK-018
+test("launch: before up, the containers of the optional services derived off are removed (rm --stop --force in manifest order, observe scope, 120 s), phase removing", async () => {
+  const present = ps([{ Service: "redis", State: "running", Health: "healthy" }, { Service: "tts-pocket", State: "running" }, { Service: "eyes", State: "exited" }, { Service: "ears", State: "running" }]);
+  const h = harness({ psAnswers: [present, ps(ready)], provision: offEngines });
+  assert.equal((await h.stack.launch()).ok, true);
+  const kinds = h.calls.map((c) => (c.args.includes("rm") ? "rm" : c.args.includes("up") ? "up" : "ps"));
+  assert.deepEqual(kinds.slice(0, 3), ["ps", "rm", "up"]);
+  const rm = h.calls[1]!;
+  assert.deepEqual(rm.args, [...OBSERVE, "rm", "--stop", "--force", "eyes", "tts-pocket"]);
+  assert.equal(rm.timeoutMs, 120_000);
+  assert.deepEqual(h.phases.map(([, p]) => p), ["removing", "compose-build", "waiting"]);
+  const none = harness({ psAnswers: [ps(ready)], provision: offEngines });
+  assert.equal((await none.stack.launch()).ok, true);
+  assert.ok(!none.calls.some((c) => c.args.includes("rm")), "nothing to remove: no rm and no removing phase");
+  assert.ok(!none.phases.some(([, p]) => p === "removing"));
+});
+
+// @spec CTRL-STACK-034
+test("launch: a failed removal, or a probe that finds Docker unavailable, fails the launch naming the services, runs no up and delivers nothing", async () => {
+  let delivered = 0;
+  const provision: Provisioner = { before: async () => { const b = await offEngines.before(); return b.ok ? { ...b, after: async () => { delivered++; return { ok: true }; } } : b; } };
+  const present = ps([{ Service: "eyes", State: "running" }]);
+  const h = harness({ psAnswers: [present], rmFail: "some line\nError response from daemon: busy", provision });
+  const r = await h.stack.launch();
+  assert.equal(r.ok, false);
+  assert.match(r.detail!, /eyes/);
+  assert.match(r.detail!, /Error response from daemon: busy/);
+  assert.ok(!h.calls.some((c) => c.args.includes("up")));
+  const down = harness({ psAnswers: [daemonDown()], provision });
+  const d = await down.stack.launch();
+  assert.equal(d.ok, false);
+  assert.match(d.detail!, /daemon gone/);
+  assert.match(d.detail!, /eyes, tts-pocket, stt-kyutai/);
+  assert.ok(!down.calls.some((c) => c.args.includes("up")));
+  assert.equal(delivered, 0);
+});
+
+// @spec CTRL-STACK-033
+test("launch and rebuild detect the GPU again under auto; other commands reuse the last result", async () => {
+  const calls: Call[] = [];
+  let nvidia = true;
+  const exec: ExecFile = async (file, args, opts) => {
+    calls.push({ file, args, env: opts.env });
+    if (args[0] === "info") return { stdout: nvidia ? '{"nvidia":{}}' : "{}", stderr: "" };
+    return { stdout: args.includes("ps") ? ps(ready) : "", stderr: "" };
+  };
+  const auto = async (): Promise<StackSettings> => STACK_DEFAULTS;
+  const stack = new StackController({ observeRead: auto, gpu: new GpuState(), provision: noProvision({ stack: STACK_DEFAULTS }), exec, cwd: mkdtempSync(join(tmpdir(), "cohost-gpu-")), env: {}, onPath: (n) => n === "docker", now: () => 0, sleep: async () => {} });
+  await stack.status();
+  await stack.status();
+  assert.equal(calls.filter((c) => c.args[0] === "info").length, 1, "detected once, then reused");
+  nvidia = false;
+  await stack.launch();
+  assert.equal(calls.filter((c) => c.args[0] === "info").length, 2, "a launch detects again");
+  const up = calls.find((c) => c.args.includes("up"))!;
+  assert.ok(!up.args.includes("docker-compose.gpu.yml"), "the launch uses its fresh detection");
+  nvidia = true;
+  await stack.rebuild();
+  assert.equal(calls.filter((c) => c.args[0] === "info").length, 3, "a rebuild detects again");
+  assert.ok(calls.filter((c) => c.args.includes("up")).at(-1)!.args.includes("docker-compose.gpu.yml"));
+});
+
+// @spec CTRL-STACK-037
+test("a .env at the workspace root: the status probe is Docker unavailable and every action fails with the detail, running nothing", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "cohost-dotenv-"));
+  writeFileSync(join(dir, ".env"), "COMPOSE_PROFILES=eyes\n");
+  const calls: Call[] = [];
+  const exec: ExecFile = async (file, args, opts) => { calls.push({ file, args, env: opts.env }); return { stdout: "[]", stderr: "" }; };
+  const stack = new StackController({ observeRead: noGpu, provision: NO_PROVISION, exec, cwd: dir, env: {}, onPath: () => true, now: () => 0, sleep: async () => {} });
+  const detail = `${join(dir, ".env")} exists: cohost reads no .env and Compose would apply it; delete it`;
+  assert.deepEqual(await stack.status(), { docker: { ok: false, detail }, services: [] });
+  for (const r of [await stack.launch(), await stack.rebuild(), await stack.stopAll(), await stack.consolidate()]) assert.deepEqual([r.ok, r.detail?.includes(detail)], [false, true]);
+  assert.deepEqual(calls, []);
   rmSync(dir, { recursive: true, force: true });
 });

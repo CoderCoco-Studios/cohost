@@ -75,6 +75,28 @@ test("before refuses a token before writing anything, and otherwise writes every
   w.source.close();
 });
 
+// @spec CTRL-RUNTIME-014, CTRL-STACK-025
+test("before derives the optional services and the stack settings from the same store read that writes the projections", async () => {
+  const base = mkdtempSync(join(tmpdir(), "cohost-prov-plan-"));
+  const opts: StoreOptions = { ...quiet, dataDir: join(base, "data-store"), keyFile: join(base, "key", "master.key") };
+  const s = await openStore(opts);
+  assert.ok(s.setKey("vision.enabled", true).ok);
+  assert.ok(s.setKey("connections.discord", { enabled: true, guild_id: "1", voice_channel_id: "2" }).ok);
+  assert.ok(s.write({ secrets: { "connections.discord.token": "bot-secret" } }).ok);
+  assert.ok(s.setKey("stack", { gpu: "on" }).ok);
+  s.close();
+  const root = join(base, "ws");
+  const source = storeSource(root, opts);
+  const r = await new ComposeProvisioner({ root, docker: fakeDocker(() => []).docker, env: {}, source }).before();
+  assert.ok(r.ok);
+  const on = r.plan.derivation.filter((d) => d.on).map((d) => d.service);
+  assert.ok(on.includes("eyes") && on.includes("connector-discord"), on.join(","));
+  assert.equal(r.plan.stack.gpu, "on");
+  assert.ok(!JSON.stringify(r.plan).includes("bot-secret"), "the plan holds no credential value");
+  assert.ok(existsSync(join(root, "data", "projections", "eyes", "settings.json")));
+  source.close();
+});
+
 // @spec STORE-PROJ-003
 test("a projection that cannot be written fails before, naming the reason", async () => {
   const w = await world();

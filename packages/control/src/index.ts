@@ -2,6 +2,7 @@ export * from "./health.js";
 export * from "./manifest.js";
 export * from "./runtime.js";
 export * from "./docker.js";
+export * from "./compose.js";
 export * from "./stack.js";
 export * from "./build-progress.js";
 export * from "./lock.js";

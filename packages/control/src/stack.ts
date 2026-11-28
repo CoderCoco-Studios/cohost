@@ -1,10 +1,10 @@
 import { findWorkspaceRoot, ISOLATION_ENV, ISOLATION_OVERRIDES } from "@cohost/config";
-import { resolveDockerBin, dockerEnv } from "./docker.js";
 import type { ServiceController } from "./controller.js";
 import { SERVICE_MANIFEST, type ServiceDef } from "./manifest.js";
 import { ensureLogsDir, stderrWarn } from "./logs-dir.js";
 import { ComposeRuntime, defaultExec, defaultProvisioner, execDetail, type ExecFile, type OutputStream, type RuntimeResult } from "./runtime.js";
 import type { Provisioner } from "./provision.js";
+import { OPTIONAL_SERVICES, type ComposeBuilder, type ComposeCommand, type GpuState, type StackSettings, type StartPlan } from "./compose.js";
 
 /** One container of the Compose project, as `docker compose ps` reports it. */
 export interface ContainerStatus {
@@ -59,6 +59,10 @@ export interface StackControllerOptions {
   provision?: Provisioner;
   /** Where a warning goes (the `data/logs` directory could not be created); standard error by default. */
   warn?: (msg: string) => void;
+  /** The observe-scope read of the `stack` section (CTRL-STACK-035); the settings store's by default. */
+  observeRead?: () => Promise<StackSettings | undefined>;
+  /** The GPU detection state (CTRL-STACK-033); the process's by default. */
+  gpu?: GpuState;
 }
 
 /** Containers that run to completion; they are never waited for and never count as down or degraded. */
@@ -69,6 +73,7 @@ export const READY_TIMEOUT_MS = 180_000;
 export const POLL_INTERVAL_MS = 2000;
 export const STOP_TIMEOUT_MS = 300_000;
 export const STATUS_TIMEOUT_MS = 10_000;
+export const REMOVE_TIMEOUT_MS = 120_000;
 
 const CONTAINER_ID = /^[0-9a-f]{12,64}$/;
 /** One line per container: Compose service, restart count and the environment as a JSON array of `NAME=value` entries. */
@@ -181,6 +186,7 @@ export class StackController {
   private now: () => number;
   private runtime: ComposeRuntime;
   private provisioner: Provisioner | undefined;
+  private builder: ComposeBuilder;
 
   constructor(private o: StackControllerOptions = {}) {
     this.exec = o.exec ?? defaultExec;
@@ -192,21 +198,25 @@ export class StackController {
     this.provisioner = o.provision;
     this.runtime = new ComposeRuntime({
       exec: this.exec, manifest: this.manifest, cwd: this.cwd, env: this.env, ...(o.onPath ? { onPath: o.onPath } : {}), ...(o.warn ? { warn: o.warn } : {}),
-      ...(o.provision ? { provision: o.provision } : {}),
+      ...(o.provision ? { provision: o.provision } : {}), ...(o.observeRead ? { observeRead: o.observeRead } : {}), ...(o.gpu ? { gpu: o.gpu } : {}),
     });
+    this.builder = this.runtime.builder;
   }
 
   private phase(kind: StackActionKind, phase: string): void {
     try { this.o.onPhase?.(kind, phase); } catch { /* a progress callback must not fail the action */ }
   }
 
-  /** Runs one fixed `docker compose` command with `COHOST_ISOLATION` set to the empty string, so neither this process's environment nor `.env` supplies it (CTRL-STACK-017). */
-  // @spec CTRL-STACK-017
-  private async compose(args: string[], timeoutMs: number, onOutput?: (chunk: string, stream: OutputStream) => void): Promise<{ ok: true; stdout: string } | { ok: false; detail: string; err?: unknown }> {
-    const docker = resolveDockerBin(this.env, this.o.onPath);
-    if (!docker.ok) return { ok: false, detail: docker.detail };
+  /**
+   * Runs one Compose command built by the Compose argv builder: an observe-scope command, or a start-scope one from `plan`.
+   * `COHOST_ISOLATION` is the empty string on every one (CTRL-STACK-017): the stack controller never carries a preset.
+   */
+  // @spec CTRL-STACK-017, CTRL-STACK-031
+  private async compose(args: string[], timeoutMs: number, o: { plan?: StartPlan; onOutput?: (chunk: string, stream: OutputStream) => void } = {}): Promise<{ ok: true; stdout: string } | { ok: false; detail: string; err?: unknown }> {
+    const cmd: ComposeCommand = o.plan ? await this.builder.start(o.plan, args) : await this.builder.observe(args);
+    if (!cmd.ok) return { ok: false, detail: cmd.detail };
     try {
-      const { stdout } = await this.exec(docker.bin, ["compose", ...args], { env: dockerEnv(docker.bin, this.env, { [ISOLATION_ENV]: "" }), cwd: this.cwd, timeoutMs, ...(onOutput ? { onOutput } : {}) });
+      const { stdout } = await this.exec(cmd.bin, cmd.args, { env: cmd.env, cwd: this.cwd, timeoutMs, ...(o.onOutput ? { onOutput: o.onOutput } : {}) });
       return { ok: true, stdout };
     } catch (err) {
       return { ok: false, detail: execDetail(err), err };
@@ -247,11 +257,11 @@ export class StackController {
     if (!ids.ok) return st;
     const list = ids.stdout.split("\n").map((l) => l.trim()).filter((l) => CONTAINER_ID.test(l));
     if (list.length === 0) return st;
-    const docker = resolveDockerBin(this.env, this.o.onPath);
+    const docker = await this.builder.docker();
     if (!docker.ok) return st;
     let stdout: string;
     try {
-      ({ stdout } = await this.exec(docker.bin, ["inspect", "--format", INSPECT_FORMAT, ...list], { env: this.env, cwd: this.cwd, timeoutMs: STATUS_TIMEOUT_MS }));
+      ({ stdout } = await this.exec(docker.bin, ["inspect", "--format", INSPECT_FORMAT, ...list], { env: docker.env, cwd: this.cwd, timeoutMs: STATUS_TIMEOUT_MS }));
     } catch {
       return st;
     }
@@ -276,20 +286,40 @@ export class StackController {
   }
 
   /** The same as `launch`, reported under kind `rebuild`: both build, so images never lag the code. */
-  // @spec CTRL-STACK-017
+  // @spec CTRL-STACK-013
   rebuild(): Promise<StackResult> { return this.bringUp("rebuild"); }
 
   // @spec CTRL-STACK-002, CTRL-STACK-003, CTRL-STACK-004, CTRL-STACK-005, CTRL-STACK-018
   launch(): Promise<StackResult> { return this.bringUp("launch"); }
 
-  // @spec CTRL-RUNTIME-016, CTRL-RUNTIME-014, CTRL-RUNTIME-018, CTRL-STACK-020
+  /**
+   * Removes the containers of the optional services `plan` derives off (CTRL-STACK-034): the status probe, then, when one of
+   * them has a container, phase `removing` and `rm --stop --force <service>...` in manifest order as an observe-scope command,
+   * which keeps every volume. Undefined when it went through (or there was nothing to remove), else the failure's detail.
+   */
+  // @spec CTRL-STACK-034
+  private async removeDerivedOff(kind: "launch" | "rebuild", plan: StartPlan): Promise<string | undefined> {
+    const offNames = OPTIONAL_SERVICES.map((s) => s.service).filter((s) => plan.derivation.some((d) => d.service === s && !d.on));
+    const st = await this.readStatus();
+    if (!st.docker.ok) return `cannot remove the containers of the services the settings turn off (${offNames.join(", ") || "none"}): ${st.docker.detail ?? "docker unavailable"}`.slice(0, 500);
+    const present = new Set(st.services.map((c) => c.service));
+    const remove = offNames.filter((s) => present.has(s));
+    if (remove.length === 0) return undefined;
+    this.phase(kind, "removing");
+    const r = await this.compose(["rm", "--stop", "--force", ...remove], REMOVE_TIMEOUT_MS);
+    if (r.ok) return undefined;
+    return `cannot remove ${remove.join(", ")}: ${failedUpDetail("", r.err, r.detail)}`.slice(0, 500);
+  }
+
+  // @spec CTRL-RUNTIME-016, CTRL-RUNTIME-014, CTRL-RUNTIME-018, CTRL-STACK-020, CTRL-STACK-033, CTRL-STACK-034
   private async bringUp(kind: "launch" | "rebuild"): Promise<StackResult> {
-    this.phase(kind, "compose-build");
-    const docker = resolveDockerBin(this.env, this.o.onPath);
-    if (!docker.ok) return { ok: false, detail: docker.detail };
-    this.provisioner ??= defaultProvisioner(this.exec, docker.bin, this.env, this.cwd, this.manifest);
+    this.provisioner ??= defaultProvisioner(this.exec, this.builder, this.env, this.cwd, this.manifest);
     const before = await this.provisioner.before();
     if (!before.ok) return { ok: false, detail: before.detail };
+    await this.builder.detectGpu(before.plan.stack); // CTRL-STACK-033: each launch and rebuild detects again
+    const removal = await this.removeDerivedOff(kind, before.plan);
+    if (removal !== undefined) return { ok: false, detail: removal };
+    this.phase(kind, "compose-build");
     ensureLogsDir(this.cwd, this.o.warn ?? stderrWarn); // CTRL-RUNTIME-016
     // One splitter per stream: a partial line of standard output is never joined to one of standard error.
     const lines: Record<OutputStream, LineSplitter> = { stdout: new LineSplitter(), stderr: new LineSplitter() };
@@ -298,7 +328,7 @@ export class StackController {
       lastLine = line;
       try { this.o.onOutput?.(kind, line); } catch { /* a progress callback must not fail the action */ }
     };
-    const up = await this.compose(["--progress", "plain", "up", "-d", "--build", "--remove-orphans"], LAUNCH_TIMEOUT_MS, (chunk, stream) => { for (const l of lines[stream].push(chunk)) emit(l); });
+    const up = await this.compose(["--progress", "plain", "up", "-d", "--build", "--remove-orphans"], LAUNCH_TIMEOUT_MS, { plan: before.plan, onOutput: (chunk, stream) => { for (const l of lines[stream].push(chunk)) emit(l); } });
     for (const l of [...lines.stdout.end(), ...lines.stderr.end()]) emit(l);
     if (!up.ok) return { ok: false, detail: failedUpDetail(lastLine, up.err, up.detail) };
     const delivered = await before.after();

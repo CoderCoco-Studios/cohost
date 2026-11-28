@@ -50,13 +50,12 @@ const ALLOWED = new Set([
 ]);
 
 /**
- * Reads still tolerated (`<file>::<NAME>`): the dashboard's exposure switches and the Docker executable, which become the
- * `--host`/`--advanced` flags (dashboard DASH-CTRL-012) and the `stack.docker_bin` setting (control-plane CTRL-STACK-012). The test
+ * Reads still tolerated (`<file>::<NAME>`): the dashboard's exposure switches, which become its `--host`/`--advanced` flags
+ * (dashboard DASH-CTRL-012). The test
  * fails on a read that is neither allowed nor listed here, and on a listed read that no longer exists.
  */
 const PENDING = new Set<string>([
-  "packages/control/src/config.ts::CONTROL_ADVANCED",
-  "packages/control/src/docker.ts::COHOST_DOCKER_BIN",
+  "services/dashboard/src/control.ts::CONTROL_ADVANCED",
   "services/dashboard/src/control.ts::DASHBOARD_HOST",
   "services/dashboard/src/unlock-link.ts::DASHBOARD_HOST",
 ]);

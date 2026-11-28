@@ -27,6 +27,11 @@ case "$MODE" in
   *) echo "usage: $0 [--mode connector|http] [--runs N] [--kokoro-image REF] [--down]" >&2; exit 2 ;;
 esac
 
+# Compose would apply a .env in the checkout and Compose's own variables from the shell: refuse the one (the control plane's
+# refusal, control-plane CTRL-STACK-037) and drop the others, so the baseline runs the files and profiles named here alone.
+if [ -e .env ] || [ -L .env ]; then echo "$(pwd)/.env exists: cohost reads no .env and Compose would apply it; delete it" >&2; exit 1; fi
+for v in $(compgen -e | grep '^COMPOSE_' || true); do unset "$v"; done
+
 # The stack runs from the Compose files directly, with the profiles the baseline needs (ears, mouth) whatever the settings
 # derive, so runs stay comparable. GPU overlay when nvidia-smi works.
 files=(-f docker-compose.yml)
@@ -34,10 +39,11 @@ if nvidia-smi >/dev/null 2>&1; then files+=(-f docker-compose.gpu.yml); echo "GP
 dc() { docker compose "${files[@]}" --profile ears --profile mouth "$@"; }
 # TTS runs on the Kokoro CPU image, as in the recorded baseline (docs/high-level-design.md), so runs stay comparable. The
 # GPU overlay's CUDA 12.8 build is unconfirmed on the owner's RTX 5080 (#235); pass --kokoro-image <ref> to measure it.
-export KOKORO_IMAGE="$KOKORO"
+export KOKORO_IMAGE="$KOKORO" SPEACHES_IMAGE=""
 export COHOST_ISOLATION
 
-if [ "$DOWN" = 1 ]; then dc down; exit 0; fi
+# down sees every container of the project only with every profile active, whatever an earlier run started.
+if [ "$DOWN" = 1 ]; then docker compose "${files[@]}" --profile eyes --profile ears --profile mouth --profile discord --profile pocket --profile nemotron --profile kyutai down; exit 0; fi
 
 echo "== starting stack (first run pulls images and models: can take a long while)"
 dc up -d --build

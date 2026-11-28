@@ -341,8 +341,33 @@ function filesUnder(dir: string): string[] {
   return out;
 }
 
-/** A command that copies, reads, writes or sources a `.env` file, or names its template. */
+/** In prose: a command that copies, reads, writes or sources a `.env` file, or names its template. */
 const DOTENV_USE = /\.env\.example|\bcp\s+\S*\s*\.env\b|>>?\s*\.env\b|<\s*\.env\b|\b(?:source|grep|sed|cat|awk)\b[^\n]*\s\.env\b|^\s*\.\s+\.env\b|env_file|COHOST_ENV_FILE/m;
+/** In code (a script, a workflow, a task, a fenced block of a doc): any path ending in `.env`, or an env-file option. */
+const DOTENV_CODE = /(^|[\s"'`/=$}(<>])\.env\b|--env-file|env_file|COHOST_ENV_FILE/;
+/** A whole-line comment of a script, a TOML or YAML file or a JavaScript, TypeScript or Rust source. */
+const COMMENT = /^\s*(#|\/\/|\/\*|\*)/;
+/** The tracked files that run something: every shell script, the repository's scripts, examples, crates and workflows. */
+const codeFile = (f: string): boolean =>
+  ["mise.toml", "Dockerfile", "docker-compose.yml", "docker-compose.gpu.yml"].includes(f) ||
+  (/\.(sh|bash|mjs|cjs|js|ts|tsx|rs|py|toml|ya?ml)$/.test(f) && (/\.(sh|bash)$/.test(f) || /^(scripts|examples|crates|\.github)\//.test(f) || /^services\/[^/]+\/scripts\//.test(f)));
+// The docs check's own refusals name the file they refuse (DOCS-README-003).
+const REFUSAL = /DOCS-README-003/;
+/** The refusal of a leftover `.env` (control-plane CTRL-STACK-037): an existence test and its message, which read nothing. */
+const LEFTOVER = /-[eL]\s+"?[^"\s]*\.env"?|\/\.env exists|cohost reads no \.env/g;
+
+/** `<file>:<line>` of each use of a `.env` file in `text`: code lines in code files, fenced lines and prose commands in docs. */
+function dotenvUses(file: string, text: string): string[] {
+  const doc = file.endsWith(".md");
+  let fenced = false;
+  const out: string[] = [];
+  text.split("\n").forEach((line, i) => {
+    if (doc && /^\s*(```|~~~)/.test(line)) { fenced = !fenced; return; }
+    const bad = doc ? (fenced ? DOTENV_CODE.test(line) : DOTENV_USE.test(line)) : !COMMENT.test(line) && !REFUSAL.test(line) && DOTENV_CODE.test(line.replace(LEFTOVER, ""));
+    if (bad) out.push(`${file}:${i + 1}`);
+  });
+  return out;
+}
 
 // @spec DEPLOY-REPO-008
 test("the repository holds no .env.example and no .env, and no doc, script, workflow or mise task copies, reads or writes one", () => {
@@ -351,14 +376,22 @@ test("the repository holds no .env.example and no .env, and no doc, script, work
   const files = tracked.stdout.split("\n").filter(Boolean);
   assert.deepEqual(files.filter((f) => /(^|\/)\.env(\.example)?$/.test(f)), [], "a tracked .env or .env.example");
   assert.equal(existsSync(root(".env.example")), false);
-  const checked = [
-    "mise.toml", "README.md", "Dockerfile", "docker-compose.yml", "docker-compose.gpu.yml",
-    ...filesUnder("scripts"),
-    ...filesUnder(".github"),
-    ...filesUnder("docs").filter((f) => f.endsWith(".md") && !/^docs\/(intent|decisions|arrows|project|plans)\//.test(f)),
-  ];
-  const offenders = checked.flatMap((f) => readFileSync(root(f), "utf8").split("\n").map((l, i) => [i + 1, l] as const).filter(([, l]) => DOTENV_USE.test(l)).map(([n]) => `${f}:${n}`));
+  const code = files.filter((f) => codeFile(f) && !f.includes("/test/") && existsSync(root(f)));
+  assert.ok(code.includes("scripts/install.sh") && code.includes("mise.toml") && code.some((f) => f.startsWith("crates/")) && code.some((f) => f.startsWith("examples/")), "the scan sees the scripts, the tasks, the crates and the examples");
+  const docs = ["README.md", ...filesUnder("docs").filter((f) => f.endsWith(".md") && !/^docs\/(intent|decisions|arrows|project|plans)\//.test(f))];
+  const offenders = [...code, ...docs].flatMap((f) => dotenvUses(f, readFileSync(root(f), "utf8")));
   assert.deepEqual(offenders, []);
-  for (const bad of ["cp .env.example .env", "echo X=1 >> .env", "grep -E '^A=' .env", "[ -f .env ] || cp x .env", "env_file: .env", ". .env"]) assert.match(bad, DOTENV_USE, bad);
-  for (const fine of ["cohost reads no `.env` file", "process.env.PATH", "never in a `.env`"]) assert.doesNotMatch(fine, DOTENV_USE, fine);
+});
+
+// @spec DEPLOY-REPO-008
+test("the .env scan catches every way a script or a doc's code names one, and passes the environment object and prose that says there is none", () => {
+  const sh = (line: string) => dotenvUses("scripts/x.sh", line);
+  for (const bad of ["cp .env.example .env", "echo X=1 >> .env", "grep -E '^A=' .env", "[ -f .env ] || cp x .env", "env_file: .env", ". .env",
+    'cp "$x" ./.env', 'source "$ROOT/.env"', "docker compose --env-file x up", "[ -e .env ] && source .env", 'x=$(<.env)', 'f="${root}/.env"', "set -a; . ./.env; set +a", "cat .env | head"]) assert.deepEqual(sh(bad), ["scripts/x.sh:1"], bad);
+  assert.deepEqual(dotenvUses("crates/a/src/x.rs", 'let p = root.join(".env");'), ["crates/a/src/x.rs:1"]);
+  assert.deepEqual(dotenvUses("examples/x.ts", 'readFileSync(join(root, ".env"))'), ["examples/x.ts:1"]);
+  for (const fine of ['if [ -e .env ] || [ -L .env ]; then echo "$(pwd)/.env exists: cohost reads no .env and Compose would apply it; delete it" >&2; exit 1; fi', 'if [[ -e "$ROOT/.env" || -L "$ROOT/.env" ]]; then', "process.env.PATH", "const e = import.meta.env;", "# a comment about .env", "// cohost reads no .env", "x = foo.env.bar"]) assert.deepEqual(sh(fine), [], fine);
+  assert.deepEqual(dotenvUses("docs/x.md", "Text.\n\n```bash\nsource .env\n```\n"), ["docs/x.md:4"], "a fenced command");
+  assert.deepEqual(dotenvUses("docs/x.md", "cohost reads no `.env` file.\n\n```bash\nmise run dashboard\n```\n"), [], "prose that says there is none");
+  assert.deepEqual(dotenvUses("docs/x.md", "Run `cp .env.example .env`.\n"), ["docs/x.md:1"], "a command in prose");
 });

@@ -154,14 +154,16 @@ const presentsAsSetting = (line: string): string | undefined =>
   WIRING.find((n) => new RegExp(`(^|[\\s\`"'])${n}=|^\\s*${n}\\s*:|\\bset\\s+\`?${n}\\b`, "i").test(line));
 
 // @spec CFG-ENV-013
-test("the internal-wiring variables are no settings: ConfigSchema has no key for them and no example, task or owner page presents one as a value to set", () => {
+test("the internal-wiring variables are no settings: ConfigSchema has no key for them and no example, task or docs page presents one as a value to set", () => {
   const r = parseConfigText(MINIMAL_YAML);
   assert.ok(r.ok, JSON.stringify(!r.ok && r.issues));
   const keys = keyNames(r.config);
   assert.ok(keys.size > 50, "the scan sees the settings");
   assert.deepEqual(WIRING.map((n) => n.toLowerCase()).filter((n) => keys.has(n)), [], "a settings key named after internal wiring");
   const pages = (dir: string): string[] => readdirSync(join(repo, dir), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".md")).map((f) => join(dir, f));
-  const files = ["config/config.example.yaml", "config/secrets.example.yaml", "mise.toml", ...pages("docs/guide"), ...pages("docs/start")];
+  const docs = pages("docs").filter((f) => !/^docs\/(intent|decisions|arrows|plans|project)\//.test(f.split(sep).join("/")));
+  assert.ok(docs.some((f) => f.includes("advanced")) && docs.some((f) => f.includes("guide")), "every docs page outside the design records");
+  const files = ["config/config.example.yaml", "config/secrets.example.yaml", "mise.toml", "README.md", ...docs];
   const offenders = files.flatMap((f) => readFileSync(join(repo, f), "utf8").split("\n").map((l, i) => [i + 1, presentsAsSetting(l)] as const).filter(([, n]) => n).map(([i, n]) => `${f}:${i} ${n}`));
   assert.deepEqual(offenders, []);
   for (const bad of ["export REDIS_URL=redis://x", "set `VOICE_URL` in your settings", "  TTS_URL: http://x", "VOICE_PORT=1 mise run dev:voice"]) assert.ok(presentsAsSetting(bad), bad);

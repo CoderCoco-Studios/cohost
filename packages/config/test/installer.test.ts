@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync, chmodSync, statSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync, chmodSync, statSync, symlinkSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -235,7 +235,8 @@ test("every Compose command after the build runs as mise run cohostctl -- compos
   const after = code.slice(at('"$MISE" run build'));
   assert.deepEqual(after.split("\n").filter((l) => /\bdocker compose\b/.test(l)), [], "no plain docker compose after the build");
   assert.deepEqual(code.split("\n").filter((l) => /\bdocker compose\b/.test(l)).map((l) => l.trim()), ['docker compose version >/dev/null 2>&1 || die "docker compose plugin missing"'], "only the plugin check runs docker compose itself");
-  assert.doesNotMatch(src, /COMPOSE_FILE|COMPOSE_PROFILES|\.env\b/, "the installer writes and names no env file or Compose variable");
+  const withoutRefusal = src.replace(block("leftover-env"), "").replace(/^# -+ leftover \.env .*$/m, "");
+  assert.doesNotMatch(withoutRefusal, /COMPOSE_FILE|COMPOSE_PROFILES|\.env\b/, "the installer writes and names no env file or Compose variable, beyond refusing a leftover one");
   assert.doesNotMatch(code, /\bsed -i\b/, "no file is edited in place");
 });
 
@@ -481,4 +482,55 @@ test("the installer and the Dockerfile fetch mise through fetch-mise with the co
   assert.match(code, /"\$ROOT\/scripts\/fetch-mise\.sh" "\$want" "\$MISE"(\s|$)/, "the installer passes no key or fingerprint of its own");
   const docker = readFileSync(join(repo, "Dockerfile"), "utf8");
   assert.match(docker, /fetch-mise\.sh "\$MISE_VERSION" \/usr\/local\/bin\/mise &&/, "nor does the Dockerfile");
+});
+
+// @spec DEPLOY-INST-018
+test("a leftover .env (a file, an empty file or a dangling link) stops the installer before anything else, naming its path and never its contents", () => {
+  for (const make of [(p: string) => writeFileSync(p, "SECRET_MARKER=xyz\n"), (p: string) => writeFileSync(p, ""), (p: string) => symlinkSync(join(tmpdir(), "cohost-no-such-target"), p)]) {
+    const dir = mkdtempSync(join(tmpdir(), "cohost-leftover-"));
+    make(join(dir, ".env"));
+    const r = runBlock("leftover-env", "refuse_leftover_env; echo AFTER", { cwd: dir });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, new RegExp(`^DIE ${join(dir, ".env").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} exists: cohost reads no \\.env and Compose would apply it; delete it$`, "m"));
+    assert.doesNotMatch(r.stdout + r.stderr, /SECRET_MARKER|AFTER/);
+  }
+  const clean = mkdtempSync(join(tmpdir(), "cohost-leftover-"));
+  const ok = runBlock("leftover-env", "refuse_leftover_env; echo AFTER", { cwd: clean });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /^AFTER$/m);
+  const call = code.search(/^refuse_leftover_env$/m);
+  assert.ok(call >= 0 && call < code.indexOf("IS_WSL=0"), "runs before platform detection, the installs and the build");
+  assert.doesNotMatch(block("leftover-env"), /\b(cat|source|grep|sed|awk|read)\b|<\s*"?\$/, "the file is never read");
+});
+
+/** check_gpu_runtime with HAS_NVIDIA and a stub `docker` whose `info --format {{json .Runtimes}}` prints `runtimes`. */
+const gpuCheck = (hasNvidia: 0 | 1, runtimes: string) => {
+  const bin = mkdtempSync(join(tmpdir(), "cohost-docker-"));
+  const calls = join(bin, "calls");
+  writeFileSync(join(bin, "docker"), `#!/bin/sh\necho "$*" >> "${calls}"\necho '${runtimes}'\n`);
+  chmodSync(join(bin, "docker"), 0o755);
+  const r = runBlock("gpu-runtime", `HAS_NVIDIA=${hasNvidia}\ncheck_gpu_runtime; echo AFTER`, { cwd: bin, path: `${bin}:${process.env.PATH}` });
+  return { ...r, calls: existsSync(calls) ? readFileSync(calls, "utf8") : "" };
+};
+
+// @spec DEPLOY-INST-019
+test("on a GPU machine whose Docker lists no nvidia runtime the installer warns that auto will not find the GPU and names stack.gpu on, then continues", () => {
+  const missing = gpuCheck(1, '{"io.containerd.runc.v2":{"path":"runc"},"runc":{"path":"runc"}}');
+  assert.equal(missing.status, 0, missing.stderr);
+  assert.match(missing.stdout, /^AFTER$/m, "the installer continues");
+  assert.equal(missing.calls.trim(), "info --format {{json .Runtimes}}");
+  const warning = missing.stderr.split("\n").filter((l) => l.startsWith("WARN")).join(" ");
+  assert.match(warning, /nvidia/i);
+  assert.match(warning, /stack\.gpu/);
+  assert.match(warning, /mise run config:set -- stack\.gpu on/);
+  assert.match(warning, /Settings/);
+  const present = gpuCheck(1, '{"nvidia":{"path":"nvidia-container-runtime"},"runc":{"path":"runc"}}');
+  assert.equal(present.status, 0);
+  assert.doesNotMatch(present.stderr, /WARN/);
+  const none = gpuCheck(0, "{}");
+  assert.equal(none.status, 0);
+  assert.equal(none.calls, "", "no GPU, no check");
+  assert.doesNotMatch(none.stderr, /WARN/);
+  const call = code.search(/^check_gpu_runtime$/m);
+  assert.ok(call > code.indexOf("nvidia-ctk runtime configure"), "after the toolkit step");
 });

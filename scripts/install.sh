@@ -13,6 +13,18 @@ log()  { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31mxx\033[0m %s\n' "$*"; exit 1; }
 
+# ---------------------------------------------------------------- leftover .env  @spec DEPLOY-INST-018
+# begin leftover-env
+# cohost reads no .env, but Compose applies one from the checkout: stop before anything else with the control plane's own
+# refusal (control-plane CTRL-STACK-037), naming the path and never reading the file.
+refuse_leftover_env() {
+  if [[ -e "$ROOT/.env" || -L "$ROOT/.env" ]]; then
+    die "$ROOT/.env exists: cohost reads no .env and Compose would apply it; delete it"
+  fi
+}
+# end leftover-env
+refuse_leftover_env
+
 # ---------------------------------------------------------------- detect env  @spec DEPLOY-INST-001
 IS_WSL=0
 if grep -qi microsoft /proc/version 2>/dev/null; then IS_WSL=1; fi
@@ -72,6 +84,19 @@ if [[ $HAS_NVIDIA -eq 1 ]] && ! docker info 2>/dev/null | grep -qi nvidia; then
   sudo nvidia-ctk runtime configure --runtime=docker >/dev/null
   if [[ $IS_WSL -eq 1 ]]; then sudo service docker restart || true; else sudo systemctl restart docker; fi
 fi
+
+# ---------------------------------------------------------------- GPU runtime  @spec DEPLOY-INST-019
+# begin gpu-runtime
+# Launch decides the GPU overlay from stack.gpu; at `auto` it looks for an `nvidia` runtime in `docker info` (control-plane
+# CTRL-STACK-033). A GPU Docker still does not list warns here, with the setting that turns the overlay on regardless.
+check_gpu_runtime() {
+  [[ $HAS_NVIDIA -eq 1 ]] || return 0
+  if ! docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"nvidia"'; then
+    warn "Docker lists no nvidia runtime, so the GPU overlay will not be detected automatically (stack.gpu auto). Once installed, turn it on with: mise run config:set -- stack.gpu on (or the Stack section of the dashboard's Settings screen)."
+  fi
+}
+# end gpu-runtime
+check_gpu_runtime
 
 # ---------------------------------------------------------------- system prerequisites  @spec DEPLOY-TOOL-004
 # curl and ca-certificates fetch mise; gnupg verifies its signed checksums; libatomic1 is loaded by the Node binary. Nothing else is installed system-wide

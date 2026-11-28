@@ -3,18 +3,23 @@ import assert from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { randomBytes } from "node:crypto";
 import { resolveDockerBin } from "@cohost/control";
+import { openStore } from "@cohost/store";
 
 // MOD-TEST-007 end to end: the whole stack under Docker with every unit's isolation preset, a real dashboard process
 // in front of it, and each unit's declared input answered by that unit. Heavy (the first run pulls images), so it runs
-// only where COHOST_LIVE_STACK=1, Docker answers, CONTROL_TOKEN (the store's control token) is in the environment of the
-// command, and ports 3000 and 3001 are free (the dashboard under test binds them). Which optional units run is what Launch
-// derives from the settings store (control-plane CTRL-STACK-025): set it so eyes, ears and mouth are on and every unit's
-// backends are its stand-ins before running.
+// only where COHOST_LIVE_STACK=1, Docker answers, and ports 3000 and 3001 are free (the dashboard under test binds them).
+// The dashboard opens the test environment's temporary settings store (scripts/test-env.sh), seeded from the examples; the
+// test sets a control token of its own there and sends it as the bearer. The dashboard refuses a CONTROL_TOKEN in its own
+// environment (settings-store STORE-TOK-005), so it starts with none. Which optional units run is what Launch derives from
+// that store (control-plane CTRL-STACK-025).
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const env: NodeJS.ProcessEnv = { ...process.env };
-const TOKEN = env.CONTROL_TOKEN ?? "";
+delete env.CONTROL_TOKEN;
+/** This run's control token, set in the test environment's store before the dashboard starts: never the owner's. */
+const TOKEN = randomBytes(24).toString("hex");
 const BASE = "http://127.0.0.1:3000";
 const docker = resolveDockerBin("auto", env);
 
@@ -24,7 +29,7 @@ const sh = (args: string[]) => new Promise<string>((resolve, reject) => {
   execFile(docker.bin, args, { env, cwd: root, timeout: 30_000, maxBuffer: 64 << 20 }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
 });
 const skip = process.env.COHOST_LIVE_STACK !== "1" ? "set COHOST_LIVE_STACK=1 to run the live stack test"
-  : !TOKEN ? "CONTROL_TOKEN is not in the environment"
+  : !process.env.COHOST_TEST_ENV ? "run through scripts/test-env.sh (mise run test), so the store is a temporary one"
   : !docker.ok ? docker.detail
   : await sh(["info"]).then(() => undefined, () => "no reachable Docker daemon");
 
@@ -65,6 +70,8 @@ const chat = (text: string) => ({ platform: "twitch", user: "live_verify", text,
 
 // @spec MOD-TEST-007, MOD-TEST-008
 test("every unit of the isolated stack answers its declared input", { skip, timeout: 900_000 }, async () => {
+  const store = await openStore({ profile: "other" });
+  try { store.setToken(TOKEN); } finally { store.close(); }
   const dash: ChildProcess = spawn(process.execPath, [join(root, "services/dashboard/dist/index.js")], { env, cwd: root, stdio: "ignore" });
   let launchedHere = false;
   try {

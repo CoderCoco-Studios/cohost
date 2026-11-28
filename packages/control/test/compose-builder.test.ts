@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, symlinkSync, writeFileSync, mkdirSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync, mkdirSync } from "node:fs";
+import { openStore, StoreError } from "@cohost/store";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseConfigText, parseYaml, type Config } from "@cohost/config";
 import { repo } from "./workspace.js";
 import {
-  ComposeBuilder, COMPOSE_PROFILES, GpuState, OPTIONAL_SERVICES, STACK_DEFAULTS, deriveOptionalServices, startPlan,
+  ComposeBuilder, COMPOSE_PROFILES, GpuState, StoreStackReader, OPTIONAL_SERVICES, STACK_DEFAULTS, deriveOptionalServices, startPlan,
   type ExecFile, type StackRead, type StackSettings,
 } from "../src/index.js";
 
@@ -284,4 +285,99 @@ test("the profile list is the Compose file's: a test fails when a Compose file d
     }
   }
   assert.deepEqual([...COMPOSE_PROFILES], ["eyes", "ears", "mouth", "discord", "pocket", "nemotron", "kyutai", "maintenance"]);
+});
+
+// ---- review fixes: the observe read, WSLENV, the GPU cache, an uninspectable .env
+
+const quiet = { notice: { isTTY: false, write: () => {}, warn: () => {} }, warn: () => {} };
+
+/** A store under a temporary data directory, and a reader over it whose opens are counted. */
+async function readerWorld() {
+  const base = mkdtempSync(join(tmpdir(), "cohost-reader-"));
+  const opts = { ...quiet, dataDir: join(base, "data"), keyFile: join(base, "key", "master.key") };
+  const s = await openStore(opts);
+  assert.ok(s.setKey("stack", { docker_bin: "docker.exe" }).ok);
+  s.close();
+  let opens = 0;
+  let failNext: Error[] = [];
+  const reader = new StoreStackReader({
+    dataDir: () => opts.dataDir, keyFile: () => opts.keyFile, sleep: async () => {},
+    open: async (o) => { opens++; const f = failNext.shift(); if (f) throw f; return openStore({ ...o, ...opts }); },
+  });
+  return { opts, reader, opens: () => opens, fail: (...e: Error[]) => { failNext = e; } };
+}
+
+const busy = () => Object.assign(new Error("database is locked"), { code: "ERR_SQLITE_ERROR", errcode: 5 });
+
+// @spec CTRL-STACK-035
+test("the observe read is reused while the store's revision and key file are unchanged, and read again after a write", async () => {
+  const w = await readerWorld();
+  assert.equal((await w.reader.read())?.docker_bin, "docker.exe");
+  assert.equal((await w.reader.read())?.docker_bin, "docker.exe");
+  assert.equal(w.opens(), 1, "one open for two reads of an unchanged store");
+  const s = await openStore(w.opts);
+  assert.ok(s.setKey("stack.docker_bin", "docker").ok);
+  s.close();
+  assert.equal((await w.reader.read())?.docker_bin, "docker");
+  assert.equal(w.opens(), 2);
+});
+
+// @spec CTRL-STACK-035
+test("the observe read retries a busy store and surfaces it when it stays busy; only a store that cannot be used gives the defaults", async () => {
+  const w = await readerWorld();
+  w.fail(busy(), busy());
+  assert.equal((await w.reader.read())?.docker_bin, "docker.exe", "busy twice, then read");
+  const v = await readerWorld();
+  v.fail(busy(), busy(), busy(), busy(), busy(), busy());
+  await assert.rejects(v.reader.read(), /busy|locked/);
+  const u = await readerWorld();
+  u.fail(new StoreError("key-wrong", "the key is wrong"));
+  assert.equal(await u.reader.read(), undefined, "a key problem: the store cannot be used");
+});
+
+// @spec CTRL-STACK-035
+test("an observe read that fails for another reason fails the command with its message instead of taking the defaults", async () => {
+  const b = new ComposeBuilder({ exec: async () => ({ stdout: "", stderr: "" }), cwd: mkdtempSync(join(tmpdir(), "cohost-b-")), env: {}, onPath: () => true, observeRead: async () => { throw busy(); } });
+  const c = await b.observe(["ps"]);
+  assert.ok(!c.ok);
+  assert.match(c.detail, /settings store/);
+  assert.match(c.detail, /locked/);
+});
+
+// @spec CTRL-STACK-036
+test("COMPOSE_* entries leave WSLENV for every executable", async () => {
+  const c = await harness({ env: { WSLENV: "FOO/u:COMPOSE_FILE/p:BAR" } }).b.observe(["ps"]);
+  assert.ok(c.ok);
+  assert.equal(c.env.WSLENV, "FOO/u:BAR");
+});
+
+// @spec CTRL-STACK-033
+test("the GPU detection is kept per executable, and a setting other than auto forgets it", async () => {
+  let settings: StackSettings = { ...STACK_DEFAULTS, docker_bin: "docker" };
+  const calls: string[] = [];
+  const exec: ExecFile = async (file, args) => { if (args[0] === "info") calls.push(file); return { stdout: file === "docker" ? '{"nvidia":{}}' : "{}", stderr: "" }; };
+  const b = new ComposeBuilder({ exec, cwd: mkdtempSync(join(tmpdir(), "cohost-b-")), env: {}, onPath: (n) => n === "docker" || n === "docker.exe", observeRead: async () => settings, gpu: new GpuState() });
+  const overlay = async () => { const c = await b.observe(["ps"]); return c.ok && c.args.includes("docker-compose.gpu.yml"); };
+  assert.equal(await overlay(), true);
+  settings = { ...STACK_DEFAULTS, docker_bin: "docker.exe" };
+  assert.equal(await overlay(), false, "docker.exe is detected on its own");
+  assert.deepEqual(calls, ["docker", "docker.exe"]);
+  settings = { ...STACK_DEFAULTS, gpu: "off", docker_bin: "docker" };
+  await overlay();
+  settings = { ...STACK_DEFAULTS, docker_bin: "docker" };
+  assert.equal(await overlay(), true);
+  assert.deepEqual(calls, ["docker", "docker.exe", "docker"], "back to auto: detected again");
+});
+
+// @spec CTRL-STACK-037
+test("a .env that cannot be inspected refuses the command and says so, naming the error", { skip: process.getuid?.() === 0 ? "root reads any directory" : undefined }, async () => {
+  const h = harness();
+  const dir = join(h.root, "locked");
+  mkdirSync(dir);
+  chmodSync(dir, 0o600);
+  try {
+    const b = new ComposeBuilder({ exec: async () => ({ stdout: "", stderr: "" }), cwd: dir, env: {}, onPath: () => true, observeRead: async () => OFF });
+    const c = await b.observe(["ps"]);
+    assert.deepEqual(c, { ok: false, detail: `${join(dir, ".env")} cannot be inspected (EACCES): cohost reads no .env and Compose would apply one; make it readable or delete it` });
+  } finally { chmodSync(dir, 0o700); }
 });

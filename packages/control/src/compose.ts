@@ -7,10 +7,10 @@
  * overlay when it applies, the profile flags of the command's scope, then the command's own arguments, with an environment
  * that carries `COHOST_ISOLATION` and the engine images and no `COMPOSE_*` variable.
  */
-import { lstatSync, existsSync } from "node:fs";
+import { lstatSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { dataDir, earsSources, encodeIsolation, ISOLATION_ENV, type Config } from "@cohost/config";
-import { openStore, storeFile } from "@cohost/store";
+import { keyFilePath, openStore, peekStore, storeFile, StoreError } from "@cohost/store";
 import { onPathDefault, resolveDockerBin } from "./docker.js";
 import type { ExecFile } from "./runtime.js";
 
@@ -156,34 +156,109 @@ export function startPlan(read: StackRead): StartPlan {
   return { stack: stackSettings(read.config), derivation: deriveOptionalServices(read) };
 }
 
+/** The store as the observe-scope read opens it: what `openStore` returns, narrowed to the calls the read makes. */
+type StackStore = { stackRead(): { config: Pick<Config, "stack"> }; close(): void };
+
+export interface StoreStackReaderOptions {
+  /** The data directory (default: `dataDir()`, read at each call). */
+  dataDir?: () => string;
+  /** The master key file (default: `keyFilePath()`, read at each call). */
+  keyFile?: () => string;
+  /** Opens the store (tests); `openStore` by default. */
+  open?: (o: { profile: "other"; keyOptional: true; seed: false; createKey: false; warn: (m: string) => void }) => Promise<StackStore>;
+  /** Waits between tries of a busy store (tests). */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/** Tries of a busy store before the observe read gives up and reports it. */
+const BUSY_TRIES = 4;
+const BUSY_WAIT_MS = 100;
+
+/** Whether `e` is the store's or SQLite's busy or locked answer: another program is writing; worth another try. */
+function isTransient(e: unknown): boolean {
+  if (e instanceof StoreError) return e.kind === "busy";
+  const code = (e as { errcode?: unknown }).errcode;
+  return typeof code === "number" && ((code & 0xff) === 5 || (code & 0xff) === 6);
+}
+
+/** Whether `e` says the store cannot be used (a `checkStore` problem: damaged, newer, key, invalid settings, a file error). */
+function isUnusable(e: unknown): boolean {
+  if (e instanceof StoreError) return e.kind !== "busy";
+  const code = (e as NodeJS.ErrnoException).code;
+  return typeof code === "string" && /^E[A-Z]+$/.test(code);
+}
+
+/** What identifies one state of the store and its key: the store file, its revision and the key file's identity. */
+function fingerprint(data: string, keyFile: string): string {
+  const stat = (f: string): string => { try { const s = statSync(f); return `${s.ino}:${s.size}:${s.mtimeMs}:${s.mode}`; } catch (e) { return (e as NodeJS.ErrnoException).code ?? "?"; } };
+  const file = storeFile(data);
+  return [file, stat(file), peekStore({ dataDir: data })?.revision ?? "-", keyFile, stat(keyFile)].join("|");
+}
+
 /**
- * The observe-scope read (CTRL-STACK-035): the stored `stack` section through a read that writes nothing, or undefined when
- * the store cannot be used (any problem `checkStore` reports, including stored settings that fail the schema). A missing store
- * is never created: it has no `stack` section, so the defaults apply.
+ * The observe-scope read of the `stack` section (CTRL-STACK-035), through a read that writes nothing: undefined when the store
+ * cannot be used (any problem `checkStore` reports, including stored settings that fail the schema), so the defaults apply; a
+ * missing store is never created, and has no `stack` section. A busy store is tried again and, when it stays busy, the read
+ * fails with the reason rather than taking the defaults. The answer is kept while the store's revision and the key file are
+ * unchanged, so the status probe, run every few seconds, opens the store only after a change.
  */
-export async function storeStackSettings(): Promise<StackSettings | undefined> {
-  let file: string;
-  try { file = storeFile(dataDir()); } catch { return undefined; }
-  if (!existsSync(file)) return undefined;
-  let store;
-  try {
-    store = await openStore({ profile: "other", keyOptional: true, seed: false, createKey: false, warn: () => {} });
-  } catch {
-    return undefined;
+export class StoreStackReader {
+  private cached: { key: string; value: StackSettings | undefined } | undefined;
+  constructor(private readonly o: StoreStackReaderOptions = {}) {}
+
+  async read(): Promise<StackSettings | undefined> {
+    let data: string;
+    let keyFile: string;
+    try {
+      data = (this.o.dataDir ?? dataDir)();
+      keyFile = (this.o.keyFile ?? keyFilePath)();
+    } catch {
+      return undefined; // no data directory or key file can be named: no store can be used
+    }
+    if (!existsSync(storeFile(data))) return undefined;
+    const key = fingerprint(data, keyFile);
+    if (this.cached?.key === key) return this.cached.value;
+    const value = await this.readStore();
+    this.cached = { key, value };
+    return value;
   }
-  try {
-    return stackSettings(store.stackRead().config);
-  } catch {
-    return undefined;
-  } finally {
-    store.close();
+
+  private async readStore(): Promise<StackSettings | undefined> {
+    const open = this.o.open ?? ((o) => openStore(o));
+    const sleep = this.o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    for (let tryNo = 1; ; tryNo++) {
+      try {
+        const store = await open({ profile: "other", keyOptional: true, seed: false, createKey: false, warn: () => {} });
+        try { return stackSettings(store.stackRead().config); } finally { store.close(); }
+      } catch (e) {
+        if (isUnusable(e)) return undefined;
+        if (!isTransient(e) || tryNo >= BUSY_TRIES) throw e;
+        await sleep(BUSY_WAIT_MS * tryNo);
+      }
+    }
   }
 }
 
+/** The observe-scope read every builder of this process shares by default. */
+const PROCESS_STACK_READER = new StoreStackReader();
+
+/** The process's observe-scope read of the `stack` section (`StoreStackReader.read`). */
+export function storeStackSettings(): Promise<StackSettings | undefined> { return PROCESS_STACK_READER.read(); }
+
 // ---- the GPU detection
 
-/** The process's last GPU detection (CTRL-STACK-033): undefined until one has run. */
-export class GpuState { last: boolean | undefined; }
+/**
+ * The process's last GPU detection per Docker executable (CTRL-STACK-033). A command whose `stack.gpu` is not `auto` forgets
+ * every result, so the next `auto` command detects again.
+ */
+export class GpuState {
+  private readonly found = new Map<string, boolean>();
+  /** `known`: results to start from, by executable (tests). */
+  constructor(known: Readonly<Record<string, boolean>> = {}) { for (const [bin, v] of Object.entries(known)) this.found.set(bin, v); }
+  get(bin: string): boolean | undefined { return this.found.get(bin); }
+  set(bin: string, found: boolean): void { this.found.set(bin, found); }
+  clear(): void { this.found.clear(); }
+}
 
 /** The GPU detection every builder of this process shares by default. */
 export const PROCESS_GPU = new GpuState();
@@ -244,15 +319,20 @@ const IMAGE_VARS = { kokoro: "KOKORO_IMAGE", speaches: "SPEACHES_IMAGE" } as con
 /**
  * The environment of a Compose process: `base` without any `COMPOSE_*` variable, with `vars` set over it; for a Windows
  * executable seen from WSL2 (`*.exe`) `WSLENV` lists every name of `vars` once, keeps its other entries and names no
- * `COMPOSE_*` variable, since interop forwards nothing else.
+ * `COMPOSE_*` variable, since interop forwards nothing else; for any executable no `COMPOSE_*` entry stays in `WSLENV`.
  */
 // @spec CTRL-STACK-036, CTRL-RUNTIME-012, CTRL-STACK-017
 export function composeEnv(bin: string, base: NodeJS.ProcessEnv, vars: Readonly<Record<string, string>>): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(base)) if (!name.startsWith("COMPOSE_")) out[name] = value;
   Object.assign(out, vars);
-  if (!/\.exe$/i.test(bin)) return out;
   const have = (base.WSLENV ?? "").split(":").filter((e) => e !== "" && !e.startsWith("COMPOSE_"));
+  if (!/\.exe$/i.test(bin)) {
+    if (base.WSLENV === undefined) return out;
+    if (have.length > 0) out.WSLENV = have.join(":");
+    else delete out.WSLENV;
+    return out;
+  }
   const known = new Set(have.map((e) => e.split("/")[0]));
   const names = [...have, ...Object.keys(vars).filter((n) => !known.has(n))];
   if (names.length > 0) out.WSLENV = names.join(":");
@@ -284,15 +364,21 @@ export class ComposeBuilder {
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+      return `${path} cannot be inspected (${code ?? String(err)}): cohost reads no .env and Compose would apply one; make it readable or delete it`;
     }
     return `${path} exists: cohost reads no .env and Compose would apply it; delete it`;
   }
 
-  /** The stack settings of an observe-scope command: the store's `stack` section, or every default when it cannot be used. */
-  private async observeSettings(): Promise<StackSettings> {
-    let s: StackSettings | undefined;
-    try { s = await (this.o.observeRead ?? storeStackSettings)(); } catch { s = undefined; }
-    return s ?? STACK_DEFAULTS;
+  /**
+   * The stack settings of an observe-scope command: the store's `stack` section, or every default when the store cannot be
+   * used; a read that fails otherwise (a store that stays busy) is the command's failure, never a silent default.
+   */
+  private async observeSettings(): Promise<{ ok: true; stack: StackSettings } | { ok: false; detail: string }> {
+    try {
+      return { ok: true, stack: (await (this.o.observeRead ?? storeStackSettings)()) ?? STACK_DEFAULTS };
+    } catch (err) {
+      return { ok: false, detail: `the settings store cannot be read for the stack settings: ${((err as Error).message ?? String(err)).split("\n")[0]}`.slice(0, 500) };
+    }
   }
 
   /** Runs the GPU detection again through the executable `stack` selects: at the start of each launch and rebuild. */
@@ -300,14 +386,21 @@ export class ComposeBuilder {
     if (stack.gpu !== "auto") return;
     const docker = resolveDockerBin(stack.docker_bin, this.o.env, this.onPath);
     if (!docker.ok) return;
-    this.gpu.last = await detectGpu(this.o.exec, docker.bin, this.o.env, this.o.cwd, this.onPath);
+    this.gpu.set(docker.bin, await detectGpu(this.o.exec, docker.bin, this.o.env, this.o.cwd, this.onPath));
   }
 
   /** Whether the GPU overlay applies: `on`, never `off`, and under `auto` the process's last detection (detecting first). */
   private async overlay(stack: StackSettings, bin: string): Promise<boolean> {
-    if (stack.gpu !== "auto") return stack.gpu === "on";
-    this.gpu.last ??= await detectGpu(this.o.exec, bin, this.o.env, this.o.cwd, this.onPath);
-    return this.gpu.last;
+    if (stack.gpu !== "auto") {
+      this.gpu.clear(); // back under auto, the next command detects again
+      return stack.gpu === "on";
+    }
+    let found = this.gpu.get(bin);
+    if (found === undefined) {
+      found = await detectGpu(this.o.exec, bin, this.o.env, this.o.cwd, this.onPath);
+      this.gpu.set(bin, found);
+    }
+    return found;
   }
 
   private async build(stack: StackSettings, profiles: readonly string[], args: readonly string[], isolation?: Readonly<Record<string, string>>): Promise<ComposeCommand> {
@@ -332,7 +425,11 @@ export class ComposeBuilder {
    * defaults when the store cannot be used.
    */
   async observe(args: readonly string[]): Promise<ComposeCommand> {
-    return this.build(await this.observeSettings(), COMPOSE_PROFILES, args);
+    const refusal = this.dotEnvRefusal();
+    if (refusal) return { ok: false, detail: refusal };
+    const s = await this.observeSettings();
+    if (!s.ok) return s;
+    return this.build(s.stack, COMPOSE_PROFILES, args);
   }
 
   /**
@@ -349,8 +446,9 @@ export class ComposeBuilder {
 
   /** A Docker command that is not a Compose command, with the executable an observe-scope command would use and the base environment. */
   async docker(): Promise<DockerCommand> {
-    const stack = await this.observeSettings();
-    const docker = resolveDockerBin(stack.docker_bin, this.o.env, this.onPath);
+    const s = await this.observeSettings();
+    if (!s.ok) return s;
+    const docker = resolveDockerBin(s.stack.docker_bin, this.o.env, this.onPath);
     return docker.ok ? { ok: true, bin: docker.bin, env: this.o.env } : docker;
   }
 }

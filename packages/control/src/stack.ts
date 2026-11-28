@@ -311,8 +311,10 @@ export class StackController {
     return `cannot remove ${remove.join(", ")}: ${failedUpDetail("", r.err, r.detail)}`.slice(0, 500);
   }
 
-  // @spec CTRL-RUNTIME-016, CTRL-RUNTIME-014, CTRL-RUNTIME-018, CTRL-STACK-020, CTRL-STACK-033, CTRL-STACK-034
+  // @spec CTRL-RUNTIME-016, CTRL-RUNTIME-014, CTRL-RUNTIME-018, CTRL-STACK-020, CTRL-STACK-033, CTRL-STACK-034, CTRL-STACK-037
   private async bringUp(kind: "launch" | "rebuild"): Promise<StackResult> {
+    const refusal = this.builder.dotEnvRefusal(); // CTRL-STACK-037: before the projections, in its own words
+    if (refusal) return { ok: false, detail: refusal };
     this.provisioner ??= defaultProvisioner(this.exec, this.builder, this.env, this.cwd, this.manifest);
     const before = await this.provisioner.before();
     if (!before.ok) return { ok: false, detail: before.detail };

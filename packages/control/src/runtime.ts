@@ -208,10 +208,13 @@ export class ComposeRuntime implements Runtime {
     }
   }
 
-  // @spec CTRL-RUNTIME-014, CTRL-RUNTIME-016, CTRL-RUNTIME-003, CTRL-RUNTIME-004, CTRL-RUNTIME-009, CTRL-RUNTIME-013, CTRL-STACK-012, CTRL-STACK-032
+  // @spec CTRL-RUNTIME-014, CTRL-RUNTIME-016, CTRL-RUNTIME-003, CTRL-RUNTIME-004, CTRL-RUNTIME-009, CTRL-RUNTIME-013, CTRL-STACK-012, CTRL-STACK-032, CTRL-STACK-037
   private async run(id: string, verb: string[], preset?: Readonly<Record<string, string>>): Promise<RuntimeResult> {
     const def = findService(id, this.manifest);
     if (!def) return unknown(id);
+    // CTRL-STACK-037: a leftover .env stops the action before anything, with the refusal's own words.
+    const refusal = this.builder.dotEnvRefusal();
+    if (refusal) return { ok: false, detail: refusal };
     // `stop` only stops: observe scope, no projection and no delivery (CTRL-RUNTIME-014).
     if (verb[0] === "stop") return this.runBuilt(await this.builder.observe([...verb, def.composeName]));
     const before = await this.provision().before();
@@ -248,6 +251,8 @@ export class ComposeRuntime implements Runtime {
 
   // @spec CTRL-RUNTIME-010, CTRL-RUNTIME-011, CTRL-RUNTIME-018, CTRL-STACK-032
   private async oneShot(job: "consolidate" | "reembed"): Promise<RuntimeResult> {
+    const refusal = this.builder.dotEnvRefusal(); // CTRL-STACK-037
+    if (refusal) return { ok: false, detail: refusal };
     const before = await this.provision().before();
     if (!before.ok) return { ok: false, detail: before.detail };
     ensureLogsDir(this.root, this.o.warn ?? stderrWarn); // CTRL-RUNTIME-016

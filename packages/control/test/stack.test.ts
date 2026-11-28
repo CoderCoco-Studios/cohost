@@ -7,8 +7,12 @@ import { WS, noGpu, BASE, OBSERVE } from "./workspace.js";
 import {
   StackController, ServiceController, stackState,
   type ExecFile, type ContainerStatus, type Runtime, type StackStatus, NO_PROVISION, noProvision, GpuState, STACK_DEFAULTS,
-  type Provisioner, type StackSettings,
+  type Provisioner, type StackSettings, ComposeBuilder, ComposeProvisioner, ComposeRuntime, builderDocker, type CredentialSource,
 } from "../src/index.js";
+import { ConfigSchema } from "@cohost/config";
+
+/** The minimal settings, as parsed YAML. */
+const MINIMAL: unknown = { cohost: { name: "Coco", streamer: "Chris" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} }, brain: {}, voice: {}, avatar: { vtube_studio: {}, vmc: {} }, ears: {}, dashboard: {} };
 
 type Call = { file: string; args: string[]; env: NodeJS.ProcessEnv; cwd?: string; timeoutMs?: number };
 
@@ -232,7 +236,7 @@ test("stack: the executable is stack.docker_bin, else docker, else docker.exe; n
   const mk = (settings: StackSettings | undefined, onPath: (n: string) => boolean) => {
     const calls: Call[] = [];
     const exec: ExecFile = async (file, args, opts) => { calls.push({ file, args, env: opts.env }); return { stdout: "[]", stderr: "" }; };
-    return { calls, stack: new StackController({ observeRead: async () => settings, gpu: Object.assign(new GpuState(), { last: false }), provision: noProvision({ ...(settings ? { stack: settings } : {}) }), exec, env: {}, onPath, cwd: WS }) };
+    return { calls, stack: new StackController({ observeRead: async () => settings, gpu: new GpuState({ docker: false, "docker.exe": false }), provision: noProvision({ ...(settings ? { stack: settings } : {}) }), exec, env: {}, onPath, cwd: WS }) };
   };
   const a = mk({ ...STACK_DEFAULTS, gpu: "off", docker_bin: "docker.exe" }, () => true);
   await a.stack.status();
@@ -293,7 +297,7 @@ test("every docker compose call sets COHOST_ISOLATION to the empty string and re
       assert.equal(c.env.COHOST_ISOLATION, "", `${c.args.join(" ")} on ${bin}`);
       assert.ok(!Object.keys(c.env).some((k) => k.startsWith("COMPOSE_")), "no COMPOSE_* variable");
       if (bin === "docker.exe") assert.equal(c.env.WSLENV, "PATH/l:COHOST_ISOLATION:KOKORO_IMAGE:SPEACHES_IMAGE");
-      else assert.equal(c.env.WSLENV, "PATH/l:COMPOSE_FILE");
+      else assert.equal(c.env.WSLENV, "PATH/l", "no COMPOSE_* entry in WSLENV either");
     }
   }
 });
@@ -383,15 +387,24 @@ test("launch and rebuild detect the GPU again under auto; other commands reuse t
 });
 
 // @spec CTRL-STACK-037
-test("a .env at the workspace root: the status probe is Docker unavailable and every action fails with the detail, running nothing", async () => {
+test("a .env at the workspace root: the status probe is Docker unavailable and every action fails with exactly the detail, running nothing", async () => {
   const dir = mkdtempSync(join(tmpdir(), "cohost-dotenv-"));
   writeFileSync(join(dir, ".env"), "COMPOSE_PROFILES=eyes\n");
   const calls: Call[] = [];
+  let projected = 0;
   const exec: ExecFile = async (file, args, opts) => { calls.push({ file, args, env: opts.env }); return { stdout: "[]", stderr: "" }; };
-  const stack = new StackController({ observeRead: noGpu, provision: NO_PROVISION, exec, cwd: dir, env: {}, onPath: () => true, now: () => 0, sleep: async () => {} });
+  const source: CredentialSource = { project: async () => { projected++; return { config: ConfigSchema.parse(MINIMAL), credentials: [] }; }, message: async () => undefined, pocketToken: async () => "" };
+  const builder = new ComposeBuilder({ exec, cwd: dir, env: {}, onPath: () => true, observeRead: noGpu });
+  const provision = new ComposeProvisioner({ root: dir, docker: builderDocker(exec, builder, dir), env: {}, source });
+  const stack = new StackController({ observeRead: noGpu, provision, exec, cwd: dir, env: {}, onPath: () => true, now: () => 0, sleep: async () => {} });
+  const runtime = new ComposeRuntime({ observeRead: noGpu, provision, exec, cwd: dir, env: {}, onPath: () => true });
   const detail = `${join(dir, ".env")} exists: cohost reads no .env and Compose would apply it; delete it`;
   assert.deepEqual(await stack.status(), { docker: { ok: false, detail }, services: [] });
-  for (const r of [await stack.launch(), await stack.rebuild(), await stack.stopAll(), await stack.consolidate()]) assert.deepEqual([r.ok, r.detail?.includes(detail)], [false, true]);
+  for (const r of [
+    await stack.launch(), await stack.rebuild(), await stack.stopAll(), await stack.consolidate(),
+    await runtime.start("cortex"), await runtime.restart("cortex"), await runtime.restart("cortex", { env: { LLM_PROVIDER: "mock" } }), await runtime.stop("cortex"), await runtime.reembed(),
+  ]) assert.deepEqual(r, { ok: false, detail });
   assert.deepEqual(calls, []);
+  assert.equal(projected, 0, "nothing is projected either");
   rmSync(dir, { recursive: true, force: true });
 });

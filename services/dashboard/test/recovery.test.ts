@@ -543,7 +543,7 @@ test("Stop runs docker compose stop with no usable store, behind the gate and th
   const exec: ExecFile = async (file, args, opts) => { calls.push({ file, args, cwd: opts.cwd }); return { stdout: "", stderr: "" }; };
   const lockDir = mkdtempSync(join(tmpdir(), "cohost-rcv-lock-"));
   // The store cannot be used: the Stop takes the stack defaults (control-plane CTRL-STACK-035), here with no GPU found.
-  const stack = (x: ExecFile) => new StackController({ exec: x, cwd: "/ws", env: {}, onPath: (n) => n === "docker", observeRead: async () => undefined, gpu: Object.assign(new GpuState(), { last: false }) });
+  const stack = (x: ExecFile) => new StackController({ exec: x, cwd: "/ws", env: {}, onPath: (n) => n === "docker", observeRead: async () => undefined, gpu: new GpuState({ docker: false }) });
   const on = await rig("invalid-settings", { stack: stack(exec), lock: new LifecycleLock({ by: "dashboard", dir: lockDir }) });
   try {
     const no = await fetch(`${on.url}/stack/stop`, { method: "POST" });

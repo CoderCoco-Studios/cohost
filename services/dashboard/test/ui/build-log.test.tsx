@@ -197,6 +197,36 @@ test("Text view fetches when pressed and once when the record stops running", as
   assert.equal(app.fetch.callsTo("GET /stack/log").length, 2, "once");
 });
 
+// @spec DASH-UI-076
+test("while the record runs, a growth of logLines schedules one fetch 2 s after the previous fetch started, covering later growth; at once when that has passed", async () => {
+  const { app, details } = await withLog({ text: "one\n" }, { logLines: 1 });
+  const calls = () => app.fetch.callsTo("GET /stack/log").length;
+  await userEvent.setup().click(within(details).getByRole("button", { name: "Text view" }));
+  await waitFor(() => assert.equal(calls(), 1));
+  act(() => { app.clock.tick(500); });
+  push(app, { logLines: 2 });
+  act(() => { app.clock.tick(500); });
+  push(app, { logLines: 3 }); // inside the window: covered by the scheduled fetch, its timer not restarted
+  act(() => { app.clock.tick(900); });
+  await flush();
+  assert.equal(calls(), 1, "not before 2 s after the previous fetch");
+  act(() => { app.clock.tick(100); });
+  await waitFor(() => assert.equal(calls(), 2, "2 s after the previous fetch"));
+  push(app, { logLines: 3 }); // no growth: nothing scheduled
+  act(() => { app.clock.tick(5000); });
+  await flush();
+  assert.equal(calls(), 2);
+  push(app, { logLines: 4 }); // more than 2 s since the previous fetch: at once
+  await waitFor(() => assert.equal(calls(), 3));
+  act(() => { app.clock.tick(1000); });
+  push(app, { logLines: 5 });
+  push(app, { running: false, ok: true, finishedAt: 2, logLines: 6 }); // the stop fetch covers the pending growth
+  await waitFor(() => assert.equal(calls(), 4));
+  act(() => { app.clock.tick(5000); });
+  await flush();
+  assert.equal(calls(), 4, "no growth fetch after the record stopped");
+});
+
 const TERM_KEYS: [string, string][] = [
   ["--term-bg", "background"], ["--term-fg", "foreground"], ["--term-cursor", "cursor"], ["--term-selection", "selectionBackground"],
   ["--term-black", "black"], ["--term-red", "red"], ["--term-green", "green"], ["--term-yellow", "yellow"],

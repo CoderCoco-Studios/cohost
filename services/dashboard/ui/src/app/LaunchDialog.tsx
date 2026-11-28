@@ -83,27 +83,46 @@ function BuildLogPane({ p }: { p: StackProgress }) {
     setTimeout(() => URL.revokeObjectURL(url), 0);
   };
 
+  const lastFetch = useRef(-Infinity);
+  const scheduled = useRef<number | undefined>(undefined);
+  const unschedule = useCallback((): void => {
+    if (scheduled.current !== undefined) { rt.clearTimeout(scheduled.current); scheduled.current = undefined; }
+  }, [rt]);
+  useEffect(() => unschedule, [unschedule]);
+
   const loadText = useCallback(async (): Promise<void> => {
+    unschedule();
+    lastFetch.current = rt.now();
     const r = await fetchLog();
     if (r.ok) { setText(r.text); setOutcome((o) => ({ ...o, "Text view": "" })); return; }
     setOutcome((o) => ({ ...o, "Text view": r.message }));
     if (r.message === LOG_LOCKED) setTextOn(false); // the terminal stays shown (DASH-UI-075)
-  }, [fetchLog]);
+  }, [fetchLog, rt, unschedule]);
 
   const toggleText = (): void => {
-    if (textOn) { setTextOn(false); return; }
+    if (textOn) { unschedule(); setTextOn(false); return; }
     atBottom.current = true;
     setTextOn(true);
     void loadText();
   };
 
-  // Once more when the record stops running while the text view is on (DASH-UI-076).
+  // While the record runs, a growth of logLines with no fetch scheduled schedules one for 2 s after the previous fetch started
+  // (at once when that has passed), covering later growth: a throttle with a trailing fetch. Once more when the record stops
+  // running, which replaces a scheduled fetch (DASH-UI-076).
   const wasRunning = useRef(p.running);
+  const lastLines = useRef(p.logLines);
   useEffect(() => {
     const stopped = wasRunning.current && !p.running;
+    const grew = p.logLines > lastLines.current;
     wasRunning.current = p.running;
-    if (stopped && textOn) void loadText();
-  }, [p.running, textOn, loadText]);
+    lastLines.current = p.logLines;
+    if (!textOn) return;
+    if (stopped) { void loadText(); return; }
+    if (!p.running || !grew || scheduled.current !== undefined) return;
+    const wait = lastFetch.current + 2000 - rt.now();
+    if (wait <= 0) { void loadText(); return; }
+    scheduled.current = rt.setTimeout(() => { scheduled.current = undefined; void loadText(); }, wait);
+  }, [p.running, p.logLines, textOn, loadText, rt]);
 
   const follow = (): void => {
     const el = preRef.current;

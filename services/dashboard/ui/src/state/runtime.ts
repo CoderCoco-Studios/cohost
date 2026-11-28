@@ -37,6 +37,9 @@ export interface Runtime {
   audio: Audio;
   /** The page clock, for "last seen" ages and elapsed times. */
   now: () => number;
+  /** The page's timers, the ones the feed runs on (a test's fake clock), for a screen's own schedule. */
+  setTimeout: (fn: () => void, ms: number) => number;
+  clearTimeout: (id: number) => void;
   /** The browser's local storage for the page's per-browser conveniences (a remembered choice); undefined when the browser refuses it. */
   local?: Storage;
   /** The page's build log terminal, fed by the feed's `stack-log` messages (DASH-UI-071); none on the sink page. */
@@ -60,5 +63,7 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
     feed.onStackLog((msg) => log.receive(msg));
     buildLog = log;
   }
-  return { access, api, feed, theme, audio, now, local, buildLog };
+  const setT = deps.setTimeout ?? ((fn: () => void, ms: number) => window.setTimeout(fn, ms));
+  const clearT = deps.clearTimeout ?? ((id: number) => window.clearTimeout(id));
+  return { access, api, feed, theme, audio, now, local, buildLog, setTimeout: setT, clearTimeout: clearT };
 }

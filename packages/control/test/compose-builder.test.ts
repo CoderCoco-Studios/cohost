@@ -381,3 +381,12 @@ test("a .env that cannot be inspected refuses the command and says so, naming th
     assert.deepEqual(c, { ok: false, detail: `${join(dir, ".env")} cannot be inspected (EACCES): cohost reads no .env and Compose would apply one; make it readable or delete it` });
   } finally { chmodSync(dir, 0o700); }
 });
+
+// @spec CTRL-STACK-035
+test("an unusable answer is never kept: the next read tries the store again under the same fingerprint", async () => {
+  const w = await readerWorld();
+  w.fail(new StoreError("damaged", "the settings store is damaged: database is locked"));
+  assert.equal(await w.reader.read(), undefined);
+  assert.equal((await w.reader.read())?.docker_bin, "docker.exe", "read again, not the kept unusable answer");
+  assert.equal(w.opens(), 2);
+});

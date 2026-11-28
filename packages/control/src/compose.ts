@@ -199,11 +199,12 @@ function fingerprint(data: string, keyFile: string): string {
  * The observe-scope read of the `stack` section (CTRL-STACK-035), through a read that writes nothing: undefined when the store
  * cannot be used (any problem `checkStore` reports, including stored settings that fail the schema), so the defaults apply; a
  * missing store is never created, and has no `stack` section. A busy store is tried again and, when it stays busy, the read
- * fails with the reason rather than taking the defaults. The answer is kept while the store's revision and the key file are
- * unchanged, so the status probe, run every few seconds, opens the store only after a change.
+ * fails with the reason rather than taking the defaults. A successful answer is kept while the store's revision and the key
+ * file are unchanged, so the status probe, run every few seconds, opens the store only after a change; an unusable answer is
+ * never kept.
  */
 export class StoreStackReader {
-  private cached: { key: string; value: StackSettings | undefined } | undefined;
+  private cached: { key: string; value: StackSettings } | undefined;
   constructor(private readonly o: StoreStackReaderOptions = {}) {}
 
   async read(): Promise<StackSettings | undefined> {
@@ -219,7 +220,9 @@ export class StoreStackReader {
     const key = fingerprint(data, keyFile);
     if (this.cached?.key === key) return this.cached.value;
     const value = await this.readStore();
-    this.cached = { key, value };
+    // Only a successful read is kept: an unusable answer can be a transient one (SQLITE_BUSY at open is reported as damaged).
+    if (value !== undefined) this.cached = { key, value };
+    else this.cached = undefined;
     return value;
   }
 

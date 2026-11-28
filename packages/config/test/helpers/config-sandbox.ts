@@ -34,8 +34,8 @@ export function isolateEnv(): void {
 }
 
 /**
- * A fresh root/config directory pair; CONFIG_DIR and COHOST_ENV_FILE point into it. `.env` goes in the root, the rest in
- * config/.
+ * A fresh root/config directory pair; CONFIG_DIR points into it. `.env` goes in the root (where no program reads it), the rest
+ * in config/.
  */
 export function sandbox(files: Record<string, string> = {}): string {
   const root = mkdtempSync(join(tmpdir(), "cohost-cfg-"));
@@ -43,7 +43,6 @@ export function sandbox(files: Record<string, string> = {}): string {
   mkdirSync(dir);
   for (const [name, text] of Object.entries(files)) writeFileSync(name === ".env" ? join(root, name) : join(dir, name), text);
   process.env.CONFIG_DIR = dir;
-  process.env.COHOST_ENV_FILE = join(root, ".env");
   delete process.env.COHOST_ISOLATION;
   return dir;
 }

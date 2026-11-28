@@ -835,6 +835,49 @@ test("the environment scan flags a hand-built environment with no COHOST_KEY_FIL
   assert.deepEqual(keyFileOffenders(dash.replace("PATH: process.env.PATH", "...d.env")), [], "a test's own environment, already checked");
 });
 
+/**
+ * The lines of `text` that point the data directory or the key file somewhere (`COHOST_DATA_DIR`, `COHOST_KEY_FILE`) without
+ * the test environment that makes them count (`COHOST_TEST_ENV`, config CFG-DIR-006, settings-store STORE-KEY-001): an
+ * environment built from scratch that names either and not `COHOST_TEST_ENV`, and an assignment of either into `process.env`
+ * (`process.env.X =`, `Object.assign(process.env, {…})`, a `setEnv("X", …)` helper) in a file that never names
+ * `COHOST_TEST_ENV`. Outside scripts/test-env.sh such a test would use the checkout's data/ or the owner's key file.
+ */
+function testEnvOffenders(text: string): number[] {
+  const out = new Set<number>();
+  for (const e of envLiterals(text)) {
+    if (/\.\.\.\s*[A-Za-z_$]/.test(e.body)) continue;
+    if (/\bCOHOST_(?:DATA_DIR|KEY_FILE)\b/.test(e.body) && !/\bCOHOST_TEST_ENV\b/.test(e.body)) out.add(e.line);
+  }
+  if (!/\bCOHOST_TEST_ENV\b/.test(text)) {
+    const assignment = /process\.env\.COHOST_(?:DATA_DIR|KEY_FILE)\s*=(?!=)|Object\.assign\(\s*process\.env\s*,\s*\{[^}]*\bCOHOST_(?:DATA_DIR|KEY_FILE)\b|setEnv\(\s*["']COHOST_(?:DATA_DIR|KEY_FILE)["']/g;
+    for (const m of text.matchAll(assignment)) out.add(lineOf(text, m.index));
+  }
+  return [...out].toSorted((a, b) => a - b);
+}
+
+// @spec CFG-DIR-006, STORE-KEY-001, DEPLOY-TOOL-022
+test("a test that sets COHOST_DATA_DIR or COHOST_KEY_FILE sets COHOST_TEST_ENV with it, so it holds outside scripts/test-env.sh", () => {
+  const offenders: string[] = [];
+  const files = [...testSources(), join(repoRoot, "packages", "testing", "src", "boot-projection.ts")];
+  for (const f of files) {
+    if (rel(f) === "packages/config/test/toolchain.test.ts") continue; // this file's own samples
+    for (const line of testEnvOffenders(readFileSync(f, "utf8"))) offenders.push(`${rel(f)}:${line}`);
+  }
+  assert.deepEqual(offenders, [], "COHOST_DATA_DIR and COHOST_KEY_FILE have no effect without COHOST_TEST_ENV");
+});
+
+// @spec CFG-DIR-006, STORE-KEY-001, DEPLOY-TOOL-022
+test("the test-environment scan flags a data directory or key file set without COHOST_TEST_ENV, and nothing else", () => {
+  assert.deepEqual(testEnvOffenders('x;\nspawn(node, [f], { env: { PATH: p, COHOST_DATA_DIR: d } });'), [2]);
+  assert.deepEqual(testEnvOffenders('spawn(node, [f], { env: { PATH: p, COHOST_KEY_FILE: k, COHOST_TEST_ENV: "1" } });'), []);
+  assert.deepEqual(testEnvOffenders('spawn(node, [f], { env: { ...process.env, COHOST_DATA_DIR: d } });'), [], "a spread keeps the caller's COHOST_TEST_ENV");
+  assert.deepEqual(testEnvOffenders('a;\nb;\nprocess.env.COHOST_DATA_DIR = d;'), [3]);
+  assert.deepEqual(testEnvOffenders('Object.assign(process.env, { COHOST_KEY_FILE: k });'), [1]);
+  assert.deepEqual(testEnvOffenders('setEnv("COHOST_DATA_DIR", d);'), [1]);
+  assert.deepEqual(testEnvOffenders('process.env.COHOST_TEST_ENV = "1";\nprocess.env.COHOST_DATA_DIR = d;'), []);
+  assert.deepEqual(testEnvOffenders('if (process.env.COHOST_DATA_DIR === d) x();'), [], "a comparison is no assignment");
+});
+
 // The tasks that open the settings store and may print the recovery key or ask for a value without echo.
 const RAW_TASKS = [...CONFIG_TASKS, "dashboard", "dashboard:unlock", "deliver", "cohostctl", "reflect", "consolidate", "reembed"];
 

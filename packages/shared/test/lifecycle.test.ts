@@ -70,15 +70,15 @@ test("startHeartbeat publishes starting, then ready, then repeats every interval
 });
 
 // @spec SHARED-LIFE-007
-test("the interval comes from HEARTBEAT_INTERVAL_MS (floored) and falls back to 5000", async () => {
+test("the interval is the intervalMs option floored when it is a positive finite number, else 5000; HEARTBEAT_INTERVAL_MS has no effect", async () => {
   const saved = process.env.HEARTBEAT_INTERVAL_MS;
   try {
-    for (const [env, want] of [["1500.9", 1500], ["0", 5000], ["-3", 5000], ["abc", 5000], [undefined, 5000]] as const) {
-      if (env === undefined) delete process.env.HEARTBEAT_INTERVAL_MS; else process.env.HEARTBEAT_INTERVAL_MS = env;
+    process.env.HEARTBEAT_INTERVAL_MS = "40";
+    for (const [opt, want] of [[undefined, 5000], [1500.9, 1500], [0, 5000], [-3, 5000], [Number.NaN, 5000], [Number.POSITIVE_INFINITY, 5000]] as const) {
       const b = new RecBus();
-      const h = startHeartbeat(b as never, { service: "t", mode: "live", deps: {} });
+      const h = startHeartbeat(b as never, { service: "t", mode: "live", deps: {}, ...(opt === undefined ? {} : { intervalMs: opt }) });
       await Promise.resolve();
-      assert.equal(b.sent[0]!.intervalMs, want, `env ${env}`);
+      assert.equal(b.sent[0]!.intervalMs, want, `intervalMs ${opt}`);
       await h.stop();
     }
   } finally {

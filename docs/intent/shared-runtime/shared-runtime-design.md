@@ -38,7 +38,8 @@ runService({
   service: "mouth",
   health: (cfg) => HeartbeatSpec,          // mode and deps, from config
   main: async (ctx) => { ... },            // the service; resolves once it is running
-  // injectable: loadConfig, createBus, onShutdown, exit, log
+  // injectable: loadConfig, receiveCredentials, createBus, onShutdown, exit, log;
+  // test-only: heartbeatIntervalMs, the heartbeat's intervalMs (a service always beats every 5000 ms)
 });
 ```
 

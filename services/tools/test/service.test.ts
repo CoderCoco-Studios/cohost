@@ -187,8 +187,8 @@ test("an inject-driven acting call asks for confirmation even when its confirm m
 test("without an injected logger it logs as tools through a sink with no file, whatever logging.file.enabled holds", async () => { // @spec TOOL-SVC-012
   const root = mkdtempSync(join(tmpdir(), "cohost-tools-log-"));
   writeFileSync(join(root, "config.yaml"), "logging:\n  file: { enabled: true }\n");
-  const saved = { CONFIG_DIR: process.env.CONFIG_DIR, COHOST_DATA_DIR: process.env.COHOST_DATA_DIR, COHOST_ENV_FILE: process.env.COHOST_ENV_FILE };
-  Object.assign(process.env, { CONFIG_DIR: root, COHOST_DATA_DIR: join(root, "data"), COHOST_ENV_FILE: join(root, "none.env") });
+  const saved = { CONFIG_DIR: process.env.CONFIG_DIR, COHOST_DATA_DIR: process.env.COHOST_DATA_DIR, COHOST_TEST_ENV: process.env.COHOST_TEST_ENV };
+  Object.assign(process.env, { CONFIG_DIR: root, COHOST_DATA_DIR: join(root, "data"), COHOST_TEST_ENV: "1" });
   const chunks: string[] = [];
   resetLoggingForTest({ write: (t) => { chunks.push(t); }, isTTY: false });
   try {

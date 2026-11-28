@@ -39,6 +39,8 @@ export interface RunServiceOptions<B extends BootBus = Bus> {
   log?: Logger;
   /** Time allowed to all `onStop` steps together, ms (default 5000). */
   stopTimeoutMs?: number;
+  /** The heartbeat's `intervalMs` option, for tests only: a service always beats every 5000 ms (SHARED-LIFE-007). */
+  heartbeatIntervalMs?: number; // @spec SHARED-BOOT-008
 }
 
 /** The heartbeat detail while a service waits for its credentials message (settings-store STORE-DLV-004). */
@@ -67,6 +69,7 @@ export async function runService<B extends BootBus = Bus>(opts: RunServiceOption
   const stopTimeoutMs = opts.stopTimeoutMs ?? 5000;
   const load = opts.loadConfig ?? ((credentials: Readonly<Record<string, string>>) => defaultLoadConfig({ credentials, unit: service }));
   const makeBus = opts.createBus ?? ((s: string, l: Logger) => new Bus(s, l) as unknown as B);
+  const interval = opts.heartbeatIntervalMs === undefined ? {} : { intervalMs: opts.heartbeatIntervalMs };
 
   const steps: (() => void | Promise<void>)[] = [];
   let shuttingDown = false;
@@ -107,14 +110,14 @@ export async function runService<B extends BootBus = Bus>(opts: RunServiceOption
       return;
     }
     bus = makeBus(service, log);
-    heartbeat = startHeartbeat(bus, { ...health(cfg), service, log });
+    heartbeat = startHeartbeat(bus, { ...health(cfg), service, log, ...interval });
     shutdownWith(bus);
   } else {
     bus = makeBus(service, log);
     let spec: HeartbeatSpec | undefined;
     const resolve = <T>(v: T | (() => T)): T => (typeof v === "function" ? (v as () => T)() : v);
     heartbeat = startHeartbeat(bus, {
-      service, log, detail: WAITING_FOR_CREDENTIALS,
+      service, log, detail: WAITING_FOR_CREDENTIALS, ...interval,
       mode: () => (spec ? resolve(spec.mode) : "live"),
       deps: () => (spec ? resolve(spec.deps) : {}),
     });

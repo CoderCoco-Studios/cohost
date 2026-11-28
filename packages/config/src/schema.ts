@@ -246,6 +246,13 @@ export const LoggingSchema = z.object({
 }).prefault(EMPTY_INPUT);
 export type LoggingSettings = z.infer<typeof LoggingSchema>;
 
+/**
+ * A Docker image reference with an explicit tag or digest (CFG-SCH-116): a lower-case repository path, optionally led by a
+ * registry host with a port, then `:<tag>` (not `latest`), `@sha256:<64 hex>` or both; at most 255 characters.
+ */
+export const IMAGE_REFERENCE = /^(?:[a-z0-9][a-z0-9.-]*:[0-9]+\/)?[a-z0-9][a-z0-9._/-]*(?::(?!latest(?:@|$))[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}(?:@sha256:[0-9a-f]{64})?|@sha256:[0-9a-f]{64})$/;
+const IMAGE_REF = z.string().max(255).refine((v) => v === "" || IMAGE_REFERENCE.test(v), "must be empty or a Docker image reference with a tag other than latest or a sha256 digest, such as ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu126");
+
 export const ConfigSchema = z.object({
   cohost: z.object({
     name: z.string().min(1),
@@ -777,6 +784,22 @@ export const ConfigSchema = z.object({
   tools: ToolsSchema,
   /** How much each program logs, how its terminal lines look and how large its log files grow (CFG-SCH-113, CFG-SCH-114). */
   logging: LoggingSchema,
+  /**
+   * The Compose choices of the control plane on the host (config design, Schema: key groups): read by no unit and carried by
+   * no projection. The whole section is optional; each key takes its default when absent or blank.
+   */
+  // @spec CFG-SCH-115
+  stack: z.object({
+    /** Whether Compose gets the GPU overlay: `auto` when Docker reports an NVIDIA runtime, `on` always, `off` never. */
+    gpu: z.preprocess((v) => v || "auto", z.enum(["auto", "on", "off"])),
+    /** The images of the `tts` and `stt` services; blank runs the Compose file's own pinned image. */
+    images: z.object({
+      kokoro: IMAGE_REF.default(""), // @spec CFG-SCH-116
+      speaches: IMAGE_REF.default(""), // @spec CFG-SCH-116
+    }).prefault({}),
+    /** The Docker executable: `auto` is `docker` on PATH, else `docker.exe`. An enum, so a settings write cannot pick a program. */
+    docker_bin: z.preprocess((v) => v || "auto", z.enum(["auto", "docker", "docker.exe"])), // @spec CFG-SCH-117
+  }).optional(),
   // @spec CFG-SCH-038
   dashboard: z.object({
     /** The full surface's port; applies at the dashboard's next start. */

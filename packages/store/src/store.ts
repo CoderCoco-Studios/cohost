@@ -586,6 +586,25 @@ export class Store {
     return body === undefined ? undefined : JSON.parse(body);
   }
 
+  /**
+   * The stack read (STORE-SET-008): from one read transaction, the validated configuration and the secret paths that hold a
+   * credential, never a value, from which the control plane derives the optional services and its Compose choices. Fails as
+   * `checkStore` reports when the store cannot be used: the key problem, a row that does not decrypt, or any issue of the stored
+   * settings and documents (unknown keys included).
+   */
+  // @spec STORE-SET-008
+  stackRead(): { config: Config; credentials: string[] } {
+    return this.snapshot(() => {
+      if (this.keyProblem) throw this.keyProblem;
+      this.verifyRows();
+      const issues = this.issues();
+      if (issues.length > 0) {
+        throw new StoreError("invalid", `the stored settings fail the schema:\n${issues.map((i) => `  ${i.path}: ${i.message}`).join("\n")}`, issues);
+      }
+      return { config: this.config(), credentials: this.secretPaths() };
+    });
+  }
+
   /** The secret paths the store holds a credential for, sorted. */
   secretPaths(): string[] { return this.db.all("SELECT path FROM secrets ORDER BY path").map((r) => String(r.path)); }
 

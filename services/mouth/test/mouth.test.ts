@@ -177,6 +177,8 @@ test("the idle off plan subscribes to nothing, so a set_routing has nothing to r
 test("file and http outputs run in the local plan with no Discord: each line is archived to the data directory and POSTed, and heartbeat mode is live", async () => {
   const dataDir = mkdtempSync(join(tmpdir(), "mouth-data-"));
   const prev = process.env.COHOST_DATA_DIR;
+  const prevTest = process.env.COHOST_TEST_ENV;
+  process.env.COHOST_TEST_ENV = "1"; // COHOST_DATA_DIR counts only in the test environment
   process.env.COHOST_DATA_DIR = dataDir;
   const posts: string[] = [];
   const r = rig(
@@ -196,6 +198,7 @@ test("file and http outputs run in the local plan with no Discord: each line is 
   } finally {
     await r.stop();
     if (prev === undefined) delete process.env.COHOST_DATA_DIR; else process.env.COHOST_DATA_DIR = prev;
+    if (prevTest === undefined) delete process.env.COHOST_TEST_ENV; else process.env.COHOST_TEST_ENV = prevTest;
     rmSync(dataDir, { recursive: true, force: true });
   }
 });
@@ -204,6 +207,8 @@ test("file and http outputs run in the local plan with no Discord: each line is 
 test("an unknown id in a line's route sets the heartbeat detail to the ignored id followed by the routing", async () => {
   const dataDir = mkdtempSync(join(tmpdir(), "mouth-route-"));
   const prev = process.env.COHOST_DATA_DIR;
+  const prevTest = process.env.COHOST_TEST_ENV;
+  process.env.COHOST_TEST_ENV = "1"; // COHOST_DATA_DIR counts only in the test environment
   process.env.COHOST_DATA_DIR = dataDir;
   const r = rig({ discord: { enabled: false }, dryrun: { enabled: true } });
   try {
@@ -214,6 +219,7 @@ test("an unknown id in a line's route sets the heartbeat detail to the ignored i
   } finally {
     await r.stop();
     if (prev === undefined) delete process.env.COHOST_DATA_DIR; else process.env.COHOST_DATA_DIR = prev;
+    if (prevTest === undefined) delete process.env.COHOST_TEST_ENV; else process.env.COHOST_TEST_ENV = prevTest;
     rmSync(dataDir, { recursive: true, force: true });
   }
 });

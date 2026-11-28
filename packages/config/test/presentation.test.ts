@@ -79,8 +79,8 @@ test("an entry for a section or key that the schema does not define fails, and t
 });
 
 // @spec CFG-PRES-007, CFG-PRES-018
-test("the declared sections are the sections the control plane's manifest declares plus dashboard and renderer", () => {
-  const declared = new Set<string>(["dashboard", "renderer", ...SERVICE_MANIFEST.flatMap((s) => s.config)]);
+test("the declared sections are the sections the control plane's manifest declares plus dashboard, renderer and stack", () => {
+  const declared = new Set<string>(["dashboard", "renderer", "stack", ...SERVICE_MANIFEST.flatMap((s) => s.config)]);
   // the manifest's `tools` unit (and its `tools` section) arrives with #208; until then the presentation table alone declares it
   declared.add("tools");
   assert.deepEqual([...declared].toSorted(), [...SECTION_LIST].toSorted());

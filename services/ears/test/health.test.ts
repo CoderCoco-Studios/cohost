@@ -6,7 +6,6 @@ import { STT_PING_INTERVAL_MS } from "../src/engines.js";
 import { SttStatus, boot, connectorOffer, fakeStreaming, fakeStt, feed, resetSeq, sleep } from "./rig.js";
 import { waitFor } from "@cohost/testing";
 
-process.env.HEARTBEAT_INTERVAL_MS = "40"; // the service tests below read deps.stt and its detail from the heartbeat
 
 const gapOf = (p: EarsPlan, name: string) => p.sources.find((x) => x.name === name)?.gap;
 
@@ -64,7 +63,7 @@ const cfg = (over: Record<string, unknown> = {}) => ({
 type Rig = Awaited<ReturnType<typeof boot>>;
 async function run<T>(ears: Record<string, unknown>, stt: ReturnType<typeof fakeStt>, body: (r: Rig) => Promise<T>, o: Parameters<typeof boot>[1] = {}): Promise<T> {
   resetSeq();
-  const r = await boot(ears, { setup: reg, ...o });
+  const r = await boot(ears, { setup: reg, heartbeatIntervalMs: 40, ...o }) // a quick heartbeat: the test reads deps.stt and its detail from it;
   try { await sleep(60); return await body(r); } finally { await r.stop(); stt.restore(); }
 }
 const stt = (r: Rig) => r.lastHeartbeat()?.deps.stt;

@@ -58,7 +58,7 @@ test("a unit that gets no message is started with no descriptor; a CONTROL_TOKEN
   assert.equal(w.read().message, null);
   const errs: string[] = [];
   assert.equal(await runUnit(["mouth", w.entry], { root: w.root, env: { PATH: process.env.PATH, CONTROL_TOKEN: "an-owner-chosen-control-token-long-enough" }, store: w.store, err: (l) => errs.push(l), onSignal: () => {} }), 1);
-  assert.match(errs.join("\n"), /the environment defines CONTROL_TOKEN/);
+  assert.match(errs.join("\n"), /CONTROL_TOKEN is set in the environment/);
   assert.equal(await runUnit([], { err: () => {} }), 2);
   assert.equal(await runUnit(["redis"], { root: w.root, err: () => {} }), 2, "a unit with no settings does not run on the host");
 });

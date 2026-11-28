@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { ConfigSchema, SECRET_PATHS, loadExpressions, writeFileAtomic, dotEnvPath, setConfigLogger } from "../src/index.js";
+import { ConfigSchema, SECRET_PATHS, loadExpressions, writeFileAtomic, setConfigLogger } from "../src/index.js";
 import { MINIMAL_YAML, loadSettings, projectionDir, sectionsOf } from "./helpers/config-sandbox.js";
 
 const repo = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..");
@@ -22,7 +22,6 @@ function sandbox(files: Record<string, string> = {}): { root: string; dir: strin
   mkdirSync(dir);
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
   process.env.CONFIG_DIR = dir;
-  process.env.COHOST_ENV_FILE = join(root, ".env");
   return { root, dir };
 }
 
@@ -82,34 +81,6 @@ test("@cohost/modules re-exports ModuleConfig from the config package instead of
   assert.match(src, /export type \{[^}]*\bModuleConfig\b[^}]*\} from "@cohost\/config"/);
   const schema = readFileSync(join(repo, "packages", "config", "src", "schema.ts"), "utf8");
   assert.match(schema, /export type ModuleConfig = z\.infer<typeof ModuleSchema>/);
-});
-
-// @spec CFG-ENV-010
-test("dotEnvPath is .env at the workspace root whatever CONFIG_DIR says, and COHOST_ENV_FILE wins", () => {
-  const root = mkdtempSync(join(tmpdir(), "cohost-c3-ws-"));
-  writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
-  const prevCwd = process.cwd();
-  try {
-    process.chdir(root);
-    delete process.env.COHOST_ENV_FILE;
-    process.env.CONFIG_DIR = join(tmpdir(), "elsewhere", "deep", "conf");
-    assert.equal(dotEnvPath(), join(process.cwd(), ".env"));
-    process.env.COHOST_ENV_FILE = "/explicit/.env";
-    assert.equal(dotEnvPath(), "/explicit/.env");
-    delete process.env.COHOST_ENV_FILE;
-  } finally { process.chdir(prevCwd); }
-});
-
-// @spec CFG-ENV-010
-test("with no workspace root the .env sits in the parent of the config directory", () => {
-  const lone = mkdtempSync(join(tmpdir(), "cohost-c3-lone-"));
-  const prevCwd = process.cwd();
-  try {
-    process.chdir(lone);
-    delete process.env.COHOST_ENV_FILE;
-    process.env.CONFIG_DIR = join(lone, "somewhere", "config");
-    assert.equal(dotEnvPath(), join(lone, "somewhere", ".env"));
-  } finally { process.chdir(prevCwd); }
 });
 
 // @spec CFG-LOG-001, CFG-LOAD-005

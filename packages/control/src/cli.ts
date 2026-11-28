@@ -15,7 +15,7 @@
  *
  * Always drives services through the compose runtime. Honours CONTROL_ADVANCED and REDIS_URL.
  * It runs as the invoking user (the OS user and the Docker socket are its boundary), so CONTROL_TOKEN, the dashboard's lock,
- * does not apply; it never reads it, and refuses to start anything while `.env` or its environment defines it.
+ * does not apply; it never reads it, and refuses to start anything while its own process environment defines it.
  * Publishes `service.lifecycle` with by:"cohostctl". Every command but `status` and `latency` holds the lifecycle lock shared
  * with the dashboard (a held lock is a refusal, exit 1).
  */

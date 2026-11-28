@@ -87,7 +87,7 @@ function modelsDir(over: Record<string, unknown> = {}): string {
 
 function run(dir: string, ollama: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [script], { env: { ...process.env, CONFIG_DIR: dir, COHOST_ENV_FILE: join(dir, "..", ".env"), OLLAMA_URL: ollama } });
+    const child = spawn(process.execPath, [script], { env: { ...process.env, CONFIG_DIR: dir, OLLAMA_URL: ollama } });
     let stdout = ""; let stderr = "";
     child.stdout.on("data", (c) => { stdout += String(c); });
     child.stderr.on("data", (c) => { stderr += String(c); });

@@ -59,7 +59,7 @@ export function withListenerKey<T extends { ears: { http: object } }>(cfg: T): T
   return cfg;
 }
 
-export async function boot(ears: Record<string, unknown>, o: { setup?: (bus: ConnectorFakeBus) => void; loadVad?: LoadVad; streaming?: StreamingSttEngine; pingIntervalMs?: number } = {}) {
+export async function boot(ears: Record<string, unknown>, o: { setup?: (bus: ConnectorFakeBus) => void; loadVad?: LoadVad; streaming?: StreamingSttEngine; pingIntervalMs?: number; heartbeatIntervalMs?: number } = {}) {
   const subs: Sub[] = [];
   const bus = Object.assign(new ConnectorFakeBus(), { resetGroup: async () => {}, subscribe: (opts: Sub["opts"], handler: Sub["handler"]) => { subs.push({ opts, handler }); return new Promise<void>(() => {}); } });
   o.setup?.(bus);
@@ -76,7 +76,7 @@ export async function boot(ears: Record<string, unknown>, o: { setup?: (bus: Con
     loadConfig: () => withListenerKey(testConfig({ ears })),
     createBus: () => bus as never,
     onShutdown: (fn) => { shutdown = fn; },
-    exit: () => {}, log: log.log,
+    exit: () => {}, log: log.log, ...(o.heartbeatIntervalMs ? { heartbeatIntervalMs: o.heartbeatIntervalMs } : {}),
   });
   const deliver = async (ev: unknown) => { for (const s of subs) if (s.opts.types.includes((ev as { type: string }).type)) await s.handler(ev as never); };
   return {

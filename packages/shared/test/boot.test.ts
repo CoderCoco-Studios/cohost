@@ -214,3 +214,15 @@ test("a replaced loader with no replaced receiver waits for nothing", async () =
   await runService({ service: "salience", health: health as never, main: async () => { ran = true; }, ...r.env } as never);
   assert.equal(ran, true);
 });
+
+// @spec SHARED-BOOT-008, SHARED-LIFE-007
+test("the test-only heartbeatIntervalMs reaches the heartbeat as its intervalMs; without it the heartbeat beats every 5000 ms", async () => {
+  const intervals: (number | undefined)[] = [];
+  for (const over of [{ heartbeatIntervalMs: 40 }, {}]) {
+    const r = rig();
+    const bus = { ...r.bus, publishHealth: async (d: { intervalMs?: number }) => { intervals.push(d.intervalMs); return "1"; } };
+    await runService({ service: "svc", health: health as never, main: async () => {}, ...r.env, createBus: () => bus as never, ...over } as never);
+    await r.shutdown?.();
+  }
+  assert.deepEqual([intervals[0], intervals.at(-1)], [40, 5000]);
+});

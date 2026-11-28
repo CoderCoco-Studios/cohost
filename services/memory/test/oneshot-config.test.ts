@@ -23,7 +23,7 @@ test("consolidate, reembed and reflect receive the memory unit's message, log a 
     const r = spawnSync(process.execPath, [join(repo, "services", "memory", "dist", `${name}.js`)], {
       cwd: join(repo, "services", "memory"), encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe", fd],
       env: {
-        PATH: process.env.PATH, CONFIG_DIR: config, COHOST_DATA_DIR: data, COHOST_ENV_FILE: join(root, ".env"), COHOST_CREDENTIALS_FD: "3",
+        PATH: process.env.PATH, CONFIG_DIR: config, COHOST_DATA_DIR: data, COHOST_TEST_ENV: "1", COHOST_CREDENTIALS_FD: "3",
         DATABASE_URL: "postgres://cohost:cohost@127.0.0.1:1/none", OLLAMA_URL: "http://127.0.0.1:1",
       },
     });

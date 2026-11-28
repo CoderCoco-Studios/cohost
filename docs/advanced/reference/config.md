@@ -473,6 +473,19 @@ The machines that count as your own network, for the egress rule: which destinat
 
 Private addresses, `localhost`, `host.docker.internal`, dotless names and `.local` names are on the LAN without an entry.
 
+## `stack`
+
+How the dashboard runs Docker Compose on this machine. No service reads it. `docker_bin` applies at the next Docker command; `gpu` and the images apply at the next command that creates or starts a container (Launch, Rebuild, a service's Start or Restart).
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `stack` | unset | The optional section; each key takes its default when absent or blank |
+| `stack.gpu` | `auto` | Whether Compose gets the GPU overlay (`docker-compose.gpu.yml`): `auto` when Docker reports an NVIDIA GPU, `on` always, `off` never |
+| `stack.images` | | The images of the `tts` and `stt` engine services |
+| `stack.images.kokoro` | `""` | The `tts` (Kokoro) image, as a tag or digest; `latest` is refused. Blank runs the Compose file's pinned image |
+| `stack.images.speaches` | `""` | The `stt` ([speaches](../../start/glossary.md#speaches)) image, as a tag or digest; `latest` is refused. Blank runs the Compose file's pinned image |
+| `stack.docker_bin` | `auto` | The Docker program: `auto` uses `docker` on PATH, else `docker.exe`; or `docker` or `docker.exe` |
+
 ## `logging`
 
 How each program logs. Every program's logger reads this section before the rest of the configuration, so a change applies at each program's next start; while the section cannot be read the defaults apply. A save on the Settings screen offers to restart every running service.

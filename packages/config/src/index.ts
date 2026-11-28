@@ -11,7 +11,7 @@ export { ollamaModels, type OllamaModels } from "./models.js";
 export * from "./editor.js";
 export * from "./presentation.js";
 export * from "./egress.js";
-export { findWorkspaceRoot, configDir, dataDir, dotEnvPath, loadDotEnv } from "./paths.js";
+export { findWorkspaceRoot, configDir, dataDir } from "./paths.js";
 export {
   createLogger, configLogger, loggingSettings, setLoggingSource, redact, resetLoggingForTest, type Logger, type CreateLoggerOptions, type TerminalOut, type LoggingSource,
 } from "./logging.js";
@@ -33,7 +33,7 @@ export { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 // @spec CFG-ENV-007
 export function env(name: string): string {
   const v = process.env[name];
-  if (!v) throw new Error(`Missing required environment variable ${name} (set it in .env)`);
+  if (!v) throw new Error(`Missing required environment variable ${name}`);
   return v;
 }
 export function envOr(name: string, fallback: string): string {

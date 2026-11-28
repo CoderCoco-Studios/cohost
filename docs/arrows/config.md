@@ -4,7 +4,7 @@
 
 ## Status
 
-**#393 no `.env` (docs only, not built):** 274 specs; see the index entry for the open gaps.
+**#393 no `.env`, step 1 built:** 274 specs: 267 `[x]`, 7 `[ ]`, 0 `[D]`; see the index entry for the open gaps.
 
 **#372 settings-store design (docs only, not built):** 268 specs: 236 `[x]`, 32 `[ ]`, 0 `[D]`; the loader reads the unit's projection and the delivered credentials; the YAML and secrets-file specs are retired (still `[ ]` while the code has them) ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
 

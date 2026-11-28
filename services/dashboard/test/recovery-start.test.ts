@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import http, { request } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -54,7 +54,7 @@ async function built(cause: BrokenCause, o: { before?: (s: Store) => unknown; cw
   const root = mkdtempSync(join(tmpdir(), "cohost-dash-built-"));
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH, COHOST_DATA_DIR: st.opts.dataDir, COHOST_KEY_FILE: st.opts.keyFile, CONFIG_DIR: join(root, "config"),
-    COHOST_ENV_FILE: join(root, ".env"), REDIS_URL: "redis://127.0.0.1:1", COHOST_DOCKER_BIN: o.docker ?? join(root, "no-docker"),
+    COHOST_TEST_ENV: "1", REDIS_URL: "redis://127.0.0.1:1", COHOST_DOCKER_BIN: o.docker ?? join(root, "no-docker"),
   };
   const child = spawn(process.execPath, [join(repo, "services", "dashboard", "dist", "index.js")], { cwd: o.cwd ?? repo, env, stdio: ["ignore", "pipe", "pipe"] });
   let out = "";
@@ -194,23 +194,26 @@ test("the built dashboard prints an unlock link to the terminal only; Reset all 
 
 // ---- startDashboard in this process
 
+/** The fatal line of a `CONTROL_TOKEN` in the dashboard's environment (settings-store STORE-TOK-005, DASH-CTRL-002). */
+const ENV_TOKEN_REFUSAL = /^fatal .*CONTROL_TOKEN is set in the environment.*mise run config:token -- --stdin.*unset it once the token is in your password manager/;
+
 const quietLog = () => {
   const lines: string[] = [];
   const at = (level: string) => (...a: unknown[]) => { lines.push(`${level} ${a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ")}`); };
   return { lines, log: { info: at("info"), warn: at("warn"), error: at("error"), fatal: at("fatal") } };
 };
 
-/** startDashboard over `opts` with its own env, `.env` and root; records exits, runs and log lines. */
+/** startDashboard over `opts` with its own env and root (a `.env` written in the root, when given); records exits, runs and log lines. */
 async function start(opts: { dataDir?: string; keyFile?: string; seedDir?: string }, o: { env?: NodeJS.ProcessEnv; dotEnv?: string; root?: string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "cohost-dash-start-"));
-  const envFile = join(dir, ".env");
-  if (o.dotEnv !== undefined) writeFileSync(envFile, o.dotEnv);
+  const root = o.root ?? join(dir, "root");
+  if (o.dotEnv !== undefined) { mkdirSync(root, { recursive: true }); writeFileSync(join(root, ".env"), o.dotEnv); }
   const { lines, log } = quietLog();
   const exits: number[] = [];
   const runs: { revision: number; name: string }[] = [];
   await startDashboard({
-    makeLog: () => log, env: o.env ?? {}, envFile, exit: (c) => { exits.push(c); }, store: { ...opts, notice: { isTTY: false, write: () => undefined, warn: () => undefined }, warn: () => undefined },
-    root: o.root ?? join(dir, "root"),
+    makeLog: () => log, env: o.env ?? {}, exit: (c) => { exits.push(c); }, store: { ...opts, notice: { isTTY: false, write: () => undefined, warn: () => undefined }, warn: () => undefined },
+    root,
     recovery: { signals: false, print: () => {}, uiDir: join(dir, "ui") },
     run: async (store, cfg) => { runs.push({ revision: store.revision(), name: cfg.cohost.name }); store.close(); },
   });
@@ -227,33 +230,25 @@ test("startDashboard hands the open store and the configuration it assembles to 
   assert.equal(typeof r.runs[0]!.name, "string");
 });
 
-// @spec DASH-CTRL-002
-test("startDashboard refuses CONTROL_TOKEN in .env naming .env and the line, never the value: fatal, exit 1, no run, no listener", async () => {
-  const port = await freePort();
-  const st = await testStore({ edits: { dashboard: { port } } });
+// @spec DASH-CTRL-002, STORE-TOK-005
+test("startDashboard reads no file for CONTROL_TOKEN: a .env in the workspace root that defines one is ignored", async () => {
+  const st = await testStore();
   st.close();
   const value = "s3cret-token-in-dot-env-0123456789abcdef";
-  const r = await start(st.opts, { dotEnv: `# mine\nREDIS_URL=redis://x\nCONTROL_TOKEN=${value}\n` });
-  assert.deepEqual(r.exits, [1]);
-  assert.deepEqual(r.runs, []);
-  const fatal = r.lines.find((l) => l.startsWith("fatal "));
-  assert.ok(fatal, r.lines.join("\n"));
-  assert.match(fatal, /\.env defines CONTROL_TOKEN on line 3/);
-  assert.match(fatal, /mise run config:token/);
-  assert.ok(!r.lines.some((l) => l.includes(value)), "the value is never logged");
-  assert.ok(await new Promise<boolean>((resolve) => { const s = net.createServer(); s.once("error", () => resolve(false)); s.listen(port, "127.0.0.1", () => s.close(() => resolve(true))); }), "nothing listens");
-  const empty = await start(st.opts, { dotEnv: "CONTROL_TOKEN=\n" });
-  assert.deepEqual(empty.exits, [], "an empty CONTROL_TOKEN line defines nothing");
+  const r = await start(st.opts, { dotEnv: `CONTROL_TOKEN=${value}\n` });
+  assert.deepEqual(r.exits, []);
+  assert.equal(r.runs.length, 1);
+  assert.ok(!r.lines.some((l) => l.includes(value)));
 });
 
-// @spec DASH-CTRL-002
+// @spec DASH-CTRL-002, STORE-TOK-005
 test("startDashboard refuses CONTROL_TOKEN in its environment, and a store that holds no token verifier, exiting 1 with no run", async () => {
   const st = await testStore();
   st.close();
   const inEnv = await start(st.opts, { env: { CONTROL_TOKEN: "s3cret-token-in-the-env-0123456789abcdef" } });
   assert.deepEqual(inEnv.exits, [1]);
   assert.deepEqual(inEnv.runs, []);
-  assert.ok(inEnv.lines.some((l) => /^fatal .*the environment defines CONTROL_TOKEN/.test(l)), inEnv.lines.join("\n"));
+  assert.ok(inEnv.lines.some((l) => ENV_TOKEN_REFUSAL.test(l)), inEnv.lines.join("\n"));
   assert.ok(!inEnv.lines.some((l) => l.includes("s3cret-token-in-the-env")));
 
   const none = await testStore({ token: false });
@@ -276,7 +271,7 @@ function startLive(opts: StoreOptions) {
   const exits: number[] = [];
   const runs: number[] = [];
   const done = startDashboard({
-    makeLog: () => log, env: {}, envFile: join(dir, ".env"), exit: (c) => { exits.push(c); },
+    makeLog: () => log, env: {}, exit: (c) => { exits.push(c); },
     store: { ...opts, notice: { isTTY: false, write: () => undefined, warn: () => undefined }, warn: () => undefined },
     root: join(dir, "root"), recovery: { signals: false, print: () => {}, uiDir: join(dir, "ui") },
     run: async (store) => { runs.push(store.revision()); store.close(); },

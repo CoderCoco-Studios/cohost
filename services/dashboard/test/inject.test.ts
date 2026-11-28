@@ -37,7 +37,7 @@ async function boot(env: NodeJS.ProcessEnv = {}, maxImage = 64, ttlMs = 300_000)
   const text = (body: unknown, token: string | null = TOKEN) =>
     fetch(`${base}/inject/text`, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: token ? { authorization: `Bearer ${token}` } : {} });
   const bin = (path: string, body: Buffer | string, type: string | undefined, token: string | null = TOKEN) =>
-    fetch(`${base}${path}`, { method: "POST", body, headers: { ...(type ? { "content-type": type } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) } });
+    fetch(`${base}${path}`, { method: "POST", body: typeof body === "string" ? body : new Uint8Array(body), headers: { ...(type ? { "content-type": type } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) } });
   return { bus, ids: bus.ids, base, uploads, text, bin };
 }
 

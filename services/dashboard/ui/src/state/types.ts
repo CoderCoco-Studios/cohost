@@ -57,8 +57,21 @@ export interface StackProgress {
   ok?: boolean;
   finishedAt?: number;
   rows: ProgressRow[];
-  lines: string[];
+  /** Every plain line the record's build log has produced, dropped ones included (DASH-STACK-020). */
+  logLines: number;
   failure?: { service?: string; lines: string[] };
+}
+
+/**
+ * A `stack-log` message (DASH-FEED-014, DASH-FEED-015): a delta (one frame's bytes, `seq` counting up from 1 within the run
+ * `run`, the record's `startedAt`) or, with `reset`, a snapshot of the record's terminal holding the deltas up to `seq`.
+ */
+export interface StackLog {
+  type: "stack-log";
+  run: number;
+  seq: number;
+  reset?: true;
+  data: string;
 }
 
 /** A bus event as `/ws` carries it; `replay` is set by the server on the connect replay only. */

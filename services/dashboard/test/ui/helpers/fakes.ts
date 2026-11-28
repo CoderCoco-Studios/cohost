@@ -2,7 +2,8 @@
 // needed, so a store test can use them without rendering anything.
 
 export interface Call { method: string; path: string; headers: Record<string, string>; body?: string; raw?: unknown }
-type Reply = { status?: number; json?: unknown; text?: string } | ((call: Call) => { status?: number; json?: unknown; text?: string } | Promise<{ status?: number; json?: unknown; text?: string }>);
+type Answer = { status?: number; json?: unknown; text?: string; /** Extra response headers (`content-disposition`, ...). */ headers?: Record<string, string> };
+type Reply = Answer | ((call: Call) => Answer | Promise<Answer>);
 
 /**
  * A fetch stand-in with a route table: `fake.on("GET /stack", { json: {...} })`. An unmatched request answers 404
@@ -31,8 +32,8 @@ export class FakeFetch {
     if (!reply) return new Response("not found", { status: 404 });
     const r = typeof reply === "function" ? await reply(call) : reply;
     const status = r.status ?? 200;
-    if (r.json !== undefined) return new Response(JSON.stringify(r.json), { status, headers: { "content-type": "application/json" } });
-    return new Response(status === 204 || status === 304 ? null : (r.text ?? ""), { status, headers: { "content-type": "text/plain" } });
+    if (r.json !== undefined) return new Response(JSON.stringify(r.json), { status, headers: { "content-type": "application/json", ...r.headers } });
+    return new Response(status === 204 || status === 304 ? null : (r.text ?? ""), { status, headers: { "content-type": "text/plain", ...r.headers } });
   };
 }
 
@@ -109,4 +110,23 @@ export class FakeClock {
     this.now = end;
   }
   get pending(): number { return this.timers.length; }
+}
+
+/** What the page asked of a build log terminal, in order: `reset`, `write:<data>`, `open`, `theme`, `dispose`. */
+export class FakeTerminal {
+  static instances: FakeTerminal[] = [];
+  static reset(): void { FakeTerminal.instances = []; }
+  ops: string[] = [];
+  written = "";
+  opened: HTMLElement[] = [];
+  themes: Record<string, string>[] = [];
+  disposed = false;
+  constructor(public options: Record<string, unknown>) { FakeTerminal.instances.push(this); }
+  /** A `createTerminal` adapter the runtime takes (`makeApp({ createTerminal: FakeTerminal.create })`). */
+  static create = (options: object): FakeTerminal => new FakeTerminal(options as Record<string, unknown>);
+  open(el: HTMLElement): void { this.ops.push("open"); this.opened.push(el); }
+  write(data: string): void { this.ops.push(`write:${data}`); this.written += data; }
+  reset(): void { this.ops.push("reset"); this.written = ""; }
+  setTheme(theme: object): void { this.ops.push("theme"); this.themes.push(theme as Record<string, string>); }
+  dispose(): void { this.ops.push("dispose"); this.disposed = true; }
 }

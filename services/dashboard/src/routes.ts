@@ -208,6 +208,20 @@ export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
         res.end(JSON.stringify(d.stack.snapshot()));
         return;
       }
+      // The LAN listener never reaches this route (DASH-HOST-002): build output can name host paths and settings.
+      // @spec DASH-STACK-021, DASH-STACK-022
+      if (req.method === "GET" && url.pathname === "/stack/log") {
+        if (!(await pass(gate, req, res, "json"))) return;
+        const file = d.stack.logFile();
+        if (!file) {
+          res.writeHead(404, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify({ ok: false, detail: "no build log" }));
+          return;
+        }
+        res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "content-disposition": `attachment; filename="${file.name}"` });
+        res.end(file.text);
+        return;
+      }
       // @spec DASH-STACK-002, DASH-STACK-003, DASH-STACK-004, DASH-STACK-005, DASH-CTRL-001, DASH-CTRL-004
       const stackAct = req.method === "POST" ? STACK_ACTION.exec(url.pathname) : null;
       if (stackAct) {

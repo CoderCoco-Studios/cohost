@@ -1,6 +1,7 @@
 import { createAccess, type Access } from "./access";
 import { createApi, type Api } from "./api";
 import { createAudio, type Audio } from "./audio";
+import { createBuildLog, type BuildLog, type CreateTerminal } from "./build-log";
 import { createFeed, feedUrl, type Feed } from "./feed";
 import { createTheme, type Theme } from "./theme";
 
@@ -19,6 +20,12 @@ export interface RuntimeDeps {
   createAudio?: (src: string) => HTMLAudioElement;
   /** The sink page (`?sink`): audio starts on without a click (DASH-UI-011). */
   sink?: boolean;
+  /**
+   * Makes the build log terminal (DASH-UI-072): the page passes its `@xterm/xterm` adapter, a test a fake. Without it, or on
+   * the sink page, the page keeps no build log terminal.
+   */
+  createTerminal?: CreateTerminal;
+  matchMedia?: (query: string) => MediaQueryList;
 }
 
 /** The app's stores, built once at start and shared through `AppProviders`; screens read them with the hooks in `state/hooks`. */
@@ -30,8 +37,13 @@ export interface Runtime {
   audio: Audio;
   /** The page clock, for "last seen" ages and elapsed times. */
   now: () => number;
+  /** The page's timers, the ones the feed runs on (a test's fake clock), for a screen's own schedule. */
+  setTimeout: (fn: () => void, ms: number) => number;
+  clearTimeout: (id: number) => void;
   /** The browser's local storage for the page's per-browser conveniences (a remembered choice); undefined when the browser refuses it. */
   local?: Storage;
+  /** The page's build log terminal, fed by the feed's `stack-log` messages (DASH-UI-072); none on the sink page. */
+  buildLog?: BuildLog;
 }
 
 const safe = <T,>(get: () => T): T | undefined => { try { return get(); } catch { return undefined; } };
@@ -45,5 +57,13 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
   const feed = createFeed({ url: deps.wsUrl ?? feedUrl(), createSocket: deps.createSocket, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout, now });
   const theme = createTheme({ storage: local, root: deps.themeRoot });
   const audio = createAudio({ feed, sink: (report, opts) => api.sink(report, opts), createAudio: deps.createAudio, enabled: deps.sink, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout });
-  return { access, api, feed, theme, audio, now, local };
+  let buildLog: BuildLog | undefined;
+  if (deps.createTerminal && !deps.sink) {
+    const log = createBuildLog({ createTerminal: deps.createTerminal, root: deps.themeRoot ?? document.documentElement, matchMedia: deps.matchMedia });
+    feed.onStackLog((msg) => log.receive(msg));
+    buildLog = log;
+  }
+  const setT = deps.setTimeout ?? ((fn: () => void, ms: number) => window.setTimeout(fn, ms));
+  const clearT = deps.clearTimeout ?? ((id: number) => window.clearTimeout(id));
+  return { access, api, feed, theme, audio, now, local, buildLog, setTimeout: setT, clearTimeout: clearT };
 }

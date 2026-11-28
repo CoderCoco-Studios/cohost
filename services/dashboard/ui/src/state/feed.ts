@@ -1,6 +1,6 @@
 import { createStore, type Store } from "./store";
 import { parseCatalog, type CatalogState, type PendingConfirm } from "./tools";
-import type { FeedEvent, ServiceHealth, StackProgress, StackSnapshot } from "./types";
+import type { FeedEvent, ServiceHealth, StackLog, StackProgress, StackSnapshot } from "./types";
 
 /** The event types that get a row in the Activity feed (DASH-UI-002); every other type is dropped from the log. */
 // @spec DASH-UI-042
@@ -67,6 +67,8 @@ export interface Feed {
   stop(): void;
   /** Subscribes to every first-seen event (all types, not only the rendered ones); returns the unsubscribe function. */
   onEvent(listener: EventListener): () => void;
+  /** Subscribes to the `stack-log` messages, in arrival order (DASH-UI-072); returns the unsubscribe function. */
+  onStackLog(listener: (msg: StackLog) => void): () => void;
 }
 
 export interface FeedDeps {
@@ -123,6 +125,7 @@ export function createFeed(deps: FeedDeps): Feed {
   const clearT = deps.clearTimeout ?? ((id) => window.clearTimeout(id));
   const make = deps.createSocket ?? ((u) => new WebSocket(u));
   const listeners = new Set<EventListener>();
+  const logListeners = new Set<(msg: StackLog) => void>();
   const seen = new Set<string>();
   let socket: WebSocket | undefined;
   let timer: number | undefined;
@@ -202,7 +205,11 @@ export function createFeed(deps: FeedDeps): Feed {
         return { ...s, stack, progress: keep ? s.progress : null, progressUnconfirmed: false };
       });
     }
-    else if (m.type === "stack-progress" && Array.isArray(m.rows) && Array.isArray(m.lines)) { const { type: _t, ...rec } = m; state.set((s) => ({ ...s, progress: rec as unknown as StackProgress, progressUnconfirmed: false })); }
+    else if (m.type === "stack-progress" && Array.isArray(m.rows) && typeof m.logLines === "number") {
+      const { type: _t, ...rec } = m; state.set((s) => ({ ...s, progress: rec as unknown as StackProgress, progressUnconfirmed: false })); }
+    else if (m.type === "stack-log") {
+      if (typeof m.run === "number" && typeof m.seq === "number" && typeof m.data === "string") for (const l of [...logListeners]) l(m as unknown as StackLog);
+    }
     else if (typeof m.type === "string") onEvent(m as unknown as FeedEvent);
   }
 
@@ -240,5 +247,6 @@ export function createFeed(deps: FeedDeps): Feed {
       if (timer !== undefined) clearT(timer); const s = socket; socket = undefined; s?.close();
     },
     onEvent(l) { listeners.add(l); return () => { listeners.delete(l); }; },
+    onStackLog(l) { logListeners.add(l); return () => { logListeners.delete(l); }; },
   };
 }

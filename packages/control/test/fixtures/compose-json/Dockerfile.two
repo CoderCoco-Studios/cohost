@@ -1,0 +1,4 @@
+FROM busybox:latest AS base
+RUN echo two-$RANDOM && sleep 1
+FROM base
+RUN echo final

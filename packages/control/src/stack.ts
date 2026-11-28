@@ -3,6 +3,7 @@ import { resolveDockerBin, dockerEnv } from "./docker.js";
 import type { ServiceController } from "./controller.js";
 import { SERVICE_MANIFEST, type ServiceDef } from "./manifest.js";
 import { ensureLogsDir, stderrWarn } from "./logs-dir.js";
+import { decodeBuildLine, type BuildEvent } from "./build-progress.js";
 import { ComposeRuntime, defaultExec, defaultProvisioner, execDetail, type ExecFile, type OutputStream, type RuntimeResult } from "./runtime.js";
 import type { Provisioner } from "./provision.js";
 
@@ -49,8 +50,8 @@ export interface StackControllerOptions {
   env?: NodeJS.ProcessEnv;
   manifest?: readonly ServiceDef[];
   onPhase?: (kind: StackActionKind, phase: string) => void;
-  /** Each line the `docker compose up` of a launch or rebuild prints (CTRL-STACK-020). */
-  onOutput?: (kind: StackActionKind, line: string) => void;
+  /** Each line the `docker compose up` of a launch or rebuild prints, decoded into a build event (CTRL-STACK-020, CTRL-STACK-039). */
+  onOutput?: (kind: StackActionKind, event: BuildEvent) => void;
   /** PATH lookup used to find the docker binary (injectable for tests). */
   onPath?: (name: string, env: NodeJS.ProcessEnv) => boolean;
   sleep?: (ms: number) => Promise<void>;
@@ -118,38 +119,65 @@ function parsePs(stdout: string): ContainerStatus[] {
   });
 }
 
-/** The longest output line kept; a longer one (and a partial line waiting for its end) is cut to this many characters. */
-export const LINE_MAX_CHARS = 4096;
+/** The longest output line kept (UTF-16 code units); a longer one is dropped as it arrives and stands as a text line. */
+export const LINE_MAX_CHARS = 1_048_576;
+
+/** One line of a stream: its text, or how long a dropped over-long line was. */
+export type SplitLine = { line: string } | { dropped: number };
 
 /**
- * Splits streamed output into lines on `\n` and `\r`, trailing whitespace trimmed, empty lines dropped and each line cut to
- * `LINE_MAX_CHARS`; a partial line waits, held to `LINE_MAX_CHARS` too, so a stream with no line ends cannot grow it.
+ * Splits one stream's chunks into lines on `\n`, one trailing `\r` removed, holding a partial line until its end arrives or
+ * `end()` is called. A line longer than `LINE_MAX_CHARS` is dropped as it arrives, no more of it held, and stands as its length.
  */
+// @spec CTRL-STACK-038
 export class LineSplitter {
   private rest = "";
-  push(chunk: string): string[] {
-    const parts = (this.rest + chunk).split(/\r\n|\n|\r/);
-    this.rest = (parts.pop() ?? "").slice(0, LINE_MAX_CHARS);
-    return parts.map((l) => l.slice(0, LINE_MAX_CHARS).trimEnd()).filter((l) => l !== "");
+  /** The length of the line being dropped, when the held line has passed the limit. */
+  private dropping?: number;
+
+  push(chunk: string): SplitLine[] {
+    const out: SplitLine[] = [];
+    let from = 0;
+    for (let nl = chunk.indexOf("\n"); nl !== -1; nl = chunk.indexOf("\n", from)) {
+      out.push(this.close(chunk.slice(from, nl)));
+      from = nl + 1;
+    }
+    this.hold(chunk.slice(from));
+    return out;
   }
-  end(): string[] {
-    const last = this.rest.trimEnd();
+
+  end(): SplitLine[] {
+    if (this.dropping === undefined && this.rest === "") return [];
+    return [this.close("")];
+  }
+
+  private hold(part: string): void {
+    if (this.dropping !== undefined) { this.dropping += part.length; return; }
+    if (this.rest.length + part.length > LINE_MAX_CHARS) {
+      this.dropping = this.rest.length + part.length;
+      this.rest = "";
+      return;
+    }
+    this.rest += part;
+  }
+
+  private close(part: string): SplitLine {
+    this.hold(part);
+    const dropped = this.dropping;
+    let line = this.rest;
     this.rest = "";
-    return last === "" ? [] : [last];
+    this.dropping = undefined;
+    if (dropped !== undefined) return { dropped };
+    if (line.endsWith("\r")) line = line.slice(0, -1);
+    return { line };
   }
 }
 
-/** The last non-empty line of a captured stream, trimmed. */
-const lastNonEmpty = (text: string | undefined): string => (text ?? "").split(/\r?\n|\r/).map((l) => l.trim()).filter(Boolean).at(-1) ?? "";
+/** The message of a thrown error, without the captured output an exec attaches to it. */
+const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : typeof err === "string" ? err : "");
 
-/**
- * The detail of a failed `up`: the last non-empty line it printed (Compose ends with the error), from the stream when it was
- * streamed, else from the captured standard error or output, else the exec's own detail; cut to 500 characters.
- */
-function failedUpDetail(streamed: string, err: unknown, fallback: string): string {
-  const e = err as { stdout?: string; stderr?: string } | undefined;
-  return (streamed.trim() || lastNonEmpty(e?.stderr) || lastNonEmpty(e?.stdout) || fallback).slice(0, 500);
-}
+/** The last non-empty line of a text, trimmed. */
+const lastNonEmpty = (text: string): string => text.split("\n").map((l) => l.trim()).filter(Boolean).at(-1) ?? "";
 
 /**
  * The one stack state a status and the running action (if any) add up to. Pure, so the dashboard and
@@ -282,7 +310,7 @@ export class StackController {
   // @spec CTRL-STACK-002, CTRL-STACK-003, CTRL-STACK-004, CTRL-STACK-005, CTRL-STACK-018
   launch(): Promise<StackResult> { return this.bringUp("launch"); }
 
-  // @spec CTRL-RUNTIME-016, CTRL-RUNTIME-014, CTRL-RUNTIME-018, CTRL-STACK-020
+  // @spec CTRL-RUNTIME-016, CTRL-RUNTIME-014, CTRL-RUNTIME-018, CTRL-STACK-020, CTRL-STACK-038
   private async bringUp(kind: "launch" | "rebuild"): Promise<StackResult> {
     this.phase(kind, "compose-build");
     const docker = resolveDockerBin(this.env, this.o.onPath);
@@ -292,15 +320,28 @@ export class StackController {
     if (!before.ok) return { ok: false, detail: before.detail };
     ensureLogsDir(this.cwd, this.o.warn ?? stderrWarn); // CTRL-RUNTIME-016
     // One splitter per stream: a partial line of standard output is never joined to one of standard error.
-    const lines: Record<OutputStream, LineSplitter> = { stdout: new LineSplitter(), stderr: new LineSplitter() };
-    let lastLine = "";
-    const emit = (line: string) => {
-      lastLine = line;
-      try { this.o.onOutput?.(kind, line); } catch { /* a progress callback must not fail the action */ }
+    const splitters: Record<OutputStream, LineSplitter> = { stdout: new LineSplitter(), stderr: new LineSplitter() };
+    let lastError: string | undefined;
+    let lastText: string | undefined;
+    const emit = (stream: OutputStream, l: SplitLine) => {
+      const event: BuildEvent | undefined = "dropped" in l
+        ? { type: "text", stream, line: `[output line of ${l.dropped} characters dropped]` }
+        : decodeBuildLine(l.line, stream);
+      if (!event) return;
+      if (event.type === "compose-error") lastError = event.message;
+      else if (event.type === "text") lastText = event.line;
+      try { this.o.onOutput?.(kind, event); } catch { /* a progress callback must not fail the action */ }
     };
-    const up = await this.compose(["--progress", "plain", "up", "-d", "--build", "--remove-orphans"], LAUNCH_TIMEOUT_MS, (chunk, stream) => { for (const l of lines[stream].push(chunk)) emit(l); });
-    for (const l of [...lines.stdout.end(), ...lines.stderr.end()]) emit(l);
-    if (!up.ok) return { ok: false, detail: failedUpDetail(lastLine, up.err, up.detail) };
+    const up = await this.compose(["--progress", "json", "up", "-d", "--build", "--remove-orphans"], LAUNCH_TIMEOUT_MS, (chunk, stream) => {
+      for (const l of splitters[stream].push(chunk)) emit(stream, l);
+    });
+    for (const stream of ["stdout", "stderr"] as const) for (const l of splitters[stream].end()) emit(stream, l);
+    if (!up.ok) {
+      // Compose ends a failed build with its error object; the line that says why is the last of its message.
+      const errorLine = lastError === undefined ? "" : lastNonEmpty(lastError);
+      const detail = errorLine || lastText || errorMessage(up.err) || up.detail;
+      return { ok: false, detail: detail.slice(0, 500) };
+    }
     const delivered = await before.after();
     if (!delivered.ok) return { ok: false, detail: delivered.detail ?? "a delivery failed" };
     this.phase(kind, "waiting");

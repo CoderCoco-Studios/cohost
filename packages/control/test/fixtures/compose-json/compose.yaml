@@ -1,0 +1,8 @@
+name: cohostfx
+services:
+  ok:
+    build: .
+    command: ["sleep","1"]
+  two:
+    build: {context: ., dockerfile: Dockerfile.two, no_cache: true}
+    command: ["sleep","1"]

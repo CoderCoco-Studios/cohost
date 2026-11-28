@@ -5,9 +5,23 @@ import { retryWithBackoff } from "@cohost/shared";
 /** The slice of a ws WebSocket the feed uses. */
 export interface FeedSocket {
   readyState: number;
+  /** Bytes queued and not yet sent; a `stack-log` delta skips a socket over `LOG_BACKLOG_MAX` (DASH-FEED-016). */
+  bufferedAmount?: number;
   send(data: string): void;
 }
 const OPEN = 1;
+/** The buffered amount above which a socket is sent no `stack-log` delta (DASH-FEED-016). */
+export const LOG_BACKLOG_MAX = 1_048_576;
+/** How often a socket that missed deltas is checked for a drained buffer (DASH-FEED-016). */
+export const LOG_FLUSH_MS = 100;
+
+/** A `stack-log` message's body: a delta, or with `reset` a snapshot of the record's terminal (DASH-FEED-014, DASH-FEED-015). */
+export interface StackLogBody {
+  run: number;
+  seq: number;
+  reset?: true;
+  data: string;
+}
 
 export type BusReach = "connected" | "unreachable";
 
@@ -26,6 +40,10 @@ export interface FeedDeps {
     /** The launch progress record (DASH-STACK-011), null before the first; sent as `stack-progress` (DASH-FEED-013). */
     progress?(): object | null;
     onProgress?(cb: (progress: object) => void): () => void;
+    /** Each `stack-log` delta and each new record's empty snapshot (DASH-FEED-015, DASH-FEED-017). */
+    onLog?(cb: (m: StackLogBody) => void): () => void;
+    /** A snapshot of the record's terminal in order with the deltas, or null without a record (DASH-FEED-014). */
+    logSnapshot?(done: (m: StackLogBody | null) => void): void;
   };
   /** Where the seed retry's warnings go. */
   log?: { warn(obj: unknown, msg: string): void };
@@ -93,6 +111,8 @@ const isEmptyPlainObject = (v: unknown): boolean => isPlainObject(v) && Object.g
 export const servicesMessage = (services: ServiceHealth[]): string => JSON.stringify({ type: "services", services });
 export const stackMessage = (snapshot: object): string => JSON.stringify({ type: "stack", ...snapshot });
 export const progressMessage = (progress: object): string => JSON.stringify({ type: "stack-progress", ...progress });
+export const logMessage = (m: StackLogBody): string =>
+  JSON.stringify(m.reset ? { type: "stack-log", run: m.run, seq: m.seq, reset: true, data: m.data } : { type: "stack-log", run: m.run, seq: m.seq, data: m.data });
 
 /** The bus's own retry delays (250 ms doubling, capped at 30 s), for the seed. */
 const RETRY_BASE_MS = 250;
@@ -139,6 +159,7 @@ export function createFeed(d: FeedDeps) {
     const msg = progressMessage(p);
     for (const c of d.clients()) if (c.readyState === OPEN && !d.redacts?.(c)) c.send(msg);
   });
+  const log = logFeed(d);
 
   return {
     // @spec DASH-FEED-001, DASH-FEED-007, DASH-FEED-008, DASH-FEED-011, DASH-FEED-012, DASH-FEED-013
@@ -151,7 +172,10 @@ export function createFeed(d: FeedDeps) {
         ws.send(servicesMessage(snapshot()));
         ws.send(stackMessage(d.stack.snapshot())); // before the replay read: a client that cannot get a replay still has both snapshots
         const progress = d.stack.progress?.();
-        if (progress && !d.redacts?.(ws)) ws.send(progressMessage(progress));
+        if (progress && !d.redacts?.(ws)) {
+          ws.send(progressMessage(progress));
+          await log.snapshotTo(ws); // DASH-FEED-014: after stack-progress
+        }
         const sent = new Set<string>();
         let failure: { err: unknown } | undefined;
         try {
@@ -211,6 +235,97 @@ export function createFeed(d: FeedDeps) {
       offChange?.();
       offStack();
       offProgress?.();
+      log.stop();
+    },
+  };
+}
+
+/**
+ * The `stack-log` side of the feed: deltas to every open socket whose tool events go whole, each new record's empty snapshot,
+ * a snapshot on connect, and a socket that cannot keep up skipped and later resynced with a snapshot instead of a backlog.
+ * A socket is live (in no map: sent every delta), `pending` (a snapshot is being taken for it: sent nothing until it lands) or
+ * `waiting` (over the backlog limit: sent nothing until it drains).
+ */
+// @spec DASH-FEED-014, DASH-FEED-015, DASH-FEED-016, DASH-FEED-017
+function logFeed(d: FeedDeps) {
+  type State = { mode: "pending" | "waiting" };
+  const states = new Map<FeedSocket, State>();
+  let tick: NodeJS.Timeout | undefined;
+  const sendsTo = (c: FeedSocket): boolean => c.readyState === OPEN && !d.redacts?.(c);
+  const drained = (c: FeedSocket): boolean => (c.bufferedAmount ?? 0) <= LOG_BACKLOG_MAX;
+
+  /**
+   * Takes a snapshot for `c` and sends it, unless `c` has been reset or closed meanwhile; resolves once it is settled. The send
+   * and the end of `pending` happen inside the snapshot's write callback, so a delta whose write was queued after the snapshot's
+   * finds `c` live and follows the snapshot.
+   */
+  const snapshotTo = (c: FeedSocket): Promise<void> => {
+    const st: State = { mode: "pending" };
+    states.set(c, st);
+    return new Promise<void>((resolve) => {
+      const done = (snap: StackLogBody | null): void => {
+        try {
+          if (states.get(c) !== st) return; // a new record's reset reached it meanwhile
+          states.delete(c);
+          if (snap && c.readyState === OPEN) c.send(logMessage(snap));
+        } finally { resolve(); }
+      };
+      if (d.stack.logSnapshot) d.stack.logSnapshot(done);
+      else done(null);
+    });
+  };
+
+  const flush = (): void => {
+    for (const [c, st] of states) {
+      if (st.mode !== "waiting") continue;
+      if (c.readyState !== OPEN) states.delete(c);
+      else if (drained(c)) void snapshotTo(c);
+    }
+    if (![...states.values()].some((s) => s.mode === "waiting") && tick) {
+      clearInterval(tick);
+      tick = undefined;
+    }
+  };
+
+  const wait = (c: FeedSocket): void => {
+    states.set(c, { mode: "waiting" });
+    if (!tick) {
+      tick = setInterval(flush, LOG_FLUSH_MS);
+      tick.unref?.();
+    }
+  };
+
+  const off = d.stack.onLog?.((m) => {
+    if (m.reset) { // a new record: every socket starts over from its empty terminal
+      const msg = logMessage(m);
+      for (const c of d.clients()) {
+        states.delete(c);
+        if (sendsTo(c)) c.send(msg);
+      }
+      return;
+    }
+    let msg: string | undefined;
+    for (const c of d.clients()) {
+      if (!sendsTo(c)) continue;
+      const st = states.get(c);
+      if (st?.mode === "pending") continue;
+      if (st?.mode === "waiting") {
+        if (drained(c)) void snapshotTo(c); // the snapshot holds this delta
+        continue;
+      }
+      if (!drained(c)) { wait(c); continue; }
+      c.send(msg ??= logMessage(m));
+    }
+  });
+
+  return {
+    /** Sends `c` a snapshot of the record's terminal, holding back its deltas until the snapshot has gone (DASH-FEED-014). */
+    snapshotTo,
+    stop(): void {
+      off?.();
+      if (tick) clearInterval(tick);
+      tick = undefined;
+      states.clear();
     },
   };
 }

@@ -1,0 +1,10 @@
+{"id":"Image cohostfx-ok","status":"Working","text":"Building"}
+{"id":"Image cohostfx-ok","status":"Done","text":"Built"}
+{"id":"Network cohostfx_default","status":"Working","text":"Creating"}
+{"id":"Network cohostfx_default","status":"Working","text":"Creating"}
+{"id":"Network cohostfx_default","status":"Done","text":"Created"}
+{"id":"Network cohostfx_default","status":"Done","text":"Created"}
+{"id":"Container cohostfx-ok-1","status":"Working","text":"Creating"}
+{"id":"Container cohostfx-ok-1","status":"Done","text":"Created"}
+{"id":"Container cohostfx-ok-1","status":"Working","text":"Starting"}
+{"id":"Container cohostfx-ok-1","status":"Done","text":"Started"}

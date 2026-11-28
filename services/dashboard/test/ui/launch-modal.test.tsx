@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { act, fireEvent, makeApp, renderApp, screen, userEvent, waitFor, within } from "./helpers/render";
+import { act, fireEvent, FakeTerminal, makeApp, renderApp, screen, userEvent, waitFor, within } from "./helpers/render";
 import { App } from "../../ui/src/app/App";
 import { UNITS, stackMsg } from "./services-fixtures";
 import type { StackSnapshot } from "../../ui/src/state/types";
@@ -31,7 +31,7 @@ const push = (app: ReturnType<typeof makeApp>, frame: Record<string, unknown>) =
   app.socket().message(frame);
 });
 const raw = (app: ReturnType<typeof makeApp>, frame: Record<string, unknown>) => act(() => { app.socket().message(frame); });
-const record = (over: Record<string, unknown> = {}) => ({ type: "stack-progress", kind: "launch", startedAt: 1, running: true, rows: [], lines: [], ...over });
+const record = (over: Record<string, unknown> = {}) => ({ type: "stack-progress", kind: "launch", startedAt: 1, running: true, rows: [], logLines: 0, ...over });
 const dialog = () => screen.getByRole("dialog") as HTMLDialogElement;
 const queryDialog = () => screen.queryByRole("dialog") as HTMLDialogElement | null;
 const go = (hash: string) => act(() => { location.hash = hash; window.dispatchEvent(new HashChangeEvent("hashchange")); });
@@ -66,10 +66,10 @@ test("a page that connects while an action runs opens the dialog from the record
 // @spec DASH-UI-061
 test("while the action runs the dialog is modal and cannot be dismissed: no Close button, Escape and the backdrop do nothing, and a browser close reopens it", async () => {
   const { app } = await boot("#live");
-  push(app, record({ rows: [{ service: "voice", state: "building" }], lines: ["#1 [voice 1/2] FROM cuda"] }));
+  push(app, record({ rows: [{ service: "voice", state: "building" }], logLines: 1 }));
   const d = dialog();
   assert.ok(d.contains(document.activeElement), "focus is inside the dialog, not on the log inside the closed disclosure or the page");
-  assert.ok(!document.activeElement!.closest("details:not([open]) > pre"));
+  assert.ok(!document.activeElement!.closest("details:not([open])"));
   assert.equal(d.getAttribute("aria-modal"), "true");
   assert.equal(within(d).queryByRole("button", { name: "Close" }), null);
   await userEvent.setup().keyboard("{Escape}");
@@ -292,35 +292,38 @@ test("a failure reopened from the stack card's link is a status, not an alert", 
   assert.match(failure.textContent ?? "", /voice failed to build/);
 });
 
-// @spec DASH-UI-057
-test("the log is in a collapsed disclosure labelled with the line count, in a focusable preformatted region that follows its last line", async () => {
+// @spec DASH-UI-057, DASH-UI-072
+test("the build log is a collapsed disclosure labelled with logLines, holding the 120 by 20 read-only terminal in a region that scrolls sideways", async () => {
   const { app } = await boot("#live");
-  push(app, record({ lines: ["#1 [voice 1/2] FROM cuda", "#1 CACHED", "#2 [voice 2/2] RUN pip install"] }));
+  raw(app, { type: "stack-log", run: 1, seq: 0, reset: true, data: "" });
+  push(app, record({ logLines: 3 }));
   const details = dialog().querySelector("details")!;
   assert.equal(details.open, false);
-  const summary = details.querySelector("summary")!;
-  assert.match(summary.textContent ?? "", /^Build log \(3 lines\)$/);
-  const pre = details.querySelector("pre")!;
-  assert.equal(pre.textContent, "#1 [voice 1/2] FROM cuda\n#1 CACHED\n#2 [voice 2/2] RUN pip install");
-  assert.equal(pre.getAttribute("tabindex"), "0");
-  assert.ok(pre.getAttribute("aria-label"));
-  Object.defineProperty(pre, "scrollHeight", { configurable: true, get: () => 5000 });
-  pre.scrollTop = 0;
-  act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
-  assert.equal(pre.scrollTop, 5000);
-  push(app, record({ kind: "restart", startedAt: 2, rows: [{ service: "voice", state: "restarting" }], lines: ["restarting voice"] }));
+  assert.match(details.querySelector("summary")!.textContent ?? "", /^Build log \(3 lines\)$/);
+  assert.equal(FakeTerminal.instances.length, 1, "one terminal for the page");
+  const term = FakeTerminal.instances[0]!;
+  assert.deepEqual({ ...term.options, theme: undefined }, { cols: 120, rows: 20, scrollback: 5000, disableStdin: true, cursorBlink: false, screenReaderMode: false, theme: undefined });
+  const region = details.querySelector(".launch-term")!;
+  assert.ok(region, "the terminal's region is in the disclosure's body");
+  assert.equal(term.opened.length, 1, "opened once, on an element of its own");
+  assert.ok(region.contains(term.opened[0]!), "the terminal's element sits in the region");
+  push(app, record({ kind: "restart", startedAt: 2, rows: [{ service: "voice", state: "restarting" }], logLines: 1 }));
   assert.match(dialog().querySelector("summary")!.textContent ?? "", /^Output \(1 line\)$/);
+  push(app, record({ kind: "restart", startedAt: 2, rows: [], logLines: 0 }));
+  assert.match(dialog().querySelector("summary")!.textContent ?? "", /^Output \(0 lines\)$/);
+  const css = readFileSync(new URL("../../ui/src/styles/services.css", import.meta.url), "utf8");
+  assert.match(css, /\.launch-term\s*\{[^}]*overflow-x:\s*auto/, "the region scrolls sideways when narrower than the terminal");
 });
 
 // @spec DASH-UI-064
 test("the rows sit in a fixed-height scrolling region before the failure block and the log, so a new row moves neither", async () => {
   const { app } = await boot("#live");
-  push(app, record({ rows: [{ service: "voice", state: "building" }], lines: ["x"] }));
+  push(app, record({ rows: [{ service: "voice", state: "building" }], logLines: 1 }));
   const region = dialog().querySelector(".launch-rows")!;
   assert.ok(region, "the rows region exists while the record has rows");
   const details = dialog().querySelector("details")!;
   assert.ok(region.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING, "the log follows the rows");
-  push(app, record({ rows: [{ service: "voice", state: "building" }, { service: "chat", state: "building" }], lines: ["x"] }));
+  push(app, record({ rows: [{ service: "voice", state: "building" }, { service: "chat", state: "building" }], logLines: 1 }));
   assert.ok(dialog().querySelector(".launch-rows") === region, "the same region, patched in place");
   assert.deepEqual(within(dialog()).getAllByRole("row").slice(1).map((r) => r.querySelector("th")?.textContent), ["voice", "chat"], "the record's order");
   push(app, record({ startedAt: 2, rows: [] }));

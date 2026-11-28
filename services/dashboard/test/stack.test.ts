@@ -43,6 +43,8 @@ function service(o: { bus?: "connected" | "unreachable"; now?: () => number } = 
 }
 const restarter = { restart: async () => ({ ok: true }) };
 const tick = () => new Promise<void>((r) => setImmediate(r));
+/** Waits out a launch's, rebuild's or restart-all's end, which writes its last frame to the headless terminal on a timer. */
+const settled = () => new Promise<void>((r) => setTimeout(r, 20));
 
 // @spec DASH-STACK-001
 test("before any probe the snapshot says Docker is unavailable and nothing has run", () => {
@@ -127,7 +129,7 @@ test("a phase change of a running action triggers a probe; the launch readiness 
   svc.hooks.observe({ docker: { ok: true }, services: [{ service: "cortex", status: "running", health: "starting" }] });
   assert.deepEqual(svc.snapshot().services, [{ service: "cortex", status: "running", health: "starting" }]); // the wait's status is the current one
   f.finish({ ok: true });
-  await tick(); await tick();
+  await settled();
   f.calls.length = 0;
   await svc.probe(); // the wait is over: probing resumes
   assert.deepEqual(f.calls, ["status"]);
@@ -217,7 +219,7 @@ test("a finished action frees the slot, sets last with only the not-ready servic
   f.finish({ ok: false, detail: "not ready after 180s: voice (running, starting)", services: [
     { service: "cortex", status: "running" }, { service: "voice", status: "running", health: "starting" }, { service: "models", status: "exited", exitCode: 0 },
   ] });
-  await tick(); await tick();
+  await settled();
   assert.deepEqual(svc.snapshot().last, { kind: "launch", ok: false, detail: "not ready after 180s: voice (running, starting)", services: [{ service: "voice", status: "running", health: "starting" }], finishedAt: 99 });
   assert.equal(svc.snapshot().action, null);
   assert.ok(rec.lines.some((l) => l.level === "warn" && /launch/.test(String(l.msg))));
@@ -234,7 +236,7 @@ test("a controller that throws becomes a failed result, not a crash", async () =
   f.setStatus(up()); await svc.probe();
   f.ops.launch = async () => { throw new Error("spawn EACCES"); };
   svc.request("launch", restarter);
-  await tick(); await tick();
+  await settled();
   assert.equal(svc.snapshot().last!.ok, false);
   assert.match(svc.snapshot().last!.detail ?? "", /EACCES/);
   assert.ok(rec.lines.some((l) => l.level === "warn"));
@@ -341,7 +343,7 @@ test("an authorized stack POST answers 202 {ok, action} at once, ignores any bod
   assert.deepEqual(t.f.calls.filter((c) => c !== "status"), ["launch"]);
   assert.equal(t.svc.snapshot().action!.kind, "launch");
   for (const [route, kind] of [["stop", "stop"], ["restart", "restart"], ["consolidate", "consolidate"]] as const) {
-    t.f.finish({ ok: true }); await tick(); await tick();
+    t.f.finish({ ok: true }); await settled();
     const x = await t.send(`/stack/${route}`, { token: TOKEN });
     assert.equal(x.status, 202, route);
     assert.deepEqual(await x.json(), { ok: true, action: kind });
@@ -359,7 +361,7 @@ test("a second stack POST is 409 busy: launch; a lifecycle POST is 409 too, and 
   assert.equal(life.status, 409);
   assert.deepEqual(await life.json(), { ok: false, detail: "busy: launch held by dashboard (pid 4242)" });
   assert.deepEqual(t.lifecycle, []);
-  t.f.finish({ ok: true }); await tick(); await tick();
+  t.f.finish({ ok: true }); await settled();
 
   const open = t.holdLifecycle();
   const pending = t.send("/services/cortex/restart", { token: TOKEN });

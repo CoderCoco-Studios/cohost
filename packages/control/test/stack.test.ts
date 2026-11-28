@@ -35,7 +35,11 @@ function harness(o: { psAnswers?: Array<string | Error>; upFail?: string; stopFa
       if (v instanceof Error) throw v;
       return { stdout: v, stderr: "" };
     }
-    if (args.includes("up") && o.upFail) throw Object.assign(new Error("exit 1"), { stderr: ` ${o.upFail} \n` });
+    if (args.includes("up") && o.upFail) {
+      // Compose prints its failure as text when it is not a build error (a pull, a daemon refusal).
+      opts.onOutput?.(`${o.upFail} \n`, "stderr");
+      throw Object.assign(new Error("exit 1"), { stderr: ` ${o.upFail} \n` });
+    }
     if (args.includes("stop") && !args.includes("rm") && o.stopFail) throw Object.assign(new Error("exit 1"), { stderr: o.stopFail });
     if (args.includes("rm") && o.rmFail) throw Object.assign(new Error("exit 1"), { stderr: `${o.rmFail}\n`, stdout: "" });
     return { stdout: "", stderr: "" };
@@ -89,15 +93,15 @@ test("status: a failing command, a timeout or unparsable output is docker unavai
 });
 
 // @spec CTRL-STACK-002, CTRL-STACK-032
-test("launch: reports compose-build, runs --progress plain up -d --build --remove-orphans in start scope with a 30 minute timeout, then waits", async () => {
+test("launch: reports compose-build, runs --progress json up -d --build --remove-orphans in start scope with a 30 minute timeout, then waits", async () => {
   const h = harness({ psAnswers: [ps(ready)] });
   assert.equal((await h.stack.launch()).ok, true);
-  assert.deepEqual(h.calls[1], { file: "docker", args: [...BASE, "--progress", "plain", "up", "-d", "--build", "--remove-orphans"], env: { BASE: "1", COHOST_ISOLATION: "", KOKORO_IMAGE: "", SPEACHES_IMAGE: "" }, cwd: h.cwd, timeoutMs: 30 * 60_000 });
+  assert.deepEqual(h.calls[1], { file: "docker", args: [...BASE, "--progress", "json", "up", "-d", "--build", "--remove-orphans"], env: { BASE: "1", COHOST_ISOLATION: "", KOKORO_IMAGE: "", SPEACHES_IMAGE: "" }, cwd: h.cwd, timeoutMs: 30 * 60_000 });
   assert.deepEqual(h.phases, [["launch", "compose-build"], ["launch", "waiting"]]);
 });
 
 // @spec CTRL-STACK-002
-test("launch: a failing up resolves ok:false with trimmed stderr cut to 500 and never polls", async () => {
+test("launch: a failing up resolves ok:false with its last text line, cut to 500, and never polls", async () => {
   const h = harness({ upFail: "pull access denied" });
   assert.deepEqual(await h.stack.launch(), { ok: false, detail: "pull access denied" });
   assert.deepEqual(h.calls.map((c) => c.args.includes("up") ? "up" : c.args.includes("ps") ? "ps" : "?"), ["ps", "up"], "the probe before up, no poll after it");
@@ -313,7 +317,7 @@ test("launch: an engine server the settings derive on starts through its profile
     const stack = new StackController({ observeRead: noGpu, provision, exec, cwd: dir, env, onPath: (n) => n === "docker", now: () => 0, sleep: async () => {} });
     assert.equal((await stack.launch()).ok, true);
     const up = calls.find((c) => c.args.includes("up"))!;
-    assert.deepEqual([up.file, ...up.args], ["docker", ...BASE, "--profile", "ears", "--profile", "pocket", "--profile", "nemotron", "--progress", "plain", "up", "-d", "--build", "--remove-orphans"], `COMPOSE_PROFILES=${ambient}`);
+    assert.deepEqual([up.file, ...up.args], ["docker", ...BASE, "--profile", "ears", "--profile", "pocket", "--profile", "nemotron", "--progress", "json", "up", "-d", "--build", "--remove-orphans"], `COMPOSE_PROFILES=${ambient}`);
     assert.equal(up.env.COMPOSE_PROFILES, undefined);
   }
   rmSync(dir, { recursive: true, force: true });

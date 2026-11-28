@@ -59,3 +59,13 @@
 .launch-pre { font-family: var(--mono); margin: 0; max-height: 320px; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .launch-log > summary { cursor: pointer; }
 .launch-log .launch-pre { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+/* The build log's controls, each with its outcome beside it (DASH-UI-073 to 076). */
+.launch-log-controls { margin-top: 6px; flex-wrap: wrap; align-items: center; gap: 6px; }
+.launch-log-outcome:empty { display: none; }
+/*
+ * The terminal keeps its 120 by 20 geometry (no fit to the pane): when the pane is narrower it scrolls sideways (DASH-UI-057).
+ * Its colours are the theme the page gives xterm from the --term-* tokens (DASH-THEME-008).
+ */
+.launch-term { margin-top: 6px; padding: 6px; overflow-x: auto; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--term-bg); }
+.launch-term[hidden] { display: none; }
+.launch-term-host { display: inline-block; }

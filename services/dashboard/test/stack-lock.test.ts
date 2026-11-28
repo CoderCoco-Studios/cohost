@@ -10,7 +10,7 @@ const restarter = { restart: async () => ({ ok: true }) };
 const tick = () => new Promise<void>((r) => setImmediate(r));
 
 /** A service whose lock records acquire/release and can be made to refuse; a long action is finished by the test. */
-function harness(o: { holder?: string; status?: StackStatus } = {}) {
+function harness(o: { holder?: string; status?: StackStatus; restartAll?: StackOps["restartAll"] } = {}) {
   const log: string[] = [];
   let refuse = o.holder;
   let finish: (r: StackResult) => void = () => {};
@@ -19,7 +19,7 @@ function harness(o: { holder?: string; status?: StackStatus } = {}) {
     launch: async () => new Promise<StackResult>((r) => { finish = r; }),
     rebuild: async () => ({ ok: true }),
     stopAll: async () => { throw new Error("boom"); },
-    restartAll: async () => ({ ok: true }),
+    restartAll: o.restartAll ?? (async () => ({ ok: true })),
     consolidate: async () => ({ ok: true }),
   };
   const lock = {
@@ -29,9 +29,10 @@ function harness(o: { holder?: string; status?: StackStatus } = {}) {
       return { ok: true, release: () => { log.push(`released ${action}`); } };
     },
   };
-  const svc = new StackService({ log: recordingLog().log, bus: () => "connected", lock });
+  const rec = recordingLog();
+  const svc = new StackService({ log: rec.log, bus: () => "connected", lock });
   svc.attach(ops);
-  return { svc, log, finish: (r: StackResult) => finish(r), clear: () => { refuse = undefined; } };
+  return { svc, log, rec, finish: (r: StackResult) => finish(r), clear: () => { refuse = undefined; } };
 }
 
 // @spec DASH-STACK-009
@@ -53,6 +54,19 @@ test("the lock is released when the action throws", async () => {
   await tick(); await tick();
   assert.deepEqual(h.log, ["acquired stop", "released stop"]);
   assert.equal(h.svc.snapshot().last?.ok, false);
+});
+
+// @spec DASH-STACK-006, DASH-STACK-009
+test("when ending the action's record throws, the error is logged and the slot and the lock are still released", async () => {
+  // A restart-all result whose `restarts` is not a list makes the record's end throw.
+  const h = harness({ restartAll: async () => ({ ok: true, restarts: 5 as never }) });
+  await h.svc.probe();
+  assert.equal(h.svc.request("restart", restarter).ok, true);
+  await tick(); await tick();
+  assert.deepEqual(h.log, ["acquired restart", "released restart"]);
+  assert.equal(h.svc.busyKind(), undefined, "the slot is free");
+  assert.equal(h.svc.snapshot().action, null);
+  assert.ok(h.rec.lines.some((l) => l.level === "error"), "the failure is logged");
 });
 
 // @spec DASH-STACK-009

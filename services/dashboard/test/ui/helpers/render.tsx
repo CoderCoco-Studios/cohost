@@ -7,11 +7,11 @@ import { cleanup, render as rtlRender, screen, within, fireEvent, waitFor, act, 
 import userEvent from "@testing-library/user-event";
 import { AppProviders } from "../../../ui/src/app/providers";
 import { createRuntime, type Runtime, type RuntimeDeps } from "../../../ui/src/state/runtime";
-import { FakeClock, FakeFetch, FakeSocket, FakeStorage } from "./fakes";
+import { FakeClock, FakeFetch, FakeSocket, FakeStorage, FakeTerminal } from "./fakes";
 
 afterEach(() => { cleanup(); });
 
-export { screen, within, fireEvent, waitFor, act, userEvent };
+export { screen, within, fireEvent, waitFor, act, userEvent, FakeTerminal };
 
 export function render(ui: ReactElement): RenderResult { return rtlRender(ui); }
 
@@ -26,18 +26,20 @@ export interface TestApp {
 }
 
 /**
- * A runtime wired to fakes: a route-table `fetch`, a controllable `/ws` socket, in-memory storage and a manual clock.
+ * A runtime wired to fakes: a route-table `fetch`, a controllable `/ws` socket, in-memory storage, a manual clock and a
+ * recording build log terminal (`FakeTerminal.instances`).
  * `fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false } })` answers a route; an unanswered one is a 404.
  */
 export function makeApp(over: Partial<RuntimeDeps> = {}): TestApp {
   FakeSocket.reset();
+  FakeTerminal.reset();
   const fetch = new FakeFetch();
   const clock = new FakeClock();
   const local = new FakeStorage(), session = new FakeStorage();
   const rt = createRuntime({
     fetch: fetch.fetch, local, session, events: new EventTarget(), themeRoot: document.createElement("html"),
     createSocket: (u) => new FakeSocket(u) as unknown as WebSocket, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, now: () => clock.now,
-    wsUrl: "ws://localhost:3000/ws", ...over,
+    wsUrl: "ws://localhost:3000/ws", createTerminal: FakeTerminal.create, ...over,
   });
   return { rt, fetch, clock, socket: () => FakeSocket.last(), local, session };
 }

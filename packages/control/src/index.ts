@@ -5,6 +5,7 @@ export * from "./docker.js";
 export * from "./compose.js";
 export * from "./stack.js";
 export * from "./build-progress.js";
+export * from "./build-terminal.js";
 export * from "./lock.js";
 export * from "./controller.js";
 export * from "./config.js";

@@ -29,7 +29,7 @@ const skip = process.env.COHOST_LIVE_STACK !== "1" ? "set COHOST_LIVE_STACK=1 to
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function api(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
-  const r = await fetch(BASE + path, { method, headers: { authorization: `Bearer ${TOKEN}`, ...headers }, ...(body === undefined ? {} : { body: body instanceof Uint8Array ? body : JSON.stringify(body) }) });
+  const r = await fetch(BASE + path, { method, headers: { authorization: `Bearer ${TOKEN}`, ...headers }, ...(body === undefined ? {} : { body: body instanceof Uint8Array ? new Uint8Array(body) : JSON.stringify(body) }) });
   const text = await r.text();
   let json: unknown; try { json = JSON.parse(text); } catch { json = text; }
   return { status: r.status, json: json as any };

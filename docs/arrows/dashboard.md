@@ -6,7 +6,9 @@ The operator's web UI and HTTP/WebSocket API: the React UI (live feed, controls,
 
 **#372 settings-store design (docs only, not built):** 465 specs: 395 `[x]`, 70 `[ ]`, 0 `[D]`; the token check against the store's verifier, the store's session key, personality and secret writes to the store, recovery for three causes ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
 
-**MAPPED.** 500 specs: 476 implemented, 24 gaps, 0 deferred. Launch, rebuild and restart-all progress shows in a launch progress dialog over every operator screen, driven by the `stack-progress` record and not dismissible while the action runs (DASH-UI-055 to 057, DASH-UI-060 to 064, DASH-A11Y-005), with mute, tool confirmations and the connection state kept in reach inside it (DASH-UI-069, -070), the result beside the stack buttons follows the outcome (DASH-UI-068), and the containers without a heartbeat are Infrastructure rows of the Services table with the one-shot `models` read as completed (DASH-STACK-001, DASH-FEED-008, DASH-UI-058, DASH-UI-065 to 067). The Services screen shows one Docker restart count per row in a fixed-width table (DASH-UI-059). The dashboard runs over the settings store (#372): its entry opens the store, registers its `logging` section and refuses a `CONTROL_TOKEN` in its environment and a store with no token verifier (DASH-CTRL-002); the one gate checks a bearer against the store's verifier and a session cookie against the store's session key (DASH-CTRL-011, DASH-UNL-005); the settings, personality and secret routes read and write the store (MOD-CFG-*, DASH-HTTP-005, -006, DASH-SECRET-*); config recovery mode covers a damaged store, a newer store, a missing key and stored settings that fail the schema, with backups, an import, the recovery key and the discard of credentials (DASH-RCV-001 to -029; the raw editor, the placeholder fallback and the secret-path rows are retired); a banner asks the owner to confirm a new recovery key (DASH-RCV-029). Eleven gaps are the renderer page specs that need a browser or GPU (DASH-AVP-006 to -008, -016 to -019, -025, -031, -034, -037). Thirteen are #393 (no .env, docs only, not built): the `--host`, `--advanced` and `--open` arguments in place of environment variables (DASH-CTRL-002, -003, -007, -008, -012, DASH-ACC-010, DASH-UNL-007, DASH-DOCS-016), the `derived` field of the stack snapshot and the Off rows (DASH-STACK-018, DASH-FEED-008, DASH-UI-071), the `removing` launch phase (DASH-UI-020) and the `stack` page line (DASH-SET-035).
+**Build log terminal (built):** 520 specs: 496 `[x]`, 24 `[ ]`, 0 `[D]`. The launch progress record keeps a headless terminal fed by the control plane's `BuildTerminal` (DASH-STACK-019) and a 2 MiB plain-text log (DASH-STACK-020) served at `GET /stack/log` (DASH-STACK-021, -022); `/ws` carries it as `stack-log` snapshots and 100 ms deltas (DASH-FEED-014 to -018), `stack-progress` loses its lines and gains `logLines` (DASH-FEED-013); the dialog's Build log is an xterm.js terminal with Copy, Download .log and Text view (DASH-UI-057, DASH-UI-072 to 077), with a plain line for the readiness wait and a fixed end order (DASH-STACK-023, -024) in the terminal tokens of both themes (DASH-THEME-001, -007 to -009). Revised in place: DASH-STACK-011 to 014, -017.
+
+**MAPPED.** 520 specs: 496 implemented, 24 gaps, 0 deferred. Launch, rebuild and restart-all progress shows in a launch progress dialog over every operator screen, driven by the `stack-progress` record and not dismissible while the action runs (DASH-UI-055 to 057, DASH-UI-060 to 064, DASH-A11Y-005), with mute, tool confirmations and the connection state kept in reach inside it (DASH-UI-069, -070), the result beside the stack buttons follows the outcome (DASH-UI-068), and the containers without a heartbeat are Infrastructure rows of the Services table with the one-shot `models` read as completed (DASH-STACK-001, DASH-FEED-008, DASH-UI-058, DASH-UI-065 to 067). The Services screen shows one Docker restart count per row in a fixed-width table (DASH-UI-059). The dashboard runs over the settings store (#372): its entry opens the store, registers its `logging` section and refuses a `CONTROL_TOKEN` in its environment and a store with no token verifier (DASH-CTRL-002); the one gate checks a bearer against the store's verifier and a session cookie against the store's session key (DASH-CTRL-011, DASH-UNL-005); the settings, personality and secret routes read and write the store (MOD-CFG-*, DASH-HTTP-005, -006, DASH-SECRET-*); config recovery mode covers a damaged store, a newer store, a missing key and stored settings that fail the schema, with backups, an import, the recovery key and the discard of credentials (DASH-RCV-001 to -029; the raw editor, the placeholder fallback and the secret-path rows are retired); a banner asks the owner to confirm a new recovery key (DASH-RCV-029). Eleven gaps are the renderer page specs that need a browser or GPU (DASH-AVP-006 to -008, -016 to -019, -025, -031, -034, -037). Thirteen are #393 (no .env, docs only, not built): the `--host`, `--advanced` and `--open` arguments in place of environment variables (DASH-CTRL-002, -003, -007, -008, -012, DASH-ACC-010, DASH-UNL-007, DASH-DOCS-016), the `derived` field of the stack snapshot and the Off rows (DASH-STACK-018, DASH-FEED-008, DASH-UI-071), the `removing` launch phase (DASH-UI-020) and the `stack` page line (DASH-SET-035).
 
 **Egress marks.** `GET /egress` answers the engine and chat-model destinations of the saved config (DASH-EGR-001 to 004), the Services screen marks the rows that leave the LAN and the Settings screen repeats the note beside the engine keys (DASH-UI-037, DASH-SET-034); `GET /options/voices` is a Kokoro list only (DASH-OPT-001, DASH-OPT-005).
 
@@ -26,7 +28,7 @@ Orientation:
 - docs/intent/dashboard/decisions/dashboard-revamp.md
 
 ### EARS
-- docs/intent/dashboard/dashboard-specs.md (489 specs, prefix `DASH`: 478 `[x]`, 11 `[ ]`, 0 `[D]`; DASH-CTRL-009, -010, DASH-HOST-007, DASH-UI-029, DASH-SECRET-004 and DASH-ACC-009 are retired (#370); DASH-DOCS-009, -014, DASH-BUILD-001, -005 and DASH-AVP-001 name the mise tasks of deployment #344; DASH-CTRL-006 is retired, and DASH-INJ-007 and DASH-UI-016 are retired placeholders, no number is reused)
+- docs/intent/dashboard/dashboard-specs.md (520 specs, prefix `DASH`: 496 `[x]`, 24 `[ ]`, 0 `[D]`; DASH-CTRL-009, -010, DASH-HOST-007, DASH-UI-029, DASH-SECRET-004 and DASH-ACC-009 are retired (#370); DASH-DOCS-009, -014, DASH-BUILD-001, -005 and DASH-AVP-001 name the mise tasks of deployment #344; DASH-CTRL-006 is retired, and DASH-INJ-007 and DASH-UI-016 are retired placeholders, no number is reused)
 
 ### Tests
 `@spec DASH-` annotations are in:
@@ -51,7 +53,7 @@ Orientation:
 2. `host.ts` — the full-surface and LAN listeners, the LAN allow-list, the Host and Origin checks, port resolution.
 3. `routes.ts` — `createDashboardHandler`: all HTTP routes, the bearer gate, the audio proxy, lifecycle body parsing and refusal mapping; `body.ts` is the shared body reader.
 4. `feed.ts` — `createFeed`: shared `bus.tail`, 60-event backfill per client, health stream seeding and tailing, `services` and `stack` pushes, the 1 s staleness tick, bus reachability.
-5. `stack.ts` — `StackService`: the stack probe, the one action slot, the last result, and the launch progress record (rows, the 200-line output ring, the failure) pushed as `stack-progress` (DASH-STACK-011 to 017, DASH-FEED-013).
+5. `stack.ts` — `StackService`: the stack probe, the one action slot, the last result, and the launch progress record (rows, the build terminal with its headless `@xterm/headless` replica, the plain-text log, the failure) pushed as `stack-progress` and `stack-log` (DASH-STACK-011 to 017, -019 to 024, DASH-FEED-013 to 018).
 6. `control.ts` — `setupControl` (code state, pending #393: it still reads `CONTROL_*` and `DASHBOARD_HOST`, which the specs replace with the `--advanced` and `--host` flags, DASH-CTRL-012): builds `ServiceController` (from `@cohost/control`) with a `service.lifecycle` audit publisher.
 7. `inject.ts` + `uploads.ts` — `/inject/*`; the upload size caps and TTL, with the bytes written to Redis through `Bus.putUpload`.
 8. `routing.ts`, `settings.ts`, `viewers.ts` — `POST /mouth/routing`, the settings editor routes, the `/viewers` routes.
@@ -69,40 +71,40 @@ Orientation:
 |----------|----------|-------------|----------|------|
 | HTTP routes | DASH-HTTP-001 to DASH-HTTP-017 | 17 | 0 | 0 |
 | Audio proxy and sink | DASH-SINK-001 to DASH-SINK-007 | 7 | 0 | 0 |
-| WebSocket feed | DASH-FEED-001 to DASH-FEED-013 | 13 | 0 | 0 |
-| Control gating | DASH-CTRL-001 to DASH-CTRL-011 (006 retired) | 10 | 0 | 0 |
+| WebSocket feed | DASH-FEED-001 to DASH-FEED-018 | 17 | 0 | 1 |
+| Control gating | DASH-CTRL-001 to DASH-CTRL-012 (006 retired) | 6 | 0 | 5 |
 | Service lifecycle | DASH-SVC-001 to DASH-SVC-004 | 4 | 0 | 0 |
 | Mouth routing | DASH-ROUTE-001 to DASH-ROUTE-003 | 3 | 0 | 0 |
 | Test-input injection | DASH-INJ-001 to DASH-INJ-012 | 12 | 0 | 0 |
 | Upload store (Redis) | DASH-UPL-001 to DASH-UPL-003 | 3 | 0 | 0 |
-| Web page | DASH-UI-001 to DASH-UI-037 (016 retired) | 37 | 0 | 0 |
+| Web page | DASH-UI-001 to DASH-UI-037 (016 retired) | 36 | 0 | 1 |
 | Streamed lines on the page | DASH-UI-038 to DASH-UI-054 | 17 | 0 | 0 |
-| Launch progress dialog and Infrastructure rows | DASH-UI-055 to DASH-UI-070 | 16 | 0 | 0 |
+| Launch progress dialog and Infrastructure rows | DASH-UI-055 to DASH-UI-077 | 22 | 0 | 1 |
 | Host process and listeners | DASH-HOST-001 to DASH-HOST-010 | 10 | 0 | 0 |
-| Stack control and launch progress record | DASH-STACK-001 to DASH-STACK-017 | 17 | 0 | 0 |
-| Docs site | DASH-DOCS-001 to DASH-DOCS-016 | 16 | 0 | 0 |
+| Stack control and launch progress record | DASH-STACK-001 to DASH-STACK-024 | 23 | 0 | 1 |
+| Docs site | DASH-DOCS-001 to DASH-DOCS-016 | 15 | 0 | 1 |
 | Viewers page | DASH-VIEWERS-001 to DASH-VIEWERS-023 | 23 | 0 | 0 |
 | Build and serving | DASH-BUILD-001 to DASH-BUILD-011 | 11 | 0 | 0 |
 | Secret write | DASH-SECRET-001 to DASH-SECRET-015 | 15 | 0 | 0 |
 | Pick lists | DASH-OPT-001 to DASH-OPT-005 | 5 | 0 | 0 |
 | Egress marks | DASH-EGR-001 to DASH-EGR-004 | 4 | 0 | 0 |
-| Access dialog | DASH-ACC-001 to DASH-ACC-012 | 12 | 0 | 0 |
-| Unlock link | DASH-UNL-001 to DASH-UNL-015 | 15 | 0 | 0 |
+| Access dialog | DASH-ACC-001 to DASH-ACC-012 | 11 | 0 | 1 |
+| Unlock link | DASH-UNL-001 to DASH-UNL-015 | 14 | 0 | 1 |
 | Navigation and shortcuts | DASH-NAV-001 to DASH-NAV-004 | 4 | 0 | 0 |
-| Theme | DASH-THEME-001 to DASH-THEME-006 | 6 | 0 | 0 |
+| Theme | DASH-THEME-001 to DASH-THEME-009 | 9 | 0 | 0 |
 | Accessibility and layout | DASH-A11Y-001 to DASH-A11Y-008 | 8 | 0 | 0 |
-| Settings screen | DASH-SET-001 to DASH-SET-034 | 34 | 0 | 0 |
+| Settings screen | DASH-SET-001 to DASH-SET-035 | 34 | 0 | 1 |
 | Health | DASH-HEALTH-001 | 1 | 0 | 0 |
 | Tools settings and confirmation | DASH-TOOL-001 to DASH-TOOL-026 | 26 | 0 | 0 |
 | Avatar renderer: applied view and relay | DASH-AVR-001 to DASH-AVR-035 (022, 025 absent) | 33 | 0 | 0 |
 | Avatar renderer: model files | DASH-MDL-001 to DASH-MDL-037 | 37 | 0 | 0 |
 | Avatar renderer: the page | DASH-AVP-001 to DASH-AVP-040 | 29 | 0 | 11 |
 | Avatar renderer: settings and visibility | DASH-AVS-001 to DASH-AVS-011 | 11 | 0 | 0 |
-| Config recovery mode | DASH-RCV-001 to DASH-RCV-023 | 23 | 0 | 0 |
+| Config recovery mode | DASH-RCV-001 to DASH-RCV-029 | 29 | 0 | 0 |
 
 
 
-**Summary:** 459 specs: 413 implemented, 46 gaps (35 one-lock specs of #370 awaiting the implementation PR, and 11 renderer checks that need a browser or GPU), 0 deferred. The secret route writes `secrets/secrets.yaml` and offers restarts by the manifest `secrets` lists (DASH-SECRET-001, -002, -008, -009, -012, -013; #318; `services/dashboard/src/secrets.ts`). The avatar model store, its routes and the applied view (DASH-MDL-001 to 037, the applied lines DASH-AVR-023, 024, 026 to 029, and DASH-HTTP-015) are implemented in `services/dashboard/src/models.ts`, `model-routes.ts` and `applied.ts`. The avatar relay (`services/dashboard/src/avatar-relay.ts`: DASH-AVR-001 to 021 and 030 to 035, `GET /avatar/renderer`, `GET`/`HEAD /avatar`, and the relay's listener and shutdown steps of DASH-HOST-002, DASH-CTRL-005, DASH-HTTP-010 and -016) is implemented and tested by `services/dashboard/test/relay-*.test.ts`. The renderer page (DASH-AVP-003 to 040) is built under #218 in `services/dashboard/ui/src/avatar/`, and its browser and GPU checks are the owner's manual list. The settings and Live-screen status (DASH-AVS-001 to 011, #219) are implemented in `services/dashboard/ui/src/screens/settings/` (`AvatarRenderer.tsx`, `AvatarModels.tsx`, `AvatarPreview.tsx`, `RendererStatus.tsx`) and `screens/live/AvatarCard.tsx`, tested by `test/ui/settings-avatar.test.tsx` and `live-avatar.test.tsx`; the Settings and Live specs DASH-SET-002, DASH-SET-018 and DASH-UI-054 are implemented under the same issue. The streamed-line page specs (DASH-UI-038 to DASH-UI-054) are implemented. The clause specs of the streamed-speech design (CLAUSE, STREAM, REL and the per-segment streamed-line sections) are gaps. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 520 specs: 496 implemented, 24 gaps (13 of #393, docs only, not built, and 11 renderer checks that need a browser or GPU), 0 deferred. The secret route writes `secrets/secrets.yaml` and offers restarts by the manifest `secrets` lists (DASH-SECRET-001, -002, -008, -009, -012, -013; #318; `services/dashboard/src/secrets.ts`). The avatar model store, its routes and the applied view (DASH-MDL-001 to 037, the applied lines DASH-AVR-023, 024, 026 to 029, and DASH-HTTP-015) are implemented in `services/dashboard/src/models.ts`, `model-routes.ts` and `applied.ts`. The avatar relay (`services/dashboard/src/avatar-relay.ts`: DASH-AVR-001 to 021 and 030 to 035, `GET /avatar/renderer`, `GET`/`HEAD /avatar`, and the relay's listener and shutdown steps of DASH-HOST-002, DASH-CTRL-005, DASH-HTTP-010 and -016) is implemented and tested by `services/dashboard/test/relay-*.test.ts`. The renderer page (DASH-AVP-003 to 040) is built under #218 in `services/dashboard/ui/src/avatar/`, and its browser and GPU checks are the owner's manual list. The settings and Live-screen status (DASH-AVS-001 to 011, #219) are implemented in `services/dashboard/ui/src/screens/settings/` (`AvatarRenderer.tsx`, `AvatarModels.tsx`, `AvatarPreview.tsx`, `RendererStatus.tsx`) and `screens/live/AvatarCard.tsx`, tested by `test/ui/settings-avatar.test.tsx` and `live-avatar.test.tsx`; the Settings and Live specs DASH-SET-002, DASH-SET-018 and DASH-UI-054 are implemented under the same issue. The streamed-line page specs (DASH-UI-038 to DASH-UI-054) are implemented. The clause specs of the streamed-speech design (CLAUSE, STREAM, REL and the per-segment streamed-line sections) are gaps. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Coverage notes
 

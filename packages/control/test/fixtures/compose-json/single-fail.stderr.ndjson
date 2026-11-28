@@ -1,0 +1,2 @@
+{"id":"Image cohostfx-bad","status":"Working","text":"Building"}
+{"error":true,"message":"Dockerfile.bad:2\n\n--------------------\n\n   1 |     FROM busybox:latest\n\n   2 | \u003e\u003e\u003e RUN echo about to fail \u0026\u0026 exit 3\n\n   3 |     \n\n--------------------\n\nfailed to solve: process \"/bin/sh -c echo about to fail \u0026\u0026 exit 3\" did not complete successfully: exit code: 3\n"}

@@ -8,6 +8,7 @@ import "./helpers/dom";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { act, screen, userEvent, within } from "./helpers/render";
+import { plainLine } from "../../ui/src/screens/body/feedScope";
 import { before, boot, inLab, feed, figure, frame, go, rows, services, settle, strip } from "./body-fixture";
 
 const ORGAN_NAMES = ["Eyes", "Ears", "Mouth", "Spine", "Nerves", "Brain"];
@@ -196,16 +197,17 @@ test("neither Freeze nor Slow-mo holds up the feed", async () => {
   assert.match(rows().at(-1)?.textContent ?? "", /still here/);
 });
 
-// @spec DASH-BODY-019, DASH-BODY-020, DASH-BODY-021
-test("the overview's feed shows every rendered type; a lab's feed only its part's rows, with its lab-only types", () => {
+// @spec DASH-BODY-019, DASH-BODY-020, DASH-BODY-021, DASH-BODY-045
+test("the overview's feed shows every rendered type; a lab's feed only its part's rows, with its lab-only types kept while the overview was open", () => {
   const { app } = boot();
   frame(app, "chat.message", { user: "ada", text: "hello" });
   frame(app, "vision.summary", { text: "a red car" });
   frame(app, "speech.partial", { text: "a gue" });
   assert.equal(rows().length, 2, "the overview leaves speech.partial out");
   go("#body/ears");
+  assert.deepEqual(rows().map((r) => /a gue|hello|red car/.exec(r.textContent ?? "")?.[0]), ["a gue"], "the partial received on the overview is kept");
   frame(app, "speech.partial", { text: "a guess" });
-  assert.deepEqual(rows().map((r) => /a guess|hello|red car/.exec(r.textContent ?? "")?.[0]), ["a guess"]);
+  assert.deepEqual(rows().map((r) => /a guess|a gue|hello|red car/.exec(r.textContent ?? "")?.[0]), ["a gue", "a guess"]);
   go("#body/eyes");
   assert.deepEqual(rows().map((r) => /hello|red car/.exec(r.textContent ?? "")?.[0]), ["red car"]);
 });
@@ -217,8 +219,9 @@ test("the Spine lab's feed is unscoped and each row says in plain words what the
   frame(app, "chat.message", { user: "ada", text: "hello" });
   frame(app, "voice.utterance", { id: "l", seq: 0, durationMs: 1800 });
   assert.equal(rows().length, 2);
-  const texts = rows().map((r) => r.textContent ?? "");
-  assert.ok(texts[0]!.length > "ada: hello".length + 6, "the chat row carries a plain-language line");
+  assert.ok(rows()[0]!.textContent!.includes(plainLine({ type: "chat.message", data: { user: "ada", text: "hello" } })), "the chat row carries its plain-language line");
+  assert.ok(rows()[1]!.textContent!.includes(plainLine({ type: "voice.utterance", data: { id: "l", seq: 0, durationMs: 1800 } })), "the utterance row carries its plain-language line");
+  assert.match(rows()[1]!.textContent!, /length, not a delay/);
 });
 
 // @spec DASH-FLOW-020, DASH-LAB-051

@@ -60,11 +60,14 @@ test("voice: voice.utterance stays in Mouth; playing, done and failed leave Mout
 });
 
 // @spec DASH-FLOW-005
-test("affect.state comes to Mood from the part its cause names; any other cause, or none, pulses Mood in place", () => {
-  assertRoute("affect.state", ["thinking", "mood"], "mood", { valence: 0.2, arousal: 0.3, mood: "happy", cause: "said: hello there" });
-  assertRoute("affect.state", ["eyes", "mood"], "mood", { valence: 0.2, arousal: 0.3, mood: "happy", cause: "screen changed" });
-  assertRoute("affect.state", ["nerves", "mood"], "mood", { valence: 0.2, arousal: 0.3, mood: "happy", cause: "sub: ada" });
-  for (const cause of [undefined, "", "drift", "said:no space", "screen changed again", "Sub: ada"]) {
+test("affect.state comes to Mood from the part its cause names, by prefix; any other cause, or none, pulses Mood in place", () => {
+  const affect = (cause: string) => ({ valence: 0.2, arousal: 0.3, mood: "happy", cause });
+  assertRoute("affect.state", ["thinking", "mood"], "mood", affect("said: hello there"));
+  assertRoute("affect.state", ["thinking", "mood"], "mood", affect("said:no space"));
+  assertRoute("affect.state", ["eyes", "mood"], "mood", affect("screen changed"));
+  assertRoute("affect.state", ["eyes", "mood"], "mood", affect("screen changed again"));
+  assertRoute("affect.state", ["nerves", "mood"], "mood", affect("sub: ada"));
+  for (const cause of [undefined, "", "drift", "Sub: ada", "Said: hi", " said: hi"]) {
     const p = pulse(flowRoute(ev("affect.state", { valence: 0, arousal: 0, mood: "neutral", ...(cause === undefined ? {} : { cause }) })), `cause ${String(cause)}`);
     assert.equal(p.part, "mood");
   }
@@ -144,13 +147,13 @@ test("a malformed event never throws: data that is missing or not an object is r
 });
 
 // @spec DASH-FLOW-009
-test("an arriving packet pulses its target; an Ears or Eyes event also flashes its source organ", () => {
-  assert.deepEqual(arrival(flowRoute(ev("speech.heard"))!), { pulse: "attention", flash: "ears" });
-  assert.deepEqual(arrival(flowRoute(ev("speech.partial"))!), { pulse: "attention", flash: "ears" });
-  assert.deepEqual(arrival(flowRoute(ev("vision.summary"))!), { pulse: "attention", flash: "eyes" });
-  assert.deepEqual(arrival(flowRoute(ev("chat.message"))!), { pulse: "attention" });
-  assert.deepEqual(arrival(flowRoute(ev("brain.say"))!), { pulse: "mouth" });
-  assert.deepEqual(arrival(flowRoute(ev("brain.status"))!), { pulse: "thinking" });
+test("an arriving packet pulses and flashes its target only; the part it left never flashes", () => {
+  assert.deepEqual(arrival(flowRoute(ev("speech.heard"))!), { pulse: "attention", flash: "attention" });
+  assert.deepEqual(arrival(flowRoute(ev("vision.summary"))!), { pulse: "attention", flash: "attention" });
+  assert.deepEqual(arrival(flowRoute(ev("chat.message"))!), { pulse: "attention", flash: "attention" });
+  assert.deepEqual(arrival(flowRoute(ev("brain.say"))!), { pulse: "mouth", flash: "mouth" });
+  assert.deepEqual(arrival(flowRoute(ev("affect.state", { cause: "screen changed" }))!), { pulse: "mood", flash: "mood" }, "from Eyes: Mood flashes, Eyes does not");
+  assert.deepEqual(arrival(flowRoute(ev("brain.status"))!), { pulse: "thinking", flash: "thinking" });
 });
 
 // @spec DASH-FLOW-011

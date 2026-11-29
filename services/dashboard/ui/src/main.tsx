@@ -7,6 +7,7 @@ import "./styles/base.css";
 import "./styles/components.css";
 import "./styles/services.css";
 import "./styles/live.css";
+import "./styles/body.css";
 import "./styles/access.css";
 import "./styles/viewers.css";
 import "./styles/settings.css";

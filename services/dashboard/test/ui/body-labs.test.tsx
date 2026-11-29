@@ -65,12 +65,13 @@ test("every lab ends with its Wiring list, each line saying Exists today or Need
 // --- Mouth (LAB-003, 010, 015, 017, 019, 020, 021, UI-023, UI-054, AVS-010) ------------------------------------------------------
 
 // @spec DASH-LAB-010
-test("the Mouth lab holds Pick a voice, Give it a line, Outputs and Avatar in that order, then Wiring", () => {
+test("the Mouth lab holds Pick a voice, Give it a line, Outputs and Avatar in that order, then Wiring; What happened is absent while it needs a backend", () => {
   boot("#body/mouth");
   inLab("Mouth");
   const names = regionNames().filter((n) => ["Pick a voice", "Give it a line", "What happened", "Outputs", "Avatar", "Wiring"].includes(n));
-  assert.deepEqual(names.filter((n) => n !== "What happened"), ["Pick a voice", "Give it a line", "Outputs", "Avatar", "Wiring"]);
-  if (names.includes("What happened")) assert.equal(names.indexOf("What happened"), 2, "What happened sits between Give it a line and Outputs");
+  assert.deepEqual(names, ["Pick a voice", "Give it a line", "Outputs", "Avatar", "Wiring"]);
+  const timeline = (WIRING.mouth ?? []).find((e) => /timeline/i.test(e.call));
+  assert.equal(timeline?.status, "Needs backend", "the say timeline is listed as Needs backend");
 });
 
 // @spec DASH-LAB-003
@@ -424,12 +425,13 @@ test("a line with timing stamps shows one bar per stage they measure; a line wit
   inLab("Thinking");
   frame(app, "brain.say", { id: "op", text: "operator line", emotion: "neutral", reason: "operator" });
   const did = section("What the brain did");
-  assert.equal(within(did).queryAllByRole("meter").length, 0, "no stamps, no bars");
+  const stageBars = () => within(did).queryAllByRole("listitem").map((li) => li.getAttribute("aria-label") ?? "").filter((l) => /^(recall and lookups|model|critic|tools)\b/i.test(l));
+  assert.equal(stageBars().length, 0, "no stamps, no bars");
   frame(app, "brain.say", { id: "L1", text: "a reply", emotion: "happy", reason: "chat", timing: { focusedAt: 1000, llmStartedAt: 1100, llmEndedAt: 1900, criticEndedAt: 2000 } });
-  const bars = within(did).queryAllByRole("meter").map((m) => m.getAttribute("aria-label") ?? m.textContent ?? "");
-  assert.ok(bars.some((b) => /model/i.test(b)), `a model bar: ${bars.join(" | ")}`);
-  assert.ok(bars.some((b) => /critic/i.test(b)), "a critic bar");
-  assert.ok(!bars.some((b) => /tool/i.test(b)), "no tools bar without tool stamps");
+  const bars = stageBars();
+  assert.deepEqual(bars, ["recall and lookups 100 ms", "model 800 ms", "critic 100 ms"], "one labelled bar per measured stage, in order; no tools bar without tool stamps");
+  frame(app, "brain.say", { id: "L2", text: "with a tool", emotion: "happy", reason: "chat", timing: { focusedAt: 0, llmStartedAt: 50, llmEndedAt: 650, toolStartedAt: 200, toolEndedAt: 500 } });
+  assert.ok(stageBars().includes("tools 300 ms"), `a tools bar: ${stageBars().join(" | ")}`);
 });
 
 // @spec DASH-LAB-091, DASH-LAB-002
@@ -542,6 +544,9 @@ test("a lab action that gets a 401 opens the Access dialog and reports beside it
   await settle();
   assert.ok(screen.getAllByRole("dialog").some((d) => /token|Access/i.test(d.textContent ?? "")), "the Access dialog opened");
   assert.equal(app.fetch.callsTo("POST /control").length, 1);
+  const outcome = within(section("Wipe context")).queryAllByRole("status").concat(within(section("Wipe context")).queryAllByRole("alert"))
+    .concat(screen.getAllByRole("dialog").flatMap((d) => within(d).queryAllByRole("alert")));
+  assert.ok(outcome.some((o) => /401|unauthori[sz]ed|token|locked/i.test(o.textContent ?? "")), "the failure is reported beside the action");
 });
 
 // @spec DASH-BODY-020

@@ -84,10 +84,12 @@ test("the Brain lab's feed is the union of its six lobes' feeds", () => {
 });
 
 // @spec DASH-BODY-023
-test("the Spine lab's feed is unscoped: every rendered type, each with a plain-language line", () => {
+test("the Spine lab's feed is unscoped: every rendered type and every lab-only type, each with a plain-language line", () => {
   assert.deepEqual(shown("spine", RENDERED), RENDERED);
+  const labOnly = Object.values(LAB_ONLY).flat();
+  assert.deepEqual(shown("spine", labOnly), labOnly);
   for (const cmd of ["mute", "say", "reload_personality", "forget_context"]) assert.equal(inScope("spine", control(cmd)), true, cmd);
-  for (const t of RENDERED) assert.ok(plainLine(ev(t)).trim().length > 0, `${t} has a plain-language line`);
+  for (const t of [...RENDERED, ...labOnly]) assert.ok(plainLine(ev(t)).trim().length > 0, `${t} has a plain-language line`);
   assert.notEqual(plainLine(ev("chat.message")), plainLine(ev("voice.utterance")), "the line says what the event is");
 });
 
@@ -100,21 +102,24 @@ test("every part's lab feed reads its part's types from the part map", () => {
 });
 
 // @spec DASH-BODY-024
-test("a voice.utterance row names the clause and gives the clip as a length, never as a delay", () => {
+test("a voice.utterance row names the clause from 1 and gives the clip as a length, never as a delay", () => {
   const text = rowText(ev("voice.utterance", { id: "l1", seq: 1, text: "hello", durationMs: 1800 }));
-  assert.match(text, /clause \d+ ready, 1\.8 s of audio/);
+  assert.equal(text, "clause 2 ready, 1.8 s of audio");
+  assert.equal(rowText(ev("voice.utterance", { id: "l1", seq: 0, text: "hello", durationMs: 1234.4 })), "clause 1 ready, 1.2 s of audio");
   assert.doesNotMatch(text, /ms|delay|after/);
 });
 
 // @spec DASH-BODY-025
 test("voice.playing names the clause and its sink; voice.done also says in words whether it was the last clause or interrupted", () => {
   const playing = rowText(ev("voice.playing", { id: "l1", seq: 0, sink: "discord" }));
-  assert.match(playing, /clause \d+/);
+  assert.match(playing, /\bclause 1\b/);
   assert.match(playing, /discord/);
   const plain = rowText(ev("voice.done", { id: "l1", seq: 0, sink: "discord" }));
   const last = rowText(ev("voice.done", { id: "l1", seq: 2, sink: "discord", final: true }));
   const cut = rowText(ev("voice.done", { id: "l1", seq: 1, sink: "dashboard", interrupted: true }));
-  for (const t of [plain, last, cut]) assert.match(t, /clause \d+/);
+  assert.match(plain, /\bclause 1\b/);
+  assert.match(last, /\bclause 3\b/);
+  assert.match(cut, /\bclause 2\b/);
   assert.match(plain, /discord/);
   assert.match(last, /last clause/i);
   assert.match(cut, /interrupted/i);
@@ -126,7 +131,7 @@ test("voice.playing names the clause and its sink; voice.done also says in words
 test("a voice.failed row names the sink, the clause and the reason, and the fallback line's text when one was said", () => {
   const bare = rowText(ev("voice.failed", { id: "l1", seq: 0, sink: "discord", reason: "connection lost" }));
   assert.match(bare, /discord/);
-  assert.match(bare, /clause \d+/);
+  assert.match(bare, /\bclause 1\b/);
   assert.match(bare, /connection lost/);
   const withFallback = rowText(ev("voice.failed", { id: "l1", seq: 0, sink: "discord", reason: "connection lost", fallback: { clip: "brb.wav", text: "Be right back" } }));
   assert.match(withFallback, /Be right back/);

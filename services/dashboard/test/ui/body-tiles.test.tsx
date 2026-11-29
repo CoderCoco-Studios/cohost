@@ -31,6 +31,21 @@ test("a part's status folds its units' heartbeats as the Services screen does: a
   assert.equal(partStatus("thinking", inputs({ services: allUp({ tools: "down" }) }))?.status, "bad");
 });
 
+// @spec DASH-BODY-005
+test("the fold is worst first: failed over degraded over off over unknown over ok", () => {
+  const off = (...units: string[]): StackSnapshot => ({ ...stack("connected"), derived: units.map((service) => ({ service, on: false, reason: "avatar.enabled is off" })) });
+  const mouth = (over: Record<string, HealthState>, st: StackSnapshot = stack("connected")) => partStatus("mouth", inputs({ services: allUp(over), stack: st }));
+  assert.equal(mouth({ voice: "unknown" })?.status, "stopped", "unknown beats ok");
+  assert.match(mouth({ voice: "unknown" })?.word ?? "", /unknown/i);
+  assert.equal(mouth({ voice: "unknown" }, off("avatar"))?.status, "stopped", "off beats unknown");
+  assert.match(mouth({ voice: "unknown" }, off("avatar"))?.word ?? "", /^off$/i);
+  assert.equal(mouth({ voice: "degraded" }, off("avatar"))?.status, "warn", "degraded beats off");
+  assert.equal(mouth({ voice: "stale" })?.status, "warn", "stale folds as degraded");
+  assert.equal(mouth({ voice: "degraded", mouth: "down" }, off("avatar"))?.status, "bad", "failed beats degraded");
+  assert.equal(mouth({ voice: "crash-looping" })?.status, "bad", "crash-looping folds as failed");
+  assert.equal(partStatus("eyes", inputs({ services: allUp().filter((s) => s.service !== "eyes") }))?.word.toLowerCase(), "unknown", "a unit with no row is unknown");
+});
+
 // @spec DASH-BODY-006
 test("the Spine's status is the latest stack message's bus reachability", () => {
   assert.equal(partStatus("spine", inputs({ stack: stack("connected") }))?.status, "ok");

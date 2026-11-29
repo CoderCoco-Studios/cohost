@@ -66,7 +66,8 @@ test("a finished packet leaves the queue", () => {
   const q = createPacketQueue();
   const a = chat(), b = chat();
   q.offer(a); q.offer(b);
-  q.finish(a.id);
+  assert.equal(q.packets().length, 2);
+  q.finish(q.packets()[0]!.seq);
   assert.deepEqual(q.packets().map((p) => p.eventId), [b.id]);
 });
 
@@ -116,4 +117,36 @@ test("reduced motion: each highlight is held at least 1 s, and while it is held 
   assert.deepEqual(h.current(1500), c, "c is held in turn");
   h.offer(a, 2500);
   assert.deepEqual(h.current(2500), a, "after c's hold, a new highlight shows at once");
+});
+
+// @spec DASH-FLOW-016, DASH-FLOW-014, DASH-FLOW-007
+test("a pulse in place is not a packet: never added, never held under Freeze, never counted toward the 40", () => {
+  const q = createPacketQueue();
+  const status = (): FeedEvent => ({ id: `s-${++n}`, type: "brain.status", ts: n, source: "cortex", data: { state: "idle" } });
+  const moodPulse = (): FeedEvent => ({ id: `m-${++n}`, type: "affect.state", ts: n, source: "affect", data: { valence: 0, arousal: 0, mood: "neutral" } });
+  q.offer(status()); q.offer(moodPulse());
+  assert.equal(q.packets().length, 0);
+  q.setFrozen(true);
+  q.offer(status()); q.offer(moodPulse());
+  assert.equal(q.packets().length, 0, "nothing waits under Freeze");
+  q.setFrozen(false);
+  const chats = Array.from({ length: 40 }, () => chat());
+  for (const e of chats) { q.offer(e); q.offer(status()); }
+  assert.deepEqual(q.packets().map((p) => p.eventId), chats.map((e) => e.id), "the 40 routes all stay: pulses took no room");
+});
+
+// @spec DASH-FLOW-012
+test("redrawing a row's event adds one new packet for it, a replayed event included", () => {
+  const q = createPacketQueue();
+  const live = chat();
+  q.offer(live);
+  q.redraw(live);
+  assert.deepEqual(q.packets().map((p) => p.eventId), [live.id, live.id]);
+  assert.notEqual(q.packets()[0]!.seq, q.packets()[1]!.seq);
+  const replayed = chat({ replay: true });
+  q.offer(replayed);
+  q.redraw(replayed);
+  assert.deepEqual(q.packets().map((p) => p.eventId), [live.id, live.id, replayed.id]);
+  q.redraw({ id: "p-1", type: "brain.status", ts: 1, source: "cortex", data: {} });
+  assert.equal(q.packets().length, 3, "a pulse is not redrawn as a packet");
 });

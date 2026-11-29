@@ -1,0 +1,142 @@
+// The figure's motion and layout: the flicker and glitch timelines, the glitch on live lines, the zoom, reduced motion and
+// the stylesheet's lab columns and text sizes (design: The Body page, In a lab, The figure, Flashing, Reduced motion).
+//
+// The hooks these tests read: the figure's root (`data-region="figure"`) carries `data-glitch` while the glitch plays; its
+// first `<svg>` is the drawing whose `viewBox` zooms; a packet is an element `[data-packet]` with `data-event-id`; in
+// `styles/body.css` the lab layout is `.body-lab`, the scanlines `.holo-scan`, the parallax layers `.holo-layer` and the
+// callouts `.holo-callout`.
+import "./helpers/dom";
+import { afterEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { act, userEvent, within } from "./helpers/render";
+import { boot, figure, go, rows } from "./body-fixture";
+import { BOOT_FLICKER, GLITCH, VIEW_BOXES } from "../../ui/src/screens/body/motion";
+
+const css = readFileSync(new URL("../../ui/src/styles/body.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const sleep = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+
+/** The body of the first `@media (query) { ... }` block, matching braces. */
+function media(text: string, query: string): string {
+  const at = text.indexOf(`@media ${query}`);
+  assert.ok(at >= 0, `no @media ${query}`);
+  let depth = 0, i = text.indexOf("{", at);
+  const start = i + 1;
+  for (; i < text.length; i++) { if (text[i] === "{") depth++; else if (text[i] === "}" && --depth === 0) break; }
+  return text.slice(start, i);
+}
+/** Declarations of every rule whose selector list has a selector containing `part`. */
+function rules(text: string, part: string): string {
+  return [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1]!.split(",").some((s) => s.includes(part))).map((m) => m[2]!).join(";");
+}
+const viewBox = () => figure().querySelector("svg")?.getAttribute("viewBox");
+
+const realMatchMedia = window.matchMedia;
+function reducedMotion(on: boolean): void {
+  window.matchMedia = ((query: string) => ({
+    matches: on && query.includes("prefers-reduced-motion: reduce"), media: query, onchange: null,
+    addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+}
+afterEach(() => { window.matchMedia = realMatchMedia; });
+
+/** The most flashes in any window of 1000 ms. */
+const worstSecond = (times: readonly number[]) => Math.max(0, ...times.map((t) => times.filter((u) => u >= t && u < t + 1000).length));
+
+// @spec DASH-BODY-016
+test("the boot flicker and the glitch each flash at most three times in any one second", () => {
+  assert.ok(BOOT_FLICKER.length > 0, "the boot flicker flashes");
+  assert.ok(GLITCH.length > 0, "the glitch flashes");
+  assert.ok(worstSecond(BOOT_FLICKER) <= 3, `boot flicker: ${worstSecond(BOOT_FLICKER)}`);
+  assert.ok(worstSecond(GLITCH) <= 3, `glitch: ${worstSecond(GLITCH)}`);
+  assert.ok(worstSecond([...BOOT_FLICKER, ...GLITCH].toSorted((a, b) => a - b)) <= 3, "a glitch during the boot flicker still flashes at most three times a second");
+});
+
+// @spec DASH-BODY-043
+test("a live brain.say or voice.failed plays the glitch; one of the connect replay plays none", () => {
+  reducedMotion(false);
+  const { app } = boot();
+  const send = (type: string, replay: boolean) => act(() => { app.socket().message({ id: `${type}-${replay}`, type, ts: 1, source: "t", data: { id: "l", seq: 0, text: "hi", sink: "discord", reason: "x" }, ...(replay ? { replay: true } : {}) }); });
+  send("brain.say", true);
+  send("voice.failed", true);
+  assert.equal(figure().hasAttribute("data-glitch"), false, "replayed events play no glitch");
+  send("brain.say", false);
+  assert.equal(figure().hasAttribute("data-glitch"), true, "a live brain.say glitches");
+});
+
+// @spec DASH-BODY-043
+test("a live voice.failed plays the glitch", () => {
+  reducedMotion(false);
+  const { app } = boot();
+  act(() => { app.socket().message({ id: "vf-1", type: "voice.failed", ts: 1, source: "t", data: { id: "l", seq: 0, sink: "discord", reason: "lost" } }); });
+  assert.equal(figure().hasAttribute("data-glitch"), true);
+});
+
+// @spec DASH-BODY-013
+test("opening a lab zooms the figure's viewBox to the part's box; a lobe's lab fills the pane with the brain", async () => {
+  reducedMotion(false);
+  boot();
+  assert.ok(VIEW_BOXES.overview && VIEW_BOXES.eyes && VIEW_BOXES.brain, "boxes are defined");
+  assert.equal(viewBox(), VIEW_BOXES.overview);
+  go("#body/eyes");
+  await sleep(1200);
+  assert.equal(viewBox(), VIEW_BOXES.eyes);
+  go("#body/brain/mood");
+  await sleep(1200);
+  assert.equal(viewBox(), VIEW_BOXES.brain);
+});
+
+// @spec DASH-BODY-017
+test("under reduced motion the zoom jumps to the part's box and a live line plays no glitch", () => {
+  reducedMotion(true);
+  const { app } = boot();
+  go("#body/eyes");
+  assert.equal(viewBox(), VIEW_BOXES.eyes, "no animation: the box is set at once");
+  act(() => { app.socket().message({ id: "bs-1", type: "brain.say", ts: 1, source: "t", data: { id: "l", text: "hi", emotion: "happy", reason: "x" } }); });
+  assert.equal(figure().hasAttribute("data-glitch"), false);
+  assert.equal(figure().hasAttribute("data-booting"), false, "no boot flicker");
+});
+
+// @spec DASH-BODY-017
+test("the stylesheet's reduced-motion block stops the scanlines and the parallax", () => {
+  const reduced = media(css, "(prefers-reduced-motion: reduce)");
+  assert.match(rules(reduced, ".holo-scan"), /animation:\s*none/);
+  assert.match(rules(reduced, ".holo-layer"), /transform:\s*none/);
+});
+
+// @spec DASH-BODY-009
+test("the stylesheet lays a lab out in two columns from 1000 px and in one below", () => {
+  const wide = rules(media(css, "(min-width: 1000px)"), ".body-lab");
+  const cols = /grid-template-columns:\s*([^;]+)/.exec(wide)?.[1]?.trim() ?? "";
+  assert.equal(cols.split(/\s+(?![^(]*\))/).length, 2, `two columns: ${cols}`);
+  const base = rules(css.replace(/@media[^{]*\{[\s\S]*?\}\s*\}/g, ""), ".body-lab");
+  assert.doesNotMatch(base, /grid-template-columns:\s*\S+\s+\S+/, "one column below 1000 px");
+});
+
+// @spec DASH-BODY-014
+test("every text in or around the figure is at least 16 px", () => {
+  assert.ok(rules(css, ".holo-callout"), "the callouts have a rule");
+  for (const m of css.matchAll(/font-size:\s*([\d.]+)(px|rem|em)/g)) {
+    const px = Number(m[1]) * (m[2] === "px" ? 1 : 16);
+    assert.ok(px >= 16, `font-size ${m[1]}${m[2]}`);
+  }
+  assert.doesNotMatch(css, /font-size:\s*(small|smaller|x-small|xx-small)/);
+});
+
+// @spec DASH-FLOW-012
+test("clicking a feed row draws its packet again as one new packet, a replayed row too", async () => {
+  reducedMotion(false);
+  const user = userEvent.setup();
+  const { app } = boot();
+  act(() => {
+    app.socket().message({ id: "77-0", type: "chat.message", ts: 1, source: "chat", data: { user: "ada", text: "old" }, replay: true });
+    app.socket().message({ id: "78-0", type: "chat.message", ts: 2, source: "chat", data: { user: "bo", text: "new" } });
+  });
+  const packets = (id: string) => figure().querySelectorAll(`[data-packet][data-event-id="${id}"]`).length;
+  const live = packets("78-0");
+  await user.click(within(rows()[1]!).getByText(/new/));
+  assert.equal(packets("78-0"), live + 1);
+  assert.equal(packets("77-0"), 0, "the replay drew nothing");
+  await user.click(within(rows()[0]!).getByText(/old/));
+  assert.equal(packets("77-0"), 1, "a replayed row draws when clicked");
+});

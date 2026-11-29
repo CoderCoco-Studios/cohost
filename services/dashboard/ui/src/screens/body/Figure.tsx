@@ -150,7 +150,7 @@ function useZoom(svg: React.RefObject<SVGSVGElement | null>, target: string): vo
  * The figure. `open` is the open lab's part (the overview when undefined): the drawing zooms to its box and marks it.
  * `statuses` gives each part's status for its description and its status dot.
  */
-// @spec DASH-BODY-011, DASH-BODY-012, DASH-BODY-013, DASH-BODY-014, DASH-BODY-015, DASH-BODY-016, DASH-BODY-017, DASH-BODY-043, DASH-BODY-044, DASH-FLOW-010
+// @spec DASH-BODY-011, DASH-BODY-012, DASH-BODY-013, DASH-BODY-014, DASH-BODY-015, DASH-BODY-016, DASH-BODY-017, DASH-BODY-043, DASH-BODY-044, DASH-FLOW-010, DASH-THEME-010, DASH-THEME-011
 export function Figure({ model, open, onOpen, statuses }: { model: BodyModel; open?: PartId; onOpen: (id: PartId) => void; statuses: Partial<Record<PartId, StatusInfo>> }) {
   const svg = useRef<SVGSVGElement>(null);
   const root = useRef<HTMLDivElement>(null);

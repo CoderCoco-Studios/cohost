@@ -18,7 +18,11 @@ import { ThinkingLab } from "./Thinking";
 
 export interface LabProps { model: BodyModel; onOpen: (id: PartId) => void; statuses: Partial<Record<PartId, StatusInfo>> }
 
-/** Each part's lab content: its sections, ending with its Wiring list. */
+/**
+ * Each part's lab content: its sections, ending with its Wiring list. Every action goes through an existing dashboard route
+ * with the api client, so a 401 opens the Access dialog, and reports its outcome beside itself (DASH-LAB-001).
+ */
+// @spec DASH-LAB-001
 export const LABS: Record<PartId, (p: LabProps) => ReactNode> = {
   eyes: () => <EyesLab />,
   ears: () => <EarsLab />,

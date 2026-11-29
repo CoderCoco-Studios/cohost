@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { LOBES, ORGANS, PARTS, ownerOf, part, partByHash, type PartId } from "../../ui/src/screens/body/parts";
 
 const ev = (type: string, data: Record<string, unknown> = {}) => ({ type, data });
-const units = (id: PartId) => [...(part(id)?.units ?? [])].sort();
-const types = (id: PartId) => [...(part(id)?.types ?? [])].sort();
+const units = (id: PartId) => [...(part(id)?.units ?? [])].toSorted();
+const types = (id: PartId) => [...(part(id)?.types ?? [])].toSorted();
 
 // @spec DASH-BODY-002, DASH-BODY-004
 test("the map defines six organs and six lobes, in the order of the part hashes, each with its name and hash", () => {
@@ -63,11 +63,11 @@ test("Nerves: units chat and connector-discord, owns chat.message and chat.remov
 
 // @spec DASH-BODY-032
 test("Brain: its units and types are its lobes' units and types", () => {
-  const lobeUnits = [...new Set(LOBES.flatMap((l) => part(l)?.units ?? []))].sort();
-  const lobeTypes = [...new Set(LOBES.flatMap((l) => part(l)?.types ?? []))].sort();
+  const lobeUnits = [...new Set(LOBES.flatMap((l) => part(l)?.units ?? []))].toSorted();
+  const lobeTypes = [...new Set(LOBES.flatMap((l) => part(l)?.types ?? []))].toSorted();
   assert.ok(lobeUnits.length > 0 && lobeTypes.length > 0, "the lobes define units and types");
-  assert.deepEqual([...new Set(units("brain"))].sort(), lobeUnits);
-  assert.deepEqual([...new Set(types("brain"))].sort(), lobeTypes);
+  assert.deepEqual([...new Set(units("brain"))].toSorted(), lobeUnits);
+  assert.deepEqual([...new Set(types("brain"))].toSorted(), lobeTypes);
 });
 
 // @spec DASH-BODY-033

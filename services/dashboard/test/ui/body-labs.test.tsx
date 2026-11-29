@@ -226,7 +226,7 @@ test("where MediaRecorder and getUserMedia exist, the Ears lab offers a record b
   const g = globalThis as { MediaRecorder?: unknown };
   const nav = navigator as unknown as { mediaDevices?: unknown };
   const had = { rec: g.MediaRecorder, dev: nav.mediaDevices };
-  g.MediaRecorder = class {};
+  g.MediaRecorder = function FakeRecorder() { /* never constructed: only its presence is read */ };
   Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: async () => ({ getTracks: () => [] }) }, configurable: true });
   try {
     boot("#body/ears");

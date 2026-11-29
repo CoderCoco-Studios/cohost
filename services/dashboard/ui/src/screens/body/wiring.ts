@@ -10,8 +10,8 @@ export interface WiringEntry {
   status: WiringStatus;
 }
 
-export const EXISTS: WiringStatus = "Exists today";
-export const NEEDS: WiringStatus = "Needs backend";
+export const EXISTS = "Exists today" satisfies WiringStatus;
+export const NEEDS = "Needs backend" satisfies WiringStatus;
 
 /** The say timeline's entry: the Mouth lab shows What happened only while it is Exists today (DASH-LAB-003, DASH-LAB-010). */
 export const SAY_TIMELINE = "Say timeline: POST /control {cmd: \"say\", id} and the line's events matched by that id";

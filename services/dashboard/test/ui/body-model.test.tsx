@@ -101,3 +101,15 @@ test("events of the connect replay never make Mouth speak", () => {
   send("voice.playing", { id: "r", seq: 0, sink: "discord" }, { replay: true });
   assert.equal(model.state.get().speaking, false);
 });
+
+// @spec DASH-FLOW-010
+test("an unrelated event does not push back a line's 300 s end", () => {
+  const { app, model, send } = setup();
+  send("brain.say", { id: "a", text: "x", emotion: "happy", reason: "x", more: true });
+  send("voice.playing", { id: "a", seq: 0, sink: "discord" });
+  act(() => { app.clock.tick(299_000); });
+  send("chat.message", { user: "b", text: "unrelated" });
+  assert.equal(model.state.get().speaking, true);
+  act(() => { app.clock.tick(1_000); });
+  assert.equal(model.state.get().speaking, false, "ended 300 s after the line's own last activity");
+});

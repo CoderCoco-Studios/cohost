@@ -699,3 +699,30 @@ test("a value sent before is sent again after the gain changed elsewhere", async
   await settle();
   assert.deepEqual(posts().map((p) => (p as { outputs: { discord: { gain_db: number } } }).outputs.discord.gain_db), [-10, -10]);
 });
+
+// @spec DASH-LAB-020
+test("a gain the heartbeat reports before its request resolves still gives way to the heartbeat", async () => {
+  let release!: () => void;
+  const { app, gain } = bootGain(() => new Promise((r) => { release = () => r({ status: 204 }); }));
+  fireEvent.change(gain(), { target: { value: "-10" } });
+  fireEvent.pointerUp(gain());
+  await settle();
+  act(() => { services(app, { mouth: { detail: 'routing {"discord":{"enabled":true,"gain_db":-10}}' } }); });
+  await act(async () => { release(); });
+  await settle();
+  act(() => { services(app, { mouth: { detail: 'routing {"discord":{"enabled":true,"gain_db":0}}' } }); });
+  assert.equal(gain().value, "0");
+});
+
+// @spec DASH-LAB-020
+test("dragging back to the reported gain while another value is accepted but not yet reported sends it", async () => {
+  const { app, gain, posts } = bootGain();
+  act(() => { services(app, { mouth: { detail: 'routing {"discord":{"enabled":true,"gain_db":0}}' } }); });
+  fireEvent.change(gain(), { target: { value: "-10" } });
+  fireEvent.pointerUp(gain());
+  await settle();
+  fireEvent.change(gain(), { target: { value: "0" } });
+  fireEvent.pointerUp(gain());
+  await settle();
+  assert.deepEqual(posts().map((p) => (p as { outputs: { discord: { gain_db: number } } }).outputs.discord.gain_db), [-10, 0]);
+});

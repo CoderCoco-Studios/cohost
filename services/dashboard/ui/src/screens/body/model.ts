@@ -3,7 +3,7 @@
 import { createStore, type Store } from "../../state/store";
 import type { Feed } from "../../state/feed";
 import type { FeedEvent } from "../../state/types";
-import { LINE_TIMEOUT_MS, createMouthSpeaking, flowRoute, lineIdOf, type RouteFlow } from "./flow";
+import { createMouthSpeaking, flowRoute, lineIdOf, type RouteFlow } from "./flow";
 import { BOOT_FLICKER, GLITCH, GLITCH_MS, fitsFlashBudget, reducedMotion } from "./motion";
 import { HIGHLIGHT_HOLD_MS, createHighlightQueue, createPacketQueue, type PacketQueue } from "./packets";
 import type { PartId } from "./parts";
@@ -77,17 +77,21 @@ export function bodyModel(feed: Feed, now: () => number, timers: { setTimeout: (
   let flashes: number[] = [];
   let lastCount = -Infinity, countTimer = false;
   let speakTimer: number | undefined;
-  /** While Mouth speaks, re-check 300 s after the latest activity, so a line with no end stops without another event (DASH-FLOW-010). */
+  /**
+   * While Mouth speaks, re-check when the next open line times out (300 s after that line's own last activity), so a line with
+   * no end stops whether or not other events arrive (DASH-FLOW-010).
+   */
   const watchSpeaking = (): void => {
     if (speakTimer !== undefined) timers.clearTimeout?.(speakTimer);
     speakTimer = undefined;
-    if (!state.get().speaking) return;
+    const next = mouth.nextExpiry();
+    if (!state.get().speaking || next === undefined) return;
     speakTimer = timers.setTimeout(() => {
       speakTimer = undefined;
       const speaking = mouth.speaking(now());
       if (speaking !== state.get().speaking) state.set((s) => ({ ...s, speaking }));
       watchSpeaking();
-    }, LINE_TIMEOUT_MS);
+    }, Math.max(0, next - now()));
   };
 
   const showHighlight = (): void => {

@@ -98,12 +98,16 @@ function GainControl({ id, reported, send }: { id: string; reported: number; sen
     timer.current = undefined;
     if (!valid(v)) return;
     if (inFlight.current !== null) { queued.current = v === inFlight.current ? null : v; return; }
-    if (v === reportedRef.current) { lastSent.current = null; setDraft(null); return; }
+    // The reported value is the one to dedupe against only while nothing sent is waiting to be reported.
+    if (v === reportedRef.current && lastSent.current === null) { setDraft((d) => (d === v ? null : d)); return; }
     inFlight.current = v;
+    const dropped = () => { lastSent.current = null; setDraft((d) => (d === v ? null : d)); };
     void send(v).then((r) => {
-      if (r.ok) lastSent.current = v;
-      else { lastSent.current = null; setDraft(null); }
-    }, () => { lastSent.current = null; setDraft(null); }).finally(() => {
+      if (!r.ok) dropped();
+      // The heartbeat may already report it: then follow the heartbeat at once.
+      else if (reportedRef.current === v) dropped();
+      else lastSent.current = v;
+    }, dropped).finally(() => {
       inFlight.current = null;
       const next = queued.current;
       queued.current = null;

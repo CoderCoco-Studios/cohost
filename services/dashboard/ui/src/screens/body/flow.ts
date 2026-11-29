@@ -94,6 +94,8 @@ export const LINE_TIMEOUT_MS = 300_000;
 export interface MouthSpeaking {
   apply(ev: Ev, now: number): void;
   speaking(now: number): boolean;
+  /** When the next open line times out (page time), or undefined while none is open. */
+  nextExpiry(): number | undefined;
 }
 
 /**
@@ -148,5 +150,13 @@ export function createMouthSpeaking(): MouthSpeaking {
       settle(id);
     },
     speaking(now) { expire(now); return open.size > 0; },
+    nextExpiry() {
+      let next: number | undefined;
+      for (const o of open.values()) {
+        const at = Math.max(o.at, lines.get(o.line)?.at ?? 0) + LINE_TIMEOUT_MS;
+        if (next === undefined || at < next) next = at;
+      }
+      return next;
+    },
   };
 }

@@ -16,7 +16,7 @@ function setup() {
 }
 type Data = Record<string, any>;
 
-// @spec MEM-ADMIN-001
+// @spec MEM-NOTES-ADMIN-001
 test("list: viewers newest first, filtered by display substring, with the owner flag and counts", async () => {
   const { store, ask, advance } = setup();
   await store.touchViewer("twitch:id:1", "Alice"); advance(1000);
@@ -33,14 +33,14 @@ test("list: viewers newest first, filtered by display substring, with the owner 
   assert.deepEqual(((await ask({ op: "list", query: "  " })).data as Data).viewers.length, 2, "a blank query lists everyone");
 });
 
-// @spec MEM-ADMIN-001
+// @spec MEM-NOTES-ADMIN-001
 test("list: at most 500 viewers", async () => {
   const { store, ask } = setup();
   for (let i = 0; i < 502; i++) await store.touchViewer(`twitch:id:u${i}`, `User${i}`);
   assert.equal(((await ask({ op: "list" })).data as Data).viewers.length, 500);
 });
 
-// @spec MEM-ADMIN-002
+// @spec MEM-NOTES-ADMIN-002
 test("get: notes split into core and recent with effective strength, plus deletion records", async () => {
   const { store, ask, advance } = setup();
   await store.touchViewer("twitch:id:1", "Alice");
@@ -61,7 +61,7 @@ test("get: notes split into core and recent with effective strength, plus deleti
   assert.equal(typeof d.deletions[0].id, "string");
 });
 
-// @spec MEM-ADMIN-002, MEM-ADMIN-007
+// @spec MEM-NOTES-ADMIN-002, MEM-NOTES-ADMIN-007
 test("get: an unknown viewer is not_found", async () => {
   const { ask } = setup();
   const r = await ask({ op: "get", key: "nobody" });
@@ -70,7 +70,7 @@ test("get: an unknown viewer is not_found", async () => {
   assert.match(r.detail!, /nobody/);
 });
 
-// @spec MEM-ADMIN-003
+// @spec MEM-NOTES-ADMIN-003
 test("delete_note: records the deletion with the trimmed reason, none when blank; an unknown or non-numeric id is not_found", async () => {
   const { store, ask } = setup();
   await store.touchViewer("twitch:id:1", "Alice");
@@ -83,7 +83,7 @@ test("delete_note: records the deletion with the trimmed reason, none when blank
   assert.equal((await ask({ op: "delete_note", noteId: "abc" })).error, "not_found");
 });
 
-// @spec MEM-ADMIN-004
+// @spec MEM-NOTES-ADMIN-004
 test("restore: the note comes back and the record is gone; an unknown record is not_found", async () => {
   const { store, ask } = setup();
   await store.touchViewer("twitch:id:1", "Alice");
@@ -99,7 +99,7 @@ test("restore: the note comes back and the record is gone; an unknown record is 
   assert.equal((await ask({ op: "restore", deletionId: "x" })).error, "not_found");
 });
 
-// @spec MEM-ADMIN-005
+// @spec MEM-NOTES-ADMIN-005
 test("clear: every note becomes a deletion with the one reason; the flag and counts stay; unknown viewer is not_found", async () => {
   const { store, ask } = setup();
   await store.touchViewer("twitch:id:1", "Alice");
@@ -113,7 +113,7 @@ test("clear: every note becomes a deletion with the one reason; the flag and cou
   assert.equal((await ask({ op: "clear", key: "ghost" })).error, "not_found");
 });
 
-// @spec MEM-ADMIN-006
+// @spec MEM-VWR-ADMIN-006
 test("set_regular: by key, by display name, and a placeholder for a name with no row; clearing an unknown name is not_found", async () => {
   const { store, ask } = setup();
   await store.touchViewer("twitch:id:1", "Alice");
@@ -126,7 +126,7 @@ test("set_regular: by key, by display name, and a placeholder for a name with no
   assert.equal((await ask({ op: "set_regular", name: "Ghost", regular: false })).error, "not_found");
 });
 
-// @spec MEM-ADMIN-007
+// @spec MEM-NOTES-ADMIN-007
 test("a store failure is answered ok:false, error failed, with a detail", async () => {
   const { store, ask } = setup();
   (store as ViewersAdminStore).listViewers = async () => { throw new Error("db down"); };
@@ -136,7 +136,7 @@ test("a store failure is answered ok:false, error failed, with a detail", async 
   assert.match(r.detail!, /db down/);
 });
 
-// @spec MEM-VOICE-009
+// @spec MEM-NOTES-VOICE-009
 test("list and get mark a voice viewer with voice and discordId, and get lists the Discord ids linked to a chat viewer", async () => {
   const { store, ask } = setup();
   await store.touchViewer("twitch:id:1", "Alice");
@@ -153,7 +153,7 @@ test("list and get mark a voice viewer with voice and discordId, and get lists t
   assert.equal(((await ask({ op: "get", key: "discord:d9" })).data as Data).viewer.voice, true);
 });
 
-// @spec MEM-VOICE-008
+// @spec MEM-NOTES-VOICE-008
 test("a voice viewer's notes can be deleted with a reason, restored and cleared like a chat viewer's", async () => {
   const { store, ask } = setup();
   await store.touchSpeaker("D9", "Vox");
@@ -170,7 +170,7 @@ test("a voice viewer's notes can be deleted with a reason, restored and cleared 
   assert.deepEqual((await store.listDeletions(key)).map((d) => d.reason), ["reset", "reset"]);
 });
 
-// @spec MEM-VOICE-005
+// @spec MEM-VWR-VOICE-005
 test("link_discord moves the voice viewer's notes to a chat viewer found by key or name, and reports not_found otherwise", async () => {
   const { store, ask } = setup();
   await store.touchViewer("twitch:id:1", "Alice");
@@ -186,7 +186,7 @@ test("link_discord moves the voice viewer's notes to a chat viewer found by key 
   assert.equal((await ask({ op: "link_discord", discordId: "D8", key: "twitch:id:1" })).ok, true, "an id never heard can be linked in advance");
 });
 
-// @spec MEM-VOICE-006
+// @spec MEM-VWR-VOICE-006
 test("unlink_discord removes a link, and an unknown id is not_found", async () => {
   const { store, ask } = setup();
   await store.touchViewer("twitch:id:1", "Alice");
@@ -197,7 +197,7 @@ test("unlink_discord removes a link, and an unknown id is not_found", async () =
   assert.deepEqual(await store.listLinks("twitch:id:1"), []);
 });
 
-// @spec MEM-REG-006, MEM-ADMIN-006
+// @spec MEM-VWR-REG-006, MEM-VWR-ADMIN-006
 test("set_regular on a key-looking name that matches no viewer is not_found and creates no row", async () => {
   const { store, ask } = setup();
   for (const name of ["discord:555", "Twitch:Name:bob"]) {

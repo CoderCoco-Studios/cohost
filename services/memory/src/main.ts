@@ -26,12 +26,12 @@ const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export async function memoryMain(ctx: ServiceContext<MemoryBus>, health: MemoryHealth, env: Pick<MemoryEnv, "sleep"> = {}): Promise<void> {
   const { cfg, bus, log, heartbeat, onStop } = ctx;
   const rawEmbedder = createMemoryEmbedder(cfg); // ollama is local whatever the chat provider; hash is offline
-  const store = createStore(cfg, health.embedder(rawEmbedder), log, (ok) => health.setPostgres(ok)); // @spec MEM-HEALTH-005
+  const store = createStore(cfg, health.embedder(rawEmbedder), log, (ok) => health.setPostgres(ok)); // @spec MEM-RT-HEALTH-005
   // Viewer-note consolidation: the hook is the cortex's model through local ollama; the scheduler decides when it runs.
   const consolidator = createConsolidatorHook(cfg, log);
   const capture = createCaptureHook(cfg, log);
-  health.attachHooks(hookHealth([capture, consolidator])); // @spec MEM-HEALTH-008
-  void pingHooks([capture, consolidator], log); // @spec MEM-HEALTH-009
+  health.attachHooks(hookHealth([capture, consolidator])); // @spec MEM-RT-HEALTH-008
+  void pingHooks([capture, consolidator], log); // @spec MEM-RT-HEALTH-009
   const scheduler = new ConsolidationScheduler({
     store,
     cfg: cfg.brain.memory.notes,
@@ -46,11 +46,11 @@ export async function memoryMain(ctx: ServiceContext<MemoryBus>, health: MemoryH
     store,
     hook: capture,
     log,
-    onNotesWritten: () => scheduler.notifyDirty(), // @spec MEM-CONSOL-001
+    onNotesWritten: () => scheduler.notifyDirty(), // @spec MEM-NOTES-CONSOL-001
   });
-  // @spec MEM-CONSOL-013, MEM-START-006
+  // @spec MEM-NOTES-CONSOL-013, MEM-RT-START-006
   // The bus stops first so no handler runs against a closing store, then the shutdown run is owed and the store closes.
-  // The open streamed lines are written after the bus stops (no more clauses) and before the store closes (MEM-WRITE-016).
+  // The open streamed lines are written after the bus stops (no more clauses) and before the store closes (MEM-EPI-WRITE-016).
   onStop(async () => { await bus.stop(); await onEvent.stop(); await scheduler.shutdown(); await store.close(); });
   await startMemory({
     cfg: cfg.brain.memory,
@@ -62,13 +62,13 @@ export async function memoryMain(ctx: ServiceContext<MemoryBus>, health: MemoryH
     ping: () => new Ollama(cfg.llm).ping(),
     onEvent,
     onCaptureEvent,
-    onStarted: () => scheduler.startup(), // @spec MEM-CONSOL-015
+    onStarted: () => scheduler.startup(), // @spec MEM-NOTES-CONSOL-015
     sleep: env.sleep ?? realSleep,
   });
 }
 
 /** The service entry: bootstrap, then `memoryMain`. */
-export function runMemory(env: MemoryEnv = {}): Promise<void> { // @spec MEM-START-006
+export function runMemory(env: MemoryEnv = {}): Promise<void> { // @spec MEM-RT-START-006
   const { sleep, ...boot } = env;
   const exit = boot.exit ?? ((code: number) => process.exit(code));
   const log = boot.log ?? createLogger("memory");

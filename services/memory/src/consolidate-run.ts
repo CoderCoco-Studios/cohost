@@ -10,7 +10,7 @@ export interface ConsolidateDeps {
   now?: () => number;
 }
 
-// @spec MEM-CONSOL-012, MEM-CONSOL-017
+// @spec MEM-NOTES-CONSOL-012, MEM-NOTES-CONSOL-017
 /**
  * The one-shot `consolidate` command: one pass over every viewer with a dirty note, whatever `dirty_threshold` says and without
  * waiting for the cortex, then clears `notes.shutdown_run_owed` and closes the store. Like `reflect`, it opens the store with `connect()` (tables exist, no DDL, no embedder probe). Rejects on failure (the entry point exits 1);

@@ -34,18 +34,18 @@ function setup(over: { capture?: boolean; store?: "postgres" | "memory"; embedde
   return { deps, events, subs, warnings, readies, inits: () => inits };
 }
 
-// @spec MEM-EVT-001, MEM-FORGET-001
+// @spec MEM-RT-EVT-001, MEM-EPI-FORGET-001
 test("both consumer groups subscribe with start mode resume", async () => {
   const t = setup();
   await startMemory(t.deps);
   assert.deepEqual(t.subs.map((s) => [s.group, s.types, s.start, "fromNow" in s]), [
-    ["memory", ["chat.message", "chat.removed", "speech.heard", "brain.say", "brain.clause", "brain.status"], "resume", false], // @spec MEM-FORGET-001
-    ["memory-recall", ["memory.recall.request", "memory.notes.request", "memory.viewers.request"], "resume", false], // @spec MEM-ADMIN-007
+    ["memory", ["chat.message", "chat.removed", "speech.heard", "brain.say", "brain.clause", "brain.status"], "resume", false], // @spec MEM-EPI-FORGET-001
+    ["memory-recall", ["memory.recall.request", "memory.notes.request", "memory.viewers.request"], "resume", false], // @spec MEM-NOTES-ADMIN-007
   ]);
   assert.equal(t.events.at(-1), "ready");
 });
 
-// @spec MEM-HEALTH-007, MEM-START-001
+// @spec MEM-RT-HEALTH-007, MEM-RT-START-001
 test("waiting for ollama reports degraded naming ollama and marks the dependency down", async () => {
   const t = setup({ pings: [false, false, true] });
   await startMemory(t.deps);
@@ -56,7 +56,7 @@ test("waiting for ollama reports degraded naming ollama and marks the dependency
   ]);
 });
 
-// @spec MEM-HEALTH-004, MEM-HEALTH-006, MEM-HEALTH-007, MEM-START-002
+// @spec MEM-RT-HEALTH-004, MEM-RT-HEALTH-006, MEM-RT-HEALTH-007, MEM-RT-START-002
 test("a failing postgres init is retried every 3 s, reporting degraded naming postgres", async () => {
   const t = setup({ initFailures: [new Error("refused"), new Error("refused")] });
   await startMemory(t.deps);
@@ -68,7 +68,7 @@ test("a failing postgres init is retried every 3 s, reporting degraded naming po
   assert.equal(t.events.at(-1), "ready");
 });
 
-// @spec MEM-START-002
+// @spec MEM-RT-START-002
 test("the 21st failed postgres init is fatal", async () => {
   const t = setup({ initFailures: Array.from({ length: 21 }, () => new Error("refused")) });
   await assert.rejects(startMemory(t.deps), /refused/);
@@ -77,7 +77,7 @@ test("the 21st failed postgres init is fatal", async () => {
   assert.ok(!t.events.includes("ready"));
 });
 
-// @spec MEM-STORE-002, MEM-START-002
+// @spec MEM-RT-STORE-002, MEM-RT-START-002
 test("a vector-dimension mismatch is not retried", async () => {
   const t = setup({ initFailures: [new DimensionMismatchError(768, 64)] });
   await assert.rejects(startMemory(t.deps), DimensionMismatchError);
@@ -87,7 +87,7 @@ test("a vector-dimension mismatch is not retried", async () => {
   assert.ok(!t.events.includes("ready"));
 });
 
-// @spec MEM-START-003, MEM-START-004
+// @spec MEM-RT-START-003, MEM-RT-START-004
 test("store=memory initialises once with no ollama wait, and warns that data is not durable", async () => {
   const t = setup({ store: "memory", embedder: "hash", pings: [false] });
   await startMemory(t.deps);
@@ -96,7 +96,7 @@ test("store=memory initialises once with no ollama wait, and warns that data is 
   assert.equal(t.warnings.filter((w) => /mock/.test(w)).length, 1);
 });
 
-// @spec MEM-START-005
+// @spec MEM-RT-START-005
 test("ready is reported only after both consumer groups report ready", async () => {
   const t = setup({ readyOrder: "manual" });
   let done = false;
@@ -113,7 +113,7 @@ test("ready is reported only after both consumer groups report ready", async () 
   assert.ok(t.events.indexOf("ready") > t.events.indexOf("group:memory"));
 });
 
-// @spec MEM-START-005
+// @spec MEM-RT-START-005
 test("a subscription that fails before its group is ready fails startup instead of reporting ready", async () => {
   const t = setup();
   (t.deps.bus as { subscribe: unknown }).subscribe = () => Promise.reject(new Error("READONLY"));
@@ -121,7 +121,7 @@ test("a subscription that fails before its group is ready fails startup instead 
   assert.ok(!t.events.includes("ready"));
 });
 
-// @spec MEM-CONSOL-015
+// @spec MEM-NOTES-CONSOL-015
 test("the consolidation catch-up check runs once the service is ready, and its failure does not fail startup", async () => {
   const ok = setup({ onStarted: async () => {} });
   await startMemory(ok.deps);
@@ -132,7 +132,7 @@ test("the consolidation catch-up check runs once the service is ready, and its f
   assert.ok(failing.warnings.some((w) => w.includes("catch-up")));
 });
 
-// @spec MEM-CAPTURE-001, MEM-EVT-001, MEM-VOICE-003
+// @spec MEM-NOTES-CAPTURE-001, MEM-RT-EVT-001, MEM-NOTES-VOICE-003
 test("note capture runs in a third consumer group, memory-notes, for chat.message and speech.heard, subscribed with start mode resume", async () => {
   const t = setup({ capture: true });
   await startMemory(t.deps);
@@ -144,7 +144,7 @@ test("note capture runs in a third consumer group, memory-notes, for chat.messag
   assert.equal(t.events.at(-1), "ready");
 });
 
-// @spec MEM-CAPTURE-001, MEM-START-005
+// @spec MEM-NOTES-CAPTURE-001, MEM-RT-START-005
 test("ready waits for the memory-notes group too", async () => {
   const t = setup({ capture: true, readyOrder: "manual" });
   const p = startMemory(t.deps);

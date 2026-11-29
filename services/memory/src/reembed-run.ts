@@ -7,7 +7,7 @@ export interface ReembedDeps {
   log: Logger;
 }
 
-// @spec MEM-REEMBED-001, MEM-REEMBED-002, MEM-REEMBED-004, MEM-REEMBED-005
+// @spec MEM-RT-REEMBED-001, MEM-RT-REEMBED-002, MEM-RT-REEMBED-004, MEM-RT-REEMBED-005
 /**
  * The one-shot `reembed` command: move every stored vector to the configured embedder's dimension while holding the
  * consolidation lock, then close the store. Rejects on failure (the entry point exits 1); resolves undefined, doing

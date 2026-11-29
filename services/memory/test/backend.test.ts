@@ -10,13 +10,13 @@ import { Ollama } from "@cohost/llm";
 
 const log = { warn() {}, info() {}, error() {}, debug() {} } as never;
 
-// @spec MEM-BACKEND-001
+// @spec MEM-RT-BACKEND-001
 test("createStore picks the fake for store=memory without touching the embedder", () => {
   const cfg = testConfig({ brain: { memory: { store: "memory", embedder: "hash" } } } as never);
   assert.ok(createStore(cfg, createMemoryEmbedder(cfg), log) instanceof InMemoryStore);
 });
 
-// @spec MEM-BACKEND-002
+// @spec MEM-RT-BACKEND-002
 test("createStore picks the Postgres store for store=postgres, opening no connection", async () => {
   const cfg = testConfig({ brain: { memory: { store: "postgres", embedder: "hash" } } } as never);
   const store = createStore(cfg, createMemoryEmbedder(cfg), log);
@@ -31,7 +31,7 @@ test("llm.provider mock with brain.memory.embedder ollama still yields the Ollam
   assert.ok(createMemoryEmbedder(cfg) instanceof Ollama);
 });
 
-// @spec MEM-BACKEND-003
+// @spec MEM-RT-BACKEND-003
 test("embedder ollama is the Ollama client whatever llm.provider is", () => {
   for (const provider of ["ollama", "openai", "anthropic", "bedrock", "mock"]) {
     const cfg = testConfig({ llm: { provider }, brain: { memory: { embedder: "ollama" } } } as never);
@@ -39,7 +39,7 @@ test("embedder ollama is the Ollama client whatever llm.provider is", () => {
   }
 });
 
-// @spec MEM-BACKEND-004, MEM-RECALL-001
+// @spec MEM-RT-BACKEND-004, MEM-EPI-RECALL-001
 test("region handler works end to end over the in-memory store", async () => {
   let t = 1_000_000;
   const cfg = testConfig();
@@ -57,7 +57,7 @@ test("region handler works end to end over the in-memory store", async () => {
   assert.ok(published.some((p) => p.type === "memory.viewer"));
 });
 
-// @spec MEM-BACKEND-003, MEM-HEALTH-001
+// @spec MEM-RT-BACKEND-003, MEM-RT-HEALTH-001
 test("hash embedder makes no network request; memory+hash reports mock with n/a deps", async () => {
   const realFetch = globalThis.fetch;
   let calls = 0;

@@ -10,10 +10,10 @@ import { startOneShot } from "./oneshot.js";
 import { createMemoryEmbedder, createStore } from "./backend.js";
 import { runReembed } from "./reembed-run.js";
 
-// @spec MEM-START-007
+// @spec MEM-RT-START-007
 const { log, cfg } = await startOneShot("reembed");
 const store = createStore(cfg, createMemoryEmbedder(cfg), log);
 
-// @spec MEM-REEMBED-006
+// @spec MEM-RT-REEMBED-006
 runReembed({ cfg, store, log })
   .catch((err) => { log.error({ err }, "reembed failed"); process.exitCode = 1; });

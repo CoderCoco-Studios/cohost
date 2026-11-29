@@ -82,7 +82,7 @@ function notesViewers(focus: Focus, events: readonly ContextEvent[]): ViewerRef[
     seen.add(k);
     out.push(r);
   };
-  // A viewer ref carries the platform and user id only when the event has a platform: a focus with none is named alone (MEM-SURF-006).
+  // A viewer ref carries the platform and user id only when the event has a platform: a focus with none is named alone (MEM-NOTES-SURF-006).
   const ref = (user: string, platform?: ViewerRef["platform"], userId?: string): ViewerRef =>
     platform ? { user, platform, ...(userId ? { userId } : {}) } : { user };
   const who = focus.focus?.who?.trim();

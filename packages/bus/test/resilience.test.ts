@@ -76,7 +76,7 @@ test("subscribe reads only its own consumer's pending list first and never claim
   });
 });
 
-// @spec BUS-SUB-012, MEM-START-005
+// @spec BUS-SUB-012, MEM-RT-START-005
 test("onReady fires after the group is created and positioned, before the first read", async () => {
   const fake = new FakeTransport().resolveOnce("createGroup", false);
   await withBus(fake, {}, async ({ bus }) => {

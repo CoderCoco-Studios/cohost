@@ -23,7 +23,7 @@ function setup() {
   return { onEvent, bus, recalls };
 }
 
-// @spec MEM-RECALL-007
+// @spec MEM-EPI-RECALL-007
 test("a recall request is answered the same way whichever service published it, with the request's id only", async () => {
   const { onEvent, bus, recalls } = setup();
   await onEvent(event("memory.recall.request", { id: "from-cortex", query: "good game", k: 2 }, "cortex"));
@@ -38,7 +38,7 @@ test("a recall request is answered the same way whichever service published it, 
   for (const r of replies) assert.deepEqual(Object.keys(r).toSorted(), ["id", "memories"], "the id and the memories, nothing that names the requester");
 });
 
-// @spec MEM-RECALL-007
+// @spec MEM-EPI-RECALL-007
 test("a recall request with no k from the tools service is answered with the default k, like one from cortex", async () => {
   const { onEvent, recalls } = setup();
   await onEvent(event("memory.recall.request", { id: "t", query: "q" }, "tools"));

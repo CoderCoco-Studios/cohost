@@ -50,41 +50,41 @@ export interface ViewerRow {
   placeholder: boolean;
   firstSeen: Date;
   lastSeen: Date;
-  /** `regularManual` or `msgCount` above `brain.memory.regular_messages` (MEM-REG-001). */
+  /** `regularManual` or `msgCount` above `brain.memory.regular_messages` (MEM-VWR-REG-001). */
   regular: boolean;
 }
 
-/** The viewer key of a Discord voice speaker with no link: `discord:<id>`, the id lower-cased (MEM-VOICE-001). */
+/** The viewer key of a Discord voice speaker with no link: `discord:<id>`, the id lower-cased (MEM-VWR-VOICE-001). */
 export const VOICE_PREFIX = "discord:";
 /**
  * A Discord id as a voice key takes it: lower-cased, and never shaped like a `viewerKey` prefix, so a speaker can never name a chat viewer's
- * key (`discord:id:<n>` is a Discord chat viewer's key). Throws on such an id; the callers log or answer `failed` (MEM-VOICE-001, MEM-VOICE-011).
+ * key (`discord:id:<n>` is a Discord chat viewer's key). Throws on such an id; the callers log or answer `failed` (MEM-VWR-VOICE-001, MEM-VWR-VOICE-011).
  */
-// @spec MEM-VOICE-011
+// @spec MEM-VWR-VOICE-011
 export const checkedDiscordId = (discordId: string): string => {
   if (/^(id|name):/i.test(discordId)) throw new Error("a Discord id may not carry a viewerKey prefix (id: or name:)");
   return discordId.toLowerCase();
 };
 export const voiceKey = (discordId: string): string => VOICE_PREFIX + checkedDiscordId(discordId);
-/** A voice viewer's key: the Discord prefix with no `id:` or `name:` part (MEM-VOICE-001, MEM-VIEWER-011). */
+/** A voice viewer's key: the Discord prefix with no `id:` or `name:` part (MEM-VWR-VOICE-001, MEM-VWR-VIEWER-011). */
 export const isVoiceKey = (key: string): boolean => key.startsWith(VOICE_PREFIX) && !isViewerKey(key);
-// @spec MEM-VIEWER-011
+// @spec MEM-VWR-VIEWER-011
 /** A chat viewer's key in the shared `viewerKey` format (SHARED-GUARD-025..027). */
 export const isViewerKey = (key: string): boolean => /^[^:]+:(id|name):/.test(key);
-/** A name that looks like a viewer key (`<text>:` prefix, any letter case): never an owner placeholder's name (MEM-REG-006). */
+/** A name that looks like a viewer key (`<text>:` prefix, any letter case): never an owner placeholder's name (MEM-VWR-REG-006). */
 export const looksLikeKey = (name: string): boolean => /^[^:]+:/.test(name);
 /**
- * Whether a viewer lookup may read a row (MEM-VIEWER-011): a chat viewer in the `viewerKey` format, a voice viewer (MEM-VOICE-001,
- * a separate namespace the voice rules read), or an owner placeholder (MEM-REG-003, keyed by its lower-cased name until chat claims it).
+ * Whether a viewer lookup may read a row (MEM-VWR-VIEWER-011): a chat viewer in the `viewerKey` format, a voice viewer (MEM-VWR-VOICE-001,
+ * a separate namespace the voice rules read), or an owner placeholder (MEM-VWR-REG-003, keyed by its lower-cased name until chat claims it).
  */
 export const isReadableViewer = (v: { key: string; placeholder: boolean }): boolean => v.placeholder || isViewerKey(v.key) || isVoiceKey(v.key);
 /**
- * Whether a row is name-keyed (MEM-SURF-006): a chat viewer keyed `<platform>:name:<name>`, or an owner placeholder keyed by its lowercased
- * name (MEM-REG-003) until chat claims it. Id-keyed chat rows and voice rows are not.
+ * Whether a row is name-keyed (MEM-NOTES-SURF-006): a chat viewer keyed `<platform>:name:<name>`, or an owner placeholder keyed by its lowercased
+ * name (MEM-VWR-REG-003) until chat claims it. Id-keyed chat rows and voice rows are not.
  */
 export const isNameKeyed = (v: { key: string; placeholder: boolean }): boolean => v.placeholder || /^[^:]+:name:/.test(v.key);
 
-/** A Discord id the owner linked to a chat viewer, with the Discord display name last heard under it (MEM-VOICE-004). */
+/** A Discord id the owner linked to a chat viewer, with the Discord display name last heard under it (MEM-VWR-VOICE-004). */
 export interface LinkRow {
   discordId: string;
   discordDisplay: string | null;
@@ -135,14 +135,14 @@ export interface NoteChange {
 export const MAX_NOTE_TEXT = 120;
 export const MAX_NOTE_HINT = 80;
 
-// @spec MEM-NOTE-003
+// @spec MEM-NOTES-NOTE-003
 /** 0 for a non-finite or negative value, 1 for a value above 1. */
 export function clamp01(x: number): number {
   if (!Number.isFinite(x) || x < 0) return 0;
   return x > 1 ? 1 : x;
 }
 
-// @spec MEM-NOTE-002, MEM-NOTE-003
+// @spec MEM-NOTES-NOTE-002, MEM-NOTES-NOTE-003
 /** Strength at `now`: `strength × 0.5 ^ ((now − strength_at) / half_life(layer))`, clamped. Computed on read, so nothing runs for a note to fade. */
 export function effectiveStrength(
   n: { layer: Layer; strength: number; strengthAt: Date },
@@ -154,26 +154,26 @@ export function effectiveStrength(
   return clamp01(n.strength * Math.pow(0.5, elapsed / halfLifeMs));
 }
 
-// @spec MEM-NOTE-005
+// @spec MEM-NOTES-NOTE-005
 /** `e + (1 − e) × reinforce` for effective strength `e`. */
 export function reinforcedStrength(e: number, cfg: Pick<NotesConfig, "reinforce">): number {
   return clamp01(e + (1 - e) * cfg.reinforce);
 }
 
-// @spec MEM-NOTE-010
+// @spec MEM-NOTES-NOTE-010
 const DEFAULT_HINTS: Partial<Record<Category, string>> = {
   health: "only if they bring it up; never quote it",
   family: "check in warmly and gently; never name or quote it",
 };
 export const defaultHint = (category: Category): string | undefined => DEFAULT_HINTS[category];
 
-// @spec MEM-NOTE-010
+// @spec MEM-NOTES-NOTE-010
 /** The trimmed hint, or the category default when a `health` or `family` note has none. */
 export function withDefaultHint(category: Category, hint: string | null | undefined): string | undefined {
   return hint?.trim() || defaultHint(category);
 }
 
-// @spec MEM-NOTE-009
+// @spec MEM-NOTES-NOTE-009
 const FORBIDDEN_TOPICS: readonly RegExp[] = [
   // politics
   /\b(politic\w*|election|vot(?:e|es|ed|ing)|democrat\w*|republican\w*|liberals?|conservatives?|trump|biden|maga|gop|leftists?|right-wing|left-wing|communis\w*|socialis\w*|fascis\w*|libertarian\w*|abortion|immigration)\b/i,

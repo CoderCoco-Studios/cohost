@@ -15,4 +15,4 @@
  */
 import { runMemory } from "./main.js";
 
-void runMemory(); // the shared bootstrap logs a fatal error and exits 1 (MEM-START-006)
+void runMemory(); // the shared bootstrap logs a fatal error and exits 1 (MEM-RT-START-006)

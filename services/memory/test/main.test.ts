@@ -37,7 +37,7 @@ function env(bus: GroupBus, over: Record<string, unknown> = MOCK) {
   };
 }
 
-// @spec MOD-MAN-009, MEM-START-005
+// @spec MOD-MAN-009, MEM-RT-START-005
 test("runMemory starts the heartbeat, subscribes its three groups and reports ready on the shared bootstrap", async () => {
   const bus = new GroupBus();
   const { env: e, shutdown, exits } = env(bus);
@@ -50,7 +50,7 @@ test("runMemory starts the heartbeat, subscribes its three groups and reports re
   for (const fn of shutdown) await fn();
 });
 
-// @spec MEM-START-006, MEM-CONSOL-013
+// @spec MEM-RT-START-006, MEM-NOTES-CONSOL-013
 test("shutdown stops the bus and then closes the store", async () => {
   const bus = new GroupBus();
   const order: string[] = [];
@@ -68,7 +68,7 @@ test("shutdown stops the bus and then closes the store", async () => {
   } finally { closeStore.mock.restore(); }
 });
 
-// @spec MEM-WRITE-016, MEM-START-006
+// @spec MEM-EPI-WRITE-016, MEM-RT-START-006
 test("shutdown stops the bus, writes the open streamed line, then closes the store", async () => {
   const bus = new GroupBus();
   const order: string[] = [];
@@ -90,7 +90,7 @@ test("shutdown stops the bus, writes the open streamed line, then closes the sto
   } finally { remember.mock.restore(); closeStore.mock.restore(); }
 });
 
-// @spec MEM-START-006
+// @spec MEM-RT-START-006
 test("a startup failure logs fatal and exits 1", async () => {
   const bus = new GroupBus();
   bus.subscribe = (async () => { throw new Error("redis down"); }) as never;
@@ -101,7 +101,7 @@ test("a startup failure logs fatal and exits 1", async () => {
   assert.ok(msgs("error").includes("fatal"));
 });
 
-// @spec MEM-HEALTH-008
+// @spec MEM-RT-HEALTH-008
 test("the heartbeat carries a hook dependency per llm hook, and none for a rules hook", async () => {
   const bus = new GroupBus();
   const { env: e, shutdown } = env(bus, { brain: { memory: { store: "memory", embedder: "hash", notes: { capture: { kind: "llm" }, consolidator: { kind: "rules" } } } } });
@@ -114,7 +114,7 @@ test("the heartbeat carries a hook dependency per llm hook, and none for a rules
   for (const fn of shutdown) await fn();
 });
 
-// @spec MEM-HEALTH-009
+// @spec MEM-RT-HEALTH-009
 test("both llm hooks are pinged once at startup, and each one that does not answer is warned about", async () => {
   const saved = process.env.OLLAMA_URL;
   process.env.OLLAMA_URL = "http://127.0.0.1:1"; // nothing listens: the notes hooks run on local ollama

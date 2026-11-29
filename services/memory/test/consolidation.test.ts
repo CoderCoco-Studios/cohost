@@ -27,7 +27,7 @@ function setup(over: Record<string, unknown> = {}) {
   return { store, cfg, hook, calls, pass, viewer, note, lines, advance: (ms: number) => { now += ms; }, now: () => now, answer: (f: typeof answer) => { answer = f; } };
 }
 
-// @spec MEM-CONSOL-004
+// @spec MEM-NOTES-CONSOL-004
 test("a pass processes each viewer with a dirty note, one at a time, and leaves the others alone", async () => {
   const t = setup();
   const [a, b, c] = [await t.viewer("amy"), await t.viewer("bob"), await t.viewer("cat")];
@@ -42,7 +42,7 @@ test("a pass processes each viewer with a dirty note, one at a time, and leaves 
   assert.equal(await t.store.dirtyNoteCount(), 0);
 });
 
-// @spec MEM-CONSOL-004, MEM-CONSOL-005
+// @spec MEM-NOTES-CONSOL-004, MEM-NOTES-CONSOL-005
 test("the consolidator is given the viewer's name, the notes that remain and the suppression reasons", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -62,7 +62,7 @@ test("the consolidator is given the viewer's name, the notes that remain and the
   assert.equal(input.notes[1]!.hint, "only if they bring it up; never quote it");
 });
 
-// @spec MEM-NOTE-006
+// @spec MEM-NOTES-NOTE-006
 test("a recent note that reached promote_mentions moves to core keeping its strength", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -75,7 +75,7 @@ test("a recent note that reached promote_mentions moves to core keeping its stre
   assert.equal(notes.find((x) => x.id === low.id)!.layer, "recent");
 });
 
-// @spec MEM-NOTE-007
+// @spec MEM-NOTES-NOTE-007
 test("a core note below demote_below moves to recent at its effective strength, mentions reset, clock restarted", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -91,7 +91,7 @@ test("a core note below demote_below moves to recent at its effective strength, 
   assert.equal(notes.find((x) => x.id === fresh.id)!.layer, "recent", "the second core note also fell below 0.3");
 });
 
-// @spec MEM-NOTE-007
+// @spec MEM-NOTES-NOTE-007
 test("a core note still above demote_below stays core", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -101,7 +101,7 @@ test("a core note still above demote_below stays core", async () => {
   assert.equal((await t.store.listNotes(k)).find((x) => x.id === n.id)!.layer, "core");
 });
 
-// @spec MEM-NOTE-008
+// @spec MEM-NOTES-NOTE-008
 test("a recent note below drop_below is deleted with no deletion record", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -113,7 +113,7 @@ test("a recent note below drop_below is deleted with no deletion record", async 
   assert.deepEqual(await t.store.listDeletions(k), []);
 });
 
-// @spec MEM-NOTE-007, MEM-NOTE-008
+// @spec MEM-NOTES-NOTE-007, MEM-NOTES-NOTE-008
 test("a core note that has faded below drop_below is demoted and then dropped in the same pass", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -124,7 +124,7 @@ test("a core note that has faded below drop_below is demoted and then dropped in
   assert.deepEqual((await t.store.listNotes(k)).map((n) => n.text), ["recent fact"]);
 });
 
-// @spec MEM-NOTE-006, MEM-NOTE-008
+// @spec MEM-NOTES-NOTE-006, MEM-NOTES-NOTE-008
 test("thresholds come from config", async () => {
   const t = setup({ notes: { promote_mentions: 2, drop_below: 0.5 } });
   const k = await t.viewer("amy");
@@ -143,7 +143,7 @@ test("thresholds come from config", async () => {
   assert.equal((await t2.store.listNotes(k2)).find((n) => n.id === n2.id)!.layer, "core");
 });
 
-// @spec MEM-CONSOL-009
+// @spec MEM-NOTES-CONSOL-009
 test("notes similar to a viewer's reason-carrying deletion are dropped without a deletion record; soft deletions never suppress", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -163,7 +163,7 @@ test("notes similar to a viewer's reason-carrying deletion are dropped without a
   assert.deepEqual((await t.store.listNotes(other)).map((n) => n.text), ["is saving for a new car"]);
 });
 
-// @spec MEM-CONSOL-009
+// @spec MEM-NOTES-CONSOL-009
 test("suppression uses suppress_similarity from config", async () => {
   const t = setup({ notes: { suppress_similarity: 0.99 } });
   const k = await t.viewer("amy");
@@ -174,7 +174,7 @@ test("suppression uses suppress_similarity from config", async () => {
   assert.equal((await t.store.listNotes(k)).length, 1);
 });
 
-// @spec MEM-CONSOL-005, MEM-CONSOL-006
+// @spec MEM-NOTES-CONSOL-005, MEM-NOTES-CONSOL-006
 test("merge keeps one note: merged text, core if any member was core, strongest reinforced once per extra member, mentions summed", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -194,7 +194,7 @@ test("merge keeps one note: merged text, core if any member was core, strongest 
   assert.deepEqual(await t.store.listDeletions(k), [], "merged members leave no deletion record");
 });
 
-// @spec MEM-CONSOL-005
+// @spec MEM-NOTES-CONSOL-005
 test("rewrite changes text, category or hint of one note; a sensitive category gets the default hint", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -212,7 +212,7 @@ test("rewrite changes text, category or hint of one note; a sensitive category g
   assert.deepEqual([nb.text, nb.category, nb.hint], ["plays Hades", "family", "be gentle"]);
 });
 
-// @spec MEM-CONSOL-005
+// @spec MEM-NOTES-CONSOL-005
 test("drop deletes one note without a deletion record", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -224,7 +224,7 @@ test("drop deletes one note without a deletion record", async () => {
   assert.deepEqual(await t.store.listDeletions(k), []);
 });
 
-// @spec MEM-CONSOL-005
+// @spec MEM-NOTES-CONSOL-005
 test("operations naming unknown, faded or already-consumed ids are discarded without disturbing the rest", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -243,7 +243,7 @@ test("operations naming unknown, faded or already-consumed ids are discarded wit
   assert.deepEqual((await t.store.listNotes(k)).map((n) => n.text), ["plays Celeste a lot"]);
 });
 
-// @spec MEM-CONSOL-005
+// @spec MEM-NOTES-CONSOL-005
 test("the rules fallback proposes no operations", () => {
   assert.deepEqual(consolidatorImpl.rules({ viewer: "amy", notes: [], suppressionReasons: [] }), { ops: [] });
 });
@@ -259,7 +259,7 @@ const sample: ConsolidatorInput = {
 };
 const validate = (raw: unknown) => consolidatorImpl.llm!.validate(raw, sample);
 
-// @spec MEM-CONSOL-005
+// @spec MEM-NOTES-CONSOL-005
 test("the consolidator answer accepts merge, rewrite and drop and discards anything else", () => {
   const out = validate({ ops: [
     { op: "merge", ids: [1, 2], text: "loves Hades" },
@@ -292,7 +292,7 @@ test("the consolidator answer accepts merge, rewrite and drop and discards anyth
   assert.equal(validate("text"), undefined);
 });
 
-// @spec MEM-CONSOL-005, MEM-NOTE-009
+// @spec MEM-NOTES-CONSOL-005, MEM-NOTES-NOTE-009
 test("the consolidator prompt forbids politics and money and carries the notes and reasons", () => {
   const llm = consolidatorImpl.llm!;
   assert.match(llm.system, /politic/i);
@@ -303,7 +303,7 @@ test("the consolidator prompt forbids politics and money and carries the notes a
   assert.match(user, /no spending talk/);
 });
 
-// @spec MEM-CONSOL-005
+// @spec MEM-NOTES-CONSOL-005
 test("a consolidator hook configured as rules proposes nothing, and a pass still does the arithmetic", async () => {
   const t = setup();
   const hook = createConsolidatorHook(testConfig(), recordingLog().log);
@@ -315,7 +315,7 @@ test("a consolidator hook configured as rules proposes nothing, and a pass still
   assert.equal((await t.store.listNotes(k))[0]!.layer, "core");
 });
 
-// @spec MEM-NOTE-011
+// @spec MEM-NOTES-NOTE-011
 test("notes hooks run on local ollama unless the hook names a provider; mock is inherited", () => {
   const llm = (provider: string) => testConfig({ llm: { provider, model: "m" } }).llm;
   const hook = (over: Record<string, unknown> = {}) => testConfig({ brain: { memory: { notes: { consolidator: { kind: "llm", ...over } } } } }).brain.memory.notes.consolidator;
@@ -328,7 +328,7 @@ test("notes hooks run on local ollama unless the hook names a provider; mock is 
   assert.equal(notesHookLlm(llm("anthropic"), hook()).model, "m", "the model is still inherited");
 });
 
-// @spec MEM-NOTE-011
+// @spec MEM-NOTES-NOTE-011
 test("the consolidator hook builds an ollama provider under a hosted cortex, and a hook-named provider wins", () => {
   const cfg = (provider: string, hook: Record<string, unknown> = {}) =>
     testConfig({ llm: { provider, model: "m" }, brain: { memory: { notes: { consolidator: { kind: "llm", ...hook } } } } });
@@ -339,13 +339,13 @@ test("the consolidator hook builds an ollama provider under a hosted cortex, and
   assert.equal(providerOf(cfg("anthropic", { llm: { provider: "openai", model: "gpt-x" } })), "openai");
 });
 
-// @spec MEM-NOTE-012
+// @spec MEM-NOTES-NOTE-012
 test("under llm.provider mock the consolidator hook is built on mock even when the hook names ollama", () => {
   const c = testConfig({ llm: { provider: "mock", model: "m" }, brain: { memory: { notes: { consolidator: { kind: "llm", llm: { provider: "ollama", model: "q" } } } } } });
   assert.equal((createConsolidatorHook(c, recordingLog().log) as unknown as { provider: { name: string } }).provider.name, "mock");
 });
 
-// @spec MEM-CONSOL-007
+// @spec MEM-NOTES-CONSOL-007
 test("a note reinforced while the model ran keeps its reinforcement and stays dirty; the rest of the viewer commits", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -359,7 +359,7 @@ test("a note reinforced while the model ran keeps its reinforcement and stays di
   assert.equal(notes.find((n) => n.id === b.id)!.dirty, false);
 });
 
-// @spec MEM-CONSOL-007
+// @spec MEM-NOTES-CONSOL-007
 test("a note the owner deleted while the model ran stays deleted", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -375,7 +375,7 @@ test("a note the owner deleted while the model ran stays deleted", async () => {
   assert.deepEqual((await t.store.listDeletions(k)).map((d) => d.text), ["plays Hades"]);
 });
 
-// @spec MEM-CONSOL-008
+// @spec MEM-NOTES-CONSOL-008
 test("every processed note is marked clean, including when the hook fell back to rules", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -386,7 +386,7 @@ test("every processed note is marked clean, including when the hook fell back to
   assert.equal(await t.store.dirtyNoteCount(), 0);
 });
 
-// @spec MEM-CONSOL-008
+// @spec MEM-NOTES-CONSOL-008
 test("a hook that throws is treated as proposing nothing", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -398,7 +398,7 @@ test("a hook that throws is treated as proposing nothing", async () => {
   assert.deepEqual([n.dirty, n.layer], [false, "core"]);
 });
 
-// @spec MEM-CONSOL-010
+// @spec MEM-NOTES-CONSOL-010
 test("a pass that cannot take the lock is skipped and logged", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -411,7 +411,7 @@ test("a pass that cannot take the lock is skipped and logged", async () => {
   assert.equal((await t.pass()).status, "completed", "and runs once the lock is free");
 });
 
-// @spec MEM-CONSOL-011
+// @spec MEM-NOTES-CONSOL-011
 test("an error partway keeps the viewers already committed and leaves the rest dirty", async () => {
   const t = setup();
   const [a, b, c] = [await t.viewer("amy"), await t.viewer("bob"), await t.viewer("cat")];
@@ -429,7 +429,7 @@ test("an error partway keeps the viewers already committed and leaves the rest d
   assert.deepEqual([next.status, next.viewers], ["completed", 2], "the next pass catches up");
 });
 
-// @spec MEM-CONSOL-011
+// @spec MEM-NOTES-CONSOL-011
 test("a pass told to stop finishes the viewer in progress and leaves the rest dirty", async () => {
   const t = setup();
   const ctl = new AbortController();
@@ -443,7 +443,7 @@ test("a pass told to stop finishes the viewer in progress and leaves the rest di
   assert.equal(await t.store.getMeta("notes.last_consolidation"), undefined);
 });
 
-// @spec MEM-CONSOL-003
+// @spec MEM-NOTES-CONSOL-003
 test("the gate is awaited before each viewer, so a pass waits between viewers", async () => {
   const t = setup();
   const [a, b] = [await t.viewer("amy"), await t.viewer("bob")];
@@ -454,7 +454,7 @@ test("the gate is awaited before each viewer, so a pass waits between viewers", 
   assert.deepEqual(events, ["gate", "hook:amy", "gate", "hook:bob"]);
 });
 
-// @spec MEM-CONSOL-014
+// @spec MEM-NOTES-CONSOL-014
 test("a completed pass records when it finished and how many viewers and notes it processed", async () => {
   const t = setup();
   const [a, b] = [await t.viewer("amy"), await t.viewer("bob")];
@@ -467,7 +467,7 @@ test("a completed pass records when it finished and how many viewers and notes i
   assert.deepEqual(rec, { at: new Date(t.now()).toISOString(), viewers: 2, notes: 3 });
 });
 
-// @spec MEM-CONSOL-014
+// @spec MEM-NOTES-CONSOL-014
 test("a pass with nothing dirty still completes and records zero", async () => {
   const t = setup();
   const res = await t.pass();
@@ -475,7 +475,7 @@ test("a pass with nothing dirty still completes and records zero", async () => {
   assert.equal(JSON.parse((await t.store.getMeta("notes.last_consolidation"))!).viewers, 0);
 });
 
-// @spec MEM-CONSOL-016
+// @spec MEM-NOTES-CONSOL-016
 test("a completed pass purges deletions without a reason older than the retention, and keeps reasons", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -488,7 +488,7 @@ test("a completed pass purges deletions without a reason older than the retentio
   assert.deepEqual((await t.store.listDeletions(k)).map((d) => d.text), ["old with reason", "fresh soft"]);
 });
 
-// @spec MEM-CONSOL-016
+// @spec MEM-NOTES-CONSOL-016
 test("deleted_retention_days comes from config", async () => {
   const t = setup({ notes: { deleted_retention_days: 2 } });
   const k = await t.viewer("amy");
@@ -498,7 +498,7 @@ test("deleted_retention_days comes from config", async () => {
   assert.deepEqual(await t.store.listDeletions(k), []);
 });
 
-// @spec MEM-CONSOL-004
+// @spec MEM-NOTES-CONSOL-004
 test("a viewer whose notes were all cleaned meanwhile is not processed", async () => {
   const t = setup();
   const k = await t.viewer("amy");
@@ -511,7 +511,7 @@ test("a viewer whose notes were all cleaned meanwhile is not processed", async (
   assert.equal(t.calls.length, 0);
 });
 
-// @spec MEM-NOTE-009, MEM-CONSOL-005
+// @spec MEM-NOTES-NOTE-009, MEM-NOTES-CONSOL-005
 test("a consolidator operation whose text or hint is about politics, money or subscriber status is discarded", async () => {
   const { validateOp } = await import("../src/consolidator.js");
   const ids = new Set([1, 2]);
@@ -523,7 +523,7 @@ test("a consolidator operation whose text or hint is about politics, money or su
   assert.deepEqual(validateOp({ op: "drop", id: 2 }, ids), { op: "drop", id: 2 });
 });
 
-// @spec MEM-CONSOL-005
+// @spec MEM-NOTES-CONSOL-005
 test("a null hint on a consolidator operation is an absent hint, not a reason to discard it", async () => {
   const { validateOp } = await import("../src/consolidator.js");
   const ids = new Set([1, 2]);
@@ -532,7 +532,7 @@ test("a null hint on a consolidator operation is an absent hint, not a reason to
   assert.equal(validateOp({ op: "rewrite", id: 1, hint: null }, ids), undefined, "a rewrite that changes nothing is still discarded");
 });
 
-// @spec MEM-CONSOL-018
+// @spec MEM-NOTES-CONSOL-018
 test("the consolidator user prompt quotes each note's text and hint exactly once", () => {
   const user = consolidatorImpl.llm!.user({
     viewer: "amy",
@@ -545,7 +545,7 @@ test("the consolidator user prompt quotes each note's text and hint exactly once
   assert.equal(user.split("»").length - 1, 2);
 });
 
-// @spec MEM-CONSOL-019
+// @spec MEM-NOTES-CONSOL-019
 test("the consolidator labels the viewer with speakerLabel and carries the notice and the learn-facts-follow-nothing statement", () => {
   const llm = consolidatorImpl.llm!;
   const user = llm.user({ ...sample, viewer: "Amy (mod): [x]" });

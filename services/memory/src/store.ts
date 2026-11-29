@@ -12,7 +12,7 @@ export type MemoryKind = "chat" | "speech" | "self";
 
 export type ChatPlatform = "twitch" | "youtube" | "discord";
 
-/** The chat ids a `chat` row records (MEM-WRITE-009); absent on every other kind. */
+/** The chat ids a `chat` row records (MEM-EPI-WRITE-009); absent on every other kind. */
 export interface ChatIds {
   platform?: ChatPlatform;
   userId?: string;
@@ -39,70 +39,70 @@ export interface MemoryBackend {
    */
   connect(): Promise<void>;
   /**
-   * Re-embed every stored vector with the store's embedder and move the vector columns to its dimension (MEM-REEMBED-001).
+   * Re-embed every stored vector with the store's embedder and move the vector columns to its dimension (MEM-RT-REEMBED-001).
    * `tables` has one entry per migrated table with the rows embedded by this call, empty when nothing needed migrating.
    */
   reembed(onProgress?: (table: string, done: number) => void): Promise<ReembedResult>;
   remember(kind: MemoryKind, who: string, text: string, ids?: ChatIds): Promise<void>;
   recall(query: string, k?: number): Promise<Memory[]>;
   /**
-   * Delete the stored `chat` rows a removal names (MEM-FORGET-002..004): `message` by platform and message id, `user` by platform and user id,
-   * `all` nothing. Deletes nothing, and raises nothing, when no row matches (MEM-FORGET-005).
+   * Delete the stored `chat` rows a removal names (MEM-EPI-FORGET-002..004): `message` by platform and message id, `user` by platform and user id,
+   * `all` nothing. Deletes nothing, and raises nothing, when no row matches (MEM-EPI-FORGET-005).
    */
   forgetChat(removal: ChatRemoval): Promise<void>;
-  /** Count one chat line for the viewer: upsert by `key` (a `viewerKey`, stored as given, MEM-VIEWER-008), keep `display` and the subscriber flag current, claim a matching placeholder row (MEM-REG-004). */
+  /** Count one chat line for the viewer: upsert by `key` (a `viewerKey`, stored as given, MEM-VWR-VIEWER-008), keep `display` and the subscriber flag current, claim a matching placeholder row (MEM-VWR-REG-004). */
   touchViewer(userKey: string, display: string, opts?: { isSub?: boolean }): Promise<ViewerTouch>;
   getViewer(userKey: string): Promise<ViewerRow | undefined>;
-  /** The chat viewer a Discord speaker id is linked to (MEM-SURF-008); undefined when the id has no link or the id is refused (MEM-VOICE-011). */
+  /** The chat viewer a Discord speaker id is linked to (MEM-NOTES-SURF-008); undefined when the id has no link or the id is refused (MEM-VWR-VOICE-011). */
   getLinkedViewer(discordId: string): Promise<ViewerRow | undefined>;
   /**
-   * The name-keyed viewer (MEM-SURF-006) whose display equals `name` case-insensitively, the latest `last_seen` when several do: a chat row keyed
-   * `<platform>:name:<name>` or an owner placeholder (MEM-REG-003). Never an id-keyed chat row or a voice row, whatever its display.
+   * The name-keyed viewer (MEM-NOTES-SURF-006) whose display equals `name` case-insensitively, the latest `last_seen` when several do: a chat row keyed
+   * `<platform>:name:<name>` or an owner placeholder (MEM-VWR-REG-003). Never an id-keyed chat row or a voice row, whatever its display.
    */
   findNameKeyedViewerByDisplay(name: string): Promise<ViewerRow | undefined>;
-  /** The viewer's row, created with `msg_count` 0 when missing (claiming a matching placeholder like `touchViewer` does) and never counting a message: capture's way to write a note before the `memory` group has seen the line (MEM-CAPTURE-011). */
+  /** The viewer's row, created with `msg_count` 0 when missing (claiming a matching placeholder like `touchViewer` does) and never counting a message: capture's way to write a note before the `memory` group has seen the line (MEM-NOTES-CAPTURE-011). */
   ensureViewer(userKey: string, display: string): Promise<ViewerRow>;
   /**
    * A speaker heard in Discord voice: resolve their viewer (the linked chat viewer, else the voice viewer `discord:<id>`), create the
-   * voice row when missing with no messages counted, and refresh `last_seen` and the Discord display name (MEM-VOICE-001).
+   * voice row when missing with no messages counted, and refresh `last_seen` and the Discord display name (MEM-VWR-VOICE-001).
    */
   touchSpeaker(speakerId: string, display: string): Promise<ViewerRow>;
   /**
    * Link a Discord id to the chat viewer named by `target` (a key or a display name): the voice viewer's notes and deletions move over, dirty,
-   * and the voice row goes; undefined when no such non-voice viewer exists (MEM-VOICE-005).
+   * and the voice row goes; undefined when no such non-voice viewer exists (MEM-VWR-VOICE-005).
    */
   linkDiscord(discordId: string, target: string): Promise<LinkResult | undefined>;
-  /** Remove a Discord id's link, leaving every note where it is; false when the id was not linked (MEM-VOICE-006). */
+  /** Remove a Discord id's link, leaving every note where it is; false when the id was not linked (MEM-VWR-VOICE-006). */
   unlinkDiscord(discordId: string): Promise<boolean>;
-  /** The Discord ids linked to a viewer (MEM-VOICE-009). */
+  /** The Discord ids linked to a viewer (MEM-NOTES-VOICE-009). */
   listLinks(userKey: string): Promise<LinkRow[]>;
-  /** Embed `text` with the same embedder the store uses for notes, so the vectors compare with stored note and deletion embeddings (MEM-CAPTURE-005). */
+  /** Embed `text` with the same embedder the store uses for notes, so the vectors compare with stored note and deletion embeddings (MEM-NOTES-CAPTURE-005). */
   embedText(text: string): Promise<number[]>;
-  /** Set or clear the owner's regular flag by key or display name; a name with no row gets a placeholder when setting (MEM-REG-003). Clearing a name with no row returns undefined. */
+  /** Set or clear the owner's regular flag by key or display name; a name with no row gets a placeholder when setting (MEM-VWR-REG-003). Clearing a name with no row returns undefined. */
   setRegular(keyOrName: string, regular: boolean): Promise<ViewerRow | undefined>;
   insertNote(note: NewNote): Promise<NoteRow>;
-  /** Reinforce a note with a fresh mention (MEM-NOTE-005); undefined when it no longer exists. */
+  /** Reinforce a note with a fresh mention (MEM-NOTES-NOTE-005); undefined when it no longer exists. */
   reinforceNote(id: number): Promise<NoteRow | undefined>;
   listNotes(userKey: string): Promise<NoteRow[]>;
-  /** Record `at` as the time these notes were last sent to the cortex (MEM-SURF-004); not a content change, so version and dirty stay. */
+  /** Record `at` as the time these notes were last sent to the cortex (MEM-NOTES-SURF-004); not a content change, so version and dirty stay. */
   markSurfaced(noteIds: number[], at: Date): Promise<void>;
   listDeletions(userKey: string): Promise<DeletionRow[]>;
   /** Delete a note and record it (with its effective strength and the trimmed reason, none when blank); false when it does not exist. */
   deleteNote(id: number, reason?: string): Promise<boolean>;
-  /** Viewers newest-seen first with their stored-note counts, optionally only those whose display contains `query` (case-insensitive, literal); `limit` defaults to 500 (MEM-ADMIN-001). */
+  /** Viewers newest-seen first with their stored-note counts, optionally only those whose display contains `query` (case-insensitive, literal); `limit` defaults to 500 (MEM-NOTES-ADMIN-001). */
   listViewers(opts?: { query?: string; limit?: number }): Promise<ViewerSummary[]>;
-  /** Undo a deletion: recreate the note with its recorded strength from now, clean, and delete the record (MEM-ADMIN-004); undefined when the record does not exist. */
+  /** Undo a deletion: recreate the note with its recorded strength from now, clean, and delete the record (MEM-NOTES-ADMIN-004); undefined when the record does not exist. */
   restoreDeletion(id: number): Promise<NoteRow | undefined>;
-  /** Delete every note of a viewer as `deleteNote` does, giving each record the same reason; returns how many (MEM-ADMIN-005). */
+  /** Delete every note of a viewer as `deleteNote` does, giving each record the same reason; returns how many (MEM-NOTES-ADMIN-005). */
   clearNotes(userKey: string, reason?: string): Promise<number>;
   dirtyNoteCount(): Promise<number>;
   /** Keys of viewers with at least one dirty note. */
   dirtyViewerKeys(): Promise<string[]>;
-  /** Apply a consolidation pass's changes for one viewer in one transaction, each only while the note's version is unchanged (MEM-CONSOL-007). */
+  /** Apply a consolidation pass's changes for one viewer in one transaction, each only while the note's version is unchanged (MEM-NOTES-CONSOL-007). */
   commitViewer(userKey: string, ops: NoteOp[]): Promise<void>;
   /** Delete deletion records without a reason older than `olderThan`; returns how many. */
   purgeSoftDeletions(olderThan: Date): Promise<number>;
-  /** Run `fn` holding the consolidation lock; `{ ran: false }` when another pass holds it (MEM-CONSOL-010). */
+  /** Run `fn` holding the consolidation lock; `{ ran: false }` when another pass holds it (MEM-NOTES-CONSOL-010). */
   withConsolidationLock<T>(fn: () => Promise<T>): Promise<{ ran: true; value: T } | { ran: false }>;
   recentSince(after: ReflectCursor, limit?: number): Promise<Memory[]>;
   getMeta(k: string): Promise<string | undefined>;
@@ -116,7 +116,7 @@ export interface ReembedResult {
   tables: Record<string, number>;
 }
 
-/** A `chat.removed` as the store needs it (MEM-FORGET-002..004). */
+/** A `chat.removed` as the store needs it (MEM-EPI-FORGET-002..004). */
 export interface ChatRemoval {
   platform: ChatPlatform;
   scope: "message" | "user" | "all";
@@ -127,7 +127,7 @@ export interface ChatRemoval {
 export interface ViewerTouch {
   msgCount: number;
   isNew: boolean;
-  /** MEM-REG-001. */
+  /** MEM-VWR-REG-001. */
   regular: boolean;
 }
 
@@ -167,13 +167,13 @@ export class MemoryStore implements MemoryBackend {
     this.pool = new pg.Pool({ connectionString: urls.database(), max: 4 });
   }
 
-  // @spec MEM-HEALTH-005
+  // @spec MEM-RT-HEALTH-005
   private query<R extends pg.QueryResultRow = pg.QueryResultRow>(sql: string, params?: unknown[]): Promise<pg.QueryResult<R>> {
     return this.run(() => this.pool.query<R>(sql, params)) as Promise<pg.QueryResult<R>>;
   }
 
-  // @spec MEM-STORE-001
-  // @spec MEM-STORE-004
+  // @spec MEM-RT-STORE-001
+  // @spec MEM-RT-STORE-004
   async init(): Promise<void> {
     // Probe embedding size so the table matches whatever model is configured.
     this.dims = (await this.llm.embed("hello")).length;
@@ -235,7 +235,7 @@ export class MemoryStore implements MemoryBackend {
         deleted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         embedding vector(${this.dims})
       )`);
-    // @spec MEM-VOICE-010
+    // @spec MEM-VWR-VOICE-010
     await this.query(`
       CREATE TABLE IF NOT EXISTS viewer_links (
         discord_id TEXT PRIMARY KEY,
@@ -266,7 +266,7 @@ export class MemoryStore implements MemoryBackend {
     }
   }
 
-  // @spec MEM-REEMBED-001, MEM-REEMBED-002, MEM-REEMBED-003
+  // @spec MEM-RT-REEMBED-001, MEM-RT-REEMBED-002, MEM-RT-REEMBED-003
   /**
    * New vectors go into `embedding_new` first and the swap of every table's column happens in one transaction at the end,
    * so a failed run leaves the old columns serving and a rerun embeds only the rows without a new vector. Callers hold the
@@ -336,7 +336,7 @@ export class MemoryStore implements MemoryBackend {
     return d > 0 ? d : undefined;
   }
 
-  // @spec MEM-STORE-002
+  // @spec MEM-RT-STORE-002
   /** pgvector keeps a column's dimension in `atttypmod` (-1 when unconstrained). */
   private async checkDimensions(): Promise<void> {
     const { rows } = await this.query<{ dims: number }>(
@@ -346,8 +346,8 @@ export class MemoryStore implements MemoryBackend {
     if (tableDims > 0 && tableDims !== this.dims) throw new DimensionMismatchError(tableDims, this.dims!);
   }
 
-  // @spec MEM-WRITE-004, MEM-WRITE-005
-  // @spec MEM-WRITE-009
+  // @spec MEM-EPI-WRITE-004, MEM-EPI-WRITE-005
+  // @spec MEM-EPI-WRITE-009
   async remember(kind: MemoryKind, who: string, text: string, ids: ChatIds = {}): Promise<void> {
     try {
       const emb = await this.llm.embed(`${who}: ${text}`);
@@ -360,7 +360,7 @@ export class MemoryStore implements MemoryBackend {
     }
   }
 
-  // @spec MEM-RECALL-002, MEM-RECALL-003, MEM-RECALL-004, MEM-RECALL-005, MEM-RECALL-006
+  // @spec MEM-EPI-RECALL-002, MEM-EPI-RECALL-003, MEM-EPI-RECALL-004, MEM-EPI-RECALL-005, MEM-EPI-RECALL-006
   async recall(query: string, k = this.cfg.recall_k): Promise<Memory[]> {
     if (k <= 0) return [];
     try {
@@ -380,7 +380,7 @@ export class MemoryStore implements MemoryBackend {
     }
   }
 
-  // @spec MEM-FORGET-002, MEM-FORGET-003, MEM-FORGET-004, MEM-FORGET-005
+  // @spec MEM-EPI-FORGET-002, MEM-EPI-FORGET-003, MEM-EPI-FORGET-004, MEM-EPI-FORGET-005
   async forgetChat(r: ChatRemoval): Promise<void> {
     if (r.scope === "message") {
       await this.query("DELETE FROM memories WHERE kind = 'chat' AND platform = $1 AND message_id = $2", [r.platform, r.messageId]);
@@ -389,7 +389,7 @@ export class MemoryStore implements MemoryBackend {
     }
   }
 
-  // @spec MEM-VIEWER-001, MEM-VIEWER-003, MEM-VIEWER-008, MEM-REG-001, MEM-REG-004, MEM-REG-005
+  // @spec MEM-VWR-VIEWER-001, MEM-VWR-VIEWER-003, MEM-VWR-VIEWER-008, MEM-VWR-REG-001, MEM-VWR-REG-004, MEM-VWR-REG-005
   async touchViewer(userKey: string, display: string, opts: { isSub?: boolean } = {}): Promise<ViewerTouch> {
     const key = userKey;
     const isSub = opts.isSub ?? false;
@@ -419,7 +419,7 @@ export class MemoryStore implements MemoryBackend {
     return rows[0] && this.toViewer(rows[0]);
   }
 
-  // @spec MEM-SURF-008
+  // @spec MEM-NOTES-SURF-008
   async getLinkedViewer(discordId: string): Promise<ViewerRow | undefined> {
     let id: string;
     try { id = checkedDiscordId(discordId); } catch { return undefined; }
@@ -430,7 +430,7 @@ export class MemoryStore implements MemoryBackend {
     return rows[0] && this.toViewer(rows[0]);
   }
 
-  // @spec MEM-SURF-006, MEM-VOICE-007
+  // @spec MEM-NOTES-SURF-006, MEM-NOTES-VOICE-007
   async findNameKeyedViewerByDisplay(name: string): Promise<ViewerRow | undefined> {
     const { rows } = await this.query<ViewerSql>(
       `SELECT ${VIEWER_COLS} FROM viewers WHERE lower(display) = lower($1) AND ${NAME_KEYED_VIEWER} ORDER BY last_seen DESC, user_key COLLATE "C" LIMIT 1`,
@@ -439,7 +439,7 @@ export class MemoryStore implements MemoryBackend {
     return rows[0] && this.toViewer(rows[0]);
   }
 
-  // @spec MEM-VOICE-001
+  // @spec MEM-VWR-VOICE-001
   async touchSpeaker(speakerId: string, display: string): Promise<ViewerRow> {
     const id = checkedDiscordId(speakerId);
     const linked = await this.query<{ user_key: string }>(
@@ -457,7 +457,7 @@ export class MemoryStore implements MemoryBackend {
     return this.toViewer(rows[0]!);
   }
 
-  // @spec MEM-VOICE-005
+  // @spec MEM-VWR-VOICE-005
   async linkDiscord(discordId: string, target: string): Promise<LinkResult | undefined> {
     const id = checkedDiscordId(discordId);
     const want = target.trim();
@@ -486,7 +486,7 @@ export class MemoryStore implements MemoryBackend {
     });
   }
 
-  // @spec MEM-VOICE-006
+  // @spec MEM-VWR-VOICE-006
   async unlinkDiscord(discordId: string): Promise<boolean> {
     const res = await this.query("DELETE FROM viewer_links WHERE discord_id = $1", [discordId.toLowerCase()]);
     return (res.rowCount ?? 0) > 0;
@@ -498,7 +498,7 @@ export class MemoryStore implements MemoryBackend {
     return rows.map((r) => ({ discordId: r.discord_id, discordDisplay: r.discord_display }));
   }
 
-  // @spec MEM-CAPTURE-011, MEM-REG-004
+  // @spec MEM-NOTES-CAPTURE-011, MEM-VWR-REG-004
   async ensureViewer(userKey: string, display: string): Promise<ViewerRow> {
     const key = userKey;
     const existing = await this.getViewer(key);
@@ -522,12 +522,12 @@ export class MemoryStore implements MemoryBackend {
     return this.toViewer(rows[0]!);
   }
 
-  // @spec MEM-CAPTURE-005
+  // @spec MEM-NOTES-CAPTURE-005
   async embedText(text: string): Promise<number[]> {
     return this.llm.embed(text);
   }
 
-  // @spec MEM-REG-001, MEM-REG-003
+  // @spec MEM-VWR-REG-001, MEM-VWR-REG-003
   async setRegular(keyOrName: string, regular: boolean): Promise<ViewerRow | undefined> {
     const updated = await this.query<ViewerSql>(
       `UPDATE viewers SET regular_manual = $2
@@ -537,8 +537,8 @@ export class MemoryStore implements MemoryBackend {
       [keyOrName, regular],
     );
     if (updated.rows.length) return this.toViewer(updated.rows[0]!);
-    if (!regular || looksLikeKey(keyOrName)) return undefined; // MEM-REG-006: an owner placeholder is named by a display name, never a key
-    // MEM-REG-003: a placeholder keyed by the lower-cased name.
+    if (!regular || looksLikeKey(keyOrName)) return undefined; // MEM-VWR-REG-006: an owner placeholder is named by a display name, never a key
+    // MEM-VWR-REG-003: a placeholder keyed by the lower-cased name.
     const key = keyOrName.toLowerCase();
     const { rows } = await this.query<ViewerSql>(
       `INSERT INTO viewers (user_key, display, msg_count, regular_manual, placeholder) VALUES ($1,$2,0,true,true)
@@ -574,7 +574,7 @@ export class MemoryStore implements MemoryBackend {
     }
   }
 
-  // @spec MEM-NOTE-001, MEM-NOTE-004, MEM-NOTE-010
+  // @spec MEM-NOTES-NOTE-001, MEM-NOTES-NOTE-004, MEM-NOTES-NOTE-010
   async insertNote(n: NewNote): Promise<NoteRow> {
     const text = n.text.trim();
     const embedding = toVector(n.embedding ?? await this.llm.embed(text));
@@ -590,7 +590,7 @@ export class MemoryStore implements MemoryBackend {
     return toNote(rows[0]!);
   }
 
-  // @spec MEM-NOTE-004, MEM-NOTE-005
+  // @spec MEM-NOTES-NOTE-004, MEM-NOTES-NOTE-005
   async reinforceNote(id: number): Promise<NoteRow | undefined> {
     return this.tx(async (q) => {
       const { rows } = await q<NoteSql>(`SELECT ${NOTE_COLS} FROM viewer_notes WHERE id = $1 FOR UPDATE`, [id]);
@@ -612,7 +612,7 @@ export class MemoryStore implements MemoryBackend {
     return rows.map(toNote);
   }
 
-  // @spec MEM-SURF-004
+  // @spec MEM-NOTES-SURF-004
   async markSurfaced(noteIds: number[], at: Date): Promise<void> {
     if (!noteIds.length) return;
     await this.query("UPDATE viewer_notes SET last_surfaced_at = $2 WHERE id = ANY($1::bigint[])", [noteIds, at]);
@@ -645,7 +645,7 @@ export class MemoryStore implements MemoryBackend {
     });
   }
 
-  // @spec MEM-ADMIN-001
+  // @spec MEM-NOTES-ADMIN-001
   async listViewers(opts: { query?: string; limit?: number } = {}): Promise<ViewerSummary[]> {
     const q = opts.query?.trim();
     const { rows } = await this.query<ViewerSql & { note_count: number }>(
@@ -659,7 +659,7 @@ export class MemoryStore implements MemoryBackend {
     return rows.map((r) => ({ ...this.toViewer(r), noteCount: r.note_count }));
   }
 
-  // @spec MEM-ADMIN-004, MEM-NOTE-004
+  // @spec MEM-NOTES-ADMIN-004, MEM-NOTES-NOTE-004
   async restoreDeletion(id: number): Promise<NoteRow | undefined> {
     return this.tx(async (q) => {
       const { rows } = await q<DeletionSql>(
@@ -678,7 +678,7 @@ export class MemoryStore implements MemoryBackend {
     });
   }
 
-  // @spec MEM-ADMIN-005
+  // @spec MEM-NOTES-ADMIN-005
   async clearNotes(userKey: string, reason?: string): Promise<number> {
     return this.tx(async (q) => {
       const { rows } = await q<NoteSql>(`SELECT ${NOTE_COLS} FROM viewer_notes WHERE user_key = $1 ORDER BY id FOR UPDATE`, [userKey]);
@@ -705,7 +705,7 @@ export class MemoryStore implements MemoryBackend {
     return rows.map((r) => r.user_key);
   }
 
-  // @spec MEM-CONSOL-007, MEM-CONSOL-008, MEM-NOTE-004
+  // @spec MEM-NOTES-CONSOL-007, MEM-NOTES-CONSOL-008, MEM-NOTES-NOTE-004
   async commitViewer(userKey: string, ops: NoteOp[]): Promise<void> {
     const key = userKey;
     // Rewritten text needs a new embedding; embed before the transaction so no connection waits on the model.
@@ -747,13 +747,13 @@ export class MemoryStore implements MemoryBackend {
     });
   }
 
-  // @spec MEM-CONSOL-016
+  // @spec MEM-NOTES-CONSOL-016
   async purgeSoftDeletions(olderThan: Date): Promise<number> {
     const res = await this.query("DELETE FROM viewer_note_deletions WHERE reason IS NULL AND deleted_at < $1", [olderThan]);
     return res.rowCount ?? 0;
   }
 
-  // @spec MEM-CONSOL-010
+  // @spec MEM-NOTES-CONSOL-010
   /** A session-level advisory lock on one pooled connection: released on unlock, or by Postgres if the connection dies. */
   async withConsolidationLock<T>(fn: () => Promise<T>): Promise<{ ran: true; value: T } | { ran: false }> {
     const client = await this.pool.connect();
@@ -768,7 +768,7 @@ export class MemoryStore implements MemoryBackend {
     }
   }
 
-  // @spec MEM-STORE-003, MEM-REFLECT-008
+  // @spec MEM-RT-STORE-003, MEM-REFLECT-008
   async recentSince(after: ReflectCursor, limit = 400): Promise<Memory[]> {
     const { rows } = await this.query<Memory>(
       `SELECT id, ts, kind, who, text, to_char(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "tsText"
@@ -778,7 +778,7 @@ export class MemoryStore implements MemoryBackend {
     return rows;
   }
 
-  // @spec MEM-STORE-003
+  // @spec MEM-RT-STORE-003
   async getMeta(k: string): Promise<string | undefined> {
     const { rows } = await this.query<{ v: string }>("SELECT v FROM meta WHERE k=$1", [k]);
     return rows[0]?.v;
@@ -812,10 +812,10 @@ const REEMBED_TABLES = [
 const CONSOLIDATION_LOCK = 7_431_900_601;
 
 const VIEWER_COLS = "user_key, display, msg_count, regular_manual, is_sub, placeholder, first_seen, last_seen";
-/** MEM-VIEWER-011: the rows a lookup may read (see `isReadableViewer` in notes.ts). */
+/** MEM-VWR-VIEWER-011: the rows a lookup may read (see `isReadableViewer` in notes.ts). */
 const READABLE_VIEWER = "(placeholder OR user_key ~ '^[^:]+:(id|name):' OR user_key LIKE 'discord:%')";
 const READABLE_VIEWER_V = "(v.placeholder OR v.user_key ~ '^[^:]+:(id|name):' OR v.user_key LIKE 'discord:%')";
-/** MEM-SURF-006: the rows a no-platform notes entry may reach, the name-keyed ones (`isNameKeyed` in notes.ts). */
+/** MEM-NOTES-SURF-006: the rows a no-platform notes entry may reach, the name-keyed ones (`isNameKeyed` in notes.ts). */
 const NAME_KEYED_VIEWER = "(placeholder OR user_key ~ '^[^:]+:name:')";
 
 interface MemoryRow {
@@ -830,7 +830,7 @@ interface MemoryRow {
   similarity?: number;
 }
 
-/** A recalled row with its chat ids, and no id key at all when the row has none (MEM-WRITE-009). */
+/** A recalled row with its chat ids, and no id key at all when the row has none (MEM-EPI-WRITE-009). */
 function memoryFromRow(r: MemoryRow): Memory {
   const { platform, user_id, message_id, ...rest } = r;
   return { ...rest, ...(platform ? { platform } : {}), ...(user_id ? { userId: user_id } : {}), ...(message_id ? { messageId: message_id } : {}) };

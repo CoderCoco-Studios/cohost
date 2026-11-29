@@ -236,7 +236,7 @@ The docs site's Your own model server page explains what cohost asks of an OpenA
 
 ## Hash embedder users
 
-`HashEmbedder` is the one deterministic offline embedder: memory's hash mode on Postgres and memory's in-memory store both embed with it (memory MEM-BACKEND-003, MEM-BACKEND-004), and no other package carries a hasher of its own.
+`HashEmbedder` is the one deterministic offline embedder: memory's hash mode on Postgres and memory's in-memory store both embed with it (memory MEM-RT-BACKEND-003, MEM-RT-BACKEND-004), and no other package carries a hasher of its own.
 
 ## Decisions & Alternatives
 

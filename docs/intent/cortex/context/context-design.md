@@ -15,7 +15,7 @@ The context leaf decides what a reply is built from. It owns the memory recall a
 
 Step 3 of the [think pipeline](../cortex-design.md#the-think-pipeline) (`cortex.ts`): the query is the focus text when it is non-empty, else the last vision summary; when both are empty recall is skipped (`CTX-CTXT-RECALL-001`). If `brain.memory.recall_k <= 0` no request is made. Otherwise the cortex publishes `memory.recall.request {id: uuid, query, k: recall_k}` and waits up to `brain.cortex.recall_timeout_ms` (default 2500) for the reply; timeout logs `memory region did not answer in time` and continues with `[]`; a failed publish resolves `[]` immediately. In parallel it publishes `memory.notes.request` for the viewers in the focus and the window and waits for its reply under the same deadline (`CTX-CTXT-NOTES-001`, `CTX-CTXT-NOTES-002`; see Viewer notes).
 
-Step 4: the cortex looks up the familiarity note of the focus's viewer by its `viewerKey` (its `platform`, `userId` and `who`) and puts it in the prompt; it is deleted only once the reply's `brain.say` (its first clause) is published, so a vetoed, dropped or failed reply keeps it for the next one (`CTX-CTXT-VIEWER-003`; looked up in `cortex.ts`, deleted by the `onPublished` callback of `say()`, and only if a newer note has not replaced it meanwhile). A speech focus asks memory for its notes by its `speakerId` (`CTX-CTXT-NOTES-012`).
+Step 4: the cortex looks up the familiarity note of the focus's viewer by its `viewerKey` (its `platform`, `userId` and `who`) and puts it in the prompt; it is deleted only once the reply's `brain.say` (its first clause) is published, so a vetoed, dropped or failed reply keeps it for the next one (`CTX-CTXT-VIEWER-003`; looked up in `cortex.ts`, deleted by the think's `onSaid` callback, which `publishOut` calls once the first clause's `brain.say` is published, and only if a newer note has not replaced it meanwhile; the same callback consumes the pending glitch, CTX-CTXT-FALL-005). A speech focus asks memory for its notes by its `speakerId` (`CTX-CTXT-NOTES-012`).
 
 The model call's elapsed ms, reason and memory count are logged at `info`; the raw model text, which can echo chat and is unfiltered by the critic, only at `debug` (`CTX-CTXT-PROMPT-007`, `cortex.ts`).
 
@@ -55,7 +55,7 @@ the real Ollama and OpenAI-compatible providers put on the wire and compares it 
 `parseReply` (`prompt.ts`): first line only; strip a leading `Name:` before a
 tag; parse `[emotion]` and optional `[gesture:x]`; strip all remaining bracketed
 text, the delimiters `«` and `»` (`UNTRUSTED_OPEN` and `UNTRUSTED_CLOSE`), surrounding quotes and a leading `word:`; unknown emotion becomes `neutral`;
-gestures are not validated. A streamed reply is parsed as it arrives under the same rules: the tags once at the start ([Streaming the reply](../line/line-design.md#streaming-the-reply)), the stripping on each clause, and the first line as the first newline. The critic's rewrite and a collected reply are parsed whole.
+gestures are not validated. A streamed reply is parsed as it arrives under the same rules: the tags once at the start ([Streaming the reply](../line/line-design.md#streaming-the-reply)), the stripping on each clause, and the first line as the first newline. The critic's rewrite and a collected reply are parsed whole. A reply that is shorter than 2 characters once cleaned ends the think without a line, before the critic is asked ([no-line exit](../cortex-design.md#the-no-line-exit-and-the-single-status-rule), CTX-CTXT-PROMPT-006).
 
 ## Viewer notes
 
@@ -115,7 +115,7 @@ When one of the co-host's lines fails to play and a fallback line is said in its
 
 ## Forgetting removed chat
 
-A `chat.removed` (a message a platform or a moderator removed) goes to the window's `forget`, which drops the removed message, or every message of the user for `scope: user` ([working-memory](../../working-memory/working-memory-design.md)), so it reaches no later prompt (CTX-CTXT-FORGET-001). For `scope: user` the cortex also deletes that viewer's familiarity note, found by the `viewerKey` of the removal's `platform` and `userId` (CTX-CTXT-FORGET-002). A think already in flight is not aborted: it keeps the focus and the notes viewers it took at its start, and reads the transcript and the familiarity note as they stand when its prompt is built (CTX-CTXT-FORGET-003).
+A `chat.removed` (a message a platform or a moderator removed) goes to the window's `forget`, which drops the removed message, or every message of the user for `scope: user` ([working-memory](../../working-memory/working-memory-design.md)), so it reaches no later prompt (CTX-CTXT-FORGET-001). For `scope: user` the cortex also deletes that viewer's familiarity note, found by the `viewerKey` of the removal's `platform` and `userId` (CTX-CTXT-FORGET-002). A think already in flight is not aborted: it keeps the focus and the notes viewers it took at its start; a think that is not provisional reads the transcript and the familiarity note as they stand when its prompt is built, and a provisional think's transcript is the one snapshotted at its start ([early-reply](../early-reply/early-reply-design.md#provisional-think), CTX-PROV-005) (CTX-CTXT-FORGET-003).
 
 ## Decisions & Alternatives
 

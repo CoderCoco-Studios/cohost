@@ -220,7 +220,7 @@ The co-host can set a timer ("remind me in ten minutes"); when it runs out, [too
 
 ## Barge-in
 
-While the co-host speaks, a person can stop it by speaking. Salience owns the decision, because it is the region that decides when the co-host may speak, and it owns the busy state that a stop must release. It never stops audio itself: it publishes `voice.stop` and the body obeys ([voice](../voice/voice-design.md) Stopping, [mouth](../mouth/mouth-design.md) Stopping a line, [connections](../connections/connections-design.md) Flush, [cortex](../cortex/line/line-design.md) Interruption).
+While the co-host speaks, a person can stop it by speaking. Salience owns the decision, because it is the region that decides when the co-host may speak, and it owns the busy state that a stop must release. It never stops audio itself: it publishes `voice.stop` and the body obeys ([voice](../voice/voice-design.md) Stopping, [mouth](../mouth/mouth-design.md) Stopping a line, [connections](../connections/connections-design.md) Flush, [cortex](../cortex/think/think-design.md#interruption) Interruption).
 
 **Trigger.** The check runs in the `speech.heard` handler, right after the line enters the window and before the reflex test. A line interrupts when every one of these holds (SAL-BARGE-001):
 

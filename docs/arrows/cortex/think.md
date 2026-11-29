@@ -26,7 +26,7 @@ Owner decisions of 2026-11-01 on the audit questions (P product, B bug, R robust
 
 ## Barge-in and echo gate
 
-CTX-THINK-EVT-010 (end pending lines on `voice.stop`), CTX-THINK-GATE-010 (no abort) and CTX-THINK-GATE-011 (late interrupted `voice.done` ignored) are `[x]`; CTX-THINK-REPLAN-001 is `[D]`. Design: [line](../../intent/cortex/line/line-design.md#interruption) Interruption and the HLD's Barge-in and echo gate protocol.
+CTX-THINK-EVT-010 (end pending lines on `voice.stop`), CTX-THINK-GATE-010 (no abort) and CTX-THINK-GATE-011 (late interrupted `voice.done` ignored) are `[x]`; CTX-THINK-REPLAN-001 is `[D]`. Design: LLD Interruption and the HLD's Barge-in and echo gate protocol.
 
 ## Key Findings
 

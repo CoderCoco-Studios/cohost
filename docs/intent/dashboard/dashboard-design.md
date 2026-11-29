@@ -694,11 +694,11 @@ The Body page is the dashboard's home (`#body`). It draws the co-host as a holog
 | Thinking | `#body/brain/thinking` | cortex and the language model, and the tools it calls | cortex, tools | `brain.say`, `brain.clause`, `brain.status`, `tool.request`, `tool.confirm`, `tool.answer`, `tool.result`, `tool.timer`, `control` `say` |
 | Attention | `#body/brain/attention` | salience: what is worth answering, and barge-in | salience | `attention.focus`, `attention.resolve` |
 | Mood | `#body/brain/mood` | affect: the running mood | affect | `affect.state` |
-| Persona | `#body/brain/persona` | The personality document every reply starts from | none | `control` `reload_personality` |
-| Short-term memory | `#body/brain/short-term-memory` | The working-memory window each region keeps (the `working_memory_*` settings) | none | `control` `forget_context` |
+| Persona | `#body/brain/persona` | The personality document every reply starts from | cortex | `control` `reload_personality` |
+| Short-term memory | `#body/brain/short-term-memory` | The working-memory window each region keeps (the `working_memory_*` settings) | cortex | `control` `forget_context` |
 | Long-term memory | `#body/brain/long-term-memory` | Viewer memory, recall and consolidation | memory | `memory.recall.request`, `memory.recall.reply` |
 
-The Spine's status is the bus reachability of the stack snapshot (connected or unreachable); Persona and Short-term memory have no unit and show no status; the Brain's status is the worst of its lobes'. The UI calls the working-memory window "Short-term memory"; the settings keep their `working_memory_*` names.
+The Spine's status is the bus reachability of the stack snapshot (connected or unreachable); Persona and Short-term memory show cortex's status, because cortex is the unit that reads the personality and keeps the working-memory window; the Brain's status is the worst of its lobes'. The UI calls the working-memory window "Short-term memory"; the settings keep their `working_memory_*` names.
 
 **Overview.** Full page width, in this order: the figure; the status strip, one tile per organ and then one per lobe, each with the part's name, its status as the shape and word of DASH-THEME-004 (folded from its units' heartbeats as the Services screen folds them) and one key number (the table below); then the feed. Clicking an organ on the figure or a tile opens that part's lab; clicking a lobe on the figure opens that lobe's lab directly, without stopping at the Brain lab.
 
@@ -715,11 +715,11 @@ A count "in the last 5 min" counts the live events (never the connect replay) th
 | Thinking | `brain.say` events in the last 5 min |
 | Attention | `attention.focus` events in the last 5 min |
 | Mood | The valence of the latest `affect.state`, to two decimals, with the mood word beside it |
-| Persona | The size of the personality document in KiB, from `GET /personality` read when the Body page opens and after each `reload_personality` `control` |
+| Persona | "last reloaded <age> ago": the time since the latest `reload_personality` `control` the page has seen, live or in the connect replay, from that event's `ts`, in the plain words of the Services screen's ages |
 | Short-term memory | The `brain.working_memory_events` setting: how many events the co-host keeps in view |
 | Long-term memory | The number of viewers `GET /viewers` lists, read when the Body page opens; a `401` shows "locked" in place of the number and opens no Access dialog, an exception to DASH-UI-006, because a locked page still shows the overview |
 
-A number the page cannot read yet (no `affect.state` seen, a failed read) shows a dash.
+A number the page cannot read yet (no `affect.state` or `reload_personality` seen, a failed read) shows a dash.
 
 **In a lab.** Above 1000 px the figure takes about half the width with the feed under it, and the lab sits beside them; below 1000 px the order is figure, lab, feed. The figure zooms to the open part by animating its SVG `viewBox` to the part's box; for a lobe, the brain fills the figure pane. The lab's heading is the page's `<h1>` (the part's name), followed by a one-line description of the part and its units, and a Back control that goes up one level (a lobe's lab to the Brain lab, any other lab to the overview), as `Esc` does with no dialog open.
 
@@ -743,11 +743,11 @@ A number the page cannot read yet (no `affect.state` seen, a failed read) shows 
 | `voice.playing`, `voice.done`, `voice.failed` | Mouth → Nerves (out) |
 | `control` | From the Dashboard entry point outside the figure → Spine, then to Persona for `reload_personality`, Short-term memory for `forget_context`, Thinking for `say` |
 | `brain.status` | pulses Thinking in place |
-| `avatar.state` | pulses Mouth in place |
+| `avatar.state`, `voice.stop` | pulses Mouth in place |
 | `attention.resolve` | pulses Attention in place |
 | `inject.request`, `inject.result`, `service.lifecycle` | pulse Spine in place |
 
-Any other type (`voice.stop`, `memory.viewer`, `tool.catalog`, a type the part map does not name) draws nothing.
+Any other type (`memory.viewer`, `tool.catalog`, a type the part map does not name) draws nothing.
 
 *Packet categories.* Each route and in-place pulse has one category, and each category one `--holo-*` colour token (The figure's palette):
 
@@ -755,7 +755,7 @@ Any other type (`voice.stop`, `memory.viewer`, `tool.catalog`, a type the part m
 |---|---|
 | `sense` | `chat.message`, `chat.removed`, `speech.partial`, `speech.early`, `speech.retracted`, `speech.heard`, `vision.summary` |
 | `thought` | `attention.focus`, `attention.resolve`, `affect.state`, `memory.recall.request`, `memory.recall.reply`, `brain.say`, `brain.clause`, `brain.status`, `tool.request`, `tool.confirm`, `tool.answer`, `tool.result`, `tool.timer` |
-| `voice` | `voice.utterance`, `voice.playing`, `voice.done`, `voice.failed`, `avatar.state` |
+| `voice` | `voice.utterance`, `voice.playing`, `voice.done`, `voice.failed`, `voice.stop`, `avatar.state` |
 | `control` | `control`, `inject.request`, `inject.result`, `service.lifecycle` |
 
 - *Arrival.* A packet that arrives pulses its target part; an Ears or Eyes event also flashes its source organ, and Mouth shows speaking from a line's first `voice.playing` until the line ends on that sink by the rules of event-bus Streamed lines (the `voice.done` of its last clause, or a `voice.done` flagged `final` or `interrupted`).

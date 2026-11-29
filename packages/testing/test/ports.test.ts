@@ -2,13 +2,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { reservePort } from "../src/index.js";
-import { claimPort, ephemeralLow, MIN_PORTS, PORT_FLOOR, PORT_LOCK_DIR, portRange } from "../src/ports.js";
+import { claimPort, ephemeralLow, lockPort, MIN_PORTS, PORT_FLOOR, PORT_LOCK_DIR, portRange, sweep } from "../src/ports.js";
 
 const INDEX = new URL("../src/index.ts", import.meta.url).href;
 const bindsOnAllInterfaces = (port: number): Promise<boolean> => new Promise((resolve) => {
@@ -89,6 +89,68 @@ test("a process ended by SIGTERM removes its locks", async () => {
 });
 
 // @spec BUS-TEST-015
+test("a process whose own once-handler of SIGTERM was registered first is left to that handler, and its locks still go", async () => {
+  const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import { reservePort } from ${JSON.stringify(INDEX)};
+    process.once("SIGTERM", () => { console.log("own handler"); setTimeout(() => process.exit(7), 200); });
+    console.log(await reservePort());
+    setInterval(() => {}, 1000);
+  `], { stdio: ["ignore", "pipe", "inherit"] });
+  let out = "";
+  const port = await new Promise<number>((resolve, reject) => {
+    child.stdout.on("data", (d: Buffer) => { out += String(d); const n = Number(out.trim().split("\n")[0]); if (n > 0) resolve(n); });
+    child.once("exit", () => reject(new Error("the child ended before reserving")));
+  });
+  const ended = new Promise<{ code: number | null; sig: NodeJS.Signals | null }>((r) => child.once("exit", (code, sig) => r({ code, sig })));
+  child.kill("SIGTERM");
+  assert.deepEqual(await ended, { code: 7, sig: null }, "the process ended through its own handler, not the re-raised signal");
+  assert.match(out, /own handler/);
+  assert.ok(!existsSync(join(PORT_LOCK_DIR, String(port))), "its lock is gone");
+});
+
+// @spec BUS-TEST-015
+test("three contenders for one stale lock, interleaved: a contender that read the stale holder before another took it over does not remove the new lock", () => {
+  const dir = scratch();
+  try {
+    const file = join(dir, "20000");
+    writeFileSync(file, "111"); // a dead holder
+    const isAlive = (pid: number): boolean => pid !== 111;
+    const results: Record<string, boolean> = {};
+    // B reads the dead holder; before B takes the mutex, C takes the lock over completely, and D tries while C holds it.
+    results.B = lockPort(dir, file, { pid: 2, isAlive, step: (at) => {
+      if (at !== "read") return;
+      results.C = lockPort(dir, file, { pid: 3, isAlive });
+      results.D = lockPort(dir, file, { pid: 4, isAlive });
+    } });
+    assert.deepEqual(results, { C: true, D: false, B: false });
+    assert.equal(readFileSync(file, "utf8"), "3", "C's lock stands");
+
+    // While B holds the mutex, a contender E that reads the same stale holder cannot take the mutex and leaves the port.
+    writeFileSync(file, "111");
+    const r2: Record<string, boolean> = {};
+    r2.B = lockPort(dir, file, { pid: 2, isAlive, step: (at) => { if (at === "mutex") r2.E = lockPort(dir, file, { pid: 5, isAlive }); } });
+    assert.deepEqual(r2, { E: false, B: true });
+    assert.equal(readFileSync(file, "utf8"), "2");
+    assert.deepEqual(readdirSync(dir).toSorted(), ["20000"], "no mutex or private file is left");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// @spec BUS-TEST-015
+test("a sweep removes a dead process's private files and its mutex once it is 5 s old, and leaves a live one's and every lock", () => {
+  const dir = scratch();
+  try {
+    const isAlive = (pid: number): boolean => pid === 42;
+    const old = (f: string): void => { const t = new Date(Date.now() - 10_000); utimesSync(join(dir, f), t, t); };
+    for (const [f, text] of [[".lock-111-abc", "111"], [".stale-111-def", "111"], [".lock-42-ghi", "42"], ["20000.takeover", "111"], ["20001.takeover", "111"], ["20002.takeover", "42"], ["20003", "111"]] as const) {
+      writeFileSync(join(dir, f), text);
+    }
+    old("20000.takeover"); old("20002.takeover");
+    sweep(dir, isAlive);
+    assert.deepEqual(readdirSync(dir).toSorted(), [".lock-42-ghi", "20001.takeover", "20002.takeover", "20003"]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// @spec BUS-TEST-015
 test("claimPort skips a live, an empty, an unparsable and an unwritable lock and a bound port, and takes over a lock whose process is gone", async () => {
   // Candidates from reservePort, so no other test process can be using them; the locks under test live in a private directory.
   const [live, empty, junk, bound, dead] = await Promise.all(Array.from({ length: 5 }, () => reservePort())) as [number, number, number, number, number];
@@ -105,7 +167,7 @@ test("claimPort skips a live, an empty, an unparsable and an unwritable lock and
     assert.equal(readFileSync(join(dir, String(dead)), "utf8"), String(process.pid));
     assert.equal(readFileSync(join(dir, String(empty)), "utf8"), "", "an empty lock is left alone");
     assert.ok(!readdirSync(dir).includes(String(bound)), "no lock is kept for a port that would not bind");
-    assert.deepEqual(readdirSync(dir).filter((f) => f.startsWith(".")), [], "no private or set-aside file is left");
+    assert.deepEqual(readdirSync(dir).filter((f) => f.startsWith(".") || f.endsWith(".takeover")), [], "no private file or mutex is left");
     await assert.rejects(claimPort([live, empty, junk, bound], dir), /no free port/);
 
     // A directory the process may not write to: every port is skipped, none throws.

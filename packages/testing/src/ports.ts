@@ -8,7 +8,7 @@
  * A lock names its holder by process id. A process in another PID namespace (a container sharing the temporary directory)
  * whose id happens to match a live local process makes its stale lock look held; that port is then skipped, never stolen.
  */
-import { linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,11 +52,16 @@ function releaseOnExit(): void {
   hooked = true;
   process.on("exit", releaseAll);
   for (const sig of ["SIGINT", "SIGTERM"] as const) {
-    process.once(sig, () => {
+    // Prepended, so it runs before any other handler of the signal, `once` handlers included, while those are still counted.
+    const onSignal = (): void => {
+      const others = process.listenerCount(sig) - 1;
       releaseAll();
+      if (others > 0) return; // the process's own handler decides how it ends
       // Only this hook was listening: end the process the way the signal would have.
-      if (process.listenerCount(sig) === 0) process.kill(process.pid, sig);
-    });
+      process.removeListener(sig, onSignal);
+      process.kill(process.pid, sig);
+    };
+    process.prependListener(sig, onSignal);
   }
 }
 
@@ -65,10 +70,9 @@ function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (err) { return (err as NodeJS.ErrnoException).code === "EPERM"; }
 }
 
-const unique = (dir: string, kind: string): string => join(dir, `.${kind}-${process.pid}-${Math.random().toString(36).slice(2)}`);
 const tryUnlink = (f: string): void => { try { unlinkSync(f); } catch { /* gone already */ } };
 
-/** The pid a lock holds, or undefined when it is empty or unparsable (treated as held) or gone (null). */
+/** The pid a file holds, or undefined when it is empty or unparsable (a lock so read counts as held), or null when it is gone. */
 function holder(file: string): number | undefined | null {
   let text: string;
   try { text = readFileSync(file, "utf8"); } catch (err) { if ((err as NodeJS.ErrnoException).code === "ENOENT") return null; throw err; }
@@ -76,34 +80,67 @@ function holder(file: string): number | undefined | null {
   return /^\d+$/.test(text) && pid > 0 ? pid : undefined;
 }
 
+/** How old a takeover mutex of a dead process must be before a sweep removes it, ms. */
+const STALE_MUTEX_MS = 5000;
+
 /**
- * Creates the lock for `file` atomically: the pid is written to a private file that is then hard-linked into place, so the
- * lock never exists without its pid. A lock whose process is gone is taken over by renaming it aside first, which only one
- * contender can do. False when a live process holds the lock, the lock cannot be read, or the port's file is not ours to make.
+ * Removes what a process that died mid-claim left in `dir`: its private `.lock-<pid>-*` files (and `.stale-<pid>-*` ones),
+ * named for their pid, and a `<port>.takeover` mutex that holds a dead pid and is older than 5 s.
  */
-function lock(dir: string, file: string): boolean {
-  const mine = unique(dir, "lock");
+export function sweep(dir: string, isAlive: (pid: number) => boolean = alive): void {
+  let names: string[];
+  try { names = readdirSync(dir); } catch { return; }
+  for (const name of names) {
+    const own = /^\.(?:lock|stale)-(\d+)-/.exec(name);
+    if (own) { if (!isAlive(Number(own[1]))) tryUnlink(join(dir, name)); continue; }
+    if (!/^\d+\.takeover$/.test(name)) continue;
+    const f = join(dir, name);
+    const pid = holder(f);
+    if (typeof pid !== "number" || isAlive(pid)) continue;
+    try { if (Date.now() - statSync(f).mtimeMs >= STALE_MUTEX_MS) unlinkSync(f); } catch { /* gone already */ }
+  }
+}
+
+/** What `lockPort` can be given instead of the real process: its pid, a liveness check, and a hook at each step (for tests). */
+export interface LockOptions {
+  pid?: number;
+  isAlive?: (pid: number) => boolean;
+  /** Called at `read` (a dead holder was read, before the mutex) and `mutex` (the mutex is held, before the re-check). */
+  step?: (at: "read" | "mutex") => void;
+}
+
+/**
+ * Creates the lock `file` atomically: the pid is written to a private file that is then hard-linked into place, so the lock
+ * never exists without its pid. A lock whose process is gone is taken over only under the port's `<file>.takeover` mutex,
+ * itself created by a hard link, so one contender at a time re-checks the stale lock, removes it and links its own; a
+ * contender that cannot take the mutex leaves the port. False when a live process holds the lock, the lock cannot be read,
+ * or the port's files are not ours to make.
+ */
+export function lockPort(dir: string, file: string, o: LockOptions = {}): boolean {
+  const pid = o.pid ?? process.pid;
+  const isAlive = o.isAlive ?? alive;
+  const mine = join(dir, `.lock-${pid}-${Math.random().toString(36).slice(2)}`);
   try {
-    writeFileSync(mine, String(process.pid), { flag: "wx" });
+    writeFileSync(mine, String(pid), { flag: "wx" });
     for (let attempt = 0; attempt < 2; attempt++) {
-      try { linkSync(mine, file); return true; } catch (err) {
-        const code = (err as NodeJS.ErrnoException).code;
-        if (code === "EACCES" || code === "EPERM") return false;
-        if (code !== "EEXIST") throw err;
+      try { linkSync(mine, file); return true; } catch (err) { if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err; }
+      const was = holder(file);
+      if (was === null) continue; // released meanwhile: link again
+      if (was === undefined || was === pid || isAlive(was)) return false;
+      o.step?.("read");
+      const mutex = `${file}.takeover`;
+      try { linkSync(mine, mutex); } catch (err) { if ((err as NodeJS.ErrnoException).code === "EEXIST") return false; throw err; }
+      try {
+        o.step?.("mutex");
+        const now = holder(file);
+        if (now !== null) {
+          if (now !== was) return false; // taken over by another contender before the mutex was ours
+          unlinkSync(file); // only the mutex holder removes a stale lock
+        }
+        try { linkSync(mine, file); return true; } catch (err) { if ((err as NodeJS.ErrnoException).code === "EEXIST") return false; throw err; }
+      } finally {
+        tryUnlink(mutex);
       }
-      const pid = holder(file);
-      if (pid === null) continue; // released meanwhile: link again
-      if (pid === undefined || pid === process.pid || alive(pid)) return false;
-      // Stale: rename it aside (one contender wins), check it is still the dead holder's, then link again.
-      const aside = unique(dir, "stale");
-      try { renameSync(file, aside); } catch { continue; } // another contender moved it first
-      if (holder(aside) !== pid) {
-        // A live lock replaced the stale one between the read and the rename: put it back, and leave the port.
-        try { linkSync(aside, file); } catch { /* a newer lock is in place */ }
-        tryUnlink(aside);
-        return false;
-      }
-      tryUnlink(aside);
     }
     return false;
   } catch (err) {
@@ -125,11 +162,12 @@ const binds = (port: number): Promise<boolean> => new Promise((resolve) => {
 export async function claimPort(candidates: readonly number[], dir: string): Promise<number> {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   releaseOnExit();
+  sweep(dir);
   const start = Math.floor(Math.random() * candidates.length);
   for (let i = 0; i < candidates.length; i++) {
     const port = candidates[(start + i) % candidates.length]!;
     const file = join(dir, String(port));
-    if (held.has(file) || !lock(dir, file)) continue;
+    if (held.has(file) || !lockPort(dir, file)) continue;
     held.add(file);
     if (await binds(port)) return port;
     held.delete(file);

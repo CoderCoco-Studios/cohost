@@ -3,10 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConnectorFakeBus, FakeBus, event, recordingLog, silentLog, testConfig, waitFor } from "@cohost/testing";
+import { ConnectorFakeBus, event, FakeBus, recordingLog, reservePort, silentLog, testConfig, waitFor } from "@cohost/testing";
 import { runService, wavWrap, type Heartbeat } from "@cohost/shared";
 import type { Frame } from "@cohost/bus";
-import { createServer } from "node:net";
 import { createEarsService } from "../src/service.js";
 import { LISTENER_AUTH, withListenerKey } from "./rig.js";
 import { createInjectHandler } from "../src/inject.js";
@@ -32,13 +31,6 @@ async function boot(ears: Record<string, unknown>, setup?: (bus: ConnectorFakeBu
   return { bus, stop: async () => { await shutdown?.(); await hb?.stop(); } };
 }
 
-async function freePort(): Promise<number> {
-  const srv = createServer();
-  await new Promise<void>((res) => srv.listen(0, "127.0.0.1", res));
-  const port = (srv.address() as { port: number }).port;
-  await new Promise((res) => srv.close(res));
-  return port;
-}
 const frame = (seq: number): Frame => ({ epoch: 1, seq, rate: 16000, ch: 1, pcm: Buffer.alloc(640, 1), spk: "u1", name: "Chris" });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const connectorOffer = [{ cap: "audio-in" as const, tag: "discord", format: { rate: 16000, channels: 1 }, ready: true, transport: "stream" as const }];
@@ -90,7 +82,7 @@ test("injected audio: audioEndedAt is when ears received the request", async () 
 
 // @spec EARS-HEAR-012
 test("http clip: audioEndedAt is when ears received the clip", async () => {
-  const port = await freePort();
+  const port = await reservePort();
   const r = await boot({ sources: ["http"], stt_engine: "stub", http: { host: "127.0.0.1", port } });
   try {
     const post = () => fetch(`http://127.0.0.1:${port}/audio`, { method: "POST", body: wavWrap(Buffer.alloc(32000), 16000, 1), headers: { "content-type": "audio/wav", ...LISTENER_AUTH } });
@@ -124,7 +116,7 @@ test("a dir clip and injected audio are not closed by ears: no closedAt", async 
 
 // @spec EARS-EARLY-020
 test("an http clip is not closed by ears: no closedAt", async () => {
-  const port = await freePort();
+  const port = await reservePort();
   const r = await boot({ sources: ["http"], stt_engine: "stub", http: { host: "127.0.0.1", port } });
   try {
     let res: Response | undefined;

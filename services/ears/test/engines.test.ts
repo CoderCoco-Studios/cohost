@@ -1,10 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:net";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { testConfig, waitFor } from "@cohost/testing";
+import { reservePort, testConfig, waitFor } from "@cohost/testing";
 import { wavWrap } from "@cohost/shared";
 import { buildEngines, createBatchEngine } from "../src/engines.js";
 import { LISTENER_AUTH, SttStatus, boot, connectorOffer, fakeStreaming, fakeStt, resetSeq, sleep } from "./rig.js";
@@ -24,7 +23,6 @@ const reg = (b: Parameters<NonNullable<Parameters<typeof boot>[1]>["setup"] & {}
 // CFG-SCH-105: ears.early.after_ms (default 250) must sit below silence_ms, so it is set here.
 const cfg = (over: Record<string, unknown> = {}) => ({ sources: ["discord"], stt_engine: "speaches", partials: "off", vad: { engine: "gap" }, silence_ms: 150, early: { after_ms: 100 }, min_speech_ms: 100, ...over });
 const oneFile = async (dir: string) => (await readdir(dir)).filter((n) => n.startsWith("a.wav"));
-const freePort = (): Promise<number> => new Promise((res) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = (s.address() as { port: number }).port; s.close(() => res(p)); }); });
 
 async function run<T>(stt: ReturnType<typeof fakeStt>, ears: Record<string, unknown>, body: (r: Awaited<ReturnType<typeof boot>>) => Promise<T>, o: Parameters<typeof boot>[1] = { setup: reg }): Promise<T> {
   resetSeq();
@@ -145,7 +143,7 @@ test("streaming engine with no fallback: a dir clip is renamed .failed, an http 
   const stt = fakeStt(() => "never");
   const streaming = fakeStreaming();
   const dir = await mkdtemp(join(tmpdir(), "ears-eng-"));
-  const port = await freePort();
+  const port = await reservePort();
   try {
     await run(stt, cfg({ sources: ["dir", "http", "discord"], stt_engine: "nemotron", stt_fallback_engine: "none", dir: { path: dir, poll_ms: 20 }, http: { host: "127.0.0.1", port } }), async (r) => {
       await writeFile(join(dir, "a.wav"), wav());

@@ -1,14 +1,14 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import net from "node:net";
 import { WebSocket } from "ws";
-import { FakeBus, recordingLog, testConfig, waitFor } from "@cohost/testing";
+import { FakeBus, recordingLog, reservePort, testConfig, waitFor } from "@cohost/testing";
 import { runService } from "@cohost/shared";
 import type { BusEvent, EventType } from "@cohost/bus";
 import type { StackService, StackOps } from "../src/stack.js";
 import type { ControlFlags } from "../src/control.js";
 import { dashboardService } from "../src/service.js";
 import { testStore } from "./store-fixture.js";
+import { assertStarted } from "./started.js";
 
 // Tool text stays off the LAN: the arguments of a tool.request and tool.confirm and the content of a tool.result are what a
 // recalled viewer memory or the owner's private lookup ends up in. A socket that arrived on the LAN listener, or on the
@@ -37,35 +37,29 @@ const idleStack = (s: StackService): void => {
   s.attach(ops);
 };
 
-async function freePort(): Promise<number> {
-  const s = net.createServer();
-  await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
-  const { port } = s.address() as net.AddressInfo;
-  await new Promise<void>((r) => s.close(() => r()));
-  return port;
-}
-
 const LOOPBACK: ControlFlags = {};
 /** The full surface bound to every interface (`--host 0.0.0.0`). */
 const NON_LOOPBACK: ControlFlags = { host: "0.0.0.0" };
 
 async function rig(flags: ControlFlags, replay: BusEvent[] = []) {
-  const dashboard = { port: await freePort(), lan_port: await freePort() };
+  const dashboard = { port: await reservePort(), lan_port: await reservePort() };
   const bus = new FeedBus();
   bus.replay = replay;
   const rec = recordingLog();
   let shutdown: (() => void | Promise<void>) | undefined;
   const st = await testStore({ token: false });
   after(() => st.close());
+  const exits: number[] = [];
   const svc = dashboardService({
     store: st.store, root: st.root, redeliver: async () => ({ delivered: [], failures: [] }), print: () => {},
-    flags, exit: () => {}, lanHost: "127.0.0.1", attachStack: idleStack,
+    flags, exit: (c: number) => { exits.push(c); }, lanHost: "127.0.0.1", attachStack: idleStack,
   });
   await runService({
     service: "dashboard", health: svc.health, main: svc.main,
     loadConfig: () => testConfig({ dashboard }), createBus: () => bus as never, log: rec.log,
-    onShutdown: (fn) => { shutdown = fn; }, exit: () => {},
+    onShutdown: (fn) => { shutdown = fn; }, exit: (c) => { exits.push(c); },
   });
+  assertStarted(exits, rec.lines);
   await waitFor(() => bus.tails.length > 0, "the live tail");
   const sockets: WebSocket[] = [];
   /** Opens `/ws` on a port and collects every frame; resolves once open. */

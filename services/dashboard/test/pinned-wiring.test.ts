@@ -5,8 +5,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import net from "node:net";
-import { FakeBus, recordingLog, testConfig, waitFor } from "@cohost/testing";
+import { FakeBus, recordingLog, reservePort, testConfig, waitFor } from "@cohost/testing";
 import { runService } from "@cohost/shared";
 import { checkStore } from "@cohost/store";
 import { join } from "node:path";
@@ -20,6 +19,7 @@ import { PinnedLine, type Renewal, type UnlockTerminal } from "../src/pinned-lin
 import { fakeTerminal } from "./terminal-fixture.js";
 import { brokenStore, testStore } from "./store-fixture.js";
 import { AUTH } from "./control-fixture.js";
+import { assertStarted } from "./started.js";
 
 class DashBus extends FakeBus {
   stop(): void {}
@@ -33,14 +33,6 @@ const idleStack = (s: StackService): void => {
   const ops: StackOps = { status: async () => ({ docker: { ok: true }, services: [] }), launch: ok, rebuild: ok, stopAll: ok, restartAll: ok, consolidate: ok };
   s.attach(ops);
 };
-
-async function freePort(): Promise<number> {
-  const s = net.createServer();
-  await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
-  const { port } = s.address() as net.AddressInfo;
-  await new Promise<void>((r) => s.close(() => r()));
-  return port;
-}
 
 /** A terminal that records what the dashboard hands it. */
 function recordingTerminal() {
@@ -73,25 +65,27 @@ const post = async (port: number, path: string, body: unknown): Promise<void> =>
 };
 
 async function normal(o: { open?: boolean } = {}) {
-  const dashboard = { port: await freePort(), lan_port: await freePort() };
+  const dashboard = { port: await reservePort(), lan_port: await reservePort() };
   const bus = new DashBus();
   const rec = recordingLog();
   const st = await testStore();
   after(() => st.close());
   const terminal = recordingTerminal();
+  const exits: number[] = [];
   const opened: { url: string; status: number }[] = [];
   let shutdown: (() => void | Promise<void>) | undefined;
   const svc = dashboardService({
     store: st.store, root: st.root, redeliver: async () => ({ delivered: [], failures: [] }), terminal,
-    env: {}, exit: () => {}, lanHost: "127.0.0.1", attachStack: idleStack,
+    env: {}, exit: (c: number) => { exits.push(c); }, lanHost: "127.0.0.1", attachStack: idleStack,
     // The opener stands in for the browser: it opens the link, which shows the listener was bound when it was called.
     ...(o.open ? { open: (url: string) => { void get(dashboard.port, new URL(url).pathname + new URL(url).search).then((r) => opened.push({ url, status: r.status })); } } : {}),
   });
   await runService({
     service: "dashboard", health: svc.health, main: svc.main, loadConfig: () => testConfig({ dashboard }),
-    createBus: () => bus as never, log: rec.log, onShutdown: (fn) => { shutdown = fn; }, exit: () => {},
+    createBus: () => bus as never, log: rec.log, onShutdown: (fn) => { shutdown = fn; }, exit: (c) => { exits.push(c); },
   });
   after(async () => { await shutdown?.(); });
+  assertStarted(exits, rec.lines);
   await waitFor(() => terminal.shown.length > 0, "the unlock line");
   const session = `${SESSION_COOKIE}=${newSession(storeGate(st.store).sessionKey()!)}`;
   return { dashboard, terminal, opened, session };
@@ -140,7 +134,7 @@ test("with --open the start link is handed to the opener once, after the listene
 });
 
 async function recovery(cause: "invalid-settings" | "missing-key") {
-  const port = await freePort();
+  const port = await reservePort();
   let key: Buffer | undefined;
   let recoveryKey = "";
   const st = await brokenStore(cause, { edits: { dashboard: { port } }, before: (s) => { key = s.sessionKey(); recoveryKey = s.recoveryKey(); } });

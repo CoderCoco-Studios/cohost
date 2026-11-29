@@ -6,12 +6,7 @@ import { join } from "node:path";
 import { checkStore } from "@cohost/store";
 import { runRecovery } from "../src/recovery.js";
 import { brokenStore, dbState, rawSection, storedSection } from "./store-fixture.js";
-
-const freePort = (): Promise<number> => new Promise((resolve, reject) => {
-  const s = net.createServer();
-  s.once("error", reject);
-  s.listen(0, "127.0.0.1", () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)); });
-});
+import { reservePort } from "@cohost/testing";
 
 const logger = () => {
   const lines: string[] = [];
@@ -29,7 +24,7 @@ const request = (port: number, o: { method?: string; path: string; headers?: Rec
 
 // @spec DASH-RCV-001, DASH-RCV-002, DASH-RCV-003
 test("the recovery listener applies the Host and Origin rules: a foreign Host is a 403, a foreign Origin on a write is a 403 and writes nothing", { timeout: 20_000 }, async () => {
-  const port = await freePort();
+  const port = await reservePort();
   let llm: Record<string, unknown> = {};
   const st = await brokenStore("invalid-settings", { edits: { dashboard: { port } }, before: (s) => { llm = storedSection(s, "llm"); } });
   const problems = await checkStore(st.opts);

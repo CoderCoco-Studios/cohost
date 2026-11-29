@@ -2,6 +2,7 @@
 import { ConfigSchema, type Config } from "@cohost/config";
 import { EventPayloads, decodeFrame, encodeFrame, type BusEvent, type CapabilityEntry, type EventInput, type EventType, type Frame, type Publisher, type Registration } from "@cohost/bus";
 import { startHeartbeat, type HeartbeatSpec } from "@cohost/shared";
+export { reservePort } from "./ports.js";
 
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 function merge(a: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {

@@ -1,8 +1,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import net from "node:net";
-import { FakeBus, recordingLog, testConfig, waitFor } from "@cohost/testing";
+import { FakeBus, recordingLog, reservePort, testConfig, waitFor } from "@cohost/testing";
 import { runService, WAITING_FOR_CREDENTIALS } from "@cohost/shared";
 import type { StackService, StackOps } from "../src/stack.js";
 import { dashboardService } from "../src/service.js";
@@ -10,6 +9,7 @@ import type { Redeliver } from "../src/deliver.js";
 import { SESSION_COOKIE } from "../src/access.js";
 import { AUTH, TOKEN } from "./control-fixture.js";
 import { testStore } from "./store-fixture.js";
+import { assertStarted } from "./started.js";
 
 /** A bus that also answers what the feed reads (FakeBus only records). */
 class DashBus extends FakeBus {
@@ -32,20 +32,11 @@ const idleStack = (s: StackService): void => {
   s.attach(ops);
 };
 
-/** A port nothing listens on right now (the config has no "any port" value, so each rig takes real ones). */
-async function freePort(): Promise<number> {
-  const s = net.createServer();
-  await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
-  const { port } = s.address() as net.AddressInfo;
-  await new Promise<void>((r) => s.close(() => r()));
-  return port;
-}
-
 /** One `redeliver` call as the fake saw it. */
 interface Delivery { waiting: string[]; ready: string[] }
 
 async function rig(env: NodeJS.ProcessEnv, ports?: { port?: number; lan_port?: number; allowed_hosts?: string[] }, o: { seed?: { service: string; state: string; detail?: string }[] } = {}) {
-  const dashboard = { port: ports?.port ?? await freePort(), lan_port: ports?.lan_port ?? await freePort(), ...(ports?.allowed_hosts ? { allowed_hosts: ports.allowed_hosts } : {}) };
+  const dashboard = { port: ports?.port ?? await reservePort(), lan_port: ports?.lan_port ?? await reservePort(), ...(ports?.allowed_hosts ? { allowed_hosts: ports.allowed_hosts } : {}) };
   const bus = new DashBus();
   for (const h of o.seed ?? []) bus.health.push({ instance: "i", pid: 1, version: "0", startedAt: 0, deps: {}, mode: "live", ...h } as never);
   const rec = recordingLog();
@@ -63,11 +54,15 @@ async function rig(env: NodeJS.ProcessEnv, ports?: { port?: number; lan_port?: n
     store: st.store, root: st.root, redeliver, print: (l) => { printed.push(l); },
     env, exit: (c) => { exits.push(c); }, lanHost: "127.0.0.1", attachStack: idleStack,
   });
-  const start = () => runService({
-    service: "dashboard", health: svc.health, main: svc.main,
-    loadConfig: () => testConfig({ dashboard }), createBus: () => bus as never, log: rec.log,
-    onShutdown: (fn) => { shutdown = fn; }, exit: (c) => { exits.push(c); },
-  });
+  /** Starts the dashboard; unless `mayExit`, a start that called `exit` (a listener lost its port) fails here. */
+  const start = async (o: { mayExit?: boolean } = {}): Promise<void> => {
+    await runService({
+      service: "dashboard", health: svc.health, main: svc.main,
+      loadConfig: () => testConfig({ dashboard }), createBus: () => bus as never, log: rec.log,
+      onShutdown: (fn) => { shutdown = fn; }, exit: (c) => { exits.push(c); },
+    });
+    if (!o.mayExit) assertStarted(exits, rec.lines);
+  };
   const full = (path: string, init: RequestInit = {}) => fetch(`http://127.0.0.1:${dashboard.port}${path}`, init);
   return { bus, rec, exits, dashboard, start, store: st.store, deliveries, printed, full, stop: async () => { await shutdown?.(); } };
 }
@@ -159,7 +154,7 @@ test("a listener that cannot bind exits 1 and the dashboard is never ready", asy
   assert.ok(first.rec.lines.some((l) => String(l.msg).startsWith("dashboard online:")), "the first dashboard is online");
   const second = await rig({}, { port: first.dashboard.port });
   t.after(() => second.stop());
-  await second.start();
+  await second.start({ mayExit: true });
   assert.deepEqual(second.exits, [1]);
   assert.ok(!states(second.bus).includes("ready"));
   assert.ok(second.rec.lines.some((l) => l.level === "fatal"));

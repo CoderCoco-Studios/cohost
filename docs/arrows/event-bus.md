@@ -4,7 +4,7 @@ The typed Redis Streams bus (`@cohost/bus`) that is the only channel between coh
 
 ## Status
 
-**AUDITED** (date and commit in `index.yaml`). Spec file: 215 specs, 210 `[x]`, 0 `[ ]`, 5 `[D]`; BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 name the mise tasks of deployment #344 and are built through them. Every `[x]` line is observed in code. Of the 210 `[x]` specs, 202 have an `@spec` annotation in a test file and 8 do not (listed under Work Required; recounted 2026-11-23). A `<!-- test: -->` pointer in the spec file names the test file that carries the annotation. The `[D]` lines are listed under Work Required. The docs site's extension guides added BUS-NAT-EX-001 to BUS-NAT-EX-005 (the Rust example client `cohost-example-bus`); BUS-NAT-EX-001 is verified by a manifest test. BUS-NAT-EX-002 to BUS-NAT-EX-005 are `[x]`: `examples/rust-bus/tests/round_trip.rs` ran against the Redis service of `test.yml` on PR #247 (GitHub Actions run 45095337667, 2026-11-23, log line `RAN round_trip against redis://127.0.0.1:6379`; re-run green on head 65aeab0, run 45096011116), and that file fails, not skips, when `REDIS_URL` is set and Redis is unreachable. `packages/bus/test/example-rust-bus.test.ts` asserts the same under `mise run test`, and a dedicated `test.yml` step fails on a `SKIP` line. The avatar-frame stream (BUS-AVF-001 to BUS-AVF-012) is built on the frames path (`avatar-frame.ts`, `frames.ts`, the `Bus` facade). Its three Redis-gated tests in `avatar-frames.test.ts` skip without a Redis server; where none ran, they are unproven.
+**AUDITED** (date and commit in `index.yaml`). Spec file: 217 specs, 212 `[x]`, 0 `[ ]`, 5 `[D]`; BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 name the mise tasks of deployment #344 and are built through them. Every `[x]` line is observed in code. Of the 210 `[x]` specs, 202 have an `@spec` annotation in a test file and 8 do not (listed under Work Required; recounted 2026-11-23). A `<!-- test: -->` pointer in the spec file names the test file that carries the annotation. The `[D]` lines are listed under Work Required. The docs site's extension guides added BUS-NAT-EX-001 to BUS-NAT-EX-005 (the Rust example client `cohost-example-bus`); BUS-NAT-EX-001 is verified by a manifest test. BUS-NAT-EX-002 to BUS-NAT-EX-005 are `[x]`: `examples/rust-bus/tests/round_trip.rs` ran against the Redis service of `test.yml` on PR #247 (GitHub Actions run 45095337667, 2026-11-23, log line `RAN round_trip against redis://127.0.0.1:6379`; re-run green on head 65aeab0, run 45096011116), and that file fails, not skips, when `REDIS_URL` is set and Redis is unreachable. `packages/bus/test/example-rust-bus.test.ts` asserts the same under `mise run test`, and a dedicated `test.yml` step fails on a `SKIP` line. The avatar-frame stream (BUS-AVF-001 to BUS-AVF-012) is built on the frames path (`avatar-frame.ts`, `frames.ts`, the `Bus` facade). Its three Redis-gated tests in `avatar-frames.test.ts` skip without a Redis server; where none ran, they are unproven.
 
 ## Native transport: events path native, frames path TypeScript (built)
 
@@ -35,12 +35,13 @@ Design: LLD § Native transport (Rust crate `crates/cohost-bus` behind napi-rs f
 - docs/intent/event-bus/event-bus-design.md
 
 ### EARS
-- docs/intent/event-bus/event-bus-specs.md (215 specs: 210 `[x]`, 0 `[ ]`, 5 `[D]`; retired numbers listed in the spec file are not reused)
+- docs/intent/event-bus/event-bus-specs.md (217 specs: 212 `[x]`, 0 `[ ]`, 5 `[D]`; retired numbers listed in the spec file are not reused)
 
 ### Tests
 - packages/bus/test/: early.test.ts, bus.test.ts, clauses.test.ts, tool-events.test.ts, timers.test.ts, resilience.test.ts, native-api.test.ts, native-loops.test.ts, native-binding.test.ts, native-integration.test.ts, native-panic.test.ts, native-build.test.ts, native-bench.test.ts, frames.test.ts, contract.test.ts, connector.test.ts, upload.test.ts, partial.test.ts, timing.test.ts, control-routing.test.ts
 - crates/cohost-bus/tests/: transport.rs, connection.rs, contract.rs, workspace.rs
 - packages/testing/test/fake-bus.test.ts
+- packages/testing/test/ports.test.ts
 - services/salience/test/timing.test.ts, services/cortex/test/timing.test.ts (BUS-EVT-025)
 
 ### Code (files carrying `@spec BUS-` annotations)
@@ -48,6 +49,7 @@ Design: LLD § Native transport (Rust crate `crates/cohost-bus` behind napi-rs f
 - crates/cohost-bus/src/: codec.rs, consts.rs, error.rs, keys.rs, transport.rs
 - crates/cohost-bus-node/src/lib.rs
 - packages/testing/src/index.ts
+- packages/testing/src/ports.ts
 - Also part of the segment: packages/bus/src/transport.ts (`BusTransport`, `FrameTransport`), registrar.ts, Cargo.toml, rust-toolchain.toml, packages/bus/package.json, scripts/dev/bus-bench.ts (the measurement gate; carries `@spec BUS-NAT-GATE-007`)
 
 ## Architecture
@@ -91,10 +93,10 @@ Design: LLD § Native transport (Rust crate `crates/cohost-bus` behind napi-rs f
 | Native: build | BUS-NAT-BLD-001 to 009 (008 retired) | 8 | 0 | 0 |
 | Native: CI | BUS-NAT-CI-002 (001, 003 retired) | 1 | 0 | 0 |
 | Native: measurement gate | BUS-NAT-GATE-001, 004 to 007 (002, 003 retired) | 1 | 0 | 4 |
-| Test double | BUS-TEST-001 to 012 | 12 | 0 | 0 |
+| Test double | BUS-TEST-001 to 014 | 14 | 0 | 0 |
 | Tool timer hash | BUS-TIMER-001 to 002 | 2 | 0 | 0 |
 
-**Summary:** 215 specs: 210 implemented, 0 gaps, 5 deferred. The early-reply specs (BUS-EVT-052 to 060) and the 37-payload catalogue (BUS-EVT-001) are built. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 217 specs: 212 implemented, 0 gaps, 5 deferred. The early-reply specs (BUS-EVT-052 to 060) and the 37-payload catalogue (BUS-EVT-001) are built. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Work Required
 

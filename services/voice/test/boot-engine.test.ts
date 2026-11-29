@@ -1,10 +1,9 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import net, { type AddressInfo } from "node:net";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FakeBus, event, recordingLog, testConfig, waitFor } from "@cohost/testing";
+import { event, FakeBus, recordingLog, reservePort, testConfig, waitFor } from "@cohost/testing";
 import { runVoice, type VoiceBoot, type VoiceBus } from "../src/boot.js";
 import { fakeServer, pcm, streamedHeader, type FakeServer } from "./tts-helpers.js";
 
@@ -19,14 +18,6 @@ class BootBus extends FakeBus {
   }) as unknown as VoiceBus["subscribe"];
   async stop(): Promise<void> {}
 }
-
-const freePort = async () => {
-  const probe = net.createServer();
-  await new Promise<void>((r) => probe.listen(0, r));
-  const port = (probe.address() as AddressInfo).port;
-  await new Promise((r) => probe.close(r));
-  return port;
-};
 
 /** A run of the service with the given `voice` config; shutdown steps run when the test ends. */
 function boot(ctx: TestContext, voice: Record<string, unknown>, port: number) {
@@ -53,13 +44,13 @@ const healthyPocket = (): Promise<FakeServer> => fakeServer((req, res) => { res.
 
 // @spec VOICE-EGR-001
 test("an engine whose server is off the LAN logs one warning at start naming the engine and the host; a LAN server logs none", async (ctx) => {
-  const off = boot(ctx, { engine: "openai", voice: "nova", openai: { base_url: "https://speech.example.com/v1", model: "tts-1" } }, await freePort());
+  const off = boot(ctx, { engine: "openai", voice: "nova", openai: { base_url: "https://speech.example.com/v1", model: "tts-1" } }, await reservePort());
   void runVoice(off.b);
   await waitFor(() => off.bus.subscribed.length === 1, "subscription");
   const egress = warned(off.rec).filter((w) => w.includes("openai") && w.includes("speech.example.com"));
   assert.equal(egress.length, 1, `one egress warning: ${warned(off.rec).join(" | ")}`);
 
-  const lan = boot(ctx, { engine: "openai", voice: "nova", openai: { base_url: "http://192.168.1.20:8880/v1", model: "tts-1" } }, await freePort());
+  const lan = boot(ctx, { engine: "openai", voice: "nova", openai: { base_url: "http://192.168.1.20:8880/v1", model: "tts-1" } }, await reservePort());
   void runVoice(lan.b);
   await waitFor(() => lan.bus.subscribed.length === 1, "subscription");
   assert.deepEqual(warned(lan.rec).filter((w) => w.includes("192.168.1.20")), []);
@@ -67,7 +58,7 @@ test("an engine whose server is off the LAN logs one warning at start naming the
 
 // @spec VOICE-EGR-002, VOICE-HLTH-009
 test("the heartbeat detail names the engine and the host it talks to, and tts is ok from start for an engine without a probe", async (ctx) => {
-  const t = boot(ctx, { engine: "openai", voice: "nova", openai: { base_url: "https://speech.example.com/v1", model: "tts-1" } }, await freePort());
+  const t = boot(ctx, { engine: "openai", voice: "nova", openai: { base_url: "https://speech.example.com/v1", model: "tts-1" } }, await reservePort());
   void runVoice(t.b);
   await waitFor(() => t.bus.health.some((h) => h.state === "ready"), "ready");
   const hb = t.bus.health.find((h) => h.state === "ready")!;
@@ -80,7 +71,7 @@ test("the heartbeat detail names the engine and the host it talks to, and tts is
 test("pocket starts with tts down, probes GET /health at start, and tts is ok once the probe succeeds", async (ctx) => {
   const s = await healthyPocket();
   ctx.after(() => s.close());
-  const t = boot(ctx, { engine: "pocket", pocket: { url: s.url } }, await freePort());
+  const t = boot(ctx, { engine: "pocket", pocket: { url: s.url } }, await reservePort());
   void runVoice(t.b);
   await waitFor(() => t.bus.subscribed.length === 1, "subscription");
   await waitFor(() => s.requests.some((r) => r.method === "GET" && r.url === "/health"), "the start-up probe", 3000);
@@ -92,8 +83,8 @@ test("pocket starts with tts down, probes GET /health at start, and tts is ok on
 
 // @spec VOICE-HLTH-007, VOICE-HLTH-010
 test("a pocket server that is not up keeps tts down while voice still becomes ready and subscribes", async (ctx) => {
-  const port = await freePort(); // nothing listens there
-  const t = boot(ctx, { engine: "pocket", pocket: { url: `http://127.0.0.1:${await freePort()}` } }, port);
+  const port = await reservePort(); // nothing listens there
+  const t = boot(ctx, { engine: "pocket", pocket: { url: `http://127.0.0.1:${await reservePort()}` } }, port);
   void runVoice(t.b);
   await waitFor(() => t.bus.subscribed.length === 1, "subscription: ready is not held back by a down tts");
   await waitFor(() => t.bus.health.length >= 2, "a heartbeat after starting");
@@ -113,7 +104,7 @@ test("an incomplete engine configuration starts voice, publishes degraded with t
     [{ engine: "pocket", pocket: { url: "" } }, "voice.pocket.url is not set"],
   ];
   for (const [voice, reason] of cases) {
-    const t = boot(ctx, voice, await freePort());
+    const t = boot(ctx, voice, await reservePort());
     void runVoice(t.b);
     await waitFor(() => t.bus.subscribed.length === 1, `subscription (${reason})`);
     await waitFor(() => t.bus.health.length >= 2, "a heartbeat after starting");

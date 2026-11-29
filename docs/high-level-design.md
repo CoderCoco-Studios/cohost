@@ -199,9 +199,11 @@ for them to operate.
    into every service (chat, images and audio into the senses, events into
    the brain and body) with no platform account; pure logic is separated
    from I/O glue so it is unit-tested.
-8. **Let the operator see and steer during the stream.** One page shows the
-   bus, brain status, mood, avatar preview and per-service health, and
-   offers mute, say, forget, personality reload, pausing and resuming the
+8. **Let the operator see and steer during the stream.** One page draws the
+   co-host as its parts (senses, brain regions, bus, connectors and body
+   outputs), shows the bus flowing through them with brain status, mood,
+   avatar preview and per-service health, and opens a lab for each part that
+   exercises it through its real code path; the dashboard offers mute, say, forget, personality reload, pausing and resuming the
    regions that decide to speak, editing any service's settings, (when
    enabled) launching, stopping and restarting the whole stack or one
    service, and a Viewers page listing every stored viewer note for the owner
@@ -498,7 +500,7 @@ flowchart LR
 | body | voice | `brain.say` and `brain.clause` → TTS engine (Kokoro or another) → `voice.utterance` + lip-sync envelope, one per clause; sink arbitration; generates and serves the fallback clips |
 | body | mouth | `voice.utterance` → the owner's routed outputs (today Discord, through the co-host's bot) as sinks; the spoken fallback line when a line cannot play |
 | body | avatar | Canonical avatar state → VTube Studio / VMC / browser driver; the browser driver writes each frame's canonical parameters to a capped Redis stream of its own |
-| operator | dashboard | Host-run (outside Compose): live feed, mute / say, audio sink, personality editor, settings editor, Services screen, stack launch / stop / restart-all, Viewers page, test-input injection; serves its own UI bundle and the built docs site, and, on its LAN listener, the avatar renderer page, the owner's model file and the avatar frame relay |
+| operator | dashboard | Host-run (outside Compose): the Body page (live feed, event flow, a lab per part), mute / say, audio sink, personality editor, settings editor, Services screen, stack launch / stop / restart-all, Viewers page, test-input injection; serves its own UI bundle and the built docs site, and, on its LAN listener, the avatar renderer page, the owner's model file and the avatar frame relay |
 | operator | control-plane | Service manifest, start / stop / restart runtimes, stack actions (launch, stop-all, restart-all), heartbeat health tracker, `cohostctl` CLI |
 | operator | deployment | Compose topology (every service except the dashboard), single parameterized Dockerfile, host start script, installer, CI |
 | operator | docs-site | The published documentation site: its page tree and two reading tracks, hand-written pages, voice, glossary, theme and personality, the boundary between published pages and the unpublished design tree, and the link, fact and theme checks its build runs; the README as a short pointer to it |

@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { act, userEvent, within } from "./helpers/render";
 import { boot, figure, go, rows } from "./body-fixture";
 import { BOOT_FLICKER, GLITCH, VIEW_BOXES } from "../../ui/src/screens/body/motion";
+import { bodyModel } from "../../ui/src/screens/body/model";
 
 const css = readFileSync(new URL("../../ui/src/styles/body.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const sleep = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
@@ -160,4 +161,31 @@ test("under reduced motion pulses and routes are marked statically, nothing flas
   await user.click(within(rows().at(-1)!).getByText(/hi/));
   await user.click(within(rows()[0]!).getByText(/idle/));
   assert.equal(figure().querySelector("[data-packet]"), null);
+});
+
+// @spec DASH-FLOW-013, DASH-FLOW-015
+test("packets travel at the same rate whether or not other events keep arriving", async () => {
+  reducedMotion(false);
+  // A browser hands each frame the time the frame began, which is when it was asked for at the earliest.
+  const realRaf = window.requestAnimationFrame, realCancel = window.cancelAnimationFrame;
+  window.requestAnimationFrame = ((cb: FrameRequestCallback) => { const t = performance.now(); return window.setTimeout(() => cb(t), 16); }) as typeof window.requestAnimationFrame;
+  window.cancelAnimationFrame = ((id: number) => window.clearTimeout(id)) as typeof window.cancelAnimationFrame;
+  try {
+  const progressAfter = async (stream: boolean) => {
+    const { app, unmount } = boot();
+    const model = bodyModel(app.rt.feed, app.rt.now, app.rt);
+    act(() => { app.socket().message({ id: `p-${stream}`, type: "chat.message", ts: 1, source: "chat", data: { user: "a", text: "x" } }); });
+    for (let i = 0; i < 12; i++) {
+      if (stream) act(() => { app.socket().message({ id: `s-${i}`, type: "avatar.state", ts: 1, source: "avatar", data: { emotion: "neutral", intensity: 0, mouthOpen: 0, mouthSmile: 0 } }); });
+      await sleep(20);
+    }
+    const p = model.queue.packets().find((x) => x.eventId === `p-${stream}`)?.progress ?? Infinity;
+    unmount();
+    return p;
+  };
+  const quiet = await progressAfter(false);
+  const busy = await progressAfter(true);
+  assert.ok(quiet > 0 && Number.isFinite(quiet), `the packet moved: ${quiet}`);
+  assert.ok(busy >= quiet * 0.6, `with a stream of events it moved ${busy}, without ${quiet}`);
+  } finally { window.requestAnimationFrame = realRaf; window.cancelAnimationFrame = realCancel; }
 });

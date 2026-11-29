@@ -3,7 +3,7 @@
 import { createStore, type Store } from "../../state/store";
 import type { Feed } from "../../state/feed";
 import type { FeedEvent } from "../../state/types";
-import { createMouthSpeaking, flowRoute, lineIdOf, type RouteFlow } from "./flow";
+import { LINE_TIMEOUT_MS, createMouthSpeaking, flowRoute, lineIdOf, type RouteFlow } from "./flow";
 import { BOOT_FLICKER, GLITCH, GLITCH_MS, fitsFlashBudget, reducedMotion } from "./motion";
 import { HIGHLIGHT_HOLD_MS, createHighlightQueue, createPacketQueue, type PacketQueue } from "./packets";
 import type { PartId } from "./parts";
@@ -62,12 +62,13 @@ const models = new WeakMap<Feed, BodyModel>();
 
 /** The model of a feed, built on first use and kept for the feed's life. */
 // @spec DASH-BODY-007, DASH-BODY-016, DASH-BODY-039, DASH-BODY-043, DASH-FLOW-001, DASH-FLOW-010, DASH-FLOW-017, DASH-FLOW-018, DASH-FLOW-021
-export function bodyModel(feed: Feed, now: () => number, timers: { setTimeout: (fn: () => void, ms: number) => number }): BodyModel {
+export function bodyModel(feed: Feed, now: () => number, timers: { setTimeout: (fn: () => void, ms: number) => number; clearTimeout?: (id: number) => void }): BodyModel {
   const existing = models.get(feed);
   if (existing) return existing;
   const state = createStore<BodyState>({ packets: 0, frozen: false, slow: false, speaking: false, follow: "", lines: {}, counted: 0, glitches: 0 });
   const bump = () => state.set((s) => ({ ...s, packets: s.packets + 1 }));
-  const queue = createPacketQueue({ onStart: bump, onRemove: bump });
+  // A packet added or removed re-renders the packet layer; an event that adds none does not (DASH-FLOW-013).
+  const queue = createPacketQueue({ onRemove: bump });
   const log = createActivityLog();
   const mouth = createMouthSpeaking();
   const highlights = createHighlightQueue();
@@ -75,6 +76,19 @@ export function bodyModel(feed: Feed, now: () => number, timers: { setTimeout: (
   /** The flashes of the last second (page times), the boot flicker's and the glitches'. */
   let flashes: number[] = [];
   let lastCount = -Infinity, countTimer = false;
+  let speakTimer: number | undefined;
+  /** While Mouth speaks, re-check 300 s after the latest activity, so a line with no end stops without another event (DASH-FLOW-010). */
+  const watchSpeaking = (): void => {
+    if (speakTimer !== undefined) timers.clearTimeout?.(speakTimer);
+    speakTimer = undefined;
+    if (!state.get().speaking) return;
+    speakTimer = timers.setTimeout(() => {
+      speakTimer = undefined;
+      const speaking = mouth.speaking(now());
+      if (speaking !== state.get().speaking) state.set((s) => ({ ...s, speaking }));
+      watchSpeaking();
+    }, LINE_TIMEOUT_MS);
+  };
 
   const showHighlight = (): void => {
     const current = highlights.current(now());
@@ -111,8 +125,9 @@ export function bodyModel(feed: Feed, now: () => number, timers: { setTimeout: (
     log.record(ev, replay, t);
     const reduced = reducedMotion();
     if (reduced) { if (!replay) still(ev); }
-    else if (attached > 0) queue.offer(ev);
-    mouth.apply(ev, t);
+    else if (attached > 0) { const last = queue.packets().at(-1); queue.offer(ev); if (queue.packets().at(-1) !== last) bump(); }
+    // The connect replay is history: it never makes Mouth speak (DASH-FLOW-010).
+    if (!replay) mouth.apply(ev, t);
     const line = lineIdOf(ev);
     const cmd = ev.type === "control" ? (ev.data as { cmd?: unknown } | null)?.cmd : undefined;
     const glitching = !replay && !reduced && (ev.type === "brain.say" || ev.type === "voice.failed") && glitch();
@@ -125,12 +140,12 @@ export function bodyModel(feed: Feed, now: () => number, timers: { setTimeout: (
         if (keys.length > LINES_KEPT) { lines = { ...lines }; for (const k of keys.slice(0, keys.length - LINES_KEPT)) delete lines[k]; }
       }
       return {
-        ...s, lines, speaking: mouth.speaking(t), packets: s.packets + 1,
+        ...s, lines, speaking: mouth.speaking(t),
         ...(cmd === "reload_personality" ? { lastReload: ev } : {}),
         ...(glitching ? { glitch: t, glitches: s.glitches + 1 } : {}),
       };
     });
-    if (!replay) count();
+    if (!replay) { count(); watchSpeaking(); }
     if (glitching) timers.setTimeout(() => state.set((s) => (s.glitch === t ? { ...s, glitch: undefined } : s)), GLITCH_MS);
   });
   const model: BodyModel = {

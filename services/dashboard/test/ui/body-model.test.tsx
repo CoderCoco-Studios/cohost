@@ -81,3 +81,23 @@ test("the counted key numbers are re-read at most once a second", () => {
   app.clock.tick(1000);
   assert.ok(model.state.get().counted > first, "a second later: one re-read");
 });
+
+// @spec DASH-FLOW-010
+test("Mouth stops speaking 300 s after a line's last activity even when no other event arrives", () => {
+  const { app, model, send } = setup();
+  send("brain.say", { id: "a", text: "x", emotion: "happy", reason: "x", more: true });
+  send("voice.playing", { id: "a", seq: 0, sink: "discord" });
+  assert.equal(model.state.get().speaking, true);
+  act(() => { app.clock.tick(299_000); });
+  assert.equal(model.state.get().speaking, true);
+  act(() => { app.clock.tick(1_000); });
+  assert.equal(model.state.get().speaking, false, "the timeout ended it with no event");
+});
+
+// @spec DASH-FLOW-010
+test("events of the connect replay never make Mouth speak", () => {
+  const { model, send } = setup();
+  send("brain.say", { id: "r", text: "x", emotion: "happy", reason: "x", more: true }, { replay: true });
+  send("voice.playing", { id: "r", seq: 0, sink: "discord" }, { replay: true });
+  assert.equal(model.state.get().speaking, false);
+});

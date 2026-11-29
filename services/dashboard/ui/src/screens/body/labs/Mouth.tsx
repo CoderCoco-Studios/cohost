@@ -72,29 +72,39 @@ const GAIN_DEBOUNCE_MS = 250;
 
 /**
  * An output's gain: the drag stays local and is sent on release or blur, or 250 ms after the last move; one request at a
- * time, the last value set while one is in flight sent after it; a value that is not a number in range is never sent; the
- * local value gives way to the heartbeat's once the heartbeat reports it (DASH-LAB-020).
+ * time, the last value set while one is in flight sent after it; a value that is not a number in range, or that equals the
+ * value in flight or the one mouth reports, is not sent; a failed send drops the local value; and the local value gives way
+ * to the heartbeat's once the heartbeat reports it (DASH-LAB-020).
  */
 // @spec DASH-LAB-020
-function GainControl({ id, reported, send }: { id: string; reported: number; send: (gain: number) => Promise<unknown> }) {
+function GainControl({ id, reported, send }: { id: string; reported: number; send: (gain: number) => Promise<{ ok: boolean }> }) {
   const [draft, setDraft] = useState<number | null>(null);
   const timer = useRef<number | undefined>(undefined);
-  const inFlight = useRef(false);
+  /** The value of the request in flight, or null. */
+  const inFlight = useRef<number | null>(null);
   const queued = useRef<number | null>(null);
+  /** The value last sent and accepted, until the heartbeat reports it (only to know when to follow the heartbeat again). */
   const lastSent = useRef<number | null>(null);
+  const reportedRef = useRef(reported);
+  reportedRef.current = reported;
   useEffect(() => () => window.clearTimeout(timer.current), []);
   // The heartbeat caught up with what was sent: follow it again.
-  useEffect(() => { if (draft !== null && reported === draft && lastSent.current === draft) setDraft(null); }, [reported, draft]);
+  useEffect(() => {
+    if (draft !== null && reported === draft && lastSent.current === draft) { lastSent.current = null; setDraft(null); }
+  }, [reported, draft]);
   const valid = (v: number | null): v is number => v !== null && Number.isFinite(v) && v >= GAIN_MIN && v <= GAIN_MAX;
   const commit = (v: number | null): void => {
     window.clearTimeout(timer.current);
     timer.current = undefined;
-    if (!valid(v) || v === lastSent.current) return;
-    if (inFlight.current) { queued.current = v; return; }
-    inFlight.current = true;
-    lastSent.current = v;
-    void send(v).finally(() => {
-      inFlight.current = false;
+    if (!valid(v)) return;
+    if (inFlight.current !== null) { queued.current = v === inFlight.current ? null : v; return; }
+    if (v === reportedRef.current) { lastSent.current = null; setDraft(null); return; }
+    inFlight.current = v;
+    void send(v).then((r) => {
+      if (r.ok) lastSent.current = v;
+      else { lastSent.current = null; setDraft(null); }
+    }, () => { lastSent.current = null; setDraft(null); }).finally(() => {
+      inFlight.current = null;
       const next = queued.current;
       queued.current = null;
       if (next !== null) commit(next);

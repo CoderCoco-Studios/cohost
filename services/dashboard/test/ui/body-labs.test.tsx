@@ -669,3 +669,33 @@ test("once mouth's heartbeat reports the sent gain, the slider follows the heart
   act(() => { services(app, { mouth: { detail: 'routing {"discord":{"enabled":true,"gain_db":6}}' } }); });
   assert.equal(gain().value, "6", "the local value was cleared when the heartbeat caught up");
 });
+
+// @spec DASH-LAB-020
+test("after a failed gain send, sending the same value again goes out, and the slider shows the reported value", async () => {
+  let fail = true;
+  const { gain, posts } = bootGain(() => (fail ? { status: 500, text: "boom" } : { status: 204 }));
+  fireEvent.change(gain(), { target: { value: "-12" } });
+  fireEvent.pointerUp(gain());
+  await settle();
+  assert.equal(posts().length, 1);
+  assert.equal(gain().value, "-3", "a failed send drops the local value: the slider shows what mouth reports");
+  fail = false;
+  fireEvent.change(gain(), { target: { value: "-12" } });
+  fireEvent.pointerUp(gain());
+  await settle();
+  assert.deepEqual(posts().map((p) => (p as { outputs: { discord: { gain_db: number } } }).outputs.discord.gain_db), [-12, -12]);
+});
+
+// @spec DASH-LAB-020
+test("a value sent before is sent again after the gain changed elsewhere", async () => {
+  const { app, gain, posts } = bootGain();
+  fireEvent.change(gain(), { target: { value: "-10" } });
+  fireEvent.pointerUp(gain());
+  await settle();
+  act(() => { services(app, { mouth: { detail: 'routing {"discord":{"enabled":true,"gain_db":-10}}' } }); });
+  act(() => { services(app, { mouth: { detail: 'routing {"discord":{"enabled":true,"gain_db":0}}' } }); });
+  fireEvent.change(gain(), { target: { value: "-10" } });
+  fireEvent.pointerUp(gain());
+  await settle();
+  assert.deepEqual(posts().map((p) => (p as { outputs: { discord: { gain_db: number } } }).outputs.discord.gain_db), [-10, -10]);
+});

@@ -47,13 +47,16 @@ export function PacketLayer({ model }: { model: BodyModel }) {
     if (f?.kind === "pulse") flash(host.current?.ownerSVGElement ?? null, f.part);
   }), [feed]);
 
-  // The animation runs only while a packet is flying: each frame moves them on, and an arrival flashes its target.
+  // The animation runs only while a packet is flying, and one loop at most: an event that arrives while it runs does not
+  // restart it, so the time between frames is never lost (DASH-FLOW-013).
+  const raf = useRef(0);
+  const last = useRef(0);
   useEffect(() => {
-    if (!model.queue.flying()) return;
-    let raf = 0, last = performance.now();
+    if (raf.current || !model.queue.flying()) return;
+    last.current = performance.now();
     const tick = (t: number) => {
-      const dt = Math.max(0, Math.min(50, t - last));
-      last = t;
+      const dt = Math.max(0, Math.min(50, t - last.current));
+      last.current = Math.max(last.current, t);
       const arrived = model.queue.advance(dt);
       for (const p of model.queue.packets()) {
         const el = host.current?.querySelector<SVGGElement>(`[data-seq="${p.seq}"]`);
@@ -61,12 +64,12 @@ export function PacketLayer({ model }: { model: BodyModel }) {
       }
       const svg = host.current?.ownerSVGElement ?? null;
       for (const p of arrived) { const a = arrival(p.flow); if (a.flash) flash(svg, a.flash); }
+      raf.current = model.queue.flying() ? requestAnimationFrame(tick) : 0;
       if (arrived.length) model.state.set((s) => ({ ...s, packets: s.packets + 1 }));
-      raf = model.queue.flying() ? requestAnimationFrame(tick) : 0;
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    raf.current = requestAnimationFrame(tick);
   }, [model, version]);
+  useEffect(() => () => { cancelAnimationFrame(raf.current); raf.current = 0; }, []);
 
   // The routes highlighted while the operator hovers or focuses a row or a packet: every event of the line, or the one event (DASH-FLOW-011).
   const hovered: Flow[] = hover

@@ -4,7 +4,7 @@
 
 ## Status
 
-**MAPPED**: 147 specs: 146 implemented, 0 gaps, 1 deferred (`VOICE-ENG-017`, Qwen3-TTS). The TTS engine contract, the `kokoro`, `openai`, `pocket` and `stub` adapters, the shared WAV reader, the first-byte and gap bounds, the concurrency gate, the error classes, the configuration gaps, the `tts` dependency with the Pocket probe, the engine fingerprint and the egress warning are implemented (#186). Clause-by-clause synthesis and streamed arbitration (`VOICE-CHUNK-*`, `VOICE-CLAUSE-*`, `VOICE-ENG-005`, epic #192, issue #195) are implemented. The status stays MAPPED until an audit pass compares the new arbitration and store code with the specs.
+**MAPPED**: 148 specs: 147 implemented, 0 gaps, 1 deferred (`VOICE-ENG-017`, Qwen3-TTS). The TTS engine contract, the `kokoro`, `openai`, `pocket` and `stub` adapters, the shared WAV reader, the first-byte and gap bounds, the concurrency gate, the error classes, the configuration gaps, the `tts` dependency with the Pocket probe, the engine fingerprint and the egress warning are implemented (#186). Clause-by-clause synthesis and streamed arbitration (`VOICE-CHUNK-*`, `VOICE-CLAUSE-*`, `VOICE-ENG-005`, epic #192, issue #195) are implemented. The status stays MAPPED until an audit pass compares the new arbitration and store code with the specs.
 
 ## Listening and speaking split
 
@@ -17,6 +17,7 @@ Design: LLD § Sink Arbitration Protocol rule 8 and § Fallback Clips. voice rea
 - `VOICE-SINK-010` to `013`: voice reads `voice.failed` and releases cortex early when nothing plays, per clause (`VOICE-SINK-011` to `012` with the line's virtual player).
 - `VOICE-CLIP-001` to `016`: `services/voice/src/clips.ts` (`ClipService`: fingerprint, startup check, background regeneration, atomic set swap, retry, cleanup) and the `/fallback/*` routes in `Voice.handle`. The stub engine builds no clip service, so it never touches the store and answers 404.
 - Kokoro tuning knobs: `VOICE-SYN-009` and `CFG-SCH-029`, verified against Kokoro-FastAPI `v0.10.0`.
+- A line's own voice and speed: `VOICE-SYN-010` synthesizes every clause of a `brain.say` that carries `voice` or `speed` (event-bus BUS-EVT-063, set by an operator say through cortex CTX-THINK-CTRL-009) with them in place of the settings, in each engine request (`engines.ts`), the health-tracked synth (`health.ts`) and the line record (`voice.ts`).
 
 ## Barge-in and echo gate
 
@@ -46,7 +47,7 @@ Design: LLD § Lines and clauses, Sink Arbitration Protocol. `VOICE-CHUNK-001` a
 - docs/intent/voice/voice-design.md (documents the full Sink Arbitration Protocol)
 
 ### EARS
-- docs/intent/voice/voice-specs.md (147 specs: 146 `[x]`, 0 `[ ]`, 1 `[D]`; prefix `VOICE`)
+- docs/intent/voice/voice-specs.md (148 specs: 147 `[x]`, 0 `[ ]`, 1 `[D]`; prefix `VOICE`)
 
 ### Tests
 Files with `@spec VOICE-` annotations:
@@ -104,7 +105,7 @@ Also: services/voice/src/index.ts, services/voice/package.json, services/voice/t
 
 | Category | Spec IDs | Implemented | Deferred | Gaps | Test-annotated |
 |----------|----------|-------------|----------|------|----------------|
-| Synthesis | VOICE-SYN-001 to VOICE-SYN-009 | 9 | 0 | 0 | 9 |
+| Synthesis | VOICE-SYN-001 to VOICE-SYN-010 | 10 | 0 | 0 | 10 |
 | Stub engine | VOICE-STUB-001 to VOICE-STUB-003 | 3 | 0 | 0 | 3 |
 | Utterance publication | VOICE-UTT-001 to VOICE-UTT-004 | 4 | 0 | 0 | 4 |
 | WAV and lip-sync envelope | VOICE-ENV-003 to VOICE-ENV-005 | 3 | 0 | 0 | 3 |
@@ -121,7 +122,7 @@ Also: services/voice/src/index.ts, services/voice/package.json, services/voice/t
 | Egress | VOICE-EGR-001, VOICE-EGR-002 | 2 | 0 | 0 | 2 |
 | Clause and streamed speech | VOICE-CLAUSE-001 to VOICE-CLAUSE-026 (no 022, 023) | 24 | 0 | 0 | 24 |
 
-**Summary:** 147 specs: 146 implemented, 0 gaps, 1 deferred (`VOICE-ENG-017`). Test-annotated counts the spec IDs carrying a `@spec` annotation in `services/voice/test/`; `VOICE-ENG-017` has none because it is deferred.
+**Summary:** 148 specs: 147 implemented, 0 gaps, 1 deferred (`VOICE-ENG-017`). Test-annotated counts the spec IDs carrying a `@spec` annotation in `services/voice/test/`; `VOICE-ENG-017` has none because it is deferred.
 
 ## Key Findings
 

@@ -15,7 +15,6 @@ A service built on `@cohost/bus` gets what the bus gives: every [event](../../st
 
 - A checkout of cohost with mise, with the commands run from its top folder. Each task below builds the workspace before it runs. [Developer setup](../dev-setup.md) covers it, and covers starting Redis in a [container](../../start/glossary.md#container).
 - Redis running on `localhost:6379`, which is where the services look for it by default.
-- A settings store, which `mise run config:check` creates on first use (see [Developer setup](../dev-setup.md)).
 - A text file holding a song title. Create `song.txt` in your home folder, or anywhere you like, with a title such as `Blue Monday` on one line.
 
 ## Steps
@@ -42,7 +41,7 @@ A service built on `@cohost/bus` gets what the bus gives: every [event](../../st
 
    With no path it prints a usage line and exits with status 1.
 
-   This step does not work yet: the example service stops at start because no settings projection exists for a unit named `now-playing`. See the open issue on the example service.
+   The example needs no settings. `now-playing` is not a unit of the manifest, so `runService` reads no settings projection for it and hands it an empty configuration, and says so in its first log line, `now-playing is no unit of the manifest: running with no settings`. A service reads its settings once it has a manifest entry (see below).
 
 3. In a second terminal, watch the events it publishes.
 
@@ -90,7 +89,7 @@ A new kind of event is one more entry in `packages/bus/src/events.ts`: a name an
 ## If it didn't
 
 - **A usage line and nothing else.** The path was missing. Pass the file's path after `--`.
-- **`config` errors on start, or the process exits at once.** `runService` ends the process with status 1 when the configuration does not load. A service reads its projection, `settings.json` in `CONFIG_DIR`, which the control plane or the unit runner writes for a unit of the manifest; the error names the file and what is wrong with it.
+- **`settings.json does not exist` on start.** The service name passed to `runService` is a unit of the manifest, so it reads that unit's projection, `settings.json` in `CONFIG_DIR`, which the control plane or the unit runner writes when it starts the unit. Run a unit through its `dev:<service>` task, or keep the example's own name.
 - **`Cannot find module` for a path under `packages/`.** The workspace is not built. Run `mise run build`; the example imports the built packages.
-- **The service waits and prints nothing.** It cannot reach Redis. A host-run service looks for it at `redis://127.0.0.1:6379` (the unit runner passes the address of the stack's Redis); start the infrastructure with `mise run infra:up`.
+- **`publish failed` with `Connection refused`, then `fatal`.** It cannot reach Redis. A host-run service looks for it at `redis://127.0.0.1:6379` (the unit runner passes the address of the stack's Redis); start the infrastructure with `mise run infra:up`.
 - **No `vision.summary` appears.** The title must be non-empty and different from the last one it published. A file the service cannot read publishes nothing, and shows as `down` on the Services screen.

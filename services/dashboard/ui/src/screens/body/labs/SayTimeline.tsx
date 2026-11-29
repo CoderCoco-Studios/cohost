@@ -2,46 +2,53 @@
 // sent, newest first, built from `/ws` events alone and matched by the line id the page minted (state/say.ts).
 import { useRuntime } from "../../../app/providers";
 import { useFeed } from "../../../state/hooks";
-import { lineWaiting, LINE_TIMEOUT_MS, type SayLine, type SinkSteps } from "../../../state/say";
+import { isFallback, lineWaiting, LINE_TIMEOUT_MS, type SayLine, type SinkSteps } from "../../../state/say";
 import { useStore } from "../../../state/store";
 import { LabSection } from "./common";
 
 /** The sinks that are not a place the line was heard, named as such (DASH-SAY-013). */
 const NOT_HEARD = new Set(["virtual", "mouth", "error"]);
 
-/** A sink's name in words (DASH-SAY-013). */
-export function sinkName(sink: string): string {
+/**
+ * A sink's name in words (DASH-SAY-013). `dashboard` is every dashboard page's report under one name: this tab when this page
+ * played the line, otherwise another dashboard page or the OBS sink page.
+ */
+export function sinkName(sink: string, here: boolean): string {
   switch (sink) {
     case "virtual": return "The virtual sink: no sink claimed the line";
     case "mouth": return "Mouth: no selected output was running";
     case "error": return "Synthesis failure";
-    case "dashboard": return "The dashboard";
+    case "dashboard": return here ? "This tab" : "Another dashboard page or the OBS sink page";
     default: return sink;
   }
 }
 
-/** Where a line was heard, for the verdict: `dashboard` as "the dashboard", an output by its id. */
-const heardOn = (sink: string): string => (sink === "dashboard" ? "the dashboard" : sink);
+/** Where a line was or was not heard, for the verdict: "in this tab", "on discord". */
+const heardOn = (sink: string, here: boolean): string =>
+  sink === "dashboard" ? (here ? "in this tab" : "on another dashboard page or the OBS sink page") : `on ${sink}`;
 
 const list = (names: string[]): string => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 /** Seconds to one decimal. */
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
 
-/** The one sentence above a timeline: whether the line was spoken and where, or why not (DASH-SAY-014, DASH-SAY-017). */
+/**
+ * The one sentence above a timeline (DASH-SAY-014, DASH-SAY-017), the first that applies: not sent; spoken where a sink
+ * played the line itself (a fallback clip is not the line); an output gave up; synthesis failed; mouth found no selected
+ * output running; no sink claimed it; no sink reported the line before the timeout; waiting.
+ */
 // @spec DASH-SAY-014, DASH-SAY-017
 export function verdict(line: SayLine): string {
   if (line.notSent !== undefined) return `Not sent: ${line.notSent}`;
-  const played = line.sinks.filter((s) => s.playing && !NOT_HEARD.has(s.sink));
+  const played = line.sinks.filter((s) => s.playing && !NOT_HEARD.has(s.sink) && !isFallback(s));
   if (played.length) {
     const first = Math.min(...played.map((s) => s.playing!.ts));
     const after = line.brain ? `; audio started ${seconds(first - line.brain.ts)} after the brain took the line` : "";
-    return `Spoken on ${list(played.map((s) => heardOn(s.sink)))}${after}.`;
+    return `Spoken ${list(played.map((s) => heardOn(s.sink, line.playedHere)))}${after}.`;
   }
   const gaveUp = line.sinks.find((s) => s.failed && s.sink !== "error");
-  if (gaveUp) return `Not spoken on ${heardOn(gaveUp.sink)}: the output gave up (${gaveUp.failed!.reason})${gaveUp.failed!.fallback !== undefined ? "; the fallback line was said instead" : ""}.`;
-  const synth = line.sinks.find((s) => s.sink === "error" && s.failed);
-  if (synth) return `Not spoken: synthesis failed (${synth.failed!.reason}).`;
+  if (gaveUp) return `Not spoken ${heardOn(gaveUp.sink, line.playedHere)}: the output gave up (${gaveUp.failed!.reason})${isFallback(gaveUp) ? "; the fallback line was said instead" : ""}.`;
+  if (line.sinks.some((s) => s.sink === "error")) return "Not spoken: synthesis failed.";
   if (line.sinks.some((s) => s.sink === "mouth")) return "Not spoken by any output: no selected output was running.";
   if (line.sinks.some((s) => s.sink === "virtual")) return "Not spoken: no sink claimed it, so voice released the line.";
   if (line.timedOut) return "Not spoken: no sink reported the line.";
@@ -63,13 +70,21 @@ interface Step {
 function sinkSteps(s: SinkSteps, after: (ts: number) => number | undefined): Step[] {
   const steps: Step[] = [];
   const k = `sink-${s.sink}`;
-  if (s.playing) steps.push({ key: `${k}-playing`, name: "Playing", meaning: "Started playing the line.", ms: after(s.playing.ts), reached: true });
+  if (s.playing) {
+    steps.push(isFallback(s)
+      ? { key: `${k}-playing`, name: "Fallback", meaning: "Started playing the fallback clip in place of the line.", ms: after(s.playing.ts), reached: true }
+      : { key: `${k}-playing`, name: "Playing", meaning: "Started playing the line.", ms: after(s.playing.ts), reached: true });
+  }
   if (s.failed) {
     const fallback = s.failed.fallback !== undefined ? `; said the fallback line "${s.failed.fallback}" instead` : "";
     steps.push({ key: `${k}-failed`, name: "Failed", meaning: `Gave up: ${s.failed.reason}${fallback}.`, ms: after(s.failed.ts), reached: true });
   }
   if (s.done) {
-    const how = s.done.interrupted ? "Done, interrupted: a stop cut the line." : s.done.final ? "Done, final: this sink stopped taking the line." : "Done: finished playing the line.";
+    const how = s.sink === "error" ? "Synthesis failed: voice made no audio and ended the line."
+      : s.done.interrupted ? "Done, interrupted: a stop cut the line."
+      : s.done.final ? "Done, final: this sink stopped taking the line."
+      : isFallback(s) ? "Done: finished playing the fallback clip."
+      : "Done: finished playing the line.";
     steps.push({ key: `${k}-done`, name: "Done", meaning: how, ms: after(s.done.ts), reached: true });
   } else if (s.playing) steps.push({ key: `${k}-done`, name: "Done", meaning: "Finishes playing the line.", reached: false });
   return steps;
@@ -117,8 +132,8 @@ function Timeline({ line, connected }: { line: SayLine; connected: boolean }) {
           {groups.length === 0 ? <StepItem step={{ key: "playback", name: "Playback", meaning: "A sink plays the line.", reached: false }} waiting={waiting} slowest={slowest} /> : null}
         </ol>
         {groups.map((g) => (
-          <div key={g.sink} className="say-sink" role="group" aria-label={sinkName(g.sink)}>
-            <p className="say-sink-name">{sinkName(g.sink)}</p>
+          <div key={g.sink} className="say-sink" role="group" aria-label={sinkName(g.sink, line.playedHere)}>
+            <p className="say-sink-name">{sinkName(g.sink, line.playedHere)}</p>
             <ol className="say-steps stage-bars">
               {g.steps.map((s) => <StepItem key={s.key} step={s} waiting={waiting} slowest={slowest} />)}
             </ol>
@@ -134,7 +149,7 @@ function Timeline({ line, connected }: { line: SayLine; connected: boolean }) {
 export function WhatHappened() {
   const { say } = useRuntime();
   const lines = useStore(say.state, (s) => s.lines);
-  const connected = useFeed((f) => f.status !== "closed");
+  const connected = useFeed((f) => f.status === "open");
   return (
     <LabSection title="What happened">
       {lines.length === 0 ? <p className="lab-note">Each line you send is followed here, from the brain to every sink that plays it.</p> : (

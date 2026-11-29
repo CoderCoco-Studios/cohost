@@ -9,9 +9,9 @@ export const UNITS = ["eyes", "ears", "voice", "mouth", "avatar", "chat", "conne
 export const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
 /** Renders the app at `hash` with the routes every Body page reads answered; `setup` adds or replaces answers before the render. */
-export function boot(hash = "#body", setup: (app: TestApp) => void = () => {}) {
+export function boot(hash = "#body", setup: (app: TestApp) => void = () => {}, over: Parameters<typeof makeApp>[0] = {}) {
   location.hash = hash;
-  const app = makeApp();
+  const app = makeApp(over);
   app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false } });
   app.fetch.on("POST /control", { status: 204 });
   app.fetch.on("GET /viewers", { json: { viewers: [{ key: "1", display: "Ada" }, { key: "2", display: "Bo" }] } });

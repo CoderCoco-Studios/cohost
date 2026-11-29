@@ -152,3 +152,19 @@ test("viewer notes keyed by platform and userId: the 50-note cap evicts the olde
   await cortex.think(focus(1));
   assert.match(llm.system, /sam is new here/);
 });
+
+test("an operator say carries its control id onto the brain.say and holds its pending line under it; without one the line gets a fresh UUID", async () => { // @spec CTX-THINK-CTRL-008
+  const { cortex, bus, llm, statuses } = setup();
+  const id = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
+  await cortex.onEvent(event("control", { cmd: "say", text: "from the lab", id }));
+  await cortex.onEvent(operatorSay("no id"));
+  const [withId, withoutId] = bus.of("brain.say");
+  assert.equal(withId!.id, id);
+  assert.match(withoutId!.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.notEqual(withoutId!.id, id);
+  await cortex.onEvent(event("voice.done", { id: withoutId!.id, seq: 0, sink: "x" }));
+  await cortex.onEvent(event("voice.done", { id, seq: 0, sink: "x" })); // the line pending under the control's id is released by its own done
+  assert.equal(statuses().at(-1), "idle");
+  await cortex.think(mention());
+  assert.equal(llm.calls.length, 1);
+});

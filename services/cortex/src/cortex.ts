@@ -364,11 +364,11 @@ export class Cortex {
       forget_context: async () => { await this.dropHeld(true); this.ctx.clear(); this.viewerNotes.clear(); this.glitch = undefined; /* @spec CTX-CTXT-FALL-005 */ },
       // @spec CTX-THINK-CTRL-005
       reload_personality: () => { this.personality = d.loadPersonality(); d.log.info("personality reloaded"); },
-      // @spec CTX-THINK-CTRL-006, CTX-THINK-CTRL-007, CTX-THINK-INJ-002
+      // @spec CTX-THINK-CTRL-006, CTX-THINK-CTRL-007, CTX-THINK-CTRL-008, CTX-THINK-INJ-002
       say: async (c) => {
         if (!c.text) return;
         await this.dropHeld(false); // a line of the cortex's own ends a held think (CTX-PROV-027); the line's own status follows
-        await this.say(c.text, "neutral", undefined, "operator", c.route ? { route: c.route } : {});
+        await this.say(c.text, "neutral", undefined, "operator", c.route ? { route: c.route } : {}, undefined, c.id);
       },
     }, { log: d.log, heartbeat: { setDetail: (detail) => { this.pausedDetail = detail; this.publishDetail(); } } });
   }
@@ -1725,8 +1725,7 @@ export class Cortex {
   }
 
   // @spec CTX-THINK-SAY-001
-  private async say(text: string, emotion: Emotion, gesture: string | undefined, reason: string, flags: InjectionFlags & { route?: string[]; timing?: Timing } = {}, onPublished?: () => void) {
-    const id = randomUUID();
+  private async say(text: string, emotion: Emotion, gesture: string | undefined, reason: string, flags: InjectionFlags & { route?: string[]; timing?: Timing } = {}, onPublished?: () => void, id: string = randomUUID()) {
     this.startSpeaking(id);
     await this.d.bus.publish("brain.say", { id, text, emotion, gesture, reason, ...flags });
     onPublished?.();

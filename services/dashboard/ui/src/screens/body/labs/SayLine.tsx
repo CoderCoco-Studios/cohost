@@ -1,40 +1,50 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useRuntime } from "../../../app/providers";
 import { ActionStatus } from "../../../components/ActionStatus";
 import { Button } from "../../../components/Button";
 import { TextField } from "../../../components/Field";
+import { Switch } from "../../../components/Switch";
+import { OUTPUT_KINDS, parseRouting } from "./routing";
 import { useAction, useApi, useFeed } from "../../../state/hooks";
 import { useStore } from "../../../state/store";
 
-/** The output ids of a comma-separated field: trimmed, blanks dropped. */
-export const parseRoute = (text: string): string[] => text.split(",").map((s) => s.trim()).filter(Boolean);
+/** An output kind's state in words, from mouth's heartbeat (DASH-UI-023). */
+function outputWord(id: string, outputs: ReturnType<typeof parseRouting>): string {
+  const o = outputs.find((x) => x.id === id);
+  return !o ? "not running" : o.enabled ? "on" : "switched off";
+}
 
 /** The note the Mouth lab shows while the co-host is muted or paused (DASH-LAB-019). */
 export const MUTED_NOTE = "The co-host is muted. Lines you send from here are still spoken: an operator line overrides mute.";
 
 /**
  * The Mouth lab's Give it a line section: the line field and Say on stream (Enter sends; `/` focuses the field), and the
- * "Send to specific outputs" disclosure holding the optional output ids. `POST /control {cmd: "say", text, route?}`; the field
+ * "Send to specific outputs" disclosure: one checkbox per output kind with its state, none checked for every enabled output. `POST /control {cmd: "say", text, route?}`; the field
  * clears and "Sent" shows only after a 2xx answer, a failure is an alert with the status and the server's detail and the text
- * stays (DASH-UI-015, -023). It also says when the co-host is muted or paused (an operator line is still spoken), when this
- * tab's audio is off, and when the bus is unreachable.
+ * stays (DASH-UI-015, -023). It holds the "Audio in this tab" switch, the same state as the header's Audio button
+ * (DASH-LAB-022), and says when the co-host is muted or paused (an operator line is still spoken), when the browser blocked
+ * playback (DASH-UI-080), and when the bus is unreachable.
  */
-// @spec DASH-UI-015, DASH-UI-023, DASH-NAV-003, DASH-LAB-017, DASH-LAB-019
+// @spec DASH-UI-015, DASH-UI-023, DASH-NAV-003, DASH-LAB-017, DASH-LAB-019, DASH-LAB-022, DASH-UI-080
 export function SayLine({ paused = false }: { /** A pausable unit reports `paused` (MOD-PAUSE-003). */ paused?: boolean }) {
   const api = useApi();
   const action = useAction();
   const { audio } = useRuntime();
   const audioOn = useStore(audio.state, (s) => s.enabled);
+  const blocked = useStore(audio.state, (s) => s.blocked);
+  const detail = useFeed((f) => f.services?.find((s) => s.service === "mouth")?.heartbeat?.detail);
+  const outputs = useMemo(() => parseRouting(detail), [detail]);
   const muted = useFeed((f) => f.muted);
   const busDown = useFeed((f) => f.stack?.bus === "unreachable");
   const [text, setText] = useState("");
-  const [route, setRoute] = useState("");
+  const [chosen, setChosen] = useState<string[]>([]);
+  const toggle = (id: string, on: boolean) => setChosen((c) => (on ? [...c, id] : c.filter((x) => x !== id)));
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const line = text.trim();
     if (!line || action.state.kind === "pending") return;
-    const ids = parseRoute(route);
+    const ids = OUTPUT_KINDS.filter((k) => chosen.includes(k));
     const r = await action.run(() => api.control({ cmd: "say", text: line, ...(ids.length ? { route: ids } : {}) }, "Say a line"), "Sent");
     if (r.ok) setText("");
   };
@@ -49,16 +59,24 @@ export function SayLine({ paused = false }: { /** A pausable unit reports `pause
         </div>
         <details>
           <summary>Send to specific outputs</summary>
-          <div className="stack-y lab-outputs">
-            <TextField label="Outputs" value={route} onChange={setRoute} placeholder="file, http" autoComplete="off"
-              help="Output ids separated by commas (discord, dryrun, file, http). Leave blank to use every enabled output." />
-          </div>
+          <fieldset className="stack-y lab-outputs">
+            <legend>Outputs</legend>
+            {OUTPUT_KINDS.map((id) => (
+              <label key={id} className="check">
+                <input type="checkbox" checked={chosen.includes(id)} onChange={(e) => toggle(id, e.target.checked)} />
+                <span className="mono">{id}</span> <span className="small muted">{outputWord(id, outputs)}</span>
+              </label>
+            ))}
+            <p className="help">{chosen.length ? `Only to: ${OUTPUT_KINDS.filter((k) => chosen.includes(k)).join(", ")}.` : "None checked: the line goes to every enabled output."}</p>
+          </fieldset>
         </details>
         <div className="row">
           <ActionStatus state={action.state} onDismiss={action.dismiss} />
         </div>
         {muted || paused ? <p className="note note-warn">{MUTED_NOTE}</p> : null}
-        {!audioOn ? <p className="help">Audio is off in this tab, so you will not hear the line here. Turn audio on in the header, or listen in the OBS sink.</p> : null}
+        <Switch label="Audio in this tab" checked={audioOn} onChange={(on) => (on ? audio.enable() : audio.disable())} />
+        {blocked && !audioOn ? <p className="note note-warn">The browser blocked playback in this tab. Turn audio on to try again.</p> : null}
+        {!audioOn ? <p className="help">Audio is off, so the line will not be heard in this tab. Turn it on here, or listen in the OBS sink.</p> : null}
         {busDown ? <p className="note note-bad">The bus is unreachable: the line cannot be sent until it is back.</p> : null}
       </form>
     </section>

@@ -9,22 +9,9 @@ import { EXISTS, SAY_OVERRIDES, SAY_TIMELINE, WIRING } from "../wiring";
 import { AvatarSection } from "./AvatarSection";
 import { LabSection, NeedsBackend, Wiring } from "./common";
 import { SayLine } from "./SayLine";
+import { parseRouting } from "./routing";
 
 const needsBackend = (call: string): boolean => WIRING.mouth.find((e) => e.call === call)?.status !== EXISTS;
-
-/** One running mouth output as mouth's heartbeat detail states it (MOUTH-LIVE-006). */
-export interface OutputState { id: string; enabled: boolean; gain_db?: number }
-
-/** The outputs of mouth's heartbeat detail: `[set_routing rejected: <reason>; ]routing {<json>}`; none when it says no routing. */
-export function parseRouting(detail: unknown): OutputState[] {
-  if (typeof detail !== "string") return [];
-  const at = detail.indexOf("routing {");
-  if (at < 0) return [];
-  try {
-    const json = JSON.parse(detail.slice(at + "routing ".length)) as Record<string, { enabled?: unknown; gain_db?: unknown }>;
-    return Object.entries(json).map(([id, o]) => ({ id, enabled: o?.enabled === true, ...(typeof o?.gain_db === "number" ? { gain_db: o.gain_db } : {}) }));
-  } catch { return []; }
-}
 
 /** The voice and speed the voice service is set to, from `GET /config/voice`. */
 function useSavedVoice(): { voice: string; speed: number } {

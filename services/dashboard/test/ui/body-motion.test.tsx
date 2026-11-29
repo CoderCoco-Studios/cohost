@@ -189,3 +189,14 @@ test("packets travel at the same rate whether or not other events keep arriving"
   assert.ok(busy >= quiet * 0.6, `with a stream of events it moved ${busy}, without ${quiet}`);
   } finally { window.requestAnimationFrame = realRaf; window.cancelAnimationFrame = realCancel; }
 });
+
+// @spec DASH-BODY-015
+test("a part shows keyboard focus on its own shapes, and a pointer press draws no ring around the group", () => {
+  const plainFocus = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1]!.split(",").some((s) => /\[data-part\]:focus\s*$/.test(s.trim())));
+  assert.ok(plainFocus.length > 0, "a :focus rule for the figure's parts");
+  for (const m of plainFocus) assert.match(m[2]!, /outline:\s*2px solid transparent/, "plain :focus draws no visible outline (transparent keeps it in forced-colours mode)");
+  const visible = rules(css, "[data-part]:focus-visible");
+  assert.match(visible, /outline:\s*2px solid transparent/, "no rectangle on keyboard focus either");
+  assert.match(visible, /stroke:\s*var\(--holo-magenta\)/, "the part's own shapes take the accent stroke");
+  assert.match(visible, /drop-shadow/, "and the glow");
+});

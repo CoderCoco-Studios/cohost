@@ -69,7 +69,7 @@ export function Header({ name, route, onNavigate, mute }: { name: string; route:
         {stale.className ? <span className="sr-only">Last known status; live updates stopped.</span> : null}
       </div>
       <div className="header-group controls">
-        <Button aria-pressed={audioOn} onClick={() => (audioOn ? audio.disable() : audio.enable())}><Icon name={audioOn ? "speaker" : "speakerOff"} /><span className="btn-text">{audioOn ? "Audio on" : "Audio off"}</span></Button>
+        <Button aria-pressed={audioOn} title={audioOn ? "Audio on in this tab: press to turn it off" : "Audio off in this tab: press to turn it on"} onClick={() => (audioOn ? audio.disable() : audio.enable())}><Icon name={audioOn ? "speaker" : "speakerOff"} /><span className="btn-text">{audioOn ? "Audio on" : "Audio off"}</span></Button>
         <Button aria-pressed={mute.muted} busy={mute.pending} onClick={() => void mute.toggle()}><Icon name="mic" /><span className="btn-text">{mute.label}</span></Button>
         <Button onClick={() => accessStore.openPanel()}><Icon name={unlocked ? "unlock" : "lock"} /><span className="btn-text">{unlocked ? "Unlocked" : "Locked"}</span></Button>
         <ActionStatus state={mute.action.state} onDismiss={mute.action.dismiss} />

@@ -408,3 +408,30 @@ test("audio switched off mid-clip, then the page unloads: the playing clip's don
   ]);
   assert.deepEqual([...keep].toSorted(), [1, 2]);
 });
+
+// @spec DASH-UI-079
+test("turning audio on starts the silent unlock clip within that call, every time", () => {
+  FakeSocket.reset(); FakeAudio.reset();
+  const feed = createFeed({ url: "ws://x/ws", createSocket: (u) => new FakeSocket(u) as unknown as WebSocket });
+  let unlocks = 0;
+  const audio = createAudio({ feed, sink: async () => {}, createAudio: (src: string) => new FakeAudio(src) as unknown as HTMLAudioElement, unlock: () => { unlocks++; }, target: new EventTarget() });
+  audio.enable();
+  assert.equal(unlocks, 1);
+  audio.disable();
+  audio.enable();
+  assert.equal(unlocks, 2);
+});
+
+// @spec DASH-UI-080, DASH-UI-022
+test("a refused clip marks audio as blocked until audio is turned on again", async () => {
+  const { audio, utt, flush } = setup({ enabled: true });
+  assert.equal(audio.state.get().blocked, false);
+  FakeAudio.refuse = true;
+  utt("u1", 0);
+  await flush(); await flush();
+  assert.equal(audio.state.get().enabled, false);
+  assert.equal(audio.state.get().blocked, true);
+  FakeAudio.refuse = false;
+  audio.enable();
+  assert.equal(audio.state.get().blocked, false);
+});

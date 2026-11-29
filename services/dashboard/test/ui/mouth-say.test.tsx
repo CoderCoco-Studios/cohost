@@ -14,6 +14,7 @@ function boot(opts: { reply?: Parameters<TestApp["fetch"]["on"]>[1]; open?: bool
 }
 const controls = (app: TestApp) => app.fetch.callsTo("POST /control").map((c) => JSON.parse(c.body!) as Record<string, unknown>);
 const box = () => screen.getByRole("textbox", { name: "Line for the co-host to speak" }) as HTMLInputElement;
+const box_ = (_: "line") => box();
 const sayBtn = () => screen.getByRole("button", { name: "Say on stream" });
 const region = () => screen.getByRole("region", { name: "Give it a line" });
 
@@ -44,24 +45,29 @@ test("Enter in the field sends, and a blank line sends nothing", async () => {
 });
 
 // @spec DASH-UI-023
-test("the optional outputs field sends the trimmed non-empty ids as route, and no route when blank", async () => {
+test("Send to specific outputs lists every output kind with its state, and the checked ones become the route", async () => {
   const user = userEvent.setup();
   const app = boot();
+  act(() => { app.socket().message({ type: "services", services: [{ service: "mouth", state: "up", restarts: 0, heartbeat: { service: "mouth", detail: 'routing {"discord":{"enabled":true,"gain_db":0},"file":{"enabled":false}}' } }] }); });
   const details = region().querySelector("details")!;
   assert.equal(details.open, false, "a disclosure, closed by default");
   assert.ok(within(details).getByText("Send to specific outputs").tagName === "SUMMARY");
   await user.click(within(details).getByText("Send to specific outputs"));
-  const outputs = within(details).getByRole("textbox", { name: "Outputs" });
-  await user.type(box(), "to the archive");
-  await user.type(outputs, " file, http ,, ");
+  const box = (id: string) => within(details).getByRole("checkbox", { name: new RegExp(`^${id}\\b`) }) as HTMLInputElement;
+  assert.match(box("discord").closest("label")!.textContent!, /\bon\b/);
+  assert.match(box("file").closest("label")!.textContent!, /switched off/);
+  assert.match(box("http").closest("label")!.textContent!, /not running/);
+  assert.match(box("dryrun").closest("label")!.textContent!, /not running/);
+  assert.match(details.textContent!, /every enabled output/);
+  await user.type(box_("line"), "everywhere");
   await user.click(sayBtn());
-  await waitFor(() => assert.equal(box().value, ""));
-  await user.type(box(), "everywhere");
-  await user.clear(outputs);
-  await user.type(outputs, "  ");
+  await waitFor(() => assert.equal(box_("line").value, ""));
+  await user.click(box("http"));
+  await user.click(box("file"));
+  await user.type(box_("line"), "to the archive");
   await user.click(sayBtn());
   await waitFor(() => assert.equal(controls(app).length, 2));
-  assert.deepEqual(controls(app), [{ cmd: "say", text: "to the archive", route: ["file", "http"] }, { cmd: "say", text: "everywhere" }]);
+  assert.deepEqual(controls(app), [{ cmd: "say", text: "everywhere" }, { cmd: "say", text: "to the archive", route: ["file", "http"] }]);
 });
 
 // @spec DASH-UI-015
@@ -89,12 +95,16 @@ test("a network failure is an alert with the error", async () => {
   assert.match((await screen.findByRole("alert")).textContent!, /network error/);
 });
 
-// @spec DASH-UI-005, DASH-A11Y-003
-test("the field and the outputs field are labelled, the outputs field says what blank means", async () => {
+// @spec DASH-UI-023, DASH-A11Y-003
+test("the outputs are a labelled group of checkboxes reachable from the keyboard", async () => {
+  const user = userEvent.setup();
   boot();
-  await userEvent.setup().click(screen.getByText("Send to specific outputs"));
-  const outputs = screen.getByRole("textbox", { name: "Outputs" });
-  assert.match(document.getElementById(outputs.getAttribute("aria-describedby")!)!.textContent!, /Leave blank to use every enabled output/);
+  await user.click(screen.getByText("Send to specific outputs"));
+  const group = screen.getByRole("group", { name: /outputs/i });
+  assert.equal(within(group).getAllByRole("checkbox").length, 4);
+  within(group).getAllByRole("checkbox")[0]!.focus();
+  await user.keyboard(" ");
+  assert.equal((within(group).getAllByRole("checkbox")[0] as HTMLInputElement).checked, true, "Space checks it");
 });
 
 // @spec DASH-NAV-003
@@ -119,12 +129,43 @@ test("while muted the card says an operator line is still spoken, and it clears 
   assert.ok(!/muted/i.test(region().textContent!));
 });
 
-// @spec DASH-UI-005
-test("with audio off in this tab the card says the line will not be heard here, and turning audio on clears it", () => {
+// @spec DASH-LAB-022
+test("the card's Audio in this tab switch shows and sets the tab's audio, and says when the line will not be heard here", async () => {
+  const user = userEvent.setup();
   const app = boot();
-  assert.match(region().textContent!, /Audio is off in this tab/);
+  const sw = () => within(region()).getByRole("switch", { name: /Audio in this tab/ }) as HTMLInputElement;
+  assert.equal(sw().checked, false);
+  assert.match(region().textContent!, /will not be heard in this tab/);
+  await user.click(sw());
+  assert.equal(app.rt.audio.state.get().enabled, true);
+  assert.equal(sw().checked, true);
+  assert.doesNotMatch(region().textContent!, /will not be heard/);
+  act(() => { app.rt.audio.disable(); });
+  assert.equal(sw().checked, false, "the header or anything else turning it off shows here");
+  assert.doesNotMatch(region().textContent!, /in the header/);
+});
+
+// @spec DASH-LAB-022, DASH-UI-079
+test("the card's switch and the header's Audio button are one state", async () => {
+  const user = userEvent.setup();
+  location.hash = "#body/mouth";
+  const app = makeApp();
+  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false } });
+  renderApp(<App />, app);
+  act(() => { app.socket().open(); });
+  await user.click(within(region()).getByRole("switch", { name: /Audio in this tab/ }));
+  assert.ok(screen.getByRole("button", { name: "Audio on" }), "the header follows the card");
+  await user.click(screen.getByRole("button", { name: "Audio on" }));
+  assert.equal((within(region()).getByRole("switch", { name: /Audio in this tab/ }) as HTMLInputElement).checked, false, "the card follows the header");
+});
+
+// @spec DASH-UI-080
+test("after the browser blocked playback the card says so and that turning audio on tries again", () => {
+  const app = boot();
+  act(() => { app.rt.audio.state.set((s) => ({ ...s, enabled: false, blocked: true })); });
+  assert.match(region().textContent!, /browser blocked playback/i);
   act(() => { app.rt.audio.enable(); });
-  assert.ok(!/Audio is off/.test(region().textContent!));
+  assert.doesNotMatch(region().textContent!, /blocked/i);
 });
 
 // @spec DASH-UI-018

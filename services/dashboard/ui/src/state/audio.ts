@@ -8,6 +8,8 @@ export interface AudioState {
   playing: string | null;
   /** Clauses waiting behind it. */
   queued: number;
+  /** The browser refused a clip and audio went off; cleared when audio is turned on again (DASH-UI-080). */
+  blocked: boolean;
 }
 
 export interface Audio {
@@ -38,7 +40,15 @@ export interface AudioDeps {
   clearTimeout?: (id: number) => void;
   /** Where `pagehide` is listened for; the window by default. */
   target?: EventTarget;
+  /**
+   * Starts a silent clip; called within the press that turns audio on, so the browser's autoplay rule lets later clips start
+   * (DASH-UI-079). By default a silent WAV through the browser's own `Audio`, unless `createAudio` was replaced (a test).
+   */
+  unlock?: () => void;
 }
+
+/** A silent 1 ms WAV, played to unlock audio within the operator's press (DASH-UI-079). */
+export const SILENT_WAV = "data:audio/wav;base64,UklGRjQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YRAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 /** A line with no clause activity for this long ends on the page (DASH-UI-044). */
 export const LINE_IDLE_MS = 300_000;
@@ -113,7 +123,10 @@ export function createAudio(deps: AudioDeps): Audio {
   const make = deps.createAudio ?? ((src) => new window.Audio(src));
   const setT = deps.setTimeout ?? ((fn, ms) => window.setTimeout(fn, ms));
   const clearT = deps.clearTimeout ?? ((id) => window.clearTimeout(id));
-  const state = createStore<AudioState>({ enabled: deps.enabled ?? false, playing: null, queued: 0 });
+  const state = createStore<AudioState>({ enabled: deps.enabled ?? false, playing: null, queued: 0, blocked: false });
+  const unlock = deps.unlock ?? (deps.createAudio ? undefined : () => {
+    try { void new window.Audio(SILENT_WAV).play().catch(() => {}); } catch { /* no audio in this browser: the first clip will say so */ }
+  });
   /** Live lines only: an ended line is removed, and its id goes to `endedIds`. */
   const lines = new Map<string, Line>();
   const endedIds = new Set<string>();
@@ -230,7 +243,7 @@ export function createAudio(deps: AudioDeps): Audio {
     const { item } = p;
     const l = item.line;
     if (current === p) current = null;
-    state.set((s) => ({ ...s, enabled: false }));
+    state.set((s) => ({ ...s, enabled: false, blocked: true }));
     if (l.open) post({ event: "done", id: l.id, seq: item.seq, final: true });
     endLine(l);
     finishOpenLines(false);
@@ -339,7 +352,8 @@ export function createAudio(deps: AudioDeps): Audio {
 
   return {
     state,
-    enable() { state.set((s) => ({ ...s, enabled: true })); pump(); },
+    // @spec DASH-UI-079, DASH-UI-080
+    enable() { unlock?.(); state.set((s) => ({ ...s, enabled: true, blocked: false })); pump(); },
     disable() {
       finishOpenLines(false);
       queue = [];

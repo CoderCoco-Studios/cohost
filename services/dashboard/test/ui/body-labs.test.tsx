@@ -116,13 +116,14 @@ test("Say on stream sends the line as a say with no route; Enter in the line fie
 });
 
 // @spec DASH-UI-023, DASH-LAB-017
-test("the Send to specific outputs disclosure narrows the say to the trimmed, non-empty output ids", async () => {
+test("the Send to specific outputs disclosure narrows the say to the checked outputs", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/mouth");
   inLab("Mouth");
   const give = section("Give it a line");
   await user.click(within(give).getByText("Send to specific outputs"));
-  await user.type(within(give).getByRole("textbox", { name: /outputs/i }), " file, ,http ");
+  await user.click(within(give).getByRole("checkbox", { name: /^file\b/ }));
+  await user.click(within(give).getByRole("checkbox", { name: /^http\b/ }));
   await user.type(within(give).getByRole("textbox", { name: /line/i }), "archived");
   await user.click(within(give).getByRole("button", { name: "Say on stream" }));
   await settle();

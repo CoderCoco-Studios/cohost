@@ -76,8 +76,13 @@
 .holo-figure .organ:hover .o-fill, .holo-figure .organ:focus-visible .o-fill, .holo-figure .organ.sel .o-fill {
   fill: color-mix(in srgb, var(--holo-magenta) 22%, transparent); stroke: var(--holo-magenta);
 }
-.holo-figure .organ:focus-visible, .holo-figure .region:focus-visible { filter: drop-shadow(0 0 7px var(--holo-cyan)); }
-.holo-figure .organ:focus-visible .lbl { text-decoration: underline; }
+/* Focus: a press with the pointer draws no ring; keyboard focus highlights the part's own shapes with a dashed magenta
+   stroke and a glow, never a rectangle around the group (DASH-BODY-015). */
+.holo-figure [data-part]:focus, .holo-figure [data-callout]:focus { outline: 2px solid transparent; }
+.holo-figure [data-part]:focus-visible { outline: 2px solid transparent; filter: drop-shadow(0 0 6px var(--holo-magenta)); }
+.holo-figure .organ[data-part]:focus-visible .o-fill, .holo-figure .organ[data-part]:focus-visible .o-line,
+.holo-figure .region[data-part]:focus-visible .r-fill { stroke: var(--holo-magenta); stroke-width: 3; stroke-dasharray: 6 4; }
+.holo-figure .organ[data-part]:focus-visible .lbl { text-decoration: underline; }
 
 /* Callouts: labels outside the drawing joined to their part by a leader line, in --holo-fg (DASH-BODY-014, DASH-THEME-011). */
 .holo-callout { fill: var(--holo-fg); font-family: var(--font); }
@@ -101,7 +106,7 @@
 .holo-figure .region[data-lobe="persona"] { --lc: var(--holo-persona); }
 .holo-figure .region[data-lobe="short-term-memory"] { --lc: var(--holo-short-term-memory); }
 .holo-figure .region[data-lobe="long-term-memory"] { --lc: var(--holo-long-term-memory); }
-.holo-figure .r-fill { fill: color-mix(in srgb, var(--lc) 16%, transparent); stroke: var(--organ-edge); stroke-width: 1; }
+.holo-figure .r-fill { fill: color-mix(in srgb, var(--lc) 20%, transparent); stroke: var(--organ-edge); stroke-width: 1; }
 .holo-figure .region:hover .r-fill, .holo-figure .region.on .r-fill {
   fill: color-mix(in srgb, var(--holo-magenta) 34%, transparent); stroke: var(--holo-magenta); stroke-width: 2;
 }

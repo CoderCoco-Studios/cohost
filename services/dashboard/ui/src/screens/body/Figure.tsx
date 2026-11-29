@@ -21,16 +21,16 @@ const WEDGE: Record<LobeId, string> = {
 /** The trace from each lobe's motif to the hub. */
 const TRACE: Record<LobeId, string> = {
   thinking: "M452 118L462 128V150L470 160", attention: "M410 160H470", mood: "M452 198L458 186V172L470 160",
-  persona: "M488 116L478 126V150L470 160", "short-term-memory": "M500 160H470", "long-term-memory": "M488 204L482 194V172L470 160",
+  persona: "M488 116L478 126V150L470 160", "short-term-memory": "M524 160H470", "long-term-memory": "M488 204L482 194V172L470 160",
 };
 /** Each lobe's callout: the leader line, its dot on the lobe, and the label's anchor. */
 const LOBE_CALLOUT: Record<LobeId, { lead: string; dot: [number, number]; x: number; y: number; end?: boolean; lines: string[] }> = {
-  thinking: { lead: "M234 73L398 96", dot: [398, 96], x: 225, y: 80, end: true, lines: ["Thinking"] },
+  thinking: { lead: "M234 73L412 96", dot: [412, 96], x: 225, y: 80, end: true, lines: ["Thinking"] },
   attention: { lead: "M234 159L346 160", dot: [346, 160], x: 225, y: 166, end: true, lines: ["Attention"] },
   mood: { lead: "M234 237L404 226", dot: [404, 226], x: 225, y: 244, end: true, lines: ["Mood"] },
   persona: { lead: "M706 73L530 86", dot: [530, 86], x: 715, y: 80, lines: ["Persona"] },
-  "short-term-memory": { lead: "M706 143L592 156", dot: [592, 156], x: 715, y: 150, lines: ["Short-term", "memory"] },
-  "long-term-memory": { lead: "M706 221L545 226", dot: [545, 226], x: 715, y: 228, lines: ["Long-term", "memory"] },
+  "short-term-memory": { lead: "M706 143L586 152", dot: [586, 152], x: 715, y: 150, lines: ["Short-term", "memory"] },
+  "long-term-memory": { lead: "M706 221L522 221", dot: [522, 221], x: 715, y: 228, lines: ["Long-term", "memory"] },
 };
 
 function Motif({ id }: { id: LobeId }) {
@@ -68,17 +68,20 @@ function Motif({ id }: { id: LobeId }) {
       </g>
     );
     case "short-term-memory": return (
+      // A RAM stick: an aligned 4 by 6 bank of cells in a chip outline with an edge connector, centred in the wedge.
       <g>
-        {[122, 133, 144].flatMap((y, r) => [0, 1, 2, 3, 4, 5].map((c) => (
-          <rect key={`${r}-${c}`} className="mf cell" x={533 - r * 11 + c * 11} y={y} width="8" height="7" />
+        <rect className="m" x="524" y="138" width="62" height="42" rx="3" />
+        {[0, 1, 2, 3].flatMap((r) => [0, 1, 2, 3, 4, 5].map((c) => (
+          <rect key={`${r}-${c}`} className="mf cell" x={528 + c * 9.5} y={142 + r * 9} width="7" height="6" />
         )))}
+        <path className="mt" d="M530 180v5M538 180v5M546 180v5M554 180v5M562 180v5M570 180v5M578 180v5" />
       </g>
     );
     case "long-term-memory": return (
       <g>
         {[203, 212, 221, 230].map((y) => <ellipse key={y} className="m platter" cx="500" cy={y} rx="22" ry="5.5" />)}
         <path className="m" d="M478 203v27M522 203v27M478 230a22 5.5 0 0 0 44 0" />
-        <path className="mt" d="M532 208v28M478 216h-6v20" />
+        <path className="mt" d="M478 216h-6v20" />
       </g>
     );
   }

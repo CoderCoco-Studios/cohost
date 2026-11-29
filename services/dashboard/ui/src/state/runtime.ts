@@ -3,6 +3,7 @@ import { createApi, type Api } from "./api";
 import { createAudio, type Audio } from "./audio";
 import { createBuildLog, type BuildLog, type CreateTerminal } from "./build-log";
 import { createFeed, feedUrl, type Feed } from "./feed";
+import { createSayTimeline, type SayTimeline } from "./say";
 import { createTheme, type Theme } from "./theme";
 
 /** Everything the UI's stores need from the browser, injectable so a test can supply fakes. Every field has a browser default. */
@@ -35,6 +36,8 @@ export interface Runtime {
   feed: Feed;
   theme: Theme;
   audio: Audio;
+  /** The Mouth lab's say timeline: the lines this page sent, matched to their events by the id it minted (DASH-SAY-010). */
+  say: SayTimeline;
   /** The page clock, for "last seen" ages and elapsed times. */
   now: () => number;
   /** The page's timers, the ones the feed runs on (a test's fake clock), for a screen's own schedule. */
@@ -65,5 +68,6 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
   }
   const setT = deps.setTimeout ?? ((fn: () => void, ms: number) => window.setTimeout(fn, ms));
   const clearT = deps.clearTimeout ?? ((id: number) => window.clearTimeout(id));
-  return { access, api, feed, theme, audio, now, local, buildLog, setTimeout: setT, clearTimeout: clearT };
+  const say = createSayTimeline({ feed, now, setTimeout: setT, clearTimeout: clearT });
+  return { access, api, feed, theme, audio, say, now, local, buildLog, setTimeout: setT, clearTimeout: clearT };
 }

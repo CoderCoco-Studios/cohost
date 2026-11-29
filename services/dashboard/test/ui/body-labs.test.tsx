@@ -18,6 +18,12 @@ const regionNames = () => {
   return within(lab as HTMLElement).queryAllByRole("region").map((r) => r.getAttribute("aria-label") ?? document.getElementById(r.getAttribute("aria-labelledby") ?? "")?.textContent ?? "");
 };
 const bodyOf = (call: { body?: string } | undefined) => JSON.parse(call?.body ?? "null") as Record<string, unknown>;
+/** A say's body with its minted line id checked (a UUID version 4, DASH-SAY-010) and left out. */
+const sayOf = (call: { body?: string } | undefined) => {
+  const { id, ...rest } = bodyOf(call);
+  assert.match(String(id), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  return rest;
+};
 const settingsLink = (region: HTMLElement) => [...region.querySelectorAll("a")].map((a) => a.getAttribute("href") ?? "").find((h) => h.startsWith("#settings/"));
 
 // --- Wiring (LAB-004, LAB-005) -----------------------------------------------------------------------------------------------
@@ -69,13 +75,13 @@ test("every lab ends with its Wiring list, each line saying Exists today or Need
 // --- Mouth (LAB-003, 010, 015, 017, 019, 020, 021, UI-023, UI-054, AVS-010) ------------------------------------------------------
 
 // @spec DASH-BODY-LAB-010
-test("the Mouth lab holds Pick a voice, Give it a line, Outputs and Avatar in that order, then Wiring; What happened is absent while it needs a backend", () => {
+test("the Mouth lab holds Pick a voice, Give it a line, What happened, Outputs and Avatar in that order, then Wiring", () => {
   boot("#body/mouth");
   inLab("Mouth");
   const names = regionNames().filter((n) => ["Pick a voice", "Give it a line", "What happened", "Outputs", "Avatar", "Wiring"].includes(n));
-  assert.deepEqual(names, ["Pick a voice", "Give it a line", "Outputs", "Avatar", "Wiring"]);
+  assert.deepEqual(names, ["Pick a voice", "Give it a line", "What happened", "Outputs", "Avatar", "Wiring"]);
   const timeline = (WIRING.mouth ?? []).find((e) => /timeline/i.test(e.call));
-  assert.equal(timeline?.status, "Needs backend", "the say timeline is listed as Needs backend");
+  assert.equal(timeline?.status, "Exists today", "the say timeline is listed as Exists today");
 });
 
 // @spec DASH-BODY-LAB-003
@@ -100,7 +106,7 @@ test("Pitch is a disabled slider labelled 'Deferred: planned, not built' that se
   assert.equal(app.fetch.calls.filter((c) => c.method !== "GET").length, 0);
 });
 
-// @spec DASH-BODY-LAB-017, DASH-BODY-UI-023
+// @spec DASH-BODY-LAB-017, DASH-BODY-UI-023, DASH-SAY-010
 test("Say on stream sends the line as a say with no route; Enter in the line field does the same", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/mouth");
@@ -109,10 +115,10 @@ test("Say on stream sends the line as a say with no route; Enter in the line fie
   await user.type(line, "hello chat");
   await user.click(within(section("Give it a line")).getByRole("button", { name: "Say on stream" }));
   await settle();
-  assert.deepEqual(bodyOf(app.fetch.callsTo("POST /control")[0]), { cmd: "say", text: "hello chat" });
+  assert.deepEqual(sayOf(app.fetch.callsTo("POST /control")[0]), { cmd: "say", text: "hello chat" });
   await user.type(within(section("Give it a line")).getByRole("textbox", { name: /line/i }), "second{Enter}");
   await settle();
-  assert.deepEqual(bodyOf(app.fetch.callsTo("POST /control")[1]), { cmd: "say", text: "second" });
+  assert.deepEqual(sayOf(app.fetch.callsTo("POST /control")[1]), { cmd: "say", text: "second" });
 });
 
 // @spec DASH-BODY-UI-023, DASH-BODY-LAB-017
@@ -127,7 +133,7 @@ test("the Send to specific outputs disclosure narrows the say to the checked out
   await user.type(within(give).getByRole("textbox", { name: /line/i }), "archived");
   await user.click(within(give).getByRole("button", { name: "Say on stream" }));
   await settle();
-  assert.deepEqual(bodyOf(app.fetch.callsTo("POST /control")[0]), { cmd: "say", text: "archived", route: ["file", "http"] });
+  assert.deepEqual(sayOf(app.fetch.callsTo("POST /control")[0]), { cmd: "say", text: "archived", route: ["file", "http"] });
 });
 
 // @spec DASH-BODY-LAB-019

@@ -39,8 +39,11 @@ export interface Api {
   controlInfo(): Promise<ApiResult<ControlInfo>>;
   manifest(): Promise<ApiResult<{ units: UnitDescriptor[] }>>;
   stack(): Promise<ApiResult<StackSnapshot>>;
-  /** `POST /control`: mute, unmute, say, forget_context, pause, resume, reload_personality, set_routing. */
-  control(body: { cmd: string; text?: string; target?: string; route?: string[] }, action: string): Promise<ApiResult<undefined>>;
+  /**
+   * `POST /control`: mute, unmute, say, forget_context, pause, resume, reload_personality, set_routing. A `say` carries the
+   * line id the page minted and is answered `202 {id}` (DASH-SAY-001); every other cmd `204`.
+   */
+  control(body: { cmd: string; id?: string; text?: string; target?: string; route?: string[] }, action: string): Promise<ApiResult<{ id: string } | undefined>>;
   /** `POST /services/:id/(start|stop|restart)`. */
   lifecycle(id: string, op: "start" | "stop" | "restart", body: { mode?: "resume" | "fresh"; isolated?: boolean } | undefined, action: string): Promise<ApiResult<{ ok: boolean; detail?: string }>>;
   /** `POST /stack/(launch|stop|restart|consolidate|rebuild)`. */

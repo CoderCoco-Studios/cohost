@@ -1,0 +1,213 @@
+// The Mouth lab's correlated say timeline (say leaf, The say path, Line id; body leaf, The correlated say timeline): the page
+// mints the line id, registers it before it sends, and builds one timeline per line from the `/ws` events of that id.
+import "./helpers/dom";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { act, screen, userEvent, within, type TestApp } from "./helpers/render";
+import { boot, frame, go, inLab, section, settle } from "./body-fixture";
+import { LINE_TIMEOUT_MS, mintLineId, SAY_KEPT } from "../../ui/src/state/say";
+import { RECONNECT_MS } from "../../ui/src/state/feed";
+
+const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+type Reply = { status?: number; json?: unknown; text?: string };
+/** Answers a say as the dashboard does: 202 with the line id it was sent (DASH-SAY-001). */
+const echoId = (call: { body?: string }): Reply => ({ status: 202, json: { id: (JSON.parse(call.body!) as { id: string }).id } });
+
+function start(reply: (call: { body?: string }) => Reply | Promise<Reply> = echoId) {
+  const { app } = boot("#body/mouth", (a) => { a.fetch.on("POST /control", reply); });
+  inLab("Mouth");
+  return app;
+}
+const ids = (app: TestApp) => app.fetch.callsTo("POST /control").map((c) => (JSON.parse(c.body!) as { id: string }).id);
+async function send(text: string): Promise<void> {
+  const user = userEvent.setup();
+  const box = within(section("Give it a line")).getByRole("textbox", { name: /line/i });
+  await user.clear(box); // a failed send keeps its text
+  await user.type(box, text);
+  await user.click(within(section("Give it a line")).getByRole("button", { name: "Say on stream" }));
+  await settle();
+}
+const timelines = () => within(section("What happened")).queryAllByRole("article");
+const timeline = (text: string) => within(section("What happened")).getByRole("article", { name: `Line "${text}"` });
+/** A step's accessible name, "<name>: <time>", by its name; in a sink's group when `sink` names it. */
+const step = (t: HTMLElement, name: string) => within(t).getAllByRole("listitem").find((li) => li.getAttribute("aria-label")?.startsWith(`${name}:`));
+const stepTime = (t: HTMLElement, name: string) => step(t, name)?.getAttribute("aria-label")?.slice(name.length + 2);
+const group = (t: HTMLElement, name: string | RegExp) => within(t).getByRole("group", { name });
+
+// @spec DASH-SAY-010
+test("the page mints a UUID version 4 and registers it before it sends, so an event that beats the HTTP answer already matches", async () => {
+  let release!: () => void;
+  const app = start((call) => new Promise((r) => { release = () => r(echoId(call)); }));
+  await send("hello chat");
+  const [id] = ids(app);
+  assert.match(id!, UUID4);
+  const t = timeline("hello chat");
+  assert.equal(stepTime(t, "Sent"), "waiting", "the 202 has not come back");
+  frame(app, "brain.say", { id, text: "hello chat", emotion: "neutral", reason: "operator" });
+  assert.equal(stepTime(timeline("hello chat"), "Brain"), "+0 ms", "the brain.say that came first is matched");
+  await act(async () => { release(); });
+  await settle();
+  assert.doesNotMatch(stepTime(timeline("hello chat"), "Sent")!, /^(\+|waiting)/, "Sent is the page's clock");
+  // Every send mints a new id.
+  await send("again");
+  assert.notEqual(ids(app)[1], id);
+  assert.match(mintLineId(), UUID4);
+});
+
+// @spec DASH-SAY-011
+test("What happened draws one timeline per line sent, newest first, keeps the last 10, and keeps them across labs", async () => {
+  const app = start();
+  for (let i = 1; i <= SAY_KEPT + 1; i++) await send(`line ${i}`);
+  assert.equal(ids(app).length, SAY_KEPT + 1);
+  const names = timelines().map((t) => t.getAttribute("aria-label"));
+  assert.equal(names.length, SAY_KEPT);
+  assert.equal(names[0], `Line "line ${SAY_KEPT + 1}"`, "newest first");
+  assert.ok(!names.includes('Line "line 1"'), "the oldest was dropped");
+  go("#body/eyes");
+  go("#body/mouth");
+  assert.equal(timelines().length, SAY_KEPT, "page state, kept while the page lives");
+  // Events of another line, or of the dropped one, change nothing.
+  frame(app, "brain.say", { id: ids(app)[0], text: "line 1", emotion: "neutral", reason: "operator" });
+  frame(app, "brain.say", { id: "someone-else", text: "x", emotion: "neutral" });
+  assert.equal(timelines().length, SAY_KEPT);
+});
+
+/** Sends `text` and plays its line through: brain at `t0`, audio at +400 ms, the sinks' reports given. */
+async function played(app: TestApp, text: string, reports: [type: string, data: Record<string, unknown>, at: number][]) {
+  await send(text);
+  const id = ids(app).at(-1)!;
+  const t0 = 1_800_000_000_000;
+  frame(app, "brain.say", { id, text, emotion: "neutral", reason: "operator" }, { ts: t0 });
+  frame(app, "voice.utterance", { id, seq: 0, text, emotion: "neutral", durationMs: 1800, envelopeHz: 50, envelope: [], audioUrl: `/audio/${id}-0.wav`, sampleRate: 24000 }, { ts: t0 + 400 });
+  for (const [type, data, at] of reports) frame(app, type, { id, seq: 0, ...data }, { ts: t0 + at });
+  return timeline(text);
+}
+
+// @spec DASH-SAY-012, DASH-SAY-015
+test("a timeline shows Sent, Brain, Audio and a step group per sink, each step timed after the brain.say with a bar scaled to the slowest", async () => {
+  const app = start();
+  const t = await played(app, "both", [
+    ["voice.playing", { sink: "discord" }, 1900],
+    ["voice.playing", { sink: "dashboard" }, 2000],
+    ["voice.done", { sink: "discord" }, 3900],
+    ["voice.done", { sink: "dashboard", interrupted: true, spokenText: "bo", unsaidText: "th" }, 2500],
+  ]);
+  const order = within(t).getAllByRole("listitem").map((li) => li.getAttribute("aria-label")!.split(":")[0]);
+  assert.deepEqual(order, ["Sent", "Brain", "Audio", "Playing", "Done", "Playing", "Done"]);
+  assert.equal(stepTime(t, "Brain"), "+0 ms");
+  assert.match(step(t, "Brain")!.textContent!, /reason operator/);
+  assert.equal(stepTime(t, "Audio"), "+400 ms");
+  assert.match(step(t, "Audio")!.textContent!, /1\.8 s of audio/, "the clip length as a length");
+  const discord = group(t, "discord");
+  assert.equal(stepTime(discord, "Playing"), "+1900 ms");
+  assert.equal(stepTime(discord, "Done"), "+3900 ms");
+  assert.match(step(discord, "Done")!.textContent!, /finished playing/);
+  assert.match(step(group(t, "The dashboard"), "Done")!.textContent!, /interrupted/);
+  const bar = (li: HTMLElement) => (li.querySelector(".bar") as HTMLElement).style.width;
+  assert.equal(bar(step(discord, "Done")!), "100%", "the slowest step's bar is full");
+  assert.equal(bar(step(t, "Brain")!), "0%");
+  assert.ok(!stepTime(t, "Sent")!.startsWith("+"), "Sent is never subtracted from a host time");
+});
+
+// @spec DASH-SAY-012, DASH-SAY-013
+test("a sink's failure shows its reason and fallback text, a final done says so, and virtual, mouth and error are named as such", async () => {
+  const app = start();
+  const t = await played(app, "gave up", [
+    ["voice.playing", { sink: "mouth" }, 500],
+    ["voice.done", { sink: "mouth" }, 500],
+    ["voice.failed", { sink: "discord", reason: "connection lost", fallback: { clip: "f.wav", text: "Hang on." } }, 700],
+    ["voice.playing", { sink: "dashboard" }, 900],
+    ["voice.done", { sink: "dashboard", final: true }, 1000],
+  ]);
+  assert.match(step(group(t, "discord"), "Failed")!.textContent!, /connection lost.*"Hang on\."/);
+  assert.match(step(group(t, "The dashboard"), "Done")!.textContent!, /final/);
+  assert.ok(group(t, /^Mouth: no selected output was running/), "the mouth report and this tab's playing shown together");
+  const v = await played(app, "unclaimed", [["voice.playing", { sink: "virtual" }, 500], ["voice.done", { sink: "virtual" }, 500]]);
+  assert.ok(group(v, /virtual sink/));
+  const e = await played(app, "broken", [["voice.failed", { sink: "error", reason: "tts down" }, 300]]);
+  assert.ok(group(e, /Synthesis failure/));
+});
+
+// @spec DASH-SAY-014
+test("each timeline says in one sentence whether the line was spoken and where, or why not", async () => {
+  const app = start();
+  const verdict = (t: HTMLElement) => t.querySelector(".say-verdict")!.textContent;
+  assert.equal(verdict(await played(app, "a", [["voice.playing", { sink: "discord" }, 1900], ["voice.playing", { sink: "dashboard" }, 2100]])),
+    "Spoken on discord and the dashboard; audio started 1.9 s after the brain took the line.");
+  assert.equal(verdict(await played(app, "b", [["voice.playing", { sink: "virtual" }, 100], ["voice.done", { sink: "virtual" }, 100]])),
+    "Not spoken: no sink claimed it, so voice released the line.");
+  assert.equal(verdict(await played(app, "c", [["voice.playing", { sink: "mouth" }, 100], ["voice.done", { sink: "mouth" }, 100]])),
+    "Not spoken by any output: no selected output was running.");
+  assert.equal(verdict(await played(app, "d", [["voice.failed", { sink: "discord", reason: "connection lost", fallback: { clip: "f", text: "Oops." } }, 100]])),
+    "Not spoken on discord: the output gave up (connection lost); the fallback line was said instead.");
+});
+
+// @spec DASH-SAY-016
+test("a step not yet reached shows as waiting", async () => {
+  const app = start();
+  await send("pending");
+  const t = timeline("pending");
+  for (const name of ["Brain", "Audio", "Playback"]) assert.equal(stepTime(t, name), "waiting", name);
+  frame(app, "brain.say", { id: ids(app)[0], text: "pending", emotion: "neutral", reason: "operator" });
+  frame(app, "voice.playing", { id: ids(app)[0], seq: 0, sink: "discord" });
+  const after = timeline("pending");
+  assert.equal(stepTime(after, "Audio"), "waiting");
+  assert.equal(stepTime(group(after, "discord"), "Done"), "waiting");
+});
+
+// @spec DASH-SAY-017
+test("a send that fails shows Not sent with the status and detail and stops waiting", async () => {
+  const app = start(() => ({ status: 400, text: "a say needs an id that is a UUID version 4" }));
+  await send("refused");
+  const t = timeline("refused");
+  assert.equal(t.querySelector(".say-verdict")!.textContent, "Not sent: 400 a say needs an id that is a UUID version 4");
+  assert.equal(stepTime(t, "Brain"), "not reached");
+  assert.ok(!t.textContent!.includes("waiting"));
+  app.fetch.fail("POST /control");
+  await send("offline");
+  assert.match(timeline("offline").querySelector(".say-verdict")!.textContent!, /^Not sent: .*network error/);
+});
+
+// @spec DASH-SAY-018
+test("while the socket is closed a waiting timeline says Connection lost, and the connect replay fills its steps", async () => {
+  const app = start();
+  await send("through a drop");
+  const id = ids(app)[0];
+  act(() => { app.socket().serverClose(); });
+  assert.ok(within(timeline("through a drop")).getByText("Connection lost"));
+  act(() => { app.clock.tick(RECONNECT_MS); });
+  act(() => { app.socket().open(); });
+  assert.equal(within(timeline("through a drop")).queryByText("Connection lost"), null);
+  frame(app, "brain.say", { id, text: "through a drop", emotion: "neutral", reason: "operator" }, { replay: true });
+  frame(app, "voice.utterance", { id, seq: 0, text: "x", emotion: "neutral", durationMs: 500, envelopeHz: 50, envelope: [], audioUrl: "/a", sampleRate: 24000 }, { replay: true });
+  const t = timeline("through a drop");
+  assert.equal(stepTime(t, "Brain"), "+0 ms");
+  assert.match(stepTime(t, "Audio")!, /^\+\d+ ms$/);
+  // A timeline that is not waiting says nothing about the connection.
+  frame(app, "voice.playing", { id, seq: 0, sink: "discord" });
+  frame(app, "voice.done", { id, seq: 0, sink: "discord" });
+  act(() => { app.socket().serverClose(); });
+  assert.equal(within(timeline("through a drop")).queryByText("Connection lost"), null);
+});
+
+// @spec DASH-SAY-019
+test("a line with no event for 300 s stops waiting and says it ended without a report; each event restarts the wait", async () => {
+  const app = start();
+  await send("silent");
+  const id = ids(app)[0];
+  act(() => { app.clock.tick(LINE_TIMEOUT_MS - 1000); });
+  frame(app, "brain.say", { id, text: "silent", emotion: "neutral", reason: "operator" });
+  act(() => { app.clock.tick(LINE_TIMEOUT_MS - 1000); });
+  assert.equal(stepTime(timeline("silent"), "Audio"), "waiting", "the brain.say restarted the wait");
+  act(() => { app.clock.tick(1000); });
+  const t = timeline("silent");
+  assert.match(t.textContent!, /ended without a report/);
+  assert.equal(stepTime(t, "Audio"), "not reached");
+  assert.ok(!t.textContent!.includes("waiting"));
+  // A line that ended with its report never times out.
+  const done = await played(app, "spoken", [["voice.playing", { sink: "discord" }, 100], ["voice.done", { sink: "discord" }, 200]]);
+  assert.ok(done);
+  act(() => { app.clock.tick(LINE_TIMEOUT_MS + 1); });
+  assert.doesNotMatch(timeline("spoken").textContent!, /ended without a report/);
+  assert.equal(screen.getAllByText(/ended without a report/).length, 1);
+});

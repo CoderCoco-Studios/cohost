@@ -98,10 +98,10 @@ chat.message -> affect.state (mood: happy)
 Add the dashboard (`mise run dashboard`, then <http://localhost:3000>, the port being `dashboard.port`) to watch the same events in a browser. Its controls are plain HTTP, so they script well. The route needs the control token (`mise run config:token` sets it and the installer runs it; the dashboard does not start without one), sent from `CONTROL_TOKEN` exported in this shell:
 
 ```bash
-curl -XPOST localhost:3000/control -H "authorization: Bearer $CONTROL_TOKEN" -H 'content-type: application/json' -d '{"cmd":"say","text":"hi"}'
+curl -XPOST localhost:3000/control -H "authorization: Bearer $CONTROL_TOKEN" -H 'content-type: application/json' -d "{\"cmd\":\"say\",\"id\":\"$(uuidgen)\",\"text\":\"hi\"}"
 ```
 
-This answers 204 and puts a `control` event on the bus. The page plays audio only after you turn it on with the header's **Audio off** button (it then reads **Audio on**), because browsers block autoplay.
+A `say` needs an `id`, a UUID version 4 (here from `uuidgen`), which every event of the line carries. This answers 202 with that id and puts a `control` event on the bus. The page plays audio only after you turn it on with the header's **Audio off** button (it then reads **Audio on**), because browsers block autoplay.
 
 ## Recipe C: a hand-made input for a downstream service
 

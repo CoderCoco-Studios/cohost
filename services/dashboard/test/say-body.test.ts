@@ -22,6 +22,8 @@ const server = http.createServer(createDashboardHandler({
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 after(() => server.close());
 const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+/** A valid line id: a say needs one (DASH-SAY-002). */
+const ID = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
 const control = (body: unknown) => fetch(`${base}/control`, { method: "POST", headers: AUTH, body: JSON.stringify(body) });
 
 /** Sends each body and expects 400 with nothing published. */
@@ -36,26 +38,26 @@ async function refused(bodies: unknown[]): Promise<void> {
 
 // @spec DASH-SAY-003
 test("a say with no text, or a blank one, is a 400 and publishes nothing", async () => {
-  await refused([{ cmd: "say" }, { cmd: "say", text: "" }, { cmd: "say", text: "   " }, { cmd: "say", text: "\n\t " }, { cmd: "say", text: null }]);
+  await refused([{ cmd: "say", id: ID }, { cmd: "say", id: ID, text: "" }, { cmd: "say", id: ID, text: "   " }, { cmd: "say", id: ID, text: "\n\t " }, { cmd: "say", id: ID, text: null }]);
 });
 
 // @spec DASH-SAY-004
 test("a say addressed to a target other than cortex is a 400; one to cortex or with no target is accepted", async () => {
-  await refused([{ cmd: "say", text: "hi", target: "voice" }, { cmd: "say", text: "hi", target: "mouth" }, { cmd: "say", text: "hi", target: "" }]);
+  await refused([{ cmd: "say", id: ID, text: "hi", target: "voice" }, { cmd: "say", id: ID, text: "hi", target: "mouth" }, { cmd: "say", id: ID, text: "hi", target: "" }]);
   bus.clear();
-  assert.ok((await control({ cmd: "say", text: "hi", target: "cortex" })).ok);
-  assert.ok((await control({ cmd: "say", text: "hi" })).ok);
+  assert.ok((await control({ cmd: "say", id: ID, text: "hi", target: "cortex" })).ok);
+  assert.ok((await control({ cmd: "say", id: ID, text: "hi" })).ok);
   assert.deepEqual(bus.of("control").map((c) => c.text), ["hi", "hi"]);
 });
 
 // @spec DASH-SAY-005
 test("a preview not routed to the dashboard alone, or a dashboard route without preview, is a 400", async () => {
   await refused([
-    { cmd: "say", text: "hi", preview: true, route: ["discord"] },
-    { cmd: "say", text: "hi", preview: true, route: ["dashboard", "discord"] },
-    { cmd: "say", text: "hi", preview: true, route: [] },
-    { cmd: "say", text: "hi", route: ["dashboard"] },
-    { cmd: "say", text: "hi", preview: false, route: ["dashboard"] },
+    { cmd: "say", id: ID, text: "hi", preview: true, route: ["discord"] },
+    { cmd: "say", id: ID, text: "hi", preview: true, route: ["dashboard", "discord"] },
+    { cmd: "say", id: ID, text: "hi", preview: true, route: [] },
+    { cmd: "say", id: ID, text: "hi", route: ["dashboard"] },
+    { cmd: "say", id: ID, text: "hi", preview: false, route: ["dashboard"] },
     { cmd: "mute", route: ["dashboard"] },
   ]);
 });
@@ -63,9 +65,9 @@ test("a preview not routed to the dashboard alone, or a dashboard route without 
 // @spec DASH-SAY-023
 test("while previews are not built, any preview is a 400, even one routed to the dashboard alone", async () => {
   await refused([
-    { cmd: "say", text: "hi", preview: true, route: ["dashboard"] },
-    { cmd: "say", text: "hi", preview: true },
-    { cmd: "say", text: "hi", preview: false },
+    { cmd: "say", id: ID, text: "hi", preview: true, route: ["dashboard"] },
+    { cmd: "say", id: ID, text: "hi", preview: true },
+    { cmd: "say", id: ID, text: "hi", preview: false },
   ]);
 });
 
@@ -90,6 +92,33 @@ test("what the event schema rejects stays a 500 failure with the error text, not
   assert.equal(r.status, 500);
   assert.ok((await r.text()).length > 0, "the error text is in the answer");
   assert.equal(bus.published.length, 0);
-  const bad = await control({ cmd: "say", text: "hi", route: "discord" });
+  const bad = await control({ cmd: "say", id: ID, text: "hi", route: "discord" });
   assert.equal(bad.status, 500, "a route that is not a list");
+});
+
+// @spec DASH-SAY-001
+test("a say with a UUID version 4 id publishes the control with that id unchanged and answers 202 {id}", async () => {
+  for (const id of [ID, ID.toUpperCase()]) {
+    bus.clear();
+    const r = await control({ cmd: "say", id, text: "hello", route: ["discord"] });
+    assert.equal(r.status, 202);
+    assert.deepEqual(await r.json(), { id });
+    assert.deepEqual(bus.of("control"), [{ cmd: "say", id, text: "hello", route: ["discord"] }]);
+  }
+  bus.clear();
+  assert.equal((await control({ cmd: "mute" })).status, 204, "every other cmd is still answered 204");
+});
+
+// @spec DASH-SAY-002
+test("a say with no id, or an id that is not a UUID version 4, is a 400 and publishes nothing", async () => {
+  await refused([
+    { cmd: "say", text: "hi" },
+    { cmd: "say", text: "hi", id: "" },
+    { cmd: "say", text: "hi", id: "line-1" },
+    { cmd: "say", text: "hi", id: "1b4e28ba-2fa1-11d2-883f-0016d3cca427" },
+    { cmd: "say", text: "hi", id: "1b4e28ba-2fa1-41d2-c83f-0016d3cca427" },
+    { cmd: "say", text: "hi", id: `{${ID}}` },
+    { cmd: "say", text: "hi", id: 7 },
+    { cmd: "say", text: "hi", id: null },
+  ]);
 });

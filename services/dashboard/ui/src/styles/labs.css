@@ -35,6 +35,14 @@
 .stage-bars { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
 .stage-bars li { display: grid; grid-template-columns: 9em minmax(0, 1fr) 5em; align-items: center; gap: 8px; font-size: 12.5px; }
 .stage-bars .bar { height: 8px; border-radius: 4px; background: var(--accent); }
+/* The say timeline (DASH-SAY-011 to -019): name, meaning, bar scaled to the slowest step, time. */
+.say-timelines { gap: 14px; }
+.say-timeline { border-top: 1px solid var(--line); padding-top: 8px; }
+.say-timeline p { margin: 0; }
+.say-verdict { font-weight: 600; }
+.say-steps li { grid-template-columns: 5em minmax(0, 2fr) minmax(0, 1fr) 6em; }
+.say-step-pending { color: var(--faint); }
+.say-sink-name { font-size: 12.5px; color: var(--muted); }
 .follow-list { margin: 8px 0 0; padding-left: 20px; }
 .lab-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 

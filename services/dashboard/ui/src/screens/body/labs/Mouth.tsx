@@ -1,14 +1,15 @@
-// The Mouth lab (design: Labs, Mouth): pick a voice, give it a line, its outputs and the avatar.
+// The Mouth lab (design: Labs, Mouth): pick a voice, give it a line, what happened to the lines sent, its outputs and the avatar.
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ActionStatus } from "../../../components/ActionStatus";
 import { Slider } from "../../../components/Slider";
 import { Switch } from "../../../components/Switch";
 import { useAction, useApi, useFeed } from "../../../state/hooks";
 import type { UnitDescriptor } from "../../../state/types";
-import { EXISTS, SAY_OVERRIDES, SAY_TIMELINE, WIRING } from "../wiring";
+import { EXISTS, SAY_OVERRIDES, WIRING } from "../wiring";
 import { AvatarSection } from "./AvatarSection";
 import { LabSection, NeedsBackend, Wiring } from "./common";
 import { SayLine } from "./SayLine";
+import { WhatHappened } from "./SayTimeline";
 import { parseRouting } from "./routing";
 
 const needsBackend = (call: string): boolean => WIRING.mouth.find((e) => e.call === call)?.status !== EXISTS;
@@ -162,7 +163,7 @@ export function MouthLab() {
     <>
       <PickVoice />
       <SayLine paused={paused} />
-      {!needsBackend(SAY_TIMELINE) ? <LabSection title="What happened"><p className="lab-note">Each line you send is followed here.</p></LabSection> : null}
+      <WhatHappened />
       <Outputs />
       <AvatarSection />
       <Wiring id="mouth" />

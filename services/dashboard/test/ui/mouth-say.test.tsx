@@ -7,22 +7,30 @@ import { Screen } from "../../ui/src/screens/body";
 function boot(opts: { reply?: Parameters<TestApp["fetch"]["on"]>[1]; open?: boolean; part?: "mouth" | "short-term-memory" } = {}) {
   location.hash = "";
   const app = makeApp();
-  app.fetch.on("POST /control", opts.reply ?? { status: 204 });
+  app.fetch.on("POST /control", opts.reply ?? echoId);
   renderApp(<Screen route={{ view: "body", part: opts.part ?? "mouth" }} />, app);
   if (opts.open !== false) act(() => { app.socket().open(); });
   return app;
 }
-const controls = (app: TestApp) => app.fetch.callsTo("POST /control").map((c) => JSON.parse(c.body!) as Record<string, unknown>);
+/** Answers a say as the dashboard does: 202 with the line id it was sent (DASH-SAY-001). */
+const echoId = (call: { body?: string }) => ({ status: 202, json: { id: (JSON.parse(call.body!) as { id: string }).id } });
+const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** The bodies of the `POST /control` calls, each say's minted id checked and left out. */
+const controls = (app: TestApp) => app.fetch.callsTo("POST /control").map((c) => {
+  const { id, ...rest } = JSON.parse(c.body!) as Record<string, unknown>;
+  if (rest.cmd === "say") assert.match(String(id), UUID4, "a say carries a minted UUID version 4");
+  return rest;
+});
 const box = () => screen.getByRole("textbox", { name: "Line for the co-host to speak" }) as HTMLInputElement;
 const box_ = (_: "line") => box();
 const sayBtn = () => screen.getByRole("button", { name: "Say on stream" });
 const region = () => screen.getByRole("region", { name: "Give it a line" });
 
-// @spec DASH-SHELL-UI-005, DASH-BODY-UI-023
+// @spec DASH-SHELL-UI-005, DASH-BODY-UI-023, DASH-SAY-010
 test("Say sends the trimmed text to POST /control and clears the field only after a 2xx, saying Sent beside it", async () => {
   const user = userEvent.setup();
   let release!: () => void;
-  const app = boot({ reply: () => new Promise((r) => { release = () => r({ status: 204 }); }) });
+  const app = boot({ reply: (call) => new Promise((r) => { release = () => r(echoId(call)); }) });
   await user.type(box(), "  hello world  ");
   await user.click(sayBtn());
   assert.deepEqual(controls(app), [{ cmd: "say", text: "hello world" }]);

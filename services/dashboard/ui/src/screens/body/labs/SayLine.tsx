@@ -19,17 +19,18 @@ export const MUTED_NOTE = "The co-host is muted. Lines you send from here are st
 
 /**
  * The Mouth lab's Give it a line section: the line field and Say on stream (Enter sends; `/` focuses the field), and the
- * "Send to specific outputs" disclosure: one checkbox per output kind with its state, none checked for every enabled output. `POST /control {cmd: "say", text, route?}`; the field
+ * "Send to specific outputs" disclosure: one checkbox per output kind with its state, none checked for every enabled output. `POST /control {cmd: "say", id, text, route?}`,
+ * the id minted and registered in the say timeline first (DASH-SAY-010); the field
  * clears and "Sent" shows only after a 2xx answer, a failure is an alert with the status and the server's detail and the text
  * stays (DASH-SHELL-UI-015, DASH-BODY-UI-023). It holds the "Audio in this tab" switch, the same state as the header's Audio button
  * (DASH-BODY-LAB-022), and says when the co-host is muted or paused (an operator line is still spoken), when the browser blocked
  * playback (DASH-BODY-UI-080), and when the bus is unreachable.
  */
-// @spec DASH-SHELL-UI-015, DASH-BODY-UI-023, DASH-SHELL-NAV-003, DASH-BODY-LAB-017, DASH-BODY-LAB-019, DASH-BODY-LAB-022, DASH-BODY-UI-080
+// @spec DASH-SHELL-UI-015, DASH-BODY-UI-023, DASH-SHELL-NAV-003, DASH-BODY-LAB-017, DASH-SAY-010, DASH-SAY-017, DASH-BODY-LAB-019, DASH-BODY-LAB-022, DASH-BODY-UI-080
 export function SayLine({ paused = false }: { /** A pausable unit reports `paused` (MOD-PAUSE-003). */ paused?: boolean }) {
   const api = useApi();
   const action = useAction();
-  const { audio } = useRuntime();
+  const { audio, say } = useRuntime();
   const audioOn = useStore(audio.state, (s) => s.enabled);
   const blocked = useStore(audio.state, (s) => s.blocked);
   const detail = useFeed((f) => f.services?.find((s) => s.service === "mouth")?.heartbeat?.detail);
@@ -45,8 +46,11 @@ export function SayLine({ paused = false }: { /** A pausable unit reports `pause
     const line = text.trim();
     if (!line || action.state.kind === "pending") return;
     const ids = OUTPUT_KINDS.filter((k) => chosen.includes(k));
-    const r = await action.run(() => api.control({ cmd: "say", text: line, ...(ids.length ? { route: ids } : {}) }, "Say a line"), "Sent");
-    if (r.ok) setText("");
+    // The id is minted and registered before the request, so the line's first events on /ws already match (DASH-SAY-010).
+    const id = say.begin(line);
+    const r = await action.run(() => api.control({ cmd: "say", id, text: line, ...(ids.length ? { route: ids } : {}) }, "Say a line"), "Sent");
+    if (r.ok) { say.sent(id); setText(""); }
+    else say.notSent(id, r.locked ? r.detail : r.status === 0 ? r.detail : `${r.status} ${r.detail}`);
   };
 
   return (

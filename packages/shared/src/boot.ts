@@ -58,8 +58,9 @@ export function getsCredentials(service: string): boolean {
  * `starting`, then `main` (SHARED-BOOT-001). A unit that gets one: logger, bus, heartbeat `starting` with the detail
  * `waiting for credentials`, the message, the configuration with the received credentials, the heartbeat's health from it,
  * then `main` (SHARED-BOOT-009). A program that is no unit reads no projection; its configuration holds no section
- * (SHARED-BOOT-012). A configuration that does not load, or a `main` that throws, ends the process with status 1;
- * SIGINT and SIGTERM run the teardown steps (5 s in all) and stop the bus, while waiting too. It never declares readiness.
+ * (SHARED-BOOT-012). A configuration that does not load, or a heartbeat spec that throws on it, or a `main` that throws, ends the
+ * process with status 1; SIGINT and SIGTERM run the teardown steps (5 s in all) and stop the bus, while waiting too. It never
+ * declares readiness.
  */
 // @spec SHARED-BOOT-001, SHARED-BOOT-002, SHARED-BOOT-003, SHARED-BOOT-004, SHARED-BOOT-005, SHARED-BOOT-006, SHARED-BOOT-007, SHARED-BOOT-008, SHARED-BOOT-009, SHARED-BOOT-011, SHARED-BOOT-012, STORE-DLV-004
 export async function runService<B extends BootBus = Bus>(opts: RunServiceOptions<B>): Promise<void> {

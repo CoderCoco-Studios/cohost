@@ -266,6 +266,25 @@ test("the dialog names the action and lists a row per service: a building row wi
 });
 
 // @spec DASH-UI-055
+test("container rows show their state in words and no steps; healthy reads complete, started reads complete once the launch finished ok, a failed container shows its detail", async () => {
+  const { app } = await boot("#body");
+  push(app, record({ rows: [
+    { service: "voice", state: "starting", step: 5, of: 5, total: 5, done: 5, cached: 0, current: "RUN x" },
+    { service: "redis", state: "healthy", total: 0, done: 0, cached: 0 },
+    { service: "cortex", state: "started", total: 0, done: 0, cached: 0 },
+    { service: "chat", state: "failed", total: 0, done: 0, cached: 0, detail: "dependency failed to start: container cohost-redis-1 is unhealthy" },
+  ] }));
+  const rows = within(dialog()).getAllByRole("row").slice(1);
+  assert.match(rows[0]!.textContent ?? "", /voice.*starting/);
+  assert.doesNotMatch(rows[0]!.textContent ?? "", /step 5 of 5|5\/5 steps|RUN x|complete/);
+  assert.match(rows[1]!.textContent ?? "", /redis.*healthy.*complete/);
+  assert.doesNotMatch(rows[2]!.textContent ?? "", /complete/, "started while the launch runs: it may still become healthy");
+  assert.match(rows[3]!.textContent ?? "", /chat.*failed.*dependency failed to start: container cohost-redis-1 is unhealthy/);
+  push(app, record({ running: false, ok: true, finishedAt: 2, rows: [{ service: "cortex", state: "started", total: 0, done: 0, cached: 0 }] }));
+  assert.match(within(dialog()).getAllByRole("row")[1]!.textContent ?? "", /cortex.*started.*complete/);
+});
+
+// @spec DASH-UI-055
 test("a pulling row shows its layer text and a progress bar of the bytes downloaded with both sizes as text; a pulled row reads complete", async () => {
   const { app } = await boot("#body");
   push(app, record({ rows: [

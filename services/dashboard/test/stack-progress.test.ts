@@ -109,6 +109,24 @@ test("a launch's pull is a row from Compose's Pulling event with its bytes, and 
 });
 
 // @spec DASH-STACK-011
+test("a started container row takes its health from the stack status while the launch waits, and an ok launch ends each container row healthy or started", async () => {
+  const { svc, f } = await started("launch");
+  const ev = (name: string, text: string): BuildEvent => ({ type: "compose", id: `Container cohost-${name}-1`, status: "Done", text });
+  svc.hooks.onOutput("launch", ev("redis", "Started"));
+  svc.hooks.onOutput("launch", ev("cortex", "Started"));
+  svc.hooks.onOutput("launch", ev("models", "Created"));
+  const rows = () => svc.progress()!.rows.map((r) => [r.service, r.state, ...(r.detail ? [r.detail] : [])]);
+  assert.deepEqual(rows(), [["redis", "started"], ["cortex", "started"], ["models", "created"]]);
+  svc.hooks.observe({ docker: { ok: true }, services: [{ service: "redis", status: "running", health: "starting" }, { service: "cortex", status: "running", health: "unhealthy" }] });
+  assert.deepEqual(rows(), [["redis", "waiting"], ["cortex", "failed", "unhealthy"], ["models", "created"]]);
+  svc.hooks.observe({ docker: { ok: true }, services: [{ service: "redis", status: "running", health: "healthy" }, { service: "cortex", status: "running", health: "healthy" }] });
+  assert.deepEqual(rows(), [["redis", "healthy"], ["cortex", "healthy"], ["models", "created"]]);
+  f.finish({ ok: true, services: [{ service: "redis", status: "running", health: "healthy" }, { service: "cortex", status: "running" }, { service: "models", status: "exited", exitCode: 0 }] });
+  await settled();
+  assert.deepEqual(rows(), [["redis", "healthy"], ["cortex", "started"], ["models", "started"]], "the result's health decides: healthy, else started");
+});
+
+// @spec DASH-STACK-011
 test("a stop or consolidate leaves the record, its terminal and log included; the next rebuild replaces it", async () => {
   const { svc, f } = await started("launch");
   svc.hooks.onOutput("launch", text("line one"));

@@ -57,7 +57,10 @@ export function storeDerivation(store: { stackRead(): StackRead }): () => Servic
   };
 }
 
-export type ProgressRowState = "pulling" | "pulled" | "building" | "cached" | "built" | "failed" | "restarting" | "done";
+export type ProgressRowState =
+  | "pulling" | "pulled" | "building" | "cached" | "built"
+  | "creating" | "created" | "starting" | "started" | "waiting" | "healthy"
+  | "failed" | "restarting" | "done";
 
 /** One service of the launch progress dialog: a build (launch, rebuild) or a unit restart (restart-all). */
 export interface ProgressRow {
@@ -105,8 +108,29 @@ export interface StackLogFile {
   text: string;
 }
 
-/** What a row still in progress reads once the action has ended well (DASH-STACK-011). */
-const ENDED: Partial<Record<ProgressRowState, ProgressRowState>> = { building: "built", pulling: "pulled" };
+/** A container row's states before it is up: once an action has ended well each reads healthy or started (DASH-STACK-011). */
+const CONTAINER_STARTING: ReadonlySet<ProgressRowState> = new Set(["creating", "created", "starting", "started", "waiting"]);
+
+/**
+ * A build row as the record shows it (DASH-STACK-011): a started or waiting container takes its health from `health` (the
+ * latest stack status, or the action's result once it has ended); after an ok action a row still building, pulling or
+ * starting reads built, pulled, or healthy or started.
+ */
+// @spec DASH-STACK-011
+export function shownRow(b: ProgressRow, health: ReadonlyMap<string, string | undefined>, ok: boolean | undefined): ProgressRow {
+  const h = health.get(b.service);
+  if (ok === true) {
+    if (b.state === "building") return { ...b, state: "built" };
+    if (b.state === "pulling") return { ...b, state: "pulled" };
+    if (CONTAINER_STARTING.has(b.state)) return { ...b, state: h === "healthy" ? "healthy" : "started" };
+    return b;
+  }
+  if (b.state !== "started" && b.state !== "waiting") return b;
+  if (h === "healthy") return { ...b, state: "healthy" };
+  if (h === "starting") return { ...b, state: "waiting" };
+  if (h === "unhealthy") return { ...b, state: "failed", detail: "unhealthy" };
+  return b;
+}
 
 /** The kinds that keep a progress record. */
 const RECORDED: ReadonlySet<StackActionKind> = new Set(["launch", "rebuild", "restart"]);
@@ -125,6 +149,8 @@ interface ProgressState {
   ok?: boolean;
   finishedAt?: number;
   parser?: BuildProgress;
+  /** The containers of the action's result, once it has ended: the health its rows end on (DASH-STACK-011). */
+  ended?: ContainerStatus[];
   restarts: ProgressRow[];
   failure?: { service?: string; lines: string[] };
   terminal: BuildTerminal;
@@ -316,9 +342,12 @@ export class StackService {
       return { ...c, restartCount: count };
     });
     this.counts = next;
+    const live = this.record?.running && this.record.parser ? JSON.stringify(this.progress()?.rows) : undefined;
     this.status = { ...s, services };
     this.rederive();
     this.refresh();
+    // A started row takes its container's health from this status (DASH-STACK-011).
+    if (live !== undefined && JSON.stringify(this.progress()?.rows) !== live) this.progressChanged();
   }
 
   /** The progress record of the last launch, rebuild or restart-all, or null before the first (DASH-STACK-011). */
@@ -327,7 +356,7 @@ export class StackService {
     const r = this.record;
     if (!r) return null;
     const rows: ProgressRow[] = r.parser
-      ? r.parser.rows().map((b) => ({ ...b, state: r.ok === true ? ENDED[b.state] ?? b.state : b.state }))
+      ? r.parser.rows().map((b) => shownRow(b, new Map((r.ended ?? this.status?.services ?? []).map((c) => [c.service, c.health])), r.ok))
       : r.restarts.map((x) => ({ ...x }));
     return {
       kind: r.kind, startedAt: r.startedAt, running: r.running,
@@ -638,6 +667,7 @@ export class StackService {
       if (failed) r.failure = { service: failed.service, lines: [failed.detail ?? "failed"] };
       else if (!res.ok) r.failure = { lines: [res.detail ?? "failed"] };
     } else {
+      r.ended = (res as StackResult).services ?? this.status?.services ?? [];
       if (!res.ok) {
         const built = r.log.tail(FAILURE_LINES);
         r.failure = r.parser?.failure() ?? (built.length ? { lines: built } : { lines: [res.detail ?? "failed"] });

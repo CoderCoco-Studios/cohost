@@ -202,12 +202,13 @@ for them to operate.
 8. **Let the operator see and steer during the stream.** One page draws the
    co-host as its parts (senses, brain regions, bus, connectors and body
    outputs), shows the bus flowing through them with brain status, mood,
-   avatar preview and per-service health, and opens a lab for each part that
-   exercises it through its real code path; the dashboard offers mute, say, forget, personality reload, pausing and resuming the
-   regions that decide to speak, editing any service's settings, (when
-   enabled) launching, stopping and restarting the whole stack or one
-   service, and a Viewers page listing every stored viewer note for the owner
-   to delete or restore.
+   avatar preview and per-service health, and opens a lab for each part
+   that exercises it through its real code path. The dashboard offers mute,
+   say, forget, personality reload, pausing and resuming the regions that
+   decide to speak, editing any service's settings, (when enabled)
+   launching, stopping and restarting the whole stack or one service, and a
+   Viewers page listing every stored viewer note for the owner to delete or
+   restore.
 9. **Hear chat from more than one platform.** `chat.message.platform` admits
    `twitch`, `youtube` and `discord`, and a new chat source is a new sense
    that publishes `chat.message` without touching the brain. Twitch chat and

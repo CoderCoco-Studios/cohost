@@ -246,7 +246,7 @@ Every task is a `mise.toml` task running an entry point of `@cohost/store` (STOR
 
 ## Recovery
 
-The dashboard must start when the store cannot be used, so the owner can fix it from the page (dashboard Config recovery mode). Four causes remain, reported in this order when several apply (STORE-RCV-001):
+The dashboard must start when the store cannot be used, so the owner can fix it from the page ([dashboard host](../dashboard/host/host-design.md#config-recovery-mode), Config recovery mode). Four causes remain, reported in this order when several apply (STORE-RCV-001):
 
 1. **Damaged store**: unreadable, `integrity_check` not `ok`, a missing schema version or store id, or a row that fails to decrypt. The screen offers restoring one of the listed backups and importing an export file; either moves the damaged file aside first.
 2. **Newer store**: `meta.schema_version` is newer than this build. The only fix is to update cohost, so the screen says that and offers nothing that changes the store.

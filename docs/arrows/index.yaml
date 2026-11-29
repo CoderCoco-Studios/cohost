@@ -380,7 +380,7 @@ arrows:
     audited: 2026-11-14
     audited_sha: cb06bf3
     blocks: [module-contract]
-    blockedBy: [config, event-bus, control-plane, settings-store]
+    blockedBy: [config, event-bus, control-plane, settings-store, shared-runtime]
     detail: dashboard/server.md
     next: "89 specs: 89 [x], 0 [ ], 0 [D]. Open: none."
     drift: null

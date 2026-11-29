@@ -29,16 +29,16 @@ Every leaf runs inside one Node process, and every request any leaf serves goes 
 
 ## Leaves
 
-| Leaf | Owns | Specs | Design |
-|---|---|---|---|
-| server (`DASH-SRV`) | Process wiring, the HTTP surface and its gate, the feed and health, test-input injection and uploads, the audio proxy and sink route, the docs route, the UI bundle's build and serving | 89 | [server-design.md](server/server-design.md) |
-| host (`DASH-HOST`) | Starting on the host, the listeners and their Origin and Host rules, the stack routes and launch progress, the stack card, service rows and launch progress dialog, the egress note, config recovery mode | 102 | [host-design.md](host/host-design.md) |
-| shell (`DASH-SHELL`) | The UI app's shape, the Aurora theme, header, routing, shortcuts and dialogs, the Services screen, the Access dialog, the unlock link, layout, accessibility and UI tests | 70 | [shell-design.md](shell/shell-design.md) |
-| settings (`DASH-SET`) | The settings routes (sensitive keys, the secret write, pick lists), the Settings screen, the Tools settings, confirming a tool call | 83 | [settings-design.md](settings/settings-design.md) |
-| viewers (`DASH-VIEWERS`) | The Viewers page: its layout, routes and access protection, and the Viewers screen's states | 23 | [viewers-design.md](viewers/viewers-design.md) |
-| body (`DASH-BODY`) | The Body page: the figure, the event flow, the feed scoping and the labs | 117 | [body-design.md](body/body-design.md) |
-| say (`DASH-SAY`) | The say path, and playback on the page: which lines a page plays, the sink view, streamed lines | 50 | [say-design.md](say/say-design.md) |
-| avatar (`DASH-AV`) | The avatar renderer: the applied view, the relay, the renderer page, the model files, its settings, health and build | 124 | [avatar-design.md](avatar/avatar-design.md) |
+| Leaf | Owns | Design |
+|---|---|---|
+| server (`DASH-SRV`) | Process wiring, the HTTP surface and its gate, the feed and health, test-input injection and uploads, the audio proxy and sink route, the docs route, the UI bundle's build and serving | [server-design.md](server/server-design.md) |
+| host (`DASH-HOST`) | Starting on the host, the listeners and their Origin and Host rules, the stack routes and launch progress, the stack card, service rows and launch progress dialog, the egress note, config recovery mode | [host-design.md](host/host-design.md) |
+| shell (`DASH-SHELL`) | The UI app's shape, the Aurora theme, header, routing, shortcuts and dialogs, the Services screen, the Access dialog, the unlock link, layout, accessibility and UI tests | [shell-design.md](shell/shell-design.md) |
+| settings (`DASH-SET`) | The settings routes (sensitive keys, the secret write, pick lists), the Settings screen, the Tools settings, confirming a tool call | [settings-design.md](settings/settings-design.md) |
+| viewers (`DASH-VIEWERS`) | The Viewers page: its layout, routes and access protection, and the Viewers screen's states | [viewers-design.md](viewers/viewers-design.md) |
+| body (`DASH-BODY`) | The Body page: the figure, the event flow, the feed scoping and the labs | [body-design.md](body/body-design.md) |
+| say (`DASH-SAY`) | The say path, and playback on the page: which lines a page plays, the sink view, streamed lines | [say-design.md](say/say-design.md) |
+| avatar (`DASH-AV`) | The avatar renderer: the applied view, the relay, the renderer page, the model files, its settings, health and build | [avatar-design.md](avatar/avatar-design.md) |
 
 ## Cross-leaf invariants
 

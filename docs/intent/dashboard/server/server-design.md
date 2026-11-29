@@ -61,7 +61,7 @@ All routes are handled by one function, `createDashboardHandler` (`routes.ts`). 
 | `PUT /personality` | save the body as the store's `personality` document, rewrite the projection of every unit that declares it, then publish `control {cmd: "reload_personality"}`, `204` | yes | DASH-SRV-HTTP-006 |
 | `POST /control` | publish `control {cmd, text, target, route}`, the event schema validating `cmd`, `204`; `cmd: "say"` carries the page-minted line `id` (a UUID version 4, `400` when missing or malformed), the optional per-line `voice` and `speed` and the `preview` flag, and is answered `202 {id}` ([The say path](../say/say-design.md#the-say-path)) | yes | DASH-SRV-HTTP-007, DASH-SRV-HTTP-017 |
 | `POST /mouth/routing` | validate `{outputs: {...}}` and publish `control {cmd: "set_routing", target: "mouth", routing}`, `204`; the dashboard keeps no routing state | yes | DASH-ROUTE-* |
-| `POST /sink` | `event: "playing"` publishes `voice.playing`, `event: "done"` publishes `voice.done`, both with `sink: "dashboard"`, the body's `id` and its `seq` (the clause, required: a missing or invalid `seq` is answered `400` and publishes nothing) and, on a `done`, the body's optional flags: `interrupted: true` with the body's `spokenText` and `unsaidText`, and `final: true`, `204`; any other `event` is `400` and publishes nothing (DASH-SRV-SINK-003) | no | DASH-SRV-SINK-002 |
+| `POST /sink` | `event: "playing"` publishes `voice.playing`, `event: "done"` publishes `voice.done`, both with `sink: "dashboard"`, the body's `id` and its `seq`, `204`; any other `event` is `400` and publishes nothing (DASH-SRV-SINK-003); the `seq` check and the flags a `done` carries are the say leaf's ([Playback on the page](../say/say-design.md#playback-on-the-page)) | no | DASH-SRV-SINK-002 |
 | `GET /viewers*`, `POST /viewers*` | Viewers page (below) | yes, reads included | DASH-VIEWERS-* |
 | `GET /services/manifest` | the manifest's units and their descriptors | no | DASH-SRV-HTTP-014, MOD-MAN-007 |
 | `GET /config/schema`, `GET /config/:section` | the settings screen's reads, the schema carrying the presentation metadata the screen renders | no | MOD-CFG-001 to 006, DASH-SET-* |
@@ -248,6 +248,8 @@ No router, state, CSS, component or icon library is used: routing is the URL has
 None open.
 
 ## Manual verification
+
+An emulated DOM covers behaviour, roles and names; the checks below need a real browser and are checked in the first run that opens the page, and again when the bundle's styling changes.
 
 1. **Dev proxy.** `mise run dashboard:ui` against a running dashboard: pages load, writes succeed (the Origin check passes), the socket connects, and a cross-site form post to the dev server's port is refused (DASH-SRV-BUILD-007).
 

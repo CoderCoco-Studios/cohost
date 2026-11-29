@@ -226,3 +226,39 @@ test("the test-only heartbeatIntervalMs reaches the heartbeat as its intervalMs;
   }
   assert.deepEqual([intervals[0], intervals.at(-1)], [40, 5000]);
 });
+
+// @spec SHARED-BOOT-012
+test("a service that is no unit, with no replaced loader, reads no projection and runs main with a configuration of no section", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const empty = mkdtempSync(join(tmpdir(), "boot-no-unit-"));
+  const saved = process.env.CONFIG_DIR;
+  process.env.CONFIG_DIR = empty; // no settings.json here: a projection read would fail
+  try {
+    const r = rig({ loadConfig: undefined });
+    let seen: { health?: unknown; main?: unknown } = {};
+    await runService({
+      service: "not-a-unit",
+      health: (cfg: Config) => { r.order.push("health"); seen.health = cfg; return health() as never; },
+      main: async (c: ServiceContext<BootBus>) => { r.order.push("main"); seen.main = c.cfg; },
+      ...r.env,
+    } as never);
+    assert.deepEqual(r.exits, []);
+    assert.deepEqual(r.lines.filter((l) => l.level === "error"), []);
+    assert.deepEqual(seen.health, {});
+    assert.equal(seen.main, seen.health);
+    assert.deepEqual(r.order, ["createBus", "health", "onShutdown", "main"]);
+    await r.shutdown?.();
+
+    // A unit of the manifest with no replaced loader still reads its projection, and its absence ends the process.
+    const u = rig({ loadConfig: undefined });
+    let ran = false;
+    await runService({ service: "mouth", health: health as never, main: async () => { ran = true; }, ...u.env } as never);
+    assert.deepEqual(u.exits, [1]);
+    assert.equal(ran, false);
+  } finally {
+    if (saved === undefined) delete process.env.CONFIG_DIR; else process.env.CONFIG_DIR = saved;
+    rmSync(empty, { recursive: true, force: true });
+  }
+});

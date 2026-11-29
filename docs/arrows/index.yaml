@@ -51,7 +51,7 @@ arrows:
     blocks: [chat, eyes, ears, mouth, salience, affect, memory, cortex, voice, avatar, dashboard, module-contract, connections]
     blockedBy: [config, event-bus]
     detail: shared-runtime.md
-    next: "113 specs: 113 [x], 0 [ ], 0 [D]. #393 built: the heartbeat interval is a fixed 5000 ms that no environment variable sets (SHARED-LIFE-007; `runService` takes a test-only `heartbeatIntervalMs`). #372: runService waits for a unit's credentials message before loading its projection (SHARED-BOOT-009 to -011); a caller that supplies its own loader (the tests, the dashboard) waits for none, and no unit's entry passes one (a test fails otherwise)."
+    next: "114 specs: 114 [x], 0 [ ], 0 [D]. #384: a program that is no unit (the example service) reads no projection and gets a configuration with no section (SHARED-BOOT-012). #393 built: the heartbeat interval is a fixed 5000 ms that no environment variable sets (SHARED-LIFE-007; `runService` takes a test-only `heartbeatIntervalMs`). #372: runService waits for a unit's credentials message before loading its projection (SHARED-BOOT-009 to -011); a caller that supplies its own loader (the tests, the dashboard) waits for none, and no unit's entry passes one (a test fails otherwise)."
     drift: null
 
   module-contract:

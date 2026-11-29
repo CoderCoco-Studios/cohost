@@ -57,17 +57,23 @@ export function getsCredentials(service: string): boolean {
  * The one entry of every service. A unit that gets no credentials message: logger, configuration, bus, heartbeat in
  * `starting`, then `main` (SHARED-BOOT-001). A unit that gets one: logger, bus, heartbeat `starting` with the detail
  * `waiting for credentials`, the message, the configuration with the received credentials, the heartbeat's health from it,
- * then `main` (SHARED-BOOT-009). A configuration that does not load, or a `main` that throws, ends the process with status 1;
+ * then `main` (SHARED-BOOT-009). A program that is no unit reads no projection; its configuration holds no section
+ * (SHARED-BOOT-012). A configuration that does not load, or a `main` that throws, ends the process with status 1;
  * SIGINT and SIGTERM run the teardown steps (5 s in all) and stop the bus, while waiting too. It never declares readiness.
  */
-// @spec SHARED-BOOT-001, SHARED-BOOT-002, SHARED-BOOT-003, SHARED-BOOT-004, SHARED-BOOT-005, SHARED-BOOT-006, SHARED-BOOT-007, SHARED-BOOT-008, SHARED-BOOT-009, SHARED-BOOT-011, STORE-DLV-004
+// @spec SHARED-BOOT-001, SHARED-BOOT-002, SHARED-BOOT-003, SHARED-BOOT-004, SHARED-BOOT-005, SHARED-BOOT-006, SHARED-BOOT-007, SHARED-BOOT-008, SHARED-BOOT-009, SHARED-BOOT-011, SHARED-BOOT-012, STORE-DLV-004
 export async function runService<B extends BootBus = Bus>(opts: RunServiceOptions<B>): Promise<void> {
   const { service, health, main } = opts;
   const log = opts.log ?? createLogger(service);
   const exit = opts.exit ?? ((code: number) => process.exit(code));
   const registerShutdown = opts.onShutdown ?? defaultOnShutdown;
   const stopTimeoutMs = opts.stopTimeoutMs ?? 5000;
-  const load = opts.loadConfig ?? ((credentials: Readonly<Record<string, string>>) => defaultLoadConfig({ credentials, unit: service }));
+  // A program that is no unit of the manifest (an example, a service before its manifest entry) has no projection to read:
+  // its configuration holds no section (SHARED-BOOT-012).
+  const isUnit = unitSettings(service) !== undefined;
+  const load = opts.loadConfig ?? (isUnit
+    ? (credentials: Readonly<Record<string, string>>) => defaultLoadConfig({ credentials, unit: service })
+    : () => ({}) as Config);
   const makeBus = opts.createBus ?? ((s: string, l: Logger) => new Bus(s, l) as unknown as B);
   const interval = opts.heartbeatIntervalMs === undefined ? {} : { intervalMs: opts.heartbeatIntervalMs };
 

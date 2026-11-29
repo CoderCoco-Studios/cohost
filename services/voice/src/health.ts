@@ -99,6 +99,8 @@ export class VoiceHealth {
           signal: o?.signal ?? new AbortController().signal,
           ...(o?.priority ? { priority: o.priority } : {}),
           ...(discarded ? { discarded } : {}),
+          ...(o?.voice !== undefined ? { voice: o.voice } : {}), // @spec VOICE-SYN-010
+          ...(o?.speed !== undefined ? { speed: o.speed } : {}),
         }));
         if (!discarded?.()) this.set(true);
         return wav;

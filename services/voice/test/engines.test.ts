@@ -4,6 +4,7 @@ import { parseWav } from "@cohost/shared";
 import { testConfig, waitFor } from "@cohost/testing";
 import { collect, TtsError, type TtsEngine } from "../src/engine.js";
 import { createEngine } from "../src/engines.js";
+import { VoiceHealth } from "../src/health.js";
 import { fakeServer, pcm, sleep, streamedHeader, wavBytes, type FakeServer } from "./tts-helpers.js";
 
 const voiceCfg = (voice: Record<string, unknown>) => testConfig({ voice }).voice;
@@ -386,5 +387,46 @@ test("rejected audio closes its connection before the place is freed: the next r
     await say(e, "good");
     assert.ok(s.events.indexOf("close:1") >= 0 && s.events.indexOf("close:1") < s.events.indexOf("start:2"), s.events.join(" "));
     assert.equal(s.maxInflight, 1);
+  } finally { await s.close(); }
+});
+
+// ---- a line's own voice and speed
+
+// @spec VOICE-SYN-010
+test("a line's own voice and speed replace the settings in each engine's request, through the health-tracked synth; pocket sends no speed; without them the settings are sent", async () => {
+  const s = await fakeServer((_req, res) => streamed(res, 100));
+  try {
+    const own = { voice: "af_bella(2)+af_sky", speed: 2.5 };
+    const kokoro = createEngine(voiceCfg({ engine: "kokoro", voice: "af_heart", speed: 1.05 }));
+    const synth = new VoiceHealth(kokoro).track(kokoro);
+    await withEnv("TTS_URL", s.url, async () => {
+      await synth("own", own);
+      await synth("voice only", { voice: "am_adam" });
+      await synth("speed only", { speed: 0.25 });
+      await synth("settings");
+    });
+    assert.deepEqual(s.requests.map((r) => JSON.parse(r.body.toString())).map((b: { input: string; voice: string; speed: number }) => [b.input, b.voice, b.speed]), [
+      ["own", "af_bella(2)+af_sky", 2.5],
+      ["voice only", "am_adam", 1.05],
+      ["speed only", "af_heart", 0.25],
+      ["settings", "af_heart", 1.05],
+    ]);
+
+    s.requests.length = 0;
+    const oai = openai(s, {}, { speed: 1.2 });
+    await collect(await oai.synthesize("own", { ...opts(), ...own }));
+    await say(oai, "settings");
+    const [o1, o2] = s.requests.map((r) => JSON.parse(r.body.toString()));
+    assert.deepEqual(o1, { model: "tts-1", input: "own", voice: "af_bella(2)+af_sky", speed: 2.5, response_format: "wav" });
+    assert.deepEqual([o2.voice, o2.speed], ["nova", 1.2]);
+
+    s.requests.length = 0;
+    const poc = pocket(s, { voice: "marius", speed: 1.5 });
+    await collect(await poc.synthesize("own", { ...opts(), voice: "https://example.com/v.wav", speed: 3 }));
+    await say(poc, "settings");
+    const [p1, p2] = s.requests;
+    assert.deepEqual(fields(p1!.body, String(p1!.headers["content-type"])), { text: "own", voice_url: "https://example.com/v.wav" });
+    assert.ok(!p1!.body.toString().includes("speed"), "pocket sends no speed, not even a line's own");
+    assert.deepEqual(fields(p2!.body, String(p2!.headers["content-type"])), { text: "settings", voice_url: "marius" });
   } finally { await s.close(); }
 });

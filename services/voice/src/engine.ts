@@ -20,6 +20,9 @@ export interface SynthesizeOpts {
   priority?: Priority;
   /** True once a `voice.stop` named the line: its outcome, success or failure, moves no health. */
   discarded?: () => boolean;
+  /** The line's own voice and speed, in place of `voice.voice` and `voice.speed` (VOICE-SYN-010); never set for a clip phrase. */
+  voice?: string;
+  speed?: number;
 }
 
 export interface TtsEngine {
@@ -39,7 +42,7 @@ export interface TtsEngine {
 }
 
 /** The synthesis call voice and the clip service make: text to a whole WAV. */
-export type Synth = (text: string, o?: { priority?: Priority; signal?: AbortSignal; discarded?: () => boolean }) => Promise<Buffer>;
+export type Synth = (text: string, o?: { priority?: Priority; signal?: AbortSignal; discarded?: () => boolean; voice?: string; speed?: number }) => Promise<Buffer>;
 
 /** A non-2xx reply from the TTS server; the message stays `tts <status>: <body>`. */
 export class TtsError extends Error {

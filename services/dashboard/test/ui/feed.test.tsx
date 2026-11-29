@@ -70,19 +70,20 @@ test("each bus event id is handled once: an event delivered live and again in a 
   assert.equal(feed.state.get().events.length, 1);
 });
 
-// @spec DASH-UI-002
-test("the log keeps rows only for the rendered event types and at most 300 of them", () => {
+// @spec DASH-UI-002, DASH-BODY-045
+test("the log keeps the rendered and part-internal event types, at most 300 of them, and drops every other type", () => {
   const { feed, sock } = setup();
   sock().open();
   sock().message(ev("1-0", "attention.focus"));
-  sock().message(ev("2-0", "affect.state"));
+  sock().message(ev("2-0", "tool.catalog"));
   sock().message(ev("3-0", "chat.message", { text: "x" }));
-  assert.deepEqual(feed.state.get().events.map((e) => e.id), ["3-0"]);
+  sock().message(ev("4-0", "service.heartbeat"));
+  assert.deepEqual(feed.state.get().events.map((e) => e.id), ["1-0", "3-0"]);
   for (let i = 0; i < 350; i++) sock().message(ev(`${10 + i}-0`, "brain.say", { text: String(i) }));
   const ids = feed.state.get().events.map((e) => e.id);
   assert.equal(ids.length, 300);
   assert.equal(ids.at(-1), "359-0");
-  assert.deepEqual([...FEED_TYPES].toSorted(), ["brain.say", "brain.status", "chat.message", "control", "inject.request", "inject.result", "service.lifecycle", "speech.heard", "tool.request", "tool.result", "tool.timer", "vision.summary", "voice.done", "voice.playing", "voice.utterance"]);
+  assert.deepEqual([...FEED_TYPES].toSorted(), ["brain.say", "brain.status", "chat.message", "control", "inject.request", "inject.result", "service.lifecycle", "speech.heard", "tool.request", "tool.result", "tool.timer", "vision.summary", "voice.done", "voice.failed", "voice.playing", "voice.utterance"]);
 });
 
 // @spec DASH-UI-003

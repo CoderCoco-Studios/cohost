@@ -110,7 +110,8 @@ test("the stylesheet lays a lab out in two columns from 1000 px and in one below
   const cols = /grid-template-columns:\s*([^;]+)/.exec(wide)?.[1]?.trim() ?? "";
   assert.equal(cols.split(/\s+(?![^(]*\))/).length, 2, `two columns: ${cols}`);
   const base = rules(css.replace(/@media[^{]*\{[\s\S]*?\}\s*\}/g, ""), ".body-lab");
-  assert.doesNotMatch(base, /grid-template-columns:\s*\S+\s+\S+/, "one column below 1000 px");
+  const baseCols = /grid-template-columns:\s*([^;]+)/.exec(base)?.[1]?.trim() ?? "";
+  assert.ok(baseCols.split(/\s+(?![^(]*\))/).filter(Boolean).length <= 1, `one column below 1000 px: ${baseCols}`);
 });
 
 // @spec DASH-BODY-014

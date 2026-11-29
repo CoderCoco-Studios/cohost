@@ -1,1 +1,168 @@
-/* The Body page: the figure, the status strip, the labs. STUB (#396): no rules yet. */
+/*
+ * The Body page (design: The Body page): its layout, the status strip and the Holo Classic figure. Tokens only (no colour
+ * literal): the figure draws with the --holo-* tokens on its own dark field in both themes (DASH-THEME-010). Every text in
+ * or around the figure is at least 16 px (DASH-BODY-014), so no rule here sets a smaller size.
+ */
+
+/* Layout: the overview is one full-width column (figure, status strip, feed); a lab is figure, lab, feed in one column below
+   1000 px and two columns from 1000 px, the figure with the feed under it and the lab beside them (DASH-BODY-009). */
+.body-overview, .body-lab { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.body-lab > .body-figure { grid-area: auto; }
+@media (min-width: 1000px) {
+  .body-lab {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "figure side" "feed side";
+    grid-template-rows: auto 1fr;
+  }
+  .body-lab > .body-figure { grid-area: figure; }
+  .body-lab > .body-side { grid-area: side; }
+  .body-lab > .body-feed-wrap { grid-area: feed; }
+}
+
+/* The status strip: one button per part, its name, its status and its key number. */
+.status-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.tile {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; text-align: left;
+  background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; cursor: pointer; font: inherit;
+}
+.tile:hover { border-color: var(--accent); background: var(--accent-tint); }
+.tile-name { font-weight: 650; font-size: 17px; }
+.tile-key { grid-column: 1 / -1; font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.tile-read { grid-column: 1 / -1; }
+
+/* The flow controls under the figure. */
+.flow-controls { margin-top: 8px; align-items: center; }
+
+/* The figure: a projection on its own field, with scanlines over it. */
+.holo-figure {
+  position: relative; overflow: hidden; border-radius: 10px; border: 1px solid var(--holo-grid);
+  background: radial-gradient(ellipse at 50% 34%, var(--holo-field-glow) 0%, var(--holo-field) 72%);
+  color: var(--holo-fg);
+  --organ: color-mix(in srgb, var(--holo-cyan) 7%, transparent);
+  --organ-edge: var(--holo-cyan);
+  --shell: color-mix(in srgb, var(--holo-cyan) 5%, transparent);
+  --hot: var(--holo-magenta);
+}
+.holo-figure svg { display: block; width: 100%; height: auto; overflow: visible; aspect-ratio: 940 / 710; }
+.holo-scan {
+  position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  background: repeating-linear-gradient(0deg, color-mix(in srgb, var(--holo-cyan) 6%, transparent) 0 1px, transparent 1px 5px);
+}
+
+/* Layers and parallax: the background drifts against the pointer, the bust with it (DASH-BODY-044). */
+.holo-layer { transition: transform .25s ease-out; }
+.holo-bg { transform: translate(calc(var(--px, 0) * -10px), calc(var(--py, 0) * -6px)); }
+.holo-fig { transform: translate(calc(var(--px, 0) * 7px), calc(var(--py, 0) * 4px)); }
+
+/* Linework. */
+.holo-figure .hg { fill: none; stroke: var(--holo-cyan); }
+.holo-figure .shell { fill: var(--shell); stroke: var(--holo-cyan); stroke-width: 2; }
+.holo-figure .hl-a { fill: none; stroke: var(--holo-cyan); stroke-width: 11; opacity: .1; }
+.holo-figure .hl-b { fill: none; stroke: var(--holo-cyan); stroke-width: 5; opacity: .2; }
+.holo-figure .halo-stop, .holo-figure .beam-stop { stop-color: var(--holo-cyan); }
+.holo-figure .halo { opacity: .6; pointer-events: none; }
+.holo-figure .antenna { stroke: var(--holo-cyan); }
+.holo-figure .ant-light { fill: var(--holo-magenta); }
+.holo-figure .scanbar { fill: var(--holo-cyan); opacity: 0; pointer-events: none; }
+
+/* Organs: each a control (DASH-BODY-015); the open one, a hovered or focused one and an arriving one light up. */
+.holo-figure .organ, .holo-figure .region { cursor: pointer; }
+.holo-figure .o-fill { fill: var(--organ); stroke: var(--organ-edge); stroke-width: 2; }
+.holo-figure .o-line { fill: none; stroke: var(--organ-edge); stroke-width: 2; stroke-linecap: round; }
+.holo-figure .o-dot { fill: var(--holo-magenta); }
+.holo-figure .iris { fill: var(--organ); }
+.holo-figure .bar { stroke: var(--holo-magenta); stroke-width: 3; stroke-linecap: round; }
+.holo-figure .brain-fill { fill: var(--holo-field); }
+.holo-figure .organ:hover .o-fill, .holo-figure .organ:focus-visible .o-fill, .holo-figure .organ.sel .o-fill,
+.holo-figure .organ[data-flash] .o-fill {
+  fill: color-mix(in srgb, var(--holo-magenta) 22%, transparent); stroke: var(--holo-magenta);
+}
+.holo-figure .organ:focus-visible, .holo-figure .region:focus-visible { filter: drop-shadow(0 0 7px var(--holo-cyan)); }
+.holo-figure .organ:focus-visible .lbl { text-decoration: underline; }
+
+/* Callouts: labels outside the drawing joined to their part by a leader line, in --holo-fg (DASH-BODY-014, DASH-THEME-011). */
+.holo-callout { fill: var(--holo-fg); font-family: var(--font); }
+.holo-figure .lbl { font-size: 22px; font-weight: 600; }
+.holo-figure .llbl { font-size: 20px; font-weight: 500; }
+.holo-figure .lc { cursor: pointer; }
+.holo-figure .lc.on .llbl { font-weight: 700; }
+.holo-figure .lead, .holo-figure .llead { stroke: var(--holo-muted); stroke-width: 1.3; fill: none; }
+.holo-figure .ldot { fill: var(--holo-magenta); }
+.holo-figure .sdot { fill: var(--holo-muted); }
+.holo-figure .sdot.st-ok { fill: var(--holo-ok); }
+.holo-figure .sdot.st-warn, .holo-figure .sdot.st-building { fill: var(--holo-warn); }
+.holo-figure .sdot.st-bad { fill: var(--holo-bad); }
+.holo-figure.in-lab .organ .lead, .holo-figure.in-lab .organ .lbl, .holo-figure.in-lab .organ .sdot { opacity: 0; }
+.holo-figure.in-lab:not(.in-brain) .lobe-callouts { opacity: 0; pointer-events: none; }
+
+/* The circuit-board brain: six lobes, each its own colour and motif, traces to a hub (DASH-BODY-012). */
+.holo-figure .region[data-lobe="thinking"] { --lc: var(--holo-thinking); }
+.holo-figure .region[data-lobe="attention"] { --lc: var(--holo-attention); }
+.holo-figure .region[data-lobe="mood"] { --lc: var(--holo-mood); }
+.holo-figure .region[data-lobe="persona"] { --lc: var(--holo-persona); }
+.holo-figure .region[data-lobe="short-term-memory"] { --lc: var(--holo-short-term-memory); }
+.holo-figure .region[data-lobe="long-term-memory"] { --lc: var(--holo-long-term-memory); }
+.holo-figure .r-fill { fill: color-mix(in srgb, var(--lc) 16%, transparent); stroke: var(--organ-edge); stroke-width: 1; }
+.holo-figure .region:hover .r-fill, .holo-figure .region.on .r-fill, .holo-figure .region[data-flash] .r-fill {
+  fill: color-mix(in srgb, var(--holo-magenta) 34%, transparent); stroke: var(--holo-magenta); stroke-width: 2;
+}
+.holo-figure .m { fill: none; stroke: var(--lc); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.holo-figure .mf { fill: var(--lc); }
+.holo-figure .mt { fill: none; stroke: var(--lc); stroke-width: .7; opacity: .6; }
+.holo-figure .region.on .m, .holo-figure .region:hover .m { stroke: var(--holo-voice); }
+.holo-figure .region.on .mf, .holo-figure .region:hover .mf { fill: var(--holo-voice); }
+.holo-figure .trace { fill: none; stroke: var(--holo-cyan); stroke-width: 1.1; opacity: .55; pointer-events: none; }
+.holo-figure .trace.live { stroke: var(--holo-magenta); stroke-width: 2.2; opacity: 1; }
+.holo-figure .hub { fill: var(--holo-field); stroke: var(--holo-magenta); stroke-width: 1.6; pointer-events: none; }
+
+/* Packets and route highlights, one colour per category (DASH-FLOW-019). */
+.holo-figure .cat-sense { --cat: var(--holo-sense); }
+.holo-figure .cat-thought { --cat: var(--holo-thought); }
+.holo-figure .cat-voice { --cat: var(--holo-voice); }
+.holo-figure .cat-control { --cat: var(--holo-control); }
+.holo-figure .pkt { cursor: pointer; }
+.holo-figure .pkt-core { fill: var(--cat); }
+.holo-figure .pkt-glow { fill: color-mix(in srgb, var(--cat) 30%, transparent); }
+.holo-figure .pkt.waiting { opacity: .5; }
+.holo-figure .route-hl { fill: none; stroke: var(--cat); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; opacity: .9; pointer-events: none; }
+.holo-figure .route-target { fill: none; stroke: var(--cat); stroke-width: 3; }
+
+/* Motion: the boot flicker, the glitch and the idle motion, only when the viewer has not asked for less (DASH-BODY-016). */
+@media (prefers-reduced-motion: no-preference) {
+  .holo-scan { animation: holo-scan 8s linear infinite; }
+  .holo-figure[data-booting] .holo-fig { animation: holo-boot 1.4s steps(1, end); }
+  .holo-figure[data-booting] .scanbar { animation: holo-scanup 1.3s linear; }
+  .holo-figure[data-glitch] .holo-fig { animation: holo-glitch .3s steps(1, end); }
+  .holo-figure .breath { transform-box: fill-box; transform-origin: 50% 100%; animation: holo-breath 4.2s ease-in-out infinite alternate; }
+  .holo-figure .halo, .holo-figure .ant-light, .holo-figure .core, .holo-figure .blip, .holo-figure .platter { animation: holo-halo 2.4s ease-in-out infinite alternate; }
+  .holo-figure .ring { transform-box: fill-box; transform-origin: center; animation: holo-spin 80s linear infinite; }
+  .holo-figure .sweep { transform-box: fill-box; transform-origin: center; animation: holo-spin 4s linear infinite; }
+  .holo-figure .wave { stroke-dasharray: 26 7; animation: holo-flow 3s linear infinite; }
+  .holo-figure .cell { animation: holo-ram 2.6s steps(1, end) infinite; }
+  .holo-figure .cell:nth-child(2n) { animation-delay: -.7s; }
+  .holo-figure .cell:nth-child(3n) { animation-delay: -1.4s; }
+  .holo-figure .cell:nth-child(5n) { animation-delay: -2.1s; }
+  .holo-figure .trace.live { stroke-dasharray: 6 5; animation: holo-flow .5s linear infinite; }
+  .holo-figure .talk .bar { animation: holo-talk .5s ease-in-out infinite alternate; }
+  .holo-figure .organ[data-flash] .o-fill, .holo-figure .region[data-flash] .r-fill { animation: holo-arrive .6s ease-out; }
+}
+/* Three flashes: at 0, 500 and 1100 ms (motion.ts BOOT_FLICKER). */
+@keyframes holo-boot { 0% { opacity: .9; } 10% { opacity: .3; } 36% { opacity: 1; } 50% { opacity: .35; } 79% { opacity: 1; } }
+/* One flash, then two shifts of the bust (motion.ts GLITCH). */
+@keyframes holo-glitch { 0% { transform: translate(5px, 0); opacity: .7; } 33% { transform: translate(-6px, 1px); opacity: 1; } 66% { transform: translate(3px, -1px); opacity: 1; } }
+@keyframes holo-scanup { from { opacity: .9; transform: translateY(700px); } to { opacity: 0; transform: translateY(0); } }
+@keyframes holo-scan { from { background-position: 0 0; } to { background-position: 0 100px; } }
+@keyframes holo-breath { to { transform: scaleY(1.02); } }
+@keyframes holo-halo { from { opacity: .25; } to { opacity: .95; } }
+@keyframes holo-spin { to { transform: rotate(360deg); } }
+@keyframes holo-flow { to { stroke-dashoffset: -66; } }
+@keyframes holo-ram { 0%, 100% { opacity: .28; } 8%, 22% { opacity: 1; } }
+@keyframes holo-talk { to { transform: scaleY(1.6); } }
+@keyframes holo-arrive { from { stroke-width: 5; } }
+
+/* Reduced motion: no scanline motion, no parallax, no flicker or glitch, a jump instead of a zoom (DASH-BODY-017). */
+@media (prefers-reduced-motion: reduce) {
+  .holo-scan { animation: none; }
+  .holo-layer { transform: none; transition: none; }
+  .holo-figure[data-booting] .holo-fig, .holo-figure[data-glitch] .holo-fig { animation: none; }
+}

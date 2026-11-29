@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRuntime } from "../../app/providers";
+import { useRuntime } from "../../../app/providers";
 import { INJECT_TARGET, RESULT_CACHE, RESULT_TIMEOUT_MS, resultStatus, type InjectKind, type InjectResult } from "./inject";
 
 /** The timer functions the 10 s wait uses; injectable so a test advances them by hand. */

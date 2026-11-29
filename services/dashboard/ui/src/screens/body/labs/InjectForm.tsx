@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import { Button } from "../../components/Button";
-import { Field, TextAreaField, TextField } from "../../components/Field";
-import { FilePicker } from "../../components/FilePicker";
-import { SegmentedGroup } from "../../components/SegmentedGroup";
-import { Select } from "../../components/Select";
-import { Switch } from "../../components/Switch";
-import { useApi } from "../../state/hooks";
+import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "../../../components/Button";
+import { Field, TextAreaField, TextField } from "../../../components/Field";
+import { FilePicker } from "../../../components/FilePicker";
+import { SegmentedGroup } from "../../../components/SegmentedGroup";
+import { Select } from "../../../components/Select";
+import { Switch } from "../../../components/Switch";
+import { useApi } from "../../../state/hooks";
 import { DEFAULT_LIMITS, IMAGE_ACCEPT, INJECT_TARGET, PLATFORMS, failureText, formatMiB, parseLimits, tooLarge, type BusAs, type InjectKind, type Limits } from "./inject";
 import { BROWSER_TIMERS, useInjectStatus, type Timers } from "./useInjectStatus";
 
@@ -17,17 +17,24 @@ const ACTION = "Send test input";
 const canRecord = (): boolean => typeof MediaRecorder !== "undefined" && typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
 
 /**
- * The test-inputs panel (DASH-UI-009, -010, -034): one kind selector (Text, Image, Audio), the inputs of the selected kind,
- * a "Store in memory" switch (off by default), one Send button and one status line. Text posts `/inject/text`; an image or
- * audio file is posted raw to `/inject/image` or `/inject/audio` after a check against the size limit read from
- * `GET /config/dashboard`. The Advanced disclosure switches to Bus only (Text only, chat, speech or vision, no service
- * result). A service-level injection waits for its `inject.result`; a failure is an alert with the HTTP status and detail.
+ * A lab's test input (DASH-UI-009, -010, -034): the inputs of the kinds it offers (a kind selector when it offers more than
+ * one), a "Store in memory" switch (off by default), one Send button and one status line. Text posts `/inject/text`; an image
+ * or audio file is posted raw to `/inject/image` or `/inject/audio` after a check against the size limit read from
+ * `GET /config/dashboard`. With text, the Advanced disclosure switches to Bus only (chat, speech or vision, no service result).
+ * A service-level injection waits for its `inject.result`; a failure is an alert with the HTTP status and detail. The audio
+ * input takes an optional source tag (DASH-INJ-009) and, where the browser can record, a microphone recording (DASH-UI-036).
  */
-// @spec DASH-UI-009, DASH-UI-010, DASH-UI-015, DASH-UI-034, DASH-UI-036
-export function TestInputs({ timers = BROWSER_TIMERS }: { /** Replaceable timer functions, for tests. */ timers?: Timers }) {
+// @spec DASH-UI-009, DASH-UI-010, DASH-UI-015, DASH-UI-034, DASH-UI-036, DASH-LAB-030, DASH-LAB-040, DASH-LAB-081, DASH-LAB-090
+export function InjectForm({ kinds: offered = ["text"], timers = BROWSER_TIMERS }: {
+  /** The kinds of input offered, the first selected. */
+  kinds?: InjectKind[];
+  /** Replaceable timer functions, for tests. */
+  timers?: Timers;
+}) {
   const api = useApi();
   const track = useInjectStatus(timers);
-  const [kind, setKind] = useState<InjectKind>("text");
+  const [kind, setKind] = useState<InjectKind>(offered[0] ?? "text");
+  const [source, setSource] = useState("");
   const [bus, setBus] = useState(false);
   const [as, setAs] = useState<BusAs>("chat");
   const [text, setText] = useState("");
@@ -46,8 +53,8 @@ export function TestInputs({ timers = BROWSER_TIMERS }: { /** Replaceable timer 
   const micStream = useRef<MediaStream | null>(null);
   const starting = useRef(false);
   const mounted = useRef(true);
-  const latest = useRef({ user, remember, limits });
-  latest.current = { user, remember, limits };
+  const latest = useRef({ user, remember, limits, source });
+  latest.current = { user, remember, limits, source };
 
   // The size limits (DASH-UI-034): the defaults stand in until the answer arrives and when it fails.
   useEffect(() => {
@@ -85,9 +92,10 @@ export function TestInputs({ timers = BROWSER_TIMERS }: { /** Replaceable timer 
   }
 
   async function sendFile(k: "image" | "audio", blob: Blob, type: string) {
-    const { user: who, remember: keep } = latest.current;
+    const { user: who, remember: keep, source: tag } = latest.current;
     const q = new URLSearchParams({ level: "service", remember: keep ? "1" : "0" });
     if (k === "audio" && who.trim()) q.set("user", who.trim());
+    if (k === "audio" && tag.trim()) q.set("source", tag.trim());
     await finish(k, "service", api.post(`/inject/${k}?${q}`, blob, { auth: "control", action: ACTION, contentType: type || "application/octet-stream" }));
   }
 
@@ -99,7 +107,7 @@ export function TestInputs({ timers = BROWSER_TIMERS }: { /** Replaceable timer 
       if (!line) { track.fail("Type a message first."); return; }
       const who = user.trim();
       const viewer = !bus || as === "chat";
-      const body = { level: bus ? "bus" : "service", ...(bus ? { as } : {}), text: line, remember,
+      const body = { level: bus ? "bus" : "service", as: bus ? as : "chat", text: line, remember,
         ...(who && (!bus || as !== "vision") ? { user: who } : {}), ...(viewer ? { platform, isMod, isSub } : {}) };
       setBusy(true);
       try { await finish("text", bus ? "bus" : "service", api.post("/inject/text", body, { auth: "control", action: ACTION })); } finally { if (mounted.current) setBusy(false); }
@@ -149,13 +157,12 @@ export function TestInputs({ timers = BROWSER_TIMERS }: { /** Replaceable timer 
     }
   }
 
-  const kinds = bus ? KINDS.filter((k) => k.value === "text") : KINDS;
+  const kinds = KINDS.filter((k) => offered.includes(k.value) && (!bus || k.value === "text"));
   const { status } = track;
+  const helpId = `${useId()}-remember`;
   return (
-    <section className="card live-test" aria-labelledby="live-test-h">
-      <div className="card-h"><h2 id="live-test-h">Test inputs</h2><span className="grow" /><span className="small faint">Pretend to be a viewer</span></div>
-      <form className="card-b stack-y" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <SegmentedGroup legend="Kind of input" name="inject-kind" value={kind} onChange={(v) => pickKind(v as InjectKind)} options={kinds} />
+    <form className="stack-y" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        {offered.length > 1 ? <SegmentedGroup legend="Kind of input" name="inject-kind" value={kind} onChange={(v) => pickKind(v as InjectKind)} options={kinds} /> : null}
 
         {kind === "text" ? (
           <>
@@ -182,12 +189,14 @@ export function TestInputs({ timers = BROWSER_TIMERS }: { /** Replaceable timer 
               {(p) => <FilePicker {...p} accept="audio/*" onChange={setAudioFile} />}
             </Field>
             <TextField label="Viewer name" value={user} onChange={setUser} placeholder="injected_viewer" autoComplete="off" />
+            <TextField label="Source tag (optional)" value={source} onChange={setSource} placeholder="mic" autoComplete="off"
+              help="Stamped on the heard speech as its source: a lower-case name of letters, digits and dashes." />
             {canRecord() ? <div className="row"><Button onClick={() => void toggleRecording()} aria-pressed={recording}>{recording ? "Stop and send" : "Record from microphone"}</Button></div> : null}
           </>
         ) : null}
 
-        <Switch label="Store in memory" checked={remember} onChange={setRemember} describedBy="live-remember-help" />
-        <p className="help" id="live-remember-help">Off: the memory region ignores this input and any reply to it.</p>
+        <Switch label="Store in memory" checked={remember} onChange={setRemember} describedBy={helpId} />
+        <p className="help" id={helpId}>Off: the memory region ignores this input and any reply to it.</p>
         <p className="note">The co-host treats test inputs as real and may answer them aloud.</p>
         {bus ? <p className="note note-warn">Bus only is on: the input skips perception and publishes straight to the bus.</p> : null}
 
@@ -202,9 +211,9 @@ export function TestInputs({ timers = BROWSER_TIMERS }: { /** Replaceable timer 
           </div>
         ) : null}
 
-        <details>
+        {offered.includes("text") ? <details>
           <summary>Advanced: skip perception and publish straight to the bus</summary>
-          <div className="stack-y live-advanced">
+          <div className="stack-y lab-advanced">
             <SegmentedGroup legend="Pipeline" name="inject-pipeline" value={bus ? "bus" : "real"} onChange={(v) => pickBus(v === "bus")}
               options={[{ value: "real", label: "Real pipeline" }, { value: "bus", label: "Bus only" }]} showLegend />
             {bus ? (
@@ -214,8 +223,7 @@ export function TestInputs({ timers = BROWSER_TIMERS }: { /** Replaceable timer 
               </>
             ) : <p className="help">The real pipeline sends the input to the service that perceives it, as a viewer, microphone or screen would.</p>}
           </div>
-        </details>
-      </form>
-    </section>
+        </details> : null}
+    </form>
   );
 }

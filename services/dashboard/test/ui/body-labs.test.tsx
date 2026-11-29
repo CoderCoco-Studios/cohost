@@ -12,7 +12,11 @@ import { UNITS as MANIFEST } from "./services-fixtures";
 import { WIRING } from "../../ui/src/screens/body/wiring";
 import { PARTS } from "../../ui/src/screens/body/parts";
 
-const regionNames = () => screen.queryAllByRole("region").map((r) => r.getAttribute("aria-label") ?? document.getElementById(r.getAttribute("aria-labelledby") ?? "")?.textContent ?? "");
+/** The names of the open lab's sections, in order (the lab is the `<article>` its `<h1>` heads; the feed after it is not part of it). */
+const regionNames = () => {
+  const lab = screen.getByRole("heading", { level: 1 }).closest("article") ?? document.body;
+  return within(lab as HTMLElement).queryAllByRole("region").map((r) => r.getAttribute("aria-label") ?? document.getElementById(r.getAttribute("aria-labelledby") ?? "")?.textContent ?? "");
+};
 const bodyOf = (call: { body?: string } | undefined) => JSON.parse(call?.body ?? "null") as Record<string, unknown>;
 const settingsLink = (region: HTMLElement) => [...region.querySelectorAll("a")].map((a) => a.getAttribute("href") ?? "").find((h) => h.startsWith("#settings/"));
 
@@ -126,7 +130,7 @@ test("the Send to specific outputs disclosure narrows the say to the trimmed, no
 });
 
 // @spec DASH-LAB-019
-test("while the co-host is muted, or a pausable unit reports paused, the Mouth lab says operator lines are still spoken", () => {
+test("while the co-host is muted, or a pausable unit reports paused, the Mouth lab says operator lines are still spoken", async () => {
   const note = /The co-host is muted\. Lines you send from here are still spoken: an operator line overrides mute\./;
   const { app, unmount } = boot("#body/mouth");
   inLab("Mouth");
@@ -138,8 +142,9 @@ test("while the co-host is muted, or a pausable unit reports paused, the Mouth l
   unmount();
   const paused = boot("#body/mouth", (a) => a.fetch.on("GET /services/manifest", { json: { units: MANIFEST } }));
   inLab("Mouth");
+  await settle();
   act(() => { services(paused.app, { cortex: { detail: "paused" } }); });
-  return settle().then(() => assert.match(document.querySelector("main")!.textContent!, note));
+  assert.match(document.querySelector("main")!.textContent!, note);
 });
 
 // @spec DASH-LAB-020
@@ -518,17 +523,19 @@ test("Recall test sends a memory.recall.request to memory with POST /inject/even
   assert.equal(body.type, "memory.recall.request");
   const id = (body.data as { id?: string }).id;
   assert.ok(id, "the request carries an id");
-  frame(app, "memory.recall.reply", { id: "someone-else", text: "not this one" });
-  frame(app, "memory.recall.reply", { id, text: "Ada plays chess" });
-  assert.match(s.textContent!, /Ada plays chess/);
+  assert.equal((body.data as { query?: string }).query, "who likes chess");
+  frame(app, "memory.recall.reply", { id: "someone-else", memories: [{ ts: 1, kind: "note", who: "Bo", text: "not this one" }] });
+  frame(app, "memory.recall.reply", { id, memories: [{ ts: 1, kind: "note", who: "Ada", text: "plays chess" }] });
+  assert.match(s.textContent!, /Ada: plays chess/);
   assert.doesNotMatch(s.textContent!, /not this one/);
 });
 
 // @spec DASH-LAB-132
-test("Consolidation offers Run consolidation pass while the stack is stopped", () => {
+test("Consolidation offers Run consolidation pass while the stack is stopped after a stop that finished ok", () => {
   const { app } = boot("#body/brain/long-term-memory");
   inLab("Long-term memory");
-  act(() => { app.socket().message({ type: "stack", state: "down", docker: { ok: true }, bus: "connected", action: null, last: null, services: [] }); });
+  assert.equal(within(section("Consolidation")).queryByRole("button", { name: "Run consolidation pass" }), null, "not while the stack runs");
+  act(() => { app.socket().message({ type: "stack", state: "down", docker: { ok: true }, bus: "connected", action: null, last: { kind: "stop", ok: true, finishedAt: 1 }, services: [] }); });
   assert.ok(within(section("Consolidation")).getByRole("button", { name: "Run consolidation pass" }));
 });
 
@@ -542,8 +549,11 @@ test("a lab action that gets a 401 opens the Access dialog and reports beside it
   await user.click(within(section("Wipe context")).getByRole("button", { name: "Wipe context" }));
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Wipe context" }));
   await settle();
-  assert.ok(screen.getAllByRole("dialog").some((d) => /token|Access/i.test(d.textContent ?? "")), "the Access dialog opened");
+  const accessDialog = screen.getAllByRole("dialog").find((d) => /token|Access/i.test(d.textContent ?? ""));
+  assert.ok(accessDialog, "the Access dialog opened");
   assert.equal(app.fetch.callsTo("POST /control").length, 1);
+  await user.click(within(accessDialog).getByRole("button", { name: "Cancel" }));
+  await settle();
   const outcome = within(section("Wipe context")).queryAllByRole("status").concat(within(section("Wipe context")).queryAllByRole("alert"))
     .concat(screen.getAllByRole("dialog").flatMap((d) => within(d).queryAllByRole("alert")));
   assert.ok(outcome.some((o) => /401|unauthori[sz]ed|token|locked/i.test(o.textContent ?? "")), "the failure is reported beside the action");

@@ -1,0 +1,35 @@
+// The labs, one per part (design: The Body page, Labs).
+import type { ReactNode } from "react";
+import type { StatusInfo } from "../../../components/Status";
+import type { BodyModel } from "../model";
+import type { PartId } from "../parts";
+import { AttentionLab } from "./Attention";
+import { BrainLab } from "./Brain";
+import { EarsLab } from "./Ears";
+import { EyesLab } from "./Eyes";
+import { LongTermMemoryLab } from "./LongTermMemory";
+import { MoodLab } from "./Mood";
+import { MouthLab } from "./Mouth";
+import { NervesLab } from "./Nerves";
+import { PersonaLab } from "./Persona";
+import { ShortTermMemoryLab } from "./ShortTermMemory";
+import { SpineLab } from "./Spine";
+import { ThinkingLab } from "./Thinking";
+
+export interface LabProps { model: BodyModel; onOpen: (id: PartId) => void; statuses: Partial<Record<PartId, StatusInfo>> }
+
+/** Each part's lab content: its sections, ending with its Wiring list. */
+export const LABS: Record<PartId, (p: LabProps) => ReactNode> = {
+  eyes: () => <EyesLab />,
+  ears: () => <EarsLab />,
+  mouth: () => <MouthLab />,
+  spine: ({ model }) => <SpineLab model={model} />,
+  nerves: () => <NervesLab />,
+  brain: ({ onOpen, statuses }) => <BrainLab onOpen={onOpen} statuses={statuses} />,
+  thinking: () => <ThinkingLab />,
+  attention: () => <AttentionLab />,
+  mood: () => <MoodLab />,
+  persona: () => <PersonaLab />,
+  "short-term-memory": () => <ShortTermMemoryLab />,
+  "long-term-memory": () => <LongTermMemoryLab />,
+};

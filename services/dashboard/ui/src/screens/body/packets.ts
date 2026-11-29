@@ -1,7 +1,7 @@
-// The packets in flight and waiting (design: Event flow, Controls and What is not drawn). STUB: holds nothing yet
-// (DASH-FLOW-013, DASH-FLOW-014, DASH-FLOW-016, DASH-FLOW-017, DASH-FLOW-018).
+// The packets in flight and waiting (design: Event flow, Controls and What is not drawn): the 40-packet cap, Freeze,
+// Slow-mo and the connect replay, and the static highlights drawn instead under reduced motion. Pure state, no drawing.
 import type { FeedEvent } from "../../state/types";
-import type { Flow } from "./flow";
+import { flowRoute, type Flow, type RouteFlow } from "./flow";
 
 /** At most this many packets exist at once, in flight and waiting together (DASH-FLOW-016). */
 export const PACKET_CAP = 40;
@@ -15,8 +15,10 @@ export interface Packet {
   seq: number;
   /** The bus id of the event it draws. */
   eventId: string;
+  /** The event it draws (for the route highlight on hover, DASH-FLOW-011). */
+  event: FeedEvent;
   /** Only a route travels: a pulse in place is never a packet (DASH-FLOW-016). */
-  flow: Extract<Flow, { kind: "route" }>;
+  flow: RouteFlow;
   /** Flying, or waiting to start (Freeze). */
   state: "flying" | "waiting";
 }
@@ -31,13 +33,45 @@ export interface PacketQueue {
   /** A flying packet reached its target. */
   finish(seq: number): void;
   setFrozen(frozen: boolean): void;
+  frozen(): boolean;
   setSlowmo(slow: boolean): void;
   /** The speed packets travel at: 1, or `SLOWMO_SPEED` under Slow-mo. */
   speed(): number;
 }
 
-export function createPacketQueue(_opts: { onStart?: (p: Packet) => void } = {}): PacketQueue {
-  return { offer() {}, redraw() {}, packets: () => [], finish() {}, setFrozen() {}, setSlowmo() {}, speed: () => 0 };
+/**
+ * The queue of packets. A new packet starts at once (`onStart`) unless Freeze holds it waiting; releasing Freeze starts the
+ * waiting ones in arrival order. Beyond `PACKET_CAP` the oldest packet, flying or waiting, is removed (`onRemove`).
+ */
+// @spec DASH-FLOW-012, DASH-FLOW-013, DASH-FLOW-014, DASH-FLOW-016, DASH-FLOW-017
+export function createPacketQueue(opts: { onStart?: (p: Packet) => void; onRemove?: (p: Packet) => void } = {}): PacketQueue {
+  let list: Packet[] = [];
+  let seq = 0, isFrozen = false, slow = false;
+  const add = (ev: FeedEvent): void => {
+    const flow = flowRoute(ev);
+    if (!flow || flow.kind !== "route") return;
+    const p: Packet = { seq: ++seq, eventId: ev.id, event: ev, flow, state: isFrozen ? "waiting" : "flying" };
+    list.push(p);
+    while (list.length > PACKET_CAP) { const old = list.shift()!; opts.onRemove?.(old); }
+    if (p.state === "flying") opts.onStart?.(p);
+  };
+  return {
+    offer(ev) { if (ev.replay !== true) add(ev); },
+    redraw: add,
+    packets: () => list,
+    finish(s) { list = list.filter((p) => p.seq !== s); },
+    setFrozen(f) {
+      if (f === isFrozen) return;
+      isFrozen = f;
+      if (f) return;
+      const released: Packet[] = [];
+      list = list.map((p) => { if (p.state !== "waiting") return p; const q: Packet = { ...p, state: "flying" }; released.push(q); return q; });
+      for (const p of released) opts.onStart?.(p);
+    },
+    frozen: () => isFrozen,
+    setSlowmo(s) { slow = s; },
+    speed: () => (slow ? SLOWMO_SPEED : 1),
+  };
 }
 
 /** The static highlights drawn instead of packets under reduced motion (DASH-FLOW-018), on the page's clock. */
@@ -47,6 +81,16 @@ export interface HighlightQueue {
   current(now: number): Flow | undefined;
 }
 
+/** One highlight at a time, each held at least `HIGHLIGHT_HOLD_MS`; while one is held only the newest offered one waits. */
+// @spec DASH-FLOW-018
 export function createHighlightQueue(): HighlightQueue {
-  return { offer() {}, current: () => undefined };
+  let shown: { flow: Flow; at: number } | undefined;
+  let next: Flow | undefined;
+  const advance = (now: number): void => {
+    if (next && (!shown || now - shown.at >= HIGHLIGHT_HOLD_MS)) { shown = { flow: next, at: now }; next = undefined; }
+  };
+  return {
+    offer(flow, now) { next = flow; advance(now); },
+    current(now) { advance(now); return shown?.flow; },
+  };
 }

@@ -2,8 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderApp, makeApp, screen, userEvent, act, within, waitFor, type TestApp } from "./helpers/render";
 import { FakeClock } from "./helpers/fakes";
-import { Screen } from "../../ui/src/screens/live";
-import { TestInputs } from "../../ui/src/screens/live/TestInputs";
+import { InjectForm } from "../../ui/src/screens/body/labs/InjectForm";
+import { LabSection } from "../../ui/src/screens/body/labs/common";
+import type { Timers } from "../../ui/src/screens/body/labs/useInjectStatus";
+
+/** Every kind of test input in one section, as the labs offer them one or two at a time. */
+const TestInputs = ({ timers }: { timers?: Timers }) => <LabSection title="Test inputs"><InjectForm kinds={["text", "image", "audio"]} {...(timers ? { timers } : {})} /></LabSection>;
 
 const MIB = 1024 * 1024;
 const LIMITS = { json: { section: "dashboard", etag: "e", keys: { "inject.max_image_bytes": { editable: true, source: "default", value: 2 * MIB }, "inject.max_audio_bytes": { editable: true, source: "literal", value: 5 * MIB } }, unknown: [] } };
@@ -16,7 +20,7 @@ function boot(opts: Opts = {}, ui?: (clock: FakeClock) => React.ReactElement) {
   else if (opts.limits !== false) app.fetch.on("GET /config/dashboard", LIMITS);
   app.fetch.on("POST /inject/text", (opts.text as never) ?? { status: 202, json: { id: "r1" } });
   for (const k of ["image", "audio"]) app.fetch.on(`POST /inject/${k}`, (opts.upload as never) ?? { status: 202, json: { id: "r1" } });
-  const r = renderApp(ui ? ui(app.clock) : <Screen route={{ view: "live" }} />, app);
+  const r = renderApp(ui ? ui(app.clock) : <TestInputs />, app);
   if (opts.open !== false) act(() => { app.socket().open(); });
   return Object.assign(r, { app });
 }
@@ -95,7 +99,7 @@ test("a service-level text injection posts the viewer fields, then waits for the
   await user.click(within(card()).getByRole("switch", { name: "Store in memory" }));
   await user.click(send());
   await waitFor(() => assert.equal(status().textContent, "sent to chat, waiting for result…"));
-  assert.deepEqual(bodyOf(app, "POST /inject/text"), { level: "service", text: "hello cohost", remember: true, user: "ann", platform: "youtube", isMod: true, isSub: false });
+  assert.deepEqual(bodyOf(app, "POST /inject/text"), { level: "service", as: "chat", text: "hello cohost", remember: true, user: "ann", platform: "youtube", isMod: true, isSub: false });
   assert.equal(app.fetch.callsTo("POST /inject/text")[0]!.headers.authorization, undefined, "no token held, none sent");
   result(app, { id: "other", ok: false, detail: "not mine" });
   assert.equal(status().textContent, "sent to chat, waiting for result…", "a result for another id is ignored");

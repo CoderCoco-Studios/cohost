@@ -1,4 +1,4 @@
-import type { ApiResult } from "../../state/api";
+import type { ApiResult } from "../../../state/api";
 
 /** The test-input constants, in one place: the chat platforms, which service answers each kind, and how long to wait for it. */
 export const PLATFORMS = ["twitch", "youtube", "discord"] as const;

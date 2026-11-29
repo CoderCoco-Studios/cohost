@@ -141,7 +141,13 @@ function UnknownKeys({ paths, onRemove }: { paths: string[]; onRemove: () => Pro
  * collapsible groups and the save bar (design: Page header, Rows and groups). A section shown on this page (`page`) is a group.
  */
 // @spec DASH-SET-002, DASH-SET-003, DASH-SET-004, DASH-SET-025, DASH-SET-033, DASH-SET-035
-export function SectionPage({ primary, members }: { primary: SectionModel; members: SectionModel[] }) {
+export function SectionPage({ primary, members, only, embedded }: {
+  primary: SectionModel; members: SectionModel[];
+  /** Shows only the keys this accepts (a lab's settings, DASH-LAB-002). */
+  only?: (key: string) => boolean;
+  /** Shown inside a lab: no page heading, the section's title as a line. */
+  embedded?: boolean;
+}) {
   const settings = useSettings();
   const sections = useSettingsState((s) => s.sections);
   const wanted = (kind: string) => members.some((m) => m.keys.some((k) => k.control.kind === kind));
@@ -155,12 +161,13 @@ export function SectionPage({ primary, members }: { primary: SectionModel; membe
   const st = sections[primary.path];
   const failed = members.find((m) => sections[m.path]?.status === "error" && !Object.keys(sections[m.path]!.keys).length);
   const loaded = members.every((m) => sections[m.path]?.status === "ready");
-  const full = keysOf(primary, st);
+  const all = keysOf(primary, st);
+  const full = only ? { ...all, keys: all.keys.filter((k) => only(k.key)) } : all;
   const count = full.keys.length;
   return (
     <section className="card" aria-label="Section settings">
       <div className="card-h block">
-        <PageHeading>{primary.title}</PageHeading>
+        {embedded ? <p className="small"><b>{primary.title}</b></p> : <PageHeading>{primary.title}</PageHeading>}
         {primary.about ? <p className="muted">{primary.about}</p> : null}
         <p className="small muted">
           {`settings · `}<code className="mono">{primary.path}</code>{` · ${count} ${count === 1 ? "setting" : "settings"} · `}

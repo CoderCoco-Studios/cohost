@@ -8,7 +8,7 @@ import type { StackSnapshot } from "../../ui/src/state/types";
 import type { RuntimeDeps } from "../../ui/src/state/runtime";
 
 /** The operator shell at `hash`, its socket open; the control and manifest reads answered. */
-async function boot(over: Partial<RuntimeDeps> = {}, hash = "#live") {
+async function boot(over: Partial<RuntimeDeps> = {}, hash = "#body") {
   location.hash = hash;
   const app = makeApp(over);
   app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false } });

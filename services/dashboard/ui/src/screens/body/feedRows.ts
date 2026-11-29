@@ -25,8 +25,11 @@ export function inFilter(filter: FeedFilter, type: string): boolean {
 const KIND: Record<string, string> = {
   "chat.message": "Chat", "brain.say": "Co-host", "vision.summary": "Vision", "speech.heard": "Speech", "brain.status": "Status",
   control: "Control", "service.lifecycle": "Service", "inject.request": "Test", "inject.result": "Test",
-  "voice.utterance": "Voice", "voice.playing": "Voice", "voice.done": "Voice",
-  "tool.request": "Tool", "tool.result": "Tool", "tool.timer": "Tool",
+  "voice.utterance": "Voice", "voice.playing": "Voice", "voice.done": "Voice", "voice.failed": "Voice",
+  "tool.request": "Tool", "tool.result": "Tool", "tool.timer": "Tool", "tool.answer": "Tool",
+  "speech.partial": "Speech", "speech.early": "Speech", "speech.retracted": "Speech", "chat.removed": "Chat",
+  "attention.focus": "Attention", "attention.resolve": "Attention", "affect.state": "Mood",
+  "memory.recall.request": "Memory", "memory.recall.reply": "Memory",
 };
 export const kindLabel = (type: string): string => KIND[type] ?? type;
 
@@ -45,6 +48,7 @@ export function rowClass(type: string): string {
 const s = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "");
 
 /** The text of a row, as a plain string (React renders it as text; no markup is ever built from it, DASH-UI-030). */
+// @spec DASH-BODY-024, DASH-BODY-025, DASH-BODY-026
 export function rowText(ev: FeedEvent): string {
   const d = (ev.data ?? {}) as Record<string, unknown>;
   switch (ev.type) {
@@ -57,13 +61,36 @@ export function rowText(ev: FeedEvent): string {
     case "service.lifecycle": return `${s(d.action)} ${s(d.service)} by ${s(d.by)} · ${d.ok ? "ok" : "FAILED"}${s(d.detail) ? ` (${s(d.detail)})` : ""}`;
     case "inject.request": return `→ ${s(d.target)} ${s(d.kind)}${s(d.text) ? ` "${s(d.text)}"` : ""}${d.remember ? " (remember)" : ""}`;
     case "inject.result": return `${d.ok ? "ok" : "FAILED"}${s(d.detail) ? ` · ${s(d.detail)}` : ""}`;
-    case "voice.utterance": return `audio ready ${Math.round(Number(d.durationMs) || 0)}ms`;
-    case "voice.playing": case "voice.done": return s(d.sink);
+    case "voice.utterance": return `${clause(d)} ready, ${seconds(d.durationMs)} s of audio`;
+    case "voice.playing": return `${clause(d)} started on ${s(d.sink)}`;
+    case "voice.done": return `${clause(d)} done on ${s(d.sink)}${d.interrupted === true ? ", interrupted" : d.final === true ? ", the line's last clause" : ""}`;
+    case "voice.failed": return voiceFailedText(d);
+    case "speech.partial": case "speech.early": return `${s(d.speaker) ? `${s(d.speaker)}: ` : ""}${s(d.text)}…`;
+    case "speech.retracted": return `took back: ${s(d.text)}`;
+    case "chat.removed": return `removed ${s(d.id) || "a message"}${s(d.user) ? ` from ${s(d.user)}` : ""}`;
+    case "tool.answer": return `${d.allow === true ? "allowed" : d.allow === false ? "denied" : "answered"} ${s(d.id)}`;
+    case "attention.focus": return [s(d.kind), s(d.user) || s(d.speaker), s(d.text)].filter(Boolean).join(" · ");
+    case "attention.resolve": return [s(d.resolution) || s(d.kind), s(d.text)].filter(Boolean).join(" · ");
+    case "affect.state": return `${typeof d.valence === "number" ? d.valence.toFixed(2) : ""} ${s(d.mood)}${s(d.cause) ? ` · ${s(d.cause)}` : ""}`.trim();
+    case "memory.recall.request": return `asked: ${s(d.query) || s(d.text)}`;
+    case "memory.recall.reply": return `answered ${s(d.id)}${s(d.text) ? `: ${s(d.text)}` : ""}`;
     case "tool.request": return `asked for ${s(d.tool)}`;
     case "tool.result": return toolResultText(d);
     case "tool.timer": return d.missed === true ? `timer missed: ${s(d.note)}` : `timer went off: ${s(d.note)}`;
     default: return "";
   }
+}
+
+/** A clause named from 1: its `seq` plus one (DASH-BODY-024). */
+const clause = (d: Record<string, unknown>): string => `clause ${(typeof d.seq === "number" && Number.isInteger(d.seq) && d.seq >= 0 ? d.seq : 0) + 1}`;
+/** A clip length in seconds to one decimal (DASH-BODY-024). */
+const seconds = (ms: unknown): string => ((Number(ms) || 0) / 1000).toFixed(1);
+
+/** A sink that gave up: the sink, the clause, the reason and the fallback line said instead (DASH-BODY-026). */
+// @spec DASH-BODY-026
+function voiceFailedText(d: Record<string, unknown>): string {
+  const fb = d.fallback && typeof d.fallback === "object" ? s((d.fallback as { text?: unknown }).text) : "";
+  return `${s(d.sink)} gave up on ${clause(d)}: ${s(d.reason)}${fb ? `; said instead: "${fb}"` : ""}`;
 }
 
 /** A tool result in one line: the tool, the status in words (a refusal or error with its reason), how long it took and the start of its content (DASH-UI-002). */

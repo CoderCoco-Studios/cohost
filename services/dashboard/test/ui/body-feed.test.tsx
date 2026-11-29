@@ -4,7 +4,7 @@ import "./helpers/dom";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FEED_TYPES } from "../../ui/src/state/feed";
-import { rowText } from "../../ui/src/screens/live/feedRows";
+import { rowText } from "../../ui/src/screens/body/feedRows";
 import { LAB_TYPES, inScope, plainLine } from "../../ui/src/screens/body/feedScope";
 import { LOBES, PARTS, type PartId } from "../../ui/src/screens/body/parts";
 import type { FeedEvent } from "../../ui/src/state/types";

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { useStale } from "../../app/connection";
-import { EmptyState, LoadingState } from "../../components/StateBlocks";
-import { Status } from "../../components/Status";
-import { useApi, useFeed } from "../../state/hooks";
+import { useStale } from "../../../app/connection";
+import { EmptyState, LoadingState } from "../../../components/StateBlocks";
+import { Status } from "../../../components/Status";
+import { useApi, useFeed } from "../../../state/hooks";
 import { avatarParams, faceGeometry } from "./avatar";
 
 /** The pages of `GET /avatar/renderer` the card reads: the frame rate each open renderer page is sent. */
@@ -43,12 +43,12 @@ function useRendererPages(on: boolean): RendererPages | null | undefined {
 }
 
 /**
- * The avatar preview: the SVG face drawn from the latest `avatar.state`, the driver name (with "(disconnected)" when it
+ * The Mouth lab's Avatar section: the avatar preview, the SVG face drawn from the latest `avatar.state`, the driver name (with "(disconnected)" when it
  * is not connected) and the current emotion, which mirrors what the avatar driver receives. `avatar.state` adds no feed
  * row (DASH-UI-004). The card is dimmed and `aria-busy` while the socket is closed (DASH-UI-001).
  */
-// @spec DASH-UI-004, DASH-UI-001
-export function AvatarCard() {
+// @spec DASH-UI-004, DASH-UI-001, DASH-LAB-021, DASH-UI-054, DASH-AVS-010
+export function AvatarSection() {
   const latest = useFeed((f) => f.latest["avatar.state"]);
   const waiting = useFeed((f) => f.status === "connecting" && f.stoppedAt === undefined);
   const stale = useStale();
@@ -56,15 +56,15 @@ export function AvatarCard() {
   const g = faceGeometry(p);
   const renderer = useRendererPages(p.driver === "browser");
   return (
-    <section className={`card live-avatar${stale.className ? ` ${stale.className}` : ""}`} aria-labelledby="live-avatar-h" aria-busy={stale["aria-busy"]}>
+    <section className={`card lab-section${stale.className ? ` ${stale.className}` : ""}`} aria-labelledby="lab-avatar-h" aria-busy={stale["aria-busy"]}>
       <div className="card-h">
-        <h2 id="live-avatar-h">Avatar</h2><span className="grow" />
+        <h2 id="lab-avatar-h">Avatar</h2><span className="grow" />
         {latest ? <Status status={p.connected ? "ok" : "warn"} label={`${p.driver || "unknown"}${p.connected ? " connected" : " (disconnected)"}`} plain /> : null}
       </div>
-      <div className="card-b stack-y">
+      <div className="card-b avatar-body">
         {!latest && waiting ? <LoadingState label="Waiting for the avatar…" /> : null}
         {!latest && !waiting ? <EmptyState title="No avatar state yet">The avatar driver has not reported. The face stays neutral until it does.</EmptyState> : null}
-        {renderer ? <p className="small muted live-renderer">{rendererLine(renderer)}</p> : null}
+        {renderer ? <p className="small muted renderer-line">{rendererLine(renderer)}</p> : null}
         <svg className="face" viewBox="0 0 200 200" role="img" aria-label={`Avatar preview${p.emotion ? `: ${p.emotion}` : ""}`}>
           <g data-part="head" transform={g.head}>
             <circle className="face-head" cx="100" cy="100" r="70" strokeWidth="2" />
@@ -73,9 +73,9 @@ export function AvatarCard() {
             <path className="face-mouth" data-part="mouth" d={g.mouth} strokeWidth="3" strokeLinecap="round" />
           </g>
         </svg>
-        <div className="stack-y live-emotion">
+        <div className="stack-y emotion">
           <span className="label">Emotion</span>
-          <span className="live-emotion-word">{p.emotion || "none"}</span>
+          <span className="emotion-word">{p.emotion || "none"}</span>
           <span className="small faint">Mirrors what the avatar driver receives.</span>
         </div>
       </div>

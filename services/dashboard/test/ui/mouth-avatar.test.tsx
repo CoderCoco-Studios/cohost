@@ -2,12 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderApp, makeApp, screen, act, within, type TestApp } from "./helpers/render";
 import { cleanup } from "@testing-library/react";
-import { Screen } from "../../ui/src/screens/live";
+import { AvatarSection } from "../../ui/src/screens/body/labs/AvatarSection";
 
 function boot(open = true) {
   location.hash = "";
   const app = makeApp();
-  renderApp(<Screen route={{ view: "live" }} />, app);
+  renderApp(<AvatarSection />, app);
   if (open) act(() => { app.socket().open(); });
   return app;
 }
@@ -106,7 +106,7 @@ function bootWith(route?: Parameters<TestApp["fetch"]["on"]>[1]) {
   location.hash = "";
   const app = makeApp();
   if (route) app.fetch.on("GET /avatar/renderer", route);
-  renderApp(<Screen route={{ view: "live" }} />, app);
+  renderApp(<AvatarSection />, app);
   act(() => { app.socket().open(); });
   return app;
 }

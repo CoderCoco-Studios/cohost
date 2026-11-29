@@ -7,6 +7,8 @@ import { RecoveryKeyBanner } from "./RecoveryKeyBanner";
 import { Header } from "./Header";
 import { LaunchDialogHost, ShellConfirmBars } from "./LaunchDialog";
 import { navigate, useRoute } from "./routes";
+import { useBodyModel } from "../screens/body";
+import { parentOf } from "../screens/body/parts";
 import { SCREENS } from "./screens";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { SinkView } from "./SinkView";
@@ -32,24 +34,28 @@ function Shell({ name }: { name: string }) {
   const [sayTick, setSayTick] = useState(0);
   const wantSay = useRef(false);
   const shown = useRef<string | null>(null);
+  // The Body page's model is built when the shell starts, so its counts and packets see every event the page receives.
+  useBodyModel();
 
   useShortcuts({
-    say: () => { wantSay.current = true; go({ view: "live" }); setSayTick((t) => t + 1); },
+    say: () => { wantSay.current = true; go({ view: "body", part: "mouth" }); setSayTick((t) => t + 1); },
     view: (i) => { const s = SCREENS[i]; if (s) go({ view: s.id }); },
     mute: () => void mute.toggle(),
     help: () => setHelp(true),
+    up: () => { if (route.view === "body" && route.part) { const parent = parentOf(route.part); go({ view: "body", ...(parent ? { part: parent } : {}) }); } },
   });
 
-  // After a navigation focus moves to the new screen's heading (not on first load). `/` then focuses the Say field.
+  // After a navigation focus moves to the new screen's heading (not on first load). `/` then focuses the Mouth lab's line field.
+  const where = `${route.view}/${route.part ?? ""}`;
   useLayoutEffect(() => {
     const main = mainRef.current!;
-    if (shown.current !== null && shown.current !== route.view) (main.querySelector<HTMLElement>("h1") ?? main).focus();
-    shown.current = route.view;
-    if (wantSay.current && route.view === "live") {
+    if (shown.current !== null && shown.current !== where) (main.querySelector<HTMLElement>("h1") ?? main).focus();
+    shown.current = where;
+    if (wantSay.current && route.view === "body" && route.part === "mouth") {
       const say = document.querySelector<HTMLElement>("[data-shortcut=say]");
       if (say) { say.focus(); wantSay.current = false; }
     }
-  }, [route.view, sayTick]);
+  }, [where, route.view, route.part, sayTick]);
 
   const Screen = SCREENS.find((s) => s.id === route.view)!.Screen;
   return (

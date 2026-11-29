@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderApp, makeApp, screen, userEvent, act, within, fireEvent, type TestApp } from "./helpers/render";
 import { App } from "../../ui/src/app/App";
-import { Screen } from "../../ui/src/screens/live";
+import { Screen } from "../../ui/src/screens/body";
 
-const route = { view: "live" as const };
+const route = { view: "body" as const };
 
 function boot(open = true) {
   location.hash = "";

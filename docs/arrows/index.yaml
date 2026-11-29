@@ -88,7 +88,7 @@ arrows:
     blocks: [working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory, cortex, voice, avatar, dashboard, shared-runtime, connections, module-contract]
     blockedBy: [config]
     detail: event-bus.md
-    next: "217 specs: 212 [x], 0 [ ], 5 [D]. #392: test rigs take the ports their code under test listens on from reservePort (BUS-TEST-013, -014). BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 build through the mise tasks (#344). (The early-reply events BUS-EVT-052 to 060, the 37-payload catalogue and the timing stamps of BUS-EVT-024 are built, #221)."
+    next: "218 specs: 213 [x], 0 [ ], 5 [D]. #392: tests take the ports they hand code under test from reservePort (BUS-TEST-013 to -015). BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 build through the mise tasks (#344). (The early-reply events BUS-EVT-052 to 060, the 37-payload catalogue and the timing stamps of BUS-EVT-024 are built, #221)."
     drift: null
 
   model-backends:

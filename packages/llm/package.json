@@ -11,5 +11,8 @@
     "@anthropic-ai/sdk": "^1.8.0",
     "@cohost/config": "workspace:*",
     "@cohost/working-memory": "workspace:*"
+  },
+  "devDependencies": {
+    "@cohost/testing": "workspace:*"
   }
 }

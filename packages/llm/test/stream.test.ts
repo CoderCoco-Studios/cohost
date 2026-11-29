@@ -3,8 +3,8 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { getEventListeners } from "node:events";
-import net from "node:net";
 import { ConfigSchema } from "@cohost/config";
+import { reservePort } from "@cohost/testing";
 import { AnthropicProvider, BedrockProvider, OpenAICompatible, Ollama, ChatError } from "../src/index.js";
 
 const TIMEOUT = 200; // llm.timeout_ms for the timeout tests
@@ -61,9 +61,7 @@ const textOf = (evs: any[]) => evs.filter((e) => e.type === "text").map((e) => e
 const failure = async (it: AsyncIterable<any>): Promise<any> => { try { await collect(it); } catch (e) { return e; } };
 /** A port nothing listens on. */
 async function deadUrl(): Promise<string> {
-  const s = net.createServer(); await new Promise<void>((r) => s.listen(0, r));
-  const port = (s.address() as net.AddressInfo).port; await new Promise((r) => s.close(r));
-  return `http://127.0.0.1:${port}`;
+  return `http://127.0.0.1:${await reservePort()}`;
 }
 
 // @spec LLM-IF-008, LLM-IF-021

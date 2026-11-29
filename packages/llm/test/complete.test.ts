@@ -4,6 +4,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { ConfigSchema } from "@cohost/config";
+import { reservePort } from "@cohost/testing";
 import { OpenAICompatible, Ollama } from "../src/index.js";
 import * as llmApi from "../src/index.js";
 
@@ -191,9 +192,7 @@ test("complete(): a failing request is made once; no retry or back-off", async (
 
 /** The base URL of a port nothing listens on. */
 async function refusedUrl(): Promise<string> {
-  const s = http.createServer(); await new Promise<void>((r) => s.listen(0, r));
-  const port = (s.address() as { port: number }).port; await new Promise((r) => s.close(r));
-  return `http://127.0.0.1:${port}`;
+  return `http://127.0.0.1:${await reservePort()}`;
 }
 
 // @spec LLM-ERR-008, LLM-ERR-001

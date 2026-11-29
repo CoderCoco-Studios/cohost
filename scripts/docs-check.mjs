@@ -2595,7 +2595,8 @@ function themeDistChecks(root, dist, files, htmlFiles, add) {
       // the source pass reports a broken design tree
     }
   }
-  const isExcerptPath = (f) => /^advanced\/architecture\/(?:design|segments|decisions)\/[^/]+\.html$/.test(f);
+  // a segment page sits at its design node's folder path, so it may be nested (segments/dashboard/server.html)
+  const isExcerptPath = (f) => /^advanced\/architecture\/(?:(?:design|decisions)\/[^/]+|segments\/[^/]+(?:\/[^/]+)*)\.html$/.test(f);
 
   // ---- stylesheets
   for (const f of files.filter((x) => x.endsWith('.css'))) {

@@ -21,8 +21,8 @@ The design flows in one direction, from the vision to the code:
 | Layer | What it holds | Where it is |
 | --- | --- | --- |
 | High-level design | The problem, the approach, the tenets, the system design and the key decisions | `docs/high-level-design.md` |
-| Low-level designs | One document per segment: what it owns, how it works and the alternatives considered | `docs/intent/<segment>/<segment>-design.md` |
-| Specs | One-line requirements in a fixed sentence pattern, each with an ID, marked as implemented, a gap or deferred | `docs/intent/<segment>/<segment>-specs.md` |
+| Low-level designs | One document per segment: what it owns, how it works and the alternatives considered. A segment too large for one document has a parent design holding what its parts share, with a design per part in a folder beneath it | `docs/intent/<segment>/<segment>-design.md`, and `docs/intent/<segment>/<part>/<part>-design.md` for a part |
+| Specs | One-line requirements in a fixed sentence pattern, each with an ID, marked as implemented, a gap or deferred, beside each design that has no parts | `docs/intent/<segment>/<segment>-specs.md`, or `<part>-specs.md` beside a part's design |
 | Tests | Tests that cite the spec IDs they exercise | `packages/*/test` and `services/*/test` |
 | Code | Code annotated with the same IDs at the entry point of each behaviour | `packages/*`, `services/*` and `crates/*` |
 
@@ -42,7 +42,7 @@ The Design pages are the five sections of the high-level design:
 
 ## Segments
 
-A segment is the territory of one low-level design: the design, its specs, and the tests and code that cite them. The Segments pages hold each design's context and philosophy, grouped as the high-level design groups them. The service names below are the `services/` folders and `packages/` that hold each segment's code.
+A segment is the territory of one low-level design: the design, its specs, and the tests and code that cite them. The Segments pages hold each design's context and philosophy, grouped as the high-level design groups them. A segment split into parts has a page for its parent design and one for each part, listed after it and named by its folder path, such as `dashboard/server`. The service names below are the `services/` folders and `packages/` that hold each segment's code.
 
 | Group | Segment | Where its code lives |
 | --- | --- | --- |

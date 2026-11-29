@@ -896,6 +896,174 @@ test("each route has a template and a *.paths.mjs loader that returns the pages'
   }
 });
 
+// ---------------------------------------------------------------- nested design nodes
+
+// A design tree with a sub-HLD segment `dash`: two children (`core`, itself a sub-HLD over the leaf `store`, and the
+// leaf `web`) and decision folders at three depths.
+const DASH_ROW = "| brain | dash | Dash runs the show |\n";
+const nestedHLD = (rows = DASH_ROW) => HLD().replace("| brain | beta | Beta does another |\n", "| brain | beta | Beta does another |\n" + rows);
+function nestedTree(over: Record<string, string | null> = {}): Record<string, string | null> {
+  return designTree({
+    "docs/high-level-design.md": nestedHLD(),
+    "docs/intent/dash/dash-design.md": LLDX("dash"),
+    "docs/intent/dash/decisions/four.md": "# Decision: four\n\nBody of four.\n",
+    "docs/intent/dash/web/web-design.md": LLDX("web"),
+    "docs/intent/dash/web/web-specs.md": "# s\n",
+    "docs/intent/dash/web/decisions/five.md": "# Decision: five\n\nBody of five.\n",
+    "docs/intent/dash/core/core-design.md": LLDX("core"),
+    "docs/intent/dash/core/store/store-design.md": LLDX("store"),
+    "docs/intent/dash/core/store/store-specs.md": "# s\n",
+    "docs/intent/dash/core/store/decisions/six.md": "# Decision: six\n\nBody of six.\n",
+    ...over,
+  });
+}
+const SEG = "advanced/architecture/segments/";
+
+// @spec DOCS-ARCH-011, DOCS-ARCH-002
+test("a sub-HLD segment and every node beneath it get a page at their folder path, depth first", async () => {
+  const { loadDesign } = await lib();
+  await withTree(nestedTree(), async (dir) => {
+    const d = loadDesign(dir);
+    assert.deepEqual(d.segments.map((p: any) => p.slug), ["alpha", "beta", "dash", "dash/core", "dash/core/store", "dash/web"]);
+    assert.deepEqual(d.segments.map((p: any) => p.route), ["alpha", "beta", "dash", "dash/core", "dash/core/store", "dash/web"].map((s) => SEG + s));
+    const by = (s: string) => d.segments.find((p: any) => p.slug === s);
+    assert.equal(by("dash").source, "docs/intent/dash/dash-design.md");
+    assert.equal(by("dash/core/store").source, "docs/intent/dash/core/store/store-design.md");
+    assert.match(by("dash").content, /## Context and Design Philosophy\n\nWhy dash exists/);
+    assert.match(by("dash/web").content, /## Context and Design Philosophy\n\nWhy web exists/);
+    assert.doesNotMatch(by("dash/web").content, /## Other|Not excerpted/);
+    for (const s of ["dash/web", "dash/core/store"]) assert.equal(by(s).taxonomy, "brain");
+    assert.ok(d.pages.some((p: any) => p.route === `${SEG}dash/core/store`));
+  });
+});
+
+// @spec DOCS-ARCH-011, DOCS-ARCH-004
+test("a decisions folder is never a child node, and a folder with a specs file and a child design node fails", async () => {
+  const { loadDesign } = await lib();
+  // decisions/ folders (dash/decisions, dash/web/decisions) and a leaf's sub-folder that is no design node are fine
+  await withTree(nestedTree({ "docs/intent/alpha/notes/readme.md": "x" }), async (dir) => {
+    assert.deepEqual(loadDesign(dir).segments.map((p: any) => p.slug), ["alpha", "beta", "dash", "dash/core", "dash/core/store", "dash/web"]);
+  });
+  // a sub-HLD owns no EARS: a specs file beside a child design node is malformed, at any depth
+  const leafChild = { "docs/intent/alpha/extra/extra-design.md": LLDX("extra"), "docs/intent/alpha/extra/extra-specs.md": "# s\n" };
+  await withTree(nestedTree(leafChild), (dir) => assert.throws(() => loadDesign(dir), /^Error: docs\/intent\/alpha: .*specs.*child design node/));
+  const subChild = { "docs/intent/dash/web/deep/deep-design.md": LLDX("deep"), "docs/intent/dash/web/deep/leaf/leaf-design.md": LLDX("leaf"), "docs/intent/dash/web/deep/leaf/leaf-specs.md": "# s\n" };
+  await withTree(nestedTree(subChild), (dir) => assert.throws(() => loadDesign(dir), /docs\/intent\/dash\/web: .*specs.*child design node/));
+});
+
+// @spec DOCS-ARCH-004
+test("the docs check reports a specs file beside a child design node as DOCS-ARCH-004", () => {
+  const files = { ...nestedTree(), "docs/high-level-design.md": nestedHLD(DASH_ROW + "| operator | docs-site | The docs |\n"), "docs/intent/alpha/extra/extra-design.md": LLDX("extra"), "docs/intent/alpha/extra/extra-specs.md": "# s\n" };
+  fails(checkDesign(files), /docs\/intent\/alpha.*DOCS-ARCH-004/);
+});
+
+// @spec DOCS-ARCH-012
+test("a node beneath a segment is titled with its path and described as part of its segment", async () => {
+  const { loadDesign } = await lib();
+  await withTree(nestedTree(), async (dir) => {
+    const by = (s: string) => loadDesign(dir).segments.find((p: any) => p.slug === s);
+    assert.equal(by("dash").title, "dash");
+    assert.equal(by("dash").description, "Dash runs the show");
+    for (const s of ["dash/core", "dash/core/store", "dash/web"]) {
+      assert.equal(by(s).title, s);
+      assert.match(by(s).description, /\bdash\b.*Dash runs the show/);
+      assert.match(by(s).content, new RegExp(`^title: "${s}"$`, "m"));
+      assert.match(by(s).content, /^# dash\//m);
+    }
+  });
+});
+
+// @spec DOCS-ARCH-013
+test("a sub-HLD's page links its direct children's pages after the source line; a leaf's does not", async () => {
+  const { loadDesign } = await lib();
+  await withTree(nestedTree(), async (dir) => {
+    const by = (s: string) => loadDesign(dir).segments.find((p: any) => p.slug === s).content as string;
+    const body = (s: string) => by(s).replace(/^---[\s\S]*?\n---\n/, "");
+    const links = (s: string) => [...(body(s).split("::: v-pre")[0] ?? "").matchAll(/\]\((\/advanced\/architecture\/segments\/[^)]+)\)/g)].map((m) => m[1]);
+    assert.deepEqual(links("dash"), [`/${SEG}dash/core`, `/${SEG}dash/web`]);
+    assert.deepEqual(links("dash/core"), [`/${SEG}dash/core/store`]);
+    assert.deepEqual(links("dash/web"), []);
+    assert.deepEqual(links("alpha"), []);
+    const lines = body("dash").split("\n").filter((l) => l.trim());
+    assert.match(lines[0] ?? "", /full document/i);
+    assert.match(lines[1] ?? "", /dash\/core/);
+  });
+});
+
+// @spec DOCS-ARCH-003
+test("decision documents are collected from decisions folders at any depth, names still unique", async () => {
+  const { loadDesign } = await lib();
+  await withTree(nestedTree(), async (dir) => {
+    const d = loadDesign(dir);
+    assert.deepEqual(d.decisions.map((p: any) => p.slug), ["five", "four", "six", "three", "two"]);
+    assert.equal(d.decisions.find((p: any) => p.slug === "six").source, "docs/intent/dash/core/store/decisions/six.md");
+  });
+  await withTree(nestedTree({ "docs/intent/dash/web/decisions/one.md": "# dup\n" }), (dir) => assert.throws(() => loadDesign(dir), /one\.md/));
+});
+
+// @spec DOCS-ARCH-004
+test("loaders fail naming the file when a nested design node is malformed", async () => {
+  const { loadDesign } = await lib();
+  const bad = (over: Record<string, string | null>, re: RegExp) => withTree(nestedTree(over), (dir) => assert.throws(() => loadDesign(dir), re));
+  // a sub-HLD with no child nodes is neither shape
+  await bad({ "docs/intent/dash/web/web-design.md": null, "docs/intent/dash/web/web-specs.md": null, "docs/intent/dash/web/decisions/five.md": null, "docs/intent/dash/core/core-design.md": null, "docs/intent/dash/core/store/store-design.md": null, "docs/intent/dash/core/store/store-specs.md": null, "docs/intent/dash/core/store/decisions/six.md": null }, /docs\/intent\/dash\b/);
+  // a child folder of a sub-HLD that is neither shape
+  await bad({ "docs/intent/dash/notes/readme.md": "x" }, /docs\/intent\/dash\/notes/);
+  await bad({ "docs/intent/dash/odd/odd-design.md": LLDX("odd") }, /docs\/intent\/dash\/odd/);
+  // a missing Context section at any depth
+  await bad({ "docs/intent/dash/dash-design.md": LLDX("dash", false) }, /dash-design\.md.*Context and Design Philosophy/);
+  await bad({ "docs/intent/dash/core/store/store-design.md": LLDX("store", false) }, /store-design\.md.*Context and Design Philosophy/);
+  // a top-level sub-HLD the Segments table does not list
+  await bad({ "docs/high-level-design.md": HLD() }, /high-level-design\.md.*dash/);
+});
+
+// @spec DOCS-ARCH-008
+test("the sidebar lists each node beneath a segment after the segment's page, in its taxonomy group", async () => {
+  const { architectureSidebar } = await lib();
+  await withTree(nestedTree(), async (dir) => {
+    const items = architectureSidebar(dir) as any[];
+    assert.deepEqual(items[2].items.map((g: any) => [g.text, g.items.map((i: any) => [i.text, i.link])]), [
+      ["platform", [["alpha", `/${SEG}alpha`]]],
+      ["brain", [["beta", `/${SEG}beta`], ["dash", `/${SEG}dash`], ["dash/core", `/${SEG}dash/core`], ["dash/core/store", `/${SEG}dash/core/store`], ["dash/web", `/${SEG}dash/web`]]],
+    ]);
+    assert.ok(items[2].items.every((g: any) => g.items.every((i: any) => !i.items)));
+  });
+});
+
+// @spec DOCS-ARCH-005, DOCS-ARCH-007, DOCS-ARCH-010
+test("nested nodes' pages carry the source line, v-pre and the excerpt frontmatter", async () => {
+  const { loadDesign } = await lib();
+  await withTree(nestedTree(), async (dir) => {
+    for (const p of loadDesign(dir).segments) {
+      const body = (p.content as string).replace(/^---[\s\S]*?\n---\n/, "");
+      const first = body.split("\n").find((l: string) => l.trim())!;
+      assert.ok(first.includes(`](https://github.com/CoderCoco-Studios/cohost/blob/main/${p.source})`), `${p.slug}: ${first}`);
+      assert.match(body, /::: v-pre\n[\s\S]*\n:::\s*$/, p.slug);
+      assert.match(p.content, /^---\ntitle: .+\ndescription: .+\ntrack: advanced\n---/, p.slug);
+    }
+  });
+});
+
+// @spec DOCS-ARCH-002
+test("the segments route loader returns a nested node's path as its param", async () => {
+  const { routePaths } = await lib();
+  await withTree(nestedTree(), async (dir) => {
+    const params = routePaths(dir, "segments", "segment").map((p: any) => p.params.segment);
+    assert.deepEqual(params, ["alpha", "beta", "dash", "dash/core", "dash/core/store", "dash/web"]);
+  });
+});
+
+// @spec DOCS-ARCH-004, DOCS-ARCH-011
+test("the docs check accepts a sub-HLD row and reports a nested node's failure with the file", () => {
+  const withDocs = (over: Record<string, string | null> = {}) =>
+    checkDesign({ ...nestedTree(), "docs/high-level-design.md": nestedHLD(DASH_ROW + "| operator | docs-site | The docs |\n"), ...over });
+  const ok = withDocs();
+  assert.doesNotMatch(ok.err, /DOCS-ARCH-004/);
+  // the nested page is published: the fixture's sidebar does not list it
+  assert.match(ok.err, /DOCS-IA-004.*advanced\/architecture\/segments\/dash\/core\/store/);
+  fails(withDocs({ "docs/intent/dash/web/web-design.md": LLDX("web", false) }), /web-design\.md.*DOCS-ARCH-004/);
+});
+
 // ---------------------------------------------------------------- README
 
 const readmeWith = (fn: (t: string) => string) => ({ "README.md": fn(base("README.md")) });
@@ -1464,6 +1632,8 @@ test("each built hand-written page with a track carries exactly one badge of tha
   siteFails({ "advanced/architecture/design/problem.html": shell('<div class="vp-doc"><h1>P</h1></div>') }, /design\/problem\.html.*DOCS-THEME-020.*advanced/);
   siteFails({ "advanced/architecture/design/problem.html": docPage("simple", "P") }, /design\/problem\.html.*DOCS-THEME-020/);
   sitePasses({ "advanced/architecture/design/problem.html": docPage("advanced", "P") });
+  // a nested design node's page is an excerpt page too
+  siteFails({ "advanced/architecture/segments/dash/web.html": shell('<div class="vp-doc"><h1>W</h1></div>') }, /segments\/dash\/web\.html.*DOCS-THEME-020.*advanced/);
 });
 
 // @spec DOCS-THEME-025, DOCS-THEME-030, DOCS-THEME-026, DOCS-THEME-029

@@ -1,9 +1,9 @@
-// Build-time loaders for the architecture section: excerpts of the HLD, each leaf LLD's Context and Design
-// Philosophy, and the current decision documents. Nothing here writes a file; the `*.paths.mjs` loaders under
-// docs/advanced/architecture/ hand these pages to VitePress dynamic routes, and sidebar.mjs and the docs check
-// call the same functions so the three always agree.
+// Build-time loaders for the architecture section: excerpts of the HLD, each design node's Context and Design
+// Philosophy (every segment and, beneath a sub-HLD, every node down to the leaves), and the current decision
+// documents. Nothing here writes a file; the `*.paths.mjs` loaders under docs/advanced/architecture/ hand these pages
+// to VitePress dynamic routes, and sidebar.mjs and the docs check call the same functions so the three always agree.
 //
-// @spec DOCS-ARCH-001, DOCS-ARCH-002, DOCS-ARCH-003, DOCS-ARCH-004, DOCS-ARCH-005, DOCS-ARCH-006, DOCS-ARCH-007, DOCS-ARCH-008, DOCS-ARCH-010
+// @spec DOCS-ARCH-001, DOCS-ARCH-002, DOCS-ARCH-003, DOCS-ARCH-004, DOCS-ARCH-005, DOCS-ARCH-006, DOCS-ARCH-007, DOCS-ARCH-008, DOCS-ARCH-010, DOCS-ARCH-011, DOCS-ARCH-012, DOCS-ARCH-013
 //
 // Every failure throws an Error whose message starts with the repo-relative path of the file at fault.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -176,11 +176,49 @@ function frontmatterBlock(title, description) {
   return `---\ntitle: ${JSON.stringify(title)}\ndescription: ${JSON.stringify(description)}\ntrack: advanced\n---\n`;
 }
 
-/** Page content: frontmatter, the source line, then the excerpt with Vue interpolation off. */
-function pageContent({ title, description, source, body, h1 }) {
+/** Page content: frontmatter, the source line, any lead lines, then the excerpt with Vue interpolation off. */
+function pageContent({ title, description, source, body, h1, lead = '' }) {
   const sourceLine = `Source: [\`${source}\`](${GITHUB}/blob/main/${source}). This page is an excerpt; the full document is there.`;
+  const leadBlock = lead ? `${lead}\n\n` : '';
   const heading = h1 ? `# ${title}\n\n` : '';
-  return `${frontmatterBlock(title, description)}\n${sourceLine}\n\n${heading}::: v-pre\n${body.trim()}\n:::\n`;
+  return `${frontmatterBlock(title, description)}\n${sourceLine}\n\n${leadBlock}${heading}::: v-pre\n${body.trim()}\n:::\n`;
+}
+
+const SEGMENT_ROUTE = 'advanced/architecture/segments';
+const DECISIONS_DIR = 'decisions';
+
+/** Names of the sub-folders of repo directory `relDir`, sorted. */
+function subdirs(repoRoot, relDir) {
+  const abs = join(repoRoot, relDir);
+  if (!existsSync(abs)) return [];
+  return readdirSync(abs, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .toSorted();
+}
+
+/**
+ * The shape of the design node folder `docs/intent/<path>`: 'leaf' (`<name>-design.md` and `<name>-specs.md`),
+ * 'sub-hld' (`<name>-design.md`, no specs file, and at least one child folder that is a leaf or a sub-HLD), or null.
+ * `decisions/` is never a child node.
+ */
+function nodeShape(repoRoot, path) {
+  const name = posix.basename(path);
+  const dir = `docs/intent/${path}`;
+  if (!existsSync(join(repoRoot, dir, `${name}-design.md`))) return null;
+  if (existsSync(join(repoRoot, dir, `${name}-specs.md`))) return 'leaf';
+  const children = subdirs(repoRoot, dir).filter((c) => c !== DECISIONS_DIR);
+  return children.some((c) => nodeShape(repoRoot, `${path}/${c}`)) ? 'sub-hld' : null;
+}
+
+/** The path of every `decisions/` folder at any depth under repo directory `relDir`, sorted. */
+function decisionDirs(repoRoot, relDir) {
+  const out = [];
+  for (const c of subdirs(repoRoot, relDir)) {
+    if (c === DECISIONS_DIR) out.push(`${relDir}/${c}`);
+    else out.push(...decisionDirs(repoRoot, `${relDir}/${c}`));
+  }
+  return out;
 }
 
 function listMd(repoRoot, relDir) {
@@ -194,8 +232,10 @@ function listMd(repoRoot, relDir) {
 
 /**
  * Loads every design-excerpt page from the repository at `repoRoot`:
- * `{ design, segments, decisions, pages }`, each page `{ route, slug, title, description, track, source, content }`
- * (segments also carry `taxonomy`). Throws, naming the file, on any design-tree inconsistency.
+ * `{ design, segments, decisions, pages }`, each page `{ route, slug, title, description, track, source, content }`.
+ * `segments` holds a page for every design node, each segment followed depth first by the nodes beneath it; these
+ * also carry `taxonomy` (their segment's), `parent` (the parent node's path, null for a segment) and `children`.
+ * Throws, naming the file, on any design-tree inconsistency.
  */
 export function loadDesign(repoRoot) {
   const root = resolve(repoRoot);
@@ -215,35 +255,44 @@ export function loadDesign(repoRoot) {
   });
 
   const table = parseSegmentsTable(hld);
-  const intentDir = join(root, 'docs/intent');
-  const leaves = existsSync(intentDir)
-    ? readdirSync(intentDir, { withFileTypes: true })
-        .filter((d) => d.isDirectory() && existsSync(join(intentDir, d.name, `${d.name}-design.md`)) && existsSync(join(intentDir, d.name, `${d.name}-specs.md`)))
-        .map((d) => d.name)
-        .toSorted()
-    : [];
+  const topNodes = subdirs(root, 'docs/intent').filter((n) => nodeShape(root, n));
   const tableNames = table.map((r) => r.segment);
-  for (const n of leaves) if (!tableNames.includes(n)) throw new Error(`${HLD_PATH}: the Segments table does not list the leaf LLD "${n}" (docs/intent/${n}/${n}-design.md)`);
-  for (const n of tableNames) if (!leaves.includes(n)) throw new Error(`${HLD_PATH}: the Segments table lists "${n}" but there is no leaf LLD docs/intent/${n}/${n}-design.md with ${n}-specs.md`);
+  for (const n of topNodes) if (!tableNames.includes(n)) throw new Error(`${HLD_PATH}: the Segments table does not list the design node "${n}" (docs/intent/${n}/${n}-design.md)`);
+  for (const n of tableNames) {
+    if (!topNodes.includes(n)) {
+      throw new Error(`${HLD_PATH}: the Segments table lists "${n}" but docs/intent/${n}/ is neither a leaf LLD (${n}-design.md with ${n}-specs.md) nor a sub-HLD (${n}-design.md with child design nodes)`);
+    }
+  }
 
-  const segments = table.map((row) => {
-    const source = `docs/intent/${row.segment}/${row.segment}-design.md`;
+  // Every design node from each segment down to its leaves, depth first in folder-name order.
+  const segments = [];
+  const visit = (path, row, parent) => {
+    const name = posix.basename(path);
+    const source = `docs/intent/${path}/${name}-design.md`;
+    const shape = nodeShape(root, path);
+    if (!shape) throw new Error(`docs/intent/${path}: is neither a leaf LLD (${name}-design.md with ${name}-specs.md) nor a sub-HLD (${name}-design.md with child design nodes)`);
+    const candidates = subdirs(root, `docs/intent/${path}`).filter((c) => c !== DECISIONS_DIR).map((c) => `${path}/${c}`);
+    if (shape === 'leaf') {
+      const nested = candidates.find((c) => nodeShape(root, c));
+      if (nested) throw new Error(`docs/intent/${path}: holds ${name}-specs.md and the child design node ${posix.basename(nested)}/; a sub-HLD owns no specs, so move the specs into a child or drop the child`);
+    }
+    const children = shape === 'sub-hld' ? candidates : [];
     const body = splitFrontmatter(readText(root, source), source).body;
     const section = extractSection(body, CONTEXT_HEADING);
     if (section === null) throw new Error(`${source}: missing the "## ${CONTEXT_HEADING}" section`);
-    return {
-      route: `advanced/architecture/segments/${row.segment}`, slug: row.segment, taxonomy: row.taxonomy, title: row.segment,
-      description: row.role, track: 'advanced', source,
-      content: pageContent({ title: row.segment, description: row.role, source, body: rewriteLinks(section, source, root), h1: true }),
-    };
-  });
+    const title = path;
+    const description = parent === null ? row.role : `Part of the ${row.segment} segment: ${row.role}`;
+    const lead = children.length ? `Beneath it: ${children.map((c) => `[${c}](/${SEGMENT_ROUTE}/${c})`).join(', ')}.` : '';
+    segments.push({
+      route: `${SEGMENT_ROUTE}/${path}`, slug: path, taxonomy: row.taxonomy, title, description, track: 'advanced', source, parent, children,
+      content: pageContent({ title, description, source, body: rewriteLinks(section, source, root), h1: true, lead }),
+    });
+    for (const c of children) visit(c, row, path);
+  };
+  for (const row of table) visit(row.segment, row, null);
 
   const decisionFiles = [...listMd(root, 'docs/decisions')];
-  if (existsSync(intentDir)) {
-    for (const d of readdirSync(intentDir, { withFileTypes: true })) {
-      if (d.isDirectory()) decisionFiles.push(...listMd(root, `docs/intent/${d.name}/decisions`));
-    }
-  }
+  for (const d of decisionDirs(root, 'docs/intent')) decisionFiles.push(...listMd(root, d));
   const bySlug = new Map();
   const docs = decisionFiles.map((rel) => {
     const slug = posix.basename(rel, '.md');

@@ -50,6 +50,22 @@ test("a @spec ID defined in no spec file fails and is named with its file and li
 });
 
 // @spec DEPLOY-CI-006
+test("a spec file nested beneath a sub-HLD defines path-concatenated IDs that code may cite", () => {
+  const nested = "docs/intent/x/y/y-specs.md";
+  const ok = run({
+    "docs/intent/x/x-design.md": "# x\n",
+    "docs/intent/x/y/y-design.md": "# y\n",
+    [nested]: spec("- [x] **XX-YY-ZZ-001**: a.", "- [ ] **XX-YY-002**: b, see XX-YY-ZZ-001."),
+    "src/a.ts": `// ${AT} XX-YY-ZZ-001, XX-YY-002\n`,
+  });
+  assert.equal(ok.code, 0, ok.err);
+  assert.match(ok.out, /2 specs defined, 0 problems/);
+  const bad = run({ [nested]: spec("- [x] **XX-YY-ZZ-001**: a."), "src/a.ts": `// ${AT} XX-YY-ZZ-009\n` });
+  assert.equal(bad.code, 1);
+  assert.match(bad.err, /XX-YY-ZZ-009 is defined in no spec file/);
+});
+
+// @spec DEPLOY-CI-006
 test("an ID defined twice fails", () => {
   const r = run({ [SPECS]: spec("- [x] **X-ONE-001**: a.", "- [ ] **X-ONE-001**: again.") });
   assert.equal(r.code, 1);

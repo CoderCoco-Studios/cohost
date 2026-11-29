@@ -41,7 +41,7 @@ The strip across the top is the same on every screen. On a narrow window the nav
 | Item | What it tells you |
 | --- | --- |
 | Name and `cohost` | The co-host's name (`cohost.name`) beside the product name. |
-| Navigation | **Live**, **Services**, **Viewers** and **Settings**; the one you are on is marked as current. **Services** shows a count, such as `2`, when services are down, crash-looping or stale. |
+| Navigation | **Body**, **Services**, **Viewers** and **Settings**; the one you are on is marked as current (**Body** in every lab too). **Services** shows a count, such as `2`, when services are down, crash-looping or stale. |
 | **Docs** | Last in the navigation, with an arrow-out icon. It opens, in a new tab, the documentation your dashboard serves at `/cohost/`: the same pages you are reading now, built from the copy of cohost on your PC, so they match the version you run and work offline. It is not shown on the [sink](../../start/glossary.md#sink) page. |
 | Co-host status | What the co-host is doing: `Idle`, `Thinking`, `Speaking` or `Muted`, with a shape as well as a colour. It reads `Waiting for the co-host` until the first status arrives. |
 | Stack status | `Stack: Up`, `Starting`, `Stopping`, `Degraded`, `Down` or `Docker unavailable`. |
@@ -80,16 +80,33 @@ When you press a button that needs the token and the browser is not unlocked, a 
 
 The dialog has a masked field with **Show**, **Hide** and **Paste** buttons, and a **Copy** button for the command. The token is checked with the dashboard before it is kept; a wrong one is refused and the dialog says what to check (the whole value, with no spaces or quotes, and that a token set with `mise run config:token` after the one you copied replaces it). **Stay unlocked** chooses **This tab** (the default; forgotten when the tab closes) or **This browser** (kept until you lock it). The Access panel shows the token's state: **Unlocked** with where it is kept, **Unlocked (this browser)** when the unlock link unlocked this browser and no token is held, or **Locked**. **Change token** replaces a token and **Lock** forgets a held one; a browser unlocked by the link stays unlocked until its cookies are cleared or the token changes. The dialog also explains that the `--advanced` and `--host` flags of `mise run dashboard` are read once when the dashboard starts, so a change takes effect after you restart the dashboard, while a token set with `mise run config:token` takes effect at once. The token itself is never in a file or a shell profile: the dashboard does not start when the environment of the shell that started it defines `CONTROL_TOKEN`, or when the settings store holds no token. [The control token and the unlock link](settings.md#the-control-token-and-the-unlock-link) covers setting it.
 
-## The Live screen
+## The Body page
 
-Where you spend a stream.
+The home page, and where you spend a stream. It draws the co-host as a holographic robot bust. Every part of the bust opens a **lab** for that part, where you try it out through its real code path and watch what it did.
 
-- **Say a line** speaks a line you type, as the co-host. **Send to specific outputs** opens the **Outputs** box, which names which outputs get the audio (`discord`, `dryrun`, `file`, `http`, separated by commas; blank means every enabled output). The card warns you when the co-host is muted, when audio is off in this tab and when the bus is unreachable.
-- **Activity** shows every [event](../../start/glossary.md#event) passing on the [bus](../../start/glossary.md#bus) between the parts of the co-host: chat lines, things heard, replies, moods, voice. Filter it by **All**, **Conversation**, **Vision** or **System**. It keeps the last 300 rows and shows times in your local time. It follows the newest row until you scroll up; **Jump to latest** brings you back. It is the quickest way to see what is going on.
-- **Avatar** is a simple face that follows the co-host's current emotion, with the driver's name and whether it is connected, so you can see mood changes without an avatar app.
-- **Test inputs** feeds the co-host fake input without any account. Choose **Text**, **Image** or **Audio**. For text, type a fake viewer message, choose a viewer name and platform, and switch on **Moderator** or **Subscriber** to pretend the viewer is one. For an image, pick a PNG, JPEG or WebP file; for audio, pick a clip or, where your browser allows it, **Record from microphone**. **Store in memory** is off by default: it makes the memory part ignore the input and any reply to it. Press **Send**; the line under the button shows the service's answer. Everything you send here is treated as real by the brain and may be spoken aloud. Under **Advanced: skip perception and publish straight to the bus**, **Bus only** skips the listening and seeing stage and lands straight in the brain (then **Publish as** picks chat, speech or vision); image and audio need the real pipeline.
+### The overview
+
+- **The figure.** The bust, on its own dark field in both themes. The organs are **Eyes**, **Ears**, **Mouth**, **Spine** (the [bus](../../start/glossary.md#bus) every part talks over), **Nerves** (chat and the Discord [connector](../../start/glossary.md#connector)) and the **Brain**, which has six lobes: **Thinking**, **Attention**, **Mood**, **Persona**, **Short-term memory** and **Long-term memory**. Each part is labelled and has a status dot. Click a part, or tab to it and press Enter, to open its lab; a lobe opens its own lab directly. Every [event](../../start/glossary.md#event) on the bus travels through the body as a coloured dot (a **packet**) from the part that sent it to the part it reaches, which flashes when it arrives. Hover a packet to see its whole route. Under the figure, **Slow-mo** plays packets at a quarter of their speed and **Freeze** holds them where they are; neither stops the feed. If your system asks for reduced motion, routes are drawn still instead.
+- **The status strip.** One tile per organ, then one per lobe, each with the part's status and one number: events in the last 5 minutes for Eyes, Ears, Nerves, Thinking and Attention, lines spoken for Mouth, events per second for the Spine, lobes that are ok for the Brain, the current mood for Mood, how long ago the personality was last reloaded for Persona, how many events the co-host keeps in view for Short-term memory, and how many viewers it remembers for Long-term memory (`locked` until you unlock the page). A tile opens the same lab as the figure.
+- **Activity** shows every event passing on the bus: chat lines, things heard, replies, voice. Filter it by **All**, **Conversation**, **Vision** or **System**. It keeps the last 300 rows and shows times in your local time. It follows the newest row until you scroll up; **Jump to latest** brings you back. Click a row to send its packet through the body again; a co-host line or voice row has a **Follow** button that opens the Spine lab on that line.
 - **Tool confirmations** appear as a bar under the header on every screen when the co-host asks to run a tool that changes something. The bar names the tool, shows its arguments as plain text (each value cut at 200 characters), says who asked ("your voice" or "the dashboard") and counts down the seconds left. **Allow** runs the call; **Deny** stops it. Both buttons are off while the answer is sent. On a connection that is not the loopback full surface the arguments are hidden, the bar says so, and Allow is off, because you cannot see what it would run. If the answer fails, the bar stays and says why; a call with no answer when the countdown ends does not run. Answering needs the control token, as the secret write does, so the Access dialog asks for it first when you have not given it.
-- **Wipe context** makes the co-host forget the conversation it is holding in mind, after you confirm. Viewer notes are kept.
+
+### The labs
+
+A lab opens beside the figure, which zooms to the part; the **Activity** feed under it shows only that part's events, including details the overview leaves out (the ears' running guesses, mood changes, memory recalls). **Back** goes up one level, as `Esc` does. Each lab ends with a **Wiring** list: every call the lab uses, marked **Exists today** or **Needs backend**. A control whose call needs a backend is shown switched off.
+
+- **Mouth**: **Pick a voice** (switched off until a line can carry its own voice and speed; **Pitch** is planned), **Give it a line** (type a line and press **Say on stream** or Enter; **Send to specific outputs** names which outputs get the audio: `discord`, `dryrun`, `file`, `http`, separated by commas, blank for every enabled output; while the co-host is muted, a line you send here is still spoken), **Outputs** (each running output with a live on and off switch, and the Discord gain) and **Avatar** (a simple face that follows the co-host's emotion, with the avatar driver and whether it is connected).
+- **Ears**: **Where to listen** shows the listening sources and sends a test clip, an audio file or, where your browser allows it, **Record from microphone**, with an optional source tag. **What the ears heard** shows the running guess and each finished line.
+- **Eyes**: **Show it a frame** sends a PNG, JPEG or WebP image; **What the eyes saw** shows each description and whether the screen changed, with the vision prompt and model settings.
+- **Spine**: the feed shows everything, each row with a plain sentence saying what it is. **Send a raw event to one part** publishes one event a service declares as a test input. **Follow one line** lists every event of one co-host line. It also shows whether the bus is reachable and which services are on it.
+- **Nerves**: **Connections to the outside** shows chat and the Discord connector. **Pretend to be a viewer** feeds a fake chat message (a viewer name, a platform, **Moderator** and **Subscriber**) or a clip as if spoken in the Discord channel. **Store in memory** is off by default. Everything you send is treated as real and may be answered aloud. Under **Advanced: skip perception and publish straight to the bus**, **Bus only** lands the message straight in the brain as chat, speech or vision.
+- **Brain**: what the lobes are, and one tile per lobe.
+- **Thinking**: the language-model settings, a test input, and **What the brain did**: its status, each line with why it spoke, and how long each stage took.
+- **Attention**: a test input, and the **Barge-in** settings.
+- **Mood**: the mood right now, what moved it, and the mood settings.
+- **Persona**: the personality editor, the same as Settings › Personality.
+- **Short-term memory**: the working-memory settings, and **Wipe context**, which makes the co-host forget the conversation it is holding in mind after you confirm. Viewer notes are kept.
+- **Long-term memory**: search what it knows about a viewer (it opens the Viewers screen), a recall test, and **Run consolidation pass** after the stack is stopped.
 
 ## The Services screen
 
@@ -105,7 +122,7 @@ The control room. The top card, **Stack**, shows the state of the whole system i
 
 Each asks you to confirm. While one runs, the buttons are disabled and the card shows the phase and elapsed time and, afterwards, how it ended.
 
-Below it, a table lists every service with its state, a one-sentence **Why**, when it was **Last seen** and its actions; services that are down, crash-looping or stale come first. Above the table, **How to read these states** opens [Service health](health.md) in a new tab, at the table of states. When you open Service health from the dashboard's own **Docs** link, it also shows a small Live screenle of your services. Each row that is a cohost service has a **Test** button and **Start**, **Restart** and **Stop** buttons and, for the brain parts that can be paused, **Pause** and **Resume**. **Start** and **Restart** open a dialog with a **start mode** (service default, resume keeping the backlog of events, or fresh skipping it) and an **Isolated** switch, which starts only that service with pretend backends. **Test** opens a side panel for feeding just that service one input, starting it isolated, and watching the events it reacts to. [Starting and stopping](start-stop.md) goes into detail.
+Below it, a table lists every service with its state, a one-sentence **Why**, when it was **Last seen** and its actions; services that are down, crash-looping or stale come first. Above the table, **How to read these states** opens [Service health](health.md) in a new tab, at the table of states. When you open Service health from the dashboard's own **Docs** link, it also shows a small live table of your services. Each row that is a cohost service has a **Test** button and **Start**, **Restart** and **Stop** buttons and, for the brain parts that can be paused, **Pause** and **Resume**. **Start** and **Restart** open a dialog with a **start mode** (service default, resume keeping the backlog of events, or fresh skipping it) and an **Isolated** switch, which starts only that service with pretend backends. **Test** opens a side panel for feeding just that service one input, starting it isolated, and watching the events it reacts to. [Starting and stopping](start-stop.md) goes into detail.
 
 ## The Viewers screen
 
@@ -149,10 +166,10 @@ Press `?` anywhere to see this list.
 
 | Key | What it does |
 | --- | --- |
-| `/` | Open Live and focus the **Say** field |
-| `1` to `4` | Open Live, Services, Viewers or Settings |
+| `/` | Open the Mouth lab and focus its line field |
+| `1` to `4` | Open Body, Services, Viewers or Settings |
 | `m` | Mute or unmute the co-host |
-| `Esc` | Close the open dialog |
+| `Esc` | Close the open dialog; with none open, go up one level in a lab |
 | `?` | Show the list of shortcuts |
 
 Shortcuts do nothing while you are typing in a field, with Ctrl, Alt or Meta held, or while a dialog is open (except `Esc`).
@@ -164,7 +181,7 @@ The dashboard has a lot of buttons. Only one of them says **Mute co-host**. Lear
 ## How you know it worked
 
 - The header shows the co-host status and a `Stack:` status, and the **Activity** feed scrolls.
-- Typing a line into **Say a line** and pressing **Say** makes the co-host speak it (after you turn audio on).
+- Typing a line into the Mouth lab's **Give it a line** and pressing **Say on stream** makes the co-host speak it (after you turn audio on), and its packets travel from Thinking to the Mouth.
 
 ## Config recovery
 

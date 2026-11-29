@@ -32,7 +32,7 @@ A checklist for one machine and no second PC. The [dashboard](../../guide/operat
 
 3. Press **Launch** and wait for the stack to reach `up` on the Services screen.
 
-4. Load <http://localhost:3001/?sink=1> (`dashboard.lan_port`) in a second browser tab, or add it as an OBS [Browser Source](../../start/glossary.md#browser-source) on the same PC, and press **Turn audio on** if the page says audio is off. Send a chat line from **Test inputs** on the **Live** screen and hear a reply.
+4. Load <http://localhost:3001/?sink=1> (`dashboard.lan_port`) in a second browser tab, or add it as an OBS [Browser Source](../../start/glossary.md#browser-source) on the same PC, and press **Turn audio on** if the page says audio is off. Send a chat line from **Pretend to be a viewer** in the dashboard's Nerves lab and hear a reply.
 
 5. Inject an image from the dashboard and see `eyes` answer; it runs when `vision.enabled` is on. Then inject an audio clip and see `ears` answer; it runs when a source of `ears.sources` needs it, such as `http`. A service your settings leave off shows as an `Off` row with the reason; turn on its setting and press Launch. Uploads travel over [Redis](../../start/glossary.md#redis), so nothing on the host has to be reachable from a container.
 

@@ -70,7 +70,7 @@ I do like knowing my regulars. I do not enjoy being asked to forget them. But ye
 
 - **A note:** delete it on the Viewers screen, as above.
 - **Everything about a viewer:** **Clear all notes**.
-- **The current conversation only:** the **Wipe context** button on the **Live** screen clears what the co-host is holding in mind right now. It does not delete stored memories or notes.
+- **The current conversation only:** the **Wipe context** button in the dashboard's Short-term memory lab clears what the co-host is holding in mind right now. It does not delete stored memories or notes.
 - **The reflection notes in the personality:** edit the `## Learned` block of [the personality](personality.md).
 - **Everything:** stop the stack and remove the database's volume with [Docker](../../start/glossary.md#docker). That is a deliberate, destructive step: it deletes every stored message, memory and note.
 

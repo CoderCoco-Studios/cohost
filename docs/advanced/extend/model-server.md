@@ -97,7 +97,7 @@ mise run config:set -- llm.provider openai
 
 - `mise run example:model-try` prints two lines that match the expected file.
 - The dashboard's Services screen shows `cortex` as `up`, and its `llm` dependency as `ok`. The [service health page](../../guide/operate/health.md) explains the columns.
-- A line sent with **Test inputs** on the Live screen is answered with `Hello from the stub model server.` and the emotion `happy`, as the [bus](../../start/glossary.md#bus) feed on the Live screen shows.
+- A line sent with **Pretend to be a viewer** in the dashboard's Nerves lab is answered with `Hello from the stub model server.` and the emotion `happy`, as the [bus](../../start/glossary.md#bus) feed on the Body page shows.
 - `mise run test` runs this example against cohost's own client, so the stub keeps working as the provider changes.
 
 ## If it didn't

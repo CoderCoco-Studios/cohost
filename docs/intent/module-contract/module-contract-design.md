@@ -100,7 +100,7 @@ Initial `secrets` declarations, checked against the credentials each service's c
 
 `voice.pocket.hf_token` is declared by no unit: it reaches only the `tts-pocket` engine container, which the control plane hands that one value alone (settings-store STORE-DLV-006; deployment Speech engine servers).
 
-The `dashboard` section is read by the dashboard itself, which is not a unit: it applies on the dashboard's next start. The `renderer` section (the browser renderer's model and framing) is read by the dashboard alone as well, and declared by no unit, but the dashboard applies a save of it at once and restarts nothing ([dashboard](../dashboard/dashboard-design.md) Avatar settings; the presentation table marks it `live`). The `stack` section (the GPU overlay choice, the speech engine images and the Docker executable) is declared by no unit either: the control plane reads it on the host when it builds a Compose command, so a save of it restarts nothing and applies at the next Launch ([control-plane](../control-plane/control-plane-design.md); config CFG-SCH-115 to CFG-SCH-117).
+The `dashboard` section is read by the dashboard itself, which is not a unit: it applies on the dashboard's next start. The `renderer` section (the browser renderer's model and framing) is read by the dashboard alone as well, and declared by no unit, but the dashboard applies a save of it at once and restarts nothing ([dashboard avatar](../dashboard/avatar/avatar-design.md#avatar-settings) Avatar settings; the presentation table marks it `live`). The `stack` section (the GPU overlay choice, the speech engine images and the Docker executable) is declared by no unit either: the control plane reads it on the host when it builds a Compose command, so a save of it restarts nothing and applies at the next Launch ([control-plane](../control-plane/control-plane-design.md); config CFG-SCH-115 to CFG-SCH-117).
 
 The optional engine servers (`tts-pocket`, `stt-nemotron`, `stt-kyutai`, each behind a Compose profile the control plane derives from the settings, control-plane CTRL-STACK-030) are compose-only units with no descriptor fields: the Services screen lists them and the two-way test between the Compose file and the manifest covers them, and no unit lists one in `uses`, because an engine server that does not run leaves the unit `unknown` and the `needs` annotation would then name a server nobody asked for. The dependency of `voice` and `ears` on the engine they selected is their own `deps.tts` and `deps.stt`. Launch starts each engine server the settings call for (the selected engine with its URL at the in-Compose default), and the stack card shows a first build and a first weights download as ordinary starting phases and not-ready services ([deployment](../deployment/deployment-design.md) Speech engine servers).
 
@@ -112,7 +112,7 @@ The optional engine servers (`tts-pocket`, `stt-nemotron`, `stt-kyutai`, each be
 |---|---|---|
 | `GET /config/schema` | no | `{ groups, sections: [{ path, title, group, about, page?, services, schema, secrets, keys }] }`: the ordered group names, every declared section with its plain name, group, one-sentence description and optional host screen, the services that read it, its JSON Schema generated from the zod schema, the names of its secret keys, and the presentation of each key (below) |
 | `GET /config/:section` | no | `{ section, etag, keys, unknown }` (below) |
-| `PUT /config/:section` | yes, like every mutation (dashboard DASH-CTRL-004), a change to a `sensitive` key included | Validate and write; `?dryRun=1` validates and writes nothing and is never gated |
+| `PUT /config/:section` | yes, like every mutation (dashboard DASH-SRV-CTRL-004), a change to a `sensitive` key included | Validate and write; `?dryRun=1` validates and writes nothing and is never gated |
 
 `:section` is a declared dotted path; anything else is `404`. Bodies are capped at 64 KiB like the other JSON routes.
 
@@ -129,7 +129,7 @@ Each section entry carries its `title`, `group` (one of `groups`), `about` and, 
 | `items` | For an array of objects, a map from each item property to `{ help, label?, unit? }` |
 | `widget` | A hint from a closed set: `{ type: "timezone" }`, `{ type: "voice" }`, `{ type: "sources" }`, `{ type: "textarea" }`, `{ type: "model", kind: chat \| small \| vision \| embed \| stt }`, `{ type: "options", options: [{ value, label }] }`, `{ type: "mcp-servers" }`, `{ type: "tool-list" }` |
 
-The Settings screen renders a key with the widget it names, or the generic control for its JSON Schema type when there is none ([dashboard](../dashboard/dashboard-design.md), Settings screen). The schema route serves no list of models or voices: the `model` and `voice` widgets take theirs from the dashboard's pick-list routes, `GET /options/models` and `GET /options/voices` (DASH-OPT-001 to DASH-OPT-004), and a free-text entry stays possible. An array of objects also carries `items`, the help of each item property. The table is data in `@cohost/config`, checked for completeness at build time (config CFG-PRES-007), so the answer never has a key without help.
+The Settings screen renders a key with the widget it names, or the generic control for its JSON Schema type when there is none ([dashboard settings](../dashboard/settings/settings-design.md#settings-screen), Settings screen). The schema route serves no list of models or voices: the `model` and `voice` widgets take theirs from the dashboard's pick-list routes, `GET /options/models` and `GET /options/voices` (DASH-SET-OPT-001 to DASH-SET-OPT-004), and a free-text entry stays possible. An array of objects also carries `items`, the help of each item property. The table is data in `@cohost/config`, checked for completeness at build time (config CFG-PRES-007), so the answer never has a key without help.
 
 ### Reading a section
 
@@ -167,7 +167,7 @@ The store holds each section as a sparse JSON document of the keys the owner set
 
 ### Applying
 
-After a save the Settings screen offers to restart the units in `restart` ([dashboard](../dashboard/dashboard-design.md), DASH-SET-007, DASH-SET-008). Each restart goes through the existing lifecycle route, in its default mode and not isolated, so it is guarded, audited and holds the dashboard's one action slot like any other. Before it restarts the container, the control plane rewrites every unit's projection from the store and, after it, delivers the unit's credentials (settings-store STORE-PROJ-003, STORE-DLV-003), so the restarted unit reads the saved section. A unit not running picks the change up at its next start, which writes its projection the same way.
+After a save the Settings screen offers to restart the units in `restart` ([dashboard settings](../dashboard/settings/settings-design.md#settings-screen), DASH-SET-007, DASH-SET-008). Each restart goes through the existing lifecycle route, in its default mode and not isolated, so it is guarded, audited and holds the dashboard's one action slot like any other. Before it restarts the container, the control plane rewrites every unit's projection from the store and, after it, delivers the unit's credentials (settings-store STORE-PROJ-003, STORE-DLV-003), so the restarted unit reads the saved section. A unit not running picks the change up at its next start, which writes its projection the same way.
 
 The owner may save several sections and apply once.
 
@@ -193,7 +193,7 @@ An injected `brain.say` is a test input, not an operator `say`: it is published 
 
 ## Page
 
-The Services screen, its test side sheet and the Settings screen are the dashboard's ([dashboard](../dashboard/dashboard-design.md), The UI; DASH-UI-*, DASH-SET-*); this segment states only what they must show: needs, pause and the declared inputs above, and each key's source, secret state and override.
+The Services screen, its test side sheet and the Settings screen are the dashboard's ([dashboard shell](../dashboard/shell/shell-design.md#screens), Screens; [dashboard settings](../dashboard/settings/settings-design.md#settings-screen); DASH-SHELL-*, DASH-HOST-*, DASH-SET-*); this segment states only what they must show: needs, pause and the declared inputs above, and each key's source, secret state and override.
 
 ## Decisions & Alternatives
 
@@ -252,6 +252,6 @@ The Services screen, its test side sheet and the Settings screen are the dashboa
 - [shared-runtime](../shared-runtime/shared-runtime-design.md) (`runService`, `controlFor`, `startIdle`, `createInjectHandler`).
 - [control-plane](../control-plane/control-plane-design.md) Service manifest, Runtimes and controller, HealthTracker.
 - [config](../config/config-design.md) Loading pipeline, Presentation table, Schema, Decisions (Unknown keys, Caching); [settings-store](../settings-store/settings-store-design.md) (the store's one write, the revision, projections, the credentials message, state keys); [config in one place](../../decisions/config-in-one-place.md).
-- [dashboard](../dashboard/dashboard-design.md) HTTP surface, Test-input injection and uploads, The UI, Settings screen.
+- [dashboard server](../dashboard/server/server-design.md) HTTP surface, Test-input injection and uploads; [dashboard shell](../dashboard/shell/shell-design.md) Screens; [dashboard settings](../dashboard/settings/settings-design.md) Settings screen.
 - Example: `examples/service/now-playing.ts`, `examples/service/README.md`, `packages/testing/test/example-service.test.ts`; the docs site's Add a TypeScript service page (`docs/advanced/extend/typescript-service.md`) and Ways to extend cohost import it.
 - Code: `packages/control/src/{manifest,health}.ts`; `packages/config/src/{index,schema,editor,pipeline}.ts`; `services/dashboard/src/{routes,inject,settings}.ts`, `services/dashboard/ui/`.

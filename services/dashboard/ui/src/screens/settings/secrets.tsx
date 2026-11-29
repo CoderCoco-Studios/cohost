@@ -11,7 +11,7 @@ import { useSettings } from "./store";
 
 /**
  * Secrets that only work together: the services refuse to start with exactly one of them set, and the secret routes refuse a
- * write that would leave one (DASH-SECRET-012). The screen saves them with one request. Full config paths, not section names.
+ * write that would leave one (DASH-SET-SECRET-012). The screen saves them with one request. Full config paths, not section names.
  */
 export const SECRET_PAIRS: { title: string; paths: [string, string] }[] = [
   { title: "Bedrock", paths: ["llm.bedrock.access_key_id", "llm.bedrock.secret_access_key"] },
@@ -50,7 +50,7 @@ export function SecretRow({ section, km, info }: { section: SectionModel; km: Ke
   );
 }
 
-/** Two secrets saved and cleared together, so a half-set pair cannot be made (DASH-SECRET-011, DASH-SECRET-012). */
+/** Two secrets saved and cleared together, so a half-set pair cannot be made (DASH-SET-SECRET-011, DASH-SET-SECRET-012). */
 // @spec DASH-SET-009
 export function SecretPair({ section, title, keys, models, reads }: { section: SectionModel; title: string; keys: [string, string]; models: [KeyModel, KeyModel]; reads: [KeyRead | undefined, KeyRead | undefined] }) {
   const settings = useSettings();

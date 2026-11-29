@@ -1,5 +1,5 @@
 // The renderer page's entry (`avatar.html`): wires the socket, the pure state and the load to the WebGL layer. Its one
-// draw per animation frame (DASH-AVP-031) reads the snapshot, applies the pose and framing, steps the model and renders.
+// draw per animation frame (DASH-AV-AVP-031) reads the snapshot, applies the pose and framing, steps the model and renders.
 import { canvasSize, clampStepSeconds, framingPlan } from "./framing";
 import { createReconnect } from "./reconnect";
 import { createModelRelay } from "./relay";
@@ -35,7 +35,7 @@ function refreshStatus(): void {
   }));
 }
 
-// A preview sends no model report (DASH-AVP-039).
+// A preview sends no model report (DASH-AV-AVP-039).
 const relay = createModelRelay({ preview, send });
 
 const loader = createModelLoader<LoadedModel>({
@@ -57,7 +57,7 @@ const state = createAvatarState({
   loader: { request: (t) => loader.request(t), clear: () => loader.clear() },
 });
 
-// The socket: reconnects with the schedule of DASH-AVP-033.
+// The socket: reconnects with the schedule of DASH-AV-AVP-033.
 const reconnect = createReconnect();
 function connect(): void {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -84,7 +84,7 @@ function connect(): void {
 }
 connect();
 
-// Drafts from the embedding window (preview only, DASH-AVP-036).
+// Drafts from the embedding window (preview only, DASH-AV-AVP-036).
 window.addEventListener("message", (e: MessageEvent) => {
   const draft = acceptDraft({ data: e.data, origin: e.origin, source: e.source }, {
     preview,
@@ -94,7 +94,7 @@ window.addEventListener("message", (e: MessageEvent) => {
   if (draft !== null) { state.draft(draft); refreshStatus(); }
 });
 
-// WebGL context loss (DASH-AVP-034): wait, and reload if the context has not come back.
+// WebGL context loss (DASH-AV-AVP-034): wait, and reload if the context has not come back.
 let lossTimer: number | undefined;
 canvas.addEventListener("webglcontextlost", (e) => {
   e.preventDefault();

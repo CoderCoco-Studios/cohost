@@ -26,9 +26,9 @@ export function avatarParams(d: Record<string, unknown> | undefined): AvatarPara
 /**
  * The face's SVG geometry for the parameters, drawn as a viewer sees the face (AVATAR-DIR-001 to AVATAR-DIR-005): a positive
  * `headX` moves it left, a positive `headY` down, a positive `headZ` rolls its top to the right (SVG's clockwise rotation), and
- * a positive `eyeX` moves the eyes right and a positive `eyeY` up (DASH-UI-054).
+ * a positive `eyeX` moves the eyes right and a positive `eyeY` up (DASH-SAY-UI-054).
  */
-// @spec DASH-UI-054
+// @spec DASH-SAY-UI-054
 export function faceGeometry(p: AvatarParams) {
   const open = 4 + p.mouthOpen * 22, smile = p.mouthSmile * 10;
   return {

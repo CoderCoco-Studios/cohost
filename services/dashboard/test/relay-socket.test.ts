@@ -6,10 +6,10 @@ import { WebSocket } from "ws";
 import { connect, join_, relay, eventually, externalAddress } from "./relay-rig.js";
 
 // The relay's socket layer: its own server on both listeners, the Origin/Host rules, the page and preview caps, ping and
-// terminate, the message cap and the shutdown path (DASH-AVR-001..004, 030, DASH-HTTP-010, DASH-HTTP-016).
+// terminate, the message cap and the shutdown path (DASH-AV-AVR-001..004, 030, DASH-SRV-HTTP-010, DASH-SRV-HTTP-016).
 
 
-// @spec DASH-AVR-001
+// @spec DASH-AV-AVR-001
 test("/avatar/ws upgrades on both listeners, sends only view then status, and a /ws feed client never sees an avatar message", async (t) => {
   const r = await relay(t);
   const feed = new WebSocket(`ws://127.0.0.1:${r.port}/ws`);
@@ -35,13 +35,13 @@ test("/avatar/ws upgrades on both listeners, sends only view then status, and a 
   feed.close();
 });
 
-// @spec DASH-AVR-001
+// @spec DASH-AV-AVR-001
 test("GET /avatar/ws without an upgrade is a 404 on the LAN listener", async (t) => {
   const r = await relay(t);
   assert.equal((await r.lan("GET", "/avatar/ws")).status, 404);
 });
 
-// @spec DASH-AVR-002
+// @spec DASH-AV-AVR-002
 test("an upgrade with a cross-site, null or unparsable Origin is 403 on both listeners and completes no socket", async (t) => {
   const r = await relay(t);
   for (const port of [r.port, r.lanPort]) {
@@ -59,7 +59,7 @@ test("an upgrade with a cross-site, null or unparsable Origin is 403 on both lis
   assert.equal(ok.result, "open", "an Origin equal to the Host is accepted");
 });
 
-// @spec DASH-AVR-002
+// @spec DASH-AV-AVR-002
 test("a foreign Host name is 403 on the loopback-bound full surface and on the LAN listener; an address literal is accepted on the LAN listener", async (t) => {
   const r = await relay(t);
   for (const port of [r.port, r.lanPort]) {
@@ -70,7 +70,7 @@ test("a foreign Host name is 403 on the loopback-bound full surface and on the L
   assert.equal((await r.renderer()).pages.length, 1);
 });
 
-// @spec DASH-AVR-003
+// @spec DASH-AV-AVR-003
 test("a fifth renderer page on a listener is 503 with retry-after 5 and no socket; the two listeners count apart; a close frees a place", async (t) => {
   const r = await relay(t);
   for (const port of [r.port, r.lanPort]) {
@@ -88,7 +88,7 @@ test("a fifth renderer page on a listener is 503 with retry-after 5 and no socke
   }
 });
 
-// @spec DASH-AVR-003
+// @spec DASH-AV-AVR-003
 test("a third preview on the full surface is 503; previews and pages do not take each other's places; preview=1 on the LAN listener counts as a page", async (t) => {
   const r = await relay(t);
   const pv1 = await join_(r.port, { preview: true }), pv2 = await join_(r.port, { preview: true });
@@ -108,7 +108,7 @@ test("a third preview on the full surface is 503; previews and pages do not take
   assert.equal(after.pages.length, 8);
 });
 
-// @spec DASH-AVR-004
+// @spec DASH-AV-AVR-004
 test("the relay pings every 10 s and terminates a socket that answers no ping, and keeps one that does", async (t) => {
   const r = await relay(t);
   const mute = await connect(r.port, { autoPong: false });
@@ -136,7 +136,7 @@ test("the relay pings every 10 s and terminates a socket that answers no ping, a
   assert.equal((await r.renderer()).pages.length, 1);
 });
 
-// @spec DASH-AVR-030
+// @spec DASH-AV-AVR-030
 test("a message over 4096 bytes closes the socket with 1009 on either listener; 4096 bytes is accepted", async (t) => {
   const r = await relay(t);
   for (const port of [r.port, r.lanPort]) {
@@ -150,7 +150,7 @@ test("a message over 4096 bytes closes the socket with 1009 on either listener; 
   }
 });
 
-// @spec DASH-AVR-030, DASH-AVR-015
+// @spec DASH-AV-AVR-030, DASH-AV-AVR-015
 test("the cap holds for a socket that is not on loopback", { skip: externalAddress() ? false : "no non-loopback interface" }, async (t) => {
   const addr = externalAddress()!;
   const r = await relay(t, { lanHost: "0.0.0.0" });
@@ -160,7 +160,7 @@ test("the cap holds for a socket that is not on loopback", { skip: externalAddre
   assert.equal(c.closeCode, 1009);
 });
 
-// @spec DASH-HTTP-010, DASH-HTTP-016, DASH-AVR-011
+// @spec DASH-SRV-HTTP-010, DASH-SRV-HTTP-016, DASH-AV-AVR-011
 test("shutdown closes the relay's sockets, stops the reader once and leaves no listener", async (t) => {
   const r = await relay(t);
   const c = await join_(r.port), d = await join_(r.lanPort);
@@ -175,14 +175,14 @@ test("shutdown closes the relay's sockets, stops the reader once and leaves no l
   }
 });
 
-// @spec DASH-HTTP-010
+// @spec DASH-SRV-HTTP-010
 test("with no socket open at shutdown the reader was never started and nothing is stopped twice", async (t) => {
   const r = await relay(t);
   await r.stop();
   assert.deepEqual([r.bus.starts, r.bus.stops], [0, 0]);
 });
 
-// @spec DASH-AVR-032
+// @spec DASH-AV-AVR-032
 test("a remote address that is not loopback holds at most 2 renderer pages across both listeners; a third is 503 with retry-after 5, and the owner's loopback address is not limited", { skip: externalAddress() ? false : "no non-loopback interface" }, async (t) => {
   const addr = externalAddress()!;
   const r = await relay(t, { lanHost: "0.0.0.0" });
@@ -197,7 +197,7 @@ test("a remote address that is not loopback holds at most 2 renderer pages acros
   assert.ok(a && b);
 });
 
-// @spec DASH-AVR-033
+// @spec DASH-AV-AVR-033
 test("a socket that sends more than 20 messages in one second is closed with 1008; 20 in a second is not", async (t) => {
   const r = await relay(t);
   const ok = await join_(r.port);
@@ -212,7 +212,7 @@ test("a socket that sends more than 20 messages in one second is closed with 100
   assert.equal((await r.renderer()).pages.length, 1, "the dropped socket no longer holds a place");
 });
 
-// @spec DASH-AVR-035
+// @spec DASH-AV-AVR-035
 test("a send whose data has left the socket is not stuck: the clock passing 5 s before its completion callback runs does not terminate the socket", async (t) => {
   const r = await relay(t);
   const c = await join_(r.port);

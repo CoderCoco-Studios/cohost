@@ -9,9 +9,9 @@ import { TokenPanel } from "./access/TokenPanel";
  * `state.prompt` (naming the action, and saying why when the server rejected the token the page held), checks the token
  * before storing it, then releases the request with `resolvePrompt(true)`; Cancel and Esc release it as locked. With no
  * prompt it shows the Access panel when `state.panelOpen`. It is a modal `<dialog>`: focus moves to the field and returns
- * to the opener, and the feed and the audio sink keep running (DASH-ACC-011).
+ * to the opener, and the feed and the audio sink keep running (DASH-SHELL-ACC-011).
  */
-// @spec DASH-ACC-002, DASH-ACC-008, DASH-ACC-011, DASH-UI-006
+// @spec DASH-SHELL-ACC-002, DASH-SHELL-ACC-008, DASH-SHELL-ACC-011, DASH-SHELL-UI-006
 export function AccessDialog() {
   const { state, access } = useAccess();
   const prompt = state.prompt;

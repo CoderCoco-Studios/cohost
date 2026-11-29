@@ -10,7 +10,7 @@ import { guardFullSurface, lanHandler } from "../src/host.js";
 import { StackService } from "../src/stack.js";
 
 // The tool routes of the dashboard: POST /tools/answer and the service-level `as: "tool"` text injection. Both let an
-// acting tool run; both pass the one gate as every mutation does (DASH-TOOL-002, DASH-INJ-011).
+// acting tool run; both pass the one gate as every mutation does (DASH-SET-TOOL-002, DASH-SRV-INJ-011).
 
 const TOKEN = "s3cret-control-token-for-tools-000001";
 const ids = ["chat", "tools"];
@@ -58,7 +58,7 @@ async function boot(o: Opts = {}) {
 
 const json = (r: { text: string }) => JSON.parse(r.text) as Record<string, unknown>;
 
-// @spec DASH-TOOL-001
+// @spec DASH-SET-TOOL-001
 test("POST /tools/answer with a string id and a boolean allow publishes tool.answer with exactly those two members and answers 202", async () => {
   const t = await boot();
   for (const allow of [true, false]) {
@@ -71,7 +71,7 @@ test("POST /tools/answer with a string id and a boolean allow publishes tool.ans
   assert.deepEqual(t.bus.of("tool.answer").at(-1), { id: "x", allow: true });
 });
 
-// @spec DASH-TOOL-001
+// @spec DASH-SET-TOOL-001
 test("a body that is not {id: string, allow: boolean} is 400 and publishes nothing", async () => {
   const t = await boot();
   const bad: unknown[] = [
@@ -82,14 +82,14 @@ test("a body that is not {id: string, allow: boolean} is 400 and publishes nothi
   assert.equal(t.bus.published.length, 0);
 });
 
-// @spec DASH-TOOL-001
+// @spec DASH-SET-TOOL-001
 test("a body over 64 KiB is 413 and publishes nothing", async () => {
   const t = await boot();
   assert.equal((await t.answer({ id: "a".repeat(70 * 1024), allow: true })).status, 413);
   assert.equal(t.bus.published.length, 0);
 });
 
-// @spec DASH-TOOL-001
+// @spec DASH-SET-TOOL-001
 test("the dashboard keeps no record of confirmations: an answer for an unknown, finished or repeated id is published each time and answered 202 (the tools service ignores all but the first for a pending call, TOOL-CONF-007)", async () => {
   const t = await boot();
   for (let i = 0; i < 3; i++) assert.equal((await t.answer({ id: "gone", allow: true })).status, 202);
@@ -97,7 +97,7 @@ test("the dashboard keeps no record of confirmations: an answer for an unknown, 
   assert.equal(t.bus.of("tool.answer").length, 4);
 });
 
-// @spec DASH-TOOL-002, DASH-CTRL-011
+// @spec DASH-SET-TOOL-002, DASH-SRV-CTRL-011
 test("the answer passes the one gate: no or a wrong token is 401 with www-authenticate and publishes nothing; the right one is served", async () => {
   const t = await boot();
   for (const headers of [{}, t.bearer("wrong"), { authorization: TOKEN }, { authorization: "Basic abc" }, { authorization: "Bearer " }]) {
@@ -110,14 +110,14 @@ test("the answer passes the one gate: no or a wrong token is 401 with www-authen
   assert.deepEqual(t.bus.of("tool.answer"), [{ id: "a", allow: true }]);
 });
 
-// @spec DASH-TOOL-002
+// @spec DASH-SET-TOOL-002
 test("the token is judged before the body: an invalid body without the token is 401, with it 400", async () => {
   const t = await boot();
   assert.equal((await t.answer("not json", {})).status, 401);
   assert.equal((await t.answer("not json")).status, 400);
 });
 
-// @spec DASH-TOOL-002, DASH-HOST-005
+// @spec DASH-SET-TOOL-002, DASH-HOST-005
 test("a request that carries a foreign Origin is refused 403 with the right token and publishes nothing; the page's own Origin is served", async () => {
   const t = await boot();
   for (const origin of ["http://evil.example", "https://127.0.0.1", "null", "http://127.0.0.1:1", "http://localhost.evil.example"]) {
@@ -131,7 +131,7 @@ test("a request that carries a foreign Origin is refused 403 with the right toke
   assert.deepEqual(t.bus.of("tool.answer"), [{ id: "own", allow: true }]);
 });
 
-// @spec DASH-TOOL-002
+// @spec DASH-SET-TOOL-002
 test("a foreign Host is refused 403 as on every full-surface route (DNS rebinding), and the route is not served on the LAN listener", async () => {
   const t = await boot();
   assert.equal((await t.answer({ id: "a", allow: true }, { ...t.bearer(), host: "rebind.example" })).status, 403);
@@ -140,7 +140,7 @@ test("a foreign Host is refused 403 as on every full-surface route (DNS rebindin
   assert.equal(t.bus.published.length, 0);
 });
 
-// @spec DASH-TOOL-002, DASH-CTRL-001
+// @spec DASH-SET-TOOL-002, DASH-SRV-CTRL-001
 test("the control token never appears in the response or in a log line", async () => {
   const t = await boot();
   const r = await t.answer({ id: "a", allow: true }, t.bearer("wrong-" + TOKEN));
@@ -150,7 +150,7 @@ test("the control token never appears in the response or in a log line", async (
 
 const tool = { level: "service", as: "tool", text: '{"tool":"stream_info","arguments":{}}' };
 
-// @spec DASH-INJ-001
+// @spec DASH-SRV-INJ-001
 test("as: tool is accepted only at service level: level bus with as: tool is 400, and service level takes only chat and tool", async () => {
   const t = await boot();
   assert.equal((await t.text({ level: "bus", as: "tool", text: "x" })).status, 400);
@@ -162,7 +162,7 @@ test("as: tool is accepted only at service level: level bus with as: tool is 400
   assert.equal(t.bus.published.length, 0);
 });
 
-// @spec DASH-INJ-011
+// @spec DASH-SRV-INJ-011
 test("service-level as: tool publishes inject.request {id, target: tools, kind: text, text, remember: false} with the text unmodified and answers 202 with that same id", async () => {
   const t = await boot();
   const text = '  {"tool":"timer",\n "arguments":{"minutes":1,  "note":"a   b"}}  ';
@@ -173,7 +173,7 @@ test("service-level as: tool publishes inject.request {id, target: tools, kind: 
   assert.deepEqual(t.bus.published.map((p) => p.type), ["inject.request"], "nothing else is published, chat.message least of all");
 });
 
-// @spec DASH-INJ-011
+// @spec DASH-SRV-INJ-011
 test("as: tool never remembers and never carries chat metadata: remember true, user, platform, isMod and isSub are not carried", async () => {
   const t = await boot();
   assert.equal((await t.text({ ...tool, remember: true, user: "bob", platform: "twitch", isMod: true, isSub: true })).status, 202);
@@ -182,7 +182,7 @@ test("as: tool never remembers and never carries chat metadata: remember true, u
   assert.equal("meta" in ev, false);
 });
 
-// @spec DASH-INJ-011, DASH-CTRL-001
+// @spec DASH-SRV-INJ-011, DASH-SRV-CTRL-001
 test("as: tool passes the gate as every injection does: 401 with www-authenticate without the token, the chat injection beside it too", async () => {
   const t = await boot();
   const r = await t.text(tool, {});
@@ -196,7 +196,7 @@ test("as: tool passes the gate as every injection does: 401 with www-authenticat
   assert.deepEqual(t.bus.of("inject.request").map((e) => e.target), ["chat", "tools"]);
 });
 
-// @spec DASH-INJ-011, DASH-HOST-005
+// @spec DASH-SRV-INJ-011, DASH-HOST-005
 test("as: tool with a foreign Origin is refused 403 even with the token, and is not served on the LAN listener", async () => {
   const t = await boot();
   assert.equal((await t.text(tool, { ...t.bearer(), origin: "http://evil.example" })).status, 403);
@@ -204,7 +204,7 @@ test("as: tool with a foreign Origin is refused 403 even with the token, and is 
   assert.equal(t.bus.published.length, 0);
 });
 
-// @spec DASH-INJ-011, MOD-TEST-005
+// @spec DASH-SRV-INJ-011, MOD-TEST-005
 test("as: tool is for the tools unit alone: refused 409 while tools is down, and chat being down does not matter", async () => {
   const down = await boot({ states: { tools: "down" } });
   const r = await down.text(tool);
@@ -215,7 +215,7 @@ test("as: tool is for the tools unit alone: refused 409 while tools is down, and
   assert.equal((await chatDown.text(tool)).status, 202);
 });
 
-// @spec DASH-CTRL-001, DASH-CTRL-004, DASH-CTRL-011
+// @spec DASH-SRV-CTRL-001, DASH-SRV-CTRL-004, DASH-SRV-CTRL-011
 test("every mutation needs the token: the answer, as: tool, the chat and bus injections", async () => {
   const t = await boot();
   assert.equal((await t.answer({ id: "a", allow: true }, {})).status, 401);
@@ -225,7 +225,7 @@ test("every mutation needs the token: the answer, as: tool, the chat and bus inj
   assert.equal((await t.text({ level: "service", text: "hi" })).status, 202, "with the token");
 });
 
-// @spec DASH-TOOL-001
+// @spec DASH-SET-TOOL-001
 test("the answer id is 1 to 256 characters: empty is 400, 256 is 202, 257 is 400", async () => {
   const t = await boot();
   assert.equal((await t.answer({ id: "", allow: true })).status, 400);
@@ -234,7 +234,7 @@ test("the answer id is 1 to 256 characters: empty is 400, 256 is 202, 257 is 400
   assert.deepEqual(t.bus.of("tool.answer"), [{ id: "a".repeat(256), allow: true }]);
 });
 
-// @spec DASH-INJ-012
+// @spec DASH-SRV-INJ-012
 test("as: tool ignores each chat field on its own: remember, user, platform, isMod and isSub change nothing about the published event", async () => {
   const t = await boot();
   for (const extra of [{ remember: true }, { user: "bob" }, { platform: "youtube" }, { isMod: true }, { isSub: true }]) {

@@ -9,7 +9,7 @@ const LINE = "Unlock this browser: http://127.0.0.1:3000/unlock?n=AAAA";
 const renewal = (next: () => string, stale: () => boolean = () => false): Renewal => ({ next, stale });
 const POLL = 15_000;
 
-// @spec DASH-UNL-009
+// @spec DASH-SHELL-UNL-009
 test("the rows a line needs follow the terminal's width", () => {
   assert.equal(rowsFor("x".repeat(80), 80), 1);
   assert.equal(rowsFor("x".repeat(81), 80), 2);
@@ -17,7 +17,7 @@ test("the rows a line needs follow the terminal's width", () => {
   assert.equal(rowsFor("", 80), 1);
 });
 
-// @spec DASH-UNL-009
+// @spec DASH-SHELL-UNL-009
 test("on a terminal with room the line is pinned: the scroll region is every row above it, the line is in the bottom rows and the cursor goes back into the region", () => {
   const t = fakeTerminal({ rows: 24, cols: 80 });
   const pin = new PinnedLine(t.io);
@@ -31,7 +31,7 @@ test("on a terminal with room the line is pinned: the scroll region is every row
   assert.equal(pin.pinned, true);
 });
 
-// @spec DASH-UNL-009
+// @spec DASH-SHELL-UNL-009
 test("a line wider than the terminal takes as many bottom rows as it wraps to", () => {
   const line = "y".repeat(50);
   const t = fakeTerminal({ rows: 10, cols: 20 });
@@ -41,7 +41,7 @@ test("a line wider than the terminal takes as many bottom rows as it wraps to", 
   assert.ok(w.includes(`${ESC}[8;1H`));
 });
 
-// @spec DASH-UNL-009
+// @spec DASH-SHELL-UNL-009
 test("pinning needs the line's rows plus 3: one row fewer writes the line once and pins nothing", () => {
   const line = "y".repeat(50); // 3 rows at width 20
   const enough = fakeTerminal({ rows: 6, cols: 20 });
@@ -57,7 +57,7 @@ test("pinning needs the line's rows plus 3: one row fewer writes the line once a
   assert.equal(short.resizeListeners(), 0);
 });
 
-// @spec DASH-UNL-009, DASH-UNL-001
+// @spec DASH-SHELL-UNL-009, DASH-SHELL-UNL-001
 test("when standard output is not a terminal the line is written once, plain, and nothing is pinned, renewed or hooked", () => {
   const t = fakeTerminal({ tty: false });
   const pin = new PinnedLine(t.io);
@@ -73,7 +73,7 @@ test("when standard output is not a terminal the line is written once, plain, an
   assert.equal(renewed, 0);
 });
 
-// @spec DASH-UNL-010
+// @spec DASH-SHELL-UNL-010
 test("a resize sets the scroll region and writes the line again for the new size; too few rows resets the region until a resize leaves enough", () => {
   const t = fakeTerminal({ rows: 24, cols: 80 });
   const pin = new PinnedLine(t.io);
@@ -101,7 +101,7 @@ test("a resize sets the scroll region and writes the line again for the new size
   assert.ok(w.includes(LINE));
 });
 
-// @spec DASH-UNL-010
+// @spec DASH-SHELL-UNL-010
 test("a resize with room erases exactly the rows the old line took at the old width, one by one, and nothing below", () => {
   const line = "y".repeat(50); // 3 rows at width 20
   const t = fakeTerminal({ rows: 10, cols: 20 });
@@ -115,7 +115,7 @@ test("a resize with room erases exactly the rows the old line took at the old wi
   assert.ok(!erase.includes(`${ESC}[J`) && !erase.includes(`${ESC}[11;1H`));
 });
 
-// @spec DASH-UNL-011
+// @spec DASH-SHELL-UNL-011
 test("the line is checked on a short poll and renewed in the pinned rows when its link is due, and only then", () => {
   const t = fakeTerminal({ rows: 24, cols: 80 });
   const pin = new PinnedLine(t.io, { pollMs: POLL });
@@ -140,7 +140,7 @@ test("the line is checked on a short poll and renewed in the pinned rows when it
   assert.ok(t.take().includes("n=FRESH2"), "a resize repaints the current link");
 });
 
-// @spec DASH-UNL-011
+// @spec DASH-SHELL-UNL-011
 test("check() renews at once when the link is due, as when the pinned nonce was dropped by the cap", () => {
   const t = fakeTerminal({ rows: 24, cols: 80 });
   const pin = new PinnedLine(t.io, { pollMs: POLL });
@@ -154,7 +154,7 @@ test("check() renews at once when the link is due, as when the pinned nonce was 
   assert.ok(t.take().includes("fresh line"));
 });
 
-// @spec DASH-UNL-010, DASH-UNL-011
+// @spec DASH-SHELL-UNL-010, DASH-SHELL-UNL-011
 test("while the line is held unpinned for lack of rows its link is still renewed, and the fresh one is pinned when room returns", () => {
   const t = fakeTerminal({ rows: 24, cols: 80 });
   const pin = new PinnedLine(t.io, { pollMs: POLL });
@@ -171,7 +171,7 @@ test("while the line is held unpinned for lack of rows its link is still renewed
   assert.ok(w.includes("fresh line") && !w.includes(LINE));
 });
 
-// @spec DASH-UNL-012
+// @spec DASH-SHELL-UNL-012
 test("release clears the pinned rows, resets the scroll region and stops renewing; later resizes write nothing", () => {
   const t = fakeTerminal({ rows: 24, cols: 80 });
   const pin = new PinnedLine(t.io);
@@ -195,7 +195,7 @@ test("release clears the pinned rows, resets the scroll region and stops renewin
   assert.equal(t.proc.listenerCount("SIGINT"), 0);
 });
 
-// @spec DASH-UNL-012
+// @spec DASH-SHELL-UNL-012
 test("showing a new line while one is pinned replaces it", () => {
   const t = fakeTerminal({ rows: 24, cols: 80 });
   const pin = new PinnedLine(t.io);
@@ -210,7 +210,7 @@ test("showing a new line while one is pinned replaces it", () => {
   assert.ok(w.includes("second") && !w.includes(LINE));
 });
 
-// @spec DASH-UNL-013
+// @spec DASH-SHELL-UNL-013
 test("on exit the scroll region is reset and the pinned rows cleared", () => {
   const t = fakeTerminal({ rows: 24, cols: 80 });
   const pin = new PinnedLine(t.io);
@@ -223,7 +223,7 @@ test("on exit the scroll region is reset and the pinned rows cleared", () => {
   assert.equal(pin.pinned, false);
 });
 
-// @spec DASH-UNL-013
+// @spec DASH-SHELL-UNL-013
 test("on SIGINT or SIGTERM the terminal is reset; with no other handler the signal is raised again so the process ends as it would have", () => {
   for (const sig of ["SIGINT", "SIGTERM"] as const) {
     const t = fakeTerminal({ rows: 24, cols: 80 });
@@ -237,7 +237,7 @@ test("on SIGINT or SIGTERM the terminal is reset; with no other handler the sign
   }
 });
 
-// @spec DASH-UNL-013
+// @spec DASH-SHELL-UNL-013
 test("when the process has its own SIGINT handler (the service shutdown), the terminal is reset and that handler alone decides the exit", () => {
   const t = fakeTerminal({ rows: 24, cols: 80 });
   let shutdowns = 0;

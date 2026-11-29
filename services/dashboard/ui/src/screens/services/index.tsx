@@ -20,7 +20,7 @@ type Loaded =
 
 /**
  * Reads `GET /services/control` and `GET /services/manifest` together; either failing is the error state, whose Retry
- * repeats both (DASH-UI-031).
+ * repeats both (DASH-SHELL-UI-031).
  */
 function useControlAndManifest(): [Loaded, () => void] {
   const api = useApi();
@@ -44,10 +44,10 @@ function useControlAndManifest(): [Loaded, () => void] {
  * The Services screen: the always-visible stack card, then the service list as a real table (one row per service, keyed
  * by name, needing-attention rows first) with the lifecycle, pause and Test actions of the manifest's units, then the
  * Infrastructure group of the containers that send no heartbeat (and the engine servers the settings turn off), and the
- * per-unit test side sheet. An optional service the stack derives off and that has no container reads Off (DASH-UI-071). Loading, empty, error
+ * per-unit test side sheet. An optional service the stack derives off and that has no container reads Off (DASH-HOST-UI-071). Loading, empty, error
  * and stale (socket closed) states follow the design.
  */
-// @spec DASH-UI-007, DASH-UI-059, DASH-UI-021, DASH-UI-025, DASH-UI-030, DASH-UI-031, DASH-UI-032, DASH-UI-001, DASH-UI-065, DASH-UI-071
+// @spec DASH-SHELL-UI-007, DASH-HOST-UI-059, DASH-SHELL-UI-021, DASH-SHELL-UI-025, DASH-SHELL-UI-030, DASH-SHELL-UI-031, DASH-SHELL-UI-032, DASH-SHELL-UI-001, DASH-HOST-UI-065, DASH-HOST-UI-071
 export function Screen(_props: ScreenProps) {
   const [load, reload] = useControlAndManifest();
   const services = useFeed((f) => f.services);

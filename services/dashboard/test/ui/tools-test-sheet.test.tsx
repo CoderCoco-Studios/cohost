@@ -6,7 +6,7 @@ import type { ControlInfo, UnitDescriptor } from "../../ui/src/state/types";
 
 // The Test sheet of the `tools` unit is a text injection naming a tool and its arguments. Its text goes out as
 // `as: "tool"`, never as a chat message: a `tools` row that sent plain `text` would feed chat. The tool route is always
-// gated like every mutation (DASH-INJ-011). Contract for the form: a textbox named for the tool (/tool/i) and one for its arguments
+// gated like every mutation (DASH-SRV-INJ-011). Contract for the form: a textbox named for the tool (/tool/i) and one for its arguments
 // (/argument/i), and the button `Send text`.
 
 const toolsUnit: UnitDescriptor = { id: "tools", config: [], uses: [], requires: [], pause: false, infra: false, defaultMode: "fresh", test: { inputs: ["text"], observe: ["tool.result", "inject.result"] } };
@@ -30,7 +30,7 @@ async function fill(sheet: HTMLElement, toolName: string, args: string) {
   return user;
 }
 
-// @spec MOD-MAN-010, MOD-TEST-005, DASH-INJ-011
+// @spec MOD-MAN-010, MOD-TEST-005, DASH-SRV-INJ-011
 test("a tools Test sheet sends service-level text as: tool, never as a chat message, with the text being the JSON {tool, arguments} of one call", async () => {
   const { app, sheet } = await open(ON);
   app.rt.access.setToken("control", "tok", "tab");
@@ -47,7 +47,7 @@ test("a tools Test sheet sends service-level text as: tool, never as a chat mess
   assert.equal(app.fetch.callsTo("POST /inject/event").length, 0);
 });
 
-// @spec MOD-MAN-010, DASH-INJ-011, DASH-UI-006
+// @spec MOD-MAN-010, DASH-SRV-INJ-011, DASH-SHELL-UI-006
 test("the tool call goes out without a token when none is held: when it succeeds no Access dialog opens; a 401 asks for one, and Cancel sends nothing more", async () => {
   const { app, sheet } = await open(ON);
   app.fetch.on("POST /inject/text", { status: 202, json: { id: "req-2" } });

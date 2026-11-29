@@ -27,7 +27,7 @@ test("a secret key shows Set or Not set with a masked field and no value, and it
   assert.ok(screen.getByText("0 edits in this section"));
 });
 
-// @spec DASH-SET-009, DASH-SECRET-001
+// @spec DASH-SET-009, DASH-SET-SECRET-001
 test("saving a secret sends PUT /secrets/<path> with the control token, never shows the value afterwards, leaves the edit count alone and feeds the restart banner", async () => {
   const b = await open("demo", { routes: { "PUT /secrets/demo.api_key": { json: { ok: true, set: true, restart: ["voice"] } } } });
   const user = userEvent.setup();
@@ -45,7 +45,7 @@ test("saving a secret sends PUT /secrets/<path> with the control token, never sh
   assert.match(text(screen.getByRole("region", { name: "Restart needed" })), /voice/);
 });
 
-// @spec DASH-SET-009, DASH-SECRET-003, DASH-UI-006
+// @spec DASH-SET-009, DASH-SET-SECRET-003, DASH-SHELL-UI-006
 test("a secret write with no token held is sent without one (an unlocked browser's cookie counts) and opens no Access dialog when it succeeds", async () => {
   const b = await open("demo", { routes: { "PUT /secrets/demo.api_key": { json: { ok: true, set: true, restart: [] } } } });
   const user = userEvent.setup();
@@ -58,7 +58,7 @@ test("a secret write with no token held is sent without one (an unlocked browser
   assert.equal(sent[0]!.headers.authorization, undefined);
 });
 
-// @spec DASH-SET-009, DASH-SECRET-003, DASH-UI-006
+// @spec DASH-SET-009, DASH-SET-SECRET-003, DASH-SHELL-UI-006
 test("a secret write answered 401 asks for the control token through the Access dialog, and writes nothing more on Cancel", async () => {
   const b = await open("demo", { routes: { "PUT /secrets/demo.api_key": { status: 401, json: { ok: false, detail: "unauthorized" } } } });
   const user = userEvent.setup();
@@ -74,7 +74,7 @@ test("a secret write answered 401 asks for the control token through the Access 
   assert.equal((within(row("api_key")).getByLabelText("Api key") as HTMLInputElement).value, "abc", "what was typed stays so the operator can retry");
 });
 
-// @spec DASH-SET-009, DASH-SECRET-002
+// @spec DASH-SET-009, DASH-SET-SECRET-002
 test("clearing a secret confirms first, then sends null and reads as Not set", async () => {
   const b = await open("demo", { routes: { "PUT /secrets/demo.api_key": { json: { ok: true, set: false, restart: [] } } } });
   const user = userEvent.setup();
@@ -86,7 +86,7 @@ test("clearing a secret confirms first, then sends null and reads as Not set", a
   assert.ok(within(row("api_key")).getByText("Not set"));
 });
 
-// @spec DASH-SET-009, DASH-UI-015
+// @spec DASH-SET-009, DASH-SHELL-UI-015
 test("a failed secret write is shown beside the field with its status and detail, and the typed text is kept", async () => {
   const b = await open("demo", { routes: { "PUT /secrets/demo.api_key": { status: 500, json: { ok: false, detail: "cannot write secrets.yaml" } } } });
   const user = userEvent.setup();
@@ -98,7 +98,7 @@ test("a failed secret write is shown beside the field with its status and detail
   assert.equal(document.body.innerHTML.includes("abc") && !(within(row("api_key")).getByLabelText("Api key") as HTMLInputElement).value, false);
 });
 
-// @spec DASH-SET-009, DASH-SET-030, DASH-SECRET-011, DASH-SECRET-012
+// @spec DASH-SET-009, DASH-SET-030, DASH-SET-SECRET-011, DASH-SET-SECRET-012
 test("the two Bedrock keys are saved together with PUT /secrets so a half-set pair cannot be made, and a 400 shows on both fields", async () => {
   const b = await open("llm", { routes: { "PUT /secrets": { status: 400, json: { ok: false, detail: "llm.bedrock.access_key_id and llm.bedrock.secret_access_key must be set together", paths: ["llm.bedrock.access_key_id", "llm.bedrock.secret_access_key"] } } } });
   const user = userEvent.setup();
@@ -123,7 +123,7 @@ test("the two Bedrock keys are saved together with PUT /secrets so a half-set pa
   assert.equal(key.getAttribute("aria-invalid"), "true");
 });
 
-// @spec DASH-SET-009, DASH-SECRET-011
+// @spec DASH-SET-009, DASH-SET-SECRET-011
 test("a successful Bedrock pair save clears both fields, shows both as Set and leaves no value in the DOM; Clear both sends two nulls", async () => {
   const b = await open("llm", { routes: { "PUT /secrets": (c: { body?: string }) => ({ json: { ok: true, set: Object.fromEntries(Object.entries(JSON.parse(c.body!).values).map(([k, v]) => [k, v !== null])), restart: ["salience"] } }) } });
   const user = userEvent.setup();
@@ -143,7 +143,7 @@ test("a successful Bedrock pair save clears both fields, shows both as Set and l
   assert.ok(within(row("bedrock.access_key_id")).getByText("Not set"));
 });
 
-// @spec DASH-SET-009, DASH-SECRET-012
+// @spec DASH-SET-009, DASH-SET-SECRET-012
 test("rotating one Bedrock key while the other is set is a single-key write", async () => {
   const demo = (await import("./settings-fixture")).accountRead;
   const read = { ...demo, keys: { ...demo.keys, "bedrock.access_key_id": { editable: false, secret: true, set: true }, "bedrock.secret_access_key": { editable: false, secret: true, set: true } } };

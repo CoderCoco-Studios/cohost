@@ -11,24 +11,24 @@ import type { DashboardFlags } from "./args.js";
 export interface ControlSetup {
   /** Pass to createDashboardHandler: the one lock and the service controller. */
   control: DashboardDeps["control"];
-  /** The full-surface listener's address (DASH-CTRL-003). */
+  /** The full-surface listener's address (DASH-SRV-CTRL-003). */
   bind: string;
 }
 
-/** The start flags the control setup reads (DASH-CTRL-012): the full-surface address and advanced control. */
+/** The start flags the control setup reads (DASH-SRV-CTRL-012): the full-surface address and advanced control. */
 export type ControlFlags = Partial<Pick<DashboardFlags, "host" | "advanced">>;
 
 /**
  * The full-surface address (`--host`, else loopback) and the control configuration (`--advanced`), shared by normal mode and
  * config recovery mode. No environment variable and no setting is read, and no control token: the gate checks a bearer against
- * the settings store's verifier (DASH-CTRL-011).
+ * the settings store's verifier (DASH-SRV-CTRL-011).
  */
-// @spec DASH-CTRL-003, DASH-CTRL-008
+// @spec DASH-SRV-CTRL-003, DASH-SRV-CTRL-008
 export function fullSurfaceBind(flags: ControlFlags): { bind: string; cfg: ControlConfig } {
   return { bind: flags.host ?? LOOPBACK_BIND, cfg: loadControlConfig({ advanced: flags.advanced === true }) };
 }
 
-// @spec DASH-CTRL-001, DASH-CTRL-003, DASH-CTRL-008, CTRL-STACK-001
+// @spec DASH-SRV-CTRL-001, DASH-SRV-CTRL-003, DASH-SRV-CTRL-008, CTRL-STACK-001
 /**
  * Builds the controller from the start flags, on every run: no flag switches the stack and lifecycle routes off. `gate` is the
  * one lock over the settings store. `runtime` can be injected for tests.
@@ -49,7 +49,7 @@ export function setupControl(
     groups: bus,
     by: "dashboard",
     advanced: cfg.advanced,
-    // @spec DASH-SVC-004
+    // @spec DASH-SRV-SVC-004
     audit: async (rec: LifecycleRecord) => {
       try { await bus.publish("service.lifecycle", rec); } catch (err) { log.warn({ err, rec }, "could not publish service.lifecycle"); }
     },

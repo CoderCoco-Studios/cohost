@@ -7,9 +7,9 @@ import { useAction, useApi } from "../../../state/hooks";
 /**
  * The Short-term memory lab's Wipe context section, a danger button. The button opens a confirmation dialog that says what is lost; only its
  * confirm button sends `POST /control {cmd: "forget_context"}`. A failure is shown inside the dialog, which stays open
- * (DASH-UI-028, DASH-UI-015).
+ * (DASH-BODY-UI-028, DASH-SHELL-UI-015).
  */
-// @spec DASH-UI-028, DASH-UI-015, DASH-LAB-120
+// @spec DASH-BODY-UI-028, DASH-SHELL-UI-015, DASH-BODY-LAB-120
 export function WipeContext() {
   const api = useApi();
   const action = useAction();

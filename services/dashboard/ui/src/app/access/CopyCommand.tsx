@@ -3,9 +3,9 @@ import { Button } from "../../components/Button";
 
 /**
  * A command in a `<code>` element with a Copy button. Copy writes to the clipboard; when the clipboard API is missing or
- * refuses, it selects the command's text so the operator can copy it by hand (DASH-ACC-003).
+ * refuses, it selects the command's text so the operator can copy it by hand (DASH-SHELL-ACC-003).
  */
-// @spec DASH-ACC-003
+// @spec DASH-SHELL-ACC-003
 export function CopyCommand({ text }: { text: string }) {
   const ref = useRef<HTMLElement>(null);
   const [note, setNote] = useState("");

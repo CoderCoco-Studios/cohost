@@ -1,6 +1,6 @@
 {
   // The UI source and its tests. Not a `tsc -b` project (it emits nothing): the root `typecheck` runs
-  // `tsc -p services/dashboard/ui --noEmit` after `tsc -b` (DASH-BUILD-008).
+  // `tsc -p services/dashboard/ui --noEmit` after `tsc -b` (DASH-SRV-BUILD-008).
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
     "target": "ES2024",

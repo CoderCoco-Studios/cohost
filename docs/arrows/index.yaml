@@ -1,5 +1,5 @@
 schema_version: 2
-last_updated: 2026-11-28
+last_updated: 2026-11-29
 
 # Taxonomy is navigational only and lists the top-level nodes of the design tree.
 #
@@ -64,7 +64,7 @@ arrows:
     sampled: 2026-11-11
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: [chat, eyes, ears, mouth, salience, affect, memory, cortex, voice, avatar, dashboard, module-contract, connections]
+    blocks: [chat, eyes, ears, mouth, salience, affect, memory, cortex, voice, avatar, dashboard/server, module-contract, connections]
     blockedBy: [config, event-bus]
     detail: shared-runtime.md
     next: "114 specs: 114 [x], 0 [ ], 0 [D]. #384: a program that is no unit (the example service) reads no projection and gets a configuration with no section (SHARED-BOOT-012). #393 built: the heartbeat interval is a fixed 5000 ms that no environment variable sets (SHARED-LIFE-007; `runService` takes a test-only `heartbeatIntervalMs`). #372: runService waits for a unit's credentials message before loading its projection (SHARED-BOOT-009 to -011); a caller that supplies its own loader (the tests, the dashboard) waits for none, and no unit's entry passes one (a test fails otherwise)."
@@ -77,7 +77,7 @@ arrows:
     audited: 2026-11-14
     audited_sha: cb06bf3
     blocks: []
-    blockedBy: [config, event-bus, control-plane, dashboard, shared-runtime]
+    blockedBy: [config, event-bus, control-plane, dashboard/server, dashboard/shell, dashboard/settings, shared-runtime]
     detail: module-contract.md
     next: "65 specs: 63 [x], 2 [ ], 0 [D]. #393 built: MOD-CFG-001, `GET /config/schema` serves the host-only `stack` section. #372 built: the settings routes over the store (MOD-CFG-003 to -017), the seed check (MOD-MAN-011), the per-unit boot tests against a projection of the declared sections (MOD-MAN-018). Open: MOD-TEST-007 and -008, the live-stack tools run, which needs Docker (owner hands-on check)."
     drift: null
@@ -89,7 +89,7 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: [event-bus, model-backends, region-hooks, working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory, cortex, voice, avatar, dashboard]
+    blocks: [event-bus, model-backends, region-hooks, working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory, cortex, voice, avatar, dashboard/server, dashboard/host, dashboard/settings, dashboard/avatar]
     blockedBy: []
     detail: config.md
     next: "274 specs: 272 [x], 2 [ ], 0 [D]. #393 step 1 built: the fixed data directory with a test-only override (CFG-DIR-006/007), no dotenv loading (CFG-ENV-004 to -007, -010, CFG-ISO-008, CFG-LOG-002), the `stack` section (CFG-SCH-115 to -117, CFG-PRES-007, -022, CFG-USR-023). #393 step 3 built: no cohost source reads CONTROL_ADVANCED, DASHBOARD_HOST or COHOST_DOCKER_BIN, and the CFG-ENV-012 test tolerates no pending read (CFG-ENV-008, -009, -012). #393 step 4 built: the internal wiring is presented as no setting in the examples, tasks and owner pages (CFG-ENV-013), and no `.env.example` ships (CFG-USR-012 retired). #372 built: the projection loader with delivered credentials (CFG-LOAD, CFG-SEC), the placeholder refusal of every store write (CFG-ENV-011), the settings editor over the stored tree; the YAML and secrets-file readers are gone and their lines retired. Open: CFG-SCH-054 and CFG-RCV-001's store-write clause."
@@ -101,7 +101,7 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: [working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory, cortex, voice, avatar, dashboard, shared-runtime, connections, module-contract]
+    blocks: [working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory, cortex, voice, avatar, dashboard/server, dashboard/viewers, dashboard/body, dashboard/say, dashboard/avatar, shared-runtime, connections, module-contract]
     blockedBy: [config]
     detail: event-bus.md
     next: "218 specs: 213 [x], 0 [ ], 5 [D]. #392: tests take the ports they hand code under test from reservePort (BUS-TEST-013 to -015). BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 build through the mise tasks (#344). (The early-reply events BUS-EVT-052 to 060, the 37-payload catalogue and the timing stamps of BUS-EVT-024 are built, #221)."
@@ -245,7 +245,7 @@ arrows:
     sampled: 2026-11-23
     audited: null
     audited_sha: null
-    blocks: [cortex]
+    blocks: [cortex, dashboard/settings]
     blockedBy: [config, event-bus, shared-runtime, memory, control-plane]
     detail: tools.md
     next: "141 specs: 141 [x], 0 [ ], 0 [D]. TOOL-SVC-012 (tools logs with no file, #349) is built. TOOL-SVC-010 (secrets list, #318) and TOOL-SVC-011 (an unreachable server is down, #319) are built. The MCP client (TOOL-MCP-001..028) is done under #206 but unverified against a real server. The built-in tools (TOOL-CLOCK, TOOL-STRM, TOOL-MEM, TOOL-TIMER; #207) are built and tested with fakes; no live Twitch, YouTube or memory run yet."
@@ -290,13 +290,110 @@ arrows:
   dashboard:
     status: MAPPED
     parent: null
+    children: [dashboard/server, dashboard/host, dashboard/shell, dashboard/settings, dashboard/viewers, dashboard/body, dashboard/say, dashboard/avatar]
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
     blocks: []
-    blockedBy: [config, event-bus, control-plane, tools]
-    detail: dashboard.md
-    next: "520 specs: 509 [x], 11 [ ], 0 [D]. #393 step 3 built: the `--host`/`--advanced`/`--open` start flags parsed by the dashboard and `dashboard:unlock --host` (DASH-CTRL-002, -003, -007, -008, -012, DASH-UNL-007), the stack snapshot's `derived` field with Off rows, the `removing` phase and the `stack` page line (DASH-STACK-018, DASH-FEED-008, DASH-UI-020, -071, DASH-SET-035), the Access dialog and HTTP routes page (DASH-ACC-010, DASH-DOCS-016). Build log terminal built: stack-log snapshots and deltas, the headless terminal, the plain-text log and GET /stack/log, the xterm.js Build log with Copy, Download .log and Text view, terminal theme tokens (DASH-FEED-013 to -018, DASH-STACK-011 to -014, -017, -019 to -024, DASH-UI-057, -072 to -077, DASH-THEME-001, -007 to -009). The unlock line is pinned in the terminal and opened with --open (DASH-UNL-009 to -015). #388 built: the launch progress dialog over every operator screen (not dismissible while the action runs, reopened from \"Last launch: details\"), finished rows read complete, the action result follows the outcome, and Infrastructure rows in the Services table with the one-shot models read as completed. #386 built: build rows, the kept output, the inline failure, stale containers, and one Docker restart count per row in a fixed-width Services table. #372 built: the dashboard over the settings store (the gate on the store's verifier and session key, the settings, personality and secret routes, recovery for four causes, the recovery-key banner, the outbox and backup at start, re-delivery to waiting units). Open: the renderer page specs that need a browser or GPU (DASH-AVP-006 to -008, -016 to -019, -025, -031, -034, -037)."
+    blockedBy: []
+    detail: ../intent/dashboard/dashboard-design.md
+    next: "Sub-HLD over eight leaves; owns no specs. The leaves hold 658 specs: 620 [x], 13 [ ], 25 [D]; each leaf's entry names what is open."
+    drift: null
+
+  dashboard/server:
+    status: MAPPED
+    parent: dashboard
+    sampled: 2026-10-31
+    audited: 2026-11-14
+    audited_sha: cb06bf3
+    blocks: [module-contract]
+    blockedBy: [config, event-bus, control-plane, settings-store, shared-runtime]
+    detail: dashboard/server.md
+    next: "89 specs: 89 [x], 0 [ ], 0 [D]. Open: none."
+    drift: null
+
+  dashboard/host:
+    status: MAPPED
+    parent: dashboard
+    sampled: 2026-10-31
+    audited: 2026-11-14
+    audited_sha: cb06bf3
+    blocks: []
+    blockedBy: [config, control-plane, settings-store]
+    detail: dashboard/host.md
+    next: "102 specs: 102 [x], 0 [ ], 0 [D]. Open: none."
+    drift: null
+
+  dashboard/shell:
+    status: MAPPED
+    parent: dashboard
+    sampled: 2026-10-31
+    audited: 2026-11-14
+    audited_sha: cb06bf3
+    blocks: [module-contract]
+    blockedBy: [control-plane, settings-store]
+    detail: dashboard/shell.md
+    next: "70 specs: 70 [x], 0 [ ], 0 [D]. Open: none; the visual checks are the design's Manual verification."
+    drift: null
+
+  dashboard/settings:
+    status: MAPPED
+    parent: dashboard
+    sampled: 2026-10-31
+    audited: 2026-11-14
+    audited_sha: cb06bf3
+    blocks: [module-contract]
+    blockedBy: [config, tools, settings-store]
+    detail: dashboard/settings.md
+    next: "83 specs: 83 [x], 0 [ ], 0 [D]. Open: none."
+    drift: null
+
+  dashboard/viewers:
+    status: MAPPED
+    parent: dashboard
+    sampled: 2026-10-31
+    audited: 2026-11-14
+    audited_sha: cb06bf3
+    blocks: []
+    blockedBy: [event-bus]
+    detail: dashboard/viewers.md
+    next: "23 specs: 23 [x], 0 [ ], 0 [D]. Open: none."
+    drift: null
+
+  dashboard/body:
+    status: MAPPED
+    parent: dashboard
+    sampled: 2026-10-31
+    audited: 2026-11-14
+    audited_sha: cb06bf3
+    blocks: []
+    blockedBy: [event-bus]
+    detail: dashboard/body.md
+    next: "117 specs: 107 [x], 2 [ ], 8 [D]. Open: the figure's Holo Classic look and parallax (DASH-BODY-011, -044, checked by eye); deferred lab capabilities that wait on event-bus and cortex (Preview, per-line voice and speed), the Attention lab's focus match and the Services test sheet's Spine link."
+    drift: null
+
+  dashboard/say:
+    status: MAPPED
+    parent: dashboard
+    sampled: 2026-10-31
+    audited: 2026-11-14
+    audited_sha: cb06bf3
+    blocks: []
+    blockedBy: [event-bus]
+    detail: dashboard/say.md
+    next: "50 specs: 33 [x], 0 [ ], 17 [D]. Open: the say timeline, Preview and the per-line voice and speed (DASH-SAY-010 to -023 among them, DASH-SAY-SINK-008), deferred until event-bus and cortex carry the line id and the preview flag."
+    drift: null
+
+  dashboard/avatar:
+    status: MAPPED
+    parent: dashboard
+    sampled: 2026-10-31
+    audited: 2026-11-14
+    audited_sha: cb06bf3
+    blocks: []
+    blockedBy: [config, event-bus]
+    detail: dashboard/avatar.md
+    next: "124 specs: 113 [x], 11 [ ], 0 [D]. Open: the renderer page specs that need a browser or GPU (DASH-AV-AVP-006 to -008, -016 to -019, -025, -031, -034, -037)."
     drift: null
 
   control-plane:
@@ -305,7 +402,7 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: [dashboard]
+    blocks: [dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, event-bus]
     detail: control-plane.md
     next: "157 specs: 155 [x], 0 [ ], 2 [D]. #402 built: a pulled image is a launch progress row with its bytes (CTRL-STACK-054, CTRL-STACK-024, -039), and the launch end-to-end test removes the projects of killed earlier runs (CTRL-STACK-015). #403 built: every Compose command addresses the project `cohost` from any checkout or worktree (CTRL-STACK-053). #393 step 2 built: optional services derived from the settings and the one Compose argv builder with start and observe scopes, GPU overlay, images and docker executable from `stack` (CTRL-STACK-025 to -037: no ambient COMPOSE_* and a leftover .env refused), `cohostctl compose` and `--advanced` (CTRL-CLI-020, -021); the dashboard's own `--advanced` and `--host` flags are the dashboard step. Build log terminal built: --progress json decoded into build events, BuildProgress over BuildKit step records, the BuildTerminal renderer (CTRL-STACK-020, -022 to -024, -038 to -052, and the `--progress json` of CTRL-STACK-002). #386 built: build output streamed (CTRL-STACK-021). #372 built: projection and delivery around every start (with re-delivery to a container Docker restarted, and no start when the containers cannot be listed), cohostctl deliver, the unit runner, the config gate over checkStore, the listener key from the store, bearerOk over the store's verifier, the healthcheck reporting a waiting unit unhealthy. CTRL-LAT-009, -010 deferred. The status stays MAPPED until an audit pass re-verifies the specs against the code (the last one ran at cb06bf3)."
@@ -341,7 +438,7 @@ arrows:
     sampled: 2026-11-26
     audited: null
     audited_sha: null
-    blocks: [control-plane, dashboard, deployment, module-contract, shared-runtime, memory, chat, avatar]
+    blocks: [control-plane, dashboard/server, dashboard/host, dashboard/shell, dashboard/settings, deployment, module-contract, shared-runtime, memory, chat, avatar]
     blockedBy: [config]
     detail: settings-store.md
     next: "69 specs: 68 [x], 1 [ ], 0 [D]. #393 step 1 built: the fixed key path with a test-only override (STORE-KEY-001), the token refused in the process environment only (STORE-TOK-005), the stack read `Store.stackRead()` (STORE-SET-008). #372 steps 1 to 3 built: the package and its config:* tasks, the projections and the delivery, the unit runner, the boot order, the state files, the outbox, and the dashboard's cut-over. Step 4 built: the docs site describes the store. #382: the store-opening tasks are raw (STORE-KEY-002) and the test environment has no default key path (STORE-KEY-001). Open: STORE-DB-007 (no migration until schema version 2)."

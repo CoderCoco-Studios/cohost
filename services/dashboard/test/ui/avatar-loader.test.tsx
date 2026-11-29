@@ -1,4 +1,4 @@
-// The avatar page's model handling without a GPU (DASH-BUILD-011): etag comparison, the loader URL filter, the model
+// The avatar page's model handling without a GPU (DASH-AV-BUILD-011): etag comparison, the loader URL filter, the model
 // URL and the load state machine (versions, cancellation, failure, timeout, reports). Failing-first step of issue #218:
 // the modules under test do not exist yet. The state machine is generic in the model it builds, so a fake stands in
 // for the glTF loader and the 3D library.
@@ -11,7 +11,7 @@ import { FakeClock } from "./helpers/fakes";
 
 const flush = async (): Promise<void> => { for (let i = 0; i < 6; i++) await new Promise<void>((r) => setImmediate(r)); };
 
-// @spec DASH-AVP-026
+// @spec DASH-AV-AVP-026
 test("the etag is compared without its W/ prefix and its quotes", () => {
   assert.equal(etagVersion('W/"abc123"'), "abc123");
   assert.equal(etagVersion('"abc123"'), "abc123");
@@ -23,14 +23,14 @@ test("the etag is compared without its W/ prefix and its quotes", () => {
   assert.equal(etagMatches('W/""', ""), false, "an empty etag never matches an empty version");
 });
 
-// @spec DASH-AVP-026
+// @spec DASH-AV-AVP-026
 test("only the prefix and the outer quotes are removed: a quote or W/ inside the value stays", () => {
   assert.equal(etagVersion('W/"a"b"'), 'a"b');
   assert.equal(etagVersion('W/"W/x"'), "W/x");
   assert.equal(etagMatches('W/"abc"', "ABC"), false, "the comparison is case-sensitive");
 });
 
-// @spec DASH-AVP-008
+// @spec DASH-AV-AVP-008
 test("the loader URL filter allows data: and blob: URLs and refuses every other", () => {
   assert.equal(isLoaderUrlAllowed("data:image/png;base64,AAAA"), true);
   assert.equal(isLoaderUrlAllowed("blob:http://localhost:3000/3c3b"), true);
@@ -40,7 +40,7 @@ test("the loader URL filter allows data: and blob: URLs and refuses every other"
   }
 });
 
-// @spec DASH-AVP-008
+// @spec DASH-AV-AVP-008
 test("the loader URL filter cannot be fooled by leading whitespace, control characters or a scheme split by them", () => {
   for (const u of [" http://evil.example/x", "\thttp://evil.example/x", "\nhttps://evil.example/x", "ht\ttp://evil.example/x", "\u0000http://evil.example/x", " data:text/html,<script>", "java\nscript:alert(1)"]) {
     assert.equal(isLoaderUrlAllowed(u), false, JSON.stringify(u));
@@ -48,13 +48,13 @@ test("the loader URL filter cannot be fooled by leading whitespace, control char
   assert.equal(isLoaderUrlAllowed("data:,x"), true);
 });
 
-// @spec DASH-AVP-004
+// @spec DASH-AV-AVP-004
 test("the model URL is GET /avatar/model for the applied model and /avatar/models/<encoded name> for a preview draft", () => {
   assert.equal(modelUrl({ kind: "applied" }), "/avatar/model");
   assert.equal(modelUrl({ kind: "draft", name: "Aiko v2.vrm" }), "/avatar/models/Aiko%20v2.vrm");
 });
 
-// @spec DASH-AVP-004, DASH-AVP-036
+// @spec DASH-AV-AVP-004, DASH-AV-AVP-036
 test("a draft name can never change the path: dots, slashes, query and fragment characters stay inside one segment", () => {
   for (const name of ["..", ".", "a/b", "../model", "a?b=1", "a#b", "a%2fb", "a\\b", "%2e%2e", "a\u0000b", "é😀"]) {
     const u = new URL(modelUrl({ kind: "draft", name }), "http://localhost:3000");
@@ -110,7 +110,7 @@ function rig() {
 const target = (version: string) => ({ url: "/avatar/model", version });
 const states = (r: ReturnType<typeof rig>) => r.reports.map((x) => `${x.version}:${x.state}`);
 
-// @spec DASH-AVP-023
+// @spec DASH-AV-AVP-023
 test("a new model version is fetched, built and swapped in when ready; loading then ready are reported with the version", async () => {
   const r = rig();
   r.loader.request(target("v1"));
@@ -125,7 +125,7 @@ test("a new model version is fetched, built and swapped in when ready; loading t
   assert.deepEqual(states(r), ["v1:loading", "v1:ready"]);
 });
 
-// @spec DASH-AVP-023
+// @spec DASH-AV-AVP-023
 test("the old model keeps drawing until the new one is ready, then is disposed once", async () => {
   const r = rig();
   r.loader.request(target("v1")); r.fetches[0]!.respond(r.ok("v1")); await flush();
@@ -139,7 +139,7 @@ test("the old model keeps drawing until the new one is ready, then is disposed o
   assert.equal(r.built[1]!.disposed, 0);
 });
 
-// @spec DASH-AVP-024
+// @spec DASH-AV-AVP-024
 test("a request for the version already held or being loaded aborts and fetches nothing", async () => {
   const r = rig();
   r.loader.request(target("v1"));
@@ -152,7 +152,7 @@ test("a request for the version already held or being loaded aborts and fetches 
   assert.equal(r.loader.current(), r.built[0]);
 });
 
-// @spec DASH-AVP-024
+// @spec DASH-AV-AVP-024
 test("a newer version aborts the fetch in flight; only the newest request finishes, a late older answer cannot win", async () => {
   const r = rig();
   r.loader.request(target("v1"));
@@ -167,7 +167,7 @@ test("a newer version aborts the fetch in flight; only the newest request finish
   assert.ok(!states(r).includes("v1:failed"), "a superseded load is not a failure");
 });
 
-// @spec DASH-AVP-024
+// @spec DASH-AV-AVP-024
 test("a model half built when a newer request arrives is disposed and never swapped in", async () => {
   const r = rig();
   r.hold(true);
@@ -181,7 +181,7 @@ test("a model half built when a newer request arrives is disposed and never swap
   assert.equal(r.built.filter((b) => b === r.loader.current()).length, 1);
 });
 
-// @spec DASH-AVP-024, DASH-AVP-036
+// @spec DASH-AV-AVP-024, DASH-AV-AVP-036
 test("three requests in a row finish only the last (the preview picking rows quickly)", async () => {
   const r = rig();
   r.loader.request({ url: "/avatar/models/a.vrm", version: "draft:a.vrm" });
@@ -192,7 +192,7 @@ test("three requests in a row finish only the last (the preview picking rows qui
   assert.equal(r.loader.heldVersion(), "draft:c.vrm");
 });
 
-// @spec DASH-AVP-029
+// @spec DASH-AV-AVP-029
 test("a failed load keeps drawing the previous model and reports failed with the reason", async () => {
   const r = rig();
   r.loader.request(target("v1")); r.fetches[0]!.respond(r.ok("v1")); await flush();
@@ -207,7 +207,7 @@ test("a failed load keeps drawing the previous model and reports failed with the
   assert.match(last.detail, /KHR_draco/);
 });
 
-// @spec DASH-AVP-029
+// @spec DASH-AV-AVP-029
 test("a failed first load leaves no model and reports failed; an HTTP error and a network error fail the same way", async () => {
   const r = rig();
   r.loader.request(target("v1"));
@@ -222,7 +222,7 @@ test("a failed first load leaves no model and reports failed; an HTTP error and 
   assert.equal(r.loader.loadingVersion(), null);
 });
 
-// @spec DASH-AVP-029
+// @spec DASH-AV-AVP-029
 test("a failed version is tried again when the same version is requested later (a failure is not held as success)", async () => {
   const r = rig();
   r.failBuildWith("bad");
@@ -232,7 +232,7 @@ test("a failed version is tried again when the same version is requested later (
   assert.equal(r.fetches.length, 2);
 });
 
-// @spec DASH-AVP-023
+// @spec DASH-AV-AVP-023
 test("the failure detail is at most 200 characters and never splits a surrogate pair", async () => {
   const r = rig();
   r.failBuildWith("😀".repeat(300));
@@ -245,7 +245,7 @@ test("the failure detail is at most 200 characters and never splits a surrogate 
   assert.equal(r.reports.at(-1)!.detail.length, 200);
 });
 
-// @spec DASH-AVP-026
+// @spec DASH-AV-AVP-026
 test("a response whose etag differs from the view's version is fetched once more bypassing the cache, and that answer is used", async () => {
   const r = rig();
   r.loader.request(target("new"));
@@ -260,7 +260,7 @@ test("a response whose etag differs from the view's version is fetched once more
   assert.equal(r.loader.heldVersion(), "new");
 });
 
-// @spec DASH-AVP-026
+// @spec DASH-AV-AVP-026
 test("when the refetch still differs, the page uses what it returned and fetches no third time", async () => {
   const r = rig();
   r.loader.request(target("new"));
@@ -271,7 +271,7 @@ test("when the refetch still differs, the page uses what it returned and fetches
   assert.equal(r.reports.at(-1)!.state, "ready");
 });
 
-// @spec DASH-AVP-026
+// @spec DASH-AV-AVP-026
 test("a matching weak etag fetches once, and a response with no etag counts as different", async () => {
   const r = rig();
   r.loader.request(target("v1")); r.fetches[0]!.respond(r.ok("v1")); await flush();
@@ -293,7 +293,7 @@ function streaming(version: string): { response: Response; push(s: string): void
   };
 }
 
-// @spec DASH-AVP-027
+// @spec DASH-AV-AVP-027
 test("a fetch that delivers no byte for 30 s is aborted and reported failed", async () => {
   const r = rig();
   assert.equal(IDLE_TIMEOUT_MS, 30_000);
@@ -309,7 +309,7 @@ test("a fetch that delivers no byte for 30 s is aborted and reported failed", as
   assert.equal(r.loader.current(), null);
 });
 
-// @spec DASH-AVP-027
+// @spec DASH-AV-AVP-027
 test("a stall before the response headers counts too, and each byte restarts the 30 s", async () => {
   const stalled = rig();
   stalled.loader.request(target("v1"));
@@ -332,7 +332,7 @@ test("a stall before the response headers counts too, and each byte restarts the
   assert.equal(r.clock.pending, 0, "no idle timer outlives the load");
 });
 
-// @spec DASH-AVP-027, DASH-AVP-029
+// @spec DASH-AV-AVP-027, DASH-AV-AVP-029
 test("a stalled load that fails keeps the previous model", async () => {
   const r = rig();
   r.loader.request(target("v1")); r.fetches[0]!.respond(r.ok("v1")); await flush();
@@ -342,7 +342,7 @@ test("a stalled load that fails keeps the previous model", async () => {
   assert.equal(r.built[0]!.disposed, 0);
 });
 
-// @spec DASH-AVP-028
+// @spec DASH-AV-AVP-028
 test("clear() (a null model) disposes what is held, aborts a load in flight and draws no model", async () => {
   const r = rig();
   r.loader.request(target("v1")); r.fetches[0]!.respond(r.ok("v1")); await flush();
@@ -359,7 +359,7 @@ test("clear() (a null model) disposes what is held, aborts a load in flight and 
   assert.equal(r.fetches.length, 3, "the same version after a clear is fetched again");
 });
 
-// @spec DASH-AVP-025
+// @spec DASH-AV-AVP-025
 test("every model built is disposed exactly once however it ends: replaced, cleared or superseded", async () => {
   const r = rig();
   r.loader.request(target("v1")); r.fetches[0]!.respond(r.ok("v1")); await flush();
@@ -371,7 +371,7 @@ test("every model built is disposed exactly once however it ends: replaced, clea
   assert.deepEqual(r.built.map((b) => b.disposed), [1, 1, 1], "a second clear disposes nothing again");
 });
 
-// @spec DASH-AVP-023
+// @spec DASH-AV-AVP-023
 test("reports carry only the version, a state and a detail of at most 200 characters", async () => {
   const r = rig();
   r.loader.request(target("v1")); r.fetches[0]!.respond(r.ok("v1")); await flush();
@@ -382,7 +382,7 @@ test("reports carry only the version, a state and a detail of at most 200 charac
   }
 });
 
-// @spec DASH-AVP-024, DASH-AVP-025
+// @spec DASH-AV-AVP-024, DASH-AV-AVP-025
 test("a half-built model that finishes after a newer request is disposed and never swapped in", async () => {
   const r = rig();
   r.hold(true);
@@ -398,7 +398,7 @@ test("a half-built model that finishes after a newer request is disposed and nev
   assert.equal(r.built[1]!.disposed, 0);
 });
 
-// @spec DASH-AVP-027
+// @spec DASH-AV-AVP-027
 test("the idle timer covers the transfer only: a build slower than 30 s after the last byte does not fail the load", async () => {
   const r = rig();
   r.hold(true);

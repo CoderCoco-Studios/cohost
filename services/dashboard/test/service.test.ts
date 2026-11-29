@@ -69,7 +69,7 @@ async function rig(env: NodeJS.ProcessEnv, ports?: { port?: number; lan_port?: n
 
 const states = (bus: DashBus) => bus.health.filter((h) => h.service === "dashboard").map((h) => h.state);
 
-// @spec DASH-HTTP-016, DASH-HEALTH-001
+// @spec DASH-SRV-HTTP-016, DASH-SRV-HEALTH-001
 test("the dashboard runs on runService: it is `starting` first, `ready` once both listeners listen, and shutdown stops the bus", async (t) => {
   const r = await rig({});
   t.after(() => r.stop());
@@ -82,7 +82,7 @@ test("the dashboard runs on runService: it is `starting` first, `ready` once bot
   assert.equal(r.bus.stopped, 1);
 });
 
-// @spec DASH-CTRL-011, STORE-TOK-003
+// @spec DASH-SRV-CTRL-011, STORE-TOK-003
 test("the gate checks a bearer against the store's verifier: the right token passes, a wrong one is 401 with nothing published", async (t) => {
   const r = await rig({});
   t.after(() => r.stop());
@@ -97,7 +97,7 @@ test("the gate checks a bearer against the store's verifier: the right token pas
   assert.equal(r.bus.of("control").length, 1);
 });
 
-// @spec DASH-CTRL-011, STORE-TOK-003
+// @spec DASH-SRV-CTRL-011, STORE-TOK-003
 test("while too many token checks wait the gate answers 429 with retry-after: 1, and no request it refused acts", async (t) => {
   const r = await rig({});
   t.after(() => r.stop());
@@ -114,7 +114,7 @@ test("while too many token checks wait the gate answers 429 with retry-after: 1,
   assert.equal(r.bus.of("control").length, 0);
 });
 
-// @spec DASH-UNL-005, DASH-UNL-001, STORE-TOK-004
+// @spec DASH-SHELL-UNL-005, DASH-SHELL-UNL-001, STORE-TOK-004
 test("the printed link makes a session under the store's session key; setting a new token (mise run config:token) ends every session", async (t) => {
   const r = await rig({});
   t.after(() => r.stop());
@@ -146,7 +146,7 @@ test("after the heartbeat seed the dashboard re-delivers credentials to the unit
   await waitFor(() => r.rec.lines.some((l) => l.msg === "delivered credentials to cortex"), "the delivery's log line");
 });
 
-// @spec DASH-HTTP-016, DASH-HOST-003
+// @spec DASH-SRV-HTTP-016, DASH-HOST-003
 test("a listener that cannot bind exits 1 and the dashboard is never ready", async (t) => {
   const first = await rig({});
   t.after(() => first.stop());
@@ -160,7 +160,7 @@ test("a listener that cannot bind exits 1 and the dashboard is never ready", asy
   assert.ok(second.rec.lines.some((l) => l.level === "fatal"));
 });
 
-// @spec DASH-HTTP-009, DASH-HOST-001
+// @spec DASH-SRV-HTTP-009, DASH-HOST-001
 test("the listeners bind dashboard.port and dashboard.lan_port of the config; PORT, DASHBOARD_PORT and DASHBOARD_LAN_PORT are not read", async (t) => {
   const r = await rig({ PORT: "1", DASHBOARD_PORT: "2", DASHBOARD_LAN_PORT: "3" });
   t.after(() => r.stop());

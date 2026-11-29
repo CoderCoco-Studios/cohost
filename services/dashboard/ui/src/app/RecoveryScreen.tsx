@@ -8,10 +8,10 @@ import type { Api, ApiResult } from "../state/api";
 import { useApi } from "../state/hooks";
 import { AccessDialog } from "./AccessDialog";
 
-/** Why the settings store cannot be used (dashboard DASH-RCV-004). */
+/** Why the settings store cannot be used (dashboard DASH-HOST-RCV-004). */
 export type RecoveryCause = "damaged-store" | "newer-store" | "missing-key" | "invalid-settings";
 
-/** One problem as `GET /recovery` serves it (DASH-RCV-004). */
+/** One problem as `GET /recovery` serves it (DASH-HOST-RCV-004). */
 export interface RecoveryProblem {
   path: string;
   message: string;
@@ -31,7 +31,7 @@ export interface RecoveryState {
   etag?: string;
   problems: RecoveryProblem[];
   backups: RecoveryBackup[];
-  /** False when the token verifier cannot be read: the fix is a host command (DASH-RCV-028). */
+  /** False when the token verifier cannot be read: the fix is a host command (DASH-HOST-RCV-028). */
   gated: boolean;
 }
 
@@ -50,20 +50,20 @@ const defaultProbe = async (url: string): Promise<void> => { await fetch(url, { 
 
 /** Polls that fail before the screen names the address it is waiting for. */
 export const WAIT_NOTICE_AFTER = 10;
-/** What the owner types before the stored credentials are discarded (DASH-RCV-027). */
+/** What the owner types before the stored credentials are discarded (DASH-HOST-RCV-027). */
 export const DISCARD_CONFIRMATION = "delete credentials";
 
 /**
  * Asks `GET /recovery` before anything else loads: the recovery state when the dashboard is in config recovery mode, else null
  * (normal mode, or no answer, which leaves the normal shell to report the connection).
  */
-// @spec DASH-RCV-013
+// @spec DASH-HOST-RCV-013
 export async function recoveryState(api: Pick<Api, "get">): Promise<RecoveryState | null> {
   const r = await api.get<RecoveryState | { active: false }>("/recovery");
   return r.ok && r.data.active ? r.data : null;
 }
 
-/** The sentence that names the cause (DASH-RCV-013). */
+/** The sentence that names the cause (DASH-HOST-RCV-013). */
 const CAUSE: Record<RecoveryCause, string> = {
   "damaged-store": "the settings store is damaged",
   "newer-store": "the settings store was made by a newer build of cohost",
@@ -71,7 +71,7 @@ const CAUSE: Record<RecoveryCause, string> = {
   "invalid-settings": "the stored settings do not pass this build's checks",
 };
 
-/** The host commands that fix a store whose token verifier cannot be read (DASH-RCV-028). */
+/** The host commands that fix a store whose token verifier cannot be read (DASH-HOST-RCV-028). */
 const HOST_COMMANDS = ["mise run config:restore -- <backup>", "mise run config:import -- <export file>", "mise run config:key -- --restore"];
 
 /** What a refused write says, from its `issues` when it has them. */
@@ -88,7 +88,7 @@ function failure(r: Extract<ApiResult<unknown>, { ok: false }>): string {
  * discard of the credentials (missing key), or the host commands when the token cannot be checked; once the store can be used,
  * a wait for the normal dashboard and a reload.
  */
-// @spec DASH-RCV-013, DASH-RCV-015, DASH-RCV-021, DASH-RCV-028
+// @spec DASH-HOST-RCV-013, DASH-HOST-RCV-015, DASH-HOST-RCV-021, DASH-HOST-RCV-028
 export function RecoveryScreen({ initial, reload = defaultReload, navigate = defaultNavigate, probe = defaultProbe, here = location, pollMs = 1000 }: {
   initial: RecoveryState;
   reload?: () => void;

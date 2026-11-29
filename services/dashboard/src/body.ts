@@ -10,7 +10,7 @@ export class BodyTooLarge extends Error {}
  * Collects a request body up to `max` bytes. Past the cap the rest is drained and discarded, `tooLarge` is true and
  * `data` is empty; a declared `content-length` over the cap is judged before any byte is kept.
  */
-// @spec DASH-HTTP-015
+// @spec DASH-SRV-HTTP-015
 export function readBody(req: http.IncomingMessage, max: number): Promise<{ data: Buffer; tooLarge: boolean }> {
   return new Promise((resolve, reject) => {
     const declared = Number(req.headers["content-length"]);
@@ -29,7 +29,7 @@ export function readBody(req: http.IncomingMessage, max: number): Promise<{ data
 }
 
 /** The request body as UTF-8 text, up to 64 KiB; past the cap `BodyTooLarge` is thrown. */
-// @spec DASH-HTTP-015
+// @spec DASH-SRV-HTTP-015
 export async function readText(req: http.IncomingMessage): Promise<string> {
   const { data, tooLarge } = await readBody(req, BODY_LIMIT);
   if (tooLarge) throw new BodyTooLarge();

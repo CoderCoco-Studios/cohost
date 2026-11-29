@@ -54,7 +54,7 @@ const idle = (svc: StackService) => new Promise<void>((resolve) => {
   const off = svc.onChange((s) => { if (s.action === null) { off(); resolve(); } });
 });
 
-// @spec DASH-STACK-001
+// @spec DASH-HOST-STACK-001
 test("before any probe the snapshot says Docker is unavailable and nothing has run", () => {
   const { svc } = service();
   const s = svc.snapshot();
@@ -64,7 +64,7 @@ test("before any probe the snapshot says Docker is unavailable and nothing has r
   assert.deepEqual([s.bus, s.action, s.last, s.services], ["connected", null, null, []]);
 });
 
-// @spec DASH-STACK-001
+// @spec DASH-HOST-STACK-001
 test("after a probe the snapshot carries the derived state, container status and health (no exit codes), sorted by service", async () => {
   const { svc, f } = service({ bus: "unreachable" });
   f.setStatus({ docker: { ok: true }, services: [{ service: "voice", status: "exited", exitCode: 1 }, { service: "cortex", status: "running", health: "healthy" }] });
@@ -75,7 +75,7 @@ test("after a probe the snapshot carries the derived state, container status and
   assert.deepEqual(s.services, [{ service: "cortex", status: "running", health: "healthy" }, { service: "voice", status: "exited" }], "no exit code on a long-running container");
 });
 
-// @spec DASH-STACK-001
+// @spec DASH-HOST-STACK-001
 test("a one-shot container carries oneShot, and its exit code once it has exited", async () => {
   const { svc, f } = service();
   f.setStatus({ docker: { ok: true }, services: [{ service: "models", status: "exited", exitCode: 0 }, { service: "reembed", status: "exited", exitCode: 3 }, { service: "consolidate", status: "running" }, { service: "cortex", status: "running" }] });
@@ -88,7 +88,7 @@ test("a one-shot container carries oneShot, and its exit code once it has exited
   ]);
 });
 
-// @spec DASH-FEED-008
+// @spec DASH-SRV-FEED-008
 test("onChange fires when a one-shot's exit code changes", async () => {
   const { svc, f } = service();
   const seen: StackSnapshot[] = [];
@@ -99,7 +99,7 @@ test("onChange fires when a one-shot's exit code changes", async () => {
   assert.equal(seen[1]!.services[0]!.exitCode, 1);
 });
 
-// @spec DASH-STACK-007
+// @spec DASH-HOST-STACK-007
 test("the probe runs at startup and every 5000 ms, and never two at once", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { svc, f } = service();
@@ -120,7 +120,7 @@ test("the probe runs at startup and every 5000 ms, and never two at once", async
   assert.equal(f.calls.filter((c) => c === "status").length, 2);
 });
 
-// @spec DASH-STACK-007
+// @spec DASH-HOST-STACK-007
 test("a phase change of a running action triggers a probe; the launch readiness wait suppresses the timer probe and its statuses are used instead", async () => {
   const { svc, f } = service();
   await svc.probe();
@@ -143,7 +143,7 @@ test("a phase change of a running action triggers a probe; the launch readiness 
   assert.deepEqual(f.calls, ["status"]);
 });
 
-// @spec DASH-STACK-007
+// @spec DASH-HOST-STACK-007
 test("status calls made through the exclusive hook never overlap", async () => {
   const { svc } = service();
   let active = 0, max = 0;
@@ -152,7 +152,7 @@ test("status calls made through the exclusive hook never overlap", async () => {
   assert.equal(max, 1);
 });
 
-// @spec DASH-STACK-003
+// @spec DASH-HOST-STACK-003
 test("a stack request while another action runs is refused 409 busy: <kind>", async () => {
   const { svc, f } = service();
   f.setStatus(up()); await svc.probe();
@@ -162,7 +162,7 @@ test("a stack request while another action runs is refused 409 busy: <kind>", as
   assert.equal(f.calls.filter((c) => c === "launch").length, 1);
 });
 
-// @spec DASH-STACK-003
+// @spec DASH-HOST-STACK-003
 test("a lifecycle request holds the same slot: stack requests see busy, and a second lifecycle request is refused", async () => {
   const { svc, f } = service();
   f.setStatus(up()); await svc.probe();
@@ -176,7 +176,7 @@ test("a lifecycle request holds the same slot: stack requests see busy, and a se
   assert.equal(svc.tryAcquire("service-start"), undefined); // a stack action holds it now
 });
 
-// @spec DASH-STACK-004
+// @spec DASH-HOST-STACK-004
 test("no probe yet, or Docker unavailable: 503 with the probe's detail and nothing runs", async () => {
   const { svc, f } = service();
   const first = svc.request("launch", restarter);
@@ -187,7 +187,7 @@ test("no probe yet, or Docker unavailable: 503 with the probe's detail and nothi
   assert.deepEqual(f.calls.filter((c) => c !== "status"), []);
 });
 
-// @spec DASH-STACK-005
+// @spec DASH-HOST-STACK-005
 test("restart while the stack is down and consolidate while memory runs are 409; the reasons are named", async () => {
   const { svc, f } = service();
   f.setStatus(none); await svc.probe();
@@ -203,7 +203,7 @@ test("restart while the stack is down and consolidate while memory runs are 409;
   assert.deepEqual(f.calls.filter((c) => c !== "status"), ["consolidate"]);
 });
 
-// @spec DASH-STACK-002, DASH-STACK-006
+// @spec DASH-HOST-STACK-002, DASH-HOST-STACK-006
 test("an accepted action runs in the background with its kind as the action; restart-all gets the service controller", async () => {
   const { svc, f } = service({ now: () => 5 });
   f.setStatus(up()); await svc.probe();
@@ -220,7 +220,7 @@ test("an accepted action runs in the background with its kind as the action; res
   assert.equal(svc.snapshot().action, null);
 });
 
-// @spec DASH-STACK-006
+// @spec DASH-HOST-STACK-006
 test("a finished action frees the slot, sets last with only the not-ready services, logs at info when ok and warn otherwise", async () => {
   const { svc, f, rec } = service({ now: () => 99 });
   f.setStatus(up()); await svc.probe();
@@ -239,7 +239,7 @@ test("a finished action frees the slot, sets last with only the not-ready servic
   assert.ok(rec.lines.some((l) => l.level === "info" && /stop/.test(String(l.msg))));
 });
 
-// @spec DASH-STACK-006
+// @spec DASH-HOST-STACK-006
 test("a controller that throws becomes a failed result, not a crash", async () => {
   const { svc, f, rec } = service();
   f.setStatus(up()); await svc.probe();
@@ -251,7 +251,7 @@ test("a controller that throws becomes a failed result, not a crash", async () =
   assert.ok(rec.lines.some((l) => l.level === "warn"));
 });
 
-// @spec DASH-FEED-008
+// @spec DASH-SRV-FEED-008
 test("onChange fires when the state, a container, the action, last or the bus changes, and not for identical probes or a reordered container list", async () => {
   const { svc, f, bus } = service();
   const seen: StackSnapshot[] = [];
@@ -278,7 +278,7 @@ test("onChange fires when the state, a container, the action, last or the bus ch
 // ---------- the routes
 
 const TOKEN = "s3cret-control-token-for-stack-000001";
-/** The start flags of a run: none switches the stack routes off (DASH-CTRL-001); the gate is the test's. */
+/** The start flags of a run: none switches the stack routes off (DASH-SRV-CTRL-001); the gate is the test's. */
 const ON: ControlFlags = {};
 
 class CtlBus extends FakeBus { async resetGroup() {} }
@@ -312,7 +312,7 @@ async function boot(flags: ControlFlags, statusAtBoot: StackStatus | null = up()
   return { svc, f, send, lifecycle, rec, holdLifecycle: () => { let open!: () => void; lifeGate = new Promise<void>((r) => { open = r; }); return open; } };
 }
 
-// @spec DASH-STACK-001, DASH-CTRL-005
+// @spec DASH-HOST-STACK-001, DASH-SRV-CTRL-005
 test("GET /stack answers the snapshot without a token", async () => {
   const t = await boot(ON);
   const r = await t.send("/stack", { method: "GET" });
@@ -321,7 +321,7 @@ test("GET /stack answers the snapshot without a token", async () => {
   assert.deepEqual(await r.json(), t.svc.snapshot());
 });
 
-// @spec DASH-STACK-002, DASH-CTRL-001
+// @spec DASH-HOST-STACK-002, DASH-SRV-CTRL-001
 test("every POST /stack/* is served on every run, whatever the flags, behind the gate", async () => {
   for (const flags of [ON, { advanced: true }]) {
     const t = await boot(flags);
@@ -330,7 +330,7 @@ test("every POST /stack/* is served on every run, whatever the flags, behind the
   }
 });
 
-// @spec DASH-STACK-002, DASH-CTRL-004
+// @spec DASH-HOST-STACK-002, DASH-SRV-CTRL-004
 test("a stack POST needs the bearer token: 401 with www-authenticate, nothing runs; a query-string token does not count", async () => {
   const t = await boot(ON);
   for (const token of [undefined, "wrong"]) {
@@ -343,7 +343,7 @@ test("a stack POST needs the bearer token: 401 with www-authenticate, nothing ru
   assert.deepEqual(t.f.calls.filter((c) => c !== "status"), []);
 });
 
-// @spec DASH-STACK-002
+// @spec DASH-HOST-STACK-002
 test("an authorized stack POST answers 202 {ok, action} at once, ignores any body, and the action keeps running", async () => {
   const t = await boot(ON);
   const r = await t.send("/stack/launch", { token: TOKEN, body: JSON.stringify({ argv: ["rm", "-rf", "/"], kind: "stop" }) });
@@ -359,7 +359,7 @@ test("an authorized stack POST answers 202 {ok, action} at once, ignores any bod
   }
 });
 
-// @spec DASH-STACK-003
+// @spec DASH-HOST-STACK-003
 test("a second stack POST is 409 busy: launch; a lifecycle POST is 409 too, and a lifecycle POST blocks a stack POST", async () => {
   const t = await boot(ON);
   await t.send("/stack/launch", { token: TOKEN });
@@ -383,7 +383,7 @@ test("a second stack POST is 409 busy: launch; a lifecycle POST is 409 too, and 
   assert.equal((await t.send("/stack/stop", { token: TOKEN })).status, 202); // the lifecycle request released the slot
 });
 
-// @spec DASH-STACK-004, DASH-STACK-005
+// @spec DASH-HOST-STACK-004, DASH-HOST-STACK-005
 test("503 when Docker is unavailable (or never probed), 409 for a failed precondition", async () => {
   const noProbe = await boot(ON, null);
   const a = await noProbe.send("/stack/launch", { token: TOKEN });
@@ -399,7 +399,7 @@ test("503 when Docker is unavailable (or never probed), 409 for a failed precond
   assert.equal(((await c.json()) as { ok: boolean }).ok, false);
 });
 
-// @spec DASH-STACK-002
+// @spec DASH-HOST-STACK-002
 test("refusals are checked in order: 401 before 409 busy before 503 before 409 precondition", async () => {
   const t = await boot(ON, noDocker);
   assert.equal((await t.send("/stack/restart")).status, 401); // no token beats docker unavailable
@@ -409,7 +409,7 @@ test("refusals are checked in order: 401 before 409 busy before 503 before 409 p
   assert.equal((await busy.send("/stack/stop", { token: TOKEN })).status, 409); // busy beats docker unavailable
 });
 
-// @spec DASH-STACK-002
+// @spec DASH-HOST-STACK-002
 test("unknown stack routes and GET on a stack action are 404", async () => {
   const t = await boot(ON);
   assert.equal((await t.send("/stack/explode", { token: TOKEN })).status, 404);

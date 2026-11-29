@@ -10,7 +10,7 @@ import type { FeedEvent } from "../../ui/src/state/types";
 let n = 0;
 const chat = (over: Partial<FeedEvent> = {}): FeedEvent => ({ id: `e-${++n}`, type: "chat.message", ts: n, source: "chat", data: { user: "ada", text: "hi" }, ...over });
 
-// @spec DASH-FLOW-016
+// @spec DASH-BODY-FLOW-016
 test("at most 40 packets exist; a packet beyond that removes the oldest", () => {
   assert.equal(PACKET_CAP, 40);
   const q = createPacketQueue();
@@ -21,7 +21,7 @@ test("at most 40 packets exist; a packet beyond that removes the oldest", () => 
   assert.deepEqual(ids, events.slice(5).map((e) => e.id), "the five oldest went first; the rest keep arrival order");
 });
 
-// @spec DASH-FLOW-016, DASH-FLOW-014
+// @spec DASH-BODY-FLOW-016, DASH-BODY-FLOW-014
 test("under Freeze the cap counts the waiting packets with the ones in flight, and still removes the oldest", () => {
   const q = createPacketQueue();
   const flying = Array.from({ length: 30 }, () => chat());
@@ -36,7 +36,7 @@ test("under Freeze the cap counts the waiting packets with the ones in flight, a
   assert.equal(all.filter((p) => p.state === "flying").length, 25);
 });
 
-// @spec DASH-FLOW-016, DASH-FLOW-013
+// @spec DASH-BODY-FLOW-016, DASH-BODY-FLOW-013
 test("under Slow-mo the cap is the same", () => {
   const q = createPacketQueue();
   q.setSlowmo(true);
@@ -44,7 +44,7 @@ test("under Slow-mo the cap is the same", () => {
   assert.equal(q.packets().length, 40);
 });
 
-// @spec DASH-FLOW-014
+// @spec DASH-BODY-FLOW-014
 test("Freeze holds packets in flight where they are and keeps new events waiting; release starts them in arrival order", () => {
   const started: string[] = [];
   const q = createPacketQueue({ onStart: (p: Packet) => started.push(p.eventId) });
@@ -61,7 +61,7 @@ test("Freeze holds packets in flight where they are and keeps new events waiting
   assert.ok(q.packets().every((p) => p.state === "flying"));
 });
 
-// @spec DASH-FLOW-014
+// @spec DASH-BODY-FLOW-014
 test("a finished packet leaves the queue", () => {
   const q = createPacketQueue();
   const a = chat(), b = chat();
@@ -71,7 +71,7 @@ test("a finished packet leaves the queue", () => {
   assert.deepEqual(q.packets().map((p) => p.eventId), [b.id]);
 });
 
-// @spec DASH-FLOW-013
+// @spec DASH-BODY-FLOW-013
 test("Slow-mo plays packets at a quarter of their speed while pressed", () => {
   assert.equal(SLOWMO_SPEED, 0.25);
   const q = createPacketQueue();
@@ -82,7 +82,7 @@ test("Slow-mo plays packets at a quarter of their speed while pressed", () => {
   assert.equal(q.speed(), 1);
 });
 
-// @spec DASH-FLOW-017
+// @spec DASH-BODY-FLOW-017
 test("an event of the connect replay draws no packet", () => {
   const q = createPacketQueue();
   q.offer(chat({ replay: true }));
@@ -92,7 +92,7 @@ test("an event of the connect replay draws no packet", () => {
   assert.deepEqual(q.packets().map((p) => p.eventId), [live.id]);
 });
 
-// @spec DASH-FLOW-001, DASH-FLOW-007
+// @spec DASH-BODY-FLOW-001, DASH-BODY-FLOW-007
 test("a packet carries flowRoute's answer, and an event flowRoute draws nothing for adds no packet", () => {
   const q = createPacketQueue();
   q.offer({ id: "x-1", type: "tool.catalog", ts: 1, source: "tools", data: {} });
@@ -102,7 +102,7 @@ test("a packet carries flowRoute's answer, and an event flowRoute draws nothing 
   assert.deepEqual(q.packets()[0]?.flow, flowRoute(e));
 });
 
-// @spec DASH-FLOW-018
+// @spec DASH-BODY-FLOW-018
 test("reduced motion: each highlight is held at least 1 s, and while it is held only the newest waiting one is kept", () => {
   assert.equal(HIGHLIGHT_HOLD_MS, 1000);
   const h = createHighlightQueue();
@@ -119,7 +119,7 @@ test("reduced motion: each highlight is held at least 1 s, and while it is held 
   assert.deepEqual(h.current(2500), a, "after c's hold, a new highlight shows at once");
 });
 
-// @spec DASH-FLOW-016, DASH-FLOW-014, DASH-FLOW-007
+// @spec DASH-BODY-FLOW-016, DASH-BODY-FLOW-014, DASH-BODY-FLOW-007
 test("a pulse in place is not a packet: never added, never held under Freeze, never counted toward the 40", () => {
   const q = createPacketQueue();
   const status = (): FeedEvent => ({ id: `s-${++n}`, type: "brain.status", ts: n, source: "cortex", data: { state: "idle" } });
@@ -135,7 +135,7 @@ test("a pulse in place is not a packet: never added, never held under Freeze, ne
   assert.deepEqual(q.packets().map((p) => p.eventId), chats.map((e) => e.id), "the 40 routes all stay: pulses took no room");
 });
 
-// @spec DASH-FLOW-012
+// @spec DASH-BODY-FLOW-012
 test("redrawing a row's event adds one new packet for it, a replayed event included", () => {
   const q = createPacketQueue();
   const live = chat();
@@ -151,7 +151,7 @@ test("redrawing a row's event adds one new packet for it, a replayed event inclu
   assert.equal(q.packets().length, 3, "a pulse is not redrawn as a packet");
 });
 
-// @spec DASH-FLOW-013, DASH-FLOW-014
+// @spec DASH-BODY-FLOW-013, DASH-BODY-FLOW-014
 test("advance moves the flying packets along their cached route and returns the ones that arrived; Freeze holds them", () => {
   const q = createPacketQueue();
   const e = chat();
@@ -175,7 +175,7 @@ test("advance moves the flying packets along their cached route and returns the 
   assert.equal(q.flying(), false);
 });
 
-// @spec DASH-FLOW-016
+// @spec DASH-BODY-FLOW-016
 test("clear drops every packet, flying or waiting", () => {
   const q = createPacketQueue();
   q.offer(chat());

@@ -12,7 +12,7 @@ Built since the one-place configuration design ([decision](../decisions/config-i
 
 ## Cross-segment lines
 
-config CFG-SCH-018, CFG-SCH-020, CFG-SCH-031, CFG-ISO-001, CFG-ISO-004, CFG-USR-009, CFG-USR-011, CFG-USR-014; control-plane CTRL-MANIFEST-001 to 003, CTRL-HEALTH-005; deployment DEPLOY-COMPOSE-001, 004, 017, 020, DEPLOY-README-004, 005; dashboard DASH-ROUTE-*; connections CONN-DISC-*, CONN-AUD-*.
+config CFG-SCH-018, CFG-SCH-020, CFG-SCH-031, CFG-ISO-001, CFG-ISO-004, CFG-USR-009, CFG-USR-011, CFG-USR-014; control-plane CTRL-MANIFEST-001 to 003, CTRL-HEALTH-005; deployment DEPLOY-COMPOSE-001, 004, 017, 020, DEPLOY-README-004, 005; dashboard DASH-SRV-ROUTE-*; connections CONN-DISC-*, CONN-AUD-*.
 
 ## Edge audit
 

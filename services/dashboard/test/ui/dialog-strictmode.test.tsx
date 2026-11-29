@@ -30,7 +30,7 @@ function Host({ sheet }: { sheet?: boolean }) {
   </>);
 }
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("in StrictMode (development: setup, cleanup, setup) a dialog and a side sheet stay open after the queued close event", async () => {
   for (const sheet of [false, true]) {
     const user = userEvent.setup();
@@ -45,7 +45,7 @@ test("in StrictMode (development: setup, cleanup, setup) a dialog and a side she
   }
 });
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("a close event that arrives while the dialog is open is stale and is ignored", async () => {
   let closed = 0;
   render(<Dialog open title="T" onClose={() => { closed++; }}><p>x</p></Dialog>);
@@ -55,7 +55,7 @@ test("a close event that arrives while the dialog is open is stale and is ignore
   assert.equal(closed, 0, "onClose was not called for a close event of an open dialog");
 });
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("a close event of a dialog the browser really closed reaches the host", async () => {
   let closed = 0;
   render(<Dialog open title="T" onClose={() => { closed++; }}><p>x</p></Dialog>);
@@ -64,7 +64,7 @@ test("a close event of a dialog the browser really closed reaches the host", asy
   assert.equal(closed, 1);
 });
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("in StrictMode, closing a dialog returns focus to the opener and removes it from the registry of open dialogs", async () => {
   const user = userEvent.setup();
   render(<StrictMode><Host /></StrictMode>);
@@ -78,7 +78,7 @@ test("in StrictMode, closing a dialog returns focus to the opener and removes it
   assert.ok(topModal() === undefined, "no dialog is registered as open");
 });
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("in StrictMode a ConfirmDialog stays open until answered", async () => {
   function C() { const [open, setOpen] = useState(true); return <ConfirmDialog open={open} title="Sure?" confirmLabel="Yes" onConfirm={() => setOpen(false)} onCancel={() => setOpen(false)}>x</ConfirmDialog>; }
   render(<StrictMode><C /></StrictMode>);
@@ -86,7 +86,7 @@ test("in StrictMode a ConfirmDialog stays open until answered", async () => {
   assert.ok(screen.getByRole("dialog", { name: "Sure?" }));
 });
 
-// @spec DASH-ACC-011, DASH-A11Y-005
+// @spec DASH-SHELL-ACC-011, DASH-SHELL-A11Y-005
 test("in StrictMode the Access dialog (prompt and panel) stays open", async () => {
   const app = makeApp();
   renderApp(<StrictMode><AccessDialog /></StrictMode>, app);

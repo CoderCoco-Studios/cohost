@@ -12,8 +12,8 @@ import { InjectForm } from "./InjectForm";
 
 const CONNECTIONS = [{ id: "chat", name: "Chat" }, { id: "connector-discord", name: "Discord connector" }];
 
-/** Chat and the Discord connector, each with its status and heartbeat detail (DASH-LAB-060). */
-// @spec DASH-LAB-060
+/** Chat and the Discord connector, each with its status and heartbeat detail (DASH-BODY-LAB-060). */
+// @spec DASH-BODY-LAB-060
 function Connections() {
   const services = useFeed((f) => f.services);
   return (
@@ -30,8 +30,8 @@ function Connections() {
   );
 }
 
-/** A clip played as if spoken in the Discord channel: `POST /inject/audio?target=connector-discord` (DASH-LAB-061). */
-// @spec DASH-LAB-061
+/** A clip played as if spoken in the Discord channel: `POST /inject/audio?target=connector-discord` (DASH-BODY-LAB-061). */
+// @spec DASH-BODY-LAB-061
 function DiscordClip() {
   const api = useApi();
   const action = useAction();
@@ -57,7 +57,7 @@ function DiscordClip() {
   );
 }
 
-// @spec DASH-LAB-060, DASH-LAB-061, DASH-UI-009
+// @spec DASH-BODY-LAB-060, DASH-BODY-LAB-061, DASH-BODY-UI-009
 export function NervesLab() {
   return (
     <>

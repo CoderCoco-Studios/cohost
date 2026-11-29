@@ -17,13 +17,13 @@ export interface StackSnapshot {
   last: null | { kind: StackActionKind; ok: boolean; detail?: string; services?: ContainerStatus[]; finishedAt: number };
   /**
    * Per container; `overrides` (CTRL-STACK-016) is empty for a container that sets none and absent where the probe could not read it;
-   * `stale` marks, while a launch builds, a previous run's container Compose has not yet acted on (DASH-STACK-014);
-   * `oneShot` marks a one-shot job's container, and `exitCode` is its code once it has exited (DASH-STACK-001).
+   * `stale` marks, while a launch builds, a previous run's container Compose has not yet acted on (DASH-HOST-STACK-014);
+   * `oneShot` marks a one-shot job's container, and `exitCode` is its code once it has exited (DASH-HOST-STACK-001).
    */
   services: { service: string; status: string; health?: string; restartCount?: number; overrides?: Record<string, string>; stale?: true; oneShot?: true; exitCode?: number }[];
   /**
    * Whether the next Launch runs each optional service, and why not (control-plane CTRL-STACK-025 to CTRL-STACK-030); absent
-   * while the settings store cannot be read (DASH-STACK-018).
+   * while the settings store cannot be read (DASH-HOST-STACK-018).
    */
   derived?: ServiceDerivation[];
 }
@@ -44,7 +44,7 @@ function busy(e: unknown): boolean {
  * cannot be used, and answers undefined. The read carries which credentials are set, never a value, and the derivation names
  * settings only.
  */
-// @spec DASH-STACK-018
+// @spec DASH-HOST-STACK-018
 export function storeDerivation(store: { stackRead(): StackRead }): () => ServiceDerivation[] | undefined {
   let last: ServiceDerivation[] | undefined;
   return () => {
@@ -78,7 +78,7 @@ export interface ProgressRow {
   detail?: string;
 }
 
-/** The progress record of the last launch, rebuild or restart-all (DASH-STACK-011), sent as `stack-progress` (DASH-FEED-013). */
+/** The progress record of the last launch, rebuild or restart-all (DASH-HOST-STACK-011), sent as `stack-progress` (DASH-HOST-FEED-013). */
 export interface StackProgress {
   kind: StackActionKind;
   startedAt: number;
@@ -86,13 +86,13 @@ export interface StackProgress {
   ok?: boolean;
   finishedAt?: number;
   rows: ProgressRow[];
-  /** Every plain line the record's `BuildTerminal` has yielded, dropped ones included (DASH-STACK-020). */
+  /** Every plain line the record's `BuildTerminal` has yielded, dropped ones included (DASH-HOST-STACK-020). */
   logLines: number;
   failure?: { service?: string; lines: string[] };
 }
 
 /**
- * A `stack-log` message's body (DASH-FEED-014 to 017): a delta (one frame's bytes, `seq` counting up from 1 within the run
+ * A `stack-log` message's body (DASH-HOST-FEED-014 to 017): a delta (one frame's bytes, `seq` counting up from 1 within the run
  * `run`, the record's `startedAt`) or, with `reset`, a snapshot of the record's headless terminal holding the deltas up to `seq`.
  */
 export interface StackLogMessage {
@@ -102,21 +102,21 @@ export interface StackLogMessage {
   data: string;
 }
 
-/** The record's plain-text log as `GET /stack/log` answers it (DASH-STACK-021). */
+/** The record's plain-text log as `GET /stack/log` answers it (DASH-HOST-STACK-021). */
 export interface StackLogFile {
   name: string;
   text: string;
 }
 
-/** A container row's states before it is up: once an action has ended well each reads healthy or started (DASH-STACK-011). */
+/** A container row's states before it is up: once an action has ended well each reads healthy or started (DASH-HOST-STACK-011). */
 const CONTAINER_STARTING: ReadonlySet<ProgressRowState> = new Set(["creating", "created", "starting", "started", "waiting"]);
 
 /**
- * A build row as the record shows it (DASH-STACK-011): a started or waiting container takes its health from `health` (the
+ * A build row as the record shows it (DASH-HOST-STACK-011): a started or waiting container takes its health from `health` (the
  * latest stack status, or the action's result once it has ended); after an ok action a row still building, pulling or
  * starting reads built, pulled, or healthy or started.
  */
-// @spec DASH-STACK-011
+// @spec DASH-HOST-STACK-011
 export function shownRow(b: ProgressRow, health: ReadonlyMap<string, string | undefined>, ok: boolean | undefined): ProgressRow {
   const h = health.get(b.service);
   if (ok === true) {
@@ -135,7 +135,7 @@ export function shownRow(b: ProgressRow, health: ReadonlyMap<string, string | un
 /** The kinds that keep a progress record. */
 const RECORDED: ReadonlySet<StackActionKind> = new Set(["launch", "rebuild", "restart"]);
 export const PROGRESS_MS = 250;
-/** How often the record's `BuildTerminal` is asked for a frame (DASH-STACK-019). */
+/** How often the record's `BuildTerminal` is asked for a frame (DASH-HOST-STACK-019). */
 export const FRAME_MS = 100;
 const FAILURE_LINES = 10;
 export const WAITING_LINE = "waiting for the containers to be ready";
@@ -144,19 +144,19 @@ interface ProgressState {
   kind: StackActionKind;
   startedAt: number;
   running: boolean;
-  /** Set once the end sequence (DASH-STACK-024) has begun: no more output is taken. */
+  /** Set once the end sequence (DASH-HOST-STACK-024) has begun: no more output is taken. */
   ending: boolean;
   ok?: boolean;
   finishedAt?: number;
   parser?: BuildProgress;
-  /** The containers of the action's result, once it has ended: the health its rows end on (DASH-STACK-011). */
+  /** The containers of the action's result, once it has ended: the health its rows end on (DASH-HOST-STACK-011). */
   ended?: ContainerStatus[];
   restarts: ProgressRow[];
   failure?: { service?: string; lines: string[] };
   terminal: BuildTerminal;
   screen: Screen;
   log: PlainLog;
-  /** The number of the last delta written to `screen` (DASH-FEED-015). */
+  /** The number of the last delta written to `screen` (DASH-HOST-FEED-015). */
   seq: number;
   frames?: NodeJS.Timeout;
 }
@@ -176,7 +176,7 @@ export interface StackOps {
 /** What `request` answers: started, or refused with the HTTP status the route sends. */
 export type StackRequest = { ok: true; action: StackActionKind } | { ok: false; status: 409 | 503; detail: string };
 
-/** Callbacks the stack controller reports through (DASH-STACK-007). */
+/** Callbacks the stack controller reports through (DASH-HOST-STACK-007). */
 export interface StackHooks {
   onPhase(kind: StackActionKind, phase: string): void;
   /** One output line of a launch's or rebuild's `docker compose up`, decoded into a build event (control-plane CTRL-STACK-020). */
@@ -189,17 +189,17 @@ export interface StackHooks {
 
 export interface StackServiceOptions {
   log: Pick<Logger, "info" | "warn" | "error">;
-  /** The feed's bus reachability (DASH-FEED-009). */
+  /** The feed's bus reachability (DASH-SRV-FEED-009). */
   bus: () => BusState;
   now?: () => number;
   probeMs?: number;
-  /** The control plane's lifecycle lock, shared with cohostctl (DASH-STACK-009); absent means no cross-process lock. */
+  /** The control plane's lifecycle lock, shared with cohostctl (DASH-HOST-STACK-009); absent means no cross-process lock. */
   lock?: { tryAcquire(action: string): LockResult };
   /** This process's pid, named as the holder in an in-process busy refusal; `process.pid` by default. */
   pid?: number;
   /** The least time between two `stack-progress` pushes (default 250 ms); 0 pushes every change. */
   progressMs?: number;
-  /** The optional services' derivation (DASH-STACK-018), read at each `rederive`; undefined while the store cannot be read. */
+  /** The optional services' derivation (DASH-HOST-STACK-018), read at each `rederive`; undefined while the store cannot be read. */
   derive?: () => ServiceDerivation[] | undefined;
 }
 
@@ -214,7 +214,7 @@ const message = (err: unknown): string => (err instanceof Error ? err.message : 
  * It validates and starts stack actions (the routes only map its answer to HTTP), and tells listeners (the
  * `/ws` feed) whenever the snapshot changes.
  */
-// @spec DASH-STACK-001, DASH-STACK-002, DASH-STACK-003, DASH-STACK-004, DASH-STACK-005, DASH-STACK-006, DASH-STACK-007, DASH-STACK-009
+// @spec DASH-HOST-STACK-001, DASH-HOST-STACK-002, DASH-HOST-STACK-003, DASH-HOST-STACK-004, DASH-HOST-STACK-005, DASH-HOST-STACK-006, DASH-HOST-STACK-007, DASH-HOST-STACK-009
 export class StackService {
   private ops?: StackOps;
   private status?: StackStatus;
@@ -236,7 +236,7 @@ export class StackService {
   private progressTimer?: NodeJS.Timeout;
   private progressDirty = false;
   private logListeners = new Set<(m: StackLogMessage) => void>();
-  /** The last restart count of each container, by container id, for the containers of the latest status (DASH-STACK-016). */
+  /** The last restart count of each container, by container id, for the containers of the latest status (DASH-HOST-STACK-016). */
   private counts = new Map<string, number>();
 
   constructor(private o: StackServiceOptions) {
@@ -256,7 +256,7 @@ export class StackService {
     },
   };
 
-  // @spec DASH-STACK-001, DASH-STACK-010
+  // @spec DASH-HOST-STACK-001, DASH-HOST-STACK-010
   snapshot(): StackSnapshot {
     const st = this.status;
     const running = this.action?.kind === "launch" || this.action?.kind === "rebuild" ? "launch" : this.action?.kind === "stop" ? "stop" : undefined;
@@ -284,16 +284,16 @@ export class StackService {
 
   /**
    * Reads the derivation again (one read of the settings store) and tells listeners when the snapshot changed: called after each
-   * status probe and after each successful settings or secret write, never by `GET /stack` (DASH-STACK-018).
+   * status probe and after each successful settings or secret write, never by `GET /stack` (DASH-HOST-STACK-018).
    */
-  // @spec DASH-STACK-018, DASH-FEED-008
+  // @spec DASH-HOST-STACK-018, DASH-SRV-FEED-008
   rederive(): void {
     if (!this.o.derive) return;
     this.derived = this.o.derive();
     this.refresh();
   }
 
-  // @spec DASH-FEED-008
+  // @spec DASH-SRV-FEED-008
   onChange(cb: (s: StackSnapshot) => void): () => void {
     this.listeners.add(cb);
     return () => { this.listeners.delete(cb); };
@@ -310,9 +310,9 @@ export class StackService {
 
   /**
    * While a launch or rebuild builds, the test for a previous run's container: not running, and its service named by no
-   * Compose container line of this run (DASH-STACK-014). Undefined at any other time.
+   * Compose container line of this run (DASH-HOST-STACK-014). Undefined at any other time.
    */
-  // @spec DASH-STACK-014
+  // @spec DASH-HOST-STACK-014
   private staleServices(): ((c: ContainerStatus) => boolean) | undefined {
     const a = this.action;
     const parser = this.record?.running ? this.record.parser : undefined;
@@ -322,8 +322,8 @@ export class StackService {
     return (c) => c.status !== "running" && !touched.has(c.service);
   }
 
-  /** Takes a status as current, keeping each container's restart count across reads that lack one (DASH-STACK-016). */
-  // @spec DASH-STACK-016
+  /** Takes a status as current, keeping each container's restart count across reads that lack one (DASH-HOST-STACK-016). */
+  // @spec DASH-HOST-STACK-016
   private observe(s: StackStatus): void {
     if (!s.docker.ok) { // a failed read lists no containers: it says nothing about the counts, so they are kept
       this.status = s;
@@ -346,12 +346,12 @@ export class StackService {
     this.status = { ...s, services };
     this.rederive();
     this.refresh();
-    // A started row takes its container's health from this status (DASH-STACK-011).
+    // A started row takes its container's health from this status (DASH-HOST-STACK-011).
     if (live !== undefined && JSON.stringify(this.progress()?.rows) !== live) this.progressChanged();
   }
 
-  /** The progress record of the last launch, rebuild or restart-all, or null before the first (DASH-STACK-011). */
-  // @spec DASH-STACK-011, DASH-STACK-013, DASH-STACK-017
+  /** The progress record of the last launch, rebuild or restart-all, or null before the first (DASH-HOST-STACK-011). */
+  // @spec DASH-HOST-STACK-011, DASH-HOST-STACK-013, DASH-HOST-STACK-017
   progress(): StackProgress | null {
     const r = this.record;
     if (!r) return null;
@@ -366,7 +366,7 @@ export class StackService {
     };
   }
 
-  /** Hears each change of the progress record, at most one per `progressMs`, and the end at once (DASH-FEED-013). */
+  /** Hears each change of the progress record, at most one per `progressMs`, and the end at once (DASH-HOST-FEED-013). */
   onProgress(cb: (p: StackProgress) => void): () => void {
     this.progressListeners.add(cb);
     return () => { this.progressListeners.delete(cb); };
@@ -379,7 +379,7 @@ export class StackService {
   }
 
   /** Leading and trailing throttle: a change with no push in the window goes at once; later ones wait for the window's end. */
-  // @spec DASH-FEED-013
+  // @spec DASH-HOST-FEED-013
   private progressChanged(flush = false): void {
     const ms = this.o.progressMs ?? PROGRESS_MS;
     if (ms <= 0) {
@@ -414,7 +414,7 @@ export class StackService {
     this.progressTimer.unref?.();
   }
 
-  /** Hears each `stack-log` delta and each new record's empty snapshot (DASH-FEED-015, DASH-FEED-017). */
+  /** Hears each `stack-log` delta and each new record's empty snapshot (DASH-HOST-FEED-015, DASH-HOST-FEED-017). */
   onLog(cb: (m: StackLogMessage) => void): () => void {
     this.logListeners.add(cb);
     return () => { this.logListeners.delete(cb); };
@@ -429,11 +429,11 @@ export class StackService {
 
   /**
    * A `reset` snapshot of the record's headless terminal, taken from the completion callback of a write issued after every
-   * earlier frame's, so it holds every delta up to its `seq` and none after it (DASH-FEED-014). `done` is called synchronously
+   * earlier frame's, so it holds every delta up to its `seq` and none after it (DASH-HOST-FEED-014). `done` is called synchronously
    * inside that callback, before the callback of any frame written after it, so a receiver that sends the snapshot there sends
    * it ahead of the next delta; with null at once when there is no record. A `done` that throws is logged.
    */
-  // @spec DASH-FEED-014
+  // @spec DASH-HOST-FEED-014
   logSnapshot(done: (m: StackLogMessage | null) => void): void {
     const call = (m: StackLogMessage | null): void => {
       try { done(m); } catch (err) { this.o.log.error({ err }, "stack-log snapshot receiver failed"); }
@@ -444,15 +444,15 @@ export class StackService {
     r.screen.write("", () => call({ run: r.startedAt, seq, reset: true, data: r.screen.serialize() }));
   }
 
-  /** The record's plain-text log as a file, or null when there is no record (DASH-STACK-021). */
-  // @spec DASH-STACK-021
+  /** The record's plain-text log as a file, or null when there is no record (DASH-HOST-STACK-021). */
+  // @spec DASH-HOST-STACK-021
   logFile(): StackLogFile | null {
     const r = this.record;
     return r ? { name: `cohost-${r.kind}-${r.startedAt}.log`, text: r.log.text() } : null;
   }
 
-  /** A new record: its `BuildTerminal`, headless terminal and plain-text log, and the 100 ms frames (DASH-STACK-011, -019). */
-  // @spec DASH-STACK-011, DASH-STACK-012, DASH-STACK-019, DASH-STACK-020
+  /** A new record: its `BuildTerminal`, headless terminal and plain-text log, and the 100 ms frames (DASH-HOST-STACK-011, -019). */
+  // @spec DASH-HOST-STACK-011, DASH-HOST-STACK-012, DASH-HOST-STACK-019, DASH-HOST-STACK-020
   private newRecord(kind: StackActionKind, startedAt: number): ProgressState {
     const log = new PlainLog();
     const r: ProgressState = {
@@ -471,8 +471,8 @@ export class StackService {
     return r;
   }
 
-  /** Asks the record's `BuildTerminal` for a frame and writes a non-empty one; its delta goes out once written (DASH-FEED-015). */
-  // @spec DASH-STACK-019, DASH-FEED-015
+  /** Asks the record's `BuildTerminal` for a frame and writes a non-empty one; its delta goes out once written (DASH-HOST-FEED-015). */
+  // @spec DASH-HOST-STACK-019, DASH-HOST-FEED-015
   private writeFrame(r: ProgressState): Promise<void> {
     const data = r.terminal.frame(this.now());
     if (data === "") return Promise.resolve();
@@ -483,8 +483,8 @@ export class StackService {
     }));
   }
 
-  /** One decoded `up` output line: to the record's `BuildTerminal` and the parser (DASH-STACK-011). */
-  // @spec DASH-STACK-011
+  /** One decoded `up` output line: to the record's `BuildTerminal` and the parser (DASH-HOST-STACK-011). */
+  // @spec DASH-HOST-STACK-011
   private onOutput(kind: StackActionKind, event: BuildEvent): void {
     const r = this.record;
     if (!r || !r.running || r.ending || r.kind !== kind) return;
@@ -500,7 +500,7 @@ export class StackService {
     this.action.phase = phase;
     const r = this.record;
     const live = r?.running && !r.ending && r.kind === kind ? r : undefined;
-    if (kind === "restart" && live && phase.startsWith("restarting ")) { // DASH-STACK-013
+    if (kind === "restart" && live && phase.startsWith("restarting ")) { // DASH-HOST-STACK-013
       const id = phase.slice("restarting ".length);
       for (const row of live.restarts) if (row.state === "restarting") row.state = "done";
       live.restarts.push({ service: id, state: "restarting" });
@@ -509,7 +509,7 @@ export class StackService {
     }
     if ((kind === "launch" || kind === "rebuild") && phase === "waiting") {
       this.waiting = true;
-      if (live) { // DASH-STACK-023
+      if (live) { // DASH-HOST-STACK-023
         live.terminal.line(WAITING_LINE);
         this.progressChanged();
       }
@@ -519,7 +519,7 @@ export class StackService {
   }
 
   /** One status probe; skipped while another is in flight or a launch's readiness wait supplies the statuses. */
-  // @spec DASH-STACK-007
+  // @spec DASH-HOST-STACK-007
   async probe(): Promise<void> {
     if (!this.ops || this.probing || this.waiting) return;
     this.probing = true;
@@ -545,7 +545,7 @@ export class StackService {
   }
 
   /** Claims the one action slot for a per-service lifecycle request; the returned function frees it. Undefined when busy. */
-  // @spec DASH-STACK-003, DASH-STACK-009
+  // @spec DASH-HOST-STACK-003, DASH-HOST-STACK-009
   tryAcquire(kind: string): (() => void) | undefined {
     if (this.slot) return undefined;
     const held = this.takeLock(kind);
@@ -571,8 +571,8 @@ export class StackService {
     return r;
   }
 
-  /** Validates a stack action (DASH-STACK-003 to 005) and, when allowed, starts it in the background. */
-  // @spec DASH-STACK-002, DASH-STACK-003, DASH-STACK-004, DASH-STACK-005, DASH-STACK-009
+  /** Validates a stack action (DASH-HOST-STACK-003 to 005) and, when allowed, starts it in the background. */
+  // @spec DASH-HOST-STACK-002, DASH-HOST-STACK-003, DASH-HOST-STACK-004, DASH-HOST-STACK-005, DASH-HOST-STACK-009
   request(kind: StackActionKind, restarter: Pick<ServiceController, "restart">): StackRequest {
     if (this.slot) return { ok: false, status: 409, detail: this.inProcessDetail(this.slot) };
     const st = this.status;
@@ -592,7 +592,7 @@ export class StackService {
       this.record = r;
       // Disposed once every write queued on it (a connect's snapshot included) has completed.
       old?.screen.write("", () => old.screen.dispose());
-      this.emitLog({ run: r.startedAt, seq: 0, reset: true, data: r.screen.serialize() }); // DASH-FEED-017: before its first stack-progress
+      this.emitLog({ run: r.startedAt, seq: 0, reset: true, data: r.screen.serialize() }); // DASH-HOST-FEED-017: before its first stack-progress
       this.progressChanged(true);
     }
     this.o.log.info({ kind }, `stack ${kind} started`);
@@ -601,7 +601,7 @@ export class StackService {
     return { ok: true, action: kind };
   }
 
-  // @spec DASH-STACK-006
+  // @spec DASH-HOST-STACK-006
   private async run(kind: StackActionKind, ops: StackOps, restarter: Pick<ServiceController, "restart">): Promise<void> {
     let res: StackResult | RuntimeResult;
     try {
@@ -643,11 +643,11 @@ export class StackService {
   }
 
   /**
-   * The end of a record's action, in the order of DASH-STACK-024: restart-all's per-unit outcomes and their lines; the failure;
+   * The end of a record's action, in the order of DASH-HOST-STACK-024: restart-all's per-unit outcomes and their lines; the failure;
    * the result's detail line of a launch or rebuild; then the `BuildTerminal` stream ended and its last frame written at once,
-   * resolving once that frame's delta has gone out (DASH-FEED-018), so the final `stack-progress` follows it.
+   * resolving once that frame's delta has gone out (DASH-HOST-FEED-018), so the final `stack-progress` follows it.
    */
-  // @spec DASH-STACK-013, DASH-STACK-017, DASH-STACK-019, DASH-STACK-023, DASH-STACK-024, DASH-FEED-018
+  // @spec DASH-HOST-STACK-013, DASH-HOST-STACK-017, DASH-HOST-STACK-019, DASH-HOST-STACK-023, DASH-HOST-STACK-024, DASH-HOST-FEED-018
   private async endRecord(r: ProgressState, res: StackResult | RuntimeResult): Promise<void> {
     r.ending = true;
     if (r.frames) clearInterval(r.frames);
@@ -693,8 +693,8 @@ export class ObservedStackController extends StackController {
     });
   }
 
-  /** Serialised like `status`, but observed only by its caller: the plain read inside it never reaches the snapshot (DASH-STACK-015). */
-  // @spec DASH-STACK-015
+  /** Serialised like `status`, but observed only by its caller: the plain read inside it never reaches the snapshot (DASH-HOST-STACK-015). */
+  // @spec DASH-HOST-STACK-015
   override statusWithRestarts(): Promise<StackStatus> {
     return this.hooks.exclusive(() => super.statusWithRestarts());
   }

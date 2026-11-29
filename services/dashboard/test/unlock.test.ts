@@ -75,7 +75,7 @@ async function normal(token: string = TOKEN, o: { links?: UnlockLinks } = {}) {
   return { port, host, same, links, bus, rec, unlock, secrets: () => st.store.secretValues() };
 }
 
-// @spec DASH-UNL-002
+// @spec DASH-SHELL-UNL-002
 test("a nonce is accepted once, only within its 10 minutes, and at most 16 unused are kept", () => {
   let now = 0;
   const links = new UnlockLinks(() => now);
@@ -93,7 +93,7 @@ test("a nonce is accepted once, only within its 10 minutes, and at most 16 unuse
   assert.equal(links.consume("nope"), false);
 });
 
-// @spec DASH-UNL-005
+// @spec DASH-SHELL-UNL-005
 test("a session is valid under the session key that made it and nothing else: a new key (mise run config:token) ends every session", () => {
   const s = newSession(SESSION_KEY);
   assert.match(s, /^[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$/);
@@ -106,7 +106,7 @@ test("a session is valid under the session key that made it and nothing else: a 
   assert.notEqual(newSession(SESSION_KEY), s, "a fresh id each time");
 });
 
-// @spec DASH-UNL-005, STORE-TOK-002, STORE-TOK-004
+// @spec DASH-SHELL-UNL-005, STORE-TOK-002, STORE-TOK-004
 test("through the store's gate a session is made under the store's session key; setting the token replaces the key and ends every session", async () => {
   const st = await testStore();
   after(() => st.close());
@@ -120,7 +120,7 @@ test("through the store's gate a session is made under the store's session key; 
   assert.equal(sessionValid(gate.sessionKey(), s), false, "the old session is over");
 });
 
-// @spec DASH-UNL-001
+// @spec DASH-SHELL-UNL-001
 test("the terminal line names the bound address, 127.0.0.1 for an unspecified one, an IPv6 one in brackets", () => {
   assert.equal(unlockLine(unlockBase("127.0.0.1", 3000), "abc"), "Unlock this browser: http://127.0.0.1:3000/unlock?n=abc");
   assert.equal(unlockBase("0.0.0.0", 3000), "http://127.0.0.1:3000");
@@ -129,7 +129,7 @@ test("the terminal line names the bound address, 127.0.0.1 for an unspecified on
   assert.equal(unlockBase("192.168.1.5", 3000), "http://192.168.1.5:3000");
 });
 
-// @spec DASH-UNL-003, DASH-UNL-004
+// @spec DASH-SHELL-UNL-003, DASH-SHELL-UNL-004
 test("GET /unlock consumes the nonce and sets the session cookie with HttpOnly, SameSite=Strict, Path=/ and a 90-day Max-Age, then redirects to /; a used or bad nonce is a static HTML page linking to / with no cookie", async () => {
   const t = await normal();
   const n = t.links.issue();
@@ -158,7 +158,7 @@ test("GET /unlock consumes the nonce and sets the session cookie with HttpOnly, 
   assert.equal(foreign.status, 403, "the Host guard runs first");
 });
 
-// @spec CTRL-RUNTIME-017, DASH-UNL-005
+// @spec CTRL-RUNTIME-017, DASH-SHELL-UNL-005
 test("the session key is random, never the ears listener key the token derives, so the listener key is never a session MAC key", async () => {
   const st = await testStore();
   after(() => st.close());
@@ -167,7 +167,7 @@ test("the session key is random, never the ears listener key the token derives, 
   assert.notEqual(st.store.sessionKey()!.toString("hex"), listener);
 });
 
-// @spec DASH-UNL-004
+// @spec DASH-SHELL-UNL-004
 test("the link opened again in the browser it unlocked (a second click, a restored tab) goes on to / with no new cookie; without a valid cookie it stays the 400 page", async () => {
   const t = await normal();
   const n = t.links.issue();
@@ -192,7 +192,7 @@ test("the link opened again in the browser it unlocked (a second click, a restor
   assert.equal((await call(rotated.port, "GET", `/unlock?n=${n}`, { cookie })).status, 400, "a session made under another session key does not count");
 });
 
-// @spec DASH-UNL-003, DASH-CTRL-007
+// @spec DASH-SHELL-UNL-003, DASH-SRV-CTRL-007
 test("after the link, a reload of / is the page with no nonce, and the page's GET /services/control reports unlocked from the cookie alone", async () => {
   const dir = mkdtempSync(join(tmpdir(), "cohost-unlock-ui-"));
   writeFileSync(join(dir, "index.html"), "<!doctype html><title>cohost</title>");
@@ -215,7 +215,7 @@ test("after the link, a reload of / is the page with no nonce, and the page's GE
   assert.equal(JSON.parse((await call(port, "GET", "/services/control", { cookie })).text).unlocked, true);
 });
 
-// @spec DASH-CTRL-011, DASH-UNL-005, DASH-SECRET-003, DASH-CTRL-004
+// @spec DASH-SRV-CTRL-011, DASH-SHELL-UNL-005, DASH-SET-SECRET-003, DASH-SRV-CTRL-004
 test("with the session cookie and a same-origin Origin a mutation passes; without an Origin, with a foreign one, or with neither cookie nor token it is refused", async () => {
   const t = await normal();
   const cookie = await t.unlock();
@@ -234,7 +234,7 @@ test("with the session cookie and a same-origin Origin a mutation passes; withou
   assert.equal(t.bus.published.length, 1, "only the cookie-backed mute went out");
 });
 
-// @spec DASH-CTRL-011, DASH-ACC-004
+// @spec DASH-SRV-CTRL-011, DASH-SHELL-ACC-004
 test("a request carrying Authorization is judged by it alone: a mistyped token is refused in an unlocked browser, so the Access dialog never stores it", async () => {
   const t = await normal();
   const cookie = await t.unlock();
@@ -243,7 +243,7 @@ test("a request carrying Authorization is judged by it alone: a mistyped token i
   assert.equal((await call(t.port, "PUT", "/secrets/access-check", { cookie, ...t.same }, { value: null })).status, 404, "the cookie alone passes the check");
 });
 
-// @spec DASH-CTRL-007, DASH-UNL-005
+// @spec DASH-SRV-CTRL-007, DASH-SHELL-UNL-005
 test("GET /services/control says whether the request carries a valid session; a cookie made under another session key is no session", async () => {
   const t = await normal();
   const cookie = await t.unlock();
@@ -254,7 +254,7 @@ test("GET /services/control says whether the request carries a valid session; a 
   assert.equal((await call(rotated.port, "POST", "/control", { cookie, origin: `http://${rotated.host}` }, { cmd: "mute" })).status, 401, "the old session is revoked");
 });
 
-// @spec DASH-CTRL-011
+// @spec DASH-SRV-CTRL-011
 test("on a read the cookie counts with no Origin or a same-origin one", async () => {
   const value = newSession(SESSION_KEY);
   const req = (method: string, headers: Record<string, string>) => ({ method, headers: { host: "127.0.0.1:3000", cookie: `${SESSION_COOKIE}=${value}`, ...headers } }) as unknown as http.IncomingMessage;
@@ -269,13 +269,13 @@ test("on a read the cookie counts with no Origin or a same-origin one", async ()
   assert.equal(await authorized(busy, req("POST", { authorization: `Bearer ${TOKEN}` })), "busy", "the checker's busy answer is passed on (STORE-TOK-003)");
 });
 
-// @spec DASH-CTRL-011
+// @spec DASH-SRV-CTRL-011
 test("a loopback peer lifts no gate: a request from 127.0.0.1 with neither the token nor a session is refused", async () => {
   const req = { method: "POST", headers: { host: "127.0.0.1:3000" }, socket: { remoteAddress: "127.0.0.1" } } as unknown as http.IncomingMessage;
   assert.equal(await authorized(TEST_GATE, req), "bad");
 });
 
-// @spec DASH-CTRL-011, STORE-TOK-003
+// @spec DASH-SRV-CTRL-011, STORE-TOK-003
 test("through the store's gate the right bearer passes, a wrong one is 401, and a busy checker is 429 with retry-after: 1", async () => {
   const st = await testStore();
   after(() => st.close());
@@ -303,7 +303,7 @@ test("through the store's gate the right bearer passes, a wrong one is 401, and 
   assert.deepEqual(st.store.secretPaths(), [], "nothing written while busy");
 });
 
-// @spec DASH-UNL-006
+// @spec DASH-SHELL-UNL-006
 test("POST /unlock/link answers a fresh link through the one gate: the bearer token, or an unlocked browser's cookie on a same-origin request; otherwise 401", async () => {
   const t = await normal();
   const r = await call(t.port, "POST", "/unlock/link", { authorization: `Bearer ${TOKEN}` });
@@ -343,7 +343,7 @@ async function recovery(o: Partial<RecoveryHandlerDeps> = {}) {
   return { port, same, links, state, snapshot, st };
 }
 
-// @spec DASH-UNL-003, DASH-CTRL-011, DASH-RCV-003, DASH-RCV-010
+// @spec DASH-SHELL-UNL-003, DASH-SRV-CTRL-011, DASH-HOST-RCV-003, DASH-HOST-RCV-010
 test("recovery mode with invalid settings serves the unlock link, and its cookie counts for every recovery write", async () => {
   const r = await recovery();
   const got = await call(r.port, "GET", `/unlock?n=${r.links.issue()}`);
@@ -361,7 +361,7 @@ test("recovery mode with invalid settings serves the unlock link, and its cookie
   assert.equal((await call(r.port, "POST", "/unlock/link", { authorization: `Bearer ${TOKEN}` })).status, 200);
 });
 
-// @spec DASH-RCV-003, DASH-RCV-007
+// @spec DASH-HOST-RCV-003, DASH-HOST-RCV-007
 test("no recovery write is exempt: set, reset, reset-all, restore, import, key and discard-credentials are each 401 {ok: false, detail} without the token or a cookie, writing nothing", async () => {
   const r = await recovery();
   const before = await r.snapshot();
@@ -388,7 +388,7 @@ test("no recovery write is exempt: set, reset, reset-all, restore, import, key a
   assert.equal(await r.snapshot(), before);
 });
 
-// @spec DASH-RCV-007, DASH-RCV-003
+// @spec DASH-HOST-RCV-007, DASH-HOST-RCV-003
 test("reset-all through the gate repairs every failing key in one request, a sensitive key needing nothing more", async () => {
   const r = await recovery();
   const s = await r.state();
@@ -401,7 +401,7 @@ test("reset-all through the gate repairs every failing key in one request, a sen
   assert.equal(j.tokenNeeded, undefined, "nothing waits for the token");
 });
 
-// @spec DASH-RCV-022, DASH-RCV-012, DASH-ACC-004
+// @spec DASH-HOST-RCV-022, DASH-HOST-RCV-012, DASH-SHELL-ACC-004
 test("recovery answers the Access dialog's token check: 401 for a missing or wrong token, 404 otherwise, writing nothing", async () => {
   const cases: [Record<string, string>, number][] = [
     [{}, 401],
@@ -425,7 +425,7 @@ test("recovery answers the Access dialog's token check: 401 for a missing or wro
   assert.equal(await r.snapshot(), before);
 });
 
-// @spec DASH-RCV-002, DASH-RCV-003, DASH-UNL-001, DASH-CTRL-007
+// @spec DASH-HOST-RCV-002, DASH-HOST-RCV-003, DASH-SHELL-UNL-001, DASH-SRV-CTRL-007
 test("runRecovery started with --host 0.0.0.0 --advanced on invalid settings: the token gates reset-all, the unlock line goes to the terminal printer only", async () => {
   const port = await reservePort();
   const st = await brokenStore("invalid-settings", { edits: { dashboard: { port } } });
@@ -453,7 +453,7 @@ test("runRecovery started with --host 0.0.0.0 --advanced on invalid settings: th
   assert.equal(await running, true, "valid: recovery mode ends");
 });
 
-// @spec DASH-UNL-008, DASH-ACC-007
+// @spec DASH-SHELL-UNL-008, DASH-SHELL-ACC-007
 test("POST /unlock/forget expires the cookie with no token, behind the Origin guard", async () => {
   const t = await normal();
   const r = await call(t.port, "POST", "/unlock/forget", { ...t.same });
@@ -464,7 +464,7 @@ test("POST /unlock/forget expires the cookie with no token, behind the Origin gu
   assert.equal((await call(t.port, "POST", "/unlock/forget")).status, 204, "a client without an Origin may drop its own cookie");
 });
 
-// @spec DASH-UNL-006, DASH-UNL-001
+// @spec DASH-SHELL-UNL-006, DASH-SHELL-UNL-001
 test("POST /unlock/link builds its url from the bound address and port once they are known, whatever Host the request names", async () => {
   const links = new UnlockLinks();
   links.base = unlockBase("0.0.0.0", 4321);
@@ -474,7 +474,7 @@ test("POST /unlock/link builds its url from the bound address and port once they
   assert.match((JSON.parse(r.text) as { url: string }).url, /^http:\/\/127\.0\.0\.1:4321\/unlock\?n=[A-Za-z0-9_-]{43}$/);
 });
 
-// @spec DASH-UNL-002, DASH-HTTP-004
+// @spec DASH-SHELL-UNL-002, DASH-SRV-HTTP-004
 test("a request that fails logs its path, never its query string: a throwing /unlock?n= leaves no nonce in the log", async () => {
   class Throwing extends UnlockLinks { override consume(): boolean { throw new Error("boom"); } }
   const t = await normal(TOKEN, { links: new Throwing() });
@@ -487,7 +487,7 @@ test("a request that fails logs its path, never its query string: a throwing /un
   assert.ok(!logged.includes(nonce), logged);
 });
 
-// @spec DASH-CTRL-004, DASH-CTRL-011, DASH-CTRL-001, DASH-TOOL-002
+// @spec DASH-SRV-CTRL-004, DASH-SRV-CTRL-011, DASH-SRV-CTRL-001, DASH-SET-TOOL-002
 test("every mutation needs the token or a session cookie, the stack routes included; no route answers 403 'not set up'", async () => {
   const t = await normal();
   const routes = [
@@ -508,7 +508,7 @@ test("every mutation needs the token or a session cookie, the stack routes inclu
   assert.equal((await call(t.port, "POST", "/control", { authorization: `Bearer ${TOKEN}` }, { cmd: "unmute" })).status, 204);
 });
 
-// @spec DASH-CTRL-004, MOD-CFG-013
+// @spec DASH-SRV-CTRL-004, MOD-CFG-013
 test("a ?dryRun=1 config check writes nothing and is not gated", async () => {
   const t = await normal();
   const etag = JSON.parse((await call(t.port, "GET", "/config/cohost")).text).etag as string;

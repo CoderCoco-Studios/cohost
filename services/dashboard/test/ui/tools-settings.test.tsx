@@ -98,7 +98,7 @@ async function save() {
 
 // ---- servers -------------------------------------------------------------------------------------------------------
 
-// @spec DASH-TOOL-006
+// @spec DASH-SET-TOOL-006
 test("tools.servers is one row per server with its name and URL without userinfo or query string, and the state and detail of the latest catalog", async () => {
   await open({ cat: catalog(WEATHER_TOOLS, [{ name: "weather", state: "down", detail: "connection refused; 3 tools listed" }, { name: "lan", state: "auth", detail: "the server answered 401" }]) });
   const w = server("weather"), l = server("lan");
@@ -116,7 +116,7 @@ test("tools.servers is one row per server with its name and URL without userinfo
   assert.match(text(l), /192\.168\.1\.20:9000\/mcp/);
 });
 
-// @spec DASH-TOOL-006
+// @spec DASH-SET-TOOL-006
 test("a server name, URL and detail that hold markup are shown as text: no element is made from them", async () => {
   const evil = '<img src=x onerror="alert(1)"><b>b</b>';
   const yaml = `tools:\n  servers:\n    "x":\n      url: "http://h.example/${encodeURIComponent(evil)}"\n`;
@@ -128,20 +128,20 @@ test("a server name, URL and detail that hold markup are shown as text: no eleme
   assert.ok(text(row).includes("<script>alert(2)</script>"));
 });
 
-// @spec DASH-TOOL-006
+// @spec DASH-SET-TOOL-006
 test("a URL that cannot be parsed still makes a row, and the page does not throw", async () => {
   await open({ yaml: "tools:\n  servers:\n    odd:\n      url: not a url at all\n", cat: null });
   assert.ok(server("odd"));
 });
 
-// @spec DASH-TOOL-006, DASH-TOOL-023
+// @spec DASH-SET-TOOL-006, DASH-SET-TOOL-023
 test("with no catalog yet every saved server is still listed, from the file, with no state", async () => {
   await open({ cat: null });
   assert.ok(server("weather") && server("lan"));
   assert.doesNotMatch(text(server("weather")), /\b(ok|down|auth|mock)\b/i);
 });
 
-// @spec DASH-TOOL-007, DASH-SECRET-013
+// @spec DASH-SET-TOOL-007, DASH-SET-SECRET-013
 test("Add server takes a name, URL, header name, token and External, writes the map and then the secret, with the control token, and offers the restart of tools, cortex and salience", async () => {
   const b = await open();
   b.app.fetch.on("PUT /secrets/tools.servers.search.token", { json: { ok: true, set: true, restart: ["tools", "cortex", "salience"] } });
@@ -172,7 +172,7 @@ test("Add server takes a name, URL, header name, token and External, writes the 
   for (const u of ["tools", "cortex", "salience"]) assert.match(text(banner), new RegExp(u));
 });
 
-// @spec DASH-TOOL-007
+// @spec DASH-SET-TOOL-007
 test("a server added with no token sends no token, only a clear of any token already stored under its name, before the map write; a blank header and External off are not made up", async () => {
   const b = await open();
   const user = userEvent.setup();
@@ -190,7 +190,7 @@ test("a server added with no token sends no token, only a clear of any token alr
   assert.ok(b.app.fetch.calls.indexOf(clears[0]!) < b.app.fetch.calls.indexOf(puts(b.app).at(-1)!), "the clear comes before the map write");
 });
 
-// @spec DASH-TOOL-007
+// @spec DASH-SET-TOOL-007
 test("a stored token that cannot be cleared stops the add: no map write, and the refusal names the server", async () => {
   const b = await open();
   b.app.fetch.on("PUT /secrets/tools.servers.search.token", { status: 500, json: { ok: false, detail: "disk full" } });
@@ -203,7 +203,7 @@ test("a stored token that cannot be cleared stops the add: no map write, and the
   assert.match(text(document.body), /Could not clear the token stored under search/);
 });
 
-// @spec DASH-TOOL-007
+// @spec DASH-SET-TOOL-007
 test("a token holding a control character is refused on the page with no write", async () => {
   const b = await open();
   const user = userEvent.setup();
@@ -217,7 +217,7 @@ test("a token holding a control character is refused on the page with no write",
   assert.match(text(document.body), /single line of printable characters/);
 });
 
-// @spec DASH-TOOL-007
+// @spec DASH-SET-TOOL-007
 test("a map write that fails (409 changed file, 400 invalid) sends no secret: a token is never stored for a server the file does not hold", async () => {
   for (const putStatus of [409, 400]) {
     const b = await open({ putStatus });
@@ -236,7 +236,7 @@ test("a map write that fails (409 changed file, 400 invalid) sends no secret: a 
   }
 });
 
-// @spec DASH-TOOL-007
+// @spec DASH-SET-TOOL-007
 test("a name that breaks the grammar of config, a name already in use and a URL with userinfo are refused on the page with no write; an existing server's URL and token are never overwritten by an add", async () => {
   const b = await open();
   const user = userEvent.setup();
@@ -263,7 +263,7 @@ test("a name that breaks the grammar of config, a name already in use and a URL 
   assert.ok(screen.queryAllByRole("alert").length > 0, "the refusal is told");
 });
 
-// @spec DASH-TOOL-008
+// @spec DASH-SET-TOOL-008
 test("no request is made to probe a URL that is not saved: typing a URL and a token into the add form causes no request at all", async () => {
   const b = await open();
   const before = b.app.fetch.calls.length;
@@ -276,13 +276,13 @@ test("no request is made to probe a URL that is not saved: typing a URL and a to
   assert.equal(b.app.fetch.calls.some((c) => /probe|options|mcp\.example\.org/.test(c.path)), false);
 });
 
-// @spec DASH-TOOL-007
+// @spec DASH-SET-TOOL-007
 test("the form says the server's tools appear only after tools has restarted and connected", async () => {
   await open();
   assert.match(text(document.body), /appear.*(after|once).*(restart|connect)/i);
 });
 
-// @spec DASH-TOOL-009, DASH-SECRET-014
+// @spec DASH-SET-TOOL-009, DASH-SET-SECRET-014
 test("Remove clears the server's secret first, with a null and the control token, and then removes its entry from the map, in the same save", async () => {
   const b = await open({ secretsSet: ["tools.servers.weather.token"] });
   b.app.fetch.on("PUT /secrets/tools.servers.weather.token", { json: { ok: true, set: false, restart: ["tools", "cortex", "salience"] } });
@@ -295,10 +295,10 @@ test("Remove clears the server's secret first, with a null and the control token
   assert.ok(sent.value === null || sent.values?.["tools.servers.weather.token"] === null, "a null clears");
   assert.equal(clear.headers.authorization, "Bearer tok");
   assert.deepEqual(Object.keys(lastValues(b.app).servers as object), ["lan"]);
-  assert.ok(b.app.fetch.calls.indexOf(clear) < b.app.fetch.calls.indexOf(puts(b.app).at(-1)!), "the secret goes first, then the entry (DASH-TOOL-009)");
+  assert.ok(b.app.fetch.calls.indexOf(clear) < b.app.fetch.calls.indexOf(puts(b.app).at(-1)!), "the secret goes first, then the entry (DASH-SET-TOOL-009)");
 });
 
-// @spec DASH-TOOL-009
+// @spec DASH-SET-TOOL-009
 test("a server whose secret cannot be cleared stays listed, nothing is written to the map, and the failure is shown as an alert", async () => {
   const b = await open({ secretsSet: ["tools.servers.weather.token"] });
   b.app.fetch.on("PUT /secrets/tools.servers.weather.token", { status: 500, json: { ok: false, detail: "disk full" } });
@@ -309,7 +309,7 @@ test("a server whose secret cannot be cleared stays listed, nothing is written t
   assert.ok(server("weather"), "still listed");
 });
 
-// @spec DASH-TOOL-009
+// @spec DASH-SET-TOOL-009
 test("a server whose map write fails after its secret was cleared leaves the server listed and shows the failure as an alert", async () => {
   const b = await open({ secretsSet: ["tools.servers.weather.token"], putStatus: 409 });
   b.app.fetch.on("PUT /secrets/tools.servers.weather.token", { json: { ok: true, set: false, restart: ["tools"] } });
@@ -320,7 +320,7 @@ test("a server whose map write fails after its secret was cleared leaves the ser
   assert.ok(server("weather"), "the entry was not removed");
 });
 
-// @spec DASH-TOOL-006
+// @spec DASH-SET-TOOL-006
 test("each server's real token state is read from its own secret key: a server with a token shows token set and one without shows no token", async () => {
   await open({ secretsSet: ["tools.servers.weather.token"] });
   assert.match(text(server("weather")), /token set/);
@@ -330,7 +330,7 @@ test("each server's real token state is read from its own secret key: a server w
   assert.equal(document.querySelectorAll("[data-key^='servers.']").length, 0, "no row of its own for a server's token key");
 });
 
-// @spec DASH-TOOL-007
+// @spec DASH-SET-TOOL-007
 test("a map write that succeeds followed by a secret write that fails shows the alert `server added without a token`, and the server stays listed", async () => {
   const b = await open();
   // the clear (null) answers ok; the typed token's write fails
@@ -346,7 +346,7 @@ test("a map write that succeeds followed by a secret write that fails shows the 
   assert.equal(document.body.innerHTML.includes("mcp-SECRET-81"), false);
 });
 
-// @spec DASH-TOOL-010
+// @spec DASH-SET-TOOL-010
 test("an external server shows `tool requests go to <host>` beside its URL, host only, and the without-TLS detail when the catalog reports it; a server that is not external shows neither note", async () => {
   await open({ cat: catalog(WEATHER_TOOLS, [{ name: "weather", external: true, detail: "connected; credential sent without TLS" }, { name: "lan", external: false, detail: "connected" }]) });
   const w = text(server("weather"));
@@ -356,19 +356,19 @@ test("an external server shows `tool requests go to <host>` beside its URL, host
   assert.doesNotMatch(text(server("lan")), /tool requests go to/);
 });
 
-// @spec DASH-TOOL-010
+// @spec DASH-SET-TOOL-010
 test("the external note follows the catalog's external flag too, so a server external by its host (not by the switch) shows it", async () => {
   await open({ cat: catalog(WEATHER_TOOLS, [{ name: "weather", external: false }, { name: "lan", external: true }]) });
   assert.match(text(server("lan")), /tool requests go to 192\.168\.1\.20/);
 });
 
-// @spec DASH-TOOL-011
+// @spec DASH-SET-TOOL-011
 test("the page states beside tools.servers that cohost cannot see what a server on the LAN itself sends on", async () => {
   await open();
   assert.match(text(document.body), /cohost cannot see what a server on the LAN itself sends on/i);
 });
 
-// @spec DASH-TOOL-012
+// @spec DASH-SET-TOOL-012
 test("a URL query parameter named like a credential gets an advisory that a secret belongs in the header, naming the parameter and never its value; an ordinary parameter gets none", async () => {
   const yaml = `tools:\n  servers:\n    a:\n      url: https://h.example/mcp?api_key=KEYVALUE&mode=x\n    b:\n      url: https://h.example/mcp?mode=x&page=2\n    c:\n      url: https://h.example/mcp?token=T1&secret=S2\n`;
   await open({ yaml, cat: null });
@@ -382,7 +382,7 @@ test("a URL query parameter named like a credential gets an advisory that a secr
   assert.equal(document.body.innerHTML.includes("KEYVALUE"), false);
 });
 
-// @spec DASH-TOOL-013
+// @spec DASH-SET-TOOL-013
 test("the count of tools a server's limits left out is read from the catalog's left_out member and shown on its row, and a server that left none out shows none", async () => {
   await open({ cat: catalog(WEATHER_TOOLS, [{ name: "weather", left_out: 5, detail: "connected; 32 tools listed" }, { name: "lan", left_out: 0, detail: "connected; 2 tools listed" }]) });
   assert.match(text(server("weather")), /5 left out/);
@@ -391,7 +391,7 @@ test("the count of tools a server's limits left out is read from the catalog's l
 
 // ---- tools ---------------------------------------------------------------------------------------------------------
 
-// @spec DASH-TOOL-014
+// @spec DASH-SET-TOOL-014
 test("the catalog's tools are listed under their server or Built in, each with its name, its description as plain text, a badge for its label shown as the server's claim, and the three switches", async () => {
   await open({
     cat: catalog([
@@ -419,7 +419,7 @@ test("the catalog's tools are listed under their server or Built in, each with i
   assert.ok(text(evil).includes("**md**"));
 });
 
-// @spec DASH-TOOL-014
+// @spec DASH-SET-TOOL-014
 test("a tool name or server name that is markup is text in the group heading and the row", async () => {
   const evil = "<img src=x onerror=alert(1)>";
   await open({ cat: catalog([{ name: `${evil}__t`, server: evil }], [{ name: evil }]) });
@@ -428,7 +428,7 @@ test("a tool name or server name that is markup is text in the group heading and
   assert.ok(text(document.body).includes(evil));
 });
 
-// @spec DASH-TOOL-015
+// @spec DASH-SET-TOOL-015
 test("the switches write enabled, acts and chat of the tool's tools.allow entry, keeping the entry's other members", async () => {
   const b = await open({ cat: catalog([{ name: "stream_info" }, { name: "weather__forecast", server: "weather", hash: "h1", enabled: true, offered: true }]) });
   const user = userEvent.setup();
@@ -446,7 +446,7 @@ test("the switches write enabled, acts and chat of the tool's tools.allow entry,
   assert.ok("weather__post" in allow, "the other entries are written back");
 });
 
-// @spec DASH-TOOL-015
+// @spec DASH-SET-TOOL-015
 test("no switch is on for a tool the owner has not switched on: May act, Usable for viewer chat and Ask me before it runs are off and cannot be turned on, even for an entry that says acts: true while enabled is false", async () => {
   const yaml = `tools:\n  allow:\n    weather__post:\n      enabled: false\n      acts: true\n    stream_info:\n      chat: true\n`;
   await open({ yaml, cat: catalog([{ name: "weather__post", label: "acts", effect: "acts", server: "weather" }, { name: "stream_info" }]) });
@@ -461,7 +461,7 @@ test("no switch is on for a tool the owner has not switched on: May act, Usable 
   if (confirmSw) { assert.equal(confirmSw.checked, false); assert.equal(confirmSw.disabled, true); }
 });
 
-// @spec DASH-TOOL-015
+// @spec DASH-SET-TOOL-015
 test("turning Allowed off turns the tool's May act and Usable for viewer chat off in the same write", async () => {
   const b = await open();
   await userEvent.setup().click(sw(toolRow("weather__post"), "Allowed"));
@@ -472,7 +472,7 @@ test("turning Allowed off turns the tool's May act and Usable for viewer chat of
   assert.notEqual(entry.chat, true);
 });
 
-// @spec DASH-TOOL-016
+// @spec DASH-SET-TOOL-016
 test("approving an MCP tool shows its description in full and writes enabled and the catalog entry's hash together; a built-in tool writes no hash", async () => {
   const long = `Posts a message to the stream chat. ${"It can also pin it, tag users and schedule it for later. ".repeat(6)}END-OF-DESCRIPTION`;
   const b = await open({ yaml: "tools:\n  allow: {}\n", cat: catalog([{ name: "weather__post", label: "acts", effect: "acts", server: "weather", hash: "hash-A", description: long }, { name: "stream_info", description: "Reads the stream title." }]) });
@@ -488,7 +488,7 @@ test("approving an MCP tool shows its description in full and writes enabled and
   assert.ok(allow.stream_info!.hash === undefined || allow.stream_info!.hash === "", "a built-in has no definition to pin");
 });
 
-// @spec DASH-TOOL-016
+// @spec DASH-SET-TOOL-016
 test("a definition that changes between the owner reading it and saving is never approved unseen: the hash written is the one the owner saw, or nothing is written", async () => {
   const b = await open({ yaml: "tools:\n  allow: {}\n", cat: catalog([{ name: "weather__post", label: "acts", effect: "acts", server: "weather", hash: "seen-1", description: "Posts a message." }]) });
   await userEvent.setup().click(sw(toolRow("weather__post"), "Allowed"));
@@ -502,7 +502,7 @@ test("a definition that changes between the owner reading it and saving is never
   assert.equal(entry.hash, "seen-1", "the definition the owner read is the one approved, never the changed one");
 });
 
-// @spec DASH-TOOL-017
+// @spec DASH-SET-TOOL-017
 test("a tool approved in the unsaved edit (its entry carries the catalog's hash) hides the not-approved note and shows Allowed on, and until tools restarts the row says the mark applies when tools restarts", async () => {
   await open({ yaml: "tools:\n  allow: {}\n", cat: catalog([{ name: "weather__post", label: "acts", effect: "acts", server: "weather", hash: "hash-Q", reason: "not_approved", description: "Posts." }]) });
   assert.match(text(toolRow("weather__post")), /Not approved yet/);
@@ -513,7 +513,7 @@ test("a tool approved in the unsaved edit (its entry carries the catalog's hash)
   assert.match(text(toolRow("weather__post")), /Applies when tools restarts/, "the catalog reflects the saved marks only after tools restarts");
 });
 
-// @spec DASH-TOOL-017
+// @spec DASH-SET-TOOL-017
 test("a tool whose reason is changed shows `Changed since you approved it`, stays off, and approving it again writes the new hash; not_approved and server_down show that reason", async () => {
   const b = await open({
     cat: catalog([
@@ -534,7 +534,7 @@ test("a tool whose reason is changed shows `Changed since you approved it`, stay
   assert.equal(entry.hash, "h2");
 });
 
-// @spec DASH-TOOL-018
+// @spec DASH-SET-TOOL-018
 test("May act and Usable for viewer chat exclude each other: turning one on turns the other off and says why; May act can be turned on for a read-only tool and says it makes the tool count as acting whatever its server claims", async () => {
   await open({ cat: catalog([{ name: "stream_info", enabled: true, chat: true, label: "read" }]), yaml: "tools:\n  allow:\n    stream_info:\n      enabled: true\n      chat: true\n" });
   const row = toolRow("stream_info");
@@ -552,7 +552,7 @@ test("May act and Usable for viewer chat exclude each other: turning one on turn
   assert.equal(sw(row, "May act").checked, false);
 });
 
-// @spec DASH-TOOL-019
+// @spec DASH-SET-TOOL-019
 test("an acting tool other than the timer has `Ask me before it runs`, on unless confirm is false, writing confirm, with the note on where turning it off applies", async () => {
   const b = await open({ yaml: "tools:\n  allow:\n    weather__post:\n      enabled: true\n      acts: true\n      hash: p1\n    weather__ping:\n      enabled: true\n      acts: true\n      confirm: false\n      hash: q1\n    timer:\n      enabled: true\n", cat: catalog([
     { name: "weather__post", label: "acts", effect: "acts", enabled: true, acts: true, server: "weather", hash: "p1" },
@@ -573,7 +573,7 @@ test("an acting tool other than the timer has `Ask me before it runs`, on unless
   assert.equal((lastValues(b.app).allow as unknown as Record<string, Record<string, unknown>>).weather__post!.confirm, false);
 });
 
-// @spec DASH-TOOL-025
+// @spec DASH-SET-TOOL-025
 test("beside the confirm mark the page states that a listed source covers everyone who speaks through it, a listed Discord source including guests in that channel", async () => {
   await open();
   const t = text(document.body);
@@ -581,7 +581,7 @@ test("beside the confirm mark the page states that a listed source covers everyo
   assert.match(t, /Discord source including guests in that channel/i);
 });
 
-// @spec DASH-TOOL-020
+// @spec DASH-SET-TOOL-020
 test("an enabled tool that changes things or is not labelled and has no acts mark says it is not offered until the owner allows it to act; a read-only tool or one with the mark says nothing of the kind", async () => {
   await open({
     yaml: "tools:\n  allow:\n    a:\n      enabled: true\n    b:\n      enabled: true\n    c:\n      enabled: true\n      acts: true\n    d:\n      enabled: true\n    e:\n      enabled: false\n",
@@ -600,7 +600,7 @@ test("an enabled tool that changes things or is not labelled and has no acts mar
   for (const n of ["c", "d", "e"]) assert.doesNotMatch(text(toolRow(n)), /not offered to the co-host until/i, n);
 });
 
-// @spec DASH-TOOL-021
+// @spec DASH-SET-TOOL-021
 test("a saved mark that differs from the catalog's says it applies when tools restarts; marks that agree say nothing", async () => {
   await open({
     yaml: "tools:\n  allow:\n    a:\n      enabled: true\n      acts: true\n    b:\n      enabled: true\n",
@@ -610,7 +610,7 @@ test("a saved mark that differs from the catalog's says it applies when tools re
   assert.doesNotMatch(text(toolRow("b")), /applies when tools restarts/i);
 });
 
-// @spec DASH-TOOL-022
+// @spec DASH-SET-TOOL-022
 test("an allow entry that names no listed tool is listed last as `Not found on any server` with a control that removes the entry", async () => {
   const b = await open();
   const all = [...document.querySelectorAll<HTMLElement>("[data-tool]")];
@@ -625,7 +625,7 @@ test("an allow entry that names no listed tool is listed last as `Not found on a
   assert.ok("weather__forecast" in allow && "weather__post" in allow, "the listed entries stay");
 });
 
-// @spec DASH-TOOL-023
+// @spec DASH-SET-TOOL-023
 test("with no catalog yet the page says the tools service is not running, lists the saved servers and allow entries without descriptions or states, and keeps every control editable", async () => {
   const b = await open({ cat: null });
   assert.match(text(document.body), /tools service is not running/i);
@@ -643,7 +643,7 @@ test("with no catalog yet the page says the tools service is not running, lists 
   assert.equal((screen.getByRole("button", { name: "Add server" }) as HTMLButtonElement).disabled, false);
 });
 
-// @spec DASH-TOOL-023
+// @spec DASH-SET-TOOL-023
 test("the service counts as not running once three of the last catalog's intervals pass by the page's own clock without another, and as running again at the next catalog", async () => {
   const b = await open({ cat: catalog(WEATHER_TOOLS, undefined, 30000) });
   assert.doesNotMatch(text(document.body), /tools service is not running/i);
@@ -657,7 +657,7 @@ test("the service counts as not running once three of the last catalog's interva
   assert.doesNotMatch(text(document.body), /tools service is not running/i, "the clock restarted at the new catalog");
 });
 
-// @spec DASH-TOOL-023
+// @spec DASH-SET-TOOL-023
 test("the three intervals are those of the last catalog received, so a catalog with a longer interval allows a longer silence", async () => {
   const b = await open({ cat: catalog(WEATHER_TOOLS, undefined, 60000) });
   act(() => b.app.clock.tick(150_000));
@@ -666,7 +666,7 @@ test("the three intervals are those of the last catalog received, so a catalog w
   assert.match(text(document.body), /tools service is not running/i);
 });
 
-// @spec DASH-TOOL-006, DASH-SECRET-013
+// @spec DASH-SET-TOOL-006, DASH-SET-SECRET-013
 test("the secret field of the add form is write-only: it is a password field, cleared after the add, and the value is in no row, attribute or live region", async () => {
   const b = await open();
   b.app.fetch.on("PUT /secrets/tools.servers.search.token", { json: { ok: true, set: true, restart: ["tools"] } });
@@ -683,7 +683,7 @@ test("the secret field of the add form is write-only: it is a password field, cl
   assert.equal(((screen.queryByLabelText("Token") as HTMLInputElement | null)?.value ?? ""), "");
 });
 
-// @spec DASH-TOOL-009
+// @spec DASH-SET-TOOL-009
 test("Remove clears the server's token even when the page shows none set: a token left in secrets.yaml must not reach a later server of that name", async () => {
   const b = await open({ secretsSet: [] });
   await userEvent.setup().click(within(server("lan")).getByRole("button", { name: "Remove lan" }));

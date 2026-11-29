@@ -2,12 +2,12 @@ import type { ActionState } from "../state/hooks";
 import { Button } from "./Button";
 
 /**
- * Where a state-changing control reports its outcome (DASH-UI-015, DASH-A11Y-004). A success is text in an `<output>`
+ * Where a state-changing control reports its outcome (DASH-SHELL-UI-015, DASH-SHELL-A11Y-004). A success is text in an `<output>`
  * (a polite live region); a failure is a `role="alert"` with the HTTP status and the server's `detail`, which stays until
  * dismissed or the action is tried again. The `<output>` stays mounted, so a message that appears later is announced.
  * Drive it with `useAction()`: `<ActionStatus state={action.state} onDismiss={action.dismiss} />`.
  */
-// @spec DASH-UI-015, DASH-A11Y-004
+// @spec DASH-SHELL-UI-015, DASH-SHELL-A11Y-004
 export function ActionStatus({ state, onDismiss }: { state: ActionState; onDismiss?: () => void }) {
   return (
     <>

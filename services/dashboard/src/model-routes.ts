@@ -7,7 +7,7 @@ import {
   derivedName, findStored, judgeHead, MODEL_MAX_COUNT, MODEL_MAX_TOTAL_BYTES, modelNameOk, ModelStore, READ_FLAGS, sameModel, type Stored,
 } from "./models.js";
 
-/** The idle limit of an upload: 30 s without a byte aborts it with 408 (DASH-MDL-023). */
+/** The idle limit of an upload: 30 s without a byte aborts it with 408 (DASH-AV-MDL-023). */
 export const UPLOAD_IDLE_MS = 30_000;
 const MODELS_PREFIX = "/avatar/models/";
 
@@ -17,9 +17,9 @@ export interface ModelRoutes {
   applied: AppliedView;
   /** `dashboard.models.max_bytes`. */
   maxBytes: number;
-  /** The one lock: every mutating model route passes the gate of DASH-CTRL-011 (DASH-MDL-016). */
+  /** The one lock: every mutating model route passes the gate of DASH-SRV-CTRL-011 (DASH-AV-MDL-016). */
   gate: Gate;
-  /** The one upload slot: an upload runs at a time (DASH-MDL-017). */
+  /** The one upload slot: an upload runs at a time (DASH-AV-MDL-017). */
   slot: { busy: boolean };
   idleMs?: number;
 }
@@ -31,7 +31,7 @@ const send = (res: http.ServerResponse, status: number, value: unknown, extra: R
 
 const notFound = (res: http.ServerResponse, detail: string): void => send(res, 404, { ok: false, detail });
 
-/** A stored model as `GET /avatar/models` lists it (DASH-MDL-011). */
+/** A stored model as `GET /avatar/models` lists it (DASH-AV-MDL-011). */
 function entryJson(s: Stored, active: string | null) {
   const base = { name: s.name, bytes: s.bytes, modified: s.modified, active: s.name === active };
   if (!s.meta) return { ...base, error: s.error ?? "the file is not readable", vrm: null, title: null, authors: [], license: null, usage: [], expressions: [] };
@@ -39,7 +39,7 @@ function entryJson(s: Stored, active: string | null) {
   return { ...base, vrm: m.vrm, title: m.title, authors: m.authors, license: m.license, usage: m.usage, expressions: m.expressions };
 }
 
-/** A path segment decoded and held to the grammar, or undefined: nothing else reaches the listing (DASH-MDL-007). */
+/** A path segment decoded and held to the grammar, or undefined: nothing else reaches the listing (DASH-AV-MDL-007). */
 function decodeName(raw: string): string | undefined {
   let name: string;
   try { name = decodeURIComponent(raw); } catch { return undefined; }
@@ -55,8 +55,8 @@ function notModified(req: http.IncomingMessage, etag: string): boolean {
   return tags.includes("*") || tags.some((t) => strip(t) === strip(etag));
 }
 
-/** Streams a stored file: the headers of DASH-MDL-004, `304` for a current etag (DASH-MDL-005). The file is opened without following a link. */
-// @spec DASH-MDL-004, DASH-MDL-005, DASH-MDL-007
+/** Streams a stored file: the headers of DASH-AV-MDL-004, `304` for a current etag (DASH-AV-MDL-005). The file is opened without following a link. */
+// @spec DASH-AV-MDL-004, DASH-AV-MDL-005, DASH-AV-MDL-007
 async function serveFile(req: http.IncomingMessage, res: http.ServerResponse, s: Stored): Promise<void> {
   let fh: FileHandle;
   try { fh = await open(s.path, READ_FLAGS); } catch { return notFound(res, "the model file is not there"); }
@@ -82,8 +82,8 @@ async function serveFile(req: http.IncomingMessage, res: http.ServerResponse, s:
   stream.pipe(res);
 }
 
-/** `GET`/`HEAD /avatar/model`: the applied model, on both listeners and ungated (DASH-MDL-008, DASH-MDL-006). */
-// @spec DASH-MDL-006, DASH-MDL-008, DASH-AVR-026
+/** `GET`/`HEAD /avatar/model`: the applied model, on both listeners and ungated (DASH-AV-MDL-008, DASH-AV-MDL-006). */
+// @spec DASH-AV-MDL-006, DASH-AV-MDL-008, DASH-AV-AVR-026
 async function serveApplied(m: ModelRoutes, req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   const cur = m.applied.get().model;
   if (!cur) return notFound(res, "no model is applied");
@@ -92,16 +92,16 @@ async function serveApplied(m: ModelRoutes, req: http.IncomingMessage, res: http
   return serveFile(req, res, s);
 }
 
-/** `GET /avatar/models`: the list, the applied name and the limits (DASH-MDL-010, DASH-MDL-011). */
-// @spec DASH-MDL-010, DASH-MDL-011, DASH-AVR-026
+/** `GET /avatar/models`: the list, the applied name and the limits (DASH-AV-MDL-010, DASH-AV-MDL-011). */
+// @spec DASH-AV-MDL-010, DASH-AV-MDL-011, DASH-AV-AVR-026
 async function list(m: ModelRoutes, res: http.ServerResponse): Promise<void> {
   const active = m.applied.get().model?.name ?? null;
   const models = (await m.store.stored()).map((s) => entryJson(s, active));
   send(res, 200, { models, active, maxBytes: m.maxBytes, maxModels: MODEL_MAX_COUNT, maxTotalBytes: MODEL_MAX_TOTAL_BYTES });
 }
 
-/** `GET`/`HEAD /avatar/models/<name>`: one listed model without an error, as `/avatar/model` serves it (DASH-MDL-009). */
-// @spec DASH-MDL-009
+/** `GET`/`HEAD /avatar/models/<name>`: one listed model without an error, as `/avatar/model` serves it (DASH-AV-MDL-009). */
+// @spec DASH-AV-MDL-009
 async function serveNamed(m: ModelRoutes, req: http.IncomingMessage, res: http.ServerResponse, raw: string): Promise<void> {
   const name = decodeName(raw);
   const s = name === undefined ? undefined : (await m.store.stored()).find((x) => sameModel(x.name, name) && x.error === undefined);
@@ -122,7 +122,7 @@ const gateRefusal = async (m: ModelRoutes, req: http.IncomingMessage): Promise<"
  * socket is paused, so the server takes in no more than the socket buffers hold. A stop in the middle of a body (`drain: true`)
  * drains the rest of the input for at most 2 s, then destroys the socket (or at once when the client has closed its end).
  */
-// @spec DASH-MDL-017, DASH-MDL-021, DASH-MDL-023, DASH-MDL-024
+// @spec DASH-AV-MDL-017, DASH-AV-MDL-021, DASH-AV-MDL-023, DASH-AV-MDL-024
 function stopped(req: http.IncomingMessage, status: number, value: object, o: { headers?: Record<string, string>; drain: boolean }): void {
   const sock = req.socket;
   const body = JSON.stringify(value);
@@ -138,7 +138,7 @@ function stopped(req: http.IncomingMessage, status: number, value: object, o: { 
   sock.once("close", () => clearTimeout(t));
 }
 
-/** A refusal before the body: the body is not read (DASH-MDL-017). */
+/** A refusal before the body: the body is not read (DASH-AV-MDL-017). */
 const refuse = (req: http.IncomingMessage, status: number, value: object, headers?: Record<string, string>): void =>
   stopped(req, status, value, { drain: false, ...(headers ? { headers } : {}) });
 
@@ -147,7 +147,7 @@ const unauthorized = (req: http.IncomingMessage, why: "bad" | "busy"): void => w
   ? refuse(req, 429, { ok: false, detail: "too many token checks are waiting; try again in a second" }, { "retry-after": "1" })
   : refuse(req, 401, { ok: false, detail: "the control token is missing or wrong" }, { "www-authenticate": "Bearer" });
 
-/** Answers a failed write or an upload that could not start: `507` for a full disk, `500` otherwise, with the error code only (DASH-MDL-029). */
+/** Answers a failed write or an upload that could not start: `507` for a full disk, `500` otherwise, with the error code only (DASH-AV-MDL-029). */
 function failure(req: http.IncomingMessage, err: unknown): void {
   const code = (err as NodeJS.ErrnoException)?.code;
   stopped(req, code === "ENOSPC" ? 507 : 500, { ok: false, detail: code ?? "the write failed" }, { drain: true });
@@ -158,12 +158,12 @@ type Body = { kind: "done"; total: number } | { kind: "stop"; status: number; de
 export interface Temp { fh: FileHandle; path: string }
 
 /**
- * Streams an upload's body to the temporary file: the head is judged as its bytes arrive (DASH-MDL-024), the rest is written
- * with the request paused while a write is pending (DASH-MDL-022), the cap is refused at its first byte over (DASH-MDL-021), a
- * body longer than its Content-Length is refused as it passes it, and no byte for `idleMs` is a 408 (DASH-MDL-023). Only the
+ * Streams an upload's body to the temporary file: the head is judged as its bytes arrive (DASH-AV-MDL-024), the rest is written
+ * with the request paused while a write is pending (DASH-AV-MDL-022), the cap is refused at its first byte over (DASH-AV-MDL-021), a
+ * body longer than its Content-Length is refused as it passes it, and no byte for `idleMs` is a 408 (DASH-AV-MDL-023). Only the
  * head is ever held in memory.
  */
-// @spec DASH-MDL-021, DASH-MDL-022, DASH-MDL-023, DASH-MDL-024, DASH-MDL-027, DASH-MDL-030
+// @spec DASH-AV-MDL-021, DASH-AV-MDL-022, DASH-AV-MDL-023, DASH-AV-MDL-024, DASH-AV-MDL-027, DASH-AV-MDL-030
 function streamBody(req: http.IncomingMessage, o: { open: () => Promise<Temp>; maxBytes: number; declared?: number; idleMs: number; write: ModelStore["writeChunk"] }): Promise<Body> {
   return new Promise((resolve) => {
     let settled = false;
@@ -195,7 +195,7 @@ function streamBody(req: http.IncomingMessage, o: { open: () => Promise<Temp>; m
         .then(async () => { if (settled) return; await o.write(temp!.fh, b); if (!settled) req.resume(); })
         .catch((err: unknown) => finish({ kind: "failed", err }));
     };
-    // The temporary file is made at the first byte, once the idle timer is running (DASH-MDL-022, DASH-MDL-023).
+    // The temporary file is made at the first byte, once the idle timer is running (DASH-AV-MDL-022, DASH-AV-MDL-023).
     const openOnce = (): void => {
       if (opened) return;
       opened = true;
@@ -237,8 +237,8 @@ function streamBody(req: http.IncomingMessage, o: { open: () => Promise<Temp>; m
   });
 }
 
-/** The commit of a finished upload under the applied view's lock: the collision and total checks, then link or rename (DASH-MDL-028). */
-// @spec DASH-MDL-019, DASH-MDL-020, DASH-MDL-028, DASH-AVR-027, DASH-AVR-028
+/** The commit of a finished upload under the applied view's lock: the collision and total checks, then link or rename (DASH-AV-MDL-028). */
+// @spec DASH-AV-MDL-019, DASH-AV-MDL-020, DASH-AV-MDL-028, DASH-AV-AVR-027, DASH-AV-AVR-028
 async function commitUpload(m: ModelRoutes, tmp: string, name: string, replace: boolean, total: number): Promise<{ status: number; body: unknown }> {
   const listed = await m.store.stored();
   const existing = findStored(listed, name);
@@ -257,8 +257,8 @@ async function commitUpload(m: ModelRoutes, tmp: string, name: string, replace: 
   return { status: 201, body: { ok: true, model: entryJson(stored, m.applied.get().model?.name ?? null) } };
 }
 
-/** `POST /avatar/models?name=`: checks, streamed write, head checks, length check and commit (DASH-MDL-015 to DASH-MDL-032). */
-// @spec DASH-MDL-015, DASH-MDL-016, DASH-MDL-017, DASH-MDL-018, DASH-MDL-019, DASH-MDL-020, DASH-MDL-029, DASH-HTTP-015
+/** `POST /avatar/models?name=`: checks, streamed write, head checks, length check and commit (DASH-AV-MDL-015 to DASH-AV-MDL-032). */
+// @spec DASH-AV-MDL-015, DASH-AV-MDL-016, DASH-AV-MDL-017, DASH-AV-MDL-018, DASH-AV-MDL-019, DASH-AV-MDL-020, DASH-AV-MDL-029, DASH-SRV-HTTP-015
 async function upload(m: ModelRoutes, req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<void> {
   const refused = await gateRefusal(m, req);
   if (refused) return unauthorized(req, refused);
@@ -314,8 +314,8 @@ async function upload(m: ModelRoutes, req: http.IncomingMessage, res: http.Serve
   }
 }
 
-/** `DELETE /avatar/models/<name>`: the name, then the applied model, under the lock (DASH-MDL-033 to DASH-MDL-036). */
-// @spec DASH-MDL-033, DASH-MDL-034, DASH-MDL-035, DASH-MDL-036, DASH-AVR-028
+/** `DELETE /avatar/models/<name>`: the name, then the applied model, under the lock (DASH-AV-MDL-033 to DASH-AV-MDL-036). */
+// @spec DASH-AV-MDL-033, DASH-AV-MDL-034, DASH-AV-MDL-035, DASH-AV-MDL-036, DASH-AV-AVR-028
 async function remove(m: ModelRoutes, req: http.IncomingMessage, res: http.ServerResponse, raw: string): Promise<void> {
   const refused = await gateRefusal(m, req);
   if (refused) return unauthorized(req, refused);
@@ -335,7 +335,7 @@ async function remove(m: ModelRoutes, req: http.IncomingMessage, res: http.Serve
  * The avatar model routes on the full-surface listener (the LAN listener's allow-list passes only `GET`/`HEAD /avatar/model`,
  * DASH-HOST-002). Returns false for a request it does not own.
  */
-// @spec DASH-MDL-008, DASH-MDL-009, DASH-MDL-010, DASH-MDL-015, DASH-MDL-033
+// @spec DASH-AV-MDL-008, DASH-AV-MDL-009, DASH-AV-MDL-010, DASH-AV-MDL-015, DASH-AV-MDL-033
 export async function handleModels(m: ModelRoutes, req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<boolean> {
   const p = url.pathname;
   const method = req.method ?? "GET";

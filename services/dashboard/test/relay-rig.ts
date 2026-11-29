@@ -1,9 +1,9 @@
-// Shared rig for the renderer relay tests (DASH-AVR-*, DASH-AVP-*, the avatar share of DASH-HOST-002 and DASH-CTRL-005): a
+// Shared rig for the renderer relay tests (DASH-AV-AVR-*, DASH-AV-AVP-*, the avatar share of DASH-HOST-002 and DASH-SRV-CTRL-005): a
 // running dashboard (models-rig) on a bus that records and delivers avatar frames and avatar.state events, a fake clock, and a
 // WebSocket test client. Everything is observed over HTTP and on the relay socket, so the tests name no module of the
 // implementation; the two seams the implementation owes are declared here and passed as `dashboardService` dependencies:
 //
-//   clock  the one time source of the relay and of the feed's receive stamp of `avatar.state` (DASH-AVR-008): `now()` in epoch
+//   clock  the one time source of the relay and of the feed's receive stamp of `avatar.state` (DASH-AV-AVR-008): `now()` in epoch
 //          milliseconds, plus setInterval / clearInterval / setTimeout / clearTimeout. Ping, terminate, the 1 s state tick,
 //          the 2 s rate windows, the 5 s send timeout and `since` all run on it, so no test waits on wall time.
 //   uiDir  the directory the built `avatar.html` is read from (default `locateUiDir()`).
@@ -68,7 +68,7 @@ export class RelayBus extends DashBus {
   /** Times the frame reader was started / stopped (the stop function `tailAvatarFrames` returned was called). */
   starts = 0;
   stops = 0;
-  /** Calls of `tail` (the feed's one read of the event stream, DASH-AVR-020) and of `recent` (the feed's replay). */
+  /** Calls of `tail` (the feed's one read of the event stream, DASH-AV-AVR-020) and of `recent` (the feed's replay). */
   tails = 0;
   recents = 0;
   private reader?: (f: AvatarFrame, id: string) => void;

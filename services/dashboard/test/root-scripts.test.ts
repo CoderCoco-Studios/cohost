@@ -7,7 +7,7 @@ const root = (f: string) => readFileSync(new URL(`../../../${f}`, import.meta.ur
 const TEST_RUN = 'scripts/test-env.sh node --import tsx --test "packages/*/test/*.test.ts" "services/*/test/*.test.ts" "services/*/test/ui/*.test.tsx"';
 const dashboardDir = `${repoRoot}services/dashboard`;
 
-// @spec DEPLOY-REPO-002, DASH-BUILD-006
+// @spec DEPLOY-REPO-002, DASH-SRV-BUILD-006
 test("test and test:only run the UI tests; test builds everything (the UI included) first, test:only builds nothing", () => {
   for (const name of ["test", "test:only"]) {
     assert.deepEqual(task(name).run, [TEST_RUN], name);
@@ -17,7 +17,7 @@ test("test and test:only run the UI tests; test builds everything (the UI includ
   assert.deepEqual(task("test:only").depends, []);
 });
 
-// @spec DEPLOY-REPO-002, DASH-BUILD-001
+// @spec DEPLOY-REPO-002, DASH-SRV-BUILD-001
 test("build runs the UI build, which runs vite in the dashboard package", () => {
   assert.ok(task("build").depends.includes("build:ui"));
   const ui = task("build:ui");
@@ -27,7 +27,7 @@ test("build runs the UI build, which runs vite in the dashboard package", () => 
   assert.deepEqual(ui.sources.map(rel), ["services/dashboard/ui/**", "packages/shared/src/**"]);
 });
 
-// @spec DEPLOY-REPO-002, DASH-BUILD-008
+// @spec DEPLOY-REPO-002, DASH-SRV-BUILD-008
 test("typecheck also type-checks the UI and its tests without emitting, and lint:ts runs after it", () => {
   assert.deepEqual(task("typecheck").run.slice(0, 2), ["tsc -b", "tsc -p services/dashboard/ui --noEmit"]);
   assert.ok(task("lint:ts").depends.includes("typecheck"));
@@ -38,7 +38,7 @@ test("clean removes the UI bundle too", () => {
   assert.deepEqual(task("clean").run, ["rm -rf packages/*/dist services/*/dist services/dashboard/dist-ui"]);
 });
 
-// @spec DASH-BUILD-007
+// @spec DASH-SRV-BUILD-007
 test("dashboard:ui runs the Vite dev server of the dashboard package", () => {
   const ui = task("dashboard:ui");
   assert.deepEqual(ui.run, ["node_modules/.bin/vite --config ui/vite.config.ts"]);
@@ -61,7 +61,7 @@ test("the .gitignore excludes data/ (the settings store, its backups, the projec
   assert.ok(!lines.some((l) => /(^|\/)\.env\b/.test(l)), "no .env pattern: there is no such file (DEPLOY-REPO-008)");
 });
 
-// @spec DASH-BUILD-008
+// @spec DASH-SRV-BUILD-008
 test("the UI tsconfig covers the UI source and test/ui and emits nothing", () => {
   const cfg = readFileSync(new URL("../ui/tsconfig.json", import.meta.url), "utf8").replace(/^\s*\/\/.*$/gm, "");
   const j = JSON.parse(cfg) as { compilerOptions: { noEmit: boolean; jsx: string }; include: string[] };

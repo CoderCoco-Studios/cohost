@@ -34,7 +34,7 @@ function ops(withRestarts: StackStatus) {
 
 const crashed: StackStatus = { docker: { ok: true }, services: [{ service: "redis", status: "running", health: "healthy", restartCount: 0 }, { service: "cortex", status: "restarting", restartCount: 6 }] };
 
-// @spec DASH-STACK-008
+// @spec DASH-HOST-STACK-008
 test("a rebuild request runs the rebuild action; the stack reads as starting while it runs, then the slot is free", async () => {
   const rec = recordingLog();
   const svc = new StackService({ log: rec.log, bus: () => "connected" });
@@ -54,7 +54,7 @@ test("a rebuild request runs the rebuild action; the stack reads as starting whi
   assert.equal(svc.request("launch", restarter).ok, true, "the slot is free again");
 });
 
-// @spec DASH-STACK-008
+// @spec DASH-HOST-STACK-008
 test("POST /stack/rebuild passes the gate (401 without the token) and answers 202 {ok, action: rebuild}", async () => {
   const rec = recordingLog();
   const svc = new StackService({ log: rec.log, bus: () => "connected" });
@@ -75,7 +75,7 @@ test("POST /stack/rebuild passes the gate (401 without the token) and answers 20
   assert.ok(f.calls.includes("rebuild"));
 });
 
-// @spec DASH-STACK-007, DASH-FEED-010
+// @spec DASH-HOST-STACK-007, DASH-SRV-FEED-010
 test("the probe reads container restart counts, and the snapshot carries them per container", async () => {
   const svc = new StackService({ log: recordingLog().log, bus: () => "connected" });
   const f = ops(crashed);
@@ -85,7 +85,7 @@ test("the probe reads container restart counts, and the snapshot carries them pe
   assert.deepEqual(svc.snapshot().services.map((c) => [c.service, c.restartCount]), [["cortex", 6], ["redis", 0]]);
 });
 
-// @spec DASH-STACK-010
+// @spec DASH-HOST-STACK-010
 test("the snapshot carries each container's isolation overrides as `overrides`: empty for none, absent where the probe could not read them; GET /stack serves them", async () => {
   const status: StackStatus = {
     docker: { ok: true },
@@ -114,7 +114,7 @@ test("the snapshot carries each container's isolation overrides as `overrides`: 
   assert.deepEqual(body.services.map((c) => [c.service, c.overrides]), [["avatar", { AVATAR_DRIVER: "null" }], ["cortex", {}], ["redis", undefined]]);
 });
 
-// @spec DASH-HTTP-014, MOD-MAN-007
+// @spec DASH-SRV-HTTP-014, MOD-MAN-007
 test("GET /services/manifest lists every unit of the manifest, ungated, and carries no argv material", async () => {
   const rec = recordingLog();
   const setup = setupControl({}, new CtlBus(), rec.log, TEST_GATE, { name: "compose", start: async () => ({ ok: true }), stop: async () => ({ ok: true }), restart: async () => ({ ok: true }) });
@@ -135,7 +135,7 @@ test("GET /services/manifest lists every unit of the manifest, ungated, and carr
   assert.doesNotMatch(JSON.stringify(body), /pnpm|composeName|isolatedEnv/);
 });
 
-// @spec DASH-HTTP-014
+// @spec DASH-SRV-HTTP-014
 test("GET /services/manifest lists the twenty units in manifest order, the tools service and the discord connector among them, each with the eight members and no compose name, pnpm filter or environment preset", async () => {
   const rec = recordingLog();
   const server = http.createServer(createDashboardHandler({
@@ -166,7 +166,7 @@ class Sock implements FeedSocket {
   close() {}
 }
 
-// @spec DASH-FEED-010
+// @spec DASH-SRV-FEED-010
 test("services snapshots are sent through the decorate overlay, and again whenever the stack snapshot changes", async () => {
   const tracker = new HealthTracker();
   let status: StackStatus = { docker: { ok: true }, services: [] };

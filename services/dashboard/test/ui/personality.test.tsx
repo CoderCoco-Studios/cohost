@@ -57,7 +57,7 @@ test("over 64 KiB the editor shows the size against the cap and Save is disabled
   assert.match(text(screen.getByText(/over the 64 KiB cap/)), /over the 64 KiB cap/i);
 });
 
-// @spec DASH-SET-015, DASH-UI-015
+// @spec DASH-SET-015, DASH-SHELL-UI-015
 test("Save sends PUT /personality with the text and reports saved only after a 2xx; a failure is an alert with the status and detail", async () => {
   const b = await open({ routes: { "PUT /personality": { status: 204 } } });
   const user = userEvent.setup();
@@ -90,7 +90,7 @@ test("Ctrl+S in the editor saves", async () => {
   assert.ok(screen.getByText("saved · brain reloaded"));
 });
 
-// @spec DASH-UI-006
+// @spec DASH-SHELL-UI-006
 test("saving the personality asks for the control token through the Access dialog on a 401 and says so on Cancel", async () => {
   const b = await open({ routes: { "PUT /personality": { status: 401, text: "unauthorized" } } });
   const user = userEvent.setup();
@@ -103,7 +103,7 @@ test("saving the personality asks for the control token through the Access dialo
   assert.match(text(screen.getByRole("alert")), /not done: locked/);
 });
 
-// @spec DASH-NAV-004
+// @spec DASH-SHELL-NAV-004
 test("unsaved personality text asks before the page is closed; saved text does not", async () => {
   await open({ routes: { "PUT /personality": { status: 204 } } });
   const ask = () => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };

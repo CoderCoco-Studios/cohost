@@ -1,4 +1,4 @@
-// The renderer's relay-message handling and the view it keeps (DASH-AVP-020 to DASH-AVP-036). Pure: the clock, the
+// The renderer's relay-message handling and the view it keeps (DASH-AV-AVP-020 to DASH-AV-AVP-036). Pure: the clock, the
 // loader and the preview flag are passed in, so no socket, DOM or 3D library is needed to drive it.
 import { parseFrame, type Frame } from "./frame";
 import { poseAt, type HeldFrame } from "./ease";
@@ -6,7 +6,7 @@ import { modelUrl } from "./loader-url";
 import type { Framing } from "./framing";
 import type { Draft } from "./preview";
 
-/** The socket's path; the preview asks for `preview=1` (DASH-AVP-035). */
+/** The socket's path; the preview asks for `preview=1` (DASH-AV-AVP-035). */
 export const SOCKET_PATH = (preview: boolean): string => (preview ? "/avatar/ws?preview=1" : "/avatar/ws");
 
 /** The driver state the relay reports (`status` messages). */
@@ -20,7 +20,7 @@ export interface AvatarSnapshot {
   modelName: string | null;
 }
 
-/** The loader the session asks; `request` takes the URL and version of DASH-AVP-023, `clear` draws no model. */
+/** The loader the session asks; `request` takes the URL and version of DASH-AV-AVP-023, `clear` draws no model. */
 export interface ModelRequests {
   request(target: { url: string; version: string }): void;
   clear(): void;
@@ -36,7 +36,7 @@ export interface AvatarState {
   /** Handles one text message of the socket; anything it does not accept is ignored. */
   message(raw: string): void;
   socketOpen(open: boolean): void;
-  /** A preview's draft (DASH-AVP-036); ignored outside preview mode. */
+  /** A preview's draft (DASH-AV-AVP-036); ignored outside preview mode. */
   draft(d: Draft): void;
   snapshot(): AvatarSnapshot;
 }
@@ -52,8 +52,8 @@ const STATUS_STATES = ["off", "waiting", "live"] as const;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
-/** A `view` (DASH-AVR-006): a model version or null, and a framing whose zoom is positive and whose numbers are finite (owner ruling 3). */
-// @spec DASH-AVP-038
+/** A `view` (DASH-AV-AVR-006): a model version or null, and a framing whose zoom is positive and whose numbers are finite (owner ruling 3). */
+// @spec DASH-AV-AVP-038
 function parseView(m: Record<string, unknown>): View | null {
   let model: View["model"];
   if (m.model === null) model = null;
@@ -75,7 +75,7 @@ function parseStatus(m: Record<string, unknown>): AvatarStatus | null {
  * The renderer's state: the last view, the drafts of a preview, the last valid frame and the socket flag. Each change it
  * asks the loader for what the model should be, once per change of version, so a framing-only view loads nothing.
  */
-// @spec DASH-AVP-020, DASH-AVP-022, DASH-AVP-023, DASH-AVP-024, DASH-AVP-028, DASH-AVP-030, DASH-AVP-032
+// @spec DASH-AV-AVP-020, DASH-AV-AVP-022, DASH-AV-AVP-023, DASH-AV-AVP-024, DASH-AV-AVP-028, DASH-AV-AVP-030, DASH-AV-AVP-032
 export function createAvatarState(opts: AvatarStateOptions): AvatarState {
   let view: View = { model: null, framing: { ...DEFAULT_FRAMING } };
   let draftModel: { name: string } | null = null;

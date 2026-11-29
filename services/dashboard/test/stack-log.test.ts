@@ -48,7 +48,7 @@ async function rig() {
   return { svc, f, feed, socks, add, rec };
 }
 
-// @spec DASH-FEED-014
+// @spec DASH-HOST-FEED-014
 test("on connect with a record, a stack-log reset snapshot follows stack-progress, holding every delta up to its seq", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { svc, feed, add } = await rig();
@@ -85,7 +85,7 @@ test("on connect with a record, a stack-log reset snapshot follows stack-progres
   feed.stop();
 });
 
-// @spec DASH-FEED-015
+// @spec DASH-HOST-FEED-015
 test("each non-empty frame goes as a delta to every open unredacted socket, seq counting up from 1 within a run", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { svc, feed, add } = await rig();
@@ -111,7 +111,7 @@ test("each non-empty frame goes as a delta to every open unredacted socket, seq 
   feed.stop();
 });
 
-// @spec DASH-FEED-017
+// @spec DASH-HOST-FEED-017
 test("a new record sends every open unredacted socket an empty seq-0 reset before its first stack-progress", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { svc, f, feed, add } = await rig();
@@ -132,7 +132,7 @@ test("a new record sends every open unredacted socket an empty seq-0 reset befor
   feed.stop();
 });
 
-// @spec DASH-FEED-018
+// @spec DASH-HOST-FEED-018
 test("at the end, the final delta (FINISHED or FAILED) reaches each socket before the final stack-progress", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { svc, f, feed, add } = await rig();
@@ -149,7 +149,7 @@ test("at the end, the final delta (FINISHED or FAILED) reaches each socket befor
   feed.stop();
 });
 
-// @spec DASH-FEED-016
+// @spec DASH-HOST-FEED-016
 test("a socket over 1 MiB buffered is skipped, then gets a reset snapshot at a later delta once drained, followed by later deltas", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { svc, feed, add } = await rig();
@@ -177,7 +177,7 @@ test("a socket over 1 MiB buffered is skipped, then gets a reset snapshot at a l
   feed.stop();
 });
 
-// @spec DASH-FEED-016
+// @spec DASH-HOST-FEED-016
 test("a waiting socket that drains after the action ended gets its reset at a 100 ms flush tick", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { svc, f, feed, add } = await rig();
@@ -207,7 +207,7 @@ test("a waiting socket that drains after the action ended gets its reset at a 10
   feed.stop();
 });
 
-// @spec DASH-FEED-014
+// @spec DASH-HOST-FEED-014
 test("a frame queued while a connect's snapshot is being taken reaches that socket as the next delta, after the snapshot", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { svc, feed, add } = await rig();
@@ -226,7 +226,7 @@ test("a frame queued while a connect's snapshot is being taken reaches that sock
   feed.stop();
 });
 
-// @spec DASH-FEED-014, DASH-FEED-016
+// @spec DASH-HOST-FEED-014, DASH-HOST-FEED-016
 test("a frame queued while a drained socket's resync snapshot is being taken reaches it as the next delta, after the snapshot", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { svc, feed, add } = await rig();
@@ -247,7 +247,7 @@ test("a frame queued while a drained socket's resync snapshot is being taken rea
   feed.stop();
 });
 
-// @spec DASH-FEED-014, DASH-FEED-015
+// @spec DASH-HOST-FEED-014, DASH-HOST-FEED-015
 test("a stack-log listener or snapshot receiver that throws is logged; the other listeners still get every message", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { svc, feed, rec } = await rig();

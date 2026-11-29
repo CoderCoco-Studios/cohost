@@ -7,7 +7,7 @@ import { TOKEN_LABEL, UNLOCKS } from "./text";
 
 function stateText(t: { present: boolean; scope: "tab" | "browser" | null }, session: boolean): string {
   if (t.present) return `Unlocked · ${t.scope === "browser" ? "this browser" : "this tab"}`;
-  if (session) return "Unlocked (this browser)"; // the unlock link's session cookie (DASH-ACC-008)
+  if (session) return "Unlocked (this browser)"; // the unlock link's session cookie (DASH-SHELL-ACC-008)
   return "Locked";
 }
 
@@ -17,7 +17,7 @@ function TokenRow({ kind }: { kind: TokenKind }) {
   const [changing, setChanging] = useState(false);
   const t = state[kind];
   const session = state.unlocked;
-  // Lock forgets a held token and, in a browser the unlock link unlocked, ends its session cookie too (DASH-ACC-007, DASH-UNL-008).
+  // Lock forgets a held token and, in a browser the unlock link unlocked, ends its session cookie too (DASH-SHELL-ACC-007, DASH-SHELL-UNL-008).
   const lock = async (): Promise<void> => {
     access.lock(kind);
     if (session && (await api.post("/unlock/forget")).ok) access.markUnlocked(false);
@@ -41,9 +41,9 @@ function TokenRow({ kind }: { kind: TokenKind }) {
 
 /**
  * The Access panel: the dashboard's one token with its state (Unlocked with its storage scope, Unlocked (this browser) when
- * the unlock link's session cookie unlocked the browser, or Locked), what it unlocks, and Change token and Lock (DASH-ACC-008).
+ * the unlock link's session cookie unlocked the browser, or Locked), what it unlocks, and Change token and Lock (DASH-SHELL-ACC-008).
  */
-// @spec DASH-ACC-008, DASH-ACC-007
+// @spec DASH-SHELL-ACC-008, DASH-SHELL-ACC-007
 export function TokenPanel() {
   const { state, access } = useAccess();
   const api = useApi();

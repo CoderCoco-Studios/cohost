@@ -26,19 +26,19 @@ export interface BodyState {
   glitch?: number;
   /** How many glitches have played. */
   glitches: number;
-  /** Mouth is speaking (DASH-FLOW-010). */
+  /** Mouth is speaking (DASH-BODY-FLOW-010). */
   speaking: boolean;
-  /** The line Follow one line shows (DASH-LAB-051). */
+  /** The line Follow one line shows (DASH-BODY-LAB-051). */
   follow: string;
-  /** The events of each line, in arrival order, by line id (DASH-LAB-051). */
+  /** The events of each line, in arrival order, by line id (DASH-BODY-LAB-051). */
   lines: Record<string, FeedEvent[]>;
-  /** The line (or the one event) whose route is highlighted while the operator hovers or focuses it (DASH-FLOW-011). */
+  /** The line (or the one event) whose route is highlighted while the operator hovers or focuses it (DASH-BODY-FLOW-011). */
   hover?: { line?: string; event?: FeedEvent };
   /** Changes at most once a second while live events arrive, so the counted key numbers re-read the log (DASH-BODY-007). */
   counted: number;
-  /** Under reduced motion: the route drawn as a static highlight, in place of packets (DASH-FLOW-018). */
+  /** Under reduced motion: the route drawn as a static highlight, in place of packets (DASH-BODY-FLOW-018). */
   highlight?: RouteFlow;
-  /** Under reduced motion: the part the latest pulse marks, without a pulse (DASH-FLOW-018). */
+  /** Under reduced motion: the part the latest pulse marks, without a pulse (DASH-BODY-FLOW-018). */
   marked?: PartId;
 }
 
@@ -48,7 +48,7 @@ export interface BodyModel {
   queue: PacketQueue;
   setFrozen(on: boolean): void;
   setSlow(on: boolean): void;
-  /** Draws a feed row's event again (DASH-FLOW-012). */
+  /** Draws a feed row's event again (DASH-BODY-FLOW-012). */
   redraw(ev: FeedEvent): void;
   follow(line: string): void;
   hover(target: BodyState["hover"]): void;
@@ -61,13 +61,13 @@ export interface BodyModel {
 const models = new WeakMap<Feed, BodyModel>();
 
 /** The model of a feed, built on first use and kept for the feed's life. */
-// @spec DASH-BODY-007, DASH-BODY-016, DASH-BODY-039, DASH-BODY-043, DASH-FLOW-001, DASH-FLOW-010, DASH-FLOW-017, DASH-FLOW-018, DASH-FLOW-021
+// @spec DASH-BODY-007, DASH-BODY-016, DASH-BODY-039, DASH-BODY-043, DASH-BODY-FLOW-001, DASH-BODY-FLOW-010, DASH-BODY-FLOW-017, DASH-BODY-FLOW-018, DASH-BODY-FLOW-021
 export function bodyModel(feed: Feed, now: () => number, timers: { setTimeout: (fn: () => void, ms: number) => number; clearTimeout?: (id: number) => void }): BodyModel {
   const existing = models.get(feed);
   if (existing) return existing;
   const state = createStore<BodyState>({ packets: 0, frozen: false, slow: false, speaking: false, follow: "", lines: {}, counted: 0, glitches: 0 });
   const bump = () => state.set((s) => ({ ...s, packets: s.packets + 1 }));
-  // A packet added or removed re-renders the packet layer; an event that adds none does not (DASH-FLOW-013).
+  // A packet added or removed re-renders the packet layer; an event that adds none does not (DASH-BODY-FLOW-013).
   const queue = createPacketQueue({ onRemove: bump });
   const log = createActivityLog();
   const mouth = createMouthSpeaking();
@@ -79,7 +79,7 @@ export function bodyModel(feed: Feed, now: () => number, timers: { setTimeout: (
   let speakTimer: number | undefined;
   /**
    * While Mouth speaks, re-check when the next open line times out (300 s after that line's own last activity), so a line with
-   * no end stops whether or not other events arrive (DASH-FLOW-010).
+   * no end stops whether or not other events arrive (DASH-BODY-FLOW-010).
    */
   const watchSpeaking = (): void => {
     if (speakTimer !== undefined) timers.clearTimeout?.(speakTimer);
@@ -130,7 +130,7 @@ export function bodyModel(feed: Feed, now: () => number, timers: { setTimeout: (
     const reduced = reducedMotion();
     if (reduced) { if (!replay) still(ev); }
     else if (attached > 0) { const last = queue.packets().at(-1); queue.offer(ev); if (queue.packets().at(-1) !== last) bump(); }
-    // The connect replay is history: it never makes Mouth speak (DASH-FLOW-010).
+    // The connect replay is history: it never makes Mouth speak (DASH-BODY-FLOW-010).
     if (!replay) mouth.apply(ev, t);
     const line = lineIdOf(ev);
     const cmd = ev.type === "control" ? (ev.data as { cmd?: unknown } | null)?.cmd : undefined;

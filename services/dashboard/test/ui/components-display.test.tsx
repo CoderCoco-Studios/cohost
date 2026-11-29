@@ -8,7 +8,7 @@ import { ActionStatus } from "../../ui/src/components/ActionStatus";
 import { EmptyState, ErrorState, LoadingState } from "../../ui/src/components/StateBlocks";
 import { Icon } from "../../ui/src/components/Icon";
 
-// @spec DASH-THEME-004
+// @spec DASH-SHELL-THEME-004
 test("each of the five statuses is an SVG shape that differs per status, the word as text, and a status class", () => {
   const kinds: StatusKind[] = ["ok", "warn", "bad", "building", "stopped"];
   const shapes = new Set<string>();
@@ -25,7 +25,7 @@ test("each of the five statuses is an SVG shape that differs per status, the wor
   assert.equal(shapes.size, 5, "every status has its own shape");
 });
 
-// @spec DASH-THEME-004
+// @spec DASH-SHELL-THEME-004
 test("the statuses use the shapes the design names: filled circle, triangle, cross, open ring, dashed ring", () => {
   const html = (k: StatusKind) => render(<Status status={k} label="x" />).container.querySelector("svg")!.innerHTML;
   assert.match(html("ok"), /<circle[^>]*fill="currentColor"/);
@@ -35,7 +35,7 @@ test("the statuses use the shapes the design names: filled circle, triangle, cro
   assert.match(html("stopped"), /<circle[^>]*stroke-dasharray="2 2"/);
 });
 
-// @spec DASH-THEME-004
+// @spec DASH-SHELL-THEME-004
 test("service states map to the design's table: Up ok, Degraded and Stale warn, Down and Crash-looping bad, Unknown stopped, a starting unit building", () => {
   const s = (state: string, hbState?: string) => serviceStatus({ service: "x", state, restarts: 0, ...(hbState ? { heartbeat: { service: "x", state: hbState, deps: {} } } : {}) } as never);
   assert.deepEqual(s("up"), { status: "ok", word: "Up" });
@@ -47,7 +47,7 @@ test("service states map to the design's table: Up ok, Degraded and Stale warn, 
   assert.deepEqual(s("unknown"), { status: "stopped", word: "Unknown" });
 });
 
-// @spec DASH-THEME-004
+// @spec DASH-SHELL-THEME-004
 test("stack states map to the design's table", () => {
   assert.deepEqual(stackStatus("up"), { status: "ok", word: "Up" });
   assert.deepEqual(stackStatus("degraded"), { status: "warn", word: "Degraded" });
@@ -78,7 +78,7 @@ test("Banner is a note in a tone; a bad banner is an alert and the others a stat
   assert.match(screen.getByRole("alert").className, /note-bad/);
 });
 
-// @spec DASH-UI-015, DASH-A11Y-004
+// @spec DASH-SHELL-UI-015, DASH-SHELL-A11Y-004
 test("ActionStatus announces success in an <output> and a failure in a role=alert with the status and detail, dismissable", async () => {
   const user = userEvent.setup();
   let dismissed = 0;
@@ -92,7 +92,7 @@ test("ActionStatus announces success in an <output> and a failure in a role=aler
   assert.equal(dismissed, 1);
 });
 
-// @spec DASH-UI-015
+// @spec DASH-SHELL-UI-015
 test("ActionStatus shows nothing while idle or pending, but keeps the live region mounted so a later message is announced", () => {
   const { rerender } = render(<ActionStatus state={{ kind: "idle" }} />);
   assert.equal(document.querySelector("output")!.textContent, "");
@@ -114,7 +114,7 @@ test("state blocks: empty, loading (aria-busy status) and error (alert with Retr
   assert.equal(retried, 1);
 });
 
-// @spec DASH-A11Y-008
+// @spec DASH-SHELL-A11Y-008
 test("an Icon is decorative: aria-hidden, not focusable", () => {
   const { container } = render(<Icon name="external" />);
   const svg = container.querySelector("svg")!;

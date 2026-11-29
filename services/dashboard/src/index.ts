@@ -11,7 +11,7 @@
  * Two listeners: the full surface on the `--host` address (default 127.0.0.1) and a LAN listener on all interfaces
  * that serves only the sink page and its audio.
  *
- * The entry first reads its arguments (`--host <address>`, `--advanced`, `--open`; DASH-CTRL-012), then opens the settings store (running config recovery mode while it cannot be used, `recovery.ts`) and then makes one
+ * The entry first reads its arguments (`--host <address>`, `--advanced`, `--open`; DASH-SRV-CTRL-012), then opens the settings store (running config recovery mode while it cannot be used, `recovery.ts`) and then makes one
  * call to the shared bootstrap with the store's configuration; the service itself is `service.ts`.
  */
 import { createLogger } from "@cohost/config";
@@ -22,7 +22,7 @@ import { firstOnly, openInBrowser } from "./opener.js";
 import { parseDashboardArgs } from "./args.js";
 
 // An argument the dashboard does not take ends the process before the settings store is opened or anything is bound.
-// @spec DASH-CTRL-012
+// @spec DASH-SRV-CTRL-012
 const parsed = parseDashboardArgs(process.argv.slice(2));
 if (!parsed.ok) {
   process.stderr.write(`dashboard: ${parsed.why}\n${parsed.usage}\n`);
@@ -30,12 +30,12 @@ if (!parsed.ok) {
 }
 const { host, advanced } = parsed.flags;
 
-/** `mise run dashboard --open`: the start unlock link goes to the browser opener once the listener is bound (DASH-UNL-014). */
-// @spec DASH-UNL-014
+/** `mise run dashboard --open`: the start unlock link goes to the browser opener once the listener is bound (DASH-SHELL-UNL-014). */
+// @spec DASH-SHELL-UNL-014
 // One opener for the whole process: recovery mode and the normal mode after it share it, so only the first line is opened.
 const open = parsed.flags.open ? firstOnly((url: string, warn: (msg: string) => void): void => { void openInBrowser(url, { warn }); }) : undefined;
 
-// @spec DASH-HTTP-016, DASH-RCV-001
+// @spec DASH-SRV-HTTP-016, DASH-HOST-RCV-001
 await startDashboard({
   host, advanced,
   makeLog: () => createLogger("dashboard"),

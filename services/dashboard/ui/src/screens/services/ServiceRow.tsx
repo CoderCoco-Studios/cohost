@@ -27,7 +27,7 @@ function Age({ s }: { s: ServiceHealth }) {
 
 export interface RowProps {
   s: ServiceHealth;
-  /** The reason the settings keep this optional service off, when the stack derives it off and it has no container (DASH-UI-071). */
+  /** The reason the settings keep this optional service off, when the stack derives it off and it has no container (DASH-HOST-UI-071). */
   off?: string | undefined;
   /** The manifest's descriptor when this service is a manifest unit. */
   unit: UnitDescriptor | undefined;
@@ -47,10 +47,10 @@ export function lifecycleResult(r: ApiResult<{ ok: boolean; detail?: string }>):
 }
 
 /**
- * One service row, keyed by the service name by its parent so it is patched in place (DASH-UI-007): the status, the plain
- * why, the last-seen text, and, for a manifest unit, its actions with per-action feedback (DASH-UI-008, DASH-UI-015).
+ * One service row, keyed by the service name by its parent so it is patched in place (DASH-SHELL-UI-007): the status, the plain
+ * why, the last-seen text, and, for a manifest unit, its actions with per-action feedback (DASH-SHELL-UI-008, DASH-SHELL-UI-015).
  */
-// @spec DASH-UI-007, DASH-UI-008, DASH-UI-035, DASH-UI-037, DASH-UI-071, MOD-PAUSE-001, MOD-PAUSE-002, MOD-PAUSE-003, MOD-LIFE-002
+// @spec DASH-SHELL-UI-007, DASH-SHELL-UI-008, DASH-HOST-UI-035, DASH-HOST-UI-037, DASH-HOST-UI-071, MOD-PAUSE-001, MOD-PAUSE-002, MOD-PAUSE-003, MOD-LIFE-002
 export const ServiceRow = memo(function ServiceRow({ s, off, unit, blocked, isolatedBy, onTest, egress }: RowProps) {
   const api = useApi();
   const act = useAction();
@@ -58,7 +58,7 @@ export const ServiceRow = memo(function ServiceRow({ s, off, unit, blocked, isol
   const [mode, setMode] = useState("");
   const [isolated, setIsolated] = useState(false);
   const [working, setWorking] = useState("");
-  // Off is not a fault: a stopped status with the reason, keeping Start (an isolated start included) and Test (DASH-UI-071).
+  // Off is not a fault: a stopped status with the reason, keeping Start (an isolated start included) and Test (DASH-HOST-UI-071).
   const isOff = off !== undefined;
   const info = isOff ? { status: "stopped" as const, word: "Off" } : serviceStatus(s);
   const attention = !isOff && needsAttention(s);

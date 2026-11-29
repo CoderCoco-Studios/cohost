@@ -7,7 +7,7 @@ import { relay, tmpUi, connect } from "./relay-rig.js";
 import { send } from "./models-rig.js";
 
 // GET /avatar and its Content-Security-Policy, the avatar share of the LAN listener's route list and of the
-// ungated list (DASH-AVP-001, DASH-AVP-002, DASH-HOST-002, DASH-CTRL-005).
+// ungated list (DASH-AV-AVP-001, DASH-AV-AVP-002, DASH-HOST-002, DASH-SRV-CTRL-005).
 
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' blob: data:; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 const PAGE = "<!doctype html><title>Avatar</title><script type=\"module\" src=\"/assets/avatar-abc.js\"></script>";
@@ -19,7 +19,7 @@ function builtUi(): string {
   return ui;
 }
 
-// @spec DASH-AVP-001, DASH-AVP-002
+// @spec DASH-AV-AVP-001, DASH-AV-AVP-002
 test("GET and HEAD /avatar answer the built avatar.html on both listeners, read per request, GET with the fixed policy", async (t) => {
   const ui = builtUi();
   const r = await relay(t, { uiDir: ui });
@@ -41,7 +41,7 @@ test("GET and HEAD /avatar answer the built avatar.html on both listeners, read 
   assert.match((await r.get("/")).text, /<title>/, "every other route is unaffected");
 });
 
-// @spec DASH-AVP-001
+// @spec DASH-AV-AVP-001
 test("with no avatar.html (or one that is not a regular file) /avatar is a 503 'not built' page that loads nothing and names mise run build", async (t) => {
   const ui = tmpUi();
   writeFileSync(join(ui, "index.html"), "<!doctype html><title>x</title>");
@@ -68,7 +68,7 @@ test("the LAN listener serves GET /avatar, HEAD /avatar and /avatar/model of the
   const r = await relay(t, { uiDir: builtUi() });
   assert.equal((await r.lan("GET", "/avatar")).status, 200);
   assert.equal((await r.lan("HEAD", "/avatar")).status, 200);
-  assert.notEqual((await r.lan("GET", "/avatar/model")).headers["content-type"], "text/plain; charset=utf-8", "the route is the LAN's (DASH-MDL-008)");
+  assert.notEqual((await r.lan("GET", "/avatar/model")).headers["content-type"], "text/plain; charset=utf-8", "the route is the LAN's (DASH-AV-MDL-008)");
   for (const [method, path] of [
     ["GET", "/avatar/renderer"], ["GET", "/avatar/models"], ["GET", "/avatar/models/Aiko.vrm"], ["GET", "/avatar/ws"],
     ["POST", "/avatar"], ["POST", "/avatar/models"], ["DELETE", "/avatar/models/Aiko.vrm"], ["PUT", "/avatar/model"], ["GET", "/avatar/"], ["GET", "/avatar/x"], ["GET", "/Avatar"],
@@ -92,7 +92,7 @@ test("a /avatar/ws upgrade is accepted on the LAN listener while an upgrade to a
   }
 });
 
-// @spec DASH-CTRL-005
+// @spec DASH-SRV-CTRL-005
 test("GET /avatar, /avatar/renderer, /avatar/model and the /avatar/ws relay need no token", async (t) => {
   const r = await relay(t, { uiDir: builtUi() });
   assert.equal((await send(r.port, "GET", "/avatar")).status, 200);

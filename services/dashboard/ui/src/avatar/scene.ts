@@ -24,13 +24,13 @@ export interface LoadedModel {
   version: VrmVersion;
   box: Box;
   lookAt: LookAtRanges | null;
-  /** The expression the last frame wrote, so the next frame can return it to 0 (DASH-AVP-010). */
+  /** The expression the last frame wrote, so the next frame can return it to 0 (DASH-AV-AVP-010). */
   lastExpression: string;
-  /** The model's expressions by name: the only targets a frame's expression names can reach (DASH-AVP-013). */
+  /** The model's expressions by name: the only targets a frame's expression names can reach (DASH-AV-AVP-013). */
   expressions: Map<string, VRMExpression>;
 }
 
-/** The canvas and the scene: a transparent, alpha-cleared WebGL context (DASH-AVP-006) and lights. */
+/** The canvas and the scene: a transparent, alpha-cleared WebGL context (DASH-AV-AVP-006) and lights. */
 export function createStage(canvas: HTMLCanvasElement): Stage {
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true });
   renderer.setClearColor(0x000000, 0);
@@ -59,9 +59,9 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
 
 /**
  * Parses the fetched bytes as a glTF with the VRM plugin. Every URL the loader would request must be a `data:` or `blob:`
- * one (DASH-AVP-008), so a model that points elsewhere fails rather than fetching.
+ * one (DASH-AV-AVP-008), so a model that points elsewhere fails rather than fetching.
  */
-// @spec DASH-AVP-008
+// @spec DASH-AV-AVP-008
 export async function loadVrm(stage: Stage, bytes: ArrayBuffer, signal: AbortSignal): Promise<LoadedModel> {
   const loader = new GLTFLoader();
   loader.register((parser) => new VRMLoaderPlugin(parser));
@@ -82,13 +82,13 @@ export async function loadVrm(stage: Stage, bytes: ArrayBuffer, signal: AbortSig
   }
   const version: VrmVersion = vrm.meta.metaVersion === "0" ? "0.x" : "1.0";
   if (version === "0.x") VRMUtils.rotateVRM0(vrm);
-  // The model's own overrides go: mouth, blink and look-at follow the frame, whatever the model's author set (DASH-AVP-017).
+  // The model's own overrides go: mouth, blink and look-at follow the frame, whatever the model's author set (DASH-AV-AVP-017).
   for (const e of vrm.expressionManager?.expressions ?? []) {
     e.overrideBlink = "none";
     e.overrideMouth = "none";
     e.overrideLookAt = "none";
   }
-  // No automatic look-at target (DASH-AVP-016).
+  // No automatic look-at target (DASH-AV-AVP-016).
   if (vrm.lookAt) vrm.lookAt.autoUpdate = false;
   const left = vrm.humanoid?.getNormalizedBoneNode("leftUpperArm");
   const right = vrm.humanoid?.getNormalizedBoneNode("rightUpperArm");
@@ -102,7 +102,7 @@ export async function loadVrm(stage: Stage, bytes: ArrayBuffer, signal: AbortSig
   return { vrm, version, box, lookAt: lookAtRanges(vrm), lastExpression: "", expressions };
 }
 
-/** The look-at range maps' input limits, when the model has a look-at (DASH-AVP-016). */
+/** The look-at range maps' input limits, when the model has a look-at (DASH-AV-AVP-016). */
 function lookAtRanges(vrm: VRM): LookAtRanges | null {
   const applier = vrm.lookAt?.applier as unknown as Partial<Record<"rangeMapHorizontalOuter" | "rangeMapVerticalUp" | "rangeMapVerticalDown", { inputMaxValue: number }>> | undefined;
   if (!applier?.rangeMapHorizontalOuter || !applier.rangeMapVerticalUp || !applier.rangeMapVerticalDown) return null;
@@ -113,13 +113,13 @@ function lookAtRanges(vrm: VRM): LookAtRanges | null {
   };
 }
 
-/** Removes a model from the scene and releases its geometry, textures and materials (DASH-AVP-025). */
+/** Removes a model from the scene and releases its geometry, textures and materials (DASH-AV-AVP-025). */
 export function disposeVrm(stage: Stage, model: LoadedModel): void {
   stage.pivot.remove(model.vrm.scene);
   VRMUtils.deepDispose(model.vrm.scene);
 }
 
-/** Places the model for a framing: the camera, the pivot and the turn of the plan (DASH-AVP-021). */
+/** Places the model for a framing: the camera, the pivot and the turn of the plan (DASH-AV-AVP-021). */
 export function applyFraming(stage: Stage, plan: FramePlan): void {
   stage.camera.position.set(...plan.camera);
   stage.camera.lookAt(...plan.target);
@@ -127,7 +127,7 @@ export function applyFraming(stage: Stage, plan: FramePlan): void {
   stage.pivot.rotation.y = plan.modelRotationY;
 }
 
-/** Writes a frame to the model's expressions, head and gaze (DASH-AVP-010 to DASH-AVP-016); arms and framing are set elsewhere. */
+/** Writes a frame to the model's expressions, head and gaze (DASH-AV-AVP-010 to DASH-AV-AVP-016); arms and framing are set elsewhere. */
 export function applyPose(model: LoadedModel, pose: Frame): void {
   applyExpressionWrites(model.expressions, expressionWrites(model.lastExpression, pose));
   model.lastExpression = pose.expression;

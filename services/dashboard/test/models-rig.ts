@@ -1,4 +1,4 @@
-// Shared rig for the avatar model store tests (DASH-MDL-*, the applied view): glTF binary fixtures and a running dashboard
+// Shared rig for the avatar model store tests (DASH-AV-MDL-*, the applied view): glTF binary fixtures and a running dashboard
 // (the real `dashboardService` on `runService`, both listeners, a throwaway data dir and settings store). Everything is
 // observed over HTTP and on disk, so the tests name no module of the implementation.
 import http from "node:http";
@@ -173,9 +173,9 @@ export interface RigOpts {
   seed?: Record<string, Buffer>;
   /** Whether to create the (empty) model folder before start. */
   folder?: boolean;
-  /** Replaces the write of each upload chunk (the disk-full seam of DASH-MDL-029); the rig still counts the chunks it sees. */
+  /** Replaces the write of each upload chunk (the disk-full seam of DASH-AV-MDL-029); the rig still counts the chunks it sees. */
   writeChunk?: ModelStore["writeChunk"];
-  /** Delays every model listing (widens the race of DASH-AVR-028). */
+  /** Delays every model listing (widens the race of DASH-AV-AVR-028). */
   pause?: () => Promise<void>;
   /** The bus the dashboard runs on (default a `DashBus`); the relay tests pass one that records and delivers avatar frames. */
   bus?: DashBus;

@@ -44,7 +44,7 @@ export class ViewersClient {
 
 export interface ViewersDeps {
   client: ViewersClient;
-  /** The one lock: every `/viewers` route, the reads included, passes its gate (DASH-CTRL-011). */
+  /** The one lock: every `/viewers` route, the reads included, passes its gate (DASH-SRV-CTRL-011). */
   gate: Gate;
 }
 
@@ -66,7 +66,7 @@ const nonBlank = (x: unknown): x is string => typeof x === "string" && x.trim() 
 /** Serves every `/viewers` route; returns false when the path is not one of ours. */
 export async function handleViewers(d: ViewersDeps, req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<boolean> {
   if (url.pathname !== "/viewers" && !url.pathname.startsWith("/viewers/")) return false;
-  // The one gate of every control-token route: the bearer token or this browser's session cookie (DASH-CTRL-011).
+  // The one gate of every control-token route: the bearer token or this browser's session cookie (DASH-SRV-CTRL-011).
   const verdict = await authorized(d.gate, req);
   if (verdict !== "ok") {
     req.resume();

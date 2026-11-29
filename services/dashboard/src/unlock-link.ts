@@ -1,6 +1,6 @@
 /**
- * `mise run dashboard:unlock`: asks the running dashboard for a fresh unlock link and prints it (DASH-UNL-007). The request
- * carries the control token (`POST /unlock/link`, DASH-UNL-006), so it gives nothing the token does not already give.
+ * `mise run dashboard:unlock`: asks the running dashboard for a fresh unlock link and prints it (DASH-SHELL-UNL-007). The request
+ * carries the control token (`POST /unlock/link`, DASH-SHELL-UNL-006), so it gives nothing the token does not already give.
  */
 import { peekStore, processIo, type StoreOptions } from "@cohost/store";
 import { unlockBase } from "./access.js";
@@ -10,7 +10,7 @@ import { parseUnlockArgs } from "./args.js";
 export interface UnlockLinkDeps {
   /** Read for `CONTROL_TOKEN` only; this process's environment by default. */
   env?: NodeJS.ProcessEnv;
-  /** The `--host <address>` the dashboard was started with (DASH-CTRL-012); `127.0.0.1` when absent. */
+  /** The `--host <address>` the dashboard was started with (DASH-SRV-CTRL-012); `127.0.0.1` when absent. */
   host?: string;
   /** Asks for the token on the terminal without echo; undefined when there is no terminal. */
   askToken?: () => Promise<string> | undefined;
@@ -24,7 +24,7 @@ export interface UnlockLinkDeps {
  * `127.0.0.1`) and the port read from the stored `dashboard` section through a read-only open, the schema default when the
  * store cannot be read, as config recovery mode reads it. No other environment variable is read.
  */
-// @spec DASH-UNL-007, STORE-TOK-005
+// @spec DASH-SHELL-UNL-007, STORE-TOK-005
 export async function freshUnlockLink(d: UnlockLinkDeps = {}): Promise<{ ok: true; url: string } | { ok: false; why: string }> {
   const env = d.env ?? process.env;
   let token = (env.CONTROL_TOKEN ?? "").trim();

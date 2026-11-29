@@ -18,10 +18,10 @@ export interface FieldProps {
 
 /**
  * A label, a control and its help and error text, wired for assistive technology: `<label for>`, `aria-describedby`
- * naming the help and the error, `aria-invalid` while there is an error (DASH-A11Y-003). The control is a render
+ * naming the help and the error, `aria-invalid` while there is an error (DASH-SHELL-A11Y-003). The control is a render
  * prop so any native element can sit in it: `<Field label="Port">{(p) => <input {...p} className="field" />}</Field>`.
  */
-// @spec DASH-A11Y-003
+// @spec DASH-SHELL-A11Y-003
 export function Field({ label, help, error, className, children }: FieldProps) {
   const id = useId();
   const helpId = help ? `${id}-help` : undefined, errorId = error ? `${id}-error` : undefined;

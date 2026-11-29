@@ -10,14 +10,14 @@ const buttons = () => within(card()).queryAllByRole("button").map((b) => b.textC
 const press = async (name: string) => userEvent.setup().click(within(card()).getByRole("button", { name }));
 const confirm = (name: string) => userEvent.setup().click(within(screen.getByRole("dialog")).getByRole("button", { name }));
 
-// @spec DASH-UI-018
+// @spec DASH-HOST-UI-018
 test("the card shows the stack state as a status with a sentence of cause", async () => {
   await mountServices({ control: ON, stack: stackMsg({ state: "up" }), services: [] });
   assert.ok(within(card()).getByText("Up", { selector: ".st" }) !== null);
   assert.match(card().textContent ?? "", /Docker is running\. The bus \(Redis\) is connected\./);
 });
 
-// @spec DASH-UI-018
+// @spec DASH-HOST-UI-018
 test("the card says how many services are healthy and sums up the last action in one plain line", async () => {
   const { app } = await mountServices({ services: [svc("chat"), svc("voice", { state: "down" }), svc("ears")], stack: stackMsg({ state: "degraded" }) });
   const before = app.clock.now;
@@ -27,7 +27,7 @@ test("the card says how many services are healthy and sums up the last action in
   assert.match(card().textContent ?? "", /Last action: launch finished 14 minutes ago, ok\./);
 });
 
-// @spec DASH-UI-018
+// @spec DASH-HOST-UI-018
 test("with Docker unavailable the card gives the probe's detail; with the stack down it says nothing is running; with the bus unreachable it says what cannot be sent", async () => {
   const { app } = await mountServices({ stack: stackMsg({ state: "docker-unavailable", docker: { ok: false, detail: "docker: command not found" } }) });
   assert.ok(within(card()).getByText("Docker unavailable", { selector: ".st" }) !== null);
@@ -42,14 +42,14 @@ test("with Docker unavailable the card gives the probe's detail; with the stack 
   assert.ok(!/cannot be sent/.test(card().textContent ?? ""));
 });
 
-// @spec DASH-UI-018
+// @spec DASH-HOST-UI-018
 test("before the first stack message the card says it is waiting, and offers no button", async () => {
   await mountServices({ control: ON, services: [] });
   assert.match(card().textContent ?? "", /Waiting for the stack status/);
   assert.deepEqual(buttons(), []);
 });
 
-// @spec DASH-UI-017
+// @spec DASH-HOST-UI-017
 test("the stack buttons are always offered: the card has no control-off note and never names CONTROL_ENABLED", async () => {
   await mountServices({ stack: stackMsg({ state: "down" }) });
   assert.deepEqual(buttons(), ["Launch"]);
@@ -57,7 +57,7 @@ test("the stack buttons are always offered: the card has no control-off note and
   assert.ok(!(document.body.textContent ?? "").includes("CONTROL_ENABLED"));
 });
 
-// @spec DASH-UI-017
+// @spec DASH-HOST-UI-017
 test("Launch shows while the stack is down; Restart all, Rebuild and Stop stack show while it is up, degraded or starting", async () => {
   const { app } = await mountServices({ control: ON, stack: stackMsg({ state: "down" }) });
   assert.deepEqual(buttons(), ["Launch"]);
@@ -67,7 +67,7 @@ test("Launch shows while the stack is down; Restart all, Rebuild and Stop stack 
   }
 });
 
-// @spec DASH-UI-017
+// @spec DASH-HOST-UI-017
 test("Launch asks first and says the images are rebuilt; confirming posts /stack/launch with the token and reports after the 202", async () => {
   const { app } = await mountServices({ control: ON, stack: stackMsg({ state: "down" }) });
   app.fetch.on("POST /stack/launch", { status: 202, json: { ok: true, action: "launch" } });
@@ -81,7 +81,7 @@ test("Launch asks first and says the images are rebuilt; confirming posts /stack
   assert.ok((await within(card()).findByText(/Launch started/)) !== null);
 });
 
-// @spec DASH-UI-017
+// @spec DASH-HOST-UI-017
 test("Rebuild says the images are rebuilt first; Restart all and Stop stack each ask, then post their route; Cancel sends nothing", async () => {
   const { app } = await mountServices({ control: ON, stack: stackMsg({ state: "up" }) });
   for (const k of ["rebuild", "restart", "stop"]) app.fetch.on(`POST /stack/${k}`, { status: 202, json: { ok: true, action: k } });
@@ -103,7 +103,7 @@ test("Rebuild says the images are rebuilt first; Restart all and Stop stack each
   await waitFor(() => assert.equal(app.fetch.callsTo("POST /stack/stop").length, 1));
 });
 
-// @spec DASH-UI-017
+// @spec DASH-HOST-UI-017
 test("a non-2xx answer shows its detail in the dialog, which stays open; a later 2xx clears it", async () => {
   const { app } = await mountServices({ control: ON, stack: stackMsg({ state: "down" }) });
   app.fetch.on("POST /stack/launch", { status: 409, json: { ok: false, detail: "busy: launch held by cohostctl (pid 4)" } });
@@ -116,7 +116,7 @@ test("a non-2xx answer shows its detail in the dialog, which stays open; a later
   assert.ok(within(card()).queryByRole("alert") === null);
 });
 
-// @spec DASH-UI-017
+// @spec DASH-HOST-UI-017
 test("the stack buttons are disabled with the reason while an action runs or Docker is unavailable", async () => {
   const { app } = await mountServices({ control: ON, stack: stackMsg({ state: "up" }) });
   const disabled = () => ["Restart all", "Rebuild", "Stop stack"].map((n) => (within(card()).getByRole("button", { name: n }) as HTMLButtonElement).disabled);
@@ -130,7 +130,7 @@ test("the stack buttons are disabled with the reason while an action runs or Doc
   assert.equal((within(card()).getByRole("button", { name: "Launch" }) as HTMLButtonElement).disabled, false);
 });
 
-// @spec DASH-UI-017
+// @spec DASH-HOST-UI-017
 test("a confirm dialog open when an action starts stays open with its confirm disabled and the reason shown", async () => {
   const { app } = await mountServices({ control: ON, stack: stackMsg({ state: "up" }) });
   await press("Stop stack");
@@ -140,7 +140,7 @@ test("a confirm dialog open when an action starts stays open with its confirm di
   assert.match(dlg.textContent ?? "", /A stack action is running/);
 });
 
-// @spec DASH-UI-019
+// @spec DASH-HOST-UI-019
 test("after a successful stop, and only then, the card offers Run consolidation pass, which asks and posts /stack/consolidate", async () => {
   const { app } = await mountServices({ control: ON, stack: stackMsg() });
   app.fetch.on("POST /stack/consolidate", { status: 202, json: { ok: true, action: "consolidate" } });
@@ -161,7 +161,7 @@ test("after a successful stop, and only then, the card offers Run consolidation 
   assert.equal(shown(), false, "not while another action runs");
 });
 
-// @spec DASH-UI-020
+// @spec DASH-HOST-UI-020
 test("a running launch shows its kind, phase in words, the step and the elapsed time, which advances with the page clock", async () => {
   const { app } = await mountServices({ control: ON, stack: stackMsg({ state: "starting" }) });
   const start = app.clock.now - 125_000;
@@ -178,7 +178,7 @@ test("a running launch shows its kind, phase in words, the step and the elapsed 
   await waitFor(() => assert.match(t(), /2m 15s/), { timeout: 3000 });
 });
 
-// @spec DASH-UI-020
+// @spec DASH-HOST-UI-020
 test("the other kinds show their phase words and no step: stopping, restarting <service>, running; rebuild has steps", async () => {
   const { app } = await mountServices({ control: ON, stack: stackMsg() });
   const show = (kind: string, phase: string) => push(app, { type: "stack", ...stackMsg({ action: { kind, phase, startedAt: app.clock.now } as StackSnapshot["action"] }) });
@@ -192,7 +192,7 @@ test("the other kinds show their phase words and no step: stopping, restarting <
   show("rebuild", "removing"); assert.match(t(), /Rebuild.*removing the containers of services turned off · step 1 of 2/);
 });
 
-// @spec DASH-UI-020
+// @spec DASH-HOST-UI-020
 test("when last changes the card shows the result and every service it lists as not ready, with its status, as text; a later result replaces it", async () => {
   const { app } = await mountServices({ control: ON, stack: stackMsg() });
   push(app, { type: "stack", ...stackMsg({ state: "degraded", last: { kind: "launch", ok: false, detail: "not ready after 180s", finishedAt: app.clock.now - 60_000, services: [{ service: "voice", status: "running", health: "starting" }, { service: "x<b>", status: "exited" }] } }) });
@@ -206,7 +206,7 @@ test("when last changes the card shows the result and every service it lists as 
   assert.ok(within(card()).queryByText("voice") === null);
 });
 
-// @spec DASH-UI-068
+// @spec DASH-HOST-UI-068
 test("the result beside the stack buttons reads started until the stack's last result of that kind arrives, then finished or failed", async () => {
   const before = { kind: "stop" as const, ok: true, finishedAt: 1 };
   const { app } = await mountServices({ control: ON, stack: stackMsg({ state: "down", last: before }) });
@@ -227,7 +227,7 @@ test("the result beside the stack buttons reads started until the stack's last r
   assert.equal(out(), "Rebuild failed: voice not ready");
 });
 
-// @spec DASH-UI-001
+// @spec DASH-SHELL-UI-001
 test("the card is busy and stale while the socket is closed", async () => {
   const { app } = await mountServices({ stack: stackMsg() });
   act(() => app.socket().serverClose());

@@ -1,4 +1,4 @@
-// The preview's two pure parts (DASH-AVP-035, DASH-AVP-036): the postMessage draft filter and the status line. No DOM.
+// The preview's two pure parts (DASH-AV-AVP-035, DASH-AV-AVP-036): the postMessage draft filter and the status line. No DOM.
 import type { Framing } from "./framing";
 
 /** A draft from the embedding window: a framing, a model by its stored name (`""` draws none), or a clear of both. */
@@ -23,10 +23,10 @@ const finite = (v: unknown): v is number => typeof v === "number" && Number.isFi
 
 /**
  * The draft a `postMessage` carries, or null: only in preview mode, only from the embedding window on the page's own origin,
- * and only one of the three exact shapes of DASH-AVP-036 with no extra field. The result is a fresh object, so no getter
+ * and only one of the three exact shapes of DASH-AV-AVP-036 with no extra field. The result is a fresh object, so no getter
  * or prototype of the message reaches the page.
  */
-// @spec DASH-AVP-036, DASH-AVP-038
+// @spec DASH-AV-AVP-036, DASH-AV-AVP-038
 export function acceptDraft(msg: IncomingMessage, ctx: DraftContext): Draft | null {
   if (!ctx.preview || ctx.parent === null || ctx.parent === undefined) return null;
   if (msg.origin !== ctx.origin || msg.source !== ctx.parent) return null;
@@ -50,7 +50,7 @@ export function acceptDraft(msg: IncomingMessage, ctx: DraftContext): Draft | nu
   }
 }
 
-/** What the preview shows of the page's state (DASH-AVP-035): the socket, the model, its load and the driver. */
+/** What the preview shows of the page's state (DASH-AV-AVP-035): the socket, the model, its load and the driver. */
 export interface StatusInput {
   socketOpen: boolean;
   model: { name: string } | null;
@@ -62,7 +62,7 @@ export interface StatusInput {
  * The one line the preview shows: the first of these that applies, or null when none does. Plain text only, the name and
  * the reason as given.
  */
-// @spec DASH-AVP-035
+// @spec DASH-AV-AVP-035
 export function statusLine(s: StatusInput): string | null {
   if (!s.socketOpen) return "Reconnecting";
   if (s.model === null) return "No model selected";

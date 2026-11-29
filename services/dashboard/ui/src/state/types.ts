@@ -32,7 +32,7 @@ export interface StackSnapshot {
   action: null | { kind: StackActionKind; phase: string; startedAt: number };
   last: null | { kind: StackActionKind; ok: boolean; detail?: string; services?: { service: string; status: string; health?: string }[]; finishedAt: number };
   services: { service: string; status: string; health?: string; restartCount?: number; overrides?: Record<string, string>; stale?: boolean; oneShot?: boolean; exitCode?: number }[];
-  /** Whether the next Launch runs each optional service and, when not, the setting that keeps it off; absent while the store cannot be read (DASH-STACK-018). */
+  /** Whether the next Launch runs each optional service and, when not, the setting that keeps it off; absent while the store cannot be read (DASH-HOST-STACK-018). */
   derived?: { service: string; on: boolean; reason?: string }[];
 }
 
@@ -41,7 +41,7 @@ export type ProgressRowState =
   | "creating" | "created" | "starting" | "started" | "waiting" | "healthy"
   | "failed" | "restarting" | "done";
 
-/** One service of the launch progress dialog (DASH-UI-055). */
+/** One service of the launch progress dialog (DASH-HOST-UI-055). */
 export interface ProgressRow {
   service: string;
   state: ProgressRowState;
@@ -57,7 +57,7 @@ export interface ProgressRow {
   detail?: string;
 }
 
-/** The `stack-progress` record of the last launch, rebuild or restart-all (DASH-FEED-013). */
+/** The `stack-progress` record of the last launch, rebuild or restart-all (DASH-HOST-FEED-013). */
 export interface StackProgress {
   kind: StackActionKind;
   startedAt: number;
@@ -65,13 +65,13 @@ export interface StackProgress {
   ok?: boolean;
   finishedAt?: number;
   rows: ProgressRow[];
-  /** Every plain line the record's build log has produced, dropped ones included (DASH-STACK-020). */
+  /** Every plain line the record's build log has produced, dropped ones included (DASH-HOST-STACK-020). */
   logLines: number;
   failure?: { service?: string; lines: string[] };
 }
 
 /**
- * A `stack-log` message (DASH-FEED-014, DASH-FEED-015): a delta (one frame's bytes, `seq` counting up from 1 within the run
+ * A `stack-log` message (DASH-HOST-FEED-014, DASH-HOST-FEED-015): a delta (one frame's bytes, `seq` counting up from 1 within the run
  * `run`, the record's `startedAt`) or, with `reset`, a snapshot of the record's terminal holding the deltas up to `seq`.
  */
 export interface StackLog {
@@ -96,9 +96,9 @@ export interface FeedEvent {
 export interface ControlInfo {
   /** The container runtime: always `compose`. */
   runtime: string;
-  /** True only when the dashboard was started with `--advanced` (DASH-CTRL-007). */
+  /** True only when the dashboard was started with `--advanced` (DASH-SRV-CTRL-007). */
   advanced: boolean;
-  /** The request carried a valid session cookie: this browser was unlocked by the unlock link (DASH-CTRL-007). */
+  /** The request carried a valid session cookie: this browser was unlocked by the unlock link (DASH-SRV-CTRL-007). */
   unlocked: boolean;
 }
 

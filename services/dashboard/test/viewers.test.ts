@@ -130,7 +130,7 @@ test("every /viewers route, reads included, needs the control token or a session
   assert.equal((await t.call("POST", "/viewers/regular", { name: "x", regular: true })).status, 200);
 });
 
-// @spec DASH-VIEWERS-007, DASH-CTRL-011
+// @spec DASH-VIEWERS-007, DASH-SRV-CTRL-011
 test("an unlocked browser's session cookie opens every /viewers route: a read with no Origin or its own, a write with its own Origin only", async () => {
   const t = await boot();
   const host = new URL(t.base).host;

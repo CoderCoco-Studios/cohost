@@ -1229,8 +1229,8 @@ export interface StorePeek { verifier: string | undefined; dashboard: unknown; r
 
 /**
  * Reads the token verifier, the stored `dashboard` section and the revision through a read-only connection, running no check, creating
- * nothing and needing no key: what the dashboard's recovery mode (its gate and its address, dashboard DASH-RCV-002, DASH-RCV-028)
- * and `mise run dashboard:unlock` (its port, DASH-UNL-007) read. Undefined when the file is missing or cannot be read.
+ * nothing and needing no key: what the dashboard's recovery mode (its gate and its address, dashboard DASH-HOST-RCV-002, DASH-HOST-RCV-028)
+ * and `mise run dashboard:unlock` (its port, DASH-SHELL-UNL-007) read. Undefined when the file is missing or cannot be read.
  */
 export function peekStore(opts: Pick<StoreOptions, "dataDir"> = {}): StorePeek | undefined {
   const file = storeFile(opts.dataDir ?? dataDir());

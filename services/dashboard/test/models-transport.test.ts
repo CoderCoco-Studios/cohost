@@ -9,10 +9,10 @@ import { startListeners } from "../src/host.js";
 import { ModelStore } from "../src/models.js";
 import { model, MiB, rig, send, TOKEN } from "./models-rig.js";
 
-// The transport under the model routes: a refusal before the body reads little of it (DASH-MDL-017), the full surface has no
-// request timeout (DASH-MDL-023), and a commit that finds its name taken leaves the stored file alone (DASH-MDL-028).
+// The transport under the model routes: a refusal before the body reads little of it (DASH-AV-MDL-017), the full surface has no
+// request timeout (DASH-AV-MDL-023), and a commit that finds its name taken leaves the stored file alone (DASH-AV-MDL-028).
 
-// @spec DASH-MDL-017
+// @spec DASH-AV-MDL-017
 test("a refusal before the body is answered with the connection closed, and the server takes in only what the socket buffers hold", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("a") } });
   const sock = net.connect(r.port, "127.0.0.1");
@@ -41,7 +41,7 @@ test("a refusal before the body is answered with the connection closed, and the 
   assert.ok(written < 16 * MiB, `the client got ${(written / MiB).toFixed(1)} MiB into the socket: the server read no body beyond its buffers`);
 });
 
-// @spec DASH-MDL-023
+// @spec DASH-AV-MDL-023
 test("the full-surface server has no request timeout (a slow body that keeps moving is cut only by the idle limit); the LAN listener keeps Node's", async () => {
   const wss = new WebSocketServer({ noServer: true });
   const quiet = { info() {}, warn() {}, fatal() {} };
@@ -59,7 +59,7 @@ test("the full-surface server has no request timeout (a slow body that keeps mov
   }
 });
 
-// @spec DASH-MDL-028, DASH-MDL-019
+// @spec DASH-AV-MDL-028, DASH-AV-MDL-019
 test("a commit whose name is taken answers exists and leaves the stored file alone; with replace it renames over it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "mdl-store-"));
   writeFileSync(join(dir, "Aiko.vrm"), "stored");
@@ -73,7 +73,7 @@ test("a commit whose name is taken answers exists and leaves the stored file alo
   assert.equal(readFileSync(join(dir, "Aiko.vrm"), "utf8"), "new");
 });
 
-// @spec DASH-MDL-004, DASH-MDL-021
+// @spec DASH-AV-MDL-004, DASH-AV-MDL-021
 test("no model file stays open after a served, 304, HEAD or aborted download (a handle left to the garbage collector is an error in Node 24)", async (t) => {
   const { readdirSync, readlinkSync } = await import("node:fs");
   const openIn = (dir: string): string[] => {
@@ -103,7 +103,7 @@ test("no model file stays open after a served, 304, HEAD or aborted download (a 
   assert.deepEqual(openIn(r.models), [], "after a download the client left");
 });
 
-// @spec DASH-MDL-021
+// @spec DASH-AV-MDL-021
 test("a client that drops an upload mid-body leaves no temporary file and no descriptor open", async (t) => {
   const { readdirSync, readlinkSync } = await import("node:fs");
   const r = await rig(t, {});

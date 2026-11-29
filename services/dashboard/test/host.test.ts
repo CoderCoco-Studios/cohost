@@ -44,7 +44,7 @@ async function boot(over: { bind?: string; handler?: http.RequestListener } = {}
   return { l: l!, wss };
 }
 
-// @spec DASH-HTTP-009, DASH-HOST-001
+// @spec DASH-SRV-HTTP-009, DASH-HOST-001
 test("ports: the full surface listens on dashboard.port and the LAN listener on dashboard.lan_port, and no environment variable changes either", () => {
   assert.deepEqual(resolvePorts({ port: 4000, lan_port: 4001 }), { port: 4000, lanPort: 4001 });
   assert.deepEqual(resolvePorts(testConfig().dashboard), { port: 3000, lanPort: 3001 }, "the schema defaults");
@@ -54,7 +54,7 @@ test("ports: the full surface listens on dashboard.port and the LAN listener on 
   finally { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
 });
 
-// @spec DASH-HOST-002, DASH-EGR-002
+// @spec DASH-HOST-002, DASH-HOST-EGR-002
 test("the LAN allow-list is exactly GET /, GET and HEAD /assets/* and /favicon.svg, GET /audio/*, POST /sink, any /health", () => {
   const yes: [string, string][] = [["GET", "/"], ["GET", "/audio/abc.wav"], ["GET", "/assets/index-abc.js"], ["HEAD", "/assets/index-abc.css"], ["GET", "/favicon.svg"], ["HEAD", "/favicon.svg"], ["POST", "/sink"], ["GET", "/health"], ["POST", "/health"], ["DELETE", "/health"]];
   const no: [string, string][] = [
@@ -204,7 +204,7 @@ test("Origin applies on a non-loopback full surface too", async () => {
   assert.equal((await raw(port, "/control", { method: "POST", headers: { host: "my-pc.lan:3000", origin: "http://my-pc.lan:3000" } })).status, 200);
 });
 
-// @spec DASH-STACK-002
+// @spec DASH-HOST-STACK-002
 test("a stack or lifecycle POST meets the Host/Origin 403 before the handler's gate", async () => {
   const g = guardFullSurface((_req, res) => { res.writeHead(401, { "www-authenticate": "Bearer" }); res.end("unauthorized"); }, { loopback: true });
   const server = http.createServer(g);
@@ -263,13 +263,13 @@ test("startup logs the full-surface URL from the address and port actually bound
   assert.ok(text.includes(String(t.l.lanPort)), text);
 });
 
-// @spec DASH-HTTP-009
+// @spec DASH-SRV-HTTP-009
 test("startListeners resolves (so the heartbeat can go ready) only once both listeners are listening", async () => {
   const t = await boot();
   assert.ok(t.l.full.listening && t.l.lan.listening);
 });
 
-// @spec DASH-HTTP-010
+// @spec DASH-SRV-HTTP-010
 test("close() stops both listeners and the WebSocket server's clients, and returns without waiting for anything else", async () => {
   const wss = new WebSocketServer({ noServer: true });
   const l = (await startListeners({ handler: echo, wss, bind: "127.0.0.1", port: 0, lanPort: 0, lanHost: "127.0.0.1", log, exit: () => {} }))!;

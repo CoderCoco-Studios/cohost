@@ -26,7 +26,7 @@ function fakeOps(initial: StackStatus) {
 const up: StackStatus = { docker: { ok: true }, services: [{ service: "redis", status: "exited", exitCode: 0 }, { service: "cortex", status: "running" }] };
 const restarter = { restart: async () => ({ ok: true }) };
 const tick = () => new Promise<void>((r) => setImmediate(r));
-/** The record's terminal snapshot, as the feed takes it (DASH-FEED-014). */
+/** The record's terminal snapshot, as the feed takes it (DASH-HOST-FEED-014). */
 const snapshotOf = (svc: StackService) => new Promise<StackLogMessage | null>((r) => svc.logSnapshot(r));
 
 function service(o: { progressMs?: number; initial?: StackStatus } = {}) {
@@ -70,7 +70,7 @@ const logLines = (svc: StackService): string[] => {
   return t === "" ? [] : t.slice(0, -1).split("\n");
 };
 
-// @spec DASH-STACK-011
+// @spec DASH-HOST-STACK-011
 test("a launch starts a new record, passes each build event to the BuildTerminal and the parser, and keeps rows and log after it finishes", async () => {
   const { svc, f } = await started("launch");
   const p0 = svc.progress()!;
@@ -96,7 +96,7 @@ test("a launch starts a new record, passes each build event to the BuildTerminal
   assert.equal(p2.logLines, logLines(svc).length);
 });
 
-// @spec DASH-STACK-011
+// @spec DASH-HOST-STACK-011
 test("a launch's pull is a row from Compose's Pulling event with its bytes, and a row still pulling reads pulled after an ok launch", async () => {
   const { svc, f } = await started("launch");
   svc.hooks.onOutput("launch", { type: "compose", id: "Image ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu128", status: "Working", text: "Pulling" });
@@ -108,7 +108,7 @@ test("a launch's pull is a row from Compose's Pulling event with its bytes, and 
   assert.equal(svc.progress()!.rows[0]!.state, "pulled");
 });
 
-// @spec DASH-STACK-011
+// @spec DASH-HOST-STACK-011
 test("a started container row takes its health from the stack status while the launch waits, and an ok launch ends each container row healthy or started", async () => {
   const { svc, f } = await started("launch");
   const ev = (name: string, text: string): BuildEvent => ({ type: "compose", id: `Container cohost-${name}-1`, status: "Done", text });
@@ -126,7 +126,7 @@ test("a started container row takes its health from the stack status while the l
   assert.deepEqual(rows(), [["redis", "healthy"], ["cortex", "started"], ["models", "started"]], "the result's health decides: healthy, else started");
 });
 
-// @spec DASH-STACK-011
+// @spec DASH-HOST-STACK-011
 test("a stop or consolidate leaves the record, its terminal and log included; the next rebuild replaces it", async () => {
   const { svc, f } = await started("launch");
   svc.hooks.onOutput("launch", text("line one"));
@@ -150,7 +150,7 @@ test("a stop or consolidate leaves the record, its terminal and log included; th
   assert.equal((await snapshotOf(svc))!.data, "", "a new, empty terminal");
 });
 
-// @spec DASH-STACK-012
+// @spec DASH-HOST-STACK-012
 test("each plain line the BuildTerminal yields is logged at info as `<kind> | <line>`, FINISHED included; no event in its JSON form", async () => {
   const { svc, f, rec } = await started("rebuild");
   for (const e of BUILD) svc.hooks.onOutput("rebuild", e);
@@ -163,7 +163,7 @@ test("each plain line the BuildTerminal yields is logged at info as `<kind> | <l
   assert.ok(!info.some((m) => m.includes("vertexes") || m.includes('"type"')), "no build event logged as JSON");
 });
 
-// @spec DASH-STACK-013, DASH-STACK-017, DASH-STACK-024
+// @spec DASH-HOST-STACK-013, DASH-HOST-STACK-017, DASH-HOST-STACK-024
 test("restart-all rows come from the phases and the per-unit outcomes, with a plain line for each, before FAILED", async () => {
   const { svc, f } = await started("restart");
   svc.hooks.onPhase("restart", "restarting voice");
@@ -180,7 +180,7 @@ test("restart-all rows come from the phases and the per-unit outcomes, with a pl
   assert.deepEqual(p.failure, { service: "chat", lines: ["boom"] });
 });
 
-// @spec DASH-STACK-017, DASH-STACK-024
+// @spec DASH-HOST-STACK-017, DASH-HOST-STACK-024
 test("a failed launch's failure is the parser's, else the last 10 lines of the build's own log, else the result's detail", async () => {
   {
     const { svc, f } = await started("launch");
@@ -205,7 +205,7 @@ test("a failed launch's failure is the parser's, else the last 10 lines of the b
   }
 });
 
-// @spec DASH-STACK-023, DASH-STACK-024
+// @spec DASH-HOST-STACK-023, DASH-HOST-STACK-024
 test("a launch's waiting phase and its result's detail are plain lines; the detail comes after the build and before FINISHED", async () => {
   const { svc, f } = await started("launch");
   svc.hooks.onOutput("launch", text("built"));
@@ -217,7 +217,7 @@ test("a launch's waiting phase and its result's detail are plain lines; the deta
   assert.match(lines.at(-1)!, /^FINISHED /);
 });
 
-// @spec DASH-STACK-020
+// @spec DASH-HOST-STACK-020
 test("the plain-text log keeps at most 2 MiB, drops the oldest lines behind a marker, and counts every line as logLines", async () => {
   const { svc, f } = await started("launch");
   const N = 3000;
@@ -236,7 +236,7 @@ test("the plain-text log keeps at most 2 MiB, drops the oldest lines behind a ma
   assert.equal(svc.progress()!.logLines, N + 1);
 });
 
-// @spec DASH-STACK-020
+// @spec DASH-HOST-STACK-020
 test("plain log: a line that alone passes the cap is cut to fit, keeping its start; the marker and each newline count", () => {
   const log = new PlainLog(40);
   log.add("a".repeat(10));
@@ -251,7 +251,7 @@ test("plain log: a line that alone passes the cap is cut to fit, keeping its sta
   assert.equal(first.text(), `${"é".repeat(4)}\n`);
 });
 
-// @spec DASH-STACK-019
+// @spec DASH-HOST-STACK-019
 test("the headless terminal is 120 by 20 with 5000 rows of scrollback, older rows dropped", async () => {
   const screen = createScreen();
   assert.deepEqual([screen.terminal.cols, screen.terminal.rows, screen.terminal.options.scrollback], [120, 20, 5000]);
@@ -262,7 +262,7 @@ test("the headless terminal is 120 by 20 with 5000 rows of scrollback, older row
   screen.dispose();
 });
 
-// @spec DASH-STACK-019
+// @spec DASH-HOST-STACK-019
 test("every 100 ms a non-empty frame goes to the headless terminal; the end writes the last frame at once and stops the frames", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { svc, f } = await started("launch");
@@ -290,7 +290,7 @@ test("every 100 ms a non-empty frame goes to the headless terminal; the end writ
   assert.equal(deltas.length, 2, "no frame after the end");
 });
 
-// @spec DASH-STACK-014
+// @spec DASH-HOST-STACK-014
 test("while a launch builds, a non-running container Compose has not touched is stale; touched or waiting, it is not", async () => {
   const { svc } = await started("launch");
   const stale = (s: StackSnapshot) => s.services.filter((c) => c.stale).map((c) => c.service);
@@ -307,7 +307,7 @@ test("while a launch builds, a non-running container Compose has not touched is 
   assert.ok(idle.svc.snapshot().services.every((c) => !("stale" in c)));
 });
 
-// @spec DASH-STACK-015
+// @spec DASH-HOST-STACK-015
 test("a probe that reads restart counts changes the snapshot once, never with the plain status it reads first", async () => {
   const exec: ExecFile = async (_file, args) => {
     if (args[0] === "inspect") return { stdout: `memory 1 null\n`, stderr: "" };
@@ -325,7 +325,7 @@ test("a probe that reads restart counts changes the snapshot once, never with th
   assert.equal(seen[0]!.services[0]!.restartCount, 1);
 });
 
-// @spec DASH-STACK-016
+// @spec DASH-HOST-STACK-016
 test("a status without restart counts keeps each container's last count while its id is unchanged; a count never drops for the same id; a container gone from a status leaves no count", async () => {
   const { svc, f } = service({ initial: { docker: { ok: true }, services: [{ service: "memory", status: "running", id: "a1", restartCount: 2 }] } });
   await svc.probe();
@@ -347,7 +347,7 @@ test("a status without restart counts keeps each container's last count while it
   assert.equal(count(), undefined, "the count of a1 was dropped when a1 was missing from a status");
 });
 
-// @spec DASH-STACK-016
+// @spec DASH-HOST-STACK-016
 test("a failed status read keeps the restart counts", async () => {
   const { svc, f } = service({ initial: { docker: { ok: true }, services: [{ service: "memory", status: "running", id: "a1", restartCount: 2 }] } });
   await svc.probe();
@@ -372,7 +372,7 @@ function feedFor(svc: StackService, socks: Set<Sock>) {
   return createFeed({ bus: bus as never, tracker: new HealthTracker(), clients: () => socks, stack: svc, redacts: (ws) => lanSocks.has(ws) });
 }
 
-// @spec DASH-FEED-013
+// @spec DASH-HOST-FEED-013
 test("stack-progress goes to unredacted sockets on connect (after the stack snapshot) and on change, never to redacted ones", async () => {
   const { svc } = service();
   await svc.probe();
@@ -400,7 +400,7 @@ test("stack-progress goes to unredacted sockets on connect (after the stack snap
   feed.stop();
 });
 
-// @spec DASH-FEED-013
+// @spec DASH-HOST-FEED-013
 test("stack-progress pushes are throttled to one per 250 ms with the latest record, and the end is sent at once", async (t) => {
   const real = globalThis.setTimeout;
   t.after(() => { globalThis.setTimeout = real; });

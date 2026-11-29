@@ -13,15 +13,15 @@ export interface WiringEntry {
 export const EXISTS = "Exists today" satisfies WiringStatus;
 export const NEEDS = "Needs backend" satisfies WiringStatus;
 
-/** The say timeline's entry: the Mouth lab shows What happened only while it is Exists today (DASH-LAB-003, DASH-LAB-010). */
+/** The say timeline's entry: the Mouth lab shows What happened only while it is Exists today (DASH-BODY-LAB-003, DASH-BODY-LAB-010). */
 export const SAY_TIMELINE = "Say timeline: POST /control {cmd: \"say\", id} and the line's events matched by that id";
-/** Preview in this tab's entry (DASH-LAB-003). */
+/** Preview in this tab's entry (DASH-BODY-LAB-003). */
 export const SAY_PREVIEW = "Preview in this tab: POST /control {cmd: \"say\", preview: true}";
-/** The per-line voice and speed overrides' entry (DASH-LAB-003). */
+/** The per-line voice and speed overrides' entry (DASH-BODY-LAB-003). */
 export const SAY_OVERRIDES = "Per-line voice and speed: POST /control {cmd: \"say\", voice, speed}";
 
 /** One list per lab. */
-// @spec DASH-LAB-004, DASH-LAB-005
+// @spec DASH-BODY-LAB-004, DASH-BODY-LAB-005
 export const WIRING: Readonly<Record<PartId, readonly WiringEntry[]>> = {
   eyes: [
     { call: "POST /inject/image: show it a frame", status: EXISTS },

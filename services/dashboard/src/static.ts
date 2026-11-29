@@ -3,7 +3,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Content types by extension (DASH-DOCS-005); the docs site and the UI bundle share them. */
+/** Content types by extension (DASH-SRV-DOCS-005); the docs site and the UI bundle share them. */
 export const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -34,7 +34,7 @@ export function send(res: http.ServerResponse, head: boolean, status: number, he
  * `content-type`, `content-length`, `nosniff`, a weak size-and-mtime etag, `immutable` caching for a file under
  * `assets/` and `no-cache` otherwise, and a 304 when `If-None-Match` lists the etag or is `*`.
  */
-// @spec DASH-DOCS-005, DASH-DOCS-006, DASH-BUILD-003
+// @spec DASH-SRV-DOCS-005, DASH-SRV-DOCS-006, DASH-SRV-BUILD-003
 export function serveFile(res: http.ServerResponse, req: http.IncomingMessage, head: boolean, root: string, file: string): true {
   const body = readFileSync(file);
   const st = statSync(file);
@@ -58,7 +58,7 @@ export function serveFile(res: http.ServerResponse, req: http.IncomingMessage, h
 }
 
 /** The built UI: `services/dashboard/dist-ui`, beside the server's `dist/` (and `src/` when run through tsx). */
-// @spec DASH-BUILD-001
+// @spec DASH-SRV-BUILD-001
 export function locateUiDir(): string {
   return resolve(dirname(fileURLToPath(import.meta.url)), "..", "dist-ui");
 }
@@ -80,7 +80,7 @@ const NOT_BUILT = `<!doctype html>
  * name in place of every `__COHOST_NAME__`) and `GET`/`HEAD` for `/assets/*` and `/favicon.svg`. Returns false for
  * anything else, which the caller routes on. Served on both listeners.
  */
-// @spec DASH-HTTP-001, DASH-BUILD-003, DASH-BUILD-004, DASH-BUILD-005
+// @spec DASH-SRV-HTTP-001, DASH-SRV-BUILD-003, DASH-SRV-BUILD-004, DASH-SRV-BUILD-005
 export function handleUi(dir: string, cohostName: string, req: http.IncomingMessage, res: http.ServerResponse, url: URL): boolean {
   const path = url.pathname;
   const root = resolve(dir);
@@ -111,11 +111,11 @@ export function handleUi(dir: string, cohostName: string, req: http.IncomingMess
   return serveFile(res, req, head, root, file);
 }
 
-/** The renderer page's Content-Security-Policy: its own script and style, `blob:` and `data:` images and fetches, nothing else (DASH-AVP-002). */
-// @spec DASH-AVP-002
+/** The renderer page's Content-Security-Policy: its own script and style, `blob:` and `data:` images and fetches, nothing else (DASH-AV-AVP-002). */
+// @spec DASH-AV-AVP-002
 export const AVATAR_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' blob: data:; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 
-/** The page `GET /avatar` answers while the renderer page is not built: loads nothing, names the command that builds it (DASH-AVP-001). */
+/** The page `GET /avatar` answers while the renderer page is not built: loads nothing, names the command that builds it (DASH-AV-AVP-001). */
 const AVATAR_NOT_BUILT = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Avatar renderer not built</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem}code{background:#8882;padding:.1em .3em;border-radius:4px}</style></head>
@@ -123,14 +123,14 @@ const AVATAR_NOT_BUILT = `<!doctype html>
 <p>The avatar renderer page has not been built yet. Run <code>mise run build</code> in the repository, then reload this page.</p></body></html>
 `;
 
-/** The not-built page loads nothing: its one style is inline, and no script, image or frame is allowed (DASH-AVP-001). */
+/** The not-built page loads nothing: its one style is inline, and no script, image or frame is allowed (DASH-AV-AVP-001). */
 const AVATAR_NOT_BUILT_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'";
 
 /**
  * `GET`/`HEAD /avatar`: the built `avatar.html`, read on each request, with the fixed Content-Security-Policy, or the 503
- * 'not built' page when it is not a regular file. Served on both listeners (DASH-AVP-001, DASH-AVP-002).
+ * 'not built' page when it is not a regular file. Served on both listeners (DASH-AV-AVP-001, DASH-AV-AVP-002).
  */
-// @spec DASH-AVP-001, DASH-AVP-002
+// @spec DASH-AV-AVP-001, DASH-AV-AVP-002
 export function handleAvatarPage(dir: string, req: http.IncomingMessage, res: http.ServerResponse, url: URL): boolean {
   if (url.pathname !== "/avatar") return false;
   if (req.method !== "GET" && req.method !== "HEAD") return false;

@@ -83,7 +83,7 @@ test("voice, speed, preview or id on a cmd other than say is a 400", async () =>
   assert.equal(bus.of("control").length, 1);
 });
 
-// @spec DASH-SAY-009, DASH-HTTP-004
+// @spec DASH-SAY-009, DASH-SRV-HTTP-004
 test("what the event schema rejects stays a 500 failure with the error text, not a 400", async () => {
   bus.clear();
   const r = await control({ cmd: "shout", text: "hi" });

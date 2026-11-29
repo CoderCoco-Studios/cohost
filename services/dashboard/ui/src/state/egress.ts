@@ -12,10 +12,10 @@ export interface EgressEntry {
 }
 
 /**
- * The egress sentence for one entry, shared by the Services and Settings screens (DASH-UI-037). It names the host, or the hosted
+ * The egress sentence for one entry, shared by the Services and Settings screens (DASH-HOST-UI-037). It names the host, or the hosted
  * provider where the entry has no host; `undefined` for an entry that stays on the LAN.
  */
-// @spec DASH-UI-037
+// @spec DASH-HOST-UI-037
 export function egressNote(e: EgressEntry): string | undefined {
   if (!e.offLan) return undefined;
   const where = e.host ?? e.hosted ?? "an unnamed destination";
@@ -29,9 +29,9 @@ export function egressNote(e: EgressEntry): string | undefined {
 /**
  * Reads `GET /egress` when the screen mounts and again whenever `refreshKey` changes (the settings screen passes the etags of
  * the sections it shows, so a save refreshes it). A failure, or a body without the list, yields no entries, so a screen renders
- * without its marks rather than failing (DASH-UI-037).
+ * without its marks rather than failing (DASH-HOST-UI-037).
  */
-// @spec DASH-UI-037, DASH-SET-034
+// @spec DASH-HOST-UI-037, DASH-SET-034
 export function useEgress(refreshKey: string = ""): EgressEntry[] {
   const api = useApi();
   const [entries, setEntries] = useState<EgressEntry[]>([]);

@@ -21,7 +21,7 @@ const open = async (unit: string) => {
 const feed = () => screen.getByRole("log", { name: "Live events" });
 const frame = (type: string, data: Record<string, unknown>, id = `${type}-${Math.random()}`) => ({ id, type, ts: 1, source: "x", data });
 
-// @spec MOD-TEST-001, DASH-UI-032
+// @spec MOD-TEST-001, DASH-SHELL-UI-032
 test("a Test button shows on each manifest unit that declares test inputs, and nowhere else", async () => {
   await mountServices({ control: ON, services: [...all(), svc("dashboard"), svc("mystery")] });
   for (const u of UNITS) {
@@ -31,7 +31,7 @@ test("a Test button shows on each manifest unit that declares test inputs, and n
   for (const o of ["dashboard", "mystery"]) assert.equal(within(rowOf(o)).queryAllByRole("button").length, 0, o);
 });
 
-// @spec DASH-UI-032
+// @spec DASH-SHELL-UI-032
 test("Test opens a modal dialog side sheet that takes focus, and Esc closes it and returns focus to that Test button", async () => {
   const { opener, sheet } = await open("salience");
   assert.equal((sheet as HTMLDialogElement).open, true);
@@ -158,7 +158,7 @@ test("a reply carrying the injected data's own id is tagged as answering the inj
   assert.ok(within(rows[1]!).queryByText("answers your injection") === null);
 });
 
-// @spec MOD-TEST-001, DASH-UI-030
+// @spec MOD-TEST-001, DASH-SHELL-UI-030
 test("event data in the live list is shown as text, truncated, and replayed events are not listed", async () => {
   const { app } = await open("salience");
   push(app, frame("brain.say", { id: "s", text: "<b>x</b>".padEnd(500, "y"), emotion: "happy" }));
@@ -211,7 +211,7 @@ test("the isolated start asks first, then posts the unit's start with isolated t
   await waitFor(() => assert.match(within(screen.getByRole("dialog", { name: "Test voice" })).getByRole("status").textContent ?? "", /voice started isolated/));
 });
 
-// @spec MOD-TEST-001, DASH-UI-015
+// @spec MOD-TEST-001, DASH-SHELL-UI-015
 test("a refused isolated start is shown inside its dialog, which stays open; after Cancel the sheet's status line keeps it", async () => {
   const { app } = await open("voice");
   app.fetch.on("POST /services/voice/start", { status: 409, json: { ok: false, detail: "busy: stack" } });
@@ -224,7 +224,7 @@ test("a refused isolated start is shown inside its dialog, which stays open; aft
   assert.match(within(screen.getByRole("dialog", { name: "Test voice" })).getByRole("alert").textContent ?? "", /409 busy: stack/);
 });
 
-// @spec MOD-TEST-001, DASH-INJ-010
+// @spec MOD-TEST-001, DASH-SRV-INJ-010
 test("the Discord connector's row opens a sheet with an audio form that posts to /inject/audio with its own target, and its inject.result shows in the live list", async () => {
   const connector = { ...UNITS[0]!, id: "connector-discord", test: { inputs: ["audio"], observe: ["inject.result"] } };
   const m = await mountServices({ control: ON, manifest: [...UNITS, connector], services: [...all(), svc("connector-discord")] });
@@ -240,7 +240,7 @@ test("the Discord connector's row opens a sheet with an audio form that posts to
   assert.match(feed().textContent ?? "", /played 3 frames/);
 });
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("a click on the backdrop of the test sheet does not close it or discard what was typed", async () => {
   const { sheet } = await open("voice");
   const user = userEvent.setup();

@@ -12,7 +12,7 @@ import { useSettings, type SectionState } from "./store";
 type Entry = Record<string, unknown>;
 type EntryMap = Record<string, Entry>;
 const isObj = (v: unknown): v is Entry => typeof v === "object" && v !== null && !Array.isArray(v);
-/** C0 controls and DEL: a secret is one line of printable characters (DASH-SECRET-006). */
+/** C0 controls and DEL: a secret is one line of printable characters (DASH-SET-SECRET-006). */
 const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
 const asMap = (v: unknown): EntryMap => (isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, e]) => [k, isObj(e) ? e : {}])) : {});
 
@@ -21,7 +21,7 @@ function mapOf(st: SectionState, key: string): EntryMap {
   return asMap(st.edits[key] ? st.edits[key]!.value : st.keys[key]?.value);
 }
 
-/** The latest catalog, or null while the page has none or has heard none for three of its intervals (DASH-TOOL-023). */
+/** The latest catalog, or null while the page has none or has heard none for three of its intervals (DASH-SET-TOOL-023). */
 function useCatalog(): ToolCatalog | null {
   const c = useFeed((f) => f.catalog);
   return c && !c.stale ? c.data : null;
@@ -75,7 +75,7 @@ function refuseAdd(name: string, url: string, header: string, taken: string[]): 
  * note, advisories, the left-out count, Remove) and the add form. Adding writes the map and then the token secret; removing clears the
  * secret and then writes the map; neither probes a URL that is not saved.
  */
-// @spec DASH-TOOL-006, DASH-TOOL-007, DASH-TOOL-008, DASH-TOOL-009, DASH-TOOL-010, DASH-TOOL-011, DASH-TOOL-012, DASH-TOOL-013, DASH-TOOL-023
+// @spec DASH-SET-TOOL-006, DASH-SET-TOOL-007, DASH-SET-TOOL-008, DASH-SET-TOOL-009, DASH-SET-TOOL-010, DASH-SET-TOOL-011, DASH-SET-TOOL-012, DASH-SET-TOOL-013, DASH-SET-TOOL-023
 export function McpServers({ section, km, st }: { section: SectionModel; km: KeyModel; st: SectionState }) {
   const settings = useSettings();
   const catalog = useCatalog();
@@ -94,7 +94,7 @@ export function McpServers({ section, km, st }: { section: SectionModel; km: Key
   const current = (): SectionState => settings.state.get().sections[section.path] ?? st;
   const saved = (): boolean => settings.state.get().bars[section.path]?.kind === "ok";
 
-  // @spec DASH-TOOL-007
+  // @spec DASH-SET-TOOL-007
   const add = async (): Promise<void> => {
     const name = nameRef.current?.value.trim() ?? "";
     const url = urlRef.current?.value.trim() ?? "";
@@ -106,7 +106,7 @@ export function McpServers({ section, km, st }: { section: SectionModel; km: Key
     if (why) { setRefusal(why); return; }
     if (CONTROL_CHARS.test(token.trim())) { setRefusal("The token must be a single line of printable characters."); return; }
     setRefusal(undefined); setBusy(true);
-    // A token already stored under this name would be merged into the new server: it is cleared first, with a single-path null that the route accepts for any name (DASH-TOOL-007). The clear is part of a save that may still fail, so it offers no restart.
+    // A token already stored under this name would be merged into the new server: it is cleared first, with a single-path null that the route accepts for any name (DASH-SET-TOOL-007). The clear is part of a save that may still fail, so it offers no restart.
     const cleared = await settings.setSecrets(section.path, { [`servers.${name}.token`]: null }, `Clear a stored token of ${name}`, { offerRestart: false });
     if (!cleared.ok) { setRefusal(`Could not clear the token stored under ${name}, so the server was not added: ${cleared.detail}`); setBusy(false); return; }
     settings.edit(section.path, km.key, { ...mapOf(current(), km.key), [name]: { url, ...(header ? { header } : {}), ...(external ? { external: true } : {}) } });
@@ -120,11 +120,11 @@ export function McpServers({ section, km, st }: { section: SectionModel; km: Key
     setExternal(false); setBusy(false);
   };
 
-  // @spec DASH-TOOL-009
+  // @spec DASH-SET-TOOL-009
   const remove = async (name: string): Promise<void> => {
     setBusy(true); setRefusal(undefined); setSecretFailure(undefined);
     const tokenKey = `servers.${name}.token`;
-    // Always: a token the page does not show as set may still be in the settings store, and a later server of this name would take it (DASH-TOOL-009).
+    // Always: a token the page does not show as set may still be in the settings store, and a later server of this name would take it (DASH-SET-TOOL-009).
     const r = await settings.setSecrets(section.path, { [tokenKey]: null }, `Clear ${section.path}.${tokenKey}`);
     if (!r.ok) { setRefusal(`Could not clear the token of ${name}, so the server stays: ${r.detail}`); setBusy(false); return; }
     const { [name]: _gone, ...rest } = mapOf(current(), km.key);
@@ -196,8 +196,8 @@ function Labelled({ label, help, children }: { label: string; help: string; chil
 const BUILT_IN = "Built in";
 const LABELS: Record<CatalogTool["label"], string> = { read: "Read only", acts: "Changes things", unlabelled: "Not labelled by the server" };
 
-/** Whether the saved value (Allowed, or a mark) differs from the catalog's, so it applies only when tools restarts (DASH-TOOL-021). */
-// @spec DASH-TOOL-021
+/** Whether the saved value (Allowed, or a mark) differs from the catalog's, so it applies only when tools restarts (DASH-SET-TOOL-021). */
+// @spec DASH-SET-TOOL-021
 function marksDiffer(e: Entry, t: CatalogTool): boolean {
   return (e.enabled === true) !== t.enabled || (e.acts === true) !== t.acts || (e.chat === true) !== t.chat || (e.confirm !== false) !== t.confirm;
 }
@@ -214,7 +214,7 @@ interface Row {
  * that write its `tools.allow` entry; then the entries that name no listed tool. Without a catalog (none yet, or none for three of its
  * intervals) the saved entries are listed from the file alone, every switch still editable.
  */
-// @spec DASH-TOOL-014, DASH-TOOL-015, DASH-TOOL-016, DASH-TOOL-017, DASH-TOOL-018, DASH-TOOL-019, DASH-TOOL-020, DASH-TOOL-021, DASH-TOOL-022, DASH-TOOL-023, DASH-TOOL-025
+// @spec DASH-SET-TOOL-014, DASH-SET-TOOL-015, DASH-SET-TOOL-016, DASH-SET-TOOL-017, DASH-SET-TOOL-018, DASH-SET-TOOL-019, DASH-SET-TOOL-020, DASH-SET-TOOL-021, DASH-SET-TOOL-022, DASH-SET-TOOL-023, DASH-SET-TOOL-025
 export function ToolList({ section, km, st }: { section: SectionModel; km: KeyModel; st: SectionState }) {
   const settings = useSettings();
   const catalog = useCatalog();
@@ -263,7 +263,7 @@ export function ToolList({ section, km, st }: { section: SectionModel; km: KeyMo
 
 function ToolRow({ row, write }: { row: Row; write: (name: string, patch: Entry) => void }) {
   const { name, tool: t, entry: e } = row;
-  // An approval made in this unsaved edit counts: the entry pins the definition the owner saw (DASH-TOOL-016) before the catalog reflects the save.
+  // An approval made in this unsaved edit counts: the entry pins the definition the owner saw (DASH-SET-TOOL-016) before the catalog reflects the save.
   const approved = t?.hash !== undefined && e.hash === t.hash;
   const approvalNeeded = !approved && (t?.reason === "changed" || t?.reason === "not_approved");
   const enabled = e.enabled === true && !approvalNeeded;

@@ -305,7 +305,7 @@ Design: LLD Other schema notes and Event catalogue. The three events and their f
 
 ## Avatar frames (AVF)
 
-The browser avatar driver's frames sit in Redis beside the event stream, never on it. The stream uses the prefix of BUS-STREAM-008 (default `cohost`); its producer is avatar ([avatar](../avatar/avatar-specs.md) AVATAR-BRW-*) and its reader the dashboard's relay (DASH-AVR-*).
+The browser avatar driver's frames sit in Redis beside the event stream, never on it. The stream uses the prefix of BUS-STREAM-008 (default `cohost`); its producer is avatar ([avatar](../avatar/avatar-specs.md) AVATAR-BRW-*) and its reader the dashboard's relay (DASH-AV-AVR-*).
 
 - [x] **BUS-AVF-001**: The system shall carry the avatar frames only on the capped Redis stream `<prefix>:avatar.frames`, whose name `avatarFramesStream()` builds from the prefix of BUS-STREAM-008, never on `<prefix>:events` or `<prefix>:health`, and `Bus.publish` shall neither write nor trim it. <!-- test: packages/bus/test/avatar-frames.test.ts --> <!-- test: packages/bus/test/native-binding.test.ts -->
 - [x] **BUS-AVF-002**: An avatar frame shall hold finite numbers `mouthOpen`, `mouthSmile` and `intensity` in 0..1, `blink` in 0..1, `headX`, `headY` and `headZ` in -90..90, `eyeX` and `eyeY` in -1..1, an `emotion` that is one of the nine canonical emotions and an `expression` string of at most 64 characters (empty for none), and no other field. <!-- test: packages/bus/test/avatar-frame.test.ts -->

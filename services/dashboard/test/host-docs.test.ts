@@ -14,7 +14,7 @@ const call = (port: number, path: string, method: string): Promise<{ status: num
     req.end();
   });
 
-// @spec DASH-DOCS-012
+// @spec DASH-SRV-DOCS-012
 test("a docs path on the LAN listener is a 404 `not found` for every method, and nothing runs", async () => {
   const seen: string[] = [];
   const server = http.createServer(lanHandler((req, res) => { seen.push(`${req.method} ${req.url}`); res.writeHead(200); res.end("ok"); }));

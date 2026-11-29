@@ -16,8 +16,8 @@ import { LabSection, Wiring } from "./common";
 /** Bus test inputs are event types (`chat.message`); the other inputs (`text`, `image`, `audio`) go through the real pipeline. */
 const busInputs = (u: UnitDescriptor): string[] => unitTest(u).inputs.filter((t) => t.includes("."));
 
-/** Send a raw event to one part: a unit that declares bus test inputs, one of them, and an editable JSON sample (DASH-LAB-050). */
-// @spec DASH-LAB-050
+/** Send a raw event to one part: a unit that declares bus test inputs, one of them, and an editable JSON sample (DASH-BODY-LAB-050). */
+// @spec DASH-BODY-LAB-050
 function RawEvent() {
   const api = useApi();
   const action = useAction();
@@ -63,8 +63,8 @@ function RawEvent() {
   );
 }
 
-/** Follow one line: every event of a line id the page has received, in order, its route highlighted (DASH-LAB-051). */
-// @spec DASH-LAB-051, DASH-FLOW-011
+/** Follow one line: every event of a line id the page has received, in order, its route highlighted (DASH-BODY-LAB-051). */
+// @spec DASH-BODY-LAB-051, DASH-BODY-FLOW-011
 function FollowLine({ model }: { model: BodyModel }) {
   const id = useId();
   const follow = useStore(model.state, (s) => s.follow);
@@ -87,8 +87,8 @@ function FollowLine({ model }: { model: BodyModel }) {
   );
 }
 
-/** The bus reachability and the services on the bus (DASH-LAB-052). */
-// @spec DASH-LAB-052
+/** The bus reachability and the services on the bus (DASH-BODY-LAB-052). */
+// @spec DASH-BODY-LAB-052
 function OnTheBus() {
   const bus = useFeed((f) => f.stack?.bus);
   const services = useFeed((f) => f.services);

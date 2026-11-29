@@ -1,5 +1,5 @@
 /*
- * Narrow screens (DASH-A11Y-007). This is the LAST stylesheet imported (main.tsx), so every rule here comes after the rule it
+ * Narrow screens (DASH-SHELL-A11Y-007). This is the LAST stylesheet imported (main.tsx), so every rule here comes after the rule it
  * overrides and wins at equal specificity: one place owns each narrow-width rule, and no stylesheet before it has a
  * max-width block. 719.98px is --bp-narrow (720px) as a max-width; a media query cannot read a custom property.
  * Phones get a 16px gutter, a compact header, stacked rows and panes, and touch-size targets (the 44px of a switch, slider,
@@ -8,12 +8,12 @@
 @media (max-width: 719.98px) {
   :root { --gutter: 16px; }
 
-  /* Touch targets (DASH-A11Y-006). */
+  /* Touch targets (DASH-SHELL-A11Y-006). */
   button, input:where(:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"])), select, .row-action, .btn, .btn-sm, .field, .tab { min-height: var(--target-touch); }
   .check, .chip, .seg span { min-height: var(--target-touch); }
   .seg span { display: flex; align-items: center; }
 
-  /* Header (DASH-NAV-002): brand and status on the first row, the nav on its own full-width row, the controls last, as icons. */
+  /* Header (DASH-SHELL-NAV-002): brand and status on the first row, the nav on its own full-width row, the controls last, as icons. */
   .top { gap: 6px 10px; padding-top: 8px; padding-bottom: 11px; }
   .brand { order: 1; flex: none; }
   .header-group.cluster { order: 2; flex: 1 1 0; min-width: 0; justify-content: flex-end; flex-wrap: nowrap; }

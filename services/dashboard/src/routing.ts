@@ -13,7 +13,7 @@ export interface RoutingDeps {
  * `{"outputs": {<id>: {"enabled"?, "gain_db"?}}}`. The dashboard keeps no routing state: mouth applies or rejects the command
  * and reports the routing as its heartbeat detail, which `GET /services` serves. Returns true when the request was this route's.
  */
-// @spec DASH-ROUTE-001, DASH-ROUTE-002, DASH-ROUTE-003
+// @spec DASH-SRV-ROUTE-001, DASH-SRV-ROUTE-002, DASH-SRV-ROUTE-003
 export async function handleMouthRouting(d: RoutingDeps, req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<boolean> {
   if (req.method !== "POST" || url.pathname !== "/mouth/routing") return false;
   if (!(await d.authorize(req, res))) return true;

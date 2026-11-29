@@ -13,7 +13,7 @@ import { assertStarted } from "./started.js";
 // Tool text stays off the LAN: the arguments of a tool.request and tool.confirm and the content of a tool.result are what a
 // recalled viewer memory or the owner's private lookup ends up in. A socket that arrived on the LAN listener, or on the
 // full-surface listener while it is bound beyond loopback, gets them emptied, live and in the connect replay; a socket on
-// the loopback full surface gets every tool event whole (DASH-FEED-011, DASH-FEED-012). These tests run the whole service
+// the loopback full surface gets every tool event whole (DASH-SET-FEED-011, DASH-SET-FEED-012). These tests run the whole service
 // with real sockets, so they hold whichever way the feed learns which listener a socket arrived on.
 
 type Tail = (ev: BusEvent) => void;
@@ -107,7 +107,7 @@ function assertRedacted(c: { events(): Record<string, unknown>[]; raw: string[] 
   const ref = byId(c.events(), "tool.result", "c3");
   assert.deepEqual(data(ref), { id: "c3", tool: "weather__post", status: "refused", reason: "denied", content: "", durationMs: 0 }, `${label}: a refusal keeps its reason`);
   assert.equal(c.raw.some((r) => r.includes(SECRET) && /"type":"tool\.(request|confirm|result)"/.test(r)), false, `${label}: the text of the three is on no frame`);
-  // the timer's note is emptied too (DASH-FEED-011); the catalog is not touched
+  // the timer's note is emptied too (DASH-SET-FEED-011); the catalog is not touched
   assert.equal(data(byId(c.events(), "tool.timer", "t1")).note, "", `${label}: tool.timer note is emptied`);
   assert.equal("redacted" in data(byId(c.events(), "tool.timer", "t1")), false, `${label}: a timer carries no redacted member`);
   assert.ok(JSON.stringify(c.events().find((f) => f.type === "tool.catalog")).includes(`describes ${SECRET}`), `${label}: tool.catalog is unchanged`);
@@ -121,7 +121,7 @@ function assertWhole(c: { events(): Record<string, unknown>[] }, sent: BusEvent[
   }
 }
 
-// @spec DASH-FEED-012, DASH-FEED-002
+// @spec DASH-SET-FEED-012, DASH-SRV-FEED-002
 test("a socket on the loopback full surface gets every tool event unchanged, live and in the replay", async (t) => {
   const history = all();
   const r = await rig(LOOPBACK, history);
@@ -136,7 +136,7 @@ test("a socket on the loopback full surface gets every tool event unchanged, liv
   for (const e of live.slice(0, 3)) assert.deepEqual(replayed.frames.find((f) => f.id === e.id)!.data, e.data);
 });
 
-// @spec DASH-FEED-011, DASH-HOST-001
+// @spec DASH-SET-FEED-011, DASH-HOST-001
 test("a socket on the LAN listener gets the arguments of tool.request and tool.confirm as {} and tool.result's content empty with no truncated, live", async (t) => {
   const r = await rig(LOOPBACK);
   t.after(r.stop);
@@ -149,7 +149,7 @@ test("a socket on the LAN listener gets the arguments of tool.request and tool.c
   assertWhole(full, sent, "loopback live beside it");
 });
 
-// @spec DASH-FEED-011, DASH-HOST-001
+// @spec DASH-SET-FEED-011, DASH-HOST-001
 test("the same on a LAN socket's connect replay: replayed tool events are redacted and keep replay: true", async (t) => {
   const r = await rig(LOOPBACK, all());
   t.after(r.stop);
@@ -159,7 +159,7 @@ test("the same on a LAN socket's connect replay: replayed tool events are redact
   assertRedacted(lan, "LAN replay");
 });
 
-// @spec DASH-FEED-011
+// @spec DASH-SET-FEED-011
 test("the full-surface listener bound to a non-loopback address redacts for its sockets too, even for a peer that is on loopback, live and in the replay", async (t) => {
   const r = await rig(NON_LOOPBACK, all());
   t.after(r.stop);
@@ -173,7 +173,7 @@ test("the full-surface listener bound to a non-loopback address redacts for its 
   assertRedacted(live, "bound-beyond-loopback live");
 });
 
-// @spec DASH-FEED-011
+// @spec DASH-SET-FEED-011
 test("a live tool event that lands while a LAN socket's replay is still being read is held and sent redacted, not whole", async (t) => {
   const r = await rig(LOOPBACK);
   t.after(r.stop);
@@ -187,7 +187,7 @@ test("a live tool event that lands while a LAN socket's replay is still being re
   assertRedacted(lan, "held during replay");
 });
 
-// @spec DASH-FEED-011
+// @spec DASH-SET-FEED-011
 test("a LAN client and a loopback client on one feed each get their own form of the same event: redacting for one never changes what the other is sent", async (t) => {
   const r = await rig(LOOPBACK);
   t.after(r.stop);
@@ -200,7 +200,7 @@ test("a LAN client and a loopback client on one feed each get their own form of 
   assert.deepEqual(data(b.events()[0]!).arguments, e.data.arguments);
 });
 
-// @spec DASH-FEED-011
+// @spec DASH-SET-FEED-011
 test("the text of an inject.request for the tools unit and the note of a tool.timer are emptied for a LAN socket in its replay; a call with no arguments is not marked redacted", async (t) => {
   const inj = ev("inject.request", { id: "i1", target: "tools", kind: "text", text: `{"tool":"x","arguments":{"q":"${SECRET}"}}`, remember: false });
   const timer = ev("tool.timer", { id: "t9", note: `remind ${SECRET}`, setAt: 1, dueAt: 2 });
@@ -215,7 +215,7 @@ test("the text of an inject.request for the tools unit and the note of a tool.ti
   assert.equal("redacted" in data(lan.events().find((f) => data(f).id === "c9")!), false, "nothing was held, so nothing is marked");
 });
 
-// @spec DASH-FEED-011
+// @spec DASH-SET-FEED-011
 test("memory recall events are redacted for a LAN socket, live and in its replay: the query and each memory's text are emptied and marked; the loopback socket gets them whole", async (t) => {
   const request = ev("memory.recall.request", { id: "m1", query: `who is ${SECRET}`, k: 3 });
   const reply = ev("memory.recall.reply", { id: "m1", memories: [{ ts: 1, kind: "note", who: "bob", text: `note ${SECRET}` }] });
@@ -243,7 +243,7 @@ test("memory recall events are redacted for a LAN socket, live and in its replay
   assert.equal(lan.raw.some((x) => x.includes(SECRET) && x.includes('"type":"memory.recall')), false, "live: the text is on no frame");
 });
 
-// @spec DASH-FEED-011
+// @spec DASH-SET-FEED-011
 test("a tool.request whose arguments are not an empty plain object is marked redacted, whatever its type: the redaction fails closed", async (t) => {
   const r = await rig(LOOPBACK);
   t.after(r.stop);
@@ -258,7 +258,7 @@ test("a tool.request whose arguments are not an empty plain object is marked red
   }
 });
 
-// @spec DASH-FEED-011
+// @spec DASH-SET-FEED-011
 test("an inject.request for the tools unit carries no redacted member: its text is emptied and nothing more is marked", async (t) => {
   const r = await rig(LOOPBACK);
   t.after(r.stop);

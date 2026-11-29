@@ -4,7 +4,7 @@ import { connect, join_, relay, frame, eventually, type Client, type Relay } fro
 import { model, send } from "./models-rig.js";
 
 // What the relay sends and when: the connect pair, the message shapes, the state rules, the reader, the newest-only batch,
-// the per-socket slots and the view pushes (DASH-AVR-005..014, 021). Time is the fake clock; synchronisation is the
+// the per-socket slots and the view pushes (DASH-AV-AVR-005..014, 021). Time is the fake clock; synchronisation is the
 // receive of a later message from the same socket or a ping round trip, never a wait on wall time.
 
 type Msg = Record<string, unknown> & { type: string };
@@ -27,7 +27,7 @@ async function quiesce(r: Relay, c: Client): Promise<Msg[]> {
 /** Waits for the next status message of `c`. */
 const nextStatus = (c: Client): Promise<Msg> => c.next((m) => m.type === "status");
 
-// @spec DASH-AVR-005
+// @spec DASH-AV-AVR-005
 test("a connecting socket gets view then status and no replayed frame; frames arriving afterwards reach it", async (t) => {
   const r = await relay(t);
   const a = await join_(r.port);
@@ -45,7 +45,7 @@ test("a connecting socket gets view then status and no replayed frame; frames ar
   assert.equal((f.frame as { mouthOpen: number }).mouthOpen, 0.7, "the first frame is the one after connect, not the earlier one");
 });
 
-// @spec DASH-AVR-006, DASH-AVR-007
+// @spec DASH-AV-AVR-006, DASH-AV-AVR-007
 test("view and status have exactly the documented shapes, with model null when nothing is applied", async (t) => {
   const r = await relay(t, { renderer: { zoom: 1.25, offset_y: -0.1, turn: 15 } });
   const c = await join_(r.port);
@@ -58,7 +58,7 @@ test("view and status have exactly the documented shapes, with model null when n
   assert.deepEqual(status, { type: "status", state: "waiting", driver: null });
 });
 
-// @spec DASH-AVR-006
+// @spec DASH-AV-AVR-006
 test("view.model holds the version equal to the etag without W/ and quotes; a preview also holds the name and a page never does", async (t) => {
   const r = await relay(t, { seed: { "Aiko.vrm": model("a") }, renderer: { model: "Aiko.vrm" } });
   const etag = (await r.get("/avatar/model")).headers["etag"] as string;
@@ -71,7 +71,7 @@ test("view.model holds the version equal to the etag without W/ and quotes; a pr
   assert.deepEqual((await preview.client.hello()).view["model"], { version, name: "Aiko.vrm" });
 });
 
-// @spec DASH-AVR-008, DASH-AVR-007
+// @spec DASH-AV-AVR-008, DASH-AV-AVR-007
 test("state is live while a frame arrived in the last second, otherwise waiting without a recent non-browser driver", async (t) => {
   const r = await relay(t);
   const c = await join_(r.port);
@@ -85,7 +85,7 @@ test("state is live while a frame arrived in the last second, otherwise waiting 
   assert.deepEqual(await nextStatus(c), { type: "status", state: "waiting", driver: null });
 });
 
-// @spec DASH-AVR-008
+// @spec DASH-AV-AVR-008
 test("state is off while the latest avatar.state names a driver other than browser and was received within 3 s; the event's own ts does not count", async (t) => {
   const r = await relay(t);
   const c = await join_(r.port);
@@ -102,7 +102,7 @@ test("state is off while the latest avatar.state names a driver other than brows
   assert.deepEqual(await nextStatus(c), { type: "status", state: "off", driver: "vmc" });
 });
 
-// @spec DASH-AVR-008
+// @spec DASH-AV-AVR-008
 test("a browser driver is never off: the state is waiting and names the driver while avatar.state is recent", async (t) => {
   const r = await relay(t);
   const c = await join_(r.port);
@@ -112,7 +112,7 @@ test("a browser driver is never off: the state is waiting and names the driver w
   assert.deepEqual(await nextStatus(c), { type: "status", state: "waiting", driver: "browser" });
 });
 
-// @spec DASH-AVR-008
+// @spec DASH-AV-AVR-008
 test("a frame wins over a non-browser driver: live names that driver", async (t) => {
   const r = await relay(t);
   const c = await join_(r.port);
@@ -125,7 +125,7 @@ test("a frame wins over a non-browser driver: live names that driver", async (t)
   assert.deepEqual(await c.next((m) => m.type === "status" && m["state"] === "live"), { type: "status", state: "live", driver: "vmc" });
 });
 
-// @spec DASH-AVR-009
+// @spec DASH-AV-AVR-009
 test("a status goes to every socket when state or driver changes and to none while neither does", async (t) => {
   const r = await relay(t);
   const a = await join_(r.port), b = await join_(r.lanPort);
@@ -141,7 +141,7 @@ test("a status goes to every socket when state or driver changes and to none whi
   for (const c of [a, b]) assert.deepEqual(await nextStatus(c), { type: "status", state: "off", driver: "other" });
 });
 
-// @spec DASH-AVR-010
+// @spec DASH-AV-AVR-010
 test("a frame message holds exactly the fields of the newest frame", async (t) => {
   const r = await relay(t);
   const c = await join_(r.port);
@@ -151,7 +151,7 @@ test("a frame message holds exactly the fields of the newest frame", async (t) =
   assert.deepEqual(await c.next((m) => m.type === "frame"), { type: "frame", frame: f });
 });
 
-// @spec DASH-AVR-012
+// @spec DASH-AV-AVR-012
 test("of several frames delivered in one batch only the newest is sent", async (t) => {
   const r = await relay(t);
   const c = await join_(r.port);
@@ -164,7 +164,7 @@ test("of several frames delivered in one batch only the newest is sent", async (
   assert.deepEqual(got, [0.3, 0.9]);
 });
 
-// @spec DASH-AVR-011, DASH-AVR-020
+// @spec DASH-AV-AVR-011, DASH-AV-AVR-020
 test("one reader runs while any socket is open, starts with the first and stops with the last, and the feed's tail is the only read of the event stream", async (t) => {
   const r = await relay(t);
   assert.equal(r.bus.starts, 0, "nobody is watching: no read");
@@ -184,7 +184,7 @@ test("one reader runs while any socket is open, starts with the first and stops 
   assert.equal(r.bus.recents, 0);
 });
 
-// @spec DASH-AVR-014
+// @spec DASH-AV-AVR-014
 test("while the reader delivers nothing the state is never live, and the relay leaves the retry to the bus client", async (t) => {
   const r = await relay(t);
   const c = await join_(r.port);
@@ -196,7 +196,7 @@ test("while the reader delivers nothing the state is never live, and the relay l
   assert.deepEqual([r.bus.starts, r.bus.stops], [1, 0], "no restart and no stop by the relay");
 });
 
-// @spec DASH-AVR-021
+// @spec DASH-AV-AVR-021
 test("every change of the applied view pushes a view to every open socket, a preview's with the model name", async (t) => {
   const r = await relay(t, { seed: { "Aiko.vrm": model("a"), "Bea.vrm": model("b", 64) }, renderer: { model: "Aiko.vrm" } });
   const a = await join_(r.port), b = await join_(r.lanPort), p = await join_(r.port, { preview: true });
@@ -215,7 +215,7 @@ test("every change of the applied view pushes a view to every open socket, a pre
   for (const c of [a, b, p]) assert.equal(((await c.next((m) => m.type === "view"))["model"] as { version: string }).version, third);
 });
 
-// @spec DASH-AVR-013
+// @spec DASH-AV-AVR-013
 test("a socket that cannot keep up gets the newest frame and, ahead of it, the newest view and status", async (t) => {
   const r = await relay(t);
   const c = await join_(r.port);
@@ -246,7 +246,7 @@ test("a socket that cannot keep up gets the newest frame and, ahead of it, the n
   assert.equal(seen[lastStatus]!["driver"], "vmc");
 });
 
-// @spec DASH-AVR-013
+// @spec DASH-AV-AVR-013
 test("a socket whose send has not finished in 5 s is terminated; one that is merely slow for less is kept", async (t) => {
   const r = await relay(t);
   const c = await join_(r.port);
@@ -265,7 +265,7 @@ test("a socket whose send has not finished in 5 s is terminated; one that is mer
   assert.equal(ok.closed, false, "the other socket is untouched");
 });
 
-// @spec DASH-AVR-034
+// @spec DASH-AV-AVR-034
 test("a frame that fails AvatarFrameSchema is not sent, the next valid one is, and the warning is logged at most once per 10 s", async (t) => {
   const r = await relay(t);
   const c = await join_(r.port);

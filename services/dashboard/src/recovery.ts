@@ -21,13 +21,13 @@ import { handleUi, locateUiDir } from "./static.js";
 /** Why the settings store cannot be used, the first that applies in this order (settings-store STORE-RCV-001). */
 export type RecoveryCause = "damaged-store" | "newer-store" | "missing-key" | "invalid-settings";
 const CAUSE_OF: Record<StoreProblem["cause"], RecoveryCause> = { damaged: "damaged-store", newer: "newer-store", key: "missing-key", settings: "invalid-settings" };
-/** The cause as the log line of DASH-RCV-001 names it. */
+/** The cause as the log line of DASH-HOST-RCV-001 names it. */
 export const CAUSE_TEXT: Record<RecoveryCause, string> = { "damaged-store": "damaged store", "newer-store": "newer store", "missing-key": "missing key", "invalid-settings": "invalid settings" };
 
 /** What the recovery screen offers for one problem. */
 export interface RecoveryActions { set: boolean; reset: boolean }
 
-/** One problem as `GET /recovery` serves it (DASH-RCV-004). */
+/** One problem as `GET /recovery` serves it (DASH-HOST-RCV-004). */
 export interface RecoveryProblem {
   path: string;
   message: string;
@@ -54,12 +54,12 @@ const isSensitive = (path: string): boolean => {
 export const causeOf = (problems: readonly StoreProblem[]): RecoveryCause | undefined => (problems[0] ? CAUSE_OF[problems[0].cause] : undefined);
 
 /**
- * The problems as the recovery screen shows them (DASH-RCV-004). For invalid settings each names its key, its section, and
+ * The problems as the recovery screen shows them (DASH-HOST-RCV-004). For invalid settings each names its key, its section, and
  * what can be done: `set` for a key `ConfigSchema` defines or a single-value list entry, `reset` when the stored settings
  * `tree` hold the key or list at the path before its first `[`. Every other cause is one problem with no path and no action,
  * whose message names the fix.
  */
-// @spec DASH-RCV-004
+// @spec DASH-HOST-RCV-004
 export function recoveryProblems(problems: readonly StoreProblem[], tree: Record<string, unknown> | undefined): RecoveryProblem[] {
   return problems.map((p): RecoveryProblem => {
     const none: RecoveryActions = { set: false, reset: false };
@@ -85,7 +85,7 @@ export function recoveryProblems(problems: readonly StoreProblem[], tree: Record
  * The recovery listener's port and allowed host names: the stored `dashboard` section when the store can be read and the
  * section validates against the `dashboard` schema, else the schema defaults.
  */
-// @spec DASH-RCV-002
+// @spec DASH-HOST-RCV-002
 export function recoveryAddress(peek: StorePeek | undefined): { port: number; allowedHosts: string[]; fromStore: boolean } {
   const schema = ConfigSchema.shape.dashboard;
   const parsed = peek?.dashboard === undefined ? undefined : schema.safeParse(peek.dashboard);
@@ -93,16 +93,16 @@ export function recoveryAddress(peek: StorePeek | undefined): { port: number; al
   return { port: d.port, allowedHosts: [...d.allowed_hosts], fromStore: parsed?.success === true };
 }
 
-/** The host commands that fix a store whose verifier cannot be read (DASH-RCV-028), run as the owner's OS user. */
+/** The host commands that fix a store whose verifier cannot be read (DASH-HOST-RCV-028), run as the owner's OS user. */
 export const HOST_COMMANDS = "mise run config:restore -- <backup>, mise run config:import -- <export file>, or mise run config:key -- --restore";
 
 export interface RecoveryHandlerDeps {
   log: Pick<Logger, "info" | "error">;
   /** Where the store and the key file are (tests point at temporary ones); the defaults otherwise. */
   store?: StoreOptions;
-  /** The `--advanced` flag, reported by `GET /services/control` as in normal mode (DASH-CTRL-007). */
+  /** The `--advanced` flag, reported by `GET /services/control` as in normal mode (DASH-SRV-CTRL-007). */
   advanced?: boolean;
-  /** The unlock link's nonces (DASH-UNL-002); a private set by default. */
+  /** The unlock link's nonces (DASH-SHELL-UNL-002); a private set by default. */
   unlock?: UnlockLinks;
   /** The built UI; defaults to the one beside the server. */
   uiDir?: string;
@@ -114,9 +114,9 @@ export interface RecoveryHandlerDeps {
   env?: NodeJS.ProcessEnv;
   /** What the Stop runs: a `StackController`, which needs no usable store (control-plane CTRL-GATE-002, CTRL-STACK-035); built per request by default. */
   stack?: Pick<StackController, "stopAll">;
-  /** The control plane's lifecycle lock the Stop takes (DASH-STACK-009); the workspace's by default. */
+  /** The control plane's lifecycle lock the Stop takes (DASH-HOST-STACK-009); the workspace's by default. */
   lock?: { tryAcquire(action: string): LockResult };
-  /** Where a recovery key made by discarding the credentials is shown: the terminal only (DASH-RCV-027). */
+  /** Where a recovery key made by discarding the credentials is shown: the terminal only (DASH-HOST-RCV-027). */
   notice?: NoticeOut;
 }
 
@@ -129,10 +129,10 @@ const STACK_POST = /^\/stack\/[^/]+$/;
 const LIFECYCLE = /^\/services\/[^/]+\/(start|stop|restart)$/;
 const RECOVERY_POST = /^\/recovery\/(set|reset|reset-all|restore|import|key|discard-credentials)$/;
 const RECOVERY_DETAIL = "the dashboard is in config recovery mode: fix the settings store on its recovery screen first";
-/** The cap on a `POST /recovery/import` body, which carries a whole export (DASH-HTTP-015). */
+/** The cap on a `POST /recovery/import` body, which carries a whole export (DASH-SRV-HTTP-015). */
 export const IMPORT_LIMIT = 1024 * 1024;
 const BODY_LIMIT = 64 * 1024;
-/** What `POST /recovery/discard-credentials` needs typed (DASH-RCV-027, settings-store STORE-KEY-009). */
+/** What `POST /recovery/discard-credentials` needs typed (DASH-HOST-RCV-027, settings-store STORE-KEY-009). */
 export const DISCARD_CONFIRMATION = "delete credentials";
 
 /** The terminal alone, for the recovery-key notice: standard output when it is a terminal, else the pointer on standard error. */
@@ -147,15 +147,15 @@ export const terminalNotice = (): NoticeOut => ({
  * the recovery writes and, with the token, the Stop; the other stack and lifecycle routes are refused, everything else is a
  * 503. The Host and Origin checks wrap it at the listener.
  */
-// @spec DASH-RCV-003, DASH-RCV-004, DASH-RCV-005, DASH-RCV-006, DASH-RCV-007, DASH-RCV-009, DASH-RCV-010, DASH-RCV-011, DASH-RCV-012
-// @spec DASH-RCV-015, DASH-RCV-019, DASH-RCV-022, DASH-RCV-024, DASH-RCV-025, DASH-RCV-026, DASH-RCV-027, DASH-RCV-028, DASH-CTRL-011
+// @spec DASH-HOST-RCV-003, DASH-HOST-RCV-004, DASH-HOST-RCV-005, DASH-HOST-RCV-006, DASH-HOST-RCV-007, DASH-HOST-RCV-009, DASH-HOST-RCV-010, DASH-HOST-RCV-011, DASH-HOST-RCV-012
+// @spec DASH-HOST-RCV-015, DASH-HOST-RCV-019, DASH-HOST-RCV-022, DASH-HOST-RCV-024, DASH-HOST-RCV-025, DASH-HOST-RCV-026, DASH-HOST-RCV-027, DASH-HOST-RCV-028, DASH-SRV-CTRL-011
 // @spec STORE-TASK-006
 export function createRecoveryHandler(d: RecoveryHandlerDeps): http.RequestListener {
   const uiDir = d.uiDir ?? locateUiDir();
   const links = d.unlock ?? new UnlockLinks();
   const opts: StoreOptions = { ...d.store, profile: "dashboard", seed: false, warn: () => undefined };
   let cause: RecoveryCause | undefined;
-  /** The session key, read while the cause is invalid settings (the master key can be used then), else none (DASH-RCV-028). */
+  /** The session key, read while the cause is invalid settings (the master key can be used then), else none (DASH-HOST-RCV-028). */
   let session: Buffer | undefined;
   const check = async (): Promise<StoreProblem[]> => {
     const problems = await checkStore(opts);
@@ -169,7 +169,7 @@ export function createRecoveryHandler(d: RecoveryHandlerDeps): http.RequestListe
     const s = await openStore({ ...opts, keyOptional: true });
     try { return await fn(s); } finally { s.close(); }
   };
-  // The one lock (DASH-CTRL-011): a bearer checked against the verifier, read through a read-only connection whatever else is
+  // The one lock (DASH-SRV-CTRL-011): a bearer checked against the verifier, read through a read-only connection whatever else is
   // wrong with the store; a session cookie only while the session key can be read.
   const checker = new BearerChecker(() => peekStore(opts)?.verifier);
   const gate: Gate = { verify: (t) => checker.check(t), sessionKey: () => session };
@@ -228,7 +228,7 @@ export function createRecoveryHandler(d: RecoveryHandlerDeps): http.RequestListe
 
   /**
    * `POST /stack/stop`: `docker compose stop` through a `StackController`, which needs no configuration, under the lifecycle
-   * lock, answered with its result since this mode has no feed to carry it (DASH-RCV-019).
+   * lock, answered with its result since this mode has no feed to carry it (DASH-HOST-RCV-019).
    */
   const stop = async (res: http.ServerResponse): Promise<void> => {
     const answered = new Promise<void>((r) => { res.once("finish", r); res.once("close", r); });
@@ -261,7 +261,7 @@ export function createRecoveryHandler(d: RecoveryHandlerDeps): http.RequestListe
   let first: Promise<unknown> | undefined;
   const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
     await (first ??= check().catch(() => undefined));
-    // A browser unlocked on an earlier run is unlocked already: the pinned line goes (DASH-UNL-012). This listener is the full surface.
+    // A browser unlocked on an earlier run is unlocked already: the pinned line goes (DASH-SHELL-UNL-012). This listener is the full surface.
     if (links.watched && hasSession(gate, req)) links.unlocked();
     const url = new URL(req.url ?? "/", "http://x");
     const method = req.method ?? "GET";
@@ -272,7 +272,7 @@ export function createRecoveryHandler(d: RecoveryHandlerDeps): http.RequestListe
       return;
     }
     if (await handleUnlock({ gate, links }, req, res, url)) return;
-    // The Access dialog's token check (DASH-RCV-022): the gate, then "unknown secret" for every path. It reads no body and
+    // The Access dialog's token check (DASH-HOST-RCV-022): the gate, then "unknown secret" for every path. It reads no body and
     // writes nothing; a secret is set on the Settings screen once the dashboard is back.
     if (method === "PUT" && url.pathname.startsWith("/secrets/")) {
       if (!(await pass(gate, req, res, "json"))) return;
@@ -305,13 +305,13 @@ export function createRecoveryHandler(d: RecoveryHandlerDeps): http.RequestListe
     const op = method === "POST" ? RECOVERY_POST.exec(url.pathname)?.[1] : undefined;
     if (!op) { req.resume(); json(res, 503, { ok: false, detail: RECOVERY_DETAIL }); return; }
 
-    // A store whose verifier cannot be read (or holds none) is fixed on the host, as the owner's OS user (DASH-RCV-028).
+    // A store whose verifier cannot be read (or holds none) is fixed on the host, as the owner's OS user (DASH-HOST-RCV-028).
     if (peekStore(opts)?.verifier === undefined) {
       req.resume();
       json(res, 409, { ok: false, detail: `the settings store's token verifier cannot be read, so the dashboard cannot check the control token: fix it on the host with ${HOST_COMMANDS}` });
       return;
     }
-    // Every recovery write passes the one gate, whatever address the full surface is bound to: no write is exempt (DASH-RCV-003).
+    // Every recovery write passes the one gate, whatever address the full surface is bound to: no write is exempt (DASH-HOST-RCV-003).
     if (!(await pass(gate, req, res, "json"))) return;
     const { data, tooLarge } = await readBody(req, op === "import" ? IMPORT_LIMIT : BODY_LIMIT);
     if (tooLarge) throw new BodyTooLarge();
@@ -440,14 +440,14 @@ export function createRecoveryHandler(d: RecoveryHandlerDeps): http.RequestListe
   return (req, res) => {
     void handle(req, res).catch((err: unknown) => {
       if (err instanceof BodyTooLarge) { if (!res.headersSent) { res.writeHead(413); res.end("body too large"); } return; }
-      d.log.error({ err, path: pathOf(req) }, "config recovery: request failed"); // never the query string (DASH-UNL-002)
+      d.log.error({ err, path: pathOf(req) }, "config recovery: request failed"); // never the query string (DASH-SHELL-UNL-002)
       if (res.headersSent) res.destroy();
       else json(res, 500, { ok: false, detail: "the request failed; the dashboard's log has the details" });
     });
   };
 }
 
-/** `host` and `advanced` are the start flags `--host` and `--advanced` (DASH-CTRL-012), read as in normal mode. */
+/** `host` and `advanced` are the start flags `--host` and `--advanced` (DASH-SRV-CTRL-012), read as in normal mode. */
 export interface RecoveryOptions extends ControlFlags {
   env: NodeJS.ProcessEnv;
   log: Pick<Logger, "info" | "warn" | "error" | "fatal">;
@@ -458,11 +458,11 @@ export interface RecoveryOptions extends ControlFlags {
   uiDir?: string;
   /** Install SIGINT and SIGTERM handlers that close the listener and exit 0 (default true). */
   signals?: boolean;
-  /** Writes the unlock line to the terminal (DASH-UNL-001); standard output by default, never the logger. */
+  /** Writes the unlock line to the terminal (DASH-SHELL-UNL-001); standard output by default, never the logger. */
   print?: (line: string) => void;
-  /** Where the unlock line is shown and pinned (DASH-UNL-009); this process's terminal by default, `print` when that is given. */
+  /** Where the unlock line is shown and pinned (DASH-SHELL-UNL-009); this process's terminal by default, `print` when that is given. */
   terminal?: UnlockTerminal;
-  /** Set by `--open`: hands the start link to the browser opener, `warn` logging its failure (DASH-UNL-014, DASH-UNL-015). */
+  /** Set by `--open`: hands the start link to the browser opener, `warn` logging its failure (DASH-SHELL-UNL-014, DASH-SHELL-UNL-015). */
   open?: (url: string, warn: (msg: string) => void) => void;
   notice?: NoticeOut;
 }
@@ -471,12 +471,12 @@ export interface RecoveryOptions extends ControlFlags {
 export const RENEW_EARLY_MS = 30_000;
 
 /**
- * Writes the unlock line at start (DASH-UNL-001), in normal mode and in config recovery mode: to the terminal, which pins it and
- * renews it when its nonce is due by the wall clock or was dropped by the cap (DASH-UNL-009, DASH-UNL-011), releases it on the
- * first unlock (DASH-UNL-012) and, with `--open`, hands the same link to the opener, which opens the first line of the process
- * only (DASH-UNL-014). Called once the listener is bound.
+ * Writes the unlock line at start (DASH-SHELL-UNL-001), in normal mode and in config recovery mode: to the terminal, which pins it and
+ * renews it when its nonce is due by the wall clock or was dropped by the cap (DASH-SHELL-UNL-009, DASH-SHELL-UNL-011), releases it on the
+ * first unlock (DASH-SHELL-UNL-012) and, with `--open`, hands the same link to the opener, which opens the first line of the process
+ * only (DASH-SHELL-UNL-014). Called once the listener is bound.
  */
-// @spec DASH-UNL-001, DASH-UNL-009, DASH-UNL-011, DASH-UNL-012, DASH-UNL-014
+// @spec DASH-SHELL-UNL-001, DASH-SHELL-UNL-009, DASH-SHELL-UNL-011, DASH-SHELL-UNL-012, DASH-SHELL-UNL-014
 export function showUnlockLine(o: { base: string; links: UnlockLinks; terminal: UnlockTerminal; open?: ((url: string, warn: (msg: string) => void) => void) | undefined; warn: (msg: string) => void }): void {
   const first = o.links.issue();
   let nonce = first;
@@ -503,7 +503,7 @@ export function showUnlockLine(o: { base: string; links: UnlockLinks; terminal: 
  * Resolves true once the listener is closed and the store can be used, false when the listener could not bind (the process
  * exit was asked for).
  */
-// @spec DASH-RCV-001, DASH-RCV-002, DASH-RCV-003, DASH-RCV-011, DASH-UNL-001
+// @spec DASH-HOST-RCV-001, DASH-HOST-RCV-002, DASH-HOST-RCV-003, DASH-HOST-RCV-011, DASH-SHELL-UNL-001
 export async function runRecovery(o: RecoveryOptions): Promise<boolean> {
   const exit = o.exit ?? ((c: number) => process.exit(c));
   const { bind, cfg } = fullSurfaceBind({ host: o.host, advanced: o.advanced });
@@ -533,7 +533,7 @@ export async function runRecovery(o: RecoveryOptions): Promise<boolean> {
   o.log.error({ url }, `config recovery mode: ${CAUSE_TEXT[cause]}, ${n} problem${n === 1 ? "" : "s"}; fix them at ${url}`);
   const base = unlockBase(bind, addr.port);
   links.base = base;
-  // Only while the session key can be read is a link any use (DASH-UNL-001, DASH-RCV-028).
+  // Only while the session key can be read is a link any use (DASH-SHELL-UNL-001, DASH-HOST-RCV-028).
   let terminal: UnlockTerminal | undefined;
   if (cause === "invalid-settings") {
     terminal = o.terminal ?? (o.print ? plainTerminal(o.print) : processTerminal());
@@ -545,12 +545,12 @@ export async function runRecovery(o: RecoveryOptions): Promise<boolean> {
   await valid;
   if (o.signals !== false) { process.off("SIGINT", stop); process.off("SIGTERM", stop); }
   await new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); });
-  // Its link died with the listener: the pinned line goes before normal mode writes its own (DASH-UNL-012).
-  terminal?.release(); // @spec DASH-UNL-012
+  // Its link died with the listener: the pinned line goes before normal mode writes its own (DASH-SHELL-UNL-012).
+  terminal?.release(); // @spec DASH-SHELL-UNL-012
   return true;
 }
 
-/** `host` and `advanced` are the start flags `--host` and `--advanced` (DASH-CTRL-012), handed to config recovery mode. */
+/** `host` and `advanced` are the start flags `--host` and `--advanced` (DASH-SRV-CTRL-012), handed to config recovery mode. */
 export interface StartOptions extends ControlFlags {
   env?: NodeJS.ProcessEnv;
   /** Creates the logger, once the store's `logging` section is registered as the logging source (STORE-PKG-003). */
@@ -562,20 +562,20 @@ export interface StartOptions extends ControlFlags {
   root?: string;
   /** Recovery mode's options for tests (its UI directory, its signal handlers, its terminal). */
   recovery?: Pick<RecoveryOptions, "uiDir" | "signals" | "print" | "terminal" | "notice">;
-  /** Set by `--open`: hands recovery mode's unlock link to the browser opener (DASH-UNL-014). */
+  /** Set by `--open`: hands recovery mode's unlock link to the browser opener (DASH-SHELL-UNL-014). */
   open?: RecoveryOptions["open"];
-  /** Starts normal operation with the open store and the configuration it assembles (DASH-HTTP-016). */
+  /** Starts normal operation with the open store and the configuration it assembles (DASH-SRV-HTTP-016). */
   run: (store: Store, cfg: Config) => Promise<void>;
 }
 
 /**
- * The dashboard's start (DASH-HTTP-016): checks the store; opens it and registers its `logging` section as the logging source
+ * The dashboard's start (DASH-SRV-HTTP-016): checks the store; opens it and registers its `logging` section as the logging source
  * before the first log line (STORE-PKG-003); refuses a `CONTROL_TOKEN` in its own environment and a store with no token
- * verifier, binding nothing (DASH-CTRL-002); while `checkStore()` finds problems, runs config recovery mode (DASH-RCV-001); then
+ * verifier, binding nothing (DASH-SRV-CTRL-002); while `checkStore()` finds problems, runs config recovery mode (DASH-HOST-RCV-001); then
  * applies the reflection outbox (STORE-OUT-002), takes the day's first backup (STORE-DB-008) and starts normal operation with
  * the assembled configuration in this process. A failure that is not the store's is left to the caller, which exits.
  */
-// @spec DASH-HTTP-016, DASH-RCV-001, DASH-RCV-011, DASH-CTRL-002, DASH-RCV-002, STORE-PKG-003, STORE-TOK-005, STORE-OUT-002, STORE-DB-008
+// @spec DASH-SRV-HTTP-016, DASH-HOST-RCV-001, DASH-HOST-RCV-011, DASH-SRV-CTRL-002, DASH-HOST-RCV-002, STORE-PKG-003, STORE-TOK-005, STORE-OUT-002, STORE-DB-008
 // @spec STORE-DB-003, STORE-DB-010
 export async function startDashboard(o: StartOptions): Promise<void> {
   const env = o.env ?? process.env;

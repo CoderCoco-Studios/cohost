@@ -4,23 +4,23 @@ import type { FeedEvent } from "../../state/types";
 import { flowRoute, type Flow, type RouteFlow } from "./flow";
 import { lengthOf, routePoints, type Point } from "./geometry";
 
-/** At most this many packets exist at once, in flight and waiting together (DASH-FLOW-016). */
+/** At most this many packets exist at once, in flight and waiting together (DASH-BODY-FLOW-016). */
 export const PACKET_CAP = 40;
-/** Slow-mo's speed as a fraction of normal (DASH-FLOW-013). */
+/** Slow-mo's speed as a fraction of normal (DASH-BODY-FLOW-013). */
 export const SLOWMO_SPEED = 0.25;
-/** A reduced-motion highlight is held at least this long (DASH-FLOW-018). */
+/** A reduced-motion highlight is held at least this long (DASH-BODY-FLOW-018). */
 export const HIGHLIGHT_HOLD_MS = 1000;
 /** A packet's speed at normal speed, in drawing units per ms. */
 export const PACKET_SPEED = 0.42;
 
 export interface Packet {
-  /** Unique per packet, counting up from 1: the same event drawn twice is two packets (DASH-FLOW-012). */
+  /** Unique per packet, counting up from 1: the same event drawn twice is two packets (DASH-BODY-FLOW-012). */
   seq: number;
   /** The bus id of the event it draws. */
   eventId: string;
-  /** The event it draws (for the route highlight on hover, DASH-FLOW-011). */
+  /** The event it draws (for the route highlight on hover, DASH-BODY-FLOW-011). */
   event: FeedEvent;
-  /** Only a route travels: a pulse in place is never a packet (DASH-FLOW-016). */
+  /** Only a route travels: a pulse in place is never a packet (DASH-BODY-FLOW-016). */
   flow: RouteFlow;
   /** Flying, or waiting to start (Freeze). */
   state: "flying" | "waiting";
@@ -34,7 +34,7 @@ export interface Packet {
 export interface PacketQueue {
   /** Offers a received event; one of the connect replay, or one `flowRoute` routes nowhere (nothing or a pulse), adds no packet. */
   offer(ev: FeedEvent): void;
-  /** Draws a feed row's event again as one new packet, a replayed one included (DASH-FLOW-012). */
+  /** Draws a feed row's event again as one new packet, a replayed one included (DASH-BODY-FLOW-012). */
   redraw(ev: FeedEvent): void;
   /** Every packet, oldest first. */
   packets(): readonly Packet[];
@@ -57,7 +57,7 @@ export interface PacketQueue {
  * The queue of packets. A new packet starts at once (`onStart`) unless Freeze holds it waiting; releasing Freeze starts the
  * waiting ones in arrival order. Beyond `PACKET_CAP` the oldest packet, flying or waiting, is removed (`onRemove`).
  */
-// @spec DASH-FLOW-012, DASH-FLOW-013, DASH-FLOW-014, DASH-FLOW-016, DASH-FLOW-017, DASH-FLOW-018
+// @spec DASH-BODY-FLOW-012, DASH-BODY-FLOW-013, DASH-BODY-FLOW-014, DASH-BODY-FLOW-016, DASH-BODY-FLOW-017, DASH-BODY-FLOW-018
 export function createPacketQueue(opts: { onStart?: (p: Packet) => void; onRemove?: (p: Packet) => void } = {}): PacketQueue {
   let list: Packet[] = [];
   let seq = 0, isFrozen = false, slow = false;
@@ -99,7 +99,7 @@ export function createPacketQueue(opts: { onStart?: (p: Packet) => void; onRemov
   };
 }
 
-/** The static highlights drawn instead of packets under reduced motion (DASH-FLOW-018), on the page's clock. */
+/** The static highlights drawn instead of packets under reduced motion (DASH-BODY-FLOW-018), on the page's clock. */
 export interface HighlightQueue {
   offer(flow: Flow, now: number): void;
   /** The highlight shown at `now`, advancing to the newest waiting one once the current one has been held long enough. */
@@ -107,7 +107,7 @@ export interface HighlightQueue {
 }
 
 /** One highlight at a time, each held at least `HIGHLIGHT_HOLD_MS`; while one is held only the newest offered one waits. */
-// @spec DASH-FLOW-018
+// @spec DASH-BODY-FLOW-018
 export function createHighlightQueue(): HighlightQueue {
   let shown: { flow: Flow; at: number } | undefined;
   let next: Flow | undefined;

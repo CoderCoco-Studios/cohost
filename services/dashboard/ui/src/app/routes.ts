@@ -17,10 +17,10 @@ export interface Route {
 const decode = (s: string): string => { try { return decodeURIComponent(s); } catch { return s; } };
 
 /**
- * Reads a route from a URL hash (DASH-NAV-001): `#body` and its part hashes, `#services`, `#viewers` with an optional `?q=`,
+ * Reads a route from a URL hash (DASH-SHELL-NAV-001): `#body` and its part hashes, `#services`, `#viewers` with an optional `?q=`,
  * `#settings` with an optional section. An empty or unknown hash, and an unknown part under `#body/`, is the Body overview.
  */
-// @spec DASH-NAV-001, DASH-BODY-004
+// @spec DASH-SHELL-NAV-001, DASH-BODY-004
 export function parseHash(hash: string): Route {
   const raw = hash.replace(/^#/, "");
   const [path = "", query = ""] = raw.split(/\?(.*)/s);

@@ -12,7 +12,7 @@ export interface ScreenDefinition {
   id: ViewId;
   /** The nav item's text and the screen's `<h1>`. */
   label: string;
-  /** The key that opens it (DASH-NAV-003). */
+  /** The key that opens it (DASH-SHELL-NAV-003). */
   shortcut: string;
   Screen: ComponentType<ScreenProps>;
 }

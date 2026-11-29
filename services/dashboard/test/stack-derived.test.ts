@@ -25,7 +25,7 @@ function service(derive: () => ReturnType<ReturnType<typeof storeDerivation>>, s
   return { svc, pushed };
 }
 
-// @spec DASH-STACK-018
+// @spec DASH-HOST-STACK-018
 test("the snapshot carries derived for the seven optional services in order, from one store read per probe", async () => {
   const st = await testStore();
   after(() => st.close());
@@ -42,14 +42,14 @@ test("the snapshot carries derived for the seven optional services in order, fro
   assert.equal(reads, 2, "and again after the next probe");
 });
 
-// @spec DASH-STACK-018
+// @spec DASH-HOST-STACK-018
 test("while the store cannot be read the snapshot carries no derived", async () => {
   const { svc } = service(storeDerivation({ stackRead: () => { throw new Error("the stored settings fail the schema"); } }));
   await svc.probe();
   assert.equal("derived" in svc.snapshot(), false);
 });
 
-// @spec DASH-FEED-008, DASH-STACK-018
+// @spec DASH-SRV-FEED-008, DASH-HOST-STACK-018
 test("a change of the derivation is pushed to the feed's listener; the same derivation pushes nothing", async () => {
   let vision = false;
   const derive = () => deriveOptionalServices({
@@ -94,7 +94,7 @@ async function boot() {
   return { st, svc, pushed, put, stack, of, reads: () => reads };
 }
 
-// @spec DASH-STACK-018
+// @spec DASH-HOST-STACK-018
 test("GET /stack answers the last derivation and reads no store; the next probe reads it again", async () => {
   const t = await boot();
   const before = t.of(await t.stack(), "eyes")!;
@@ -106,7 +106,7 @@ test("GET /stack answers the last derivation and reads no store; the next probe 
   assert.equal(t.of(await t.stack(), "eyes")!.on, !before.on, "the probe read the store");
 });
 
-// @spec DASH-STACK-018
+// @spec DASH-HOST-STACK-018
 test("a busy store keeps the last derivation; a store that cannot be used drops it", async () => {
   const st = await testStore();
   after(() => st.close());
@@ -131,7 +131,7 @@ test("a busy store keeps the last derivation; a store that cannot be used drops 
   assert.equal("derived" in svc.snapshot(), false, "any other failure drops it too");
 });
 
-// @spec DASH-STACK-018, DASH-FEED-008
+// @spec DASH-HOST-STACK-018, DASH-SRV-FEED-008
 test("a successful PUT /config/:section, PUT /secrets/:path and PUT /secrets recompute derived and push it; a dry run does not", async () => {
   const t = await boot();
   const eyes = t.of(t.svc.snapshot(), "eyes")!.on;

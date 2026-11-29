@@ -2,24 +2,24 @@ import { createStore, type Store } from "./store";
 import type { Feed } from "./feed";
 
 export interface AudioState {
-  /** Whether clauses are played. Off until the operator turns it on, except on the sink page (DASH-UI-011). */
+  /** Whether clauses are played. Off until the operator turns it on, except on the sink page (DASH-SAY-UI-011). */
   enabled: boolean;
   /** The line whose clip is being played, if any. */
   playing: string | null;
   /** Clauses waiting behind it. */
   queued: number;
-  /** The browser refused a clip and audio went off; cleared when audio is turned on again (DASH-UI-080). */
+  /** The browser refused a clip and audio went off; cleared when audio is turned on again (DASH-BODY-UI-080). */
   blocked: boolean;
 }
 
 export interface Audio {
   state: Store<AudioState>;
   enable(): void;
-  /** Turning audio off by hand drops what had not started (DASH-UI-014) and finishes every open line (DASH-UI-051). */
+  /** Turning audio off by hand drops what had not started (DASH-SAY-UI-014) and finishes every open line (DASH-SAY-UI-051). */
   disable(): void;
 }
 
-/** One report the page posts to `POST /sink` (DASH-SINK-002, 005..007). */
+/** One report the page posts to `POST /sink` (DASH-SRV-SINK-002, DASH-SAY-SINK-005..007). */
 export interface SinkReport {
   event: "playing" | "done";
   id: string;
@@ -42,15 +42,15 @@ export interface AudioDeps {
   target?: EventTarget;
   /**
    * Starts a silent clip; called within the press that turns audio on, so the browser's autoplay rule lets later clips start
-   * (DASH-UI-079). By default a silent WAV through the browser's own `Audio`, unless `createAudio` was replaced (a test).
+   * (DASH-SAY-UI-079). By default a silent WAV through the browser's own `Audio`, unless `createAudio` was replaced (a test).
    */
   unlock?: () => void;
 }
 
-/** A silent 1 ms WAV, played to unlock audio within the operator's press (DASH-UI-079). */
+/** A silent 1 ms WAV, played to unlock audio within the operator's press (DASH-SAY-UI-079). */
 export const SILENT_WAV = "data:audio/wav;base64,UklGRjQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YRAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
-/** A line with no clause activity for this long ends on the page (DASH-UI-044). */
+/** A line with no clause activity for this long ends on the page (DASH-SAY-UI-044). */
 export const LINE_IDLE_MS = 300_000;
 /** Ended line ids remembered, so a late clause or stop for one is still refused after its record is dropped. */
 const ENDED_LIMIT = 300;
@@ -60,9 +60,9 @@ interface Line {
   id: string;
   /** Clause 0 has arrived on the page. */
   zeroSeen: boolean;
-  /** The page is taking no more of this line's clauses and posts nothing more for it, except its `final` (DASH-UI-044). */
+  /** The page is taking no more of this line's clauses and posts nothing more for it, except its `final` (DASH-SAY-UI-044). */
   ended: boolean;
-  /** Open on the page from its clause 0's own `playing` post (DASH-UI-043). */
+  /** Open on the page from its clause 0's own `playing` post (DASH-SAY-UI-043). */
   open: boolean;
   /** Clause 0 carried `more`. */
   streamed: boolean;
@@ -113,12 +113,12 @@ const newLine = (id: string): Line => ({
 /**
  * The browser audio sink (design: Audio). A live `voice.utterance` is one clause of a line: while audio is on, the
  * clauses play one at a time in arrival order from `/audio/<id>-<seq>.wav`, each posting `playing` when it starts and
- * `done` when it ends or errors. A line is open from its own clause 0 and ends by its closing `brain.clause` (DASH-UI-044),
+ * `done` when it ends or errors. A line is open from its own clause 0 and ends by its closing `brain.clause` (DASH-SAY-UI-044),
  * a live `voice.stop`, its `final`, or 300 s without clause activity. A `voice.stop` reports the interrupted split; audio
  * switched off or the page unloading reports `final` for each open line; a refused `play()` turns audio off and reports
- * `final` only for a line that was open (DASH-UI-011..014, 022, 043..053). A replayed event is never played.
+ * `final` only for a line that was open (DASH-SAY-UI-011..014, 022, 043..053). A replayed event is never played.
  */
-// @spec DASH-UI-011, DASH-UI-012, DASH-UI-013, DASH-UI-014, DASH-UI-022, DASH-UI-043, DASH-UI-044, DASH-UI-045, DASH-UI-046, DASH-UI-047, DASH-UI-048, DASH-UI-049, DASH-UI-050, DASH-UI-051, DASH-UI-052, DASH-UI-053
+// @spec DASH-SAY-UI-011, DASH-SAY-UI-012, DASH-SAY-UI-013, DASH-SAY-UI-014, DASH-SAY-UI-022, DASH-SAY-UI-043, DASH-SAY-UI-044, DASH-SAY-UI-045, DASH-SAY-UI-046, DASH-SAY-UI-047, DASH-SAY-UI-048, DASH-SAY-UI-049, DASH-SAY-UI-050, DASH-SAY-UI-051, DASH-SAY-UI-052, DASH-SAY-UI-053
 export function createAudio(deps: AudioDeps): Audio {
   const make = deps.createAudio ?? ((src) => new window.Audio(src));
   const setT = deps.setTimeout ?? ((fn, ms) => window.setTimeout(fn, ms));
@@ -164,7 +164,7 @@ export function createAudio(deps: AudioDeps): Audio {
   }
 
   /**
-   * The page takes no more of an open line: its `final`, once, for the first clause it will not play (DASH-UI-051). A line
+   * The page takes no more of an open line: its `final`, once, for the first clause it will not play (DASH-SAY-UI-051). A line
    * whose clip is playing gets its `final` after that clip's `done`, so a line never reports `done` after `final`.
    */
   /**
@@ -194,7 +194,7 @@ export function createAudio(deps: AudioDeps): Audio {
     endLine(l);
   }
 
-  /** Closing clause read and the clause through has finished, or a clause above it has started (DASH-UI-044). */
+  /** Closing clause read and the clause through has finished, or a clause above it has started (DASH-SAY-UI-044). */
   function reachedThrough(l: Line): boolean {
     return l.closed && (l.finishedSeq >= l.through || l.lastStarted > l.through);
   }
@@ -208,7 +208,7 @@ export function createAudio(deps: AudioDeps): Audio {
     arm(line);
     a.onplay = () => {
       if (p.done) return;
-      if (seq === 0) line.open = true; // a line opens only on its clause 0 (DASH-UI-043)
+      if (seq === 0) line.open = true; // a line opens only on its clause 0 (DASH-SAY-UI-043)
       post({ event: "playing", id: line.id, seq });
     };
     a.onended = () => finishClip(p, false);
@@ -229,14 +229,14 @@ export function createAudio(deps: AudioDeps): Audio {
     post({ event: "done", id: l.id, seq: item.seq });
     if (l.finalAfter) { l.finalAfter = false; post({ event: "done", id: l.id, seq: item.seq + 1, final: true }); }
     else if (errored && item.seq === 0 && l.streamed && l.open) post({ event: "done", id: l.id, seq: item.seq + 1, final: true });
-    // A clause 0 that errors ends its line: the line is skipped from then on, so no later clause plays (DASH-UI-045).
+    // A clause 0 that errors ends its line: the line is skipped from then on, so no later clause plays (DASH-SAY-UI-045).
     if (errored && item.seq === 0) endLine(l);
     arm(l);
     if (!l.streamed || reachedThrough(l)) endLine(l);
     pump();
   }
 
-  /** The browser refused to start the clip: audio goes off, the line is dropped, and open lines are finished (DASH-UI-052). */
+  /** The browser refused to start the clip: audio goes off, the line is dropped, and open lines are finished (DASH-SAY-UI-052). */
   function refuse(p: Playing): void {
     if (p.done) return;
     p.done = true;
@@ -259,7 +259,7 @@ export function createAudio(deps: AudioDeps): Audio {
     sync();
   }
 
-  /** Cuts the clip that is playing and reports the split (DASH-UI-048). */
+  /** Cuts the clip that is playing and reports the split (DASH-SAY-UI-048). */
   function cutCurrent(p: Playing): void {
     const l = p.item.line;
     p.done = true;
@@ -270,10 +270,10 @@ export function createAudio(deps: AudioDeps): Audio {
     post({ event: "done", id: l.id, seq: p.item.seq, interrupted: true, ...spokenFields(joinTexts([...l.spoken, spoken]), joinTexts([rest, ...queued])) });
   }
 
-  /** A live `voice.stop` cuts the clip of a named line and reports the split, or reports the last clause of an open line (DASH-UI-048, 049). */
+  /** A live `voice.stop` cuts the clip of a named line and reports the split, or reports the last clause of an open line (DASH-SAY-UI-048, 049). */
   function stopLines(ids: string[] | undefined): void {
     const named = ids !== undefined && ids.length > 0 ? ids : undefined;
-    // Audio switched off mid-clip finished the line but left its clip to play; the stop cuts that clip (DASH-UI-047).
+    // Audio switched off mid-clip finished the line but left its clip to play; the stop cuts that clip (DASH-SAY-UI-047).
     const cur = current;
     if (cur && cur.item.line.finalAfter && (named === undefined || named.includes(cur.item.line.id))) {
       cur.item.line.finalAfter = false;
@@ -293,7 +293,7 @@ export function createAudio(deps: AudioDeps): Audio {
     pump();
   }
 
-  /** The text fields of an interrupted report; an empty text is left out (DASH-UI-048). */
+  /** The text fields of an interrupted report; an empty text is left out (DASH-SAY-UI-048). */
   function spokenFields(spokenText: string, unsaidText: string): { spokenText?: string; unsaidText?: string } {
     return { ...(spokenText !== "" ? { spokenText } : {}), ...(unsaidText !== "" ? { unsaidText } : {}) };
   }
@@ -303,11 +303,11 @@ export function createAudio(deps: AudioDeps): Audio {
     if (typeof id !== "string" || typeof seq !== "number" || !Number.isInteger(seq) || seq < 0) return;
     const l = lineOf(id);
     if (l.ended) return;
-    // Audio off or a replayed clause: an open line is finished now; any other line is skipped (DASH-UI-013, 014, 045).
+    // Audio off or a replayed clause: an open line is finished now; any other line is skipped (DASH-SAY-UI-013, 014, 045).
     if (replay || !state.get().enabled) { if (l.open) finishLine(l, false); else endLine(l); return; }
-    if (seq > 0 && !l.zeroSeen) { endLine(l); return; } // joined mid-line (DASH-UI-045)
+    if (seq > 0 && !l.zeroSeen) { endLine(l); return; } // joined mid-line (DASH-SAY-UI-045)
     if (seq === 0) { l.zeroSeen = true; l.streamed = d.more === true; }
-    if (l.closed && seq > l.through) return; // above the closing clause's through (DASH-UI-044)
+    if (l.closed && seq > l.through) return; // above the closing clause's through (DASH-SAY-UI-044)
     if (l.received.has(seq)) return; // a repeated clause plays once
     l.received.add(seq);
     queue.push({ line: l, seq, text: typeof d.text === "string" ? d.text : "" });
@@ -334,7 +334,7 @@ export function createAudio(deps: AudioDeps): Audio {
     if (ev.type === "voice.utterance") onUtterance(d, replay);
     else if (ev.type === "brain.clause") { if (!replay) onClause(d); }
     else if (ev.type === "voice.stop") {
-      if (replay) return; // DASH-UI-053
+      if (replay) return; // DASH-SAY-UI-053
       stopLines(Array.isArray(d.ids) ? d.ids.filter((x): x is string => typeof x === "string") : undefined);
     }
   });
@@ -352,7 +352,7 @@ export function createAudio(deps: AudioDeps): Audio {
 
   return {
     state,
-    // @spec DASH-UI-079, DASH-UI-080
+    // @spec DASH-SAY-UI-079, DASH-BODY-UI-080
     enable() { unlock?.(); state.set((s) => ({ ...s, enabled: true, blocked: false })); pump(); },
     disable() {
       finishOpenLines(false);

@@ -7,7 +7,7 @@ export interface ControlConfig {
 
 export const LOOPBACK_BIND = "127.0.0.1";
 
-// @spec DASH-AVR-031
+// @spec DASH-AV-AVR-031
 /**
  * True when a socket's remote address is this machine: `::1`, an IPv4 address in 127.0.0.0/8, or either of those written
  * IPv4-mapped (`::ffff:127.x.y.z`, what a dual-stack listener reports for an IPv4 peer). A LAN address, mapped or not, is not.
@@ -35,7 +35,7 @@ export function isLoopback(host: string): boolean {
  * The control configuration from the flags its caller was started with: `advanced` only when the program was given
  * `--advanced` (the dashboard's, a `cohostctl` command's); no environment variable is read. No control token is read: the
  * dashboard checks a bearer against the settings store's verifier (settings-store STORE-TOK-003) and refuses to start while
- * the store holds none (dashboard DASH-CTRL-002). It carries no listen address (the dashboard's `--host` flag) and no runtime
+ * the store holds none (dashboard DASH-SRV-CTRL-002). It carries no listen address (the dashboard's `--host` flag) and no runtime
  * choice: compose is the only runtime.
  */
 // @spec CTRL-CONFIG-001, CTRL-CONFIG-002

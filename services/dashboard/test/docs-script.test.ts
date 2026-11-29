@@ -55,7 +55,7 @@ test("docs build, then the dashboard build, then the dashboard", () => {
   assert.equal(r.stderr, "");
 });
 
-// @spec DEPLOY-HOST-001, DEPLOY-TOOL-025, DASH-UNL-014
+// @spec DEPLOY-HOST-001, DEPLOY-TOOL-025, DASH-SHELL-UNL-014
 test("the task declares --host <address>, --advanced and --open and passes each to the dashboard exactly when it was given", () => {
   const usage = (dashboard as unknown as { usage?: string }).usage ?? "";
   assert.match(usage, /flag "--host <address>"/);
@@ -70,7 +70,7 @@ test("the task declares --host <address>, --advanced and --open and passes each 
   assert.equal(last({ usage_host: "0.0.0.0" }), "node services/dashboard/dist/index.js --host 0.0.0.0");
 });
 
-// @spec DEPLOY-TOOL-025, DASH-UNL-007
+// @spec DEPLOY-TOOL-025, DASH-SHELL-UNL-007
 test("dashboard:unlock declares --host <address> and passes it to unlock-link.js exactly when it was given", () => {
   const unlock = task("dashboard:unlock") as unknown as { usage?: string; run: string[] };
   assert.match(unlock.usage ?? "", /flag "--host <address>"/);

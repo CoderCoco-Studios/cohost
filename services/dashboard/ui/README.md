@@ -1,6 +1,6 @@
 # Dashboard UI
 
-React 19 + TypeScript + Vite. Design and specs: `docs/intent/dashboard/dashboard-design.md` (The UI) and `dashboard-specs.md`. Read the design's Structure and Screens sections before building a screen.
+React 19 + TypeScript + Vite. Design and specs: the dashboard's leaves under `docs/intent/dashboard/` (the sub-HLD `dashboard-design.md` lists them); the UI's frame is `shell/shell-design.md` and `shell/shell-specs.md`. Read the shell design's Structure and Screens sections before building a screen.
 
 ## Layout
 

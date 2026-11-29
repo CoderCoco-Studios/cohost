@@ -4,7 +4,7 @@ import { bearerOk } from "@cohost/control";
 import type { BearerResult } from "@cohost/store";
 import { originAllowed } from "./host.js";
 
-/** The session cookie the unlock link sets (DASH-UNL-003). */
+/** The session cookie the unlock link sets (DASH-SHELL-UNL-003). */
 export const SESSION_COOKIE = "cohost_session";
 /** 90 days (owner decision): a new link is one `mise run dashboard:unlock` away. */
 export const SESSION_MAX_AGE = 7_776_000;
@@ -13,8 +13,8 @@ const b64 = (b: Buffer): string => b.toString("base64url");
 const mac = (key: Buffer, id: string): string => b64(createHmac("sha256", key).update(id).digest());
 
 /**
- * What the one gate checks against (DASH-CTRL-011): the settings store's token verifier and its session key. In config recovery
- * mode with a damaged or newer store or a missing key there is no session key, so only a bearer passes (DASH-RCV-028).
+ * What the one gate checks against (DASH-SRV-CTRL-011): the settings store's token verifier and its session key. In config recovery
+ * mode with a damaged or newer store or a missing key there is no session key, so only a bearer passes (DASH-HOST-RCV-028).
  */
 export interface Gate {
   /** Checks a presented bearer value against the store's verifier (settings-store STORE-TOK-003). */
@@ -23,15 +23,15 @@ export interface Gate {
   sessionKey(): Buffer | undefined;
 }
 
-/** A new session cookie value, `<id>.<mac>` under the session key (DASH-UNL-005). Nothing is stored: the MAC alone makes it valid. */
-// @spec DASH-UNL-005
+/** A new session cookie value, `<id>.<mac>` under the session key (DASH-SHELL-UNL-005). Nothing is stored: the MAC alone makes it valid. */
+// @spec DASH-SHELL-UNL-005
 export function newSession(key: Buffer): string {
   const id = b64(randomBytes(16));
   return `${id}.${mac(key, id)}`;
 }
 
-/** True when `value` is a session made under `key`, compared in constant time (DASH-UNL-005); false with no key. */
-// @spec DASH-UNL-005
+/** True when `value` is a session made under `key`, compared in constant time (DASH-SHELL-UNL-005); false with no key. */
+// @spec DASH-SHELL-UNL-005
 export function sessionValid(key: Buffer | undefined, value: string | undefined): boolean {
   if (!key || !value) return false;
   const dot = value.indexOf(".");
@@ -52,7 +52,7 @@ export function sessionCookie(header: string | undefined): string | undefined {
 
 const READ = new Set(["GET", "HEAD", "OPTIONS"]);
 
-/** True when the request carries a valid session cookie and an `Origin` that lets it count (DASH-CTRL-011). */
+/** True when the request carries a valid session cookie and an `Origin` that lets it count (DASH-SRV-CTRL-011). */
 function sessionCounts(gate: Gate, req: http.IncomingMessage): boolean {
   if (!hasSession(gate, req)) return false;
   const origin = req.headers.origin;
@@ -69,11 +69,11 @@ export function hasSession(gate: Gate, req: http.IncomingMessage): boolean {
 
 /**
  * The one decision every route the control token gates makes, in normal mode and in config recovery mode, on any full-surface
- * address (DASH-CTRL-011): a request that carries `Authorization` is judged by that header alone (`Bearer <token>` that the
+ * address (DASH-SRV-CTRL-011): a request that carries `Authorization` is judged by that header alone (`Bearer <token>` that the
  * store's verifier accepts, `busy` when too many checks wait, STORE-TOK-003); one without it passes on a valid session cookie
  * whose request names its own origin (or, for a read, names none). Nothing else lifts it: not a loopback bind, not a loopback peer.
  */
-// @spec DASH-CTRL-011, CTRL-CONFIG-003
+// @spec DASH-SRV-CTRL-011, CTRL-CONFIG-003
 export async function authorized(gate: Gate, req: http.IncomingMessage): Promise<BearerResult> {
   if (req.headers.authorization !== undefined) return bearerOk(req.headers.authorization, (t) => gate.verify(t));
   return sessionCounts(gate, req) ? "ok" : "bad";
@@ -107,11 +107,11 @@ export async function pass(gate: Gate, req: http.IncomingMessage, res: http.Serv
   return false;
 }
 
-/** The nonces of the unlock link: 32 random bytes each, accepted once within 10 minutes, at most 16 unused (DASH-UNL-002). */
-// @spec DASH-UNL-002
+/** The nonces of the unlock link: 32 random bytes each, accepted once within 10 minutes, at most 16 unused (DASH-SHELL-UNL-002). */
+// @spec DASH-SHELL-UNL-002
 export class UnlockLinks {
   private readonly nonces = new Map<string, number>();
-  /** The full-surface address and port links name (`unlockBase`), set once the listener is bound (DASH-UNL-001, DASH-UNL-006). */
+  /** The full-surface address and port links name (`unlockBase`), set once the listener is bound (DASH-SHELL-UNL-001, DASH-SHELL-UNL-006). */
   base: string | undefined;
   private onUnlock: (() => void) | undefined;
   private onIssue: (() => void) | undefined;
@@ -121,10 +121,10 @@ export class UnlockLinks {
   /** When `n` stops being accepted (by `now`), or undefined when it is not held: used, dropped by the cap, or never made here. */
   expiresAt(n: string): number | undefined { return this.nonces.get(n); }
 
-  /** Calls `fn` after every `issue`, which may have dropped the oldest nonce (the pinned line's check, DASH-UNL-011). */
+  /** Calls `fn` after every `issue`, which may have dropped the oldest nonce (the pinned line's check, DASH-SHELL-UNL-011). */
   afterIssue(fn: (() => void) | undefined): void { this.onIssue = fn; }
 
-  /** Calls `fn` once, on the first unlock after this (`unlocked`): the pinned terminal line's release (DASH-UNL-012). */
+  /** Calls `fn` once, on the first unlock after this (`unlocked`): the pinned terminal line's release (DASH-SHELL-UNL-012). */
   watch(fn: () => void): void { this.onUnlock = fn; }
 
   /** True while `watch` waits for an unlock. */
@@ -161,7 +161,7 @@ export class UnlockLinks {
  * request: the bound address, an unspecified one at the loopback address of its family (`0.0.0.0` at `127.0.0.1`, `::` at
  * `::1`), an IPv6 address in brackets.
  */
-// @spec DASH-UNL-001, DASH-UNL-007
+// @spec DASH-SHELL-UNL-001, DASH-SHELL-UNL-007
 export function unlockBase(bind: string, port: number): string {
   const host = bind === "0.0.0.0" || bind === "" ? "127.0.0.1" : bind === "::" ? "::1" : bind;
   return `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
@@ -172,13 +172,13 @@ export function pathOf(req: http.IncomingMessage): string {
   try { return new URL(req.url ?? "/", "http://x").pathname; } catch { return "(unparsable)"; }
 }
 
-/** The unlock link of DASH-UNL-001. */
+/** The unlock link of DASH-SHELL-UNL-001. */
 export const unlockUrl = (base: string, nonce: string): string => `${base}/unlock?n=${nonce}`;
 
-/** The terminal line of DASH-UNL-001. */
+/** The terminal line of DASH-SHELL-UNL-001. */
 export const unlockLine = (base: string, nonce: string): string => `Unlock this browser: ${unlockUrl(base, nonce)}`;
 
-/** The answer to a link that is not valid (DASH-UNL-004): static, the same bytes for every request, nothing from the request. */
+/** The answer to a link that is not valid (DASH-SHELL-UNL-004): static, the same bytes for every request, nothing from the request. */
 export const BAD_LINK_PAGE = `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Unlock link not valid</title></head>
@@ -192,10 +192,10 @@ export const BAD_LINK_PAGE = `<!doctype html>
 `;
 
 /**
- * `GET /unlock?n=` (DASH-UNL-003, DASH-UNL-004), `POST /unlock/link` (DASH-UNL-006) and `POST /unlock/forget` (DASH-UNL-008),
+ * `GET /unlock?n=` (DASH-SHELL-UNL-003, DASH-SHELL-UNL-004), `POST /unlock/link` (DASH-SHELL-UNL-006) and `POST /unlock/forget` (DASH-SHELL-UNL-008),
  * shared by normal mode and config recovery mode. Returns false for any other request.
  */
-// @spec DASH-UNL-003, DASH-UNL-004, DASH-UNL-006, DASH-UNL-008
+// @spec DASH-SHELL-UNL-003, DASH-SHELL-UNL-004, DASH-SHELL-UNL-006, DASH-SHELL-UNL-008
 export async function handleUnlock(d: { gate: Gate; links: UnlockLinks }, req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<boolean> {
   if (req.method === "GET" && url.pathname === "/unlock") {
     const ok = d.links.consume(url.searchParams.get("n"));
@@ -218,7 +218,7 @@ export async function handleUnlock(d: { gate: Gate; links: UnlockLinks }, req: h
       "set-cookie": `${SESSION_COOKIE}=${newSession(key)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MAX_AGE}`,
     });
     res.end();
-    d.links.unlocked(); // @spec DASH-UNL-012
+    d.links.unlocked(); // @spec DASH-SHELL-UNL-012
     return true;
   }
   if (req.method === "POST" && url.pathname === "/unlock/link") {
@@ -226,7 +226,7 @@ export async function handleUnlock(d: { gate: Gate; links: UnlockLinks }, req: h
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers });
       res.end(JSON.stringify(value));
     };
-    // The one gate: the token, or the session cookie of an unlocked browser minting a link for another (DASH-CTRL-011).
+    // The one gate: the token, or the session cookie of an unlocked browser minting a link for another (DASH-SRV-CTRL-011).
     if (!(await pass(d.gate, req, res, "json"))) return true;
     const base = d.links.base ?? `http://${req.headers.host ?? "127.0.0.1"}`;
     req.resume();

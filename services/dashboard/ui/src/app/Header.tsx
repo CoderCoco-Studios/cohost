@@ -24,12 +24,12 @@ function brainStatus(state: unknown): StatusInfo {
 }
 
 /**
- * The header: four wrapping groups, in order, each with the class `header-group` (DASH-NAV-002): the brand, the nav (the
+ * The header: four wrapping groups, in order, each with the class `header-group` (DASH-SHELL-NAV-002): the brand, the nav (the
  * four screens, then the Docs link that opens `/cohost/` in a new tab), the status cluster (what the co-host is doing
  * and the stack state, dimmed and marked while live updates are stopped) and the controls (Audio, Mute, Access, theme; on phones
  * the first three are icon buttons whose text stays for assistive technology).
  */
-// @spec DASH-NAV-002, DASH-UI-024, DASH-UI-003, DASH-UI-018, DASH-ACC-001
+// @spec DASH-SHELL-NAV-002, DASH-SHELL-UI-024, DASH-SHELL-UI-003, DASH-HOST-UI-018, DASH-SHELL-ACC-001
 export function Header({ name, route, onNavigate, mute }: { name: string; route: Route; onNavigate: (r: Route) => void; /** The shell owns it so the `m` shortcut and this button share one pending state. */ mute: ReturnType<typeof useMute> }) {
   const { theme, audio } = useRuntime();
   const stackSnap = useFeed((f) => f.stack);
@@ -41,7 +41,7 @@ export function Header({ name, route, onNavigate, mute }: { name: string; route:
   const audioOn = useStore(audio.state, (s) => s.enabled);
   const { state: access, access: accessStore } = useAccess();
   const api = useApi();
-  // Whether this browser was unlocked by the unlock link: its session cookie is HttpOnly, so the server says (DASH-ACC-001).
+  // Whether this browser was unlocked by the unlock link: its session cookie is HttpOnly, so the server says (DASH-SHELL-ACC-001).
   useEffect(() => {
     let live = true;
     void api.controlInfo().then((r) => { if (live && r.ok) accessStore.markUnlocked(r.data.unlocked); });

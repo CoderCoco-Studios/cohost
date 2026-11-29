@@ -12,7 +12,7 @@ import { reservePort } from "@cohost/testing";
  * root) over a settings store whose settings fail the schema. Each problem is printed as a readable terminal line and kept as a
  * JSON entry in data/logs/dashboard.log, before the dashboard goes on into config recovery mode.
  */
-// @spec CFG-LOG-005, CFG-LOG-012, CFG-LOG-013, DASH-RCV-001
+// @spec CFG-LOG-005, CFG-LOG-012, CFG-LOG-013, DASH-HOST-RCV-001
 test("a store with invalid settings under the dashboard prints its problems as terminal lines and lands them in data/logs/dashboard.log", { timeout: 60_000 }, async () => {
   const [port, lanPort] = [await reservePort(), await reservePort()];
   const st = await brokenStore("invalid-settings", { edits: { dashboard: { port, lan_port: lanPort } } });

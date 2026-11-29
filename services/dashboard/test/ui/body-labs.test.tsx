@@ -22,7 +22,7 @@ const settingsLink = (region: HTMLElement) => [...region.querySelectorAll("a")].
 
 // --- Wiring (LAB-004, LAB-005) -----------------------------------------------------------------------------------------------
 
-// @spec DASH-LAB-004, DASH-LAB-005
+// @spec DASH-BODY-LAB-004, DASH-BODY-LAB-005
 test("wiring.ts holds one Wiring list per lab, each line marked Exists today or Needs backend", () => {
   assert.equal(PARTS.length, 12);
   for (const p of PARTS) {
@@ -36,7 +36,7 @@ test("wiring.ts holds one Wiring list per lab, each line marked Exists today or 
   assert.ok((WIRING.mouth ?? []).some((e) => e.status === "Needs backend"), "the Mouth lab lists the per-line overrides it waits for");
 });
 
-// @spec DASH-LAB-005
+// @spec DASH-BODY-LAB-005
 test("no other UI module writes out a Wiring status: the lists are data in wiring.ts alone", () => {
   const root = fileURLToPath(new URL("../../ui/src/", import.meta.url));
   const files: string[] = [];
@@ -47,7 +47,7 @@ test("no other UI module writes out a Wiring status: the lists are data in wirin
   assert.ok(files.some((f) => f.endsWith(join("screens", "body", "wiring.ts"))), "wiring.ts exists");
 });
 
-// @spec DASH-LAB-004
+// @spec DASH-BODY-LAB-004
 test("every lab ends with its Wiring list, each line saying Exists today or Needs backend in words and a shape", () => {
   assert.equal(PARTS.length, 12);
   for (const p of PARTS) {
@@ -68,7 +68,7 @@ test("every lab ends with its Wiring list, each line saying Exists today or Need
 
 // --- Mouth (LAB-003, 010, 015, 017, 019, 020, 021, UI-023, UI-054, AVS-010) ------------------------------------------------------
 
-// @spec DASH-LAB-010
+// @spec DASH-BODY-LAB-010
 test("the Mouth lab holds Pick a voice, Give it a line, Outputs and Avatar in that order, then Wiring; What happened is absent while it needs a backend", () => {
   boot("#body/mouth");
   inLab("Mouth");
@@ -78,7 +78,7 @@ test("the Mouth lab holds Pick a voice, Give it a line, Outputs and Avatar in th
   assert.equal(timeline?.status, "Needs backend", "the say timeline is listed as Needs backend");
 });
 
-// @spec DASH-LAB-003
+// @spec DASH-BODY-LAB-003
 test("while the per-line overrides need a backend, the voice select and Speed are disabled with a Needs backend note, and there is no Preview", () => {
   boot("#body/mouth");
   inLab("Mouth");
@@ -89,7 +89,7 @@ test("while the per-line overrides need a backend, the voice select and Speed ar
   assert.equal(screen.queryByRole("button", { name: /Preview/ }), null);
 });
 
-// @spec DASH-LAB-015
+// @spec DASH-BODY-LAB-015
 test("Pitch is a disabled slider labelled 'Deferred: planned, not built' that sends nothing", async () => {
   const { app } = boot("#body/mouth");
   inLab("Mouth");
@@ -100,7 +100,7 @@ test("Pitch is a disabled slider labelled 'Deferred: planned, not built' that se
   assert.equal(app.fetch.calls.filter((c) => c.method !== "GET").length, 0);
 });
 
-// @spec DASH-LAB-017, DASH-UI-023
+// @spec DASH-BODY-LAB-017, DASH-BODY-UI-023
 test("Say on stream sends the line as a say with no route; Enter in the line field does the same", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/mouth");
@@ -115,7 +115,7 @@ test("Say on stream sends the line as a say with no route; Enter in the line fie
   assert.deepEqual(bodyOf(app.fetch.callsTo("POST /control")[1]), { cmd: "say", text: "second" });
 });
 
-// @spec DASH-UI-023, DASH-LAB-017
+// @spec DASH-BODY-UI-023, DASH-BODY-LAB-017
 test("the Send to specific outputs disclosure narrows the say to the checked outputs", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/mouth");
@@ -130,7 +130,7 @@ test("the Send to specific outputs disclosure narrows the say to the checked out
   assert.deepEqual(bodyOf(app.fetch.callsTo("POST /control")[0]), { cmd: "say", text: "archived", route: ["file", "http"] });
 });
 
-// @spec DASH-LAB-019
+// @spec DASH-BODY-LAB-019
 test("while the co-host is muted, or a pausable unit reports paused, the Mouth lab says operator lines are still spoken", async () => {
   const note = /The co-host is muted\. Lines you send from here are still spoken: an operator line overrides mute\./;
   const { app, unmount } = boot("#body/mouth");
@@ -148,7 +148,7 @@ test("while the co-host is muted, or a pausable unit reports paused, the Mouth l
   assert.match(document.querySelector("main")!.textContent!, note);
 });
 
-// @spec DASH-LAB-020
+// @spec DASH-BODY-LAB-020
 test("Outputs lists each running mouth output from mouth's heartbeat with a live switch, and a gain for Discord, sent with POST /mouth/routing", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/mouth", (a) => a.fetch.on("POST /mouth/routing", { status: 204 }));
@@ -166,7 +166,7 @@ test("Outputs lists each running mouth output from mouth's heartbeat with a live
   assert.deepEqual(bodyOf(app.fetch.callsTo("POST /mouth/routing")[0]), { outputs: { file: { enabled: true } } });
 });
 
-// @spec DASH-LAB-021, DASH-UI-054
+// @spec DASH-BODY-LAB-021, DASH-SAY-UI-054
 test("the Avatar section shows the face drawn from avatar.state, the driver and its connection, and the emotion with its note", () => {
   const { app } = boot("#body/mouth");
   inLab("Mouth");
@@ -178,7 +178,7 @@ test("the Avatar section shows the face drawn from avatar.state, the driver and 
   assert.match(avatar.textContent!, /Mirrors what the avatar driver receives/);
 });
 
-// @spec DASH-AVS-010, DASH-LAB-021
+// @spec DASH-AV-AVS-010, DASH-BODY-LAB-021
 test("under the browser driver the Avatar section shows the renderer line", async () => {
   const { app } = boot("#body/mouth", (a) => a.fetch.on("GET /avatar/renderer", { json: { state: "live", driver: "browser", fps: 30, applied: { model: null, configuredModel: "", zoom: 1, offsetY: 0, turn: 0 }, pages: [{ sentFps: 30, model: null, since: 0 }], previews: 0, maxPages: 8, maxPreviews: 4 } }));
   inLab("Mouth");
@@ -189,7 +189,7 @@ test("under the browser driver the Avatar section shows the renderer line", asyn
 
 // --- Ears and Eyes (LAB-030, 031, 040, 041, UI-034, UI-036) -----------------------------------------------------------------------
 
-// @spec DASH-LAB-030, DASH-UI-034
+// @spec DASH-BODY-LAB-030, DASH-BODY-UI-034
 test("the Ears lab's Where to listen offers an audio file picker that states its limit and sends with POST /inject/audio", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/ears", (a) => { a.fetch.on("GET /config/dashboard", { status: 500, text: "boom" }); a.fetch.on("POST /inject/audio", { status: 202, json: { id: "r1" } }); });
@@ -205,7 +205,7 @@ test("the Ears lab's Where to listen offers an audio file picker that states its
   assert.equal(app.fetch.calls.filter((c) => c.method === "POST" && c.path.startsWith("/inject/audio")).length, 1);
 });
 
-// @spec DASH-UI-034
+// @spec DASH-BODY-UI-034
 test("a file over the limit is refused beside the picker before any request", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/eyes", (a) => a.fetch.on("GET /config/dashboard", { json: { section: "dashboard", etag: "e", keys: { "inject.max_image_bytes": { value: 1024 * 1024 }, "inject.max_audio_bytes": { value: 1024 * 1024 } } } }));
@@ -222,7 +222,7 @@ test("a file over the limit is refused beside the picker before any request", as
   assert.match(frameSection.textContent!, /larger|too large|limit/i);
 });
 
-// @spec DASH-UI-036
+// @spec DASH-BODY-UI-036
 test("where MediaRecorder and getUserMedia exist, the Ears lab offers a record button", () => {
   const g = globalThis as { MediaRecorder?: unknown };
   const nav = navigator as unknown as { mediaDevices?: unknown };
@@ -239,7 +239,7 @@ test("where MediaRecorder and getUserMedia exist, the Ears lab offers a record b
   }
 });
 
-// @spec DASH-LAB-031
+// @spec DASH-BODY-LAB-031
 test("What the ears heard shows the latest partial as a guess the next replaces, then each speech.heard with its source", () => {
   const { app } = boot("#body/ears");
   inLab("Ears");
@@ -253,7 +253,7 @@ test("What the ears heard shows the latest partial as a guess the next replaces,
   assert.match(heard.textContent!, /discord/);
 });
 
-// @spec DASH-LAB-040
+// @spec DASH-BODY-LAB-040
 test("the Eyes lab's Show it a frame offers the image picker (PNG, JPEG, WebP) and a Store in memory switch", () => {
   boot("#body/eyes");
   inLab("Eyes");
@@ -262,7 +262,7 @@ test("the Eyes lab's Show it a frame offers the image picker (PNG, JPEG, WebP) a
   assert.equal((within(s).getByRole("switch", { name: "Store in memory" }) as HTMLInputElement).checked, false);
 });
 
-// @spec DASH-LAB-041, DASH-LAB-002
+// @spec DASH-BODY-LAB-041, DASH-BODY-LAB-002
 test("What the eyes saw shows each vision.summary with whether the screen changed, and links to the vision settings", () => {
   const { app } = boot("#body/eyes");
   inLab("Eyes");
@@ -275,7 +275,7 @@ test("What the eyes saw shows each vision.summary with whether the screen change
 
 // --- Spine (LAB-050, 051, 052) ----------------------------------------------------------------------------------------------------
 
-// @spec DASH-LAB-050
+// @spec DASH-BODY-LAB-050
 test("the Spine lab sends a raw event: a unit with bus test inputs, one of its types and an editable JSON sample, via POST /inject/event", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/spine", (a) => { a.fetch.on("GET /services/manifest", { json: { units: MANIFEST } }); a.fetch.on("POST /inject/event", { status: 202, json: { id: "9-0" } }); });
@@ -297,7 +297,7 @@ test("the Spine lab sends a raw event: a unit with bus test inputs, one of its t
   assert.equal(body.type, "attention.focus");
 });
 
-// @spec DASH-LAB-051
+// @spec DASH-BODY-LAB-051
 test("Follow one line lists every event of a pasted line id, in order", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/spine");
@@ -315,7 +315,7 @@ test("Follow one line lists every event of a pasted line id, in order", async ()
   assert.match(items[2]!, /discord/);
 });
 
-// @spec DASH-LAB-052
+// @spec DASH-BODY-LAB-052
 test("the Spine lab shows the bus reachability and the services on the bus", () => {
   const { app } = boot("#body/spine");
   inLab("Spine");
@@ -328,7 +328,7 @@ test("the Spine lab shows the bus reachability and the services on the bus", () 
 
 // --- Nerves (LAB-060, 061, UI-009) ------------------------------------------------------------------------------------------------
 
-// @spec DASH-LAB-060
+// @spec DASH-BODY-LAB-060
 test("Connections to the outside shows chat and the Discord connector with their status and heartbeat detail", () => {
   const { app } = boot("#body/nerves");
   inLab("Nerves");
@@ -340,7 +340,7 @@ test("Connections to the outside shows chat and the Discord connector with their
   assert.match(c.textContent!, /Degraded/);
 });
 
-// @spec DASH-UI-009
+// @spec DASH-BODY-UI-009
 test("Pretend to be a viewer holds the text test input, sent through the real pipeline as chat", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/nerves", (a) => a.fetch.on("POST /inject/text", { status: 202, json: { id: "r1" } }));
@@ -361,7 +361,7 @@ test("Pretend to be a viewer holds the text test input, sent through the real pi
   assert.equal(body.text, "hi co-host");
 });
 
-// @spec DASH-LAB-061
+// @spec DASH-BODY-LAB-061
 test("Pretend to be a viewer also takes a clip sent as if spoken in the Discord channel", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/nerves", (a) => a.fetch.on("POST /inject/audio", { status: 202, json: { id: "r1" } }));
@@ -378,7 +378,7 @@ test("Pretend to be a viewer also takes a clip sent as if spoken in the Discord 
 
 // --- Brain and its lobes (LAB-070 to LAB-132, UI-028) -----------------------------------------------------------------------------
 
-// @spec DASH-LAB-070
+// @spec DASH-BODY-LAB-070
 test("the Brain lab describes the lobes and has one tile per lobe that opens its lab", async () => {
   const user = userEvent.setup();
   boot("#body/brain");
@@ -392,14 +392,14 @@ test("the Brain lab describes the lobes and has one tile per lobe that opens its
   assert.equal(location.hash, "#body/brain/persona");
 });
 
-// @spec DASH-LAB-080, DASH-LAB-002
+// @spec DASH-BODY-LAB-080, DASH-BODY-LAB-002
 test("the Thinking lab's Model section shows the language-model settings and links to them on the Settings screen", () => {
   boot("#body/brain/thinking");
   inLab("Thinking");
   assert.ok(settingsLink(section("Model")), "a link to the Settings section");
 });
 
-// @spec DASH-LAB-081, DASH-LAB-090
+// @spec DASH-BODY-LAB-081, DASH-BODY-LAB-090
 test("Thinking and Attention offer the test input: chat through the real pipeline, or chat, speech or vision onto the bus", () => {
   for (const [hash, name] of [["#body/brain/thinking", "Give it something to react to"], ["#body/brain/attention", "Would the co-host answer this?"]] as const) {
     const { unmount } = boot(hash);
@@ -410,7 +410,7 @@ test("Thinking and Attention offer the test input: chat through the real pipelin
   }
 });
 
-// @spec DASH-LAB-082
+// @spec DASH-BODY-LAB-082
 test("What the brain did shows the latest brain.status, each brain.say with its reason and clauses, and the tool rows", () => {
   const { app } = boot("#body/brain/thinking");
   inLab("Thinking");
@@ -425,7 +425,7 @@ test("What the brain did shows the latest brain.status, each brain.say with its 
   assert.match(did.textContent!, /weather/);
 });
 
-// @spec DASH-LAB-083
+// @spec DASH-BODY-LAB-083
 test("a line with timing stamps shows one bar per stage they measure; a line without stamps shows none", () => {
   const { app } = boot("#body/brain/thinking");
   inLab("Thinking");
@@ -440,14 +440,14 @@ test("a line with timing stamps shows one bar per stage they measure; a line wit
   assert.ok(stageBars().includes("tools 300 ms"), `a tools bar: ${stageBars().join(" | ")}`);
 });
 
-// @spec DASH-LAB-091, DASH-LAB-002
+// @spec DASH-BODY-LAB-091, DASH-BODY-LAB-002
 test("the Attention lab's Barge-in section links to the salience settings", () => {
   boot("#body/brain/attention");
   inLab("Attention");
   assert.match(settingsLink(section("Barge-in")) ?? "", /^#settings\/brain\.salience/);
 });
 
-// @spec DASH-LAB-100
+// @spec DASH-BODY-LAB-100
 test("Mood right now shows the latest affect.state's valence, arousal and mood word", () => {
   const { app } = boot("#body/brain/mood");
   inLab("Mood");
@@ -458,7 +458,7 @@ test("Mood right now shows the latest affect.state's valence, arousal and mood w
   assert.match(now.textContent!, /excited/);
 });
 
-// @spec DASH-LAB-101, DASH-LAB-002
+// @spec DASH-BODY-LAB-101, DASH-BODY-LAB-002
 test("What moved it lists the affect.state events seen, newest first, then the affect settings", () => {
   const { app } = boot("#body/brain/mood");
   inLab("Mood");
@@ -470,7 +470,7 @@ test("What moved it lists the affect.state events seen, newest first, then the a
   assert.ok(settingsLink(moved), "the affect settings link");
 });
 
-// @spec DASH-LAB-110
+// @spec DASH-BODY-LAB-110
 test("the Persona lab is the personality editor, loaded from GET /personality", async () => {
   boot("#body/brain/persona", (a) => a.fetch.on("GET /personality", { text: "# Coco\nfriendly" }));
   inLab("Persona");
@@ -480,7 +480,7 @@ test("the Persona lab is the personality editor, loaded from GET /personality", 
   assert.ok(screen.getByRole("button", { name: /Save/ }));
 });
 
-// @spec DASH-LAB-120, DASH-UI-028, DASH-LAB-002
+// @spec DASH-BODY-LAB-120, DASH-BODY-UI-028, DASH-BODY-LAB-002
 test("Short-term memory shows the working-memory settings and the Wipe context section, sent only on confirmation", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/brain/short-term-memory");
@@ -500,7 +500,7 @@ test("Short-term memory shows the working-memory settings and the Wipe context s
   assert.deepEqual(bodyOf(app.fetch.callsTo("POST /control")[0]), { cmd: "forget_context" });
 });
 
-// @spec DASH-LAB-130
+// @spec DASH-BODY-LAB-130
 test("the Long-term memory lab's viewer search opens #viewers?q=<text>", async () => {
   const user = userEvent.setup();
   boot("#body/brain/long-term-memory");
@@ -510,7 +510,7 @@ test("the Long-term memory lab's viewer search opens #viewers?q=<text>", async (
   assert.equal(location.hash, "#viewers?q=ada%20lovelace");
 });
 
-// @spec DASH-LAB-131
+// @spec DASH-BODY-LAB-131
 test("Recall test sends a memory.recall.request to memory with POST /inject/event and shows the reply matched by its id", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/brain/long-term-memory", (a) => a.fetch.on("POST /inject/event", { status: 202, json: { id: "9-0" } }));
@@ -531,7 +531,7 @@ test("Recall test sends a memory.recall.request to memory with POST /inject/even
   assert.doesNotMatch(s.textContent!, /not this one/);
 });
 
-// @spec DASH-LAB-132
+// @spec DASH-BODY-LAB-132
 test("Consolidation offers Run consolidation pass while the stack is stopped after a stop that finished ok", () => {
   const { app } = boot("#body/brain/long-term-memory");
   inLab("Long-term memory");
@@ -542,7 +542,7 @@ test("Consolidation offers Run consolidation pass while the stack is stopped aft
 
 // --- Every lab (LAB-001) ----------------------------------------------------------------------------------------------------------
 
-// @spec DASH-LAB-001
+// @spec DASH-BODY-LAB-001
 test("a lab action that gets a 401 opens the Access dialog and reports beside itself", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/brain/short-term-memory", (a) => a.fetch.on("POST /control", { status: 401, text: "unauthorized" }));
@@ -574,7 +574,7 @@ test("a lab's feed shows only its part's rows", () => {
   assert.match(rows().map((r) => r.textContent).join(" "), /red car/);
 });
 
-// @spec DASH-BODY-046, DASH-LAB-031
+// @spec DASH-BODY-046, DASH-BODY-LAB-031
 test("the Ears lab keeps what it heard while it is open, even after the feed has dropped those rows", () => {
   const { app } = boot("#body/ears");
   inLab("Ears");
@@ -583,7 +583,7 @@ test("the Ears lab keeps what it heard while it is open, even after the feed has
   assert.match(section("What the ears heard").textContent!, /kept line/);
 });
 
-// @spec DASH-BODY-046, DASH-LAB-131
+// @spec DASH-BODY-046, DASH-BODY-LAB-131
 test("the recall reply stays shown after the feed has dropped it", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/brain/long-term-memory", (a) => a.fetch.on("POST /inject/event", { status: 202, json: { id: "9-0" } }));
@@ -598,7 +598,7 @@ test("the recall reply stays shown after the feed has dropped it", async () => {
   assert.match(s.textContent!, /Ada: plays chess/);
 });
 
-// --- The Discord gain (DASH-LAB-020) ---------------------------------------------------------------------------------------------
+// --- The Discord gain (DASH-BODY-LAB-020) ---------------------------------------------------------------------------------------------
 
 function bootGain(reply?: Parameters<ReturnType<typeof boot>["app"]["fetch"]["on"]>[1]) {
   const r = boot("#body/mouth", (a) => a.fetch.on("POST /mouth/routing", reply ?? { status: 204 }));
@@ -609,7 +609,7 @@ function bootGain(reply?: Parameters<ReturnType<typeof boot>["app"]["fetch"]["on
 }
 const wait = (ms: number) => act(async () => { await new Promise((res) => setTimeout(res, ms)); });
 
-// @spec DASH-LAB-020
+// @spec DASH-BODY-LAB-020
 test("dragging the gain sends one request, 250 ms after the last move, with the last value", async () => {
   const { gain, posts } = bootGain();
   for (const v of ["-5", "-6", "-7", "-8"]) fireEvent.change(gain(), { target: { value: v } });
@@ -619,7 +619,7 @@ test("dragging the gain sends one request, 250 ms after the last move, with the 
   assert.deepEqual(posts(), [{ outputs: { discord: { gain_db: -8 } } }]);
 });
 
-// @spec DASH-LAB-020
+// @spec DASH-BODY-LAB-020
 test("releasing the gain commits at once", async () => {
   const { gain, posts } = bootGain();
   fireEvent.change(gain(), { target: { value: "2" } });
@@ -630,7 +630,7 @@ test("releasing the gain commits at once", async () => {
   assert.equal(posts().length, 1, "the debounce does not send it again");
 });
 
-// @spec DASH-LAB-020
+// @spec DASH-BODY-LAB-020
 test("one gain request at a time: a value set while one is in flight is sent after it, the last one only", async () => {
   let release!: () => void;
   const { gain, posts } = bootGain(() => new Promise((r) => { release = () => r({ status: 204 }); }));
@@ -648,7 +648,7 @@ test("one gain request at a time: a value set while one is in flight is sent aft
   assert.deepEqual(posts().map((p) => (p as { outputs: { discord: { gain_db: number } } }).outputs.discord.gain_db), [1, 5]);
 });
 
-// @spec DASH-LAB-020
+// @spec DASH-BODY-LAB-020
 test("a gain that is not a number in -40 to 12 is never sent", async () => {
   const { posts } = bootGain();
   const box = within(section("Outputs")).getByRole("spinbutton", { name: /gain/i });
@@ -660,7 +660,7 @@ test("a gain that is not a number in -40 to 12 is never sent", async () => {
   assert.equal(posts().length, 0);
 });
 
-// @spec DASH-LAB-020
+// @spec DASH-BODY-LAB-020
 test("once mouth's heartbeat reports the sent gain, the slider follows the heartbeat again", async () => {
   const { app, gain } = bootGain();
   fireEvent.change(gain(), { target: { value: "-10" } });
@@ -671,7 +671,7 @@ test("once mouth's heartbeat reports the sent gain, the slider follows the heart
   assert.equal(gain().value, "6", "the local value was cleared when the heartbeat caught up");
 });
 
-// @spec DASH-LAB-020
+// @spec DASH-BODY-LAB-020
 test("after a failed gain send, sending the same value again goes out, and the slider shows the reported value", async () => {
   let fail = true;
   const { gain, posts } = bootGain(() => (fail ? { status: 500, text: "boom" } : { status: 204 }));
@@ -687,7 +687,7 @@ test("after a failed gain send, sending the same value again goes out, and the s
   assert.deepEqual(posts().map((p) => (p as { outputs: { discord: { gain_db: number } } }).outputs.discord.gain_db), [-12, -12]);
 });
 
-// @spec DASH-LAB-020
+// @spec DASH-BODY-LAB-020
 test("a value sent before is sent again after the gain changed elsewhere", async () => {
   const { app, gain, posts } = bootGain();
   fireEvent.change(gain(), { target: { value: "-10" } });
@@ -701,7 +701,7 @@ test("a value sent before is sent again after the gain changed elsewhere", async
   assert.deepEqual(posts().map((p) => (p as { outputs: { discord: { gain_db: number } } }).outputs.discord.gain_db), [-10, -10]);
 });
 
-// @spec DASH-LAB-020
+// @spec DASH-BODY-LAB-020
 test("a gain the heartbeat reports before its request resolves still gives way to the heartbeat", async () => {
   let release!: () => void;
   const { app, gain } = bootGain(() => new Promise((r) => { release = () => r({ status: 204 }); }));
@@ -715,7 +715,7 @@ test("a gain the heartbeat reports before its request resolves still gives way t
   assert.equal(gain().value, "0");
 });
 
-// @spec DASH-LAB-020
+// @spec DASH-BODY-LAB-020
 test("dragging back to the reported gain while another value is accepted but not yet reported sends it", async () => {
   const { app, gain, posts } = bootGain();
   act(() => { services(app, { mouth: { detail: 'routing {"discord":{"enabled":true,"gain_db":0}}' } }); });

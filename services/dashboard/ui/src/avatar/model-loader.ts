@@ -1,11 +1,11 @@
-// The model load state machine (DASH-AVP-023 to DASH-AVP-029). Generic in the model it builds, so the UI tests drive it
+// The model load state machine (DASH-AV-AVP-023 to DASH-AV-AVP-029). Generic in the model it builds, so the UI tests drive it
 // with a fake in place of the glTF loader. No DOM and no 3D-library import: the page passes the platform calls in.
 
 import { etagMatches } from "./etag";
 
-/** A fetch that delivers no byte for this long is aborted and reported failed (DASH-AVP-027). */
+/** A fetch that delivers no byte for this long is aborted and reported failed (DASH-AV-AVP-027). */
 export const IDLE_TIMEOUT_MS = 30_000;
-/** The longest failure detail the relay gets, in code points (DASH-AVP-023). */
+/** The longest failure detail the relay gets, in code points (DASH-AV-AVP-023). */
 const DETAIL_MAX = 200;
 
 /** One report to the relay: the version it concerns, the state and a detail of at most 200 code points. */
@@ -27,7 +27,7 @@ export interface ModelLoaderDeps<M> {
 export interface ModelLoader<M> {
   /** Starts loading the target unless it is already held; a different one in flight is aborted. */
   request(target: LoadTarget): void;
-  /** Disposes the held model, aborts a load in flight and draws no model (DASH-AVP-028). */
+  /** Disposes the held model, aborts a load in flight and draws no model (DASH-AV-AVP-028). */
   clear(): void;
   current(): M | null;
   heldVersion(): string | null;
@@ -51,7 +51,7 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * when the new one is ready, so a change never shows an empty frame. A response whose etag does not name the version is
  * fetched once more bypassing the cache, and that answer is used whatever it names.
  */
-// @spec DASH-AVP-023, DASH-AVP-024, DASH-AVP-025
+// @spec DASH-AV-AVP-023, DASH-AV-AVP-024, DASH-AV-AVP-025
 export function createModelLoader<M>(deps: ModelLoaderDeps<M>): ModelLoader<M> {
   let held: { model: M; version: string } | null = null;
   let active: Job | null = null;

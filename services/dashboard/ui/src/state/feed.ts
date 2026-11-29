@@ -2,8 +2,8 @@ import { createStore, type Store } from "./store";
 import { parseCatalog, type CatalogState, type PendingConfirm } from "./tools";
 import type { FeedEvent, ServiceHealth, StackLog, StackProgress, StackSnapshot } from "./types";
 
-/** The event types that get a row in every feed (DASH-UI-002). */
-// @spec DASH-UI-002, DASH-UI-042
+/** The event types that get a row in every feed (DASH-SHELL-UI-002). */
+// @spec DASH-SHELL-UI-002, DASH-SAY-UI-042
 export const FEED_TYPES: ReadonlySet<string> = new Set([
   "chat.message", "brain.say", "vision.summary", "speech.heard", "brain.status", "control", "service.lifecycle",
   "inject.request", "inject.result", "voice.utterance", "voice.playing", "voice.done", "voice.failed",
@@ -17,7 +17,7 @@ export const PART_INTERNAL_TYPES: ReadonlySet<string> = new Set([
 /** Whether the feed keeps an event: every rendered or part-internal type, whichever view is open (DASH-BODY-045). */
 export const keptType = (type: string): boolean => FEED_TYPES.has(type) || PART_INTERNAL_TYPES.has(type);
 
-/** Rendered rows the log keeps (DASH-UI-002). */
+/** Rendered rows the log keeps (DASH-SHELL-UI-002). */
 export const LOG_LIMIT = 300;
 /** Part-internal events the log keeps besides them, and of those the `speech.partial` ones (DASH-BODY-045). */
 export const PART_LIMIT = 300;
@@ -27,7 +27,7 @@ export const PARTIAL_LIMIT = 50;
  * The log after one more event: the rendered rows capped at `LOG_LIMIT` and, apart from them, the part-internal events at
  * `PART_LIMIT`, of which at most `PARTIAL_LIMIT` `speech.partial`; each cap drops the oldest of its own kind (DASH-BODY-045).
  */
-// @spec DASH-UI-002, DASH-BODY-045
+// @spec DASH-SHELL-UI-002, DASH-BODY-045
 export function keep(events: readonly FeedEvent[], ev: FeedEvent): FeedEvent[] {
   const next = [...events, ev];
   const over = (pred: (e: FeedEvent) => boolean, cap: number): Set<FeedEvent> => {
@@ -42,9 +42,9 @@ export function keep(events: readonly FeedEvent[], ev: FeedEvent): FeedEvent[] {
   for (const e of parts.slice(0, Math.max(0, parts.length - PART_LIMIT))) drop.add(e);
   return drop.size ? next.filter((e) => !drop.has(e)) : next;
 }
-/** How long after the socket closes the next attempt starts (DASH-UI-001). */
+/** How long after the socket closes the next attempt starts (DASH-SHELL-UI-001). */
 export const RECONNECT_MS = 2000;
-/** Event ids remembered so each is handled at most once (DASH-UI-013). */
+/** Event ids remembered so each is handled at most once (DASH-SAY-UI-013). */
 const SEEN_LIMIT = 4000;
 
 export interface FeedState {
@@ -58,7 +58,7 @@ export interface FeedState {
   /** When that snapshot arrived (page clock); a service's age is `lastSeenAgeMs + (now - servicesAt)`. */
   servicesAt: number;
   stack: StackSnapshot | null;
-  /** The latest `stack-progress` record, or null until one arrives (the launch progress dialog, DASH-UI-060). */
+  /** The latest `stack-progress` record, or null until one arrives (the launch progress dialog, DASH-HOST-UI-060). */
   progress: StackProgress | null;
   /**
    * The socket has opened again since `progress` arrived: the first `stack` message keeps the record only when its action is
@@ -69,22 +69,22 @@ export interface FeedState {
   events: FeedEvent[];
   /** The latest event of each type (`brain.status`, `avatar.state`, ...), whether or not it is a rendered type. */
   latest: Record<string, FeedEvent>;
-  /** The latest `mute` or `unmute` control event seen, live or replayed; unmuted until one is seen (DASH-UI-005). */
+  /** The latest `mute` or `unmute` control event seen, live or replayed; unmuted until one is seen (DASH-SHELL-UI-005). */
   muted: boolean;
   /** Each co-host line's row: the latest accepted clause `seq` and the row's text (`brain.say` text plus its clauses), by line id, at most `LOG_LIMIT` lines. */
   lines: Record<string, LineRow>;
-  /** Tool calls waiting for the owner's answer, in arrival order (DASH-TOOL-003). */
+  /** Tool calls waiting for the owner's answer, in arrival order (DASH-SET-TOOL-003). */
   confirms: PendingConfirm[];
-  /** The page clock as of the last countdown tick, so a countdown re-renders each second (DASH-TOOL-004). */
+  /** The page clock as of the last countdown tick, so a countdown re-renders each second (DASH-SET-TOOL-004). */
   tick: number;
-  /** The latest `tool.catalog`, or null before the first (DASH-TOOL-023). */
+  /** The latest `tool.catalog`, or null before the first (DASH-SET-TOOL-023). */
   catalog: CatalogState | null;
 }
 
 export interface LineRow {
   seq: number;
   text: string;
-  /** The `cut` of the line's closing clause, when it carried one (DASH-UI-041). */
+  /** The `cut` of the line's closing clause, when it carried one (DASH-SAY-UI-041). */
   cut?: string;
 }
 
@@ -97,7 +97,7 @@ export interface Feed {
   stop(): void;
   /** Subscribes to every first-seen event (all types, not only the rendered ones); returns the unsubscribe function. */
   onEvent(listener: EventListener): () => void;
-  /** Subscribes to the `stack-log` messages, in arrival order (DASH-UI-072); returns the unsubscribe function. */
+  /** Subscribes to the `stack-log` messages, in arrival order (DASH-HOST-UI-072); returns the unsubscribe function. */
   onStackLog(listener: (msg: StackLog) => void): () => void;
 }
 
@@ -110,15 +110,15 @@ export interface FeedDeps {
   now?: () => number;
 }
 
-/** The `/ws` URL for a page location: `wss` over HTTPS (DASH-UI-001). */
+/** The `/ws` URL for a page location: `wss` over HTTPS (DASH-SHELL-UI-001). */
 export function feedUrl(loc: Pick<Location, "protocol" | "host"> = location): string {
   return `${loc.protocol === "https:" ? "wss:" : "ws:"}//${loc.host}/ws`;
 }
 
 const initial = (): FeedState => ({ status: "connecting", services: null, servicesAt: 0, stack: null, progress: null, events: [], latest: {}, muted: false, lines: {}, confirms: [], tick: 0, catalog: null });
 
-/** The line rows after one `brain.say` or `brain.clause` (DASH-UI-038..040); undefined when the event changes no row. */
-// @spec DASH-UI-038, DASH-UI-039, DASH-UI-040, DASH-UI-041
+/** The line rows after one `brain.say` or `brain.clause` (DASH-SAY-UI-038..040); undefined when the event changes no row. */
+// @spec DASH-SAY-UI-038, DASH-SAY-UI-039, DASH-SAY-UI-040, DASH-SAY-UI-041
 function nextLines(lines: Record<string, LineRow>, ev: FeedEvent): Record<string, LineRow> | undefined {
   const d = (ev.data ?? {}) as { id?: unknown; seq?: unknown; text?: unknown };
   if (typeof d.id !== "string") return undefined;
@@ -143,11 +143,11 @@ function withLine(lines: Record<string, LineRow>, id: string, row: LineRow): Rec
 }
 
 /**
- * The `/ws` connection as a store (DASH-UI-001). Parses each frame defensively, routes the `services` and `stack`
+ * The `/ws` connection as a store (DASH-SHELL-UI-001). Parses each frame defensively, routes the `services` and `stack`
  * snapshots into state, de-duplicates bus events by id, keeps the rendered rows, and reconnects every 2 s while the
  * socket is closed, recording when it stopped and when it will try again for the connection banner.
  */
-// @spec DASH-UI-001, DASH-UI-002, DASH-BODY-045, DASH-UI-005, DASH-UI-013, DASH-TOOL-003, DASH-TOOL-004, DASH-TOOL-005, DASH-TOOL-023, DASH-TOOL-024
+// @spec DASH-SHELL-UI-001, DASH-SHELL-UI-002, DASH-BODY-045, DASH-SHELL-UI-005, DASH-SAY-UI-013, DASH-SET-TOOL-003, DASH-SET-TOOL-004, DASH-SET-TOOL-005, DASH-SET-TOOL-023, DASH-SET-TOOL-024
 export function createFeed(deps: FeedDeps): Feed {
   const state = createStore<FeedState>(initial());
   const now = deps.now ?? Date.now;
@@ -160,7 +160,7 @@ export function createFeed(deps: FeedDeps): Feed {
   let socket: WebSocket | undefined;
   let timer: number | undefined;
   let stopped = false;
-  // Tool confirmation countdowns run on the injected timers and clock, never on the host's clock (DASH-TOOL-004).
+  // Tool confirmation countdowns run on the injected timers and clock, never on the host's clock (DASH-SET-TOOL-004).
   const expiry = new Map<string, number>();
   let ticker: number | undefined;
   let catalogTimer: number | undefined;
@@ -177,7 +177,7 @@ export function createFeed(deps: FeedDeps): Feed {
     state.set((s) => (s.confirms.some((c) => c.id === id) ? { ...s, confirms: s.confirms.filter((c) => c.id !== id) } : s));
     if (expiry.size === 0) stopTick();
   };
-  /** A live `tool.confirm` becomes a bar that counts down the time between the event and its `expiresAt` by the page's clock; a replayed one never does (DASH-TOOL-003). */
+  /** A live `tool.confirm` becomes a bar that counts down the time between the event and its `expiresAt` by the page's clock; a replayed one never does (DASH-SET-TOOL-003). */
   const addConfirm = (ev: FeedEvent): void => {
     const d = (ev.data ?? {}) as Record<string, unknown>;
     if (typeof d.id !== "string" || typeof d.expiresAt !== "number" || typeof ev.ts !== "number") return;
@@ -230,7 +230,7 @@ export function createFeed(deps: FeedDeps): Feed {
       const stack = snap as unknown as StackSnapshot;
       state.set((s) => {
         if (!s.progressUnconfirmed) return { ...s, stack };
-        // The first `stack` after a reconnect: keep the record only while the server still runs its action (DASH-UI-060).
+        // The first `stack` after a reconnect: keep the record only while the server still runs its action (DASH-HOST-UI-060).
         const keep = s.progress !== null && stack.action?.startedAt === s.progress.startedAt;
         return { ...s, stack, progress: keep ? s.progress : null, progressUnconfirmed: false };
       });
@@ -256,7 +256,7 @@ export function createFeed(deps: FeedDeps): Feed {
       return;
     }
     socket = sock;
-    sock.onopen = () => state.set((s) => { const { stoppedAt: _a, nextAttemptAt: _b, ...rest } = s; return { ...rest, status: "open", progressUnconfirmed: s.progress !== null }; }); // confirmed or dropped by the next `stack` (DASH-UI-060)
+    sock.onopen = () => state.set((s) => { const { stoppedAt: _a, nextAttemptAt: _b, ...rest } = s; return { ...rest, status: "open", progressUnconfirmed: s.progress !== null }; }); // confirmed or dropped by the next `stack` (DASH-HOST-UI-060)
     sock.onmessage = (e) => { if (typeof e.data === "string") onFrame(e.data); };
     sock.onclose = () => {
       if (socket !== sock || stopped) return;

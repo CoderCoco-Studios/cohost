@@ -13,7 +13,7 @@ import { StackService } from "../src/stack.js";
 import { TEST_GATE, TOKEN } from "./control-fixture.js";
 import { testStore } from "./store-fixture.js";
 
-/** The start flags of a run without any (DASH-CTRL-012): the gate is the store's, so nothing carries the token (DASH-CTRL-011). */
+/** The start flags of a run without any (DASH-SRV-CTRL-012): the gate is the store's, so nothing carries the token (DASH-SRV-CTRL-011). */
 const ON: ControlFlags = {};
 
 class CtlBus extends FakeBus {
@@ -57,7 +57,7 @@ async function boot(flags: ControlFlags, docsDir?: string, extra: Partial<Parame
   return { bus, calls, setup, send, rec, get personality() { return st.store.personality(); } };
 }
 
-// @spec DASH-CTRL-001
+// @spec DASH-SRV-CTRL-001
 test("the service and stack routes are served on every run behind the gate, whatever the flags", async () => {
   for (const flags of [ON, { advanced: true }, { host: "127.0.0.1" }]) {
     const t = await boot(flags);
@@ -70,13 +70,13 @@ test("the service and stack routes are served on every run behind the gate, what
   }
 });
 
-// @spec DASH-CTRL-011
+// @spec DASH-SRV-CTRL-011
 test("setupControl reads no control token: the control dependency carries the gate it is given", () => {
   const setup = setupControl(ON, new CtlBus(), recordingLog().log, TEST_GATE);
   assert.equal(setup.control.gate, TEST_GATE);
 });
 
-// @spec DASH-CTRL-003
+// @spec DASH-SRV-CTRL-003
 test("bind: the --host address, else loopback; a non-loopback address warns that the tokens travel in cleartext", () => {
   const a = recordingLog();
   assert.equal(setupControl(ON, new CtlBus(), a.log, TEST_GATE).bind, "127.0.0.1");
@@ -94,13 +94,13 @@ test("bind: the --host address, else loopback; a non-loopback address warns that
   assert.equal(setupControl({ host: "::1" }, new CtlBus(), recordingLog().log, TEST_GATE).bind, "::1");
 });
 
-// @spec DASH-CTRL-003, DASH-CTRL-008, CFG-ENV-008
+// @spec DASH-SRV-CTRL-003, DASH-SRV-CTRL-008, CFG-ENV-008
 test("control.ts reads no environment variable for the address or advanced control", () => {
   const src = readFileSync(fileURLToPath(new URL("../src/control.ts", import.meta.url)), "utf8");
   assert.doesNotMatch(src, /process\.env|\benv\b|DASHBOARD_HOST|CONTROL_ADVANCED/);
 });
 
-// @spec DASH-CTRL-008
+// @spec DASH-SRV-CTRL-008
 test("--advanced warns at startup that redis and postgres can be stopped and builds the controller with advanced; without it, nothing", () => {
   const warned = (flags: ControlFlags) => {
     const r = recordingLog();
@@ -113,7 +113,7 @@ test("--advanced warns at startup that redis and postgres can be stopped and bui
   assert.deepEqual(warned({ advanced: false }), { advanced: false, warns: [] });
 });
 
-// @spec DASH-CTRL-003
+// @spec DASH-SRV-CTRL-003
 test("a non-loopback full-surface address starts", () => {
   assert.doesNotThrow(() => setupControl({ host: "0.0.0.0" }, new CtlBus(), recordingLog().log, TEST_GATE));
   assert.doesNotThrow(() => setupControl({ host: "192.168.1.5", advanced: true }, new CtlBus(), recordingLog().log, TEST_GATE));
@@ -129,7 +129,7 @@ test("the control token is accepted only from the Authorization header and never
   assert.equal(JSON.stringify(t.rec.lines).toLowerCase().includes("authorization"), false);
 });
 
-// @spec DASH-CTRL-004
+// @spec DASH-SRV-CTRL-004
 test("every mutating route needs the bearer token (401 otherwise, nothing happens)", async () => {
   const t = await boot(ON);
   const before = t.bus.published.length;
@@ -143,7 +143,7 @@ test("every mutating route needs the bearer token (401 otherwise, nothing happen
   assert.deepEqual(t.calls, []);
 });
 
-// @spec DASH-CTRL-004, DASH-HTTP-008
+// @spec DASH-SRV-CTRL-004, DASH-SRV-HTTP-008
 test("with the token: POST /control (incl. targeted pause) and PUT /personality succeed", async () => {
   const t = await boot(ON);
   assert.equal((await t.send("/control", { body: { cmd: "pause", target: "affect" }, token: TOKEN })).status, 204);
@@ -152,7 +152,7 @@ test("with the token: POST /control (incl. targeted pause) and PUT /personality 
   assert.equal(t.personality, "new");
 });
 
-// @spec DASH-CTRL-005, DASH-CTRL-007
+// @spec DASH-SRV-CTRL-005, DASH-SRV-CTRL-007
 test("GET /services/control answers {runtime, advanced, unlocked} without needing a token", async () => {
   const t = await boot(ON);
   assert.deepEqual(await (await t.send("/services/control", { method: "GET" })).json(), { runtime: "compose", advanced: false, unlocked: false });
@@ -160,7 +160,7 @@ test("GET /services/control answers {runtime, advanced, unlocked} without needin
   assert.deepEqual(await (await adv.send("/services/control", { method: "GET" })).json(), { runtime: "compose", advanced: true, unlocked: false });
 });
 
-// @spec DASH-CTRL-005, DASH-DOCS-001
+// @spec DASH-SRV-CTRL-005, DASH-SRV-DOCS-001
 test("control mode leaves docs requests unauthenticated, built or not", async () => {
   const dir = mkdtempSync(join(tmpdir(), "ctl-docs-"));
   const t = await boot(ON, dir);
@@ -171,7 +171,7 @@ test("control mode leaves docs requests unauthenticated, built or not", async ()
   assert.equal((await t.send("/cohost/missing", { method: "GET" })).status, 404);
 });
 
-// @spec DASH-CTRL-005
+// @spec DASH-SRV-CTRL-005
 test("control mode leaves the UI files and the pick-list routes unauthenticated, and still gates the secret write", async () => {
   const ui = mkdtempSync(join(tmpdir(), "ctl-ui-"));
   mkdirSync(join(ui, "assets"));
@@ -191,13 +191,13 @@ test("control mode leaves the UI files and the pick-list routes unauthenticated,
   assert.equal(t.calls.length, 0);
 });
 
-// @spec DASH-CTRL-007
+// @spec DASH-SRV-CTRL-007
 test("setupControl without an injected runtime always selects the compose runtime", () => {
   const setup = setupControl(ON, new CtlBus(), recordingLog().log, TEST_GATE);
   assert.equal(setup.control.runtime, "compose");
 });
 
-// @spec DASH-SVC-001
+// @spec DASH-SRV-SVC-001
 test("restart cortex: 200 {ok:true}, stop->reset->start, audited as dashboard", async () => {
   const t = await boot(ON);
   const r = await t.send("/services/cortex/restart", { token: TOKEN });
@@ -208,7 +208,7 @@ test("restart cortex: 200 {ok:true}, stop->reset->start, audited as dashboard", 
   assert.deepEqual(t.bus.of("service.lifecycle"), [{ service: "cortex", action: "restart", by: "dashboard", ok: true }]);
 });
 
-// @spec DASH-SVC-002
+// @spec DASH-SRV-SVC-002
 test("body: mode override is honoured; bad bodies are 400 and run nothing", async () => {
   const t = await boot(ON);
   await t.send("/services/memory/restart", { body: { mode: "fresh" }, token: TOKEN });
@@ -220,14 +220,14 @@ test("body: mode override is honoured; bad bodies are 400 and run nothing", asyn
   assert.deepEqual(t.calls, []);
 });
 
-// @spec DASH-SVC-002
+// @spec DASH-SRV-SVC-002
 test("isolated start is accepted in the body", async () => {
   const t = await boot(ON);
   assert.equal((await t.send("/services/salience/start", { body: { isolated: true }, token: TOKEN })).status, 200);
   assert.deepEqual(t.calls, ["start salience"]);
 });
 
-// @spec DASH-SVC-003
+// @spec DASH-SRV-SVC-003
 test("unknown id 404, crafted id 404, nothing executed or audited", async () => {
   const t = await boot(ON);
   assert.equal((await t.send("/services/nope/start", { token: TOKEN })).status, 404);
@@ -236,7 +236,7 @@ test("unknown id 404, crafted id 404, nothing executed or audited", async () => 
   assert.deepEqual(t.bus.of("service.lifecycle"), []);
 });
 
-// @spec DASH-SVC-003
+// @spec DASH-SRV-SVC-003
 test("dashboard is not a manifest unit (404); infra is 403 unless the dashboard was started with --advanced", async () => {
   const t = await boot(ON);
   assert.equal((await t.send("/services/dashboard/stop", { token: TOKEN })).status, 404);
@@ -248,14 +248,14 @@ test("dashboard is not a manifest unit (404); infra is 403 unless the dashboard 
   assert.deepEqual(adv.calls, ["stop postgres"]);
 });
 
-// @spec DASH-SVC-004
+// @spec DASH-SRV-SVC-004
 test("a failed audit publish does not fail the request", async () => {
   const t = await boot(ON);
   t.bus.fail = (type) => type === "service.lifecycle";
   assert.equal((await t.send("/services/voice/stop", { token: TOKEN })).status, 200);
 });
 
-// @spec DASH-HTTP-011
+// @spec DASH-SRV-HTTP-011
 test("lifecycle body over 64 KiB is a 413 and runs nothing", async () => {
   const t = await boot(ON);
   const big = JSON.stringify({ mode: "resume", pad: "x".repeat(64 * 1024) });
@@ -266,7 +266,7 @@ test("lifecycle body over 64 KiB is a 413 and runs nothing", async () => {
   assert.deepEqual(t.bus.of("service.lifecycle"), []);
 });
 
-// @spec DASH-HTTP-013
+// @spec DASH-SRV-HTTP-013
 test("a malformed % escape in the service id is a 404 like an unknown service, not a 500", async () => {
   const t = await boot(ON);
   t.rec.lines.length = 0;

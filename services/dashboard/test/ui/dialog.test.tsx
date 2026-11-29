@@ -10,7 +10,7 @@ test("the emulated DOM supports <dialog>.showModal and close, which the dialog t
   assert.equal(dialogSupported(), true);
 });
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("closing a dialog while another stays open keeps focus in the top one; the later one's opener chain leads back past the closed dialog to the page", async () => {
   let set!: { a: (v: boolean) => void; b: (v: boolean) => void };
   function H() {
@@ -35,13 +35,13 @@ test("closing a dialog while another stays open keeps focus in the top one; the 
   assert.ok(document.activeElement === page, "B's opener (in A) is gone, so A's opener takes focus");
 });
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("on open focus skips a control inside a closed disclosure", () => {
   render(<Dialog open title="T" onClose={() => {}}><details><summary>More</summary><pre tabIndex={0}>log</pre></details></Dialog>);
   assert.equal(document.activeElement?.textContent, "More", "the summary, not the hidden log");
 });
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("on open, a [data-autofocus] element that refuses focus gives way to the first shown control", () => {
   render(<Dialog open title="T" onClose={() => {}}><button type="button" data-autofocus disabled>Off</button><button type="button">Go</button></Dialog>);
   assert.equal(document.activeElement?.textContent, "Go");
@@ -55,7 +55,7 @@ function Host({ children = <input aria-label="Field" />, initialFocus }: { child
   </>);
 }
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("a dialog is a modal <dialog> named by its heading, opened with showModal, and nothing renders while it is closed", async () => {
   const user = userEvent.setup();
   render(<Host />);
@@ -67,7 +67,7 @@ test("a dialog is a modal <dialog> named by its heading, opened with showModal, 
   assert.equal(within(dlg).getByRole("heading", { name: "Restart voice?" }).tagName, "H2");
 });
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("focus moves into the dialog on open and returns to the control that opened it on close", async () => {
   const user = userEvent.setup();
   render(<Host />);
@@ -80,7 +80,7 @@ test("focus moves into the dialog on open and returns to the control that opened
   assert.ok(document.activeElement === opener, "focus is on the expected element");
 });
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("an element marked data-autofocus, or the initialFocus selector, takes the focus on open", async () => {
   const user = userEvent.setup();
   render(<Host><input aria-label="First" /><input aria-label="Token" data-autofocus /></Host>);
@@ -88,7 +88,7 @@ test("an element marked data-autofocus, or the initialFocus selector, takes the 
   assert.equal((document.activeElement as HTMLElement).getAttribute("aria-label"), "Token");
 });
 
-// @spec DASH-ACC-011
+// @spec DASH-SHELL-ACC-011
 test("the cancel event (what Esc fires) closes the dialog as a cancel and is not left to the browser", async () => {
   const user = userEvent.setup();
   let reason = "";
@@ -102,7 +102,7 @@ test("the cancel event (what Esc fires) closes the dialog as a cancel and is not
   void user;
 });
 
-// @spec DASH-ACC-012
+// @spec DASH-SHELL-ACC-012
 test("what was typed in a dialog is gone when it closes and reopens", async () => {
   const user = userEvent.setup();
   function H() { const [open, setOpen] = useState(false); const [v, setV] = useState(""); return (<>
@@ -114,7 +114,7 @@ test("what was typed in a dialog is gone when it closes and reopens", async () =
   assert.equal((screen.getByLabelText("Token") as HTMLInputElement).value, "");
 });
 
-// @spec DASH-UI-033, DASH-UI-008
+// @spec DASH-SHELL-UI-033, DASH-SHELL-UI-008
 test("ConfirmDialog has Cancel and a confirm button naming the action; confirm calls back, Cancel does not", async () => {
   const user = userEvent.setup();
   const log: string[] = [];
@@ -124,7 +124,7 @@ test("ConfirmDialog has Cancel and a confirm button naming the action; confirm c
   assert.deepEqual(log, ["cancel", "confirm"]);
 });
 
-// @spec DASH-UI-008
+// @spec DASH-SHELL-UI-008
 test("ConfirmDialog disables confirm with the reason shown while it cannot run, and shows a failure inside itself", () => {
   render(<ConfirmDialog open title="Restart voice?" confirmLabel="Restart" disabledReason="A stack action is running." error="500 boom" onConfirm={() => {}} onCancel={() => {}}>x</ConfirmDialog>);
   const confirm = screen.getByRole("button", { name: "Restart" }) as HTMLButtonElement;
@@ -133,7 +133,7 @@ test("ConfirmDialog disables confirm with the reason shown while it cannot run, 
   assert.equal(within(screen.getByRole("dialog")).getByRole("alert").textContent, "500 boom");
 });
 
-// @spec DASH-UI-032
+// @spec DASH-SHELL-UI-032
 test("a SideSheet is a dialog with the sheet class that takes focus on open and returns it to the opener", async () => {
   const user = userEvent.setup();
   function H() { const [open, setOpen] = useState(false); return (<>
@@ -150,7 +150,7 @@ test("a SideSheet is a dialog with the sheet class that takes focus on open and 
   assert.ok(document.activeElement === opener, "focus is on the expected element");
 });
 
-// @spec DASH-NAV-003, DASH-A11Y-005
+// @spec DASH-SHELL-NAV-003, DASH-SHELL-A11Y-005
 test("Esc cancels the top-most modal, the one opened last, whatever the order of the dialogs in the document", async () => {
   const { useShortcuts } = await import("../../ui/src/app/shortcuts");
   const log: string[] = [];
@@ -175,7 +175,7 @@ test("Esc cancels the top-most modal, the one opened last, whatever the order of
   assert.ok(screen.queryByRole("dialog") === null, "expected nothing to be found");
 });
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("focus returns to the opener only after the dialog has closed: a modal dialog makes the page behind it inert, and an inert element refuses focus", async () => {
   const user = userEvent.setup();
   render(<Host />);
@@ -190,7 +190,7 @@ test("focus returns to the opener only after the dialog has closed: a modal dial
   assert.ok(document.activeElement === opener, "focus is on the opener");
 });
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("when the opener is gone, focus goes to the screen heading, not to the page body", async () => {
   const user = userEvent.setup();
   function H() { const [open, setOpen] = useState(false); const [gone, setGone] = useState(false); return (<>
@@ -204,7 +204,7 @@ test("when the opener is gone, focus goes to the screen heading, not to the page
   assert.ok(document.activeElement === screen.getByRole("heading", { name: "Screen" }), "focus is on the heading");
 });
 
-// @spec DASH-A11Y-005, DASH-UI-033
+// @spec DASH-SHELL-A11Y-005, DASH-SHELL-UI-033
 test("every dialog and sheet has a visible Close button in its header, which closes it as a cancel", async () => {
   const user = userEvent.setup();
   const reasons: string[] = [];
@@ -221,7 +221,7 @@ test("every dialog and sheet has a visible Close button in its header, which clo
   assert.deepEqual(reasons, ["cancel", "cancel"]);
 });
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("a click on the backdrop closes a sheet or an informational dialog, but never a dialog that holds input or asks a question", async () => {
   const user = userEvent.setup();
   let closed = 0;
@@ -245,7 +245,7 @@ test("a click on the backdrop closes a sheet or an informational dialog, but nev
   assert.equal(closed, 2, "a confirmation stays open");
 });
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("a drag that starts inside the dialog and ends on the backdrop does not close it", () => {
   let closed = 0;
   render(<SideSheet open title="Sheet" onClose={() => { closed++; }} backdropClose><input aria-label="Field" /></SideSheet>);

@@ -8,7 +8,7 @@ export const SHORTCUTS: readonly { keys: string; does: string }[] = [
   { keys: "?", does: "Show this list" },
 ];
 
-/** The `?` dialog: every keyboard shortcut (DASH-NAV-003). */
+/** The `?` dialog: every keyboard shortcut (DASH-SHELL-NAV-003). */
 export function ShortcutHelp({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Dialog open={open} title="Keyboard shortcuts" onClose={onClose} backdropClose>

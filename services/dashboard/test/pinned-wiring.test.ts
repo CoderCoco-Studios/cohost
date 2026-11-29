@@ -91,7 +91,7 @@ async function normal(o: { open?: boolean } = {}) {
   return { dashboard, terminal, opened, session };
 }
 
-// @spec DASH-UNL-009, DASH-UNL-011
+// @spec DASH-SHELL-UNL-009, DASH-SHELL-UNL-011
 test("normal mode hands the terminal the unlock line and a renewal that makes a working link every 10 minutes", async () => {
   const r = await normal();
   assert.equal(r.terminal.shown.length, 1);
@@ -104,7 +104,7 @@ test("normal mode hands the terminal the unlock line and a renewal that makes a 
   assert.equal((await get(r.dashboard.port, u.pathname + u.search)).status, 303, "the renewed link unlocks");
 });
 
-// @spec DASH-UNL-012
+// @spec DASH-SHELL-UNL-012
 test("normal mode: a successful GET /unlock releases the pinned line", async () => {
   const r = await normal();
   const u = new URL(urlOf(r.terminal.shown[0]!.line));
@@ -113,7 +113,7 @@ test("normal mode: a successful GET /unlock releases the pinned line", async () 
   assert.equal(r.terminal.releases, 1);
 });
 
-// @spec DASH-UNL-012
+// @spec DASH-SHELL-UNL-012
 test("normal mode: a request carrying a valid session cookie on the full surface releases the pinned line; on the LAN listener, or with a bad cookie, it does not", async () => {
   const r = await normal();
   await get(r.dashboard.lan_port, "/?sink=1", { cookie: r.session });
@@ -125,7 +125,7 @@ test("normal mode: a request carrying a valid session cookie on the full surface
   assert.equal(r.terminal.releases, 1, "once");
 });
 
-// @spec DASH-UNL-014
+// @spec DASH-SHELL-UNL-014
 test("with --open the start link is handed to the opener once, after the listener is bound; without it nothing is opened", async () => {
   const r = await normal({ open: true });
   await waitFor(() => r.opened.length > 0, "the opener's request");
@@ -160,7 +160,7 @@ async function recovery(cause: "invalid-settings" | "missing-key") {
   return { port, terminal, opened, finish, session: key ? `${SESSION_COOKIE}=${newSession(key)}` : "" };
 }
 
-// @spec DASH-UNL-009, DASH-UNL-012, DASH-UNL-014
+// @spec DASH-SHELL-UNL-009, DASH-SHELL-UNL-012, DASH-SHELL-UNL-014
 test("config recovery with invalid settings pins the line, opens it with --open, and releases it on a session cookie", async () => {
   const r = await recovery("invalid-settings");
   assert.equal(r.terminal.shown.length, 1);
@@ -171,7 +171,7 @@ test("config recovery with invalid settings pins the line, opens it with --open,
   await r.finish();
 });
 
-// @spec DASH-UNL-012
+// @spec DASH-SHELL-UNL-012
 test("config recovery: a successful GET /unlock releases the pinned line", async () => {
   const r = await recovery("invalid-settings");
   const u = new URL(urlOf(r.terminal.shown[0]!.line));
@@ -180,7 +180,7 @@ test("config recovery: a successful GET /unlock releases the pinned line", async
   await r.finish();
 });
 
-// @spec DASH-UNL-014
+// @spec DASH-SHELL-UNL-014
 test("where no unlock line is written (a missing key) --open opens nothing", async () => {
   const r = await recovery("missing-key");
   assert.equal(r.terminal.shown.length, 0);
@@ -188,7 +188,7 @@ test("where no unlock line is written (a missing key) --open opens nothing", asy
   await r.finish();
 });
 
-// @spec DASH-UNL-012
+// @spec DASH-SHELL-UNL-012
 test("config recovery mode ending and closing its listener releases the pinned line", async () => {
   const r = await recovery("invalid-settings");
   assert.equal(r.terminal.releases, 0);
@@ -198,7 +198,7 @@ test("config recovery mode ending and closing its listener releases the pinned l
 
 const BASE = "http://127.0.0.1:3000";
 
-// @spec DASH-UNL-011
+// @spec DASH-SHELL-UNL-011
 test("the pinned link is due by the wall clock the nonces use, 30 s before its 10 minutes end, suspend time included", () => {
   let now = 1_000_000;
   const links = new UnlockLinks(() => now);
@@ -217,7 +217,7 @@ test("the pinned link is due by the wall clock the nonces use, 30 s before its 1
   assert.equal(links.consume(n), true, "the fresh link works");
 });
 
-// @spec DASH-UNL-011
+// @spec DASH-SHELL-UNL-011
 test("a pinned nonce dropped by the cap of 16 is due at once: each issue asks the terminal to check", () => {
   const links = new UnlockLinks();
   const terminal = recordingTerminal();
@@ -233,7 +233,7 @@ test("a pinned nonce dropped by the cap of 16 is due at once: each issue asks th
   assert.equal(renewal.stale(), false);
 });
 
-// @spec DASH-UNL-014
+// @spec DASH-SHELL-UNL-014
 test("--open opens the first unlock line of the process only: not the line normal mode writes after recovery, not a renewed line", () => {
   const opened: string[] = [];
   const open = firstOnly((url: string) => { opened.push(url); });
@@ -245,7 +245,7 @@ test("--open opens the first unlock line of the process only: not the line norma
   assert.deepEqual(opened, [first.shown[0]!.line.slice("Unlock this browser: ".length)]);
 });
 
-// @spec DASH-UNL-011
+// @spec DASH-SHELL-UNL-011
 test("a pinned nonce evicted by the cap is renewed exactly once in the terminal, and the new pinned nonce is held", () => {
   const links = new UnlockLinks();
   const t = fakeTerminal({ rows: 24, cols: 120 });
@@ -259,7 +259,7 @@ test("a pinned nonce evicted by the cap is renewed exactly once in the terminal,
   assert.notEqual(links.expiresAt(painted[0]!.slice(2)), undefined, "and its nonce is held");
 });
 
-// @spec DASH-UNL-011
+// @spec DASH-SHELL-UNL-011
 test("renewing does not re-enter the terminal's check, even with a terminal that has no guard of its own", () => {
   const links = new UnlockLinks();
   let renewal: Renewal | undefined;

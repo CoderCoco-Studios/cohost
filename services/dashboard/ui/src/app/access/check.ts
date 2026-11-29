@@ -8,10 +8,10 @@ export type CheckOutcome =
 
 /**
  * Checks a token the operator typed against the server BEFORE it is stored, sending it only as `Authorization: Bearer`
- * (DASH-ACC-004, DASH-ACC-012). The token goes to `PUT /secrets/access-check`, a path that is no secret path, so the route
+ * (DASH-SHELL-ACC-004, DASH-SHELL-ACC-012). The token goes to `PUT /secrets/access-check`, a path that is no secret path, so the route
  * checks the token first and writes nothing: 401 rejects, 404 accepts, and any other answer is a failure shown in the dialog.
  */
-// @spec DASH-ACC-004, DASH-ACC-012
+// @spec DASH-SHELL-ACC-004, DASH-SHELL-ACC-012
 export async function checkToken(api: Pick<Api, "put">, token: string): Promise<CheckOutcome> {
   const r = await api.put("/secrets/access-check", { value: null }, { token });
   if (r.ok) return { kind: "failed", message: "The dashboard answered the check unexpectedly." };

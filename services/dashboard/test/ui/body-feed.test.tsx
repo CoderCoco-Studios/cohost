@@ -25,7 +25,7 @@ const ev = (type: string, data: Record<string, unknown> = {}): FeedEvent => ({ i
 const control = (cmd: string) => ev("control", { cmd });
 const shown = (scope: Parameters<typeof inScope>[0], types: string[]) => types.filter((t) => inScope(scope, ev(t)));
 
-// @spec DASH-UI-002
+// @spec DASH-SHELL-UI-002
 test("the rendered types are the sixteen of the feed, voice.failed among them", () => {
   assert.deepEqual([...FEED_TYPES].toSorted(), [...RENDERED].toSorted());
 });
@@ -36,7 +36,7 @@ test("the lab-only types are the part-internal types each lab adds", () => {
   for (const id of ["eyes", "mouth", "spine", "persona", "short-term-memory"] as const) assert.deepEqual(LAB_TYPES[id] ?? [], [], id);
 });
 
-// @spec DASH-BODY-019, DASH-UI-002
+// @spec DASH-BODY-019, DASH-SHELL-UI-002
 test("the overview shows every rendered type and none of the lab-only ones", () => {
   assert.deepEqual(shown("overview", RENDERED), RENDERED);
   for (const cmd of ["mute", "say", "reload_personality", "forget_context"]) assert.equal(inScope("overview", control(cmd)), true, cmd);

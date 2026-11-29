@@ -1,0 +1,52 @@
+# Arrow: dashboard/viewers
+
+The Viewers page: its master and detail layout, its routes, their access protection, and the Viewers screen's states. A leaf of the [dashboard](../../intent/dashboard/dashboard-design.md) sub-HLD.
+
+## Status
+
+**MAPPED.** 23 specs: 23 implemented, 0 gaps, 0 deferred. Every stored viewer note is listed with its deletions, can be deleted or restored, and the regular flag is set here; every `/viewers` route, reads included, passes the one gate, and viewer notes never travel on `/ws` (DASH-SRV-FEED-007).
+
+Orientation:
+
+- Design: [viewers-design.md](../../intent/dashboard/viewers/viewers-design.md); the shared process, listener and gate model is the sub-HLD's.
+- Cross-segment edges: Memory owns the notes and answers the page over a bus request and reply (memory, Viewer notes).
+
+## References
+
+### HLD
+- docs/high-level-design.md (Segments table, operator: dashboard)
+
+### LLD
+- docs/intent/dashboard/dashboard-design.md (sub-HLD)
+- docs/intent/dashboard/viewers/viewers-design.md
+
+### EARS
+- docs/intent/dashboard/viewers/viewers-specs.md (23 specs, prefix `DASH-VIEWERS`: 23 `[x]`, 0 `[ ]`, 0 `[D]`)
+
+### Tests
+`@spec DASH-VIEWERS-` annotations are in:
+- services/dashboard/test/ui/components-display.test.tsx
+- services/dashboard/test/ui/stylesheet.test.tsx
+- services/dashboard/test/ui/viewers.test.tsx
+- services/dashboard/test/ui/visual-defects.test.tsx
+- services/dashboard/test/viewers.test.ts
+
+### Code
+`@spec DASH-VIEWERS-` annotations are in:
+- services/dashboard/src/feed.ts
+- services/dashboard/src/routes.ts
+- services/dashboard/src/viewers.ts
+- services/dashboard/ui/src/screens/viewers/MemoryExplainer.tsx
+- services/dashboard/ui/src/screens/viewers/ViewerDetail.tsx
+- services/dashboard/ui/src/screens/viewers/ViewerList.tsx
+- services/dashboard/ui/src/screens/viewers/index.tsx
+- services/dashboard/ui/src/screens/viewers/memory.ts
+- services/dashboard/ui/src/screens/viewers/useViewers.ts
+
+## Spec Coverage
+
+| Category | Spec IDs | Implemented | Deferred | Gaps |
+|----------|----------|-------------|----------|------|
+| Viewers page | DASH-VIEWERS-001 to DASH-VIEWERS-023 | 23 | 0 | 0 |
+
+**Summary:** 23 specs: 23 implemented, 0 deferred, 0 gaps.

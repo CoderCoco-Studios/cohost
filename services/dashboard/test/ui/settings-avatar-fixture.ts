@@ -1,6 +1,6 @@
 // Fixtures for the Avatar settings tests (issue #219): the `avatar` page with the `renderer` group as `GET /config/schema`
 // describes it (packages/config/src/presentation.ts), the section reads, the model list of `GET /avatar/models` and the
-// answer of `GET /avatar/renderer`. Shapes follow DASH-MDL-010/-011 and the design's Health and visibility.
+// answer of `GET /avatar/renderer`. Shapes follow DASH-AV-MDL-010/-011 and the design's Health and visibility.
 import { GROUPS, type KeyRead } from "./settings-fixture";
 
 export const MAX_BYTES = 52_428_800; // 50 MiB

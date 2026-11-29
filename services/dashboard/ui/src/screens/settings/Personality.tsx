@@ -12,7 +12,7 @@ const lineCount = (t: string): number => (t === "" ? 0 : t.split("\n").length - 
  * is empty and locked with the reason and Retry, and Save is off, so an empty editor can never overwrite the file; it shows
  * the line count and the size against the 64 KiB cap; Save (or Ctrl+S) reports success only after a 2xx.
  */
-// @spec DASH-SET-014, DASH-SET-015, DASH-NAV-004
+// @spec DASH-SET-014, DASH-SET-015, DASH-SHELL-NAV-004
 export function Personality() {
   const settings = useSettings();
   const p = useSettingsState((s) => s.personality);

@@ -17,10 +17,10 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n
 
 /**
  * A styled range slider with both end values printed and an exact number box beside it, kept in step (DASH-SET-018).
- * The filled share of the track is the one computed inline style the UI allows (`--p`, DASH-THEME-006). A number typed
+ * The filled share of the track is the one computed inline style the UI allows (`--p`, DASH-SHELL-THEME-006). A number typed
  * outside the range is passed on as typed (the screen validates it), marked `aria-invalid`, and the thumb stops at the end.
  */
-// @spec DASH-SET-018, DASH-THEME-006
+// @spec DASH-SET-018, DASH-SHELL-THEME-006
 export function Slider({ label, value, onChange, min, max, step = 1, unit, disabled, describedBy }: SliderProps) {
   const id = useId();
   const finite = Number.isFinite(value);

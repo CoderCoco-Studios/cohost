@@ -26,7 +26,7 @@ export interface RunServiceOptions<B extends BootBus = Bus> {
   main: (ctx: ServiceContext<B>) => Promise<void>;
   /**
    * Supplies the configuration instead of `loadConfig({ credentials, unit })`, given the received credentials: the dashboard
-   * hands over the one it read itself (DASH-HTTP-016), a test its fixture. A replaced loader supplies the credentials too, so the
+   * hands over the one it read itself (DASH-SRV-HTTP-016), a test its fixture. A replaced loader supplies the credentials too, so the
    * receiver then defaults to none.
    */
   loadConfig?: (credentials: Readonly<Record<string, string>>) => Config;

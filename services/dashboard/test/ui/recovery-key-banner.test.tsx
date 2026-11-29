@@ -13,7 +13,7 @@ function open(answer: unknown) {
   return app;
 }
 
-// @spec DASH-RCV-029
+// @spec DASH-HOST-RCV-029
 test("the banner shows while the store says the recovery key is unconfirmed, naming the command that prints it and never a key", async () => {
   const app = open({ active: false, recoveryKeyUnconfirmed: true });
   await screen.findByText(TITLE);
@@ -23,7 +23,7 @@ test("the banner shows while the store says the recovery key is unconfirmed, nam
   assert.equal(app.fetch.callsTo("GET /recovery").length, 1);
 });
 
-// @spec DASH-RCV-029
+// @spec DASH-HOST-RCV-029
 test("no banner when the flag is not set, in recovery mode, or when the read fails", async () => {
   for (const answer of [{ active: false }, { active: true, cause: "missing-key", problems: [], backups: [], gated: true, recoveryKeyUnconfirmed: true }]) {
     const app = open(answer);
@@ -39,7 +39,7 @@ test("no banner when the flag is not set, in recovery mode, or when the read fai
   assert.equal(screen.queryByText(TITLE), null);
 });
 
-// @spec DASH-RCV-029
+// @spec DASH-HOST-RCV-029
 test("I have saved it sends POST /recovery/key-confirmed with the token and hides the banner; a failure stays with its detail", async () => {
   const app = open({ active: false, recoveryKeyUnconfirmed: true });
   await screen.findByText(TITLE);

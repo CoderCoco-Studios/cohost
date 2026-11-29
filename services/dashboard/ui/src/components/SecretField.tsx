@@ -18,7 +18,7 @@ export interface SecretFieldProps {
 /**
  * A secret setting: its state as Set or Not set, a masked field for a new value with Show and Hide, Save, and (when set)
  * Clear behind a confirmation. It holds only what the operator typed and has no `value` prop: a saved secret is never
- * displayed (DASH-SET-009, DASH-SECRET-007).
+ * displayed (DASH-SET-009, DASH-SET-SECRET-007).
  */
 // @spec DASH-SET-009
 export function SecretField({ label, isSet, onSave, onClear, busy, help, error }: SecretFieldProps) {

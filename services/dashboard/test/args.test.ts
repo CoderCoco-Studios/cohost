@@ -18,7 +18,7 @@ const refused = (args: string[]) => {
   return r as { ok: false; why: string; usage: string };
 };
 
-// @spec DASH-CTRL-012
+// @spec DASH-SRV-CTRL-012
 test("the dashboard takes --host <address>, --advanced and --open, each at most once and in any order", () => {
   assert.deepEqual(flags([]), { advanced: false, open: false });
   assert.deepEqual(flags(["--open"]), { advanced: false, open: true });
@@ -29,7 +29,7 @@ test("the dashboard takes --host <address>, --advanced and --open, each at most 
   }
 });
 
-// @spec DASH-CTRL-012
+// @spec DASH-SRV-CTRL-012
 test("an unknown argument, a --host without a valid value and an option given twice are refused with a usage line naming the three options", () => {
   const label63 = "a".repeat(63);
   for (const host of ["fe80::1%eth0", "fe80::1%25eth0", "-pc", "pc-", "a..b", ".pc", "pc.", "a.-b", `${label63}b`, "999.1.1.1", "1.2.3", "12345", "256.0.0.1"]) {
@@ -45,7 +45,7 @@ test("an unknown argument, a --host without a valid value and an option given tw
   }
 });
 
-// @spec DASH-UNL-007
+// @spec DASH-SHELL-UNL-007
 test("dashboard:unlock takes --host <address> only", () => {
   assert.deepEqual(parseUnlockArgs([]), { ok: true, flags: {} });
   assert.deepEqual(parseUnlockArgs(["--host", "::"]), { ok: true, flags: { host: "::" } });
@@ -56,7 +56,7 @@ test("dashboard:unlock takes --host <address> only", () => {
   }
 });
 
-// @spec DASH-CTRL-012
+// @spec DASH-SRV-CTRL-012
 test("the built dashboard given a bad argument writes the usage to stderr and exits 2 before it opens the settings store", () => {
   const dir = mkdtempSync(join(tmpdir(), "cohost-dash-args-"));
   const data = join(dir, "data");

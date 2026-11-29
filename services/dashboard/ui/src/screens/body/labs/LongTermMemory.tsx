@@ -9,8 +9,8 @@ import { ConfirmDialog } from "../../../components/Dialog";
 import { useAction, useApi, useFeed } from "../../../state/hooks";
 import { LabSection, Wiring } from "./common";
 
-/** A search whose text opens the Viewers screen filtered by it (DASH-LAB-130). */
-// @spec DASH-LAB-130
+/** A search whose text opens the Viewers screen filtered by it (DASH-BODY-LAB-130). */
+// @spec DASH-BODY-LAB-130
 function ViewerSearch() {
   const id = useId();
   const [q, setQ] = useState("");
@@ -26,8 +26,8 @@ function ViewerSearch() {
   );
 }
 
-/** A recall sent to memory as a `memory.recall.request`, and the reply that answers it, matched by its id (DASH-LAB-131). */
-// @spec DASH-LAB-131, DASH-BODY-046
+/** A recall sent to memory as a `memory.recall.request`, and the reply that answers it, matched by its id (DASH-BODY-LAB-131). */
+// @spec DASH-BODY-LAB-131, DASH-BODY-046
 function RecallTest() {
   const api = useApi();
   const action = useAction();
@@ -66,8 +66,8 @@ function RecallTest() {
   );
 }
 
-/** Run consolidation pass, offered while no action runs and after a stop that finished ok (DASH-UI-019, DASH-LAB-132). */
-// @spec DASH-LAB-132, DASH-UI-019
+/** Run consolidation pass, offered while no action runs and after a stop that finished ok (DASH-HOST-UI-019, DASH-BODY-LAB-132). */
+// @spec DASH-BODY-LAB-132, DASH-HOST-UI-019
 function Consolidation() {
   const api = useApi();
   const action = useAction();
@@ -91,7 +91,7 @@ function Consolidation() {
   );
 }
 
-// @spec DASH-LAB-130, DASH-LAB-131, DASH-LAB-132
+// @spec DASH-BODY-LAB-130, DASH-BODY-LAB-131, DASH-BODY-LAB-132
 export function LongTermMemoryLab() {
   return (
     <>

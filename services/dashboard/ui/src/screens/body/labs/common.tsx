@@ -23,16 +23,16 @@ export function LabSection({ title, children, className }: { title: string; chil
   );
 }
 
-/** The link to a settings section on the Settings screen (DASH-LAB-002). */
+/** The link to a settings section on the Settings screen (DASH-BODY-LAB-002). */
 export function SettingsLink({ path, children }: { path: string; children?: ReactNode }) {
   return <a className="lab-settings-link" href={formatHash({ view: "settings", section: path })}>{children ?? `All ${path} settings`}</a>;
 }
 
 /**
  * Settings a lab shows: the Settings screen's own rows for the keys `only` accepts in section `path`, with the same
- * validation, save bar, etag and restart banner, then a link to that section on the Settings screen (DASH-LAB-002).
+ * validation, save bar, etag and restart banner, then a link to that section on the Settings screen (DASH-BODY-LAB-002).
  */
-// @spec DASH-LAB-002
+// @spec DASH-BODY-LAB-002
 export function LabSettings({ path, only }: { path: string; only?: (key: string) => boolean }) {
   const settings = useSettings();
   const schema = useSettingsState((s) => s.schema);
@@ -50,14 +50,14 @@ export function LabSettings({ path, only }: { path: string; only?: (key: string)
   );
 }
 
-/** The marks of a Wiring line: a word and a shape, never colour alone (DASH-LAB-004). */
+/** The marks of a Wiring line: a word and a shape, never colour alone (DASH-BODY-LAB-004). */
 const MARK: Record<WiringStatus, React.ReactNode> = {
   [EXISTS]: <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 6.5 5 9.5 10 3" fill="none" stroke="currentColor" strokeWidth="2" /></svg>,
   [NEEDS]: <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeDasharray="2 2" /></svg>,
 };
 
-/** A lab's Wiring list, from `wiring.ts` (DASH-LAB-004, DASH-LAB-005). */
-// @spec DASH-LAB-004
+/** A lab's Wiring list, from `wiring.ts` (DASH-BODY-LAB-004, DASH-BODY-LAB-005). */
+// @spec DASH-BODY-LAB-004
 export function Wiring({ id }: { id: PartId }) {
   return (
     <LabSection title="Wiring">
@@ -73,7 +73,7 @@ export function Wiring({ id }: { id: PartId }) {
   );
 }
 
-/** A "Needs backend" note beside a control that waits for one (DASH-LAB-003). */
+/** A "Needs backend" note beside a control that waits for one (DASH-BODY-LAB-003). */
 export function NeedsBackend({ children }: { children?: ReactNode }) {
   return <p className="lab-note">{MARK[NEEDS]} {NEEDS}{children ? <>: {children}</> : null}</p>;
 }

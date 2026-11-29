@@ -5,14 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { glb, model, rig, send, texts, vrm0, vrm1, MiB } from "./models-rig.js";
 
-// The model store: the folder and its name rules, serving, the list and the metadata (DASH-MDL-001..014).
+// The model store: the folder and its name rules, serving, the list and the metadata (DASH-AV-MDL-001..014).
 
 const etagOfFile = (f: string): string => {
   const s = statSync(f, { bigint: true });
   return `W/"${s.size.toString(16)}-${(s.mtimeNs / 1_000_000n).toString(16)}"`;
 };
 
-// @spec DASH-MDL-002, DASH-MDL-003
+// @spec DASH-AV-MDL-002, DASH-AV-MDL-003
 test("only grammar-valid regular files are listed; a link, a directory, a bad or upper-case-extension name is never listed, opened or served", async (t) => {
   const outside = mkdtempSync(join(tmpdir(), "mdl-outside-"));
   writeFileSync(join(outside, "secret.vrm"), model("secret"));
@@ -29,7 +29,7 @@ test("only grammar-valid regular files are listed; a link, a directory, a bad or
   assert.equal((await r.get("/avatar/models/aiko.vrm")).status, 200);
 });
 
-// @spec DASH-MDL-002, DASH-MDL-006, DASH-MDL-007
+// @spec DASH-AV-MDL-002, DASH-AV-MDL-006, DASH-AV-MDL-007
 test("an applied model whose file is a symbolic link is not served", async (t) => {
   const outside = mkdtempSync(join(tmpdir(), "mdl-outside-"));
   writeFileSync(join(outside, "secret.vrm"), model("secret"));
@@ -42,7 +42,7 @@ test("an applied model whose file is a symbolic link is not served", async (t) =
   assert.equal((await control.get("/avatar/model")).status, 200, "the same name as a regular file is served");
 });
 
-// @spec DASH-MDL-004
+// @spec DASH-AV-MDL-004
 test("GET and HEAD /avatar/model answer 200 with the model headers and the file streamed byte for byte", async (t) => {
   const bytes = model("body", 4096);
   const r = await rig(t, { seed: { "Aiko.vrm": bytes }, renderer: { model: "Aiko.vrm" } });
@@ -64,7 +64,7 @@ test("GET and HEAD /avatar/model answer 200 with the model headers and the file 
   assert.equal(head.body.length, 0);
 });
 
-// @spec DASH-MDL-005
+// @spec DASH-AV-MDL-005
 test("If-None-Match naming the current etag, a list holding it, or * answers 304 with only etag and cache-control", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("a") }, renderer: { model: "Aiko.vrm" } });
   const etag = (await r.get("/avatar/model")).headers["etag"] as string;
@@ -79,7 +79,7 @@ test("If-None-Match naming the current etag, a list holding it, or * answers 304
   assert.equal((await r.get("/avatar/model", { "if-none-match": 'W/"0-0"' })).status, 200);
 });
 
-// @spec DASH-MDL-006
+// @spec DASH-AV-MDL-006
 test("no model applied, or an applied name with no file, is 404 JSON whose detail holds no file name", async (t) => {
   const none = await rig(t, { folder: true });
   const a = await none.get("/avatar/model");
@@ -93,7 +93,7 @@ test("no model applied, or an applied name with no file, is 404 JSON whose detai
   assert.doesNotMatch(b.text, /Ghostly/i);
 });
 
-// @spec DASH-MDL-007
+// @spec DASH-AV-MDL-007
 test("a request path never reaches a file: traversal, separators, NUL and odd encodings are 404 and the listing holds only the folder", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("a") } });
   writeFileSync(join(r.data, "dashboard", "outside.vrm"), model("outside"));
@@ -104,7 +104,7 @@ test("a request path never reaches a file: traversal, separators, NUL and odd en
   assert.equal((await r.get("/avatar/models")).json().models.length, 1);
 });
 
-// @spec DASH-MDL-008
+// @spec DASH-AV-MDL-008
 test("GET /avatar/model is served on both listeners and needs no token", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("a") }, renderer: { model: "Aiko.vrm" } });
   const full = await r.get("/avatar/model");
@@ -115,7 +115,7 @@ test("GET /avatar/model is served on both listeners and needs no token", async (
   assert.equal((await r.lan("HEAD", "/avatar/model")).status, 200);
 });
 
-// @spec DASH-MDL-009
+// @spec DASH-AV-MDL-009
 test("GET and HEAD /avatar/models/<name> serve a listed valid model as /avatar/model does, 304 included; an error model or a bad name is 404; the LAN listener answers 404", async (t) => {
   const good = model("good", 256);
   const r = await rig(t, { seed: { "Aiko.vrm": good, "Broken.vrm": glb({ asset: { version: "2.0" } }, { bin: 8 }) } });
@@ -135,7 +135,7 @@ test("GET and HEAD /avatar/models/<name> serve a listed valid model as /avatar/m
   assert.equal((await r.lan("HEAD", "/avatar/models/Aiko.vrm")).status, 404);
 });
 
-// @spec DASH-MDL-010
+// @spec DASH-AV-MDL-010
 test("GET /avatar/models answers the sorted list with the limits and the active name, no-store, ungated; the LAN listener answers 404", async (t) => {
   const r = await rig(t, { maxBytes: 5 * MiB, seed: { "b.vrm": model("b"), "A.vrm": model("a"), "c.vrm": model("c") }, renderer: { model: "b.vrm" } });
   const res = await r.get("/avatar/models");
@@ -154,7 +154,7 @@ test("GET /avatar/models answers the sorted list with the limits and the active 
   assert.deepEqual([e.models, e.active, e.maxBytes], [[], null, 104857600]);
 });
 
-// @spec DASH-MDL-011, DASH-MDL-014
+// @spec DASH-AV-MDL-011, DASH-AV-MDL-014
 test("each entry carries name, bytes, modified, active, vrm, title, authors, license, usage, expressions; a file that fails its head check carries an error", async (t) => {
   const good = model("good", 64);
   const r = await rig(t, { seed: { "Good.vrm": good, "Bad.vrm": Buffer.from("not a glb at all") }, renderer: { model: "Good.vrm" } });
@@ -173,7 +173,7 @@ test("each entry carries name, bytes, modified, active, vrm, title, authors, lic
   assert.equal(b.bytes, "not a glb at all".length);
 });
 
-// @spec DASH-MDL-012
+// @spec DASH-AV-MDL-012
 test("vrm is \"1\" for VRMC_vrm, \"0\" for VRM only and \"1\" for both; a JSON chunk over 16 MiB is an error; geometry is never read", async (t) => {
   const both = glb({ asset: { version: "2.0" }, extensionsUsed: ["VRM", "VRMC_vrm"], extensions: { VRM: { meta: { title: "t" } }, VRMC_vrm: { specVersion: "1.0", meta: { name: "n" } } } }, { bin: 8 });
   // A BIN chunk that declares more bytes than the file holds: only a reader that touches the geometry notices.
@@ -189,7 +189,7 @@ test("vrm is \"1\" for VRMC_vrm, \"0\" for VRM only and \"1\" for both; a JSON c
   assert.equal("error" in by["Lying.vrm"], false, "the geometry is not read");
 });
 
-// @spec DASH-MDL-013
+// @spec DASH-AV-MDL-013
 test("VRM 1.0 meta is normalised into title, authors, license, usage and expressions, strings cut at 500", async (t) => {
   const r = await rig(t, {
     seed: {
@@ -225,7 +225,7 @@ test("VRM 1.0 meta is normalised into title, authors, license, usage and express
   assert.ok(texts(long.authors).every((s) => s.length <= 500) && texts(long.authors).some((s) => s.length === 500), "an author cut at 500");
 });
 
-// @spec DASH-MDL-013
+// @spec DASH-AV-MDL-013
 test("VRM 0.x meta is normalised the same way, presets map to their 1.0 names and a group with no preset keeps its own", async (t) => {
   const r = await rig(t, {
     seed: {
@@ -257,7 +257,7 @@ test("VRM 0.x meta is normalised the same way, presets map to their 1.0 names an
   assert.deepEqual([...e.expressions].toSorted(), ["MyFace", "Plain", "aa", "angry", "blink", "blinkLeft", "blinkRight", "ee", "happy", "ih", "lookUp", "neutral", "oh", "ou", "relaxed", "sad"].toSorted());
 });
 
-// @spec DASH-MDL-014, DASH-MDL-024, DASH-MDL-025, DASH-MDL-026
+// @spec DASH-AV-MDL-014, DASH-AV-MDL-024, DASH-AV-MDL-025, DASH-AV-MDL-026
 test("a file in the folder is listed with an error when its head fails the upload checks, and with none when it passes", async (t) => {
   const bad: Record<string, Buffer> = {
     "BadMagic.vrm": glb({ extensionsUsed: ["VRMC_vrm"], extensions: { VRMC_vrm: {} } }, { magic: "gltf", bin: 4 }),
@@ -284,7 +284,7 @@ test("a file in the folder is listed with an error when its head fails the uploa
   for (const n of Object.keys(good)) assert.equal("error" in by[n], false, `${n} is listed without an error`);
 });
 
-// @spec DASH-MDL-013
+// @spec DASH-AV-MDL-013
 test("a metadata string is cut at 500 code points without splitting a surrogate pair, and the expression names are capped at 256", async (t) => {
   const r = await rig(t, {
     seed: {
@@ -301,7 +301,7 @@ test("a metadata string is cut at 500 code points without splitting a surrogate 
   assert.deepEqual(by["Many.vrm"].expressions, Array.from({ length: 300 }, (_, i) => `e${String(i).padStart(3, "0")}`).slice(0, 256));
 });
 
-// @spec DASH-MDL-002, DASH-MDL-014
+// @spec DASH-AV-MDL-002, DASH-AV-MDL-014
 test("a FIFO in the folder is neither listed nor opened: the listing returns at once", async (t) => {
   const { execFileSync } = await import("node:child_process");
   const r = await rig(t, { folder: true, seed: { "Ok.vrm": model("ok") } });
@@ -312,7 +312,7 @@ test("a FIFO in the folder is neither listed nor opened: the listing returns at 
   assert.deepEqual(list.models.map((m: { name: string }) => m.name), ["Ok.vrm"]);
 });
 
-// @spec DASH-MDL-014
+// @spec DASH-AV-MDL-014
 test("a file the server cannot read is listed with an error that names the error code only, never a path", async (t) => {
   if (process.getuid?.() === 0) return; // root reads a 000 file
   const r = await rig(t, { seed: { "Locked.vrm": model("locked") } });

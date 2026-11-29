@@ -1,7 +1,7 @@
 import { RESULT_CUT, cut, reasonWords } from "../../state/tools";
 import type { FeedEvent } from "../../state/types";
 
-/** The Activity filter choices (DASH-UI-026). */
+/** The Activity filter choices (DASH-SHELL-UI-026). */
 export type FeedFilter = "all" | "conversation" | "vision" | "system";
 
 export const FILTERS: { value: FeedFilter; label: string }[] = [
@@ -21,7 +21,7 @@ export function inFilter(filter: FeedFilter, type: string): boolean {
   return !CONVERSATION.has(type) && type !== "vision.summary";
 }
 
-/** The plain kind label of each rendered type (DASH-UI-027). */
+/** The plain kind label of each rendered type (DASH-SHELL-UI-027). */
 const KIND: Record<string, string> = {
   "chat.message": "Chat", "brain.say": "Co-host", "vision.summary": "Vision", "speech.heard": "Speech", "brain.status": "Status",
   control: "Control", "service.lifecycle": "Service", "inject.request": "Test", "inject.result": "Test",
@@ -47,7 +47,7 @@ export function rowClass(type: string): string {
 /** A field of an event's data as text; anything that is not a string or number reads as empty, so a malformed event never throws. */
 const s = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "");
 
-/** The text of a row, as a plain string (React renders it as text; no markup is ever built from it, DASH-UI-030). */
+/** The text of a row, as a plain string (React renders it as text; no markup is ever built from it, DASH-SHELL-UI-030). */
 // @spec DASH-BODY-024, DASH-BODY-025, DASH-BODY-026
 export function rowText(ev: FeedEvent): string {
   const d = (ev.data ?? {}) as Record<string, unknown>;
@@ -93,8 +93,8 @@ function voiceFailedText(d: Record<string, unknown>): string {
   return `${s(d.sink)} gave up on ${clause(d)}: ${s(d.reason)}${fb ? `; said instead: "${fb}"` : ""}`;
 }
 
-/** A tool result in one line: the tool, the status in words (a refusal or error with its reason), how long it took and the start of its content (DASH-UI-002). */
-// @spec DASH-UI-002, DASH-TOOL-024
+/** A tool result in one line: the tool, the status in words (a refusal or error with its reason), how long it took and the start of its content (DASH-SHELL-UI-002). */
+// @spec DASH-SHELL-UI-002, DASH-SET-TOOL-024
 function toolResultText(d: Record<string, unknown>): string {
   const status = s(d.status);
   const reason = s(d.reason) ? reasonWords(s(d.reason)) : "";
@@ -112,7 +112,7 @@ export function rowExtras(ev: FeedEvent): { tag?: string; because?: string } {
   return {};
 }
 
-/** The badges of a row: an injected input, and whether it was stored in memory (DASH-UI-002). */
+/** The badges of a row: an injected input, and whether it was stored in memory (DASH-SHELL-UI-002). */
 export function rowBadges(ev: FeedEvent): string[] {
   const d = (ev.data ?? {}) as Record<string, unknown>;
   return d.injected === true ? ["injected", ...(d.remember === true ? ["remembered"] : [])] : [];
@@ -125,7 +125,7 @@ export function zoneAbbreviation(ms: number): string {
 
 const sameDay = (a: Date, b: Date): boolean => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
-/** A row's time in the viewer's local zone, with the date when the event is not from today (DASH-UI-026). */
+/** A row's time in the viewer's local zone, with the date when the event is not from today (DASH-SHELL-UI-026). */
 export function rowTime(ms: number, now: number): { date?: string; clock: string; iso: string } {
   const at = new Date(ms);
   const clock = at.toLocaleTimeString([], { hour12: false });

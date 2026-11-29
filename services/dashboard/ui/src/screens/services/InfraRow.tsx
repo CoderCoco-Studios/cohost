@@ -12,7 +12,7 @@ const NA = "n/a — container only";
 
 export interface InfraRowProps {
   c: Container;
-  /** The running stack action's kind, which a container from the previous run is recreated by (DASH-UI-058). */
+  /** The running stack action's kind, which a container from the previous run is recreated by (DASH-HOST-UI-058). */
   action: StackActionKind | undefined;
   /** Whether this container's service may be restarted here: a manifest unit, and for Redis and Postgres advanced control. */
   restartable: boolean;
@@ -21,12 +21,12 @@ export interface InfraRowProps {
 }
 
 /**
- * One container that sends no heartbeat, under the Services table's Infrastructure group (DASH-UI-065): Docker's state and
- * health (a one-shot reads completed or failed by its exit code, DASH-UI-066), "n/a — container only" where a heartbeat would
- * go (or, while a launch builds, that it is from the previous run, DASH-UI-058), the Docker restart count, and Restart where
- * the control plane restarts the unit (DASH-UI-067).
+ * One container that sends no heartbeat, under the Services table's Infrastructure group (DASH-HOST-UI-065): Docker's state and
+ * health (a one-shot reads completed or failed by its exit code, DASH-HOST-UI-066), "n/a — container only" where a heartbeat would
+ * go (or, while a launch builds, that it is from the previous run, DASH-HOST-UI-058), the Docker restart count, and Restart where
+ * the control plane restarts the unit (DASH-HOST-UI-067).
  */
-// @spec DASH-UI-058, DASH-UI-065, DASH-UI-066, DASH-UI-067
+// @spec DASH-HOST-UI-058, DASH-HOST-UI-065, DASH-HOST-UI-066, DASH-HOST-UI-067
 export const InfraRow = memo(function InfraRow({ c, action, restartable, blocked }: InfraRowProps) {
   const api = useApi();
   const act = useAction();
@@ -70,9 +70,9 @@ export const InfraRow = memo(function InfraRow({ c, action, restartable, blocked
 
 /**
  * An engine server the stack derives off that has no container, under the Infrastructure group: Off, a stopped status, with the
- * reason the settings keep it off as its why, and no action (DASH-UI-071).
+ * reason the settings keep it off as its why, and no action (DASH-HOST-UI-071).
  */
-// @spec DASH-UI-071
+// @spec DASH-HOST-UI-071
 export const OffInfraRow = memo(function OffInfraRow({ service, reason }: { service: string; reason: string }) {
   return (
     <tr className="svc-row svc-infra">

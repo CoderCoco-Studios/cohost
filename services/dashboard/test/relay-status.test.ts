@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join_, relay, eventually, externalAddress, type Client, type Relay } from "./relay-rig.js";
 import { model } from "./models-rig.js";
 
-// Who may speak on the relay, and GET /avatar/renderer (DASH-AVR-015..019).
+// Who may speak on the relay, and GET /avatar/renderer (DASH-AV-AVR-015..019).
 
 const report = (o: Record<string, unknown> = {}) => ({ type: "model", version: "v1", state: "ready", detail: "ok", ...o });
 const pageModel = async (r: Relay, i = 0) => (await r.renderer()).pages[i]?.model;
@@ -15,7 +15,7 @@ async function say(r: Relay, c: Client, msg: unknown): Promise<unknown> {
   return pageModel(r);
 }
 
-// @spec DASH-AVR-016, DASH-AVR-017
+// @spec DASH-AV-AVR-016, DASH-AV-AVR-017
 test("a loopback socket's model report is kept per page and its detail cut at 200 characters", async (t) => {
   const r = await relay(t);
   const c = await join_(r.port);
@@ -25,7 +25,7 @@ test("a loopback socket's model report is kept per page and its detail cut at 20
   assert.deepEqual(await say(r, c, report({ state: "ready", detail: "" })), { state: "ready", detail: "" });
 });
 
-// @spec DASH-AVR-016
+// @spec DASH-AV-AVR-016
 test("a message of any other shape is ignored and keeps the socket open", async (t) => {
   const r = await relay(t);
   const c = await join_(r.port);
@@ -44,7 +44,7 @@ test("a message of any other shape is ignored and keeps the socket open", async 
   assert.equal(c.closed, false);
 });
 
-// @spec DASH-AVR-015
+// @spec DASH-AV-AVR-015
 test("a socket not on loopback is listed only as connected with its sent rate, and every message it sends is ignored", { skip: externalAddress() ? false : "no non-loopback interface" }, async (t) => {
   const addr = externalAddress()!;
   const r = await relay(t, { lanHost: "0.0.0.0" });
@@ -61,7 +61,7 @@ test("a socket not on loopback is listed only as connected with its sent rate, a
   assert.equal(far.closed, false, "ignoring is not closing");
 });
 
-// @spec DASH-AVR-018
+// @spec DASH-AV-AVR-018
 test("GET /avatar/renderer answers 200 no-store with exactly the documented fields", async (t) => {
   const r = await relay(t, { seed: { "Aiko.vrm": model("a") }, renderer: { model: "AIKO.vrm", zoom: 1.5, offset_y: -0.2, turn: 10 } });
   const idle = await r.get("/avatar/renderer");
@@ -86,20 +86,20 @@ test("GET /avatar/renderer answers 200 no-store with exactly the documented fiel
   assert.ok(Math.abs(s.pages[0].since - connectedAt) < 5000, `since ${s.pages[0].since} is the connect time ${connectedAt}`);
 });
 
-// @spec DASH-AVR-018
+// @spec DASH-AV-AVR-018
 test("a configured model with no stored file leaves applied.model null and configuredModel as configured", async (t) => {
   const r = await relay(t, { renderer: { model: "Gone.vrm" } });
   assert.deepEqual((await r.renderer()).applied, { model: null, configuredModel: "Gone.vrm", zoom: 1, offsetY: 0, turn: 0 });
 });
 
-// @spec DASH-AVR-018
+// @spec DASH-AV-AVR-018
 test("GET /avatar/renderer is a 404 on the LAN listener", async (t) => {
   const r = await relay(t);
   assert.equal((await r.lan("GET", "/avatar/renderer")).status, 404);
   assert.equal((await r.lan("HEAD", "/avatar/renderer")).status, 404);
 });
 
-// @spec DASH-AVR-018, DASH-AVR-020
+// @spec DASH-AV-AVR-018, DASH-AV-AVR-020
 test("state and driver in the route are those of the status message and come from the feed's avatar.state", async (t) => {
   const r = await relay(t);
   await join_(r.port);
@@ -110,7 +110,7 @@ test("state and driver in the route are those of the status message and come fro
   assert.equal((await r.renderer()).driver, "vmc");
 });
 
-// @spec DASH-AVR-019
+// @spec DASH-AV-AVR-019
 test("fps is the frames received in the last 2 s over 2, rounded, null unless live; sentFps counts finished frame sends the same way", async (t) => {
   const r = await relay(t);
   const c = await join_(r.port);
@@ -139,7 +139,7 @@ test("fps is the frames received in the last 2 s over 2, rounded, null unless li
   assert.equal(s.pages[0].sentFps, 0);
 });
 
-// @spec DASH-AVR-019
+// @spec DASH-AV-AVR-019
 test("a page that is slower than the Engine shows a lower sentFps than the others", async (t) => {
   const r = await relay(t);
   const slow = await join_(r.port), fast = await join_(r.lanPort);

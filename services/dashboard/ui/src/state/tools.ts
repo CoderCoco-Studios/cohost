@@ -2,18 +2,18 @@
 // Everything here arrives from a tool server or the model, so it is untrusted: every function turns it into plain strings,
 // booleans and numbers (never markup), and the components render those as React text children only.
 
-/** The unit whose Test sheet text input is a tool call, not a chat message (DASH-INJ-011). */
+/** The unit whose Test sheet text input is a tool call, not a chat message (DASH-SRV-INJ-011). */
 export const TOOLS_UNIT = "tools";
 
-/** Longest text shown for one argument value (DASH-TOOL-003). */
+/** Longest text shown for one argument value (DASH-SET-TOOL-003). */
 export const ARG_CUT = 200;
 /** Longest start of a tool result a feed row shows. */
 export const RESULT_CUT = 200;
 
 /**
- * A call waiting for the owner's answer. `args` is the raw `arguments` member; `deadline` is by the page's own clock (DASH-TOOL-004).
- * `redacted` is set when this connection was sent the call without its arguments (DASH-FEED-011): the owner cannot see what
- * they would allow, so Allow is off (DASH-TOOL-005).
+ * A call waiting for the owner's answer. `args` is the raw `arguments` member; `deadline` is by the page's own clock (DASH-SET-TOOL-004).
+ * `redacted` is set when this connection was sent the call without its arguments (DASH-SET-FEED-011): the owner cannot see what
+ * they would allow, so Allow is off (DASH-SET-TOOL-005).
  */
 export interface PendingConfirm {
   id: string;
@@ -41,7 +41,7 @@ export interface CatalogTool {
 }
 export interface ToolCatalog { intervalMs: number; mode: string; servers: CatalogServer[]; tools: CatalogTool[] }
 
-/** The latest catalog, and whether three of its intervals passed by the page's own clock without another (DASH-TOOL-023). */
+/** The latest catalog, and whether three of its intervals passed by the page's own clock without another (DASH-SET-TOOL-023). */
 export interface CatalogState { data: ToolCatalog; stale: boolean }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -72,7 +72,7 @@ const ORIGINS: Record<string, string> = {
   dashboard: "the dashboard", speech: "your voice", guest: "a guest", chat: "stream chat", vision: "what the co-host sees", reminder: "a reminder", idle: "an idle moment",
 };
 /** Who asked, in words; an origin the page does not know is not echoed as a bare code. */
-// @spec DASH-TOOL-003
+// @spec DASH-SET-TOOL-003
 export const originWords = (origin: unknown): string =>
   typeof origin === "string" && Object.prototype.hasOwnProperty.call(ORIGINS, origin) ? ORIGINS[origin]! : "an unknown source";
 

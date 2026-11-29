@@ -42,14 +42,14 @@ const upgrade = (path: string, headers: Record<string, string> = {}): Promise<st
     let out = ""; sock.on("data", (c) => (out += c)); sock.on("close", () => resolve(out)); sock.on("error", () => resolve(out));
   });
 
-// @spec DASH-BUILD-007
+// @spec DASH-SRV-BUILD-007
 test("the proxied prefixes are exactly the dashboard's routes and the dev server's own paths are not proxied", () => {
   assert.deepEqual([...PROXIED_PREFIXES].toSorted(), ["/audio", "/avatar", "/config", "/control", "/health", "/inject", "/mouth", "/options", "/personality", "/secrets", "/services", "/sink", "/stack", "/tools", "/viewers", "/ws"]);
   for (const p of ["/ws", "/audio/a.wav", "/services/control", "/stack", "/config/schema", "/secrets/llm.openai.api_key", "/options/models", "/health", "/tools", "/tools/x", "/avatar", "/avatar/model", "/avatar/models/a.vrm", "/avatar/ws", "/avatar/renderer"]) assert.equal(isProxied(p), true, p);
   for (const p of ["/", "/src/main.tsx", "/@vite/client", "/assets/x.js", "/servicesx", "/wsx", "/node_modules/.vite/deps/react.js", "/avatar.html", "/avatar.html/x", "/avatarx", "/toolsx"]) assert.equal(isProxied(p), false, p);
 });
 
-// @spec DASH-BUILD-007
+// @spec DASH-SRV-BUILD-007
 test("/avatar and the paths under it reach the dashboard, while /avatar.html (the dev server's own entry file) is left to the dev server", async () => {
   seen.length = 0;
   assert.equal((await call("GET", "/avatar")).body, "from dashboard");
@@ -60,7 +60,7 @@ test("/avatar and the paths under it reach the dashboard, while /avatar.html (th
   assert.equal(seen.length, 3, "/avatar.html never reached the dashboard");
 });
 
-// @spec DASH-BUILD-007
+// @spec DASH-SRV-BUILD-007
 test("a /avatar/ws upgrade (a preview's query included) is forwarded under the /ws rules: own Origin rewritten, none added, any other Origin or a foreign Host refused 403", async () => {
   seen.length = 0;
   assert.match(await upgrade("/avatar/ws", { origin: `http://127.0.0.1:${devPort}` }), /^HTTP\/1.1 101/);
@@ -78,7 +78,7 @@ test("a /avatar/ws upgrade (a preview's query included) is forwarded under the /
   assert.equal(seen.length, before, "none of the refused upgrades reached the dashboard");
 });
 
-// @spec DASH-BUILD-007
+// @spec DASH-SRV-BUILD-007
 test("a proxied request reaches the dashboard with Host set to the target's and no Origin added", async () => {
   seen.length = 0;
   const r = await call("GET", "/services");
@@ -89,7 +89,7 @@ test("a proxied request reaches the dashboard with Host set to the target's and 
   assert.equal(seen[1]!.origin, undefined);
 });
 
-// @spec DASH-BUILD-007
+// @spec DASH-SRV-BUILD-007
 test("a state-changing request whose Origin is the dev server's own is forwarded with the Origin rewritten to the target's", async () => {
   seen.length = 0;
   for (const method of ["POST", "PUT", "DELETE"]) {
@@ -99,7 +99,7 @@ test("a state-changing request whose Origin is the dev server's own is forwarded
   assert.deepEqual(seen.map((s) => s.origin), Array(3).fill(`http://127.0.0.1:${targetPort}`));
 });
 
-// @spec DASH-BUILD-007
+// @spec DASH-SRV-BUILD-007
 test("a state-changing request with any other Origin is refused 403 without contacting the dashboard", async () => {
   seen.length = 0;
   for (const origin of ["http://evil.example", "http://127.0.0.1:9", "null", "not a url", `https://127.0.0.1:${devPort}`]) {
@@ -111,7 +111,7 @@ test("a state-changing request with any other Origin is refused 403 without cont
   assert.deepEqual(seen, []);
 });
 
-// @spec DASH-BUILD-007
+// @spec DASH-SRV-BUILD-007
 test("a /ws upgrade is forwarded with the Origin rewritten when it is the dev server's own, refused 403 otherwise, and gets no Origin when it sent none", async () => {
   seen.length = 0;
   assert.match(await upgrade("/ws", { origin: `http://127.0.0.1:${devPort}` }), /^HTTP\/1.1 101/);
@@ -125,12 +125,12 @@ test("a /ws upgrade is forwarded with the Origin rewritten when it is the dev se
   assert.equal(seen.length, before);
 });
 
-// @spec DASH-BUILD-007
+// @spec DASH-SRV-BUILD-007
 test("a non-proxied path is left to the dev server", async () => {
   assert.equal((await call("GET", "/src/main.tsx")).body, "dev server page");
 });
 
-// @spec DASH-BUILD-007
+// @spec DASH-SRV-BUILD-007
 test("a request or /ws upgrade whose Host is not a loopback name with the dev server's port is refused 403 without contacting the dashboard, Origin matching or not", async () => {
   seen.length = 0;
   const bad = [`evil.example:${devPort}`, `evil.example`, `127.0.0.1.evil.example:${devPort}`, `localhost.evil.example:${devPort}`, `192.168.1.5:${devPort}`, `127.0.0.1:${devPort + 1}`, `localhost`];
@@ -145,7 +145,7 @@ test("a request or /ws upgrade whose Host is not a loopback name with the dev se
   assert.deepEqual(seen, [], "nothing reached the dashboard");
 });
 
-// @spec DASH-BUILD-007
+// @spec DASH-SRV-BUILD-007
 test("Host localhost, 127.0.0.1 and [::1] with the dev server's port are served", async () => {
   seen.length = 0;
   for (const host of [`localhost:${devPort}`, `127.0.0.1:${devPort}`, `[::1]:${devPort}`]) {

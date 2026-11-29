@@ -1,6 +1,6 @@
 /*
  * The Body page (design: The Body page): its layout, the status strip and the Holo Classic figure. Tokens only (no colour
- * literal): the figure draws with the --holo-* tokens on its own dark field in both themes (DASH-THEME-010). Every text in
+ * literal): the figure draws with the --holo-* tokens on its own dark field in both themes (DASH-SHELL-THEME-010). Every text in
  * or around the figure is at least 16 px (DASH-BODY-014), so no rule here sets a smaller size.
  */
 
@@ -84,7 +84,7 @@
 .holo-figure .region[data-part]:focus-visible .r-fill { stroke: var(--holo-magenta); stroke-width: 3; stroke-dasharray: 6 4; }
 .holo-figure .organ[data-part]:focus-visible .lbl { text-decoration: underline; }
 
-/* Callouts: labels outside the drawing joined to their part by a leader line, in --holo-fg (DASH-BODY-014, DASH-THEME-011). */
+/* Callouts: labels outside the drawing joined to their part by a leader line, in --holo-fg (DASH-BODY-014, DASH-SHELL-THEME-011). */
 .holo-callout { fill: var(--holo-fg); font-family: var(--font); }
 .holo-figure .lbl { font-size: 22px; font-weight: 600; }
 .holo-figure .llbl { font-size: 20px; font-weight: 500; }
@@ -119,10 +119,10 @@
 .holo-figure .trace.live { stroke: var(--holo-magenta); stroke-width: 2.2; opacity: 1; }
 .holo-figure .hub { fill: var(--holo-field); stroke: var(--holo-magenta); stroke-width: 1.6; pointer-events: none; }
 
-/* Under reduced motion a part is marked, not flashed: a still outline that the next mark replaces (DASH-FLOW-018). */
+/* Under reduced motion a part is marked, not flashed: a still outline that the next mark replaces (DASH-BODY-FLOW-018). */
 .holo-figure .organ[data-marked] .o-fill, .holo-figure .region[data-marked] .r-fill { stroke: var(--holo-magenta); stroke-width: 3; }
 
-/* Packets and route highlights, one colour per category (DASH-FLOW-019). */
+/* Packets and route highlights, one colour per category (DASH-BODY-FLOW-019). */
 .holo-figure .cat-sense { --cat: var(--holo-sense); }
 .holo-figure .cat-thought { --cat: var(--holo-thought); }
 .holo-figure .cat-voice { --cat: var(--holo-voice); }

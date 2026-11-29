@@ -33,7 +33,7 @@ const confirm = (app: TestApp, over: Record<string, unknown> = {}, id = "c1") =>
 };
 const skewed = (app: TestApp, ms: number) => { HOST_NOW = app.clock.now + ms; };
 
-// @spec DASH-TOOL-003
+// @spec DASH-SET-TOOL-003
 test("a pending tool.confirm shows one bar on every screen, under the header and outside the screen, with the tool, its arguments, who asked in words, a countdown, Allow and Deny", () => {
   for (const view of ["body", "services", "viewers", "settings"] as const) {
     const app = boot(view);
@@ -57,7 +57,7 @@ test("a pending tool.confirm shows one bar on every screen, under the header and
   }
 });
 
-// @spec DASH-TOOL-003
+// @spec DASH-SET-TOOL-003
 test("the origin is told in words: the dashboard for origin dashboard, your voice for speech, and never the raw enum alone", () => {
   const app = boot();
   skewed(app, 0);
@@ -67,7 +67,7 @@ test("the origin is told in words: the dashboard for origin dashboard, your voic
   assert.match(bar("b")!.textContent!, /your voice/i);
 });
 
-// @spec DASH-TOOL-003
+// @spec DASH-SET-TOOL-003
 test("every pending call has its own bar, in arrival order, each with its own buttons", () => {
   const app = boot();
   skewed(app, 0);
@@ -78,7 +78,7 @@ test("every pending call has its own bar, in arrival order, each with its own bu
   assert.match(bar("b")!.textContent!, /second/);
 });
 
-// @spec DASH-TOOL-003
+// @spec DASH-SET-TOOL-003
 test("each argument value is cut at 200 characters: a longer string, a number-like string and a nested object are shown only to 200", () => {
   const app = boot();
   skewed(app, 0);
@@ -91,7 +91,7 @@ test("each argument value is cut at 200 characters: a longer string, a number-li
   assert.equal(t.includes("item199"), false, "a long list is cut as well");
 });
 
-// @spec DASH-TOOL-003
+// @spec DASH-SET-TOOL-003
 test("arguments are plain text: markup, markdown and links from the model or a server never become elements, and the characters are shown", () => {
   const app = boot();
   skewed(app, 0);
@@ -107,7 +107,7 @@ test("arguments are plain text: markup, markdown and links from the model or a s
   assert.deepEqual([...b.querySelectorAll("button")].map((x) => x.textContent), ["Allow", "Deny"]);
 });
 
-// @spec DASH-TOOL-003
+// @spec DASH-SET-TOOL-003
 test("a malformed tool.confirm (no arguments object, odd types) still makes a bar and never throws", () => {
   const app = boot();
   skewed(app, 0);
@@ -115,7 +115,7 @@ test("a malformed tool.confirm (no arguments object, odd types) still makes a ba
   assert.ok(bar("odd"));
 });
 
-// @spec DASH-TOOL-004
+// @spec DASH-SET-TOOL-004
 test("the countdown counts from the time between the event and its expiresAt by the page's own clock: a browser clock an hour ahead of or behind the host shows the same 20 s", () => {
   for (const offset of [3_600_000, -3_600_000, 0]) {
     const app = boot();
@@ -130,7 +130,7 @@ test("the countdown counts from the time between the event and its expiresAt by 
   }
 });
 
-// @spec DASH-TOOL-004, DASH-TOOL-005
+// @spec DASH-SET-TOOL-004, DASH-SET-TOOL-005
 test("the bar goes away when the countdown ends, not before, and a bar whose expiresAt is not after its event is never shown", () => {
   const app = boot();
   skewed(app, 0);
@@ -144,7 +144,7 @@ test("the bar goes away when the countdown ends, not before, and a bar whose exp
   assert.equal(bars().length, 0);
 });
 
-// @spec DASH-TOOL-004
+// @spec DASH-SET-TOOL-004
 test("two pending calls count down separately by their own remaining time", () => {
   const app = boot();
   skewed(app, 777);
@@ -158,7 +158,7 @@ test("two pending calls count down separately by their own remaining time", () =
   assert.equal(bar("long"), null);
 });
 
-// @spec DASH-TOOL-005, DASH-TOOL-001
+// @spec DASH-SET-TOOL-005, DASH-SET-TOOL-001
 test("Allow posts /tools/answer {id, allow: true} with the control token and Deny posts allow: false; the bar stays until the call's tool.result", async () => {
   const app = boot();
   skewed(app, 0);
@@ -182,7 +182,7 @@ test("Allow posts /tools/answer {id, allow: true} with the control token and Den
   assert.deepEqual(JSON.parse(app.fetch.callsTo("POST /tools/answer")[1]!.body!), { id: "call-10", allow: false });
 });
 
-// @spec DASH-TOOL-005, DASH-TOOL-002, DASH-UI-006
+// @spec DASH-SET-TOOL-005, DASH-SET-TOOL-002, DASH-SHELL-UI-006
 test("with no token held the answer is sent without one: when it succeeds no Access dialog opens; a 401 asks for the token, and Cancel leaves the bar", async () => {
   {
     const app = boot("body");
@@ -211,7 +211,7 @@ test("with no token held the answer is sent without one: when it succeeds no Acc
   document.body.innerHTML = "";
 });
 
-// @spec DASH-TOOL-005, DASH-TOOL-026
+// @spec DASH-SET-TOOL-005, DASH-SET-TOOL-026
 test("a refused or failed answer (a 5xx, 401, a network error) leaves the bar and shows the failure; the bar is never removed by a failed press", async () => {
   for (const reply of [{ status: 500, json: { ok: false, detail: "publish failed" } }, { status: 401, text: "unauthorized" }] as const) {
     const app = boot();
@@ -236,7 +236,7 @@ test("a refused or failed answer (a 5xx, 401, a network error) leaves the bar an
   assert.ok(within(bar("c1")!).queryByRole("alert") ?? screen.queryByRole("alert"), "the failure is told");
 });
 
-// @spec DASH-TOOL-005, DASH-TOOL-026
+// @spec DASH-SET-TOOL-005, DASH-SET-TOOL-026
 test("a tool.result that arrives before its bar's countdown ends removes it, and its timer is cancelled: nothing is left to fire later", () => {
   const app = boot();
   skewed(app, 0);
@@ -248,7 +248,7 @@ test("a tool.result that arrives before its bar's countdown ends removes it, and
   assert.equal(bar("c1"), null);
 });
 
-// @spec DASH-TOOL-003, DASH-TOOL-005
+// @spec DASH-SET-TOOL-003, DASH-SET-TOOL-005
 test("a confirm replayed on connect whose tool.result is replayed after it makes no bar", () => {
   const app = boot();
   skewed(app, 0);
@@ -263,7 +263,7 @@ test("a confirm replayed on connect whose tool.result is replayed after it makes
   assert.equal(bar("older"), null);
 });
 
-// @spec DASH-TOOL-003
+// @spec DASH-SET-TOOL-003
 test("the same event delivered twice (a replay of a live one) makes one bar", () => {
   const app = boot();
   skewed(app, 0);
@@ -272,7 +272,7 @@ test("the same event delivered twice (a replay of a live one) makes one bar", ()
   assert.equal(bars().length, 1);
 });
 
-// @spec DASH-TOOL-005, DASH-FEED-011
+// @spec DASH-SET-TOOL-005, DASH-SET-FEED-011
 test("a call whose arguments are hidden on this connection says so and cannot be allowed; Deny still answers", () => {
   const app = boot();
   skewed(app, 0);
@@ -283,7 +283,7 @@ test("a call whose arguments are hidden on this connection says so and cannot be
   assert.equal((within(b).getByRole("button", { name: "Deny" }) as HTMLButtonElement).disabled, false);
 });
 
-// @spec DASH-TOOL-005
+// @spec DASH-SET-TOOL-005
 test("a call with no arguments on a connection that was sent them says No arguments, and Allow is on", () => {
   const app = boot();
   skewed(app, 0);
@@ -292,7 +292,7 @@ test("a call with no arguments on a connection that was sent them says No argume
   assert.equal((within(bar("n1")!).getByRole("button", { name: "Allow" }) as HTMLButtonElement).disabled, false);
 });
 
-// @spec DASH-TOOL-003
+// @spec DASH-SET-TOOL-003
 test("an origin the page does not know is shown as an unknown source, never as its own text or a prototype member", () => {
   const app = boot();
   skewed(app, 0);
@@ -305,7 +305,7 @@ test("an origin the page does not know is shown as an unknown source, never as i
   }
 });
 
-// @spec DASH-TOOL-003
+// @spec DASH-SET-TOOL-003
 test("a replayed tool.confirm never makes a bar, even one whose countdown is still open and whose result was not replayed", () => {
   const app = boot();
   skewed(app, 0);
@@ -315,7 +315,7 @@ test("a replayed tool.confirm never makes a bar, even one whose countdown is sti
   assert.equal(bars().length, 0);
 });
 
-// @spec DASH-TOOL-026
+// @spec DASH-SET-TOOL-026
 test("Allow and Deny are disabled while the answer request is in flight, and the bar stays when it ends", async () => {
   const app = boot();
   skewed(app, 0);

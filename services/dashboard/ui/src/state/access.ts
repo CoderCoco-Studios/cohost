@@ -14,7 +14,7 @@ export interface Prompt {
   kind: TokenKind;
   /** What is waiting, in words: "Restart voice". */
   action: string;
-  /** The server rejected the token the page held, so it was cleared (DASH-ACC-006). */
+  /** The server rejected the token the page held, so it was cleared (DASH-SHELL-ACC-006). */
   rejected: boolean;
   resolve: (unlocked: boolean) => void;
 }
@@ -22,11 +22,11 @@ export interface Prompt {
 export interface AccessState {
   control: TokenState;
   prompt: Prompt | null;
-  /** The Access panel, opened by the header's Access button (DASH-ACC-001). */
+  /** The Access panel, opened by the header's Access button (DASH-SHELL-ACC-001). */
   panelOpen: boolean;
-  /** Storage threw, so a token lives in memory for the page's life only (DASH-ACC-007). */
+  /** Storage threw, so a token lives in memory for the page's life only (DASH-SHELL-ACC-007). */
   memoryOnly: boolean;
-  /** This browser carries a session cookie from the unlock link, as `GET /services/control` last said (DASH-ACC-001, DASH-ACC-008). */
+  /** This browser carries a session cookie from the unlock link, as `GET /services/control` last said (DASH-SHELL-ACC-001, DASH-SHELL-ACC-008). */
   unlocked: boolean;
 }
 
@@ -43,7 +43,7 @@ const none = (): TokenState => ({ present: false, scope: null });
 
 export interface Access {
   state: Store<AccessState>;
-  /** The token to send as `Authorization: Bearer`, or undefined. Never put it anywhere else (DASH-ACC-012). */
+  /** The token to send as `Authorization: Bearer`, or undefined. Never put it anywhere else (DASH-SHELL-ACC-012). */
   getToken(kind: TokenKind): string | undefined;
   /** Stores a token that has been checked: in this tab's session storage or this browser's local storage; memory when storage throws. */
   setToken(kind: TokenKind, value: string, scope: Scope): void;
@@ -63,10 +63,10 @@ export interface Access {
 }
 
 /**
- * Token storage and the single "this request needs a token" mechanism (DASH-UI-006, DASH-ACC-002, DASH-ACC-007). The
+ * Token storage and the single "this request needs a token" mechanism (DASH-SHELL-UI-006, DASH-SHELL-ACC-002, DASH-SHELL-ACC-007). The
  * Access dialog and panel are views over this store; the `api` module is its only caller of `getToken` and `ask`.
  */
-// @spec DASH-UI-006, DASH-ACC-002, DASH-ACC-007, DASH-ACC-012
+// @spec DASH-SHELL-UI-006, DASH-SHELL-ACC-002, DASH-SHELL-ACC-007, DASH-SHELL-ACC-012
 export function createAccess(deps: AccessDeps = {}): Access {
   const memory: Partial<Record<TokenKind, string>> = {};
   const area = (s: Scope): Storage | undefined => (s === "tab" ? deps.session : deps.local);

@@ -5,7 +5,7 @@ import { rowText } from "../feedRows";
 import { LabSection, LabSettings, Wiring } from "./common";
 import { InjectForm } from "./InjectForm";
 
-/** The stages a line's `timing` stamps measure, each from one stamp to another (DASH-LAB-083). */
+/** The stages a line's `timing` stamps measure, each from one stamp to another (DASH-BODY-LAB-083). */
 const STAGES: [name: string, from: string, to: string][] = [
   ["recall and lookups", "focusedAt", "llmStartedAt"], ["model", "llmStartedAt", "llmEndedAt"], ["critic", "llmEndedAt", "criticEndedAt"], ["tools", "toolStartedAt", "toolEndedAt"],
 ];
@@ -36,7 +36,7 @@ function Line({ say, text }: { say: FeedEvent; text: string }) {
   );
 }
 
-// @spec DASH-LAB-080, DASH-LAB-081, DASH-LAB-082, DASH-LAB-083
+// @spec DASH-BODY-LAB-080, DASH-BODY-LAB-081, DASH-BODY-LAB-082, DASH-BODY-LAB-083
 export function ThinkingLab() {
   const events = useFeed((f) => f.events);
   const lines = useFeed((f) => f.lines);

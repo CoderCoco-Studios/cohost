@@ -29,7 +29,7 @@ function open(initial: RecoveryState = STATE, reload: () => void = () => {}, o: 
 const row = (path: string): HTMLElement => screen.getByRole("heading", { level: 2, name: path }).closest("li")!;
 const text = (): string => document.body.textContent ?? "";
 
-// @spec DASH-RCV-013
+// @spec DASH-HOST-RCV-013
 test("recoveryState is the recovery state in recovery mode and null in normal mode or on a failure", async () => {
   const app = makeApp();
   app.fetch.on("GET /recovery", { json: STATE });
@@ -40,7 +40,7 @@ test("recoveryState is the recovery state in recovery mode and null in normal mo
   assert.equal(await recoveryState(app.rt.api), null);
 });
 
-// @spec DASH-RCV-013
+// @spec DASH-HOST-RCV-013
 test("invalid settings: the cause sentence, Reset all, and one row per failing key with its section, message and only the actions it allows", () => {
   open();
   assert.ok(screen.getByRole("heading", { level: 1, name: "Config recovery" }));
@@ -65,7 +65,7 @@ test("invalid settings: the cause sentence, Reset all, and one row per failing k
   assert.equal(screen.queryByRole("region", { name: "Master key" }), null);
 });
 
-// @spec DASH-RCV-005, DASH-RCV-006, DASH-RCV-013
+// @spec DASH-HOST-RCV-005, DASH-HOST-RCV-006, DASH-HOST-RCV-013
 test("Set sends what was typed with the etag, Reset sends the path, and the list becomes the response's", async () => {
   const b = open();
   b.app.fetch.on("POST /recovery/set", { json: { ok: true, etag: "8", problems: PROBLEMS.slice(1), valid: false } });
@@ -79,7 +79,7 @@ test("Set sends what was typed with the etag, Reset sends the path, and the list
   assert.deepEqual(JSON.parse(b.app.fetch.callsTo("POST /recovery/reset")[0]!.body!), { etag: "8", path: "llm.retired_key" });
 });
 
-// @spec DASH-RCV-013
+// @spec DASH-HOST-RCV-013
 test("a refused write shows its issues as an alert in the row and changes nothing else", async () => {
   const b = open();
   b.app.fetch.on("POST /recovery/set", { status: 400, json: { ok: false, issues: [{ path: "llm.temperature", message: "Too big" }] } });
@@ -89,7 +89,7 @@ test("a refused write shows its issues as an alert in the row and changes nothin
   assert.equal(screen.getAllByRole("listitem").length, PROBLEMS.length);
 });
 
-// @spec DASH-RCV-013
+// @spec DASH-HOST-RCV-013
 test("a stale etag re-reads the list and says the settings changed", async () => {
   const b = open();
   b.app.fetch.on("POST /recovery/set", { status: 409, json: { ok: false, etag: "12" } });
@@ -102,7 +102,7 @@ test("a stale etag re-reads the list and says the settings changed", async () =>
   assert.equal((JSON.parse(b.app.fetch.callsTo("POST /recovery/set")[1]!.body!) as { etag: string }).etag, "12", "the next write carries the fresh etag");
 });
 
-// @spec DASH-RCV-013, DASH-RCV-015
+// @spec DASH-HOST-RCV-013, DASH-HOST-RCV-015
 test("when a write says valid the screen says the dashboard is starting, polls GET /recovery and reloads once it is inactive", async () => {
   let reloads = 0;
   const b = open(STATE, () => { reloads++; });
@@ -117,7 +117,7 @@ test("when a write says valid the screen says the dashboard is starting, polls G
   await waitFor(() => assert.equal(reloads, 1));
 });
 
-// @spec DASH-RCV-013
+// @spec DASH-HOST-RCV-013
 test("Check again replaces the list from GET /recovery, and a 401 asks for the control token", async () => {
   const b = open();
   b.app.fetch.on("GET /recovery", { json: { ...STATE, etag: "8", problems: PROBLEMS.slice(0, 1) } });
@@ -128,7 +128,7 @@ test("Check again replaces the list from GET /recovery, and a 401 asks for the c
   await screen.findByRole("dialog", { name: "Access" });
 });
 
-// @spec DASH-RCV-013, DASH-RCV-015
+// @spec DASH-HOST-RCV-013, DASH-HOST-RCV-015
 test("when the valid answer names another port the page waits for the dashboard there and goes to it, naming it after ten misses", async () => {
   const went: string[] = [];
   let up = false;
@@ -146,7 +146,7 @@ test("when the valid answer names another port the page waits for the dashboard 
   assert.ok(screen.getByRole("link", { name: "http://localhost:3100/" }), "the link stays");
 });
 
-// @spec DASH-RCV-015
+// @spec DASH-HOST-RCV-015
 test("a valid answer that does not say moved reloads in place, even when the page's port is not the dashboard's (a tunnel or a proxy)", async () => {
   let reloads = 0;
   const app = makeApp();
@@ -160,7 +160,7 @@ test("a valid answer that does not say moved reloads in place, even when the pag
   assert.equal(screen.queryByRole("link"), null);
 });
 
-// @spec DASH-RCV-015
+// @spec DASH-HOST-RCV-015
 test("on its own port the page names the address it waits for after ten unanswered polls", async () => {
   const b = open(STATE);
   b.app.fetch.on("POST /recovery/reset-all", { json: { ok: true, etag: "9", problems: [], valid: true } });
@@ -169,7 +169,7 @@ test("on its own port the page names the address it waits for after ten unanswer
   await screen.findByText(/Still waiting for the dashboard at http:\/\/localhost:3000\//);
 });
 
-// @spec DASH-RCV-013, DASH-RCV-024, DASH-RCV-025
+// @spec DASH-HOST-RCV-013, DASH-HOST-RCV-024, DASH-HOST-RCV-025
 test("a damaged store: the backups with Restore each and an Import taking an export file and its passphrase; no failing-key rows", async () => {
   const b = open(DAMAGED);
   assert.match(text(), /because the settings store is damaged/);
@@ -184,7 +184,7 @@ test("a damaged store: the backups with Restore each and an Import taking an exp
   assert.deepEqual(JSON.parse(b.app.fetch.callsTo("POST /recovery/restore")[0]!.body!), { backup: "cohost-20261126T080000Z.db" });
 });
 
-// @spec DASH-RCV-013, DASH-RCV-025
+// @spec DASH-HOST-RCV-013, DASH-HOST-RCV-025
 test("Import sends the chosen file's text with the passphrase, asks for a file first, and shows a refusal's issues", async () => {
   const b = open(DAMAGED);
   await userEvent.click(screen.getByRole("button", { name: "Import" }));
@@ -199,7 +199,7 @@ test("Import sends the chosen file's text with the passphrase, asks for a file f
   assert.deepEqual(JSON.parse(b.app.fetch.callsTo("POST /recovery/import")[0]!.body!), { text: "cohost_export: 1\nsettings: {}\n", passphrase: "a long passphrase" });
 });
 
-// @spec DASH-RCV-013, DASH-RCV-026, DASH-RCV-027
+// @spec DASH-HOST-RCV-013, DASH-HOST-RCV-026, DASH-HOST-RCV-027
 test("a missing key: Save key sends the recovery key; Discard stays disabled until delete credentials is typed, then sends it", async () => {
   const b = open(MISSING);
   assert.match(text(), /because the settings store's master key is missing or wrong/);
@@ -220,7 +220,7 @@ test("a missing key: Save key sends the recovery key; Discard stays disabled unt
   assert.deepEqual(JSON.parse(b.app.fetch.callsTo("POST /recovery/discard-credentials")[0]!.body!), { confirm: "delete credentials" });
 });
 
-// @spec DASH-RCV-013
+// @spec DASH-HOST-RCV-013
 test("a newer store says to update cohost and offers no fix but Check again and Stop", () => {
   open(NEWER);
   assert.match(text(), /because the settings store was made by a newer build of cohost/);
@@ -231,7 +231,7 @@ test("a newer store says to update cohost and offers no fix but Check again and 
   assert.deepEqual(screen.getAllByRole("button").map((x) => x.textContent), ["Check again", "Stop the stack"]);
 });
 
-// @spec DASH-RCV-028, DASH-RCV-013
+// @spec DASH-HOST-RCV-028, DASH-HOST-RCV-013
 test("while the token cannot be checked (gated false) the screen shows the host commands instead of the controls", () => {
   open({ ...DAMAGED, gated: false, etag: undefined });
   const host = screen.getByText("Fix this on the host").closest("[role=status]")!;
@@ -244,7 +244,7 @@ test("while the token cannot be checked (gated false) the screen shows the host 
   assert.equal(screen.queryByRole("button", { name: "Reset all failing keys" }), null);
 });
 
-// @spec DASH-RCV-021
+// @spec DASH-HOST-RCV-021
 test("Stop the stack is always offered, with no control-info read first, and reports its result", async () => {
   const app = makeApp();
   renderApp(<RecoveryScreen initial={STATE} reload={() => {}} navigate={() => {}} probe={async () => {}} here={HERE} pollMs={5} />, app);

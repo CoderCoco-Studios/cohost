@@ -1,4 +1,4 @@
-// The model list of the `avatar-model` widget (DASH-AVS-002 to DASH-AVS-004): the radio rows after None, Delete, and the upload
+// The model list of the `avatar-model` widget (DASH-AV-AVS-002 to DASH-AV-AVS-004): the radio rows after None, Delete, and the upload
 // with its limit, progress, refusal and Replace question. Choosing a row is an edit of `renderer.model`; uploading and
 // deleting are gated writes that need the control token and change no setting.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -12,7 +12,7 @@ const MIB = 1024 * 1024;
 /** A size in mebibytes to one decimal, for the limit and the rows: `2.5 MiB`, `50.0 MiB`. */
 export const mib = (bytes: number): string => `${(bytes / MIB).toFixed(1)} MiB`;
 
-/** A stored model as `GET /avatar/models` lists it (DASH-MDL-011). */
+/** A stored model as `GET /avatar/models` lists it (DASH-AV-MDL-011). */
 export interface StoredModel {
   name: string; bytes: number; active: boolean; vrm: "0" | "1" | null; title: string | null; authors: string[];
   license: { name: string | null; url: string | null } | null; usage: { label: string; value: string }[]; expressions: string[]; error?: string;
@@ -50,7 +50,7 @@ function useModels(): [ListState, () => Promise<void>] {
 
 interface Replacing { file: File; name: string }
 
-// @spec DASH-AVS-002, DASH-AVS-003, DASH-AVS-004
+// @spec DASH-AV-AVS-002, DASH-AV-AVS-003, DASH-AV-AVS-004
 /**
  * The model list with its upload, for the `renderer.model` key. `value` is the choice in the form (an edit or the saved value);
  * `applied` is the model the renderer applies, which cannot be deleted.

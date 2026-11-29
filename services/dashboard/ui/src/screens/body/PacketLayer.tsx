@@ -1,7 +1,7 @@
 // The drawing layer of the event flow (design: The Body page, Event flow): it animates what `flowRoute` returned, held in the
 // packet queue, and routes nothing itself. A packet travels its route and, on arrival, flashes its target; a pulse in place
 // flashes its part at once. Under reduced motion nothing travels or flashes: the model's static highlight and mark are drawn
-// instead (DASH-FLOW-018).
+// instead (DASH-BODY-FLOW-018).
 import { useEffect, useRef } from "react";
 import { useRuntime } from "../../app/providers";
 import { useStore } from "../../state/store";
@@ -27,7 +27,7 @@ function flash(svg: SVGElement | null, id: string): void {
 const routeOf = (f: Flow): Point[] => (f.kind === "route" ? routePoints(f.path) : []);
 const at = (p: Point) => `translate(${p[0].toFixed(1)} ${p[1].toFixed(1)})`;
 
-// @spec DASH-FLOW-009, DASH-FLOW-011, DASH-FLOW-013, DASH-FLOW-014, DASH-FLOW-015, DASH-FLOW-016, DASH-FLOW-018
+// @spec DASH-BODY-FLOW-009, DASH-BODY-FLOW-011, DASH-BODY-FLOW-013, DASH-BODY-FLOW-014, DASH-BODY-FLOW-015, DASH-BODY-FLOW-016, DASH-BODY-FLOW-018
 export function PacketLayer({ model }: { model: BodyModel }) {
   const { feed } = useRuntime();
   const version = useStore(model.state, (s) => s.packets);
@@ -40,7 +40,7 @@ export function PacketLayer({ model }: { model: BodyModel }) {
   // This layer draws the packets: while it is mounted the model queues them, and it starts with none in flight.
   useEffect(() => model.attach(), [model]);
 
-  // A pulse in place flashes its part at once, a live event only (DASH-FLOW-007, DASH-FLOW-017).
+  // A pulse in place flashes its part at once, a live event only (DASH-BODY-FLOW-007, DASH-BODY-FLOW-017).
   useEffect(() => feed.onEvent((ev, replay) => {
     if (replay) return;
     const f = flowRoute(ev);
@@ -48,7 +48,7 @@ export function PacketLayer({ model }: { model: BodyModel }) {
   }), [feed]);
 
   // The animation runs only while a packet is flying, and one loop at most: an event that arrives while it runs does not
-  // restart it, so the time between frames is never lost (DASH-FLOW-013).
+  // restart it, so the time between frames is never lost (DASH-BODY-FLOW-013).
   const raf = useRef(0);
   const last = useRef(0);
   useEffect(() => {
@@ -71,7 +71,7 @@ export function PacketLayer({ model }: { model: BodyModel }) {
   }, [model, version]);
   useEffect(() => () => { cancelAnimationFrame(raf.current); raf.current = 0; }, []);
 
-  // The routes highlighted while the operator hovers or focuses a row or a packet: every event of the line, or the one event (DASH-FLOW-011).
+  // The routes highlighted while the operator hovers or focuses a row or a packet: every event of the line, or the one event (DASH-BODY-FLOW-011).
   const hovered: Flow[] = hover
     ? (hover.line ? (lines[hover.line] ?? []) : hover.event ? [hover.event] : []).map((e) => flowRoute(e)).filter((f): f is Flow => f?.kind === "route")
     : [];

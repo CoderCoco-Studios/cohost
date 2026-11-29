@@ -11,11 +11,11 @@ export type InjectStatus = { tone: "idle" } | { tone: "info" | "ok" | "bad"; tex
 const IDLE: InjectStatus = { tone: "idle" };
 
 /**
- * The test-input status line (DASH-UI-010): `track(id, kind)` follows a service-level injection until the `inject.result`
+ * The test-input status line (DASH-BODY-UI-010): `track(id, kind)` follows a service-level injection until the `inject.result`
  * with that id arrives (one that arrived before the HTTP response is taken from a cache of the last 50) or 10 s pass with
  * none. Only the latest injection is followed; the timer is cleared on a result, on the next send and on unmount.
  */
-// @spec DASH-UI-010
+// @spec DASH-BODY-UI-010
 export function useInjectStatus(timers: Timers) {
   const { feed } = useRuntime();
   const [status, setStatus] = useState<InjectStatus>(IDLE);

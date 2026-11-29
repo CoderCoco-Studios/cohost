@@ -1,6 +1,6 @@
 /**
  * The renderer relay: `/avatar/ws` on both listeners, one frame reader shared by every socket, the per-socket sender with
- * its slots, the state and driver the owner sees, and `GET /avatar/renderer`'s snapshot (DASH-AVR-001 to DASH-AVR-034).
+ * its slots, the state and driver the owner sees, and `GET /avatar/renderer`'s snapshot (DASH-AV-AVR-001 to DASH-AV-AVR-034).
  * Every timed step runs on the injected clock; nothing here reads the wall clock or a timer of its own.
  */
 import type { Duplex } from "node:stream";
@@ -32,16 +32,16 @@ export const systemClock: Clock = {
 
 export type Listener = "full" | "lan";
 type Slot = "view" | "status" | "frame";
-/** The order a waiting set of slots goes out in: the view and status before a frame (DASH-AVR-013). */
+/** The order a waiting set of slots goes out in: the view and status before a frame (DASH-AV-AVR-013). */
 const ORDER: readonly Slot[] = ["view", "status", "frame"];
 
 export const MAX_PAGES = 4;
 export const MAX_PREVIEWS = 2;
-/** Renderer pages one remote (non-loopback) address may hold across both listeners (DASH-AVR-032). */
+/** Renderer pages one remote (non-loopback) address may hold across both listeners (DASH-AV-AVR-032). */
 export const MAX_PAGES_PER_ADDRESS = 2;
-/** A socket that sends more messages than this in one second is closed (DASH-AVR-033). */
+/** A socket that sends more messages than this in one second is closed (DASH-AV-AVR-033). */
 export const MESSAGES_PER_SECOND = 20;
-/** The largest message a socket may send, enforced by the WebSocket server on every socket (DASH-AVR-030). */
+/** The largest message a socket may send, enforced by the WebSocket server on every socket (DASH-AV-AVR-030). */
 export const MAX_MESSAGE_BYTES = 4096;
 const PING_MS = 10_000;
 const SILENT_MS = 20_000;
@@ -63,15 +63,15 @@ interface Sock {
   loopback: boolean;
   since: number;
   lastPong: number;
-  /** The last `model` report of a loopback socket: `{state, detail}` (DASH-AVR-016, DASH-AVR-017). */
+  /** The last `model` report of a loopback socket: `{state, detail}` (DASH-AV-AVR-016, DASH-AV-AVR-017). */
   model: { state: string; detail: string } | null;
   busy: boolean;
   sendTimer: unknown;
   pingTimer: unknown;
   slots: Partial<Record<Slot, string>>;
-  /** Finish times of this socket's `frame` sends (sentFps, DASH-AVR-019). */
+  /** Finish times of this socket's `frame` sends (sentFps, DASH-AV-AVR-019). */
   sent: number[];
-  /** Arrival times of this socket's messages (the rate limit, DASH-AVR-033). */
+  /** Arrival times of this socket's messages (the rate limit, DASH-AV-AVR-033). */
   inbound: number[];
 }
 
@@ -95,20 +95,20 @@ export interface RelayDeps {
 }
 
 export interface AvatarRelay {
-  /** Completes a `/avatar/ws` upgrade the listener's guards have passed, or answers it 503 when a cap is reached (DASH-AVR-003). */
+  /** Completes a `/avatar/ws` upgrade the listener's guards have passed, or answers it 503 when a cap is reached (DASH-AV-AVR-003). */
   upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer, listener: Listener): void;
-  /** The feed saw an `avatar.state` naming `driver`: its receive time is this clock's now (DASH-AVR-008, DASH-AVR-020). */
+  /** The feed saw an `avatar.state` naming `driver`: its receive time is this clock's now (DASH-AV-AVR-008, DASH-AV-AVR-020). */
   observeState(driver: string): void;
   renderer(): RendererStatus;
   stop(): void;
 }
 
-/** The `model` report's keys, exactly (DASH-AVR-016). */
+/** The `model` report's keys, exactly (DASH-AV-AVR-016). */
 const REPORT_KEYS = ["detail", "state", "type", "version"];
 const STATES: ReadonlySet<unknown> = new Set(["loading", "ready", "failed"]);
 
 /** The `model` report of a loopback socket, or undefined for any other shape. `detail` is cut at 200 UTF-16 code units. */
-// @spec DASH-AVR-016, DASH-AVR-017
+// @spec DASH-AV-AVR-016, DASH-AV-AVR-017
 export function parseReport(raw: unknown): { state: string; detail: string } | undefined {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
   const o = raw as Record<string, unknown>;
@@ -124,32 +124,32 @@ const RETRY_503 = "HTTP/1.1 503 Service Unavailable\r\nretry-after: 5\r\nconnect
  * Answers a refused upgrade with `response` and frees the raw socket once it is written. An error on the socket (a reset
  * while the response is written) is absorbed and destroys it, so no refusal can raise an uncaught exception.
  */
-// @spec DASH-AVR-002, DASH-AVR-003
+// @spec DASH-AV-AVR-002, DASH-AV-AVR-003
 export function refuseUpgrade(socket: Duplex, response: string): void {
   socket.on("error", () => socket.destroy());
   socket.once("finish", () => socket.destroy());
   socket.end(response);
 }
 
-/** A peer address as the caps compare it: lower-cased, with an IPv4-mapped `::ffff:` prefix removed (DASH-AVR-032). */
+/** A peer address as the caps compare it: lower-cased, with an IPv4-mapped `::ffff:` prefix removed (DASH-AV-AVR-032). */
 export function addressKey(addr: string | undefined): string | undefined {
   return addr === undefined ? undefined : addr.toLowerCase().replace(/^::ffff:/, "");
 }
 
-/** Drops the timestamps older than the rate window, so a list never grows past the window (DASH-AVR-019). */
+/** Drops the timestamps older than the rate window, so a list never grows past the window (DASH-AV-AVR-019). */
 function prune(times: number[], t: number): void {
   let i = 0;
   while (i < times.length && t - times[i]! >= RATE_WINDOW_MS) i++;
   if (i > 0) times.splice(0, i);
 }
 
-/** The count of the timestamps in the rate window per second, rounded (DASH-AVR-019). */
+/** The count of the timestamps in the rate window per second, rounded (DASH-AV-AVR-019). */
 function rateOf(times: number[], t: number): number {
   prune(times, t);
   return Math.round(times.length / (RATE_WINDOW_MS / 1000));
 }
 
-/** The view a socket receives: `model.name` only for a preview (DASH-AVR-006). */
+/** The view a socket receives: `model.name` only for a preview (DASH-AV-AVR-006). */
 const viewMessage = (preview: boolean, a: Applied): string => JSON.stringify({
   type: "view",
   model: a.model === null ? null : preview ? { version: a.model.version, name: a.model.name } : { version: a.model.version },
@@ -158,13 +158,13 @@ const viewMessage = (preview: boolean, a: Applied): string => JSON.stringify({
 
 const statusMessage = (s: Status): string => JSON.stringify({ type: "status", state: s.state, driver: s.driver });
 
-/** The renderer relay (DASH-AVR-001 to DASH-AVR-034). */
-// @spec DASH-AVR-001, DASH-AVR-011, DASH-AVR-013, DASH-AVR-021
+/** The renderer relay (DASH-AV-AVR-001 to DASH-AV-AVR-034). */
+// @spec DASH-AV-AVR-001, DASH-AV-AVR-011, DASH-AV-AVR-013, DASH-AV-AVR-021
 export function createAvatarRelay(d: RelayDeps): AvatarRelay {
   const { clock } = d;
   const now = (): number => clock.now();
   const socks = new Set<Sock>();
-  // `maxPayload` applies to every socket, whatever its address (DASH-AVR-030).
+  // `maxPayload` applies to every socket, whatever its address (DASH-AV-AVR-030).
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   let stopped = false;
   let stopReaderFn: (() => void) | undefined;
@@ -175,17 +175,17 @@ export function createAvatarRelay(d: RelayDeps): AvatarRelay {
   let avatarState: { driver: string; at: number } | undefined;
   let lastStatus: Status = { state: "waiting", driver: null };
   let lastWarnAt = -Infinity;
-  /** Timers that terminate an over-rate socket whose close handshake stalls (DASH-AVR-033). */
+  /** Timers that terminate an over-rate socket whose close handshake stalls (DASH-AV-AVR-033). */
   const closing = new Set<unknown>();
 
-  // @spec DASH-AVR-021
+  // @spec DASH-AV-AVR-021
   const unsubscribe = d.applied.onChange((snap) => {
     for (const s of socks) offer(s, "view", viewMessage(s.preview, snap));
   });
-  // @spec DASH-AVR-009
+  // @spec DASH-AV-AVR-009
   const tick = clock.setInterval(evaluate, TICK_MS);
 
-  /** The state of DASH-AVR-008 at this instant. */
+  /** The state of DASH-AV-AVR-008 at this instant. */
   function status(): Status {
     const t = now();
     const recent = avatarState !== undefined && t - avatarState.at <= OFF_MS;
@@ -195,7 +195,7 @@ export function createAvatarRelay(d: RelayDeps): AvatarRelay {
     return { state: "waiting", driver };
   }
 
-  // @spec DASH-AVR-009
+  // @spec DASH-AV-AVR-009
   function evaluate(): void {
     const s = status();
     if (s.state === lastStatus.state && s.driver === lastStatus.driver) return;
@@ -204,7 +204,7 @@ export function createAvatarRelay(d: RelayDeps): AvatarRelay {
     for (const x of socks) offer(x, "status", msg);
   }
 
-  // @spec DASH-AVR-013
+  // @spec DASH-AV-AVR-013
   function offer(s: Sock, slot: Slot, msg: string): void {
     if (stopped || !socks.has(s)) return;
     s.slots[slot] = msg; // newest wins: the slot holds one message
@@ -238,7 +238,7 @@ export function createAvatarRelay(d: RelayDeps): AvatarRelay {
     });
   }
 
-  /** Forgets a socket and its timers; the reader stops with the last one (DASH-AVR-011). */
+  /** Forgets a socket and its timers; the reader stops with the last one (DASH-AV-AVR-011). */
   function cleanup(s: Sock): void {
     if (!socks.delete(s)) return;
     if (s.pingTimer !== undefined) clock.clearInterval(s.pingTimer);
@@ -255,7 +255,7 @@ export function createAvatarRelay(d: RelayDeps): AvatarRelay {
     s.ws.terminate();
   }
 
-  // @spec DASH-AVR-011, DASH-AVR-020
+  // @spec DASH-AV-AVR-011, DASH-AV-AVR-020
   function startReader(): void {
     if (stopReaderFn !== undefined || stopped) return;
     stopReaderFn = d.bus.tailAvatarFrames(onFrame);
@@ -267,7 +267,7 @@ export function createAvatarRelay(d: RelayDeps): AvatarRelay {
     f?.();
   }
 
-  // @spec DASH-AVR-012, DASH-AVR-034
+  // @spec DASH-AV-AVR-012, DASH-AV-AVR-034
   function onFrame(frame: AvatarFrame): void {
     const parsed = AvatarFrameSchema.safeParse(frame);
     if (!parsed.success) { warnFrame(parsed.error.issues[0]?.message ?? "invalid"); return; }
@@ -294,7 +294,7 @@ export function createAvatarRelay(d: RelayDeps): AvatarRelay {
     d.log.warn({ reason }, "dropped an avatar frame that fails AvatarFrameSchema");
   }
 
-  // @spec DASH-AVR-033
+  // @spec DASH-AV-AVR-033
   function onMessage(s: Sock, data: RawData, isBinary: boolean): void {
     const t = now();
     while (s.inbound.length > 0 && t - s.inbound[0]! >= 1000) s.inbound.shift();
@@ -306,7 +306,7 @@ export function createAvatarRelay(d: RelayDeps): AvatarRelay {
       closing.add(h);
       return;
     }
-    // Only a loopback socket speaks, and only with a model report (DASH-AVR-015, DASH-AVR-016).
+    // Only a loopback socket speaks, and only with a model report (DASH-AV-AVR-015, DASH-AV-AVR-016).
     if (isBinary || !s.loopback) return;
     let raw: unknown;
     try { raw = JSON.parse(String(data)); } catch { return; }
@@ -314,13 +314,13 @@ export function createAvatarRelay(d: RelayDeps): AvatarRelay {
     if (report !== undefined) s.model = report;
   }
 
-  // @spec DASH-AVR-004
+  // @spec DASH-AV-AVR-004
   function ping(s: Sock): void {
     if (now() - s.lastPong >= SILENT_MS) { drop(s); return; }
     if (s.ws.readyState === WebSocket.OPEN) s.ws.ping();
   }
 
-  // @spec DASH-AVR-003, DASH-AVR-032
+  // @spec DASH-AV-AVR-003, DASH-AV-AVR-032
   function refused(preview: boolean, listener: Listener, loopback: boolean, address: string | undefined): boolean {
     const all = [...socks];
     if (preview) return all.filter((s) => s.preview).length >= MAX_PREVIEWS;
@@ -330,7 +330,7 @@ export function createAvatarRelay(d: RelayDeps): AvatarRelay {
   }
 
   return {
-    // @spec DASH-AVR-001, DASH-AVR-002, DASH-AVR-003
+    // @spec DASH-AV-AVR-001, DASH-AV-AVR-002, DASH-AV-AVR-003
     upgrade(req, socket, head, listener) {
       let preview = false;
       try { preview = listener === "full" && new URL(req.url ?? "/", "http://x").searchParams.get("preview") === "1"; } catch { /* no query */ }
@@ -345,7 +345,7 @@ export function createAvatarRelay(d: RelayDeps): AvatarRelay {
       avatarState = { driver, at: now() };
     },
 
-    // @spec DASH-AVR-018, DASH-AVR-019
+    // @spec DASH-AV-AVR-018, DASH-AV-AVR-019
     renderer(): RendererStatus {
       const t = now();
       const st = status();
@@ -363,7 +363,7 @@ export function createAvatarRelay(d: RelayDeps): AvatarRelay {
       };
     },
 
-    // @spec DASH-HTTP-010, DASH-HTTP-016
+    // @spec DASH-SRV-HTTP-010, DASH-SRV-HTTP-016
     stop() {
       if (stopped) return;
       stopped = true;
@@ -377,7 +377,7 @@ export function createAvatarRelay(d: RelayDeps): AvatarRelay {
     },
   };
 
-  /** Completes an admitted upgrade: its socket joins the relay, the reader runs, and it gets the connect pair (DASH-AVR-005). */
+  /** Completes an admitted upgrade: its socket joins the relay, the reader runs, and it gets the connect pair (DASH-AV-AVR-005). */
   function accept(ws: WebSocket, o: { listener: Listener; preview: boolean; address: string | undefined; loopback: boolean }): void {
     const t = now();
     const s: Sock = {

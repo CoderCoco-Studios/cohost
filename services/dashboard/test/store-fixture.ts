@@ -60,7 +60,7 @@ export function rawSection(dataDir: string, path: string, doc: unknown): void {
 /** The stored document of section `path`, `{}` when none is stored. */
 export const storedSection = (store: Store, path: string): Record<string, unknown> => (store.sections()[path] ?? {}) as Record<string, unknown>;
 
-/** Why config recovery mode runs (dashboard DASH-RCV-001, settings-store STORE-RCV-001). */
+/** Why config recovery mode runs (dashboard DASH-HOST-RCV-001, settings-store STORE-RCV-001). */
 export type BrokenCause = "damaged-store" | "newer-store" | "missing-key" | "invalid-settings";
 
 /**

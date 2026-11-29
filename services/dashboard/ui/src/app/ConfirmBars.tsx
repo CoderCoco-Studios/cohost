@@ -6,10 +6,10 @@ import { useRuntime } from "./providers";
 
 /**
  * The tool confirmation bars: one per pending `tool.confirm`, in arrival order, between the header and the screen so they
- * show on every screen (DASH-TOOL-003). The tool name, argument keys and values and origin come from the model or a tool
+ * show on every screen (DASH-SET-TOOL-003). The tool name, argument keys and values and origin come from the model or a tool
  * server: they are shown as text and nothing is built from them.
  */
-// @spec DASH-TOOL-003, DASH-TOOL-004, DASH-TOOL-005, DASH-TOOL-026
+// @spec DASH-SET-TOOL-003, DASH-SET-TOOL-004, DASH-SET-TOOL-005, DASH-SET-TOOL-026
 export function ConfirmBars() {
   const confirms = useFeed((f) => f.confirms);
   useFeed((f) => f.tick); // re-renders each countdown tick
@@ -26,7 +26,7 @@ export function ConfirmBars() {
 type Phase = "idle" | "sending" | "answered";
 
 /** One pending call: what it is, who asked, the seconds left, Allow and Deny. The bar stays until the call's `tool.result` removes it. */
-// @spec DASH-TOOL-003, DASH-TOOL-005, DASH-TOOL-026
+// @spec DASH-SET-TOOL-003, DASH-SET-TOOL-005, DASH-SET-TOOL-026
 function ConfirmBar({ call, seconds }: { call: PendingConfirm; seconds: number }) {
   const api = useApi();
   const heading = useId();

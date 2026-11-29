@@ -52,7 +52,7 @@ test("bearerOk hands only a non-empty Bearer value to the verifier, and answers 
   assert.equal(await bearerOk(`Bearer ${T}`, async () => "bad"), "bad", "no verifier in the store: every bearer is refused");
 });
 
-// @spec DASH-AVR-031
+// @spec DASH-AV-AVR-031
 test("isLoopbackPeer takes a socket's remote address: ::1, 127.0.0.0/8 and their IPv4-mapped forms are loopback; a LAN address, mapped or not, is not", async () => {
   const { isLoopbackPeer } = await import("../src/index.js");
   for (const a of ["127.0.0.1", "127.9.9.9", "::1", "::ffff:127.0.0.1", "::FFFF:127.4.5.6"]) assert.equal(isLoopbackPeer(a), true, a);

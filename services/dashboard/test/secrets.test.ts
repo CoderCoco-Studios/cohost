@@ -78,7 +78,7 @@ async function boot(o: Opts = {}) {
   };
 }
 
-// @spec DASH-SECRET-001, DASH-SECRET-008, DASH-SECRET-010
+// @spec DASH-SET-SECRET-001, DASH-SET-SECRET-008, DASH-SET-SECRET-010
 test("a set stores the value trimmed at its path in the store, encrypted, answers {ok, set: true, restart}, and changes no setting", async () => {
   const t = await boot();
   const r = await t.put(`/secrets/${OPENAI}`, { value: "  sk-abc123\n" }, TOKEN);
@@ -90,13 +90,13 @@ test("a set stores the value trimmed at its path in the store, encrypted, answer
   assert.deepEqual(t.bus.published, []);
 });
 
-// @spec DASH-SECRET-001
+// @spec DASH-SET-SECRET-001
 test("each of the sixteen wildcard-free secret paths can be set and cleared", async () => {
   const t = await boot();
   const wildcardFree = SECRET_PATHS.filter((p) => !p.includes("*"));
   assert.equal(wildcardFree.length, 16); // CFG-SEC-003, wildcard-free paths only
   for (const p of wildcardFree) {
-    // the Bedrock pair is only ever changed together (DASH-SECRET-012)
+    // the Bedrock pair is only ever changed together (DASH-SET-SECRET-012)
     if (p === BR_ID || p === BR_SECRET) continue;
     assert.equal((await t.put(`/secrets/${p}`, { value: `v-${p}` }, TOKEN)).status, 200, p);
     assert.equal(t.values()[p], `v-${p}`);
@@ -108,7 +108,7 @@ test("each of the sixteen wildcard-free secret paths can be set and cleared", as
   assert.deepEqual(t.values(), { [BR_ID]: "id", [BR_SECRET]: "sec" });
 });
 
-// @spec DASH-SECRET-001
+// @spec DASH-SET-SECRET-001
 test("the engine secrets (ears openai/nemotron/kyutai keys, voice openai key, pocket hf_token) are secret paths of GET /config/schema and PUT /secrets/:path stores each trimmed", async () => {
   const engine = ["ears.openai.api_key", "ears.nemotron.api_key", "ears.kyutai.api_key", "voice.openai.api_key", "voice.pocket.hf_token"];
   const t = await boot();
@@ -124,7 +124,7 @@ test("the engine secrets (ears openai/nemotron/kyutai keys, voice openai key, po
   assert.ok(t.settingsUnchanged());
 });
 
-// @spec DASH-SECRET-002, DASH-SECRET-007
+// @spec DASH-SET-SECRET-002, DASH-SET-SECRET-007
 test("a clear deletes the credential, keeps every other, and every read reports it not set", async () => {
   const t = await boot({ secrets: { [OPENAI]: "sk-old", "llm.claude.api_key": "sk-claude" } });
   const r = await t.put(`/secrets/${OPENAI}`, { value: null }, TOKEN);
@@ -136,7 +136,7 @@ test("a clear deletes the credential, keeps every other, and every read reports 
   assert.equal(keys["claude.api_key"]!.set, true);
 });
 
-// @spec DASH-SECRET-003
+// @spec DASH-SET-SECRET-003
 test("the write passes the one gate: missing or wrong is 401 {ok: false} with www-authenticate and nothing is written; never a 403", async () => {
   const t = await boot();
   const before = t.snapshot();
@@ -150,7 +150,7 @@ test("the write passes the one gate: missing or wrong is 401 {ok: false} with ww
   assert.equal(t.snapshot(), before);
 });
 
-// @spec DASH-SECRET-003, DASH-SECRET-005, DASH-ACC-004
+// @spec DASH-SET-SECRET-003, DASH-SET-SECRET-005, DASH-SHELL-ACC-004
 test("the token is checked before the path: an unknown path is 401 for a wrong token and 404 for the right one, writing nothing", async () => {
   const t = await boot();
   const before = t.snapshot();
@@ -162,7 +162,7 @@ test("the token is checked before the path: an unknown path is 401 for a wrong t
   assert.equal(t.snapshot(), before);
 });
 
-// @spec CFG-SEC-020, DASH-SECRET-005
+// @spec CFG-SEC-020, DASH-SET-SECRET-005
 test("the derived ears.http.verifier is no secret path: its write is 404 unknown secret, with the right token", async () => {
   const t = await boot();
   const before = t.snapshot();
@@ -172,7 +172,7 @@ test("the derived ears.http.verifier is no secret path: its write is 404 unknown
   assert.equal(t.snapshot(), before);
 });
 
-// @spec DASH-SECRET-003, DASH-SECRET-006
+// @spec DASH-SET-SECRET-003, DASH-SET-SECRET-006
 test("refusal order after the token: 413 body size, then 404 path, then 400 body", async () => {
   const t = await boot();
   const before = t.snapshot();
@@ -185,7 +185,7 @@ test("refusal order after the token: 413 body size, then 404 path, then 400 body
   assert.equal(t.snapshot(), before);
 });
 
-// @spec DASH-SECRET-005
+// @spec DASH-SET-SECRET-005
 test("a path that is not one of the secret paths is 404 unknown secret: traversal, prototype keys, non-secret config paths, bad escapes", async () => {
   const t = await boot();
   const before = t.snapshot();
@@ -203,7 +203,7 @@ test("a path that is not one of the secret paths is 404 unknown secret: traversa
   assert.equal(({} as Record<string, unknown>)["polluted"], undefined);
 });
 
-// @spec DASH-SECRET-006
+// @spec DASH-SET-SECRET-006
 test("a body that is not a JSON object, lacks value, or holds an unusable value is 400 {ok:false, detail}; nothing is written", async () => {
   const t = await boot();
   const before = t.snapshot();
@@ -222,7 +222,7 @@ test("a body that is not a JSON object, lacks value, or holds an unusable value 
   assert.equal(t.snapshot(), before);
 });
 
-// @spec DASH-SECRET-006
+// @spec DASH-SET-SECRET-006
 test("a body over 64 KiB is 413 and writes nothing", async () => {
   const t = await boot();
   const before = t.snapshot();
@@ -231,7 +231,7 @@ test("a body over 64 KiB is 413 and writes nothing", async () => {
   assert.equal(t.snapshot(), before);
 });
 
-// @spec DASH-SECRET-007
+// @spec DASH-SET-SECRET-007
 test("the value appears in no response body, no log line and no error text, on success or failure", async () => {
   const LEAK = "sk-LEAK-0123456789-unique";
   const t = await boot();
@@ -253,7 +253,7 @@ test("the value appears in no response body, no log line and no error text, on s
   assert.deepEqual(t.bus.published, []);
 });
 
-// @spec DASH-SECRET-007
+// @spec DASH-SET-SECRET-007
 test("GET /config/:section reports a stored secret only as set or not set", async () => {
   const t = await boot();
   const before = (await (await t.get("/config/llm")).json()) as { keys: Record<string, { set?: boolean; value?: unknown }> };
@@ -264,7 +264,7 @@ test("GET /config/:section reports a stored secret only as set or not set", asyn
   assert.equal((JSON.parse(text) as typeof before).keys["openai.api_key"]!.set, true);
 });
 
-// @spec DASH-SECRET-008
+// @spec DASH-SET-SECRET-008
 test("a failed write is 500 {ok:false, detail} carrying the error text, never the value, and leaves the store as it was", async () => {
   const t = await boot({ secrets: { "llm.claude.api_key": "sk-c" }, failWrite: "the settings store is busy: SQLITE_BUSY" });
   const before = t.snapshot();
@@ -276,7 +276,7 @@ test("a failed write is 500 {ok:false, detail} carrying the error text, never th
   assert.equal(t.snapshot(), before);
 });
 
-// @spec DASH-SECRET-009
+// @spec DASH-SET-SECRET-009
 test("requests in flight are applied one after the other in arrival order, each its own store write, so all are applied", async () => {
   const t = await boot();
   const rev = t.store.revision();
@@ -287,7 +287,7 @@ test("requests in flight are applied one after the other in arrival order, each 
   assert.equal(t.store.revision(), rev + paths.length, "one store transaction per request");
 });
 
-// @spec DASH-SECRET-009, DASH-SECRET-012
+// @spec DASH-SET-SECRET-009, DASH-SET-SECRET-012
 test("the pair check of a request reads the credentials the request before it left", async () => {
   const t = await boot();
   // Sent together: the second, judged alone against the empty store, would be half a pair; after the first it is a rotation.
@@ -300,7 +300,7 @@ test("the pair check of a request reads the credentials the request before it le
   assert.deepEqual(t.values(), { [BR_ID]: "id2", [BR_SECRET]: "sec" });
 });
 
-// @spec DASH-SECRET-001, MOD-CFG-015, MOD-MAN-015
+// @spec DASH-SET-SECRET-001, MOD-CFG-015, MOD-MAN-015
 test("restart lists, in manifest order, the running units whose manifest secrets list declares the path; none while Docker is unavailable", async () => {
   const readers = SERVICE_MANIFEST.filter((s) => (s.secrets ?? []).includes(OPENAI)).map((s) => s.id);
   assert.deepEqual(readers, ["salience", "affect", "memory", "cortex", "eyes"]);
@@ -316,7 +316,7 @@ test("restart lists, in manifest order, the running units whose manifest secrets
   assert.deepEqual(((await (await noDocker.put(`/secrets/${OPENAI}`, { value: "sk-1" }, TOKEN)).json()) as { restart: string[] }).restart, []);
 });
 
-// @spec DASH-SECRET-001, MOD-MAN-015
+// @spec DASH-SET-SECRET-001, MOD-MAN-015
 test("a unit that reads a section but does not declare the path is not restarted, and a path no unit declares restarts nothing", async () => {
   const everyone = SERVICE_MANIFEST.map((s) => ({ service: s.composeName, status: "running" }));
   const t = await boot({ stack: { services: everyone as never } });
@@ -331,7 +331,7 @@ test("a unit that reads a section but does not declare the path is not restarted
   assert.deepEqual(multi.restart, ["ears", "connector-discord"], "PUT /secrets: the union in manifest order");
 });
 
-// @spec DASH-SECRET-003, DASH-HOST-004, DASH-HOST-005
+// @spec DASH-SET-SECRET-003, DASH-HOST-004, DASH-HOST-005
 test("Host and Origin checks apply before the token: a foreign Origin or Host is 403 and writes nothing, even with the right token", async () => {
   const t = await boot();
   const before = t.snapshot();
@@ -344,7 +344,7 @@ test("Host and Origin checks apply before the token: a foreign Origin or Host is
   assert.equal((await viaRaw({ ...auth, host: "127.0.0.1" })).status, 200);
 });
 
-// @spec DASH-SECRET-010, DASH-HOST-002
+// @spec DASH-SET-SECRET-010, DASH-HOST-002
 test("the secret route is not served on the LAN listener", async () => {
   const t = await boot();
   const before = t.snapshot();
@@ -355,7 +355,7 @@ test("the secret route is not served on the LAN listener", async () => {
   assert.equal(t.snapshot(), before);
 });
 
-// @spec DASH-SECRET-011
+// @spec DASH-SET-SECRET-011
 test("PUT /secrets sets and clears several paths in one store write and answers {ok, set: {path: boolean}, restart}", async () => {
   const t = await boot({ secrets: { "llm.claude.api_key": "sk-c" } });
   const rev = t.store.revision();
@@ -366,7 +366,7 @@ test("PUT /secrets sets and clears several paths in one store write and answers 
   assert.equal(t.store.revision(), rev + 1, "one write");
 });
 
-// @spec DASH-SECRET-011, DASH-SECRET-003
+// @spec DASH-SET-SECRET-011, DASH-SET-SECRET-003
 test("PUT /secrets is gated like the single form: 401 for a missing or wrong token, before the body is judged", async () => {
   const t = await boot();
   const before = t.snapshot();
@@ -376,7 +376,7 @@ test("PUT /secrets is gated like the single form: 401 for a missing or wrong tok
   assert.equal(t.snapshot(), before);
 });
 
-// @spec DASH-SECRET-011
+// @spec DASH-SET-SECRET-011
 test("PUT /secrets refuses a bad body, an unknown path or an unusable value with nothing written for any path", async () => {
   const t = await boot();
   const before = t.snapshot();
@@ -395,7 +395,7 @@ test("PUT /secrets refuses a bad body, an unknown path or an unusable value with
   assert.equal((await t.put("/secrets", "x".repeat(70 * 1024), TOKEN)).status, 413);
 });
 
-// @spec DASH-SECRET-012
+// @spec DASH-SET-SECRET-012
 test("a request that would leave exactly one of the two Bedrock credentials set is 400 naming both paths and writes nothing", async () => {
   const both = { paths: [BR_ID, BR_SECRET] };
   const t = await boot();
@@ -417,7 +417,7 @@ test("a request that would leave exactly one of the two Bedrock credentials set 
   assert.equal(t.snapshot(), before);
 });
 
-// @spec DASH-SECRET-012
+// @spec DASH-SET-SECRET-012
 test("the Bedrock pair is judged on the state the request would leave: with its partner set it can change alone; clearing one of a set pair is refused, clearing both is not", async () => {
   const t = await boot();
   assert.equal((await t.put("/secrets", { values: { [BR_ID]: "id", [BR_SECRET]: "sec" } }, TOKEN)).status, 200);
@@ -431,7 +431,7 @@ test("the Bedrock pair is judged on the state the request would leave: with its 
   assert.equal((await t.put(`/secrets/${BR_ID}`, { value: null }, TOKEN)).status, 200, "clearing a credential whose partner is already empty leaves neither set");
 });
 
-// @spec DASH-SECRET-012
+// @spec DASH-SET-SECRET-012
 test("a request that does not name a Bedrock credential is not refused for a half-set pair already in the store", async () => {
   const t = await boot({ secrets: { [BR_ID]: "id" } });
   assert.equal((await t.put(`/secrets/${OPENAI}`, { value: "sk" }, TOKEN)).status, 200);

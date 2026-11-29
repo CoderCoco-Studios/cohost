@@ -1,5 +1,5 @@
 // The avatar page's relay-message handling, view/model-version switching, preview status line and postMessage draft
-// filter (DASH-BUILD-011). Failing-first step of issue #218: the modules under test do not exist yet.
+// filter (DASH-AV-BUILD-011). Failing-first step of issue #218: the modules under test do not exist yet.
 import "./helpers/dom";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -25,13 +25,13 @@ function rig(preview = false) {
 const view = (model: { version: string; name?: string } | null, framing = { zoom: 1, offsetY: 0, turn: 0 }) => JSON.stringify({ type: "view", model, framing });
 const frameMsg = (over: Record<string, unknown> = {}) => JSON.stringify({ type: "frame", frame: { ...REST_FRAME, mouthOpen: 0.5, headX: 20, ...over } });
 
-// @spec DASH-AVP-035
+// @spec DASH-AV-AVP-035
 test("the socket path is /avatar/ws, with preview=1 only in preview mode", () => {
   assert.equal(SOCKET_PATH(false), "/avatar/ws");
   assert.equal(SOCKET_PATH(true), "/avatar/ws?preview=1");
 });
 
-// @spec DASH-AVP-023, DASH-AVP-024
+// @spec DASH-AV-AVP-023, DASH-AV-AVP-024
 test("a view with a model version requests that model; the same version again requests nothing more", () => {
   const { state, calls } = rig();
   state.message(view({ version: "v1" }));
@@ -41,7 +41,7 @@ test("a view with a model version requests that model; the same version again re
   assert.deepEqual(calls.at(-1), { op: "request", url: "/avatar/model", version: "v2" });
 });
 
-// @spec DASH-AVP-022
+// @spec DASH-AV-AVP-022
 test("a view that changes only the framing applies it on the next read with no load", () => {
   const { state, calls } = rig();
   state.message(view({ version: "v1" }));
@@ -51,7 +51,7 @@ test("a view that changes only the framing applies it on the next read with no l
   assert.deepEqual(state.snapshot().framing, { zoom: 1.5, offsetY: -0.2, turn: 30 });
 });
 
-// @spec DASH-AVP-028
+// @spec DASH-AV-AVP-028
 test("a view with model null clears the model", () => {
   const { state, calls } = rig();
   state.message(view({ version: "v1" }));
@@ -59,7 +59,7 @@ test("a view with model null clears the model", () => {
   assert.deepEqual(calls.at(-1), { op: "clear" });
 });
 
-// @spec DASH-AVP-032
+// @spec DASH-AV-AVP-032
 test("a message that is not JSON, not an object, of an unknown type or of a known type with a bad shape is ignored", () => {
   const { state, calls } = rig();
   state.message(view({ version: "v1" }));
@@ -83,14 +83,14 @@ test("a message that is not JSON, not an object, of an unknown type or of a know
   assert.deepEqual(state.snapshot().status, before.status);
 });
 
-// @spec DASH-AVP-032
+// @spec DASH-AV-AVP-032
 test("a message is also accepted from a non-string payload object only through the string path: binary frames are ignored", () => {
   const { state } = rig();
   assert.doesNotThrow(() => state.message(new ArrayBuffer(8) as unknown as string));
   assert.deepEqual(state.snapshot().pose, REST_FRAME);
 });
 
-// @spec DASH-AVP-020, DASH-AVP-032
+// @spec DASH-AV-AVP-020, DASH-AV-AVP-032
 test("the newest valid frame is the pose as given; a frame that fails validation keeps the previous one", () => {
   const { state, advance } = rig();
   state.message(frameMsg());
@@ -105,7 +105,7 @@ test("the newest valid frame is the pose as given; a frame that fails validation
   assert.equal(state.snapshot().pose.headX, 33);
 });
 
-// @spec DASH-AVP-030
+// @spec DASH-AV-AVP-030
 test("before a frame the rest values; the timer runs from the last valid frame, which a rejected frame does not reset", () => {
   const { state, advance } = rig();
   assert.deepEqual(state.snapshot().pose, REST_FRAME);
@@ -121,7 +121,7 @@ test("before a frame the rest values; the timer runs from the last valid frame, 
   assert.equal(state.snapshot().pose.headX, -10, "applied at once");
 });
 
-// @spec DASH-AVP-030
+// @spec DASH-AV-AVP-030
 test("a closed socket does not freeze the pose: the hold and ease run on the clock whatever the cause", () => {
   const { state, advance } = rig();
   state.message(frameMsg({ headX: 40 }));
@@ -130,7 +130,7 @@ test("a closed socket does not freeze the pose: the hold and ease run on the clo
   assert.equal(state.snapshot().pose.headX, 0);
 });
 
-// @spec DASH-AVP-035
+// @spec DASH-AV-AVP-035
 test("status messages are kept for the preview line; the socket flag is tracked", () => {
   const { state } = rig(true);
   state.message(JSON.stringify({ type: "status", state: "off", driver: "vmc" }));
@@ -141,14 +141,14 @@ test("status messages are kept for the preview line; the socket flag is tracked"
   assert.equal(state.snapshot().socketOpen, false);
 });
 
-// @spec DASH-AVP-035
+// @spec DASH-AV-AVP-035
 test("a preview takes the model's name from the view and shows it in the snapshot", () => {
   const { state } = rig(true);
   state.message(view({ version: "v1", name: "Aiko.vrm" }));
   assert.equal(state.snapshot().modelName, "Aiko.vrm");
 });
 
-// @spec DASH-AVP-004
+// @spec DASH-AV-AVP-004
 test("a model name in a view is never used to build the fetch URL: the applied model is always GET /avatar/model", () => {
   const { state, calls } = rig(true);
   state.message(view({ version: "v1", name: "../../etc/passwd" }));
@@ -157,7 +157,7 @@ test("a model name in a view is never used to build the fetch URL: the applied m
 
 // ---- preview drafts ---------------------------------------------------------------------------------------------
 
-// @spec DASH-AVP-036
+// @spec DASH-AV-AVP-036
 test("a model draft overrides the view's model until a clear; the empty name draws no model", () => {
   const { state, calls } = rig(true);
   state.message(view({ version: "v1", name: "A.vrm" }));
@@ -170,7 +170,7 @@ test("a model draft overrides the view's model until a clear; the empty name dra
   assert.deepEqual(calls.at(-1), { op: "clear" });
 });
 
-// @spec DASH-AVP-036
+// @spec DASH-AV-AVP-036
 test("a framing draft overrides the view's framing until a clear, and a clear drops both drafts and shows the view again", () => {
   const { state, calls } = rig(true);
   state.message(view({ version: "v1", name: "A.vrm" }, { zoom: 1, offsetY: 0, turn: 0 }));
@@ -184,7 +184,7 @@ test("a framing draft overrides the view's framing until a clear, and a clear dr
   assert.deepEqual(calls, [{ op: "request", url: "/avatar/model", version: "v1" }]);
 });
 
-// @spec DASH-AVP-036
+// @spec DASH-AV-AVP-036
 test("a clear while the view has no model clears the model; a draft is ignored outside preview mode", () => {
   const { state, calls } = rig(true);
   state.message(view(null));
@@ -208,7 +208,7 @@ const parent = {} as object;
 const ctx = { preview: true, origin: "http://localhost:3000", parent };
 const from = (data: unknown, over: Partial<{ origin: string; source: object | null }> = {}) => acceptDraft({ data, origin: "http://localhost:3000", source: parent, ...over }, ctx);
 
-// @spec DASH-AVP-036
+// @spec DASH-AV-AVP-036
 test("the three draft kinds are accepted from the embedding window on the page's own origin", () => {
   assert.deepEqual(from({ type: "framing", framing: { zoom: 1.5, offsetY: -0.1, turn: 10 } }), { kind: "framing", framing: { zoom: 1.5, offsetY: -0.1, turn: 10 } });
   assert.deepEqual(from({ type: "model", name: "Aiko.vrm" }), { kind: "model", name: "Aiko.vrm" });
@@ -216,7 +216,7 @@ test("the three draft kinds are accepted from the embedding window on the page's
   assert.deepEqual(from({ type: "clear" }), { kind: "clear" });
 });
 
-// @spec DASH-AVP-036
+// @spec DASH-AV-AVP-036
 test("a message from another origin, another window, a null origin or outside preview mode is ignored", () => {
   const ok = { type: "clear" };
   assert.equal(from(ok, { origin: "http://evil.example" }), null);
@@ -230,7 +230,7 @@ test("a message from another origin, another window, a null origin or outside pr
   assert.equal(acceptDraft({ data: ok, origin: "http://localhost:3000", source: parent }, { ...ctx, parent: null }), null, "a page that is not framed accepts nothing");
 });
 
-// @spec DASH-AVP-036
+// @spec DASH-AV-AVP-036
 test("a message of any other kind or shape is ignored", () => {
   for (const d of [null, undefined, 1, "clear", [], { type: "other" }, {}, { type: 1 },
     { type: "framing" }, { type: "framing", framing: null }, { type: "framing", framing: { zoom: 1, offsetY: 0 } },
@@ -243,7 +243,7 @@ test("a message of any other kind or shape is ignored", () => {
   ]) assert.equal(from(d), null, JSON.stringify(d));
 });
 
-// @spec DASH-AVP-036
+// @spec DASH-AV-AVP-036
 test("the filter's result is a fresh object: a getter or extra property on the message cannot leak through", () => {
   const msg = { type: "model", get name() { return "a.vrm"; } };
   const r = from(msg);
@@ -254,7 +254,7 @@ test("the filter's result is a fresh object: a getter or extra property on the m
 
 const base: StatusInput = { socketOpen: true, model: { name: "Aiko.vrm" }, load: { state: "ready", detail: "" }, status: { state: "live", driver: "browser" } };
 
-// @spec DASH-AVP-035
+// @spec DASH-AV-AVP-035
 test("the status line is the first of the six that applies, in the spec's order", () => {
   assert.equal(statusLine({ ...base, socketOpen: false, model: null }), "Reconnecting");
   assert.equal(statusLine({ ...base, model: null }), "No model selected");
@@ -265,7 +265,7 @@ test("the status line is the first of the six that applies, in the spec's order"
   assert.equal(statusLine({ ...base, status: null }), "Waiting for the avatar", "no status seen yet");
 });
 
-// @spec DASH-AVP-035
+// @spec DASH-AV-AVP-035
 test("an earlier line wins over a later one, and no line shows when nothing applies", () => {
   assert.equal(statusLine({ ...base, socketOpen: false, status: { state: "off", driver: "vmc" } }), "Reconnecting");
   assert.equal(statusLine({ ...base, load: { state: "loading", detail: "" }, status: { state: "off", driver: "vmc" } }), "Loading Aiko.vrm");
@@ -273,14 +273,14 @@ test("an earlier line wins over a later one, and no line shows when nothing appl
   assert.equal(statusLine(base), null);
 });
 
-// @spec DASH-AVP-035
+// @spec DASH-AV-AVP-035
 test("the status line keeps the model name and reason as text only, cutting nothing and adding no markup", () => {
   const evil = '<img src=x onerror=alert(1)>';
   assert.equal(statusLine({ ...base, model: { name: evil }, load: { state: "loading", detail: "" } }), `Loading ${evil}`);
   assert.equal(statusLine({ ...base, load: { state: "failed", detail: evil } }), `Could not load Aiko.vrm: ${evil}`);
 });
 
-// @spec DASH-AVP-035
+// @spec DASH-AV-AVP-035
 test("showStatusLine renders plain text: markup in a name or reason becomes text, never an element", () => {
   const el = document.createElement("div");
   const evil = '<img src=x onerror="window.__pwned=1"><script>window.__pwned=1</script>';
@@ -294,7 +294,7 @@ test("showStatusLine renders plain text: markup in a name or reason becomes text
   assert.equal(el.textContent, "");
 });
 
-// @spec DASH-AVP-038
+// @spec DASH-AV-AVP-038
 test("a view whose turn is 1e999 (Infinity once parsed) is ignored as a whole", () => {
   const { state, calls } = rig();
   state.message(view({ version: "v1" }));
@@ -305,7 +305,7 @@ test("a view whose turn is 1e999 (Infinity once parsed) is ignored as a whole", 
   assert.deepEqual(state.snapshot().framing, before);
 });
 
-// @spec DASH-AVP-040
+// @spec DASH-AV-AVP-040
 test("a reconnect asks the loader for nothing: a model already loaded, or failed, is not fetched again by the page", () => {
   const { state, calls } = rig();
   state.message(view({ version: "v1" }));

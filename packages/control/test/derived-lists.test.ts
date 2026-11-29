@@ -78,8 +78,8 @@ test("each unit's entry file reaches runService and builds no bus or heartbeat o
   for (const u of units) if (!NOT_ON_RUN_SERVICE[u.id]) assert.equal(entryProblem(u.composeName), undefined, u.id);
 });
 
-// The dashboard is a host process, not a manifest unit with a pnpm filter, and takes the same entry check (DASH-HTTP-016).
-// @spec MOD-MAN-009, DASH-HTTP-016
+// The dashboard is a host process, not a manifest unit with a pnpm filter, and takes the same entry check (DASH-SRV-HTTP-016).
+// @spec MOD-MAN-009, DASH-SRV-HTTP-016
 test("the dashboard's entry file reaches runService and builds no bus or heartbeat of its own", () => {
   assert.equal(entryProblem("dashboard"), undefined);
 });

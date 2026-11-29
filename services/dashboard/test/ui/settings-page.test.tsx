@@ -31,7 +31,7 @@ test("the navigation lists the schema's sections under its group names with Pers
   assert.equal(screen.getAllByRole("heading", { level: 1 }).length, 1);
 });
 
-// @spec DASH-SET-001, DASH-UI-015
+// @spec DASH-SET-001, DASH-SHELL-UI-015
 test("while the schema loads the screen says so, and a failed load is an alert with Retry that reads it again", async () => {
   const b = boot({ routes: { "GET /config/schema": { status: 500, text: "boom" } } });
   assert.ok(screen.getByRole("status"), "loading");
@@ -220,7 +220,7 @@ test("the timezone widget is a select of the browser's zones plus UTC and the cu
   } finally { intl.supportedValuesOf = original; }
 });
 
-// @spec DASH-SET-022, DASH-OPT-002
+// @spec DASH-SET-022, DASH-SET-OPT-002
 test("the model widget is a free-text box suggesting the installed models first and then the curated list, and accepts any name", async () => {
   const b = await open();
   const user = userEvent.setup();
@@ -235,7 +235,7 @@ test("the model widget is a free-text box suggesting the installed models first 
   assert.equal(b.app.fetch.callsTo("GET /options/models").length, 1, "asked once when the page opened");
 });
 
-// @spec DASH-SET-023, DASH-OPT-001
+// @spec DASH-SET-023, DASH-SET-OPT-001
 test("the voice widget is a select of the server's voices labelled with language and gender, with a custom-mix escape", async () => {
   await open();
   const user = userEvent.setup();
@@ -351,7 +351,7 @@ test("edits are counted in the nav and the save bar; Discard drops them and Chec
   assert.ok(screen.getByText("0 edits in this section"));
 });
 
-// @spec DASH-SET-006, DASH-UI-015
+// @spec DASH-SET-006, DASH-SHELL-UI-015
 test("Check sends only the changed keys with ?dryRun=1 and shows the warnings; Save sends them without it; edits stay when a request fails", async () => {
   const b = await open("demo", { routes: {
     "PUT /config/demo?dryRun=1": { json: { ok: true, dryRun: true, warnings: ["demo.port: x is running isolated"] } },
@@ -381,7 +381,7 @@ test("Check sends only the changed keys with ?dryRun=1 and shows the warnings; S
   assert.ok(screen.getByText("0 edits in this section"));
 });
 
-// @spec DASH-A11Y-004, DASH-SET-006
+// @spec DASH-SHELL-A11Y-004, DASH-SET-006
 test("the save result is announced: the status region is mounted before the result and receives its text, for Saving, Check and Saved alike", async () => {
   let release!: () => void;
   const gate = new Promise<void>((r) => { release = r; });
@@ -531,7 +531,7 @@ test("the banner always offers Restart, with no cohostctl command in its place",
   assert.equal(within(banner).queryByText(/cohostctl/), null);
 });
 
-// @spec DASH-SET-028, DASH-UI-006
+// @spec DASH-SET-028, DASH-SHELL-UI-006
 test("a sensitive key carries a warning about where data goes or who may reach the dashboard; with no token held its save goes out without one (an unlocked browser's cookie counts) and no Access dialog opens before a 401", async () => {
   const b = await open("demo", { routes: { "PUT /config/demo": { json: { ok: true, etag: "e2", restart: [], warnings: [] } } } });
   const user = userEvent.setup();
@@ -551,7 +551,7 @@ test("a sensitive key carries a warning about where data goes or who may reach t
   assert.equal(screen.queryByText("1 edit in this section"), null, "saved");
 });
 
-// @spec DASH-SET-028, DASH-UI-006
+// @spec DASH-SET-028, DASH-SHELL-UI-006
 test("a save with a sensitive edit answered 401 asks for the token like any save, keeps the edits on Cancel and retries once unlocked", async () => {
   const b = await open("demo", { routes: { "PUT /config/demo": { status: 401, json: { ok: false, detail: "unauthorized" } } } });
   const user = userEvent.setup();
@@ -593,7 +593,7 @@ test("Check is never gated: it sends no token, even one the page holds, and neve
   assert.match(text(screen.getByRole("alert")), /403 forbidden origin/);
 });
 
-// @spec DASH-NAV-004
+// @spec DASH-SHELL-NAV-004
 test("leaving the page with unsaved edits asks first (beforeunload); once they are saved or discarded it does not", async () => {
   await open();
   const ask = () => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
@@ -833,7 +833,7 @@ test("a merged page lists the unknown keys of every section it shows, and a page
   assert.equal(screen.queryByRole("note", { name: "Unrecognised keys" }), null);
 });
 
-// @spec DASH-UI-030
+// @spec DASH-SHELL-UI-030
 test("values reach the DOM as text: markup in a loaded value is shown literally", async () => {
   const demo = (await import("./settings-fixture")).demoRead;
   const read = { ...demo, keys: { ...demo.keys, name: { source: "literal", editable: true, value: "<img src=x onerror=alert(1)>" } } };
@@ -842,7 +842,7 @@ test("values reach the DOM as text: markup in a loaded value is shown literally"
   assert.equal((within(row("name")).getByRole("textbox", { name: "Name" }) as HTMLInputElement).value, "<img src=x onerror=alert(1)>");
 });
 
-// @spec DASH-UI-001
+// @spec DASH-SHELL-UI-001
 test("when a section cannot be read the page shows an alert with Retry and keeps the navigation", async () => {
   const b = await open("plain", { routes: { "GET /config/plain": { status: 500, text: "read failed" } } });
   const alert = await screen.findByRole("alert");

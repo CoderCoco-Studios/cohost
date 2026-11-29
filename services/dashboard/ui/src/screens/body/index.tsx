@@ -81,8 +81,8 @@ function StatusStrip({ model, statuses }: { model: BodyModel; statuses: Partial<
   );
 }
 
-/** Slow-mo and Freeze, under the figure (DASH-FLOW-013, DASH-FLOW-014). */
-// @spec DASH-FLOW-013, DASH-FLOW-014
+/** Slow-mo and Freeze, under the figure (DASH-BODY-FLOW-013, DASH-BODY-FLOW-014). */
+// @spec DASH-BODY-FLOW-013, DASH-BODY-FLOW-014
 function FlowControls({ model }: { model: BodyModel }) {
   const slow = useStore(model.state, (s) => s.slow);
   const frozen = useStore(model.state, (s) => s.frozen);
@@ -118,7 +118,7 @@ function Lab({ id, model, statuses }: { id: PartId; model: BodyModel; statuses: 
  * The Body page. The overview shows, at full width, the figure, the status strip and the feed; a lab shows the figure, the lab
  * and the feed, in two columns from 1000 px (the figure with the feed under it, the lab beside them) and in that order below.
  */
-// @spec DASH-BODY-001, DASH-BODY-008, DASH-BODY-009, DASH-BODY-018, DASH-NAV-001
+// @spec DASH-BODY-001, DASH-BODY-008, DASH-BODY-009, DASH-BODY-018, DASH-SHELL-NAV-001
 export function Screen({ route }: ScreenProps) {
   const model = useBodyModel();
   const statuses = useStatuses();

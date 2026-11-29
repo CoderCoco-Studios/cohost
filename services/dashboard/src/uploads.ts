@@ -13,7 +13,7 @@ export interface UploadLimits {
  * image, 25 MiB audio, a 5 minute expiry that outlasts the 60 s staleness window of `inject.request`, so a request still answered
  * is never answered with an expired upload. No environment variable is read.
  */
-// @spec DASH-UPL-001, DASH-UPL-002
+// @spec DASH-SRV-UPL-001, DASH-SRV-UPL-002
 export function uploadLimits(inject: { max_image_bytes: number; max_audio_bytes: number; ttl_ms: number }): UploadLimits {
   return { maxImageBytes: inject.max_image_bytes, maxAudioBytes: inject.max_audio_bytes, ttlMs: inject.ttl_ms };
 }

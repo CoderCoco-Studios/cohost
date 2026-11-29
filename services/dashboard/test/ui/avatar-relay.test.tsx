@@ -1,10 +1,10 @@
-// The renderer's model reports to the relay (DASH-AVP-039, DASH-AVP-040): a preview sends none, a normal page sends each
+// The renderer's model reports to the relay (DASH-AV-AVP-039, DASH-AV-AVP-040): a preview sends none, a normal page sends each
 // one and sends the last one again on a reconnect. Pure: the send is a recording stand-in (ui/src/avatar/relay.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createModelRelay } from "../../ui/src/avatar/relay";
 
-// @spec DASH-AVP-039
+// @spec DASH-AV-AVP-039
 test("a preview page sends no model report to the relay, and no resend", () => {
   const sent: unknown[] = [];
   const relay = createModelRelay({ preview: true, send: (m) => sent.push(m) });
@@ -14,7 +14,7 @@ test("a preview page sends no model report to the relay, and no resend", () => {
   assert.deepEqual(sent, []);
 });
 
-// @spec DASH-AVP-039
+// @spec DASH-AV-AVP-039
 test("a normal (loopback owner) page sends each model report as one relay message with its version, state and detail", () => {
   const sent: unknown[] = [];
   const relay = createModelRelay({ preview: false, send: (m) => sent.push(m) });
@@ -26,7 +26,7 @@ test("a normal (loopback owner) page sends each model report as one relay messag
   ]);
 });
 
-// @spec DASH-AVP-040
+// @spec DASH-AV-AVP-040
 test("after a reconnect the page sends its last model report again, and nothing when it has none", () => {
   const sent: unknown[] = [];
   const relay = createModelRelay({ preview: false, send: (m) => sent.push(m) });
@@ -38,7 +38,7 @@ test("after a reconnect the page sends its last model report again, and nothing 
   assert.equal(sent.length, 2);
 });
 
-// @spec DASH-AVP-040
+// @spec DASH-AV-AVP-040
 test("a failed model is reported again on a reconnect with its reason, not fetched again by the relay", () => {
   const sent: unknown[] = [];
   const relay = createModelRelay({ preview: false, send: (m) => sent.push(m) });

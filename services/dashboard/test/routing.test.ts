@@ -25,7 +25,7 @@ function start(control: DashboardDeps["control"] = testControl()) {
 const post = (base: string, body: unknown, headers: Record<string, string> = AUTH) =>
   fetch(`${base}/mouth/routing`, { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) });
 
-// @spec DASH-ROUTE-001
+// @spec DASH-SRV-ROUTE-001
 test("POST /mouth/routing publishes set_routing addressed to mouth with the outputs map and answers 204", async () => {
   const { bus, base } = await start();
   const r = await post(base, { outputs: { discord: { enabled: false, gain_db: -6 }, dryrun: { enabled: true } } });
@@ -33,7 +33,7 @@ test("POST /mouth/routing publishes set_routing addressed to mouth with the outp
   assert.deepEqual(bus.of("control"), [{ cmd: "set_routing", target: "mouth", routing: { discord: { enabled: false, gain_db: -6 }, dryrun: { enabled: true } } }]);
 });
 
-// @spec DASH-ROUTE-001
+// @spec DASH-SRV-ROUTE-001
 test("the route passes the one gate: the bearer token or a session cookie", async () => {
   const { bus, base } = await start(testControl({ gate: gateFor("s3cret-control-token-for-routing-0001") }));
   const body = { outputs: { discord: { enabled: false } } };
@@ -44,7 +44,7 @@ test("the route passes the one gate: the bearer token or a session cookie", asyn
   assert.equal(bus.of("control").length, 1);
 });
 
-// @spec DASH-ROUTE-002
+// @spec DASH-SRV-ROUTE-002
 test("a body that is not JSON, has no outputs, or has a bad entry is a 400 and publishes nothing; an unknown output id is left to mouth", async () => {
   const { bus, base } = await start();
   const bad: unknown[] = [
@@ -65,7 +65,7 @@ test("a body that is not JSON, has no outputs, or has a bad entry is a 400 and p
   assert.equal((await post(base, { outputs: { discrod: { enabled: false } } })).status, 204, "unknown ids are mouth's to reject (MOUTH-LIVE-003)");
 });
 
-// @spec DASH-ROUTE-003
+// @spec DASH-SRV-ROUTE-003
 test("the dashboard keeps no routing state: GET /mouth/routing does not exist and routing is read from the services' heartbeat detail", async () => {
   const { base } = await start();
   assert.equal((await fetch(`${base}/mouth/routing`)).status, 404);

@@ -36,7 +36,7 @@ function useHeard(): FeedEvent[] {
   return heard;
 }
 
-// @spec DASH-LAB-030, DASH-LAB-031, DASH-BODY-046
+// @spec DASH-BODY-LAB-030, DASH-BODY-LAB-031, DASH-BODY-046
 export function EarsLab() {
   const sources = useSources();
   const events = useFeed((f) => f.events);

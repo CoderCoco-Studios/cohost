@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { act, screen } from "./helpers/render";
 import { mountServices, push, svc } from "./services-fixtures";
 
-// @spec DASH-UI-059
+// @spec DASH-HOST-UI-059
 test("the Last seen cell shows only the Docker restart count and keeps its line when the count is unknown", async () => {
   const { app } = await mountServices({ services: [svc("memory", { restarts: 1, containerRestarts: 1 }), svc("chat", { restarts: 1 })] });
   const cell = (name: string) => screen.getByRole("row", { name: new RegExp(`^${name}\\b`) }).querySelector(".svc-restarts")!;
@@ -15,7 +15,7 @@ test("the Last seen cell shows only the Docker restart count and keeps its line 
   act(() => {});
 });
 
-// @spec DASH-UI-059
+// @spec DASH-HOST-UI-059
 test("the Services table has fixed column widths that do not follow the cell text", async () => {
   await mountServices({ services: [svc("memory")] });
   const table = screen.getByRole("table", { name: "Services" });

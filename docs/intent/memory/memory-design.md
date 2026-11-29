@@ -59,7 +59,7 @@ function is shared by the `memory` and `memory-recall` consumer groups; the
 | in | `chat.message`, `speech.heard` | `memory-notes` | live note capture on every non-skipped chat line and every non-skipped voice line that carries a `speakerId` (Viewer notes, `MEM-CAPTURE-*`, `MEM-VOICE-003`) | `capture.ts` |
 | in | `brain.status` | `memory` | remember the cortex's latest state, so a consolidation pass runs only while the cortex is idle (`MEM-CONSOL-002`); an `idle` or `muted` state also writes every open streamed line (Streamed lines) | `region.ts`, `startup.ts` |
 | in | `memory.notes.request` | `memory-recall` | answer the cortex with the notes of the named viewers (`MEM-SURF-*`) | `surface.ts`, `region.ts` |
-| in | `memory.viewers.request` | `memory-recall` | owner operations from the dashboard Viewers page (`MEM-ADMIN-*`) | `admin.ts`, `region.ts` |
+| in | `memory.viewers.request` | `memory-recall` | owner operations from the [dashboard Viewers page](../dashboard/viewers/viewers-design.md) (`MEM-ADMIN-*`) | `admin.ts`, `region.ts` |
 | out | `memory.viewer` | | `{user, platform, userId?, isNew, msgCount, regular}`; published before the slow embed so the cortex has it when it builds the reply | `region.ts`; `MEM-VIEWER-002` |
 | out | `memory.recall.reply` | | `{id, memories:[{ts(epoch ms), kind, who, text, similarity}]}` | `region.ts` |
 | out | `memory.notes.reply` | | `{id, viewers:[{user, regular, msgCount, notes:[{layer, category, text? (never for health or family), hint?, strength}]}]}` | `surface.ts` (`MEM-SURF-001`) |

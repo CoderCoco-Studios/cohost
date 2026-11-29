@@ -114,7 +114,7 @@ A "Paused" tag sits beside Up for a unit whose heartbeat detail is `paused` (MOD
 
 **Settings.** See the [Settings screen](../settings/settings-design.md#settings-screen).
 
-**Feed handling.** The socket reconnects after 2 s; each frame is parsed defensively; `onEvent` first drops an event whose bus `id` it has handled (a bounded `seen` set), then routes `services`, `stack`, `inject.result`, `avatar.state`, `brain.status`, `voice.utterance` and `voice.stop`; hands every event to the event flow, and renders feed rows for the types of DASH-SHELL-UI-002 and `voice.failed`; a lab's feed adds the part-internal types its part owns (The Body page, The feed); `memory.viewer` and `tool.catalog` (which the Tools settings read) are never rows. Mute state is the latest `mute` or `unmute` `control` event seen live or in the replay (DASH-SHELL-UI-005). The inject status matches `inject.result` to the HTTP `id` (a result that arrives before the response is cached, last 50) and reports "no response" after 10 s. The platform list, the inject target map and the 10 s timeout are named constants in one module.
+**Feed handling.** The socket reconnects after 2 s; each frame is parsed defensively; `onEvent` first drops an event whose bus `id` it has handled (a bounded `seen` set), then routes `services`, `stack`, `inject.result`, `avatar.state`, `brain.status`, `voice.utterance` and `voice.stop`; hands every event to the event flow, and renders feed rows for the types of DASH-SHELL-UI-002 and `voice.failed`; a lab's feed adds the part-internal types its part owns ([The Body page](../body/body-design.md#the-body-page), The feed); `memory.viewer` and `tool.catalog` (which the Tools settings read) are never rows. Mute state is the latest `mute` or `unmute` `control` event seen live or in the replay (DASH-SHELL-UI-005). The inject status matches `inject.result` to the HTTP `id` (a result that arrives before the response is cached, last 50) and reports "no response" after 10 s. The platform list, the inject target map and the 10 s timeout are named constants in one module.
 
 ## Access
 
@@ -199,6 +199,8 @@ Recorded follow-ups, none of which blocks the design:
 - **State endpoint for mute and pause.** The page infers mute from replayed `control` events (DASH-SHELL-UI-005); a proper read endpoint is control-plane work.
 
 ## Manual verification
+
+An emulated DOM covers behaviour, roles and names; the checks below need a real browser and are checked in the first run that opens the page, and again when the bundle's styling changes.
 
 1. **320 px.** The Body overview and every lab, Services, Viewers and Settings, and every dialog, in a 320 px viewport and on a phone: no horizontal page scroll, nothing clipped, 16 px gutters (DASH-SHELL-A11Y-007).
 2. **Keyboard.** Each screen and dialog reached and operated without a pointer: focus order, the trap inside a modal dialog, focus returning to the opener, a visible focus ring everywhere, shortcuts inactive while typing (DASH-SHELL-NAV-003, DASH-SHELL-A11Y-002).

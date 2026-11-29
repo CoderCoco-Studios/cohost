@@ -229,6 +229,8 @@ None open.
 
 ## Manual verification
 
+An emulated DOM covers behaviour, roles and names; the checks below need a real browser and are checked in the first run that opens the page, and again when the bundle's styling changes.
+
 1. **The renderer in OBS.** `http://<ai-pc-ip>:3001/avatar` as a Browser Source in the OBS version in use: the background is transparent (DASH-AV-AVP-006), the Content-Security-Policy lets the model's embedded textures load and blocks everything else (DASH-AV-AVP-002, DASH-AV-AVP-004), the model loads from the LAN listener and draws at the source's FPS on every animation frame (DASH-AV-AVP-008, DASH-AV-AVP-031), the rest pose lowers the arms and the spring bones move (DASH-AV-AVP-018, DASH-AV-AVP-019), a change of framing in the settings reaches it without a reload, and the mouth and the sink page's audio line up well enough to stream (with the audio sync offset if not).
 2. **The renderer with two PCs.** The Browser Source on the stream PC reconnects after the dashboard restarts, shows the rest pose while the stack is down, and recovers at the first frame.
 3. **A real VRM 0.x and VRM 1.0 model.** Each loads, faces the camera, and takes the head, gaze, mouth and blink mapping in the directions of avatar AVATAR-DIR-001 to AVATAR-DIR-005, the head direction being the same on both versions and the same as under the VMC driver (DASH-AV-AVP-037); each shows its emotion expressions, with the model's own overrides and the look-at's auto target off (DASH-AV-AVP-016, DASH-AV-AVP-017); each model's resources are released when another replaces it (DASH-AV-AVP-025).

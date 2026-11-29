@@ -19,7 +19,7 @@ export interface Audio {
   disable(): void;
 }
 
-/** One report the page posts to `POST /sink` (DASH-SRV-SINK-002, 005..007). */
+/** One report the page posts to `POST /sink` (DASH-SRV-SINK-002, DASH-SAY-SINK-005..007). */
 export interface SinkReport {
   event: "playing" | "done";
   id: string;

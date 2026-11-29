@@ -11,7 +11,7 @@ The published documentation site: a VitePress site under `docs/` with a plain-la
 ## Orientation
 
 - Design: LLD § Reader and tracks, § Page tree (every page's path and track), § Page authoring (frontmatter, `verified:`, glossary links), § Voice, § README and examples, § Extension guides (the guide set, the Extension guides, Tested examples and Example layout tables the docs check reads, snippet imports and the Extend page checks), § Architecture section (dynamic-route excerpts), § Publishing boundary, § Build and checks, § Theme and personality (Palette and Contrast pairs tables the docs check reads), § Served by the dashboard (the live health component).
-- Cross-segment edges: deployment runs the build (`docs-build`, `pages`; DEPLOY-CI-003, DEPLOY-CI-004), owns the licence footer (DEPLOY-LIC-004) and the content specs that name site pages (DEPLOY-HOST-003, -004, DEPLOY-README-002, -003, -005, -006, DEPLOY-INST-011). Every leaf LLD is excerpted, so each must keep a `## Context and Design Philosophy` section, and the HLD Segments table must list exactly the leaf LLDs (DOCS-ARCH-004). The dashboard serves the build at `/cohost/` (DASH-DOCS-*), answers the live health component's `GET /services` (DASH-FEED-006) and links the Service health page's `#the-states` anchor (DASH-UI-025, kept by DOCS-LIVE-012); `mise run dashboard` rebuilds the site when it changed (DEPLOY-HOST-001). The Extend pages import examples owned by region-hooks (HOOK-EX-*), model-backends (LLM-EX-*), ears (EARS-EX-*), avatar (AVATAR-EX-*), module-contract (MOD-EX-*) and event-bus (BUS-NAT-EX-*); the Connector protocol page is checked against event-bus's `constants.json` (BUS-NAT-FIX-001). `examples/` has its own TypeScript project and Cargo workspace, named by no root manifest, so deployment's image build is unaffected.
+- Cross-segment edges: deployment runs the build (`docs-build`, `pages`; DEPLOY-CI-003, DEPLOY-CI-004), owns the licence footer (DEPLOY-LIC-004) and the content specs that name site pages (DEPLOY-HOST-003, -004, DEPLOY-README-002, -003, -005, -006, DEPLOY-INST-011). Every design node is excerpted (each segment and, beneath a sub-HLD, every node down to its leaves), so each must keep a `## Context and Design Philosophy` section, and the HLD Segments table must list exactly the top-level leaf LLDs and sub-HLDs (DOCS-ARCH-004, DOCS-ARCH-011). The dashboard serves the build at `/cohost/` (DASH-DOCS-*), answers the live health component's `GET /services` (DASH-FEED-006) and links the Service health page's `#the-states` anchor (DASH-UI-025, kept by DOCS-LIVE-012); `mise run dashboard` rebuilds the site when it changed (DEPLOY-HOST-001). The Extend pages import examples owned by region-hooks (HOOK-EX-*), model-backends (LLM-EX-*), ears (EARS-EX-*), avatar (AVATAR-EX-*), module-contract (MOD-EX-*) and event-bus (BUS-NAT-EX-*); the Connector protocol page is checked against event-bus's `constants.json` (BUS-NAT-FIX-001). `examples/` has its own TypeScript project and Cargo workspace, named by no root manifest, so deployment's image build is unaffected.
 
 ## References
 
@@ -58,14 +58,14 @@ Cited with `<!-- impl: -->` (unannotated): the `docs:*` scripts in `package.json
 | Glossary | DOCS-GLOSS-001 to DOCS-GLOSS-004 | 4 | 4 | 0 | 0 |
 | Links | DOCS-LINK-001 to DOCS-LINK-003 | 3 | 3 | 0 | 0 |
 | Facts | DOCS-FACT-001 to DOCS-FACT-006 | 6 | 5 | 0 | 1 |
-| Architecture excerpts | DOCS-ARCH-001 to DOCS-ARCH-010 | 10 | 10 | 0 | 0 |
+| Architecture excerpts | DOCS-ARCH-001 to DOCS-ARCH-013 | 13 | 13 | 0 | 0 |
 | README | DOCS-README-001 to DOCS-README-004 | 4 | 3 | 0 | 1 |
 | Examples | DOCS-EX-001 to DOCS-EX-005 | 5 | 5 | 0 | 0 |
 | Theme and personality | DOCS-THEME-001 to DOCS-THEME-056 | 56 | 55 | 0 | 1 |
 | Served by the dashboard | DOCS-LIVE-001 to DOCS-LIVE-013 | 13 | 13 | 0 | 0 |
 | Extension guides | DOCS-GUIDE-001 to DOCS-GUIDE-026 | 26 | 26 | 0 | 0 |
 
-**Summary:** 153 of 156 specs implemented; the gaps are DOCS-THEME-017 (the favicon's drawing, checked by eye) and DOCS-FACT-003 and DOCS-README-003 (#393).
+**Summary:** 156 of 159 specs implemented; the gaps are DOCS-THEME-017 (the favicon's drawing, checked by eye) and DOCS-FACT-003 and DOCS-README-003 (#393).
 
 ## Work Required
 

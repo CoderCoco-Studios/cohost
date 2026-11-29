@@ -104,7 +104,7 @@ arrows:
     blocks: [working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory/episodes, memory/viewers, memory/notes, memory/runtime, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, voice, avatar, dashboard/server, dashboard/viewers, dashboard/body, dashboard/say, dashboard/avatar, shared-runtime, connections, module-contract]
     blockedBy: [config]
     detail: event-bus.md
-    next: "218 specs: 213 [x], 0 [ ], 5 [D]. #392: tests take the ports they hand code under test from reservePort (BUS-TEST-013 to -015). BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 build through the mise tasks (#344). (The early-reply events BUS-EVT-052 to 060, the 37-payload catalogue and the timing stamps of BUS-EVT-024 are built, #221)."
+    next: "219 specs: 214 [x], 0 [ ], 5 [D]. #396: control carries an operator say's line id (BUS-EVT-062). #392: tests take the ports they hand code under test from reservePort (BUS-TEST-013 to -015). BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 build through the mise tasks (#344). (The early-reply events BUS-EVT-052 to 060, the 37-payload catalogue and the timing stamps of BUS-EVT-024 are built, #221)."
     drift: null
 
   model-backends:
@@ -307,10 +307,10 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: []
+    blocks: [dashboard/say]
     blockedBy: [config, event-bus, model-backends, region-hooks, working-memory]
     detail: cortex/think.md
-    next: "57 specs: 56 [x], 0 [ ], 1 [D]. Open: CTX-THINK-REPLAN-001, dynamic speech, deferred until a playback position, the interrupted-thought stack and live vision exist. #225 built the early reply's event and gate changes (CTX-THINK-EVT-001, 009, CTX-THINK-GATE-001, CTX-THINK-SAY-006, CTX-THINK-START-002)."
+    next: "58 specs: 57 [x], 0 [ ], 1 [D]. #396: an operator say is published under its control id (CTX-THINK-CTRL-008). Open: CTX-THINK-REPLAN-001, dynamic speech, deferred until a playback position, the interrupted-thought stack and live vision exist. #225 built the early reply's event and gate changes (CTX-THINK-EVT-001, 009, CTX-THINK-GATE-001, CTX-THINK-SAY-006, CTX-THINK-START-002)."
     drift: null
 
   cortex/context:
@@ -503,7 +503,7 @@ arrows:
     blocks: []
     blockedBy: [event-bus]
     detail: dashboard/body.md
-    next: "117 specs: 107 [x], 2 [ ], 8 [D]. Open: the figure's Holo Classic look and parallax (DASH-BODY-011, -044, checked by eye); deferred lab capabilities that wait on event-bus and cortex (Preview, per-line voice and speed), the Attention lab's focus match and the Services test sheet's Spine link."
+    next: "117 specs: 107 [x], 2 [ ], 8 [D]. The Mouth lab's What happened shows the say timeline (#396). Open: the figure's Holo Classic look and parallax (DASH-BODY-011, -044, checked by eye); deferred lab capabilities that wait on event-bus and cortex (Preview, per-line voice and speed), the Attention lab's focus match and the Services test sheet's Spine link."
     drift: null
 
   dashboard/say:
@@ -513,9 +513,9 @@ arrows:
     audited: 2026-11-14
     audited_sha: cb06bf3
     blocks: []
-    blockedBy: [event-bus]
+    blockedBy: [event-bus, cortex/think]
     detail: dashboard/say.md
-    next: "50 specs: 33 [x], 0 [ ], 17 [D]. Open: the say timeline, Preview and the per-line voice and speed (DASH-SAY-010 to -023 among them, DASH-SAY-SINK-008), deferred until event-bus and cortex carry the line id and the preview flag."
+    next: "50 specs: 45 [x], 0 [ ], 5 [D]. #396 built the line id and the correlated say timeline (DASH-SAY-001, -002, -010 to -019). Open: Preview and the per-line voice and speed (DASH-SAY-007, -008, -021, -022, DASH-SAY-SINK-008), deferred until event-bus, cortex and the other Depends-on segments carry voice, speed and the preview flag."
     drift: null
 
   dashboard/avatar:

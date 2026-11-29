@@ -46,7 +46,7 @@ runService({
 Sequence:
 
 1. Create the service logger.
-2. Load the configuration. A config that is present but invalid ends the process with status 1 after logging the loader's message; this is the one startup exit the failure posture allows (HLD Key Design Decisions, Failure posture).
+2. Load the configuration and read the service's heartbeat spec from it (`health(cfg)`). A config that is present but invalid, or a spec that throws on it, ends the process with status 1 after logging the message; this is the one startup exit the failure posture allows (HLD Key Design Decisions, Failure posture).
 3. Create the bus under the service name and start the heartbeat in `starting` with the service's spec.
 4. Call `main(ctx)` with `{ cfg, bus, log, heartbeat, onStop }`. `onStop(fn)` registers a teardown step. The service calls `heartbeat.ready()` or an idle plan itself; `runService` never declares readiness.
 5. Any throw or rejection out of `main` is logged with message `fatal` and ends the process with status 1. A subscription that rejects after the bus's own retry is handled by the code that made it: the injection subscription (`subscribeInject`) logs `inject.request subscription failed` and ends the process with status 1.
@@ -58,12 +58,12 @@ Sequence:
 2. Create the bus from `REDIS_URL`, which needs no configuration.
 3. Start the heartbeat in `starting` with the reason `waiting for credentials`, so the dashboard and `cohostctl deliver` can see which units wait.
 4. Receive the message with `receiveCredentials(unit)`.
-5. Load the configuration with the received credentials (a load failure ends the process with status 1, as in step 2 above), and set the heartbeat's health from `health(cfg)`.
+5. Load the configuration with the received credentials and read `health(cfg)` from it (a load failure, or a spec that throws, ends the process with status 1, as in step 2 above), and set the heartbeat's health from that spec.
 6. Call `main(ctx)`, and continue as in steps 4 to 6 above.
 
 A service whose unit gets no message keeps the first sequence.
 
-**A program that is no unit.** The settings projection is written per unit of the manifest, from the sections its entry declares, so a program whose service name is no unit has no projection to read: an example service run from the checkout, or a reader's own service before it gets its manifest entry. For such a program step 2 reads nothing and gets no credentials message; `cfg` holds no section, as for a unit that declares none, and a section it reads is `undefined` (SHARED-BOOT-012). A unit's service name is checked against its manifest entry by the module contract (MOD-MAN-012), so a misspelt unit name does not reach this path unnoticed.
+**A program that is no unit.** The settings projection is written per unit of the manifest, from the sections its entry declares, so a program whose service name is no unit has no projection to read: an example service run from the checkout, or a reader's own service before it gets its manifest entry. For such a program step 2 reads nothing and gets no credentials message; `cfg` holds no section, as for a unit that declares none, and a section it reads is `undefined` (SHARED-BOOT-012). The bootstrap logs a warning naming the service as no unit, so a misspelt unit name is visible at its first start, and the module contract's test checks every unit's `runService` name, in whichever source file makes the call, against its manifest entry (MOD-MAN-012).
 
 `receiveCredentials(unit)` (SHARED-BOOT-010) reads the message from the file descriptor `COHOST_CREDENTIALS_FD` names to its end when that variable is set (the unit runner's pipe for a host-run program, settings-store STORE-DLV-007), and rejects when that message is refused, since nothing follows it on the closed pipe; otherwise it waits for `/run/cohost/credentials.json`, watching the directory and re-checking at least once a second, then claims the file by renaming it to `.credentials.claimed`, so a later delivery is never the file it deletes, reads the claimed file only when it is a regular file (not a symbolic link) of at most 64 KiB, and deletes it. It validates the message as settings-store STORE-DLV-004 states (format 1, the unit's own id, only declared paths) and resolves with the credentials, which stay in memory. It never logs a value. A refused message is logged with the reason and waited past, so a corrected delivery can follow; the wait has no timeout, because a unit after a reboot waits until the dashboard starts or `mise run deliver` runs.
 

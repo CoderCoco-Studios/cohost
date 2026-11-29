@@ -41,7 +41,7 @@ A service built on `@cohost/bus` gets what the bus gives: every [event](../../st
 
    With no path it prints a usage line and exits with status 1.
 
-   The example needs no settings. `now-playing` is not a unit of the manifest, so `runService` reads no settings projection for it and hands it an empty configuration; a service reads its settings once it has a manifest entry (see below).
+   The example needs no settings. `now-playing` is not a unit of the manifest, so `runService` reads no settings projection for it and hands it an empty configuration, and says so in its first log line, `now-playing is no unit of the manifest: running with no settings`. A service reads its settings once it has a manifest entry (see below).
 
 3. In a second terminal, watch the events it publishes.
 

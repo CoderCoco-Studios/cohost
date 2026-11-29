@@ -90,17 +90,34 @@ test("the entry check fails for an entry that builds its own bus, heartbeat or s
   assert.ok(!OWN_BOOTSTRAP.test("await runService({ service: 'chat', main });"));
 });
 
+const stripComments = (code: string): string => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+const CALLS_RUN_SERVICE = /\brunService\s*(?:<[^>]*>)?\s*\(/;
+
 /**
- * Every `service: "<name>"` literal in the unit's `index.ts`, `health.ts` and `main.ts` (comments removed). `main.ts` holds the
- * boot function that `index.ts` calls for the units that name their runService call there (tools; MOD-MAN-009 allows that).
+ * The files of a unit that name its heartbeat: every source file under `src/` that calls `runService` (an entry, a `main.ts`
+ * or a `boot.ts`, wherever the unit makes the call) and its `health.ts`.
  */
+const heartbeatFiles = (id: string): string[] => {
+  const src = rootPath(`services/${id}/src`);
+  if (!existsSync(src)) return [];
+  return (readdirSync(src, { recursive: true }) as string[])
+    .filter((f) => f.endsWith(".ts"))
+    .filter((f) => f === "health.ts" || CALLS_RUN_SERVICE.test(stripComments(readFileSync(`${src}/${f}`, "utf8"))))
+    .toSorted();
+};
+
+/** Every `service: "<name>"` literal in the unit's heartbeat files (comments removed). */
 const heartbeatNames = (id: string): string[] =>
-  ["index.ts", "health.ts", "main.ts"].flatMap((f) => {
-    const file = rootPath(`services/${id}/src/${f}`);
-    if (!existsSync(file)) return [];
-    const code = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
-    return [...code.matchAll(/\bservice:\s*"([^"]+)"/g)].map((m) => m[1]!);
-  });
+  heartbeatFiles(id).flatMap((f) => [...stripComments(readFileSync(rootPath(`services/${id}/src/${f}`), "utf8")).matchAll(/\bservice:\s*"([^"]+)"/g)].map((m) => m[1]!));
+
+// @spec MOD-MAN-012
+test("the heartbeat-name check reads every source file that calls runService: a boot.ts that makes the call is read", () => {
+  assert.ok(heartbeatFiles("voice").includes("boot.ts"), `voice: ${heartbeatFiles("voice").join(", ")}`);
+  assert.ok(heartbeatFiles("avatar").includes("boot.ts"), `avatar: ${heartbeatFiles("avatar").join(", ")}`);
+  assert.ok(heartbeatFiles("tools").includes("main.ts"));
+  assert.ok(CALLS_RUN_SERVICE.test("void runService<MouthBus>({ service: \"mouth\" })"));
+  assert.ok(!CALLS_RUN_SERVICE.test("// runService({ service: \"x\" })".replace(/\/\/.*$/, "")));
+});
 
 // @spec MOD-MAN-012
 test("for every unit with a Compose service, the name its healthcheck is given equals the service its heartbeat publishes", () => {

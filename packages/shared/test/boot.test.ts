@@ -41,7 +41,7 @@ test("the bootstrap loads config, creates the bus under the service name, starts
     ...r.env,
   } as never);
   await new Promise((x) => setTimeout(x, 5));
-  assert.deepEqual(r.order.filter((o) => o !== "onShutdown"), ["loadConfig", "createBus", "health", "main"]);
+  assert.deepEqual(r.order.filter((o) => o !== "onShutdown"), ["loadConfig", "health", "createBus", "main"]);
   assert.deepEqual(r.created, ["svc"]);
   assert.deepEqual(r.published, ["starting"], "the heartbeat started in `starting`");
   assert.deepEqual(Object.keys(ctx!).toSorted(), ["bus", "cfg", "heartbeat", "log", "onStop"]);
@@ -246,9 +246,10 @@ test("a service that is no unit, with no replaced loader, reads no projection an
     } as never);
     assert.deepEqual(r.exits, []);
     assert.deepEqual(r.lines.filter((l) => l.level === "error"), []);
+    assert.deepEqual(r.lines.filter((l) => l.level === "warn").map((l) => l.msg), ["not-a-unit is no unit of the manifest: running with no settings"]);
     assert.deepEqual(seen.health, {});
     assert.equal(seen.main, seen.health);
-    assert.deepEqual(r.order, ["createBus", "health", "onShutdown", "main"]);
+    assert.deepEqual(r.order, ["health", "createBus", "onShutdown", "main"]);
     await r.shutdown?.();
 
     // A unit of the manifest with no replaced loader still reads its projection, and its absence ends the process.
@@ -257,8 +258,35 @@ test("a service that is no unit, with no replaced loader, reads no projection an
     await runService({ service: "mouth", health: health as never, main: async () => { ran = true; }, ...u.env } as never);
     assert.deepEqual(u.exits, [1]);
     assert.equal(ran, false);
+    assert.ok(!u.lines.some((l) => l.level === "warn" && /no unit of the manifest/.test(String(l.msg))), "a unit gets no warning");
   } finally {
     if (saved === undefined) delete process.env.CONFIG_DIR; else process.env.CONFIG_DIR = saved;
     rmSync(empty, { recursive: true, force: true });
   }
+});
+
+// @spec SHARED-BOOT-002
+test("a health spec that throws on the loaded configuration is logged and ends the process with status 1, with no bus and no main", async () => {
+  const r = rig();
+  let ran = false;
+  await runService({
+    service: "svc", health: () => { throw new Error("health needs a section the configuration lacks"); },
+    main: async () => { ran = true; }, ...r.env,
+  } as never);
+  assert.deepEqual(r.exits, [1]);
+  assert.equal(ran, false);
+  assert.deepEqual(r.created, []);
+  assert.ok(r.lines.some((l) => l.level === "error" && /health needs a section/.test(String(l.msg))));
+
+  // A unit that waits for its credentials: the same, after the heartbeat and bus are stopped.
+  const w = messagedRig(async () => ({ revision: 1, credentials: {} }));
+  let ranW = false;
+  await runService({
+    service: "salience", health: () => { throw new Error("health needs a section the configuration lacks"); },
+    main: async () => { ranW = true; }, ...w.env,
+  } as never);
+  assert.deepEqual(w.exits, [1]);
+  assert.equal(ranW, false);
+  assert.equal(w.stopped, 1);
+  assert.ok(w.lines.some((l) => l.level === "error" && /health needs a section/.test(String(l.msg))));
 });

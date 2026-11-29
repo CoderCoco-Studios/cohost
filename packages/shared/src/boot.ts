@@ -107,16 +107,19 @@ export async function runService<B extends BootBus = Bus>(opts: RunServiceOption
 
   // A replaced loader with no replaced receiver supplies the credentials itself: nothing is delivered, so nothing is waited for.
   const waits = getsCredentials(service) && (opts.receiveCredentials !== undefined || opts.loadConfig === undefined);
+  if (!isUnit && opts.loadConfig === undefined) log.warn(`${service} is no unit of the manifest: running with no settings`);
   if (!waits) {
+    let spec: HeartbeatSpec;
     try {
       cfg = load({});
+      spec = health(cfg); // a spec that cannot be read from the configuration fails the start as a bad configuration does
     } catch (err) {
       log.error(err instanceof Error ? err.message : String(err));
       exit(1);
       return;
     }
     bus = makeBus(service, log);
-    heartbeat = startHeartbeat(bus, { ...health(cfg), service, log, ...interval });
+    heartbeat = startHeartbeat(bus, { ...spec, service, log, ...interval });
     shutdownWith(bus);
   } else {
     bus = makeBus(service, log);
@@ -146,11 +149,11 @@ export async function runService<B extends BootBus = Bus>(opts: RunServiceOption
     if (shuttingDown) return;
     try {
       cfg = load(received.credentials);
+      spec = health(cfg);
     } catch (err) {
       await fail(err instanceof Error ? err.message : String(err));
       return;
     }
-    spec = health(cfg);
     heartbeat.setDetail(spec.detail);
     stateKey = received.stateKey;
   }

@@ -3,14 +3,15 @@
 # where `pnpm prune --prod` dropped @cohost/* links and every container crash-looped).
 # Only services that need no models/credentials: redis + salience affect avatar (the dashboard runs on the host, not in Compose), then tools to check its redis-only network (DEPLOY-NET-004).
 # Each service must reach Compose health status `healthy` with restarts=0 within SMOKE_WAIT seconds (default 60).
-# A test of the base Compose file alone: every Compose command is `docker compose -f docker-compose.yml`, run directly and not
-# through cohostctl compose, so the GPU overlay, the derived profiles and the Stack settings play no part.
+# A test of the base Compose file alone: every Compose command is `docker compose -p cohost-smoke -f docker-compose.yml`, run
+# directly and not through cohostctl compose, so the GPU overlay, the derived profiles and the Stack settings play no part. Its
+# own project, cohost-smoke, keeps the closing `down -v` away from the owner's cohost stack and its volumes.
 # Usage: scripts/compose-smoke.sh [service...]
 # @spec DEPLOY-CI-002
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SERVICES=("$@"); [ ${#SERVICES[@]} -gt 0 ] || SERVICES=(salience affect avatar)
-dc() { docker compose -f docker-compose.yml "$@"; }
+dc() { docker compose -p cohost-smoke -f docker-compose.yml "$@"; }
 
 # The run uses no credential: a temporary settings store seeded from the committed examples, with its master key beside it,
 # gives every unit its projection under ./data/projections/ (the directories the Compose file mounts), so `up` finds them.

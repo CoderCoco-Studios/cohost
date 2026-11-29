@@ -181,6 +181,27 @@ test("start scope: one --profile per service derived on, plus the named service'
   assert.deepEqual(redis.args.slice(3, -3), ["--profile", "eyes", "--profile", "ears"], "an unprofiled service adds no profile");
 });
 
+// @spec CTRL-STACK-053
+test("from a workspace root named for a worktree, every command carries no project flag and no COMPOSE_PROJECT_NAME, so the project is the Compose file's cohost", async () => {
+  const declared = parseYaml(readFileSync(join(repo, "docker-compose.yml"), "utf8")) as { name?: unknown };
+  assert.equal(declared.name, "cohost", "the Compose file names the project (deployment DEPLOY-COMPOSE-036)");
+  const root = join(mkdtempSync(join(tmpdir(), "cohost-builder-")), "anatomy-lab");
+  mkdirSync(root);
+  const { b } = harness({ root, env: { BASE: "1", COMPOSE_PROJECT_NAME: "anatomy-lab" } });
+  const plan = { ...startPlan(read()), stack: OFF };
+  const commands = [
+    await b.observe(["ps", "--all", "--format", "json"]),
+    await b.observe(["stop", "cortex"]),
+    await b.start(plan, ["up", "-d", "cortex"], { named: "cortex" }),
+    await b.start(plan, ["up", "-d", "--remove-orphans"]),
+  ];
+  for (const c of commands) {
+    assert.ok(c.ok);
+    assert.ok(!c.args.some((a) => a === "-p" || a.startsWith("--project-name") || a.startsWith("--project-directory")), c.args.join(" "));
+    assert.equal(c.env.COMPOSE_PROJECT_NAME, undefined);
+  }
+});
+
 // @spec CTRL-STACK-031, CTRL-STACK-036, CTRL-RUNTIME-013
 test("the environment: base kept, every COMPOSE_* removed, COHOST_ISOLATION and the images set, replacing ambient values", async () => {
   const env = { BASE: "1", COMPOSE_FILE: "x.yml", COMPOSE_PROFILES: "eyes", COMPOSE_PROJECT_NAME: "p", COMPOSE_PATH_SEPARATOR: ";", COHOST_ISOLATION: '{"LLM_PROVIDER":"mock"}', KOKORO_IMAGE: "evil:1", SPEACHES_IMAGE: "evil:2" };

@@ -5,7 +5,8 @@
  * feature on and from what that feature needs, from one read of the settings store (settings-store STORE-SET-008). Every
  * `docker compose` command the control plane runs is built here: the executable, `compose -f docker-compose.yml`, the GPU
  * overlay when it applies, the profile flags of the command's scope, then the command's own arguments, with an environment
- * that carries `COHOST_ISOLATION` and the engine images and no `COMPOSE_*` variable.
+ * that carries `COHOST_ISOLATION` and the engine images and no `COMPOSE_*` variable. It passes no `-p`: the project is the
+ * `name: cohost` the Compose file declares, whatever the workspace root directory is called (CTRL-STACK-053).
  */
 import { lstatSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -349,7 +350,7 @@ export function composeEnv(bin: string, base: NodeJS.ProcessEnv, vars: Readonly<
  * command's scope (CTRL-STACK-032), then the command's own arguments; no `--env-file` and no `-p`. Every command is refused
  * while `<workspace root>/.env` exists (CTRL-STACK-037).
  */
-// @spec CTRL-STACK-031, CTRL-STACK-032, CTRL-STACK-033, CTRL-STACK-035, CTRL-STACK-037, CTRL-STACK-012
+// @spec CTRL-STACK-031, CTRL-STACK-032, CTRL-STACK-033, CTRL-STACK-035, CTRL-STACK-037, CTRL-STACK-012, CTRL-STACK-053
 export class ComposeBuilder {
   private readonly onPath: (name: string, env: NodeJS.ProcessEnv) => boolean;
   private readonly gpu: GpuState;

@@ -13,6 +13,10 @@
 #   cohostctl consolidate                        # one-shot viewer-note pass (profile maintenance; best-effort, see below)
 #   cohostctl reembed                            # one-shot vector migration after changing the embedder (memory stopped first)
 
+# The Compose project is always cohost, whatever the directory Compose runs in (a checkout under another folder name or a
+# git worktree), so every checkout addresses the same cohost-<service>-<n> containers and cohost_<volume> volumes.
+name: cohost  # @spec DEPLOY-COMPOSE-036
+
 # The settings every application service gets, whatever its environment: the restart policy, the host gateway, the bus
 # dependency and the container healthcheck. A service that must hold less (tools, DEPLOY-COMPOSE-026) takes this block
 # alone and states its own environment.

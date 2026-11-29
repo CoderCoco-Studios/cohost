@@ -110,6 +110,14 @@ const interpolated = (text: string): { line: number; name: string }[] =>
     return [...code.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => ({ line: i + 1, name: m[1]! }));
   });
 
+// @spec DEPLOY-COMPOSE-036
+test("the base Compose file names the project cohost and the GPU overlay names none, so the project never follows the directory", () => {
+  const base = parse(readFileSync(root("docker-compose.yml"), "utf8"), { merge: true }) as { name?: unknown };
+  assert.equal(base.name, "cohost", "a top-level name: cohost");
+  const gpu = parse(readFileSync(root("docker-compose.gpu.yml"), "utf8"), { merge: true }) as { name?: unknown };
+  assert.equal(gpu.name, undefined, "the overlay leaves the name to the base file");
+});
+
 // @spec DEPLOY-COMPOSE-035
 test("no Compose file carries an env_file key, and the only variables they interpolate are COHOST_ISOLATION, KOKORO_IMAGE and SPEACHES_IMAGE", () => {
   for (const file of ["docker-compose.yml", "docker-compose.gpu.yml"]) {
@@ -252,7 +260,7 @@ function smoke(env: Record<string, string> = {}) {
   const cmds = join(work, "cmds.txt");
   writeFileSync(join(bin, "docker"), [
     "#!/bin/bash",
-    'if [ "$1" = compose ]; then if [ "$2" = -f ] && [ "$3" = docker-compose.yml ] && [ "$4" != -f ]; then set -- compose "${@:4}"; else echo "BARE $*" >> "' + cmds + '"; exit 0; fi; fi',
+    'if [ "$1" = compose ]; then if [ "$2" = -p ] && [ "$3" = cohost-smoke ] && [ "$4" = -f ] && [ "$5" = docker-compose.yml ] && [ "$6" != -f ]; then set -- compose "${@:6}"; else echo "BARE $*" >> "' + cmds + '"; exit 0; fi; fi',
     `echo "$*" >> "${cmds}"`,
     'if [ "$1" = exec ]; then cat > /dev/null; fi',
     'case "$1 $2" in',
@@ -286,10 +294,10 @@ test("compose-smoke.sh writes the projections from a temporary store before its 
 });
 
 // @spec DEPLOY-CI-002
-test("compose-smoke.sh runs every Compose command as docker compose -f docker-compose.yml, with no overlay, no profile and no cohostctl", () => {
+test("compose-smoke.sh runs every Compose command as docker compose -p cohost-smoke -f docker-compose.yml, with no overlay, no profile and no cohostctl", () => {
   const { r, log } = smoke();
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.deepEqual(log.filter((l) => l.startsWith("BARE")), [], "a Compose command without -f docker-compose.yml alone");
+  assert.deepEqual(log.filter((l) => l.startsWith("BARE")), [], "a Compose command without -p cohost-smoke -f docker-compose.yml alone");
   assert.ok(log.some((l) => l.startsWith("compose up")) && log.some((l) => l.startsWith("compose down -v")), log.join(" | "));
   assert.ok(!log.some((l) => /--profile|docker-compose\.gpu/.test(l)));
 });

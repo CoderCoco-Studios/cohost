@@ -76,10 +76,10 @@ I do like knowing my regulars. I do not enjoy being asked to forget them. But ye
 
   ```bash
   mise run cohostctl -- compose down
-  docker volume rm <project>_pg18-data
+  docker volume rm cohost_pg18-data
   ```
 
-  `<project>` is the [Compose](../../start/glossary.md#docker-compose) project name, which is the name of the folder the repository is in (run `docker volume ls` to see the exact name). The next launch creates an empty database. A volume named `<project>_pg-data` belongs to an older Postgres version and is not used; remove it by hand with `docker volume rm <project>_pg-data`.
+  `cohost` is the [Compose](../../start/glossary.md#docker-compose) project name, whatever the folder the repository is in. The next launch creates an empty database. A volume named `cohost_pg-data` belongs to an older Postgres version and is not used; remove it by hand with `docker volume rm cohost_pg-data`.
 
 ## Changing the embedding model
 

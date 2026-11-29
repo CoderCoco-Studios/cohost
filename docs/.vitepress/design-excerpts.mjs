@@ -271,7 +271,12 @@ export function loadDesign(repoRoot) {
     const source = `docs/intent/${path}/${name}-design.md`;
     const shape = nodeShape(root, path);
     if (!shape) throw new Error(`docs/intent/${path}: is neither a leaf LLD (${name}-design.md with ${name}-specs.md) nor a sub-HLD (${name}-design.md with child design nodes)`);
-    const children = shape === 'sub-hld' ? subdirs(root, `docs/intent/${path}`).filter((c) => c !== DECISIONS_DIR).map((c) => `${path}/${c}`) : [];
+    const candidates = subdirs(root, `docs/intent/${path}`).filter((c) => c !== DECISIONS_DIR).map((c) => `${path}/${c}`);
+    if (shape === 'leaf') {
+      const nested = candidates.find((c) => nodeShape(root, c));
+      if (nested) throw new Error(`docs/intent/${path}: holds ${name}-specs.md and the child design node ${posix.basename(nested)}/; a sub-HLD owns no specs, so move the specs into a child or drop the child`);
+    }
+    const children = shape === 'sub-hld' ? candidates : [];
     const body = splitFrontmatter(readText(root, source), source).body;
     const section = extractSection(body, CONTEXT_HEADING);
     if (section === null) throw new Error(`${source}: missing the "## ${CONTEXT_HEADING}" section`);

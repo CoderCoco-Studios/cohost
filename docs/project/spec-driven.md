@@ -25,7 +25,7 @@ HLD → LLDs → EARS → Tests → Code
 | HLD | `docs/high-level-design.md` | Problem, goals, tenets, system design, cross-cutting protocols |
 | LLD | `docs/intent/<segment>/<segment>-design.md` | How one segment works, its decisions and open questions |
 | Sub-HLD | `docs/intent/<segment>/<segment>-design.md`, no specs file | The intent shared by a segment split into child LLDs at `docs/intent/<segment>/<child>/<child>-design.md` |
-| EARS | `<node>-specs.md` beside each leaf LLD | One line per behavior, `PFX-FACET-NNN` (beneath a sub-HLD the prefix is the path, `PFX-CHILD-NNN`), marked `[x]` done / `[ ]` gap / `[D]` deferred |
+| EARS | `<node>-specs.md` beside each leaf LLD | One line per behavior, `PFX-FACET-NNN` (beneath a sub-HLD the prefix is the path and the facet stays, `PFX-CHILD-FACET-NNN` such as `DASH-SRV-HTTP-001`, or `PFX-CHILD-NNN` when the child's code is the facet), marked `[x]` done / `[ ]` gap / `[D]` deferred |
 | Arrow overlay | `docs/arrows/index.yaml` + `docs/arrows/<segment>.md` (`docs/arrows/<segment>/<child>.md` beneath a sub-HLD) | Status, dependencies, drift and work required per segment |
 | Code | `@spec PFX-FACET-NNN` comments | Links code and tests back to the spec line |
 
@@ -35,8 +35,9 @@ Segments: `config`, `event-bus`, `model-backends`, `region-hooks`, `connections`
 `dashboard`, `deployment`, `module-contract`, `docs-site`.
 The design tree nests: a segment that outgrows one design becomes a sub-HLD,
 which holds what its children share and owns no specs, with a folder per child
-LLD beneath it. A sub-HLD has `children` in `index.yaml` and each child names it
-as `parent`. The HLD's Segments table lists segments only.
+LLD or sub-HLD beneath it, to any depth. In `index.yaml` a child is keyed by its
+tree path (`dashboard/viewers`), the sub-HLD lists those paths as `children`, and
+each child names its parent's path as `parent`. The HLD's Segments table lists segments only.
 Start at `docs/arrows/index.yaml`; `blockedBy` gives the dependency order.
 The `@cohost/shared` package is the `shared-runtime` segment.
 

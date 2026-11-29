@@ -10,21 +10,25 @@ HLD → LLDs → EARS → Tests → Code
 ## Files in this directory
 
 - **`index.yaml`** — The design tree and dependency graph. Load this first to
-  understand what's available, what's blocked, and what needs work. Every
-  top-level node sits directly under the root HLD and is either a leaf segment
-  or a sub-HLD whose `children` are leaf segments (each naming it as
-  `parent`), per the header comment in `index.yaml`. The `taxonomy` block
+  understand what's available, what's blocked, and what needs work. The
+  design tree nests to any depth: every node is a leaf segment or a sub-HLD
+  whose `children` are leaf segments or further sub-HLDs. A node below the top
+  level is keyed by its tree path (`dashboard/viewers`), since leaf names
+  repeat across sub-HLDs; the sub-HLD lists those keys as `children` and each
+  child names its parent's key as `parent`. The header comment in
+  `index.yaml` shows the shape. The `taxonomy` block
   groups the top-level nodes for navigation only (platform / senses / brain /
   body / operator).
 - **`{segment-name}.md`** — One file per top-level leaf segment. Orientation
   page with References, Spec Coverage, and Key Findings.
-- **`{sub-hld}/{leaf}.md`** — The arrow doc of a leaf beneath a sub-HLD. A
-  sub-HLD has no arrow doc; its `detail` names its design doc.
+- **`{tree-path}.md`** — The arrow doc of a leaf beneath a sub-HLD, at its
+  tree path (`dashboard/viewers.md`). A sub-HLD has no arrow doc; its `detail`
+  names its design doc.
 
 Design docs live in `docs/intent/{segment}/{segment}-design.md` with EARS specs
 beside them in `{segment}-specs.md`. A sub-HLD's folder holds its design doc,
-no specs file, and one folder per child, `docs/intent/{segment}/{leaf}/` with
-`{leaf}-design.md` and `{leaf}-specs.md`; the child's EARS IDs are
+no specs file, and one folder per child, `docs/intent/{segment}/{child}/` with
+`{child}-design.md` and either `{child}-specs.md` or children of its own; the child's EARS IDs are
 path-concatenated (the sub-HLD's prefix, then the leaf's). Any node may hold a
 `decisions/` folder. The root HLD is `docs/high-level-design.md`.
 

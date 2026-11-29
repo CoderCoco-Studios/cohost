@@ -312,12 +312,12 @@ Every excerpt page opens with a line naming its source file, linked on GitHub, a
 
 The design tree under `docs/intent/` nests. Every node is a folder named for the node, holding `<name>-design.md`, and comes in one of two shapes:
 
-- A **leaf LLD** also holds `<name>-specs.md`. It owns EARS specs.
+- A **leaf LLD** also holds `<name>-specs.md`. It owns EARS specs and has no child nodes.
 - A **sub-HLD** holds no specs file and has one or more child folders, each itself a leaf LLD or a sub-HLD. It holds the intent its children share and owns no specs.
 
 Any node may also hold a `decisions/` folder, which is never a child node. A *segment* is a top-level node, `docs/intent/<segment>/`; the HLD Segments table lists every segment and only segments, so nodes beneath a sub-HLD have no row there. The loaders walk the tree from each segment down to its leaves, to any depth, and publish a page for every node they reach: a node beneath a segment is titled with its path (`dashboard/server`), since leaf names repeat across sub-HLDs, and described as part of its segment, with that segment's role. In the sidebar, the pages of the nodes beneath a segment follow the segment's own page in its taxonomy group, depth first and in folder-name order.
 
-The loaders fail the build, naming the file, when a design node has no Context and Design Philosophy section, when one of the five HLD sections is missing, when the HLD Segments table and the set of top-level leaf LLDs and sub-HLDs under `docs/intent/` disagree, when a folder the table names or a child folder of a sub-HLD is neither a leaf LLD nor a sub-HLD, when a `supersedes:` path names no file, or when they cannot read or parse a design document or its frontmatter. The sidebar's architecture entries come from the same loaders, so a new segment or decision appears without a sidebar edit.
+The loaders fail the build, naming the file, when a design node has no Context and Design Philosophy section, when one of the five HLD sections is missing, when the HLD Segments table and the set of top-level leaf LLDs and sub-HLDs under `docs/intent/` disagree, when a folder the table names or a child folder of a sub-HLD is neither a leaf LLD nor a sub-HLD, when a node holds a specs file beside a child node (a sub-HLD owns no specs), when a `supersedes:` path names no file, or when they cannot read or parse a design document or its frontmatter. The sidebar's architecture entries come from the same loaders, so a new segment or decision appears without a sidebar edit.
 
 ## Publishing boundary
 

@@ -3,16 +3,21 @@ last_updated: 2026-11-28
 
 # Taxonomy is navigational only and lists the top-level nodes of the design tree.
 #
-# The design tree nests (schema v2). A top-level node is either a leaf segment
-# or a sub-HLD:
+# The design tree nests, to any depth (schema v2). Every node is either a leaf
+# segment or a sub-HLD:
 # - A leaf segment owns EARS specs and an arrow doc: `detail:` names its arrow
-#   doc, `docs/arrows/<segment>.md`.
-# - A sub-HLD (`docs/intent/<seg>/<seg>-design.md` with no specs file) owns no
-#   EARS and no arrow doc. Its entry lists `children: [<leaf>, ...]` and its
-#   `detail:` names its design doc, `../intent/<seg>/<seg>-design.md`.
-# - Each child leaf has its own entry with `parent: <seg>` and an arrow doc
-#   mirrored under the parent, `docs/arrows/<seg>/<leaf>.md`. Its EARS IDs are
-#   path-concatenated (the sub-HLD's prefix, then the leaf's).
+#   doc, mirrored on its tree path, `<path>.md` (`docs-site.md`,
+#   `dashboard/viewers.md`).
+# - A sub-HLD (`docs/intent/<path>/<name>-design.md` with no specs file) owns no
+#   EARS and no arrow doc. Its entry lists its children's keys in `children:`
+#   and its `detail:` names its design doc, `../intent/<path>/<name>-design.md`.
+# - A node below the top level is keyed by its tree path, not its folder name,
+#   because `arrows:` is one flat namespace and leaf names repeat across
+#   sub-HLDs (dashboard and memory may each have a `viewers` child):
+#     dashboard:         { children: [dashboard/server, dashboard/viewers], detail: ../intent/dashboard/dashboard-design.md }
+#     dashboard/viewers: { parent: dashboard, detail: dashboard/viewers.md }
+#   `parent:` names the parent's key. A child's EARS IDs are path-concatenated
+#   (its parent's prefix, then its own).
 taxonomy:
   platform:
     - event-bus

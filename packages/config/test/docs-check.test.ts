@@ -937,12 +937,24 @@ test("a sub-HLD segment and every node beneath it get a page at their folder pat
   });
 });
 
-// @spec DOCS-ARCH-011
-test("a decisions folder under a sub-HLD is not a child node, and a leaf's sub-folders are not walked", async () => {
+// @spec DOCS-ARCH-011, DOCS-ARCH-004
+test("a decisions folder is never a child node, and a folder with a specs file and a child design node fails", async () => {
   const { loadDesign } = await lib();
-  await withTree(nestedTree({ "docs/intent/alpha/extra/extra-design.md": LLDX("extra"), "docs/intent/alpha/extra/extra-specs.md": "# s\n" }), async (dir) => {
+  // decisions/ folders (dash/decisions, dash/web/decisions) and a leaf's sub-folder that is no design node are fine
+  await withTree(nestedTree({ "docs/intent/alpha/notes/readme.md": "x" }), async (dir) => {
     assert.deepEqual(loadDesign(dir).segments.map((p: any) => p.slug), ["alpha", "beta", "dash", "dash/core", "dash/core/store", "dash/web"]);
   });
+  // a sub-HLD owns no EARS: a specs file beside a child design node is malformed, at any depth
+  const leafChild = { "docs/intent/alpha/extra/extra-design.md": LLDX("extra"), "docs/intent/alpha/extra/extra-specs.md": "# s\n" };
+  await withTree(nestedTree(leafChild), (dir) => assert.throws(() => loadDesign(dir), /^Error: docs\/intent\/alpha: .*specs.*child design node/));
+  const subChild = { "docs/intent/dash/web/deep/deep-design.md": LLDX("deep"), "docs/intent/dash/web/deep/leaf/leaf-design.md": LLDX("leaf"), "docs/intent/dash/web/deep/leaf/leaf-specs.md": "# s\n" };
+  await withTree(nestedTree(subChild), (dir) => assert.throws(() => loadDesign(dir), /docs\/intent\/dash\/web: .*specs.*child design node/));
+});
+
+// @spec DOCS-ARCH-004
+test("the docs check reports a specs file beside a child design node as DOCS-ARCH-004", () => {
+  const files = { ...nestedTree(), "docs/high-level-design.md": nestedHLD(DASH_ROW + "| operator | docs-site | The docs |\n"), "docs/intent/alpha/extra/extra-design.md": LLDX("extra"), "docs/intent/alpha/extra/extra-specs.md": "# s\n" };
+  fails(checkDesign(files), /docs\/intent\/alpha.*DOCS-ARCH-004/);
 });
 
 // @spec DOCS-ARCH-012

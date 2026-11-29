@@ -122,3 +122,20 @@ test("a say with no id, or an id that is not a UUID version 4, is a 400 and publ
     { cmd: "say", text: "hi", id: null },
   ]);
 });
+
+// @spec DASH-SAY-008, DASH-SRV-HTTP-004
+test("a say's voice and speed are published unchanged on the control; a blank voice or a speed outside 0.25 to 4 is a schema failure", async () => {
+  bus.clear();
+  const r = await control({ cmd: "say", id: ID, text: "hi", voice: "af_bella(2)+af_sky", speed: 0.25 });
+  assert.equal(r.status, 202);
+  assert.deepEqual(bus.of("control"), [{ cmd: "say", id: ID, text: "hi", voice: "af_bella(2)+af_sky", speed: 0.25 }]);
+  bus.clear();
+  assert.equal((await control({ cmd: "say", id: ID, text: "hi", speed: 4 })).status, 202);
+  assert.deepEqual(bus.of("control"), [{ cmd: "say", id: ID, text: "hi", speed: 4 }]);
+  for (const bad of [{ voice: "" }, { speed: 4.5 }, { speed: 0.2 }, { speed: "fast" }]) {
+    bus.clear();
+    const res = await control({ cmd: "say", id: ID, text: "hi", ...bad });
+    assert.equal(res.status, 500, JSON.stringify(bad));
+    assert.equal(bus.published.length, 0, `nothing published for ${JSON.stringify(bad)}`);
+  }
+});

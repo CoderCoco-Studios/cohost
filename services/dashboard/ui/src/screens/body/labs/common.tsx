@@ -72,8 +72,3 @@ export function Wiring({ id }: { id: PartId }) {
     </LabSection>
   );
 }
-
-/** A "Needs backend" note beside a control that waits for one (DASH-BODY-LAB-003). */
-export function NeedsBackend({ children }: { children?: ReactNode }) {
-  return <p className="lab-note">{MARK[NEEDS]} {NEEDS}{children ? <>: {children}</> : null}</p>;
-}

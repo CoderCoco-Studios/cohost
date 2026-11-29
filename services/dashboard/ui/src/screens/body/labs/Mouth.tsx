@@ -3,50 +3,94 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ActionStatus } from "../../../components/ActionStatus";
 import { Slider } from "../../../components/Slider";
 import { Switch } from "../../../components/Switch";
+import { VoicePicker } from "../../../components/VoicePicker";
 import { useAction, useApi, useFeed } from "../../../state/hooks";
 import type { UnitDescriptor } from "../../../state/types";
-import { EXISTS, SAY_OVERRIDES, WIRING } from "../wiring";
 import { AvatarSection } from "./AvatarSection";
-import { LabSection, NeedsBackend, Wiring } from "./common";
+import { LabSection, Wiring } from "./common";
 import { SayLine } from "./SayLine";
 import { WhatHappened } from "./SayTimeline";
 import { parseRouting } from "./routing";
 
-const needsBackend = (call: string): boolean => WIRING.mouth.find((e) => e.call === call)?.status !== EXISTS;
+/** The voice settings the lab starts from, from `GET /config/voice`; `engine` names the voice server in notes. */
+interface SavedVoice { voice: string; speed: number; engine: string }
 
-/** The voice and speed the voice service is set to, from `GET /config/voice`. */
-function useSavedVoice(): { voice: string; speed: number } {
+function useSavedVoice(): SavedVoice {
   const api = useApi();
-  const [saved, setSaved] = useState({ voice: "", speed: 1 });
+  const [saved, setSaved] = useState<SavedVoice>({ voice: "", speed: 1, engine: "kokoro" });
   useEffect(() => {
     let live = true;
     void api.get<{ keys?: Record<string, { value?: unknown }> }>("/config/voice").then((r) => {
       if (!live || !r.ok) return;
       const k = r.data?.keys ?? {};
-      setSaved({ voice: typeof k.voice?.value === "string" ? k.voice.value : "", speed: typeof k.speed?.value === "number" ? k.speed.value : 1 });
+      setSaved({
+        voice: typeof k.voice?.value === "string" ? k.voice.value : "",
+        speed: typeof k.speed?.value === "number" ? k.speed.value : 1,
+        engine: typeof k.engine?.value === "string" && k.engine.value ? k.engine.value : "kokoro",
+      });
     });
     return () => { live = false; };
   }, [api]);
   return saved;
 }
 
-/** Pick a voice: the voice and Speed for the lines this lab sends, disabled while the per-line overrides need a backend; Pitch is deferred. */
-// @spec DASH-BODY-LAB-003, DASH-BODY-LAB-015
-function PickVoice() {
-  const saved = useSavedVoice();
+/** The voice list of `GET /options/voices`: undefined while it loads, null when the route failed. */
+function useVoices(): string[] | null | undefined {
+  const api = useApi();
+  const [voices, setVoices] = useState<string[] | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    void api.get<{ voices?: unknown }>("/options/voices").then((r) => {
+      if (live) setVoices(r.ok && Array.isArray(r.data?.voices) ? r.data.voices.filter((v): v is string => typeof v === "string") : null);
+    });
+    return () => { live = false; };
+  }, [api]);
+  return voices;
+}
+
+/** What the operator picked in Pick a voice; undefined means the saved setting. */
+interface Pick { voice?: string; speed?: number }
+
+/**
+ * The per-line overrides a line carries: the picked voice when it is non-blank and not the saved one, the picked speed when
+ * it is not the saved one, and no speed under pocket (DASH-BODY-LAB-011, DASH-BODY-LAB-013, DASH-BODY-LAB-014).
+ */
+function overridesOf(pick: Pick, saved: SavedVoice): { voice?: string; speed?: number } {
+  const voice = pick.voice?.trim();
+  return {
+    ...(voice && voice !== saved.voice ? { voice } : {}),
+    ...(saved.engine !== "pocket" && pick.speed !== undefined && pick.speed !== saved.speed ? { speed: pick.speed } : {}),
+  };
+}
+
+/**
+ * Pick a voice: the voice select (the Settings voice widget with its Custom mix, or only the configured voice when the list
+ * fails) and Speed, both starting at the saved settings and applied to the lines this lab sends, changing no setting; Speed is
+ * disabled under pocket, which ignores it; Pitch is deferred.
+ */
+// @spec DASH-BODY-LAB-003, DASH-BODY-LAB-011, DASH-BODY-LAB-012, DASH-BODY-LAB-013, DASH-BODY-LAB-014, DASH-BODY-LAB-015
+function PickVoice({ saved, pick, onPick }: { saved: SavedVoice; pick: Pick; onPick: (p: Pick) => void }) {
+  const voices = useVoices();
   const id = useId();
-  const disabled = needsBackend(SAY_OVERRIDES);
+  const pocket = saved.engine === "pocket";
+  const voice = pick.voice ?? saved.voice;
   return (
     <LabSection title="Pick a voice">
-      <div>
-        <label className="label" htmlFor={id}>Voice</label>
-        <select id={id} className="field" disabled={disabled} value={saved.voice} onChange={() => {}}>
-          <option value={saved.voice}>{saved.voice || "the configured voice"}</option>
-        </select>
-      </div>
+      {voices === null ? (
+        <div>
+          <label className="label" htmlFor={id}>Voice</label>
+          <select id={id} className="field" value={saved.voice} onChange={() => {}}>
+            <option value={saved.voice}>{saved.voice || "the configured voice"}</option>
+          </select>
+          <p className="help">Voice list unavailable for {saved.engine}</p>
+        </div>
+      ) : (
+        <VoicePicker key={saved.voice} label="Voice" value={voice} voices={voices ?? []} onChange={(v) => onPick({ ...pick, voice: v })} />
+      )}
       <p className="label">Speed</p>
-      <Slider label="Speed" value={saved.speed} onChange={() => {}} min={0.25} max={4} step={0.05} disabled={disabled} />
-      {disabled ? <NeedsBackend>the voice and speed apply to one line once the say carries them; they change no setting</NeedsBackend> : null}
+      <Slider label="Speed" value={pick.speed ?? saved.speed} onChange={(v) => onPick({ ...pick, speed: v })} min={0.25} max={4} step={0.05} disabled={pocket} />
+      {pocket ? <p className="lab-note">The pocket engine ignores speed.</p> : null}
+      <p className="help">The voice and speed apply to the lines you send from here; they change no setting.</p>
       <p className="label">Pitch <span className="lab-note">Deferred: planned, not built</span></p>
       <Slider label="Pitch (Deferred: planned, not built)" value={0} onChange={() => {}} min={-12} max={12} step={1} disabled />
     </LabSection>
@@ -159,10 +203,12 @@ function usePaused(): boolean {
 // @spec DASH-BODY-LAB-010, DASH-BODY-LAB-003
 export function MouthLab() {
   const paused = usePaused();
+  const saved = useSavedVoice();
+  const [pick, setPick] = useState<Pick>({});
   return (
     <>
-      <PickVoice />
-      <SayLine paused={paused} />
+      <PickVoice saved={saved} pick={pick} onPick={setPick} />
+      <SayLine paused={paused} overrides={overridesOf(pick, saved)} />
       <WhatHappened />
       <Outputs />
       <AvatarSection />

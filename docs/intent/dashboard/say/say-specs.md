@@ -4,7 +4,7 @@ Prefix `DASH-SAY`. Design: [say-design.md](say-design.md). Verified against the 
 
 ## Say path (SAY)
 
-Design: LLD The say path, Playback on the page (Which lines a page plays) and The correlated say timeline. DASH-SAY-001 to DASH-SAY-009 are the `POST /control` route (tests under `services/dashboard/test/`); the rest are the page (tests under `services/dashboard/test/ui/`). "Preview" means a `say` with `preview: true`. A UUID version 4 is the canonical lower- or upper-case 8-4-4-4-12 hex form with version nibble `4` and variant `8`, `9`, `a` or `b`.
+Design: LLD The say path, Playback on the page (Which lines a page plays) and The correlated say timeline. DASH-SAY-001 to DASH-SAY-009, DASH-SAY-023 and DASH-SAY-024 are the `POST /control` route (tests under `services/dashboard/test/`); the rest are the page (tests under `services/dashboard/test/ui/`). "Preview" means a `say` with `preview: true`. A UUID version 4 is the canonical lower- or upper-case 8-4-4-4-12 hex form with version nibble `4` and variant `8`, `9`, `a` or `b`.
 
 - [x] **DASH-SAY-001**: When `POST /control` carries `cmd: "say"` with an `id` that is a UUID version 4 and passes every check of DASH-SAY-002 to DASH-SAY-006, the dashboard shall publish the `control` with that `id` unchanged and respond 202 `{id}`. <!-- test: services/dashboard/test/say-body.test.ts -->
 - [x] **DASH-SAY-002**: If `POST /control` carries `cmd: "say"` with no `id` or an `id` that is not a UUID version 4, then the dashboard shall respond 400 and publish nothing. <!-- test: services/dashboard/test/say-body.test.ts -->
@@ -13,7 +13,7 @@ Design: LLD The say path, Playback on the page (Which lines a page plays) and Th
 - [x] **DASH-SAY-005**: If `POST /control` carries `preview: true` with a `route` other than `["dashboard"]`, or, whatever its `cmd`, a `route` of `["dashboard"]` without `preview: true`, then the dashboard shall respond 400 and publish nothing.
 - [x] **DASH-SAY-006**: If `POST /control` carries `voice`, `speed`, `preview` or `id` with a `cmd` other than `say`, then the dashboard shall respond 400 and publish nothing.
 - [D] **DASH-SAY-007**: When `POST /control` carries a `say` with `preview: true` and no `route`, the dashboard shall publish it with `route: ["dashboard"]`. Deferred: needs event-bus (`preview` on `control`; `route` admitting `dashboard`, BUS-EVT-023).
-- [D] **DASH-SAY-008**: When `POST /control` carries a `say` with `voice`, `speed` or `preview`, the dashboard shall publish each unchanged on the `control`, and a value the event schema rejects (a `speed` outside 0.25 to 4 included) shall be a failure as in DASH-SRV-HTTP-004. Deferred: needs event-bus (`voice`, `speed` and `preview` on `control`).
+- [x] **DASH-SAY-008**: When `POST /control` carries a `say` with `voice` or `speed`, the dashboard shall publish each unchanged on the `control` (event-bus BUS-EVT-063), and a value the event schema rejects (a blank `voice`, a `speed` outside 0.25 to 4) shall be a failure as in DASH-SRV-HTTP-004. <!-- test: services/dashboard/test/say-body.test.ts -->
 - [x] **DASH-SAY-009**: The event schema's rejections of `POST /control` shall stay failures as in DASH-SRV-HTTP-004.
 - [x] **DASH-SAY-010**: Before the Mouth lab sends a `say` (Say on stream or Preview in this tab), the page shall mint a random UUID version 4 as the line id, register it in its timeline store, and only then send `POST /control` with that `id`, so an event of the line that reaches `/ws` before the HTTP answer already matches. <!-- test: services/dashboard/test/ui/say-timeline.test.tsx, services/dashboard/test/ui/mouth-say.test.tsx, services/dashboard/test/ui/body-labs.test.tsx -->
 - [x] **DASH-SAY-011**: The Mouth lab's What happened section shall draw one timeline per line it sent, newest first, built from `/ws` events alone and matched by the line id, keeping the last 10 lines as page state that a reload loses. <!-- test: services/dashboard/test/ui/say-timeline.test.tsx -->
@@ -28,7 +28,8 @@ Design: LLD The say path, Playback on the page (Which lines a page plays) and Th
 - [x] **DASH-SAY-020**: Retired. Every dashboard page that plays audio plays every line that is not a preview whatever its `route`: DASH-SAY-UI-012. Number not reused.
 - [D] **DASH-SAY-021**: When a `voice.utterance` marked `preview` arrives live, only the page that minted its line id and registered it before sending (DASH-SAY-010) shall play it, whatever its header's Audio switch says; the sink view shall never play one. Deferred: needs event-bus and voice (`preview` on `voice.utterance`). <!-- manual: design Manual verification 3 -->
 - [D] **DASH-SAY-022**: When the page plays a preview, it shall post `playing` and `done` to `/sink` with `preview: true`. Deferred: needs event-bus (`preview` on `voice.playing` and `voice.done`). <!-- manual: design Manual verification 3 -->
-- [x] **DASH-SAY-023**: While DASH-SAY-007 and DASH-SAY-008 are deferred, if `POST /control` carries a `preview` member, then the dashboard shall respond 400 and publish nothing.
+- [x] **DASH-SAY-023**: While DASH-SAY-007 and DASH-SAY-024 are deferred, if `POST /control` carries a `preview` member, then the dashboard shall respond 400 and publish nothing.
+- [D] **DASH-SAY-024**: When `POST /control` carries a `say` with `preview`, the dashboard shall publish it unchanged on the `control`. Deferred: needs event-bus (`preview` on `control`).
 
 ## Audio playback on the page
 

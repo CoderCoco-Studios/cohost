@@ -9,7 +9,7 @@ The memory service as a process: its consumer groups, the stores and their schem
 Orientation:
 
 - Design: [runtime-design.md](../../intent/memory/runtime/runtime-design.md); the event table, the durable start and the principles it carries out are the [memory](../../intent/memory/memory-design.md) sub-HLD's.
-- Cross-segment edges: shared-runtime's `runService` and heartbeat; event-bus subscriptions in `resume` with `onReady`; model-backends' `Ollama` and `HashEmbedder`; region-hooks' `hookHealth` and `pingHooks`; control-plane's manifest and heartbeat contract.
+- Cross-segment edges: shared-runtime's `runService` and heartbeat; event-bus subscriptions in `resume` with `onReady`; model-backends' `Ollama` and `HashEmbedder`; region-hooks' `hookHealth` and `pingHooks`; control-plane's manifest and heartbeat contract; settings-store's credentials message, which the one-shots wait for before loading their projection (STORE-DLV-004, `oneshot.ts`).
 
 ## Choices
 
@@ -33,6 +33,9 @@ Orientation:
 
 ### EARS
 - docs/intent/memory/runtime/runtime-specs.md (34 specs, prefix `MEM-RT`: 34 `[x]`, 0 `[ ]`, 0 `[D]`)
+
+### Cross-segment
+- docs/intent/settings-store/settings-store-specs.md (STORE-DLV-004: the one-shots wait for the memory unit's credentials message; cited with MEM-RT-START-007 in services/memory/src/oneshot.ts)
 
 ### Tests
 `@spec MEM-RT-` annotations are in:

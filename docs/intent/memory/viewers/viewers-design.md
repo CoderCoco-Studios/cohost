@@ -39,6 +39,12 @@ msgCount, regular}` (`MEM-VWR-VIEWER-002`; `userId` only when the message has on
 literal in the cortex. Viewer notes live only in `viewer_notes`; the `viewers`
 table has no notes column.
 
+**Owner placeholders.** A name that looks like a viewer key (`<text>:` prefix, any
+letter case) is refused when the owner sets the regular flag, so a placeholder is
+never keyed like a voice or chat row (`MEM-VWR-REG-006`). The refusal also covers a
+display name that contains a colon after its first character (`Dr: Who`): such a
+name cannot be an owner placeholder.
+
 ## Storage
 
 Postgres (created by `init`, `MEM-RT-STORE-001`):
@@ -87,12 +93,6 @@ target must be an existing viewer row that is not itself a voice viewer.
 A Discord id that begins with `id:` or `name:` (any letter case) is refused by
 `touchSpeaker` and `link_discord`: no row, no link, and no chat viewer changes, so a
 Discord id can never form a chat viewer's key (`MEM-VWR-VOICE-011`).
-
-**Owner placeholders.** A name that looks like a viewer key (`<text>:` prefix, any
-letter case) is refused when the owner sets the regular flag, so a placeholder is
-never keyed like a voice or chat row (`MEM-VWR-REG-006`). The refusal also covers a
-display name that contains a colon after its first character (`Dr: Who`): such a
-name cannot be an owner placeholder.
 
 Storage: a `viewer_links(discord_id, user_key, discord_display, created_at, updated_at)` table,
 created by `init` (`MEM-VWR-VOICE-010`). Its `user_key` follows the viewer

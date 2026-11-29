@@ -44,23 +44,7 @@ Every event memory reads and publishes, with the consumer group that reads it; t
 | out | `memory.notes.reply` | | `{id, viewers:[{user, regular, msgCount, notes:[{layer, category, text? (never for health or family), hint?, strength}]}]}` | `surface.ts` (`MEM-NOTES-SURF-001`) |
 | out | `memory.viewers.reply` | | `{id, ok, error?, detail?, data?}` | `admin.ts` (`MEM-NOTES-ADMIN-007`) |
 
-Two consumer groups exist so a recall never queues behind the embed plus INSERT
-writes (`startup.ts`). A third group, `memory-notes`, runs live note capture,
-so a slow classifier call never delays memory writes or recall answers
-(`MEM-NOTES-CAPTURE-001`). All subscribe with the bus start mode `resume`
-(`MEM-RT-EVT-001`): a group the subscription creates starts at the newest entry
-(`XGROUP CREATE ... $`), and a group that already exists resumes after its last
-delivered entry. So:
-
-- on the very first start (no groups yet), events published before the groups are
-  created are never seen;
-- on any later start the service receives everything published while it was
-  down, up to the stream's approximate 20 000-entry cap
-  (`crates/cohost-bus/src/consts.rs`), and stores it. Every other subscribing service
-  uses start mode `latest`, which resets its group to `$` on each start; memory
-  is the exception because the backlog is exactly what it exists to keep.
-
-How the service subscribes, reports ready and handles a handler error is the [runtime](runtime/runtime-design.md#event-handling) leaf's.
+Memory reads the bus in three consumer groups, all with start mode `resume`: `memory` for the writes, `memory-recall` for recall, notes and owner requests, and `memory-notes` for live note capture, so that a recall never queues behind an embed and an insert, and a slow classifier call never delays either. The groups, their start mode and the durable backlog are specified and explained in the [runtime](runtime/runtime-design.md#event-handling) leaf.
 
 ## Viewer text in rows and prompts
 
@@ -80,23 +64,13 @@ Text a person typed is untrusted (HLD tenet 13), and memory is where it is store
 | reflection (`MEM-REFLECT`) | The one-shot reflection pass into the personality's `## Learned` section | [reflection-design.md](reflection/reflection-design.md) |
 | runtime (`MEM-RT`) | Consumer groups and their subscriptions, the stores and their schema, backend and embedder selection, re-embedding, startup and shutdown, health | [runtime-design.md](runtime/runtime-design.md) |
 
-## Edge cases
-
-| Case | Handling | Spec |
-|---|---|---|
-| Mute, pause, `forget_context` | memory ignores `control`; notes are unaffected | `MEM-RT-EVT-002` |
-
 ## Decisions & Alternatives
 
 | Decision | Chosen | Alternatives Considered | Rationale |
 |----------|--------|------------------------|-----------|
 | Where vectors live | Postgres with pgvector, hnsw cosine index | in-process index; dedicated vector DB | One durable store holds memories, viewers and the reflection cursor (`meta`), so a vector search, a viewer update and the cursor share one dependency and one backup; pgvector's hnsw index gives approximate cosine search without running a separate vector service, and an in-process index would not survive a restart; `store.ts` |
-| Two consumer groups | `memory` (writes) and `memory-recall` | one group | Comment `startup.ts`: "so a recall never queues behind the (embed + INSERT) writes." |
-| Capture consumer group | Third group `memory-notes` | classify inside the `memory` group handler |. The classifier call is slower than an embed; in the shared handler it would delay memory writes and, through ordering, `memory.viewer`. `MEM-NOTES-CAPTURE-001` |
-| Restart start mode | `resume` for every group: the backlog published while memory was down is stored | `latest` (reset to `$` each start) like every other subscriber | owner decision 2026-11-01: memory is the durable region and wants the backlog; delivery is still at-most-once across a crash (event-bus); `MEM-RT-EVT-001` |
-| Mute and pause | Memory never reads `control`; it records while the co-host is muted | honour mute/pause | owner decision 2026-11-01: only the services that act on mute and pause (cortex, salience) see them |
 | Write error handling | `remember`/`recall` swallow and warn; a failed `touchViewer` is caught, logged, and the mention is still remembered | throw everywhere; let the bus drop the whole event | owner decision 2026-11-01: the show goes on without memory, and a viewer-table error must not lose the memory itself; `store.ts`, `MEM-VWR-VIEWER-006` |
-| Owner access path | `memory.viewers.request` / `memory.viewers.reply` over the bus | the dashboard queries Postgres; memory serves an HTTP API the dashboard calls | HLD tenet 1: only memory touches Postgres and services do not call each other over HTTP. event names. `MEM-NOTES-ADMIN-*`, `MEM-VWR-ADMIN-006` |
+| Owner access path | `memory.viewers.request` / `memory.viewers.reply` over the bus | the dashboard queries Postgres; memory serves an HTTP API the dashboard calls | HLD tenet 1: only memory touches Postgres and services do not call each other over HTTP. `MEM-NOTES-ADMIN-*`, `MEM-VWR-ADMIN-006` |
 | Viewer text in memory's prompts and rows | Bound on intake with the shared guard; every prompt that reads chat, chat rows or notes bounds and quotes what it renders, once; speech is bounded and unquoted; the capture input carries an origin; a nameless chat line makes no viewer row or note | A private bound and quoting in memory; mark the line only; rely on the bound at the write; quote every kind | One implementation of the treatment serves every prompt (HLD tenet 11). Capture reads every chat line, so it sees the most attacker-chosen text of any prompt. A row or note read back later is viewer text that took a detour through storage, and the store can hold rows written before any limit, so a read-time bound is the one that holds. Speech is the streamer's and guests' (owner decision), so it is not quoted, which is why capture needs the origin. The capture validator and the forbidden-topic filter already limit what an obeyed line could write, so marking is not the only line of defence. |
 | Retention of YouTube viewers | A YouTube viewer is remembered exactly as a Twitch viewer: viewer row, remembered chat lines and notes are kept across streams with no platform-specific expiry. Owner decision 2026-11-16 | Expire YouTube-sourced rows and notes 30 days after the viewer last chatted; store nothing from YouTube (memory ignores `chat.message` with `platform: youtube`) | The YouTube API Services Developer Policies (III.E.4) say that stored API data is to be deleted or refreshed after 30 days, and deleted within 7 days of a user's request. Keeping YouTube viewers' rows and notes indefinitely does not meet the 30-day term, and cohost has no refresh of stored YouTube data; the owner made this decision knowing that. The dashboard's Viewers page is the means of deleting a viewer's notes on request (`clear`, `delete_note`); it has no operation that deletes a viewer's row or stored chat lines. |
 | Testable reflection and startup | `runReflect` (`reflect-run.ts`) and `startMemory` (`startup.ts`) take their dependencies as arguments; `reflect.ts` and `main.ts` only wire them | keep the logic at module load | Both entry files run at import, which made the cursor, readiness, retry and subscription behaviour untestable; `MEM-REFLECT-008`, `MEM-RT-HEALTH-007`, `MEM-RT-EVT-001` |

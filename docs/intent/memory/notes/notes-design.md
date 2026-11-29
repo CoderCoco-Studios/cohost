@@ -12,18 +12,17 @@ Describes the intended design of memory's notes leaf and the code that realizes 
 The co-host remembers recent, relevant things about viewers (what they are doing,
 a cool new thing they got) and who they are as people, without storing or
 surfacing sensitive things badly. Notes are kept for every viewer from their first
-message; regular status does not gate them. The feature is implemented: its specs
-are `[x]`, with tests citing them.
+message; regular status does not gate them.
 
-Settled intent: the purpose, the two layers, strength
-with reinforcement and fade, the sensitivity rules, live capture by a small model,
-the consolidation pass and its two triggers, the delete semantics, owner control
-in the dashboard and that every number is configurable; also the categories, the
-local-only notes models, hint-only surfacing of sensitive notes, no subscriber
-status in the prompt, the 24-hour sensitive cooldown, the 30-day retention of
-soft memories, the best-effort shutdown one-shot with a guaranteed catch-up pass,
-and the consolidator on the cortex's model; also the other formulas, defaults,
-names, event shapes and storage layout described below.
+The leaf's shape: the purpose, the two layers, strength with reinforcement and
+fade, the sensitivity rules, live capture by a small model, the consolidation pass
+and its two triggers, the delete semantics, owner control in the dashboard and
+every number configurable; the categories, the local-only notes models, hint-only
+surfacing of sensitive notes, no subscriber status in the prompt, the 24-hour
+sensitive cooldown, the 30-day retention of soft memories, the best-effort
+shutdown one-shot with a guaranteed catch-up pass, and the consolidator on the
+cortex's model. The formulas, defaults, names, event shapes and storage layout
+are described below.
 
 The notes leaf is everything about those notes: what a note is and how its strength fades, the live capture of notes from chat and speech in the `memory-notes` consumer group, the consolidation pass that cleans them, the `memory.notes.request` answer that surfaces them to the cortex, and the owner's operations on them. Which viewer row a note belongs to is the [viewers](../viewers/viewers-design.md) leaf's; this leaf never resolves an identity by a guess, so a note about a person never lands on someone else. Its two model calls are region hooks that stay on the LAN unless the hook itself names a hosted provider, and the text they read is quoted under the sub-HLD's [untrusted-text policy](../memory-design.md#viewer-text-in-rows-and-prompts). Its consolidation pass holds the one advisory lock the region shares with `reembed` and `reflect`.
 
@@ -312,6 +311,7 @@ How the design handles the interactions a cold reader is likely to ask about:
 
 | Decision | Chosen | Alternatives Considered | Rationale |
 |----------|--------|------------------------|-----------|
+| Capture consumer group | Third group `memory-notes` | classify inside the `memory` group handler | The classifier call is slower than an embed; in the shared handler it would delay memory writes and, through ordering, `memory.viewer`. `MEM-NOTES-CAPTURE-001` |
 | Viewer notes writer | Live capture by a small classifier model, cleaned by a consolidation pass; the owner deletes and restores from the dashboard | reflection pass writes notes between streams; dashboard-only hand-written notes; hand-edited SQL | Owner decision: notes must be current during the stream ("what they're doing lately"), which a between-streams reflection cannot give, and the owner wants to curate, not author, them. A cheap model can afford every line; a stronger model cleans up its mistakes afterwards. `MEM-NOTES-CAPTURE-*`, `MEM-NOTES-CONSOL-*`, `MEM-NOTES-ADMIN-*`, `MEM-VWR-ADMIN-006` |
 | Note shape | Two layers (core, recent) with a strength that mentions reinforce and time fades; core fades slower and can fall back to recent and drop | one flat list with a fixed expiry; an importance score set once by the model; keep notes forever | Owner decision: something mentioned a lot becomes or stays core, stale recent notes disappear, and even core facts eventually go when never mentioned again. Formulas and defaults are. `MEM-NOTES-NOTE-002` to `MEM-NOTES-NOTE-008` |
 | Fade computation | Effective strength computed at read time from stored strength and time | a timer that decays stored values | Read-time math needs no scheduler and is exact for any gap; the consolidation pass only persists layer moves and drops.; `MEM-NOTES-NOTE-002` |

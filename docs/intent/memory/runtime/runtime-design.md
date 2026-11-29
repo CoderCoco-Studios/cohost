@@ -19,6 +19,24 @@ Handler: `createMemoryHandler` in `services/memory/src/region.ts`. One handler
 function is shared by the `memory` and `memory-recall` consumer groups; the
 `memory-notes` group has its own handler (`capture.ts`) (`startup.ts`).
 
+Two consumer groups exist so a recall never queues behind the embed plus INSERT
+writes (`startup.ts`). A third group, `memory-notes`, runs live note capture,
+so a slow classifier call never delays memory writes or recall answers
+(`MEM-NOTES-CAPTURE-001`). All subscribe with the bus start mode `resume`
+(`MEM-RT-EVT-001`): a group the subscription creates starts at the newest entry
+(`XGROUP CREATE ... $`), and a group that already exists resumes after its last
+delivered entry. So:
+
+- on the very first start (no groups yet), events published before the groups are
+  created are never seen;
+- on any later start the service receives everything published while it was
+  down, up to the stream's approximate 20 000-entry cap
+  (`crates/cohost-bus/src/consts.rs`), and stores it. Every other subscribing service
+  uses start mode `latest`, which resets its group to `$` on each start; memory
+  is the exception because the backlog is exactly what it exists to keep.
+
+An event type the handler does not act on (for example `affect.state`) changes nothing and publishes nothing (`MEM-RT-EVT-002`). Memory does not subscribe to `control`, so `pause`, `resume`, `mute` and `forget_context` never reach it and it keeps recording while the co-host is muted (Edge cases, below).
+
 Every subscription passes `start: "resume"` (`startup.ts`). The control-plane
 manifest also starts memory in `resume` mode (`packages/control/src/manifest.ts`);
 a control-plane `fresh` start resets its three groups to `$` first.
@@ -176,10 +194,19 @@ Shutdown: a teardown step registered with the bootstrap stops the bus then close
 Before closing the store, memory records that a shutdown consolidation run is owed
 (`MEM-NOTES-CONSOL-013`, [notes](../notes/notes-design.md#consolidation)).
 
+## Edge cases
+
+| Case | Handling | Spec |
+|---|---|---|
+| Mute, pause, `forget_context` | memory ignores `control`; notes are unaffected | `MEM-RT-EVT-002` |
+
 ## Decisions & Alternatives
 
 | Decision | Chosen | Alternatives Considered | Rationale |
 |----------|--------|------------------------|-----------|
+| Two consumer groups | `memory` (writes) and `memory-recall` | one group | Comment `startup.ts`: "so a recall never queues behind the (embed + INSERT) writes." |
+| Restart start mode | `resume` for every group: the backlog published while memory was down is stored | `latest` (reset to `$` each start) like every other subscriber | owner decision 2026-11-01: memory is the durable region and wants the backlog; delivery is still at-most-once across a crash (event-bus); `MEM-RT-EVT-001` |
+| Mute and pause | Memory never reads `control`; it records while the co-host is muted | honour mute/pause | owner decision 2026-11-01: only the services that act on mute and pause (cortex, salience) see them |
 | Embedder for memory | Always local Ollama unless `embedder=hash` | follow `llm.provider` | Keeps the vector size independent of the chat model: commit `969f6d7` ("Embeddings always come from local Ollama so the memory table's vector size is independent of the chat model"), `packages/config/src/schema.ts`. Not following `llm.provider: mock` is deliberate, "avoids silent offline" (commit `51d5a9c` review notes). |
 | Vector dimension | Probed from a live embedding at first `init` | fixed constant in config | Comment `store.ts`: "Probe embedding size so the table matches whatever model is configured." |
 | Vector dimension mismatch | Fail `init` loudly, no retry, fatal exit | silently keep running; report degraded; migrate or re-embed | owner decision 2026-11-01: a mismatch makes every write and recall fail while health says `ok`, so it must stop startup; migration is decided separately; `MEM-RT-STORE-002` |
@@ -187,8 +214,7 @@ Before closing the store, memory records that a shutdown consolidation run is ow
 | Isolated backend | Separate in-process store that embeds with `@cohost/llm`'s `HashEmbedder` | Its own unsigned hash embedder | One embedder means fake-store tests exercise the vectors hash mode really stores; a second hasher with different tokens, signs and empty-text output made the two disagree. The fake still ignores `brain.memory.embedder` and needs no network. Owner decision (shared-runtime, Hash embedding). |
 | Mode reporting | `mock` if either store or embedder is non-default | per-dependency mode | `live` means memory as a real stream needs it: persistent rows and semantic recall. Either substitute (the in-process store forgets on restart; the hash embedder matches words, not meaning) means recall is not real, so the mode says `mock`; which dependency is substituted is already visible per dependency as `n/a` in `deps`; `health.ts` |
 | Postgres health | Every pool query feeds `deps.postgres` through `tracked()`; `degraded` with a detail while waiting for Ollama or Postgres at startup | startup-only flag; stay `starting` while waiting | owner decision 2026-11-01: the heartbeat reflects runtime dependency state, as the cortex does; `MEM-RT-HEALTH-005`, `MEM-RT-HEALTH-007` |
-| Consumer-group readiness | The bus's `onReady` subscription option (event-bus); startup waits for every group's `onReady` before `ready` | wait with a timer; `resetGroup` first | Implemented in the shared foundation; `MEM-RT-START-005`. |
-| Startup readiness vs group creation | `ready` is reported once every subscription's `onReady` has fired | report ready right after starting the subscriptions; call `resetGroup` first; raw Redis `XGROUP CREATE`; wait with a timer | `resetGroup` would move a resumed group to `$`, and raw Redis access would bypass the bus; the bus's `onReady` hook is the group-exists signal (`MEM-RT-START-005`) |
+| Startup readiness vs group creation | `ready` is reported once every subscription's `onReady` (the bus's group-ready option, event-bus) has fired; startup waits for all of them | report ready right after starting the subscriptions; wait with a timer; call `resetGroup` first; raw Redis `XGROUP CREATE` | `resetGroup` would move a resumed group to `$`, and raw Redis access would bypass the bus; the bus's `onReady` hook is the group-exists signal, implemented in the shared foundation (`MEM-RT-START-005`) |
 | Real-Postgres coverage | The store contract and the Postgres-specific checks run against pgvector in CI (`COHOST_TEST_DATABASE_URL`); they skip with a message where no database is configured | recorded SQL only | The `atttypmod` dimension query, the `(ts, id)` row comparison and `listViewers` are SQL the fakes cannot check. |
 
 ## Open Questions & Future Decisions
@@ -206,5 +232,6 @@ Other segments (direction):
 - event-bus: `Bus.subscribe` with start mode `resume` and the `onReady` group-ready option.
 - config: `loadConfig`, `urls.database`, `brain.memory.{store, embedder}`, the isolation overrides (CFG-ISO-007).
 - model-backends: `Ollama` and `HashEmbedder` (LLM-EMBED-004 to LLM-EMBED-006).
+- settings-store: the one-shots wait for the memory unit's credentials message before they load the configuration from its projection (STORE-DLV-004, `oneshot.ts`).
 - region-hooks: `hookHealth` and `pingHooks` for the two notes hooks (HOOK-HEALTH-004, HOOK-HEALTH-005).
 - control-plane: the heartbeat contract and the manifest that starts memory in `resume` mode with its three groups; deployment: the compose service and the `reembed` job.

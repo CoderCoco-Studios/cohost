@@ -47,7 +47,7 @@ Design: [Streamed lines](episodes-design.md#streamed-lines). A streamed reply is
 
 ## Forgetting a removed message
 
-- [x] **MEM-EPI-FORGET-001**: The memory service shall read `chat.removed` in the `memory` consumer group in start mode `resume`, in the same subscription as `chat.message`. <!-- test: services/memory/test/startup.test.ts, services/memory/test/region.test.ts -->
+- [x] **MEM-EPI-FORGET-001**: The memory service shall read `chat.removed` in the `memory` consumer group in start mode `resume`, in the same subscription as `chat.message`. <!-- test: services/memory/test/startup.test.ts -->
 - [x] **MEM-EPI-FORGET-002**: When a `chat.removed` of `scope` `message` arrives, the memory service shall delete every stored memory row of kind `chat` whose `platform` equals the event's `platform` and whose `message_id` equals its `messageId`, in both stores. <!-- test: services/memory/test/store-contract.ts, services/memory/test/region.test.ts -->
 - [x] **MEM-EPI-FORGET-003**: When a `chat.removed` of `scope` `user` arrives, the memory service shall delete every stored memory row of kind `chat` whose `platform` equals the event's `platform` and whose `user_id` equals its `userId`, in both stores. <!-- test: services/memory/test/store-contract.ts -->
 - [x] **MEM-EPI-FORGET-004**: When a `chat.removed` of `scope` `all` arrives, the memory service shall delete no stored memory row. <!-- test: services/memory/test/store-contract.ts -->

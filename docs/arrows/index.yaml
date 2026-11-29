@@ -283,7 +283,7 @@ arrows:
     audited: 2026-11-14
     audited_sha: cb06bf3
     blocks: []
-    blockedBy: [config, event-bus, model-backends, region-hooks]
+    blockedBy: [config, event-bus, model-backends, region-hooks, settings-store]
     detail: memory/runtime.md
     next: "34 specs: 34 [x], 0 [ ], 0 [D]. Open: none."
     drift: null
@@ -572,7 +572,7 @@ arrows:
     sampled: 2026-11-26
     audited: null
     audited_sha: null
-    blocks: [control-plane, dashboard/server, dashboard/host, dashboard/shell, dashboard/settings, deployment, module-contract, shared-runtime, memory/reflection, chat, avatar]
+    blocks: [control-plane, dashboard/server, dashboard/host, dashboard/shell, dashboard/settings, deployment, module-contract, shared-runtime, memory/reflection, memory/runtime, chat, avatar]
     blockedBy: [config]
     detail: settings-store.md
     next: "69 specs: 68 [x], 1 [ ], 0 [D]. #393 step 1 built: the fixed key path with a test-only override (STORE-KEY-001), the token refused in the process environment only (STORE-TOK-005), the stack read `Store.stackRead()` (STORE-SET-008). #372 steps 1 to 3 built: the package and its config:* tasks, the projections and the delivery, the unit runner, the boot order, the state files, the outbox, and the dashboard's cut-over. Step 4 built: the docs site describes the store. #382: the store-opening tasks are raw (STORE-KEY-002) and the test environment has no default key path (STORE-KEY-001). Open: STORE-DB-007 (no migration until schema version 2)."

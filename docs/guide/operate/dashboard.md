@@ -32,7 +32,7 @@ Unlock this browser: http://127.0.0.1:3000/unlock?n=...
 
 It opens the dashboard already unlocked, so you never paste the control token. The dashboard listens only on your own PC by default. To reach it from another machine, start it with `mise run dashboard --host <address>`, such as `--host 0.0.0.0` (see [Environment and ports](../../advanced/reference/env.md#ports)): the control token and the unlock cookie then cross the network in cleartext, so do it only on a network you trust; never put a port forward or a proxy in front of its port on your PC, because that makes every machine that reaches it look local. An `ssh -L` tunnel you open from your own machine is fine. It is separate from the other pieces of cohost, which run in [containers](../../start/glossary.md#container); the dashboard sits outside them and starts them for you.
 
-The address after the `#` picks the screen: `#live`, `#services`, `#viewers`, `#settings` and `#settings/<section>`. The browser's back and forward buttons move between screens, and you can bookmark any of them.
+The address after the `#` picks the screen: `#body` (with `#body/<part>` or `#body/brain/<lobe>` for a lab), `#services`, `#viewers`, `#settings` and `#settings/<section>`. The browser's back and forward buttons move between screens, and you can bookmark any of them.
 
 ## The header
 

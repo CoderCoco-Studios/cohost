@@ -107,7 +107,7 @@ export function infraContainers(stack: StackSnapshot | null, services: readonly 
 
 /** A launch progress row's state in words (DASH-UI-055). */
 export function rowStateWords(s: ProgressRowState): string {
-  return s; // building, cached, built, failed, restarting, done read as they are
+  return s; // pulling, pulled, building, cached, built, failed, restarting, done read as they are
 }
 
 /** Whether the recorded action is running, finished or failed (DASH-UI-055). */

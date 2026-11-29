@@ -57,7 +57,7 @@ export function storeDerivation(store: { stackRead(): StackRead }): () => Servic
   };
 }
 
-export type ProgressRowState = "building" | "cached" | "built" | "failed" | "restarting" | "done";
+export type ProgressRowState = "pulling" | "pulled" | "building" | "cached" | "built" | "failed" | "restarting" | "done";
 
 /** One service of the launch progress dialog: a build (launch, rebuild) or a unit restart (restart-all). */
 export interface ProgressRow {
@@ -69,6 +69,9 @@ export interface ProgressRow {
   done?: number;
   cached?: number;
   current?: string;
+  /** A pull's bytes downloaded and its size, where known (control-plane CTRL-STACK-054). */
+  downloaded?: number;
+  size?: number;
   detail?: string;
 }
 
@@ -101,6 +104,9 @@ export interface StackLogFile {
   name: string;
   text: string;
 }
+
+/** What a row still in progress reads once the action has ended well (DASH-STACK-011). */
+const ENDED: Partial<Record<ProgressRowState, ProgressRowState>> = { building: "built", pulling: "pulled" };
 
 /** The kinds that keep a progress record. */
 const RECORDED: ReadonlySet<StackActionKind> = new Set(["launch", "rebuild", "restart"]);
@@ -321,7 +327,7 @@ export class StackService {
     const r = this.record;
     if (!r) return null;
     const rows: ProgressRow[] = r.parser
-      ? r.parser.rows().map((b) => ({ ...b, state: r.ok === true && b.state === "building" ? "built" : b.state }))
+      ? r.parser.rows().map((b) => ({ ...b, state: r.ok === true ? ENDED[b.state] ?? b.state : b.state }))
       : r.restarts.map((x) => ({ ...x }));
     return {
       kind: r.kind, startedAt: r.startedAt, running: r.running,

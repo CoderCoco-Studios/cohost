@@ -36,7 +36,7 @@ export interface StackSnapshot {
   derived?: { service: string; on: boolean; reason?: string }[];
 }
 
-export type ProgressRowState = "building" | "cached" | "built" | "failed" | "restarting" | "done";
+export type ProgressRowState = "pulling" | "pulled" | "building" | "cached" | "built" | "failed" | "restarting" | "done";
 
 /** One service of the launch progress dialog (DASH-UI-055). */
 export interface ProgressRow {
@@ -48,6 +48,9 @@ export interface ProgressRow {
   done?: number;
   cached?: number;
   current?: string;
+  /** A pull's bytes downloaded and its size, where known (control-plane CTRL-STACK-054). */
+  downloaded?: number;
+  size?: number;
   detail?: string;
 }
 

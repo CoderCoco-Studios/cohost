@@ -1,0 +1,17 @@
+{"id":"Image busybox:1.36","status":"Working","text":"Pulling"}
+{"id":"Image alpine:3.19","status":"Working","text":"Pulling"}
+{"id":"034d6572bf28","parent_id":"Image busybox:1.36","status":"Working","text":"Pulling fs layer","details":"0B"}
+{"id":"17a39c0ba978","parent_id":"Image alpine:3.19","status":"Working","text":"Pulling fs layer","details":"0B"}
+{"id":"034d6572bf28","parent_id":"Image busybox:1.36","status":"Done","text":"Download complete","details":"0B","percent":100}
+{"id":"5108bc06b83a","parent_id":"Image busybox:1.36","status":"Done","text":"Download complete","details":"0B","percent":100}
+{"id":"034d6572bf28","parent_id":"Image busybox:1.36","status":"Working","text":"Extracting","details":"1B","current":1}
+{"id":"034d6572bf28","parent_id":"Image busybox:1.36","status":"Done","text":"Pull complete","details":"0B","percent":100}
+{"id":"Image busybox:1.36","status":"Done","text":"Pulled"}
+{"id":"fd18d7b2aa35","parent_id":"Image alpine:3.19","status":"Working","text":"Downloading","details":"5.096kB","current":5096,"total":5096,"percent":100}
+{"id":"17a39c0ba978","parent_id":"Image alpine:3.19","status":"Working","text":"Downloading","details":"3.146MB","current":3145728,"total":3419815,"percent":91}
+{"id":"17a39c0ba978","parent_id":"Image alpine:3.19","status":"Done","text":"Download complete","details":"0B","percent":100}
+{"id":"fd18d7b2aa35","parent_id":"Image alpine:3.19","status":"Done","text":"Download complete","details":"0B","percent":100}
+{"id":"17a39c0ba978","parent_id":"Image alpine:3.19","status":"Working","text":"Extracting","details":"1B","current":1}
+{"id":"ef1614f30685","parent_id":"Image alpine:3.19","status":"Done","text":"Download complete","details":"0B","percent":100}
+{"id":"17a39c0ba978","parent_id":"Image alpine:3.19","status":"Done","text":"Pull complete","details":"0B","percent":100}
+{"id":"Image alpine:3.19","status":"Done","text":"Pulled"}

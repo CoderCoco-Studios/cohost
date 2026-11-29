@@ -97,6 +97,18 @@ test("a launch starts a new record, passes each build event to the BuildTerminal
 });
 
 // @spec DASH-STACK-011
+test("a launch's pull is a row from Compose's Pulling event with its bytes, and a row still pulling reads pulled after an ok launch", async () => {
+  const { svc, f } = await started("launch");
+  svc.hooks.onOutput("launch", { type: "compose", id: "Image ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu128", status: "Working", text: "Pulling" });
+  svc.hooks.onOutput("launch", { type: "compose", id: "73389fbd088f", parent: "Image ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu128", status: "Working", text: "Downloading", current: 512, total: 2048, percent: 25 });
+  const p1 = svc.progress()!;
+  assert.deepEqual(p1.rows.map((r) => [r.service, r.state, r.current, r.downloaded, r.size]), [["ghcr.io/remsky/kokoro-fastapi-gpu", "pulling", "Downloading", 512, 2048]]);
+  f.finish({ ok: true });
+  await settled();
+  assert.equal(svc.progress()!.rows[0]!.state, "pulled");
+});
+
+// @spec DASH-STACK-011
 test("a stop or consolidate leaves the record, its terminal and log included; the next rebuild replaces it", async () => {
   const { svc, f } = await started("launch");
   svc.hooks.onOutput("launch", text("line one"));

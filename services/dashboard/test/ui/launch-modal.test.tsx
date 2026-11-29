@@ -265,6 +265,28 @@ test("the dialog names the action and lists a row per service: a building row wi
   assert.match(within(dialog()).getAllByRole("row")[1]!.textContent ?? "", /chat.*failed.*boom/);
 });
 
+// @spec DASH-UI-055
+test("a pulling row shows its layer text and a progress bar of the bytes downloaded with both sizes as text; a pulled row reads complete", async () => {
+  const { app } = await boot("#body");
+  push(app, record({ rows: [
+    { service: "ghcr.io/remsky/kokoro-fastapi-gpu", state: "pulling", total: 0, done: 0, cached: 0, current: "Downloading", downloaded: 512_000_000, size: 1_200_000_000 },
+    { service: "redis", state: "pulling", total: 0, done: 0, cached: 0, current: "Pulling fs layer" },
+  ] }));
+  const rows = within(dialog()).getAllByRole("row").slice(1);
+  assert.match(rows[0]!.textContent ?? "", /kokoro-fastapi-gpu.*pulling.*Downloading.*512\.0 MB of 1\.2 GB/);
+  const bar = within(rows[0]!).getByRole("progressbar");
+  assert.equal(bar.getAttribute("value"), "512000000");
+  assert.equal(bar.getAttribute("max"), "1200000000");
+  assert.equal(bar.getAttribute("aria-label"), "ghcr.io/remsky/kokoro-fastapi-gpu downloaded: 512.0 MB of 1.2 GB");
+  assert.equal(within(rows[1]!).queryByRole("progressbar"), null, "no bar before any layer's size is known");
+  assert.match(rows[1]!.textContent ?? "", /redis.*pulling.*Pulling fs layer/);
+  push(app, record({ rows: [{ service: "redis", state: "pulled", total: 0, done: 0, cached: 0, current: "Pull complete", downloaded: 10, size: 10 }] }));
+  const pulled = within(dialog()).getAllByRole("row")[1]!;
+  assert.match(pulled.textContent ?? "", /redis.*pulled.*complete/);
+  assert.doesNotMatch(pulled.textContent ?? "", /Pull complete|10 B/);
+  assert.equal(within(pulled).queryByRole("progressbar"), null);
+});
+
 // @spec DASH-UI-056
 test("a failure the page saw happen shows in an alert with the failing image and its last error lines", async () => {
   const { app } = await boot("#body");

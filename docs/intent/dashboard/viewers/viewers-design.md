@@ -9,7 +9,7 @@ Describes the intended design of the dashboard's viewers leaf and the code that 
 
 ## Context and Design Philosophy
 
-The viewers leaf is the page through which the owner sees and controls the co-host's notes about viewers. The co-host keeps short, fading notes about viewers (memory segment, Viewer notes) in Postgres; nothing the co-host learns is hidden in a table, so every stored note is visible and deletable here, every deletion is listed with its reason and can be restored, and the regular flag is set here. Viewer notes are the one read the dashboard protects: they never travel on `/ws`, and every `/viewers` route, reads included, needs the control token or an unlocked browser's session cookie.
+The viewers leaf is the page through which the owner sees and controls the co-host's notes about viewers. The co-host keeps short, fading notes about viewers (memory/notes) in Postgres; nothing the co-host learns is hidden in a table, so every stored note is visible and deletable here, every deletion is listed with its reason and can be restored, and the regular flag is set here. Viewer notes are the one read the dashboard protects: they never travel on `/ws`, and every `/viewers` route, reads included, needs the control token or an unlocked browser's session cookie.
 
 Memory owns the notes and answers the page over a bus request and reply; this leaf owns the routes, their protection and the screen. The shared model is the [dashboard](../dashboard-design.md) sub-HLD's.
 
@@ -115,5 +115,5 @@ Files in leaf:
 - `services/dashboard/test/viewers.test.ts`, `services/dashboard/test/ui/viewers.test.tsx`
 
 Other segments (direction):
-- memory: owns the viewer notes and answers `memory.viewers.request` / `memory.notes.request` with their replies (memory, Viewer notes).
+- memory: owns the viewer notes and answers `memory.viewers.request` / `memory.notes.request` with their replies ([memory/notes](../../memory/notes/notes-design.md#owner-operations); `set_regular` and the Discord links: [memory/viewers](../../memory/viewers/viewers-design.md#owner-operations-on-viewers)).
 - event-bus: the request and reply events, correlated by id.

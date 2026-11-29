@@ -480,7 +480,7 @@ Spoken fallback line (design in the [voice](../voice/voice-design.md) Sink Arbit
 
 | 25 | `voice.stop` | `reason`, `ids?` | salience (barge-in, or the yield of an interjected line), cortex (mute or pause) -> voice, mouth, cortex, dashboard page | BUS-EVT-030 |
 
-Forgetting (design in [chat](../chat/chat-design.md) Forgetting a removed message; consumers [working-memory](../working-memory/working-memory-design.md), [affect](../affect/affect-design.md), [memory](../memory/memory-design.md)):
+Forgetting (design in [chat](../chat/chat-design.md) Forgetting a removed message; consumers [working-memory](../working-memory/working-memory-design.md), [affect](../affect/affect-design.md), [memory](../memory/episodes/episodes-design.md#forgetting-a-removed-message)):
 
 | # | Type | Payload | Producers -> consumers (intended) | spec |
 |---|---|---|---|---|

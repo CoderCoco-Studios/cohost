@@ -1,5 +1,7 @@
 // The Long-term memory lab (design: Labs, Long-term memory): what it knows about a viewer, the recall test, consolidation.
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { useRuntime } from "../../../app/providers";
+import type { FeedEvent } from "../../../state/types";
 import { navigate } from "../../../app/routes";
 import { ActionStatus } from "../../../components/ActionStatus";
 import { Button } from "../../../components/Button";
@@ -25,14 +27,21 @@ function ViewerSearch() {
 }
 
 /** A recall sent to memory as a `memory.recall.request`, and the reply that answers it, matched by its id (DASH-LAB-131). */
-// @spec DASH-LAB-131
+// @spec DASH-LAB-131, DASH-BODY-046
 function RecallTest() {
   const api = useApi();
   const action = useAction();
   const id = useId();
   const [query, setQuery] = useState("");
   const [sent, setSent] = useState<string | null>(null);
-  const reply = useFeed((f) => (sent ? f.events.find((e) => e.type === "memory.recall.reply" && (e.data as { id?: unknown }).id === sent) : undefined));
+  // The reply is held in the lab's own state, so the feed dropping it never blanks it (DASH-BODY-046).
+  const { feed } = useRuntime();
+  const [reply, setReply] = useState<FeedEvent | undefined>(undefined);
+  useEffect(() => {
+    if (!sent) return;
+    setReply(feed.state.get().events.find((e) => e.type === "memory.recall.reply" && (e.data as { id?: unknown }).id === sent));
+    return feed.onEvent((ev) => { if (ev.type === "memory.recall.reply" && (ev.data as { id?: unknown } | null)?.id === sent) setReply(ev); });
+  }, [feed, sent]);
   const send = async () => {
     const q = query.trim();
     if (!q) return;

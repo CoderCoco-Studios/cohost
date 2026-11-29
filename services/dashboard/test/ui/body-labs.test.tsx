@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { act, screen, userEvent, within } from "./helpers/render";
+import { act, fireEvent, screen, userEvent, within } from "./helpers/render";
 import { boot, frame, go, inLab, rows, section, services, settle } from "./body-fixture";
 import { UNITS as MANIFEST } from "./services-fixtures";
 import { WIRING } from "../../ui/src/screens/body/wiring";
@@ -571,4 +571,101 @@ test("a lab's feed shows only its part's rows", () => {
   go("#body");
   assert.equal(rows().length, 2, "the overview shows chat.message and vision.summary, not chat.removed");
   assert.match(rows().map((r) => r.textContent).join(" "), /red car/);
+});
+
+// @spec DASH-BODY-046, DASH-LAB-031
+test("the Ears lab keeps what it heard while it is open, even after the feed has dropped those rows", () => {
+  const { app } = boot("#body/ears");
+  inLab("Ears");
+  frame(app, "speech.heard", { speaker: "ada", text: "kept line", source: "discord" });
+  for (let i = 0; i < 310; i++) frame(app, "brain.status", { state: `s${i}` });
+  assert.match(section("What the ears heard").textContent!, /kept line/);
+});
+
+// @spec DASH-BODY-046, DASH-LAB-131
+test("the recall reply stays shown after the feed has dropped it", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/brain/long-term-memory", (a) => a.fetch.on("POST /inject/event", { status: 202, json: { id: "9-0" } }));
+  inLab("Long-term memory");
+  const s = section("Recall test");
+  await user.type(within(s).getByRole("textbox"), "chess");
+  await user.click(within(s).getByRole("button", { name: /Send/ }));
+  await settle();
+  const id = (JSON.parse(app.fetch.callsTo("POST /inject/event")[0]!.body!) as { data: { id: string } }).data.id;
+  frame(app, "memory.recall.reply", { id, memories: [{ ts: 1, kind: "note", who: "Ada", text: "plays chess" }] });
+  for (let i = 0; i < 320; i++) frame(app, "memory.recall.reply", { id: `other${i}`, memories: [] });
+  assert.match(s.textContent!, /Ada: plays chess/);
+});
+
+// --- The Discord gain (DASH-LAB-020) ---------------------------------------------------------------------------------------------
+
+function bootGain(reply?: Parameters<ReturnType<typeof boot>["app"]["fetch"]["on"]>[1]) {
+  const r = boot("#body/mouth", (a) => a.fetch.on("POST /mouth/routing", reply ?? { status: 204 }));
+  act(() => { services(r.app, { mouth: { detail: 'routing {"discord":{"enabled":true,"gain_db":-3}}' } }); });
+  const gain = () => within(section("Outputs")).getByRole("slider", { name: /gain/i }) as HTMLInputElement;
+  const posts = () => r.app.fetch.callsTo("POST /mouth/routing").map((c) => JSON.parse(c.body!) as unknown);
+  return { ...r, gain, posts };
+}
+const wait = (ms: number) => act(async () => { await new Promise((res) => setTimeout(res, ms)); });
+
+// @spec DASH-LAB-020
+test("dragging the gain sends one request, 250 ms after the last move, with the last value", async () => {
+  const { gain, posts } = bootGain();
+  for (const v of ["-5", "-6", "-7", "-8"]) fireEvent.change(gain(), { target: { value: v } });
+  assert.equal(gain().value, "-8", "the slider follows the drag");
+  assert.equal(posts().length, 0, "nothing while dragging");
+  await wait(300);
+  assert.deepEqual(posts(), [{ outputs: { discord: { gain_db: -8 } } }]);
+});
+
+// @spec DASH-LAB-020
+test("releasing the gain commits at once", async () => {
+  const { gain, posts } = bootGain();
+  fireEvent.change(gain(), { target: { value: "2" } });
+  fireEvent.pointerUp(gain());
+  await settle();
+  assert.deepEqual(posts(), [{ outputs: { discord: { gain_db: 2 } } }]);
+  await wait(300);
+  assert.equal(posts().length, 1, "the debounce does not send it again");
+});
+
+// @spec DASH-LAB-020
+test("one gain request at a time: a value set while one is in flight is sent after it, the last one only", async () => {
+  let release!: () => void;
+  const { gain, posts } = bootGain(() => new Promise((r) => { release = () => r({ status: 204 }); }));
+  fireEvent.change(gain(), { target: { value: "1" } });
+  fireEvent.pointerUp(gain());
+  await settle();
+  fireEvent.change(gain(), { target: { value: "4" } });
+  fireEvent.pointerUp(gain());
+  fireEvent.change(gain(), { target: { value: "5" } });
+  fireEvent.pointerUp(gain());
+  await settle();
+  assert.equal(posts().length, 1, "the second waits for the first");
+  await act(async () => { release(); });
+  await settle();
+  assert.deepEqual(posts().map((p) => (p as { outputs: { discord: { gain_db: number } } }).outputs.discord.gain_db), [1, 5]);
+});
+
+// @spec DASH-LAB-020
+test("a gain that is not a number in -40 to 12 is never sent", async () => {
+  const { posts } = bootGain();
+  const box = within(section("Outputs")).getByRole("spinbutton", { name: /gain/i });
+  fireEvent.change(box, { target: { value: "99" } });
+  fireEvent.blur(box);
+  fireEvent.change(box, { target: { value: "" } });
+  fireEvent.blur(box);
+  await wait(300);
+  assert.equal(posts().length, 0);
+});
+
+// @spec DASH-LAB-020
+test("once mouth's heartbeat reports the sent gain, the slider follows the heartbeat again", async () => {
+  const { app, gain } = bootGain();
+  fireEvent.change(gain(), { target: { value: "-10" } });
+  fireEvent.pointerUp(gain());
+  await settle();
+  act(() => { services(app, { mouth: { detail: 'routing {"discord":{"enabled":true,"gain_db":-10}}' } }); });
+  act(() => { services(app, { mouth: { detail: 'routing {"discord":{"enabled":true,"gain_db":6}}' } }); });
+  assert.equal(gain().value, "6", "the local value was cleared when the heartbeat caught up");
 });

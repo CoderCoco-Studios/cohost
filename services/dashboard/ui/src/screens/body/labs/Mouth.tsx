@@ -1,5 +1,5 @@
 // The Mouth lab (design: Labs, Mouth): pick a voice, give it a line, its outputs and the avatar.
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ActionStatus } from "../../../components/ActionStatus";
 import { Slider } from "../../../components/Slider";
 import { Switch } from "../../../components/Switch";
@@ -65,6 +65,56 @@ function PickVoice() {
   );
 }
 
+/** The Discord gain's range in dB (DASH-ROUTE-002). */
+const GAIN_MIN = -40, GAIN_MAX = 12;
+/** How long after the last move of the gain it is sent, when it is not released first (ms). */
+const GAIN_DEBOUNCE_MS = 250;
+
+/**
+ * An output's gain: the drag stays local and is sent on release or blur, or 250 ms after the last move; one request at a
+ * time, the last value set while one is in flight sent after it; a value that is not a number in range is never sent; the
+ * local value gives way to the heartbeat's once the heartbeat reports it (DASH-LAB-020).
+ */
+// @spec DASH-LAB-020
+function GainControl({ id, reported, send }: { id: string; reported: number; send: (gain: number) => Promise<unknown> }) {
+  const [draft, setDraft] = useState<number | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const inFlight = useRef(false);
+  const queued = useRef<number | null>(null);
+  const lastSent = useRef<number | null>(null);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  // The heartbeat caught up with what was sent: follow it again.
+  useEffect(() => { if (draft !== null && reported === draft && lastSent.current === draft) setDraft(null); }, [reported, draft]);
+  const valid = (v: number | null): v is number => v !== null && Number.isFinite(v) && v >= GAIN_MIN && v <= GAIN_MAX;
+  const commit = (v: number | null): void => {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    if (!valid(v) || v === lastSent.current) return;
+    if (inFlight.current) { queued.current = v; return; }
+    inFlight.current = true;
+    lastSent.current = v;
+    void send(v).finally(() => {
+      inFlight.current = false;
+      const next = queued.current;
+      queued.current = null;
+      if (next !== null) commit(next);
+    });
+  };
+  const latest = useRef<number | null>(null);
+  latest.current = draft;
+  const change = (v: number): void => {
+    setDraft(v);
+    latest.current = v;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => commit(latest.current), GAIN_DEBOUNCE_MS);
+  };
+  return (
+    <div onPointerUp={() => commit(latest.current)} onBlur={() => commit(latest.current)} onKeyUp={(e) => { if (e.key === "Enter") commit(latest.current); }}>
+      <Slider label={`${id} gain`} unit="dB" min={GAIN_MIN} max={GAIN_MAX} step={1} value={draft ?? reported} onChange={change} />
+    </div>
+  );
+}
+
 /** Outputs: each running mouth output with its live switch and, for Discord, its gain (DASH-LAB-020). */
 // @spec DASH-LAB-020
 function Outputs() {
@@ -72,20 +122,16 @@ function Outputs() {
   const action = useAction();
   const detail = useFeed((f) => f.services?.find((s) => s.service === "mouth")?.heartbeat?.detail);
   const outputs = useMemo(() => parseRouting(detail), [detail]);
-  const [gain, setGain] = useState<Record<string, number>>({});
   const send = (id: string, patch: { enabled?: boolean; gain_db?: number }) =>
-    void action.run(() => api.post("/mouth/routing", { outputs: { [id]: patch } }, { auth: "control", action: `Change the ${id} output` }), `${id} updated`);
+    action.run(() => api.post("/mouth/routing", { outputs: { [id]: patch } }, { auth: "control", action: `Change the ${id} output` }), `${id} updated`);
   return (
     <LabSection title="Outputs">
       {outputs.length === 0 ? <p className="lab-note">No running output reported yet: mouth states its outputs in its heartbeat.</p> : (
         <ul className="lab-list">
           {outputs.map((o) => (
             <li key={o.id} className="stack-y">
-              <Switch label={o.id} checked={o.enabled} onChange={(on) => send(o.id, { enabled: on })} />
-              {o.gain_db !== undefined ? (
-                <Slider label={`${o.id} gain`} unit="dB" min={-40} max={12} step={1} value={gain[o.id] ?? o.gain_db}
-                  onChange={(v) => { setGain((g) => ({ ...g, [o.id]: v })); send(o.id, { gain_db: v }); }} />
-              ) : null}
+              <Switch label={o.id} checked={o.enabled} onChange={(on) => void send(o.id, { enabled: on })} />
+              {o.gain_db !== undefined ? <GainControl id={o.id} reported={o.gain_db} send={(g) => send(o.id, { gain_db: g })} /> : null}
             </li>
           ))}
         </ul>

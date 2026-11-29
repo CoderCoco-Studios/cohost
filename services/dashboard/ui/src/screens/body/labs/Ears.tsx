@@ -1,6 +1,8 @@
 // The Ears lab (design: Labs, Ears): where to listen, with a test clip or a recording, and what the ears heard.
 import { useEffect, useState } from "react";
+import { useRuntime } from "../../../app/providers";
 import { useApi, useFeed } from "../../../state/hooks";
+import type { FeedEvent } from "../../../state/types";
 import { LabSection, Wiring } from "./common";
 import { InjectForm } from "./InjectForm";
 
@@ -20,12 +22,26 @@ function useSources(): string[] | null {
   return sources;
 }
 
-// @spec DASH-LAB-030, DASH-LAB-031
+/** How many heard lines the lab keeps while it is open. */
+const HEARD_KEPT = 100;
+
+/**
+ * The `speech.heard` lines, held in the lab's own state while it is open (the ones the feed still has when it opens, then
+ * each one that arrives), so the feed dropping its oldest rows never blanks them (DASH-BODY-046).
+ */
+function useHeard(): FeedEvent[] {
+  const { feed } = useRuntime();
+  const [heard, setHeard] = useState<FeedEvent[]>(() => feed.state.get().events.filter((e) => e.type === "speech.heard"));
+  useEffect(() => feed.onEvent((ev) => { if (ev.type === "speech.heard") setHeard((h) => [...h, ev].slice(-HEARD_KEPT)); }), [feed]);
+  return heard;
+}
+
+// @spec DASH-LAB-030, DASH-LAB-031, DASH-BODY-046
 export function EarsLab() {
   const sources = useSources();
   const events = useFeed((f) => f.events);
   const partial = useFeed((f) => f.latest["speech.partial"]);
-  const heard = events.filter((e) => e.type === "speech.heard");
+  const heard = useHeard();
   const clip = events.filter((e) => e.type === "inject.result" && e.source === "ears").at(-1);
   const d = (v: unknown) => (typeof v === "string" ? v : "");
   return (

@@ -80,8 +80,9 @@ test("the log keeps the rendered and part-internal event types, at most 300 of t
   sock().message(ev("4-0", "service.heartbeat"));
   assert.deepEqual(feed.state.get().events.map((e) => e.id), ["1-0", "3-0"]);
   for (let i = 0; i < 350; i++) sock().message(ev(`${10 + i}-0`, "brain.say", { text: String(i) }));
-  const ids = feed.state.get().events.map((e) => e.id);
+  const ids = feed.state.get().events.filter((e) => e.type === "brain.say").map((e) => e.id);
   assert.equal(ids.length, 300);
+  assert.ok(feed.state.get().events.some((e) => e.id === "1-0"), "the part-internal event is not pushed out by rendered rows");
   assert.equal(ids.at(-1), "359-0");
   assert.deepEqual([...FEED_TYPES].toSorted(), ["brain.say", "brain.status", "chat.message", "control", "inject.request", "inject.result", "service.lifecycle", "speech.heard", "tool.request", "tool.result", "tool.timer", "vision.summary", "voice.done", "voice.failed", "voice.playing", "voice.utterance"]);
 });
@@ -187,4 +188,22 @@ test("a socket constructor that throws does not spin: the feed is closed and ret
   clock.tick(1999); assert.equal(attempts, 2);
   feed.stop();
   clock.tick(10_000); assert.equal(attempts, 2);
+});
+
+// @spec DASH-BODY-045, DASH-UI-002
+test("part-internal events have their own cap: they never push out rendered rows, and only the newest 50 speech.partial are kept", () => {
+  const { feed, sock } = setup();
+  sock().open();
+  for (let i = 0; i < 300; i++) sock().message(ev(`r${i}-0`, "brain.status", { state: `s${i}` }));
+  for (let i = 0; i < 120; i++) sock().message(ev(`a${i}-0`, "attention.focus"));
+  for (let i = 0; i < 80; i++) sock().message(ev(`p${i}-0`, "speech.partial", { text: String(i) }));
+  const kept = feed.state.get().events;
+  assert.equal(kept.filter((e) => e.type === "brain.status").length, 300, "the 300 rendered rows stay");
+  assert.equal(kept.filter((e) => e.type === "attention.focus").length, 120);
+  const partials = kept.filter((e) => e.type === "speech.partial");
+  assert.equal(partials.length, 50);
+  assert.equal(partials[0]!.id, "p30-0", "the newest 50");
+  for (let i = 0; i < 400; i++) sock().message(ev(`b${i}-0`, "memory.recall.reply", { id: String(i), memories: [] }));
+  assert.equal(feed.state.get().events.filter((e) => !["brain.status"].includes(e.type)).length, 300, "at most 300 part-internal events");
+  assert.equal(feed.state.get().events.filter((e) => e.type === "brain.status").length, 300);
 });

@@ -33,7 +33,7 @@ const result = (app: TestApp, data: Record<string, unknown>) => act(() => { app.
 const file = (name: string, type: string, size?: number) => { const f = new File(["x"], name, { type }); if (size !== undefined) Object.defineProperty(f, "size", { value: size }); return f; };
 const bodyOf = (app: TestApp, key: string) => JSON.parse(app.fetch.callsTo(key)[0]!.body!) as Record<string, unknown>;
 
-// @spec DASH-UI-009
+// @spec DASH-BODY-UI-009
 test("the panel starts on Text with the viewer fields, remember off, one Send, one status line and the note that tests are treated as real", async () => {
   boot();
   assert.deepEqual(within(within(card()).getByRole("group", { name: "Kind of input" })).getAllByRole("radio").map((r) => r.closest("label")!.textContent), ["Text", "Image", "Audio"]);
@@ -52,7 +52,7 @@ test("the panel starts on Text with the viewer fields, remember off, one Send, o
   assert.equal(adv.querySelector("summary")!.textContent, "Advanced: skip perception and publish straight to the bus");
 });
 
-// @spec DASH-UI-009
+// @spec DASH-BODY-UI-009
 test("Image shows a PNG, JPEG and WebP picker only; Audio shows an audio picker and the viewer name", async () => {
   boot();
   await kind("Image");
@@ -69,7 +69,7 @@ test("Image shows a PNG, JPEG and WebP picker only; Audio shows an audio picker 
   assert.equal(within(card()).getAllByRole("button", { name: /^Send/ }).length, 1);
 });
 
-// @spec DASH-UI-009
+// @spec DASH-BODY-UI-009
 test("a microphone record button is offered only where MediaRecorder and getUserMedia exist", async () => {
   const first = boot();
   await kind("Audio");
@@ -88,7 +88,7 @@ test("a microphone record button is offered only where MediaRecorder and getUser
   } finally { delete g.MediaRecorder; Object.defineProperty(nav, "mediaDevices", { configurable: true, value: undefined }); }
 });
 
-// @spec DASH-UI-009, DASH-UI-010, DASH-UI-015
+// @spec DASH-BODY-UI-009, DASH-BODY-UI-010, DASH-SHELL-UI-015
 test("a service-level text injection posts the viewer fields, then waits for the inject.result of its id and shows it", async () => {
   const user = userEvent.setup();
   const { app } = boot();
@@ -107,7 +107,7 @@ test("a service-level text injection posts the viewer fields, then waits for the
   assert.equal(status().textContent, "ok: queued");
 });
 
-// @spec DASH-UI-010
+// @spec DASH-BODY-UI-010
 test("a result that arrives before the HTTP response is shown when the response arrives", async () => {
   const user = userEvent.setup();
   let release!: () => void;
@@ -120,7 +120,7 @@ test("a result that arrives before the HTTP response is shown when the response 
   await waitFor(() => assert.equal(status().textContent, "ok: early"));
 });
 
-// @spec DASH-UI-010, DASH-UI-015
+// @spec DASH-BODY-UI-010, DASH-SHELL-UI-015
 test("a failed inject.result is an alert with the service's detail", async () => {
   const user = userEvent.setup();
   const { app } = boot();
@@ -135,7 +135,7 @@ test("a failed inject.result is an alert with the service's detail", async () =>
 
 function withTimers(clock: FakeClock) { return <TestInputs timers={{ set: clock.setTimeout, clear: clock.clearTimeout }} />; }
 
-// @spec DASH-UI-010
+// @spec DASH-BODY-UI-010
 test("with no inject.result within 10 s the target is reported as not responding, and the timer is cleared on a result and on unmount", async () => {
   const user = userEvent.setup();
   const { app, unmount } = boot({}, withTimers);
@@ -160,7 +160,7 @@ test("with no inject.result within 10 s the target is reported as not responding
   assert.equal(app.clock.pending, 0, "unmounting clears the timer");
 });
 
-// @spec DASH-UI-009, DASH-UI-010
+// @spec DASH-BODY-UI-009, DASH-BODY-UI-010
 test("Advanced: Bus only limits the kind to Text, offers chat, speech and vision, says image and audio need the real pipeline, and reports no result expected", async () => {
   const user = userEvent.setup();
   const { app } = boot({ text: { status: 202, json: { id: "b1" } } }, withTimers);
@@ -186,7 +186,7 @@ test("Advanced: Bus only limits the kind to Text, offers chat, speech and vision
   assert.equal(within(card()).getAllByRole("radio", { name: /^(Text|Image|Audio)$/ }).length, 3);
 });
 
-// @spec DASH-UI-009
+// @spec DASH-BODY-UI-009
 test("sending with no message asks for one and sends nothing", async () => {
   const user = userEvent.setup();
   const { app } = boot();
@@ -195,7 +195,7 @@ test("sending with no message asks for one and sends nothing", async () => {
   assert.equal(app.fetch.callsTo("POST /inject/text").length, 0);
 });
 
-// @spec DASH-UI-015
+// @spec DASH-SHELL-UI-015
 test("a refused text injection is an alert with the status and detail", async () => {
   const user = userEvent.setup();
   boot({ text: { status: 400, json: { detail: "bad <b>level</b>" } } });
@@ -205,7 +205,7 @@ test("a refused text injection is an alert with the status and detail", async ()
   assert.ok(card().querySelector("b") === null, "the detail is text");
 });
 
-// @spec DASH-UI-009, DASH-UI-010
+// @spec DASH-BODY-UI-009, DASH-BODY-UI-010
 test("an image is posted raw with its content type, level=service and remember in the query, and waits for eyes", async () => {
   const user = userEvent.setup();
   const { app } = boot();
@@ -226,7 +226,7 @@ test("an image is posted raw with its content type, level=service and remember i
   assert.equal(status().textContent, "ok: a cat");
 });
 
-// @spec DASH-UI-009
+// @spec DASH-BODY-UI-009
 test("an audio file is posted with the viewer name and waits for ears", async () => {
   const user = userEvent.setup();
   const { app } = boot();
@@ -240,7 +240,7 @@ test("an audio file is posted with the viewer name and waits for ears", async ()
   assert.equal(call.headers["content-type"], "audio/wav");
 });
 
-// @spec DASH-UI-034
+// @spec DASH-BODY-UI-034
 test("each picker states its size limit in MiB from GET /config/dashboard", async () => {
   const { app } = boot();
   assert.equal(app.fetch.callsTo("GET /config/dashboard").length, 1);
@@ -249,7 +249,7 @@ test("each picker states its size limit in MiB from GET /config/dashboard", asyn
   assert.match(card().textContent!, /Limit: 5 MiB\./);
 });
 
-// @spec DASH-UI-034
+// @spec DASH-BODY-UI-034
 test("when the limits cannot be read the pickers show the defaults, 8 MiB and 25 MiB", async () => {
   const { app } = boot({ limits: "fail" });
   await waitFor(() => assert.equal(app.fetch.callsTo("GET /config/dashboard").length, 1));
@@ -259,7 +259,7 @@ test("when the limits cannot be read the pickers show the defaults, 8 MiB and 25
   assert.match(card().textContent!, /Limit: 25 MiB\./);
 });
 
-// @spec DASH-UI-034
+// @spec DASH-BODY-UI-034
 test("a file larger than the limit is refused beside the picker before any request, and a smaller one is accepted", async () => {
   const user = userEvent.setup();
   const { app } = boot();
@@ -279,7 +279,7 @@ test("a file larger than the limit is refused beside the picker before any reque
   await waitFor(() => assert.equal(app.fetch.calls.filter((c) => c.path.startsWith("/inject/image")).length, 1));
 });
 
-// @spec DASH-UI-034, DASH-UI-015
+// @spec DASH-BODY-UI-034, DASH-SHELL-UI-015
 test("a file the server refuses with 413 or 415 shows the server's detail with its status", async () => {
   const user = userEvent.setup();
   const { app } = boot({ upload: { status: 415, json: { detail: "unsupported media type" } } });
@@ -312,7 +312,7 @@ async function withMicrophone(run: (tracks: { stopped: number }) => Promise<void
   try { await run(tracks); } finally { delete g.MediaRecorder; FakeRecorder.last = undefined; Object.defineProperty(nav, "mediaDevices", { configurable: true, value: undefined }); }
 }
 
-// @spec DASH-UI-009
+// @spec DASH-BODY-UI-009
 test("recording from the microphone stops on the second press, releases the microphone and sends the clip as audio", async () => {
   await withMicrophone(async (tracks) => {
     const user = userEvent.setup();
@@ -329,7 +329,7 @@ test("recording from the microphone stops on the second press, releases the micr
   });
 });
 
-// @spec DASH-UI-009
+// @spec DASH-BODY-UI-009
 test("a refused microphone is reported and unmounting while recording releases it without sending", async () => {
   await withMicrophone(async () => {
     const user = userEvent.setup();
@@ -365,7 +365,7 @@ function lateMicrophone() {
   return { state, getUserMedia };
 }
 
-// @spec DASH-UI-036
+// @spec DASH-BODY-UI-036
 test("pressing Record twice before the permission prompt is answered opens one microphone stream", async () => {
   const late = lateMicrophone();
   await withMicrophone(async () => {
@@ -384,7 +384,7 @@ test("pressing Record twice before the permission prompt is answered opens one m
   }, late.getUserMedia);
 });
 
-// @spec DASH-UI-036
+// @spec DASH-BODY-UI-036
 test("leaving the screen while the permission prompt is open starts no recording and stops the stream's tracks when it arrives", async () => {
   const late = lateMicrophone();
   await withMicrophone(async () => {
@@ -401,7 +401,7 @@ test("leaving the screen while the permission prompt is open starts no recording
   }, late.getUserMedia);
 });
 
-// @spec DASH-UI-036
+// @spec DASH-BODY-UI-036
 test("unmounting while recording stops every track of the stream even when the recorder never reports its stop", async () => {
   const late = lateMicrophone();
   await withMicrophone(async () => {
@@ -417,7 +417,7 @@ test("unmounting while recording stops every track of the stream even when the r
   }, late.getUserMedia);
 });
 
-// @spec DASH-A11Y-003
+// @spec DASH-SHELL-A11Y-003
 test("every control in the panel has an accessible name", async () => {
   boot();
   for (const k of ["Text", "Image", "Audio"]) {

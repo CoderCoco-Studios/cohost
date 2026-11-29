@@ -30,7 +30,7 @@ const assertWithin = (type: string, partId: string) => {
   assert.equal(r.target, partId, `${type} target`);
 };
 
-// @spec DASH-FLOW-002
+// @spec DASH-BODY-FLOW-002
 test("senses: chat.message runs Nerves, Spine, Attention; speech and vision run from their organ to Attention; chat.removed stays in Nerves", () => {
   assertRoute("chat.message", ["nerves", "spine", "attention"], "attention");
   for (const t of ["speech.partial", "speech.early", "speech.retracted", "speech.heard"]) assertRoute(t, ["ears", "attention"], "attention");
@@ -38,7 +38,7 @@ test("senses: chat.message runs Nerves, Spine, Attention; speech and vision run 
   assertWithin("chat.removed", "nerves");
 });
 
-// @spec DASH-FLOW-003
+// @spec DASH-BODY-FLOW-003
 test("thought: focus to Thinking, recall to and from Long-term memory, lines to Mouth, tool events within Thinking", () => {
   assertRoute("attention.focus", ["attention", "thinking"], "thinking");
   assertRoute("memory.recall.request", ["thinking", "long-term-memory"], "long-term-memory");
@@ -48,7 +48,7 @@ test("thought: focus to Thinking, recall to and from Long-term memory, lines to 
   for (const t of ["tool.request", "tool.confirm", "tool.answer", "tool.result", "tool.timer"]) assertWithin(t, "thinking");
 });
 
-// @spec DASH-FLOW-004
+// @spec DASH-BODY-FLOW-004
 test("voice: voice.utterance stays in Mouth; playing, done and failed leave Mouth out through Nerves", () => {
   assertWithin("voice.utterance", "mouth");
   for (const t of ["voice.playing", "voice.done", "voice.failed"]) {
@@ -59,7 +59,7 @@ test("voice: voice.utterance stays in Mouth; playing, done and failed leave Mout
   }
 });
 
-// @spec DASH-FLOW-005
+// @spec DASH-BODY-FLOW-005
 test("affect.state comes to Mood from the part its cause names, by prefix; any other cause, or none, pulses Mood in place", () => {
   const affect = (cause: string) => ({ valence: 0.2, arousal: 0.3, mood: "happy", cause });
   assertRoute("affect.state", ["thinking", "mood"], "mood", affect("said: hello there"));
@@ -73,7 +73,7 @@ test("affect.state comes to Mood from the part its cause names, by prefix; any o
   }
 });
 
-// @spec DASH-FLOW-006
+// @spec DASH-BODY-FLOW-006
 test("control enters at the Dashboard point to Spine, and goes on to Persona, Short-term memory or Thinking by its cmd", () => {
   assertRoute("control", ["dashboard", "spine"], "spine", { cmd: "mute" });
   assertRoute("control", ["dashboard", "spine"], "spine", { cmd: "set_routing", target: "mouth" });
@@ -82,7 +82,7 @@ test("control enters at the Dashboard point to Spine, and goes on to Persona, Sh
   assertRoute("control", ["dashboard", "spine", "thinking"], "thinking", { cmd: "say", text: "hi" });
 });
 
-// @spec DASH-FLOW-007
+// @spec DASH-BODY-FLOW-007
 test("tracked but unrouted types pulse their part in place, with no path", () => {
   const cases: [string, string][] = [
     ["brain.status", "thinking"], ["avatar.state", "mouth"], ["voice.stop", "mouth"], ["attention.resolve", "attention"],
@@ -95,14 +95,14 @@ test("tracked but unrouted types pulse their part in place, with no path", () =>
   }
 });
 
-// @spec DASH-FLOW-007
+// @spec DASH-BODY-FLOW-007
 test("every other type draws nothing", () => {
   for (const t of ["memory.viewer", "tool.catalog", "service.heartbeat", "memory.notes.request", "memory.viewers.reply", "something.new", ""]) {
     assert.equal(flowRoute(ev(t)), null, t);
   }
 });
 
-// @spec DASH-FLOW-019
+// @spec DASH-BODY-FLOW-019
 test("each route and pulse carries its event type's category", () => {
   const cat = (type: string, data: Record<string, unknown> = {}) => flowRoute(ev(type, data))?.category;
   for (const t of ["chat.message", "chat.removed", "speech.partial", "speech.early", "speech.retracted", "speech.heard", "vision.summary"]) assert.equal(cat(t), "sense", t);
@@ -117,7 +117,7 @@ test("each route and pulse carries its event type's category", () => {
   }
 });
 
-// @spec DASH-FLOW-001, DASH-FLOW-008
+// @spec DASH-BODY-FLOW-001, DASH-BODY-FLOW-008
 test("flowRoute is a pure function of the event: the same event gives the same answer, it reads and sends nothing", () => {
   const realFetch = globalThis.fetch;
   let fetched = 0;
@@ -136,7 +136,7 @@ test("flowRoute is a pure function of the event: the same event gives the same a
   } finally { globalThis.fetch = realFetch; }
 });
 
-// @spec DASH-FLOW-001
+// @spec DASH-BODY-FLOW-001
 test("a malformed event never throws: data that is missing or not an object is routed by its type alone", () => {
   for (const data of [undefined, null, 3, "x", []]) {
     assert.doesNotThrow(() => flowRoute({ type: "control", data }));
@@ -146,7 +146,7 @@ test("a malformed event never throws: data that is missing or not an object is r
   assert.deepEqual(r.path, ["dashboard", "spine"]);
 });
 
-// @spec DASH-FLOW-009
+// @spec DASH-BODY-FLOW-009
 test("an arriving packet pulses and flashes its target only; the part it left never flashes", () => {
   assert.deepEqual(arrival(flowRoute(ev("speech.heard"))!), { pulse: "attention", flash: "attention" });
   assert.deepEqual(arrival(flowRoute(ev("vision.summary"))!), { pulse: "attention", flash: "attention" });
@@ -156,14 +156,14 @@ test("an arriving packet pulses and flashes its target only; the part it left ne
   assert.deepEqual(arrival(flowRoute(ev("brain.status"))!), { pulse: "thinking", flash: "thinking" });
 });
 
-// @spec DASH-FLOW-011
+// @spec DASH-BODY-FLOW-011
 test("the line id of brain.say, brain.clause and the voice.* events is their id; any other type names no line", () => {
   for (const t of ["brain.say", "brain.clause", "voice.utterance", "voice.playing", "voice.done", "voice.failed"]) assert.equal(lineIdOf(ev(t, { id: "line-7", seq: 0 })), "line-7", t);
   for (const t of ["chat.message", "tool.request", "inject.result", "memory.recall.request", "attention.focus"]) assert.equal(lineIdOf(ev(t, { id: "x-1" })), undefined, t);
   assert.equal(lineIdOf(ev("brain.say", {})), undefined, "a line event without an id");
 });
 
-// @spec DASH-FLOW-010
+// @spec DASH-BODY-FLOW-010
 test("a streamed line speaks until it is closed and the sink has finished its clause through", () => {
   const m = createMouthSpeaking();
   assert.equal(m.speaking(0), false);
@@ -182,7 +182,7 @@ test("a streamed line speaks until it is closed and the sink has finished its cl
   assert.equal(m.speaking(60), false, "clause through finished on the sink: the line ended, with no final flag");
 });
 
-// @spec DASH-FLOW-010
+// @spec DASH-BODY-FLOW-010
 test("a line also ends when it closes after its clause through already finished, and an operator line ends with its one clause", () => {
   const m = createMouthSpeaking();
   m.apply(ev("brain.say", { id: "s", text: "One.", more: true }), 0);
@@ -199,7 +199,7 @@ test("a line also ends when it closes after its clause through already finished,
   assert.equal(m.speaking(12), false, "a line that is not streamed is one clause");
 });
 
-// @spec DASH-FLOW-010
+// @spec DASH-BODY-FLOW-010
 test("final, interrupted and voice.stop end a line on a sink; a line with no activity for 300 s expires", () => {
   const m = createMouthSpeaking();
   m.apply(ev("brain.say", { id: "b", text: "x", more: true }), 0);

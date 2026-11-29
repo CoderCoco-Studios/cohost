@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { formatHash, parseHash, type Route } from "../../ui/src/app/routes";
 
-// @spec DASH-NAV-001
+// @spec DASH-SHELL-NAV-001
 test("the four views and a settings section are read from the hash", () => {
   assert.deepEqual(parseHash("#body"), { view: "body" });
   assert.deepEqual(parseHash("#services"), { view: "services" });
@@ -13,14 +13,14 @@ test("the four views and a settings section are read from the hash", () => {
   assert.deepEqual(parseHash("#settings/personality"), { view: "settings", section: "personality" });
 });
 
-// @spec DASH-NAV-001
+// @spec DASH-SHELL-NAV-001
 test("an empty or unknown hash opens the Body overview; a section on another view is ignored", () => {
   for (const h of ["", "#", "#nope", "#BODY", "#live", "#settingsx", "#/services", "#main"]) assert.deepEqual(parseHash(h), { view: "body" }, h);
   assert.deepEqual(parseHash("#services/anything"), { view: "services" });
   assert.deepEqual(parseHash("#settings/"), { view: "settings" });
 });
 
-// @spec DASH-NAV-001, DASH-BODY-004
+// @spec DASH-SHELL-NAV-001, DASH-BODY-004
 test("an organ hash and a lobe hash open that part's lab", () => {
   for (const organ of ["eyes", "ears", "mouth", "spine", "nerves", "brain"] as const) assert.deepEqual(parseHash(`#body/${organ}`), { view: "body", part: organ }, organ);
   for (const lobe of ["thinking", "attention", "mood", "persona", "short-term-memory", "long-term-memory"] as const) {
@@ -28,14 +28,14 @@ test("an organ hash and a lobe hash open that part's lab", () => {
   }
 });
 
-// @spec DASH-NAV-001
+// @spec DASH-SHELL-NAV-001
 test("an unknown part under #body/ opens the overview; a lobe is only found under brain/", () => {
   for (const h of ["#body/face", "#body/", "#body/mood", "#body/thinking", "#body/brain/face", "#body/brain/hub", "#body/eyes/extra", "#body/brain/mood/extra", "#body/EYES"]) {
     assert.deepEqual(parseHash(h), { view: "body" }, h);
   }
 });
 
-// @spec DASH-NAV-001
+// @spec DASH-SHELL-NAV-001
 test("#viewers?q=<text> opens Viewers with the URL-decoded search text; an empty q is no search", () => {
   assert.deepEqual(parseHash("#viewers?q=ada"), { view: "viewers", q: "ada" });
   assert.deepEqual(parseHash("#viewers?q=ada%20lovelace"), { view: "viewers", q: "ada lovelace" });
@@ -44,7 +44,7 @@ test("#viewers?q=<text> opens Viewers with the URL-decoded search text; an empty
   assert.equal(parseHash("#viewers?q=%E0%A4%A").view, "viewers", "a malformed escape still opens Viewers");
 });
 
-// @spec DASH-NAV-001
+// @spec DASH-SHELL-NAV-001
 test("a section and a search are decoded, and formatting is the inverse", () => {
   assert.deepEqual(parseHash("#settings/mouth.outputs%2Ehttp"), { view: "settings", section: "mouth.outputs.http" });
   assert.equal(parseHash("#settings/%E0%A4%A").view, "settings");

@@ -8,7 +8,7 @@ import { avatarParams, faceGeometry } from "./avatar";
 /** The pages of `GET /avatar/renderer` the card reads: the frame rate each open renderer page is sent. */
 interface RendererPages { pages: { sentFps: number }[] }
 
-/** The line under the face while the browser driver is named: the renderer pages and the highest frame rate sent to one (DASH-AVS-010). */
+/** The line under the face while the browser driver is named: the renderer pages and the highest frame rate sent to one (DASH-AV-AVS-010). */
 export function rendererLine(r: RendererPages): string {
   const n = r.pages.length;
   if (n === 0) return "Renderer: no page connected";
@@ -20,7 +20,7 @@ export function rendererLine(r: RendererPages): string {
  * Reads `GET /avatar/renderer` every 2 s while `on` (the latest avatar state names the browser driver), the next read scheduled after the last answers. An unavailable route
  * (the LAN listener answers 404) leaves no answer, so no stale line stays on the card.
  */
-// @spec DASH-AVS-010
+// @spec DASH-AV-AVS-010
 function useRendererPages(on: boolean): RendererPages | null | undefined {
   const api = useApi();
   const [pages, setPages] = useState<RendererPages | null | undefined>(undefined);
@@ -45,9 +45,9 @@ function useRendererPages(on: boolean): RendererPages | null | undefined {
 /**
  * The Mouth lab's Avatar section: the avatar preview, the SVG face drawn from the latest `avatar.state`, the driver name (with "(disconnected)" when it
  * is not connected) and the current emotion, which mirrors what the avatar driver receives. `avatar.state` adds no feed
- * row (DASH-UI-004). The card is dimmed and `aria-busy` while the socket is closed (DASH-UI-001).
+ * row (DASH-SHELL-UI-004). The card is dimmed and `aria-busy` while the socket is closed (DASH-SHELL-UI-001).
  */
-// @spec DASH-UI-004, DASH-UI-001, DASH-LAB-021, DASH-UI-054, DASH-AVS-010
+// @spec DASH-SHELL-UI-004, DASH-SHELL-UI-001, DASH-BODY-LAB-021, DASH-SAY-UI-054, DASH-AV-AVS-010
 export function AvatarSection() {
   const latest = useFeed((f) => f.latest["avatar.state"]);
   const waiting = useFeed((f) => f.status === "connecting" && f.stoppedAt === undefined);

@@ -3,7 +3,7 @@
 import type { FeedEvent } from "../../state/types";
 import type { PartId } from "./parts";
 
-/** A packet's category, one `--holo-*` colour each (DASH-FLOW-019). */
+/** A packet's category, one `--holo-*` colour each (DASH-BODY-FLOW-019). */
 export type Category = "sense" | "thought" | "voice" | "control";
 /** A point a packet passes: a part, or the Dashboard entry point outside the figure. */
 export type FlowNode = PartId | "dashboard";
@@ -49,8 +49,8 @@ const CONTROL_ON: Record<string, PartId> = { reload_personality: "persona", forg
 
 const field = (data: unknown, key: string): unknown => (data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>)[key] : undefined);
 
-/** The flow of one bus event, or null when it draws nothing (DASH-FLOW-001). */
-// @spec DASH-FLOW-001, DASH-FLOW-002, DASH-FLOW-003, DASH-FLOW-004, DASH-FLOW-005, DASH-FLOW-006, DASH-FLOW-007, DASH-FLOW-008, DASH-FLOW-019
+/** The flow of one bus event, or null when it draws nothing (DASH-BODY-FLOW-001). */
+// @spec DASH-BODY-FLOW-001, DASH-BODY-FLOW-002, DASH-BODY-FLOW-003, DASH-BODY-FLOW-004, DASH-BODY-FLOW-005, DASH-BODY-FLOW-006, DASH-BODY-FLOW-007, DASH-BODY-FLOW-008, DASH-BODY-FLOW-019
 export function flowRoute(ev: Ev): Flow | null {
   const category = CATEGORY[ev.type];
   if (!category) return null;
@@ -70,8 +70,8 @@ export function flowRoute(ev: Ev): Flow | null {
   return p ? { kind: "pulse", category, part: p } : null;
 }
 
-/** What a packet's arrival does: pulse and flash its target, and nothing else (DASH-FLOW-009). */
-// @spec DASH-FLOW-009
+/** What a packet's arrival does: pulse and flash its target, and nothing else (DASH-BODY-FLOW-009). */
+// @spec DASH-BODY-FLOW-009
 export function arrival(flow: Flow): { pulse?: PartId; flash?: PartId } {
   const at = flow.kind === "route" ? flow.target : flow.part;
   return { pulse: at, flash: at };
@@ -79,8 +79,8 @@ export function arrival(flow: Flow): { pulse?: PartId; flash?: PartId } {
 
 const LINE_TYPES = new Set(["brain.say", "brain.clause", "voice.utterance", "voice.playing", "voice.done", "voice.failed"]);
 
-/** The line id an event names (`brain.say`, `brain.clause`, `voice.*`), or undefined for any other type (DASH-FLOW-011). */
-// @spec DASH-FLOW-011
+/** The line id an event names (`brain.say`, `brain.clause`, `voice.*`), or undefined for any other type (DASH-BODY-FLOW-011). */
+// @spec DASH-BODY-FLOW-011
 export function lineIdOf(ev: Ev): string | undefined {
   if (!LINE_TYPES.has(ev.type)) return undefined;
   const id = field(ev.data, "id");
@@ -90,7 +90,7 @@ export function lineIdOf(ev: Ev): string | undefined {
 /** How long a line stays open on a sink with no activity (event-bus Streamed lines). */
 export const LINE_TIMEOUT_MS = 300_000;
 
-/** Whether Mouth shows as speaking, folded over the events in arrival order at page time `now` (DASH-FLOW-010). */
+/** Whether Mouth shows as speaking, folded over the events in arrival order at page time `now` (DASH-BODY-FLOW-010). */
 export interface MouthSpeaking {
   apply(ev: Ev, now: number): void;
   speaking(now: number): boolean;
@@ -104,7 +104,7 @@ export interface MouthSpeaking {
  * finished clause `through`; or the sink's `final` or `interrupted` `voice.done`; or a `voice.stop` covering the line; or
  * 300 s with no activity for the line.
  */
-// @spec DASH-FLOW-010
+// @spec DASH-BODY-FLOW-010
 export function createMouthSpeaking(): MouthSpeaking {
   /** Per line: its `through` once closed, and when it last had activity. */
   const lines = new Map<string, { through?: number; at: number }>();

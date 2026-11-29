@@ -1,4 +1,4 @@
-// The live preview of the renderer (DASH-AVS-005, DASH-AVS-006): the renderer page embedded in a frame on a checkerboard, the
+// The live preview of the renderer (DASH-AV-AVS-005, DASH-AV-AVS-006): the renderer page embedded in a frame on a checkerboard, the
 // aspect choice kept in local storage, and the unsaved choices posted to the frame as drafts at once and sent again when the
 // frame reloads. The page is the same origin as the frame, so every message names that origin, never `*`.
 import { useEffect, useId, useRef, useState } from "react";
@@ -16,7 +16,7 @@ const ASPECT_KEY = "cohost.avatar.previewAspect";
 /** Posted drafts are sent at most once per this many milliseconds; the last value of a burst is sent after the pause. */
 const DRAFT_GAP_MS = 100;
 
-/** The stored aspect, or 16:9 when none is stored, the stored text is not one of the three, or storage refuses to read (DASH-AVS-005). */
+/** The stored aspect, or 16:9 when none is stored, the stored text is not one of the three, or storage refuses to read (DASH-AV-AVS-005). */
 export function readAspect(local: Storage | undefined): Aspect {
   try {
     const v = local?.getItem(ASPECT_KEY);
@@ -33,7 +33,7 @@ export interface Framing { zoom: number; offsetY: number; turn: number }
 export interface Drafts { model?: string; framing?: Framing; framingEdited: boolean }
 const FRAMING_KEYS = ["zoom", "offset_y", "turn"];
 
-/** The drafts of a section's edits. A framing set with a number that is not finite or a zoom at or below 0 is not posted (DASH-AVS-006). */
+/** The drafts of a section's edits. A framing set with a number that is not finite or a zoom at or below 0 is not posted (DASH-AV-AVS-006). */
 export function draftsOf(st: SectionState): Drafts {
   const e = st.edits;
   const value = (k: string, d: number): number => {
@@ -50,7 +50,7 @@ export function draftsOf(st: SectionState): Drafts {
   };
 }
 
-// @spec DASH-AVS-005, DASH-AVS-006
+// @spec DASH-AV-AVS-005, DASH-AV-AVS-006
 /** The preview of the renderer in the Avatar settings. `st` is the renderer section, whose edits are the drafts. */
 export function AvatarPreview({ st }: { st: SectionState }) {
   const { local } = useRuntime();

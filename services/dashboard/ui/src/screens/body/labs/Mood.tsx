@@ -5,7 +5,7 @@ import { LabSection, LabSettings, Wiring } from "./common";
 const num = (v: unknown): string => (typeof v === "number" ? v.toFixed(2) : "—");
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
-// @spec DASH-LAB-100, DASH-LAB-101
+// @spec DASH-BODY-LAB-100, DASH-BODY-LAB-101
 export function MoodLab() {
   const latest = useFeed((f) => f.latest["affect.state"]);
   const events = useFeed((f) => f.events);

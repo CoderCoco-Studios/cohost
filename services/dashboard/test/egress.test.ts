@@ -35,7 +35,7 @@ const MIXED: Edits = {
   llm: { provider: "anthropic" },
 };
 
-// @spec DASH-EGR-001
+// @spec DASH-HOST-EGR-001
 test("GET /egress answers {destinations} from egressDestinations over the stored settings, ungated, with network.lan applied", async () => {
   const t = await boot(MIXED);
   const r = await t.get();
@@ -49,7 +49,7 @@ test("GET /egress answers {destinations} from egressDestinations over the stored
   for (const d of destinations) assert.equal(typeof d.offLan, "boolean");
 });
 
-// @spec DASH-EGR-001
+// @spec DASH-HOST-EGR-001
 test("a host named in network.lan, and a bare Compose service name, read as the LAN", async () => {
   const t = await boot({
     network: { lan: ["corp.example.com"] },
@@ -63,7 +63,7 @@ test("a host named in network.lan, and a bare Compose service name, read as the 
   assert.equal(ears.offLan, false);
 });
 
-// @spec DASH-EGR-001
+// @spec DASH-HOST-EGR-001
 test("the answer follows the store: it is read afresh on every request, not held from the first", async () => {
   const t = await boot({ voice: { engine: "openai", "openai.base_url": "https://one.example.com/v1" } });
   const host = async () => ((await (await t.get()).json()) as { destinations: Entry[] }).destinations.find((d) => d.service === "voice")!.host;
@@ -72,14 +72,14 @@ test("the answer follows the store: it is read afresh on every request, not held
   assert.equal(await host(), "two.example.com");
 });
 
-// @spec DASH-EGR-002
+// @spec DASH-HOST-EGR-002
 test("GET /egress is not served on the LAN listener: 404", async () => {
   const t = await boot(MIXED);
   assert.equal((await t.get()).status, 200);
   assert.equal((await t.lanGet()).status, 404);
 });
 
-// @spec DASH-EGR-003
+// @spec DASH-HOST-EGR-003
 test("no answer carries a secret value: not a stored credential, not credentials inside a configured URL", async () => {
   const t = await boot(
     { voice: { engine: "openai", "openai.base_url": "https://user:pw-URL-SECRET@api.example.com/v1" } },
@@ -91,7 +91,7 @@ test("no answer carries a secret value: not a stored credential, not credentials
   for (const s of ["sk-SECRET-KEY-123", "sk-SECRET-CLAUDE", "pw-URL-SECRET"]) assert.ok(!text.includes(s), `the answer holds ${s}`);
 });
 
-// @spec DASH-EGR-004
+// @spec DASH-HOST-EGR-004
 test("stored settings that fail the schema answer 500 {ok: false, detail} naming the store's error, no-store, and the next request re-reads", async () => {
   const t = await boot(MIXED);
   const voice = storedSection(t.store, "voice");

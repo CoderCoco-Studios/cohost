@@ -56,9 +56,9 @@ async function open(o: Opts = {}) {
   return b;
 }
 
-// ---------------------------------------------------------------- the group (DASH-AVS-001)
+// ---------------------------------------------------------------- the group (DASH-AV-AVS-001)
 
-// @spec DASH-AVS-001, DASH-SET-002
+// @spec DASH-AV-AVS-001, DASH-SET-002
 test("the renderer section is a group titled Avatar renderer on the Avatar page, and its header line says a save applies at once, open pages included, and restarts nothing", async () => {
   await open();
   assert.ok(group(), "a group titled Avatar renderer");
@@ -67,9 +67,9 @@ test("the renderer section is a group titled Avatar renderer on the Avatar page,
   assert.ok(key("zoom") && key("offset_y") && key("turn"), "the three framing keys are in the group");
 });
 
-// ---------------------------------------------------------------- the list (DASH-AVS-002)
+// ---------------------------------------------------------------- the list (DASH-AV-AVS-002)
 
-// @spec DASH-AVS-002
+// @spec DASH-AV-AVS-002
 test("the list is radio options after None: name, size, VRM version, title and authors, licence line, usage pairs and expression names", async () => {
   await open({ models: [model("Kiki.vrm", { vrm: "0", authors: ["Ann", "Bo"] }), model("Mimi.vrm", { vrm: "1" })] });
   const radios = screen.getAllByRole("radio", { name: /None|\.vrm/ }).map((r) => r.getAttribute("name") === null ? text(r.closest("label")) : text(r.closest("li")));
@@ -88,7 +88,7 @@ test("the list is radio options after None: name, size, VRM version, title and a
   assert.equal((screen.getByRole("radio", { name: /None/ }) as HTMLInputElement).checked, true, "no model saved: None is selected");
 });
 
-// @spec DASH-AVS-002
+// @spec DASH-AV-AVS-002
 test("the saved active model carries a badge and a disabled Delete with its reason; another row's Delete is enabled", async () => {
   await open({ active: "Kiki.vrm", renderer: { model: "Kiki.vrm" } });
   const active = rowOf(/Kiki\.vrm/);
@@ -100,7 +100,7 @@ test("the saved active model carries a badge and a disabled Delete with its reas
   assert.equal((within(rowOf(/Mimi\.vrm/)).getByRole("button", { name: /^Delete/ }) as HTMLButtonElement).disabled, false);
 });
 
-// @spec DASH-AVS-002, DASH-AVS-006
+// @spec DASH-AV-AVS-002, DASH-AV-AVS-006
 test("choosing another row is an unsaved edit with its own badge, until Discard; the badge leaves with it", async () => {
   await open({ active: "Kiki.vrm", renderer: { model: "Kiki.vrm" } });
   const user = userEvent.setup();
@@ -114,7 +114,7 @@ test("choosing another row is an unsaved edit with its own badge, until Discard;
   assert.equal((screen.getByRole("radio", { name: /Kiki\.vrm/ }) as HTMLInputElement).checked, true);
 });
 
-// @spec DASH-AVS-002
+// @spec DASH-AV-AVS-002
 test("a row with an error shows the error and no metadata, and is not selectable", async () => {
   await open({ models: [model("Kiki.vrm"), brokenModel("Bad.vrm", "the file is not a glTF container")] });
   const bad = rowOf(/Bad\.vrm/);
@@ -126,7 +126,7 @@ test("a row with an error shows the error and no metadata, and is not selectable
   assert.doesNotMatch(text(bad), /VRM [01]/);
 });
 
-// @spec DASH-AVS-002
+// @spec DASH-AV-AVS-002
 test("an empty store lists only None, and a failed list read says so and leaves the other settings usable", async () => {
   await open({ models: [] });
   assert.equal(screen.getAllByRole("radio", { name: /None|\.vrm/ }).length, 1);
@@ -135,7 +135,7 @@ test("an empty store lists only None, and a failed list read says so and leaves 
   assert.ok(key("zoom"), "the sliders still render");
 });
 
-// @spec DASH-AVS-002
+// @spec DASH-AV-AVS-002
 test("on the LAN listener the model list is 404: the widget says the models are not available here and offers no upload or delete", async () => {
   await open({ routes: { "GET /avatar/models": { status: 404, text: "not found" } } });
   assert.match(text(group()), /not available/i);
@@ -143,7 +143,7 @@ test("on the LAN listener the model list is 404: the widget says the models are 
   assert.equal(within(group()).queryAllByRole("button", { name: /^Delete/ }).length, 0);
 });
 
-// @spec DASH-AVS-002, DASH-MDL-033
+// @spec DASH-AV-AVS-002, DASH-AV-MDL-033
 test("Delete sends DELETE /avatar/models/<encoded name> with the control token, asks for it through the Access dialog when none is held, and drops the row", async () => {
   const b = await open({ routes: { "DELETE /avatar/models/Mimi.vrm": (c: { headers: Record<string, string> }) => c.headers.authorization ? { json: { ok: true } } : { status: 401, json: { ok: false, detail: "the control token is missing or wrong" } } } });
   const user = userEvent.setup();
@@ -160,7 +160,7 @@ test("Delete sends DELETE /avatar/models/<encoded name> with the control token, 
   assert.equal(screen.queryByRole("radio", { name: /Mimi\.vrm/ }), null);
 });
 
-// @spec DASH-AVS-002
+// @spec DASH-AV-AVS-002
 test("a refused Delete (409: the model became active) shows the server's reason as text and keeps the row", async () => {
   await open({ routes: { "DELETE /avatar/models/Mimi.vrm": { status: 409, json: { ok: false, detail: "that model is applied: select another model, or none, and save first" } } } });
   await userEvent.setup().click(within(rowOf(/Mimi\.vrm/)).getByRole("button", { name: /^Delete/ }));
@@ -169,7 +169,7 @@ test("a refused Delete (409: the model became active) shows the server's reason 
   assert.ok(screen.getByRole("radio", { name: /Mimi\.vrm/ }));
 });
 
-// @spec DASH-AVS-002, DASH-AVS-006
+// @spec DASH-AV-AVS-002, DASH-AV-AVS-006
 test("deleting the row that holds the unsaved choice drops the choice: the edit goes and no radio stays on a model that is gone", async () => {
   const b = await open({ routes: { "DELETE /avatar/models/Mimi.vrm": { json: { ok: true } } } });
   const user = userEvent.setup();
@@ -182,9 +182,9 @@ test("deleting the row that holds the unsaved choice drops the choice: the edit 
   assert.ok(screen.getByText(/0 edits in this section/), "the choice of the deleted model is not kept");
 });
 
-// ---------------------------------------------------------------- plain text only (DASH-AVS-003)
+// ---------------------------------------------------------------- plain text only (DASH-AV-AVS-003)
 
-// @spec DASH-AVS-003
+// @spec DASH-AV-AVS-003
 test("a model's own text is plain text: no markup, no element and no link built from it, and the terms disclaimer is shown", async () => {
   const hostile = model("Kiki.vrm", {
     title: "<img src=x onerror=alert(1)>", authors: ["<b>Eve</b>"], license: { name: "<script>alert(2)</script>", url: "javascript:alert(3)" },
@@ -207,7 +207,7 @@ test("a model's own text is plain text: no markup, no element and no link built 
   assert.match(text(group()), /read them before using the model on stream/i);
 });
 
-// @spec DASH-AVS-003
+// @spec DASH-AV-AVS-003
 test("a model name with quotes, brackets and markup is shown as text, selects and deletes by name, and breaks no attribute or selector", async () => {
   const odd = model("a\"]'><img src=x onerror=1>.vrm");
   const b = await open({ models: [odd, model("Kiki.vrm")] });
@@ -224,7 +224,7 @@ test("a model name with quotes, brackets and markup is shown as text, selects an
   assert.ok(b.app.fetch.calls.some((c) => c.method === "DELETE" && c.path === `/avatar/models/${encodeURIComponent(odd.name)}`), "the name is one encoded path segment");
 });
 
-// ---------------------------------------------------------------- upload (DASH-AVS-004)
+// ---------------------------------------------------------------- upload (DASH-AV-AVS-004)
 
 const vrm = (name = "New.vrm", size = 1024): File => {
   const f = new File([new Uint8Array(Math.min(size, 1024))], name, { type: "application/octet-stream" });
@@ -236,14 +236,14 @@ const nameParam = (path: string) => new URL(path, "http://localhost").searchPara
 let gate: (r: { status: number; json: unknown }) => void;
 const pending = () => new Promise<{ status: number; json: unknown }>((res) => { gate = res; });
 
-// @spec DASH-AVS-004
+// @spec DASH-AV-AVS-004
 test("the upload control states the limit from maxBytes and takes only .vrm", async () => {
   await open();
   assert.match(text(group()), /50(\.0)? MiB/);
   assert.match(upload().getAttribute("accept") ?? "", /\.vrm/);
 });
 
-// @spec DASH-AVS-004
+// @spec DASH-AV-AVS-004
 test("a file over the limit, or one without a .vrm extension, is refused before sending, with the reason as text", async () => {
   const b = await open();
   pick(vrm("Big.vrm", MAX_BYTES + 1));
@@ -257,7 +257,7 @@ test("a file over the limit, or one without a .vrm extension, is refused before 
   assert.equal(b.app.fetch.calls.filter((c) => c.method === "POST" && c.path.startsWith("/avatar/models")).length, 0, "nothing was sent");
 });
 
-// @spec DASH-AVS-004
+// @spec DASH-AV-AVS-004
 test("an upload of exactly the limit is sent; a .VRM extension in capitals is accepted", async () => {
   const b = await open({ routes: { "POST /avatar/models": { status: 201, json: { ok: true, model: model("Max.vrm") } } } });
   pick(vrm("Max.VRM", MAX_BYTES));
@@ -265,7 +265,7 @@ test("an upload of exactly the limit is sent; a .VRM extension in capitals is ac
   assert.equal(b.app.fetch.calls.filter((c) => c.method === "POST" && c.path.startsWith("/avatar/models")).length, 1);
 });
 
-// @spec DASH-AVS-004
+// @spec DASH-AV-AVS-004
 test("an upload POSTs the raw file to /avatar/models?name=<file name> with progress while it runs, re-reads the list on success and selects nothing", async () => {
   const b = await open({ routes: { "POST /avatar/models": () => pending() } });
   pick(vrm("New.vrm"));
@@ -285,7 +285,7 @@ test("an upload POSTs the raw file to /avatar/models?name=<file name> with progr
   assert.equal(sent("model").length, 0, "no preview draft is posted by an upload");
 });
 
-// @spec DASH-AVS-004
+// @spec DASH-AV-AVS-004
 test("the server's refusal (413, 400, 409 without a name) is shown as plain text and ends the progress", async () => {
   await open({ routes: { "POST /avatar/models": { status: 400, json: { ok: false, detail: "the file is not a <b>glTF</b> container" } } } });
   pick(vrm());
@@ -295,7 +295,7 @@ test("the server's refusal (413, 400, 409 without a name) is shown as plain text
   assert.equal(screen.queryByRole("dialog"), null, "a refusal with no name is not a Replace question");
 });
 
-// @spec DASH-AVS-004
+// @spec DASH-AV-AVS-004
 test("a 409 that names a name asks Replace <name>? in a dialog; Cancel sends nothing more, Replace retries with replace=1 and the same file", async () => {
   let n = 0;
   const b = await open({ routes: { "POST /avatar/models": (c: { path: string }) => (++n === 1 || !c.path.includes("replace=1") ? { status: 409, json: { ok: false, detail: "a model of that name is stored; replace=1 replaces it", name: "Kiki.vrm" } } : { status: 201, json: { ok: true, model: model("Kiki.vrm") } }) } });
@@ -317,7 +317,7 @@ test("a 409 that names a name asks Replace <name>? in a dialog; Cancel sends not
   assert.equal(screen.queryByRole("dialog"), null);
 });
 
-// @spec DASH-AVS-004
+// @spec DASH-AV-AVS-004
 test("the Replace dialog names the stored name from the server and shows it as text only", async () => {
   await open({ routes: { "POST /avatar/models": { status: 409, json: { ok: false, detail: "x", name: "<b>Odd</b>.vrm" } } } });
   pick(vrm("Odd.vrm"));
@@ -327,7 +327,7 @@ test("the Replace dialog names the stored name from the server and shows it as t
   assert.match(text(dialog), /Replace <b>Odd<\/b>\.vrm\?/);
 });
 
-// @spec DASH-AVS-004
+// @spec DASH-AV-AVS-004
 test("a 401 asks for the control token through the Access dialog and retries the upload with it; Cancel leaves the list as it was", async () => {
   const b = await open({ routes: { "POST /avatar/models": (c: { headers: Record<string, string> }) => (c.headers.authorization ? { status: 201, json: { ok: true, model: model("New.vrm") } } : { status: 401, json: { ok: false, detail: "the control token is missing or wrong" } }) } });
   pick(vrm());
@@ -345,7 +345,7 @@ test("a 401 asks for the control token through the Access dialog and retries the
   assert.equal(within(group()).queryByRole("progressbar"), null, "a cancelled prompt ends the upload");
 });
 
-// @spec DASH-AVS-004, DASH-AVS-006
+// @spec DASH-AV-AVS-004, DASH-AV-AVS-006
 test("switching model while an upload runs keeps the choice and its draft; the finished upload neither selects nor posts anything", async () => {
   const b = await open({ routes: { "POST /avatar/models": () => pending() } });
   const user = userEvent.setup();
@@ -362,7 +362,7 @@ test("switching model while an upload runs keeps the choice and its draft; the f
   assert.equal(sent("model").at(-1)!.name, "Mimi.vrm");
 });
 
-// @spec DASH-AVS-004
+// @spec DASH-AV-AVS-004
 test("only one upload runs from the page: a second file while one runs is not sent", async () => {
   const b = await open({ routes: { "POST /avatar/models": () => pending() } });
   pick(vrm("One.vrm"));
@@ -373,9 +373,9 @@ test("only one upload runs from the page: a second file while one runs is not se
   await act(async () => { gate({ status: 201, json: { ok: true, model: model("One.vrm") } }); });
 });
 
-// ---------------------------------------------------------------- the preview (DASH-AVS-005)
+// ---------------------------------------------------------------- the preview (DASH-AV-AVS-005)
 
-// @spec DASH-AVS-005
+// @spec DASH-AV-AVS-005
 test("the preview is a frame on /avatar?preview=1 over a checkerboard, and the frame is named", async () => {
   await open();
   const frame = document.querySelector("iframe")!;
@@ -385,7 +385,7 @@ test("the preview is a frame on /avatar?preview=1 over a checkerboard, and the f
   assert.equal(frame.hasAttribute("sandbox") && !/allow-same-origin/.test(frame.getAttribute("sandbox")!), false, "a sandbox that drops the origin would break the draft channel");
 });
 
-// @spec DASH-AVS-005
+// @spec DASH-AV-AVS-005
 test("the aspect choice offers 16:9, square and tall, defaults to 16:9, and is kept across a reload of the page", async () => {
   const local = new FakeStorage();
   const first = await open({ local });
@@ -398,7 +398,7 @@ test("the aspect choice offers 16:9, square and tall, defaults to 16:9, and is k
   assert.equal((within(screen.getByRole("radiogroup", { name: /aspect/i })).getByRole("radio", { name: "Square" }) as HTMLInputElement).checked, true);
 });
 
-// @spec DASH-AVS-005
+// @spec DASH-AV-AVS-005
 test("when storage throws, the aspect falls back to 16:9 and choosing another still changes the frame", async () => {
   await open({ local: FakeStorage.throwing() });
   const aspect = screen.getByRole("radiogroup", { name: /aspect/i });
@@ -407,7 +407,7 @@ test("when storage throws, the aspect falls back to 16:9 and choosing another st
   assert.equal((within(aspect).getByRole("radio", { name: "Tall" }) as HTMLInputElement).checked, true);
 });
 
-// @spec DASH-AVS-005
+// @spec DASH-AV-AVS-005
 test("a stored aspect that is not one of the three is ignored", async () => {
   const local = new FakeStorage();
   const probe = await open({ local });
@@ -418,9 +418,9 @@ test("a stored aspect that is not one of the three is ignored", async () => {
   assert.equal((within(screen.getByRole("radiogroup", { name: /aspect/i })).getByRole("radio", { name: "16:9" }) as HTMLInputElement).checked, true);
 });
 
-// ---------------------------------------------------------------- drafts (DASH-AVS-006)
+// ---------------------------------------------------------------- drafts (DASH-AV-AVS-006)
 
-// @spec DASH-AVS-006
+// @spec DASH-AV-AVS-006
 test("picking a row posts a model draft at once to the frame's own origin, None is the empty name, and a framing control posts all three numbers", async () => {
   await open({ active: "Kiki.vrm", renderer: { model: "Kiki.vrm", zoom: 1.2, offset_y: 0.1, turn: 5 } });
   const user = userEvent.setup();
@@ -433,7 +433,7 @@ test("picking a row posts a model draft at once to the frame's own origin, None 
   assert.ok(posted.every((p) => p.origin === location.origin), "never the wildcard origin");
 });
 
-// @spec DASH-AVS-006
+// @spec DASH-AV-AVS-006
 test("each draft message has exactly the shape the renderer page accepts: a fresh plain object, finite numbers, zoom above 0", async () => {
   await open();
   fireEvent.change(within(key("turn")).getByRole("slider", { name: "Turn" }), { target: { value: "30" } });
@@ -449,7 +449,7 @@ test("each draft message has exactly the shape the renderer page accepts: a fres
   for (const m of sent("model")) { assert.deepEqual(Object.keys(m).toSorted(), ["name", "type"]); assert.equal(typeof m.name, "string"); }
 });
 
-// @spec DASH-AVS-006
+// @spec DASH-AV-AVS-006
 test("a half-typed or out-of-range number in a framing box posts no draft: the page never sends NaN, an empty box or a zoom of 0 or below", async () => {
   await open();
   const box = within(key("zoom")).getByRole("spinbutton", { name: "Zoom value" });
@@ -462,7 +462,7 @@ test("a half-typed or out-of-range number in a framing box posts no draft: the p
   }
 });
 
-// @spec DASH-AVS-006
+// @spec DASH-AV-AVS-006
 test("dragging a slider does not flood the frame: a burst posts a few drafts, the last of which is the final value, and nothing is saved", async () => {
   const b = await open();
   const zoom = within(key("zoom")).getByRole("slider", { name: "Zoom" });
@@ -474,7 +474,7 @@ test("dragging a slider does not flood the frame: a burst posts a few drafts, th
   assert.equal(b.app.fetch.callsTo("PUT /config/renderer").length, 0, "moving a slider writes nothing");
 });
 
-// @spec DASH-AVS-006
+// @spec DASH-AV-AVS-006
 test("Save posts {type:clear} after the write, and Discard posts it too; neither posts it when there is nothing to clear", async () => {
   const b = await open();
   const user = userEvent.setup();
@@ -491,7 +491,7 @@ test("Save posts {type:clear} after the write, and Discard posts it too; neither
   assert.equal(posted.length, n);
 });
 
-// @spec DASH-AVS-006
+// @spec DASH-AV-AVS-006
 test("a failed Save keeps the drafts on the frame: no clear is posted while the edits stay", async () => {
   await open({ routes: { "PUT /config/renderer": { status: 400, json: { ok: false, issues: [{ path: "renderer.model", message: "must be a stored model" }] } } } });
   const user = userEvent.setup();
@@ -502,7 +502,7 @@ test("a failed Save keeps the drafts on the frame: no clear is posted while the 
   assert.ok(screen.getByText(/1 edit in this section/));
 });
 
-// @spec DASH-AVS-006
+// @spec DASH-AV-AVS-006
 test("a preview that reloads is sent the drafts again, and a reload with no drafts is sent none", async () => {
   await open();
   const frame = document.querySelector("iframe")!;
@@ -522,9 +522,9 @@ test("a preview that reloads is sent the drafts again, and a reload with no draf
   assert.equal(posted.length, 0, "after a clear there are no drafts to re-send");
 });
 
-// ---------------------------------------------------------------- framing (DASH-AVS-007, DASH-SET-018)
+// ---------------------------------------------------------------- framing (DASH-AV-AVS-007, DASH-SET-018)
 
-// @spec DASH-AVS-007, DASH-SET-018
+// @spec DASH-AV-AVS-007, DASH-SET-018
 test("zoom, vertical position and turn are sliders with the ranges and steps of the spec, exact boxes beside them, and turn is a slider despite its span of 180", async () => {
   await open();
   const expect: [string, string, string, string, string][] = [["zoom", "Zoom", "0.5", "3", "0.05"], ["offset_y", "Vertical position", "-1.5", "1.5", "0.01"], ["turn", "Turn", "-90", "90", "1"]];
@@ -536,7 +536,7 @@ test("zoom, vertical position and turn are sliders with the ranges and steps of 
   assert.ok(within(key("turn")).getByText("deg"));
 });
 
-// @spec DASH-AVS-007
+// @spec DASH-AV-AVS-007
 test("Reset framing sets zoom 1, vertical position 0 and turn 0 as an unsaved edit, and writes nothing until Save", async () => {
   const b = await open({ renderer: { zoom: 1.7, offset_y: 0.4, turn: 20 } });
   await userEvent.setup().click(within(group()).getByRole("button", { name: "Reset framing" }));
@@ -552,18 +552,18 @@ test("Reset framing sets zoom 1, vertical position 0 and turn 0 as an unsaved ed
   assert.deepEqual(body(put).values, { zoom: 1, offset_y: 0, turn: 0 });
 });
 
-// ---------------------------------------------------------------- status (DASH-AVS-008, DASH-AVS-009)
+// ---------------------------------------------------------------- status (DASH-AV-AVS-008, DASH-AV-AVS-009)
 
 const line = () => text(within(group()).getByRole("status", { name: /renderer/i }));
 
-// @spec DASH-AVS-008
+// @spec DASH-AV-AVS-008
 test("the status line shows the page count, the frame rate sent and the model state of each loopback page", async () => {
   await open({ status: status({ pages: [{ sentFps: 30, model: { state: "ready" }, since: 1 }, { sentFps: 12, model: null, since: 2 }] }) });
   assert.match(line(), /2 OBS pages connected/);
   assert.match(line(), /30 fps sent/);
 });
 
-// @spec DASH-AVS-008
+// @spec DASH-AV-AVS-008
 test("one page reads '1 OBS page connected · 30 fps sent'; none reads 'No OBS page connected'; a failed model shows its reason as plain text", async () => {
   await open({ status: status({ pages: [{ sentFps: 30, model: { state: "failed", detail: "<b>bad</b> file" }, since: 1 }] }) });
   assert.match(line(), /1 OBS page connected · 30 fps sent/);
@@ -573,7 +573,7 @@ test("one page reads '1 OBS page connected · 30 fps sent'; none reads 'No OBS p
   assert.match(line(), /No OBS page connected/);
 });
 
-// @spec DASH-AVS-008
+// @spec DASH-AV-AVS-008
 test("where the driver is not browser the line says so and links to the avatar.driver key; where the avatar is awaited it says that", async () => {
   await open({ status: status({ state: "off", driver: "vmc", pages: [], fps: null }) });
   assert.match(line(), /avatar\.driver is vmc; the renderer needs browser/);
@@ -584,14 +584,14 @@ test("where the driver is not browser the line says so and links to the avatar.d
   assert.ok(within(group()).getByRole("link", { name: /avatar\.driver/ }));
 });
 
-// @spec DASH-AVS-008
+// @spec DASH-AV-AVS-008
 test("a driver name from the route is shown as text, never as markup or a link target", async () => {
   await open({ status: status({ state: "off", driver: "<img src=x onerror=1>", pages: [], fps: null }) });
   assert.match(line(), /avatar\.driver is <img src=x onerror=1>/);
   assert.equal(document.querySelector("img"), null);
 });
 
-// @spec DASH-AVS-008
+// @spec DASH-AV-AVS-008
 test("on the LAN listener GET /avatar/renderer is 404: the group says the status is not available here, no error alert is raised and the rest works", async () => {
   await open({ status: { httpStatus: 404 } });
   assert.match(text(group()), /status is not available|not available here/i);
@@ -599,7 +599,7 @@ test("on the LAN listener GET /avatar/renderer is 404: the group says the status
   assert.ok(key("zoom"));
 });
 
-// @spec DASH-AVS-008
+// @spec DASH-AV-AVS-008
 test("the route is read when the page opens and again every 2 s while it is on screen, and no longer after it closes", async () => {
   const b = await open();
   const reads = () => b.app.fetch.callsTo("GET /avatar/renderer").length;
@@ -612,7 +612,7 @@ test("the route is read when the page opens and again every 2 s while it is on s
   assert.equal(reads(), n, "no read after the page is gone");
 });
 
-// @spec DASH-AVS-008
+// @spec DASH-AV-AVS-008
 test("a read that fails does not leave a stale claim: the line stops saying pages are connected", async () => {
   const b = await open();
   assert.match(line(), /1 OBS page connected/);
@@ -621,7 +621,7 @@ test("a read that fails does not leave a stale claim: the line stops saying page
   assert.doesNotMatch(text(group()), /1 OBS page connected · 30 fps sent/);
 });
 
-// @spec DASH-AVS-009
+// @spec DASH-AV-AVS-009
 test("a note says the saved settings hold other values than the renderer shows when GET /config/renderer differs from applied, and none when they agree", async () => {
   await open({ renderer: { model: "Kiki.vrm", zoom: 1.5 }, status: status({ applied: { model: null, configuredModel: "", zoom: 1, offsetY: 0, turn: 0 } }) });
   assert.match(text(group()), /The saved settings hold .* but the renderer shows .*; restarting the dashboard applies them/i);
@@ -629,7 +629,7 @@ test("a note says the saved settings hold other values than the renderer shows w
   assert.doesNotMatch(text(group()), /restarting the dashboard applies them/i);
 });
 
-// @spec DASH-AVS-009
+// @spec DASH-AV-AVS-009
 test("each of configuredModel, zoom, offsetY and turn alone raises the note", async () => {
   const same = { model: "Kiki.vrm", zoom: 1.5, offset_y: 0.2, turn: 3 };
   const applied = { model: "Kiki.vrm", configuredModel: "Kiki.vrm", zoom: 1.5, offsetY: 0.2, turn: 3 };
@@ -639,16 +639,16 @@ test("each of configuredModel, zoom, offsetY and turn alone raises the note", as
   }
 });
 
-// @spec DASH-AVS-009
+// @spec DASH-AV-AVS-009
 test("the note is not raised by an unsaved edit, only by what the file holds against what is applied", async () => {
   await open({ renderer: { zoom: 1 }, status: status() });
   fireEvent.change(within(key("zoom")).getByRole("slider", { name: "Zoom" }), { target: { value: "2" } });
   assert.doesNotMatch(text(group()), /restarting the dashboard applies them/i);
 });
 
-// ---------------------------------------------------------------- notices (DASH-AVS-011)
+// ---------------------------------------------------------------- notices (DASH-AV-AVS-011)
 
-// @spec DASH-AVS-011
+// @spec DASH-AV-AVS-011
 test("the group links to the third-party notices file beside the status line, as a link and not as text built from anything the routes return", async () => {
   // Provisional seam (see the report): the build's file name reaches the page as a global named by the build, not by a route.
   (globalThis as { __COHOST_NOTICES__?: string }).__COHOST_NOTICES__ = "third-party-notices-abcd1234.txt";
@@ -660,7 +660,7 @@ test("the group links to the third-party notices file beside the status line, as
 
 // ---------------------------------------------------------------- review follow-ups (drafts, refresh, polls, names, answers)
 
-// @spec DASH-AVS-006
+// @spec DASH-AV-AVS-006
 test("picking the saved model again while a framing move stands clears the frame (the applied model shows) and re-posts the framing draft", async () => {
   await open({ active: "Kiki.vrm", renderer: { model: "Kiki.vrm" } });
   const user = userEvent.setup();
@@ -672,7 +672,7 @@ test("picking the saved model again while a framing move stands clears the frame
   assert.equal(sent("model").filter((m) => m.name === "Mimi.vrm").length, 1, "Mimi was posted once, and no model names Kiki while the choice is saved");
 });
 
-// @spec DASH-AVS-006
+// @spec DASH-AV-AVS-006
 test("a framing edit moved back to its saved value puts the saved framing on the frame, and the model draft stays", async () => {
   await open({ renderer: { zoom: 1 } });
   const user = userEvent.setup();
@@ -684,7 +684,7 @@ test("a framing edit moved back to its saved value puts the saved framing on the
   assert.ok(sent("model").some((m) => m.name === "Mimi.vrm"), "the model draft was posted and still stands");
 });
 
-// @spec DASH-AVS-006
+// @spec DASH-AV-AVS-006
 test("a slider burst followed at once by Discard sends no framing draft after the clear", async () => {
   await open({ renderer: { zoom: 1 } });
   const zoom = within(key("zoom")).getByRole("slider", { name: "Zoom" });
@@ -696,7 +696,7 @@ test("a slider burst followed at once by Discard sends no framing draft after th
   assert.equal(posted.slice(at + 1).length, 0, "nothing is posted after the clear");
 });
 
-// @spec DASH-AVS-002
+// @spec DASH-AV-AVS-002
 test("after a successful Save the model list is read again, so the applied badge and the Delete guard follow the saved model", async () => {
   const b = await open({ active: "Kiki.vrm", renderer: { model: "Kiki.vrm" } });
   const user = userEvent.setup();
@@ -710,7 +710,7 @@ test("after a successful Save the model list is read again, so the applied badge
   assert.equal((within(rowOf(/Kiki\.vrm/)).getByRole("button", { name: /^Delete/ }) as HTMLButtonElement).disabled, false);
 });
 
-// @spec DASH-AVS-004
+// @spec DASH-AV-AVS-004
 test("an upload name with query characters is sent as one encoded name, not as further parameters", async () => {
   const b = await open({ routes: { "POST /avatar/models": { status: 201, json: { ok: true, model: model("x.vrm") } } } });
   pick(vrm("a&replace=1&b.vrm"));
@@ -720,7 +720,7 @@ test("an upload name with query characters is sent as one encoded name, not as f
   assert.equal(nameParam(call.path).get("replace"), null);
 });
 
-// @spec DASH-AVS-008
+// @spec DASH-AV-AVS-008
 test("a status read still in flight is not joined by another read: no second read until the first has answered", async () => {
   const b = await open({ routes: { "GET /avatar/renderer": () => new Promise(() => {}) } });
   const reads = () => b.app.fetch.callsTo("GET /avatar/renderer").length;
@@ -730,7 +730,7 @@ test("a status read still in flight is not joined by another read: no second rea
   b.unmount();
 });
 
-// @spec DASH-AVS-008
+// @spec DASH-AV-AVS-008
 test("a malformed renderer answer is a failed read: the line says so, no NaN is shown, and the rest of the group renders", async () => {
   await open({ routes: { "GET /avatar/renderer": { json: { state: "live", driver: "browser", fps: 30, applied: null, pages: [{ sentFps: "x", model: null, since: 1 }] } } } });
   assert.match(text(group()), /Could not read the renderer status/);
@@ -740,7 +740,7 @@ test("a malformed renderer answer is a failed read: the line says so, no NaN is 
 
 // ---------------------------------------------------------------- round 2: the frame's model follows only the model choice
 
-// @spec DASH-AVS-006, DASH-AVS-009
+// @spec DASH-AV-AVS-006, DASH-AV-AVS-009
 test("a framing-only edit posts no model message, even when the file holds another model than the one applied", async () => {
   await open({ active: "Kiki.vrm", renderer: { model: "Mimi.vrm", zoom: 1 }, status: status({ applied: { model: "Kiki.vrm", configuredModel: "Kiki.vrm", zoom: 1, offsetY: 0, turn: 0 } }) });
   fireEvent.change(within(key("zoom")).getByRole("slider", { name: "Zoom" }), { target: { value: "1.5" } });
@@ -748,7 +748,7 @@ test("a framing-only edit posts no model message, even when the file holds anoth
   assert.equal(sent("framing").length, 1);
 });
 
-// @spec DASH-AVS-006
+// @spec DASH-AV-AVS-006
 test("Discard after a framing-only edit posts only the clear", async () => {
   await open({ renderer: { zoom: 1 } });
   fireEvent.change(within(key("zoom")).getByRole("slider", { name: "Zoom" }), { target: { value: "1.5" } });
@@ -757,7 +757,7 @@ test("Discard after a framing-only edit posts only the clear", async () => {
   assert.deepEqual(posted.slice(n).map((p) => p.message), [{ type: "clear" }]);
 });
 
-// @spec DASH-AVS-006
+// @spec DASH-AV-AVS-006
 test("when the model choice returns to saved while a framing move stands, the frame is cleared and the framing draft is posted again", async () => {
   await open({ renderer: { zoom: 1 } });
   const user = userEvent.setup();
@@ -768,7 +768,7 @@ test("when the model choice returns to saved while a framing move stands, the fr
   assert.deepEqual(posted.slice(n).map((p) => p.message), [{ type: "clear" }, { type: "framing", framing: { zoom: 1.5, offsetY: 0, turn: 0 } }]);
 });
 
-// @spec DASH-AVS-006
+// @spec DASH-AV-AVS-006
 test("a framing value the page cannot post (zoom typed as 0) posts nothing and reverts nothing: the edit stays and the frame keeps its draft", async () => {
   await open({ renderer: { zoom: 1 } });
   const user = userEvent.setup();
@@ -780,7 +780,7 @@ test("a framing value the page cannot post (zoom typed as 0) posts nothing and r
   assert.ok(screen.getByText(/2 edits in this section/), "the zoom edit stays");
 });
 
-// @spec DASH-AVS-002
+// @spec DASH-AV-AVS-002
 test("an older model list answer that arrives after a newer one does not replace it", async () => {
   let calls = 0;
   let release!: (r: { status: number; json: unknown }) => void;
@@ -795,7 +795,7 @@ test("an older model list answer that arrives after a newer one does not replace
   assert.ok(b.app.fetch.callsTo("GET /avatar/models").length >= 2);
 });
 
-// @spec DASH-AVS-006
+// @spec DASH-AV-AVS-006
 test("a model draft removed while the framing value is invalid posts clear and no framing draft: the frame falls back to the saved framing", async () => {
   await open({ renderer: { zoom: 1 } });
   const user = userEvent.setup();

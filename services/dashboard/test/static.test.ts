@@ -32,7 +32,7 @@ const main = await serve(ui, "Coco");
 const empty = await serve(join(root, "nowhere"), "Coco");
 after(() => { main.close(); empty.close(); });
 
-// @spec DASH-HTTP-001
+// @spec DASH-SRV-HTTP-001
 test("GET / serves the built index with every co-host name occurrence HTML-escaped, uncached, read per request", async () => {
   const r = await fetch(`${main.base}/`);
   assert.equal(r.status, 200);
@@ -48,7 +48,7 @@ test("GET / serves the built index with every co-host name occurrence HTML-escap
   writeFileSync(join(ui, "index.html"), `<title>__COHOST_NAME__ dashboard</title><meta name="cohost-name" content="__COHOST_NAME__"><script type="module" src="/assets/index-abc.js"></script>`);
 });
 
-// @spec DASH-HTTP-001
+// @spec DASH-SRV-HTTP-001
 test("the co-host name is escaped as HTML and `$` stays literal", async () => {
   const evil = await serve(ui, `A&B <i>"x"</i> 'y' $& $1`);
   after(() => evil.close());
@@ -57,7 +57,7 @@ test("the co-host name is escaped as HTML and `$` stays literal", async () => {
   assert.ok(!body.includes("<i>"));
 });
 
-// @spec DASH-BUILD-003
+// @spec DASH-SRV-BUILD-003
 test("GET and HEAD for an asset answer the file with type, length, nosniff, etag and the immutable cache; favicon is no-cache", async () => {
   for (const method of ["GET", "HEAD"]) {
     const r = await fetch(`${main.base}/assets/index-abc.js`, { method });
@@ -75,7 +75,7 @@ test("GET and HEAD for an asset answer the file with type, length, nosniff, etag
   assert.equal(fav.headers.get("cache-control"), "no-cache");
 });
 
-// @spec DASH-BUILD-003
+// @spec DASH-SRV-BUILD-003
 test("a matching If-None-Match answers 304 with only etag and cache-control", async () => {
   const first = await fetch(`${main.base}/assets/index-abc.js`);
   const etag = first.headers.get("etag")!;
@@ -87,7 +87,7 @@ test("a matching If-None-Match answers 304 with only etag and cache-control", as
   assert.equal((await fetch(`${main.base}/assets/index-abc.js`, { headers: { "if-none-match": "*" } })).status, 304);
 });
 
-// @spec DASH-BUILD-004
+// @spec DASH-SRV-BUILD-004
 test("a missing file, a directory and a symlink out of dist-ui are a plain-text 404 that reads nothing outside", async () => {
   for (const p of ["/assets/nope.js", "/assets/", "/assets", "/assets/leak.txt", "/assets/%2e%2e/%2e%2e/secret.txt", "/assets/..%2f..%2fsecret.txt", "/favicon.svg/x"]) {
     const r = await fetch(`${main.base}${p}`);
@@ -100,13 +100,13 @@ test("a missing file, a directory and a symlink out of dist-ui are a plain-text 
   assert.equal(await r.text(), "not found");
 });
 
-// @spec DASH-BUILD-004
+// @spec DASH-SRV-BUILD-004
 test("a malformed escape or a NUL in an asset path is a 400", async () => {
   assert.equal((await fetch(`${main.base}/assets/%E0%A4%A`)).status, 400);
   assert.equal((await fetch(`${main.base}/assets/a%00b.js`)).status, 400);
 });
 
-// @spec DASH-BUILD-003
+// @spec DASH-SRV-BUILD-003
 test("only GET and HEAD are served here; any other method falls through to the router", async () => {
   assert.equal((await fetch(`${main.base}/assets/index-abc.js`, { method: "POST" })).status, 404);
   assert.equal(await (await fetch(`${main.base}/assets/index-abc.js`, { method: "DELETE" })).text(), "fell through");
@@ -114,7 +114,7 @@ test("only GET and HEAD are served here; any other method falls through to the r
   assert.equal(await (await fetch(`${main.base}/`, { method: "POST" })).text(), "fell through");
 });
 
-// @spec DASH-BUILD-005
+// @spec DASH-SRV-BUILD-005
 test("with no built index.html, GET / is a 503 'Dashboard not built' page that names mise run build and loads nothing; the assets answer 404", async () => {
   const r = await fetch(`${empty.base}/`);
   assert.equal(r.status, 503);
@@ -128,7 +128,7 @@ test("with no built index.html, GET / is a 503 'Dashboard not built' page that n
   assert.equal(await (await fetch(`${empty.base}/stack`)).text(), "fell through"); // every other route is unaffected
 });
 
-// @spec DASH-BUILD-001
+// @spec DASH-SRV-BUILD-001
 test("the UI directory is services/dashboard/dist-ui, beside the server's dist", () => {
   assert.match(locateUiDir().replaceAll("\\", "/"), /services\/dashboard\/dist-ui$/);
 });

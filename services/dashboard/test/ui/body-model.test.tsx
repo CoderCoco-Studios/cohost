@@ -40,7 +40,7 @@ test("the boot flicker counts toward the same budget", () => {
   assert.equal(model.state.get().glitches, 1, "boot flashes at 0 and 500 ms leave room for one glitch");
 });
 
-// @spec DASH-FLOW-021
+// @spec DASH-BODY-FLOW-021
 test("no packet is kept while no figure draws them, and a figure that attaches starts with none in flight", () => {
   const { model, send } = setup();
   send("chat.message", { user: "a", text: "x" });
@@ -56,7 +56,7 @@ test("no packet is kept while no figure draws them, and a figure that attaches s
   again();
 });
 
-// @spec DASH-FLOW-018
+// @spec DASH-BODY-FLOW-018
 test("under reduced motion a route is a static highlight and a pulse marks its part, nothing throws", () => {
   window.matchMedia = ((q: string) => ({ matches: q.includes("reduce"), media: q, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false })) as unknown as typeof window.matchMedia;
   const { model, send } = setup();
@@ -82,7 +82,7 @@ test("the counted key numbers are re-read at most once a second", () => {
   assert.ok(model.state.get().counted > first, "a second later: one re-read");
 });
 
-// @spec DASH-FLOW-010
+// @spec DASH-BODY-FLOW-010
 test("Mouth stops speaking 300 s after a line's last activity even when no other event arrives", () => {
   const { app, model, send } = setup();
   send("brain.say", { id: "a", text: "x", emotion: "happy", reason: "x", more: true });
@@ -94,7 +94,7 @@ test("Mouth stops speaking 300 s after a line's last activity even when no other
   assert.equal(model.state.get().speaking, false, "the timeout ended it with no event");
 });
 
-// @spec DASH-FLOW-010
+// @spec DASH-BODY-FLOW-010
 test("events of the connect replay never make Mouth speak", () => {
   const { model, send } = setup();
   send("brain.say", { id: "r", text: "x", emotion: "happy", reason: "x", more: true }, { replay: true });
@@ -102,7 +102,7 @@ test("events of the connect replay never make Mouth speak", () => {
   assert.equal(model.state.get().speaking, false);
 });
 
-// @spec DASH-FLOW-010
+// @spec DASH-BODY-FLOW-010
 test("an unrelated event does not push back a line's 300 s end", () => {
   const { app, model, send } = setup();
   send("brain.say", { id: "a", text: "x", emotion: "happy", reason: "x", more: true });

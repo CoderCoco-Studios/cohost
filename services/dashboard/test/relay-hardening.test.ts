@@ -26,7 +26,7 @@ function rawSocket(): Duplex & { wrote: string[] } {
   return d;
 }
 
-// @spec DASH-AVR-002, DASH-AVR-003
+// @spec DASH-AV-AVR-002, DASH-AV-AVR-003
 test("a refused upgrade writes its response, frees its socket once written, and absorbs a reset while it is written", async () => {
   const s = rawSocket();
   refuseUpgrade(s, "HTTP/1.1 503 Service Unavailable\r\n\r\n");
@@ -36,7 +36,7 @@ test("a refused upgrade writes its response, frees its socket once written, and 
   assert.deepEqual(s.wrote, ["HTTP/1.1 503 Service Unavailable\r\n\r\n"]);
 });
 
-// @spec DASH-AVR-002
+// @spec DASH-AV-AVR-002
 test("the listeners survive a reset of raw upgrade sockets that are refused: nothing is thrown and the full surface still answers", async (t) => {
   const r = await relay(t);
   for (let i = 0; i < 10; i++) {
@@ -49,7 +49,7 @@ test("the listeners survive a reset of raw upgrade sockets that are refused: not
   assert.equal((await r.get("/avatar/renderer")).status, 200);
 });
 
-// @spec DASH-AVR-033
+// @spec DASH-AV-AVR-033
 test("an over-rate socket whose close handshake stalls is terminated one second later on the injected clock", async (t) => {
   const r = await relay(t);
   // Counts the server's terminate calls: a close that is answered would end the socket without one.
@@ -72,7 +72,7 @@ test("an over-rate socket whose close handshake stalls is terminated one second 
   assert.equal(c.closed, true);
 });
 
-// @spec DASH-AVR-032
+// @spec DASH-AV-AVR-032
 test("a peer address is compared without its IPv4-mapped prefix and without case", () => {
   assert.equal(addressKey("::ffff:192.168.1.5"), "192.168.1.5");
   assert.equal(addressKey("192.168.1.5"), "192.168.1.5");
@@ -81,7 +81,7 @@ test("a peer address is compared without its IPv4-mapped prefix and without case
   assert.equal(addressKey(undefined), undefined);
 });
 
-// @spec DASH-AVP-001
+// @spec DASH-AV-AVP-001
 test("the 503 'not built' page answers nosniff and a policy that allows only its inline style", async (t) => {
   const ui = mkdtempSync(join(tmpdir(), "cohost-avatar-ui-"));
   writeFileSync(join(ui, "index.html"), "<!doctype html><title>x</title>");

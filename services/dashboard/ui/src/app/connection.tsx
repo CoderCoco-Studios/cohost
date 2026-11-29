@@ -4,9 +4,9 @@ const time = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: 
 
 /**
  * The connection banner: while `/ws` is closed it says live updates stopped, at what time, and when the next attempt is
- * (every 2 s); on reconnect it disappears (DASH-UI-001).
+ * (every 2 s); on reconnect it disappears (DASH-SHELL-UI-001).
  */
-// @spec DASH-UI-001
+// @spec DASH-SHELL-UI-001
 export function ConnectionBanner() {
   const status = useFeed((f) => f.status), stoppedAt = useFeed((f) => f.stoppedAt), nextAttemptAt = useFeed((f) => f.nextAttemptAt);
   if (stoppedAt === undefined) return null;
@@ -20,9 +20,9 @@ export function ConnectionBanner() {
 
 /**
  * Props for a region that shows live data (the feed, the services list, the stack card): while the socket is closed it is
- * `aria-busy` and carries the class `stale`, which the stylesheet dims. Spread them: `<section {...useStale()}>` (DASH-UI-001).
+ * `aria-busy` and carries the class `stale`, which the stylesheet dims. Spread them: `<section {...useStale()}>` (DASH-SHELL-UI-001).
  */
-// @spec DASH-UI-001
+// @spec DASH-SHELL-UI-001
 export function useStale(): { className?: string; "aria-busy"?: true } {
   const closed = useFeed((f) => f.stoppedAt !== undefined);
   return closed ? { className: "stale", "aria-busy": true } : {};

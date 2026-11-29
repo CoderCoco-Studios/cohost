@@ -7,7 +7,7 @@ import { egressDestinations, type Config } from "@cohost/config";
  * has no path to it). The body names hosts and engines and never a secret value. A configuration that cannot be assembled answers
  * 500 with the store's error and is never cached.
  */
-// @spec DASH-EGR-001, DASH-EGR-002, DASH-EGR-003, DASH-EGR-004
+// @spec DASH-HOST-EGR-001, DASH-HOST-EGR-002, DASH-HOST-EGR-003, DASH-HOST-EGR-004
 export function handleEgress(config: () => Config, req: http.IncomingMessage, res: http.ServerResponse, url: URL): boolean {
   if (req.method !== "GET" || url.pathname !== "/egress") return false;
   let destinations: ReturnType<typeof egressDestinations>;

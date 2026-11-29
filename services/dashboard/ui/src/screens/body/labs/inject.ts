@@ -6,14 +6,14 @@ export type InjectKind = "text" | "image" | "audio";
 export type BusAs = "chat" | "speech" | "vision";
 /** The service that answers a service-level injection of each kind (its `inject.result` is what the status line waits for). */
 export const INJECT_TARGET: Record<InjectKind, string> = { text: "chat", image: "eyes", audio: "ears" };
-/** How long a service-level injection waits for its `inject.result` before the target is reported as not responding (DASH-UI-010). */
+/** How long a service-level injection waits for its `inject.result` before the target is reported as not responding (DASH-BODY-UI-010). */
 export const RESULT_TIMEOUT_MS = 10_000;
 /** `inject.result` events kept so one that arrives before its HTTP response can still be matched. */
 export const RESULT_CACHE = 50;
 export const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp";
 
 export const MIB = 1024 * 1024;
-/** The upload caps used until `GET /config/dashboard` answers, and when it fails: the config schema's defaults (DASH-UPL-001). */
+/** The upload caps used until `GET /config/dashboard` answers, and when it fails: the config schema's defaults (DASH-SRV-UPL-001). */
 export const DEFAULT_LIMITS = { image: 8 * MIB, audio: 25 * MIB } as const;
 export type Limits = { image: number; audio: number };
 
@@ -30,7 +30,7 @@ export function parseLimits(data: unknown): Limits {
   return { image: pick("inject.max_image_bytes", DEFAULT_LIMITS.image), audio: pick("inject.max_audio_bytes", DEFAULT_LIMITS.audio) };
 }
 
-/** The refusal text for a file over its cap, shown beside the picker (DASH-UI-034). */
+/** The refusal text for a file over its cap, shown beside the picker (DASH-BODY-UI-034). */
 export const tooLarge = (name: string, size: number, limit: number): string => `${name} is ${formatMiB(size)} MiB; the limit is ${formatMiB(limit)} MiB.`;
 
 /** A failed request as one line: the HTTP status and the server's detail, or the detail alone for a network error or a cancelled unlock. */

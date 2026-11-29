@@ -30,7 +30,7 @@ function rule(css: string, selector: string): string {
   assert.fail(`no rule for ${selector}`);
 }
 
-// @spec DASH-A11Y-002
+// @spec DASH-SHELL-A11Y-002
 test("every interactive element has a :focus-visible rule of a 2px --accent outline with a 2px offset, and no rule removes an outline", () => {
   const focus = /([^{}]*:focus-visible[^{}]*)\{([^{}]*)\}/.exec(all)!;
   for (const el of ["a", "button", "input", "select", "textarea", "summary", "[tabindex]"]) assert.ok(focus[1]!.split(",").some((s) => s.trim() === `${el}:focus-visible`), el);
@@ -39,7 +39,7 @@ test("every interactive element has a :focus-visible rule of a 2px --accent outl
   assert.ok(!/outline\s*:\s*(none|0)\b/.test(all) && !/outline-style\s*:\s*none/.test(all), "an outline is removed");
 });
 
-// @spec DASH-A11Y-006
+// @spec DASH-SHELL-A11Y-006
 test("--target-dense and --target-touch are defined; buttons, inputs, selects and row actions take the dense minimum, and the touch one on narrow screens", () => {
   assert.match(all, /--target-dense:\s*30px/);
   assert.match(all, /--target-touch:\s*44px/);
@@ -50,7 +50,7 @@ test("--target-dense and --target-touch are defined; buttons, inputs, selects an
   for (const el of ["button", TEXT_INPUT, "select", ".row-action", ".btn", ".btn-sm", ".field"]) assert.match(rule(narrow, el), /min-height:\s*var\(--target-touch\)/, el);
 });
 
-// @spec DASH-A11Y-007
+// @spec DASH-SHELL-A11Y-007
 test("the narrow breakpoint is --bp-narrow 720px and its block sets a 16px gutter and stacks the service rows, Viewers panes and settings navigation", () => {
   assert.match(all, /--bp-narrow:\s*720px/);
   const narrow = media(all, "(max-width: 719.98px)");
@@ -59,7 +59,7 @@ test("the narrow breakpoint is --bp-narrow 720px and its block sets a 16px gutte
   assert.match(rule(narrow, ".svc"), /grid-template-columns:\s*(minmax\(0,\s*1fr\)|1fr)/);
 });
 
-// @spec DASH-A11Y-007
+// @spec DASH-SHELL-A11Y-007
 test("text cells, names, ids and details wrap at every width and nothing has a fixed width wider than its container", () => {
   const wrap = media(all, "(min-width: 0px)");
   assert.match(wrap, /overflow-wrap:\s*anywhere/);
@@ -67,14 +67,14 @@ test("text cells, names, ids and details wrap at every width and nothing has a f
   for (const m of all.matchAll(/(?:^|[;{\s])width:\s*(\d+(?:\.\d+)?)px/gm)) assert.ok(Number(m[1]) <= 64, `a fixed width of ${m[1]}px`); // icons, switch tracks and thumbs only
 });
 
-// @spec DASH-NAV-002
+// @spec DASH-SHELL-NAV-002
 test("the header wraps, and below 720px the nav takes its own full-width row", () => {
   assert.match(rule(all, ".top"), /flex-wrap:\s*wrap/);
   assert.match(rule(media(all, "(max-width: 719.98px)"), ".nav"), /flex-basis:\s*100%/);
   assert.match(rule(all, ".header-group"), /display:\s*flex/);
 });
 
-// @spec DASH-THEME-005
+// @spec DASH-SHELL-THEME-005
 test("a prefers-reduced-motion block turns off every animation and transition, pseudo-elements included", () => {
   const block = media(all, "(prefers-reduced-motion: reduce)");
   const sel = /([^{}]+)\{([^{}]*)\}/.exec(block)!;
@@ -83,28 +83,28 @@ test("a prefers-reduced-motion block turns off every animation and transition, p
   assert.match(sel[2]!, /transition:\s*none/);
 });
 
-// @spec DASH-THEME-004, DASH-THEME-005
+// @spec DASH-SHELL-THEME-004, DASH-SHELL-THEME-005
 test("the building status spins, and is the only animation", () => {
   assert.match(all, /\.spin\s*\{[^}]*animation:/);
 });
 
-// @spec DASH-BUILD-002
+// @spec DASH-SRV-BUILD-002
 test("no stylesheet declares @font-face or @import or references another origin", () => {
   assert.ok(!/@font-face|@import/.test(all));
   assert.ok(!/url\(\s*['"]?(https?:)?\/\//.test(all));
   assert.ok(!/(?:href|src)=["'](https?:)?\/\//.test(index), "index.html references another origin");
 });
 
-// @spec DASH-THEME-001
+// @spec DASH-SHELL-THEME-001
 test("the page background is the gradient token on body", () => {
   assert.match(rule(all, "body"), /background:\s*var\(--bg\)/);
   assert.match(all, /body\s*\{[^}]*background-image:\s*var\(--bg-grad\)/);
 });
 
-// @spec DASH-THEME-006
+// @spec DASH-SHELL-THEME-006
 test("no component or screen sets an inline style except a run-time computed value (an allow-list of files)", () => {
   // Slider: the filled share of the track. Figure: the pointer's position for the parallax (DASH-BODY-044). Thinking: each stage
-  // bar's length (DASH-LAB-083).
+  // bar's length (DASH-BODY-LAB-083).
   const allowed = new Set(["components/Slider.tsx", "screens/body/Figure.tsx", "screens/body/labs/Thinking.tsx"]);
   const walk = (d: URL): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(new URL(`${e.name}/`, d)) : [new URL(e.name, d).pathname]);
   const root = new URL("../../ui/src/", import.meta.url);
@@ -114,7 +114,7 @@ test("no component or screen sets an inline style except a run-time computed val
   }
 });
 
-// @spec DASH-UI-030, DASH-UI-033, DASH-A11Y-008
+// @spec DASH-SHELL-UI-030, DASH-SHELL-UI-033, DASH-SHELL-A11Y-008
 test("no source inserts a string as HTML, calls alert/confirm/prompt, or carries a pictograph", () => {
   const walk = (d: URL): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(new URL(`${e.name}/`, d)) : [new URL(e.name, d).pathname]);
   for (const f of walk(new URL("../../ui/src/", import.meta.url)).filter((p) => /\.tsx?$/.test(p))) {
@@ -125,12 +125,12 @@ test("no source inserts a string as HTML, calls alert/confirm/prompt, or carries
   }
 });
 
-// @spec DASH-A11Y-007
+// @spec DASH-SHELL-A11Y-007
 test("every stylesheet main.tsx imports exists, and every stylesheet is imported", () => {
   assert.deepEqual([...order].toSorted(), readdirSync(dir).filter((f) => f.endsWith(".css")).toSorted());
 });
 
-// @spec DASH-A11Y-007
+// @spec DASH-SHELL-A11Y-007
 test("the narrow-width rules live in the last stylesheet imported, so they come after every rule they override", () => {
   const last = order[order.length - 1]!;
   assert.equal(last, "narrow.css");
@@ -138,7 +138,7 @@ test("the narrow-width rules live in the last stylesheet imported, so they come 
   assert.match(sheet(last), /@media \(max-width: 719\.98px\)/);
 });
 
-// @spec DASH-A11Y-007
+// @spec DASH-SHELL-A11Y-007
 test("the narrow block stacks the settings rows and navigation, the feed rows, and sets the 16px gutter", () => {
   const narrow = media(sheet("narrow.css"), "(max-width: 719.98px)");
   for (const cls of [".settings-layout", ".srow", ".srow-s", ".viewers-panes", ".svc", ".ev"]) assert.match(narrow, new RegExp(`\\${cls}\\s*[,{]`), `${cls} is in the narrow block`);
@@ -146,7 +146,7 @@ test("the narrow block stacks the settings rows and navigation, the feed rows, a
   assert.match(rule(narrow, ".settings-layout"), /grid-template-columns:\s*minmax\(0,\s*1fr\)/);
 });
 
-// @spec DASH-A11Y-006
+// @spec DASH-SHELL-A11Y-006
 test("no bare input rule stretches a switch, slider, radio, checkbox or file input: the generic minimum height skips them", () => {
   for (const m of all.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     const sels = m[1]!.split(",").map((x) => x.trim());
@@ -158,7 +158,7 @@ test("no bare input rule stretches a switch, slider, radio, checkbox or file inp
   assert.match(rule(all, ".switch"), /height:\s*26px/);
 });
 
-// @spec DASH-A11Y-007
+// @spec DASH-SHELL-A11Y-007
 test("at phone width the save bar's status takes its own line above the buttons, so the edit count is not squeezed beside them", () => {
   const narrow = media(sheet("narrow.css"), "(max-width: 719.98px)");
   assert.match(rule(narrow, ".savebar .grow"), /flex:\s*1 1 100%/);
@@ -190,7 +190,7 @@ test("the settings section list stays in view while a long section scrolls", () 
   assert.match(rule(all, ".snav"), /position:\s*sticky/);
 });
 
-// @spec DASH-THEME-003
+// @spec DASH-SHELL-THEME-003
 test("a disabled button is neutral and uses the --disabled-fg token, not a dimmed live colour", () => {
   const r = rule(all, ".btn[disabled]");
   assert.match(r, /color:\s*var\(--disabled-fg\)/);
@@ -199,7 +199,7 @@ test("a disabled button is neutral and uses the --disabled-fg token, not a dimme
   assert.ok(!/opacity/.test(r), "opacity dims the text below the token's contrast");
 });
 
-// @spec DASH-THEME-006
+// @spec DASH-SHELL-THEME-006
 test("no stylesheet uses !important except the reduced-motion block", () => {
   for (const f of order) {
     const css = sheet(f).replace(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\}\s*\}/, "");

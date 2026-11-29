@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { Duplex } from "node:stream";
 
-/** The dashboard routes the dev server forwards (DASH-BUILD-007), the renderer page's `/avatar` among them; every other path, `/avatar.html` included, is the dev server's own. */
+/** The dashboard routes the dev server forwards (DASH-SRV-BUILD-007), the renderer page's `/avatar` among them; every other path, `/avatar.html` included, is the dev server's own. */
 export const PROXIED_PREFIXES = ["/ws", "/audio", "/services", "/stack", "/personality", "/control", "/mouth", "/inject", "/tools", "/viewers", "/config", "/secrets", "/options", "/sink", "/health", "/avatar"] as const;
 
 /** True for a path that is a proxied prefix or below one (`/services/control`, not `/servicesx`). */
@@ -48,14 +48,14 @@ export interface DevProxy {
 }
 
 /**
- * The dev server's proxy to a running dashboard (DASH-BUILD-007). It serves only requests whose `Host` is a loopback name
+ * The dev server's proxy to a running dashboard (DASH-SRV-BUILD-007). It serves only requests whose `Host` is a loopback name
  * with the dev server's port, and refuses any other 403 before contacting the dashboard. `Host` is then set to the target's. A state-changing
  * request or a `/ws` upgrade that carries an `Origin` is forwarded only when that Origin is the dev server's own,
  * rewritten to the target's, and refused 403 without contacting the dashboard otherwise, so a cross-site page cannot
  * use the dev server to get past the dashboard's Origin checks (which stay as they are). A request with no `Origin`
  * gets none added.
  */
-// @spec DASH-BUILD-007
+// @spec DASH-SRV-BUILD-007
 export function createDevProxy(targetUrl: string): DevProxy {
   const target = new URL(targetUrl);
   const forwardHeaders = (req: http.IncomingMessage): http.OutgoingHttpHeaders => {

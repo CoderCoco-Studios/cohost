@@ -107,7 +107,7 @@ pause affect   -> detail=paused   resume affect   -> detail=None
    three passed restart. No change.
 3. **Upload fetch from eyes/ears (resolved).** With the default `host.docker.internal:3001` the injected image and audio failed
    (`inject.result ok:false "TypeError: fetch failed"`, ECONNREFUSED 192.168.65.254:3001), and on WSL NAT the Hyper-V firewall
-   blocks inbound connections from containers altogether. Fixed by carrying uploads over Redis (dashboard DASH-INJ-005,
+   blocks inbound connections from containers altogether. Fixed by carrying uploads over Redis (dashboard DASH-SRV-INJ-005,
    shared-runtime SHARED-INJ-005): the dashboard stores the bytes in `cohost:upload:<id>` and the service takes them, so no host
    network path is involved.
 4. The stack's `up -d` of the three profile units only happens with `COMPOSE_PROFILES` in `.env`; launching without it
@@ -163,7 +163,7 @@ Read by eye: home at 1280px light and dark and at 360px light; Try it with no ac
 
 ## Dashboard serves the docs, end to end (2026-11-15)
 
-Run against commit `f126b949cf41b503f28c7935d3c8522bb7b659d6` (the base on `main`) plus the uncommitted work of the `docs/dashboard-docs` branch (DASH-DOCS-001 to 014, DASH-UI-024, 025, DEPLOY-HOST-001, 006, DOCS-LIVE-001 to 013). There was no Redis and no Docker on the machine, so the [bus](../start/glossary.md#bus) connection was refused and the stack pill read `docker unavailable`; every service was therefore `unknown`.
+Run against commit `f126b949cf41b503f28c7935d3c8522bb7b659d6` (the base on `main`) plus the uncommitted work of the `docs/dashboard-docs` branch (DASH-SRV-DOCS-001 to 014, DASH-SHELL-UI-024, 025, DEPLOY-HOST-001, 006, DOCS-LIVE-001 to 013). There was no Redis and no Docker on the machine, so the [bus](../start/glossary.md#bus) connection was refused and the stack pill read `docker unavailable`; every service was therefore `unknown`.
 
 | Check | How | Result |
 | --- | --- | --- |

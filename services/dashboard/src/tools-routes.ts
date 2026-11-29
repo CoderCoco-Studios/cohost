@@ -5,7 +5,7 @@ import { BodyTooLarge, readText } from "./body.js";
 
 export interface ToolRouteDeps {
   bus: Publisher;
-  /** The one lock (DASH-CTRL-011). */
+  /** The one lock (DASH-SRV-CTRL-011). */
   gate: Gate;
 }
 
@@ -13,10 +13,10 @@ export interface ToolRouteDeps {
  * `POST /tools/answer { id, allow }` publishes `tool.answer` for a confirmation prompt. Always token-gated, the token is
  * judged before the body, and nothing but `id` and `allow` reaches the bus. The dashboard keeps no record of answers.
  */
-// @spec DASH-TOOL-001, DASH-TOOL-002
+// @spec DASH-SET-TOOL-001, DASH-SET-TOOL-002
 export async function handleToolAnswer(d: ToolRouteDeps, req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<boolean> {
   if (req.method !== "POST" || url.pathname !== "/tools/answer") return false;
-  if (!(await pass(d.gate, req, res, "json"))) return true; // the one gate (DASH-CTRL-011)
+  if (!(await pass(d.gate, req, res, "json"))) return true; // the one gate (DASH-SRV-CTRL-011)
   let raw: string;
   try { raw = await readText(req); } catch (e) {
     if (e instanceof BodyTooLarge) { res.writeHead(413); res.end("body too large"); return true; }

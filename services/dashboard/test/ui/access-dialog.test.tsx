@@ -38,7 +38,7 @@ const orig = { log: console.log, info: console.info, warn: console.warn, error: 
 function spyConsole() { for (const k of Object.keys(orig) as (keyof typeof orig)[]) console[k] = (...a: unknown[]) => { consoleCalls.push(a); }; }
 afterEach(() => { Object.assign(console, orig); consoleCalls.length = 0; });
 
-// @spec DASH-ACC-003
+// @spec DASH-SHELL-ACC-003
 test("the dialog shows a masked field (password, autocomplete off) with Show, Hide and Paste, the variable's name, the command and what the token unlocks", async () => {
   const user = userEvent.setup();
   const { app } = mount();
@@ -61,7 +61,7 @@ test("the dialog shows a masked field (password, autocomplete off) with Show, Hi
   assert.match(text, /Restart voice/);
 });
 
-// @spec DASH-ACC-003
+// @spec DASH-SHELL-ACC-003
 test("Copy writes the command to the clipboard when the API exists", async () => {
   const user = userEvent.setup();
   const written: string[] = [];
@@ -75,7 +75,7 @@ test("Copy writes the command to the clipboard when the API exists", async () =>
   } finally { Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }); }
 });
 
-// @spec DASH-ACC-003
+// @spec DASH-SHELL-ACC-003
 test("without the clipboard API, Copy selects the command's text so it can be copied by hand", async () => {
   const user = userEvent.setup();
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
@@ -87,7 +87,7 @@ test("without the clipboard API, Copy selects the command's text so it can be co
   assert.match(dlg().textContent!, /copy it by hand|press Ctrl\+C/i);
 });
 
-// @spec DASH-ACC-003
+// @spec DASH-SHELL-ACC-003
 test("Paste fills the field from the clipboard when it can, and says so when it cannot", async () => {
   const user = userEvent.setup();
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: async () => "from-clipboard", writeText: async () => {} } });
@@ -106,7 +106,7 @@ test("Paste fills the field from the clipboard when it can, and says so when it 
   } finally { Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }); }
 });
 
-// @spec DASH-A11Y-004, DASH-ACC-003
+// @spec DASH-SHELL-A11Y-004, DASH-SHELL-ACC-003
 test("the paste note is announced: the status region exists before the note and receives its text", async () => {
   const user = userEvent.setup();
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
@@ -121,7 +121,7 @@ test("the paste note is announced: the status region exists before the note and 
   assert.ok(region!.isConnected, "the same region received the text");
 });
 
-// @spec DASH-ACC-004, DASH-ACC-002, DASH-ACC-012
+// @spec DASH-SHELL-ACC-004, DASH-SHELL-ACC-002, DASH-SHELL-ACC-012
 test("a control token is trimmed and checked with PUT /secrets/access-check before it is stored; once accepted it is stored and the waiting request is released", async () => {
   const user = userEvent.setup();
   const { app } = mount();
@@ -141,7 +141,7 @@ test("a control token is trimmed and checked with PUT /secrets/access-check befo
   for (const c of app.fetch.calls) assert.ok(!c.path.includes("good"), `the token is in a URL: ${c.path}`);
 });
 
-// @spec DASH-ACC-004, DASH-ACC-005
+// @spec DASH-SHELL-ACC-004, DASH-SHELL-ACC-005
 test("a rejected control token is not stored: the dialog stays open, says so and lists the things to check", async () => {
   const user = userEvent.setup();
   const { app } = mount();
@@ -159,7 +159,7 @@ test("a rejected control token is not stored: the dialog stays open, says so and
   assert.equal(app.rt.access.state.get().control.present, false);
 });
 
-// @spec DASH-ACC-004
+// @spec DASH-SHELL-ACC-004
 test("any other outcome of the check (a network error, a 5xx, any 403) stores nothing and shows the failure in the dialog", async () => {
   const user = userEvent.setup();
   const { app } = mount();
@@ -182,7 +182,7 @@ test("any other outcome of the check (a network error, a 5xx, any 403) stores no
   }
 });
 
-// @spec DASH-ACC-007
+// @spec DASH-SHELL-ACC-007
 test("Stay unlocked is a radio group: This tab (the default) keeps the token in sessionStorage, This browser in localStorage, and the choice is not remembered", async () => {
   const user = userEvent.setup();
   const { app } = mount();
@@ -206,7 +206,7 @@ test("Stay unlocked is a radio group: This tab (the default) keeps the token in 
   assert.equal(tab().checked, true);
 });
 
-// @spec DASH-ACC-007
+// @spec DASH-SHELL-ACC-007
 test("when storage throws the token is kept in memory and the dialog says it will be asked for again after a reload", async () => {
   const user = userEvent.setup();
   const app = makeApp({ local: FakeStorage.throwing(), session: FakeStorage.throwing() });
@@ -225,7 +225,7 @@ test("when storage throws the token is kept in memory and the dialog says it wil
   assert.ok(screen.queryByRole("dialog") === null, "closed");
 });
 
-// @spec DASH-ACC-002
+// @spec DASH-SHELL-ACC-002
 test("Cancel runs nothing: the waiting request resolves as locked, reporting not done: locked", async () => {
   const user = userEvent.setup();
   const { app } = mount();
@@ -240,7 +240,7 @@ test("Cancel runs nothing: the waiting request resolves as locked, reporting not
   assert.equal(app.fetch.callsTo("POST /control").length, 1, "nothing was retried");
 });
 
-// @spec DASH-ACC-002, DASH-UI-006
+// @spec DASH-SHELL-ACC-002, DASH-SHELL-UI-006
 test("a request that hits 401 opens the dialog and, once a checked token is entered, is retried once with the bearer header", async () => {
   const user = userEvent.setup();
   const { app } = mount();
@@ -256,7 +256,7 @@ test("a request that hits 401 opens the dialog and, once a checked token is ente
   assert.deepEqual(app.fetch.callsTo("POST /control").map((c) => c.headers.authorization ?? null), [null, "Bearer good"]);
 });
 
-// @spec DASH-ACC-006
+// @spec DASH-SHELL-ACC-006
 test("a stored token the server rejects is cleared, the button state follows, and the dialog reopens saying it was rejected", async () => {
   const { app } = mount();
   app.rt.access.setToken("control", "old", "tab");
@@ -270,7 +270,7 @@ test("a stored token the server rejects is cleared, the button state follows, an
   assert.match(dlg().textContent!, /set with mise run config:token after the one you copied replaces it/i);
 });
 
-// @spec DASH-ACC-008
+// @spec DASH-SHELL-ACC-008
 test("the Access panel shows the one token with its state and what it unlocks, viewer notes included, with Change token and Lock", async () => {
   const user = userEvent.setup();
   const { app } = mount();
@@ -292,7 +292,7 @@ test("the Access panel shows the one token with its state and what it unlocks, v
   assert.equal(app.rt.access.state.get().panelOpen, false);
 });
 
-// @spec DASH-ACC-008, DASH-CTRL-007
+// @spec DASH-SHELL-ACC-008, DASH-SRV-CTRL-007
 test("a browser unlocked by the unlock link shows the control token as Unlocked (this browser); without the session it is Locked", async () => {
   const unlocked = makeApp();
   unlocked.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: true } });
@@ -308,7 +308,7 @@ test("a browser unlocked by the unlock link shows the control token as Unlocked 
   assert.match(within(dlg()).getByRole("group", { name: "Control token" }).textContent!, /Locked/);
 });
 
-// @spec DASH-ACC-007, DASH-ACC-008, DASH-UNL-008
+// @spec DASH-SHELL-ACC-007, DASH-SHELL-ACC-008, DASH-SHELL-UNL-008
 test("Lock in a browser the unlock link unlocked sends POST /unlock/forget and the panel shows Locked", async () => {
   const user = userEvent.setup();
   const app = makeApp();
@@ -323,7 +323,7 @@ test("Lock in a browser the unlock link unlocked sends POST /unlock/forget and t
   assert.equal(app.fetch.callsTo("POST /unlock/forget").length, 1);
 });
 
-// @spec DASH-ACC-003
+// @spec DASH-SHELL-ACC-003
 test("the control token's dialog points at the unlock link printed in the terminal", async () => {
   const { app } = mount();
   void ask(app, "control");
@@ -331,7 +331,7 @@ test("the control token's dialog points at the unlock link printed in the termin
   assert.match(dlg().textContent!, /mise run dashboard:unlock/);
 });
 
-// @spec DASH-ACC-007, DASH-ACC-008
+// @spec DASH-SHELL-ACC-007, DASH-SHELL-ACC-008
 test("Lock removes the token from both storages and the panel shows Locked", async () => {
   const user = userEvent.setup();
   const { app } = mount();
@@ -344,7 +344,7 @@ test("Lock removes the token from both storages and the panel shows Locked", asy
   assert.match(within(dlg()).getByRole("group", { name: "Control token" }).textContent!, /Locked/);
 });
 
-// @spec DASH-ACC-008, DASH-ACC-004
+// @spec DASH-SHELL-ACC-008, DASH-SHELL-ACC-004
 test("Change token in the panel opens the field for that token, checks it, and replaces the stored one", async () => {
   const user = userEvent.setup();
   const { app } = mount();
@@ -359,7 +359,7 @@ test("Change token in the panel opens the field for that token, checks it, and r
   assert.match(within(dlg()).getByRole("group", { name: "Control token" }).textContent!, /Unlocked/);
 });
 
-// @spec DASH-ACC-010
+// @spec DASH-SHELL-ACC-010
 test("the dialog explains that --host and --advanced are flags of mise run dashboard read once at start and changed by restarting it, not on the Settings screen, and that the token is set with mise run config:token at once", () => {
   const { app } = mount();
   ask(app, "control");
@@ -374,7 +374,7 @@ test("the dialog explains that --host and --advanced are flags of mise run dashb
   assert.match(t, /never sets anything/i);
 });
 
-// @spec DASH-ACC-011
+// @spec DASH-SHELL-ACC-011
 test("the dialog is modal, focuses its field on open, closes as a cancel on the cancel event (Esc), and returns focus to the control that opened it", async () => {
   const { app, opener } = mount();
   const result = ask(app, "control");
@@ -387,7 +387,7 @@ test("the dialog is modal, focuses its field on open, closes as a cancel on the 
   assert.ok(document.activeElement === opener, "focus returned to the opener");
 });
 
-// @spec DASH-ACC-011
+// @spec DASH-SHELL-ACC-011
 test("a cancel event while the panel is open closes the panel", async () => {
   const { app } = mount();
   act(() => app.rt.access.openPanel());
@@ -397,7 +397,7 @@ test("a cancel event while the panel is open closes the panel", async () => {
   assert.equal(app.rt.access.state.get().panelOpen, false);
 });
 
-// @spec DASH-ACC-012
+// @spec DASH-SHELL-ACC-012
 test("a token is only ever in the field: not in the page text, not in the console, cleared when the dialog closes", async () => {
   spyConsole();
   const user = userEvent.setup();
@@ -419,7 +419,7 @@ test("a token is only ever in the field: not in the page text, not in the consol
   for (const c of app.fetch.calls) assert.ok(!c.path.includes("wrong-secret"));
 });
 
-// @spec DASH-ACC-004
+// @spec DASH-SHELL-ACC-004
 test("an empty field cannot be submitted", async () => {
   const user = userEvent.setup();
   const { app } = mount();
@@ -430,7 +430,7 @@ test("an empty field cannot be submitted", async () => {
   assert.equal(app.fetch.calls.length, 0);
 });
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("a click on the backdrop closes neither the token prompt nor the Access panel: both hold input", async () => {
   const app = makeApp();
   mount(app);

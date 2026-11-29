@@ -36,7 +36,7 @@ function setup(opts: { enabled?: boolean } = {}) {
 }
 const srcs = () => FakeAudio.instances.map((a) => a.src);
 
-// @spec DASH-UI-012
+// @spec DASH-SAY-UI-012
 test("while audio is on, a clause plays /audio/<id>-<seq>.wav, posts playing then done with its id and seq, then the next one plays", async () => {
   const { audio, posts, utt, flush, clip } = setup({ enabled: true });
   utt("u1", 0); utt("u2", 0);
@@ -53,7 +53,7 @@ test("while audio is on, a clause plays /audio/<id>-<seq>.wav, posts playing the
   assert.equal(audio.state.get().playing, null);
 });
 
-// @spec DASH-UI-012
+// @spec DASH-SAY-UI-012
 test("the key of the audio URL is URL-encoded, so an id with a slash, a question mark or a space cannot change the path", async () => {
   const { utt, flush } = setup({ enabled: true });
   utt("../x?y=1 z#h", 0);
@@ -61,7 +61,7 @@ test("the key of the audio URL is URL-encoded, so an id with a slash, a question
   assert.equal(FakeAudio.instances[0]!.src, `/audio/${encodeURIComponent("../x?y=1 z#h")}-0.wav`);
 });
 
-// @spec DASH-UI-013
+// @spec DASH-SAY-UI-013
 test("an utterance delivered in the connect replay is never played and posts nothing", async () => {
   const { posts, utt, flush } = setup({ enabled: true });
   utt("old", 0, "x", { replay: true });
@@ -70,7 +70,7 @@ test("an utterance delivered in the connect replay is never played and posts not
   assert.deepEqual(posts, []);
 });
 
-// @spec DASH-UI-046, DASH-UI-012
+// @spec DASH-SAY-UI-046, DASH-SAY-UI-012
 test("clauses play in arrival order, one at a time, and the page does not wait for a clause that has not arrived", async () => {
   const { utt, flush, clip } = setup({ enabled: true });
   utt("a", 0, "A0", { more: true }); utt("a", 2, "A2"); utt("b", 0, "B0"); utt("a", 3, "A3");
@@ -82,7 +82,7 @@ test("clauses play in arrival order, one at a time, and the page does not wait f
   assert.deepEqual(srcs(), ["/audio/a-0.wav", "/audio/a-2.wav", "/audio/b-0.wav", "/audio/a-3.wav"]);
 });
 
-// @spec DASH-UI-014
+// @spec DASH-SAY-UI-014
 test("while audio is off nothing is queued; turning it off by hand drops what has not started", async () => {
   const { audio, utt, flush } = setup({ enabled: false });
   utt("a", 0); utt("b", 0);
@@ -96,13 +96,13 @@ test("while audio is off nothing is queued; turning it off by hand drops what ha
   assert.equal(audio.state.get().enabled, false);
 });
 
-// @spec DASH-UI-011
+// @spec DASH-SAY-UI-011
 test("a sink page starts with audio on", () => {
   assert.equal(setup({ enabled: true }).audio.state.get().enabled, true);
   assert.equal(setup().audio.state.get().enabled, false);
 });
 
-// @spec DASH-UI-043, DASH-UI-044
+// @spec DASH-SAY-UI-043, DASH-SAY-UI-044
 test("a streamed line is open from the page's own playing post for clause 0; a closing clause drops the queued clauses above through, and when through has finished the line has ended and gets nothing", async () => {
   const { posts, utt, clause, stop, flush, clip } = setup({ enabled: true });
   utt("L", 0, "A", { more: true }); utt("L", 1, "B"); utt("L", 2, "C"); utt("L", 3, "D");
@@ -116,7 +116,7 @@ test("a streamed line is open from the page's own playing post for clause 0; a c
   assert.equal(posts.length, before, "an ended line gets nothing");
 });
 
-// @spec DASH-UI-044
+// @spec DASH-SAY-UI-044
 test("when through has already finished at the closing clause the line ends at once, and a later clause of it is dropped", async () => {
   const { posts, utt, clause, stop, flush, clip } = setup({ enabled: true });
   utt("L", 0, "A", { more: true }); utt("L", 1, "B");
@@ -131,7 +131,7 @@ test("when through has already finished at the closing clause the line ends at o
   assert.equal(posts.length, before);
 });
 
-// @spec DASH-UI-044
+// @spec DASH-SAY-UI-044
 test("a line with no clause activity ends after 300 s: a stop at 299 s gets an interrupted done, a stop at 300 s gets nothing", async () => {
   for (const [ms, expected] of [[299_000, 1], [300_000, 0]] as const) {
     const { posts, utt, stop, flush, clip, clock } = setup({ enabled: true });
@@ -144,7 +144,7 @@ test("a line with no clause activity ends after 300 s: a stop at 299 s gets an i
   }
 });
 
-// @spec DASH-UI-045
+// @spec DASH-SAY-UI-045
 test("a line whose clause 0 the page did not play (audio off, or only in the replay) is skipped: later clauses never play and nothing is posted", async () => {
   const { audio, posts, utt, stop, flush } = setup({ enabled: false });
   utt("off", 0, "A", { more: true });
@@ -155,7 +155,7 @@ test("a line whose clause 0 the page did not play (audio off, or only in the rep
   assert.deepEqual(posts, []);
 });
 
-// @spec DASH-UI-047, DASH-UI-048, DASH-UI-050
+// @spec DASH-SAY-UI-047, DASH-SAY-UI-048, DASH-SAY-UI-050
 test("a live voice.stop naming a line drops its queued and later clauses, stops its clip and posts one interrupted done with the split; other lines stay queued", async () => {
   const { posts, utt, stop, flush, clip } = setup({ enabled: true });
   utt("L", 0, "A.", { more: true }); utt("L", 1, "one two three four"); utt("L", 2, "C."); utt("M", 0, "other");
@@ -172,7 +172,7 @@ test("a live voice.stop naming a line drops its queued and later clauses, stops 
   assert.equal(srcs().at(-1), "/audio/M-0.wav");
 });
 
-// @spec DASH-UI-047
+// @spec DASH-SAY-UI-047
 test("a voice.stop naming no line covers every line", async () => {
   const { posts, utt, stop, flush, clip } = setup({ enabled: true });
   utt("L", 0, "A", { more: true }); utt("M", 0, "B");
@@ -183,7 +183,7 @@ test("a voice.stop naming no line covers every line", async () => {
   assert.equal(posts.filter((p) => p.interrupted).length, 1);
 });
 
-// @spec DASH-UI-049
+// @spec DASH-SAY-UI-049
 test("a stop between two clauses of a line the page started posts the interrupted done for the last clause it played; a line it never started gets nothing", async () => {
   const { posts, utt, stop, flush, clip } = setup({ enabled: true });
   utt("L", 0, "First.", { more: true });
@@ -196,7 +196,7 @@ test("a stop between two clauses of a line the page started posts the interrupte
   assert.deepEqual({ ...sent[0], unsaidText: sent[0]!.unsaidText ?? "" }, { event: "done", id: "L", seq: 0, interrupted: true, spokenText: "First.", unsaidText: "" });
 });
 
-// @spec DASH-UI-053
+// @spec DASH-SAY-UI-053
 test("a voice.stop delivered in the connect replay is ignored", async () => {
   const { posts, utt, stop, flush, clip } = setup({ enabled: true });
   utt("L", 0, "A", { more: true });
@@ -206,7 +206,7 @@ test("a voice.stop delivered in the connect replay is ignored", async () => {
   assert.deepEqual(posts, [{ event: "playing", id: "L", seq: 0 }]);
 });
 
-// @spec DASH-UI-051
+// @spec DASH-SAY-UI-051
 test("switching audio off by hand posts one final done for an open line with the seq of the first clause it will not play", async () => {
   const { audio, posts, utt, flush, clip } = setup({ enabled: true });
   utt("L", 0, "A", { more: true });
@@ -218,7 +218,7 @@ test("switching audio off by hand posts one final done for an open line with the
   assert.deepEqual(finals, [{ event: "done", id: "L", seq: 1, final: true }]);
 });
 
-// @spec DASH-UI-051
+// @spec DASH-SAY-UI-051
 test("switching audio off posts nothing for a queued utterance of a line that is not open", async () => {
   const { audio, posts, utt, flush } = setup({ enabled: true });
   utt("A", 0); utt("N", 0, "queued only");
@@ -227,7 +227,7 @@ test("switching audio off posts nothing for a queued utterance of a line that is
   assert.equal(posts.some((p) => p.id === "N"), false);
 });
 
-// @spec DASH-UI-051
+// @spec DASH-SAY-UI-051
 test("unloading the page posts one final done for an open line, once", async () => {
   const { posts, utt, flush, clip, unload } = setup({ enabled: true });
   utt("L", 0, "A", { more: true }); utt("L", 1, "B");
@@ -238,7 +238,7 @@ test("unloading the page posts one final done for an open line, once", async () 
   assert.deepEqual(posts.filter((p) => p.final), [{ event: "done", id: "L", seq: 2, final: true }]);
 });
 
-// @spec DASH-UI-052, DASH-UI-022
+// @spec DASH-SAY-UI-052, DASH-SAY-UI-022
 test("a refused clause of an open line turns audio off, drops only that line's queue, keeps other utterances and posts final for the refused clause", async () => {
   const { audio, posts, utt, flush, clip } = setup({ enabled: true });
   utt("L", 0, "A", { more: true }); utt("L", 1, "B"); utt("L", 2, "C"); utt("M", 0, "other");
@@ -253,7 +253,7 @@ test("a refused clause of an open line turns audio off, drops only that line's q
   assert.equal(FakeAudio.instances.at(-1)!.src, "/audio/M-0.wav");
 });
 
-// @spec DASH-UI-052, DASH-UI-022
+// @spec DASH-SAY-UI-052, DASH-SAY-UI-022
 test("a refused clause 0 posts nothing, because the line was never open on the page", async () => {
   const { audio, posts, utt, flush } = setup({ enabled: true });
   FakeAudio.refuse = true;
@@ -264,7 +264,7 @@ test("a refused clause 0 posts nothing, because the line was never open on the p
   assert.equal(audio.state.get().queued, 1);
 });
 
-// @spec DASH-UI-044
+// @spec DASH-SAY-UI-044
 test("a closing clause read before its own clause does not end the line; the late clause plays and finishes it", async () => {
   const { posts, utt, clause, flush, clip } = setup({ enabled: true });
   utt("L", 0, "A", { more: true });
@@ -277,7 +277,7 @@ test("a closing clause read before its own clause does not end the line; the lat
   assert.deepEqual(posts.at(-1), { event: "done", id: "L", seq: 1 });
 });
 
-// @spec DASH-UI-051
+// @spec DASH-SAY-UI-051
 test("a replayed clause of an open line ends it with final for the next clause, and a later live clause is dropped", async () => {
   const { posts, utt, flush, clip } = setup({ enabled: true });
   utt("L", 0, "A", { more: true });
@@ -288,7 +288,7 @@ test("a replayed clause of an open line ends it with final for the next clause, 
   assert.equal(srcs().length, 1);
 });
 
-// @spec DASH-UI-051
+// @spec DASH-SAY-UI-051
 test("switching audio off while a clip of an open line plays reports that clip's done, then final for the next clause", async () => {
   const { audio, posts, utt, flush, clip } = setup({ enabled: true });
   utt("L", 0, "A", { more: true }); await flush();
@@ -300,7 +300,7 @@ test("switching audio off while a clip of an open line plays reports that clip's
   ]);
 });
 
-// @spec DASH-UI-045
+// @spec DASH-SAY-UI-045
 test("a clause 0 that errors counts as not played: its line is skipped and its later clauses never play", async () => {
   const { posts, utt, flush, clip } = setup({ enabled: true });
   utt("L", 0, "A", { more: true }); utt("L", 1, "B");
@@ -314,7 +314,7 @@ test("a clause 0 that errors counts as not played: its line is skipped and its l
   assert.deepEqual(srcs(), ["/audio/L-0.wav"]);
 });
 
-// @spec DASH-UI-012
+// @spec DASH-SAY-UI-012
 test("a repeated (line, seq) is ignored, so the clause plays once", async () => {
   const { utt, flush, clip } = setup({ enabled: true });
   utt("L", 0, "A", { more: true }); utt("L", 0, "A again", { more: true });
@@ -322,7 +322,7 @@ test("a repeated (line, seq) is ignored, so the clause plays once", async () => 
   assert.deepEqual(srcs(), ["/audio/L-0.wav"]);
 });
 
-// @spec DASH-UI-044
+// @spec DASH-SAY-UI-044
 test("the 300 s bound counts from the clip's start, not from when its clause arrived behind another clip", async () => {
   const { posts, utt, stop, flush, clip, clock } = setup({ enabled: true });
   utt("M", 0, "M0");
@@ -335,7 +335,7 @@ test("the 300 s bound counts from the clip's start, not from when its clause arr
   assert.deepEqual(posts.filter((p) => p.id === "L").at(-1), { event: "done", id: "L", seq: 0, interrupted: true, unsaidText: "A" });
 });
 
-// @spec DASH-UI-052, DASH-UI-051
+// @spec DASH-SAY-UI-052, DASH-SAY-UI-051
 test("a refusal turns audio off and finishes every other open line with final, since nothing more plays", async () => {
   const { audio, posts, utt, flush, clip } = setup({ enabled: true });
   utt("B", 0, "b0", { more: true }); await flush(); clip(0).end(); await flush();
@@ -346,7 +346,7 @@ test("a refusal turns audio off and finishes every other open line with final, s
   assert.deepEqual(posts.at(-1), { event: "done", id: "B", seq: 1, final: true });
 });
 
-// @spec DASH-UI-051
+// @spec DASH-SAY-UI-051
 test("unloading while a clip of an open line plays reports that clip's done and final for the next clause, both with keepalive", async () => {
   const { posts, utt, flush, clip, unload, keep } = setup({ enabled: true });
   utt("L", 0, "A", { more: true }); await flush();
@@ -360,7 +360,7 @@ test("unloading while a clip of an open line plays reports that clip's done and 
   assert.deepEqual([...keep].toSorted(), [1, 2]);
 });
 
-// @spec DASH-UI-045, DASH-UI-044
+// @spec DASH-SAY-UI-045, DASH-SAY-UI-044
 test("a clause that errors still counts as finished for the closing clause's through, but its text is not spoken", async () => {
   const { posts, utt, clause, stop, flush, clip } = setup({ enabled: true });
   utt("L", 0, "A", { more: true }); utt("L", 1, "B");
@@ -372,7 +372,7 @@ test("a clause that errors still counts as finished for the closing clause's thr
   assert.equal(posts.length, before, "the line ended once clause 1 errored");
 });
 
-// @spec DASH-UI-052, DASH-UI-051
+// @spec DASH-SAY-UI-052, DASH-SAY-UI-051
 test("a clause 0 that errors after it played finishes an open line with final for the next clause, and that line is skipped", async () => {
   const { posts, utt, flush, clip } = setup({ enabled: true });
   utt("L", 0, "A", { more: true }); utt("L", 1, "B");
@@ -385,7 +385,7 @@ test("a clause 0 that errors after it played finishes an open line with final fo
   assert.deepEqual(srcs(), ["/audio/L-0.wav"]);
 });
 
-// @spec DASH-UI-047, DASH-UI-051
+// @spec DASH-SAY-UI-047, DASH-SAY-UI-051
 test("audio switched off mid-clip, then a live voice.stop for that line: the clip is cut and the interrupted done is the line's last report", async () => {
   const { audio, posts, utt, stop, flush, clip } = setup({ enabled: true });
   utt("L", 0, "A B", { more: true }); await flush();
@@ -395,7 +395,7 @@ test("audio switched off mid-clip, then a live voice.stop for that line: the cli
   assert.deepEqual(posts.slice(1), [{ event: "done", id: "L", seq: 0, interrupted: true, unsaidText: "A B" }]);
 });
 
-// @spec DASH-UI-051
+// @spec DASH-SAY-UI-051
 test("audio switched off mid-clip, then the page unloads: the playing clip's done and the line's final still go out, with keepalive", async () => {
   const { audio, posts, utt, flush, unload, keep } = setup({ enabled: true });
   utt("L", 0, "A", { more: true }); await flush();
@@ -409,7 +409,7 @@ test("audio switched off mid-clip, then the page unloads: the playing clip's don
   assert.deepEqual([...keep].toSorted(), [1, 2]);
 });
 
-// @spec DASH-UI-079
+// @spec DASH-SAY-UI-079
 test("turning audio on starts the silent unlock clip within that call, every time", () => {
   FakeSocket.reset(); FakeAudio.reset();
   const feed = createFeed({ url: "ws://x/ws", createSocket: (u) => new FakeSocket(u) as unknown as WebSocket });
@@ -422,7 +422,7 @@ test("turning audio on starts the silent unlock clip within that call, every tim
   assert.equal(unlocks, 2);
 });
 
-// @spec DASH-UI-080, DASH-UI-022
+// @spec DASH-BODY-UI-080, DASH-SAY-UI-022
 test("a refused clip marks audio as blocked until audio is turned on again", async () => {
   const { audio, utt, flush } = setup({ enabled: true });
   assert.equal(audio.state.get().blocked, false);

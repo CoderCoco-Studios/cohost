@@ -52,7 +52,7 @@ after(() => server.close());
 const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 const post = (path: string, body: unknown, method = "POST") => fetch(`${base}${path}`, { method, headers: AUTH, body: typeof body === "string" ? body : JSON.stringify(body) });
 
-// @spec DASH-HTTP-001
+// @spec DASH-SRV-HTTP-001
 test("GET / serves the page with every occurrence of the co-host's name filled in", async () => {
   const r = await fetch(base);
   assert.equal(r.status, 200);
@@ -60,7 +60,7 @@ test("GET / serves the page with every occurrence of the co-host's name filled i
   assert.equal(await r.text(), "<title>Coco dashboard</title><h1>Coco</h1>");
 });
 
-// @spec DASH-BUILD-003, DASH-CTRL-005
+// @spec DASH-SRV-BUILD-003, DASH-SRV-CTRL-005
 test("the UI's files are served by the handler, ungated", async () => {
   const r = await fetch(`${base}/assets/app-1.js`);
   assert.equal(r.status, 200);
@@ -68,7 +68,7 @@ test("the UI's files are served by the handler, ungated", async () => {
   assert.equal((await fetch(`${base}/assets/missing.js`)).status, 404);
 });
 
-// @spec DASH-SINK-001
+// @spec DASH-SRV-SINK-001
 test("GET /audio/* proxies the voice service, passing its status through, uncached", async () => {
   const ok = await fetch(`${base}/audio/a1.wav`);
   assert.equal(ok.status, 200);
@@ -78,7 +78,7 @@ test("GET /audio/* proxies the voice service, passing its status through, uncach
   assert.equal((await fetch(`${base}/audio/missing.wav`)).status, 404);
 });
 
-// @spec DASH-HTTP-005, DASH-HTTP-006
+// @spec DASH-SRV-HTTP-005, DASH-SRV-HTTP-006
 test("personality: GET reads the store's document; PUT writes it to the store and tells the cortex to reload", async () => {
   assert.equal(await (await fetch(`${base}/personality`)).text(), "# Coco\n");
   bus.clear();
@@ -88,7 +88,7 @@ test("personality: GET reads the store's document; PUT writes it to the store an
   assert.deepEqual(bus.published, [{ type: "control", data: { cmd: "reload_personality" } }]);
 });
 
-// @spec DASH-HTTP-006, STORE-PROJ-006
+// @spec DASH-SRV-HTTP-006, STORE-PROJ-006
 test("a personality save rewrites the projection of every unit that declares the personality, before the reload is published", async () => {
   rmSync(projectionsDir(st.root), { recursive: true, force: true });
   bus.clear();
@@ -114,7 +114,7 @@ test("a personality save rewrites the projection of every unit that declares the
   assert.deepEqual(bus.published, [{ type: "control", data: { cmd: "reload_personality" } }]);
 });
 
-// @spec DASH-HTTP-006
+// @spec DASH-SRV-HTTP-006
 test("a personality save whose projections cannot be written is still saved and reloaded: 204 with a warning header and a log line", async () => {
   rmSync(join(st.root, "data"), { recursive: true, force: true });
   mkdirSync(st.root, { recursive: true });
@@ -141,7 +141,7 @@ test("a /config/ path with a malformed percent escape is 404 unknown section", a
   assert.deepEqual(await r.json(), { ok: false, detail: "unknown section" });
 });
 
-// @spec DASH-HTTP-006
+// @spec DASH-SRV-HTTP-006
 test("a personality PUT without the token is 401: nothing written, nothing projected or published", async () => {
   bus.clear();
   rmSync(projectionsDir(st.root), { recursive: true, force: true });
@@ -153,7 +153,7 @@ test("a personality PUT without the token is 401: nothing written, nothing proje
   assert.equal(bus.published.length, 0);
 });
 
-// @spec DASH-RCV-004, DASH-RCV-010, DASH-RCV-029
+// @spec DASH-HOST-RCV-004, DASH-HOST-RCV-010, DASH-HOST-RCV-029
 test("in normal mode GET /recovery is {active: false} plus recoveryKeyUnconfirmed while the store's flag is set; the gated confirm clears it; other recovery writes are 409", async () => {
   if (!st.store.recoveryKeyUnconfirmed()) {
     // A new store's first key sets the flag (settings-store STORE-KEY-002); make sure it is set whatever made this one.
@@ -179,7 +179,7 @@ test("in normal mode GET /recovery is {active: false} plus recoveryKeyUnconfirme
   }
 });
 
-// @spec DASH-HTTP-007
+// @spec DASH-SRV-HTTP-007
 test("POST /control forwards operator commands to the bus", async () => {
   bus.clear();
   assert.equal((await post("/control", { cmd: "say", text: "brb" })).status, 204);
@@ -187,7 +187,7 @@ test("POST /control forwards operator commands to the bus", async () => {
   assert.deepEqual(bus.of("control").map((c) => [c.cmd, c.text]), [["say", "brb"], ["mute", undefined]]);
 });
 
-// @spec DASH-SINK-002
+// @spec DASH-SRV-SINK-002
 test("POST /sink reports the browser audio sink's playing / done", async () => {
   bus.clear();
   const a = await post("/sink", { event: "playing", id: "a1", seq: 0 });
@@ -199,7 +199,7 @@ test("POST /sink reports the browser audio sink's playing / done", async () => {
   ]);
 });
 
-// @spec DASH-SINK-005, DASH-HTTP-004
+// @spec DASH-SAY-SINK-005, DASH-SRV-HTTP-004
 test("POST /sink without a seq, or with one that is not a non-negative integer, is a 400 that publishes nothing, ahead of any 500 path", async () => {
   bus.clear();
   for (const seq of [undefined, -1, 1.5, "1", null, true, [0]]) {
@@ -211,7 +211,7 @@ test("POST /sink without a seq, or with one that is not a non-negative integer, 
   assert.equal(bus.published.length, 0);
 });
 
-// @spec DASH-HTTP-004
+// @spec DASH-SRV-HTTP-004
 test("POST /sink with a body that is not JSON is still a 500 that does not exit", async () => {
   bus.clear();
   assert.equal((await post("/sink", "{nope")).status, 500);
@@ -219,7 +219,7 @@ test("POST /sink with a body that is not JSON is still a 500 that does not exit"
   assert.equal((await fetch(`${base}/health`)).status, 200);
 });
 
-// @spec DASH-SINK-006
+// @spec DASH-SAY-SINK-006
 test("POST /sink forwards an interrupted done with its spoken and unsaid texts", async () => {
   bus.clear();
   assert.equal((await post("/sink", { event: "done", id: "a1", seq: 1, interrupted: true, spokenText: "one two", unsaidText: "three" })).status, 204);
@@ -230,14 +230,14 @@ test("POST /sink forwards an interrupted done with its spoken and unsaid texts",
   ]);
 });
 
-// @spec DASH-SINK-007
+// @spec DASH-SAY-SINK-007
 test("POST /sink forwards a final done", async () => {
   bus.clear();
   assert.equal((await post("/sink", { event: "done", id: "a1", seq: 3, final: true })).status, 204);
   assert.deepEqual(bus.published, [{ type: "voice.done", data: { id: "a1", seq: 3, sink: "dashboard", final: true } }]);
 });
 
-// @spec DASH-SINK-003
+// @spec DASH-SRV-SINK-003
 test("POST /sink with an event other than playing/done is a 400 and publishes nothing", async () => {
   bus.clear();
   for (const b of [{ event: "paused", id: "a1" }, { event: "", id: "a1" }, { id: "a1" }, { event: 3, id: "a1" }]) {
@@ -246,7 +246,7 @@ test("POST /sink with an event other than playing/done is a 400 and publishes no
   assert.equal(bus.published.length, 0);
 });
 
-// @spec DASH-HTTP-011
+// @spec DASH-SRV-HTTP-011
 test("bodies over 64 KiB are a 413 on /control, /personality and /sink: nothing published or saved", async () => {
   bus.clear();
   const before = personality();
@@ -261,7 +261,7 @@ test("bodies over 64 KiB are a 413 on /control, /personality and /sink: nothing 
   assert.equal(personality()?.length, 64 * 1024);
 });
 
-// @spec DASH-HTTP-004
+// @spec DASH-SRV-HTTP-004
 test("a failed upstream body read is a 500 before any header is sent; a request URL that does not parse is a 500; the server keeps serving", async () => {
   rec.lines.length = 0;
   assert.equal((await fetch(`${base}/audio/cut.wav`)).status, 500);
@@ -274,7 +274,7 @@ test("a failed upstream body read is a 500 before any header is sent; a request 
   assert.equal(await (await fetch(`${base}/health`)).text(), "ok");
 });
 
-// @spec DASH-HTTP-002, DASH-HTTP-003, DASH-HTTP-004, DASH-HTTP-007
+// @spec DASH-SRV-HTTP-002, DASH-SRV-HTTP-003, DASH-SRV-HTTP-004, DASH-SRV-HTTP-007
 test("bad input is a 500 with the error logged, not a crash; unknown routes 404", async () => {
   bus.clear();
   rec.lines.length = 0;
@@ -287,7 +287,7 @@ test("bad input is a 500 with the error logged, not a crash; unknown routes 404"
   assert.equal(await (await fetch(`${base}/health`)).text(), "ok");
 });
 
-// @spec DASH-FEED-006
+// @spec DASH-SRV-FEED-006
 test("GET /services lists every known service; unseen ones are unknown, a heartbeating one has its state", async () => {
   tracker.ingest({
     service: "cortex", instance: "i", pid: 1, version: "0", startedAt: 1, state: "ready",
@@ -302,7 +302,7 @@ test("GET /services lists every known service; unseen ones are unknown, a heartb
   assert.equal(services.filter((s) => s.state === "unknown").length, 11);
 });
 
-// @spec DASH-HTTP-017
+// @spec DASH-SRV-HTTP-017
 test("POST /control forwards a say's route unchanged and publishes no route when the body has none", async () => {
   bus.clear();
   assert.equal((await post("/control", { cmd: "say", text: "to the archive", route: ["file", "http"] })).status, 204);

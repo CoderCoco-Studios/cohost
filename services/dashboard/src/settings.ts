@@ -13,17 +13,17 @@ export interface SettingsDeps {
   manifest: readonly ServiceDef[];
   /** The latest stack status. */
   stack: () => Pick<StackSnapshot, "docker" | "services">;
-  /** Called after each successful save (not a dry run): the stack snapshot's derivation is read again (DASH-STACK-018). */
+  /** Called after each successful save (not a dry run): the stack snapshot's derivation is read again (DASH-HOST-STACK-018). */
   onWritten?: () => void;
-  /** The one lock: every `PUT /config/:section` but a dry run needs the token or a session cookie (DASH-CTRL-004). */
+  /** The one lock: every `PUT /config/:section` but a dry run needs the token or a session cookie (DASH-SRV-CTRL-004). */
   gate: Gate;
   /** The request body as text, capped at 64 KiB (throws past the cap). */
   body: (req: http.IncomingMessage) => Promise<string>;
-  /** The model store and the applied view a save of `renderer` checks and sets (DASH-MDL-037, DASH-AVR-024). */
+  /** The model store and the applied view a save of `renderer` checks and sets (DASH-AV-MDL-037, DASH-AV-AVR-024). */
   models?: { store: ModelStore; applied: AppliedView };
 }
 
-/** The `renderer` section as the store would hold it after an edit: its model and framing (DASH-AVR-024). */
+/** The `renderer` section as the store would hold it after an edit: its model and framing (DASH-AV-AVR-024). */
 function rendererFraming(tree: Record<string, unknown>): Framing {
   const keys = readSection(tree, "renderer").keys;
   const v = (k: string) => keys[k]?.value;
@@ -109,7 +109,7 @@ export async function handleConfig(d: SettingsDeps, req: http.IncomingMessage, r
   }
 
   // Every save passes the one gate, a change to a sensitive key included; a dry run (Check) writes nothing and is not gated.
-  // @spec DASH-CTRL-004, MOD-CFG-007
+  // @spec DASH-SRV-CTRL-004, MOD-CFG-007
   const dryRun = url.searchParams.get("dryRun") === "1";
   if (!dryRun && !(await pass(d.gate, req, res))) return true;
   const raw = await d.body(req); // over the cap this throws and nothing has been read or written
@@ -130,7 +130,7 @@ export async function handleConfig(d: SettingsDeps, req: http.IncomingMessage, r
     const edit = applySection(tree, name, values, remove, d.store.secretPaths(), runningOverrides(d, name));
     if (!edit.ok) { json(res, 400, { ok: false, issues: edit.issues }); return; }
     const warnings = edit.warnings;
-    // @spec DASH-MDL-037, DASH-AVR-024, DASH-AVR-029
+    // @spec DASH-AV-MDL-037, DASH-AV-AVR-024, DASH-AV-AVR-029
     const framing = name === "renderer" && d.models ? rendererFraming({ ...tree, renderer: edit.doc ?? undefined }) : undefined;
     const issue = framing && modelIssue(models, framing.model);
     if (issue) { json(res, 400, { ok: false, issues: [{ path: "renderer.model", message: issue }] }); return; }

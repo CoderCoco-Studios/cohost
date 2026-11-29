@@ -17,14 +17,14 @@ const ACTION = "Send test input";
 const canRecord = (): boolean => typeof MediaRecorder !== "undefined" && typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
 
 /**
- * A lab's test input (DASH-UI-009, -010, -034): the inputs of the kinds it offers (a kind selector when it offers more than
+ * A lab's test input (DASH-BODY-UI-009, -010, -034): the inputs of the kinds it offers (a kind selector when it offers more than
  * one), a "Store in memory" switch (off by default), one Send button and one status line. Text posts `/inject/text`; an image
  * or audio file is posted raw to `/inject/image` or `/inject/audio` after a check against the size limit read from
  * `GET /config/dashboard`. With text, the Advanced disclosure switches to Bus only (chat, speech or vision, no service result).
  * A service-level injection waits for its `inject.result`; a failure is an alert with the HTTP status and detail. The audio
- * input takes an optional source tag (DASH-INJ-009) and, where the browser can record, a microphone recording (DASH-UI-036).
+ * input takes an optional source tag (DASH-SRV-INJ-009) and, where the browser can record, a microphone recording (DASH-BODY-UI-036).
  */
-// @spec DASH-UI-009, DASH-UI-010, DASH-UI-015, DASH-UI-034, DASH-UI-036, DASH-LAB-030, DASH-LAB-040, DASH-LAB-081, DASH-LAB-090
+// @spec DASH-BODY-UI-009, DASH-BODY-UI-010, DASH-SHELL-UI-015, DASH-BODY-UI-034, DASH-BODY-UI-036, DASH-BODY-LAB-030, DASH-BODY-LAB-040, DASH-BODY-LAB-081, DASH-BODY-LAB-090
 export function InjectForm({ kinds: offered = ["text"], timers = BROWSER_TIMERS }: {
   /** The kinds of input offered, the first selected. */
   kinds?: InjectKind[];
@@ -56,7 +56,7 @@ export function InjectForm({ kinds: offered = ["text"], timers = BROWSER_TIMERS 
   const latest = useRef({ user, remember, limits, source });
   latest.current = { user, remember, limits, source };
 
-  // The size limits (DASH-UI-034): the defaults stand in until the answer arrives and when it fails.
+  // The size limits (DASH-BODY-UI-034): the defaults stand in until the answer arrives and when it fails.
   useEffect(() => {
     let live = true;
     void api.get("/config/dashboard").then((r) => { if (live && r.ok) setLimits(parseLimits(r.data)); });

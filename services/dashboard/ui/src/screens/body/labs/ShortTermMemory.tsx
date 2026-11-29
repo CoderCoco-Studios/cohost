@@ -2,7 +2,7 @@
 import { LabSection, LabSettings, Wiring } from "./common";
 import { WipeContext } from "./WipeContext";
 
-// @spec DASH-LAB-120
+// @spec DASH-BODY-LAB-120
 export function ShortTermMemoryLab() {
   return (
     <>

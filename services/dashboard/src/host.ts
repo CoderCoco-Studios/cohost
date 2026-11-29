@@ -7,13 +7,13 @@ import { isLoopback } from "@cohost/control";
 import { refuseUpgrade, type AvatarRelay, type Listener } from "./avatar-relay.js";
 
 /** The full-surface port and the LAN listener's port: `dashboard.port` and `dashboard.lan_port` of the loaded config, and nothing else. */
-// @spec DASH-HTTP-009, DASH-HOST-001
+// @spec DASH-SRV-HTTP-009, DASH-HOST-001
 export function resolvePorts(dashboard: { port: number; lan_port: number }): { port: number; lanPort: number } {
   return { port: dashboard.port, lanPort: dashboard.lan_port };
 }
 
 /** What the LAN listener serves: the sink page with its bundle, its audio and the health check. */
-// @spec DASH-HOST-002, DASH-MDL-008
+// @spec DASH-HOST-002, DASH-AV-MDL-008
 export function lanAllows(method: string, pathname: string): boolean {
   if (pathname === "/health") return true;
   if (method === "GET" && (pathname === "/" || pathname.startsWith("/audio/"))) return true;
@@ -26,7 +26,7 @@ export function lanAllows(method: string, pathname: string): boolean {
  * Every request first passes the Host rule (`hostPermitted`, DASH-HOST-009), and a state-changing one (`POST /sink`) that
  * carries an `Origin` must name its own Host's host and port (DASH-HOST-010).
  */
-// @spec DASH-HOST-002, DASH-HOST-009, DASH-HOST-010, DASH-DOCS-012
+// @spec DASH-HOST-002, DASH-HOST-009, DASH-HOST-010, DASH-SRV-DOCS-012
 export function lanHandler(full: http.RequestListener, allowedHosts: readonly string[] = []): http.RequestListener {
   return (req, res) => {
     if (!hostPermitted(req.headers.host, allowedHosts)) { res.writeHead(403); res.end("forbidden"); return; }
@@ -116,7 +116,7 @@ const isStateChanging = (method: string | undefined): boolean => method !== "GET
 /**
  * The checks in front of the full-surface handler: while bound to loopback, a foreign Host is a 403 (DASH-HOST-004), and
  * when bound beyond it a Host that fails `hostPermitted` is (DASH-HOST-009); a state-changing method (any but GET, HEAD and
- * OPTIONS) with a foreign Origin is a 403 (DASH-HOST-005). They come before the control-token gate (DASH-STACK-002's order).
+ * OPTIONS) with a foreign Origin is a 403 (DASH-HOST-005). They come before the control-token gate (DASH-HOST-STACK-002's order).
  */
 // @spec DASH-HOST-004, DASH-HOST-005, DASH-HOST-009
 export function guardFullSurface(inner: http.RequestListener, o: { loopback: boolean; allowedHosts?: readonly string[]; seen?: (req: http.IncomingMessage) => void }): http.RequestListener {
@@ -141,17 +141,17 @@ export interface ListenerOptions {
   lanPort: number;
   /** The LAN listener's address; default all interfaces (tests pin loopback). */
   lanHost?: string;
-  /** The renderer relay's upgrades (`/avatar/ws`); without it that path is a 400 (DASH-AVR-001). */
+  /** The renderer relay's upgrades (`/avatar/ws`); without it that path is a 400 (DASH-AV-AVR-001). */
   avatar?: Pick<AvatarRelay, "upgrade">;
   /** `dashboard.allowed_hosts`: host names the non-loopback listeners accept in `Host` besides address literals and `localhost` (DASH-HOST-009). */
   allowedHosts?: readonly string[];
   log: Pick<Logger, "info" | "warn" | "fatal">;
   exit?: (code: number) => void;
-  /** Sees every request the full surface lets past its Host and Origin checks (the pinned unlock line's release, DASH-UNL-012). */
+  /** Sees every request the full surface lets past its Host and Origin checks (the pinned unlock line's release, DASH-SHELL-UNL-012). */
   onFullRequest?: (req: http.IncomingMessage) => void;
 }
 
-/** The third argument of the feed server's `connection` event: whether the socket's tool events are redacted (DASH-FEED-011). */
+/** The third argument of the feed server's `connection` event: whether the socket's tool events are redacted (DASH-SET-FEED-011). */
 export interface FeedConnection { redact: boolean }
 
 export interface Listeners {
@@ -164,10 +164,10 @@ export interface Listeners {
 }
 
 /**
- * The WebSocket upgrades of one listener: `/ws` to the feed's server, `/avatar/ws` to the relay (DASH-AVR-001). The guard
- * (Origin and Host) runs first, so a refused upgrade is a 403 whatever the relay's capacity (DASH-AVR-002).
+ * The WebSocket upgrades of one listener: `/ws` to the feed's server, `/avatar/ws` to the relay (DASH-AV-AVR-001). The guard
+ * (Origin and Host) runs first, so a refused upgrade is a 403 whatever the relay's capacity (DASH-AV-AVR-002).
  */
-// @spec DASH-AVR-001, DASH-AVR-002, DASH-HOST-002
+// @spec DASH-AV-AVR-001, DASH-AV-AVR-002, DASH-HOST-002
 function attachUpgrade(server: http.Server, wss: WebSocketServer, listener: Listener, redact: boolean, avatar: Pick<AvatarRelay, "upgrade"> | undefined, guard?: (req: http.IncomingMessage) => boolean): void {
   server.on("upgrade", (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on("error", () => socket.destroy()); // a reset on a raw upgrade socket must not be an uncaught exception
@@ -176,7 +176,7 @@ function attachUpgrade(server: http.Server, wss: WebSocketServer, listener: List
     if (guard && !guard(req)) { refuseUpgrade(socket, "HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n"); return; }
     if (pathname === "/avatar/ws" && avatar) { avatar.upgrade(req, socket, head, listener); return; }
     if (pathname !== "/ws") { refuseUpgrade(socket, "HTTP/1.1 400 Bad Request\r\nconnection: close\r\ncontent-length: 0\r\n\r\n"); return; }
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req, { redact } satisfies FeedConnection)); // @spec DASH-FEED-011
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req, { redact } satisfies FeedConnection)); // @spec DASH-SET-FEED-011
   });
 }
 
@@ -196,11 +196,11 @@ function listen(server: http.Server, host: string | undefined, port: number, lab
  * Starts the full-surface listener and the LAN listener over one shared handler and WebSocket server. Resolves
  * once both listen; a listener that cannot bind is logged at fatal, `exit(1)` is called, and it resolves undefined.
  */
-// @spec DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DASH-HTTP-009
+// @spec DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DASH-SRV-HTTP-009
 export async function startListeners(o: ListenerOptions): Promise<Listeners | undefined> {
   const loopback = isLoopback(o.bind);
   const allowedHosts = o.allowedHosts ?? [];
-  // No request timeout on the full surface: an upload's own 30 s idle limit (DASH-MDL-023) is the only cut on a slow body that keeps moving.
+  // No request timeout on the full surface: an upload's own 30 s idle limit (DASH-AV-MDL-023) is the only cut on a slow body that keeps moving.
   const full = http.createServer({ requestTimeout: 0 }, guardFullSurface(o.handler, { loopback, allowedHosts, ...(o.onFullRequest ? { seen: o.onFullRequest } : {}) }));
   const lan = http.createServer(lanHandler(o.handler, allowedHosts));
   // @spec DASH-HOST-008, DASH-HOST-009

@@ -27,7 +27,7 @@ const SAMPLES: Record<string, unknown> = {
 const KIND_ROUTE: Record<string, { path: (unit: string) => string; type?: string; body: string }> = {
   text: { path: () => "/inject/text", body: JSON.stringify({ level: "service", text: "hi" }) },
   image: { path: () => "/inject/image", type: "image/png", body: "PNG" },
-  /** The `tools` unit's text input is a tool call: service-level text with `as: "tool"`, answered for the unit `tools` (DASH-INJ-011). */
+  /** The `tools` unit's text input is a tool call: service-level text with `as: "tool"`, answered for the unit `tools` (DASH-SRV-INJ-011). */
   "text:tools": { path: () => "/inject/text", body: JSON.stringify({ level: "service", as: "tool", text: "stream_info" }) },
   audio: { path: (unit) => `/inject/audio?target=${unit}`, type: "audio/wav", body: "RIFF" },
 };
@@ -80,7 +80,7 @@ for (const u of units) {
     assert.deepEqual(t.calls, [], "the settings routes never drive a unit");
   });
 
-  // @spec MOD-MAN-010, DASH-SVC-001
+  // @spec MOD-MAN-010, DASH-SRV-SVC-001
   test(`${u.id}: restart reaches the lifecycle controller for that unit alone`, async () => {
     const t = await boot();
     const r = await fetch(`${t.base}/services/${u.id}/restart`, { method: "POST", headers: t.auth });

@@ -122,7 +122,7 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
   const model = (): SchemaModel | undefined => state.get().schema.model;
   const sectionModel = (path: string): SectionModel | undefined => model()?.sections.find((s) => s.path === path);
 
-  // Leaving the page with unsaved edits asks first (DASH-NAV-004). The listener exists only while something is unsaved.
+  // Leaving the page with unsaved edits asks first (DASH-SHELL-NAV-004). The listener exists only while something is unsaved.
   let guarding = false;
   const guard = (e: Event): void => { e.preventDefault(); (e as BeforeUnloadEvent).returnValue = ""; };
   const dirty = (): boolean => {

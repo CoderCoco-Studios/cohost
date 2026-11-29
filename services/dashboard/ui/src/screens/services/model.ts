@@ -22,12 +22,12 @@ const STATE_WHY: Partial<Record<HealthState, string>> = {
 export interface Why { /** The plain sentence for a service that is not ok, or a note on it; absent for an ok one. */ lead?: string; /** Muted: mode, dependency states and the heartbeat detail. */ rest?: string }
 
 /**
- * The why cell of a service row (DASH-UI-007): a plain sentence first for a service that needs attention, in the
+ * The why cell of a service row (DASH-SHELL-UI-007): a plain sentence first for a service that needs attention, in the
  * design's order of preference (a crash-loop, what it needs, the state itself), then, muted, the heartbeat's mode and
  * dependency states and its detail. A service never seen says it has not been started; the dashboard's own row says it is
  * this page.
  */
-// @spec DASH-UI-007
+// @spec DASH-SHELL-UI-007
 export function whyOf(s: ServiceHealth): Why {
   if (s.service === "dashboard") return { lead: "This page. Runs on the host, so it has no controls here." };
   const hb = s.heartbeat;
@@ -48,13 +48,13 @@ export function agoWords(ms: number): string {
   return s < 60 ? unit(s, "second") : s < 3600 ? unit(Math.floor(s / 60), "minute") : unit(Math.floor(s / 3600), "hour");
 }
 
-/** Rows needing attention (down, crash-looping, stale) first, an Off one never (DASH-UI-071); each group keeps the snapshot's (manifest) order. */
+/** Rows needing attention (down, crash-looping, stale) first, an Off one never (DASH-HOST-UI-071); each group keeps the snapshot's (manifest) order. */
 export function sortServices(list: readonly ServiceHealth[], off: ReadonlyMap<string, string> = new Map()): ServiceHealth[] {
   const attn = (s: ServiceHealth) => !off.has(s.service) && needsAttention(s);
   return [...list.filter(attn), ...list.filter((s) => !attn(s))];
 }
 
-/** What a stack action's phase means, in words (DASH-UI-020). */
+/** What a stack action's phase means, in words (DASH-HOST-UI-020). */
 export function phaseWords(phase: string): string {
   if (phase === "removing") return "removing the containers of services turned off";
   if (phase === "compose-build") return "building images and starting containers";
@@ -73,10 +73,10 @@ export function stackStep(kind: StackActionKind, phase: string): 1 | 2 | undefin
 export type Container = StackSnapshot["services"][number];
 
 /**
- * An Infrastructure row's state from Docker's view (DASH-UI-065, DASH-UI-066): an exited one-shot reads `completed` on exit 0
+ * An Infrastructure row's state from Docker's view (DASH-HOST-UI-065, DASH-HOST-UI-066): an exited one-shot reads `completed` on exit 0
  * and `failed (exit n)` otherwise; a running container is ok unless its health says otherwise; the word carries the health.
  */
-// @spec DASH-UI-065, DASH-UI-066
+// @spec DASH-HOST-UI-065, DASH-HOST-UI-066
 export function containerStatus(c: Pick<Container, "status" | "health" | "oneShot" | "exitCode">): StatusInfo {
   if (c.oneShot && c.status === "exited" && c.exitCode !== undefined) {
     return c.exitCode === 0 ? { status: "ok", word: "completed" } : { status: "bad", word: `failed (exit ${c.exitCode})` };
@@ -88,12 +88,12 @@ export function containerStatus(c: Pick<Container, "status" | "health" | "oneSho
   return { status: "stopped", word };
 }
 
-/** A row of the Infrastructure group: a container, or an optional service derived off that has no container (DASH-UI-071). */
+/** A row of the Infrastructure group: a container, or an optional service derived off that has no container (DASH-HOST-UI-071). */
 export type InfraEntry = { kind: "container"; c: Container } | { kind: "off"; service: string; reason: string };
 
 /**
  * The containers of the snapshot that have no row of their own in the `services` message, and the Off services without such a
- * row (the engine servers), together by service name (DASH-UI-065, DASH-UI-071).
+ * row (the engine servers), together by service name (DASH-HOST-UI-065, DASH-HOST-UI-071).
  */
 export function infraContainers(stack: StackSnapshot | null, services: readonly Pick<ServiceHealth, "service">[] | null, off: ReadonlyMap<string, string> = new Map()): InfraEntry[] {
   const rows = new Set((services ?? []).map((s) => s.service));
@@ -105,18 +105,18 @@ export function infraContainers(stack: StackSnapshot | null, services: readonly 
   return entries.toSorted((a, b) => (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0));
 }
 
-/** A launch progress row's state in words (DASH-UI-055). */
+/** A launch progress row's state in words (DASH-HOST-UI-055). */
 export function rowStateWords(s: ProgressRowState): string {
   return s; // every state (pulling to healthy, failed, restarting, done) reads as it is
 }
 
-/** Whether the recorded action is running, finished or failed (DASH-UI-055). */
+/** Whether the recorded action is running, finished or failed (DASH-HOST-UI-055). */
 export function outcomeWords(p: Pick<StackProgress, "running" | "ok">): string {
   return p.running ? "running" : p.ok ? "finished" : "failed";
 }
 
-/** The Docker restart count of a service row, `1 restart` or `n restarts`; empty when the probe has not given one (DASH-UI-059). */
-// @spec DASH-UI-059
+/** The Docker restart count of a service row, `1 restart` or `n restarts`; empty when the probe has not given one (DASH-HOST-UI-059). */
+// @spec DASH-HOST-UI-059
 export function restartLine(s: Pick<ServiceHealth, "containerRestarts">): string {
   const n = s.containerRestarts;
   return n === undefined ? "" : `${n} ${n === 1 ? "restart" : "restarts"}`;
@@ -124,7 +124,7 @@ export function restartLine(s: Pick<ServiceHealth, "containerRestarts">): string
 
 export const KIND_LABEL: Record<StackActionKind, string> = { launch: "Launch", rebuild: "Rebuild", restart: "Restart all", stop: "Stop", consolidate: "Consolidation" };
 
-/** The sentence of cause under the stack's state (DASH-UI-018). */
+/** The sentence of cause under the stack's state (DASH-HOST-UI-018). */
 export function stackCause(s: StackSnapshot): string[] {
   const out: string[] = [];
   if (s.state === "docker-unavailable" || !s.docker.ok) out.push(`Docker is unavailable${s.docker.detail ? `: ${s.docker.detail}` : "."}`);
@@ -135,13 +135,13 @@ export function stackCause(s: StackSnapshot): string[] {
   return out;
 }
 
-/** Services whose derived state is up, of all listed but the Off ones (DASH-UI-071): `2 of 3 services healthy`. */
+/** Services whose derived state is up, of all listed but the Off ones (DASH-HOST-UI-071): `2 of 3 services healthy`. */
 export function healthySummary(list: readonly Pick<ServiceHealth, "service" | "state">[], off: ReadonlyMap<string, string> = new Map()): string {
   const counted = list.filter((x) => !off.has(x.service));
   return `${counted.filter((x) => x.state === "up").length} of ${counted.length} services healthy`;
 }
 
-/** Why a start, restart, stop or stack action cannot be sent right now, or undefined (DASH-UI-008). */
+/** Why a start, restart, stop or stack action cannot be sent right now, or undefined (DASH-SHELL-UI-008). */
 export function blockReason(stack: StackSnapshot | null): string | undefined {
   if (!stack) return undefined;
   if (stack.action) return "A stack action is running.";

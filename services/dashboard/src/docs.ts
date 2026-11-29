@@ -5,7 +5,7 @@ import { findWorkspaceRoot } from "@cohost/config";
 import { inside, isFile, real, send, serveFile } from "./static.js";
 
 /** The docs directory: `docs/.vitepress/dist` under the workspace root, or under the working directory when there is none. */
-// @spec DASH-DOCS-001
+// @spec DASH-SRV-DOCS-001
 export function locateDocsDir(): string {
   return join(findWorkspaceRoot() ?? process.cwd(), "docs", ".vitepress", "dist");
 }
@@ -19,7 +19,7 @@ const NOT_BUILT = `<!doctype html>
 `;
 
 /** Answers `GET`/`HEAD` for `/cohost` and `/cohost/...` from the built docs; false for anything else, which the caller routes on. */
-// @spec DASH-DOCS-001, DASH-DOCS-002, DASH-DOCS-003, DASH-DOCS-004, DASH-DOCS-005, DASH-DOCS-006, DASH-DOCS-007, DASH-DOCS-008, DASH-DOCS-009, DASH-DOCS-010, DASH-DOCS-011
+// @spec DASH-SRV-DOCS-001, DASH-SRV-DOCS-002, DASH-SRV-DOCS-003, DASH-SRV-DOCS-004, DASH-SRV-DOCS-005, DASH-SRV-DOCS-006, DASH-SRV-DOCS-007, DASH-SRV-DOCS-008, DASH-SRV-DOCS-009, DASH-SRV-DOCS-010, DASH-SRV-DOCS-011
 export function handleDocs(dir: string, req: http.IncomingMessage, res: http.ServerResponse, url: URL): boolean {
   const path = url.pathname;
   if (path !== "/cohost" && !path.startsWith("/cohost/")) return false;

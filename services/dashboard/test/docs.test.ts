@@ -86,7 +86,7 @@ const raw = (port: number, path: string, headers: Record<string, string> = {}, m
 const { port } = await serve(dist);
 const get = (p: string, h?: Record<string, string>, m = "GET") => raw(port, p, h, m);
 
-// @spec DASH-DOCS-001
+// @spec DASH-SRV-DOCS-001
 test("the docs directory is found under the workspace root, or the working directory when there is none, once at startup", async () => {
   const cwd = process.cwd();
   const proj = join(tmp, "proj"); // no pnpm-workspace.yaml above it
@@ -109,7 +109,7 @@ test("the docs directory is found under the workspace root, or the working direc
   } finally { process.chdir(cwd); }
 });
 
-// @spec DASH-DOCS-001
+// @spec DASH-SRV-DOCS-001
 test("serving never writes to the docs directory", async () => {
   const snap = () => JSON.stringify(readdirSync(dist, { recursive: true }).map(String).toSorted().map((f) => [f, statSync(join(dist, f)).mtimeMs]));
   const before = snap();
@@ -117,7 +117,7 @@ test("serving never writes to the docs directory", async () => {
   assert.equal(snap(), before);
 });
 
-// @spec DASH-DOCS-002
+// @spec DASH-SRV-DOCS-002
 test("a path with an empty remainder or a trailing slash serves only <remainder>index.html", async () => {
   const a = await get("/cohost/");
   assert.equal(a.status, 200);
@@ -128,7 +128,7 @@ test("a path with an empty remainder or a trailing slash serves only <remainder>
   assert.equal((await get("/cohost/page.html/")).status, 404); // never page.html itself
 });
 
-// @spec DASH-DOCS-002
+// @spec DASH-SRV-DOCS-002
 test("a remainder is served as the file it names, else with .html appended (clean URLs); a regular file wins over the .html", async () => {
   assert.equal((await get("/cohost/favicon.svg")).body, "<svg/>");
   assert.equal((await get("/cohost/page.html")).body, "<h1>explicit html</h1>");
@@ -139,7 +139,7 @@ test("a remainder is served as the file it names, else with .html appended (clea
   assert.equal((await get("/cohost/guide/operate/health?x=1#y")).status, 200);
 });
 
-// @spec DASH-DOCS-003
+// @spec DASH-SRV-DOCS-003
 test("a directory with an index.html asked for without the slash is a 301 to the slash form, query kept; /cohost goes to /cohost/", async () => {
   const a = await get("/cohost");
   assert.equal(a.status, 301);
@@ -152,7 +152,7 @@ test("a directory with an index.html asked for without the slash is a 301 to the
   assert.equal((await get("/cohost/guide/operate")).headers.location, "/cohost/guide/operate/");
 });
 
-// @spec DASH-DOCS-003
+// @spec DASH-SRV-DOCS-003
 test("a file named by the remainder or the .html wins over a same-named directory; a directory without index.html is not redirected", async () => {
   put("clash.html", "<h1>clash file</h1>");
   put("clash/index.html", "<h1>clash dir</h1>");
@@ -160,7 +160,7 @@ test("a file named by the remainder or the .html wins over a same-named director
   assert.equal((await get("/cohost/advanced/only-dir")).status, 404);
 });
 
-// @spec DASH-DOCS-004
+// @spec DASH-SRV-DOCS-004
 test("an unknown path is a 404 with the built 404.html and its headers", async () => {
   const r = await get("/cohost/no/such/page");
   assert.equal(r.status, 404);
@@ -171,7 +171,7 @@ test("an unknown path is a 404 with the built 404.html and its headers", async (
   assert.equal(r.headers["cache-control"], "no-cache");
 });
 
-// @spec DASH-DOCS-004
+// @spec DASH-SRV-DOCS-004
 test("without a 404.html the 404 is the plain text `not found`", async () => {
   const b = await serve(bare);
   const r = await raw(b.port, "/cohost/nope");
@@ -180,7 +180,7 @@ test("without a 404.html the 404 is the plain text `not found`", async () => {
   assert.equal(r.headers["content-type"], "text/plain; charset=utf-8");
 });
 
-// @spec DASH-DOCS-005
+// @spec DASH-SRV-DOCS-005
 test("content-type comes from the extension, case-insensitively; content-length and nosniff are set", async () => {
   for (const f of ["a.mjs", "b.woff2", "c.jpg", "d.JPEG", "e.webp", "f.ico", "g.txt", "h.CSS", "i.JS"]) put(f, "x");
   const want: Record<string, string> = {
@@ -198,7 +198,7 @@ test("content-type comes from the extension, case-insensitively; content-length 
   }
 });
 
-// @spec DASH-DOCS-006
+// @spec DASH-SRV-DOCS-006
 test("etag is W/\"<size hex>-<mtime ms hex>\"; assets get an immutable year, everything else no-cache", async () => {
   const f = put("etag.txt", "x".repeat(300));
   utimesSync(f, 1_700_000_000.5, 1_700_000_000.5);
@@ -213,7 +213,7 @@ test("etag is W/\"<size hex>-<mtime ms hex>\"; assets get an immutable year, eve
   assert.equal((await get("/cohost/guide/operate/health")).headers["cache-control"], "no-cache");
 });
 
-// @spec DASH-DOCS-006
+// @spec DASH-SRV-DOCS-006
 test("If-None-Match listing the etag (with or without W/) or * is a 304 with only etag and cache-control", async () => {
   const first = await get("/cohost/assets/app.abc123.js");
   const etag = first.headers.etag!;
@@ -231,7 +231,7 @@ test("If-None-Match listing the etag (with or without W/) or * is a 304 with onl
   assert.equal(page.headers["cache-control"], "no-cache");
 });
 
-// @spec DASH-DOCS-007
+// @spec DASH-SRV-DOCS-007
 test("a malformed escape, invalid UTF-8 or a NUL in the remainder is a 400 and reads nothing", async () => {
   for (const p of ["/cohost/%00", "/cohost/a%00b", "/cohost/%E0%A4%A", "/cohost/%ff", "/cohost/%", "/cohost/page.html%00.png"]) {
     const r = await get(p);
@@ -239,7 +239,7 @@ test("a malformed escape, invalid UTF-8 or a NUL in the remainder is a 400 and r
   }
 });
 
-// @spec DASH-DOCS-008
+// @spec DASH-SRV-DOCS-008
 test("a remainder that decodes to a path outside the docs directory is the 404 answer", async () => {
   for (const p of ["/cohost/..%2f..%2fpackage.json", "/cohost/..%2fsecret.txt", "/cohost/%2e%2e%2fsecret.txt", "/cohost/guide%2f..%2f..%2fsecret.txt", "/cohost/%2fetc%2fpasswd", "/cohost/..%2foutdir%2f"]) {
     const r = await get(p);
@@ -248,7 +248,7 @@ test("a remainder that decodes to a path outside the docs directory is the 404 a
   }
 });
 
-// @spec DASH-DOCS-008
+// @spec DASH-SRV-DOCS-008
 test("a symlink whose target is outside the docs directory is never followed: file, .html candidate, directory and index.html", async () => {
   for (const p of ["/cohost/link-out.txt", "/cohost/link-out2", "/cohost/link-out2.html", "/cohost/linkdir/x.txt", "/cohost/linkdir/", "/cohost/linkdir", "/cohost/idxlink/", "/cohost/idxlink"]) {
     const r = await get(p);
@@ -257,7 +257,7 @@ test("a symlink whose target is outside the docs directory is never followed: fi
   }
 });
 
-// @spec DASH-DOCS-009
+// @spec DASH-SRV-DOCS-009
 test("while index.html is not a regular file every docs request is a 503 page naming mise run docs:build, loading nothing", async () => {
   const u = await serve(unbuilt);
   for (const [p, m] of [["/cohost/", "GET"], ["/cohost", "GET"], ["/cohost/anything", "GET"], ["/cohost/%00", "GET"], ["/cohost/..%2fx", "GET"], ["/cohost/", "HEAD"]] as const) {
@@ -278,7 +278,7 @@ test("while index.html is not a regular file every docs request is a 503 page na
   assert.equal((await raw(u.port, "/cohost/")).status, 503);
 });
 
-// @spec DASH-DOCS-009
+// @spec DASH-SRV-DOCS-009
 test("a build that finishes while the dashboard runs is served without a restart", async () => {
   const dir = join(tmp, "late");
   mkdirSync(dir);
@@ -290,7 +290,7 @@ test("a build that finishes while the dashboard runs is served without a restart
   assert.equal(r.body, "<h1>late</h1>");
 });
 
-// @spec DASH-DOCS-010
+// @spec DASH-SRV-DOCS-010
 test("HEAD answers the status and headers GET would, with no body", async () => {
   for (const [p, h] of [["/cohost/", {}], ["/cohost/guide/operate/health", {}], ["/cohost/nope", {}], ["/cohost/advanced/testing", {}], ["/cohost/%00", {}], ["/cohost/assets/app.abc123.js", {}], ["/cohost/page.html", { "if-none-match": "*" }]] as const) {
     const g = await get(p, { ...h });
@@ -302,7 +302,7 @@ test("HEAD answers the status and headers GET would, with no body", async () => 
   }
 });
 
-// @spec DASH-DOCS-011
+// @spec DASH-SRV-DOCS-011
 test("a method other than GET or HEAD on a docs path is the unknown-route 404, with or without control or a token, and a foreign Origin is a 403 first", async () => {
   for (const control of [false, true]) {
     const s = await serve(dist, { control, guard: true });
@@ -319,7 +319,7 @@ test("a method other than GET or HEAD on a docs path is the unknown-route 404, w
   }
 });
 
-// @spec DASH-DOCS-001
+// @spec DASH-SRV-DOCS-001
 test("only /cohost and /cohost/... are docs paths", async () => {
   assert.deepEqual([(await get("/cohostx")).status, (await get("/cohostx")).body], [404, "not found"]);
   assert.equal((await get("/cohost.html")).body, "not found");

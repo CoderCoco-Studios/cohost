@@ -25,7 +25,7 @@ const indexJs = (): string => read(entryFiles("index.html").scripts[0]!);
 const avatarJs = (): string => read(entryFiles("avatar.html").scripts[0]!);
 const notices = (): string[] => readdirSync(join(out, "assets")).filter((f) => /^third-party-notices-[0-9a-f]{8}\.txt$/.test(f));
 
-// @spec DASH-BUILD-001
+// @spec DASH-SRV-BUILD-001
 test("the build writes index.html, avatar.html, favicon.svg and assets/ with one script and one stylesheet per entry and no other chunk", () => {
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.deepEqual(readdirSync(out).toSorted(), ["assets", "avatar.html", "favicon.svg", "index.html"]);
@@ -41,7 +41,7 @@ test("the build writes index.html, avatar.html, favicon.svg and assets/ with one
   for (const p of [...a.scripts, ...a.styles, ...b.scripts, ...b.styles]) assert.ok(existsSync(join(out, p)), p);
 });
 
-// @spec DASH-BUILD-002
+// @spec DASH-SRV-BUILD-002
 test("the built index.html references only root-relative files, carries the name placeholder and loads nothing external", () => {
   const { html, styles } = entryFiles("index.html");
   for (const m of html.matchAll(/(?:src|href)="([^"]+)"/g)) assert.match(m[1]!, /^\/(assets\/|favicon\.svg)/, m[1]!);
@@ -52,7 +52,7 @@ test("the built index.html references only root-relative files, carries the name
   assert.ok(!/@font-face|@import|url\(\s*["']?https?:/.test(css));
 });
 
-// @spec DASH-BUILD-001, DASH-THEME-001
+// @spec DASH-SRV-BUILD-001, DASH-SHELL-THEME-001
 test("the dashboard bundle makes no request to another origin: no http(s) URL in the script except in comments or namespaces", () => {
   const js = indexJs();
   const hosts = new Set([...js.matchAll(/https?:\/\/[^"'`\s)]+/g)].map((m) => new URL(m[0]).host));
@@ -60,7 +60,7 @@ test("the dashboard bundle makes no request to another origin: no http(s) URL in
   for (const h of hosts) assert.match(h, /^(www\.w3\.org|react\.dev|reactjs\.org|localhost|x)$/, h);
 });
 
-// @spec DASH-AVP-003, DASH-BUILD-010
+// @spec DASH-AV-AVP-003, DASH-AV-BUILD-010
 test("the 3D libraries are in the avatar entry only: the dashboard entry holds none of them", () => {
   const dash = indexJs(), avatar = avatarJs();
   for (const marker of ["WebGLRenderer", "PerspectiveCamera", "VRMLoaderPlugin", "GLTFLoader"]) {
@@ -70,20 +70,20 @@ test("the 3D libraries are in the avatar entry only: the dashboard entry holds n
   assert.ok(!avatar.includes("createRoot") && !avatar.includes("react-dom"), "the avatar page is plain TypeScript, with no React");
 });
 
-// @spec DASH-AVP-003
+// @spec DASH-AV-AVP-003
 test("neither entry script uses a dynamic import()", () => {
   for (const [name, js] of [["index", indexJs()], ["avatar", avatarJs()]] as const) {
     assert.ok(!/(?<![.\w$])import\s*\(/.test(js), `${name} entry has a dynamic import()`);
   }
 });
 
-// @spec DASH-AVP-005
+// @spec DASH-AV-AVP-005
 test("the avatar entry creates no audio element and no audio context and plays no sound", () => {
   const js = avatarJs();
   assert.ok(!/\bAudioContext\b|\bwebkitAudioContext\b|\bnew Audio\s*\(|createElement\(\s*["']audio["']\)/.test(js));
 });
 
-// @spec DASH-BUILD-010
+// @spec DASH-AV-BUILD-010
 test("the avatar entry fetches no script, stylesheet or font from another origin", () => {
   const { html, styles } = entryFiles("avatar.html");
   for (const m of html.matchAll(/(?:src|href)="([^"]+)"/g)) assert.match(m[1]!, /^\/(assets\/|favicon\.svg)/, m[1]!);
@@ -94,7 +94,7 @@ test("the avatar entry fetches no script, stylesheet or font from another origin
   assert.ok(!/importScripts\s*\(|new Worker\s*\(|new SharedWorker\s*\(|serviceWorker/.test(js), "no worker: the CSP has worker-src 'none'");
 });
 
-// @spec DASH-AVP-002, DASH-AVP-004
+// @spec DASH-AV-AVP-002, DASH-AV-AVP-004
 test("avatar.html fits its Content-Security-Policy: no inline script or style, no style attribute, no eval", () => {
   const { html } = entryFiles("avatar.html");
   assert.ok(!/<script\b(?![^>]*\bsrc=)[^>]*>/i.test(html), "no inline script");
@@ -105,7 +105,7 @@ test("avatar.html fits its Content-Security-Policy: no inline script or style, n
   assert.ok(!/\beval\s*\(|new Function\s*\(/.test(avatarJs()), "the CSP has no unsafe-eval");
 });
 
-// @spec DASH-AVP-006
+// @spec DASH-AV-AVP-006
 test("avatar.html is a transparent document: the stylesheet sets background transparent and the page holds no text but the status line", () => {
   const { html, styles } = entryFiles("avatar.html");
   const css = read(styles[0]!).replace(/\s+/g, "");
@@ -114,7 +114,7 @@ test("avatar.html is a transparent document: the stylesheet sets background tran
   assert.equal(body.replace(/<[^>]*>/g, "").trim(), "", "no visible text, border or loading indicator in the served page");
 });
 
-// @spec DASH-BUILD-009, DEPLOY-LIC-005
+// @spec DASH-AV-BUILD-009, DEPLOY-LIC-005
 test("the first line of each entry script names the notices file, and that file exists with the hashed name", () => {
   const files = notices();
   assert.equal(files.length, 1);
@@ -140,7 +140,7 @@ test("the notices file holds each bundled third-party package with name, version
   assert.ok(!/^@cohost\//m.test(text), "workspace packages (head-rotation) have no entry");
 });
 
-// @spec DASH-BUILD-010
+// @spec DASH-AV-BUILD-010
 test("three and @pixiv/three-vrm are development dependencies of the dashboard package, not runtime ones", () => {
   const p = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
   for (const name of ["three", "@pixiv/three-vrm"]) {
@@ -162,7 +162,7 @@ function parses(js: string): { ok: boolean; stderr: string } {
   }
 }
 
-// @spec DASH-BUILD-009, DASH-AVS-011
+// @spec DASH-AV-BUILD-009, DASH-AV-AVS-011
 test("every entry script parses, and the dashboard entry holds the notices name as a string and no sentinel literal", () => {
   assert.equal(r.status, 0, r.stderr + r.stdout);
   for (const page of ["index.html", "avatar.html"] as const) {

@@ -8,7 +8,7 @@ import xterm from "@xterm/headless";
 import serialize from "@xterm/addon-serialize";
 import type { Terminal } from "@xterm/headless";
 
-/** The headless terminal's geometry: `BuildTerminal`'s width, and the page's terminal (DASH-STACK-019, DASH-UI-057). */
+/** The headless terminal's geometry: `BuildTerminal`'s width, and the page's terminal (DASH-HOST-STACK-019, DASH-HOST-UI-057). */
 export const SCREEN = { cols: 120, rows: 20, scrollback: 5000 } as const;
 
 /** A progress record's headless terminal and its serializer. */
@@ -21,7 +21,7 @@ export interface Screen {
   dispose(): void;
 }
 
-// @spec DASH-STACK-019
+// @spec DASH-HOST-STACK-019
 export function createScreen(): Screen {
   const terminal = new xterm.Terminal({ ...SCREEN, allowProposedApi: true });
   const addon = new serialize.SerializeAddon();
@@ -34,7 +34,7 @@ export function createScreen(): Screen {
   };
 }
 
-/** The plain-text log's cap: 2 MiB of UTF-8, the marker line and each line's `\n` counted (DASH-STACK-020). */
+/** The plain-text log's cap: 2 MiB of UTF-8, the marker line and each line's `\n` counted (DASH-HOST-STACK-020). */
 export const LOG_CAP_BYTES = 2_097_152;
 
 const encoder = new TextEncoder();
@@ -46,7 +46,7 @@ const cutTo = (s: string, max: number): string => s.slice(0, encoder.encodeInto(
  * The plain lines a record's `BuildTerminal` yields, in order, within `cap` bytes: the oldest dropped behind a first line
  * `[<n> earlier lines dropped]`, and a line that alone passes the cap cut to fit, its start kept. `count` is every line added.
  */
-// @spec DASH-STACK-020
+// @spec DASH-HOST-STACK-020
 export class PlainLog {
   private lines: string[] = [];
   private head = 0;

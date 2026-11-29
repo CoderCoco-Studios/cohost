@@ -1,6 +1,6 @@
 import type { StackLog } from "./types";
 
-/** The colours of the build log terminal, in xterm's `ITheme` shape (DASH-THEME-008). */
+/** The colours of the build log terminal, in xterm's `ITheme` shape (DASH-SHELL-THEME-008). */
 export interface TerminalTheme {
   background: string; foreground: string; cursor: string; selectionBackground: string;
   black: string; red: string; green: string; yellow: string; blue: string; magenta: string; cyan: string; white: string;
@@ -8,7 +8,7 @@ export interface TerminalTheme {
   brightBlue: string; brightMagenta: string; brightCyan: string; brightWhite: string;
 }
 
-/** What the page makes its build log terminal with (DASH-UI-072), a subset of xterm's `ITerminalOptions`. */
+/** What the page makes its build log terminal with (DASH-HOST-UI-072), a subset of xterm's `ITerminalOptions`. */
 export interface TerminalOptions {
   cols: number; rows: number; scrollback: number;
   disableStdin: boolean; cursorBlink: boolean; screenReaderMode: boolean;
@@ -25,7 +25,7 @@ export interface BuildLogTerminal {
 }
 export type CreateTerminal = (options: TerminalOptions) => BuildLogTerminal;
 
-/** The page's one build log terminal, fed by the `stack-log` messages; the launch progress dialog shows it (DASH-UI-057). */
+/** The page's one build log terminal, fed by the `stack-log` messages; the launch progress dialog shows it (DASH-HOST-UI-057). */
 export interface BuildLog {
   /** Takes one `stack-log` message. */
   receive(msg: StackLog): void;
@@ -41,7 +41,7 @@ export interface BuildLogDeps {
   matchMedia?: (query: string) => MediaQueryList;
 }
 
-/** The token each theme key is read from (DASH-THEME-007). */
+/** The token each theme key is read from (DASH-SHELL-THEME-007). */
 const TOKENS: Record<keyof TerminalTheme, string> = {
   background: "--term-bg", foreground: "--term-fg", cursor: "--term-cursor", selectionBackground: "--term-selection",
   black: "--term-black", red: "--term-red", green: "--term-green", yellow: "--term-yellow",
@@ -56,16 +56,16 @@ export function readTerminalTheme(root: HTMLElement): TerminalTheme {
   return Object.fromEntries(Object.entries(TOKENS).map(([key, token]) => [key, cs.getPropertyValue(token).trim()])) as unknown as TerminalTheme;
 }
 
-/** The fixed geometry and the read-only settings of the build log terminal (DASH-UI-072). */
+/** The fixed geometry and the read-only settings of the build log terminal (DASH-HOST-UI-072). */
 export const TERMINAL_OPTIONS = { cols: 120, rows: 20, scrollback: 5000, disableStdin: true, cursorBlink: false, screenReaderMode: false } as const;
 
 /**
- * The page's one build log terminal (DASH-UI-072). It is made on the first `stack-log` or the first attach, with its theme read
- * from the tokens, and re-themed whenever `data-theme` changes on `<html>` or `prefers-color-scheme` changes (DASH-THEME-008).
+ * The page's one build log terminal (DASH-HOST-UI-072). It is made on the first `stack-log` or the first attach, with its theme read
+ * from the tokens, and re-themed whenever `data-theme` changes on `<html>` or `prefers-color-scheme` changes (DASH-SHELL-THEME-008).
  * A `reset` snapshot resets it and is written; a delta is written only when it is the next `seq` of the current run, so an
  * out-of-order delta is ignored and the next reconnect's snapshot repairs it.
  */
-// @spec DASH-UI-072, DASH-THEME-008
+// @spec DASH-HOST-UI-072, DASH-SHELL-THEME-008
 export function createBuildLog(deps: BuildLogDeps): BuildLog {
   let term: BuildLogTerminal | undefined;
   let element: HTMLElement | undefined;

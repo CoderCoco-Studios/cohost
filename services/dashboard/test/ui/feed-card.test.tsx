@@ -20,7 +20,7 @@ const log = () => screen.getByRole("log", { name: "Bus activity" });
 const rows = () => within(log()).queryAllByRole("article");
 const filter = (name: string) => userEvent.setup().click(within(screen.getByRole("group", { name: "Show" })).getByRole("radio", { name }));
 
-// @spec DASH-UI-001
+// @spec DASH-SHELL-UI-001
 test("before the first open the feed shows a loading state, not an empty list", () => {
   boot(false);
   assert.equal(screen.getByText("Connecting to the feed…").getAttribute("aria-busy"), "true");
@@ -34,7 +34,7 @@ test("once open with nothing yet, the feed says there is no activity", () => {
   assert.equal(rows().length, 0);
 });
 
-// @spec DASH-UI-002, DASH-UI-027
+// @spec DASH-SHELL-UI-002, DASH-SHELL-UI-027
 test("each rendered type gets a row with a plain kind label, the event type as tooltip and in its accessible name, and the event's own text", () => {
   const app = boot();
   const cases: [string, Record<string, unknown>, string, string, RegExp][] = [
@@ -67,7 +67,7 @@ test("each rendered type gets a row with a plain kind label, the event type as t
   assert.ok(screen.getByRole("article", { name: /Co-host.*brain\.say/ }), "found by role and name");
 });
 
-// @spec DASH-UI-027
+// @spec DASH-SHELL-UI-027
 test("a chat row tags its platform and a co-host row tags its emotion and says why it spoke", () => {
   const app = boot();
   frame(app, "chat.message", { user: "ann", text: "hi", platform: "twitch" });
@@ -78,7 +78,7 @@ test("a chat row tags its platform and a co-host row tags its emotion and says w
   assert.ok(within(say!).getByText("because: chat mention"));
 });
 
-// @spec DASH-UI-002
+// @spec DASH-SHELL-UI-002
 test("the feed keeps the last 300 rows, replayed events are shown, and an injected row carries the injected and remembered badges", () => {
   const app = boot();
   for (let i = 0; i < 310; i++) frame(app, "brain.status", { state: `s${i}` });
@@ -94,7 +94,7 @@ test("the feed keeps the last 300 rows, replayed events are shown, and an inject
   assert.match(last3[2]!.textContent!, /replayed/, "a replayed row is shown");
 });
 
-// @spec DASH-UI-003
+// @spec DASH-SHELL-UI-003
 test("a brain.status event shows its state in the header status cluster and a feed row with the state then the detail", () => {
   location.hash = "";
   const app = makeApp();
@@ -107,7 +107,7 @@ test("a brain.status event shows its state in the header status cluster and a fe
   assert.match(rows()[0]!.textContent!, /thinking · why/);
 });
 
-// @spec DASH-UI-026
+// @spec DASH-SHELL-UI-026
 test("the filter offers All, Conversation, Vision and System with the stated membership", async () => {
   const app = boot();
   for (const t of ["chat.message", "brain.say", "speech.heard"]) frame(app, t, { text: t, user: "u", speaker: "s" });
@@ -127,7 +127,7 @@ test("the filter offers All, Conversation, Vision and System with the stated mem
   assert.equal(rows().length, 12);
 });
 
-// @spec DASH-UI-026
+// @spec DASH-SHELL-UI-026
 test("a filter with no matching rows says so, and new matching rows appear", async () => {
   const app = boot();
   frame(app, "chat.message", { user: "u", text: "hi" });
@@ -137,7 +137,7 @@ test("a filter with no matching rows says so, and new matching rows appear", asy
   assert.equal(rows().length, 1);
 });
 
-// @spec DASH-UI-026
+// @spec DASH-SHELL-UI-026
 test("the feed states that times are local with the zone abbreviation, and shows the date only on a row that is not from today", () => {
   const app = boot();
   const zone = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" }).formatToParts(new Date(app.clock.now)).find((p) => p.type === "timeZoneName")!.value;
@@ -156,7 +156,7 @@ function scrollGeometry(el: HTMLElement, g: { scrollHeight: number; clientHeight
   for (const [k, v] of Object.entries(g)) Object.defineProperty(el, k, { configurable: true, writable: true, value: v });
 }
 
-// @spec DASH-UI-026
+// @spec DASH-SHELL-UI-026
 test("the feed follows new rows while its end is within 24 px, stops following beyond that and offers Jump to latest while rows arrive", async () => {
   const user = userEvent.setup();
   const app = boot();
@@ -191,7 +191,7 @@ test("the feed follows new rows while its end is within 24 px, stops following b
   assert.equal(el.scrollTop, el.scrollHeight);
 });
 
-// @spec DASH-UI-026
+// @spec DASH-SHELL-UI-026
 test("pressing Following latest turns following off", async () => {
   const app = boot();
   frame(app, "brain.status", { state: "one" });
@@ -201,7 +201,7 @@ test("pressing Following latest turns following off", async () => {
   assert.ok(screen.getByRole("button", { name: "Jump to latest" }));
 });
 
-// @spec DASH-UI-030
+// @spec DASH-SHELL-UI-030
 test("a bus event holding markup renders as text and creates no element", () => {
   const app = boot();
   frame(app, "chat.message", { user: "<b>x</b>", text: '<img src=x onerror="alert(1)">' });
@@ -211,7 +211,7 @@ test("a bus event holding markup renders as text and creates no element", () => 
   assert.match(rows()[1]!.textContent!, /<script>alert\(1\)<\/script>/);
 });
 
-// @spec DASH-UI-001
+// @spec DASH-SHELL-UI-001
 test("while the socket is closed the feed is aria-busy and dimmed, keeps its rows, and recovers on reconnect", () => {
   const app = boot();
   frame(app, "brain.status", { state: "one" });
@@ -226,7 +226,7 @@ test("while the socket is closed the feed is aria-busy and dimmed, keeps its row
   assert.ok(!log().className.split(" ").includes("stale"));
 });
 
-// @spec DASH-A11Y-004
+// @spec DASH-SHELL-A11Y-004
 test("the feed is a role=log region the keyboard can reach", () => {
   boot();
   assert.equal(log().getAttribute("tabindex"), "0");
@@ -234,7 +234,7 @@ test("the feed is a role=log region the keyboard can reach", () => {
 
 const sayText = () => rows().filter((r) => r.getAttribute("aria-label")!.startsWith("Co-host")).map((r) => r.querySelector("p")!.textContent!);
 
-// @spec DASH-UI-038, DASH-UI-039, DASH-UI-002
+// @spec DASH-SAY-UI-038, DASH-SAY-UI-039, DASH-SHELL-UI-002
 test("a streamed line is one Co-host row that grows with each clause in seq order, joined by one space; a brain.clause adds no row of its own", () => {
   const app = boot();
   frame(app, "brain.say", { id: "L", text: "Hello there.", emotion: "happy", more: true });
@@ -245,7 +245,7 @@ test("a streamed line is one Co-host row that grows with each clause in seq orde
   assert.match(sayText()[0]!, /^Hello there\. How are you\? Fine\./);
 });
 
-// @spec DASH-UI-039
+// @spec DASH-SAY-UI-039
 test("an empty closing clause appends nothing, and a closing clause with text appends it", () => {
   const app = boot();
   frame(app, "brain.say", { id: "L", text: "A.", more: true });
@@ -255,7 +255,7 @@ test("an empty closing clause appends nothing, and a closing clause with text ap
   assert.equal(rows().length, 1);
 });
 
-// @spec DASH-UI-040
+// @spec DASH-SAY-UI-040
 test("a clause for a line with no row, a duplicate seq or a gap is dropped with no row, and a duplicate or out-of-order one logs a warning", (t) => {
   const warn = t.mock.method(console, "warn", () => undefined);
   const app = boot();
@@ -273,7 +273,7 @@ test("a clause for a line with no row, a duplicate seq or a gap is dropped with 
   assert.match(sayText()[0]!, /^A\. B\. C\./, "the line keeps growing from the last accepted seq");
 });
 
-// @spec DASH-UI-042
+// @spec DASH-SAY-UI-042
 test("each clause's voice.utterance gets its own Voice row", () => {
   const app = boot();
   for (const seq of [0, 1, 2]) frame(app, "voice.utterance", { id: "L", seq, durationMs: 100 });

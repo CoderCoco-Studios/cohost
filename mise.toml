@@ -167,7 +167,7 @@ run = "scripts/compose-smoke.sh"
 description = "Build and start the dashboard on this machine (it brings up the stack)"
 depends = ["build:native", "build:ui"]
 raw = true
-# Each flag given is passed on to the dashboard, which reads it once at start (deployment DEPLOY-TOOL-025, dashboard DASH-CTRL-012).
+# Each flag given is passed on to the dashboard, which reads it once at start (deployment DEPLOY-TOOL-025, dashboard DASH-SRV-CTRL-012).
 # @spec DEPLOY-TOOL-025
 usage = '''
 flag "--host <address>" help="The address the full dashboard listens on (default 127.0.0.1); another address lets other machines reach it"

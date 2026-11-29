@@ -73,7 +73,7 @@ async function built(cause: BrokenCause, o: { before?: (s: Store) => unknown; cw
  * recovery mode, serves the failing keys, "Reset all failing keys" makes the store usable, and the same process becomes the
  * normal dashboard.
  */
-// @spec DASH-RCV-001, DASH-RCV-002, DASH-RCV-007, DASH-RCV-011, DASH-HTTP-016
+// @spec DASH-HOST-RCV-001, DASH-HOST-RCV-002, DASH-HOST-RCV-007, DASH-HOST-RCV-011, DASH-SRV-HTTP-016
 test("the built dashboard on invalid settings serves recovery mode, reset-all fixes the store, and it comes up normally", { timeout: 90_000 }, async () => {
   const d = await built("invalid-settings");
   try {
@@ -110,7 +110,7 @@ test("the built dashboard on invalid settings serves recovery mode, reset-all fi
  * argv) with no usable store, no unlock link is printed (no session key can be read), the recovery key restores the key file
  * and the same process comes up normally.
  */
-// @spec DASH-RCV-019, DASH-RCV-026, DASH-RCV-028, DASH-RCV-011, DASH-UNL-001, CTRL-GATE-002
+// @spec DASH-HOST-RCV-019, DASH-HOST-RCV-026, DASH-HOST-RCV-028, DASH-HOST-RCV-011, DASH-SHELL-UNL-001, CTRL-GATE-002
 test("the built dashboard with a missing key prints no link, stops the stack, and is fixed with the recovery key", { timeout: 90_000 }, async () => {
   const ws = mkdtempSync(join(tmpdir(), "cohost-dash-ws-"));
   // A workspace root of its own, so the Stop's lifecycle lock (data/control.lock under the workspace root) is never the repo's.
@@ -149,7 +149,7 @@ test("the built dashboard with a missing key prints no link, stops the stack, an
  * the normal dashboard prints a fresh link, `dashboard:unlock` mints another with the token from its own environment, and a
  * client with neither token nor cookie is refused.
  */
-// @spec DASH-UNL-001, DASH-UNL-003, DASH-UNL-005, DASH-UNL-007, DASH-RCV-003, DASH-RCV-022, DASH-CTRL-011
+// @spec DASH-SHELL-UNL-001, DASH-SHELL-UNL-003, DASH-SHELL-UNL-005, DASH-SHELL-UNL-007, DASH-HOST-RCV-003, DASH-HOST-RCV-022, DASH-SRV-CTRL-011
 test("the built dashboard prints an unlock link to the terminal only; Reset all is refused without the token or a cookie and done with the cookie; dashboard:unlock works", { timeout: 90_000 }, async () => {
   const d = await built("invalid-settings");
   const port = d.port;
@@ -194,7 +194,7 @@ test("the built dashboard prints an unlock link to the terminal only; Reset all 
 
 // ---- startDashboard in this process
 
-/** The fatal line of a `CONTROL_TOKEN` in the dashboard's environment (settings-store STORE-TOK-005, DASH-CTRL-002). */
+/** The fatal line of a `CONTROL_TOKEN` in the dashboard's environment (settings-store STORE-TOK-005, DASH-SRV-CTRL-002). */
 const ENV_TOKEN_REFUSAL = /^fatal .*CONTROL_TOKEN is set in the environment.*mise run config:token -- --stdin.*unset it once the token is in your password manager/;
 
 const quietLog = () => {
@@ -220,7 +220,7 @@ async function start(opts: { dataDir?: string; keyFile?: string; seedDir?: strin
   return { lines, exits, runs };
 }
 
-// @spec DASH-HTTP-016, STORE-DB-010
+// @spec DASH-SRV-HTTP-016, STORE-DB-010
 test("startDashboard hands the open store and the configuration it assembles to run", async () => {
   const st = await testStore();
   st.close();
@@ -230,7 +230,7 @@ test("startDashboard hands the open store and the configuration it assembles to 
   assert.equal(typeof r.runs[0]!.name, "string");
 });
 
-// @spec DASH-CTRL-002, STORE-TOK-005
+// @spec DASH-SRV-CTRL-002, STORE-TOK-005
 test("startDashboard reads no file for CONTROL_TOKEN: a .env in the workspace root that defines one is ignored", async () => {
   const st = await testStore();
   st.close();
@@ -241,7 +241,7 @@ test("startDashboard reads no file for CONTROL_TOKEN: a .env in the workspace ro
   assert.ok(!r.lines.some((l) => l.includes(value)));
 });
 
-// @spec DASH-CTRL-002, STORE-TOK-005
+// @spec DASH-SRV-CTRL-002, STORE-TOK-005
 test("startDashboard refuses CONTROL_TOKEN in its environment, and a store that holds no token verifier, exiting 1 with no run", async () => {
   const st = await testStore();
   st.close();
@@ -279,7 +279,7 @@ function startLive(opts: StoreOptions) {
   return { lines, exits, runs, done };
 }
 
-// @spec DASH-CTRL-002, STORE-TOK-005
+// @spec DASH-SRV-CTRL-002, STORE-TOK-005
 test("a store left with no verifier by recovery (an import into a damaged store on the host, a restore of a backup from before the token) is refused at start", async () => {
   // An import on the host over a store damaged while recovery mode runs makes a new store, which holds no verifier. (A store
   // damaged at start binds the default port, which a test must not take; the damage here comes after the listener is up.)
@@ -351,7 +351,7 @@ test("the day's first start takes a backup of the store; a second start the same
   assert.ok(existsSync(join(backupDir(st.opts.dataDir!), first[0]!.name)));
 });
 
-// @spec DASH-UNL-001, DASH-RCV-028
+// @spec DASH-SHELL-UNL-001, DASH-HOST-RCV-028
 test("recovery mode prints the unlock link only while the session key can be read: with invalid settings, not with a newer store or a missing key", async () => {
   for (const [cause, printed] of [["invalid-settings", 1], ["newer-store", 0], ["missing-key", 0]] as const) {
     const port = await reservePort();
@@ -380,7 +380,7 @@ test("recovery mode prints the unlock link only while the session key can be rea
   }
 });
 
-// @spec DASH-UNL-007, STORE-TOK-005
+// @spec DASH-SHELL-UNL-007, STORE-TOK-005
 test("freshUnlockLink takes the token from its own environment, else asks for it, and the port from the stored dashboard section", async () => {
   const port = await reservePort();
   const st = await testStore({ edits: { dashboard: { port } } });
@@ -413,7 +413,7 @@ test("freshUnlockLink takes the token from its own environment, else asks for it
   assert.match((down as { why: string }).why, /not running/);
 });
 
-// @spec DASH-UNL-007
+// @spec DASH-SHELL-UNL-007
 test("freshUnlockLink finds the dashboard at its --host address (127.0.0.1 by default, 0.0.0.0 at 127.0.0.1, :: at [::1]) and reads no DASHBOARD_HOST", async () => {
   const port = await reservePort();
   const st = await testStore({ edits: { dashboard: { port } } });
@@ -434,7 +434,7 @@ test("freshUnlockLink finds the dashboard at its --host address (127.0.0.1 by de
   assert.match((named as { why: string }).why, new RegExp(`http://\\[fe80::1\\]:${port}`));
 });
 
-// @spec DASH-UNL-007
+// @spec DASH-SHELL-UNL-007
 test("the built dashboard:unlock refuses an unknown argument or a --host without a valid address with its usage, exit 2", () => {
   for (const args of [["--bogus"], ["--host"], ["--host", "not a host"], ["--advanced"]]) {
     const r = spawnSync(process.execPath, [join(repo, "services", "dashboard", "dist", "unlock-link.js"), ...args], { cwd: repo, env: { PATH: process.env.PATH ?? "", CONTROL_TOKEN: TOKEN, COHOST_TEST_ENV: "1", COHOST_DATA_DIR: join(tmpdir(), "cohost-unlock-args-none"), COHOST_KEY_FILE: join(tmpdir(), "cohost-unlock-args-none.key") }, encoding: "utf8" });

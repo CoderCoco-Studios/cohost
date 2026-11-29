@@ -1,4 +1,4 @@
-/** A fake terminal for `PinnedLine` (DASH-UNL-009 to DASH-UNL-013), shared by the pinned-line tests. */
+/** A fake terminal for `PinnedLine` (DASH-SHELL-UNL-009 to DASH-SHELL-UNL-013), shared by the pinned-line tests. */
 import { EventEmitter } from "node:events";
 import type { TerminalIo } from "../src/pinned-line.js";
 

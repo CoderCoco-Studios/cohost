@@ -1,5 +1,5 @@
 /**
- * The unlock line kept in view (DASH-UNL-009 to DASH-UNL-013): on a terminal with room for it, the line sits in the bottom rows
+ * The unlock line kept in view (DASH-SHELL-UNL-009 to DASH-SHELL-UNL-013): on a terminal with room for it, the line sits in the bottom rows
  * below a scroll region (DECSTBM, `ESC [ top ; bottom r`) that holds every row above it, so log lines scroll past it. It is
  * repainted on a resize, renewed when its nonce's 10 minutes end, and removed (the region reset to the whole terminal and its
  * rows cleared) on the first unlock and when the process exits. Everything goes to standard output, never through the logger.
@@ -41,13 +41,13 @@ export interface Renewal {
   stale(): boolean;
 }
 
-/** Where the dashboard writes its unlock line (DASH-UNL-001): shown, renewed while shown, released on the first unlock. */
+/** Where the dashboard writes its unlock line (DASH-SHELL-UNL-001): shown, renewed while shown, released on the first unlock. */
 export interface UnlockTerminal {
   /** Writes `line`; while it stays pinned (or held unpinned for lack of rows), `renewal` keeps its link working. A line already pinned is replaced. */
   show(line: string, renewal?: Renewal): void;
-  /** Removes the pinned line, if any (DASH-UNL-012). */
+  /** Removes the pinned line, if any (DASH-SHELL-UNL-012). */
   release(): void;
-  /** Renews the line now if its link is due (as when its nonce was just dropped by the cap, DASH-UNL-002). */
+  /** Renews the line now if its link is due (as when its nonce was just dropped by the cap, DASH-SHELL-UNL-002). */
   check(): void;
   /** True while a line is pinned or held unpinned for lack of rows. */
   readonly pinned: boolean;
@@ -69,10 +69,10 @@ export const plainTerminal = (print: (line: string) => void): UnlockTerminal => 
 
 /**
  * The pinned unlock line. While the terminal has the rows the line needs plus 3 it is pinned; on a resize to fewer rows the
- * region goes back to the whole terminal until a resize leaves room again (DASH-UNL-010). Without a terminal, or without room
- * when it is shown, the line is written once, plain (DASH-UNL-009).
+ * region goes back to the whole terminal until a resize leaves room again (DASH-SHELL-UNL-010). Without a terminal, or without room
+ * when it is shown, the line is written once, plain (DASH-SHELL-UNL-009).
  */
-// @spec DASH-UNL-009, DASH-UNL-010, DASH-UNL-011, DASH-UNL-012, DASH-UNL-013
+// @spec DASH-SHELL-UNL-009, DASH-SHELL-UNL-010, DASH-SHELL-UNL-011, DASH-SHELL-UNL-012, DASH-SHELL-UNL-013
 export class PinnedLine implements UnlockTerminal {
   private line = "";
   private active = false;
@@ -163,7 +163,7 @@ export class PinnedLine implements UnlockTerminal {
     const size = this.io.size();
     const fits = size !== undefined && this.fits(this.line, size);
     // With room, the old line's own rows are erased at the old geometry, one by one, so no stale copy of the link is left in the
-    // scrollback and no log row a growing terminal pulled down is lost; without room they are left to scroll away (DASH-UNL-010).
+    // scrollback and no log row a growing terminal pulled down is lost; without room they are left to scroll away (DASH-SHELL-UNL-010).
     if (this.top !== undefined) {
       const top = this.top;
       const erase = fits ? Array.from({ length: this.height }, (_, i) => `${rowStart(top + i)}${ERASE_LINE}`).join("") : "";

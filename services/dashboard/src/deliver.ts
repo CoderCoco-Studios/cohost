@@ -12,7 +12,7 @@ export type Redeliver = (o: { waiting: ReadonlySet<string>; ready: ReadonlySet<s
 
 export interface RedelivererDeps {
   redeliver: Redeliver;
-  /** Claims the one action slot and the lifecycle lock (DASH-STACK-009); undefined while a lifecycle action holds them. */
+  /** Claims the one action slot and the lifecycle lock (DASH-HOST-STACK-009); undefined while a lifecycle action holds them. */
   acquire: (kind: string) => (() => void) | undefined;
   log: Pick<Logger, "info" | "warn">;
   now?: () => number;

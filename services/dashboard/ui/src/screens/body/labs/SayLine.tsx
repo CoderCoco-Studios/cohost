@@ -8,24 +8,24 @@ import { OUTPUT_KINDS, parseRouting } from "./routing";
 import { useAction, useApi, useFeed } from "../../../state/hooks";
 import { useStore } from "../../../state/store";
 
-/** An output kind's state in words, from mouth's heartbeat (DASH-UI-023). */
+/** An output kind's state in words, from mouth's heartbeat (DASH-BODY-UI-023). */
 function outputWord(id: string, outputs: ReturnType<typeof parseRouting>): string {
   const o = outputs.find((x) => x.id === id);
   return !o ? "not running" : o.enabled ? "on" : "switched off";
 }
 
-/** The note the Mouth lab shows while the co-host is muted or paused (DASH-LAB-019). */
+/** The note the Mouth lab shows while the co-host is muted or paused (DASH-BODY-LAB-019). */
 export const MUTED_NOTE = "The co-host is muted. Lines you send from here are still spoken: an operator line overrides mute.";
 
 /**
  * The Mouth lab's Give it a line section: the line field and Say on stream (Enter sends; `/` focuses the field), and the
  * "Send to specific outputs" disclosure: one checkbox per output kind with its state, none checked for every enabled output. `POST /control {cmd: "say", text, route?}`; the field
  * clears and "Sent" shows only after a 2xx answer, a failure is an alert with the status and the server's detail and the text
- * stays (DASH-UI-015, -023). It holds the "Audio in this tab" switch, the same state as the header's Audio button
- * (DASH-LAB-022), and says when the co-host is muted or paused (an operator line is still spoken), when the browser blocked
- * playback (DASH-UI-080), and when the bus is unreachable.
+ * stays (DASH-SHELL-UI-015, DASH-BODY-UI-023). It holds the "Audio in this tab" switch, the same state as the header's Audio button
+ * (DASH-BODY-LAB-022), and says when the co-host is muted or paused (an operator line is still spoken), when the browser blocked
+ * playback (DASH-BODY-UI-080), and when the bus is unreachable.
  */
-// @spec DASH-UI-015, DASH-UI-023, DASH-NAV-003, DASH-LAB-017, DASH-LAB-019, DASH-LAB-022, DASH-UI-080
+// @spec DASH-SHELL-UI-015, DASH-BODY-UI-023, DASH-SHELL-NAV-003, DASH-BODY-LAB-017, DASH-BODY-LAB-019, DASH-BODY-LAB-022, DASH-BODY-UI-080
 export function SayLine({ paused = false }: { /** A pausable unit reports `paused` (MOD-PAUSE-003). */ paused?: boolean }) {
   const api = useApi();
   const action = useAction();

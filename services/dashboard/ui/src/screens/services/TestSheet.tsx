@@ -37,7 +37,7 @@ function BusForm({ type, onSend }: { type: string; onSend: (type: string, text: 
  * JSON), one status line, and the live events the unit declares in `test.observe` plus the `inject.result` events answering
  * this sheet's injections. A result that beats the HTTP answer is cached and shown once the answer names its id.
  */
-// @spec MOD-TEST-001, DASH-UI-032, DASH-UI-015
+// @spec MOD-TEST-001, DASH-SHELL-UI-032, DASH-SHELL-UI-015
 export function TestSheet({ unit, blocked, onClose }: { unit: UnitDescriptor; blocked: string | undefined; onClose: () => void }) {
   const api = useApi();
   const { feed } = useRuntime();
@@ -80,7 +80,7 @@ export function TestSheet({ unit, blocked, onClose }: { unit: UnitDescriptor; bl
     }, (d) => `Sent text (id ${d.id}), waiting for its result…`);
   };
   // A tool call: service-level text marked `as: "tool"` whose text is the JSON {tool, arguments}. The route is token-gated; the token (or this browser's unlock session) is asked for on a 401.
-  // @spec MOD-MAN-010, MOD-TEST-005, DASH-INJ-011
+  // @spec MOD-MAN-010, MOD-TEST-005, DASH-SRV-INJ-011
   const sendTool = () => {
     const tool = toolRef.current?.value.trim() ?? "";
     const raw = argsRef.current?.value.trim() ?? "";

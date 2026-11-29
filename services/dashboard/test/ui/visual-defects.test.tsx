@@ -22,7 +22,7 @@ function boot() {
   return { ...r, app };
 }
 
-// @spec DASH-UI-001
+// @spec DASH-SHELL-UI-001
 test("while the socket is closed the header status cluster is marked stale, aria-busy and explained, and it recovers on reconnect", () => {
   const { app } = boot();
   act(() => app.socket().message({ type: "event", id: "1-0", ts: 1, source: "cortex", event: { id: "1-0", type: "brain.status", ts: 1, source: "cortex", data: { state: "speaking" } } }));
@@ -37,7 +37,7 @@ test("while the socket is closed the header status cluster is marked stale, aria
   assert.ok(!/\bstale\b/.test(cluster().className), "live again");
 });
 
-// @spec DASH-NAV-002
+// @spec DASH-SHELL-NAV-002
 test("the header's Audio, Mute and Access buttons keep their text in a .btn-text span, which the narrow stylesheet turns into an icon-only button", () => {
   boot();
   const controls = document.querySelector(".header-group.controls")!;
@@ -54,13 +54,13 @@ test("the Meter's native meter has low and high set at the strength thresholds, 
   }
 });
 
-// @spec DASH-THEME-004
+// @spec DASH-SHELL-THEME-004
 test("a status carries its full label as a title, so a pill the header truncates on a phone can still be read", () => {
   render(<Status status="warn" label="Stack: Degraded" />);
   assert.equal(screen.getByText("Stack: Degraded").getAttribute("title"), "Stack: Degraded");
 });
 
-// @spec DASH-UI-034
+// @spec DASH-BODY-UI-034
 test("the file picker is a real file input named by its label, plus a button face, and shows the chosen file's name and size", () => {
   const seen: (File | null)[] = [];
   render(<FilePicker id="f" accept="image/png" onChange={(f) => seen.push(f)} />);
@@ -76,7 +76,7 @@ test("the file picker is a real file input named by its label, plus a button fac
   assert.ok(screen.getByText("Choose file"), "a button-looking face is shown");
 });
 
-// @spec DASH-ACC-008
+// @spec DASH-SHELL-ACC-008
 test("a stored token shows as Unlocked with its scope, never as not set up", () => {
   const app = makeApp();
   app.rt.access.setToken("control", "old", "tab");
@@ -86,7 +86,7 @@ test("a stored token shows as Unlocked with its scope, never as not set up", () 
   assert.ok(!/not set up/i.test(control.textContent ?? ""), "no not-set-up state");
 });
 
-// @spec DASH-UI-020
+// @spec DASH-HOST-UI-020
 test("the running-action note's phase line starts with the phase, not a stray separator", async () => {
   const { app } = await mountServices({ control: { runtime: "compose", advanced: false, unlocked: false }, stack: stackMsg({ state: "starting" }) });
   act(() => app.socket().message({ type: "stack", ...stackMsg({ state: "starting", action: { kind: "launch", phase: "compose-build", startedAt: app.clock.now - 1000 } }) }));

@@ -163,7 +163,7 @@ Both are sinks like `discord`: each has its own `Playback` queue, claims a claus
 
 ## Live routing
 
-The owner changes where the co-host's voice goes while mouth runs by sending the bus command `control { cmd: "set_routing", target: "mouth", routing: { <output id>: { enabled?, gain_db? } } }`. The dashboard's `POST /mouth/routing` sends it (DASH-ROUTE-001); any bus client may.
+The owner changes where the co-host's voice goes while mouth runs by sending the bus command `control { cmd: "set_routing", target: "mouth", routing: { <output id>: { enabled?, gain_db? } } }`. The dashboard's `POST /mouth/routing` sends it (DASH-SRV-ROUTE-001); any bus client may.
 
 - **Where it is read.** The one `mouth` loop also reads `control` in the `discord` and `local` plans, and hands each event to the shared `controlFor("mouth", { set_routing })`. The `off` plan subscribes to nothing, so a `set_routing` sent to it has no effect.
 - **What it changes.** A `routing` entry sets one output's *live* `enabled` flag and, for `discord` only, its live `gain_db`. An output switched off live skips every later `voice.utterance` exactly as a disabled output does (MOUTH-ROUTE-002: nothing queued, claimed or given up); lines it already queued, and the one it is playing, finish, except that a line it had started ends there at its next clause (Clauses of a line). Switched on again it queues lines as before. A new gain applies to the next audio handed to that output's player.

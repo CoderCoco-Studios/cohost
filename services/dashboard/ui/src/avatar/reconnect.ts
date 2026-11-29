@@ -1,4 +1,4 @@
-// The socket's reconnect schedule (DASH-AVP-033). Pure.
+// The socket's reconnect schedule (DASH-AV-AVP-033). Pure.
 
 const FIRST_MS = 1000;
 const CEILING_MS = 10_000;
@@ -14,7 +14,7 @@ export interface Reconnect {
   onClose(openMs: number | null): number;
 }
 
-// @spec DASH-AVP-033
+// @spec DASH-AV-AVP-033
 export function createReconnect(): Reconnect {
   let failures = 0;
   return {

@@ -23,7 +23,7 @@ test("a JSON answer is parsed, a plain-text answer is text, a 204 has no data", 
   assert.equal(f.callsTo("POST /sink")[0]!.headers["content-type"], "application/json");
 });
 
-// @spec DASH-UI-015
+// @spec DASH-SHELL-UI-015
 test("an error answer yields one shape whether the server sent JSON {detail} or plain text, with the HTTP status", async () => {
   const { f, api } = setup();
   f.on("POST /stack/launch", { status: 409, json: { ok: false, detail: "busy: launch held by dashboard (pid 1)" } })
@@ -42,7 +42,7 @@ test("an error answer yields one shape whether the server sent JSON {detail} or 
   assert.equal(!r5.ok && r5.detail, "not found");
 });
 
-// @spec DASH-UI-015
+// @spec DASH-SHELL-UI-015
 test("a network error is a failed result with status 0 and the error text; it never throws", async () => {
   const { f, api } = setup();
   f.fail("POST /control");
@@ -50,7 +50,7 @@ test("a network error is a failed result with status 0 and the error text; it ne
   assert.deepEqual({ ...r }, { ok: false, status: 0, detail: "network error", network: true });
 });
 
-// @spec DASH-ACC-012
+// @spec DASH-SHELL-ACC-012
 test("the token is sent only as Authorization: Bearer, on the routes that ask for it, and never in the URL or body", async () => {
   const { f, api, access } = setup();
   access.setToken("control", "tok-1", "tab");
@@ -63,7 +63,7 @@ test("the token is sent only as Authorization: Bearer, on the routes that ask fo
   assert.equal(without!.headers.authorization, undefined);
 });
 
-// @spec DASH-UI-006
+// @spec DASH-SHELL-UI-006
 test("a gated request with no token is sent without one (control mode may be off); a 401 opens the prompt and retries once after unlock", async () => {
   const { f, api, access } = setup();
   let n = 0;
@@ -81,7 +81,7 @@ test("a gated request with no token is sent without one (control mode may be off
   assert.equal(n, 1);
 });
 
-// @spec DASH-UI-006, DASH-ACC-002
+// @spec DASH-SHELL-UI-006, DASH-SHELL-ACC-002
 test("cancelling the prompt ends the request as not done: locked, without a second request", async () => {
   const { f, api, access } = setup();
   f.on("POST /control", { status: 401, text: "unauthorized" });
@@ -93,7 +93,7 @@ test("cancelling the prompt ends the request as not done: locked, without a seco
   assert.equal(f.calls.length, 1);
 });
 
-// @spec DASH-ACC-006
+// @spec DASH-SHELL-ACC-006
 test("a stored token the server rejects is cleared and the prompt reopens with the rejection", async () => {
   const { f, api, access } = setup();
   access.setToken("control", "stale", "browser");
@@ -107,7 +107,7 @@ test("a stored token the server rejects is cleared and the prompt reopens with t
   await p;
 });
 
-// @spec DASH-UI-006
+// @spec DASH-SHELL-UI-006
 test("a second 401 after the retry is the result; the page does not loop", async () => {
   const { f, api, access } = setup();
   f.on("POST /control", { status: 401, text: "unauthorized" });
@@ -120,7 +120,7 @@ test("a second 401 after the retry is the result; the page does not loop", async
   assert.equal(access.state.get().prompt, null);
 });
 
-// @spec DASH-UI-006, DASH-SET-028, DASH-CTRL-011
+// @spec DASH-SHELL-UI-006, DASH-SET-028, DASH-SRV-CTRL-011
 test("a gated request with no token held is sent without one, and the Access dialog does not open unless the server answers 401", async () => {
   const { f, api, access } = setup();
   f.on("PUT /secrets/llm.openai.api_key", { json: { ok: true, set: true, restart: [] } });

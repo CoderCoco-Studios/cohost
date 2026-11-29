@@ -31,7 +31,7 @@ const lum = (hex: string): number => {
 };
 const ratio = (a: string, b: string): number => { const [x, y] = [lum(a), lum(b)].toSorted((p, q) => q - p); return (x! + 0.05) / (y! + 0.05); };
 
-// @spec DASH-THEME-010
+// @spec DASH-SHELL-THEME-010
 test("the figure's tokens are defined on :root: field, grid, linework, the six lobe colours, one per category and the text colour", () => {
   const set = holo(root);
   for (const k of ["--holo-field", "--holo-fg"]) assert.ok(set[k], k);
@@ -41,7 +41,7 @@ test("the figure's tokens are defined on :root: field, grid, linework, the six l
   assert.ok(Object.keys(set).some((k) => /cyan/.test(k)) && Object.keys(set).some((k) => /magenta/.test(k)), "the cyan and magenta linework");
 });
 
-// @spec DASH-THEME-010
+// @spec DASH-SHELL-THEME-010
 test("the dark sets give the figure's tokens the same values as :root, so the figure looks the same in both themes", () => {
   for (const [name, dark] of [["dark auto", darkAuto], ["dark manual", darkManual]] as const) {
     for (const [k, v] of Object.entries(holo(dark))) assert.equal(v, root[k], `${name} ${k}`);
@@ -49,7 +49,7 @@ test("the dark sets give the figure's tokens the same values as :root, so the fi
   assert.ok(Object.keys(holo(root)).length > 0, "the figure's tokens are defined");
 });
 
-// @spec DASH-THEME-011
+// @spec DASH-SHELL-THEME-011
 test("--holo-fg reaches 4.5:1 on --holo-field", () => {
   const fg = root["--holo-fg"] ?? "", field = root["--holo-field"] ?? "";
   assert.match(fg, /^#[0-9a-fA-F]{3,6}$/);

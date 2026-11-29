@@ -36,7 +36,7 @@ const dialog = () => screen.getByRole("dialog") as HTMLDialogElement;
 const queryDialog = () => screen.queryByRole("dialog") as HTMLDialogElement | null;
 const go = (hash: string) => act(() => { location.hash = hash; window.dispatchEvent(new HashChangeEvent("hashchange")); });
 
-// @spec DASH-UI-060
+// @spec DASH-HOST-UI-060
 test("a running record opens the launch progress dialog over the screen shown, and it stays open across a change of route", async () => {
   const { app } = await boot("#body");
   assert.equal(queryDialog(), null);
@@ -51,7 +51,7 @@ test("a running record opens the launch progress dialog over the screen shown, a
   assert.ok(screen.getByRole("dialog", { name: "Rebuild running" }));
 });
 
-// @spec DASH-UI-060
+// @spec DASH-HOST-UI-060
 test("a page that connects while an action runs opens the dialog from the record it receives on connect; the sink view never shows it", async () => {
   const a = await boot("#services");
   push(a.app, stack({ state: "starting", action: { kind: "restart", phase: "restarting voice", startedAt: 1 } }));
@@ -63,7 +63,7 @@ test("a page that connects while an action runs opens the dialog from the record
   assert.equal(queryDialog(), null);
 });
 
-// @spec DASH-UI-061
+// @spec DASH-HOST-UI-061
 test("while the action runs the dialog is modal and cannot be dismissed: no Close button, Escape and the backdrop do nothing, and a browser close reopens it", async () => {
   const { app } = await boot("#body");
   push(app, record({ rows: [{ service: "voice", state: "building" }], logLines: 1 }));
@@ -83,7 +83,7 @@ test("while the action runs the dialog is modal and cannot be dismissed: no Clos
   assert.ok(dialog().contains(document.activeElement), "focus is back inside the reopened dialog");
 });
 
-// @spec DASH-UI-060
+// @spec DASH-HOST-UI-060
 test("a running record whose action the stack message does not report opens nothing", async () => {
   const { app } = await boot("#body");
   raw(app, stack({ state: "starting", action: { kind: "launch", phase: "compose-build", startedAt: 9 } }));
@@ -94,7 +94,7 @@ test("a running record whose action the stack message does not report opens noth
   assert.equal(queryDialog(), null, "no action is running");
 });
 
-// @spec DASH-UI-060, DASH-UI-070
+// @spec DASH-HOST-UI-060, DASH-HOST-UI-070
 test("a dashboard restarted mid-action: the dialog says live updates stopped, then the reconnect drops the old record and the dialog closes", async () => {
   const { app } = await boot("#body");
   push(app, record());
@@ -109,7 +109,7 @@ test("a dashboard restarted mid-action: the dialog says live updates stopped, th
   assert.equal(queryDialog(), null, "the dialog is not held open by a record the server no longer has");
 });
 
-// @spec DASH-UI-060
+// @spec DASH-HOST-UI-060
 test("a reconnect to the same dashboard while the action runs keeps the dialog open, the same element throughout", async () => {
   const { app } = await boot("#body");
   push(app, record());
@@ -125,7 +125,7 @@ test("a reconnect to the same dashboard while the action runs keeps the dialog o
   assert.equal(d.open, true);
 });
 
-// @spec DASH-UI-060
+// @spec DASH-HOST-UI-060
 test("at the start the record arrives before the stack message: the dialog opens once the action is reported", async () => {
   const { app } = await boot("#body");
   raw(app, record());
@@ -133,7 +133,7 @@ test("at the start the record arrives before the stack message: the dialog opens
   assert.ok(screen.getByRole("dialog", { name: "Launch running" }));
 });
 
-// @spec DASH-UI-062
+// @spec DASH-HOST-UI-062
 test("at the end the stack message without the action arrives before the final ok record: the title never reads failed", async () => {
   const { app } = await boot("#body");
   push(app, record());
@@ -145,7 +145,7 @@ test("at the end the stack message without the action arrives before the final o
   assert.doesNotMatch(dialog().textContent ?? "", /failed/);
 });
 
-// @spec DASH-UI-069
+// @spec DASH-HOST-UI-069
 test("the launch dialog holds the Mute button and the pending tool confirmations, and m toggles mute while it is open", async () => {
   const { app } = await boot("#body");
   app.fetch.on("POST /control", { status: 204 });
@@ -173,7 +173,7 @@ test("the launch dialog holds the Mute button and the pending tool confirmations
   assert.equal(document.querySelector('[data-confirm="c1"]')!.closest("dialog"), null);
 });
 
-// @spec DASH-UI-062
+// @spec DASH-HOST-UI-062
 test("when the action ends the dialog stays on the outcome, becomes closable by its Close buttons and Escape", async () => {
   const { app } = await boot("#body");
   push(app, record());
@@ -190,7 +190,7 @@ test("when the action ends the dialog stays on the outcome, becomes closable by 
   assert.equal(queryDialog(), null);
 });
 
-// @spec DASH-UI-062, DASH-A11Y-005
+// @spec DASH-HOST-UI-062, DASH-SHELL-A11Y-005
 test("on close focus returns to the stack button that started the action, past the confirmation that has closed meanwhile", async () => {
   const { app } = await boot("#services");
   await screen.findByRole("heading", { level: 1, name: "Services" });
@@ -212,7 +212,7 @@ test("on close focus returns to the stack button that started the action, past t
   assert.ok(document.activeElement === within(screen.getByRole("region", { name: "Stack" })).getByRole("button", { name: "Rebuild" }), "focus is back on Rebuild");
 });
 
-// @spec DASH-UI-063
+// @spec DASH-HOST-UI-063
 test("a record that has already ended opens nothing; the stack card's Last launch link reopens it, closable from the start", async () => {
   const { app } = await boot("#services");
   await screen.findByRole("heading", { level: 1, name: "Services" });
@@ -234,7 +234,7 @@ test("a record that has already ended opens nothing; the stack card's Last launc
   assert.ok(within(screen.getByRole("region", { name: "Stack" })).getByRole("button", { name: "Last restart all: details" }));
 });
 
-// @spec DASH-UI-055
+// @spec DASH-HOST-UI-055
 test("the dialog names the action and lists a row per service: a building row with its step, text and steps done; a finished row reads complete", async () => {
   const { app } = await boot("#body");
   push(app, record({ rows: [
@@ -265,7 +265,7 @@ test("the dialog names the action and lists a row per service: a building row wi
   assert.match(within(dialog()).getAllByRole("row")[1]!.textContent ?? "", /chat.*failed.*boom/);
 });
 
-// @spec DASH-UI-055
+// @spec DASH-HOST-UI-055
 test("container rows show their state in words and no steps; healthy reads complete, started reads complete once the launch finished ok, a failed container shows its detail", async () => {
   const { app } = await boot("#body");
   push(app, record({ rows: [
@@ -284,7 +284,7 @@ test("container rows show their state in words and no steps; healthy reads compl
   assert.match(within(dialog()).getAllByRole("row")[1]!.textContent ?? "", /cortex.*started.*complete/);
 });
 
-// @spec DASH-UI-055
+// @spec DASH-HOST-UI-055
 test("a pulling row shows its layer text and a progress bar of the bytes downloaded with both sizes as text; a pulled row reads complete", async () => {
   const { app } = await boot("#body");
   push(app, record({ rows: [
@@ -306,7 +306,7 @@ test("a pulling row shows its layer text and a progress bar of the bytes downloa
   assert.equal(within(pulled).queryByRole("progressbar"), null);
 });
 
-// @spec DASH-UI-056
+// @spec DASH-HOST-UI-056
 test("a failure the page saw happen shows in an alert with the failing image and its last error lines", async () => {
   const { app } = await boot("#body");
   push(app, record({ rows: [{ service: "voice", state: "building", done: 1, total: 4, cached: 1 }] }));
@@ -320,7 +320,7 @@ test("a failure the page saw happen shows in an alert with the failing image and
   assert.match(within(dialog()).getByRole("alert").textContent ?? "", /Launch failed/);
 });
 
-// @spec DASH-UI-056
+// @spec DASH-HOST-UI-056
 test("a failure reopened from the stack card's link is a status, not an alert", async () => {
   const { app } = await boot("#services");
   await screen.findByRole("heading", { level: 1, name: "Services" });
@@ -333,7 +333,7 @@ test("a failure reopened from the stack card's link is a status, not an alert", 
   assert.match(failure.textContent ?? "", /voice failed to build/);
 });
 
-// @spec DASH-UI-057, DASH-UI-072
+// @spec DASH-HOST-UI-057, DASH-HOST-UI-072
 test("the build log is a collapsed disclosure labelled with logLines, holding the 120 by 20 read-only terminal in a region that scrolls sideways", async () => {
   const { app } = await boot("#body");
   raw(app, { type: "stack-log", run: 1, seq: 0, reset: true, data: "" });
@@ -356,7 +356,7 @@ test("the build log is a collapsed disclosure labelled with logLines, holding th
   assert.match(css, /\.launch-term\s*\{[^}]*overflow-x:\s*auto/, "the region scrolls sideways when narrower than the terminal");
 });
 
-// @spec DASH-UI-064
+// @spec DASH-HOST-UI-064
 test("the rows sit in a fixed-height scrolling region before the failure block and the log, so a new row moves neither", async () => {
   const { app } = await boot("#body");
   push(app, record({ rows: [{ service: "voice", state: "building" }], logLines: 1 }));

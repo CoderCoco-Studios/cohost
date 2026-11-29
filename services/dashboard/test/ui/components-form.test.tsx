@@ -11,7 +11,7 @@ import { Select } from "../../ui/src/components/Select";
 import { Chips } from "../../ui/src/components/Chips";
 import { TilePicker } from "../../ui/src/components/TilePicker";
 
-// @spec DASH-A11Y-003
+// @spec DASH-SHELL-A11Y-003
 test("Field gives its control a label and points aria-describedby at the help and the error", () => {
   render(<Field label="Port" help="Where it listens." error="Must be a whole number">{(p) => <input {...p} />}</Field>);
   const input = screen.getByLabelText("Port");
@@ -20,7 +20,7 @@ test("Field gives its control a label and points aria-describedby at the help an
   assert.equal(input.getAttribute("aria-invalid"), "true");
 });
 
-// @spec DASH-A11Y-003
+// @spec DASH-SHELL-A11Y-003
 test("a Field with no error is not marked invalid and a field without help has no describedby", () => {
   render(<TextField label="Name" value="x" onChange={() => {}} />);
   const input = screen.getByLabelText("Name");
@@ -57,7 +57,7 @@ test("a busy Button is disabled and says so to assistive technology", () => {
   assert.equal((b as HTMLButtonElement).disabled, true);
 });
 
-// @spec DASH-UI-024
+// @spec DASH-SHELL-UI-024
 test("ButtonLink is a real link styled as a button, with target and rel passed through", () => {
   render(<ButtonLink href="/cohost/" target="_blank" rel="noopener">Docs</ButtonLink>);
   const a = screen.getByRole("link", { name: "Docs" });
@@ -82,7 +82,7 @@ test("Switch is a role=switch with the label as its name and the word On or Off 
   assert.equal(sw.checked, false);
 });
 
-// @spec DASH-SET-018, DASH-THEME-006
+// @spec DASH-SET-018, DASH-SHELL-THEME-006
 test("Slider prints both end values, pairs a number box with the range, and keeps --p in step with the value", async () => {
   const user = userEvent.setup();
   function Host() { const [v, setV] = useState(25); return <Slider label="Temperature" min={0} max={100} step={1} value={v} onChange={setV} />; }

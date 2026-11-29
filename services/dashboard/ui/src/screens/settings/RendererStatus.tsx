@@ -1,13 +1,13 @@
-// The renderer's status above the preview (DASH-AVS-008): `GET /avatar/renderer` read every 2 s while the page is on screen,
-// the line it says, the note when the file holds other renderer values than the renderer shows (DASH-AVS-009), and the link
-// to the third-party notices (DASH-AVS-011).
+// The renderer's status above the preview (DASH-AV-AVS-008): `GET /avatar/renderer` read every 2 s while the page is on screen,
+// the line it says, the note when the file holds other renderer values than the renderer shows (DASH-AV-AVS-009), and the link
+// to the third-party notices (DASH-AV-AVS-011).
 import { useEffect, useState } from "react";
 import { noticesFile } from "../../app/notices";
 import { formatHash } from "../../app/routes";
 import { useApi } from "../../state/hooks";
 import type { SectionState } from "./store";
 
-/** The answer of `GET /avatar/renderer` (DASH-MDL-024, avatar-relay.ts `RendererStatus`). */
+/** The answer of `GET /avatar/renderer` (DASH-AV-MDL-024, avatar-relay.ts `RendererStatus`). */
 export interface RendererAnswer {
   state: "off" | "waiting" | "live";
   driver: string | null;
@@ -68,7 +68,7 @@ export function savedFraming(st: SectionState): { model: string; zoom: number; o
   return { model: typeof model === "string" ? model : "", zoom: num("zoom", 1), offsetY: num("offset_y", 0), turn: num("turn", 0) };
 }
 
-/** The status line's own words for a read the page has (DASH-AVS-008): the pages connected, or what the avatar waits for. */
+/** The status line's own words for a read the page has (DASH-AV-AVS-008): the pages connected, or what the avatar waits for. */
 export function statusText(s: RendererAnswer): string {
   if (s.state !== "live" || s.driver !== "browser") {
     if (s.driver !== "browser") return `avatar.driver is ${s.driver ?? "null"}; the renderer needs browser`;
@@ -90,7 +90,7 @@ function modelText(s: RendererAnswer): string[] {
   });
 }
 
-// @spec DASH-AVS-008, DASH-AVS-009, DASH-AVS-011
+// @spec DASH-AV-AVS-008, DASH-AV-AVS-009, DASH-AV-AVS-011
 /** The status line, the note on the file and the notices link, above the preview. */
 export function RendererStatus({ st }: { st: SectionState }) {
   const read = useRendererStatus();

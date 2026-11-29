@@ -4,17 +4,17 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { dataDir, RENDERER_MODEL_NAME } from "@cohost/config";
 
-/** Stored models per folder (DASH-MDL-020). */
+/** Stored models per folder (DASH-AV-MDL-020). */
 export const MODEL_MAX_COUNT = 20;
-/** Stored bytes per folder, all models together (DASH-MDL-020). */
+/** Stored bytes per folder, all models together (DASH-AV-MDL-020). */
 export const MODEL_MAX_TOTAL_BYTES = 2147483648;
 /** The longest stored file name, `.vrm` included (CFG-SCH-098). */
 export const MODEL_NAME_MAX = 80;
-/** The largest JSON chunk the head check reads (DASH-MDL-012, DASH-MDL-024). */
+/** The largest JSON chunk the head check reads (DASH-AV-MDL-012, DASH-AV-MDL-024). */
 export const JSON_CHUNK_MAX = 16 * 1024 * 1024;
-/** The metadata strings are cut at this many characters (DASH-MDL-013). */
+/** The metadata strings are cut at this many characters (DASH-AV-MDL-013). */
 const TEXT_MAX = 500;
-/** The most expression names a model may list (DASH-MDL-013). */
+/** The most expression names a model may list (DASH-AV-MDL-013). */
 const EXPRESSIONS_MAX = 256;
 /** The longest stem a derived name keeps: 76 characters and `.vrm` make the 80 of the grammar. */
 const MODEL_STEM_MAX = MODEL_NAME_MAX - 4;
@@ -22,21 +22,21 @@ const INCOMING = ".incoming-";
 const JSON_CHUNK_TYPE = 0x4e4f534a;
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 
-/** The extensions a stored model may require (DASH-MDL-026). */
+/** The extensions a stored model may require (DASH-AV-MDL-026). */
 export const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
   "VRM", "VRMC_vrm", "VRMC_springBone", "VRMC_node_constraint", "VRMC_materials_mtoon", "VRMC_materials_hdr_emissiveMultiplier",
   "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_texture_transform", "KHR_mesh_quantization", "EXT_texture_webp",
 ]);
-/** Compression the renderer bundles no decoder for (DASH-MDL-025). */
+/** Compression the renderer bundles no decoder for (DASH-AV-MDL-025). */
 const UNDECODABLE: ReadonlySet<string> = new Set(["KHR_draco_mesh_compression", "KHR_texture_basisu", "EXT_meshopt_compression"]);
 
-/** VRM 0.x preset names to their VRM 1.0 expression names (DASH-AVP-009). */
+/** VRM 0.x preset names to their VRM 1.0 expression names (DASH-AV-AVP-009). */
 const PRESET_0X: Readonly<Record<string, string>> = {
   neutral: "neutral", a: "aa", i: "ih", u: "ou", e: "ee", o: "oh", joy: "happy", angry: "angry", sorrow: "sad", fun: "relaxed",
   blink: "blink", blink_l: "blinkLeft", blink_r: "blinkRight", lookup: "lookUp", lookdown: "lookDown", lookleft: "lookLeft", lookright: "lookRight",
 };
 
-/** The permission fields of each VRM version, with the usage label each shows under (DASH-MDL-013). */
+/** The permission fields of each VRM version, with the usage label each shows under (DASH-AV-MDL-013). */
 const USAGE_1X: readonly [field: string, label: string][] = [
   ["avatarPermission", "Allowed users"], ["commercialUsage", "Commercial use"], ["creditNotation", "Credit"], ["modification", "Modification"],
   ["redistribution", "Redistribution"], ["allowExcessivelyViolentUsage", "Violent use"], ["allowExcessivelySexualUsage", "Sexual use"],
@@ -63,7 +63,7 @@ export interface Stored {
   bytes: number;
   /** Epoch milliseconds, rounded down. */
   modified: number;
-  /** `<size hex>-<modified ms hex>`: the etag of DASH-MDL-004 without `W/"` and `"`. */
+  /** `<size hex>-<modified ms hex>`: the etag of DASH-AV-MDL-004 without `W/"` and `"`. */
   version: string;
   meta?: Meta;
   error?: string;
@@ -76,7 +76,7 @@ export type HeadVerdict =
   | { ok: true; total: number; meta: Meta };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-/** The first 500 code points of a string, walked and stopped at the limit (DASH-MDL-013). */
+/** The first 500 code points of a string, walked and stopped at the limit (DASH-AV-MDL-013). */
 const cut = (s: string): string => {
   let out = "";
   let n = 0;
@@ -94,21 +94,21 @@ const byNameIC = (a: { name: string }, b: { name: string }): number => {
   return x < y ? -1 : x > y ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 };
 
-/** The grammar of a stored file name (DASH-MDL-002): `renderer.model`'s grammar and its length. */
+/** The grammar of a stored file name (DASH-AV-MDL-002): `renderer.model`'s grammar and its length. */
 export const modelNameOk = (name: string): boolean => name.length <= MODEL_NAME_MAX && RENDERER_MODEL_NAME.test(name);
 
-/** Two names that differ only in ASCII case are one name (DASH-MDL-003). */
+/** Two names that differ only in ASCII case are one name (DASH-AV-MDL-003). */
 export const sameModel = (a: string, b: string): boolean => eqIC(a, b);
 
-/** The folder the models live in (DASH-MDL-001). */
+/** The folder the models live in (DASH-AV-MDL-001). */
 export const modelsDir = (): string => join(dataDir(), "dashboard", "avatar-models");
 
 /**
- * The stored name for an upload's `name` query (DASH-MDL-018): last path segment (a backslash splits as well as a slash),
+ * The stored name for an upload's `name` query (DASH-AV-MDL-018): last path segment (a backslash splits as well as a slash),
  * NFC, `.vrm` removed in any case, characters outside the grammar as `_`, leading non-alphanumerics removed, the stem cut to
  * 76 characters, `model` when empty, and `.vrm` appended.
  */
-// @spec DASH-MDL-018
+// @spec DASH-AV-MDL-018
 export function derivedName(query: string): string {
   const last = query.split(/[\\/]/).pop() ?? "";
   let stem = last.normalize("NFC").replace(/\.vrm$/i, "").replace(/[^A-Za-z0-9 _.-]/g, "_").replace(/^[^A-Za-z0-9]+/, "");
@@ -117,12 +117,12 @@ export function derivedName(query: string): string {
 }
 
 /**
- * Judges the glTF binary head held in `buf`, as far as it reaches (DASH-MDL-024 to DASH-MDL-026): the magic, version 2, the
+ * Judges the glTF binary head held in `buf`, as far as it reaches (DASH-AV-MDL-024 to DASH-AV-MDL-026): the magic, version 2, the
  * first chunk the JSON chunk within 16 MiB, parseable JSON naming a VRM extension with its object present, no required or
  * undecodable extension outside the supported list, and no buffer or image that refers to a file. `need` is how many bytes
  * the verdict must see before it can decide. Reads only the JSON chunk, never the geometry.
  */
-// @spec DASH-MDL-012, DASH-MDL-024, DASH-MDL-025, DASH-MDL-026
+// @spec DASH-AV-MDL-012, DASH-AV-MDL-024, DASH-AV-MDL-025, DASH-AV-MDL-026
 export function judgeHead(buf: Buffer): HeadVerdict {
   if (buf.length < 4) return { need: 12 };
   if (buf.toString("latin1", 0, 4) !== "glTF") return { error: "not a glTF binary: the magic is not glTF" };
@@ -158,7 +158,7 @@ export function judgeHead(buf: Buffer): HeadVerdict {
   return { ok: true, total, meta: describe(parsed, v1 ? "1" : "0", exts) };
 }
 
-/** The metadata of a judged head, normalised from the VRM 1.0 or 0.x `meta` (DASH-MDL-011 to DASH-MDL-013). */
+/** The metadata of a judged head, normalised from the VRM 1.0 or 0.x `meta` (DASH-AV-MDL-011 to DASH-AV-MDL-013). */
 export function describe(json: Record<string, unknown>, vrm: "0" | "1", exts: Record<string, unknown> = isObj(json["extensions"]) ? json["extensions"] : {}): Meta {
   const ext = isObj(exts[vrm === "1" ? "VRMC_vrm" : "VRM"]) ? (exts[vrm === "1" ? "VRMC_vrm" : "VRM"] as Record<string, unknown>) : {};
   const meta = isObj(ext["meta"]) ? (ext["meta"] as Record<string, unknown>) : {};
@@ -198,10 +198,10 @@ export function describe(json: Record<string, unknown>, vrm: "0" | "1", exts: Re
 function strings(v: unknown): string[] {
   return Array.isArray(v) ? v.flatMap((s) => (typeof s === "string" ? [cut(s)] : [])) : [];
 }
-/** Expression names are sorted, de-duplicated and capped at 256 (DASH-MDL-013). */
+/** Expression names are sorted, de-duplicated and capped at 256 (DASH-AV-MDL-013). */
 const unique = (xs: string[]): string[] => [...new Set(xs)].toSorted().slice(0, EXPRESSIONS_MAX);
 
-/** Opened without following a link and without blocking on a FIFO or device (DASH-MDL-002). */
+/** Opened without following a link and without blocking on a FIFO or device (DASH-AV-MDL-002). */
 export const READ_FLAGS = constants.O_RDONLY | NOFOLLOW | (constants.O_NONBLOCK ?? 0);
 /** The bytes a head needs, read from a regular file one step at a time (never more than its declared JSON chunk). */
 async function judgeFile(path: string, size: number): Promise<HeadVerdict> {
@@ -229,22 +229,22 @@ export class ModelStore {
 
   constructor(
     readonly dir: string,
-    /** Writes one chunk of an upload's body to its temporary file. Tests inject a failing one (DASH-MDL-029). */
+    /** Writes one chunk of an upload's body to its temporary file. Tests inject a failing one (DASH-AV-MDL-029). */
     readonly writeChunk: (fh: FileHandle, chunk: Buffer) => Promise<void> = defaultWriteChunk,
     /** Awaited at the start of every listing: a test injects a delay here to widen a race. */
     private readonly pause: () => Promise<void> = async () => undefined,
   ) {}
 
-  /** Removes every `.incoming-*` file left by an earlier run (DASH-MDL-031). Creates nothing. */
-  // @spec DASH-MDL-031
+  /** Removes every `.incoming-*` file left by an earlier run (DASH-AV-MDL-031). Creates nothing. */
+  // @spec DASH-AV-MDL-031
   async sweep(): Promise<void> {
     for (const n of await this.names()) {
       if (n.startsWith(INCOMING)) await unlink(join(this.dir, n)).catch(() => undefined);
     }
   }
 
-  /** The folder's entries that are regular files with a grammar name (DASH-MDL-002), sorted, with their head checks (DASH-MDL-011, DASH-MDL-014). */
-  // @spec DASH-MDL-002, DASH-MDL-003, DASH-MDL-011, DASH-MDL-014
+  /** The folder's entries that are regular files with a grammar name (DASH-AV-MDL-002), sorted, with their head checks (DASH-AV-MDL-011, DASH-AV-MDL-014). */
+  // @spec DASH-AV-MDL-002, DASH-AV-MDL-003, DASH-AV-MDL-011, DASH-AV-MDL-014
   async stored(): Promise<Stored[]> {
     await this.pause();
     const out: Stored[] = [];
@@ -253,7 +253,7 @@ export class ModelStore {
       const path = join(this.dir, name);
       let st;
       try { st = await lstat(path, { bigint: true }); } catch { continue; }
-      if (!st.isFile()) continue; // a symbolic link or a directory is never listed (DASH-MDL-002)
+      if (!st.isFile()) continue; // a symbolic link or a directory is never listed (DASH-AV-MDL-002)
       const bytes = Number(st.size);
       const modified = Number(st.mtimeNs / 1_000_000n);
       const version = `${bytes.toString(16)}-${modified.toString(16)}`;
@@ -274,8 +274,8 @@ export class ModelStore {
     return (await this.stored()).filter((s) => s.error === undefined).map((s) => ({ name: s.name, version: s.version }));
   }
 
-  /** Creates `.incoming-<16 hex>` exclusively in the folder, making the folder at the first upload (DASH-MDL-001, DASH-MDL-022). */
-  // @spec DASH-MDL-001, DASH-MDL-022
+  /** Creates `.incoming-<16 hex>` exclusively in the folder, making the folder at the first upload (DASH-AV-MDL-001, DASH-AV-MDL-022). */
+  // @spec DASH-AV-MDL-001, DASH-AV-MDL-022
   async createTemp(): Promise<{ fh: FileHandle; path: string }> {
     await mkdir(this.dir, { recursive: true });
     const path = join(this.dir, `${INCOMING}${randomBytes(8).toString("hex")}`);
@@ -283,7 +283,7 @@ export class ModelStore {
     return { fh, path };
   }
 
-  /** Links (without replace) or renames (with it) a finished temporary file to `dest` (DASH-MDL-028). */
+  /** Links (without replace) or renames (with it) a finished temporary file to `dest` (DASH-AV-MDL-028). */
   async commit(tmp: string, dest: string, replace: boolean): Promise<"ok" | "exists"> {
     if (replace) { await rename(tmp, dest); return "ok"; }
     try { await link(tmp, dest); } catch (err) { if ((err as NodeJS.ErrnoException).code === "EEXIST") return "exists"; throw err; }

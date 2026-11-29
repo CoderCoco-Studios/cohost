@@ -35,7 +35,7 @@ function harness(o: { holder?: string; status?: StackStatus; restartAll?: StackO
   return { svc, log, rec, finish: (r: StackResult) => finish(r), clear: () => { refuse = undefined; } };
 }
 
-// @spec DASH-STACK-009
+// @spec DASH-HOST-STACK-009
 test("a stack action holds the lifecycle lock until it finishes, then releases it", async () => {
   const h = harness();
   await h.svc.probe();
@@ -46,7 +46,7 @@ test("a stack action holds the lifecycle lock until it finishes, then releases i
   assert.deepEqual(h.log, ["acquired launch", "released launch"]);
 });
 
-// @spec DASH-STACK-009
+// @spec DASH-HOST-STACK-009
 test("the lock is released when the action throws", async () => {
   const h = harness();
   await h.svc.probe();
@@ -56,7 +56,7 @@ test("the lock is released when the action throws", async () => {
   assert.equal(h.svc.snapshot().last?.ok, false);
 });
 
-// @spec DASH-STACK-006, DASH-STACK-009
+// @spec DASH-HOST-STACK-006, DASH-HOST-STACK-009
 test("when ending the action's record throws, the error is logged and the slot and the lock are still released", async () => {
   // A restart-all result whose `restarts` is not a list makes the record's end throw.
   const h = harness({ restartAll: async () => ({ ok: true, restarts: 5 as never }) });
@@ -69,7 +69,7 @@ test("when ending the action's record throws, the error is logged and the slot a
   assert.ok(h.rec.lines.some((l) => l.level === "error"), "the failure is logged");
 });
 
-// @spec DASH-STACK-009
+// @spec DASH-HOST-STACK-009
 test("a lock held by cohostctl refuses a stack request 409 naming the holder, and runs nothing", async () => {
   const h = harness({ holder: "launch" });
   await h.svc.probe();
@@ -79,7 +79,7 @@ test("a lock held by cohostctl refuses a stack request 409 naming the holder, an
   assert.equal(h.svc.request("launch", restarter).ok, true); // nothing was left claimed in this process
 });
 
-// @spec DASH-STACK-009
+// @spec DASH-HOST-STACK-009
 test("a lifecycle request takes the lock too: refused while cohostctl holds it, released with its slot", async () => {
   const h = harness({ holder: "stop-all" });
   assert.equal(h.svc.tryAcquire("service-restart"), undefined);
@@ -93,7 +93,7 @@ test("a lifecycle request takes the lock too: refused while cohostctl holds it, 
   assert.ok(h.svc.tryAcquire("service-stop"));
 });
 
-// @spec DASH-STACK-009
+// @spec DASH-HOST-STACK-009
 test("a request refused by the Docker or precondition checks takes no lock", async () => {
   const h = harness({ status: down });
   await h.svc.probe();

@@ -125,7 +125,7 @@ test("every text in or around the figure is at least 16 px", () => {
   assert.doesNotMatch(css, /font-size:\s*(small|smaller|x-small|xx-small)/);
 });
 
-// @spec DASH-FLOW-012
+// @spec DASH-BODY-FLOW-012
 test("clicking a feed row draws its packet again as one new packet, a replayed row too", async () => {
   reducedMotion(false);
   const user = userEvent.setup();
@@ -143,7 +143,7 @@ test("clicking a feed row draws its packet again as one new packet, a replayed r
   assert.equal(packets("77-0"), 1, "a replayed row draws when clicked");
 });
 
-// @spec DASH-FLOW-018, DASH-FLOW-009
+// @spec DASH-BODY-FLOW-018, DASH-BODY-FLOW-009
 test("under reduced motion pulses and routes are marked statically, nothing flashes, and a row click draws a highlight", async () => {
   reducedMotion(true);
   const user = userEvent.setup();
@@ -163,7 +163,7 @@ test("under reduced motion pulses and routes are marked statically, nothing flas
   assert.equal(figure().querySelector("[data-packet]"), null);
 });
 
-// @spec DASH-FLOW-013, DASH-FLOW-015
+// @spec DASH-BODY-FLOW-013, DASH-BODY-FLOW-015
 test("packets travel at the same rate whether or not other events keep arriving", async () => {
   reducedMotion(false);
   // A browser hands each frame the time the frame began, which is when it was asked for at the earliest.
@@ -201,7 +201,7 @@ test("a part shows keyboard focus on its own shapes, and a pointer press draws n
   assert.match(visible, /drop-shadow/, "and the glow");
 });
 
-// @spec DASH-BODY-011, DASH-FLOW-010
+// @spec DASH-BODY-011, DASH-BODY-FLOW-010
 test("every figure animation that transforms an element sets its own box and origin, so it moves in place", () => {
   const keyframes = new Map([...css.matchAll(/@keyframes\s+([\w-]+)\s*\{([\s\S]*?\}\s*)\}/g)].map((m) => [m[1]!, m[2]!]));
   const transforming = new Set([...keyframes].filter(([, body]) => /transform\s*:/.test(body)).map(([name]) => name));

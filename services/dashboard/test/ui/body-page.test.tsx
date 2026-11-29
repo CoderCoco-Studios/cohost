@@ -16,7 +16,7 @@ const LOBE_NAMES = ["Thinking", "Attention", "Mood", "Persona", "Short-term memo
 const tile = (name: string) => within(strip()).getByRole("button", { name: new RegExp(`^${name}\\b`) });
 const nameOf = (el: Element) => el.getAttribute("aria-label") ?? el.textContent ?? "";
 
-// @spec DASH-BODY-001, DASH-NAV-001
+// @spec DASH-BODY-001, DASH-SHELL-NAV-001
 test("the Body page is home: an empty hash opens its overview with the figure, the status strip and the feed, in that order", () => {
   boot("");
   const [f, s, l] = [figure(), strip(), feed()];
@@ -173,7 +173,7 @@ test("in a lab the figure, the lab and the feed are all on the page, in the orde
   assert.ok(before(h1, feed()), "lab before the feed");
 });
 
-// @spec DASH-FLOW-013, DASH-FLOW-014
+// @spec DASH-BODY-FLOW-013, DASH-BODY-FLOW-014
 test("under the figure, Slow-mo and Freeze are toggle buttons carrying aria-pressed", async () => {
   const user = userEvent.setup();
   boot();
@@ -188,7 +188,7 @@ test("under the figure, Slow-mo and Freeze are toggle buttons carrying aria-pres
   }
 });
 
-// @spec DASH-FLOW-015
+// @spec DASH-BODY-FLOW-015
 test("neither Freeze nor Slow-mo holds up the feed", async () => {
   const user = userEvent.setup();
   const { app } = boot();
@@ -225,7 +225,7 @@ test("the Spine lab's feed is unscoped and each row says in plain words what the
   assert.match(rows()[1]!.textContent!, /length, not a delay/);
 });
 
-// @spec DASH-FLOW-020, DASH-LAB-051
+// @spec DASH-BODY-FLOW-020, DASH-BODY-LAB-051
 test("a brain.say or voice.* row has a Follow button that opens the Spine lab's Follow one line on that line id; other rows have none", async () => {
   const user = userEvent.setup();
   const { app } = boot();
@@ -240,7 +240,7 @@ test("a brain.say or voice.* row has a Follow button that opens the Spine lab's 
   assert.equal((screen.getByRole("textbox", { name: /line id/i }) as HTMLInputElement).value, "line-42");
 });
 
-// @spec DASH-NAV-002
+// @spec DASH-SHELL-NAV-002
 test("the nav reads Body, Services, Viewers, Settings and Docs, and marks Body current on the overview and in every lab", () => {
   for (const hash of ["#body", "#body/eyes", "#body/brain", "#body/brain/persona"]) {
     const { unmount } = boot(hash);
@@ -251,7 +251,7 @@ test("the nav reads Body, Services, Viewers, Settings and Docs, and marks Body c
   }
 });
 
-// @spec DASH-NAV-003
+// @spec DASH-SHELL-NAV-003
 test("1 opens Body; / opens the Mouth lab and focuses its line field", async () => {
   const user = userEvent.setup();
   boot("#settings");
@@ -262,7 +262,7 @@ test("1 opens Body; / opens the Mouth lab and focuses its line field", async () 
   assert.equal(document.activeElement?.getAttribute("data-shortcut"), "say");
 });
 
-// @spec DASH-NAV-003, DASH-BODY-010
+// @spec DASH-SHELL-NAV-003, DASH-BODY-010
 test("Esc with no dialog open goes up one level on the Body page, as Back does", async () => {
   const user = userEvent.setup();
   boot("#body/brain/thinking");
@@ -275,7 +275,7 @@ test("Esc with no dialog open goes up one level on the Body page, as Back does",
   assert.equal(location.hash, "#body");
 });
 
-// @spec DASH-NAV-003
+// @spec DASH-SHELL-NAV-003
 test("Esc with a dialog open closes the dialog and leaves the lab open", async () => {
   const user = userEvent.setup();
   boot("#body/brain/mood");
@@ -287,7 +287,7 @@ test("Esc with a dialog open closes the dialog and leaves the lab open", async (
   assert.equal(location.hash, "#body/brain/mood");
 });
 
-// @spec DASH-FLOW-011, DASH-FLOW-012
+// @spec DASH-BODY-FLOW-011, DASH-BODY-FLOW-012
 test("a feed row is reachable from the keyboard: focus highlights its route, Enter draws its packet again", async () => {
   const user = userEvent.setup();
   const { app } = boot();
@@ -303,7 +303,7 @@ test("a feed row is reachable from the keyboard: focus highlights its route, Ent
   assert.equal(figure().querySelector("[data-route-highlight]"), null);
 });
 
-// @spec DASH-NAV-003
+// @spec DASH-SHELL-NAV-003
 test("the shortcut list names the Mouth lab for / and says Esc goes up a level", async () => {
   const user = userEvent.setup();
   boot();

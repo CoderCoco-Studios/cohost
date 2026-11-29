@@ -112,7 +112,7 @@ The optional engine servers (`tts-pocket`, `stt-nemotron`, `stt-kyutai`, each be
 |---|---|---|
 | `GET /config/schema` | no | `{ groups, sections: [{ path, title, group, about, page?, services, schema, secrets, keys }] }`: the ordered group names, every declared section with its plain name, group, one-sentence description and optional host screen, the services that read it, its JSON Schema generated from the zod schema, the names of its secret keys, and the presentation of each key (below) |
 | `GET /config/:section` | no | `{ section, etag, keys, unknown }` (below) |
-| `PUT /config/:section` | yes, like every mutation (dashboard DASH-CTRL-004), a change to a `sensitive` key included | Validate and write; `?dryRun=1` validates and writes nothing and is never gated |
+| `PUT /config/:section` | yes, like every mutation (dashboard DASH-SRV-CTRL-004), a change to a `sensitive` key included | Validate and write; `?dryRun=1` validates and writes nothing and is never gated |
 
 `:section` is a declared dotted path; anything else is `404`. Bodies are capped at 64 KiB like the other JSON routes.
 
@@ -129,7 +129,7 @@ Each section entry carries its `title`, `group` (one of `groups`), `about` and, 
 | `items` | For an array of objects, a map from each item property to `{ help, label?, unit? }` |
 | `widget` | A hint from a closed set: `{ type: "timezone" }`, `{ type: "voice" }`, `{ type: "sources" }`, `{ type: "textarea" }`, `{ type: "model", kind: chat \| small \| vision \| embed \| stt }`, `{ type: "options", options: [{ value, label }] }`, `{ type: "mcp-servers" }`, `{ type: "tool-list" }` |
 
-The Settings screen renders a key with the widget it names, or the generic control for its JSON Schema type when there is none ([dashboard](../dashboard/dashboard-design.md), Settings screen). The schema route serves no list of models or voices: the `model` and `voice` widgets take theirs from the dashboard's pick-list routes, `GET /options/models` and `GET /options/voices` (DASH-OPT-001 to DASH-OPT-004), and a free-text entry stays possible. An array of objects also carries `items`, the help of each item property. The table is data in `@cohost/config`, checked for completeness at build time (config CFG-PRES-007), so the answer never has a key without help.
+The Settings screen renders a key with the widget it names, or the generic control for its JSON Schema type when there is none ([dashboard](../dashboard/dashboard-design.md), Settings screen). The schema route serves no list of models or voices: the `model` and `voice` widgets take theirs from the dashboard's pick-list routes, `GET /options/models` and `GET /options/voices` (DASH-SET-OPT-001 to DASH-SET-OPT-004), and a free-text entry stays possible. An array of objects also carries `items`, the help of each item property. The table is data in `@cohost/config`, checked for completeness at build time (config CFG-PRES-007), so the answer never has a key without help.
 
 ### Reading a section
 

@@ -16,15 +16,15 @@ export interface LaunchDialogControl { open: boolean; show: () => void }
 
 const Ctx = createContext<LaunchDialogControl>({ open: false, show: () => {} });
 
-/** The launch progress dialog's state, for the stack card's "Last launch: details" link (DASH-UI-063). */
+/** The launch progress dialog's state, for the stack card's "Last launch: details" link (DASH-HOST-UI-063). */
 export function useLaunchDialog(): LaunchDialogControl { return useContext(Ctx); }
 
-/** A row whose build or restart has finished: it reads complete, with no step (DASH-UI-055). */
+/** A row whose build or restart has finished: it reads complete, with no step (DASH-HOST-UI-055). */
 const FINISHED: ReadonlySet<ProgressRow["state"]> = new Set(["pulled", "built", "cached", "done", "healthy"]);
 /** The states of a row that follows its container (control-plane CTRL-STACK-024): no build step or step count is shown. */
 const CONTAINER: ReadonlySet<ProgressRow["state"]> = new Set(["creating", "created", "starting", "started", "waiting", "healthy"]);
 
-/** What the build log disclosure shows beside a control when `GET /stack/log` is answered 401 (DASH-UI-076). */
+/** What the build log disclosure shows beside a control when `GET /stack/log` is answered 401 (DASH-HOST-UI-076). */
 export const LOG_LOCKED = "Unlock the dashboard to copy, download or read the log as text.";
 
 type LogControl = "Copy" | "Download .log" | "Text view";
@@ -38,13 +38,13 @@ function dispositionName(header: string | null | undefined): string | undefined 
 }
 
 /**
- * The record's build log in a collapsed disclosure (DASH-UI-057): the page's one terminal (DASH-UI-072), attached to a region of
+ * The record's build log in a collapsed disclosure (DASH-HOST-UI-057): the page's one terminal (DASH-HOST-UI-072), attached to a region of
  * its own that scrolls sideways, and above it `Copy`, `Download .log` and the `Text view` toggle, each reading `GET /stack/log`
- * through the `api` module with the token the page holds, else the session cookie (DASH-UI-073 to 075). A 401 never opens the
- * Access dialog over this one: the control says to unlock and the terminal stays (DASH-UI-076). The text view is fetched when it
- * is turned on and once when the record stops running (DASH-UI-077), and follows its last line while scrolled to the bottom.
+ * through the `api` module with the token the page holds, else the session cookie (DASH-HOST-UI-073 to 075). A 401 never opens the
+ * Access dialog over this one: the control says to unlock and the terminal stays (DASH-HOST-UI-076). The text view is fetched when it
+ * is turned on and once when the record stops running (DASH-HOST-UI-077), and follows its last line while scrolled to the bottom.
  */
-// @spec DASH-UI-057, DASH-UI-073, DASH-UI-074, DASH-UI-075, DASH-UI-076, DASH-UI-077
+// @spec DASH-HOST-UI-057, DASH-HOST-UI-073, DASH-HOST-UI-074, DASH-HOST-UI-075, DASH-HOST-UI-076, DASH-HOST-UI-077
 function BuildLogPane({ p }: { p: StackProgress }) {
   const rt = useRuntime();
   const label = p.kind === "restart" ? "Output" : "Build log";
@@ -60,7 +60,7 @@ function BuildLogPane({ p }: { p: StackProgress }) {
 
   const fetchLog = useCallback(async (keepHeaders = false): Promise<LogFetch> => {
     const token = rt.access.getToken("control");
-    // The held token if any, else the session cookie; never the Access dialog, which would cover this one (DASH-UI-076).
+    // The held token if any, else the session cookie; never the Access dialog, which would cover this one (DASH-HOST-UI-076).
     const r = await rt.api.get<string>("/stack/log", { ...(token !== undefined ? { token } : {}), keepHeaders });
     if (r.ok) return { ok: true, text: typeof r.data === "string" ? r.data : "", headers: r.headers };
     return { ok: false, message: r.status === 401 ? LOG_LOCKED : `Failed: ${r.detail}` };
@@ -103,7 +103,7 @@ function BuildLogPane({ p }: { p: StackProgress }) {
     if (n !== latest.current) return;
     if (r.ok) { setText(r.text); setOutcome((o) => ({ ...o, "Text view": "" })); return; }
     setOutcome((o) => ({ ...o, "Text view": r.message }));
-    if (r.message === LOG_LOCKED) setTextOn(false); // the terminal stays shown (DASH-UI-076)
+    if (r.message === LOG_LOCKED) setTextOn(false); // the terminal stays shown (DASH-HOST-UI-076)
   }, [fetchLog, rt, unschedule]);
 
   const toggleText = (): void => {
@@ -115,7 +115,7 @@ function BuildLogPane({ p }: { p: StackProgress }) {
 
   // While the record runs, a growth of logLines with no fetch scheduled schedules one for 2 s after the previous fetch started
   // (at once when that has passed), covering later growth: a throttle with a trailing fetch. Once more when the record stops
-  // running, which replaces a scheduled fetch (DASH-UI-077).
+  // running, which replaces a scheduled fetch (DASH-HOST-UI-077).
   const wasRunning = useRef(p.running);
   const lastLines = useRef(p.logLines);
   useEffect(() => {
@@ -157,7 +157,7 @@ function BuildLogPane({ p }: { p: StackProgress }) {
   );
 }
 
-/** A byte count in base-1000 units: `B` whole, then `kB`, `MB`, `GB` with one decimal (DASH-UI-055). */
+/** A byte count in base-1000 units: `B` whole, then `kB`, `MB`, `GB` with one decimal (DASH-HOST-UI-055). */
 export function byteSize(n: number): string {
   const units = ["kB", "MB", "GB", "TB"];
   if (n < 1000) return `${Math.max(0, Math.round(n))} B`;
@@ -173,7 +173,7 @@ function RowView({ r, ended }: { r: ProgressRow; ended: boolean }) {
   const steps = !finished && !CONTAINER.has(r.state);
   const step = steps && r.step !== undefined && r.of !== undefined ? `step ${r.step} of ${r.of}` : "";
   const count = finished ? "complete" : steps && r.total ? `${r.done ?? 0}/${r.total} steps${r.cached ? `, ${r.cached} cached` : ""}` : "";
-  // A pull's bytes (DASH-UI-055): a bar with both sizes as text, so the bar never carries the amount alone.
+  // A pull's bytes (DASH-HOST-UI-055): a bar with both sizes as text, so the bar never carries the amount alone.
   const amount = r.state === "pulling" && r.size ? `${byteSize(r.downloaded ?? 0)} of ${byteSize(r.size)}` : "";
   return (
     <tr className={r.state === "failed" ? "launch-row svc-attn" : "launch-row"}>
@@ -198,7 +198,7 @@ function RowView({ r, ended }: { r: ProgressRow; ended: boolean }) {
   );
 }
 
-/** The record's body: the outcome, the rows in their fixed-height region, the failure and the log (DASH-UI-055 to 057, DASH-UI-064). */
+/** The record's body: the outcome, the rows in their fixed-height region, the failure and the log (DASH-HOST-UI-055 to 057, DASH-HOST-UI-064). */
 function Progress({ p, alert }: { p: StackProgress; alert: boolean }) {
   return (
     <>
@@ -228,7 +228,7 @@ function Progress({ p, alert }: { p: StackProgress; alert: boolean }) {
  * nothing, but the stack card's link reopens it on the kept record. The failure is an alert only when this page saw the action
  * running and then fail and has not closed it since.
  */
-// @spec DASH-UI-055, DASH-UI-056, DASH-UI-057, DASH-UI-060, DASH-UI-061, DASH-UI-062, DASH-UI-063, DASH-UI-064, DASH-UI-069, DASH-UI-070
+// @spec DASH-HOST-UI-055, DASH-HOST-UI-056, DASH-HOST-UI-057, DASH-HOST-UI-060, DASH-HOST-UI-061, DASH-HOST-UI-062, DASH-HOST-UI-063, DASH-HOST-UI-064, DASH-HOST-UI-069, DASH-HOST-UI-070
 export function LaunchDialogHost({ mute, children }: { /** The shell's mute state, shared with the header and the `m` shortcut. */ mute: Mute; children?: ReactNode }) {
   const p = useFeed((f) => f.progress);
   const actionStart = useFeed((f) => f.stack?.action?.startedAt);
@@ -236,7 +236,7 @@ export function LaunchDialogHost({ mute, children }: { /** The shell's mute stat
   const sawRunning = useRef<number | null>(null);
   const [closed, setClosed] = useState<number | null>(null);
   const [reopened, setReopened] = useState<number | null>(null);
-  // Running only while the server still reports the action the record belongs to (DASH-UI-060). This gates opening and
+  // Running only while the server still reports the action the record belongs to (DASH-HOST-UI-060). This gates opening and
   // dismissal only: the title and outcome follow the record, since at an action's end the `stack` message without the action
   // arrives before the final record, whose `ok` is not known until then.
   const running = p !== null && p.running && actionStart === p.startedAt;
@@ -265,7 +265,7 @@ export function LaunchDialogHost({ mute, children }: { /** The shell's mute stat
   );
 }
 
-/** The tool confirmation bars between the header and the screen, except while the launch progress dialog holds them (DASH-UI-069). */
+/** The tool confirmation bars between the header and the screen, except while the launch progress dialog holds them (DASH-HOST-UI-069). */
 export function ShellConfirmBars() {
   return useLaunchDialog().open ? null : <ConfirmBars />;
 }

@@ -4,11 +4,11 @@ import { Button } from "../components/Button";
 import { useApi } from "../state/hooks";
 
 /**
- * The banner above every screen while a recovery key was created and not yet confirmed as saved (DASH-RCV-029, settings-store
+ * The banner above every screen while a recovery key was created and not yet confirmed as saved (DASH-HOST-RCV-029, settings-store
  * STORE-KEY-010): it names `mise run config:key -- --show`, and "I have saved it" clears the flag through the gate. The key
  * itself never reaches the page.
  */
-// @spec DASH-RCV-029
+// @spec DASH-HOST-RCV-029
 export function RecoveryKeyBanner() {
   const api = useApi();
   const [show, setShow] = useState(false);

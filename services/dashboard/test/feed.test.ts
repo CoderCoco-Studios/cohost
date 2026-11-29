@@ -64,7 +64,7 @@ function setup(clock = { t: 1_000_000 }, extra: { onViewersReply?: (ev: BusEvent
     emit: (ev: BusEvent) => tailHandler(ev), beat: (d: ReturnType<typeof hb>) => healthHandler({ data: d } as never) };
 }
 
-// @spec DASH-FEED-001
+// @spec DASH-SRV-FEED-001
 test("a new client gets the services snapshot on connect", async () => {
   const t = setup();
   const ws = new Sock();
@@ -73,7 +73,7 @@ test("a new client gets the services snapshot on connect", async () => {
   assert.equal(ws.services()[0]!.services!.length, 12);
 });
 
-// @spec DASH-FEED-003
+// @spec DASH-SRV-FEED-003
 test("seeds the tracker from recent heartbeats and tails the health stream after the last one", async () => {
   const t = setup();
   t.recentHeartbeats.push({ id: "5-0", ts: t.clock.t - 1000, data: hb() });
@@ -83,7 +83,7 @@ test("seeds the tracker from recent heartbeats and tails the health stream after
   t.feed.stop();
 });
 
-// @spec DASH-FEED-004
+// @spec DASH-SRV-FEED-004
 test("pushes services when a state changes, not for identical heartbeats", async () => {
   const t = setup();
   const ws = new Sock(); t.socks.add(ws);
@@ -96,7 +96,7 @@ test("pushes services when a state changes, not for identical heartbeats", async
   t.feed.stop();
 });
 
-// @spec DASH-FEED-005
+// @spec DASH-SRV-FEED-005
 test("the 1 s tick pushes staleness transitions", async () => {
   const t = setup();
   const ws = new Sock(); t.socks.add(ws);
@@ -109,7 +109,7 @@ test("the 1 s tick pushes staleness transitions", async () => {
   t.feed.stop();
 });
 
-// @spec DASH-FEED-001, DASH-FEED-002
+// @spec DASH-SRV-FEED-001, DASH-SRV-FEED-002
 test("heartbeats never reach the event feed or the connect replay; other events do", async () => {
   const t = setup();
   const ws = new Sock(); t.socks.add(ws);
@@ -127,7 +127,7 @@ test("heartbeats never reach the event feed or the connect replay; other events 
   t.feed.stop();
 });
 
-// @spec DASH-FEED-007, DASH-FEED-001, DASH-FEED-002
+// @spec DASH-SRV-FEED-007, DASH-SRV-FEED-001, DASH-SRV-FEED-002
 test("viewer-notes events never reach /ws: not in the connect replay, not live, not while a replay is held", async () => {
   const t = setup();
   const ws = new Sock(); t.socks.add(ws);
@@ -158,7 +158,7 @@ test("viewer-notes events never reach /ws: not in the connect replay, not live, 
 const ev = (id: string, type: "brain.status" | "voice.utterance" = "brain.status"): BusEvent =>
   ({ ...event("brain.status", { state: "idle" }), id, type }) as BusEvent;
 
-// @spec DASH-FEED-001
+// @spec DASH-SRV-FEED-001
 test("replayed events carry a replay marker; live events do not", async () => {
   const t = setup();
   const ws = new Sock(); t.socks.add(ws);
@@ -173,7 +173,7 @@ test("replayed events carry a replay marker; live events do not", async () => {
   t.feed.stop();
 });
 
-// @spec DASH-FEED-001
+// @spec DASH-SRV-FEED-001
 test("a live event that lands while the replay is read reaches the client once, after the replay", async () => {
   const t = setup();
   const old = new Sock(); t.socks.add(old);
@@ -195,7 +195,7 @@ test("a live event that lands while the replay is read reaches the client once, 
   t.feed.stop();
 });
 
-// @spec DASH-HTTP-012
+// @spec DASH-SRV-HTTP-012
 test("startFeed never exits: a seed that cannot complete is the feed's own retry, and only an unexpected rejection is logged", async () => {
   const lines: [string, string][] = [];
   const log = { error: (_o: unknown, m: string) => lines.push(["error", m]), fatal: (_o: unknown, m: string) => lines.push(["fatal", m]) };
@@ -205,7 +205,7 @@ test("startFeed never exits: a seed that cannot complete is the feed's own retry
   assert.deepEqual(lines.map((l) => l[0]), ["error"]);
 });
 
-// @spec DASH-HTTP-012, DASH-FEED-009
+// @spec DASH-SRV-HTTP-012, DASH-SRV-FEED-009
 test("a failed health seed logs a warning, marks the bus unreachable, retries with the bus backoff (250 ms doubling, capped at 30 s) and then starts the tails", async () => {
   const delays: number[] = [];
   const changes: string[] = [];
@@ -220,7 +220,7 @@ test("a failed health seed logs a warning, marks the bus unreachable, retries wi
   t.feed.stop();
 });
 
-// @spec DASH-HTTP-012
+// @spec DASH-SRV-HTTP-012
 test("stopping the feed ends the seed retry loop", async () => {
   let calls = 0;
   const t = setup(undefined, { sleep: async () => { if (++calls === 3) t.feed.stop(); } });
@@ -230,7 +230,7 @@ test("stopping the feed ends the seed retry loop", async () => {
   assert.equal(t.hasTailHook(), false);
 });
 
-// @spec DASH-FEED-009
+// @spec DASH-SRV-FEED-009
 test("the bus is connected until a failed read, unreachable after it, and connected again after the next read that completes (an empty one counts)", async () => {
   const changes: string[] = [];
   const t = setup(undefined, { onBusChange: (s) => changes.push(s) });
@@ -247,7 +247,7 @@ test("the bus is connected until a failed read, unreachable after it, and connec
   t.feed.stop();
 });
 
-// @spec DASH-HTTP-012
+// @spec DASH-SRV-HTTP-012
 test("a failed connect replay is logged and the socket stays open without the replay; it still has both snapshots and every later push", async () => {
   const t = setup();
   const lines: [string, string][] = [];
@@ -271,7 +271,7 @@ test("a failed connect replay is logged and the socket stays open without the re
   t.feed.stop();
 });
 
-// @spec DASH-FEED-001, DASH-FEED-008
+// @spec DASH-SRV-FEED-001, DASH-SRV-FEED-008
 test("a new client gets services, then the stack message (the GET /stack body), then the replay", async () => {
   const t = setup();
   t.recentEvents.push(ev("1-0"));
@@ -281,7 +281,7 @@ test("a new client gets services, then the stack message (the GET /stack body), 
   assert.deepEqual(ws.sent[1], { type: "stack", ...t.stack.snapshot() });
 });
 
-// @spec DASH-FEED-008
+// @spec DASH-SRV-FEED-008
 test("stack changes are pushed to every OPEN client, and a closed socket is skipped; stop() unsubscribes", async () => {
   const t = setup();
   const a = new Sock(), b = new Sock(); b.readyState = 3;
@@ -294,7 +294,7 @@ test("stack changes are pushed to every OPEN client, and a closed socket is skip
   assert.equal(t.stack.listening(), 0);
 });
 
-// @spec DASH-HEALTH-001
+// @spec DASH-SRV-HEALTH-001
 test("dashboard heartbeat: no deps, live, ready then one stopping", async () => {
   const hbs = await runHeartbeat(dashboardHealth);
   assert.deepEqual(hbs.map((h) => h.state), ["starting", "ready", "stopping"]);
@@ -303,7 +303,7 @@ test("dashboard heartbeat: no deps, live, ready then one stopping", async () => 
   assert.deepEqual(hbs[1]!.deps, {});
 });
 
-// @spec DASH-FEED-007, DASH-FEED-001, DASH-FEED-002
+// @spec DASH-SRV-FEED-007, DASH-SRV-FEED-001, DASH-SRV-FEED-002
 test("viewer-notes events never reach a /ws client, neither live nor in the connect replay, and viewers replies go to the Viewers client instead", async () => {
   const replies: string[] = [];
   const t = setup(undefined, { onViewersReply: (e) => replies.push(e.id) });

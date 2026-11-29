@@ -8,7 +8,7 @@ import { BodyTooLarge, readText } from "./body.js";
 import type { StackSnapshot } from "./stack.js";
 
 export interface SecretsDeps {
-  /** The one lock (DASH-CTRL-011). */
+  /** The one lock (DASH-SRV-CTRL-011). */
   gate: Gate;
   /**
    * The settings store: the credentials it holds (paths only), the stored `tools` section (a token is set only for a server it
@@ -18,7 +18,7 @@ export interface SecretsDeps {
   manifest: readonly ServiceDef[];
   /** The latest stack status, for the `restart` list. */
   stack: () => Pick<StackSnapshot, "docker" | "services">;
-  /** Called after each successful write: the stack snapshot's derivation is read again (DASH-STACK-018). */
+  /** Called after each successful write: the stack snapshot's derivation is read again (DASH-HOST-STACK-018). */
   onWritten?: () => void;
   log: Pick<Logger, "warn" | "error">;
 }
@@ -37,7 +37,7 @@ const json = (res: http.ServerResponse, status: number, value: unknown, headers:
  * A value that is `null`, or a string non-empty after trimming with no control character inside (C0 and DEL, so no line
  * break, NUL or tab); otherwise why not. The page refuses the same characters before it sends.
  */
-// @spec DASH-SECRET-006
+// @spec DASH-SET-SECRET-006
 function checkValue(v: unknown): { ok: true; value: string | null } | { ok: false; why: string } {
   if (v === null) return { ok: true, value: null };
   if (typeof v !== "string") return { ok: false, why: "value must be a string, or null to clear the secret" };
@@ -55,7 +55,7 @@ function savedServerNames(d: SecretsDeps): ReadonlySet<string> {
 
 const SERVER_TOKEN = /^tools\.servers\.(.+)\.token$/;
 
-/** The tail of the write queue: each secret write waits for the one before it (DASH-SECRET-009). */
+/** The tail of the write queue: each secret write waits for the one before it (DASH-SET-SECRET-009). */
 let queue: Promise<void> = Promise.resolve();
 
 /** True for a set (non-null) of `tools.servers.<name>.token` whose name the saved config does not hold. */
@@ -73,12 +73,12 @@ const scrub = (text: string, values: readonly (string | null)[]): string =>
 
 /**
  * `PUT /secrets/:path` sets or clears one secret and `PUT /secrets` several in one store write (settings-store STORE-SET-001,
- * which encrypts each value). Always behind the one gate (DASH-CTRL-011), checked before the path, so a wrong token and an
+ * which encrypts each value). Always behind the one gate (DASH-SRV-CTRL-011), checked before the path, so a wrong token and an
  * unknown path answer 401 and the right token 404; write-only, and never touches a setting or a unit. Writes are applied
- * one after the other in arrival order (DASH-SECRET-009).
+ * one after the other in arrival order (DASH-SET-SECRET-009).
  */
-// @spec DASH-SECRET-001, DASH-SECRET-002, DASH-SECRET-003, DASH-SECRET-005, DASH-SECRET-006, DASH-SECRET-007, DASH-SECRET-008, DASH-SECRET-009, DASH-SECRET-010, DASH-SECRET-011, DASH-SECRET-012
-// @spec DASH-SECRET-013, DASH-SECRET-014, DASH-SECRET-015
+// @spec DASH-SET-SECRET-001, DASH-SET-SECRET-002, DASH-SET-SECRET-003, DASH-SET-SECRET-005, DASH-SET-SECRET-006, DASH-SET-SECRET-007, DASH-SET-SECRET-008, DASH-SET-SECRET-009, DASH-SET-SECRET-010, DASH-SET-SECRET-011, DASH-SET-SECRET-012
+// @spec DASH-SET-SECRET-013, DASH-SET-SECRET-014, DASH-SET-SECRET-015
 export async function handleSecrets(d: SecretsDeps, req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<boolean> {
   const multi = url.pathname === "/secrets";
   if (req.method !== "PUT" || !(multi || url.pathname.startsWith("/secrets/"))) return false;
@@ -122,7 +122,7 @@ export async function handleSecrets(d: SecretsDeps, req: http.IncomingMessage, r
   }
   const submitted = changes.map(([, v]) => v);
 
-  // One write at a time, in arrival order: the pair check reads the credentials the write before it left (DASH-SECRET-009).
+  // One write at a time, in arrival order: the pair check reads the credentials the write before it left (DASH-SET-SECRET-009).
   const turn = queue.then(async () => {
     if (changes.some(([p]) => (BEDROCK_PAIR as readonly string[]).includes(p))) {
       const set = new Set(d.store.secretPaths());
@@ -170,7 +170,7 @@ function parseObject(raw: string): Record<string, unknown> | undefined {
 }
 
 /** The units whose manifest `secrets` list declares any of `paths` and that the latest stack status shows running, in manifest order. */
-// @spec DASH-SECRET-001, DASH-SECRET-013
+// @spec DASH-SET-SECRET-001, DASH-SET-SECRET-013
 function restartFor(d: SecretsDeps, paths: readonly string[]): string[] {
   const stack = d.stack();
   if (!stack.docker.ok) return [];

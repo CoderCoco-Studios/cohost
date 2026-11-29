@@ -84,13 +84,13 @@ function modelsOf(body: unknown, who: string): string[] {
  * `GET /options/voices` and `GET /options/models`: the settings pick lists, read from the voice server and Ollama at the
  * addresses the service-URL helpers give. Ungated like `GET /config/*`; the request contributes nothing to the upstream call.
  */
-// @spec DASH-OPT-001, DASH-OPT-002, DASH-OPT-003, DASH-OPT-004, DASH-OPT-005
+// @spec DASH-SET-OPT-001, DASH-SET-OPT-002, DASH-SET-OPT-003, DASH-SET-OPT-004, DASH-SET-OPT-005
 export async function handleOptions(d: OptionsDeps, req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<boolean> {
   if (req.method !== "GET") return false;
   const timeout = d.timeoutMs ?? OPTIONS_TIMEOUT_MS;
   try {
     if (url.pathname === "/options/voices") {
-      // @spec DASH-OPT-001, DASH-OPT-005
+      // @spec DASH-SET-OPT-001, DASH-SET-OPT-005
       let engine: string;
       try {
         engine = d.config().voice.engine;

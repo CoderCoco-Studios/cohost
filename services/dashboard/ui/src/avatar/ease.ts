@@ -1,4 +1,4 @@
-// Hold and ease (DASH-AVP-030): what the page draws once frames stop. Pure: the clock is passed in.
+// Hold and ease (DASH-AV-AVP-030): what the page draws once frames stop. Pure: the clock is passed in.
 import { REST_FRAME, type Frame } from "./frame";
 
 /** How long the last valid frame is held after it arrives. */
@@ -14,7 +14,7 @@ export interface HeldFrame { frame: Frame; at: number }
  * ease; then a straight line to the rest values over the ease, the expression fading with its intensity and gone at the
  * end; the rest values after it. A clock that steps back holds the frame.
  */
-// @spec DASH-AVP-030
+// @spec DASH-AV-AVP-030
 export function poseAt(held: HeldFrame | null, now: number): Frame {
   if (held === null) return { ...REST_FRAME };
   const elapsed = Math.max(0, now - held.at);

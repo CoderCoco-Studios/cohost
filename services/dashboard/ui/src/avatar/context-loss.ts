@@ -1,4 +1,4 @@
-// The WebGL context-loss reload backoff (DASH-AVP-034). Pure apart from the storage it is given.
+// The WebGL context-loss reload backoff (DASH-AV-AVP-034). Pure apart from the storage it is given.
 
 /** The key the page keeps the last reload in, in `sessionStorage`. */
 export const CONTEXT_LOSS_KEY = "cohost.avatar.contextLoss";
@@ -11,7 +11,7 @@ const WINDOW_MS = 60_000;
  * long as that wait, up to 60 s; otherwise 10 s. The reload is recorded at its time, the loss plus the wait. Storage that
  * throws or holds anything but a valid record gives 10 s, and nothing throws.
  */
-// @spec DASH-AVP-034
+// @spec DASH-AV-AVP-034
 export function contextLossWait(storage: Pick<Storage, "getItem" | "setItem">, now: number): number {
   let wait = FIRST_WAIT_MS;
   try {

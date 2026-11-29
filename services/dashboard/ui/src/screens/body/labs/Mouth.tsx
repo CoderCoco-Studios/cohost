@@ -30,7 +30,7 @@ function useSavedVoice(): { voice: string; speed: number } {
 }
 
 /** Pick a voice: the voice and Speed for the lines this lab sends, disabled while the per-line overrides need a backend; Pitch is deferred. */
-// @spec DASH-LAB-003, DASH-LAB-015
+// @spec DASH-BODY-LAB-003, DASH-BODY-LAB-015
 function PickVoice() {
   const saved = useSavedVoice();
   const id = useId();
@@ -52,7 +52,7 @@ function PickVoice() {
   );
 }
 
-/** The Discord gain's range in dB (DASH-ROUTE-002). */
+/** The Discord gain's range in dB (DASH-SRV-ROUTE-002). */
 const GAIN_MIN = -40, GAIN_MAX = 12;
 /** How long after the last move of the gain it is sent, when it is not released first (ms). */
 const GAIN_DEBOUNCE_MS = 250;
@@ -61,9 +61,9 @@ const GAIN_DEBOUNCE_MS = 250;
  * An output's gain: the drag stays local and is sent on release or blur, or 250 ms after the last move; one request at a
  * time, the last value set while one is in flight sent after it; a value that is not a number in range, or that equals the
  * value in flight or the one mouth reports, is not sent; a failed send drops the local value; and the local value gives way
- * to the heartbeat's once the heartbeat reports it (DASH-LAB-020).
+ * to the heartbeat's once the heartbeat reports it (DASH-BODY-LAB-020).
  */
-// @spec DASH-LAB-020
+// @spec DASH-BODY-LAB-020
 function GainControl({ id, reported, send }: { id: string; reported: number; send: (gain: number) => Promise<{ ok: boolean }> }) {
   const [draft, setDraft] = useState<number | null>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -116,8 +116,8 @@ function GainControl({ id, reported, send }: { id: string; reported: number; sen
   );
 }
 
-/** Outputs: each running mouth output with its live switch and, for Discord, its gain (DASH-LAB-020). */
-// @spec DASH-LAB-020
+/** Outputs: each running mouth output with its live switch and, for Discord, its gain (DASH-BODY-LAB-020). */
+// @spec DASH-BODY-LAB-020
 function Outputs() {
   const api = useApi();
   const action = useAction();
@@ -155,7 +155,7 @@ function usePaused(): boolean {
   return (services ?? []).some((s) => pausable.includes(s.service) && typeof s.heartbeat?.detail === "string" && /\bpaused\b/.test(s.heartbeat.detail));
 }
 
-// @spec DASH-LAB-010, DASH-LAB-003
+// @spec DASH-BODY-LAB-010, DASH-BODY-LAB-003
 export function MouthLab() {
   const paused = usePaused();
   return (

@@ -10,7 +10,7 @@ const URL_ = "http://127.0.0.1:3000/unlock?n=SECRETNONCE";
 const host = (platform: NodeJS.Platform, release: string, onPath: readonly string[] = []): OpenerHost =>
   ({ platform, osRelease: () => release, onPath: (cmd) => onPath.includes(cmd) });
 
-// @spec DASH-UNL-014
+// @spec DASH-SHELL-UNL-014
 test("the opener: wslview under WSL when it is on PATH, else cmd.exe /c start; xdg-open on other Linux; open on macOS", () => {
   assert.deepEqual(openerFor(host("linux", "6.18.33.1-microsoft-standard-WSL2", ["wslview"])), { cmd: "wslview", args: [] });
   assert.deepEqual(openerFor(host("linux", "6.18.33.1-microsoft-standard-WSL2")), { cmd: "cmd.exe", args: ["/c", "start", ""] });
@@ -19,7 +19,7 @@ test("the opener: wslview under WSL when it is on PATH, else cmd.exe /c start; x
   assert.deepEqual(openerFor(host("darwin", "24.1.0")), { cmd: "open", args: [] });
 });
 
-// @spec DASH-UNL-014
+// @spec DASH-SHELL-UNL-014
 test("--open is asked for by the argument alone", () => {
   const open = (args: string[]) => { const r = parseDashboardArgs(args); assert.ok(r.ok); return r.flags.open; };
   assert.equal(open(["--open"]), true);
@@ -27,7 +27,7 @@ test("--open is asked for by the argument alone", () => {
   assert.equal(parseDashboardArgs(["--opened"]).ok, false);
 });
 
-// @spec DASH-UNL-014
+// @spec DASH-SHELL-UNL-014
 test("the URL is passed to the opener once, as its last argument", async () => {
   const calls: [string, readonly string[]][] = [];
   const spawn: Spawn = async (cmd, args) => { calls.push([cmd, args]); return { code: 0 }; };
@@ -37,7 +37,7 @@ test("the URL is passed to the opener once, as its last argument", async () => {
   assert.deepEqual(warnings, []);
 });
 
-// @spec DASH-UNL-015
+// @spec DASH-SHELL-UNL-015
 test("an opener that cannot be started or exits non-zero is one warning naming the opener and not the URL", async () => {
   for (const outcome of [{ error: new Error("spawn xdg-open ENOENT") }, { code: 3 }, { code: null, signal: "SIGKILL" }] as const) {
     const warnings: string[] = [];
@@ -48,7 +48,7 @@ test("an opener that cannot be started or exits non-zero is one warning naming t
   }
 });
 
-// @spec DASH-UNL-015
+// @spec DASH-SHELL-UNL-015
 test("a platform with no opener is one warning, and nothing is spawned", async () => {
   const warnings: string[] = [];
   let spawned = 0;
@@ -66,7 +66,7 @@ function fakeSpawn() {
   return { calls, child, spawn };
 }
 
-// @spec DASH-UNL-014, DASH-UNL-015
+// @spec DASH-SHELL-UNL-014, DASH-SHELL-UNL-015
 test("the opener runs detached from the dashboard's terminal and unref'd, so Ctrl+C on the dashboard does not reach it; its exit is still reported", async () => {
   const f = fakeSpawn();
   const done = spawnOpener("xdg-open", [URL_], f.spawn);

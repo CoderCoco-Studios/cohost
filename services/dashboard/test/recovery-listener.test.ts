@@ -22,7 +22,7 @@ const request = (port: number, o: { method?: string; path: string; headers?: Rec
     req.end(o.body);
   });
 
-// @spec DASH-RCV-001, DASH-RCV-002, DASH-RCV-003
+// @spec DASH-HOST-RCV-001, DASH-HOST-RCV-002, DASH-HOST-RCV-003
 test("the recovery listener applies the Host and Origin rules: a foreign Host is a 403, a foreign Origin on a write is a 403 and writes nothing", { timeout: 20_000 }, async () => {
   const port = await reservePort();
   let llm: Record<string, unknown> = {};
@@ -49,7 +49,7 @@ test("the recovery listener applies the Host and Origin rules: a foreign Host is
   }
 });
 
-// @spec DASH-RCV-002
+// @spec DASH-HOST-RCV-002
 test("a recovery port that is taken is logged at fatal and exits 1", { timeout: 20_000 }, async () => {
   const busy = net.createServer();
   await new Promise<void>((r) => busy.listen(0, "127.0.0.1", r));
@@ -66,7 +66,7 @@ test("a recovery port that is taken is logged at fatal and exits 1", { timeout: 
   } finally { busy.close(); }
 });
 
-// @spec DASH-RCV-002
+// @spec DASH-HOST-RCV-002
 test("a taken default port, used because the stored dashboard section could not be read, is named as such in the fatal line", { timeout: 20_000 }, async (t) => {
   const busy = net.createServer();
   // Port 3000 is the default. When something else holds it, that holder may let go at any moment and the recovery listener

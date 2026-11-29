@@ -11,7 +11,7 @@ import { useViewers } from "./useViewers";
  * through the `/viewers` routes, which need the control token or this browser's session cookie (never over `/ws`)
  * (DASH-VIEWERS-010 to -023).
  */
-// @spec DASH-VIEWERS-010, DASH-VIEWERS-011, DASH-VIEWERS-016, DASH-VIEWERS-023, DASH-NAV-001
+// @spec DASH-VIEWERS-010, DASH-VIEWERS-011, DASH-VIEWERS-016, DASH-VIEWERS-023, DASH-SHELL-NAV-001
 export function Screen({ route }: ScreenProps) {
   const v = useViewers(route.q);
   const [focusKey, setFocusKey] = useState<string | null>(null);

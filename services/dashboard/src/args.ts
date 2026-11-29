@@ -1,16 +1,16 @@
 /**
- * The dashboard's start options (DASH-CTRL-012) and `mise run dashboard:unlock`'s (DASH-UNL-007), from their command-line
+ * The dashboard's start options (DASH-SRV-CTRL-012) and `mise run dashboard:unlock`'s (DASH-SHELL-UNL-007), from their command-line
  * arguments alone: no environment variable chooses an address or switches advanced control on.
  */
 import { isIPv4, isIPv6 } from "node:net";
 
 /** What `mise run dashboard` passes on: the full-surface address, advanced control and the browser opener. */
 export interface DashboardFlags {
-  /** `--host <address>`: the full-surface address (DASH-CTRL-003); absent means `127.0.0.1`. */
+  /** `--host <address>`: the full-surface address (DASH-SRV-CTRL-003); absent means `127.0.0.1`. */
   host?: string;
-  /** `--advanced`: Redis and Postgres can be restarted and stopped from the dashboard (DASH-CTRL-008). */
+  /** `--advanced`: Redis and Postgres can be restarted and stopped from the dashboard (DASH-SRV-CTRL-008). */
   advanced: boolean;
-  /** `--open`: the start unlock link goes to the browser opener (DASH-UNL-014). */
+  /** `--open`: the start unlock link goes to the browser opener (DASH-SHELL-UNL-014). */
   open: boolean;
 }
 
@@ -59,8 +59,8 @@ function parse(args: readonly string[], known: readonly string[], usage: string)
   return { ok: true, flags: { ...(host !== undefined ? { host } : {}), switches: seen } };
 }
 
-/** The dashboard's own arguments (`process.argv.slice(2)`): `--host <address>`, `--advanced`, `--open` (DASH-CTRL-012). */
-// @spec DASH-CTRL-012
+/** The dashboard's own arguments (`process.argv.slice(2)`): `--host <address>`, `--advanced`, `--open` (DASH-SRV-CTRL-012). */
+// @spec DASH-SRV-CTRL-012
 export function parseDashboardArgs(args: readonly string[]): Parsed<DashboardFlags> {
   const r = parse(args, ["--host", "--advanced", "--open"], DASHBOARD_USAGE);
   if (!r.ok) return r;
@@ -68,8 +68,8 @@ export function parseDashboardArgs(args: readonly string[]): Parsed<DashboardFla
   return { ok: true, flags: { ...(host !== undefined ? { host } : {}), advanced: switches.has("--advanced"), open: switches.has("--open") } };
 }
 
-/** `mise run dashboard:unlock`'s arguments: `--host <address>` only (DASH-UNL-007). */
-// @spec DASH-UNL-007
+/** `mise run dashboard:unlock`'s arguments: `--host <address>` only (DASH-SHELL-UNL-007). */
+// @spec DASH-SHELL-UNL-007
 export function parseUnlockArgs(args: readonly string[]): Parsed<{ host?: string }> {
   const r = parse(args, ["--host"], UNLOCK_USAGE);
   if (!r.ok) return r;

@@ -24,7 +24,7 @@ export function useAccess(): { state: AccessState; access: ReturnType<typeof use
 
 /**
  * The page clock for "last seen" ages and elapsed times: advances every `intervalMs` while the live feed is open and
- * stops while it is closed, so ages stop counting when live updates stop (DASH-UI-001). Re-renders its caller each tick.
+ * stops while it is closed, so ages stop counting when live updates stop (DASH-SHELL-UI-001). Re-renders its caller each tick.
  */
 export function useFeedClock(intervalMs = 1000): number {
   const { feed, now } = useRuntime();
@@ -39,7 +39,7 @@ export function useFeedClock(intervalMs = 1000): number {
   return t;
 }
 
-/** The outcome of a state-changing request, shown beside the control that sent it (DASH-UI-015). */
+/** The outcome of a state-changing request, shown beside the control that sent it (DASH-SHELL-UI-015). */
 export type ActionState =
   | { kind: "idle" }
   | { kind: "pending" }
@@ -58,7 +58,7 @@ export interface Action {
 }
 
 /** One action's feedback state. Pair it with `<ActionStatus state={action.state} onDismiss={action.dismiss} />`. */
-// @spec DASH-UI-015
+// @spec DASH-SHELL-UI-015
 export function useAction(): Action {
   const [state, setState] = useState<ActionState>({ kind: "idle" });
   const alive = useRef(true);
@@ -76,10 +76,10 @@ export function useAction(): Action {
 }
 
 /**
- * The co-host's mute state and its toggle (DASH-UI-005). `muted` follows the latest `mute` / `unmute` control event, live
+ * The co-host's mute state and its toggle (DASH-SHELL-UI-005). `muted` follows the latest `mute` / `unmute` control event, live
  * or replayed; `pending` runs from the press until that event arrives or the request fails; `label` is the button text.
  */
-// @spec DASH-UI-005
+// @spec DASH-SHELL-UI-005
 export function useMute() {
   const api = useApi();
   const muted = useFeed((f) => f.muted);

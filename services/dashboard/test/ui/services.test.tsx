@@ -15,14 +15,14 @@ const names = (): string[] => within(table()).getAllByRole("rowheader").map((h) 
 // the row's own button comes first in the DOM; a dialog it opened sits after it in the same cell and may repeat the name
 const btn = (row: HTMLElement, name: string): HTMLElement | null => within(row).queryAllByRole("button", { name })[0] ?? null;
 
-// @spec DASH-UI-031
+// @spec DASH-SHELL-UI-031
 test("before the first services message the screen shows a loading state, and no list", async () => {
   await mountServices();
   assert.ok(screen.queryByRole("table") === null, "no table yet");
   assert.equal(screen.getByText("Loading services…").closest("[aria-busy]")?.getAttribute("aria-busy"), "true");
 });
 
-// @spec DASH-UI-007
+// @spec DASH-SHELL-UI-007
 test("with no services the screen says No services reported yet and still shows the stack card", async () => {
   await mountServices({ services: [], stack: stackMsg() });
   assert.ok(screen.getByText("No services reported yet") !== null);
@@ -30,7 +30,7 @@ test("with no services the screen says No services reported yet and still shows 
   assert.ok(screen.queryByRole("table") === null, "an empty list renders no table");
 });
 
-// @spec DASH-UI-007, DASH-A11Y-003
+// @spec DASH-SHELL-UI-007, DASH-SHELL-A11Y-003
 test("the list is a real table with column headers, one row per service keyed by a row header, and one h1", async () => {
   await mountServices({ services: [svc("chat"), svc("voice")] });
   assert.equal(screen.getAllByRole("heading", { level: 1 }).length, 1);
@@ -39,7 +39,7 @@ test("the list is a real table with column headers, one row per service keyed by
   assert.deepEqual(names(), ["chat", "voice"]);
 });
 
-// @spec DASH-UI-007, DASH-THEME-004
+// @spec DASH-SHELL-UI-007, DASH-SHELL-THEME-004
 test("each state shows as a status: its word and its shape class, so colour is never the only cue", async () => {
   await mountServices({ services: [
     svc("chat", { state: "up" }), svc("voice", { state: "degraded" }), svc("cortex", { state: "stale" }),
@@ -57,7 +57,7 @@ test("each state shows as a status: its word and its shape class, so colour is n
   }
 });
 
-// @spec DASH-UI-007
+// @spec DASH-SHELL-UI-007
 test("the why cell leads with a crash-loop, then what the service needs, then the state, and always shows mode, dependencies and detail after it", async () => {
   await mountServices({ services: [
     svc("eyes", { state: "crash-looping", restarts: 4, needs: [{ service: "voice", state: "crash-looping" }], heartbeat: beat({ detail: "tts backend unreachable", deps: { redis: "ok" } }) }),
@@ -74,7 +74,7 @@ test("the why cell leads with a crash-loop, then what the service needs, then th
   assert.equal(within(rowOf("cortex")).getAllByRole("cell")[1]!.children.length, 1, "an ok service has only the muted line");
 });
 
-// @spec DASH-UI-007
+// @spec DASH-SHELL-UI-007
 test("a non-ok state with nothing more specific still gets a plain sentence; a never-seen service and the dashboard's own row are said", async () => {
   await mountServices({ services: [
     svc("voice", { state: "stale", lastSeenAgeMs: 40000 }),
@@ -115,20 +115,20 @@ test("a unit shows as paused exactly while its heartbeat detail is paused; anoth
   assert.ok(within(rowOf("salience")).queryByText(/paused/i) === null);
 });
 
-// @spec DASH-UI-007
+// @spec DASH-SHELL-UI-007
 test("services that are down, crash-looping or stale sort before the rest, keeping the snapshot order within each group, with a count", async () => {
   await mountServices({ services: [svc("chat"), svc("voice", { state: "down" }), svc("cortex"), svc("eyes", { state: "stale" }), svc("ears", { state: "crash-looping" }), svc("memory", { state: "degraded" })] });
   assert.deepEqual(names(), ["voice", "eyes", "ears", "chat", "cortex", "memory"]);
   assert.ok(screen.getByText("3 need attention") !== null);
 });
 
-// @spec DASH-UI-007
+// @spec DASH-SHELL-UI-007
 test("no count shows while nothing needs attention", async () => {
   await mountServices({ services: [svc("chat")] });
   assert.ok(screen.queryByText(/need attention|needs attention/) === null);
 });
 
-// @spec DASH-UI-025
+// @spec DASH-SHELL-UI-025
 test("a How to read these states link opens the docs in a new tab, above the list", async () => {
   await mountServices({ services: [svc("chat")] });
   const a = screen.getByRole("link", { name: "How to read these states" });
@@ -138,7 +138,7 @@ test("a How to read these states link opens the docs in a new tab, above the lis
   assert.ok((a.compareDocumentPosition(table()) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, "the link comes before the table");
 });
 
-// @spec DASH-UI-007
+// @spec DASH-SHELL-UI-007
 test("last seen is the snapshot's age plus the time since it arrived, shown as never when none, and the rows are patched in place on the one-second tick", async () => {
   const { app } = await mountServices({ services: [svc("chat", { lastSeenAgeMs: 3000 }), svc("ears", { state: "unknown", heartbeat: undefined, lastSeenAgeMs: undefined })] });
   const chat = rowOf("chat"), head = within(chat).getByRole("rowheader");
@@ -150,7 +150,7 @@ test("last seen is the snapshot's age plus the time since it arrived, shown as n
   assert.ok(within(rowOf("chat")).getByRole("rowheader") === head, "its cells are the same elements");
 });
 
-// @spec DASH-UI-001, DASH-UI-007
+// @spec DASH-SHELL-UI-001, DASH-SHELL-UI-007
 test("while the socket is closed ages stop counting and the regions are busy and stale", async () => {
   const { app } = await mountServices({ services: [svc("chat", { lastSeenAgeMs: 3000 })], stack: stackMsg() });
   act(() => app.socket().serverClose());
@@ -163,7 +163,7 @@ test("while the socket is closed ages stop counting and the regions are busy and
   assert.ok(within(rowOf("chat")).queryByText("3s ago") !== null, "the age did not advance");
 });
 
-// @spec DASH-UI-030
+// @spec DASH-SHELL-UI-030
 test("a service id or detail holding markup renders as text, never as elements", async () => {
   await mountServices({ services: [svc("x<b>bold</b>", { heartbeat: beat({ detail: "<img src=x onerror=alert(1)>" }) })] });
   assert.ok(table().querySelector("b") === null && table().querySelector("img") === null, "no element was created");
@@ -171,7 +171,7 @@ test("a service id or detail holding markup renders as text, never as elements",
   assert.ok(screen.getByText(/<img src=x onerror=alert\(1\)>/) !== null);
 });
 
-// @spec DASH-UI-008, DASH-UI-017, MOD-PAUSE-001
+// @spec DASH-SHELL-UI-008, DASH-HOST-UI-017, MOD-PAUSE-001
 test("service control is always offered: the lifecycle, pause and stack buttons show and no control-off note names CONTROL_ENABLED", async () => {
   await mountServices({ services: [svc("salience"), svc("chat")], stack: stackMsg() });
   assert.equal(screen.queryByRole("status", { name: /control is off/i }), null);
@@ -179,7 +179,7 @@ test("service control is always offered: the lifecycle, pause and stack buttons 
   for (const n of ["Restart salience", "Stop salience", "Pause salience", "Restart chat", "Stop chat", "Restart all", "Rebuild", "Stop stack"]) assert.ok(screen.getByRole("button", { name: n }), n);
 });
 
-// @spec DASH-UI-008, DASH-UI-021
+// @spec DASH-SHELL-UI-008, DASH-SHELL-UI-021
 test("Start, Restart, Stop and Test show on manifest unit rows only, named for their service; none on the dashboard row or an unlisted service", async () => {
   await mountServices({ control: { runtime: "compose", advanced: false, unlocked: false }, services: [svc("chat"), svc("redis"), svc("dashboard"), svc("mystery"), svc("ears", { state: "down" }), svc("eyes", { state: "unknown", heartbeat: undefined, lastSeenAgeMs: undefined }), svc("voice", { state: "crash-looping", restarts: 4 })] });
   for (const unit of ["chat", "redis", "voice"]) {
@@ -218,7 +218,7 @@ test("while a unit's heartbeat says paused its row shows Resume and no Pause, an
   assert.ok(btn(rowOf("salience"), "Resume salience") === null, "no Resume once running");
 });
 
-// @spec MOD-PAUSE-002, DASH-UI-015
+// @spec MOD-PAUSE-002, DASH-SHELL-UI-015
 test("Pause and Resume post /control with the command and the unit as target, and report only after the answer", async () => {
   const { app } = await mountServices({ control: { runtime: "compose", advanced: false, unlocked: false }, services: [svc("salience")] });
   app.fetch.on("POST /control", { status: 204 });
@@ -231,7 +231,7 @@ test("Pause and Resume post /control with the command and the unit as target, an
   assert.deepEqual(app.fetch.callsTo("POST /control").map((c) => JSON.parse(c.body!)), [{ cmd: "pause", target: "salience" }, { cmd: "resume", target: "salience" }]);
 });
 
-// @spec MOD-PAUSE-002, DASH-UI-015
+// @spec MOD-PAUSE-002, DASH-SHELL-UI-015
 test("a failed pause shows the status and detail in an alert that stays until dismissed", async () => {
   const { app } = await mountServices({ control: { runtime: "compose", advanced: false, unlocked: false }, services: [svc("salience")] });
   app.fetch.on("POST /control", { status: 500, json: { detail: "publish failed" } });
@@ -243,7 +243,7 @@ test("a failed pause shows the status and detail in an alert that stays until di
   assert.ok(within(rowOf("salience")).queryByRole("alert") === null);
 });
 
-// @spec DASH-UI-008
+// @spec DASH-SHELL-UI-008
 test("Restart opens a dialog titled for the service with a backlog choice and an isolated switch, and posts the chosen options on confirm", async () => {
   const { app } = await mountServices({ control: { runtime: "compose", advanced: false, unlocked: false }, services: [svc("voice")] });
   app.fetch.on("POST /services/voice/restart", { json: { ok: true, detail: "restarted" } });
@@ -263,7 +263,7 @@ test("Restart opens a dialog titled for the service with a backlog choice and an
   assert.ok((await within(rowOf("voice")).findByText(/Restarted voice/)) !== null);
 });
 
-// @spec DASH-UI-008
+// @spec DASH-SHELL-UI-008
 test("Start opens its own dialog, and with the defaults it sends an empty body", async () => {
   const { app } = await mountServices({ control: { runtime: "compose", advanced: false, unlocked: false }, services: [svc("voice", { state: "down" })] });
   app.fetch.on("POST /services/voice/start", { json: { ok: true } });
@@ -276,7 +276,7 @@ test("Start opens its own dialog, and with the defaults it sends an empty body",
   assert.deepEqual(body === undefined ? {} : JSON.parse(body), {});
 });
 
-// @spec DASH-UI-008
+// @spec DASH-SHELL-UI-008
 test("Stop opens a plain yes or no dialog and sends nothing when cancelled", async () => {
   const { app } = await mountServices({ control: { runtime: "compose", advanced: false, unlocked: false }, services: [svc("voice")] });
   app.fetch.on("POST /services/voice/stop", { json: { ok: true } });
@@ -291,7 +291,7 @@ test("Stop opens a plain yes or no dialog and sends nothing when cancelled", asy
   await waitFor(() => assert.equal(app.fetch.callsTo("POST /services/voice/stop").length, 1));
 });
 
-// @spec DASH-UI-008, DASH-UI-015
+// @spec DASH-SHELL-UI-008, DASH-SHELL-UI-015
 test("while a lifecycle request is in flight the row shows its progress and disables its buttons; others stay usable", async () => {
   const { app } = await mountServices({ control: { runtime: "compose", advanced: false, unlocked: false }, services: [svc("voice"), svc("chat")] });
   let release!: () => void;
@@ -306,7 +306,7 @@ test("while a lifecycle request is in flight the row shows its progress and disa
   await waitFor(() => assert.equal((btn(rowOf("voice"), "Restart voice") as HTMLButtonElement).disabled, false));
 });
 
-// @spec DASH-UI-008
+// @spec DASH-SHELL-UI-008
 test("the confirm button is disabled with the reason while a stack action runs or Docker is unavailable, and the open dialog follows the stack", async () => {
   const { app } = await mountServices({ control: { runtime: "compose", advanced: false, unlocked: false }, services: [svc("voice")], stack: stackMsg() });
   const user = userEvent.setup();
@@ -323,7 +323,7 @@ test("the confirm button is disabled with the reason while a stack action runs o
   assert.equal(confirm().disabled, false);
 });
 
-// @spec DASH-UI-008, DASH-UI-015
+// @spec DASH-SHELL-UI-008, DASH-SHELL-UI-015
 test("a refused request shows its status and detail inside the dialog, which stays open; after Cancel the row keeps the alert", async () => {
   const { app } = await mountServices({ control: { runtime: "compose", advanced: false, unlocked: false }, services: [svc("voice")] });
   app.fetch.on("POST /services/voice/restart", { status: 409, json: { ok: false, detail: "busy: launch held by dashboard (pid 1)" } });
@@ -338,7 +338,7 @@ test("a refused request shows its status and detail inside the dialog, which sta
   assert.match(within(rowOf("voice")).getByRole("alert").textContent ?? "", /409 busy/);
 });
 
-// @spec DASH-UI-008
+// @spec DASH-SHELL-UI-008
 test("a 200 whose body says ok false is a failure, not a success", async () => {
   const { app } = await mountServices({ control: { runtime: "compose", advanced: false, unlocked: false }, services: [svc("voice")] });
   app.fetch.on("POST /services/voice/restart", { json: { ok: false, detail: "controller refused" } });
@@ -348,7 +348,7 @@ test("a 200 whose body says ok false is a failure, not a success", async () => {
   assert.match((await within(screen.getByRole("dialog")).findByRole("alert")).textContent ?? "", /controller refused/);
 });
 
-// @spec DASH-UI-035
+// @spec DASH-HOST-UI-035
 test("a unit whose container runs with isolation overrides is marked as running isolated", async () => {
   await mountServices({
     services: [svc("voice"), svc("chat")],
@@ -359,7 +359,7 @@ test("a unit whose container runs with isolation overrides is marked as running 
   assert.ok(within(rowOf("chat")).queryByText("Runs isolated") === null);
 });
 
-// @spec DASH-UI-031
+// @spec DASH-SHELL-UI-031
 test("when the manifest cannot be read the list is replaced by an error with Retry, and Retry loads it", async () => {
   const app = makeApp();
   await mountServices({ app, control: { runtime: "compose", advanced: false, unlocked: false }, manifest: "fail", services: [svc("chat")] });
@@ -372,7 +372,7 @@ test("when the manifest cannot be read the list is replaced by an error with Ret
   assert.ok(btn(rowOf("chat"), "Restart chat") !== null);
 });
 
-// @spec DASH-UI-031
+// @spec DASH-SHELL-UI-031
 test("when the control read fails the screen shows the same error and Retry", async () => {
   await mountServices({ control: "fail", services: [svc("chat")] });
   const alert = await screen.findByRole("alert");
@@ -381,7 +381,7 @@ test("when the control read fails the screen shows the same error and Retry", as
   assert.ok(screen.getByRole("region", { name: "Stack" }) !== null, "the stack card stays");
 });
 
-// @spec DASH-UI-021
+// @spec DASH-SHELL-UI-021
 test("the Services screen's source names no manifest unit as a literal (the dashboard's own row and the bus payload samples aside): the list of units comes from GET /services/manifest", () => {
   const dir = new URL("../../ui/src/screens/services/", import.meta.url);
   const source = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && f !== "samples.ts").map((f) => readFileSync(new URL(f, dir), "utf8")).join("\n");

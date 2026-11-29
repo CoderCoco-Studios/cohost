@@ -1,4 +1,4 @@
-// The relay's avatar frame as the renderer page reads it (DASH-AVP-032). Pure: no DOM, no WebGL, no 3D library, and no
+// The relay's avatar frame as the renderer page reads it (DASH-AV-AVP-032). Pure: no DOM, no WebGL, no 3D library, and no
 // import of zod or the config package, so the page carries neither (the emotion list is written out here).
 
 /** The nine canonical emotions of the bus (CFG-SCH-007); the page tests frames against this list, not against config. */
@@ -20,7 +20,7 @@ export interface Frame {
   expression: string;
 }
 
-/** The rest values the page draws before any frame and eases to (DASH-AVP-030). */
+/** The rest values the page draws before any frame and eases to (DASH-AV-AVP-030). */
 export const REST_FRAME: Frame = { mouthOpen: 0, mouthSmile: 0.15, headX: 0, headY: 0, headZ: 0, eyeX: 0, eyeY: 0, blink: 0, emotion: "neutral", intensity: 0, expression: "" };
 
 const RANGES: Record<"mouthOpen" | "mouthSmile" | "intensity" | "blink" | "headX" | "headY" | "headZ" | "eyeX" | "eyeY", [number, number]> = {
@@ -30,10 +30,10 @@ const RANGES: Record<"mouthOpen" | "mouthSmile" | "intensity" | "blink" | "headX
 
 /**
  * The frame a message carries, or null when it is not one: a missing field, a non-finite or out-of-range number, an
- * emotion outside EMOTIONS or an expression that is not a string of at most 64 characters (DASH-AVP-032). Only the
+ * emotion outside EMOTIONS or an expression that is not a string of at most 64 characters (DASH-AV-AVP-032). Only the
  * known fields are copied, so an unknown field is ignored and never reaches the pose.
  */
-// @spec DASH-AVP-032
+// @spec DASH-AV-AVP-032
 export function parseFrame(v: unknown): Frame | null {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
   const o = v as Record<string, unknown>;

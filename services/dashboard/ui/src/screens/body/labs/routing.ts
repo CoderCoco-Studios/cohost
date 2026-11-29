@@ -1,4 +1,4 @@
-// Mouth's outputs as its heartbeat states them (DASH-ROUTE-003, mouth MOUTH-LIVE-006).
+// Mouth's outputs as its heartbeat states them (DASH-SRV-ROUTE-003, mouth MOUTH-LIVE-006).
 
 /** The output kinds mouth knows (MOUTH-LIVE-003). */
 export const OUTPUT_KINDS = ["discord", "dryrun", "file", "http"] as const;

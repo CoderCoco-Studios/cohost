@@ -2,7 +2,7 @@
 import { LabSection, LabSettings, Wiring } from "./common";
 import { InjectForm } from "./InjectForm";
 
-// @spec DASH-LAB-090, DASH-LAB-091
+// @spec DASH-BODY-LAB-090, DASH-BODY-LAB-091
 export function AttentionLab() {
   return (
     <>

@@ -18,7 +18,7 @@ const box_ = (_: "line") => box();
 const sayBtn = () => screen.getByRole("button", { name: "Say on stream" });
 const region = () => screen.getByRole("region", { name: "Give it a line" });
 
-// @spec DASH-UI-005, DASH-UI-023
+// @spec DASH-SHELL-UI-005, DASH-BODY-UI-023
 test("Say sends the trimmed text to POST /control and clears the field only after a 2xx, saying Sent beside it", async () => {
   const user = userEvent.setup();
   let release!: () => void;
@@ -34,7 +34,7 @@ test("Say sends the trimmed text to POST /control and clears the field only afte
   assert.equal(within(region()).getByRole("status").textContent, "Sent");
 });
 
-// @spec DASH-UI-005
+// @spec DASH-SHELL-UI-005
 test("Enter in the field sends, and a blank line sends nothing", async () => {
   const user = userEvent.setup();
   const app = boot();
@@ -44,7 +44,7 @@ test("Enter in the field sends, and a blank line sends nothing", async () => {
   assert.deepEqual(controls(app), [{ cmd: "say", text: "go" }]);
 });
 
-// @spec DASH-UI-023
+// @spec DASH-BODY-UI-023
 test("Send to specific outputs lists every output kind with its state, and the checked ones become the route", async () => {
   const user = userEvent.setup();
   const app = boot();
@@ -70,7 +70,7 @@ test("Send to specific outputs lists every output kind with its state, and the c
   assert.deepEqual(controls(app), [{ cmd: "say", text: "everywhere" }, { cmd: "say", text: "to the archive", route: ["file", "http"] }]);
 });
 
-// @spec DASH-UI-015
+// @spec DASH-SHELL-UI-015
 test("a refused say shows the status and the server's detail in an alert, keeps the text, and stays until dismissed", async () => {
   const user = userEvent.setup();
   const app = boot({ reply: { status: 503, text: "bus unavailable" } });
@@ -85,7 +85,7 @@ test("a refused say shows the status and the server's detail in an alert, keeps 
   assert.equal(controls(app).length, 1);
 });
 
-// @spec DASH-UI-015
+// @spec DASH-SHELL-UI-015
 test("a network failure is an alert with the error", async () => {
   const user = userEvent.setup();
   const app = boot();
@@ -95,7 +95,7 @@ test("a network failure is an alert with the error", async () => {
   assert.match((await screen.findByRole("alert")).textContent!, /network error/);
 });
 
-// @spec DASH-UI-023, DASH-A11Y-003
+// @spec DASH-BODY-UI-023, DASH-SHELL-A11Y-003
 test("the outputs are a labelled group of checkboxes reachable from the keyboard", async () => {
   const user = userEvent.setup();
   boot();
@@ -107,7 +107,7 @@ test("the outputs are a labelled group of checkboxes reachable from the keyboard
   assert.equal((within(group).getAllByRole("checkbox")[0] as HTMLInputElement).checked, true, "Space checks it");
 });
 
-// @spec DASH-NAV-003
+// @spec DASH-SHELL-NAV-003
 test("the Say field is the target of the / shortcut", async () => {
   location.hash = "";
   const app = makeApp();
@@ -119,7 +119,7 @@ test("the Say field is the target of the / shortcut", async () => {
   assert.ok(document.activeElement === box(), "/ focuses the Say field");
 });
 
-// @spec DASH-LAB-019
+// @spec DASH-BODY-LAB-019
 test("while muted the card says an operator line is still spoken, and it clears on unmute", () => {
   const app = boot();
   assert.ok(!/muted/i.test(region().textContent!));
@@ -129,7 +129,7 @@ test("while muted the card says an operator line is still spoken, and it clears 
   assert.ok(!/muted/i.test(region().textContent!));
 });
 
-// @spec DASH-LAB-022
+// @spec DASH-BODY-LAB-022
 test("the card's Audio in this tab switch shows and sets the tab's audio, and says when the line will not be heard here", async () => {
   const user = userEvent.setup();
   const app = boot();
@@ -145,7 +145,7 @@ test("the card's Audio in this tab switch shows and sets the tab's audio, and sa
   assert.doesNotMatch(region().textContent!, /in the header/);
 });
 
-// @spec DASH-LAB-022, DASH-UI-079
+// @spec DASH-BODY-LAB-022, DASH-SAY-UI-079
 test("the card's switch and the header's Audio button are one state", async () => {
   const user = userEvent.setup();
   location.hash = "#body/mouth";
@@ -159,7 +159,7 @@ test("the card's switch and the header's Audio button are one state", async () =
   assert.equal((within(region()).getByRole("switch", { name: /Audio in this tab/ }) as HTMLInputElement).checked, false, "the card follows the header");
 });
 
-// @spec DASH-UI-080
+// @spec DASH-BODY-UI-080
 test("after the browser blocked playback the card says so and that turning audio on tries again", () => {
   const app = boot();
   act(() => { app.rt.audio.state.set((s) => ({ ...s, enabled: false, blocked: true })); });
@@ -168,7 +168,7 @@ test("after the browser blocked playback the card says so and that turning audio
   assert.doesNotMatch(region().textContent!, /blocked/i);
 });
 
-// @spec DASH-UI-018
+// @spec DASH-HOST-UI-018
 test("with the bus unreachable the card says say cannot be sent", () => {
   const app = boot();
   act(() => { app.socket().message({ type: "stack", state: "up", docker: { ok: true }, bus: "unreachable", action: null, last: null, services: [] }); });
@@ -180,14 +180,14 @@ test("with the bus unreachable the card says say cannot be sent", () => {
 const wipe = () => screen.getByRole("button", { name: "Wipe context" });
 const wipeRegion = () => screen.getByRole("region", { name: "Wipe context" });
 
-// @spec DASH-UI-028
+// @spec DASH-BODY-UI-028
 test("the Wipe context card has a danger button and the sentence about what is forgotten and kept", () => {
   boot({ part: "short-term-memory" });
   assert.ok(wipe().className.split(" ").includes("btn-danger"));
   assert.match(wipeRegion().textContent!, /The co-host forgets the current conversation\. Viewer notes are kept\./);
 });
 
-// @spec DASH-UI-028
+// @spec DASH-BODY-UI-028
 test("Wipe context opens a confirmation dialog saying what is lost, and sends forget_context only when confirmed", async () => {
   const user = userEvent.setup();
   const app = boot({ part: "short-term-memory" });
@@ -207,7 +207,7 @@ test("Wipe context opens a confirmation dialog saying what is lost, and sends fo
   assert.equal(within(wipeRegion()).getByRole("status").textContent, "Context wiped");
 });
 
-// @spec DASH-UI-028, DASH-UI-015
+// @spec DASH-BODY-UI-028, DASH-SHELL-UI-015
 test("a refused wipe keeps the dialog open with the status and detail inside it, and reports no success", async () => {
   const user = userEvent.setup();
   const app = boot({ reply: { status: 500, json: { detail: "boom" } }, part: "short-term-memory" });
@@ -219,7 +219,7 @@ test("a refused wipe keeps the dialog open with the status and detail inside it,
   assert.equal(controls(app).length, 1);
 });
 
-// @spec DASH-UI-028
+// @spec DASH-BODY-UI-028
 test("Esc closes the wipe dialog as a cancel without sending", async () => {
   const user = userEvent.setup();
   const app = boot({ part: "short-term-memory" });

@@ -154,14 +154,14 @@ function useZoom(svg: React.RefObject<SVGSVGElement | null>, target: string): vo
  * The figure. `open` is the open lab's part (the overview when undefined): the drawing zooms to its box and marks it.
  * `statuses` gives each part's status for its description and its status dot.
  */
-// @spec DASH-BODY-011, DASH-BODY-012, DASH-BODY-013, DASH-BODY-014, DASH-BODY-015, DASH-BODY-016, DASH-BODY-017, DASH-BODY-043, DASH-BODY-044, DASH-FLOW-010, DASH-THEME-010, DASH-THEME-011
+// @spec DASH-BODY-011, DASH-BODY-012, DASH-BODY-013, DASH-BODY-014, DASH-BODY-015, DASH-BODY-016, DASH-BODY-017, DASH-BODY-043, DASH-BODY-044, DASH-BODY-FLOW-010, DASH-SHELL-THEME-010, DASH-SHELL-THEME-011
 export function Figure({ model, open, onOpen, statuses }: { model: BodyModel; open?: PartId; onOpen: (id: PartId) => void; statuses: Partial<Record<PartId, StatusInfo>> }) {
   const svg = useRef<SVGSVGElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const [booting, setBooting] = useState(() => !reducedMotion());
   const glitch = useStore(model.state, (s) => s.glitch);
   const speaking = useStore(model.state, (s) => s.speaking);
-  // Under reduced motion the latest pulse's part, and the target of the route highlighted, are marked without a pulse (DASH-FLOW-018).
+  // Under reduced motion the latest pulse's part, and the target of the route highlighted, are marked without a pulse (DASH-BODY-FLOW-018).
   const pulsed = useStore(model.state, (s) => s.marked);
   const target = useStore(model.state, (s) => s.highlight?.target);
   const isMarked = (id: PartId) => id === pulsed || id === target;

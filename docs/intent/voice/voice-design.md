@@ -241,7 +241,7 @@ sequenceDiagram
 - **A line claimed by a sink that then stops taking its clauses.** A real sink that claimed a line's first clause covers the line, so voice times no later clause virtually. If that sink drops the rest silently (an output switched off live, a connector that went away) and reports nothing, nothing plays and cortex is released by its no-progress bound; a mouth output reports the loss with a `final` done and so releases cortex at once.
 - **Claim ordering.** Synthesis runs on the internal queue, not on the loop that reads claims, so a claim for clause A is applied while B synthesizes and the line's 1.5 s window sees it. A claim can still arrive after the window because the sink itself is slow; the late-claim rule then applies (VOICE-SINK-008).
 - **Shutdown clears the timers.** Shutdown drops the queue, clears the claim-window and virtual-done timers, closes the server and stops the bus, so nothing is published after the bus has stopped (VOICE-HLTH-005).
-- **A silent dashboard sink is still "a sink".** The dashboard page queues nothing while audio is disabled and plays a clause only while audio is enabled (DASH-UI-012, DASH-UI-014); it publishes `voice.playing` only on actual playback, so a disabled page falls through to the virtual sink correctly, and enabling audio later plays no backlog.
+- **A silent dashboard sink is still "a sink".** The dashboard page queues nothing while audio is disabled and plays a clause only while audio is enabled (DASH-SAY-UI-012, DASH-SAY-UI-014); it publishes `voice.playing` only on actual playback, so a disabled page falls through to the virtual sink correctly, and enabling audio later plays no backlog.
 
 ## Fallback Clips
 

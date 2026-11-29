@@ -54,7 +54,7 @@ const post = (r: Rig, op: string, body: unknown, headers: Record<string, string>
   fetch(`${r.url}/recovery/${op}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 const db = (r: Rig): string => dbState(r.st.opts.dataDir!);
 
-// @spec DASH-RCV-004, DASH-RCV-012
+// @spec DASH-HOST-RCV-004, DASH-HOST-RCV-012
 test("GET /recovery with invalid settings lists every failing key with its section, the actions it allows and the backups, and writes nothing", async () => {
   const r = await rig("invalid-settings", { before: (s) => s.backup() });
   try {
@@ -81,7 +81,7 @@ test("GET /recovery with invalid settings lists every failing key with its secti
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-004, DASH-RCV-028
+// @spec DASH-HOST-RCV-004, DASH-HOST-RCV-028
 test("a readable store that holds no verifier is not gated: every recovery write is 409 naming the host commands, and nothing is written", async () => {
   const r = await rig("invalid-settings", { token: false });
   try {
@@ -96,7 +96,7 @@ test("a readable store that holds no verifier is not gated: every recovery write
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-004, DASH-RCV-028
+// @spec DASH-HOST-RCV-004, DASH-HOST-RCV-028
 test("each other cause is one problem with no path and no action: a damaged store with no etag and gated false, a newer store naming the update, a missing key", async () => {
   const damaged = await rig("damaged-store");
   try {
@@ -127,7 +127,7 @@ test("each other cause is one problem with no path and no action: a damaged stor
   } finally { await key.close(); }
 });
 
-// @spec DASH-RCV-005, DASH-RCV-009, DASH-RCV-012, DASH-RCV-015
+// @spec DASH-HOST-RCV-005, DASH-HOST-RCV-009, DASH-HOST-RCV-012, DASH-HOST-RCV-015
 test("set writes the one key, reads typed text as YAML when the key accepts it, and answers the fresh problem list", async () => {
   const r = await rig("invalid-settings");
   try {
@@ -159,7 +159,7 @@ test("set writes the one key, reads typed text as YAML when the key accepts it, 
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-006, DASH-RCV-009, DASH-RCV-011, DASH-RCV-015
+// @spec DASH-HOST-RCV-006, DASH-HOST-RCV-009, DASH-HOST-RCV-011, DASH-HOST-RCV-015
 test("reset removes the key so its default applies, a path that is no current problem is 400, and the last fix answers valid and leaves", async () => {
   const r = await rig("invalid-settings");
   try {
@@ -188,7 +188,7 @@ test("reset removes the key so its default applies, a path that is no current pr
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-007, DASH-RCV-009, DASH-RCV-015
+// @spec DASH-HOST-RCV-007, DASH-HOST-RCV-009, DASH-HOST-RCV-015
 test("reset-all removes every failing key in one store write and answers valid", async () => {
   const r = await rig("invalid-settings");
   try {
@@ -202,7 +202,7 @@ test("reset-all removes every failing key in one store write and answers valid",
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-003
+// @spec DASH-HOST-RCV-003
 test("every recovery write passes the gate: 401 {ok: false, detail} without the token, writing nothing; with it the write is made", async () => {
   const r = await rig("invalid-settings");
   try {
@@ -220,7 +220,7 @@ test("every recovery write passes the gate: 401 {ok: false, detail} without the 
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-003, DASH-RCV-004
+// @spec DASH-HOST-RCV-003, DASH-HOST-RCV-004
 test("an entry of a sensitive list is marked sensitive like the list, and setting it is gated like any set", async () => {
   const r = await rig("invalid-settings", {
     before: (s) => { rawSection(s.dataDir, "dashboard", { ...storedSection(s, "dashboard"), allowed_hosts: [5] }); },
@@ -239,7 +239,7 @@ test("an entry of a sensitive list is marked sensitive like the list, and settin
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-004, DASH-RCV-005
+// @spec DASH-HOST-RCV-004, DASH-HOST-RCV-005
 test("paths that name an object's own properties are refused, never a 500", async () => {
   const r = await rig("invalid-settings");
   try {
@@ -255,7 +255,7 @@ test("paths that name an object's own properties are refused, never a 500", asyn
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-004, DASH-RCV-012
+// @spec DASH-HOST-RCV-004, DASH-HOST-RCV-012
 test("a write that does not apply to the cause is 409 naming the cause, and a body that is not a JSON object is 400, writing nothing", async () => {
   const r = await rig("missing-key");
   try {
@@ -270,7 +270,7 @@ test("a write that does not apply to the cause is 409 naming the cause, and a bo
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-024, DASH-RCV-009
+// @spec DASH-HOST-RCV-024, DASH-HOST-RCV-009
 test("restore replaces the store with a listed backup and answers valid; a name not listed is 404 and a backup that fails the checks 400", async () => {
   const r = await rig("invalid-settings", { before: (s) => s.backup() });
   try {
@@ -292,7 +292,7 @@ test("restore replaces the store with a listed backup and answers valid; a name 
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-025, DASH-RCV-009
+// @spec DASH-HOST-RCV-025, DASH-HOST-RCV-009
 test("import replaces the stored settings with an export's and answers valid; text that does not parse is 400 with issues, writing nothing", async () => {
   const src = await testStore({ token: false, edits: { cohost: { timezone: "Asia/Tokyo" } } });
   const text = exportStore(src.store);
@@ -315,7 +315,7 @@ test("import replaces the stored settings with an export's and answers valid; te
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-026, DASH-RCV-009
+// @spec DASH-HOST-RCV-026, DASH-HOST-RCV-009
 test("key restores the key file from the recovery key from a loopback peer; a key of another store is 400 naming the mismatch; nothing logs the key", async () => {
   let recoveryKey = "";
   const r = await rig("missing-key", { before: (s) => { recoveryKey = s.recoveryKey(); } });
@@ -338,7 +338,7 @@ test("key restores the key file from the recovery key from a loopback peer; a ke
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-026
+// @spec DASH-HOST-RCV-026
 test("key from a peer that is not loopback is 403 whatever the Host header says, writing nothing", async () => {
   let recoveryKey = "";
   const r = await rig("missing-key", {
@@ -354,7 +354,7 @@ test("key from a peer that is not loopback is 403 whatever the Host header says,
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-027, DASH-RCV-009
+// @spec DASH-HOST-RCV-027, DASH-HOST-RCV-009
 test("discard-credentials needs the typed confirmation, then discards the credentials, makes a new key shown only on the terminal and answers valid", async () => {
   const r = await rig("missing-key", { before: (s) => s.write({ secrets: { "llm.openai.api_key": "sk-gone" } }) });
   try {
@@ -377,7 +377,7 @@ test("discard-credentials needs the typed confirmation, then discards the creden
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-028, DASH-UNL-001
+// @spec DASH-HOST-RCV-028, DASH-SHELL-UNL-001
 test("with a damaged store, a newer store or a missing key no session counts and none is made; a bearer the verifier accepts still passes", async () => {
   for (const cause of ["newer-store", "missing-key"] as const) {
     const r = await rig(cause);
@@ -397,7 +397,7 @@ test("with a damaged store, a newer store or a missing key no session counts and
   }
 });
 
-// @spec DASH-RCV-028
+// @spec DASH-HOST-RCV-028
 test("while the verifier cannot be read every recovery write is 409 naming the host commands, whatever the bearer, writing nothing", async () => {
   const r = await rig("damaged-store");
   try {
@@ -414,7 +414,7 @@ test("while the verifier cannot be read every recovery write is 409 naming the h
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-010
+// @spec DASH-HOST-RCV-010
 test("stack posts other than stop and every lifecycle post are refused with the config gate's text, other routes 503, health and the UI served", async () => {
   const r = await rig("invalid-settings");
   try {
@@ -438,7 +438,7 @@ test("stack posts other than stop and every lifecycle post are refused with the 
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-011
+// @spec DASH-HOST-RCV-011
 test("GET /recovery on a store fixed outside the page answers inactive and leaves recovery mode", async () => {
   const r = await rig("invalid-settings");
   try {
@@ -454,7 +454,7 @@ test("GET /recovery on a store fixed outside the page answers inactive and leave
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-002
+// @spec DASH-HOST-RCV-002
 test("the recovery port and allowed hosts come from the stored dashboard section when it validates, else the defaults", () => {
   const base = { port: 3400, lan_port: 3001, allowed_hosts: ["cohost.lan"] };
   assert.deepEqual(recoveryAddress({ verifier: undefined, revision: 1, dashboard: base }), { port: 3400, allowedHosts: ["cohost.lan"], fromStore: true });
@@ -464,7 +464,7 @@ test("the recovery port and allowed hosts come from the stored dashboard section
   assert.equal(recoveryAddress(undefined).port, 3000, "a store that cannot be read");
 });
 
-// @spec DASH-RCV-011
+// @spec DASH-HOST-RCV-011
 test("recovery mode is left once when the client of the answer that found the store usable goes away before the answer finishes", async () => {
   const st = await testStore({ token: false });
   st.close();
@@ -483,7 +483,7 @@ test("recovery mode is left once when the client of the answer that found the st
   assert.equal(valid, 1);
 });
 
-// @spec DASH-RCV-009, DASH-RCV-011
+// @spec DASH-HOST-RCV-009, DASH-HOST-RCV-011
 test("the valid answer says moved, with the port, only when dashboard.port is not the bound recovery port", async () => {
   const same = await rig("invalid-settings", { boundPort: 3000 });
   try {
@@ -503,7 +503,7 @@ test("the valid answer says moved, with the port, only when dashboard.port is no
   } finally { await moved.close(); }
 });
 
-// @spec DASH-RCV-019, DASH-RCV-011
+// @spec DASH-HOST-RCV-019, DASH-HOST-RCV-011
 test("a Stop running when the store becomes usable is answered before recovery mode is left", async () => {
   let release: () => void = () => {};
   const stack = { stopAll: () => new Promise<{ ok: true }>((r) => { release = () => r({ ok: true }); }) };
@@ -526,7 +526,7 @@ test("a Stop running when the store becomes usable is answered before recovery m
   } finally { await r.close(); }
 });
 
-// @spec DASH-RCV-019, DASH-RCV-010
+// @spec DASH-HOST-RCV-019, DASH-HOST-RCV-010
 test("Stop runs docker compose stop with no usable store, behind the gate and the lifecycle lock", async () => {
   // A damaged store's verifier cannot be read, so no bearer passes: the Stop is then made from the host.
   const ran: string[][] = [];
@@ -577,7 +577,7 @@ test("Stop runs docker compose stop with no usable store, behind the gate and th
   } finally { await failing.close(); }
 });
 
-// @spec DASH-RCV-012
+// @spec DASH-HOST-RCV-012
 test("entering recovery mode and reading its routes write nothing to the store or the key file", async () => {
   const r = await rig("invalid-settings");
   try {
@@ -589,7 +589,7 @@ test("entering recovery mode and reading its routes write nothing to the store o
   } finally { await r.close(); }
 });
 
-// @spec DASH-HTTP-015, DASH-RCV-025, DASH-RCV-012
+// @spec DASH-SRV-HTTP-015, DASH-HOST-RCV-025, DASH-HOST-RCV-012
 test("a recovery body is capped: an import over 1 MiB and any other write over 64 KiB are 413, writing nothing", async () => {
   const r = await rig("invalid-settings");
   try {

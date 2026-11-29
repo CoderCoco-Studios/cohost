@@ -21,7 +21,7 @@ const enc = encodeURIComponent;
  * the `brain.memory` figures. Every request is gated by the dashboard's one token through the api client's Access flow: it goes
  * out with the held token or this browser's session cookie, a 401 opens the dialog and retries once; a cancel or a Lock leaves
  * the screen locked (DASH-VIEWERS-010, -016, -017, -022, -023). `initialQuery` is the search a `#viewers?q=` hash opens with
- * (DASH-NAV-001).
+ * (DASH-SHELL-NAV-001).
  */
 // @spec DASH-VIEWERS-010, DASH-VIEWERS-016, DASH-VIEWERS-017, DASH-VIEWERS-022
 export function useViewers(initialQuery = "") {
@@ -63,7 +63,7 @@ export function useViewers(initialQuery = "") {
     else setDetail((prev) => ({ status: "error", data: fresh ? undefined : prev.data, error: `Could not load this viewer: ${describe(r)}` }));
   }, [api]);
 
-  // A new `#viewers?q=` search replaces the box's text (DASH-NAV-001).
+  // A new `#viewers?q=` search replaces the box's text (DASH-SHELL-NAV-001).
   useEffect(() => { setQuery(initialQuery); }, [initialQuery]);
   // The search box: reload 200 ms after typing stops.
   useEffect(() => {

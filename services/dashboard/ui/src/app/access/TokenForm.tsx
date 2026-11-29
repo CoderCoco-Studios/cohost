@@ -12,7 +12,7 @@ export interface TokenFormProps {
   kind: TokenKind;
   /** The waiting action ("Restart voice"), when a request is waiting for this token. */
   action?: string;
-  /** The server rejected the token this page held, so it was forgotten (DASH-ACC-006). */
+  /** The server rejected the token this page held, so it was forgotten (DASH-SHELL-ACC-006). */
   rejected?: boolean;
   /** The token was checked and stored (and, when storage is unavailable, the operator has read the note). */
   onStored: () => void;
@@ -32,10 +32,10 @@ function Checks() {
 
 /**
  * The masked field, the instructions and the check for one token. The typed value lives only in this component's state,
- * so it is gone when the dialog closes (DASH-ACC-012). A submitted token is trimmed and checked against the server; it is
- * stored only after the server accepted it, in this tab or, when chosen, this browser (DASH-ACC-004, DASH-ACC-007).
+ * so it is gone when the dialog closes (DASH-SHELL-ACC-012). A submitted token is trimmed and checked against the server; it is
+ * stored only after the server accepted it, in this tab or, when chosen, this browser (DASH-SHELL-ACC-004, DASH-SHELL-ACC-007).
  */
-// @spec DASH-ACC-003, DASH-ACC-004, DASH-ACC-005, DASH-ACC-007, DASH-ACC-010, DASH-ACC-012
+// @spec DASH-SHELL-ACC-003, DASH-SHELL-ACC-004, DASH-SHELL-ACC-005, DASH-SHELL-ACC-007, DASH-SHELL-ACC-010, DASH-SHELL-ACC-012
 export function TokenForm({ kind, action, rejected, onStored, onCancel }: TokenFormProps) {
   const api = useApi();
   const { access } = useAccess();

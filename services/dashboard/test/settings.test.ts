@@ -185,7 +185,7 @@ test("PUT is gated by the control token and capped at 64 KiB, writing nothing ot
   assert.equal(t.section("voice")["speed"], 1.2);
 });
 
-// @spec MOD-CFG-007, DASH-CTRL-004
+// @spec MOD-CFG-007, DASH-SRV-CTRL-004
 test("a save that changes a sensitive key is gated exactly like any other: 401 without the token, 200 with it, and a dry run is never gated", async () => {
   const t = await boot();
   const before = t.snapshot();
@@ -386,7 +386,7 @@ test("a saved logging section restarts every running application unit, in manife
 // @spec MOD-CFG-015
 test("a dashboard save says it applies at the dashboard's next start, and a save of another section warns of nothing", async () => {
   const t = await boot();
-  // voice.sample_rate: any save is gated alike (DASH-CTRL-004), a sensitive key needing nothing more
+  // voice.sample_rate: any save is gated alike (DASH-SRV-CTRL-004), a sensitive key needing nothing more
   const r = await t.put("/config/voice", { etag: t.etag(), values: { sample_rate: 24000 } });
   const j = (await r.json()) as { warnings: string[] };
   assert.deepEqual(j.warnings, []);

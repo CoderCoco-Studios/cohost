@@ -97,7 +97,7 @@ test("POST /inject/event needs the bearer token; a body over 64 KiB is 413 and p
   assert.equal(t.bus.of("chat.message").length, 1);
 });
 
-// @spec MOD-TEST-005, DASH-INJ-008
+// @spec MOD-TEST-005, DASH-SRV-INJ-008
 test("an injection for a unit that is down or unknown is refused 409 and publishes nothing; one that is stale, degraded or crash-looping is accepted", async () => {
   const t = await boot({}, { salience: "down", affect: "unknown", cortex: "stale", memory: "degraded", voice: "crash-looping" });
   for (const unit of ["salience", "affect"]) {
@@ -111,7 +111,7 @@ test("an injection for a unit that is down or unknown is refused 409 and publish
   assert.equal((await t.event({ unit: "voice", type: "brain.say", data: { id: "s", text: "hi", emotion: "neutral" } })).status, 202);
 });
 
-// @spec MOD-TEST-005, DASH-INJ-008
+// @spec MOD-TEST-005, DASH-SRV-INJ-008
 test("the same refusal covers service-level text, image and audio, and bus-level text is not refused", async () => {
   const t = await boot({}, { chat: "down", eyes: "unknown", ears: "down" });
   const text = await fetch(`${t.base}/inject/text`, { method: "POST", headers: AUTH, body: JSON.stringify({ level: "service", text: "hi" }) });
@@ -128,7 +128,7 @@ test("the same refusal covers service-level text, image and audio, and bus-level
   assert.equal(bus.status, 202);
 });
 
-// @spec MOD-TEST-005, DASH-INJ-011
+// @spec MOD-TEST-005, DASH-SRV-INJ-011
 test("service-level text with as: tool is for the tools unit: refused 409 while tools is down or unknown, accepted 202 while it is up, and chat's state does not matter", async () => {
   const env = {};
   const send = (t: Awaited<ReturnType<typeof boot>>) =>
@@ -160,7 +160,7 @@ test("an injected brain.say is published once, as injected, only through /inject
   assert.equal((await t.event({ unit: "salience", type: "brain.say", data: say })).status, 400);
 });
 
-// @spec DASH-HTTP-017
+// @spec DASH-SRV-HTTP-017
 test("an injected brain.say keeps its route; a route that is not an array of strings is a 400 and publishes nothing", async () => {
   const t = await boot();
   const say = { id: "s", text: "hi", emotion: "neutral" };

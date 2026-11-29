@@ -13,9 +13,9 @@ const SHAPES: Record<StatusKind, ReactNode> = {
 
 /**
  * One status: a shape (filled circle, triangle, cross, open ring, dashed ring), the word, and a colour class, so none
- * depends on hue alone (DASH-THEME-004). The building ring spins unless the user prefers reduced motion (DASH-THEME-005).
+ * depends on hue alone (DASH-SHELL-THEME-004). The building ring spins unless the user prefers reduced motion (DASH-SHELL-THEME-005).
  */
-// @spec DASH-THEME-004
+// @spec DASH-SHELL-THEME-004
 export function Status({ status, label, plain }: { status: StatusKind; label: string; /** No pill background (inline in a sentence). */ plain?: boolean }) {
   return (
     <span className={`st st-${status}${plain ? " st-plain" : ""}`} title={label}>
@@ -28,7 +28,7 @@ export function Status({ status, label, plain }: { status: StatusKind; label: st
 export interface StatusInfo { status: StatusKind; word: string }
 
 /** A service's state as a status, per the design's table; a `degraded` unit whose heartbeat says `starting` is Starting. */
-// @spec DASH-THEME-004
+// @spec DASH-SHELL-THEME-004
 export function serviceStatus(h: Pick<ServiceHealth, "state" | "heartbeat">): StatusInfo {
   switch (h.state) {
     case "up": return { status: "ok", word: "Up" };
@@ -41,7 +41,7 @@ export function serviceStatus(h: Pick<ServiceHealth, "state" | "heartbeat">): St
 }
 
 /** The stack's state as a status, per the design's table. */
-// @spec DASH-THEME-004
+// @spec DASH-SHELL-THEME-004
 export function stackStatus(state: StackState): StatusInfo {
   switch (state) {
     case "up": return { status: "ok", word: "Up" };

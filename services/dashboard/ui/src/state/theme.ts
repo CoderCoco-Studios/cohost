@@ -11,12 +11,12 @@ export interface Theme {
 }
 
 /**
- * The Auto / Light / Dark override (DASH-THEME-002). Auto follows `prefers-color-scheme` through the token stylesheet and
+ * The Auto / Light / Dark override (DASH-SHELL-THEME-002). Auto follows `prefers-color-scheme` through the token stylesheet and
  * leaves `data-theme` off `<html>`; Light and Dark set it and are kept in `localStorage` under `cohost.theme`. The
  * bootstrap script in `index.html` applies a saved choice before first paint. Storage that throws leaves the control
  * working for the page and starting at Auto.
  */
-// @spec DASH-THEME-002
+// @spec DASH-SHELL-THEME-002
 export function createTheme(deps: { storage?: Storage; root?: HTMLElement } = {}): Theme {
   const root = deps.root ?? document.documentElement;
   const get = (): string | null => { try { return deps.storage?.getItem(KEY) ?? null; } catch { return null; } };

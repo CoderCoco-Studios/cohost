@@ -4,7 +4,7 @@ import type { ControlInfo, ServiceHealth, StackActionKind, StackSnapshot, TokenK
 
 /**
  * The result of every request, whatever the route answers. Failures carry the HTTP status (0 for a network error) and the
- * server's `detail`, taken from a JSON `{detail}` body or the plain-text body, so a screen shows one shape (DASH-UI-015).
+ * server's `detail`, taken from a JSON `{detail}` body or the plain-text body, so a screen shows one shape (DASH-SHELL-UI-015).
  */
 export type ApiResult<T> =
   | { ok: true; status: number; data: T; /** The response headers, when the request asked for them (`keepHeaders`). */ headers?: Headers }
@@ -17,15 +17,15 @@ export interface RequestOptions {
   action?: string;
   /**
    * Send exactly this bearer token, never prompting and never touching the stored one: the Access dialog uses it to check
-   * a token the operator typed before it is stored (DASH-ACC-004). Without `auth` a 401 is returned as it is.
+   * a token the operator typed before it is stored (DASH-SHELL-ACC-004). Without `auth` a 401 is returned as it is.
    */
   token?: string;
   /** Content type of a raw body (an uploaded image or audio file); a JSON or text body sets its own. */
   contentType?: string;
   signal?: AbortSignal;
-  /** Let the request outlive the page (the sink's unload report, DASH-UI-051). */
+  /** Let the request outlive the page (the sink's unload report, DASH-SAY-UI-051). */
   keepalive?: boolean;
-  /** Return the response headers with a success (a download's `content-disposition`, DASH-UI-074). */
+  /** Return the response headers with a success (a download's `content-disposition`, DASH-HOST-UI-074). */
   keepHeaders?: boolean;
 }
 
@@ -72,9 +72,9 @@ async function parse(res: Response): Promise<{ data?: unknown; detail?: string }
 /**
  * The one module every HTTP request goes through. It normalises the dashboard's mixed JSON and plain-text answers,
  * attaches the bearer token (header only), and turns a missing or rejected token into the shared "open the Access
- * dialog, then retry once" flow (DASH-UI-006, DASH-ACC-006, DASH-ACC-012). Never throws: a network error is a result.
+ * dialog, then retry once" flow (DASH-SHELL-UI-006, DASH-SHELL-ACC-006, DASH-SHELL-ACC-012). Never throws: a network error is a result.
  */
-// @spec DASH-UI-006, DASH-UI-015, DASH-ACC-006, DASH-ACC-012
+// @spec DASH-SHELL-UI-006, DASH-SHELL-UI-015, DASH-SHELL-ACC-006, DASH-SHELL-ACC-012
 export function createApi(deps: ApiDeps): Api {
   const doFetch: typeof fetch = deps.fetch ?? ((input, init) => globalThis.fetch(input, init));
 
@@ -100,7 +100,7 @@ export function createApi(deps: ApiDeps): Api {
     const kind = opts.auth;
     const action = opts.action ?? `${method} ${path}`;
     // A request goes out with the token the page holds, or without one: a browser opened through the unlock link carries its
-    // session cookie, which stands in for the control token (DASH-CTRL-011), so only the server's 401 opens the Access dialog.
+    // session cookie, which stands in for the control token (DASH-SRV-CTRL-011), so only the server's 401 opens the Access dialog.
     const token = kind ? deps.access.getToken(kind) : undefined;
     const first = await once<T>(method, path, body, opts, token);
     if (first.ok || first.status !== 401 || !kind) return first;

@@ -20,7 +20,7 @@ const DERIVED: Derived = [
   { service: "stt-kyutai", on: true },
 ];
 
-// @spec DASH-UI-071, DASH-THEME-004
+// @spec DASH-HOST-UI-071, DASH-SHELL-THEME-004
 test("an optional service derived off with no container reads Off, a stopped status, with the reason as its why, and keeps Start and Test", async () => {
   await mountServices({ services: [svc("chat"), svc("eyes", { state: "unknown", heartbeat: undefined, lastSeenAgeMs: undefined })], stack: stackMsg({ derived: DERIVED, services: [{ service: "chat", status: "running" }] }) });
   assert.match(cells("eyes")[0]!, /^Off$/);
@@ -31,7 +31,7 @@ test("an optional service derived off with no container reads Off, a stopped sta
   assert.ok(within(rowOf("eyes")).getByRole("button", { name: "Test eyes" }));
 });
 
-// @spec DASH-UI-071, DASH-UI-007, DASH-UI-018
+// @spec DASH-HOST-UI-071, DASH-SHELL-UI-007, DASH-HOST-UI-018
 test("an Off row needs no attention: it does not sort first, is not counted beside the nav item or the card, nor in n of m services healthy", async () => {
   await mountServices({ services: [svc("chat"), svc("eyes", { state: "down" }), svc("voice", { state: "down" })], stack: stackMsg({ derived: DERIVED.filter((d) => d.service === "eyes"), services: [{ service: "chat", status: "running" }] }) });
   assert.deepEqual(names(), ["voice", "chat", "eyes"], "the down voice first; the Off eyes keeps its place");
@@ -40,7 +40,7 @@ test("an Off row needs no attention: it does not sort first, is not counted besi
   assert.ok(within(screen.getByRole("region", { name: "Stack" })).getByText("1 of 2 services healthy"));
 });
 
-// @spec DASH-UI-071
+// @spec DASH-HOST-UI-071
 test("an optional service off but with a container, on, or without a derivation reads as before", async () => {
   const a = await mountServices({ services: [svc("eyes", { state: "down" })], stack: stackMsg({ derived: DERIVED, services: [{ service: "eyes", status: "exited" }] }) });
   assert.match(cells("eyes")[0]!, /^Down$/, "a container of it exists: Docker's view and the heartbeat decide");
@@ -52,7 +52,7 @@ test("an optional service off but with a container, on, or without a derivation 
   assert.match(cells("eyes")[0]!, /^Down$/, "no derivation while the store cannot be read");
 });
 
-// @spec DASH-UI-071, DASH-UI-065
+// @spec DASH-HOST-UI-071, DASH-HOST-UI-065
 test("an engine server derived off with no container is an Off row of the Infrastructure group with the reason and no action", async () => {
   const units = [svc("chat"), svc("eyes", { state: "unknown" }), svc("connector-discord", { state: "unknown" })];
   await mountServices({ services: units, stack: stackMsg({ derived: DERIVED, services: [{ service: "redis", status: "running" }, { service: "stt-nemotron", status: "exited" }] }) });

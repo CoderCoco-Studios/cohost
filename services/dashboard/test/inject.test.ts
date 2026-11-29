@@ -41,7 +41,7 @@ async function boot(flags: ControlFlags = {}, maxImage = 64, ttlMs = 300_000) {
   return { bus, ids: bus.ids, base, uploads, text, bin };
 }
 
-// @spec DASH-INJ-002
+// @spec DASH-SRV-INJ-002
 test("bus-level chat publishes an injected chat.message and returns 202 {id}", async () => {
   const t = await boot();
   const r = await t.text({ level: "bus", text: "  hi   there ", user: "bob", isMod: true });
@@ -50,7 +50,7 @@ test("bus-level chat publishes an injected chat.message and returns 202 {id}", a
   assert.deepEqual(t.bus.of("chat.message"), [{ platform: "twitch", user: "bob", text: "hi there", isMod: true, isSub: false, mentionsCohost: false, injected: true, remember: false }]);
 });
 
-// @spec DASH-INJ-003
+// @spec DASH-SRV-INJ-003
 test("bus-level speech and vision", async () => {
   const t = await boot();
   for (const body of [
@@ -69,7 +69,7 @@ test("bus-level speech and vision", async () => {
   assert.deepEqual(t.bus.of("vision.summary"), [{ text: "a boss fight", changed: true, injected: true, remember: true }]);
 });
 
-// @spec DASH-INJ-004
+// @spec DASH-SRV-INJ-004
 test("service-level chat publishes inject.request with the response id", async () => {
   const t = await boot();
   const r = await t.text({ level: "service", text: "hello", user: "bob", platform: "youtube", isSub: true });
@@ -79,7 +79,7 @@ test("service-level chat publishes inject.request with the response id", async (
   assert.equal(t.bus.of("chat.message").length, 0);
 });
 
-// @spec DASH-INJ-001
+// @spec DASH-SRV-INJ-001
 test("text validation: 400s publish nothing", async () => {
   const t = await boot();
   for (const body of [
@@ -96,7 +96,7 @@ test("text validation: 400s publish nothing", async () => {
   assert.equal(t.bus.published.length, 0);
 });
 
-// @spec DASH-INJ-005, DASH-UPL-002
+// @spec DASH-SRV-INJ-005, DASH-SRV-UPL-002
 test("image upload: bytes stored in Redis under a 128-bit id with the TTL, the request carries the id and content type and no URL", async () => {
   const t = await boot();
   const png = Buffer.from("PNGDATA");
@@ -117,7 +117,7 @@ test("image upload: bytes stored in Redis under a 128-bit id with the TTL, the r
   assert.equal(JSON.stringify(t.bus.published).includes("PNGDATA"), false, "the bytes are not on the event stream");
 });
 
-// @spec DASH-UPL-002
+// @spec DASH-SRV-UPL-002
 test("the stored upload's expiry is dashboard.inject.ttl_ms, 5 minutes by default", async () => {
   const stored = async (t: Awaited<ReturnType<typeof boot>>) => {
     assert.equal((await t.bin("/inject/image", Buffer.from("PNG"), "image/png")).status, 202);
@@ -127,7 +127,7 @@ test("the stored upload's expiry is dashboard.inject.ttl_ms, 5 minutes by defaul
   assert.equal(await stored(await boot({}, 64, 90_000)), 90_000);
 });
 
-// @spec DASH-UPL-003
+// @spec DASH-SRV-UPL-003
 test("a failed Redis write answers 503 and publishes nothing", async () => {
   const t = await boot();
   t.bus.failUpload = true;
@@ -137,7 +137,7 @@ test("a failed Redis write answers 503 and publishes nothing", async () => {
   assert.equal(t.bus.of("inject.request").length, 0);
 });
 
-// @spec DASH-INJ-005
+// @spec DASH-SRV-INJ-005
 test("audio upload labels the speaker; charset params on content-type are tolerated", async () => {
   const t = await boot();
   assert.equal((await t.bin("/inject/audio?user=alice", Buffer.from("RIFF"), "audio/wav")).status, 202);
@@ -150,7 +150,7 @@ test("audio upload labels the speaker; charset params on content-type are tolera
   assert.equal(b!.meta, undefined);
 });
 
-// @spec DASH-INJ-006
+// @spec DASH-SRV-INJ-006
 test("binary rejections: 413 too large, 415 wrong type, 400 empty / bus level; nothing stored or published", async () => {
   const t = await boot({}, 8);
   assert.equal((await t.bin("/inject/image", Buffer.alloc(9), "image/png")).status, 413);
@@ -163,7 +163,7 @@ test("binary rejections: 413 too large, 415 wrong type, 400 empty / bus level; n
   assert.equal(t.bus.uploads.size, 0);
 });
 
-// @spec DASH-INJ-007
+// @spec DASH-SRV-INJ-007
 test("there is no upload route: GET /uploads/<id> is 404 even for a stored upload", async () => {
   const t = await boot();
   await t.bin("/inject/image", Buffer.from("x"), "image/png");
@@ -171,7 +171,7 @@ test("there is no upload route: GET /uploads/<id> is 404 even for a stored uploa
   assert.equal((await fetch(`${t.base}/uploads/${id}`)).status, 404);
 });
 
-// @spec DASH-CTRL-004, DASH-CTRL-005
+// @spec DASH-SRV-CTRL-004, DASH-SRV-CTRL-005
 test("gate: the three routes need the bearer token, whatever the flags", async () => {
   for (const flags of [{}, { advanced: true }]) {
     const t = await boot(flags);
@@ -188,7 +188,7 @@ test("gate: the three routes need the bearer token, whatever the flags", async (
   }
 });
 
-// @spec DASH-INJ-009
+// @spec DASH-SRV-INJ-009
 test("bus-level speech with a source sets it on the speech.heard; without it the event carries none", async () => {
   const t = await boot();
   assert.equal((await t.text({ level: "bus", as: "speech", text: "hello", user: "al", source: "desktop" })).status, 202);
@@ -198,7 +198,7 @@ test("bus-level speech with a source sets it on the speech.heard; without it the
   assert.equal("source" in without!, false);
 });
 
-// @spec DASH-INJ-009
+// @spec DASH-SRV-INJ-009
 test("audio upload with ?source= sets meta.source on the inject.request; without it there is none", async () => {
   const t = await boot();
   assert.equal((await t.bin("/inject/audio?source=desktop&user=al", Buffer.from("RIFF"), "audio/wav")).status, 202);
@@ -209,7 +209,7 @@ test("audio upload with ?source= sets meta.source on the inject.request; without
   assert.equal(b!.meta?.source, undefined);
 });
 
-// @spec DASH-INJ-009
+// @spec DASH-SRV-INJ-009
 test("a source that is not a tag is 400 and publishes and stores nothing", async () => {
   const t = await boot();
   for (const bad of ["Desktop", "1abc", "has space", "", "a".repeat(33), "x_y"]) {
@@ -221,7 +221,7 @@ test("a source that is not a tag is 400 and publishes and stores nothing", async
   assert.equal(t.bus.uploads.size, 0);
 });
 
-// @spec DASH-INJ-009
+// @spec DASH-SRV-INJ-009
 test("a source on any other route or kind is 400", async () => {
   const t = await boot();
   assert.equal((await t.text({ level: "bus", text: "hi", source: "desktop" })).status, 400, "bus chat");

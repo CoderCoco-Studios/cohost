@@ -27,7 +27,7 @@ type Last = StackSnapshot["last"];
 /** The stack action this card sent and that was accepted, with the `last` result shown when it was sent. */
 interface Sent { kind: StackActionKind; before: Last }
 
-/** The result of a sent action once a later `last` names its kind: `Launch finished`, `Rebuild failed: <detail>` (DASH-UI-068). */
+/** The result of a sent action once a later `last` names its kind: `Launch finished`, `Rebuild failed: <detail>` (DASH-HOST-UI-068). */
 function outcome(sent: Sent | null, last: Last): string | undefined {
   if (!sent || !last || last.kind !== sent.kind) return undefined;
   const b = sent.before;
@@ -40,9 +40,9 @@ function outcome(sent: Sent | null, last: Last): string | undefined {
  * step and elapsed time, the last result with each not-ready service, the link that reopens the launch progress dialog, the
  * Launch, Restart all, Rebuild and Stop stack buttons (each behind a confirmation dialog) with the sent action's result, and
  * the consolidation pass offered after a successful stop. A button is disabled while an action runs or Docker is unavailable.
- * The containers that send no heartbeat are rows of the Services table, not listed here (DASH-UI-065).
+ * The containers that send no heartbeat are rows of the Services table, not listed here (DASH-HOST-UI-065).
  */
-// @spec DASH-UI-017, DASH-UI-018, DASH-UI-019, DASH-UI-020, DASH-UI-063, DASH-UI-068
+// @spec DASH-HOST-UI-017, DASH-HOST-UI-018, DASH-HOST-UI-019, DASH-HOST-UI-020, DASH-HOST-UI-063, DASH-HOST-UI-068
 export function StackCard() {
   const api = useApi();
   const stack = useFeed((f) => f.stack);

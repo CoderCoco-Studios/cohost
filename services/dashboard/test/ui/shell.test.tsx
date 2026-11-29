@@ -25,7 +25,7 @@ test("the registry holds the four screens in nav order, each a module the screen
   for (const s of SCREENS) assert.equal(typeof s.Screen, "function");
 });
 
-// @spec DASH-A11Y-001
+// @spec DASH-SHELL-A11Y-001
 test("the first focusable element is a skip link to the main content, which moves focus there", async () => {
   const user = userEvent.setup();
   boot();
@@ -36,7 +36,7 @@ test("the first focusable element is a skip link to the main content, which move
   assert.equal(location.hash, "", "the skip link does not change the view");
 });
 
-// @spec DASH-NAV-002
+// @spec DASH-SHELL-NAV-002
 test("the header holds, in order and each as a header-group: the brand, the nav, the status cluster and the controls", () => {
   boot();
   const header = document.querySelector("header")!;
@@ -52,7 +52,7 @@ test("the header holds, in order and each as a header-group: the brand, the nav,
   assert.deepEqual(names.slice(0, 3), ["Audio off", "Mute co-host", "Locked"]);
 });
 
-// @spec DASH-NAV-002, DASH-UI-024
+// @spec DASH-SHELL-NAV-002, DASH-SHELL-UI-024
 test("the nav lists Body, Services, Viewers, Settings and then a Docs link that opens /cohost/ in a new tab", () => {
   boot();
   const nav = screen.getByRole("navigation", { name: "Main" });
@@ -67,7 +67,7 @@ test("the nav lists Body, Services, Viewers, Settings and then a Docs link that 
   for (const a of items.slice(0, 4)) assert.match(a.getAttribute("href")!, /^#/);
 });
 
-// @spec DASH-UI-024
+// @spec DASH-SHELL-UI-024
 test("in sink mode the Docs link, the nav and every control are absent: only the sink view renders", () => {
   boot("", { sink: true });
   assert.ok(screen.queryByRole("link", { name: "Docs" }) === null, "expected nothing to be found");
@@ -75,7 +75,7 @@ test("in sink mode the Docs link, the nav and every control are absent: only the
   assert.ok(document.querySelector("header") === null, "expected nothing to be found");
 });
 
-// @spec DASH-NAV-001
+// @spec DASH-SHELL-NAV-001
 test("the hash picks the view, the nav marks it aria-current=page and nothing else, and back and forward follow the hash", async () => {
   boot("#viewers");
   const current = () => [...document.querySelectorAll("nav [aria-current]")].map((a) => a.textContent);
@@ -88,7 +88,7 @@ test("the hash picks the view, the nav marks it aria-current=page and nothing el
   assert.deepEqual(current(), ["Body"]);
 });
 
-// @spec DASH-NAV-001
+// @spec DASH-SHELL-NAV-001
 test("clicking a nav item changes the hash and the screen; the settings section is handed to the screen", async () => {
   const user = userEvent.setup();
   boot("#settings/brain.salience");
@@ -98,7 +98,7 @@ test("clicking a nav item changes the hash and the screen; the settings section 
   assert.equal(screen.getByRole("heading", { level: 1 }).textContent, "Services");
 });
 
-// @spec DASH-A11Y-005
+// @spec DASH-SHELL-A11Y-005
 test("after a navigation focus moves to the new screen's heading; on first load it is left alone", async () => {
   const user = userEvent.setup();
   boot("#live");
@@ -107,7 +107,7 @@ test("after a navigation focus moves to the new screen's heading; on first load 
   assert.ok(document.activeElement === screen.getByRole("heading", { level: 1, name: "Viewers" }), "focus is on the expected element");
 });
 
-// @spec DASH-NAV-003
+// @spec DASH-SHELL-NAV-003
 test("1 to 4 open the four views, ? opens the shortcut list, Esc closes it", async () => {
   const user = userEvent.setup();
   boot("#settings");
@@ -124,7 +124,7 @@ test("1 to 4 open the four views, ? opens the shortcut list, Esc closes it", asy
   assert.ok(screen.queryByRole("dialog") === null, "expected nothing to be found");
 });
 
-// @spec DASH-NAV-003
+// @spec DASH-SHELL-NAV-003
 test("/ opens the Mouth lab and focuses the element marked data-shortcut=say once the lab has rendered it", async () => {
   const user = userEvent.setup();
   boot("#services");
@@ -136,7 +136,7 @@ test("/ opens the Mouth lab and focuses the element marked data-shortcut=say onc
   assert.ok(document.activeElement === input, "focus is on the expected element");
 });
 
-// @spec DASH-NAV-003
+// @spec DASH-SHELL-NAV-003
 test("a shortcut does nothing while typing, with Ctrl, Alt or Meta held, or while a modal dialog is open (except Esc)", async () => {
   const user = userEvent.setup();
   const { app } = boot("#live");
@@ -158,7 +158,7 @@ test("a shortcut does nothing while typing, with Ctrl, Alt or Meta held, or whil
   box.remove();
 });
 
-// @spec DASH-UI-005
+// @spec DASH-SHELL-UI-005
 test("the header's Mute button is on every screen and no screen has a second one", () => {
   for (const hash of ["#live", "#services", "#viewers", "#settings"]) {
     const { unmount } = boot(hash);
@@ -168,7 +168,7 @@ test("the header's Mute button is on every screen and no screen has a second one
   }
 });
 
-// @spec DASH-NAV-003, DASH-UI-005
+// @spec DASH-SHELL-NAV-003, DASH-SHELL-UI-005
 test("m toggles mute: it sends mute, the button shows pending until the control event arrives, then reads Unmute co-host", async () => {
   const user = userEvent.setup();
   const { app } = boot("#live");
@@ -184,7 +184,7 @@ test("m toggles mute: it sends mute, the button shows pending until the control 
   assert.equal(btn.getAttribute("aria-pressed"), "true");
 });
 
-// @spec DASH-UI-005, DASH-UI-015
+// @spec DASH-SHELL-UI-005, DASH-SHELL-UI-015
 test("after a 2xx the header says Muted in a status region beside the Mute button", async () => {
   const user = userEvent.setup();
   boot("#live");
@@ -193,7 +193,7 @@ test("after a 2xx the header says Muted in a status region beside the Mute butto
   assert.match(document.querySelector("header output")!.textContent!, /Muted/);
 });
 
-// @spec DASH-UI-005
+// @spec DASH-SHELL-UI-005
 test("the mute button follows a mute event in the connect replay, and a failed request ends the pending state with the failure shown", async () => {
   const user = userEvent.setup();
   const { app } = boot("#live");
@@ -205,7 +205,7 @@ test("the mute button follows a mute event in the connect replay, and a failed r
   assert.match(screen.getByRole("alert").textContent!, /500 boom/);
 });
 
-// @spec DASH-ACC-001
+// @spec DASH-SHELL-ACC-001
 test("the Access button reads Locked without a control token and Unlocked with one, and opens the Access panel", async () => {
   const user = userEvent.setup();
   const { app } = boot();
@@ -218,13 +218,13 @@ test("the Access button reads Locked without a control token and Unlocked with o
   assert.ok(screen.getByRole("dialog", { name: "Access" }));
 });
 
-// @spec DASH-ACC-001
+// @spec DASH-SHELL-ACC-001
 test("the Access button reads Unlocked, with no token held, in a browser the unlock link unlocked", async () => {
   boot("", { unlocked: true });
   await screen.findByRole("button", { name: "Unlocked" });
 });
 
-// @spec DASH-UI-006
+// @spec DASH-SHELL-UI-006
 test("a request that needs a token opens the Access dialog naming the waiting action", async () => {
   const { app } = boot();
   let done = false;
@@ -238,7 +238,7 @@ test("a request that needs a token opens the Access dialog naming the waiting ac
   assert.equal(done, true);
 });
 
-// @spec DASH-THEME-002
+// @spec DASH-SHELL-THEME-002
 test("the theme control offers Auto, Light and Dark as a radio group and applies the choice to <html>", async () => {
   const user = userEvent.setup();
   const { app } = boot();
@@ -250,7 +250,7 @@ test("the theme control offers Auto, Light and Dark as a radio group and applies
   assert.equal(app.local.getItem("cohost.theme"), "dark");
 });
 
-// @spec DASH-UI-003, DASH-UI-018
+// @spec DASH-SHELL-UI-003, DASH-HOST-UI-018
 test("the status cluster shows what the co-host is doing from brain.status and the stack state, each a status with a word", () => {
   const { app } = boot();
   const cluster = () => document.querySelector(".header-group.cluster")!;
@@ -262,7 +262,7 @@ test("the status cluster shows what the co-host is doing from brain.status and t
   assert.ok(cluster().querySelector(".st-warn"));
 });
 
-// @spec DASH-UI-007
+// @spec DASH-SHELL-UI-007
 test("the Services nav item carries a count of services that are down, crash-looping or stale, with an accessible label", () => {
   const { app } = boot();
   assert.ok(document.querySelector("nav .count") === null, "expected nothing to be found");
@@ -275,7 +275,7 @@ test("the Services nav item carries a count of services that are down, crash-loo
   assert.equal(count.getAttribute("aria-label"), "3 need attention");
 });
 
-// @spec DASH-UI-007, DASH-UI-071
+// @spec DASH-SHELL-UI-007, DASH-HOST-UI-071
 test("the nav count leaves out a service the stack derives off that has no container", () => {
   const { app } = boot();
   frame(app, { type: "services", services: [{ service: "voice", state: "down", restarts: 0 }, { service: "eyes", state: "down", restarts: 0 }] });
@@ -285,7 +285,7 @@ test("the nav count leaves out a service the stack derives off that has no conta
   assert.equal(document.querySelector("nav .count")!.getAttribute("aria-label"), "1 needs attention");
 });
 
-// @spec DASH-UI-001
+// @spec DASH-SHELL-UI-001
 test("when the socket closes a banner says live updates stopped, when, and when the next attempt is; it clears on reconnect", () => {
   const { app } = boot();
   assert.ok(screen.queryByText(/Live updates stopped/) === null, "expected nothing to be found");
@@ -298,7 +298,7 @@ test("when the socket closes a banner says live updates stopped, when, and when 
   assert.ok(screen.queryByText(/Live updates stopped/) === null, "expected nothing to be found");
 });
 
-// @spec DASH-UI-001
+// @spec DASH-SHELL-UI-001
 test("useStale marks a region aria-busy with the class stale while the socket is closed, and not otherwise", async () => {
   const { useStale } = await import("../../ui/src/app/connection");
   const { app } = boot();
@@ -311,7 +311,7 @@ test("useStale marks a region aria-busy with the class stale while the socket is
   assert.match(region().className, /\bstale\b/);
 });
 
-// @spec DASH-UI-011
+// @spec DASH-SAY-UI-011
 test("the sink view shows the brand, the audio state and a one-line status, with audio on and no request but the socket", async () => {
   const { app } = boot("", { sink: true });
   assert.ok(screen.getByText("Coco"));
@@ -322,7 +322,7 @@ test("the sink view shows the brand, the audio state and a one-line status, with
   assert.match(document.body.textContent!, /Reconnecting/);
 });
 
-// @spec DASH-UI-012, DASH-UI-011
+// @spec DASH-SAY-UI-012, DASH-SAY-UI-011
 test("on the sink page an utterance is fetched from /audio/<id>-<seq>.wav and reported through POST /sink only", async () => {
   const { FakeAudio } = await import("./helpers/fakes");
   FakeAudio.reset();
@@ -337,7 +337,7 @@ test("on the sink page an utterance is fetched from /audio/<id>-<seq>.wav and re
   assert.deepEqual(app.fetch.calls.map((c) => `${c.method} ${c.path}`), ["POST /sink"]);
 });
 
-// @spec DASH-UI-012
+// @spec DASH-SAY-UI-012
 test("the header's Audio button toggles audio and its label says which", async () => {
   const user = userEvent.setup();
   const { app } = boot();

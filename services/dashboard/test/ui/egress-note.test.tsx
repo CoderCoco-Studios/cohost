@@ -1,4 +1,4 @@
-// The egress note (DASH-UI-037 on the Services screen, DASH-SET-034 on the Settings screen): one shared renderer over GET /egress.
+// The egress note (DASH-HOST-UI-037 on the Services screen, DASH-SET-034 on the Settings screen): one shared renderer over GET /egress.
 import "./helpers/dom";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -29,7 +29,7 @@ async function servicesWith(destinations: Entry[] | "fail") {
   return m;
 }
 
-// @spec DASH-UI-037
+// @spec DASH-HOST-UI-037
 test("the Services screen reads GET /egress and marks each service's row with the sentence for what leaves and where", async () => {
   await servicesWith([
     entry("voice", "text", "openai", { host: "tts.example.com" }),
@@ -45,7 +45,7 @@ test("the Services screen reads GET /egress and marks each service's row with th
   assert.match(text(rowOf("tools")), /tool requests go to tools\.example\.com/);
 });
 
-// @spec DASH-UI-037
+// @spec DASH-HOST-UI-037
 test("an entry with no host names the hosted provider instead; an entry that stays on the LAN marks no row", async () => {
   await servicesWith([
     entry("eyes", "frames", "anthropic", { hosted: "anthropic" }),
@@ -58,7 +58,7 @@ test("an entry with no host names the hosted provider instead; an entry that sta
   for (const quiet of ["voice", "cortex", "ears"]) assert.doesNotMatch(text(rowOf(quiet)), /goes to|go to/, `${quiet} row is unmarked`);
 });
 
-// @spec DASH-UI-037
+// @spec DASH-HOST-UI-037
 test("a service with several off-LAN entries (two ears destinations, several tool servers) shows one sentence per entry", async () => {
   await servicesWith([
     entry("ears", "audio", "nemotron", { host: "a.example.com" }),
@@ -72,7 +72,7 @@ test("a service with several off-LAN entries (two ears destinations, several too
   assert.match(text(rowOf("tools")), /t2\.example\.com/);
 });
 
-// @spec DASH-UI-037
+// @spec DASH-HOST-UI-037
 test("each note of a row is its own block element, so several notes do not run together", async () => {
   await servicesWith([
     entry("tools", "text", "mcp", { host: "t1.example.com" }),
@@ -84,7 +84,7 @@ test("each note of a row is its own block element, so several notes do not run t
   assert.notEqual(notes[0], notes[1]);
 });
 
-// @spec DASH-UI-037
+// @spec DASH-HOST-UI-037
 test("when GET /egress fails the Services table still renders, with no marks", async () => {
   await servicesWith("fail");
   assert.deepEqual(within(table()).getAllByRole("rowheader").map((h) => h.textContent).toSorted(), [...SERVICES].toSorted());

@@ -470,7 +470,7 @@ Viewer-notes events (design in the memory, cortex and dashboard segments):
 | 22 | `memory.viewers.request` | `id`, `op` (`list`, `get`, `delete_note`, `restore`, `clear`, `set_regular`, `link_discord`, `unlink_discord`) with per-op fields | dashboard -> memory | BUS-EVT-021 |
 | 23 | `memory.viewers.reply` | `id`, `ok`, `error?` (`not_found`, `failed`), `detail?`, `data?` | memory -> dashboard | BUS-EVT-021 |
 
-These four carry viewer-note text, including health and family notes. The dashboard never forwards them to `/ws` browsers (dashboard DASH-FEED-007); like every event they sit in the capped Redis stream, inside the LAN trust boundary.
+These four carry viewer-note text, including health and family notes. The dashboard never forwards them to `/ws` browsers (dashboard DASH-SRV-FEED-007); like every event they sit in the capped Redis stream, inside the LAN trust boundary.
 
 Spoken fallback line (design in the [voice](../voice/voice-design.md) Sink Arbitration Protocol, rule 8, and the [mouth](../mouth/mouth-design.md) Fallback Line):
 

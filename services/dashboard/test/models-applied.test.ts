@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { glb, model, open, rig, send, type Rig } from "./models-rig.js";
 
-// DELETE /avatar/models/<name> (DASH-MDL-033..036), the renderer save check (DASH-MDL-037) and the applied view
-// (DASH-AVR-023, 024, 026..029), observed through the model routes and the settings route.
+// DELETE /avatar/models/<name> (DASH-AV-MDL-033..036), the renderer save check (DASH-AV-MDL-037) and the applied view
+// (DASH-AV-AVR-023, 024, 026..029), observed through the model routes and the settings route.
 
 const del = (r: Rig, name: string, headers: Record<string, string> = r.auth) => send(r.port, "DELETE", `/avatar/models/${name}`, { headers });
 const sha = (t: string): string => createHash("sha256").update(t).digest("hex");
 const served = async (r: Rig): Promise<Buffer | null> => { const x = await r.get("/avatar/model"); return x.status === 200 ? x.body : null; };
 
-// @spec DASH-MDL-033
+// @spec DASH-AV-MDL-033
 test("DELETE is a 404 on the LAN listener and checks Host, Origin, token, name, applied model in that order, with no slot or size check", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("a"), "Active.vrm": model("act") }, renderer: { model: "Active.vrm" } });
   assert.equal((await send(r.lanPort, "DELETE", "/avatar/models/Aiko.vrm", { headers: r.auth })).status, 404);
@@ -33,7 +33,7 @@ test("DELETE is a 404 on the LAN listener and checks Host, Origin, token, name, 
   h.destroy();
 });
 
-// @spec DASH-MDL-033, DASH-CTRL-004
+// @spec DASH-AV-MDL-033, DASH-SRV-CTRL-004
 test("a loopback DELETE without the token is refused 401 and deletes nothing", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("a") } });
   assert.equal((await send(r.port, "DELETE", "/avatar/models/Aiko.vrm")).status, 401);
@@ -41,7 +41,7 @@ test("a loopback DELETE without the token is refused 401 and deletes nothing", a
   assert.equal((await del(r, "Aiko.vrm")).status, 200);
 });
 
-// @spec DASH-MDL-034
+// @spec DASH-AV-MDL-034
 test("a name outside the grammar, undecodable, or matching no stored model is 404 and deletes nothing", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("a"), "notes.txt": Buffer.from("n") } });
   for (const n of ["..%2FAiko.vrm", "%2e%2e%2f", "notes.txt", "Aiko.VRM", "Aiko.vrm%00", "%E0%A4%A", "Unknown.vrm", "a%2Fb.vrm", "x".repeat(90) + ".vrm"]) {
@@ -51,7 +51,7 @@ test("a name outside the grammar, undecodable, or matching no stored model is 40
   assert.equal((await del(r, "AIKO.vrm")).status, 200, "a valid name for a stored model is deleted");
 });
 
-// @spec DASH-MDL-035
+// @spec DASH-AV-MDL-035
 test("the applied model, by any ASCII case, is 409 {ok:false, detail} and stays", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("a") }, renderer: { model: "aiko.vrm" } });
   for (const n of ["Aiko.vrm", "AIKO.vrm", "aiko.vrm"]) {
@@ -63,7 +63,7 @@ test("the applied model, by any ASCII case, is 409 {ok:false, detail} and stays"
   assert.deepEqual(r.ls(), ["Aiko.vrm"]);
 });
 
-// @spec DASH-MDL-036
+// @spec DASH-AV-MDL-036
 test("DELETE of a stored model that is not applied removes it (any ASCII case) and answers 200 {ok:true}", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("a"), "Bea.vrm": model("b") }, renderer: { model: "Bea.vrm" } });
   const res = await del(r, "AIKO.vrm");
@@ -73,7 +73,7 @@ test("DELETE of a stored model that is not applied removes it (any ASCII case) a
   assert.equal((await r.get("/avatar/models/Aiko.vrm")).status, 404);
 });
 
-// @spec DASH-AVR-023
+// @spec DASH-AV-AVR-023
 test("at start the applied model is the stored valid model renderer.model names (ASCII case aside), and /avatar/model serves it", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("a"), "Bea.vrm": model("b") }, renderer: { model: "aiko.vrm", zoom: 1.5, offset_y: 0.2, turn: 30 } });
   assert.deepEqual(await served(r), model("a"));
@@ -83,7 +83,7 @@ test("at start the applied model is the stored valid model renderer.model names 
   assert.deepEqual(r.rec.lines.filter((l) => l.level === "warn" && /renderer\.model/.test(JSON.stringify(l))), [], "no warning when the model exists");
 });
 
-// @spec DASH-AVR-023
+// @spec DASH-AV-AVR-023
 test("an empty renderer.model applies no model and logs no warning", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("a") } });
   assert.equal(await served(r), null);
@@ -91,7 +91,7 @@ test("an empty renderer.model applies no model and logs no warning", async (t) =
   assert.deepEqual(r.rec.lines.filter((l) => l.level === "warn" && /renderer\.model/.test(JSON.stringify(l))), []);
 });
 
-// @spec DASH-AVR-023
+// @spec DASH-AV-AVR-023
 test("a renderer.model that names no stored model, or one listed with an error, applies none and logs a warning naming renderer.model", async (t) => {
   const missing = await rig(t, { folder: true, renderer: { model: "Ghost.vrm" } });
   assert.equal(await served(missing), null);
@@ -102,7 +102,7 @@ test("a renderer.model that names no stored model, or one listed with an error, 
   assert.ok(broken.rec.lines.some((l) => l.level === "warn" && /renderer\.model/.test(JSON.stringify(l))));
 });
 
-// @spec DASH-MDL-037, DASH-AVR-024
+// @spec DASH-AV-MDL-037, DASH-AV-AVR-024
 test("a PUT /config/renderer, a dry run included, that would leave a model that is not stored or has an error is 400 with an issue on renderer.model and writes nothing", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("a"), "Broken.vrm": glb({ asset: { version: "2.0" } }, { bin: 4 }) } });
   const before = r.settings();
@@ -118,7 +118,7 @@ test("a PUT /config/renderer, a dry run included, that would leave a model that 
   assert.equal((await r.save({ model: "AIKO.vrm" }, { dryRun: true })).status, 200, "ASCII case aside");
 });
 
-// @spec DASH-MDL-037, DASH-AVR-024
+// @spec DASH-AV-MDL-037, DASH-AV-AVR-024
 test("the check is on the section as the store would hold it: a save that does not send model still fails when the stored model is not stored", async (t) => {
   const r = await rig(t, { folder: true });
   r.handEdit({ model: "Ghost.vrm" });
@@ -130,7 +130,7 @@ test("the check is on the section as the store would hold it: a save that does n
   assert.equal((await r.save({ zoom: 2, model: "" })).status, 200, "sending a blank model fixes it");
 });
 
-// @spec DASH-MDL-037
+// @spec DASH-AV-MDL-037
 test("the etag comparison comes first: a stale etag with a bad model is 409 and not 400", async (t) => {
   const r = await rig(t, { folder: true });
   assert.equal((await r.save({ model: "Ghost.vrm" })).status, 400, "with the current etag the model check answers");
@@ -138,7 +138,7 @@ test("the etag comparison comes first: a stale etag with a bad model is 409 and 
   assert.equal(res.status, 409);
 });
 
-// @spec DASH-AVR-024
+// @spec DASH-AV-AVR-024
 test("a successful save sets the applied view before it answers, with no restart: the new model is served at once, blank applies none", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("a"), "Bea.vrm": model("b") }, renderer: { model: "Aiko.vrm" } });
   const res = await r.save({ model: "bea.vrm", zoom: 2 });
@@ -150,8 +150,8 @@ test("a successful save sets the applied view before it answers, with no restart
   assert.equal((await r.get("/avatar/models")).json().active, null);
 });
 
-// @spec DASH-AVR-024
-test("a value set in the store outside the dashboard goes live with the next save of any key, the model by the rule of DASH-AVR-023", async (t) => {
+// @spec DASH-AV-AVR-024
+test("a value set in the store outside the dashboard goes live with the next save of any key, the model by the rule of DASH-AV-AVR-023", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("a"), "Bea.vrm": model("b") }, renderer: { model: "Aiko.vrm" } });
   r.handEdit({ model: "Bea.vrm" });
   assert.deepEqual(await served(r), model("a"), "not applied until a save");
@@ -159,7 +159,7 @@ test("a value set in the store outside the dashboard goes live with the next sav
   assert.deepEqual(await served(r), model("b"));
 });
 
-// @spec DASH-AVR-026
+// @spec DASH-AV-AVR-026
 test("/avatar/model, the active field and the delete guard read the applied view and never the stored section", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("a"), "Bea.vrm": model("b") }, renderer: { model: "Aiko.vrm" } });
   r.handEdit({ model: "Bea.vrm" }); // a hand edit, not saved through the dashboard
@@ -169,7 +169,7 @@ test("/avatar/model, the active field and the delete guard read the applied view
   assert.equal((await del(r, "Bea.vrm")).status, 200, "the stored model is not applied");
 });
 
-// @spec DASH-AVR-027
+// @spec DASH-AV-AVR-027
 test("an upload that replaces the applied model's file serves the new bytes under a new etag", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("old") }, renderer: { model: "Aiko.vrm" } });
   const first = await r.get("/avatar/model");
@@ -181,7 +181,7 @@ test("an upload that replaces the applied model's file serves the new bytes unde
   assert.equal((await r.get("/avatar/model", { "if-none-match": first.headers["etag"] as string })).status, 200, "the old version is no longer current");
 });
 
-// @spec DASH-AVR-028
+// @spec DASH-AV-AVR-028
 test("a delete and a save that selects the same model never both succeed", async (t) => {
   // Every model listing waits 25 ms, so a delete and a save overlap unless the applied view's lock orders them.
   const r = await rig(t, { seed: { "Keep.vrm": model("keep") }, renderer: { model: "Keep.vrm" }, pause: () => new Promise((ok) => setTimeout(ok, 25)) });
@@ -202,7 +202,7 @@ test("a delete and a save that selects the same model never both succeed", async
   assert.ok(outcomes.size > 0);
 });
 
-// @spec DASH-AVR-029
+// @spec DASH-AV-AVR-029
 test("a dry run writes nothing and changes neither the applied view nor what is served", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("a"), "Bea.vrm": model("b") }, renderer: { model: "Aiko.vrm" } });
   const before = r.settings();

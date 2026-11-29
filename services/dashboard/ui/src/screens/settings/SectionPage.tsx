@@ -143,7 +143,7 @@ function UnknownKeys({ paths, onRemove }: { paths: string[]; onRemove: () => Pro
 // @spec DASH-SET-002, DASH-SET-003, DASH-SET-004, DASH-SET-025, DASH-SET-033, DASH-SET-035
 export function SectionPage({ primary, members, only, embedded }: {
   primary: SectionModel; members: SectionModel[];
-  /** Shows only the keys this accepts (a lab's settings, DASH-LAB-002). */
+  /** Shows only the keys this accepts (a lab's settings, DASH-BODY-LAB-002). */
   only?: (key: string) => boolean;
   /** Shown inside a lab: no page heading, the section's title as a line. */
   embedded?: boolean;

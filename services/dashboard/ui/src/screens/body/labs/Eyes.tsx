@@ -3,7 +3,7 @@ import { useFeed } from "../../../state/hooks";
 import { LabSection, LabSettings, Wiring } from "./common";
 import { InjectForm } from "./InjectForm";
 
-// @spec DASH-LAB-040, DASH-LAB-041
+// @spec DASH-BODY-LAB-040, DASH-BODY-LAB-041
 export function EyesLab() {
   const events = useFeed((f) => f.events);
   const seen = events.filter((e) => e.type === "vision.summary");

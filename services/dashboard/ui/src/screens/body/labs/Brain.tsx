@@ -3,7 +3,7 @@ import { Status, type StatusInfo } from "../../../components/Status";
 import { LOBES, part, type PartId } from "../parts";
 import { LabSection, Wiring } from "./common";
 
-// @spec DASH-LAB-070
+// @spec DASH-BODY-LAB-070
 export function BrainLab({ onOpen, statuses }: { onOpen: (id: PartId) => void; statuses: Partial<Record<PartId, StatusInfo>> }) {
   return (
     <>

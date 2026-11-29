@@ -22,11 +22,11 @@ export interface DialogProps {
   /** A CSS selector inside the dialog for the element that takes focus on open (default: `[data-autofocus]`, then the first control of the body or footer, the header's Close last). */
   initialFocus?: string;
   /**
-   * False while the dialog must not be dismissed (the launch progress dialog while its action runs, DASH-UI-061): no header
+   * False while the dialog must not be dismissed (the launch progress dialog while its action runs, DASH-HOST-UI-061): no header
    * Close button, Esc and the backdrop do nothing, and a close by the browser opens it again. Default true.
    */
   dismissible?: boolean;
-  /** True when the `m` mute shortcut keeps working while this dialog is the top-most one (the launch progress dialog, DASH-UI-069). */
+  /** True when the `m` mute shortcut keeps working while this dialog is the top-most one (the launch progress dialog, DASH-HOST-UI-069). */
   muteShortcut?: boolean;
 }
 
@@ -153,10 +153,10 @@ function ModalDialog({ title, onClose, children, footer, className, initialFocus
  * that opened it once it has closed (when that control sat in a dialog that has closed since, that dialog's opener; the
  * screen heading when none is left; inside the top-most dialog while another is still open), Esc, the header's Close button and,
  * where `backdropClose` is set (informational dialogs only), a click on the backdrop close it as a cancel, the browser traps focus
- * (DASH-A11Y-005, DASH-ACC-011). Nothing is rendered while closed, so typed text is gone when it reopens (DASH-ACC-012).
+ * (DASH-SHELL-A11Y-005, DASH-SHELL-ACC-011). Nothing is rendered while closed, so typed text is gone when it reopens (DASH-SHELL-ACC-012).
  * The page behind keeps running: dialogs never block the feed or the audio sink.
  */
-// @spec DASH-A11Y-005, DASH-ACC-011, DASH-UI-033
+// @spec DASH-SHELL-A11Y-005, DASH-SHELL-ACC-011, DASH-SHELL-UI-033
 export function Dialog({ open, ...rest }: DialogProps) {
   return open ? <ModalDialog {...rest} /> : null;
 }
@@ -179,8 +179,8 @@ export interface ConfirmDialogProps {
   onCancel: () => void;
 }
 
-/** A yes-or-no dialog: Cancel and a confirm button that names the action. Never `window.confirm` (DASH-UI-033). */
-// @spec DASH-UI-033, DASH-UI-008
+/** A yes-or-no dialog: Cancel and a confirm button that names the action. Never `window.confirm` (DASH-SHELL-UI-033). */
+// @spec DASH-SHELL-UI-033, DASH-SHELL-UI-008
 export function ConfirmDialog({ open, title, children, confirmLabel, cancelLabel = "Cancel", danger, disabledReason, busy, error, onConfirm, onCancel }: ConfirmDialogProps) {
   return (
     <Dialog open={open} title={title} onClose={() => onCancel()}

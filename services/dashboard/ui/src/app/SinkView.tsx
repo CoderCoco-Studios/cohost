@@ -10,9 +10,9 @@ export const isSinkLocation = (search: string): boolean => new URLSearchParams(s
 /**
  * The audio sink view (`?sink=1`, the OBS Browser Source): the brand, the audio state and a one-line status, and nothing
  * else. Audio starts on without a click. It makes no request of its own: the `/ws` socket, `GET /audio/<id>-<seq>.wav` and
- * `POST /sink` are all the LAN listener answers (DASH-UI-011).
+ * `POST /sink` are all the LAN listener answers (DASH-SAY-UI-011).
  */
-// @spec DASH-UI-011, DASH-UI-012, DASH-UI-013, DASH-UI-014, DASH-UI-022
+// @spec DASH-SAY-UI-011, DASH-SAY-UI-012, DASH-SAY-UI-013, DASH-SAY-UI-014, DASH-SAY-UI-022
 export function SinkView({ name }: { name: string }) {
   const { audio } = useRuntime();
   const on = useStore(audio.state, (s) => s.enabled);

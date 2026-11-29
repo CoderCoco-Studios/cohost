@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { waitFor } from "@cohost/testing";
 import { ANSWER_CAP_MS, glb, model, modelOfSize, open, rig, send, tick, MiB, type Rig } from "./models-rig.js";
 
-// POST /avatar/models: the gating, the check order, the streamed write, the head checks and the commit (DASH-MDL-015..032).
+// POST /avatar/models: the gating, the check order, the streamed write, the head checks and the commit (DASH-AV-MDL-015..032).
 
 const up = (r: Rig, query: string, body: Buffer, o: { headers?: Record<string, string>; chunked?: boolean } = {}) =>
   send(r.port, "POST", `/avatar/models${query}`, { headers: { ...r.auth, ...o.headers }, body, chunked: o.chunked });
@@ -29,7 +29,7 @@ async function hold(r: Rig, name: string, extra = ""): Promise<{ finish: (rest: 
   return { whole, finish: (rest) => { h.end(rest); return h.done; }, drop: () => h.destroy() };
 }
 
-// @spec DASH-MDL-001
+// @spec DASH-AV-MDL-001
 test("the models live only in <dataDir>/dashboard/avatar-models/, created at the first upload, and nothing else is written under dataDir", async (t) => {
   const r = await rig(t, {});
   assert.deepEqual(readdirSync(r.data), [], "nothing is created at start");
@@ -41,7 +41,7 @@ test("the models live only in <dataDir>/dashboard/avatar-models/, created at the
   assert.deepEqual(readFileSync(join(r.models, "Aiko.vrm")), model("a"));
 });
 
-// @spec DASH-MDL-015
+// @spec DASH-AV-MDL-015
 test("POST /avatar/models is a 404 on the LAN listener and stores nothing", async (t) => {
   const r = await rig(t);
   const res = await send(r.lanPort, "POST", "/avatar/models?name=Aiko.vrm", { headers: r.auth, body: model("a") });
@@ -50,7 +50,7 @@ test("POST /avatar/models is a 404 on the LAN listener and stores nothing", asyn
   assert.equal((await up(r, "?name=Aiko.vrm", model("a"))).status, 201, "the same request on the full surface is served");
 });
 
-// @spec DASH-MDL-016
+// @spec DASH-AV-MDL-016
 test("an upload passes the one gate on a loopback full surface too (401 without the token); a foreign Origin is refused", async (t) => {
   const r = await rig(t);
   assert.equal((await send(r.port, "POST", "/avatar/models?name=A.vrm", { body: model("a") })).status, 401);
@@ -65,7 +65,7 @@ test("an upload passes the one gate on a loopback full surface too (401 without 
   assert.equal((await send(r.port, "POST", "/avatar/models?name=C.vrm", { headers: { ...r.auth, origin: `http://127.0.0.1:${r.port}` }, body: model("c") })).status, 201);
 });
 
-// @spec DASH-MDL-017
+// @spec DASH-AV-MDL-017
 test("the checks run in order, each answering alone and reading no body byte after it: Host, Origin, token, Content-Length, name, slot, collision, limit", async (t) => {
   const r = await rig(t, { maxBytes: MiB, seed: { "Aiko.vrm": model("a") } });
   const answers = async (query: string, headers: Record<string, string>, expected: number, why: string) => {
@@ -95,7 +95,7 @@ test("the checks run in order, each answering alone and reading no body byte aft
   assert.equal(col.json().name, "Aiko.vrm");
 });
 
-// @spec DASH-MDL-017, DASH-MDL-020
+// @spec DASH-AV-MDL-017, DASH-AV-MDL-020
 test("a collision is judged before a limit", async (t) => {
   const seed: Record<string, Buffer> = {};
   for (let i = 0; i < 20; i++) seed[`m${String(i).padStart(2, "0")}.vrm`] = model(String(i));
@@ -105,7 +105,7 @@ test("a collision is judged before a limit", async (t) => {
   assert.equal(col.json().name, "m00.vrm", "the collision answer, not the limit one");
 });
 
-// @spec DASH-MDL-018
+// @spec DASH-AV-MDL-018
 test("the stored name is the last path segment, NFC, without .vrm, outside-grammar characters as _, a letter or digit first, 76-character stem, model when empty", async (t) => {
   const r = await rig(t, {});
   const cases: [string, string][] = [
@@ -126,7 +126,7 @@ test("the stored name is the last path segment, NFC, without .vrm, outside-gramm
   assert.ok(existsSync(join(r.models, `${"x".repeat(76)}.vrm`)));
 });
 
-// @spec DASH-MDL-019
+// @spec DASH-AV-MDL-019
 test("a stored name (ASCII case aside) without replace=1 is 409 naming the stored model and stores nothing; with replace=1 the stored file keeps its name", async (t) => {
   const r = await rig(t, { seed: { "Aiko.vrm": model("old") } });
   const res = await up(r, "?name=AIKO.vrm", model("new"));
@@ -141,7 +141,7 @@ test("a stored name (ASCII case aside) without replace=1 is 409 naming the store
   assert.deepEqual(readFileSync(join(r.models, "Aiko.vrm")), model("new"));
 });
 
-// @spec DASH-MDL-020
+// @spec DASH-AV-MDL-020
 test("20 stored models refuse a new name with 409 and no model field, a replace still goes through", async (t) => {
   const seed: Record<string, Buffer> = {};
   for (let i = 0; i < 20; i++) seed[`m${String(i).padStart(2, "0")}.vrm`] = model(String(i));
@@ -156,7 +156,7 @@ test("20 stored models refuse a new name with 409 and no model field, a replace 
   assert.equal(r.ls().length, 20);
 });
 
-// @spec DASH-MDL-020
+// @spec DASH-AV-MDL-020
 test("a total of stored bytes past 2 GiB refuses an upload, a replace is judged by the total it leaves, and the total is checked again at the end of a body with no Content-Length", async (t) => {
   const r = await rig(t, { seed: { "Big.vrm": model("big"), "Small.vrm": model("small") } });
   truncateSync(join(r.models, "Big.vrm"), 2147483648 - 20_000); // sparse; its head is intact
@@ -175,7 +175,7 @@ test("a total of stored bytes past 2 GiB refuses an upload, a replace is judged 
   assert.equal(r.ls().includes("Late.vrm"), false);
 });
 
-// @spec DASH-MDL-021
+// @spec DASH-AV-MDL-021
 test("a body over dashboard.models.max_bytes is cut at the first byte over: 413, connection closed, temporary file removed, with or without Content-Length", async (t) => {
   const r = await rig(t, { maxBytes: MiB });
   const exact = await up(r, "?name=Exact.vrm", modelOfSize(MiB), { chunked: true });
@@ -204,9 +204,9 @@ test("a body over dashboard.models.max_bytes is cut at the first byte over: 413,
   assert.deepEqual(incoming(r), []);
 });
 
-// @spec DASH-MDL-022
+// @spec DASH-AV-MDL-022
 test("the body goes to .incoming-<16 hex> in the model folder, and a large upload is not held in memory", async (t) => {
-  // The write seam counts the bytes waiting in writeChunk: at most the head and one body chunk (DASH-MDL-022).
+  // The write seam counts the bytes waiting in writeChunk: at most the head and one body chunk (DASH-AV-MDL-022).
   let inflight = 0;
   let peak = 0;
   const r = await rig(t, {
@@ -244,7 +244,7 @@ test("the body goes to .incoming-<16 hex> in the model folder, and a large uploa
   assert.ok(peak <= 17 * MiB, `at most ${(peak / MiB).toFixed(1)} MiB waited in writeChunk at once`);
 });
 
-// @spec DASH-MDL-023
+// @spec DASH-AV-MDL-023
 test("an upload that sends no byte for 30 s is aborted with 408, its temporary file removed and its slot freed", async (t) => {
   const r = await rig(t, {});
   const whole = model("slow", 4096);
@@ -269,7 +269,7 @@ test("an upload that sends no byte for 30 s is aborted with 408, its temporary f
   assert.equal((await up(r, "?name=Next.vrm", model("n"))).status, 201, "the slot is free");
 });
 
-// @spec DASH-MDL-024, DASH-MDL-025
+// @spec DASH-AV-MDL-024, DASH-AV-MDL-025
 test("a bad head is 400 JSON {ok:false, detail} as soon as it is read, the temporary file removed and the connection closed without the rest", async (t) => {
   const r = await rig(t, {});
   const ok = { extensionsUsed: ["VRMC_vrm"], extensions: { VRMC_vrm: {} } };
@@ -303,7 +303,7 @@ test("a bad head is 400 JSON {ok:false, detail} as soon as it is read, the tempo
   }
 });
 
-// @spec DASH-MDL-026
+// @spec DASH-AV-MDL-026
 test("every supported extension may be required and the upload is stored; data: URIs and the container's own chunk are embedded", async (t) => {
   const supported = ["VRM", "VRMC_vrm", "VRMC_springBone", "VRMC_node_constraint", "VRMC_materials_mtoon", "VRMC_materials_hdr_emissiveMultiplier", "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_texture_transform", "KHR_mesh_quantization", "EXT_texture_webp"];
   const r = await rig(t, {});
@@ -311,7 +311,7 @@ test("every supported extension may be required and the upload is stored; data: 
   assert.equal((await up(r, "?name=All.vrm", bytes)).status, 201);
 });
 
-// @spec DASH-MDL-027
+// @spec DASH-AV-MDL-027
 test("a body shorter or longer than the header's total length is 400, the temporary file removed, nothing stored", async (t) => {
   const r = await rig(t, {});
   const whole = model("len", 64);
@@ -322,7 +322,7 @@ test("a body shorter or longer than the header's total length is 400, the tempor
   assert.equal((await up(r, "?name=Exact.vrm", whole)).status, 201);
 });
 
-// @spec DASH-MDL-028
+// @spec DASH-AV-MDL-028
 test("without replace=1 the file is hard-linked and a name that appeared meanwhile is 409; with it the file is renamed over the old one; the temporary file is removed either way", async (t) => {
   const r = await rig(t, {});
   const held = await hold(r, "Race");
@@ -342,7 +342,7 @@ test("without replace=1 the file is hard-linked and a name that appeared meanwhi
   assert.deepEqual(incoming(r), []);
 });
 
-// @spec DASH-MDL-029
+// @spec DASH-AV-MDL-029
 test("a stored upload is 201 {ok:true, model} with the list entry; a write failure is 500 {ok:false, detail} with no temporary file", async (t) => {
   const r = await rig(t, {});
   const res = await up(r, "?name=Aiko.vrm", model("a"));
@@ -360,7 +360,7 @@ test("a stored upload is 201 {ok:true, model} with the list entry; a write failu
   assert.deepEqual(incoming(r), []);
 });
 
-// @spec DASH-MDL-029
+// @spec DASH-AV-MDL-029
 test("a full disk is 507 {ok:false, detail} and the temporary file is removed", async (t) => {
   // The write seam fails the first chunk with ENOSPC, the error a full disk gives: the head is good, so the write is reached.
   const r = await rig(t, { writeChunk: async () => { throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }); } });
@@ -372,7 +372,7 @@ test("a full disk is 507 {ok:false, detail} and the temporary file is removed", 
   assert.deepEqual(r.ls(), []);
 });
 
-// @spec DASH-MDL-030
+// @spec DASH-AV-MDL-030
 test("a client that drops the connection mid-upload leaves no temporary file and frees the slot", async (t) => {
   const r = await rig(t, {});
   const held = await hold(r, "Drop");
@@ -382,13 +382,13 @@ test("a client that drops the connection mid-upload leaves no temporary file and
   assert.equal((await up(r, "?name=After.vrm", model("after"))).status, 201);
 });
 
-// @spec DASH-MDL-031
+// @spec DASH-AV-MDL-031
 test("at start every .incoming-* file in the model folder is removed and nothing else", async (t) => {
   const r = await rig(t, { seed: { ".incoming-0123456789abcdef": Buffer.from("stale"), ".incoming-x": Buffer.from("stale"), "Keep.vrm": model("keep"), "notes.txt": Buffer.from("n") } });
   assert.deepEqual(r.ls(), ["Keep.vrm", "notes.txt"]);
 });
 
-// @spec DASH-MDL-032, DASH-AVR-027
+// @spec DASH-AV-MDL-032, DASH-AV-AVR-027
 test("a stored upload changes no setting and does not select the model", async (t) => {
   const r = await rig(t, { seed: { "Old.vrm": model("old") }, renderer: { model: "Old.vrm", zoom: 1.5 } });
   const cfg = r.settings();
@@ -398,7 +398,7 @@ test("a stored upload changes no setting and does not select the model", async (
   assert.deepEqual((await r.get("/avatar/model")).body, model("old"));
 });
 
-// @spec DASH-HTTP-015
+// @spec DASH-SRV-HTTP-015
 test("the upload body is not capped at 64 KiB while the JSON and text routes still are", async (t) => {
   const r = await rig(t, {});
   assert.equal((await up(r, "?name=Big.vrm", modelOfSize(MiB))).status, 201);
@@ -407,7 +407,7 @@ test("the upload body is not capped at 64 KiB while the JSON and text routes sti
   assert.equal((await ctl(64 * 1024 + 1)).status, 413);
 });
 
-// @spec DASH-MDL-028, DASH-MDL-019
+// @spec DASH-AV-MDL-028, DASH-AV-MDL-019
 test("a directory, a symbolic link and an upper-case .VRM entry holding the derived name are a 409 naming it, never a 500", async (t) => {
   const outside = mkdtempSync(join(tmpdir(), "mdl-clash-"));
   writeFileSync(join(outside, "target.vrm"), model("t"));
@@ -425,7 +425,7 @@ test("a directory, a symbolic link and an upper-case .VRM entry holding the deri
   assert.equal(readFileSync(join(r.models, "Up.VRM")).equals(model("upper")), true);
 });
 
-// @spec DASH-MDL-021
+// @spec DASH-AV-MDL-021
 test("a header whose total length passes dashboard.models.max_bytes is refused 413 as soon as the head is read", async (t) => {
   const r = await rig(t, { maxBytes: MiB });
   const big = glb({ asset: { version: "2.0" }, extensionsUsed: ["VRMC_vrm"], extensions: { VRMC_vrm: {} } }, { bin: 2 * MiB });

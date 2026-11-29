@@ -8,7 +8,7 @@ import { setupControl } from "../src/control.js";
 import { StackService } from "../src/stack.js";
 import { AUTH, TEST_GATE, UNUSED_STORE } from "./control-fixture.js";
 
-// The audio route's `?target=` (DASH-INJ-010): the Discord connector's test input rides the same upload path as ears'.
+// The audio route's `?target=` (DASH-SRV-INJ-010): the Discord connector's test input rides the same upload path as ears'.
 
 const ids = ["chat", "eyes", "ears", "connector-discord"];
 
@@ -32,7 +32,7 @@ async function boot(states: Record<string, HealthState> = {}) {
   return { bus, post };
 }
 
-// @spec DASH-INJ-010
+// @spec DASH-SRV-INJ-010
 test("?target=connector-discord stores the clip and publishes an audio inject.request for the connector", async () => {
   const t = await boot();
   const r = await t.post("/inject/audio?level=service&target=connector-discord&remember=1");
@@ -46,7 +46,7 @@ test("?target=connector-discord stores the clip and publishes an audio inject.re
   assert.ok(t.bus.uploads.has(req!.uploadId!));
 });
 
-// @spec DASH-INJ-010
+// @spec DASH-SRV-INJ-010
 test("an audio request without ?target= or with ?target=ears targets ears", async () => {
   const t = await boot();
   assert.equal((await t.post("/inject/audio")).status, 202);
@@ -54,7 +54,7 @@ test("an audio request without ?target= or with ?target=ears targets ears", asyn
   assert.deepEqual(t.bus.of("inject.request").map((r) => r.target), ["ears", "ears"]);
 });
 
-// @spec DASH-INJ-010
+// @spec DASH-SRV-INJ-010
 test("another ?target=, ?target= on image, and ?target=connector-discord with ?source= are 400 and store and publish nothing", async () => {
   const t = await boot();
   for (const [path, type] of [
@@ -65,7 +65,7 @@ test("another ?target=, ?target= on image, and ?target=connector-discord with ?s
   assert.equal(t.bus.uploads.size, 0);
 });
 
-// @spec DASH-INJ-010, MOD-TEST-005
+// @spec DASH-SRV-INJ-010, MOD-TEST-005
 test("the not-running refusal names the connector for its target, and the ears target is not refused while only the connector is down", async () => {
   const t = await boot({ "connector-discord": "down" });
   const r = await t.post("/inject/audio?target=connector-discord");

@@ -97,7 +97,7 @@ Orientation:
 | Early-reply settings | CFG-SCH-102 to CFG-SCH-112 | 11 | 0 | 0 |
 | Structured errors and recovery editing | CFG-RCV-001 to CFG-RCV-006 | 5 | 0 | 1 |
 
-**Summary:** 267 specs: 260 implemented, 7 gaps (#370), 0 deferred. The logging design of #349 (readable terminal lines, a rotated JSON log file per program, the `logging` section replacing `LOG_LEVEL`) is built and pinned by packages/config/test/logging.test.ts, with the owner's case (an invalid config.yaml under the dashboard) in services/dashboard/test/logging.test.ts (#318 built: CFG-SEC-001, CFG-SEC-019, CFG-ENV-012). CFG-SEC-018 (a wildcard clear always works) is held by the dashboard's secret route (DASH-SECRET-014); the early-reply settings (CFG-SCH-102 to 112) are built and pinned by packages/config/test/config-early.test.ts. The `live` flag is carried by `sectionPresentation` and the `GET /config/schema` answer only (CFG-PRES-019, MOD-CFG-022).
+**Summary:** 267 specs: 260 implemented, 7 gaps (#370), 0 deferred. The logging design of #349 (readable terminal lines, a rotated JSON log file per program, the `logging` section replacing `LOG_LEVEL`) is built and pinned by packages/config/test/logging.test.ts, with the owner's case (an invalid config.yaml under the dashboard) in services/dashboard/test/logging.test.ts (#318 built: CFG-SEC-001, CFG-SEC-019, CFG-ENV-012). CFG-SEC-018 (a wildcard clear always works) is held by the dashboard's secret route (DASH-SET-SECRET-014); the early-reply settings (CFG-SCH-102 to 112) are built and pinned by packages/config/test/config-early.test.ts. The `live` flag is carried by `sectionPresentation` and the `GET /config/schema` answer only (CFG-PRES-019, MOD-CFG-022).
 
 ## Coverage notes
 
@@ -105,4 +105,4 @@ Annotated tests that cover only part of their spec line: CFG-SCH-001 (only `coho
 
 ## Work Required
 
-- Chat sources (YouTube chat design 2026-11-16): built for `chat.sources`, the `chat.youtube` section and its ranges, the `CHAT_SOURCES` override, the `chat.youtube.api_key` secret path and the example file (CFG-SCH-010, CFG-SCH-048 to CFG-SCH-054, CFG-ISO-003, CFG-ISO-007, CFG-PRES-006, CFG-USR-018). The `tools.servers.*.token` secret path (CFG-SEC-003) and the fourteen-name override map (CFG-ISO-006) are built; CFG-SEC-018's dashboard clause waits on DASH-SECRET-014.
+- Chat sources (YouTube chat design 2026-11-16): built for `chat.sources`, the `chat.youtube` section and its ranges, the `CHAT_SOURCES` override, the `chat.youtube.api_key` secret path and the example file (CFG-SCH-010, CFG-SCH-048 to CFG-SCH-054, CFG-ISO-003, CFG-ISO-007, CFG-PRES-006, CFG-USR-018). The `tools.servers.*.token` secret path (CFG-SEC-003) and the fourteen-name override map (CFG-ISO-006) are built; CFG-SEC-018's dashboard clause waits on DASH-SET-SECRET-014.

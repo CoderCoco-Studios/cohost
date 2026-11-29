@@ -10,7 +10,7 @@ import { rawSection, storedSection, testStore } from "./store-fixture.js";
 import type { StackService, StackSnapshot } from "../src/stack.js";
 
 // `tools.servers.<name>.token`: the one secret path that names a map entry (CFG-SEC-016). The dashboard sets it only for a
-// server the stored `tools` section holds, and always lets it be cleared (DASH-SECRET-013, DASH-SECRET-014, CFG-SEC-018).
+// server the stored `tools` section holds, and always lets it be cleared (DASH-SET-SECRET-013, DASH-SET-SECRET-014, CFG-SEC-018).
 
 const TOKEN = "tok-123-control-token-for-tools-secrets";
 const WEATHER = "tools.servers.weather.token";
@@ -52,7 +52,7 @@ async function boot(servers: Servers | null = WITH_WEATHER, secrets: Record<stri
   };
 }
 
-// @spec DASH-SECRET-013
+// @spec DASH-SET-SECRET-013
 test("a token for a server the stored tools section holds is set trimmed and cleared like any secret, and restart lists the running units whose secrets list declares tools.servers.*.token", async () => {
   const t = await boot();
   assert.deepEqual(t.readers, ["tools"], "only the tools unit declares tools.servers.*.token; salience and cortex read the section and use no MCP token");
@@ -66,7 +66,7 @@ test("a token for a server the stored tools section holds is set trimmed and cle
   assert.deepEqual(t.values(), {});
 });
 
-// @spec DASH-SECRET-013
+// @spec DASH-SET-SECRET-013
 test("PUT /secrets sets a configured server's token with other secrets in one write, and restart includes the tools units", async () => {
   const t = await boot();
   const rev = t.store.revision();
@@ -79,7 +79,7 @@ test("PUT /secrets sets a configured server's token with other secrets in one wr
   assert.equal(t.store.revision(), rev + 1);
 });
 
-// @spec DASH-SECRET-014
+// @spec DASH-SET-SECRET-014
 test("a set for a server the stored tools section does not hold is 404 unknown secret and writes nothing", async () => {
   const t = await boot();
   const rev = t.store.revision();
@@ -91,7 +91,7 @@ test("a set for a server the stored tools section does not hold is 404 unknown s
   assert.equal(t.logs().includes("mcp-3"), false);
 });
 
-// @spec DASH-SECRET-014, CFG-SEC-018
+// @spec DASH-SET-SECRET-014, CFG-SEC-018
 test("a clear for a server the tools section does not hold works and keeps every other secret", async () => {
   const t = await boot(null, { "llm.openai.api_key": "sk-keep" });
   const r = await t.put(`/secrets/${OTHER}`, { value: null });
@@ -101,7 +101,7 @@ test("a clear for a server the tools section does not hold works and keeps every
   assert.deepEqual(t.values(), { "llm.openai.api_key": "sk-keep" });
 });
 
-// @spec DASH-SECRET-014
+// @spec DASH-SET-SECRET-014
 test("a clear for a name never configured, and a clear with no tools section stored at all, answer 200 set false", async () => {
   const none = await boot(null);
   assert.equal((await none.put(`/secrets/${OTHER}`, { value: null })).status, 200);
@@ -110,7 +110,7 @@ test("a clear for a name never configured, and a clear with no tools section sto
   assert.equal((await noSection.put(`/secrets/${OTHER}`, { value: null })).status, 200);
 });
 
-// @spec DASH-SECRET-014, DASH-SECRET-015
+// @spec DASH-SET-SECRET-014, DASH-SET-SECRET-015
 test("PUT /secrets: a clear for an unknown server goes through, but a set for one is 404 naming the path and applies none of the request", async () => {
   const t = await boot();
   const cleared = await t.put("/secrets", { values: { [OTHER]: null, [WEATHER]: "mcp-4" } });
@@ -125,7 +125,7 @@ test("PUT /secrets: a clear for an unknown server goes through, but a set for on
   assert.equal(JSON.stringify(t.values()), before, "none of it applied, the clear included");
 });
 
-// @spec DASH-SECRET-013, DASH-SECRET-014
+// @spec DASH-SET-SECRET-013, DASH-SET-SECRET-014
 test("the stored section is read at the request, not cached: a server saved a moment ago takes its token, and one removed refuses a set but still clears", async () => {
   const t = await boot(null);
   assert.equal((await t.put(`/secrets/${WEATHER}`, { value: "early" })).status, 404, "not saved yet: the page saves the map first");
@@ -138,7 +138,7 @@ test("the stored section is read at the request, not cached: a server saved a mo
   assert.deepEqual(t.values(), {});
 });
 
-// @spec DASH-SECRET-013, DASH-SECRET-014
+// @spec DASH-SET-SECRET-013, DASH-SET-SECRET-014
 test("a name that is not a server name of the stored section (case, separators, extra segments, prototype keys) is never a set; a clear pollutes nothing", async () => {
   const t = await boot();
   for (const name of ["Weather", "we_ather", "wea.ther", "constructor", "__proto__", "a".repeat(40), ""]) {
@@ -154,7 +154,7 @@ test("a name that is not a server name of the stored section (case, separators, 
   assert.equal(({} as Record<string, unknown>).token, undefined, "no prototype was polluted");
 });
 
-// @spec DASH-SECRET-013, DASH-SECRET-014
+// @spec DASH-SET-SECRET-013, DASH-SET-SECRET-014
 test("the token is gated as every secret write is, before the stored section is looked at: 401 for none or a wrong token, writing nothing", async () => {
   const t = await boot();
   assert.equal((await t.put(`/secrets/${WEATHER}`, { value: "x" }, "")).status, 401);
@@ -162,7 +162,7 @@ test("the token is gated as every secret write is, before the stored section is 
   assert.deepEqual(t.values(), {});
 });
 
-// @spec DASH-SECRET-013, DASH-SECRET-014
+// @spec DASH-SET-SECRET-013, DASH-SET-SECRET-014
 test("the token value appears in no response, log line or error text, whether the set is accepted or refused as unknown", async () => {
   const t = await boot();
   const secret = "mcp-SECRET-VALUE-777";
@@ -175,7 +175,7 @@ test("the token value appears in no response, log line or error text, whether th
   assert.equal(t.bus.published.length, 0, "the secret never reaches the bus, hence never the feed");
 });
 
-// @spec DASH-SECRET-013, MOD-CFG-005
+// @spec DASH-SET-SECRET-013, MOD-CFG-005
 test("GET /config/tools reports the token only as set or not set, never its value", async () => {
   const t = await boot();
   assert.equal((await t.put(`/secrets/${WEATHER}`, { value: "mcp-hidden-9" })).status, 200);
@@ -189,7 +189,7 @@ test("GET /config/tools reports the token only as set or not set, never its valu
   assert.equal("servers.*.token" in keys, false);
 });
 
-// @spec DASH-SECRET-006
+// @spec DASH-SET-SECRET-006
 test("a value holding a control character (tab, CR, bell, DEL) is 400 and nothing is written", async () => {
   const t = await boot();
   for (const v of ["mcp\tx", "mcp\rx", "mcp\x07x", "mcp\x7fx"]) {
@@ -198,7 +198,7 @@ test("a value holding a control character (tab, CR, bell, DEL) is 400 and nothin
   assert.deepEqual(t.values(), {});
 });
 
-// @spec DASH-SECRET-013, DASH-SECRET-014
+// @spec DASH-SET-SECRET-013, DASH-SET-SECRET-014
 test("a set is refused 404 while the store holds no tools section or one with no servers: no server is known, so no token is stored", async () => {
   const noServers = await boot(null);
   assert.equal((await noServers.put(`/secrets/${WEATHER}`, { value: "x-1" })).status, 404, "no servers");
@@ -208,7 +208,7 @@ test("a set is refused 404 while the store holds no tools section or one with no
   assert.deepEqual({ ...noServers.values(), ...noSection.values() }, {});
 });
 
-// @spec DASH-SECRET-015
+// @spec DASH-SET-SECRET-015
 test("a multi-path PUT /secrets with a token set is refused 404 with its paths while no server is stored, and applies none of it", async () => {
   const noServers = await boot(null);
   const noSection = await boot(null);

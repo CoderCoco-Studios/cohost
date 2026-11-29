@@ -24,13 +24,13 @@ const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 0));
 const sinkCalls = (app: TestApp) => app.fetch.callsTo("POST /sink").map((c) => JSON.parse(c.body!) as Record<string, unknown>);
 const line = () => screen.getByRole("status").textContent!;
 
-// @spec DASH-UI-011
+// @spec DASH-SAY-UI-011
 test("any sink query parameter, whatever its value, selects the sink view", () => {
   for (const q of ["?sink=1", "?sink=0", "?sink", "?a=1&sink=", "?sink=true"]) assert.equal(isSinkLocation(q), true, q);
   for (const q of ["", "?", "?sinks=1", "?a=sink", "#sink"]) assert.equal(isSinkLocation(q), false, q);
 });
 
-// @spec DASH-UI-011
+// @spec DASH-SAY-UI-011
 test("the sink view is the brand, the audio state and a one-line status, with audio on and no navigation, heading or link", () => {
   boot();
   const main = screen.getByRole("main");
@@ -41,14 +41,14 @@ test("the sink view is the brand, the audio state and a one-line status, with au
   assert.equal(screen.queryAllByRole("button").length, 0, "audio is on, so there is nothing to press");
 });
 
-// @spec DASH-UI-011, DASH-UI-030
+// @spec DASH-SAY-UI-011, DASH-SHELL-UI-030
 test("the co-host's name is text, never markup", () => {
   boot({ name: "&lt;b&gt;Coco&lt;/b&gt;" });
   assert.ok(document.querySelector("main b") === null);
   assert.equal(document.querySelector(".brand-name")!.textContent, "<b>Coco</b>");
 });
 
-// @spec DASH-UI-011
+// @spec DASH-SAY-UI-011
 test("the one-line status follows the socket: connecting, connected, reconnecting", () => {
   const { app } = boot({ open: false });
   assert.equal(line(), "Connecting…");
@@ -58,7 +58,7 @@ test("the one-line status follows the socket: connecting, connected, reconnectin
   assert.equal(line(), "Reconnecting…");
 });
 
-// @spec DASH-UI-011, DASH-HOST-002
+// @spec DASH-SAY-UI-011, DASH-HOST-002
 test("whatever the feed carries, the sink page makes no request of its own", async () => {
   const { app } = boot();
   frame(app, "services", {}, {});
@@ -69,7 +69,7 @@ test("whatever the feed carries, the sink page makes no request of its own", asy
   assert.deepEqual(app.fetch.calls, []);
 });
 
-// @spec DASH-UI-011, DASH-UI-012
+// @spec DASH-SAY-UI-011, DASH-SAY-UI-012
 test("a live utterance is played from /audio/<id>-<seq>.wav, posts playing then done to /sink, and shows Playing meanwhile", async () => {
   const { app } = boot();
   utterance(app, "u1");
@@ -83,7 +83,7 @@ test("a live utterance is played from /audio/<id>-<seq>.wav, posts playing then 
   assert.deepEqual(app.fetch.calls.map((c) => `${c.method} ${c.path}`), ["POST /sink", "POST /sink"]);
 });
 
-// @spec DASH-UI-011, DASH-UI-012
+// @spec DASH-SAY-UI-011, DASH-SAY-UI-012
 test("lines that arrive while one plays wait their turn, and the status says how many wait", async () => {
   const { app } = boot();
   utterance(app, "u1"); utterance(app, "u2"); utterance(app, "u3");
@@ -96,7 +96,7 @@ test("lines that arrive while one plays wait their turn, and the status says how
   assert.equal(line(), "Playing · 1 waiting");
 });
 
-// @spec DASH-UI-013
+// @spec DASH-SAY-UI-013
 test("a replayed utterance and a repeated event id are never played again", async () => {
   const { app } = boot();
   utterance(app, "old", { replay: true });
@@ -108,14 +108,14 @@ test("a replayed utterance and a repeated event id are never played again", asyn
   assert.deepEqual(sinkCalls(app), [{ event: "playing", id: "d1", seq: 0 }]);
 });
 
-// @spec DASH-UI-022, DASH-UI-052, DASH-UI-012
+// @spec DASH-SAY-UI-022, DASH-SAY-UI-052, DASH-SAY-UI-012
 test("when the browser refuses playback nothing is posted for the never-opened line, the view says audio is off with a button, and the queue plays after it is turned on", async () => {
   const user = userEvent.setup();
   const { app } = boot();
   FakeAudio.refuse = true;
   utterance(app, "u1"); utterance(app, "u2");
   await tick();
-  assert.deepEqual(sinkCalls(app), [], "clause 0 was refused, so the line was never open and nothing is posted (DASH-UI-052)");
+  assert.deepEqual(sinkCalls(app), [], "clause 0 was refused, so the line was never open and nothing is posted (DASH-SAY-UI-052)");
   assert.match(document.body.textContent!, /Audio off/);
   assert.match(line(), /1 waiting/);
   assert.match(document.body.textContent!, /turn audio on to play the lines that are waiting/i);
@@ -128,7 +128,7 @@ test("when the browser refuses playback nothing is posted for the never-opened l
   assert.equal(screen.queryAllByRole("button").length, 0);
 });
 
-// @spec DASH-UI-014, DASH-UI-011
+// @spec DASH-SAY-UI-014, DASH-SAY-UI-011
 test("an audio error ends the line with done and the next one plays", async () => {
   const { app } = boot();
   utterance(app, "u1"); utterance(app, "u2");
@@ -139,14 +139,14 @@ test("an audio error ends the line with done and the next one plays", async () =
   assert.equal(FakeAudio.instances[1]!.src, "/audio/u2-0.wav");
 });
 
-// @spec DASH-UI-011, DASH-A11Y-004
+// @spec DASH-SAY-UI-011, DASH-SHELL-A11Y-004
 test("the status line is a polite status region, and the audio state is text beside an icon that is hidden from assistive technology", () => {
   boot();
   assert.equal(screen.getByRole("status").tagName, "P");
   assert.equal(document.querySelector(".sink-audio svg")!.getAttribute("aria-hidden"), "true");
 });
 
-// @spec DASH-UI-011, DASH-UI-012, DASH-UI-043, DASH-UI-046
+// @spec DASH-SAY-UI-011, DASH-SAY-UI-012, DASH-SAY-UI-043, DASH-SAY-UI-046
 test("a streamed line plays clause by clause from /audio/<id>-<seq>.wav, posting each clause's playing and done with its seq, and makes no other request", async () => {
   const { app } = boot();
   frame(app, "voice.utterance", { id: "L", seq: 0, text: "A.", durationMs: 10, more: true });
@@ -165,7 +165,7 @@ test("a streamed line plays clause by clause from /audio/<id>-<seq>.wav, posting
   assert.deepEqual(app.fetch.calls.map((c) => `${c.method} ${c.path}`), ["POST /sink", "POST /sink", "POST /sink", "POST /sink"]);
 });
 
-// @spec DASH-UI-011, DASH-UI-047, DASH-UI-048
+// @spec DASH-SAY-UI-011, DASH-SAY-UI-047, DASH-SAY-UI-048
 test("a live voice.stop on the sink page cuts the clip and posts the interrupted done to /sink", async () => {
   const { app } = boot();
   frame(app, "voice.utterance", { id: "L", seq: 0, text: "one two three four", durationMs: 10, more: true });

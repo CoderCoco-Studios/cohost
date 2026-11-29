@@ -11,14 +11,14 @@ import { inScope, plainLine, type FeedScope } from "./feedScope";
 import { lineIdOf } from "./flow";
 import type { BodyModel } from "./model";
 
-/** Rows that name a line carry a Follow button: a `brain.say` and the `voice.*` events (DASH-FLOW-020). */
+/** Rows that name a line carry a Follow button: a `brain.say` and the `voice.*` events (DASH-BODY-FLOW-020). */
 const FOLLOWED = new Set(["brain.say", "voice.utterance", "voice.playing", "voice.done", "voice.failed"]);
 
-/** The log counts as at its end while it is within this many px of it (DASH-UI-026). */
+/** The log counts as at its end while it is within this many px of it (DASH-SHELL-UI-026). */
 export const FOLLOW_SLACK_PX = 24;
 
 /** Memoised: a new event re-renders only the new row, not the 300 already shown. `today` is the start of the page's day. */
-// @spec DASH-UI-038, DASH-UI-041, DASH-UI-042, DASH-FLOW-011, DASH-FLOW-012, DASH-FLOW-020, DASH-BODY-023
+// @spec DASH-SAY-UI-038, DASH-SAY-UI-041, DASH-SAY-UI-042, DASH-BODY-FLOW-011, DASH-BODY-FLOW-012, DASH-BODY-FLOW-020, DASH-BODY-023
 const Row = memo(function Row({ ev, today, text, cut, plain, model, onFollow }: {
   ev: FeedEvent; today: number; text?: string; cut?: string; plain: boolean; model: BodyModel; onFollow: (line: string) => void;
 }) {
@@ -46,10 +46,10 @@ const Row = memo(function Row({ ev, today, text, cut, plain, model, onFollow }: 
 /**
  * The Activity card: a filter (All, Conversation, Vision, System), a note that times are local with the zone, the follow
  * toggle, and the rows in a `role="log"` that keeps its last 300. It follows the newest row while its end is within 24 px,
- * stops when the operator scrolls further up and says "Jump to latest" while rows keep arriving (DASH-UI-026), and is
- * `aria-busy` and dimmed while the socket is closed (DASH-UI-001).
+ * stops when the operator scrolls further up and says "Jump to latest" while rows keep arriving (DASH-SHELL-UI-026), and is
+ * `aria-busy` and dimmed while the socket is closed (DASH-SHELL-UI-001).
  */
-// @spec DASH-UI-001, DASH-UI-002, DASH-UI-041, DASH-UI-026, DASH-UI-027, DASH-UI-030, DASH-A11Y-004, DASH-BODY-018, DASH-BODY-019, DASH-BODY-020, DASH-BODY-045
+// @spec DASH-SHELL-UI-001, DASH-SHELL-UI-002, DASH-SAY-UI-041, DASH-SHELL-UI-026, DASH-SHELL-UI-027, DASH-SHELL-UI-030, DASH-SHELL-A11Y-004, DASH-BODY-018, DASH-BODY-019, DASH-BODY-020, DASH-BODY-045
 export function Feed({ scope, model, onFollow }: { scope: FeedScope; model: BodyModel; onFollow: (line: string) => void }) {
   const { now } = useRuntime();
   const events = useFeed((f) => f.events);

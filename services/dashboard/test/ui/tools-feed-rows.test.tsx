@@ -22,7 +22,7 @@ const para = (row: HTMLElement) => row.querySelector("p")!.textContent!;
 
 const request = { id: "c1", tool: "stream_info", arguments: { q: "x" }, origin: "speech", round: 1, listed: true };
 
-// @spec DASH-UI-002, DASH-UI-027
+// @spec DASH-SHELL-UI-002, DASH-SHELL-UI-027
 test("tool.request, tool.result and tool.timer each get one Tool row, with the event type as tooltip and in the accessible name", () => {
   const app = boot();
   frame(app, "tool.request", request);
@@ -37,7 +37,7 @@ test("tool.request, tool.result and tool.timer each get one Tool row, with the e
   }
 });
 
-// @spec DASH-UI-002, DASH-TOOL-024
+// @spec DASH-SHELL-UI-002, DASH-SET-TOOL-024
 test("tool.catalog and tool.confirm add no row, silently, whatever they carry", () => {
   const app = boot();
   frame(app, "tool.catalog", { intervalMs: 30000, mode: "live", servers: [], tools: [] });
@@ -47,7 +47,7 @@ test("tool.catalog and tool.confirm add no row, silently, whatever they carry", 
   assert.match(log().textContent!, /No activity yet/);
 });
 
-// @spec DASH-UI-002
+// @spec DASH-SHELL-UI-002
 test("the 300-row limit counts tool rows like any other", () => {
   const app = boot();
   for (let i = 0; i < 310; i++) frame(app, "tool.request", { ...request, id: `c${i}`, tool: `tool_${i}` });
@@ -55,14 +55,14 @@ test("the 300-row limit counts tool rows like any other", () => {
   assert.ok(!log().textContent!.includes("tool_9 "), "the oldest went first");
 });
 
-// @spec DASH-UI-002, DASH-TOOL-024
+// @spec DASH-SHELL-UI-002, DASH-SET-TOOL-024
 test("a tool.request row says which tool was asked for", () => {
   const app = boot();
   frame(app, "tool.request", request);
   assert.match(para(rows()[0]!), /stream_info/);
 });
 
-// @spec DASH-UI-002
+// @spec DASH-SHELL-UI-002
 test("a tool.result row says the status, how long it took and the start of its text; a long result is cut, not printed whole", () => {
   const app = boot();
   frame(app, "tool.result", { id: "c1", tool: "stream_info", status: "ok", content: "Playing Chess with viewers. " + "z".repeat(4000), durationMs: 42 });
@@ -74,7 +74,7 @@ test("a tool.result row says the status, how long it took and the start of its t
   assert.ok(p.length < 700, `the row holds the start of the text, not all of it (${p.length})`);
 });
 
-// @spec DASH-UI-002
+// @spec DASH-SHELL-UI-002
 test("a refused or failed result says why in words, never the raw reason code", () => {
   const app = boot();
   frame(app, "tool.result", { id: "a", tool: "post", status: "refused", reason: "not_approved", content: "", durationMs: 0 });
@@ -90,7 +90,7 @@ test("a refused or failed result says why in words, never the raw reason code", 
   for (const t of [a, b, c, d]) assert.doesNotMatch(t!, /[a-z]_[a-z]/, "no snake_case reason code");
 });
 
-// @spec DASH-TOOL-024
+// @spec DASH-SET-TOOL-024
 test("a tool.timer row says a timer went off with its note, and one with missed true says it was missed", () => {
   const app = boot();
   frame(app, "tool.timer", { id: "t1", note: "check the oven", setAt: 1, dueAt: 2 });
@@ -104,7 +104,7 @@ test("a tool.timer row says a timer went off with its note, and one with missed 
   assert.doesNotMatch(missed!, /went off/i);
 });
 
-// @spec DASH-UI-002, DASH-TOOL-024
+// @spec DASH-SHELL-UI-002, DASH-SET-TOOL-024
 test("a timer that went off and then the same timer re-published as missed are two events and two rows, each worded for its own", () => {
   const app = boot();
   frame(app, "tool.timer", { id: "t1", note: "tea", setAt: 1, dueAt: 2 });
@@ -112,7 +112,7 @@ test("a timer that went off and then the same timer re-published as missed are t
   assert.equal(rows().length, 2);
 });
 
-// @spec DASH-UI-002, DASH-UI-030
+// @spec DASH-SHELL-UI-002, DASH-SHELL-UI-030
 test("what a tool server or an argument puts in an event is text: markup, markdown and links in a tool name, result, reason, note or arguments never become elements", () => {
   const app = boot();
   const evil = '<img src=x onerror="alert(1)"><b>bold</b><script>alert(2)</script><a href="javascript:alert(3)">x</a> **md** [l](http://evil.example)';
@@ -128,7 +128,7 @@ test("what a tool server or an argument puts in an event is text: markup, markdo
   assert.ok(para(rows()[2]!).includes("<script>alert(2)</script>"));
 });
 
-// @spec DASH-UI-002
+// @spec DASH-SHELL-UI-002
 test("a malformed tool event (missing members, wrong types) still makes a row and never throws", () => {
   const app = boot();
   frame(app, "tool.request", {});
@@ -137,7 +137,7 @@ test("a malformed tool event (missing members, wrong types) still makes a row an
   assert.equal(rows().length, 3);
 });
 
-// @spec DASH-UI-041, DASH-UI-039
+// @spec DASH-SAY-UI-041, DASH-SAY-UI-039
 test("a closing brain.clause that carries a cut adds a muted suffix naming it to the line's row, for each of the nine cuts, and the line's text is unchanged", () => {
   const app = boot();
   const cuts = ["repeat", "muted", "busy", "failed", "length", "stopped", "timeout", "vetoed", "tools"];
@@ -155,7 +155,7 @@ test("a closing brain.clause that carries a cut adds a muted suffix naming it to
   });
 });
 
-// @spec DASH-UI-041
+// @spec DASH-SAY-UI-041
 test("a closing clause with no cut adds no suffix, and a cut on a line with no row adds nothing", () => {
   const app = boot();
   frame(app, "brain.say", { id: "L", text: "Fine.", emotion: "happy", more: true });

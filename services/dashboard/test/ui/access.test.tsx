@@ -10,7 +10,7 @@ const mk = (o: { local?: Storage; session?: Storage } = {}) => {
   return { local, session, events, access: createAccess({ local, session, events }) };
 };
 
-// @spec DASH-ACC-007
+// @spec DASH-SHELL-ACC-007
 test("the token is kept per tab by default (sessionStorage) and per browser on request (localStorage), under its own key", () => {
   const { access, local, session } = mk();
   access.setToken("control", "c1", "tab");
@@ -25,7 +25,7 @@ test("the token is kept per tab by default (sessionStorage) and per browser on r
   assert.equal("viewers" in access.state.get(), false, "one token");
 });
 
-// @spec DASH-ACC-007
+// @spec DASH-SHELL-ACC-007
 test("a token written to one scope leaves the other storage, and a fresh page reads the stored token back", () => {
   const { access, local, session } = mk();
   access.setToken("control", "c1", "tab");
@@ -37,7 +37,7 @@ test("a token written to one scope leaves the other storage, and a fresh page re
   assert.equal(again.state.get().control.scope, "browser");
 });
 
-// @spec DASH-ACC-007
+// @spec DASH-SHELL-ACC-007
 test("lock removes the token from both storages and memory", () => {
   const { access, local, session } = mk();
   access.setToken("control", "c1", "browser");
@@ -49,7 +49,7 @@ test("lock removes the token from both storages and memory", () => {
   assert.equal(access.state.get().control.present, false);
 });
 
-// @spec DASH-ACC-007
+// @spec DASH-SHELL-ACC-007
 test("a storage event from another tab that removes or changes a token updates this tab", () => {
   const { access, local, events } = mk();
   access.setToken("control", "c1", "browser");
@@ -67,7 +67,7 @@ test("a storage event from another tab that removes or changes a token updates t
   assert.equal(access.getToken("control"), undefined);
 });
 
-// @spec DASH-ACC-007
+// @spec DASH-SHELL-ACC-007
 test("when storage throws, the token lives in memory for the page's life and the state says so", () => {
   const { access } = mk({ local: FakeStorage.throwing(), session: FakeStorage.throwing() });
   access.setToken("control", "c1", "tab");
@@ -77,14 +77,14 @@ test("when storage throws, the token lives in memory for the page's life and the
   assert.equal(access.getToken("control"), undefined);
 });
 
-// @spec DASH-ACC-012
+// @spec DASH-SHELL-ACC-012
 test("the token never appears in the store's state", () => {
   const { access } = mk();
   access.setToken("control", "super-secret-token", "tab");
   assert.ok(!JSON.stringify(access.state.get()).includes("super-secret-token"));
 });
 
-// @spec DASH-UI-006, DASH-ACC-002
+// @spec DASH-SHELL-UI-006, DASH-SHELL-ACC-002
 test("ask opens one prompt naming the waiting action and resolves true when it is unlocked", async () => {
   const { access } = mk();
   const waiting = access.ask("control", "Restart voice");
@@ -95,7 +95,7 @@ test("ask opens one prompt naming the waiting action and resolves true when it i
   assert.equal(access.state.get().prompt, null);
 });
 
-// @spec DASH-UI-006, DASH-ACC-002
+// @spec DASH-SHELL-UI-006, DASH-SHELL-ACC-002
 test("cancelling the prompt resolves false", async () => {
   const { access } = mk();
   const waiting = access.ask("control", "Load viewers");
@@ -104,7 +104,7 @@ test("cancelling the prompt resolves false", async () => {
   assert.equal(access.state.get().prompt, null);
 });
 
-// @spec DASH-UI-006
+// @spec DASH-SHELL-UI-006
 test("requests waiting on the token share one prompt, a viewers request included", async () => {
   const { access } = mk();
   const a = access.ask("control", "Mute");
@@ -116,7 +116,7 @@ test("requests waiting on the token share one prompt, a viewers request included
   assert.equal(access.state.get().prompt, null);
 });
 
-// @spec DASH-ACC-006
+// @spec DASH-SHELL-ACC-006
 test("a prompt opened because the server rejected a stored token carries the rejection", async () => {
   const { access } = mk();
   const waiting = access.ask("control", "Save", { rejected: true });
@@ -125,7 +125,7 @@ test("a prompt opened because the server rejected a stored token carries the rej
   await waiting;
 });
 
-// @spec DASH-ACC-001, DASH-ACC-008
+// @spec DASH-SHELL-ACC-001, DASH-SHELL-ACC-008
 test("the Access panel opens and closes through the store; the token's state is only whether it is held and where", () => {
   const { access } = mk();
   access.openPanel();

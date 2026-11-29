@@ -18,10 +18,10 @@ export interface RuntimeDeps {
   now?: () => number;
   wsUrl?: string;
   createAudio?: (src: string) => HTMLAudioElement;
-  /** The sink page (`?sink`): audio starts on without a click (DASH-UI-011). */
+  /** The sink page (`?sink`): audio starts on without a click (DASH-SAY-UI-011). */
   sink?: boolean;
   /**
-   * Makes the build log terminal (DASH-UI-072): the page passes its `@xterm/xterm` adapter, a test a fake. Without it, or on
+   * Makes the build log terminal (DASH-HOST-UI-072): the page passes its `@xterm/xterm` adapter, a test a fake. Without it, or on
    * the sink page, the page keeps no build log terminal.
    */
   createTerminal?: CreateTerminal;
@@ -42,7 +42,7 @@ export interface Runtime {
   clearTimeout: (id: number) => void;
   /** The browser's local storage for the page's per-browser conveniences (a remembered choice); undefined when the browser refuses it. */
   local?: Storage;
-  /** The page's build log terminal, fed by the feed's `stack-log` messages (DASH-UI-072); none on the sink page. */
+  /** The page's build log terminal, fed by the feed's `stack-log` messages (DASH-HOST-UI-072); none on the sink page. */
   buildLog?: BuildLog;
 }
 

@@ -1,6 +1,6 @@
 import type { SVGProps } from "react";
 
-/** The inline SVG icons the UI uses. Every icon is decorative (`aria-hidden`): the control it sits in has a text label or an `aria-label` (DASH-A11Y-008). */
+/** The inline SVG icons the UI uses. Every icon is decorative (`aria-hidden`): the control it sits in has a text label or an `aria-label` (DASH-SHELL-A11Y-008). */
 const PATHS = {
   external: "M14 3h7v7M21 3l-9 9M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5",
   check: "M5 12.5l4.5 4.5L19 7.5",

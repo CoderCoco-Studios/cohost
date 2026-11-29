@@ -2,7 +2,7 @@
 import { Personality } from "../../settings/Personality";
 import { LabSection, Wiring } from "./common";
 
-// @spec DASH-LAB-110
+// @spec DASH-BODY-LAB-110
 export function PersonaLab() {
   return (
     <>

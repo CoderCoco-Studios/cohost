@@ -14,7 +14,7 @@ function setup(url = "ws://localhost:3000/ws") {
 }
 const ev = (id: string, type: string, data: Record<string, unknown> = {}, extra: Partial<FeedEvent> = {}): FeedEvent => ({ id, type, ts: 1, source: "t", data, ...extra });
 
-// @spec DASH-UI-001
+// @spec DASH-SHELL-UI-001
 test("the feed opens /ws at the page's origin, using wss over HTTPS", () => {
   const { sock } = setup("ws://localhost:3000/ws");
   assert.equal(sock().url, "ws://localhost:3000/ws");
@@ -37,7 +37,7 @@ test("status goes connecting, then open; the snapshots arrive as services and st
   assert.equal(feed.state.get().servicesAt, 1_700_000_000_000);
 });
 
-// @spec DASH-UI-001
+// @spec DASH-SHELL-UI-001
 test("a frame that is not valid JSON is dropped without throwing", () => {
   const { feed, sock } = setup();
   sock().open();
@@ -45,7 +45,7 @@ test("a frame that is not valid JSON is dropped without throwing", () => {
   assert.equal(feed.state.get().events.length, 0);
 });
 
-// @spec DASH-UI-013
+// @spec DASH-SAY-UI-013
 test("a replayed event is flagged as a replay for every listener and a live one is not", () => {
   const { feed, sock } = setup();
   const seen: [string, boolean][] = [];
@@ -56,7 +56,7 @@ test("a replayed event is flagged as a replay for every listener and a live one 
   assert.deepEqual(seen, [["1-0", true], ["2-0", false]]);
 });
 
-// @spec DASH-UI-013
+// @spec DASH-SAY-UI-013
 test("each bus event id is handled once: an event delivered live and again in a replay reaches listeners and the log once", () => {
   const { feed, clock, sock } = setup();
   let n = 0;
@@ -70,7 +70,7 @@ test("each bus event id is handled once: an event delivered live and again in a 
   assert.equal(feed.state.get().events.length, 1);
 });
 
-// @spec DASH-UI-002, DASH-BODY-045
+// @spec DASH-SHELL-UI-002, DASH-BODY-045
 test("the log keeps the rendered and part-internal event types, at most 300 of them, and drops every other type", () => {
   const { feed, sock } = setup();
   sock().open();
@@ -87,7 +87,7 @@ test("the log keeps the rendered and part-internal event types, at most 300 of t
   assert.deepEqual([...FEED_TYPES].toSorted(), ["brain.say", "brain.status", "chat.message", "control", "inject.request", "inject.result", "service.lifecycle", "speech.heard", "tool.request", "tool.result", "tool.timer", "vision.summary", "voice.done", "voice.failed", "voice.playing", "voice.utterance"]);
 });
 
-// @spec DASH-UI-003
+// @spec DASH-SHELL-UI-003
 test("brain.status and avatar.state are kept as the latest of their type", () => {
   const { feed, sock } = setup();
   sock().open();
@@ -98,7 +98,7 @@ test("brain.status and avatar.state are kept as the latest of their type", () =>
   assert.equal(feed.state.get().latest["avatar.state"]?.data.driver, "vts");
 });
 
-// @spec DASH-UI-005
+// @spec DASH-SHELL-UI-005
 test("mute state is inferred from the latest mute or unmute control event, live or in the replay; unmuted until one is seen", () => {
   const { feed, sock } = setup();
   assert.equal(feed.state.get().muted, false);
@@ -113,7 +113,7 @@ test("mute state is inferred from the latest mute or unmute control event, live 
   assert.equal(feed.state.get().muted, true);
 });
 
-// @spec DASH-UI-001
+// @spec DASH-SHELL-UI-001
 test("when the socket closes the feed records when it stopped and when the next attempt is, and reconnects after 2 s", () => {
   const { feed, clock, sock } = setup();
   sock().open();
@@ -137,14 +137,14 @@ test("when the socket closes the feed records when it stopped and when the next 
   assert.equal(after.nextAttemptAt, undefined);
 });
 
-// @spec DASH-UI-001
+// @spec DASH-SHELL-UI-001
 test("a failed attempt keeps retrying every 2 s", () => {
   const { clock } = setup();
   for (let i = 0; i < 3; i++) { FakeSocket.last().serverClose(); clock.tick(2000); }
   assert.equal(FakeSocket.instances.length, 4);
 });
 
-// @spec DASH-UI-013
+// @spec DASH-SAY-UI-013
 test("a reconnect's replay does not duplicate rows already shown", () => {
   const { feed, clock, sock } = setup();
   sock().open();
@@ -176,7 +176,7 @@ test("an unsubscribed listener hears nothing more", () => {
   assert.equal(n, 1);
 });
 
-// @spec DASH-UI-001
+// @spec DASH-SHELL-UI-001
 test("a socket constructor that throws does not spin: the feed is closed and retries once per 2 s", () => {
   const clock = new FakeClock();
   let attempts = 0;
@@ -190,7 +190,7 @@ test("a socket constructor that throws does not spin: the feed is closed and ret
   clock.tick(10_000); assert.equal(attempts, 2);
 });
 
-// @spec DASH-BODY-045, DASH-UI-002
+// @spec DASH-BODY-045, DASH-SHELL-UI-002
 test("part-internal events have their own cap: they never push out rendered rows, and only the newest 50 speech.partial are kept", () => {
   const { feed, sock } = setup();
   sock().open();

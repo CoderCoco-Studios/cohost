@@ -46,7 +46,7 @@ async function boot(o: { tts?: string; ollama?: string; control?: boolean; timeo
     setEngine: (next: string) => assert.equal(st.store.setKey("voice.engine", next).ok, true) };
 }
 
-// @spec DASH-OPT-001
+// @spec DASH-SET-OPT-001
 test("GET /options/voices fetches <tts>/v1/audio/voices and answers {voices} sorted without duplicates, no-store", async () => {
   const up = await upstream(json(200, { voices: ["bf_emma", "af_bella", "af_bella", "am_adam"] }));
   const t = await boot({ tts: up.url });
@@ -57,7 +57,7 @@ test("GET /options/voices fetches <tts>/v1/audio/voices and answers {voices} sor
   assert.deepEqual(up.hits.map((h) => `${h.method} ${h.url}`), ["GET /v1/audio/voices"]);
 });
 
-// @spec DASH-OPT-002
+// @spec DASH-SET-OPT-002
 test("GET /options/models fetches <ollama>/api/tags and answers {models} with the names sorted", async () => {
   const up = await upstream(json(200, { models: [{ name: "qwen3:8b", size: 1 }, { name: "llama3.2:3b" }, { name: "nomic-embed-text:latest" }] }));
   const t = await boot({ ollama: up.url });
@@ -68,7 +68,7 @@ test("GET /options/models fetches <ollama>/api/tags and answers {models} with th
   assert.deepEqual(up.hits.map((h) => `${h.method} ${h.url}`), ["GET /api/tags"]);
 });
 
-// @spec DASH-OPT-001, DASH-OPT-002, DASH-CTRL-005
+// @spec DASH-SET-OPT-001, DASH-SET-OPT-002, DASH-SRV-CTRL-005
 test("both routes are ungated in both control modes", async () => {
   const tts = await upstream(json(200, { voices: ["a"] }));
   const ollama = await upstream(json(200, { models: [{ name: "m" }] }));
@@ -79,7 +79,7 @@ test("both routes are ungated in both control modes", async () => {
   }
 });
 
-// @spec DASH-OPT-001, DASH-OPT-002
+// @spec DASH-SET-OPT-001, DASH-SET-OPT-002
 test("the upstream address is fixed: nothing in the request (query, headers, path) chooses or reaches another host or path, and the request's headers are not forwarded", async () => {
   const evil = await upstream(json(200, { voices: ["evil"], models: [{ name: "evil" }] }));
   const tts = await upstream(json(200, { voices: ["ok"] }));
@@ -103,7 +103,7 @@ test("the upstream address is fixed: nothing in the request (query, headers, pat
   }
 });
 
-// @spec DASH-OPT-003, DASH-OPT-001
+// @spec DASH-SET-OPT-003, DASH-SET-OPT-001
 test("an unreachable backing server is 502 {ok:false, detail} naming the cause, not cached", async () => {
   // a port nothing listens on
   const closed = `http://127.0.0.1:${await reservePort()}`;
@@ -119,7 +119,7 @@ test("an unreachable backing server is 502 {ok:false, detail} naming the cause, 
   }
 });
 
-// @spec DASH-OPT-003
+// @spec DASH-SET-OPT-003
 test("a non-2xx answer is 502 naming the status and not the upstream's text, and is not retried; a redirect is not followed", async () => {
   const LEAK = "UPSTREAM-STACKTRACE-/srv/kokoro/secret.py";
   const bad = await upstream(json(503, `{"error":"${LEAK}"}`));
@@ -137,7 +137,7 @@ test("a non-2xx answer is 502 naming the status and not the upstream's text, and
   assert.deepEqual(target.hits, [], "the redirect target was never contacted");
 });
 
-// @spec DASH-OPT-003
+// @spec DASH-SET-OPT-003
 test("a body of another shape is 502 without echoing it", async () => {
   const LEAK = "ECHO-ME-NOT";
   const bodies: [string, unknown][] = [
@@ -164,7 +164,7 @@ test("a body of another shape is 502 without echoing it", async () => {
   }
 });
 
-// @spec DASH-OPT-004
+// @spec DASH-SET-OPT-004
 test("an answer over 1 MiB is 502, whether it is declared or streamed; one just under is served", async () => {
   const big = await upstream((_q, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ voices: ["v".repeat(1024 * 1024 + 10)] })); });
   const streamed = await upstream((_q, res) => { res.writeHead(200, { "content-type": "application/json" }); res.write('{"voices":["'); const chunk = "v".repeat(64 * 1024); let n = 0; const tick = () => { if (res.destroyed) return; if (n++ < 40) { res.write(chunk); setImmediate(tick); } else res.end('"]}'); }; tick(); });
@@ -179,7 +179,7 @@ test("an answer over 1 MiB is 502, whether it is declared or streamed; one just 
   assert.equal((await (await boot({ tts: fits.url })).get("/options/voices")).status, 200);
 });
 
-// @spec DASH-OPT-003
+// @spec DASH-SET-OPT-003
 test("an upstream that does not answer within the timeout is 502 naming the timeout", async () => {
   const hang = await upstream(() => { /* never answers */ });
   const slowBody = await upstream((_q, res) => { res.writeHead(200, { "content-type": "application/json" }); res.write('{"voices":['); /* never ends */ });
@@ -193,14 +193,14 @@ test("an upstream that does not answer within the timeout is 502 naming the time
   assert.equal(r2.status, 502, "a body that stalls is cut off too");
 });
 
-// @spec DASH-OPT-003
+// @spec DASH-SET-OPT-003
 test("the default timeout is 3 s", async () => {
   const mod = await import("../src/options.js");
   assert.equal(mod.OPTIONS_TIMEOUT_MS, 3000);
   assert.equal(mod.OPTIONS_MAX_BYTES, 1024 * 1024);
 });
 
-// @spec DASH-OPT-004
+// @spec DASH-SET-OPT-004
 test("the pick-list routes are not served on the LAN listener, and only GET is served on the full surface", async () => {
   const up = await upstream(json(200, { voices: ["a"], models: [{ name: "m" }] }));
   const t = await boot({ tts: up.url, ollama: up.url });
@@ -213,7 +213,7 @@ test("the pick-list routes are not served on the LAN listener, and only GET is s
   assert.deepEqual(up.hits, []);
 });
 
-// @spec DASH-OPT-001
+// @spec DASH-SET-OPT-001
 test("while voice.engine is kokoro the voice list is fetched from the TTS server", async () => {
   const up = await upstream(json(200, { voices: ["b", "a"] }));
   const t = await boot({ tts: up.url, engine: "kokoro" });
@@ -223,7 +223,7 @@ test("while voice.engine is kokoro the voice list is fetched from the TTS server
   assert.equal(up.hits.length, 1);
 });
 
-// @spec DASH-OPT-005
+// @spec DASH-SET-OPT-005
 test("with any engine but kokoro the voice list is 502 'no voice list for engine <name>', no-store, and no voice server is contacted", async () => {
   const up = await upstream(json(200, { voices: ["never"] }));
   for (const engine of ["openai", "pocket", "stub"]) {
@@ -236,7 +236,7 @@ test("with any engine but kokoro the voice list is 502 'no voice list for engine
   assert.deepEqual(up.hits, [], "no request reached the voice server");
 });
 
-// @spec DASH-OPT-005, DASH-OPT-001
+// @spec DASH-SET-OPT-005, DASH-SET-OPT-001
 test("the engine is read per request: switching the stored engine changes the next answer", async () => {
   const up = await upstream(json(200, { voices: ["a"] }));
   const t = await boot({ tts: up.url, engine: "kokoro" });

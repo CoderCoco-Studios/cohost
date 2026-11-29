@@ -1,4 +1,4 @@
-// Shared rig for the renderer relay tests (DASH-AVR-*, DASH-AVP-*, the avatar share of DASH-HOST-002 and DASH-SRV-CTRL-005): a
+// Shared rig for the renderer relay tests (DASH-AV-AVR-*, DASH-AV-AVP-*, the avatar share of DASH-HOST-002 and DASH-SRV-CTRL-005): a
 // running dashboard (models-rig) on a bus that records and delivers avatar frames and avatar.state events, a fake clock, and a
 // WebSocket test client. Everything is observed over HTTP and on the relay socket, so the tests name no module of the
 // implementation; the two seams the implementation owes are declared here and passed as `dashboardService` dependencies:

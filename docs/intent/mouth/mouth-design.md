@@ -76,7 +76,7 @@ Because each output has its own queue, two outputs can drift apart in time: a li
 
 ### The dashboard sink is not a mouth output
 
-The dashboard's browser page (`?sink=1`, often an OBS Browser Source) is a sink the dashboard owns ([dashboard](../dashboard/dashboard-design.md) audio sink). The owner routes the co-host's voice to it by opening the page where it should play, and switches it with the page's own audio toggle. mouth neither starts it nor gates it, and the `mouth.outputs` table does not list it (Decisions: dashboard sink in the routing table). The dashboard's Services tab shows mouth's health like any service; its per-output state is the heartbeat's `deps` (one key per output, MOUTH-HLTH-001).
+The dashboard's browser page (`?sink=1`, often an OBS Browser Source) is a sink the dashboard owns ([dashboard say](../dashboard/say/say-design.md#playback-on-the-page) audio sink). The owner routes the co-host's voice to it by opening the page where it should play, and switches it with the page's own audio toggle. mouth neither starts it nor gates it, and the `mouth.outputs` table does not list it (Decisions: dashboard sink in the routing table). The dashboard's Services tab shows mouth's health like any service; its per-output state is the heartbeat's `deps` (one key per output, MOUTH-HLTH-001).
 
 ## Startup Plans
 

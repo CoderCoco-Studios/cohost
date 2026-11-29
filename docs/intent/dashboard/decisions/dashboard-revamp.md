@@ -1,6 +1,6 @@
 # Dashboard revamp
 
-Decision record for rebuilding the dashboard UI. It states why the old page was replaced, the options weighed for each material choice and the selection, and, in the audit at the end, every defect found in the old page with the spec lines that fix it or the reason it is left. The resulting design is [dashboard-design.md](../dashboard-design.md) (The UI); the behaviour is the `DASH-UI`, `DASH-VIEWERS`, `DASH-ACC`, `DASH-NAV`, `DASH-THEME`, `DASH-A11Y`, `DASH-SET`, `DASH-BUILD`, `DASH-SECRET` and `DASH-OPT` lines of [dashboard-specs.md](../dashboard-specs.md).
+Decision record for rebuilding the dashboard UI. It states why the old page was replaced, the options weighed for each material choice and the selection, and, in the audit at the end, every defect found in the old page with the spec lines that fix it or the reason it is left. The resulting design is the dashboard's UI leaves, chiefly [shell](../shell/shell-design.md), [settings](../settings/settings-design.md), [viewers](../viewers/viewers-design.md) and the UI build in [server](../server/server-design.md#ui-technology-build-and-serving); the behaviour is in their spec files, [shell-specs.md](../shell/shell-specs.md), [settings-specs.md](../settings/settings-specs.md), [viewers-specs.md](../viewers/viewers-specs.md) and the `DASH-SRV-BUILD` lines of [server-specs.md](../server/server-specs.md).
 
 ## Context
 
@@ -217,4 +217,4 @@ Reported, not changed in this work unless a row says fixed: the backend HTTP and
 | O3 | `POST /control` and `POST /sink` answer 500 with raw error text for bad JSON or a bad `cmd`, where 400 is meant. | dashboard HTTP | Deferred: changes the behaviour of existing routes (DASH-SRV-HTTP-004, DASH-SRV-HTTP-007) outside this work; the UI shows the status and detail either way (DASH-SHELL-UI-015). |
 | O4 | `docs/advanced/reference/http.md` says lifecycle routes answer 409 for the dashboard itself; the code answers 404 "unknown service". | docs site | Fixed by DASH-SRV-DOCS-016: the page says a lifecycle route answers 404 for the dashboard itself and 409 only while another action holds the lock. |
 | O5 | No endpoint reports mute or pause state. | control plane | Deferred: recorded in Open Questions (C16). The inject size limits are read from `GET /config/dashboard` (C20). |
-| O6 | The Spec Coverage table in `docs/arrows/dashboard.md` disagrees with its own status line. | arrow overlay | Fixed: the arrow doc's coverage table is rebuilt from the spec file's markers. |
+| O6 | The Spec Coverage table of the dashboard's arrow doc disagrees with its own status line. | arrow overlay | Fixed: the arrow doc's coverage table is rebuilt from the spec file's markers. |

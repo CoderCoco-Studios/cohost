@@ -14,7 +14,7 @@ import { SESSION_COOKIE, newSession } from "../src/access.js";
 import { AUTH } from "./control-fixture.js";
 import { brokenStore, dbState, rawSection, storedSection, testStore, type BrokenCause, type TestStore } from "./store-fixture.js";
 
-// Config recovery mode's handler over a settings store that cannot be used (DASH-RCV-*), driven over HTTP.
+// Config recovery mode's handler over a settings store that cannot be used (DASH-HOST-RCV-*), driven over HTTP.
 
 interface Rig { url: string; port: number; st: TestStore; logs: string[]; notices: string[]; valid: () => number; close: () => Promise<void> }
 

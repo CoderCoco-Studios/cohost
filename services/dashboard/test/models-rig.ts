@@ -1,4 +1,4 @@
-// Shared rig for the avatar model store tests (DASH-MDL-*, the applied view): glTF binary fixtures and a running dashboard
+// Shared rig for the avatar model store tests (DASH-AV-MDL-*, the applied view): glTF binary fixtures and a running dashboard
 // (the real `dashboardService` on `runService`, both listeners, a throwaway data dir and settings store). Everything is
 // observed over HTTP and on disk, so the tests name no module of the implementation.
 import http from "node:http";

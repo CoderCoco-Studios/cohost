@@ -59,15 +59,16 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
   const now = deps.now ?? Date.now;
   const feed = createFeed({ url: deps.wsUrl ?? feedUrl(), createSocket: deps.createSocket, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout, now });
   const theme = createTheme({ storage: local, root: deps.themeRoot });
-  const audio = createAudio({ feed, sink: (report, opts) => api.sink(report, opts), createAudio: deps.createAudio, enabled: deps.sink, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout });
+  const setT = deps.setTimeout ?? ((fn: () => void, ms: number) => window.setTimeout(fn, ms));
+  const clearT = deps.clearTimeout ?? ((id: number) => window.clearTimeout(id));
+  const say = createSayTimeline({ feed, now, setTimeout: setT, clearTimeout: clearT });
+  // The say timeline learns which lines this tab played from the reports the tab posts (DASH-SAY-013).
+  const audio = createAudio({ feed, sink: (report, opts) => { if (report.event === "playing") say.playedHere(report.id); return api.sink(report, opts); }, createAudio: deps.createAudio, enabled: deps.sink, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout });
   let buildLog: BuildLog | undefined;
   if (deps.createTerminal && !deps.sink) {
     const log = createBuildLog({ createTerminal: deps.createTerminal, root: deps.themeRoot ?? document.documentElement, matchMedia: deps.matchMedia });
     feed.onStackLog((msg) => log.receive(msg));
     buildLog = log;
   }
-  const setT = deps.setTimeout ?? ((fn: () => void, ms: number) => window.setTimeout(fn, ms));
-  const clearT = deps.clearTimeout ?? ((id: number) => window.clearTimeout(id));
-  const say = createSayTimeline({ feed, now, setTimeout: setT, clearTimeout: clearT });
   return { access, api, feed, theme, audio, say, now, local, buildLog, setTimeout: setT, clearTimeout: clearT };
 }

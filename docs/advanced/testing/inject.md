@@ -22,7 +22,7 @@ Every service that talks to the outside world is a publisher and subscriber of [
 | Service-level text, image or audio | The test inputs of the dashboard's labs (Nerves, Ears, Eyes, Thinking, Attention), or `POST /inject/text` with `level: service`, `POST /inject/image`, `POST /inject/audio` | The real path through `chat`, `eyes` or `ears`: the dashboard publishes `inject.request`, the service answers with `inject.result`, and the upload travels through Redis | The target service running; a model or [STT](../../start/glossary.md#stt) server unless its stub engine is on |
 | Bus-level text | `POST /inject/text` with `level: bus` and `as` set to `chat`, `speech` or `vision` | Publishes `chat.message`, `speech.heard` or `vision.summary` directly with `injected: true`; no `inject.result` | Redis and the dashboard |
 | Any bus event | `mise run bus:pub -- <type> '<json>'` | A zod-validated publish with source `dev-pub` | Redis only |
-| Operator controls | `POST /control` with `say`, `mute`, `unmute`, `forget_context`, `reload_personality`, `pause` or `resume`, and an optional `target` | The `control` event | Redis and the dashboard |
+| Operator controls | `POST /control` with `say` (which needs `text` and an `id`, a new UUID version 4 for each line), `mute`, `unmute`, `forget_context`, `reload_personality`, `pause` or `resume`, and an optional `target` | The `control` event | Redis and the dashboard |
 | A unit's declared input | The **Test** side panel on a service's row on the **Services** screen, or `POST /inject/event` with `{ unit, type, data }` | One bus event the service declares as an input, refused when that service is not running | The service running |
 | Stub backends | An isolated start of the unit (the **Isolated** switch in the **Start** dialog, or `mise run cohostctl -- start <service> --isolated`), or the real keys `vision.provider: stub`, `ears.stt_engine: stub`, `voice.engine: stub`, `llm.provider: mock`, `chat.sources: [fake]`, `mouth.outputs.dryrun.enabled: true` | The service's own code with the outside call replaced | Nothing outside |
 
@@ -101,7 +101,7 @@ Add the dashboard (`mise run dashboard`, then <http://localhost:3000>, the port 
 curl -XPOST localhost:3000/control -H "authorization: Bearer $CONTROL_TOKEN" -H 'content-type: application/json' -d "{\"cmd\":\"say\",\"id\":\"$(uuidgen)\",\"text\":\"hi\"}"
 ```
 
-A `say` needs an `id`, a UUID version 4 (here from `uuidgen`), which every event of the line carries. This answers 202 with that id and puts a `control` event on the bus. The page plays audio only after you turn it on with the header's **Audio off** button (it then reads **Audio on**), because browsers block autoplay.
+A `say` needs an `id`, a new UUID version 4 for each line (here from `uuidgen`; in PowerShell, `[guid]::NewGuid()`), which every event of the line carries. This answers 202 with that id and puts a `control` event on the bus. The page plays audio only after you turn it on with the header's **Audio off** button (it then reads **Audio on**), because browsers block autoplay.
 
 ## Recipe C: a hand-made input for a downstream service
 

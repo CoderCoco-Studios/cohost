@@ -31,8 +31,10 @@ export interface SayLine {
   brain?: BusStep & { reason: string };
   audio?: BusStep & { durationMs: number };
   sinks: SinkSteps[];
-  /** No event for `LINE_TIMEOUT_MS` while the line was still waiting (DASH-SAY-019). */
+  /** No event for `LINE_TIMEOUT_MS` while the line was still waiting (DASH-SAY-019); a later event of the line clears it. */
   timedOut: boolean;
+  /** This page played the line: its audio posted `playing` for it (DASH-SAY-013). */
+  playedHere: boolean;
 }
 
 export interface SayState { lines: SayLine[] }
@@ -48,8 +50,10 @@ export interface SayTimeline {
   sent(id: string): void;
   /** The send failed (a 400, a 500 or a network error): `detail` is the status and the server's detail. */
   notSent(id: string, detail: string): void;
-  /** Whether this page minted and registered `id`. */
+  /** Whether this page minted and registered `id` (the preview's play rule, DASH-SAY-021, reads it). */
   has(id: string): boolean;
+  /** This page's audio posted `playing` for line `id`: its `dashboard` reports include this tab (DASH-SAY-013). */
+  playedHere(id: string): void;
 }
 
 export interface SayDeps {
@@ -70,6 +74,9 @@ export function mintLineId(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Arra
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/** Whether a sink reported a fallback: mouth's `voice.playing` for the line is then its fallback clip, not the line. */
+export const isFallback = (s: SinkSteps): boolean => s.failed?.fallback !== undefined;
+
 /** Whether a sink has finished with the line: its `done`, or a `voice.failed` with nothing playing on it. */
 const sinkEnded = (s: SinkSteps): boolean => s.done !== undefined || (s.failed !== undefined && s.playing === undefined);
 
@@ -83,8 +90,19 @@ export function lineWaiting(line: SayLine): boolean {
   return line.notSent === undefined && !line.timedOut && !lineEnded(line);
 }
 
-/** The line after one of its bus events, or the line itself when the event says nothing the timeline shows. */
+/**
+ * The line after one of its bus events. Any event of the line shows it was sent and is still reported, so it clears a
+ * Not sent (the answer was lost, the request was not: DASH-SAY-017) and a timeout (DASH-SAY-019).
+ */
 function apply(line: SayLine, ev: FeedEvent): SayLine {
+  const steps = applyStep(line, ev);
+  if (line.notSent === undefined && !line.timedOut) return steps;
+  const { notSent: _n, ...rest } = steps;
+  return { ...rest, timedOut: false };
+}
+
+/** The line with the step one of its bus events reports, or the line itself when the event says nothing the timeline shows. */
+function applyStep(line: SayLine, ev: FeedEvent): SayLine {
   const d = ev.data as Record<string, unknown>;
   const ts = ev.ts;
   switch (ev.type) {
@@ -113,10 +131,13 @@ function apply(line: SayLine, ev: FeedEvent): SayLine {
   }
 }
 
-/** The types whose `id` names a line (event-bus Streamed lines) and that the timeline shows. */
+/**
+ * The types whose `id` names a line (event-bus Streamed lines) and that the timeline shows. `voice.stop` is not one: it names
+ * lines in a list or none at all, and the stopped line's sinks report their `done`, which is.
+ */
 const LINE_TYPES: ReadonlySet<string> = new Set(["brain.say", "voice.utterance", "voice.playing", "voice.failed", "voice.done"]);
 
-// @spec DASH-SAY-010, DASH-SAY-011, DASH-SAY-018, DASH-SAY-019
+// @spec DASH-SAY-010, DASH-SAY-011, DASH-SAY-013, DASH-SAY-017, DASH-SAY-018, DASH-SAY-019
 export function createSayTimeline(deps: SayDeps): SayTimeline {
   const state = createStore<SayState>({ lines: [] });
   const timers = new Map<string, number>();
@@ -161,7 +182,7 @@ export function createSayTimeline(deps: SayDeps): SayTimeline {
     begin(text) {
       const id = mintLineId(deps.random);
       state.set((s) => {
-        const lines = [{ id, text, sinks: [], timedOut: false } satisfies SayLine, ...s.lines];
+        const lines = [{ id, text, sinks: [], timedOut: false, playedHere: false } satisfies SayLine, ...s.lines];
         for (const dropped of lines.slice(SAY_KEPT)) stopTimer(dropped.id);
         return { lines: lines.slice(0, SAY_KEPT) };
       });
@@ -171,5 +192,6 @@ export function createSayTimeline(deps: SayDeps): SayTimeline {
     sent(id) { update(id, (l) => ({ ...l, sent: { at: deps.now() } })); },
     notSent(id, detail) { update(id, (l) => ({ ...l, notSent: detail })); stopTimer(id); },
     has: (id) => line(id) !== undefined,
+    playedHere(id) { update(id, (l) => (l.playedHere ? l : { ...l, playedHere: true })); },
   };
 }

@@ -56,6 +56,16 @@ test("a preview not routed to the dashboard alone, or a dashboard route without 
     { cmd: "say", text: "hi", preview: true, route: [] },
     { cmd: "say", text: "hi", route: ["dashboard"] },
     { cmd: "say", text: "hi", preview: false, route: ["dashboard"] },
+    { cmd: "mute", route: ["dashboard"] },
+  ]);
+});
+
+// @spec DASH-SAY-023
+test("while previews are not built, any preview is a 400, even one routed to the dashboard alone", async () => {
+  await refused([
+    { cmd: "say", text: "hi", preview: true, route: ["dashboard"] },
+    { cmd: "say", text: "hi", preview: true },
+    { cmd: "say", text: "hi", preview: false },
   ]);
 });
 

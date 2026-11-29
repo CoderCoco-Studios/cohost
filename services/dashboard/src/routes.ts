@@ -332,18 +332,21 @@ function sendUnlessStarted(res: http.ServerResponse, status: number, text: strin
  * Why a `POST /control` body is refused before anything is published (design: The say path), or undefined. What the event
  * schema rejects is not checked here: it stays a failure of the publish (DASH-HTTP-004, DASH-SAY-009).
  */
-// @spec DASH-SAY-003, DASH-SAY-004, DASH-SAY-005, DASH-SAY-006
+// @spec DASH-SAY-003, DASH-SAY-004, DASH-SAY-005, DASH-SAY-006, DASH-SAY-023
 export function sayRefusal(body: Record<string, unknown>): string | undefined {
   if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
   const say = body.cmd === "say";
+  const dashboardOnly = Array.isArray(body.route) && body.route.length === 1 && body.route[0] === "dashboard";
   if (!say) {
     const extra = ["voice", "speed", "preview", "id"].filter((k) => k in body);
-    return extra.length ? `${extra.join(", ")} ${extra.length === 1 ? "is" : "are"} only for cmd "say"` : undefined;
+    if (extra.length) return `${extra.join(", ")} ${extra.length === 1 ? "is" : "are"} only for cmd "say"`;
+    return dashboardOnly ? 'the route ["dashboard"] is only for a preview' : undefined;
   }
   if (typeof body.text !== "string" || body.text.trim() === "") return "a say needs a non-blank text";
   if ("target" in body && body.target !== "cortex") return "a say's target can only be cortex";
-  const dashboardOnly = Array.isArray(body.route) && body.route.length === 1 && body.route[0] === "dashboard";
   if (body.preview === true && !dashboardOnly) return 'a preview\'s route can only be ["dashboard"]';
   if (dashboardOnly && body.preview !== true) return 'the route ["dashboard"] is only for a preview';
+  // Previews are not built yet: the line would be spoken everywhere (DASH-SAY-007, DASH-SAY-008 are deferred).
+  if ("preview" in body) return "previews are not available yet";
   return undefined;
 }

@@ -370,7 +370,7 @@ Compared with `docs/plans/control-plane.md` (written at `95afa19`), what landed:
 
 Files in this segment:
 - `packages/control/src/index.ts`, `cli.ts`, `config.ts`, `controller.ts`, `health.ts`, `healthcheck.ts`, `latency.ts`, `lock.ts`, `manifest.ts`, `runtime.ts`, `docker.ts`, `stack.ts`, `build-progress.ts`, `build-terminal.ts`
-- `packages/control/test/cli.test.ts`, `cli-main.test.ts`, `compose.test.ts`, `config.test.ts`, `controller.test.ts`, `health.test.ts`, `health-clock.test.ts`, `healthcheck.test.ts`, `latency.test.ts`, `launch.e2e.test.ts`, `lock.test.ts`, `manifest.test.ts`, `runtime.test.ts`, `stack.test.ts`, `stack-rebuild.test.ts`, `build-progress.test.ts`, `build-terminal.test.ts`; captured Compose output in `packages/control/test/fixtures/compose-json/`
+- `packages/control/test/cli.test.ts`, `cli-main.test.ts`, `compose.test.ts`, `config.test.ts`, `controller.test.ts`, `health.test.ts`, `health-clock.test.ts`, `healthcheck.test.ts`, `latency.test.ts`, `launch.e2e.ts`, `lock.test.ts`, `manifest.test.ts`, `runtime.test.ts`, `stack.test.ts`, `stack-rebuild.test.ts`, `build-progress.test.ts`, `build-terminal.test.ts`; captured Compose output in `packages/control/test/fixtures/compose-json/`
 - `packages/control/package.json`, `packages/control/tsconfig.json`
 - `packages/shared/src/lifecycle.ts` (the heartbeat publisher, `startHeartbeat`; shared-runtime owns its tests)
 - `docs/plans/control-plane.md` (original plan, superseded by this document, compared above)

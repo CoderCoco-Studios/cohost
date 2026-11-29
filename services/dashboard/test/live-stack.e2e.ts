@@ -9,7 +9,7 @@ import { openStore } from "@cohost/store";
 
 // MOD-TEST-007 end to end: the whole stack under Docker with every unit's isolation preset, a real dashboard process
 // in front of it, and each unit's declared input answered by that unit. Heavy (the first run pulls images), so it runs
-// only where COHOST_LIVE_STACK=1, Docker answers, and ports 3000 and 3001 are free (the dashboard under test binds them).
+// only through `mise run test:live` (COHOST_LIVE_STACK=1), where Docker answers, and ports 3000 and 3001 are free (the dashboard under test binds them).
 // The dashboard opens the test environment's temporary settings store (scripts/test-env.sh), seeded from the examples. Before
 // it starts, the test sets there a control token of its own (sent as the bearer; the dashboard refuses a CONTROL_TOKEN in its
 // own environment, settings-store STORE-TOK-005) and the settings of STAND_INS: each unit's stand-in backends (the values of
@@ -34,7 +34,7 @@ const sh = (args: string[]) => new Promise<string>((resolve, reject) => {
   execFile(docker.bin, args, { env, cwd: root, timeout: 30_000, maxBuffer: 64 << 20 }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
 });
 const skip = process.env.COHOST_LIVE_STACK !== "1" ? "set COHOST_LIVE_STACK=1 to run the live stack test"
-  : !process.env.COHOST_TEST_ENV ? "run through scripts/test-env.sh (mise run test), so the store is a temporary one"
+  : !process.env.COHOST_TEST_ENV ? "run through scripts/test-env.sh (mise run test:live), so the store is a temporary one"
   : !docker.ok ? docker.detail
   : await sh(["info"]).then(() => undefined, () => "no reachable Docker daemon");
 

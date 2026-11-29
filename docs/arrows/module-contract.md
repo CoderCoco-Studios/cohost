@@ -50,7 +50,7 @@ Under the one-place configuration design ([decision](../decisions/config-in-one-
 ### Tests
 - packages/control/test/manifest.test.ts, manifest-contract.test.ts, derived-lists.test.ts, needs.test.ts, independence.test.ts
 - packages/config/test/editor.test.ts
-- services/dashboard/test/settings.test.ts, inject-event.test.ts, stack-rebuild.test.ts, unit-contract.test.ts, live-stack.e2e.test.ts
+- services/dashboard/test/settings.test.ts, inject-event.test.ts, stack-rebuild.test.ts, unit-contract.test.ts, live-stack.e2e.ts
 - services/dashboard/test/ui/services.test.tsx, services-test-sheet.test.tsx
 - services/{affect,avatar,chat,connector-discord,cortex,ears,eyes,memory,mouth,salience,voice}/test/contract.test.ts; services/cortex/test/independence.test.ts; services/salience/test/independence.test.ts; services/memory/test/main.test.ts
 

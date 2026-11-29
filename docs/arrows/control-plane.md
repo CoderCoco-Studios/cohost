@@ -51,7 +51,7 @@ Built since the one-place configuration design ([decision](../decisions/config-i
 - packages/control/test/latency.test.ts
 - packages/control/test/latency-early.test.ts
 - packages/control/test/perf-baseline.test.ts
-- packages/control/test/launch.e2e.test.ts
+- packages/control/test/launch.e2e.ts
 - packages/control/test/lock.test.ts
 - packages/control/test/manifest.test.ts
 - packages/control/test/runtime.test.ts

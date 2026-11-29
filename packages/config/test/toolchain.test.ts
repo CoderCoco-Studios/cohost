@@ -208,7 +208,7 @@ const CONFIG_TASKS = ["get", "set", "reset", "secret", "personality", "token", "
 // @spec DEPLOY-TOOL-005
 test("mise.toml defines every task of the command surface, one dev:<service> per service but the dashboard", () => {
   const names = new Set(miseTasks().keys());
-  for (const n of ["install", "build:native", "build:ts", "build:ui", "build", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:rust-example", "dev", "infra:up", "infra:down", "dashboard", "dashboard:ui", "cohostctl", ...CONFIG_TASKS, "deliver", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
+  for (const n of ["install", "build:native", "build:ts", "build:ui", "build", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:rust-example", "dev", "infra:up", "infra:down", "dashboard", "dashboard:ui", "cohostctl", ...CONFIG_TASKS, "deliver", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
     assert.ok(names.has(n), `task ${n}`);
   }
   for (const s of devServices) assert.ok(names.has(`dev:${s}`), `dev:${s}`);
@@ -282,7 +282,7 @@ test("the task dependencies are exactly the specified graph", () => {
     "build:ts": ["install"], "build:ui": ["build:ts"], typecheck: ["install"], "dashboard:ui": ["build:ts"], deliver: ["build:native", "install"],
     "stub:llm": ["install"], "stub:tts": ["install"], "docs:build": ["install"], "docs:dev": ["install"], "docs:preview": ["install"],
     build: ["build:native", "build:ts", "build:ui"], "lint:ts": ["typecheck"], lint: ["lint:rust", "lint:ts"], test: ["build", "test:rust"],
-    "test:launch": ["build", "doctor:docker"], reflect: ["build:native", "build:ts"], consolidate: ["build:native", "build:ts"], reembed: ["build:native", "build:ts"],
+    "test:launch": ["build", "doctor:docker"], "test:live": ["build", "doctor:docker"], reflect: ["build:native", "build:ts"], consolidate: ["build:native", "build:ts"], reembed: ["build:native", "build:ts"],
     "bus:pub": ["build:native", "build:ts"], "bus:tail": ["build:native", "build:ts"], "bus:bench": ["build:native", "build:ts"], "perf:connector": ["build:native", "build:ts"],
     "perf:baseline": ["build:native", "build:ts", "doctor:docker"], "hooks:schemas": ["build:ts"], cohostctl: ["build:native", "install"], dashboard: ["build:native", "build:ui"],
     "infra:up": ["doctor:docker"], "infra:down": ["doctor:docker"], smoke: ["doctor:docker"],
@@ -338,6 +338,18 @@ test("test:rust runs the Rust tests and the Windows check; test and test:only ru
   }
   assert.deepEqual(task("test:only").depends, []);
   assert.deepEqual(task("test:file").run, ["scripts/test-env.sh node --import tsx --test"], "the files given after the task name are its arguments");
+  assert.deepEqual(task("test:launch").run, ["scripts/test-env.sh node --import tsx --test packages/control/test/launch.e2e.ts"]);
+  assert.deepEqual(task("test:live").run, ["scripts/test-env.sh node --import tsx --test services/dashboard/test/live-stack.e2e.ts"]);
+  assert.match(JSON.stringify(task("test:live").env), /COHOST_LIVE_STACK\W+1/);
+  // No file the suite's globs match starts a container: those tests are *.e2e.ts, outside the globs (DEPLOY-TOOL-012).
+  const suiteFiles = ["packages", "services"].flatMap((top) => readdirSync(join(repoRoot, top)).flatMap((d) => {
+    const dirs = [join(top, d, "test"), join(top, d, "test", "ui")].filter((x) => existsSync(join(repoRoot, x)));
+    return dirs.flatMap((x) => readdirSync(join(repoRoot, x)).filter((f) => /\.test\.tsx?$/.test(f)).map((f) => join(x, f)));
+  }));
+  assert.ok(suiteFiles.length > 100, "the scan saw the suite");
+  const real = suiteFiles.filter((f) => /\bresolveDockerBin\(/.test(readRepo(f)));
+  assert.deepEqual(real, [], "a suite file that resolves the real docker binary (a container test belongs in a *.e2e.ts file)");
+  for (const f of ["packages/control/test/launch.e2e.ts", "services/dashboard/test/live-stack.e2e.ts"]) assert.ok(existsSync(join(repoRoot, f)), f);
   assert.match(JSON.stringify(task("test:file").env), /TSX_TSCONFIG_PATH\W+tsconfig\.test\.json/);
 });
 
@@ -719,7 +731,7 @@ test("the Dockerfile's stages: toolchain from debian with mise, native with Rust
 
 // @spec DEPLOY-TOOL-022
 test("the test tasks run through test-env.sh, which gives the run temporary data and config directories and removes them", () => {
-  for (const name of ["test", "test:only", "test:file", "test:launch"]) {
+  for (const name of ["test", "test:only", "test:file", "test:launch", "test:live"]) {
     for (const line of task(name).run) assert.match(line, /^scripts\/test-env\.sh node /, `${name}: ${line}`);
   }
   const script = join(repoRoot, "scripts", "test-env.sh");

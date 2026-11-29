@@ -40,10 +40,11 @@ Adding or removing a dependency is the one thing that is not a task: run `pnpm a
 | `lint:rust` | `cargo fmt --check`, then Clippy over the workspace with warnings denied |
 | `lint` | `lint:ts` and `lint:rust` |
 | `test:rust` | `cargo test --workspace`, then the desktop audio helper's Windows check |
-| `test` | `test:rust` and `build`, then every `test/*.test.ts` under `packages/*` and `services/*` (and the dashboard UI's `.test.tsx` files) with Node's runner through `tsx` |
+| `test` | `test:rust` and `build`, then every `test/*.test.ts` under `packages/*` and `services/*` (and the dashboard UI's `.test.tsx` files) with Node's runner through `tsx`; it starts no container |
 | `test:only` | The same TypeScript tests with no build first |
 | `test:file` | Builds, then runs the test files given after the task name (`mise run test:file -- services/voice/test/wav.test.ts`); runner flags such as `--test-name-pattern` go before the files |
-| `test:launch` | `build` and `doctor:docker`, then the launch end-to-end test against Docker |
+| `test:launch` | `build` and `doctor:docker`, then the launch end-to-end test against Docker (one container of its own project); `test` does not run it |
+| `test:live` | `build` and `doctor:docker`, then the live-stack end-to-end test: the whole stack under Docker with a dashboard in front; `test` does not run it |
 | `test:rust-example` | The Rust bus example's round trip against Redis; fails when the round trip is skipped |
 | `lid-check` | Every `@spec` ID in code and tests exists and is defined once |
 | `cla` | The `cla` workflow's CLA signature check; it needs the workflow's event and `GITHUB_TOKEN`, so it does not run locally |

@@ -16,6 +16,10 @@
 # The Compose project is always cohost, whatever the directory Compose runs in (a checkout under another folder name or a
 # git worktree), so every checkout addresses the same cohost-<service>-<n> containers and cohost_<volume> volumes.
 name: cohost  # @spec DEPLOY-COMPOSE-036
+# Every built service names its image, cohost-<service>:<version> (the application images at the root package.json
+# version, the engine images at their upstream version), rather than letting Compose derive <project>-<service>, so a build
+# under any project (the smoke script's cohost-smoke included) tags the same images and the machine keeps one set.
+# @spec DEPLOY-COMPOSE-037
 
 # The settings every application service gets, whatever its environment: the restart policy, the host gateway, the bus
 # dependency and the container healthcheck. A service that must hold less (tools, DEPLOY-COMPOSE-026) takes this block
@@ -120,6 +124,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # LLM, vision or embedding model fails (no restart policy: a failed run stays visible in `docker compose ps`); a hook model
   # that fails to pull is a warning, that hook then falls back to its rules. The model names come from the models projection only.
   models:  # @spec DEPLOY-COMPOSE-008, DEPLOY-COMPOSE-011
+    image: cohost-models:0.1.0
     build: { context: ., args: { SERVICE: memory } }
     command: ["node", "packages/config/dist/pull-models.js"]
     environment:
@@ -211,6 +216,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # It is the one service with a ./data mount besides ./data/logs.
   chat:  # @spec DEPLOY-COMPOSE-022
     <<: *ts-service
+    image: cohost-chat:0.1.0
     build: { context: ., args: { SERVICE: chat } }
     volumes:
       - ./data/logs:/app/data/logs
@@ -226,6 +232,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # memory owns Postgres, cortex is the only one that calls the chat LLM.
   salience:
     <<: *ts-service
+    image: cohost-salience:0.1.0
     build: { context: ., args: { SERVICE: salience } }
     volumes:
       - ./data/logs:/app/data/logs
@@ -237,6 +244,7 @@ services:  # @spec DEPLOY-COMPOSE-001
 
   affect:
     <<: *ts-service
+    image: cohost-affect:0.1.0
     build: { context: ., args: { SERVICE: affect } }
     volumes:
       - ./data/logs:/app/data/logs
@@ -248,6 +256,7 @@ services:  # @spec DEPLOY-COMPOSE-001
 
   memory:
     <<: *ts-service
+    image: cohost-memory:0.1.0
     build: { context: ., args: { SERVICE: memory } }
     volumes:
       - ./data/logs:/app/data/logs
@@ -268,6 +277,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # its volumes (./data/logs and the memory unit's projection); depends_on is restated because a service's own map replaces the anchor's.
   consolidate:  # @spec DEPLOY-COMPOSE-018, DEPLOY-COMPOSE-019
     <<: *ts-service
+    image: cohost-consolidate:0.1.0
     build: { context: ., args: { SERVICE: memory } }
     volumes:
       - ./data/logs:/app/data/logs
@@ -289,6 +299,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # `cohostctl reembed` to re-embed every stored row (it delivers the credentials the run waits for). Profile `maintenance`, no redis.
   reembed:  # @spec DEPLOY-COMPOSE-021
     <<: *ts-service
+    image: cohost-reembed:0.1.0
     build: { context: ., args: { SERVICE: memory } }
     volumes:
       - ./data/logs:/app/data/logs
@@ -307,6 +318,7 @@ services:  # @spec DEPLOY-COMPOSE-001
 
   cortex:
     <<: *ts-service
+    image: cohost-cortex:0.1.0
     build: { context: ., args: { SERVICE: cortex } }
     volumes:
       - ./data/logs:/app/data/logs
@@ -321,6 +333,7 @@ services:  # @spec DEPLOY-COMPOSE-001
 
   voice:  # @spec DEPLOY-COMPOSE-005, DEPLOY-COMPOSE-006, DEPLOY-COMPOSE-007
     <<: *ts-service
+    image: cohost-voice:0.1.0
     build: { context: ., args: { SERVICE: voice } }
     volumes:
       - ./data/logs:/app/data/logs
@@ -340,6 +353,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # and the host gateway (host-side MCP servers). It has no profile, so every `up` of the stack runs it.
   tools:  # @spec DEPLOY-COMPOSE-026, DEPLOY-COMPOSE-027
     <<: *ts-base
+    image: cohost-tools:0.1.0
     build: { context: ., args: { SERVICE: tools } }
     networks: [tools-redis]   # @spec DEPLOY-NET-002: redis by name, and nothing else of the stack
     environment:
@@ -356,6 +370,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # @spec DEPLOY-COMPOSE-028
   avatar:
     <<: *ts-service
+    image: cohost-avatar:0.1.0
     build: { context: ., args: { SERVICE: avatar } }
     volumes:
       - ./data/logs:/app/data/logs
@@ -368,6 +383,7 @@ services:  # @spec DEPLOY-COMPOSE-001
 
   eyes:
     <<: *ts-service
+    image: cohost-eyes:0.1.0
     build: { context: ., args: { SERVICE: eyes } }
     volumes:
       - ./data/logs:/app/data/logs
@@ -380,6 +396,7 @@ services:  # @spec DEPLOY-COMPOSE-001
 
   ears:
     <<: *ts-service
+    image: cohost-ears:0.1.0
     build: { context: ., args: { SERVICE: ears } }
     volumes:
       - ./data/logs:/app/data/logs
@@ -400,6 +417,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # No port and no volume of its own beyond its projection, ./data/logs and the /run/cohost tmpfs: the clip cache lives in the container's filesystem.
   mouth:  # @spec DEPLOY-COMPOSE-020
     <<: *ts-service
+    image: cohost-mouth:0.1.0
     build: { context: ., args: { SERVICE: mouth } }
     volumes:
       - ./data/logs:/app/data/logs
@@ -415,6 +433,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # connections.discord.token, which reaches the connector in its credentials message (settings-store STORE-DLV-002).
   connector-discord:  # @spec DEPLOY-COMPOSE-023
     <<: *ts-service
+    image: cohost-connector-discord:0.1.0
     build: { context: ., args: { SERVICE: connector-discord } }
     volumes:
       - ./data/logs:/app/data/logs

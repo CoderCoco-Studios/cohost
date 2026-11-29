@@ -31,11 +31,11 @@ interface Svc {
 const compose = parse(source, { merge: true }) as { services: Record<string, Svc> };
 const models = compose.services.models!;
 
-// @spec DEPLOY-COMPOSE-008, DEPLOY-COMPOSE-025
+// @spec DEPLOY-COMPOSE-008, DEPLOY-COMPOSE-025, DEPLOY-COMPOSE-037
 test("models builds the shared Dockerfile with SERVICE memory, mounts the models projection read-only, waits for ollama started and not redis, and runs pull-models", () => {
   assert.equal(models.build?.context, ".");
   assert.equal(models.build?.args?.SERVICE, "memory");
-  assert.equal(models.image, undefined, "no separate image");
+  assert.match(models.image ?? "", /^cohost-models:\d+\.\d+\.\d+$/, "its own name, whatever the project (DEPLOY-COMPOSE-037)");
   assert.deepEqual(models.command, ["node", "packages/config/dist/pull-models.js"]);
   assert.equal(models.entrypoint, undefined);
   assert.deepEqual(models.volumes, [

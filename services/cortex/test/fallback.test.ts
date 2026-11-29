@@ -47,7 +47,7 @@ async function sayOne(s: ReturnType<typeof setup>, text = "[happy] intended line
 }
 const HINT = /Your voice glitched/;
 
-// @spec CTX-FALL-001
+// @spec CTX-CTXT-FALL-001
 test("every brain.say, from any source, goes into working memory with its id", async () => {
   const { cortex } = setup();
   await cortex.onEvent(event("brain.say", { id: "r1", text: "reflex line", emotion: "happy", reason: "reflex" }, "salience"));
@@ -56,7 +56,7 @@ test("every brain.say, from any source, goes into working memory with its id", a
   assert.deepEqual(selfs.map((e) => [e.id, e.text]), [["r1", "reflex line"], ["c1", "cortex line"]]);
 });
 
-// @spec CTX-FALL-002
+// @spec CTX-CTXT-FALL-002
 test("voice.failed with a fallback marks that line in the transcript (any source), and later prompts show the note", async () => {
   const s = setup();
   await s.cortex.onEvent(event("brain.say", { id: "r1", text: "reflex line", emotion: "happy", reason: "reflex" }, "salience"));
@@ -67,7 +67,7 @@ test("voice.failed with a fallback marks that line in the transcript (any source
   assert.match(s.llm.user(), /failed to play; this came out instead/);
 });
 
-// @spec CTX-FALL-002
+// @spec CTX-CTXT-FALL-002
 test("voice.failed for an id not in the window changes nothing", async () => {
   const s = setup();
   await s.cortex.onEvent(event("brain.say", { id: "a", text: "x line", emotion: "happy", reason: "r" }, "salience"));
@@ -75,7 +75,7 @@ test("voice.failed for an id not in the window changes nothing", async () => {
   assert.doesNotMatch(s.cortex.ctx.transcript("Coco"), /failed to play/);
 });
 
-// @spec CTX-FALL-003, CTX-FALL-004
+// @spec CTX-CTXT-FALL-003, CTX-CTXT-FALL-004
 test("a fallback sets a pending glitch: the next think's system message carries one hint line quoting both texts and 25%", async () => {
   const s = setup();
   const id = await sayOne(s);
@@ -89,7 +89,7 @@ test("a fallback sets a pending glitch: the next think's system message carries 
   assert.ok(sys.indexOf("Your voice glitched") < sys.indexOf("## Output"));
 });
 
-// @spec CTX-FALL-004
+// @spec CTX-CTXT-FALL-004
 test("the percentage follows the configured base chance, rounded", async () => {
   const s = setup({ chance: 0.5 });
   await s.cortex.onEvent(event("brain.say", { id: "a", text: "x line", emotion: "happy", reason: "r" }, "salience"));
@@ -99,7 +99,7 @@ test("the percentage follows the configured base chance, rounded", async () => {
   assert.match(s.llm.system(), /about 50% of the time/);
 });
 
-// @spec CTX-FALL-003
+// @spec CTX-CTXT-FALL-003
 test("a newer glitch replaces an older pending one", async () => {
   const s = setup();
   await s.cortex.onEvent(event("brain.say", { id: "a", text: "first line", emotion: "happy", reason: "r" }, "salience"));
@@ -113,7 +113,7 @@ test("a newer glitch replaces an older pending one", async () => {
   assert.doesNotMatch(s.llm.system(), /first line/);
 });
 
-// @spec CTX-FALL-005
+// @spec CTX-CTXT-FALL-005
 test("the glitch is consumed once the reply that carried its hint is published", async () => {
   const s = setup();
   const id = await sayOne(s);
@@ -127,7 +127,7 @@ test("the glitch is consumed once the reply that carried its hint is published",
   assert.doesNotMatch(s.llm.system(), HINT);
 });
 
-// @spec CTX-FALL-005
+// @spec CTX-CTXT-FALL-005
 test("a vetoed, empty or failed reply keeps the glitch for the next think", async () => {
   const s = setup({ critic: (i) => (i.text.includes("veto") ? { ok: false, note: "no" } : { ok: true }) });
   const id = await sayOne(s);
@@ -145,7 +145,7 @@ test("a vetoed, empty or failed reply keeps the glitch for the next think", asyn
   assert.equal(s.bus.of("brain.say").length, 2);
 });
 
-// @spec CTX-FALL-005
+// @spec CTX-CTXT-FALL-005
 test("a newer glitch that arrived during a think survives that think's publish", async () => {
   const s = setup();
   const id = await sayOne(s);
@@ -163,7 +163,7 @@ test("a newer glitch that arrived during a think survives that think's publish",
   assert.match(s.llm.system(), /"newer line" failed to play and everyone heard "newer fallback"/);
 });
 
-// @spec CTX-FALL-005
+// @spec CTX-CTXT-FALL-005
 test("forget_context drops the glitch", async () => {
   const s = setup();
   const id = await sayOne(s);
@@ -173,7 +173,7 @@ test("forget_context drops the glitch", async () => {
   assert.doesNotMatch(s.llm.system(), HINT);
 });
 
-// @spec CTX-FALL-005
+// @spec CTX-CTXT-FALL-005
 test("a glitch whose own line the window still protects keeps its hint through a chat flood", async () => {
   const s = setup();
   const cap = s.cfg.brain.working_memory_events;
@@ -185,7 +185,7 @@ test("a glitch whose own line the window still protects keeps its hint through a
   assert.match(s.llm.system(), HINT);
 });
 
-// @spec CTX-FALL-005
+// @spec CTX-CTXT-FALL-005
 test("a glitch whose line newer lines have evicted from the window is dropped, and stays dropped", async () => {
   const s = setup();
   const cap = s.cfg.brain.working_memory_events;
@@ -201,7 +201,7 @@ test("a glitch whose line newer lines have evicted from the window is dropped, a
   assert.doesNotMatch(s.llm.system(), HINT);
 });
 
-// @spec CTX-FALL-004
+// @spec CTX-CTXT-FALL-004
 test("with a base chance of 0 there is no hint line, but the transcript note stays and the glitch is not consumed", async () => {
   const s = setup({ chance: 0 });
   const id = await sayOne(s);
@@ -211,7 +211,7 @@ test("with a base chance of 0 there is no hint line, but the transcript note sta
   assert.match(s.llm.user(), /failed to play; this came out instead/);
 });
 
-// @spec CTX-FALL-006
+// @spec CTX-CTXT-FALL-006
 test("nothing draws a random number or checks the reply against the chance: the hint is always present and any reply is published", async () => {
   const realRandom = Math.random;
   let draws = 0;
@@ -230,7 +230,7 @@ test("nothing draws a random number or checks the reply against the chance: the 
   assert.equal(draws, 0);
 });
 
-// @spec CTX-FALL-007
+// @spec CTX-CTXT-FALL-007
 test("voice.failed without a fallback records the line as heard by nobody and changes neither the pending glitch nor the speaking state", async () => {
   const s = setup();
   const id = await sayOne(s);
@@ -252,12 +252,12 @@ test("voice.failed without a fallback records the line as heard by nobody and ch
   assert.match(s.llm.system(), HINT); // glitch from the earlier line still pending
 });
 
-// ---- who played the line, failures without a fallback, the heard record (CTX-FALL-002, 003, 007, 009, CTX-EVT-012) ----
+// ---- who played the line, failures without a fallback, the heard record (CTX-CTXT-FALL-002, 003, 007, CTX-LINE-FALL-009, CTX-THINK-EVT-012) ----
 
 const selfOf = (s: ReturnType<typeof setup>, id: string) => s.cortex.ctx.all().find((e) => e.kind === "self" && e.id === id) as { heard?: string; fallback?: string };
 const playing = (id: string, sink: string) => event("voice.playing", { id, seq: 0, sink });
 
-// @spec CTX-FALL-002, CTX-FALL-003, CTX-FALL-009
+// @spec CTX-CTXT-FALL-002, CTX-CTXT-FALL-003, CTX-LINE-FALL-009
 test("a voice.failed with a fallback for a line another sink played marks nothing and keeps no glitch", async () => {
   const s = setup();
   s.llm.reply = () => "[happy] intended line";
@@ -273,7 +273,7 @@ test("a voice.failed with a fallback for a line another sink played marks nothin
   assert.doesNotMatch(s.llm.system(), HINT);
 });
 
-// @spec CTX-FALL-009
+// @spec CTX-LINE-FALL-009
 test("a voice.failed without a fallback for a line another sink played records no heard text", async () => {
   const s = setup();
   s.llm.reply = () => "[happy] intended line";
@@ -285,7 +285,7 @@ test("a voice.failed without a fallback for a line another sink played records n
   assert.equal(selfOf(s, say.id).heard, undefined);
 });
 
-// @spec CTX-EVT-012
+// @spec CTX-THINK-EVT-012
 test("a voice.done flagged neither interrupted nor final clears the heard record; a final or interrupted one does not", async () => {
   const s = setup();
   s.llm.reply = () => "[happy] intended line";

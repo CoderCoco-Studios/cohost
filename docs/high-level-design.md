@@ -978,7 +978,7 @@ boundaries whether to continue, adapt the rest of the line, pivot to the new
 event, or return to the interrupted thought afterwards ("as I was saying").
 Streamed, clause-sized speech (Streamed speech, above) is the foundation this
 builds on; the re-planning at its boundaries is deferred. The arrow records it
-as `[D]` specs in [cortex](intent/cortex/cortex-specs.md) (CTX-REPLAN),
+as `[D]` specs in [cortex](intent/cortex/cortex-specs.md) (CTX-THINK-REPLAN),
 [mouth](intent/mouth/mouth-specs.md) (MOUTH-POS) and
 [working-memory](intent/working-memory/working-memory-specs.md) (WM-STACK).
 Prerequisites: a playback position a re-think can read; a boundary re-think

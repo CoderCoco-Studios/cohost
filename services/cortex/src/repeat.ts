@@ -15,14 +15,14 @@ const WORD_CHAR = "[\\p{L}\\p{M}\\p{N}]";
 const INNER_APOSTROPHE = new RegExp(`(?<=${WORD_CHAR})['’](?=${WORD_CHAR})`, "gu");
 const WORD = new RegExp(`${WORD_CHAR}+`, "gu");
 
-// @spec CTX-REPEAT-005
+// @spec CTX-CHECK-REPEAT-005
 /** The distinct words of a line: lower-cased with no locale, inner apostrophes removed, then the maximal runs of letters, marks and digits. */
 function wordSet(line: string): Set<string> {
   const cleaned = line.toLowerCase().replace(INNER_APOSTROPHE, "");
   return new Set(cleaned.match(WORD) ?? []);
 }
 
-// @spec CTX-REPEAT-006, CTX-REPEAT-007, CTX-REPEAT-008
+// @spec CTX-CHECK-REPEAT-006, CTX-CHECK-REPEAT-007, CTX-CHECK-REPEAT-008
 /** The similarity of two word sets: 1 for a short line that matches word for word, else the shared share of the union. */
 function similarity(a: Set<string>, b: Set<string>): number {
   if (a.size === 0 || b.size === 0) return 0;
@@ -39,7 +39,7 @@ function similarity(a: Set<string>, b: Set<string>): number {
 /** A repeat: how alike the reply is to the recent line it matched, and that line's text. */
 export interface RepeatMatch { score: number; said: string }
 
-// @spec CTX-REPEAT-003, CTX-REPEAT-004, CTX-REPEAT-009, CTX-REPEAT-014, CTX-REPEAT-015
+// @spec CTX-CHECK-REPEAT-003, CTX-CHECK-REPEAT-004, CTX-CHECK-REPEAT-009, CTX-CHECK-REPEAT-014, CTX-CHECK-REPEAT-015
 /**
  * The most alike recent line at or above `threshold`, or undefined. A recent line is compared by its heard text, else its
  * fallback text, else its text; a heard text that is empty leaves the line out. A threshold of 0 (or anything not above 0)

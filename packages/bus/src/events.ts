@@ -220,7 +220,7 @@ export const EventPayloads = {
     reason: z.string().optional(),
     /** Mouth outputs this line is for; absent = every enabled output. */
     route: LineRoute.optional(),
-    /** Stamps from the spoken line that caused this one, plus cortex's own (CTX-SAY-006 to 008). */
+    /** Stamps from the spoken line that caused this one, plus cortex's own (CTX-THINK-SAY-006 to 008). */
     timing: Timing.optional(),
     /** Set by test injection; absent on real events. */
     injected: z.boolean().optional(),

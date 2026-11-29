@@ -39,7 +39,7 @@ function env(bus: GroupBus, over: Record<string, unknown> = {}) {
 }
 const states = (bus: GroupBus) => bus.health.map((h) => h.state);
 
-test("main: reports idle, subscribes in start mode latest, then ready; shutdown stops the bus", async () => { // @spec CTX-START-003, CTX-START-004
+test("main: reports idle, subscribes in start mode latest, then ready; shutdown stops the bus", async () => { // @spec CTX-THINK-START-003, CTX-THINK-START-004
   const bus = new GroupBus();
   const { env: e, shutdown, exits } = env(bus);
   await runCortex({ ...e, log: recordingLog().log });
@@ -53,7 +53,7 @@ test("main: reports idle, subscribes in start mode latest, then ready; shutdown 
   assert.ok(bus.stopped, "the bus is stopped on shutdown");
 });
 
-test("main: a rejected critic configuration fails inside main: fatal, exit 1, no subscription, never ready", async () => { // @spec CTX-START-005
+test("main: a rejected critic configuration fails inside main: fatal, exit 1, no subscription, never ready", async () => { // @spec CTX-THINK-START-005
   const bus = new GroupBus();
   const { env: e, exits } = env(bus, { brain: { cortex: { critic: { kind: "http", url: "" } } } });
   const { log, lines } = recordingLog();
@@ -66,7 +66,7 @@ test("main: a rejected critic configuration fails inside main: fatal, exit 1, no
   assert.ok(!states(bus).includes("ready"));
 });
 
-test("main: a configuration that does not load, or a bus that cannot be built, ends with exit 1", async () => { // @spec CTX-START-004
+test("main: a configuration that does not load, or a bus that cannot be built, ends with exit 1", async () => { // @spec CTX-THINK-START-004
   const bus = new GroupBus();
   const cfgFail = env(bus);
   cfgFail.env.loadConfig = () => { throw new Error("bad config"); };
@@ -83,7 +83,7 @@ test("main: a configuration that does not load, or a bus that cannot be built, e
   assert.equal(b.lines.filter((l) => l.level === "error" && l.msg === "fatal").length, 1);
 });
 
-test("main: an attention.focus delivered through the subscription gets an answer", async () => { // @spec CTX-START-002, CTX-EVT-006
+test("main: an attention.focus delivered through the subscription gets an answer", async () => { // @spec CTX-THINK-START-002, CTX-THINK-EVT-006
   const bus = new GroupBus();
   const { env: e, shutdown } = env(bus);
   await runCortex({ ...e, log: recordingLog().log });
@@ -94,7 +94,7 @@ test("main: an attention.focus delivered through the subscription gets an answer
   for (const fn of shutdown) await fn();
 });
 
-test("main: the heartbeat carries a hook dependency for an llm critic and none for a rules critic", async () => { // @spec CTX-HEALTH-006, CTX-HEALTH-007
+test("main: the heartbeat carries a hook dependency for an llm critic and none for a rules critic", async () => { // @spec CTX-THINK-HEALTH-006, CTX-THINK-HEALTH-007
   const llmBus = new GroupBus();
   const llm = env(llmBus, { brain: { cortex: { critic: { kind: "llm" } } } });
   await runCortex({ ...llm.env, log: recordingLog().log });
@@ -113,7 +113,7 @@ test("main: the heartbeat carries a hook dependency for an llm critic and none f
   for (const fn of rules.shutdown) await fn();
 });
 
-test("main: the critic hook is pinged once at startup and an unreachable provider is warned about", async () => { // @spec CTX-HEALTH-007
+test("main: the critic hook is pinged once at startup and an unreachable provider is warned about", async () => { // @spec CTX-THINK-HEALTH-007
   const saved = process.env.OLLAMA_URL;
   process.env.OLLAMA_URL = "http://127.0.0.1:1"; // nothing listens: the critic hook runs on ollama
   try {

@@ -1,17 +1,17 @@
 import { EMOTIONS, type Emotion } from "@cohost/config";
 
-// The clause cutter for a streamed reply: a pure module fed the reply's text, with no bus and no timers (CTX-STREAM-004 to
+// The clause cutter for a streamed reply: a pure module fed the reply's text, with no bus and no timers (CTX-LINE-STREAM-004 to
 // 011, 014, 015). The cortex decides what to publish; this module only finds where each clause ends.
 
-/** Characters that end a clause when followed by whitespace (CTX-STREAM-008). */
+/** Characters that end a clause when followed by whitespace (CTX-LINE-STREAM-008). */
 const BOUNDARY = new Set([".", "!", "?", "…", ";", ":", ",", "。", "！", "？", "、", "，", "；", "："]);
-/** Closing quotes that stay in the clause they close (CTX-STREAM-008). */
+/** Closing quotes that stay in the clause they close (CTX-LINE-STREAM-008). */
 const CLOSERS = new Set(['"', "'", "”", "’", "»", ")"]);
 /** The leading `[emotion]` and optional `[gesture:name]` of a reply (the same shape as parseReply). */
 const TAG = /^\s*\[(\w+)\]\s*(?:\[gesture:([\w-]+)\]\s*)?/i;
 /** An optional `Name:` before a tag (the same shape as parseReply). */
 const NAME_BEFORE_TAG = /^[\w ]{1,20}:\s*(?=\[)/;
-/** The tag hold ends with this many characters, whatever has been decided (CTX-STREAM-005, CTX-STREAM-006). */
+/** The tag hold ends with this many characters, whatever has been decided (CTX-LINE-STREAM-005, CTX-LINE-STREAM-006). */
 export const TAG_HOLD_CHARS = 80;
 
 /** The line's leading tags once they are decided, and the text the clauses are cut from. */
@@ -21,7 +21,7 @@ export interface Head {
   body: string;
   /**
    * The reply opens with a `[` that is still unclosed when the tag hold ends: it is ordinary reply text, and so are
-   * the brackets after it for the rest of the reply (CTX-STREAM-006).
+   * the brackets after it for the rest of the reply (CTX-LINE-STREAM-006).
    */
   literal?: true;
 }
@@ -32,7 +32,7 @@ function asEmotion(tag: string): Emotion {
   return EMOTIONS.find((e) => e === tag.toLowerCase()) ?? "neutral";
 }
 
-// @spec CTX-STREAM-005, CTX-STREAM-006, CTX-STREAM-007
+// @spec CTX-LINE-STREAM-005, CTX-LINE-STREAM-006, CTX-LINE-STREAM-007
 /**
  * The leading tags of a reply read so far, or undefined while they are still incomplete. Decided when the text after an
  * optional `Name:` and tags begins with something that is not a tag, when a bracket that is not a tag closes, or when
@@ -63,13 +63,13 @@ export function readHead(raw: string, final: boolean, cohostName?: string): Head
 /** Where a clause ends in the buffer: `end` is the clause's last index (exclusive), `next` where the rest begins. */
 export interface Cut { end: number; next: number }
 
-// @spec CTX-STREAM-008, CTX-STREAM-009, CTX-STREAM-010
+// @spec CTX-LINE-STREAM-008, CTX-LINE-STREAM-009, CTX-LINE-STREAM-010
 /**
  * The first clause end in `buf`, or undefined when more text is needed to decide it (`final` false), or when the buffer
  * holds nothing to cut (`final` true returns the whole buffer). A boundary counts once the clause has `min` cleaned
  * characters; a clause reaching `max` is cut at its last whitespace, or before the bracket it would otherwise split.
  * Characters inside a bracketed span do not count toward the boundary or the length, except that an unclosed bracket's
- * characters count while it stays open, so a long open bracket still cuts (CTX-STREAM-010).
+ * characters count while it stays open, so a long open bracket still cuts (CTX-LINE-STREAM-010).
  */
 export function cutClause(buf: string, min: number, max: number, final: boolean, literal = false): Cut | undefined {
   let vis = 0;
@@ -106,7 +106,7 @@ export function cutClause(buf: string, min: number, max: number, final: boolean,
   return final ? { end: buf.length, next: buf.length } : undefined;
 }
 
-// @spec CTX-STREAM-014, CTX-STREAM-015
+// @spec CTX-LINE-STREAM-014, CTX-LINE-STREAM-015
 /** A clause as it is spoken: bracketed spans, `«` and `»` and surrounding quotes removed, whitespace collapsed. */
 export function cleanClause(raw: string, literal = false): string {
   return raw
@@ -117,7 +117,7 @@ export function cleanClause(raw: string, literal = false): string {
     .trim();
 }
 
-/** Whether a cleaned clause has a word character; one that has none is not published (CTX-STREAM-015). */
+/** Whether a cleaned clause has a word character; one that has none is not published (CTX-LINE-STREAM-015). */
 export function hasWord(text: string): boolean {
   return /[\p{L}\p{M}\p{N}]/u.test(text);
 }

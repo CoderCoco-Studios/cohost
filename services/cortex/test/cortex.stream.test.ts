@@ -109,9 +109,9 @@ async function run(s: S, steps: Step[], finish?: ChatResult["finish"]): Promise<
   await s.cortex.think(mention());
 }
 
-// ---- the clause cutter: tags, boundaries, length, cleaning (CTX-STREAM-005 to 010, 014, 015) ----
+// ---- the clause cutter: tags, boundaries, length, cleaning (CTX-LINE-STREAM-005 to 010, 014, 015) ----
 
-// @spec CTX-STREAM-005, CTX-STREAM-007, CTX-STREAM-017, CTX-STREAM-018, CTX-STREAM-020, CTX-STREAM-027, CTX-SAY-001
+// @spec CTX-LINE-STREAM-005, CTX-LINE-STREAM-007, CTX-LINE-STREAM-017, CTX-LINE-STREAM-018, CTX-LINE-STREAM-020, CTX-LINE-STREAM-027, CTX-THINK-SAY-001
 test("the leading Name:, [emotion] and [gesture] are held until closed, then the first clause is brain.say, the next brain.clause", async () => {
   const s = setup();
   const g = gate();
@@ -137,7 +137,7 @@ test("the leading Name:, [emotion] and [gesture] are held until closed, then the
   assert.equal(s.bus.of("brain.status")[1]!.detail, "Hello everyone,");
 });
 
-// @spec CTX-STREAM-017, CTX-STREAM-020, CTX-STREAM-018
+// @spec CTX-LINE-STREAM-017, CTX-LINE-STREAM-020, CTX-LINE-STREAM-018
 test("a later clause is a brain.clause with seq from 1, no last, and publishes no brain.status", async () => {
   const s = setup();
   const g = gate();
@@ -151,7 +151,7 @@ test("a later clause is a brain.clause with seq from 1, no last, and publishes n
   assert.deepEqual(J(s.line().map((e) => [e.seq ?? null, e.text, e.last ?? null])), [[null, "First clause is here,", null], [1, "second clause follows,", null], [2, "and a third to end.", true]]);
 });
 
-// @spec CTX-STREAM-019, CTX-STREAM-028
+// @spec CTX-LINE-STREAM-019, CTX-LINE-STREAM-028
 test("a reply that is one clause is a brain.say without more and no brain.clause", async () => {
   const s = setup();
   await run(s, ["[happy] Just one short line here."]);
@@ -161,7 +161,7 @@ test("a reply that is one clause is a brain.say without more and no brain.clause
   assert.equal(s.bus.of("brain.clause").length, 0);
 });
 
-// @spec CTX-STREAM-005
+// @spec CTX-LINE-STREAM-005
 test("text after Name: that does not begin with [ decides the tags at once: no emotion, no gesture", async () => {
   const s = setup();
   await run(s, ["Coco: Hello everyone, welcome in."]);
@@ -171,7 +171,7 @@ test("text after Name: that does not begin with [ decides the tags at once: no e
   assert.equal(say!.gesture, undefined);
 });
 
-// @spec CTX-STREAM-007
+// @spec CTX-LINE-STREAM-007
 test("an unknown emotion tag is neutral and a gesture is kept as given", async () => {
   const s = setup();
   await run(s, ["[bogus] [gesture:shrug] Hello everyone, welcome in."]);
@@ -179,7 +179,7 @@ test("an unknown emotion tag is neutral and a gesture is kept as given", async (
   assert.deepEqual([say!.emotion, say!.gesture, say!.text], ["neutral", "shrug", "Hello everyone,"]);
 });
 
-// @spec CTX-STREAM-005, CTX-STREAM-006, CTX-STREAM-010
+// @spec CTX-LINE-STREAM-005, CTX-LINE-STREAM-006, CTX-LINE-STREAM-010
 test("80 characters with a [ still open: emotion neutral, no gesture, and the bracket text is kept as ordinary reply text", async () => {
   const s = setup();
   const open = "[this bracket runs on and on without closing for well over eighty characters of text";
@@ -195,7 +195,7 @@ test("80 characters with a [ still open: emotion neutral, no gesture, and the br
   assert.ok(all.every((t) => t.length <= 60), "the length cut still works with the open bracket at index 0");
 });
 
-// @spec CTX-STREAM-008
+// @spec CTX-LINE-STREAM-008
 test("a clause ends at each boundary mark followed by whitespace once it has clause_min_chars", async () => {
   for (const mark of [".", "!", "?", "…", ";", ":", ","]) {
     const s = setup();
@@ -210,7 +210,7 @@ test("a clause ends at each boundary mark followed by whitespace once it has cla
   }
 });
 
-// @spec CTX-STREAM-008
+// @spec CTX-LINE-STREAM-008
 test("a boundary that arrives split from its following whitespace still cuts", async () => {
   const s = setup();
   await run(s, ["[happy] Hello there everyone,", " and more", " words."]);
@@ -218,7 +218,7 @@ test("a boundary that arrives split from its following whitespace still cuts", a
   assert.deepEqual(clauseTexts(s), ["and more words."]);
 });
 
-// @spec CTX-STREAM-008, CTX-STREAM-033
+// @spec CTX-LINE-STREAM-008, CTX-LINE-STREAM-033
 test("a boundary before clause_min_chars is not taken: the text joins the next clause", async () => {
   const long = setup({ cfg: { clause_min_chars: 24, clause_max_chars: 160 } });
   await run(long, ["[happy] Oh, that is really quite something, right."]);
@@ -228,14 +228,14 @@ test("a boundary before clause_min_chars is not taken: the text joins the next c
   assert.equal(short.bus.of("brain.say")[0]!.text, "Oh,", "the same reply cuts earlier under a lower clause_min_chars");
 });
 
-// @spec CTX-STREAM-009
+// @spec CTX-LINE-STREAM-009
 test("a mark inside a bracketed span, or not followed by whitespace, is not a boundary", async () => {
   const s = setup();
   await run(s, ["[happy] Version v1.2 costs 3.5 dollars[wave, smile. ok] today, and more."]);
   assert.equal(s.bus.of("brain.say")[0]!.text, "Version v1.2 costs 3.5 dollars today,");
 });
 
-// @spec CTX-STREAM-010, CTX-STREAM-033
+// @spec CTX-LINE-STREAM-010, CTX-LINE-STREAM-033
 test("clause_max_chars cuts a long unpunctuated run at the last whitespace, or at the length when there is none", async () => {
   const words = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho";
   const s = setup({ cfg: { clause_min_chars: 10, clause_max_chars: 30 } });
@@ -253,7 +253,7 @@ test("clause_max_chars cuts a long unpunctuated run at the last whitespace, or a
   assert.deepEqual([solid.bus.of("brain.say")[0]!.text, ...clauseTexts(solid)].map((t) => t.length), [30, 30, 10]);
 });
 
-// @spec CTX-STREAM-014
+// @spec CTX-LINE-STREAM-014
 test("each clause is cleaned: bracketed spans, « », surrounding quotes; a Name: is stripped from the first clause only", async () => {
   const s = setup();
   await run(s, ['Coco: «Hello» there everyone, "and then some more," Max: runs fast here, bye now.']);
@@ -261,7 +261,7 @@ test("each clause is cleaned: bracketed spans, « », surrounding quotes; a Name
   assert.deepEqual(clauseTexts(s), ["and then some more,", "Max: runs fast here,", "bye now."]);
 });
 
-// @spec CTX-STREAM-015
+// @spec CTX-LINE-STREAM-015
 test("a clause with no word character after cleaning is dropped, and seq has no gap", async () => {
   const s = setup();
   await run(s, ["[happy] Hello there everyone, !!!!!!!!!!!! Then more words follow."]);
@@ -269,9 +269,9 @@ test("a clause with no word character after cleaning is dropped, and seq has no 
   assert.deepEqual(s.bus.of("brain.clause").map((c) => [c.seq, c.text]), [[1, "Then more words follow."]]);
 });
 
-// ---- checks: the critic, the repetition check, the re-check, in order (CTX-GATE-013, CTX-STREAM-016, CTX-CRITIC-001) ----
+// ---- checks: the critic, the repetition check, the re-check, in order (CTX-THINK-GATE-013, CTX-LINE-STREAM-016, CTX-CHECK-CRITIC-001) ----
 
-// @spec CTX-CRITIC-001, CTX-STREAM-016
+// @spec CTX-CHECK-CRITIC-001, CTX-LINE-STREAM-016
 test("rules critic: asked once, on the first clause, before it is published; later clauses do not ask", async () => {
   const s = setup({ critic: () => { assert.equal(s.bus.of("brain.say").length, 0, "asked before the first clause is published"); return { ok: true }; } });
   await run(s, ["[happy] Hello there everyone, and a second clause, and a third one."]);
@@ -280,7 +280,7 @@ test("rules critic: asked once, on the first clause, before it is published; lat
   assert.equal(s.bus.of("brain.clause").length, 2);
 });
 
-// @spec CTX-CRITIC-001, CTX-PROMPT-005, CTX-GATE-013
+// @spec CTX-CHECK-CRITIC-001, CTX-CTXT-PROMPT-005, CTX-THINK-GATE-013
 test("llm critic: reads the whole stream first, passes the parsed whole reply once, then publishes its clauses", async () => {
   const s = setup({ kind: "llm" });
   const g = gate();
@@ -299,7 +299,7 @@ test("llm critic: reads the whole stream first, passes the parsed whole reply on
   assert.deepEqual(clauseTexts(s), ["friends and all,", "second part goes here."]);
 });
 
-// @spec CTX-CRITIC-001
+// @spec CTX-CHECK-CRITIC-001
 test("llm critic: a rewrite is cut into the clauses; a veto publishes no brain.say", async () => {
   const rewrite = setup({ kind: "http", critic: () => ({ ok: true, text: "Rewritten line here, with two parts." }) });
   await run(rewrite, ["[happy] Original text that is wordy."]);
@@ -311,7 +311,7 @@ test("llm critic: a rewrite is cut into the clauses; a veto publishes no brain.s
   assert.equal(veto.bus.of("brain.clause").length, 0);
 });
 
-// @spec CTX-CRITIC-001
+// @spec CTX-CHECK-CRITIC-001
 test("rules critic with a veto on the first clause: no brain.say and the stream is not published from", async () => {
   const s = setup({ critic: () => ({ ok: false, note: "no" }) });
   await run(s, ["[happy] Hello there everyone, and more."]);
@@ -321,7 +321,7 @@ test("rules critic with a veto on the first clause: no brain.say and the stream 
   assert.deepEqual([s.llm.calls.length, s.criticCalls.length], [1, 1], "the reply was read from llm.stream and reached the critic");
 });
 
-// @spec CTX-GATE-013, CTX-REPEAT-001, CTX-REPEAT-010
+// @spec CTX-THINK-GATE-013, CTX-CHECK-REPEAT-001, CTX-CHECK-REPEAT-010
 test("the critic is asked before the repetition check: a repeating first clause still reaches the critic", async () => {
   const s = setup();
   s.cortex.ctx.pushSelf("Hello there everyone, welcome.", "neutral", Date.now(), "old");
@@ -330,7 +330,7 @@ test("the critic is asked before the repetition check: a repeating first clause 
   assert.equal(s.bus.of("brain.say").length, 0);
 });
 
-// @spec CTX-GATE-013, CTX-GATE-005
+// @spec CTX-THINK-GATE-013, CTX-THINK-GATE-005
 test("the mute and busy re-check runs after the critic returns, so a mute during the critic drops the first clause", async () => {
   const s = setup({ critic: async () => { await s.cortex.onEvent(event("control", { cmd: "mute" })); return { ok: true }; } });
   await run(s, ["[happy] Hello there everyone, and more words."]);
@@ -339,7 +339,7 @@ test("the mute and busy re-check runs after the critic returns, so a mute during
   assert.equal(s.statuses().at(-1), "muted");
 });
 
-// @spec CTX-GATE-006
+// @spec CTX-THINK-GATE-006
 test("a line from someone else that starts during the critic drops the first clause and publishes speaking", async () => {
   const s = setup({ critic: async () => { await other(s.cortex); return { ok: true }; } });
   await run(s, ["[happy] Hello there everyone, and more words."]);
@@ -347,7 +347,7 @@ test("a line from someone else that starts during the critic drops the first cla
   assert.equal(s.statuses().at(-1), "speaking");
 });
 
-// @spec CTX-GATE-013, CTX-REPEAT-001, CTX-STREAM-021
+// @spec CTX-THINK-GATE-013, CTX-CHECK-REPEAT-001, CTX-LINE-STREAM-021
 test("on a later clause the repetition check runs before the re-check: a repeat that is also busy cuts as repeat", async () => {
   const s = setup({ cfg: { repeat_similarity: 0.9 } });
   s.cortex.ctx.pushSelf("the quick brown fox jumps over the lazy dog", "neutral", Date.now(), "old");
@@ -361,9 +361,9 @@ test("on a later clause the repetition check runs before the re-check: a repeat 
   assert.deepEqual(s.closings().map((c) => [c.text, c.cut, c.through, c.seq]), [["", "repeat", 0, 1]]);
 });
 
-// ---- repetition (CTX-REPEAT-001, 002, 010, 011) ----
+// ---- repetition (CTX-CHECK-REPEAT-001, 002, 010, 011) ----
 
-// @spec CTX-REPEAT-001, CTX-STREAM-021, CTX-STREAM-025, CTX-STREAM-026, CTX-STREAM-028
+// @spec CTX-CHECK-REPEAT-001, CTX-LINE-STREAM-021, CTX-LINE-STREAM-025, CTX-LINE-STREAM-026, CTX-LINE-STREAM-028
 test("the repetition check reads the reply so far: a later clause that makes it a repeat is not published and the line closes cut repeat", async () => {
   const s = setup({ cfg: { repeat_similarity: 0.9 } });
   s.cortex.ctx.pushSelf("the quick brown fox jumps over the lazy dog", "neutral", Date.now(), "old");
@@ -373,7 +373,7 @@ test("the repetition check reads the reply so far: a later clause that makes it 
   assert.deepEqual(J(s.bus.of("brain.clause")), [{ id: s.bus.of("brain.say")[0]!.id, seq: 1, text: "", last: true, cut: "repeat", through: 0 }]);
 });
 
-// @spec CTX-REPEAT-002, CTX-STREAM-034
+// @spec CTX-CHECK-REPEAT-002, CTX-LINE-STREAM-034
 test("the repetition check leaves out the line being streamed, and compares against a line of any source", async () => {
   const own = setup({ cfg: { repeat_similarity: 0.5 } });
   await run(own, ["[happy] Hello there everyone, welcome to the stream today, enjoy it."]);
@@ -388,7 +388,7 @@ test("the repetition check leaves out the line being streamed, and compares agai
   assert.equal(s.bus.of("brain.say").length, 0, "an operator line counts as a recent line");
 });
 
-// @spec CTX-REPEAT-001, CTX-PROMPT-005
+// @spec CTX-CHECK-REPEAT-001, CTX-CTXT-PROMPT-005
 test("llm critic: the repetition check runs once, on the whole reply, before any clause is published", async () => {
   const s = setup({ kind: "llm" });
   s.cortex.ctx.pushSelf("the quick brown fox jumps over the lazy dog", "neutral", Date.now(), "old");
@@ -398,7 +398,7 @@ test("llm critic: the repetition check runs once, on the whole reply, before any
   assert.equal(s.bus.of("brain.clause").length, 0);
 });
 
-// @spec CTX-REPEAT-010
+// @spec CTX-CHECK-REPEAT-010
 test("a repeat withheld logs its similarity and the line it matched", async () => {
   const s = setup({ cfg: { repeat_similarity: 0.9 } });
   s.cortex.ctx.pushSelf("the quick brown fox jumps over the lazy dog", "neutral", Date.now(), "old");
@@ -410,7 +410,7 @@ test("a repeat withheld logs its similarity and the line it matched", async () =
   assert.equal((log.obj as { match: string }).match, "the quick brown fox jumps over the lazy dog");
 });
 
-// @spec CTX-REPEAT-010, CTX-REPEAT-011, CTX-GATE-012
+// @spec CTX-CHECK-REPEAT-010, CTX-CHECK-REPEAT-011, CTX-THINK-GATE-012
 test("a repeat on the first clause is the no-line exit and keeps the viewer note for the next think", async () => {
   const s = setup();
   await s.cortex.onEvent(event("memory.viewer", { user: "bob", platform: "twitch", userId: "u1", isNew: true, msgCount: 1, regular: false }));
@@ -422,7 +422,7 @@ test("a repeat on the first clause is the no-line exit and keeps the viewer note
   assert.match(s.llm.system(1), /bob is new here/);
 });
 
-// @spec CTX-REPEAT-011
+// @spec CTX-CHECK-REPEAT-011
 test("a repeat on the first clause keeps the pending glitch for the next think", async () => {
   const s = setup();
   await run(s, ["[happy] The intended line goes right here."]);
@@ -435,9 +435,9 @@ test("a repeat on the first clause keeps the pending glitch for the next think",
   assert.match(s.llm.system(-1), /Your voice glitched/);
 });
 
-// ---- cuts and closing (CTX-STREAM-021 to 029) ----
+// ---- cuts and closing (CTX-LINE-STREAM-021 to 029) ----
 
-// @spec CTX-STREAM-022, CTX-STREAM-025, CTX-STREAM-026, CTX-STREAM-028
+// @spec CTX-LINE-STREAM-022, CTX-LINE-STREAM-025, CTX-LINE-STREAM-026, CTX-LINE-STREAM-028
 test("muted at the re-check of a later clause: not published, line closed cut muted, stream aborted", async () => {
   const s = setup();
   const g = gate();
@@ -451,7 +451,7 @@ test("muted at the re-check of a later clause: not published, line closed cut mu
   assert.equal(s.llm.endedAborted[0], true, "the stream is aborted before the closing event");
 });
 
-// @spec CTX-STREAM-023, CTX-STREAM-026, CTX-STREAM-028
+// @spec CTX-LINE-STREAM-023, CTX-LINE-STREAM-026, CTX-LINE-STREAM-028
 test("another line pending at the re-check of a later clause: closed cut busy; the reply's own line is not busy", async () => {
   const s = setup();
   const g = gate();
@@ -465,7 +465,7 @@ test("another line pending at the re-check of a later clause: closed cut busy; t
   assert.deepEqual(s.closings().map((c) => [c.text, c.cut, c.through]), [["", "busy", 0]]);
 });
 
-// @spec CTX-STREAM-023
+// @spec CTX-LINE-STREAM-023
 test("an operator say counts as someone else's line at the re-check", async () => {
   const s = setup();
   const g = gate();
@@ -478,7 +478,7 @@ test("an operator say counts as someone else's line at the re-check", async () =
   assert.deepEqual(s.closings().map((c) => c.cut), ["busy"]);
 });
 
-// @spec CTX-STREAM-024, CTX-STREAM-025, CTX-STREAM-033
+// @spec CTX-LINE-STREAM-024, CTX-LINE-STREAM-025, CTX-LINE-STREAM-033
 test("a clause whose seq would reach max_clauses is not published: the line closes cut length", async () => {
   const s = setup({ cfg: { max_clauses: 3 } });
   await run(s, ["[happy] One is here, two is here, three is here, four is here, five is here."]);
@@ -487,7 +487,7 @@ test("a clause whose seq would reach max_clauses is not published: the line clos
   assert.equal(s.llm.endedAborted[0], true);
 });
 
-// @spec CTX-STREAM-027, CTX-STREAM-028
+// @spec CTX-LINE-STREAM-027, CTX-LINE-STREAM-028
 test("a stream that ends with nothing left closes with empty text, last, no cut and through the last clause", async () => {
   const s = setup();
   await run(s, ["[happy] First clause is here, second clause is here, "]);
@@ -499,7 +499,7 @@ test("a stream that ends with nothing left closes with empty text, last, no cut 
   assert.equal(s.closings().length, 1);
 });
 
-// @spec CTX-STREAM-027
+// @spec CTX-LINE-STREAM-027
 test("text left when the stream ends that fails its checks is not published: the closing event is empty", async () => {
   const s = setup({ cfg: { repeat_similarity: 0.9 } });
   s.cortex.ctx.pushSelf("the quick brown fox jumps over the lazy dog", "neutral", Date.now(), "old");
@@ -507,7 +507,7 @@ test("text left when the stream ends that fails its checks is not published: the
   assert.deepEqual(s.closings().map((c) => [c.text, c.cut, c.through]), [["", "repeat", 0]]);
 });
 
-// @spec CTX-STREAM-029, CTX-STREAM-002
+// @spec CTX-LINE-STREAM-029, CTX-LINE-STREAM-002
 test("the think is in flight until its reply closes; the thinking flag is clear after, so a pending line answers speaking", async () => {
   const s = setup();
   const g = gate();
@@ -525,7 +525,7 @@ test("the think is in flight until its reply closes; the thinking flag is clear 
   assert.equal(s.llm.calls.length, 1);
 });
 
-// @spec CTX-STREAM-029, CTX-GATE-012
+// @spec CTX-LINE-STREAM-029, CTX-THINK-GATE-012
 test("a think that ends without a line clears the thinking flag", async () => {
   const s = setup();
   await run(s, ["   "]);
@@ -534,7 +534,7 @@ test("a think that ends without a line clears the thinking flag", async () => {
   assert.equal(s.bus.of("brain.say").length, 1);
 });
 
-// @spec CTX-SAY-004
+// @spec CTX-THINK-SAY-004
 test("no new think starts while a line of its own is pending, streaming or not", async () => {
   const s = setup();
   const g = gate();
@@ -549,9 +549,9 @@ test("no new think starts while a line of its own is pending, streaming or not",
   assert.equal(s.llm.calls.length, 1, "the closed reply's line is still pending");
 });
 
-// ---- the no-line exits (CTX-GATE-012, CTX-PROMPT-006 path, CTX-STREAM-032) ----
+// ---- the no-line exits (CTX-THINK-GATE-012, CTX-CTXT-PROMPT-006 path, CTX-LINE-STREAM-032) ----
 
-// @spec CTX-GATE-012
+// @spec CTX-THINK-GATE-012
 test("a think that ends without a line publishes idle, muted when muted, speaking while another line plays", async () => {
   const idle = setup();
   await run(idle, ["  "]);
@@ -579,7 +579,7 @@ test("a think that ends without a line publishes idle, muted when muted, speakin
   assert.equal(busy.statuses().at(-1), "speaking");
 });
 
-// @spec CTX-GATE-012, CTX-CRITIC-001
+// @spec CTX-THINK-GATE-012, CTX-CHECK-CRITIC-001
 test("a critic veto and a failed re-check end the think with the same status rule", async () => {
   const vetoed = setup({ critic: async () => { await other(vetoed.cortex); return { ok: false, note: "no" }; } });
   await run(vetoed, ["[happy] Hello there everyone, and more."]);
@@ -587,7 +587,7 @@ test("a critic veto and a failed re-check end the think with the same status rul
   assert.equal(vetoed.statuses().at(-1), "speaking");
 });
 
-// @spec CTX-STREAM-032, CTX-GATE-012
+// @spec CTX-LINE-STREAM-032, CTX-THINK-GATE-012
 test("finish refusal with nothing published ends the think without a line", async () => {
   const s = setup();
   await run(s, ["[happy] I was going to say"], "refusal");
@@ -597,7 +597,7 @@ test("finish refusal with nothing published ends the think without a line", asyn
   assert.equal(s.llm.calls.length, 1, "the reply was read from llm.stream");
 });
 
-// @spec CTX-STREAM-032
+// @spec CTX-LINE-STREAM-032
 test("finish refusal after a clause was published closes the reply normally, without publishing the held tail", async () => {
   const s = setup();
   await run(s, ["[happy] First clause is here, and then the model stops."], "refusal");
@@ -606,9 +606,9 @@ test("finish refusal after a clause was published closes the reply normally, wit
   assert.deepEqual(s.closings().map((c) => [c.text, c.cut, c.through, c.seq]), [["", undefined, 0, 1]]);
 });
 
-// ---- the think in flight (CTX-GATE-010) ----
+// ---- the think in flight (CTX-THINK-GATE-010) ----
 
-// @spec CTX-GATE-010
+// @spec CTX-THINK-GATE-010
 test("a voice.stop does not cancel a think that has no clause yet: it completes and publishes its line", async () => {
   const s = setup();
   const g = gate();
@@ -624,9 +624,9 @@ test("a voice.stop does not cancel a think that has no clause yet: it completes 
   assert.equal(s.llm.calls.length, 1);
 });
 
-// ---- timing (CTX-SAY-007) ----
+// ---- timing (CTX-THINK-SAY-007) ----
 
-// @spec CTX-SAY-007
+// @spec CTX-THINK-SAY-007
 test("rules critic: llmEndedAt is the time the first clause was cut, before the stream ends", async () => {
   const s = setup();
   const g = gate();
@@ -642,7 +642,7 @@ test("rules critic: llmEndedAt is the time the first clause was cut, before the 
   assert.ok(t.llmEndedAt! < released, `llmEndedAt ${t.llmEndedAt} is before the stream ended at ${released}`);
 });
 
-// @spec CTX-SAY-007
+// @spec CTX-THINK-SAY-007
 test("llm critic: llmEndedAt is the time the whole reply was in hand", async () => {
   const s = setup({ kind: "llm" });
   const g = gate();
@@ -657,9 +657,9 @@ test("llm critic: llmEndedAt is the time the whole reply was in hand", async () 
   assert.ok(t.llmEndedAt! >= released, `llmEndedAt ${t.llmEndedAt} is at or after the stream's end ${released}`);
 });
 
-// ---- working memory and configuration (CTX-STREAM-033, 034) ----
+// ---- working memory and configuration (CTX-LINE-STREAM-033, 034) ----
 
-// @spec CTX-STREAM-034
+// @spec CTX-LINE-STREAM-034
 test("its own brain.clause read back extends the working-memory line; a clause for a line no longer held changes nothing", async () => {
   const s = setup();
   await run(s, ["[happy] First clause is here, second clause is here, and a third."]);
@@ -671,9 +671,9 @@ test("its own brain.clause read back extends the working-memory line; a clause f
   assert.equal(JSON.stringify(s.cortex.ctx.all()), before);
 });
 
-// ---- the stream call (CTX-STREAM-026, CTX-HEALTH-003 at the call site) ----
+// ---- the stream call (CTX-LINE-STREAM-026, CTX-THINK-HEALTH-003 at the call site) ----
 
-// @spec CTX-STREAM-026, CTX-STREAM-002
+// @spec CTX-LINE-STREAM-026, CTX-LINE-STREAM-002
 test("the reply is read with llm.stream under an AbortSignal and no per-call options besides signal and tools", async () => {
   const s = setup();
   await run(s, ["[happy] Hello there everyone, welcome in."]);
@@ -682,9 +682,9 @@ test("the reply is read with llm.stream under an AbortSignal and no per-call opt
   assert.deepEqual(Object.keys(s.llm.opts[0]!).filter((k) => k !== "signal" && s.llm.opts[0]![k as keyof ChatRequest] !== undefined), []);
 });
 
-// ---- shutdown (CTX-STREAM-037) ----
+// ---- shutdown (CTX-LINE-STREAM-037) ----
 
-// @spec CTX-STREAM-037, CTX-STREAM-028
+// @spec CTX-LINE-STREAM-037, CTX-LINE-STREAM-028
 test("stop() closes a streamed line whose reply had not closed with cut stopped, once", async () => {
   const s = setup();
   const g = gate();
@@ -699,7 +699,7 @@ test("stop() closes a streamed line whose reply had not closed with cut stopped,
   assert.equal(s.bus.of("brain.clause").length, 1);
 });
 
-// @spec CTX-STREAM-037
+// @spec CTX-LINE-STREAM-037
 test("stop() before the first clause: the think is ended and no brain.say follows", async () => {
   const s = setup();
   const g = gate();
@@ -713,7 +713,7 @@ test("stop() before the first clause: the think is ended and no brain.say follow
   assert.equal(s.bus.of("brain.clause").length, 0);
 });
 
-// @spec CTX-STREAM-037
+// @spec CTX-LINE-STREAM-037
 test("stop() publishes nothing for a line whose reply already closed or that had no more", async () => {
   const s = setup();
   await run(s, ["[happy] Just one short line here."]);
@@ -727,7 +727,7 @@ test("stop() publishes nothing for a line whose reply already closed or that had
   assert.equal(t.bus.of("brain.clause").length, before);
 });
 
-// @spec CTX-GATE-001, CTX-SAY-003
+// @spec CTX-THINK-GATE-001, CTX-THINK-SAY-003
 test("a publish that fails while a reply is read is logged and ends the think with idle, not swallowed", async () => {
   const s = setup();
   const realPublish = s.bus.publish.bind(s.bus);
@@ -740,7 +740,7 @@ test("a publish that fails while a reply is read is logged and ends the think wi
   assert.equal(s.statuses().at(-1), "idle");
 });
 
-// @spec CTX-STREAM-033
+// @spec CTX-LINE-STREAM-033
 test("a Name: prefix is stripped only when it is the co-host's own name; another word followed by a colon is kept", async () => {
   const s = setup();
   await run(s, ["[happy] Hi there: nice to see everyone, welcome in."]);

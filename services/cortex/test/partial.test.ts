@@ -19,7 +19,7 @@ class CountingLlm implements ChatProvider {
   async ping() { return true; }
 }
 
-// @spec CTX-EVT-009
+// @spec CTX-THINK-EVT-009
 test("the cortex subscription does not include speech.partial, and speech.heard stays in it", async () => {
   let types: string[] = [];
   await startCortex({
@@ -31,7 +31,7 @@ test("the cortex subscription does not include speech.partial, and speech.heard 
   assert.ok(!types.includes("speech.partial"));
 });
 
-// @spec CTX-EVT-009
+// @spec CTX-THINK-EVT-009
 test("a speech.partial handed to the cortex is not added to its window and starts no think", async () => {
   const cfg = testConfig({ brain: { memory: { recall_k: 0 } } });
   const llm = new CountingLlm();

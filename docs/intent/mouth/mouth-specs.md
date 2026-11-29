@@ -67,7 +67,7 @@ Design: LLD Playback, Stopping a line. `voice.stop` is BUS-EVT-030; the flush fr
 
 Design: LLD Decisions & Alternatives, "Playback position and dynamic speech (deferred)"; [HLD](../../high-level-design.md) Future / ideal state.
 
-- [D] **MOUTH-POS-001**: Where speech is dynamic, a mouth output shall report how far the line it is playing has played, at least at each clause boundary of a chunked line (VOICE-CHUNK-001), so that a re-think can decide what remains to say (CTX-REPLAN-001).
+- [D] **MOUTH-POS-001**: Where speech is dynamic, a mouth output shall report how far the line it is playing has played, at least at each clause boundary of a chunked line (VOICE-CHUNK-001), so that a re-think can decide what remains to say (CTX-THINK-REPLAN-001).
 
 ## Audio conversion
 

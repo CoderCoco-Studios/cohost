@@ -18,16 +18,16 @@ export interface CortexDeps {
   critic: Module<CriticInput, CriticOutput>;
   log: Logger;
   loadPersonality: () => string;
-  /** The service's heartbeat: a pause shows as its standing detail `paused` (CTX-HEALTH-005). */
+  /** The service's heartbeat: a pause shows as its standing detail `paused` (CTX-THINK-HEALTH-005). */
   heartbeat?: Pick<Heartbeat, "setDetail">;
-  /** A detail that stands whatever the pause or tool state (the unprobed-ping note, CTX-HEALTH-004); composed with the others. */
+  /** A detail that stands whatever the pause or tool state (the unprobed-ping note, CTX-THINK-HEALTH-004); composed with the others. */
   standingDetail?: string;
 }
 
 /** The line the cortex speaks while a tool answers and no clause is out (CTX-TOOL-031). */
 const SORRY = "Sorry, I couldn't find that out.";
 
-/** The heartbeat detail while a call is treated as cut off by the token cap (CTX-HEALTH-009). */
+/** The heartbeat detail while a call is treated as cut off by the token cap (CTX-TOOL-HEALTH-009). */
 const CUT_OFF_DETAIL = "a tool call was cut off by tools.reply.max_tokens";
 
 /** A tool of the catalog as the cortex reads it (BUS-EVT-046). */
@@ -56,7 +56,7 @@ function originOf(focus: Focus, owner: "all" | string[]): { origin: Origin; list
   return { origin: "idle", listed: false };
 }
 
-/** Most viewer notes kept at once (CTX-VIEWER-002). */
+/** Most viewer notes kept at once (CTX-CTXT-VIEWER-002). */
 const MAX_VIEWER_NOTES = 50;
 
 /** A viewer a notes request names: a platform and user id when the sender has them, else the name alone. */
@@ -72,7 +72,7 @@ function refKey(r: ViewerRef): string {
  * The viewers of a notes request: the focus's viewer first, then the chat viewers in the window newest first, one per
  * `refKey`. The first spelling of a viewer wins, so the focus keeps its own and a window viewer takes its newest.
  */
-// @spec CTX-NOTES-001
+// @spec CTX-CTXT-NOTES-001
 function notesViewers(focus: Focus, events: readonly ContextEvent[]): ViewerRef[] {
   const out: ViewerRef[] = [];
   const seen = new Set<string>();
@@ -86,7 +86,7 @@ function notesViewers(focus: Focus, events: readonly ContextEvent[]): ViewerRef[
   const ref = (user: string, platform?: ViewerRef["platform"], userId?: string): ViewerRef =>
     platform ? { user, platform, ...(userId ? { userId } : {}) } : { user };
   const who = focus.focus?.who?.trim();
-  // @spec CTX-NOTES-012: a speech focus with a Discord speaker id is asked by that id, never by name.
+  // @spec CTX-CTXT-NOTES-012: a speech focus with a Discord speaker id is asked by that id, never by name.
   if (who) add(focus.focus?.kind === "speech" && focus.focus.speakerId ? { user: who, speakerId: focus.focus.speakerId } : ref(who, focus.focus?.platform, focus.focus?.userId));
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i]!;
@@ -102,7 +102,7 @@ function notesViewers(focus: Focus, events: readonly ContextEvent[]): ViewerRef[
  * matches on its full key (`refKey`: the user id, or the name when it has none); an entry with no platform matches by
  * name, and only when exactly one requested viewer has that name. An entry with a user id but no platform matches nothing.
  */
-// @spec CTX-NOTES-011, CTX-NOTES-012
+// @spec CTX-CTXT-NOTES-011, CTX-CTXT-NOTES-012
 function matchNotes(people: People, requested: readonly ViewerRef[]): People {
   const out: People = [];
   const matched = new Set<number>();
@@ -120,7 +120,7 @@ function matchNotes(people: People, requested: readonly ViewerRef[]): People {
     }
     if (idx < 0 || matched.has(idx)) continue;
     matched.add(idx);
-    // A speaker-id entry keeps the linked chat viewer's own display (CTX-NOTES-012); the others show under the requested name.
+    // A speaker-id entry keeps the linked chat viewer's own display (CTX-CTXT-NOTES-012); the others show under the requested name.
     out.push(entry.speakerId ? { ...entry } : { ...entry, user: requested[idx]!.user });
   }
   return out;
@@ -133,15 +133,15 @@ interface Line {
   id?: string;
   /** The `seq` of the last published clause (0 is the `brain.say`); -1 before it. */
   lastSeq: number;
-  /** The last produced clause (CTX-REL-004): `lastSeq`, lowered to the clause before an `error` final's clause. */
+  /** The last produced clause (CTX-LINE-REL-004): `lastSeq`, lowered to the clause before an `error` final's clause. */
   lastProduced: number;
   /** The published clauses, cleaned, in order. */
   published: string[];
-  /** The `seq` of the last output that reached the bus (-1 before it): where a stop mid-release closes the line through (CTX-STREAM-037). */
+  /** The `seq` of the last output that reached the bus (-1 before it): where a stop mid-release closes the line through (CTX-LINE-STREAM-037). */
   lastOut: number;
   /** The reply's end reached the bus (a `last` output or the closing clause): nothing is left to close. */
   outClosed?: boolean;
-  /** Why a release in flight was halted: the cut its line closes with (CTX-STREAM-037, CTX-CTRL-008). */
+  /** Why a release in flight was halted: the cut its line closes with (CTX-LINE-STREAM-037, CTX-LINE-CTRL-008). */
   haltCut?: LineCut;
   emotion: Emotion;
   gesture?: string;
@@ -158,9 +158,9 @@ interface Line {
   checked: string[];
   /** The line's emotion and gesture are fixed by its first clause (CTX-TOOL-008). */
   emotionFixed: boolean;
-  /** The critic has been asked about the first model clause (CTX-STREAM-012). */
+  /** The critic has been asked about the first model clause (CTX-LINE-STREAM-012). */
   criticAsked: boolean;
-  /** A tool wait has run in this reply (CTX-SAY-003, CTX-TOOL-031). */
+  /** A tool wait has run in this reply (CTX-THINK-SAY-003, CTX-TOOL-031). */
   waited: boolean;
   /** A tool wait is running: the valve holds (CTX-TOOL-023). */
   waiting: boolean;
@@ -168,7 +168,7 @@ interface Line {
   hold?: Held;
 }
 
-/** One output of a reply before it is published: the first clause is the `brain.say`, the rest `brain.clause`s (CTX-STREAM-017, CTX-STREAM-020). */
+/** One output of a reply before it is published: the first clause is the `brain.say`, the rest `brain.clause`s (CTX-LINE-STREAM-017, CTX-LINE-STREAM-020). */
 interface Out {
   seq: number;
   text: string;
@@ -177,7 +177,7 @@ interface Out {
   /** When the model stream had produced the clause (the first clause's `llmEndedAt`). */
   llmEndedAt?: number;
   criticEndedAt?: number;
-  /** The closing clause: empty text, `through` the last clause, and `cut` when the reply was cut short (CTX-STREAM-024 to 026). */
+  /** The closing clause: empty text, `through` the last clause, and `cut` when the reply was cut short (CTX-LINE-STREAM-024 to 026). */
   closing?: true;
   through?: number;
   cut?: LineCut;
@@ -215,7 +215,7 @@ interface Held {
   resolve: () => void;
   /** Publishes the queued output and marks the think released; set by readReply. */
   drain: () => Promise<void>;
-  /** The drain is publishing: a stop leaves the line's close to the drain (CTX-STREAM-037). */
+  /** The drain is publishing: a stop leaves the line's close to the drain (CTX-LINE-STREAM-037). */
   draining?: boolean;
   /** A publish that failed during the release; think() rethrows it. */
   error?: unknown;
@@ -242,40 +242,40 @@ function focusOf(d: Confirm): Focus {
 /** Why a streamed line was closed short (`cut` of its closing `brain.clause`). */
 type LineCut = NonNullable<BusEvent<"brain.clause">["data"]["cut"]>;
 
-/** The claim window a streamed line's players have to start it (VOICE-SINK-002, CTX-REL-011). */
+/** The claim window a streamed line's players have to start it (VOICE-SINK-002, CTX-LINE-REL-011). */
 const CLAIM_WINDOW_MS = 1500;
 
 /** Released lines kept for late marks and players (see `retired`). */
 const RETIRED_MAX = 64;
 
-/** A sink that published `voice.playing` for a pending line (CTX-REL-002). */
+/** A sink that published `voice.playing` for a pending line (CTX-LINE-REL-002). */
 interface Player {
   /** The clauses it reported a plain `voice.done` for. */
   done: Set<number>;
-  /** It reported a `final` or `interrupted` done: it has completed the line (CTX-REL-003). */
+  /** It reported a `final` or `interrupted` done: it has completed the line (CTX-LINE-REL-003). */
   completedAll: boolean;
-  /** It reported a `final` done or a `voice.failed`: it plays no more of the line (CTX-REL-012). */
+  /** It reported a `final` done or a `voice.failed`: it plays no more of the line (CTX-LINE-REL-012). */
   ended: boolean;
 }
 
-/** A `voice.failed` whose mark and glitch wait until the closing clause is read back (CTX-REL-016). */
+/** A `voice.failed` whose mark and glitch wait until the closing clause is read back (CTX-LINE-REL-016). */
 interface Mark { sink: string; seq: number; fallback?: string }
 
 /** A line pending on the voice: its valve, its players and, for a line of the cortex's own reply, its release record. */
 interface Pending {
-  /** The valve (CTX-GATE-004, CTX-GATE-009); a streamed line's valve runs only while a clause is outstanding (CTX-REL-001). */
+  /** The valve (CTX-THINK-GATE-004, CTX-THINK-GATE-009); a streamed line's valve runs only while a clause is outstanding (CTX-LINE-REL-001). */
   timer?: ReturnType<typeof setTimeout>;
-  /** A streamed line's claim window (CTX-REL-011), started at its first `voice.utterance`. */
+  /** A streamed line's claim window (CTX-LINE-REL-011), started at its first `voice.utterance`. */
   window?: ReturnType<typeof setTimeout>;
   windowEnded: boolean;
   players: Map<string, Player>;
   /** A reply line the cortex published: the line, and whether it is streamed (its `brain.say` carried `more`). */
   own?: { line: Line; streamed: boolean };
-  /** A `final` done or a `voice.failed` has been read for it (CTX-REL-012). */
+  /** A `final` done or a `voice.failed` has been read for it (CTX-LINE-REL-012). */
   failureRead: boolean;
-  /** An `error` `final` for clause 0 has been read (CTX-REL-007, CTX-FALL-012). */
+  /** An `error` `final` for clause 0 has been read (CTX-LINE-REL-007, CTX-LINE-FALL-012). */
   errorZero: boolean;
-  /** The closing clause has been read back, or the line is not streamed: its marks apply now (CTX-REL-016). */
+  /** The closing clause has been read back, or the line is not streamed: its marks apply now (CTX-LINE-REL-016). */
   readBack: boolean;
   marks: Mark[];
 }
@@ -304,25 +304,25 @@ export class Cortex {
   /** `control` state and dispatch (shared reader). Paused: keeps reading events but starts no LLM call, reported as "muted" so salience stops waiting. */
   private readonly control: ReturnType<typeof controlFor>;
   private thinking = false;
-  /** The streamed line being read, if any: `stop()` closes it (CTX-STREAM-037). */
+  /** The streamed line being read, if any: `stop()` closes it (CTX-LINE-STREAM-037). */
   private line: Line | undefined;
   /**
    * Lines that have begun and not yet ended, by `brain.say` id: the cortex's own, a reflex's and the operator's. An operator
-   * `say` over a playing line leaves that line here, so its `voice.done` is still reconciled (CTX-SAY-005). Each entry has
-   * `speaking_timeout_ms` to end before it is released as a stuck sink (CTX-GATE-004, CTX-GATE-009).
+   * `say` over a playing line leaves that line here, so its `voice.done` is still reconciled (CTX-THINK-SAY-005). Each entry has
+   * `speaking_timeout_ms` to end before it is released as a stuck sink (CTX-THINK-GATE-004, CTX-THINK-GATE-009).
    */
   private pending = new Map<string, Pending>();
   /**
    * Lines released recently, by id, bounded (RETIRED_MAX): kept until their closing clause is read back, so a `voice.failed`
-   * queued before the release still applies its mark, and a late failure still judges who played (CTX-REL-016, CTX-FALL-009).
+   * queued before the release still applies its mark, and a late failure still judges who played (CTX-LINE-REL-016, CTX-LINE-FALL-009).
    */
   private retired = new Map<string, Pending>();
-  /** A status a line's end owes the end of the think in flight, which publishes it (CTX-REL-009, CTX-EVT-005). */
+  /** A status a line's end owes the end of the think in flight, which publishes it (CTX-LINE-REL-009, CTX-THINK-EVT-005). */
   private statusOwed = false;
   private mood: Mood | undefined;
-  /** Who-is-this notes from the memory region, keyed by `viewerKey` so one viewer's framing never lands on another's reply (CTX-VIEWER-002). */
+  /** Who-is-this notes from the memory region, keyed by `viewerKey` so one viewer's framing never lands on another's reply (CTX-CTXT-VIEWER-002). */
   private viewerNotes = new Map<string, string>();
-  /** A fallback line played in place of this one: kept until a reply that carried its hint is published (CTX-FALL-003, CTX-FALL-005). `partial`: it began after clause 0 (CTX-FALL-010). */
+  /** A fallback line played in place of this one: kept until a reply that carried its hint is published (CTX-CTXT-FALL-003, CTX-CTXT-FALL-005). `partial`: it began after clause 0 (CTX-CTXT-FALL-010). */
   private glitch: { id: string; intended: string; fallback: string; partial?: boolean } | undefined;
   private pendingRecall = new Map<string, (m: Recalled) => void>();
   private pendingNotes = new Map<string, (p: People) => void>();
@@ -332,7 +332,7 @@ export class Cortex {
   private awaiting = new Map<string, (o: WaitOutcome) => void>();
   /** The filler line used last (CTX-TOOL-024). */
   private lastFiller?: string;
-  /** A call was cut off by the token cap and no later tool round has been clean (CTX-HEALTH-009). */
+  /** A call was cut off by the token cap and no later tool round has been clean (CTX-TOOL-HEALTH-009). */
   private cutOff = false;
   /** The standing detail `control` sets (`paused`). */
   private pausedDetail?: string;
@@ -344,27 +344,27 @@ export class Cortex {
   private lastReleased?: { utteranceId?: string; seq?: number };
   /** The held think whose release is in flight, from its start until its end (CTX-PROV-038). */
   private releasing?: Held;
-  /** Set by `stop()`: no think starts after it (CTX-STREAM-037). */
+  /** Set by `stop()`: no think starts after it (CTX-LINE-STREAM-037). */
   private stopped = false;
 
   constructor(private d: CortexDeps) {
     this.ctx = Context.forBrain(d.cfg.brain, d.cfg.viewer_text);
     this.personality = d.loadPersonality();
     this.control = controlFor("cortex", {
-      // @spec CTX-CTRL-002, CTX-CTRL-008, CTX-CTRL-009
+      // @spec CTX-THINK-CTRL-002, CTX-LINE-CTRL-008, CTX-LINE-CTRL-009
       // @spec CTX-PROV-012
       pause: async () => { await this.dropHeld(false); await this.stopOwnLines("paused"); await this.status("muted", "paused"); },
       resume: () => this.status(this.control.muted ? "muted" : "idle"),
-      // @spec CTX-CTRL-003, CTX-CTRL-008, CTX-CTRL-009
+      // @spec CTX-THINK-CTRL-003, CTX-LINE-CTRL-008, CTX-LINE-CTRL-009
       // @spec CTX-PROV-012
       mute: async () => { await this.dropHeld(false); await this.stopOwnLines("muted"); await this.status("muted"); },
       unmute: () => this.status(this.control.paused ? "muted" : "idle"),
-      // @spec CTX-CTRL-004
+      // @spec CTX-THINK-CTRL-004
       // @spec CTX-PROV-013
-      forget_context: async () => { await this.dropHeld(true); this.ctx.clear(); this.viewerNotes.clear(); this.glitch = undefined; /* @spec CTX-FALL-005 */ },
-      // @spec CTX-CTRL-005
+      forget_context: async () => { await this.dropHeld(true); this.ctx.clear(); this.viewerNotes.clear(); this.glitch = undefined; /* @spec CTX-CTXT-FALL-005 */ },
+      // @spec CTX-THINK-CTRL-005
       reload_personality: () => { this.personality = d.loadPersonality(); d.log.info("personality reloaded"); },
-      // @spec CTX-CTRL-006, CTX-CTRL-007, CTX-INJ-002
+      // @spec CTX-THINK-CTRL-006, CTX-THINK-CTRL-007, CTX-THINK-INJ-002
       say: async (c) => {
         if (!c.text) return;
         await this.dropHeld(false); // a line of the cortex's own ends a held think (CTX-PROV-027); the line's own status follows
@@ -375,33 +375,33 @@ export class Cortex {
 
   async onEvent(ev: BusEvent): Promise<void> {
     switch (ev.type) {
-      // @spec CTX-EVT-002
+      // @spec CTX-THINK-EVT-002
       case "chat.message":
       case "speech.heard":
       case "vision.summary":
         this.ctx.push(ev);
         break;
-      // @spec CTX-EVT-003, CTX-EVT-004
+      // @spec CTX-THINK-EVT-003, CTX-THINK-EVT-004
       case "brain.say": {
         // Our own lines and anyone else's (reflexes, operator) all land in the transcript.
         const d = ev.data as BusEvent<"brain.say">["data"];
-        this.ctx.pushSelf(d.text, d.emotion, ev.ts, d.id); // @spec CTX-FALL-001
-        if (ev.source !== "cortex") this.startSpeaking(d.id); // @spec CTX-EVT-004
+        this.ctx.pushSelf(d.text, d.emotion, ev.ts, d.id); // @spec CTX-CTXT-FALL-001
+        if (ev.source !== "cortex") this.startSpeaking(d.id); // @spec CTX-THINK-EVT-004
         break;
       }
-      // A clause of the cortex's own streamed line extends its working-memory line (CTX-STREAM-034).
-      // @spec CTX-STREAM-034
+      // A clause of the cortex's own streamed line extends its working-memory line (CTX-LINE-STREAM-034).
+      // @spec CTX-LINE-STREAM-034
       case "brain.clause": {
         if (ev.source !== "cortex") break;
         const d = ev.data as BusEvent<"brain.clause">["data"];
         this.ctx.extendSelf(d.id, d.seq, d.text);
-        // The closing clause read back: the failures read while the reply was open apply now (CTX-REL-016).
-        // @spec CTX-REL-016
+        // The closing clause read back: the failures read while the reply was open apply now (CTX-LINE-REL-016).
+        // @spec CTX-LINE-REL-016
         const p = d.last ? (this.pending.get(d.id) ?? this.retired.get(d.id)) : undefined;
         if (p) { p.readBack = true; const marks = p.marks; p.marks = []; this.applyMarks(d.id, p, marks); }
         break;
       }
-      // @spec CTX-REL-001, CTX-REL-011
+      // @spec CTX-LINE-REL-001, CTX-LINE-REL-011
       case "voice.utterance": {
         const d = ev.data as BusEvent<"voice.utterance">["data"];
         const p = this.pending.get(d.id);
@@ -410,7 +410,7 @@ export class Cortex {
         this.progress();
         break;
       }
-      // @spec CTX-REL-002, CTX-REL-001
+      // @spec CTX-LINE-REL-002, CTX-LINE-REL-001
       case "voice.playing": {
         const d = ev.data as BusEvent<"voice.playing">["data"];
         const p = this.pending.get(d.id);
@@ -419,14 +419,14 @@ export class Cortex {
         this.progress();
         break;
       }
-      // @spec CTX-EVT-005, CTX-STREAM-001
+      // @spec CTX-THINK-EVT-005, CTX-LINE-STREAM-001
       case "voice.done": {
         const d = ev.data as BusEvent<"voice.done">["data"];
-        // What the audience heard of an interrupted line, recorded whether or not the line is still pending (CTX-EVT-011, CTX-GATE-011).
-        // @spec CTX-EVT-011, CTX-GATE-011
+        // What the audience heard of an interrupted line, recorded whether or not the line is still pending (CTX-THINK-EVT-011, CTX-THINK-GATE-011).
+        // @spec CTX-THINK-EVT-011, CTX-THINK-GATE-011
         if (d.interrupted && d.spokenText !== undefined) this.ctx.markHeard(d.id, d.spokenText);
-        // A plain done clears the heard record, pending or not (CTX-EVT-012).
-        // @spec CTX-EVT-012
+        // A plain done clears the heard record, pending or not (CTX-THINK-EVT-012).
+        // @spec CTX-THINK-EVT-012
         else if (!d.interrupted && !d.final) this.ctx.markHeard(d.id, undefined);
         const p = this.pending.get(d.id);
         if (!p) break;
@@ -435,10 +435,10 @@ export class Cortex {
         this.progress();
         break;
       }
-      // A stop ends lines, never a think: no cancel, restart or start (CTX-GATE-010). A later `voice.done` flagged interrupted
-      // finds its line gone and is ignored by the case above (CTX-GATE-011). A stop closes an open streamed reply `stopped`
-      // (CTX-STREAM-035) and, as the cortex's own mute or pause stop reads back, releases the lines it names (CTX-EVT-013).
-      // @spec CTX-EVT-010, CTX-GATE-010, CTX-GATE-011, CTX-STREAM-035, CTX-EVT-013
+      // A stop ends lines, never a think: no cancel, restart or start (CTX-THINK-GATE-010). A later `voice.done` flagged interrupted
+      // finds its line gone and is ignored by the case above (CTX-THINK-GATE-011). A stop closes an open streamed reply `stopped`
+      // (CTX-LINE-STREAM-035) and, as the cortex's own mute or pause stop reads back, releases the lines it names (CTX-LINE-EVT-013).
+      // @spec CTX-THINK-EVT-010, CTX-THINK-GATE-010, CTX-THINK-GATE-011, CTX-LINE-STREAM-035, CTX-LINE-EVT-013
       case "voice.stop": {
         const { ids } = ev.data as BusEvent<"voice.stop">["data"];
         let ended = false;
@@ -454,8 +454,8 @@ export class Cortex {
         if (this.line?.id !== undefined && (!ids || ids.includes(this.line.id))) this.abandonWait();
         break;
       }
-      // A failed sink plays no more of its line. Its marks apply now, or once the closing clause is read back (CTX-REL-016).
-      // @spec CTX-EVT-008, CTX-FALL-002, CTX-FALL-003, CTX-FALL-007, CTX-REL-012, CTX-REL-014
+      // A failed sink plays no more of its line. Its marks apply now, or once the closing clause is read back (CTX-LINE-REL-016).
+      // @spec CTX-THINK-EVT-008, CTX-CTXT-FALL-002, CTX-CTXT-FALL-003, CTX-CTXT-FALL-007, CTX-LINE-REL-012, CTX-LINE-REL-014
       case "voice.failed": {
         const d = ev.data as BusEvent<"voice.failed">["data"];
         const live = this.pending.get(d.id);
@@ -471,7 +471,7 @@ export class Cortex {
         if (live?.own?.streamed) await this.settle(d.id);
         break;
       }
-      // @spec CTX-EVT-006
+      // @spec CTX-THINK-EVT-006
       case "attention.focus": {
         const f = ev.data as Focus;
         // A provisional focus starts a held think only when none is held and no ordinary think is in flight (CTX-PROV-026).
@@ -487,32 +487,32 @@ export class Cortex {
         }
         // Don't await: the LLM call must not block the subscription loop, or the
         // memory reply we're waiting on could never be delivered.
-        this.think(f, ev.ts).catch((err) => this.d.log.error({ err }, "think rejected")); // @spec CTX-GATE-008
+        this.think(f, ev.ts).catch((err) => this.d.log.error({ err }, "think rejected")); // @spec CTX-THINK-GATE-008
         break;
       }
-      // @spec CTX-EVT-001, CTX-PROV-011, CTX-PROV-019, CTX-INTJ-001
+      // @spec CTX-THINK-EVT-001, CTX-PROV-011, CTX-PROV-019, CTX-PROV-INTJ-001
       case "attention.resolve":
         await this.onResolve(ev.data as Resolve, ev.ts);
         break;
-      // @spec CTX-RECALL-005
+      // @spec CTX-CTXT-RECALL-005
       case "memory.recall.reply": {
         const d = ev.data as BusEvent<"memory.recall.reply">["data"];
         this.pendingRecall.get(d.id)?.(d.memories);
         break;
       }
-      // @spec CTX-NOTES-003
+      // @spec CTX-CTXT-NOTES-003
       case "memory.notes.reply": {
         const d = ev.data as BusEvent<"memory.notes.reply">["data"];
         this.pendingNotes.get(d.id)?.(d.viewers);
         break;
       }
-      // @spec CTX-VIEWER-001, CTX-VIEWER-002
+      // @spec CTX-CTXT-VIEWER-001, CTX-CTXT-VIEWER-002
       case "memory.viewer": {
         const d = ev.data as BusEvent<"memory.viewer">["data"];
-        // A viewer with no platform has no key, so it makes no note (CTX-VIEWER-002).
+        // A viewer with no platform has no key, so it makes no note (CTX-CTXT-VIEWER-002).
         if (!d.platform) break;
         // Memory decides who is a regular (the owner's flag or its message threshold); no notes text rides here.
-        // @spec CTX-VIEWER-001, CTX-VIEWER-004
+        // @spec CTX-CTXT-VIEWER-001, CTX-CTXT-VIEWER-004
         const name = speakerLabel(d.user, this.d.cfg.viewer_text.max_name_chars);
         const note = d.isNew
           ? `${name} is new here (first message).`
@@ -527,7 +527,7 @@ export class Cortex {
         }
         break;
       }
-      // @spec CTX-FORGET-001, CTX-FORGET-002
+      // @spec CTX-CTXT-FORGET-001, CTX-CTXT-FORGET-002
       case "chat.removed": {
         const d = ev.data as BusEvent<"chat.removed">["data"];
         this.ctx.forget(d);
@@ -535,15 +535,15 @@ export class Cortex {
         if (d.scope === "user" && d.userId) this.viewerNotes.delete(viewerKey({ platform: d.platform, userId: d.userId, user: "" }));
         break;
       }
-      // @spec CTX-EVT-007
+      // @spec CTX-THINK-EVT-007
       case "affect.state":
         this.mood = ev.data as Mood;
         break;
-      // @spec CTX-CTRL-001
+      // @spec CTX-THINK-CTRL-001
       case "control":
         await this.control.handleAsync(ev); // a command addressed to another service changes nothing
         break;
-      // The latest catalog and when it came: current for three intervals (CTX-TOOL-001, CTX-HEALTH-008).
+      // The latest catalog and when it came: current for three intervals (CTX-TOOL-001, CTX-TOOL-HEALTH-008).
       // @spec CTX-TOOL-001
       case "tool.catalog": {
         const d = ev.data as BusEvent<"tool.catalog">["data"];
@@ -557,20 +557,20 @@ export class Cortex {
     }
   }
 
-  // @spec CTX-GATE-007, CTX-SAY-002, CTX-SAY-003
-  // @spec CTX-SAY-006, CTX-SAY-007, CTX-SAY-008
+  // @spec CTX-THINK-GATE-007, CTX-THINK-SAY-002, CTX-THINK-SAY-003
+  // @spec CTX-THINK-SAY-006, CTX-THINK-SAY-007, CTX-THINK-SAY-008
   /** `focusedAt` is the `attention.focus` envelope `ts`; a direct call without one leaves that stamp off. */
   async think(focus: Focus, focusedAt?: number): Promise<void> {
     const { cfg, log } = this.d;
-    if (this.stopped) return; // a stopped cortex starts no think (CTX-STREAM-037)
+    if (this.stopped) return; // a stopped cortex starts no think (CTX-LINE-STREAM-037)
     // An ordinary focus replaces a held think as an ordinary one would (CTX-PROV-015, CTX-PROV-018): nothing is published for the ended think.
     if (focus.provisional !== true && this.held !== undefined) await this.endHeld(this.held, { status: false });
     // Salience assumes we're busy once it fires, so every path out of here reports a status.
-    // @spec CTX-GATE-001
+    // @spec CTX-THINK-GATE-001
     if (this.thinking) { await this.statusLogged("thinking", focus.reason); return; }
-    // @spec CTX-GATE-002
-    if (this.control.muted || this.control.paused) { await this.statusLogged("muted"); return; } // @spec CTX-GATE-008
-    // @spec CTX-GATE-003, CTX-SAY-004
+    // @spec CTX-THINK-GATE-002
+    if (this.control.muted || this.control.paused) { await this.statusLogged("muted"); return; } // @spec CTX-THINK-GATE-008
+    // @spec CTX-THINK-GATE-003, CTX-THINK-SAY-004
     if (this.voiceBusy()) { await this.statusLogged("speaking"); return; }
 
     const turn = {};
@@ -585,19 +585,19 @@ export class Cortex {
       const early = hold !== undefined && focus.focus?.kind === "speech" && focus.focus.text ? { speaker: focus.focus.who ?? "", text: focus.focus.text } : undefined;
       const startTranscript = hold !== undefined ? this.ctx.transcript(cfg.cohost.name, early) : undefined;
       await this.status("thinking", focus.reason);
-      // @spec CTX-RECALL-001
+      // @spec CTX-CTXT-RECALL-001
       const query = focus.focus?.text || this.ctx.lastVision;
-      // @spec CTX-NOTES-002
+      // @spec CTX-CTXT-NOTES-002
       // Both requests go out before either is awaited, so they share one deadline.
       const [memories, people] = await Promise.all([query ? this.recall(query) : [], this.fetchNotes(focus)]);
-      // @spec CTX-NOTES-008
+      // @spec CTX-CTXT-NOTES-008
       if (people.length) log.info({ viewers: people.length, notes: people.reduce((n, v) => n + v.notes.length, 0) }, "viewer notes");
-      // @spec CTX-VIEWER-003
+      // @spec CTX-CTXT-VIEWER-003
       const focusKey = focus.focus?.platform && focus.focus.who
         ? viewerKey({ platform: focus.focus.platform, userId: focus.focus.userId, user: focus.focus.who })
         : undefined;
       const viewerNote = focusKey ? this.viewerNotes.get(focusKey) : undefined;
-      // @spec CTX-FALL-004, CTX-FALL-005, CTX-FALL-006
+      // @spec CTX-CTXT-FALL-004, CTX-CTXT-FALL-005, CTX-CTXT-FALL-006
       // The hint states the base chance and nothing more: no draw, and the reply is never checked against it.
       if (this.glitch && !this.ctx.hasSelf(this.glitch.id)) this.glitch = undefined; // its line scrolled out of the window
       const chance = cfg.brain.cortex.fallback_ack_chance;
@@ -616,7 +616,7 @@ export class Cortex {
         t0,
         memories: memories.length,
         ...(hold === undefined ? {} : { hold }),
-        // The viewer's note and the glitch hint are consumed once this reply's first clause is out (CTX-VIEWER-003, CTX-FALL-005).
+        // The viewer's note and the glitch hint are consumed once this reply's first clause is out (CTX-CTXT-VIEWER-003, CTX-CTXT-FALL-005).
         onSaid: () => {
           if (focusKey && this.viewerNotes.get(focusKey) === viewerNote) this.viewerNotes.delete(focusKey);
           if (carried && this.glitch === carried) this.glitch = undefined;
@@ -624,22 +624,22 @@ export class Cortex {
       });
       // A held think is in flight until it is released or ended (CTX-PROV-028).
       if (hold !== undefined) await hold.settled;
-      // A publish that failed during the release reaches here as the think's failure (CTX-REL-010).
+      // A publish that failed during the release reaches here as the think's failure (CTX-LINE-REL-010).
       // oxlint-disable-next-line typescript/only-throw-error -- rethrows the caught failure as it was thrown
       if (hold?.error !== undefined) throw hold.error;
     } catch (err) {
       log.error({ err }, "think failed");
       if (hold !== undefined) await this.endHeld(hold, { status: false });
-      // A pending line keeps the status (CTX-REL-010): idle only when nothing is pending, and the owed status is taken here so the finally does not repeat it.
+      // A pending line keeps the status (CTX-LINE-REL-010): idle only when nothing is pending, and the owed status is taken here so the finally does not repeat it.
       this.statusOwed = false;
       if (this.pending.size === 0) await this.status("idle").catch(() => {});
     } finally {
-      // @spec CTX-STREAM-029
+      // @spec CTX-LINE-STREAM-029
       // A think that was ended by a replacement has no flag left to clear: the flag belongs to the think that replaced it.
       if (this.turn === turn) {
         this.thinking = false;
         this.turn = undefined;
-        // @spec CTX-REL-009, CTX-REL-010: a line that ended during the think owes its status to the end of the think.
+        // @spec CTX-LINE-REL-009, CTX-LINE-REL-010: a line that ended during the think owes its status to the end of the think.
         if (this.statusOwed) {
           this.statusOwed = false;
           if (this.pending.size === 0) await this.statusLogged(this.control.muted || this.control.paused ? "muted" : "idle");
@@ -648,7 +648,7 @@ export class Cortex {
     }
   }
 
-  /** The co-host's recent `self` lines as the repetition check reads them (CTX-REPEAT-002); `except` leaves out one line by id. */
+  /** The co-host's recent `self` lines as the repetition check reads them (CTX-CHECK-REPEAT-002); `except` leaves out one line by id. */
   private recentSelf(except?: string): RecentLine[] {
     const lines: RecentLine[] = [];
     for (const e of this.ctx.all()) {
@@ -657,15 +657,15 @@ export class Cortex {
     return lines;
   }
 
-  // @spec CTX-GATE-012
+  // @spec CTX-THINK-GATE-012
   /** The status of a think that ends without a line: muted when muted or paused, speaking while a line plays, else idle. */
   private noLineState(): "muted" | "speaking" | "idle" {
     if (this.control.muted || this.control.paused) return "muted";
     return this.voiceBusy() ? "speaking" : "idle";
   }
 
-  // @spec CTX-GATE-012
-  /** The think ends without a line: stop reading, publish no `brain.say`, publish the status of CTX-GATE-012. */
+  // @spec CTX-THINK-GATE-012
+  /** The think ends without a line: stop reading, publish no `brain.say`, publish the status of CTX-THINK-GATE-012. */
   private async noLine(line: Line): Promise<void> {
     line.exited = true;
     line.ctrl.abort();
@@ -684,10 +684,10 @@ export class Cortex {
     return line.id !== undefined || (line.hold?.queue.length ?? 0) > 0;
   }
 
-  // @spec CTX-STREAM-026, CTX-STREAM-028, CTX-REL-013, CTX-REL-015, CTX-STREAM-035, CTX-STREAM-036, CTX-CTRL-008
+  // @spec CTX-LINE-STREAM-026, CTX-LINE-STREAM-028, CTX-LINE-REL-013, CTX-LINE-REL-015, CTX-LINE-STREAM-035, CTX-LINE-STREAM-036, CTX-LINE-CTRL-008
   /**
    * Close a streamed line once: abort the stream, then publish the closing `brain.clause` (with `cut` when cut short), `through`
-   * the last produced clause. Closing may release the line (CTX-REL-006, CTX-REL-007).
+   * the last produced clause. Closing may release the line (CTX-LINE-REL-006, CTX-LINE-REL-007).
    */
   private async closeLine(line: Line, cut?: LineCut): Promise<void> {
     if (line.closed) return;
@@ -709,14 +709,14 @@ export class Cortex {
     await this.settle(line.id);
   }
 
-  // @spec CTX-CTRL-008, CTX-CTRL-009, CTX-CTRL-010, CTX-CTRL-011
+  // @spec CTX-LINE-CTRL-008, CTX-LINE-CTRL-009, CTX-LINE-CTRL-010, CTX-LINE-CTRL-011
   /**
    * A mute or pause stops the cortex's own reply lines that are pending: each open streamed reply closes `cut` `muted`, then one
    * `voice.stop` names them with `reason` and they are released. Operator, reflex and foreign lines are not reply lines.
    */
   private async stopOwnLines(reason: "muted" | "paused"): Promise<void> {
     this.abandonWait(); // a tool wait ends with the mute or pause (CTX-TOOL-037)
-    this.haltRelease("muted"); // a release in flight publishes nothing more after a mute or pause (CTX-CTRL-008)
+    this.haltRelease("muted"); // a release in flight publishes nothing more after a mute or pause (CTX-LINE-CTRL-008)
     const ids = [...this.pending].filter(([, p]) => p.own !== undefined).map(([id]) => id);
     if (!ids.length) return;
     for (const id of ids) {
@@ -727,7 +727,7 @@ export class Cortex {
     for (const id of ids) this.endSpeaking(id);
   }
 
-  // @spec CTX-STREAM-002, CTX-STREAM-003, CTX-STREAM-004, CTX-STREAM-005, CTX-STREAM-012, CTX-STREAM-013, CTX-GATE-013
+  // @spec CTX-LINE-STREAM-002, CTX-LINE-STREAM-003, CTX-LINE-STREAM-004, CTX-LINE-STREAM-005, CTX-LINE-STREAM-012, CTX-LINE-STREAM-013, CTX-THINK-GATE-013
   // @spec CTX-TOOL-006, CTX-TOOL-007, CTX-TOOL-008, CTX-TOOL-009, CTX-TOOL-010, CTX-TOOL-011, CTX-TOOL-015, CTX-TOOL-016, CTX-TOOL-017
   // @spec CTX-TOOL-022, CTX-TOOL-023, CTX-TOOL-024, CTX-TOOL-027, CTX-TOOL-031, CTX-TOOL-036, CTX-TOOL-037, CTX-TOOL-038
   /**
@@ -738,8 +738,8 @@ export class Cortex {
    */
   private async readReply(messages: ChatMessage[], r: ReplyRequest): Promise<void> {
     const { cfg, llm, critic, log, bus } = this.d;
-    if (r.hold?.ended || this.stopped) return; // ended, or stopped, before its reading began (CTX-PROV-016, CTX-STREAM-037)
-    // @spec CTX-STREAM-033
+    if (r.hold?.ended || this.stopped) return; // ended, or stopped, before its reading began (CTX-PROV-016, CTX-LINE-STREAM-037)
+    // @spec CTX-LINE-STREAM-033
     const { clause_min_chars: min, clause_max_chars: max, max_clauses: maxClauses } = cfg.brain.cortex;
     const tcfg = cfg.tools.reply;
     const incremental = critic.kind === "rules";
@@ -775,34 +775,34 @@ export class Cortex {
       if (line.closed || line.exited) return false; // a line cortex has ended publishes nothing more
       let t = text;
       if (kind === "normal" && incremental && !line.criticAsked) {
-        // @spec CTX-STREAM-012, CTX-TOOL-025
+        // @spec CTX-LINE-STREAM-012, CTX-TOOL-025
         line.criticAsked = true;
-        if (t.length < 2) { await this.endOpen(line, "vetoed"); return false; } // CTX-PROMPT-006
-        // @spec CTX-CRITIC-001, CTX-STREAM-016
+        if (t.length < 2) { await this.endOpen(line, "vetoed"); return false; } // CTX-CTXT-PROMPT-006
+        // @spec CTX-CHECK-CRITIC-001, CTX-LINE-STREAM-016
         const verdict = await critic.run({ text: t, emotion: line.emotion, reason: r.focus.reason, transcript: this.ctx.transcript(cfg.cohost.name) });
         line.criticEndedAt = Date.now();
         if (line.exited) return false; // the think ended while the critic was asked (CTX-PROV-016)
-        if (!verdict.ok) { log.info({ note: verdict.note, text: t }, "critic vetoed"); await this.endOpen(line, "vetoed"); return false; } // CTX-CRITIC-002
+        if (!verdict.ok) { log.info({ note: verdict.note, text: t }, "critic vetoed"); await this.endOpen(line, "vetoed"); return false; } // CTX-CHECK-CRITIC-002
         if (verdict.text) {
           // A rewrite is parsed like a reply; the critic's emotion tag and gesture are ignored, the model's gesture is kept.
           t = parseReply(verdict.text).text;
           log.info({ to: t }, "critic rewrote");
-          if (t.length < 2) { await this.endOpen(line, "vetoed"); return false; } // CTX-CRITIC-008
+          if (t.length < 2) { await this.endOpen(line, "vetoed"); return false; } // CTX-CHECK-CRITIC-008
         }
         if (verdict.emotion && !line.emotionFixed) line.emotion = verdict.emotion;
       }
       const first = !line.emotionFixed;
       if (first) {
-        // @spec CTX-REPEAT-010, CTX-REPEAT-011
+        // @spec CTX-CHECK-REPEAT-010, CTX-CHECK-REPEAT-011
         if (kind === "normal" && incremental && this.repeatHit(t)) { await this.endOpen(line); return false; }
       } else {
-        // @spec CTX-STREAM-024, CTX-STREAM-025, CTX-TOOL-009
+        // @spec CTX-LINE-STREAM-024, CTX-LINE-STREAM-025, CTX-TOOL-009
         if (counts(kind) && line.counted >= maxClauses) { await this.closeLine(line, "length"); return false; }
-        // @spec CTX-STREAM-021, CTX-REPEAT-001, CTX-REPEAT-002, CTX-TOOL-035
+        // @spec CTX-LINE-STREAM-021, CTX-CHECK-REPEAT-001, CTX-CHECK-REPEAT-002, CTX-TOOL-035
         if (kind === "normal" && incremental && this.repeatHit([...line.checked, t].join(" "), line.id)) { await this.closeLine(line, "repeat"); return false; }
       }
       const held = this.heldOf(line);
-      // @spec CTX-STREAM-022, CTX-STREAM-023, CTX-TOOL-036, CTX-GATE-005, CTX-GATE-006
+      // @spec CTX-LINE-STREAM-022, CTX-LINE-STREAM-023, CTX-TOOL-036, CTX-THINK-GATE-005, CTX-THINK-GATE-006
       // A held clause is checked again at its release (CTX-PROV-036), so the mute and busy check runs only for a live clause.
       if (held === undefined) {
         if (this.control.muted || this.control.paused) { await (first ? this.noLine(line) : this.closeLine(line, "muted")); return false; }
@@ -813,7 +813,7 @@ export class Cortex {
         }
       }
       const seq = first ? 0 : line.lastSeq + 1;
-      // A clause published while none is outstanding is progress (CTX-REL-001): the valve restarts (publishOut).
+      // A clause published while none is outstanding is progress (CTX-LINE-REL-001): the valve restarts (publishOut).
       line.lastSeq = seq;
       line.lastProduced = seq;
       line.published.push(t);
@@ -852,11 +852,11 @@ export class Cortex {
       if (line.id === undefined) {
         const id = randomUUID();
         line.id = id;
-        // pending from its brain.say until it is released (CTX-SAY-004); a streamed line is released by its players (CTX-REL-*)
+        // pending from its brain.say until it is released (CTX-THINK-SAY-004); a streamed line is released by its players (CTX-LINE-REL-*)
         this.startSpeaking(id, { line, streamed: !o.last });
         const hold = line.hold;
-        // @spec CTX-SAY-007, CTX-SAY-008, CTX-SAY-009, CTX-SAY-010
-        // A released think's line takes its own stamps and the release's (CTX-PROV-025); any other line takes the focus's (CTX-SAY-006).
+        // @spec CTX-THINK-SAY-007, CTX-THINK-SAY-008, CTX-THINK-SAY-009, CTX-THINK-SAY-010
+        // A released think's line takes its own stamps and the release's (CTX-PROV-025); any other line takes the focus's (CTX-THINK-SAY-006).
         const timing: Timing = {
           ...(r.focusedAt === undefined ? {} : { focusedAt: r.focusedAt }),
           llmStartedAt: r.t0,
@@ -867,7 +867,7 @@ export class Cortex {
           ...(hold?.heldAt === undefined ? {} : { heldAt: hold.heldAt }),
           ...(hold ? { ...r.focus.timing, ...hold.tail } : r.focus.timing),
         };
-        // @spec CTX-SAY-001, CTX-STREAM-017, CTX-STREAM-019, CTX-INJ-001
+        // @spec CTX-THINK-SAY-001, CTX-LINE-STREAM-017, CTX-LINE-STREAM-019, CTX-THINK-INJ-001
         await bus.publish("brain.say", {
           id, text: o.text, emotion: line.emotion, gesture: o.kind === "normal" ? line.gesture : undefined, reason: r.focus.reason,
           ...(hold ? hold.flags : propagatedFlags(r.focus)), ...(hold?.interjected ? { interjected: true as const } : {}),
@@ -879,12 +879,12 @@ export class Cortex {
         line.lastOut = o.seq;
         if (o.last) line.outClosed = true;
         r.onSaid();
-        // @spec CTX-STREAM-018
+        // @spec CTX-LINE-STREAM-018
         if (!line.stopped) await this.status("speaking", o.text); // a say already in flight at a stop is the last thing the line says
         if (o.last) await this.settle(id);
         return;
       }
-      // @spec CTX-STREAM-020, CTX-STREAM-027
+      // @spec CTX-LINE-STREAM-020, CTX-LINE-STREAM-027
       const id = line.id;
       const p = this.pending.get(id);
       const wasOutstanding = p !== undefined && this.outstanding(p);
@@ -902,13 +902,13 @@ export class Cortex {
       h.drain = async () => {
         h.draining = true;
         try {
-          // A stop ends the loop: the queue is dropped and the publish in flight is the last one (CTX-STREAM-037).
+          // A stop ends the loop: the queue is dropped and the publish in flight is the last one (CTX-LINE-STREAM-037).
           while (h.queue.length > 0 && !line.exited) await publishOut(h.queue.shift()!);
         } finally {
           h.draining = false;
         }
         h.released = true;
-        // A stop that came during the release closes the line here, once, after the publish in flight (CTX-STREAM-037).
+        // A stop that came during the release closes the line here, once, after the publish in flight (CTX-LINE-STREAM-037).
         if (line.stopped && !line.outClosed && line.id !== undefined) {
           line.closed = false;
           line.lastSeq = line.lastProduced = line.lastOut; // the line closes through what reached the bus
@@ -928,7 +928,7 @@ export class Cortex {
         cursor.at += cut.next;
         while (cursor.at < body.length && /\s/.test(body[cursor.at]!)) cursor.at++;
         const text = cleanClause(piece, literal);
-        if (!hasWord(text)) continue; // CTX-STREAM-015
+        if (!hasWord(text)) continue; // CTX-LINE-STREAM-015
         if (!(await emit(text, last && cursor.at >= body.length, incremental ? Date.now() : endedAt, kind))) return false;
       }
     };
@@ -950,7 +950,7 @@ export class Cortex {
       else await endCollected("tools", false);
     };
 
-    /** Heartbeat and log for a round the token cap cut off (CTX-TOOL-018, CTX-HEALTH-009). */
+    /** Heartbeat and log for a round the token cap cut off (CTX-TOOL-018, CTX-TOOL-HEALTH-009). */
     const cutOffWarning = (): void => {
       log.warn({ reason: r.focus.reason }, "a tool call was cut off by tools.reply.max_tokens");
       this.setCutOff(true);
@@ -1041,7 +1041,7 @@ export class Cortex {
         waits.forEach((w, i) => {
           const o = outcomes[i]!;
           if (o.kind === "result") {
-            answers.set(w.p.i, { content: quoteUntrusted(o.result.content, cfg.tools.max_result_chars), isError: o.result.status !== "ok" }); // @spec CTX-PROMPT-018, CTX-TOOL-020
+            answers.set(w.p.i, { content: quoteUntrusted(o.result.content, cfg.tools.max_result_chars), isError: o.result.status !== "ok" }); // @spec CTX-CTXT-PROMPT-018, CTX-TOOL-020
             lastAt = Math.max(lastAt, o.at);
           } else {
             answers.set(w.p.i, { content: "The tool did not answer in time.", isError: true }); // CTX-TOOL-019
@@ -1050,7 +1050,7 @@ export class Cortex {
         });
         lastWaitEnd = complete ? lastAt : undefined;
       }
-      // @spec CTX-PROMPT-018: a result is quoted here, and the fixed messages above are not.
+      // @spec CTX-CTXT-PROMPT-018: a result is quoted here, and the fixed messages above are not.
       const msgs: ChatMessage[] = plan.map((p) => {
         const a = answers.get(p.i) ?? { content: "No more tool calls.", isError: true };
         return { role: "tool", callId: p.call.id, name: p.call.name, content: a.content, isError: a.isError };
@@ -1071,7 +1071,7 @@ export class Cortex {
       let finish: ChatResult["finish"] | undefined;
       let message: (ChatMessage & { role: "assistant" }) | undefined;
       let calls: ToolCall[] = [];
-      // @spec CTX-STREAM-003, CTX-TOOL-005
+      // @spec CTX-LINE-STREAM-003, CTX-TOOL-005
       const opts: ChatRequest = {
         signal: line.ctrl.signal,
         ...(offering ? { tools: offer.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })), maxTokens: tcfg.max_tokens } : {}),
@@ -1089,7 +1089,7 @@ export class Cortex {
         if (next.done) break;
         const ev = next.value;
         if (ev.type === "done") { finish = ev.result.finish; message = ev.result.message; calls = ev.result.toolCalls; continue; }
-        // @spec CTX-STREAM-003: a call event of a round that offers no tools is ignored
+        // @spec CTX-LINE-STREAM-003: a call event of a round that offers no tools is ignored
         if (ev.type === "tool_call") { if (offering) streamed.push(ev.call); continue; }
         if (ev.type !== "text") continue;
         if (line.ctrl.signal.aborted) { stopped = true; break; }
@@ -1097,14 +1097,14 @@ export class Cortex {
         text += ev.delta;
         const trimmed = text.trimStart();
         const nl = trimmed.indexOf("\n");
-        const ended = nl >= 0; // CTX-STREAM-004: the first newline ends the reply's text
+        const ended = nl >= 0; // CTX-LINE-STREAM-004: the first newline ends the reply's text
         if (ended) { text = trimmed.slice(0, nl); feeding = false; }
         const h = readHead(text, ended, cfg.cohost.name);
         if (h) { head = h; literal = h.literal === true; if (!line.emotionFixed) { line.emotion = h.emotion; line.gesture = h.gesture; } }
-        if (ended && !offering) { line.ctrl.abort(); break; } // CTX-STREAM-004
+        if (ended && !offering) { line.ctrl.abort(); break; } // CTX-LINE-STREAM-004
         if (incremental && head && !(await pump(head.body, false, false, 0))) { stopped = true; line.ctrl.abort(); break; }
       }
-      await it.return?.(undefined).catch(() => {}); // ends the stream, so an abort is seen by the provider (CTX-STREAM-004)
+      await it.return?.(undefined).catch(() => {}); // ends the stream, so an abort is seen by the provider (CTX-LINE-STREAM-004)
       if (!calls.length && streamed.length) calls = streamed;
       return { text, calls, finish, message, failed, stopped };
     };
@@ -1121,15 +1121,15 @@ export class Cortex {
         gesture: spoken[0]?.gesture,
       };
       if (!line.emotionFixed) { line.emotion = whole.emotion; line.gesture = whole.gesture; }
-      if (whole.text.length < 2) { await closeEmpty(cut, said); return; } // CTX-PROMPT-006
-      // @spec CTX-CRITIC-001, CTX-TOOL-033
+      if (whole.text.length < 2) { await closeEmpty(cut, said); return; } // CTX-CTXT-PROMPT-006
+      // @spec CTX-CHECK-CRITIC-001, CTX-TOOL-033
       const verdict = await critic.run({ text: whole.text, emotion: whole.emotion, reason: r.focus.reason, transcript: this.ctx.transcript(cfg.cohost.name) });
       line.criticEndedAt = Date.now();
-      if (!verdict.ok) { log.info({ note: verdict.note, text: whole.text }, "critic vetoed"); await this.endOpen(line, "vetoed"); return; } // CTX-CRITIC-002, CTX-TOOL-034
+      if (!verdict.ok) { log.info({ note: verdict.note, text: whole.text }, "critic vetoed"); await this.endOpen(line, "vetoed"); return; } // CTX-CHECK-CRITIC-002, CTX-TOOL-034
       let text = whole.text;
       if (verdict.text) { text = parseReply(verdict.text).text; log.info({ from: whole.text, to: text }, "critic rewrote"); }
       if (verdict.emotion && !line.emotionFixed) line.emotion = verdict.emotion;
-      if (text.length < 2) { await closeEmpty(cut, said); return; } // CTX-CRITIC-008
+      if (text.length < 2) { await closeEmpty(cut, said); return; } // CTX-CHECK-CRITIC-008
       if (this.repeatHit(text)) { await this.endOpen(line, "repeat"); return; }
       const inHand = Date.now();
       if (!(await pump(text, true, cut === undefined, inHand))) return;
@@ -1158,11 +1158,11 @@ export class Cortex {
         }
         raw += out.text;
         if (out.stopped || line.closed || line.exited) return;
-        // @spec CTX-CTRL-008, CTX-STREAM-031, CTX-TOOL-031, CTX-TOOL-040
+        // @spec CTX-LINE-CTRL-008, CTX-LINE-STREAM-031, CTX-TOOL-031, CTX-TOOL-040
         if (out.failed !== undefined) {
           if (!line.waited) {
             // oxlint-disable-next-line typescript/only-throw-error -- rethrows the caught failure as it was thrown
-            if (!this.lineOut(line)) throw out.failed; // a think that fails before its first clause is the think's error (CTX-STREAM-030)
+            if (!this.lineOut(line)) throw out.failed; // a think that fails before its first clause is the think's error (CTX-LINE-STREAM-030)
             log.warn({ err: out.failed, reason: r.focus.reason }, "the model stream failed after a clause; the line closes failed");
             await this.closeLine(line, "failed");
             return;
@@ -1172,7 +1172,7 @@ export class Cortex {
           return;
         }
         if (offering) {
-          // @spec CTX-TOOL-018, CTX-HEALTH-009
+          // @spec CTX-TOOL-018, CTX-TOOL-HEALTH-009
           if (out.finish === "length") cutOffWarning();
           else this.setCutOff(false);
         }
@@ -1188,7 +1188,7 @@ export class Cortex {
 
         if (!wantCalls) {
           // The reply ends with this round.
-          // @spec CTX-STREAM-032, CTX-GATE-012: a refusal ends the reply; its held tail is not published.
+          // @spec CTX-LINE-STREAM-032, CTX-THINK-GATE-012: a refusal ends the reply; its held tail is not published.
           if (out.finish === "refusal") { if (this.lineOut(line)) await this.closeLine(line); else await this.noLine(line); return; }
           if (incremental) {
             const cut: LineCut | undefined = lengthCut ? "length" : undefined;
@@ -1208,7 +1208,7 @@ export class Cortex {
           // @spec CTX-TOOL-009: a round that reaches max_clauses ends the reply and runs none of its calls.
           if (line.counted >= maxClauses) { await this.endOpen(line, "length"); return; }
         }
-        // A held think parks at its first tool call: no request goes out until it is released (CTX-PROV-009, CTX-INTJ-001).
+        // A held think parks at its first tool call: no request goes out until it is released (CTX-PROV-009, CTX-PROV-INTJ-001).
         if (line.hold !== undefined && !line.hold.released) {
           line.hold.parked = true;
           if (line.hold.heldAt === undefined) line.hold.heldAt = Date.now(); // CTX-PROV-030
@@ -1255,7 +1255,7 @@ export class Cortex {
     return this.catalog !== undefined && Date.now() - this.catalog.at <= 3 * this.catalog.intervalMs;
   }
 
-  // @spec CTX-HEALTH-008
+  // @spec CTX-TOOL-HEALTH-008
   /** `deps.tools`: `ok` while a current catalog offers a tool, `down` once a catalog that offered one is stale, `n/a` otherwise. */
   toolsState(): "ok" | "down" | "n/a" {
     const c = this.catalog;
@@ -1318,7 +1318,7 @@ export class Cortex {
     return pick;
   }
 
-  // @spec CTX-HEALTH-009
+  // @spec CTX-TOOL-HEALTH-009
   /** Sets the cut-off flag and republishes the heartbeat detail, joined by `; ` to the paused detail. */
   private setCutOff(on: boolean): void {
     if (this.cutOff === on) return; // an unchanged flag publishes nothing
@@ -1326,21 +1326,21 @@ export class Cortex {
     this.publishDetail();
   }
 
-  /** The standing detail: the base note, the pause and the cut-off call, joined by `; ` (CTX-HEALTH-009). */
+  /** The standing detail: the base note, the pause and the cut-off call, joined by `; ` (CTX-TOOL-HEALTH-009). */
   private publishDetail(): void {
     const detail = [this.d.standingDetail, this.pausedDetail, this.cutOff ? CUT_OFF_DETAIL : undefined]
       .filter((x): x is string => x !== undefined && x !== "").join("; ");
     this.d.heartbeat?.setDetail(detail === "" ? undefined : detail);
   }
 
-  /** The repetition check on `reply` against the recent lines; a hit is logged with its similarity and the line it matched (CTX-REPEAT-010). */
+  /** The repetition check on `reply` against the recent lines; a hit is logged with its similarity and the line it matched (CTX-CHECK-REPEAT-010). */
   private repeatHit(reply: string, except?: string): boolean {
     const m = repeatMatch(reply, this.recentSelf(except), this.d.cfg.brain.cortex.repeat_similarity);
     if (m) this.d.log.info({ score: m.score, match: m.said, text: reply }, "repeat withheld");
     return m !== undefined;
   }
 
-  /** `status` for paths with nothing else to do: a failed publish is logged, never raised (CTX-GATE-008). */
+  /** `status` for paths with nothing else to do: a failed publish is logged, never raised (CTX-THINK-GATE-008). */
   private statusLogged(state: "idle" | "thinking" | "speaking" | "muted", detail?: string): Promise<void> {
     return this.status(state, detail).catch((err) => this.d.log.error({ err, state }, "brain.status publish failed"));
   }
@@ -1349,8 +1349,8 @@ export class Cortex {
     await this.d.bus.publish("brain.status", { state, detail });
   }
 
-  // @spec CTX-GATE-004
-  /** Some line is still pending on the voice. Each line's valve is armed on its own progress (CTX-GATE-004, CTX-REL-001), so none is swept here. */
+  // @spec CTX-THINK-GATE-004
+  /** Some line is still pending on the voice. Each line's valve is armed on its own progress (CTX-THINK-GATE-004, CTX-LINE-REL-001), so none is swept here. */
   private voiceBusy(except?: string): boolean {
     for (const id of this.pending.keys()) if (id !== except) return true;
     return false;
@@ -1360,7 +1360,7 @@ export class Cortex {
    * A line began playing: remember it and arm its valve. `own` marks a reply line of the cortex's own think, with its line object
    * and whether it is streamed. Lines already pending stay pending.
    */
-  // @spec CTX-SAY-005, CTX-GATE-004, CTX-GATE-009
+  // @spec CTX-THINK-SAY-005, CTX-THINK-GATE-004, CTX-THINK-GATE-009
   private startSpeaking(id: string, own?: { line: Line; streamed: boolean }): void {
     this.endSpeaking(id); // the same id again restarts its valve
     const p: Pending = {
@@ -1371,15 +1371,15 @@ export class Cortex {
     this.armValve(id, p, true);
   }
 
-  /** Service shutdown: release the valves, end a think that has published no clause, and close an open streamed line as `stopped`, once (CTX-STREAM-037). */
-  // @spec CTX-STREAM-037
+  /** Service shutdown: release the valves, end a think that has published no clause, and close an open streamed line as `stopped`, once (CTX-LINE-STREAM-037). */
+  // @spec CTX-LINE-STREAM-037
   async stop(): Promise<void> {
     this.stopped = true;
     this.abandonWait();
     if (this.held !== undefined) await this.endHeld(this.held, { status: false });
     for (const id of [...this.pending.keys()]) this.endSpeaking(id);
     // A release in flight outlives the reading of its stream: its queue is dropped and its line stopped. Its drain closes the line after
-    // any publish in flight; a release still before its drain publishes nothing more (CTX-STREAM-037).
+    // any publish in flight; a release still before its drain publishes nothing more (CTX-LINE-STREAM-037).
     if (this.haltRelease("stopped")) return;
     const line = this.line;
     if (!line) return;
@@ -1401,7 +1401,7 @@ export class Cortex {
     return true;
   }
 
-  // @spec CTX-REL-009, CTX-REL-010, CTX-EVT-005
+  // @spec CTX-LINE-REL-009, CTX-LINE-REL-010, CTX-THINK-EVT-005
   /** A line ended: publish the status it leaves, or owe it to the end of the think in flight. */
   private async endedLine(): Promise<void> {
     if (this.pending.size > 0) return;
@@ -1414,31 +1414,31 @@ export class Cortex {
     if (this.endSpeaking(id)) await this.endedLine();
   }
 
-  /** Every player of a streamed line has completed its last produced clause; false with no player (CTX-REL-003, CTX-REL-006). */
+  /** Every player of a streamed line has completed its last produced clause; false with no player (CTX-LINE-REL-003, CTX-LINE-REL-006). */
   private allCompleted(p: Pending): boolean {
     if (!p.own || p.players.size === 0) return false;
     const last = p.own.line.lastProduced;
     return [...p.players.values()].every((pl) => pl.completedAll || pl.done.has(last));
   }
 
-  /** A clause is outstanding until every player has completed it (CTX-REL-001); a single-clause line is outstanding until it ends. */
+  /** A clause is outstanding until every player has completed it (CTX-LINE-REL-001); a single-clause line is outstanding until it ends. */
   private outstanding(p: Pending): boolean {
     return p.own?.streamed ? !this.allCompleted(p) : true;
   }
 
-  // @spec CTX-REL-001, CTX-GATE-004
+  // @spec CTX-LINE-REL-001, CTX-THINK-GATE-004
   /** Voice made progress on some pending line: every pending line's valve restarts, since voice plays the lines in order. */
   private progress(): void {
     for (const [id, p] of this.pending) this.armValve(id, p, true);
   }
 
-  // @spec CTX-REL-012
-  /** The failure condition: a failure read and the claim window over, with every player ended; with no player, the failure and the window (CTX-REL-012). */
+  // @spec CTX-LINE-REL-012
+  /** The failure condition: a failure read and the claim window over, with every player ended; with no player, the failure and the window (CTX-LINE-REL-012). */
   private failureHolds(p: Pending): boolean {
     return p.failureRead && p.windowEnded && [...p.players.values()].every((pl) => pl.ended);
   }
 
-  // @spec CTX-REL-011
+  // @spec CTX-LINE-REL-011
   /** Start the claim window of a streamed line: its end re-judges the failure condition. */
   private startWindow(id: string, p: Pending): void {
     const timer = setTimeout(() => {
@@ -1450,7 +1450,7 @@ export class Cortex {
     p.window = timer;
   }
 
-  // @spec CTX-REL-001, CTX-GATE-004, CTX-GATE-009
+  // @spec CTX-LINE-REL-001, CTX-THINK-GATE-004, CTX-THINK-GATE-009
   /**
    * (Re)arm a line's valve while a clause is outstanding; with none outstanding it is off. `restart` false keeps a running valve
    * (a clause published while one is outstanding is not progress).
@@ -1466,7 +1466,7 @@ export class Cortex {
     p.timer = timer;
   }
 
-  // @spec CTX-GATE-004, CTX-GATE-009, CTX-STREAM-036
+  // @spec CTX-THINK-GATE-004, CTX-THINK-GATE-009, CTX-LINE-STREAM-036
   /** The valve ran out with a clause outstanding and no progress: an open streamed reply closes `timeout`, then the line is released. */
   private async onValve(id: string): Promise<void> {
     const p = this.pending.get(id);
@@ -1476,14 +1476,14 @@ export class Cortex {
     await this.release(id);
   }
 
-  // @spec CTX-REL-003, CTX-REL-004, CTX-REL-005, CTX-REL-008, CTX-REL-015, CTX-FALL-012
+  // @spec CTX-LINE-REL-003, CTX-LINE-REL-004, CTX-LINE-REL-005, CTX-LINE-REL-008, CTX-LINE-REL-015, CTX-LINE-FALL-012
   /** A `voice.done` for a streamed line: a player's completion, an `error` final's lowered clause, then the release rules. */
   private async streamDone(d: BusEvent<"voice.done">["data"], p: Pending): Promise<void> {
     const line = p.own!.line;
     if (d.final) p.failureRead = true;
     if (d.sink === "error" && d.final) {
-      // Voice could not synthesize clause `seq`: no audio exists for it, so the reply is not played with a hole (CTX-REL-015).
-      if (d.seq === 0) { p.errorZero = true; this.ctx.markHeard(d.id, ""); } // CTX-FALL-012
+      // Voice could not synthesize clause `seq`: no audio exists for it, so the reply is not played with a hole (CTX-LINE-REL-015).
+      if (d.seq === 0) { p.errorZero = true; this.ctx.markHeard(d.id, ""); } // CTX-LINE-FALL-012
       line.lastProduced = Math.max(0, Math.min(line.lastProduced, d.seq - 1));
       if (!line.closed) await this.closeLine(line, "failed");
     } else {
@@ -1497,23 +1497,23 @@ export class Cortex {
     await this.settle(d.id);
   }
 
-  // @spec CTX-REL-006, CTX-REL-007, CTX-REL-013
+  // @spec CTX-LINE-REL-006, CTX-LINE-REL-007, CTX-LINE-REL-013
   /** The release and failure rules of a streamed line, judged again after each change of its state. */
   private async settle(id: string): Promise<void> {
     const p = this.pending.get(id);
     if (!p?.own?.streamed) return;
     const line = p.own.line;
-    if (!line.closed && this.failureHolds(p)) await this.closeLine(line, "failed"); // CTX-REL-013
+    if (!line.closed && this.failureHolds(p)) await this.closeLine(line, "failed"); // CTX-LINE-REL-013
     if (this.pending.get(id) !== p || !line.closed) return;
-    const completed = p.players.size > 0 && this.allCompleted(p); // CTX-REL-006
-    const nobodyPlayed = p.players.size === 0 && (this.failureHolds(p) || p.errorZero); // CTX-REL-007
+    const completed = p.players.size > 0 && this.allCompleted(p); // CTX-LINE-REL-006
+    const nobodyPlayed = p.players.size === 0 && (this.failureHolds(p) || p.errorZero); // CTX-LINE-REL-007
     if (completed || nobodyPlayed) await this.release(id);
   }
 
-  // @spec CTX-FALL-008, CTX-FALL-009, CTX-FALL-011, CTX-FALL-012, CTX-REL-016
+  // @spec CTX-LINE-FALL-008, CTX-LINE-FALL-009, CTX-LINE-FALL-011, CTX-LINE-FALL-012, CTX-LINE-REL-016
   /**
    * Apply failed sinks' marks to the working-memory line: a fallback marks it from the failed `seq` and sets the glitch; without one the
-   * clauses before the `seq` are its heard text. Nothing applies when another sink played the line (CTX-FALL-009).
+   * clauses before the `seq` are its heard text. Nothing applies when another sink played the line (CTX-LINE-FALL-009).
    */
   private applyMarks(id: string, p: Pending | undefined, marks: Mark[]): void {
     for (const m of marks) {
@@ -1531,7 +1531,7 @@ export class Cortex {
     }
   }
 
-  // @spec CTX-RECALL-002, CTX-RECALL-003, CTX-RECALL-004
+  // @spec CTX-CTXT-RECALL-002, CTX-CTXT-RECALL-003, CTX-CTXT-RECALL-004
   /** Ask the memory region over the bus; give up gracefully if it doesn't answer. */
   private recall(query: string): Promise<Recalled> {
     const { cfg, bus, log } = this.d;
@@ -1546,7 +1546,7 @@ export class Cortex {
     });
   }
 
-  // @spec CTX-NOTES-001, CTX-NOTES-002, CTX-NOTES-003, CTX-NOTES-007, CTX-NOTES-011
+  // @spec CTX-CTXT-NOTES-001, CTX-CTXT-NOTES-002, CTX-CTXT-NOTES-003, CTX-CTXT-NOTES-007, CTX-CTXT-NOTES-011
   /** Ask the memory region for the notes of the people in this conversation; none if it is silent or the publish fails. Nothing is kept afterwards. */
   private fetchNotes(focus: Focus): Promise<People> {
     const { cfg, bus, log } = this.d;
@@ -1626,7 +1626,7 @@ export class Cortex {
     if (this.held !== undefined) await this.endHeld(this.held, { status });
   }
 
-  // @spec CTX-PROV-019, CTX-PROV-020, CTX-PROV-022, CTX-PROV-035, CTX-PROV-036, CTX-PROV-037, CTX-PROV-038, CTX-INTJ-001, CTX-INTJ-005
+  // @spec CTX-PROV-019, CTX-PROV-020, CTX-PROV-022, CTX-PROV-035, CTX-PROV-036, CTX-PROV-037, CTX-PROV-038, CTX-PROV-INTJ-001, CTX-PROV-INTJ-005
   /**
    * Releases a held think by a confirmation: clears the hold limit, runs the mute and busy re-check and, when it fails, drops the reply
    * as an ordinary first-clause check does. When it passes, publishes `thinking` and the held clauses as an ordinary reply. A held
@@ -1668,7 +1668,7 @@ export class Cortex {
       h.released = true;
       h.queue.length = 0;
       const line = h.line;
-      // A line already begun is closed `failed`, so its reply does not stay half-published (CTX-STREAM-024 to 026).
+      // A line already begun is closed `failed`, so its reply does not stay half-published (CTX-LINE-STREAM-024 to 026).
       if (line !== undefined && line.id !== undefined) {
         line.closed = line.outClosed === true; // a closed mark set by a dropped output does not count
         line.lastSeq = line.lastProduced = line.lastOut; // the line closes through what reached the bus
@@ -1682,12 +1682,12 @@ export class Cortex {
     }
   }
 
-  /** Whether a held think is ready for an interjected confirm: a clause held that passed its checks, and not parked (CTX-INTJ-001). */
+  /** Whether a held think is ready for an interjected confirm: a clause held that passed its checks, and not parked (CTX-PROV-INTJ-001). */
   private ready(h: Held): boolean {
     return !h.parked && h.queue.length > 0 && !h.released && !h.ended;
   }
 
-  // @spec CTX-PROV-011, CTX-PROV-023, CTX-PROV-024, CTX-PROV-019, CTX-INTJ-001, CTX-INTJ-002, CTX-INTJ-003, CTX-INTJ-006
+  // @spec CTX-PROV-011, CTX-PROV-023, CTX-PROV-024, CTX-PROV-019, CTX-PROV-INTJ-001, CTX-PROV-INTJ-002, CTX-PROV-INTJ-003, CTX-PROV-INTJ-006
   /**
    * An `attention.resolve`. A confirm or withdraw whose `utteranceId` and `seq` match the held think decides it; one that matches none
    * ends any held think first (as an ordinary focus does). A confirm with no held think is an ordinary focus; a withdraw changes nothing.
@@ -1701,13 +1701,13 @@ export class Cortex {
       return;
     }
     if (d.interjected === true) {
-      // CTX-INTJ-001: released only when ready, after the unfinished line (CTX-INTJ-002).
+      // CTX-PROV-INTJ-001: released only when ready, after the unfinished line (CTX-PROV-INTJ-002).
       if (held !== undefined && this.ready(held)) {
-        this.ctx.pushUnfinished(held.utteranceId ?? d.utteranceId, held.speaker, held.text, ts); // @spec CTX-INTJ-002
+        this.ctx.pushUnfinished(held.utteranceId ?? d.utteranceId, held.speaker, held.text, ts); // @spec CTX-PROV-INTJ-002
         await this.releaseHeld(held, { tail: finalTiming(d.timing), flags: propagatedFlags(d), interjected: true });
         return;
       }
-      // CTX-INTJ-003: nothing is spoken and the think ends; CTX-INTJ-006: while an ordinary think is in flight its state is reported.
+      // CTX-PROV-INTJ-003: nothing is spoken and the think ends; CTX-PROV-INTJ-006: while an ordinary think is in flight its state is reported.
       const inFlight = h === undefined && this.thinking;
       if (h !== undefined) await this.endHeld(h, { status: false });
       if (inFlight) await this.statusLogged("thinking", d.reason);
@@ -1724,7 +1724,7 @@ export class Cortex {
     this.think(focusOf(d), ts).catch((err) => this.d.log.error({ err }, "think rejected"));
   }
 
-  // @spec CTX-SAY-001
+  // @spec CTX-THINK-SAY-001
   private async say(text: string, emotion: Emotion, gesture: string | undefined, reason: string, flags: InjectionFlags & { route?: string[]; timing?: Timing } = {}, onPublished?: () => void) {
     const id = randomUUID();
     this.startSpeaking(id);

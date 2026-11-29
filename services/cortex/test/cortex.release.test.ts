@@ -137,9 +137,9 @@ async function busy(s: S): Promise<boolean> {
   return s.llm.calls.length === calls && s.statuses().at(-1) === "speaking";
 }
 
-// ---- release by completion (CTX-REL-002 to 006, 008, CTX-STREAM-001) ----
+// ---- release by completion (CTX-LINE-REL-002 to 006, 008, CTX-LINE-STREAM-001) ----
 
-// @spec CTX-STREAM-001, CTX-REL-002, CTX-REL-003, CTX-REL-006
+// @spec CTX-LINE-STREAM-001, CTX-LINE-REL-002, CTX-LINE-REL-003, CTX-LINE-REL-006
 test("a streamed line stays pending after its think ends and is released when its one player has done the last clause", async () => {
   const s = setup();
   const id = await closedLine(s);
@@ -154,7 +154,7 @@ test("a streamed line stays pending after its think ends and is released when it
   assert.equal(idles(s), 1);
 });
 
-// @spec CTX-STREAM-001
+// @spec CTX-LINE-STREAM-001
 test("a line without more is released by the first voice.done of its clause, whatever other sinks play", async () => {
   const s = setup();
   const id = await closedLine(s, ["[happy] Just one short line here."]);
@@ -165,7 +165,7 @@ test("a line without more is released by the first voice.done of its clause, wha
   assert.equal(s.statuses().at(-1), "idle");
 });
 
-// @spec CTX-REL-003, CTX-REL-006
+// @spec CTX-LINE-REL-003, CTX-LINE-REL-006
 for (const flag of ["final", "interrupted"] as const) {
   test(`a ${flag} voice.done completes a player at any clause`, async () => {
     const s = setup();
@@ -176,7 +176,7 @@ for (const flag of ["final", "interrupted"] as const) {
   });
 }
 
-// @spec CTX-REL-008, CTX-REL-002
+// @spec CTX-LINE-REL-008, CTX-LINE-REL-002
 test("a final done from one sink does not release the line while another player has not completed it", async () => {
   const s = setup();
   const id = await closedLine(s);
@@ -189,7 +189,7 @@ test("a final done from one sink does not release the line while another player 
   assert.equal(s.statuses().at(-1), "idle");
 });
 
-// @spec CTX-REL-004, CTX-REL-006
+// @spec CTX-LINE-REL-004, CTX-LINE-REL-006
 test("a final done from the sink error for clause k lowers the last produced clause to k minus 1", async () => {
   const s = setup();
   const id = await closedLine(s); // clauses 0 and 1
@@ -200,7 +200,7 @@ test("a final done from the sink error for clause k lowers the last produced cla
   assert.equal(s.statuses().at(-1), "idle");
 });
 
-// @spec CTX-REL-005, CTX-REL-006
+// @spec CTX-LINE-REL-005, CTX-LINE-REL-006
 test("a player that completed the last produced clause is judged again when a further clause is published", async () => {
   const s = setup();
   const { id, thinking, g } = await openLine(s);
@@ -213,9 +213,9 @@ test("a player that completed the last produced clause is judged again when a fu
   assert.equal(s.statuses().at(-1), "idle");
 });
 
-// ---- status after release (CTX-REL-009, CTX-REL-010, CTX-EVT-005, CTX-SAY-005) ----
+// ---- status after release (CTX-LINE-REL-009, CTX-LINE-REL-010, CTX-THINK-EVT-005, CTX-THINK-SAY-005) ----
 
-// @spec CTX-REL-010, CTX-EVT-005
+// @spec CTX-LINE-REL-010, CTX-THINK-EVT-005
 test("a think that ends while its line is pending publishes no status; a done during the think publishes none either", async () => {
   const s = setup();
   const { id, thinking, g } = await openLine(s);
@@ -229,14 +229,14 @@ test("a think that ends while its line is pending publishes no status; a done du
   assert.ok(await busy(s), "the line is still pending");
 });
 
-// @spec CTX-REL-010
+// @spec CTX-LINE-REL-010
 test("a think that ends while a player has not completed publishes no status after its speaking", async () => {
   const s = setup();
   await closedLine(s);
   assert.deepEqual(s.statuses(), ["thinking", "speaking"]);
 });
 
-// @spec CTX-SAY-005, CTX-REL-009
+// @spec CTX-THINK-SAY-005, CTX-LINE-REL-009
 test("an operator say over a streamed line keeps both pending: idle only after the streamed line and the operator line end", async () => {
   const s = setup();
   const id = await closedLine(s);
@@ -249,9 +249,9 @@ test("an operator say over a streamed line keeps both pending: idle only after t
   assert.equal(s.statuses().at(-1), "idle");
 });
 
-// ---- failure: clause 0, error final, claim window (CTX-REL-007, 011 to 015, CTX-FALL-012) ----
+// ---- failure: clause 0, error final, claim window (CTX-LINE-REL-007, 011 to 015, CTX-LINE-FALL-012) ----
 
-// @spec CTX-FALL-012, CTX-REL-015
+// @spec CTX-LINE-FALL-012, CTX-LINE-REL-015
 test("an error final for clause 0 on an open reply closes the line failed through 0, aborts the stream and marks it heard by nobody", async () => {
   const s = setup();
   const { id, thinking, g } = await openLine(s);
@@ -267,7 +267,7 @@ test("an error final for clause 0 on an open reply closes the line failed throug
   assert.doesNotMatch(s.llm.system(), /Your voice glitched/, "no glitch is kept");
 });
 
-// @spec CTX-REL-015
+// @spec CTX-LINE-REL-015
 test("an error final for clause k closes the line failed through k minus 1", async () => {
   const s = setup();
   const g = gate();
@@ -282,7 +282,7 @@ test("an error final for clause k closes the line failed through k minus 1", asy
   assert.equal(s.bus.of("brain.clause").length, 2);
 });
 
-// @spec CTX-REL-007, CTX-FALL-012
+// @spec CTX-LINE-REL-007, CTX-LINE-FALL-012
 test("an error final for clause 0 after the reply closed releases the line and marks it heard by nobody", async () => {
   const s = setup();
   const id = await closedLine(s);
@@ -291,7 +291,7 @@ test("an error final for clause 0 after the reply closed releases the line and m
   assert.equal(selfEntry(s, id)!.heard, "");
 });
 
-// @spec CTX-REL-011, CTX-REL-012, CTX-REL-013
+// @spec CTX-LINE-REL-011, CTX-LINE-REL-012, CTX-LINE-REL-013
 test("with no player the claim window runs 1500 ms from the first voice.utterance read, and the line then closes failed", async () => {
   const s = setup();
   const { id, thinking, g } = await openLine(s);
@@ -311,7 +311,7 @@ test("with no player the claim window runs 1500 ms from the first voice.utteranc
   assert.equal(s.statuses().at(-1), "idle");
 });
 
-// @spec CTX-REL-012, CTX-REL-013
+// @spec CTX-LINE-REL-012, CTX-LINE-REL-013
 test("with a player the failure condition needs every player ended and the window over: a final before the window ends cuts when it ends", async () => {
   const s = setup();
   const { id, thinking, g } = await openLine(s);
@@ -330,7 +330,7 @@ test("with a player the failure condition needs every player ended and the windo
   await thinking;
 });
 
-// @spec CTX-REL-012, CTX-REL-013
+// @spec CTX-LINE-REL-012, CTX-LINE-REL-013
 test("a failure read after the window has ended closes the line failed at once when every player has ended", async () => {
   const s = setup();
   const { id, thinking, g } = await openLine(s);
@@ -346,7 +346,7 @@ test("a failure read after the window has ended closes the line failed at once w
   await thinking;
 });
 
-// @spec CTX-REL-014, CTX-REL-012
+// @spec CTX-LINE-REL-014, CTX-LINE-REL-012
 test("a final from one sink while another still plays cuts nothing: the reply keeps being published", async () => {
   const s = setup();
   const { id, thinking, g } = await openLine(s);
@@ -365,7 +365,7 @@ test("a final from one sink while another still plays cuts nothing: the reply ke
   assert.equal(s.llm.endedAborted[0], false);
 });
 
-// @spec CTX-REL-007, CTX-REL-011, CTX-REL-012
+// @spec CTX-LINE-REL-007, CTX-LINE-REL-011, CTX-LINE-REL-012
 test("a closed reply nobody plays is released once the window has ended and a failure has been read", async () => {
   const s = setup();
   const id = await closedLine(s);
@@ -380,7 +380,7 @@ test("a closed reply nobody plays is released once the window has ended and a fa
   assert.equal(s.closings().length, 1, "the reply had closed: no second closing event");
 });
 
-// @spec CTX-STREAM-031
+// @spec CTX-LINE-STREAM-031
 test("a stream that fails after a clause was published closes the line cut failed and speaks no fallback or repair", async () => {
   const s = setup();
   s.llm.plans.push(["[happy] First clause is here, ", { fail: new Error("backend gone") }]);
@@ -391,9 +391,9 @@ test("a stream that fails after a clause was published closes the line cut faile
   assert.equal(s.bus.of("brain.say").length + s.bus.of("brain.clause").length, 2, "no fallback line");
 });
 
-// ---- failed sinks: what is recorded (CTX-REL-016, CTX-FALL-008, 009, 010, 011) ----
+// ---- failed sinks: what is recorded (CTX-LINE-REL-016, CTX-LINE-FALL-008, 009, 011, CTX-CTXT-FALL-010) ----
 
-// @spec CTX-FALL-008, CTX-FALL-010
+// @spec CTX-LINE-FALL-008, CTX-CTXT-FALL-010
 test("a voice.failed with a fallback for clause k of a streamed line marks the line from k and keeps a glitch for the rest of it", async () => {
   const s = setup();
   const id = await closedLine(s, THREE);
@@ -408,7 +408,7 @@ test("a voice.failed with a fallback for clause k of a streamed line marks the l
   assert.match(system, /my mic died/);
 });
 
-// @spec CTX-REL-016, CTX-FALL-008
+// @spec CTX-LINE-REL-016, CTX-LINE-FALL-008
 test("a voice.failed read while the reply is open applies its mark and glitch once the closing clause is read back", async () => {
   const s = setup();
   const { id, thinking, g } = await openLine(s);
@@ -422,7 +422,7 @@ test("a voice.failed read while the reply is open applies its mark and glitch on
   assert.match(s.llm.system(), /First clause is here, second clause is here\./, "the glitch holds every clause published from the failed seq on");
 });
 
-// @spec CTX-FALL-009
+// @spec CTX-LINE-FALL-009
 test("a voice.failed for a streamed line that another sink played marks nothing, keeps no glitch and records no heard text", async () => {
   const s = setup();
   const id = await closedLine(s);
@@ -437,7 +437,7 @@ test("a voice.failed for a streamed line that another sink played marks nothing,
   assert.doesNotMatch(s.llm.system(), /Your voice glitched/);
 });
 
-// @spec CTX-FALL-011
+// @spec CTX-LINE-FALL-011
 test("a voice.failed without a fallback for a streamed line records the clauses before the failed seq as heard", async () => {
   const s = setup();
   const id = await closedLine(s, THREE);
@@ -450,9 +450,9 @@ test("a voice.failed without a fallback for a streamed line records the clauses 
   assert.equal(selfEntry(t, id2)!.heard, "", "the empty string when the failed seq is 0");
 });
 
-// ---- the no-progress valve (CTX-GATE-004, CTX-GATE-009, CTX-REL-001, CTX-STREAM-036) ----
+// ---- the no-progress valve (CTX-THINK-GATE-004, CTX-THINK-GATE-009, CTX-LINE-REL-001, CTX-LINE-STREAM-036) ----
 
-// @spec CTX-GATE-004, CTX-GATE-009, CTX-REL-001, CTX-STREAM-036
+// @spec CTX-THINK-GATE-004, CTX-THINK-GATE-009, CTX-LINE-REL-001, CTX-LINE-STREAM-036
 test("the valve restarts at each progress and closes an open streamed line cut timeout, scheduling no think", async () => {
   const s = setup({ speaking_timeout_ms: 1000 });
   const { id, thinking, g } = await openLine(s);
@@ -474,7 +474,7 @@ test("the valve restarts at each progress and closes an open streamed line cut t
   assert.equal(idles(s), 1);
 });
 
-// @spec CTX-REL-001, CTX-GATE-004, CTX-GATE-009
+// @spec CTX-LINE-REL-001, CTX-THINK-GATE-004, CTX-THINK-GATE-009
 test("the valve runs only while a clause is outstanding: a wait on the model is not timed, a clause published after it is progress", async () => {
   const s = setup({ speaking_timeout_ms: 1000 });
   const { id, thinking, g } = await openLine(s);
@@ -495,9 +495,9 @@ test("the valve runs only while a clause is outstanding: a wait on the model is 
   });
 });
 
-// ---- voice.stop (CTX-STREAM-035, CTX-EVT-012 is in fallback.test.ts) ----
+// ---- voice.stop (CTX-LINE-STREAM-035, CTX-THINK-EVT-012 is in fallback.test.ts) ----
 
-// @spec CTX-STREAM-035
+// @spec CTX-LINE-STREAM-035
 for (const [name, ids] of [["names the line", (id: string) => [id]], ["carries no ids", () => undefined]] as const) {
   test(`a voice.stop that ${name} closes an open streamed reply cut stopped and aborts the stream`, async () => {
     const s = setup();
@@ -513,7 +513,7 @@ for (const [name, ids] of [["names the line", (id: string) => [id]], ["carries n
   });
 }
 
-// @spec CTX-STREAM-035
+// @spec CTX-LINE-STREAM-035
 test("a voice.stop for another line leaves an open reply running; a stop after the reply closed adds no closing event", async () => {
   const s = setup();
   const { id, thinking, g } = await openLine(s);
@@ -526,9 +526,9 @@ test("a voice.stop for another line leaves an open reply running; a stop after t
   assert.equal(s.bus.of("brain.clause").length, 1);
 });
 
-// ---- mute and pause stop the cortex's own reply lines (CTX-CTRL-008 to 011, CTX-EVT-013) ----
+// ---- mute and pause stop the cortex's own reply lines (CTX-LINE-CTRL-008 to 011, CTX-LINE-EVT-013) ----
 
-// @spec CTX-CTRL-008, CTX-CTRL-009, CTX-EVT-013
+// @spec CTX-LINE-CTRL-008, CTX-LINE-CTRL-009, CTX-LINE-EVT-013
 for (const [cmd, reason] of [["mute", "muted"], ["pause", "paused"]] as const) {
   test(`a ${cmd} over an open streamed reply closes it cut muted, publishes one voice.stop (${reason}) and releases the line`, async () => {
     const s = setup();
@@ -550,7 +550,7 @@ for (const [cmd, reason] of [["mute", "muted"], ["pause", "paused"]] as const) {
   });
 }
 
-// @spec CTX-CTRL-008, CTX-CTRL-009
+// @spec CTX-LINE-CTRL-008, CTX-LINE-CTRL-009
 test("a mute over a closed streamed reply publishes the stop and no closing event, and a mute over a single-clause reply stops it too", async () => {
   const s = setup();
   const id = await closedLine(s);
@@ -564,7 +564,7 @@ test("a mute over a closed streamed reply publishes the stop and no closing even
   assert.deepEqual(t.bus.of("voice.stop").map((v) => [v.reason, v.ids]), [["paused", [one]]]);
 });
 
-// @spec CTX-CTRL-010, CTX-CTRL-011
+// @spec CTX-LINE-CTRL-010, CTX-LINE-CTRL-011
 test("a mute stops no operator, reflex or foreign line and publishes no voice.stop when no reply line is pending", async () => {
   const s = setup();
   await reflex(s.cortex, "reflex-1");
@@ -576,7 +576,7 @@ test("a mute stops no operator, reflex or foreign line and publishes no voice.st
   assert.ok(await busy(s), "the three lines are still pending");
 });
 
-// @spec CTX-CTRL-010, CTX-CTRL-009
+// @spec CTX-LINE-CTRL-010, CTX-LINE-CTRL-009
 test("a mute with a reply line and an operator line pending names only the reply line and leaves the operator line pending", async () => {
   const s = setup();
   const id = await closedLine(s);
@@ -587,7 +587,7 @@ test("a mute with a reply line and an operator line pending names only the reply
   assert.ok(await busy(s), "the operator line is still pending");
 });
 
-// @spec CTX-CTRL-011
+// @spec CTX-LINE-CTRL-011
 test("a pause with a think in flight and no line published yet publishes no voice.stop", async () => {
   const s = setup();
   const g = gate();
@@ -601,9 +601,9 @@ test("a pause with a think in flight and no line published yet publishes no voic
   assert.equal(s.bus.of("brain.say").length, 0);
 });
 
-// ---- marks that outlive their line: the closing clause is read back after the release (CTX-REL-016, CTX-FALL-008..012) ----
+// ---- marks that outlive their line: the closing clause is read back after the release (CTX-LINE-REL-016, CTX-LINE-FALL-008, 009, 011, 012, CTX-CTXT-FALL-010) ----
 
-// @spec CTX-REL-016, CTX-REL-011, CTX-FALL-011
+// @spec CTX-LINE-REL-016, CTX-LINE-REL-011, CTX-LINE-FALL-011
 test("a failure without fallback queued before a no-player line is released applies its heard record at the delayed read-back", async () => {
   const bus = new HeldBus();
   const s = setup({}, bus);
@@ -619,7 +619,7 @@ test("a failure without fallback queued before a no-player line is released appl
   assert.equal(selfEntry(s, id)!.heard, "", "heard by nobody once read back");
 });
 
-// @spec CTX-REL-016, CTX-FALL-008, CTX-FALL-003
+// @spec CTX-LINE-REL-016, CTX-LINE-FALL-008, CTX-CTXT-FALL-003
 test("a fallback queued before a no-player line is released marks it and keeps the glitch at the delayed read-back", async () => {
   const bus = new HeldBus();
   const s = setup({}, bus);
@@ -636,7 +636,7 @@ test("a fallback queued before a no-player line is released marks it and keeps t
   assert.match(s.llm.system(), /Your voice glitched: your line "First clause is here, second clause is here\." failed to play/);
 });
 
-// @spec CTX-REL-016, CTX-STREAM-035, CTX-FALL-008
+// @spec CTX-LINE-REL-016, CTX-LINE-STREAM-035, CTX-LINE-FALL-008
 test("a fallback queued on an open reply survives a voice.stop that releases the line before the closing clause is read back", async () => {
   const bus = new HeldBus();
   const s = setup({}, bus);
@@ -650,7 +650,7 @@ test("a fallback queued on an open reply survives a voice.stop that releases the
   assert.equal(selfEntry(s, id)!.fallback, "my mic died");
 });
 
-// @spec CTX-REL-016, CTX-CTRL-008, CTX-FALL-008
+// @spec CTX-LINE-REL-016, CTX-LINE-CTRL-008, CTX-LINE-FALL-008
 test("a fallback queued on an open reply survives a mute that releases the line before the closing clause is read back", async () => {
   const bus = new HeldBus();
   const s = setup({}, bus);
@@ -664,7 +664,7 @@ test("a fallback queued on an open reply survives a mute that releases the line 
   assert.equal(s.statuses().at(-1), "muted");
 });
 
-// @spec CTX-REL-016, CTX-GATE-004, CTX-STREAM-036, CTX-FALL-008
+// @spec CTX-LINE-REL-016, CTX-THINK-GATE-004, CTX-LINE-STREAM-036, CTX-LINE-FALL-008
 test("a fallback queued on an open reply survives the valve releasing the line before the closing clause is read back", async () => {
   const bus = new HeldBus();
   const s = setup({ speaking_timeout_ms: 1000 }, bus);
@@ -680,7 +680,7 @@ test("a fallback queued on an open reply survives the valve releasing the line b
   assert.equal(selfEntry(s, id)!.fallback, "my mic died");
 });
 
-// @spec CTX-REL-016, CTX-FALL-011, CTX-FALL-012, CTX-REL-015
+// @spec CTX-LINE-REL-016, CTX-LINE-FALL-011, CTX-LINE-FALL-012, CTX-LINE-REL-015
 test("heard text for an error final on clause 1 is the clause before it, applied when the released line's closing clause is read back", async () => {
   const bus = new HeldBus();
   const s = setup({}, bus);
@@ -698,9 +698,9 @@ test("heard text for an error final on clause 1 is the clause before it, applied
   assert.equal(selfEntry(s, id)!.heard, "First clause is here,");
 });
 
-// ---- late failures judge the players and clauses of a released line (CTX-FALL-009, CTX-FALL-008) ----
+// ---- late failures judge the players and clauses of a released line (CTX-LINE-FALL-009, CTX-LINE-FALL-008) ----
 
-// @spec CTX-FALL-009, CTX-REL-016
+// @spec CTX-LINE-FALL-009, CTX-LINE-REL-016
 test("a sink that fails after another sink's done released a line without more is not marked: another sink played it", async () => {
   const s = setup();
   const id = await closedLine(s, ["[happy] Just one short line here."]);
@@ -715,7 +715,7 @@ test("a sink that fails after another sink's done released a line without more i
   assert.doesNotMatch(s.llm.system(), /Your voice glitched/);
 });
 
-// @spec CTX-FALL-008, CTX-FALL-009
+// @spec CTX-LINE-FALL-008, CTX-LINE-FALL-009
 test("a stuck sink that fails after the valve released a streamed line marks the line only from the failed seq", async () => {
   const s = setup({ speaking_timeout_ms: 1000 });
   const { id, thinking, g } = await openLine(s);
@@ -732,9 +732,9 @@ test("a stuck sink that fails after the valve released a streamed line marks the
   assert.match(s.llm.system(), /the rest of your line "second clause is here\." failed to play/);
 });
 
-// ---- the valve of every pending line restarts on voice progress (CTX-SAY-005, CTX-REL-001) ----
+// ---- the valve of every pending line restarts on voice progress (CTX-THINK-SAY-005, CTX-LINE-REL-001) ----
 
-// @spec CTX-SAY-005, CTX-REL-001, CTX-GATE-004
+// @spec CTX-THINK-SAY-005, CTX-LINE-REL-001, CTX-THINK-GATE-004
 test("an operator say queued behind a reply that keeps progressing is not timed out by its own valve, and no idle is published while it is queued", async () => {
   const s = setup({ speaking_timeout_ms: 1000 });
   const { id, thinking, g } = await openLine(s);
@@ -756,9 +756,9 @@ test("an operator say queued behind a reply that keeps progressing is not timed 
   assert.equal(s.statuses().at(-1), "idle", "released by the valve once no progress came for the timeout");
 });
 
-// ---- a failed publish of a clause does not idle a pending line (CTX-REL-010) ----
+// ---- a failed publish of a clause does not idle a pending line (CTX-LINE-REL-010) ----
 
-// @spec CTX-REL-010, CTX-EVT-005
+// @spec CTX-LINE-REL-010, CTX-THINK-EVT-005
 test("a think whose clause publish fails ends with no idle while its streamed line stays pending", async () => {
   class FailClauses extends LoopBus {
     failClauses = false;

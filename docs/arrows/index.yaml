@@ -236,7 +236,7 @@ arrows:
     blocks: []
     blockedBy: [config, event-bus, model-backends, region-hooks, working-memory, tools]
     detail: cortex.md
-    next: "286 specs: 285 [x], 0 [ ], 1 [D]. The tool loop (#210) and the early reply (#225: CTX-PROV, CTX-INTJ, CTX-EVT-001, 009, CTX-GATE-001, CTX-SAY-006, CTX-START-002) are built."
+    next: "286 specs: 285 [x], 0 [ ], 1 [D]. The tool loop (#210) and the early reply (#225: CTX-PROV, CTX-PROV-INTJ, CTX-THINK-EVT-001, 009, CTX-THINK-GATE-001, CTX-THINK-SAY-006, CTX-THINK-START-002) are built."
     drift: null
 
   tools:

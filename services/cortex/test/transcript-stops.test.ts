@@ -26,7 +26,7 @@ async function providerStops(provider: "ollama" | "openai"): Promise<string[]> {
   return (provider === "ollama" ? body.options?.stop : body.stop) ?? [];
 }
 
-// @spec CTX-PROMPT-008
+// @spec CTX-CTXT-PROMPT-008
 test("every other-speaker transcript line starts with a provider stop tag; the co-host's own line matches none", async () => {
   const cfg = testConfig({ brain: { memory: { recall_k: 0 } } });
   const sent: ChatMessage[][] = [];

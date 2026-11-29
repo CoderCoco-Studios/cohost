@@ -14,7 +14,7 @@ export interface WaitForLlmOptions {
   retryMs?: number;
 }
 
-// @spec CTX-START-001, CTX-HEALTH-002
+// @spec CTX-THINK-START-001, CTX-THINK-HEALTH-002
 /**
  * Block until the model backend answers `ping()`. Never silent and never fatal:
  * every miss is logged and reported through `onDown`, so a supervisor sees `degraded`
@@ -40,7 +40,7 @@ export async function waitForLlm(llm: ChatProvider, o: WaitForLlmOptions): Promi
 }
 
 /** Every bus event type the cortex reads. */
-// @spec CTX-EVT-001, CTX-FORGET-001
+// @spec CTX-THINK-EVT-001, CTX-CTXT-FORGET-001
 const CORTEX_EVENTS = [
   "chat.message", "chat.removed", "speech.heard", "vision.summary", "brain.say", "brain.clause", "voice.utterance", "voice.playing", "voice.done", "voice.stop", "voice.failed",
   "attention.focus", "attention.resolve", "memory.recall.reply", "memory.notes.reply", "memory.viewer", "affect.state", "tool.catalog", "tool.result", "control",
@@ -54,7 +54,7 @@ export interface StartCortexOptions {
   onFatal: (err: unknown) => void;
 }
 
-// @spec CTX-START-003, CTX-EVT-001
+// @spec CTX-THINK-START-003, CTX-THINK-EVT-001
 /**
  * Go idle, make sure the `cortex` consumer group exists at the stream's newest entry, subscribe at
  * start mode `latest`, and only then report `ready`. `resetGroup` is awaited because `subscribe`
@@ -69,9 +69,9 @@ export async function startCortex(o: StartCortexOptions): Promise<void> {
 
 /**
  * A reply stream as cortex's dependency health sees it: a stream that ends, is abandoned by its consumer, or stops because the
- * consumer aborted its signal counts as ok; a stream that throws otherwise counts as down (CTX-HEALTH-003).
+ * consumer aborted its signal counts as ok; a stream that throws otherwise counts as down (CTX-THINK-HEALTH-003).
  */
-// @spec CTX-HEALTH-003
+// @spec CTX-THINK-HEALTH-003
 async function* trackStream(inner: AsyncGenerator<ChatEvent>, signal: AbortSignal | undefined, set: (ok: boolean) => void): AsyncGenerator<ChatEvent> {
   let failed = false;
   try {
@@ -84,10 +84,10 @@ async function* trackStream(inner: AsyncGenerator<ChatEvent>, signal: AbortSigna
   }
 }
 
-// @spec CTX-HEALTH-003
+// @spec CTX-THINK-HEALTH-003
 /**
  * The provider as cortex's dependency health sees it: every `chat` and `stream` outcome is reported to `set` (ok after a reply, not
- * ok after a failure, CTX-HEALTH-003). `complete()` passes through untracked.
+ * ok after a failure, CTX-THINK-HEALTH-003). `complete()` passes through untracked.
  */
 export function trackLlm(llm: ChatProvider, set: (ok: boolean) => void): ChatProvider {
   return {

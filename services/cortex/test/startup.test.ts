@@ -17,7 +17,7 @@ function wiring(over: { resetGroup?: () => Promise<void> } = {}) {
   return { calls, start, fatals, opts: () => subscribed };
 }
 
-// @spec CTX-START-003, CTX-EVT-001, CTX-EVT-008, CTX-EVT-009, CTX-FORGET-001
+// @spec CTX-THINK-START-003, CTX-THINK-EVT-001, CTX-THINK-EVT-008, CTX-THINK-EVT-009, CTX-CTXT-FORGET-001
 test("startup: idle, then the cortex group exists (resetGroup), then subscribe at latest, then ready", async () => {
   const w = wiring();
   await w.start();
@@ -34,7 +34,7 @@ test("startup: idle, then the cortex group exists (resetGroup), then subscribe a
   assert.ok(!(o.types as string[]).includes("speech.early"));
 });
 
-// @spec CTX-START-003
+// @spec CTX-THINK-START-003
 test("startup: ready waits for the group; a failed resetGroup never reports ready", async () => {
   let release!: () => void;
   const w = wiring({ resetGroup: () => new Promise<void>((r) => { release = r; }) });
@@ -53,7 +53,7 @@ test("startup: ready waits for the group; a failed resetGroup never reports read
 const llmWith = (chat: () => Promise<string>): ChatProvider =>
   ({ name: "fake", model: "m", chat, complete: async () => { throw new Error("not used"); }, stream: () => { throw new Error("not used"); }, ping: async () => true, lastError: "boom", pingIsNominal: true });
 
-// @spec CTX-HEALTH-003
+// @spec CTX-THINK-HEALTH-003
 test("trackLlm: every chat outcome feeds the dependency: failure down, success ok again", async () => {
   const seen: boolean[] = [];
   let fail = true;
@@ -77,7 +77,7 @@ test("trackLlm: complete() passes through to the provider untracked", async () =
 const streamWith = (stream: (m: unknown[], o?: { signal?: AbortSignal }) => AsyncGenerator): ChatProvider =>
   ({ ...llmWith(async () => "ok"), stream } as unknown as ChatProvider);
 
-// @spec CTX-HEALTH-003
+// @spec CTX-THINK-HEALTH-003
 test("trackLlm: a stream that ends is ok, a stream that throws is down, and the events pass through unchanged", async () => {
   const seen: boolean[] = [];
   let fail = true;
@@ -97,7 +97,7 @@ test("trackLlm: a stream that ends is ok, a stream that throws is down, and the 
   assert.deepEqual(seen, [false, true], "ok again after recovery");
 });
 
-// @spec CTX-HEALTH-003
+// @spec CTX-THINK-HEALTH-003
 test("trackLlm: a stream the consumer abandons, or that stops because cortex aborted it, counts as ok", async () => {
   const seen: boolean[] = [];
   const llm = trackLlm(streamWith(async function* (_m, o) {

@@ -273,7 +273,7 @@ test("the filler clock counts from the first tool.request after the confirmation
   await waitFor(() => s.line().some((e) => e.text === "It is noon."), "the second round is spoken", 2000);
 });
 
-// @spec CTX-PROV-025, CTX-PROV-019, CTX-PROV-030, CTX-SAY-006
+// @spec CTX-PROV-025, CTX-PROV-019, CTX-PROV-030, CTX-THINK-SAY-006
 test("a confirm releases with the think's own stamps, focusedAt of the provisional focus, confirmedAt, heldAt and the final's timing", async () => {
   const s = setup();
   const focus = provisional();
@@ -337,7 +337,7 @@ test("a released think publishes brain.status thinking, then brain.say, then the
   const after = s.bus.published.slice(n).filter((p) => p.type === "brain.status" || p.type === "brain.say" || p.type === "brain.clause").map((p) => p.type);
   assert.equal(after[0], "brain.status");
   assert.equal((s.bus.published[n]!.data as { state: string }).state, "thinking");
-  // CTX-STREAM-018: the released reply is an ordinary one, so the first clause's `speaking` status follows its brain.say.
+  // CTX-LINE-STREAM-018: the released reply is an ordinary one, so the first clause's `speaking` status follows its brain.say.
   assert.deepEqual(after.slice(1), ["brain.say", "brain.status", "brain.clause", "brain.clause"]);
 });
 
@@ -491,7 +491,7 @@ test("forget_context ends the held think: stream aborted, nothing spoken, status
   await assertEnded(s, "idle");
 });
 
-// @spec CTX-PROV-015, CTX-PROV-016, CTX-PROV-034, CTX-PROV-018, CTX-GATE-001
+// @spec CTX-PROV-015, CTX-PROV-016, CTX-PROV-034, CTX-PROV-018, CTX-THINK-GATE-001
 test("an ordinary focus for another utterance replaces the held think: stream aborted, no idle, and the new think is not declined as busy", async () => {
   const s = setup();
   await holdOpen(s);
@@ -524,7 +524,7 @@ test("an ordinary focus replaces the held think when it is the same utterance wi
   }
 });
 
-// @spec CTX-PROV-018, CTX-GATE-001
+// @spec CTX-PROV-018, CTX-THINK-GATE-001
 test("a held provisional think is not a think in flight: an ordinary focus is thought on, not answered with a thinking status and no model call", async () => {
   const s = setup();
   await hold(s);
@@ -590,7 +590,7 @@ test("a provisional focus while a provisional think is held, or an ordinary thin
   g.open();
 });
 
-// @spec CTX-PROV-028, CTX-EVT-005, CTX-GATE-009
+// @spec CTX-PROV-028, CTX-THINK-EVT-005, CTX-THINK-GATE-009
 test("during a hold a voice.done and the speaking timeout end a line without publishing idle", async () => {
   const s = setup({ cortex: { speaking_timeout_ms: 40 } });
   await hold(s);
@@ -621,7 +621,7 @@ test("an ordinary focus for the same utterance with the same text is the confirm
   assert.equal(t.focusedAt, focus.ts);
 });
 
-// @spec CTX-PROV-023, CTX-SAY-006
+// @spec CTX-PROV-023, CTX-THINK-SAY-006
 test("a confirm with no held think is an ordinary focus built from its fields, focusedAt the resolve ts and no confirmedAt", async () => {
   const s = setup();
   // The final's speech reaches the window before its confirm, as it does in the running service.
@@ -644,7 +644,7 @@ test("a confirm with no held think is an ordinary focus built from its fields, f
 
 // ---- review round 1: release failure, snapshot, mutation coverage, redelivery, chat-kind early line ----
 
-// @spec CTX-REL-010, CTX-PROV-037, CTX-PROV-038
+// @spec CTX-LINE-REL-010, CTX-PROV-037, CTX-PROV-038
 test("a publish that fails on release ends the think: the cortex is not wedged in thinking, and the next focus is thought on", async () => {
   const s = setup();
   s.llm.rounds.push({ text: MULTI });
@@ -678,7 +678,7 @@ test("an event that reaches the window during the recall wait stays out of the h
   assert.ok(!userMsg(s).includes("what time is it?"), "the final that arrived during the wait is not in the prompt");
 });
 
-// @spec CTX-PROV-003, CTX-PROV-015, CTX-GATE-001
+// @spec CTX-PROV-003, CTX-PROV-015, CTX-THINK-GATE-001
 test("a replaced held think does not clear the replacement's thinking flag: a third focus is declined while the replacement is in flight", async () => {
   // A's critic is still checking its clause when B replaces it, so A's think finishes after B has started.
   const s = setup({ critic: async () => { await sleep(100); return { ok: true }; } });
@@ -698,7 +698,7 @@ test("a replaced held think does not clear the replacement's thinking flag: a th
   await waitFor(() => s.says().length === 1, "B finishes");
 });
 
-// @spec CTX-PROV-016, CTX-PROV-031, CTX-PROV-033, CTX-STREAM-037
+// @spec CTX-PROV-016, CTX-PROV-031, CTX-PROV-033, CTX-LINE-STREAM-037
 test("stop() ends a held think silently, and a late confirm after it speaks nothing", async () => {
   const s = setup();
   await holdOpen(s);
@@ -725,7 +725,7 @@ test("a think ended during its recall wait makes no model call", async () => {
   assert.equal(s.says().length + s.clauses().length, 0);
 });
 
-// @spec CTX-STREAM-037, CTX-STREAM-013
+// @spec CTX-LINE-STREAM-037, CTX-LINE-STREAM-013
 test("a reply whose critic returns after stop() publishes no line", async () => {
   const s = setup({ critic: async () => { await sleep(150); return { ok: true }; } });
   s.llm.rounds.push({ text: "[happy] A reply that the critic is still checking." });
@@ -737,7 +737,7 @@ test("a reply whose critic returns after stop() publishes no line", async () => 
   assert.equal(s.says().length, 0, "the stopped line is not published after the critic returns");
 });
 
-// @spec CTX-PROV-019, CTX-PROV-025, CTX-SAY-006
+// @spec CTX-PROV-019, CTX-PROV-025, CTX-THINK-SAY-006
 test("a release takes the confirm's injected and remember flags, not the provisional focus's", async () => {
   const s = setup();
   await hold(s);
@@ -805,7 +805,7 @@ test("a chat-kind provisional focus renders no [voice] line in its prompt", asyn
   assert.ok(!userMsg(s).includes("[voice]"), "no unquoted chat text as a voice line");
 });
 
-// @spec CTX-STREAM-037, CTX-PROV-016
+// @spec CTX-LINE-STREAM-037, CTX-PROV-016
 test("stop() during the recall wait: the think makes no model call", async () => {
   const s = setup({ recallK: 3, cortex: { recall_timeout_ms: 80 } });
   s.llm.rounds.push({ text: MULTI });
@@ -825,7 +825,7 @@ const clausesFrom = (s: S, from: number) =>
     return [d.text, d.last ?? null, d.cut ?? null, d.seq, d.through ?? null];
   });
 
-// @spec CTX-STREAM-037, CTX-PROV-038
+// @spec CTX-LINE-STREAM-037, CTX-PROV-038
 test("stop() during a release's brain.say publish: the say in flight is the last line, no later clause or speaking status, and the line closes stopped", async () => {
   const s = setup();
   s.llm.rounds.push({ text: MULTI });
@@ -851,7 +851,7 @@ test("stop() during a release's brain.say publish: the say in flight is the last
   assert.ok(!s.line().some((e) => e.text === "second clause follows,"), "the held clauses are dropped");
 });
 
-// @spec CTX-STREAM-037, CTX-PROV-038
+// @spec CTX-LINE-STREAM-037, CTX-PROV-038
 test("stop() during a release with the stream still open: the release's first output is the last, the stream is aborted and the line closes stopped", async () => {
   const s = setup();
   const hold = gate();
@@ -877,7 +877,7 @@ test("stop() during a release with the stream still open: the release's first ou
   assert.equal(s.llm.endedAborted[0], true, "the model stream was aborted");
 });
 
-// @spec CTX-CTRL-008, CTX-STREAM-037, CTX-PROV-038
+// @spec CTX-LINE-CTRL-008, CTX-LINE-STREAM-037, CTX-PROV-038
 test("a mute during a release's brain.say publish closes the line muted and publishes no later clause", async () => {
   const s = setup();
   s.llm.rounds.push({ text: MULTI });
@@ -900,7 +900,7 @@ test("a mute during a release's brain.say publish closes the line muted and publ
   assert.deepEqual(clausesFrom(s, atMute), [["", true, "muted", 1, 0]]);
 });
 
-// @spec CTX-STREAM-024, CTX-STREAM-037, CTX-PROV-038
+// @spec CTX-LINE-STREAM-024, CTX-LINE-STREAM-037, CTX-PROV-038
 test("a brain.clause that fails mid-release closes the reply failed: the line is not left half-published", async () => {
   const s = setup();
   s.llm.rounds.push({ text: MULTI });
@@ -943,7 +943,7 @@ async function haltInFlight(text: string, pred: (type: string, data: { last?: tr
   return { s, afterHalt: clausesFrom(s, atHalt), hit: !once };
 }
 
-// @spec CTX-STREAM-028, CTX-STREAM-037, CTX-PROV-038
+// @spec CTX-LINE-STREAM-028, CTX-LINE-STREAM-037, CTX-PROV-038
 test("a halt during a one-clause reply's in-flight brain.say publishes no further clause, under stop and under mute", async () => {
   for (const halt of ["stop", "mute"] as const) {
     const { afterHalt, hit } = await haltInFlight("[happy] Just one short clause here.", (t) => t === "brain.say", halt);
@@ -952,7 +952,7 @@ test("a halt during a one-clause reply's in-flight brain.say publishes no furthe
   }
 });
 
-// @spec CTX-STREAM-028, CTX-STREAM-037, CTX-PROV-038
+// @spec CTX-LINE-STREAM-028, CTX-LINE-STREAM-037, CTX-PROV-038
 test("a halt during the last content clause's in-flight publish closes nothing a second time, under stop and under mute", async () => {
   for (const halt of ["stop", "mute"] as const) {
     const { afterHalt, hit } = await haltInFlight(MULTI, (t, d) => t === "brain.clause" && d.last === true && d.text !== "", halt);
@@ -961,7 +961,7 @@ test("a halt during the last content clause's in-flight publish closes nothing a
   }
 });
 
-// @spec CTX-STREAM-028, CTX-STREAM-037, CTX-PROV-038
+// @spec CTX-LINE-STREAM-028, CTX-LINE-STREAM-037, CTX-PROV-038
 test("a halt during the queued closing clause (length cut) publishes that closing clause once, under stop and under mute", async () => {
   for (const halt of ["stop", "mute"] as const) {
     const { afterHalt, hit } = await haltInFlight(MULTI, (t, d) => t === "brain.clause" && d.last === true && d.text === "", halt, { max_clauses: 2 });

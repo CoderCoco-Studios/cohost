@@ -1,0 +1,183 @@
+// The event flow: `flowRoute(event)`, the one pure function that turns a bus event into a packet's route or a pulse in
+// place (design: The Body page, Event flow).
+import "./helpers/dom";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { arrival, createMouthSpeaking, flowRoute, lineIdOf, type Flow } from "../../ui/src/screens/body/flow";
+
+const ev = (type: string, data: Record<string, unknown> = {}) => ({ type, data });
+
+function route(flow: Flow | null, what: string): { path: readonly string[]; target: string; category: string } {
+  assert.ok(flow, `${what} draws something`);
+  assert.equal(flow.kind, "route", `${what} is a route`);
+  return flow as Extract<Flow, { kind: "route" }>;
+}
+function pulse(flow: Flow | null, what: string): { part: string; category: string } {
+  assert.ok(flow, `${what} draws something`);
+  assert.equal(flow.kind, "pulse", `${what} is a pulse in place`);
+  return flow as Extract<Flow, { kind: "pulse" }>;
+}
+const assertRoute = (type: string, path: string[], target: string, data: Record<string, unknown> = {}) => {
+  const r = route(flowRoute(ev(type, data)), type);
+  assert.deepEqual(r.path, path, `${type} path`);
+  assert.equal(r.target, target, `${type} target`);
+};
+/** A route that stays inside one part: every point of its path is that part. */
+const assertWithin = (type: string, partId: string) => {
+  const r = route(flowRoute(ev(type)), type);
+  assert.ok(r.path.length > 0, `${type} has a path`);
+  assert.deepEqual([...new Set(r.path)], [partId], `${type} stays within ${partId}`);
+  assert.equal(r.target, partId, `${type} target`);
+};
+
+// @spec DASH-FLOW-002
+test("senses: chat.message runs Nerves, Spine, Attention; speech and vision run from their organ to Attention; chat.removed stays in Nerves", () => {
+  assertRoute("chat.message", ["nerves", "spine", "attention"], "attention");
+  for (const t of ["speech.partial", "speech.early", "speech.retracted", "speech.heard"]) assertRoute(t, ["ears", "attention"], "attention");
+  assertRoute("vision.summary", ["eyes", "attention"], "attention");
+  assertWithin("chat.removed", "nerves");
+});
+
+// @spec DASH-FLOW-003
+test("thought: focus to Thinking, recall to and from Long-term memory, lines to Mouth, tool events within Thinking", () => {
+  assertRoute("attention.focus", ["attention", "thinking"], "thinking");
+  assertRoute("memory.recall.request", ["thinking", "long-term-memory"], "long-term-memory");
+  assertRoute("memory.recall.reply", ["long-term-memory", "thinking"], "thinking");
+  assertRoute("brain.say", ["thinking", "mouth"], "mouth");
+  assertRoute("brain.clause", ["thinking", "mouth"], "mouth");
+  for (const t of ["tool.request", "tool.confirm", "tool.answer", "tool.result", "tool.timer"]) assertWithin(t, "thinking");
+});
+
+// @spec DASH-FLOW-004
+test("voice: voice.utterance stays in Mouth; playing, done and failed leave Mouth out through Nerves", () => {
+  assertWithin("voice.utterance", "mouth");
+  for (const t of ["voice.playing", "voice.done", "voice.failed"]) {
+    const r = route(flowRoute(ev(t, { id: "l1", seq: 0, sink: "discord" })), t);
+    assert.equal(r.path[0], "mouth", `${t} starts in Mouth`);
+    assert.ok(r.path.indexOf("nerves") > 0, `${t} goes out through Nerves`);
+    assert.equal(r.target, "nerves", `${t} arrives at Nerves`);
+  }
+});
+
+// @spec DASH-FLOW-005
+test("affect.state comes to Mood from the part its cause names; any other cause, or none, pulses Mood in place", () => {
+  assertRoute("affect.state", ["thinking", "mood"], "mood", { valence: 0.2, arousal: 0.3, mood: "happy", cause: "said: hello there" });
+  assertRoute("affect.state", ["eyes", "mood"], "mood", { valence: 0.2, arousal: 0.3, mood: "happy", cause: "screen changed" });
+  assertRoute("affect.state", ["nerves", "mood"], "mood", { valence: 0.2, arousal: 0.3, mood: "happy", cause: "sub: ada" });
+  for (const cause of [undefined, "", "drift", "said:no space", "screen changed again", "Sub: ada"]) {
+    const p = pulse(flowRoute(ev("affect.state", { valence: 0, arousal: 0, mood: "neutral", ...(cause === undefined ? {} : { cause }) })), `cause ${String(cause)}`);
+    assert.equal(p.part, "mood");
+  }
+});
+
+// @spec DASH-FLOW-006
+test("control enters at the Dashboard point to Spine, and goes on to Persona, Short-term memory or Thinking by its cmd", () => {
+  assertRoute("control", ["dashboard", "spine"], "spine", { cmd: "mute" });
+  assertRoute("control", ["dashboard", "spine"], "spine", { cmd: "set_routing", target: "mouth" });
+  assertRoute("control", ["dashboard", "spine", "persona"], "persona", { cmd: "reload_personality" });
+  assertRoute("control", ["dashboard", "spine", "short-term-memory"], "short-term-memory", { cmd: "forget_context" });
+  assertRoute("control", ["dashboard", "spine", "thinking"], "thinking", { cmd: "say", text: "hi" });
+});
+
+// @spec DASH-FLOW-007
+test("tracked but unrouted types pulse their part in place, with no path", () => {
+  const cases: [string, string][] = [
+    ["brain.status", "thinking"], ["avatar.state", "mouth"], ["voice.stop", "mouth"], ["attention.resolve", "attention"],
+    ["inject.request", "spine"], ["inject.result", "spine"], ["service.lifecycle", "spine"],
+  ];
+  for (const [type, partId] of cases) {
+    const p = pulse(flowRoute(ev(type)), type);
+    assert.equal(p.part, partId, type);
+    assert.equal("path" in p, false, `${type} has no path`);
+  }
+});
+
+// @spec DASH-FLOW-007
+test("every other type draws nothing", () => {
+  for (const t of ["memory.viewer", "tool.catalog", "service.heartbeat", "memory.notes.request", "memory.viewers.reply", "something.new", ""]) {
+    assert.equal(flowRoute(ev(t)), null, t);
+  }
+});
+
+// @spec DASH-FLOW-019
+test("each route and pulse carries its event type's category", () => {
+  const cat = (type: string, data: Record<string, unknown> = {}) => flowRoute(ev(type, data))?.category;
+  for (const t of ["chat.message", "chat.removed", "speech.partial", "speech.early", "speech.retracted", "speech.heard", "vision.summary"]) assert.equal(cat(t), "sense", t);
+  for (const t of ["attention.focus", "attention.resolve", "memory.recall.request", "memory.recall.reply", "brain.say", "brain.clause", "brain.status", "tool.request", "tool.confirm", "tool.answer", "tool.result", "tool.timer"]) {
+    assert.equal(cat(t), "thought", t);
+  }
+  assert.equal(cat("affect.state", { cause: "said: x" }), "thought", "affect.state routed");
+  assert.equal(cat("affect.state", {}), "thought", "affect.state pulsed");
+  for (const t of ["voice.utterance", "voice.playing", "voice.done", "voice.failed", "voice.stop", "avatar.state"]) assert.equal(cat(t), "voice", t);
+  for (const [t, d] of [["control", { cmd: "mute" }], ["control", { cmd: "say" }], ["inject.request", {}], ["inject.result", {}], ["service.lifecycle", {}]] as const) {
+    assert.equal(cat(t, d), "control", `${t} ${JSON.stringify(d)}`);
+  }
+});
+
+// @spec DASH-FLOW-001, DASH-FLOW-008
+test("flowRoute is a pure function of the event: the same event gives the same answer, it reads and sends nothing", () => {
+  const realFetch = globalThis.fetch;
+  let fetched = 0;
+  globalThis.fetch = (async () => { fetched++; return new Response(""); }) as typeof fetch;
+  try {
+    const events = [
+      ev("chat.message", { user: "ada", text: "hi" }), ev("control", { cmd: "reload_personality" }), ev("affect.state", { cause: "sub: x" }),
+      ev("brain.status", { state: "idle" }), ev("tool.catalog"), ev("voice.failed", { id: "l", seq: 0, sink: "discord", reason: "x" }),
+    ];
+    const first = events.map((e) => flowRoute(e));
+    const frozen = JSON.stringify(events);
+    assert.deepEqual(events.map((e) => flowRoute(structuredClone(e))), first);
+    assert.equal(JSON.stringify(events), frozen, "the event is not changed");
+    assert.ok(first.some((f) => f !== null), "it routes something");
+    assert.equal(fetched, 0);
+  } finally { globalThis.fetch = realFetch; }
+});
+
+// @spec DASH-FLOW-001
+test("a malformed event never throws: data that is missing or not an object is routed by its type alone", () => {
+  for (const data of [undefined, null, 3, "x", []]) {
+    assert.doesNotThrow(() => flowRoute({ type: "control", data }));
+    assert.doesNotThrow(() => flowRoute({ type: "affect.state", data }));
+  }
+  const r = route(flowRoute({ type: "control", data: null }), "control with null data");
+  assert.deepEqual(r.path, ["dashboard", "spine"]);
+});
+
+// @spec DASH-FLOW-009
+test("an arriving packet pulses its target; an Ears or Eyes event also flashes its source organ", () => {
+  assert.deepEqual(arrival(flowRoute(ev("speech.heard"))!), { pulse: "attention", flash: "ears" });
+  assert.deepEqual(arrival(flowRoute(ev("speech.partial"))!), { pulse: "attention", flash: "ears" });
+  assert.deepEqual(arrival(flowRoute(ev("vision.summary"))!), { pulse: "attention", flash: "eyes" });
+  assert.deepEqual(arrival(flowRoute(ev("chat.message"))!), { pulse: "attention" });
+  assert.deepEqual(arrival(flowRoute(ev("brain.say"))!), { pulse: "mouth" });
+  assert.deepEqual(arrival(flowRoute(ev("brain.status"))!), { pulse: "thinking" });
+});
+
+// @spec DASH-FLOW-011
+test("the line id of brain.say, brain.clause and the voice.* events is their id; any other type names no line", () => {
+  for (const t of ["brain.say", "brain.clause", "voice.utterance", "voice.playing", "voice.done", "voice.failed"]) assert.equal(lineIdOf(ev(t, { id: "line-7", seq: 0 })), "line-7", t);
+  for (const t of ["chat.message", "tool.request", "inject.result", "memory.recall.request", "attention.focus"]) assert.equal(lineIdOf(ev(t, { id: "x-1" })), undefined, t);
+  assert.equal(lineIdOf(ev("brain.say", {})), undefined, "a line event without an id");
+});
+
+// @spec DASH-FLOW-010
+test("Mouth speaks from a line's first voice.playing until a voice.done flagged final or interrupted ends it on that sink", () => {
+  const m = createMouthSpeaking();
+  assert.equal(m.speaking(), false);
+  m.apply(ev("voice.utterance", { id: "a", seq: 0 }));
+  assert.equal(m.speaking(), false, "audio ready is not speaking");
+  m.apply(ev("voice.playing", { id: "a", seq: 0, sink: "discord" }));
+  assert.equal(m.speaking(), true);
+  m.apply(ev("voice.done", { id: "a", seq: 0, sink: "discord" }));
+  assert.equal(m.speaking(), true, "a clause that is not the last keeps the line open");
+  m.apply(ev("voice.playing", { id: "a", seq: 1, sink: "discord" }));
+  m.apply(ev("voice.done", { id: "a", seq: 1, sink: "discord", final: true }));
+  assert.equal(m.speaking(), false, "the final clause ends it");
+
+  m.apply(ev("voice.playing", { id: "b", seq: 0, sink: "dashboard" }));
+  assert.equal(m.speaking(), true);
+  m.apply(ev("voice.done", { id: "b", seq: 0, sink: "discord", final: true }));
+  assert.equal(m.speaking(), true, "a done on another sink does not end the line on this one");
+  m.apply(ev("voice.done", { id: "b", seq: 0, sink: "dashboard", interrupted: true }));
+  assert.equal(m.speaking(), false, "an interrupted clause ends it");
+});

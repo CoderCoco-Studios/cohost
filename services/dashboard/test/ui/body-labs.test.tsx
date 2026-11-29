@@ -1,0 +1,559 @@
+// The labs of the Body page: each lab's sections, the cards they rehome from the old Live screen, and the Wiring lists
+// (design: The Body page, Labs). Each lab section is a region named by its heading.
+import "./helpers/dom";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { act, screen, userEvent, within } from "./helpers/render";
+import { boot, frame, go, inLab, rows, section, services, settle } from "./body-fixture";
+import { UNITS as MANIFEST } from "./services-fixtures";
+import { WIRING } from "../../ui/src/screens/body/wiring";
+import { PARTS } from "../../ui/src/screens/body/parts";
+
+const regionNames = () => screen.queryAllByRole("region").map((r) => r.getAttribute("aria-label") ?? document.getElementById(r.getAttribute("aria-labelledby") ?? "")?.textContent ?? "");
+const bodyOf = (call: { body?: string } | undefined) => JSON.parse(call?.body ?? "null") as Record<string, unknown>;
+const settingsLink = (region: HTMLElement) => [...region.querySelectorAll("a")].map((a) => a.getAttribute("href") ?? "").find((h) => h.startsWith("#settings/"));
+
+// --- Wiring (LAB-004, LAB-005) -----------------------------------------------------------------------------------------------
+
+// @spec DASH-LAB-004, DASH-LAB-005
+test("wiring.ts holds one Wiring list per lab, each line marked Exists today or Needs backend", () => {
+  assert.equal(PARTS.length, 12);
+  for (const p of PARTS) {
+    const list = WIRING[p.id] ?? [];
+    assert.ok(list.length > 0, `${p.id} has a Wiring list`);
+    for (const e of list) {
+      assert.ok(e.call.trim().length > 0, `${p.id}: a call is named`);
+      assert.ok(["Exists today", "Needs backend"].includes(e.status), `${p.id}: ${e.status}`);
+    }
+  }
+  assert.ok((WIRING.mouth ?? []).some((e) => e.status === "Needs backend"), "the Mouth lab lists the per-line overrides it waits for");
+});
+
+// @spec DASH-LAB-005
+test("no other UI module writes out a Wiring status: the lists are data in wiring.ts alone", () => {
+  const root = fileURLToPath(new URL("../../ui/src/", import.meta.url));
+  const files: string[] = [];
+  const walk = (dir: string) => { for (const f of readdirSync(dir)) { const p = join(dir, f); if (statSync(p).isDirectory()) walk(p); else if (/\.tsx?$/.test(f)) files.push(p); } };
+  walk(root);
+  const offenders = files.filter((f) => !f.endsWith(join("screens", "body", "wiring.ts")) && /["'`]Exists today["'`]/.test(readFileSync(f, "utf8")));
+  assert.deepEqual(offenders, []);
+  assert.ok(files.some((f) => f.endsWith(join("screens", "body", "wiring.ts"))), "wiring.ts exists");
+});
+
+// @spec DASH-LAB-004
+test("every lab ends with its Wiring list, each line saying Exists today or Needs backend in words and a shape", () => {
+  assert.equal(PARTS.length, 12);
+  for (const p of PARTS) {
+    const { unmount } = boot(p.hash);
+    inLab(p.name);
+    const names = regionNames();
+    assert.equal(names.at(-1), "Wiring", `${p.id}: the last section is Wiring (${names.join(", ")})`);
+    const wiring = section("Wiring");
+    const items = within(wiring).getAllByRole("listitem");
+    assert.equal(items.length, (WIRING[p.id] ?? []).length, p.id);
+    for (const li of items) {
+      assert.match(li.textContent!, /Exists today|Needs backend/, p.id);
+      assert.ok(li.querySelector("svg"), `${p.id}: the mark has a shape, not colour alone`);
+    }
+    unmount();
+  }
+});
+
+// --- Mouth (LAB-003, 010, 015, 017, 019, 020, 021, UI-023, UI-054, AVS-010) ------------------------------------------------------
+
+// @spec DASH-LAB-010
+test("the Mouth lab holds Pick a voice, Give it a line, Outputs and Avatar in that order, then Wiring", () => {
+  boot("#body/mouth");
+  inLab("Mouth");
+  const names = regionNames().filter((n) => ["Pick a voice", "Give it a line", "What happened", "Outputs", "Avatar", "Wiring"].includes(n));
+  assert.deepEqual(names.filter((n) => n !== "What happened"), ["Pick a voice", "Give it a line", "Outputs", "Avatar", "Wiring"]);
+  if (names.includes("What happened")) assert.equal(names.indexOf("What happened"), 2, "What happened sits between Give it a line and Outputs");
+});
+
+// @spec DASH-LAB-003
+test("while the per-line overrides need a backend, the voice select and Speed are disabled with a Needs backend note, and there is no Preview", () => {
+  boot("#body/mouth");
+  inLab("Mouth");
+  const voice = section("Pick a voice");
+  assert.equal((within(voice).getByRole("combobox", { name: /voice/i }) as HTMLSelectElement).disabled, true);
+  assert.equal((within(voice).getByRole("slider", { name: /speed/i }) as HTMLInputElement).disabled, true);
+  assert.match(voice.textContent!, /Needs backend/);
+  assert.equal(screen.queryByRole("button", { name: /Preview/ }), null);
+});
+
+// @spec DASH-LAB-015
+test("Pitch is a disabled slider labelled 'Deferred: planned, not built' that sends nothing", async () => {
+  const { app } = boot("#body/mouth");
+  inLab("Mouth");
+  const pitch = within(section("Pick a voice")).getByRole("slider", { name: /pitch/i }) as HTMLInputElement;
+  assert.equal(pitch.disabled, true);
+  assert.match(section("Pick a voice").textContent!, /Deferred: planned, not built/);
+  await userEvent.setup().click(pitch);
+  assert.equal(app.fetch.calls.filter((c) => c.method !== "GET").length, 0);
+});
+
+// @spec DASH-LAB-017, DASH-UI-023
+test("Say on stream sends the line as a say with no route; Enter in the line field does the same", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/mouth");
+  inLab("Mouth");
+  const line = within(section("Give it a line")).getByRole("textbox", { name: /line/i });
+  await user.type(line, "hello chat");
+  await user.click(within(section("Give it a line")).getByRole("button", { name: "Say on stream" }));
+  await settle();
+  assert.deepEqual(bodyOf(app.fetch.callsTo("POST /control")[0]), { cmd: "say", text: "hello chat" });
+  await user.type(within(section("Give it a line")).getByRole("textbox", { name: /line/i }), "second{Enter}");
+  await settle();
+  assert.deepEqual(bodyOf(app.fetch.callsTo("POST /control")[1]), { cmd: "say", text: "second" });
+});
+
+// @spec DASH-UI-023, DASH-LAB-017
+test("the Send to specific outputs disclosure narrows the say to the trimmed, non-empty output ids", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/mouth");
+  inLab("Mouth");
+  const give = section("Give it a line");
+  await user.click(within(give).getByText("Send to specific outputs"));
+  await user.type(within(give).getByRole("textbox", { name: /outputs/i }), " file, ,http ");
+  await user.type(within(give).getByRole("textbox", { name: /line/i }), "archived");
+  await user.click(within(give).getByRole("button", { name: "Say on stream" }));
+  await settle();
+  assert.deepEqual(bodyOf(app.fetch.callsTo("POST /control")[0]), { cmd: "say", text: "archived", route: ["file", "http"] });
+});
+
+// @spec DASH-LAB-019
+test("while the co-host is muted, or a pausable unit reports paused, the Mouth lab says operator lines are still spoken", () => {
+  const note = /The co-host is muted\. Lines you send from here are still spoken: an operator line overrides mute\./;
+  const { app, unmount } = boot("#body/mouth");
+  inLab("Mouth");
+  assert.doesNotMatch(document.querySelector("main")!.textContent!, note);
+  frame(app, "control", { cmd: "mute" });
+  assert.match(document.querySelector("main")!.textContent!, note);
+  frame(app, "control", { cmd: "unmute" });
+  assert.doesNotMatch(document.querySelector("main")!.textContent!, note);
+  unmount();
+  const paused = boot("#body/mouth", (a) => a.fetch.on("GET /services/manifest", { json: { units: MANIFEST } }));
+  inLab("Mouth");
+  act(() => { services(paused.app, { cortex: { detail: "paused" } }); });
+  return settle().then(() => assert.match(document.querySelector("main")!.textContent!, note));
+});
+
+// @spec DASH-LAB-020
+test("Outputs lists each running mouth output from mouth's heartbeat with a live switch, and a gain for Discord, sent with POST /mouth/routing", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/mouth", (a) => a.fetch.on("POST /mouth/routing", { status: 204 }));
+  inLab("Mouth");
+  act(() => { services(app, { mouth: { detail: 'routing {"discord":{"enabled":true,"gain_db":-3},"file":{"enabled":false}}' } }); });
+  const outputs = section("Outputs");
+  const discord = within(outputs).getByRole("switch", { name: /discord/i }) as HTMLInputElement;
+  const file = within(outputs).getByRole("switch", { name: /file/i }) as HTMLInputElement;
+  assert.equal(discord.checked, true);
+  assert.equal(file.checked, false);
+  assert.equal(within(outputs).queryByRole("switch", { name: /http/i }), null, "only running outputs are listed");
+  assert.ok(within(outputs).getByRole("slider", { name: /gain/i }), "Discord has its gain");
+  await user.click(file);
+  await settle();
+  assert.deepEqual(bodyOf(app.fetch.callsTo("POST /mouth/routing")[0]), { outputs: { file: { enabled: true } } });
+});
+
+// @spec DASH-LAB-021, DASH-UI-054
+test("the Avatar section shows the face drawn from avatar.state, the driver and its connection, and the emotion with its note", () => {
+  const { app } = boot("#body/mouth");
+  inLab("Mouth");
+  frame(app, "avatar.state", { driver: "vmc", connected: true, headX: 0, headY: 0, headZ: 0, blink: 0, eyeX: 0, eyeY: 0, mouthOpen: 0, mouthSmile: 0, emotion: "happy" });
+  const avatar = section("Avatar");
+  assert.ok(within(avatar).getByRole("img", { name: /^Avatar preview/ }));
+  assert.match(avatar.textContent!, /vmc connected/);
+  assert.match(avatar.textContent!, /happy/);
+  assert.match(avatar.textContent!, /Mirrors what the avatar driver receives/);
+});
+
+// @spec DASH-AVS-010, DASH-LAB-021
+test("under the browser driver the Avatar section shows the renderer line", async () => {
+  const { app } = boot("#body/mouth", (a) => a.fetch.on("GET /avatar/renderer", { json: { state: "live", driver: "browser", fps: 30, applied: { model: null, configuredModel: "", zoom: 1, offsetY: 0, turn: 0 }, pages: [{ sentFps: 30, model: null, since: 0 }], previews: 0, maxPages: 8, maxPreviews: 4 } }));
+  inLab("Mouth");
+  frame(app, "avatar.state", { driver: "browser", connected: true, headX: 0, headY: 0, headZ: 0, blink: 0, eyeX: 0, eyeY: 0, mouthOpen: 0, mouthSmile: 0, emotion: "neutral" });
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+  assert.equal(within(section("Avatar")).queryByText(/^Renderer:/)?.textContent, "Renderer: 1 page · 30 fps");
+});
+
+// --- Ears and Eyes (LAB-030, 031, 040, 041, UI-034, UI-036) -----------------------------------------------------------------------
+
+// @spec DASH-LAB-030, DASH-UI-034
+test("the Ears lab's Where to listen offers an audio file picker that states its limit and sends with POST /inject/audio", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/ears", (a) => { a.fetch.on("GET /config/dashboard", { status: 500, text: "boom" }); a.fetch.on("POST /inject/audio", { status: 202, json: { id: "r1" } }); });
+  inLab("Ears");
+  await settle();
+  const listen = section("Where to listen");
+  assert.match(listen.textContent!, /25 MiB/, "the default limit when the read fails");
+  const input = listen.querySelector<HTMLInputElement>("input[type=file]")!;
+  assert.ok(input, "a real file input");
+  await user.upload(input, new File(["x"], "clip.wav", { type: "audio/wav" }));
+  await user.click(within(listen).getByRole("button", { name: /Send/ }));
+  await settle();
+  assert.equal(app.fetch.calls.filter((c) => c.method === "POST" && c.path.startsWith("/inject/audio")).length, 1);
+});
+
+// @spec DASH-UI-034
+test("a file over the limit is refused beside the picker before any request", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/eyes", (a) => a.fetch.on("GET /config/dashboard", { json: { section: "dashboard", etag: "e", keys: { "inject.max_image_bytes": { value: 1024 * 1024 }, "inject.max_audio_bytes": { value: 1024 * 1024 } } } }));
+  inLab("Eyes");
+  await settle();
+  const frameSection = section("Show it a frame");
+  assert.match(frameSection.textContent!, /1 MiB/);
+  const big = new File(["x"], "big.png", { type: "image/png" });
+  Object.defineProperty(big, "size", { value: 2 * 1024 * 1024 });
+  await user.upload(frameSection.querySelector<HTMLInputElement>("input[type=file]")!, big);
+  await user.click(within(frameSection).getByRole("button", { name: /Send/ }));
+  await settle();
+  assert.equal(app.fetch.calls.filter((c) => c.path.startsWith("/inject/image")).length, 0);
+  assert.match(frameSection.textContent!, /larger|too large|limit/i);
+});
+
+// @spec DASH-UI-036
+test("where MediaRecorder and getUserMedia exist, the Ears lab offers a record button", () => {
+  const g = globalThis as { MediaRecorder?: unknown };
+  const nav = navigator as unknown as { mediaDevices?: unknown };
+  const had = { rec: g.MediaRecorder, dev: nav.mediaDevices };
+  g.MediaRecorder = class {};
+  Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: async () => ({ getTracks: () => [] }) }, configurable: true });
+  try {
+    boot("#body/ears");
+    inLab("Ears");
+    assert.ok(within(section("Where to listen")).getByRole("button", { name: /record/i }));
+  } finally {
+    g.MediaRecorder = had.rec;
+    Object.defineProperty(navigator, "mediaDevices", { value: had.dev, configurable: true });
+  }
+});
+
+// @spec DASH-LAB-031
+test("What the ears heard shows the latest partial as a guess the next replaces, then each speech.heard with its source", () => {
+  const { app } = boot("#body/ears");
+  inLab("Ears");
+  frame(app, "speech.partial", { text: "hel", source: "mic" });
+  frame(app, "speech.partial", { text: "hello th", source: "mic" });
+  const heard = section("What the ears heard");
+  assert.match(heard.textContent!, /hello th/);
+  assert.doesNotMatch(heard.textContent!, /\bhel\b/);
+  frame(app, "speech.heard", { speaker: "ada", text: "hello there", source: "discord" });
+  assert.match(heard.textContent!, /hello there/);
+  assert.match(heard.textContent!, /discord/);
+});
+
+// @spec DASH-LAB-040
+test("the Eyes lab's Show it a frame offers the image picker (PNG, JPEG, WebP) and a Store in memory switch", () => {
+  boot("#body/eyes");
+  inLab("Eyes");
+  const s = section("Show it a frame");
+  assert.equal(s.querySelector<HTMLInputElement>("input[type=file]")?.accept, "image/png,image/jpeg,image/webp");
+  assert.equal((within(s).getByRole("switch", { name: "Store in memory" }) as HTMLInputElement).checked, false);
+});
+
+// @spec DASH-LAB-041, DASH-LAB-002
+test("What the eyes saw shows each vision.summary with whether the screen changed, and links to the vision settings", () => {
+  const { app } = boot("#body/eyes");
+  inLab("Eyes");
+  frame(app, "vision.summary", { text: "a cat on a keyboard", changed: true });
+  const saw = section("What the eyes saw");
+  assert.match(saw.textContent!, /a cat on a keyboard/);
+  assert.match(saw.textContent!, /changed/i);
+  assert.match(settingsLink(saw) ?? "", /^#settings\/vision/);
+});
+
+// --- Spine (LAB-050, 051, 052) ----------------------------------------------------------------------------------------------------
+
+// @spec DASH-LAB-050
+test("the Spine lab sends a raw event: a unit with bus test inputs, one of its types and an editable JSON sample, via POST /inject/event", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/spine", (a) => { a.fetch.on("GET /services/manifest", { json: { units: MANIFEST } }); a.fetch.on("POST /inject/event", { status: 202, json: { id: "9-0" } }); });
+  inLab("Spine");
+  await settle();
+  const raw = section("Send a raw event to one part");
+  const unit = within(raw).getByRole("combobox", { name: /unit/i }) as HTMLSelectElement;
+  const offered = [...unit.options].map((o) => o.value);
+  assert.ok(offered.includes("salience") && offered.includes("cortex"), "units that declare a bus type");
+  assert.ok(!offered.includes("chat") && !offered.includes("memory"), "units with no bus test input are not offered");
+  await user.selectOptions(unit, "cortex");
+  const type = within(raw).getByRole("combobox", { name: /type/i }) as HTMLSelectElement;
+  assert.deepEqual([...type.options].map((o) => o.value), ["attention.focus"]);
+  assert.ok(within(raw).getByRole("textbox", { name: /JSON/i }));
+  await user.click(within(raw).getByRole("button", { name: /Send/ }));
+  await settle();
+  const body = bodyOf(app.fetch.callsTo("POST /inject/event")[0]);
+  assert.equal(body.unit, "cortex");
+  assert.equal(body.type, "attention.focus");
+});
+
+// @spec DASH-LAB-051
+test("Follow one line lists every event of a pasted line id, in order", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/spine");
+  inLab("Spine");
+  frame(app, "brain.say", { id: "L1", text: "hi", emotion: "happy", reason: "chat" });
+  frame(app, "chat.message", { user: "ada", text: "noise" });
+  frame(app, "voice.utterance", { id: "L1", seq: 0, durationMs: 900 });
+  frame(app, "voice.playing", { id: "L1", seq: 0, sink: "discord" });
+  frame(app, "voice.playing", { id: "L2", seq: 0, sink: "discord" });
+  const follow = section("Follow one line");
+  await user.type(within(follow).getByRole("textbox", { name: /line id/i }), "L1");
+  const items = within(follow).getAllByRole("listitem").map((li) => li.textContent ?? "");
+  assert.equal(items.length, 3);
+  assert.match(items[0]!, /brain\.say|Co-host/);
+  assert.match(items[2]!, /discord/);
+});
+
+// @spec DASH-LAB-052
+test("the Spine lab shows the bus reachability and the services on the bus", () => {
+  const { app } = boot("#body/spine");
+  inLab("Spine");
+  const main = () => document.querySelector("main")!.textContent!;
+  assert.match(main(), /connected/i);
+  assert.match(main(), /salience/);
+  act(() => { app.socket().message({ type: "stack", state: "up", docker: { ok: true }, bus: "unreachable", action: null, last: null, services: [] }); });
+  assert.match(main(), /unreachable/i);
+});
+
+// --- Nerves (LAB-060, 061, UI-009) ------------------------------------------------------------------------------------------------
+
+// @spec DASH-LAB-060
+test("Connections to the outside shows chat and the Discord connector with their status and heartbeat detail", () => {
+  const { app } = boot("#body/nerves");
+  inLab("Nerves");
+  act(() => { services(app, { "connector-discord": { state: "degraded", detail: "voice channel empty" } }); });
+  const c = section("Connections to the outside");
+  assert.match(c.textContent!, /chat/);
+  assert.match(c.textContent!, /connector-discord|Discord/);
+  assert.match(c.textContent!, /voice channel empty/);
+  assert.match(c.textContent!, /Degraded/);
+});
+
+// @spec DASH-UI-009
+test("Pretend to be a viewer holds the text test input, sent through the real pipeline as chat", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/nerves", (a) => a.fetch.on("POST /inject/text", { status: 202, json: { id: "r1" } }));
+  inLab("Nerves");
+  const p = section("Pretend to be a viewer");
+  within(p).getByRole("textbox", { name: /Viewer name/ });
+  assert.deepEqual([...(within(p).getByRole("combobox", { name: "Platform" }) as HTMLSelectElement).options].map((o) => o.value), ["twitch", "youtube", "discord"]);
+  assert.ok(within(p).getByRole("switch", { name: "Moderator" }) && within(p).getByRole("switch", { name: "Subscriber" }));
+  assert.equal((within(p).getByRole("switch", { name: "Store in memory" }) as HTMLInputElement).checked, false);
+  assert.match(p.textContent!, /Advanced: skip perception and publish straight to the bus/);
+  assert.match(p.textContent!, /real|aloud/i);
+  await user.type(within(p).getByRole("textbox", { name: /message/i }), "hi co-host");
+  await user.click(within(p).getAllByRole("button", { name: "Send" })[0]!);
+  await settle();
+  const body = bodyOf(app.fetch.callsTo("POST /inject/text")[0]);
+  assert.equal(body.level, "service");
+  assert.equal(body.as, "chat");
+  assert.equal(body.text, "hi co-host");
+});
+
+// @spec DASH-LAB-061
+test("Pretend to be a viewer also takes a clip sent as if spoken in the Discord channel", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/nerves", (a) => a.fetch.on("POST /inject/audio", { status: 202, json: { id: "r1" } }));
+  inLab("Nerves");
+  const p = section("Pretend to be a viewer");
+  const clip = [...p.querySelectorAll<HTMLInputElement>("input[type=file]")].find((i) => i.accept === "" || i.accept.startsWith("audio"));
+  assert.ok(clip, "an audio clip picker");
+  await user.upload(clip, new File(["x"], "clip.ogg", { type: "audio/ogg" }));
+  const send = within(clip.closest("form") ?? p).getAllByRole("button", { name: /Send/ }).at(-1)!;
+  await user.click(send);
+  await settle();
+  assert.ok(app.fetch.calls.some((c) => c.method === "POST" && c.path === "/inject/audio?target=connector-discord"));
+});
+
+// --- Brain and its lobes (LAB-070 to LAB-132, UI-028) -----------------------------------------------------------------------------
+
+// @spec DASH-LAB-070
+test("the Brain lab describes the lobes and has one tile per lobe that opens its lab", async () => {
+  const user = userEvent.setup();
+  boot("#body/brain");
+  inLab("Brain");
+  const main = document.querySelector("main")!;
+  for (const name of ["Thinking", "Attention", "Mood", "Persona", "Short-term memory", "Long-term memory"]) {
+    assert.ok(within(main).getAllByRole("button", { name: new RegExp(`^${name}\\b`) }).length >= 1, name);
+  }
+  const lab = screen.getByRole("heading", { level: 1 }).closest("section, article, div")!;
+  await user.click(within(lab as HTMLElement).getByRole("button", { name: /^Persona\b/ }));
+  assert.equal(location.hash, "#body/brain/persona");
+});
+
+// @spec DASH-LAB-080, DASH-LAB-002
+test("the Thinking lab's Model section shows the language-model settings and links to them on the Settings screen", () => {
+  boot("#body/brain/thinking");
+  inLab("Thinking");
+  assert.ok(settingsLink(section("Model")), "a link to the Settings section");
+});
+
+// @spec DASH-LAB-081, DASH-LAB-090
+test("Thinking and Attention offer the test input: chat through the real pipeline, or chat, speech or vision onto the bus", () => {
+  for (const [hash, name] of [["#body/brain/thinking", "Give it something to react to"], ["#body/brain/attention", "Would the co-host answer this?"]] as const) {
+    const { unmount } = boot(hash);
+    const s = section(name);
+    assert.ok(within(s).getByRole("textbox", { name: /message/i }), hash);
+    assert.match(s.textContent!, /Advanced: skip perception and publish straight to the bus/, hash);
+    unmount();
+  }
+});
+
+// @spec DASH-LAB-082
+test("What the brain did shows the latest brain.status, each brain.say with its reason and clauses, and the tool rows", () => {
+  const { app } = boot("#body/brain/thinking");
+  inLab("Thinking");
+  frame(app, "brain.status", { state: "thinking", detail: "reading chat" });
+  frame(app, "brain.say", { id: "L9", text: "First part.", emotion: "happy", reason: "chat mention", seq: 0 });
+  frame(app, "brain.clause", { id: "L9", seq: 1, text: "Second part." });
+  frame(app, "tool.request", { id: "t1", tool: "weather", arguments: {}, origin: "chat" });
+  const did = section("What the brain did");
+  assert.match(did.textContent!, /reading chat/);
+  assert.match(did.textContent!, /chat mention/);
+  assert.match(did.textContent!, /First part\. Second part\./);
+  assert.match(did.textContent!, /weather/);
+});
+
+// @spec DASH-LAB-083
+test("a line with timing stamps shows one bar per stage they measure; a line without stamps shows none", () => {
+  const { app } = boot("#body/brain/thinking");
+  inLab("Thinking");
+  frame(app, "brain.say", { id: "op", text: "operator line", emotion: "neutral", reason: "operator" });
+  const did = section("What the brain did");
+  assert.equal(within(did).queryAllByRole("meter").length, 0, "no stamps, no bars");
+  frame(app, "brain.say", { id: "L1", text: "a reply", emotion: "happy", reason: "chat", timing: { focusedAt: 1000, llmStartedAt: 1100, llmEndedAt: 1900, criticEndedAt: 2000 } });
+  const bars = within(did).queryAllByRole("meter").map((m) => m.getAttribute("aria-label") ?? m.textContent ?? "");
+  assert.ok(bars.some((b) => /model/i.test(b)), `a model bar: ${bars.join(" | ")}`);
+  assert.ok(bars.some((b) => /critic/i.test(b)), "a critic bar");
+  assert.ok(!bars.some((b) => /tool/i.test(b)), "no tools bar without tool stamps");
+});
+
+// @spec DASH-LAB-091, DASH-LAB-002
+test("the Attention lab's Barge-in section links to the salience settings", () => {
+  boot("#body/brain/attention");
+  inLab("Attention");
+  assert.match(settingsLink(section("Barge-in")) ?? "", /^#settings\/brain\.salience/);
+});
+
+// @spec DASH-LAB-100
+test("Mood right now shows the latest affect.state's valence, arousal and mood word", () => {
+  const { app } = boot("#body/brain/mood");
+  inLab("Mood");
+  frame(app, "affect.state", { valence: 0.25, arousal: 0.75, mood: "excited" });
+  const now = section("Mood right now");
+  assert.match(now.textContent!, /0\.25/);
+  assert.match(now.textContent!, /0\.75/);
+  assert.match(now.textContent!, /excited/);
+});
+
+// @spec DASH-LAB-101, DASH-LAB-002
+test("What moved it lists the affect.state events seen, newest first, then the affect settings", () => {
+  const { app } = boot("#body/brain/mood");
+  inLab("Mood");
+  frame(app, "affect.state", { valence: 0.1, arousal: 0.2, mood: "calm", cause: "said: first" });
+  frame(app, "affect.state", { valence: 0.3, arousal: 0.4, mood: "happy", cause: "sub: ada" });
+  const moved = section("What moved it");
+  const text = moved.textContent!;
+  assert.ok(text.indexOf("sub: ada") >= 0 && text.indexOf("sub: ada") < text.indexOf("said: first"), "newest first");
+  assert.ok(settingsLink(moved), "the affect settings link");
+});
+
+// @spec DASH-LAB-110
+test("the Persona lab is the personality editor, loaded from GET /personality", async () => {
+  boot("#body/brain/persona", (a) => a.fetch.on("GET /personality", { text: "# Coco\nfriendly" }));
+  inLab("Persona");
+  await settle();
+  const editor = screen.getByRole("textbox", { name: /personality/i }) as HTMLTextAreaElement;
+  assert.equal(editor.value, "# Coco\nfriendly");
+  assert.ok(screen.getByRole("button", { name: /Save/ }));
+});
+
+// @spec DASH-LAB-120, DASH-UI-028, DASH-LAB-002
+test("Short-term memory shows the working-memory settings and the Wipe context section, sent only on confirmation", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/brain/short-term-memory");
+  inLab("Short-term memory");
+  assert.match(settingsLink(section("What the brain has in view")) ?? "", /^#settings\/brain/);
+  const wipe = section("Wipe context");
+  assert.match(wipe.textContent!, /The co-host forgets the current conversation\. Viewer notes are kept\./);
+  const btn = within(wipe).getByRole("button", { name: "Wipe context" });
+  assert.match(btn.className, /danger/);
+  await user.click(btn);
+  const dialog = screen.getByRole("dialog");
+  assert.match(dialog.textContent!, /forgets the current conversation/);
+  assert.match(dialog.textContent!, /Viewer notes are kept/);
+  assert.equal(app.fetch.callsTo("POST /control").length, 0, "nothing sent before confirming");
+  await user.click(within(dialog).getByRole("button", { name: "Wipe context" }));
+  await settle();
+  assert.deepEqual(bodyOf(app.fetch.callsTo("POST /control")[0]), { cmd: "forget_context" });
+});
+
+// @spec DASH-LAB-130
+test("the Long-term memory lab's viewer search opens #viewers?q=<text>", async () => {
+  const user = userEvent.setup();
+  boot("#body/brain/long-term-memory");
+  inLab("Long-term memory");
+  const s = section("What it knows about a viewer");
+  await user.type(within(s).getByRole("searchbox"), "ada lovelace{Enter}");
+  assert.equal(location.hash, "#viewers?q=ada%20lovelace");
+});
+
+// @spec DASH-LAB-131
+test("Recall test sends a memory.recall.request to memory with POST /inject/event and shows the reply matched by its id", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/brain/long-term-memory", (a) => a.fetch.on("POST /inject/event", { status: 202, json: { id: "9-0" } }));
+  inLab("Long-term memory");
+  const s = section("Recall test");
+  await user.type(within(s).getByRole("textbox"), "who likes chess");
+  await user.click(within(s).getByRole("button", { name: /Send|Recall/ }));
+  await settle();
+  const body = bodyOf(app.fetch.callsTo("POST /inject/event")[0]);
+  assert.equal(body.unit, "memory");
+  assert.equal(body.type, "memory.recall.request");
+  const id = (body.data as { id?: string }).id;
+  assert.ok(id, "the request carries an id");
+  frame(app, "memory.recall.reply", { id: "someone-else", text: "not this one" });
+  frame(app, "memory.recall.reply", { id, text: "Ada plays chess" });
+  assert.match(s.textContent!, /Ada plays chess/);
+  assert.doesNotMatch(s.textContent!, /not this one/);
+});
+
+// @spec DASH-LAB-132
+test("Consolidation offers Run consolidation pass while the stack is stopped", () => {
+  const { app } = boot("#body/brain/long-term-memory");
+  inLab("Long-term memory");
+  act(() => { app.socket().message({ type: "stack", state: "down", docker: { ok: true }, bus: "connected", action: null, last: null, services: [] }); });
+  assert.ok(within(section("Consolidation")).getByRole("button", { name: "Run consolidation pass" }));
+});
+
+// --- Every lab (LAB-001) ----------------------------------------------------------------------------------------------------------
+
+// @spec DASH-LAB-001
+test("a lab action that gets a 401 opens the Access dialog and reports beside itself", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/brain/short-term-memory", (a) => a.fetch.on("POST /control", { status: 401, text: "unauthorized" }));
+  inLab("Short-term memory");
+  await user.click(within(section("Wipe context")).getByRole("button", { name: "Wipe context" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Wipe context" }));
+  await settle();
+  assert.ok(screen.getAllByRole("dialog").some((d) => /token|Access/i.test(d.textContent ?? "")), "the Access dialog opened");
+  assert.equal(app.fetch.callsTo("POST /control").length, 1);
+});
+
+// @spec DASH-BODY-020
+test("a lab's feed shows only its part's rows", () => {
+  const { app } = boot("#body/nerves");
+  inLab("Nerves");
+  frame(app, "chat.message", { user: "ada", text: "hi" });
+  frame(app, "vision.summary", { text: "a red car" });
+  frame(app, "chat.removed", { id: "m1" });
+  assert.equal(rows().length, 2);
+  assert.doesNotMatch(rows().map((r) => r.textContent).join(" "), /red car/, "the vision row is not the Nerves lab's");
+  go("#body");
+  assert.equal(rows().length, 2, "the overview shows chat.message and vision.summary, not chat.removed");
+  assert.match(rows().map((r) => r.textContent).join(" "), /red car/);
+});

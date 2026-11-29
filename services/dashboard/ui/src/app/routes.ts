@@ -1,10 +1,20 @@
 import { useCallback, useSyncExternalStore } from "react";
+import type { PartId } from "../screens/body/parts";
 
-export type ViewId = "live" | "services" | "viewers" | "settings";
+// STUB (#396): `body` and the `part` and `q` members are the contract of DASH-NAV-001 and DASH-BODY-004 the tests are written
+// against; parseHash and formatHash do not read or write them yet.
+export type ViewId = "live" | "body" | "services" | "viewers" | "settings";
 const VIEWS: readonly ViewId[] = ["live", "services", "viewers", "settings"];
 
 /** The current view; `section` is the settings section path (`#settings/brain.salience`, `#settings/personality`). */
-export interface Route { view: ViewId; section?: string }
+export interface Route {
+  view: ViewId;
+  section?: string;
+  /** The open lab on the Body page (`#body/eyes`, `#body/brain/mood`); absent for the overview. */
+  part?: PartId;
+  /** The Viewers screen's search text (`#viewers?q=<text>`). */
+  q?: string;
+}
 
 /** Reads a route from a URL hash. An empty or unknown hash is Live; a section is only meaningful for Settings (DASH-NAV-001). */
 // @spec DASH-NAV-001

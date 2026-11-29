@@ -200,3 +200,18 @@ test("a part shows keyboard focus on its own shapes, and a pointer press draws n
   assert.match(visible, /stroke:\s*var\(--holo-magenta\)/, "the part's own shapes take the accent stroke");
   assert.match(visible, /drop-shadow/, "and the glow");
 });
+
+// @spec DASH-BODY-011, DASH-FLOW-010
+test("every figure animation that transforms an element sets its own box and origin, so it moves in place", () => {
+  const keyframes = new Map([...css.matchAll(/@keyframes\s+([\w-]+)\s*\{([\s\S]*?\}\s*)\}/g)].map((m) => [m[1]!, m[2]!]));
+  const transforming = new Set([...keyframes].filter(([, body]) => /transform\s*:/.test(body)).map(([name]) => name));
+  assert.ok(transforming.has("holo-talk"), "the speaking bars' keyframes transform");
+  const animated = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map((m) => ({ sel: m[1]!.trim(), decl: m[2]! }))
+    .filter(({ decl }) => [...decl.matchAll(/animation:\s*([\w-]+)/g)].some((a) => transforming.has(a[1]!)));
+  assert.ok(animated.length >= 4, `the transforming animations are found: ${animated.map((a) => a.sel).join(" | ")}`);
+  for (const { sel, decl } of animated) {
+    assert.match(decl, /transform-box:\s*fill-box/, `${sel} sets transform-box: fill-box`);
+    assert.match(decl, /transform-origin:\s*\S/, `${sel} sets a transform-origin`);
+  }
+});

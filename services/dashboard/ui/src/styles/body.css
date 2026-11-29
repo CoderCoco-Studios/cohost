@@ -138,8 +138,8 @@
 @media (prefers-reduced-motion: no-preference) {
   .holo-scan { animation: holo-scan 8s linear infinite; }
   .holo-figure[data-booting] .holo-fig { animation: holo-boot 1.4s steps(1, end); }
-  .holo-figure[data-booting] .scanbar { animation: holo-scanup 1.3s linear; }
-  .holo-figure[data-glitch] .holo-fig { animation: holo-glitch .3s steps(1, end); }
+  .holo-figure[data-booting] .scanbar { transform-box: fill-box; transform-origin: center; animation: holo-scanup 1.3s linear; }
+  .holo-figure[data-glitch] .holo-fig { transform-box: fill-box; transform-origin: center; animation: holo-glitch .3s steps(1, end); }
   .holo-figure .breath { transform-box: fill-box; transform-origin: 50% 100%; animation: holo-breath 4.2s ease-in-out infinite alternate; }
   .holo-figure .halo, .holo-figure .ant-light, .holo-figure .core, .holo-figure .blip, .holo-figure .platter { animation: holo-halo 2.4s ease-in-out infinite alternate; }
   .holo-figure .ring { transform-box: fill-box; transform-origin: center; animation: holo-spin 80s linear infinite; }
@@ -150,7 +150,8 @@
   .holo-figure .cell:nth-child(3n) { animation-delay: -1.4s; }
   .holo-figure .cell:nth-child(5n) { animation-delay: -2.1s; }
   .holo-figure .trace.live { stroke-dasharray: 6 5; animation: holo-flow .5s linear infinite; }
-  .holo-figure .talk .bar { animation: holo-talk .5s ease-in-out infinite alternate; }
+  /* Each bar stretches about its own centre, inside the mouth: an SVG element's transform origin is otherwise the drawing's 0,0. */
+  .holo-figure .talk .bar { transform-box: fill-box; transform-origin: center; animation: holo-talk .5s ease-in-out infinite alternate; }
   .holo-figure .organ[data-flash] .o-fill { fill: color-mix(in srgb, var(--holo-magenta) 22%, transparent); stroke: var(--holo-magenta); animation: holo-arrive .6s ease-out; }
   .holo-figure .region[data-flash] .r-fill { fill: color-mix(in srgb, var(--holo-magenta) 34%, transparent); stroke: var(--holo-magenta); animation: holo-arrive .6s ease-out; }
 }

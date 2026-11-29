@@ -164,23 +164,61 @@ test("the line id of brain.say, brain.clause and the voice.* events is their id;
 });
 
 // @spec DASH-FLOW-010
-test("Mouth speaks from a line's first voice.playing until a voice.done flagged final or interrupted ends it on that sink", () => {
+test("a streamed line speaks until it is closed and the sink has finished its clause through", () => {
   const m = createMouthSpeaking();
-  assert.equal(m.speaking(), false);
-  m.apply(ev("voice.utterance", { id: "a", seq: 0 }));
-  assert.equal(m.speaking(), false, "audio ready is not speaking");
-  m.apply(ev("voice.playing", { id: "a", seq: 0, sink: "discord" }));
-  assert.equal(m.speaking(), true);
-  m.apply(ev("voice.done", { id: "a", seq: 0, sink: "discord" }));
-  assert.equal(m.speaking(), true, "a clause that is not the last keeps the line open");
-  m.apply(ev("voice.playing", { id: "a", seq: 1, sink: "discord" }));
-  m.apply(ev("voice.done", { id: "a", seq: 1, sink: "discord", final: true }));
-  assert.equal(m.speaking(), false, "the final clause ends it");
+  assert.equal(m.speaking(0), false);
+  m.apply(ev("brain.say", { id: "a", text: "One.", more: true }), 0);
+  m.apply(ev("voice.utterance", { id: "a", seq: 0 }), 0);
+  assert.equal(m.speaking(0), false, "audio ready is not speaking");
+  m.apply(ev("voice.playing", { id: "a", seq: 0, sink: "discord" }), 10);
+  assert.equal(m.speaking(10), true);
+  m.apply(ev("voice.done", { id: "a", seq: 0, sink: "discord" }), 20);
+  assert.equal(m.speaking(20), true, "the line is not closed: more clauses may come");
+  m.apply(ev("brain.clause", { id: "a", seq: 1, text: "Two." }), 30);
+  m.apply(ev("voice.playing", { id: "a", seq: 1, sink: "discord" }), 40);
+  m.apply(ev("brain.clause", { id: "a", seq: 2, text: "", last: true, through: 1 }), 50);
+  assert.equal(m.speaking(50), true, "closed, but clause 1 is still playing");
+  m.apply(ev("voice.done", { id: "a", seq: 1, sink: "discord" }), 60);
+  assert.equal(m.speaking(60), false, "clause through finished on the sink: the line ended, with no final flag");
+});
 
-  m.apply(ev("voice.playing", { id: "b", seq: 0, sink: "dashboard" }));
-  assert.equal(m.speaking(), true);
-  m.apply(ev("voice.done", { id: "b", seq: 0, sink: "discord", final: true }));
-  assert.equal(m.speaking(), true, "a done on another sink does not end the line on this one");
-  m.apply(ev("voice.done", { id: "b", seq: 0, sink: "dashboard", interrupted: true }));
-  assert.equal(m.speaking(), false, "an interrupted clause ends it");
+// @spec DASH-FLOW-010
+test("a line also ends when it closes after its clause through already finished, and an operator line ends with its one clause", () => {
+  const m = createMouthSpeaking();
+  m.apply(ev("brain.say", { id: "s", text: "One.", more: true }), 0);
+  m.apply(ev("voice.playing", { id: "s", seq: 0, sink: "mouth" }), 0);
+  m.apply(ev("voice.done", { id: "s", seq: 0, sink: "mouth" }), 5);
+  assert.equal(m.speaking(5), true);
+  m.apply(ev("brain.clause", { id: "s", seq: 1, text: "", last: true, through: 0 }), 6);
+  assert.equal(m.speaking(6), false, "closed with through 0, already finished");
+
+  m.apply(ev("brain.say", { id: "op", text: "Be right back.", reason: "operator" }), 10);
+  m.apply(ev("voice.playing", { id: "op", seq: 0, sink: "dashboard" }), 11);
+  assert.equal(m.speaking(11), true);
+  m.apply(ev("voice.done", { id: "op", seq: 0, sink: "dashboard" }), 12);
+  assert.equal(m.speaking(12), false, "a line that is not streamed is one clause");
+});
+
+// @spec DASH-FLOW-010
+test("final, interrupted and voice.stop end a line on a sink; a line with no activity for 300 s expires", () => {
+  const m = createMouthSpeaking();
+  m.apply(ev("brain.say", { id: "b", text: "x", more: true }), 0);
+  m.apply(ev("voice.playing", { id: "b", seq: 0, sink: "dashboard" }), 0);
+  m.apply(ev("voice.playing", { id: "b", seq: 0, sink: "discord" }), 0);
+  m.apply(ev("voice.done", { id: "b", seq: 0, sink: "discord", final: true }), 1);
+  assert.equal(m.speaking(1), true, "a final on one sink does not end the line on another");
+  m.apply(ev("voice.done", { id: "b", seq: 0, sink: "dashboard", interrupted: true }), 2);
+  assert.equal(m.speaking(2), false, "an interrupted clause ends it");
+
+  m.apply(ev("brain.say", { id: "c", text: "x", more: true }), 10);
+  m.apply(ev("voice.playing", { id: "c", seq: 0, sink: "discord" }), 10);
+  m.apply(ev("voice.stop", { reason: "barge-in", ids: ["other"] }), 11);
+  assert.equal(m.speaking(11), true, "a stop naming other lines leaves it");
+  m.apply(ev("voice.stop", { reason: "barge-in" }), 12);
+  assert.equal(m.speaking(12), false, "a stop naming no line covers every line");
+
+  m.apply(ev("brain.say", { id: "d", text: "x", more: true }), 1000);
+  m.apply(ev("voice.playing", { id: "d", seq: 0, sink: "discord" }), 1000);
+  assert.equal(m.speaking(1000 + 299_999), true);
+  assert.equal(m.speaking(1000 + 300_000), false, "300 s without activity ends the line");
 });

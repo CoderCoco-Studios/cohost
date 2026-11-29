@@ -141,3 +141,23 @@ test("clicking a feed row draws its packet again as one new packet, a replayed r
   await user.click(within(rows()[0]!).getByText(/old/));
   assert.equal(packets("77-0"), 1, "a replayed row draws when clicked");
 });
+
+// @spec DASH-FLOW-018, DASH-FLOW-009
+test("under reduced motion pulses and routes are marked statically, nothing flashes, and a row click draws a highlight", async () => {
+  reducedMotion(true);
+  const user = userEvent.setup();
+  const { app } = boot();
+  const send = (id: string, type: string, data: Record<string, unknown> = {}) => act(() => { app.socket().message({ id, type, ts: 1, source: "t", data }); });
+  send("r1", "brain.status", { state: "idle" });
+  send("r2", "service.lifecycle", { action: "restart", service: "voice", by: "dashboard", ok: true });
+  send("r3", "inject.request", { target: "chat", kind: "text" });
+  send("r4", "inject.result", { id: "x", ok: true });
+  assert.ok(figure().querySelector('[data-part="spine"][data-marked]'), "the pulse's part is marked");
+  assert.equal(figure().querySelector("[data-flash]"), null, "nothing flashes");
+  assert.equal(figure().querySelector("[data-packet]"), null, "no packet travels");
+  send("r5", "chat.message", { user: "ada", text: "hi" });
+  assert.ok(figure().querySelector("[data-route-highlight]"), "a route is a static highlight");
+  await user.click(within(rows().at(-1)!).getByText(/hi/));
+  await user.click(within(rows()[0]!).getByText(/idle/));
+  assert.equal(figure().querySelector("[data-packet]"), null);
+});

@@ -3,6 +3,7 @@
 // drawn, glitches on each live line, follows the pointer slightly, and carries the event flow's packets.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { StatusInfo } from "../../components/Status";
+import { useRuntime } from "../../app/providers";
 import { useStore } from "../../state/store";
 import type { BodyModel } from "./model";
 import { BOOT_MS, VIEW_BOXES, ZOOM_MS, reducedMotion } from "./motion";
@@ -84,22 +85,22 @@ function Motif({ id }: { id: LobeId }) {
 }
 
 /** The props every organ and lobe shares: what makes it a control that opens its lab. */
-function useControl(id: PartId, onOpen: (id: PartId) => void, status: StatusInfo | undefined, descId: string) {
+function useControl(id: PartId, onOpen: (id: PartId) => void, status: StatusInfo | undefined, descId: string, marked: boolean) {
   return {
-    "data-part": id, tabIndex: 0, role: "button", "aria-label": part(id)!.name, "aria-describedby": descId,
+    "data-part": id, ...(marked ? { "data-marked": "" } : {}), tabIndex: 0, role: "button", "aria-label": part(id)!.name, "aria-describedby": descId,
     onClick: () => onOpen(id),
     onKeyDown: (e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(id); } },
     "data-status": status?.status,
   };
 }
 
-function Organ({ id, onOpen, status, open, children, callout }: {
-  id: OrganId; onOpen: (id: PartId) => void; status?: StatusInfo; open: boolean; children: ReactNode;
+function Organ({ id, onOpen, status, open, marked, children, callout }: {
+  id: OrganId; onOpen: (id: PartId) => void; status?: StatusInfo; open: boolean; marked: boolean; children: ReactNode;
   callout: { lead: string; dot: [number, number]; x: number; y: number; end?: boolean };
 }) {
   const desc = useId();
   return (
-    <g className={`organ${open ? " sel" : ""}`} {...useControl(id, onOpen, status, desc)}>
+    <g className={`organ${open ? " sel" : ""}`} {...useControl(id, onOpen, status, desc, marked)}>
       {children}
       <path className="lead" d={callout.lead} />
       <circle className={`sdot st-${status?.status ?? "stopped"}`} cx={callout.dot[0]} cy={callout.dot[1]} r="6" />
@@ -109,10 +110,10 @@ function Organ({ id, onOpen, status, open, children, callout }: {
   );
 }
 
-function Lobe({ id, onOpen, status, open }: { id: LobeId; onOpen: (id: PartId) => void; status?: StatusInfo; open: boolean }) {
+function Lobe({ id, onOpen, status, open, marked }: { id: LobeId; onOpen: (id: PartId) => void; status?: StatusInfo; open: boolean; marked: boolean }) {
   const desc = useId();
   return (
-    <g className={`region${open ? " on" : ""}`} data-motif={MOTIF[id]} data-lobe={id} {...useControl(id, onOpen, status, desc)}>
+    <g className={`region${open ? " on" : ""}`} data-motif={MOTIF[id]} data-lobe={id} {...useControl(id, onOpen, status, desc, marked)}>
       <path className="r-fill" d={WEDGE[id]} />
       <g clipPath={`url(#holo-cw-${id})`}><Motif id={id} /></g>
       <desc id={desc}>{status ? `Status: ${status.word}` : "No status"}</desc>
@@ -157,11 +158,19 @@ export function Figure({ model, open, onOpen, statuses }: { model: BodyModel; op
   const [booting, setBooting] = useState(() => !reducedMotion());
   const glitch = useStore(model.state, (s) => s.glitch);
   const speaking = useStore(model.state, (s) => s.speaking);
+  // Under reduced motion the latest pulse's part, and the target of the route highlighted, are marked without a pulse (DASH-FLOW-018).
+  const pulsed = useStore(model.state, (s) => s.marked);
+  const target = useStore(model.state, (s) => s.highlight?.target);
+  const isMarked = (id: PartId) => id === pulsed || id === target;
   const openPart = open ? part(open) : undefined;
   const box = VIEW_BOXES[open ?? "overview"];
   const [initialBox] = useState(box);
   useZoom(svg, box);
 
+  // The boot flicker's flashes count toward the flash budget the glitch keeps (DASH-BODY-016).
+  const { now } = useRuntime();
+  const bootNoted = useRef(false);
+  useEffect(() => { if (booting && !bootNoted.current) { bootNoted.current = true; model.booted(now()); } }, [booting, model, now]);
   useEffect(() => {
     if (!booting) return;
     const t = window.setTimeout(() => setBooting(false), BOOT_MS);
@@ -223,12 +232,12 @@ export function Figure({ model, open, onOpen, statuses }: { model: BodyModel; op
           </g>
           <rect className="shell" x="420" y="450" width="100" height="90" aria-hidden="true" />
 
-          <Organ id="nerves" onOpen={onOpen} status={statuses.nerves} open={open === "nerves"} callout={{ lead: "M206 669H298", dot: [196, 669], x: 183, y: 676, end: true }}>
+          <Organ id="nerves" onOpen={onOpen} status={statuses.nerves} open={open === "nerves"} marked={isMarked("nerves")} callout={{ lead: "M206 669H298", dot: [196, 669], x: 183, y: 676, end: true }}>
             <path className="o-line" d="M448 592C390 600 330 620 318 652M492 592C550 600 610 620 622 652" />
             <rect className="o-fill" x="298" y="652" width="40" height="34" rx="8" /><rect className="o-fill" x="602" y="652" width="40" height="34" rx="8" />
             <path className="o-line" d="M311 686v11M325 686v11M615 686v11M629 686v11" />
           </Organ>
-          <Organ id="spine" onOpen={onOpen} status={statuses.spine} open={open === "spine"} callout={{ lead: "M494 553H692", dot: [702, 553], x: 715, y: 560 }}>
+          <Organ id="spine" onOpen={onOpen} status={statuses.spine} open={open === "spine"} marked={isMarked("spine")} callout={{ lead: "M494 553H692", dot: [702, 553], x: 715, y: 560 }}>
             {Array.from({ length: 10 }, (_, i) => <rect key={i} className="o-fill" x="448" y={474 + i * 20} width="44" height="13" rx="5" />)}
           </Organ>
 
@@ -240,11 +249,11 @@ export function Figure({ model, open, onOpen, statuses }: { model: BodyModel; op
             <ellipse className="halo" cx="470" cy="160" rx="188" ry="136" fill="url(#holo-halo)" />
           </g>
 
-          <Organ id="brain" onOpen={onOpen} status={statuses.brain} open={open === "brain"} callout={{ lead: "M692 29L500 70", dot: [702, 29], x: 715, y: 36 }}>
+          <Organ id="brain" onOpen={onOpen} status={statuses.brain} open={open === "brain"} marked={isMarked("brain")} callout={{ lead: "M692 29L500 70", dot: [702, 29], x: 715, y: 36 }}>
             <ellipse className="o-fill brain-fill" cx="470" cy="160" rx="140" ry="92" />
           </Organ>
           <g clipPath="url(#holo-brainclip)">
-            {(Object.keys(WEDGE) as LobeId[]).map((id) => <Lobe key={id} id={id} onOpen={onOpen} status={statuses[id]} open={lobeOpen(id)} />)}
+            {(Object.keys(WEDGE) as LobeId[]).map((id) => <Lobe key={id} id={id} onOpen={onOpen} status={statuses[id]} open={lobeOpen(id)} marked={isMarked(id)} />)}
             <g aria-hidden="true">
               {(Object.keys(TRACE) as LobeId[]).map((id) => <path key={id} className={`trace${lobeOpen(id) ? " live" : ""}`} d={TRACE[id]} />)}
               <path className="trace" d="M470 252V160" />
@@ -266,17 +275,17 @@ export function Figure({ model, open, onOpen, statuses }: { model: BodyModel; op
             })}
           </g>
 
-          <Organ id="ears" onOpen={onOpen} status={statuses.ears} open={open === "ears"} callout={{ lead: "M196 320H218", dot: [186, 320], x: 173, y: 327, end: true }}>
+          <Organ id="ears" onOpen={onOpen} status={statuses.ears} open={open === "ears"} marked={isMarked("ears")} callout={{ lead: "M196 320H218", dot: [186, 320], x: 173, y: 327, end: true }}>
             <rect className="o-fill" x="262" y="272" width="44" height="96" rx="20" /><rect className="o-fill" x="634" y="272" width="44" height="96" rx="20" />
             <path className="o-line ear-wave" d="M248 296q-16 24 0 48M234 284q-26 36 0 72M692 296q16 24 0 48M706 284q26 36 0 72" />
             <circle className="o-dot" cx="284" cy="320" r="6" /><circle className="o-dot" cx="656" cy="320" r="6" />
           </Organ>
-          <Organ id="eyes" onOpen={onOpen} status={statuses.eyes} open={open === "eyes"} callout={{ lead: "M552 348L692 430", dot: [702, 430], x: 715, y: 437 }}>
+          <Organ id="eyes" onOpen={onOpen} status={statuses.eyes} open={open === "eyes"} marked={isMarked("eyes")} callout={{ lead: "M552 348L692 430", dot: [702, 430], x: 715, y: 437 }}>
             <circle className="o-fill" cx="410" cy="320" r="36" /><circle className="o-fill" cx="530" cy="320" r="36" />
             <g className="eye-in"><circle className="o-line iris" cx="410" cy="320" r="23" /><circle className="o-dot" cx="410" cy="320" r="9" /></g>
             <g className="eye-in"><circle className="o-line iris" cx="530" cy="320" r="23" /><circle className="o-dot" cx="530" cy="320" r="9" /></g>
           </Organ>
-          <Organ id="mouth" onOpen={onOpen} status={statuses.mouth} open={open === "mouth"} callout={{ lead: "M248 415H410", dot: [238, 415], x: 225, y: 422, end: true }}>
+          <Organ id="mouth" onOpen={onOpen} status={statuses.mouth} open={open === "mouth"} marked={isMarked("mouth")} callout={{ lead: "M248 415H410", dot: [238, 415], x: 225, y: 422, end: true }}>
             <g className={speaking ? "talk" : undefined} {...(speaking ? { "data-speaking": "" } : {})}>
               <rect className="o-fill" x="410" y="392" width="120" height="46" rx="23" />
               {[[434, 409, 12], [446, 404, 22], [458, 408, 14], [470, 402, 26], [482, 408, 14], [494, 404, 22], [506, 409, 12]].map(([x, y, h]) => <path key={x} className="bar" d={`M${x} ${y}v${h}`} />)}

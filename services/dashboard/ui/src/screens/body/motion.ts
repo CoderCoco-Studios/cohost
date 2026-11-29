@@ -38,3 +38,12 @@ export const VIEW_BOXES: Readonly<Record<PartId | "overview", string>> = {
 export function reducedMotion(): boolean {
   try { return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
 }
+
+/** The most flashes the figure may show in any one second (DASH-BODY-016). */
+export const FLASHES_PER_SECOND = 3;
+
+/** Whether adding the flashes `add` (page times, ms) to the recent `times` keeps every one-second window within the budget. */
+export function fitsFlashBudget(times: readonly number[], add: readonly number[]): boolean {
+  const all = [...times, ...add].toSorted((a, b) => a - b);
+  return all.every((t, i) => all.slice(i).filter((u) => u < t + 1000).length <= FLASHES_PER_SECOND);
+}

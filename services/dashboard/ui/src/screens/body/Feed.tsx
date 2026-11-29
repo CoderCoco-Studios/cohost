@@ -28,8 +28,12 @@ const Row = memo(function Row({ ev, today, text, cut, plain, model, onFollow }: 
   const extra = rowExtras(ev);
   const line = lineIdOf(ev);
   return (
-    <article className={`ev ${rowClass(ev.type)}`} aria-label={`${label}, ${ev.type}`} onClick={() => model.redraw(ev)}
-      onMouseEnter={() => model.hover(line ? { line } : { event: ev })} onMouseLeave={() => model.hover(undefined)}>
+    <article className={`ev ${rowClass(ev.type)}`} aria-label={`${label}, ${ev.type}`} tabIndex={0} title="Enter or click: send its packet through the body again"
+      onClick={() => model.redraw(ev)}
+      onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) { e.preventDefault(); model.redraw(ev); } }}
+      onMouseEnter={() => model.hover(line ? { line } : { event: ev })} onMouseLeave={() => model.hover(undefined)}
+      onFocus={(e) => { if (e.target === e.currentTarget) model.hover(line ? { line } : { event: ev }); }}
+      onBlur={(e) => { if (e.target === e.currentTarget) model.hover(undefined); }}>
       <time dateTime={t.iso}>{t.date ? <><span className="ev-date">{t.date}</span>{" "}</> : null}{t.clock}</time>
       <span className="k" title={ev.type}>{label}</span>
       <p>{text ?? rowText(ev)}{extra.tag ? <>{" "}<span className="tag">{extra.tag}</span></> : null}{extra.because ? <>{" "}<span className="small muted">{`because: ${extra.because}`}</span></> : null}{cut ? <>{" "}<span className="small muted">{`cut: ${cut}`}</span></> : null}{badges.map((b) => <span key={b} className={`badge ${b === "injected" ? "badge-inj" : "badge-mem"}`}>{b}</span>)}</p>

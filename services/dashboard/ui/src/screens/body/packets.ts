@@ -2,6 +2,7 @@
 // Slow-mo and the connect replay, and the static highlights drawn instead under reduced motion. Pure state, no drawing.
 import type { FeedEvent } from "../../state/types";
 import { flowRoute, type Flow, type RouteFlow } from "./flow";
+import { lengthOf, routePoints, type Point } from "./geometry";
 
 /** At most this many packets exist at once, in flight and waiting together (DASH-FLOW-016). */
 export const PACKET_CAP = 40;
@@ -9,6 +10,8 @@ export const PACKET_CAP = 40;
 export const SLOWMO_SPEED = 0.25;
 /** A reduced-motion highlight is held at least this long (DASH-FLOW-018). */
 export const HIGHLIGHT_HOLD_MS = 1000;
+/** A packet's speed at normal speed, in drawing units per ms. */
+export const PACKET_SPEED = 0.42;
 
 export interface Packet {
   /** Unique per packet, counting up from 1: the same event drawn twice is two packets (DASH-FLOW-012). */
@@ -21,6 +24,11 @@ export interface Packet {
   flow: RouteFlow;
   /** Flying, or waiting to start (Freeze). */
   state: "flying" | "waiting";
+  /** The route's points on the drawing and its length, worked out once. */
+  points: readonly Point[];
+  length: number;
+  /** How far along the route it has travelled. */
+  progress: number;
 }
 
 export interface PacketQueue {
@@ -32,6 +40,12 @@ export interface PacketQueue {
   packets(): readonly Packet[];
   /** A flying packet reached its target. */
   finish(seq: number): void;
+  /** Moves the flying packets `dtMs` along at the current speed (none while frozen); removes and returns those that arrived. */
+  advance(dtMs: number): Packet[];
+  /** Whether any packet is flying (the animation runs only then). */
+  flying(): boolean;
+  /** Drops every packet. */
+  clear(): void;
   setFrozen(frozen: boolean): void;
   frozen(): boolean;
   setSlowmo(slow: boolean): void;
@@ -43,14 +57,15 @@ export interface PacketQueue {
  * The queue of packets. A new packet starts at once (`onStart`) unless Freeze holds it waiting; releasing Freeze starts the
  * waiting ones in arrival order. Beyond `PACKET_CAP` the oldest packet, flying or waiting, is removed (`onRemove`).
  */
-// @spec DASH-FLOW-012, DASH-FLOW-013, DASH-FLOW-014, DASH-FLOW-016, DASH-FLOW-017
+// @spec DASH-FLOW-012, DASH-FLOW-013, DASH-FLOW-014, DASH-FLOW-016, DASH-FLOW-017, DASH-FLOW-018
 export function createPacketQueue(opts: { onStart?: (p: Packet) => void; onRemove?: (p: Packet) => void } = {}): PacketQueue {
   let list: Packet[] = [];
   let seq = 0, isFrozen = false, slow = false;
   const add = (ev: FeedEvent): void => {
     const flow = flowRoute(ev);
     if (!flow || flow.kind !== "route") return;
-    const p: Packet = { seq: ++seq, eventId: ev.id, event: ev, flow, state: isFrozen ? "waiting" : "flying" };
+    const points = routePoints(flow.path);
+    const p: Packet = { seq: ++seq, eventId: ev.id, event: ev, flow, state: isFrozen ? "waiting" : "flying", points, length: lengthOf(points), progress: 0 };
     list.push(p);
     while (list.length > PACKET_CAP) { const old = list.shift()!; opts.onRemove?.(old); }
     if (p.state === "flying") opts.onStart?.(p);
@@ -60,6 +75,16 @@ export function createPacketQueue(opts: { onStart?: (p: Packet) => void; onRemov
     redraw: add,
     packets: () => list,
     finish(s) { list = list.filter((p) => p.seq !== s); },
+    advance(dt) {
+      if (isFrozen) return [];
+      const step = dt * PACKET_SPEED * (slow ? SLOWMO_SPEED : 1);
+      const arrived: Packet[] = [];
+      for (const p of list) if (p.state === "flying") { p.progress += step; if (p.progress >= p.length) arrived.push(p); }
+      if (arrived.length) list = list.filter((p) => !arrived.includes(p));
+      return arrived;
+    },
+    flying: () => !isFrozen && list.some((p) => p.state === "flying"),
+    clear() { list = []; },
     setFrozen(f) {
       if (f === isFrozen) return;
       isFrozen = f;

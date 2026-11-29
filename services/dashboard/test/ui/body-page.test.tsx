@@ -55,6 +55,7 @@ test("the tiles show their key numbers: counts of live events, a dash before Moo
   frame(app, "vision.summary", { text: "old" }, { replay: true });
   frame(app, "vision.summary", { text: "a" });
   frame(app, "vision.summary", { text: "b" });
+  act(() => { app.clock.tick(1000); });
   assert.match(tile("Eyes").textContent!, /(^|\D)2(\D|$)/, "two live, the replayed one not counted");
   assert.match(tile("Mood").textContent!, /[-–—]/);
   frame(app, "affect.state", { valence: 0.5, arousal: 0.2, mood: "happy" });
@@ -284,4 +285,32 @@ test("Esc with a dialog open closes the dialog and leaves the lab open", async (
   await user.keyboard("{Escape}");
   assert.equal(screen.queryByRole("dialog"), null);
   assert.equal(location.hash, "#body/brain/mood");
+});
+
+// @spec DASH-FLOW-011, DASH-FLOW-012
+test("a feed row is reachable from the keyboard: focus highlights its route, Enter draws its packet again", async () => {
+  const user = userEvent.setup();
+  const { app } = boot();
+  act(() => { app.socket().message({ id: "90-0", type: "chat.message", ts: 1, source: "chat", data: { user: "ada", text: "hello" } }); });
+  const row = rows()[0]!;
+  assert.equal(row.tabIndex, 0, "the row is in the tab order");
+  act(() => { row.focus(); });
+  assert.ok(figure().querySelector("[data-route-highlight]"), "focus highlights the route, as hover does");
+  const before = figure().querySelectorAll('[data-packet][data-event-id="90-0"]').length;
+  await user.keyboard("{Enter}");
+  assert.equal(figure().querySelectorAll('[data-packet][data-event-id="90-0"]').length, before + 1);
+  act(() => { row.blur(); });
+  assert.equal(figure().querySelector("[data-route-highlight]"), null);
+});
+
+// @spec DASH-NAV-003
+test("the shortcut list names the Mouth lab for / and says Esc goes up a level", async () => {
+  const user = userEvent.setup();
+  boot();
+  await user.keyboard("?");
+  const text = screen.getByRole("dialog", { name: "Keyboard shortcuts" }).textContent!;
+  assert.match(text, /Mouth lab/);
+  assert.match(text, /Body/);
+  assert.match(text, /up one level/i);
+  assert.doesNotMatch(text, /\bLive\b/);
 });

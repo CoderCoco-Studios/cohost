@@ -32,14 +32,16 @@ test("a part's status folds its units' heartbeats as the Services screen does: a
 });
 
 // @spec DASH-BODY-005
-test("the fold is worst first: failed over degraded over off over unknown over ok", () => {
+test("the fold is worst first, failed over degraded over unknown over ok, ignoring off units; Off only when all are off", () => {
   const off = (...units: string[]): StackSnapshot => ({ ...stack("connected"), derived: units.map((service) => ({ service, on: false, reason: "avatar.enabled is off" })) });
   const mouth = (over: Record<string, HealthState>, st: StackSnapshot = stack("connected")) => partStatus("mouth", inputs({ services: allUp(over), stack: st }));
   assert.equal(mouth({ voice: "unknown" })?.status, "stopped", "unknown beats ok");
   assert.match(mouth({ voice: "unknown" })?.word ?? "", /unknown/i);
-  assert.equal(mouth({ voice: "unknown" }, off("avatar"))?.status, "stopped", "off beats unknown");
-  assert.match(mouth({ voice: "unknown" }, off("avatar"))?.word ?? "", /^off$/i);
-  assert.equal(mouth({ voice: "degraded" }, off("avatar"))?.status, "warn", "degraded beats off");
+  assert.equal(mouth({}, off("avatar"))?.status, "ok", "a unit that is off is ignored while its siblings are up");
+  assert.match(mouth({ voice: "unknown" }, off("avatar"))?.word ?? "", /^unknown$/i, "an off unit is ignored beside an unknown one");
+  assert.match(mouth({}, off("avatar", "voice", "mouth"))?.word ?? "", /^off$/i, "Off only when every unit is off");
+  assert.equal(mouth({}, off("avatar", "voice", "mouth"))?.status, "stopped");
+  assert.equal(mouth({ voice: "degraded" }, off("avatar"))?.status, "warn", "degraded beats the rest");
   assert.equal(mouth({ voice: "stale" })?.status, "warn", "stale folds as degraded");
   assert.equal(mouth({ voice: "degraded", mouth: "down" }, off("avatar"))?.status, "bad", "failed beats degraded");
   assert.equal(mouth({ voice: "crash-looping" })?.status, "bad", "crash-looping folds as failed");

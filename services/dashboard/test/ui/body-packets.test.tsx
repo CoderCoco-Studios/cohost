@@ -150,3 +150,37 @@ test("redrawing a row's event adds one new packet for it, a replayed event inclu
   q.redraw({ id: "p-1", type: "brain.status", ts: 1, source: "cortex", data: {} });
   assert.equal(q.packets().length, 3, "a pulse is not redrawn as a packet");
 });
+
+// @spec DASH-FLOW-013, DASH-FLOW-014
+test("advance moves the flying packets along their cached route and returns the ones that arrived; Freeze holds them", () => {
+  const q = createPacketQueue();
+  const e = chat();
+  q.offer(e);
+  const p = q.packets()[0]!;
+  assert.ok(p.points.length >= 2 && p.length > 0, "the route's points and length are cached on the packet");
+  assert.deepEqual(q.advance(10), []);
+  const moved = q.packets()[0]!.progress;
+  assert.ok(moved > 0, "it moved");
+  q.setFrozen(true);
+  q.advance(1000);
+  assert.equal(q.packets()[0]!.progress, moved, "frozen: held where it is");
+  q.setFrozen(false);
+  q.setSlowmo(true);
+  q.advance(10);
+  assert.ok(Math.abs(q.packets()[0]!.progress - moved * 1.25) < 1e-9, "slow-mo: a quarter of the speed");
+  q.setSlowmo(false);
+  const arrived = q.advance(1e6);
+  assert.deepEqual(arrived.map((x) => x.eventId), [e.id]);
+  assert.equal(q.packets().length, 0, "an arrived packet leaves the queue");
+  assert.equal(q.flying(), false);
+});
+
+// @spec DASH-FLOW-016
+test("clear drops every packet, flying or waiting", () => {
+  const q = createPacketQueue();
+  q.offer(chat());
+  q.setFrozen(true);
+  q.offer(chat());
+  q.clear();
+  assert.equal(q.packets().length, 0);
+});

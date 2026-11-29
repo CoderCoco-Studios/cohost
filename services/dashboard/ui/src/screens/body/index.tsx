@@ -55,7 +55,7 @@ function useTileReads(): Pick<TileInputs, "viewers" | "workingMemoryEvents"> {
 // @spec DASH-BODY-005, DASH-BODY-007, DASH-BODY-008, DASH-BODY-015, DASH-BODY-040, DASH-BODY-041, DASH-BODY-042
 function StatusStrip({ model, statuses }: { model: BodyModel; statuses: Partial<Record<PartId, StatusInfo>> }) {
   const now = useFeedClock();
-  useStore(model.state, (s) => s.received);
+  useStore(model.state, (s) => s.counted); // at most once a second (the model throttles it)
   const lastReload = useStore(model.state, (s) => s.lastReload);
   const latest = useFeed((f) => f.latest);
   const services = useFeed((f) => f.services);

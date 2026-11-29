@@ -87,27 +87,66 @@ export function lineIdOf(ev: Ev): string | undefined {
   return typeof id === "string" && id !== "" ? id : undefined;
 }
 
-/** Whether Mouth shows as speaking, folded over the `voice.*` events in arrival order (DASH-FLOW-010). */
+/** How long a line stays open on a sink with no activity (event-bus Streamed lines). */
+export const LINE_TIMEOUT_MS = 300_000;
+
+/** Whether Mouth shows as speaking, folded over the events in arrival order at page time `now` (DASH-FLOW-010). */
 export interface MouthSpeaking {
-  apply(ev: Ev): void;
-  speaking(): boolean;
+  apply(ev: Ev, now: number): void;
+  speaking(now: number): boolean;
 }
 
 /**
- * Mouth speaks from a line's first `voice.playing` on a sink until that sink reports the line ended: a `voice.done` flagged
- * `final` or `interrupted` (event-bus Streamed lines).
+ * Mouth speaks while a line is open on a sink, by the rules of event-bus Streamed lines: open from the sink's `voice.playing`
+ * until the line is closed (a `brain.say` without `more`, or the closing `brain.clause` with its `through`) and the sink has
+ * finished clause `through`; or the sink's `final` or `interrupted` `voice.done`; or a `voice.stop` covering the line; or
+ * 300 s with no activity for the line.
  */
 // @spec DASH-FLOW-010
 export function createMouthSpeaking(): MouthSpeaking {
-  const open = new Set<string>();
+  /** Per line: its `through` once closed, and when it last had activity. */
+  const lines = new Map<string, { through?: number; at: number }>();
+  /** Per line and sink: the highest clause the sink finished, -1 before any. */
+  const open = new Map<string, { line: string; done: number; at: number }>();
+  const lineOf = (id: string, now: number) => { let l = lines.get(id); if (!l) { l = { at: now }; lines.set(id, l); } l.at = now; return l; };
+  const settle = (line: string): void => {
+    const through = lines.get(line)?.through;
+    if (through === undefined) return;
+    for (const [k, o] of open) if (o.line === line && o.done >= through) open.delete(k);
+  };
+  const expire = (now: number): void => {
+    for (const [k, o] of open) if (now - Math.max(o.at, lines.get(o.line)?.at ?? 0) >= LINE_TIMEOUT_MS) open.delete(k);
+    for (const [id, l] of lines) if (now - l.at >= LINE_TIMEOUT_MS) lines.delete(id);
+  };
   return {
-    apply(ev) {
-      const id = field(ev.data, "id"), sink = field(ev.data, "sink");
-      if (typeof id !== "string" || typeof sink !== "string") return;
+    apply(ev, now) {
+      expire(now);
+      const id = field(ev.data, "id"), sink = field(ev.data, "sink"), seq = field(ev.data, "seq");
+      if (ev.type === "voice.stop") {
+        const ids = field(ev.data, "ids");
+        for (const [k, o] of open) if (!Array.isArray(ids) || ids.includes(o.line)) open.delete(k);
+        return;
+      }
+      if (typeof id !== "string") return;
+      if (ev.type === "brain.say") { const l = lineOf(id, now); if (field(ev.data, "more") !== true) l.through = 0; settle(id); return; }
+      if (ev.type === "brain.clause") {
+        const l = lineOf(id, now);
+        const through = field(ev.data, "through");
+        if (field(ev.data, "last") === true && typeof through === "number") { l.through = through; settle(id); }
+        return;
+      }
+      if (typeof sink !== "string") return;
       const key = `${id}\u0000${sink}`;
-      if (ev.type === "voice.playing") open.add(key);
-      else if (ev.type === "voice.done" && (field(ev.data, "final") === true || field(ev.data, "interrupted") === true)) open.delete(key);
+      lineOf(id, now);
+      if (ev.type === "voice.playing") { if (!open.has(key)) open.set(key, { line: id, done: -1, at: now }); else open.get(key)!.at = now; return; }
+      if (ev.type !== "voice.done") return;
+      const o = open.get(key);
+      if (!o) return;
+      if (field(ev.data, "final") === true || field(ev.data, "interrupted") === true) { open.delete(key); return; }
+      if (typeof seq === "number") o.done = Math.max(o.done, seq);
+      o.at = now;
+      settle(id);
     },
-    speaking: () => open.size > 0,
+    speaking(now) { expire(now); return open.size > 0; },
   };
 }

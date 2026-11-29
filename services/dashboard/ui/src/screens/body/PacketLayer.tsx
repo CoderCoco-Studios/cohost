@@ -1,21 +1,21 @@
 // The drawing layer of the event flow (design: The Body page, Event flow): it animates what `flowRoute` returned, held in the
-// packet queue, and routes nothing itself. A packet travels its route's polyline and, on arrival, flashes its target; a pulse
-// in place flashes its part at once; under reduced motion each route is a static highlight instead (DASH-FLOW-018).
+// packet queue, and routes nothing itself. A packet travels its route and, on arrival, flashes its target; a pulse in place
+// flashes its part at once. Under reduced motion nothing travels or flashes: the model's static highlight and mark are drawn
+// instead (DASH-FLOW-018).
 import { useEffect, useRef } from "react";
 import { useRuntime } from "../../app/providers";
 import { useStore } from "../../state/store";
 import { arrival, flowRoute, lineIdOf, type Flow } from "./flow";
-import { lengthOf, pointAt, pointsAttr, routePoints, type Point } from "./geometry";
+import { pointAt, pointsAttr, routePoints, type Point } from "./geometry";
 import type { BodyModel } from "./model";
-import type { Packet } from "./packets";
+import { reducedMotion } from "./motion";
 
-/** A packet's speed at normal speed, in drawing units per ms. */
-const SPEED = 0.42;
 /** How long a part flashes after a packet arrives, in ms. */
 const FLASH_MS = 600;
 
-/** Flashes a part of the figure: marks its element `data-flash` for a moment. */
+/** Flashes a part of the figure: marks its element `data-flash` for a moment; never under reduced motion. */
 function flash(svg: SVGElement | null, id: string): void {
+  if (reducedMotion()) return;
   const el = svg?.querySelector<SVGElement>(`[data-part="${id}"]`);
   if (!el) return;
   el.setAttribute("data-flash", "");
@@ -25,17 +25,20 @@ function flash(svg: SVGElement | null, id: string): void {
 }
 
 const routeOf = (f: Flow): Point[] => (f.kind === "route" ? routePoints(f.path) : []);
+const at = (p: Point) => `translate(${p[0].toFixed(1)} ${p[1].toFixed(1)})`;
 
 // @spec DASH-FLOW-009, DASH-FLOW-011, DASH-FLOW-013, DASH-FLOW-014, DASH-FLOW-015, DASH-FLOW-016, DASH-FLOW-018
 export function PacketLayer({ model }: { model: BodyModel }) {
   const { feed } = useRuntime();
-  useStore(model.state, (s) => s.packets);
+  const version = useStore(model.state, (s) => s.packets);
   const highlight = useStore(model.state, (s) => s.highlight);
   const hover = useStore(model.state, (s) => s.hover);
   const lines = useStore(model.state, (s) => s.lines);
   const host = useRef<SVGGElement>(null);
-  const progress = useRef(new Map<number, number>());
   const packets = model.queue.packets();
+
+  // This layer draws the packets: while it is mounted the model queues them, and it starts with none in flight.
+  useEffect(() => model.attach(), [model]);
 
   // A pulse in place flashes its part at once, a live event only (DASH-FLOW-007, DASH-FLOW-017).
   useEffect(() => feed.onEvent((ev, replay) => {
@@ -44,56 +47,46 @@ export function PacketLayer({ model }: { model: BodyModel }) {
     if (f?.kind === "pulse") flash(host.current?.ownerSVGElement ?? null, f.part);
   }), [feed]);
 
-  // The animation: each flying packet moves along its route at the current speed; a frozen queue holds every packet in place.
+  // The animation runs only while a packet is flying: each frame moves them on, and an arrival flashes its target.
   useEffect(() => {
+    if (!model.queue.flying()) return;
     let raf = 0, last = performance.now();
     const tick = (t: number) => {
-      const dt = Math.min(50, t - last);
+      const dt = Math.max(0, Math.min(50, t - last));
       last = t;
-      const svg = host.current?.ownerSVGElement ?? null;
-      if (!model.queue.frozen()) {
-        for (const p of model.queue.packets()) {
-          if (p.state !== "flying") continue;
-          const pts = routeOf(p.flow);
-          const d = (progress.current.get(p.seq) ?? 0) + dt * SPEED * model.queue.speed();
-          progress.current.set(p.seq, d);
-          const el = host.current?.querySelector<SVGGElement>(`[data-seq="${p.seq}"]`);
-          if (el) { const [x, y] = pointAt(pts, d); el.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})`); }
-          if (d >= lengthOf(pts)) {
-            const a = arrival(p.flow);
-            if (a.flash) flash(svg, a.flash);
-            progress.current.delete(p.seq);
-            model.queue.finish(p.seq);
-            model.state.set((s) => ({ ...s, packets: s.packets + 1 }));
-          }
-        }
+      const arrived = model.queue.advance(dt);
+      for (const p of model.queue.packets()) {
+        const el = host.current?.querySelector<SVGGElement>(`[data-seq="${p.seq}"]`);
+        if (el) el.setAttribute("transform", at(pointAt(p.points, p.progress)));
       }
-      raf = requestAnimationFrame(tick);
+      const svg = host.current?.ownerSVGElement ?? null;
+      for (const p of arrived) { const a = arrival(p.flow); if (a.flash) flash(svg, a.flash); }
+      if (arrived.length) model.state.set((s) => ({ ...s, packets: s.packets + 1 }));
+      raf = model.queue.flying() ? requestAnimationFrame(tick) : 0;
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [model]);
+  }, [model, version]);
 
-  // The routes highlighted while the operator hovers a row or a packet: every event of the line, or the one event (DASH-FLOW-011).
+  // The routes highlighted while the operator hovers or focuses a row or a packet: every event of the line, or the one event (DASH-FLOW-011).
   const hovered: Flow[] = hover
     ? (hover.line ? (lines[hover.line] ?? []) : hover.event ? [hover.event] : []).map((e) => flowRoute(e)).filter((f): f is Flow => f?.kind === "route")
     : [];
   const statics = [...hovered, ...(highlight ? [highlight] : [])];
+  const target = highlight ? pointAt(routeOf(highlight), Infinity) : undefined;
 
   return (
     <g ref={host} className="holo-flow">
       {statics.map((f, i) => (
         <polyline key={i} className={`route-hl cat-${f.category}`} points={pointsAttr(routeOf(f))} data-route-highlight="" />
       ))}
-      {highlight ? <circle className={`route-target cat-${highlight.category}`} cx={pointAt(routeOf(highlight), Infinity)[0]} cy={pointAt(routeOf(highlight), Infinity)[1]} r="10" data-marked="" /> : null}
-      {packets.map((p: Packet) => {
-        const [x, y] = pointAt(routeOf(p.flow), progress.current.get(p.seq) ?? 0);
+      {highlight && target ? <circle className={`route-target cat-${highlight.category}`} cx={target[0]} cy={target[1]} r="10" data-marked="" /> : null}
+      {packets.map((p) => {
         const line = lineIdOf(p.event);
+        const show = () => model.hover(line ? { line } : { event: p.event });
         return (
           <g key={p.seq} className={`pkt cat-${p.flow.category}${p.state === "waiting" ? " waiting" : ""}`} data-packet="" data-event-id={p.eventId} data-seq={p.seq}
-            transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`}
-            onMouseEnter={() => model.hover(line ? { line } : { event: p.event })}
-            onMouseLeave={() => model.hover(undefined)}>
+            transform={at(pointAt(p.points, p.progress))} onMouseEnter={show} onMouseLeave={() => model.hover(undefined)}>
             <circle r="9" className="pkt-glow" /><circle r="5" className="pkt-core" />
           </g>
         );

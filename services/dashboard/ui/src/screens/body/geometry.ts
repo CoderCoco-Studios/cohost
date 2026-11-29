@@ -51,8 +51,9 @@ export function lengthOf(points: readonly Point[]): number {
   return l;
 }
 
-/** The point at distance `d` along a polyline. */
+/** The point at distance `d` along a polyline; the origin for an empty one. */
 export function pointAt(points: readonly Point[], d: number): Point {
+  if (points.length === 0) return [0, 0];
   let left = Math.max(0, d);
   for (let i = 1; i < points.length; i++) {
     const [ax, ay] = points[i - 1]!, [bx, by] = points[i]!;

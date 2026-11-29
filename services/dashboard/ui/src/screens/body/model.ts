@@ -3,14 +3,17 @@
 import { createStore, type Store } from "../../state/store";
 import type { Feed } from "../../state/feed";
 import type { FeedEvent } from "../../state/types";
-import { createMouthSpeaking, flowRoute, lineIdOf, type Flow } from "./flow";
-import { GLITCH_MS, reducedMotion } from "./motion";
+import { createMouthSpeaking, flowRoute, lineIdOf, type RouteFlow } from "./flow";
+import { BOOT_FLICKER, GLITCH, GLITCH_MS, fitsFlashBudget, reducedMotion } from "./motion";
 import { HIGHLIGHT_HOLD_MS, createHighlightQueue, createPacketQueue, type PacketQueue } from "./packets";
+import type { PartId } from "./parts";
 import { createActivityLog, type ActivityLog } from "./tiles";
 
 /** The events of one line kept for Follow one line, and how many lines are kept. */
 const LINE_EVENTS = 200;
 const LINES_KEPT = 100;
+/** The counted key numbers are re-read at most this often (ms). */
+const COUNT_EVERY_MS = 1000;
 
 export interface BodyState {
   /** Changes whenever the packets change, so the packet layer re-renders. */
@@ -21,18 +24,22 @@ export interface BodyState {
   lastReload?: FeedEvent;
   /** When the glitch started (page clock), while it plays (DASH-BODY-043). */
   glitch?: number;
+  /** How many glitches have played. */
+  glitches: number;
   /** Mouth is speaking (DASH-FLOW-010). */
   speaking: boolean;
   /** The line Follow one line shows (DASH-LAB-051). */
   follow: string;
   /** The events of each line, in arrival order, by line id (DASH-LAB-051). */
   lines: Record<string, FeedEvent[]>;
-  /** The line ids (or one event's id) whose route is highlighted while the operator hovers (DASH-FLOW-011). */
+  /** The line (or the one event) whose route is highlighted while the operator hovers or focuses it (DASH-FLOW-011). */
   hover?: { line?: string; event?: FeedEvent };
-  /** Changes on each live event, so the counted key numbers re-read the log. */
-  received: number;
+  /** Changes at most once a second while live events arrive, so the counted key numbers re-read the log (DASH-BODY-007). */
+  counted: number;
   /** Under reduced motion: the route drawn as a static highlight, in place of packets (DASH-FLOW-018). */
-  highlight?: Flow;
+  highlight?: RouteFlow;
+  /** Under reduced motion: the part the latest pulse marks, without a pulse (DASH-FLOW-018). */
+  marked?: PartId;
 }
 
 export interface BodyModel {
@@ -45,40 +52,70 @@ export interface BodyModel {
   redraw(ev: FeedEvent): void;
   follow(line: string): void;
   hover(target: BodyState["hover"]): void;
+  /** A figure that draws the packets attaches: it starts with no packet in flight; returns the detach. */
+  attach(): () => void;
+  /** The figure's boot flicker started at page time `at`: its flashes count toward the flash budget. */
+  booted(at: number): void;
 }
 
 const models = new WeakMap<Feed, BodyModel>();
 
 /** The model of a feed, built on first use and kept for the feed's life. */
-// @spec DASH-BODY-039, DASH-BODY-043, DASH-FLOW-001, DASH-FLOW-010, DASH-FLOW-017
+// @spec DASH-BODY-007, DASH-BODY-016, DASH-BODY-039, DASH-BODY-043, DASH-FLOW-001, DASH-FLOW-010, DASH-FLOW-017, DASH-FLOW-018, DASH-FLOW-021
 export function bodyModel(feed: Feed, now: () => number, timers: { setTimeout: (fn: () => void, ms: number) => number }): BodyModel {
   const existing = models.get(feed);
   if (existing) return existing;
-  const state = createStore<BodyState>({ packets: 0, frozen: false, slow: false, speaking: false, follow: "", lines: {}, received: 0 });
+  const state = createStore<BodyState>({ packets: 0, frozen: false, slow: false, speaking: false, follow: "", lines: {}, counted: 0, glitches: 0 });
   const bump = () => state.set((s) => ({ ...s, packets: s.packets + 1 }));
   const queue = createPacketQueue({ onStart: bump, onRemove: bump });
   const log = createActivityLog();
   const mouth = createMouthSpeaking();
   const highlights = createHighlightQueue();
+  let attached = 0;
+  /** The flashes of the last second (page times), the boot flicker's and the glitches'. */
+  let flashes: number[] = [];
+  let lastCount = -Infinity, countTimer = false;
+
   const showHighlight = (): void => {
     const current = highlights.current(now());
-    if (state.get().highlight !== current) state.set((s) => ({ ...s, highlight: current }));
+    const route = current?.kind === "route" ? current : undefined;
+    if (state.get().highlight !== route) state.set((s) => ({ ...s, highlight: route }));
   };
-  const offerHighlight = (ev: FeedEvent): void => {
+  /** Under reduced motion: a route waits its turn as a static highlight; a pulse marks its part at once. */
+  const still = (ev: FeedEvent): void => {
     const f = flowRoute(ev);
     if (!f) return;
+    if (f.kind === "pulse") { state.set((s) => ({ ...s, marked: f.part })); return; }
     highlights.offer(f, now());
     showHighlight();
     timers.setTimeout(showHighlight, HIGHLIGHT_HOLD_MS);
   };
+  const glitch = (): boolean => {
+    const t = now();
+    flashes = flashes.filter((x) => x > t - 1000);
+    const add = GLITCH.map((o) => t + o);
+    if (!fitsFlashBudget(flashes, add)) return false;
+    flashes.push(...add);
+    return true;
+  };
+  const count = (): void => {
+    const t = now();
+    if (t - lastCount >= COUNT_EVERY_MS) { lastCount = t; state.set((s) => ({ ...s, counted: s.counted + 1 })); return; }
+    if (countTimer) return;
+    countTimer = true;
+    timers.setTimeout(() => { countTimer = false; lastCount = now(); state.set((s) => ({ ...s, counted: s.counted + 1 })); }, lastCount + COUNT_EVERY_MS - t);
+  };
+
   feed.onEvent((ev, replay) => {
-    log.record(ev, replay, now());
-    if (!reducedMotion()) queue.offer(ev);
-    else if (!replay) offerHighlight(ev);
-    mouth.apply(ev);
+    const t = now();
+    log.record(ev, replay, t);
+    const reduced = reducedMotion();
+    if (reduced) { if (!replay) still(ev); }
+    else if (attached > 0) queue.offer(ev);
+    mouth.apply(ev, t);
     const line = lineIdOf(ev);
     const cmd = ev.type === "control" ? (ev.data as { cmd?: unknown } | null)?.cmd : undefined;
-    const glitch = !replay && (ev.type === "brain.say" || ev.type === "voice.failed") && !reducedMotion();
+    const glitching = !replay && !reduced && (ev.type === "brain.say" || ev.type === "voice.failed") && glitch();
     state.set((s) => {
       let lines = s.lines;
       if (line) {
@@ -88,23 +125,27 @@ export function bodyModel(feed: Feed, now: () => number, timers: { setTimeout: (
         if (keys.length > LINES_KEPT) { lines = { ...lines }; for (const k of keys.slice(0, keys.length - LINES_KEPT)) delete lines[k]; }
       }
       return {
-        ...s, lines, speaking: mouth.speaking(), packets: s.packets + 1, received: replay ? s.received : s.received + 1,
+        ...s, lines, speaking: mouth.speaking(t), packets: s.packets + 1,
         ...(cmd === "reload_personality" ? { lastReload: ev } : {}),
-        ...(glitch ? { glitch: now() } : {}),
+        ...(glitching ? { glitch: t, glitches: s.glitches + 1 } : {}),
       };
     });
-    if (glitch) {
-      const at = state.get().glitch;
-      timers.setTimeout(() => state.set((s) => (s.glitch === at ? { ...s, glitch: undefined } : s)), GLITCH_MS);
-    }
+    if (!replay) count();
+    if (glitching) timers.setTimeout(() => state.set((s) => (s.glitch === t ? { ...s, glitch: undefined } : s)), GLITCH_MS);
   });
   const model: BodyModel = {
     state, log, queue,
     setFrozen(on) { queue.setFrozen(on); state.set((s) => ({ ...s, frozen: on, packets: s.packets + 1 })); },
     setSlow(on) { queue.setSlowmo(on); state.set((s) => ({ ...s, slow: on })); },
-    redraw(ev) { if (reducedMotion()) offerHighlight(ev); else { queue.redraw(ev); bump(); } },
+    redraw(ev) { if (reducedMotion()) still(ev); else if (attached > 0) { queue.redraw(ev); bump(); } },
     follow(line) { state.set((s) => ({ ...s, follow: line })); },
     hover(target) { state.set((s) => ({ ...s, hover: target })); },
+    attach() {
+      if (attached++ === 0) { queue.clear(); bump(); }
+      let done = false;
+      return () => { if (done) return; done = true; attached--; };
+    },
+    booted(at) { flashes.push(...BOOT_FLICKER.map((o) => at + o)); },
   };
   models.set(feed, model);
   return model;

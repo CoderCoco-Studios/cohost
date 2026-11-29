@@ -48,9 +48,9 @@ export interface TileInputs {
   stack: StackSnapshot | null;
 }
 
-/** The folded states, worst first (DASH-BODY-005). */
+/** The folded states, worst first (DASH-BODY-005); `off` only when every unit is off. */
 type Fold = "failed" | "degraded" | "off" | "unknown" | "ok";
-const RANK: Fold[] = ["failed", "degraded", "off", "unknown", "ok"];
+const RANK: Fold[] = ["failed", "degraded", "unknown", "ok"];
 const FOLD_STATUS: Record<Fold, StatusInfo> = {
   failed: { status: "bad", word: "Down" }, degraded: { status: "warn", word: "Degraded" }, off: { status: "stopped", word: "Off" },
   unknown: { status: "stopped", word: "Unknown" }, ok: { status: "ok", word: "Up" },
@@ -73,7 +73,10 @@ export function partStatus(id: PartId, inputs: Pick<TileInputs, "services" | "st
   const units = part(id)?.units ?? [];
   if (units.length === 0) return undefined;
   const off = offServices(inputs.stack);
-  const folds = units.map((u): Fold => (off.has(u) ? "off" : foldOf(inputs.services?.find((s) => s.service === u)?.state)));
+  // A unit the stack derives off is left out; the part is Off only when every unit is.
+  const on = units.filter((u) => !off.has(u));
+  if (on.length === 0) return FOLD_STATUS.off;
+  const folds = on.map((u) => foldOf(inputs.services?.find((s) => s.service === u)?.state));
   return FOLD_STATUS[RANK.find((r) => folds.includes(r)) ?? "unknown"];
 }
 

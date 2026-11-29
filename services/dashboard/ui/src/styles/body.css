@@ -73,8 +73,7 @@
 .holo-figure .iris { fill: var(--organ); }
 .holo-figure .bar { stroke: var(--holo-magenta); stroke-width: 3; stroke-linecap: round; }
 .holo-figure .brain-fill { fill: var(--holo-field); }
-.holo-figure .organ:hover .o-fill, .holo-figure .organ:focus-visible .o-fill, .holo-figure .organ.sel .o-fill,
-.holo-figure .organ[data-flash] .o-fill {
+.holo-figure .organ:hover .o-fill, .holo-figure .organ:focus-visible .o-fill, .holo-figure .organ.sel .o-fill {
   fill: color-mix(in srgb, var(--holo-magenta) 22%, transparent); stroke: var(--holo-magenta);
 }
 .holo-figure .organ:focus-visible, .holo-figure .region:focus-visible { filter: drop-shadow(0 0 7px var(--holo-cyan)); }
@@ -103,7 +102,7 @@
 .holo-figure .region[data-lobe="short-term-memory"] { --lc: var(--holo-short-term-memory); }
 .holo-figure .region[data-lobe="long-term-memory"] { --lc: var(--holo-long-term-memory); }
 .holo-figure .r-fill { fill: color-mix(in srgb, var(--lc) 16%, transparent); stroke: var(--organ-edge); stroke-width: 1; }
-.holo-figure .region:hover .r-fill, .holo-figure .region.on .r-fill, .holo-figure .region[data-flash] .r-fill {
+.holo-figure .region:hover .r-fill, .holo-figure .region.on .r-fill {
   fill: color-mix(in srgb, var(--holo-magenta) 34%, transparent); stroke: var(--holo-magenta); stroke-width: 2;
 }
 .holo-figure .m { fill: none; stroke: var(--lc); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
@@ -114,6 +113,9 @@
 .holo-figure .trace { fill: none; stroke: var(--holo-cyan); stroke-width: 1.1; opacity: .55; pointer-events: none; }
 .holo-figure .trace.live { stroke: var(--holo-magenta); stroke-width: 2.2; opacity: 1; }
 .holo-figure .hub { fill: var(--holo-field); stroke: var(--holo-magenta); stroke-width: 1.6; pointer-events: none; }
+
+/* Under reduced motion a part is marked, not flashed: a still outline that the next mark replaces (DASH-FLOW-018). */
+.holo-figure .organ[data-marked] .o-fill, .holo-figure .region[data-marked] .r-fill { stroke: var(--holo-magenta); stroke-width: 3; }
 
 /* Packets and route highlights, one colour per category (DASH-FLOW-019). */
 .holo-figure .cat-sense { --cat: var(--holo-sense); }
@@ -144,7 +146,8 @@
   .holo-figure .cell:nth-child(5n) { animation-delay: -2.1s; }
   .holo-figure .trace.live { stroke-dasharray: 6 5; animation: holo-flow .5s linear infinite; }
   .holo-figure .talk .bar { animation: holo-talk .5s ease-in-out infinite alternate; }
-  .holo-figure .organ[data-flash] .o-fill, .holo-figure .region[data-flash] .r-fill { animation: holo-arrive .6s ease-out; }
+  .holo-figure .organ[data-flash] .o-fill { fill: color-mix(in srgb, var(--holo-magenta) 22%, transparent); stroke: var(--holo-magenta); animation: holo-arrive .6s ease-out; }
+  .holo-figure .region[data-flash] .r-fill { fill: color-mix(in srgb, var(--holo-magenta) 34%, transparent); stroke: var(--holo-magenta); animation: holo-arrive .6s ease-out; }
 }
 /* Three flashes: at 0, 500 and 1100 ms (motion.ts BOOT_FLICKER). */
 @keyframes holo-boot { 0% { opacity: .9; } 10% { opacity: .3; } 36% { opacity: 1; } 50% { opacity: .35; } 79% { opacity: 1; } }

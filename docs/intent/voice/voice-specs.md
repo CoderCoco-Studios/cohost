@@ -69,7 +69,7 @@ Design: LLD Sink Arbitration Protocol, rule 9. `voice.stop` is defined by BUS-EV
 
 ## Clause-chunked synthesis (CHUNK)
 
-Design: LLD Lines and clauses, Decisions & Alternatives "Clause-chunked synthesis and streaming input". Nothing in this section is deferred. Re-planning at clause boundaries stays deferred in CTX-REPLAN-001, with MOUTH-POS-001 and WM-STACK-001.
+Design: LLD Lines and clauses, Decisions & Alternatives "Clause-chunked synthesis and streaming input". Nothing in this section is deferred. Re-planning at clause boundaries stays deferred in CTX-THINK-REPLAN-001, with MOUTH-POS-001 and WM-STACK-001.
 
 - [x] **VOICE-CHUNK-001**: The voice service shall synthesize a line clause by clause, one engine request per `brain.say` or `brain.clause`, and publish each clause's `voice.utterance` as soon as that clause's audio is ready, so that a sink can start the first clause before the rest of the line exists.
 - [x] **VOICE-CHUNK-002**: The voice service shall accept the text of a line incrementally, as a `brain.say` carrying `more` followed by `brain.clause` events, and begin synthesizing the first clause before the later clauses exist.

@@ -86,13 +86,13 @@ Design: [working-memory-design.md](working-memory-design.md). Prefix `WM`. `[x]`
 
 ## Deferred: interrupted thoughts (STACK)
 
-Design: LLD Interrupted thoughts (deferred). Prerequisite: CTX-REPLAN-001.
+Design: LLD Interrupted thoughts (deferred). Prerequisite: CTX-THINK-REPLAN-001.
 
 - [D] **WM-STACK-001**: Where speech is dynamic, the window shall keep a bounded stack of interrupted thoughts, each holding the interrupted line's `brain.say` id, its `spokenText` and its `unsaidText` from the interrupted `voice.done`, so that the cortex can resume the unsaid part later or discard it.
 
 ## Unfinished line (UNF)
 
-Design: [working-memory-design.md § An unfinished line](working-memory-design.md#an-unfinished-line). Only an interjection writes an unfinished event (SAL-INTJ-007, CTX-INTJ-002); nothing else writes an early transcript to a window.
+Design: [working-memory-design.md § An unfinished line](working-memory-design.md#an-unfinished-line). Only an interjection writes an unfinished event (SAL-INTJ-007, CTX-PROV-INTJ-002); nothing else writes an early transcript to a window.
 
 - [x] **WM-UNF-001**: When `pushUnfinished(utteranceId, speaker, text, ts)` is called, the system shall append one `speech` context event flagged `unfinished` that carries `utteranceId`, `seen` true, `speaker` bounded as WM-PUSH-017 bounds it and `text` bounded as WM-PUSH-016 bounds it, and shall return that event.
 - [x] **WM-UNF-002**: When `push` is given a `speech.heard` bus event for an `utteranceId` that has an unfinished event in the window, the system shall append an ordinary unseen `speech` context event with the final's full text after it, and shall remove or change no existing event.

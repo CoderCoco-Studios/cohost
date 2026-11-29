@@ -6,7 +6,7 @@ import { isRepeat } from "../src/repeat.js";
 const T = 0.8;
 const said = (text: string, extra: { heard?: string; fallback?: string } = {}) => ({ text, ...extra });
 
-// @spec CTX-REPEAT-005, CTX-REPEAT-007
+// @spec CTX-CHECK-REPEAT-005, CTX-CHECK-REPEAT-007
 test("isRepeat: a word set is lower-cased, in-word apostrophes removed, L/M/N runs, each distinct word once", () => {
   const table: [string, string, boolean][] = [
     ["Hello World", "hello world", true], // case
@@ -23,14 +23,14 @@ test("isRepeat: a word set is lower-cased, in-word apostrophes removed, L/M/N ru
   for (const [a, b, want] of table) assert.equal(isRepeat(a, [said(b)], T), want, `${a} | ${b}`);
 });
 
-// @spec CTX-REPEAT-006
+// @spec CTX-CHECK-REPEAT-006
 test("isRepeat: two empty word sets are never a repeat", () => {
   assert.equal(isRepeat("...", [said("!!!")], T), false);
   assert.equal(isRepeat("", [said("")], T), false);
   assert.equal(isRepeat("   ", [said("?")], 0.1), false);
 });
 
-// @spec CTX-REPEAT-007
+// @spec CTX-CHECK-REPEAT-007
 test("isRepeat: under three words only equal, non-empty word sets repeat, whatever the threshold", () => {
   const table: [string, string, boolean][] = [
     ["ok cool", "cool ok", true],
@@ -44,7 +44,7 @@ test("isRepeat: under three words only equal, non-empty word sets repeat, whatev
   for (const [a, b, want] of table) assert.equal(isRepeat(a, [said(b)], 0.01), want, `${a} | ${b}`);
 });
 
-// @spec CTX-REPEAT-008
+// @spec CTX-CHECK-REPEAT-008
 test("isRepeat: three words or more compare by Jaccard, a repeat at or above the threshold", () => {
   const a = "one two three four five";
   // 4 shared of 6 distinct: 4/6
@@ -57,12 +57,12 @@ test("isRepeat: three words or more compare by Jaccard, a repeat at or above the
   assert.equal(isRepeat("a b c", [said("a b c d")], 0.75), true);
 });
 
-// @spec CTX-REPEAT-008
+// @spec CTX-CHECK-REPEAT-008
 test("isRepeat: word order and repeated words do not matter, only the sets", () => {
   assert.equal(isRepeat("red green blue", [said("blue blue green red red")], 1), true);
 });
 
-// @spec CTX-REPEAT-003
+// @spec CTX-CHECK-REPEAT-003
 test("isRepeat: a recent line is its heard text, else its fallback text, else its text", () => {
   const meant = "completely different words about something else entirely";
   const reply = "see you all tomorrow night friends";
@@ -74,7 +74,7 @@ test("isRepeat: a recent line is its heard text, else its fallback text, else it
   assert.equal(isRepeat(reply, [said(reply)], T), true, "neither: the text as meant");
 });
 
-// @spec CTX-REPEAT-004
+// @spec CTX-CHECK-REPEAT-004
 test("isRepeat: a line with an empty heard text is left out of the check", () => {
   const reply = "see you all tomorrow night friends";
   assert.equal(isRepeat(reply, [said(reply, { heard: "" })], T), false);
@@ -82,7 +82,7 @@ test("isRepeat: a line with an empty heard text is left out of the check", () =>
   assert.equal(isRepeat(reply, [said(reply, { heard: "" }), said(reply)], T), true, "the other lines still count");
 });
 
-// @spec CTX-REPEAT-014
+// @spec CTX-CHECK-REPEAT-014
 test("isRepeat: a reply is checked against every recent line; an empty window finds no repeat", () => {
   const reply = "see you all tomorrow night friends";
   assert.equal(isRepeat(reply, [said("one"), said("two"), said(reply)], T), true, "any line");
@@ -91,13 +91,13 @@ test("isRepeat: a reply is checked against every recent line; an empty window fi
   assert.equal(isRepeat("ok", [], T), false);
 });
 
-// @spec CTX-REPEAT-009
+// @spec CTX-CHECK-REPEAT-009
 test("isRepeat: a threshold of 0 runs no check, even against an identical line", () => {
   assert.equal(isRepeat("see you all tomorrow night friends", [said("see you all tomorrow night friends")], 0), false);
   assert.equal(isRepeat("ok", [said("ok")], 0), false);
 });
 
-// @spec CTX-REPEAT-015
+// @spec CTX-CHECK-REPEAT-015
 test("repeat.ts imports no runtime module and touches no I/O or clock", () => {
   const src = readFileSync(new URL("../src/repeat.ts", import.meta.url), "utf8");
   const imports = [...src.matchAll(/^\s*import\s+(?!type\b)[^;]*;/gm)].map((m) => m[0]);

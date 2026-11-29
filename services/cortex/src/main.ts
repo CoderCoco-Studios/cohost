@@ -21,9 +21,9 @@ export type CortexEnv = Pick<RunServiceOptions<CortexBus>, "loadConfig" | "creat
 /** The model backend's reachability as the heartbeat reports it. */
 interface LlmState {
   ok: boolean;
-  /** A provider whose ping always answers true says nothing until a reply has been tried (CTX-HEALTH-004). */
+  /** A provider whose ping always answers true says nothing until a reply has been tried (CTX-THINK-HEALTH-004). */
   probed: boolean;
-  /** The tool catalog's state as the cortex reads it, once it is built (CTX-HEALTH-008). */
+  /** The tool catalog's state as the cortex reads it, once it is built (CTX-TOOL-HEALTH-008). */
   tools?: () => "ok" | "down" | "n/a";
 }
 
@@ -32,18 +32,18 @@ export interface HookSink { current?: ReturnType<typeof hookHealth> }
 
 /**
  * Builds and starts the service. The provider, the critic and the `Cortex` are built here, inside the bootstrap's
- * handler, so a rejected critic configuration takes the `fatal` path like any startup failure (CTX-START-005).
+ * handler, so a rejected critic configuration takes the `fatal` path like any startup failure (CTX-THINK-START-005).
  */
 export async function cortexMain(ctx: ServiceContext<CortexBus>, llmState: LlmState, env: CortexEnv = {}, hooks: HookSink = {}): Promise<void> {
   const { cfg, bus, log, heartbeat, onStop } = ctx;
   const exit = env.exit ?? ((code: number) => process.exit(code));
   const provider = (env.createChatProvider ?? createChatProviderFor)(cfg.llm);
   llmState.probed = !provider.pingIsNominal;
-  // @spec CTX-HEALTH-003
+  // @spec CTX-THINK-HEALTH-003
   const llm = trackLlm(provider, (ok) => { llmState.ok = ok; llmState.probed = true; });
-  const critic = (env.createCritic ?? createCriticFor)(cfg, log); // @spec CTX-START-005
-  hooks.current = hookHealth([critic]); // @spec CTX-HEALTH-006: the critic hook's dependency and mode, read by the heartbeat
-  void pingHooks([critic], log); // @spec CTX-HEALTH-007
+  const critic = (env.createCritic ?? createCriticFor)(cfg, log); // @spec CTX-THINK-START-005
+  hooks.current = hookHealth([critic]); // @spec CTX-THINK-HEALTH-006: the critic hook's dependency and mode, read by the heartbeat
+  void pingHooks([critic], log); // @spec CTX-THINK-HEALTH-007
   const cortex = new Cortex({
     cfg, bus, llm, critic, log, loadPersonality: env.loadPersonality ?? loadPersonalityFile, heartbeat,
     standingDetail: cfg.llm.provider === "bedrock" ? NOMINAL_PING_DETAIL : undefined,
@@ -51,16 +51,16 @@ export async function cortexMain(ctx: ServiceContext<CortexBus>, llmState: LlmSt
   llmState.tools = () => cortex.toolsState();
   onStop(() => cortex.stop());
 
-  // @spec CTX-START-002
+  // @spec CTX-THINK-START-002
   if (llm.name === "mock") log.warn("llm.provider is mock: replies are canned echoes, not a real model (mode mock)");
-  // @spec CTX-START-001, CTX-HEALTH-002
+  // @spec CTX-THINK-START-001, CTX-THINK-HEALTH-002
   await waitForLlm(provider, { log, setOk: (ok) => { llmState.ok = ok; }, onDown: (detail) => heartbeat.degraded(detail) });
   await startCortex({ bus, cortex, heartbeat, onFatal: (err) => { log.error({ err }, "fatal"); exit(1); } });
   log.info({ provider: llm.name, model: llm.model, critic: critic.kind, name: cfg.cohost.name }, "cortex online");
 }
 
 /** The service entry: bootstrap, then `cortexMain`. */
-export function runCortex(env: CortexEnv = {}): Promise<void> { // @spec CTX-START-004
+export function runCortex(env: CortexEnv = {}): Promise<void> { // @spec CTX-THINK-START-004
   const boot = { ...env };
   delete boot.createChatProvider;
   delete boot.createCritic;
@@ -68,7 +68,7 @@ export function runCortex(env: CortexEnv = {}): Promise<void> { // @spec CTX-STA
   const exit = boot.exit ?? ((code: number) => process.exit(code));
   const log = boot.log ?? createLogger("cortex");
   // `health` runs before `main`: it reads the state `cortexMain` keeps current. Bedrock's ping is nominal, so until the
-  // first reply `deps.llm` reads `n/a` (CTX-HEALTH-004).
+  // first reply `deps.llm` reads `n/a` (CTX-THINK-HEALTH-004).
   const llmState: LlmState = { ok: false, probed: true };
   const hooks: HookSink = {};
   return runService<CortexBus>({

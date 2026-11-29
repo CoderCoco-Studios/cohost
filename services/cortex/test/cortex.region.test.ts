@@ -57,14 +57,14 @@ const say = (user: string, text = "hi") =>
 const mention = (who = "bob", text = "hey Coco, how are you?") =>
   ({ reason: "mentioned", score: 1, focus: { kind: "chat" as const, who, platform: "twitch" as const, text, mention: true } });
 
-// @spec CTX-EVT-002, CTX-SAY-001, CTX-SAY-002
+// @spec CTX-THINK-EVT-002, CTX-THINK-SAY-001, CTX-THINK-SAY-002
 test("think: status thinking → LLM → brain.say with the parsed emotion and gesture → status speaking", async () => {
   const { cortex, bus, llm, statuses } = setup();
   llm.reply = () => "[laugh] [gesture:wave] hi bob!";
   await cortex.onEvent(event("chat.message", { platform: "twitch", user: "bob", text: "hey Coco", isMod: false, isSub: false, mentionsCohost: true }));
   await cortex.think(mention());
   const [say] = bus.of("brain.say");
-  const { timing, ...rest } = say!; // the stamps are CTX-SAY-007 and 008's concern (timing.test.ts)
+  const { timing, ...rest } = say!; // the stamps are CTX-THINK-SAY-007 and 008's concern (timing.test.ts)
   assert.deepEqual({ ...rest, id: "x" }, { id: "x", text: "hi bob!", emotion: "laugh", gesture: "wave", reason: "mentioned" });
   assert.ok(timing?.llmEndedAt !== undefined);
   assert.deepEqual(statuses(), ["thinking", "speaking"]);
@@ -72,7 +72,7 @@ test("think: status thinking → LLM → brain.say with the parsed emotion and g
   assert.equal(bus.of("brain.status").at(-1)!.detail, "hi bob!");
 });
 
-// @spec CTX-RECALL-001, CTX-RECALL-005
+// @spec CTX-CTXT-RECALL-001, CTX-CTXT-RECALL-005
 test("recall: asks the memory region over the bus and puts the reply in the prompt", async () => {
   const { cortex, bus, llm } = setup({ cfg: { brain: { memory: { recall_k: 4 }, cortex: { recall_timeout_ms: 2000 } } } });
   const thinking = cortex.think(mention("bob", "remember my speedrun?"));
@@ -87,7 +87,7 @@ test("recall: asks the memory region over the bus and puts the reply in the prom
   assert.match(llm.system, /- \(2026-01-05\) bob: «did a 12 minute run»/);
 });
 
-// @spec CTX-RECALL-001
+// @spec CTX-CTXT-RECALL-001
 test("recall: no focus text falls back to what's on screen; nothing at all skips recall", async () => {
   const { cortex, bus } = setup({ cfg: { brain: { memory: { recall_k: 4 } } } });
   await cortex.think({ reason: "idle chatter", score: 0 });
@@ -100,7 +100,7 @@ test("recall: no focus text falls back to what's on screen; nothing at all skips
   await t; // times out (100 ms) and answers anyway
 });
 
-// @spec CTX-RECALL-003
+// @spec CTX-CTXT-RECALL-003
 test("recall: a silent memory region costs the timeout, not the reply", async () => {
   const { cortex, bus, llm, rec } = setup({ cfg: { brain: { memory: { recall_k: 4 }, cortex: { recall_timeout_ms: 50 } } } });
   const t0 = performance.now();
@@ -111,7 +111,7 @@ test("recall: a silent memory region costs the timeout, not the reply", async ()
   assert.deepEqual(rec.msgs("warn"), ["memory region did not answer in time"]);
 });
 
-// @spec CTX-RECALL-004
+// @spec CTX-CTXT-RECALL-004
 test("recall: a failed publish answers immediately without memories", async () => {
   const { cortex, bus, llm } = setup({ cfg: { brain: { memory: { recall_k: 4 }, cortex: { recall_timeout_ms: 5000 } } } });
   bus.fail = (t) => t === "memory.recall.request";
@@ -121,7 +121,7 @@ test("recall: a failed publish answers immediately without memories", async () =
   assert.equal(llm.calls.length, 1);
 });
 
-// @spec CTX-EVT-006
+// @spec CTX-THINK-EVT-006
 test("attention.focus doesn't block the event loop, so the recall reply can arrive", async () => {
   const { cortex, bus } = setup({ cfg: { brain: { memory: { recall_k: 4 }, cortex: { recall_timeout_ms: 2000 } } } });
   await cortex.onEvent(event("attention.focus", mention())); // returns before thinking finishes
@@ -130,7 +130,7 @@ test("attention.focus doesn't block the event loop, so the recall reply can arri
   await waitFor(() => bus.of("brain.say").length === 1, "the reply");
 });
 
-// @spec CTX-GATE-001, CTX-GATE-007
+// @spec CTX-THINK-GATE-001, CTX-THINK-GATE-007
 test("only one thought at a time: a second focus while thinking just re-reports thinking", async () => {
   const { cortex, bus, llm, statuses } = setup();
   let release!: () => void;
@@ -149,7 +149,7 @@ test("only one thought at a time: a second focus while thinking just re-reports 
   assert.equal(llm.calls.length, 2);
 });
 
-// @spec CTX-GATE-002, CTX-CTRL-003
+// @spec CTX-THINK-GATE-002, CTX-THINK-CTRL-003
 test("muted: no LLM call, status muted; unmute resumes", async () => {
   const { cortex, llm, statuses } = setup();
   await cortex.onEvent(event("control", { cmd: "mute" }));
@@ -161,7 +161,7 @@ test("muted: no LLM call, status muted; unmute resumes", async () => {
   assert.equal(llm.calls.length, 1);
 });
 
-// @spec CTX-EVT-004, CTX-EVT-005, CTX-GATE-003
+// @spec CTX-THINK-EVT-004, CTX-THINK-EVT-005, CTX-THINK-GATE-003
 test("someone else's line (reflex/operator) holds the cortex until its voice.done", async () => {
   const { cortex, llm, statuses } = setup();
   await cortex.onEvent(event("brain.say", { id: "reflex-1", text: "Oof.", emotion: "surprised", reason: "reflex: died" }, "salience"));
@@ -176,7 +176,7 @@ test("someone else's line (reflex/operator) holds the cortex until its voice.don
   assert.equal(llm.calls.length, 1);
 });
 
-// @spec CTX-EVT-003, CTX-EVT-004
+// @spec CTX-THINK-EVT-003, CTX-THINK-EVT-004
 test("its own brain.say lands in the transcript but doesn't hold itself", async () => {
   const { cortex, llm } = setup();
   await cortex.onEvent(event("brain.say", { id: "mine", text: "earlier line", emotion: "smug" }, "cortex"));
@@ -185,7 +185,7 @@ test("its own brain.say lands in the transcript but doesn't hold itself", async 
   assert.match(llm.calls[0]![1]!.content, /Coco: \[smug\] earlier line/);
 });
 
-// @spec CTX-GATE-004
+// @spec CTX-THINK-GATE-004
 test("a stuck voice sink is ignored after speaking_timeout_ms", async () => {
   const { cortex, llm } = setup({ cfg: { brain: { memory: { recall_k: 0 }, cortex: { speaking_timeout_ms: 30 } } } });
   await cortex.onEvent(event("brain.say", { id: "stuck", text: "x", emotion: "neutral" }, "operator"));
@@ -196,7 +196,7 @@ test("a stuck voice sink is ignored after speaking_timeout_ms", async () => {
   assert.equal(llm.calls.length, 1);
 });
 
-// @spec CTX-GATE-004
+// @spec CTX-THINK-GATE-004
 test("speaking_timeout_ms measures elapsed time, not the wall clock: a clock stepped forward does not release a playing line early", async () => {
   const { cortex, llm } = setup({ cfg: { brain: { memory: { recall_k: 0 }, cortex: { speaking_timeout_ms: 5_000 } } } });
   await cortex.onEvent(event("brain.say", { id: "playing", text: "x", emotion: "neutral" }, "operator"));
@@ -209,7 +209,7 @@ test("speaking_timeout_ms measures elapsed time, not the wall clock: a clock ste
   await cortex.onEvent(event("voice.done", { id: "playing", seq: 0, sink: "discord" }));
 });
 
-// @spec CTX-GATE-003, CTX-SAY-004
+// @spec CTX-THINK-GATE-003, CTX-THINK-SAY-004
 test("while it waits on voice.done for its own line, it doesn't start another", async () => {
   const { cortex, bus, llm } = setup();
   await cortex.think(mention());
@@ -220,7 +220,7 @@ test("while it waits on voice.done for its own line, it doesn't start another", 
   assert.equal(llm.calls.length, 2);
 });
 
-// @spec CTX-GATE-006
+// @spec CTX-THINK-GATE-006
 test("a line that started while thinking wins: the cortex's reply is dropped", async () => {
   const { cortex, bus, llm, statuses } = setup();
   llm.reply = async () => {
@@ -232,7 +232,7 @@ test("a line that started while thinking wins: the cortex's reply is dropped", a
   assert.deepEqual(statuses(), ["thinking", "speaking"]);
 });
 
-// @spec CTX-GATE-005
+// @spec CTX-THINK-GATE-005
 test("muted while thinking: the reply is dropped", async () => {
   const { cortex, bus, llm, statuses } = setup();
   llm.reply = async () => { await cortex.onEvent(event("control", { cmd: "mute" })); return "[happy] my reply"; };
@@ -241,7 +241,7 @@ test("muted while thinking: the reply is dropped", async () => {
   assert.deepEqual(statuses(), ["thinking", "muted", "muted"]);
 });
 
-// @spec CTX-PROMPT-006
+// @spec CTX-CTXT-PROMPT-006
 test("an empty or one-character reply says nothing and goes idle", async () => {
   for (const reply of ["", "[happy]", "[happy] k"]) {
     const { cortex, bus, llm, statuses } = setup();
@@ -252,7 +252,7 @@ test("an empty or one-character reply says nothing and goes idle", async () => {
   }
 });
 
-// @spec CTX-SAY-003, CTX-GATE-007
+// @spec CTX-THINK-SAY-003, CTX-THINK-GATE-007
 test("an LLM error goes idle and frees the cortex", async () => {
   const { cortex, llm, statuses, rec } = setup();
   llm.reply = () => { throw new Error("backend down"); };
@@ -264,7 +264,7 @@ test("an LLM error goes idle and frees the cortex", async () => {
   assert.equal(llm.calls.length, 2);
 });
 
-// @spec CTX-CRITIC-001, CTX-CRITIC-002, CTX-CRITIC-003
+// @spec CTX-CHECK-CRITIC-001, CTX-CHECK-CRITIC-002, CTX-CHECK-CRITIC-003
 test("critic: sees the line and transcript; can veto, rewrite and re-emote", async () => {
   let seen: CriticInput | undefined;
   const veto = setup({ critic: (i) => { seen = i; return { ok: false, note: "too long" }; } });
@@ -281,7 +281,7 @@ test("critic: sees the line and transcript; can veto, rewrite and re-emote", asy
   assert.equal(say!.emotion, "smug");
 });
 
-// @spec CTX-VIEWER-001, CTX-VIEWER-003
+// @spec CTX-CTXT-VIEWER-001, CTX-CTXT-VIEWER-003
 test("viewer notes: new and regular viewers are introduced once, to that viewer's reply only", async () => {
   const { cortex, bus, llm } = setup();
   const done = async () => cortex.onEvent(event("voice.done", { id: bus.of("brain.say").at(-1)!.id, seq: 0, sink: "x" }));
@@ -308,7 +308,7 @@ test("viewer notes: new and regular viewers are introduced once, to that viewer'
   assert.match(llm.system, /- flo is a regular \(3 messages\)\./);
 });
 
-// @spec CTX-VIEWER-001
+// @spec CTX-CTXT-VIEWER-001
 test("a viewer who is both new and regular gets the new-here line", async () => {
   const { cortex, llm } = setup();
   await cortex.onEvent(event("memory.viewer", { platform: "twitch", user: "zed", isNew: true, msgCount: 1, regular: true }));
@@ -317,7 +317,7 @@ test("a viewer who is both new and regular gets the new-here line", async () => 
   assert.doesNotMatch(llm.system, /zed is a regular/);
 });
 
-// @spec CTX-VIEWER-002
+// @spec CTX-CTXT-VIEWER-002
 test("a later viewer update replaces (or clears) the earlier note", async () => {
   const { cortex, llm } = setup();
   await cortex.onEvent(event("memory.viewer", { platform: "twitch", user: "bob", isNew: true, msgCount: 1, regular: false }));
@@ -326,7 +326,7 @@ test("a later viewer update replaces (or clears) the earlier note", async () => 
   assert.doesNotMatch(llm.system, /bob is/);
 });
 
-// @spec CTX-EVT-007
+// @spec CTX-THINK-EVT-007
 test("affect.state colours the prompt", async () => {
   const { cortex, llm } = setup();
   await cortex.onEvent(event("affect.state", { valence: 0.6, arousal: 0.7, mood: "laugh" }));
@@ -334,7 +334,7 @@ test("affect.state colours the prompt", async () => {
   assert.match(llm.system, /current mood: in a great mood, buzzing \(laugh\)/);
 });
 
-// @spec CTX-CTRL-004, CTX-CTRL-005, CTX-CTRL-006
+// @spec CTX-THINK-CTRL-004, CTX-THINK-CTRL-005, CTX-THINK-CTRL-006
 test("control: say speaks as the operator; forget_context clears the window and notes; reload_personality re-reads the file", async () => {
   let personality = "You are Coco v1.";
   const { cortex, bus, llm } = setup({ personality: () => personality });
@@ -356,7 +356,7 @@ test("control: say speaks as the operator; forget_context clears the window and 
   assert.doesNotMatch(llm.calls[0]![1]!.content, /old news/);
 });
 
-// @spec CTX-CTRL-001, CTX-CTRL-002, CTX-GATE-002
+// @spec CTX-THINK-CTRL-001, CTX-THINK-CTRL-002, CTX-THINK-GATE-002
 test("pause: no LLM call, status muted; resume restores; a pause for another service is ignored", async () => {
   const { cortex, llm, bus, statuses } = setup();
   await cortex.onEvent(event("control", { cmd: "pause", target: "voice" }));
@@ -373,7 +373,7 @@ test("pause: no LLM call, status muted; resume restores; a pause for another ser
   assert.equal(llm.calls.length, 1);
 });
 
-// @spec CTX-CTRL-001
+// @spec CTX-THINK-CTRL-001
 test("a targeted mute for another service does not mute the cortex", async () => {
   const { cortex, llm } = setup();
   await cortex.onEvent(event("control", { cmd: "mute", target: "salience" }));
@@ -383,7 +383,7 @@ test("a targeted mute for another service does not mute the cortex", async () =>
 
 // ---- test injection
 
-// @spec CTX-INJ-001
+// @spec CTX-THINK-INJ-001
 test("think: a reply to an injected focus carries injected/remember; remembered stays remembered", async () => {
   const a = setup();
   await a.cortex.think({ ...mention(), injected: true, remember: false });
@@ -394,7 +394,7 @@ test("think: a reply to an injected focus carries injected/remember; remembered 
   assert.equal(b.bus.of("brain.say")[0]!.remember, true);
 });
 
-// @spec CTX-INJ-002
+// @spec CTX-THINK-INJ-002
 test("think: a real focus, and control say, produce unflagged brain.say", async () => {
   const { cortex, bus } = setup();
   await cortex.think({ ...mention(), remember: true });
@@ -404,7 +404,7 @@ test("think: a real focus, and control say, produce unflagged brain.say", async 
   for (const s of says) assert.equal("injected" in s || "remember" in s, false);
 });
 
-// @spec CTX-GATE-008
+// @spec CTX-THINK-GATE-008
 test("a failed brain.status publish on a gated early return is logged, not raised", async () => {
   const unhandled: unknown[] = [];
   const onUnhandled = (e: unknown) => { unhandled.push(e); };
@@ -428,7 +428,7 @@ test("a failed brain.status publish on a gated early return is logged, not raise
   }
 });
 
-// @spec CTX-GATE-009
+// @spec CTX-THINK-GATE-009
 test("speaking_timeout_ms with no voice.done releases the status: idle, or muted when muted or paused", async () => {
   const cfg = { brain: { memory: { recall_k: 0 }, cortex: { speaking_timeout_ms: 30 } } };
   const a = setup({ cfg });
@@ -451,7 +451,7 @@ test("speaking_timeout_ms with no voice.done releases the status: idle, or muted
   assert.deepEqual(c.statuses(), ["idle"]);
 });
 
-// @spec CTX-RECALL-001
+// @spec CTX-CTXT-RECALL-001
 test("recall: a focus with empty text falls back to the vision summary", async () => {
   const { cortex, bus } = setup({ cfg: { brain: { memory: { recall_k: 4 }, cortex: { recall_timeout_ms: 50 } } } });
   await cortex.onEvent(event("vision.summary", { text: "a boss fight", changed: true }));
@@ -462,7 +462,7 @@ test("recall: a focus with empty text falls back to the vision summary", async (
   assert.equal(none.bus.of("memory.recall.request").length, 0);
 });
 
-// @spec CTX-VIEWER-003
+// @spec CTX-CTXT-VIEWER-003
 test("viewer note: kept when the reply is vetoed, dropped or fails; deleted once the say is published", async () => {
   const { cortex, bus, llm } = setup({ critic: (i) => (i.text === "veto me" ? { ok: false } : { ok: true }) });
   await cortex.onEvent(event("memory.viewer", { platform: "twitch", user: "bob", isNew: true, msgCount: 1, regular: false }));
@@ -488,7 +488,7 @@ test("viewer note: kept when the reply is vetoed, dropped or fails; deleted once
   assert.doesNotMatch(llm.calls[4]![0]!.content, note);
 });
 
-// @spec CTX-PROMPT-007
+// @spec CTX-CTXT-PROMPT-007
 test("llm reply log: elapsed, reason and memory count at info; the raw text only at debug", async () => {
   const { cortex, rec } = setup();
   await cortex.think(mention());
@@ -500,7 +500,7 @@ test("llm reply log: elapsed, reason and memory count at info; the raw text only
   assert.ok(!rec.lines.some((l) => l.level !== "debug" && JSON.stringify(l.obj).includes("hey chat!")));
 });
 
-// @spec CTX-CTRL-004
+// @spec CTX-THINK-CTRL-004
 test("forget_context also clears the last vision summary: no 'on screen' line, no recall fallback", async () => {
   const { cortex, bus, llm } = setup({ cfg: { brain: { memory: { recall_k: 4 }, cortex: { recall_timeout_ms: 20 } } } });
   await cortex.onEvent(event("vision.summary", { text: "a boss fight", changed: true }));
@@ -511,12 +511,12 @@ test("forget_context also clears the last vision summary: no 'on screen' line, n
   assert.equal(bus.of("memory.recall.request").length, 0);
 });
 
-// ---- viewer notes from memory (CTX-NOTES-*) ----
+// ---- viewer notes from memory (CTX-CTXT-NOTES-*) ----
 
 const general = (text: string, strength = 0.8) => ({ layer: "recent" as const, category: "general" as const, text, strength });
 const aliceNotes = (): NotesViewers => [{ user: "alice", regular: true, msgCount: 40, notes: [general("got a new puppy named Biscuit")] }];
 
-// @spec CTX-NOTES-001
+// @spec CTX-CTXT-NOTES-001
 test("notes request: the replied-to viewer first, then the distinct chat users in the window, newest first, each once", async () => {
   const { cortex, bus } = setup();
   for (const [u, t] of [["amy", "a"], ["Bob", "b"], ["cat", "c"], ["AMY", "d"]] as const) await cortex.onEvent(say(u, t));
@@ -527,7 +527,7 @@ test("notes request: the replied-to viewer first, then the distinct chat users i
   assert.ok(req!.id.length > 0);
 });
 
-// @spec CTX-NOTES-001
+// @spec CTX-CTXT-NOTES-001
 test("notes request: no focus who means the window users alone; an empty list skips the request; every think gets a fresh id", async () => {
   const none = setup();
   await none.cortex.think({ reason: "idle chatter", score: 0 });
@@ -543,7 +543,7 @@ test("notes request: no focus who means the window users alone; an empty list sk
   assert.equal(new Set(ids).size, 2);
 });
 
-// @spec CTX-NOTES-001
+// @spec CTX-CTXT-NOTES-001
 test("notes request: a think that is gated off sends none", async () => {
   const { cortex, bus } = setup();
   await cortex.onEvent(event("control", { cmd: "mute" }));
@@ -551,7 +551,7 @@ test("notes request: a think that is gated off sends none", async () => {
   assert.equal(bus.of("memory.notes.request").length, 0);
 });
 
-// @spec CTX-NOTES-001, CTX-NOTES-004, CTX-NOTES-007
+// @spec CTX-CTXT-NOTES-001, CTX-CTXT-NOTES-004, CTX-CTXT-NOTES-007
 test("notes are shown for any viewer, regular or not, replied-to or just in the window", async () => {
   const { cortex, llm } = setup({
     notes: () => [
@@ -564,7 +564,7 @@ test("notes are shown for any viewer, regular or not, replied-to or just in the 
   assert.match(llm.system, /## People here\n- bob: «new to the Minecraft server»\n- amy: «speedruns Celeste»\n/);
 });
 
-// @spec CTX-NOTES-002
+// @spec CTX-CTXT-NOTES-002
 test("recall and notes requests go out together and the think waits for both", async () => {
   const { cortex, bus, llm } = setup({
     cfg: { brain: { memory: { recall_k: 4 }, cortex: { recall_timeout_ms: 5000 } } },
@@ -583,7 +583,7 @@ test("recall and notes requests go out together and the think waits for both", a
   assert.match(llm.system, /- amy: «got a new puppy named Biscuit»/);
 });
 
-// @spec CTX-NOTES-002
+// @spec CTX-CTXT-NOTES-002
 test("notes are requested even when recall is off or has nothing to search for", async () => {
   const { cortex, bus } = setup(); // recall_k 0
   await cortex.think({ reason: "engaged", score: 1, focus: { kind: "chat", who: "amy", text: "", mention: false } });
@@ -591,7 +591,7 @@ test("notes are requested even when recall is off or has nothing to search for",
   assert.equal(bus.of("memory.notes.request").length, 1);
 });
 
-// @spec CTX-NOTES-002
+// @spec CTX-CTXT-NOTES-002
 test("a silent memory costs the shared deadline, not the reply: no notes block, one warning, no text logged", async () => {
   const { cortex, bus, llm, rec } = setup({ cfg: { brain: { memory: { recall_k: 0 }, cortex: { recall_timeout_ms: 50 } } }, notes: () => undefined });
   const t0 = performance.now();
@@ -603,7 +603,7 @@ test("a silent memory costs the shared deadline, not the reply: no notes block, 
   assert.deepEqual(rec.msgs("warn"), ["memory region did not answer the viewer-notes request in time"]);
 });
 
-// @spec CTX-NOTES-002
+// @spec CTX-CTXT-NOTES-002
 test("recall and notes share one deadline when both are silent: the wait is one timeout, not two", async () => {
   const { cortex } = setup({ cfg: { brain: { memory: { recall_k: 4 }, cortex: { recall_timeout_ms: 80 } } }, notes: () => undefined });
   const t0 = performance.now();
@@ -611,7 +611,7 @@ test("recall and notes share one deadline when both are silent: the wait is one 
   assert.ok(performance.now() - t0 < 150, `waited ${performance.now() - t0} ms`);
 });
 
-// @spec CTX-NOTES-002
+// @spec CTX-CTXT-NOTES-002
 test("a failed publish of the notes request continues at once with no notes", async () => {
   const { cortex, bus, llm } = setup({ cfg: { brain: { memory: { recall_k: 0 }, cortex: { recall_timeout_ms: 5000 } } } });
   bus.fail = (t) => t === "memory.notes.request";
@@ -622,7 +622,7 @@ test("a failed publish of the notes request continues at once with no notes", as
   assert.doesNotMatch(llm.system, /People here/);
 });
 
-// @spec CTX-NOTES-003
+// @spec CTX-CTXT-NOTES-003
 test("a notes reply resolves only the request with the same id; other and late ids are ignored", async () => {
   const { cortex, bus, llm } = setup({ cfg: { brain: { memory: { recall_k: 0 }, cortex: { recall_timeout_ms: 2000 } } }, notes: () => undefined });
   const thinking = cortex.think(mention("amy"));
@@ -636,7 +636,7 @@ test("a notes reply resolves only the request with the same id; other and late i
   await cortex.onEvent(event("memory.notes.reply", { id: bus.of("memory.notes.request")[0]!.id, viewers: aliceNotes() })); // late duplicate: nothing pending
 });
 
-// @spec CTX-NOTES-004, CTX-NOTES-005
+// @spec CTX-CTXT-NOTES-004, CTX-CTXT-NOTES-005
 test("health and family notes reach the prompt as a handling hint only; the text never does", async () => {
   const { cortex, llm } = setup({
     notes: () => [{
@@ -648,7 +648,7 @@ test("health and family notes reach the prompt as a handling hint only; the text
   assert.match(llm.system, /- alice: «plays Celeste»\n {2}- handle gently: check in warmly and gently; never name or quote it\n/);
 });
 
-// @spec CTX-NOTES-006
+// @spec CTX-CTXT-NOTES-006
 test("subscriber and money detail never reach the prompt even if memory sends it", async () => {
   const { cortex, llm } = setup({ notes: () => [{ user: "alice", regular: true, msgCount: 40, isSub: true, subscriber: true, tier: "Tier 3", notes: [general("plays Celeste")] } as never] });
   await cortex.onEvent(event("chat.message", { platform: "twitch", user: "alice", text: "hey", isMod: false, isSub: true, mentionsCohost: true }));
@@ -657,7 +657,7 @@ test("subscriber and money detail never reach the prompt even if memory sends it
   assert.doesNotMatch(llm.system, /subscri|tier|\bsub\b/i);
 });
 
-// @spec CTX-NOTES-007
+// @spec CTX-CTXT-NOTES-007
 test("notes live for one think only: a deleted note is absent from the next reply, and nothing is cached", async () => {
   let answer: NotesViewers = aliceNotes();
   const { cortex, bus, llm } = setup({ notes: () => answer });
@@ -674,7 +674,7 @@ test("notes live for one think only: a deleted note is absent from the next repl
   assert.doesNotMatch(llm.system, /Biscuit/);
 });
 
-// @spec CTX-NOTES-008
+// @spec CTX-CTXT-NOTES-008
 test("note text never reaches logs at info or above, nor any brain.status detail; counts may", async () => {
   const { cortex, bus, rec } = setup({
     notes: () => [{ user: "alice", regular: true, msgCount: 40, notes: [general("TOPSECRET puppy"), { layer: "core", category: "health", hint: "HINTTEXT", strength: 1 }] }],
@@ -707,7 +707,7 @@ const finish = async (c: ReturnType<typeof setup>) => {
 };
 const selfLines = (c: ReturnType<typeof setup>) => c.cortex.ctx.all().filter((e) => e.kind === "self");
 
-// @spec CTX-VIEWER-001, CTX-VIEWER-004
+// @spec CTX-CTXT-VIEWER-001, CTX-CTXT-VIEWER-004
 test("viewer note: the viewer's name is written as speakerLabel, in the new-here and the regular note", async () => {
   const { cortex, llm, bus } = setup();
   const odd = "ev[il]: «x»";
@@ -723,7 +723,7 @@ test("viewer note: the viewer's name is written as speakerLabel, in the new-here
   assert.match(llm.system, new RegExp(`- n{39}… is a regular \\(40 messages\\)\\.`));
 });
 
-// @spec CTX-CRITIC-003, CTX-CRITIC-007, CTX-CRITIC-009, CTX-CRITIC-012
+// @spec CTX-CHECK-CRITIC-003, CTX-CHECK-CRITIC-007, CTX-CHECK-CRITIC-009, CTX-CHECK-CRITIC-012
 test("critic rewrite: parsed like a reply (first line, brackets and « » stripped); the critic's emotion tag and gesture are ignored", async () => {
   const c = setup({ critic: () => ({ ok: true, text: "[sad] [gesture:bow] «fixed» [x]line\nsecond line" }) });
   c.llm.reply = () => "[laugh] [gesture:wave] hey chat";
@@ -734,7 +734,7 @@ test("critic rewrite: parsed like a reply (first line, brackets and « » stripp
   assert.equal(out!.gesture, "wave", "the model's gesture is kept");
 });
 
-// @spec CTX-CRITIC-003, CTX-CRITIC-009
+// @spec CTX-CHECK-CRITIC-003, CTX-CHECK-CRITIC-009
 test("critic rewrite: a valid critic emotion wins over the model's and over a tag in the text", async () => {
   const c = setup({ critic: () => ({ ok: true, text: "[sad] fixed line", emotion: "smug" }) });
   c.llm.reply = () => "[laugh] hey chat";
@@ -742,7 +742,7 @@ test("critic rewrite: a valid critic emotion wins over the model's and over a ta
   assert.deepEqual([c.bus.of("brain.say")[0]!.text, c.bus.of("brain.say")[0]!.emotion], ["fixed line", "smug"]);
 });
 
-// @spec CTX-CRITIC-012
+// @spec CTX-CHECK-CRITIC-012
 test("critic rewrite: the critic's [gesture:...] is stripped, and a model reply with no gesture stays gestureless", async () => {
   const c = setup({ critic: () => ({ ok: true, text: "[gesture:bow] fixed line" }) });
   c.llm.reply = () => "[happy] hey chat";
@@ -751,7 +751,7 @@ test("critic rewrite: the critic's [gesture:...] is stripped, and a model reply 
   assert.equal(c.bus.of("brain.say")[0]!.gesture, undefined);
 });
 
-// @spec CTX-CRITIC-008, CTX-CRITIC-007
+// @spec CTX-CHECK-CRITIC-008, CTX-CHECK-CRITIC-007
 test("critic rewrite: a replacement under two characters once parsed says nothing and ends the think", async () => {
   for (const text of ["x", "[sad] k", "«»", "k\nhello there, a longer second line"]) { // first line only: the second is never read
     const c = setup({ critic: () => ({ ok: true, text }) });
@@ -761,7 +761,7 @@ test("critic rewrite: a replacement under two characters once parsed says nothin
   }
 });
 
-// @spec CTX-CRITIC-002
+// @spec CTX-CHECK-CRITIC-002
 test("critic veto: the note is logged, nothing is said and the think ends without a line", async () => {
   const c = setup({ critic: () => ({ ok: false, note: "off-brand" }) });
   await c.cortex.think(mention());
@@ -770,7 +770,7 @@ test("critic veto: the note is logged, nothing is said and the think ends withou
   assert.ok(c.rec.msgs("info").some((m) => m === "critic vetoed"));
 });
 
-// @spec CTX-PROMPT-006, CTX-PROMPT-015
+// @spec CTX-CTXT-PROMPT-006, CTX-CTXT-PROMPT-015
 test("a reply that is under two characters once « and » are stripped says nothing", async () => {
   const c = setup();
   c.llm.reply = () => "[happy] «k»";
@@ -779,7 +779,7 @@ test("a reply that is under two characters once « and » are stripped says noth
   assert.deepEqual(c.statuses(), ["thinking", "idle"]);
 });
 
-// @spec CTX-PROMPT-009, CTX-PROMPT-012
+// @spec CTX-CTXT-PROMPT-009, CTX-CTXT-PROMPT-012
 test("think: the prompt sent to the model carries the notice and a quoted, bounded recalled chat memory", async () => {
   const c = setup({ cfg: { brain: { memory: { recall_k: 4 }, cortex: { recall_timeout_ms: 2000 } } } });
   const t = c.cortex.think(mention());
@@ -791,7 +791,7 @@ test("think: the prompt sent to the model carries the notice and a quoted, bound
   assert.match(c.llm.system, /Text between « and » is what a viewer wrote in chat, or what is remembered about a viewer\.[^\n]*\n## Output/);
 });
 
-// @spec CTX-REPEAT-012, CTX-REPEAT-014
+// @spec CTX-CHECK-REPEAT-012, CTX-CHECK-REPEAT-014
 test("repeat: the first reply is said (no self line, no hit); an identical second reply is withheld with no further LLM request", async () => {
   const c = setup();
   c.llm.reply = () => `[happy] ${SAME}`;
@@ -804,7 +804,7 @@ test("repeat: the first reply is said (no self line, no hit); an identical secon
   assert.deepEqual(c.statuses(), ["thinking", "speaking", "idle", "thinking", "idle"]);
 });
 
-// @spec CTX-REPEAT-008, CTX-REPEAT-012
+// @spec CTX-CHECK-REPEAT-008, CTX-CHECK-REPEAT-012
 test("repeat: a near-identical reply at or above brain.cortex.repeat_similarity is withheld; a different one is said", async () => {
   const c = setup({ cfg: { brain: { memory: { recall_k: 0 }, cortex: { repeat_similarity: 0.6 } } } });
   c.llm.reply = () => "[happy] see you all tomorrow night friends";
@@ -819,7 +819,7 @@ test("repeat: a near-identical reply at or above brain.cortex.repeat_similarity 
   assert.equal(c.bus.of("brain.say")[1]!.text, "totally unrelated thought about cheese");
 });
 
-// @spec CTX-REPEAT-009
+// @spec CTX-CHECK-REPEAT-009
 test("repeat: brain.cortex.repeat_similarity 0 turns the check off", async () => {
   const c = setup({ cfg: { brain: { memory: { recall_k: 0 }, cortex: { repeat_similarity: 0 } } } });
   c.llm.reply = () => `[happy] ${SAME}`;
@@ -845,7 +845,7 @@ test("repeat: a reflex line and an operator line are in the comparison set a lat
   assert.equal(op.bus.of("brain.say").length, 1, "repeats the operator line");
 });
 
-// @spec CTX-REPEAT-013
+// @spec CTX-CHECK-REPEAT-013
 test("repeat: an operator say that repeats a recent line is still spoken", async () => {
   const c = setup();
   await c.cortex.onEvent(event("control", { cmd: "say", text: SAME }));
@@ -855,7 +855,7 @@ test("repeat: an operator say that repeats a recent line is still spoken", async
   assert.equal(c.bus.of("brain.say")[1]!.reason, "operator");
 });
 
-// @spec CTX-REPEAT-013
+// @spec CTX-CHECK-REPEAT-013
 test("repeat: the check makes no call on a line that did not come from a think (a reflex brain.say changes nothing, no LLM call)", async () => {
   const c = setup();
   await c.cortex.onEvent(event("brain.say", { id: "r1", text: SAME, emotion: "surprised", reason: "reflex: died" }, "salience"));
@@ -864,7 +864,7 @@ test("repeat: the check makes no call on a line that did not come from a think (
   assert.equal(selfLines(c).length, 2, "both reflex lines are recorded, none withheld");
 });
 
-// @spec CTX-REPEAT-012
+// @spec CTX-CHECK-REPEAT-012
 test("repeat: a critic rewrite is checked too, so a rewrite into a repeat is withheld", async () => {
   const c = setup({ critic: (i) => (i.text === "hello" ? { ok: true, text: SAME } : { ok: true }) });
   c.llm.reply = () => `[happy] ${SAME}`;
@@ -875,7 +875,7 @@ test("repeat: a critic rewrite is checked too, so a rewrite into a repeat is wit
   assert.equal(c.bus.of("brain.say").length, 1);
 });
 
-// @spec CTX-REPEAT-003, CTX-REPEAT-004
+// @spec CTX-CHECK-REPEAT-003, CTX-CHECK-REPEAT-004
 test("repeat: a recent line counts as what was heard, else its fallback, else as meant; an empty heard text is skipped", async () => {
   const meant = "completely different words about something else entirely";
   const heardText = "ok see you at nine tonight folks";
@@ -907,7 +907,7 @@ test("repeat: a recent line counts as what was heard, else its fallback, else as
   assert.equal(c.bus.of("brain.say").length, 1);
 });
 
-// @spec CTX-EVT-011
+// @spec CTX-THINK-EVT-011
 test("an interrupted voice.done with spokenText records it as the heard text of a pending line, and frees it as before", async () => {
   const c = setup();
   await c.cortex.onEvent(event("brain.say", { id: "r1", text: "a long line she meant to say", emotion: "happy", reason: "reflex" }, "salience"));
@@ -917,7 +917,7 @@ test("an interrupted voice.done with spokenText records it as the heard text of 
   assert.deepEqual(c.statuses(), ["idle"]);
 });
 
-// @spec CTX-EVT-011
+// @spec CTX-THINK-EVT-011
 test("an interrupted voice.done with spokenText records it for a line that is not pending (the cortex's own, or already released)", async () => {
   const c = setup();
   await c.cortex.onEvent(event("brain.say", { id: "mine", text: "my own earlier line", emotion: "happy" }, "cortex"));
@@ -926,7 +926,7 @@ test("an interrupted voice.done with spokenText records it for a line that is no
   assert.equal(line.kind === "self" && line.heard, "my own");
 });
 
-// @spec CTX-EVT-011
+// @spec CTX-THINK-EVT-011
 test("a voice.done that is not interrupted, or carries no spokenText, records no heard text", async () => {
   const c = setup();
   await c.cortex.onEvent(event("brain.say", { id: "a", text: "line a here", emotion: "happy" }, "cortex"));
@@ -936,7 +936,7 @@ test("a voice.done that is not interrupted, or carries no spokenText, records no
   for (const l of selfLines(c)) assert.equal(l.kind === "self" && l.heard, undefined);
 });
 
-// @spec CTX-GATE-011, CTX-EVT-011
+// @spec CTX-THINK-GATE-011, CTX-THINK-EVT-011
 test("an interrupted voice.done for a line a voice.stop already ended records spokenText and changes nothing else", async () => {
   const c = setup();
   await c.cortex.onEvent(event("brain.say", { id: "r1", text: "a long line she meant to say", emotion: "happy", reason: "reflex" }, "salience"));
@@ -950,14 +950,14 @@ test("an interrupted voice.done for a line a voice.stop already ended records sp
   assert.equal(c.bus.published.length, published, "nothing published");
 });
 
-// ---- viewers by platform and id, forgetting removed chat (CTX-VIEWER-002/003, CTX-NOTES-001/011, CTX-FORGET-*)
+// ---- viewers by platform and id, forgetting removed chat (CTX-CTXT-VIEWER-002/003, CTX-CTXT-NOTES-001/011, CTX-CTXT-FORGET-*)
 
 const sayAs = (platform: "twitch" | "youtube" | "discord", user: string, userId?: string, text = "hi", messageId?: string) =>
   event("chat.message", { platform, user, userId, messageId, text, isMod: false, isSub: false, mentionsCohost: false });
 const focusOf = (who: string, platform?: "twitch" | "youtube" | "discord", userId?: string) =>
   ({ reason: "mentioned", score: 1, focus: { kind: "chat" as const, who, platform, userId, text: "hey Coco", mention: true } });
 
-// @spec CTX-VIEWER-002
+// @spec CTX-CTXT-VIEWER-002
 test("a memory.viewer that carries no platform makes no note", async () => {
   const { cortex, llm } = setup();
   await cortex.onEvent(event("memory.viewer", { user: "bob", isNew: true, msgCount: 1, regular: false }));
@@ -965,7 +965,7 @@ test("a memory.viewer that carries no platform makes no note", async () => {
   assert.doesNotMatch(llm.system, /bob is new/);
 });
 
-// @spec CTX-VIEWER-003
+// @spec CTX-CTXT-VIEWER-003
 test("two viewers with one name on two platforms never get each other's familiarity note", async () => {
   const { cortex, llm, bus } = setup();
   await cortex.onEvent(event("memory.viewer", { platform: "twitch", userId: "t1", user: "sam", isNew: true, msgCount: 1, regular: false }));
@@ -981,7 +981,7 @@ test("two viewers with one name on two platforms never get each other's familiar
   assert.match(llm.system, /sam is new here/);
 });
 
-// @spec CTX-VIEWER-003
+// @spec CTX-CTXT-VIEWER-003
 test("a focus with no platform matches no familiarity note", async () => {
   const { cortex, llm } = setup();
   await cortex.onEvent(event("memory.viewer", { platform: "twitch", user: "bob", isNew: true, msgCount: 1, regular: false }));
@@ -989,7 +989,7 @@ test("a focus with no platform matches no familiarity note", async () => {
   assert.doesNotMatch(llm.system, /bob is new/);
 });
 
-// @spec CTX-NOTES-001
+// @spec CTX-CTXT-NOTES-001
 test("notes request: the focus first, then window viewers newest first, one per viewerKey, each with platform and userId", async () => {
   const { cortex, bus } = setup();
   await cortex.onEvent(sayAs("twitch", "sam", "t1"));
@@ -1005,7 +1005,7 @@ test("notes request: the focus first, then window viewers newest first, one per 
   ]);
 });
 
-// @spec CTX-NOTES-011
+// @spec CTX-CTXT-NOTES-011
 test("reply entries are matched to requested viewers by platform and userId before name", async () => {
   const { cortex, llm } = setup({
     notes: () => [
@@ -1021,7 +1021,7 @@ test("reply entries are matched to requested viewers by platform and userId befo
   assert.equal(people.match(/- sam:/g)!.length, 2, "each requested viewer is rendered once, with its own notes");
 });
 
-// @spec CTX-NOTES-011
+// @spec CTX-CTXT-NOTES-011
 test("a reply entry that carries neither platform nor userId is matched by name", async () => {
   const { cortex, llm } = setup({ notes: () => [{ user: "amy", regular: false, msgCount: 2, notes: [general("speedruns Celeste")] }] });
   await cortex.onEvent(sayAs("twitch", "amy", "a1"));
@@ -1029,7 +1029,7 @@ test("a reply entry that carries neither platform nor userId is matched by name"
   assert.match(llm.system, /- amy: «speedruns Celeste»/);
 });
 
-// @spec CTX-FORGET-001
+// @spec CTX-CTXT-FORGET-001
 test("chat.removed forgets the matching lines from the cortex window", async () => {
   const { cortex } = setup();
   await cortex.onEvent(sayAs("twitch", "amy", "a1", "keep", "m1"));
@@ -1038,7 +1038,7 @@ test("chat.removed forgets the matching lines from the cortex window", async () 
   assert.deepEqual(cortex.ctx.all().map((e) => (e as { text: string }).text), ["keep"]);
 });
 
-// @spec CTX-FORGET-001
+// @spec CTX-CTXT-FORGET-001
 test("chat.removed of scope user removes that viewer's lines on that platform only", async () => {
   const { cortex, bus, llm } = setup();
   await cortex.onEvent(sayAs("twitch", "sam", "s1", "from twitch"));
@@ -1050,7 +1050,7 @@ test("chat.removed of scope user removes that viewer's lines on that platform on
   assert.deepEqual(bus.of("memory.notes.request")[0]!.viewers, [{ user: "sam", platform: "youtube", userId: "s1" }]);
 });
 
-// @spec CTX-FORGET-002
+// @spec CTX-CTXT-FORGET-002
 test("chat.removed of scope user deletes that viewer's familiarity note, and no one else's", async () => {
   const { cortex, llm, bus } = setup();
   await cortex.onEvent(event("memory.viewer", { platform: "twitch", userId: "t1", user: "sam", isNew: true, msgCount: 1, regular: false }));
@@ -1063,7 +1063,7 @@ test("chat.removed of scope user deletes that viewer's familiarity note, and no 
   assert.match(llm.system, /sam is new here/);
 });
 
-// @spec CTX-FORGET-002
+// @spec CTX-CTXT-FORGET-002
 test("chat.removed of scope message keeps the viewer's familiarity note", async () => {
   const { cortex, llm } = setup();
   await cortex.onEvent(event("memory.viewer", { platform: "twitch", userId: "t1", user: "sam", isNew: true, msgCount: 1, regular: false }));
@@ -1072,7 +1072,7 @@ test("chat.removed of scope message keeps the viewer's familiarity note", async 
   assert.match(llm.system, /sam is new here/);
 });
 
-// @spec CTX-FORGET-003
+// @spec CTX-CTXT-FORGET-003
 test("a removal during a think does not change that think's prompt", async () => {
   const { cortex, llm } = setup();
   await cortex.onEvent(event("memory.viewer", { platform: "twitch", userId: "t1", user: "sam", isNew: true, msgCount: 1, regular: false }));
@@ -1088,7 +1088,7 @@ test("a removal during a think does not change that think's prompt", async () =>
   assert.match(llm.system, /sam is new here/);
 });
 
-// @spec CTX-NOTES-011
+// @spec CTX-CTXT-NOTES-011
 test("two id-less viewers on one platform: each reply entry lands on its own name, never the other's", async () => {
   const { cortex, llm } = setup({
     notes: () => [
@@ -1102,7 +1102,7 @@ test("two id-less viewers on one platform: each reply entry lands on its own nam
   assert.match(llm.system, /## People here\n- bob: «plays cello»\n- amy: «fixes bikes»\n/);
 });
 
-// @spec CTX-NOTES-011
+// @spec CTX-CTXT-NOTES-011
 test("a reply entry naming a viewer nobody requested is dropped, and so is one with a user id but no platform", async () => {
   const { cortex, llm } = setup({
     notes: () => [
@@ -1117,7 +1117,7 @@ test("a reply entry naming a viewer nobody requested is dropped, and so is one w
   assert.doesNotMatch(llm.system, /mallory|WRONG/);
 });
 
-// @spec CTX-NOTES-011
+// @spec CTX-CTXT-NOTES-011
 test("a name-only reply entry whose name two requested viewers share is dropped", async () => {
   const { cortex, llm } = setup({
     notes: () => [{ user: "sam", regular: false, msgCount: 2, notes: [general("plays cello")] }],
@@ -1128,7 +1128,7 @@ test("a name-only reply entry whose name two requested viewers share is dropped"
   assert.doesNotMatch(llm.system, /plays cello/);
 });
 
-// @spec CTX-FORGET-003
+// @spec CTX-CTXT-FORGET-003
 test("a removal during the recall wait does not abort the think; its prompt is built from the window and notes as they stand then", async () => {
   const { cortex, bus, llm } = setup({ cfg: { brain: { memory: { recall_k: 4 }, cortex: { recall_timeout_ms: 5000 } } } });
   await cortex.onEvent(event("memory.viewer", { platform: "twitch", userId: "t1", user: "sam", isNew: true, msgCount: 1, regular: false }));
@@ -1143,7 +1143,7 @@ test("a removal during the recall wait does not abort the think; its prompt is b
   assert.doesNotMatch(llm.system, /sam is new/);
 });
 
-// @spec CTX-NOTES-012
+// @spec CTX-CTXT-NOTES-012
 test("notes request: a speech focus with a speakerId is asked as {user, speakerId}; its reply entry matches by that id", async () => {
   const { cortex, bus, llm } = setup({
     notes: (req) => [{ user: "Gus", speakerId: (req.viewers[0] as { speakerId?: string }).speakerId!, regular: true, msgCount: 9, notes: [general("plays banjo")] }] as unknown as NotesViewers,
@@ -1158,7 +1158,7 @@ test("notes request: a speech focus with a speakerId is asked as {user, speakerI
   assert.deepEqual(none.bus.of("memory.notes.request")[0]!.viewers, [{ user: "Chris" }], "no speakerId: asked by name alone");
 });
 
-// @spec CTX-NOTES-012
+// @spec CTX-CTXT-NOTES-012
 test("notes reply: an entry with a speakerId matches no other requested viewer, by name or by id", async () => {
   const { cortex, llm } = setup({
     notes: () => [

@@ -64,7 +64,7 @@ arrows:
     sampled: 2026-11-11
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: [chat, eyes, ears, mouth, salience, affect, memory, cortex, voice, avatar, dashboard/server, module-contract, connections]
+    blocks: [chat, eyes, ears, mouth, salience, affect, memory, cortex/think, cortex/context, voice, avatar, dashboard/server, module-contract, connections]
     blockedBy: [config, event-bus]
     detail: shared-runtime.md
     next: "114 specs: 114 [x], 0 [ ], 0 [D]. #384: a program that is no unit (the example service) reads no projection and gets a configuration with no section (SHARED-BOOT-012). #393 built: the heartbeat interval is a fixed 5000 ms that no environment variable sets (SHARED-LIFE-007; `runService` takes a test-only `heartbeatIntervalMs`). #372: runService waits for a unit's credentials message before loading its projection (SHARED-BOOT-009 to -011); a caller that supplies its own loader (the tests, the dashboard) waits for none, and no unit's entry passes one (a test fails otherwise)."
@@ -89,7 +89,7 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: [event-bus, model-backends, region-hooks, working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory, cortex, voice, avatar, dashboard/server, dashboard/host, dashboard/settings, dashboard/avatar]
+    blocks: [event-bus, model-backends, region-hooks, working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, cortex/checks, voice, avatar, dashboard/server, dashboard/host, dashboard/settings, dashboard/avatar]
     blockedBy: []
     detail: config.md
     next: "274 specs: 272 [x], 2 [ ], 0 [D]. #393 step 1 built: the fixed data directory with a test-only override (CFG-DIR-006/007), no dotenv loading (CFG-ENV-004 to -007, -010, CFG-ISO-008, CFG-LOG-002), the `stack` section (CFG-SCH-115 to -117, CFG-PRES-007, -022, CFG-USR-023). #393 step 3 built: no cohost source reads CONTROL_ADVANCED, DASHBOARD_HOST or COHOST_DOCKER_BIN, and the CFG-ENV-012 test tolerates no pending read (CFG-ENV-008, -009, -012). #393 step 4 built: the internal wiring is presented as no setting in the examples, tasks and owner pages (CFG-ENV-013), and no `.env.example` ships (CFG-USR-012 retired). #372 built: the projection loader with delivered credentials (CFG-LOAD, CFG-SEC), the placeholder refusal of every store write (CFG-ENV-011), the settings editor over the stored tree; the YAML and secrets-file readers are gone and their lines retired. Open: CFG-SCH-054 and CFG-RCV-001's store-write clause."
@@ -101,7 +101,7 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: [working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory, cortex, voice, avatar, dashboard/server, dashboard/viewers, dashboard/body, dashboard/say, dashboard/avatar, shared-runtime, connections, module-contract]
+    blocks: [working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, voice, avatar, dashboard/server, dashboard/viewers, dashboard/body, dashboard/say, dashboard/avatar, shared-runtime, connections, module-contract]
     blockedBy: [config]
     detail: event-bus.md
     next: "218 specs: 213 [x], 0 [ ], 5 [D]. #392: tests take the ports they hand code under test from reservePort (BUS-TEST-013 to -015). BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 build through the mise tasks (#344). (The early-reply events BUS-EVT-052 to 060, the 37-payload catalogue and the timing stamps of BUS-EVT-024 are built, #221)."
@@ -113,7 +113,7 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: [region-hooks, memory, cortex]
+    blocks: [region-hooks, memory, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/checks]
     blockedBy: [config]
     detail: model-backends.md
     next: "227 specs: 227 [x], 0 [ ]. Built: mock complete() and stream() with the tool and failure markers (LLM-MOCK-006..021, VIS-006); complete() and stream() on Ollama and OpenAI-compatible (text events, both clocks, single-JSON fallback, backend error field); complete() and stream() on the Claude API and Bedrock for text (one request builder, SDK streaming under the shared clocks, refusal, fallbacks on complete() only, http/connect/stream/not_configured errors; #161); tool calls on Ollama and OpenAI-compatible (definitions, calls with ids, results, argument rules, finish mapping, streamed calls after the text and before done); tool calls on the Claude API and Bedrock (tool definitions, tool_use calls, tool_result turns, thinking continuation named by provider, cut-off calls dropped, streamed input_json_delta assembly; #163); ChatError kinds http, connect, stream, not_configured; image input on all three calls for OpenAI-compatible, Claude, Bedrock and Ollama (LLM-VIS-001..013; #164)."
@@ -125,7 +125,7 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: [salience, affect, cortex, memory]
+    blocks: [salience, affect, cortex/think, cortex/checks, memory]
     blockedBy: [config, model-backends]
     detail: region-hooks.md
     next: "60 specs: 60 [x] (HOOK-SCHEMA-003 and HOOK-EX-013 follow the mise tasks of deployment #344); HOOK-EX-011..019 (the TypeScript and Rust reference servers, `try.sh`, the example hook) are new since the last audit."
@@ -137,7 +137,7 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: [salience, cortex]
+    blocks: [salience, cortex/think, cortex/context, cortex/line, cortex/early-reply, cortex/checks]
     blockedBy: [config, event-bus]
     detail: working-memory.md
     next: "74 specs: 73 [x], 0 [ ], 1 [D] (WM-STACK-001 deferred)."
@@ -230,13 +230,86 @@ arrows:
   cortex:
     status: PARTIAL
     parent: null
+    children: [cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, cortex/checks]
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
     blocks: []
-    blockedBy: [config, event-bus, model-backends, region-hooks, working-memory, tools]
-    detail: cortex.md
-    next: "286 specs: 285 [x], 0 [ ], 1 [D]. The tool loop (#210) and the early reply (#225: CTX-PROV, CTX-INTJ, CTX-EVT-001, 009, CTX-GATE-001, CTX-SAY-006, CTX-START-002) are built."
+    blockedBy: []
+    detail: ../intent/cortex/cortex-design.md
+    next: "Sub-HLD over six leaves; owns no specs. The leaves hold 286 specs: 285 [x], 0 [ ], 1 [D]; each leaf's entry names what is open."
+    drift: null
+
+  cortex/think:
+    status: PARTIAL
+    parent: cortex
+    sampled: 2026-10-31
+    audited: 2026-11-14
+    audited_sha: cb06bf3
+    blocks: []
+    blockedBy: [config, event-bus, model-backends, region-hooks, working-memory]
+    detail: cortex/think.md
+    next: "57 specs: 56 [x], 0 [ ], 1 [D]. Open: CTX-THINK-REPLAN-001, dynamic speech, deferred until a playback position, the interrupted-thought stack and live vision exist. #225 built the early reply's event and gate changes (CTX-THINK-EVT-001, 009, CTX-THINK-GATE-001, CTX-THINK-SAY-006, CTX-THINK-START-002)."
+    drift: null
+
+  cortex/context:
+    status: MAPPED
+    parent: cortex
+    sampled: 2026-10-31
+    audited: 2026-11-14
+    audited_sha: cb06bf3
+    blocks: []
+    blockedBy: [config, event-bus, model-backends, working-memory]
+    detail: cortex/context.md
+    next: "52 specs: 52 [x], 0 [ ], 0 [D]. Open: none."
+    drift: null
+
+  cortex/line:
+    status: MAPPED
+    parent: cortex
+    sampled: 2026-10-31
+    audited: 2026-11-14
+    audited_sha: cb06bf3
+    blocks: []
+    blockedBy: [config, event-bus, model-backends, working-memory]
+    detail: cortex/line.md
+    next: "62 specs: 62 [x], 0 [ ], 0 [D]. Open: the LLD's question on a stop while a think is in flight."
+    drift: null
+
+  cortex/tools:
+    status: MAPPED
+    parent: cortex
+    sampled: 2026-10-31
+    audited: null
+    audited_sha: null
+    blocks: []
+    blockedBy: [config, event-bus, model-backends, tools]
+    detail: cortex/tools.md
+    next: "43 specs: 43 [x], 0 [ ], 0 [D]. The tool loop (#210) is built and tested with fakes; no audit pass has run on it yet."
+    drift: null
+
+  cortex/early-reply:
+    status: MAPPED
+    parent: cortex
+    sampled: 2026-10-31
+    audited: null
+    audited_sha: null
+    blocks: []
+    blockedBy: [config, event-bus, working-memory]
+    detail: cortex/early-reply.md
+    next: "44 specs: 44 [x], 0 [ ], 0 [D]. The early reply (#225) is built; no audit pass has run on it yet."
+    drift: null
+
+  cortex/checks:
+    status: MAPPED
+    parent: cortex
+    sampled: 2026-10-31
+    audited: 2026-11-14
+    audited_sha: cb06bf3
+    blocks: []
+    blockedBy: [config, model-backends, region-hooks, working-memory]
+    detail: cortex/checks.md
+    next: "28 specs: 28 [x], 0 [ ], 0 [D]. Open: the LLD's question on a reply a repetition hit leaves unspoken."
     drift: null
 
   tools:
@@ -245,7 +318,7 @@ arrows:
     sampled: 2026-11-23
     audited: null
     audited_sha: null
-    blocks: [cortex, dashboard/settings]
+    blocks: [cortex/tools, dashboard/settings]
     blockedBy: [config, event-bus, shared-runtime, memory, control-plane]
     detail: tools.md
     next: "141 specs: 141 [x], 0 [ ], 0 [D]. TOOL-SVC-012 (tools logs with no file, #349) is built. TOOL-SVC-010 (secrets list, #318) and TOOL-SVC-011 (an unreachable server is down, #319) are built. The MCP client (TOOL-MCP-001..028) is done under #206 but unverified against a real server. The built-in tools (TOOL-CLOCK, TOOL-STRM, TOOL-MEM, TOOL-TIMER; #207) are built and tested with fakes; no live Twitch, YouTube or memory run yet."

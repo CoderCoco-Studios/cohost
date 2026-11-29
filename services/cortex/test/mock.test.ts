@@ -19,7 +19,7 @@ function setup(cfgOver: Record<string, unknown> = {}) {
   return { bus, cortex };
 }
 
-// @spec CTX-START-002
+// @spec CTX-THINK-START-002
 test("mock provider: attention.focus produces a brain.say with text and a valid emotion", async () => {
   const { bus, cortex } = setup({ brain: { memory: { recall_k: 0 } } });
   await cortex.think(focus);
@@ -28,7 +28,7 @@ test("mock provider: attention.focus produces a brain.say with text and a valid 
   assert.ok((EMOTIONS as readonly string[]).includes(say!.emotion));
 });
 
-// @spec CTX-START-002, CTX-PROV-019
+// @spec CTX-THINK-START-002, CTX-PROV-019
 test("mock provider: a provisional focus is answered on its confirm, not before", async () => {
   // Nothing answers the viewer-notes request here, so the think's wait for it is cut short to keep the test quick.
   const { bus, cortex } = setup({ brain: { memory: { recall_k: 0 }, cortex: { recall_timeout_ms: 50 } } });
@@ -43,7 +43,7 @@ test("mock provider: a provisional focus is answered on its confirm, not before"
   assert.ok((EMOTIONS as readonly string[]).includes(say!.emotion));
 });
 
-// @spec CTX-RECALL-003
+// @spec CTX-CTXT-RECALL-003
 test("no memory region: recall times out after recall_timeout_ms and the cortex still speaks", async () => {
   const { bus, cortex } = setup({ brain: { memory: { recall_k: 3 }, cortex: { recall_timeout_ms: 50 } } });
   await cortex.think(focus);
@@ -51,7 +51,7 @@ test("no memory region: recall times out after recall_timeout_ms and the cortex 
   assert.equal(bus.of("brain.say").length, 1);
 });
 
-// @spec CTX-START-001, CTX-HEALTH-002
+// @spec CTX-THINK-START-001, CTX-THINK-HEALTH-002
 test("waitForLlm: mock answers at once; a dead backend is logged and reported degraded until it recovers", async () => {
   let downs: string[] = [];
   await waitForLlm(new MockProvider({ model: "m" }), { log: silentLog, onDown: (d) => downs.push(d) });

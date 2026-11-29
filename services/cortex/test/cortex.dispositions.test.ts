@@ -34,7 +34,7 @@ const operatorSay = (text: string) => event("control", { cmd: "say", text });
 
 // ---- D1: an operator say over a pending line
 
-test("an operator say over a pending line keeps that line pending: its voice.done is reconciled, idle only after both end", async () => { // @spec CTX-SAY-005, CTX-EVT-005, CTX-CTRL-006
+test("an operator say over a pending line keeps that line pending: its voice.done is reconciled, idle only after both end", async () => { // @spec CTX-THINK-SAY-005, CTX-THINK-EVT-005, CTX-THINK-CTRL-006
   const { cortex, bus, llm, statuses } = setup();
   await cortex.onEvent(event("brain.say", { id: "reflex-1", text: "Oof.", emotion: "surprised" }, "salience"));
   await cortex.onEvent(operatorSay("Welcome everyone"));
@@ -54,7 +54,7 @@ test("an operator say over a pending line keeps that line pending: its voice.don
   assert.equal(llm.calls.length, 1);
 });
 
-test("the operator's line ending first does not free the cortex while the interrupted line plays", async () => { // @spec CTX-SAY-005, CTX-EVT-005
+test("the operator's line ending first does not free the cortex while the interrupted line plays", async () => { // @spec CTX-THINK-SAY-005, CTX-THINK-EVT-005
   const { cortex, bus, llm, statuses } = setup();
   await cortex.onEvent(event("brain.say", { id: "reflex-1", text: "Oof.", emotion: "surprised" }, "salience"));
   await cortex.onEvent(operatorSay("Quick note"));
@@ -66,7 +66,7 @@ test("the operator's line ending first does not free the cortex while the interr
   assert.equal(statuses().at(-1), "idle");
 });
 
-test("an operator say bypasses mute, pause and a busy voice; without text it does nothing", async () => { // @spec CTX-CTRL-006
+test("an operator say bypasses mute, pause and a busy voice; without text it does nothing", async () => { // @spec CTX-THINK-CTRL-006
   const { cortex, bus } = setup();
   await cortex.onEvent(event("control", { cmd: "mute" }));
   await cortex.onEvent(event("control", { cmd: "pause" }));
@@ -80,7 +80,7 @@ test("an operator say bypasses mute, pause and a busy voice; without text it doe
 
 // ---- D4: the coverage gaps
 
-test("with recall_k 0 no recall request is published, even with a vision line to query by", async () => { // @spec CTX-RECALL-002
+test("with recall_k 0 no recall request is published, even with a vision line to query by", async () => { // @spec CTX-CTXT-RECALL-002
   const { cortex, bus, llm } = setup();
   await cortex.onEvent(event("vision.summary", { text: "a dragon appears", changed: true }));
   await cortex.think({ reason: "engaged", score: 1 });
@@ -88,7 +88,7 @@ test("with recall_k 0 no recall request is published, even with a vision line to
   assert.equal(bus.of("memory.recall.request").length, 0);
 });
 
-test("viewer notes are capped at 50: the oldest note is evicted first", async () => { // @spec CTX-VIEWER-002
+test("viewer notes are capped at 50: the oldest note is evicted first", async () => { // @spec CTX-CTXT-VIEWER-002
   const { cortex, llm, bus } = setup();
   for (let i = 0; i <= 50; i++) await cortex.onEvent(event("memory.viewer", { platform: "twitch", user: `user${i}`, isNew: true, msgCount: 1, regular: false }));
   const done = async () => cortex.onEvent(event("voice.done", { id: bus.of("brain.say").at(-1)!.id, seq: 0, sink: "x" }));
@@ -102,7 +102,7 @@ test("viewer notes are capped at 50: the oldest note is evicted first", async ()
   assert.match(llm.system, /user50 is new here/);
 });
 
-test("a reply that comes back after a pause is dropped and the cortex reports muted", async () => { // @spec CTX-GATE-005
+test("a reply that comes back after a pause is dropped and the cortex reports muted", async () => { // @spec CTX-THINK-GATE-005
   const { cortex, bus, llm, statuses } = setup();
   let release!: () => void;
   llm.reply = () => new Promise((r) => { release = () => r("[happy] too late"); });
@@ -115,7 +115,7 @@ test("a reply that comes back after a pause is dropped and the cortex reports mu
   assert.equal(statuses().at(-1), "muted");
 });
 
-test("pause is reported in the heartbeat detail and cleared by resume", async () => { // @spec CTX-HEALTH-005
+test("pause is reported in the heartbeat detail and cleared by resume", async () => { // @spec CTX-THINK-HEALTH-005
   const { cortex, details } = setup();
   await cortex.onEvent(event("control", { cmd: "pause", target: "salience" }));
   assert.deepEqual(details, []);
@@ -132,7 +132,7 @@ test("the cortex window is sized by brain.working_memory_events", async () => { 
   assert.deepEqual(cortex.ctx.all().map((e) => (e as { text: string }).text), ["c", "d", "e"]);
 });
 
-test("an operator say carries its route onto the brain.say unchanged; without one the brain.say has none", async () => { // @spec CTX-CTRL-007
+test("an operator say carries its route onto the brain.say unchanged; without one the brain.say has none", async () => { // @spec CTX-THINK-CTRL-007
   const { cortex, bus } = setup();
   await cortex.onEvent(event("control", { cmd: "say", text: "archive only", route: ["file"] }));
   await cortex.onEvent(operatorSay("everywhere"));
@@ -141,7 +141,7 @@ test("an operator say carries its route onto the brain.say unchanged; without on
   assert.equal("route" in plain!, false);
 });
 
-// @spec CTX-VIEWER-002
+// @spec CTX-CTXT-VIEWER-002
 test("viewer notes keyed by platform and userId: the 50-note cap evicts the oldest across platforms", async () => {
   const { cortex, llm, bus } = setup();
   const focus = (n: number) => ({ reason: "mentioned", score: 1, focus: { kind: "chat" as const, who: "sam", platform: "youtube" as const, userId: `u${n}`, text: "hey Coco", mention: true } });

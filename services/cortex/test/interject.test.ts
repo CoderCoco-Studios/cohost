@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { waitFor } from "@cohost/testing";
 import { EARLY, call, confirm, gate, opened, ordinary, other, provisional, setup, sleep, streamed, type S } from "./provisional.fixture.js";
 
-// An interjected confirm (cortex-design.md, Provisional think, An interjected confirm; CTX-INTJ-001 to 006): salience asks the cortex
+// An interjected confirm (early-reply-design.md, Provisional think, An interjected confirm; CTX-PROV-INTJ-001 to 006): salience asks the cortex
 // to speak while the person is still talking. The held think is released only if it is ready at that moment.
 
 const MULTI = "[happy] First clause is here, second clause follows, and a third to end.";
@@ -17,7 +17,7 @@ function watchWindow(s: S): { atSay: string[][] } {
   return seen;
 }
 
-// @spec CTX-INTJ-001, CTX-INTJ-002, CTX-INTJ-004, CTX-INTJ-005, CTX-PROV-035, CTX-PROV-030
+// @spec CTX-PROV-INTJ-001, CTX-PROV-INTJ-002, CTX-PROV-INTJ-004, CTX-PROV-INTJ-005, CTX-PROV-035, CTX-PROV-030
 test("an interjected confirm releases a ready think: the unfinished line first, then a brain.say with interjected, no confirmedAt, all clauses", async () => {
   const s = setup({ cortex: { hold_limit_ms: 5000 } });
   const seen = watchWindow(s);
@@ -39,7 +39,7 @@ test("an interjected confirm releases a ready think: the unfinished line first, 
   assert.equal(s.llm.calls.length, 1);
 });
 
-// @spec CTX-INTJ-001, CTX-INTJ-004
+// @spec CTX-PROV-INTJ-001, CTX-PROV-INTJ-004
 test("an interjected confirm releases a think that has its first clause held while the stream is still open", async () => {
   const s = setup();
   const g = gate();
@@ -55,7 +55,7 @@ test("an interjected confirm releases a think that has its first clause held whi
   await waitFor(() => s.clauses().some((c) => c.last), "closing clause");
 });
 
-/** Asserts nothing was spoken, the think is gone and the status is not thinking after the interjected resolve (CTX-INTJ-003, CTX-INTJ-006). */
+/** Asserts nothing was spoken, the think is gone and the status is not thinking after the interjected resolve (CTX-PROV-INTJ-003, CTX-PROV-INTJ-006). */
 async function assertNotReleased(s: S, thinkingBefore: number): Promise<void> {
   await sleep(40);
   assert.equal(s.says().length + s.clauses().length, 0, "nothing spoken");
@@ -64,7 +64,7 @@ async function assertNotReleased(s: S, thinkingBefore: number): Promise<void> {
   assert.equal(s.llm.calls.length, 1, "never taken as an ordinary focus");
 }
 
-// @spec CTX-INTJ-003, CTX-INTJ-006, CTX-PROV-016
+// @spec CTX-PROV-INTJ-003, CTX-PROV-INTJ-006, CTX-PROV-016
 test("an interjected confirm for a think that is not ready ends it: stream aborted, nothing spoken, a non-thinking status", async () => {
   const s = setup();
   const g = gate();
@@ -80,7 +80,7 @@ test("an interjected confirm for a think that is not ready ends it: stream abort
   assert.deepEqual(s.cortex.ctx.all(), [], "no unfinished line was pushed");
 });
 
-// @spec CTX-INTJ-001, CTX-INTJ-003
+// @spec CTX-PROV-INTJ-001, CTX-PROV-INTJ-003
 test("an interjected confirm with an llm critic still collecting the whole reply is not ready", async () => {
   const s = setup({ kind: "llm" });
   const g = gate();
@@ -94,7 +94,7 @@ test("an interjected confirm with an llm critic still collecting the whole reply
   assert.equal(s.criticCalls.length, 0);
 });
 
-// @spec CTX-INTJ-003, CTX-INTJ-006
+// @spec CTX-PROV-INTJ-003, CTX-PROV-INTJ-006
 test("an interjected confirm for a think parked at a tool call ends it: no tool.request, nothing spoken", async () => {
   const s = setup({ withTool: true });
   s.llm.rounds.push({ text: "[happy] Let me check the clock.", calls: [call("c1")] });
@@ -106,7 +106,7 @@ test("an interjected confirm for a think parked at a tool call ends it: no tool.
   assert.equal(s.bus.requests.length, 0);
 });
 
-// @spec CTX-INTJ-003, CTX-INTJ-006
+// @spec CTX-PROV-INTJ-003, CTX-PROV-INTJ-006
 test("an interjected confirm for a think that holds no line (a veto) ends it: nothing spoken, a non-thinking status", async () => {
   const s = setup({ critic: () => ({ ok: false, note: "no" }) });
   s.llm.rounds.push({ text: MULTI });
@@ -118,7 +118,7 @@ test("an interjected confirm for a think that holds no line (a veto) ends it: no
   assert.equal(s.statuses().at(-1), "idle");
 });
 
-// @spec CTX-INTJ-003, CTX-INTJ-006
+// @spec CTX-PROV-INTJ-003, CTX-PROV-INTJ-006
 test("an interjected confirm with no think held, or for another utterance or seq, speaks nothing and is never an ordinary focus", async () => {
   const none = setup();
   await none.cortex.onEvent(interjected());
@@ -138,7 +138,7 @@ test("an interjected confirm with no think held, or for another utterance or seq
   assert.notEqual(s.statuses().at(-1), "thinking");
 });
 
-// @spec CTX-INTJ-006, CTX-PROV-033
+// @spec CTX-PROV-INTJ-006, CTX-PROV-033
 test("the status of an unreleased interjected confirm is the no-line status: speaking while a line is pending", async () => {
   const s = setup();
   const g = gate();
@@ -151,7 +151,7 @@ test("the status of an unreleased interjected confirm is the no-line status: spe
   assert.equal(s.says().length, 0);
 });
 
-// @spec CTX-INTJ-001, CTX-INTJ-002, CTX-PROV-036
+// @spec CTX-PROV-INTJ-001, CTX-PROV-INTJ-002, CTX-PROV-036
 test("an interjected confirm that fails the mute and busy re-check drops the reply, but the unfinished line is still pushed", async () => {
   const s = setup();
   const seen = watchWindow(s);
@@ -169,7 +169,7 @@ test("an interjected confirm that fails the mute and busy re-check drops the rep
   assert.deepEqual(unfinished, [["u1", EARLY]], "the unfinished line is in the window");
 });
 
-// @spec CTX-INTJ-006
+// @spec CTX-PROV-INTJ-006
 test("an interjected confirm with no held think while an ordinary think is in flight publishes thinking, the state the cortex is in", async () => {
   const s = setup();
   const g = gate();

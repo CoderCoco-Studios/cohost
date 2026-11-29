@@ -7,7 +7,7 @@ import { FakeBus, event, silentLog, testConfig, waitFor } from "@cohost/testing"
 import { Cortex } from "../src/cortex.js";
 import type { CriticInput, CriticOutput } from "../src/critic.js";
 
-// voice.stop on the cortex (CTX-EVT-010, CTX-GATE-010, CTX-GATE-011): it ends lines and releases the status; it never touches a think.
+// voice.stop on the cortex (CTX-THINK-EVT-010, CTX-THINK-GATE-010, CTX-THINK-GATE-011): it ends lines and releases the status; it never touches a think.
 
 class FakeLlm implements ChatProvider {
   readonly name = "fake";
@@ -34,7 +34,7 @@ const stop = (ids?: string[]) => event("voice.stop" as never, { reason: "barge-i
 const line = (id: string) => event("brain.say", { id, text: "Oof.", emotion: "surprised", reason: "reflex: died" }, "salience");
 const done = (id: string, extra: Record<string, unknown> = {}) => event("voice.done", { id, seq: 0, sink: "discord", ...extra } as never);
 
-// @spec CTX-EVT-010
+// @spec CTX-THINK-EVT-010
 test("a voice.stop without ids ends every pending line and publishes idle once none is pending", async () => {
   const { cortex, statuses } = setup();
   await cortex.onEvent(line("a"));
@@ -45,7 +45,7 @@ test("a voice.stop without ids ends every pending line and publishes idle once n
   assert.equal(statuses().at(-1), "idle");
 });
 
-// @spec CTX-EVT-010
+// @spec CTX-THINK-EVT-010
 test("a voice.stop with ids ends only those lines; idle is published only when the last pending line ends", async () => {
   const { cortex, statuses } = setup();
   await cortex.onEvent(line("a"));
@@ -58,7 +58,7 @@ test("a voice.stop with ids ends only those lines; idle is published only when t
   assert.equal(statuses().length, before + 1);
 });
 
-// @spec CTX-EVT-010
+// @spec CTX-THINK-EVT-010
 test("a voice.stop ends the cortex's own pending line too", async () => {
   const { cortex, bus, statuses } = setup();
   await cortex.think(mention());
@@ -68,7 +68,7 @@ test("a voice.stop ends the cortex's own pending line too", async () => {
   assert.equal(statuses().at(-1), "idle");
 });
 
-// @spec CTX-EVT-010
+// @spec CTX-THINK-EVT-010
 test("with the cortex muted or paused the release is muted, not idle", async () => {
   for (const cmd of ["mute", "pause"] as const) {
     const { cortex, statuses } = setup();
@@ -79,7 +79,7 @@ test("with the cortex muted or paused the release is muted, not idle", async () 
   }
 });
 
-// @spec CTX-EVT-010
+// @spec CTX-THINK-EVT-010
 test("a voice.stop that ends no pending line publishes no brain.status", async () => {
   const { cortex, bus } = setup();
   await cortex.onEvent(stop());
@@ -92,7 +92,7 @@ test("a voice.stop that ends no pending line publishes no brain.status", async (
   assert.equal(bus.of("brain.status").length, before);
 });
 
-// @spec CTX-GATE-010
+// @spec CTX-THINK-GATE-010
 test("a voice.stop neither cancels, restarts nor starts a think: the one in flight completes and its reply is spoken as usual", async () => {
   const { cortex, bus, llm } = setup();
   let release!: () => void;
@@ -107,7 +107,7 @@ test("a voice.stop neither cancels, restarts nor starts a think: the one in flig
   assert.equal(bus.of("brain.say").length, 1, "the reply is published");
 });
 
-// @spec CTX-GATE-010, CTX-GATE-005
+// @spec CTX-THINK-GATE-010, CTX-THINK-GATE-005
 test("a think in flight across a voice.stop still has its reply dropped when the cortex was muted meanwhile", async () => {
   const { cortex, bus, llm, statuses } = setup();
   let release!: () => void;
@@ -122,7 +122,7 @@ test("a think in flight across a voice.stop still has its reply dropped when the
   assert.equal(statuses().at(-1), "muted");
 });
 
-// @spec CTX-GATE-011
+// @spec CTX-THINK-GATE-011
 test("a voice.done flagged interrupted for a line a voice.stop already ended is ignored: no status, no pending change", async () => {
   const { cortex, statuses } = setup();
   await cortex.onEvent(line("a"));

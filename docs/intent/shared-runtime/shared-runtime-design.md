@@ -235,7 +235,7 @@ Every function is total: any string in gives a string (or a boolean) out. `max` 
   - `admit` checks the viewer key first and stops there when it is live, so an expired text key is removed only by a call whose viewer key is not live; an expired key nobody looks up leaves only by capacity eviction.
   - Recording a key moves it to the newest position, so eviction drops the key whose last record is oldest, and the two maps evict independently: a viewer never evicts a text key.
   - Viewer keys are compared exactly; only the text is normalised.
-- **`UNTRUSTED_OPEN` and `UNTRUSTED_CLOSE`** are exported so a reader of model output can strip them ([cortex](../cortex/cortex-design.md) reply parsing).
+- **`UNTRUSTED_OPEN` and `UNTRUSTED_CLOSE`** are exported so a reader of model output can strip them ([cortex](../cortex/context/context-design.md) reply parsing).
 
 ### Where text is bounded
 

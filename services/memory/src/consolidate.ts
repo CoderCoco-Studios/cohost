@@ -12,12 +12,12 @@ import { createMemoryEmbedder, createStore } from "./backend.js";
 import { createConsolidatorHook } from "./consolidator.js";
 import { runConsolidate } from "./consolidate-run.js";
 
-// @spec MEM-START-007
+// @spec MEM-RT-START-007
 const { log, cfg } = await startOneShot("consolidate");
 const store = createStore(cfg, createMemoryEmbedder(cfg), log);
 const hook = createConsolidatorHook(cfg, log);
 
-// @spec MEM-CONSOL-012
+// @spec MEM-NOTES-CONSOL-012
 runConsolidate({ cfg, store, hook, log })
   .then((res) => { if (res) log.info(res, `consolidate ${res.status}`); })
   .catch((err) => { log.error({ err }, "consolidate failed"); process.exitCode = 1; });

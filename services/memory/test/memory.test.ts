@@ -66,7 +66,7 @@ function store(opts: { rows?: (q: Query) => unknown[]; fail?: (q: Query) => bool
   return { s, queries, warnings, embedded, pool };
 }
 
-// @spec MEM-STORE-001
+// @spec MEM-RT-STORE-001
 test("init sizes the vector column from a probe embedding and survives a missing hnsw index", async () => {
   const { s, queries, warnings } = store({ fail: (q) => q.sql.includes("hnsw") });
   await s.init();
@@ -77,7 +77,7 @@ test("init sizes the vector column from a probe embedding and survives a missing
   assert.equal(warnings.length, 1);
 });
 
-// @spec MEM-STORE-001
+// @spec MEM-RT-STORE-001
 test("init creates the notes tables with embeddings and the viewer flag columns in the viewers table itself", async () => {
   const { s, queries } = store();
   await s.init();
@@ -93,7 +93,7 @@ test("init creates the notes tables with embeddings and the viewer flag columns 
     assert.ok(sql[viewersTable]!.includes(col), `the viewers table is created with ${col}`);
   }
   assert.ok(!sql.some((q) => q.startsWith("ALTER TABLE")), "init alters no table");
-  // @spec MEM-VOICE-010
+  // @spec MEM-VWR-VOICE-010
   const links = sql.find((q) => q.includes("CREATE TABLE IF NOT EXISTS viewer_links"))!;
   for (const col of ["discord_id TEXT PRIMARY KEY", "user_key TEXT NOT NULL REFERENCES viewers (user_key) ON UPDATE CASCADE ON DELETE CASCADE", "discord_display TEXT", "created_at TIMESTAMPTZ", "updated_at TIMESTAMPTZ"]) {
     assert.ok(links.includes(col), `viewer_links has ${col}`);
@@ -103,7 +103,7 @@ test("init creates the notes tables with embeddings and the viewer flag columns 
   assert.ok(!sql[viewersTable]!.includes("notes"), "the viewers table has no notes column");
 });
 
-// @spec MEM-WRITE-004
+// @spec MEM-EPI-WRITE-004
 test("remember embeds 'who: text' and stores the vector as a pgvector literal", async () => {
   const { s, queries, embedded } = store();
   await s.remember("chat", "bob", "I love speedruns");
@@ -112,7 +112,7 @@ test("remember embeds 'who: text' and stores the vector as a pgvector literal", 
   assert.deepEqual(queries[0]!.params, ["chat", "bob", "I love speedruns", "[0.5,-1,2]", null, null, null]);
 });
 
-// @spec MEM-WRITE-005
+// @spec MEM-EPI-WRITE-005
 test("remember never throws: a failed embed or insert is a warning", async () => {
   const bad = store({ embed: async () => { throw new Error("ollama down"); } });
   await bad.s.remember("chat", "bob", "x");
@@ -123,7 +123,7 @@ test("remember never throws: a failed embed or insert is a warning", async () =>
   assert.equal(dbDown.warnings.length, 1);
 });
 
-// @spec MEM-RECALL-002, MEM-RECALL-003, MEM-RECALL-004
+// @spec MEM-EPI-RECALL-002, MEM-EPI-RECALL-003, MEM-EPI-RECALL-004
 test("recall: top-k by cosine distance, older than 2 minutes, filtered by min_similarity", async () => {
   const rows = [
     { id: 1, ts: new Date(), kind: "chat", who: "bob", text: "close", similarity: 0.9 },
@@ -140,7 +140,7 @@ test("recall: top-k by cosine distance, older than 2 minutes, filtered by min_si
   assert.equal(queries[1]!.params![1], 7);
 });
 
-// @spec MEM-RECALL-005, MEM-RECALL-006
+// @spec MEM-EPI-RECALL-005, MEM-EPI-RECALL-006
 test("recall: k=0 skips the database, and failures return nothing instead of throwing", async () => {
   const { s, queries } = store();
   assert.deepEqual(await s.recall("x", 0), []);
@@ -150,7 +150,7 @@ test("recall: k=0 skips the database, and failures return nothing instead of thr
   assert.equal(down.warnings.length, 1);
 });
 
-// @spec MEM-VIEWER-001, MEM-VIEWER-003, MEM-REG-001, MEM-REG-005
+// @spec MEM-VWR-VIEWER-001, MEM-VWR-VIEWER-003, MEM-VWR-REG-001, MEM-VWR-REG-005
 test("touchViewer stores the viewerKey as given, never case-folded; flags first-timers, stores isSub and derives regular", async () => {
   let row: Record<string, unknown> = { msg_count: 1, regular_manual: false };
   const { s, queries } = store({ rows: (q) => (q.sql.startsWith("INSERT INTO viewers") ? [row] : []) });
@@ -167,7 +167,7 @@ test("touchViewer stores the viewerKey as given, never case-folded; flags first-
   assert.equal((await s.touchViewer("twitch:id:BoB123", "Bob")).regular, true);
 });
 
-// @spec MEM-REG-004
+// @spec MEM-VWR-REG-004
 test("touchViewer first tries to claim a placeholder with the same display for a key that has no row", async () => {
   const { s, queries } = store({ rows: (q) => (q.sql.startsWith("UPDATE viewers") ? [{ msg_count: 1, regular_manual: true }] : []) });
   assert.deepEqual(await s.touchViewer("twitch:id:Id77", "Pat"), { msgCount: 1, isNew: true, regular: true });
@@ -177,7 +177,7 @@ test("touchViewer first tries to claim a placeholder with the same display for a
   assert.deepEqual(queries[0]!.params, ["twitch:id:Id77", "Pat", false]);
 });
 
-// @spec MEM-STORE-003
+// @spec MEM-RT-STORE-003
 test("meta get/set and recentSince", async () => {
   const meta = new Map<string, string>();
   const { s, queries } = store({
@@ -197,14 +197,14 @@ test("meta get/set and recentSince", async () => {
   assert.match(queries.at(-1)!.sql, /WHERE \(ts, id\) > \(\$1::timestamptz, \$2\) ORDER BY ts, id LIMIT \$3/);
 });
 
-// @spec MEM-VIEWER-001
+// @spec MEM-VWR-VIEWER-001
 test("touchViewer inserts a new viewer row with msg_count 1", async () => {
   const { s, queries } = store({ rows: (q) => (q.sql.startsWith("INSERT INTO viewers") ? [{ msg_count: 1, regular_manual: false }] : []) });
   await s.touchViewer("Bob", "Bob");
   assert.match(queries.at(-1)!.sql, /^INSERT INTO viewers \(user_key, display, msg_count, is_sub\) VALUES \(\$1,\$2,1,\$3\) ON CONFLICT/);
 });
 
-// @spec MEM-STORE-002
+// @spec MEM-RT-STORE-002
 test("init fails with an error naming both dimensions when the existing table has another vector size", async () => {
   const mismatch = store({ rows: (q) => (q.sql.includes("pg_attribute") ? [{ dims: 768 }] : []) });
   await assert.rejects(mismatch.s.init(), (err: unknown) => {
@@ -232,7 +232,7 @@ test("connect checks the tables exist and neither embeds nor creates anything", 
   assert.deepEqual(missing.embedded, []);
 });
 
-// @spec MEM-HEALTH-005
+// @spec MEM-RT-HEALTH-005
 test("deps.postgres follows the outcome of the latest pool query", async () => {
   const h = new MemoryHealth();
   h.setPostgres(true);
@@ -247,7 +247,7 @@ test("deps.postgres follows the outcome of the latest pool query", async () => {
   assert.deepEqual((await deps()).deps, { postgres: "ok", ollama: "down" });
 });
 
-// @spec MEM-CONSOL-010
+// @spec MEM-NOTES-CONSOL-010
 test("the consolidation lock is a session advisory lock: taken, held while fn runs, released after, and a pass without it does not run", async () => {
   const held = store({ rows: (q) => (q.sql.startsWith("SELECT pg_try_advisory_lock") ? [{ locked: true }] : []) });
   const out = await held.s.withConsolidationLock(async () => { held.queries.push({ sql: "FN", params: [] }); return 7; });
@@ -266,7 +266,7 @@ test("the consolidation lock is a session advisory lock: taken, held while fn ru
   assert.ok(boom.queries.some((q) => q.sql.startsWith("SELECT pg_advisory_unlock")), "unlocked after a throw");
 });
 
-// @spec MEM-CONSOL-007, MEM-CONSOL-008, MEM-NOTE-004
+// @spec MEM-NOTES-CONSOL-007, MEM-NOTES-CONSOL-008, MEM-NOTES-NOTE-004
 test("commitViewer runs in one transaction, locks the viewer's notes and writes only notes still at the version it read", async () => {
   const current = [{ id: "1", version: 2, category: "general", hint: null }, { id: "2", version: 1, category: "general", hint: null }, { id: "3", version: 1, category: "general", hint: null }];
   const { s, queries } = store({ rows: (q) => (q.sql.startsWith("SELECT id, version") ? current : []) });
@@ -289,7 +289,7 @@ test("commitViewer runs in one transaction, locks the viewer's notes and writes 
   assert.equal(queries.filter((q) => q.sql.includes("SET dirty = false")).length, 0);
 });
 
-// @spec MEM-CONSOL-007
+// @spec MEM-NOTES-CONSOL-007
 test("commitViewer rolls back when a statement fails, so a viewer is committed whole or not at all", async () => {
   const { s, queries } = store({ rows: (q) => (q.sql.startsWith("SELECT id, version") ? [{ id: "1", version: 1, category: "general", hint: null }] : []), fail: (q) => q.sql.startsWith("UPDATE viewer_notes") });
   await assert.rejects(s.commitViewer("bob", [{ kind: "update", id: 1, version: 1, set: { text: "x" } }]), /db down/);
@@ -297,7 +297,7 @@ test("commitViewer rolls back when a statement fails, so a viewer is committed w
   assert.ok(!queries.some((q) => q.sql === "COMMIT"));
 });
 
-// @spec MEM-NOTE-004, MEM-NOTE-005
+// @spec MEM-NOTES-NOTE-004, MEM-NOTES-NOTE-005
 test("reinforceNote reads the note under a row lock, then writes the reinforced strength, mentions + 1, dirty and version + 1", async () => {
   const note = { id: "5", user_key: "bob", layer: "recent", category: "general", text: "t", hint: null, strength: 0.5, strength_at: new Date(Date.UTC(2026, 0, 1)), mentions: 1, dirty: false, version: 3, created_at: new Date(), last_surfaced_at: null, embedding: "[1,2,3]" };
   const { s, queries } = store({ rows: (q) => (q.sql.includes("FROM viewer_notes WHERE id = $1 FOR UPDATE") || q.sql.startsWith("UPDATE viewer_notes") ? [note] : []) });
@@ -309,7 +309,7 @@ test("reinforceNote reads the note under a row lock, then writes the reinforced 
   assert.deepEqual(queries.map((q) => q.sql).filter((x) => x === "BEGIN" || x === "COMMIT"), ["BEGIN", "COMMIT"]);
 });
 
-// @spec MEM-CONSOL-016
+// @spec MEM-NOTES-CONSOL-016
 test("purging deletes only deletion records without a reason older than the cutoff", async () => {
   const { s, queries } = store({ rows: () => [] });
   const cutoff = new Date("2026-01-01T00:00:00Z");
@@ -318,7 +318,7 @@ test("purging deletes only deletion records without a reason older than the cuto
   assert.deepEqual(queries[0]!.params, [cutoff]);
 });
 
-// @spec MEM-NOTE-001, MEM-NOTE-010
+// @spec MEM-NOTES-NOTE-001, MEM-NOTES-NOTE-010
 test("insertNote embeds the text, defaults a sensitive hint and stores strength clamped to 0..1", async () => {
   const row = { id: "1", user_key: "twitch:id:BOB", layer: "recent", category: "health", text: "t", hint: "h", strength: 1, strength_at: new Date(), mentions: 1, dirty: true, version: 1, created_at: new Date(), last_surfaced_at: null, embedding: "[0.5,-1,2]" };
   const { s, queries, embedded } = store({ rows: () => [row] });

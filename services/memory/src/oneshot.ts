@@ -8,9 +8,9 @@ import { CREDENTIALS_FD_ENV, WAITING_FOR_CREDENTIALS, receiveCredentials } from 
 
 /**
  * The one-shot's logger and configuration. A message that is refused, or a configuration that does not load, is logged through
- * the one-shot's own logger and ends the process with status 1, before any store is opened or model called (MEM-START-007).
+ * the one-shot's own logger and ends the process with status 1, before any store is opened or model called (MEM-RT-START-007).
  */
-// @spec MEM-START-007, STORE-DLV-004
+// @spec MEM-RT-START-007, STORE-DLV-004
 export async function startOneShot(name: string): Promise<{ log: Logger; cfg: Config }> {
   const log = createLogger(name);
   let cfg: Config;

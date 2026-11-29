@@ -12,7 +12,7 @@ import { createMemoryEmbedder, createStore } from "./backend.js";
 import { runReflectCommand } from "./reflect-run.js";
 import { startOneShot } from "./oneshot.js";
 
-// @spec MEM-START-007
+// @spec MEM-RT-START-007
 const { log, cfg } = await startOneShot("reflect");
 const llm = createChatProvider(cfg.llm);
 const memory = createStore(cfg, createMemoryEmbedder(cfg), log);

@@ -11,7 +11,7 @@ function make(over: { recall_k?: number; min_similarity?: number } = {}) {
   return { s, advance: (ms: number) => { now += ms; } };
 }
 
-// @spec MEM-BACKEND-004
+// @spec MEM-RT-BACKEND-004
 test("the in-memory store embeds with @cohost/llm's HashEmbedder: recall ranks by its cosine similarity", async () => {
   const { s, advance } = make({ min_similarity: 0 });
   await s.remember("chat", "bob", "the cursed sword in level three");
@@ -27,7 +27,7 @@ test("the in-memory store embeds with @cohost/llm's HashEmbedder: recall ranks b
   assert.deepEqual(await s.embedText("cursed sword"), q);
 });
 
-// @spec MEM-BACKEND-004, MEM-RECALL-004, MEM-RECALL-005
+// @spec MEM-RT-BACKEND-004, MEM-EPI-RECALL-004, MEM-EPI-RECALL-005
 test("recall returns the most similar memories, skips the last 2 minutes, and honours min_similarity", async () => {
   const { s, advance } = make();
   await s.init();
@@ -45,7 +45,7 @@ test("recall returns the most similar memories, skips the last 2 minutes, and ho
   assert.deepEqual(await s.recall("cursed sword", 0), []);
 });
 
-// @spec MEM-BACKEND-004
+// @spec MEM-RT-BACKEND-004
 test("recall respects k", async () => {
   const { s, advance } = make();
   for (const t of ["sword one", "sword two", "sword three"]) await s.remember("chat", "x", t);
@@ -53,8 +53,8 @@ test("recall respects k", async () => {
   assert.equal((await s.recall("sword", 2)).length, 2);
 });
 
-// @spec MEM-BACKEND-005
-// @spec MEM-BACKEND-005, MEM-VIEWER-008
+// @spec MEM-RT-BACKEND-005
+// @spec MEM-RT-BACKEND-005, MEM-VWR-VIEWER-008
 test("touchViewer counts per viewerKey as given, never case-folded; ids differing only in case are two viewers; first sight is new", async () => {
   const { s } = make();
   assert.deepEqual(await s.touchViewer("twitch:id:ABC", "Bob"), { msgCount: 1, isNew: true, regular: false });
@@ -62,7 +62,7 @@ test("touchViewer counts per viewerKey as given, never case-folded; ids differin
   assert.deepEqual(await s.touchViewer("twitch:id:ABC", "Bob"), { msgCount: 2, isNew: false, regular: false });
 });
 
-// @spec MEM-BACKEND-006
+// @spec MEM-RT-BACKEND-006
 test("recentSince is ordered and filtered; meta round-trips", async () => {
   const { s, advance } = make();
   await s.remember("chat", "a", "one");
@@ -87,7 +87,7 @@ test("recentSince reads strictly after a (ts, id) cursor, including rows that sh
   assert.deepEqual((await s.recentSince({ ts: new Date(T0).toISOString(), id: 0 }, 2)).map((m) => m.text), ["a", "b"]);
 });
 
-// @spec MEM-SURF-009
+// @spec MEM-NOTES-SURF-009
 test("equal displays with equal last_seen resolve to the lowest user_key, whatever the insertion order", async () => {
   const { s } = make();
   await s.touchViewer("youtube:name:zed", "Zed");

@@ -7,7 +7,7 @@ import {
   type DeletionRow, type LinkResult, type LinkRow, type NewNote, type NoteOp, type NoteRow, type ViewerRow, type ViewerSummary,
 } from "./notes.js";
 
-/** The one deterministic offline embedder (`@cohost/llm`'s `HashEmbedder`), the same one hash mode uses (MEM-BACKEND-004). */
+/** The one deterministic offline embedder (`@cohost/llm`'s `HashEmbedder`), the same one hash mode uses (MEM-RT-BACKEND-004). */
 const embedder = new HashEmbedder();
 const hashEmbed = (text: string): Promise<number[]> => embedder.embed(text);
 
@@ -37,23 +37,23 @@ export class InMemoryStore implements MemoryBackend {
   /** Nothing persists, so nothing is stored at another dimension. */
   async reembed(): Promise<ReembedResult> { return { dims: (await embedder.embed("hello")).length, tables: {} }; }
 
-  // @spec MEM-WRITE-009, MEM-BACKEND-005
+  // @spec MEM-EPI-WRITE-009, MEM-RT-BACKEND-005
   async remember(kind: MemoryKind, who: string, text: string, ids: ChatIds = {}): Promise<void> {
     const chat = { ...(ids.platform ? { platform: ids.platform } : {}), ...(ids.userId ? { userId: ids.userId } : {}), ...(ids.messageId ? { messageId: ids.messageId } : {}) };
     this.rows.push({ id: this.rows.length + 1, ts: new Date(this.clock()), kind, who, text, ...chat, embedding: await hashEmbed(`${who}: ${text}`) });
   }
 
-  // @spec MEM-FORGET-002, MEM-FORGET-003, MEM-FORGET-004, MEM-FORGET-005
+  // @spec MEM-EPI-FORGET-002, MEM-EPI-FORGET-003, MEM-EPI-FORGET-004, MEM-EPI-FORGET-005
   async forgetChat(r: ChatRemoval): Promise<void> {
     if (r.scope === "all") return;
-    // A removal names its key; without it no row matches, as a NULL column never equals anything in Postgres (MEM-FORGET-005).
+    // A removal names its key; without it no row matches, as a NULL column never equals anything in Postgres (MEM-EPI-FORGET-005).
     if (r.scope === "message" ? !r.messageId : !r.userId) return;
     const hit = (row: Row): boolean => row.kind === "chat" && row.platform === r.platform
       && (r.scope === "message" ? row.messageId === r.messageId : row.userId === r.userId);
     this.rows = this.rows.filter((row) => !hit(row));
   }
 
-  // @spec MEM-BACKEND-004, MEM-RECALL-002, MEM-RECALL-004, MEM-RECALL-005
+  // @spec MEM-RT-BACKEND-004, MEM-EPI-RECALL-002, MEM-EPI-RECALL-004, MEM-EPI-RECALL-005
   async recall(query: string, k = this.cfg.recall_k): Promise<Memory[]> {
     if (k <= 0) return [];
     const q = await hashEmbed(query);
@@ -66,7 +66,7 @@ export class InMemoryStore implements MemoryBackend {
       .filter((m) => m.similarity >= this.cfg.min_similarity);
   }
 
-  // @spec MEM-BACKEND-005, MEM-VIEWER-008, MEM-REG-001, MEM-REG-004, MEM-REG-005
+  // @spec MEM-RT-BACKEND-005, MEM-VWR-VIEWER-008, MEM-VWR-REG-001, MEM-VWR-REG-004, MEM-VWR-REG-005
   async touchViewer(userKey: string, display: string, opts: { isSub?: boolean } = {}): Promise<ViewerTouch> {
     const key = userKey;
     const now = new Date(this.clock());
@@ -110,7 +110,7 @@ export class InMemoryStore implements MemoryBackend {
     return v && isReadableViewer(v) ? { ...v } : undefined;
   }
 
-  // @spec MEM-SURF-008
+  // @spec MEM-NOTES-SURF-008
   async getLinkedViewer(discordId: string): Promise<ViewerRow | undefined> {
     let id: string;
     try { id = checkedDiscordId(discordId); } catch { return undefined; }
@@ -118,7 +118,7 @@ export class InMemoryStore implements MemoryBackend {
     return link ? this.getViewer(link.userKey) : undefined;
   }
 
-  // @spec MEM-SURF-006, MEM-VOICE-007
+  // @spec MEM-NOTES-SURF-006, MEM-NOTES-VOICE-007
   async findNameKeyedViewerByDisplay(name: string): Promise<ViewerRow | undefined> {
     return this.latestByDisplay(name, (r) => isNameKeyed(r));
   }
@@ -131,7 +131,7 @@ export class InMemoryStore implements MemoryBackend {
     return v && { ...v };
   }
 
-  // @spec MEM-VOICE-001
+  // @spec MEM-VWR-VOICE-001
   async touchSpeaker(speakerId: string, display: string): Promise<ViewerRow> {
     const id = checkedDiscordId(speakerId);
     const now = new Date(this.clock());
@@ -155,7 +155,7 @@ export class InMemoryStore implements MemoryBackend {
     return { ...v };
   }
 
-  // @spec MEM-VOICE-005
+  // @spec MEM-VWR-VOICE-005
   async linkDiscord(discordId: string, target: string): Promise<LinkResult | undefined> {
     const id = checkedDiscordId(discordId);
     const want = target.trim();
@@ -180,7 +180,7 @@ export class InMemoryStore implements MemoryBackend {
     return { viewer: { ...t }, moved };
   }
 
-  // @spec MEM-VOICE-006
+  // @spec MEM-VWR-VOICE-006
   async unlinkDiscord(discordId: string): Promise<boolean> {
     return this.links.delete(discordId.toLowerCase());
   }
@@ -193,7 +193,7 @@ export class InMemoryStore implements MemoryBackend {
       .map(([discordId, l]) => ({ discordId, discordDisplay: l.discordDisplay }));
   }
 
-  // @spec MEM-CAPTURE-011, MEM-REG-004
+  // @spec MEM-NOTES-CAPTURE-011, MEM-VWR-REG-004
   async ensureViewer(userKey: string, display: string): Promise<ViewerRow> {
     const key = userKey;
     let v = this.viewers.get(key);
@@ -215,19 +215,19 @@ export class InMemoryStore implements MemoryBackend {
     return { ...v };
   }
 
-  // @spec MEM-CAPTURE-005
+  // @spec MEM-NOTES-CAPTURE-005
   async embedText(text: string): Promise<number[]> {
     return hashEmbed(text);
   }
 
-  // @spec MEM-REG-001, MEM-REG-003
+  // @spec MEM-VWR-REG-001, MEM-VWR-REG-003
   async setRegular(keyOrName: string, regular: boolean): Promise<ViewerRow | undefined> {
     const byKey = this.viewers.get(keyOrName);
     let v = byKey && isReadableViewer(byKey) ? byKey
       : [...this.viewers.values()].filter((r) => isReadableViewer(r) && r.display.toLowerCase() === keyOrName.toLowerCase()).toSorted((a, b) => b.lastSeen.getTime() - a.lastSeen.getTime())[0];
     if (!v) {
-      if (!regular || looksLikeKey(keyOrName)) return undefined; // MEM-REG-006: an owner placeholder is named by a display name, never a key
-      // MEM-REG-003: a placeholder keyed by the lower-cased name.
+      if (!regular || looksLikeKey(keyOrName)) return undefined; // MEM-VWR-REG-006: an owner placeholder is named by a display name, never a key
+      // MEM-VWR-REG-003: a placeholder keyed by the lower-cased name.
       const key = keyOrName.toLowerCase();
       const now = new Date(this.clock());
       v = { key, display: keyOrName, msgCount: 0, regularManual: true, isSub: false, placeholder: true, firstSeen: now, lastSeen: now, regular: true };
@@ -238,7 +238,7 @@ export class InMemoryStore implements MemoryBackend {
     return { ...v };
   }
 
-  // @spec MEM-NOTE-001, MEM-NOTE-004, MEM-NOTE-010
+  // @spec MEM-NOTES-NOTE-001, MEM-NOTES-NOTE-004, MEM-NOTES-NOTE-010
   async insertNote(n: NewNote): Promise<NoteRow> {
     const userKey = n.userKey;
     if (!this.viewers.has(userKey)) throw new Error(`no viewer row for ${userKey}`);
@@ -254,7 +254,7 @@ export class InMemoryStore implements MemoryBackend {
     return { ...row };
   }
 
-  // @spec MEM-NOTE-004, MEM-NOTE-005
+  // @spec MEM-NOTES-NOTE-004, MEM-NOTES-NOTE-005
   async reinforceNote(id: number): Promise<NoteRow | undefined> {
     const n = this.notes.get(id);
     if (!n) return undefined;
@@ -271,7 +271,7 @@ export class InMemoryStore implements MemoryBackend {
     return [...this.notes.values()].filter((n) => n.userKey === userKey).toSorted((a, b) => a.id - b.id).map((n) => ({ ...n }));
   }
 
-  // @spec MEM-SURF-004
+  // @spec MEM-NOTES-SURF-004
   async markSurfaced(noteIds: number[], at: Date): Promise<void> {
     for (const id of noteIds) {
       const n = this.notes.get(id);
@@ -295,7 +295,7 @@ export class InMemoryStore implements MemoryBackend {
     return true;
   }
 
-  // @spec MEM-ADMIN-001
+  // @spec MEM-NOTES-ADMIN-001
   async listViewers(opts: { query?: string; limit?: number } = {}): Promise<ViewerSummary[]> {
     const q = opts.query?.trim().toLowerCase();
     const counts = new Map<string, number>();
@@ -307,7 +307,7 @@ export class InMemoryStore implements MemoryBackend {
       .map((v) => ({ ...v, noteCount: counts.get(v.key) ?? 0 }));
   }
 
-  // @spec MEM-ADMIN-004, MEM-NOTE-004
+  // @spec MEM-NOTES-ADMIN-004, MEM-NOTES-NOTE-004
   async restoreDeletion(id: number): Promise<NoteRow | undefined> {
     const i = this.deletions.findIndex((d) => d.id === id);
     if (i < 0) return undefined;
@@ -322,7 +322,7 @@ export class InMemoryStore implements MemoryBackend {
     return { ...row };
   }
 
-  // @spec MEM-ADMIN-005
+  // @spec MEM-NOTES-ADMIN-005
   async clearNotes(userKey: string, reason?: string): Promise<number> {
     const ids = [...this.notes.values()].filter((n) => n.userKey === userKey).toSorted((a, b) => a.id - b.id).map((n) => n.id);
     for (const id of ids) await this.deleteNote(id, reason);
@@ -337,7 +337,7 @@ export class InMemoryStore implements MemoryBackend {
     return [...new Set([...this.notes.values()].filter((n) => n.dirty).map((n) => n.userKey))].toSorted();
   }
 
-  // @spec MEM-CONSOL-007, MEM-CONSOL-008, MEM-NOTE-004
+  // @spec MEM-NOTES-CONSOL-007, MEM-NOTES-CONSOL-008, MEM-NOTES-NOTE-004
   async commitViewer(userKey: string, ops: NoteOp[]): Promise<void> {
     const key = userKey;
     const fresh = (id: number, version: number): NoteRow | undefined => {
@@ -368,21 +368,21 @@ export class InMemoryStore implements MemoryBackend {
     }
   }
 
-  // @spec MEM-CONSOL-016
+  // @spec MEM-NOTES-CONSOL-016
   async purgeSoftDeletions(olderThan: Date): Promise<number> {
     const before = this.deletions.length;
     this.deletions = this.deletions.filter((d) => d.reason !== null || d.deletedAt.getTime() >= olderThan.getTime());
     return before - this.deletions.length;
   }
 
-  // @spec MEM-CONSOL-010
+  // @spec MEM-NOTES-CONSOL-010
   async withConsolidationLock<T>(fn: () => Promise<T>): Promise<{ ran: true; value: T } | { ran: false }> {
     if (this.lockHeld) return { ran: false };
     this.lockHeld = true;
     try { return { ran: true, value: await fn() }; } finally { this.lockHeld = false; }
   }
 
-  // @spec MEM-BACKEND-006, MEM-REFLECT-008
+  // @spec MEM-RT-BACKEND-006, MEM-REFLECT-008
   async recentSince(after: ReflectCursor, limit = 400): Promise<Memory[]> {
     const t = new Date(after.ts).getTime();
     return this.rows
@@ -392,7 +392,7 @@ export class InMemoryStore implements MemoryBackend {
       .map(({ embedding: _e, ...m }) => m);
   }
 
-  // @spec MEM-BACKEND-006
+  // @spec MEM-RT-BACKEND-006
   async getMeta(k: string): Promise<string | undefined> { return this.meta.get(k); }
   async setMeta(k: string, v: string): Promise<void> { this.meta.set(k, v); }
   async close(): Promise<void> {}

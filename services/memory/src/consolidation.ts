@@ -25,9 +25,9 @@ export interface PassDeps {
   log: Logger;
   /** Milliseconds since the epoch. */
   now?: () => number;
-  /** Awaited before each viewer: the service holds a pass back while the cortex is busy (MEM-CONSOL-003). */
+  /** Awaited before each viewer: the service holds a pass back while the cortex is busy (MEM-NOTES-CONSOL-003). */
   gate?: () => Promise<void>;
-  /** When aborted, the pass finishes the viewer in progress and stops (MEM-CONSOL-011). */
+  /** When aborted, the pass finishes the viewer in progress and stops (MEM-NOTES-CONSOL-011). */
   signal?: AbortSignal;
 }
 
@@ -38,7 +38,7 @@ export interface PassResult {
   notes: number;
 }
 
-// @spec MEM-CONSOL-010, MEM-CONSOL-011, MEM-CONSOL-014, MEM-CONSOL-016
+// @spec MEM-NOTES-CONSOL-010, MEM-NOTES-CONSOL-011, MEM-NOTES-CONSOL-014, MEM-NOTES-CONSOL-016
 /**
  * One consolidation pass over every viewer with a dirty note. Throws if a viewer cannot be processed (the viewers committed
  * before it stay committed and the rest stay dirty); a model failure is not an error, the hook's rules fallback proposes nothing.
@@ -85,7 +85,7 @@ interface Work {
   consumed: boolean;
 }
 
-// @spec MEM-CONSOL-004
+// @spec MEM-NOTES-CONSOL-004
 /** Read, fade, suppress, ask the model, commit. Returns how many notes it processed (0 when the viewer had nothing dirty). */
 async function consolidateViewer(deps: PassDeps, key: string, nowMs: number): Promise<number> {
   const { store, cfg, log } = deps;
@@ -100,7 +100,7 @@ async function consolidateViewer(deps: PassDeps, key: string, nowMs: number): Pr
   }));
   const eff = (w: Work) => effectiveStrength(w, now, cn);
 
-  // @spec MEM-NOTE-006, MEM-NOTE-007, MEM-NOTE-008
+  // @spec MEM-NOTES-NOTE-006, MEM-NOTES-NOTE-007, MEM-NOTES-NOTE-008
   for (const w of work) {
     if (w.layer === "core" && eff(w) < cn.demote_below) {
       w.strength = eff(w); w.strengthAt = now; w.layer = "recent"; w.mentions = 0; w.changed = true;
@@ -109,7 +109,7 @@ async function consolidateViewer(deps: PassDeps, key: string, nowMs: number): Pr
     if (w.layer === "recent" && w.mentions >= cn.promote_mentions) { w.layer = "core"; w.changed = true; }
   }
 
-  // @spec MEM-CONSOL-009
+  // @spec MEM-NOTES-CONSOL-009
   for (const w of work) {
     if (!w.deleted && rules.some((r) => cosine(w.row.embedding, r.embedding) >= cn.suppress_similarity)) w.deleted = true;
   }
@@ -148,7 +148,7 @@ async function consolidateViewer(deps: PassDeps, key: string, nowMs: number): Pr
   return notes.length;
 }
 
-// @spec MEM-CONSOL-005, MEM-CONSOL-006
+// @spec MEM-NOTES-CONSOL-005, MEM-NOTES-CONSOL-006
 /** Apply the model's operations in order to the working notes; an operation naming a note an earlier one consumed is skipped. */
 function applyOps(live: Work[], ops: ConsolidatorOp[], cn: Config["brain"]["memory"]["notes"], now: Date): void {
   const byId = new Map(live.map((w) => [w.row.id, w]));

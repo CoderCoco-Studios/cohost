@@ -1,5 +1,5 @@
 /**
- * Behaviour both memory stores must share for viewers and notes (MEM-BACKEND-005: "the same behaviour as the Postgres store").
+ * Behaviour both memory stores must share for viewers and notes (MEM-RT-BACKEND-005: "the same behaviour as the Postgres store").
  * Run against the in-process store always (notes-store.test.ts) and against a real Postgres with pgvector
  * when COHOST_TEST_DATABASE_URL is set (notes-store.pg.test.ts).
  */
@@ -29,13 +29,13 @@ export interface Harness {
 
 /** Fresh viewer key per test, so a shared database needs no cleanup. */
 export const uid = (name = "viewer"): string => `${name}-${randomUUID().slice(0, 8)}`;
-/** A fresh chat viewer key in the `viewerKey` format (MEM-VIEWER-008): `twitch:id:<unique id>`. */
+/** A fresh chat viewer key in the `viewerKey` format (MEM-VWR-VIEWER-008): `twitch:id:<unique id>`. */
 export const vkey = (name = "viewer"): string => viewerKey({ platform: "twitch", userId: uid(name), user: name });
 
 export function registerStoreContract(label: string, make: () => Promise<Harness>, opts: { regular_messages: number }): void {
   const t = (name: string, fn: (h: Harness) => Promise<void>): void => void test(`${label}: ${name}`, async () => fn(await make()));
 
-  // @spec MEM-REG-001, MEM-VIEWER-001
+  // @spec MEM-VWR-REG-001, MEM-VWR-VIEWER-001
   t("regular is the owner's flag or a lifetime message count above regular_messages; counts never reset", async ({ store }) => {
     const key = vkey();
     let last = await store.touchViewer(key, "Bob");
@@ -52,7 +52,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal((await store.getViewer(flagged))!.msgCount, 2);
   });
 
-  // @spec MEM-REG-005
+  // @spec MEM-VWR-REG-005
   t("the subscriber flag follows the latest message and is stored only", async ({ store }) => {
     const key = vkey();
     await store.touchViewer(key, "Bob", { isSub: true });
@@ -63,7 +63,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal((await store.getViewer(key))!.isSub, false);
   });
 
-  // @spec MEM-REG-003
+  // @spec MEM-VWR-REG-003
   t("the regular flag on an unknown name creates a placeholder with msg_count 0; on a known name or key it does not", async ({ store }) => {
     const name = `Newcomer${uid("")}`;
     const row = await store.setRegular(name, true);
@@ -81,7 +81,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal((await store.setRegular(key, true))!.key, key, "found by key as written");
   });
 
-  // @spec MEM-REG-004, MEM-REG-003
+  // @spec MEM-VWR-REG-004, MEM-VWR-REG-003
   t("the first chat line of a placeholder's name re-keys it, keeping flag and notes, and counts the message", async ({ store }) => {
     const name = `Pat${uid("")}`;
     await store.setRegular(name, true);
@@ -100,7 +100,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal(other.regular, false);
   });
 
-  // @spec MEM-REG-004
+  // @spec MEM-VWR-REG-004
   t("a chat line from a key that already has a row never takes a placeholder", async ({ store }) => {
     const name = `Taylor${uid("")}`;
     await store.setRegular(name, true);
@@ -110,7 +110,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal((await store.getViewer(name.toLowerCase()))!.placeholder, true);
   });
 
-  // @spec MEM-NOTE-001, MEM-NOTE-004, MEM-NOTE-010
+  // @spec MEM-NOTES-NOTE-001, MEM-NOTES-NOTE-004, MEM-NOTES-NOTE-010
   t("a note holds layer, category, hint, strength, mentions, dirty flag and version, and defaults a sensitive hint", async ({ store, now }) => {
     const key = vkey();
     await store.touchViewer(key, "Bob");
@@ -129,7 +129,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal((await store.listNotes(key)).length, 5);
   });
 
-  // @spec MEM-CAPTURE-011, MEM-VIEWER-001
+  // @spec MEM-NOTES-CAPTURE-011, MEM-VWR-VIEWER-001
   t("ensureViewer creates a missing row with msg_count 0 and leaves an existing row alone; the next chat line counts as the first", async ({ store }) => {
     const key = vkey();
     const made = await store.ensureViewer(key, "Bob");
@@ -143,7 +143,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal((await store.getViewer(key))!.msgCount, 1, "an existing counted row keeps its count");
   });
 
-  // @spec MEM-CAPTURE-011, MEM-REG-004
+  // @spec MEM-NOTES-CAPTURE-011, MEM-VWR-REG-004
   t("ensureViewer claims a matching placeholder without counting a message, keeping the flag and notes", async ({ store }) => {
     const name = `Quinn${uid("")}`;
     await store.setRegular(name, true);
@@ -157,7 +157,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.deepEqual([touch.msgCount, touch.isNew, touch.regular], [1, true, true]);
   });
 
-  // @spec MEM-CAPTURE-005, MEM-CAPTURE-006
+  // @spec MEM-NOTES-CAPTURE-005, MEM-NOTES-CAPTURE-006
   t("embedText embeds with the store's own embedder, so a note's embedding is comparable and insertNote can reuse it", async ({ store }) => {
     const key = vkey();
     await store.touchViewer(key, "Bob");
@@ -171,7 +171,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.ok(cosine(stored!.embedding, a) > 0.999);
   });
 
-  // @spec MEM-NOTE-005, MEM-NOTE-004
+  // @spec MEM-NOTES-NOTE-005, MEM-NOTES-NOTE-004
   t("reinforcement lifts the effective strength by `reinforce` of the gap, restarts the clock, counts the mention and marks dirty", async ({ store, advance, now }) => {
     const key = vkey();
     await store.touchViewer(key, "Bob");
@@ -183,7 +183,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal(await store.reinforceNote(999_999_999), undefined);
   });
 
-  // @spec MEM-NOTE-001
+  // @spec MEM-NOTES-NOTE-001
   t("deleting a note records it with its effective strength and the trimmed reason, none when blank", async ({ store, advance }) => {
     const key = vkey();
     await store.touchViewer(key, "Bob");
@@ -200,7 +200,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.deepEqual(await store.listNotes(key), []);
   });
 
-  // @spec MEM-CONSOL-007, MEM-CONSOL-008, MEM-NOTE-004
+  // @spec MEM-NOTES-CONSOL-007, MEM-NOTES-CONSOL-008, MEM-NOTES-NOTE-004
   t("commitViewer applies each change only while the note's version is the one read; others stay as they are", async ({ store, advance, now }) => {
     const key = vkey();
     await store.touchViewer(key, "Bob");
@@ -234,7 +234,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.deepEqual(await store.listDeletions(key), [], "a pass deletion writes no deletion record");
   });
 
-  // @spec MEM-CONSOL-006
+  // @spec MEM-NOTES-CONSOL-006
   t("an update that absorbs merged members deletes them only when every member is unchanged", async ({ store }) => {
     const key = vkey();
     await store.touchViewer(key, "Bob");
@@ -253,7 +253,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.deepEqual(texts, ["one and two", "three", "four"]);
   });
 
-  // @spec MEM-NOTE-010
+  // @spec MEM-NOTES-NOTE-010
   t("a rewrite into health or family gets the category's default hint", async ({ store }) => {
     const key = vkey();
     await store.touchViewer(key, "Bob");
@@ -262,7 +262,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal((await store.listNotes(key))[0]!.hint, "only if they bring it up; never quote it");
   });
 
-  // @spec MEM-CONSOL-001, MEM-CONSOL-004
+  // @spec MEM-NOTES-CONSOL-001, MEM-NOTES-CONSOL-004
   t("dirty notes are counted and their viewers listed", async ({ store }) => {
     const before = await store.dirtyNoteCount();
     const k1 = vkey("a"), k2 = vkey("b"), k3 = vkey("c");
@@ -276,7 +276,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.ok(keys.includes(k1) && keys.includes(k2) && !keys.includes(k3));
   });
 
-  // @spec MEM-CONSOL-016
+  // @spec MEM-NOTES-CONSOL-016
   t("purging keeps deletions with a reason and recent soft deletions", async ({ store, advance, now }) => {
     const key = vkey();
     await store.touchViewer(key, "Bob");
@@ -290,7 +290,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.deepEqual((await store.listDeletions(key)).map((d) => d.text), ["old with reason", "recent soft"]);
   });
 
-  // @spec MEM-CONSOL-010
+  // @spec MEM-NOTES-CONSOL-010
   t("only one holder of the consolidation lock at a time", async ({ store }) => {
     let inner: unknown;
     const outer = await store.withConsolidationLock(async () => {
@@ -304,7 +304,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.deepEqual(await store.withConsolidationLock(async () => 2), { ran: true, value: 2 }, "released after a throw");
   });
 
-  // @spec MEM-ADMIN-001
+  // @spec MEM-NOTES-ADMIN-001
   t("listViewers orders by last seen, filters by a case-insensitive display substring, counts stored notes and honours the limit", async ({ store, advance }) => {
     const tag = uid("tag").replace(/-/g, "");
     const [a, b, c] = [vkey("a"), vkey("b"), vkey("c")];
@@ -324,7 +324,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal((await store.listViewers({ query: "%" })).length, 0, "LIKE wildcards in the query are literal");
   });
 
-  // @spec MEM-ADMIN-004, MEM-NOTE-004
+  // @spec MEM-NOTES-ADMIN-004, MEM-NOTES-NOTE-004
   t("restoreDeletion recreates the note at its recorded strength from now, clean, and removes the record", async ({ store, advance, now }) => {
     const key = vkey();
     await store.touchViewer(key, "Bob");
@@ -348,7 +348,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal(await store.restoreDeletion(987_654_321), undefined);
   });
 
-  // @spec MEM-ADMIN-005
+  // @spec MEM-NOTES-ADMIN-005
   t("clearNotes deletes every note of one viewer into restorable records with one reason and leaves the viewer untouched", async ({ store }) => {
     const key = vkey(), other = vkey("other");
     await store.touchViewer(key, "Bob");
@@ -368,7 +368,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal((await store.listDeletions(key)).at(-1)!.reason, null, "a blank reason stores none");
   });
 
-  // @spec MEM-SURF-002, MEM-SURF-006
+  // @spec MEM-NOTES-SURF-002, MEM-NOTES-SURF-006
   t("a name-keyed viewer is found by display name, case-insensitively, the most recently seen when several share it", async ({ store, advance }) => {
     const name = `Shared${uid("")}`;
     const first = viewerKey({ platform: "twitch", user: name });
@@ -389,7 +389,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal((await store.findNameKeyedViewerByDisplay(`new${user}`))!.key, renamed);
   });
 
-  // @spec MEM-STORE-003, MEM-BACKEND-006, MEM-REFLECT-008
+  // @spec MEM-RT-STORE-003, MEM-RT-BACKEND-006, MEM-REFLECT-008
   t("recentSince lists memories strictly after a (ts, id) cursor in (ts, id) order, whatever the cursor's timestamp precision", async ({ store }) => {
     const tag = uid("cursor");
     for (const x of ["a", "b", "c"]) await store.remember("chat", "bob", `${tag} ${x}`);
@@ -403,7 +403,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal((await store.recentSince(epoch, 2)).length, 2, "the limit caps the page");
   });
 
-  // @spec MEM-SURF-004
+  // @spec MEM-NOTES-SURF-004
   t("markSurfaced records the time on the named notes only", async ({ store, now }) => {
     const key = vkey();
     await store.touchViewer(key, "Bob");
@@ -420,7 +420,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal(notes.get(a.id)!.dirty, a.dirty);
   });
 
-  // @spec MEM-VOICE-001
+  // @spec MEM-VWR-VOICE-001
   t("an unlinked speaker is a voice viewer keyed discord:<id>: created with no messages, display follows, never counted or placeholder-claimed", async ({ store, advance }) => {
     const id = uid("d").replace(/-/g, "");
     const name = `Vox${id}`;
@@ -434,7 +434,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.ok(again.lastSeen.getTime() > first.lastSeen.getTime(), "last_seen refreshed");
   });
 
-  // @spec MEM-VOICE-005, MEM-VOICE-004, MEM-VOICE-001
+  // @spec MEM-VWR-VOICE-005, MEM-VWR-VOICE-004, MEM-VWR-VOICE-001
   t("linking moves the voice viewer's notes and deletions (dirty) to the chat viewer and later speech follows the link", async ({ store }) => {
     const id = uid("d").replace(/-/g, "");
     const chat = vkey("chat");
@@ -457,7 +457,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.deepEqual((await store.listLinks(chat)).map((l) => [l.discordId, l.discordDisplay]), [[id, "bob_voice_renamed"]]);
   });
 
-  // @spec MEM-VOICE-005
+  // @spec MEM-VWR-VOICE-005
   t("linking resolves the target by key or display name, replaces an earlier link, and refuses a missing or voice target", async ({ store }) => {
     const id = uid("d").replace(/-/g, "");
     const a = vkey("a"), b = vkey("b");
@@ -473,7 +473,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal((await store.touchSpeaker(id, "x")).key, b, "a refused link changes nothing");
   });
 
-  // @spec MEM-VOICE-006
+  // @spec MEM-VWR-VOICE-006
   t("unlinking removes only the link: notes stay and the next utterance starts a fresh voice viewer", async ({ store }) => {
     const id = uid("d").replace(/-/g, "");
     const chat = vkey("chat");
@@ -488,7 +488,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.deepEqual(await store.listNotes(v.key), []);
   });
 
-  // @spec MEM-VOICE-007, MEM-SURF-009
+  // @spec MEM-NOTES-VOICE-007, MEM-NOTES-SURF-009
   t("a name matching no display never resolves through a linked id's Discord display name; a name-keyed display match still resolves", async ({ store }) => {
     const id = uid("d").replace(/-/g, "");
     const chat = viewerKey({ platform: "twitch", user: `Dee${id}` });
@@ -505,7 +505,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal("findViewerByDisplay" in store, false, "the unrestricted display lookup is gone");
   });
 
-  // @spec MEM-REG-006, MEM-SURF-006
+  // @spec MEM-VWR-REG-006, MEM-NOTES-SURF-006
   t("the owner's regular flag on a key-looking name creates no placeholder, so it cannot take over a voice row", async ({ store, now }) => {
     const cfg = testConfig({ brain: { memory: { store: "memory", embedder: "hash" } } }).brain.memory;
     const w = uid("").replace(/-/g, "");
@@ -523,11 +523,11 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.deepEqual((await store.listNotes(voice.key)).map((n) => n.text), [`eve note ${w}`], "the speaker's notes stay on the voice row");
     assert.deepEqual(await store.listNotes(chat), []);
     assert.deepEqual(await buildNotesReply(store, cfg, [{ user: `Eve${w}` }] as never, now()), [], "the voice row is not name-keyed");
-    // A plain name still makes a placeholder (MEM-REG-003).
+    // A plain name still makes a placeholder (MEM-VWR-REG-003).
     assert.equal((await store.setRegular(`Plain${w}`, true))!.placeholder, true);
   });
 
-  // @spec MEM-SURF-008, MEM-VOICE-007
+  // @spec MEM-NOTES-SURF-008, MEM-NOTES-VOICE-007
   t("a notes entry with speakerId reaches only the chat viewer its id is linked to, whatever that viewer's key", async ({ store, now }) => {
     const cfg = testConfig({ brain: { memory: { store: "memory", embedder: "hash" } } }).brain.memory;
     const w = uid("").replace(/-/g, "");
@@ -555,7 +555,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.deepEqual(await texts({ user: `Nia${w}`, platform: "twitch", speakerId: `U${w}` }), []);
   });
 
-  // @spec MEM-SURF-006, MEM-VOICE-007
+  // @spec MEM-NOTES-SURF-006, MEM-NOTES-VOICE-007
   t("a notes entry with no platform reaches only name-keyed rows: never an id-keyed row, a voice row or a link alias", async ({ store, now }) => {
     const cfg = testConfig({ brain: { memory: { store: "memory", embedder: "hash" } } }).brain.memory;
     const w = uid("").replace(/-/g, "");
@@ -582,7 +582,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     await store.linkDiscord(`l${w}`, solo);
     await store.touchSpeaker(`l${w}`, `Linked${w}`);
     assert.deepEqual(await ask({ user: `Linked${w}` }), []);
-    // A link to a name-keyed target is no alias either: a name-only ask by the Discord display finds nothing (MEM-VOICE-007).
+    // A link to a name-keyed target is no alias either: a name-only ask by the Discord display finds nothing (MEM-NOTES-VOICE-007).
     const nk = viewerKey({ platform: "twitch", user: `Nk${w}` });
     await store.touchViewer(nk, `Nk${w}`);
     await store.insertNote({ userKey: nk, category: "general", text: `nk note ${w}` });
@@ -596,7 +596,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
       assert.deepEqual(await texts({ user, platform: "twitch" }), [], user);
     }
     assert.deepEqual(await texts({ user: "x", platform: "twitch", userId: `name:${shared}` }), []);
-    // An owner placeholder is name-keyed: a name-only entry reaches it until chat claims it (MEM-REG-003, MEM-REG-004).
+    // An owner placeholder is name-keyed: a name-only entry reaches it until chat claims it (MEM-VWR-REG-003, MEM-VWR-REG-004).
     const pat = `Pat${w}`;
     const placeholder = await store.setRegular(pat, true);
     assert.equal(placeholder!.key, pat.toLowerCase());
@@ -607,7 +607,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
   // ---- Issue #180: viewers keyed by viewerKey, chat rows with platform / user id / message id, forgetting removals ----
   const recallAll = (h: Harness, query: string) => h.memories(query);
 
-  // @spec MEM-VIEWER-001, MEM-VIEWER-008, MEM-BACKEND-005
+  // @spec MEM-VWR-VIEWER-001, MEM-VWR-VIEWER-008, MEM-RT-BACKEND-005
   t("a viewer key holding an id is kept as written: two ids differing only in case are two viewers counted separately", async ({ store }) => {
     const id = uid("UCid").replace(/-/g, "");
     const a = viewerKey({ platform: "youtube", userId: id, user: "Zed" });
@@ -620,7 +620,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal((await store.getViewer(b))!.msgCount, 1);
   });
 
-  // @spec MEM-VIEWER-009, MEM-VIEWER-010, MEM-BACKEND-005
+  // @spec MEM-VWR-VIEWER-009, MEM-VWR-VIEWER-010, MEM-RT-BACKEND-005
   t("the same name on two platforms is two viewers, each with its own notes", async ({ store }) => {
     const name = uid("Sam");
     const tw = viewerKey({ platform: "twitch", userId: `${uid("")}1`, user: name });
@@ -639,7 +639,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.notEqual(twName, ytName);
   });
 
-  // @spec MEM-WRITE-009, MEM-STORE-004, MEM-BACKEND-005
+  // @spec MEM-EPI-WRITE-009, MEM-RT-STORE-004, MEM-RT-BACKEND-005
   t("a chat row records its platform, user id and message id; a row without ids records none", async (h) => {
     const w = uid("w").replace(/-/g, "");
     await h.store.remember("chat", `bob${w}`, `ids ${w}`, { platform: "youtube", userId: `UC${w}`, messageId: `m${w}` });
@@ -651,7 +651,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.deepEqual([bare.platform, bare.userId, bare.messageId], ["discord", undefined, undefined]);
   });
 
-  // @spec MEM-FORGET-002
+  // @spec MEM-EPI-FORGET-002
   t("a message removal deletes the chat rows with that platform and message id, and no other", async (h) => {
     const w = uid("w").replace(/-/g, "");
     const ids = (messageId: string, platform: ChatPlatform = "twitch") => ({ platform, userId: `u${w}`, messageId });
@@ -665,7 +665,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.ok(texts.includes(`kept same-platform ${w}`) && texts.includes(`kept other-platform ${w}`) && texts.includes(`kept speech ${w}`), texts.join("|"));
   });
 
-  // @spec MEM-FORGET-003
+  // @spec MEM-EPI-FORGET-003
   t("a user removal deletes the chat rows with that platform and user id, and no other", async (h) => {
     const w = uid("w").replace(/-/g, "");
     await h.store.remember("chat", `a${w}`, `gone one ${w}`, { platform: "youtube", userId: `UC${w}`, messageId: `m1${w}` });
@@ -678,7 +678,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.deepEqual(texts, [`kept no ids ${w}`, `kept other platform ${w}`, `kept other user ${w}`].toSorted());
   });
 
-  // @spec MEM-FORGET-004
+  // @spec MEM-EPI-FORGET-004
   t("an all-scope removal deletes no stored row", async (h) => {
     const w = uid("w").replace(/-/g, "");
     await h.store.remember("chat", `a${w}`, `stays ${w}`, { platform: "twitch", userId: `u${w}`, messageId: `m${w}` });
@@ -686,7 +686,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.ok((await recallAll(h, `stays ${w}`)).some((m) => m.text === `stays ${w}`));
   });
 
-  // @spec MEM-FORGET-005
+  // @spec MEM-EPI-FORGET-005
   t("a removal matching no row changes nothing and does not throw", async (h) => {
     const w = uid("w").replace(/-/g, "");
     await h.store.remember("chat", `a${w}`, `stays ${w}`, { platform: "twitch", userId: `u${w}`, messageId: `m${w}` });
@@ -695,7 +695,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.ok((await recallAll(h, `stays ${w}`)).some((m) => m.text === `stays ${w}`));
   });
 
-  // @spec MEM-FORGET-007
+  // @spec MEM-EPI-FORGET-007
   t("a removal leaves viewer rows, counts, flags, notes and deletion records unchanged", async (h) => {
     const { store } = h;
     const key = viewerKey({ platform: "twitch", userId: uid("u"), user: "Rae" });
@@ -715,7 +715,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.deepEqual((await store.listNotes(key)).map((n) => n.id), [kept.id]);
   });
 
-  // @spec MEM-FORGET-005
+  // @spec MEM-EPI-FORGET-005
   t("a message removal without a message id, or a user removal without a user id, deletes nothing (no NULL matches)", async (h) => {
     const w = uid("w").replace(/-/g, "");
     await h.store.remember("chat", `a${w}`, `no id kept ${w}`, { platform: "twitch", userId: `u${w}`, messageId: `m${w}` });
@@ -724,7 +724,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.equal((await recallAll(h, `no id kept ${w}`)).length, 1);
   });
 
-  // @spec MEM-VOICE-001, MEM-VOICE-011
+  // @spec MEM-VWR-VOICE-001, MEM-VWR-VOICE-011
   t("a Discord id shaped like a viewerKey prefix is refused: it never names a voice key or a link", async ({ store }) => {
     await assert.rejects(store.touchSpeaker("id:12345", "Mallory"), /viewerKey prefix/);
     await assert.rejects(store.touchSpeaker("NAME:kit", "Mallory"), /viewerKey prefix/);
@@ -738,7 +738,7 @@ export function registerStoreContract(label: string, make: () => Promise<Harness
     assert.deepEqual(await store.listLinks(chat), [], "no link was recorded");
   });
 
-  // @spec MEM-REG-003
+  // @spec MEM-VWR-REG-003
   t("an owner placeholder is never created under a viewerKey: setting the flag for one names no row", async ({ store }) => {
     const key = vkey("ghost");
     assert.equal(await store.setRegular(key, true), undefined);

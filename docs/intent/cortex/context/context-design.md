@@ -65,7 +65,7 @@ Two things reach the prompt about viewers.
 text: `isNew` gives "`<user>` is new here (first message)."; `regular` true gives
 "`<user>` is a regular (N messages)."; otherwise no note (`CTX-CTXT-VIEWER-001`). Memory
 decides who is a regular (the owner's flag or the configured message threshold,
-memory `MEM-REG-001`); the cortex holds no threshold of its own and the event
+memory `MEM-VWR-REG-001`); the cortex holds no threshold of its own and the event
 carries no notes text. Notes are keyed by the viewer's key from the shared guard's `viewerKey` (platform and user id; a `memory.viewer` that carries no `platform` makes no note), a new event replaces or clears
 the old one, and the map is capped at 50 with oldest-first eviction
 (`cortex.ts`).
@@ -80,7 +80,7 @@ first, each entry carrying the display name and the platform and user id of its 
 `recall_timeout_ms` deadline, and a missing reply means no notes, never a stalled
 reply (`CTX-CTXT-NOTES-002`, HLD tenet 3). Memory has already capped, ordered and
 filtered the notes (strongest first, a per-viewer and a total cap, sensitive
-notes only for the replied-to viewer and rarely; memory `MEM-SURF-*`).
+notes only for the replied-to viewer and rarely; memory `MEM-NOTES-SURF-*`).
 
 The notes are rendered in a `## People here` block of the system message
 (`CTX-CTXT-NOTES-004`):
@@ -94,7 +94,7 @@ The notes are rendered in a `## People here` block of the system message
 
 Each fact is one quoted, bounded line; a handling hint is the co-host's own guidance, one bounded line, unquoted (Viewer text in the prompt). A viewer's regular status reaches the prompt only through the familiarity line, never as a marker in this block. `general` notes are plain facts. For `health` and `family` notes the model receives
 only the handling hint, never the note text: memory leaves the text out of the
-reply (memory `MEM-SURF-004`), and a sympathetic check-in works from the hint
+reply (memory `MEM-NOTES-SURF-004`), and a sympathetic check-in works from the hint
 alone (`CTX-CTXT-NOTES-005`). Subscriber status, though memory stores it, never appears
 in the prompt, nor does any other money-related detail (`CTX-CTXT-NOTES-006`). Notes live only
 for the think that asked for them, so a note the owner deletes is gone from the

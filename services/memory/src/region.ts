@@ -12,37 +12,37 @@ export interface MemoryDeps {
   bus: Publisher;
   log: Logger;
   store: Pick<MemoryStore, "touchViewer" | "touchSpeaker" | "remember" | "forgetChat" | "recall"> & SurfaceStore;
-  /** The store the owner's Viewers-page operations run against; without it `memory.viewers.request` is ignored (MEM-ADMIN-007). */
+  /** The store the owner's Viewers-page operations run against; without it `memory.viewers.request` is ignored (MEM-NOTES-ADMIN-007). */
   admin?: ViewersAdminStore;
-  /** Told the cortex's latest `brain.status`, so consolidation runs only while it is idle (MEM-CONSOL-002). */
+  /** Told the cortex's latest `brain.status`, so consolidation runs only while it is idle (MEM-NOTES-CONSOL-002). */
   onBrainStatus?: (state: CortexState) => void;
   /** Milliseconds since the epoch; injectable so note fade and the sensitive cooldown are testable. */
   clock?: () => number;
 }
 
-// @spec MEM-INJ-001, MEM-INJ-002, MEM-INJ-003
+// @spec MEM-EPI-INJ-001, MEM-EPI-INJ-002, MEM-EPI-INJ-003
 /** An injected test input is kept out of memory unless the operator asked to remember it. `remember` means nothing on real events. */
 const skipInjected = (d: { injected?: boolean; remember?: boolean }): boolean => d.injected === true && d.remember !== true;
 
-/** A streamed line held open until it closes (MEM-WRITE-010..019); `skipInjected` is the decision its `brain.say` made. */
+/** A streamed line held open until it closes (MEM-EPI-WRITE-010..019); `skipInjected` is the decision its `brain.say` made. */
 interface OpenLine { text: string; lastSeq: number; skipInjected: boolean; lastRead: number }
 
-/** A streamed line with no clause for this long is written and closed (MEM-WRITE-015). */
+/** A streamed line with no clause for this long is written and closed (MEM-EPI-WRITE-015). */
 const LINE_IDLE_MS = 300_000;
 /** How often the idle check runs while any line is open; the bound is LINE_IDLE_MS, so the check is at most this late. */
 const SWEEP_MS = 1000;
 
-/** The memory handler: the bus event handler, plus `stop` which writes every open streamed line (MEM-WRITE-016). */
+/** The memory handler: the bus event handler, plus `stop` which writes every open streamed line (MEM-EPI-WRITE-016). */
 export type MemoryHandler = ((ev: BusEvent) => Promise<void>) & { stop(): Promise<void> };
 
-// @spec MEM-EVT-002
+// @spec MEM-RT-EVT-002
 /** The memory region's event handler; index.ts subscribes it to both consumer groups. */
 export function createMemoryHandler({ cfg, bus, store, admin, log, onBrainStatus, clock = Date.now }: MemoryDeps): MemoryHandler {
-  // The streamed lines still open, in the order they opened; memory keeps them in memory only (MEM-WRITE-017).
+  // The streamed lines still open, in the order they opened; memory keeps them in memory only (MEM-EPI-WRITE-017).
   const open = new Map<string, OpenLine>();
   let sweep: ReturnType<typeof setInterval> | undefined;
 
-  // @spec MEM-WRITE-013, MEM-WRITE-019
+  // @spec MEM-EPI-WRITE-013, MEM-EPI-WRITE-019
   const writeLine = async (line: OpenLine): Promise<void> => {
     if (line.skipInjected || line.text.length < 2) return;
     await store.remember("self", cfg.cohost.name, line.text).catch((err) => {
@@ -70,7 +70,7 @@ export function createMemoryHandler({ cfg, bus, store, admin, log, onBrainStatus
   const closeAll = async (): Promise<void> => {
     for (const id of [...open.keys()]) await closeLine(id);
   };
-  // @spec MEM-WRITE-015
+  // @spec MEM-EPI-WRITE-015
   const sweepIdle = async (): Promise<void> => {
     const now = clock();
     for (const [id, line] of [...open]) if (now - line.lastRead >= LINE_IDLE_MS) await closeLine(id);
@@ -78,18 +78,18 @@ export function createMemoryHandler({ cfg, bus, store, admin, log, onBrainStatus
 
   const handler = async (ev: BusEvent): Promise<void> => {
     switch (ev.type) {
-      // @spec MEM-WRITE-001, MEM-WRITE-006, MEM-WRITE-008, MEM-WRITE-009, MEM-VIEWER-001, MEM-VIEWER-002, MEM-VIEWER-007, MEM-VIEWER-008, MEM-VIEWER-009, MEM-VIEWER-010, MEM-REG-005
+      // @spec MEM-EPI-WRITE-001, MEM-EPI-WRITE-006, MEM-EPI-WRITE-008, MEM-EPI-WRITE-009, MEM-VWR-VIEWER-001, MEM-VWR-VIEWER-002, MEM-VWR-VIEWER-007, MEM-VWR-VIEWER-008, MEM-VWR-VIEWER-009, MEM-VWR-VIEWER-010, MEM-VWR-REG-005
       case "chat.message": {
         const d = ev.data as BusEvent<"chat.message">["data"];
         if (skipInjected(d)) break; // no viewer row, no memory.viewer, no memory
         const lim = textLimits(cfg);
         const user = intakeName(d.user, lim.nameMax);
         const text = boundText(d.text, lim.chatMax);
-        // @spec MEM-VIEWER-007
+        // @spec MEM-VWR-VIEWER-007
         // A nameless viewer with no id is no viewer: no row and no announcement (the memory row is still written when addressed).
         const nameless = !d.userId && user === UNKNOWN_NAME;
-        // @spec MEM-VIEWER-006
-        // @spec MEM-VIEWER-008, MEM-VIEWER-009
+        // @spec MEM-VWR-VIEWER-006
+        // @spec MEM-VWR-VIEWER-008, MEM-VWR-VIEWER-009
         const key = viewerKey({ platform: d.platform, userId: d.userId, user });
         const v = nameless ? undefined : await store.touchViewer(key, user, { isSub: d.isSub }).catch((err) => {
           log.warn({ err: String(err), user }, "viewer upsert failed; no memory.viewer for this message");
@@ -102,7 +102,7 @@ export function createMemoryHandler({ cfg, bus, store, admin, log, onBrainStatus
         }
         break;
       }
-      // @spec MEM-FORGET-001, MEM-FORGET-002, MEM-FORGET-003, MEM-FORGET-004, MEM-FORGET-005, MEM-FORGET-006, MEM-FORGET-007
+      // @spec MEM-EPI-FORGET-001, MEM-EPI-FORGET-002, MEM-EPI-FORGET-003, MEM-EPI-FORGET-004, MEM-EPI-FORGET-005, MEM-EPI-FORGET-006, MEM-EPI-FORGET-007
       case "chat.removed": {
         const d = ev.data as BusEvent<"chat.removed">["data"];
         await store.forgetChat(d).catch((err) => {
@@ -110,7 +110,7 @@ export function createMemoryHandler({ cfg, bus, store, admin, log, onBrainStatus
         });
         break;
       }
-      // @spec MEM-WRITE-002, MEM-WRITE-007, MEM-WRITE-008, MEM-VOICE-002
+      // @spec MEM-EPI-WRITE-002, MEM-EPI-WRITE-007, MEM-EPI-WRITE-008, MEM-VWR-VOICE-002
       case "speech.heard": {
         const d = ev.data as BusEvent<"speech.heard">["data"];
         if (skipInjected(d)) break;
@@ -125,13 +125,13 @@ export function createMemoryHandler({ cfg, bus, store, admin, log, onBrainStatus
         await store.remember("speech", speaker, boundText(d.text, lim.speechMax));
         break;
       }
-      // @spec MEM-WRITE-003, MEM-WRITE-010
+      // @spec MEM-EPI-WRITE-003, MEM-EPI-WRITE-010
       case "brain.say": {
         const d = ev.data as BusEvent<"brain.say">["data"];
         const existing = open.get(d.id);
-        if (existing) existing.lastRead = clock(); // a read of an open line counts toward its idle bound (MEM-WRITE-015)
+        if (existing) existing.lastRead = clock(); // a read of an open line counts toward its idle bound (MEM-EPI-WRITE-015)
         if (d.more) {
-          // A streamed line opens now and is written when it closes (MEM-WRITE-013..015).
+          // A streamed line opens now and is written when it closes (MEM-EPI-WRITE-013..015).
           if (existing) {
             log.warn({ id: d.id }, "a streamed line opened twice; the second opening is dropped");
             break;
@@ -144,12 +144,12 @@ export function createMemoryHandler({ cfg, bus, store, admin, log, onBrainStatus
         if (d.text.length >= 2) await store.remember("self", cfg.cohost.name, d.text);
         break;
       }
-      // @spec MEM-WRITE-011, MEM-WRITE-012, MEM-WRITE-013
+      // @spec MEM-EPI-WRITE-011, MEM-EPI-WRITE-012, MEM-EPI-WRITE-013
       case "brain.clause": {
         const d = ev.data as BusEvent<"brain.clause">["data"];
         const line = open.get(d.id);
-        if (!line) break; // no open line (not opened, closed, or lost at a restart): dropped (MEM-WRITE-012, MEM-WRITE-017)
-        line.lastRead = clock(); // every read of the open line counts, dropped or not (MEM-WRITE-015)
+        if (!line) break; // no open line (not opened, closed, or lost at a restart): dropped (MEM-EPI-WRITE-012, MEM-EPI-WRITE-017)
+        line.lastRead = clock(); // every read of the open line counts, dropped or not (MEM-EPI-WRITE-015)
         if (d.seq !== line.lastSeq + 1) {
           log.warn({ id: d.id, seq: d.seq, expected: line.lastSeq + 1 }, "streamed clause out of order; dropped");
           break;
@@ -159,21 +159,21 @@ export function createMemoryHandler({ cfg, bus, store, admin, log, onBrainStatus
         if (d.last) await closeLine(d.id);
         break;
       }
-      // @spec MEM-CONSOL-002, MEM-CONSOL-003, MEM-WRITE-014, MEM-WRITE-018
+      // @spec MEM-NOTES-CONSOL-002, MEM-NOTES-CONSOL-003, MEM-EPI-WRITE-014, MEM-EPI-WRITE-018
       case "brain.status": {
         const state = (ev.data as BusEvent<"brain.status">["data"]).state;
         onBrainStatus?.(state);
         if (state === "idle" || state === "muted") await closeAll();
         break;
       }
-      // @spec MEM-ADMIN-007
+      // @spec MEM-NOTES-ADMIN-007
       case "memory.viewers.request": {
         if (!admin) break;
         const d = ev.data as BusEvent<"memory.viewers.request">["data"];
         await bus.publish("memory.viewers.reply", { id: d.id, ...(await answerViewersRequest(admin, cfg.brain.memory.notes, d)) });
         break;
       }
-      // @spec MEM-RECALL-001
+      // @spec MEM-EPI-RECALL-001
       case "memory.recall.request": {
         const d = ev.data as BusEvent<"memory.recall.request">["data"];
         const memories = await store.recall(d.query, d.k);
@@ -183,7 +183,7 @@ export function createMemoryHandler({ cfg, bus, store, admin, log, onBrainStatus
         });
         break;
       }
-      // @spec MEM-SURF-001, MEM-SURF-005
+      // @spec MEM-NOTES-SURF-001, MEM-NOTES-SURF-005
       case "memory.notes.request": {
         const d = ev.data as BusEvent<"memory.notes.request">["data"];
         const viewers = await buildNotesReply(store, cfg.brain.memory, d.viewers, clock()).catch((err) => {
@@ -197,7 +197,7 @@ export function createMemoryHandler({ cfg, bus, store, admin, log, onBrainStatus
     }
   };
   return Object.assign(handler, {
-    // @spec MEM-WRITE-016
+    // @spec MEM-EPI-WRITE-016
     stop: async (): Promise<void> => {
       stopSweep();
       await closeAll();

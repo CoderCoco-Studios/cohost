@@ -25,7 +25,7 @@ function setup(over: Record<string, unknown> = {}, dirty = 0) {
   return { sched, passes, meta, state, lines, tick };
 }
 
-// @spec MEM-CONSOL-001
+// @spec MEM-NOTES-CONSOL-001
 test("a pass is scheduled when the dirty count reaches dirty_threshold, and no second while one is scheduled or running", async () => {
   const t = setup();
   t.state.dirty = 2;
@@ -44,7 +44,7 @@ test("a pass is scheduled when the dirty count reaches dirty_threshold, and no s
   assert.equal(t.passes.length, 2, "a later pass can be scheduled once the first is done");
 });
 
-// @spec MEM-CONSOL-001
+// @spec MEM-NOTES-CONSOL-001
 test("dirty_threshold comes from config", async () => {
   const t = setup({ dirty_threshold: 1 });
   t.state.dirty = 1;
@@ -52,7 +52,7 @@ test("dirty_threshold comes from config", async () => {
   assert.equal(t.passes.length, 1);
 });
 
-// @spec MEM-CONSOL-002
+// @spec MEM-NOTES-CONSOL-002
 test("a scheduled pass starts only while the cortex is idle or muted, or no status has been seen", async () => {
   for (const [state, starts] of [["idle", true], ["muted", true], ["thinking", false], ["speaking", false]] as [CortexState, boolean][]) {
     const t = setup();
@@ -67,7 +67,7 @@ test("a scheduled pass starts only while the cortex is idle or muted, or no stat
   assert.equal(unseen.passes.length, 1, "no cortex running means nothing to compete with");
 });
 
-// @spec MEM-CONSOL-002
+// @spec MEM-NOTES-CONSOL-002
 test("a pass held back by a busy cortex starts when it goes idle, once", async () => {
   const t = setup();
   t.sched.onBrainStatus("thinking");
@@ -83,7 +83,7 @@ test("a pass held back by a busy cortex starts when it goes idle, once", async (
   assert.equal(t.passes.length, 1, "scheduled only once");
 });
 
-// @spec MEM-CONSOL-003
+// @spec MEM-NOTES-CONSOL-003
 test("a running pass waits between viewers while the cortex is thinking or speaking and resumes on idle or muted", async () => {
   const t = setup();
   t.state.dirty = 5;
@@ -107,7 +107,7 @@ test("a running pass waits between viewers while the cortex is thinking or speak
   await again;
 });
 
-// @spec MEM-CONSOL-015
+// @spec MEM-NOTES-CONSOL-015
 test("at startup a pass is scheduled when the dirty count is at or above the threshold", async () => {
   const below = setup({}, 2);
   await below.sched.startup();
@@ -117,13 +117,13 @@ test("at startup a pass is scheduled when the dirty count is at or above the thr
   assert.equal(at.passes.length, 1);
 });
 
-// @spec MEM-CONSOL-013
+// @spec MEM-NOTES-CONSOL-013
 test("at startup with the shutdown flag set and dirty notes, one pass is scheduled (idle-gated) and the flag is cleared when it completes", async () => {
   const t = setup({}, 1);
   t.meta.set(META_SHUTDOWN_RUN_OWED, "true");
   t.sched.onBrainStatus("thinking");
   await t.sched.startup();
-  assert.equal(t.passes.length, 0, "subject to MEM-CONSOL-002");
+  assert.equal(t.passes.length, 0, "subject to MEM-NOTES-CONSOL-002");
   t.sched.onBrainStatus("idle");
   assert.equal(t.passes.length, 1);
   assert.equal(t.meta.get(META_SHUTDOWN_RUN_OWED), "true", "not cleared before the pass completes");
@@ -132,7 +132,7 @@ test("at startup with the shutdown flag set and dirty notes, one pass is schedul
   assert.equal(t.meta.get(META_SHUTDOWN_RUN_OWED), "false");
 });
 
-// @spec MEM-CONSOL-013
+// @spec MEM-NOTES-CONSOL-013
 test("a shutdown flag with nothing dirty is cleared without a pass, and a flag stays set when the pass was skipped or interrupted", async () => {
   const none = setup({}, 0);
   none.meta.set(META_SHUTDOWN_RUN_OWED, "true");
@@ -149,7 +149,7 @@ test("a shutdown flag with nothing dirty is cleared without a pass, and a flag s
   }
 });
 
-// @spec MEM-CONSOL-013
+// @spec MEM-NOTES-CONSOL-013
 test("a graceful shutdown stops the pass and sets the flag before the store closes, whichever way the stack was stopped", async () => {
   const t = setup({}, 5);
   await t.sched.startup();
@@ -163,7 +163,7 @@ test("a graceful shutdown stops the pass and sets the flag before the store clos
   assert.equal(idle.meta.get(META_SHUTDOWN_RUN_OWED), "true", "set even when nothing ran");
 });
 
-// @spec MEM-CONSOL-013
+// @spec MEM-NOTES-CONSOL-013
 test("a failing flag write at shutdown is logged, not thrown", async () => {
   const t = setup();
   (t.sched as unknown as { deps: { store: { setMeta: () => Promise<void> } } }).deps.store.setMeta = async () => { throw new Error("db closed"); };
@@ -171,7 +171,7 @@ test("a failing flag write at shutdown is logged, not thrown", async () => {
   assert.ok(t.lines.some((l) => l.level === "warn"));
 });
 
-// @spec MEM-CONSOL-011
+// @spec MEM-NOTES-CONSOL-011
 test("a failing pass is logged and a later trigger can schedule another", async () => {
   const t = setup();
   t.state.dirty = 5;
@@ -183,7 +183,7 @@ test("a failing pass is logged and a later trigger can schedule another", async 
   assert.equal(t.passes.length, 2);
 });
 
-// @spec MEM-CONSOL-001
+// @spec MEM-NOTES-CONSOL-001
 test("a failing dirty count is logged and schedules nothing", async () => {
   const t = setup();
   (t.sched as unknown as { deps: { store: { dirtyNoteCount: () => Promise<number> } } }).deps.store.dirtyNoteCount = async () => { throw new Error("db down"); };
@@ -192,7 +192,7 @@ test("a failing dirty count is logged and schedules nothing", async () => {
   assert.ok(t.lines.some((l) => l.level === "warn"));
 });
 
-// @spec MEM-CONSOL-013
+// @spec MEM-NOTES-CONSOL-013
 test("shutdown's wait for a running pass holds the event loop open until it ends, and leaves no timer behind", async () => {
   const t = setup({}, 5);
   await t.sched.startup();

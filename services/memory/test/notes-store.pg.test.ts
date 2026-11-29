@@ -68,7 +68,7 @@ if (!url) {
   /** A fixed-size embedder: every text maps to the same unit-ish vector of `dims` numbers. */
   const sized = (dims: number): Embedder => ({ embed: async () => new Array<number>(dims).fill(1 / Math.sqrt(dims)) }) as Embedder;
 
-  // @spec MEM-STORE-004
+  // @spec MEM-RT-STORE-004
   test("MemoryStore (postgres): memories has nullable text platform, user_id, message_id and the two lookup indexes", async () => {
     await open(new HashEmbedder()).init();
     const client = new pg.Client({ connectionString: url });
@@ -91,7 +91,7 @@ if (!url) {
     assert.deepEqual((await reader.recentSince({ ts: "9999-01-01T00:00:00.000Z", id: 0 }, 5)), []);
   });
 
-  // @spec MEM-CONSOL-010, MEM-REFLECT-012
+  // @spec MEM-NOTES-CONSOL-010, MEM-REFLECT-012
   test("MemoryStore (postgres): the consolidation lock is exclusive across connections and released afterwards", async () => {
     const a = open(new HashEmbedder());
     const b = open(new HashEmbedder());
@@ -100,7 +100,7 @@ if (!url) {
     assert.deepEqual(await b.withConsolidationLock(async () => "free"), { ran: true, value: "free" });
   });
 
-  // @spec MEM-STORE-002, MEM-REEMBED-001, MEM-REEMBED-002, MEM-REEMBED-003, MEM-REEMBED-004
+  // @spec MEM-RT-STORE-002, MEM-RT-REEMBED-001, MEM-RT-REEMBED-002, MEM-RT-REEMBED-003, MEM-RT-REEMBED-004
   test("MemoryStore (postgres): a table at another dimension is refused, reembed moves every vector, and the rows survive both ways", async () => {
     const base = open(new HashEmbedder()); // 64 dimensions
     await base.init();
@@ -113,7 +113,7 @@ if (!url) {
     const small = open(sized(32));
     try {
       await assert.rejects(small.init(), (err: unknown) => {
-        assert.ok(err instanceof DimensionMismatchError, "startup refuses the mismatching table (MEM-STORE-002)");
+        assert.ok(err instanceof DimensionMismatchError, "startup refuses the mismatching table (MEM-RT-STORE-002)");
         assert.equal(err.embedderDims, 32);
         assert.equal(err.tableDims, 64);
         return true;

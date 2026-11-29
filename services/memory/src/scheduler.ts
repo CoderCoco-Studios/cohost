@@ -30,7 +30,7 @@ export class ConsolidationScheduler {
     return this.cortex === undefined || this.cortex === "idle" || this.cortex === "muted";
   }
 
-  // @spec MEM-CONSOL-002, MEM-CONSOL-003
+  // @spec MEM-NOTES-CONSOL-002, MEM-NOTES-CONSOL-003
   /** The cortex's state, from `brain.status`. */
   onBrainStatus(state: CortexState): void {
     this.cortex = state;
@@ -41,7 +41,7 @@ export class ConsolidationScheduler {
     this.start();
   }
 
-  // @spec MEM-CONSOL-001
+  // @spec MEM-NOTES-CONSOL-001
   /** Call after notes become dirty: schedules a pass when the dirty count has reached `dirty_threshold`. */
   async notifyDirty(): Promise<void> {
     if (this.scheduled || this.running || this.abort.signal.aborted) return;
@@ -52,7 +52,7 @@ export class ConsolidationScheduler {
     }
   }
 
-  // @spec MEM-CONSOL-013, MEM-CONSOL-015
+  // @spec MEM-NOTES-CONSOL-013, MEM-NOTES-CONSOL-015
   /** Call once the store is ready: catch up on notes a previous run left dirty. */
   async startup(): Promise<void> {
     const { store, cfg, log } = this.deps;
@@ -66,7 +66,7 @@ export class ConsolidationScheduler {
     }
   }
 
-  // @spec MEM-CONSOL-013
+  // @spec MEM-NOTES-CONSOL-013
   /** On graceful shutdown: stop any pass (it keeps what it committed), then record that a run is owed. Call before closing the store. */
   async shutdown(graceMs = 1500): Promise<void> {
     this.abort.abort();

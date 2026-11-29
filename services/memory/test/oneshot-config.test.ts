@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 const repo = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..");
 
-// @spec MEM-START-007, STORE-DLV-004
+// @spec MEM-RT-START-007, STORE-DLV-004
 test("consolidate, reembed and reflect receive the memory unit's message, log a projection that does not load through their own logger and exit 1 without opening a store", () => {
   for (const name of ["consolidate", "reembed", "reflect"]) {
     const root = mkdtempSync(join(tmpdir(), `cohost-${name}-`));

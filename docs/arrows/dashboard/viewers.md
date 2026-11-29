@@ -9,7 +9,7 @@ The Viewers page: its master and detail layout, its routes, their access protect
 Orientation:
 
 - Design: [viewers-design.md](../../intent/dashboard/viewers/viewers-design.md); the shared process, listener and gate model is the sub-HLD's.
-- Cross-segment edges: Memory owns the notes and answers the page over a bus request and reply (memory, Viewer notes).
+- Cross-segment edges: Memory owns the notes and answers the page over a bus request and reply ([memory/notes](../../intent/memory/notes/notes-design.md#owner-operations); `set_regular` and the Discord links: [memory/viewers](../../intent/memory/viewers/viewers-design.md#owner-operations-on-viewers)).
 
 ## References
 

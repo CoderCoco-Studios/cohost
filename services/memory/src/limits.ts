@@ -11,7 +11,7 @@ export interface TextLimits {
   speechMax: number;
 }
 
-// @spec MEM-WRITE-008
+// @spec MEM-EPI-WRITE-008
 /** A viewer or speaker name as memory keeps it: bounded, and `unknown` when nothing remains. */
 export const intakeName = (raw: string, max: number): string => boundText(raw, max) || UNKNOWN_NAME;
 

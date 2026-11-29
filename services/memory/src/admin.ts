@@ -23,7 +23,7 @@ const idOf = (s: string): number | undefined => (/^\d{1,15}$/.test(s) ? Number(s
 const viewerData = (v: ViewerSummary | (Omit<ViewerSummary, "noteCount"> & { noteCount?: number })) => ({
   key: v.key, display: v.display, regular: v.regular, regularManual: v.regularManual, msgCount: v.msgCount,
   ...(v.noteCount === undefined ? {} : { noteCount: v.noteCount }),
-  // @spec MEM-VOICE-009
+  // @spec MEM-NOTES-VOICE-009
   ...(isVoiceKey(v.key) ? { voice: true, discordId: v.key.slice(VOICE_PREFIX.length) } : {}),
 });
 
@@ -35,7 +35,7 @@ const deletionData = (d: DeletionRow) => ({
   id: String(d.id), layer: d.layer, category: d.category, text: d.text, hint: d.hint, reason: d.reason, deletedAt: d.deletedAt.getTime(),
 });
 
-// @spec MEM-ADMIN-001, MEM-ADMIN-002, MEM-ADMIN-003, MEM-ADMIN-004, MEM-ADMIN-005, MEM-ADMIN-006, MEM-ADMIN-007, MEM-VOICE-005, MEM-VOICE-006, MEM-VOICE-009
+// @spec MEM-NOTES-ADMIN-001, MEM-NOTES-ADMIN-002, MEM-NOTES-ADMIN-003, MEM-NOTES-ADMIN-004, MEM-NOTES-ADMIN-005, MEM-VWR-ADMIN-006, MEM-NOTES-ADMIN-007, MEM-VWR-VOICE-005, MEM-VWR-VOICE-006, MEM-NOTES-VOICE-009
 /**
  * Runs one owner operation from the dashboard's Viewers page and returns the reply's `ok` / `data` / `error`.
  * A missing viewer, note or deletion record is `not_found`; any other failure is `failed` with the error text.

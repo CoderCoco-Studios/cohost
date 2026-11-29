@@ -12,13 +12,13 @@ export type NotesEntry = BusEvent<"memory.notes.request">["data"]["viewers"][num
 export type SurfaceStore = Pick<MemoryBackend, "findNameKeyedViewerByDisplay" | "getLinkedViewer" | "getViewer" | "listNotes" | "markSurfaced">;
 
 /**
- * The viewer row an entry names (MEM-SURF-002, MEM-SURF-006, MEM-SURF-007): by the `viewerKey` of its platform and id, by the
- * `viewerKey` of its platform and name, or, with no platform, by display name among the name-keyed rows only (MEM-SURF-006). A link's
- * `discord_display` is never a name key (MEM-VOICE-007).
+ * The viewer row an entry names (MEM-NOTES-SURF-002, MEM-NOTES-SURF-006, MEM-NOTES-SURF-007): by the `viewerKey` of its platform and id, by the
+ * `viewerKey` of its platform and name, or, with no platform, by display name among the name-keyed rows only (MEM-NOTES-SURF-006). A link's
+ * `discord_display` is never a name key (MEM-NOTES-VOICE-007).
  */
-// @spec MEM-SURF-002, MEM-SURF-006, MEM-SURF-007, MEM-SURF-008, MEM-VOICE-007
+// @spec MEM-NOTES-SURF-002, MEM-NOTES-SURF-006, MEM-NOTES-SURF-007, MEM-NOTES-SURF-008, MEM-NOTES-VOICE-007
 async function resolveEntry(store: SurfaceStore, e: NotesEntry) {
-  if (e.speakerId) return store.getLinkedViewer(e.speakerId); // MEM-SURF-008: only through the link, never the voice row
+  if (e.speakerId) return store.getLinkedViewer(e.speakerId); // MEM-NOTES-SURF-008: only through the link, never the voice row
   if (e.platform && e.userId) return store.getViewer(viewerKey({ platform: e.platform, userId: e.userId, user: e.user }));
   if (e.platform) return store.getViewer(viewerKey({ platform: e.platform, user: e.user }));
   return store.findNameKeyedViewerByDisplay(e.user);
@@ -27,11 +27,11 @@ async function resolveEntry(store: SurfaceStore, e: NotesEntry) {
 const HOUR_MS = 3_600_000;
 const isSensitive = (n: Pick<NoteRow, "category">): boolean => n.category !== "general";
 
-// @spec MEM-SURF-001, MEM-SURF-002, MEM-SURF-003, MEM-SURF-004, MEM-SURF-006, MEM-SURF-007
+// @spec MEM-NOTES-SURF-001, MEM-NOTES-SURF-002, MEM-NOTES-SURF-003, MEM-NOTES-SURF-004, MEM-NOTES-SURF-006, MEM-NOTES-SURF-007
 /**
  * The notes the cortex gets for a reply: one entry per request entry that resolves to a viewer, in request order. The first
  * entry is the viewer replied to; the rest are other viewers in the cortex's window. Throws when the store fails
- * (the region answers an empty list, MEM-SURF-005).
+ * (the region answers an empty list, MEM-NOTES-SURF-005).
  */
 export async function buildNotesReply(
   store: SurfaceStore,

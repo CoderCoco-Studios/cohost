@@ -278,7 +278,7 @@ The guard has no model and no I/O, so it has no fallback of its own and no failu
 
 ## Hash embedding
 
-The deterministic offline embedder is not a shared-runtime module: `@cohost/llm`'s `HashEmbedder` is the one implementation, and memory's in-memory store embeds with it instead of a hasher of its own (memory MEM-BACKEND-004). It stays in `@cohost/llm` because it implements that package's `Embedder` interface, and moving it here would make this package depend on `@cohost/llm`.
+The deterministic offline embedder is not a shared-runtime module: `@cohost/llm`'s `HashEmbedder` is the one implementation, and memory's in-memory store embeds with it instead of a hasher of its own (memory MEM-RT-BACKEND-004). It stays in `@cohost/llm` because it implements that package's `Embedder` interface, and moving it here would make this package depend on `@cohost/llm`.
 
 ## Boundary: what stays in a service
 

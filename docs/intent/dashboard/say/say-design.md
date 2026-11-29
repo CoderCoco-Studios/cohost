@@ -36,7 +36,7 @@ An operator line goes through the co-host's real code and nothing else: the dash
 | avatar | For a preview, set no emotion from its `brain.say` (AVATAR-BUS-002) and do not lip-sync its `voice.playing` |
 | affect | Do not nudge the mood for a preview `brain.say` (AFF-IN-006) |
 | working-memory | Keep a preview line out of every region's transcript |
-| memory | Do not remember a preview `brain.say` as a `self` memory (MEM-WRITE-003) |
+| memory | Do not remember a preview `brain.say` as a `self` memory (MEM-EPI-WRITE-003) |
 | ears | Ignore a preview's `voice.playing` and `voice.done` in the echo gate (EARS-ECHO-001) |
 
 ## Playback on the page

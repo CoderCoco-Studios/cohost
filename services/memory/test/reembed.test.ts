@@ -25,7 +25,7 @@ function fakeStore(over: { locked?: boolean; result?: { dims: number; tables: Re
   return { store, calls, logs, log };
 }
 
-// @spec MEM-REEMBED-001, MEM-REEMBED-004
+// @spec MEM-RT-REEMBED-001, MEM-RT-REEMBED-004
 test("reembed runs under the consolidation lock, reports the rows it migrated and closes the store", async () => {
   const f = fakeStore();
   const res = await runReembed({ cfg: testConfig(), store: f.store, log: f.log });
@@ -33,7 +33,7 @@ test("reembed runs under the consolidation lock, reports the rows it migrated an
   assert.deepEqual(f.calls, ["lock", "reembed", "unlock", "close"]);
 });
 
-// @spec MEM-REEMBED-002
+// @spec MEM-RT-REEMBED-002
 test("reembed with nothing to migrate says so and succeeds", async () => {
   const f = fakeStore({ result: { dims: 8, tables: {} } });
   const res = await runReembed({ cfg: testConfig(), store: f.store, log: f.log });
@@ -41,7 +41,7 @@ test("reembed with nothing to migrate says so and succeeds", async () => {
   assert.ok(f.logs.some((l) => /unchanged/.test(l)));
 });
 
-// @spec MEM-REEMBED-004
+// @spec MEM-RT-REEMBED-004
 test("reembed fails without migrating anything while another pass holds the lock", async () => {
   const f = fakeStore({ locked: true });
   await assert.rejects(runReembed({ cfg: testConfig(), store: f.store, log: f.log }), /consolidation lock/);
@@ -49,7 +49,7 @@ test("reembed fails without migrating anything while another pass holds the lock
   assert.ok(f.calls.includes("close"));
 });
 
-// @spec MEM-REEMBED-005
+// @spec MEM-RT-REEMBED-005
 test("reembed with the in-memory store warns and does nothing", async () => {
   const f = fakeStore();
   const cfg = testConfig({ brain: { memory: { store: "memory" } } });
@@ -58,7 +58,7 @@ test("reembed with the in-memory store warns and does nothing", async () => {
   assert.ok(f.logs.some((l) => l.startsWith("warn")));
 });
 
-// @spec MEM-REEMBED-006
+// @spec MEM-RT-REEMBED-006
 test("a failing step rejects (the entry point exits 1) and the store is still closed, lock released", async () => {
   const f = fakeStore({ fail: true });
   await assert.rejects(runReembed({ cfg: testConfig(), store: f.store, log: f.log }), /ollama unreachable/);
@@ -119,7 +119,7 @@ function reembedStore(tables: Record<string, Table | undefined>, embedDims: numb
 const DROP_OLD = /DROP COLUMN embedding$/;
 const memRows = () => [{ id: "1", who: "bob", text: "hi" }, { id: "2", who: "amy", text: "yo" }, { id: "3", who: "bob", text: "gg" }];
 
-// @spec MEM-REEMBED-001, MEM-REEMBED-003
+// @spec MEM-RT-REEMBED-001, MEM-RT-REEMBED-003
 test("MemoryStore.reembed stages new vectors for every table, then swaps all columns in one transaction and rebuilds the index", async () => {
   const t = reembedStore({
     memories: { dims: 4, rows: memRows() },
@@ -142,7 +142,7 @@ test("MemoryStore.reembed stages new vectors for every table, then swaps all col
   assert.equal(t.tables.memories!.dims, 8);
 });
 
-// @spec MEM-REEMBED-002
+// @spec MEM-RT-REEMBED-002
 test("MemoryStore.reembed changes nothing when every column already has the embedder's dimension", async () => {
   const t = reembedStore({ memories: { dims: 8, rows: memRows() }, viewer_notes: { dims: 8, rows: [] }, viewer_note_deletions: undefined }, 8);
   assert.deepEqual(await t.s.reembed(), { dims: 8, tables: {} });
@@ -150,7 +150,7 @@ test("MemoryStore.reembed changes nothing when every column already has the embe
   assert.deepEqual(t.embedded, []);
 });
 
-// @spec MEM-REEMBED-003
+// @spec MEM-RT-REEMBED-003
 test("a failed run rolls nothing forward: the old columns are never dropped and a rerun embeds only the rows still missing", async () => {
   const tables: Record<string, Table> = { memories: { dims: 4, rows: memRows() }, viewer_notes: { dims: 4, rows: [] }, viewer_note_deletions: { dims: 4, rows: [] } };
   const first = reembedStore(tables, 8, { failEmbedAt: 3 });
@@ -164,7 +164,7 @@ test("a failed run rolls nothing forward: the old columns are never dropped and 
   assert.equal(tables.memories!.dims, 8);
 });
 
-// @spec MEM-REEMBED-003
+// @spec MEM-RT-REEMBED-003
 test("a staging column left by a run with another embedder (another dimension) is dropped and started afresh", async () => {
   const t = reembedStore({ memories: { dims: 4, staging: 6, rows: memRows().map((r) => ({ ...r, staged: true })) }, viewer_notes: undefined, viewer_note_deletions: undefined }, 8);
   await t.s.reembed();
@@ -172,7 +172,7 @@ test("a staging column left by a run with another embedder (another dimension) i
   assert.ok(t.queries.some((q) => q.sql.includes("DROP COLUMN embedding_new")));
 });
 
-// @spec MEM-REEMBED-001
+// @spec MEM-RT-REEMBED-001
 test("the in-memory store has nothing to migrate", async () => {
   const s = new InMemoryStore(testConfig().brain.memory);
   assert.deepEqual(await s.reembed(), { dims: 64, tables: {} });

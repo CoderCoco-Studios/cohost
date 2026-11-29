@@ -10,7 +10,7 @@ const DAY = 86_400_000;
 const T0 = new Date("2026-01-01T00:00:00Z").getTime();
 const note = (layer: "core" | "recent", strength = 1) => ({ layer, strength, strengthAt: new Date(T0) });
 
-// @spec MEM-NOTE-002
+// @spec MEM-NOTES-NOTE-002
 test("effective strength halves every half-life of the note's layer", () => {
   assert.equal(effectiveStrength(note("recent"), T0, cfg), 1);
   assert.equal(effectiveStrength(note("recent"), T0 + 7 * DAY, cfg), 0.5);
@@ -21,7 +21,7 @@ test("effective strength halves every half-life of the note's layer", () => {
   assert.equal(effectiveStrength(note("recent"), T0 + DAY, slow), 0.5);
 });
 
-// @spec MEM-NOTE-003
+// @spec MEM-NOTES-NOTE-003
 test("effective strength is clamped to 0..1 and a non-finite result counts as 0", () => {
   assert.equal(effectiveStrength(note("recent"), T0 + 1e9 * DAY, cfg), 0); // underflow
   assert.equal(effectiveStrength(note("recent", 1), T0 - 7 * DAY, cfg), 1); // 2.0 clamps to 1
@@ -34,7 +34,7 @@ test("effective strength is clamped to 0..1 and a non-finite result counts as 0"
   assert.equal(clamp01(0.4), 0.4);
 });
 
-// @spec MEM-NOTE-005
+// @spec MEM-NOTES-NOTE-005
 test("reinforcement closes `reinforce` of the gap to full strength", () => {
   assert.ok(Math.abs(reinforcedStrength(0.5, cfg) - 0.8) < 1e-12); // 0.5 + 0.5 * 0.6
   assert.equal(reinforcedStrength(1, cfg), 1);
@@ -42,7 +42,7 @@ test("reinforcement closes `reinforce` of the gap to full strength", () => {
   assert.equal(reinforcedStrength(0.3, { ...cfg, reinforce: 0 }), 0.3);
 });
 
-// @spec MEM-NOTE-010
+// @spec MEM-NOTES-NOTE-010
 test("health and family notes always carry a handling hint, defaulting by category", () => {
   assert.equal(defaultHint("general"), undefined);
   assert.equal(defaultHint("health"), "only if they bring it up; never quote it");

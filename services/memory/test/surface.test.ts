@@ -20,7 +20,7 @@ async function viewer(store: InMemoryStore, key: string, display: string, messag
 const note = (store: InMemoryStore, userKey: string, text: string, extra: Record<string, unknown> = {}) =>
   store.insertNote({ userKey, category: "general", text, ...extra });
 
-// @spec MEM-SURF-001, MEM-SURF-002
+// @spec MEM-NOTES-SURF-001, MEM-NOTES-SURF-002
 test("one entry per resolved name in request order, with regular and msgCount; unresolved names are omitted", async () => {
   const { store, ask } = setup();
   await viewer(store, "twitch:name:u1", "Alice", 5);
@@ -33,7 +33,7 @@ test("one entry per resolved name in request order, with regular and msgCount; u
   assert.deepEqual(await ask([]), []);
 });
 
-// @spec MEM-SURF-001
+// @spec MEM-NOTES-SURF-001
 test("the same viewer named twice is listed once; the reply carries no subscriber status", async () => {
   const { store, ask } = setup();
   await store.touchViewer("twitch:name:u1", "Alice", { isSub: true });
@@ -42,7 +42,7 @@ test("the same viewer named twice is listed once; the reply carries no subscribe
   assert.deepEqual(Object.keys(out[0]!).toSorted(), ["msgCount", "notes", "regular", "user"]);
 });
 
-// @spec MEM-SURF-001
+// @spec MEM-NOTES-SURF-001
 test("a general note keeps its hint when it has one; one without has no hint field", async () => {
   const { store, ask } = setup();
   await viewer(store, "twitch:name:u1", "Alice");
@@ -54,7 +54,7 @@ test("a general note keeps its hint when it has one; one without has no hint fie
   assert.equal("hint" in byText.get("likes cats")!, false);
 });
 
-// @spec MEM-SURF-003
+// @spec MEM-NOTES-SURF-003
 test("notes fade by effective strength: strongest first, below drop_below left out", async () => {
   const { store, ask, advance } = setup();
   await viewer(store, "twitch:name:u1", "Alice");
@@ -68,7 +68,7 @@ test("notes fade by effective strength: strongest first, below drop_below left o
   assert.deepEqual((await ask(["Alice"]))[0]!.notes, [], "both are below 0.1 now, though no pass has deleted them");
 });
 
-// @spec MEM-SURF-003
+// @spec MEM-NOTES-SURF-003
 test("a note exactly at the drop_below boundary is still sent", async () => {
   const { store, ask } = setup();
   await viewer(store, "twitch:name:u1", "Alice");
@@ -76,7 +76,7 @@ test("a note exactly at the drop_below boundary is still sent", async () => {
   assert.equal((await ask(["Alice"]))[0]!.notes.length, 1);
 });
 
-// @spec MEM-SURF-003
+// @spec MEM-NOTES-SURF-003
 test("at most max_notes_per_viewer each and max_notes_total overall, filling viewers in request order", async () => {
   const { store, ask } = setup({ max_notes_per_viewer: 2, max_notes_total: 3 });
   for (const [k, n] of [["twitch:name:u1", "A"], ["twitch:name:u2", "B"], ["twitch:name:u3", "C"]] as const) {
@@ -91,7 +91,7 @@ test("at most max_notes_per_viewer each and max_notes_total overall, filling vie
   ]);
 });
 
-// @spec MEM-SURF-004
+// @spec MEM-NOTES-SURF-004
 test("health and family notes: category and hint only, never the text, replied-to viewer only", async () => {
   const { store, ask } = setup();
   await viewer(store, "twitch:name:u1", "Alice");
@@ -109,7 +109,7 @@ test("health and family notes: category and hint only, never the text, replied-t
   assert.doesNotMatch(JSON.stringify(out), /fatigue|passed away|surgery/);
 });
 
-// @spec MEM-SURF-004
+// @spec MEM-NOTES-SURF-004
 test("a viewer is the replied-to one only when first in users; as a later name their sensitive notes stay home", async () => {
   const { store, ask } = setup();
   await viewer(store, "twitch:name:u1", "Alice");
@@ -119,7 +119,7 @@ test("a viewer is the replied-to one only when first in users; as a later name t
   assert.equal((await ask(["Alice", "Bob"]))[0]!.notes.length, 1);
 });
 
-// @spec MEM-SURF-004
+// @spec MEM-NOTES-SURF-004
 test("a sensitive note is included at most once per sensitive_cooldown_hours and the time is recorded", async () => {
   const { store, ask, advance, now } = setup({ sensitive_cooldown_hours: 24 });
   await viewer(store, "twitch:name:u1", "Alice");
@@ -135,7 +135,7 @@ test("a sensitive note is included at most once per sensitive_cooldown_hours and
   assert.deepEqual((await ask(["Alice"]))[0]!.notes.map((n) => n.category).toSorted(), ["family", "general"], "cooldown elapsed");
 });
 
-// @spec MEM-SURF-004
+// @spec MEM-NOTES-SURF-004
 test("a sensitive note cut by a cap is not included and not recorded as surfaced", async () => {
   const { store, ask } = setup({ max_notes_per_viewer: 1 });
   await viewer(store, "twitch:name:u1", "Alice");
@@ -145,14 +145,14 @@ test("a sensitive note cut by a cap is not included and not recorded as surfaced
   assert.equal((await store.listNotes("twitch:name:u1")).find((n) => n.id === s.id)!.lastSurfacedAt, null);
 });
 
-// @spec MEM-SURF-005
+// @spec MEM-NOTES-SURF-005
 test("a failing store makes buildNotesReply throw so the region handler can answer an empty list", async () => {
   const { cfg } = setup();
   const broken = { findNameKeyedViewerByDisplay: async () => { throw new Error("db down"); }, listNotes: async () => [], markSurfaced: async () => {} };
   await assert.rejects(buildNotesReply(broken as never, cfg, [{ user: "Alice" }], T0), /db down/);
 });
 
-// @spec MEM-REG-002
+// @spec MEM-VWR-REG-002
 test("a viewer on their first message gets a note captured and surfaced: regular status gates neither", async () => {
   const { store, cfg } = setup();
   const onEvent = createCaptureHandler({
@@ -165,7 +165,7 @@ test("a viewer on their first message gets a note captured and surfaced: regular
   assert.deepEqual(v!.notes.map((n) => n.text), ["just got a Steam Deck"]);
 });
 
-// @spec MEM-VOICE-008
+// @spec MEM-NOTES-VOICE-008
 test("a linked voice viewer's health note reaches the cortex as a hint only, once per cooldown, on the chat viewer that carries it", async () => {
   const { store, cfg, advance, now } = setup();
   const chat = viewerKey({ platform: "twitch", userId: "ID1", user: "Chris" });
@@ -187,7 +187,7 @@ test("a linked voice viewer's health note reaches the cortex as a hint only, onc
   assert.ok((await ask())[0]!.notes.some((n) => n.category === "health"));
 });
 
-// @spec MEM-VOICE-007, MEM-SURF-006
+// @spec MEM-NOTES-VOICE-007, MEM-NOTES-SURF-006
 test("a linked speaker's Discord display name finds nothing: not the chat viewer the link names, not the voice row", async () => {
   const { store, ask } = setup();
   const chat = viewerKey({ platform: "twitch", userId: "ID1", user: "BobChat" });
@@ -206,7 +206,7 @@ test("a linked speaker's Discord display name finds nothing: not the chat viewer
   assert.deepEqual((await ask(["Nia"])).map((v) => v.notes.map((n) => n.text)), [["likes tea"]], "the viewer's own display still resolves");
 });
 
-// @spec MEM-SURF-006
+// @spec MEM-NOTES-SURF-006
 test("an unlinked voice viewer is never reached by an entry with no platform, whatever its display", async () => {
   const { store, ask } = setup();
   await store.touchSpeaker("D9", "Chris");
@@ -218,7 +218,7 @@ test("an unlinked voice viewer is never reached by an entry with no platform, wh
 type Entry = { user: string; platform?: "twitch" | "youtube" | "discord"; userId?: string };
 const askEntries = (s: ReturnType<typeof setup>, entries: Entry[]) => buildNotesReply(s.store, s.cfg, entries as never, s.now());
 
-// @spec MEM-SURF-002, MEM-VIEWER-010
+// @spec MEM-NOTES-SURF-002, MEM-VWR-VIEWER-010
 test("an entry with platform and userId resolves only to the row of that key; a same-named viewer on another platform never answers", async () => {
   const s = setup();
   const tw = viewerKey({ platform: "twitch", userId: "111", user: "Sam" });
@@ -233,7 +233,7 @@ test("an entry with platform and userId resolves only to the row of that key; a 
   assert.deepEqual(await askEntries(s, [{ user: "Sam", platform: "youtube", userId: "ucsam" }]), [], "an id is never case-folded");
 });
 
-// @spec MEM-SURF-001
+// @spec MEM-NOTES-SURF-001
 test("each reply entry echoes the platform and userId of the request entry it answers", async () => {
   const s = setup();
   await viewer(s.store, viewerKey({ platform: "twitch", userId: "111", user: "Sam" }), "Sam");
@@ -245,7 +245,7 @@ test("each reply entry echoes the platform and userId of the request entry it an
   );
 });
 
-// @spec MEM-SURF-007
+// @spec MEM-NOTES-SURF-007
 test("an entry with a platform and no userId resolves by the name key of that platform and never by display name", async () => {
   const s = setup();
   await viewer(s.store, viewerKey({ platform: "twitch", user: "Kit" }), "Kit");
@@ -255,7 +255,7 @@ test("an entry with a platform and no userId resolves by the name key of that pl
   assert.deepEqual(await askEntries(s, [{ user: "Kit", platform: "discord" }]), [], "no name-key row on that platform");
 });
 
-// @spec MEM-SURF-006
+// @spec MEM-NOTES-SURF-006
 test("an entry with no platform resolves by display name among name-keyed rows only, case-insensitively, to the latest last_seen", async () => {
   const s = setup();
   const a = viewerKey({ platform: "twitch", user: "Sam" });
@@ -269,7 +269,7 @@ test("an entry with no platform resolves by display name among name-keyed rows o
   assert.deepEqual(out.map((v) => v.notes.map((n) => n.text)), [["newer sam"]]);
 });
 
-// @spec MEM-SURF-006
+// @spec MEM-NOTES-SURF-006
 test("an id-keyed row is never picked by a no-platform entry, even when it is the latest seen or the only row with that display", async () => {
   const s = setup();
   const named = viewerKey({ platform: "twitch", user: "Sam" });
@@ -286,7 +286,7 @@ test("an id-keyed row is never picked by a no-platform entry, even when it is th
   assert.deepEqual(await askEntries(s, [{ user: "Solo" }]), [], "only an id-keyed row has that display: omitted");
 });
 
-// @spec MEM-SURF-006, MEM-VIEWER-010
+// @spec MEM-NOTES-SURF-006, MEM-VWR-VIEWER-010
 test("hostile names and ids cannot address another viewer's row: an entry reaches only the key it builds", async () => {
   const s = setup();
   const victim = viewerKey({ platform: "twitch", userId: "123", user: "Victim" });
@@ -316,14 +316,14 @@ test("hostile names and ids cannot address another viewer's row: an entry reache
   assert.match(await reached({ user: "Victim", platform: "twitch", userId: "123" }), /victim secret/);
 });
 
-// @spec MEM-VIEWER-011
+// @spec MEM-VWR-VIEWER-011
 test("a row keyed in any other format is never read: a display-name entry does not find it", async () => {
   const s = setup();
   await viewer(s.store, "legacy-key", "Old");
   assert.deepEqual(await askEntries(s, [{ user: "Old" }]), []);
 });
 
-// @spec MEM-VOICE-007
+// @spec MEM-NOTES-VOICE-007
 test("an entry with no platform and no display match does not resolve through the linked Discord id's discord_display", async () => {
   const s = setup();
   const chatKey = viewerKey({ platform: "twitch", userId: "42", user: "Dana" });
@@ -336,7 +336,7 @@ test("an entry with no platform and no display match does not resolve through th
   assert.deepEqual((await askEntries(s, [{ user: "Dana", platform: "twitch", userId: "42" }])).map((v) => v.notes.map((n) => n.text)), [["streams late"]], "the linked chat viewer answers by its own key");
 });
 
-// @spec MEM-SURF-004
+// @spec MEM-NOTES-SURF-004
 test("sensitive notes stay hint-only and for the first entry only when entries carry platform and id", async () => {
   const s = setup();
   const a = viewerKey({ platform: "twitch", userId: "1", user: "Alice" });
@@ -350,7 +350,7 @@ test("sensitive notes stay hint-only and for the first entry only when entries c
   assert.doesNotMatch(JSON.stringify(out), /flu|cough/);
 });
 
-// @spec MEM-SURF-008
+// @spec MEM-NOTES-SURF-008
 test("an entry with speakerId reaches the linked chat viewer's notes and echoes the id; unlinked or refused ids find nothing", async () => {
   const { store, cfg, now } = setup();
   const chat = viewerKey({ platform: "twitch", userId: "ID7", user: "Gus" });

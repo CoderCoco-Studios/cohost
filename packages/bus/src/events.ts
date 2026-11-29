@@ -37,6 +37,10 @@ const ERROR_REASONS = ["tool_error", "unavailable", "limit"] as const;
 /** A `tool.catalog` entry's `reason` (BUS-EVT-047). */
 const CATALOG_REASONS = ["not_enabled", "acts_not_allowed", "not_approved", "changed", "server_down"] as const;
 
+/** The line id an operator `say` carries on `control` (BUS-EVT-062): a UUID version 4, either case, kept unchanged. */
+// @spec BUS-EVT-062
+export const LineId = z.uuid({ version: "v4" });
+
 /** `control.routing` (`set_routing`, read by mouth): output id to its live `enabled` flag and, for `discord`, `gain_db`. */
 export const RoutingPatch = z.record(z.string(), z.object({ enabled: z.boolean().optional(), gain_db: z.number().min(-40).max(12).optional() }).strict());
 
@@ -490,7 +494,7 @@ export const EventPayloads = {
   }),
 
   /** Operator controls from the dashboard. */
-  // @spec BUS-EVT-004, BUS-EVT-023
+  // @spec BUS-EVT-004, BUS-EVT-023, BUS-EVT-062
   control: z.object({
     cmd: z.enum(["mute", "unmute", "say", "forget_context", "reload_personality", "pause", "resume", "set_routing"]),
     text: z.string().optional(),
@@ -500,6 +504,8 @@ export const EventPayloads = {
     routing: RoutingPatch.optional(),
     /** `say`: the mouth outputs the line is for; absent = every enabled output. */
     route: LineRoute.optional(),
+    /** `say`: the line id its `brain.say` is published under, minted by the dashboard page (BUS-EVT-062). */
+    id: LineId.optional(),
   }),
 
   /**

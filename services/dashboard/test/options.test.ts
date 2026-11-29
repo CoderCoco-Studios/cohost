@@ -1,7 +1,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { FakeBus, recordingLog } from "@cohost/testing";
+import { FakeBus, recordingLog, reservePort } from "@cohost/testing";
 import { createDashboardHandler } from "../src/routes.js";
 import { testControl } from "./control-fixture.js";
 import { lanHandler } from "../src/host.js";
@@ -106,10 +106,7 @@ test("the upstream address is fixed: nothing in the request (query, headers, pat
 // @spec DASH-OPT-003, DASH-OPT-001
 test("an unreachable backing server is 502 {ok:false, detail} naming the cause, not cached", async () => {
   // a port nothing listens on
-  const gone = http.createServer();
-  await new Promise<void>((r) => gone.listen(0, "127.0.0.1", r));
-  const closed = `http://127.0.0.1:${(gone.address() as { port: number }).port}`;
-  await new Promise<void>((r) => gone.close(() => r()));
+  const closed = `http://127.0.0.1:${await reservePort()}`;
   const t = await boot({ tts: closed, ollama: closed });
   for (const [route, who] of [["/options/voices", /voice/i], ["/options/models", /ollama/i]] as const) {
     const r = await t.get(route);

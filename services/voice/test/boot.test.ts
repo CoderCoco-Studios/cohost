@@ -1,12 +1,12 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import net, { type AddressInfo } from "node:net";
+import type { AddressInfo } from "node:net";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { wavWrap } from "@cohost/shared";
-import { FakeBus, recordingLog, testConfig, waitFor } from "@cohost/testing";
+import { FakeBus, recordingLog, reservePort, testConfig, waitFor } from "@cohost/testing";
 import { runVoice, type VoiceBus, type VoiceBoot } from "../src/boot.js";
 
 type SubscribeCall = { opts: Record<string, unknown>; handler: (ev: never) => unknown };
@@ -90,10 +90,7 @@ test("ready only once the HTTP server listens and the consumer group is position
 
 // @spec VOICE-HTTP-005
 test("listens on the configured port and answers /health", async (ctx) => {
-  const probe = net.createServer();
-  await new Promise<void>((r) => probe.listen(0, r));
-  const port = (probe.address() as AddressInfo).port;
-  await new Promise((r) => probe.close(r));
+  const port = await reservePort();
   const t = boot(ctx, { port });
   void runVoice(t.b);
   await waitFor(() => t.bus.subscribed.length === 1, "subscription");
@@ -148,19 +145,11 @@ test("the stub engine logs a startup warning that utterances are silent", async 
   await t.close();
 });
 
-const freePort = async () => {
-  const probe = net.createServer();
-  await new Promise<void>((r) => probe.listen(0, r));
-  const port = (probe.address() as AddressInfo).port;
-  await new Promise((r) => probe.close(r));
-  return port;
-};
-
 // @spec VOICE-CLIP-008
 test("the stub engine never touches the clip store and answers 404 on the fallback routes", async (ctx) => {
   const root = mkdtempSync(join(tmpdir(), "voice-boot-"));
   const clipDir = join(root, "voice", "fallback-clips");
-  const port = await freePort();
+  const port = await reservePort();
   const t = boot(ctx, { engine: "stub", lines: ["Should never be spoken."], clipDir, port });
   try {
     void runVoice(t.b);
@@ -194,7 +183,7 @@ test("with the kokoro engine, clip generation starts after ready and does not ho
   await new Promise<void>((r) => tts.listen(0, "127.0.0.1", r));
   const savedTts = process.env.TTS_URL;
   process.env.TTS_URL = `http://127.0.0.1:${(tts.address() as AddressInfo).port}`;
-  const port = await freePort();
+  const port = await reservePort();
   const t = boot(ctx, { engine: "kokoro", lines: ["Error: unable to play line."], clipDir, port });
   try {
     void runVoice(t.b);

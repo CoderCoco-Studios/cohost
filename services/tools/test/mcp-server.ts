@@ -7,7 +7,7 @@
 import http, { type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { after } from "node:test";
-import { waitFor } from "@cohost/testing";
+import { reservePort, waitFor } from "@cohost/testing";
 
 /** One request the server read. */
 export interface Seen {
@@ -223,11 +223,7 @@ export class FakeMcp {
 
 /** A URL on a port nothing listens on, for a server that refuses connections. */
 export async function deadUrl(path = "/mcp"): Promise<string> {
-  const s = http.createServer();
-  await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
-  const port = (s.address() as AddressInfo).port;
-  await new Promise<void>((r) => s.close(() => r()));
-  return `http://127.0.0.1:${port}${path}`;
+  return `http://127.0.0.1:${await reservePort()}${path}`;
 }
 
 /**

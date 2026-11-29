@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FakeBus, recordingLog } from "@cohost/testing";
+import { FakeBus, recordingLog, reservePort } from "@cohost/testing";
 import { createDashboardHandler } from "../src/routes.js";
 import { createRecoveryHandler, runRecovery, type RecoveryHandlerDeps, type RecoveryProblem } from "../src/recovery.js";
 import { guardFullSurface } from "../src/host.js";
@@ -425,18 +425,9 @@ test("recovery answers the Access dialog's token check: 401 for a missing or wro
   assert.equal(await r.snapshot(), before);
 });
 
-/** A port nothing listens on right now. */
-async function freePort(): Promise<number> {
-  const probe = http.createServer();
-  await new Promise<void>((r) => probe.listen(0, "127.0.0.1", r));
-  const port = (probe.address() as AddressInfo).port;
-  await new Promise((r) => probe.close(r));
-  return port;
-}
-
 // @spec DASH-RCV-002, DASH-RCV-003, DASH-UNL-001, DASH-CTRL-007
 test("runRecovery started with --host 0.0.0.0 --advanced on invalid settings: the token gates reset-all, the unlock line goes to the terminal printer only", async () => {
-  const port = await freePort();
+  const port = await reservePort();
   const st = await brokenStore("invalid-settings", { edits: { dashboard: { port } } });
   const { checkStore } = await import("@cohost/store");
   const problems = await checkStore(st.opts);

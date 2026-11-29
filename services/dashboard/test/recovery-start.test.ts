@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import http, { request } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writePersonalityOutbox, sha256Hex } from "@cohost/config";
@@ -14,13 +13,7 @@ import { runRecovery, startDashboard } from "../src/recovery.js";
 import { freshUnlockLink } from "../src/unlock-link.js";
 import { AUTH, TOKEN } from "./control-fixture.js";
 import { brokenStore, dbState, repo, testStore, type BrokenCause } from "./store-fixture.js";
-
-/** A port nothing listens on right now. */
-const freePort = (): Promise<number> => new Promise((resolve, reject) => {
-  const s = net.createServer();
-  s.once("error", reject);
-  s.listen(0, "127.0.0.1", () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)); });
-});
+import { reservePort } from "@cohost/testing";
 
 const until = async <T>(what: string, fn: () => Promise<T | undefined>, ms = 30_000): Promise<T> => {
   const end = Date.now() + ms;
@@ -50,7 +43,7 @@ function raw(port: number, method: string, path: string, headers: Record<string,
  * that `cause` broke, on a free port pair stored in its `dashboard` section; `before` runs on the store while it is usable.
  */
 async function built(cause: BrokenCause, o: { before?: (s: Store) => unknown; cwd?: string; docker?: string } = {}) {
-  const [port, lanPort] = [await freePort(), await freePort()];
+  const [port, lanPort] = [await reservePort(), await reservePort()];
   const st = await brokenStore(cause, { edits: { dashboard: { port, lan_port: lanPort } }, ...(o.before ? { before: o.before } : {}) });
   const root = mkdtempSync(join(tmpdir(), "cohost-dash-built-"));
   // The dashboard finds `docker` on PATH (control-plane CTRL-STACK-012): a directory holding only the test's stand-in comes
@@ -290,7 +283,7 @@ function startLive(opts: StoreOptions) {
 test("a store left with no verifier by recovery (an import into a damaged store on the host, a restore of a backup from before the token) is refused at start", async () => {
   // An import on the host over a store damaged while recovery mode runs makes a new store, which holds no verifier. (A store
   // damaged at start binds the default port, which a test must not take; the damage here comes after the listener is up.)
-  const port = await freePort();
+  const port = await reservePort();
   const damaged = await brokenStore("invalid-settings", { edits: { dashboard: { port } } });
   const a = startLive(damaged.opts);
   await until("the recovery listener", async () => ((await fetch(`http://127.0.0.1:${port}/health`)).ok ? true : undefined), 10_000);
@@ -307,7 +300,7 @@ test("a store left with no verifier by recovery (an import into a damaged store 
   assert.ok(a.lines.some((l) => /^fatal .*holds no control token: run mise run config:token/.test(l)), a.lines.join("\n"));
 
   // A restore through the recovery page of a backup taken before the token was set.
-  const port2 = await freePort();
+  const port2 = await reservePort();
   let preToken = "";
   const st = await brokenStore("invalid-settings", {
     edits: { dashboard: { port: port2 } }, token: false,
@@ -361,7 +354,7 @@ test("the day's first start takes a backup of the store; a second start the same
 // @spec DASH-UNL-001, DASH-RCV-028
 test("recovery mode prints the unlock link only while the session key can be read: with invalid settings, not with a newer store or a missing key", async () => {
   for (const [cause, printed] of [["invalid-settings", 1], ["newer-store", 0], ["missing-key", 0]] as const) {
-    const port = await freePort();
+    const port = await reservePort();
     let keyText = "";
     const st = await brokenStore(cause, { edits: { dashboard: { port } }, before: (s) => { keyText = s.recoveryKey(); } });
     const lines: string[] = [];
@@ -389,7 +382,7 @@ test("recovery mode prints the unlock link only while the session key can be rea
 
 // @spec DASH-UNL-007, STORE-TOK-005
 test("freshUnlockLink takes the token from its own environment, else asks for it, and the port from the stored dashboard section", async () => {
-  const port = await freePort();
+  const port = await reservePort();
   const st = await testStore({ edits: { dashboard: { port } } });
   st.close();
   const seen: (string | undefined)[] = [];
@@ -422,7 +415,7 @@ test("freshUnlockLink takes the token from its own environment, else asks for it
 
 // @spec DASH-UNL-007
 test("freshUnlockLink finds the dashboard at its --host address (127.0.0.1 by default, 0.0.0.0 at 127.0.0.1, :: at [::1]) and reads no DASHBOARD_HOST", async () => {
-  const port = await freePort();
+  const port = await reservePort();
   const st = await testStore({ edits: { dashboard: { port } } });
   st.close();
   const server = http.createServer((_req, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ ok: true, url: "http://x/unlock?n=abc" })); });

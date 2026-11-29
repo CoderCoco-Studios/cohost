@@ -2,12 +2,11 @@
 // (the real `dashboardService` on `runService`, both listeners, a throwaway data dir and settings store). Everything is
 // observed over HTTP and on disk, so the tests name no module of the implementation.
 import http from "node:http";
-import net from "node:net";
 import { mkdirSync, mkdtempSync, readdirSync, writeFileSync, existsSync } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FakeBus, recordingLog, testConfig, waitFor } from "@cohost/testing";
+import { FakeBus, recordingLog, reservePort, testConfig, waitFor } from "@cohost/testing";
 import { runService } from "@cohost/shared";
 import type { StackService, StackOps } from "../src/stack.js";
 import type { ModelStore } from "../src/models.js";
@@ -15,6 +14,7 @@ import { dashboardService } from "../src/service.js";
 import type { Store } from "@cohost/store";
 import { TOKEN } from "./control-fixture.js";
 import { testStore } from "./store-fixture.js";
+import { assertStarted } from "./started.js";
 
 export const MiB = 1024 * 1024;
 export { TOKEN };
@@ -164,14 +164,6 @@ const idleStack = (s: StackService): void => {
   s.attach(ops);
 };
 
-async function freePort(): Promise<number> {
-  const s = net.createServer();
-  await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
-  const { port } = s.address() as net.AddressInfo;
-  await new Promise<void>((r) => s.close(() => r()));
-  return port;
-}
-
 export interface RigOpts {
   /** `renderer.*` of the loaded config and of the stored `renderer` section. */
   renderer?: { model?: string; zoom?: number; offset_y?: number; turn?: number };
@@ -235,7 +227,7 @@ export async function rig(t: { after: (fn: () => unknown) => void }, o: RigOpts 
   t.after(() => st.close());
   const store = st.store;
   Object.assign(process.env, { COHOST_TEST_ENV: "1", COHOST_DATA_DIR: data }); // COHOST_DATA_DIR counts only in the test environment
-  const port = await freePort(), lanPort = await freePort();
+  const port = await reservePort(), lanPort = await reservePort();
   const bus = o.bus ?? new DashBus();
   const rec = recordingLog();
   let shutdown: (() => void | Promise<void>) | undefined;
@@ -255,12 +247,14 @@ export async function rig(t: { after: (fn: () => unknown) => void }, o: RigOpts 
     const timer = setTimeout(() => fail(new Error(`no upload wrote its first chunk within ${ANSWER_CAP_MS} ms: its temporary file never opened`)), ANSWER_CAP_MS);
     openedWaiters.push(() => { clearTimeout(timer); ok(); });
   });
-  const svc = dashboardService({ store, root: st.root, redeliver: async () => ({ delivered: [], failures: [] }), env, exit: () => {}, lanHost: o.lanHost ?? "127.0.0.1", attachStack: idleStack, writeModelChunk: writeChunk, modelPause: o.pause, ...o.deps } as never);
+  const exits: number[] = [];
+  const svc = dashboardService({ store, root: st.root, redeliver: async () => ({ delivered: [], failures: [] }), env, exit: (c: number) => { exits.push(c); }, lanHost: o.lanHost ?? "127.0.0.1", attachStack: idleStack, writeModelChunk: writeChunk, modelPause: o.pause, ...o.deps } as never);
   await runService({
     service: "dashboard", health: svc.health, main: svc.main,
     loadConfig: () => testConfig({ dashboard: { port, lan_port: lanPort, ...(o.maxBytes ? { models: { max_bytes: o.maxBytes } } : {}) }, renderer }),
-    createBus: () => bus as never, log: rec.log, onShutdown: (fn) => { shutdown = fn; }, exit: () => {},
+    createBus: () => bus as never, log: rec.log, onShutdown: (fn) => { shutdown = fn; }, exit: (c) => { exits.push(c); },
   });
+  assertStarted(exits, rec.lines);
   await waitFor(() => rec.lines.some((l) => String(l.msg).startsWith("dashboard online:")), "dashboard online", 5000);
   const stop = async (): Promise<void> => { await shutdown?.(); };
   t.after(stop);

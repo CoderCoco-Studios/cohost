@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:net";
+import { reservePort } from "@cohost/testing";
 import { on } from "./helpers.js";
 import { everythingOut, lastHealth, startMcp, waitServer } from "./mcp-helpers.js";
 
@@ -10,14 +10,8 @@ import { everythingOut, lastHealth, startMcp, waitServer } from "./mcp-helpers.j
 
 const LEAKS = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|getaddrinfo|fetch failed/i;
 
-/** A free loopback port that nothing listens on. */
-async function closedPort(): Promise<number> {
-  const srv = createServer();
-  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
-  const port = (srv.address() as { port: number }).port;
-  await new Promise<void>((r) => srv.close(() => r()));
-  return port;
-}
+/** A loopback port that nothing listens on. */
+const closedPort = (): Promise<number> => reservePort();
 
 // @spec TOOL-SVC-011
 test("an MCP server at a host that does not resolve is down, with the service's own sentence and no resolver text anywhere", async () => {

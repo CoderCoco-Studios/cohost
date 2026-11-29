@@ -2,16 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
-import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brokenStore, repo } from "./store-fixture.js";
-
-const freePort = (): Promise<number> => new Promise((resolve, reject) => {
-  const s = net.createServer();
-  s.once("error", reject);
-  s.listen(0, "127.0.0.1", () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)); });
-});
+import { reservePort } from "@cohost/testing";
 
 /**
  * The owner's case behind the logging design: `mise run dashboard` (`node services/dashboard/dist/index.js` from the workspace
@@ -20,7 +14,7 @@ const freePort = (): Promise<number> => new Promise((resolve, reject) => {
  */
 // @spec CFG-LOG-005, CFG-LOG-012, CFG-LOG-013, DASH-RCV-001
 test("a store with invalid settings under the dashboard prints its problems as terminal lines and lands them in data/logs/dashboard.log", { timeout: 60_000 }, async () => {
-  const [port, lanPort] = [await freePort(), await freePort()];
+  const [port, lanPort] = [await reservePort(), await reservePort()];
   const st = await brokenStore("invalid-settings", { edits: { dashboard: { port, lan_port: lanPort } } });
   const root = mkdtempSync(join(tmpdir(), "cohost-dash-log-"));
   const data = st.opts.dataDir!;

@@ -261,6 +261,10 @@ importers:
       '@cohost/working-memory':
         specifier: workspace:*
         version: link:../working-memory
+    devDependencies:
+      '@cohost/testing':
+        specifier: workspace:*
+        version: link:../testing
 
   packages/modules:
     dependencies:

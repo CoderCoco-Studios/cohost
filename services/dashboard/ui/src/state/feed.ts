@@ -2,16 +2,46 @@ import { createStore, type Store } from "./store";
 import { parseCatalog, type CatalogState, type PendingConfirm } from "./tools";
 import type { FeedEvent, ServiceHealth, StackLog, StackProgress, StackSnapshot } from "./types";
 
-/** The event types that get a row in the Activity feed (DASH-UI-002); every other type is dropped from the log. */
-// @spec DASH-UI-042
+/** The event types that get a row in every feed (DASH-UI-002). */
+// @spec DASH-UI-002, DASH-UI-042
 export const FEED_TYPES: ReadonlySet<string> = new Set([
   "chat.message", "brain.say", "vision.summary", "speech.heard", "brain.status", "control", "service.lifecycle",
-  "inject.request", "inject.result", "voice.utterance", "voice.playing", "voice.done",
+  "inject.request", "inject.result", "voice.utterance", "voice.playing", "voice.done", "voice.failed",
   "tool.request", "tool.result", "tool.timer",
 ]);
+/** The part-internal types a lab's feed adds as rows (DASH-BODY-021): kept like the rendered ones, shown only where scoped in. */
+export const PART_INTERNAL_TYPES: ReadonlySet<string> = new Set([
+  "speech.partial", "speech.early", "speech.retracted", "chat.removed", "tool.answer", "attention.focus", "attention.resolve", "affect.state",
+  "memory.recall.request", "memory.recall.reply",
+]);
+/** Whether the feed keeps an event: every rendered or part-internal type, whichever view is open (DASH-BODY-045). */
+export const keptType = (type: string): boolean => FEED_TYPES.has(type) || PART_INTERNAL_TYPES.has(type);
 
-/** Rows the log keeps (DASH-UI-002). */
+/** Rendered rows the log keeps (DASH-UI-002). */
 export const LOG_LIMIT = 300;
+/** Part-internal events the log keeps besides them, and of those the `speech.partial` ones (DASH-BODY-045). */
+export const PART_LIMIT = 300;
+export const PARTIAL_LIMIT = 50;
+
+/**
+ * The log after one more event: the rendered rows capped at `LOG_LIMIT` and, apart from them, the part-internal events at
+ * `PART_LIMIT`, of which at most `PARTIAL_LIMIT` `speech.partial`; each cap drops the oldest of its own kind (DASH-BODY-045).
+ */
+// @spec DASH-UI-002, DASH-BODY-045
+export function keep(events: readonly FeedEvent[], ev: FeedEvent): FeedEvent[] {
+  const next = [...events, ev];
+  const over = (pred: (e: FeedEvent) => boolean, cap: number): Set<FeedEvent> => {
+    const all = next.filter(pred);
+    return new Set(all.slice(0, Math.max(0, all.length - cap)));
+  };
+  const drop = new Set<FeedEvent>([
+    ...over((e) => FEED_TYPES.has(e.type), LOG_LIMIT),
+    ...over((e) => e.type === "speech.partial", PARTIAL_LIMIT),
+  ]);
+  const parts = next.filter((e) => PART_INTERNAL_TYPES.has(e.type) && !drop.has(e));
+  for (const e of parts.slice(0, Math.max(0, parts.length - PART_LIMIT))) drop.add(e);
+  return drop.size ? next.filter((e) => !drop.has(e)) : next;
+}
 /** How long after the socket closes the next attempt starts (DASH-UI-001). */
 export const RECONNECT_MS = 2000;
 /** Event ids remembered so each is handled at most once (DASH-UI-013). */
@@ -35,7 +65,7 @@ export interface FeedState {
    * the record's (a dashboard restarted mid-action has no record and sends none); a new record replaces it either way.
    */
   progressUnconfirmed?: boolean;
-  /** Rendered event types, oldest first, at most `LOG_LIMIT`, replayed events included and flagged. */
+  /** Rendered and part-internal events, oldest first, each kind under its own cap (`keep`), replayed events included and flagged. */
   events: FeedEvent[];
   /** The latest event of each type (`brain.status`, `avatar.state`, ...), whether or not it is a rendered type. */
   latest: Record<string, FeedEvent>;
@@ -117,7 +147,7 @@ function withLine(lines: Record<string, LineRow>, id: string, row: LineRow): Rec
  * snapshots into state, de-duplicates bus events by id, keeps the rendered rows, and reconnects every 2 s while the
  * socket is closed, recording when it stopped and when it will try again for the connection banner.
  */
-// @spec DASH-UI-001, DASH-UI-002, DASH-UI-005, DASH-UI-013, DASH-TOOL-003, DASH-TOOL-004, DASH-TOOL-005, DASH-TOOL-023, DASH-TOOL-024
+// @spec DASH-UI-001, DASH-UI-002, DASH-BODY-045, DASH-UI-005, DASH-UI-013, DASH-TOOL-003, DASH-TOOL-004, DASH-TOOL-005, DASH-TOOL-023, DASH-TOOL-024
 export function createFeed(deps: FeedDeps): Feed {
   const state = createStore<FeedState>(initial());
   const now = deps.now ?? Date.now;
@@ -179,7 +209,7 @@ export function createFeed(deps: FeedDeps): Feed {
     const replay = ev.replay === true;
     const lines = ev.type === "brain.say" || ev.type === "brain.clause" ? nextLines(state.get().lines, ev) : undefined;
     state.set((s) => {
-      const events = FEED_TYPES.has(ev.type) ? [...s.events, ev].slice(-LOG_LIMIT) : s.events;
+      const events = keptType(ev.type) ? keep(s.events, ev) : s.events;
       const cmd = ev.type === "control" ? (ev.data as { cmd?: string }).cmd : undefined;
       return { ...s, events, latest: { ...s.latest, [ev.type]: ev }, muted: cmd === "mute" ? true : cmd === "unmute" ? false : s.muted, ...(lines ? { lines } : {}) };
     });

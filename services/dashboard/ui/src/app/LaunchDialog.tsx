@@ -20,7 +20,9 @@ const Ctx = createContext<LaunchDialogControl>({ open: false, show: () => {} });
 export function useLaunchDialog(): LaunchDialogControl { return useContext(Ctx); }
 
 /** A row whose build or restart has finished: it reads complete, with no step (DASH-UI-055). */
-const FINISHED: ReadonlySet<ProgressRow["state"]> = new Set(["built", "cached", "done"]);
+const FINISHED: ReadonlySet<ProgressRow["state"]> = new Set(["pulled", "built", "cached", "done", "healthy"]);
+/** The states of a row that follows its container (control-plane CTRL-STACK-024): no build step or step count is shown. */
+const CONTAINER: ReadonlySet<ProgressRow["state"]> = new Set(["creating", "created", "starting", "started", "waiting", "healthy"]);
 
 /** What the build log disclosure shows beside a control when `GET /stack/log` is answered 401 (DASH-UI-076). */
 export const LOG_LOCKED = "Unlock the dashboard to copy, download or read the log as text.";
@@ -155,10 +157,24 @@ function BuildLogPane({ p }: { p: StackProgress }) {
   );
 }
 
-function RowView({ r }: { r: ProgressRow }) {
-  const finished = FINISHED.has(r.state);
-  const step = !finished && r.step !== undefined && r.of !== undefined ? `step ${r.step} of ${r.of}` : "";
-  const count = finished ? "complete" : r.total ? `${r.done ?? 0}/${r.total} steps${r.cached ? `, ${r.cached} cached` : ""}` : "";
+/** A byte count in base-1000 units: `B` whole, then `kB`, `MB`, `GB` with one decimal (DASH-UI-055). */
+export function byteSize(n: number): string {
+  const units = ["kB", "MB", "GB", "TB"];
+  if (n < 1000) return `${Math.max(0, Math.round(n))} B`;
+  let v = n / 1000;
+  let i = 0;
+  while (v >= 1000 && i < units.length - 1) { v /= 1000; i++; }
+  return `${v.toFixed(1)} ${units[i]}`;
+}
+
+function RowView({ r, ended }: { r: ProgressRow; ended: boolean }) {
+  // A started container may still become healthy while the action runs; once it has finished ok, started is where it ends.
+  const finished = FINISHED.has(r.state) || (r.state === "started" && ended);
+  const steps = !finished && !CONTAINER.has(r.state);
+  const step = steps && r.step !== undefined && r.of !== undefined ? `step ${r.step} of ${r.of}` : "";
+  const count = finished ? "complete" : steps && r.total ? `${r.done ?? 0}/${r.total} steps${r.cached ? `, ${r.cached} cached` : ""}` : "";
+  // A pull's bytes (DASH-UI-055): a bar with both sizes as text, so the bar never carries the amount alone.
+  const amount = r.state === "pulling" && r.size ? `${byteSize(r.downloaded ?? 0)} of ${byteSize(r.size)}` : "";
   return (
     <tr className={r.state === "failed" ? "launch-row svc-attn" : "launch-row"}>
       <th scope="row"><span className="mono">{r.service}</span></th>
@@ -166,11 +182,18 @@ function RowView({ r }: { r: ProgressRow }) {
       <td>
         <div className="launch-step">
           {step ? <span>{step}</span> : null}
-          {r.current && r.state === "building" ? <span className="mono small muted launch-current" title={r.current}>{r.current}</span> : null}
+          {r.current && (r.state === "building" || r.state === "pulling") ? <span className="mono small muted launch-current" title={r.current}>{r.current}</span> : null}
           {r.detail ? <span className="small">{r.detail}</span> : null}
         </div>
       </td>
-      <td className="small muted">{count}</td>
+      <td className="small muted">
+        {amount ? (
+          <span className="launch-pull">
+            <progress value={r.downloaded ?? 0} max={r.size} aria-label={`${r.service} downloaded: ${amount}`} />
+            <span>{amount}</span>
+          </span>
+        ) : count}
+      </td>
     </tr>
   );
 }
@@ -183,7 +206,7 @@ function Progress({ p, alert }: { p: StackProgress; alert: boolean }) {
       <div className="launch-rows">
         <table className="launch-table" aria-label={`${KIND_LABEL[p.kind]} services`}>
           <thead><tr><th scope="col">Service</th><th scope="col">State</th><th scope="col">Step</th><th scope="col">Progress</th></tr></thead>
-          <tbody>{p.rows.map((r) => <RowView key={r.service} r={r} />)}</tbody>
+          <tbody>{p.rows.map((r) => <RowView key={r.service} r={r} ended={!p.running && p.ok === true} />)}</tbody>
         </table>
       </div>
       {p.failure ? (

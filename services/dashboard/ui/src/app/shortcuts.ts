@@ -2,12 +2,14 @@ import { useEffect, useRef } from "react";
 import { topModal } from "../components/Dialog";
 
 export interface ShortcutActions {
-  /** `/`: open Live and focus the Say field. */
+  /** `/`: open the Mouth lab and focus its line field. */
   say(): void;
   /** `1` to `4`: open the view at that position. */
   view(index: number): void;
   mute(): void;
   help(): void;
+  /** `Esc` with no dialog open: on the Body page, go up one level as the lab's Back control does (DASH-BODY-010). */
+  up(): void;
 }
 
 const EDITABLE = "input, textarea, select, [contenteditable=''], [contenteditable='true']";
@@ -20,7 +22,7 @@ const EDITABLE = "input, textarea, select, [contenteditable=''], [contenteditabl
  * it the `cancel` event itself and cancelling the key's default. A browser acts on Esc only when the keydown is not default-
  * prevented, so it does not also cancel the dialog (or the one behind it); the emulated DOM has no native Esc at all.
  */
-// @spec DASH-NAV-003, DASH-UI-069
+// @spec DASH-NAV-003, DASH-UI-069, DASH-BODY-010
 export function useShortcuts(actions: ShortcutActions): void {
   const ref = useRef(actions);
   ref.current = actions;
@@ -31,6 +33,7 @@ export function useShortcuts(actions: ShortcutActions): void {
       const dialog = topModal();
       if (e.key === "Escape") {
         if (dialog) { e.preventDefault(); dialog.dispatchEvent(new Event("cancel", { cancelable: true })); }
+        else if (!target?.closest?.(EDITABLE)) ref.current.up();
         return;
       }
       if (target?.closest?.(EDITABLE) || (target as HTMLElement | null)?.isContentEditable) return;

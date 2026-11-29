@@ -116,9 +116,9 @@ The `vision` sense needs the screenshot sense running; the [OBS page](../connect
 
 ## How you know it worked
 
-- Send a chat line that mentions the co-host's name using **Test inputs** on the dashboard's Live screen. It should answer within a few seconds.
+- Send a chat line that mentions the co-host's name using **Pretend to be a viewer** in the dashboard's Nerves lab. It should answer within a few seconds.
 - For a reflex, send a line that matches. The co-host answers with one of your lines at once.
-- The [bus](../../start/glossary.md#bus) **Activity** feed on the **Live** screen shows an `attention.focus` event each time salience decides to speak.
+- The [bus](../../start/glossary.md#bus) **Activity** feed in the dashboard's Attention lab shows an `attention.focus` event each time salience decides to speak.
 
 ## If it didn't
 

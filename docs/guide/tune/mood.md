@@ -59,8 +59,8 @@ By default the mood moves by simple rules. You can ask a model instead, which un
 
 ## How you know it worked
 
-- With an avatar connected, the face changes between lines. Without one, the **Avatar** card on the dashboard's Live screen shows the current emotion under the face.
-- The [bus](../../start/glossary.md#bus) **Activity** feed on the **Live** screen shows the mood announcements. The [dashboard tour](../operate/dashboard.md) says where.
+- With an avatar connected, the face changes between lines. Without one, the **Avatar** section of the dashboard's Mouth lab shows the current emotion under the face.
+- The [bus](../../start/glossary.md#bus) **Activity** feed in the dashboard's Mood lab shows the mood announcements. The [dashboard tour](../operate/dashboard.md) says where.
 
 ## If it didn't
 

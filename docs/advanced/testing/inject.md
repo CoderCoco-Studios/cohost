@@ -19,7 +19,7 @@ Every service that talks to the outside world is a publisher and subscriber of [
 
 | Surface | Where | What runs | Needs |
 | --- | --- | --- | --- |
-| Service-level text, image or audio | The **Test inputs** card on the **Live** screen, or `POST /inject/text` with `level: service`, `POST /inject/image`, `POST /inject/audio` | The real path through `chat`, `eyes` or `ears`: the dashboard publishes `inject.request`, the service answers with `inject.result`, and the upload travels through Redis | The target service running; a model or [STT](../../start/glossary.md#stt) server unless its stub engine is on |
+| Service-level text, image or audio | The test inputs of the dashboard's labs (Nerves, Ears, Eyes, Thinking, Attention), or `POST /inject/text` with `level: service`, `POST /inject/image`, `POST /inject/audio` | The real path through `chat`, `eyes` or `ears`: the dashboard publishes `inject.request`, the service answers with `inject.result`, and the upload travels through Redis | The target service running; a model or [STT](../../start/glossary.md#stt) server unless its stub engine is on |
 | Bus-level text | `POST /inject/text` with `level: bus` and `as` set to `chat`, `speech` or `vision` | Publishes `chat.message`, `speech.heard` or `vision.summary` directly with `injected: true`; no `inject.result` | Redis and the dashboard |
 | Any bus event | `mise run bus:pub -- <type> '<json>'` | A zod-validated publish with source `dev-pub` | Redis only |
 | Operator controls | `POST /control` with `say`, `mute`, `unmute`, `forget_context`, `reload_personality`, `pause` or `resume`, and an optional `target` | The `control` event | Redis and the dashboard |

@@ -95,7 +95,7 @@ If you run a Windows `docker.exe` from WSL2, leave `stack.docker_bin` at `auto`,
 ## How you know it worked
 
 - The Services screen shows each running service as `up`, with mode `live` (or `off` for a feature you have not enabled).
-- Typing a line into **Test inputs** gets a reply from the real model, and the reply is spoken on the dashboard page once audio is on in the header.
+- Typing a line into **Pretend to be a viewer** (the dashboard's Nerves lab) gets a reply from the real model, and the reply is spoken on the dashboard page once audio is on in the header.
 - The Services screen lists `redis`, `postgres`, `ollama`, `tts` and `stt` as `up`.
 
 ::: aside

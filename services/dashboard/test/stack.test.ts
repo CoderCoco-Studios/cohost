@@ -45,6 +45,14 @@ const restarter = { restart: async () => ({ ok: true }) };
 const tick = () => new Promise<void>((r) => setImmediate(r));
 /** Waits out a launch's, rebuild's or restart-all's end, which writes its last frame to the headless terminal on a timer. */
 const settled = () => new Promise<void>((r) => setTimeout(r, 20));
+/**
+ * Resolves once the service tells its listeners the action slot is free: a recorded action (launch, rebuild, restart) frees it
+ * only after its progress record has ended, which waits on the headless terminal's write callback, so no fixed tick suffices.
+ */
+const idle = (svc: StackService) => new Promise<void>((resolve) => {
+  if (svc.snapshot().action === null) { resolve(); return; }
+  const off = svc.onChange((s) => { if (s.action === null) { off(); resolve(); } });
+});
 
 // @spec DASH-STACK-001
 test("before any probe the snapshot says Docker is unavailable and nothing has run", () => {
@@ -206,8 +214,9 @@ test("an accepted action runs in the background with its kind as the action; res
   assert.equal(svc.snapshot().action!.phase, "restarting cortex");
   assert.equal(svc.snapshot().state, "up"); // restart-all is not starting/stopping
   assert.equal(f.restarter, restarter);
+  const freed = idle(svc);
   f.finish({ ok: true });
-  await tick();
+  await freed;
   assert.equal(svc.snapshot().action, null);
 });
 

@@ -73,7 +73,7 @@ Mock mode means my answers are canned echoes and my voice is silence. Think of i
 - The Services screen shows every service as `up`, with the mode `mock` on the ones you started isolated. The infrastructure ([Redis](../../start/glossary.md#redis), [Postgres](../../start/glossary.md#postgres), [Ollama](../../start/glossary.md#ollama), [text-to-speech](../../start/glossary.md#tts) and [speech-to-text](../../start/glossary.md#stt)) shows in the **Stack** card rather than the table.
 - The live feed starts filling with fake viewers' messages every few seconds, then with the co-host's replies after them.
 - The preview face on the dashboard moves its mouth in time with each reply. The audio is silent, so the face is all you get.
-- A line you type in **Test inputs** takes the same road and gets an echoed reply.
+- A line you type in **Pretend to be a viewer** (the dashboard's Nerves lab) takes the same road and gets an echoed reply.
 
 Optional pieces (`eyes`, `ears`, `mouth` and the Discord [connector](../../start/glossary.md#connector)) run only when your settings call for them, so with the default settings the Services screen shows them as `Off` rows with the reason. You do not need them to see a healthy stack.
 

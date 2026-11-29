@@ -20,7 +20,7 @@ function boot(hash = "", opts: { sink?: boolean; unlocked?: boolean } = {}) {
 const frame = (app: ReturnType<typeof makeApp>, payload: unknown) => act(() => { app.socket().message(payload); });
 
 test("the registry holds the four screens in nav order, each a module the screen agents fill in", () => {
-  assert.deepEqual(ids(), ["live", "services", "viewers", "settings"]);
+  assert.deepEqual(ids(), ["body", "services", "viewers", "settings"]);
   assert.deepEqual(SCREENS.map((s) => s.shortcut), ["1", "2", "3", "4"]);
   for (const s of SCREENS) assert.equal(typeof s.Screen, "function");
 });
@@ -53,11 +53,11 @@ test("the header holds, in order and each as a header-group: the brand, the nav,
 });
 
 // @spec DASH-NAV-002, DASH-UI-024
-test("the nav lists Live, Services, Viewers, Settings and then a Docs link that opens /cohost/ in a new tab", () => {
+test("the nav lists Body, Services, Viewers, Settings and then a Docs link that opens /cohost/ in a new tab", () => {
   boot();
   const nav = screen.getByRole("navigation", { name: "Main" });
   const items = [...nav.querySelectorAll("a")];
-  assert.deepEqual(items.map((a) => a.textContent), ["Live", "Services", "Viewers", "Settings", "Docs"]);
+  assert.deepEqual(items.map((a) => a.textContent), ["Body", "Services", "Viewers", "Settings", "Docs"]);
   const docs = items[4]!;
   assert.equal(docs.getAttribute("href"), "/cohost/");
   assert.equal(docs.getAttribute("target"), "_blank");
@@ -85,7 +85,7 @@ test("the hash picks the view, the nav marks it aria-current=page and nothing el
   assert.deepEqual(current(), ["Services"]);
   assert.equal(screen.getByRole("heading", { level: 1 }).textContent, "Services");
   act(() => { location.hash = "#bogus"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
-  assert.deepEqual(current(), ["Live"]);
+  assert.deepEqual(current(), ["Body"]);
 });
 
 // @spec DASH-NAV-001
@@ -108,11 +108,11 @@ test("after a navigation focus moves to the new screen's heading; on first load 
 });
 
 // @spec DASH-NAV-003
-test("1 to 4 open the four views, / opens Live and focuses the Say field, ? opens the shortcut list, Esc closes it", async () => {
+test("1 to 4 open the four views, ? opens the shortcut list, Esc closes it", async () => {
   const user = userEvent.setup();
   boot("#settings");
   await user.keyboard("1");
-  assert.equal(location.hash, "#live");
+  assert.equal(location.hash, "#body");
   await user.keyboard("2"); assert.equal(location.hash, "#services");
   await user.keyboard("3"); assert.equal(location.hash, "#viewers");
   await user.keyboard("4"); assert.equal(location.hash, "#settings");
@@ -125,14 +125,14 @@ test("1 to 4 open the four views, / opens Live and focuses the Say field, ? open
 });
 
 // @spec DASH-NAV-003
-test("/ opens Live and focuses the element marked data-shortcut=say once Live has rendered it", async () => {
+test("/ opens the Mouth lab and focuses the element marked data-shortcut=say once the lab has rendered it", async () => {
   const user = userEvent.setup();
   boot("#services");
   const input = document.createElement("input"); input.setAttribute("data-shortcut", "say"); input.setAttribute("aria-label", "Say");
-  // The Live screen's Say field carries the marker; stand it in for the placeholder screen.
+  // The Mouth lab's line field carries the marker; stand it in for the placeholder screen.
   document.querySelector("main")!.append(input);
   await user.keyboard("/");
-  assert.equal(location.hash, "#live");
+  assert.equal(location.hash, "#body/mouth");
   assert.ok(document.activeElement === input, "focus is on the expected element");
 });
 

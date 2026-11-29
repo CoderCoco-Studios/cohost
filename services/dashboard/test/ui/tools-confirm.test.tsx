@@ -9,10 +9,10 @@ import { App } from "../../ui/src/app/App";
 // shell (outside `<main>`, under the header); the countdown reads `<n>s`; the buttons are named Allow and Deny.
 // The countdown runs on the runtime's injected timers and clock (app.clock), never on window timers.
 
-type Screen = "live" | "services" | "viewers" | "settings";
+type Screen = "body" | "services" | "viewers" | "settings";
 
-function boot(view: Screen = "live") {
-  location.hash = view === "live" ? "" : `#${view}`;
+function boot(view: Screen = "body") {
+  location.hash = view === "body" ? "" : `#${view}`;
   const app = makeApp();
   app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false } });
   app.fetch.on("POST /tools/answer", { status: 202, text: "" });
@@ -35,7 +35,7 @@ const skewed = (app: TestApp, ms: number) => { HOST_NOW = app.clock.now + ms; };
 
 // @spec DASH-TOOL-003
 test("a pending tool.confirm shows one bar on every screen, under the header and outside the screen, with the tool, its arguments, who asked in words, a countdown, Allow and Deny", () => {
-  for (const view of ["live", "services", "viewers", "settings"] as const) {
+  for (const view of ["body", "services", "viewers", "settings"] as const) {
     const app = boot(view);
     skewed(app, 0);
     confirm(app, { tool: "weather__post", arguments: { city: "Oslo", n: 3 }, origin: "speech" });
@@ -185,7 +185,7 @@ test("Allow posts /tools/answer {id, allow: true} with the control token and Den
 // @spec DASH-TOOL-005, DASH-TOOL-002, DASH-UI-006
 test("with no token held the answer is sent without one: when it succeeds no Access dialog opens; a 401 asks for the token, and Cancel leaves the bar", async () => {
   {
-    const app = boot("live");
+    const app = boot("body");
     skewed(app, 0);
     app.fetch.on("POST /tools/answer", { status: 202, text: "" });
     confirm(app);
@@ -196,7 +196,7 @@ test("with no token held the answer is sent without one: when it succeeds no Acc
     assert.equal(app.rt.access.state.get().prompt, null, "no Access dialog without a 401");
     document.body.innerHTML = "";
   }
-  const app = boot("live");
+  const app = boot("body");
   skewed(app, 0);
   app.fetch.on("POST /tools/answer", { status: 401, text: "unauthorized" });
   confirm(app);

@@ -1,10 +1,10 @@
 import { Dialog } from "../components/Dialog";
 
 export const SHORTCUTS: readonly { keys: string; does: string }[] = [
-  { keys: "/", does: "Open Live and focus the Say field" },
-  { keys: "1–4", does: "Open Live, Services, Viewers, Settings" },
+  { keys: "/", does: "Open the Mouth lab and focus its line field" },
+  { keys: "1–4", does: "Open Body, Services, Viewers, Settings" },
   { keys: "m", does: "Mute or unmute the co-host" },
-  { keys: "Esc", does: "Close the open dialog" },
+  { keys: "Esc", does: "Close the open dialog; with none open, go up one level from a lab" },
   { keys: "?", does: "Show this list" },
 ];
 

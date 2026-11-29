@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Screen as Live } from "../screens/live";
+import { Screen as Body } from "../screens/body";
 import { Screen as Services } from "../screens/services";
 import { Screen as Viewers } from "../screens/viewers";
 import { Screen as Settings } from "../screens/settings";
@@ -22,7 +22,7 @@ export interface ScreenDefinition {
  * shell routes, focuses and labels it. To add a screen add its id to `ViewId` in `routes.ts` and a row here.
  */
 export const SCREENS: readonly ScreenDefinition[] = [
-  { id: "live", label: "Live", shortcut: "1", Screen: Live },
+  { id: "body", label: "Body", shortcut: "1", Screen: Body },
   { id: "services", label: "Services", shortcut: "2", Screen: Services },
   { id: "viewers", label: "Viewers", shortcut: "3", Screen: Viewers },
   { id: "settings", label: "Settings", shortcut: "4", Screen: Settings },

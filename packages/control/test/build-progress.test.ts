@@ -72,6 +72,15 @@ test("decode: an object with string id and status is a compose event, text empty
 });
 
 // @spec CTRL-STACK-039
+test("decode: a layer event carries its parent_id as parent, its details, and its numeric current, total and percent", () => {
+  assert.deepEqual(
+    decodeBuildLine('{"id":"17a39c0ba978","parent_id":"Image alpine:3.19","status":"Working","text":"Downloading","details":"3.146MB","current":3145728,"total":3419815,"percent":91}', "stderr"),
+    { type: "compose", id: "17a39c0ba978", status: "Working", text: "Downloading", parent: "Image alpine:3.19", details: "3.146MB", current: 3145728, total: 3419815, percent: 91 },
+  );
+  assert.deepEqual(decodeBuildLine('{"id":"a","parent_id":7,"status":"Working","text":"x","current":"1"}', "stderr"), { type: "compose", id: "a", status: "Working", text: "x" });
+});
+
+// @spec CTRL-STACK-039
 test("decode: anything else is a text line, trailing whitespace trimmed; an empty one is dropped; nothing throws", () => {
   assert.deepEqual(decodeBuildLine("#5 [voice 2/3] RUN make   \t", "stdout"), { type: "text", stream: "stdout", line: "#5 [voice 2/3] RUN make" });
   assert.deepEqual(decodeBuildLine('{"vertexes": [', "stderr"), { type: "text", stream: "stderr", line: '{"vertexes": [' });
@@ -227,6 +236,7 @@ test("containers: Container events are touched in first-seen order, resolved to 
   assert.deepEqual(p.touched(), ["cohost-redis-1", "cohost-connector-discord-12"]);
   assert.deepEqual(p.touchedServices(), ["redis", "connector-discord"]);
   assert.equal(p.rows()[0]!.state, "built");
+  assert.deepEqual(p.rows().map((r) => r.service), ["voice", "redis", "connector-discord"], "a container of a service with no row adds one");
   const ok = feed(new BuildProgress(["ok"]), fixture("single-ok", "stderr"));
   assert.deepEqual(ok.touched(), ["cohostfx-ok-1"]);
   assert.equal(containerService("cohost-redis-1", ["redis", "cortex"]), "redis");
@@ -428,4 +438,102 @@ test("a streamed exec whose program exits 0 on its own resolves while a grandchi
   const r = await streamExecWith(60_000, 200)(process.execPath, ["-e", holder(HOLD_MS, "setTimeout(() => process.exit(0), 100);")], { env: process.env, timeoutMs: 60_000, onOutput: () => {} });
   assert.ok(Date.now() - t0 < BOUND_MS, `settled after ${Date.now() - t0} ms`);
   assert.ok(r.stdout.includes("started"));
+});
+
+// ---- BuildProgress: pulled images ----
+
+/** Captured from `docker compose --progress json pull` (Compose 5.6.1) of `alpine:3.19` and `busybox:1.36`: the same events `up` writes while it pulls a missing image. */
+const pulled = (): BuildEvent[] => fixture("pull-two", "stderr");
+
+// @spec CTRL-STACK-054
+test("pull: each image Compose pulls is a pulling row from its Pulling event, before any build step", () => {
+  const p = new BuildProgress(["redis"]);
+  const evs = pulled();
+  p.push(evs[0]!);
+  p.push(evs[1]!);
+  assert.deepEqual(p.rows().map((r) => [r.service, r.state]), [["busybox", "pulling"], ["alpine", "pulling"]]);
+});
+
+// @spec CTRL-STACK-054
+test("pull: layer events sum to downloaded and size over the layers whose size is known; Pulled marks the row pulled", () => {
+  const p = new BuildProgress(["redis"]);
+  const evs = pulled();
+  const midway = evs.findIndex((e) => e.type === "compose" && e.text === "Downloading" && e.current === 3145728);
+  feed(p, evs.slice(0, midway + 1));
+  const alpine = p.rows().find((r) => r.service === "alpine")!;
+  assert.deepEqual([alpine.state, alpine.current, alpine.downloaded, alpine.size], ["pulling", "Downloading", 5096 + 3145728, 5096 + 3419815]);
+  // busybox's layers never said their size: no amounts.
+  const busybox = p.rows().find((r) => r.service === "busybox")!;
+  assert.deepEqual([busybox.state, busybox.downloaded, busybox.size], ["pulled", undefined, undefined]);
+  feed(p, evs.slice(midway + 1));
+  const done = p.rows().find((r) => r.service === "alpine")!;
+  assert.deepEqual([done.state, done.downloaded, done.size], ["pulled", 5096 + 3419815, 5096 + 3419815]);
+});
+
+// @spec CTRL-STACK-054
+test("pull: the image resolves to a known service like a built image; an existing row is kept; an Error status fails the row", () => {
+  const p = new BuildProgress(["tts-pocket", "redis"]);
+  p.push({ type: "compose", id: "Image docker.io/library/cohost-tts-pocket:4.0.1", status: "Working", text: "Pulling" });
+  p.push({ type: "compose", id: "Image redis:8.10.3-alpine", status: "Working", text: "Pulling" });
+  p.push({ type: "compose", id: "Image redis:8.10.3-alpine", status: "Error", text: "Error" });
+  p.push({ type: "compose", id: "Image redis:8.10.3-alpine", status: "Done", text: "Pulled" });
+  assert.deepEqual(p.rows().map((r) => [r.service, r.state]), [["tts-pocket", "pulling"], ["redis", "failed"]]);
+});
+
+// @spec CTRL-STACK-024, CTRL-STACK-054
+test("pull: the first Container event marks a row still pulling pulled", () => {
+  const p = new BuildProgress(["redis", "voice"]);
+  p.push({ type: "compose", id: "Image redis:8.10.3-alpine", status: "Working", text: "Pulling" });
+  p.push(container("cohost-voice-1"));
+  assert.deepEqual(p.rows().map((r) => [r.service, r.state]), [["redis", "pulled"], ["voice", "started"]]);
+});
+
+// ---- BuildProgress: container lifecycle ----
+
+/** Captured from `docker compose --dry-run --progress json up -d` (Compose 5.6.1) of a redis with a healthcheck and an app that waits for it healthy: the container events `up` writes, with nothing created. */
+const dryUp = (): BuildEvent[] => fixture("dry-up", "stderr");
+const states = (p: BuildProgress) => p.rows().map((r) => [r.service, r.state]);
+
+// @spec CTRL-STACK-024
+test("lifecycle: a service with no build or pull gets its row from its first Container event and follows creating, created, starting, started, waiting, healthy", () => {
+  const p = new BuildProgress(["redis", "app"]);
+  const seen: string[][] = [];
+  for (const e of dryUp()) {
+    p.push(e);
+    const redis = p.rows().find((r) => r.service === "redis");
+    if (redis && seen.at(-1)?.[0] !== redis.state) seen.push([redis.state]);
+  }
+  assert.deepEqual(seen.flat(), ["creating", "created", "starting", "started", "waiting", "healthy"]);
+  assert.deepEqual(states(p), [["redis", "healthy"], ["app", "started"]], "rows in first-seen order; networks make none");
+  assert.equal(p.rows()[0]!.step, undefined);
+});
+
+// @spec CTRL-STACK-024
+test("lifecycle: a built or pulled row continues through its container's events; Recreate and Running count as creating and started", () => {
+  const p = new BuildProgress(["voice", "redis"]);
+  p.push(vtx("sha256:i", "[voice internal] load", { started: T0 }));
+  p.push(vtx("sha256:a", "[voice 1/1] RUN make", { started: T0, completed: T1 }));
+  p.push({ type: "compose", id: "Image redis:8.10.3-alpine", status: "Working", text: "Pulling" });
+  p.push({ type: "compose", id: "Container cohost-voice-1", status: "Working", text: "Recreate" });
+  assert.deepEqual(states(p), [["voice", "creating"], ["redis", "pulled"]]);
+  p.push({ type: "compose", id: "Container cohost-voice-1", status: "Done", text: "Recreated" });
+  p.push({ type: "compose", id: "Container cohost-redis-1", status: "Done", text: "Running" });
+  assert.deepEqual(states(p), [["voice", "created"], ["redis", "started"]]);
+  p.push({ type: "compose", id: "Container cohost-voice-1", status: "Working", text: "Stopping" });
+  assert.deepEqual(states(p), [["voice", "created"], ["redis", "started"]], "another text changes no row");
+});
+
+// @spec CTRL-STACK-024, CTRL-STACK-039
+test("lifecycle: an Error status fails the row with Compose's text and details; a failed row stays failed; an unknown container is a row under its name", () => {
+  const e = decodeBuildLine('{"id":"Container cohost-chat-1","status":"Error","text":"dependency failed to start","details":"container cohost-redis-1 is unhealthy"}', "stderr")!;
+  assert.deepEqual(e, { type: "compose", id: "Container cohost-chat-1", status: "Error", text: "dependency failed to start", details: "container cohost-redis-1 is unhealthy" });
+  const p = new BuildProgress(["chat"]);
+  p.push(e);
+  assert.deepEqual(p.rows().map((r) => [r.service, r.state, r.detail]), [["chat", "failed", "dependency failed to start: container cohost-redis-1 is unhealthy"]]);
+  p.push({ type: "compose", id: "Container cohost-chat-1", status: "Done", text: "Started" });
+  assert.equal(p.rows()[0]!.state, "failed");
+  p.push({ type: "compose", id: "Container cohost-chat-1", status: "Error", text: "Error" });
+  assert.equal(p.rows()[0]!.detail, "dependency failed to start: container cohost-redis-1 is unhealthy", "the first failure's text is kept");
+  p.push({ type: "compose", id: "Container stray-thing", status: "Working", text: "Creating" });
+  assert.deepEqual(states(p).at(-1), ["stray-thing", "creating"]);
 });

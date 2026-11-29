@@ -43,7 +43,7 @@ Orientation:
 `@spec DASH-` annotations are in:
 - services/dashboard/src/recovery.ts and services/dashboard/ui/src/app/RecoveryScreen.tsx (config recovery mode, DASH-RCV-*)
 - services/dashboard/src/applied.ts, model-routes.ts, models.ts (the avatar model store, its routes and the applied view), args.ts, body.ts, control.ts, docs.ts, egress.ts, feed.ts, health.ts, host.ts, index.ts, inject.ts, options.ts, routes.ts, routing.ts, secrets.ts, service.ts, settings.ts, stack.ts, static.ts, uploads.ts, viewers.ts
-- services/dashboard/ui/ (the renderer page under `src/avatar/` (pure modules plus the thin WebGL layer in `scene.ts` and the entry `main.ts`), `avatar.html`, `notices.ts` (the third-party notices, used by the Vite plugin), the React app: `src/app` shell and Access dialog, `src/screens` Live, Services, Viewers and Settings, `src/components`, `src/state`, `src/styles`, `index.html`, `vite.config.ts`, `dev-proxy.ts`, `tsconfig.json`)
+- services/dashboard/ui/ (the renderer page under `src/avatar/` (pure modules plus the thin WebGL layer in `scene.ts` and the entry `main.ts`), `avatar.html`, `notices.ts` (the third-party notices, used by the Vite plugin), the React app: `src/app` shell and Access dialog, `src/screens` Body, Services, Viewers and Settings, `src/components`, `src/state`, `src/styles`, `index.html`, `vite.config.ts`, `dev-proxy.ts`, `tsconfig.json`)
 - services/dashboard/package.json, services/dashboard/tsconfig.json (no annotations)
 
 ## Architecture
@@ -60,7 +60,7 @@ Orientation:
 7. `inject.ts` + `uploads.ts` — `/inject/*`; the upload size caps and TTL, with the bytes written to Redis through `Bus.putUpload`.
 8. `routing.ts`, `settings.ts`, `viewers.ts` — `POST /mouth/routing`, the settings editor routes, the `/viewers` routes.
 9. `health.ts` — constant heartbeat spec (live, no deps).
-10. `ui/` — the React app built by Vite into `dist-ui/`: shell (header, hash routes, shortcuts, dialogs), Live, Services, Viewers and Settings screens, the Access dialog, the audio sink and sink view, the theme tokens; served through `static.ts`, the static-file helper it shares with `docs.ts`.
+10. `ui/` — the React app built by Vite into `dist-ui/`: shell (header, hash routes, shortcuts, dialogs), the Body page, the Services, Viewers and Settings screens, the Access dialog, the audio sink and sink view, the theme tokens; served through `static.ts`, the static-file helper it shares with `docs.ts`.
 11. `docs.ts` — `handleDocs`: serves `docs/.vitepress/dist` under `/cohost/` on the full surface (resolution, path guard, MIME types, caching, not-built page); tests in `test/docs.test.ts`.
 12. `secrets.ts`, `options.ts`, `settings.ts` — `PUT /secrets/:path` and `PUT /secrets`, `GET /options/voices` and `GET /options/models`, and the settings editor routes.
 13. `egress.ts` — `GET /egress`: `egressDestinations` over the config the loader reads per request.
@@ -72,14 +72,14 @@ Orientation:
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
 | HTTP routes | DASH-HTTP-001 to DASH-HTTP-017 | 17 | 0 | 0 |
-| Audio proxy and sink | DASH-SINK-001 to DASH-SINK-007 | 7 | 0 | 0 |
+| Audio proxy and sink | DASH-SINK-001 to DASH-SINK-008 | 7 | 1 | 0 |
 | WebSocket feed | DASH-FEED-001 to DASH-FEED-018 | 18 | 0 | 0 |
 | Control gating | DASH-CTRL-001 to DASH-CTRL-012 (006 retired) | 11 | 0 | 0 |
 | Service lifecycle | DASH-SVC-001 to DASH-SVC-004 | 4 | 0 | 0 |
 | Mouth routing | DASH-ROUTE-001 to DASH-ROUTE-003 | 3 | 0 | 0 |
 | Test-input injection | DASH-INJ-001 to DASH-INJ-012 | 12 | 0 | 0 |
 | Upload store (Redis) | DASH-UPL-001 to DASH-UPL-003 | 3 | 0 | 0 |
-| Web page | DASH-UI-001 to DASH-UI-037 (016 retired) | 37 | 0 | 0 |
+| Web page | DASH-UI-001 to DASH-UI-037 (016 retired), DASH-UI-078 to DASH-UI-080 | 39 | 1 | 0 |
 | Streamed lines on the page | DASH-UI-038 to DASH-UI-054 | 17 | 0 | 0 |
 | Launch progress dialog and Infrastructure rows | DASH-UI-055 to DASH-UI-077 | 23 | 0 | 0 |
 | Host process and listeners | DASH-HOST-001 to DASH-HOST-010 | 10 | 0 | 0 |
@@ -93,7 +93,7 @@ Orientation:
 | Access dialog | DASH-ACC-001 to DASH-ACC-012 | 12 | 0 | 0 |
 | Unlock link | DASH-UNL-001 to DASH-UNL-015 | 15 | 0 | 0 |
 | Navigation and shortcuts | DASH-NAV-001 to DASH-NAV-004 | 4 | 0 | 0 |
-| Theme | DASH-THEME-001 to DASH-THEME-009 | 9 | 0 | 0 |
+| Theme | DASH-THEME-001 to DASH-THEME-011 | 11 | 0 | 0 |
 | Accessibility and layout | DASH-A11Y-001 to DASH-A11Y-008 | 8 | 0 | 0 |
 | Settings screen | DASH-SET-001 to DASH-SET-035 | 35 | 0 | 0 |
 | Health | DASH-HEALTH-001 | 1 | 0 | 0 |
@@ -103,10 +103,14 @@ Orientation:
 | Avatar renderer: the page | DASH-AVP-001 to DASH-AVP-040 | 29 | 0 | 11 |
 | Avatar renderer: settings and visibility | DASH-AVS-001 to DASH-AVS-011 | 11 | 0 | 0 |
 | Config recovery mode | DASH-RCV-001 to DASH-RCV-029 | 29 | 0 | 0 |
+| Body page | DASH-BODY-001 to DASH-BODY-046 | 44 | 0 | 2 |
+| Event flow | DASH-FLOW-001 to DASH-FLOW-021 | 21 | 0 | 0 |
+| Labs | DASH-LAB-001 to DASH-LAB-132 (42 IDs) | 35 | 7 | 0 |
+| Say path | DASH-SAY-001 to DASH-SAY-023 | 7 | 16 | 0 |
 
 
 
-**Summary:** 520 specs: 509 implemented, 11 gaps (renderer checks that need a browser or GPU), 0 deferred. The secret route writes `secrets/secrets.yaml` and offers restarts by the manifest `secrets` lists (DASH-SECRET-001, -002, -008, -009, -012, -013; #318; `services/dashboard/src/secrets.ts`). The avatar model store, its routes and the applied view (DASH-MDL-001 to 037, the applied lines DASH-AVR-023, 024, 026 to 029, and DASH-HTTP-015) are implemented in `services/dashboard/src/models.ts`, `model-routes.ts` and `applied.ts`. The avatar relay (`services/dashboard/src/avatar-relay.ts`: DASH-AVR-001 to 021 and 030 to 035, `GET /avatar/renderer`, `GET`/`HEAD /avatar`, and the relay's listener and shutdown steps of DASH-HOST-002, DASH-CTRL-005, DASH-HTTP-010 and -016) is implemented and tested by `services/dashboard/test/relay-*.test.ts`. The renderer page (DASH-AVP-003 to 040) is built under #218 in `services/dashboard/ui/src/avatar/`, and its browser and GPU checks are the owner's manual list. The settings and Live-screen status (DASH-AVS-001 to 011, #219) are implemented in `services/dashboard/ui/src/screens/settings/` (`AvatarRenderer.tsx`, `AvatarModels.tsx`, `AvatarPreview.tsx`, `RendererStatus.tsx`) and `screens/live/AvatarCard.tsx`, tested by `test/ui/settings-avatar.test.tsx` and `live-avatar.test.tsx`; the Settings and Live specs DASH-SET-002, DASH-SET-018 and DASH-UI-054 are implemented under the same issue. The streamed-line page specs (DASH-UI-038 to DASH-UI-054) are implemented. The clause specs of the streamed-speech design (CLAUSE, STREAM, REL and the per-segment streamed-line sections) are gaps. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 650 specs: 612 implemented, 25 deferred (the say timeline, Preview and the per-line voice and speed, which wait on event-bus and cortex; the Attention lab's focus match; the Services test sheet's Spine link), 13 gaps (11 renderer checks that need a browser or GPU; the figure's Holo Classic look DASH-BODY-011 and its parallax DASH-BODY-044, checked by eye). The Body page (`services/dashboard/ui/src/screens/body/`) is the dashboard's home: the part map `parts.ts`, the event flow `flow.ts` and `packets.ts`, the feed's scoping `feedScope.ts`, the status strip's `tiles.ts`, the Wiring lists `wiring.ts`, the figure `Figure.tsx` and one module per lab under `labs/`; the say-body checks are `sayRefusal` in `services/dashboard/src/routes.ts`. The secret route writes `secrets/secrets.yaml` and offers restarts by the manifest `secrets` lists (DASH-SECRET-001, -002, -008, -009, -012, -013; #318; `services/dashboard/src/secrets.ts`). The avatar model store, its routes and the applied view (DASH-MDL-001 to 037, the applied lines DASH-AVR-023, 024, 026 to 029, and DASH-HTTP-015) are implemented in `services/dashboard/src/models.ts`, `model-routes.ts` and `applied.ts`. The avatar relay (`services/dashboard/src/avatar-relay.ts`: DASH-AVR-001 to 021 and 030 to 035, `GET /avatar/renderer`, `GET`/`HEAD /avatar`, and the relay's listener and shutdown steps of DASH-HOST-002, DASH-CTRL-005, DASH-HTTP-010 and -016) is implemented and tested by `services/dashboard/test/relay-*.test.ts`. The renderer page (DASH-AVP-003 to 040) is built under #218 in `services/dashboard/ui/src/avatar/`, and its browser and GPU checks are the owner's manual list. The settings and Mouth-lab status (DASH-AVS-001 to 011, #219) are implemented in `services/dashboard/ui/src/screens/settings/` (`AvatarRenderer.tsx`, `AvatarModels.tsx`, `AvatarPreview.tsx`, `RendererStatus.tsx`) and `screens/body/labs/AvatarSection.tsx`, tested by `test/ui/settings-avatar.test.tsx` and `mouth-avatar.test.tsx`; the Settings and Mouth-lab specs DASH-SET-002, DASH-SET-018 and DASH-UI-054 are implemented under the same issue. The streamed-line page specs (DASH-UI-038 to DASH-UI-054) are implemented. The clause specs of the streamed-speech design (CLAUSE, STREAM, REL and the per-segment streamed-line sections) are gaps. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Coverage notes
 

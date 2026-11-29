@@ -53,7 +53,8 @@ export interface SolveWarning {
 export type BuildEvent =
   | { type: "compose-error"; message: string }
   | { type: "solve"; vertexes: SolveVertex[]; statuses: SolveStatusEntry[]; logs: SolveLog[]; warnings: SolveWarning[] }
-  | { type: "compose"; id: string; status: string; text: string }
+  /** Compose's own event; a pull's layer event names its image as `parent` and carries its byte counts. */
+  | { type: "compose"; id: string; status: string; text: string; parent?: string; details?: string; current?: number; total?: number; percent?: number }
   | { type: "text"; stream: OutputStream; line: string };
 
 type Obj = Record<string, unknown>;
@@ -110,13 +111,21 @@ export function decodeBuildLine(line: string, stream: OutputStream): BuildEvent 
   if (isObj(o)) {
     if (o.error === true && typeof o.message === "string") return { type: "compose-error", message: o.message };
     if (["vertexes", "statuses", "logs", "warnings"].some((k) => Array.isArray(o[k]))) return solveEvent(o);
-    if (typeof o.id === "string" && typeof o.status === "string") return { type: "compose", id: o.id, status: o.status, text: str(o.text) ?? "" };
+    if (typeof o.id === "string" && typeof o.status === "string") {
+      const parent = str(o.parent_id);
+      const details = str(o.details);
+      const nums = Object.fromEntries((["current", "total", "percent"] as const).flatMap((k) => (num(o[k]) === undefined ? [] : [[k, num(o[k])!]])));
+      return { type: "compose", id: o.id, status: o.status, text: str(o.text) ?? "", ...(parent !== undefined ? { parent } : {}), ...(details !== undefined ? { details } : {}), ...nums };
+    }
   }
   const text = line.trimEnd();
   return text === "" ? undefined : { type: "text", stream, line: text };
 }
 
-export type BuildRowState = "building" | "cached" | "built" | "failed";
+export type BuildRowState =
+  | "pulling" | "pulled" | "building" | "cached" | "built"
+  | "creating" | "created" | "starting" | "started" | "waiting" | "healthy"
+  | "failed";
 
 /** One Compose service's build. */
 export interface BuildRow {
@@ -130,8 +139,13 @@ export interface BuildRow {
   /** Numbered steps done, and how many of them were cache hits. */
   done: number;
   cached: number;
-  /** The latest step's text, cut to 120 characters. */
+  /** The latest step's text, cut to 120 characters; for a pull, its latest layer's text. */
   current?: string;
+  /** A pull's bytes downloaded and its size, summed over the layers whose size is known (CTRL-STACK-054). */
+  downloaded?: number;
+  size?: number;
+  /** Why a container failed: Compose's text, then `: ` and its details (CTRL-STACK-024). */
+  detail?: string;
 }
 
 export interface BuildFailure {
@@ -177,7 +191,20 @@ interface Row {
   stages: Map<string, number>;
   steps: Map<string, NumberedStep>;
   latest?: string;
+  /** A pulled image's layers: each one's latest bytes and size, and its latest text. */
+  layers?: Map<string, { current: number; total?: number }>;
+  layerText?: string;
+  detail?: string;
 }
+
+/** The row state each container event text names (CTRL-STACK-024); a status of `Error` fails the row whatever its text. */
+const CONTAINER_STATE: Readonly<Record<string, BuildRowState>> = {
+  Creating: "creating", Recreate: "creating", Created: "created", Recreated: "created",
+  Starting: "starting", Started: "started", Running: "started", Waiting: "waiting", Healthy: "healthy",
+};
+
+/** Layer texts that mean the layer is fully present. */
+const LAYER_DONE: ReadonlySet<string> = new Set(["Download complete", "Pull complete", "Already exists"]);
 
 /** A step, identified by digest and name, and its service once attributed (`null` for none). */
 interface Step { key: string; name: string; service?: string | null }
@@ -193,7 +220,7 @@ function nameParts(name: string): { words: string[]; text: string } | undefined 
  * Compose acted on. Pure: it holds what the events said and nothing else; an event it does not recognise changes no row.
  * `services` are the Compose service names it may meet (the manifest's Compose names and the one-shots).
  */
-// @spec CTRL-STACK-022, CTRL-STACK-023, CTRL-STACK-024, CTRL-STACK-040, CTRL-STACK-045, CTRL-STACK-046, CTRL-STACK-047, CTRL-STACK-048
+// @spec CTRL-STACK-022, CTRL-STACK-023, CTRL-STACK-024, CTRL-STACK-040, CTRL-STACK-045, CTRL-STACK-046, CTRL-STACK-047, CTRL-STACK-048, CTRL-STACK-054
 export class BuildProgress {
   private rowsBy = new Map<string, Row>();
   private steps = new Map<string, Step>();
@@ -220,10 +247,16 @@ export class BuildProgress {
     }
     if (event.type !== "compose") return false;
     const before = this.signature();
+    if (event.parent !== undefined) {
+      this.onLayer(event);
+      return this.signature() !== before;
+    }
     const [kind, ...rest] = event.id.split(" ");
     const name = rest.join(" ");
     if (kind === "Image" && name !== "") {
-      if (event.text === "Building" && this.image === undefined) {
+      if (event.text === "Pulling" || event.text === "Pulled" || event.status === "Error") {
+        this.onPull(name, event.text, event.status);
+      } else if (event.text === "Building" && this.image === undefined) {
         this.image = imageService(name, this.services);
         this.attributePending();
       } else if (event.text === "Built") {
@@ -231,14 +264,28 @@ export class BuildProgress {
         if (r && r.state !== "failed") r.state = "built";
       }
     } else if (kind === "Container" && name !== "") {
-      if (this.containers.length === 0) for (const r of this.rowsBy.values()) if (r.state === "building") r.state = "built";
+      if (this.containers.length === 0) {
+        for (const r of this.rowsBy.values()) {
+          if (r.state === "building") r.state = "built";
+          else if (r.state === "pulling") r.state = "pulled";
+        }
+      }
       if (!this.containers.includes(name)) this.containers.push(name);
+      this.onContainer(name, event);
     }
     return this.signature() !== before;
   }
 
   rows(): BuildRow[] {
     return [...this.rowsBy.values()].map((r) => {
+      if (r.layers) {
+        const sized = [...r.layers.values()].filter((l) => l.total !== undefined);
+        return {
+          service: r.service, state: r.state, total: 0, done: 0, cached: 0, ...(r.detail !== undefined ? { detail: r.detail } : {}),
+          ...(r.layerText !== undefined ? { current: r.layerText } : {}),
+          ...(sized.length > 0 ? { downloaded: sized.reduce((a, l) => a + l.current, 0), size: sized.reduce((a, l) => a + l.total!, 0) } : {}),
+        };
+      }
       const latest = r.latest === undefined ? undefined : r.steps.get(r.latest);
       const done = [...r.steps.values()].filter((s) => s.done);
       return {
@@ -246,6 +293,7 @@ export class BuildProgress {
         ...(latest ? { step: latest.n, of: latest.m } : {}),
         total: total(r), done: done.length, cached: done.filter((s) => s.cached).length,
         ...(latest ? { current: latest.text } : {}),
+        ...(r.detail !== undefined ? { detail: r.detail } : {}),
       };
     });
   }
@@ -267,6 +315,48 @@ export class BuildProgress {
 
   private signature(): string {
     return JSON.stringify([this.rows(), this.failure(), this.containers.length]);
+  }
+
+  /** A container's lifecycle event: its service's row, added if it has none, takes the state the event names (CTRL-STACK-024). */
+  private onContainer(name: string, e: Extract<BuildEvent, { type: "compose" }>): void {
+    const state = e.status === "Error" ? "failed" : CONTAINER_STATE[e.text];
+    if (state === undefined) return;
+    const r = this.row(containerService(name, this.services) ?? name);
+    if (r.state === "failed") return;
+    r.state = state;
+    if (state === "failed") r.detail = e.details ? `${e.text}: ${e.details}` : e.text;
+  }
+
+  /** An `Image <ref>` pull event: `Pulling` adds the image's row, `Pulled` ends it, an `Error` status fails it (CTRL-STACK-054). */
+  private onPull(ref: string, text: string, status: string): void {
+    const service = imageService(ref, this.services);
+    let r = this.rowsBy.get(service);
+    if (text === "Pulling" && status !== "Error") {
+      if (r) return;
+      r = this.row(service);
+      r.state = "pulling";
+      r.layers = new Map();
+      return;
+    }
+    if (!r?.layers || r.state === "failed") return;
+    r.state = status === "Error" ? "failed" : "pulled";
+  }
+
+  /** One layer of a pull: its bytes while downloading, complete once present; the row's text follows it (CTRL-STACK-054). */
+  private onLayer(e: Extract<BuildEvent, { type: "compose" }>): void {
+    const [kind, ...rest] = e.parent!.split(" ");
+    if (kind !== "Image" || rest.length === 0) return;
+    const r = this.rowsBy.get(imageService(rest.join(" "), this.services));
+    if (!r?.layers) return;
+    const l = r.layers.get(e.id) ?? { current: 0 };
+    if (e.text === "Downloading") {
+      if (e.current !== undefined) l.current = e.current;
+      if (e.total !== undefined) l.total = e.total;
+    } else if (LAYER_DONE.has(e.text) && l.total !== undefined) {
+      l.current = l.total;
+    }
+    r.layers.set(e.id, l);
+    if (e.text !== "") r.layerText = e.text.slice(0, TEXT_MAX);
   }
 
   private onLog(l: SolveLog): void {
@@ -354,7 +444,7 @@ export class BuildProgress {
       if (r.state === "cached" || r.state === "built") r.state = "building";
     }
     if (v.completed !== undefined && v.error === undefined) s.done = true;
-    if (r.state === "failed") return;
+    if (r.state !== "building" && r.state !== "cached" && r.state !== "built") return; // failed, or its container has taken over
     const done = [...r.steps.values()].filter((x) => x.done);
     if (done.length > 0 && done.length === total(r)) r.state = done.every((x) => x.cached) ? "cached" : "built";
   }

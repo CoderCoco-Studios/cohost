@@ -157,7 +157,7 @@ test("Esc cancels the top-most modal, the one opened last, whatever the order of
   function Harness() {
     const [first, setFirst] = useState(false);   // later in the document, opened second
     const [second, setSecond] = useState(true);  // earlier in the document, open from the start
-    useShortcuts({ say() {}, view() {}, mute() {}, help() {} });
+    useShortcuts({ say() {}, view() {}, mute() {}, help() {}, up() {} });
     return (<>
       <Dialog open={second} title="Behind" onClose={() => { log.push("behind"); setSecond(false); }}><button type="button" onClick={() => setFirst(true)}>Open on top</button></Dialog>
       <Dialog open={first} title="On top" onClose={() => { log.push("top"); setFirst(false); }}><button type="button">Inside</button></Dialog>

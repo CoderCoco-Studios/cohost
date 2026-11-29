@@ -4,6 +4,10 @@ Service manifest, heartbeat contract and health derivation, start/stop/restart c
 
 ## Status
 
+**#402 pull progress (built):** 157 specs: 155 `[x]`, 0 `[ ]`, 2 `[D]`. `decodeBuildLine` keeps a layer event's `parent_id`, `current`, `total` and `percent` (CTRL-STACK-039); `BuildProgress` adds a `pulling` row per image Compose pulls, sums its layers' bytes and marks it `pulled` or `failed` (CTRL-STACK-054), and the first container event ends a row still pulling (CTRL-STACK-024); the launch end-to-end test removes the projects of killed earlier runs (CTRL-STACK-015).
+
+**#403 fixed project name (built):** 156 specs: 154 `[x]`, 0 `[ ]`, 2 `[D]`. The builder passes no `-p`, so every Compose command addresses the project the Compose file names, `cohost`, from any checkout or git worktree (CTRL-STACK-053; deployment DEPLOY-COMPOSE-036).
+
 **#393 no `.env`, control-plane step built:** 155 specs: 153 `[x]`, 0 `[ ]`, 2 `[D]`. The optional services are derived from one store read (CTRL-STACK-025 to -030, `compose.ts`), every Compose command goes through one argv builder with start and observe scopes (CTRL-STACK-031 to -037), Launch removes the containers of services derived off before `up` (CTRL-STACK-034), and `cohostctl` has `compose <args>` and `--advanced` (CTRL-CLI-020, -021).
 
 **#372 settings-store design (docs only, not built):** 120 specs: 114 `[x]`, 4 `[ ]`, 2 `[D]`; projection before and credential delivery after every start, the listener key from the store, `configRefusal` over `checkStore` ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
@@ -47,7 +51,7 @@ Built since the one-place configuration design ([decision](../decisions/config-i
 - packages/control/test/latency.test.ts
 - packages/control/test/latency-early.test.ts
 - packages/control/test/perf-baseline.test.ts
-- packages/control/test/launch.e2e.test.ts
+- packages/control/test/launch.e2e.ts
 - packages/control/test/lock.test.ts
 - packages/control/test/manifest.test.ts
 - packages/control/test/runtime.test.ts

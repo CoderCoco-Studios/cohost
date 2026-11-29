@@ -70,16 +70,16 @@ I do like knowing my regulars. I do not enjoy being asked to forget them. But ye
 
 - **A note:** delete it on the Viewers screen, as above.
 - **Everything about a viewer:** **Clear all notes**.
-- **The current conversation only:** the **Wipe context** button on the **Live** screen clears what the co-host is holding in mind right now. It does not delete stored memories or notes.
+- **The current conversation only:** the **Wipe context** button in the dashboard's Short-term memory lab clears what the co-host is holding in mind right now. It does not delete stored memories or notes.
 - **The reflection notes in the personality:** edit the `## Learned` block of [the personality](personality.md).
 - **Everything:** stop the stack and remove the database's volume with [Docker](../../start/glossary.md#docker). That is a deliberate, destructive step: it deletes every stored message, memory and note.
 
   ```bash
   mise run cohostctl -- compose down
-  docker volume rm <project>_pg18-data
+  docker volume rm cohost_pg18-data
   ```
 
-  `<project>` is the [Compose](../../start/glossary.md#docker-compose) project name, which is the name of the folder the repository is in (run `docker volume ls` to see the exact name). The next launch creates an empty database. A volume named `<project>_pg-data` belongs to an older Postgres version and is not used; remove it by hand with `docker volume rm <project>_pg-data`.
+  `cohost` is the [Compose](../../start/glossary.md#docker-compose) project name, whatever the folder the repository is in. The next launch creates an empty database. A volume named `cohost_pg-data` belongs to an older Postgres version and is not used; remove it by hand with `docker volume rm cohost_pg-data`.
 
 ## Changing the embedding model
 

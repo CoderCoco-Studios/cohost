@@ -261,10 +261,13 @@ export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
         res.writeHead(204, warning ? { "x-cohost-warning": warning.replace(/[^\x20-\x7e]/g, "?").slice(0, 500) } : {}); res.end();
         return;
       }
-      // @spec DASH-HTTP-007, DASH-HTTP-008, DASH-HTTP-017
+      // @spec DASH-HTTP-007, DASH-HTTP-008, DASH-HTTP-017, DASH-SAY-003, DASH-SAY-004, DASH-SAY-005, DASH-SAY-006, DASH-SAY-009
       if (req.method === "POST" && url.pathname === "/control") {
         if (!(await pass(gate, req, res))) return;
-        const { cmd, text, target, route } = JSON.parse(await readText(req)) as { cmd: BusEvent<"control">["data"]["cmd"]; text?: string; target?: string; route?: string[] };
+        const body = JSON.parse(await readText(req)) as Record<string, unknown>;
+        const refusal = sayRefusal(body);
+        if (refusal) { res.writeHead(400, { "content-type": "text/plain" }); res.end(refusal); return; }
+        const { cmd, text, target, route } = body as { cmd: BusEvent<"control">["data"]["cmd"]; text?: string; target?: string; route?: string[] };
         await d.bus.publish("control", { cmd, text, target, ...(route !== undefined ? { route } : {}) });
         res.writeHead(204); res.end();
         return;
@@ -323,4 +326,27 @@ function parseLifecycleBody(raw: string): { mode?: StartMode; isolated?: boolean
 function sendUnlessStarted(res: http.ServerResponse, status: number, text: string): void {
   if (res.headersSent) { res.destroy(); return; }
   res.writeHead(status); res.end(text);
+}
+
+/**
+ * Why a `POST /control` body is refused before anything is published (design: The say path), or undefined. What the event
+ * schema rejects is not checked here: it stays a failure of the publish (DASH-HTTP-004, DASH-SAY-009).
+ */
+// @spec DASH-SAY-003, DASH-SAY-004, DASH-SAY-005, DASH-SAY-006, DASH-SAY-023
+export function sayRefusal(body: Record<string, unknown>): string | undefined {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
+  const say = body.cmd === "say";
+  const dashboardOnly = Array.isArray(body.route) && body.route.length === 1 && body.route[0] === "dashboard";
+  if (!say) {
+    const extra = ["voice", "speed", "preview", "id"].filter((k) => k in body);
+    if (extra.length) return `${extra.join(", ")} ${extra.length === 1 ? "is" : "are"} only for cmd "say"`;
+    return dashboardOnly ? 'the route ["dashboard"] is only for a preview' : undefined;
+  }
+  if (typeof body.text !== "string" || body.text.trim() === "") return "a say needs a non-blank text";
+  if ("target" in body && body.target !== "cortex") return "a say's target can only be cortex";
+  if (body.preview === true && !dashboardOnly) return 'a preview\'s route can only be ["dashboard"]';
+  if (dashboardOnly && body.preview !== true) return 'the route ["dashboard"] is only for a preview';
+  // Previews are not built yet: the line would be spoken everywhere (DASH-SAY-007, DASH-SAY-008 are deferred).
+  if ("preview" in body) return "previews are not available yet";
+  return undefined;
 }

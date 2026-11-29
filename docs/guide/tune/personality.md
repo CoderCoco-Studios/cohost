@@ -66,7 +66,7 @@ You are in charge of that section: delete lines you do not like, rewrite the one
 
 ## How you know it worked
 
-- After **Save** the co-host's next lines follow the new instructions. Try it with the **Say a line** and **Test inputs** cards on the **Live** screen, described in the [dashboard tour](../operate/dashboard.md).
+- After **Save** the co-host's next lines follow the new instructions. Try it with **Pretend to be a viewer** in the Nerves lab or **Give it something to react to** in the Thinking lab, described in the [dashboard tour](../operate/dashboard.md).
 - `mise run config:personality` prints your change.
 
 ## If it didn't

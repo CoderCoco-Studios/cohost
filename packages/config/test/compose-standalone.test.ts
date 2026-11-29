@@ -24,6 +24,7 @@ interface Svc {
   tmpfs?: string[];
   depends_on?: Record<string, { condition?: string }>;
   healthcheck?: { test?: string[]; interval?: string };
+  image?: string;
 }
 const compose = parse(readFileSync(root("docker-compose.yml"), "utf8"), { merge: true }) as { services: Record<string, Svc> };
 const names = Object.keys(compose.services).toSorted();
@@ -109,6 +110,30 @@ const interpolated = (text: string): { line: number; name: string }[] =>
     const code = raw.replace(/(^|\s)#.*$/, "").replaceAll("$$", "");
     return [...code.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => ({ line: i + 1, name: m[1]! }));
   });
+
+// @spec DEPLOY-COMPOSE-036
+test("the base Compose file names the project cohost and the GPU overlay names none, so the project never follows the directory", () => {
+  const base = parse(readFileSync(root("docker-compose.yml"), "utf8"), { merge: true }) as { name?: unknown };
+  assert.equal(base.name, "cohost", "a top-level name: cohost");
+  const gpu = parse(readFileSync(root("docker-compose.gpu.yml"), "utf8"), { merge: true }) as { name?: unknown };
+  assert.equal(gpu.name, undefined, "the overlay leaves the name to the base file");
+});
+
+// @spec DEPLOY-COMPOSE-037
+test("every built service names its image cohost-<service>:<version>, the shared Dockerfile's at the root package.json version, and the GPU overlay gives no built service another image", () => {
+  const built = Object.entries(compose.services).filter(([, s]) => s.build !== undefined);
+  assert.ok(built.length > 0);
+  const version = (JSON.parse(readFileSync(root("package.json"), "utf8")) as { version: string }).version;
+  const shared = (s: Svc) => s.build?.dockerfile === undefined && (s.build?.context === "." || s.build?.context === undefined);
+  const wrong = built.filter(([n, s]) => {
+    const m = /^cohost-([a-z0-9-]+):(\d+\.\d+\.\d+\S*)$/.exec(s.image ?? "");
+    return m?.[1] !== n || (shared(s) && m[2] !== version);
+  }).map(([n, s]) => `${n}: ${s.image ?? "(none)"}`);
+  assert.deepEqual(wrong, [], `a built service whose image is not cohost-<service>:<version> (the shared Dockerfile's at ${version})`);
+  const gpu = parse(readFileSync(root("docker-compose.gpu.yml"), "utf8"), { merge: true }) as { services?: Record<string, Svc> };
+  const renamed = Object.entries(gpu.services ?? {}).filter(([n, s]) => compose.services[n]?.build !== undefined && s.image !== undefined).map(([n]) => n);
+  assert.deepEqual(renamed, []);
+});
 
 // @spec DEPLOY-COMPOSE-035
 test("no Compose file carries an env_file key, and the only variables they interpolate are COHOST_ISOLATION, KOKORO_IMAGE and SPEACHES_IMAGE", () => {
@@ -252,7 +277,7 @@ function smoke(env: Record<string, string> = {}) {
   const cmds = join(work, "cmds.txt");
   writeFileSync(join(bin, "docker"), [
     "#!/bin/bash",
-    'if [ "$1" = compose ]; then if [ "$2" = -f ] && [ "$3" = docker-compose.yml ] && [ "$4" != -f ]; then set -- compose "${@:4}"; else echo "BARE $*" >> "' + cmds + '"; exit 0; fi; fi',
+    'if [ "$1" = compose ]; then if [ "$2" = -p ] && [ "$3" = cohost-smoke ] && [ "$4" = -f ] && [ "$5" = docker-compose.yml ] && [ "$6" != -f ]; then set -- compose "${@:6}"; else echo "BARE $*" >> "' + cmds + '"; exit 0; fi; fi',
     `echo "$*" >> "${cmds}"`,
     'if [ "$1" = exec ]; then cat > /dev/null; fi',
     'case "$1 $2" in',
@@ -286,12 +311,19 @@ test("compose-smoke.sh writes the projections from a temporary store before its 
 });
 
 // @spec DEPLOY-CI-002
-test("compose-smoke.sh runs every Compose command as docker compose -f docker-compose.yml, with no overlay, no profile and no cohostctl", () => {
+test("compose-smoke.sh runs every Compose command as docker compose -p cohost-smoke -f docker-compose.yml, with no overlay, no profile and no cohostctl", () => {
   const { r, log } = smoke();
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.deepEqual(log.filter((l) => l.startsWith("BARE")), [], "a Compose command without -f docker-compose.yml alone");
+  assert.deepEqual(log.filter((l) => l.startsWith("BARE")), [], "a Compose command without -p cohost-smoke -f docker-compose.yml alone");
   assert.ok(log.some((l) => l.startsWith("compose up")) && log.some((l) => l.startsWith("compose down -v")), log.join(" | "));
   assert.ok(!log.some((l) => /--profile|docker-compose\.gpu/.test(l)));
+});
+
+// @spec DEPLOY-CI-002
+test("compose-smoke.sh runs down -v on exit when the run fails too, so a failed smoke leaves no containers or volumes", () => {
+  const { r, log } = smoke({ TOOLS_STATE: "running unhealthy restarts=0" });
+  assert.notEqual(r.status, 0);
+  assert.equal(log.at(-1), "compose down -v", log.join(" | "));
 });
 
 // @spec DEPLOY-NET-004

@@ -177,7 +177,7 @@ Work down the list:
 
 1. The header status says `Muted`: press **Unmute co-host** (or `m`) to unmute.
 2. Audio is off in the browser: press **Audio off** in the dashboard header so it reads **Audio on** (on the sink page, **Turn audio on**), or on the [sink](../start/glossary.md#sink) page [OBS](../start/glossary.md#obs) plays. Browsers block sound until you press it.
-3. [Salience](../start/glossary.md#salience) has nothing worth answering. Mention its name with **Test inputs**. If that works, lower `speak_threshold` or `idle_chatter_ms`; see [When it talks](tune/talkativeness.md).
+3. [Salience](../start/glossary.md#salience) has nothing worth answering. Mention its name with **Pretend to be a viewer** in the dashboard's Nerves lab. If that works, lower `speak_threshold` or `idle_chatter_ms`; see [When it talks](tune/talkativeness.md).
 4. A brain part is paused: the Services screen shows a `Paused` badge; press **Resume**.
 5. The voice service is not `up`.
 
@@ -194,12 +194,12 @@ Work down the list:
 ### A reflex never fires
 
 - **Cause:** the pattern does not match the text (check the escaping: backslashes are doubled in YAML), the `on` sense is wrong, or the rule is still in its cooldown.
-- **Fix:** test with **Test inputs**, using a line that should match. See [When it talks](tune/talkativeness.md).
+- **Fix:** test with **Would the co-host answer this?** in the dashboard's Attention lab, using a line that should match. See [When it talks](tune/talkativeness.md).
 
 ### The face never changes
 
 - **Cause:** no avatar driver is configured, or the avatar app is not connected.
-- **Fix:** follow [Avatar](connect/avatar.md). Meanwhile the **Avatar** card on the dashboard's **Live** screen still follows the mood.
+- **Fix:** follow [Avatar](connect/avatar.md). Meanwhile the **Avatar** section of the dashboard's Mouth lab still follows the mood.
 
 ## Memory
 

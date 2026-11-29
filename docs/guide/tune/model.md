@@ -159,7 +159,7 @@ A bigger brain will not make me funnier on its own. It will just make me wrong i
 ## How you know it worked
 
 - The dashboard's **Services** screen shows `cortex` as `up` with mode `live` ([Service health](../operate/health.md) explains the columns).
-- Send a line with **Test inputs** on the **Live** screen and the reply reads in the new model's style.
+- Send a line with **Give it something to react to** in the dashboard's Thinking lab and the reply reads in the new model's style.
 - For a local model, the Services screen's **Infrastructure** rows show the `models` one-shot as `completed` after it has downloaded.
 
 ## If it didn't

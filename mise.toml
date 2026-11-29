@@ -126,7 +126,15 @@ run = "scripts/test-env.sh node --import tsx --test"
 [tasks."test:launch"]
 description = "Run the launch end-to-end test against Docker"
 depends = ["build", "doctor:docker"]
-run = "scripts/test-env.sh node --import tsx --test packages/control/test/launch.e2e.test.ts"
+run = "scripts/test-env.sh node --import tsx --test packages/control/test/launch.e2e.ts"
+
+# The live-stack test runs the whole stack under Docker; like test:launch it is a *.e2e.ts file, outside test's globs, so
+# `mise run test` never starts a container (DEPLOY-TOOL-012).
+[tasks."test:live"]
+description = "Run the live-stack end-to-end test: the whole stack under Docker with a dashboard in front"
+depends = ["build", "doctor:docker"]
+env = { COHOST_LIVE_STACK = "1" }
+run = "scripts/test-env.sh node --import tsx --test services/dashboard/test/live-stack.e2e.ts"
 
 [tasks."test:rust-example"]
 description = "Run the Rust bus example's round trip; fails when it skips"

@@ -103,7 +103,9 @@ test("the page background is the gradient token on body", () => {
 
 // @spec DASH-THEME-006
 test("no component or screen sets an inline style except a run-time computed value (an allow-list of files)", () => {
-  const allowed = new Set(["components/Slider.tsx"]);
+  // Slider: the filled share of the track. Figure: the pointer's position for the parallax (DASH-BODY-044). Thinking: each stage
+  // bar's length (DASH-LAB-083).
+  const allowed = new Set(["components/Slider.tsx", "screens/body/Figure.tsx", "screens/body/labs/Thinking.tsx"]);
   const walk = (d: URL): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(new URL(`${e.name}/`, d)) : [new URL(e.name, d).pathname]);
   const root = new URL("../../ui/src/", import.meta.url);
   for (const f of walk(root).filter((p) => /\.tsx?$/.test(p))) {

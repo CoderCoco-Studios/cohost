@@ -75,6 +75,31 @@
   --radius: 14px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /*
+   * The Body page's figure (DASH-THEME-010): a projection on its own dark field, the same in both themes, so these are set here
+   * only and neither dark set overrides them. Text on the field is --holo-fg, at least 4.5:1 on --holo-field (DASH-THEME-011).
+   */
+  --holo-field: #060b18;
+  --holo-field-glow: #0f2842;
+  --holo-grid: #17405c;
+  --holo-cyan: #3ce8ff;
+  --holo-magenta: #ff4fd8;
+  --holo-fg: #e2faff;
+  --holo-muted: #6fc0df;
+  --holo-thinking: #ff86c0;
+  --holo-attention: #98a3ff;
+  --holo-mood: #ffd774;
+  --holo-persona: #63ffb6;
+  --holo-short-term-memory: #ff9d5c;
+  --holo-long-term-memory: #cb96ff;
+  --holo-sense: #3dffa8;
+  --holo-thought: #6fa8ff;
+  --holo-voice: #ffffff;
+  --holo-control: #9fb3c8;
+  --holo-ok: #3dffa8;
+  --holo-warn: #ffc54a;
+  --holo-bad: #ff6b8a;
 }
 
 @media (prefers-color-scheme: dark) {

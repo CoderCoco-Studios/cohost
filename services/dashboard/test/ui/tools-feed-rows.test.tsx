@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderApp, makeApp, screen, act, within, type TestApp } from "./helpers/render";
-import { Screen } from "../../ui/src/screens/live";
+import { Screen } from "../../ui/src/screens/body";
 
 // The Activity feed's Tool rows and the `tools` cut suffix. Everything a tool server or a tool's arguments can put in an
 // event is untrusted text: it is rendered as text and never as markup.
@@ -9,7 +9,7 @@ import { Screen } from "../../ui/src/screens/live";
 function boot() {
   location.hash = "";
   const app = makeApp();
-  renderApp(<Screen route={{ view: "live" }} />, app);
+  renderApp(<Screen route={{ view: "body" }} />, app);
   act(() => { app.socket().open(); });
   return app;
 }

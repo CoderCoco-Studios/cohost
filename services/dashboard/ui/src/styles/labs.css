@@ -1,0 +1,57 @@
+/*
+ * The Body page's feed and labs (design: The Body page, The feed and Labs). Tokens only (no colour literal). The figure and
+ * the page layout are in body.css.
+ */
+
+/* Activity feed */
+.feed-scroll { max-height: min(72vh, 720px); overflow-y: auto; }
+.ev-date { display: block; font-size: 11px; }
+.ev { cursor: pointer; }
+.ev p { margin: 0; }
+.ev .plain { display: block; color: var(--muted); font-size: 12.5px; }
+.ev .follow { margin-left: 8px; }
+.ev.chat .k { color: var(--accent); }
+.ev.vision .k { color: var(--build); }
+.ev.speech .k { color: var(--warn); }
+.ev.status, .ev.status .k { color: var(--faint); }
+.badge { display: inline-block; margin-left: 8px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 650; border: 1px solid var(--line); }
+.badge-inj { color: var(--warn); background: var(--warn-tint); }
+.badge-mem { color: var(--ok); background: var(--ok-tint); }
+
+/* A lab: its heading, its sections and the Wiring list */
+.lab { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.lab-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.lab-head .page-title { margin: 0; }
+.lab-about { margin: 0; color: var(--muted); }
+.lab-section > h2 { font-size: 15px; margin: 0 0 8px; }
+.lab-note { color: var(--muted); font-size: 12.5px; }
+.lab-settings-link { font-size: 12.5px; }
+.wiring { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.wiring li { display: flex; align-items: baseline; gap: 8px; }
+.wiring .mark { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 650; }
+.wiring .mark.exists { color: var(--ok); }
+.wiring .mark.needs { color: var(--warn); }
+.lab-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.stage-bars { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.stage-bars li { display: grid; grid-template-columns: 9em minmax(0, 1fr) 5em; align-items: center; gap: 8px; font-size: 12.5px; }
+.stage-bars .bar { height: 8px; border-radius: 4px; background: var(--accent); }
+.follow-list { margin: 8px 0 0; padding-left: 20px; }
+.lab-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+
+/* Avatar */
+.face { width: 100%; max-width: 200px; height: auto; align-self: center; }
+.face-head { fill: var(--surface-2); stroke: var(--ctl); }
+.face-eye { fill: var(--fg); }
+.face-mouth { fill: var(--bg); stroke: var(--fg); }
+.avatar-body { display: grid; grid-template-columns: minmax(0, 120px) minmax(0, 1fr); align-items: center; gap: 16px; }
+.avatar-body > .state { grid-column: 1 / -1; }
+.emotion { gap: 4px; }
+.emotion .label { margin: 0; }
+.emotion-word { font-size: 18px; font-weight: 650; }
+
+/* Say a line, test inputs, wipe context */
+.lab-outputs, .lab-advanced { margin-top: 10px; }
+.inject-status { color: var(--muted); font-size: 12.5px; }
+.inject-status.action-ok { color: var(--ok); }
+.say-row { flex-wrap: nowrap; align-items: flex-end; }
+.wipe-row { justify-content: space-between; }

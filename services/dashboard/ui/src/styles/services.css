@@ -53,8 +53,11 @@
 .launch-step { display: flex; flex-direction: column; gap: 2px; }
 .launch-current { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .launch-st-failed { color: var(--bad); font-weight: 650; }
-.launch-st-building, .launch-st-restarting { color: var(--build); }
-.launch-st-cached, .launch-st-built, .launch-st-done { color: var(--ok); }
+.launch-st-building, .launch-st-restarting, .launch-st-pulling,
+.launch-st-creating, .launch-st-created, .launch-st-starting, .launch-st-started, .launch-st-waiting { color: var(--build); }
+.launch-st-cached, .launch-st-built, .launch-st-done, .launch-st-pulled, .launch-st-healthy { color: var(--ok); }
+.launch-pull { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.launch-pull progress { width: 8.5em; height: 10px; accent-color: var(--build); }
 .launch-failure { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--bad-tint); }
 .launch-pre { font-family: var(--mono); margin: 0; max-height: 320px; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .launch-log > summary { cursor: pointer; }

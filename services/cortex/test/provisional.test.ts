@@ -6,7 +6,7 @@ import {
   userMsg, withdraw, type S,
 } from "./provisional.fixture.js";
 
-// A provisional think (cortex-design.md, Provisional think; CTX-PROV-001 to 038): the cortex prepares a reply on a provisional
+// A provisional think (early-reply-design.md, Provisional think; CTX-PROV-001 to 038): the cortex prepares a reply on a provisional
 // `attention.focus` and releases it as an ordinary reply only on a confirm. Every test drives the cortex through `onEvent`, as
 // main.ts does, over a scripted model.
 

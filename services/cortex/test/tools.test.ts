@@ -12,7 +12,7 @@ import type { CriticInput, CriticOutput } from "../src/critic.js";
 import { cortexHealth } from "../src/health.js";
 import { buildMessages, type Focus } from "../src/prompt.js";
 
-// The tool loop inside a streamed reply (cortex-design.md, The tool loop): the cortex offers the tools the origin allows, publishes
+// The tool loop inside a streamed reply (docs/intent/cortex/tools/tools-design.md, The tool loop): the cortex offers the tools the origin allows, publishes
 // `tool.request` and waits for `tool.result`, runs more rounds within a budget and keeps every gate working across rounds. The model is
 // a scripted stream; the tools service is a scripted fake that answers each `tool.request` over the bus (the real service is #205).
 

@@ -290,7 +290,7 @@ Design: LLD Streamed lines. A reply is one line with one id; `brain.clause` carr
 
 ## Early reply (EVT)
 
-Design: LLD Other schema notes and Event catalogue. The three events and their fields are produced and consumed as [ears](../ears/ears-specs.md), [salience](../salience/salience-specs.md) and [cortex](../cortex/cortex-specs.md) specify.
+Design: LLD Other schema notes and Event catalogue. The three events and their fields are produced and consumed as [ears](../ears/ears-specs.md), [salience](../salience/salience-specs.md) and [cortex](../cortex/early-reply/early-reply-specs.md) specify.
 
 - [x] **BUS-EVT-052**: When a `speech.early` is validated, the system shall require string `speaker`, `source`, `text` and `utteranceId` and integers `seq` and `sttMs` that are not negative, shall accept an optional string `speakerId` and an optional `timing` (BUS-EVT-024), and shall reject a payload that lacks a required member. <!-- test: packages/bus/test/early.test.ts -->
 - [x] **BUS-EVT-053**: When a `speech.retracted` is validated, the system shall require string `speaker`, `source` and `utteranceId` and an integer `seq` that is not negative, shall accept an optional string `speakerId`, and shall reject a payload that lacks a required member. <!-- test: packages/bus/test/early.test.ts -->

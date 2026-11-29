@@ -8,7 +8,7 @@ import { FakeBus, event, silentLog, testConfig, waitFor } from "@cohost/testing"
 import { Cortex } from "../src/cortex.js";
 import type { CriticInput, CriticOutput } from "../src/critic.js";
 
-// Releasing, failing and stopping a streamed line (cortex-design.md, Releasing a streamed line, Stopping its own line on a
+// Releasing, failing and stopping a streamed line (line-design.md, Releasing a streamed line, Stopping its own line on a
 // mute or pause). Sinks are scripted: each test feeds the cortex the `voice.*` events a sink would publish.
 
 type Step = string | { gate: Promise<void> } | { fail: Error };

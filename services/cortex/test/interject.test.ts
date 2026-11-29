@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { waitFor } from "@cohost/testing";
 import { EARLY, call, confirm, gate, opened, ordinary, other, provisional, setup, sleep, streamed, type S } from "./provisional.fixture.js";
 
-// An interjected confirm (cortex-design.md, Provisional think, An interjected confirm; CTX-PROV-INTJ-001 to 006): salience asks the cortex
+// An interjected confirm (early-reply-design.md, Provisional think, An interjected confirm; CTX-PROV-INTJ-001 to 006): salience asks the cortex
 // to speak while the person is still talking. The held think is released only if it is ready at that moment.
 
 const MULTI = "[happy] First clause is here, second clause follows, and a third to end.";

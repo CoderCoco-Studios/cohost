@@ -9,7 +9,7 @@ import { Cortex } from "../src/cortex.js";
 import type { CriticInput, CriticOutput } from "../src/critic.js";
 
 // The streamed reply: the cortex reads `llm.stream`, cuts the text into clauses and publishes `brain.say` then `brain.clause`
-// (cortex-design.md, Streaming the reply). Every test drives `think()` through a scripted stream.
+// (line-design.md, Streaming the reply). Every test drives `think()` through a scripted stream.
 
 /** One thing the scripted stream does: yield a text delta, wait for a gate, or throw. */
 type Step = string | { gate: Promise<void> } | { fail: Error };

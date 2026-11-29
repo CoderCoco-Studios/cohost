@@ -9,7 +9,7 @@ prefix: TOOL
 
 ## Context and Design Philosophy
 
-The co-host can look something up or do a small thing in the middle of a reply: what the stream title is, what was said earlier, what time it is, what a web search finds, "remind me in ten minutes". The model decides to; the `tools` service (`services/tools`) carries it out. cortex runs the model's tool loop and never calls a tool itself ([cortex](../cortex/cortex-design.md) The tool loop); `tools` owns everything outside the model: the connections to MCP servers, the built-in tools, which tool is allowed and for whom, how long a call may take, and the timers that act later. The two talk only through bus events (HLD tenet 1).
+The co-host can look something up or do a small thing in the middle of a reply: what the stream title is, what was said earlier, what time it is, what a web search finds, "remind me in ten minutes". The model decides to; the `tools` service (`services/tools`) carries it out. cortex runs the model's tool loop and never calls a tool itself ([cortex](../cortex/tools/tools-design.md) The tool loop); `tools` owns everything outside the model: the connections to MCP servers, the built-in tools, which tool is allowed and for whom, how long a call may take, and the timers that act later. The two talk only through bus events (HLD tenet 1).
 
 Design leanings:
 
@@ -75,7 +75,7 @@ An entry the owner enabled that no server lists (a removed server, a renamed too
 
 ## Who can cause a call
 
-Every request carries the **origin** of the reply that asked for it, which cortex derives from the focus the reply answers ([cortex](../cortex/cortex-design.md) The tool loop), the **round** it was asked in (1 for the first round of the reply) and `listed`, whether the reply's speech source is named in a `tools.owner_sources` list. This table is the one definition of which origin may call which tool; cortex and `tools` both apply it.
+Every request carries the **origin** of the reply that asked for it, which cortex derives from the focus the reply answers ([cortex](../cortex/tools/tools-design.md) The tool loop), the **round** it was asked in (1 for the first round of the reply) and `listed`, whether the reply's speech source is named in a `tools.owner_sources` list. This table is the one definition of which origin may call which tool; cortex and `tools` both apply it.
 
 | Origin | The reply was prompted by | Tools allowed |
 |---|---|---|

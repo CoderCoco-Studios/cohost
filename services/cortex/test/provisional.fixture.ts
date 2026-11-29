@@ -8,7 +8,7 @@ import type { CriticInput, CriticOutput } from "../src/critic.js";
 
 // Shared harness of provisional.test.ts and interject.test.ts: a cortex over a scripted model that can be held open before and
 // after its text, a bus that hands the cortex its own lines back and answers `tool.request`, and builders for the three events a
-// provisional think reacts to (cortex-design.md, Provisional think).
+// provisional think reacts to (early-reply-design.md, Provisional think).
 
 export type Req = BusEvent<"tool.request">["data"];
 

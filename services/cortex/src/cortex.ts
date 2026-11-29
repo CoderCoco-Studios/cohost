@@ -183,7 +183,7 @@ interface Out {
   cut?: LineCut;
 }
 
-/** A provisional think from its start until it is released or ended (cortex-design.md, Provisional think; CTX-PROV-001 to 038). */
+/** A provisional think from its start until it is released or ended (early-reply-design.md, Provisional think; CTX-PROV-001 to 038). */
 interface Held {
   utteranceId?: string;
   seq?: number;

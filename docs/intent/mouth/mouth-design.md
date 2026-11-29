@@ -209,7 +209,7 @@ Ownership across segments:
 | `voice.failed` payload schema | [event-bus](../event-bus/event-bus-design.md) (BUS-EVT-022) |
 | Phrase list, storm interval, acknowledgement chance, data directory | [config](../config/config-design.md) (CFG-SCH-017, CFG-SCH-018, CFG-SCH-019, CFG-USR-009, CFG-USR-010, CFG-DIR-006, CFG-DIR-007) |
 | Transcript entry for a fallback | [working-memory](../working-memory/working-memory-design.md) (WM-PUSH-007, WM-PUSH-008, WM-WIN-007, WM-TRANS-010) |
-| Acknowledgement hint | [cortex](../cortex/cortex-design.md) (CTX-THINK-EVT-008, CTX-CTXT-FALL-*, CTX-LINE-FALL-*) |
+| Acknowledgement hint | [cortex](../cortex/context/context-design.md) (CTX-THINK-EVT-008, CTX-CTXT-FALL-*, CTX-LINE-FALL-*) |
 
 ### Giving up
 

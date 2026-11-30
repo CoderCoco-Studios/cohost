@@ -68,6 +68,20 @@ The workspace `Cargo.toml` already takes every `crates/*` member. The build adds
 
 Config, then store, then control, one pass through the arrow each, following the dependencies above. A crate's pass ends when its specs are met, its facade tests pass against the wrapper, its benchmark is within the bound, and the TypeScript implementation it replaces is deleted in the same change: no TypeScript copy stays beside the Rust one (pre-alpha, no compatibility shim).
 
+## Test plan
+
+Tests cite their specs with `@spec`. A crate's pass writes its tests first, and the existing TypeScript tests of the package it replaces are the parity suite (CORE-PAR-001).
+
+| Specs | Layer | What the tests do |
+|---|---|---|
+| CORE-LAY-001, CORE-LAY-002, CORE-LAY-004, CORE-LAY-005, CORE-SCH-001, CORE-SCH-002, CORE-BND-005, CORE-BND-006, CORE-TS-001, CORE-BLD-001 to CORE-BLD-004 | `node:test`, `packages/config/test/native-core-layout.test.ts` | Written (todo until each crate's pass): the crate layout and dependency edges, where an addon may be loaded, what stays in the config package, the build tasks and their order. |
+| CORE-LAY-003, CORE-PAR-002 | Rust, each pure crate | Every public function the wrappers and the Rust server call has a test of its behavior; the error-to-JSON function is tested with each error kind. |
+| CORE-SCH-003, CORE-SCH-004 | TypeScript, the config package | The re-exported types compile against the generated file; the bus's `Emotion` enum equals the nine generated values and the crate version in `constants.js` equals the addon's. |
+| CORE-SCH-005 to CORE-SCH-007 | Rust (`cohost-config`, `cohost-store`) and the facade tests | `validate` returns the problem list `parseConfig` gave for the same inputs (the CFG test fixtures run through both until the TypeScript is deleted, then from stored expectations), throws `unknown-section`; a store write validates once, inside Rust; the loader's unknown-key paths come back as data and the facade logs the one warning. |
+| CORE-BND-001 to CORE-BND-004, CORE-BND-007 to CORE-BND-010 | Facade tests against the built addon | JSON in and out, no callbacks; each error kind round-trips to its class, a non-JSON failure becomes `internal`; each export keeps its shape; an async call leaves the event loop free; overlapping calls on one handle keep call order; a closed handle throws `closed`, a second close is a no-op, a running call finishes before close; a version mismatch throws at import; an unclosed handle is closed at exit with its transaction rolled back. |
+| CORE-TS-002 | `node:test` | No production TypeScript file implements a behavior the crate implements, checked by the list of files each package may hold. |
+| CORE-GATE-001, CORE-GATE-002 | Benchmark tasks, one per crate | Report median and 95th-percentile start time and call latency against the recorded TypeScript figures. |
+
 ## Decisions & Alternatives
 
 | Decision | Chosen | Alternatives Considered | Rationale |

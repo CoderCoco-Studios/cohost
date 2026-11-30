@@ -507,7 +507,7 @@ flowchart LR
 | body | mouth | `voice.utterance` → the owner's routed outputs (today Discord, through the co-host's bot) as sinks; the spoken fallback line when a line cannot play |
 | body | avatar | Canonical avatar state → VTube Studio / VMC / browser driver; the browser driver writes each frame's canonical parameters to a capped Redis stream of its own |
 | operator | dashboard | Host-run (outside Compose): the Body page (live feed, event flow, a lab per part), mute / say, audio sink, personality editor, settings editor, Services screen, stack launch / stop / restart-all, Viewers page, test-input injection; serves its own UI bundle and the built docs site, and, on its LAN listener, the avatar renderer page, the owner's model file and the avatar frame relay |
-| operator | desktop-app | Planned. A Tauri application, one Rust process that runs the dashboard's server and shows the dashboard in a native window. On WSL2 the owner starts it in the distro and the window appears through WSLg. It owns the window, its menu and tray, and starting the server; the server's routes, gate and feed stay the dashboard segment's, ported to Rust in staged epics |
+| operator | desktop-app | Planned. A Tauri application, one Rust process that runs the dashboard's server and shows the dashboard in a native window. On WSL2 the owner starts it in the distro and the window appears through WSLg. It owns the window and starting the server; the server's routes, gate and feed stay the dashboard segment's, ported to Rust in staged epics |
 | operator | control-plane | Service manifest, start / stop / restart runtimes, stack actions (launch, stop-all, restart-all), heartbeat health tracker, `cohostctl` CLI |
 | operator | deployment | Compose topology (every service except the dashboard), single parameterized Dockerfile, host start script, installer, CI |
 | operator | docs-site | The published documentation site: its page tree and two reading tracks, hand-written pages, voice, glossary, theme and personality, the boundary between published pages and the unpublished design tree, and the link, fact and theme checks its build runs; the README as a short pointer to it |
@@ -607,7 +607,7 @@ same fixtures.
 Which services may be Rust: audio and frame-rate services, namely shared
 audio, connector-discord (on songbird, after a live Discord run), ears and
 mouth, each moving whole, as one service in one language, and only where
-measurement shows a gain. Which stay TypeScript: the LLM-, HTTP- and
+measurement shows a gain; the dashboard is the one exception, below. Which stay TypeScript: the LLM-, HTTP- and
 database-bound services (cortex, salience, affect, memory, chat, eyes,
 voice, tools, avatar, `cohostctl`).
 

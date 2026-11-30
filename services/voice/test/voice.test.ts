@@ -429,3 +429,27 @@ test("a route on the brain.say rides unchanged on the voice.utterance; none in, 
   assert.deepEqual(b!.route, []);
   assert.equal("route" in c!, false);
 });
+
+const preview = (id: string, text = "a preview") => event("brain.say", { id, text, emotion: "happy", route: ["dashboard"], preview: true });
+
+test("a preview rides on every voice.utterance of its line and on the error done; an ordinary line carries none", async () => { // @spec VOICE-UTT-005
+  const { voice, bus } = setup();
+  await sayAndWait(voice, preview("p1"));
+  await sayAndWait(voice, say("s1"));
+  const [p, s] = bus.of("voice.utterance");
+  assert.equal(p!.preview, true);
+  assert.deepEqual(p!.route, ["dashboard"]);
+  assert.equal("preview" in s!, false);
+  const failing = setup(async () => { throw new Error("tts down"); });
+  await sayAndWait(failing.voice, preview("p2"));
+  assert.deepEqual(failing.bus.of("voice.done"), [{ id: "p2", seq: 0, sink: "error", final: true, preview: true }]);
+});
+
+test("an unclaimed preview never turns virtual: no virtual playing or done when its window ends", async () => { // @spec VOICE-SINK-014
+  const { voice, bus } = setup();
+  await sayAndWait(voice, preview("p1"));
+  await voice.onEvent(failed("p1"));
+  mock.timers.tick(10_000);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(bus.types(), ["voice.utterance"]);
+});

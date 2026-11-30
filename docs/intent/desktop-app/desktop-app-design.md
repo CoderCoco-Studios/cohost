@@ -23,9 +23,9 @@ The shell adds no power. The page in the webview is an ordinary dashboard page w
 
 One process, started by `mise run app` from the distro. It parses the dashboard's start arguments (`--host`, `--advanced`) with the dashboard's own rules, starts the dashboard server on the process's async runtime, waits until both listeners are bound, and then opens the window on `http://127.0.0.1:<dashboard.port>/`. The window's origin is therefore the server's own origin and no listener, Host or Origin rule changes.
 
-Closing the window quits the app: the server stops with it. Stopping the app never stops the stack, as stopping the dashboard never did; the next start picks the stack's state up again from Compose and the bus.
+Closing the window quits the app: the server stops with it. While at least one page is connected through the LAN listener (an open `/ws` or `/avatar/ws` socket, as an OBS Browser Source on another PC holds), closing first asks, in a native dialog, whether to stop the server and cut those pages; declining leaves the window open. Stopping the app never stops the stack, as stopping the dashboard never did; the next start picks the stack's state up again from Compose and the bus.
 
-A second launch finds the first through the server's port. It does not start another server; it asks the running app to raise its window and exits.
+A second launch finds the first through the server's port. It does not start another server; it asks the running app to raise its window and exits zero. When the port is held by anything that does not answer as this app, the second launch exits non-zero with an error that names the port.
 
 ## Unlocking the window
 

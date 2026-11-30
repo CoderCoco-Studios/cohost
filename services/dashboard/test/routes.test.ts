@@ -182,7 +182,7 @@ test("in normal mode GET /recovery is {active: false} plus recoveryKeyUnconfirme
 // @spec DASH-SRV-HTTP-007
 test("POST /control forwards operator commands to the bus", async () => {
   bus.clear();
-  assert.equal((await post("/control", { cmd: "say", text: "brb" })).status, 204);
+  assert.equal((await post("/control", { cmd: "say", id: "1b4e28ba-2fa1-41d2-883f-0016d3cca427", text: "brb" })).status, 202);
   assert.equal((await post("/control", { cmd: "mute" })).status, 204);
   assert.deepEqual(bus.of("control").map((c) => [c.cmd, c.text]), [["say", "brb"], ["mute", undefined]]);
 });
@@ -305,8 +305,8 @@ test("GET /services lists every known service; unseen ones are unknown, a heartb
 // @spec DASH-SRV-HTTP-017
 test("POST /control forwards a say's route unchanged and publishes no route when the body has none", async () => {
   bus.clear();
-  assert.equal((await post("/control", { cmd: "say", text: "to the archive", route: ["file", "http"] })).status, 204);
-  assert.equal((await post("/control", { cmd: "say", text: "everywhere" })).status, 204);
+  assert.equal((await post("/control", { cmd: "say", id: "1b4e28ba-2fa1-41d2-883f-0016d3cca427", text: "to the archive", route: ["file", "http"] })).status, 202);
+  assert.equal((await post("/control", { cmd: "say", id: "2c5f39cb-3fb2-42e3-994f-1127e4ddb538", text: "everywhere" })).status, 202);
   const [routed, plain] = bus.of("control");
   assert.deepEqual(routed!.route, ["file", "http"]);
   assert.equal("route" in plain!, false);

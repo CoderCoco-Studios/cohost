@@ -4,7 +4,7 @@ The think pipeline's frame: the subscription and event handling, the gates and t
 
 ## Status
 
-**PARTIAL.** 57 specs: 56 implemented, 0 gaps, 1 deferred (CTX-THINK-REPLAN-001, dynamic speech, deferred until a playback position, the interrupted-thought stack, a re-think inside the latency budget and live vision exist). The early reply's event and gate changes (CTX-THINK-EVT-001, 009, CTX-THINK-GATE-001, CTX-THINK-SAY-006, CTX-THINK-START-002) closed with #225.
+**PARTIAL.** 58 specs: 57 implemented, 0 gaps, 1 deferred (CTX-THINK-REPLAN-001, dynamic speech, deferred until a playback position, the interrupted-thought stack, a re-think inside the latency budget and live vision exist). The early reply's event and gate changes (CTX-THINK-EVT-001, 009, CTX-THINK-GATE-001, CTX-THINK-SAY-006, CTX-THINK-START-002) closed with #225.
 
 Orientation:
 
@@ -56,7 +56,7 @@ CTX-THINK-EVT-010 (end pending lines on `voice.stop`), CTX-THINK-GATE-010 (no ab
 - docs/intent/cortex/think/think-design.md
 
 ### EARS
-- docs/intent/cortex/think/think-specs.md (57 specs, prefix `CTX-THINK`: 56 `[x]`, 0 `[ ]`, 1 `[D]`)
+- docs/intent/cortex/think/think-specs.md (58 specs, prefix `CTX-THINK`: 57 `[x]`, 0 `[ ]`, 1 `[D]`)
 
 ### Tests
 `@spec CTX-THINK-` annotations are in:
@@ -89,10 +89,10 @@ CTX-THINK-EVT-010 (end pending lines on `voice.stop`), CTX-THINK-GATE-010 (no ab
 | Event handling | CTX-THINK-EVT-001 to CTX-THINK-EVT-012 | 12 | 0 | 0 |
 | Think gating | CTX-THINK-GATE-001 to CTX-THINK-GATE-013 | 13 | 0 | 0 |
 | Saying | CTX-THINK-SAY-001 to CTX-THINK-SAY-010 | 10 | 0 | 0 |
-| Control | CTX-THINK-CTRL-001 to CTX-THINK-CTRL-007 | 7 | 0 | 0 |
+| Control | CTX-THINK-CTRL-001 to CTX-THINK-CTRL-008 | 8 | 0 | 0 |
 | Test injection | CTX-THINK-INJ-001 to CTX-THINK-INJ-002 | 2 | 0 | 0 |
 | Startup and shutdown | CTX-THINK-START-001 to CTX-THINK-START-005 | 5 | 0 | 0 |
 | Health | CTX-THINK-HEALTH-001 to CTX-THINK-HEALTH-007 | 7 | 0 | 0 |
 | Interruptible speech | CTX-THINK-REPLAN-001 | 0 | 1 | 0 |
 
-**Summary:** 57 specs: 56 implemented, 1 deferred, 0 gaps.
+**Summary:** 58 specs: 57 implemented, 1 deferred, 0 gaps.

@@ -53,4 +53,8 @@
   /* Viewers: the list or the detail, one at a time. */
   .back-btn { display: inline-flex; }
   .viewers-panes[data-selected="true"] .viewers-list-pane, .viewers-panes[data-selected="false"] .viewers-detail-pane { display: none; }
+
+  /* The say timeline: the meaning goes under the name, the bar and the time (DASH-SAY-012). */
+  .say-steps li { grid-template-columns: 5em minmax(0, 1fr) 6em; }
+  .say-steps .say-step-meaning { grid-column: 1 / -1; grid-row: 2; }
 }

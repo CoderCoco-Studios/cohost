@@ -1,6 +1,6 @@
 import type http from "node:http";
 import { handleUnlock, hasSession, pass, pathOf, UnlockLinks, type Gate } from "./access.js";
-import type { Bus, BusEvent, Publisher } from "@cohost/bus";
+import { LineId, type Bus, type BusEvent, type Publisher } from "@cohost/bus";
 import { ConfigSchema, findWorkspaceRoot, urls, type Logger } from "@cohost/config";
 import { personalityUnits, writeProjections, type Store } from "@cohost/store";
 import { SERVICE_MANIFEST, unitDescriptors, type ServiceController, type ServiceHealth, type StackActionKind, type StartMode } from "@cohost/control";
@@ -261,15 +261,23 @@ export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
         res.writeHead(204, warning ? { "x-cohost-warning": warning.replace(/[^\x20-\x7e]/g, "?").slice(0, 500) } : {}); res.end();
         return;
       }
-      // @spec DASH-SRV-HTTP-007, DASH-SRV-HTTP-008, DASH-SRV-HTTP-017, DASH-SAY-003, DASH-SAY-004, DASH-SAY-005, DASH-SAY-006, DASH-SAY-009
+      // @spec DASH-SRV-HTTP-007, DASH-SRV-HTTP-008, DASH-SRV-HTTP-017, DASH-SAY-001, DASH-SAY-002, DASH-SAY-003, DASH-SAY-004, DASH-SAY-005, DASH-SAY-006, DASH-SAY-009
       if (req.method === "POST" && url.pathname === "/control") {
         if (!(await pass(gate, req, res))) return;
         const body = JSON.parse(await readText(req)) as Record<string, unknown>;
         const refusal = sayRefusal(body);
         if (refusal) { res.writeHead(400, { "content-type": "text/plain" }); res.end(refusal); return; }
-        const { cmd, text, target, route } = body as { cmd: BusEvent<"control">["data"]["cmd"]; text?: string; target?: string; route?: string[] };
-        await d.bus.publish("control", { cmd, text, target, ...(route !== undefined ? { route } : {}) });
-        res.writeHead(204); res.end();
+        const { cmd, text, target, route, id } = body as { cmd: BusEvent<"control">["data"]["cmd"]; text?: string; target?: string; route?: string[]; id?: string };
+        await d.bus.publish("control", {
+          cmd,
+          ...(text !== undefined ? { text } : {}),
+          ...(target !== undefined ? { target } : {}),
+          ...(route !== undefined ? { route } : {}),
+          ...(id !== undefined ? { id } : {}),
+        });
+        // A say is answered with the line id the page minted (DASH-SAY-001); every other cmd with 204.
+        if (cmd === "say") { res.writeHead(202, { "content-type": "application/json" }); res.end(JSON.stringify({ id })); }
+        else { res.writeHead(204); res.end(); }
         return;
       }
       // @spec DASH-SRV-SINK-002
@@ -332,7 +340,7 @@ function sendUnlessStarted(res: http.ServerResponse, status: number, text: strin
  * Why a `POST /control` body is refused before anything is published (design: The say path), or undefined. What the event
  * schema rejects is not checked here: it stays a failure of the publish (DASH-SRV-HTTP-004, DASH-SAY-009).
  */
-// @spec DASH-SAY-003, DASH-SAY-004, DASH-SAY-005, DASH-SAY-006, DASH-SAY-023
+// @spec DASH-SAY-002, DASH-SAY-003, DASH-SAY-004, DASH-SAY-005, DASH-SAY-006, DASH-SAY-023
 export function sayRefusal(body: Record<string, unknown>): string | undefined {
   if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
   const say = body.cmd === "say";
@@ -342,6 +350,7 @@ export function sayRefusal(body: Record<string, unknown>): string | undefined {
     if (extra.length) return `${extra.join(", ")} ${extra.length === 1 ? "is" : "are"} only for cmd "say"`;
     return dashboardOnly ? 'the route ["dashboard"] is only for a preview' : undefined;
   }
+  if (!LineId.safeParse(body.id).success) return "a say needs an id that is a UUID version 4";
   if (typeof body.text !== "string" || body.text.trim() === "") return "a say needs a non-blank text";
   if ("target" in body && body.target !== "cortex") return "a say's target can only be cortex";
   if (body.preview === true && !dashboardOnly) return 'a preview\'s route can only be ["dashboard"]';

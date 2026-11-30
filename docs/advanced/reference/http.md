@@ -45,11 +45,17 @@ The full dashboard listens on `dashboard.port` (3000 by default). A second liste
 
 | Route | Auth | Body | What it does |
 | --- | --- | --- | --- |
-| `POST /control` | token | `{"cmd": "...", "text": "...", "target": "...", "route": ["..."]}` | Publishes a `control` event. `cmd` is `mute`, `unmute`, `say`, `forget_context`, `reload_personality`, `pause`, `resume` or `set_routing`. `text` is for `say`, `target` addresses one service, and `route` names the mouth outputs for `say`. Answers `204` |
+| `POST /control` | token | `{"cmd": "...", "id": "...", "text": "...", "target": "...", "route": ["..."]}` | Publishes a `control` event. `cmd` is `mute`, `unmute`, `say`, `forget_context`, `reload_personality`, `pause`, `resume` or `set_routing`. `target` addresses one service. A `say` needs `text` (not blank) and `id`, a new UUID version 4 for each line, which becomes the line id of every event of the line (`brain.say`, `voice.*`); never reuse one, because the sinks skip a line whose id belongs to a line that already ended; `route` names the mouth outputs for it, and its `target`, when given, is `cortex`. A `say` is answered `202` with `{"id": "..."}`, every other `cmd` `204`; a `say` without a valid `id` or `text`, or `id` on another `cmd`, is answered `400` with the reason and publishes nothing |
 | `POST /mouth/routing` | token | `{"outputs": {"discord": {"enabled": true, "gain_db": 0}}}` | Re-routes `mouth` outputs without a restart by sending it a `set_routing` command. At least one output is required; `gain_db` is -40 to 12. Answers `204`, or `400` with the reason |
 
 ```bash
-curl -XPOST localhost:3000/control -H "authorization: Bearer $CONTROL_TOKEN" -H 'content-type: application/json' -d '{"cmd":"say","text":"hi"}'
+curl -XPOST localhost:3000/control -H "authorization: Bearer $CONTROL_TOKEN" -H 'content-type: application/json' -d "{\"cmd\":\"say\",\"id\":\"$(uuidgen)\",\"text\":\"hi\"}"
+```
+
+In PowerShell, mint the id with `[guid]::NewGuid()`:
+
+```powershell
+Invoke-RestMethod -Method Post http://localhost:3000/control -Headers @{ Authorization = "Bearer $env:CONTROL_TOKEN" } -ContentType 'application/json' -Body (@{ cmd = 'say'; id = [guid]::NewGuid().ToString(); text = 'hi' } | ConvertTo-Json)
 ```
 
 ## Dashboard: services and stack

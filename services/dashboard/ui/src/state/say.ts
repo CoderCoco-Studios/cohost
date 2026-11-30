@@ -40,6 +40,8 @@ export interface SayLine {
   timedOut: boolean;
   /** This page played the line: its audio posted `playing` for it (DASH-SAY-013). */
   playedHere: boolean;
+  /** The browser refused to start this preview in this tab (DASH-SAY-025): the timeline stops waiting. */
+  refusedHere?: true;
 }
 
 export interface SayState { lines: SayLine[] }
@@ -59,6 +61,8 @@ export interface SayTimeline {
   has(id: string): boolean;
   /** This page's audio posted `playing` for line `id`: its `dashboard` reports include this tab (DASH-SAY-013). */
   playedHere(id: string): void;
+  /** The browser refused to start preview `id` in this tab (DASH-SAY-025). */
+  refusedHere(id: string): void;
 }
 
 export interface SayDeps {
@@ -99,7 +103,7 @@ export function lineEnded(line: SayLine): boolean {
 
 /** Whether the timeline still waits for steps: sent or being sent, not ended, not timed out (DASH-SAY-016). */
 export function lineWaiting(line: SayLine): boolean {
-  return line.notSent === undefined && !line.timedOut && !lineEnded(line);
+  return line.notSent === undefined && !line.timedOut && line.refusedHere !== true && !lineEnded(line);
 }
 
 /**
@@ -205,5 +209,7 @@ export function createSayTimeline(deps: SayDeps): SayTimeline {
     notSent(id, detail) { update(id, (l) => ({ ...l, notSent: detail })); stopTimer(id); },
     has: (id) => line(id) !== undefined,
     playedHere(id) { update(id, (l) => (l.playedHere ? l : { ...l, playedHere: true })); },
+    // @spec DASH-SAY-025
+    refusedHere(id) { update(id, (l) => (l.refusedHere ? l : { ...l, refusedHere: true })); stopTimer(id); },
   };
 }

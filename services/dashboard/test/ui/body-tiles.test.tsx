@@ -162,3 +162,13 @@ test("Long-term memory shows the viewer count, 'locked' on a 401, and a dash bef
   assert.match(keyNumber("long-term-memory", inputs({ viewers: "failed" })), DASH);
   assert.match(keyNumber("long-term-memory", inputs()), DASH);
 });
+
+// @spec DASH-BODY-047
+test("Mouth does not count a line whose voice.playing is a preview", () => {
+  const now = 10 * MIN;
+  const log = logged([
+    ["voice.playing", { id: "p", seq: 0, sink: "dashboard", preview: true }, now - MIN],
+    ["voice.playing", { id: "a", seq: 0, sink: "discord" }, now - MIN],
+  ]);
+  assert.equal(keyNumber("mouth", inputs({ now, log })), "1 line in 5 min");
+});

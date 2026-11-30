@@ -4,7 +4,7 @@ The say path and the playback of lines on the dashboard's pages, the sink view i
 
 ## Status
 
-**MAPPED.** 51 specs: 51 implemented, 0 gaps, 0 deferred. Built: the `say` command of `POST /control` with its line id, a line's own voice and speed (DASH-SAY-008) and body checks (`sayRefusal` in `services/dashboard/src/routes.ts`), the Mouth lab's correlated say timeline (`state/say.ts`, `screens/body/labs/SayTimeline.tsx`; DASH-SAY-010 to -019), the audio queue, autoplay handling and stop on the page, the streamed-line page specs (DASH-SAY-UI-038 to -054), and Preview: a `say` marked `preview` routed to the dashboard alone (DASH-SAY-007, -024), played only by the tab that minted it and reported with its flag (DASH-SAY-021, -022, DASH-SAY-SINK-008). DASH-SAY-023 is retired.
+**MAPPED.** 52 specs: 52 implemented, 0 gaps, 0 deferred. Built: the `say` command of `POST /control` with its line id, a line's own voice and speed (DASH-SAY-008) and body checks (`sayRefusal` in `services/dashboard/src/routes.ts`), the Mouth lab's correlated say timeline (`state/say.ts`, `screens/body/labs/SayTimeline.tsx`; DASH-SAY-010 to -019), the audio queue, autoplay handling and stop on the page, the streamed-line page specs (DASH-SAY-UI-038 to -054), and Preview: a `say` marked `preview` routed to the dashboard alone (DASH-SAY-007, -024), played only by the tab that minted it, which unlocks audio within the press and reports the flag or a refusal (DASH-SAY-021, -022, -025, DASH-SAY-SINK-008). DASH-SAY-023 is retired.
 
 Orientation:
 
@@ -21,7 +21,7 @@ Orientation:
 - docs/intent/dashboard/say/say-design.md
 
 ### EARS
-- docs/intent/dashboard/say/say-specs.md (51 specs, prefix `DASH-SAY`: 51 `[x]`, 0 `[ ]`, 0 `[D]`)
+- docs/intent/dashboard/say/say-specs.md (52 specs, prefix `DASH-SAY`: 52 `[x]`, 0 `[ ]`, 0 `[D]`)
 
 ### Tests
 `@spec DASH-SAY-` annotations are in:
@@ -56,8 +56,8 @@ Orientation:
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Say path (SAY) | DASH-SAY-001 to DASH-SAY-024 | 24 | 0 | 0 |
+| Say path (SAY) | DASH-SAY-001 to DASH-SAY-025 | 25 | 0 | 0 |
 | Audio playback on the page | DASH-SAY-UI-011 to DASH-SAY-UI-079 (6 IDs) | 6 | 0 | 0 |
 | Streamed lines on the page (SINK, UI) | DASH-SAY-SINK-005 to DASH-SAY-SINK-008, DASH-SAY-UI-038 to DASH-SAY-UI-054 | 21 | 0 | 0 |
 
-**Summary:** 51 specs: 51 implemented, 0 deferred, 0 gaps.
+**Summary:** 52 specs: 52 implemented, 0 deferred, 0 gaps.

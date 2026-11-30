@@ -161,4 +161,8 @@ test("a preview utterance is queued nowhere, completed by nobody, remembered by 
   assert.deepEqual(bus.published, [], "no voice.playing or voice.done with sink mouth");
   assert.deepEqual(notes, [], "dashboard is not reported as an unknown output id");
   assert.deepEqual(seen, []);
+  const claims: string[] = [];
+  const h2 = createMouthHandler({ outputs: [out("discord", () => true, [])], log: recordingLog().log, bus, claims: { seen: () => {}, claim: (id) => { claims.push(id); } } });
+  await h2(event("voice.playing", { id: "p1", seq: 0, sink: "dashboard", preview: true }));
+  assert.deepEqual(claims, [], "a preview's voice.playing claims nothing in the fallback memory");
 });

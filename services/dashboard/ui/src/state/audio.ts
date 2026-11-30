@@ -17,6 +17,8 @@ export interface Audio {
   enable(): void;
   /** Turning audio off by hand drops what had not started (DASH-SAY-UI-014) and finishes every open line (DASH-SAY-UI-051). */
   disable(): void;
+  /** Starts the silent clip within the operator's press, turning no audio on: Preview in this tab calls it (DASH-SAY-025). */
+  unlock(): void;
 }
 
 /** One report the page posts to `POST /sink` (DASH-SRV-SINK-002, DASH-SAY-SINK-005..007). */
@@ -43,6 +45,8 @@ export interface AudioDeps {
    * preview (DASH-SAY-021). Absent on the sink view, which never plays one.
    */
   minted?: (id: string) => boolean;
+  /** Told the id of a preview the browser refused to start (DASH-SAY-025); its say timeline says so. */
+  onRefused?: (id: string) => void;
   setTimeout?: (fn: () => void, ms: number) => number;
   clearTimeout?: (id: number) => void;
   /** Where `pagehide` is listened for; the window by default. */
@@ -128,7 +132,7 @@ const newLine = (id: string): Line => ({
  * `final` only for a line that was open (DASH-SAY-UI-011..014, 022, 043..053). A replayed event is never played.
  */
 // @spec DASH-SAY-UI-011, DASH-SAY-UI-012, DASH-SAY-UI-013, DASH-SAY-UI-014, DASH-SAY-UI-022, DASH-SAY-UI-043, DASH-SAY-UI-044, DASH-SAY-UI-045, DASH-SAY-UI-046, DASH-SAY-UI-047, DASH-SAY-UI-048, DASH-SAY-UI-049, DASH-SAY-UI-050, DASH-SAY-UI-051, DASH-SAY-UI-052, DASH-SAY-UI-053
-// @spec DASH-SAY-021, DASH-SAY-022
+// @spec DASH-SAY-021, DASH-SAY-022, DASH-SAY-025
 export function createAudio(deps: AudioDeps): Audio {
   const make = deps.createAudio ?? ((src) => new window.Audio(src));
   const setT = deps.setTimeout ?? ((fn, ms) => window.setTimeout(fn, ms));
@@ -258,6 +262,14 @@ export function createAudio(deps: AudioDeps): Audio {
     const { item } = p;
     const l = item.line;
     if (current === p) current = null;
+    if (l.preview) {
+      // A refused preview leaves the Audio switch and its blocked note alone: only the preview is dropped (DASH-SAY-025).
+      if (l.open) post({ event: "done", id: l.id, seq: item.seq, final: true });
+      endLine(l);
+      deps.onRefused?.(l.id);
+      pump();
+      return;
+    }
     state.set((s) => ({ ...s, enabled: false, blocked: true }));
     if (l.open) post({ event: "done", id: l.id, seq: item.seq, final: true });
     endLine(l);
@@ -383,6 +395,7 @@ export function createAudio(deps: AudioDeps): Audio {
     state,
     // @spec DASH-SAY-UI-079, DASH-BODY-UI-080
     enable() { unlock?.(); state.set((s) => ({ ...s, enabled: true, blocked: false })); pump(); },
+    unlock() { unlock?.(); },
     disable() {
       finishOpenLines(false);
       queue = [];

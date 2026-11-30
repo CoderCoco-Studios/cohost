@@ -104,7 +104,7 @@ export interface MouthSpeaking {
  * finished clause `through`; or the sink's `final` or `interrupted` `voice.done`; or a `voice.stop` covering the line; or
  * 300 s with no activity for the line.
  */
-// @spec DASH-BODY-FLOW-010
+// @spec DASH-BODY-FLOW-010, DASH-BODY-FLOW-022
 export function createMouthSpeaking(): MouthSpeaking {
   /** Per line: its `through` once closed, and when it last had activity. */
   const lines = new Map<string, { through?: number; at: number }>();
@@ -138,6 +138,7 @@ export function createMouthSpeaking(): MouthSpeaking {
         return;
       }
       if (typeof sink !== "string") return;
+      if (field(ev.data, "preview") === true) return; // a preview plays in the operator's tab only (DASH-BODY-FLOW-022)
       const key = `${id}\u0000${sink}`;
       lineOf(id, now);
       if (ev.type === "voice.playing") { if (!open.has(key)) open.set(key, { line: id, done: -1, at: now }); else open.get(key)!.at = now; return; }

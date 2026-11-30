@@ -65,6 +65,8 @@ export function SayLine({ paused = false, overrides = {} }: {
     else say.notSent(id, r.locked ? r.detail : r.status === 0 ? r.detail : `${r.status} ${r.detail}`);
   };
   const submit = (e: FormEvent) => { e.preventDefault(); void send(false); };
+  /** Preview starts the silent clip within the press, so the browser lets the preview start with audio off (DASH-SAY-025). */
+  const preview = () => { audio.unlock(); void send(true); };
   const previewOffered = (WIRING.mouth ?? []).some((w) => w.call === SAY_PREVIEW && w.status === EXISTS); // DASH-BODY-LAB-003
 
   return (
@@ -73,7 +75,7 @@ export function SayLine({ paused = false, overrides = {} }: {
       <form className="card-b stack-y" onSubmit={submit}>
         <div className="row say-row">
           <TextField className="grow" label="Line for the co-host to speak" value={text} onChange={setText} data-shortcut="say" placeholder="Type a line for the co-host to speak" autoComplete="off" />
-          {previewOffered ? <Button type="button" onClick={() => void send(true)} disabled={action.state.kind === "pending"}>Preview in this tab</Button> : null}
+          {previewOffered ? <Button type="button" onClick={preview} disabled={action.state.kind === "pending"}>Preview in this tab</Button> : null}
           <Button variant="primary" type="submit" busy={action.state.kind === "pending"}>Say on stream</Button>
         </div>
         <details>

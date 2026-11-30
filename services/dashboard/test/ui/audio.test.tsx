@@ -476,3 +476,40 @@ test("the page posts a preview's playing and done with preview: true, and an ord
     { event: "playing", id: "s1", seq: 0 },
   ]);
 });
+
+// @spec DASH-SAY-UI-048, DASH-SAY-022
+test("a voice.stop that names no lines ends a preview playing in the tab, reported with preview: true", async () => {
+  const { posts, utt, stop, flush, clip } = setup({ enabled: false, minted: ["p1"] });
+  utt("p1", 0, "one two three four", { preview: true });
+  await flush();
+  clip(0).currentTime = 5;
+  stop();
+  await flush();
+  assert.equal(clip(0).paused, true);
+  assert.deepEqual(posts.at(-1), { event: "done", id: "p1", seq: 0, interrupted: true, spokenText: "one two", unsaidText: "three four", preview: true });
+});
+
+// @spec DASH-SAY-025
+test("audio.unlock starts the silent clip; a refused preview leaves audio's state alone, reports the refusal and keeps other lines queued", async () => {
+  FakeSocket.reset(); FakeAudio.reset();
+  const feed = createFeed({ url: "ws://x/ws", createSocket: (u) => new FakeSocket(u) as unknown as WebSocket });
+  feed.start(); FakeSocket.last().open();
+  let unlocks = 0;
+  const refused: string[] = [];
+  const posts: Report[] = [];
+  const audio = createAudio({
+    feed, sink: async (r: Report) => { posts.push(r); }, createAudio: (src: string) => new FakeAudio(src) as unknown as HTMLAudioElement, unlock: () => { unlocks++; },
+    target: new EventTarget(), minted: (id: string) => id === "p1", onRefused: (id: string) => { refused.push(id); },
+  } as unknown as Parameters<typeof createAudio>[0]);
+  audio.unlock();
+  assert.equal(unlocks, 1);
+  assert.equal(audio.state.get().enabled, false, "unlocking turns no audio on");
+  FakeAudio.refuse = true;
+  let n = 0;
+  const msg = (data: Record<string, unknown>) => FakeSocket.last().message({ id: `r${++n}-0`, type: "voice.utterance", ts: 1, source: "t", data });
+  msg({ id: "p1", seq: 0, text: "x", durationMs: 10, preview: true, route: ["dashboard"] });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(refused, ["p1"]);
+  assert.deepEqual(audio.state.get(), { enabled: false, playing: null, queued: 0, blocked: false });
+  assert.deepEqual(posts, [], "the preview never opened, so nothing is posted");
+});

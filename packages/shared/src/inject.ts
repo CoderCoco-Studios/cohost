@@ -14,8 +14,11 @@ export const INJECT_STALE_MS = 60_000;
 const UPLOAD_ID = /^[0-9a-f]{32}$/;
 
 export type InjectRequest = BusEvent<"inject.request">["data"];
-/** What a kind function returns: `ok` defaults to true, `detail` rides on the `inject.result`. */
-export type InjectOutcome = { ok?: boolean; detail?: string } | void;
+/**
+ * What a kind function returns: `ok` defaults to true; `detail` rides on the `inject.result`, and so does `eventId`, the bus id
+ * of an event the function published for the request (SHARED-INJ-014).
+ */
+export type InjectOutcome = { ok?: boolean; detail?: string; eventId?: string } | void;
 export interface UploadInfo { contentType: string | null }
 
 export interface InjectKinds {
@@ -52,7 +55,7 @@ export interface InjectHandler {
 export const INJECT_QUEUE_LIMIT = 8;
 const QUEUE_LIMIT = INJECT_QUEUE_LIMIT;
 
-// @spec SHARED-INJ-001, SHARED-INJ-002, SHARED-INJ-003, SHARED-INJ-004, SHARED-INJ-005, SHARED-INJ-006, SHARED-INJ-007, SHARED-INJ-009, SHARED-INJ-010, SHARED-INJ-011, SHARED-INJ-012, SHARED-INJ-013
+// @spec SHARED-INJ-001, SHARED-INJ-002, SHARED-INJ-003, SHARED-INJ-004, SHARED-INJ-005, SHARED-INJ-006, SHARED-INJ-007, SHARED-INJ-009, SHARED-INJ-010, SHARED-INJ-011, SHARED-INJ-012, SHARED-INJ-013, SHARED-INJ-014
 export function createInjectHandler(o: InjectHandlerOptions): InjectHandler {
   const now = o.now ?? Date.now;
   const staleMs = o.staleMs ?? INJECT_STALE_MS;
@@ -60,9 +63,9 @@ export function createInjectHandler(o: InjectHandlerOptions): InjectHandler {
   const queue: BusEvent<"inject.request">[] = [];
   let running: Promise<void> | undefined;
 
-  const result = async (id: string, ok: boolean, detail?: string): Promise<void> => {
+  const result = async (id: string, ok: boolean, detail?: string, eventId?: string): Promise<void> => {
     try {
-      await o.bus.publish("inject.result", { id, ok, ...(detail ? { detail } : {}) });
+      await o.bus.publish("inject.result", { id, ok, ...(detail ? { detail } : {}), ...(eventId !== undefined ? { eventId } : {}) });
     } catch (err) {
       o.log.warn({ err: String(err), id }, "inject.result publish failed");
     }
@@ -101,7 +104,7 @@ export function createInjectHandler(o: InjectHandlerOptions): InjectHandler {
         if ("fail" in got) return await result(r.id, false, got.fail);
         outcome = await (fn as NonNullable<InjectKinds["image"]>)(got.bytes, r, { contentType: r.contentType ?? null });
       }
-      await result(r.id, outcome?.ok ?? true, outcome?.detail);
+      await result(r.id, outcome?.ok ?? true, outcome?.detail, outcome?.eventId);
     } catch (err) {
       o.log.warn({ err: String(err), id: r.id }, `${r.kind} injection failed`);
       await result(r.id, false, String(err));

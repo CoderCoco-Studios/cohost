@@ -1,0 +1,76 @@
+---
+parent: high-level-design
+prefix: DESK
+---
+
+# desktop-app
+
+The desktop app is one Rust process built with Tauri. It runs the dashboard's server and shows the dashboard in a native window, so the owner opens an application instead of copying a URL into a browser, and the dashboard no longer needs a Node process of its own. It is the operator's front door; it decides nothing the [dashboard](../dashboard/dashboard-design.md) segment owns. See the [high-level design](../../high-level-design.md) (Native layer, Trust boundary).
+
+## Context and Design Philosophy
+
+The dashboard is the one program the owner starts by hand; everything else starts from it. Today that is a Node server whose address the owner opens in a browser. The owner wants a standalone application with a smaller footprint and a faster start, on the owner's machine: Windows with WSL2, Docker Desktop and an NVIDIA GPU, where the stack runs in the distro.
+
+The app separates three things that stay separate by construction:
+
+- **The server** (routes, gate, feed, listeners, config recovery) is the dashboard segment's behavior, implemented in a Rust crate that the app links in. This segment owns only how the app starts it and stops it.
+- **The UI** is the dashboard's TypeScript, HTML and CSS bundle, served by the server as static files exactly as a browser receives it. The app contains no UI code, and the bundle contains no Tauri code (HLD tenet 12).
+- **The window** is a webview pointed at the server's own loopback address. This segment owns the window, its menu and its failure modes.
+
+The shell adds no power. The page in the webview is an ordinary dashboard page with the same cookie, Origin and gate rules as a page in a browser, and it can call nothing native.
+
+## Process model
+
+One process, started by `mise run app` from the distro. It parses the dashboard's start arguments (`--host`, `--advanced`) with the dashboard's own rules, starts the dashboard server on the process's async runtime, waits until both listeners are bound, and then opens the window on `http://127.0.0.1:<dashboard.port>/`. The window's origin is therefore the server's own origin and no listener, Host or Origin rule changes.
+
+Closing the window quits the app: the server stops with it. Stopping the app never stops the stack, as stopping the dashboard never did; the next start picks the stack's state up again from Compose and the bus.
+
+A second launch finds the first through the server's port. It does not start another server; it asks the running app to raise its window and exits.
+
+## Unlocking the window
+
+The app mints the one-time unlock link in process and loads it in its own webview before the first page, so the window arrives unlocked and the owner never sees or pastes a link or the token. The link is never printed, logged or put on a command line when a window is going to consume it. The same minting rule as the dashboard's applies: the link is single-use, and the window's session cookie is the one the gate already accepts.
+
+## Headless fallback
+
+The window is optional, as every optional dependency is (HLD tenet 5). When no display is available (WSLg missing or off, no `DISPLAY` or `WAYLAND_DISPLAY`), or the webview cannot be created, the app logs and prints a warning that names the cause and runs the server without a window. In that mode it prints the unlock link to its terminal as the dashboard does, the owner opens it in a browser, and every listener, including the LAN listener a second PC's OBS source uses, behaves as with a window. Starting without a window is not an error and exits zero on a clean stop.
+
+## What the webview may do
+
+- It navigates only to the server's own origin. A link to any other address opens in the owner's default browser, through `wslview`, else `xdg-open`, and never inside the window.
+- The page is granted no native commands: the app registers none and its capability set is empty, so a compromised page cannot call into the process.
+- The app sets a content security policy that allows only the server's own origin.
+
+## Build and distribution
+
+The app builds inside a container that holds Tauri's system packages, so a checkout installs nothing system-wide (HLD tenet 14, which gains no exception). `mise run app:build` runs that build and writes an AppImage that bundles the webview's libraries, so the app also runs with nothing installed beyond what a distro already has. `mise run app` runs the built app. The container image, the Tauri CLI and the Rust toolchain are pinned in the repository.
+
+An AppImage mounts itself through FUSE 2. Where the distro lacks it, the app runs with the AppImage's extract-and-run option and `mise run doctor` says so; installing `libfuse2` globally is not asked of the owner (see Open Questions).
+
+## Delivery order
+
+The app is the last of three epics, because the server it runs does not exist in Rust yet: the `cohost-store`, `cohost-config` and `cohost-control` crates with their napi wrappers, then the Rust dashboard server, then this app. This segment's specs are active only as each epic lands; until the Rust server exists, the app has nothing to run.
+
+## Decisions & Alternatives
+
+| Decision | Chosen | Alternatives Considered | Rationale |
+|----------|--------|------------------------|-----------|
+| Where the server runs | In the app's own process, linked as a crate | The app starts a Node dashboard as a sidecar; the app attaches to a server the owner already started | Owner decision: no Node process for the dashboard, a smaller footprint and a faster start. A sidecar keeps Node and a second process; attach-only leaves the manual start the app is meant to remove. |
+| What the window loads | The server's own `http://127.0.0.1:<port>/` | Bundled assets under `tauri://localhost` as a cross-origin client of the server | The page keeps the server's origin, so the cookie, the Host and Origin guards and `/ws` work unchanged and the same bundle runs in a browser. A bundled origin needs new Origin rules and token storage for no gain. |
+| Platform | Linux in WSL2, shown through WSLg | A Windows-native app (WebView2) with the server in WSL | Owner decision: start the app in WSL and the window appears. One Linux build, no Windows toolchain, and HLD Non-Goal 7 stands. |
+| Build | In a container, shipped as an AppImage that bundles the webview libraries | A Tenet 14 exception for webkit2gtk development packages; CI builds and the installer downloads | Owner decision: self-contained at build and at run time. Docker is already a named system dependency; the other two add global packages or a release pipeline. |
+| No window available | Run the server headless with a warning | Exit with an error; a separate server-only command | Owner decision, and HLD tenet 5: a missing optional dependency degrades. The LAN listener and the OBS pages must keep working without a display. |
+| Native surface offered to the page | None | Commands for notifications, the tray or the clipboard | The page is untrusted-by-default content from a gated server; a native command would let a page, or text reaching it, act outside the browser sandbox. |
+
+## Open Questions & Future Decisions
+
+### Deferred
+
+1. Tray icon and desktop notifications (issue #365 lists them as optional).
+2. A Windows-native build with the server in WSL.
+3. Installers, signing and updates.
+4. How the AppImage gets FUSE 2 on a distro without it (a Tenet 14 exception for `libfuse2`, or extract-and-run only).
+
+## References
+
+- Issue #365; the dashboard segment ([dashboard](../dashboard/dashboard-design.md)); HLD Native layer and Trust boundary.

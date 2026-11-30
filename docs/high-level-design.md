@@ -428,10 +428,9 @@ Each tenet is a test a reviewer can apply to a design or a pull request.
     and `gnupg` (needed to fetch the repository, mise and Docker's repository
     key before any project toolchain exists), and `libatomic1` (a system
     shared library the official Node binary links dynamically, which mise
-    installs Node beside but cannot provide), and `libwebkit2gtk-4.1-0` with
-    the GTK 3 libraries it pulls in (the system shared libraries the desktop
-    app's webview links dynamically on Linux and WSL2, which no per-project
-    toolchain can provide). Reject a setup step that
+    installs Node beside but cannot provide). The desktop app adds none: it is
+    built in a container and shipped as an AppImage that bundles its webview
+    libraries. Reject a setup step that
     installs anything else globally (`npm install -g`, `corepack enable`, a
     system Node, a user-wide rustup default, `build-essential` or a system
     `-dev` library), a version written in a second place without a check that

@@ -143,3 +143,52 @@ pub fn units_reading_section(section: String) -> Vec<String> {
         .map(str::to_string)
         .collect()
 }
+
+#[napi]
+pub fn egress_destinations(config: String, urls: String) -> Result<String> {
+    api::egress_destinations(&config, &urls).map_err(fail)
+}
+
+#[napi]
+pub fn off_lan_host(host: String, lan: String) -> Result<bool> {
+    api::off_lan_host(&host, &lan).map_err(fail)
+}
+
+#[napi]
+pub fn is_lan_entry(entry: String) -> bool {
+    cohost_config::egress::is_lan_entry(&entry)
+}
+
+#[napi]
+pub fn ollama_models(config: String) -> Result<String> {
+    api::ollama_models(&config).map_err(fail)
+}
+
+#[napi]
+pub fn sha256_hex(text: String) -> String {
+    cohost_config::outbox::sha256_hex(&text)
+}
+
+#[napi]
+pub fn outbox_path(data: Option<String>) -> Result<String> {
+    api::outbox_path(data).map_err(fail)
+}
+
+#[napi]
+pub fn write_personality_outbox(
+    read_text: String,
+    text: String,
+    data: Option<String>,
+) -> Result<String> {
+    api::write_personality_outbox(&read_text, &text, data).map_err(fail)
+}
+
+#[napi]
+pub fn read_personality_outbox(data: Option<String>, file: Option<String>) -> Result<String> {
+    api::read_personality_outbox(data, file).map_err(fail)
+}
+
+#[napi]
+pub fn presentation() -> String {
+    api::presentation()
+}

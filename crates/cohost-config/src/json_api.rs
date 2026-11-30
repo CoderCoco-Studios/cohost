@@ -127,3 +127,70 @@ pub fn unit_settings() -> String {
 pub fn parse_yaml(text: &str) -> Result<String, CoreError> {
     projection::parse_yaml_value(text).map(|v| v.to_string())
 }
+
+fn data_of(data: Option<String>) -> Result<PathBuf, CoreError> {
+    data.map_or_else(crate::paths::data_dir, |d| Ok(PathBuf::from(d)))
+}
+
+/// The destinations of a configuration (JSON text) given the services' default addresses `{tts, stt, ollama}`, as a JSON array.
+pub fn egress_destinations(config: &str, urls: &str) -> Result<String, CoreError> {
+    let u = object(urls)?;
+    let get = |k: &str| u.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let service_urls = crate::egress::ServiceUrls {
+        tts: get("tts"),
+        stt: get("stt"),
+        ollama: get("ollama"),
+    };
+    Ok(Value::Array(crate::egress::egress_destinations(
+        &parse(config)?,
+        &service_urls,
+    ))
+    .to_string())
+}
+
+/// Whether `host` lies off the LAN given the `network.lan` entries (a JSON array of strings).
+pub fn off_lan_host(host: &str, lan: &str) -> Result<bool, CoreError> {
+    let entries: Vec<String> = match parse(lan)? {
+        Value::Array(a) => a
+            .into_iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+        _ => return Err(CoreError::new("invalid-json", "expected a JSON array")),
+    };
+    Ok(crate::egress::off_lan_host(host, &entries))
+}
+
+pub fn ollama_models(config: &str) -> Result<String, CoreError> {
+    Ok(crate::models::ollama_models(&parse(config)?).to_string())
+}
+
+pub fn outbox_path(data: Option<String>) -> Result<String, CoreError> {
+    Ok(crate::outbox::outbox_path(&data_of(data)?)
+        .display()
+        .to_string())
+}
+
+pub fn write_personality_outbox(
+    read_text: &str,
+    text: &str,
+    data: Option<String>,
+) -> Result<String, CoreError> {
+    crate::outbox::write_personality_outbox(read_text, text, &data_of(data)?)
+        .map(|p| p.display().to_string())
+}
+
+/// The outbox as JSON text `{base, text}`, or the text `undefined` when there is none.
+pub fn read_personality_outbox(
+    data: Option<String>,
+    file: Option<String>,
+) -> Result<String, CoreError> {
+    let data = data_of(data)?;
+    let file = file.map_or_else(|| crate::outbox::outbox_path(&data), PathBuf::from);
+    Ok(crate::outbox::read_personality_outbox(&file)?
+        .map_or_else(|| "undefined".to_string(), |v| v.to_string()))
+}
+
+/// The presentation table as JSON text.
+pub fn presentation() -> String {
+    crate::presentation::presentation().to_string()
+}

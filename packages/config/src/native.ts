@@ -34,6 +34,15 @@ interface Binding {
   secretPathOf: (path: string) => string | null;
   isSecretPrefix: (path: string) => boolean;
   unitsReadingSection: (section: string) => string[];
+  egressDestinations: (config: string, urls: string) => string;
+  offLanHost: (host: string, lan: string) => boolean;
+  isLanEntry: (entry: string) => boolean;
+  ollamaModels: (config: string) => string;
+  sha256Hex: (text: string) => string;
+  outboxPath: (data?: string) => string;
+  writePersonalityOutbox: (readText: string, text: string, data?: string) => string;
+  readPersonalityOutbox: (data?: string, file?: string) => string;
+  presentation: () => string;
 }
 
 // @spec CORE-BND-005, CORE-BND-006, CORE-BND-007
@@ -152,3 +161,17 @@ export const nativeSecretPathMatches = (path: string, pattern: string): boolean 
 export const nativeSecretPathOf = (path: string): string | undefined => call(() => binding.secretPathOf(path)) ?? undefined;
 export const nativeIsSecretPrefix = (path: string): boolean => call(() => binding.isSecretPrefix(path));
 export const nativeUnitsReadingSection = (section: string): string[] => call(() => binding.unitsReadingSection(section));
+
+export const nativeEgressDestinations = (config: unknown, urls: { tts: string; stt: string; ollama: string }): unknown[] => json(call(() => binding.egressDestinations(JSON.stringify(config), JSON.stringify(urls)))) as unknown[];
+export const nativeOffLanHost = (host: string, lan: readonly string[]): boolean => call(() => binding.offLanHost(host, JSON.stringify(lan)));
+export const nativeIsLanEntry = (entry: string): boolean => call(() => binding.isLanEntry(entry));
+export const nativeOllamaModels = (config: unknown): { required: string[]; optional: string[] } => json(call(() => binding.ollamaModels(JSON.stringify(config)))) as { required: string[]; optional: string[] };
+export const nativeSha256Hex = (text: string): string => call(() => binding.sha256Hex(text));
+export const nativeOutboxPath = (data?: string): string => call(() => binding.outboxPath(data));
+export const nativeWritePersonalityOutbox = (readText: string, text: string, data?: string): string => call(() => binding.writePersonalityOutbox(readText, text, data));
+export const nativeReadPersonalityOutbox = (data?: string, file?: string): { base: string; text: string } | undefined => {
+  const text = call(() => binding.readPersonalityOutbox(data, file));
+  return text === "undefined" ? undefined : (JSON.parse(text) as { base: string; text: string });
+};
+export const nativePresentation = (): { groups: string[]; sectionPaths: string[]; sections: Record<string, unknown>; keys: Record<string, unknown> } =>
+  json(call(() => binding.presentation())) as { groups: string[]; sectionPaths: string[]; sections: Record<string, unknown>; keys: Record<string, unknown> };

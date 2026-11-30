@@ -364,15 +364,21 @@ export class Cortex {
       forget_context: async () => { await this.dropHeld(true); this.ctx.clear(); this.viewerNotes.clear(); this.glitch = undefined; /* @spec CTX-CTXT-FALL-005 */ },
       // @spec CTX-THINK-CTRL-005
       reload_personality: () => { this.personality = d.loadPersonality(); d.log.info("personality reloaded"); },
-      // @spec CTX-THINK-CTRL-006, CTX-THINK-CTRL-007, CTX-THINK-CTRL-008, CTX-THINK-CTRL-009, CTX-THINK-INJ-002
+      // @spec CTX-THINK-CTRL-006, CTX-THINK-CTRL-007, CTX-THINK-CTRL-008, CTX-THINK-CTRL-009, CTX-THINK-CTRL-010, CTX-THINK-CTRL-011, CTX-THINK-INJ-002
+      // @spec CTX-PROV-039, CTX-LINE-STREAM-038
       say: async (c) => {
         if (!c.text) return;
-        await this.dropHeld(false); // a line of the cortex's own ends a held think (CTX-PROV-027); the line's own status follows
         const line = {
           ...(c.route ? { route: c.route } : {}),
           ...(c.voice !== undefined ? { voice: c.voice } : {}),
           ...(c.speed !== undefined ? { speed: c.speed } : {}),
         };
+        // A preview is for the operator's ears only: not pending, no status, and a held think stays held (CTX-THINK-CTRL-011).
+        if (c.preview === true) {
+          await d.bus.publish("brain.say", { id: c.id ?? randomUUID(), text: c.text, emotion: "neutral", reason: "operator", ...line, preview: true });
+          return;
+        }
+        await this.dropHeld(false); // a line of the cortex's own ends a held think (CTX-PROV-027); the line's own status follows
         await this.say(c.text, "neutral", undefined, "operator", line, undefined, c.id);
       },
     }, { log: d.log, heartbeat: { setDetail: (detail) => { this.pausedDetail = detail; this.publishDetail(); } } });
@@ -386,10 +392,11 @@ export class Cortex {
       case "vision.summary":
         this.ctx.push(ev);
         break;
-      // @spec CTX-THINK-EVT-003, CTX-THINK-EVT-004
+      // @spec CTX-THINK-EVT-003, CTX-THINK-EVT-004, CTX-THINK-EVT-013
       case "brain.say": {
-        // Our own lines and anyone else's (reflexes, operator) all land in the transcript.
+        // Our own lines and anyone else's (reflexes, operator) all land in the transcript; a preview is for the operator only.
         const d = ev.data as BusEvent<"brain.say">["data"];
+        if (d.preview === true) break;
         this.ctx.pushSelf(d.text, d.emotion, ev.ts, d.id); // @spec CTX-CTXT-FALL-001
         if (ev.source !== "cortex") this.startSpeaking(d.id); // @spec CTX-THINK-EVT-004
         break;

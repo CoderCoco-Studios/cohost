@@ -969,3 +969,18 @@ test("a halt during the queued closing clause (length cut) publishes that closin
     assert.deepEqual(afterHalt, [["", true, "length", 2, 1]], `${halt}: the closing clause is published once, through the clause before it`);
   }
 });
+
+// @spec CTX-PROV-039, CTX-PROV-027
+test("an operator preview leaves the held think held, publishes no status for itself, and a confirm still releases the think", async () => {
+  const s = setup();
+  await hold(s);
+  const before = s.statuses().length;
+  await s.cortex.onEvent(control("say", { id: "1b4e28ba-2fa1-41d2-883f-0016d3cca427", text: "a preview", route: ["dashboard"], preview: true }));
+  await waitFor(() => s.says().length === 1, "preview said");
+  await sleep(30);
+  assert.equal(s.llm.endedAborted[0], false, "the held think is not ended");
+  assert.equal(s.statuses().length, before, "no status for the preview");
+  await s.cortex.onEvent(confirm());
+  await waitFor(() => s.clauses().some((c) => c.last), "released");
+  assert.equal(s.says().length, 2, "the held reply is spoken after the preview");
+});

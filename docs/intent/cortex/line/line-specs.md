@@ -28,7 +28,7 @@ Design: LLD Streaming the reply. A reply is one line with one id; its `brain.say
 - [x] **CTX-LINE-STREAM-020**: When a later clause passes its checks, the cortex shall publish `brain.clause` with the line's `id`, the next `seq` from 1, the clause as `text` and no `last`, and shall publish no `brain.status` for it.
 - [x] **CTX-LINE-STREAM-021**: When the repetition check finds a repeat on a later clause, the cortex shall not publish that clause and shall close the line with `cut` `repeat` (CTX-LINE-STREAM-026).
 - [x] **CTX-LINE-STREAM-022**: When the cortex is muted or paused at the re-check of a later clause, it shall not publish that clause and shall close the line with `cut` `muted`.
-- [x] **CTX-LINE-STREAM-023**: When a line from someone else is pending or playing at the re-check of a later clause, the cortex shall not publish that clause and shall close the line with `cut` `busy`; the reply's own line shall not count, and an operator `say` line shall count as someone else's.
+- [x] **CTX-LINE-STREAM-023**: When a line from someone else is pending or playing at the re-check of a later clause, the cortex shall not publish that clause and shall close the line with `cut` `busy`; the reply's own line shall not count, and an operator `say` line that is not a preview (CTX-LINE-STREAM-038) shall count as someone else's.
 - [x] **CTX-LINE-STREAM-024**: When a clause to publish would have a `seq` of `brain.cortex.max_clauses` or more, the cortex shall not publish it and shall close the line with `cut` `length`.
 - [x] **CTX-LINE-STREAM-025**: A cut of a reply shall fall on a clause boundary: a clause is published whole or not at all.
 - [x] **CTX-LINE-STREAM-026**: When the cortex closes a line with a `cut`, it shall abort the model stream if it is being streamed, then publish the closing `brain.clause` with empty `text`, `last` true, that `cut` and `through` set to the last published clause.
@@ -43,6 +43,7 @@ Design: LLD Streaming the reply. A reply is one line with one id; its `brain.say
 - [x] **CTX-LINE-STREAM-035**: When a `voice.stop` names a streamed line whose closing `brain.clause` has not been published (its reply is being streamed, or its clauses are still being published), or carries no `ids`, the cortex shall close the line with `cut` `stopped`.
 - [x] **CTX-LINE-STREAM-036**: When the no-progress valve ends a streamed line whose closing `brain.clause` has not been published (its reply is being streamed, or its clauses are still being published), the cortex shall close the line with `cut` `timeout`.
 - [x] **CTX-LINE-STREAM-037**: When the cortex stops, it shall close each streamed line whose reply had not closed with `cut` `stopped`, as far as the bus still accepts the publish. After `stop()` the cortex begins no think, and a held think's release that is still in flight publishes nothing further but the line's `stopped` close.
+- [x] **CTX-LINE-STREAM-038**: An operator preview (a `brain.say` marked `preview`, think CTX-THINK-CTRL-011) shall not count as a line from someone else at the re-check of a later clause (CTX-LINE-STREAM-023), so it never closes a reply with `cut` `busy`. <!-- test: services/cortex/test/cortex.stream.test.ts -->
 
 ## Releasing a streamed line (REL)
 

@@ -182,3 +182,51 @@ test("an operator say carries its voice and speed onto the brain.say unchanged; 
   assert.equal("voice" in neither!, false);
   assert.equal("speed" in neither!, false);
 });
+
+// ---- an operator preview (event-bus BUS-EVT-064)
+
+const PREVIEW_ID = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
+const previewSay = (text = "a preview") => event("control", { cmd: "say", id: PREVIEW_ID, text, route: ["dashboard"], preview: true });
+
+test("an operator preview carries preview onto its brain.say with its route; an ordinary say carries none", async () => { // @spec CTX-THINK-CTRL-010
+  const { cortex, bus } = setup();
+  await cortex.onEvent(previewSay());
+  await cortex.onEvent(operatorSay("on stream"));
+  const [preview, plain] = bus.of("brain.say");
+  assert.equal(preview!.preview, true);
+  assert.deepEqual(preview!.route, ["dashboard"]);
+  assert.equal(preview!.id, PREVIEW_ID);
+  assert.equal("preview" in plain!, false);
+});
+
+test("an operator preview is not held pending and publishes no brain.status: a think proceeds while it plays", async () => { // @spec CTX-THINK-CTRL-011
+  const { cortex, bus, llm, statuses } = setup();
+  await cortex.onEvent(previewSay());
+  assert.equal(bus.of("brain.say").length, 1);
+  assert.deepEqual(statuses(), [], "no speaking status for a preview");
+  await cortex.think(mention());
+  assert.equal(llm.calls.length, 1, "the preview gates no think");
+});
+
+test("an operator preview over a pending line leaves that line pending, and its voice.done ends nothing", async () => { // @spec CTX-THINK-CTRL-011, CTX-THINK-SAY-005
+  const { cortex, llm, statuses } = setup();
+  await cortex.onEvent(event("brain.say", { id: "reflex-1", text: "Oof.", emotion: "surprised" }, "salience"));
+  await cortex.onEvent(previewSay());
+  await cortex.onEvent(event("voice.done", { id: PREVIEW_ID, seq: 0, sink: "dashboard", preview: true }));
+  await cortex.think(mention());
+  assert.equal(llm.calls.length, 0, "the reflex line still plays");
+  assert.ok(!statuses().includes("idle"));
+  await cortex.onEvent(event("voice.done", { id: "reflex-1", seq: 0, sink: "x" }));
+  assert.equal(statuses().at(-1), "idle");
+});
+
+test("a brain.say marked preview enters neither working memory nor the pending lines, whatever its source", async () => { // @spec CTX-THINK-EVT-013, CTX-THINK-EVT-003, CTX-THINK-EVT-004, CTX-CTXT-FALL-001
+  const { cortex, llm } = setup();
+  await cortex.onEvent(event("brain.say", { id: PREVIEW_ID, text: "a preview from me", emotion: "neutral", reason: "operator", preview: true }, "cortex"));
+  await cortex.onEvent(event("brain.say", { id: "p2", text: "a preview from elsewhere", emotion: "neutral", preview: true }, "salience"));
+  assert.equal(cortex.ctx.transcript("Coco"), "", "no self line for a preview");
+  await cortex.think(mention());
+  assert.equal(llm.calls.length, 1, "a foreign preview is not pending");
+  await cortex.onEvent(event("brain.say", { id: "s1", text: "on stream", emotion: "neutral" }, "salience"));
+  assert.match(cortex.ctx.transcript("Coco"), /on stream/, "an ordinary line still enters working memory");
+});

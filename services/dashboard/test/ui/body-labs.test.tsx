@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { act, fireEvent, screen, userEvent, within } from "./helpers/render";
+import { act, fireEvent, screen, userEvent, within, type TestApp } from "./helpers/render";
 import { boot, frame, go, inLab, rows, section, services, settle } from "./body-fixture";
 import { UNITS as MANIFEST } from "./services-fixtures";
 import { WIRING } from "../../ui/src/screens/body/wiring";
@@ -39,7 +39,7 @@ test("wiring.ts holds one Wiring list per lab, each line marked Exists today or 
       assert.ok(["Exists today", "Needs backend"].includes(e.status), `${p.id}: ${e.status}`);
     }
   }
-  assert.ok((WIRING.mouth ?? []).some((e) => e.status === "Needs backend"), "the Mouth lab lists the per-line overrides it waits for");
+  assert.ok((WIRING.mouth ?? []).some((e) => e.status === "Needs backend"), "the Mouth lab lists the calls it waits for (Preview, Pitch)");
 });
 
 // @spec DASH-BODY-LAB-005
@@ -84,15 +84,145 @@ test("the Mouth lab holds Pick a voice, Give it a line, What happened, Outputs a
   assert.equal(timeline?.status, "Exists today", "the say timeline is listed as Exists today");
 });
 
+/** The voice settings the Mouth lab reads, and the voice list (DASH-BODY-LAB-011 to 014). */
+const voiceRoutes = (keys: { voice?: string; speed?: number; engine?: string }, voices: string[] | null = ["af_heart", "am_adam", "bf_emma"]) => (app: TestApp) => {
+  app.fetch.on("GET /config/voice", { json: { section: "voice", etag: "e", keys: {
+    voice: { value: keys.voice ?? "af_heart" }, speed: { value: keys.speed ?? 1.05 }, engine: { value: keys.engine ?? "kokoro" },
+  } } });
+  app.fetch.on("GET /options/voices", voices ? { json: { voices } } : { status: 502, json: { ok: false, detail: "no voice list" } });
+};
+/** Types a line into Give it a line and presses Say on stream; returns the say's body without its id. */
+async function sayLine(app: ReturnType<typeof boot>["app"], user: ReturnType<typeof userEvent.setup>, text: string) {
+  await user.type(within(section("Give it a line")).getByRole("textbox", { name: /line/i }), text);
+  await user.click(within(section("Give it a line")).getByRole("button", { name: "Say on stream" }));
+  await settle();
+  return sayOf(app.fetch.callsTo("POST /control").at(-1));
+}
+
 // @spec DASH-BODY-LAB-003
-test("while the per-line overrides need a backend, the voice select and Speed are disabled with a Needs backend note, and there is no Preview", () => {
-  boot("#body/mouth");
+test("the voice select and Speed are enabled with no Needs backend note, and there is no Preview while it needs a backend", async () => {
+  boot("#body/mouth", voiceRoutes({}));
   inLab("Mouth");
+  await settle();
   const voice = section("Pick a voice");
-  assert.equal((within(voice).getByRole("combobox", { name: /voice/i }) as HTMLSelectElement).disabled, true);
-  assert.equal((within(voice).getByRole("slider", { name: /speed/i }) as HTMLInputElement).disabled, true);
-  assert.match(voice.textContent!, /Needs backend/);
+  assert.equal((within(voice).getByRole("combobox", { name: /voice/i }) as HTMLSelectElement).disabled, false);
+  assert.equal((within(voice).getByRole("slider", { name: /speed/i }) as HTMLInputElement).disabled, false);
+  assert.doesNotMatch(voice.textContent!, /Needs backend/);
   assert.equal(screen.queryByRole("button", { name: /Preview/ }), null);
+  assert.equal((WIRING.mouth ?? []).find((e) => /voice and speed/i.test(e.call))?.status, "Exists today");
+});
+
+// @spec DASH-BODY-LAB-011
+test("the voice select lists GET /options/voices with a Custom mix, starts at the saved voice, and its shown voice rides every line without saving a setting", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/mouth", voiceRoutes({ voice: "af_heart", speed: 1.05 }));
+  inLab("Mouth");
+  await settle();
+  const select = within(section("Pick a voice")).getByRole("combobox", { name: /voice/i }) as HTMLSelectElement;
+  assert.equal(select.value, "af_heart");
+  assert.deepEqual([...select.options].map((o) => o.value).slice(0, 3), ["af_heart", "am_adam", "bf_emma"]);
+  assert.ok([...select.options].some((o) => /Custom mix/.test(o.textContent!)));
+  assert.deepEqual(await sayLine(app, user, "saved"), { cmd: "say", text: "saved", voice: "af_heart", speed: 1.05 }, "the shown voice and speed ride every line");
+  await user.selectOptions(select, "am_adam");
+  assert.deepEqual(await sayLine(app, user, "picked"), { cmd: "say", text: "picked", voice: "am_adam", speed: 1.05 });
+  await user.selectOptions(select, "Custom mix…");
+  await user.type(within(section("Pick a voice")).getByRole("textbox", { name: "Custom mix" }), "af_bella(2)+af_sky");
+  assert.deepEqual(await sayLine(app, user, "mixed"), { cmd: "say", text: "mixed", voice: "af_bella(2)+af_sky", speed: 1.05 });
+  assert.equal(app.fetch.calls.filter((c) => c.method === "PUT").length, 0, "no setting is written");
+});
+
+// @spec DASH-BODY-LAB-011, DASH-BODY-LAB-013
+test("before the saved settings load the lab sends neither, and showing the lab again reloads them", async () => {
+  const user = userEvent.setup();
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  const { app } = boot("#body/mouth", (a) => {
+    voiceRoutes({ voice: "af_heart", speed: 1.05 })(a);
+    a.fetch.on("GET /config/voice", async () => { await held; return { json: { section: "voice", etag: "e", keys: { voice: { value: "af_heart" }, speed: { value: 1.05 }, engine: { value: "kokoro" } } } }; });
+  });
+  inLab("Mouth");
+  const pick = section("Pick a voice");
+  assert.equal((within(pick).getByRole("combobox", { name: /voice/i }) as HTMLSelectElement).disabled, true, "the voice select waits for the settings");
+  assert.equal((within(pick).getByRole("slider", { name: /speed/i }) as HTMLInputElement).disabled, true, "Speed waits for the settings");
+  assert.deepEqual(await sayLine(app, user, "early"), { cmd: "say", text: "early" }, "nothing is sent before the settings load");
+  release();
+  await settle();
+  // The voice settings change elsewhere; the lab reads them again when it is shown again.
+  app.fetch.on("GET /config/voice", { json: { section: "voice", etag: "f", keys: { voice: { value: "bf_emma" }, speed: { value: 1.5 }, engine: { value: "kokoro" } } } });
+  go("#body/eyes");
+  await settle();
+  go("#body/mouth");
+  await settle();
+  assert.equal((within(section("Pick a voice")).getByRole("combobox", { name: /voice/i }) as HTMLSelectElement).value, "bf_emma");
+  assert.deepEqual(await sayLine(app, user, "later"), { cmd: "say", text: "later", voice: "bf_emma", speed: 1.5 });
+});
+
+// @spec DASH-BODY-LAB-011, DASH-BODY-LAB-013
+test("the Mouth lab reads the saved voice settings again when the window regains focus", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/mouth", voiceRoutes({ voice: "af_heart", speed: 1.05 }));
+  inLab("Mouth");
+  await settle();
+  const reads = app.fetch.callsTo("GET /config/voice").length;
+  app.fetch.on("GET /config/voice", { json: { section: "voice", etag: "f", keys: { voice: { value: "am_adam" }, speed: { value: 2 }, engine: { value: "kokoro" } } } });
+  act(() => { window.dispatchEvent(new Event("focus")); });
+  await settle();
+  assert.equal(app.fetch.callsTo("GET /config/voice").length, reads + 1, "one more read on focus");
+  assert.equal((within(section("Pick a voice")).getByRole("combobox", { name: /voice/i }) as HTMLSelectElement).value, "am_adam");
+  assert.equal((within(section("Pick a voice")).getByRole("slider", { name: /speed/i }) as HTMLInputElement).value, "2");
+  assert.deepEqual(await sayLine(app, user, "after focus"), { cmd: "say", text: "after focus", voice: "am_adam", speed: 2 });
+});
+
+// @spec DASH-BODY-LAB-012
+test("when GET /options/voices fails, the voice select holds only the configured voice and says the list is unavailable for the engine", async () => {
+  boot("#body/mouth", voiceRoutes({ voice: "nova", engine: "openai" }, null));
+  inLab("Mouth");
+  await settle();
+  const voice = section("Pick a voice");
+  const select = within(voice).getByRole("combobox", { name: /voice/i }) as HTMLSelectElement;
+  assert.deepEqual([...select.options].map((o) => o.value), ["nova"]);
+  assert.match(voice.textContent!, /Voice list unavailable for openai/);
+});
+
+// @spec DASH-BODY-LAB-012, DASH-BODY-LAB-014
+test("when GET /config/voice fails, the engine is unknown: Speed is disabled, the list note names no engine, and no voice or speed is sent", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/mouth", (a) => {
+    a.fetch.on("GET /config/voice", { status: 500, json: { ok: false, detail: "settings unreadable" } });
+    a.fetch.on("GET /options/voices", { status: 502, json: { ok: false, detail: "no voice list" } });
+  });
+  inLab("Mouth");
+  await settle();
+  const voice = section("Pick a voice");
+  assert.equal((within(voice).getByRole("slider", { name: /speed/i }) as HTMLInputElement).disabled, true);
+  assert.match(voice.textContent!, /Voice list unavailable(?! for)/);
+  assert.doesNotMatch(voice.textContent!, /unavailable for/);
+  assert.deepEqual(await sayLine(app, user, "hi"), { cmd: "say", text: "hi" });
+});
+
+// @spec DASH-BODY-LAB-013
+test("Speed runs 0.25 to 4 from the saved speed, and its shown speed rides every line without saving a setting", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/mouth", voiceRoutes({ speed: 1.05 }));
+  inLab("Mouth");
+  await settle();
+  const speed = within(section("Pick a voice")).getByRole("slider", { name: /speed/i }) as HTMLInputElement;
+  assert.deepEqual([speed.min, speed.max, speed.value], ["0.25", "4", "1.05"]);
+  fireEvent.change(speed, { target: { value: "2.5" } });
+  assert.deepEqual(await sayLine(app, user, "faster"), { cmd: "say", text: "faster", voice: "af_heart", speed: 2.5 });
+  assert.equal(app.fetch.calls.filter((c) => c.method === "PUT").length, 0, "no setting is written");
+});
+
+// @spec DASH-BODY-LAB-014
+test("under the pocket engine the Speed slider is disabled with a note, and no speed is sent", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/mouth", voiceRoutes({ voice: "alba", engine: "pocket" }, null));
+  inLab("Mouth");
+  await settle();
+  const voice = section("Pick a voice");
+  assert.equal((within(voice).getByRole("slider", { name: /speed/i }) as HTMLInputElement).disabled, true);
+  assert.match(voice.textContent!, /The pocket engine ignores speed\./);
+  assert.deepEqual(await sayLine(app, user, "hi"), { cmd: "say", text: "hi", voice: "alba" });
 });
 
 // @spec DASH-BODY-LAB-015

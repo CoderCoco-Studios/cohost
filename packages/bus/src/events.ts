@@ -41,6 +41,12 @@ const CATALOG_REASONS = ["not_enabled", "acts_not_allowed", "not_approved", "cha
 // @spec BUS-EVT-062
 export const LineId = z.uuid({ version: "v4" });
 
+/** One line's own voice (BUS-EVT-063): a non-empty name or blend in the form `voice.voice` takes; the engine's server judges it. */
+// @spec BUS-EVT-063
+export const LineVoice = z.string().min(1);
+/** One line's own speed (BUS-EVT-063): the range of `voice.speed`. */
+export const LineSpeed = z.number().min(0.25).max(4);
+
 /** `control.routing` (`set_routing`, read by mouth): output id to its live `enabled` flag and, for `discord`, `gain_db`. */
 export const RoutingPatch = z.record(z.string(), z.object({ enabled: z.boolean().optional(), gain_db: z.number().min(-40).max(12).optional() }).strict());
 
@@ -214,7 +220,7 @@ export const EventPayloads = {
   }),
 
   /** The brain decided to say something. Voice + avatar react to this. */
-  // @spec BUS-EVT-014, BUS-EVT-005, BUS-EVT-023, BUS-EVT-024, BUS-EVT-037, BUS-EVT-058
+  // @spec BUS-EVT-014, BUS-EVT-005, BUS-EVT-023, BUS-EVT-024, BUS-EVT-037, BUS-EVT-058, BUS-EVT-063
   "brain.say": z.object({
     id: z.string(),
     text: z.string(),
@@ -224,6 +230,9 @@ export const EventPayloads = {
     reason: z.string().optional(),
     /** Mouth outputs this line is for; absent = every enabled output. */
     route: LineRoute.optional(),
+    /** The line's own voice and speed in place of the `voice.voice` and `voice.speed` settings (BUS-EVT-063). */
+    voice: LineVoice.optional(),
+    speed: LineSpeed.optional(),
     /** Stamps from the spoken line that caused this one, plus cortex's own (CTX-THINK-SAY-006 to 008). */
     timing: Timing.optional(),
     /** Set by test injection; absent on real events. */
@@ -494,7 +503,7 @@ export const EventPayloads = {
   }),
 
   /** Operator controls from the dashboard. */
-  // @spec BUS-EVT-004, BUS-EVT-023, BUS-EVT-062
+  // @spec BUS-EVT-004, BUS-EVT-023, BUS-EVT-062, BUS-EVT-063
   control: z.object({
     cmd: z.enum(["mute", "unmute", "say", "forget_context", "reload_personality", "pause", "resume", "set_routing"]),
     text: z.string().optional(),
@@ -506,6 +515,9 @@ export const EventPayloads = {
     route: LineRoute.optional(),
     /** `say`: the line id its `brain.say` is published under, minted by the dashboard page (BUS-EVT-062). */
     id: LineId.optional(),
+    /** `say`: the line's own voice and speed, carried onto its `brain.say` (BUS-EVT-063). */
+    voice: LineVoice.optional(),
+    speed: LineSpeed.optional(),
   }),
 
   /**

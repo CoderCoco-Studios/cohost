@@ -30,10 +30,13 @@ const deferred = () => { let release!: () => void; const gate = new Promise<void
 function rig(durations: Record<string, number> = {}, bus: FakeBus = new FakeBus()) {
   const rec = recordingLog();
   const calls: string[] = [];
+  /** The voice and speed each synthesis was asked for, by text. */
+  const asked: Record<string, { voice?: string; speed?: number }> = {};
   const gates = new Map<string, ReturnType<typeof deferred>>();
   const failing = new Set<string>();
-  const synth: Synth = async (text) => {
+  const synth: Synth = async (text, o) => {
     calls.push(text);
+    asked[text] = { ...(o?.voice !== undefined ? { voice: o.voice } : {}), ...(o?.speed !== undefined ? { speed: o.speed } : {}) };
     const g = gates.get(text);
     if (g) await g.gate;
     if (failing.has(text)) throw new Error("tts 500");
@@ -41,7 +44,7 @@ function rig(durations: Record<string, number> = {}, bus: FakeBus = new FakeBus(
   };
   const voice = new Voice({ bus, log: rec.log, synth, publicUrl: "http://voice:8700" });
   const hold = (text: string) => { const g = deferred(); gates.set(text, g); return g; };
-  return { voice, bus, rec, calls, hold, failing };
+  return { voice, bus, rec, calls, asked, hold, failing };
 }
 
 async function body(voice: Voice, path: string): Promise<{ status: number; text: string; bytes?: Buffer }> {
@@ -883,4 +886,22 @@ test("a re-used id discards the clause still in synthesis for the replaced line:
   assert.deepEqual(bus.of("voice.utterance").map((u) => u.text), ["new"]);
   assert.deepEqual((await body(voice, "/audio/u1-0.wav")).bytes, wavMs(500));
   assert.deepEqual(calls, ["old", "new"]);
+});
+
+// @spec VOICE-SYN-010
+test("a line's own voice and speed are asked for on every clause of that line and on no other line", async () => {
+  const { voice, asked } = rig();
+  await voice.onEvent(sayMore("L", "one", { voice: "af_sky", speed: 1.5 }));
+  await voice.onEvent(clause("L", 1, "two"));
+  await voice.onEvent(event("brain.say", { id: "S", text: "speed only", emotion: "neutral", speed: 0.5 }));
+  await voice.onEvent(closing("L", 2, 2, "three"));
+  await voice.onEvent(sayOne("P", "plain"));
+  await voice.whenIdle();
+  assert.deepEqual(asked, {
+    one: { voice: "af_sky", speed: 1.5 },
+    two: { voice: "af_sky", speed: 1.5 },
+    three: { voice: "af_sky", speed: 1.5 },
+    "speed only": { speed: 0.5 },
+    plain: {},
+  });
 });

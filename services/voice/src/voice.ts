@@ -65,6 +65,9 @@ interface Line {
   emotion: Say["emotion"];
   gesture: Say["gesture"];
   route: Say["route"];
+  /** The line's own voice and speed, asked for on every clause of the line (VOICE-SYN-010). */
+  voice: Say["voice"];
+  speed: Say["speed"];
   /** The `seq` of the last clause accepted (VOICE-CLAUSE-013). */
   lastSeq: number;
   /** The closing clause has been read; `through` is then set. */
@@ -187,12 +190,12 @@ export class Voice {
   // ---- lines and the queue
 
   /** A `brain.say` opens the line's record (VOICE-CLAUSE-001) and queues its first clause (VOICE-SYN-007). */
-  private say(ev: BusEvent<"brain.say">): void { // @spec VOICE-SYN-005, VOICE-SYN-007, VOICE-CLAUSE-001, VOICE-CLAUSE-002
+  private say(ev: BusEvent<"brain.say">): void { // @spec VOICE-SYN-005, VOICE-SYN-007, VOICE-CLAUSE-001, VOICE-CLAUSE-002, VOICE-SYN-010
     if (this.stopped) return;
     const d = ev.data;
     const streamed = d.more === true;
     const line: Line = {
-      id: d.id, streamed, emotion: d.emotion, gesture: d.gesture, route: d.route,
+      id: d.id, streamed, emotion: d.emotion, gesture: d.gesture, route: d.route, voice: d.voice, speed: d.speed,
       lastSeq: 0, closed: !streamed, through: streamed ? undefined : 0,
       ended: false, evicted: false, playLimit: Number.POSITIVE_INFINITY, claimed: false, lastActive: Date.now(),
       clauses: new Map(), virtual: false, vNext: 0, doneInFlight: false,
@@ -344,7 +347,11 @@ export class Voice {
     const t0 = Date.now();
     this.current = job;
     try {
-      const wav = await this.d.synth(text, { priority: "line", signal: this.abort.signal, discarded: () => this.stopped || job.cancelled }); // @spec VOICE-ENG-001, VOICE-ENG-014
+      const wav = await this.d.synth(text, {
+        priority: "line", signal: this.abort.signal, discarded: () => this.stopped || job.cancelled, // @spec VOICE-ENG-001, VOICE-ENG-014
+        ...(line.voice !== undefined ? { voice: line.voice } : {}), // @spec VOICE-SYN-010
+        ...(line.speed !== undefined ? { speed: line.speed } : {}),
+      });
       if (this.stopped || job.cancelled) return; // VOICE-STOP-004
       const info = parseWav(wav); // @spec VOICE-ENV-005, VOICE-POC-005
       const env = envelope(wav, info, ENVELOPE_HZ);

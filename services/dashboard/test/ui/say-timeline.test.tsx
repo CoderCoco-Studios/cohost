@@ -143,6 +143,36 @@ test("an output's fallback shows as its fallback clip with the reason and text, 
 });
 
 // @spec DASH-SAY-013, DASH-SAY-014
+test("a line that really started and then got stuck is spoken there: a fallback after a real playing does not relabel its start", async () => {
+  const app = start();
+  // MOUTH-PLAY-011 then MOUTH-FALL-002: the line's own playing, then the fallback clip's playing, then failed with the fallback.
+  const t = await played(app, "stuck", [
+    ["voice.playing", { sink: "discord" }, 600],
+    ["voice.playing", { sink: "discord" }, 12_600],
+    ["voice.failed", { sink: "discord", reason: "playback stuck", fallback: { clip: "f.wav", text: "Hang on." } }, 12_600],
+    ["voice.done", { sink: "discord" }, 13_600],
+  ]);
+  assert.equal(t.querySelector(".say-verdict")!.textContent, "Spoken on discord; audio started 0.6 s after the brain took the line.");
+  const discord = group(t, "discord");
+  assert.equal(stepTime(discord, "Playing"), "+600 ms", "the real start keeps its name");
+  assert.equal(step(discord, "Fallback"), undefined);
+  assert.match(step(discord, "Failed")!.textContent!, /playback stuck.*"Hang on\."/);
+});
+
+// @spec DASH-SAY-016, DASH-SAY-019
+test("a sink that played and then gave up with no fallback has ended: the timeline stops waiting without a done", async () => {
+  const app = start();
+  // MOUTH-PLAY-011 with no eligible clip: the line's playing, then a failed without a fallback, and no done.
+  const t = await played(app, "stuck, no clip", [
+    ["voice.playing", { sink: "discord" }, 600],
+    ["voice.failed", { sink: "discord", reason: "playback stuck" }, 12_600],
+  ]);
+  assert.equal(t.querySelector(".say-verdict")!.textContent, "Spoken on discord; audio started 0.6 s after the brain took the line.");
+  assert.ok(!t.textContent!.includes("waiting"), "nothing waits: the sink has ended");
+  assert.equal(stepTime(group(t, "discord"), "Done"), undefined, "no Done step is promised");
+});
+
+// @spec DASH-SAY-013, DASH-SAY-014
 test("a dashboard report is this tab when this page played the line, and another dashboard page or the OBS sink page otherwise", async () => {
   FakeAudio.reset();
   const app = start(echoId, { createAudio: (src: string) => new FakeAudio(src) as unknown as HTMLAudioElement });
@@ -209,6 +239,9 @@ test("a send that fails shows Not sent with the status and detail and stops wait
   assert.equal(back.querySelector(".say-verdict")!.textContent, "Waiting for the line to be spoken.");
   assert.equal(stepTime(back, "Brain"), "+0 ms");
   assert.equal(stepTime(back, "Audio"), "waiting");
+  assert.match(step(back, "Sent")!.textContent!, /accepted the line; the answer was lost/, "Sent is reached once an event of the line arrived");
+  assert.ok(!["waiting", "not reached"].includes(stepTime(back, "Sent")!), "Sent neither waits nor reads not reached");
+  assert.ok(step(back, "Sent")!.classList.contains("say-step") && !step(back, "Sent")!.classList.contains("say-step-pending"));
 });
 
 // @spec DASH-SAY-018

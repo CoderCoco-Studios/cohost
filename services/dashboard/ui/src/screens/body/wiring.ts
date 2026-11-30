@@ -17,7 +17,7 @@ export const NEEDS = "Needs backend" satisfies WiringStatus;
 export const SAY_TIMELINE = "Say timeline: POST /control {cmd: \"say\", id} and the line's events matched by that id";
 /** Preview in this tab's entry (DASH-BODY-LAB-003). */
 export const SAY_PREVIEW = "Preview in this tab: POST /control {cmd: \"say\", preview: true}";
-/** The per-line voice and speed overrides' entry (DASH-BODY-LAB-003). */
+/** The per-line voice and speed overrides' entry (DASH-BODY-LAB-011, DASH-BODY-LAB-013). */
 export const SAY_OVERRIDES = "Per-line voice and speed: POST /control {cmd: \"say\", voice, speed}";
 
 /** One list per lab. */
@@ -35,7 +35,7 @@ export const WIRING: Readonly<Record<PartId, readonly WiringEntry[]>> = {
     { call: "POST /control {cmd: \"say\", id, text, route}: Say on stream", status: EXISTS },
     { call: "POST /mouth/routing: an output's switch and gain", status: EXISTS },
     { call: "GET /options/voices: the voice list", status: EXISTS },
-    { call: SAY_OVERRIDES, status: NEEDS },
+    { call: SAY_OVERRIDES, status: EXISTS },
     { call: SAY_PREVIEW, status: NEEDS },
     { call: SAY_TIMELINE, status: EXISTS },
     { call: "Pitch: a per-line pitch override", status: NEEDS },

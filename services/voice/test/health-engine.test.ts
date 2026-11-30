@@ -105,6 +105,33 @@ test("the outcome of a line voice.stop ended, failure or success, is discarded a
   assert.deepEqual(deps(h), { tts: "down" }, "a success of a stopped line does not bring it back");
 });
 
+// @spec VOICE-HLTH-011
+test("only a server's answer to a line whose own voice differs from the saved one is excused; a connection error or the saved voice is judged as any line", async () => {
+  const own = { priority: "line" as const, voice: "af_nobody" };
+  const saved = "af_heart";
+  // A 5xx answer on a line with another voice: tts unchanged, whether it was ok or down.
+  const h = new VoiceHealth(fakeEngine());
+  await assert.rejects(h.track(failing(new TtsError(500, "voice not found")), saved)("x", own));
+  assert.deepEqual(deps(h), { tts: "ok" }, "a server's answer to another voice does not take tts down");
+  // A connection error on a line with another voice: an outage.
+  await assert.rejects(h.track(failing(Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } })), saved)("x", own));
+  assert.deepEqual(deps(h), { tts: "down" }, "a refused connection is an outage whatever the voice");
+  await assert.rejects(h.track(failing(new TtsError(503, "x")), saved)("x", own));
+  assert.deepEqual(deps(h), { tts: "down" }, "an excused answer does not bring tts back");
+  await h.track(fakeEngine(), saved)("x", own);
+  assert.deepEqual(deps(h), { tts: "ok" }, "a success proves the server answers");
+  // A timeout on a line with another voice: an outage.
+  await assert.rejects(h.track(failing(Object.assign(new Error("tts timed out after 15000 ms"), { name: "TimeoutError" })), saved)("x", own));
+  assert.deepEqual(deps(h), { tts: "down" });
+  // A 5xx on a line whose own voice is the saved one: judged as any line.
+  const h2 = new VoiceHealth(fakeEngine());
+  await assert.rejects(h2.track(failing(new TtsError(500, "x")), saved)("x", { priority: "line", voice: saved }));
+  assert.deepEqual(deps(h2), { tts: "down" }, "the saved voice is no excuse");
+  const h3 = new VoiceHealth(fakeEngine());
+  await assert.rejects(h3.track(failing(new TtsError(500, "x")), saved)("x", { priority: "line", speed: 2 }));
+  assert.deepEqual(deps(h3), { tts: "down" }, "a line with only its own speed is judged as any line");
+});
+
 // ---- the readiness probe
 
 // @spec VOICE-HLTH-007, VOICE-HLTH-008

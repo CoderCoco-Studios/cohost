@@ -261,19 +261,22 @@ export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
         res.writeHead(204, warning ? { "x-cohost-warning": warning.replace(/[^\x20-\x7e]/g, "?").slice(0, 500) } : {}); res.end();
         return;
       }
-      // @spec DASH-SRV-HTTP-007, DASH-SRV-HTTP-008, DASH-SRV-HTTP-017, DASH-SAY-001, DASH-SAY-002, DASH-SAY-003, DASH-SAY-004, DASH-SAY-005, DASH-SAY-006, DASH-SAY-009
+      // @spec DASH-SRV-HTTP-007, DASH-SRV-HTTP-008, DASH-SRV-HTTP-017, DASH-SAY-001, DASH-SAY-002, DASH-SAY-003, DASH-SAY-004, DASH-SAY-005, DASH-SAY-006, DASH-SAY-008, DASH-SAY-009
       if (req.method === "POST" && url.pathname === "/control") {
         if (!(await pass(gate, req, res))) return;
         const body = JSON.parse(await readText(req)) as Record<string, unknown>;
         const refusal = sayRefusal(body);
         if (refusal) { res.writeHead(400, { "content-type": "text/plain" }); res.end(refusal); return; }
-        const { cmd, text, target, route, id } = body as { cmd: BusEvent<"control">["data"]["cmd"]; text?: string; target?: string; route?: string[]; id?: string };
+        const { cmd, text, target, route, id, voice, speed } = body as { cmd: BusEvent<"control">["data"]["cmd"]; text?: string; target?: string; route?: string[]; id?: string; voice?: string; speed?: number };
         await d.bus.publish("control", {
           cmd,
           ...(text !== undefined ? { text } : {}),
           ...(target !== undefined ? { target } : {}),
           ...(route !== undefined ? { route } : {}),
           ...(id !== undefined ? { id } : {}),
+          // A line's own voice and speed, unchanged; what the schema rejects is a failure of the publish (DASH-SAY-008).
+          ...(voice !== undefined ? { voice } : {}),
+          ...(speed !== undefined ? { speed } : {}),
         });
         // A say is answered with the line id the page minted (DASH-SAY-001); every other cmd with 204.
         if (cmd === "say") { res.writeHead(202, { "content-type": "application/json" }); res.end(JSON.stringify({ id })); }
@@ -355,7 +358,7 @@ export function sayRefusal(body: Record<string, unknown>): string | undefined {
   if ("target" in body && body.target !== "cortex") return "a say's target can only be cortex";
   if (body.preview === true && !dashboardOnly) return 'a preview\'s route can only be ["dashboard"]';
   if (dashboardOnly && body.preview !== true) return 'the route ["dashboard"] is only for a preview';
-  // Previews are not built yet: the line would be spoken everywhere (DASH-SAY-007, DASH-SAY-008 are deferred).
+  // Previews are not built yet: the line would be spoken everywhere (DASH-SAY-007, DASH-SAY-024 are deferred).
   if ("preview" in body) return "previews are not available yet";
   return undefined;
 }

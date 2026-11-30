@@ -168,3 +168,17 @@ test("an operator say carries its control id onto the brain.say and holds its pe
   await cortex.think(mention());
   assert.equal(llm.calls.length, 1);
 });
+
+test("an operator say carries its voice and speed onto the brain.say unchanged; without them the brain.say carries neither", async () => { // @spec CTX-THINK-CTRL-009
+  const { cortex, bus } = setup();
+  await cortex.onEvent(event("control", { cmd: "say", text: "both", voice: "af_bella(2)+af_sky", speed: 1.5 }));
+  await cortex.onEvent(event("control", { cmd: "say", text: "speed only", speed: 0.25 }));
+  await cortex.onEvent(operatorSay("neither"));
+  const [both, speedOnly, neither] = bus.of("brain.say");
+  assert.equal(both!.voice, "af_bella(2)+af_sky");
+  assert.equal(both!.speed, 1.5);
+  assert.equal(speedOnly!.speed, 0.25);
+  assert.equal("voice" in speedOnly!, false);
+  assert.equal("voice" in neither!, false);
+  assert.equal("speed" in neither!, false);
+});

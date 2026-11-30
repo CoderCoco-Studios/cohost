@@ -39,6 +39,12 @@ export function createEngine(cfg: VoiceCfg): TtsEngine { // @spec VOICE-ENG-001
 
 interface Transport { gate: TtsGate; timeoutMs: number }
 
+/** A line's own voice and speed, each only when set, to lay over the settings in a request body (VOICE-SYN-010). */
+const own = (o: SynthesizeOpts): { voice?: string; speed?: number } => ({
+  ...(o.voice !== undefined ? { voice: o.voice } : {}),
+  ...(o.speed !== undefined ? { speed: o.speed } : {}),
+});
+
 /**
  * A server URL with the parts a credential can hide in removed: user info and credential-named query parameters. The
  * fingerprint hashes this form, so a rotated key never regenerates the clips (VOICE-CLIP-014).
@@ -128,7 +134,7 @@ function kokoroEngine(cfg: VoiceCfg): TtsEngine {
     synthesize: (text, o) => speak(t, o, (signal) => fetch(`${urls.tts()}/v1/audio/speech`, { // @spec VOICE-SYN-002, VOICE-KOK-001
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...kokoroRequestSettings(cfg), input: text }),
+      body: JSON.stringify({ ...kokoroRequestSettings(cfg), ...own(o), input: text }), // @spec VOICE-SYN-010
       signal,
     })),
     fingerprint: () => ({ name: "kokoro", url: redactedUrl(urls.tts()), ...kokoroRequestSettings(cfg) }), // @spec VOICE-CLIP-013, VOICE-CLIP-014, VOICE-CLIP-015
@@ -152,7 +158,7 @@ function openaiEngine(cfg: VoiceCfg): TtsEngine { // @spec VOICE-OAI-003
         "content-type": "application/json",
         ...(o.api_key ? { authorization: `Bearer ${o.api_key}` } : {}),
       },
-      body: JSON.stringify({ model: o.model, input: text, voice: cfg.voice, speed: cfg.speed, response_format: "wav" }),
+      body: JSON.stringify({ model: o.model, input: text, voice: opts.voice ?? cfg.voice, speed: opts.speed ?? cfg.speed, response_format: "wav" }), // @spec VOICE-SYN-010
       signal,
     })),
     fingerprint: () => fingerprint, // @spec VOICE-CLIP-014
@@ -177,7 +183,7 @@ function pocketEngine(cfg: VoiceCfg): TtsEngine { // @spec VOICE-POC-004
     concurrency: 1,
     destination: hostOf(url),
     synthesize: (text, o) => speak(t, o, (signal) => {
-      const form = multipart({ text, voice_url: voice });
+      const form = multipart({ text, voice_url: o.voice ?? voice }); // a line's own speed is not sent either (VOICE-SYN-010)
       return fetch(`${url}/tts`, { method: "POST", headers: { "content-type": form.type }, body: form.body, signal }); // @spec VOICE-POC-001, VOICE-POC-002, VOICE-POC-003
     }),
     // @spec VOICE-HLTH-007

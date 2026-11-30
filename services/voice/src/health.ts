@@ -1,5 +1,5 @@
 import type { Heartbeat, HeartbeatSpec } from "@cohost/shared";
-import { classifyFailure, collect, type Synth, type TtsEngine } from "./engine.js";
+import { classifyFailure, collect, TtsError, type Synth, type TtsEngine } from "./engine.js";
 
 /** While `tts` is down and the engine has a probe, the probe runs this often (VOICE-HLTH-007). */
 export const PROBE_MS = 10_000;
@@ -91,7 +91,7 @@ export class VoiceHealth {
    * outage-class failure sets it down and a success sets it ok; a line-specific failure, zero frames and a stopped line
    * move nothing (VOICE-HLTH-002, VOICE-HLTH-006, VOICE-ERR-003).
    */
-  track(engine: TtsEngine): Synth { // @spec VOICE-HLTH-002, VOICE-HLTH-006, VOICE-ERR-003
+  track(engine: TtsEngine, savedVoice?: string): Synth { // @spec VOICE-HLTH-002, VOICE-HLTH-006, VOICE-HLTH-011, VOICE-ERR-003
     return async (text, o) => {
       const discarded = o?.discarded;
       try {
@@ -99,11 +99,16 @@ export class VoiceHealth {
           signal: o?.signal ?? new AbortController().signal,
           ...(o?.priority ? { priority: o.priority } : {}),
           ...(discarded ? { discarded } : {}),
+          ...(o?.voice !== undefined ? { voice: o.voice } : {}), // @spec VOICE-SYN-010
+          ...(o?.speed !== undefined ? { speed: o.speed } : {}),
         }));
         if (!discarded?.()) this.set(true);
         return wav;
       } catch (err) {
-        if (!discarded?.() && classifyFailure(err) === "outage") this.set(false);
+        // The server's answer to a line's own voice, when that is not the saved one, may be about that voice alone, whatever
+        // its status; a connection error or a timeout is still an outage (VOICE-HLTH-011).
+        const ownVoiceAnswer = err instanceof TtsError && o?.voice !== undefined && o.voice !== savedVoice;
+        if (!discarded?.() && !ownVoiceAnswer && classifyFailure(err) === "outage") this.set(false);
         throw err;
       }
     };

@@ -79,6 +79,21 @@ The app is the last of three epics, because the server it runs does not exist in
 4. Mounting the AppImage instead of unpacking it at start, if a measured start time or a newer AppImage runtime that needs no FUSE 2 makes it worthwhile.
 5. Moving the repository's existing build outputs under `build/` (DESK-BLD-008): the TypeScript `dist/` directories and `*.tsbuildinfo` files, `services/dashboard/dist-ui/`, `target/`, `packages/bus/native/*.node` and the docs site's `docs/.vitepress/dist` and `docs/.vitepress/cache`. It touches every package's tsconfig, the Rust and docs tooling, the Dockerfiles and the specs that name those paths, so it is its own change.
 
+### Test plan
+
+Tests cite their specs with `@spec`. The window is reached through one trait (open, raise, reload, close request, webview events) so every rule that depends on it runs against a fake window; only the real webview is left to the owner's machine (below).
+
+| Specs | Layer | What the tests do |
+|---|---|---|
+| DESK-PROC-001 | Rust unit, `crates/cohost-desktop` | Parse argument lists: each accepted form, each rejected form (unknown argument, missing or invalid value, repeats) with status 2 and no store opened or listener bound. |
+| DESK-PROC-002, DESK-PROC-005, DESK-PROC-010, DESK-PROC-011 | Rust integration | Start the app with the fake window; assert no child process starts, stop on each signal and on a window close, check the exit status and that no Compose command runs; a server that will not stop gives status 1 after the limit. |
+| DESK-PROC-003, DESK-PROC-004, DESK-PROC-006 to DESK-PROC-009 | Rust integration | A first app on a free port, then a second launch: it raises and exits 0; a foreign listener, a Node dashboard and a slow listener make it bind and fail with status 1 and both causes named; the LAN listener answers 404 for both routes; the probe address follows `--host`. |
+| DESK-WIN-001 to DESK-WIN-006 | Rust integration with the fake window | The address the window opens on for each `--host` form; close with and without a LAN page; the dialog's confirm, decline, default and Escape; the window shows the server's page in recovery mode and reloads when the mode changes. |
+| DESK-UNL-001 to DESK-UNL-005 | Rust integration | The window consumes the link before the first page; no unlock line on stdout, in the log or in any command line; no link for the three damaged-store causes; a failed consume falls back to headless with the cause and no link in the warning. |
+| DESK-HEAD-001 to DESK-HEAD-003, DESK-HEAD-005, DESK-HEAD-006 | Rust integration | A fake window that fails to open, fails at the first page or ends later: one warning, the server keeps running, a fresh unlock line is printed, both listeners answer as with a window; `DISPLAY` and `WAYLAND_DISPLAY` are ignored. |
+| DESK-WV-001 to DESK-WV-006 | Rust unit | The navigation policy as a pure function over an address: same origin stays, other http and https go to the opener, other schemes are dropped, a new-window request becomes a navigation; opener missing or failing warns; the capability set and command list are empty; the policy string is the one specified. |
+| DESK-BLD-001 to DESK-BLD-007 | `node:test`, `packages/config/test/desktop-app-build.test.ts` | Written (todo until the app epic): the tasks, the container file and the pins, and `mise run app` against a fake AppImage and fake `mise`. |
+
 ### To verify on the owner's machine
 
 These depend on a real WSL2 distro with WSLg and cannot be checked in a build container or in CI. Each is checked by hand once the app builds, and its result is recorded here.

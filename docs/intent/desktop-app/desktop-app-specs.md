@@ -14,7 +14,7 @@ In these specs, the *app* is the desktop app process; the *server* is the dashbo
 
 ## Window
 
-- [ ] **DESK-WIN-001**: When both listeners of the server are bound and the full-surface listener is bound to a loopback address, the app shall try to open one window on `http://<that address>:<dashboard.port>/`.
+- [ ] **DESK-WIN-001**: When both listeners of the server are bound, the app shall try to open one window on `http://<address>:<dashboard.port>/`, where `<address>` is the `--host` address the full-surface listener is bound to, except that `0.0.0.0` is replaced by `127.0.0.1` and `::` by `[::1]`, and an IPv6 address is written in brackets.
 - [ ] **DESK-WIN-002**: When the user closes the window and no LAN page is connected, the app shall stop the server and exit with status 0.
 - [ ] **DESK-WIN-003**: When the user closes the window while at least one LAN page is connected, the app shall show a native dialog asking whether to stop the server and cut those pages; when the user confirms, the app shall stop the server and exit with status 0, and when the user declines, the app shall leave the window and the server running.
 - [ ] **DESK-WIN-004**: While the server is in config recovery mode, the window shall show the page the server serves at its address and no screen of the app's own.

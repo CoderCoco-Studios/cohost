@@ -7,8 +7,15 @@ import { Emotion } from "@cohost/config";
  * these events — never directly to each other — so any piece can be swapped.
  */
 // @spec BUS-EVT-001
+/**
+ * `preview` on `control` (`say`), `brain.say`, `voice.utterance`, `voice.playing`, `voice.done` and `voice.failed`: an operator
+ * line for the operator's ears only, which every consumer of the co-host's speech ignores (BUS-EVT-064). The literal `true`.
+ */
+// @spec BUS-EVT-064
+export const LinePreview = z.literal(true);
+
 /** What `voice.playing` and `voice.done` carry: the utterance, the clause `seq` (0 for a line that is not streamed) and the sink that reports it. */
-const PlaybackReport = z.object({ id: z.string(), seq: z.number().int().nonnegative(), sink: z.string() });
+const PlaybackReport = z.object({ id: z.string(), seq: z.number().int().nonnegative(), sink: z.string(), preview: LinePreview.optional() });
 
 /**
  * `voice.done` also reports a line a `voice.stop` ended (BUS-EVT-031) and `final` (BUS-EVT-031): `spokenText` and
@@ -52,7 +59,8 @@ export const RoutingPatch = z.record(z.string(), z.object({ enabled: z.boolean()
 
 /**
  * `route` on `control` (`say`), `brain.say` and `voice.utterance`: the mouth output ids (`discord`, `dryrun`, `file`, `http`)
- * a line is for. Absent means every enabled output; cortex and voice copy it down unchanged, mouth reads it (BUS-EVT-023).
+ * a line is for, or `["dashboard"]`, a preview's route (BUS-EVT-064). Absent means every enabled output; cortex and voice copy
+ * it down unchanged, mouth reads it (BUS-EVT-023).
  */
 export const LineRoute = z.array(z.string());
 
@@ -220,7 +228,7 @@ export const EventPayloads = {
   }),
 
   /** The brain decided to say something. Voice + avatar react to this. */
-  // @spec BUS-EVT-014, BUS-EVT-005, BUS-EVT-023, BUS-EVT-024, BUS-EVT-037, BUS-EVT-058, BUS-EVT-063
+  // @spec BUS-EVT-014, BUS-EVT-005, BUS-EVT-023, BUS-EVT-024, BUS-EVT-037, BUS-EVT-058, BUS-EVT-063, BUS-EVT-064
   "brain.say": z.object({
     id: z.string(),
     text: z.string(),
@@ -233,6 +241,8 @@ export const EventPayloads = {
     /** The line's own voice and speed in place of the `voice.voice` and `voice.speed` settings (BUS-EVT-063). */
     voice: LineVoice.optional(),
     speed: LineSpeed.optional(),
+    /** An operator preview, for the operator's ears only (BUS-EVT-064). */
+    preview: LinePreview.optional(),
     /** Stamps from the spoken line that caused this one, plus cortex's own (CTX-THINK-SAY-006 to 008). */
     timing: Timing.optional(),
     /** Set by test injection; absent on real events. */
@@ -437,7 +447,7 @@ export const EventPayloads = {
   }),
 
   /** Audio for an utterance is ready. envelope = mouth-open level per frame (0..1). */
-  // @spec BUS-EVT-016, BUS-EVT-023
+  // @spec BUS-EVT-016, BUS-EVT-023, BUS-EVT-064
   "voice.utterance": z.object({
     id: z.string(),
     /** The clause this audio is (0 for a line that is not streamed); `(id, seq)` names one audio file. */
@@ -447,6 +457,8 @@ export const EventPayloads = {
     gesture: z.string().optional(),
     /** Mouth outputs this line is for, copied from the `brain.say`; absent = every enabled output. */
     route: LineRoute.optional(),
+    /** An operator preview, copied from the `brain.say` (BUS-EVT-064). */
+    preview: LinePreview.optional(),
     durationMs: z.number(),
     envelopeHz: z.number(),
     envelope: z.array(z.number()),
@@ -460,10 +472,10 @@ export const EventPayloads = {
   }),
 
   /** Playback of an utterance started somewhere (dashboard sink / Discord). Avatar syncs to this. */
-  // @spec BUS-EVT-017
+  // @spec BUS-EVT-017, BUS-EVT-064
   "voice.playing": PlaybackReport,
   /** Playback of an utterance ended (or could not start) on a sink; `interrupted` marks a line a `voice.stop` ended. */
-  // @spec BUS-EVT-017, BUS-EVT-031
+  // @spec BUS-EVT-017, BUS-EVT-031, BUS-EVT-064
   "voice.done": PlaybackDone,
 
   /** Order to stop speaking: every line (no `ids`) or the named lines only; salience publishes it, voice, mouth and cortex read it. */
@@ -474,13 +486,14 @@ export const EventPayloads = {
    * A sink gave up on an utterance (it will not play, or a spoken fallback line plays in its place). `fallback` is
    * present exactly when the sink is playing a fallback clip for this id.
    */
-  // @spec BUS-EVT-022
+  // @spec BUS-EVT-022, BUS-EVT-064
   "voice.failed": z.object({
     id: z.string(),
     seq: z.number().int().nonnegative(),
     sink: z.string(),
     reason: z.string(),
     fallback: z.object({ clip: z.string(), text: z.string() }).optional(),
+    preview: LinePreview.optional(),
   }),
 
   /** Avatar's smoothed state, for the dashboard preview. */
@@ -503,7 +516,7 @@ export const EventPayloads = {
   }),
 
   /** Operator controls from the dashboard. */
-  // @spec BUS-EVT-004, BUS-EVT-023, BUS-EVT-062, BUS-EVT-063
+  // @spec BUS-EVT-004, BUS-EVT-023, BUS-EVT-062, BUS-EVT-063, BUS-EVT-064
   control: z.object({
     cmd: z.enum(["mute", "unmute", "say", "forget_context", "reload_personality", "pause", "resume", "set_routing"]),
     text: z.string().optional(),
@@ -518,6 +531,8 @@ export const EventPayloads = {
     /** `say`: the line's own voice and speed, carried onto its `brain.say` (BUS-EVT-063). */
     voice: LineVoice.optional(),
     speed: LineSpeed.optional(),
+    /** `say`: an operator preview, carried onto its `brain.say` (BUS-EVT-064). */
+    preview: LinePreview.optional(),
   }),
 
   /**

@@ -12,24 +12,32 @@ import { SayLine } from "./SayLine";
 import { WhatHappened } from "./SayTimeline";
 import { parseRouting } from "./routing";
 
-/** The voice settings the lab starts from, from `GET /config/voice`; `engine` names the voice server in notes. */
-interface SavedVoice { voice: string; speed: number; engine: string }
+/**
+ * The voice settings the lab starts from, from `GET /config/voice`: loading, loaded (with `engine`, which names the voice
+ * server in notes) or failed, when the engine is unknown.
+ */
+type SavedVoice = { state: "loading" } | { state: "failed" } | { state: "loaded"; voice: string; speed: number; engine: string };
 
+/** Reads the saved voice settings when the lab is shown and again whenever the window regains focus, so they do not go stale. */
 function useSavedVoice(): SavedVoice {
   const api = useApi();
-  const [saved, setSaved] = useState<SavedVoice>({ voice: "", speed: 1, engine: "kokoro" });
+  const [saved, setSaved] = useState<SavedVoice>({ state: "loading" });
   useEffect(() => {
     let live = true;
-    void api.get<{ keys?: Record<string, { value?: unknown }> }>("/config/voice").then((r) => {
-      if (!live || !r.ok) return;
+    const load = () => void api.get<{ keys?: Record<string, { value?: unknown }> }>("/config/voice").then((r) => {
+      if (!live) return;
+      if (!r.ok) { setSaved((prev) => (prev.state === "loaded" ? prev : { state: "failed" })); return; }
       const k = r.data?.keys ?? {};
       setSaved({
+        state: "loaded",
         voice: typeof k.voice?.value === "string" ? k.voice.value : "",
         speed: typeof k.speed?.value === "number" ? k.speed.value : 1,
         engine: typeof k.engine?.value === "string" && k.engine.value ? k.engine.value : "kokoro",
       });
     });
-    return () => { live = false; };
+    load();
+    window.addEventListener("focus", load);
+    return () => { live = false; window.removeEventListener("focus", load); };
   }, [api]);
   return saved;
 }
@@ -48,49 +56,55 @@ function useVoices(): string[] | null | undefined {
   return voices;
 }
 
-/** What the operator picked in Pick a voice; undefined means the saved setting. */
+/** What the operator picked in Pick a voice; undefined means the saved setting is shown. */
 interface Pick { voice?: string; speed?: number }
 
 /**
- * The per-line overrides a line carries: the picked voice when it is non-blank and not the saved one, the picked speed when
- * it is not the saved one, and no speed under pocket (DASH-BODY-LAB-011, DASH-BODY-LAB-013, DASH-BODY-LAB-014).
+ * The per-line overrides a line carries once the saved settings have loaded: the shown voice when it is not blank and the
+ * shown speed, except under pocket; before they load, or when they could not be read, neither (DASH-BODY-LAB-011,
+ * DASH-BODY-LAB-013, DASH-BODY-LAB-014).
  */
 function overridesOf(pick: Pick, saved: SavedVoice): { voice?: string; speed?: number } {
-  const voice = pick.voice?.trim();
+  if (saved.state !== "loaded") return {};
+  const voice = (pick.voice ?? saved.voice).trim();
   return {
-    ...(voice && voice !== saved.voice ? { voice } : {}),
-    ...(saved.engine !== "pocket" && pick.speed !== undefined && pick.speed !== saved.speed ? { speed: pick.speed } : {}),
+    ...(voice ? { voice } : {}),
+    ...(saved.engine !== "pocket" ? { speed: pick.speed ?? saved.speed } : {}),
   };
 }
 
 /**
  * Pick a voice: the voice select (the Settings voice widget with its Custom mix, or only the configured voice when the list
- * fails) and Speed, both starting at the saved settings and applied to the lines this lab sends, changing no setting; Speed is
- * disabled under pocket, which ignores it; Pitch is deferred.
+ * fails) and Speed, both starting at the saved settings and sent with every line this lab sends, changing no setting. Speed
+ * is disabled under pocket, which ignores it, and both are disabled when the settings could not be read; Pitch is deferred.
  */
 // @spec DASH-BODY-LAB-003, DASH-BODY-LAB-011, DASH-BODY-LAB-012, DASH-BODY-LAB-013, DASH-BODY-LAB-014, DASH-BODY-LAB-015
 function PickVoice({ saved, pick, onPick }: { saved: SavedVoice; pick: Pick; onPick: (p: Pick) => void }) {
   const voices = useVoices();
   const id = useId();
-  const pocket = saved.engine === "pocket";
-  const voice = pick.voice ?? saved.voice;
+  const loaded = saved.state === "loaded" ? saved : undefined;
+  const failed = saved.state === "failed";
+  const pocket = loaded?.engine === "pocket";
+  const savedVoice = loaded?.voice ?? "";
+  const voice = pick.voice ?? savedVoice;
   return (
     <LabSection title="Pick a voice">
-      {voices === null ? (
+      {voices === null || failed ? (
         <div>
           <label className="label" htmlFor={id}>Voice</label>
-          <select id={id} className="field" value={saved.voice} onChange={() => {}}>
-            <option value={saved.voice}>{saved.voice || "the configured voice"}</option>
+          <select id={id} className="field" value={savedVoice} disabled={failed} onChange={() => {}}>
+            <option value={savedVoice}>{savedVoice || "the configured voice"}</option>
           </select>
-          <p className="help">Voice list unavailable for {saved.engine}</p>
+          {voices === null ? <p className="help">{loaded ? `Voice list unavailable for ${loaded.engine}` : "Voice list unavailable"}</p> : null}
         </div>
       ) : (
-        <VoicePicker key={saved.voice} label="Voice" value={voice} voices={voices ?? []} onChange={(v) => onPick({ ...pick, voice: v })} />
+        <VoicePicker key={savedVoice} label="Voice" value={voice} voices={voices ?? []} onChange={(v) => onPick({ ...pick, voice: v })} />
       )}
       <p className="label">Speed</p>
-      <Slider label="Speed" value={pick.speed ?? saved.speed} onChange={(v) => onPick({ ...pick, speed: v })} min={0.25} max={4} step={0.05} disabled={pocket} />
+      <Slider label="Speed" value={pick.speed ?? loaded?.speed ?? 1} onChange={(v) => onPick({ ...pick, speed: v })} min={0.25} max={4} step={0.05} disabled={pocket || failed} />
       {pocket ? <p className="lab-note">The pocket engine ignores speed.</p> : null}
-      <p className="help">The voice and speed apply to the lines you send from here; they change no setting.</p>
+      {failed ? <p className="lab-note">The voice settings could not be read, so the lines you send use the saved voice and speed.</p> : null}
+      <p className="help">The voice and speed shown apply to the lines you send from here; they change no setting.</p>
       <p className="label">Pitch <span className="lab-note">Deferred: planned, not built</span></p>
       <Slider label="Pitch (Deferred: planned, not built)" value={0} onChange={() => {}} min={-12} max={12} step={1} disabled />
     </LabSection>

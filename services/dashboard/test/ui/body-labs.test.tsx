@@ -113,7 +113,7 @@ test("the voice select and Speed are enabled with no Needs backend note, and the
 });
 
 // @spec DASH-BODY-LAB-011
-test("the voice select lists GET /options/voices with a Custom mix, starts at the saved voice, and its choice rides each line as voice without saving a setting", async () => {
+test("the voice select lists GET /options/voices with a Custom mix, starts at the saved voice, and its shown voice rides every line without saving a setting", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/mouth", voiceRoutes({ voice: "af_heart", speed: 1.05 }));
   inLab("Mouth");
@@ -122,13 +122,36 @@ test("the voice select lists GET /options/voices with a Custom mix, starts at th
   assert.equal(select.value, "af_heart");
   assert.deepEqual([...select.options].map((o) => o.value).slice(0, 3), ["af_heart", "am_adam", "bf_emma"]);
   assert.ok([...select.options].some((o) => /Custom mix/.test(o.textContent!)));
-  assert.deepEqual(await sayLine(app, user, "saved"), { cmd: "say", text: "saved" }, "the saved voice is not sent: the setting applies");
+  assert.deepEqual(await sayLine(app, user, "saved"), { cmd: "say", text: "saved", voice: "af_heart", speed: 1.05 }, "the shown voice and speed ride every line");
   await user.selectOptions(select, "am_adam");
-  assert.deepEqual(await sayLine(app, user, "picked"), { cmd: "say", text: "picked", voice: "am_adam" });
+  assert.deepEqual(await sayLine(app, user, "picked"), { cmd: "say", text: "picked", voice: "am_adam", speed: 1.05 });
   await user.selectOptions(select, "Custom mix…");
   await user.type(within(section("Pick a voice")).getByRole("textbox", { name: "Custom mix" }), "af_bella(2)+af_sky");
-  assert.deepEqual(await sayLine(app, user, "mixed"), { cmd: "say", text: "mixed", voice: "af_bella(2)+af_sky" });
+  assert.deepEqual(await sayLine(app, user, "mixed"), { cmd: "say", text: "mixed", voice: "af_bella(2)+af_sky", speed: 1.05 });
   assert.equal(app.fetch.calls.filter((c) => c.method === "PUT").length, 0, "no setting is written");
+});
+
+// @spec DASH-BODY-LAB-011, DASH-BODY-LAB-013
+test("before the saved settings load the lab sends neither, and showing the lab again reloads them", async () => {
+  const user = userEvent.setup();
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  const { app } = boot("#body/mouth", (a) => {
+    voiceRoutes({ voice: "af_heart", speed: 1.05 })(a);
+    a.fetch.on("GET /config/voice", async () => { await held; return { json: { section: "voice", etag: "e", keys: { voice: { value: "af_heart" }, speed: { value: 1.05 }, engine: { value: "kokoro" } } } }; });
+  });
+  inLab("Mouth");
+  assert.deepEqual(await sayLine(app, user, "early"), { cmd: "say", text: "early" }, "nothing is sent before the settings load");
+  release();
+  await settle();
+  // The voice settings change elsewhere; the lab reads them again when it is shown again.
+  app.fetch.on("GET /config/voice", { json: { section: "voice", etag: "f", keys: { voice: { value: "bf_emma" }, speed: { value: 1.5 }, engine: { value: "kokoro" } } } });
+  go("#body/eyes");
+  await settle();
+  go("#body/mouth");
+  await settle();
+  assert.equal((within(section("Pick a voice")).getByRole("combobox", { name: /voice/i }) as HTMLSelectElement).value, "bf_emma");
+  assert.deepEqual(await sayLine(app, user, "later"), { cmd: "say", text: "later", voice: "bf_emma", speed: 1.5 });
 });
 
 // @spec DASH-BODY-LAB-012
@@ -142,19 +165,32 @@ test("when GET /options/voices fails, the voice select holds only the configured
   assert.match(voice.textContent!, /Voice list unavailable for openai/);
 });
 
+// @spec DASH-BODY-LAB-012, DASH-BODY-LAB-014
+test("when GET /config/voice fails, the engine is unknown: Speed is disabled, the list note names no engine, and no voice or speed is sent", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/mouth", (a) => {
+    a.fetch.on("GET /config/voice", { status: 500, json: { ok: false, detail: "settings unreadable" } });
+    a.fetch.on("GET /options/voices", { status: 502, json: { ok: false, detail: "no voice list" } });
+  });
+  inLab("Mouth");
+  await settle();
+  const voice = section("Pick a voice");
+  assert.equal((within(voice).getByRole("slider", { name: /speed/i }) as HTMLInputElement).disabled, true);
+  assert.match(voice.textContent!, /Voice list unavailable(?! for)/);
+  assert.doesNotMatch(voice.textContent!, /unavailable for/);
+  assert.deepEqual(await sayLine(app, user, "hi"), { cmd: "say", text: "hi" });
+});
+
 // @spec DASH-BODY-LAB-013
-test("Speed runs 0.25 to 4 from the saved speed, and a speed moved off it rides each line as speed without saving a setting", async () => {
+test("Speed runs 0.25 to 4 from the saved speed, and its shown speed rides every line without saving a setting", async () => {
   const user = userEvent.setup();
   const { app } = boot("#body/mouth", voiceRoutes({ speed: 1.05 }));
   inLab("Mouth");
   await settle();
   const speed = within(section("Pick a voice")).getByRole("slider", { name: /speed/i }) as HTMLInputElement;
   assert.deepEqual([speed.min, speed.max, speed.value], ["0.25", "4", "1.05"]);
-  assert.deepEqual(await sayLine(app, user, "saved"), { cmd: "say", text: "saved" });
   fireEvent.change(speed, { target: { value: "2.5" } });
-  assert.deepEqual(await sayLine(app, user, "faster"), { cmd: "say", text: "faster", speed: 2.5 });
-  fireEvent.change(speed, { target: { value: "1.05" } });
-  assert.deepEqual(await sayLine(app, user, "back"), { cmd: "say", text: "back" }, "back at the saved speed, nothing is sent");
+  assert.deepEqual(await sayLine(app, user, "faster"), { cmd: "say", text: "faster", voice: "af_heart", speed: 2.5 });
   assert.equal(app.fetch.calls.filter((c) => c.method === "PUT").length, 0, "no setting is written");
 });
 
@@ -167,7 +203,7 @@ test("under the pocket engine the Speed slider is disabled with a note, and no s
   const voice = section("Pick a voice");
   assert.equal((within(voice).getByRole("slider", { name: /speed/i }) as HTMLInputElement).disabled, true);
   assert.match(voice.textContent!, /The pocket engine ignores speed\./);
-  assert.deepEqual(await sayLine(app, user, "hi"), { cmd: "say", text: "hi" });
+  assert.deepEqual(await sayLine(app, user, "hi"), { cmd: "say", text: "hi", voice: "alba" });
 });
 
 // @spec DASH-BODY-LAB-015

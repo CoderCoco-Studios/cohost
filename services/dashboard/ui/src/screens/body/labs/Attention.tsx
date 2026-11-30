@@ -66,7 +66,7 @@ function useFollowFocus(timers: Timers) {
 const followedText = (f: Followed): string => {
   switch (f.kind) {
     case "idle": return "Send a test input to see whether attention focuses on it.";
-    case "sent": return "Sent; waiting to learn which event it put on the bus…";
+    case "sent": return ""; // the test input's own status line reports the send until the event's id is known
     case "waiting": return `Waiting for a focus on event ${f.eventId}…`;
     case "focused": return focusText(f.focus);
     case "none": return `none followed: no attention.focus named the event within ${RESULT_TIMEOUT_MS / 1000} s`;

@@ -61,3 +61,4 @@ In these specs, the *app* is the desktop app process; the *server* is the dashbo
 - [ ] **DESK-BLD-005**: When `mise run app` runs, it shall pass every argument after the task name to the AppImage, and shall exit with the status of the app.
 - [ ] **DESK-BLD-006**: When `mise run app` runs and the AppImage does not exist, it shall run `mise run app:build` first; when the AppImage exists, it shall not rebuild it.
 - [ ] **DESK-BLD-007**: `mise run app:build` shall write the AppImage to `build/app/cohost.AppImage`, a path the repository's ignore rules exclude, and `mise run app` shall run the AppImage at that path.
+- [D] **DESK-BLD-008**: Every build output of the repository (the TypeScript `dist/` directories and `*.tsbuildinfo` files, `services/dashboard/dist-ui/`, `target/`, `packages/bus/native/*.node`, and the docs site's `docs/.vitepress/dist` and `docs/.vitepress/cache`) shall be written under `build/`, in a subfolder per product.

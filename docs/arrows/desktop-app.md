@@ -4,7 +4,7 @@ The desktop app: one Rust process built with Tauri that runs the dashboard's ser
 
 ## Status
 
-**MAPPED** — 40 specs: 0 implemented, 40 gaps, 0 deferred. Design and specs are written (#365); there is no code and there are no tests. The app is the last of three epics: the store, config and control crates (#416), then the Rust dashboard server (#417), then this app, so none of it can be built before the server exists.
+**MAPPED** — 41 specs: 0 implemented, 40 gaps, 1 deferred. Design and specs are written (#365); there is no code and there are no tests. The app is the last of three epics: the store, config and control crates (#416), then the Rust dashboard server (#417), then this app, so none of it can be built before the server exists.
 
 ## Orientation
 
@@ -20,7 +20,7 @@ The desktop app: one Rust process built with Tauri that runs the dashboard's ser
 - docs/intent/desktop-app/desktop-app-design.md
 
 ### EARS
-- docs/intent/desktop-app/desktop-app-specs.md (40 specs, prefix `DESK`: 0 `[x]`, 40 `[ ]`, 0 `[D]`)
+- docs/intent/desktop-app/desktop-app-specs.md (41 specs, prefix `DESK`: 0 `[x]`, 40 `[ ]`, 1 `[D]`)
 
 ### Tests
 - None yet.

@@ -34,7 +34,7 @@ Every leaf runs inside one Node process, and every request any leaf serves goes 
 | server (`DASH-SRV`) | Process wiring, the HTTP surface and its gate, the feed and health, test-input injection and uploads, the audio proxy and sink route, the docs route, the UI bundle's build and serving | [server-design.md](server/server-design.md) |
 | host (`DASH-HOST`) | Starting on the host, the listeners and their Origin and Host rules, the stack routes and launch progress, the stack card, service rows and launch progress dialog, the egress note, config recovery mode | [host-design.md](host/host-design.md) |
 | shell (`DASH-SHELL`) | The UI app's shape, the Aurora theme, header, routing, shortcuts and dialogs, the Services screen, the Access dialog, the unlock link, layout, accessibility and UI tests | [shell-design.md](shell/shell-design.md) |
-| settings (`DASH-SET`) | The settings routes (sensitive keys, the secret write, pick lists), the Settings screen, the Tools settings, confirming a tool call | [settings-design.md](settings/settings-design.md) |
+| settings (`DASH-SET`) | The settings routes (sensitive keys, the secret write, the emotion map, pick lists), the Settings screen, the Tools settings, confirming a tool call | [settings-design.md](settings/settings-design.md) |
 | viewers (`DASH-VIEWERS`) | The Viewers page: its layout, routes and access protection, and the Viewers screen's states | [viewers-design.md](viewers/viewers-design.md) |
 | body (`DASH-BODY`) | The Body page: the figure, the event flow, the feed scoping and the labs | [body-design.md](body/body-design.md) |
 | say (`DASH-SAY`) | The say path, and playback on the page: which lines a page plays, the sink view, streamed lines | [say-design.md](say/say-design.md) |
@@ -75,7 +75,7 @@ Other segments (direction):
 - shared-runtime: `runService` owns the dashboard's configuration load, bus, heartbeat and shutdown hook.
 - control-plane: `HealthTracker`, `ServiceController`, `ComposeRuntime`, the stack controller, `loadControlConfig`, `bearerOk`, `isLoopback`; the heartbeat contract (`startHeartbeat`, `HeartbeatSpec`); the stack-state derivation (CTRL-STACK-*).
 - config: `dataDir()`, `loadConfig`, `urls.*`, `cfg.cohost.name`, the `dashboard` and `renderer` sections, the presentation metadata of `GET /config/schema`, `SECRET_PATHS`.
-- settings-store: `openStore`, the one write operation, the revision, `checkStore()` and the key-alone write, the token verifier and its check, the session key, the personality document and its projections, the credentials message and its delivery, the reflection outbox, backups, restore, import and the recovery key (STORE-*).
+- settings-store: `openStore`, the one write operation, the revision, `checkStore()` and the key-alone write, the token verifier and its check, the session key, the personality and expressions documents and their projections, the credentials message and its delivery, the reflection outbox, backups, restore, import and the recovery key (STORE-*).
 - module-contract: the settings editor's routes (MOD-CFG-*), the manifest's `pause` and `test` descriptors (MOD-PAUSE-*, MOD-TEST-*).
 - voice, mouth, cortex, salience, affect, chat, eyes, ears, connector-discord, memory, tools, avatar: the services the dashboard drives through the bus and whose events it shows; each leaf names the ones it uses.
 - deployment: Compose has no dashboard service; it publishes Redis and voice on loopback for the host-run dashboard, and the `mise run dashboard` task builds and starts it.

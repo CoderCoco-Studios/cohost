@@ -4,7 +4,9 @@
 
 ## Status
 
-**#393 no `.env`, step 1 built:** 69 specs: 68 `[x]`, 1 `[ ]`, 0 `[D]`; see the index entry for the open gaps.
+**#385 emotion map editor:** 70 specs: 69 `[x]`, 1 `[ ]`, 0 `[D]`. An emotion map save from the dashboard rewrites the projections of the units that declare the `expressions` document (STORE-PROJ-007, `expressionsUnits()`); see the index entry for the open gaps.
+
+**#393 no `.env`, step 1 built:** 69 specs: 68 `[x]`, 1 `[ ]`, 0 `[D]`.
 
 **MAPPED, cut over.** 68 specs: 67 `[x]`, 1 `[ ]`, 0 `[D]`. Built: the package and its tasks (`config:project` and `deliver` included); the projections and the delivery around every start (`packages/control/src/provision.ts`), the unit runner, the boot order, the state files and the reflection outbox; and the dashboard's use of the store: its settings, personality and secret routes, the bearer check against the verifier with its bounded queue and cache, the session key, the refusal of `CONTROL_TOKEN` in the process environment, recovery mode for the four causes with the recovery-key banner, the outbox and the day's backup at its start, and re-delivery to waiting units (STORE-DLV-005). The store-opening `mise` tasks are raw, so the recovery key and the hidden prompts reach the terminal (STORE-KEY-002, deployment DEPLOY-TOOL-024), and under the test environment (`COHOST_TEST_ENV`) the key file has no default path (STORE-KEY-001). The docs site describes the store, with the Settings, backups and recovery page (step 4). Open: STORE-DB-007 has its mechanism but no migration until schema version 2.
 
@@ -23,18 +25,18 @@
 - docs/intent/settings-store/settings-store-design.md
 
 ### EARS
-- docs/intent/settings-store/settings-store-specs.md (69 specs, prefix `STORE`: 65 `[x]`, 4 `[ ]`, 0 `[D]`)
+- docs/intent/settings-store/settings-store-specs.md (70 specs, prefix `STORE`: 69 `[x]`, 1 `[ ]`, 0 `[D]`)
 
 ### Tests
 - packages/store/test/store-db.test.ts, store-keys.test.ts, store-token.test.ts, store-write.test.ts, store-io.test.ts, store-cli.test.ts, store-boundary.test.ts, store-outbox.test.ts
 - packages/store/test/store-project.test.ts, store-peek.test.ts
 - packages/config/test/projection.test.ts; packages/shared/test/credentials.test.ts, state.test.ts; packages/control/test/manifest-contract.test.ts, provision.test.ts, run-unit.test.ts, cli-deliver.test.ts, healthcheck.test.ts
-- services/dashboard/test/recovery.test.ts, recovery-start.test.ts, settings.test.ts, secrets.test.ts, routes.test.ts, service.test.ts, deliver.test.ts, unlock.test.ts
+- services/dashboard/test/recovery.test.ts, recovery-start.test.ts, settings.test.ts, secrets.test.ts, expressions.test.ts, routes.test.ts, service.test.ts, deliver.test.ts, unlock.test.ts
 
 ### Code
 - packages/store/src/ (`db.ts`, `store.ts`, `keys.ts`, `token.ts`, `paths.ts`, `errors.ts`, `codec.ts`, `outbox.ts`, `project.ts`, `deliver.ts`, `cli/`); the `config:*` tasks of `mise.toml`
 - packages/config/src/units.ts, projection.ts, outbox.ts; packages/shared/src/credentials.ts, state.ts
-- packages/control/src/provision.ts, run-unit.ts; services/dashboard/src/recovery.ts, settings.ts, secrets.ts, access.ts, deliver.ts
+- packages/control/src/provision.ts, run-unit.ts; services/dashboard/src/recovery.ts, settings.ts, secrets.ts, expressions.ts, access.ts, deliver.ts
 
 ## Architecture
 

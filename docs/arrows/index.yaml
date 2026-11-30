@@ -418,7 +418,7 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: [dashboard/say]
+    blocks: [dashboard/say, dashboard/settings]
     blockedBy: [config, event-bus]
     detail: avatar.md
     next: "92 specs: 91 [x], 1 [ ], 0 [D]. #396: a preview sets no emotion and starts no lip-sync (AVATAR-BUS-010). #372 built: AVATAR-DRV-006 and AVATAR-VTS-003 (state directory data/avatar, the VTube Studio token encrypted under the unit state key). Open: AVATAR-VTS-018, the VTube Studio parameter signs, a manual check against a real Live2D model."
@@ -480,9 +480,9 @@ arrows:
     audited: 2026-11-14
     audited_sha: cb06bf3
     blocks: [module-contract]
-    blockedBy: [config, tools, settings-store]
+    blockedBy: [config, tools, settings-store, avatar]
     detail: dashboard/settings.md
-    next: "83 specs: 83 [x], 0 [ ], 0 [D]. Open: none."
+    next: "93 specs: 93 [x], 0 [ ], 0 [D]. #385 built: the emotion map routes GET and PUT /avatar/expressions (DASH-SET-EXP-001 to -005) and the Emotion map card of the Avatar page (DASH-SET-036 to -040). Open: none."
     drift: null
 
   dashboard/viewers:
@@ -578,7 +578,7 @@ arrows:
     blocks: [control-plane, dashboard/server, dashboard/host, dashboard/shell, dashboard/settings, deployment, module-contract, shared-runtime, memory/reflection, memory/runtime, chat, avatar]
     blockedBy: [config]
     detail: settings-store.md
-    next: "69 specs: 68 [x], 1 [ ], 0 [D]. #393 step 1 built: the fixed key path with a test-only override (STORE-KEY-001), the token refused in the process environment only (STORE-TOK-005), the stack read `Store.stackRead()` (STORE-SET-008). #372 steps 1 to 3 built: the package and its config:* tasks, the projections and the delivery, the unit runner, the boot order, the state files, the outbox, and the dashboard's cut-over. Step 4 built: the docs site describes the store. #382: the store-opening tasks are raw (STORE-KEY-002) and the test environment has no default key path (STORE-KEY-001). Open: STORE-DB-007 (no migration until schema version 2)."
+    next: "70 specs: 69 [x], 1 [ ], 0 [D]. #385 built: an emotion map save rewrites the projections of the units that declare the expressions document (STORE-PROJ-007). #393 step 1 built: the fixed key path with a test-only override (STORE-KEY-001), the token refused in the process environment only (STORE-TOK-005), the stack read `Store.stackRead()` (STORE-SET-008). #372 steps 1 to 3 built: the package and its config:* tasks, the projections and the delivery, the unit runner, the boot order, the state files, the outbox, and the dashboard's cut-over. Step 4 built: the docs site describes the store. #382: the store-opening tasks are raw (STORE-KEY-002) and the test environment has no default key path (STORE-KEY-001). Open: STORE-DB-007 (no migration until schema version 2)."
     drift: null
 
 

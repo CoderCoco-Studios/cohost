@@ -62,6 +62,7 @@ Prefix `STORE`. `[x]` = implemented and observed in code; `[ ]` = intended but n
 - [x] **STORE-PROJ-004**: When `mise run config:project` runs, it shall write every unit's projection and the `models` projection (STORE-PROJ-005), and exit 1 with the reason when that fails.
 - [x] **STORE-PROJ-005**: The `models` projection shall hold the sections `ollamaModels` reads (config CFG-MODEL-001), from a list kept beside that function, and a test shall fail when `ollamaModels` reads a section the list lacks.
 - [x] **STORE-PROJ-006**: When the dashboard saves the personality, it shall rewrite the projection of every unit that declares the `personality` document before it publishes `control reload_personality`. <!-- test: services/dashboard/test/routes.test.ts -->
+- [x] **STORE-PROJ-007**: When the dashboard saves the `expressions` document (dashboard DASH-SET-EXP-002), it shall rewrite the projection of every unit that declares the `expressions` document, and the store shall offer the list of those units as it offers the personality's. <!-- test: services/dashboard/test/expressions.test.ts -->
 
 ## Credential delivery (DLV)
 

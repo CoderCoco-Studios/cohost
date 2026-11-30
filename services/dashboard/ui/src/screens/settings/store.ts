@@ -6,6 +6,7 @@ import type { Api, ApiResult } from "../../state/api";
 import { useRuntime } from "../../app/providers";
 import { parseSchema, matchIssue, type KeyRead, type SchemaModel, type SectionModel } from "./schemaModel";
 import { toWire, validateKey } from "./validate";
+import { docOf, draftOf, issueField, sameDoc, validateDraft, type ExprDoc, type ExprDraft } from "./expressionsModel";
 
 export interface Issue { path: string; message: string }
 export interface EditedKey { value: unknown; /** A message the control raised itself (text that is not JSON). */ error?: string }
@@ -44,12 +45,32 @@ export type PersonalityState =
   | { status: "loading" | "error"; error?: string; loaded: ""; text: ""; saving: false; message?: undefined; failure?: undefined }
   | { status: "ready"; error?: undefined; loaded: string; text: string; saving: boolean; message?: string; failure?: string };
 
+/** The Emotion map card's state (DASH-SET-036 to DASH-SET-040): the `expressions` document as loaded, the card's draft of it and its save. */
+export interface ExpressionsState {
+  status: "loading" | "ready" | "error";
+  error?: string;
+  /** The store's revision the map was loaded or last saved at. */
+  etag?: string;
+  loaded: ExprDoc;
+  draft: ExprDraft;
+  saving: boolean;
+  /** "Saved" after a 2xx answer. */
+  message?: string;
+  warnings: string[];
+  failure?: string;
+  /** A save answered 409: the store changed since the map was loaded. */
+  conflict: boolean;
+  /** The issues the last save answered with. */
+  issues: Issue[];
+}
+
 export interface SettingsState {
   schema: { status: "loading" | "ready" | "error"; error?: string; model?: SchemaModel };
   sections: Record<string, SectionState>;
   bars: Record<string, BarState>;
   restart: RestartState;
   personality: PersonalityState;
+  expressions: ExpressionsState;
 }
 
 export const PERSONALITY_CAP = 64 * 1024;
@@ -62,6 +83,7 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
  */
 const holds = (read: KeyRead | undefined, value: unknown): boolean =>
   same(read?.value, value) || (value === "" && read?.source === "literal" && read.value === undefined && /^(""|'')$/.test(read.raw ?? ""));
+const blankExpressions = (): ExpressionsState => ({ status: "loading", loaded: {}, draft: draftOf({}), saving: false, warnings: [], conflict: false, issues: [] });
 const blankSection = (): SectionState => ({ status: "loading", keys: {}, unknown: [], edits: {}, issues: [], conflict: false });
 const detailOf = (r: Extract<ApiResult<unknown>, { ok: false }>): string => (r.status === 0 ? r.detail : `${r.status} ${r.detail}`);
 
@@ -85,7 +107,16 @@ export interface Settings {
   loadPersonality(force?: boolean): Promise<void>;
   setPersonalityText(text: string): void;
   savePersonality(): Promise<void>;
-  /** Edits or personality text not yet saved. */
+  /** Reads the emotion map; a loaded map, edited or not, is read again only with `force`. */
+  loadExpressions(force?: boolean): Promise<void>;
+  /** Replaces the card's draft; `field` names the field edited, whose server issues are dropped. */
+  editExpressions(fn: (d: ExprDraft) => ExprDraft, field?: string): void;
+  /** Puts back the map as loaded. */
+  discardExpressions(): void;
+  saveExpressions(): Promise<void>;
+  /** Whether the card's draft differs from the map loaded. */
+  expressionsEdited(): boolean;
+  /** Edits, personality text or an emotion map not yet saved. */
   dirty(): boolean;
   editCount(paths: string[]): number;
   dispose(): void;
@@ -112,7 +143,10 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
   const state = createStore<SettingsState>({
     schema: { status: "loading" }, sections: {}, bars: {}, restart: { units: [], warnings: [], running: false, results: {} },
     personality: { status: "loading", loaded: "", text: "", saving: false },
+    expressions: blankExpressions(),
   });
+  const patchExpressions = (fn: (e: ExpressionsState) => ExpressionsState): void => state.set((st) => ({ ...st, expressions: fn(st.expressions) }));
+  const expressionsEdited = (): boolean => { const e = state.get().expressions; return e.status === "ready" && !sameDoc(docOf(e.draft), e.loaded); };
   const patchSection = (path: string, fn: (s: SectionState) => SectionState): void =>
     state.set((st) => ({ ...st, sections: { ...st.sections, [path]: fn(st.sections[path] ?? blankSection()) } }));
   const setBar = (path: string, bar: BarState): void => state.set((st) => ({ ...st, bars: { ...st.bars, [path]: bar } }));
@@ -127,7 +161,7 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
   const guard = (e: Event): void => { e.preventDefault(); (e as BeforeUnloadEvent).returnValue = ""; };
   const dirty = (): boolean => {
     const st = state.get();
-    return Object.values(st.sections).some((s) => Object.keys(s.edits).length > 0) || (st.personality.status === "ready" && st.personality.text !== st.personality.loaded);
+    return Object.values(st.sections).some((s) => Object.keys(s.edits).length > 0) || (st.personality.status === "ready" && st.personality.text !== st.personality.loaded) || expressionsEdited();
   };
   const syncGuard = (): void => {
     const d = dirty();
@@ -157,7 +191,12 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
    */
   function propagateEtag(from: string | undefined, to: string | undefined): void {
     if (!from || !to) return;
-    state.set((st) => ({ ...st, sections: Object.fromEntries(Object.entries(st.sections).map(([p, sec]) => [p, sec.etag === from ? { ...sec, etag: to } : sec])) }));
+    state.set((st) => ({
+      ...st,
+      sections: Object.fromEntries(Object.entries(st.sections).map(([p, sec]) => [p, sec.etag === from ? { ...sec, etag: to } : sec])),
+      // The emotion map is a document of the same store: it holds the same etag (DASH-SET-040).
+      expressions: st.expressions.etag === from ? { ...st.expressions, etag: to } : st.expressions,
+    }));
   }
 
   /**
@@ -350,6 +389,64 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
           ? { ...st, personality: { ...st.personality, saving: false, loaded: text, message: "saved · brain reloaded" } }
           : { ...st, personality: { ...st.personality, saving: false, failure: r.locked ? r.detail : detailOf(r) } };
       });
+    },
+    // @spec DASH-SET-036, DASH-SET-040
+    async loadExpressions(force) {
+      const cur = state.get().expressions;
+      if (cur.status === "ready" && !force) return; // a loaded map, edited or not, is not replaced by a re-read
+      patchExpressions(() => blankExpressions());
+      const r = await api.get<{ etag?: unknown; expressions?: unknown }>("/avatar/expressions");
+      const doc = r.ok && r.data && typeof r.data === "object" ? r.data.expressions : undefined;
+      if (!r.ok || typeof r.data?.etag !== "string" || typeof doc !== "object" || doc === null || Array.isArray(doc)) {
+        const error = r.ok ? "The answer had an unexpected shape." : detailOf(r);
+        patchExpressions((e) => ({ ...e, status: "error", error }));
+        return;
+      }
+      const loaded = doc as ExprDoc;
+      patchExpressions(() => ({ ...blankExpressions(), status: "ready", etag: r.data.etag as string, loaded, draft: draftOf(loaded) }));
+    },
+    editExpressions(fn, field) {
+      patchExpressions((e) => {
+        if (e.status !== "ready") return e;
+        const draft = fn(e.draft);
+        const blocks = draft.order;
+        const issues = field === undefined ? e.issues : e.issues.filter((i) => issueField(e.draft, blocks, i.path) !== field);
+        return { ...e, draft, issues, message: undefined };
+      });
+    },
+    discardExpressions() {
+      patchExpressions((e) => (e.status === "ready" ? { ...e, draft: draftOf(e.loaded), issues: [], failure: undefined, message: undefined, warnings: [] } : e));
+    },
+    expressionsEdited,
+    // @spec DASH-SET-040, DASH-SET-007, DASH-SET-031
+    async saveExpressions() {
+      const e = state.get().expressions;
+      if (e.status !== "ready" || e.saving || !expressionsEdited() || Object.keys(validateDraft(e.draft)).length > 0) return;
+      const doc = docOf(e.draft);
+      const from = e.etag;
+      patchExpressions((x) => ({ ...x, saving: true, message: undefined, failure: undefined, warnings: [] }));
+      const r = await api.put<{ etag?: string; restart?: string[]; warnings?: string[] }>("/avatar/expressions", { etag: from, expressions: doc }, { auth: "control", action: "Save emotion map" });
+      if (r.ok) {
+        const warnings = Array.isArray(r.data?.warnings) ? r.data.warnings : [];
+        const to = typeof r.data?.etag === "string" ? r.data.etag : undefined;
+        // The saved map is the one sent; edits made while the request ran stay edits against it.
+        patchExpressions((x) => ({ ...x, saving: false, loaded: doc, conflict: false, issues: [], message: "Saved", warnings }));
+        propagateEtag(from, to);
+        const restart = Array.isArray(r.data?.restart) ? r.data.restart : [];
+        if (restart.length > 0) addRestart(restart, warnings);
+        return;
+      }
+      if (r.status === 409) {
+        patchExpressions((x) => ({ ...x, saving: false, conflict: true, failure: "The settings changed since the emotion map was loaded. Your edits are kept; Reload reads the map again and discards them." }));
+        return;
+      }
+      if (r.status === 400 && r.data && typeof r.data === "object" && Array.isArray((r.data as { issues?: unknown }).issues)) {
+        const issues = ((r.data as { issues: Issue[] }).issues).filter((i) => i && typeof i.message === "string").map((i) => ({ path: i.path ?? "", message: i.message }));
+        patchExpressions((x) => ({ ...x, saving: false, issues, failure: `Save found ${issues.length} ${issues.length === 1 ? "problem" : "problems"}; the emotion map was not changed.` }));
+        return;
+      }
+      const failure = r.locked ? r.detail : r.status === 0 ? `The dashboard did not answer (${r.detail}); whether the map was saved is unknown. Your edits are kept.` : detailOf(r);
+      patchExpressions((x) => ({ ...x, saving: false, failure }));
     },
     // @spec DASH-SET-033
     async removeUnknown(paths) {

@@ -47,6 +47,8 @@ async function open(o: Opts = {}) {
       "PUT /config/renderer": { json: { ok: true, etag: "r2", restart: [], warnings: [] } },
       "GET /avatar/models": { json: listAnswer(models, o.active ?? null) },
       "GET /avatar/renderer": "httpStatus" in st ? { status: st.httpStatus, text: "not found" } : { json: st },
+      // The page's Emotion map card reads the map too (DASH-SET-036); answered so its read raises no alert of its own.
+      "GET /avatar/expressions": { json: { etag: "v1", expressions: {} } },
       ...o.routes,
     },
   });

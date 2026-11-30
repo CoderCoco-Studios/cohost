@@ -3,6 +3,7 @@ import { PageHeading } from "../../components/PageHeading";
 import { EmptyState, ErrorState, LoadingState } from "../../components/StateBlocks";
 import { useStale } from "../../app/connection";
 import type { ScreenProps } from "../../app/screens";
+import { EmotionMap } from "./EmotionMap";
 import { Personality } from "./Personality";
 import { RestartBanner } from "./RestartBanner";
 import { PERSONALITY, SectionNav } from "./SectionNav";
@@ -14,7 +15,7 @@ import { useSettings, useSettingsState } from "./store";
  * The Settings screen (design: Settings screen). It names no section or setting: the navigation, each page's heading,
  * about line, groups, controls and help all come from `GET /config/schema`. Personality is the one page it provides itself.
  */
-// @spec DASH-SET-001, DASH-SET-002, DASH-SET-004, DASH-SET-006, DASH-SET-007, DASH-SHELL-NAV-004
+// @spec DASH-SET-001, DASH-SET-002, DASH-SET-004, DASH-SET-006, DASH-SET-007, DASH-SET-036, DASH-SHELL-NAV-004
 export function Screen({ route }: ScreenProps) {
   const settings = useSettings();
   const schema = useSettingsState((s) => s.schema);
@@ -40,7 +41,13 @@ export function Screen({ route }: ScreenProps) {
         <SectionNav model={model} current={current} />
         <div className="settings-main" {...stale}>
           {wanted === PERSONALITY ? <><PageHeading>Personality</PageHeading><Personality /></>
-            : page ? <SectionPage key={page.primary.path} primary={page.primary} members={page.members} />
+            : page ? (
+              <>
+                <SectionPage key={page.primary.path} primary={page.primary} members={page.members} />
+                {/* The Avatar page edits the avatar's emotion map, a document of the store, below its keys (DASH-SET-036). */}
+                {page.primary.path === "avatar" ? <EmotionMap /> : null}
+              </>
+            )
             : <><PageHeading>Settings</PageHeading><EmptyState title={`No settings section named ${wanted}.`}>Pick a section from the list.</EmptyState></>}
         </div>
       </div>

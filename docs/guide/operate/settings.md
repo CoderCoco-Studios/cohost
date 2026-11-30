@@ -52,6 +52,8 @@ The first asks for the value without showing it as you type. A credential is nev
 
 **The personality** is a document in the store. Edit it on the dashboard (**Settings**, then **Personality**), or print it with `mise run config:personality` and edit it in your `$EDITOR` with `mise run config:personality -- --edit`. See [Personality](../tune/personality.md).
 
+**The emotion map** (the `expressions` document) is a document in the store too. Edit it on the dashboard (**Settings**, then **Avatar**, the **Emotion map** card), or replace it from a file with `mise run config:import -- --expressions <file>`. See [Editing the emotion map](../connect/avatar.md#editing-the-emotion-map).
+
 To find every problem that stops the store from being used, run `mise run config:check`. It prints `ok` when there is none.
 
 ## The recovery key

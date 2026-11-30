@@ -16,7 +16,13 @@ import { ShortTermMemoryLab } from "./ShortTermMemory";
 import { SpineLab } from "./Spine";
 import { ThinkingLab } from "./Thinking";
 
-export interface LabProps { model: BodyModel; onOpen: (id: PartId) => void; statuses: Partial<Record<PartId, StatusInfo>> }
+export interface LabProps {
+  model: BodyModel;
+  onOpen: (id: PartId) => void;
+  statuses: Partial<Record<PartId, StatusInfo>>;
+  /** The unit and bus event type the Spine lab's raw event form opens with, from `#body/spine?unit=&type=` (DASH-BODY-UI-078). */
+  pick?: { unit?: string; type?: string } | undefined;
+}
 
 /**
  * Each part's lab content: its sections, ending with its Wiring list. Every action goes through an existing dashboard route
@@ -27,7 +33,7 @@ export const LABS: Record<PartId, (p: LabProps) => ReactNode> = {
   eyes: () => <EyesLab />,
   ears: () => <EarsLab />,
   mouth: () => <MouthLab />,
-  spine: ({ model }) => <SpineLab model={model} />,
+  spine: ({ model, pick }) => <SpineLab model={model} pick={pick} />,
   nerves: () => <NervesLab />,
   brain: ({ onOpen, statuses }) => <BrainLab onOpen={onOpen} statuses={statuses} />,
   thinking: () => <ThinkingLab />,

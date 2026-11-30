@@ -16,15 +16,20 @@ import { LabSection, Wiring } from "./common";
 /** Bus test inputs are event types (`chat.message`); the other inputs (`text`, `image`, `audio`) go through the real pipeline. */
 const busInputs = (u: UnitDescriptor): string[] => unitTest(u).inputs.filter((t) => t.includes("."));
 
-/** Send a raw event to one part: a unit that declares bus test inputs, one of them, and an editable JSON sample (DASH-BODY-LAB-050). */
-// @spec DASH-BODY-LAB-050
-function RawEvent() {
+/**
+ * Send a raw event to one part: a unit that declares bus test inputs, one of them, and an editable JSON sample (DASH-BODY-LAB-050).
+ * It opens on the unit and type a Services test sheet link names (`pick`, DASH-BODY-UI-078); one the manifest does not offer falls
+ * back to the first.
+ */
+// @spec DASH-BODY-LAB-050, DASH-BODY-UI-078
+function RawEvent({ pick }: { pick?: { unit?: string; type?: string } | undefined }) {
   const api = useApi();
   const action = useAction();
   const ids = { unit: useId(), type: useId(), json: useId() };
   const [units, setUnits] = useState<UnitDescriptor[]>([]);
-  const [unit, setUnit] = useState("");
-  const [type, setType] = useState("");
+  const [unit, setUnit] = useState(pick?.unit ?? "");
+  const [type, setType] = useState(pick?.type ?? "");
+  useEffect(() => { if (pick?.unit) setUnit(pick.unit); if (pick?.type) setType(pick.type); }, [pick?.unit, pick?.type]);
   const [text, setText] = useState("");
   useEffect(() => {
     let live = true;
@@ -100,10 +105,10 @@ function OnTheBus() {
   );
 }
 
-export function SpineLab({ model }: { model: BodyModel }) {
+export function SpineLab({ model, pick }: { model: BodyModel; pick?: { unit?: string; type?: string } | undefined }) {
   return (
     <>
-      <RawEvent />
+      <RawEvent pick={pick} />
       <FollowLine model={model} />
       <OnTheBus />
       <Wiring id="spine" />

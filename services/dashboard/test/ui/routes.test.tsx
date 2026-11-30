@@ -58,3 +58,12 @@ test("a section and a search are decoded, and formatting is the inverse", () => 
   assert.equal(formatHash({ view: "body", part: "nerves" }), "#body/nerves");
   assert.equal(formatHash({ view: "viewers", q: "a b" }), "#viewers?q=a%20b");
 });
+
+// @spec DASH-SHELL-NAV-001, DASH-BODY-UI-078
+test("#body/spine?unit=<unit>&type=<type> opens the Spine lab with that unit and type, and formats back to the same hash", () => {
+  const r = parseHash("#body/spine?unit=salience&type=chat.message");
+  assert.deepEqual(r, { view: "body", part: "spine", unit: "salience", type: "chat.message" });
+  assert.equal(formatHash(r), "#body/spine?unit=salience&type=chat.message");
+  assert.deepEqual(parseHash("#body/spine?unit=salience"), { view: "body", part: "spine", unit: "salience" });
+  assert.deepEqual(parseHash("#body/eyes?unit=salience&type=chat.message"), { view: "body", part: "eyes" }, "only the Spine lab takes a unit and type");
+});

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRuntime } from "../../app/providers";
+import { formatHash } from "../../app/routes";
 import { ActionStatus } from "../../components/ActionStatus";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/Dialog";
@@ -10,7 +11,6 @@ import { useAction, useApi } from "../../state/hooks";
 import type { ApiResult } from "../../state/api";
 import type { FeedEvent, UnitDescriptor } from "../../state/types";
 import { TOOLS_UNIT } from "../../state/tools";
-import { sampleFor } from "./samples";
 import { unitTest } from "./model";
 
 const KEEP = 50;
@@ -18,26 +18,14 @@ const clip = (v: unknown): string => JSON.stringify(v).slice(0, 300);
 const fail = (detail: string): ApiResult<never> => ({ ok: false, status: 0, detail });
 const time = (ts: number) => new Date(ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
 
-/** One bus-event form: a JSON textarea starting from the type's sample. */
-function BusForm({ type, onSend }: { type: string; onSend: (type: string, text: string) => void }) {
-  const [text, setText] = useState(() => JSON.stringify(sampleFor(type), null, 2));
-  return (
-    <div className="td-form">
-      <Field label={`${type} data (JSON)`} help="A bus event, marked injected where its schema allows.">
-        {(p) => <textarea {...p} className="field mono" rows={6} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />}
-      </Field>
-      <Button size="sm" onClick={() => onSend(type, text)}>{`Send ${type}`}</Button>
-    </div>
-  );
-}
-
 /**
- * The per-unit test side sheet (a modal `<dialog>`): the unit's isolated start, one input form per
- * entry of the manifest's `test.inputs` (text, image and audio through the real pipeline, a bus event type as editable
- * JSON), one status line, and the live events the unit declares in `test.observe` plus the `inject.result` events answering
- * this sheet's injections. A result that beats the HTTP answer is cached and shown once the answer names its id.
+ * The per-unit test side sheet (a modal `<dialog>`): the unit's isolated start, one input form per service-level entry of
+ * the manifest's `test.inputs` (text, image and audio through the real pipeline), one link per bus event type to the Spine lab's
+ * raw event form with the unit and that type chosen (the sheet holds no bus event form of its own), one status line, and the
+ * live events the unit declares in `test.observe` plus the `inject.result` events answering this sheet's injections. A result
+ * that beats the HTTP answer is cached and shown once the answer names its id.
  */
-// @spec MOD-TEST-001, DASH-SHELL-UI-032, DASH-SHELL-UI-015
+// @spec MOD-TEST-001, DASH-SHELL-UI-032, DASH-SHELL-UI-015, DASH-BODY-UI-078
 export function TestSheet({ unit, blocked, onClose }: { unit: UnitDescriptor; blocked: string | undefined; onClose: () => void }) {
   const api = useApi();
   const { feed } = useRuntime();
@@ -46,7 +34,6 @@ export function TestSheet({ unit, blocked, onClose }: { unit: UnitDescriptor; bl
   const [events, setEvents] = useState<FeedEvent[]>([]);
   const [asking, setAsking] = useState(false);
   const ours = useRef(new Set<string>());      // ids of service-level injections made from this sheet
-  const answers = useRef(new Set<string>());   // data.id of injected bus events: a reply carrying it answers the injection
   const results = useRef(new Map<string, FeedEvent>()); // inject.result by data.id, whether or not it is ours yet
   const textRef = useRef<HTMLTextAreaElement>(null);
   const toolRef = useRef<HTMLInputElement>(null);
@@ -104,15 +91,6 @@ export function TestSheet({ unit, blocked, onClose }: { unit: UnitDescriptor; bl
       return r;
     }, (d) => `Sent ${kind} (id ${d.id}), waiting for its result…`);
   };
-  const sendBus = (type: string, text: string) => {
-    let data: unknown;
-    try { data = JSON.parse(text); } catch (e) { void act.run(async () => fail(`Data is not valid JSON: ${e instanceof Error ? e.message : String(e)}`), ""); return; }
-    void act.run(async () => {
-      const r = await api.post<{ id: string }>("/inject/event", { unit: unit.id, type, data }, { ...gate, action: `Send ${type} to ${unit.id}` });
-      if (r.ok && data && typeof (data as { id?: unknown }).id === "string") answers.current.add((data as { id: string }).id);
-      return r;
-    }, (d) => `Published ${type} (bus id ${d.id}); replies that carry the same id are marked.`);
-  };
   const startIsolated = async () => {
     const r = await act.run(() => api.lifecycle(unit.id, "start", { isolated: true }, `Start ${unit.id} isolated`), `${unit.id} started isolated`);
     if (r.ok) setAsking(false);
@@ -151,24 +129,24 @@ export function TestSheet({ unit, blocked, onClose }: { unit: UnitDescriptor; bl
               <Button size="sm" onClick={() => sendFile(type)}>{type === "image" ? "Send image" : "Send audio"}</Button>
             </div>
           );
-          return <BusForm key={type} type={type} onSend={sendBus} />;
+          return (
+            <p className="td-form" key={type}>
+              <a href={formatHash({ view: "body", part: "spine", unit: unit.id, type })}>{`Send ${type} from the Spine lab`}</a>
+            </p>
+          );
         })}
         <div className="row"><ActionStatus state={shown} onDismiss={act.dismiss} /></div>
         <h3 className="td-h">Live events</h3>
         <div role="log" aria-label="Live events" className="feed td-feed">
           {events.length === 0 ? <p className="muted small">Nothing yet. Events of the types this service declares appear here.</p> : (
             <ul className="plain-list">
-              {events.map((ev, i) => {
-                const id = (ev.data as { id?: unknown }).id;
-                const mine = typeof id === "string" && answers.current.has(id) && ev.type !== "inject.result";
-                return (
-                  <li key={`${ev.id}-${i}`} className="ev">
-                    <time>{time(ev.ts)}</time>
-                    <span className="k">{ev.type}</span>
-                    <p className="mono">{clip(ev.data)}{mine ? <> <span className="tag">answers your injection</span></> : null}</p>
-                  </li>
-                );
-              })}
+              {events.map((ev, i) => (
+                <li key={`${ev.id}-${i}`} className="ev">
+                  <time>{time(ev.ts)}</time>
+                  <span className="k">{ev.type}</span>
+                  <p className="mono">{clip(ev.data)}</p>
+                </li>
+              ))}
             </ul>
           )}
         </div>

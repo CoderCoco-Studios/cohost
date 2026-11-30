@@ -461,6 +461,17 @@ test("the Spine lab sends a raw event: a unit with bus test inputs, one of its t
   assert.equal(body.type, "attention.focus");
 });
 
+// @spec DASH-BODY-UI-078, DASH-BODY-LAB-050
+test("#body/spine?unit=<unit>&type=<type> opens the Spine lab with that unit and type chosen in its raw event form", async () => {
+  boot("#body/spine?unit=salience&type=speech.heard", (a) => a.fetch.on("GET /services/manifest", { json: { units: MANIFEST } }));
+  inLab("Spine");
+  await settle();
+  const raw = section("Send a raw event to one part");
+  assert.equal((within(raw).getByRole("combobox", { name: /unit/i }) as HTMLSelectElement).value, "salience");
+  assert.equal((within(raw).getByRole("combobox", { name: /type/i }) as HTMLSelectElement).value, "speech.heard", "not the unit's first type");
+  assert.match((within(raw).getByRole("textbox", { name: /JSON/i }) as HTMLTextAreaElement).value, /"speaker"/, "the type's sample");
+});
+
 // @spec DASH-BODY-LAB-051
 test("Follow one line lists every event of a pasted line id, in order", async () => {
   const user = userEvent.setup();
@@ -602,6 +613,57 @@ test("a line with timing stamps shows one bar per stage they measure; a line wit
   assert.deepEqual(bars, ["recall and lookups 100 ms", "model 800 ms", "critic 100 ms"], "one labelled bar per measured stage, in order; no tools bar without tool stamps");
   frame(app, "brain.say", { id: "L2", text: "with a tool", emotion: "happy", reason: "chat", timing: { focusedAt: 0, llmStartedAt: 50, llmEndedAt: 650, toolStartedAt: 200, toolEndedAt: 500 } });
   assert.ok(stageBars().includes("tools 300 ms"), `a tools bar: ${stageBars().join(" | ")}`);
+});
+
+/** The Attention lab's line saying what attention did with the last test input. */
+const attentionDid = () => within(section("Would the co-host answer this?")).getByRole("status", { name: "What attention did" });
+async function sendAttention(app: TestApp, user: ReturnType<typeof userEvent.setup>, bus: boolean) {
+  const s = section("Would the co-host answer this?");
+  await user.type(within(s).getByRole("textbox", { name: /message/i }), "hey Coco");
+  if (bus) await user.click(within(s).getByRole("radio", { name: "Bus only" }));
+  await user.click(within(s).getByRole("button", { name: "Send" }));
+  await settle();
+  assert.equal(app.fetch.callsTo("POST /inject/text").length, 1);
+}
+
+// @spec DASH-BODY-LAB-092
+test("at bus level the Attention lab shows the attention.focus naming the answer's bus id, and no other focus", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/brain/attention", (a) => a.fetch.on("POST /inject/text", { status: 202, json: { id: "9-0" } }));
+  inLab("Attention");
+  await sendAttention(app, user, true);
+  assert.match(attentionDid().textContent!, /waiting/i);
+  frame(app, "attention.focus", { reason: "engaged", score: 0.4, focus: { kind: "chat", who: "eve", text: "other line", mention: false, eventId: "8-0" } });
+  assert.doesNotMatch(attentionDid().textContent!, /other line/);
+  frame(app, "attention.focus", { reason: "mentioned", score: 0.9, focus: { kind: "chat", who: "injected_viewer", text: "hey Coco", mention: true, eventId: "9-0" } });
+  assert.match(attentionDid().textContent!, /mentioned/);
+  assert.match(attentionDid().textContent!, /hey Coco/);
+});
+
+// @spec DASH-BODY-LAB-092
+test("through the real pipeline the Attention lab follows the eventId of chat's inject.result, matching a focus that came first", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/brain/attention", (a) => a.fetch.on("POST /inject/text", { status: 202, json: { id: "req-1" } }));
+  inLab("Attention");
+  await sendAttention(app, user, false);
+  frame(app, "attention.focus", { reason: "mentioned", score: 0.8, focus: { kind: "chat", who: "injected_viewer", text: "hey Coco", mention: true, eventId: "5-0" } });
+  assert.doesNotMatch(attentionDid().textContent!, /mentioned/, "not matched before the event's id is known");
+  frame(app, "inject.result", { id: "req-1", ok: true, eventId: "5-0" });
+  assert.match(attentionDid().textContent!, /mentioned/);
+});
+
+// @spec DASH-BODY-LAB-092
+test("when no attention.focus names the event within 10 s of learning its id, the Attention lab says none followed", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/brain/attention", (a) => a.fetch.on("POST /inject/text", { status: 202, json: { id: "9-0" } }));
+  inLab("Attention");
+  await sendAttention(app, user, true);
+  act(() => app.clock.tick(9_999));
+  assert.doesNotMatch(attentionDid().textContent!, /none followed/);
+  act(() => app.clock.tick(1));
+  assert.match(attentionDid().textContent!, /none followed/);
+  frame(app, "attention.focus", { reason: "late", score: 0.9, focus: { kind: "chat", text: "hey Coco", mention: false, eventId: "9-0" } });
+  assert.match(attentionDid().textContent!, /none followed/, "a focus after the wait changes nothing");
 });
 
 // @spec DASH-BODY-LAB-091, DASH-BODY-LAB-002

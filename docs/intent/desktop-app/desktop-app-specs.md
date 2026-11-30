@@ -8,9 +8,11 @@ In these specs, the *app* is the desktop app process; the *server* is the dashbo
 
 - [ ] **DESK-PROC-001**: When the app starts, it shall accept `--host <address>` and `--advanced` and no other argument, the `--host` value taking the forms DASH-SRV-CTRL-012 allows; if an argument is none of these, `--host` has no value or a value of none of those forms, or an option is given twice, then the app shall write a usage line naming the two options to standard error and exit with status 2 before it opens the settings store or binds any listener.
 - [ ] **DESK-PROC-002**: The app shall run the dashboard server inside its own process and shall start no Node.js process.
-- [ ] **DESK-PROC-003**: When the app has parsed its arguments and, before it binds any listener, the dashboard port answers as a running instance of the app, the app shall ask that instance to raise its window, start no server of its own, and exit with status 0.
+- [ ] **DESK-PROC-003**: When the app has parsed its arguments and, before it binds any listener, the dashboard port answers as a running instance of the app (DESK-PROC-006), the app shall ask that instance to raise its window, start no server of its own, and exit with status 0.
 - [ ] **DESK-PROC-004**: If the dashboard port did not answer as a running instance of the app and a listener of the server cannot bind, then the app shall open no window, write the port and the cause to standard error, and exit with a non-zero status without running the server headless (DESK-HEAD-001).
 - [ ] **DESK-PROC-005**: When the app stops for any reason (the window closed, `SIGINT`, `SIGTERM`), it shall stop the server and shall start, stop or restart no service of the Compose stack.
+- [ ] **DESK-PROC-006**: The app's server shall answer `GET /app/identity` on the full-surface listener without a session, with a fixed JSON body naming the app (`{"app":"cohost-desktop"}`), and a probe shall count the port as a running instance of the app only when it receives that body with status 200 within 2 seconds.
+- [ ] **DESK-PROC-007**: When the app's server receives `POST /app/raise` and the window exists, the app shall bring the window to the front and focus it, and the server shall answer 204; when no window exists, the server shall answer 204 and change nothing.
 
 ## Window
 

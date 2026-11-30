@@ -91,6 +91,7 @@ export const Timing = z.object({
 export type Timing = z.infer<typeof Timing>;
 
 /** The focus members of an `attention.focus`, reused on a confirm `attention.resolve` (BUS-EVT-010, BUS-EVT-057). */
+// @spec BUS-EVT-065
 const FocusRef = z.object({
   kind: z.enum(["chat", "speech", "vision", "reminder"]),
   /** The listening source of a speech focus, kept unchanged (BUS-EVT-051). */
@@ -103,6 +104,8 @@ const FocusRef = z.object({
   speakerId: z.string().optional(),
   text: z.string(),
   mention: z.boolean().default(false),
+  /** The bus id of the one event the focus names (BUS-EVT-065). */
+  eventId: z.string().optional(),
 });
 
 /** Why a withdrawn provisional focus was dropped (BUS-EVT-060). */
@@ -562,11 +565,13 @@ export const EventPayloads = {
   }),
 
   /** eyes/ears/chat/connector-discord → dashboard: outcome of an inject.request, correlated by id. */
-  // @spec BUS-EVT-007
+  // @spec BUS-EVT-007, BUS-EVT-066
   "inject.result": z.object({
     id: z.string(),
     ok: z.boolean(),
     detail: z.string().optional(),
+    /** The bus id of the event the target published for the request (BUS-EVT-066). */
+    eventId: z.string().optional(),
   }),
 
   /** A model's call of a tool (tools service, tool calling): what was asked, by which event, in which round. */

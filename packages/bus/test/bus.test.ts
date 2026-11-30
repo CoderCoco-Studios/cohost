@@ -489,3 +489,20 @@ test("speech.heard accepts an optional string source and stays valid without it"
   assert.equal(EventPayloads["speech.heard"].safeParse({ ...base, source: 3 }).success, false);
   assert.equal(EventPayloads["speech.heard"].safeParse({ ...base, speakerId: "u", source: "http" }).success, true);
 });
+
+// @spec BUS-EVT-065
+test("attention.focus and a confirm attention.resolve keep an optional focus.eventId and leave it absent when omitted", () => {
+  const focus = EventPayloads["attention.focus"].parse({ reason: "mentioned", score: 0.9, focus: { kind: "chat", who: "ada", text: "hi", eventId: "17-0" } });
+  assert.equal(focus.focus?.eventId, "17-0");
+  assert.ok(!("eventId" in EventPayloads["attention.focus"].parse({ reason: "r", score: 1, focus: { kind: "vision", text: "x" } }).focus!));
+  assert.equal(EventPayloads["attention.focus"].safeParse({ reason: "r", score: 1, focus: { kind: "chat", text: "x", eventId: 5 } }).success, false);
+  const confirm = EventPayloads["attention.resolve"].parse({ utteranceId: "u", seq: 0, outcome: "confirm", focus: { kind: "speech", text: "x", eventId: "3-1" } });
+  assert.equal(confirm.outcome === "confirm" ? confirm.focus?.eventId : undefined, "3-1");
+});
+
+// @spec BUS-EVT-066
+test("inject.result keeps an optional eventId and leaves it absent when omitted", () => {
+  assert.equal(EventPayloads["inject.result"].parse({ id: "r", ok: true, eventId: "9-0" }).eventId, "9-0");
+  assert.ok(!("eventId" in EventPayloads["inject.result"].parse({ id: "r", ok: true })));
+  assert.equal(EventPayloads["inject.result"].safeParse({ id: "r", ok: true, eventId: 9 }).success, false);
+});

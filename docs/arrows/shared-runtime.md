@@ -6,7 +6,7 @@ The `@cohost/shared` package as a segment: the one implementation of each runtim
 
 **#372 settings-store:** 113 specs: 113 `[x]`, 0 `[ ]`, 0 `[D]`. Built and not yet used by `runService`: `receiveCredentials` and `checkCredentialsMessage` (`credentials.ts`, SHARED-BOOT-010) and the state-file helpers `writeStateFile` and `readStateFile` (`state.ts`, settings-store STORE-STATE-002). Open: SHARED-BOOT-002, 008, 009 and 011, the boot order for a unit that waits for its credentials, which the cut-over wires into `runService` ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
 
-**AUDITED** for the specs marked `[x]`. Spec file: 114 specs, 114 `[x]`, 0 `[ ]`, 0 `[D]`. The heartbeat interval is a fixed 5000 ms that no environment variable sets (SHARED-LIFE-007, #393). `@cohost/shared` holds the bootstrap (`runService`, which for a unit that gets a credentials message waits for it before loading its projection, SHARED-BOOT-009 to -011, for a caller that supplies its own loader waits for none, and for a program that is no unit reads no projection, SHARED-BOOT-012), lifecycle (`onShutdown`, `beforeShutdown`, `startHeartbeat`, `tracked`), `retryWithBackoff` and `singleFlight`, `startIdle`, `controlFor`, the inject handler and `subscribeInject`, `receiveCredentials` and the state-file helpers, `parseWav` / `wavWrap` / `resample`, (at the `discord-voice` subpath) `createDiscordVoiceSession`, (at the `untrusted` subpath) the untrusted text guard, and (at the package root) `parseVideoValue`.
+**AUDITED** for the specs marked `[x]`. Spec file: 115 specs, 115 `[x]`, 0 `[ ]`, 0 `[D]`. The heartbeat interval is a fixed 5000 ms that no environment variable sets (SHARED-LIFE-007, #393). `@cohost/shared` holds the bootstrap (`runService`, which for a unit that gets a credentials message waits for it before loading its projection, SHARED-BOOT-009 to -011, for a caller that supplies its own loader waits for none, and for a program that is no unit reads no projection, SHARED-BOOT-012), lifecycle (`onShutdown`, `beforeShutdown`, `startHeartbeat`, `tracked`), `retryWithBackoff` and `singleFlight`, `startIdle`, `controlFor`, the inject handler and `subscribeInject`, `receiveCredentials` and the state-file helpers, `parseWav` / `wavWrap` / `resample`, (at the `discord-voice` subpath) `createDiscordVoiceSession`, (at the `untrusted` subpath) the untrusted text guard, and (at the package root) `parseVideoValue`.
 
 ## Spec Coverage
 
@@ -17,7 +17,7 @@ The `@cohost/shared` package as a segment: the one implementation of each runtim
 | Retry with backoff | SHARED-RETRY-001 to SHARED-RETRY-007 | 7 | 0 | 0 | 7 |
 | Missing-credentials idle plan | SHARED-IDLE-001 to SHARED-IDLE-006 | 6 | 0 | 0 | 6 |
 | Control handling | SHARED-CTRL-001 to SHARED-CTRL-008 | 8 | 0 | 0 | 8 |
-| Test injection | SHARED-INJ-001 to SHARED-INJ-013 | 13 | 0 | 0 | 13 |
+| Test injection | SHARED-INJ-001 to SHARED-INJ-014 | 14 | 0 | 0 | 14 |
 | Audio | SHARED-AUDIO-001 to SHARED-AUDIO-008 | 8 | 0 | 0 | 8 |
 | Discord voice session | SHARED-DVS-001 to SHARED-DVS-007 | 7 | 0 | 0 | 7 |
 | Behaviour that stays in a service | SHARED-BOUND-001 to SHARED-BOUND-002 | 2 | 0 | 0 | 2 |
@@ -36,7 +36,7 @@ The `@cohost/shared` package as a segment: the one implementation of each runtim
 - docs/intent/shared-runtime/shared-runtime-design.md
 
 ### EARS
-- docs/intent/shared-runtime/shared-runtime-specs.md (114 specs: 114 `[x]`, 0 `[ ]`, 0 `[D]`)
+- docs/intent/shared-runtime/shared-runtime-specs.md (115 specs: 115 `[x]`, 0 `[ ]`, 0 `[D]`)
 
 ### Tests (files carrying `@spec SHARED-` annotations)
 - packages/shared/test/: audio, boot, boundary, control-routing, control, discord-voice, idle, inject-handler, lifecycle, retry, shutdown, untrusted, wav (`*.test.ts`)

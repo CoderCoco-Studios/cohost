@@ -60,7 +60,7 @@ Terminal 2 shows the line you published and then [salience](../../start/glossary
 
 ```text
 dev-pub    chat.message    {"platform":"twitch","user":"viewer","text":"hey Coco what game is this?",...,"mentionsCohost":true}
-salience   attention.focus {"reason":"mentioned","score":1,"focus":{"kind":"chat","who":"viewer",...,"mention":true}}
+salience   attention.focus {"reason":"mentioned","score":1,"focus":{"kind":"chat","who":"viewer",...,"mention":true,"eventId":"1764400000000-0"}}
 ```
 
 Salience subscribes from `latest`, so start it before you publish and give it a second to connect. It decides on a finished line of speech at once (`brain.salience.trigger_on_speech`); chat and vision events wait for the next poll, `brain.salience.tick_ms`.
@@ -130,7 +130,7 @@ To force a line without scoring, add a `brain.salience.reflexes` entry on the Se
 
 - `bus:tail` prints the events you expect, in order, with the source of each service.
 - The Services screen shows the services you started with the mode `mock` where a stand-in is on.
-- `inject.result` answers each service-level injection with `ok: true`, or a `detail` that says what was missing.
+- `inject.result` answers each service-level injection with `ok: true`, or a `detail` that says what was missing. A text injection's result also carries `eventId`, the bus id of the `chat.message` chat published, and the `attention.focus` on that line names the same id in `focus.eventId`.
 
 ## If it didn't
 

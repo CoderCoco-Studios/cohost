@@ -149,11 +149,11 @@ export function blockReason(stack: StackSnapshot | null): string | undefined {
   return undefined;
 }
 
-export interface UnitTest { inputs: string[]; observe: string[] }
-/** The unit's declared test inputs and observed event types, whatever shape the manifest sent. */
 /** Whether a declared test input is a bus event type (`chat.message`) rather than a service-level kind (`text`, `image`, `audio`). */
 export const isBusInput = (input: string): boolean => input.includes(".");
 
+export interface UnitTest { inputs: string[]; observe: string[] }
+/** The unit's declared test inputs and observed event types, whatever shape the manifest sent. */
 export function unitTest(u: UnitDescriptor): UnitTest {
   const t = (u.test ?? {}) as { inputs?: unknown; observe?: unknown };
   const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);

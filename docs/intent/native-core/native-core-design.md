@@ -36,13 +36,19 @@ Each wrapper is its own addon, so a service that needs only the configuration lo
 
 ## Schema ownership and generated types
 
-The Rust crate owns the schema. A Rust struct per section, with serde and a JSON Schema derive, defines each key with its type, default, bounds and rules. A build step writes two outputs from it: a JSON Schema, which the settings editor serves with the presentation table, and a TypeScript declaration file that `@cohost/config` re-exports, so the 148 importers keep `import { ... } from "@cohost/config"` with types that follow the Rust. zod leaves the config package. The emotion enum that the bus event schemas import is generated in the same way.
+The Rust crate owns the schema. A Rust struct per section, with serde and a JSON Schema derive, defines each key with its type, default, bounds and rules. The `build:native` task writes two outputs from it under `build/native/`, git-ignored and never committed: a JSON Schema, which the settings editor serves with the presentation table, and a TypeScript declaration file that `@cohost/config` re-exports. Every build regenerates both, so they cannot be stale, and type-checking the TypeScript needs the Rust build first. so the 148 importers keep `import { ... } from "@cohost/config"` with types that follow the Rust. zod leaves the config package. The emotion enum that the bus event schemas import is generated in the same way.
 
-Rules a JSON Schema cannot express (the cross-key checks that are `refine` calls in the zod schema today) are Rust functions in the crate; the editor and the loader both call them, and each is named in the specs.
+Rules a JSON Schema cannot express (the cross-key checks that are `refine` calls in the zod schema today) are Rust functions in the crate, each named in the specs. The config wrapper exposes one `validate(section, json)` call that runs the schema and every rule and returns the problem list; the loader, the editor and the store's writes all use it. Nothing in TypeScript validates a setting on its own and no TypeScript copy of a rule exists: the JSON Schema is for display (labels, bounds, hints). A route that lets the dashboard UI call `validate` is the dashboard segment's to add if the UI needs it.
 
 ## The napi boundary
 
-A wrapper function takes JSON text and returns JSON text or a value described by a generated type: plain data in both directions, no live Rust object that Node holds beyond the store handle. The store handle is the one object that crosses; Node keeps it and closes it explicitly. An error crosses as a typed error with the same kind and message as the TypeScript error it replaces (`ConfigError` and its problem kinds, the store's refusals), so a caller's handling does not change.
+A wrapper function takes JSON text and returns JSON text or a value described by a generated type: plain data in both directions, no live Rust object that Node holds beyond the store handle. The store handle is the one object that crosses; Node keeps it and closes it explicitly. An error crosses as a plain error whose message is JSON (`kind`, `message`, and the problem list where there is one); the TypeScript facade catches it and rethrows the same `ConfigError`, store and control error classes as today, so `instanceof` and every existing handler keep working.
+
+The facade keeps the name, the sync or async nature and the parsed return type of every former export: the facade parses the JSON, and a caller changes nothing. Calls that were asynchronous (the store's and the control plane's) stay asynchronous and run off the Node thread; the configuration loader and the pure helpers stay synchronous.
+
+A package whose addon cannot be loaded (the file is missing, built for another platform, or out of step with the facade) throws at import, one error naming the file and the fix (`mise run build:native`); there is no fallback. Each addon reports its crate version, and a mismatch with the version the facade was built against fails the same way.
+
+A store handle used after `close` throws a clear error, and a second `close` does nothing. A handle that is never closed is closed when it is garbage-collected and when the process exits, so no write lock is left behind.
 
 ### Boundary and gate
 
@@ -70,6 +76,9 @@ Config, then store, then control, one pass through the arrow each, following the
 | Where the new intent lives | This one segment | A section in each of the three existing LLDs; one segment per crate | Owner decision: the layout, boundary and build rules are the same for all three, and the three existing documents keep to behavior. |
 | Addons | One per crate | One addon for all three | Services other than the dashboard use only the configuration; one addon would load SQLite and Compose code into each of them. The store wrapper needs nothing of config across the boundary, since the store crate links the config crate in Rust. |
 | What crosses the boundary and how types arrive | JSON text and generated types | napi-rs object mapping with its own declaration file | napi's generated types cannot express the schema's bounds and defaults, and the editor needs the JSON Schema anyway, so the JSON path carries both. |
+| Generated files | Built under `build/native/` and never committed | Committed, with a CI check that regenerates and diffs them | Owner decision: a built file cannot go stale, and the repository holds no generated source. TypeScript tooling needs the Rust build first. |
+| Checking a value against the cross-key rules | One Rust `validate` call; the JSON Schema is display only | A TypeScript mirror of the rules in the UI | Owner decision: one copy of each rule (tenet 11), and the UI does not validate today. A mirror would be a second copy nothing uses. |
+| Errors, API shape, load failure, handle lifecycle | Facade rethrows the existing classes from JSON errors; every export keeps its shape; throw at import on a load or version failure; strict handle with cleanup on collection and exit | The addon throws classes itself; redesign each API in its pass; throw at first call; no cleanup of a leaked handle | Owner decision: callers change nothing, a broken build fails at start and not mid-run, and a leaked handle cannot hold the SQLite write lock. |
 | How tenet 12's gate is met | A measured gate per crate: start time and call latency against the TypeScript baseline | Amend tenet 12 to allow a shared-implementation reason; a tenet 11 carve-out | Owner decision: tenet 12 stays as written, and a measured cost shows the crossing does no harm. The bus and the latency baseline already work this way. |
 
 ## Open Questions & Future Decisions
@@ -77,7 +86,12 @@ Config, then store, then control, one pass through the arrow each, following the
 1. The gate's bound: how much start time and per-call latency the wrapper may add to the TypeScript baseline. It is set from the baseline once measured, before each crate's code lands.
 2. The SQLite binding and the encryption and YAML crates the store and config use, decided in each crate's own pass.
 3. Whether the Rust server's logging (its own crate or `tracing` in the server) shares log-file rules with the TypeScript logger; the Rust server epic decides.
-4. How the control plane's long-running Compose calls (build progress, `up`) cross the boundary: a call that returns when done, a progress callback or polling. Decided in the control pass.
+4. How the control plane's long-running Compose calls (build progress, `up`) cross the boundary, whether they can be cancelled or time out. Decided in the control pass.
+5. Two processes on one SQLite file (the Rust dashboard server beside `cohostctl` and the `config:*` tasks): who writes, the busy timeout and who runs recovery. STORE-DB-003 already states the timeouts per process; the store pass confirms them for the Rust implementation.
+6. Versioning of the three crates and wrappers beyond the version check at load: whether they release together. Decided in the config pass.
+7. Which crate owns `loadPersonality` and `loadExpressions`: the file parsing is `cohost-config`'s and the facade calls it. Confirmed in the config pass.
+8. The supported platforms: the addon name carries `-gnu`, as the bus addon's does; other targets are not built until the app needs them. Confirmed in the config pass.
+9. Who measures the gate baseline, on which workload, and what counts as a pass; the first part of the config pass.
 
 ## References
 

@@ -6,7 +6,7 @@ Prefix `MEM-EPI`. Design: [episodes-design.md](episodes-design.md). These specs 
 
 - [x] **MEM-EPI-WRITE-001**: When a `chat.message` arrives, the memory service shall remember it as kind `chat` with its text as bounded by MEM-EPI-WRITE-006 (who = the message `user`) only if `mentionsCohost` is true, and shall store nothing for unaddressed chat. <!-- openspec: memory § Storing memories --> <!-- test: services/memory/test/region.test.ts, services/memory/test/region.test.ts -->
 - [x] **MEM-EPI-WRITE-002**: When a `speech.heard` arrives, the memory service shall remember it as kind `speech` with its text as bounded by MEM-EPI-WRITE-007 with who = the `speaker`. <!-- openspec: memory § Storing memories --> <!-- test: services/memory/test/region.test.ts -->
-- [x] **MEM-EPI-WRITE-003**: When a `brain.say` without `more` arrives from any publisher, the memory service shall remember it as kind `self` (who = `cfg.cohost.name`) only if its text is two or more characters. <!-- openspec: memory § Storing memories --> <!-- test: services/memory/test/region.test.ts -->
+- [x] **MEM-EPI-WRITE-003**: When a `brain.say` without `more` that is not a preview (MEM-EPI-WRITE-020) arrives from any publisher, the memory service shall remember it as kind `self` (who = `cfg.cohost.name`) only if its text is two or more characters. <!-- openspec: memory § Storing memories --> <!-- test: services/memory/test/region.test.ts -->
 - [x] **MEM-EPI-WRITE-004**: When the Postgres store remembers a line, it shall embed the string `"<who>: <text>"` and insert `kind`, `who`, `text` and the embedding as a pgvector literal into table `memories`. <!-- openspec: memory § Storing memories --> <!-- test: services/memory/test/memory.test.ts -->
 - [x] **MEM-EPI-WRITE-005**: If embedding or INSERT throws while remembering, the Postgres store shall log a warning and not propagate the error. <!-- openspec: memory § Storing memories --> <!-- test: services/memory/test/memory.test.ts -->
 - [x] **MEM-EPI-WRITE-006**: When the memory service remembers a `chat` line, it shall store and embed its text as `boundText(text, viewer_text.max_chars)`, whatever put the event on the bus.
@@ -28,6 +28,7 @@ Design: [Streamed lines](episodes-design.md#streamed-lines). A streamed reply is
 - [x] **MEM-EPI-WRITE-017**: When the memory service restarts, it shall hold no open line: a line open at the restart is lost, and the `brain.clause` events replayed for it shall be dropped.
 - [x] **MEM-EPI-WRITE-018**: A `brain.say` of another line, and a `brain.status` of `thinking` or `speaking`, shall close no open line and drop no later clause of it.
 - [x] **MEM-EPI-WRITE-019**: Where an open line's `brain.say` was injected and not remembered (MEM-EPI-INJ-*), the memory service shall write no row for the line or its clauses.
+- [x] **MEM-EPI-WRITE-020**: When a `brain.say` marked `preview` (event-bus BUS-EVT-064) arrives, the memory service shall neither remember it (MEM-EPI-WRITE-003) nor open a line for it (MEM-EPI-WRITE-013). <!-- test: services/memory/test/region.test.ts -->
 
 ## Test injection
 

@@ -125,9 +125,10 @@ export function createMemoryHandler({ cfg, bus, store, admin, log, onBrainStatus
         await store.remember("speech", speaker, boundText(d.text, lim.speechMax));
         break;
       }
-      // @spec MEM-EPI-WRITE-003, MEM-EPI-WRITE-010
+      // @spec MEM-EPI-WRITE-003, MEM-EPI-WRITE-010, MEM-EPI-WRITE-020
       case "brain.say": {
         const d = ev.data as BusEvent<"brain.say">["data"];
+        if (d.preview === true) break; // a preview is not something the co-host said on stream
         const existing = open.get(d.id);
         if (existing) existing.lastRead = clock(); // a read of an open line counts toward its idle bound (MEM-EPI-WRITE-015)
         if (d.more) {

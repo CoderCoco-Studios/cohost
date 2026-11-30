@@ -271,7 +271,7 @@ test("Preview in this tab sends the line as a preview, with no route and the pic
   await user.click(within(give).getByRole("button", { name: "Preview in this tab" }));
   await settle();
   const call = app.fetch.callsTo("POST /control").at(-1);
-  assert.deepEqual(sayOf(call), { cmd: "say", text: "how do I sound", preview: true, voice: "am_adam" }, "no route: the dashboard routes a preview to itself");
+  assert.deepEqual(sayOf(call), { cmd: "say", text: "how do I sound", preview: true, voice: "am_adam", speed: 1.05 }, "no route: the dashboard routes a preview to itself");
   const id = String(bodyOf(call).id);
   assert.equal(app.rt.audio.state.get().enabled, false);
   frame(app, "voice.utterance", { id, seq: 0, text: "how do I sound", emotion: "neutral", route: ["dashboard"], preview: true, durationMs: 10, envelopeHz: 30, envelope: [0], audioUrl: "x", sampleRate: 24000 });

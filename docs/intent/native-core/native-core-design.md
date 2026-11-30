@@ -1,0 +1,84 @@
+---
+parent: high-level-design
+prefix: CORE
+---
+
+# native-core
+
+The configuration loader, the settings store and the control plane's service and stack control each get one Rust implementation, a pure Rust crate with a thin napi wrapper for Node. The Rust dashboard server links the crates directly; the TypeScript services, `cohostctl` and the `mise run config:*` tasks call the same code through the wrappers. This segment owns how the crates are laid out, what crosses the napi boundary, how the TypeScript side gets its types, and how the crates build. It owns no behavior of its own: what the settings, the store and the control plane do stays specified by the config, settings-store and control-plane segments (`CFG-*`, `STORE-*`, `CTRL-*`), and the Rust crates must satisfy those specs.
+
+## Context and Design Philosophy
+
+The dashboard server is becoming a Rust server (dashboard design, "Server language and shell"; desktop-app design, "Delivery order"). It uses the settings store, the config schema and loader, and the control plane's service and stack control on almost every request. Today those are the TypeScript packages `@cohost/config`, `@cohost/store` and `@cohost/control`. A Rust server that reimplemented them would hold a second copy of each, which HLD tenet 11 rejects, and a server that called Node for them would keep the Node process the desktop app is meant to remove. So each moves to Rust once, and the TypeScript side calls the Rust.
+
+This is the `cohost-bus` and `cohost-bus-node` pattern (HLD, Native layer) applied three times. The reason here is one implementation shared by a Rust server and many TypeScript callers (tenet 11), not speed. Tenet 12 still governs the boundary: the crossing is coarse and its cost is measured (Boundary and gate).
+
+Design philosophy: one source for each piece of behavior, in Rust; the TypeScript package that used to implement it becomes a thin typed facade over the wrapper and keeps only what is genuinely TypeScript.
+
+## Crates and wrappers
+
+| Crate | Kind | Holds | Replaces |
+|---|---|---|---|
+| `crates/cohost-config` | pure Rust | The settings schema and its defaults and rules, the secret paths, the unit declarations, the projection loader and pipeline, the settings editor's reads and writes of a document, the presentation table, egress destinations, models to pull, paths, YAML and atomic file writes | `packages/config` except the TypeScript helpers below |
+| `crates/cohost-config-node` | napi wrapper | The loader and the editor calls a TypeScript service or task makes | |
+| `crates/cohost-store` | pure Rust | The SQLite database, its tables, keys and encryption, the control token, projections, credential delivery, export and import, backups and recovery | `packages/store` |
+| `crates/cohost-store-node` | napi wrapper | The store handle for the dashboard's TypeScript tools, `cohostctl` and the `config:*` tasks | |
+| `crates/cohost-control` | pure Rust | The service manifest, the runtime and controller, the stack controller and the Compose command, the health tracker, the build progress | `packages/control` |
+| `crates/cohost-control-node` | napi wrapper | The controller and stack calls `cohostctl` and the unit runner make | |
+
+`cohost-store` depends on `cohost-config` and `cohost-control` on both, as the TypeScript packages do today; no crate depends on a wrapper, and no wrapper contains logic.
+
+Each wrapper is its own addon, so a service that needs only the configuration loads only `cohost-config-node` and not the SQLite engine or the Compose code. The three Node packages keep their names and import paths.
+
+## What stays in TypeScript
+
+`@cohost/config` keeps the pino logger and its log files and pretty printing, `env`, `envOr` and the `urls` service-address functions, and the generated types. These are TypeScript's own concerns: a log line is written per event and a call into Rust per line would cross the boundary far too often, and the helpers read the process environment of the TypeScript process. The Rust server writes its own logs. The facade functions `loadPersonality` and `loadExpressions` call the wrapper.
+
+## Schema ownership and generated types
+
+The Rust crate owns the schema. A Rust struct per section, with serde and a JSON Schema derive, defines each key with its type, default, bounds and rules. A build step writes two outputs from it: a JSON Schema, which the settings editor serves with the presentation table, and a TypeScript declaration file that `@cohost/config` re-exports, so the 148 importers keep `import { ... } from "@cohost/config"` with types that follow the Rust. zod leaves the config package. The emotion enum that the bus event schemas import is generated in the same way.
+
+Rules a JSON Schema cannot express (the cross-key checks that are `refine` calls in the zod schema today) are Rust functions in the crate; the editor and the loader both call them, and each is named in the specs.
+
+## The napi boundary
+
+A wrapper function takes JSON text and returns JSON text or a value described by a generated type: plain data in both directions, no live Rust object that Node holds beyond the store handle. The store handle is the one object that crosses; Node keeps it and closes it explicitly. An error crosses as a typed error with the same kind and message as the TypeScript error it replaces (`ConfigError` and its problem kinds, the store's refusals), so a caller's handling does not change.
+
+### Boundary and gate
+
+Calls are coarse by construction: the loader once at a service's start; the store and the control plane per operator action or per dashboard request; never per bus event, frame or sample. The gate (HLD tenet 12) is measured: each crate has a benchmark task that records a service's start time and each wrapper call's latency against the TypeScript baseline taken before the crate lands. The crate lands when it stays within the bound stated in the specs (Open Questions: the bound). The baseline is recorded in this segment's arrow document so a later change can be compared with it.
+
+## Behavior parity
+
+The CFG, STORE and CTRL specs stay the source of truth. The existing TypeScript tests of each package are kept and run against the facade, which now calls the wrapper, so the same assertions exercise the Rust code through the same API. Tests of behavior that the Rust server reaches without Node (the schema's rules, the store's transactions, the control plane's Compose commands) are also written as Rust tests in the crate. A spec's behavior is verified in the layer where a defect would show: the Rust test for the logic, the facade test for the boundary.
+
+## Build
+
+The workspace `Cargo.toml` already takes every `crates/*` member. The build adds the six crates, the JSON Schema and declaration generation, and the three wrappers' release builds to the `build:native` task, with no system-wide install (tenet 14): the Rust toolchain and the Zig linker come from the repository as for the bus. New build output goes under `build/` (desktop-app design, "Build and distribution"): each addon is written to `build/native/<crate>.<platform>-<arch>-gnu.node`, and each package loads its addon from that one path with no search path, as `@cohost/bus` does. The existing bus addon keeps its place until the build-output move (desktop-app, Deferred 5). The store's SQLite is compiled into its crate; no system SQLite or its headers are needed.
+
+## Delivery order
+
+Config, then store, then control, one pass through the arrow each, following the dependencies above. A crate's pass ends when its specs are met, its facade tests pass against the wrapper, its benchmark is within the bound, and the TypeScript implementation it replaces is deleted in the same change: no TypeScript copy stays beside the Rust one (pre-alpha, no compatibility shim).
+
+## Decisions & Alternatives
+
+| Decision | Chosen | Alternatives Considered | Rationale |
+|---|---|---|---|
+| Order of the three crates | config, store, control | The issue's order (store first); a small config core first, then the rest of config last | Owner decision: the store imports the config schema, secret paths, unit declarations and YAML, and control imports both, so each crate builds on a finished one. Splitting config would design it twice. |
+| Where the schema lives | In Rust; the TypeScript types and the JSON Schema are generated | zod stays the source and Rust reads an exported JSON Schema; two schemas kept equal by tests | Owner decision: one source for a schema that a Rust server and 148 TypeScript files share (tenet 11). A zod source leaves the 20 custom rules to be written twice; two sources can drift. |
+| What stays TypeScript in config | The logger, `env`, `urls` and the generated types | Port the logger too | Owner decision: a log line is per event, so a call into Rust per line crosses the boundary far too often, and the helpers read the TypeScript process's environment. |
+| Where the new intent lives | This one segment | A section in each of the three existing LLDs; one segment per crate | Owner decision: the layout, boundary and build rules are the same for all three, and the three existing documents keep to behavior. |
+| Addons | One per crate | One addon for all three | Services other than the dashboard use only the configuration; one addon would load SQLite and Compose code into each of them. The store wrapper needs nothing of config across the boundary, since the store crate links the config crate in Rust. |
+| What crosses the boundary and how types arrive | JSON text and generated types | napi-rs object mapping with its own declaration file | napi's generated types cannot express the schema's bounds and defaults, and the editor needs the JSON Schema anyway, so the JSON path carries both. |
+| How tenet 12's gate is met | A measured gate per crate: start time and call latency against the TypeScript baseline | Amend tenet 12 to allow a shared-implementation reason; a tenet 11 carve-out | Owner decision: tenet 12 stays as written, and a measured cost shows the crossing does no harm. The bus and the latency baseline already work this way. |
+
+## Open Questions & Future Decisions
+
+1. The gate's bound: how much start time and per-call latency the wrapper may add to the TypeScript baseline. It is set from the baseline once measured, before each crate's code lands.
+2. The SQLite binding and the encryption and YAML crates the store and config use, decided in each crate's own pass.
+3. Whether the Rust server's logging (its own crate or `tracing` in the server) shares log-file rules with the TypeScript logger; the Rust server epic decides.
+4. How the control plane's long-running Compose calls (build progress, `up`) cross the boundary: a call that returns when done, a progress callback or polling. Decided in the control pass.
+
+## References
+
+- Issue #416; the config ([config](../config/config-design.md)), settings-store ([settings-store](../settings-store/settings-store-design.md)) and control-plane ([control-plane](../control-plane/control-plane-design.md)) segments; the event-bus segment's native layer ([event-bus](../event-bus/event-bus-design.md)); the desktop-app segment ([desktop-app](../desktop-app/desktop-app-design.md)); HLD tenets 11, 12 and 14, and the Native layer.

@@ -20,7 +20,7 @@ export {
 } from "./codec.js";
 export { applyPersonalityOutbox, type OutboxResult, type OutboxStore } from "./outbox.js";
 export {
-  writeProjections, projectionOf, projectedUnits, personalityUnits, projectionsDir, projectionDir, MODELS_PROJECTION, type ProjectionUnit,
+  writeProjections, projectionOf, projectedUnits, personalityUnits, expressionsUnits, projectionsDir, projectionDir, MODELS_PROJECTION, type ProjectionUnit,
 } from "./project.js";
 export { credentialsMessage, messageText, pocketToken, getsMessage, MAX_MESSAGE_BYTES, POCKET_TOKEN_PATH, type CredentialsMessage } from "./deliver.js";
 export { processIo, type CliIo } from "./cli/io.js";

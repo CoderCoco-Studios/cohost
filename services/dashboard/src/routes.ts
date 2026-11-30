@@ -17,6 +17,7 @@ import { ModelStore, modelsDir } from "./models.js";
 import { handleToolAnswer } from "./tools-routes.js";
 import { handleSecrets } from "./secrets.js";
 import { handleConfig } from "./settings.js";
+import { handleExpressions } from "./expressions.js";
 import type { StackService } from "./stack.js";
 import { uploadLimits, type UploadLimits } from "./uploads.js";
 import { ViewersClient, handleViewers } from "./viewers.js";
@@ -124,6 +125,8 @@ export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
       }
       // @spec DASH-VIEWERS-001, DASH-VIEWERS-002, DASH-VIEWERS-003, DASH-VIEWERS-004, DASH-VIEWERS-005, DASH-VIEWERS-006, DASH-VIEWERS-007, DASH-VIEWERS-008, DASH-VIEWERS-009
       if (await handleViewers(viewers, req, res, url)) return;
+      // @spec DASH-SET-EXP-001, DASH-SET-EXP-002, DASH-SET-EXP-003, DASH-SRV-CTRL-004, DASH-SRV-CTRL-005
+      if (await handleExpressions({ store: d.store, manifest: SERVICE_MANIFEST, stack: () => d.stack.snapshot(), gate, body: readText, root, log: d.log }, req, res, url)) return;
       // @spec DASH-AV-MDL-004, DASH-AV-MDL-008, DASH-AV-MDL-009, DASH-AV-MDL-010, DASH-AV-MDL-015, DASH-AV-MDL-033
       if (await handleModels(modelRoutes, req, res, url)) return;
       // @spec DASH-SET-TOOL-001, DASH-SET-TOOL-002

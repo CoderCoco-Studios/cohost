@@ -81,3 +81,9 @@ export function writeProjections(store: Store, root: string, only?: readonly Pro
 export function personalityUnits(): ProjectionUnit[] {
   return projectedUnits().filter((u) => u.documents.includes("personality"));
 }
+
+/** The projections of every unit that declares the `expressions` document (STORE-PROJ-007): the ones an emotion map save rewrites. */
+// @spec STORE-PROJ-007
+export function expressionsUnits(): ProjectionUnit[] {
+  return projectedUnits().filter((u) => u.documents.includes("expressions"));
+}

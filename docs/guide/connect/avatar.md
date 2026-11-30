@@ -101,7 +101,22 @@ Read the terms the model's author attaches before you stream it: cohost does not
 
 ## Editing the emotion map
 
-The emotion map is kept in cohost's [settings store](../operate/settings.md) with your other settings, as the `expressions` part, with one block per driver (`vtube-studio`, `vmc`, `browser`). A new install starts from the committed example `config/expressions.example.yaml`; editing that example changes nothing for your install. To edit your map, export your settings to a file and copy the block under its `expressions:` key into a file of its own, `my-expressions.yaml`, moved left so the driver names start the lines. Edit that file, check the import with a dry run, and import it as the emotion map alone:
+The emotion map is kept in cohost's [settings store](../operate/settings.md) with your other settings, as the `expressions` part, with one block per driver (`vtube-studio`, `vmc`, `browser`). A new install starts from the committed example `config/expressions.example.yaml`; editing that example changes nothing for your install.
+
+### On the dashboard
+
+Open **Settings**, then **Avatar**. Below the avatar settings is the **Emotion map** card, with a group for each driver; the one your `avatar.driver` names is marked **In use**.
+
+- Each group has a box for each of the co-host's emotions (`neutral`, `happy`, `laugh`, `surprised`, `smug`, `sad`, `angry`, `confused`, `think`). Type the name your app knows: a VTube Studio hotkey name (or a `.exp3.json` file), a VRM blendshape name for VMC, or a VRM expression name for the browser renderer, where the box suggests your active model's own expression names.
+- An empty box leaves the emotion out: the avatar shows no expression for it. In the `browser` group an emotion left out takes the renderer's built-in default, which the empty box names, and **No expression** turns the expression off for that emotion. A `browser` name is at most 64 characters.
+- **Gestures** are the names a reply can trigger with `[gesture:name]`. Add a row with **Add gesture**: the gesture's name, then the hotkey or animation it fires.
+- **Save** stores the whole map and needs the control token; **Discard** puts back the saved map. The map is read when `avatar` starts, so after a save the restart banner offers to restart `avatar`.
+
+If someone else changed the settings since you opened the page, Save says so and keeps your edits; **Reload** reads the map again and discards them.
+
+### From a file
+
+To edit your map as a file instead, export your settings to a file and copy the block under its `expressions:` key into a file of its own, `my-expressions.yaml`, moved left so the driver names start the lines. Edit that file, check the import with a dry run, and import it as the emotion map alone:
 
 ```bash
 mise run config:export -- my-settings.yaml
@@ -125,7 +140,7 @@ The avatar app shows the model in its own window. To put it on stream, capture t
 ## If it didn't
 
 - **VTube Studio never asks you to Allow.** The API is not on, or `avatar.vtube_studio.host` or `avatar.vtube_studio.port` is wrong. Check Start API, then restart `avatar`.
-- **The mouth moves but expressions do not.** The names in the emotion map do not match your model, or `avatar` has not been restarted since the import. VTube Studio matches hotkey names exactly.
+- **The mouth moves but expressions do not.** The names in the emotion map do not match your model, or `avatar` has not been restarted since the map was saved or imported. VTube Studio matches hotkey names exactly.
 - **Nothing moves with VMC.** Check the receiver is on, that the port matches `avatar.vmc.port`, and that no firewall blocks UDP between the machines.
 - **VTube Studio is untested against a real app.** The VMC driver has been run against a network listener and VTube Studio only against a stand-in, so expect to adjust names on first contact.
 

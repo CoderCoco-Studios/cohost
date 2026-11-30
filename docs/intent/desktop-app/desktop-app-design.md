@@ -21,7 +21,7 @@ The shell adds no power. The page in the webview is an ordinary dashboard page w
 
 ## Process model
 
-One process, started by `mise run app` from the distro. It parses the dashboard's start arguments (`--host`, `--advanced`) with the dashboard's own rules, starts the dashboard server on the process's async runtime, waits until both listeners are bound, and then opens the window on `http://127.0.0.1:<dashboard.port>/`. If a listener cannot bind, the app opens no window, prints the port and the cause, and exits non-zero; it neither moves to another port nor runs headless, since both the window and headless mode need the server. The window's origin is therefore the server's own origin and no listener, Host or Origin rule changes.
+One process, started by `mise run app` from the distro, the one task that starts the dashboard; there is no separate `mise run dashboard`. It parses the dashboard's start arguments (`--host`, `--advanced`) with the dashboard's own rules, starts the dashboard server on the process's async runtime, waits until both listeners are bound, and then opens the window on `http://127.0.0.1:<dashboard.port>/`. If a listener cannot bind, the app opens no window, prints the port and the cause, and exits non-zero; it neither moves to another port nor runs headless, since both the window and headless mode need the server. The window's origin is therefore the server's own origin and no listener, Host or Origin rule changes.
 
 Closing the window quits the app: the server stops with it. While at least one page is connected through the LAN listener (an open `/ws` or `/avatar/ws` socket, as an OBS Browser Source on another PC holds), closing first asks, in a native dialog, whether to stop the server and cut those pages; declining leaves the window open. Stopping the app never stops the stack, as stopping the dashboard never did; the next start picks the stack's state up again from Compose and the bus.
 
@@ -51,7 +51,7 @@ An AppImage normally mounts itself through FUSE 2, a system library that current
 
 ## Delivery order
 
-The app is the last of three epics, because the server it runs does not exist in Rust yet: the `cohost-store`, `cohost-config` and `cohost-control` crates with their napi wrappers, then the Rust dashboard server, then this app. This segment's specs are active only as each epic lands; until the Rust server exists, the app has nothing to run.
+The app is the last of three epics, because the server it runs does not exist in Rust yet: the `cohost-store`, `cohost-config` and `cohost-control` crates with their napi wrappers, then the Rust dashboard server, then this app. This segment's specs are active only as each epic lands; until the Rust server exists, the app has nothing to run, and the Node dashboard keeps its `mise run dashboard` task. When the app lands, `mise run app` replaces that task outright, with `--host` and `--advanced` as its flags, and the docs, tests and specs that name the old task change in the same epic.
 
 ## Decisions & Alternatives
 

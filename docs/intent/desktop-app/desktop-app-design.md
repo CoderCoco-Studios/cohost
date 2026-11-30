@@ -45,7 +45,7 @@ The window is optional, as every optional dependency is (HLD tenet 5). When no d
 
 The app builds inside a container that holds Tauri's system packages, so a checkout installs nothing system-wide (HLD tenet 14, which gains no exception). `mise run app:build` runs that build and writes an AppImage that bundles the webview's libraries, so the app also runs with nothing installed beyond what a distro already has. `mise run app` runs the built app. The container image, the Tauri CLI and the Rust toolchain are pinned in the repository.
 
-An AppImage mounts itself through FUSE 2. Where the distro lacks it, the app runs with the AppImage's extract-and-run option and `mise run doctor` says so; installing `libfuse2` globally is not asked of the owner (see Open Questions).
+An AppImage normally mounts itself through FUSE 2, a system library that current Ubuntu does not install by default. `mise run app` always runs the AppImage with its extract-and-run option, which unpacks it to a cache folder at start, so the app needs no FUSE library and the project installs none.
 
 ## Delivery order
 
@@ -69,7 +69,17 @@ The app is the last of three epics, because the server it runs does not exist in
 1. Tray icon and desktop notifications (issue #365 lists them as optional).
 2. A Windows-native build with the server in WSL.
 3. Installers, signing and updates.
-4. How the AppImage gets FUSE 2 on a distro without it (a Tenet 14 exception for `libfuse2`, or extract-and-run only).
+4. Mounting the AppImage instead of unpacking it at start, if a measured start time or a newer AppImage runtime that needs no FUSE 2 makes it worthwhile.
+
+### To verify on the owner's machine
+
+These depend on a real WSL2 distro with WSLg and cannot be checked in a build container or in CI. Each is checked by hand once the app builds, and its result is recorded here.
+
+1. The AppImage runs with extract-and-run and no FUSE library installed, and how long the unpack adds to the start.
+2. Whether the AppImage Tauri's bundler produces uses a runtime that needs no FUSE 2, which would make unpacking unnecessary (Deferred 4).
+3. The window opens through WSLg and renders the dashboard, including the bundled webview libraries.
+4. Headless start with WSLg unavailable prints the warning and serves every listener.
+5. Memory and start time of the dashboard against the Node dashboard, measured before and after.
 
 ## References
 

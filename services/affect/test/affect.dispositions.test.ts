@@ -89,7 +89,7 @@ test("the co-host's own line nudges valence by the signed configured size and ar
 test("a preview brain.say leaves the mood as it was", () => { // @spec AFF-IN-021
   const d = setup({ nudge_said_valence: 0.1, nudge_said_arousal: 0.2 });
   try {
-    const before = { ...d.affect.mood };
+    const before = { valence: d.affect.mood.valence, arousal: d.affect.mood.arousal, cause: d.affect.mood.cause };
     d.affect.onEvent(event("brain.say", { id: "p", text: "t", emotion: "happy", route: ["dashboard"], preview: true }));
     assert.equal(d.affect.mood.valence, before.valence);
     assert.equal(d.affect.mood.arousal, before.arousal);

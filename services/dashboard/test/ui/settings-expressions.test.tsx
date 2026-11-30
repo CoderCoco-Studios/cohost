@@ -431,6 +431,29 @@ test("a 409 whose re-read fails ends in the conflict, says the settings or the m
   assert.equal(field("vmc", "sad").value, "Sorrow");
 });
 
+// @spec DASH-SET-036, DASH-SET-040
+test("a save started while a Reload is pending is not undone by the Reload's answer", async () => {
+  const b = await open({ routes: { "PUT /avatar/expressions": { status: 409, json: { ok: false, etag: "e9" } } } });
+  b.app.fetch.on("GET /avatar/expressions", { json: { etag: "e9", expressions: THEIRS } });
+  const user = userEvent.setup();
+  await user.type(field("vmc", "sad"), "Sorrow");
+  await user.click(mapButton("Save"));
+  await settle(8);
+  const h = held({ json: { etag: "e9", expressions: THEIRS } });
+  b.app.fetch.on("GET /avatar/expressions", h.reply);
+  b.app.fetch.on("PUT /avatar/expressions", { json: { ok: true, etag: "e10", restart: [], warnings: [] } });
+  await user.click(within(card()).getByRole("button", { name: "Reload" }));
+  await settle();
+  await user.type(field("vmc", "happy"), "Joy");
+  await user.click(mapButton("Save"));
+  await settle();
+  await h.release();
+  await settle();
+  assert.equal(field("vmc", "happy").value, "Joy", "the saved value stays");
+  assert.doesNotMatch(text(mapBar()), /edited/, "the saved map is the loaded one");
+  assert.match(text(mapBar()), /Saved/);
+});
+
 // @spec DASH-SET-040
 test("a resend that is refused too ends in the conflict and offers Reload", async () => {
   const b = await open({ routes: { "PUT /avatar/expressions": { status: 409, json: { ok: false, etag: "e5" } } } });

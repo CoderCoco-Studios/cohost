@@ -157,6 +157,8 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
   };
   /** Bumped by every edit, save and discard of the map: a re-read begun before one is stale (DASH-SET-036). */
   let exprGen = 0;
+  /** Bumped by every save of the map: a read begun before one, forced or not, never puts back the map from before it. */
+  let exprSaves = 0;
   const expressionsEdited = (): boolean => { const e = state.get().expressions; return e.status === "ready" && !sameDoc(docOf(e.draft), e.loaded); };
   const patchSection = (path: string, fn: (s: SectionState) => SectionState): void =>
     state.set((st) => ({ ...st, sections: { ...st.sections, [path]: fn(st.sections[path] ?? blankSection()) } }));
@@ -408,11 +410,14 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
       if (!force && expressionsEdited()) return;
       if (state.get().expressions.status !== "ready") patchExpressions(() => blankExpressions());
       const gen = exprGen;
+      const saves = exprSaves;
       const read = await readExpressions();
       // An answer that arrives after the owner began an edit or a save is dropped: it never replaces what the owner typed or
       // undoes a save. A read the owner asked for (force) replaces the map, but leaves a save in flight to finish (DASH-SET-036).
       const cur = state.get().expressions;
       if (!force && cur.status === "ready" && (gen !== exprGen || cur.saving || expressionsEdited())) return;
+      // A read the owner asked for still yields to a save: one in flight or begun meanwhile has the newer map (DASH-SET-036).
+      if (force && cur.status === "ready" && (cur.saving || saves !== exprSaves)) return;
       if (!read.ok) {
         // A failed re-read of a map on screen leaves it there, with its etag; a first read shows the reason with Retry.
         patchExpressions((e) => (e.status === "ready" && !force ? e : { ...blankExpressions(), status: "error", error: read.error, saving: e.saving }));
@@ -442,6 +447,7 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
       const e = state.get().expressions;
       if (e.status !== "ready" || e.saving || !expressionsEdited() || Object.keys(validateDraft(e.draft)).length > 0) return;
       exprGen++;
+      exprSaves++;
       const doc = docOf(e.draft);
       const from = e.etag;
       patchExpressions((x) => ({ ...x, saving: true, message: undefined, failure: undefined, warnings: [] }));

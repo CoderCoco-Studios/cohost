@@ -131,9 +131,11 @@ export function validateDraft(d: ExprDraft): Record<string, string> {
       for (const [k, v] of Object.entries(b.values)) if (v.length > BROWSER_MAX) out[valueField(name, k)] = `Must be at most ${BROWSER_MAX} characters.`;
     }
     const seen = new Set<string>();
+    // Names are compared as they would be saved, and only a row the owner touched must have one: a stored row the schema
+    // accepts (an empty name, two names that differ by spaces) is never flagged until it is edited (DASH-SET-039).
     for (const g of b.gestures) {
-      const gname = g.name.trim();
-      if (gname === "") out[gestureField(name, g.id)] = "Name the gesture, or remove it.";
+      const gname = savedName(g);
+      if (g.touched && gname === "") out[gestureField(name, g.id)] = "Name the gesture, or remove it.";
       else if (seen.has(gname)) out[gestureField(name, g.id)] = "This name is already used by another gesture in this block.";
       seen.add(gname);
     }

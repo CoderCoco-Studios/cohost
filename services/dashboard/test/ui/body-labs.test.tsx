@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { act, fireEvent, screen, userEvent, within, type TestApp } from "./helpers/render";
 import { boot, frame, go, inLab, rows, section, services, settle } from "./body-fixture";
 import { UNITS as MANIFEST } from "./services-fixtures";
+import { FakeAudio } from "./helpers/fakes";
 import { WIRING } from "../../ui/src/screens/body/wiring";
 import { PARTS } from "../../ui/src/screens/body/parts";
 
@@ -39,7 +40,7 @@ test("wiring.ts holds one Wiring list per lab, each line marked Exists today or 
       assert.ok(["Exists today", "Needs backend"].includes(e.status), `${p.id}: ${e.status}`);
     }
   }
-  assert.ok((WIRING.mouth ?? []).some((e) => e.status === "Needs backend"), "the Mouth lab lists the calls it waits for (Preview, Pitch)");
+  assert.ok((WIRING.mouth ?? []).some((e) => e.status === "Needs backend"), "the Mouth lab lists the call it waits for (Pitch)");
 });
 
 // @spec DASH-BODY-LAB-005
@@ -100,7 +101,7 @@ async function sayLine(app: ReturnType<typeof boot>["app"], user: ReturnType<typ
 }
 
 // @spec DASH-BODY-LAB-003
-test("the voice select and Speed are enabled with no Needs backend note, and there is no Preview while it needs a backend", async () => {
+test("the voice select and Speed are enabled with no Needs backend note, and Preview is shown exactly when its entry is Exists today", async () => {
   boot("#body/mouth", voiceRoutes({}));
   inLab("Mouth");
   await settle();
@@ -108,7 +109,9 @@ test("the voice select and Speed are enabled with no Needs backend note, and the
   assert.equal((within(voice).getByRole("combobox", { name: /voice/i }) as HTMLSelectElement).disabled, false);
   assert.equal((within(voice).getByRole("slider", { name: /speed/i }) as HTMLInputElement).disabled, false);
   assert.doesNotMatch(voice.textContent!, /Needs backend/);
-  assert.equal(screen.queryByRole("button", { name: /Preview/ }), null);
+  const preview = (WIRING.mouth ?? []).find((e) => /Preview in this tab/.test(e.call));
+  assert.equal(preview?.status, "Exists today");
+  assert.ok(screen.queryByRole("button", { name: "Preview in this tab" }), "Preview is offered once its entry is Exists today");
   assert.equal((WIRING.mouth ?? []).find((e) => /voice and speed/i.test(e.call))?.status, "Exists today");
 });
 
@@ -194,6 +197,31 @@ test("Say on stream sends the line as a say with no route; Enter in the line fie
   await user.type(within(section("Give it a line")).getByRole("textbox", { name: /line/i }), "second{Enter}");
   await settle();
   assert.deepEqual(sayOf(app.fetch.callsTo("POST /control")[1]), { cmd: "say", text: "second" });
+});
+
+// @spec DASH-BODY-LAB-018, DASH-SAY-010, DASH-SAY-021
+test("Preview in this tab sends the line as a preview, with no route and the picked voice, and plays it here with audio off", async () => {
+  const user = userEvent.setup();
+  FakeAudio.reset();
+  const { app } = boot("#body/mouth", voiceRoutes({ voice: "af_heart", speed: 1.05 }), { createAudio: (src) => new FakeAudio(src) as unknown as HTMLAudioElement });
+  app.fetch.on("POST /control", { status: 202, json: {} });
+  app.fetch.on("POST /sink", { status: 204 });
+  inLab("Mouth");
+  await settle();
+  await user.selectOptions(within(section("Pick a voice")).getByRole("combobox", { name: /voice/i }), "am_adam");
+  const give = section("Give it a line");
+  await user.click(within(give).getByText("Send to specific outputs"));
+  await user.click(within(give).getByRole("checkbox", { name: /^file\b/ }));
+  await user.type(within(give).getByRole("textbox", { name: /line/i }), "how do I sound");
+  await user.click(within(give).getByRole("button", { name: "Preview in this tab" }));
+  await settle();
+  const call = app.fetch.callsTo("POST /control").at(-1);
+  assert.deepEqual(sayOf(call), { cmd: "say", text: "how do I sound", preview: true, voice: "am_adam" }, "no route: the dashboard routes a preview to itself");
+  const { id } = bodyOf(call);
+  assert.equal(app.rt.audio.state.get().enabled, false);
+  frame(app, "voice.utterance", { id, seq: 0, text: "how do I sound", emotion: "neutral", route: ["dashboard"], preview: true, durationMs: 10, envelopeHz: 30, envelope: [0], audioUrl: "x", sampleRate: 24000 });
+  await settle();
+  assert.deepEqual(FakeAudio.instances.map((a) => a.src), [`/audio/${id}-0.wav`], "played in this tab with audio off");
 });
 
 // @spec DASH-BODY-UI-023, DASH-BODY-LAB-017

@@ -176,3 +176,13 @@ test("a live voice.stop on the sink page cuts the clip and posts the interrupted
   assert.equal(FakeAudio.instances[0]!.paused, true);
   assert.deepEqual(sinkCalls(app).at(-1), { event: "done", id: "L", seq: 0, interrupted: true, spokenText: "one two", unsaidText: "three four" });
 });
+
+// @spec DASH-SAY-021
+test("the sink view never plays a preview, though it plays every other line", async () => {
+  const { app } = boot();
+  frame(app, "voice.utterance", { id: "p1", seq: 0, durationMs: 10, preview: true, route: ["dashboard"] });
+  frame(app, "voice.utterance", { id: "u1", seq: 0, durationMs: 10, route: ["discord"] });
+  await tick();
+  assert.deepEqual(FakeAudio.instances.map((a) => a.src), ["/audio/u1-0.wav"]);
+  assert.deepEqual(sinkCalls(app), [{ event: "playing", id: "u1", seq: 0 }]);
+});

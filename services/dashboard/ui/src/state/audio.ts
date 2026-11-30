@@ -28,6 +28,8 @@ export interface SinkReport {
   final?: true;
   spokenText?: string;
   unsaidText?: string;
+  /** The report is of a preview (DASH-SAY-022). */
+  preview?: true;
 }
 
 export interface AudioDeps {
@@ -36,6 +38,11 @@ export interface AudioDeps {
   sink: (report: SinkReport, opts?: { keepalive?: boolean }) => Promise<unknown>;
   createAudio?: (src: string) => HTMLAudioElement;
   enabled?: boolean;
+  /**
+   * Whether this page minted and registered line `id` before sending it (the say timeline's `has`): only then does it play a
+   * preview (DASH-SAY-021). Absent on the sink view, which never plays one.
+   */
+  minted?: (id: string) => boolean;
   setTimeout?: (fn: () => void, ms: number) => number;
   clearTimeout?: (id: number) => void;
   /** Where `pagehide` is listened for; the window by default. */
@@ -66,6 +73,8 @@ interface Line {
   open: boolean;
   /** Clause 0 carried `more`. */
   streamed: boolean;
+  /** A preview this page minted: played whatever the Audio switch says (DASH-SAY-021). */
+  preview: boolean;
   /** The seqs of clauses that have arrived. */
   received: Set<number>;
   /** The highest seq started, or -1. */
@@ -106,7 +115,7 @@ function splitWords(text: string, at: number, length: number): { spoken: string;
 const joinTexts = (parts: string[]): string => parts.filter((p) => p !== "").join(" ");
 
 const newLine = (id: string): Line => ({
-  id, zeroSeen: false, ended: false, open: false, streamed: false, received: new Set(), lastStarted: -1, finishedSeq: -1,
+  id, zeroSeen: false, ended: false, open: false, streamed: false, preview: false, received: new Set(), lastStarted: -1, finishedSeq: -1,
   spoken: [], closed: false, through: 0, finalAfter: false,
 });
 
@@ -119,6 +128,7 @@ const newLine = (id: string): Line => ({
  * `final` only for a line that was open (DASH-SAY-UI-011..014, 022, 043..053). A replayed event is never played.
  */
 // @spec DASH-SAY-UI-011, DASH-SAY-UI-012, DASH-SAY-UI-013, DASH-SAY-UI-014, DASH-SAY-UI-022, DASH-SAY-UI-043, DASH-SAY-UI-044, DASH-SAY-UI-045, DASH-SAY-UI-046, DASH-SAY-UI-047, DASH-SAY-UI-048, DASH-SAY-UI-049, DASH-SAY-UI-050, DASH-SAY-UI-051, DASH-SAY-UI-052, DASH-SAY-UI-053
+// @spec DASH-SAY-021, DASH-SAY-022
 export function createAudio(deps: AudioDeps): Audio {
   const make = deps.createAudio ?? ((src) => new window.Audio(src));
   const setT = deps.setTimeout ?? ((fn, ms) => window.setTimeout(fn, ms));
@@ -133,7 +143,12 @@ export function createAudio(deps: AudioDeps): Audio {
   let queue: Item[] = [];
   let current: Playing | null = null;
 
-  const post = (report: SinkReport, opts?: { keepalive?: boolean }): void => { void deps.sink(report, opts).catch(() => undefined); };
+  /** The ids of the previews this page plays: their reports carry `preview: true`, after the line's record is gone too (DASH-SAY-022). */
+  const previewIds = new Set<string>();
+  const post = (report: SinkReport, opts?: { keepalive?: boolean }): void => {
+    const r = previewIds.has(report.id) ? { ...report, preview: true as const } : report;
+    void deps.sink(r, opts).catch(() => undefined);
+  };
   const sync = (): void => state.set((s) => ({ ...s, queued: queue.length, playing: current ? current.item.line.id : null }));
 
   /** The line for an id: a live record, a stub for an ended id (never stored), or a new record. */
@@ -250,11 +265,14 @@ export function createAudio(deps: AudioDeps): Audio {
     sync();
   }
 
+  /** Starts the next clause: the head of the queue while audio is on, else the first preview this page minted (DASH-SAY-021). */
   function pump(): void {
-    while (state.get().enabled && !current && queue.length > 0) {
-      const item = queue.shift()!;
-      if (item.line.ended) continue;
-      start(item);
+    while (!current) {
+      const at = state.get().enabled ? (queue.length > 0 ? 0 : -1) : queue.findIndex((i) => i.line.preview);
+      if (at < 0) break;
+      const [item] = queue.splice(at, 1);
+      if (item!.line.ended) continue;
+      start(item!);
     }
     sync();
   }
@@ -303,8 +321,19 @@ export function createAudio(deps: AudioDeps): Audio {
     if (typeof id !== "string" || typeof seq !== "number" || !Number.isInteger(seq) || seq < 0) return;
     const l = lineOf(id);
     if (l.ended) return;
-    // Audio off or a replayed clause: an open line is finished now; any other line is skipped (DASH-SAY-UI-013, 014, 045).
-    if (replay || !state.get().enabled) { if (l.open) finishLine(l, false); else endLine(l); return; }
+    if (d.preview === true) {
+      // A preview plays live, and only in the page that minted it, whatever the Audio switch says (DASH-SAY-021).
+      if (replay || !deps.minted?.(id)) { endLine(l); return; }
+      if (!l.preview) {
+        l.preview = true;
+        previewIds.add(id);
+        if (previewIds.size > ENDED_LIMIT) previewIds.delete(previewIds.values().next().value as string);
+      }
+    } else if (replay || !state.get().enabled) {
+      // Audio off or a replayed clause: an open line is finished now; any other line is skipped (DASH-SAY-UI-013, 014, 045).
+      if (l.open) finishLine(l, false); else endLine(l);
+      return;
+    }
     if (seq > 0 && !l.zeroSeen) { endLine(l); return; } // joined mid-line (DASH-SAY-UI-045)
     if (seq === 0) { l.zeroSeen = true; l.streamed = d.more === true; }
     if (l.closed && seq > l.through) return; // above the closing clause's through (DASH-SAY-UI-044)

@@ -261,22 +261,26 @@ export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
         res.writeHead(204, warning ? { "x-cohost-warning": warning.replace(/[^\x20-\x7e]/g, "?").slice(0, 500) } : {}); res.end();
         return;
       }
-      // @spec DASH-SRV-HTTP-007, DASH-SRV-HTTP-008, DASH-SRV-HTTP-017, DASH-SAY-001, DASH-SAY-002, DASH-SAY-003, DASH-SAY-004, DASH-SAY-005, DASH-SAY-006, DASH-SAY-008, DASH-SAY-009
+      // @spec DASH-SRV-HTTP-007, DASH-SRV-HTTP-008, DASH-SRV-HTTP-017, DASH-SAY-001, DASH-SAY-002, DASH-SAY-003, DASH-SAY-004, DASH-SAY-005, DASH-SAY-006, DASH-SAY-007, DASH-SAY-008, DASH-SAY-009, DASH-SAY-024
       if (req.method === "POST" && url.pathname === "/control") {
         if (!(await pass(gate, req, res))) return;
         const body = JSON.parse(await readText(req)) as Record<string, unknown>;
         const refusal = sayRefusal(body);
         if (refusal) { res.writeHead(400, { "content-type": "text/plain" }); res.end(refusal); return; }
-        const { cmd, text, target, route, id, voice, speed } = body as { cmd: BusEvent<"control">["data"]["cmd"]; text?: string; target?: string; route?: string[]; id?: string; voice?: string; speed?: number };
+        const { cmd, text, target, route, id, voice, speed, preview } = body as { cmd: BusEvent<"control">["data"]["cmd"]; text?: string; target?: string; route?: string[]; id?: string; voice?: string; speed?: number; preview?: true };
+        // A preview goes to the dashboard tab that minted it: its route is ["dashboard"], set when the body has none (DASH-SAY-007).
+        const lineRoute = route ?? (preview === true ? ["dashboard"] : undefined);
         await d.bus.publish("control", {
           cmd,
           ...(text !== undefined ? { text } : {}),
           ...(target !== undefined ? { target } : {}),
-          ...(route !== undefined ? { route } : {}),
+          ...(lineRoute !== undefined ? { route: lineRoute } : {}),
           ...(id !== undefined ? { id } : {}),
           // A line's own voice and speed, unchanged; what the schema rejects is a failure of the publish (DASH-SAY-008).
           ...(voice !== undefined ? { voice } : {}),
           ...(speed !== undefined ? { speed } : {}),
+          // The preview flag, unchanged; a value that is not the literal true is a failure of the publish (DASH-SAY-024).
+          ...(preview !== undefined ? { preview } : {}),
         });
         // A say is answered with the line id the page minted (DASH-SAY-001); every other cmd with 204.
         if (cmd === "say") { res.writeHead(202, { "content-type": "application/json" }); res.end(JSON.stringify({ id })); }
@@ -285,16 +289,19 @@ export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
       }
       // @spec DASH-SRV-SINK-002
       if (req.method === "POST" && url.pathname === "/sink") {
-        const body = JSON.parse(await readText(req)) as { event?: unknown; id: string; seq?: unknown; interrupted?: unknown; final?: unknown; spokenText?: unknown; unsaidText?: unknown };
+        const body = JSON.parse(await readText(req)) as { event?: unknown; id: string; seq?: unknown; interrupted?: unknown; final?: unknown; spokenText?: unknown; unsaidText?: unknown; preview?: unknown };
         const { event, id } = body;
         if (event !== "playing" && event !== "done") { res.writeHead(400); res.end("event must be 'playing' or 'done'"); return; } // @spec DASH-SRV-SINK-003
         // @spec DASH-SAY-SINK-005
         const seq = body.seq;
         if (typeof seq !== "number" || !Number.isInteger(seq) || seq < 0) { res.writeHead(400); res.end("seq must be a non-negative integer"); return; }
-        if (event === "playing") await d.bus.publish("voice.playing", { id, seq, sink: "dashboard" }); // @spec DASH-SRV-SINK-002
+        // A preview's reports carry its flag onto the events (DASH-SAY-SINK-008).
+        const flag = body.preview !== undefined ? { preview: body.preview } : {}; // @spec DASH-SAY-SINK-008
+        if (event === "playing") await d.bus.publish("voice.playing", { id, seq, sink: "dashboard", ...flag } as never); // @spec DASH-SRV-SINK-002
         else {
-          // @spec DASH-SRV-SINK-002, DASH-SAY-SINK-006, DASH-SAY-SINK-007
+          // @spec DASH-SRV-SINK-002, DASH-SAY-SINK-006, DASH-SAY-SINK-007, DASH-SAY-SINK-008
           const extra = {
+            ...flag,
             ...(body.interrupted !== undefined ? { interrupted: body.interrupted } : {}),
             ...(body.spokenText !== undefined ? { spokenText: body.spokenText } : {}),
             ...(body.unsaidText !== undefined ? { unsaidText: body.unsaidText } : {}),
@@ -343,7 +350,7 @@ function sendUnlessStarted(res: http.ServerResponse, status: number, text: strin
  * Why a `POST /control` body is refused before anything is published (design: The say path), or undefined. What the event
  * schema rejects is not checked here: it stays a failure of the publish (DASH-SRV-HTTP-004, DASH-SAY-009).
  */
-// @spec DASH-SAY-002, DASH-SAY-003, DASH-SAY-004, DASH-SAY-005, DASH-SAY-006, DASH-SAY-023
+// @spec DASH-SAY-002, DASH-SAY-003, DASH-SAY-004, DASH-SAY-005, DASH-SAY-006
 export function sayRefusal(body: Record<string, unknown>): string | undefined {
   if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
   const say = body.cmd === "say";
@@ -356,9 +363,7 @@ export function sayRefusal(body: Record<string, unknown>): string | undefined {
   if (!LineId.safeParse(body.id).success) return "a say needs an id that is a UUID version 4";
   if (typeof body.text !== "string" || body.text.trim() === "") return "a say needs a non-blank text";
   if ("target" in body && body.target !== "cortex") return "a say's target can only be cortex";
-  if (body.preview === true && !dashboardOnly) return 'a preview\'s route can only be ["dashboard"]';
+  if (body.preview === true && "route" in body && !dashboardOnly) return 'a preview\'s route can only be ["dashboard"]';
   if (dashboardOnly && body.preview !== true) return 'the route ["dashboard"] is only for a preview';
-  // Previews are not built yet: the line would be spoken everywhere (DASH-SAY-007, DASH-SAY-024 are deferred).
-  if ("preview" in body) return "previews are not available yet";
   return undefined;
 }

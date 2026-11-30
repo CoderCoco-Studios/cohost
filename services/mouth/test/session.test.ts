@@ -145,3 +145,20 @@ test("a failed publish for an unrouted line is logged and does not stop the loop
   await h(utterance("after"));
   assert.deepEqual(queued.map(([, id]) => id), ["after"]);
 });
+
+// @spec MOUTH-ROUTE-009
+test("a preview utterance is queued nowhere, completed by nobody, remembered by no claim memory, and its dashboard route is not an unknown id", async () => {
+  const queued: [string, string, string][] = [];
+  const notes: string[][] = [];
+  const seen: string[] = [];
+  const bus = new FakeBus();
+  const h = createMouthHandler({
+    outputs: [out("discord", () => true, queued), out("file", () => true, queued)], log: recordingLog().log, bus,
+    onUnknownRoute: (ids) => { notes.push(ids); }, claims: { seen: (id) => { seen.push(id); }, claim: () => {} },
+  });
+  await h(event("voice.utterance", { id: "p1", seq: 0, text: "hi", emotion: "neutral", route: ["dashboard"], preview: true, durationMs: 100, envelopeHz: 50, envelope: [0], audioUrl: "http://voice/p1.wav", sampleRate: 24000 }));
+  assert.deepEqual(queued, []);
+  assert.deepEqual(bus.published, [], "no voice.playing or voice.done with sink mouth");
+  assert.deepEqual(notes, [], "dashboard is not reported as an unknown output id");
+  assert.deepEqual(seen, []);
+});

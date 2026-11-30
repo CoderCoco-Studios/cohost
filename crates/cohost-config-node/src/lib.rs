@@ -192,3 +192,70 @@ pub fn read_personality_outbox(data: Option<String>, file: Option<String>) -> Re
 pub fn presentation() -> String {
     api::presentation()
 }
+
+#[napi]
+pub fn section_json_schema(section: String) -> Result<String> {
+    api::section_json_schema(&section).map_err(fail)
+}
+
+#[napi]
+pub fn section_key_paths(section: String) -> Result<String> {
+    api::section_key_paths(&section).map_err(fail)
+}
+
+#[napi]
+pub fn section_presentation(section: String) -> Result<String> {
+    api::section_presentation(&section).map_err(fail)
+}
+
+#[napi]
+pub fn section_secrets(section: String) -> Result<String> {
+    api::section_secrets(&section).map_err(fail)
+}
+
+#[napi]
+pub fn read_section(
+    tree: String,
+    section: String,
+    secrets_set: String,
+    running: String,
+) -> Result<String> {
+    api::read_section(&tree, &section, &secrets_set, &running).map_err(fail)
+}
+
+#[napi]
+pub fn apply_section(
+    tree: String,
+    section: String,
+    values: String,
+    remove: String,
+    secrets_set: String,
+    running: String,
+) -> Result<String> {
+    api::apply_section(&tree, &section, &values, &remove, &secrets_set, &running).map_err(fail)
+}
+
+#[napi]
+pub fn path_segments(path: String) -> String {
+    api::path_segments(&path)
+}
+
+#[napi]
+pub fn reset_path_of(path: String) -> String {
+    cohost_config::editor::reset_path_of(&path).to_string()
+}
+
+#[napi]
+pub fn can_set_key(path: String) -> bool {
+    cohost_config::editor::can_set_key(&path)
+}
+
+#[napi]
+pub fn input_value(path: String, input: String) -> String {
+    api::input_value(&path, &input)
+}
+
+#[napi]
+pub fn dump_yaml(value: String) -> Result<String> {
+    api::dump_yaml(&value).map_err(fail)
+}

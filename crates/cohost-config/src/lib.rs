@@ -3,6 +3,7 @@
 //! The napi wrapper `cohost-config-node` only converts between napi values and the functions here (CORE-LAY-003).
 
 pub mod atomic;
+pub mod editor;
 pub mod egress;
 pub mod error;
 pub mod json_api;

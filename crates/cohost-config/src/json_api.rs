@@ -194,3 +194,76 @@ pub fn read_personality_outbox(
 pub fn presentation() -> String {
     crate::presentation::presentation().to_string()
 }
+
+fn strings(text: &str) -> Result<Vec<String>, CoreError> {
+    match parse(text)? {
+        Value::Array(a) => Ok(a
+            .into_iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect()),
+        _ => Err(CoreError::new("invalid-json", "expected a JSON array")),
+    }
+}
+
+pub fn section_json_schema(section: &str) -> Result<String, CoreError> {
+    crate::editor::section_json_schema(section).map(|v| v.to_string())
+}
+
+pub fn section_key_paths(section: &str) -> Result<String, CoreError> {
+    crate::editor::section_key_paths(section).map(|v| json!(v).to_string())
+}
+
+pub fn section_presentation(section: &str) -> Result<String, CoreError> {
+    crate::editor::section_presentation(section).map(|v| v.to_string())
+}
+
+pub fn section_secrets(section: &str) -> Result<String, CoreError> {
+    crate::editor::section_secrets(section).map(|v| json!(v).to_string())
+}
+
+pub fn read_section(
+    tree: &str,
+    section: &str,
+    secrets_set: &str,
+    running: &str,
+) -> Result<String, CoreError> {
+    crate::editor::read_section(
+        &parse(tree)?,
+        section,
+        &strings(secrets_set)?,
+        &object(running)?,
+    )
+    .map(|v| v.to_string())
+}
+
+pub fn apply_section(
+    tree: &str,
+    section: &str,
+    values: &str,
+    remove: &str,
+    secrets_set: &str,
+    running: &str,
+) -> Result<String, CoreError> {
+    crate::editor::apply_section(
+        &parse(tree)?,
+        section,
+        &object(values)?,
+        &strings(remove)?,
+        &strings(secrets_set)?,
+        &object(running)?,
+    )
+    .map(|v| v.to_string())
+}
+
+pub fn path_segments(path: &str) -> String {
+    Value::Array(crate::editor::path_segments(path)).to_string()
+}
+
+pub fn input_value(path: &str, input: &str) -> String {
+    crate::editor::input_value(path, input).to_string()
+}
+
+/// A JSON value as YAML text in the style of the `yaml` package.
+pub fn dump_yaml(value: &str) -> Result<String, CoreError> {
+    Ok(crate::yaml::dump_yaml(&parse(value)?))
+}

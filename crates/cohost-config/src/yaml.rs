@@ -324,3 +324,211 @@ impl Visitor<'_> for KeyVisitor {
         Ok(Key::new(KeyKind::Null, "null".to_string()))
     }
 }
+
+fn is_number_like(s: &str) -> bool {
+    let t = s.strip_prefix(['+', '-']).unwrap_or(s);
+    if matches!(t, ".inf" | ".Inf" | ".INF" | ".nan" | ".NaN" | ".NAN") {
+        return true;
+    }
+    if let Some(hex) = t.strip_prefix("0x") {
+        return !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit());
+    }
+    if let Some(oct) = t.strip_prefix("0o") {
+        return !oct.is_empty() && oct.bytes().all(|b| (b'0'..=b'7').contains(&b));
+    }
+    let (mantissa, exp) = match t.find(['e', 'E']) {
+        Some(i) => (&t[..i], Some(&t[i + 1..])),
+        None => (t, None),
+    };
+    if let Some(e) = exp {
+        let e = e.strip_prefix(['+', '-']).unwrap_or(e);
+        if e.is_empty() || !e.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+    }
+    let (int, frac) = mantissa
+        .split_once('.')
+        .map_or((mantissa, None), |(a, b)| (a, Some(b)));
+    let digits = |x: &str| x.bytes().all(|b| b.is_ascii_digit());
+    match frac {
+        None => !int.is_empty() && digits(int),
+        Some(f) => digits(int) && digits(f) && !(int.is_empty() && f.is_empty()),
+    }
+}
+
+/// Whether a string must be quoted to read back as the same string.
+fn needs_quotes(s: &str) -> bool {
+    if s.is_empty()
+        || s.starts_with(char::is_whitespace)
+        || s.ends_with(char::is_whitespace)
+        || s.chars().any(|c| c.is_control() && c != '\t')
+    {
+        return true;
+    }
+    if matches!(
+        s,
+        "null"
+            | "Null"
+            | "NULL"
+            | "~"
+            | "true"
+            | "True"
+            | "TRUE"
+            | "false"
+            | "False"
+            | "FALSE"
+            | "-"
+            | "?"
+            | ":"
+    ) || is_number_like(s)
+    {
+        return true;
+    }
+    if s.starts_with([
+        '[', ']', '{', '}', ',', '#', '&', '*', '!', '|', '>', '\'', '"', '%', '@', '`',
+    ]) || s.starts_with("- ")
+        || s.starts_with("? ")
+        || s.starts_with(": ")
+    {
+        return true;
+    }
+    s.contains(": ") || s.contains(" #") || s.ends_with(':')
+}
+
+fn quote(s: &str) -> String {
+    if s.contains('"') && !s.contains('\'') && !s.chars().any(char::is_control) {
+        return format!("'{s}'");
+    }
+    serde_json::to_string(s).expect("a string encodes")
+}
+
+fn scalar(v: &Value) -> String {
+    match v {
+        Value::Null => "null".into(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => {
+            let text = n.to_string();
+            // JavaScript writes a large or small exponent as `1e+21`.
+            if let Some((m, e)) = text.split_once(['e', 'E']) {
+                format!(
+                    "{m}e{}{}",
+                    if e.starts_with('-') { "" } else { "+" },
+                    e.trim_start_matches('+')
+                )
+            } else {
+                text
+            }
+        }
+        Value::String(s) => {
+            if needs_quotes(s) {
+                quote(s)
+            } else {
+                s.clone()
+            }
+        }
+        _ => unreachable!("a collection is not a scalar"),
+    }
+}
+
+fn is_scalar_text(s: &str) -> bool {
+    !s.contains('\n')
+}
+
+fn dump_into(v: &Value, indent: usize, out: &mut String) {
+    let pad = " ".repeat(indent);
+    match v {
+        Value::Object(map) if map.is_empty() => out.push_str("{}\n"),
+        Value::Array(items) if items.is_empty() => out.push_str("[]\n"),
+        Value::Object(map) => {
+            let inline_first = !out.ends_with('\n');
+            for (i, (k, val)) in map.iter().enumerate() {
+                if i > 0 || !inline_first {
+                    out.push_str(&pad);
+                }
+                out.push_str(&if needs_quotes(k) { quote(k) } else { k.clone() });
+                out.push(':');
+                dump_value_after_key(val, indent, out);
+            }
+        }
+        Value::Array(items) => {
+            let inline_first = !out.ends_with('\n');
+            for (i, val) in items.iter().enumerate() {
+                if i > 0 || !inline_first {
+                    out.push_str(&pad);
+                }
+                out.push_str("- ");
+                match val {
+                    Value::Object(m) if !m.is_empty() => dump_into(val, indent + 2, out),
+                    Value::Array(a) if !a.is_empty() => dump_into(val, indent + 2, out),
+                    Value::String(s) if !is_scalar_text(s) => {
+                        out.push_str("|-\n");
+                        for line in s.split('\n') {
+                            out.push_str(&" ".repeat(indent + 2));
+                            out.push_str(line);
+                            out.push('\n');
+                        }
+                    }
+                    other => {
+                        out.push_str(&if other.is_object() {
+                            "{}".into()
+                        } else if other.is_array() {
+                            "[]".into()
+                        } else {
+                            scalar(other)
+                        });
+                        out.push('\n');
+                    }
+                }
+            }
+        }
+        other => {
+            out.push_str(&scalar(other));
+            out.push('\n');
+        }
+    }
+}
+
+fn dump_value_after_key(val: &Value, indent: usize, out: &mut String) {
+    match val {
+        Value::Object(m) if !m.is_empty() => {
+            out.push('\n');
+            dump_into(val, indent + 2, out);
+        }
+        Value::Array(a) if !a.is_empty() => {
+            out.push('\n');
+            dump_into(val, indent + 2, out);
+        }
+        Value::Object(_) => out.push_str(" {}\n"),
+        Value::Array(_) => out.push_str(" []\n"),
+        Value::String(s) if !is_scalar_text(s) => {
+            out.push_str(" |-\n");
+            for line in s.split('\n') {
+                out.push_str(&" ".repeat(indent + 2));
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        other => {
+            out.push(' ');
+            out.push_str(&scalar(other));
+            out.push('\n');
+        }
+    }
+}
+
+/// A JSON value as YAML text in the style of the `yaml` package (block collections, sequences indented under their key, plain
+/// scalars where they read back as the same string, one trailing newline), never folded.
+pub fn dump_yaml(v: &Value) -> String {
+    let mut out = String::new();
+    match v {
+        Value::String(s) if !is_scalar_text(s) => {
+            out.push_str("|-\n");
+            for line in s.split('\n') {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        _ => dump_into(v, 0, &mut out),
+    }
+    out
+}

@@ -25,7 +25,7 @@ One process, started by `mise run app` from the distro, the one task that starts
 
 Closing the window quits the app: the server stops with it. While at least one page is connected through the LAN listener (an open `/ws` or `/avatar/ws` socket, as an OBS Browser Source on another PC holds), closing first asks, in a native dialog, whether to stop the server and cut those pages; declining leaves the window open. Stopping the app never stops the stack, as stopping the dashboard never did; the next start picks the stack's state up again from Compose and the bus.
 
-A second launch finds the first through the server's port. It does not start another server; it asks the running app to raise its window and exits zero. When the port is held by anything that does not answer as this app, the second launch exits non-zero with an error that names the port.
+A second launch finds the first through the server's port. It does not start another server; it asks the running app to raise its window and exits zero. When the port is held by anything that does not answer as this app, the second launch exits non-zero with an error that names the port. The probe comes before any bind, so a bind failure is reported only when the port did not answer as this app.
 
 ## Unlocking the window
 

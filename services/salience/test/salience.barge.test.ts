@@ -318,3 +318,20 @@ test("barge-in: with yield off the final of an interjected utterance is checked 
   await flush();
   assert.deepEqual(stops(bus), [{ reason: "barge-in" }]);
 });
+
+// @spec SAL-BUSY-009
+test("a preview brain.say is ignored: no speaking state, so speech while it plays is no barge-in, and a reflex exemption stands", async () => {
+  const preview = event("brain.say", { id: "p", text: "a preview", emotion: "happy", reason: "operator", route: ["dashboard"], preview: true });
+  const alone = setup();
+  await alone.s.onEvent(preview);
+  await alone.s.onEvent(speech("wait stop"));
+  await flush();
+  assert.equal(stops(alone.bus).length, 0, "a preview is never the line a barge-in interrupts");
+
+  const reflex = setup();
+  await reflex.s.onEvent(say("reflex: died"));
+  await reflex.s.onEvent(preview);
+  await reflex.s.onEvent(speech("wait stop"));
+  await flush();
+  assert.equal(stops(reflex.bus).length, 0, "the reflex line's exemption is not ended by a preview");
+});

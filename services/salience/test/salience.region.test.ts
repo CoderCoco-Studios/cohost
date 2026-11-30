@@ -101,6 +101,14 @@ test("brain.say from anyone starts the cooldown", async () => { // @spec SAL-BUS
   assert.equal(bus.of("attention.focus").length, 0);
 });
 
+test("a preview brain.say starts no cooldown and leaves the cortex state as it was", async () => { // @spec SAL-BUSY-009
+  const { s, bus } = setup({ cooldown_ms: 60_000 });
+  await s.onEvent(event("brain.say", { id: "p", text: "a preview", emotion: "happy", route: ["dashboard"], preview: true }));
+  await s.onEvent(chat("hey Coco?", { mentionsCohost: true }));
+  await s.tick();
+  assert.equal(bus.of("attention.focus").length, 1, "not busy and no cooldown");
+});
+
 test("mute / unmute / forget_context", async () => { // @spec SAL-CTRL-004, SAL-CTRL-005
   const { s, bus } = setup();
   await s.onEvent(event("control", { cmd: "mute" }));

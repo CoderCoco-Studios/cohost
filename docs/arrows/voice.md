@@ -17,7 +17,7 @@ Design: LLD § Sink Arbitration Protocol rule 8 and § Fallback Clips. voice rea
 - `VOICE-SINK-010` to `013`: voice reads `voice.failed` and releases cortex early when nothing plays, per clause (`VOICE-SINK-011` to `012` with the line's virtual player).
 - `VOICE-CLIP-001` to `016`: `services/voice/src/clips.ts` (`ClipService`: fingerprint, startup check, background regeneration, atomic set swap, retry, cleanup) and the `/fallback/*` routes in `Voice.handle`. The stub engine builds no clip service, so it never touches the store and answers 404.
 - Kokoro tuning knobs: `VOICE-SYN-009` and `CFG-SCH-029`, verified against Kokoro-FastAPI `v0.10.0`.
-- A line's own voice and speed: `VOICE-SYN-010` synthesizes every clause of a `brain.say` that carries `voice` or `speed` (event-bus BUS-EVT-063, set by an operator say through cortex CTX-THINK-CTRL-009) with them in place of the settings, in each engine request (`engines.ts`), the health-tracked synth (`health.ts`) and the line record (`voice.ts`); `VOICE-HLTH-011` keeps a failure of such a line from moving `deps.tts`.
+- A line's own voice and speed: `VOICE-SYN-010` synthesizes every clause of a `brain.say` that carries `voice` or `speed` (event-bus BUS-EVT-063, set by an operator say through cortex CTX-THINK-CTRL-009) with them in place of the settings, in each engine request (`engines.ts`), the health-tracked synth (`health.ts`) and the line record (`voice.ts`); `VOICE-HLTH-011` keeps the server's error answer to a line whose own voice is not the saved one from moving `deps.tts`; connection errors and timeouts stay outages.
 
 ## Barge-in and echo gate
 

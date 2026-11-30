@@ -113,3 +113,11 @@ test("an unrelated event does not push back a line's 300 s end", () => {
   act(() => { app.clock.tick(1_000); });
   assert.equal(model.state.get().speaking, false, "ended 300 s after the line's own last activity");
 });
+
+// @spec DASH-BODY-FLOW-022
+test("a preview's voice.playing never makes Mouth speak", () => {
+  const { model, send } = setup();
+  send("brain.say", { id: "p", text: "x", emotion: "happy", reason: "operator", route: ["dashboard"], preview: true });
+  send("voice.playing", { id: "p", seq: 0, sink: "dashboard", preview: true });
+  assert.equal(model.state.get().speaking, false);
+});

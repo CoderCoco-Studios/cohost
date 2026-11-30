@@ -279,6 +279,30 @@ test("Preview in this tab sends the line as a preview, with no route and the pic
   assert.deepEqual(FakeAudio.instances.map((a) => a.src), [`/audio/${id}-0.wav`], "played in this tab with audio off");
 });
 
+// @spec DASH-SAY-025
+test("Preview in this tab unlocks audio within the press, and a preview the browser refuses says so on its timeline and leaves audio alone", async () => {
+  const user = userEvent.setup();
+  FakeAudio.reset();
+  const { app } = boot("#body/mouth", voiceRoutes({}), { createAudio: (src) => new FakeAudio(src) as unknown as HTMLAudioElement });
+  app.fetch.on("POST /control", { status: 202, json: {} });
+  inLab("Mouth");
+  await settle();
+  let unlocks = 0;
+  app.rt.audio.unlock = () => { unlocks++; };
+  await user.type(within(section("Give it a line")).getByRole("textbox", { name: /line/i }), "test");
+  await user.click(within(section("Give it a line")).getByRole("button", { name: "Preview in this tab" }));
+  await settle();
+  assert.equal(unlocks, 1, "the press started the silent clip");
+  const id = String(bodyOf(app.fetch.callsTo("POST /control").at(-1)).id);
+  FakeAudio.refuse = true;
+  frame(app, "voice.utterance", { id, seq: 0, text: "test", emotion: "neutral", route: ["dashboard"], preview: true, durationMs: 10, envelopeHz: 30, envelope: [0], audioUrl: "x", sampleRate: 24000 });
+  await settle();
+  FakeAudio.refuse = false;
+  assert.match(section("What happened").textContent!, /Not spoken: the browser refused to play the preview in this tab\./);
+  assert.equal(app.rt.audio.state.get().blocked, false);
+  assert.equal(app.rt.audio.state.get().enabled, false);
+});
+
 // @spec DASH-BODY-UI-023, DASH-BODY-LAB-017
 test("the Send to specific outputs disclosure narrows the say to the checked outputs", async () => {
   const user = userEvent.setup();

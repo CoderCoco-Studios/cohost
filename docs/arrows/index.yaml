@@ -503,7 +503,7 @@ arrows:
     blocks: []
     blockedBy: [event-bus]
     detail: dashboard/body.md
-    next: "117 specs: 112 [x], 2 [ ], 3 [D]. The Mouth lab's What happened shows the say timeline, Pick a voice sends a line's own voice and speed, and Preview in this tab plays a line here only (#396). Open: the figure's Holo Classic look and parallax (DASH-BODY-011, -044, checked by eye); deferred lab capabilities that wait on other segments (per-line pitch), the Attention lab's focus match and the Services test sheet's Spine link."
+    next: "119 specs: 114 [x], 2 [ ], 3 [D]. A preview is badged in the feed and left out of Mouth's count and speaking state (DASH-BODY-047, DASH-BODY-FLOW-022). The Mouth lab's What happened shows the say timeline, Pick a voice sends a line's own voice and speed, and Preview in this tab plays a line here only (#396). Open: the figure's Holo Classic look and parallax (DASH-BODY-011, -044, checked by eye); deferred lab capabilities that wait on other segments (per-line pitch), the Attention lab's focus match and the Services test sheet's Spine link."
     drift: null
 
   dashboard/say:
@@ -515,7 +515,7 @@ arrows:
     blocks: []
     blockedBy: [event-bus, cortex/think, cortex/line, cortex/early-reply, voice, mouth, salience, avatar, affect, working-memory, memory/episodes, ears]
     detail: dashboard/say.md
-    next: "51 specs: 51 [x], 0 [ ], 0 [D]. #396 built the line id, the correlated say timeline, a line's own voice and speed, and Preview, played only in the tab that minted it (DASH-SAY-001, -002, -007, -008, -010 to -019, -021, -022, -024, DASH-SAY-SINK-008); DASH-SAY-023 is retired. Open: none."
+    next: "52 specs: 52 [x], 0 [ ], 0 [D]. #396 built the line id, the correlated say timeline, a line's own voice and speed, and Preview, played only in the tab that minted it (DASH-SAY-001, -002, -007, -008, -010 to -019, -021, -022, -024, -025, DASH-SAY-SINK-008); DASH-SAY-023 is retired. Open: none."
     drift: null
 
   dashboard/avatar:

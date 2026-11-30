@@ -246,6 +246,11 @@ test("POST /sink forwards a preview's playing and done with preview: true", asyn
     { type: "voice.playing", data: { id: "p1", seq: 0, sink: "dashboard", preview: true } },
     { type: "voice.done", data: { id: "p1", seq: 0, sink: "dashboard", preview: true } },
   ]);
+  for (const event of ["playing", "done"]) {
+    bus.clear();
+    assert.equal((await post("/sink", { event, id: "p1", seq: 0, preview: false })).status, 500, `${event}: a preview that is not true is a schema failure`);
+    assert.equal(bus.published.length, 0);
+  }
 });
 
 // @spec DASH-SRV-SINK-003

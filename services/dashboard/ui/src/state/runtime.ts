@@ -64,7 +64,7 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
   const say = createSayTimeline({ feed, now, setTimeout: setT, clearTimeout: clearT });
   // The say timeline learns which lines this tab played from the reports the tab posts (DASH-SAY-013).
   // Only a page that mints lines plays a preview, and only its own; the sink view mints none (DASH-SAY-021).
-  const audio = createAudio({ feed, sink: (report, opts) => { if (report.event === "playing") say.playedHere(report.id); return api.sink(report, opts); }, createAudio: deps.createAudio, enabled: deps.sink, ...(deps.sink ? {} : { minted: (id: string) => say.has(id) }), setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout });
+  const audio = createAudio({ feed, sink: (report, opts) => { if (report.event === "playing") say.playedHere(report.id); return api.sink(report, opts); }, createAudio: deps.createAudio, enabled: deps.sink, ...(deps.sink ? {} : { minted: (id: string) => say.has(id), onRefused: (id: string) => say.refusedHere(id) }), setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout });
   let buildLog: BuildLog | undefined;
   if (deps.createTerminal && !deps.sink) {
     const log = createBuildLog({ createTerminal: deps.createTerminal, root: deps.themeRoot ?? document.documentElement, matchMedia: deps.matchMedia });

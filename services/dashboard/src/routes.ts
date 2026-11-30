@@ -1,6 +1,6 @@
 import type http from "node:http";
 import { handleUnlock, hasSession, pass, pathOf, UnlockLinks, type Gate } from "./access.js";
-import { LineId, type Bus, type BusEvent, type Publisher } from "@cohost/bus";
+import { EventPayloads, LineId, type Bus, type BusEvent, type Publisher } from "@cohost/bus";
 import { ConfigSchema, findWorkspaceRoot, urls, type Logger } from "@cohost/config";
 import { personalityUnits, writeProjections, type Store } from "@cohost/store";
 import { SERVICE_MANIFEST, unitDescriptors, type ServiceController, type ServiceHealth, type StackActionKind, type StartMode } from "@cohost/control";
@@ -295,19 +295,22 @@ export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
         // @spec DASH-SAY-SINK-005
         const seq = body.seq;
         if (typeof seq !== "number" || !Number.isInteger(seq) || seq < 0) { res.writeHead(400); res.end("seq must be a non-negative integer"); return; }
-        // A preview's reports carry its flag onto the events (DASH-SAY-SINK-008).
-        const flag = body.preview !== undefined ? { preview: body.preview } : {}; // @spec DASH-SAY-SINK-008
-        if (event === "playing") await d.bus.publish("voice.playing", { id, seq, sink: "dashboard", ...flag } as never); // @spec DASH-SRV-SINK-002
+        // A report is checked against the event's schema here, so a value it refuses (a `preview` other than the literal true,
+        // a malformed flag) is a failure as in DASH-SRV-HTTP-004 and nothing is published. A preview's reports carry its flag
+        // onto the events (DASH-SAY-SINK-008).
+        const flags = {
+          ...(body.preview !== undefined ? { preview: body.preview } : {}), // @spec DASH-SAY-SINK-008
+        };
+        if (event === "playing") await d.bus.publish("voice.playing", EventPayloads["voice.playing"].parse({ id, seq, sink: "dashboard", ...flags })); // @spec DASH-SRV-SINK-002
         else {
           // @spec DASH-SRV-SINK-002, DASH-SAY-SINK-006, DASH-SAY-SINK-007, DASH-SAY-SINK-008
-          const extra = {
-            ...flag,
+          await d.bus.publish("voice.done", EventPayloads["voice.done"].parse({
+            id, seq, sink: "dashboard", ...flags,
             ...(body.interrupted !== undefined ? { interrupted: body.interrupted } : {}),
             ...(body.spokenText !== undefined ? { spokenText: body.spokenText } : {}),
             ...(body.unsaidText !== undefined ? { unsaidText: body.unsaidText } : {}),
             ...(body.final !== undefined ? { final: body.final } : {}),
-          };
-          await d.bus.publish("voice.done", { id, seq, sink: "dashboard", ...extra } as never);
+          }));
         }
         res.writeHead(204); res.end();
         return;

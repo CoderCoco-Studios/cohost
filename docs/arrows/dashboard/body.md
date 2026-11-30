@@ -4,7 +4,7 @@ The Body page: the dashboard's home, the figure, the event flow, the feed scopin
 
 ## Status
 
-**MAPPED.** 117 specs: 112 implemented, 2 gaps, 3 deferred. The Body page (`services/dashboard/ui/src/screens/body/`) is built: the part map `parts.ts`, the event flow `flow.ts` and `packets.ts`, the feed's scoping `feedScope.ts`, the status strip's `tiles.ts`, the Wiring lists `wiring.ts`, the figure `Figure.tsx` and one module per lab under `labs/`. The Mouth lab's Pick a voice sends a line's own voice and speed (DASH-BODY-LAB-011 to -014), and its Preview in this tab plays a line in this tab only (DASH-BODY-LAB-018). Deferred: the lab capabilities that wait on other segments (the per-line pitch, the Attention lab's focus match, the Services test sheet's Spine link). Gaps: the figure's Holo Classic look (DASH-BODY-011) and its parallax (DASH-BODY-044), checked by eye.
+**MAPPED.** 119 specs: 114 implemented, 2 gaps, 3 deferred. The Body page (`services/dashboard/ui/src/screens/body/`) is built: the part map `parts.ts`, the event flow `flow.ts` and `packets.ts`, the feed's scoping `feedScope.ts`, the status strip's `tiles.ts`, the Wiring lists `wiring.ts`, the figure `Figure.tsx` and one module per lab under `labs/`. The Mouth lab's Pick a voice sends a line's own voice and speed (DASH-BODY-LAB-011 to -014), and its Preview in this tab plays a line in this tab only (DASH-BODY-LAB-018). Deferred: the lab capabilities that wait on other segments (the per-line pitch, the Attention lab's focus match, the Services test sheet's Spine link). Gaps: the figure's Holo Classic look (DASH-BODY-011) and its parallax (DASH-BODY-044), checked by eye.
 
 Orientation:
 
@@ -21,7 +21,7 @@ Orientation:
 - docs/intent/dashboard/body/body-design.md
 
 ### EARS
-- docs/intent/dashboard/body/body-specs.md (117 specs, prefix `DASH-BODY`: 112 `[x]`, 2 `[ ]`, 3 `[D]`)
+- docs/intent/dashboard/body/body-specs.md (119 specs, prefix `DASH-BODY`: 114 `[x]`, 2 `[ ]`, 3 `[D]`)
 
 ### Tests
 `@spec DASH-BODY-` annotations are in:
@@ -84,9 +84,9 @@ Orientation:
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Body page (BODY) | DASH-BODY-001 to DASH-BODY-046 | 44 | 0 | 2 |
-| Event flow (FLOW) | DASH-BODY-FLOW-001 to DASH-BODY-FLOW-021 | 21 | 0 | 0 |
+| Body page (BODY) | DASH-BODY-001 to DASH-BODY-047 | 45 | 0 | 2 |
+| Event flow (FLOW) | DASH-BODY-FLOW-001 to DASH-BODY-FLOW-022 | 22 | 0 | 0 |
 | Labs (LAB) | DASH-BODY-LAB-001 to DASH-BODY-LAB-132 (42 IDs) | 40 | 2 | 0 |
 | Lab controls | DASH-BODY-UI-009 to DASH-BODY-UI-080 (8 IDs) | 7 | 1 | 0 |
 
-**Summary:** 117 specs: 112 implemented, 3 deferred, 2 gaps.
+**Summary:** 119 specs: 114 implemented, 3 deferred, 2 gaps.

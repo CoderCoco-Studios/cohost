@@ -5,6 +5,8 @@ import { Module } from "@cohost/modules";
 import { FakeBus, event, recordingLog, silentLog, testConfig } from "@cohost/testing";
 import { Salience } from "../src/salience.js";
 import { scoreRules, type ScoreInput, type ScoreOutput } from "../src/scoring.js";
+/** A focus without its `eventId`, the bus id SAL-FOCUS-009 checks on its own. */
+const bare = (f: object | undefined) => Object.fromEntries(Object.entries(f ?? {}).filter(([k]) => k !== "eventId"));
 
 // Barge-in (SAL-BARGE-*): a final speech.heard while the co-host is speaking publishes voice.stop. The clock is a hand-advanced fake.
 
@@ -55,7 +57,7 @@ test("barge-in: the cortex state goes idle and the cooldown clears, so the inter
   await flush();
   assert.equal(stops(bus).length, 1);
   assert.equal(bus.of("attention.focus").length, 1, "not held back by the busy or cooldown gate");
-  assert.deepEqual(bus.of("attention.focus")[0]!.focus, { kind: "speech", who: "Chris", text: "wait stop", source: "discord", mention: false });
+  assert.deepEqual(bare(bus.of("attention.focus")[0]!.focus), { kind: "speech", who: "Chris", text: "wait stop", source: "discord", mention: false });
 });
 
 // @spec SAL-BARGE-002, SAL-BARGE-003

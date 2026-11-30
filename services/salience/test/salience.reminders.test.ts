@@ -5,6 +5,8 @@ import { Module } from "@cohost/modules";
 import { FakeBus, event, recordingLog, silentLog, testConfig } from "@cohost/testing";
 import { Salience } from "../src/salience.js";
 import { scoreRules, type ScoreInput, type ScoreOutput } from "../src/scoring.js";
+/** A focus without its `eventId`, the bus id SAL-FOCUS-009 checks on its own. */
+const bare = (f: object | undefined) => Object.fromEntries(Object.entries(f ?? {}).filter(([k]) => k !== "eventId"));
 
 /**
  * Due timer reminders (SAL-REM-001..008). Two clocks: the host wall clock that `dueAt` is measured against (`Date.now`,
@@ -281,7 +283,7 @@ test("a speech focus passes on the source of the speech.heard", async () => {
   const h = setup({ salience: { trigger_on_speech: false } });
   await h.s.onEvent(event("speech.heard", { speaker: "Chris", text: "look at this", durationMs: 900, source: "discord" }));
   await h.s.tick();
-  assert.deepEqual(focuses(h)[0]!.focus, { kind: "speech", who: "Chris", text: "look at this", source: "discord", mention: false });
+  assert.deepEqual(bare(focuses(h)[0]!.focus), { kind: "speech", who: "Chris", text: "look at this", source: "discord", mention: false });
 });
 
 // @spec SAL-REM-001, SAL-REM-003

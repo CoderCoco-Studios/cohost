@@ -77,6 +77,14 @@ export interface SalienceDeps {
 }
 
 /** The words of a transcript as SAL-BARGE-005 counts them: whitespace-separated tokens holding a letter or a number. */
+/**
+ * `{ eventId }` with the bus id of the event a window entry was built from, or nothing for an entry built from no single bus
+ * event: an unfinished utterance's entry (`unfinished:<utteranceId>`) or an early pass's transient (`early:…`) (SAL-FOCUS-009).
+ */
+function busIdOf(e: Exclude<ContextEvent, { kind: "self" }>): { eventId?: string } {
+  return e.eventId.startsWith("unfinished:") || e.eventId.startsWith("early:") ? {} : { eventId: e.eventId };
+}
+
 function wordsOf(text: string): string[] {
   return text.split(/\s+/).filter((t) => /[\p{L}\p{N}]/u.test(t));
 }
@@ -780,14 +788,15 @@ export class Salience {
     const r = decision.reminder;
     const info = f?.kind === "speech" ? this.speechInfo.get(f) : undefined;
     try {
+    const named = !r && f && f.kind !== "self" ? busIdOf(f) : undefined; // @spec SAL-FOCUS-009
     await this.d.bus.publish("attention.focus", { // @spec SAL-FOCUS-003
       reason: decision.reason,
       score: decision.score,
       focus:
         r ? { kind: "reminder", text: r.note } // @spec SAL-REM-005
-        : f?.kind === "chat" ? { kind: "chat", who: f.user, text: f.text, mention: f.mention }
-        : f?.kind === "speech" ? { kind: "speech", who: f.speaker, ...(info?.speakerId !== undefined ? { speakerId: info.speakerId } : {}), text: f.text, ...(info?.source !== undefined ? { source: info.source } : {}) }
-        : f?.kind === "vision" ? { kind: "vision", text: f.text }
+        : f?.kind === "chat" ? { kind: "chat", who: f.user, text: f.text, mention: f.mention, ...named }
+        : f?.kind === "speech" ? { kind: "speech", who: f.speaker, ...(info?.speakerId !== undefined ? { speakerId: info.speakerId } : {}), text: f.text, ...(info?.source !== undefined ? { source: info.source } : {}), ...named }
+        : f?.kind === "vision" ? { kind: "vision", text: f.text, ...named }
         : undefined,
       ...(info?.utteranceId !== undefined ? { utteranceId: info.utteranceId } : {}), // @spec SAL-PROV-028
       ...(f?.kind === "speech" && f.timing?.audioEndedAt !== undefined

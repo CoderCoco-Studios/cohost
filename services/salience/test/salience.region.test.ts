@@ -5,6 +5,8 @@ import { Module } from "@cohost/modules";
 import { FakeBus, event, recordingLog, silentLog, testConfig } from "@cohost/testing";
 import { Salience } from "../src/salience.js";
 import { scoreRules, type ScoreInput, type ScoreOutput } from "../src/scoring.js";
+/** A focus without its `eventId`, the bus id SAL-FOCUS-009 checks on its own. */
+const bare = (f: object | undefined) => Object.fromEntries(Object.entries(f ?? {}).filter(([k]) => k !== "eventId"));
 
 const DIED = { match: "you died", say: ["Oof."], emotion: "surprised", gesture: "facepalm", cooldown_ms: 0 };
 
@@ -33,7 +35,7 @@ test("tick: a mention publishes attention.focus naming who and what", async () =
   const [focus] = bus.of("attention.focus");
   assert.equal(focus!.reason, "mentioned");
   assert.ok(Math.abs(focus!.score - 1.0) < 1e-9); // "plain" is the same viewer: discounted
-  assert.deepEqual(focus!.focus, { kind: "chat", who: "bob", text: "hey Coco?", mention: true });
+  assert.deepEqual(bare(focus!.focus), { kind: "chat", who: "bob", text: "hey Coco?", mention: true });
   assert.equal(s.ctx.unseen().length, 0, "what was scored is now seen");
 });
 
@@ -41,19 +43,46 @@ test("tick: a speech focus carries the speakerId of its speech.heard", async () 
   const sp = setup({ trigger_on_speech: false });
   await sp.s.onEvent(event("speech.heard", { speaker: "Chris", speakerId: "D1", text: "look at this", durationMs: 900 }));
   await sp.s.tick();
-  assert.deepEqual(sp.bus.of("attention.focus")[0]!.focus, { kind: "speech", who: "Chris", speakerId: "D1", text: "look at this", mention: false });
+  assert.deepEqual(bare(sp.bus.of("attention.focus")[0]!.focus), { kind: "speech", who: "Chris", speakerId: "D1", text: "look at this", mention: false });
 });
 
 test("tick: speech and vision focus are mapped for the cortex", async () => { // @spec SAL-FOCUS-003
   const sp = setup({ trigger_on_speech: false }); // this test exercises the poll's mapping; the trigger is covered in salience.trigger.test.ts
   await sp.s.onEvent(event("speech.heard", { speaker: "Chris", text: "look at this", durationMs: 900 }));
   await sp.s.tick();
-  assert.deepEqual(sp.bus.of("attention.focus")[0]!.focus, { kind: "speech", who: "Chris", text: "look at this", mention: false });
+  assert.deepEqual(bare(sp.bus.of("attention.focus")[0]!.focus), { kind: "speech", who: "Chris", text: "look at this", mention: false });
 
   const vi = setup({ speak_threshold: 0.3 });
   await vi.s.onEvent(event("vision.summary", { text: "a dragon appears", changed: true }));
   await vi.s.tick();
-  assert.deepEqual(vi.bus.of("attention.focus")[0]!.focus, { kind: "vision", text: "a dragon appears", mention: false });
+  assert.deepEqual(bare(vi.bus.of("attention.focus")[0]!.focus), { kind: "vision", text: "a dragon appears", mention: false });
+});
+
+test("tick: a chat, speech or vision focus names the bus id of its event; a reminder focus names none", async () => { // @spec SAL-FOCUS-009
+  const c = setup();
+  const line = chat("hey Coco?", { mentionsCohost: true });
+  await c.s.onEvent(line);
+  await c.s.tick();
+  assert.equal(c.bus.of("attention.focus")[0]!.focus?.eventId, line.id);
+
+  const sp = setup({ trigger_on_speech: false });
+  const heard = event("speech.heard", { speaker: "Chris", text: "look at this", durationMs: 900 });
+  await sp.s.onEvent(heard);
+  await sp.s.tick();
+  assert.equal(sp.bus.of("attention.focus")[0]!.focus?.eventId, heard.id);
+
+  const vi = setup({ speak_threshold: 0.3 });
+  const seen = event("vision.summary", { text: "a dragon appears", changed: true });
+  await vi.s.onEvent(seen);
+  await vi.s.tick();
+  assert.equal(vi.bus.of("attention.focus")[0]!.focus?.eventId, seen.id);
+
+  const re = setup();
+  await re.s.onEvent(event("tool.timer", { id: "t1", note: "stretch", setAt: Date.now() - 1000, dueAt: Date.now() }));
+  await re.s.tick();
+  const reminder = re.bus.of("attention.focus")[0]!.focus;
+  assert.equal(reminder?.kind, "reminder");
+  assert.ok(!("eventId" in reminder!), "a reminder names no event");
 });
 
 test("tick: after firing, it treats the cortex as busy until the cortex reports back", async () => { // @spec SAL-FOCUS-004, SAL-IN-005, SAL-BUSY-004

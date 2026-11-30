@@ -86,14 +86,14 @@ const COUNTED: Partial<Record<PartId, string>> = {
 };
 
 /** A part's key number as the tile shows it (DASH-BODY-007, DASH-BODY-041, DASH-BODY-042). */
-// @spec DASH-BODY-007, DASH-BODY-041, DASH-BODY-042
+// @spec DASH-BODY-007, DASH-BODY-041, DASH-BODY-042, DASH-BODY-047
 export function keyNumber(id: PartId, inputs: TileInputs): string {
   const { now, log } = inputs;
   const counted = COUNTED[id];
   if (counted) return `${log.within(now, COUNT_WINDOW_MS).filter((e) => e.ev.type === counted).length} in 5 min`;
   switch (id) {
     case "mouth": {
-      const lines = new Set(log.within(now, COUNT_WINDOW_MS).filter((e) => e.ev.type === "voice.playing").map((e) => String((e.ev.data as { id?: unknown }).id)));
+      const lines = new Set(log.within(now, COUNT_WINDOW_MS).filter((e) => e.ev.type === "voice.playing" && (e.ev.data as { preview?: unknown }).preview !== true).map((e) => String((e.ev.data as { id?: unknown }).id)));
       return `${lines.size} ${lines.size === 1 ? "line" : "lines"} in 5 min`;
     }
     case "spine": return `${(log.within(now, RATE_WINDOW_MS).length / 10).toFixed(1)} events/s`;

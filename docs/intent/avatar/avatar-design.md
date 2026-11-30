@@ -34,10 +34,10 @@ A subscription rejection (AVATAR-BUS-008) is the last way the awaited loop can e
 
 | Direction | Event | Handling | Evidence |
 |---|---|---|---|
-| in | `brain.say` | `engine.setEmotion(emotion, 6000)`: show the emotion as soon as the brain decides, before any audio exists. A streamed reply has one `brain.say`, so this happens once per line; avatar does not subscribe to `brain.clause` | `boot.ts` (`brain.say` case) |
-| in | `voice.utterance` | `engine.prepare({id, seq, emotion, gesture, envelope, envelopeHz, durationMs})`: remember the clause's mouth envelope | `boot.ts` (`voice.utterance` case) |
-| in | `voice.playing` | `engine.play(id, seq)`: any sink may claim it; the `sink` field is ignored | `boot.ts` (`voice.playing` case) |
-| in | `voice.done` | `engine.done(id, seq)` | `boot.ts` (`voice.done` case) |
+| in | `brain.say` | `engine.setEmotion(emotion, 6000)`: show the emotion as soon as the brain decides, before any audio exists. A streamed reply has one `brain.say`, so this happens once per line; avatar does not subscribe to `brain.clause`. A `brain.say` marked `preview` (an operator preview, event-bus BUS-EVT-064) sets no emotion: a preview plays only in the operator's dashboard tab, so the face on stream neither changes expression nor moves its mouth for it (AVATAR-BUS-010) | `boot.ts` (`brain.say` case) |
+| in | `voice.utterance` | `engine.prepare({id, seq, emotion, gesture, envelope, envelopeHz, durationMs})`: remember the clause's mouth envelope; a clause marked `preview` is not prepared (AVATAR-BUS-010) | `boot.ts` (`voice.utterance` case) |
+| in | `voice.playing` | `engine.play(id, seq)`: any sink may claim it; the `sink` field is ignored; a `voice.playing` marked `preview` starts no lip-sync (AVATAR-BUS-010) | `boot.ts` (`voice.playing` case) |
+| in | `voice.done` | `engine.done(id, seq)`; one marked `preview` is ignored (AVATAR-BUS-010) | `boot.ts` (`voice.done` case) |
 | in | `affect.state` | `engine.setMood(mood)`: the resting face | `boot.ts` (`affect.state` case) |
 | out | `avatar.state` | Every canonical `AvatarParams` value (including `mouthSmile`) plus `emotion`, `intensity`, `driver`, `connected`, at most once per 200 ms (AVATAR-STATE-001). The schema carries `mouthSmile` (`packages/bus/src/events.ts`; BUS-EVT-018), so the dashboard's Live-screen Avatar card, which draws the stand-in face from it (`services/dashboard/ui/src/screens/live/AvatarCard.tsx`, `avatar.ts`), gets a number. The dashboard's renderer relay also reads the driver name from it ([dashboard avatar](../dashboard/avatar/avatar-design.md#the-relay) The relay) | `state.ts` |
 

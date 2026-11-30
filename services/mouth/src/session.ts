@@ -44,7 +44,7 @@ export interface MouthHandlerDeps {
  * `voice.failed` or a fallback, on an output that is not ready, so voice's virtual sink covers it when nothing else does.
  * A `voice.playing` only feeds the fallback line's claim memory; a `control` goes to the shared reader (`set_routing`).
  */
-// @spec MOUTH-ROUTE-003, MOUTH-ROUTE-006, MOUTH-ROUTE-007, MOUTH-ROUTE-008, MOUTH-FALL-010, MOUTH-FALL-013, MOUTH-LIVE-001, MOUTH-LIVE-002
+// @spec MOUTH-ROUTE-003, MOUTH-ROUTE-006, MOUTH-ROUTE-007, MOUTH-ROUTE-008, MOUTH-ROUTE-009, MOUTH-FALL-010, MOUTH-FALL-013, MOUTH-LIVE-001, MOUTH-LIVE-002
 export function createMouthHandler({ outputs, log, bus, onUnknownRoute, claims, enabled, control }: MouthHandlerDeps) {
   return async (ev: BusEvent): Promise<void> => {
     if (ev.type === "control") {
@@ -69,11 +69,13 @@ export function createMouthHandler({ outputs, log, bus, onUnknownRoute, claims, 
     }
     if (ev.type === "voice.playing") {
       const d = ev.data as BusEvent<"voice.playing">["data"];
+      if (d.preview === true) return; // a preview claims nothing an on-stream line could lose (MOUTH-ROUTE-009)
       claims?.claim(d.id, d.sink, d.seq);
       return;
     }
     if (ev.type !== "voice.utterance") return;
     const d = ev.data as BusEvent<"voice.utterance">["data"];
+    if (d.preview === true) return; // a preview is for the dashboard tab that sent it (MOUTH-ROUTE-009)
     claims?.seen(d.id, d.seq);
     const utt = { text: d.text, durationMs: d.durationMs, seq: d.seq, ...(d.more ? { more: true as const } : {}) };
     const route = d.route;

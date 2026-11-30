@@ -7,9 +7,9 @@ import type { FeedEvent } from "../../ui/src/state/types";
 import { FakeAudio, FakeClock, FakeSocket } from "./helpers/fakes";
 
 /** What the page posts to `/sink` for one report: the `sink` dependency receives this object (the body of `POST /sink`). */
-type Report = { event: string; id: string; seq: number; interrupted?: true; final?: true; spokenText?: string; unsaidText?: string };
+type Report = { event: string; id: string; seq: number; interrupted?: true; final?: true; spokenText?: string; unsaidText?: string; preview?: true };
 
-function setup(opts: { enabled?: boolean } = {}) {
+function setup(opts: { enabled?: boolean; minted?: string[] } = {}) {
   FakeSocket.reset(); FakeAudio.reset();
   const clock = new FakeClock();
   const feed = createFeed({ url: "ws://x/ws", createSocket: (u) => new FakeSocket(u) as unknown as WebSocket, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, now: () => clock.now });
@@ -21,12 +21,13 @@ function setup(opts: { enabled?: boolean } = {}) {
   const audio = createAudio({
     feed, sink: async (r: Report, o?: { keepalive?: boolean }) => { if (o?.keepalive) keep.add(posts.length); posts.push(r); }, createAudio: (src: string) => new FakeAudio(src) as unknown as HTMLAudioElement, enabled: opts.enabled,
     setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, target: unload,
+    ...(opts.minted ? { minted: (id: string) => opts.minted!.includes(id) } : {}),
   } as unknown as Parameters<typeof createAudio>[0]);
   let n = 0;
   const frame = (type: string, data: Record<string, unknown>, replay = false) =>
     FakeSocket.last().message({ id: `e${++n}-0`, type, ts: 1, source: "t", data, ...(replay ? { replay: true } : {}) } satisfies FeedEvent);
-  const utt = (id: string, seq: number, text = `t${seq}`, o: { more?: boolean; replay?: boolean } = {}) =>
-    frame("voice.utterance", { id, seq, text, durationMs: 10, ...(o.more ? { more: true } : {}) }, o.replay);
+  const utt = (id: string, seq: number, text = `t${seq}`, o: { more?: boolean; replay?: boolean; preview?: boolean } = {}) =>
+    frame("voice.utterance", { id, seq, text, durationMs: 10, ...(o.more ? { more: true } : {}), ...(o.preview ? { preview: true, route: ["dashboard"] } : {}) }, o.replay);
   const clause = (id: string, seq: number, text: string, o: { last?: boolean; through?: number } = {}) =>
     frame("brain.clause", { id, seq, text, ...(o.last ? { last: true, through: o.through ?? seq } : {}) });
   const stop = (ids?: string[], replay = false) => frame("voice.stop", { reason: "barge-in", ...(ids ? { ids } : {}) }, replay);
@@ -434,4 +435,81 @@ test("a refused clip marks audio as blocked until audio is turned on again", asy
   FakeAudio.refuse = false;
   audio.enable();
   assert.equal(audio.state.get().blocked, false);
+});
+
+// @spec DASH-SAY-021
+test("a live preview plays only in the page that minted its id, whatever the Audio switch says; a replayed or foreign preview never plays", async () => {
+  const off = setup({ enabled: false, minted: ["mine"] });
+  off.utt("mine", 0, "hello", { preview: true });
+  await off.flush();
+  assert.deepEqual(srcs(), ["/audio/mine-0.wav"], "played with audio off: pressing Preview asks to hear it here");
+  assert.equal(off.audio.state.get().enabled, false, "the Audio switch is left as it was");
+  off.utt("plain", 0);
+  await off.flush();
+  assert.equal(FakeAudio.instances.length, 1, "a line that is not a preview still waits for audio");
+
+  const on = setup({ enabled: true, minted: ["mine"] });
+  on.utt("theirs", 0, "x", { preview: true });
+  on.utt("mine", 0, "x", { preview: true, replay: true });
+  await on.flush();
+  assert.equal(FakeAudio.instances.length, 0, "another page's preview, and one in the connect replay, are not played");
+  assert.deepEqual(on.posts, []);
+
+  const sink = setup({ enabled: true });
+  sink.utt("mine", 0, "x", { preview: true });
+  await sink.flush();
+  assert.equal(FakeAudio.instances.length, 0, "a page that mints nothing (the sink view) never plays a preview");
+});
+
+// @spec DASH-SAY-022
+test("the page posts a preview's playing and done with preview: true, and an ordinary line's without it", async () => {
+  const { posts, utt, flush, clip } = setup({ enabled: true, minted: ["p1"] });
+  utt("p1", 0, "hi", { preview: true });
+  await flush();
+  clip(0).end();
+  await flush();
+  utt("s1", 0);
+  await flush();
+  assert.deepEqual(posts, [
+    { event: "playing", id: "p1", seq: 0, preview: true },
+    { event: "done", id: "p1", seq: 0, preview: true },
+    { event: "playing", id: "s1", seq: 0 },
+  ]);
+});
+
+// @spec DASH-SAY-UI-048, DASH-SAY-022
+test("a voice.stop that names no lines ends a preview playing in the tab, reported with preview: true", async () => {
+  const { posts, utt, stop, flush, clip } = setup({ enabled: false, minted: ["p1"] });
+  utt("p1", 0, "one two three four", { preview: true });
+  await flush();
+  clip(0).currentTime = 5;
+  stop();
+  await flush();
+  assert.equal(clip(0).paused, true);
+  assert.deepEqual(posts.at(-1), { event: "done", id: "p1", seq: 0, interrupted: true, spokenText: "one two", unsaidText: "three four", preview: true });
+});
+
+// @spec DASH-SAY-025
+test("audio.unlock starts the silent clip; a refused preview leaves audio's state alone, reports the refusal and keeps other lines queued", async () => {
+  FakeSocket.reset(); FakeAudio.reset();
+  const feed = createFeed({ url: "ws://x/ws", createSocket: (u) => new FakeSocket(u) as unknown as WebSocket });
+  feed.start(); FakeSocket.last().open();
+  let unlocks = 0;
+  const refused: string[] = [];
+  const posts: Report[] = [];
+  const audio = createAudio({
+    feed, sink: async (r: Report) => { posts.push(r); }, createAudio: (src: string) => new FakeAudio(src) as unknown as HTMLAudioElement, unlock: () => { unlocks++; },
+    target: new EventTarget(), minted: (id: string) => id === "p1", onRefused: (id: string) => { refused.push(id); },
+  } as unknown as Parameters<typeof createAudio>[0]);
+  audio.unlock();
+  assert.equal(unlocks, 1);
+  assert.equal(audio.state.get().enabled, false, "unlocking turns no audio on");
+  FakeAudio.refuse = true;
+  let n = 0;
+  const msg = (data: Record<string, unknown>) => FakeSocket.last().message({ id: `r${++n}-0`, type: "voice.utterance", ts: 1, source: "t", data });
+  msg({ id: "p1", seq: 0, text: "x", durationMs: 10, preview: true, route: ["dashboard"] });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(refused, ["p1"]);
+  assert.deepEqual(audio.state.get(), { enabled: false, playing: null, queued: 0, blocked: false });
+  assert.deepEqual(posts, [], "the preview never opened, so nothing is posted");
 });

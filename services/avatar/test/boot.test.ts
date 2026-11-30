@@ -133,6 +133,33 @@ test("events reach the engine: brain.say shows the emotion, utterance + playing 
   }, "the mood shows softly as the resting face");
 });
 
+// @spec AVATAR-BUS-010
+test("a preview sets no emotion and starts no lip-sync: its brain.say, utterance, playing and done are ignored", async (ctx) => {
+  skewClock(ctx);
+  const t = boot(ctx);
+  void runAvatar(t.b);
+  await waitFor(() => t.bus.subscribed.length === 1, "subscription");
+  const shown = t.driver.expressions.length;
+  await t.bus.deliver(event("brain.say", { id: "p1", text: "hi", emotion: "smug", route: ["dashboard"], preview: true }));
+  await t.bus.deliver(event("voice.utterance", {
+    id: "p1", seq: 0, text: "hi", emotion: "happy", gesture: "wave", route: ["dashboard"], preview: true, durationMs: 1000, envelopeHz: 30, envelope: Array(30).fill(0.9), audioUrl: "http://v/audio/p1-0.wav", sampleRate: 24000,
+  }));
+  await t.bus.deliver(event("voice.playing", { id: "p1", seq: 0, sink: "dashboard", preview: true }));
+  await new Promise((r) => setTimeout(r, 80)); // several frames at 100 fps
+  assert.ok(!t.driver.expressions.slice(shown).some(([e]) => e === "smug" || e === "happy"), "no emotion from a preview");
+  assert.deepEqual(t.driver.gestures, [], "no gesture");
+  assert.ok(t.driver.params.every((p) => p.mouthOpen < 0.3), "the mouth does not move");
+  // A preview's voice.done ends nothing: an on-stream clause with the same id and seq keeps lip-syncing.
+  await t.bus.deliver(event("voice.utterance", {
+    id: "p1", seq: 0, text: "hi", emotion: "happy", durationMs: 1000, envelopeHz: 30, envelope: Array(30).fill(0.9), audioUrl: "http://v/audio/p1-0.wav", sampleRate: 24000,
+  }));
+  await t.bus.deliver(event("voice.playing", { id: "p1", seq: 0, sink: "discord" }));
+  await waitFor(() => t.driver.params.some((p) => p.mouthOpen > 0.5), "the on-stream clause moves the mouth");
+  await t.bus.deliver(event("voice.done", { id: "p1", seq: 0, sink: "dashboard", preview: true }));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.ok(t.driver.params.at(-1)!.mouthOpen > 0.5, "the preview's done did not end the clause");
+});
+
 // @spec AVATAR-BUS-002
 test("brain.say holds the emotion for 6000 ms, then the face returns to the resting mood", async (ctx) => {
   const advance = skewClock(ctx);

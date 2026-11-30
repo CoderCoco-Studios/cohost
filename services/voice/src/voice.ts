@@ -65,6 +65,8 @@ interface Line {
   emotion: Say["emotion"];
   gesture: Say["gesture"];
   route: Say["route"];
+  /** An operator preview: copied onto its events, and never played by the virtual sink (VOICE-UTT-005, VOICE-SINK-014). */
+  preview?: true;
   /** The line's own voice and speed, asked for on every clause of the line (VOICE-SYN-010). */
   voice: Say["voice"];
   speed: Say["speed"];
@@ -195,7 +197,7 @@ export class Voice {
     const d = ev.data;
     const streamed = d.more === true;
     const line: Line = {
-      id: d.id, streamed, emotion: d.emotion, gesture: d.gesture, route: d.route, voice: d.voice, speed: d.speed,
+      id: d.id, streamed, emotion: d.emotion, gesture: d.gesture, route: d.route, ...(d.preview === true ? { preview: true as const } : {}), voice: d.voice, speed: d.speed,
       lastSeq: 0, closed: !streamed, through: streamed ? undefined : 0,
       ended: false, evicted: false, playLimit: Number.POSITIVE_INFINITY, claimed: false, lastActive: Date.now(),
       clauses: new Map(), virtual: false, vNext: 0, doneInFlight: false,
@@ -362,6 +364,7 @@ export class Voice {
         ...(seq === 0 ? { gesture: line.gesture } : {}), // @spec VOICE-CLAUSE-006
         ...(seq === 0 && line.streamed ? { more: true as const } : {}), // @spec VOICE-CLAUSE-005
         ...(line.route ? { route: line.route } : {}), // @spec VOICE-UTT-004, VOICE-CLAUSE-006
+        ...(line.preview ? { preview: true as const } : {}), // @spec VOICE-UTT-005
         durationMs: Math.round(info.durationMs),
         envelopeHz: ENVELOPE_HZ,
         envelope: env,
@@ -376,7 +379,7 @@ export class Voice {
       if (job.cancelled || this.stopped) return; // VOICE-ERR-003
       log.error({ err, text }, "tts failed"); // @spec VOICE-UTT-003
       this.endLine(line, seq); // @spec VOICE-CLAUSE-014, VOICE-CLAUSE-015, VOICE-CLAUSE-016
-      await bus.publish("voice.done", { id: line.id, seq, sink: "error", final: true }); // @spec VOICE-CLAUSE-014, VOICE-SINK-006
+      await bus.publish("voice.done", { id: line.id, seq, sink: "error", final: true, ...(line.preview ? { preview: true as const } : {}) }); // @spec VOICE-CLAUSE-014, VOICE-SINK-006, VOICE-UTT-005
     } finally {
       if (this.current === job) this.current = undefined;
     }
@@ -408,8 +411,10 @@ export class Voice {
   }
 
   /** The claim window ends: an unclaimed line turns virtual, unless a sink gave up on it meanwhile (VOICE-SINK-004, VOICE-SINK-011). */
-  private windowEnded(line: Line): void { // @spec VOICE-SINK-004, VOICE-SINK-011, VOICE-CLAUSE-018
+  private windowEnded(line: Line): void { // @spec VOICE-SINK-004, VOICE-SINK-011, VOICE-CLAUSE-018, VOICE-SINK-014
     if (this.stopped || line.claimed) return;
+    // A preview is for the dashboard tab that sent it: unclaimed, it ends with nothing published (VOICE-SINK-014).
+    if (line.preview) { line.givenUp = undefined; this.endLine(line, 0); return; }
     if (line.givenUp !== undefined) {
       const seq = line.givenUp;
       line.givenUp = undefined;

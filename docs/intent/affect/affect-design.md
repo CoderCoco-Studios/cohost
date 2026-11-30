@@ -31,7 +31,7 @@ Subscription (`main.ts`): consumer group `affect`, types `chat.message`, `chat.r
 | `chat.removed` | drop the queued, not yet started appraisal jobs of the chat lines the removal covers (Forgetting a removed line); the mood is not changed (`affect.ts`) |
 | `speech.heard` | appraise as source `speech`, mention always false; speech's higher base arousal stands in for the mention boost (`affect.ts`) |
 | `vision.summary` | if `changed`: arousal by `nudge_screen_arousal` (default +0.08), cause `screen changed` (`affect.ts`) |
-| `brain.say` | valence `nudge_said_valence` (default +0.08) for emotion `happy`/`laugh`/`smug`, its negative for `sad`/`angry`, 0 otherwise; arousal `nudge_said_arousal` (default +0.05); cause `said: <emotion>` (`affect.ts`) |
+| `brain.say` | valence `nudge_said_valence` (default +0.08) for emotion `happy`/`laugh`/`smug`, its negative for `sad`/`angry`, 0 otherwise; arousal `nudge_said_arousal` (default +0.05); cause `said: <emotion>` (`affect.ts`) |; nothing for a `brain.say` marked `preview` (an operator preview, event-bus BUS-EVT-064), which plays only in the operator's dashboard tab and is not the co-host speaking on stream (AFF-IN-021)
 | `control` | filtered by target; `pause` / `resume`; `forget_context` resets toward baseline (`affect.ts`; see Control) |
 
 | Event out | When |

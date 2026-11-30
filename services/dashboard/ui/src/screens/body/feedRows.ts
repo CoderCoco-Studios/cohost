@@ -113,9 +113,11 @@ export function rowExtras(ev: FeedEvent): { tag?: string; because?: string } {
 }
 
 /** The badges of a row: an injected input, and whether it was stored in memory (DASH-SHELL-UI-002). */
+// @spec DASH-BODY-047
 export function rowBadges(ev: FeedEvent): string[] {
   const d = (ev.data ?? {}) as Record<string, unknown>;
-  return d.injected === true ? ["injected", ...(d.remember === true ? ["remembered"] : [])] : [];
+  const preview = d.preview === true ? ["Preview"] : [];
+  return d.injected === true ? ["injected", ...(d.remember === true ? ["remembered"] : []), ...preview] : preview;
 }
 
 /** The time zone abbreviation of the page's locale at `ms` ("PST", "UTC"). */

@@ -104,7 +104,7 @@ arrows:
     blocks: [working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory/episodes, memory/viewers, memory/notes, memory/runtime, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, voice, avatar, dashboard/server, dashboard/viewers, dashboard/body, dashboard/say, dashboard/avatar, shared-runtime, connections, module-contract]
     blockedBy: [config]
     detail: event-bus.md
-    next: "220 specs: 215 [x], 0 [ ], 5 [D]. #396: control carries an operator say's line id (BUS-EVT-062), and control and brain.say a line's own voice and speed (BUS-EVT-063). #392: tests take the ports they hand code under test from reservePort (BUS-TEST-013 to -015). BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 build through the mise tasks (#344). (The early-reply events BUS-EVT-052 to 060, the 37-payload catalogue and the timing stamps of BUS-EVT-024 are built, #221)."
+    next: "221 specs: 216 [x], 0 [ ], 5 [D]. #396: control carries an operator say's line id (BUS-EVT-062), control and brain.say a line's own voice and speed (BUS-EVT-063), and control, brain.say and the voice events the preview flag, with [\"dashboard\"] a preview's route (BUS-EVT-064, BUS-EVT-023). #392: tests take the ports they hand code under test from reservePort (BUS-TEST-013 to -015). BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 build through the mise tasks (#344). (The early-reply events BUS-EVT-052 to 060, the 37-payload catalogue and the timing stamps of BUS-EVT-024 are built, #221)."
     drift: null
 
   model-backends:
@@ -137,10 +137,10 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: [salience, cortex/think, cortex/context, cortex/line, cortex/early-reply, cortex/checks]
+    blocks: [salience, cortex/think, cortex/context, cortex/line, cortex/early-reply, cortex/checks, dashboard/say]
     blockedBy: [config, event-bus]
     detail: working-memory.md
-    next: "74 specs: 73 [x], 0 [ ], 1 [D] (WM-STACK-001 deferred)."
+    next: "75 specs: 74 [x], 0 [ ], 1 [D] (WM-STACK-001 deferred). #396: a preview enters no window (WM-PUSH-026)."
     drift: null
 
   chat:
@@ -185,10 +185,10 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: []
+    blocks: [dashboard/say]
     blockedBy: [config, event-bus, connections]
     detail: ears.md
-    next: "195 specs: 189 [x], 4 [ ], 2 [D]. #372 built: EARS-ENG-008 and EARS-SRC-013 take credentials and the listener key from the delivery. Open: the desktop capture helper's hardware-only parts (EARS-SRC-014, 018, 019, 022). The Nemotron and Kyutai adapters are built; their live run against the servers (#190) is manual."
+    next: "196 specs: 190 [x], 4 [ ], 2 [D]. #396: a preview never opens the echo gate (EARS-ECHO-010). #372 built: EARS-ENG-008 and EARS-SRC-013 take credentials and the listener key from the delivery. Open: the desktop capture helper's hardware-only parts (EARS-SRC-014, 018, 019, 022). The Nemotron and Kyutai adapters are built; their live run against the servers (#190) is manual."
     drift: null
 
   salience:
@@ -197,10 +197,10 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: []
+    blocks: [dashboard/say]
     blockedBy: [config, event-bus, region-hooks, working-memory, tools]
     detail: salience.md
-    next: "170 specs: 169 [x], 0 [ ], 1 [D]. The interjection half of early reply (SAL-INTJ-001 to 024, #226) is built, with SAL-BARGE-001, SAL-PROV-016 and SAL-TRIG-001 met; a refreshed audit is needed before the segment is marked AUDITED. Early reply's salience half (SAL-PROV-001 to 034, SAL-IN-001 and 007, SAL-FOCUS-004 and 006, SAL-TRIG-001 and 002) is built. Counting a burst once, the guarded scorer prompt (#172), viewer keys, chat.removed forgetting (#182) and due timer reminders (#209, SAL-REM) are built. 1 [D] is SAL-TRIG-010."
+    next: "171 specs: 170 [x], 0 [ ], 1 [D]. #396: a preview brain.say is ignored (SAL-BUSY-009). The interjection half of early reply (SAL-INTJ-001 to 024, #226) is built, with SAL-BARGE-001, SAL-PROV-016 and SAL-TRIG-001 met; a refreshed audit is needed before the segment is marked AUDITED. Early reply's salience half (SAL-PROV-001 to 034, SAL-IN-001 and 007, SAL-FOCUS-004 and 006, SAL-TRIG-001 and 002) is built. Counting a burst once, the guarded scorer prompt (#172), viewer keys, chat.removed forgetting (#182) and due timer reminders (#209, SAL-REM) are built. 1 [D] is SAL-TRIG-010."
     drift: null
 
   affect:
@@ -209,10 +209,10 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: []
+    blocks: [dashboard/say]
     blockedBy: [config, event-bus, region-hooks]
     detail: affect.md
-    next: "57 specs: 57 [x], 0 [ ], 0 [D]. Viewer identity (AFF-IN-011, AFF-IN-020) and removal handling (AFF-IN-001, AFF-IN-017 to AFF-IN-019) landed with #183."
+    next: "58 specs: 58 [x], 0 [ ], 0 [D]. #396: a preview moves no mood (AFF-IN-021). Viewer identity (AFF-IN-011, AFF-IN-020) and removal handling (AFF-IN-001, AFF-IN-017 to AFF-IN-019) landed with #183."
     drift: null
 
   memory:
@@ -234,10 +234,10 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: [tools]
+    blocks: [tools, dashboard/say]
     blockedBy: [config, event-bus]
     detail: memory/episodes.md
-    next: "36 specs: 36 [x], 0 [ ], 0 [D]. Open: none."
+    next: "37 specs: 37 [x], 0 [ ], 0 [D]. #396: a preview is not remembered (MEM-EPI-WRITE-020). Open: none."
     drift: null
 
   memory/viewers:
@@ -310,7 +310,7 @@ arrows:
     blocks: [dashboard/say]
     blockedBy: [config, event-bus, model-backends, region-hooks, working-memory]
     detail: cortex/think.md
-    next: "59 specs: 58 [x], 0 [ ], 1 [D]. #396: an operator say is published under its control id with its own voice and speed (CTX-THINK-CTRL-008, -009). Open: CTX-THINK-REPLAN-001, dynamic speech, deferred until a playback position, the interrupted-thought stack and live vision exist. #225 built the early reply's event and gate changes (CTX-THINK-EVT-001, 009, CTX-THINK-GATE-001, CTX-THINK-SAY-006, CTX-THINK-START-002)."
+    next: "62 specs: 61 [x], 0 [ ], 1 [D]. #396: an operator say is published under its control id with its own voice and speed (CTX-THINK-CTRL-008, -009); a preview carries its flag, is never pending, publishes no status and enters no working memory (CTX-THINK-CTRL-010, -011, CTX-THINK-EVT-013). Open: CTX-THINK-REPLAN-001, dynamic speech, deferred until a playback position, the interrupted-thought stack and live vision exist. #225 built the early reply's event and gate changes (CTX-THINK-EVT-001, 009, CTX-THINK-GATE-001, CTX-THINK-SAY-006, CTX-THINK-START-002)."
     drift: null
 
   cortex/context:
@@ -331,10 +331,10 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: []
+    blocks: [dashboard/say]
     blockedBy: [config, event-bus, model-backends, working-memory]
     detail: cortex/line.md
-    next: "62 specs: 62 [x], 0 [ ], 0 [D]. Open: the LLD's question on a stop while a think is in flight."
+    next: "63 specs: 63 [x], 0 [ ], 0 [D]. #396: an operator preview never counts as busy at a clause re-check (CTX-LINE-STREAM-038). Open: the LLD's question on a stop while a think is in flight."
     drift: null
 
   cortex/tools:
@@ -355,10 +355,10 @@ arrows:
     sampled: 2026-10-31
     audited: null
     audited_sha: null
-    blocks: []
+    blocks: [dashboard/say]
     blockedBy: [config, event-bus, working-memory]
     detail: cortex/early-reply.md
-    next: "44 specs: 44 [x], 0 [ ], 0 [D]. The early reply (#225) is built; no audit pass has run on it yet."
+    next: "45 specs: 45 [x], 0 [ ], 0 [D]. #396: an operator preview leaves a held think held (CTX-PROV-039). The early reply (#225) is built; no audit pass has run on it yet."
     drift: null
 
   cortex/checks:
@@ -394,7 +394,7 @@ arrows:
     blocks: [dashboard/say]
     blockedBy: [config, event-bus]
     detail: voice.md
-    next: "149 specs: 148 [x], 0 [ ], 1 [D]. #396: a line is synthesized with its brain.say's own voice and speed (VOICE-SYN-010), and the server's error answer to a voice other than the saved one moves no health (VOICE-HLTH-011). (Clause-by-clause synthesis and arbitration, issue #195, implemented since the last audit). AUDITED pass pending: audited_sha predates the change."
+    next: "151 specs: 150 [x], 0 [ ], 1 [D]. #396: a line is synthesized with its brain.say's own voice and speed (VOICE-SYN-010), and the server's error answer to a voice other than the saved one moves no health (VOICE-HLTH-011); a preview carries its flag onto its events and never plays on the virtual sink (VOICE-UTT-005, VOICE-SINK-014). (Clause-by-clause synthesis and arbitration, issue #195, implemented since the last audit). AUDITED pass pending: audited_sha predates the change."
     drift: null
 
   mouth:
@@ -403,10 +403,10 @@ arrows:
     sampled: 2026-11-10
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: []
+    blocks: [dashboard/say]
     blockedBy: [config, event-bus, connections]
     detail: mouth.md
-    next: "101 specs: 100 [x], 0 [ ], 1 [D]. #372 built: MOUTH-LIVE-005 (credentials from the delivery)."
+    next: "102 specs: 101 [x], 0 [ ], 1 [D]. #396: a preview utterance is left to the dashboard tab (MOUTH-ROUTE-009). #372 built: MOUTH-LIVE-005 (credentials from the delivery)."
     drift: null
 
   avatar:
@@ -415,10 +415,10 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: []
+    blocks: [dashboard/say]
     blockedBy: [config, event-bus]
     detail: avatar.md
-    next: "91 specs: 90 [x], 1 [ ], 0 [D]. #372 built: AVATAR-DRV-006 and AVATAR-VTS-003 (state directory data/avatar, the VTube Studio token encrypted under the unit state key). Open: AVATAR-VTS-018, the VTube Studio parameter signs, a manual check against a real Live2D model."
+    next: "92 specs: 91 [x], 1 [ ], 0 [D]. #396: a preview sets no emotion and starts no lip-sync (AVATAR-BUS-010). #372 built: AVATAR-DRV-006 and AVATAR-VTS-003 (state directory data/avatar, the VTube Studio token encrypted under the unit state key). Open: AVATAR-VTS-018, the VTube Studio parameter signs, a manual check against a real Live2D model."
     drift: null
 
   dashboard:
@@ -503,7 +503,7 @@ arrows:
     blocks: []
     blockedBy: [event-bus]
     detail: dashboard/body.md
-    next: "117 specs: 111 [x], 2 [ ], 4 [D]. The Mouth lab's What happened shows the say timeline and Pick a voice sends a line's own voice and speed (#396). Open: the figure's Holo Classic look and parallax (DASH-BODY-011, -044, checked by eye); deferred lab capabilities that wait on other segments (Preview, per-line pitch), the Attention lab's focus match and the Services test sheet's Spine link."
+    next: "119 specs: 114 [x], 2 [ ], 3 [D]. A preview is badged in the feed and left out of Mouth's count and speaking state (DASH-BODY-047, DASH-BODY-FLOW-022). The Mouth lab's What happened shows the say timeline, Pick a voice sends a line's own voice and speed, and Preview in this tab plays a line here only (#396). Open: the figure's Holo Classic look and parallax (DASH-BODY-011, -044, checked by eye); deferred lab capabilities that wait on other segments (per-line pitch), the Attention lab's focus match and the Services test sheet's Spine link."
     drift: null
 
   dashboard/say:
@@ -513,9 +513,9 @@ arrows:
     audited: 2026-11-14
     audited_sha: cb06bf3
     blocks: []
-    blockedBy: [event-bus, cortex/think, voice]
+    blockedBy: [event-bus, cortex/think, cortex/line, cortex/early-reply, voice, mouth, salience, avatar, affect, working-memory, memory/episodes, ears]
     detail: dashboard/say.md
-    next: "51 specs: 46 [x], 0 [ ], 5 [D]. #396 built the line id, the correlated say timeline and a line's own voice and speed (DASH-SAY-001, -002, -008, -010 to -019). Open: Preview (DASH-SAY-007, -021, -022, -024, DASH-SAY-SINK-008), deferred until event-bus, cortex and the other Depends-on segments carry the preview flag."
+    next: "52 specs: 52 [x], 0 [ ], 0 [D]. #396 built the line id, the correlated say timeline, a line's own voice and speed, and Preview, played only in the tab that minted it (DASH-SAY-001, -002, -007, -008, -010 to -019, -021, -022, -024, -025, DASH-SAY-SINK-008); DASH-SAY-023 is retired. Open: none."
     drift: null
 
   dashboard/avatar:

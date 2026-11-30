@@ -237,6 +237,22 @@ test("POST /sink forwards a final done", async () => {
   assert.deepEqual(bus.published, [{ type: "voice.done", data: { id: "a1", seq: 3, sink: "dashboard", final: true } }]);
 });
 
+// @spec DASH-SAY-SINK-008
+test("POST /sink forwards a preview's playing and done with preview: true", async () => {
+  bus.clear();
+  assert.equal((await post("/sink", { event: "playing", id: "p1", seq: 0, preview: true })).status, 204);
+  assert.equal((await post("/sink", { event: "done", id: "p1", seq: 0, preview: true })).status, 204);
+  assert.deepEqual(bus.published, [
+    { type: "voice.playing", data: { id: "p1", seq: 0, sink: "dashboard", preview: true } },
+    { type: "voice.done", data: { id: "p1", seq: 0, sink: "dashboard", preview: true } },
+  ]);
+  for (const event of ["playing", "done"]) {
+    bus.clear();
+    assert.equal((await post("/sink", { event, id: "p1", seq: 0, preview: false })).status, 500, `${event}: a preview that is not true is a schema failure`);
+    assert.equal(bus.published.length, 0);
+  }
+});
+
 // @spec DASH-SRV-SINK-003
 test("POST /sink with an event other than playing/done is a 400 and publishes nothing", async () => {
   bus.clear();

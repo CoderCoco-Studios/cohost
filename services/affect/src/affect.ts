@@ -96,9 +96,10 @@ export class Affect {
         // Only queued jobs are dropped; a running job finishes, and the mood, cause, counter and epoch stay as they are.
         this.queue = this.queue.filter((job) => !covers(ev.data as BusEvent<"chat.removed">["data"], job.origin));
         break;
-      case "brain.say": { // @spec AFF-IN-006
-        // Saying something emotional reinforces the mood a little (and talking is arousing).
+      case "brain.say": { // @spec AFF-IN-006, AFF-IN-021
+        // Saying something emotional reinforces the mood a little (and talking is arousing); a preview is not said on stream.
         const d = ev.data as BusEvent<"brain.say">["data"];
+        if (d.preview === true) break;
         const dv = ["happy", "laugh", "smug"].includes(d.emotion) ? k.nudge_said_valence : ["sad", "angry"].includes(d.emotion) ? -k.nudge_said_valence : 0;
         mood.nudge(dv, k.nudge_said_arousal, `said: ${d.emotion}`);
         break;

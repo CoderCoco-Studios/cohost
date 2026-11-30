@@ -95,6 +95,7 @@ export function createEarsService(opts: EarsServiceOptions = {}): {
         onInject: (ev: BusEvent<"inject.request">) => onInject(ev),
         ...(gate ? { onVoice: (ev: BusEvent<"voice.playing" | "voice.done">) => { // @spec EARS-ECHO-002
           if (ev.data.sink === "virtual") return; // virtual plays nothing anywhere (EARS-ECHO-002)
+          if (ev.data.preview === true) return; // @spec EARS-ECHO-010: a preview plays only in the operator's dashboard tab
           if (ev.type === "voice.done") gate.done(ev.data.id, ev.data.seq);
           else gate.playing(ev.data.id, ev.data.seq);
         } } : {}),

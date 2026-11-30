@@ -746,3 +746,16 @@ test("a Name: prefix is stripped only when it is the co-host's own name; another
   await run(s, ["[happy] Hi there: nice to see everyone, welcome in."]);
   assert.equal(s.bus.of("brain.say")[0]!.text, "Hi there: nice to see everyone,");
 });
+
+// @spec CTX-LINE-STREAM-038
+test("an operator preview does not count as someone else's line at the re-check", async () => {
+  const s = setup();
+  const g = gate();
+  s.llm.plans.push({ steps: ["[happy] First clause is here, ", { gate: g.promise }, "second clause words. and a third one."] });
+  const thinking = s.cortex.think(mention());
+  await waitFor(() => s.bus.of("brain.say").length === 1, "first clause");
+  await s.cortex.onEvent(event("control", { cmd: "say", id: "1b4e28ba-2fa1-41d2-883f-0016d3cca427", text: "brb", route: ["dashboard"], preview: true }));
+  g.open();
+  await thinking;
+  assert.deepEqual(s.closings().map((c) => c.cut ?? null), [null], "the reply is not cut busy");
+});

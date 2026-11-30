@@ -29,6 +29,15 @@ test("push ignores event types that aren't senses", () => {
   assert.equal(ctx.all().length, 0);
 });
 
+// @spec WM-PUSH-026
+test("push leaves the window and the transcript unchanged for a brain.say marked preview", () => {
+  const ctx = new Context(10);
+  const entry = ctx.push(ev("brain.say", { id: "p", text: "a preview", emotion: "happy", route: ["dashboard"], preview: true }));
+  assert.equal(entry, undefined);
+  assert.equal(ctx.all().length, 0);
+  assert.equal(ctx.transcript("Coco"), "");
+});
+
 // @spec WM-PUSH-004, WM-PUSH-005, WM-SEEN-001
 test("vision: only the latest line is kept, and an unchanged screen is already seen", () => {
   const ctx = new Context(10);

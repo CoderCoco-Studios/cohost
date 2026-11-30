@@ -280,3 +280,15 @@ test("each clause's voice.utterance gets its own Voice row", () => {
   const voice = rows().filter((r) => r.getAttribute("aria-label")!.startsWith("Voice"));
   assert.equal(voice.length, 3);
 });
+
+// @spec DASH-BODY-047
+test("a row of an event marked preview carries a Preview badge", () => {
+  const app = boot();
+  frame(app, "brain.say", { id: "p", text: "how do I sound", emotion: "neutral", reason: "operator", route: ["dashboard"], preview: true });
+  frame(app, "voice.playing", { id: "p", seq: 0, sink: "dashboard", preview: true });
+  frame(app, "brain.say", { id: "s", text: "on stream", emotion: "neutral", reason: "operator" });
+  const [say, playing, plain] = rows().slice(-3);
+  assert.ok(within(say!).getByText("Preview"));
+  assert.ok(within(playing!).getByText("Preview"));
+  assert.equal(within(plain!).queryByText("Preview"), null);
+});

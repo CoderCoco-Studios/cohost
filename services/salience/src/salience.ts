@@ -202,9 +202,10 @@ export class Salience {
         if (d.changed) await this.reflex("vision", d.text, entry); // @spec SAL-REFLEX-002
         break;
       }
-      case "brain.say": { // @spec SAL-BUSY-003, SAL-BUSY-005, SAL-BUSY-008
-        // Whoever spoke (cortex, a reflex, the operator), the cooldown starts now.
+      case "brain.say": { // @spec SAL-BUSY-003, SAL-BUSY-005, SAL-BUSY-008, SAL-BUSY-009
+        // Whoever spoke (cortex, a reflex, the operator), the cooldown starts now; a preview plays only in the operator's tab.
         const d = ev.data as BusEvent<"brain.say">["data"];
+        if (d.preview === true) break;
         const reason = d.reason ?? "";
         this.scheduler.noteSpoke();
         this.cortexState = "speaking";

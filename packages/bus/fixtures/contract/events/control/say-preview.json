@@ -1,0 +1,17 @@
+{
+  "payload": {
+    "cmd": "say",
+    "text": "hello",
+    "id": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+    "route": ["dashboard"],
+    "preview": true
+  },
+  "valid": true,
+  "parsed": {
+    "cmd": "say",
+    "text": "hello",
+    "id": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+    "route": ["dashboard"],
+    "preview": true
+  }
+}

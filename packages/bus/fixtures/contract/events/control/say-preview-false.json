@@ -1,0 +1,8 @@
+{
+  "payload": {
+    "cmd": "say",
+    "text": "hello",
+    "preview": false
+  },
+  "valid": false
+}

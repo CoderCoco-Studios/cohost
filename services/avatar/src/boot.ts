@@ -58,6 +58,8 @@ export async function avatarMain(ctx: ServiceContext<AvatarBus>, driverRef: { cu
   await bus.subscribe( // @spec AVATAR-BUS-001, AVATAR-BUS-009: no brain.clause in the types
     { group: "avatar", types: ["voice.utterance", "voice.playing", "voice.done", "brain.say", "affect.state"], start: "latest" },
     (ev: BusEvent) => {
+      // A preview plays only in the operator's dashboard tab: the face on stream ignores it (AVATAR-BUS-010).
+      if ((ev.data as { preview?: true }).preview === true) return; // @spec AVATAR-BUS-010
       switch (ev.type) {
         case "brain.say": { // @spec AVATAR-BUS-002
           // Show the emotion as soon as it decides, before audio exists — feels more alive.

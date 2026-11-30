@@ -36,7 +36,7 @@ export const WIRING: Readonly<Record<PartId, readonly WiringEntry[]>> = {
     { call: "POST /mouth/routing: an output's switch and gain", status: EXISTS },
     { call: "GET /options/voices: the voice list", status: EXISTS },
     { call: SAY_OVERRIDES, status: EXISTS },
-    { call: SAY_PREVIEW, status: NEEDS },
+    { call: SAY_PREVIEW, status: EXISTS },
     { call: SAY_TIMELINE, status: EXISTS },
     { call: "Pitch: a per-line pitch override", status: NEEDS },
   ],

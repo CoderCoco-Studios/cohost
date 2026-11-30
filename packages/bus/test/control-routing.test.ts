@@ -54,3 +54,24 @@ test("control and brain.say accept an optional voice (a non-empty string) and sp
     for (const speed of [0.24, 4.01, 0, -1, Number.NaN, Number.POSITIVE_INFINITY, "1", null]) assert.equal(schema.safeParse({ ...b, speed }).success, false, `${name} speed ${String(speed)}`);
   }
 });
+
+// @spec BUS-EVT-064, BUS-EVT-023
+test("control, brain.say, voice.utterance, voice.playing, voice.done and voice.failed accept an optional preview (the literal true), keep it, and reject any other value", () => {
+  const utt = { id: "l1", seq: 0, text: "hi", emotion: "neutral", durationMs: 10, envelopeHz: 30, envelope: [0], audioUrl: "/audio/l1-0.wav", sampleRate: 24000 };
+  const bases: Record<string, Record<string, unknown>> = {
+    control: { cmd: "say", text: "hi", route: ["dashboard"] },
+    "brain.say": { id: "l1", text: "hi", emotion: "neutral", route: ["dashboard"] },
+    "voice.utterance": { ...utt, route: ["dashboard"] },
+    "voice.playing": { id: "l1", seq: 0, sink: "dashboard" },
+    "voice.done": { id: "l1", seq: 0, sink: "dashboard", final: true },
+    "voice.failed": { id: "l1", seq: 0, sink: "discord", reason: "x" },
+  };
+  for (const [type, base] of Object.entries(bases)) {
+    const schema = EventPayloads[type as keyof typeof EventPayloads];
+    const parsed = schema.parse({ ...base, preview: true }) as Record<string, unknown>;
+    assert.equal(parsed.preview, true, `${type}: preview kept`);
+    if ("route" in base) assert.deepEqual(parsed.route, ["dashboard"], `${type}: the dashboard route kept`);
+    assert.equal("preview" in (schema.parse(base) as Record<string, unknown>), false, `${type}: preview absent when omitted`);
+    for (const bad of [false, "true", 1, null]) assert.equal(schema.safeParse({ ...base, preview: bad }).success, false, `${type} preview ${JSON.stringify(bad)}`);
+  }
+});

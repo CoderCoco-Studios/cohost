@@ -63,6 +63,15 @@ test("speech is always remembered; the co-host's own lines under its name, skipp
   assert.deepEqual(calls.map((c) => c.args), [["speech", "Chris", "we're live"], ["self", "Coco", "Hi chat!"]]);
 });
 
+// @spec MEM-EPI-WRITE-020
+test("a preview brain.say is not remembered and opens no line", async () => {
+  const { onEvent, calls } = setup();
+  await onEvent(event("brain.say", { id: "p1", text: "a preview line", emotion: "happy", route: ["dashboard"], preview: true }));
+  await onEvent(event("brain.say", { id: "p2", text: "a streamed preview", emotion: "happy", preview: true, more: true }));
+  await onEvent(event("brain.clause", { id: "p2", seq: 1, text: "and more", last: true, through: 1 }));
+  assert.deepEqual(calls, []);
+});
+
 // @spec MEM-EPI-RECALL-001
 test("recall requests are answered on the bus with the same id, timestamps as epoch ms", async () => {
   const ts = new Date("2026-01-02T03:04:05Z");

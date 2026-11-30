@@ -36,7 +36,7 @@ const Row = memo(function Row({ ev, today, text, cut, plain, model, onFollow }: 
       onBlur={(e) => { if (e.target === e.currentTarget) model.hover(undefined); }}>
       <time dateTime={t.iso}>{t.date ? <><span className="ev-date">{t.date}</span>{" "}</> : null}{t.clock}</time>
       <span className="k" title={ev.type}>{label}</span>
-      <p>{text ?? rowText(ev)}{extra.tag ? <>{" "}<span className="tag">{extra.tag}</span></> : null}{extra.because ? <>{" "}<span className="small muted">{`because: ${extra.because}`}</span></> : null}{cut ? <>{" "}<span className="small muted">{`cut: ${cut}`}</span></> : null}{badges.map((b) => <span key={b} className={`badge ${b === "injected" ? "badge-inj" : "badge-mem"}`}>{b}</span>)}</p>
+      <p>{text ?? rowText(ev)}{extra.tag ? <>{" "}<span className="tag">{extra.tag}</span></> : null}{extra.because ? <>{" "}<span className="small muted">{`because: ${extra.because}`}</span></> : null}{cut ? <>{" "}<span className="small muted">{`cut: ${cut}`}</span></> : null}{badges.map((b) => <span key={b} className={`badge ${b === "remembered" ? "badge-mem" : "badge-inj"}`}>{b}</span>)}</p>
       {plain ? <span className="plain">{plainLine(ev)}</span> : null}
       {line && FOLLOWED.has(ev.type) ? <Button size="sm" variant="ghost" className="follow" aria-label={`Follow line ${line}`} onClick={(e) => { e.stopPropagation(); onFollow(line); }}>Follow</Button> : null}
     </article>

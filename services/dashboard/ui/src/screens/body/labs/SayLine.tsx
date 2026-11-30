@@ -5,6 +5,7 @@ import { Button } from "../../../components/Button";
 import { TextField } from "../../../components/Field";
 import { Switch } from "../../../components/Switch";
 import { OUTPUT_KINDS, parseRouting } from "./routing";
+import { EXISTS, SAY_PREVIEW, WIRING } from "../wiring";
 import { useAction, useApi, useFeed } from "../../../state/hooks";
 import { useStore } from "../../../state/store";
 
@@ -18,7 +19,9 @@ function outputWord(id: string, outputs: ReturnType<typeof parseRouting>): strin
 export const MUTED_NOTE = "The co-host is muted. Lines you send from here are still spoken: an operator line overrides mute.";
 
 /**
- * The Mouth lab's Give it a line section: the line field and Say on stream (Enter sends; `/` focuses the field), and the
+ * The Mouth lab's Give it a line section: the line field, Preview in this tab (the line as a preview, `preview: true` and no
+ * route, which the dashboard routes to this tab alone and this tab plays whatever its Audio switch says, DASH-BODY-LAB-018),
+ * Say on stream (Enter sends; `/` focuses the field), and the
  * "Send to specific outputs" disclosure: one checkbox per output kind with its state, none checked for every enabled output. `POST /control {cmd: "say", id, text, route?, voice?, speed?}`
  * (the voice and speed Pick a voice holds off the saved settings),
  * the id minted and registered in the say timeline first (DASH-SAY-010); the field
@@ -27,7 +30,7 @@ export const MUTED_NOTE = "The co-host is muted. Lines you send from here are st
  * (DASH-BODY-LAB-022), and says when the co-host is muted or paused (an operator line is still spoken), when the browser blocked
  * playback (DASH-BODY-UI-080), and when the bus is unreachable.
  */
-// @spec DASH-SHELL-UI-015, DASH-BODY-UI-023, DASH-SHELL-NAV-003, DASH-BODY-LAB-017, DASH-SAY-010, DASH-SAY-017, DASH-BODY-LAB-019, DASH-BODY-LAB-022, DASH-BODY-UI-080
+// @spec DASH-SHELL-UI-015, DASH-BODY-UI-023, DASH-SHELL-NAV-003, DASH-BODY-LAB-017, DASH-BODY-LAB-018, DASH-SAY-010, DASH-SAY-017, DASH-BODY-LAB-019, DASH-BODY-LAB-022, DASH-BODY-UI-080
 export function SayLine({ paused = false, overrides = {} }: {
   /** A pausable unit reports `paused` (MOD-PAUSE-003). */
   paused?: boolean;
@@ -47,24 +50,32 @@ export function SayLine({ paused = false, overrides = {} }: {
   const [chosen, setChosen] = useState<string[]>([]);
   const toggle = (id: string, on: boolean) => setChosen((c) => (on ? [...c, id] : c.filter((x) => x !== id)));
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  /** Sends the line on stream, or as a preview for this tab (no route: the dashboard routes a preview to itself, DASH-SAY-007). */
+  const send = async (preview: boolean) => {
     const line = text.trim();
     if (!line || action.state.kind === "pending") return;
     const ids = OUTPUT_KINDS.filter((k) => chosen.includes(k));
     // The id is minted and registered before the request, so the line's first events on /ws already match (DASH-SAY-010).
     const id = say.begin(line);
-    const r = await action.run(() => api.control({ cmd: "say", id, text: line, ...(ids.length ? { route: ids } : {}), ...overrides }, "Say a line"), "Sent");
+    const body = preview
+      ? { cmd: "say", id, text: line, preview: true as const, ...overrides }
+      : { cmd: "say", id, text: line, ...(ids.length ? { route: ids } : {}), ...overrides };
+    const r = await action.run(() => api.control(body, preview ? "Preview a line" : "Say a line"), "Sent");
     if (r.ok) { say.sent(id); setText(""); }
     else say.notSent(id, r.locked ? r.detail : r.status === 0 ? r.detail : `${r.status} ${r.detail}`);
   };
+  const submit = (e: FormEvent) => { e.preventDefault(); void send(false); };
+  /** Preview starts the silent clip within the press, so the browser lets the preview start with audio off (DASH-SAY-025). */
+  const preview = () => { audio.unlock(); void send(true); };
+  const previewOffered = (WIRING.mouth ?? []).some((w) => w.call === SAY_PREVIEW && w.status === EXISTS); // DASH-BODY-LAB-003
 
   return (
     <section className="card lab-section" aria-labelledby="lab-say-h">
       <div className="card-h"><h2 id="lab-say-h">Give it a line</h2><span className="grow" /><span className="small faint"><span className="kbd">/</span> to focus</span></div>
-      <form className="card-b stack-y" onSubmit={(e) => void submit(e)}>
+      <form className="card-b stack-y" onSubmit={submit}>
         <div className="row say-row">
           <TextField className="grow" label="Line for the co-host to speak" value={text} onChange={setText} data-shortcut="say" placeholder="Type a line for the co-host to speak" autoComplete="off" />
+          {previewOffered ? <Button type="button" onClick={preview} disabled={action.state.kind === "pending"}>Preview in this tab</Button> : null}
           <Button variant="primary" type="submit" busy={action.state.kind === "pending"}>Say on stream</Button>
         </div>
         <details>

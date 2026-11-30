@@ -62,13 +62,18 @@ test("a preview not routed to the dashboard alone, or a dashboard route without 
   ]);
 });
 
-// @spec DASH-SAY-023
-test("while previews are not built, any preview is a 400, even one routed to the dashboard alone", async () => {
-  await refused([
-    { cmd: "say", id: ID, text: "hi", preview: true, route: ["dashboard"] },
-    { cmd: "say", id: ID, text: "hi", preview: true },
-    { cmd: "say", id: ID, text: "hi", preview: false },
-  ]);
+// @spec DASH-SAY-007, DASH-SAY-024
+test("a preview is published with its flag, routed to the dashboard alone, setting that route when the body has none", async () => {
+  for (const body of [{ cmd: "say", id: ID, text: "hi", preview: true }, { cmd: "say", id: ID, text: "hi", preview: true, route: ["dashboard"] }]) {
+    bus.clear();
+    const r = await control({ ...body, voice: "am_adam", speed: 1.5 });
+    assert.equal(r.status, 202, JSON.stringify(body));
+    assert.deepEqual(await r.json(), { id: ID });
+    assert.deepEqual(bus.of("control"), [{ cmd: "say", id: ID, text: "hi", route: ["dashboard"], voice: "am_adam", speed: 1.5, preview: true }]);
+  }
+  bus.clear();
+  assert.equal((await control({ cmd: "say", id: ID, text: "hi", preview: false })).status, 500, "a preview that is not the literal true is a schema failure (DASH-SAY-009)");
+  assert.equal(bus.published.length, 0);
 });
 
 // @spec DASH-SAY-006

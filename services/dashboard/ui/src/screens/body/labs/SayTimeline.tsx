@@ -37,7 +37,7 @@ const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
  * played the line itself (a fallback clip is not the line); an output gave up; synthesis failed; mouth found no selected
  * output running; no sink claimed it; no sink reported the line before the timeout; waiting.
  */
-// @spec DASH-SAY-014, DASH-SAY-017
+// @spec DASH-SAY-014, DASH-SAY-017, DASH-SAY-025
 export function verdict(line: SayLine): string {
   if (line.notSent !== undefined) return `Not sent: ${line.notSent}`;
   const played = line.sinks.filter((s) => s.playing && !NOT_HEARD.has(s.sink) && !isFallback(s));
@@ -51,6 +51,7 @@ export function verdict(line: SayLine): string {
   if (line.sinks.some((s) => s.sink === "error")) return "Not spoken: synthesis failed.";
   if (line.sinks.some((s) => s.sink === "mouth")) return "Not spoken by any output: no selected output was running.";
   if (line.sinks.some((s) => s.sink === "virtual")) return "Not spoken: no sink claimed it, so voice released the line.";
+  if (line.refusedHere) return "Not spoken: the browser refused to play the preview in this tab.";
   if (line.timedOut) return "Not spoken: no sink reported the line.";
   return "Waiting for the line to be spoken.";
 }

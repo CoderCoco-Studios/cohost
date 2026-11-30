@@ -4,9 +4,9 @@ Animates an avatar app (VTube Studio, a VMC receiver, the browser renderer, or n
 
 ## Status
 
-**#372 settings-store design (docs only, not built):** 91 specs: 90 `[x]`, 1 `[ ]`, 0 `[D]`; AVATAR-DRV-006 and AVATAR-VTS-003 keep the VTube Studio token encrypted under `data/avatar` ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
+**#372 settings-store design (docs only, not built):** 92 specs: 91 `[x]`, 1 `[ ]`, 0 `[D]`; AVATAR-DRV-006 and AVATAR-VTS-003 keep the VTube Studio token encrypted under `data/avatar` ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
 
-Total 91 specs: 90 `[x]`, 1 `[ ]`, 0 `[D]`. The one gap is AVATAR-VTS-018, the VTube Studio parameter signs, which needs a manual check against a real Live2D model (no test). AVATAR-DIR-001 to AVATAR-DIR-005 are `[x]` as definition-only specs: their tests (`drivers.direction.test.ts`) pin the VMC head quaternion and the comments that state the directions. They do not verify a consumer; the real consumers are checked by AVATAR-VTS-018 and the Live-screen preview and renderer page (#218). The VTube Studio plugin developer is the literal `avatar.vtube_studio.plugin_developer` ([decision](../decisions/config-in-one-place.md); AVATAR-VTS-017). The example driver (AVATAR-EX-001 to AVATAR-EX-004) is implemented and tested, and cited by the docs site's Extend pages.
+Total 92 specs: 91 `[x]`, 1 `[ ]`, 0 `[D]`. The one gap is AVATAR-VTS-018, the VTube Studio parameter signs, which needs a manual check against a real Live2D model (no test). AVATAR-DIR-001 to AVATAR-DIR-005 are `[x]` as definition-only specs: their tests (`drivers.direction.test.ts`) pin the VMC head quaternion and the comments that state the directions. They do not verify a consumer; the real consumers are checked by AVATAR-VTS-018 and the Live-screen preview and renderer page (#218). The VTube Studio plugin developer is the literal `avatar.vtube_studio.plugin_developer` ([decision](../decisions/config-in-one-place.md); AVATAR-VTS-017). The example driver (AVATAR-EX-001 to AVATAR-EX-004) is implemented and tested, and cited by the docs site's Extend pages.
 
 The `browser` driver writes one frame per Engine tick to the avatar-frame stream (AVATAR-BRW-*); its frame contents, expression block, health meaning and the page's share of animation are in the LLD's browser section, and the stream, relay and renderer page are in the event-bus (BUS-AVF-*) and dashboard (DASH-AV-AVR-*, DASH-AV-MDL-*, DASH-AV-AVP-*, DASH-AV-AVS-*) specs.
 
@@ -19,7 +19,7 @@ The `browser` driver writes one frame per Engine tick to the avatar-frame stream
 - docs/intent/avatar/avatar-design.md
 
 ### EARS
-- docs/intent/avatar/avatar-specs.md (91 specs: 90 `[x]`, 1 `[ ]`, 0 `[D]`; prefix `AVATAR`)
+- docs/intent/avatar/avatar-specs.md (92 specs: 91 `[x]`, 1 `[ ]`, 0 `[D]`; prefix `AVATAR`)
 
 ### Tests
 Files with `@spec AVATAR-` annotations:
@@ -72,7 +72,7 @@ Also: services/avatar/src/index.ts, services/avatar/package.json, services/avata
 
 | Category | Spec IDs | Implemented | Deferred | Gaps | Test-annotated |
 |----------|----------|-------------|----------|------|----------------|
-| Bus wiring | AVATAR-BUS-001 to AVATAR-BUS-009 | 9 | 0 | 0 | 9 |
+| Bus wiring | AVATAR-BUS-001 to AVATAR-BUS-010 | 10 | 0 | 0 | 10 |
 | Animation engine | AVATAR-ENG-001 to AVATAR-ENG-021 | 21 | 0 | 0 | 21 |
 | Driver contract and selection | AVATAR-DRV-001 to AVATAR-DRV-007 | 7 | 0 | 0 | 7 |
 | VTube Studio driver | AVATAR-VTS-001 to AVATAR-VTS-018 | 17 | 0 | 1 | 17 |
@@ -84,7 +84,7 @@ Also: services/avatar/src/index.ts, services/avatar/package.json, services/avata
 | Development | AVATAR-DEV-001 | 1 | 0 | 0 | 1 |
 | Example driver | AVATAR-EX-001 to AVATAR-EX-004 | 4 | 0 | 0 | 4 |
 
-**Summary:** 91 specs: 90 implemented, 1 gap (AVATAR-VTS-018, manual), 0 deferred. `node scripts/lid-check.mjs` finds no reverse orphans. The Test-annotated column counts specs that name a test (`<!-- test: ... -->`).
+**Summary:** 92 specs: 91 implemented, 1 gap (AVATAR-VTS-018, manual), 0 deferred. `node scripts/lid-check.mjs` finds no reverse orphans. The Test-annotated column counts specs that name a test (`<!-- test: ... -->`).
 
 ## Key Findings
 

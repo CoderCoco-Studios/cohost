@@ -57,7 +57,7 @@ export const WIRING: Readonly<Record<PartId, readonly WiringEntry[]>> = {
   ],
   attention: [
     { call: "POST /inject/text: would the co-host answer this?", status: EXISTS },
-    { call: "attention.focus naming the event it focuses: the test input's match", status: NEEDS },
+    { call: "attention.focus focus.eventId and inject.result eventId: what attention did with the test input", status: EXISTS },
     { call: "GET /config/brain.salience: the barge-in settings", status: EXISTS },
   ],
   mood: [

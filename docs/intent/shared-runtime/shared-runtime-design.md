@@ -159,7 +159,7 @@ For each `inject.request`:
 2. A request older than `staleMs` (60 s, publisher `ts` against the local clock, judged when the request leaves the queue) gets `inject.result` with `ok: false` and detail `stale`; nothing is read.
 3. A `kind` the service does not accept gets `inject.result` with `ok: false` and detail `<target> cannot handle kind '<kind>'`.
 4. For `image` and `audio`, the request must carry an `uploadId` (32 lowercase hex digits; else `request carries no upload id`). The bytes are taken from Redis with `takeUpload(uploadId)` (`Bus.takeUpload`: `GETDEL` of `cohost:upload:<id>`, so the key is deleted by the read), bounded by `readTimeoutMs` and the kind's byte cap. A missing or expired key gives `upload expired or missing`, a timeout `read upload timed out after <ms> ms`, a body over the cap `upload larger than the <n> byte limit`; each gives `ok: false` with that detail. The kind function receives the bytes and `{ contentType }` from the request.
-5. The service's kind function runs and its result is published as `inject.result` with the request's `id`. A throw becomes `ok: false` with the error text.
+5. The service's kind function runs and its result is published as `inject.result` with the request's `id`: its `ok` (default true), its `detail`, and its `eventId` when the function names the bus id of an event it published for the request (SHARED-INJ-014). A throw becomes `ok: false` with the error text.
 
 Each service passes its own limits: eyes `vision.upload_max_bytes` and `vision.upload_timeout_ms`; ears 25 MiB (the dashboard's audio upload cap) and 30 s. chat's injection is text only and runs through the same handler with target `chat` and the single kind `text` (CHAT-INJ-010).
 

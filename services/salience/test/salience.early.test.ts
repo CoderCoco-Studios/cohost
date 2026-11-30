@@ -5,6 +5,8 @@ import { Module } from "@cohost/modules";
 import { FakeBus, event, silentLog, testConfig } from "@cohost/testing";
 import { Salience } from "../src/salience.js";
 import { scoreRules, type ScoreInput, type ScoreOutput } from "../src/scoring.js";
+/** A focus without its `eventId`, the bus id SAL-FOCUS-009 checks on its own. */
+const bare = (f: object | undefined) => Object.fromEntries(Object.entries(f ?? {}).filter(([k]) => k !== "eventId"));
 
 // Early reply, salience's half (SAL-PROV-*): an early pass over `speech.early` publishes a provisional `attention.focus`, and every
 // provisional focus is resolved by exactly one `attention.resolve`. The clock is a fake `now`; the unresolved-limit timer is driven
@@ -305,7 +307,7 @@ test("early: the matching final publishes a confirm with the final's fields and 
   // and the early speech (0.9), as SAL-PROV-006 asserts. Written as the sum the walk adds (0.9 first), which is exact in floats.
   assert.deepEqual(resolves(e), [{
     utteranceId: "u1", seq: 0, outcome: "confirm", reason: "engaged", score: 0.9 + 0.55,
-    focus: { kind: "speech", who: "Chris", text: "look at this one please", source: "discord", mention: false },
+    focus: { kind: "speech", who: "Chris", text: "look at this one please", source: "discord", mention: false, eventId: fin.id },
     injected: true, remember: false,
     timing: { audioEndedAt: 5000, closedAt: 4000, heardAt: fin.ts },
   }]);
@@ -625,5 +627,18 @@ test("early: a speakerId rides the provisional focus and the confirm's speech fo
   await flush();
   const resolved = resolves(e)[0];
   assert.ok(resolved?.outcome === "confirm");
-  assert.deepEqual(resolved.focus, { kind: "speech", who: "Chris", speakerId: "D1", text: "look at this one please", source: "discord", mention: false });
+  assert.deepEqual(bare(resolved.focus), { kind: "speech", who: "Chris", speakerId: "D1", text: "look at this one please", source: "discord", mention: false });
+});
+
+test("early: the confirm's focus names the bus id of the final speech.heard; the provisional focus names none", async () => { // @spec SAL-FOCUS-009
+  const e = setup({});
+  await e.s.onEvent(early("look at this one"));
+  await flush();
+  assert.ok(!("eventId" in focuses(e)[0]!.focus!), "a provisional focus names no event");
+  const final = heard("look at this one please");
+  await e.s.onEvent(final);
+  await flush();
+  const resolved = resolves(e)[0];
+  assert.ok(resolved?.outcome === "confirm");
+  assert.equal(resolved.focus?.eventId, final.id);
 });

@@ -25,14 +25,21 @@ const canRecord = (): boolean => typeof MediaRecorder !== "undefined" && typeof 
  * input takes an optional source tag (DASH-SRV-INJ-009) and, where the browser can record, a microphone recording (DASH-BODY-UI-036).
  */
 // @spec DASH-BODY-UI-009, DASH-BODY-UI-010, DASH-SHELL-UI-015, DASH-BODY-UI-034, DASH-BODY-UI-036, DASH-BODY-LAB-030, DASH-BODY-LAB-040, DASH-BODY-LAB-081, DASH-BODY-LAB-090
-export function InjectForm({ kinds: offered = ["text"], timers = BROWSER_TIMERS }: {
+export function InjectForm({ kinds: offered = ["text"], timers = BROWSER_TIMERS, onSend, onPublished }: {
   /** The kinds of input offered, the first selected. */
   kinds?: InjectKind[];
   /** Replaceable timer functions, for tests. */
   timers?: Timers;
+  /** Called as each send starts. */
+  onSend?: () => void;
+  /**
+   * Called with the bus id of the event a send put on the bus, once it is known: the answer's `id` at bus level, the `eventId`
+   * of the followed `inject.result` at service level.
+   */
+  onPublished?: (eventId: string) => void;
 }) {
   const api = useApi();
-  const track = useInjectStatus(timers);
+  const track = useInjectStatus(timers, onPublished);
   const [kind, setKind] = useState<InjectKind>(offered[0] ?? "text");
   const [source, setSource] = useState("");
   const [bus, setBus] = useState(false);
@@ -86,7 +93,7 @@ export function InjectForm({ kinds: offered = ["text"], timers = BROWSER_TIMERS 
     if (!mounted.current) return;
     if (!r.ok) { track.fail(failureText(r)); return; }
     const id = (r.data as { id?: unknown } | undefined)?.id;
-    if (level === "bus") track.ok("published at bus level (no service result)");
+    if (level === "bus") { track.ok("published at bus level (no service result)"); if (typeof id === "string") onPublished?.(id); }
     else if (typeof id === "string") track.track(id, kindSent);
     else track.info(`sent to ${INJECT_TARGET[kindSent]} (the server returned no id to follow)`);
   }
@@ -102,6 +109,7 @@ export function InjectForm({ kinds: offered = ["text"], timers = BROWSER_TIMERS 
   async function send() {
     if (busy) return;
     track.reset();
+    onSend?.();
     if (kind === "text") {
       const line = text.trim();
       if (!line) { track.fail("Type a message first."); return; }
@@ -142,7 +150,7 @@ export function InjectForm({ kinds: offered = ["text"], timers = BROWSER_TIMERS 
         const clip = new Blob(chunks, { type });
         const tooBig = clip.size > latest.current.limits.audio ? tooLarge("The recording", clip.size, latest.current.limits.audio) : undefined;
         if (tooBig) track.fail(tooBig);
-        else { setBusy(true); void sendFile("audio", clip, type).finally(() => { if (mounted.current) setBusy(false); }); }
+        else { onSend?.(); setBusy(true); void sendFile("audio", clip, type).finally(() => { if (mounted.current) setBusy(false); }); }
       };
       recorder.current = rec;
       rec.start();

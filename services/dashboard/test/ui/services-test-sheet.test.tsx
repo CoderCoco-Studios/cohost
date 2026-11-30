@@ -42,17 +42,20 @@ test("Test opens a modal dialog side sheet that takes focus, and Esc closes it a
   assert.ok(document.activeElement === opener, "focus is back on the Test button");
 });
 
-// @spec MOD-TEST-001
-test("the sheet offers the unit's isolated start and one form per declared input", async () => {
+// @spec MOD-TEST-001, DASH-BODY-UI-078
+test("the sheet offers the unit's isolated start, one form per service-level input and one Spine lab link per bus event type", async () => {
   const on = await open("salience");
-  for (const t of ["chat.message", "speech.heard", "vision.summary"]) assert.ok(within(on.sheet).getByRole("textbox", { name: `${t} data (JSON)` }) !== null, t);
-  assert.equal(within(on.sheet).getAllByRole("button", { name: /^Send / }).length, 3);
+  const links = within(on.sheet).getAllByRole("link");
+  assert.deepEqual(links.map((l) => [l.textContent, l.getAttribute("href")]), ["chat.message", "speech.heard", "vision.summary"].map((t) => [`Send ${t} from the Spine lab`, `#body/spine?unit=salience&type=${encodeURIComponent(t)}`]));
+  assert.equal(within(on.sheet).queryAllByRole("textbox").length, 0, "no bus event form of its own");
+  assert.equal(within(on.sheet).queryAllByRole("button", { name: /^Send / }).length, 0);
   assert.ok(within(on.sheet).getByRole("button", { name: "Start salience isolated" }) !== null);
   on.unmount();
   const chat = await open("chat");
   assert.ok(within(chat.sheet).getByRole("button", { name: "Start chat isolated" }) !== null);
   assert.ok(within(chat.sheet).getByRole("textbox", { name: "Message, sent as a chat message through the real pipeline" }) !== null);
   assert.equal(within(chat.sheet).getAllByRole("button", { name: /^Send / }).length, 1);
+  assert.equal(within(chat.sheet).queryAllByRole("link").length, 0, "no bus type, no link");
   chat.unmount();
   const eyes = await open("eyes");
   const img = within(eyes.sheet).getByLabelText("Image, through the real pipeline") as HTMLInputElement;
@@ -60,32 +63,7 @@ test("the sheet offers the unit's isolated start and one form per declared input
   assert.equal(img.accept, "image/png,image/jpeg,image/webp");
 });
 
-// @spec MOD-TEST-001
-test("a bus-event form starts with an editable sample, posts /inject/event {unit, type, data} and reports the bus id; a refusal is shown with its status", async () => {
-  const { app, sheet } = await open("salience");
-  app.fetch.on("POST /inject/event", { status: 202, json: { id: "17-0" } });
-  const box = within(sheet).getByRole("textbox", { name: "chat.message data (JSON)" }) as HTMLTextAreaElement;
-  assert.deepEqual(JSON.parse(box.value), sampleFor("chat.message"));
-  fireEvent.change(box, { target: { value: JSON.stringify({ platform: "twitch", user: "bob", text: "hi" }) } });
-  const user = userEvent.setup();
-  await user.click(within(sheet).getByRole("button", { name: "Send chat.message" }));
-  await waitFor(() => assert.match(within(sheet).getByRole("status").textContent ?? "", /published chat\.message.*17-0/i));
-  assert.deepEqual(JSON.parse(app.fetch.callsTo("POST /inject/event")[0]!.body!), { unit: "salience", type: "chat.message", data: { platform: "twitch", user: "bob", text: "hi" } });
-  app.fetch.on("POST /inject/event", { status: 409, json: { ok: false, detail: "service not running: salience" } });
-  await user.click(within(sheet).getByRole("button", { name: "Send chat.message" }));
-  assert.match((await within(sheet).findByRole("alert")).textContent ?? "", /409 service not running: salience/);
-});
-
-// @spec MOD-TEST-001
-test("invalid JSON is not sent and the form says why", async () => {
-  const { app, sheet } = await open("salience");
-  fireEvent.change(within(sheet).getByRole("textbox", { name: "speech.heard data (JSON)" }), { target: { value: "{not json" } });
-  await userEvent.setup().click(within(sheet).getByRole("button", { name: "Send speech.heard" }));
-  assert.match((await within(sheet).findByRole("alert")).textContent ?? "", /not valid JSON/);
-  assert.equal(app.fetch.callsTo("POST /inject/event").length, 0);
-});
-
-// @spec MOD-TEST-001
+// @spec DASH-BODY-LAB-050
 test("every bus input a manifest unit declares has a sample payload that its bus schema accepts", () => {
   const types = [...new Set(UNITS.flatMap((u) => (u.test as { inputs: string[] }).inputs).filter((t) => !["text", "image", "audio"].includes(t)))];
   assert.ok(types.length >= 5);
@@ -140,22 +118,6 @@ test("the live list shows the unit's test.observe types, including ones the main
   assert.match(t, /attention\.focus/);
   assert.match(t, /brain\.say/);
   assert.ok(!/affect\.state/.test(t));
-});
-
-// @spec MOD-TEST-001
-test("a reply carrying the injected data's own id is tagged as answering the injection", async () => {
-  const { app, sheet } = await open("cortex");
-  app.fetch.on("POST /inject/event", { status: 202, json: { id: "5-0" } });
-  fireEvent.change(within(sheet).getByRole("textbox", { name: "attention.focus data (JSON)" }), { target: { value: JSON.stringify({ id: "mine", reason: "t", score: 1 }) } });
-  await userEvent.setup().click(within(sheet).getByRole("button", { name: "Send attention.focus" }));
-  await waitFor(() => assert.equal(app.fetch.callsTo("POST /inject/event").length, 1));
-  await waitFor(() => assert.match(within(sheet).getByRole("status").textContent ?? "", /published/i));
-  push(app, frame("brain.say", { id: "mine", text: "a", emotion: "neutral" }));
-  push(app, frame("brain.say", { id: "else", text: "b", emotion: "neutral" }));
-  const rows = within(feed()).getAllByRole("listitem");
-  assert.equal(rows.length, 2);
-  assert.ok(within(rows[0]!).queryByText("answers your injection") !== null);
-  assert.ok(within(rows[1]!).queryByText("answers your injection") === null);
 });
 
 // @spec MOD-TEST-001, DASH-SHELL-UI-030
@@ -242,12 +204,12 @@ test("the Discord connector's row opens a sheet with an audio form that posts to
 
 // @spec DASH-SHELL-A11Y-005
 test("a click on the backdrop of the test sheet does not close it or discard what was typed", async () => {
-  const { sheet } = await open("voice");
+  const { sheet } = await open("chat");
   const user = userEvent.setup();
   const field = within(sheet).getAllByRole("textbox")[0] as HTMLTextAreaElement | HTMLInputElement;
   await user.type(field, "keep this");
   await user.click(sheet); // the dialog element itself is the backdrop area
-  const still = screen.getByRole("dialog", { name: "Test voice" });
+  const still = screen.getByRole("dialog", { name: "Test chat" });
   assert.ok(still === sheet, "the sheet is still open");
   assert.match((within(still).getAllByRole("textbox")[0] as HTMLInputElement).value, /keep this$/);
 });

@@ -231,3 +231,15 @@ test("subscribeInject creates the group, subscribes to inject.request with start
   assert.deepEqual(exits, [1]);
   assert.equal(errors.length, 1);
 });
+
+// @spec SHARED-INJ-014
+test("a kind's eventId rides on its inject.result, and a kind that names none puts none there", async () => {
+  const named = setup({ kinds: { text: async () => ({ detail: "sent", eventId: "42-0" }) } });
+  named.h(evt(req({ kind: "text", text: "hi", uploadId: undefined })));
+  await named.h.drain();
+  assert.deepEqual(results(named.published), [{ id: "r1", ok: true, detail: "sent", eventId: "42-0" }]);
+  const plain = setup({ kinds: { text: async () => ({ detail: "sent" }) } });
+  plain.h(evt(req({ kind: "text", text: "hi", uploadId: undefined })));
+  await plain.h.drain();
+  assert.deepEqual(results(plain.published), [{ id: "r1", ok: true, detail: "sent" }]);
+});

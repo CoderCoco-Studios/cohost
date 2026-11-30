@@ -56,7 +56,10 @@ taxonomy:
 # were designed against and do not repeat shared-runtime, which all of them use.
 # module-contract's edges follow the segments that implement it.
 # Bus-event coupling between services is not encoded here; see each LLD's
-# References section.
+# References section. The exception is a dashboard lab whose spec depends on a
+# field another segment puts on a bus event (the Attention lab on salience's
+# focus.eventId and chat's inject.result eventId): that dashboard leaf lists the
+# producing segment in blockedBy.
 arrows:
   shared-runtime:
     status: AUDITED
@@ -67,7 +70,7 @@ arrows:
     blocks: [chat, eyes, ears, mouth, salience, affect, memory/episodes, memory/viewers, memory/notes, memory/reflection, memory/runtime, cortex/think, cortex/context, voice, avatar, dashboard/server, module-contract, connections]
     blockedBy: [config, event-bus]
     detail: shared-runtime.md
-    next: "114 specs: 114 [x], 0 [ ], 0 [D]. #384: a program that is no unit (the example service) reads no projection and gets a configuration with no section (SHARED-BOOT-012). #393 built: the heartbeat interval is a fixed 5000 ms that no environment variable sets (SHARED-LIFE-007; `runService` takes a test-only `heartbeatIntervalMs`). #372: runService waits for a unit's credentials message before loading its projection (SHARED-BOOT-009 to -011); a caller that supplies its own loader (the tests, the dashboard) waits for none, and no unit's entry passes one (a test fails otherwise)."
+    next: "115 specs: 115 [x], 0 [ ], 0 [D]. #396: a kind's eventId rides on its inject.result (SHARED-INJ-014). #384: a program that is no unit (the example service) reads no projection and gets a configuration with no section (SHARED-BOOT-012). #393 built: the heartbeat interval is a fixed 5000 ms that no environment variable sets (SHARED-LIFE-007; `runService` takes a test-only `heartbeatIntervalMs`). #372: runService waits for a unit's credentials message before loading its projection (SHARED-BOOT-009 to -011); a caller that supplies its own loader (the tests, the dashboard) waits for none, and no unit's entry passes one (a test fails otherwise)."
     drift: null
 
   module-contract:
@@ -77,9 +80,9 @@ arrows:
     audited: 2026-11-14
     audited_sha: cb06bf3
     blocks: []
-    blockedBy: [config, event-bus, control-plane, dashboard/server, dashboard/shell, dashboard/settings, shared-runtime]
+    blockedBy: [config, event-bus, control-plane, dashboard/server, dashboard/shell, dashboard/settings, dashboard/body, shared-runtime]
     detail: module-contract.md
-    next: "65 specs: 63 [x], 2 [ ], 0 [D]. #393 built: MOD-CFG-001, `GET /config/schema` serves the host-only `stack` section. #372 built: the settings routes over the store (MOD-CFG-003 to -017), the seed check (MOD-MAN-011), the per-unit boot tests against a projection of the declared sections (MOD-MAN-018). Open: MOD-TEST-007 and -008, the live-stack tools run, which needs Docker (owner hands-on check)."
+    next: "65 specs: 63 [x], 2 [ ], 0 [D]. #396: the test side sheet links each bus event type to the Spine lab's raw event form and holds no bus event form (MOD-TEST-001). #393 built: MOD-CFG-001, `GET /config/schema` serves the host-only `stack` section. #372 built: the settings routes over the store (MOD-CFG-003 to -017), the seed check (MOD-MAN-011), the per-unit boot tests against a projection of the declared sections (MOD-MAN-018). Open: MOD-TEST-007 and -008, the live-stack tools run, which needs Docker (owner hands-on check)."
     drift: null
 
 
@@ -104,7 +107,7 @@ arrows:
     blocks: [working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory/episodes, memory/viewers, memory/notes, memory/runtime, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, voice, avatar, dashboard/server, dashboard/viewers, dashboard/body, dashboard/say, dashboard/avatar, shared-runtime, connections, module-contract]
     blockedBy: [config]
     detail: event-bus.md
-    next: "221 specs: 216 [x], 0 [ ], 5 [D]. #396: control carries an operator say's line id (BUS-EVT-062), control and brain.say a line's own voice and speed (BUS-EVT-063), and control, brain.say and the voice events the preview flag, with [\"dashboard\"] a preview's route (BUS-EVT-064, BUS-EVT-023). #392: tests take the ports they hand code under test from reservePort (BUS-TEST-013 to -015). BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 build through the mise tasks (#344). (The early-reply events BUS-EVT-052 to 060, the 37-payload catalogue and the timing stamps of BUS-EVT-024 are built, #221)."
+    next: "223 specs: 218 [x], 0 [ ], 5 [D]. #396: a focus names the bus id of its event (BUS-EVT-065) and inject.result the event the target published (BUS-EVT-066); control carries an operator say's line id (BUS-EVT-062), control and brain.say a line's own voice and speed (BUS-EVT-063), and control, brain.say and the voice events the preview flag, with [\"dashboard\"] a preview's route (BUS-EVT-064, BUS-EVT-023). #392: tests take the ports they hand code under test from reservePort (BUS-TEST-013 to -015). BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 build through the mise tasks (#344). (The early-reply events BUS-EVT-052 to 060, the 37-payload catalogue and the timing stamps of BUS-EVT-024 are built, #221)."
     drift: null
 
   model-backends:
@@ -149,10 +152,10 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: []
+    blocks: [dashboard/body]
     blockedBy: [config, event-bus]
     detail: chat.md
-    next: "161 specs: 156 [x], 5 [ ], 0 [D]. #372 built: CHAT-TW-011 keeps the refreshed token encrypted under the unit state key. Open: the Twitch removals CHAT-TW-014 to 017 held for the live check on #330; CHAT-HEALTH-011 needs a live check of the YouTube reader."
+    next: "162 specs: 157 [x], 5 [ ], 0 [D]. #396: an injection's inject.result names the chat.message it made (CHAT-INJ-015). #372 built: CHAT-TW-011 keeps the refreshed token encrypted under the unit state key. Open: the Twitch removals CHAT-TW-014 to 017 held for the live check on #330; CHAT-HEALTH-011 needs a live check of the YouTube reader."
     drift: null
 
   eyes:
@@ -197,10 +200,10 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: [dashboard/say]
+    blocks: [dashboard/say, dashboard/body]
     blockedBy: [config, event-bus, region-hooks, working-memory, tools]
     detail: salience.md
-    next: "171 specs: 170 [x], 0 [ ], 1 [D]. #396: a preview brain.say is ignored (SAL-BUSY-009). The interjection half of early reply (SAL-INTJ-001 to 024, #226) is built, with SAL-BARGE-001, SAL-PROV-016 and SAL-TRIG-001 met; a refreshed audit is needed before the segment is marked AUDITED. Early reply's salience half (SAL-PROV-001 to 034, SAL-IN-001 and 007, SAL-FOCUS-004 and 006, SAL-TRIG-001 and 002) is built. Counting a burst once, the guarded scorer prompt (#172), viewer keys, chat.removed forgetting (#182) and due timer reminders (#209, SAL-REM) are built. 1 [D] is SAL-TRIG-010."
+    next: "172 specs: 171 [x], 0 [ ], 1 [D]. #396: a chat, speech or vision focus names its event's bus id (SAL-FOCUS-009); a preview brain.say is ignored (SAL-BUSY-009). The interjection half of early reply (SAL-INTJ-001 to 024, #226) is built, with SAL-BARGE-001, SAL-PROV-016 and SAL-TRIG-001 met; a refreshed audit is needed before the segment is marked AUDITED. Early reply's salience half (SAL-PROV-001 to 034, SAL-IN-001 and 007, SAL-FOCUS-004 and 006, SAL-TRIG-001 and 002) is built. Counting a burst once, the guarded scorer prompt (#172), viewer keys, chat.removed forgetting (#182) and due timer reminders (#209, SAL-REM) are built. 1 [D] is SAL-TRIG-010."
     drift: null
 
   affect:
@@ -500,10 +503,10 @@ arrows:
     sampled: 2026-10-31
     audited: 2026-11-14
     audited_sha: cb06bf3
-    blocks: []
-    blockedBy: [event-bus]
+    blocks: [module-contract]
+    blockedBy: [event-bus, salience, chat]
     detail: dashboard/body.md
-    next: "119 specs: 114 [x], 2 [ ], 3 [D]. A preview is badged in the feed and left out of Mouth's count and speaking state (DASH-BODY-047, DASH-BODY-FLOW-022). The Mouth lab's What happened shows the say timeline, Pick a voice sends a line's own voice and speed, and Preview in this tab plays a line here only (#396). Open: the figure's Holo Classic look and parallax (DASH-BODY-011, -044, checked by eye); deferred lab capabilities that wait on other segments (per-line pitch), the Attention lab's focus match and the Services test sheet's Spine link."
+    next: "119 specs: 116 [x], 2 [ ], 1 [D]. A preview is badged in the feed and left out of Mouth's count and speaking state (DASH-BODY-047, DASH-BODY-FLOW-022). The Mouth lab's What happened shows the say timeline, Pick a voice sends a line's own voice and speed, and Preview in this tab plays a line here only; the Attention lab shows the focus on its test input, and the Services test sheet links to the Spine lab's raw event form (#396). Open: the figure's Holo Classic look and parallax (DASH-BODY-011, -044, checked by eye); deferred: per-line pitch (DASH-BODY-LAB-016), which waits on voice."
     drift: null
 
   dashboard/say:

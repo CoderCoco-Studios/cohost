@@ -37,7 +37,7 @@ export const tooLarge = (name: string, size: number, limit: number): string => `
 export const failureText = (r: Extract<ApiResult<unknown>, { ok: false }>): string => (r.locked || r.status === 0 ? r.detail : `${r.status} ${r.detail}`);
 
 /** An `inject.result`'s data as the status line states it. */
-export interface InjectResult { id: string; ok?: boolean; detail?: string }
+export interface InjectResult { id: string; ok?: boolean; detail?: string; eventId?: string }
 export function resultStatus(r: InjectResult): { tone: "ok" | "bad"; text: string } {
   const detail = typeof r.detail === "string" && r.detail ? `: ${r.detail}` : "";
   return r.ok ? { tone: "ok", text: `ok${detail}` } : { tone: "bad", text: `failed${detail}` };

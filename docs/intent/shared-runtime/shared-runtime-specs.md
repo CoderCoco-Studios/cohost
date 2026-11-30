@@ -84,6 +84,7 @@ Terms: "the service" is the service that calls the module; "the bootstrap" is `r
 - [x] **SHARED-INJ-011**: When a kind function returns, the inject handler shall publish `inject.result` with the request's `id`, `ok` true and the function's detail; if the function throws or rejects, it shall publish `ok` false with the error text as detail.
 - [x] **SHARED-INJ-012**: If publishing an `inject.result` fails, then the inject handler shall log a warning and continue with the next queued request.
 - [x] **SHARED-INJ-013**: If the upload named by an `image` or `audio` request is missing from Redis (never stored, already taken or expired), then the inject handler shall publish `inject.result` with `ok` false and detail "upload expired or missing", without calling the kind function. <!-- test: packages/shared/test/inject-handler.test.ts -->
+- [x] **SHARED-INJ-014**: When a kind function returns an `eventId`, the inject handler shall carry that `eventId` on the request's `inject.result` (event-bus BUS-EVT-066); when it returns none, the `inject.result` shall carry none. <!-- test: packages/shared/test/inject-handler.test.ts -->
 
 ## Audio (SHARED-AUDIO)
 

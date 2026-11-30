@@ -4,12 +4,12 @@ The Body page: the dashboard's home, the figure, the event flow, the feed scopin
 
 ## Status
 
-**MAPPED.** 119 specs: 114 implemented, 2 gaps, 3 deferred. The Body page (`services/dashboard/ui/src/screens/body/`) is built: the part map `parts.ts`, the event flow `flow.ts` and `packets.ts`, the feed's scoping `feedScope.ts`, the status strip's `tiles.ts`, the Wiring lists `wiring.ts`, the figure `Figure.tsx` and one module per lab under `labs/`. The Mouth lab's Pick a voice sends a line's own voice and speed (DASH-BODY-LAB-011 to -014), and its Preview in this tab plays a line in this tab only (DASH-BODY-LAB-018). Deferred: the lab capabilities that wait on other segments (the per-line pitch, the Attention lab's focus match, the Services test sheet's Spine link). Gaps: the figure's Holo Classic look (DASH-BODY-011) and its parallax (DASH-BODY-044), checked by eye.
+**MAPPED.** 119 specs: 116 implemented, 2 gaps, 1 deferred. The Body page (`services/dashboard/ui/src/screens/body/`) is built: the part map `parts.ts`, the event flow `flow.ts` and `packets.ts`, the feed's scoping `feedScope.ts`, the status strip's `tiles.ts`, the Wiring lists `wiring.ts`, the figure `Figure.tsx` and one module per lab under `labs/`. The Mouth lab's Pick a voice sends a line's own voice and speed (DASH-BODY-LAB-011 to -014), and its Preview in this tab plays a line in this tab only (DASH-BODY-LAB-018); a preview is badged in the feed and left out of Mouth's count and speaking state (DASH-BODY-047, DASH-BODY-FLOW-022). The Attention lab shows what attention did with its test input (DASH-BODY-LAB-092), and the Services test sheet links each bus event type to the Spine lab's raw event form (DASH-BODY-UI-078). Deferred: the per-line pitch (DASH-BODY-LAB-016), which waits on voice. Gaps: the figure's Holo Classic look (DASH-BODY-011) and its parallax (DASH-BODY-044), checked by eye.
 
 Orientation:
 
 - Design: [body-design.md](../../intent/dashboard/body/body-design.md); the shared process, listener and gate model is the sub-HLD's.
-- Cross-segment edges: The labs exercise every region through its real code path and bus events; the Mouth lab's line is the say leaf's.
+- Cross-segment edges: The labs exercise every region through its real code path and bus events; the Mouth lab's line is the say leaf's. The Attention lab follows a test input by the bus id of its event: salience names it on the focus (SAL-FOCUS-009) and chat on its `inject.result` (CHAT-INJ-015), on the event-bus fields BUS-EVT-065 and BUS-EVT-066. The Spine lab's raw event form is the dashboard's one bus-event form; the Services test sheet links to it (DASH-BODY-UI-078, module-contract MOD-TEST-001).
 
 ## References
 
@@ -21,7 +21,7 @@ Orientation:
 - docs/intent/dashboard/body/body-design.md
 
 ### EARS
-- docs/intent/dashboard/body/body-specs.md (119 specs, prefix `DASH-BODY`: 114 `[x]`, 2 `[ ]`, 3 `[D]`)
+- docs/intent/dashboard/body/body-specs.md (119 specs, prefix `DASH-BODY`: 116 `[x]`, 2 `[ ]`, 1 `[D]`)
 
 ### Tests
 `@spec DASH-BODY-` annotations are in:
@@ -86,7 +86,7 @@ Orientation:
 |----------|----------|-------------|----------|------|
 | Body page (BODY) | DASH-BODY-001 to DASH-BODY-047 | 45 | 0 | 2 |
 | Event flow (FLOW) | DASH-BODY-FLOW-001 to DASH-BODY-FLOW-022 | 22 | 0 | 0 |
-| Labs (LAB) | DASH-BODY-LAB-001 to DASH-BODY-LAB-132 (42 IDs) | 40 | 2 | 0 |
-| Lab controls | DASH-BODY-UI-009 to DASH-BODY-UI-080 (8 IDs) | 7 | 1 | 0 |
+| Labs (LAB) | DASH-BODY-LAB-001 to DASH-BODY-LAB-132 (42 IDs) | 41 | 1 | 0 |
+| Lab controls | DASH-BODY-UI-009 to DASH-BODY-UI-080 (8 IDs) | 8 | 0 | 0 |
 
-**Summary:** 119 specs: 114 implemented, 3 deferred, 2 gaps.
+**Summary:** 119 specs: 116 implemented, 1 deferred, 2 gaps.

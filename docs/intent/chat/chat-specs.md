@@ -94,6 +94,7 @@ Segment `chat` (prefix `CHAT`). LLD: [chat-design.md](chat-design.md). Markers: 
 - [x] **CHAT-INJ-011**: When a valid text `inject.request` for chat arrives, the chat service shall publish `chat.message` with `text` equal to `boundText(text, viewer_text.max_chars)`, the same bound the chat filter applies to real chat.
 - [x] **CHAT-INJ-012**: When a valid text `inject.request` for chat arrives, the chat service shall publish `chat.message` with `user` equal to `boundText(meta.user, viewer_text.max_name_chars)`, or `injected_viewer` when `meta.user` is absent or bounds to nothing.
 - [x] **CHAT-INJ-014**: When a valid text `inject.request` for chat names `meta.platform` `youtube`, the chat service shall publish `chat.message` with `platform` `youtube` and no `userId` and no `messageId`, and shall contact no platform. <!-- test: services/chat/test/inject.test.ts -->
+- [x] **CHAT-INJ-015**: When the chat service publishes the `chat.message` of a valid text `inject.request`, it shall answer the request with an `inject.result` whose `eventId` is that `chat.message`'s bus id (event-bus BUS-EVT-066), so the caller can find the event its injection made. <!-- test: services/chat/test/inject.test.ts -->
 
 ## Health
 

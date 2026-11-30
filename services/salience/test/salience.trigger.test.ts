@@ -5,6 +5,8 @@ import { Module } from "@cohost/modules";
 import { FakeBus, event, recordingLog, silentLog, testConfig } from "@cohost/testing";
 import { Salience } from "../src/salience.js";
 import { scoreRules, type ScoreInput, type ScoreOutput } from "../src/scoring.js";
+/** A focus without its `eventId`, the bus id SAL-FOCUS-009 checks on its own. */
+const bare = (f: object | undefined) => Object.fromEntries(Object.entries(f ?? {}).filter(([k]) => k !== "eventId"));
 
 // Speech trigger: a final speech.heard starts a decision at once (SAL-TRIG-*). The fake clock is never advanced in these tests, so
 // any focus they see came from the trigger, not from the poll or a cooldown ending.
@@ -44,7 +46,7 @@ test("trigger: a speech.heard publishes attention.focus with no tick call and no
   await s.onEvent(speech("look at this"));
   await flush();
   assert.equal(bus.of("attention.focus").length, 1);
-  assert.deepEqual(bus.of("attention.focus")[0]!.focus, { kind: "speech", who: "Chris", text: "look at this", mention: false });
+  assert.deepEqual(bare(bus.of("attention.focus")[0]!.focus), { kind: "speech", who: "Chris", text: "look at this", mention: false });
   assert.equal(tick.mock.callCount(), 1, "the trigger runs the same tick() pass the poll runs");
 });
 

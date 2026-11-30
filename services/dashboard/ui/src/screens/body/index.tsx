@@ -11,7 +11,7 @@ import { useApi, useFeed, useFeedClock } from "../../state/hooks";
 import { useStore } from "../../state/store";
 import { Feed } from "./Feed";
 import { Figure } from "./Figure";
-import { LABS } from "./labs";
+import { LABS, type LabProps } from "./labs";
 import { bodyModel, type BodyModel } from "./model";
 import { PARTS, parentOf, part, type PartId } from "./parts";
 import { keyNumber, partStatus, type TileInputs } from "./tiles";
@@ -97,7 +97,7 @@ function FlowControls({ model }: { model: BodyModel }) {
 
 /** The open lab: the part's name as the page's `<h1>`, a line naming what it is and its units, Back, then its sections. */
 // @spec DASH-BODY-010
-function Lab({ id, model, statuses }: { id: PartId; model: BodyModel; statuses: Partial<Record<PartId, StatusInfo>> }) {
+function Lab({ id, model, statuses, pick }: { id: PartId; model: BodyModel; statuses: Partial<Record<PartId, StatusInfo>>; pick: LabProps["pick"] }) {
   const p = part(id)!;
   const parent = parentOf(id);
   const runs = p.units.length ? `Runs on: ${p.units.join(", ")}.` : "Its status is the bus reachability.";
@@ -109,7 +109,7 @@ function Lab({ id, model, statuses }: { id: PartId; model: BodyModel; statuses: 
       </div>
       <h1 id={`lab-${id}-h`} className="page-title" tabIndex={-1}>{p.name}</h1>
       <p className="lab-about">{`${p.about[0]!.toUpperCase()}${p.about.slice(1)}. ${runs}`}</p>
-      {LABS[id]({ model, onOpen: open, statuses })}
+      {LABS[id]({ model, onOpen: open, statuses, pick })}
     </article>
   );
 }
@@ -123,6 +123,8 @@ export function Screen({ route }: ScreenProps) {
   const model = useBodyModel();
   const statuses = useStatuses();
   const id = route.part;
+  const { unit, type } = route;
+  const pick = useMemo(() => (unit || type ? { ...(unit ? { unit } : {}), ...(type ? { type } : {}) } : undefined), [unit, type]);
   const follow = useCallback((line: string) => { model.follow(line); open("spine"); }, [model]);
   return (
     <div className={id ? "body-lab" : "body-overview"}>
@@ -131,7 +133,7 @@ export function Screen({ route }: ScreenProps) {
         <Figure model={model} open={id} onOpen={(p) => open(p)} statuses={statuses} />
         <FlowControls model={model} />
       </div>
-      {id ? <div className="body-side"><Lab id={id} model={model} statuses={statuses} /></div> : <StatusStrip model={model} statuses={statuses} />}
+      {id ? <div className="body-side"><Lab id={id} model={model} statuses={statuses} pick={pick} /></div> : <StatusStrip model={model} statuses={statuses} />}
       <div className="body-feed-wrap"><Feed scope={id ?? "overview"} model={model} onFollow={follow} /></div>
     </div>
   );

@@ -12,15 +12,19 @@ export interface Route {
   part?: PartId;
   /** The Viewers screen's search text (`#viewers?q=<text>`). */
   q?: string;
+  /** The unit and the bus event type the Spine lab's raw event form opens with (`#body/spine?unit=<unit>&type=<type>`). */
+  unit?: string;
+  type?: string;
 }
 
 const decode = (s: string): string => { try { return decodeURIComponent(s); } catch { return s; } };
 
 /**
- * Reads a route from a URL hash (DASH-SHELL-NAV-001): `#body` and its part hashes, `#services`, `#viewers` with an optional `?q=`,
+ * Reads a route from a URL hash (DASH-SHELL-NAV-001): `#body` and its part hashes (the Spine's with an optional `?unit=&type=`,
+ * DASH-BODY-UI-078), `#services`, `#viewers` with an optional `?q=`,
  * `#settings` with an optional section. An empty or unknown hash, and an unknown part under `#body/`, is the Body overview.
  */
-// @spec DASH-SHELL-NAV-001, DASH-BODY-004
+// @spec DASH-SHELL-NAV-001, DASH-BODY-004, DASH-BODY-UI-078
 export function parseHash(hash: string): Route {
   const raw = hash.replace(/^#/, "");
   const [path = "", query = ""] = raw.split(/\?(.*)/s);
@@ -29,7 +33,11 @@ export function parseHash(hash: string): Route {
   if (!view) return { view: "body" };
   if (view === "body") {
     const p = rest.length ? partByHash(`#${path}`) : undefined;
-    return p ? { view, part: p.id } : { view };
+    if (!p) return { view };
+    if (p.id !== "spine") return { view, part: p.id };
+    const params = new URLSearchParams(query);
+    const unit = params.get("unit"), type = params.get("type");
+    return { view, part: p.id, ...(unit ? { unit } : {}), ...(type ? { type } : {}) };
   }
   if (view === "viewers") {
     const q = new URLSearchParams(query).get("q");
@@ -41,7 +49,11 @@ export function parseHash(hash: string): Route {
 }
 
 export function formatHash(route: Route): string {
-  if (route.view === "body") return route.part ? (part(route.part)?.hash ?? "#body") : "#body";
+  if (route.view === "body") {
+    const hash = route.part ? (part(route.part)?.hash ?? "#body") : "#body";
+    const pick = route.part === "spine" ? [route.unit ? `unit=${encodeURIComponent(route.unit)}` : "", route.type ? `type=${encodeURIComponent(route.type)}` : ""].filter(Boolean) : [];
+    return pick.length ? `${hash}?${pick.join("&")}` : hash;
+  }
   if (route.view === "viewers") return route.q ? `#viewers?q=${encodeURIComponent(route.q)}` : "#viewers";
   return `#${route.view}${route.view === "settings" && route.section ? `/${encodeURIComponent(route.section)}` : ""}`;
 }
@@ -73,6 +85,6 @@ export function useRoute(): [Route, (route: Route) => void] {
 // A parsed route is a new object each render; keep one per distinct route so effects keyed on it stay quiet.
 let last: Route = { view: "body" };
 function useStableRoute(next: Route): Route {
-  if (last.view !== next.view || last.section !== next.section || last.part !== next.part || last.q !== next.q) last = next;
+  if (last.view !== next.view || last.section !== next.section || last.part !== next.part || last.q !== next.q || last.unit !== next.unit || last.type !== next.type) last = next;
   return last;
 }

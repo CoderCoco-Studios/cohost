@@ -76,6 +76,14 @@ export interface SalienceDeps {
   random?: () => number;
 }
 
+/**
+ * `{ eventId }` with the bus id of the event a window entry was built from, or nothing for an entry built from no single bus
+ * event: an unfinished utterance's entry (`unfinished:<utteranceId>`) or an early pass's transient (`early:…`) (SAL-FOCUS-009).
+ */
+function busIdOf(e: Exclude<ContextEvent, { kind: "self" }>): { eventId?: string } {
+  return e.eventId.startsWith("unfinished:") || e.eventId.startsWith("early:") ? {} : { eventId: e.eventId };
+}
+
 /** The words of a transcript as SAL-BARGE-005 counts them: whitespace-separated tokens holding a letter or a number. */
 function wordsOf(text: string): string[] {
   return text.split(/\s+/).filter((t) => /[\p{L}\p{N}]/u.test(t));
@@ -442,7 +450,7 @@ export class Salience {
   /**
    * Confirms the held provisional focus with the final's fields and timing, marks the scored events and the final seen, and
    * holds the cortex as `thinking` with no cooldown (SAL-PROV-013, SAL-PROV-014, SAL-PROV-034).
-   * @spec SAL-PROV-013, SAL-PROV-014, SAL-PROV-023, SAL-PROV-034, SAL-FOCUS-006
+   * @spec SAL-PROV-013, SAL-PROV-014, SAL-PROV-023, SAL-PROV-034, SAL-FOCUS-006, SAL-FOCUS-009
    */
   private async confirm(d: BusEvent<"speech.heard">["data"], entry: ContextEvent, h: Held): Promise<void> {
     this.held = undefined;
@@ -461,7 +469,7 @@ export class Salience {
         outcome: "confirm",
         reason: h.reason,
         score: h.score,
-        focus: { kind: "speech", who: d.speaker, ...(d.speakerId !== undefined ? { speakerId: d.speakerId } : {}), text: entry.kind === "speech" ? entry.text : d.text, source: d.source },
+        focus: { kind: "speech", who: d.speaker, ...(d.speakerId !== undefined ? { speakerId: d.speakerId } : {}), text: entry.kind === "speech" ? entry.text : d.text, source: d.source, ...(entry.kind !== "self" ? busIdOf(entry) : {}) }, // @spec SAL-FOCUS-009
         ...propagatedFlags(entry),
         ...(timing ? { timing } : {}),
       });
@@ -779,15 +787,16 @@ export class Salience {
     const f = decision.focus;
     const r = decision.reminder;
     const info = f?.kind === "speech" ? this.speechInfo.get(f) : undefined;
+    const named = !r && f && f.kind !== "self" ? busIdOf(f) : undefined; // @spec SAL-FOCUS-009
     try {
     await this.d.bus.publish("attention.focus", { // @spec SAL-FOCUS-003
       reason: decision.reason,
       score: decision.score,
       focus:
         r ? { kind: "reminder", text: r.note } // @spec SAL-REM-005
-        : f?.kind === "chat" ? { kind: "chat", who: f.user, text: f.text, mention: f.mention }
-        : f?.kind === "speech" ? { kind: "speech", who: f.speaker, ...(info?.speakerId !== undefined ? { speakerId: info.speakerId } : {}), text: f.text, ...(info?.source !== undefined ? { source: info.source } : {}) }
-        : f?.kind === "vision" ? { kind: "vision", text: f.text }
+        : f?.kind === "chat" ? { kind: "chat", who: f.user, text: f.text, mention: f.mention, ...named }
+        : f?.kind === "speech" ? { kind: "speech", who: f.speaker, ...(info?.speakerId !== undefined ? { speakerId: info.speakerId } : {}), text: f.text, ...(info?.source !== undefined ? { source: info.source } : {}), ...named }
+        : f?.kind === "vision" ? { kind: "vision", text: f.text, ...named }
         : undefined,
       ...(info?.utteranceId !== undefined ? { utteranceId: info.utteranceId } : {}), // @spec SAL-PROV-028
       ...(f?.kind === "speech" && f.timing?.audioEndedAt !== undefined

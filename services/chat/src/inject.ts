@@ -12,10 +12,10 @@ export interface InjectDeps {
   now?: () => number;
 }
 
-// @spec CHAT-INJ-010, CHAT-INJ-014, CHAT-INJ-004, CHAT-INJ-005, CHAT-INJ-006, CHAT-INJ-007, CHAT-INJ-008, CHAT-INJ-011, CHAT-INJ-012
+// @spec CHAT-INJ-010, CHAT-INJ-014, CHAT-INJ-015, CHAT-INJ-004, CHAT-INJ-005, CHAT-INJ-006, CHAT-INJ-007, CHAT-INJ-008, CHAT-INJ-011, CHAT-INJ-012
 /**
  * Handles `inject.request` for chat through the shared inject handler (target `chat`, the one kind `text`): the text
- * is published as an injected `chat.message`, as a viewer. `chat.ignore_users` / `chat.ignore_prefixes` are deliberately
+ * is published as an injected `chat.message`, as a viewer, and the `inject.result` names that message's bus id. `chat.ignore_users` / `chat.ignore_prefixes` are deliberately
  * NOT applied (a dropped test is useless), and nothing here depends on `chat.sources` or a Twitch connection.
  */
 export function createInjectHandler(d: InjectDeps): InjectHandler {
@@ -27,7 +27,7 @@ export function createInjectHandler(d: InjectDeps): InjectHandler {
         const text = boundText(r.text ?? "", max_chars);
         if (!text) return { ok: false, detail: "blank text" };
         const user = boundText(r.meta?.user ?? "", max_name_chars) || "injected_viewer";
-        await d.bus.publish("chat.message", {
+        const eventId = await d.bus.publish("chat.message", {
           platform: r.meta?.platform ?? "twitch",
           user,
           text,
@@ -38,7 +38,7 @@ export function createInjectHandler(d: InjectDeps): InjectHandler {
           remember: r.remember,
         });
         d.log.info({ id: r.id, user }, "injected chat message");
-        return {};
+        return { eventId }; // the message's bus id, so the caller can follow its injection (CHAT-INJ-015)
       },
     },
   });

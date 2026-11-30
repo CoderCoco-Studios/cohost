@@ -15,7 +15,7 @@ function stage(opts: { version: string; addon: boolean }): { dir: string; entry:
   const dir = mkdtempSync(join(tmpdir(), "native-facade-"));
   mkdirSync(join(dir, "packages/config/src"), { recursive: true });
   mkdirSync(join(dir, "build/native"), { recursive: true });
-  copyFileSync(join(repoRoot, "packages/config/src/native.ts"), join(dir, "packages/config/src/native.ts"));
+  for (const f of ["native.ts", "errors.ts"]) copyFileSync(join(repoRoot, "packages/config/src", f), join(dir, "packages/config/src", f));
   writeFileSync(join(dir, "build/native/constants.js"), `export const COHOST_CONFIG_VERSION = "${opts.version}";\n`);
   writeFileSync(join(dir, "build/native/constants.d.ts"), "export declare const COHOST_CONFIG_VERSION: string;\n");
   if (opts.addon) copyFileSync(join(repoRoot, "build/native", ADDON), join(dir, "build/native", ADDON));

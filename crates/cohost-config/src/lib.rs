@@ -4,8 +4,14 @@
 
 pub mod atomic;
 pub mod error;
+pub mod json_api;
 pub mod paths;
+pub mod pipeline;
+pub mod projection;
 pub mod schema;
+pub mod secrets;
+pub mod units;
+pub mod yaml;
 
 /// The crate's version, reported by the addon and compared with the one the TypeScript facade was built against (CORE-BND-007).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

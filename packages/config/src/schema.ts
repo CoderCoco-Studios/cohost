@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isLanEntry } from "./egress.js";
+import { nativeIsSecretPrefix, nativeSecretPathMatches, nativeSecretPathOf } from "./native.js";
 
 // @spec CFG-SCH-007
 export const Emotion = z.enum([
@@ -29,24 +30,14 @@ export const SECRET_PATHS: readonly string[] = [
 
 /** Whether a dotted path matches a secret path: a `*` segment matches one non-empty key, and the segment counts are equal. */
 // @spec CFG-SEC-016
-export function secretPathMatches(path: string, pattern: string): boolean {
-  const a = path.split(".");
-  const b = pattern.split(".");
-  return a.length === b.length && b.every((seg, i) => (seg === "*" ? a[i] !== "" : seg === a[i]));
-}
+export const secretPathMatches = (path: string, pattern: string): boolean => nativeSecretPathMatches(path, pattern);
 
 /** The secret path (CFG-SEC-003) a dotted path matches, or undefined when it is not a credential. */
 // @spec CFG-SEC-016
-export const secretPathOf = (path: string): string | undefined => SECRET_PATHS.find((p) => secretPathMatches(path, p));
+export const secretPathOf = (path: string): string | undefined => nativeSecretPathOf(path);
 
 /** Whether a dotted path is a proper prefix of some secret path, so a mapping may sit there (`llm`, `tools.servers`, ...). */
-export function isSecretPrefix(path: string): boolean {
-  const a = path.split(".");
-  return SECRET_PATHS.some((p) => {
-    const b = p.split(".");
-    return b.length > a.length && a.every((seg, i) => b[i] === "*" ? seg !== "" : b[i] === seg);
-  });
-}
+export const isSecretPrefix = (path: string): boolean => nativeIsSecretPrefix(path);
 
 export const EMOTIONS = Emotion.options;
 

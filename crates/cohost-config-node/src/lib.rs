@@ -58,3 +58,88 @@ pub fn parse_section(section: String, json: String) -> Result<String> {
 pub fn parse_expression_map(json: String) -> Result<String> {
     cohost_config::schema::parse_expression_map_json(&json).map_err(fail)
 }
+
+use cohost_config::json_api as api;
+
+#[napi]
+pub fn load_config(opts: String) -> Result<String> {
+    api::load_config(&opts).map_err(fail)
+}
+
+#[napi]
+pub fn read_projection(dir: Option<String>) -> Result<String> {
+    api::read_projection(dir).map_err(fail)
+}
+
+#[napi]
+pub fn load_personality(dir: Option<String>) -> Result<String> {
+    api::load_personality(dir).map_err(fail)
+}
+
+#[napi]
+pub fn load_expressions(dir: Option<String>) -> Result<String> {
+    api::load_expressions(dir).map_err(fail)
+}
+
+#[napi]
+pub fn parse_config_text(text: String, secrets: String, overrides: String) -> Result<String> {
+    api::parse_config_text(&text, &secrets, &overrides).map_err(fail)
+}
+
+#[napi]
+pub fn decode_isolation(value: Option<String>) -> Result<String> {
+    api::decode_isolation(value).map_err(fail)
+}
+
+#[napi]
+pub fn encode_isolation(overrides: String) -> Result<String> {
+    api::encode_isolation(&overrides).map_err(fail)
+}
+
+#[napi]
+pub fn isolation_overridden_keys(value: Option<String>) -> String {
+    api::isolation_overridden_keys(value)
+}
+
+#[napi]
+pub fn placeholder_issues(raw: String) -> Result<String> {
+    api::placeholder_issues(&raw).map_err(fail)
+}
+
+#[napi]
+pub fn coerce_empty_numbers(raw: String) -> Result<String> {
+    api::coerce_empty_numbers(&raw).map_err(fail)
+}
+
+#[napi]
+pub fn unit_settings() -> String {
+    api::unit_settings()
+}
+
+#[napi]
+pub fn parse_yaml(text: String) -> Result<String> {
+    api::parse_yaml(&text).map_err(fail)
+}
+
+#[napi]
+pub fn secret_path_matches(path: String, pattern: String) -> bool {
+    cohost_config::secrets::secret_path_matches(&path, &pattern)
+}
+
+#[napi]
+pub fn secret_path_of(path: String) -> Option<String> {
+    cohost_config::secrets::secret_path_of(&path).map(str::to_string)
+}
+
+#[napi]
+pub fn is_secret_prefix(path: String) -> bool {
+    cohost_config::secrets::is_secret_prefix(&path)
+}
+
+#[napi]
+pub fn units_reading_section(section: String) -> Vec<String> {
+    cohost_config::units::units_reading_section(&section)
+        .into_iter()
+        .map(str::to_string)
+        .collect()
+}

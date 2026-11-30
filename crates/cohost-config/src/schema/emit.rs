@@ -5,6 +5,7 @@ use serde_json::{Map, Value, json};
 
 use super::node::{Kind, Node, NumCheck, StrCheck};
 use super::sections::{DEFAULT_VISION_PROMPT, EMOTIONS, LOG_LEVELS, SECRET_PATHS, config_schema};
+use crate::pipeline::ISOLATION_OVERRIDES;
 
 fn ts_string(s: &str) -> String {
     serde_json::to_string(s).expect("a string encodes")
@@ -175,6 +176,14 @@ pub fn config_schema_json() -> String {
     serde_json::to_string_pretty(&doc).expect("a schema encodes") + "\n"
 }
 
+fn isolation_object() -> String {
+    let map: serde_json::Map<String, Value> = ISOLATION_OVERRIDES
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), json!(v)))
+        .collect();
+    Value::Object(map).to_string()
+}
+
 /// The text of `constants.js`.
 pub fn constants_js() -> String {
     format!(
@@ -183,12 +192,14 @@ export const COHOST_CONFIG_VERSION = {};\n\
 export const EMOTIONS = {};\n\
 export const LOG_LEVELS = {};\n\
 export const SECRET_PATHS = {};\n\
-export const DEFAULT_VISION_PROMPT = {};\n",
+export const DEFAULT_VISION_PROMPT = {};\n\
+export const ISOLATION_OVERRIDES = {};\n",
         ts_string(crate::VERSION),
         json!(EMOTIONS),
         json!(LOG_LEVELS),
         json!(SECRET_PATHS),
         ts_string(DEFAULT_VISION_PROMPT),
+        isolation_object(),
     )
 }
 
@@ -201,4 +212,5 @@ export declare const LOG_LEVELS: readonly [\"fatal\", \"error\", \"warn\", \"inf
 export declare const SECRET_PATHS: readonly string[];\n\
 export declare const DEFAULT_VISION_PROMPT: string;\n"
         .to_string()
+        + &format!("export declare const ISOLATION_OVERRIDES: {{ readonly {} }};\n", ISOLATION_OVERRIDES.iter().map(|(k, v)| format!("{k}: {}", ts_string(v))).collect::<Vec<_>>().join("; readonly "))
 }

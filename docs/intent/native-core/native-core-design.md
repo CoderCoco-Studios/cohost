@@ -30,6 +30,14 @@ Design philosophy: one source for each piece of behavior, in Rust; the TypeScrip
 
 Each wrapper is its own addon, so a service that needs only the configuration loads only `cohost-config-node` and not the SQLite engine or the Compose code. The three Node packages keep their names and import paths.
 
+## Known differences from the TypeScript package
+
+The Rust crate reads YAML with `serde_yaml_ng` and not the `yaml` package, and a comparison test runs both over a corpus. They agree on every text of the corpus (booleans, numbers, anchors, merge keys, multiple documents, duplicate keys, which both refuse) except two, kept on purpose: a number written with a leading zero (`010`) stays text, where `yaml` reads it as decimal, and a syntax error reports its line and column without the `yaml` package's reason code (`not valid YAML at line 3, column 5`), since a parser's own message can quote the source line, which may hold a credential.
+
+The unknown-key report (CFG-LOAD-005) judges a key against the schema and not against a parsed tree: a key whose value parsed to nothing (`llm.provider: ""` under a hook's `module`) is still a key of the schema, and a tree that has crossed the napi boundary as JSON cannot show it. The TypeScript `unknownKeys(raw, parsed)` stays, for the settings store while it validates through zod, and goes with the store's pass.
+
+A reflex's `match` pattern (`brain.salience.reflexes[].match`) is checked with Rust's regular-expression syntax, which differs from JavaScript's in places; a pattern valid in one and not the other passes or fails here and not where salience runs it. The check is an approximation of CFG-SCH-004.
+
 ## What stays in TypeScript
 
 `@cohost/config` keeps the pino logger and its log files and pretty printing, `env`, `envOr` and the `urls` service-address functions, and the generated types. These are TypeScript's own concerns: a log line is written per event and a call into Rust per line would cross the boundary far too often, and the helpers read the process environment of the TypeScript process. The Rust server writes its own logs. The facade functions `loadPersonality` and `loadExpressions` call the wrapper.

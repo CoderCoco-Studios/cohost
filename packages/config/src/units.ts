@@ -1,3 +1,5 @@
+import { nativeUnitSettings, nativeUnitsReadingSection } from "./native.js";
+
 /**
  * What each unit of the control plane's manifest may read of the settings: its id and Compose name, the sections (`config`),
  * the credentials (`secrets`), the stored documents (`documents`) and whether it gets a per-unit state key (`stateKey`).
@@ -29,53 +31,12 @@ export interface UnitSettings {
   stateKey: boolean;
 }
 
-/** The chat-model credentials of the `llm` section: every unit that builds the model client declares them (MOD-MAN-015). */
-const LLM_SECRETS = ["llm.openai.api_key", "llm.claude.api_key", "llm.bedrock.access_key_id", "llm.bedrock.secret_access_key"] as const;
-
-const unit = (id: string, over: Partial<Omit<UnitSettings, "id">> = {}): UnitSettings =>
-  ({ id, composeName: id, config: [], secrets: [], documents: [], stateKey: false, ...over });
-
 /**
- * Every unit of the manifest, in the manifest's order. The compose-only units (infrastructure and model servers) read no
- * setting: their lists are empty.
+ * Every unit of the manifest, in the manifest's order (the Rust crate holds the data, `crates/cohost-config/src/units.rs`).
+ * The compose-only units (infrastructure and model servers) read no setting: their lists are empty.
  */
 // @spec MOD-MAN-002, MOD-MAN-015, MOD-MAN-016, MOD-MAN-017
-export const UNIT_SETTINGS: readonly UnitSettings[] = [
-  unit("chat", {
-    config: ["chat", "viewer_text", "cohost", "logging"],
-    secrets: ["chat.twitch.client_id", "chat.twitch.client_secret", "chat.twitch.access_token", "chat.twitch.refresh_token", "chat.youtube.api_key"],
-    stateKey: true,
-  }),
-  unit("salience", {
-    config: ["brain.salience", "brain.cortex", "brain.working_memory_events", "brain.working_memory_own_lines", "brain.input_limits", "viewer_text", "cohost", "llm", "tools", "logging"],
-    secrets: LLM_SECRETS,
-  }),
-  unit("affect", { config: ["brain.affect", "brain.input_limits", "viewer_text", "cohost", "llm", "logging"], secrets: LLM_SECRETS }),
-  unit("memory", { config: ["brain.memory", "brain.input_limits", "viewer_text", "cohost", "llm", "logging"], secrets: LLM_SECRETS, documents: ["personality"] }),
-  unit("cortex", {
-    config: ["brain.cortex", "brain.memory", "brain.salience", "brain.working_memory_events", "brain.working_memory_own_lines", "brain.input_limits", "viewer_text", "cohost", "llm", "tools", "logging"],
-    secrets: LLM_SECRETS, documents: ["personality"],
-  }),
-  // The MCP tokens and the stream-info credentials; tools reads the chat section but uses no chat user token (TOOL-SVC-010).
-  unit("tools", {
-    config: ["tools", "cohost", "chat", "viewer_text", "brain.input_limits", "network", "logging"],
-    secrets: ["tools.servers.*.token", "chat.twitch.client_id", "chat.twitch.client_secret", "chat.youtube.api_key"],
-  }),
-  unit("voice", { config: ["voice", "network", "logging"], secrets: ["voice.openai.api_key"] }),
-  unit("avatar", { config: ["avatar", "logging"], documents: ["expressions"], stateKey: true }),
-  unit("eyes", { config: ["vision", "llm", "network", "logging"], secrets: ["vision.obs.password", ...LLM_SECRETS] }),
-  unit("ears", { config: ["ears", "network", "logging"], secrets: ["ears.openai.api_key", "ears.nemotron.api_key", "ears.kyutai.api_key"] }),
-  unit("mouth", { config: ["mouth", "logging"] }),
-  unit("connector-discord", { config: ["connections", "logging"], secrets: ["connections.discord.token"] }),
-  unit("redis"),
-  unit("postgres"),
-  unit("ollama"),
-  unit("tts"),
-  unit("stt"),
-  unit("tts-pocket"),
-  unit("stt-nemotron"),
-  unit("stt-kyutai"),
-];
+export const UNIT_SETTINGS: readonly UnitSettings[] = nativeUnitSettings() as UnitSettings[];
 
 /** The settings declarations of one unit, or undefined for an id the manifest does not hold. */
 export function unitSettings(id: string): UnitSettings | undefined {
@@ -88,5 +49,5 @@ export function unitSettings(id: string): UnitSettings | undefined {
  */
 // @spec STORE-TASK-002
 export function unitsReadingSection(section: string): string[] {
-  return UNIT_SETTINGS.filter((u) => u.config.includes(section)).map((u) => u.id);
+  return nativeUnitsReadingSection(section);
 }

@@ -7,6 +7,7 @@
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { COHOST_CONFIG_VERSION } from "../../../build/native/constants.js";
+import { ConfigError } from "./errors.js";
 
 /** What `crates/cohost-config-node` exports. */
 interface Binding {
@@ -17,6 +18,22 @@ interface Binding {
   writeFileAtomic: (file: string, text: string, mode?: number) => void;
   parseSection: (section: string, json: string) => string;
   parseExpressionMap: (json: string) => string;
+  loadConfig: (opts: string) => string;
+  readProjection: (dir?: string) => string;
+  loadPersonality: (dir?: string) => string;
+  loadExpressions: (dir?: string) => string;
+  parseConfigText: (text: string, secrets: string, overrides: string) => string;
+  decodeIsolation: (value?: string) => string;
+  encodeIsolation: (overrides: string) => string;
+  isolationOverriddenKeys: (value?: string) => string;
+  placeholderIssues: (raw: string) => string;
+  coerceEmptyNumbers: (raw: string) => string;
+  unitSettings: () => string;
+  parseYaml: (text: string) => string;
+  secretPathMatches: (path: string, pattern: string) => boolean;
+  secretPathOf: (path: string) => string | null;
+  isSecretPrefix: (path: string) => boolean;
+  unitsReadingSection: (section: string) => string[];
 }
 
 // @spec CORE-BND-005, CORE-BND-006, CORE-BND-007
@@ -41,7 +58,7 @@ function load(): Binding {
 const binding = load();
 
 /** The failure the addon throws: its message is JSON holding `kind`, `message` and, where there are any, `code` and `problems`. */
-interface CoreErrorJson { kind: string; message: string; code?: string; problems?: unknown[] }
+interface CoreErrorJson { kind: string; message: string; code?: string; problems?: ConfigError["problems"] }
 
 /** Runs an addon call and rethrows its failure as the error class the TypeScript code threw (CORE-BND-002). */
 // @spec CORE-BND-002
@@ -59,6 +76,7 @@ function call<T>(fn: () => T): T {
     if (typeof parsed?.kind !== "string" || typeof parsed.message !== "string") {
       throw Object.assign(new Error(raw, { cause: err }), { kind: "internal" });
     }
+    if (parsed.kind === "config") throw new ConfigError(parsed.message, parsed.problems ?? []);
     throw Object.assign(new Error(parsed.message, { cause: err }), { kind: parsed.kind }, parsed.code === undefined ? {} : { code: parsed.code });
   }
 }
@@ -84,3 +102,28 @@ export function nativeParseSection(section: string, input: unknown): NativeParse
 export function nativeParseExpressionMap(input: unknown): NativeParse {
   return JSON.parse(call(() => binding.parseExpressionMap(input === undefined ? "undefined" : JSON.stringify(input)))) as NativeParse;
 }
+
+const json = (text: string): unknown => JSON.parse(text);
+
+/** What `loadConfig` returns: the validated sections with the delivered credentials set, and what the facade needs to guard and log it. */
+export interface NativeLoaded { config: Record<string, unknown>; unit: string; file: string; held: string[]; warnings: string[] }
+export interface NativeLoadOptions { dir: string; unit?: string; credentials?: Readonly<Record<string, string>>; isolation: string }
+export const nativeLoadConfig = (o: NativeLoadOptions): NativeLoaded => json(call(() => binding.loadConfig(JSON.stringify(o)))) as NativeLoaded;
+
+export interface NativeProjection { file: string; projection: { format: 1; unit: string; revision: number; sections: Record<string, unknown>; documents: { personality?: unknown; expressions?: unknown } } }
+export const nativeReadProjection = (dir?: string): NativeProjection => json(call(() => binding.readProjection(dir))) as NativeProjection;
+export const nativeLoadPersonality = (dir?: string): string => call(() => binding.loadPersonality(dir));
+export const nativeLoadExpressions = (dir?: string): Record<string, unknown> => json(call(() => binding.loadExpressions(dir))) as Record<string, unknown>;
+
+export const nativeParseConfigText = (text: string, secrets: object, overrides: object): unknown => json(call(() => binding.parseConfigText(text, JSON.stringify(secrets), JSON.stringify(overrides)))) as unknown;
+export const nativeDecodeIsolation = (value?: string): Record<string, string> => json(call(() => binding.decodeIsolation(value))) as Record<string, string>;
+export const nativeEncodeIsolation = (overrides: object): string => call(() => binding.encodeIsolation(JSON.stringify(overrides)));
+export const nativeIsolationOverriddenKeys = (value?: string): { name: string; key: string }[] => json(call(() => binding.isolationOverriddenKeys(value))) as { name: string; key: string }[];
+export const nativePlaceholderIssues = (raw: unknown): { path: string; message: string }[] => json(call(() => binding.placeholderIssues(JSON.stringify(raw ?? null)))) as { path: string; message: string }[];
+export const nativeCoerceEmptyNumbers = (raw: unknown): unknown => (raw === undefined ? undefined : json(call(() => binding.coerceEmptyNumbers(JSON.stringify(raw)))));
+export const nativeUnitSettings = (): unknown => json(call(() => binding.unitSettings())) as unknown;
+export const nativeParseYaml = (text: string): unknown => json(call(() => binding.parseYaml(text))) as unknown;
+export const nativeSecretPathMatches = (path: string, pattern: string): boolean => call(() => binding.secretPathMatches(path, pattern));
+export const nativeSecretPathOf = (path: string): string | undefined => call(() => binding.secretPathOf(path)) ?? undefined;
+export const nativeIsSecretPrefix = (path: string): boolean => call(() => binding.isSecretPrefix(path));
+export const nativeUnitsReadingSection = (section: string): string[] => call(() => binding.unitsReadingSection(section));

@@ -2,7 +2,7 @@
 // sent, newest first, built from `/ws` events alone and matched by the line id the page minted (state/say.ts).
 import { useRuntime } from "../../../app/providers";
 import { useFeed } from "../../../state/hooks";
-import { isFallback, lineWaiting, LINE_TIMEOUT_MS, type SayLine, type SinkSteps } from "../../../state/say";
+import { isFallback, lineWaiting, LINE_TIMEOUT_MS, sinkEnded, type SayLine, type SinkSteps } from "../../../state/say";
 import { useStore } from "../../../state/store";
 import { LabSection } from "./common";
 
@@ -86,7 +86,7 @@ function sinkSteps(s: SinkSteps, after: (ts: number) => number | undefined): Ste
       : s.failed?.fallback !== undefined ? "Done: finished playing the fallback clip."
       : "Done: finished playing the line.";
     steps.push({ key: `${k}-done`, name: "Done", meaning: how, ms: after(s.done.ts), reached: true });
-  } else if (s.playing) steps.push({ key: `${k}-done`, name: "Done", meaning: "Finishes playing the line.", reached: false });
+  } else if (s.playing && !sinkEnded(s)) steps.push({ key: `${k}-done`, name: "Done", meaning: "Finishes playing the line.", reached: false });
   return steps;
 }
 

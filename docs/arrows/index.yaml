@@ -394,7 +394,7 @@ arrows:
     blocks: [dashboard/say]
     blockedBy: [config, event-bus]
     detail: voice.md
-    next: "150 specs: 149 [x], 0 [ ], 1 [D]. #396: a line is synthesized with its brain.say's own voice and speed (VOICE-SYN-010); a preview carries its flag onto its events and never plays on the virtual sink (VOICE-UTT-005, VOICE-SINK-014). (Clause-by-clause synthesis and arbitration, issue #195, implemented since the last audit). AUDITED pass pending: audited_sha predates the change."
+    next: "151 specs: 150 [x], 0 [ ], 1 [D]. #396: a line is synthesized with its brain.say's own voice and speed (VOICE-SYN-010), and the server's error answer to a voice other than the saved one moves no health (VOICE-HLTH-011); a preview carries its flag onto its events and never plays on the virtual sink (VOICE-UTT-005, VOICE-SINK-014). (Clause-by-clause synthesis and arbitration, issue #195, implemented since the last audit). AUDITED pass pending: audited_sha predates the change."
     drift: null
 
   mouth:

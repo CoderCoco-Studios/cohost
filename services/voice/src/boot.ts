@@ -54,7 +54,7 @@ export async function runVoice(boot: VoiceBoot = {}): Promise<void> { // @spec V
       for (const d of egressDestinations(cfg)) { // @spec VOICE-EGR-001
         if (d.service === "voice" && d.offLan) log.warn({ engine: d.engine, host: d.host }, `voice sends its text to ${d.engine} at ${d.host}, off the LAN`);
       }
-      const synth = h.track(eng); // @spec VOICE-STUB-002, VOICE-HLTH-002
+      const synth = h.track(eng, cfg.voice.voice); // @spec VOICE-STUB-002, VOICE-HLTH-002, VOICE-HLTH-011
       // The stub engine has no clip service: it never touches the store and the fallback routes answer 404 (VOICE-CLIP-008).
       const clips = eng.name === "stub" ? undefined : new ClipService({
         dir: boot.clipDir ?? join(dataDir(), "voice", "fallback-clips"),

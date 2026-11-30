@@ -4,7 +4,7 @@
 
 ## Status
 
-**MAPPED**: 150 specs: 149 implemented, 0 gaps, 1 deferred (`VOICE-ENG-017`, Qwen3-TTS). The TTS engine contract, the `kokoro`, `openai`, `pocket` and `stub` adapters, the shared WAV reader, the first-byte and gap bounds, the concurrency gate, the error classes, the configuration gaps, the `tts` dependency with the Pocket probe, the engine fingerprint and the egress warning are implemented (#186). Clause-by-clause synthesis and streamed arbitration (`VOICE-CHUNK-*`, `VOICE-CLAUSE-*`, `VOICE-ENG-005`, epic #192, issue #195) are implemented. The status stays MAPPED until an audit pass compares the new arbitration and store code with the specs.
+**MAPPED**: 151 specs: 150 implemented, 0 gaps, 1 deferred (`VOICE-ENG-017`, Qwen3-TTS). The TTS engine contract, the `kokoro`, `openai`, `pocket` and `stub` adapters, the shared WAV reader, the first-byte and gap bounds, the concurrency gate, the error classes, the configuration gaps, the `tts` dependency with the Pocket probe, the engine fingerprint and the egress warning are implemented (#186). Clause-by-clause synthesis and streamed arbitration (`VOICE-CHUNK-*`, `VOICE-CLAUSE-*`, `VOICE-ENG-005`, epic #192, issue #195) are implemented. The status stays MAPPED until an audit pass compares the new arbitration and store code with the specs.
 
 ## Listening and speaking split
 
@@ -17,7 +17,7 @@ Design: LLD § Sink Arbitration Protocol rule 8 and § Fallback Clips. voice rea
 - `VOICE-SINK-010` to `013`: voice reads `voice.failed` and releases cortex early when nothing plays, per clause (`VOICE-SINK-011` to `012` with the line's virtual player).
 - `VOICE-CLIP-001` to `016`: `services/voice/src/clips.ts` (`ClipService`: fingerprint, startup check, background regeneration, atomic set swap, retry, cleanup) and the `/fallback/*` routes in `Voice.handle`. The stub engine builds no clip service, so it never touches the store and answers 404.
 - Kokoro tuning knobs: `VOICE-SYN-009` and `CFG-SCH-029`, verified against Kokoro-FastAPI `v0.10.0`.
-- A line's own voice and speed: `VOICE-SYN-010` synthesizes every clause of a `brain.say` that carries `voice` or `speed` (event-bus BUS-EVT-063, set by an operator say through cortex CTX-THINK-CTRL-009) with them in place of the settings, in each engine request (`engines.ts`), the health-tracked synth (`health.ts`) and the line record (`voice.ts`).
+- A line's own voice and speed: `VOICE-SYN-010` synthesizes every clause of a `brain.say` that carries `voice` or `speed` (event-bus BUS-EVT-063, set by an operator say through cortex CTX-THINK-CTRL-009) with them in place of the settings, in each engine request (`engines.ts`), the health-tracked synth (`health.ts`) and the line record (`voice.ts`); `VOICE-HLTH-011` keeps the server's error answer to a line whose own voice is not the saved one from moving `deps.tts`; connection errors and timeouts stay outages.
 
 ## Barge-in and echo gate
 
@@ -47,7 +47,7 @@ Design: LLD § Lines and clauses, Sink Arbitration Protocol. `VOICE-CHUNK-001` a
 - docs/intent/voice/voice-design.md (documents the full Sink Arbitration Protocol)
 
 ### EARS
-- docs/intent/voice/voice-specs.md (150 specs: 149 `[x]`, 0 `[ ]`, 1 `[D]`; prefix `VOICE`)
+- docs/intent/voice/voice-specs.md (151 specs: 150 `[x]`, 0 `[ ]`, 1 `[D]`; prefix `VOICE`)
 
 ### Tests
 Files with `@spec VOICE-` annotations:
@@ -114,7 +114,7 @@ Also: services/voice/src/index.ts, services/voice/package.json, services/voice/t
 | Clause-chunked synthesis | VOICE-CHUNK-001 to VOICE-CHUNK-002 | 2 | 0 | 0 | 2 |
 | Audio store and HTTP | VOICE-HTTP-001 to VOICE-HTTP-008 | 8 | 0 | 0 | 8 |
 | Fallback clips | VOICE-CLIP-001 to VOICE-CLIP-016 | 16 | 0 | 0 | 16 |
-| Health | VOICE-HLTH-001 to VOICE-HLTH-010 | 10 | 0 | 0 | 10 |
+| Health | VOICE-HLTH-001 to VOICE-HLTH-011 | 11 | 0 | 0 | 11 |
 | TTS engine contract | VOICE-ENG-001 to VOICE-ENG-017 | 16 | 1 | 0 | 16 |
 | Shared WAV reader | VOICE-WAV-001 to VOICE-WAV-008 | 8 | 0 | 0 | 8 |
 | Engines | VOICE-KOK-001, VOICE-OAI-001 to VOICE-OAI-003, VOICE-POC-001 to VOICE-POC-006 | 10 | 0 | 0 | 10 |
@@ -122,7 +122,7 @@ Also: services/voice/src/index.ts, services/voice/package.json, services/voice/t
 | Egress | VOICE-EGR-001, VOICE-EGR-002 | 2 | 0 | 0 | 2 |
 | Clause and streamed speech | VOICE-CLAUSE-001 to VOICE-CLAUSE-026 (no 022, 023) | 24 | 0 | 0 | 24 |
 
-**Summary:** 150 specs: 149 implemented, 0 gaps, 1 deferred (`VOICE-ENG-017`). Test-annotated counts the spec IDs carrying a `@spec` annotation in `services/voice/test/`; `VOICE-ENG-017` has none because it is deferred.
+**Summary:** 151 specs: 150 implemented, 0 gaps, 1 deferred (`VOICE-ENG-017`). Test-annotated counts the spec IDs carrying a `@spec` annotation in `services/voice/test/`; `VOICE-ENG-017` has none because it is deferred.
 
 ## Key Findings
 

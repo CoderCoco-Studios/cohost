@@ -86,8 +86,11 @@ export function mintLineId(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Arra
  */
 export const isFallback = (s: SinkSteps): boolean => s.failed?.fallback !== undefined && !s.failed.afterPlaying;
 
-/** Whether a sink has finished with the line: its `done`, or a `voice.failed` with nothing playing on it. */
-const sinkEnded = (s: SinkSteps): boolean => s.done !== undefined || (s.failed !== undefined && s.playing === undefined);
+/**
+ * Whether a sink has finished with the line: its `done`, or a `voice.failed` without a fallback, after which mouth sends no
+ * `done` (a give-up with no clip, MOUTH-PLAY-006). A failure with a fallback is followed by the fallback clip's `done`.
+ */
+export const sinkEnded = (s: SinkSteps): boolean => s.done !== undefined || (s.failed !== undefined && s.failed.fallback === undefined);
 
 /** Whether the line has its whole report: the brain took it and every sink that reported has finished with it. */
 export function lineEnded(line: SayLine): boolean {

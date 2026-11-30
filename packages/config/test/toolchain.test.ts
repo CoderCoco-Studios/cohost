@@ -271,6 +271,8 @@ test("install runs the frozen pnpm install over the manifests; build:native buil
   assert.deepEqual(native.outputs, [
     "packages/bus/native/cohost-bus.linux-x64-gnu.node",
     "build/native/cohost-config-node.linux-x64-gnu.node",
+    "build/native/config.schema.json",
+    "build/native/config.d.ts",
     "build/native/constants.js",
     "build/native/constants.d.ts",
   ]);

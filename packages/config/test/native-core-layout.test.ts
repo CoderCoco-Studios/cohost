@@ -144,9 +144,10 @@ test("the config package depends on neither zod nor yaml and implements no setti
 });
 
 // @spec CORE-SCH-002
-test("build:native writes the generated files to build/native and git ignores build/", { todo: TODO }, () => {
-  const run = task("build:native").run.join("\n");
-  for (const f of ["config.schema.json", "config.d.ts", "constants.js", "constants.d.ts"]) assert.ok(run.includes(f) || /generate/.test(run), `build:native produces ${f}`);
+test("build:native generates the schema and constants into build/native and git ignores build/", () => {
+  const native = task("build:native");
+  assert.match(native.run.at(-1)!, /--bin generate -- build\/native$/);
+  for (const f of ["config.schema.json", "config.d.ts", "constants.js", "constants.d.ts"]) assert.ok((native.outputs as string[]).includes(`build/native/${f}`), `${f} is an output`);
   assert.match(readRepo(".gitignore"), /^build\/$/m);
 });
 

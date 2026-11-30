@@ -15,6 +15,8 @@ interface Binding {
   configDir: () => string;
   dataDir: () => string;
   writeFileAtomic: (file: string, text: string, mode?: number) => void;
+  parseSection: (section: string, json: string) => string;
+  parseExpressionMap: (json: string) => string;
 }
 
 // @spec CORE-BND-005, CORE-BND-006, CORE-BND-007
@@ -65,3 +67,20 @@ export const nativeFindWorkspaceRoot = (start?: string): string | undefined => c
 export const nativeConfigDir = (): string => call(() => binding.configDir());
 export const nativeDataDir = (): string => call(() => binding.dataDir());
 export const nativeWriteFileAtomic = (file: string, text: string, mode?: number): void => call(() => binding.writeFileAtomic(file, text, mode));
+
+/** One problem of a parse: zod's issue code, the path of the key and the message. */
+export interface NativeIssue { code: string; path: (string | number)[]; message: string }
+export interface NativeParse { ok: boolean; value?: unknown; issues: NativeIssue[] }
+
+/**
+ * Parses `input` as the settings section `section` (a dotted path, or `""` for the whole settings) with the Rust schema
+ * (CORE-SCH-005). `undefined` input is an absent section.
+ */
+export function nativeParseSection(section: string, input: unknown): NativeParse {
+  return JSON.parse(call(() => binding.parseSection(section, input === undefined ? "undefined" : JSON.stringify(input)))) as NativeParse;
+}
+
+/** Parses `input` as the emotion map with the Rust schema. */
+export function nativeParseExpressionMap(input: unknown): NativeParse {
+  return JSON.parse(call(() => binding.parseExpressionMap(input === undefined ? "undefined" : JSON.stringify(input)))) as NativeParse;
+}

@@ -57,7 +57,7 @@ run = [
   "cargo run --release -q -p cohost-config --bin generate -- build/native",
 ]
 sources = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**"]
-outputs = ["packages/bus/native/cohost-bus.linux-x64-gnu.node", "build/native/cohost-config-node.linux-x64-gnu.node", "build/native/constants.js", "build/native/constants.d.ts"]
+outputs = ["packages/bus/native/cohost-bus.linux-x64-gnu.node", "build/native/cohost-config-node.linux-x64-gnu.node", "build/native/config.schema.json", "build/native/config.d.ts", "build/native/constants.js", "build/native/constants.d.ts"]
 
 [tasks."build:ts"]
 description = "Compile every package and service (tsc -b, incremental)"

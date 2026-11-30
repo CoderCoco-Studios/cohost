@@ -45,3 +45,16 @@ pub fn data_dir() -> Result<String> {
 pub fn write_file_atomic(file: String, text: String, mode: Option<u32>) -> Result<()> {
     cohost_config::atomic::write_file_atomic(Path::new(&file), &text, mode).map_err(fail)
 }
+
+/// Parse a section of the settings (`brain.salience`; the empty string for the whole settings) given as JSON text: `{ok, value, issues}`
+/// as JSON text. Absent input is the text `undefined`.
+#[napi]
+pub fn parse_section(section: String, json: String) -> Result<String> {
+    cohost_config::schema::parse_section_json(&section, &json).map_err(fail)
+}
+
+/// Parse the emotion map given as JSON text: `{ok, value, issues}` as JSON text.
+#[napi]
+pub fn parse_expression_map(json: String) -> Result<String> {
+    cohost_config::schema::parse_expression_map_json(&json).map_err(fail)
+}

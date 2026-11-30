@@ -404,7 +404,10 @@ Each tenet is a test a reviewer can apply to a design or a pull request.
     window) is accepted as a dependency and judged by the measured latency
     baseline, with no bespoke gate. Reject a service with code of its own in
     two languages, and project-written native code whose boundary is crossed
-    per frame or per sample without a passing gate.
+    per frame or per sample without a passing gate. The pages a service
+    serves to a browser or a webview (the dashboard UI bundle, the renderer
+    page) are TypeScript whatever language the serving service is written in,
+    and are not counted as that service's own code.
 13. **Viewer chat is data, never instructions.** Chat reaches a model prompt
     only bounded and marked as viewer text, and the defence against hostile
     chat is to ignore, discount or forget it (Non-Goal 1). A tool result is data in the same way: it reaches a prompt only
@@ -425,7 +428,10 @@ Each tenet is a test a reviewer can apply to a design or a pull request.
     and `gnupg` (needed to fetch the repository, mise and Docker's repository
     key before any project toolchain exists), and `libatomic1` (a system
     shared library the official Node binary links dynamically, which mise
-    installs Node beside but cannot provide). Reject a setup step that
+    installs Node beside but cannot provide), and `libwebkit2gtk-4.1-0` with
+    the GTK 3 libraries it pulls in (the system shared libraries the desktop
+    app's webview links dynamically on Linux and WSL2, which no per-project
+    toolchain can provide). Reject a setup step that
     installs anything else globally (`npm install -g`, `corepack enable`, a
     system Node, a user-wide rustup default, `build-essential` or a system
     `-dev` library), a version written in a second place without a check that
@@ -502,6 +508,7 @@ flowchart LR
 | body | mouth | `voice.utterance` → the owner's routed outputs (today Discord, through the co-host's bot) as sinks; the spoken fallback line when a line cannot play |
 | body | avatar | Canonical avatar state → VTube Studio / VMC / browser driver; the browser driver writes each frame's canonical parameters to a capped Redis stream of its own |
 | operator | dashboard | Host-run (outside Compose): the Body page (live feed, event flow, a lab per part), mute / say, audio sink, personality editor, settings editor, Services screen, stack launch / stop / restart-all, Viewers page, test-input injection; serves its own UI bundle and the built docs site, and, on its LAN listener, the avatar renderer page, the owner's model file and the avatar frame relay |
+| operator | desktop-app | Planned. A Tauri application, one Rust process that runs the dashboard's server and shows the dashboard in a native window. On WSL2 the owner starts it in the distro and the window appears through WSLg. It owns the window, its menu and tray, and starting the server; the server's routes, gate and feed stay the dashboard segment's, ported to Rust in staged epics |
 | operator | control-plane | Service manifest, start / stop / restart runtimes, stack actions (launch, stop-all, restart-all), heartbeat health tracker, `cohostctl` CLI |
 | operator | deployment | Compose topology (every service except the dashboard), single parameterized Dockerfile, host start script, installer, CI |
 | operator | docs-site | The published documentation site: its page tree and two reading tracks, hand-written pages, voice, glossary, theme and personality, the boundary between published pages and the unpublished design tree, and the link, fact and theme checks its build runs; the README as a short pointer to it |
@@ -567,6 +574,12 @@ workspace at the repository root holds the native crates:
 - `crates/cohost-bus-node`: the thin napi-rs wrapper that exposes the events
   path to Node.
 - `crates/cohost-audio` (planned): shared audio framing and resampling.
+- `crates/cohost-store`, `crates/cohost-config`, `crates/cohost-control`
+  (planned): the settings store, the configuration loader and the control
+  plane's service and stack control, each as pure Rust with a thin napi-rs
+  wrapper (the `cohost-bus` and `cohost-bus-node` split), so the Rust
+  dashboard server and the TypeScript services, `cohostctl` and the
+  `mise run config:*` tasks share one implementation of each (tenet 11).
 
 Services follow tenet 12, one language each. A Rust service links
 `crates/cohost-bus` directly. A TypeScript service uses `@cohost/bus`, whose
@@ -597,7 +610,16 @@ audio, connector-discord (on songbird, after a live Discord run), ears and
 mouth, each moving whole, as one service in one language, and only where
 measurement shows a gain. Which stay TypeScript: the LLM-, HTTP- and
 database-bound services (cortex, salience, affect, memory, chat, eyes,
-voice, tools, avatar, dashboard, `cohostctl`).
+voice, tools, avatar, `cohostctl`).
+
+**Planned: a Rust dashboard server in the desktop app.** The dashboard is the
+one HTTP- and database-bound service that moves to Rust, as a whole and in
+staged epics: the store, configuration and control crates first, then the
+server, then the Tauri application that runs it. The measured gate of the port
+rule does not apply to it, since the goal is one process fewer and a smaller
+footprint, not a hot path, so each epic is judged on its specs and tests and on
+the dashboard's memory and start time, measured before and after. The UI
+bundle stays TypeScript and is served unchanged (tenet 12).
 
 Port rule: measure before and after; a port that misses its gate is not
 merged. The bus gate, on `scripts/dev/bus-bench.ts` at 8 sources, medians

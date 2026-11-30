@@ -141,6 +141,9 @@ test("before the saved settings load the lab sends neither, and showing the lab 
     a.fetch.on("GET /config/voice", async () => { await held; return { json: { section: "voice", etag: "e", keys: { voice: { value: "af_heart" }, speed: { value: 1.05 }, engine: { value: "kokoro" } } } }; });
   });
   inLab("Mouth");
+  const pick = section("Pick a voice");
+  assert.equal((within(pick).getByRole("combobox", { name: /voice/i }) as HTMLSelectElement).disabled, true, "the voice select waits for the settings");
+  assert.equal((within(pick).getByRole("slider", { name: /speed/i }) as HTMLInputElement).disabled, true, "Speed waits for the settings");
   assert.deepEqual(await sayLine(app, user, "early"), { cmd: "say", text: "early" }, "nothing is sent before the settings load");
   release();
   await settle();
@@ -152,6 +155,22 @@ test("before the saved settings load the lab sends neither, and showing the lab 
   await settle();
   assert.equal((within(section("Pick a voice")).getByRole("combobox", { name: /voice/i }) as HTMLSelectElement).value, "bf_emma");
   assert.deepEqual(await sayLine(app, user, "later"), { cmd: "say", text: "later", voice: "bf_emma", speed: 1.5 });
+});
+
+// @spec DASH-BODY-LAB-011, DASH-BODY-LAB-013
+test("the Mouth lab reads the saved voice settings again when the window regains focus", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/mouth", voiceRoutes({ voice: "af_heart", speed: 1.05 }));
+  inLab("Mouth");
+  await settle();
+  const reads = app.fetch.callsTo("GET /config/voice").length;
+  app.fetch.on("GET /config/voice", { json: { section: "voice", etag: "f", keys: { voice: { value: "am_adam" }, speed: { value: 2 }, engine: { value: "kokoro" } } } });
+  act(() => { window.dispatchEvent(new Event("focus")); });
+  await settle();
+  assert.equal(app.fetch.callsTo("GET /config/voice").length, reads + 1, "one more read on focus");
+  assert.equal((within(section("Pick a voice")).getByRole("combobox", { name: /voice/i }) as HTMLSelectElement).value, "am_adam");
+  assert.equal((within(section("Pick a voice")).getByRole("slider", { name: /speed/i }) as HTMLInputElement).value, "2");
+  assert.deepEqual(await sayLine(app, user, "after focus"), { cmd: "say", text: "after focus", voice: "am_adam", speed: 2 });
 });
 
 // @spec DASH-BODY-LAB-012

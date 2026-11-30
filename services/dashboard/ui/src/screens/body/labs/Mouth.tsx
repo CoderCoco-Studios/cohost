@@ -76,7 +76,8 @@ function overridesOf(pick: Pick, saved: SavedVoice): { voice?: string; speed?: n
 /**
  * Pick a voice: the voice select (the Settings voice widget with its Custom mix, or only the configured voice when the list
  * fails) and Speed, both starting at the saved settings and sent with every line this lab sends, changing no setting. Speed
- * is disabled under pocket, which ignores it, and both are disabled when the settings could not be read; Pitch is deferred.
+ * is disabled under pocket, which ignores it, and both are disabled while the settings load or when they could not be read;
+ * Pitch is deferred.
  */
 // @spec DASH-BODY-LAB-003, DASH-BODY-LAB-011, DASH-BODY-LAB-012, DASH-BODY-LAB-013, DASH-BODY-LAB-014, DASH-BODY-LAB-015
 function PickVoice({ saved, pick, onPick }: { saved: SavedVoice; pick: Pick; onPick: (p: Pick) => void }) {
@@ -89,10 +90,10 @@ function PickVoice({ saved, pick, onPick }: { saved: SavedVoice; pick: Pick; onP
   const voice = pick.voice ?? savedVoice;
   return (
     <LabSection title="Pick a voice">
-      {voices === null || failed ? (
+      {voices === null || !loaded ? (
         <div>
           <label className="label" htmlFor={id}>Voice</label>
-          <select id={id} className="field" value={savedVoice} disabled={failed} onChange={() => {}}>
+          <select id={id} className="field" value={savedVoice} disabled={!loaded} onChange={() => {}}>
             <option value={savedVoice}>{savedVoice || "the configured voice"}</option>
           </select>
           {voices === null ? <p className="help">{loaded ? `Voice list unavailable for ${loaded.engine}` : "Voice list unavailable"}</p> : null}
@@ -101,7 +102,7 @@ function PickVoice({ saved, pick, onPick }: { saved: SavedVoice; pick: Pick; onP
         <VoicePicker key={savedVoice} label="Voice" value={voice} voices={voices ?? []} onChange={(v) => onPick({ ...pick, voice: v })} />
       )}
       <p className="label">Speed</p>
-      <Slider label="Speed" value={pick.speed ?? loaded?.speed ?? 1} onChange={(v) => onPick({ ...pick, speed: v })} min={0.25} max={4} step={0.05} disabled={pocket || failed} />
+      <Slider label="Speed" value={pick.speed ?? loaded?.speed ?? 1} onChange={(v) => onPick({ ...pick, speed: v })} min={0.25} max={4} step={0.05} disabled={pocket || !loaded} />
       {pocket ? <p className="lab-note">The pocket engine ignores speed.</p> : null}
       {failed ? <p className="lab-note">The voice settings could not be read, so the lines you send use the saved voice and speed.</p> : null}
       <p className="help">The voice and speed shown apply to the lines you send from here; they change no setting.</p>

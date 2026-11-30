@@ -490,6 +490,7 @@ flowchart LR
 | platform | event-bus | Typed Redis Streams bus; 36 event types plus 1 health type; consumer groups; test double |
 | platform | config | Config schema, the projection loader every service uses (settings, delivered credentials, start-time overrides), the presentation table that names every setting, personality / expressions readers |
 | platform | settings-store | The SQLite settings store owned by the host-side programs: settings, documents and AES-256-GCM-encrypted credentials, the master key file, the control token's verifier, per-unit projections, in-memory credential delivery, backups, YAML export and import, the `mise run config:*` tasks |
+| platform | native-core | Planned. The configuration loader, the settings store and the control plane's service and stack control as pure Rust crates with thin napi wrappers, so the Rust dashboard server and the TypeScript services share one implementation of each. It owns the crate layout, the napi boundary, the Rust-owned schema with its generated types, the measured gate and the build; the behavior stays with config, settings-store and control-plane |
 | platform | model-backends | Chat + embedding providers: Ollama, OpenAI-compatible, Claude API, Bedrock, and a mock; streamed replies; image input on the chat providers that support it |
 | platform | region-hooks | Pluggable judgement hooks: rules / llm / http with fallback to rules |
 | platform | working-memory | Rolling window of recent events rendered as a prompt transcript |

@@ -21,6 +21,7 @@ last_updated: 2026-11-30
 taxonomy:
   platform:
     - event-bus
+    - native-core
     - config
     - model-backends
     - region-hooks
@@ -568,6 +569,18 @@ arrows:
     blockedBy: [region-hooks, model-backends, ears, avatar, module-contract, event-bus]
     detail: docs-site.md
     next: "156 specs: 155 [x], 1 [ ], 0 [D]. #393 built: the Environment and ports page names the CFG-ENV-012 variables and the docs check reads that list from the config specs (DOCS-FACT-003); the README quick start names no `.env` (DOCS-README-003). #372 step 4 built: every page describes the settings store, the Settings, backups and recovery page, DOCS-README-003 and DOCS-EX-004. Open: DOCS-THEME-017 until the favicon is viewed in a browser; run a separate audit to move MAPPED to AUDITED."
+    drift: null
+
+  native-core:
+    status: MAPPED
+    parent: null
+    sampled: 2026-11-30
+    audited: null
+    audited_sha: null
+    blocks: [desktop-app, dashboard/server, dashboard/host, dashboard/shell]
+    blockedBy: [config, settings-store, control-plane, event-bus]
+    detail: native-core.md
+    next: "33 specs: 0 [x], 32 [ ], 1 [D]. Design and specs written for #416; no code or tests yet. Delivery order config, store, control, one pass each; each pass also updates its segment's design and specs for the language change."
     drift: null
 
   desktop-app:

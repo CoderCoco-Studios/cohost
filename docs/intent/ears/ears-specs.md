@@ -166,6 +166,7 @@ Design: LLD Echo gate. Keys: `ears.echo_suppress_sources` and `ears.echo_tail_ms
 - [x] **EARS-ECHO-007**: The ears service shall hold the echo gate in process memory only, so a restarted ears starts with the gate closed.
 - [x] **EARS-ECHO-008**: The ears service shall apply the echo gate only to utterances from listening sources named in `ears.echo_suppress_sources`; it shall not gate an utterance of any other source, nor a transcript made from an injected clip (`inject.request`).
 - [x] **EARS-ECHO-009**: Where `ears.echo_tail_ms` is 0, the ears service shall close the echo gate at the moment the last recorded line is removed; where `ears.echo_suppress_sources` is empty, it shall gate nothing and subscribe to no `voice.*` event.
+- [x] **EARS-ECHO-010**: When the ears service reads a `voice.playing` or `voice.done` marked `preview` (event-bus BUS-EVT-064), it shall neither record nor remove a clause for it, in place of EARS-ECHO-002, so a preview never opens the echo gate. <!-- test: services/ears/test/echo.test.ts -->
 
 ## Audio injection
 

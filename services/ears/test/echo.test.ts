@@ -63,6 +63,22 @@ test("while a non-virtual line is playing a gated source's utterance is dropped 
   });
 });
 
+// @spec EARS-ECHO-010
+test("a preview's voice.playing opens no gate, and its voice.done removes no line", async () => {
+  await run(cfg(), async (t) => {
+    await t.deliver(event("voice.playing", { id: "p1", seq: 0, sink: "dashboard", preview: true }));
+    await t.say();
+    await waitFor(() => t.r.heard().length === 1, "heard while a preview plays");
+  });
+  await run(cfg(), async (t) => {
+    await t.deliver(playing("u1"));
+    await t.deliver(event("voice.done", { id: "u1", seq: 0, sink: "dashboard", preview: true }));
+    await t.say();
+    await settle();
+    assert.equal(t.r.heard().length, 0, "the line on stream still gates");
+  });
+});
+
 // @spec EARS-ECHO-002
 test("a virtual voice.playing opens no gate", async () => {
   await run(cfg(), async (t) => {

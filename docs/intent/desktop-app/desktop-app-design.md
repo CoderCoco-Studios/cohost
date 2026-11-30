@@ -29,19 +29,19 @@ A second launch finds the first through the server's port: the app's server answ
 
 ## Unlocking the window
 
-The app mints the one-time unlock link in process and loads it in its own webview before the first page, so the window arrives unlocked and the owner never sees or pastes a link or the token. The link is never printed, logged or put on a command line when a window is going to consume it. The same minting rule as the dashboard's applies: the link is single-use, and the window's session cookie is the one the gate already accepts.
+The app mints the one-time unlock link in process and loads it in its own webview before the first page, so the window arrives unlocked and the owner never sees or pastes a link or the token. The link is never printed, logged or put on a command line when a window is going to consume it, and while the app opens a window the server prints no unlock line at all. If the window cannot open, or the webview cannot consume the link, the app discards that link and makes a fresh one to print for headless use. The same minting rule as the dashboard's applies: the link is single-use, and the window's session cookie is the one the gate already accepts.
 
 While the server is in config recovery mode the window opens the page the server serves, locked: where the server can make no session cookie (the causes of DASH-HOST-RCV-028) no unlock link is consumed, and the recovery screen and its host commands are the dashboard's. The app has no recovery screen of its own.
 
 ## Headless fallback
 
-The window is optional, as every optional dependency is (HLD tenet 5). The app always tries to open the window once the listeners are bound; the attempt is the test, not a check of `DISPLAY` or `WAYLAND_DISPLAY`, which can be set with no working display. When the window cannot open (WSLg missing or off, no display, or the webview cannot be created), the app logs and prints a warning that names the cause and runs the server without a window. In that mode it prints the unlock link to its terminal as the dashboard does, the owner opens it in a browser, and every listener, including the LAN listener a second PC's OBS source uses, behaves as with a window. Starting without a window is not an error and exits zero on a clean stop.
+The window is optional, as every optional dependency is (HLD tenet 5). The app always tries to open the window once the listeners are bound; the attempt is the test, not a check of `DISPLAY` or `WAYLAND_DISPLAY`, which can be set with no working display. When the window cannot open (WSLg missing or off, no display, or the webview cannot be created), the app logs and prints a warning that names the cause and runs the server without a window. In that mode it prints a freshly made unlock link to its terminal as the dashboard does, the owner opens it in a browser, and every listener, including the LAN listener a second PC's OBS source uses, behaves as with a window. Starting without a window is not an error and exits zero on a clean stop.
 
 ## What the webview may do
 
-- It navigates only to the server's own origin. A link to any other address opens in the owner's default browser, through `wslview`, else `xdg-open`, and never inside the window.
+- It navigates only to the server's own origin. A link to another http or https address opens in the owner's default browser, through `wslview`, else `xdg-open`, and never inside the window; a link of any other scheme is dropped, and a request for a new window is handled as a navigation of the one window.
 - The page is granted no native commands: the app registers none and its capability set is empty, so a compromised page cannot call into the process.
-- The app sets a content security policy that allows only the server's own origin.
+- The app sets a content security policy that allows only the server's own origin, plus a WebSocket to it and `data:` and `blob:` for images and media.
 
 ## Build and distribution
 

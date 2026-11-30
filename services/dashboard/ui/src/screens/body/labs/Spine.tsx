@@ -10,16 +10,18 @@ import type { UnitDescriptor } from "../../../state/types";
 import { kindLabel, rowText } from "../feedRows";
 import type { BodyModel } from "../model";
 import { sampleFor } from "../../services/samples";
-import { unitTest } from "../../services/model";
+import { isBusInput, unitTest } from "../../services/model";
+import { formatHash } from "../../../app/routes";
 import { LabSection, Wiring } from "./common";
 
 /** Bus test inputs are event types (`chat.message`); the other inputs (`text`, `image`, `audio`) go through the real pipeline. */
-const busInputs = (u: UnitDescriptor): string[] => unitTest(u).inputs.filter((t) => t.includes("."));
+const busInputs = (u: UnitDescriptor): string[] => unitTest(u).inputs.filter(isBusInput);
 
 /**
  * Send a raw event to one part: a unit that declares bus test inputs, one of them, and an editable JSON sample (DASH-BODY-LAB-050).
  * It opens on the unit and type a Services test sheet link names (`pick`, DASH-BODY-UI-078); one the manifest does not offer falls
- * back to the first.
+ * back to the first. Choosing a unit or type rewrites the hash's `unit` and `type` in place (no history entry), so the address
+ * always names the form's choice.
  */
 // @spec DASH-BODY-LAB-050, DASH-BODY-UI-078
 function RawEvent({ pick }: { pick?: { unit?: string; type?: string } | undefined }) {
@@ -40,6 +42,18 @@ function RawEvent({ pick }: { pick?: { unit?: string; type?: string } | undefine
   const types = chosen ? busInputs(chosen) : [];
   const chosenType = types.includes(type) ? type : types[0] ?? "";
   useEffect(() => { setText(chosenType ? JSON.stringify(sampleFor(chosenType), null, 2) : ""); }, [chosenType]);
+  /** Records a choice in the hash without a history entry or a route change: the form already shows it. */
+  const remember = (u: UnitDescriptor | undefined) => {
+    if (!u) return;
+    const t = busInputs(u);
+    const next = { unit: u.id, type: t.includes(type) ? type : t[0] };
+    history.replaceState(null, "", formatHash({ view: "body", part: "spine", unit: next.unit, ...(next.type ? { type: next.type } : {}) }));
+  };
+  const pickUnit = (id: string) => { setUnit(id); remember(units.find((u) => u.id === id)); };
+  const pickType = (t: string) => {
+    setType(t);
+    if (chosen) history.replaceState(null, "", formatHash({ view: "body", part: "spine", unit: chosen.id, type: t }));
+  };
   const send = () => {
     if (!chosen || !chosenType) return;
     let data: unknown;
@@ -52,11 +66,11 @@ function RawEvent({ pick }: { pick?: { unit?: string; type?: string } | undefine
       {units.length === 0 ? <p className="lab-note">No unit declares a bus event as a test input, or the manifest could not be read.</p> : (
         <>
           <div><label className="label" htmlFor={ids.unit}>Unit</label>
-            <select id={ids.unit} className="field" value={chosen?.id ?? ""} onChange={(e) => setUnit(e.target.value)}>
+            <select id={ids.unit} className="field" value={chosen?.id ?? ""} onChange={(e) => pickUnit(e.target.value)}>
               {units.map((u) => <option key={u.id} value={u.id}>{u.id}</option>)}
             </select></div>
           <div><label className="label" htmlFor={ids.type}>Event type</label>
-            <select id={ids.type} className="field" value={chosenType} onChange={(e) => setType(e.target.value)}>
+            <select id={ids.type} className="field" value={chosenType} onChange={(e) => pickType(e.target.value)}>
               {types.map((t) => <option key={t} value={t}>{t}</option>)}
             </select></div>
           <div><label className="label" htmlFor={ids.json}>Data (JSON)</label>

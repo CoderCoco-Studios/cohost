@@ -496,6 +496,33 @@ test("#body/spine?unit=<unit>&type=<type> opens the Spine lab with that unit and
   assert.match((within(raw).getByRole("textbox", { name: /JSON/i }) as HTMLTextAreaElement).value, /"speaker"/, "the type's sample");
 });
 
+// @spec DASH-BODY-UI-078, DASH-BODY-LAB-050
+test("a unit or type the manifest does not offer falls back to the first unit and that unit's first type", async () => {
+  const { unmount } = boot("#body/spine?unit=nope&type=nope.type", (a) => a.fetch.on("GET /services/manifest", { json: { units: MANIFEST } }));
+  await settle();
+  let raw = section("Send a raw event to one part");
+  const unit = within(raw).getByRole("combobox", { name: /unit/i }) as HTMLSelectElement;
+  assert.equal(unit.value, unit.options[0]!.value, "the first offered unit");
+  unmount();
+  boot("#body/spine?unit=salience&type=attention.focus", (a) => a.fetch.on("GET /services/manifest", { json: { units: MANIFEST } }));
+  await settle();
+  raw = section("Send a raw event to one part");
+  assert.equal((within(raw).getByRole("combobox", { name: /unit/i }) as HTMLSelectElement).value, "salience");
+  assert.equal((within(raw).getByRole("combobox", { name: /type/i }) as HTMLSelectElement).value, "chat.message", "a type salience does not declare falls back to its first");
+});
+
+// @spec DASH-BODY-UI-078
+test("choosing a unit or type in the raw event form keeps the hash's unit and type in step", async () => {
+  const user = userEvent.setup();
+  boot("#body/spine?unit=salience&type=speech.heard", (a) => a.fetch.on("GET /services/manifest", { json: { units: MANIFEST } }));
+  await settle();
+  const raw = section("Send a raw event to one part");
+  await user.selectOptions(within(raw).getByRole("combobox", { name: /type/i }), "vision.summary");
+  assert.equal(location.hash, "#body/spine?unit=salience&type=vision.summary");
+  await user.selectOptions(within(raw).getByRole("combobox", { name: /unit/i }), "cortex");
+  assert.equal(location.hash, "#body/spine?unit=cortex&type=attention.focus");
+});
+
 // @spec DASH-BODY-LAB-051
 test("Follow one line lists every event of a pasted line id, in order", async () => {
   const user = userEvent.setup();
@@ -688,6 +715,22 @@ test("when no attention.focus names the event within 10 s of learning its id, th
   assert.match(attentionDid().textContent!, /none followed/);
   frame(app, "attention.focus", { reason: "late", score: 0.9, focus: { kind: "chat", text: "hey Coco", mention: false, eventId: "9-0" } });
   assert.match(attentionDid().textContent!, /none followed/, "a focus after the wait changes nothing");
+});
+
+// @spec DASH-BODY-LAB-092
+test("a new send clears what the Attention lab showed for the last one", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/brain/attention", (a) => a.fetch.on("POST /inject/text", { status: 202, json: { id: "9-0" } }));
+  inLab("Attention");
+  await sendAttention(app, user, true);
+  frame(app, "attention.focus", { reason: "mentioned", score: 0.9, focus: { kind: "chat", text: "hey Coco", mention: true, eventId: "9-0" } });
+  assert.match(attentionDid().textContent!, /mentioned/);
+  app.fetch.on("POST /inject/text", { status: 202, json: { id: "10-0" } });
+  const s = section("Would the co-host answer this?");
+  await user.click(within(s).getByRole("button", { name: "Send" }));
+  await settle();
+  assert.doesNotMatch(attentionDid().textContent!, /mentioned/, "the last send's focus is gone");
+  assert.match(attentionDid().textContent!, /waiting/i);
 });
 
 // @spec DASH-BODY-LAB-091, DASH-BODY-LAB-002

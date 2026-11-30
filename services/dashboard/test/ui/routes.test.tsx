@@ -67,3 +67,9 @@ test("#body/spine?unit=<unit>&type=<type> opens the Spine lab with that unit and
   assert.deepEqual(parseHash("#body/spine?unit=salience"), { view: "body", part: "spine", unit: "salience" });
   assert.deepEqual(parseHash("#body/eyes?unit=salience&type=chat.message"), { view: "body", part: "eyes" }, "only the Spine lab takes a unit and type");
 });
+
+// @spec DASH-SHELL-NAV-001
+test("an empty, blank or malformed Spine query opens the Spine lab with no unit or type", () => {
+  for (const h of ["#body/spine?", "#body/spine?unit=&type=", "#body/spine?%%%", "#body/spine?unit", "#body/spine?foo=bar"]) assert.deepEqual(parseHash(h), { view: "body", part: "spine" }, h);
+  assert.equal(formatHash({ view: "body", part: "spine" }), "#body/spine");
+});

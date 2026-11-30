@@ -56,7 +56,10 @@ taxonomy:
 # were designed against and do not repeat shared-runtime, which all of them use.
 # module-contract's edges follow the segments that implement it.
 # Bus-event coupling between services is not encoded here; see each LLD's
-# References section.
+# References section. The exception is a dashboard lab whose spec depends on a
+# field another segment puts on a bus event (the Attention lab on salience's
+# focus.eventId and chat's inject.result eventId): that dashboard leaf lists the
+# producing segment in blockedBy.
 arrows:
   shared-runtime:
     status: AUDITED

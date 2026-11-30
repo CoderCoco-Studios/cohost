@@ -11,7 +11,7 @@ import { useAction, useApi } from "../../state/hooks";
 import type { ApiResult } from "../../state/api";
 import type { FeedEvent, UnitDescriptor } from "../../state/types";
 import { TOOLS_UNIT } from "../../state/tools";
-import { unitTest } from "./model";
+import { isBusInput, unitTest } from "./model";
 
 const KEEP = 50;
 const clip = (v: unknown): string => JSON.stringify(v).slice(0, 300);
@@ -108,6 +108,11 @@ export function TestSheet({ unit, blocked, onClose }: { unit: UnitDescriptor; bl
           <span className="help">Only this service, with mock or off backends.</span>
         </div>
         {inputs.map((type) => {
+          if (isBusInput(type)) return (
+            <p className="td-form" key={type}>
+              <a href={formatHash({ view: "body", part: "spine", unit: unit.id, type })}>{`Send ${type} from the Spine lab`}</a>
+            </p>
+          );
           if (type === "text" && unit.id === TOOLS_UNIT) return (
             <div className="td-form" key={type}>
               <Field label="Tool" help="The tool's name, as in the Tools settings (for example stream_info or weather__forecast).">{(p) => <input {...p} ref={toolRef} className="field mono" type="text" autoComplete="off" spellCheck={false} />}</Field>
@@ -129,11 +134,7 @@ export function TestSheet({ unit, blocked, onClose }: { unit: UnitDescriptor; bl
               <Button size="sm" onClick={() => sendFile(type)}>{type === "image" ? "Send image" : "Send audio"}</Button>
             </div>
           );
-          return (
-            <p className="td-form" key={type}>
-              <a href={formatHash({ view: "body", part: "spine", unit: unit.id, type })}>{`Send ${type} from the Spine lab`}</a>
-            </p>
-          );
+          return null;
         })}
         <div className="row"><ActionStatus state={shown} onDismiss={act.dismiss} /></div>
         <h3 className="td-h">Live events</h3>

@@ -105,6 +105,20 @@ test("the outcome of a line voice.stop ended, failure or success, is discarded a
   assert.deepEqual(deps(h), { tts: "down" }, "a success of a stopped line does not bring it back");
 });
 
+// @spec VOICE-HLTH-011
+test("a failure of a line with its own voice leaves tts unchanged, even a 5xx; its success still sets tts ok", async () => {
+  const own = { priority: "line" as const, voice: "af_nobody" };
+  const h = new VoiceHealth(fakeEngine());
+  await assert.rejects(h.track(failing(new TtsError(500, "voice not found")))("x", own));
+  assert.deepEqual(deps(h), { tts: "ok" }, "a line's own voice failing does not take tts down");
+  await assert.rejects(h.track(failing(new TtsError(500, "x")))("x", { priority: "line", speed: 2 }));
+  assert.deepEqual(deps(h), { tts: "down" }, "a line with only its own speed is judged as any line");
+  await assert.rejects(h.track(failing(new TtsError(503, "x")))("x", own));
+  assert.deepEqual(deps(h), { tts: "down" }, "nor does it bring tts back");
+  await h.track(fakeEngine())("x", own);
+  assert.deepEqual(deps(h), { tts: "ok" }, "a success proves the server answers");
+});
+
 // ---- the readiness probe
 
 // @spec VOICE-HLTH-007, VOICE-HLTH-008

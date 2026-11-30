@@ -91,7 +91,7 @@ export class VoiceHealth {
    * outage-class failure sets it down and a success sets it ok; a line-specific failure, zero frames and a stopped line
    * move nothing (VOICE-HLTH-002, VOICE-HLTH-006, VOICE-ERR-003).
    */
-  track(engine: TtsEngine): Synth { // @spec VOICE-HLTH-002, VOICE-HLTH-006, VOICE-ERR-003
+  track(engine: TtsEngine): Synth { // @spec VOICE-HLTH-002, VOICE-HLTH-006, VOICE-HLTH-011, VOICE-ERR-003
     return async (text, o) => {
       const discarded = o?.discarded;
       try {
@@ -105,7 +105,8 @@ export class VoiceHealth {
         if (!discarded?.()) this.set(true);
         return wav;
       } catch (err) {
-        if (!discarded?.() && classifyFailure(err) === "outage") this.set(false);
+        // A line with its own voice may fail on that voice alone, with any status (VOICE-HLTH-011).
+        if (!discarded?.() && o?.voice === undefined && classifyFailure(err) === "outage") this.set(false);
         throw err;
       }
     };

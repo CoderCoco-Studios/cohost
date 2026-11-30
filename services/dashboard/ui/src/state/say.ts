@@ -17,7 +17,10 @@ export interface BusStep { ts: number }
 export interface SinkSteps {
   sink: string;
   playing?: BusStep;
-  failed?: BusStep & { reason: string; fallback?: string };
+  /** How many `voice.playing` the sink reported for the line (a stuck line's fallback clip reports a second one). */
+  plays: number;
+  /** `afterPlaying`: the line itself had started on this sink before it gave up (MOUTH-PLAY-011, then MOUTH-FALL-002). */
+  failed?: BusStep & { reason: string; fallback?: string; afterPlaying: boolean };
   done?: BusStep & { final: boolean; interrupted: boolean };
 }
 
@@ -28,6 +31,8 @@ export interface SayLine {
   sent?: { at: number };
   /** The send failed: the status and the server's detail, or the network error (DASH-SAY-017). */
   notSent?: string;
+  /** A Not sent that an event of the line cleared: the request got through and only its answer was lost (DASH-SAY-017). */
+  answerLost: boolean;
   brain?: BusStep & { reason: string };
   audio?: BusStep & { durationMs: number };
   sinks: SinkSteps[];
@@ -74,8 +79,12 @@ export function mintLineId(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Arra
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** Whether a sink reported a fallback: mouth's `voice.playing` for the line is then its fallback clip, not the line. */
-export const isFallback = (s: SinkSteps): boolean => s.failed?.fallback !== undefined;
+/**
+ * Whether a sink's `voice.playing` for the line was its fallback clip, not the line: its `voice.failed` carries a fallback and
+ * only the fallback clip's own playing came before it (MOUTH-FALL-002). A line that really started and then got stuck
+ * (MOUTH-PLAY-011) reported its own playing first, so it was spoken there.
+ */
+export const isFallback = (s: SinkSteps): boolean => s.failed?.fallback !== undefined && !s.failed.afterPlaying;
 
 /** Whether a sink has finished with the line: its `done`, or a `voice.failed` with nothing playing on it. */
 const sinkEnded = (s: SinkSteps): boolean => s.done !== undefined || (s.failed !== undefined && s.playing === undefined);
@@ -98,7 +107,7 @@ function apply(line: SayLine, ev: FeedEvent): SayLine {
   const steps = applyStep(line, ev);
   if (line.notSent === undefined && !line.timedOut) return steps;
   const { notSent: _n, ...rest } = steps;
-  return { ...rest, timedOut: false };
+  return { ...rest, timedOut: false, answerLost: rest.answerLost || line.notSent !== undefined };
 }
 
 /** The line with the step one of its bus events reports, or the line itself when the event says nothing the timeline shows. */
@@ -115,12 +124,12 @@ function applyStep(line: SayLine, ev: FeedEvent): SayLine {
     case "voice.done": {
       const sink = typeof d.sink === "string" ? d.sink : "?";
       const at = line.sinks.findIndex((s) => s.sink === sink);
-      const prev: SinkSteps = at >= 0 ? line.sinks[at]! : { sink };
+      const prev: SinkSteps = at >= 0 ? line.sinks[at]! : { sink, plays: 0 };
       let next: SinkSteps = prev;
-      if (ev.type === "voice.playing" && !prev.playing) next = { ...prev, playing: { ts } };
+      if (ev.type === "voice.playing") next = { ...prev, plays: prev.plays + 1, ...(prev.playing ? {} : { playing: { ts } }) };
       else if (ev.type === "voice.failed" && !prev.failed) {
         const fallback = (d.fallback as { text?: unknown } | undefined)?.text;
-        next = { ...prev, failed: { ts, reason: typeof d.reason === "string" ? d.reason : "", ...(typeof fallback === "string" ? { fallback } : {}) } };
+        next = { ...prev, failed: { ts, reason: typeof d.reason === "string" ? d.reason : "", ...(typeof fallback === "string" ? { fallback } : {}), afterPlaying: prev.plays >= 2 } };
       } else if (ev.type === "voice.done" && !prev.done) next = { ...prev, done: { ts, final: d.final === true, interrupted: d.interrupted === true } };
       if (next === prev) return line;
       const sinks = at >= 0 ? line.sinks.map((s, i) => (i === at ? next : s)) : [...line.sinks, next];
@@ -182,7 +191,7 @@ export function createSayTimeline(deps: SayDeps): SayTimeline {
     begin(text) {
       const id = mintLineId(deps.random);
       state.set((s) => {
-        const lines = [{ id, text, sinks: [], timedOut: false, playedHere: false } satisfies SayLine, ...s.lines];
+        const lines = [{ id, text, sinks: [], timedOut: false, playedHere: false, answerLost: false } satisfies SayLine, ...s.lines];
         for (const dropped of lines.slice(SAY_KEPT)) stopTimer(dropped.id);
         return { lines: lines.slice(0, SAY_KEPT) };
       });

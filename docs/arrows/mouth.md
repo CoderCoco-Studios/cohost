@@ -4,11 +4,11 @@ The co-host's speaking module: plays `voice.utterance` on the outputs the owner 
 
 ## Status
 
-**#372 settings-store design (docs only, not built):** 101 specs: 100 `[x]`, 0 `[ ]`, 1 `[D]`; MOUTH-LIVE-005 reworded ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
+**#372 settings-store design (docs only, not built):** 102 specs: 101 `[x]`, 0 `[ ]`, 1 `[D]`; MOUTH-LIVE-005 reworded ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
 
-Built since the one-place configuration design ([decision](../decisions/config-in-one-place.md)): mouth uses no Discord token key (MOUTH-CONN-001). Total 101 specs: 100 `[x]`, 0 `[ ]`, 1 `[D]`.
+Built since the one-place configuration design ([decision](../decisions/config-in-one-place.md)): mouth uses no Discord token key (MOUTH-CONN-001). Total 102 specs: 101 `[x]`, 0 `[ ]`, 1 `[D]`.
 
-**AUDITED**, 2026-11-12, counts recomputed at #198: 101 specs, 100 implemented (`[x]`), 0 gaps, 1 deferred (`[D]`: MOUTH-POS-001, playback position). The service is wired into the manifest, Compose (profile `mouth`, run when the control plane derives it on from `mouth.outputs`, control-plane CTRL-STACK-028) and the dashboard's unit list. Design: [LLD](../intent/mouth/mouth-design.md); decision records: [listen-speak-split](../intent/ears/decisions/listen-speak-split.md), [connector-protocol](../intent/connections/decisions/connector-protocol.md).
+**AUDITED**, 2026-11-12, counts recomputed at #198: 102 specs, 101 implemented (`[x]`), 0 gaps, 1 deferred (`[D]`: MOUTH-POS-001, playback position). The service is wired into the manifest, Compose (profile `mouth`, run when the control plane derives it on from `mouth.outputs`, control-plane CTRL-STACK-028) and the dashboard's unit list. Design: [LLD](../intent/mouth/mouth-design.md); decision records: [listen-speak-split](../intent/ears/decisions/listen-speak-split.md), [connector-protocol](../intent/connections/decisions/connector-protocol.md).
 
 ## Cross-segment lines
 
@@ -40,7 +40,7 @@ MOUTH-STOP-001 to MOUTH-STOP-010 flush queues, stop the line and report it inter
 - docs/intent/mouth/mouth-design.md
 
 ### EARS
-- docs/intent/mouth/mouth-specs.md (101 specs: 100 `[x]`, 0 `[ ]`, 1 `[D]`)
+- docs/intent/mouth/mouth-specs.md (102 specs: 101 `[x]`, 0 `[ ]`, 1 `[D]`)
 
 ### Tests
 - services/mouth/test/{audio,clause-outputs,clause-routing,clause-stop,clauses,connector-output,dryrun,fallback,guard,health,mouth,no-discord,outputs,playback,routing,session,stop}.test.ts
@@ -68,7 +68,7 @@ MOUTH-STOP-001 to MOUTH-STOP-010 flush queues, stop the line and report it inter
 | --- | --- | --- | --- |
 | MOUTH-START-001 to 006 | startup plans | 5 | 5 `[x]` |
 | MOUTH-CONN-001 to 005 | connector sink, no Discord client | 5 | 5 `[x]` |
-| MOUTH-ROUTE-001 to 008 | routing, gain | 8 | 8 `[x]` |
+| MOUTH-ROUTE-001 to 009 | routing, gain, a preview left to the dashboard | 9 | 9 `[x]` |
 | MOUTH-PLAY-001 to 012 | playback queue, give-up, guard | 12 | 12 `[x]` |
 | MOUTH-CLAUSE-001 to 017 | clauses of a streamed line, final, stop between clauses | 17 | 17 `[x]` |
 | MOUTH-STOP-001 to 010 | stop and interrupted reporting | 10 | 10 `[x]` |

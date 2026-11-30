@@ -4,7 +4,7 @@ The mood region: a decaying valence/arousal state nudged by bus events and publi
 
 ## Status
 
-**AUDITED** (date and commit in `index.yaml`). The spec file holds 57 specs: 57 implemented, 0 deferred, 0 gaps. The LLD has no open questions.
+**AUDITED** (date and commit in `index.yaml`). The spec file holds 58 specs: 58 implemented, 0 deferred, 0 gaps. The LLD has no open questions.
 
 ## Decisions applied
 
@@ -34,7 +34,7 @@ Owner decisions of 2026-11-01 on the audit questions (P product, B bug, R robust
 - docs/intent/affect/affect-design.md
 
 ### EARS
-- docs/intent/affect/affect-specs.md (57 specs, prefix `AFF`: 57 `[x]`, 0 `[ ]`, 0 `[D]`)
+- docs/intent/affect/affect-specs.md (58 specs, prefix `AFF`: 58 `[x]`, 0 `[ ]`, 0 `[D]`)
 
 ### Tests (files carrying `@spec AFF-`)
 - services/affect/test/affect.region.test.ts
@@ -73,7 +73,7 @@ Depends on event-bus, config, region-hooks (`Module`), control-plane (heartbeat 
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Event Intake | AFF-IN-001 to AFF-IN-020 | 20 | 0 | 0 |
+| Event Intake | AFF-IN-001 to AFF-IN-021 | 21 | 0 | 0 |
 | Mood Model | AFF-MOOD-001 to AFF-MOOD-006 | 6 | 0 | 0 |
 | Rule Appraisal | AFF-APPR-001 to AFF-APPR-004 | 4 | 0 | 0 |
 | Appraiser Hook and Queue | AFF-HOOK-001 to AFF-HOOK-014 | 14 | 0 | 0 |
@@ -81,7 +81,7 @@ Depends on event-bus, config, region-hooks (`Module`), control-plane (heartbeat 
 | Control | AFF-CTRL-001 to AFF-CTRL-005 | 5 | 0 | 0 |
 | Health and Lifecycle | AFF-HEALTH-001 to AFF-HEALTH-004 | 4 | 0 | 0 |
 
-**Summary:** 57 specs: 57 implemented, 0 deferred, 0 gaps.
+**Summary:** 58 specs: 58 implemented, 0 deferred, 0 gaps.
 
 ## Key Findings
 

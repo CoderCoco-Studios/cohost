@@ -4,7 +4,7 @@ The in-process rolling window of recent perception events (`Context`), its seen/
 
 ## Status
 
-**PARTIAL**: 74 specs: 73 implemented (`[x]`), 0 gaps (`[ ]`), 1 deferred (`[D]`: WM-STACK-001, the interrupted-thought stack of the deferred dynamic-speech ideal). The LLD has no open questions. The unfinished line (WM-UNF-001 to 006) and the streamed-line specs (extendSelf, markFallback with a `seq`, the later-clause transcript note) are implemented. Design: the LLD's Fallback lines section and the HLD's Barge-in and echo gate protocol and Future / ideal state sections.
+**PARTIAL**: 75 specs: 74 implemented (`[x]`), 0 gaps (`[ ]`), 1 deferred (`[D]`: WM-STACK-001, the interrupted-thought stack of the deferred dynamic-speech ideal). The LLD has no open questions. The unfinished line (WM-UNF-001 to 006) and the streamed-line specs (extendSelf, markFallback with a `seq`, the later-clause transcript note) are implemented. Design: the LLD's Fallback lines section and the HLD's Barge-in and echo gate protocol and Future / ideal state sections.
 
 ## References
 
@@ -15,7 +15,7 @@ The in-process rolling window of recent perception events (`Context`), its seen/
 - docs/intent/working-memory/working-memory-design.md
 
 ### EARS
-- docs/intent/working-memory/working-memory-specs.md (74 specs: 73 `[x]`, 0 `[ ]`, 1 `[D]`)
+- docs/intent/working-memory/working-memory-specs.md (75 specs: 74 `[x]`, 0 `[ ]`, 1 `[D]`)
 
 ### Tests
 - packages/working-memory/test/context.test.ts (pure, no Redis)
@@ -49,7 +49,7 @@ The in-process rolling window of recent perception events (`Context`), its seen/
 | Category | Spec IDs | Implemented | Deferred | Gaps | Test-annotated |
 |----------|----------|-------------|----------|------|----------------|
 | Window | WM-WIN-001 to WM-WIN-012 | 12 | 0 | 0 | 11 (WM-WIN-005 is annotated in the salience and cortex service tests) |
-| Ingest | WM-PUSH-001 to WM-PUSH-025 | 25 | 0 | 0 | 25 |
+| Ingest | WM-PUSH-001 to WM-PUSH-026 | 26 | 0 | 0 | 26 |
 | Seen tracking | WM-SEEN-001 to WM-SEEN-004 | 4 | 0 | 0 | 4 |
 | Package | WM-PKG-001 | 1 | 0 | 0 | 1 |
 | Transcript | WM-TRANS-001 to WM-TRANS-015 | 15 | 0 | 0 | 15 |
@@ -58,7 +58,7 @@ The in-process rolling window of recent perception events (`Context`), its seen/
 | Unfinished lines | WM-UNF-001 to WM-UNF-006 | 6 | 0 | 0 | 6 |
 | Interrupted thoughts | WM-STACK-001 | 0 | 1 | 0 | 0 |
 
-**Summary:** 74 specs: 73 implemented, 0 gaps, 1 deferred. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 75 specs: 74 implemented, 0 gaps, 1 deferred. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Key Findings
 

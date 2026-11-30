@@ -4,7 +4,7 @@ The early reply: a provisional think prepared on an early transcript, held until
 
 ## Status
 
-**MAPPED.** 44 specs: 44 implemented, 0 gaps, 0 deferred. The early reply (#225) is built; no audit pass has run on it yet.
+**MAPPED.** 45 specs: 45 implemented, 0 gaps, 0 deferred. The early reply (#225) is built; no audit pass has run on it yet.
 
 Orientation:
 
@@ -26,7 +26,7 @@ Orientation:
 - docs/intent/cortex/early-reply/early-reply-design.md
 
 ### EARS
-- docs/intent/cortex/early-reply/early-reply-specs.md (44 specs, prefix `CTX-PROV`: 44 `[x]`, 0 `[ ]`, 0 `[D]`)
+- docs/intent/cortex/early-reply/early-reply-specs.md (45 specs, prefix `CTX-PROV`: 45 `[x]`, 0 `[ ]`, 0 `[D]`)
 
 ### Tests
 `@spec CTX-PROV-` annotations are in:
@@ -42,7 +42,7 @@ Orientation:
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Provisional think | CTX-PROV-001 to CTX-PROV-038 | 38 | 0 | 0 |
+| Provisional think | CTX-PROV-001 to CTX-PROV-039 | 39 | 0 | 0 |
 | Interjected confirm | CTX-PROV-INTJ-001 to CTX-PROV-INTJ-006 | 6 | 0 | 0 |
 
-**Summary:** 44 specs: 44 implemented, 0 deferred, 0 gaps.
+**Summary:** 45 specs: 45 implemented, 0 deferred, 0 gaps.

@@ -4,7 +4,7 @@ What memory stores and recalls: memories from chat, speech and the co-host's lin
 
 ## Status
 
-**MAPPED.** 36 specs: 36 implemented, 0 gaps, 0 deferred. Built and proven in both stores by the store contract, including the Postgres run in CI: chat rows carry their platform, user id and message id, and a removed message or user is forgotten by deleting its chat rows (MEM-EPI-WRITE-009, MEM-EPI-FORGET-001 to MEM-EPI-FORGET-007). A streamed line is held by id and written as one `self` row on its closing clause, an idle or muted status, the 300 s idle bound or stop (MEM-EPI-WRITE-010 to MEM-EPI-WRITE-019).
+**MAPPED.** 37 specs: 37 implemented, 0 gaps, 0 deferred. Built and proven in both stores by the store contract, including the Postgres run in CI: chat rows carry their platform, user id and message id, and a removed message or user is forgotten by deleting its chat rows (MEM-EPI-WRITE-009, MEM-EPI-FORGET-001 to MEM-EPI-FORGET-007). A streamed line is held by id and written as one `self` row on its closing clause, an idle or muted status, the 300 s idle bound or stop (MEM-EPI-WRITE-010 to MEM-EPI-WRITE-019).
 
 Orientation:
 
@@ -27,7 +27,7 @@ Orientation:
 - docs/intent/memory/episodes/episodes-design.md
 
 ### EARS
-- docs/intent/memory/episodes/episodes-specs.md (36 specs, prefix `MEM-EPI`: 36 `[x]`, 0 `[ ]`, 0 `[D]`)
+- docs/intent/memory/episodes/episodes-specs.md (37 specs, prefix `MEM-EPI`: 37 `[x]`, 0 `[ ]`, 0 `[D]`)
 
 ### Tests
 `@spec MEM-EPI-` annotations are in:
@@ -55,11 +55,12 @@ Orientation:
 |----------|----------|-------------|----------|------|
 | Storing memories | MEM-EPI-WRITE-001 to MEM-EPI-WRITE-009 | 9 | 0 | 0 |
 | Streamed lines | MEM-EPI-WRITE-010 to MEM-EPI-WRITE-019 | 10 | 0 | 0 |
+| An operator preview | MEM-EPI-WRITE-020 | 1 | 0 | 0 |
 | Test injection | MEM-EPI-INJ-001 to MEM-EPI-INJ-003 | 3 | 0 | 0 |
 | Recall | MEM-EPI-RECALL-001 to MEM-EPI-RECALL-007 | 7 | 0 | 0 |
 | Forgetting a removed message | MEM-EPI-FORGET-001 to MEM-EPI-FORGET-007 | 7 | 0 | 0 |
 
-**Summary:** 36 specs: 36 implemented, 0 deferred, 0 gaps.
+**Summary:** 37 specs: 37 implemented, 0 deferred, 0 gaps.
 
 ## Work Required
 

@@ -4,7 +4,7 @@ A reply as one spoken line: streaming it a clause at a time, releasing it when i
 
 ## Status
 
-**MAPPED.** 62 specs: 62 implemented, 0 gaps, 0 deferred. The LLD has an open question: a stop while a think is in flight.
+**MAPPED.** 63 specs: 63 implemented, 0 gaps, 0 deferred. The LLD has an open question: a stop while a think is in flight.
 
 Orientation:
 
@@ -33,7 +33,7 @@ A round that offers no tools ends its text at the first newline and aborts the s
 - docs/intent/cortex/line/line-design.md
 
 ### EARS
-- docs/intent/cortex/line/line-specs.md (62 specs, prefix `CTX-LINE`: 62 `[x]`, 0 `[ ]`, 0 `[D]`)
+- docs/intent/cortex/line/line-specs.md (63 specs, prefix `CTX-LINE`: 63 `[x]`, 0 `[ ]`, 0 `[D]`)
 
 ### Tests
 `@spec CTX-LINE-` annotations are in:
@@ -52,9 +52,9 @@ A round that offers no tools ends its text at the first newline and aborts the s
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Streamed reply | CTX-LINE-STREAM-001 to CTX-LINE-STREAM-037 | 37 | 0 | 0 |
+| Streamed reply | CTX-LINE-STREAM-001 to CTX-LINE-STREAM-038 | 38 | 0 | 0 |
 | Releasing a streamed line | CTX-LINE-REL-001 to CTX-LINE-REL-016 | 16 | 0 | 0 |
 | Failed sinks | CTX-LINE-FALL-008, 009, 011, 012 | 4 | 0 | 0 |
 | Stopping its own line | CTX-LINE-CTRL-008 to CTX-LINE-CTRL-011, CTX-LINE-EVT-013 | 5 | 0 | 0 |
 
-**Summary:** 62 specs: 62 implemented, 0 deferred, 0 gaps.
+**Summary:** 63 specs: 63 implemented, 0 deferred, 0 gaps.

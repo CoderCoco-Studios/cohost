@@ -30,6 +30,7 @@ function Block({ name, block, inUse, errors, suggest }: {
   const id = useId();
   const browser = name === "browser";
   const keys = [...EMOTIONS, ...Object.keys(block.values).filter((k) => !(EMOTIONS as readonly string[]).includes(k))];
+  const valueOf = (k: string): string | undefined => (Object.hasOwn(block.values, k) ? block.values[k] : undefined);
   const edit = (field: string, fn: Parameters<typeof settings.editExpressions>[0]): void => settings.editExpressions(fn, field);
   return (
     <fieldset className="stack-y" aria-label={name}>
@@ -39,7 +40,7 @@ function Block({ name, block, inUse, errors, suggest }: {
         const fid = `${id}-k${i}`;
         const field = valueField(name, key);
         const err = errors[field];
-        const value = block.values[key];
+        const value = valueOf(key);
         const isEmotion = (EMOTIONS as readonly string[]).includes(key);
         const none = browser && isEmotion && value === "";
         const placeholder = browser && isEmotion
@@ -60,6 +61,7 @@ function Block({ name, block, inUse, errors, suggest }: {
                 </label>
               ) : null}
             </div>
+            {browser && key === "neutral" ? <p className="help">The renderer never shows an expression for neutral, whatever this row holds.</p> : null}
             {err ? <p className="help field-error" id={`${fid}-err`}>{err}</p> : null}
           </div>
         );

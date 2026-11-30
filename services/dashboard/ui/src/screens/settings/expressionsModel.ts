@@ -42,33 +42,46 @@ export const gestureRow = (name = "", value = ""): GestureRow => ({ id: nextRow+
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/**
+ * A record with no prototype, filled from `src`: a block or key named `__proto__` (which `JSON.parse` makes an own property) is
+ * then an ordinary entry, kept and assigned like any other, never the object's prototype.
+ */
+function dict<T>(src: Record<string, T> = {}): Record<string, T> {
+  const out = Object.create(null) as Record<string, T>;
+  for (const [k, v] of Object.entries(src)) out[k] = v;
+  return out;
+}
+const own = (o: object, k: string): boolean => Object.hasOwn(o, k);
+
 /** The card's draft of a loaded document. */
 export function draftOf(doc: ExprDoc): ExprDraft {
-  const blocks: Record<string, BlockDraft> = {};
+  const blocks = dict<BlockDraft>();
   for (const [name, block] of Object.entries(doc)) {
-    const values: Record<string, string> = {};
+    const values = dict<string>();
     const gestures: GestureRow[] = [];
     for (const [k, v] of Object.entries(isObject(block) ? block : {})) {
       if (k === "gestures") { for (const [g, gv] of Object.entries(isObject(v) ? v : {})) gestures.push(gestureRow(g, String(gv))); }
       else values[k] = String(v);
     }
-    blocks[name] = { values, gestures, hasGestures: isObject(block) && "gestures" in block };
+    blocks[name] = { values, gestures, hasGestures: isObject(block) && own(block, "gestures") };
   }
   return { order: Object.keys(doc), blocks, loaded: Object.keys(doc) };
 }
 
-const emptyBlock = (): BlockDraft => ({ values: {}, gestures: [], hasGestures: false });
-export const blockOf = (d: ExprDraft, name: string): BlockDraft => d.blocks[name] ?? emptyBlock();
+const emptyBlock = (): BlockDraft => ({ values: dict<string>(), gestures: [], hasGestures: false });
+export const blockOf = (d: ExprDraft, name: string): BlockDraft => (own(d.blocks, name) ? d.blocks[name]! : emptyBlock());
 
 /** `d` with block `name` replaced by `fn` of it; a block the document did not hold joins the order. */
 export function withBlock(d: ExprDraft, name: string, fn: (b: BlockDraft) => BlockDraft): ExprDraft {
-  return { ...d, order: d.order.includes(name) ? d.order : [...d.order, name], blocks: { ...d.blocks, [name]: fn(blockOf(d, name)) } };
+  const blocks = dict(d.blocks);
+  blocks[name] = fn(blockOf(d, name));
+  return { ...d, order: d.order.includes(name) ? d.order : [...d.order, name], blocks };
 }
 
 /** Sets a key of a block, or leaves it out with `undefined`. */
 export function setValue(d: ExprDraft, name: string, key: string, value: string | undefined): ExprDraft {
   return withBlock(d, name, (b) => {
-    const values = { ...b.values };
+    const values = dict(b.values);
     if (value === undefined) delete values[key];
     else values[key] = value;
     return { ...b, values };
@@ -77,12 +90,15 @@ export function setValue(d: ExprDraft, name: string, key: string, value: string 
 
 /** The document the draft saves: every block the loaded document held, and every other block that holds a row. */
 export function docOf(d: ExprDraft): ExprDoc {
-  const out: ExprDoc = {};
+  const out = dict<Record<string, unknown>>();
   for (const name of d.order) {
     const b = blockOf(d, name);
     const keep = d.loaded.includes(name) || Object.keys(b.values).length > 0 || b.gestures.length > 0;
     if (!keep) continue;
-    out[name] = { ...b.values, ...(b.hasGestures || b.gestures.length > 0 ? { gestures: Object.fromEntries(b.gestures.map((g) => [g.name, g.value])) } : {}) };
+    const block = dict<unknown>(b.values);
+    // A gesture's name is saved trimmed, as the card compares it (validateDraft).
+    if (b.hasGestures || b.gestures.length > 0) block.gestures = dict(Object.fromEntries(b.gestures.map((g) => [g.name.trim(), g.value])));
+    out[name] = block;
   }
   return out;
 }
@@ -109,9 +125,10 @@ export function validateDraft(d: ExprDraft): Record<string, string> {
     }
     const seen = new Set<string>();
     for (const g of b.gestures) {
-      if (g.name.trim() === "") out[gestureField(name, g.id)] = "Name the gesture, or remove it.";
-      else if (seen.has(g.name)) out[gestureField(name, g.id)] = "This name is already used by another gesture in this block.";
-      seen.add(g.name);
+      const gname = g.name.trim();
+      if (gname === "") out[gestureField(name, g.id)] = "Name the gesture, or remove it.";
+      else if (seen.has(gname)) out[gestureField(name, g.id)] = "This name is already used by another gesture in this block.";
+      seen.add(gname);
     }
   }
   return out;
@@ -129,8 +146,8 @@ export function issueField(d: ExprDraft, blocks: readonly string[], path: string
   const key = rest.slice(name.length + 1);
   const b = blockOf(d, name);
   if (key.startsWith("gestures.")) {
-    const row = b.gestures.find((g) => g.name === key.slice("gestures.".length));
+    const row = b.gestures.find((g) => g.name.trim() === key.slice("gestures.".length));
     return row ? gestureField(name, row.id) : undefined;
   }
-  return (EMOTIONS as readonly string[]).includes(key) || key in b.values ? valueField(name, key) : undefined;
+  return (EMOTIONS as readonly string[]).includes(key) || own(b.values, key) ? valueField(name, key) : undefined;
 }

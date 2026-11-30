@@ -107,11 +107,11 @@ export interface Settings {
   loadPersonality(force?: boolean): Promise<void>;
   setPersonalityText(text: string): void;
   savePersonality(): Promise<void>;
-  /** Reads the emotion map; a loaded map, edited or not, is read again only with `force`. */
+  /** Reads the emotion map; a map that holds edits keeps them, and the map and etag they were made on, unless `force`. */
   loadExpressions(force?: boolean): Promise<void>;
   /** Replaces the card's draft; `field` names the field edited, whose server issues are dropped. */
   editExpressions(fn: (d: ExprDraft) => ExprDraft, field?: string): void;
-  /** Puts back the map as loaded. */
+  /** Puts back the map as loaded; while a conflict stands, reads the map again instead (DASH-SET-040). */
   discardExpressions(): void;
   saveExpressions(): Promise<void>;
   /** Whether the card's draft differs from the map loaded. */
@@ -146,6 +146,15 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
     expressions: blankExpressions(),
   });
   const patchExpressions = (fn: (e: ExpressionsState) => ExpressionsState): void => state.set((st) => ({ ...st, expressions: fn(st.expressions) }));
+  /** `GET /avatar/expressions`, checked for its shape. */
+  const readExpressions = async (): Promise<{ ok: true; etag: string; doc: ExprDoc } | { ok: false; error: string }> => {
+    const r = await api.get<{ etag?: unknown; expressions?: unknown }>("/avatar/expressions");
+    const doc = r.ok && r.data && typeof r.data === "object" ? r.data.expressions : undefined;
+    if (!r.ok || typeof r.data?.etag !== "string" || typeof doc !== "object" || doc === null || Array.isArray(doc)) {
+      return { ok: false, error: r.ok ? "The answer had an unexpected shape." : detailOf(r) };
+    }
+    return { ok: true, etag: r.data.etag, doc: doc as ExprDoc };
+  };
   const expressionsEdited = (): boolean => { const e = state.get().expressions; return e.status === "ready" && !sameDoc(docOf(e.draft), e.loaded); };
   const patchSection = (path: string, fn: (s: SectionState) => SectionState): void =>
     state.set((st) => ({ ...st, sections: { ...st.sections, [path]: fn(st.sections[path] ?? blankSection()) } }));
@@ -392,18 +401,17 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
     },
     // @spec DASH-SET-036, DASH-SET-040
     async loadExpressions(force) {
-      const cur = state.get().expressions;
-      if (cur.status === "ready" && !force) return; // a loaded map, edited or not, is not replaced by a re-read
-      patchExpressions(() => blankExpressions());
-      const r = await api.get<{ etag?: unknown; expressions?: unknown }>("/avatar/expressions");
-      const doc = r.ok && r.data && typeof r.data === "object" ? r.data.expressions : undefined;
-      if (!r.ok || typeof r.data?.etag !== "string" || typeof doc !== "object" || doc === null || Array.isArray(doc)) {
-        const error = r.ok ? "The answer had an unexpected shape." : detailOf(r);
-        patchExpressions((e) => ({ ...e, status: "error", error }));
+      // A map with edits keeps them and the map and etag they were made on, as a section with edits is not read again; an
+      // unedited one is read on every open, so a write by another tab, an import or the personality outbox is seen (DASH-SET-036).
+      if (!force && expressionsEdited()) return;
+      if (state.get().expressions.status !== "ready") patchExpressions(() => blankExpressions());
+      const read = await readExpressions();
+      if (!read.ok) {
+        // A failed re-read of a map on screen leaves it there; a first read shows the reason with Retry.
+        patchExpressions((e) => (e.status === "ready" && !force ? e : { ...blankExpressions(), status: "error", error: read.error }));
         return;
       }
-      const loaded = doc as ExprDoc;
-      patchExpressions(() => ({ ...blankExpressions(), status: "ready", etag: r.data.etag as string, loaded, draft: draftOf(loaded) }));
+      patchExpressions(() => ({ ...blankExpressions(), status: "ready", etag: read.etag, loaded: read.doc, draft: draftOf(read.doc) }));
     },
     editExpressions(fn, field) {
       patchExpressions((e) => {
@@ -415,6 +423,8 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
       });
     },
     discardExpressions() {
+      // After a conflict the loaded map is stale: read the newer one, as Reload does, rather than keep the stale map with a new etag.
+      if (state.get().expressions.conflict) { void self.loadExpressions(true); return; }
       patchExpressions((e) => (e.status === "ready" ? { ...e, draft: draftOf(e.loaded), issues: [], failure: undefined, message: undefined, warnings: [] } : e));
     },
     expressionsEdited,
@@ -425,19 +435,30 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
       const doc = docOf(e.draft);
       const from = e.etag;
       patchExpressions((x) => ({ ...x, saving: true, message: undefined, failure: undefined, warnings: [] }));
-      const r = await api.put<{ etag?: string; restart?: string[]; warnings?: string[] }>("/avatar/expressions", { etag: from, expressions: doc }, { auth: "control", action: "Save emotion map" });
+      const put = (etag: string | undefined) => api.put<{ etag?: string; restart?: string[]; warnings?: string[] }>("/avatar/expressions", { etag, expressions: doc }, { auth: "control", action: "Save emotion map" });
+      let r = await put(from);
+      let sentWith = from;
+      if (r.status === 409) {
+        // The etag is the whole store's: an unrelated write (a section, a credential, the personality) also moves it. When the
+        // stored map is still the one loaded, the edits were made on the current map, so the save is sent once more.
+        const read = await readExpressions();
+        if (read.ok && sameDoc(read.doc, e.loaded)) {
+          sentWith = read.etag;
+          r = await put(read.etag);
+        }
+      }
       if (r.ok) {
         const warnings = Array.isArray(r.data?.warnings) ? r.data.warnings : [];
         const to = typeof r.data?.etag === "string" ? r.data.etag : undefined;
         // The saved map is the one sent; edits made while the request ran stay edits against it.
-        patchExpressions((x) => ({ ...x, saving: false, loaded: doc, conflict: false, issues: [], message: "Saved", warnings }));
-        propagateEtag(from, to);
+        patchExpressions((x) => ({ ...x, saving: false, loaded: doc, etag: to ?? x.etag, conflict: false, issues: [], message: "Saved", warnings }));
+        propagateEtag(sentWith, to);
         const restart = Array.isArray(r.data?.restart) ? r.data.restart : [];
         if (restart.length > 0) addRestart(restart, warnings);
         return;
       }
       if (r.status === 409) {
-        patchExpressions((x) => ({ ...x, saving: false, conflict: true, failure: "The settings changed since the emotion map was loaded. Your edits are kept; Reload reads the map again and discards them." }));
+        patchExpressions((x) => ({ ...x, saving: false, conflict: true, failure: "The emotion map changed since it was loaded. Your edits are kept; Reload reads the map again and discards them." }));
         return;
       }
       if (r.status === 400 && r.data && typeof r.data === "object" && Array.isArray((r.data as { issues?: unknown }).issues)) {

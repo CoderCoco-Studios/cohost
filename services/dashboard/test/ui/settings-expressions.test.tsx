@@ -19,6 +19,9 @@ const MAP: Doc = {
   "custom-app": { happy: "Smile", blush: "Blush" },
 };
 
+/** The map as another writer left it: `vmc.sad` changed. */
+const THEIRS: Doc = { ...MAP, vmc: { sad: "Theirs" } };
+
 const card = (): HTMLElement => screen.getByRole("region", { name: "Emotion map" });
 const block = (name: string): HTMLElement => within(card()).getByRole("group", { name });
 const field = (blk: string, label: string): HTMLInputElement => within(block(blk)).getByLabelText(label, { selector: "input" }) as HTMLInputElement;
@@ -88,6 +91,23 @@ test("unsaved map edits ask before the page is closed and are kept when the page
   again.unmount();
 });
 
+// @spec DASH-SET-036
+test("the card reads the map again each time the page opens while it holds no edit", async () => {
+  const b = await open();
+  b.unmount();
+  b.app.fetch.on("GET /avatar/expressions", { json: { etag: "e7", expressions: THEIRS } }); // another tab, an import, the outbox
+  const again = boot({ app: b.app, section: "avatar", schema: avatarSchema });
+  await screen.findByRole("heading", { level: 1, name: "Avatar" });
+  await settle(8);
+  assert.equal(field("vmc", "sad").value, "Theirs");
+  const user = userEvent.setup();
+  await user.type(field("vmc", "happy"), "Joy");
+  await user.click(mapButton("Save"));
+  await settle();
+  assert.equal(sentBody(putCalls(b).at(-1)).etag, "e7");
+  again.unmount();
+});
+
 // ---------------------------------------------------------------- blocks (DASH-SET-037)
 
 // @spec DASH-SET-037
@@ -147,6 +167,14 @@ test("saving sends the whole document: an emptied box drops its key, an untouche
     "custom-app": { happy: "Smile", blush: "Blush" },
     vmc: { happy: "Joy", gestures: { nod: "Nod" } },
   });
+});
+
+// @spec DASH-SET-038
+test("the browser group's neutral row says the renderer shows no expression for neutral whatever it holds", async () => {
+  await open();
+  const row = field("browser", "neutral").closest("div")!.parentElement!;
+  assert.match(text(row), /never shows an expression for neutral|no expression for neutral/i);
+  assert.doesNotMatch(text(field("vmc", "neutral").closest("div")!.parentElement!), /for neutral/i);
 });
 
 // @spec DASH-SET-038
@@ -289,19 +317,70 @@ test("the etag is the store's: a section save hands its new etag to the map, and
 });
 
 // @spec DASH-SET-040
-test("a 409 keeps the edits, says the settings changed and offers Reload, which reads the map again and discards them", async () => {
-  const b = await open({ routes: { "PUT /avatar/expressions": { status: 409, json: { ok: false, etag: "e9" } } } });
+test("a 409 whose re-read shows the map unchanged resends once with the new etag and is saved", async () => {
+  const b = await open({ routes: { "PUT /avatar/expressions": (call: { body?: string }) => (sentBody(call).etag === "e5"
+    ? { json: { ok: true, etag: "e6", restart: [], warnings: [] } } : { status: 409, json: { ok: false, etag: "e5" } }) } });
+  b.app.fetch.on("GET /avatar/expressions", { json: { etag: "e5", expressions: MAP } }); // an unrelated write moved the store on
   const user = userEvent.setup();
   await user.type(field("vmc", "sad"), "Sorrow");
   await user.click(mapButton("Save"));
-  await settle();
+  await settle(8);
+  assert.deepEqual(putCalls(b).map((c) => sentBody(c).etag), ["e1", "e5"]);
+  assert.equal(sentBody(putCalls(b)[1]).expressions.vmc!.sad, "Sorrow", "the same edits");
+  assert.match(text(mapBar()), /Saved/);
+  assert.equal(within(card()).queryByRole("alert"), null);
+  assert.doesNotMatch(text(mapBar()), /edited/);
+});
+
+// @spec DASH-SET-040
+test("a 409 whose re-read shows the map changed keeps the edits, says so and offers Reload, which discards them", async () => {
+  const b = await open({ routes: { "PUT /avatar/expressions": { status: 409, json: { ok: false, etag: "e9" } } } });
+  b.app.fetch.on("GET /avatar/expressions", { json: { etag: "e9", expressions: THEIRS } });
+  const user = userEvent.setup();
+  await user.type(field("vmc", "sad"), "Sorrow");
+  await user.click(mapButton("Save"));
+  await settle(8);
+  assert.equal(putCalls(b).length, 1, "no resend over a changed map");
   assert.match(text(within(card()).getByRole("alert")), /changed since/);
   assert.equal(field("vmc", "sad").value, "Sorrow");
-  b.app.fetch.on("GET /avatar/expressions", { json: { etag: "e9", expressions: { vmc: { sad: "Theirs" } } } });
   await user.click(within(card()).getByRole("button", { name: "Reload" }));
   await settle();
   assert.equal(field("vmc", "sad").value, "Theirs");
   assert.doesNotMatch(text(mapBar()), /edited/);
+});
+
+// @spec DASH-SET-040
+test("a resend that is refused too ends in the conflict and offers Reload", async () => {
+  const b = await open({ routes: { "PUT /avatar/expressions": { status: 409, json: { ok: false, etag: "e5" } } } });
+  b.app.fetch.on("GET /avatar/expressions", { json: { etag: "e5", expressions: MAP } });
+  const user = userEvent.setup();
+  await user.type(field("vmc", "sad"), "Sorrow");
+  await user.click(mapButton("Save"));
+  await settle(8);
+  assert.equal(putCalls(b).length, 2, "one resend, no more");
+  assert.ok(within(card()).getByRole("button", { name: "Reload" }));
+  assert.equal(field("vmc", "sad").value, "Sorrow");
+});
+
+// @spec DASH-SET-040
+test("Discard while a conflict stands reads the map again, so the next save carries the newer map's etag", async () => {
+  const b = await open({ routes: { "PUT /avatar/expressions": { status: 409, json: { ok: false, etag: "e9" } } } });
+  b.app.fetch.on("GET /avatar/expressions", { json: { etag: "e9", expressions: THEIRS } });
+  const user = userEvent.setup();
+  await user.type(field("vmc", "sad"), "Sorrow");
+  await user.click(mapButton("Save"));
+  await settle(8);
+  await user.click(mapButton("Discard"));
+  await settle();
+  assert.equal(field("vmc", "sad").value, "Theirs", "the newer map, not the stale one");
+  assert.equal(within(card()).queryByRole("alert"), null);
+  b.app.fetch.on("PUT /avatar/expressions", { json: { ok: true, etag: "e10", restart: [], warnings: [] } });
+  await user.type(field("vmc", "happy"), "Joy");
+  await user.click(mapButton("Save"));
+  await settle();
+  const last = sentBody(putCalls(b).at(-1));
+  assert.equal(last.etag, "e9");
+  assert.equal(last.expressions.vmc!.sad, "Theirs");
 });
 
 // @spec DASH-SET-040

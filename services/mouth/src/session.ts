@@ -69,6 +69,7 @@ export function createMouthHandler({ outputs, log, bus, onUnknownRoute, claims, 
     }
     if (ev.type === "voice.playing") {
       const d = ev.data as BusEvent<"voice.playing">["data"];
+      if (d.preview === true) return; // a preview claims nothing an on-stream line could lose (MOUTH-ROUTE-009)
       claims?.claim(d.id, d.sink, d.seq);
       return;
     }

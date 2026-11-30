@@ -48,14 +48,16 @@ sources = ["pnpm-lock.yaml", "pnpm-workspace.yaml", "package.json", "packages/*/
 outputs = ["node_modules/.modules.yaml"]
 
 [tasks."build:native"]
-description = "Build the bus addon (crates/cohost-bus-node) into packages/bus/native/"
+description = "Build the addons (the bus into packages/bus/native/, the native-core wrappers into build/native/) and the files generated from the Rust crates"
 run = [
-  "cargo build --release -p cohost-bus-node",
-  "mkdir -p packages/bus/native",
+  "cargo build --release -p cohost-bus-node -p cohost-config-node",
+  "mkdir -p packages/bus/native build/native",
   "cp target/release/libcohost_bus_node.so packages/bus/native/cohost-bus.linux-x64-gnu.node",
+  "cp target/release/libcohost_config_node.so build/native/cohost-config-node.linux-x64-gnu.node",
+  "cargo run --release -q -p cohost-config --bin generate -- build/native",
 ]
 sources = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**"]
-outputs = ["packages/bus/native/cohost-bus.linux-x64-gnu.node"]
+outputs = ["packages/bus/native/cohost-bus.linux-x64-gnu.node", "build/native/cohost-config-node.linux-x64-gnu.node", "build/native/constants.js", "build/native/constants.d.ts"]
 
 [tasks."build:ts"]
 description = "Compile every package and service (tsc -b, incremental)"

@@ -233,7 +233,7 @@ test("serverTime returns the transport's TIME in epoch ms and is never used as a
 
 // @spec BUS-NAT-API-010
 test("native.ts is the only src file that loads the native addon", () => {
-  const loaders = srcFiles().filter((f) => /cohost-bus\.[^"'`]*\.node|createRequire\s*\(\s*import\.meta\.url\s*\)/.test(readFileSync(f, "utf8"))).map((f) => relative(repo, f));
+  const loaders = srcFiles().filter((f) => /cohost-bus\.[^"'`]*\.node|createRequire\s*\(\s*import\.meta\.url\s*\)/.test(readFileSync(f, "utf8"))).map((f) => relative(repo, f)).filter((f) => !/^packages\/(?:config|store|control)\/src\/native\.ts$/.test(f)); // the native-core facades load their own addons (CORE-LAY-005)
   assert.deepEqual(loaders, ["packages/bus/src/native.ts"]);
 });
 

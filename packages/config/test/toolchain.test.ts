@@ -263,10 +263,17 @@ test("install runs the frozen pnpm install over the manifests; build:native buil
   assert.deepEqual(install.sources, ["pnpm-lock.yaml", "pnpm-workspace.yaml", "package.json", "packages/*/package.json", "services/*/package.json"]);
   assert.deepEqual(install.outputs, ["node_modules/.modules.yaml"]);
   const native = task("build:native");
-  assert.equal(native.run[0], "cargo build --release -p cohost-bus-node");
-  assert.equal(native.run.at(-1), "cp target/release/libcohost_bus_node.so packages/bus/native/cohost-bus.linux-x64-gnu.node");
+  assert.match(native.run[0]!, /^cargo build --release -p cohost-bus-node( -p cohost-[a-z]+-node)*$/);
+  assert.ok(native.run.includes("cp target/release/libcohost_bus_node.so packages/bus/native/cohost-bus.linux-x64-gnu.node"));
+  assert.ok(native.run.includes("cp target/release/libcohost_config_node.so build/native/cohost-config-node.linux-x64-gnu.node"));
+  assert.match(native.run.at(-1)!, /^cargo run --release -q -p cohost-config --bin generate -- build\/native$/);
   assert.deepEqual(native.sources, ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**"]);
-  assert.deepEqual(native.outputs, ["packages/bus/native/cohost-bus.linux-x64-gnu.node"]);
+  assert.deepEqual(native.outputs, [
+    "packages/bus/native/cohost-bus.linux-x64-gnu.node",
+    "build/native/cohost-config-node.linux-x64-gnu.node",
+    "build/native/constants.js",
+    "build/native/constants.d.ts",
+  ]);
 });
 
 // @spec DEPLOY-TOOL-008

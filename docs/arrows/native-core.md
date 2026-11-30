@@ -4,7 +4,7 @@ The configuration loader, the settings store and the control plane's service and
 
 ## Status
 
-**MAPPED** — 38 specs: 0 implemented, 37 gaps, 1 deferred. Design and specs are written (#416); there is no code. The layout and build tests are written and are `todo` tests until each crate's pass, except the package names of CORE-LAY-004 and the addon check of CORE-LAY-005, which run now. The first of three epics for the desktop app: these crates, then the Rust dashboard server (#417), then the app (#365). Delivery order: config, store, control.
+**MAPPED** — 38 specs: 0 implemented, 37 gaps, 1 deferred; code has started. Config pass slice 1 is built: the crates `cohost-config` and `cohost-config-node`, the facade's addon loader and the generated constants, with paths and atomic writes running in Rust (their CFG-DIR and STORE-PROJ-002 behavior is covered by Rust tests and the existing TypeScript tests). Slices 2 to 5 and the store and control passes are not started; the CORE specs stay `[ ]` until a crate's pass is complete. The first of three epics for the desktop app (#365): these crates, then the Rust dashboard server (#417), then the app. Delivery order: config, store, control.
 
 ## Orientation
 
@@ -35,10 +35,10 @@ The configuration loader, the settings store and the control plane's service and
 - docs/intent/native-core/native-core-specs.md (38 specs, prefix `CORE`: 0 `[x]`, 37 `[ ]`, 1 `[D]`)
 
 ### Tests
-- packages/config/test/native-core-layout.test.ts (layout and build; todo tests until each crate's pass)
+- packages/config/test/native-core-layout.test.ts (layout and build; todo tests until each crate's pass), packages/config/test/native-facade.test.ts (addon loading), crates/cohost-config/tests/ (errors, paths, atomic)
 
 ### Code
-- None yet.
+- crates/cohost-config, crates/cohost-config-node, packages/config/src/native.ts (slice 1: paths, atomic writes, the error JSON, the version check)
 
 ## Architecture
 

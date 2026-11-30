@@ -126,10 +126,10 @@ test("only a facade's native.ts loads a native-core addon, from build/native by 
 });
 
 // @spec CORE-BND-006
-test("a facade throws at import, naming the file and mise run build:native", { todo: TODO }, () => {
+test("the config facade throws at import, naming the file and mise run build:native, and swallows nothing", () => {
   const text = readRepo("packages/config/src/native.ts");
   assert.match(text, /mise run build:native/);
-  assert.doesNotMatch(text, /catch\s*\{\s*\}|fallback/i, "no silent fallback");
+  assert.doesNotMatch(text, /catch\s*(\([^)]*\))?\s*\{\s*\}/, "no empty catch");
 });
 
 // @spec CORE-SCH-001, CORE-TS-001

@@ -1,5 +1,5 @@
 schema_version: 2
-last_updated: 2026-11-29
+last_updated: 2026-11-30
 
 # Taxonomy is navigational only and lists the top-level nodes of the design tree.
 #
@@ -43,6 +43,7 @@ taxonomy:
     - avatar
   operator:
     - dashboard
+    - desktop-app
     - control-plane
     - deployment
     - docs-site
@@ -567,6 +568,18 @@ arrows:
     blockedBy: [region-hooks, model-backends, ears, avatar, module-contract, event-bus]
     detail: docs-site.md
     next: "156 specs: 155 [x], 1 [ ], 0 [D]. #393 built: the Environment and ports page names the CFG-ENV-012 variables and the docs check reads that list from the config specs (DOCS-FACT-003); the README quick start names no `.env` (DOCS-README-003). #372 step 4 built: every page describes the settings store, the Settings, backups and recovery page, DOCS-README-003 and DOCS-EX-004. Open: DOCS-THEME-017 until the favicon is viewed in a browser; run a separate audit to move MAPPED to AUDITED."
+    drift: null
+
+  desktop-app:
+    status: MAPPED
+    parent: null
+    sampled: 2026-11-30
+    audited: null
+    audited_sha: null
+    blocks: [deployment]
+    blockedBy: [dashboard/server, dashboard/host, dashboard/shell]
+    detail: desktop-app.md
+    next: "23 specs: 0 [x], 23 [ ], 0 [D]. Design and specs written for #365; no code or tests yet. The app is the last of three epics (#416 crates, #417 Rust dashboard server), so nothing here is built until the server exists. `mise run app` replaces `mise run dashboard` outright in the app epic, which changes deployment's start-task specs."
     drift: null
 
   settings-store:

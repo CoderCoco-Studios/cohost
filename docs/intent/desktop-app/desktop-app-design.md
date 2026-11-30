@@ -35,7 +35,7 @@ While the server is in config recovery mode the window opens the page the server
 
 ## Headless fallback
 
-The window is optional, as every optional dependency is (HLD tenet 5). The app always tries to open the window once the listeners are bound; the attempt is the test, not a check of `DISPLAY` or `WAYLAND_DISPLAY`, which can be set with no working display. When the window cannot open (WSLg missing or off, no display, or the webview cannot be created), the app logs and prints a warning that names the cause and runs the server without a window. In that mode it prints a freshly made unlock link to its terminal as the dashboard does, the owner opens it in a browser, and every listener, including the LAN listener a second PC's OBS source uses, behaves as with a window. Starting without a window is not an error and exits zero on a clean stop.
+The window is optional, as every optional dependency is (HLD tenet 5). The app always tries to open the window once the listeners are bound; the attempt is the test, not a check of `DISPLAY` or `WAYLAND_DISPLAY`, which can be set with no working display. When the window cannot open (WSLg missing or off, no display, or the webview cannot be created), the app logs and prints a warning that names the cause and runs the server without a window. In that mode it prints a freshly made unlock link to its terminal as the dashboard does, the owner opens it in a browser, and every listener, including the LAN listener a second PC's OBS source uses, behaves as with a window. Starting without a window is not an error, and a clean stop on a signal exits as it does with a window (128 plus the signal number).
 
 ## What the webview may do
 

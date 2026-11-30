@@ -15,7 +15,7 @@ In these specs, the *app* is the desktop app process; the *server* is the dashbo
 - [ ] **DESK-PROC-007**: When the app's server receives `POST /app/raise` and the window exists, the app shall bring the window to the front and focus it, and the server shall answer 204; when no window exists, the server shall answer 204 and change nothing.
 - [ ] **DESK-PROC-008**: The app's server shall serve `GET /app/identity` and `POST /app/raise` on the full-surface listener only, shall answer both 404 on the LAN listener, and shall let `POST /app/raise` through the gate of DASH-SRV-CTRL-011 with no token and no session cookie.
 - [ ] **DESK-PROC-009**: When the app probes the port (DESK-PROC-003), it shall probe the address of its own `--host` argument (`127.0.0.1` when none is given, `127.0.0.1` for `0.0.0.0`, `[::1]` for `::`) at the `dashboard.port` it reads from the settings store through a read-only open, the schema default when the store cannot be read, and shall open the store for writing only after the probe has found no running instance.
-- [ ] **DESK-PROC-010**: When the app stops on `SIGINT` or `SIGTERM` while a window is open, after stopping the server cleanly, it shall exit with status 128 plus the signal number (130 or 143).
+- [ ] **DESK-PROC-010**: When the app stops on `SIGINT` or `SIGTERM` with or without a window, after stopping the server cleanly, it shall exit with status 128 plus the signal number (130 or 143).
 - [ ] **DESK-PROC-011**: If the server has not stopped cleanly within 10 seconds of the app's stop, or stopping it fails, then the app shall exit with status 1, with or without a window.
 
 ## Window
@@ -25,6 +25,7 @@ In these specs, the *app* is the desktop app process; the *server* is the dashbo
 - [ ] **DESK-WIN-003**: When the user closes the window while at least one LAN page is connected, the app shall show a native dialog asking whether to stop the server and cut those pages; when the user confirms, the app shall stop the server and exit with status 0, and when the user declines, the app shall cancel the close so that the window stays open and the server keeps running.
 - [ ] **DESK-WIN-004**: While the server is in config recovery mode, the window shall show the page the server serves at its address and no screen of the app's own.
 - [ ] **DESK-WIN-005**: The dialog of DESK-WIN-003 shall have the decline answer as its default and shall treat Escape and closing the dialog as a decline.
+- [ ] **DESK-WIN-006**: When the server enters or leaves config recovery mode while the window is open, the app shall reload the window's page from the server's address.
 
 ## Unlocking the window
 
@@ -39,7 +40,6 @@ In these specs, the *app* is the desktop app process; the *server* is the dashbo
 - [ ] **DESK-HEAD-001**: When the app cannot open the window (no display, the webview cannot be created, or any other failure of opening it), the app shall write one warning naming the cause to standard error and to its log, and keep the server running without a window.
 - [ ] **DESK-HEAD-002**: The app shall try to open the window whatever the values of `DISPLAY` and `WAYLAND_DISPLAY`, and shall not decide to run without a window from them.
 - [ ] **DESK-HEAD-003**: While the app runs without a window, it shall write the unlock line of DASH-SHELL-UNL-001 to its standard output, and the full-surface listener and the LAN listener shall answer exactly as they do while a window is open.
-- [ ] **DESK-HEAD-004**: While the app runs without a window, when it stops on `SIGINT` or `SIGTERM` after stopping the server cleanly, it shall exit with status 0.
 - [ ] **DESK-HEAD-005**: When the window cannot be opened after the app made the unlock link of DESK-UNL-001, the app shall discard that link without printing it and shall make a fresh link for the unlock line of DESK-HEAD-003.
 - [ ] **DESK-HEAD-006**: When the webview ends without the user closing the window, the app shall treat the window as one that cannot be opened (DESK-HEAD-001) and shall make a fresh link for the unlock line of DESK-HEAD-003.
 

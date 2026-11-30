@@ -4,13 +4,24 @@ The configuration loader, the settings store and the control plane's service and
 
 ## Status
 
-**MAPPED** — 33 specs: 0 implemented, 32 gaps, 1 deferred. Design and specs are written (#416); there is no code and there are no tests. The first of three epics for the desktop app: these crates, then the Rust dashboard server (#417), then the app (#365). Delivery order: config, store, control.
+**MAPPED** — 34 specs: 0 implemented, 33 gaps, 1 deferred. Design and specs are written (#416); there is no code and there are no tests. The first of three epics for the desktop app: these crates, then the Rust dashboard server (#417), then the app (#365). Delivery order: config, store, control.
 
 ## Orientation
 
 - Design: [native-core-design.md](../intent/native-core/native-core-design.md), with the HLD's Native layer and tenets 11, 12 and 14.
 - Cross-segment edges: the behavior stays with config (`CFG-*`), settings-store (`STORE-*`) and control-plane (`CTRL-*`); this segment owns layout, the boundary, generated types and build wiring. Those three segments' documents still describe the TypeScript implementation (zod, `node:sqlite`, the package layout); each crate's pass updates its segment's design and specs for the language change, and that cascade has not been made.
-- The gate baseline: the TypeScript figures of CORE-GATE-002 are recorded here before each crate's code lands. None yet.
+- The gate baseline (CORE-GATE-002): the TypeScript figures recorded here before each crate's code lands.
+
+  **Config** (`@cohost/config`), measured at commit `2063891` on Node 26.13.1, x86_64 Linux, 4 cores; the projection is `config/config.example.yaml` split into the 23 sections of `SECTION_PATHS`, unit `dashboard`:
+
+  | Figure | Median | 95th percentile | Runs |
+  |---|---|---|---|
+  | Empty `node -e 0` process, for reference | 31.3 ms | 36.6 ms | 30 |
+  | Process start to the first `loadConfig` returning, importing `@cohost/config` | 194.2 ms | 218.5 ms | 30 |
+  | `loadConfig` with `force`, in process | 0.585 ms | 1.067 ms | 300 |
+  | `parseConfigText` on the example file, in process | 4.818 ms | 7.124 ms | 300 |
+
+  The benchmark scripts are not yet in the repository; the config pass's benchmark task (CORE-GATE-001) reproduces these figures from the TypeScript at that commit before it is deleted.
 
 ## References
 
@@ -21,7 +32,7 @@ The configuration loader, the settings store and the control plane's service and
 - docs/intent/native-core/native-core-design.md
 
 ### EARS
-- docs/intent/native-core/native-core-specs.md (33 specs, prefix `CORE`: 0 `[x]`, 32 `[ ]`, 1 `[D]`)
+- docs/intent/native-core/native-core-specs.md (34 specs, prefix `CORE`: 0 `[x]`, 33 `[ ]`, 1 `[D]`)
 
 ### Tests
 - None yet.

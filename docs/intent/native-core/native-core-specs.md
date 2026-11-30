@@ -21,6 +21,7 @@ In these specs, a *pure crate* is one of `cohost-config`, `cohost-store` and `co
 - [ ] **CORE-SCH-005**: The config wrapper shall expose `validate(section, json)`, which runs the section's schema and every rule within that section and returns the list of problems as objects with a `path` and a `message`, in the order and with the wording `parseConfig` gives today for the same input; for a section name the schema does not define it shall throw an error of kind `unknown-section`.
 - [ ] **CORE-SCH-006**: The configuration loader and the settings editor shall validate a setting through the function behind `validate`; `cohost-store` shall call that function itself on every write, so a write is checked once and inside Rust; and no TypeScript code shall validate a setting on its own or hold a copy of a cross-key rule.
 - [ ] **CORE-SCH-007**: When the configuration loader finds keys the schema does not define, the wrapper shall return the dotted paths with the result as data, and the facade shall log the one warning of CFG-LOAD-005 through the config logger.
+- [ ] **CORE-SCH-008**: When the configuration loader holds every section that a rule across sections reads (CFG-LOAD-001; today the rule `working_memory_own_lines` over `brain.working_memory_events` and `brain.working_memory_own_lines`), it shall run that rule on the loaded sections, and `validate` shall not run it, since it sees one section.
 
 ## The napi boundary
 

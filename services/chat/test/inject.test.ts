@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { FakeBus, event, recordingLog, testConfig } from "@cohost/testing";
 import { createInjectHandler } from "../src/inject.js";
 
+/** An inject.result without its eventId, which CHAT-INJ-015 checks on its own. */
+const plain = (r: { eventId?: string } & Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== "eventId"));
 const run = async (h: { (ev: never): void; drain(): Promise<void> }, ev: unknown): Promise<void> => { h(ev as never); await h.drain(); };
 
 const cfg = testConfig({ chat: { ignore_users: ["nightbot"], ignore_prefixes: ["!"] }, viewer_text: { max_chars: 16, max_name_chars: 8 } });
@@ -15,7 +17,7 @@ function setup(now?: () => number) {
 test("chat takes injection through the shared handler: target chat, kind text only", async () => {
   const { bus, handle } = setup();
   await run(handle, req({ text: "hello Coco" }));
-  assert.deepEqual(bus.of("inject.result"), [{ id: "r1", ok: true }]);
+  assert.deepEqual(bus.of("inject.result").map(plain), [{ id: "r1", ok: true }]);
   await run(handle, req({ id: "r2", kind: "image", uploadId: "0123456789abcdef0123456789abcdef" }));
   assert.deepEqual(bus.of("inject.result")[1], { id: "r2", ok: false, detail: "chat cannot handle kind 'image'" });
 });
@@ -28,7 +30,7 @@ test("viewer fields and defaults, then ok result", async () => {
   const { bus, handle } = setup();
   await run(handle, req({ meta: { user: "bob", isMod: true } }));
   assert.deepEqual(bus.of("chat.message"), [{ platform: "twitch", user: "bob", text: "hi", isMod: true, isSub: false, mentionsCohost: false, injected: true, remember: false }]);
-  assert.deepEqual(bus.of("inject.result"), [{ id: "r1", ok: true }]);
+  assert.deepEqual(bus.of("inject.result").map(plain), [{ id: "r1", ok: true }]);
 });
 
 // @spec CHAT-INJ-005
@@ -147,5 +149,19 @@ test("an injected line naming platform youtube publishes with that platform, no 
   assert.equal(m.platform, "youtube");
   assert.equal("userId" in m, false);
   assert.equal("messageId" in m, false);
-  assert.deepEqual(bus.of("inject.result"), [{ id: "r1", ok: true }]);
+  assert.deepEqual(bus.of("inject.result").map(plain), [{ id: "r1", ok: true }]);
+});
+
+// @spec CHAT-INJ-015
+test("the inject.result of a valid text injection names the bus id of the chat.message it published", async () => {
+  const { bus, handle } = setup();
+  const ids: { type: string; id: string }[] = [];
+  const publish = bus.publish.bind(bus);
+  bus.publish = (async (type: never, data: never) => { const id = await publish(type, data); ids.push({ type, id }); return id; }) as typeof bus.publish;
+  await run(handle, req({ text: "hello" }));
+  const message = ids.find((x) => x.type === "chat.message");
+  assert.ok(message, "a chat.message was published");
+  assert.equal(bus.of("inject.result")[0]!.eventId, message.id);
+  await run(handle, req({ id: "r2", text: "   " }));
+  assert.equal(bus.of("inject.result")[1]!.eventId, undefined, "a blank text publishes no chat.message and names none");
 });

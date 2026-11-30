@@ -1,5 +1,6 @@
 node_modules/
 dist/
+build/
 services/dashboard/dist-ui/
 *.tsbuildinfo
 data/

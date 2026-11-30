@@ -45,7 +45,7 @@ The window is optional, as every optional dependency is (HLD tenet 5). The app a
 
 ## Build and distribution
 
-The app builds inside a container that holds Tauri's system packages, so a checkout installs nothing system-wide (HLD tenet 14, which gains no exception). `mise run app:build` runs that build and writes an AppImage that bundles the webview's libraries, so the app also runs with nothing installed beyond what a distro already has. `mise run app` runs the built app. The container image, the Tauri CLI and the Rust toolchain are pinned in the repository.
+The app builds inside a container that holds Tauri's system packages, so a checkout installs nothing system-wide (HLD tenet 14, which gains no exception). `mise run app:build` runs that build and writes an AppImage that bundles the webview's libraries, so the app also runs with nothing installed beyond what a distro already has. `mise run app` runs the built app. The container image, the Tauri CLI and the Rust toolchain are pinned in the repository. The AppImage is written to `build/app/cohost.AppImage`. New build output goes under the repository's `build/` directory, in a subfolder per product (`build/app/` here), and `build/` is git-ignored; existing outputs keep their places.
 
 An AppImage normally mounts itself through FUSE 2, a system library that current Ubuntu does not install by default. `mise run app` always runs the AppImage with its extract-and-run option, which unpacks it to a cache folder at start, so the app needs no FUSE library and the project installs none.
 

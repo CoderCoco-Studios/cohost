@@ -5,7 +5,14 @@
 /** The `expressions` document as `GET /avatar/expressions` answers it: a block per driver name. */
 export type ExprDoc = Record<string, Record<string, unknown>>;
 
-export interface GestureRow { id: number; name: string; value: string }
+export interface GestureRow {
+  id: number; name: string; value: string;
+  /** The owner added or changed the row: its name is saved trimmed. A row loaded and left alone keeps its stored name exactly. */
+  touched?: boolean;
+}
+
+/** The name a row is saved under (DASH-SET-039). */
+export const savedName = (g: GestureRow): string => (g.touched ? g.name.trim() : g.name);
 
 export interface BlockDraft {
   /** Every key of the block but `gestures`, in the block's order: the canonical emotions it maps and any other name. */
@@ -38,7 +45,7 @@ export const VRM_PRESETS = ["happy", "angry", "sad", "relaxed", "surprised"] as 
 export const BROWSER_MAX = 64;
 
 let nextRow = 1;
-export const gestureRow = (name = "", value = ""): GestureRow => ({ id: nextRow++, name, value });
+export const gestureRow = (name = "", value = "", touched = false): GestureRow => ({ id: nextRow++, name, value, ...(touched ? { touched } : {}) });
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -96,8 +103,8 @@ export function docOf(d: ExprDraft): ExprDoc {
     const keep = d.loaded.includes(name) || Object.keys(b.values).length > 0 || b.gestures.length > 0;
     if (!keep) continue;
     const block = dict<unknown>(b.values);
-    // A gesture's name is saved trimmed, as the card compares it (validateDraft).
-    if (b.hasGestures || b.gestures.length > 0) block.gestures = dict(Object.fromEntries(b.gestures.map((g) => [g.name.trim(), g.value])));
+    // A row the owner touched is saved with its name trimmed; any other keeps its stored name (DASH-SET-039).
+    if (b.hasGestures || b.gestures.length > 0) block.gestures = dict(Object.fromEntries(b.gestures.map((g) => [savedName(g), g.value])));
     out[name] = block;
   }
   return out;
@@ -146,7 +153,7 @@ export function issueField(d: ExprDraft, blocks: readonly string[], path: string
   const key = rest.slice(name.length + 1);
   const b = blockOf(d, name);
   if (key.startsWith("gestures.")) {
-    const row = b.gestures.find((g) => g.name.trim() === key.slice("gestures.".length));
+    const row = b.gestures.find((g) => savedName(g) === key.slice("gestures.".length));
     return row ? gestureField(name, row.id) : undefined;
   }
   return (EMOTIONS as readonly string[]).includes(key) || own(b.values, key) ? valueField(name, key) : undefined;

@@ -13,7 +13,7 @@ import { expressionsUnits, projectionDir, projectionsDir, type Store } from "@co
 import { createDashboardHandler } from "../src/routes.js";
 import { guardFullSurface, lanHandler } from "../src/host.js";
 import { gateFor, testControl } from "./control-fixture.js";
-import { testStore } from "./store-fixture.js";
+import { rawSection, storedSection, testStore } from "./store-fixture.js";
 import type { StackService, StackSnapshot } from "../src/stack.js";
 
 const TOKEN = "tok-123-control-token-for-expressions-01";
@@ -212,6 +212,19 @@ test("a document ExpressionMapSchema refuses is 400 with each issue's path under
   const long = (await (await t.put({ etag: t.etag(), expressions: { browser: { happy: "x".repeat(65) } } })).json()) as { issues: { path: string; message: string }[] };
   assert.deepEqual(long.issues.map((i) => i.path), ["expressions.browser.happy"]);
   assert.match(long.issues[0]!.message, /64 characters/);
+});
+
+// @spec DASH-SET-EXP-004
+test("an issue the store's write finds in the stored settings comes with the answer at that setting's own path, and nothing is written", async () => {
+  const t = await boot();
+  rawSection(t.opts.dataDir!, "llm", { ...storedSection(t.store, "llm"), temperature: 99 }); // left by another build
+  const before = t.snapshot();
+  const r = await t.put({ etag: t.etag(), expressions: MAP });
+  assert.equal(r.status, 400);
+  const out = (await r.json()) as { ok: boolean; issues: { path: string; message: string }[] };
+  assert.ok(out.issues.some((i) => i.path === "llm.temperature"), JSON.stringify(out.issues));
+  assert.ok(out.issues.every((i) => !i.path.startsWith("expressions.")), "the document itself is valid");
+  assert.equal(t.snapshot(), before);
 });
 
 // @spec DASH-SET-EXP-004

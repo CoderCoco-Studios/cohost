@@ -73,7 +73,7 @@ function Block({ name, block, inUse, errors, suggest }: {
           const field = gestureField(name, g.id);
           const err = errors[field];
           const errId = `${id}-g${g.id}-err`;
-          const update = (patch: Partial<typeof g>) => edit(field, (d) => withBlock(d, name, (b) => ({ ...b, gestures: b.gestures.map((x) => (x.id === g.id ? { ...x, ...patch } : x)) })));
+          const update = (patch: Partial<typeof g>) => edit(field, (d) => withBlock(d, name, (b) => ({ ...b, gestures: b.gestures.map((x) => (x.id === g.id ? { ...x, ...patch, touched: true } : x)) })));
           return (
             <div key={g.id}>
               <div className="row">
@@ -86,7 +86,7 @@ function Block({ name, block, inUse, errors, suggest }: {
             </div>
           );
         })}
-        <div><Button size="sm" onClick={() => settings.editExpressions((d) => withBlock(d, name, (b) => ({ ...b, gestures: [...b.gestures, gestureRow()] })))}>Add gesture</Button></div>
+        <div><Button size="sm" onClick={() => settings.editExpressions((d) => withBlock(d, name, (b) => ({ ...b, gestures: [...b.gestures, gestureRow("", "", true)] })))}>Add gesture</Button></div>
       </div>
     </fieldset>
   );

@@ -108,6 +108,74 @@ test("the card reads the map again each time the page opens while it holds no ed
   again.unmount();
 });
 
+/** A reply the test answers later: `release` sends it. */
+function held(reply: { json: unknown }) {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  return { reply: async () => { await gate; return reply; }, release: () => act(async () => { release(); await new Promise((r) => setTimeout(r, 0)); }) };
+}
+
+/** Opens the page, leaves it, and opens it again with the map's read held open: the card shows the map it already holds. */
+async function reopenHeld(answer: { json: unknown }) {
+  const b = await open();
+  b.unmount();
+  const h = held(answer);
+  b.app.fetch.on("GET /avatar/expressions", h.reply);
+  const again = boot({ app: b.app, section: "avatar", schema: avatarSchema });
+  await screen.findByRole("heading", { level: 1, name: "Avatar" });
+  await settle(8);
+  return { b, again, release: h.release };
+}
+
+// @spec DASH-SET-036
+test("an edit made while a re-read is pending survives the read's answer", async () => {
+  const { b, again, release } = await reopenHeld({ json: { etag: "e7", expressions: THEIRS } });
+  assert.equal(field("vmc", "sad").value, "", "the map on screen stays while it is read again");
+  const user = userEvent.setup();
+  await user.type(field("vmc", "happy"), "Joy");
+  await release();
+  await settle();
+  assert.equal(field("vmc", "happy").value, "Joy", "the edit is kept");
+  assert.match(text(mapBar()), /edited/);
+  await user.click(mapButton("Save"));
+  await settle();
+  assert.equal(sentBody(putCalls(b).at(-1)).etag, "e1", "the etag the edit was made on");
+  again.unmount();
+});
+
+// @spec DASH-SET-036, DASH-SET-040
+test("a save started while a re-read is pending is not undone by the read's answer", async () => {
+  const { b, again, release } = await reopenHeld({ json: { etag: "e1", expressions: MAP } });
+  const user = userEvent.setup();
+  await user.type(field("vmc", "happy"), "Joy");
+  await user.click(mapButton("Save"));
+  await settle();
+  await release();
+  await settle();
+  assert.equal(putCalls(b).length, 1);
+  assert.equal(field("vmc", "happy").value, "Joy", "the saved value stays");
+  assert.doesNotMatch(text(mapBar()), /edited/, "the saved map is the loaded one");
+  assert.match(text(mapBar()), /Saved/);
+  again.unmount();
+});
+
+// @spec DASH-SET-036
+test("a re-read that fails leaves the map on screen as it was, with its etag", async () => {
+  const b = await open();
+  b.unmount();
+  b.app.fetch.on("GET /avatar/expressions", { status: 500, json: { ok: false, detail: "store busy" } });
+  const again = boot({ app: b.app, section: "avatar", schema: avatarSchema });
+  await screen.findByRole("heading", { level: 1, name: "Avatar" });
+  await settle(8);
+  assert.equal(field("vtube-studio", "happy").value, "Expr Happy");
+  const user = userEvent.setup();
+  await user.type(field("vmc", "happy"), "Joy");
+  await user.click(mapButton("Save"));
+  await settle();
+  assert.equal(sentBody(putCalls(b).at(-1)).etag, "e1");
+  again.unmount();
+});
+
 // ---------------------------------------------------------------- blocks (DASH-SET-037)
 
 // @spec DASH-SET-037
@@ -347,6 +415,20 @@ test("a 409 whose re-read shows the map changed keeps the edits, says so and off
   await settle();
   assert.equal(field("vmc", "sad").value, "Theirs");
   assert.doesNotMatch(text(mapBar()), /edited/);
+});
+
+// @spec DASH-SET-040
+test("a 409 whose re-read fails ends in the conflict, says the settings or the map changed, and offers Reload", async () => {
+  const b = await open({ routes: { "PUT /avatar/expressions": { status: 409, json: { ok: false, etag: "e5" } } } });
+  b.app.fetch.on("GET /avatar/expressions", { status: 500, json: { ok: false, detail: "store busy" } });
+  const user = userEvent.setup();
+  await user.type(field("vmc", "sad"), "Sorrow");
+  await user.click(mapButton("Save"));
+  await settle(8);
+  assert.equal(putCalls(b).length, 1, "no resend without a read");
+  assert.match(text(within(card()).getByRole("alert")), /settings or the emotion map changed since it was loaded/);
+  assert.ok(within(card()).getByRole("button", { name: "Reload" }));
+  assert.equal(field("vmc", "sad").value, "Sorrow");
 });
 
 // @spec DASH-SET-040

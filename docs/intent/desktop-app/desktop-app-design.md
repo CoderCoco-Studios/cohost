@@ -21,7 +21,7 @@ The shell adds no power. The page in the webview is an ordinary dashboard page w
 
 ## Process model
 
-One process, started by `mise run app` from the distro. It parses the dashboard's start arguments (`--host`, `--advanced`) with the dashboard's own rules, starts the dashboard server on the process's async runtime, waits until both listeners are bound, and then opens the window on `http://127.0.0.1:<dashboard.port>/`. The window's origin is therefore the server's own origin and no listener, Host or Origin rule changes.
+One process, started by `mise run app` from the distro. It parses the dashboard's start arguments (`--host`, `--advanced`) with the dashboard's own rules, starts the dashboard server on the process's async runtime, waits until both listeners are bound, and then opens the window on `http://127.0.0.1:<dashboard.port>/`. If a listener cannot bind, the app opens no window, prints the port and the cause, and exits non-zero; it neither moves to another port nor runs headless, since both the window and headless mode need the server. The window's origin is therefore the server's own origin and no listener, Host or Origin rule changes.
 
 Closing the window quits the app: the server stops with it. While at least one page is connected through the LAN listener (an open `/ws` or `/avatar/ws` socket, as an OBS Browser Source on another PC holds), closing first asks, in a native dialog, whether to stop the server and cut those pages; declining leaves the window open. Stopping the app never stops the stack, as stopping the dashboard never did; the next start picks the stack's state up again from Compose and the bus.
 
@@ -31,9 +31,11 @@ A second launch finds the first through the server's port. It does not start ano
 
 The app mints the one-time unlock link in process and loads it in its own webview before the first page, so the window arrives unlocked and the owner never sees or pastes a link or the token. The link is never printed, logged or put on a command line when a window is going to consume it. The same minting rule as the dashboard's applies: the link is single-use, and the window's session cookie is the one the gate already accepts.
 
+While the server is in config recovery mode the window opens the page the server serves, locked: where the server can make no session cookie (the causes of DASH-HOST-RCV-028) no unlock link is consumed, and the recovery screen and its host commands are the dashboard's. The app has no recovery screen of its own.
+
 ## Headless fallback
 
-The window is optional, as every optional dependency is (HLD tenet 5). When no display is available (WSLg missing or off, no `DISPLAY` or `WAYLAND_DISPLAY`), or the webview cannot be created, the app logs and prints a warning that names the cause and runs the server without a window. In that mode it prints the unlock link to its terminal as the dashboard does, the owner opens it in a browser, and every listener, including the LAN listener a second PC's OBS source uses, behaves as with a window. Starting without a window is not an error and exits zero on a clean stop.
+The window is optional, as every optional dependency is (HLD tenet 5). The app always tries to open the window once the listeners are bound; the attempt is the test, not a check of `DISPLAY` or `WAYLAND_DISPLAY`, which can be set with no working display. When the window cannot open (WSLg missing or off, no display, or the webview cannot be created), the app logs and prints a warning that names the cause and runs the server without a window. In that mode it prints the unlock link to its terminal as the dashboard does, the owner opens it in a browser, and every listener, including the LAN listener a second PC's OBS source uses, behaves as with a window. Starting without a window is not an error and exits zero on a clean stop.
 
 ## What the webview may do
 

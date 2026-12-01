@@ -106,6 +106,10 @@ Tests cite their specs with `@spec`. A crate's pass writes its tests first, and 
 | CORE-TS-002 | `node:test` | No production TypeScript file implements a behavior the crate implements, checked by the list of files each package may hold. |
 | CORE-GATE-001, CORE-GATE-002 | Benchmark tasks, one per crate | Report median and 95th-percentile start time and call latency against the recorded TypeScript figures. |
 
+### The store's pass
+
+Five slices, each with its tests first: (1) the crate and its database module (open, pragmas, integrity, `meta`, backups, the online backup) with the key file and the AES-256-GCM encryption of a value; (2) settings, which are the writes in one `BEGIN IMMEDIATE` transaction validated through `cohost-config`, the revision and expected-revision rule, credentials, recovery and `checkStore`; (3) the control token's scrypt verifier, the session and listener keys, the projection writer, the credential delivery and the outbox; (4) the export and import codecs (through the YAML reader and writer of `cohost-config`), the seeding of a new store and the `config:*` task entry points; (5) the facade swap, the deletion of the TypeScript, the benchmark of CORE-GATE-001 against figures recorded before the crate's code lands, and the documents. The interactive prompts of the tasks stay TypeScript and call the crate.
+
 ## Decisions & Alternatives
 
 | Decision | Chosen | Alternatives Considered | Rationale |

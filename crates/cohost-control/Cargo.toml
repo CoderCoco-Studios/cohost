@@ -1,0 +1,13 @@
+[package]
+name = "cohost-control"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+description = "The control plane's service manifest, controller, runtime and stack control: one implementation shared by the dashboard server and the TypeScript tools (native-core CORE-LAY-001)"
+
+[dependencies]
+cohost-config = { path = "../cohost-config" }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["rt", "macros"] }

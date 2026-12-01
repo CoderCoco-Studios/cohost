@@ -4,7 +4,7 @@ The desktop app: one Rust process built with Tauri that runs the dashboard's ser
 
 ## Status
 
-**MAPPED** — 41 specs: 0 implemented, 40 gaps, 1 deferred. Design and specs are written (#365); there is no code and there are no tests. The app is the last of three epics: the store, config and control crates (#416), then the Rust dashboard server (#417), then this app, so none of it can be built before the server exists.
+**MAPPED** — 41 specs: 0 implemented, 40 gaps, 1 deferred. Design and specs are written (#365); the pure decisions (arguments, window address, navigation policy, close and stop rules) are coded and tested, and the shell, the server and the build are not. The app is the last of three epics: the store, config and control crates (#416), then the Rust dashboard server (#417), then this app, so none of it can be built before the server exists.
 
 ## Orientation
 
@@ -23,10 +23,10 @@ The desktop app: one Rust process built with Tauri that runs the dashboard's ser
 - docs/intent/desktop-app/desktop-app-specs.md (41 specs, prefix `DESK`: 0 `[x]`, 40 `[ ]`, 1 `[D]`)
 
 ### Tests
-- None yet.
+- crates/cohost-desktop/tests/ (args, window address, navigation policy and CSP, start, close and stop decisions: 21 Rust tests); packages/config/test/desktop-app-build.test.ts (build and task tests, todo until the build exists)
 
 ### Code
-- None yet.
+- crates/cohost-desktop/src/ (args.rs, window.rs, policy.rs, lifecycle.rs): the decisions that need no Tauri, no server and no display. The Tauri shell, the in-process server and the build container are not started; they wait for the Rust server (#417).
 
 ## Architecture
 

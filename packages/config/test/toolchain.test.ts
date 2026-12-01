@@ -297,7 +297,7 @@ test("the task dependencies are exactly the specified graph", () => {
     "infra:up": ["doctor:docker"], "infra:down": ["doctor:docker"], smoke: ["doctor:docker"],
     "test:file": ["build"], "doctor:libatomic": [], install: [], "build:native": [], "lint:rust": [], "test:rust": [], "test:only": [], "lid-check": [], cla: [], doctor: [], "doctor:docker": [],
   };
-  for (const n of CONFIG_TASKS) want[n] = ["install"];
+  for (const n of CONFIG_TASKS) want[n] = ["build:native", "install"];
   for (const s of devServices) want[`dev:${s}`] = ["build:native", "build:ts"];
   for (const [name, deps] of Object.entries(want)) assert.deepEqual([...task(name).depends].toSorted(), [...deps].toSorted(), name);
   // The UI bundles @cohost/shared from its dist/, so a change to the shared sources must rebuild it.

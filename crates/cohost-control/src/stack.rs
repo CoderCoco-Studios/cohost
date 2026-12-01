@@ -2,12 +2,13 @@
 //! argv run without a shell; nothing a caller passes reaches one (CTRL-STACK-009). This module holds the status probe, the restart
 //! counts and isolation overrides, stop-all, restart-all and the stack state; launch, rebuild and consolidate follow with the runtime.
 
-use crate::compose::{ComposeBuilder, ComposeBuilderOptions, StackReader, slice_utf16};
+use crate::compose::{ComposeBuilder, ComposeBuilderOptions, StackReader};
 use crate::controller::{
     ActionOptions, Audit, ControlResult, GroupResetter, Runtime, ServiceController,
 };
 use crate::exec::{Exec, ExecError, ExecOptions};
 use crate::manifest::{ServiceDef, service_manifest};
+use crate::util::{js_trim, slice_utf16};
 use cohost_config::pipeline::override_path;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -141,7 +142,7 @@ pub fn isolation_of(env_json: &str) -> Option<BTreeMap<String, String>> {
         .iter()
         .filter_map(Value::as_str)
         .find_map(|e| e.strip_prefix(prefix))
-        .map(str::trim);
+        .map(js_trim);
     let Some(text) = text.filter(|t| !t.is_empty()) else {
         return Some(BTreeMap::new());
     };
@@ -170,7 +171,7 @@ pub fn is_ready(c: &ContainerStatus) -> bool {
 
 /// Parses `docker compose ps --format json`: a JSON array, or one JSON object per line.
 fn parse_ps(stdout: &str) -> Result<Vec<ContainerStatus>, String> {
-    let text = stdout.trim();
+    let text = js_trim(stdout);
     if text.is_empty() {
         return Ok(Vec::new());
     }
@@ -182,7 +183,7 @@ fn parse_ps(stdout: &str) -> Result<Vec<ContainerStatus>, String> {
         }
     } else {
         text.split('\n')
-            .filter(|l| !l.trim().is_empty())
+            .filter(|l| !js_trim(l).is_empty())
             .map(|l| serde_json::from_str::<Value>(l).map_err(|e| e.to_string()))
             .collect::<Result<_, _>>()?
     };
@@ -198,7 +199,7 @@ fn parse_ps(stdout: &str) -> Result<Vec<ContainerStatus>, String> {
                 id: non_empty("ID"),
                 health: non_empty("Health"),
                 exit_code: if state == "exited" {
-                    r["ExitCode"].as_i64()
+                    exit_code(&r["ExitCode"])
                 } else {
                     None
                 },
@@ -243,7 +244,7 @@ pub fn stack_state(status: &StackStatus, running: Option<RunningAction>) -> Stac
 
 /// The detail of a failed exec: trimmed stderr, else the error message, cut to 500 characters (UTF-16 units).
 pub fn exec_detail(e: &ExecError) -> String {
-    let stderr = e.stderr.trim();
+    let stderr = js_trim(&e.stderr);
     slice_utf16(
         if stderr.is_empty() {
             &e.message
@@ -383,7 +384,7 @@ impl<E: Exec + Clone, S: StackReader> StackController<E, S> {
         };
         let list: Vec<String> = ids
             .split('\n')
-            .map(str::trim)
+            .map(js_trim)
             .filter(|l| is_container_id(l))
             .map(String::from)
             .collect();
@@ -408,7 +409,7 @@ impl<E: Exec + Clone, S: StackReader> StackController<E, S> {
         let mut counts: BTreeMap<String, u64> = BTreeMap::new();
         let mut overrides: BTreeMap<String, Option<BTreeMap<String, String>>> = BTreeMap::new();
         for line in output.stdout.split('\n') {
-            let Some((service, count, env)) = inspect_line(line.trim()) else {
+            let Some((service, count, env)) = inspect_line(js_trim(line)) else {
                 continue;
             };
             let c = counts.entry(service.to_string()).or_insert(0);
@@ -539,5 +540,14 @@ fn inspect_line(line: &str) -> Option<(&str, u64, &str)> {
     {
         return None;
     }
-    Some((service, count.parse().ok()?, env))
+    Some((service, count.parse().unwrap_or(u64::MAX), env))
+}
+
+/// An exit code: any JSON number that is a whole number, as JavaScript's `typeof === "number"` accepts `1` and `1.0` alike.
+fn exit_code(v: &Value) -> Option<i64> {
+    v.as_i64().or_else(|| {
+        v.as_f64()
+            .filter(|f| f.is_finite() && f.fract() == 0.0)
+            .map(|f| f as i64)
+    })
 }

@@ -948,3 +948,41 @@ fn the_state_names_are_the_ones_the_dashboard_shows() {
         ]
     );
 }
+
+// @spec CTRL-STACK-008
+#[tokio::test]
+async fn a_byte_order_mark_before_the_output_is_trimmed_as_javascript_trims_it() {
+    let text = format!(
+        "\u{FEFF}{}",
+        ps(&[json!({"Service": "redis", "State": "exited", "ExitCode": 1.0})])
+    );
+    let s = harness(vec![Ok(text)], None, None, None)
+        .stack
+        .status()
+        .await;
+    assert!(s.docker.ok, "{:?}", s.docker.detail);
+    assert_eq!(
+        s.services[0].exit_code,
+        Some(1),
+        "a whole number written as a float is an exit code"
+    );
+}
+
+// @spec CTRL-STACK-014
+#[tokio::test]
+async fn a_restart_count_beyond_u64_is_kept_as_the_largest_count() {
+    let one = ok_ps(&[json!({"Service": "redis", "State": "running"})]);
+    let h = harness(
+        one,
+        Some(Ok(ID_A.into())),
+        Some(Ok(format!(
+            "redis 99999999999999999999 {}\n",
+            env_json(&[])
+        ))),
+        None,
+    );
+    assert_eq!(
+        h.stack.status_with_restarts().await.services[0].restart_count,
+        Some(u64::MAX)
+    );
+}

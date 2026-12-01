@@ -12,7 +12,9 @@ export interface Signature { name: string; id: number; comment_id: number; creat
 export interface SignatureRecord { signedContributors: Signature[] }
 export interface ContributorMap { signed: Contributor[]; notSigned: Contributor[]; unknown: Contributor[] }
 
-export declare function resolveContributors(commits: unknown[]): Contributor[];
+export declare const AGENT_NAME: string;
+export declare const AGENT_EMAIL: string;
+export declare function resolveContributors(commits: unknown[], opener?: { login: string; id: number }): Contributor[];
 export declare function classify(contributors: Contributor[], record: SignatureRecord): ContributorMap;
 export declare function formatRecord(record: SignatureRecord): string;
 export declare function isSignComment(body: string | null | undefined): boolean;

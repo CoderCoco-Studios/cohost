@@ -155,7 +155,7 @@ Five slices, each with its tests first: (1) the crate and its database module (o
 ## Open Questions & Future Decisions
 
 1. The SQLite binding and the encryption and YAML crates the store and config use, decided in each crate's own pass.
-2. Whether the Rust server's logging (its own crate or `tracing` in the server) shares log-file rules with the TypeScript logger; the Rust server epic decides.
+2. Whether the Rust server's logging (its own crate or `tracing` in the server) shares log-file rules with the TypeScript logger; [dashboard-server](../dashboard-server/dashboard-server-design.md) decides (`tracing`, the TypeScript logger's file and fields).
 3. The job's event buffer limit and what polling returns when a caller falls behind. Decided in the control pass.
 4. Two processes on one SQLite file (the Rust dashboard server beside `cohostctl` and the `config:*` tasks): who writes, the busy timeout and who runs recovery. STORE-DB-003 already states the timeouts per process; the store pass confirms them for the Rust implementation.
 5. Versioning of the three crates and wrappers beyond the version check at load: whether they release together. Decided in the config pass.

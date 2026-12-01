@@ -22,6 +22,7 @@ taxonomy:
   platform:
     - event-bus
     - native-core
+    - dashboard-server
     - config
     - model-backends
     - region-hooks
@@ -577,10 +578,22 @@ arrows:
     sampled: 2026-11-30
     audited: null
     audited_sha: null
-    blocks: [desktop-app, dashboard/server, dashboard/host, dashboard/shell]
+    blocks: [dashboard-server, desktop-app, dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, settings-store, control-plane, event-bus]
     detail: native-core.md
     next: "38 specs: 0 [x], 38 [ ], 0 [D]. Design and specs written for #416; no code yet. Tests: packages/config/test/native-core-layout.test.ts, todo until each crate's pass except CORE-LAY-004 and the addon check of CORE-LAY-005. Delivery order config, store, control, one pass each; each pass also updates its segment's design and specs for the language change."
+    drift: null
+
+  dashboard-server:
+    status: MAPPED
+    parent: null
+    sampled: 2026-12-01
+    audited: null
+    audited_sha: null
+    blocks: [desktop-app]
+    blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
+    detail: dashboard-server.md
+    next: "25 specs: 0 [x], 24 [ ], 1 [D]. Design and specs written for #417, awaiting the owner's review; no code or tests yet. Eight slices (foundation, feed, reads and small writes, settings, stack, avatar, recovery, cutover); the Node baseline is recorded before the crate's code."
     drift: null
 
   desktop-app:
@@ -590,7 +603,7 @@ arrows:
     audited: null
     audited_sha: null
     blocks: [deployment]
-    blockedBy: [dashboard/server, dashboard/host, dashboard/shell]
+    blockedBy: [dashboard-server, dashboard/server, dashboard/host, dashboard/shell]
     detail: desktop-app.md
     next: "47 specs: 0 [x], 46 [ ], 1 [D]. Design and specs written for #365; no code yet. Tests: packages/config/test/desktop-app-build.test.ts (DESK-BLD-001 to DESK-BLD-007), todo until the app epic except the ignore rule of DESK-BLD-007 and the pin rules of DESK-BLD-004. The app is the last of three epics (#416 crates, #417 Rust dashboard server), so nothing here is built until the server exists. `mise run app` replaces `mise run dashboard` outright in the app epic, which changes deployment's start-task specs."
     drift: null

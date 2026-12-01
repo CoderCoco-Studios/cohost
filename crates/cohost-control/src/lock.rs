@@ -55,8 +55,15 @@ pub struct LockOptions {
 
 /// Whether a process exists: a signal 0 reaches it, or is refused for permission (it exists, as another user's).
 fn process_alive(pid: u32) -> bool {
+    // A pid that is not a positive i32 names no process: cast to a negative number it would reach a process group, or every process.
+    let Ok(p) = i32::try_from(pid) else {
+        return false;
+    };
+    if p <= 0 {
+        return false;
+    }
     // SAFETY: signal 0 only checks that the pid can be signalled.
-    let r = unsafe { libc::kill(pid as i32, 0) };
+    let r = unsafe { libc::kill(p, 0) };
     r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
@@ -99,15 +106,16 @@ struct DirLock(
 fn serialise(dir: &std::path::Path) -> Result<DirLock, String> {
     use std::os::fd::AsRawFd;
     let f = std::fs::File::open(dir).map_err(|e| format!("cannot open {}: {e}", dir.display()))?;
-    // SAFETY: the descriptor is open for the call; the lock is released when the file is closed.
-    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } != 0 {
-        return Err(format!(
-            "cannot lock {}: {}",
-            dir.display(),
-            std::io::Error::last_os_error()
-        ));
+    loop {
+        // SAFETY: the descriptor is open for the call; the lock is released when the file is closed.
+        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } == 0 {
+            return Ok(DirLock(f));
+        }
+        let e = std::io::Error::last_os_error();
+        if e.kind() != std::io::ErrorKind::Interrupted {
+            return Err(format!("cannot lock {}: {e}", dir.display()));
+        }
     }
-    Ok(DirLock(f))
 }
 
 pub enum Acquire {

@@ -175,3 +175,28 @@ fn two_acquirers_racing_for_a_free_lock_get_exactly_one() {
     }
     assert_eq!(winners.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
+
+// @spec CTRL-LOCK-003
+#[test]
+fn a_pid_that_names_no_process_counts_as_gone_whatever_its_value() {
+    let (_r, dir, file) = dirs();
+    std::fs::create_dir_all(&dir).unwrap();
+    for pid in [4_294_967_295u64, 2_147_483_648, 0] {
+        std::fs::write(
+            &file,
+            json!({"pid": pid, "by": "x", "action": "y", "startedAt": 1}).to_string(),
+        )
+        .unwrap();
+        let g = guard(
+            LifecycleLock::new(opts("cohostctl", &dir, 4242))
+                .try_acquire("launch")
+                .unwrap(),
+        );
+        assert_eq!(
+            read(&file)["pid"],
+            4242,
+            "a lock file naming pid {pid} must be taken over"
+        );
+        g.release();
+    }
+}

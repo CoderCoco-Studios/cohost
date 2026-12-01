@@ -461,6 +461,11 @@ description = "Benchmark the store crate against the recorded TypeScript figures
 depends = ["build:native", "build:ts"]
 run = "tsx scripts/dev/store-bench.ts"
 
+[tasks."bench:control"]
+description = "Benchmark the control crate against the recorded TypeScript figures (native-core CORE-GATE-001, CORE-GATE-003)"
+depends = ["build:native", "build:ts"]
+run = "tsx scripts/dev/control-bench.ts"
+
 [tasks."perf:connector"]
 description = "Play a clip into ears as a test connector"
 depends = ["build:native", "build:ts"]

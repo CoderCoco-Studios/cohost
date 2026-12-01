@@ -18,6 +18,16 @@ import { pathToFileURL } from "node:url";
 export const SIGN_PHRASE = "I have read the CLA Document and I hereby sign the CLA";
 /** `github-actions[bot]`'s account id: the one contributor skipped, matched by id, never by name. */
 export const BOT_ID = 41898282;
+/**
+ * The name and email the coding agent's commits carry. Such a commit has no GitHub account, so the check counts it as the pull
+ * request's opener's: the person who opened the pull request answers for what the agent wrote, and must have signed. Both fields
+ * must match and the commit must have no linked account; anyone can set a commit's name and email, which is why the commit is
+ * never skipped, only attributed to someone who is on the signature record.
+ */
+export const AGENT_NAME = "Claude";
+export const AGENT_EMAIL = "noreply@anthropic.com";
+const isAgentCommit = (c) => !c.author && !c.committer && c.commit?.author?.name === AGENT_NAME && c.commit?.author?.email === AGENT_EMAIL;
+
 /** Marks the check's own comment so a later run updates it instead of posting another. */
 export const MARKER = "<!-- cohost-cla -->";
 /** The earlier action's comments carried this text; a pull request that has one gets it updated in place. */
@@ -65,12 +75,13 @@ function client({ fetch, apiUrl, token, repository }) {
 
 /**
  * One contributor per commit: the author's GitHub account, else the committer's, else the author's name with no
- * account (id null). Deduplicated by account id, or by name for unlinked commits; `github-actions[bot]` skipped.
+ * account (id null); an agent commit (AGENT_NAME and AGENT_EMAIL, no account) is the pull request's opener's, when the
+ * opener is known. Deduplicated by account id, or by name for unlinked commits; `github-actions[bot]` skipped.
  */
-export function resolveContributors(commits) {
+export function resolveContributors(commits, opener) {
   const seen = new Map();
   for (const c of commits) {
-    const user = c.author ?? c.committer;
+    const user = c.author ?? c.committer ?? (isAgentCommit(c) && opener?.id ? opener : undefined);
     const who = user ? { name: user.login, id: user.id } : { name: c.commit?.author?.name ?? "unknown", id: null };
     if (who.id === BOT_ID) continue;
     const key = who.id === null ? `name:${who.name}` : `id:${who.id}`;
@@ -238,7 +249,7 @@ export async function run({ eventName, event, repository, token, apiUrl = "https
     log(`${totalCommits} commits: more than the ${MAX_COMMITS} the API lists; not checked`);
     return 1;
   }
-  const contributors = resolveContributors(await gh.all(`/pulls/${number}/commits`));
+  const contributors = resolveContributors(await gh.all(`/pulls/${number}/commits`), pr.user);
   const record = isComment ? await recordSignatures(gh, ctx, contributors) : (await readRecord(gh)).record;
   const map = classify(contributors, record);
   await upsertComment(gh, ctx, map);

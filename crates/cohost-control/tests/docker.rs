@@ -85,4 +85,15 @@ fn the_default_path_lookup_finds_an_executable_file_in_a_path_directory() {
     assert!(!on_path_default("docker.exe", &env), "not executable");
     assert!(!on_path_default("subdir", &env), "a directory");
     assert!(!on_path_default("docker", &BTreeMap::new()), "no PATH");
+    let nobody = dir.path().join("nobody-runs-this");
+    std::fs::write(&nobody, "x").unwrap();
+    std::fs::set_permissions(&nobody, std::fs::Permissions::from_mode(0o001)).unwrap();
+    env.insert("PATH".to_string(), dir.path().display().to_string());
+    // Where the test runs as root, any file with an execute bit is executable; elsewhere only the owner's bit counts.
+    let root = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&nobody).unwrap()) == 0;
+    assert_eq!(
+        on_path_default("nobody-runs-this", &env),
+        root,
+        "an execute bit that is not the caller's does not count"
+    );
 }

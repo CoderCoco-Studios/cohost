@@ -8,6 +8,7 @@ description = "The control plane's service manifest, controller, runtime and sta
 [dependencies]
 cohost-config = { path = "../cohost-config" }
 serde_json = { version = "1", features = ["preserve_order"] }
+libc = "0.2"
 url = "2"
 
 [dev-dependencies]

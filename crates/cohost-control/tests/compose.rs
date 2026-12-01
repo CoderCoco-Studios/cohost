@@ -1062,3 +1062,73 @@ fn the_compose_file_names_the_project_cohost() {
     .unwrap();
     assert_eq!(doc["name"], "cohost");
 }
+
+// @spec CTRL-STACK-030
+#[test]
+fn a_url_that_is_only_javascript_whitespace_is_blank() {
+    // The schema refuses such a value, so the read is built by hand: the derivation must not depend on the schema's having run.
+    let pocket = |url: &str| {
+        let mut r = read("", &[]);
+        r.config["voice"]["engine"] = "pocket".into();
+        r.config["voice"]["pocket"]["url"] = url.into();
+        r
+    };
+    assert_eq!(
+        reason(&pocket("   "), "tts-pocket").as_deref(),
+        Some("voice.pocket.url is blank")
+    );
+    assert_eq!(
+        reason(&pocket("\u{FEFF}"), "tts-pocket").as_deref(),
+        Some("voice.pocket.url is blank"),
+        "JavaScript trims U+FEFF"
+    );
+    assert!(
+        reason(&pocket("\u{85}"), "tts-pocket")
+            .unwrap()
+            .contains("outside Compose"),
+        "JavaScript does not trim U+0085"
+    );
+}
+
+// @spec CTRL-RUNTIME-012
+#[test]
+fn a_non_ascii_executable_name_does_not_panic() {
+    let base = BTreeMap::from([("WSLENV".to_string(), "A".to_string())]);
+    for bin in ["éabc", "é", "docker.exé", "docker.EXE"] {
+        let _ = cohost_control::compose::compose_env(bin, &base, &[("X", "1".to_string())]);
+    }
+    let env = cohost_control::compose::compose_env("docker.EXE", &base, &[("X", "1".to_string())]);
+    assert_eq!(
+        env["WSLENV"], "A:X",
+        "the suffix is matched without regard to case"
+    );
+}
+
+// @spec CTRL-STACK-035
+#[tokio::test]
+async fn the_read_failure_text_is_cut_in_utf16_units_and_keeps_a_carriage_return() {
+    let h = harness(HOpts::default());
+    *h.reader.0.lock().unwrap() = Err("busy\r\nmore".into());
+    assert_eq!(
+        h.b.observe(&["ps"]).await.unwrap_err(),
+        "the settings store cannot be read for the stack settings: busy\r"
+    );
+    *h.reader.0.lock().unwrap() = Err("😀".repeat(400));
+    let e = h.b.observe(&["ps"]).await.unwrap_err();
+    assert_eq!(
+        e.encode_utf16().count(),
+        500,
+        "500 UTF-16 units, as JavaScript counts them"
+    );
+}
+
+// @spec CTRL-STACK-037
+#[tokio::test]
+async fn a_dot_env_that_fails_to_inspect_names_its_errno() {
+    let h = harness(HOpts::default());
+    let cwd = h.root.path().join("loop");
+    std::os::unix::fs::symlink("loop", &cwd).unwrap();
+    let b = build(&h.exec, &h.reader, cwd.clone(), vec![], Arc::new(|_| true));
+    let e = b.observe(&["ps"]).await.unwrap_err();
+    assert!(e.contains("cannot be inspected (ELOOP)"), "{e}");
+}

@@ -103,8 +103,14 @@ pub fn addresses_compose_service(url: &str, host: &str, port: u16) -> bool {
         && u.port_or_known_default() == Some(port)
 }
 
+/// Whether `s` is empty after JavaScript's `trim()`: its whitespace set is Unicode's, without U+0085 and with U+FEFF.
+fn js_trim_is_empty(s: &str) -> bool {
+    s.chars()
+        .all(|c| (c.is_whitespace() && c != '\u{85}') || c == '\u{FEFF}')
+}
+
 fn url_reason(key: &str, url: &str, host: &str, port: u16) -> Option<String> {
-    if url.trim().is_empty() {
+    if js_trim_is_empty(url) {
         return Some(format!("{key} is blank"));
     }
     if addresses_compose_service(url, host, port) {
@@ -367,10 +373,17 @@ impl GpuState {
     }
 }
 
+/// The detection every builder shares unless it is given its own state, as the process's one detection is shared (CTRL-STACK-033).
+fn process_gpu() -> GpuState {
+    static GPU: std::sync::OnceLock<GpuState> = std::sync::OnceLock::new();
+    GPU.get_or_init(GpuState::default).clone()
+}
+
 const GPU_TIMEOUT_MS: u64 = 10_000;
 
 fn is_exe(bin: &str) -> bool {
-    bin.len() >= 4 && bin[bin.len() - 4..].eq_ignore_ascii_case(".exe")
+    let b = bin.as_bytes();
+    b.len() >= 4 && b[b.len() - 4..].eq_ignore_ascii_case(b".exe")
 }
 
 /// Whether a GPU is found: `info --format '{{json .Runtimes}}'` through `bin` names a runtime `nvidia`, or, for `docker.exe` only
@@ -435,7 +448,7 @@ pub struct ComposeBuilderOptions<E, S> {
     pub on_path: Option<OnPath>,
     /// The observe-scope read of the `stack` section.
     pub observe: S,
-    /// The GPU detection state; fresh by default.
+    /// The GPU detection state; the process's shared one by default.
     pub gpu: Option<GpuState>,
 }
 
@@ -521,7 +534,7 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
             env: o.env,
             on_path: o.on_path.unwrap_or_else(|| Box::new(on_path_default)),
             observe: o.observe,
-            gpu: o.gpu.unwrap_or_default(),
+            gpu: o.gpu.unwrap_or_else(process_gpu),
         }
     }
 
@@ -538,10 +551,7 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
                 None
             } // ENOENT, ENOTDIR
             Err(e) => {
-                let code = match e.kind() {
-                    std::io::ErrorKind::PermissionDenied => "EACCES".to_string(),
-                    _ => e.to_string(),
-                };
+                let code = errno_name(&e);
                 Some(format!(
                     "{} cannot be inspected ({code}): cohost reads no .env and Compose would apply one; make it readable or delete it",
                     path.display()
@@ -556,13 +566,11 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
         match self.observe.read().await {
             Ok(s) => Ok(s.unwrap_or(STACK_DEFAULTS)),
             Err(e) => {
-                let first = e.lines().next().unwrap_or("");
-                Err(
-                    format!("the settings store cannot be read for the stack settings: {first}")
-                        .chars()
-                        .take(500)
-                        .collect(),
-                )
+                let first = e.split('\n').next().unwrap_or("");
+                Err(slice_utf16(
+                    &format!("the settings store cannot be read for the stack settings: {first}"),
+                    500,
+                ))
             }
         }
     }
@@ -685,4 +693,25 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
             DockerBin::Missing(d) => Err(d),
         }
     }
+}
+
+/// The errno name a failed system call carries (`EACCES`), as Node reports it; the error's own text for one outside the table.
+fn errno_name(e: &std::io::Error) -> String {
+    let name = match e.raw_os_error() {
+        Some(1) => "EPERM",
+        Some(2) => "ENOENT",
+        Some(5) => "EIO",
+        Some(13) => "EACCES",
+        Some(20) => "ENOTDIR",
+        Some(36) => "ENAMETOOLONG",
+        Some(40) => "ELOOP",
+        _ => return e.to_string(),
+    };
+    name.to_string()
+}
+
+/// `s` cut to its first `n` UTF-16 code units, as JavaScript's `slice(0, n)` cuts a string; a surrogate pair cut in half is replaced.
+fn slice_utf16(s: &str, n: usize) -> String {
+    let units: Vec<u16> = s.encode_utf16().take(n).collect();
+    String::from_utf16_lossy(&units)
 }

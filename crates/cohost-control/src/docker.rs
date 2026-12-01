@@ -2,7 +2,6 @@
 
 use crate::compose::DockerSetting;
 use std::collections::BTreeMap;
-use std::os::unix::fs::PermissionsExt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DockerBin {
@@ -11,15 +10,24 @@ pub enum DockerBin {
     Missing(String),
 }
 
-/// True when `name` is an executable file in a directory of `env["PATH"]`.
+/// True when `name` is a file in a directory of `env["PATH"]` that the calling user may execute (`access(X_OK)`, as Node checks it).
 pub fn on_path_default(name: &str, env: &BTreeMap<String, String>) -> bool {
     let Some(path) = env.get("PATH") else {
         return false;
     };
     path.split(':').filter(|d| !d.is_empty()).any(|dir| {
-        std::fs::metadata(std::path::Path::new(dir).join(name))
-            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        let file = std::path::Path::new(dir).join(name);
+        std::fs::metadata(&file).is_ok_and(|m| m.is_file()) && executable_by_me(&file)
     })
+}
+
+fn executable_by_me(path: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `c` is a valid NUL-terminated path that outlives the call.
+    unsafe { libc::access(c.as_ptr(), libc::X_OK) == 0 }
 }
 
 pub const DOCKER_NOT_FOUND: &str = "Docker not found: neither docker nor docker.exe is on PATH (the setting stack.docker_bin is auto); install Docker, or set stack.docker_bin to the one you have";

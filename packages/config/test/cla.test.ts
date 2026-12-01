@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { BOT_ID, MARKER, SIGN_PHRASE, run } from "../../../scripts/cla/cla.mjs";
+import { AGENT_EMAIL, AGENT_NAME, BOT_ID, MARKER, SIGN_PHRASE, run } from "../../../scripts/cla/cla.mjs";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const REPO = "acme/widget";
@@ -24,7 +24,7 @@ const EXISTING_RECORD = `{
 }`;
 
 interface User { login: string; id: number }
-interface Commit { author: User | null; committer: User | null; name: string }
+interface Commit { author: User | null; committer: User | null; name: string; email?: string }
 interface Comment { id: number; user: User; body: string; created_at: string }
 interface Run { id: number; conclusion: string | null }
 
@@ -39,6 +39,8 @@ interface State {
   putFailures: number[];
   /** The branch appears between the ref lookup and the ref creation, as when another run created it. */
   refRace: boolean;
+  /** The account that opened the pull request (default CoderCoco). */
+  opener?: User;
 }
 
 const ghBot: User = { login: "github-actions[bot]", id: BOT_ID };
@@ -73,9 +75,9 @@ function fakeGitHub(init: Partial<State>) {
     const route = `${method} ${path}`;
     if (route === `GET ${base}/pulls/7/commits`) {
       // The REST API lists at most 250 commits of a pull request.
-      return json(200, page(state.commits.slice(0, 250), url).map((c, i) => ({ sha: `c${i}`, author: c.author, committer: c.committer, commit: { author: { name: c.name }, committer: { name: c.name } } })));
+      return json(200, page(state.commits.slice(0, 250), url).map((c, i) => ({ sha: `c${i}`, author: c.author, committer: c.committer, commit: { author: { name: c.name, email: c.email }, committer: { name: c.name, email: c.email } } })));
     }
-    if (route === `GET ${base}/pulls/7`) return json(200, { number: 7, head: { sha: "headsha" }, merged: false, commits: state.commits.length });
+    if (route === `GET ${base}/pulls/7`) return json(200, { number: 7, head: { sha: "headsha" }, merged: false, commits: state.commits.length, user: state.opener ?? coco });
     if (route === `GET ${base}`) return json(200, { id: 77, default_branch: "main" });
     if (route === `GET ${base}/contents/${RECORD_PATH}`) {
       assert.equal(url.searchParams.get("ref"), "cla-signatures");
@@ -135,7 +137,7 @@ function fakeGitHub(init: Partial<State>) {
   return { fetch, calls, state };
 }
 
-const prEvent = (action = "opened", merged = false) => ({ action, number: 7, pull_request: { number: 7, merged, head: { sha: "headsha" } }, repository: { id: 77 } });
+const prEvent = (action = "opened", merged = false, user: User = coco) => ({ action, number: 7, pull_request: { number: 7, merged, head: { sha: "headsha" }, user }, repository: { id: 77 } });
 const commentEvent = (comment: Comment) => ({ action: "created", issue: { number: 7, pull_request: { url: "x" } }, comment, repository: { id: 77 } });
 
 async function check(gh: ReturnType<typeof fakeGitHub>, eventName: string, event: unknown) {
@@ -403,4 +405,25 @@ test("a comment by someone else that carries the marker is never the one updated
   assert.equal(planted.body, `${MARKER} planted`);
   assert.ok(!gh.calls.some((x) => x.method === "PATCH"));
   assert.equal(botComment(gh).length, 1);
+});
+
+// @spec DEPLOY-CI-013
+test("an agent commit is the pull request opener's: it passes when the opener has signed and fails, with one comment, when not", async () => {
+  const agent: Commit = { author: null, committer: null, name: AGENT_NAME, email: AGENT_EMAIL };
+  const signed = fakeGitHub({ commits: [agent, { ...agent }] });
+  assert.equal(await check(signed, "pull_request_target", prEvent()), 0, "CoderCoco signed, and opened the pull request");
+  const unsigned = fakeGitHub({ commits: [agent], opener: alice });
+  assert.equal(await check(unsigned, "pull_request_target", prEvent("opened", false, alice)), 1);
+  assert.equal(botComment(unsigned).length, 1);
+  assert.match(botComment(unsigned)[0]!.body, /sign the CLA/);
+});
+
+// @spec DEPLOY-CI-013
+test("a commit that only carries the agent's name is not exempt: both the name and the email must match, and the commit must have no account", async () => {
+  const wrongEmail = fakeGitHub({ commits: [{ author: null, committer: null, name: AGENT_NAME, email: "someone@example.com" }] });
+  assert.equal(await check(wrongEmail, "pull_request_target", prEvent()), 1);
+  const wrongName = fakeGitHub({ commits: [{ author: null, committer: null, name: "Claude Two", email: AGENT_EMAIL }] });
+  assert.equal(await check(wrongName, "pull_request_target", prEvent()), 1);
+  const linked = fakeGitHub({ commits: [{ author: alice, committer: alice, name: AGENT_NAME, email: AGENT_EMAIL }] });
+  assert.equal(await check(linked, "pull_request_target", prEvent()), 1, "a linked account answers for its own commit");
 });

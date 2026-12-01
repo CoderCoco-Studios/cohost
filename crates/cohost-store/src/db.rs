@@ -164,9 +164,12 @@ impl Db {
             .map_err(|e| classify(&self.file, e))?;
         match f(&self.conn) {
             Ok(v) => {
-                self.conn
-                    .execute_batch("COMMIT")
-                    .map_err(|e| classify(&self.file, e))?;
+                if let Err(e) = self.conn.execute_batch("COMMIT") {
+                    if !self.conn.is_autocommit() {
+                        let _ = self.conn.execute_batch("ROLLBACK");
+                    }
+                    return Err(classify(&self.file, e));
+                }
                 Ok(v)
             }
             Err(e) => {
@@ -205,21 +208,24 @@ impl Db {
                 .mode(0o700)
                 .create(parent)?;
         }
-        match OpenOptions::new()
+        // The file is created here and never reused, so a backup is never written into a file that was there (or a link to one).
+        OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(dest)
-        {
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e.into()),
+            .open(dest)?;
+        let copied = (|| {
+            let mut target = Connection::open(dest).map_err(|e| classify(dest, e))?;
+            let backup = rusqlite::backup::Backup::new(&self.conn, &mut target)
+                .map_err(|e| classify(&self.file, e))?;
+            backup
+                .run_to_completion(64, Duration::from_millis(0), None)
+                .map_err(|e| classify(&self.file, e))
+        })();
+        if copied.is_err() {
+            // A half-written backup would count as the day's backup.
+            let _ = fs::remove_file(dest);
         }
-        let mut target = Connection::open(dest).map_err(|e| classify(dest, e))?;
-        let backup = rusqlite::backup::Backup::new(&self.conn, &mut target)
-            .map_err(|e| classify(&self.file, e))?;
-        backup
-            .run_to_completion(64, Duration::from_millis(0), None)
-            .map_err(|e| classify(&self.file, e))
+        copied
     }
 }

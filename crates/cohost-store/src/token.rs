@@ -7,6 +7,7 @@ use std::sync::{Condvar, Mutex, MutexGuard};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, Mac};
+use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -152,6 +153,11 @@ struct Gate {
     remembered_for: Option<String>,
 }
 
+/// Whether scrypt's memory for these parameters (128·r·(N + p + 2) bytes) is within the stated `maxmem`.
+fn within_maxmem(n: u64, r: u32, p: u32) -> bool {
+    128u128 * u128::from(r) * (u128::from(n) + u128::from(p) + 2) <= u128::from(SCRYPT_MAXMEM)
+}
+
 /// Checks presented bearer values against the verifier (STORE-TOK-003): scrypt with the stored parameters, compared in constant time;
 /// one computation at a time with at most four waiting, a fifth answered `Busy` at once. It remembers the SHA-256 of up to four values
 /// that verified against the current verifier, which then skip scrypt, and forgets them when the verifier changes.
@@ -196,7 +202,9 @@ impl BearerChecker {
         let Some(v) = parse_verifier(verifier_text) else {
             return BearerResult::Bad;
         };
-        if value.is_empty() {
+        if value.is_empty() || !within_maxmem(v.n, v.r, v.p) {
+            // A verifier asking for more than the stated memory is refused without computing: it is read from a file anyone who can
+            // write the store could change.
             return BearerResult::Bad;
         }
         let digest = hex::encode(Sha256::digest(value.as_bytes()));
@@ -226,6 +234,26 @@ impl BearerChecker {
             g.running = true;
         }
         self.computed.fetch_add(1, Ordering::SeqCst);
+        // Releases the slot even when the computation panics, so a failure never leaves every later check waiting.
+        struct Slot<'a>(&'a BearerChecker, Option<String>, String, bool);
+        impl Drop for Slot<'_> {
+            fn drop(&mut self) {
+                let mut g = self.0.lock();
+                if self.3 && g.remembered_for == self.1 {
+                    let digest = std::mem::take(&mut self.2);
+                    g.remembered.retain(|d| d != &digest);
+                    g.remembered.insert(0, digest);
+                    g.remembered.truncate(BearerChecker::MAX_REMEMBERED);
+                }
+                if g.waiting > g.handed {
+                    g.handed += 1;
+                    self.0.turn.notify_all();
+                } else {
+                    g.running = false;
+                }
+            }
+        }
+        let mut slot = Slot(self, verifier_text.map(str::to_string), digest, false);
         let verified = b64_decode(&v.salt)
             .zip(b64_decode(&v.hash))
             .and_then(|(salt, want)| {
@@ -234,18 +262,8 @@ impl BearerChecker {
                     .map(|got| constant_time_eq(&got, &want))
             })
             .unwrap_or(false);
-        let mut g = self.lock();
-        if verified && g.remembered_for.as_deref() == verifier_text {
-            g.remembered.retain(|d| d != &digest);
-            g.remembered.insert(0, digest);
-            g.remembered.truncate(Self::MAX_REMEMBERED);
-        }
-        if g.waiting > g.handed {
-            g.handed += 1;
-            self.turn.notify_all();
-        } else {
-            g.running = false;
-        }
+        slot.3 = verified;
+        drop(slot);
         if verified {
             BearerResult::Ok
         } else {
@@ -329,8 +347,14 @@ impl Store {
         if result == BearerResult::Ok
             && self.key.is_some()
             && self
-                .vault()
-                .row(self.db.conn(), "keys", "ears-listener")?
+                .db
+                .conn()
+                .query_row(
+                    "SELECT 1 FROM keys WHERE name = 'ears-listener'",
+                    [],
+                    |_| Ok(()),
+                )
+                .optional()?
                 .is_none()
         {
             let listener = ears_listener_key(value);

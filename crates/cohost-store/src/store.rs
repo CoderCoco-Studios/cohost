@@ -112,7 +112,7 @@ impl StoreOptions {
 }
 
 /// A change for `write`: sections, documents and credentials to set (a value) or remove (`None` or null).
-#[derive(Default, Clone, Debug)]
+#[derive(Default, Clone)]
 pub struct StoreChange {
     /// Section documents by section path, sparse; `Value::Null` removes the section's row.
     pub sections: Option<Map<String, Value>>,
@@ -126,6 +126,32 @@ pub struct StoreChange {
     pub secrets: Option<BTreeMap<String, Option<String>>>,
     /// Remove every credential `secrets` does not name (an import of credentials).
     pub replace_secrets: bool,
+}
+
+/// A change prints its credential paths, never their values (STORE-SET-007).
+impl std::fmt::Debug for StoreChange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoreChange")
+            .field(
+                "sections",
+                &self.sections.as_ref().map(|s| s.keys().collect::<Vec<_>>()),
+            )
+            .field("replace_sections", &self.replace_sections)
+            .field(
+                "personality",
+                &self.personality.as_ref().map(|p| p.as_ref().map(|_| "…")),
+            )
+            .field(
+                "expressions",
+                &self.expressions.as_ref().map(|e| e.as_ref().map(|_| "…")),
+            )
+            .field(
+                "secrets",
+                &self.secrets.as_ref().map(|s| s.keys().collect::<Vec<_>>()),
+            )
+            .field("replace_secrets", &self.replace_secrets)
+            .finish()
+    }
 }
 
 #[derive(Default, Clone, Debug)]
@@ -453,9 +479,15 @@ pub(crate) fn meta_set(c: &Connection, key: &str, value: &str) -> Result<(), Sto
 }
 
 pub(crate) fn revision_of(c: &Connection) -> Result<i64, StoreError> {
-    Ok(meta_get(c, "revision")?
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0))
+    match meta_get(c, "revision")? {
+        None => Ok(0),
+        Some(v) => v.parse().map_err(|_| {
+            StoreError::new(
+                "damaged",
+                "the settings store is damaged: meta.revision is not a number",
+            )
+        }),
+    }
 }
 
 /// Sets the revision to one more than `before` (STORE-DB-006, STORE-DB-011); call inside a write transaction.
@@ -764,7 +796,9 @@ pub(crate) fn kept_key_files(key_file: &Path) -> Vec<PathBuf> {
 }
 
 pub(crate) fn default_key_file() -> Result<PathBuf, StoreError> {
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .ok_or_else(|| StoreError::new("usage", "HOME is not set, so the master key file's place (~/.config/cohost/master.key) is unknown; set HOME or name the key file"))?;
     key_file_path(
         std::env::var_os("COHOST_TEST_ENV").is_some_and(|v| !v.is_empty()),
         std::env::var("COHOST_KEY_FILE").ok().as_deref(),
@@ -1044,6 +1078,12 @@ impl Store {
                         format!("the master key file {} is missing", self.key_file.display()),
                     ));
                 }
+                // A store whose last credential was cleared still records the old key's id; no row needs it now, and a new key would
+                // otherwise be refused against it.
+                self.immediate(|c| {
+                    c.execute("DELETE FROM meta WHERE key = 'key_id'", [])?;
+                    Ok(())
+                })?;
                 let (made, created) = create_key_file(&self.key_file)?;
                 if created && !recovery_notice(notice, &made, NEW_KEY_HEADLINE) {
                     self.immediate(|c| {
@@ -1645,6 +1685,8 @@ pub fn check_store(opts: &StoreOptions) -> Result<Vec<StoreProblem>, StoreError>
         o.key_file = opts.key_file.clone();
         o.profile = opts.profile;
         o.key_optional = true;
+        o.create_key = false;
+        o.seed = false;
         o.warn = Some(Box::new(|_| {}));
         o.notice = Some(Notice {
             is_tty: false,

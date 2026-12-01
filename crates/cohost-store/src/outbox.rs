@@ -77,7 +77,13 @@ pub fn apply_personality_outbox(
             ));
         }
     };
-    let current = store.personality()?.unwrap_or_default();
+    let current = match store.personality() {
+        Ok(p) => p.unwrap_or_default(),
+        Err(e) => {
+            give_back()?;
+            return Err(e);
+        }
+    };
     if outbox.get("base").and_then(|b| b.as_str()) != Some(sha256_hex(&current).as_str()) {
         give_back()?;
         return Ok(kept(
@@ -97,13 +103,20 @@ pub fn apply_personality_outbox(
         personality: Some(Some(text)),
         ..StoreChange::default()
     };
-    match store.write(
+    let written = match store.write(
         &change,
         &WriteOptions {
             expected_revision: Some(revision),
             ..WriteOptions::default()
         },
-    )? {
+    ) {
+        Ok(w) => w,
+        Err(e) => {
+            give_back()?;
+            return Err(e);
+        }
+    };
+    match written {
         WriteResult::Committed { revision } => {
             fs::remove_file(&claimed)?;
             Ok(OutboxResult::Applied { revision })

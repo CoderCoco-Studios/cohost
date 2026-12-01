@@ -21,12 +21,24 @@ pub const MAX_MESSAGE_BYTES: usize = 64 * 1024;
 pub const POCKET_TOKEN_PATH: &str = "voice.pocket.hf_token";
 
 /// A unit's credentials message (STORE-DLV-002).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct CredentialsMessage {
     pub unit: String,
     pub revision: i64,
     pub credentials: BTreeMap<String, String>,
     pub state_key: Option<String>,
+}
+
+/// A message prints the credential paths, never a value or the state key (STORE-SET-007).
+impl std::fmt::Debug for CredentialsMessage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CredentialsMessage")
+            .field("unit", &self.unit)
+            .field("revision", &self.revision)
+            .field("credentials", &self.credentials.keys().collect::<Vec<_>>())
+            .field("state_key", &self.state_key.as_ref().map(|_| "…"))
+            .finish()
+    }
 }
 
 impl CredentialsMessage {

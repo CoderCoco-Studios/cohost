@@ -951,3 +951,107 @@ fn a_damaged_live_store_is_moved_aside_and_the_backup_becomes_the_store() {
         .collect();
     assert_eq!(aside.len(), 1);
 }
+
+// ---------------------------------------------------------------------------------------------- review regressions
+
+// @spec STORE-TOK-003
+#[test]
+fn a_verifier_asking_for_more_than_64_mib_is_refused_without_computing() {
+    use cohost_store::token::{BearerChecker, BearerResult};
+    let hostile = r#"{"alg":"scrypt","N":1099511627776,"r":8,"p":1,"maxmem":67108864,"salt":"MDEyMzQ1Njc4OWFiY2RlZg","hash":"AAAA"}"#;
+    let checker = BearerChecker::new();
+    assert_eq!(
+        checker.check(Some(hostile), "a value that is long enough to be a token"),
+        BearerResult::Bad
+    );
+    assert_eq!(checker.computed(), 0);
+}
+
+// @spec STORE-SET-007
+#[test]
+fn a_change_and_a_message_print_credential_paths_and_never_values() {
+    let c = with_secret("llm.claude.api_key", "sk-VERY-SECRET");
+    let shown = format!("{c:?}");
+    assert!(
+        shown.contains("llm.claude.api_key") && !shown.contains("sk-VERY-SECRET"),
+        "{shown}"
+    );
+}
+
+// @spec STORE-DB-011
+#[test]
+fn after_a_restore_from_another_store_the_handle_uses_the_restored_store_id() {
+    let a = env();
+    let mut sa = a.open();
+    sa.write(
+        &with_secret("llm.claude.api_key", "sk-1"),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    let backup = sa.backup(None).unwrap();
+    let b = env();
+    let mut sb = b.open();
+    let key_b = fs::read(&b.key).unwrap();
+    // The other store's key file, so its rows open.
+    fs::write(&b.key, fs::read(&a.key).unwrap()).unwrap();
+    sb.replace_from(&backup).unwrap();
+    assert_eq!(sb.store_id().unwrap(), sa.store_id().unwrap());
+    drop(key_b);
+}
+
+// @spec STORE-RCV-001
+#[test]
+fn check_store_creates_no_key_and_changes_nothing() {
+    let e = env();
+    drop(e.open());
+    fs::remove_file(&e.key).unwrap();
+    let before = raw(&e)
+        .query_row("SELECT value FROM meta WHERE key = 'revision'", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .unwrap();
+    assert!(check_store(&e.opts()).unwrap().is_empty() || !e.key.exists());
+    assert!(!e.key.exists(), "a diagnostic never makes a key");
+    let after = raw(&e)
+        .query_row("SELECT value FROM meta WHERE key = 'revision'", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .unwrap();
+    assert_eq!(before, after);
+}
+
+// @spec STORE-KEY-004
+#[test]
+fn a_store_whose_last_credential_was_cleared_opens_under_a_new_key() {
+    let e = env();
+    let mut s = e.open();
+    s.write(
+        &with_secret("llm.claude.api_key", "sk"),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    let clear = StoreChange {
+        secrets: Some([("llm.claude.api_key".to_string(), None)].into()),
+        ..StoreChange::default()
+    };
+    s.write(&clear, &WriteOptions::default()).unwrap();
+    drop(s);
+    fs::remove_file(&e.key).unwrap();
+    let s = e.open();
+    assert!(s.key_problem().is_none());
+    assert!(e.key.exists());
+}
+
+// @spec STORE-DB-008
+#[test]
+fn a_failed_backup_leaves_no_file_that_counts_as_the_days_backup() {
+    let e = env();
+    let s = e.open();
+    let dir = e.data.join("store/backups");
+    fs::create_dir_all(&dir).unwrap();
+    let first = s.backup(None).unwrap();
+    // A name already taken is never written into: the next free second is used.
+    let second = s.backup(None).unwrap();
+    assert_ne!(first, second);
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+}

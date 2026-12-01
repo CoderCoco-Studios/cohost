@@ -168,10 +168,19 @@ impl Store {
         while dir.join(format!("cohost-{}.db", stamp(at))).exists() {
             at += 1;
         }
-        let file = dir.join(format!("cohost-{}.db", stamp(at)));
-        self.db.backup_to(&file)?;
-        prune_backups(&dir, keep);
-        Ok(file)
+        loop {
+            let file = dir.join(format!("cohost-{}.db", stamp(at)));
+            match self.db.backup_to(&file) {
+                Ok(()) => {
+                    prune_backups(&dir, keep);
+                    return Ok(file);
+                }
+                Err(e) if e.kind == "io" && file.exists() && e.message.contains("exists") => {
+                    at += 1
+                }
+                Err(e) => return Err(e),
+            }
+        }
     }
 
     /// The key file's text, which is the recovery key (STORE-KEY-008 `--show`).
@@ -395,6 +404,11 @@ impl Store {
             Ok(before + 1)
         });
         let _ = self.db.conn().execute("DETACH DATABASE restore_src", []);
+        // The rows came from another store, perhaps: what the handle cached of the old one no longer holds.
+        self.session = None;
+        if let Some(id) = meta_get(self.db.conn(), "store_id")? {
+            self.store_id = id;
+        }
         done
     }
 }
@@ -519,12 +533,14 @@ pub fn restore_backup(source: &Path, opts: &StoreOptions) -> Result<i64, StoreEr
         .recursive(true)
         .mode(0o700)
         .create(store_dir(data))?;
-    let tmp =
-        TempDir(store_dir(data).join(format!(".restore-{}-{}", std::process::id(), now_secs())));
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&tmp.0)?;
+    let mut tag = [0u8; 6];
+    getrandom::fill(&mut tag).map_err(|e| StoreError::new("io", format!("no randomness: {e}")))?;
+    let tmp = TempDir(store_dir(data).join(format!(
+        ".restore-{}-{}",
+        std::process::id(),
+        hex::encode(tag)
+    )));
+    fs::DirBuilder::new().mode(0o700).create(&tmp.0)?;
     let copy = tmp.0.join("backup.db");
     {
         let src = Db::open(

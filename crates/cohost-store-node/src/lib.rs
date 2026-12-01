@@ -39,7 +39,7 @@ fn answer(r: BearerResult) -> String {
 }
 
 /// A job that runs off the Node thread and resolves with JSON text.
-pub struct JsonTask(Option<Box<dyn FnOnce() -> std::result::Result<String, StoreError> + Send>>);
+pub struct JsonTask(Option<Box<dyn FnOnce() -> std::result::Result<String, String> + Send>>);
 
 impl Task for JsonTask {
     type Output = String;
@@ -47,7 +47,7 @@ impl Task for JsonTask {
 
     fn compute(&mut self) -> Result<String> {
         match self.0.take() {
-            Some(job) => job().map_err(fail),
+            Some(job) => job().map_err(|json| Error::new(Status::GenericFailure, json)),
             None => Err(Error::new(Status::GenericFailure, "the job already ran")),
         }
     }
@@ -59,6 +59,15 @@ impl Task for JsonTask {
 
 fn job(
     f: impl FnOnce() -> std::result::Result<String, StoreError> + Send + 'static,
+) -> AsyncTask<JsonTask> {
+    AsyncTask::new(JsonTask(Some(Box::new(move || {
+        f().map_err(|e| api::error_json(&e))
+    }))))
+}
+
+/// A job whose failure is already the error's JSON, with the outlets' text in it.
+fn job_json(
+    f: impl FnOnce() -> std::result::Result<String, String> + Send + 'static,
 ) -> AsyncTask<JsonTask> {
     AsyncTask::new(JsonTask(Some(Box::new(f))))
 }
@@ -78,6 +87,26 @@ pub struct StoreHandle {
 }
 
 impl StoreHandle {
+    /// `with`, the failure carrying what the call wrote to the outlets before it failed.
+    fn with_out<T>(
+        &self,
+        f: impl FnOnce(&mut Store) -> std::result::Result<T, StoreError>,
+    ) -> Result<T> {
+        let mut guard = lock(&self.inner);
+        match guard.as_mut() {
+            Some(s) => f(s).map_err(|e| {
+                Error::new(
+                    Status::GenericFailure,
+                    api::error_json_with_out(&e, &self.out),
+                )
+            }),
+            None => Err(fail(StoreError::new(
+                "closed",
+                "the settings store is closed",
+            ))),
+        }
+    }
+
     fn with<T>(
         &self,
         f: impl FnOnce(&mut Store) -> std::result::Result<T, StoreError>,
@@ -99,8 +128,11 @@ impl StoreHandle {
     #[napi(constructor)]
     pub fn new(options: String) -> Result<Self> {
         let out: Sink = Arc::new(Mutex::new(Vec::new()));
-        let opts = api::options_from_json(&options, &out).map_err(fail)?;
-        let store = Store::open(&opts).map_err(fail)?;
+        let failed = |e: StoreError, out: &Sink| {
+            Error::new(Status::GenericFailure, api::error_json_with_out(&e, out))
+        };
+        let opts = api::options_from_json(&options, &out).map_err(|e| failed(e, &out))?;
+        let store = Store::open(&opts).map_err(|e| failed(e, &out))?;
         Ok(Self {
             inner: Arc::new(Mutex::new(Some(store))),
             checker: Arc::new(BearerChecker::new()),
@@ -315,7 +347,7 @@ impl StoreHandle {
     #[napi]
     pub fn rotate_key(&self, is_tty: bool) -> Result<String> {
         let notice = api::notice(is_tty, &self.out);
-        self.with(|s| s.rotate_key(&notice))
+        self.with_out(|s| s.rotate_key(&notice))
     }
 
     #[napi]
@@ -326,7 +358,7 @@ impl StoreHandle {
     #[napi]
     pub fn reset_credentials(&self, is_tty: bool) -> Result<()> {
         let notice = api::notice(is_tty, &self.out);
-        self.with(|s| s.reset_credentials(&notice))
+        self.with_out(|s| s.reset_credentials(&notice))
     }
 
     #[napi]
@@ -462,17 +494,20 @@ fn parse(t: &str) -> std::result::Result<Value, StoreError> {
 fn with_sink(
     options: &str,
     f: impl FnOnce(cohost_store::store::StoreOptions) -> std::result::Result<Value, StoreError>,
-) -> std::result::Result<String, StoreError> {
+) -> std::result::Result<String, String> {
     let sink: Sink = Arc::new(Mutex::new(Vec::new()));
-    let opts = api::options_from_json(options, &sink)?;
-    let value = f(opts)?;
-    Ok(api::with_out(value, &sink))
+    let opts =
+        api::options_from_json(options, &sink).map_err(|e| api::error_json_with_out(&e, &sink))?;
+    match f(opts) {
+        Ok(value) => Ok(api::with_out(value, &sink)),
+        Err(e) => Err(api::error_json_with_out(&e, &sink)),
+    }
 }
 
 /// The problems that stop the store's use, off the Node thread: `{value: [{cause, message, path?}], out}`.
 #[napi]
 pub fn check_store(options: String) -> AsyncTask<JsonTask> {
-    job(move || {
+    job_json(move || {
         with_sink(&options, |o| {
             let problems = cohost_store::store::check_store(&o)?;
             Ok(json!(
@@ -494,7 +529,7 @@ pub fn check_store(options: String) -> AsyncTask<JsonTask> {
 /// Restores a backup, off the Node thread: `{value: revision, out}`.
 #[napi]
 pub fn restore_backup(source: String, options: String) -> AsyncTask<JsonTask> {
-    job(move || {
+    job_json(move || {
         with_sink(&options, |o| {
             cohost_store::store::restore_backup(Path::new(&source), &o).map(|r| json!(r))
         })
@@ -504,7 +539,7 @@ pub fn restore_backup(source: String, options: String) -> AsyncTask<JsonTask> {
 /// Imports a plan into the store at `options`, off the Node thread: `{value: {result, summary, moved?, damaged?}, out}`.
 #[napi]
 pub fn import_to_store(plan: String, options: String, dry_run: bool) -> AsyncTask<JsonTask> {
-    job(move || {
+    job_json(move || {
         with_sink(&options, |o| {
             let out = cohost_store::codec::import_to_store(
                 &ImportPlan::from_json(&parse(&plan)?)?,

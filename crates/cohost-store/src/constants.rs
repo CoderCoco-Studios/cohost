@@ -6,7 +6,7 @@ use crate::codec::{EXPORT_MAXMEM, EXPORT_N, EXPORT_P, EXPORT_R, MIN_PASSPHRASE_L
 use crate::delivery::{MAX_MESSAGE_BYTES, POCKET_TOKEN_PATH};
 use crate::keys::KEY_PREFIX;
 use crate::store::{
-    BUSY_RETRY_MS, NEWER_MESSAGE, PERSONALITY_MAX_BYTES, SCHEMA_VERSION, SEED_EXPRESSIONS,
+    BUSY_RETRY_MS, NEWER_MESSAGE, PERSONALITY_MAX_BYTES, Profile, SCHEMA_VERSION, SEED_EXPRESSIONS,
     SEED_PERSONALITY, SEED_SETTINGS,
 };
 use crate::token::{EARS_LISTENER_LABEL, MIN_TOKEN_LENGTH, TOKEN_SCRYPT_PARAMS};
@@ -16,7 +16,10 @@ fn entries() -> Vec<(&'static str, Value)> {
         ("COHOST_STORE_VERSION", json!(crate::VERSION)),
         ("SCHEMA_VERSION", json!(SCHEMA_VERSION)),
         ("PERSONALITY_MAX_BYTES", json!(PERSONALITY_MAX_BYTES)),
-        ("BUSY_TIMEOUT_MS", json!({"dashboard": 250, "other": 5000})),
+        (
+            "BUSY_TIMEOUT_MS",
+            json!({"dashboard": Profile::Dashboard.busy_timeout_ms(), "other": Profile::Other.busy_timeout_ms()}),
+        ),
         ("BUSY_RETRY_MS", json!(BUSY_RETRY_MS)),
         (
             "SEED_FILES",

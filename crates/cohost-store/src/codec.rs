@@ -95,7 +95,7 @@ pub fn export_store(store: &Store, passphrase: Option<&str>) -> Result<String, S
 }
 
 /// What an import replaces: each part present is replaced whole; an absent part is left as it is.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct ImportPlan {
     /// Every section, replacing the stored ones.
     pub sections: Option<Doc>,
@@ -540,6 +540,35 @@ pub fn import_to_store(
         moved,
         damaged,
     })
+}
+
+/// A plan prints what it replaces, never a credential's value or a sealed one (STORE-SET-007).
+impl std::fmt::Debug for ImportPlan {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImportPlan")
+            .field(
+                "sections",
+                &self.sections.as_ref().map(|s| s.keys().collect::<Vec<_>>()),
+            )
+            .field(
+                "personality",
+                &self.personality.as_ref().map(|p| p.as_ref().map(|_| "…")),
+            )
+            .field("expressions", &self.expressions.as_ref().map(|_| "…"))
+            .field(
+                "secrets",
+                &self.secrets.as_ref().map(|s| s.keys().collect::<Vec<_>>()),
+            )
+            .field(
+                "sealed",
+                &self
+                    .sealed
+                    .as_ref()
+                    .map(|s| s.values.keys().collect::<Vec<_>>()),
+            )
+            .field("notes", &self.notes)
+            .finish()
+    }
 }
 
 impl ImportPlan {

@@ -112,7 +112,7 @@ function load(): Binding {
 
 export const binding = load();
 
-interface StoreErrorJson { kind: string; message: string; issues?: StoreIssue[] }
+interface StoreErrorJson { kind: string; message: string; issues?: StoreIssue[]; out?: Output[] }
 
 /** Rethrows an addon failure as the error class the TypeScript code threw (CORE-BND-002). */
 // @spec CORE-BND-002
@@ -127,7 +127,9 @@ function rethrow(err: unknown): never {
   if (typeof parsed?.kind !== "string" || typeof parsed.message !== "string") {
     throw new StoreError("internal", raw);
   }
-  throw new StoreError(parsed.kind as StoreErrorKind, parsed.message, parsed.issues ?? []);
+  const e = new StoreError(parsed.kind as StoreErrorKind, parsed.message, parsed.issues ?? []);
+  e.out = parsed.out ?? [];
+  throw e;
 }
 
 /** Runs an addon call and rethrows its failure as a `StoreError`. */

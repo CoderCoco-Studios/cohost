@@ -230,3 +230,15 @@ pub fn key_id_of_b64(key: &str) -> Option<String> {
     let key = <[u8; 32]>::try_from(bytes.as_slice()).ok()?;
     Some(crate::keys::key_id(&key))
 }
+
+/// The error as JSON with what the call wrote to the outlets before it failed, so a notice already given (a new recovery key) is never lost.
+pub fn error_json_with_out(e: &StoreError, sink: &Sink) -> String {
+    let mut v: Value = serde_json::from_str(&error_json(e)).unwrap_or(Value::Null);
+    let out = std::mem::take(
+        &mut *sink
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    v["out"] = json!(out);
+    v.to_string()
+}

@@ -886,8 +886,13 @@ impl Store {
                         .join("config")
                 }
             };
-            let issues = store.seed(&dir)?;
-            if !issues.is_empty() {
+            let seeded = store.seed(&dir);
+            let issues = match &seeded {
+                Ok(i) => i.clone(),
+                Err(_) => Vec::new(),
+            };
+            if seeded.is_err() || !issues.is_empty() {
+                // A store that was created and not seeded is removed, so the next open creates and seeds it again.
                 let file = store.file.clone();
                 drop(store);
                 for f in [
@@ -897,6 +902,7 @@ impl Store {
                 ] {
                     let _ = fs::remove_file(f);
                 }
+                seeded?;
                 let list = issues
                     .iter()
                     .map(|i| {

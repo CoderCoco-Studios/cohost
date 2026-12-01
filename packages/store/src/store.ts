@@ -101,8 +101,14 @@ function flush(text: string, notice: NoticeOut, warn: (message: string) => void)
   }
 }
 
+/** Writes what a failed call had already written to the outlets, then rethrows the failure. */
+function flushThenThrow(e: unknown, notice: NoticeOut, warn: (message: string) => void): never {
+  if (e instanceof StoreError) flush(JSON.stringify(e.out), notice, warn);
+  throw e;
+}
+
 /** The options as the addon reads them (CORE-BND-001). */
-function nativeOptions(opts: StoreOptions): { text: string; notice: NoticeOut; warn: (m: string) => void } {
+export function nativeOptions(opts: StoreOptions): { text: string; notice: NoticeOut; warn: (m: string) => void } {
   const notice = opts.notice ?? defaultNotice();
   const text = JSON.stringify({
     dataDir: opts.dataDir ?? dataDir(), keyFile: opts.keyFile ?? keyFilePath(), profile: opts.profile, keyOptional: opts.keyOptional, createKey: opts.createKey,
@@ -114,7 +120,7 @@ function nativeOptions(opts: StoreOptions): { text: string; notice: NoticeOut; w
 /** Runs a call that returns `{value, out}` and writes `out` to the outlets. */
 async function withOutlets<T>(run: (options: string) => Promise<string>, opts: StoreOptions): Promise<T> {
   const o = nativeOptions(opts);
-  const r = json<{ value: T; out: Output[] }>(await callAsync(() => run(o.text)));
+  const r = json<{ value: T; out: Output[] }>(await callAsync(() => run(o.text)).catch((e: unknown) => flushThenThrow(e, o.notice, o.warn)));
   flush(JSON.stringify(r.out), o.notice, o.warn);
   return r.value;
 }
@@ -124,10 +130,27 @@ async function withOutlets<T>(run: (options: string) => Promise<string>, opts: S
 export function openStore(opts: StoreOptions = {}): Promise<Store> {
   return Promise.resolve().then(() => {
     const o = nativeOptions(opts);
-    const handle = call(() => new binding.StoreHandle(o.text));
-    flush(handle.takeOutput(), o.notice, o.warn);
-    return new Store(handle, o.notice, o.warn);
+    let handle: NativeHandle;
+    try {
+      handle = call(() => new binding.StoreHandle(o.text));
+    } catch (e) {
+      return flushThenThrow(e, o.notice, o.warn);
+    }
+    try {
+      flush(handle.takeOutput(), o.notice, o.warn);
+      return new Store(handle, o.notice, o.warn);
+    } catch (e) {
+      handle.close();
+      throw e;
+    }
   });
+}
+
+/** A section or credential given as `undefined` removes it, as it did before the addon: JSON would drop the key, so it becomes `null`. */
+function nullUndefined(change: StoreChange): StoreChange {
+  const fix = <T,>(m: Readonly<Record<string, T | undefined>> | undefined): Record<string, T | null> | undefined =>
+    m === undefined ? undefined : Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v === undefined ? null : v]));
+  return { ...change, ...(change.sections === undefined ? {} : { sections: fix(change.sections) }), ...(change.secrets === undefined ? {} : { secrets: fix(change.secrets) }) };
 }
 
 interface Info { file: string; keyFile: string; dataDir: string; storeId: string; busyTimeoutMs: number; keyProblem: { kind: string; message: string } | null }
@@ -147,9 +170,18 @@ export class Store {
 
   /** Why the master key cannot be used, when the store was opened with `keyOptional`. */
   get keyProblem(): StoreError | undefined {
-    const p = json<Info>(call(() => this.handle.info())).keyProblem;
+    let p: Info["keyProblem"];
+    try {
+      p = json<Info>(call(() => this.handle.info())).keyProblem;
+      this.lastProblem = p;
+    } catch (e) {
+      // After close the last answer stands.
+      if (!(e instanceof StoreError) || e.kind !== "closed") throw e;
+      p = this.lastProblem;
+    }
     return p === null ? undefined : new StoreError(p.kind as StoreError["kind"], p.message);
   }
+  private lastProblem: Info["keyProblem"] = null;
 
   /** Closes the store; a second close does nothing (CORE-BND-008). */
   close(): void { this.handle.close(); }
@@ -223,7 +255,7 @@ export class Store {
    */
   // @spec STORE-SET-001, STORE-SET-002, STORE-SET-003, STORE-SET-005, STORE-SET-006, STORE-SET-007, STORE-DB-006, STORE-RCV-002, CFG-ENV-011
   write(change: StoreChange, opts: WriteOptions = {}): WriteResult {
-    return json<WriteResult>(call(() => this.handle.write(JSON.stringify(change), JSON.stringify(opts))));
+    return json<WriteResult>(call(() => this.handle.write(JSON.stringify(nullUndefined(change)), JSON.stringify(opts))));
   }
 
   /**
@@ -315,9 +347,11 @@ export class Store {
    */
   // @spec STORE-KEY-007
   rotateKey(notice: NoticeOut): string {
-    const key = call(() => this.handle.rotateKey(!!notice.isTTY));
-    flush(this.handle.takeOutput(), notice, this.warn);
-    return key;
+    try {
+      return call(() => this.handle.rotateKey(!!notice.isTTY));
+    } finally {
+      flush(this.handle.takeOutput(), notice, this.warn);
+    }
   }
 
   /** Restores the key file from a recovery key (STORE-KEY-008). */
@@ -331,8 +365,11 @@ export class Store {
   // @spec STORE-KEY-009
   resetCredentials(notice: NoticeOut): Promise<void> {
     return Promise.resolve().then(() => {
-      call(() => { this.handle.resetCredentials(!!notice.isTTY); });
-      flush(this.handle.takeOutput(), notice, this.warn);
+      try {
+        call(() => { this.handle.resetCredentials(!!notice.isTTY); });
+      } finally {
+        flush(this.handle.takeOutput(), notice, this.warn);
+      }
     });
   }
 

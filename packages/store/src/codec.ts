@@ -3,11 +3,10 @@
  * plans as JSON and gives the callers the shapes they had.
  */
 import { EXPORT_SCRYPT as GENERATED_EXPORT_SCRYPT, MIN_PASSPHRASE_LENGTH as GENERATED_MIN_PASSPHRASE } from "../../../build/native/store.constants.js";
-import { dataDir } from "@cohost/config";
-import type { StoreIssue } from "./errors.js";
-import { keyFilePath } from "./paths.js";
+import { StoreError, type StoreIssue } from "./errors.js";
+import type { NoticeOut } from "./keys.js";
 import { binding, call, callAsync, json, type Output } from "./native.js";
-import type { Store, StoreChange, StoreOptions, WriteResult } from "./store.js";
+import { nativeOptions, type Store, type StoreChange, type StoreOptions, type WriteResult } from "./store.js";
 
 /** The scrypt parameters of an export's passphrase key (STORE-IO-002). */
 export const EXPORT_SCRYPT = GENERATED_EXPORT_SCRYPT;
@@ -75,15 +74,21 @@ export function importToStore(plan: ImportPlan, opts: StoreOptions = {}, o: { dr
 }
 
 async function importToStoreNative(plan: ImportPlan, opts: StoreOptions, dryRun: boolean): Promise<{ result: WriteResult; summary: ImportSummary; moved?: string; damaged?: string }> {
-  const { dataDir: data, keyFile, profile, seedDir, notice } = opts;
-  const options = JSON.stringify({ dataDir: data ?? dataDir(), keyFile: keyFile ?? keyFilePath(), profile, seedDir, isTTY: !!notice?.isTTY });
+  const o = nativeOptions(opts);
   const r = json<{ value: { result: WriteResult; summary: ImportSummary; moved?: string; damaged?: string }; out: Output[] }>(
-    await callAsync(() => binding.importToStore(JSON.stringify(plan), options, dryRun)),
+    await callAsync(() => binding.importToStore(JSON.stringify(plan), o.text, dryRun)).catch((e: unknown) => {
+      if (e instanceof StoreError) writeOut(e.out, o.notice, o.warn);
+      throw e;
+    }),
   );
-  for (const o of r.out) {
-    if (o.stream === "write") (notice ?? { write: (t: string) => process.stdout.write(t) }).write(o.text);
-    else if (o.stream === "warn") (notice ?? { warn: (t: string) => process.stderr.write(t) }).warn(o.text);
-    else (opts.warn ?? ((m: string) => { process.stderr.write(`${m}\n`); }))(o.text);
-  }
+  writeOut(r.out, o.notice, o.warn);
   return r.value;
+}
+
+function writeOut(out: readonly Output[], notice: NoticeOut, warn: (message: string) => void): void {
+  for (const o of out) {
+    if (o.stream === "write") notice.write(o.text);
+    else if (o.stream === "warn") notice.warn(o.text);
+    else warn(o.text);
+  }
 }

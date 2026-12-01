@@ -1,7 +1,7 @@
 //! Small text helpers that match how the TypeScript this crate replaces treated strings.
 
 /// Whether `c` is whitespace to JavaScript's `trim()`: Unicode's whitespace without U+0085, and U+FEFF.
-fn is_js_space(c: char) -> bool {
+pub fn is_js_space(c: char) -> bool {
     (c.is_whitespace() && c != '\u{85}') || c == '\u{FEFF}'
 }
 

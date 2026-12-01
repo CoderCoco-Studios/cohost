@@ -3,6 +3,7 @@
 //! TypeScript side.
 
 pub mod build_events;
+pub mod build_progress;
 pub mod build_terminal;
 pub mod compose;
 pub mod controller;

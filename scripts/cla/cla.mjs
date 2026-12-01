@@ -21,12 +21,15 @@ export const BOT_ID = 41898282;
 /**
  * The name and email the coding agent's commits carry. Such a commit has no GitHub account, so the check counts it as the pull
  * request's opener's: the person who opened the pull request answers for what the agent wrote, and must have signed. Both fields
- * must match and the commit must have no linked account; anyone can set a commit's name and email, which is why the commit is
+ * must match and the commit's linked accounts, if any, must be the agent's own (`claude`, which GitHub links to that email); anyone can set a commit's name and email, which is why the commit is
  * never skipped, only attributed to someone who is on the signature record.
  */
 export const AGENT_NAME = "Claude";
 export const AGENT_EMAIL = "noreply@anthropic.com";
-const isAgentCommit = (c) => !c.author && !c.committer && c.commit?.author?.name === AGENT_NAME && c.commit?.author?.email === AGENT_EMAIL;
+export const AGENT_LOGIN = "claude";
+/** No account, or the agent's own: GitHub links the agent's email to the account `claude`. A commit linked to anyone else is that person's. */
+const agentAccount = (u) => !u || u.login === AGENT_LOGIN;
+const isAgentCommit = (c) => agentAccount(c.author) && agentAccount(c.committer) && c.commit?.author?.name === AGENT_NAME && c.commit?.author?.email === AGENT_EMAIL;
 
 /** Marks the check's own comment so a later run updates it instead of posting another. */
 export const MARKER = "<!-- cohost-cla -->";
@@ -81,7 +84,7 @@ function client({ fetch, apiUrl, token, repository }) {
 export function resolveContributors(commits, opener) {
   const seen = new Map();
   for (const c of commits) {
-    const user = c.author ?? c.committer ?? (isAgentCommit(c) && opener?.id ? opener : undefined);
+    const user = isAgentCommit(c) && opener?.id ? opener : (c.author ?? c.committer);
     const who = user ? { name: user.login, id: user.id } : { name: c.commit?.author?.name ?? "unknown", id: null };
     if (who.id === BOT_ID) continue;
     const key = who.id === null ? `name:${who.name}` : `id:${who.id}`;

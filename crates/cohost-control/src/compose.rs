@@ -547,7 +547,7 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
                 None
             } // ENOENT, ENOTDIR
             Err(e) => {
-                let code = errno_name(&e);
+                let code = crate::util::errno_name(&e);
                 Some(format!(
                     "{} cannot be inspected ({code}): cohost reads no .env and Compose would apply one; make it readable or delete it",
                     path.display()
@@ -689,19 +689,4 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
             DockerBin::Missing(d) => Err(d),
         }
     }
-}
-
-/// The errno name a failed system call carries (`EACCES`), as Node reports it; the error's own text for one outside the table.
-fn errno_name(e: &std::io::Error) -> String {
-    let name = match e.raw_os_error() {
-        Some(1) => "EPERM",
-        Some(2) => "ENOENT",
-        Some(5) => "EIO",
-        Some(13) => "EACCES",
-        Some(20) => "ENOTDIR",
-        Some(36) => "ENAMETOOLONG",
-        Some(40) => "ELOOP",
-        _ => return e.to_string(),
-    };
-    name.to_string()
 }

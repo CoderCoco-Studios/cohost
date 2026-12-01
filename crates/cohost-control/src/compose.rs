@@ -711,7 +711,7 @@ fn errno_name(e: &std::io::Error) -> String {
 }
 
 /// `s` cut to its first `n` UTF-16 code units, as JavaScript's `slice(0, n)` cuts a string; a surrogate pair cut in half is replaced.
-fn slice_utf16(s: &str, n: usize) -> String {
+pub(crate) fn slice_utf16(s: &str, n: usize) -> String {
     let units: Vec<u16> = s.encode_utf16().take(n).collect();
     String::from_utf16_lossy(&units)
 }

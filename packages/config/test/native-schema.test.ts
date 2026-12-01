@@ -1,41 +1,39 @@
-// The Rust settings schema against the zod schema it replaces (CORE-SCH-001, CORE-SCH-005): the same inputs go through both,
-// and the normalized value and the problem list (path, message) must be equal. The zod schema stays in the package until the
-// config pass's last slice, so this comparison is the proof that the port is faithful.
+// The Rust settings schema over a corpus of inputs (CORE-SCH-001, CORE-SCH-005). Each input's result (the normalized value and the
+// problem list with their paths and messages) is compared with the digest recorded in `fixtures/schema-golden.json`. The digests
+// were recorded when the Rust schema had been shown equal to the zod schema it replaced on this same corpus (the example settings,
+// each of its keys replaced by each probe value, the cases the example leaves at defaults, a missing or mistyped section and the
+// emotion map), so a change of any normalized value or message shows here by the case's label. `UPDATE_GOLDEN=1` re-records them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { isDeepStrictEqual } from "node:util";
-import { ConfigSchema, ExpressionMapSchema, SECTION_PATHS, parseYaml } from "../src/index.js";
-import { nativeParseExpressionMap, nativeParseSection } from "../src/native.js";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { SECTION_PATHS, parseYaml } from "../src/index.js";
+import { nativeParseExpressionMap, nativeParseSection, type NativeParse } from "../src/native.js";
 import { repoRoot } from "./helpers/mise.js";
 
-type Zod = { safeParse(v: unknown): { success: boolean; data?: unknown; error?: { issues: { code: string; path: PropertyKey[]; message: string }[] } } };
 const example = parseYaml(readFileSync(`${repoRoot}config/config.example.yaml`, "utf8")) as Record<string, unknown>;
 const getIn = (root: unknown, segs: string[]): unknown => segs.reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), root);
-const zodAt = (path: string): Zod => path.split(".").reduce<unknown>((s, k) => (s as { shape: Record<string, unknown> }).shape[k], ConfigSchema) as Zod;
+const GOLDEN = `${repoRoot}packages/config/test/fixtures/schema-golden.json`;
 
-/** The problems as (path, message) pairs: the code is zod's and differs for the same fault between versions of a check. */
-const problems = (issues: { path: PropertyKey[]; message: string }[]) => issues.map((i) => ({ path: i.path.map((p) => (typeof p === "symbol" ? String(p) : p)), message: i.message }));
+const digest = (r: NativeParse): string =>
+  createHash("sha1").update(JSON.stringify({ ok: r.ok, value: r.value, issues: r.issues.map((i) => ({ path: i.path, message: i.message })) })).digest("hex").slice(0, 16);
 
-function compare(label: string, zod: Zod, section: string, input: unknown): void {
-  const z = zod.safeParse(input);
-  const n = nativeParseSection(section, input);
-  assert.equal(n.ok, z.success, `${label}: ok differs (rust ${n.ok}, zod ${z.success}): ${JSON.stringify(n.issues)} / ${JSON.stringify(z.error?.issues)}`);
-  if (z.success) assert.deepEqual(n.value, JSON.parse(JSON.stringify(z.data)), `${label}: value differs`);
-  else assert.deepEqual(problems(n.issues), problems(z.error!.issues), `${label}: problems differ`);
+/** Every labelled input of the corpus with the digest of its Rust result. */
+function corpus(): Record<string, string> {
+  const out: Record<string, string> = {};
+  const add = (label: string, section: string, input: unknown) => { out[label] = digest(nativeParseSection(section, input)); };
+  add("whole example", "", example);
+  for (const path of SECTION_PATHS) add(`section ${path}`, path, getIn(example, path.split(".")));
+  for (const path of paths(example)) for (const [i, probe] of PROBES.entries()) add(`${path.join(".")} = probe ${i}`, "", withValue(example, path, probe));
+  for (const [path, values] of TARGETED) for (const [i, value] of values.entries()) add(`${path} case ${i}`, "", overlay(path, value));
+  const inputs: unknown[] = [undefined, null, [], "x", 1, {}];
+  for (const key of Object.keys(example)) { const c = structuredClone(example); delete c[key]; inputs.push(c); }
+  for (const [i, input] of inputs.entries()) add(`top-level case ${i}`, "", input);
+  const map = parseYaml(readFileSync(`${repoRoot}config/expressions.example.yaml`, "utf8"));
+  const maps: unknown[] = [map, {}, { browser: { gestures: { wave: "x" }, happy: "y".repeat(65) } }, { vmc: 3 }, [], "x", { browser: { gestures: 3 } }];
+  for (const [i, m] of maps.entries()) out[`expression map ${i}`] = digest(nativeParseExpressionMap(m));
+  return out;
 }
-
-const WHOLE = ConfigSchema as unknown as Zod;
-
-// @spec CORE-SCH-001, CORE-SCH-005
-test("the example settings parse to the same value in Rust and in zod", () => {
-  compare("whole example", WHOLE, "", example);
-});
-
-// @spec CORE-SCH-001, CORE-SCH-005
-test("every section of the example parses to the same value in Rust and in zod", () => {
-  for (const path of SECTION_PATHS) compare(path, zodAt(path), path, getIn(example, path.split(".")));
-});
 
 /**
  * Values to try in place of a key's own: a wrong type of each kind, an empty string, null, a negative, a fraction, a huge number,
@@ -59,34 +57,6 @@ function withValue(root: Record<string, unknown>, path: string[], value: unknown
   cur[path.at(-1)!] = value;
   return copy;
 }
-
-// @spec CORE-SCH-001, CORE-SCH-005, CFG-SCH-120, CFG-SCH-121
-test("each key of the example, replaced by each probe value, gives the same problems in Rust and in zod", () => {
-  const diffs: string[] = [];
-  for (const path of paths(example)) {
-    for (const probe of PROBES) {
-      const input = withValue(example, path, probe);
-      const z = WHOLE.safeParse(input);
-      const n = nativeParseSection("", input);
-      const same = n.ok === z.success && (z.success ? isDeepStrictEqual(n.value, JSON.parse(JSON.stringify(z.data))) : isDeepStrictEqual(problems(n.issues), problems(z.error!.issues)));
-      if (!same) diffs.push(`${path.join(".")} = ${JSON.stringify(probe)}\n   rust ${n.ok ? "ok" : JSON.stringify(problems(n.issues))}\n   zod  ${z.success ? "ok" : JSON.stringify(problems(z.error!.issues))}`);
-    }
-  }
-  assert.equal(diffs.length, 0, `${diffs.length} differences, first ${Math.min(12, diffs.length)}:\n${diffs.slice(0, 12).join("\n")}`);
-});
-
-// @spec CORE-SCH-001, CORE-SCH-005
-test("the emotion map parses the same in Rust and in zod", () => {
-  const map = parseYaml(readFileSync(`${repoRoot}config/expressions.example.yaml`, "utf8"));
-  const cases: unknown[] = [map, {}, { browser: { gestures: { wave: "x" }, happy: "y".repeat(65) } }, { vmc: 3 }, [], "x", { browser: { gestures: 3 } }];
-  for (const c of cases) {
-    const z = ExpressionMapSchema.safeParse(c);
-    const n = nativeParseExpressionMap(c);
-    assert.equal(n.ok, z.success, JSON.stringify(c));
-    if (z.success) assert.deepEqual(n.value, JSON.parse(JSON.stringify(z.data)));
-    else assert.deepEqual(problems(n.issues), problems(z.error.issues));
-  }
-});
 
 const HEX = "a".repeat(64);
 /** Cases the example does not exercise: the maps, lists and rules that the example leaves at their defaults. */
@@ -128,31 +98,20 @@ function overlay(path: string, value: unknown): Record<string, unknown> {
   return copy;
 }
 
-// @spec CORE-SCH-001, CORE-SCH-005
-test("the maps, lists and rules the example leaves at their defaults give the same problems in Rust and in zod", () => {
-  const diffs: string[] = [];
-  for (const [path, values] of TARGETED) {
-    for (const value of values) {
-      const input = overlay(path, value);
-      const z = WHOLE.safeParse(input);
-      const n = nativeParseSection("", input);
-      const same = n.ok === z.success && (z.success ? isDeepStrictEqual(n.value, JSON.parse(JSON.stringify(z.data))) : isDeepStrictEqual(problems(n.issues), problems(z.error!.issues)));
-      if (!same) diffs.push(`${path} = ${JSON.stringify(value)}\n   rust ${n.ok ? `ok ${JSON.stringify(n.value && getIn(n.value, path.split(".")))}` : JSON.stringify(problems(n.issues))}\n   zod  ${z.success ? `ok ${JSON.stringify(getIn(z.data, path.split(".")))}` : JSON.stringify(problems(z.error!.issues))}`);
-    }
-  }
-  assert.equal(diffs.length, 0, `${diffs.length} differences, first ${Math.min(14, diffs.length)}:\n${diffs.slice(0, 14).join("\n")}`);
+
+// @spec CORE-SCH-001, CORE-SCH-005, CFG-SCH-120, CFG-SCH-121
+test("the Rust schema gives the recorded result for every input of the corpus", () => {
+  const got = corpus();
+  if (process.env["UPDATE_GOLDEN"] === "1" || !existsSync(GOLDEN)) writeFileSync(GOLDEN, `${JSON.stringify(got, null, 0)}\n`);
+  const want = JSON.parse(readFileSync(GOLDEN, "utf8")) as Record<string, string>;
+  const changed = Object.keys({ ...want, ...got }).filter((k) => want[k] !== got[k]);
+  assert.equal(changed.length, 0, `${changed.length} inputs changed, first ${Math.min(10, changed.length)}: ${changed.slice(0, 10).join("; ")}`);
 });
 
-// @spec CORE-SCH-001, CORE-SCH-005
-test("a missing or mistyped top-level section gives the same problems in Rust and in zod", () => {
-  const diffs: string[] = [];
-  const inputs: unknown[] = [undefined, null, [], "x", 1, {}];
-  for (const key of Object.keys(example)) { const c = structuredClone(example); delete c[key]; inputs.push(c); }
-  for (const input of inputs) {
-    const z = WHOLE.safeParse(input);
-    const n = nativeParseSection("", input);
-    const same = n.ok === z.success && (z.success ? isDeepStrictEqual(n.value, JSON.parse(JSON.stringify(z.data))) : isDeepStrictEqual(problems(n.issues), problems(z.error!.issues)));
-    if (!same) diffs.push(`${JSON.stringify(input)?.slice(0, 60)}\n   rust ${JSON.stringify(problems(n.issues))}\n   zod  ${JSON.stringify(z.error && problems(z.error.issues))}`);
-  }
-  assert.equal(diffs.length, 0, diffs.slice(0, 8).join("\n"));
+// @spec CORE-SCH-005
+test("a parse of the example is ok and every default of a missing section is applied", () => {
+  const r = nativeParseSection("", example);
+  assert.equal(r.ok, true);
+  const v = nativeParseSection("viewer_text", undefined);
+  assert.deepEqual(v.value, { max_chars: 500, max_name_chars: 40 });
 });

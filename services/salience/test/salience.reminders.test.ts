@@ -1,6 +1,6 @@
 import { test, mock, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import { FakeBus, event, recordingLog, silentLog, testConfig } from "@cohost/testing";
 import { Salience } from "../src/salience.js";
@@ -27,7 +27,7 @@ function setup(over: { salience?: Record<string, unknown>; timer?: Record<string
   });
   const bus = new FakeBus();
   const rec = recordingLog();
-  const scorer = new Module<ScoreInput, ScoreOutput>("s", ModuleSchema.parse({}), cfg.llm, { rules: (i) => scoreRules(i, true) }, silentLog);
+  const scorer = new Module<ScoreInput, ScoreOutput>("s", parseModule({}), cfg.llm, { rules: (i) => scoreRules(i, true) }, silentLog);
   const make = () => new Salience({ cfg, bus, scorer, log: rec.log, now: () => mono });
   return {
     s: make(), make, bus, rec,

@@ -8,7 +8,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { ConfigSchema } from "@cohost/config";
+import { configSection } from "@cohost/config";
 import { createChatProvider } from "../src/index.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -100,7 +100,7 @@ for (const s of stubs) {
   // @spec LLM-EX-005
   test(`the OpenAI-compatible provider pings and chats against ${s.name}`, { skip: s.skip }, async () => {
     await withStub(s, async (port) => {
-      const cfg = ConfigSchema.shape.llm.parse({
+      const cfg = configSection("llm").parse({
         provider: "openai", model: "stub", embed_model: "e", openai: { base_url: `http://127.0.0.1:${port}/v1`, api_key: "" },
       });
       const p = createChatProvider(cfg);
@@ -112,7 +112,7 @@ for (const s of stubs) {
   // @spec LLM-EX-007
   test(`the OpenAI-compatible provider streams ${s.name}'s single JSON answer as one text event then done`, { skip: s.skip }, async () => {
     await withStub(s, async (port) => {
-      const cfg = ConfigSchema.shape.llm.parse({
+      const cfg = configSection("llm").parse({
         provider: "openai", model: "stub", embed_model: "e", openai: { base_url: `http://127.0.0.1:${port}/v1`, api_key: "" },
       });
       const evs: any[] = [];
@@ -126,7 +126,7 @@ for (const s of stubs) {
   // @spec LLM-EX-008
   test(`the OpenAI-compatible provider offered tools gets ${s.name}'s text and no tool call`, { skip: s.skip }, async () => {
     await withStub(s, async (port) => {
-      const cfg = ConfigSchema.shape.llm.parse({
+      const cfg = configSection("llm").parse({
         provider: "openai", model: "stub", embed_model: "e", openai: { base_url: `http://127.0.0.1:${port}/v1`, api_key: "" },
       });
       const tools = [{ name: "get_weather", description: "Weather", parameters: { type: "object", properties: {} } }];

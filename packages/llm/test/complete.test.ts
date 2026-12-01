@@ -3,13 +3,13 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { ConfigSchema } from "@cohost/config";
+import { configSection } from "@cohost/config";
 import { reservePort } from "@cohost/testing";
 import { OpenAICompatible, Ollama } from "../src/index.js";
 import * as llmApi from "../src/index.js";
 
 const llmCfg = (over: Record<string, unknown> = {}) =>
-  ConfigSchema.shape.llm.parse({ provider: "openai", model: "m", embed_model: "e", ...over });
+  configSection("llm").parse({ provider: "openai", model: "m", embed_model: "e", ...over });
 const withTimeout = (ms: number, over: Record<string, unknown> = {}) => ({ ...llmCfg(over), timeout_ms: ms }) as ReturnType<typeof llmCfg>;
 
 type Seen = { url: string; headers: http.IncomingHttpHeaders; body: Record<string, any> };

@@ -1,6 +1,6 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import type { ChatMessage, ChatProvider, ChatResult } from "@cohost/llm";
 import type { BusEvent, EventInput, EventType } from "@cohost/bus";
@@ -20,7 +20,7 @@ class FakeLlm implements ChatProvider {
   get system() { return this.calls.at(-1)![0]!.content; }
 }
 const critic = (rules: (i: CriticInput) => CriticOutput = () => ({ ok: true })) =>
-  new Module<CriticInput, CriticOutput>("critic", ModuleSchema.parse({}), {} as never, { rules }, silentLog);
+  new Module<CriticInput, CriticOutput>("critic", parseModule({}), {} as never, { rules }, silentLog);
 
 type NotesViewers = BusEvent<"memory.notes.reply">["data"]["viewers"];
 type NotesRequest = BusEvent<"memory.notes.request">["data"];

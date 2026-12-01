@@ -1,5 +1,5 @@
 /** Shared helpers for region tests: a full config, a recording bus, a silent logger. */
-import { ConfigSchema, type Config } from "@cohost/config";
+import { type Config, parseConfig } from "@cohost/config";
 import { EventPayloads, decodeFrame, encodeFrame, type BusEvent, type CapabilityEntry, type EventInput, type EventType, type Frame, type Publisher, type Registration } from "@cohost/bus";
 import { startHeartbeat, type HeartbeatSpec } from "@cohost/shared";
 export { reservePort } from "./ports.js";
@@ -25,7 +25,7 @@ export function testConfig(over: Record<string, unknown> = {}): Config {
     ears: {},
     dashboard: {},
   };
-  return ConfigSchema.parse(merge(base, over));
+  return parseConfig(merge(base, over));
 }
 
 // @spec BUS-TEST-010

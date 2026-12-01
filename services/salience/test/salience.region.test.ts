@@ -1,6 +1,6 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import { FakeBus, event, recordingLog, silentLog, testConfig } from "@cohost/testing";
 import { Salience } from "../src/salience.js";
@@ -15,7 +15,7 @@ function setup(salience: Record<string, unknown> = {}, extra: Record<string, unk
   const bus = new FakeBus();
   let scorerCalls = 0;
   let gate: Promise<void> | undefined;
-  const scorer = new Module<ScoreInput, ScoreOutput>("s", ModuleSchema.parse({}), cfg.llm, {
+  const scorer = new Module<ScoreInput, ScoreOutput>("s", parseModule({}), cfg.llm, {
     rules: (i) => { scorerCalls++; return scoreRules(i, true); },
   }, silentLog);
   const run = scorer.run.bind(scorer);
@@ -400,7 +400,7 @@ test("tick: a failed attention.focus publish is logged and the next tick still r
   const cfg = testConfig({ brain: { salience: { cooldown_ms: 0, idle_chatter_ms: 0 } } });
   const bus = new FakeBus();
   const rec = recordingLog();
-  const scorer = new Module<ScoreInput, ScoreOutput>("s", ModuleSchema.parse({}), cfg.llm, { rules: (i) => scoreRules(i, true) }, silentLog);
+  const scorer = new Module<ScoreInput, ScoreOutput>("s", parseModule({}), cfg.llm, { rules: (i) => scoreRules(i, true) }, silentLog);
   const s = new Salience({ cfg, bus, scorer, log: rec.log });
   bus.fail = (t) => t === "attention.focus";
   await s.onEvent(chat("hey Coco?", { mentionsCohost: true }));

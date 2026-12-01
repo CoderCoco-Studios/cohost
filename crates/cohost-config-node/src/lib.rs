@@ -259,3 +259,13 @@ pub fn input_value(path: String, input: String) -> String {
 pub fn dump_yaml(value: String) -> Result<String> {
     api::dump_yaml(&value).map_err(fail)
 }
+
+#[napi]
+pub fn section_exists(path: String) -> bool {
+    api::section_exists(&path)
+}
+
+#[napi]
+pub fn unknown_keys_of_config(raw: String) -> Result<String> {
+    api::unknown_keys_of_config(&raw).map_err(fail)
+}

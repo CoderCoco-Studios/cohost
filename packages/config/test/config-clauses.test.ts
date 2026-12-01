@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ConfigSchema, PRESENTATION, SECTION_PATHS, sectionKeyPaths } from "../src/index.js";
+import { PRESENTATION, SECTION_PATHS, sectionKeyPaths, safeParseConfig } from "../src/index.js";
 
 const baseCfg = () => ({
   cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} },
   voice: {}, avatar: { vtube_studio: { host: "h" }, vmc: { host: "h" } }, dashboard: {}, ears: {},
 });
-const cortex = (c: Record<string, unknown>) => ConfigSchema.safeParse({ ...baseCfg(), brain: { cortex: c } });
+const cortex = (c: Record<string, unknown>) => safeParseConfig({ ...baseCfg(), brain: { cortex: c } });
 type Result = { success: boolean; error?: { issues: { path: PropertyKey[]; message: string }[] } };
 /** A failure whose issue path or message names the key (rejection "with a message naming the key"). */
 const namesKey = (r: Result, key: string) =>

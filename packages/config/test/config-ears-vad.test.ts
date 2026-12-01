@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ConfigSchema } from "../src/index.js";
+import { safeParseConfig } from "../src/index.js";
 
 const baseCfg = () => ({
   cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} },
   voice: {}, avatar: { vtube_studio: { host: "h" }, vmc: { host: "h" } }, dashboard: {}, brain: {},
 });
-const parse = (ears: Record<string, unknown>) => ConfigSchema.safeParse({ ...baseCfg(), ears });
+const parse = (ears: Record<string, unknown>) => safeParseConfig({ ...baseCfg(), ears });
 // The new keys as the code phase will expose them; read loosely so a missing key is a failed assertion, not a type error.
 const ok = (ears: Record<string, unknown>) => { const r = parse(ears); assert.ok(r.success, JSON.stringify(r.error?.issues)); return r.data.ears as unknown as Record<string, unknown> & { vad: { engine?: string; threshold?: number } }; };
 const rejects = (ears: Record<string, unknown>, key: string) => {

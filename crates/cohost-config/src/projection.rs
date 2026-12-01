@@ -60,7 +60,7 @@ const CROSS_SECTION: &[(&str, &[&str])] = &[(
 )];
 
 /// Query parameter names that suggest a credential; a server URL holding one loads with a warning (CFG-SCH-086).
-const CREDENTIAL_QUERY_NAMES: &[&str] = &[
+pub const CREDENTIAL_QUERY_NAMES: &[&str] = &[
     "key",
     "token",
     "api_key",

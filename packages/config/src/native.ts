@@ -54,6 +54,8 @@ interface Binding {
   canSetKey: (path: string) => boolean;
   inputValue: (path: string, input: string) => string;
   dumpYaml: (value: string) => string;
+  sectionExists: (path: string) => boolean;
+  unknownKeysOfConfig: (raw: string) => string;
 }
 
 // @spec CORE-BND-005, CORE-BND-006, CORE-BND-007
@@ -201,3 +203,5 @@ export const nativeResetPathOf = (path: string): string => call(() => binding.re
 export const nativeCanSetKey = (path: string): boolean => call(() => binding.canSetKey(path));
 export const nativeInputValue = (path: string, input: string): unknown => json(call(() => binding.inputValue(path, input)));
 export const nativeDumpYaml = (value: unknown): string => call(() => binding.dumpYaml(JSON.stringify(value)));
+export const nativeSectionExists = (path: string): boolean => call(() => binding.sectionExists(path));
+export const nativeUnknownKeysOfConfig = (raw: unknown): string[] => json(call(() => binding.unknownKeysOfConfig(JSON.stringify(raw ?? null)))) as string[];

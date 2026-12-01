@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { ConfigSchema, parseYaml } from "@cohost/config";
+import { parseYaml, safeParseConfig } from "@cohost/config";
 import { NEWER_MESSAGE, SCHEMA_VERSION, StoreError, checkStore, moveDamagedAside, restoreBackup, storeFile } from "../src/index.js";
 import { repo, sandbox } from "./helpers.js";
 
@@ -70,7 +70,7 @@ test("a new store is seeded from the committed examples: one row per section, th
     assert.ok(paths.every((p) => !p.includes(".") || p.startsWith("brain.")), paths.join(","));
     assert.equal(s.personality(), readFileSync(join(repo, "config/personality.example.md"), "utf8"));
     assert.ok(s.expressions());
-    assert.equal(ConfigSchema.safeParse(s.config()).success, true);
+    assert.equal(safeParseConfig(s.config()).success, true);
     assert.deepEqual(s.secretPaths(), []);
   } finally { s.close(); }
 });

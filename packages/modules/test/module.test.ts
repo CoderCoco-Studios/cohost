@@ -1,7 +1,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module, extractJson, clamp, isNum } from "../src/index.js";
 
 const log = { warn() {}, info() {}, error() {}, debug() {} } as never;
@@ -22,15 +22,15 @@ test("extractJson pulls the first object out of chatty text", () => {
 
 // @spec HOOK-KIND-001, HOOK-KIND-002
 test("kind=rules runs the rules function directly", async () => {
-  const m = new Module("t", ModuleSchema.parse({ kind: "rules" }), llmCfg, { rules }, log);
+  const m = new Module("t", parseModule({ kind: "rules" }), llmCfg, { rules }, log);
   assert.deepEqual(await m.run({ n: 2 }), { out: 4 });
   assert.equal(m.kind, "rules");
 });
 
 // @spec HOOK-KIND-003, HOOK-KIND-005
 test("kind=http requires a url; kind=llm requires an llm spec", () => {
-  assert.throws(() => new Module("t", ModuleSchema.parse({ kind: "http" }), llmCfg, { rules, http: { validate } }, log), /url is empty/);
-  assert.throws(() => new Module("t", ModuleSchema.parse({ kind: "llm" }), llmCfg, { rules }, log), /no llm implementation/);
+  assert.throws(() => new Module("t", parseModule({ kind: "http" }), llmCfg, { rules, http: { validate } }, log), /url is empty/);
+  assert.throws(() => new Module("t", parseModule({ kind: "llm" }), llmCfg, { rules }, log), /no llm implementation/);
 });
 
 const answers: unknown[] = [];
@@ -51,14 +51,14 @@ test("kind=http posts the input and uses a valid answer", async () => {
   answers.push({ out: 99 });
   // The deadline is not under test here (the fallback tests below cover it). The first request in the process also
   // loads the fetch stack, which a loaded machine can stretch past a tight deadline and turn this into a fallback.
-  const m = new Module("t", ModuleSchema.parse({ kind: "http", url, timeout_ms: 30_000 }), llmCfg, { rules, http: { validate } }, log);
+  const m = new Module("t", parseModule({ kind: "http", url, timeout_ms: 30_000 }), llmCfg, { rules, http: { validate } }, log);
   assert.deepEqual(await m.run({ n: 2 }), { out: 99 });
   assert.equal(m.kind, "http");
 });
 
 // @spec HOOK-HTTP-003, HOOK-FALLBACK-001, HOOK-FALLBACK-002
 test("kind=http falls back to rules on bad shape, 500 and timeout", async () => {
-  const m = new Module("t", ModuleSchema.parse({ kind: "http", url, timeout_ms: 300 }), llmCfg, { rules, http: { validate } }, log);
+  const m = new Module("t", parseModule({ kind: "http", url, timeout_ms: 300 }), llmCfg, { rules, http: { validate } }, log);
   answers.push({ nope: true });
   assert.deepEqual(await m.run({ n: 2 }), { out: 4 });
   answers.push("500");
@@ -90,7 +90,7 @@ const llmImpl = { rules, llm: { system: "score it", user: (i: { n: number }) => 
 
 // @spec HOOK-LLM-001, HOOK-LLM-003, HOOK-LLM-005, HOOK-KIND-002
 test("kind=llm sends system + user prompt as a deterministic json call and parses chatty replies", async () => {
-  const m = new Module("t", ModuleSchema.parse({ kind: "llm" }), openaiCfg, llmImpl, log);
+  const m = new Module("t", parseModule({ kind: "llm" }), openaiCfg, llmImpl, log);
   llmReplies.push('Here you go: {"out": 42}');
   assert.deepEqual(await m.run({ n: 1 }), { out: 42 });
   assert.deepEqual(llmBody.messages, [{ role: "system", content: "score it" }, { role: "user", content: "n=1" }]);
@@ -103,7 +103,7 @@ test("kind=llm sends system + user prompt as a deterministic json call and parse
 
 // @spec HOOK-LLM-002
 test("kind=llm can use a different model than the cortex", async () => {
-  const m = new Module("t", ModuleSchema.parse({ kind: "llm", llm: { model: "tiny" } }), openaiCfg, llmImpl, log);
+  const m = new Module("t", parseModule({ kind: "llm", llm: { model: "tiny" } }), openaiCfg, llmImpl, log);
   llmReplies.push('{"out": 1}');
   await m.run({ n: 1 });
   assert.equal(llmBody.model, "tiny");
@@ -111,7 +111,7 @@ test("kind=llm can use a different model than the cortex", async () => {
 
 // @spec HOOK-LLM-004, HOOK-FALLBACK-002, HOOK-FALLBACK-003
 test("kind=llm falls back to rules on prose, wrong shape and timeout", async () => {
-  const m = new Module("t", ModuleSchema.parse({ kind: "llm", timeout_ms: 200 }), openaiCfg, llmImpl, log);
+  const m = new Module("t", parseModule({ kind: "llm", timeout_ms: 200 }), openaiCfg, llmImpl, log);
   llmReplies.push("I think it's about 4");
   assert.deepEqual(await m.run({ n: 2 }), { out: 4 });
   llmReplies.push('{"score": 9}');
@@ -126,7 +126,7 @@ test("kind=llm falls back to rules on prose, wrong shape and timeout", async () 
 test("a module that keeps failing warns once per 30s, not on every call", async () => {
   const warns: unknown[] = [];
   const counting = { info() {}, error() {}, debug() {}, warn: (o: unknown) => warns.push(o) } as never;
-  const m = new Module("t", ModuleSchema.parse({ kind: "http", url, timeout_ms: 300 }), llmCfg, { rules, http: { validate } }, counting);
+  const m = new Module("t", parseModule({ kind: "http", url, timeout_ms: 300 }), llmCfg, { rules, http: { validate } }, counting);
   answers.push("500", "500", { nope: 1 });
   for (let n = 0; n < 3; n++) await m.run({ n });
   assert.deepEqual(warns, [{ module: "t", kind: "http" }]);
@@ -134,7 +134,7 @@ test("a module that keeps failing warns once per 30s, not on every call", async 
 
 // @spec HOOK-KIND-004
 test("kind=http with no http implementation is a config error", () => {
-  assert.throws(() => new Module("t", ModuleSchema.parse({ kind: "http", url }), llmCfg, { rules }, log), /no http implementation/);
+  assert.throws(() => new Module("t", parseModule({ kind: "http", url }), llmCfg, { rules }, log), /no http implementation/);
 });
 
 // @spec HOOK-HELP-004
@@ -153,7 +153,7 @@ test("the next warning after a suppressed window carries the number of suppresse
   let now = 1_000_000_000_000;
   const warns: Record<string, unknown>[] = [];
   const counting = { info() {}, error() {}, debug() {}, warn: (o: Record<string, unknown>) => warns.push(o) } as never;
-  const m = new Module("t", ModuleSchema.parse({ kind: "http", url, timeout_ms: 300 }), llmCfg, { rules, http: { validate } }, counting, { now: () => now, coolOffAfter: 1000 });
+  const m = new Module("t", parseModule({ kind: "http", url, timeout_ms: 300 }), llmCfg, { rules, http: { validate } }, counting, { now: () => now, coolOffAfter: 1000 });
   answers.push("500", "500", "500", "500");
   await m.run({ n: 1 }); // logged
   now += 1_000; await m.run({ n: 2 }); // suppressed
@@ -171,7 +171,7 @@ test("building an llm-kind hook on the mock provider warns once, names the hook,
   const warns: { obj: unknown; msg: string }[] = [];
   const logger = { info() {}, error() {}, debug() {}, warn: (obj: unknown, msg: string) => warns.push({ obj, msg }) } as never;
   const mockCfg = { provider: "mock", model: "x", embed_model: "x" } as never;
-  const m = new Module("salience.scorer", ModuleSchema.parse({ kind: "llm" }), mockCfg, { rules, llm: { system: "s", user: () => "u", validate } }, logger);
+  const m = new Module("salience.scorer", parseModule({ kind: "llm" }), mockCfg, { rules, llm: { system: "s", user: () => "u", validate } }, logger);
   assert.equal(warns.length, 1);
   assert.deepEqual(warns[0]!.obj, { module: "salience.scorer", kind: "llm" });
   assert.match(warns[0]!.msg, /salience\.scorer.*mock provider.*rules/);
@@ -179,17 +179,17 @@ test("building an llm-kind hook on the mock provider warns once, names the hook,
   assert.equal(warns.length, 2);
   assert.match(warns[1]!.msg, /unusable/);
   // Only llm-kind hooks resolve a provider, and a real provider does not warn.
-  assert.ok(new Module("t", ModuleSchema.parse({ kind: "llm" }), openaiCfg, llmImpl, logger));
-  assert.ok(new Module("t", ModuleSchema.parse({ kind: "rules" }), mockCfg, { rules }, logger));
+  assert.ok(new Module("t", parseModule({ kind: "llm" }), openaiCfg, llmImpl, logger));
+  assert.ok(new Module("t", parseModule({ kind: "rules" }), mockCfg, { rules }, logger));
   assert.equal(warns.length, 2);
 });
 
 // @spec HOOK-FALLBACK-005
 test("impl.rules is called unguarded: a rules function that throws surfaces to the caller on the rules path and as the fallback", async () => {
   const boom = () => { throw new Error("rules exploded"); };
-  const direct = new Module("t", ModuleSchema.parse({ kind: "rules" }), llmCfg, { rules: boom }, log);
+  const direct = new Module("t", parseModule({ kind: "rules" }), llmCfg, { rules: boom }, log);
   await assert.rejects(direct.run({ n: 1 }), /rules exploded/);
-  const viaHttp = new Module("t", ModuleSchema.parse({ kind: "http", url, timeout_ms: 300 }), llmCfg, { rules: boom, http: { validate } }, log);
+  const viaHttp = new Module("t", parseModule({ kind: "http", url, timeout_ms: 300 }), llmCfg, { rules: boom, http: { validate } }, log);
   answers.push("500");
   await assert.rejects(viaHttp.run({ n: 1 }), /rules exploded/);
 });

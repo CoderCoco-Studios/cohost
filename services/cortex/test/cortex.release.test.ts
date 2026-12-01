@@ -1,6 +1,6 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import type { ChatEvent, ChatMessage, ChatProvider, ChatRequest, ChatResult } from "@cohost/llm";
 import type { EventInput, EventType } from "@cohost/bus";
@@ -77,7 +77,7 @@ class HeldBus extends LoopBus {
 function setup(cfg: Record<string, unknown> = {}, bus: LoopBus = new LoopBus()) {
   const config = testConfig({ brain: { memory: { recall_k: 0 }, cortex: { recall_timeout_ms: 100, clause_min_chars: 10, clause_max_chars: 60, max_clauses: 8, ...cfg } } });
   const llm = new StreamLlm();
-  const critic = new Module<CriticInput, CriticOutput>("critic", ModuleSchema.parse({}), {} as never, { rules: () => ({ ok: true }) }, silentLog);
+  const critic = new Module<CriticInput, CriticOutput>("critic", parseModule({}), {} as never, { rules: () => ({ ok: true }) }, silentLog);
   const cortex = new Cortex({ cfg: config, bus, llm, critic, log: silentLog, loadPersonality: () => "You are Coco." });
   bus.cortex = cortex;
   return {

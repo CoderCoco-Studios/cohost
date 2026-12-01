@@ -1,7 +1,7 @@
 import type http from "node:http";
 import { handleUnlock, hasSession, pass, pathOf, UnlockLinks, type Gate } from "./access.js";
 import { EventPayloads, LineId, type Bus, type BusEvent, type Publisher } from "@cohost/bus";
-import { ConfigSchema, findWorkspaceRoot, urls, type Logger } from "@cohost/config";
+import { findWorkspaceRoot, urls, type Logger, configSection } from "@cohost/config";
 import { personalityUnits, writeProjections, type Store } from "@cohost/store";
 import { SERVICE_MANIFEST, unitDescriptors, type ServiceController, type ServiceHealth, type StackActionKind, type StartMode } from "@cohost/control";
 import { BodyTooLarge, readText } from "./body.js";
@@ -69,7 +69,7 @@ const STACK_ACTION = /^\/stack\/(launch|rebuild|stop|restart|consolidate)$/;
 export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
   /** The one lock: every mutation needs it or a session cookie (DASH-SRV-CTRL-004, DASH-SRV-CTRL-011). */
   const gate = d.control.gate;
-  const uploads = d.uploads ?? uploadLimits(ConfigSchema.shape.dashboard.parse({}).inject);
+  const uploads = d.uploads ?? uploadLimits(configSection("dashboard").parse({}).inject);
   const inject = {
     bus: d.bus,
     uploads,
@@ -79,7 +79,7 @@ export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
   const applied = d.models?.applied ?? new AppliedView(d.log);
   const store = d.models?.store ?? new ModelStore(modelsDir());
   const modelRoutes: ModelRoutes = {
-    store, applied, maxBytes: d.models?.maxBytes ?? ConfigSchema.shape.dashboard.parse({}).models.max_bytes, gate, slot: { busy: false },
+    store, applied, maxBytes: d.models?.maxBytes ?? configSection("dashboard").parse({}).models.max_bytes, gate, slot: { busy: false },
   };
   const settings = {
     store: d.store,

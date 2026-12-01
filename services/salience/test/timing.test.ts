@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import { FakeBus, event, silentLog, testConfig } from "@cohost/testing";
 import { Salience } from "../src/salience.js";
@@ -9,7 +9,7 @@ import { scoreRules, type ScoreInput, type ScoreOutput } from "../src/scoring.js
 function setup(salience: Record<string, number> = {}) {
   const cfg = testConfig({ brain: { salience: { cooldown_ms: 0, idle_chatter_ms: 0, ...salience } } });
   const bus = new FakeBus();
-  const scorer = new Module<ScoreInput, ScoreOutput>("s", ModuleSchema.parse({}), cfg.llm, { rules: (i) => scoreRules(i, true) }, silentLog);
+  const scorer = new Module<ScoreInput, ScoreOutput>("s", parseModule({}), cfg.llm, { rules: (i) => scoreRules(i, true) }, silentLog);
   return { s: new Salience({ cfg, bus, scorer, log: silentLog }), bus };
 }
 

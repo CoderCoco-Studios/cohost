@@ -8,7 +8,7 @@ import http from "node:http";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { ConfigSchema } from "@cohost/config";
+import { parseConfig } from "@cohost/config";
 import { HOOK_REPLY_SCHEMAS, type HookName } from "../src/schemas.js";
 import { createScorer } from "../../../services/salience/src/scoring.js";
 import { createAppraiser } from "../../../services/affect/src/appraise.js";
@@ -47,7 +47,7 @@ await new Promise<void>((r) => stub.listen(0, r));
 after(() => stub.close());
 const url = `http://127.0.0.1:${(stub.address() as { port: number }).port}/m`;
 
-const cfg = (brain: Record<string, unknown>) => ConfigSchema.parse({
+const cfg = (brain: Record<string, unknown>) => parseConfig({
   cohost: { name: "Coco", streamer: "Chris" },
   llm: { model: "m", embed_model: "e" },
   vision: { model: "v", obs: {} },

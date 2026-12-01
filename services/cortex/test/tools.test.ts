@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import type { ChatEvent, ChatMessage, ChatProvider, ChatRequest, ChatResult, ToolCall } from "@cohost/llm";
 import type { BusEvent, EventInput, EventType } from "@cohost/bus";
@@ -168,7 +168,7 @@ function setup(o: SetupOpts = {}) {
   const criticCalls: CriticInput[] = [];
   const run = async (i: CriticInput) => { criticCalls.push(i); return (o.critic ?? (() => ({ ok: true })))(i); };
   const critic = kind === "rules"
-    ? new Module<CriticInput, CriticOutput>("critic", ModuleSchema.parse({}), {} as never, { rules: run as never }, silentLog)
+    ? new Module<CriticInput, CriticOutput>("critic", parseModule({}), {} as never, { rules: run as never }, silentLog)
     : ({ kind, run } as unknown as Module<CriticInput, CriticOutput>);
   const details: (string | undefined)[] = [];
   const cortex = new Cortex({ cfg, bus, llm, critic, log: rec.log, loadPersonality: () => "You are Coco.", standingDetail: o.standingDetail, heartbeat: { setDetail: (d: string | undefined) => { details.push(d); } } as never });

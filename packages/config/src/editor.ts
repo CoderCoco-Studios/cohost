@@ -4,8 +4,6 @@
  * validates and writes the result (settings-store STORE-SET-002), and the dashboard routes (module-contract MOD-CFG-*) are thin
  * wrappers over this module and the store.
  */
-import { z } from "zod";
-import { ConfigSchema } from "./schema.js";
 import type { KeyPresentation, SectionPresentation } from "./presentation.js";
 import type { ConfigIssue } from "./pipeline.js";
 import {
@@ -14,25 +12,6 @@ import {
 } from "./native.js";
 
 type Json = Record<string, unknown>;
-
-/**
- * The zod schema at a dotted path of `ConfigSchema` (e.g. `brain.salience`), or undefined when there is no such path. It stays while
- * the zod schema does: the control plane's and the unit contract's checks ask only whether a section exists.
- */
-// @spec MOD-CFG-001, MOD-MAN-008
-export function schemaAt(path: string): z.ZodType | undefined {
-  let cur: z.ZodType = ConfigSchema;
-  for (const seg of path.split(".")) {
-    let u: z.ZodType = cur;
-    while (u instanceof z.ZodDefault || u instanceof z.ZodPrefault || u instanceof z.ZodOptional) u = u.def.innerType as z.ZodType;
-    if (!(u instanceof z.ZodObject)) return undefined;
-    const shape = u.shape as Record<string, z.ZodType>;
-    const next = Object.hasOwn(shape, seg) ? shape[seg] : undefined;
-    if (!next) return undefined;
-    cur = next;
-  }
-  return cur;
-}
 
 /**
  * JSON Schema for the section at `section`, generated from its schema; secret keys carry `"x-secret": true`, sensitive

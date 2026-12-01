@@ -4,7 +4,7 @@ import http from "node:http";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { testConfig } from "@cohost/testing";
-import { ConfigSchema } from "@cohost/config";
+import { parseConfig, safeParseConfig, sectionJsonSchema } from "@cohost/config";
 import { collect } from "../src/engine.js";
 import { createEngine, kokoroRequestSettings } from "../src/engines.js";
 import { wavBytes, pcm } from "./tts-helpers.js";
@@ -50,7 +50,7 @@ test("every field the synthesizer can send exists in the pinned Kokoro-FastAPI r
   for (const k of [...Object.keys(sent), "input"]) assert.ok(fields.request.includes(k), `${k} is not a Kokoro-FastAPI request field`);
   for (const k of Object.keys(sent.normalization_options as object)) assert.ok(fields.normalization_options.includes(k), k);
   // every normalization key the config accepts is a real one, and the real ones are all accepted
-  const accepted = Object.keys((ConfigSchema.shape.voice.in.shape.normalization as any).def.innerType.shape);
+  const accepted = Object.keys(((sectionJsonSchema("voice").properties as Record<string, { properties: object }>)["normalization"]!).properties);
   assert.deepEqual(accepted.toSorted(), [...fields.normalization_options].toSorted());
 });
 
@@ -61,7 +61,7 @@ const base = () => ({
 });
 
 test("voice.* knob bounds match the Kokoro-FastAPI schema", () => { // @spec CFG-SCH-029
-  const parse = (voice: Record<string, unknown>) => ConfigSchema.safeParse({ ...base(), voice });
+  const parse = (voice: Record<string, unknown>) => safeParseConfig({ ...base(), voice });
   const bad = (voice: Record<string, unknown>) => { const r = parse(voice); return r.success ? null : r.error.issues.map((i) => i.path.join(".")); };
   assert.equal(parse({}).success, true);
   assert.equal(parse({ speed: fields.bounds.speed![0], volume_multiplier: fields.bounds.volume_multiplier![1] }).success, true);
@@ -74,7 +74,7 @@ test("voice.* knob bounds match the Kokoro-FastAPI schema", () => { // @spec CFG
   assert.deepEqual(bad({ normalization: { remove_emoji: "yes" } }), ["voice.normalization.remove_emoji"]);
   assert.deepEqual(bad({ voice: "af_heart; drop" }), ["voice.voice"]);
   assert.equal(parse({ voice: "af_bella(2)+af_sky" }).success, true);
-  const blank = ConfigSchema.parse({ ...base(), voice: { lang_code: "" } });
+  const blank = parseConfig({ ...base(), voice: { lang_code: "" } });
   assert.equal(blank.voice.lang_code, undefined);
   assert.equal(blank.voice.speed, 1.05);
 });

@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ConfigSchema, EMOTIONS } from "@cohost/config";
+import { EMOTIONS, parseConfig } from "@cohost/config";
 import { Context } from "@cohost/working-memory";
 import { UNTRUSTED_CLOSE, UNTRUSTED_OPEN, untrustedNotice } from "@cohost/shared/untrusted";
 import { buildMessages, parseReply, type Focus } from "../src/prompt.js";
 
-const cfg = ConfigSchema.parse({
+const cfg = parseConfig({
   cohost: { name: "Coco", streamer: "Chris", timezone: "UTC" },
   llm: { model: "m", embed_model: "e" },
   vision: { model: "v", obs: {} },

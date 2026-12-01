@@ -4,7 +4,10 @@
 use serde_json::{Map, Value, json};
 
 use super::node::{Kind, Node, NumCheck, StrCheck};
-use super::sections::{DEFAULT_VISION_PROMPT, EMOTIONS, LOG_LEVELS, SECRET_PATHS, config_schema};
+use super::sections::{
+    BROWSER_EXPRESSION_MAX, DEFAULT_VISION_PROMPT, EMOTIONS, IMAGE_REFERENCE, LOG_LEVELS,
+    RENDERER_MODEL_NAME, SECRET_PATHS, brain_sections, config_schema, config_sections,
+};
 use crate::pipeline::ISOLATION_OVERRIDES;
 
 fn ts_string(s: &str) -> String {
@@ -66,7 +69,7 @@ pub fn config_d_ts() -> String {
     out.push_str(&format!("/** The settings as parsed: every key present, the defaults applied. */\nexport type Config = {};\n\n", ts_type(config_schema(), 0)));
     out.push_str("export type ModuleConfig = Config[\"brain\"][\"salience\"][\"module\"];\n");
     out.push_str("export type LoggingSettings = Config[\"logging\"];\n");
-    out.push_str("export type ExpressionMap = Record<string, { gestures: Record<string, string>; [name: string]: string | Record<string, string> }>;\n");
+    out.push_str("export type ExpressionMap = Record<string, { gestures: Record<string, string> } & Record<string, string>>;\n");
     out
 }
 
@@ -193,13 +196,25 @@ export const EMOTIONS = {};\n\
 export const LOG_LEVELS = {};\n\
 export const SECRET_PATHS = {};\n\
 export const DEFAULT_VISION_PROMPT = {};\n\
-export const ISOLATION_OVERRIDES = {};\n",
+export const ISOLATION_OVERRIDES = {};\n\
+export const CONFIG_SECTIONS = {};\n\
+export const BRAIN_SECTIONS = {};\n\
+export const RENDERER_MODEL_NAME = {};\n\
+export const IMAGE_REFERENCE = {};\n\
+export const CREDENTIAL_QUERY_NAMES = {};\n\
+export const BROWSER_EXPRESSION_MAX = {};\n",
         ts_string(crate::VERSION),
         json!(EMOTIONS),
         json!(LOG_LEVELS),
         json!(SECRET_PATHS),
         ts_string(DEFAULT_VISION_PROMPT),
         isolation_object(),
+        json!(config_sections()),
+        json!(brain_sections()),
+        ts_string(RENDERER_MODEL_NAME),
+        ts_string(IMAGE_REFERENCE),
+        json!(crate::projection::CREDENTIAL_QUERY_NAMES),
+        BROWSER_EXPRESSION_MAX,
     )
 }
 
@@ -213,4 +228,5 @@ export declare const SECRET_PATHS: readonly string[];\n\
 export declare const DEFAULT_VISION_PROMPT: string;\n"
         .to_string()
         + &format!("export declare const ISOLATION_OVERRIDES: {{ readonly {} }};\n", ISOLATION_OVERRIDES.iter().map(|(k, v)| format!("{k}: {}", ts_string(v))).collect::<Vec<_>>().join("; readonly "))
+        + "export declare const CONFIG_SECTIONS: readonly string[];\nexport declare const BRAIN_SECTIONS: readonly string[];\nexport declare const RENDERER_MODEL_NAME: string;\nexport declare const IMAGE_REFERENCE: string;\nexport declare const CREDENTIAL_QUERY_NAMES: readonly string[];\nexport declare const BROWSER_EXPRESSION_MAX: number;\n"
 }

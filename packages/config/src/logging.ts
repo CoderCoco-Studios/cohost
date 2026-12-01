@@ -8,7 +8,7 @@ import { hostname } from "node:os";
 import { isatty } from "node:tty";
 import { join } from "node:path";
 import pino from "pino";
-import { LoggingSchema, type LoggingSettings } from "./schema.js";
+import { type LoggingSettings, configSection } from "./schema.js";
 import { configDir, dataDir } from "./paths.js";
 import { coerceEmptyNumbers } from "./pipeline.js";
 import { formatPretty } from "./log-pretty.js";
@@ -160,8 +160,8 @@ export function loggingSettings(): LoggingSettings {
     }
   } catch { /* missing or unreadable: the defaults */ }
   // A key written with no value is null and takes its default, as in loadConfig (CFG-LOAD-002).
-  const parsed = LoggingSchema.safeParse(coerceEmptyNumbers(section ?? {}));
-  settings = parsed.success ? parsed.data : LoggingSchema.parse({});
+  const parsed = configSection("logging").safeParse(coerceEmptyNumbers(section ?? {}));
+  settings = parsed.success ? parsed.data : configSection("logging").parse({});
   return settings;
 }
 

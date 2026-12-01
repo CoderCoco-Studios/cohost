@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import type { ChatEvent, ChatMessage, ChatProvider, ChatRequest, ChatResult } from "@cohost/llm";
 import type { BusEvent, EventInput, EventType } from "@cohost/bus";
@@ -81,7 +81,7 @@ function setup(opts: { cfg?: Record<string, unknown>; kind?: CriticKind; critic?
   const calls: CriticInput[] = [];
   const run = async (i: CriticInput) => { calls.push(i); return (opts.critic ?? (() => ({ ok: true })))(i); };
   const critic = kind === "rules"
-    ? new Module<CriticInput, CriticOutput>("critic", ModuleSchema.parse({}), {} as never, { rules: run as never }, silentLog)
+    ? new Module<CriticInput, CriticOutput>("critic", parseModule({}), {} as never, { rules: run as never }, silentLog)
     : ({ kind, run } as unknown as Module<CriticInput, CriticOutput>);
   const cortex = new Cortex({ cfg, bus, llm, critic, log: rec.log, loadPersonality: () => "You are Coco." });
   bus.cortex = cortex;

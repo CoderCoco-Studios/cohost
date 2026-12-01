@@ -267,3 +267,14 @@ pub fn input_value(path: &str, input: &str) -> String {
 pub fn dump_yaml(value: &str) -> Result<String, CoreError> {
     Ok(crate::yaml::dump_yaml(&parse(value)?))
 }
+
+/// Whether the settings schema has a section at the dotted path (the empty path is the whole settings).
+pub fn section_exists(path: &str) -> bool {
+    path.is_empty() || crate::schema::sections::section_node(path).is_some()
+}
+
+/// The keys of a settings tree (JSON text) that the schema does not define, as a JSON array of dotted paths.
+pub fn unknown_keys_of_config(raw: &str) -> Result<String, CoreError> {
+    let node = crate::schema::sections::config_schema();
+    Ok(json!(crate::pipeline::unknown_keys_in(&parse(raw)?, node, "")).to_string())
+}

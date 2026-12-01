@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConfigError, canSetKey, loadConfig, schemaAt, type ConfigProblem } from "../src/index.js";
+import { ConfigError, canSetKey, loadConfig, sectionExists, type ConfigProblem } from "../src/index.js";
 import { MINIMAL_YAML, isolateEnv, projectionDir } from "./helpers/config-sandbox.js";
 
 isolateEnv();
@@ -56,7 +56,7 @@ test("canSetKey accepts a key and a single-value list entry, and refuses a crede
 });
 
 // @spec MOD-CFG-001
-test("schemaAt names only the schema's own keys", () => {
-  for (const path of ["__proto__", "constructor", "llm.toString", "llm.hasOwnProperty"]) assert.equal(schemaAt(path), undefined, path);
-  assert.ok(schemaAt("llm.model"));
+test("sectionExists names only the schema's own keys", () => {
+  for (const path of ["__proto__", "constructor", "llm.toString", "llm.hasOwnProperty"]) assert.equal(sectionExists(path), false, path);
+  assert.ok(sectionExists("llm.model"));
 });

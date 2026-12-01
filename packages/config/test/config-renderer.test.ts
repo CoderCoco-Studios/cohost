@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { ConfigSchema, ExpressionMapSchema, ISOLATION_OVERRIDES, loadConfig, loadExpressions } from "../src/index.js";
+import { ISOLATION_OVERRIDES, loadConfig, loadExpressions, safeParseConfig, safeParseExpressionMap } from "../src/index.js";
 import { MINIMAL_YAML, isolateEnv, loadSettings, projectionDir, sectionsOf, exampleYaml, repo } from "./helpers/config-sandbox.js";
 
 isolateEnv();
@@ -14,7 +14,7 @@ const base = () => ({
   cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} },
   voice: {}, avatar: { vtube_studio: {}, vmc: {} }, ears: {}, dashboard: {}, brain: {},
 });
-const parse = (patch: Record<string, unknown> = {}) => ConfigSchema.safeParse({ ...base(), ...patch });
+const parse = (patch: Record<string, unknown> = {}) => safeParseConfig({ ...base(), ...patch });
 const ok = (patch: Record<string, unknown> = {}): any => { const r = parse(patch); assert.ok(r.success, JSON.stringify(r.error?.issues)); return r.data; };
 const failPaths = (patch: Record<string, unknown>): string[] => { const r = parse(patch); return r.success ? [] : r.error.issues.map((i) => i.path.join(".")); };
 const renderer = (r: Record<string, unknown>) => ({ renderer: r });
@@ -79,9 +79,9 @@ test("dashboard.models.max_bytes defaults to 100 MiB, takes 1 MiB to 1 GiB integ
 
 // @spec CFG-SCH-101
 test("ExpressionMapSchema refuses a browser block value over 64 characters, and loadExpressions names the key", () => {
-  assert.equal(ExpressionMapSchema.safeParse({ browser: { happy: "h".repeat(64) } }).success, true);
-  assert.equal(ExpressionMapSchema.safeParse({ browser: { happy: "h".repeat(65) } }).success, false);
-  assert.equal(ExpressionMapSchema.safeParse({ vmc: { happy: "h".repeat(65) } }).success, true, "only the browser block is capped");
+  assert.equal(safeParseExpressionMap({ browser: { happy: "h".repeat(64) } }).success, true);
+  assert.equal(safeParseExpressionMap({ browser: { happy: "h".repeat(65) } }).success, false);
+  assert.equal(safeParseExpressionMap({ vmc: { happy: "h".repeat(65) } }).success, true, "only the browser block is capped");
   const dir = projectionDir(MINIMAL_YAML, { documents: { expressions: { browser: { happy: "h".repeat(65) } } } });
   assert.throws(() => loadExpressions(dir), (e: Error) => e.message.startsWith(`Invalid ${join(dir, "settings.json")}:`) && /browser\.happy/.test(e.message));
 });

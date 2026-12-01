@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import type { ChatMessage, ChatProvider, ChatResult } from "@cohost/llm";
 import { FakeBus, event, silentLog, testConfig, waitFor } from "@cohost/testing";
@@ -18,7 +18,7 @@ class FakeLlm implements ChatProvider {
   async ping() { return true; }
   get system() { return this.calls.at(-1)![0]!.content; }
 }
-const critic = () => new Module<CriticInput, CriticOutput>("critic", ModuleSchema.parse({}), {} as never, { rules: () => ({ ok: true }) }, silentLog);
+const critic = () => new Module<CriticInput, CriticOutput>("critic", parseModule({}), {} as never, { rules: () => ({ ok: true }) }, silentLog);
 
 function setup(over: Record<string, unknown> = {}) {
   const cfg = testConfig({ brain: { memory: { recall_k: 0 }, cortex: { recall_timeout_ms: 100 } }, ...over });

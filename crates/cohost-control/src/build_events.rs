@@ -212,21 +212,23 @@ fn num_of(v: &Value) -> Option<f64> {
     v.as_f64()
 }
 
-/// Node's `Buffer.from(text, "base64").toString("utf8")`: letters of either alphabet, anything else (padding, whitespace, junk)
-/// skipped, a single leftover character carrying no byte, and bytes that are not UTF-8 replaced.
+/// Node's `Buffer.from(text, "base64").toString("utf8")`: the string is read by UTF-16 code unit, each cut to its low byte; decoding stops at
+/// the first `=`; letters of either alphabet are read and any other byte is skipped; a single leftover character carries no byte; and
+/// bytes that are not UTF-8 are replaced.
 fn base64_text(v: &Value) -> String {
     let Some(s) = v.as_str() else {
         return String::new();
     };
-    let mut clean: Vec<u8> = s
-        .bytes()
-        .filter_map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'+' | b'/' => Some(b),
-            b'-' => Some(b'+'),
-            b'_' => Some(b'/'),
-            _ => None,
-        })
-        .collect();
+    let mut clean: Vec<u8> = Vec::with_capacity(s.len());
+    for unit in s.encode_utf16() {
+        match unit as u8 {
+            b'=' => break,
+            b @ (b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'+' | b'/') => clean.push(b),
+            b'-' => clean.push(b'+'),
+            b'_' => clean.push(b'/'),
+            _ => {}
+        }
+    }
     if clean.len() % 4 == 1 {
         clean.pop();
     }

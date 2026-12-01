@@ -280,6 +280,20 @@ fn base64_is_read_as_node_reads_it_missing_padding_url_safe_letters_and_stray_ch
     );
     assert_eq!(one("aGkgdGhlcmU"), "hi there");
     assert_eq!(one("a"), "", "a single leftover character carries no byte");
+    assert_eq!(one("QQ==QQ=="), "A", "decoding stops at the first =");
+    assert_eq!(one("QUJD=REVG"), "ABC");
+    assert_eq!(one("QUJDRE=F"), "ABCD");
+    assert_eq!(one("=QUJD"), "");
+    assert_eq!(
+        one("Q\u{141}JD"),
+        "@\u{2}C",
+        "a character past ASCII is read as its low byte, as Node reads a string"
+    );
+    assert_eq!(
+        one("QUJ\u{13D}REVG"),
+        "AB",
+        "and one whose low byte is = ends the data"
+    );
 }
 
 // @spec CTRL-STACK-039

@@ -80,7 +80,7 @@ impl HeartbeatData {
 }
 
 /// A JSON number as JavaScript prints one: a whole number as an integer.
-fn num(n: f64) -> Value {
+pub(crate) fn num(n: f64) -> Value {
     if n.fract() == 0.0 && n.abs() < 9e15 {
         Value::from(n as i64)
     } else {

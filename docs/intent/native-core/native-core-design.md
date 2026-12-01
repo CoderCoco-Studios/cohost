@@ -50,6 +50,8 @@ The rules below are where a reader of the crate would otherwise have to guess: w
 
 The build event decoder (`decode_build_line`, CTRL-STACK-039) parses a line with `serde_json`, built with its `float_roundtrip` feature so that a number is the correctly rounded double `JSON.parse` gives. `serde_json` refuses a number beyond the range of a double (`1e999`), a nesting deeper than 128 levels and a lone surrogate escape (`"\ud800"`), all of which `JSON.parse` accepts: such a line, which Compose does not write, is a text line here and a decoded event there. Its base64 reading follows Node's `Buffer` for everything else: letters of either alphabet, a stop at the first `=`, a non-ASCII character read as its low byte.
 
+The crate's event history (`BusLink::recent_events`, which feeds the latency report) leaves out an entry whose type is missing or whose data is not JSON, and does not check an event's payload against its schema, where the TypeScript `Bus.recent` leaves out every entry its zod schema refuses; the report reads only the members it needs and ignores the rest. The heartbeat history (`health_history`) does check the heartbeat schema, with the bus crate's `parse_heartbeat`.
+
 ## What stays in TypeScript
 
 `@cohost/config` keeps the pino logger and its log files and pretty printing, `env`, `envOr` and the `urls` service-address functions, and the generated types. These are TypeScript's own concerns: a log line is written per event and a call into Rust per line would cross the boundary far too often, and the helpers read the process environment of the TypeScript process. The Rust server writes its own logs. The facade functions `loadPersonality` and `loadExpressions` call the wrapper.

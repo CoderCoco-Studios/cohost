@@ -6,12 +6,14 @@ license = "AGPL-3.0-only"
 description = "The settings store: SQLite, the master key and encrypted credentials, one implementation shared by the dashboard server and the TypeScript tasks (native-core CORE-LAY-001)"
 
 [dependencies]
+cohost-config = { path = "../cohost-config" }
 aes-gcm = "0.11.1"
 base64 = "0.23.1"
 getrandom = "0.4.3"
 hex = "0.4.3"
 hmac = "0.13.0"
 rusqlite = { version = "0.43.0", features = ["bundled", "backup"] }
+serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11.3"
 
 [dev-dependencies]

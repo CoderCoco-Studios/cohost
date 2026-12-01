@@ -65,7 +65,7 @@ fn a_sound_database_passes_the_integrity_check_and_a_damaged_one_names_the_file(
         Ok(db) => db.check_integrity().unwrap_err(),
         Err(e) => e,
     };
-    assert_eq!(err.kind, "store-damaged");
+    assert_eq!(err.kind, "damaged");
     assert!(
         err.message.contains(file.to_str().unwrap()),
         "{}",

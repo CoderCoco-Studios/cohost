@@ -1,9 +1,18 @@
 //! What the store refuses with: a `kind` the facade maps to its error class and a readable message that never holds a credential.
 
+/// One problem of a value, by its dotted path (`llm.model`, `tools.servers.search.token`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoreIssue {
+    pub path: String,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoreError {
     pub kind: String,
     pub message: String,
+    /// The problems of an `invalid` error, by path.
+    pub issues: Vec<StoreIssue>,
     /// SQLite's extended result code, when the failure came from SQLite.
     pub sqlite_code: Option<i32>,
 }
@@ -13,7 +22,15 @@ impl StoreError {
         Self {
             kind: kind.to_string(),
             message: message.into(),
+            issues: Vec::new(),
             sqlite_code: None,
+        }
+    }
+
+    pub fn invalid(message: impl Into<String>, issues: Vec<StoreIssue>) -> Self {
+        Self {
+            issues,
+            ..Self::new("invalid", message)
         }
     }
 }
@@ -35,6 +52,7 @@ impl From<rusqlite::Error> for StoreError {
         Self {
             kind: "sqlite".into(),
             message: e.to_string(),
+            issues: Vec::new(),
             sqlite_code: code,
         }
     }
@@ -45,6 +63,7 @@ impl From<std::io::Error> for StoreError {
         Self {
             kind: "io".into(),
             message: e.to_string(),
+            issues: Vec::new(),
             sqlite_code: None,
         }
     }

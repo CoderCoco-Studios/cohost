@@ -233,10 +233,12 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "base64",
+ "cohost-config",
  "getrandom",
  "hex",
  "hmac",
  "rusqlite",
+ "serde_json",
  "sha2 0.11.3",
  "tempfile",
 ]

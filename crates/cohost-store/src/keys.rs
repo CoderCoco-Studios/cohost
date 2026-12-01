@@ -275,3 +275,47 @@ pub fn open(key: &Key, aad: &[u8], sealed: &Sealed) -> Option<Vec<u8>> {
         .decrypt(&Nonce::from(sealed.nonce), Payload { msg: &input, aad })
         .ok()
 }
+
+/// Where the recovery-key notice goes: standard output when it is a terminal (`write`), and the pointer that replaces the key
+/// otherwise on standard error (`warn`), so a redirected standard output (`config:export > file`) never receives it.
+pub struct Notice {
+    pub is_tty: bool,
+    pub write: Box<dyn Fn(&str)>,
+    pub warn: Box<dyn Fn(&str)>,
+}
+
+impl Notice {
+    /// The process's own outlets (STORE-KEY-002): the key to a terminal on standard output, the pointer to standard error.
+    pub fn process() -> Notice {
+        use std::io::{IsTerminal, Write};
+        Notice {
+            is_tty: std::io::stdout().is_terminal(),
+            write: Box::new(|t| {
+                let mut o = std::io::stdout();
+                let _ = o.write_all(t.as_bytes());
+                let _ = o.flush();
+            }),
+            warn: Box::new(|t| {
+                let _ = std::io::stderr().write_all(t.as_bytes());
+            }),
+        }
+    }
+}
+
+/// Prints the recovery-key notice for a key this program created (STORE-KEY-002): to a terminal, the key and why to keep it;
+/// otherwise only that one was created and how to see it. Never through a logger or the bus. Returns whether the key was shown.
+// @spec STORE-KEY-002
+pub fn recovery_notice(out: &Notice, key: &Key, headline: &str) -> bool {
+    if out.is_tty {
+        (out.write)(&format!(
+            "{headline} Its recovery key is:\n\n  {}\n\nIt is the only way to recover the stored credentials if the key file is lost: keep it in a password manager.\n",
+            format_key(key)
+        ));
+        return true;
+    }
+    (out.warn)("a recovery key was created; run mise run config:key -- --show\n");
+    false
+}
+
+/// The default headline of the notice for a key a program created.
+pub const NEW_KEY_HEADLINE: &str = "cohost created a new master key.";

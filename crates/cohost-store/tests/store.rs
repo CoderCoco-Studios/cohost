@@ -1,0 +1,726 @@
+//! The store's settings writes, reads and checks (STORE-DB-005, -006, -010; STORE-SET-001 to -008; STORE-RCV-001, -002;
+//! STORE-KEY-002 to -006): the contract the TypeScript store gave, now through the Rust crate.
+use cohost_store::error::StoreIssue;
+use cohost_store::store::{
+    Notice, Profile, Store, StoreChange, StoreOptions, WriteOptions, WriteResult, check_store,
+};
+use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::rc::Rc;
+
+struct Env {
+    _dir: tempfile::TempDir,
+    data: std::path::PathBuf,
+    key: std::path::PathBuf,
+    shown: Rc<RefCell<Vec<String>>>,
+}
+
+fn env() -> Env {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let keys = dir.path().join("keys");
+    fs::create_dir_all(&keys).unwrap();
+    fs::set_permissions(&keys, fs::Permissions::from_mode(0o700)).unwrap();
+    Env {
+        key: keys.join("master.key"),
+        data,
+        _dir: dir,
+        shown: Rc::new(RefCell::new(Vec::new())),
+    }
+}
+
+impl Env {
+    fn opts(&self) -> StoreOptions {
+        let mut o = StoreOptions::new(&self.data);
+        o.key_file = Some(self.key.clone());
+        let out = self.shown.clone();
+        let warn = self.shown.clone();
+        o.notice = Some(Notice {
+            is_tty: true,
+            write: Box::new(move |t| out.borrow_mut().push(t.to_string())),
+            warn: Box::new(move |t| warn.borrow_mut().push(t.to_string())),
+        });
+        o.warn = Some(Box::new(|_| {}));
+        o
+    }
+    /// The store with the keys the schema requires (it has no default for a name, a model or the avatar's two links), written
+    /// as a seed would be, and the revision back at 0 so a test counts its own writes.
+    fn open(&self) -> Store {
+        let mut s = Store::open(&self.opts()).unwrap();
+        if s.sections().unwrap().is_empty() {
+            let base = change_sections(json!({
+                "cohost": {"name": "Coco", "streamer": "Sam"},
+                "llm": {"model": "m", "embed_model": "e"},
+                "vision": {"obs": {}},
+                "avatar": {"vtube_studio": {}, "vmc": {}},
+            }));
+            assert!(matches!(
+                s.write(&base, &WriteOptions::default()).unwrap(),
+                WriteResult::Committed { .. }
+            ));
+            raw(self)
+                .execute("UPDATE meta SET value = '0' WHERE key = 'revision'", [])
+                .unwrap();
+        }
+        s
+    }
+}
+
+/// The sections the baseline of `Env::open` writes.
+const BASE_ROWS: usize = 4;
+
+fn raw(e: &Env) -> rusqlite::Connection {
+    rusqlite::Connection::open(e.data.join("store/cohost.db")).unwrap()
+}
+
+/// Leaves a section row as an older build could have: no validation.
+fn plant(e: &Env, path: &str, doc: &Value) {
+    raw(e)
+        .execute("INSERT INTO sections (path, doc, updated_at) VALUES (?, ?, 'x') ON CONFLICT (path) DO UPDATE SET doc = excluded.doc", (path, doc.to_string()))
+        .unwrap();
+}
+
+fn change_sections(v: Value) -> StoreChange {
+    StoreChange {
+        sections: v.as_object().cloned(),
+        ..StoreChange::default()
+    }
+}
+
+fn issues(r: &WriteResult) -> Vec<StoreIssue> {
+    match r {
+        WriteResult::Invalid { issues } => issues.clone(),
+        other => panic!("expected issues, got {other:?}"),
+    }
+}
+
+fn paths(r: &WriteResult) -> Vec<String> {
+    let mut p: Vec<String> = issues(r).into_iter().map(|i| i.path).collect();
+    p.sort();
+    p
+}
+
+// @spec STORE-DB-005, STORE-DB-006
+#[test]
+fn a_new_store_has_the_five_tables_and_a_revision_that_every_write_increments() {
+    let e = env();
+    let mut s = e.open();
+    assert_eq!(s.revision().unwrap(), 0);
+    for t in ["meta", "sections", "documents", "secrets", "keys"] {
+        let n: i64 = raw(&e)
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE name = ?",
+                [t],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 1, "{t}");
+    }
+    assert!(s.store_id().unwrap().len() == 32);
+    let r = s
+        .write(
+            &change_sections(json!({"logging": {"level": "debug"}})),
+            &WriteOptions::default(),
+        )
+        .unwrap();
+    assert_eq!(r, WriteResult::Committed { revision: 1 });
+    let r = s
+        .write(
+            &StoreChange {
+                personality: Some(Some("hi".into())),
+                ..StoreChange::default()
+            },
+            &WriteOptions::default(),
+        )
+        .unwrap();
+    assert_eq!(r, WriteResult::Committed { revision: 2 });
+    assert_eq!(s.revision().unwrap(), 2);
+}
+
+// @spec STORE-DB-005, STORE-DB-010
+#[test]
+fn the_configuration_is_every_section_assembled_with_defaults_for_the_keys_a_row_does_not_hold() {
+    let e = env();
+    let mut s = e.open();
+    s.write(
+        &change_sections(
+            json!({"logging": {"level": "debug"}, "brain.salience": {"cooldown_ms": 1234}}),
+        ),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(s.sections().unwrap().len(), BASE_ROWS + 2);
+    let c = s.config().unwrap();
+    assert_eq!(c["logging"]["level"], "debug");
+    assert_eq!(c["brain"]["salience"]["cooldown_ms"], 1234);
+    assert!(
+        c["llm"].is_object(),
+        "a section with no row still has its defaults"
+    );
+    // null values are dropped, so the default applies.
+    s.write(
+        &change_sections(json!({"logging": {"level": null}})),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    assert!(
+        s.sections().unwrap().get("logging").is_none(),
+        "an empty section is no row"
+    );
+}
+
+// @spec STORE-SET-002
+#[test]
+fn a_write_that_fails_the_schema_applies_nothing_and_names_the_paths() {
+    let e = env();
+    let mut s = e.open();
+    let r = s
+        .write(
+            &change_sections(
+                json!({"logging": {"level": "loud"}, "bogus": {"x": 1}, "llm": {"model": "m", "embed_model": "e", "nope": 1}}),
+            ),
+            &WriteOptions::default(),
+        )
+        .unwrap();
+    let p = paths(&r);
+    assert!(p.contains(&"logging.level".to_string()), "{p:?}");
+    assert!(p.contains(&"bogus".to_string()), "{p:?}");
+    assert!(
+        p.contains(&"llm.nope".to_string()),
+        "unknown keys are refused: {p:?}"
+    );
+    assert_eq!(s.revision().unwrap(), 0);
+    assert_eq!(s.sections().unwrap().len(), BASE_ROWS);
+}
+
+// @spec STORE-SET-003
+#[test]
+fn a_different_expected_revision_applies_nothing_and_returns_the_current_one() {
+    let e = env();
+    let mut s = e.open();
+    s.write(
+        &change_sections(json!({"logging": {"level": "debug"}})),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    let r = s
+        .write(
+            &change_sections(json!({"logging": {"level": "info"}})),
+            &WriteOptions {
+                expected_revision: Some(0),
+                ..WriteOptions::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(r, WriteResult::Conflict { revision: 1 });
+    assert_eq!(s.config().unwrap()["logging"]["level"], "debug");
+    let r = s
+        .write(
+            &change_sections(json!({"logging": {"level": "info"}})),
+            &WriteOptions {
+                expected_revision: Some(1),
+                ..WriteOptions::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(r, WriteResult::Committed { revision: 2 });
+}
+
+// @spec STORE-SET-002
+#[test]
+fn a_dry_run_validates_as_a_write_does_and_changes_nothing() {
+    let e = env();
+    let mut s = e.open();
+    let ok = s
+        .write(
+            &change_sections(json!({"logging": {"level": "debug"}})),
+            &WriteOptions {
+                dry_run: true,
+                ..WriteOptions::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(ok, WriteResult::Committed { revision: 0 });
+    assert_eq!(s.sections().unwrap().len(), BASE_ROWS);
+    let bad = s
+        .write(
+            &change_sections(json!({"logging": {"level": "loud"}})),
+            &WriteOptions {
+                dry_run: true,
+                ..WriteOptions::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(paths(&bad), ["logging.level"]);
+}
+
+// @spec STORE-SET-005, STORE-SET-007
+#[test]
+fn credentials_are_trimmed_and_refused_when_empty_with_a_control_character_or_off_the_secret_paths()
+{
+    let e = env();
+    let mut s = e.open();
+    let secrets = |v: Value| StoreChange {
+        secrets: v.as_object().map(|m| {
+            m.iter()
+                .map(|(k, v)| (k.clone(), v.as_str().map(str::to_string)))
+                .collect()
+        }),
+        ..StoreChange::default()
+    };
+    let bad = s.write(&secrets(json!({"llm.claude.api_key": "   ", "chat.youtube.api_key": "a\u{7}b", "llm.model": "x", "tools.servers.nope.token": "SECRET-VALUE"})), &WriteOptions::default()).unwrap();
+    assert_eq!(
+        paths(&bad),
+        [
+            "chat.youtube.api_key",
+            "llm.claude.api_key",
+            "llm.model",
+            "tools.servers.nope.token"
+        ]
+    );
+    for i in issues(&bad) {
+        assert!(!i.message.contains("SECRET-VALUE"), "{}", i.message);
+    }
+    assert_eq!(s.revision().unwrap(), 0);
+    let ok = s
+        .write(
+            &secrets(json!({"llm.claude.api_key": "  sk-123  "})),
+            &WriteOptions::default(),
+        )
+        .unwrap();
+    assert_eq!(ok, WriteResult::Committed { revision: 1 });
+    assert_eq!(
+        s.secret("llm.claude.api_key").unwrap().as_deref(),
+        Some("sk-123")
+    );
+    assert_eq!(s.secret_paths().unwrap(), ["llm.claude.api_key"]);
+    // The value is encrypted at rest.
+    let raw = fs::read(e.data.join("store/cohost.db")).unwrap();
+    assert!(!String::from_utf8_lossy(&raw).contains("sk-123"));
+    // null clears.
+    let cleared = StoreChange {
+        secrets: Some([("llm.claude.api_key".to_string(), None)].into()),
+        ..StoreChange::default()
+    };
+    s.write(&cleared, &WriteOptions::default()).unwrap();
+    assert!(s.secret_paths().unwrap().is_empty());
+}
+
+// @spec STORE-SET-005, STORE-SET-006
+#[test]
+fn a_server_token_needs_its_server_and_leaves_with_it() {
+    let e = env();
+    let mut s = e.open();
+    let tools = json!({"tools": {"servers": {"search": {"url": "https://search.example/mcp"}}}});
+    let mut c = change_sections(tools);
+    c.secrets = Some(
+        [(
+            "tools.servers.search.token".to_string(),
+            Some("tok".to_string()),
+        )]
+        .into(),
+    );
+    assert_eq!(
+        s.write(&c, &WriteOptions::default()).unwrap(),
+        WriteResult::Committed { revision: 1 }
+    );
+    assert_eq!(
+        s.secret("tools.servers.search.token").unwrap().as_deref(),
+        Some("tok")
+    );
+    s.write(
+        &change_sections(json!({"tools": {"servers": {}}})),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    assert!(
+        s.secret("tools.servers.search.token").unwrap().is_none(),
+        "the token left with its server"
+    );
+}
+
+// @spec STORE-SET-002
+#[test]
+fn a_credential_in_a_section_document_is_refused_by_path_and_a_placeholder_is_never_substituted() {
+    let e = env();
+    let mut s = e.open();
+    let r = s.write(&change_sections(json!({"llm": {"model": "m", "embed_model": "e", "claude": {"api_key": "sk-in-a-setting"}}})), &WriteOptions::default()).unwrap();
+    assert_eq!(paths(&r), ["llm.claude.api_key"]);
+    assert!(!issues(&r)[0].message.contains("sk-in-a-setting"));
+    let r = s
+        .write(
+            &change_sections(json!({"logging": {"level": "${LEVEL}"}})),
+            &WriteOptions::default(),
+        )
+        .unwrap();
+    assert!(
+        issues(&r)
+            .iter()
+            .any(|i| i.path == "logging.level" && i.message.contains("placeholder")),
+        "{r:?}"
+    );
+}
+
+// @spec STORE-RCV-002
+#[test]
+fn while_the_stored_settings_fail_the_schema_a_write_validates_only_the_keys_it_names() {
+    let e = env();
+    let mut s = e.open();
+    // Plant two failing keys the way an older build could have left them.
+    plant(&e, "logging", &json!({"level": "loud"}));
+    plant(&e, "network", &json!({"bogus": 1}));
+    assert_eq!(s.issues().unwrap().len(), 2);
+    let r = s
+        .write(
+            &change_sections(json!({"logging": {"level": "debug"}})),
+            &WriteOptions::default(),
+        )
+        .unwrap();
+    assert!(
+        matches!(r, WriteResult::Invalid { .. }),
+        "a whole-configuration write still fails"
+    );
+    let r = s
+        .write(
+            &change_sections(json!({"logging": {"level": "debug"}})),
+            &WriteOptions {
+                only: Some(vec!["logging.level".into()]),
+                ..WriteOptions::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(r, WriteResult::Committed { revision: 1 });
+    assert_eq!(s.issues().unwrap().len(), 1);
+}
+
+// @spec STORE-SET-001, STORE-RCV-002
+#[test]
+fn set_key_and_reset_key_go_through_the_one_write() {
+    let e = env();
+    let mut s = e.open();
+    assert_eq!(
+        s.set_key("logging.level", &json!("debug"), &WriteOptions::default())
+            .unwrap(),
+        WriteResult::Committed { revision: 1 }
+    );
+    assert_eq!(s.config().unwrap()["logging"]["level"], "debug");
+    let r = s
+        .set_key("llm.claude.api_key", &json!("x"), &WriteOptions::default())
+        .unwrap();
+    assert!(issues(&r)[0].message.contains("credential"));
+    let r = s
+        .set_key("nowhere.at.all", &json!(1), &WriteOptions::default())
+        .unwrap();
+    assert_eq!(paths(&r), ["nowhere.at.all"]);
+    assert_eq!(
+        s.reset_key("logging.level", &WriteOptions::default())
+            .unwrap(),
+        WriteResult::Committed { revision: 2 }
+    );
+    assert_eq!(s.sections().unwrap().len(), BASE_ROWS);
+    s.set_key("logging.level", &json!("debug"), &WriteOptions::default())
+        .unwrap();
+    s.set_key(
+        "brain.salience.cooldown_ms",
+        &json!(1234),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(s.sections().unwrap().len(), BASE_ROWS + 2);
+    assert!(matches!(
+        s.reset_keys(
+            &["logging.level".into(), "brain.salience.cooldown_ms".into()],
+            &WriteOptions::default()
+        )
+        .unwrap(),
+        WriteResult::Committed { .. }
+    ));
+    assert_eq!(s.sections().unwrap().len(), BASE_ROWS);
+}
+
+// @spec STORE-SET-002
+#[test]
+fn the_personality_and_the_emotion_map_are_validated_and_removable() {
+    let e = env();
+    let mut s = e.open();
+    let big = "x".repeat(64 * 1024 + 1);
+    let r = s
+        .write(
+            &StoreChange {
+                personality: Some(Some(big)),
+                ..StoreChange::default()
+            },
+            &WriteOptions::default(),
+        )
+        .unwrap();
+    assert_eq!(paths(&r), ["personality"]);
+    s.write(
+        &StoreChange {
+            personality: Some(Some("Be kind.".into())),
+            ..StoreChange::default()
+        },
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(s.personality().unwrap().as_deref(), Some("Be kind."));
+    let r = s
+        .write(
+            &StoreChange {
+                expressions: Some(Some(json!("nonsense"))),
+                ..StoreChange::default()
+            },
+            &WriteOptions::default(),
+        )
+        .unwrap();
+    assert!(
+        issues(&r).iter().all(|i| i.path.starts_with("expressions")),
+        "{r:?}"
+    );
+    s.write(
+        &StoreChange {
+            personality: Some(None),
+            ..StoreChange::default()
+        },
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    assert!(s.personality().unwrap().is_none());
+}
+
+// @spec STORE-DB-005
+#[test]
+fn replace_sections_and_replace_secrets_remove_what_the_change_does_not_name() {
+    let e = env();
+    let mut s = e.open();
+    s.write(
+        &change_sections(json!({"logging": {"level": "debug"}})),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    let mut c = change_sections(json!({
+        "cohost": {"name": "Coco", "streamer": "Sam"}, "llm": {"model": "m", "embed_model": "e"},
+        "vision": {"obs": {}}, "avatar": {"vtube_studio": {}, "vmc": {}},
+    }));
+    c.replace_sections = true;
+    s.write(&c, &WriteOptions::default()).unwrap();
+    assert!(
+        s.sections().unwrap().get("logging").is_none(),
+        "a section the replacing change does not name is removed"
+    );
+    assert_eq!(s.sections().unwrap().len(), BASE_ROWS);
+}
+
+// @spec STORE-SET-008
+#[test]
+fn the_stack_read_gives_the_configuration_and_the_secret_paths_never_a_value() {
+    let e = env();
+    let mut s = e.open();
+    let mut c = change_sections(json!({"logging": {"level": "debug"}}));
+    c.secrets = Some(
+        [(
+            "llm.claude.api_key".to_string(),
+            Some("sk-hidden".to_string()),
+        )]
+        .into(),
+    );
+    s.write(&c, &WriteOptions::default()).unwrap();
+    let r = s.stack_read().unwrap();
+    assert_eq!(r.config["logging"]["level"], "debug");
+    assert_eq!(r.credentials, ["llm.claude.api_key"]);
+    assert!(!json!(r.config).to_string().contains("sk-hidden"));
+}
+
+// @spec STORE-KEY-002, STORE-KEY-003
+#[test]
+fn a_new_store_creates_the_master_key_and_shows_the_recovery_key_once() {
+    let e = env();
+    drop(e.open());
+    let shown = e.shown.borrow().join("");
+    assert!(shown.contains("cohost-key-1:"), "{shown}");
+    assert_eq!(
+        fs::metadata(&e.key).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    e.shown.borrow_mut().clear();
+    drop(e.open());
+    assert!(
+        e.shown.borrow().is_empty(),
+        "a key that exists is not shown again"
+    );
+}
+
+// @spec STORE-KEY-004
+#[test]
+fn a_missing_key_with_credentials_is_refused_and_never_replaced() {
+    let e = env();
+    let mut s = e.open();
+    let c = StoreChange {
+        secrets: Some([("llm.claude.api_key".to_string(), Some("sk".to_string()))].into()),
+        ..StoreChange::default()
+    };
+    s.write(&c, &WriteOptions::default()).unwrap();
+    drop(s);
+    fs::remove_file(&e.key).unwrap();
+    let err = Store::open(&e.opts()).err().unwrap();
+    assert_eq!(err.kind, "key-missing");
+    assert!(!e.key.exists(), "no new key was made");
+    assert!(
+        err.message.contains("1 stored credential"),
+        "{}",
+        err.message
+    );
+}
+
+// @spec STORE-KEY-004
+#[test]
+fn a_wrong_key_is_refused_by_its_id() {
+    let e = env();
+    let mut s = e.open();
+    let c = StoreChange {
+        secrets: Some([("llm.claude.api_key".to_string(), Some("sk".to_string()))].into()),
+        ..StoreChange::default()
+    };
+    s.write(&c, &WriteOptions::default()).unwrap();
+    drop(s);
+    fs::remove_file(&e.key).unwrap();
+    let (k, _) = cohost_store::keys::create_key_file(&e.key).unwrap();
+    let err = Store::open(&e.opts()).err().unwrap();
+    assert_eq!(err.kind, "key-wrong", "{k:?}");
+    // Opened with the key optional, the store reports the problem on use.
+    let mut o = e.opts();
+    o.key_optional = true;
+    let s = Store::open(&o).unwrap();
+    assert_eq!(s.key_problem().unwrap().kind, "key-wrong");
+    assert_eq!(
+        s.secret("llm.claude.api_key").err().unwrap().kind,
+        "key-wrong"
+    );
+}
+
+// @spec STORE-KEY-006
+#[test]
+fn a_row_that_does_not_decrypt_is_damage_and_a_row_moved_to_another_path_does_not_open() {
+    let e = env();
+    let mut s = e.open();
+    let c = StoreChange {
+        secrets: Some([("llm.claude.api_key".to_string(), Some("sk".to_string()))].into()),
+        ..StoreChange::default()
+    };
+    s.write(&c, &WriteOptions::default()).unwrap();
+    s.verify_rows().unwrap();
+    raw(&e)
+        .execute("UPDATE secrets SET path = 'llm.openai.api_key'", [])
+        .unwrap();
+    assert_eq!(s.verify_rows().err().unwrap().kind, "damaged");
+}
+
+// @spec STORE-DB-004
+#[test]
+fn a_file_that_is_not_a_database_and_a_store_missing_a_table_are_damaged_and_a_newer_store_is_refused()
+ {
+    let e = env();
+    drop(e.open());
+    let file = e.data.join("store/cohost.db");
+    {
+        let c = rusqlite::Connection::open(&file).unwrap();
+        c.execute_batch("DROP TABLE documents").unwrap();
+    }
+    let err = Store::open(&e.opts()).err().unwrap();
+    assert_eq!(err.kind, "damaged");
+    assert!(err.message.contains("documents"), "{}", err.message);
+
+    let e2 = env();
+    drop(e2.open());
+    {
+        let c = rusqlite::Connection::open(e2.data.join("store/cohost.db")).unwrap();
+        c.execute_batch("UPDATE meta SET value = '99' WHERE key = 'schema_version'")
+            .unwrap();
+    }
+    let err = Store::open(&e2.opts()).err().unwrap();
+    assert_eq!(err.kind, "newer");
+    assert!(err.message.contains("update cohost"));
+
+    let e3 = env();
+    fs::create_dir_all(e3.data.join("store")).unwrap();
+    fs::write(
+        e3.data.join("store/cohost.db"),
+        b"this is not a database at all, just text, long enough to be a header",
+    )
+    .unwrap();
+    assert_eq!(Store::open(&e3.opts()).err().unwrap().kind, "damaged");
+}
+
+// @spec STORE-RCV-001
+#[test]
+fn check_store_reports_one_cause_in_order_and_nothing_for_a_store_that_does_not_exist() {
+    let e = env();
+    assert!(
+        check_store(&e.opts()).unwrap().is_empty(),
+        "a store that does not exist has no problem"
+    );
+    let mut s = e.open();
+    let c = StoreChange {
+        secrets: Some([("llm.claude.api_key".to_string(), Some("sk".to_string()))].into()),
+        ..StoreChange::default()
+    };
+    s.write(&c, &WriteOptions::default()).unwrap();
+    assert!(check_store(&e.opts()).unwrap().is_empty());
+    // invalid settings
+    plant(&e, "logging", &json!({"level": "loud"}));
+    let p = check_store(&e.opts()).unwrap();
+    assert_eq!(p.len(), 1);
+    assert_eq!(
+        (p[0].cause.as_str(), p[0].path.as_deref()),
+        ("settings", Some("logging.level"))
+    );
+    // a missing key outranks them
+    drop(s);
+    fs::remove_file(&e.key).unwrap();
+    let p = check_store(&e.opts()).unwrap();
+    assert_eq!(p.len(), 1);
+    assert_eq!(p[0].cause, "key");
+    // damaged outranks the key
+    {
+        let c = rusqlite::Connection::open(e.data.join("store/cohost.db")).unwrap();
+        c.execute_batch("DROP TABLE keys").unwrap();
+    }
+    assert_eq!(check_store(&e.opts()).unwrap()[0].cause, "damaged");
+}
+
+// @spec STORE-DB-003
+#[test]
+fn the_dashboard_profile_waits_250_ms_and_every_other_5000_ms() {
+    let e = env();
+    let mut o = e.opts();
+    o.profile = Profile::Dashboard;
+    assert_eq!(Store::open(&o).unwrap().busy_timeout_ms(), 250);
+    assert_eq!(e.open().busy_timeout_ms(), 5000);
+}
+
+// @spec STORE-SET-004
+#[test]
+fn a_write_blocked_by_another_writer_fails_naming_the_store_and_applies_nothing() {
+    let e = env();
+    let mut o = e.opts();
+    o.profile = Profile::Dashboard;
+    let mut s = Store::open(&o).unwrap();
+    let other = rusqlite::Connection::open(e.data.join("store/cohost.db")).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let err = s
+        .write(
+            &change_sections(json!({"logging": {"level": "debug"}})),
+            &WriteOptions::default(),
+        )
+        .err()
+        .unwrap();
+    assert_eq!(err.kind, "busy");
+    assert!(
+        err.message.contains("another program is writing"),
+        "{}",
+        err.message
+    );
+    other.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(s.revision().unwrap(), 0);
+}

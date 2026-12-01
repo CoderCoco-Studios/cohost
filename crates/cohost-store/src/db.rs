@@ -36,7 +36,7 @@ pub fn is_busy(e: &StoreError) -> bool {
 
 fn damaged(file: &Path, why: &str) -> StoreError {
     StoreError::new(
-        "store-damaged",
+        "damaged",
         format!("the settings store {} is damaged: {why}", file.display()),
     )
 }

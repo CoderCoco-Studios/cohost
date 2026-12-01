@@ -38,3 +38,18 @@ pub fn stamp(unix_secs: i64) -> String {
         rem % 60
     )
 }
+
+/// A UTC time as an ISO 8601 string with milliseconds (`2026-12-01T03:48:09.813Z`), the form of every `updated_at`.
+pub fn iso(unix_ms: i64) -> String {
+    let s = stamp(unix_ms.div_euclid(1000));
+    format!(
+        "{}-{}-{}T{}:{}:{}.{:03}Z",
+        &s[0..4],
+        &s[4..6],
+        &s[6..8],
+        &s[9..11],
+        &s[11..13],
+        &s[13..15],
+        unix_ms.rem_euclid(1000)
+    )
+}

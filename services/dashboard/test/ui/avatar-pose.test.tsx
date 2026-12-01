@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inspect } from "node:util";
-import { Emotion } from "@cohost/config";
+import { EMOTIONS as CONFIG_EMOTIONS } from "@cohost/config";
 import { eulerToQuat } from "@cohost/shared/head-rotation";
 import { EMOTIONS, REST_FRAME, parseFrame } from "../../ui/src/avatar/frame";
 import {
@@ -28,7 +28,7 @@ test("the rest frame holds the documented rest values", () => {
 
 // @spec DASH-AV-AVP-032
 test("the page's emotion list is the bus's nine canonical emotions (the page may not import zod or config)", () => {
-  assert.deepEqual([...EMOTIONS].toSorted(), [...Emotion.options].toSorted());
+  assert.deepEqual([...EMOTIONS].toSorted(), [...CONFIG_EMOTIONS].toSorted());
 });
 
 // @spec DASH-AV-AVP-032

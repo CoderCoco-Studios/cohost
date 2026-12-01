@@ -225,7 +225,7 @@ test("mise.toml runs each config:* task through the store's entry point after bu
     const task = byName.get(`config:${t}`);
     assert.ok(task, `config:${t}`);
     assert.deepEqual(task.run, ["tsc -b packages/store", `node packages/store/dist/cli/index.js ${t}`], t);
-    assert.deepEqual(task.depends, ["install"], t);
+    assert.deepEqual(task.depends, ["build:native", "install"], t);
   }
 });
 

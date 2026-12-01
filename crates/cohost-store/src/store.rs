@@ -164,7 +164,7 @@ fn now() -> String {
     iso(ms)
 }
 
-fn config_error(e: cohost_config::error::CoreError) -> StoreError {
+pub(crate) fn config_error(e: cohost_config::error::CoreError) -> StoreError {
     StoreError::new("usage", e.message)
 }
 
@@ -394,7 +394,7 @@ pub(crate) fn bump(c: &Connection, before: i64) -> Result<i64, StoreError> {
     Ok(before + 1)
 }
 
-fn read_sections(c: &Connection) -> Result<Doc, StoreError> {
+pub(crate) fn read_sections(c: &Connection) -> Result<Doc, StoreError> {
     let mut stmt = c.prepare("SELECT path, doc FROM sections ORDER BY path")?;
     let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
     let mut out = Map::new();
@@ -411,7 +411,7 @@ fn read_sections(c: &Connection) -> Result<Doc, StoreError> {
     Ok(out)
 }
 
-fn read_document(c: &Connection, name: &str) -> Result<Option<String>, StoreError> {
+pub(crate) fn read_document(c: &Connection, name: &str) -> Result<Option<String>, StoreError> {
     Ok(
         c.query_row("SELECT body FROM documents WHERE name = ?", [name], |r| {
             r.get(0)
@@ -420,7 +420,7 @@ fn read_document(c: &Connection, name: &str) -> Result<Option<String>, StoreErro
     )
 }
 
-fn secret_paths_of(c: &Connection) -> Result<Vec<String>, StoreError> {
+pub(crate) fn secret_paths_of(c: &Connection) -> Result<Vec<String>, StoreError> {
     let mut stmt = c.prepare("SELECT path FROM secrets ORDER BY path")?;
     let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -506,7 +506,12 @@ impl Vault<'_> {
         open_sealed(key, &aad_of(self.store_id, table, name), &sealed).ok_or_else(damaged)
     }
 
-    fn row(&self, c: &Connection, table: &str, name: &str) -> Result<Option<Vec<u8>>, StoreError> {
+    pub(crate) fn row(
+        &self,
+        c: &Connection,
+        table: &str,
+        name: &str,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
         let col = if table == "secrets" { "path" } else { "name" };
         let row = c
             .query_row(
@@ -569,6 +574,8 @@ pub struct Store {
     pub(crate) store_id: String,
     pub(crate) key: Option<Key>,
     pub(crate) key_problem: Option<StoreError>,
+    /// The session key and the revision it was read at (STORE-TOK-004).
+    pub(crate) session: Option<(i64, Option<Key>)>,
 }
 
 /// The first failure of the integrity, table and meta checks of STORE-DB-004; returns the schema version.
@@ -758,6 +765,7 @@ impl Store {
             store_id,
             key: None,
             key_problem: None,
+            session: None,
         };
         let process = Notice::process();
         let notice = opts.notice.as_ref().unwrap_or(&process);

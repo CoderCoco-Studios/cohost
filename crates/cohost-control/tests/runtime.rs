@@ -764,3 +764,77 @@ async fn every_action_without_a_preset_sets_the_isolation_variable_to_the_empty_
         "a preset replaces the ambient value too"
     );
 }
+
+// @spec CTRL-RUNTIME-010
+#[tokio::test]
+async fn a_cancelled_one_shot_stops_waiting_and_following_its_container() {
+    use cohost_control::exec::{Exec, ExecError, ExecOptions, ExecOutput};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    /// An exec whose `wait` and `logs` never end until their future is dropped, counting the ones in flight.
+    #[derive(Clone, Default)]
+    struct Hanging(Arc<AtomicUsize>);
+    struct Live(Arc<AtomicUsize>);
+    impl Drop for Live {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    impl Exec for Hanging {
+        async fn exec(
+            &self,
+            _file: &str,
+            args: &[String],
+            _opts: &ExecOptions,
+        ) -> Result<ExecOutput, ExecError> {
+            if args[0] == "wait" || args[0] == "logs" {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                let _live = Live(self.0.clone());
+                std::future::pending::<()>().await;
+            }
+            Ok(ExecOutput::default())
+        }
+    }
+    /// A provisioner whose delivery never finishes.
+    struct Stuck;
+    impl Provisioner for Stuck {
+        fn before(&self) -> BoxFuture<'_, Result<Prepared, String>> {
+            Box::pin(async {
+                Ok(Prepared::new(NoProvision::new().0, |_| {
+                    Box::pin(async { std::future::pending::<RuntimeResult>().await })
+                }))
+            })
+        }
+    }
+    let exec = Hanging::default();
+    let ws = tempfile::tempdir().unwrap();
+    let rt = ComposeRuntime::new(ComposeRuntimeOptions {
+        compose: ComposeBuilderOptions {
+            exec: exec.clone(),
+            cwd: ws.path().to_path_buf(),
+            env: BTreeMap::new(),
+            on_path: Some(Box::new(|n, _| n == "docker")),
+            observe: NoGpu,
+            gpu: None,
+        },
+        manifest: None,
+        provision: Arc::new(Stuck),
+        warn: Some(Arc::new(|_| {})),
+    });
+    let cancelled =
+        tokio::time::timeout(std::time::Duration::from_millis(300), rt.consolidate()).await;
+    assert!(
+        cancelled.is_err(),
+        "the delivery never finishes, so the action is cancelled"
+    );
+    assert_eq!(
+        exec.0.load(Ordering::SeqCst),
+        2,
+        "wait and logs had started before the delivery"
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(
+        exec.0.load(Ordering::SeqCst),
+        0,
+        "dropping the action ended both"
+    );
+}

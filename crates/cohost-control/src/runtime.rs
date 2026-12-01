@@ -9,6 +9,7 @@ use crate::controller::{Runtime, RuntimeResult, StartOptions};
 use crate::exec::{Exec, ExecOptions};
 use crate::logs_dir::{ensure_logs_dir, stderr_warn};
 use crate::manifest::{ServiceDef, find_in, service_manifest};
+use crate::process::AbortOnDrop;
 use crate::provision::{OneShot, Provisioner};
 use crate::stack::exec_detail;
 use crate::util::{js_trim, slice_utf16};
@@ -245,6 +246,10 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Comp
         };
         let waited = spawn(vec!["wait".into(), name.clone()]);
         let followed = spawn(vec!["logs".into(), "-f".into(), name.clone()]);
+        // Dropping this action ends both, so no `docker wait` or `docker logs -f` outlives a cancelled one-shot.
+        let _guard = AbortOnDrop(vec![waited.abort_handle(), followed.abort_handle()]);
+        // Let both start before the delivery does any work, as the two processes were started before it in the TypeScript.
+        tokio::task::yield_now().await;
         let delivered = before
             .after(Some(OneShot {
                 name: name.clone(),

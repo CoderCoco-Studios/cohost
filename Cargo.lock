@@ -218,6 +218,7 @@ name = "cohost-control"
 version = "0.1.0"
 dependencies = [
  "cohost-config",
+ "cohost-store",
  "libc",
  "serde_json",
  "tempfile",

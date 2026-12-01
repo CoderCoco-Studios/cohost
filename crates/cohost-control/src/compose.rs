@@ -78,12 +78,9 @@ fn profile_of(service: &str) -> Option<&'static str> {
     }
 }
 
-/// What the derivation reads: the validated settings tree and the secret paths holding a credential.
-#[derive(Debug, Clone)]
-pub struct StackRead {
-    pub config: Value,
-    pub credentials: Vec<String>,
-}
+/// What the derivation reads: the validated settings tree and the secret paths holding a credential (the store's one read of both,
+/// settings-store STORE-SET-008).
+pub use cohost_store::store::StackRead;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceDerivation {

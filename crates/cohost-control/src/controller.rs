@@ -54,7 +54,7 @@ impl RuntimeResult {
     pub fn fail(detail: impl Into<String>) -> Self {
         Self {
             ok: false,
-            detail: Some(detail.into()),
+            detail: non_empty(Some(detail.into())),
         }
     }
 }
@@ -78,7 +78,7 @@ impl ControlResult {
     fn from_runtime(r: RuntimeResult) -> Self {
         Self {
             ok: r.ok,
-            detail: r.detail,
+            detail: non_empty(r.detail),
             refused: None,
         }
     }
@@ -273,7 +273,9 @@ impl<R: Runtime, G: GroupResetter, A: Audit> ServiceController<R, G, A> {
             let res = self.start_unit(r, &opts, fresh).await;
             self.audit(r.id, LifecycleAction::Start, &res).await;
             if !res.ok {
-                let why = res.detail.map(|d| format!(": {d}")).unwrap_or_default();
+                let why = non_empty(res.detail)
+                    .map(|d| format!(": {d}"))
+                    .unwrap_or_default();
                 return RuntimeResult::fail(format!("required unit {} failed to start{why}", r.id));
             }
         }
@@ -288,7 +290,7 @@ impl<R: Runtime, G: GroupResetter, A: Audit> ServiceController<R, G, A> {
                 action,
                 by: self.o.by.clone(),
                 ok: res.ok,
-                detail: res.detail.clone(),
+                detail: non_empty(res.detail.clone()),
             };
             let _ = audit.record(&rec).await;
         }
@@ -335,4 +337,9 @@ fn closure<'a>(manifest: &'a [ServiceDef], def: &'a ServiceDef) -> Vec<Step<'a>>
     let mut out = Vec::new();
     walk(manifest, def, &mut vec![def.id], &mut out);
     out
+}
+
+/// A detail the callers print or record only when it says something: an empty one is none.
+fn non_empty(detail: Option<String>) -> Option<String> {
+    detail.filter(|d| !d.is_empty())
 }

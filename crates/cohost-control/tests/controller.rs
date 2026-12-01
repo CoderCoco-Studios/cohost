@@ -463,3 +463,48 @@ async fn a_failed_stop_during_a_fresh_restart_is_returned_without_a_reset_or_sta
     assert_eq!(r.detail.as_deref(), Some("boom"));
     assert_eq!(log(&f), ["stop cortex"]);
 }
+
+// @spec CTRL-GUARD-007
+#[tokio::test]
+async fn an_empty_detail_is_no_detail() {
+    #[derive(Clone)]
+    struct Quiet;
+    impl Runtime for Quiet {
+        async fn start(&self, _: &str, _: &StartOptions) -> RuntimeResult {
+            RuntimeResult {
+                ok: false,
+                detail: Some(String::new()),
+            }
+        }
+        async fn stop(&self, _: &str) -> RuntimeResult {
+            RuntimeResult {
+                ok: true,
+                detail: Some(String::new()),
+            }
+        }
+        async fn restart(&self, _: &str, _: &StartOptions) -> RuntimeResult {
+            RuntimeResult::ok()
+        }
+    }
+    let f = Fake {
+        log: Default::default(),
+        audits: Default::default(),
+        k: Knobs::default(),
+    };
+    let c = ServiceController::new(ControllerOptions {
+        runtime: Quiet,
+        groups: f.clone(),
+        audit: Some(f.clone()),
+        by: "t".into(),
+        advanced: false,
+        manifest: None,
+    });
+    assert_eq!(c.stop("voice").await.detail, None);
+    let r = c.start("cortex", isolated()).await;
+    assert!(!r.ok);
+    assert_eq!(
+        r.detail.as_deref(),
+        Some("required unit salience failed to start")
+    );
+    assert!(f.audits.lock().unwrap().iter().all(|a| a.detail.is_none()));
+}

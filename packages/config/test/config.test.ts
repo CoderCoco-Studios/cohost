@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, realpathSync, readFileSync, mkdirSync } fro
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig, configDir, findWorkspaceRoot, loadExpressions, loadPersonality, parseYaml, env, envOr, urls, EMOTIONS, dataDir, setConfigLogger, earsSources, parseConfigText, parseConfig, parseExpressionMap, safeParseConfig, safeParseExpressionMap, parseModule, configSection, CONFIG_SECTIONS, sectionJsonSchema } from "../src/index.js";
+import { loadConfig, configDir, findWorkspaceRoot, loadExpressions, loadPersonality, parseYaml, env, envOr, urls, EMOTIONS, dataDir, setConfigLogger, earsSources, parseConfigText, parseConfig, parseExpressionMap, safeParseConfig, safeParseExpressionMap, configSection, CONFIG_SECTIONS, sectionJsonSchema } from "../src/index.js";
 
 /** Every test starts from the environment the file started with; sandbox() and loaders mutate CONFIG_DIR and other variables. */
 const initialEnv = { ...process.env };

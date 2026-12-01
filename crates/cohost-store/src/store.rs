@@ -25,6 +25,9 @@ use crate::keys::{
     key_id, loose_mode, open as open_sealed, read_key_file, recovery_notice, seal,
 };
 use crate::paths::{iso, store_dir, store_file};
+pub use crate::recovery::{
+    BackupFile, daily_backup, list_backups, move_damaged_aside, restore_backup,
+};
 
 /// The newest schema version this build knows (STORE-DB-007).
 pub const SCHEMA_VERSION: i64 = 1;
@@ -364,14 +367,14 @@ fn path_issue(p: PathIssue) -> StoreIssue {
 
 // ------------------------------------------------------------------------------------------------ rows over a connection
 
-fn meta_get(c: &Connection, key: &str) -> Result<Option<String>, StoreError> {
+pub(crate) fn meta_get(c: &Connection, key: &str) -> Result<Option<String>, StoreError> {
     Ok(
         c.query_row("SELECT value FROM meta WHERE key = ?", [key], |r| r.get(0))
             .optional()?,
     )
 }
 
-fn meta_set(c: &Connection, key: &str, value: &str) -> Result<(), StoreError> {
+pub(crate) fn meta_set(c: &Connection, key: &str, value: &str) -> Result<(), StoreError> {
     c.execute(
         "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
         (key, value),
@@ -379,14 +382,14 @@ fn meta_set(c: &Connection, key: &str, value: &str) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn revision_of(c: &Connection) -> Result<i64, StoreError> {
+pub(crate) fn revision_of(c: &Connection) -> Result<i64, StoreError> {
     Ok(meta_get(c, "revision")?
         .and_then(|v| v.parse().ok())
         .unwrap_or(0))
 }
 
 /// Sets the revision to one more than `before` (STORE-DB-006, STORE-DB-011); call inside a write transaction.
-fn bump(c: &Connection, before: i64) -> Result<i64, StoreError> {
+pub(crate) fn bump(c: &Connection, before: i64) -> Result<i64, StoreError> {
     meta_set(c, "revision", &(before + 1).to_string())?;
     Ok(before + 1)
 }
@@ -424,15 +427,15 @@ fn secret_paths_of(c: &Connection) -> Result<Vec<String>, StoreError> {
 }
 
 /// What opens a sealed row: the key (or why there is none) and the store the rows belong to.
-struct Vault<'a> {
-    key: Option<&'a Key>,
-    problem: Option<&'a StoreError>,
-    store_id: &'a str,
-    file: &'a Path,
+pub(crate) struct Vault<'a> {
+    pub(crate) key: Option<&'a Key>,
+    pub(crate) problem: Option<&'a StoreError>,
+    pub(crate) store_id: &'a str,
+    pub(crate) file: &'a Path,
 }
 
 impl Vault<'_> {
-    fn key(&self) -> Result<&Key, StoreError> {
+    pub(crate) fn key(&self) -> Result<&Key, StoreError> {
         self.key.ok_or_else(|| {
             self.problem.cloned().unwrap_or_else(|| {
                 StoreError::new(
@@ -443,7 +446,13 @@ impl Vault<'_> {
         })
     }
 
-    fn put(&self, c: &Connection, table: &str, name: &str, plain: &[u8]) -> Result<(), StoreError> {
+    pub(crate) fn put(
+        &self,
+        c: &Connection,
+        table: &str,
+        name: &str,
+        plain: &[u8],
+    ) -> Result<(), StoreError> {
         let key = self.key()?;
         let id = key_id(key);
         if meta_get(c, "key_id")?.is_none() {
@@ -462,7 +471,12 @@ impl Vault<'_> {
         Ok(())
     }
 
-    fn unseal(&self, table: &str, name: &str, row: &SealedRow) -> Result<Vec<u8>, StoreError> {
+    pub(crate) fn unseal(
+        &self,
+        table: &str,
+        name: &str,
+        row: &SealedRow,
+    ) -> Result<Vec<u8>, StoreError> {
         let key = self.key()?;
         if row.key_id != key_id(key) {
             return Err(StoreError::new(
@@ -523,15 +537,15 @@ impl Vault<'_> {
     }
 }
 
-struct SealedRow {
-    nonce: Vec<u8>,
-    tag: Vec<u8>,
-    ciphertext: Vec<u8>,
-    key_id: String,
+pub(crate) struct SealedRow {
+    pub(crate) nonce: Vec<u8>,
+    pub(crate) tag: Vec<u8>,
+    pub(crate) ciphertext: Vec<u8>,
+    pub(crate) key_id: String,
 }
 
 impl SealedRow {
-    fn from_offset(r: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Self> {
+    pub(crate) fn from_offset(r: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Self> {
         Ok(Self {
             nonce: r.get(at)?,
             tag: r.get(at + 1)?,
@@ -547,18 +561,18 @@ impl SealedRow {
 // ------------------------------------------------------------------------------------------------ the store
 
 pub struct Store {
-    db: Db,
-    data: PathBuf,
-    file: PathBuf,
-    key_file: PathBuf,
-    busy_timeout_ms: u64,
-    store_id: String,
-    key: Option<Key>,
-    key_problem: Option<StoreError>,
+    pub(crate) db: Db,
+    pub(crate) data: PathBuf,
+    pub(crate) file: PathBuf,
+    pub(crate) key_file: PathBuf,
+    pub(crate) busy_timeout_ms: u64,
+    pub(crate) store_id: String,
+    pub(crate) key: Option<Key>,
+    pub(crate) key_problem: Option<StoreError>,
 }
 
 /// The first failure of the integrity, table and meta checks of STORE-DB-004; returns the schema version.
-fn check_shape(db: &Db, file: &Path) -> Result<i64, StoreError> {
+pub(crate) fn check_shape(db: &Db, file: &Path) -> Result<i64, StoreError> {
     let damaged = |why: String| {
         StoreError::new(
             "damaged",
@@ -633,7 +647,7 @@ fn random_hex(bytes: usize) -> Result<String, StoreError> {
 }
 
 /// The key files beside `key_file` that an earlier rotation, restore or discard kept (`master.key.<label>-<stamp>`).
-fn kept_key_files(key_file: &Path) -> Vec<PathBuf> {
+pub(crate) fn kept_key_files(key_file: &Path) -> Vec<PathBuf> {
     let (Some(dir), Some(name)) = (
         key_file.parent(),
         key_file.file_name().and_then(|n| n.to_str()),
@@ -672,7 +686,7 @@ fn kept_key_files(key_file: &Path) -> Vec<PathBuf> {
     kept
 }
 
-fn default_key_file() -> Result<PathBuf, StoreError> {
+pub(crate) fn default_key_file() -> Result<PathBuf, StoreError> {
     let home = std::env::var("HOME").unwrap_or_default();
     key_file_path(
         std::env::var_os("COHOST_TEST_ENV").is_some_and(|v| !v.is_empty()),
@@ -682,6 +696,10 @@ fn default_key_file() -> Result<PathBuf, StoreError> {
 }
 
 impl Store {
+    pub(crate) fn default_key_file() -> Result<PathBuf, StoreError> {
+        default_key_file()
+    }
+
     /// Opens the store, creating it when it does not exist (STORE-DB-002 to -004, -007, -009; STORE-KEY-002 to -005). The seed of a
     /// new store comes with the import (slice 4 of the store's pass).
     // @spec STORE-DB-002, STORE-DB-003, STORE-DB-004, STORE-DB-007, STORE-KEY-002, STORE-KEY-003, STORE-KEY-004
@@ -767,7 +785,7 @@ impl Store {
         self.key_problem.as_ref()
     }
 
-    fn vault(&self) -> Vault<'_> {
+    pub(crate) fn vault(&self) -> Vault<'_> {
         Vault {
             key: self.key.as_ref(),
             problem: self.key_problem.as_ref(),
@@ -782,7 +800,7 @@ impl Store {
     }
 
     /// Runs `f` in one `BEGIN IMMEDIATE` transaction, naming the store when another program holds the lock (STORE-SET-004).
-    fn immediate<T>(
+    pub(crate) fn immediate<T>(
         &mut self,
         f: impl FnOnce(&Connection) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {

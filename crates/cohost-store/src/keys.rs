@@ -319,3 +319,82 @@ pub fn recovery_notice(out: &Notice, key: &Key, headline: &str) -> bool {
 
 /// The default headline of the notice for a key a program created.
 pub const NEW_KEY_HEADLINE: &str = "cohost created a new master key.";
+
+/// A replacement key file staged beside the key file: a temporary file with mode 0600, renamed over it by `commit` (STORE-KEY-007).
+pub struct StagedKey {
+    pub path: PathBuf,
+    target: PathBuf,
+}
+
+impl StagedKey {
+    pub fn commit(self) -> Result<(), StoreError> {
+        fs::rename(&self.path, &self.target)?;
+        Ok(())
+    }
+    pub fn abort(self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+/// Stages `key` as a replacement of `file` (STORE-KEY-007).
+pub fn stage_key_file(file: &Path, key: &Key) -> Result<StagedKey, StoreError> {
+    if let Some(dir) = file.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
+    }
+    let tmp = temp_beside(file)?;
+    {
+        use std::io::Write;
+        let mut f = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        f.write_all(format!("{}\n", format_key(key)).as_bytes())?;
+    }
+    Ok(StagedKey {
+        path: tmp,
+        target: file.to_path_buf(),
+    })
+}
+
+/// Links the key file to `<file>.<label>-<stamp>` (mode 0600) and returns that name. A name already taken (two moves in one second)
+/// is never overwritten: the next second's name is tried, as backups do.
+pub fn keep_key_file(file: &Path, label: &str) -> Result<PathBuf, StoreError> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    loop {
+        let kept = PathBuf::from(format!(
+            "{}.{label}-{}",
+            file.display(),
+            crate::paths::stamp(at)
+        ));
+        match fs::hard_link(file, &kept) {
+            Ok(()) => {
+                fs::set_permissions(&kept, fs::Permissions::from_mode(0o600))?;
+                return Ok(kept);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => at += 1,
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+/// Moves an existing key file aside (kept, since older backups may need it) before another is written in its place.
+pub fn move_key_aside(file: &Path, label: &str) -> Result<(), StoreError> {
+    if !file.exists() {
+        return Ok(());
+    }
+    keep_key_file(file, label)?;
+    fs::remove_file(file)?;
+    Ok(())
+}
+
+/// A new random key.
+pub fn new_key() -> Result<Key, StoreError> {
+    random()
+}

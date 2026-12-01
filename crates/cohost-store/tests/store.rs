@@ -724,3 +724,308 @@ fn a_write_blocked_by_another_writer_fails_naming_the_store_and_applies_nothing(
     other.execute_batch("ROLLBACK").unwrap();
     assert_eq!(s.revision().unwrap(), 0);
 }
+
+// ---------------------------------------------------------------------------------------------- recovery and backups
+
+use cohost_store::keys::{format_key, key_id, parse_key, read_key_file};
+use cohost_store::store::{list_backups, restore_backup};
+
+fn with_secret(path: &str, value: &str) -> StoreChange {
+    StoreChange {
+        secrets: Some([(path.to_string(), Some(value.to_string()))].into()),
+        ..StoreChange::default()
+    }
+}
+
+fn kept(e: &Env, label: &str) -> Vec<std::path::PathBuf> {
+    let name = format!("master.key.{label}-");
+    fs::read_dir(e.key.parent().unwrap())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|f| f.file_name().to_string_lossy().starts_with(&name))
+        .map(|f| f.path())
+        .collect()
+}
+
+// @spec STORE-DB-008
+#[test]
+fn a_backup_is_a_private_file_named_for_its_time_and_only_the_ten_newest_are_kept() {
+    let e = env();
+    let s = e.open();
+    let dir = e.data.join("store/backups");
+    fs::create_dir_all(&dir).unwrap();
+    for month in 1..=12 {
+        fs::write(
+            dir.join(format!("cohost-2020{month:02}01T000000Z.db")),
+            b"x",
+        )
+        .unwrap();
+    }
+    let file = s.backup(None).unwrap();
+    assert_eq!(
+        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let names: Vec<String> = list_backups(&e.data).into_iter().map(|b| b.name).collect();
+    assert_eq!(names.len(), 10, "{names:?}");
+    assert_eq!(
+        names[0],
+        file.file_name().unwrap().to_string_lossy(),
+        "newest first"
+    );
+    // The copy is a working store.
+    let c = rusqlite::Connection::open(&file).unwrap();
+    let n: i64 = c
+        .query_row("SELECT count(*) FROM sections", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n as usize, BASE_ROWS);
+}
+
+// @spec STORE-DB-008
+#[test]
+fn two_backups_in_one_second_do_not_overwrite_each_other() {
+    let e = env();
+    let s = e.open();
+    let a = s.backup(None).unwrap();
+    let b = s.backup(None).unwrap();
+    assert_ne!(a, b);
+    assert!(a.exists() && b.exists());
+}
+
+// @spec STORE-KEY-007
+#[test]
+fn rotating_the_master_key_reencrypts_every_row_and_keeps_the_old_key_file() {
+    let e = env();
+    let mut s = e.open();
+    s.write(
+        &with_secret("llm.claude.api_key", "sk-1"),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    let before = read_key_file(&e.key).unwrap().unwrap();
+    let revision = s.revision().unwrap();
+    e.shown.borrow_mut().clear();
+    let shown = s.rotate_key(&e.opts().notice.unwrap()).unwrap();
+    let after = read_key_file(&e.key).unwrap().unwrap();
+    assert_ne!(before, after);
+    assert_eq!(parse_key(&shown), Some(after));
+    assert!(e.shown.borrow().join("").contains("rotated"));
+    assert_eq!(s.revision().unwrap(), revision + 1);
+    assert_eq!(
+        s.secret("llm.claude.api_key").unwrap().as_deref(),
+        Some("sk-1")
+    );
+    let old = kept(&e, "rotated");
+    assert_eq!(old.len(), 1);
+    assert_eq!(
+        fs::metadata(&old[0]).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(read_key_file(&old[0]).unwrap(), Some(before));
+    drop(s);
+    assert_eq!(
+        e.open().secret("llm.claude.api_key").unwrap().as_deref(),
+        Some("sk-1")
+    );
+}
+
+// @spec STORE-KEY-008
+#[test]
+fn a_recovery_key_restores_a_missing_key_file_and_a_wrong_or_malformed_one_is_refused() {
+    let e = env();
+    let mut s = e.open();
+    s.write(
+        &with_secret("llm.claude.api_key", "sk-1"),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    let recovery = s.recovery_key().unwrap();
+    drop(s);
+    fs::remove_file(&e.key).unwrap();
+    let mut o = e.opts();
+    o.key_optional = true;
+    let mut s = Store::open(&o).unwrap();
+    assert_eq!(s.restore_key("not a key").err().unwrap().kind, "usage");
+    let other = format_key(&[7u8; 32]);
+    assert_eq!(s.restore_key(&other).err().unwrap().kind, "key-wrong");
+    s.restore_key(&recovery).unwrap();
+    assert!(s.key_problem().is_none());
+    assert_eq!(
+        s.secret("llm.claude.api_key").unwrap().as_deref(),
+        Some("sk-1")
+    );
+    assert_eq!(
+        fs::metadata(&e.key).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+// @spec STORE-KEY-009
+#[test]
+fn discarding_the_credentials_backs_up_deletes_every_secret_and_key_and_makes_a_new_key() {
+    let e = env();
+    let mut s = e.open();
+    s.write(
+        &with_secret("llm.claude.api_key", "sk-1"),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    let old = read_key_file(&e.key).unwrap().unwrap();
+    s.reset_credentials(&e.opts().notice.unwrap()).unwrap();
+    assert!(s.secret_paths().unwrap().is_empty());
+    let new = read_key_file(&e.key).unwrap().unwrap();
+    assert_ne!(old, new);
+    assert_eq!(kept(&e, "discarded").len(), 1);
+    assert_eq!(list_backups(&e.data).len(), 1, "a backup was taken first");
+    // The store opens under the new key, and the settings stayed.
+    drop(s);
+    let s = e.open();
+    assert_eq!(s.config().unwrap()["cohost"]["name"], "Coco");
+    assert_eq!(key_id(&new).len(), 16);
+}
+
+// @spec STORE-KEY-010
+#[test]
+fn an_unshown_recovery_key_is_remembered_until_it_is_confirmed() {
+    let e = env();
+    let mut o = e.opts();
+    o.notice = Some(Notice {
+        is_tty: false,
+        write: Box::new(|_| {}),
+        warn: Box::new(|_| {}),
+    });
+    let mut s = Store::open(&o).unwrap();
+    assert!(s.recovery_key_unconfirmed().unwrap());
+    s.confirm_recovery_key().unwrap();
+    assert!(!s.recovery_key_unconfirmed().unwrap());
+}
+
+// @spec STORE-TASK-005, STORE-DB-011
+#[test]
+fn a_restore_replaces_every_table_and_sets_the_revision_to_the_live_one_plus_one() {
+    let e = env();
+    let mut s = e.open();
+    s.write(
+        &with_secret("llm.claude.api_key", "sk-1"),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    let backup = s.backup(None).unwrap();
+    s.write(
+        &change_sections(json!({"logging": {"level": "debug"}})),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    s.write(
+        &with_secret("llm.claude.api_key", "sk-2"),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    let live = s.revision().unwrap();
+    drop(s);
+    let revision = restore_backup(&backup, &e.opts()).unwrap();
+    assert_eq!(revision, live + 1);
+    let s = e.open();
+    assert_eq!(s.revision().unwrap(), live + 1);
+    assert!(s.sections().unwrap().get("logging").is_none());
+    assert_eq!(
+        s.secret("llm.claude.api_key").unwrap().as_deref(),
+        Some("sk-1")
+    );
+    assert!(
+        list_backups(&e.data).len() >= 2,
+        "the live store was backed up first"
+    );
+}
+
+// @spec STORE-TASK-005
+#[test]
+fn a_backup_made_under_a_rotated_key_installs_the_kept_key_file() {
+    let e = env();
+    let mut s = e.open();
+    s.write(
+        &with_secret("llm.claude.api_key", "sk-1"),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    let backup = s.backup(None).unwrap();
+    s.rotate_key(&e.opts().notice.unwrap()).unwrap();
+    drop(s);
+    restore_backup(&backup, &e.opts()).unwrap();
+    let s = e.open();
+    assert_eq!(
+        s.secret("llm.claude.api_key").unwrap().as_deref(),
+        Some("sk-1")
+    );
+    assert_eq!(
+        kept(&e, "replaced").len(),
+        1,
+        "the key file in place was kept"
+    );
+}
+
+// @spec STORE-TASK-005
+#[test]
+fn a_backup_no_kept_key_matches_is_refused_before_anything_changes() {
+    let e = env();
+    let mut s = e.open();
+    s.write(
+        &with_secret("llm.claude.api_key", "sk-1"),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    let backup = s.backup(None).unwrap();
+    drop(s);
+    fs::remove_file(&e.key).unwrap();
+    cohost_store::keys::create_key_file(&e.key).unwrap();
+    let err = restore_backup(&backup, &e.opts()).err().unwrap();
+    assert_eq!(err.kind, "key-wrong");
+    assert!(
+        err.message.contains("nothing was changed"),
+        "{}",
+        err.message
+    );
+}
+
+// @spec STORE-TASK-005
+#[test]
+fn a_file_that_is_not_a_backup_is_refused() {
+    let e = env();
+    drop(e.open());
+    let junk = e.data.join("junk.db");
+    fs::write(
+        &junk,
+        b"nothing like a database, but long enough to be read as a header",
+    )
+    .unwrap();
+    let err = restore_backup(&junk, &e.opts()).err().unwrap();
+    assert_eq!(err.kind, "usage");
+    let missing = e.data.join("missing.db");
+    assert_eq!(
+        restore_backup(&missing, &e.opts()).err().unwrap().kind,
+        "usage"
+    );
+}
+
+// @spec STORE-TASK-006
+#[test]
+fn a_damaged_live_store_is_moved_aside_and_the_backup_becomes_the_store() {
+    let e = env();
+    let s = e.open();
+    let backup = s.backup(None).unwrap();
+    drop(s);
+    fs::write(
+        e.data.join("store/cohost.db"),
+        b"damaged damaged damaged damaged damaged damaged damaged",
+    )
+    .unwrap();
+    restore_backup(&backup, &e.opts()).unwrap();
+    let s = e.open();
+    assert_eq!(s.config().unwrap()["cohost"]["name"], "Coco");
+    let aside: Vec<_> = fs::read_dir(e.data.join("store"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|f| f.file_name().to_string_lossy().contains(".damaged-"))
+        .collect();
+    assert_eq!(aside.len(), 1);
+}

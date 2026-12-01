@@ -385,8 +385,8 @@ const codeFile = (f: string): boolean =>
   (/\.(sh|bash|mjs|cjs|js|ts|tsx|rs|py|toml|ya?ml)$/.test(f) && (/\.(sh|bash)$/.test(f) || /^(scripts|examples|crates|\.github)\//.test(f) || /^services\/[^/]+\/scripts\//.test(f)));
 // The docs check's own refusals name the file they refuse (DOCS-README-003).
 const REFUSAL = /DOCS-README-003/;
-/** The refusal of a leftover `.env` (control-plane CTRL-STACK-037): an existence test and its message, which read nothing. */
-const LEFTOVER = /-[eL]\s+"?[^"\s]*\.env"?|\/\.env exists|cohost reads no \.env/g;
+/** The refusal of a leftover `.env` (control-plane CTRL-STACK-037): an existence test (the shell's `-e`, the Rust crate's `symlink_metadata` of the one path it builds) and its message, which read nothing. */
+const LEFTOVER = /-[eL]\s+"?[^"\s]*\.env"?|\/\.env exists|cohost reads no \.env|let path = self\.cwd\.join\("\.env"\);/g;
 
 /** `<file>:<line>` of each use of a `.env` file in `text`: code lines in code files, fenced lines and prose commands in docs. */
 function dotenvUses(file: string, text: string): string[] {
@@ -408,7 +408,8 @@ test("the repository holds no .env.example and no .env, and no doc, script, work
   const files = tracked.stdout.split("\n").filter(Boolean);
   assert.deepEqual(files.filter((f) => /(^|\/)\.env(\.example)?$/.test(f)), [], "a tracked .env or .env.example");
   assert.equal(existsSync(root(".env.example")), false);
-  const code = files.filter((f) => codeFile(f) && !f.includes("/test/") && existsSync(root(f)));
+  // The tests of the refusal itself (`test/` of a package, `tests/` of a crate) create a .env to see it refused.
+  const code = files.filter((f) => codeFile(f) && !f.includes("/test/") && !f.includes("/tests/") && existsSync(root(f)));
   assert.ok(code.includes("scripts/install.sh") && code.includes("mise.toml") && code.some((f) => f.startsWith("crates/")) && code.some((f) => f.startsWith("examples/")), "the scan sees the scripts, the tasks, the crates and the examples");
   const docs = ["README.md", ...filesUnder("docs").filter((f) => f.endsWith(".md") && !/^docs\/(intent|decisions|arrows|project|plans)\//.test(f))];
   const offenders = [...code, ...docs].flatMap((f) => dotenvUses(f, readFileSync(root(f), "utf8")));

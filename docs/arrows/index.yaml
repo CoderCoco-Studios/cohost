@@ -580,7 +580,7 @@ arrows:
     blocks: [desktop-app, dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, settings-store, control-plane, event-bus]
     detail: native-core.md
-    next: "38 specs: 0 [x], 37 [ ], 1 [D]. Design and specs written for #416; no code yet. Tests: packages/config/test/native-core-layout.test.ts, todo until each crate's pass except CORE-LAY-004 and the addon check of CORE-LAY-005. Delivery order config, store, control, one pass each; each pass also updates its segment's design and specs for the language change."
+    next: "38 specs: 0 [x], 38 [ ], 0 [D]. Design and specs written for #416; no code yet. Tests: packages/config/test/native-core-layout.test.ts, todo until each crate's pass except CORE-LAY-004 and the addon check of CORE-LAY-005. Delivery order config, store, control, one pass each; each pass also updates its segment's design and specs for the language change."
     drift: null
 
   desktop-app:

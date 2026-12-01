@@ -54,9 +54,9 @@ Under the control pass, `@cohost/control` keeps `cohostctl`'s argument parsing, 
 
 ## Schema ownership and generated types
 
-The Rust crate owns the schema. A Rust struct per section, with serde and a JSON Schema derive, defines each key with its type, default, bounds and rules. The `build:native` task writes its outputs under `build/native/`, git-ignored and never committed: `config.schema.json`, a JSON Schema with a definition per section, which the settings editor serves with the presentation table; `config.d.ts`, the types that `@cohost/config` re-exports; and `constants.js` with its `constants.d.ts`, the small runtime constants TypeScript needs (the nine `Emotion` values, from which the bus builds its zod enum, and the crate's version). Every build regenerates all four, so they cannot be stale, and type-checking the TypeScript needs the Rust build first. Every importer keeps `import { ... } from "@cohost/config"`, with types that follow the Rust. zod leaves the config package.
+The Rust crate owns the schema. One description of the whole settings tree, written as data (`crates/cohost-config/src/schema/sections.rs`), gives each key its type, default, bounds and rules; an engine reads that description to validate a value, and the generators read it to write the JSON Schema and the types. The `build:native` task writes its outputs under `build/native/`, git-ignored and never committed: `config.schema.json`, a JSON Schema with a definition per section, which the settings editor serves with the presentation table; `config.d.ts`, the types that `@cohost/config` re-exports; and `constants.js` with its `constants.d.ts`, the small runtime constants TypeScript needs (the nine `Emotion` values, from which the bus builds its zod enum, and the crate's version). Every build regenerates all four, so they cannot be stale, and type-checking the TypeScript needs the Rust build first. Every importer keeps `import { ... } from "@cohost/config"`, with types that follow the Rust. zod leaves the config package.
 
-Rules a JSON Schema cannot express (the cross-key checks that are `refine` calls in the zod schema today) are Rust functions in the crate, each named in the specs. The config wrapper exposes one `validate(section, json)` call that runs the schema and every rule within that section and returns the problem list (a rule that reads two sections, `working_memory_own_lines` today, is run by the loader where the unit holds both, as the TypeScript loader does); the store crate calls the same function itself on every write, so a write is checked once, inside Rust; the loader, the editor and the store's writes all use it. Nothing in TypeScript validates a setting on its own and no TypeScript copy of a rule exists: the JSON Schema is for display (labels, bounds, hints). A route that lets the dashboard UI call `validate` is the dashboard segment's to add if the UI needs it.
+Rules a JSON Schema cannot express (the cross-key checks) are Rust functions in the crate, each named in the specs. The config wrapper exposes one `validate(section, json)` call that runs the schema and every rule within that section and returns the problem list (a rule that reads two sections, `working_memory_own_lines` today, is run by the loader where the unit holds both, as the TypeScript loader does); the store crate calls the same function itself on every write, so a write is checked once, inside Rust; the loader, the editor and the store's writes all use it. Nothing in TypeScript validates a setting on its own and no TypeScript copy of a rule exists: the JSON Schema is for display (labels, bounds, hints). A route that lets the dashboard UI call `validate` is the dashboard segment's to add if the UI needs it.
 
 ## The napi boundary
 
@@ -76,7 +76,7 @@ A control action that reports progress while it runs (a launch builds images for
 
 ### Boundary and gate
 
-Calls are coarse by construction: the loader once at a service's start; the store and the control plane per operator action or per dashboard request; never per bus event, frame or sample. The gate (HLD tenet 12) is measured: each crate has a benchmark task that records a service's start time and each wrapper call's latency against the TypeScript baseline taken before the crate lands. The crate lands when it stays within the bound stated in the specs (Open Questions: the bound). The TypeScript figures (median and 95th percentile over at least 30 runs on one machine, with the commit they were measured at) are recorded in this segment's arrow document before the crate's code lands, and the benchmark compares the Rust figures with those recorded ones, so the TypeScript implementation is deleted without losing the baseline.
+Calls are coarse by construction: the loader once at a service's start; the store and the control plane per operator action or per dashboard request; never per bus event, frame or sample. The gate (HLD tenet 12) is measured: each crate has a benchmark task that records a service's start time and each wrapper call's latency against the TypeScript baseline taken before the crate lands. The crate lands when its median and its 95th percentile are each no greater than the recorded TypeScript figures (CORE-GATE-003). The TypeScript figures (median and 95th percentile over at least 30 runs on one machine, with the commit they were measured at) are recorded in this segment's arrow document before the crate's code lands, and the benchmark compares the Rust figures with those recorded ones, so the TypeScript implementation is deleted without losing the baseline.
 
 ## Behavior parity
 
@@ -132,15 +132,14 @@ Tests cite their specs with `@spec`. A crate's pass writes its tests first, and 
 
 ## Open Questions & Future Decisions
 
-1. The gate's bound: how much start time and per-call latency the wrapper may add to the TypeScript baseline. It is set from the baseline once measured, before each crate's code lands.
-2. The SQLite binding and the encryption and YAML crates the store and config use, decided in each crate's own pass.
-3. Whether the Rust server's logging (its own crate or `tracing` in the server) shares log-file rules with the TypeScript logger; the Rust server epic decides.
-4. The job's event buffer limit and what polling returns when a caller falls behind. Decided in the control pass.
-5. Two processes on one SQLite file (the Rust dashboard server beside `cohostctl` and the `config:*` tasks): who writes, the busy timeout and who runs recovery. STORE-DB-003 already states the timeouts per process; the store pass confirms them for the Rust implementation.
-6. Versioning of the three crates and wrappers beyond the version check at load: whether they release together. Decided in the config pass.
-7. Which crate owns `loadPersonality` and `loadExpressions`: the file parsing is `cohost-config`'s and the facade calls it. Confirmed in the config pass.
-8. The supported platforms: the addon name carries `-gnu`, as the bus addon's does; other targets are not built until the app needs them. Confirmed in the config pass.
-9. Who measures the gate baseline, on which workload, and what counts as a pass; the first part of the config pass.
+1. The SQLite binding and the encryption and YAML crates the store and config use, decided in each crate's own pass.
+2. Whether the Rust server's logging (its own crate or `tracing` in the server) shares log-file rules with the TypeScript logger; the Rust server epic decides.
+3. The job's event buffer limit and what polling returns when a caller falls behind. Decided in the control pass.
+4. Two processes on one SQLite file (the Rust dashboard server beside `cohostctl` and the `config:*` tasks): who writes, the busy timeout and who runs recovery. STORE-DB-003 already states the timeouts per process; the store pass confirms them for the Rust implementation.
+5. Versioning of the three crates and wrappers beyond the version check at load: whether they release together. Decided in the config pass.
+6. Which crate owns `loadPersonality` and `loadExpressions`: the file parsing is `cohost-config`'s and the facade calls it. Confirmed in the config pass.
+7. The supported platforms: the addon name carries `-gnu`, as the bus addon's does; other targets are not built until the app needs them. Confirmed in the config pass.
+8. Who measures the gate baseline, on which workload, and what counts as a pass; the first part of the config pass.
 
 ## References
 

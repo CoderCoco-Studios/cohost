@@ -217,6 +217,7 @@ dependencies = [
 name = "cohost-control"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "cohost-config",
  "cohost-store",
  "libc",

@@ -2,6 +2,7 @@
 //! the stack control, as one implementation the dashboard server and the TypeScript tools share. The facade `@cohost/control` is the
 //! TypeScript side.
 
+pub mod build_events;
 pub mod compose;
 pub mod controller;
 pub mod deliveries;

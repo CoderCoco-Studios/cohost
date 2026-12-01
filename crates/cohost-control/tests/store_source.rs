@@ -225,3 +225,36 @@ async fn the_provisioner_over_the_store_writes_the_projections_and_derives_the_p
     assert_eq!(r.plan.stack.gpu, cohost_control::compose::Gpu::On);
     assert!(w.root.join("data/projections/eyes/settings.json").exists());
 }
+
+// @spec STORE-PKG-003
+#[tokio::test]
+async fn a_call_that_panicked_leaves_no_store_behind_and_the_next_call_opens_a_fresh_one() {
+    let w = world(json!({}), SECRETS);
+    let opens = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (data, key, n) = (w.data.clone(), w.key.clone(), opens.clone());
+    let s = StoreSource::new(
+        w.root.clone(),
+        Arc::new(move || {
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            options(&data, &key)
+        }),
+    );
+    assert_eq!(s.pocket_token().await.unwrap(), "hf-secret");
+    let e = s
+        .with_store(|_| -> Result<(), cohost_store::error::StoreError> {
+            panic!("a bug inside a store call")
+        })
+        .await
+        .unwrap_err();
+    assert!(e.contains("did not finish"), "{e}");
+    assert_eq!(
+        s.pocket_token().await.unwrap(),
+        "hf-secret",
+        "the next call works"
+    );
+    assert_eq!(
+        opens.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "the store that was open during the panic was not reused"
+    );
+}

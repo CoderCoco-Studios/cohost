@@ -34,14 +34,23 @@ impl StoreSource {
         *self.store.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
-    /// Runs `f` on the open store, opening it first (and staying closed when the open fails, so the next call tries again).
-    async fn with_store<T: Send + 'static>(
+    /// Runs `f` on the open store, opening it first (and staying closed when the open fails, so the next call tries again). A call that
+    /// panicked may have left the connection inside a transaction, so the store it used is dropped (SQLite rolls the transaction back)
+    /// and the next call opens a fresh one.
+    pub async fn with_store<T: Send + 'static>(
         &self,
         f: impl FnOnce(&mut Store) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, String> {
         let (store, make) = (self.store.clone(), self.make.clone());
         tokio::task::spawn_blocking(move || {
-            let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
+            let mut guard = match store.lock() {
+                Ok(g) => g,
+                Err(poisoned) => {
+                    let mut g = poisoned.into_inner();
+                    *g = None;
+                    g
+                }
+            };
             if guard.is_none() {
                 let mut opts = make();
                 opts.profile = Profile::Other;

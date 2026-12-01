@@ -217,7 +217,9 @@ struct Row {
 
 impl Row {
     fn total(&self) -> usize {
-        self.stages.iter().map(|(_, m)| *m).sum()
+        self.stages
+            .iter()
+            .fold(0usize, |a, (_, m)| a.saturating_add(*m))
     }
 }
 

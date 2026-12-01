@@ -711,3 +711,13 @@ fn push_says_whether_a_row_the_failure_or_the_touched_containers_changed() {
         "an event it does not recognise changes no row"
     );
 }
+
+// @spec CTRL-STACK-045
+#[test]
+fn absurd_step_counts_do_not_overflow_the_total() {
+    let mut p = BuildProgress::new(vec![]);
+    p.push(&vtx("sha256:i", "[x internal] load", STARTED));
+    p.push(&vtx("sha256:a", "[x a 1/99999999999999999999]", STARTED));
+    p.push(&vtx("sha256:b", "[x b 1/99999999999999999999]", STARTED));
+    assert_eq!(p.rows()[0].total, usize::MAX);
+}

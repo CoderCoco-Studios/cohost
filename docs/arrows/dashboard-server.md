@@ -10,7 +10,14 @@ The dashboard's HTTP server, gate, feed, avatar relay and config recovery mode a
 
 - Design: [dashboard-server-design.md](../intent/dashboard-server/dashboard-server-design.md), with the HLD's Native layer and tenets 11 and 12.
 - Cross-segment edges: the behavior is the dashboard leaves' (`DASH-SRV`, `DASH-HOST`, `DASH-SET`, `DASH-VIEWERS`, `DASH-SAY`, `DASH-AV`, `DASH-BODY`, `DASH-SHELL-UNL`); the crates it links are native-core's; the app that runs it is desktop-app's. Each slice rewords the leaf text that names Node when it lands (DSRV-PAR-004).
-- The measurement baseline (DSRV-GATE-001): the Node server's start time and resident set, recorded here before the crate's first code lands. Not recorded yet.
+- The measurement baseline (DSRV-GATE-001): the Node server's figures, recorded here before the crate's first code lands. The Node dashboard (`node services/dashboard/dist/index.js`) as it stood at commit `075f54a`, Node 26.13.1, x86_64 Linux, 4 cores, a settings store seeded from `config/` with a control token and free ports, no Docker and no stack (so the stack probe fails as it does with Docker stopped), the UI built; two runs of 30 start-time launches and 10 resident-set launches, the two runs averaged:
+
+  | Figure | Median | 95th percentile | Runs |
+  |---|---|---|---|
+  | Process start to both listeners accepting connections | 304.0 ms | 387.5 ms | 30 |
+  | Resident set after the server has been up 10 s with the UI's files fetched and one `/ws` client connected | 111.7 MiB | 112.3 MiB | 10 |
+
+  The benchmark is `mise run bench:dashboard` (`scripts/dev/dashboard-bench.ts`); `--cmd "<program> <args>"` measures another build, and with `--compare` it exits 1 when a median is greater than its row (DSRV-GATE-002).
 
 ## References
 

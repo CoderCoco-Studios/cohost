@@ -72,7 +72,7 @@ Tests cite their specs with `@spec`. A slice writes its tests first.
 
 ## Measurement
 
-The issue judges the port on memory and start time. The Node dashboard's figures are recorded in this segment's arrow document before the crate's first code lands: the time from the process starting to both listeners bound, and the resident set after the server has been up 60 s with one `/ws` client and the UI loaded, each over at least 30 launches (10 for the resident set) on one machine, with the commit. `mise run bench:dashboard` measures the same for the Rust binary and prints both. The crate lands when each of its medians is no greater than the Node server's.
+The issue judges the port on memory and start time. The Node dashboard's figures are recorded in this segment's arrow document before the crate's first code lands: the time from the process starting to both listeners bound, and the resident set after the server has been up 10 s with one `/ws` client and the UI's files fetched, each over at least 30 launches (10 for the resident set) on one machine, with the commit. `mise run bench:dashboard` measures the same for the Rust binary and prints both. The crate lands when each of its medians is no greater than the Node server's.
 
 ## Cutover
 

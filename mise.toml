@@ -466,6 +466,11 @@ description = "Benchmark the control crate against the recorded TypeScript figur
 depends = ["build:native", "build:ts"]
 run = "tsx scripts/dev/control-bench.ts"
 
+[tasks."bench:dashboard"]
+description = "Measure the dashboard server's start time and resident set (dashboard-server DSRV-GATE-001, DSRV-GATE-002); --cmd measures another build, --compare checks it against the recorded Node figures"
+depends = ["build:native", "build:ts", "build:ui"]
+run = "tsx scripts/dev/dashboard-bench.ts"
+
 [tasks."perf:connector"]
 description = "Play a clip into ears as a test connector"
 depends = ["build:native", "build:ts"]

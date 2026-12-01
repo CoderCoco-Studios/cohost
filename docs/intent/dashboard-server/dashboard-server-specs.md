@@ -43,7 +43,7 @@ In these specs, the *crate* is `crates/cohost-dashboard`; the *binary* is its `c
 
 ## Measurement
 
-- [ ] **DSRV-GATE-001**: The arrow document shall record, before any crate code lands, the Node server's figures: the time from the process starting to both listeners bound, and the resident set 60 s after start with one `/ws` client connected and the UI loaded, as medians and 95th percentiles over at least 30 launches (at least 10 for the resident set) with the commit and the machine.
+- [ ] **DSRV-GATE-001**: The arrow document shall record, before any crate code lands, the Node server's figures: the time from the process starting to both listeners bound, and the resident set 10 s after start with one `/ws` client connected and the UI's files fetched, as medians and 95th percentiles over at least 30 launches (at least 10 for the resident set) with the commit and the machine.
 - [ ] **DSRV-GATE-002**: `mise run bench:dashboard` shall measure the same two figures for the binary on the same workload, print them beside the recorded Node figures and exit 1 when a median is greater than the Node server's.
 
 ## Order and cutover

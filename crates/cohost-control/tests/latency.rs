@@ -475,7 +475,10 @@ fn vision_stages_skip_what_is_missing_and_count_negative_ones() {
     assert!(!speech(&out).join("\n").contains("omitted"));
 }
 
-fn streamed(id: &str, clauses: &[(i64, i64, Vec<(i64, &str)>)]) -> Vec<Value> {
+/// A clause: its `seq`, its utterance time and its playing events.
+type Clause<'a> = (i64, i64, Vec<(i64, &'a str)>);
+
+fn streamed(id: &str, clauses: &[Clause]) -> Vec<Value> {
     let mut out = vec![ev(
         "brain.say",
         T + 2450,

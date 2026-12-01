@@ -300,8 +300,11 @@ struct Docker {
 /// `stderr`, and anything else succeeds.
 fn one_shot_docker(d: Docker) -> ScriptExec {
     ScriptExec::new(move |_file, args| {
-        if args[0] == "compose" && args.iter().any(|a| a == "run") && d.run_fail.is_some() {
-            return fail(d.run_fail.unwrap());
+        if let Some(why) = d.run_fail
+            && args[0] == "compose"
+            && args.iter().any(|a| a == "run")
+        {
+            return fail(why);
         }
         if args[0] == "wait" {
             if d.wait_fail {
@@ -346,14 +349,10 @@ impl Provisioner for Recording {
     }
 }
 
-fn recording(
-    fail: Option<&'static str>,
-    refuse: Option<&'static str>,
-) -> (
-    Recording,
-    Arc<Mutex<Vec<Option<OneShot>>>>,
-    Arc<Mutex<usize>>,
-) {
+type Seen = Arc<Mutex<Vec<Option<OneShot>>>>;
+type Asked = Arc<Mutex<usize>>;
+
+fn recording(fail: Option<&'static str>, refuse: Option<&'static str>) -> (Recording, Seen, Asked) {
     let seen: Arc<Mutex<Vec<Option<OneShot>>>> = Default::default();
     let asked: Arc<Mutex<usize>> = Default::default();
     (

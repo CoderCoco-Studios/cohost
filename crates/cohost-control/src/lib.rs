@@ -2,7 +2,10 @@
 //! the stack control, as one implementation the dashboard server and the TypeScript tools share. The facade `@cohost/control` is the
 //! TypeScript side.
 
+pub mod compose;
 pub mod controller;
+pub mod docker;
+pub mod exec;
 pub mod manifest;
 
 /// This crate's version, which the facade compares with the one it was built against (CORE-BND-007).

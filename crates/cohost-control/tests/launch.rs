@@ -1,0 +1,1019 @@
+//! Launch and rebuild (CTRL-STACK-002 to 005, 013, 018, 020, 033, 034, 037, 038): the removal of services derived off, the streamed
+//! `up --progress json`, the readiness wait and the one-shot warnings. Ported from `stack.test.ts` and `stack-rebuild.test.ts`.
+mod common;
+use cohost_control::build_events::BuildEvent;
+use cohost_control::compose::{
+    ComposeBuilderOptions, GpuState, STACK_DEFAULTS, ServiceDerivation, StackReader, StackSettings,
+};
+use cohost_control::exec::{Exec, ExecError, ExecOptions, ExecOutput, OutputStream};
+use cohost_control::provision::{BoxFuture, NoProvision, Prepared, Provisioner};
+use cohost_control::runtime::ComposeRuntimeOptions;
+use cohost_control::stack::{Clock, StackController, StackControllerOptions};
+use common::{NoGpu, base, observe};
+use serde_json::{Value, json};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Clone)]
+struct Call {
+    file: String,
+    args: Vec<String>,
+    env: std::collections::BTreeMap<String, String>,
+    timeout_ms: Option<u64>,
+}
+
+type Script = dyn Fn(&str, &[String], &ExecOptions) -> Result<ExecOutput, ExecError> + Send + Sync;
+
+#[derive(Clone)]
+struct Fake {
+    calls: Arc<Mutex<Vec<Call>>>,
+    script: Arc<Script>,
+}
+
+impl Exec for Fake {
+    async fn exec(
+        &self,
+        file: &str,
+        args: &[String],
+        opts: &ExecOptions,
+    ) -> Result<ExecOutput, ExecError> {
+        self.calls.lock().unwrap().push(Call {
+            file: file.into(),
+            args: args.to_vec(),
+            env: opts.env.clone(),
+            timeout_ms: opts.timeout_ms,
+        });
+        (self.script)(file, args, opts)
+    }
+}
+
+/// A clock a test moves only by sleeping.
+#[derive(Default)]
+struct FakeClock {
+    t: AtomicU64,
+    sleeps: Mutex<Vec<u64>>,
+}
+
+impl Clock for FakeClock {
+    fn now_ms(&self) -> u64 {
+        self.t.load(Ordering::SeqCst)
+    }
+    fn sleep(&self, ms: u64) -> BoxFuture<'static, ()> {
+        self.sleeps.lock().unwrap().push(ms);
+        self.t.fetch_add(ms, Ordering::SeqCst);
+        Box::pin(async {})
+    }
+}
+
+fn ps(rows: &[Value]) -> String {
+    let full: Vec<Value> = rows
+        .iter()
+        .map(|r| {
+            let mut o = json!({"Service": "x", "State": "running", "Health": "", "ExitCode": 0});
+            for (k, v) in r.as_object().unwrap() {
+                o[k] = v.clone();
+            }
+            o
+        })
+        .collect();
+    serde_json::to_string(&full).unwrap()
+}
+
+fn ready() -> String {
+    ps(&[
+        json!({"Service": "redis", "State": "running", "Health": "healthy"}),
+        json!({"Service": "ollama", "State": "running"}),
+        json!({"Service": "models", "State": "exited", "ExitCode": 0}),
+    ])
+}
+
+fn rows(list: &[(&str, &str, &str)]) -> String {
+    ps(&list
+        .iter()
+        .map(|(s, st, h)| json!({"Service": s, "State": st, "Health": h}))
+        .collect::<Vec<_>>())
+}
+
+struct Opts {
+    ps_answers: Vec<Result<String, String>>,
+    /// Text `up` prints on standard error before it fails.
+    up_fail: Option<String>,
+    rm_fail: Option<String>,
+    /// Chunks `up` prints, with their stream.
+    up_output: Vec<(String, OutputStream)>,
+    provision: Option<Arc<dyn Provisioner + Send + Sync>>,
+    env: Vec<(&'static str, &'static str)>,
+    nvidia: Arc<Mutex<bool>>,
+}
+
+impl Default for Opts {
+    fn default() -> Self {
+        Self {
+            ps_answers: vec![Ok(ready())],
+            up_fail: None,
+            rm_fail: None,
+            up_output: vec![],
+            provision: None,
+            env: vec![("BASE", "1")],
+            nvidia: Arc::new(Mutex::new(false)),
+        }
+    }
+}
+
+struct Auto;
+impl StackReader for Auto {
+    async fn read(&self) -> Result<Option<StackSettings>, String> {
+        Ok(Some(STACK_DEFAULTS))
+    }
+}
+
+struct H<S: StackReader + Send + Sync + 'static> {
+    stack: StackController<Fake, S>,
+    calls: Arc<Mutex<Vec<Call>>>,
+    phases: Arc<Mutex<Vec<(String, String)>>>,
+    events: Arc<Mutex<Vec<(String, Value)>>>,
+    clock: Arc<FakeClock>,
+    cwd: tempfile::TempDir,
+}
+
+fn build_fake(o: &Opts) -> (Fake, Arc<Mutex<Vec<Call>>>) {
+    let calls: Arc<Mutex<Vec<Call>>> = Default::default();
+    let n = Arc::new(AtomicUsize::new(0));
+    let answers = o.ps_answers.clone();
+    let (up_fail, rm_fail, up_output, nvidia) = (
+        o.up_fail.clone(),
+        o.rm_fail.clone(),
+        o.up_output.clone(),
+        o.nvidia.clone(),
+    );
+    let script: Arc<Script> = Arc::new(move |_file, args, opts| {
+        let has = |s: &str| args.iter().any(|a| a == s);
+        if args.first().map(String::as_str) == Some("info") {
+            let r = if *nvidia.lock().unwrap() {
+                "{\"nvidia\":{}}"
+            } else {
+                "{}"
+            };
+            return Ok(ExecOutput {
+                stdout: r.into(),
+                stderr: String::new(),
+            });
+        }
+        if has("ps") {
+            let i = n.fetch_add(1, Ordering::SeqCst).min(answers.len() - 1);
+            return match &answers[i] {
+                Ok(s) => Ok(ExecOutput {
+                    stdout: s.clone(),
+                    stderr: String::new(),
+                }),
+                Err(e) => Err(ExecError {
+                    stderr: e.clone(),
+                    code: Some(1),
+                    ..ExecError::new("exit 1")
+                }),
+            };
+        }
+        if has("up") {
+            if let Some(f) = &opts.on_output {
+                for (c, s) in &up_output {
+                    f(c, *s);
+                }
+            }
+            if let Some(why) = &up_fail {
+                if let Some(f) = &opts.on_output {
+                    f(&format!("{why} \n"), OutputStream::Stderr);
+                }
+                return Err(ExecError {
+                    stderr: format!(" {why} \n"),
+                    code: Some(1),
+                    ..ExecError::new("exit 1")
+                });
+            }
+            return Ok(ExecOutput::default());
+        }
+        if has("rm")
+            && let Some(f) = &rm_fail
+        {
+            return Err(ExecError {
+                stderr: format!("{f}\n"),
+                code: Some(1),
+                ..ExecError::new("exit 1")
+            });
+        }
+        Ok(ExecOutput::default())
+    });
+    (
+        Fake {
+            calls: calls.clone(),
+            script,
+        },
+        calls,
+    )
+}
+
+fn harness_with<S: StackReader + Send + Sync + 'static>(o: Opts, observe_reader: S) -> H<S> {
+    let (exec, calls) = build_fake(&o);
+    let cwd = tempfile::tempdir().unwrap();
+    let phases: Arc<Mutex<Vec<(String, String)>>> = Default::default();
+    let events: Arc<Mutex<Vec<(String, Value)>>> = Default::default();
+    let clock = Arc::new(FakeClock::default());
+    let (p, e) = (phases.clone(), events.clone());
+    let stack = StackController::new(StackControllerOptions {
+        runtime: ComposeRuntimeOptions {
+            compose: ComposeBuilderOptions {
+                exec: exec.clone(),
+                cwd: cwd.path().to_path_buf(),
+                env: o
+                    .env
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                on_path: Some(Box::new(|n, _| n == "docker")),
+                observe: observe_reader,
+                gpu: Some(GpuState::default()),
+            },
+            manifest: None,
+            provision: o.provision.unwrap_or_else(|| Arc::new(NoProvision::new())),
+            warn: Some(Arc::new(|_| {})),
+        },
+        on_phase: Some(Arc::new(move |k, ph| {
+            p.lock().unwrap().push((k.as_str().into(), ph.into()))
+        })),
+        on_output: Some(Arc::new(move |k, ev: &BuildEvent| {
+            e.lock().unwrap().push((k.as_str().into(), ev.to_json()))
+        })),
+        clock: Some(clock.clone()),
+    });
+    H {
+        stack,
+        calls,
+        phases,
+        events,
+        clock,
+        cwd,
+    }
+}
+
+fn harness(o: Opts) -> H<NoGpu> {
+    harness_with(o, NoGpu)
+}
+
+fn with(prefix: Vec<String>, rest: &[&str]) -> Vec<String> {
+    prefix
+        .into_iter()
+        .chain(rest.iter().map(|x| x.to_string()))
+        .collect()
+}
+
+fn is_up(c: &Call) -> bool {
+    c.args.iter().any(|a| a == "up")
+}
+
+fn kinds(h: &[Call]) -> Vec<&'static str> {
+    h.iter()
+        .map(|c| {
+            if c.args.iter().any(|a| a == "rm") {
+                "rm"
+            } else if is_up(c) {
+                "up"
+            } else if c.args.iter().any(|a| a == "ps") {
+                "ps"
+            } else {
+                "?"
+            }
+        })
+        .collect()
+}
+
+// @spec CTRL-STACK-002
+#[tokio::test]
+async fn launch_reports_compose_build_runs_the_streamed_up_in_start_scope_with_a_30_minute_timeout_then_waits()
+ {
+    let h = harness(Opts::default());
+    let r = h.stack.launch().await;
+    assert!(r.ok, "{:?}", r.detail);
+    let calls = h.calls.lock().unwrap().clone();
+    assert_eq!(calls[1].file, "docker");
+    assert_eq!(
+        calls[1].args,
+        with(
+            base(),
+            &[
+                "--progress",
+                "json",
+                "up",
+                "-d",
+                "--build",
+                "--remove-orphans"
+            ]
+        )
+    );
+    assert_eq!(calls[1].timeout_ms, Some(30 * 60_000));
+    assert_eq!(
+        calls[1].env,
+        [
+            ("BASE", "1"),
+            ("COHOST_ISOLATION", ""),
+            ("KOKORO_IMAGE", ""),
+            ("SPEACHES_IMAGE", "")
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+    );
+    assert_eq!(
+        *h.phases.lock().unwrap(),
+        [("launch", "compose-build"), ("launch", "waiting")]
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+    );
+}
+
+// @spec CTRL-STACK-002
+#[tokio::test]
+async fn a_failing_up_is_not_ok_with_its_last_text_line_cut_to_500_and_never_polls() {
+    let h = harness(Opts {
+        up_fail: Some("pull access denied".into()),
+        ..Default::default()
+    });
+    let r = h.stack.launch().await;
+    assert_eq!(
+        (r.ok, r.detail.as_deref()),
+        (false, Some("pull access denied"))
+    );
+    assert_eq!(
+        kinds(&h.calls.lock().unwrap()),
+        ["ps", "up"],
+        "the probe before up, no poll after it"
+    );
+    assert_eq!(
+        *h.phases.lock().unwrap(),
+        [("launch".to_string(), "compose-build".to_string())]
+    );
+    let long = harness(Opts {
+        up_fail: Some("z".repeat(900)),
+        ..Default::default()
+    });
+    assert_eq!(long.stack.launch().await.detail.unwrap().len(), 500);
+}
+
+// @spec CTRL-STACK-003
+#[tokio::test]
+async fn launch_polls_every_2000_ms_until_every_long_running_container_is_ready() {
+    let starting = rows(&[("redis", "running", "starting"), ("ollama", "running", "")]);
+    let h = harness(Opts {
+        ps_answers: vec![Ok(ps(&[])), Ok(starting.clone()), Ok(starting), Ok(ready())],
+        ..Default::default()
+    });
+    let r = h.stack.launch().await;
+    assert!(r.ok);
+    assert_eq!(*h.clock.sleeps.lock().unwrap(), [2000, 2000]);
+    let services = r.services.unwrap();
+    assert_eq!(
+        services
+            .iter()
+            .map(|c| (
+                c.service.as_str(),
+                c.status.as_str(),
+                c.health.as_deref(),
+                c.exit_code
+            ))
+            .collect::<Vec<_>>(),
+        [
+            ("redis", "running", Some("healthy"), None),
+            ("ollama", "running", None, None),
+            ("models", "exited", None, Some(0))
+        ]
+    );
+}
+
+// @spec CTRL-STACK-003
+#[tokio::test]
+async fn the_one_shots_are_not_waited_for() {
+    let h = harness(Opts {
+        ps_answers: vec![Ok(rows(&[
+            ("redis", "running", "healthy"),
+            ("models", "running", ""),
+            ("consolidate", "created", ""),
+        ]))],
+        ..Default::default()
+    });
+    assert!(h.stack.launch().await.ok);
+    assert!(h.clock.sleeps.lock().unwrap().is_empty());
+}
+
+// @spec CTRL-STACK-004
+#[tokio::test]
+async fn not_ready_after_180_seconds_names_each_container_and_stops_nothing() {
+    let bad = rows(&[
+        ("redis", "running", "healthy"),
+        ("cortex", "running", "starting"),
+        ("tts", "restarting", ""),
+    ]);
+    let h = harness(Opts {
+        ps_answers: vec![Ok(bad)],
+        ..Default::default()
+    });
+    let r = h.stack.launch().await;
+    assert!(!r.ok);
+    let d = r.detail.unwrap();
+    assert!(d.starts_with("not ready after 180s: "), "{d}");
+    assert!(
+        d.contains("cortex (running, starting)")
+            && d.contains("tts (restarting)")
+            && !d.contains("redis"),
+        "{d}"
+    );
+    assert_eq!(r.services.unwrap().len(), 3);
+    let t = h.clock.now_ms();
+    assert!((180_000..190_000).contains(&t), "{t}");
+    assert!(h.calls.lock().unwrap().iter().all(|c| {
+        !c.args
+            .iter()
+            .any(|a| ["stop", "down", "rm", "restart"].contains(&a.as_str()))
+    }));
+}
+
+// @spec CTRL-STACK-004
+#[tokio::test]
+async fn docker_becoming_unavailable_while_waiting_fails_with_the_probes_detail() {
+    let h = harness(Opts {
+        ps_answers: vec![
+            Ok(rows(&[("redis", "running", "starting")])),
+            Err("daemon gone".into()),
+        ],
+        ..Default::default()
+    });
+    let r = h.stack.launch().await;
+    assert!(!r.ok);
+    assert_eq!(
+        r.detail.as_deref(),
+        Some("docker unavailable while waiting: daemon gone")
+    );
+}
+
+// @spec CTRL-STACK-005
+#[tokio::test]
+async fn a_one_shot_that_exited_non_zero_is_appended_to_the_detail_and_ok_is_unchanged() {
+    let exit2 = ps(&[
+        json!({"Service": "redis", "State": "running", "Health": "healthy"}),
+        json!({"Service": "models", "State": "exited", "ExitCode": 2}),
+    ]);
+    let r = harness(Opts {
+        ps_answers: vec![Ok(exit2)],
+        ..Default::default()
+    })
+    .stack
+    .launch()
+    .await;
+    assert_eq!((r.ok, r.detail.as_deref()), (true, Some("models exited 2")));
+    let slow = ps(&[
+        json!({"Service": "cortex", "State": "running", "Health": "starting"}),
+        json!({"Service": "models", "State": "exited", "ExitCode": 1}),
+    ]);
+    let f = harness(Opts {
+        ps_answers: vec![Ok(slow)],
+        ..Default::default()
+    })
+    .stack
+    .launch()
+    .await;
+    assert!(!f.ok);
+    let d = f.detail.unwrap();
+    assert!(
+        d.contains("cortex (running, starting)")
+            && d.ends_with("models exited 1")
+            && d.contains("; "),
+        "{d}"
+    );
+}
+
+fn derivation(list: &[(&'static str, bool, &str)]) -> Vec<ServiceDerivation> {
+    list.iter()
+        .map(|(s, on, why)| ServiceDerivation {
+            service: s,
+            on: *on,
+            reason: (!on).then(|| why.to_string()),
+        })
+        .collect()
+}
+
+fn plan_with(derivation: Vec<ServiceDerivation>) -> Arc<dyn Provisioner + Send + Sync> {
+    let mut plan = NoProvision::new().0;
+    plan.derivation = derivation;
+    Arc::new(NoProvision(plan))
+}
+
+// @spec CTRL-STACK-002, CTRL-STACK-032
+#[tokio::test]
+async fn an_engine_server_the_settings_derive_on_starts_through_its_profile_flag_and_compose_profiles_changes_nothing()
+ {
+    for ambient in [
+        None,
+        Some("pocket"),
+        Some("eyes,ears,mouth,discord,pocket,nemotron,kyutai"),
+    ] {
+        let mut env = vec![("BASE", "1")];
+        if let Some(a) = ambient {
+            env.push(("COMPOSE_PROFILES", a));
+        }
+        let provision = plan_with(derivation(&[
+            ("ears", true, ""),
+            ("tts-pocket", true, ""),
+            ("stt-nemotron", true, ""),
+            (
+                "stt-kyutai",
+                false,
+                "ears.stt_engine is nemotron, not kyutai",
+            ),
+        ]));
+        let h = harness(Opts {
+            env,
+            provision: Some(provision),
+            ..Default::default()
+        });
+        assert!(h.stack.launch().await.ok);
+        let calls = h.calls.lock().unwrap().clone();
+        let up = calls.iter().find(|c| is_up(c)).unwrap();
+        assert_eq!(
+            up.args,
+            with(
+                base(),
+                &[
+                    "--profile",
+                    "ears",
+                    "--profile",
+                    "pocket",
+                    "--profile",
+                    "nemotron",
+                    "--progress",
+                    "json",
+                    "up",
+                    "-d",
+                    "--build",
+                    "--remove-orphans"
+                ]
+            ),
+            "COMPOSE_PROFILES={ambient:?}"
+        );
+        assert!(!up.env.contains_key("COMPOSE_PROFILES"));
+    }
+}
+
+fn off_engines() -> Arc<dyn Provisioner + Send + Sync> {
+    plan_with(derivation(&[
+        ("eyes", false, "vision.enabled is false"),
+        ("ears", true, ""),
+        ("tts-pocket", false, "voice.engine is kokoro, not pocket"),
+        ("stt-kyutai", false, "x"),
+    ]))
+}
+
+// @spec CTRL-STACK-034, CTRL-STACK-018
+#[tokio::test]
+async fn before_up_the_containers_of_services_derived_off_are_removed_in_manifest_order_in_observe_scope()
+ {
+    let present = rows(&[
+        ("redis", "running", "healthy"),
+        ("tts-pocket", "running", ""),
+        ("eyes", "exited", ""),
+        ("ears", "running", ""),
+    ]);
+    let h = harness(Opts {
+        ps_answers: vec![Ok(present), Ok(ready())],
+        provision: Some(off_engines()),
+        ..Default::default()
+    });
+    assert!(h.stack.launch().await.ok);
+    let calls = h.calls.lock().unwrap().clone();
+    assert_eq!(&kinds(&calls)[..3], ["ps", "rm", "up"]);
+    assert_eq!(
+        calls[1].args,
+        with(
+            observe(),
+            &["rm", "--stop", "--force", "eyes", "tts-pocket"]
+        )
+    );
+    assert_eq!(calls[1].timeout_ms, Some(120_000));
+    assert_eq!(
+        h.phases
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, p)| p.as_str())
+            .collect::<Vec<_>>(),
+        ["removing", "compose-build", "waiting"]
+    );
+    let none = harness(Opts {
+        ps_answers: vec![Ok(ready())],
+        provision: Some(off_engines()),
+        ..Default::default()
+    });
+    assert!(none.stack.launch().await.ok);
+    assert!(
+        !none
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.args.iter().any(|a| a == "rm")),
+        "nothing to remove: no rm"
+    );
+    assert!(
+        !none
+            .phases
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, p)| p == "removing")
+    );
+}
+
+struct CountingProvision {
+    inner: Arc<dyn Provisioner + Send + Sync>,
+    delivered: Arc<AtomicUsize>,
+}
+
+impl Provisioner for CountingProvision {
+    fn before(&self) -> BoxFuture<'_, Result<Prepared, String>> {
+        let delivered = self.delivered.clone();
+        let inner = self.inner.before();
+        Box::pin(async move {
+            let b = inner.await?;
+            Ok(Prepared::new(b.plan.clone(), move |_| {
+                delivered.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async { cohost_control::controller::RuntimeResult::ok() })
+            }))
+        })
+    }
+}
+
+// @spec CTRL-STACK-034
+#[tokio::test]
+async fn a_failed_removal_or_a_probe_that_finds_docker_unavailable_fails_the_launch_and_delivers_nothing()
+ {
+    let delivered = Arc::new(AtomicUsize::new(0));
+    let provision = || -> Arc<dyn Provisioner + Send + Sync> {
+        Arc::new(CountingProvision {
+            inner: off_engines(),
+            delivered: delivered.clone(),
+        })
+    };
+    let h = harness(Opts {
+        ps_answers: vec![Ok(rows(&[("eyes", "running", "")]))],
+        rm_fail: Some("some line\nError response from daemon: busy".into()),
+        provision: Some(provision()),
+        ..Default::default()
+    });
+    let r = h.stack.launch().await;
+    assert!(!r.ok);
+    let d = r.detail.unwrap();
+    assert!(
+        d.contains("eyes") && d.contains("Error response from daemon: busy"),
+        "{d}"
+    );
+    assert!(!h.calls.lock().unwrap().iter().any(is_up));
+    let down = harness(Opts {
+        ps_answers: vec![Err("daemon gone".into())],
+        provision: Some(provision()),
+        ..Default::default()
+    });
+    let d = down.stack.launch().await.detail.unwrap();
+    assert!(
+        d.contains("daemon gone") && d.contains("eyes, tts-pocket, stt-kyutai"),
+        "{d}"
+    );
+    assert!(!down.calls.lock().unwrap().iter().any(is_up));
+    assert_eq!(delivered.load(Ordering::SeqCst), 0);
+}
+
+// @spec CTRL-STACK-033
+#[tokio::test]
+async fn launch_and_rebuild_detect_the_gpu_again_under_auto_and_other_commands_reuse_the_last_result()
+ {
+    let nvidia = Arc::new(Mutex::new(true));
+    let mut plan = NoProvision::new().0;
+    plan.stack = STACK_DEFAULTS;
+    let h = harness_with(
+        Opts {
+            nvidia: nvidia.clone(),
+            provision: Some(Arc::new(NoProvision(plan))),
+            ..Default::default()
+        },
+        Auto,
+    );
+    let infos = |h: &H<Auto>| {
+        h.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c.args.first().map(String::as_str) == Some("info"))
+            .count()
+    };
+    h.stack.status().await;
+    h.stack.status().await;
+    assert_eq!(infos(&h), 1, "detected once, then reused");
+    *nvidia.lock().unwrap() = false;
+    h.stack.launch().await;
+    assert_eq!(infos(&h), 2, "a launch detects again");
+    let calls = h.calls.lock().unwrap().clone();
+    assert!(
+        !calls
+            .iter()
+            .find(|c| is_up(c))
+            .unwrap()
+            .args
+            .iter()
+            .any(|a| a == "docker-compose.gpu.yml"),
+        "the launch uses its fresh detection"
+    );
+    *nvidia.lock().unwrap() = true;
+    h.stack.rebuild().await;
+    assert_eq!(infos(&h), 3, "a rebuild detects again");
+    assert!(
+        h.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .rfind(|c| is_up(c))
+            .unwrap()
+            .args
+            .iter()
+            .any(|a| a == "docker-compose.gpu.yml")
+    );
+}
+
+// @spec CTRL-STACK-037
+#[tokio::test]
+async fn a_dot_env_at_the_workspace_root_fails_every_action_with_exactly_the_detail_running_nothing()
+ {
+    let h = harness(Opts::default());
+    let env_file = h.cwd.path().join(".env");
+    std::fs::write(&env_file, "COMPOSE_PROFILES=eyes\n").unwrap();
+    let detail = format!(
+        "{} exists: cohost reads no .env and Compose would apply it; delete it",
+        env_file.display()
+    );
+    let st = h.stack.status().await;
+    assert_eq!(
+        (st.docker.ok, st.docker.detail.as_deref()),
+        (false, Some(detail.as_str()))
+    );
+    for r in [
+        h.stack.launch().await,
+        h.stack.rebuild().await,
+        h.stack.stop_all().await,
+    ] {
+        assert_eq!((r.ok, r.detail.as_deref()), (false, Some(detail.as_str())));
+    }
+    let c = h.stack.consolidate().await;
+    assert_eq!((c.ok, c.detail.as_deref()), (false, Some(detail.as_str())));
+    assert!(h.calls.lock().unwrap().is_empty(), "nothing ran");
+}
+
+// @spec CTRL-STACK-013
+#[tokio::test]
+async fn rebuild_reports_compose_build_runs_the_same_up_with_the_launch_timeout_and_waits_like_launch()
+ {
+    let h = harness(Opts::default());
+    let r = h.stack.rebuild().await;
+    assert!(r.ok);
+    let calls = h.calls.lock().unwrap().clone();
+    let up = calls.iter().find(|c| is_up(c)).unwrap();
+    assert_eq!(
+        up.args,
+        with(
+            base(),
+            &[
+                "--progress",
+                "json",
+                "up",
+                "-d",
+                "--build",
+                "--remove-orphans"
+            ]
+        )
+    );
+    assert_eq!(up.timeout_ms, Some(30 * 60_000));
+    assert_eq!(
+        *h.phases.lock().unwrap(),
+        [("rebuild", "compose-build"), ("rebuild", "waiting")]
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+    );
+    assert_eq!(r.services.unwrap().len(), 3);
+}
+
+// @spec CTRL-STACK-013
+#[tokio::test]
+async fn rebuild_that_fails_to_build_reports_its_last_text_line_and_launch_runs_the_same_command() {
+    let h = harness(Opts {
+        up_fail: Some("build failed  ".into()),
+        ..Default::default()
+    });
+    let r = h.stack.rebuild().await;
+    assert_eq!((r.ok, r.detail.as_deref()), (false, Some("build failed")));
+    let up_of = |h: &H<NoGpu>| {
+        h.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|c| is_up(c))
+            .unwrap()
+            .args
+            .clone()
+    };
+    let launch = harness(Opts::default());
+    launch.stack.launch().await;
+    assert_eq!(up_of(&launch), up_of(&h));
+}
+
+// ---- the streamed output
+
+fn chunk(text: &str, stream: OutputStream) -> (String, OutputStream) {
+    (text.to_string(), stream)
+}
+
+// @spec CTRL-STACK-020, CTRL-STACK-039
+#[tokio::test]
+async fn each_line_of_the_up_reaches_the_output_callback_decoded_in_the_order_received() {
+    let up_output = vec![
+        chunk(
+            "{\"vertexes\":[{\"digest\":\"d\",\"name\":\"[voice 1/2] FROM x\"}]}\n{\"stat",
+            OutputStream::Stdout,
+        ),
+        chunk(
+            "{\"id\":\"Image cohost-voice\",\"status\":\"Working\",\"text\":\"Building\"}\n",
+            OutputStream::Stderr,
+        ),
+        chunk("uses\":[]}\nplain text   \n\n", OutputStream::Stdout),
+    ];
+    let h = harness(Opts {
+        up_output,
+        ..Default::default()
+    });
+    assert!(h.stack.launch().await.ok);
+    let events = h.events.lock().unwrap().clone();
+    assert_eq!(
+        events.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
+        ["launch"; 4]
+    );
+    let types: Vec<_> = events
+        .iter()
+        .map(|(_, e)| e["type"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        types,
+        ["solve", "compose", "solve", "text"],
+        "a partial stdout line is held until its end, and is never joined to a stderr line"
+    );
+    assert_eq!(
+        events[3].1,
+        json!({"type": "text", "stream": "stdout", "line": "plain text"})
+    );
+}
+
+// @spec CTRL-STACK-038
+#[tokio::test]
+async fn a_partial_last_line_is_flushed_when_the_up_ends_and_an_over_long_line_is_dropped_naming_its_length()
+ {
+    let big = 1_048_576 + 10;
+    let up_output = vec![
+        chunk(&"x".repeat(600_000), OutputStream::Stdout),
+        chunk(
+            &format!("{}\nnext\n", "x".repeat(big - 600_000)),
+            OutputStream::Stdout,
+        ),
+        chunk("tail without newline", OutputStream::Stderr),
+    ];
+    let h = harness(Opts {
+        up_output,
+        ..Default::default()
+    });
+    assert!(h.stack.launch().await.ok);
+    let events: Vec<Value> = h
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, e)| e.clone())
+        .collect();
+    assert_eq!(
+        events[0],
+        json!({"type": "text", "stream": "stdout", "line": format!("[output line of {big} characters dropped]")})
+    );
+    assert_eq!(
+        events[1],
+        json!({"type": "text", "stream": "stdout", "line": "next"})
+    );
+    assert_eq!(
+        events[2],
+        json!({"type": "text", "stream": "stderr", "line": "tail without newline"})
+    );
+}
+
+// @spec CTRL-STACK-002
+#[tokio::test]
+async fn a_failed_up_reports_the_last_line_of_composes_error_message_before_any_text_line() {
+    let msg = "failed to solve: process did not complete\\nerror: boom";
+    let up_output = vec![
+        chunk("a text line first\n", OutputStream::Stderr),
+        chunk(
+            &format!("{{\"error\":true,\"message\":\"{msg}\"}}\n"),
+            OutputStream::Stderr,
+        ),
+        chunk("a later text line\n", OutputStream::Stderr),
+    ];
+    let h = harness(Opts {
+        up_output,
+        up_fail: Some("exit".into()),
+        ..Default::default()
+    });
+    let r = h.stack.launch().await;
+    assert_eq!((r.ok, r.detail.as_deref()), (false, Some("error: boom")));
+}
+
+// @spec CTRL-STACK-020
+#[tokio::test]
+async fn stop_all_restart_all_and_consolidate_run_no_command_with_an_output_callback() {
+    let seen_output = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
+    let seen = seen_output.clone();
+    let script: Arc<Script> = Arc::new(move |_f, args, opts| {
+        if opts.on_output.is_some() {
+            seen.lock().unwrap().push(args.to_vec());
+        }
+        let out = if args.iter().any(|a| a == "ps") && !args.iter().any(|a| a == "-q") {
+            ps(&[json!({"Service": "cortex", "State": "running"})])
+        } else if args[0] == "wait" {
+            "0\n".into()
+        } else {
+            String::new()
+        };
+        Ok(ExecOutput {
+            stdout: out,
+            stderr: String::new(),
+        })
+    });
+    let exec = Fake {
+        calls: Default::default(),
+        script,
+    };
+    let cwd = tempfile::tempdir().unwrap();
+    let heard = Arc::new(AtomicUsize::new(0));
+    let hh = heard.clone();
+    let stack = StackController::new(StackControllerOptions {
+        runtime: ComposeRuntimeOptions {
+            compose: ComposeBuilderOptions {
+                exec: exec.clone(),
+                cwd: cwd.path().to_path_buf(),
+                env: Default::default(),
+                on_path: Some(Box::new(|n, _| n == "docker")),
+                observe: NoGpu,
+                gpu: Some(GpuState::default()),
+            },
+            manifest: None,
+            provision: Arc::new(NoProvision::new()),
+            warn: Some(Arc::new(|_| {})),
+        },
+        on_phase: None,
+        on_output: Some(Arc::new(move |_k, _e| {
+            hh.fetch_add(1, Ordering::SeqCst);
+        })),
+        clock: None,
+    });
+    assert!(stack.stop_all().await.ok);
+    struct Restart;
+    impl cohost_control::stack::RestartUnit for Restart {
+        async fn restart_unit(&self, _id: &str) -> cohost_control::controller::ControlResult {
+            cohost_control::controller::ControlResult {
+                ok: true,
+                detail: None,
+                refused: None,
+            }
+        }
+    }
+    stack.restart_all(&Restart).await;
+    stack.consolidate().await;
+    assert!(
+        seen_output.lock().unwrap().is_empty(),
+        "{:?}",
+        seen_output.lock().unwrap()
+    );
+    assert_eq!(heard.load(Ordering::SeqCst), 0);
+}
+
+// @spec CTRL-STACK-009
+#[tokio::test]
+async fn consolidate_runs_the_fixed_one_shot_through_the_runtime_with_the_running_phase() {
+    let h = harness(Opts::default());
+    let r = h.stack.consolidate().await;
+    assert!(r.ok);
+    assert_eq!(
+        *h.phases.lock().unwrap(),
+        [("consolidate".to_string(), "running".to_string())]
+    );
+    let calls = h.calls.lock().unwrap().clone();
+    let run = calls
+        .iter()
+        .find(|c| c.args.iter().any(|a| a == "run"))
+        .unwrap();
+    assert!(run.args.iter().any(|a| a == "consolidate") && run.args.iter().any(|a| a == "--rm"));
+}

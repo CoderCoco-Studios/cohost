@@ -39,7 +39,7 @@ pub struct ComposeRuntime<E, S> {
     root: PathBuf,
     env: BTreeMap<String, String>,
     manifest: Vec<ServiceDef>,
-    provision: Arc<dyn Provisioner + Send + Sync>,
+    pub(crate) provision: Arc<dyn Provisioner + Send + Sync>,
     warn: Warn,
     /// The Compose argv builder every command of this runtime goes through.
     pub builder: ComposeBuilder<E, S>,

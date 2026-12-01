@@ -304,7 +304,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Comp
             }
         };
         match js_number(&w.stdout) {
-            Some(n) if n == 0.0 => {
+            Some(0.0) => {
                 let last = last_line(&out);
                 if last.is_empty() {
                     RuntimeResult::ok()

@@ -4,6 +4,8 @@ Service manifest, heartbeat contract and health derivation, start/stop/restart c
 
 ## Status
 
+**Native core control pass (in progress, #416):** 161 specs: 158 `[x]`, 1 `[ ]`, 2 `[D]`. The behavior is being ported to `crates/cohost-control` ([native-core](native-core.md)); the lifecycle lock's acquire became one step under an advisory lock on the data directory, which closes a race of the TypeScript lock (CTRL-LOCK-005, `crates/cohost-control/tests/lock.rs`).
+
 **#416 buffered exec (built):** 160 specs: 158 `[x]`, 0 `[ ]`, 2 `[D]`. A call of the default exec with no `onOutput` is buffered: it resolves on code 0 with no signal and otherwise rejects with the output, the code and the signal (CTRL-STACK-055), one stream holds at most 16 MiB (CTRL-STACK-056), and a command that ends with code 0 after its timeout's signal was sent has succeeded (CTRL-STACK-057); `crates/cohost-control/tests/process.rs`.
 
 **#402 pull progress (built):** 157 specs: 155 `[x]`, 0 `[ ]`, 2 `[D]`. `decodeBuildLine` keeps a layer event's `parent_id`, `current`, `total` and `percent` (CTRL-STACK-039); `BuildProgress` adds a `pulling` row per image Compose pulls, sums its layers' bytes and marks it `pulled` or `failed` (CTRL-STACK-054), and the first container event ends a row still pulling (CTRL-STACK-024); the launch end-to-end test removes the projects of killed earlier runs (CTRL-STACK-015).
@@ -38,7 +40,7 @@ Built since the one-place configuration design ([decision](../decisions/config-i
 - docs/intent/control-plane/control-plane-design.md
 
 ### EARS
-- docs/intent/control-plane/control-plane-specs.md (160 specs, prefix `CTRL`: 158 `[x]`, 0 `[ ]`, 2 `[D]`; CTRL-LAT-030 and -031 name the `perf:baseline` task of deployment #344)
+- docs/intent/control-plane/control-plane-specs.md (161 specs, prefix `CTRL`: 158 `[x]`, 1 `[ ]`, 2 `[D]`; CTRL-LAT-030 and -031 name the `perf:baseline` task of deployment #344)
 
 ### Tests
 - packages/control/test/build-progress.test.ts (build output streaming, the line decoder and the `BuildProgress` rows, CTRL-STACK-020 to 024, -038 to 040 and -045 to -048, over the captured Compose output in `packages/control/test/fixtures/compose-json/`), build-terminal.test.ts (the renderer, CTRL-STACK-041 to 044, -049 to -052)
@@ -90,7 +92,7 @@ Built since the one-place configuration design ([decision](../decisions/config-i
 | Runtime adapters | CTRL-RUNTIME-001 to -004, CTRL-RUNTIME-009 to -018 | 14 | 11 | 0 | 3 |
 | Controller guards and orchestration | CTRL-GUARD-001, -003 to -008 | 7 | 6 | 0 | 1 |
 | Stack controller | CTRL-STACK-001 to CTRL-STACK-057 | 57 | 57 | 0 | 0 |
-| Lifecycle lock | CTRL-LOCK-001 to CTRL-LOCK-004 | 4 | 4 | 0 | 0 |
+| Lifecycle lock | CTRL-LOCK-001 to CTRL-LOCK-005 | 5 | 4 | 1 | 0 |
 | Control configuration | CTRL-CONFIG-001 to CTRL-CONFIG-003 | 3 | 2 | 0 | 1 |
 | Health derivation | CTRL-HEALTH-001 to CTRL-HEALTH-011 | 11 | 11 | 0 | 0 |
 | Container healthcheck | CTRL-CHECK-001 to CTRL-CHECK-004 | 4 | 4 | 0 | 0 |

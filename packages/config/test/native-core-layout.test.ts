@@ -162,12 +162,13 @@ test("build:native builds the three wrappers in release mode into build/native",
 });
 
 // @spec CORE-BLD-004
-test("type-check and lint tasks run build:native first, and test:rust runs the pure crates' tests", { todo: TODO }, () => {
+test("build, type-check and lint tasks run build:native first, and test:rust runs the Rust tests", () => {
   const closure = (name: string, seen = new Set<string>()): Set<string> => {
     for (const d of task(name).depends) if (!seen.has(d)) { seen.add(d); closure(d, seen); }
     return seen;
   };
   assert.ok(closure("typecheck").has("build:native"), "typecheck builds the generated files first");
+  assert.ok(task("build:ts").depends.includes("build:native"), "tsc -b of the workspace needs the generated files");
   assert.ok(closure("lint:ts").has("build:native"));
   assert.match(task("test:rust").run.join("\n"), /cargo test --workspace/);
 });

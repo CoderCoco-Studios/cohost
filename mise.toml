@@ -61,7 +61,7 @@ outputs = ["packages/bus/native/cohost-bus.linux-x64-gnu.node", "build/native/co
 
 [tasks."build:ts"]
 description = "Compile every package and service (tsc -b, incremental)"
-depends = ["install"]
+depends = ["build:native", "install"]
 run = "tsc -b"
 
 [tasks."build:ui"]
@@ -86,7 +86,7 @@ run = "rm -rf packages/*/dist services/*/dist services/dashboard/dist-ui"
 
 [tasks.typecheck]
 description = "Type-check the workspace, the dashboard UI and the tests"
-depends = ["install"]
+depends = ["build:native", "install"]
 run = ["tsc -b", "tsc -p services/dashboard/ui --noEmit", "scripts/typecheck-tests.sh"]
 
 [tasks."lint:ts"]

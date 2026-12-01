@@ -104,6 +104,8 @@ struct Opts {
     provision: Option<Arc<dyn Provisioner + Send + Sync>>,
     env: Vec<(&'static str, &'static str)>,
     nvidia: Arc<Mutex<bool>>,
+    /// Callbacks that panic, as a bug in a caller's progress code would.
+    panic_callbacks: bool,
 }
 
 impl Default for Opts {
@@ -116,6 +118,7 @@ impl Default for Opts {
             provision: None,
             env: vec![("BASE", "1")],
             nvidia: Arc::new(Mutex::new(false)),
+            panic_callbacks: false,
         }
     }
 }
@@ -218,6 +221,7 @@ fn harness_with<S: StackReader + Send + Sync + 'static>(o: Opts, observe_reader:
     let events: Arc<Mutex<Vec<(String, Value)>>> = Default::default();
     let clock = Arc::new(FakeClock::default());
     let (p, e) = (phases.clone(), events.clone());
+    let panic_callbacks = o.panic_callbacks;
     let stack = StackController::new(StackControllerOptions {
         runtime: ComposeRuntimeOptions {
             compose: ComposeBuilderOptions {
@@ -236,12 +240,18 @@ fn harness_with<S: StackReader + Send + Sync + 'static>(o: Opts, observe_reader:
             provision: o.provision.unwrap_or_else(|| Arc::new(NoProvision::new())),
             warn: Some(Arc::new(|_| {})),
         },
-        on_phase: Some(Arc::new(move |k, ph| {
-            p.lock().unwrap().push((k.as_str().into(), ph.into()))
-        })),
-        on_output: Some(Arc::new(move |k, ev: &BuildEvent| {
-            e.lock().unwrap().push((k.as_str().into(), ev.to_json()))
-        })),
+        on_phase: Some(if panic_callbacks {
+            Arc::new(|_, _| panic!("a progress callback must not fail the action"))
+        } else {
+            Arc::new(move |k, ph| p.lock().unwrap().push((k.as_str().into(), ph.into())))
+        }),
+        on_output: Some(if panic_callbacks {
+            Arc::new(|_, _: &BuildEvent| panic!("a progress callback must not fail the action"))
+        } else {
+            Arc::new(move |k, ev: &BuildEvent| {
+                e.lock().unwrap().push((k.as_str().into(), ev.to_json()))
+            })
+        }),
         clock: Some(clock.clone()),
     });
     H {
@@ -1016,4 +1026,41 @@ async fn consolidate_runs_the_fixed_one_shot_through_the_runtime_with_the_runnin
         .find(|c| c.args.iter().any(|a| a == "run"))
         .unwrap();
     assert!(run.args.iter().any(|a| a == "consolidate") && run.args.iter().any(|a| a == "--rm"));
+}
+
+// @spec CTRL-STACK-020
+#[tokio::test]
+async fn a_callback_that_panics_does_not_fail_the_action_or_hide_later_lines() {
+    let ok = harness(Opts {
+        panic_callbacks: true,
+        up_output: vec![
+            chunk("one\ntwo\n", OutputStream::Stdout),
+            chunk("partial", OutputStream::Stderr),
+        ],
+        ..Default::default()
+    });
+    let r = ok.stack.launch().await;
+    assert!(r.ok, "{:?}", r.detail);
+    // Every line still reaches the failure detail's bookkeeping: the last compose-error message wins, as it would without a panic.
+    let msg = "failed to solve: x\\nerror: the last line";
+    let up_output = vec![
+        chunk("line one\n", OutputStream::Stderr),
+        chunk(
+            &format!("{{\"error\":true,\"message\":\"{msg}\"}}\nafter\nlast partial"),
+            OutputStream::Stderr,
+        ),
+    ];
+    let failing = harness(Opts {
+        panic_callbacks: true,
+        up_output,
+        up_fail: Some("exit".into()),
+        ..Default::default()
+    });
+    let r = failing.stack.rebuild().await;
+    assert!(!r.ok);
+    assert_eq!(r.detail.as_deref(), Some("error: the last line"));
+    assert!(
+        failing.stack.stop_all().await.ok,
+        "the other actions report phases too"
+    );
 }

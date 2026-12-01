@@ -354,7 +354,8 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
 
     fn phase(&self, kind: StackActionKind, phase: &str) {
         if let Some(f) = &self.on_phase {
-            f(kind, phase);
+            // A progress callback must not fail the action.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(kind, phase)));
         }
     }
 
@@ -665,7 +666,9 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
                     }
                 }
                 if let Some(f) = &on_output {
-                    f(kind, &event);
+                    // A progress callback must not fail the action, nor hide the lines after the one it failed on.
+                    let _ =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(kind, &event)));
                 }
             })
         };

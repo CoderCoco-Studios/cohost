@@ -89,6 +89,10 @@ pub struct StoreOptions {
     pub key_optional: bool,
     /// Whether a missing key file may be created (STORE-KEY-002); true by default.
     pub create_key: bool,
+    /// Whether a store this call creates is seeded from the examples (STORE-IO-005); false for the new store that replaces a damaged one.
+    pub seed: bool,
+    /// Where the seed examples are: `config/` under the workspace root by default.
+    pub seed_dir: Option<PathBuf>,
 }
 
 impl StoreOptions {
@@ -101,6 +105,8 @@ impl StoreOptions {
             warn: None,
             key_optional: false,
             create_key: true,
+            seed: true,
+            seed_dir: None,
         }
     }
 }
@@ -244,6 +250,70 @@ fn strip_secrets(section: &str, doc: &mut Value) -> Vec<String> {
         }
     }
     held
+}
+
+/// The examples a new store is seeded from (STORE-IO-005).
+pub const SEED_SETTINGS: &str = "config.example.yaml";
+pub const SEED_PERSONALITY: &str = "personality.example.md";
+pub const SEED_EXPRESSIONS: &str = "expressions.example.yaml";
+
+/// The result of splitting a settings tree into section documents.
+pub struct Split {
+    pub sections: Doc,
+    pub issues: Vec<StoreIssue>,
+    /// The paths of credentials the tree held, which were removed from it.
+    pub credentials: Vec<String>,
+}
+
+/// Splits a settings tree, nested as the schema nests it, into section documents (STORE-DB-005). A top-level key or `brain` key that
+/// names no section is an issue, as is a section that is not a mapping; values at secret paths are removed and listed.
+pub fn split_settings(tree: &Value) -> Split {
+    let mut out = Split {
+        sections: Map::new(),
+        issues: Vec::new(),
+        credentials: Vec::new(),
+    };
+    let map = match tree {
+        Value::Null => return out,
+        Value::Object(m) => m,
+        _ => {
+            out.issues.push(StoreIssue {
+                path: String::new(),
+                message: "the settings must be a mapping of sections".into(),
+            });
+            return out;
+        }
+    };
+    let mut take = |path: String, value: &Value| {
+        if !SECTION_PATHS.contains(&path.as_str()) {
+            out.issues.push(StoreIssue {
+                path,
+                message: "not a settings section of this build".into(),
+            });
+            return;
+        }
+        if value.is_null() {
+            return;
+        }
+        let mut doc = coerce_empty_numbers(value);
+        if doc.is_object() {
+            out.credentials.extend(strip_secrets(&path, &mut doc));
+            if doc.as_object().is_some_and(Map::is_empty) {
+                return;
+            }
+        }
+        out.sections.insert(path, doc);
+    };
+    for (k, v) in map {
+        match (k.as_str(), v) {
+            ("brain", Value::Object(sub)) => sub
+                .iter()
+                .for_each(|(s, sv)| take(format!("brain.{s}"), sv)),
+            ("brain", Value::Null) => {}
+            _ => take(k.clone(), v),
+        }
+    }
+    out
 }
 
 /// The nested settings tree of section documents, sparse: what an export's `settings` holds.
@@ -738,19 +808,20 @@ impl Store {
             },
         )?;
         let empty: i64 = db.read_one("SELECT count(*) FROM sqlite_master")?;
+        let mut created = false;
         if empty == 0 {
             // A new file has no tables: create them and the meta rows in one transaction; a program that loses the race finds them made.
             let store_id = random_hex(16)?;
-            db.immediate(|c| {
+            created = db.immediate(|c| {
                 c.execute_batch(SCHEMA_SQL)?;
                 if meta_get(c, "schema_version")?.is_some() {
-                    return Ok(());
+                    return Ok(false);
                 }
                 meta_set(c, "schema_version", &SCHEMA_VERSION.to_string())?;
                 meta_set(c, "store_id", &store_id)?;
                 meta_set(c, "revision", "0")?;
                 meta_set(c, "created_at", &now())?;
-                Ok(())
+                Ok(true)
             })?;
         }
         check_shape(&db, &file)?;
@@ -770,7 +841,93 @@ impl Store {
         let process = Notice::process();
         let notice = opts.notice.as_ref().unwrap_or(&process);
         store.load_key(notice, opts.key_optional, opts.create_key)?;
+        if created && opts.seed {
+            let dir = match &opts.seed_dir {
+                Some(d) => d.clone(),
+                None => {
+                    let cwd = std::env::current_dir().unwrap_or_default();
+                    cohost_config::paths::find_workspace_root(&cwd)
+                        .unwrap_or(cwd)
+                        .join("config")
+                }
+            };
+            let issues = store.seed(&dir)?;
+            if !issues.is_empty() {
+                let file = store.file.clone();
+                drop(store);
+                for f in [
+                    file.display().to_string(),
+                    format!("{}-wal", file.display()),
+                    format!("{}-shm", file.display()),
+                ] {
+                    let _ = fs::remove_file(f);
+                }
+                let list = issues
+                    .iter()
+                    .map(|i| {
+                        format!(
+                            "  {}: {}",
+                            if i.path.is_empty() { "(file)" } else { &i.path },
+                            i.message
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                return Err(StoreError::invalid(
+                    format!("the seed examples do not validate:\n{list}"),
+                    issues,
+                ));
+            }
+        }
         Ok(store)
+    }
+
+    /// Seeds a new store from the committed examples (STORE-IO-005); returns the issues that stop it.
+    // @spec STORE-IO-005
+    pub fn seed(&mut self, dir: &Path) -> Result<Vec<StoreIssue>, StoreError> {
+        let read = |name: &str| fs::read_to_string(dir.join(name)).ok();
+        let issue = |message: String| {
+            vec![StoreIssue {
+                path: String::new(),
+                message,
+            }]
+        };
+        let Some(settings_text) = read(SEED_SETTINGS) else {
+            return Ok(issue(format!(
+                "no seed: {} cannot be read",
+                dir.join(SEED_SETTINGS).display()
+            )));
+        };
+        let yaml = |text: &str| {
+            cohost_config::yaml::parse_yaml(text)
+                .map_err(|e| format!("a seed example is not valid YAML: {}", e.message()))
+        };
+        let tree = match yaml(&settings_text) {
+            Ok(t) => t,
+            Err(m) => return Ok(issue(m)),
+        };
+        let expressions = match read(SEED_EXPRESSIONS).map(|t| yaml(&t)).transpose() {
+            Ok(e) => e,
+            Err(m) => return Ok(issue(m)),
+        };
+        let split = split_settings(&tree);
+        if !split.issues.is_empty() {
+            return Ok(split.issues);
+        }
+        let change = StoreChange {
+            sections: Some(split.sections),
+            replace_sections: true,
+            personality: read(SEED_PERSONALITY).map(Some),
+            expressions: expressions.filter(|e| !e.is_null()).map(Some),
+            ..StoreChange::default()
+        };
+        Ok(match self.write(&change, &WriteOptions::default())? {
+            WriteResult::Committed { .. } => Vec::new(),
+            WriteResult::Invalid { issues } => issues,
+            WriteResult::Conflict { .. } => {
+                issue("the store changed while it was being seeded".into())
+            }
+        })
     }
 
     pub fn file(&self) -> &Path {

@@ -51,7 +51,13 @@ impl TokenVerifier {
     }
 }
 
-fn scrypt_hash(value: &str, salt: &[u8], n: u64, r: u32, p: u32) -> Result<Vec<u8>, StoreError> {
+pub(crate) fn scrypt_hash(
+    value: &str,
+    salt: &[u8],
+    n: u64,
+    r: u32,
+    p: u32,
+) -> Result<Vec<u8>, StoreError> {
     if !n.is_power_of_two() || n < 2 {
         return Err(StoreError::new(
             "usage",

@@ -40,6 +40,7 @@ impl Env {
             warn: Box::new(move |t| warn.borrow_mut().push(t.to_string())),
         });
         o.warn = Some(Box::new(|_| {}));
+        o.seed = false;
         o
     }
     /// The store with the keys the schema requires (it has no default for a name, a model or the avatar's two links), written

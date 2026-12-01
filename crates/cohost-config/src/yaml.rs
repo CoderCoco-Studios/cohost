@@ -477,14 +477,7 @@ fn dump_into(v: &Value, indent: usize, out: &mut String) {
                 match val {
                     Value::Object(m) if !m.is_empty() => dump_into(val, indent + 2, out),
                     Value::Array(a) if !a.is_empty() => dump_into(val, indent + 2, out),
-                    Value::String(s) if !is_scalar_text(s) => {
-                        out.push_str("|-\n");
-                        for line in s.split('\n') {
-                            out.push_str(&" ".repeat(indent + 2));
-                            out.push_str(line);
-                            out.push('\n');
-                        }
-                    }
+                    Value::String(s) if !is_scalar_text(s) => block_scalar(s, indent + 2, out),
                     other => {
                         out.push_str(&if other.is_object() {
                             "{}".into()
@@ -505,6 +498,28 @@ fn dump_into(v: &Value, indent: usize, out: &mut String) {
     }
 }
 
+/// A multi-line string as a literal block scalar whose chomping indicator keeps the text's trailing newlines: `|-` for none, `|` for
+/// one, `|+` for more, so it reads back as the same string. Blank lines carry no padding.
+fn block_scalar(s: &str, indent: usize, out: &mut String) {
+    let body = s.trim_end_matches('\n');
+    let trailing = s.len() - body.len();
+    out.push_str(match trailing {
+        0 => "|-\n",
+        1 => "|\n",
+        _ => "|+\n",
+    });
+    for line in body.split('\n') {
+        if !line.is_empty() {
+            out.push_str(&" ".repeat(indent));
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    for _ in 1..trailing {
+        out.push('\n');
+    }
+}
+
 fn dump_value_after_key(val: &Value, indent: usize, out: &mut String) {
     match val {
         Value::Object(m) if !m.is_empty() => {
@@ -518,12 +533,8 @@ fn dump_value_after_key(val: &Value, indent: usize, out: &mut String) {
         Value::Object(_) => out.push_str(" {}\n"),
         Value::Array(_) => out.push_str(" []\n"),
         Value::String(s) if !is_scalar_text(s) => {
-            out.push_str(" |-\n");
-            for line in s.split('\n') {
-                out.push_str(&" ".repeat(indent + 2));
-                out.push_str(line);
-                out.push('\n');
-            }
+            out.push(' ');
+            block_scalar(s, indent + 2, out);
         }
         other => {
             out.push(' ');
@@ -540,14 +551,7 @@ fn dump_value_after_key(val: &Value, indent: usize, out: &mut String) {
 pub fn dump_yaml(v: &Value) -> String {
     let mut out = String::new();
     match v {
-        Value::String(s) if !is_scalar_text(s) => {
-            out.push_str("|-\n");
-            for line in s.split('\n') {
-                out.push_str("  ");
-                out.push_str(line);
-                out.push('\n');
-            }
-        }
+        Value::String(s) if !is_scalar_text(s) => block_scalar(s, 2, &mut out),
         _ => dump_into(v, 0, &mut out),
     }
     out

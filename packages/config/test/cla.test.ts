@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { AGENT_EMAIL, AGENT_NAME, BOT_ID, MARKER, SIGN_PHRASE, run } from "../../../scripts/cla/cla.mjs";
+import { AGENT_EMAIL, AGENT_LOGIN, AGENT_NAME, BOT_ID, MARKER, SIGN_PHRASE, run } from "../../../scripts/cla/cla.mjs";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const REPO = "acme/widget";
@@ -419,7 +419,17 @@ test("an agent commit is the pull request opener's: it passes when the opener ha
 });
 
 // @spec DEPLOY-CI-013
-test("a commit that only carries the agent's name is not exempt: both the name and the email must match, and the commit must have no account", async () => {
+test("an agent commit GitHub links to the agent's own account counts as the opener's, and one linked to anyone else does not", async () => {
+  const agentAccount: User = { login: AGENT_LOGIN, id: 41898283 };
+  const linked: Commit = { author: agentAccount, committer: agentAccount, name: AGENT_NAME, email: AGENT_EMAIL };
+  assert.equal(await check(fakeGitHub({ commits: [linked] }), "pull_request_target", prEvent()), 0, "the opener, CoderCoco, signed");
+  assert.equal(await check(fakeGitHub({ commits: [linked], opener: alice }), "pull_request_target", prEvent("opened", false, alice)), 1, "the opener answers for it");
+  const mixed: Commit = { author: agentAccount, committer: alice, name: AGENT_NAME, email: AGENT_EMAIL };
+  assert.equal(await check(fakeGitHub({ commits: [mixed] }), "pull_request_target", prEvent()), 1, "a commit another account committed is that account's");
+});
+
+// @spec DEPLOY-CI-013
+test("a commit that only carries the agent's name is not exempt: both the name and the email must match, and the commit's accounts must be none or the agent's own", async () => {
   const wrongEmail = fakeGitHub({ commits: [{ author: null, committer: null, name: AGENT_NAME, email: "someone@example.com" }] });
   assert.equal(await check(wrongEmail, "pull_request_target", prEvent()), 1);
   const wrongName = fakeGitHub({ commits: [{ author: null, committer: null, name: "Claude Two", email: AGENT_EMAIL }] });

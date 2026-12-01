@@ -165,5 +165,7 @@ pub fn fail(stderr: &str) -> Result<ExecOutput, ExecError> {
         stdout: String::new(),
         stderr: stderr.into(),
         code: Some(1),
+        signal: None,
+        killed: false,
     })
 }

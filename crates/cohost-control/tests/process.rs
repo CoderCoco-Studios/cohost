@@ -221,3 +221,97 @@ async fn a_panicking_output_callback_does_not_fail_the_command() {
         .unwrap();
     assert_eq!(r.stdout.trim(), "hi");
 }
+
+// @spec CTRL-STACK-021
+#[tokio::test]
+async fn a_buffered_command_that_prints_without_end_is_stopped_at_the_buffer_cap() {
+    let t0 = Instant::now();
+    let e = ProcessExec::new(300, 200)
+        .exec("yes", &[], &opts())
+        .await
+        .unwrap_err();
+    assert!(e.message.contains("maxBuffer exceeded"), "{}", e.message);
+    assert!(e.killed);
+    assert!(t0.elapsed() < Duration::from_secs(20), "{:?}", t0.elapsed());
+    assert!(
+        e.stdout.len() <= 16 * 1024 * 1024,
+        "the output kept is capped: {}",
+        e.stdout.len()
+    );
+}
+
+// @spec CTRL-STACK-021
+#[tokio::test]
+async fn a_program_that_exits_at_its_timeout_is_not_reported_as_timed_out() {
+    // The program exits 0 at about the moment the timeout fires; whichever the runtime sees first, an exit that happened is an exit.
+    for _ in 0..20 {
+        let mut o = opts();
+        o.timeout_ms = Some(100);
+        let r = ProcessExec::default()
+            .exec("sh", &sh("sleep 0.1; exit 0"), &o)
+            .await;
+        if let Err(e) = r {
+            assert!(
+                !e.killed || e.signal.is_some(),
+                "a clean exit became a timeout: {e:?}"
+            );
+        }
+    }
+}
+
+// @spec CTRL-STACK-021
+#[tokio::test]
+async fn a_signal_is_named_as_node_names_it() {
+    let e = ProcessExec::default()
+        .exec("sh", &sh("kill -USR1 $$"), &opts())
+        .await
+        .unwrap_err();
+    assert_eq!(e.signal.as_deref(), Some("SIGUSR1"));
+    let e = ProcessExec::default()
+        .exec("sh", &sh("kill -SEGV $$"), &opts())
+        .await
+        .unwrap_err();
+    assert_eq!(e.signal.as_deref(), Some("SIGSEGV"));
+}
+
+// @spec CTRL-STACK-021
+#[tokio::test]
+async fn invalid_utf8_is_replaced_without_slowing_the_reader() {
+    let (o, chunks) = recording(opts());
+    let t0 = Instant::now();
+    ProcessExec::default()
+        .exec("sh", &sh("head -c 65536 /dev/zero | tr '\\0' '\\377'"), &o)
+        .await
+        .unwrap();
+    let all: String = chunks
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(c, _)| c.as_str())
+        .collect();
+    assert_eq!(all.chars().count(), 65_536);
+    assert!(all.chars().all(|c| c == '\u{FFFD}'));
+    assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
+}
+
+// @spec CTRL-STACK-021
+#[tokio::test]
+async fn a_cancelled_exec_stops_forwarding_output() {
+    let (o, chunks) = recording(opts());
+    let args = sh("sleep 15 & while :; do echo tick; sleep 0.05; done");
+    let exec = ProcessExec::default();
+    let fut = exec.exec("sh", &args, &o);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(300), fut)
+            .await
+            .is_err(),
+        "the command was still running"
+    );
+    let seen = chunks.lock().unwrap().len();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(
+        chunks.lock().unwrap().len(),
+        seen,
+        "no reader outlives the cancelled exec"
+    );
+}

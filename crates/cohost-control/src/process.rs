@@ -50,31 +50,39 @@ struct Tail {
 }
 
 impl Tail {
-    fn push(&mut self, chunk: &str, keep_tail: bool) {
-        self.text.push_str(chunk);
-        self.units += chunk.chars().map(char::len_utf16).sum::<usize>();
-        if keep_tail {
-            if self.units > STREAM_TAIL_CHARS {
-                let skip = self.units - STREAM_TAIL_CHARS;
-                let mut dropped = 0;
-                let cut = self
-                    .text
-                    .char_indices()
-                    .find(|(_, c)| {
-                        let past = dropped >= skip;
-                        if !past {
-                            dropped += c.len_utf16();
-                        }
-                        past
-                    })
-                    .map(|(i, _)| i)
-                    .unwrap_or(self.text.len());
-                self.text.drain(..cut);
-                self.units = self.text.chars().map(char::len_utf16).sum();
+    /// Appends `chunk`; true when a buffered stream (`keep_tail` false) has reached its cap, in which case the excess is not kept.
+    fn push(&mut self, chunk: &str, keep_tail: bool) -> bool {
+        let n: usize = chunk.chars().map(char::len_utf16).sum();
+        if !keep_tail {
+            if self.overflowed || self.units + n > MAX_BUFFER {
+                self.overflowed = true;
+                return true;
             }
-        } else if self.text.len() > MAX_BUFFER {
-            self.overflowed = true;
+            self.text.push_str(chunk);
+            self.units += n;
+            return false;
         }
+        self.text.push_str(chunk);
+        self.units += n;
+        if self.units > STREAM_TAIL_CHARS {
+            let skip = self.units - STREAM_TAIL_CHARS;
+            let mut dropped = 0;
+            let cut = self
+                .text
+                .char_indices()
+                .find(|(_, c)| {
+                    let past = dropped >= skip;
+                    if !past {
+                        dropped += c.len_utf16();
+                    }
+                    past
+                })
+                .map(|(i, _)| i)
+                .unwrap_or(self.text.len());
+            self.text.drain(..cut);
+            self.units = self.text.chars().map(char::len_utf16).sum();
+        }
+        false
     }
 }
 
@@ -88,30 +96,33 @@ impl Utf8Chunks {
     fn decode(&mut self, bytes: &[u8]) -> String {
         self.held.extend_from_slice(bytes);
         let mut out = String::new();
+        let mut at = 0;
         loop {
-            match std::str::from_utf8(&self.held) {
+            match std::str::from_utf8(&self.held[at..]) {
                 Ok(s) => {
                     out.push_str(s);
-                    self.held.clear();
-                    return out;
+                    at = self.held.len();
+                    break;
                 }
                 Err(e) => {
-                    let (good, rest) = self.held.split_at(e.valid_up_to());
-                    out.push_str(std::str::from_utf8(good).unwrap_or(""));
+                    let good = at + e.valid_up_to();
+                    out.push_str(std::str::from_utf8(&self.held[at..good]).unwrap_or(""));
                     match e.error_len() {
                         // An incomplete character at the end: wait for the rest of it.
                         None => {
-                            self.held = rest.to_vec();
-                            return out;
+                            at = good;
+                            break;
                         }
                         Some(n) => {
                             out.push('\u{FFFD}');
-                            self.held = rest[n..].to_vec();
+                            at = good + n;
                         }
                     }
                 }
             }
         }
+        self.held.drain(..at);
+        out
     }
 
     fn finish(&mut self) -> String {
@@ -128,6 +139,7 @@ async fn read_stream<R: tokio::io::AsyncRead + Unpin>(
     which: OutputStream,
     tail: Arc<Mutex<Tail>>,
     on_output: Option<OnOutput>,
+    overflow: Arc<tokio::sync::Notify>,
 ) {
     let mut buf = vec![0u8; 16 * 1024];
     let mut dec = Utf8Chunks::default();
@@ -135,7 +147,10 @@ async fn read_stream<R: tokio::io::AsyncRead + Unpin>(
         if s.is_empty() {
             return;
         }
-        tail.lock().unwrap().push(s, on_output.is_some());
+        if tail.lock().unwrap().push(s, on_output.is_some()) {
+            overflow.notify_one();
+            return;
+        }
         if let Some(f) = &on_output {
             // A progress callback must not fail the command.
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(s, which)));
@@ -150,18 +165,76 @@ async fn read_stream<R: tokio::io::AsyncRead + Unpin>(
     emit(&dec.finish());
 }
 
+/// The name of a Linux signal, as Node reports it.
 fn signal_name(n: i32) -> String {
-    match n {
-        1 => "SIGHUP".into(),
-        2 => "SIGINT".into(),
-        3 => "SIGQUIT".into(),
-        6 => "SIGABRT".into(),
-        9 => "SIGKILL".into(),
-        11 => "SIGSEGV".into(),
-        13 => "SIGPIPE".into(),
-        14 => "SIGALRM".into(),
-        15 => "SIGTERM".into(),
-        n => format!("SIG{n}"),
+    const NAMES: [&str; 32] = [
+        "",
+        "SIGHUP",
+        "SIGINT",
+        "SIGQUIT",
+        "SIGILL",
+        "SIGTRAP",
+        "SIGABRT",
+        "SIGBUS",
+        "SIGFPE",
+        "SIGKILL",
+        "SIGUSR1",
+        "SIGSEGV",
+        "SIGUSR2",
+        "SIGPIPE",
+        "SIGALRM",
+        "SIGTERM",
+        "SIGSTKFLT",
+        "SIGCHLD",
+        "SIGCONT",
+        "SIGSTOP",
+        "SIGTSTP",
+        "SIGTTIN",
+        "SIGTTOU",
+        "SIGURG",
+        "SIGXCPU",
+        "SIGXFSZ",
+        "SIGVTALRM",
+        "SIGPROF",
+        "SIGWINCH",
+        "SIGIO",
+        "SIGPWR",
+        "SIGSYS",
+    ];
+    match usize::try_from(n).ok().and_then(|i| NAMES.get(i)) {
+        Some(name) if !name.is_empty() => (*name).to_string(),
+        _ => format!("SIG{n}"),
+    }
+}
+
+/// Aborts the tasks it holds when dropped, so a cancelled exec leaves no reader or writer behind.
+struct AbortOnDrop(Vec<tokio::task::AbortHandle>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        for h in &self.0 {
+            h.abort();
+        }
+    }
+}
+
+/// SIGTERM, then SIGKILL after `grace_ms` unless the process has exited by then; the exit is checked first at every step.
+async fn terminate(
+    child: &mut tokio::process::Child,
+    pid: Option<u32>,
+    grace_ms: u64,
+) -> std::io::Result<std::process::ExitStatus> {
+    if let Some(s) = child.try_wait()? {
+        return Ok(s);
+    }
+    send(pid, libc::SIGTERM);
+    tokio::select! {
+        biased;
+        s = child.wait() => s,
+        _ = tokio::time::sleep(Duration::from_millis(grace_ms)) => {
+            send(pid, libc::SIGKILL);
+            child.wait().await
+        }
     }
 }
 
@@ -201,7 +274,7 @@ impl Exec for ProcessExec {
         // The input goes to standard input only; a program that exits before reading it reports its own failure.
         let stdin = child.stdin.take();
         let input = opts.input.clone();
-        tokio::spawn(async move {
+        let stdin_task = tokio::spawn(async move {
             if let Some(mut s) = stdin {
                 if let Some(text) = input {
                     let _ = s.write_all(text.as_bytes()).await;
@@ -214,18 +287,21 @@ impl Exec for ProcessExec {
             Arc::new(Mutex::new(Tail::default())),
             Arc::new(Mutex::new(Tail::default())),
         ];
+        let overflow = Arc::new(tokio::sync::Notify::new());
         let readers = [
             tokio::spawn(read_stream(
                 child.stdout.take().unwrap(),
                 OutputStream::Stdout,
                 tails[0].clone(),
                 opts.on_output.clone(),
+                overflow.clone(),
             )),
             tokio::spawn(read_stream(
                 child.stderr.take().unwrap(),
                 OutputStream::Stderr,
                 tails[1].clone(),
                 opts.on_output.clone(),
+                overflow.clone(),
             )),
         ];
 
@@ -234,20 +310,30 @@ impl Exec for ProcessExec {
         ));
         tokio::pin!(timeout);
         let mut timed_out = false;
+        let mut capped = false;
+        let _guard = AbortOnDrop(vec![
+            stdin_task.abort_handle(),
+            readers[0].abort_handle(),
+            readers[1].abort_handle(),
+        ]);
         let status = tokio::select! {
+            biased;
             s = child.wait() => s,
+            _ = overflow.notified() => {
+                capped = true;
+                terminate(&mut child, pid, self.kill_grace_ms).await
+            }
             _ = &mut timeout => {
-                timed_out = true;
-                send(pid, libc::SIGTERM);
-                tokio::select! {
-                    s = child.wait() => s,
-                    _ = tokio::time::sleep(Duration::from_millis(self.kill_grace_ms)) => {
-                        send(pid, libc::SIGKILL);
-                        child.wait().await
-                    }
+                // An exit that happened first is not a timeout.
+                if let Ok(Some(s)) = child.try_wait() {
+                    Ok(s)
+                } else {
+                    timed_out = true;
+                    terminate(&mut child, pid, self.kill_grace_ms).await
                 }
             }
         };
+        stdin_task.abort();
 
         // The process has ended; a program it started can still hold the pipes, so wait only a while for them to close.
         let aborts: Vec<_> = readers.iter().map(|r| r.abort_handle()).collect();
@@ -294,7 +380,7 @@ impl Exec for ProcessExec {
             stderr,
             code: status.code(),
             signal,
-            killed: timed_out,
+            killed: timed_out || capped,
         })
     }
 }

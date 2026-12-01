@@ -26,7 +26,8 @@ use crate::keys::{
 };
 use crate::paths::{iso, store_dir, store_file};
 pub use crate::recovery::{
-    BackupFile, daily_backup, list_backups, move_damaged_aside, restore_backup,
+    BackupFile, StorePeek, daily_backup, list_backups, move_damaged_aside, peek_store,
+    restore_backup,
 };
 
 /// The newest schema version this build knows (STORE-DB-007).
@@ -1208,24 +1209,15 @@ impl Store {
         let problem = self.key_problem.clone();
         let (store_id, file) = (self.store_id.clone(), self.file.clone());
         self.db.read(|c| {
-            if let Some(p) = &problem {
-                return Err(p.clone());
-            }
-            Vault {
-                key: key.as_ref(),
-                problem: problem.as_ref(),
-                store_id: &store_id,
-                file: &file,
-            }
-            .verify(c)?;
-            let issues = issues_of(c)?;
-            if !issues.is_empty() {
-                return Err(invalid_error(&issues));
-            }
-            Ok(StackRead {
-                config: config_of(c)?,
-                credentials: secret_paths_of(c)?,
-            })
+            stack_read_in(
+                c,
+                &Vault {
+                    key: key.as_ref(),
+                    problem: problem.as_ref(),
+                    store_id: &store_id,
+                    file: &file,
+                },
+            )
         })
     }
 
@@ -1417,6 +1409,22 @@ impl Store {
             &only,
         )
     }
+}
+
+/// The stack read inside a read transaction (STORE-SET-008).
+pub(crate) fn stack_read_in(c: &Connection, vault: &Vault<'_>) -> Result<StackRead, StoreError> {
+    if let Some(p) = vault.problem {
+        return Err(p.clone());
+    }
+    vault.verify(c)?;
+    let issues = issues_of(c)?;
+    if !issues.is_empty() {
+        return Err(invalid_error(&issues));
+    }
+    Ok(StackRead {
+        config: config_of(c)?,
+        credentials: secret_paths_of(c)?,
+    })
 }
 
 /// The dashboard's retry delays for a write blocked past its timeout (STORE-SET-004).
@@ -1729,4 +1737,59 @@ pub fn check_store(opts: &StoreOptions) -> Result<Vec<StoreProblem>, StoreError>
             path: Some(i.path),
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // @spec STORE-SET-008
+    #[test]
+    fn a_read_transaction_does_not_see_a_write_another_connection_commits_meanwhile() {
+        let dir = tempfile::tempdir().unwrap();
+        let keys = dir.path().join("keys");
+        fs::create_dir_all(&keys).unwrap();
+        let open = |seed: bool| {
+            let mut o = StoreOptions::new(&dir.path().join("data"));
+            o.key_file = Some(keys.join("master.key"));
+            o.seed = seed;
+            o.warn = Some(Box::new(|_| {}));
+            o.notice = Some(Notice {
+                is_tty: false,
+                write: Box::new(|_| {}),
+                warn: Box::new(|_| {}),
+            });
+            Store::open(&o).unwrap()
+        };
+        let mut reader = open(false);
+        let mut other = open(false);
+        let change = StoreChange {
+            secrets: Some([("llm.openai.api_key".to_string(), Some("sk".to_string()))].into()),
+            ..StoreChange::default()
+        };
+        let seen = reader
+            .db
+            .read(|c| {
+                let before = secret_paths_of(c)?;
+                // Another program writes in the middle of the read; the schema's required keys are absent, so the write is refused and
+                // the credential is written straight through the other connection instead.
+                let _ = other.write(&change, &WriteOptions::default());
+                other
+                    .db
+                    .conn()
+                    .execute_batch("INSERT INTO meta (key, value) VALUES ('mid-read', '1')")?;
+                Ok((before, secret_paths_of(c)?, meta_get(c, "mid-read")?))
+            })
+            .unwrap();
+        assert_eq!(seen.0, seen.1);
+        assert_eq!(
+            seen.2, None,
+            "a later write does not reach the transaction already reading"
+        );
+        assert_eq!(
+            meta_get(reader.db.conn(), "mid-read").unwrap().as_deref(),
+            Some("1"),
+            "a later read sees it"
+        );
+    }
 }

@@ -3,6 +3,7 @@
  * (settings-store STORE-IO-005), with the test control token set (STORE-TOK-001), and optional edits of the stored sections.
  * Nothing touches the owner's store or key file.
  */
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -47,14 +48,17 @@ export async function testStore(o: { edits?: Edits; token?: boolean; opts?: Stor
  * into the database file under `dataDir`, and bumps the revision; `doc` null removes the row.
  */
 export function rawSection(dataDir: string, path: string, doc: unknown): void {
-  const db = new DatabaseSync(storeFile(dataDir));
-  try {
-    if (doc === null) db.prepare("DELETE FROM sections WHERE path = ?").run(path);
-    else db.prepare("INSERT INTO sections (path, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT (path) DO UPDATE SET doc = excluded.doc").run(path, JSON.stringify(doc), new Date().toISOString());
+  // Another program writes: a child process, because the addon's SQLite and node:sqlite's are two library copies whose file locks and WAL
+  // clean-up on close do not see each other inside one process.
+  execFileSync(process.execPath, ["-e", `
+    const { DatabaseSync } = require("node:sqlite");
+    const [file, path, doc] = process.argv.slice(1);
+    const db = new DatabaseSync(file);
+    if (doc === "null") db.prepare("DELETE FROM sections WHERE path = ?").run(path);
+    else db.prepare("INSERT INTO sections (path, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT (path) DO UPDATE SET doc = excluded.doc").run(path, doc, new Date().toISOString());
     db.exec("UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'revision'");
-  } finally {
     db.close();
-  }
+  `, storeFile(dataDir), path, JSON.stringify(doc)], { stdio: ["ignore", "ignore", "ignore"] });
 }
 
 /** The stored document of section `path`, `{}` when none is stored. */

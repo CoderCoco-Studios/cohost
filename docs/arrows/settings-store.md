@@ -34,7 +34,7 @@
 - services/dashboard/test/recovery.test.ts, recovery-start.test.ts, settings.test.ts, secrets.test.ts, expressions.test.ts, routes.test.ts, service.test.ts, deliver.test.ts, unlock.test.ts
 
 ### Code
-- packages/store/src/ (`db.ts`, `store.ts`, `keys.ts`, `token.ts`, `paths.ts`, `errors.ts`, `codec.ts`, `outbox.ts`, `project.ts`, `deliver.ts`, `cli/`); the `config:*` tasks of `mise.toml`
+- crates/cohost-store/src/ (`db.rs`, `store.rs`, `keys.rs`, `token.rs`, `recovery.rs`, `codec.rs`, `outbox.rs`, `projection.rs`, `delivery.rs`), crates/cohost-store-node/, packages/store/src/ (the facade: `native.ts`, `store.ts`, `keys.ts`, `token.ts`, `paths.ts`, `errors.ts`, `codec.ts`, `outbox.ts`, `project.ts`, `deliver.ts`, `cli/`); the `config:*` tasks of `mise.toml`
 - packages/config/src/units.ts, projection.ts, outbox.ts; packages/shared/src/credentials.ts, state.ts
 - packages/control/src/provision.ts, run-unit.ts; services/dashboard/src/recovery.ts, settings.ts, secrets.ts, expressions.ts, access.ts, deliver.ts
 
@@ -43,7 +43,7 @@
 **Purpose:** one place for every setting and credential, with no credential on disk in plaintext and no service touching the store.
 
 **Key Components:**
-1. `db.ts`: the one wrapper of `node:sqlite`.
-2. `keys.ts`, `token.ts`: the master key file, AES-256-GCM values, the scrypt verifier, the session and listener keys.
-3. `project.ts`, `deliver.ts`: projections and the credentials message (`docker exec` into `/run/cohost`, or a pipe from the unit runner).
-4. `codec.ts`, `cli/*.ts`: export, import and the `config:*` tasks.
+1. `db.rs`: the one module of the crate that opens a database.
+2. `keys.rs`, `token.rs`: the master key file, AES-256-GCM values, the scrypt verifier, the session and listener keys.
+3. `projection.rs`, `delivery.rs`: projections and the credentials message (`docker exec` into `/run/cohost`, or a pipe from the unit runner).
+4. `codec.rs`, and the facade's `cli/*.ts`: export, import and the `config:*` tasks.

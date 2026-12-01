@@ -251,3 +251,24 @@ fn a_key_directory_others_can_write_is_refused_and_a_missing_one_is_not() {
     assert!(err.message.contains("chmod 700"), "{}", err.message);
     fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
 }
+
+// @spec STORE-KEY-009
+#[test]
+fn two_key_files_moved_aside_in_the_same_second_both_survive_and_the_later_takes_the_next_name() {
+    use cohost_store::keys::keep_key_file_at;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("master.key");
+    std::fs::write(&file, "one").unwrap();
+    let a = keep_key_file_at(&file, "discarded", 1_795_000_000).unwrap();
+    // A moved-aside key file is removed from its place, so the kept name is the only link left to it.
+    std::fs::remove_file(&file).unwrap();
+    std::fs::write(&file, "two").unwrap();
+    let b = keep_key_file_at(&file, "discarded", 1_795_000_000).unwrap();
+    assert_ne!(a, b);
+    assert!(
+        b.to_string_lossy().ends_with("1Z") || b.to_string_lossy().contains("discarded-"),
+        "{b:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "one");
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "two");
+}

@@ -500,6 +500,7 @@ fn quiet(opts: &StoreOptions) -> StoreOptions {
     o.profile = opts.profile;
     o.key_optional = true;
     o.create_key = false;
+    o.seed = false;
     o.warn = Some(Box::new(|_| {}));
     o.notice = Some(Notice {
         is_tty: false,
@@ -623,4 +624,49 @@ pub fn restore_backup(source: &Path, opts: &StoreOptions) -> Result<i64, StoreEr
         live.install_key(&k)?;
     }
     Ok(revision)
+}
+
+/// What a read-only look at the store finds, whatever else is wrong with it: the token verifier's text, the stored `dashboard` section and
+/// the revision.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StorePeek {
+    pub verifier: Option<String>,
+    pub dashboard: Option<serde_json::Value>,
+    pub revision: Option<i64>,
+}
+
+/// Reads the token verifier, the stored `dashboard` section and the revision through a read-only connection, running no check, creating
+/// nothing and needing no key: what the dashboard's recovery mode (its gate and its address) and `mise run dashboard:unlock` (its port)
+/// read. `None` when the file is missing or cannot be read.
+pub fn peek_store(data: &Path) -> Option<StorePeek> {
+    use rusqlite::OptionalExtension;
+    let file = store_file(data);
+    if !file.exists() {
+        return None;
+    }
+    let db = Db::open(
+        &file,
+        DbOptions {
+            busy_timeout_ms: 250,
+            read_only: true,
+        },
+    )
+    .ok()?;
+    let c = db.conn();
+    let verifier = meta_get(c, "token_verifier").ok()?;
+    let dashboard = c
+        .query_row(
+            "SELECT doc FROM sections WHERE path = 'dashboard'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .ok()?
+        .and_then(|d| serde_json::from_str(&d).ok());
+    let revision = meta_get(c, "revision").ok()?.and_then(|v| v.parse().ok());
+    Some(StorePeek {
+        verifier,
+        dashboard,
+        revision,
+    })
 }

@@ -26,6 +26,12 @@ const SCRYPT_P: u32 = 1;
 /// The memory the verifier records (the stated 64 MiB `maxmem` of the TypeScript store, kept so the stored text stays one form).
 const SCRYPT_MAXMEM: u64 = 64 * 1024 * 1024;
 
+/// The scrypt parameters of the token verifier as JSON (`N`, `r`, `p`, `maxmem`).
+#[allow(non_snake_case)]
+pub fn TOKEN_SCRYPT_PARAMS() -> Value {
+    json!({"N": SCRYPT_N, "r": SCRYPT_R, "p": SCRYPT_P, "maxmem": SCRYPT_MAXMEM})
+}
+
 /// The label the ears listener key is an HMAC of (control-plane CTRL-RUNTIME-017).
 pub const EARS_LISTENER_LABEL: &str = "cohost/ears-listener/v1";
 
@@ -158,6 +164,21 @@ fn within_maxmem(n: u64, r: u32, p: u32) -> bool {
     128u128 * u128::from(r) * (u128::from(n) + u128::from(p) + 2) <= u128::from(SCRYPT_MAXMEM)
 }
 
+/// What `BearerChecker::begin` decided.
+pub enum Begin {
+    Done(BearerResult),
+    Run(Ticket),
+}
+
+/// A place in the gate's line; it is given up when dropped.
+pub struct Ticket(std::sync::Arc<BearerChecker>);
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        self.0.outstanding.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Checks presented bearer values against the verifier (STORE-TOK-003): scrypt with the stored parameters, compared in constant time;
 /// one computation at a time with at most four waiting, a fifth answered `Busy` at once. It remembers the SHA-256 of up to four values
 /// that verified against the current verifier, which then skip scrypt, and forgets them when the verifier changes.
@@ -165,6 +186,8 @@ pub struct BearerChecker {
     gate: Mutex<Gate>,
     turn: Condvar,
     computed: AtomicUsize,
+    /// Checks admitted to compute and not yet finished: the running one and those waiting for it.
+    outstanding: AtomicUsize,
 }
 
 impl Default for BearerChecker {
@@ -182,6 +205,7 @@ impl BearerChecker {
             gate: Mutex::new(Gate::default()),
             turn: Condvar::new(),
             computed: AtomicUsize::new(0),
+            outstanding: AtomicUsize::new(0),
         }
     }
 
@@ -194,6 +218,32 @@ impl BearerChecker {
         self.gate
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Decides at once, without blocking, whether a check needs the gate: a value that cannot verify or was remembered is answered, a
+    /// check that finds the running one and four waiting is `Busy`, and any other is admitted and holds its place until the ticket
+    /// drops. A caller on an event loop admits first and computes off the loop, so a fifth waiter is answered while the others compute.
+    // @spec STORE-TOK-003
+    pub fn begin(self: &std::sync::Arc<Self>, verifier_text: Option<&str>, value: &str) -> Begin {
+        let Some(v) = parse_verifier(verifier_text) else {
+            return Begin::Done(BearerResult::Bad);
+        };
+        if value.is_empty() || !within_maxmem(v.n, v.r, v.p) {
+            return Begin::Done(BearerResult::Bad);
+        }
+        let digest = hex::encode(Sha256::digest(value.as_bytes()));
+        {
+            let g = self.lock();
+            if g.remembered_for.as_deref() == verifier_text && g.remembered.contains(&digest) {
+                return Begin::Done(BearerResult::Ok);
+            }
+        }
+        let held = self.outstanding.fetch_add(1, Ordering::SeqCst);
+        if held > Self::MAX_WAITING {
+            self.outstanding.fetch_sub(1, Ordering::SeqCst);
+            return Begin::Done(BearerResult::Busy);
+        }
+        Begin::Run(Ticket(self.clone()))
     }
 
     /// Checks `value` against the stored verifier text.
@@ -344,34 +394,40 @@ impl Store {
     ) -> Result<BearerResult, StoreError> {
         let text = self.verifier_text()?;
         let result = checker.check(text.as_deref(), value);
-        if result == BearerResult::Ok
-            && self.key.is_some()
-            && self
-                .db
-                .conn()
-                .query_row(
-                    "SELECT 1 FROM keys WHERE name = 'ears-listener'",
-                    [],
-                    |_| Ok(()),
-                )
-                .optional()?
-                .is_none()
-        {
-            let listener = ears_listener_key(value);
-            let (key, store_id, file) = (self.key, self.store_id.clone(), self.file.clone());
-            self.immediate(|c| {
-                Vault {
-                    key: key.as_ref(),
-                    problem: None,
-                    store_id: &store_id,
-                    file: &file,
-                }
-                .put(c, "keys", "ears-listener", listener.as_bytes())?;
-                let r = revision_of(c)?;
-                bump(c, r).map(|_| ())
-            })?;
+        if result == BearerResult::Ok {
+            self.adopt_listener_key(value)?;
         }
         Ok(result)
+    }
+
+    /// Stores the ears listener key derived from a verified bearer value when the store holds none.
+    pub fn adopt_listener_key(&mut self, verified: &str) -> Result<(), StoreError> {
+        let missing = self
+            .db
+            .conn()
+            .query_row(
+                "SELECT 1 FROM keys WHERE name = 'ears-listener'",
+                [],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_none();
+        if !missing || self.key.is_none() {
+            return Ok(());
+        }
+        let listener = ears_listener_key(verified);
+        let (key, store_id, file) = (self.key, self.store_id.clone(), self.file.clone());
+        self.immediate(|c| {
+            Vault {
+                key: key.as_ref(),
+                problem: None,
+                store_id: &store_id,
+                file: &file,
+            }
+            .put(c, "keys", "ears-listener", listener.as_bytes())?;
+            let r = revision_of(c)?;
+            bump(c, r).map(|_| ())
+        })
     }
 
     /// The session key (`keys.session`), read again when `meta.revision` changed since it was last read (STORE-TOK-004).

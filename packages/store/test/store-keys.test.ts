@@ -1,4 +1,4 @@
-import { mock, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { chmodSync, existsSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -309,25 +309,6 @@ test("discarding credentials deletes every secret and key row, makes a new key a
   assert.equal(mode(join(dirname(sb2.keyFile), kept[0]!)), 0o600);
   assert.equal(readFileSync(join(dirname(sb2.keyFile), kept[0]!), "utf8"), oldKey);
   (await sb.open()).close();
-});
-
-// @spec STORE-KEY-005, STORE-KEY-009
-test("two key files moved aside in the same second both survive: the later takes the next free name", async () => {
-  const sb = sandbox();
-  const s = await sb.open();
-  mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-27T12:00:00Z") });
-  try {
-    const first = readFileSync(sb.keyFile, "utf8");
-    await s.resetCredentials({ isTTY: false, write: () => undefined, warn: () => undefined });
-    const second = readFileSync(sb.keyFile, "utf8");
-    await s.resetCredentials({ isTTY: false, write: () => undefined, warn: () => undefined });
-    const kept = readdirSync(dirname(sb.keyFile)).filter((n) => n.startsWith("master.key.discarded-")).toSorted();
-    assert.deepEqual(kept, ["master.key.discarded-20261127T120000Z", "master.key.discarded-20261127T120001Z"]);
-    assert.deepEqual(kept.map((n) => readFileSync(join(dirname(sb.keyFile), n), "utf8")), [first, second]);
-  } finally {
-    mock.timers.reset();
-    s.close();
-  }
 });
 
 // @spec STORE-KEY-003

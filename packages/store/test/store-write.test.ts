@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -94,19 +95,30 @@ test("no file of the package but store.ts changes the settings, documents or sec
 test("a write blocked past the busy timeout fails naming the store and changes nothing; the dashboard's write retries and then succeeds", async () => {
   const sb = sandbox();
   const dash = await sb.open({ profile: "dashboard" });
-  const blocker = new DatabaseSync(storeFile(sb.data));
-  blocker.exec("BEGIN IMMEDIATE");
-  const rev = dash.revision();
-  const t0 = performance.now();
-  assert.throws(() => dash.setKey("cohost.timezone", "Asia/Seoul"), (e: StoreError) => e.kind === "busy" && e.message.includes(storeFile(sb.data)) && e.message.includes("SQLITE_BUSY"));
-  assert.ok(performance.now() - t0 < 1000, "the dashboard waits about 250 ms, not 5 s");
-  const pending = dash.writeWithRetry({ sections: { cohost: { ...sec(dash, "cohost"), timezone: "Asia/Seoul" } } });
-  setTimeout(() => blocker.exec("COMMIT"), 400);
-  const r = await pending;
-  assert.equal(r.ok, true);
-  assert.equal(dash.revision(), rev + 1);
-  blocker.close();
-  dash.close();
+  // Another program holds the write lock: a child process, since SQLite's file locks do not conflict between two library copies
+  // inside one process (the addon's and node:sqlite's).
+  const holder = spawn(process.execPath, ["-e", `
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(process.argv[1]);
+    db.exec("BEGIN IMMEDIATE");
+    process.stdout.write("locked\\n");
+    process.stdin.once("data", () => { db.exec("COMMIT"); db.close(); process.exit(0); });
+  `, storeFile(sb.data)], { stdio: ["pipe", "pipe", "inherit"] });
+  await new Promise<void>((resolve) => holder.stdout.once("data", () => { resolve(); }));
+  try {
+    const rev = dash.revision();
+    const t0 = performance.now();
+    assert.throws(() => dash.setKey("cohost.timezone", "Asia/Seoul"), (e: StoreError) => e.kind === "busy" && e.message.includes(storeFile(sb.data)) && e.message.includes("SQLITE_BUSY"));
+    assert.ok(performance.now() - t0 < 1000, "the dashboard waits about 250 ms, not 5 s");
+    const pending = dash.writeWithRetry({ sections: { cohost: { ...sec(dash, "cohost"), timezone: "Asia/Seoul" } } });
+    setTimeout(() => { holder.stdin.write("go\n"); }, 400);
+    const r = await pending;
+    assert.equal(r.ok, true);
+    assert.equal(dash.revision(), rev + 1);
+  } finally {
+    holder.kill();
+    dash.close();
+  }
 });
 
 // @spec STORE-RCV-002

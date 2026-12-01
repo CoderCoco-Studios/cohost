@@ -361,3 +361,84 @@ fn a_text_the_store_refuses_is_kept_as_invalid() {
     );
     assert!(file.exists());
 }
+
+// @spec STORE-OUT-002
+#[test]
+fn a_store_write_between_the_revision_read_and_the_apply_is_a_conflict_and_the_outbox_is_kept() {
+    use cohost_store::outbox::apply_personality_outbox_between;
+    let e = env();
+    let mut s = e.open();
+    s.write(
+        &StoreChange {
+            personality: Some(Some("old".into())),
+            ..StoreChange::default()
+        },
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    let file = outbox_for(&e, "old", "new text");
+    let r = apply_personality_outbox_between(&mut s, &e.data, |store| {
+        store
+            .set_key("logging.level", &json!("debug"), &WriteOptions::default())
+            .unwrap();
+    })
+    .unwrap();
+    assert!(
+        matches!(&r, OutboxResult::Kept { reason, message } if reason == "conflict" && message.contains("settings store changed")),
+        "{r:?}"
+    );
+    assert_eq!(
+        s.personality().unwrap().as_deref(),
+        Some("old"),
+        "nothing written"
+    );
+    assert!(file.exists(), "the outbox is kept for the next try");
+    let names: Vec<_> = fs::read_dir(file.parent().unwrap())
+        .unwrap()
+        .map(|f| f.unwrap().file_name())
+        .collect();
+    assert_eq!(names.len(), 1, "no claimed file left behind: {names:?}");
+    assert!(
+        matches!(
+            apply_personality_outbox(&mut s, &e.data).unwrap(),
+            OutboxResult::Applied { .. }
+        ),
+        "the next try applies it"
+    );
+}
+
+// @spec STORE-OUT-002
+#[test]
+fn an_outbox_a_later_pass_writes_while_one_is_being_applied_survives_the_apply() {
+    use cohost_store::outbox::apply_personality_outbox_between;
+    let e = env();
+    let mut s = e.open();
+    s.write(
+        &StoreChange {
+            personality: Some(Some("base".into())),
+            ..StoreChange::default()
+        },
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    outbox_for(&e, "base", "base\n## Learned\n- first\n");
+    let data = e.data.clone();
+    let r = apply_personality_outbox_between(&mut s, &e.data, |_| {
+        outbox_for_data(&data, "base", "base\n## Learned\n- second\n");
+    })
+    .unwrap();
+    assert!(matches!(r, OutboxResult::Applied { .. }), "{r:?}");
+    assert_eq!(
+        s.personality().unwrap().as_deref(),
+        Some("base\n## Learned\n- first\n")
+    );
+    let newer = fs::read_to_string(outbox_path(&e.data)).unwrap();
+    assert!(
+        newer.contains("second"),
+        "the newer outbox is still there: {newer}"
+    );
+}
+
+fn outbox_for_data(data: &std::path::Path, read: &str, text: &str) {
+    write_personality_outbox(read, text, data).unwrap();
+}

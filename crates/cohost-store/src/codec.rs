@@ -541,3 +541,93 @@ pub fn import_to_store(
         damaged,
     })
 }
+
+impl ImportPlan {
+    /// The plan as the JSON the facade holds: an absent part is an absent key; a removed personality is `null`.
+    pub fn to_json(&self) -> Value {
+        let mut m = Map::new();
+        if let Some(s) = &self.sections {
+            m.insert("sections".into(), Value::Object(s.clone()));
+        }
+        if let Some(p) = &self.personality {
+            m.insert(
+                "personality".into(),
+                p.clone().map_or(Value::Null, Value::String),
+            );
+        }
+        if let Some(e) = &self.expressions {
+            m.insert("expressions".into(), e.clone());
+        }
+        if let Some(s) = &self.secrets {
+            m.insert("secrets".into(), json!(s));
+        }
+        if let Some(s) = &self.sealed {
+            m.insert("sealed".into(), json!({"kdf": s.kdf, "values": s.values}));
+        }
+        m.insert("notes".into(), json!(self.notes));
+        Value::Object(m)
+    }
+
+    pub fn from_json(v: &Value) -> Result<ImportPlan, StoreError> {
+        let bad = |what: &str| {
+            StoreError::new(
+                "usage",
+                format!("the import plan's {what} is not of the plan's form"),
+            )
+        };
+        let mut plan = ImportPlan::default();
+        if let Some(s) = v.get("sections") {
+            plan.sections = Some(s.as_object().ok_or_else(|| bad("sections"))?.clone());
+        }
+        match v.get("personality") {
+            None => {}
+            Some(Value::Null) => plan.personality = Some(None),
+            Some(Value::String(s)) => plan.personality = Some(Some(s.clone())),
+            Some(_) => return Err(bad("personality")),
+        }
+        if let Some(e) = v.get("expressions") {
+            plan.expressions = Some(e.clone());
+        }
+        if let Some(s) = v.get("secrets") {
+            let map = s.as_object().ok_or_else(|| bad("secrets"))?;
+            let mut out = BTreeMap::new();
+            for (k, val) in map {
+                out.insert(
+                    k.clone(),
+                    val.as_str().ok_or_else(|| bad("secrets"))?.to_string(),
+                );
+            }
+            plan.secrets = Some(out);
+        }
+        if let Some(s) = v.get("sealed") {
+            let kdf = s
+                .get("kdf")
+                .and_then(Value::as_object)
+                .ok_or_else(|| bad("sealed"))?;
+            let values = s
+                .get("values")
+                .and_then(Value::as_object)
+                .ok_or_else(|| bad("sealed"))?;
+            plan.sealed = Some(ExportSecrets {
+                kdf: kdf.clone(),
+                values: values.clone(),
+            });
+        }
+        plan.notes = v
+            .get("notes")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|n| n.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(plan)
+    }
+}
+
+impl ImportSummary {
+    pub fn to_json(&self) -> Value {
+        json!({"added": self.added, "changed": self.changed, "removed": self.removed, "secretsSet": self.secrets_set, "secretsRemoved": self.secrets_removed})
+    }
+}

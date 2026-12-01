@@ -363,10 +363,16 @@ pub fn stage_key_file(file: &Path, key: &Key) -> Result<StagedKey, StoreError> {
 /// Links the key file to `<file>.<label>-<stamp>` (mode 0600) and returns that name. A name already taken (two moves in one second)
 /// is never overwritten: the next second's name is tried, as backups do.
 pub fn keep_key_file(file: &Path, label: &str) -> Result<PathBuf, StoreError> {
-    use std::os::unix::fs::PermissionsExt;
-    let mut at = std::time::SystemTime::now()
+    let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
+    keep_key_file_at(file, label, now)
+}
+
+/// `keep_key_file` with the first second to try given, so two moves within one second can be tested exactly.
+pub fn keep_key_file_at(file: &Path, label: &str, start_secs: i64) -> Result<PathBuf, StoreError> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut at = start_secs;
     loop {
         let kept = PathBuf::from(format!(
             "{}.{label}-{}",

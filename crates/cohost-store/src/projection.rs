@@ -14,7 +14,9 @@ use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 
 use crate::error::StoreError;
-use crate::store::{Store, config_error, read_document, read_sections, revision_of};
+use crate::store::{
+    StackRead, Store, Vault, config_error, read_document, read_sections, revision_of, stack_read_in,
+};
 
 /// What a projection is written for: a unit's id and Compose name, and the sections and documents it declares.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,6 +139,22 @@ pub fn write_projections(
     root: &Path,
     only: Option<&[ProjectionUnit]>,
 ) -> Result<(), StoreError> {
+    project(store, root, only, false).map(|_| ())
+}
+
+/// The stack read and every unit's projection from one read transaction, so the Compose choices and the files the containers mount come
+/// from one revision (STORE-PROJ-003, STORE-SET-008); writes the projections and returns the stack read.
+// @spec STORE-PROJ-003, STORE-SET-008
+pub fn project_stack(store: &mut Store, root: &Path) -> Result<StackRead, StoreError> {
+    project(store, root, None, true).map(|r| r.expect("the stack read was asked for"))
+}
+
+fn project(
+    store: &mut Store,
+    root: &Path,
+    only: Option<&[ProjectionUnit]>,
+    with_stack: bool,
+) -> Result<Option<StackRead>, StoreError> {
     let units: Vec<ProjectionUnit> = only.map_or_else(projected_units, <[ProjectionUnit]>::to_vec);
     let base = projections_dir(root);
     for u in &units {
@@ -161,11 +179,25 @@ pub fn write_projections(
             ),
         ));
     }
-    let all: Vec<(ProjectionUnit, Value)> = store.db.read(|c| {
-        units
+    let (key, problem) = (store.key, store.key_problem.clone());
+    let (store_id, file) = (store.store_id.clone(), store.file.clone());
+    let (stack, all): (Option<StackRead>, Vec<(ProjectionUnit, Value)>) = store.db.read(|c| {
+        let stack = if with_stack {
+            let vault = Vault {
+                key: key.as_ref(),
+                problem: problem.as_ref(),
+                store_id: &store_id,
+                file: &file,
+            };
+            Some(stack_read_in(c, &vault)?)
+        } else {
+            None
+        };
+        let all = units
             .iter()
             .map(|u| Ok((u.clone(), projection_in(c, u)?)))
-            .collect()
+            .collect::<Result<_, StoreError>>()?;
+        Ok((stack, all))
     })?;
     fs::DirBuilder::new()
         .recursive(true)
@@ -197,5 +229,36 @@ pub fn write_projections(
             }
         }
     }
-    Ok(())
+    Ok(stack)
+}
+
+impl ProjectionUnit {
+    pub fn from_json(v: &Value) -> Result<ProjectionUnit, StoreError> {
+        let text = |k: &str| {
+            v.get(k)
+                .and_then(Value::as_str)
+                .map(String::from)
+                .ok_or_else(|| StoreError::new("usage", format!("a projection unit needs {k}")))
+        };
+        let list = |k: &str| -> Result<Vec<String>, StoreError> {
+            v.get(k)
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|s| s.as_str().map(String::from))
+                        .collect()
+                })
+                .ok_or_else(|| StoreError::new("usage", format!("a projection unit needs {k}")))
+        };
+        Ok(ProjectionUnit {
+            id: text("id")?,
+            compose_name: text("composeName")?,
+            config: list("config")?,
+            documents: list("documents")?,
+        })
+    }
+
+    pub fn to_json(&self) -> Value {
+        json!({"id": self.id, "composeName": self.compose_name, "config": self.config, "documents": self.documents})
+    }
 }

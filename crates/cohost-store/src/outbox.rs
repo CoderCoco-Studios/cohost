@@ -27,6 +27,16 @@ pub fn apply_personality_outbox(
     store: &mut Store,
     data: &Path,
 ) -> Result<OutboxResult, StoreError> {
+    apply_personality_outbox_between(store, data, |_| {})
+}
+
+/// `apply_personality_outbox` with a hook run once the outbox is claimed and the revision taken, before the personality is read: where
+/// another program's write or a later reflection pass can land, so the claim's guarantees can be tested exactly.
+pub fn apply_personality_outbox_between(
+    store: &mut Store,
+    data: &Path,
+    between: impl FnOnce(&mut Store),
+) -> Result<OutboxResult, StoreError> {
     let file = outbox_path(data);
     let mut tag = [0u8; 4];
     getrandom::fill(&mut tag).map_err(|e| StoreError::new("io", format!("no randomness: {e}")))?;
@@ -46,6 +56,7 @@ pub fn apply_personality_outbox(
             Err(e.into())
         };
     }
+    between(store);
     let give_back = || -> Result<(), StoreError> {
         match fs::hard_link(&claimed, &file) {
             Ok(()) => {}

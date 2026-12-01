@@ -3,7 +3,7 @@
  * another program, settings that fail validation, or a caller's mistake. No message carries a credential, a key or the token
  * (STORE-SET-007).
  */
-export type StoreErrorKind = "damaged" | "newer" | "key-missing" | "key-wrong" | "key-mode" | "busy" | "invalid" | "usage";
+export type StoreErrorKind = "damaged" | "newer" | "key-missing" | "key-wrong" | "key-mode" | "busy" | "invalid" | "usage" | "closed" | "io" | "sqlite" | "internal";
 
 /** One problem of a value, by its dotted path (`llm.model`, `tools.servers.search.token`). */
 export interface StoreIssue { path: string; message: string }

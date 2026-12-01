@@ -208,7 +208,7 @@ const CONFIG_TASKS = ["get", "set", "reset", "secret", "personality", "token", "
 // @spec DEPLOY-TOOL-005
 test("mise.toml defines every task of the command surface, one dev:<service> per service but the dashboard", () => {
   const names = new Set(miseTasks().keys());
-  for (const n of ["install", "build:native", "build:ts", "build:ui", "build", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:rust-example", "dev", "infra:up", "infra:down", "dashboard", "dashboard:ui", "cohostctl", ...CONFIG_TASKS, "deliver", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
+  for (const n of ["install", "build:native", "build:ts", "build:ui", "build", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:rust-example", "dev", "infra:up", "infra:down", "dashboard", "dashboard:ui", "cohostctl", ...CONFIG_TASKS, "deliver", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "bench:config", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
     assert.ok(names.has(n), `task ${n}`);
   }
   for (const s of devServices) assert.ok(names.has(`dev:${s}`), `dev:${s}`);
@@ -292,7 +292,7 @@ test("the task dependencies are exactly the specified graph", () => {
     "stub:llm": ["install"], "stub:tts": ["install"], "docs:build": ["install"], "docs:dev": ["install"], "docs:preview": ["install"],
     build: ["build:native", "build:ts", "build:ui"], "lint:ts": ["typecheck"], lint: ["lint:rust", "lint:ts"], test: ["build", "test:rust"],
     "test:launch": ["build", "doctor:docker"], "test:live": ["build", "doctor:docker"], reflect: ["build:native", "build:ts"], consolidate: ["build:native", "build:ts"], reembed: ["build:native", "build:ts"],
-    "bus:pub": ["build:native", "build:ts"], "bus:tail": ["build:native", "build:ts"], "bus:bench": ["build:native", "build:ts"], "perf:connector": ["build:native", "build:ts"],
+    "bus:pub": ["build:native", "build:ts"], "bus:tail": ["build:native", "build:ts"], "bus:bench": ["build:native", "build:ts"], "bench:config": ["build:native", "build:ts"], "perf:connector": ["build:native", "build:ts"],
     "perf:baseline": ["build:native", "build:ts", "doctor:docker"], "hooks:schemas": ["build:ts"], cohostctl: ["build:native", "install"], dashboard: ["build:native", "build:ui"],
     "infra:up": ["doctor:docker"], "infra:down": ["doctor:docker"], smoke: ["doctor:docker"],
     "test:file": ["build"], "doctor:libatomic": [], install: [], "build:native": [], "lint:rust": [], "test:rust": [], "test:only": [], "lid-check": [], cla: [], doctor: [], "doctor:docker": [],
@@ -466,7 +466,7 @@ test("the infra, smoke, lid-check, hooks, bus, perf and stub tasks run their pro
   assert.deepEqual(task("smoke").run, ["scripts/compose-smoke.sh"]);
   assert.deepEqual(task("lid-check").run, ["node scripts/lid-check.mjs"]);
   assert.deepEqual(task("hooks:schemas").run, ["node scripts/gen-hook-schemas.mjs"]);
-  for (const [name, file] of [["bus:bench", "bus-bench"], ["perf:connector", "perf-connector"], ["bus:pub", "bus-pub"], ["bus:tail", "bus-tail"], ["stub:llm", "stub-llm"], ["stub:tts", "stub-tts"]] as const) {
+  for (const [name, file] of [["bus:bench", "bus-bench"], ["bench:config", "config-bench"], ["perf:connector", "perf-connector"], ["bus:pub", "bus-pub"], ["bus:tail", "bus-tail"], ["stub:llm", "stub-llm"], ["stub:tts", "stub-tts"]] as const) {
     assert.deepEqual(task(name).run, [`tsx scripts/dev/${file}.ts`], name);
   }
   assert.deepEqual(task("perf:baseline").run, ["scripts/dev/perf-baseline.sh"]);

@@ -21,7 +21,15 @@ The configuration loader, the settings store and the control plane's service and
   | `loadConfig` with `force`, in process | 0.585 ms | 1.067 ms | 300 |
   | `parseConfigText` on the example file, in process | 4.818 ms | 7.124 ms | 300 |
 
-  The benchmark scripts are not yet in the repository; the config pass's benchmark task (CORE-GATE-001) reproduces these figures from the TypeScript at that commit before it is deleted.
+  The benchmark is `mise run bench:config` (`scripts/dev/config-bench.ts`): it measures the same three figures and exits 1 when a median or a 95th percentile is greater than the row above (CORE-GATE-003). The config crate's figures at the end of its pass (commit `b577ca4`, zod gone from the package, same machine and Node):
+
+  | Figure | Median | 95th percentile |
+  |---|---|---|
+  | Process start to the first `loadConfig` returning, importing `@cohost/config` | 79.1 ms | 98.3 ms |
+  | `loadConfig` with `force`, in process | 0.540 ms | 0.656 ms |
+  | `parseConfigText` on the example file, in process | 0.956 ms | 1.164 ms |
+
+  The gate passes. The in-process `loadConfig` median has the smallest margin (0.540 against 0.585 ms), so a loaded machine can push one run over it; rerun on a quiet one before reading a failure as a regression.
 
 ## References
 

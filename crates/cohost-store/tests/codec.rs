@@ -5,7 +5,7 @@ use cohost_store::codec::{
     ExportSecrets, ImportParts, MIN_PASSPHRASE_LENGTH, export_store, import_plan, import_to_store,
     open_secrets, plan_change, read_export, read_parts,
 };
-use cohost_store::store::{Store, StoreChange, WriteOptions, WriteResult, split_settings};
+use cohost_store::store::{Store, WriteOptions, WriteResult, split_settings};
 use common::*;
 use serde_json::{Value, json};
 use std::fs;

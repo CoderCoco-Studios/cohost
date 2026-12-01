@@ -451,7 +451,7 @@ pub fn with_container_restarts(
     let overlaid: Vec<ServiceHealth> = snapshot
         .into_iter()
         .map(|mut entry| {
-            let Some(c) = status.services.iter().find(|c| c.service == entry.service) else {
+            let Some(c) = status.services.iter().rfind(|c| c.service == entry.service) else {
                 return entry;
             };
             if c.restart_count.is_some() {

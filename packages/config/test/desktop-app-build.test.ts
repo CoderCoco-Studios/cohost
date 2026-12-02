@@ -15,6 +15,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readRepo, repoRoot, task } from "./helpers/mise.js";
+import { dockerInstructions, installsExactVersion, isPinnedImage, unpinnedImages } from "./helpers/pins.js";
 
 const APPIMAGE = "build/app/cohost.AppImage";
 const TODO = "the app crate and its build container land with the app epic (#365 after #416 and #417)";
@@ -54,16 +55,59 @@ test("app runs the AppImage with its extract-and-run option", { todo: TODO }, ()
 });
 
 // @spec DESK-BLD-004
+test("an image is pinned by a digest or by a tag that starts with a full version number", () => {
+  for (const ref of ["ubuntu:24.04", "debian:13.8-slim", "node:26.13.1-trixie-slim", "nvidia/cuda:12.8.2-devel-ubuntu24.04", "ghcr.io/tauri-apps/tauri:v2.1.0", "registry.example:5000/rust:1.100.0-bookworm", `rust@sha256:${"a".repeat(64)}`, `rust:1.100.0@sha256:${"0123456789abcdef".repeat(4)}`]) {
+    assert.ok(isPinnedImage(ref), `${ref} is pinned`);
+  }
+  for (const ref of ["ubuntu", "ubuntu:latest", "rust:1", "node:26-slim", "debian:trixie-slim", "rust:stable", "registry.example:5000/rust", "rust@sha256:abc", "rust:${RUST_VERSION}", "${BASE_IMAGE}"]) {
+    assert.ok(!isPinnedImage(ref), `${ref} is not pinned`);
+  }
+});
+
+// @spec DESK-BLD-004
+test("every FROM of a Dockerfile names a pinned image or an earlier stage", () => {
+  const digest = `sha256:${"b".repeat(64)}`;
+  assert.deepEqual(unpinnedImages(`# FROM ubuntu:latest\nFROM ubuntu:24.04 AS base\nFROM --platform=linux/amd64 rust@${digest} AS tools\nFROM base AS build\nFROM scratch\n`), []);
+  assert.deepEqual(unpinnedImages("FROM ubuntu:24.04 AS base\nFROM ubuntu AS other\nfrom debian:trixie-slim\nFROM later\nFROM base AS later\n"), ["FROM ubuntu AS other", "from debian:trixie-slim", "FROM later"]);
+});
+
+// @spec DESK-BLD-004
+test("a cargo install is exact when it names one full version, with or without the equals sign", () => {
+  for (const cmd of [
+    "cargo install tauri-cli@2.1.0 --locked",
+    "cargo install tauri-cli --version 2.1.0 --locked",
+    'cargo install tauri-cli --version "=2.1.0" --locked',
+    "cargo install tauri-cli@=2.1.0 --locked",
+    "cargo install tauri-cli --version =2.1.0 --locked",
+    "cargo install --locked --version=2.1.0 tauri-cli",
+    "cargo install --locked --version 2.1.0-rc.2 tauri-cli",
+  ]) assert.ok(installsExactVersion(cmd, "tauri-cli"), cmd);
+  for (const cmd of [
+    "cargo install tauri-cli --locked",
+    "cargo install tauri-cli@2 --locked",
+    "cargo install tauri-cli@2.1 --locked",
+    "cargo install tauri-cli@^2.1.0 --locked",
+    "cargo install tauri-cli --version ~2.1.0 --locked",
+    'cargo install tauri-cli --version ">=2.1.0" --locked',
+    "cargo install tauri-cli --version 2.1.0,2.2.0 --locked",
+    "cargo install tauri-cli-extras@2.1.0 --locked",
+    "cargo install other@2.1.0 tauri-cli --locked",
+  ]) assert.ok(!installsExactVersion(cmd, "tauri-cli"), cmd);
+});
+
+// @spec DESK-BLD-004
+test("a Dockerfile's instructions are read with their continuation lines joined and comments dropped", () => {
+  assert.deepEqual(dockerInstructions("# build\nFROM ubuntu:24.04\nRUN cargo install \\\n    tauri-cli@2.1.0 \\\n    # the CLI\n    --locked\n\nUSER app\n"), ["FROM ubuntu:24.04", "RUN cargo install tauri-cli@2.1.0 --locked", "USER app"]);
+});
+
+// @spec DESK-BLD-004
 test("the build container, the Tauri CLI and the Rust toolchain are each pinned", { todo: TODO }, () => {
   const dockerfile = readRepo("docker/app-build/Dockerfile");
-  for (const line of dockerfile.split("\n").filter((l) => /^FROM\s/.test(l))) {
-    assert.match(line, /^FROM\s+\S+:\d+\.\d+\.\d+\S*(?:\s|$)/, `an exact-version image tag: ${line}`);
-    assert.doesNotMatch(line, /:latest\b/);
-  }
-  const installs = dockerfile.split("\n").filter((l) => /cargo install/.test(l) && /tauri-cli/.test(l));
+  assert.deepEqual(unpinnedImages(dockerfile), [], "every image is pinned");
+  const installs = dockerInstructions(dockerfile).filter((l) => /cargo install/.test(l) && /tauri-cli/.test(l));
   assert.ok(installs.length > 0, "the container installs the Tauri CLI");
   for (const l of installs) {
-    assert.match(l, /tauri-cli@?=\s*\d+\.\d+\.\d+|tauri-cli --version =\d+\.\d+\.\d+/, `an exact CLI version: ${l}`);
+    assert.ok(installsExactVersion(l, "tauri-cli"), `an exact CLI version: ${l}`);
     assert.match(l, /--locked/);
   }
   assert.match(readRepo("rust-toolchain.toml"), /channel\s*=\s*"\d+\.\d+\.\d+"/, "the Rust toolchain is one exact version");

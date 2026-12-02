@@ -8,8 +8,10 @@
 // are in the design's test plan.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { addonLoaders } from "./helpers/addon-loaders.js";
 import { readRepo, repoRoot, task } from "./helpers/mise.js";
 
 const TODO = "the native-core crates land with the crate passes (#416: config, then store, then control)";
@@ -69,17 +71,46 @@ test("the crates depend on each other exactly as designed", { todo: TODO }, () =
   assert.deepEqual(own("cohost-control-node"), ["cohost-control"]);
 });
 
-/** Every non-test TypeScript source file of the workspace outside node_modules and build output, as repo-relative paths. */
-function sources(dir = ""): string[] {
-  const out: string[] = [];
-  for (const name of readdirSync(join(repoRoot, dir))) {
-    if (["node_modules", "dist", "build", "target", ".git", "dist-ui", "test"].includes(name) || name.startsWith(".")) continue;
-    const rel = dir ? `${dir}/${name}` : name;
-    if (statSync(join(repoRoot, rel)).isDirectory()) out.push(...sources(rel));
-    else if (/\.(?:ts|tsx|mjs|js)$/.test(name)) out.push(rel);
+// @spec CORE-LAY-005
+test("the addon check reads every script of a checkout, tests and benchmarks included, and sees a load however its path is built", () => {
+  const root = mkdtempSync(join(tmpdir(), "addon-loaders-"));
+  const files: Record<string, string> = {
+    // The one file that may load the addon.
+    "packages/config/src/native.ts": 'import { createRequire } from "node:module";\nconst file = `cohost-config-node.${process.platform}-${process.arch}-gnu.node`;\nexport const binding = createRequire(import.meta.url)(new URL(`../../../build/native/${file}`, import.meta.url).pathname);\n',
+    // Loads: a test, a benchmark, each script extension, a path built from parts, dlopen and an import of the file.
+    "packages/store/test/x.test.ts": 'import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\nexport const addon = require("../../../build/native/cohost-store-node.linux-x64-gnu.node");\n',
+    "scripts/dev/store-bench.ts": 'import { createRequire } from "node:module";\nimport { join } from "node:path";\nconst name = "cohost-store-node." + process.platform + "-" + process.arch + "-gnu.node";\nexport const addon = createRequire(import.meta.url)(join(process.cwd(), "build", "native", name));\n',
+    "services/voice/src/direct.mts": 'import { createRequire } from "node:module";\nexport const addon = createRequire(import.meta.url)(`${process.cwd()}/build/native/cohost-config-node.linux-x64-gnu.node`);\n',
+    "services/voice/src/direct.cts": 'export const addon = require(require("node:path").resolve("build", "native", process.argv[2]!));\n',
+    "scripts/old.cjs": 'module.exports = require("../build/native/cohost-control-node.linux-x64-gnu.node");\n',
+    "scripts/dl.mjs": 'const m = { exports: {} };\nprocess.dlopen(m, new URL("../build/native/cohost-control-node.linux-x64-gnu.node", import.meta.url).pathname);\nexport default m.exports;\n',
+    "services/dashboard/ui/src/panel.tsx": 'import addon from "../../../../build/native/cohost-config-node.linux-x64-gnu.node";\nexport default addon;\n',
+    ".github/scripts/probe.mjs": 'import { createRequire } from "node:module";\nexport default createRequire(import.meta.url)("../../build/native/cohost-store-node.linux-x64-gnu.node");\n',
+    // No load: the generated constants and types, a file that only names the addon, another addon, and build output.
+    "packages/config/src/schema.ts": 'import { createRequire } from "node:module";\nimport { EMOTIONS } from "../../../build/native/constants.js";\nimport type { Config } from "../../../build/native/config.js";\nexport const pkg = createRequire(import.meta.url)("../package.json") as { version: string };\nexport const emotions: readonly string[] = EMOTIONS;\nexport type C = Config;\n',
+    "packages/config/test/toolchain.test.ts": 'import { existsSync } from "node:fs";\nexport const built = existsSync("build/native/cohost-config-node.linux-x64-gnu.node");\nexport const run = "cp target/release/libcohost_store_node.so build/native/cohost-store-node.linux-x64-gnu.node";\n',
+    "packages/config/test/native-facade.test.ts": 'import { spawnSync } from "node:child_process";\nimport { copyFileSync } from "node:fs";\nimport { join } from "node:path";\nconst ADDON = `cohost-config-node.${process.platform}-${process.arch}-gnu.node`;\ncopyFileSync(join("build/native", ADDON), join("/tmp/x", "build/native", ADDON));\nexport const r = spawnSync(process.execPath, ["--import", "tsx", "-e", "import(process.argv[1])", "packages/config/src/index.ts"]);\n',
+    "packages/bus/src/native.ts": 'import { createRequire } from "node:module";\nconst file = `cohost-bus.${process.platform}-${process.arch}-gnu.node`;\nexport const binding = createRequire(import.meta.url)(new URL(`../native/${file}`, import.meta.url).pathname);\n',
+    "packages/store/dist/x.js": 'module.exports = require("../../../build/native/cohost-store-node.linux-x64-gnu.node");\n',
+    "node_modules/pkg/index.js": 'module.exports = require("../../build/native/cohost-store-node.linux-x64-gnu.node");\n',
+    "build/native/loader.js": 'module.exports = require("./cohost-store-node.linux-x64-gnu.node");\n',
+  };
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), text);
   }
-  return out;
-}
+  assert.deepEqual(addonLoaders(root), [
+    ".github/scripts/probe.mjs",
+    "packages/config/src/native.ts",
+    "packages/store/test/x.test.ts",
+    "scripts/dev/store-bench.ts",
+    "scripts/dl.mjs",
+    "scripts/old.cjs",
+    "services/dashboard/ui/src/panel.tsx",
+    "services/voice/src/direct.cts",
+    "services/voice/src/direct.mts",
+  ]);
+});
 
 // @spec CORE-LAY-005, CORE-BND-005
 test("only a facade's native.ts loads a native-core addon, from build/native by createRequire", { todo: TODO }, () => {
@@ -90,8 +121,8 @@ test("only a facade's native.ts loads a native-core addon, from build/native by 
     assert.match(text, /build\/native/, `${f} names build/native`);
     assert.match(text, /-gnu\.node/, `${f} names the addon file`);
   }
-  const loaders = sources().filter((f) => /build\/native\/[^"'`]*\.node|-node\.\$\{/.test(readFileSync(join(repoRoot, f), "utf8")));
-  assert.deepEqual(loaders.filter((f) => !facades.includes(f)), []);
+  // This file is left out: the check's own examples above are written in it.
+  assert.deepEqual(addonLoaders(repoRoot).filter((f) => !facades.includes(f) && f !== "packages/config/test/native-core-layout.test.ts"), []);
 });
 
 // @spec CORE-BND-006

@@ -35,7 +35,7 @@ The configuration loader, the settings store and the control plane's service and
 - docs/intent/native-core/native-core-specs.md (38 specs, prefix `CORE`: 0 `[x]`, 37 `[ ]`, 1 `[D]`)
 
 ### Tests
-- packages/config/test/native-core-layout.test.ts (layout and build; todo tests until each crate's pass), packages/config/test/native-facade.test.ts (addon loading), packages/config/test/native-numbers.test.ts (a number that is not finite across the boundary), packages/config/test/native-schema.test.ts (the schema), packages/config/test/native-reflex-pattern.test.ts (a reflex's pattern), packages/config/test/native-yaml.test.ts (the YAML reader), packages/config/test/native-generated.test.ts (the generated files), crates/cohost-config/tests/ (errors, paths, atomic, schema, pipeline, projection)
+- packages/config/test/native-core-layout.test.ts (layout and build; todo tests until each crate's pass), packages/config/test/native-facade.test.ts (addon loading), packages/config/test/native-numbers.test.ts (a number that is not finite across the boundary), packages/config/test/native-schema.test.ts (the schema), packages/config/test/native-reflex-pattern.test.ts (a reflex's pattern), packages/config/test/native-yaml.test.ts (the YAML reader), packages/config/test/native-generated.test.ts (the generated files), crates/cohost-config/tests/ (errors, paths, atomic, schema, pipeline, projection, the YAML reader's rules)
 
 ### Code
 - crates/cohost-config, crates/cohost-config-node, packages/config/src/native.ts (paths, atomic writes, the error JSON, the version check, the schema and its generated files, the YAML reader, the pipeline, the unit declarations and the projection loader)

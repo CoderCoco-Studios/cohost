@@ -4,6 +4,8 @@
 
 ## Status
 
+**#416 reflex pattern limits, built:** 276 specs: 274 `[x]`, 2 `[ ]`, 0 `[D]`; a reflex's `match` longer than 4096 UTF-16 code units, or with groups nested more than 255 deep, is refused with a problem that names the limit (CFG-SCH-118, CFG-SCH-119), checked in `crates/cohost-config/src/schema/js_regex.rs`. Open: CFG-SCH-054 and CFG-RCV-001.
+
 **#393 no `.env`, built (steps 1, 3 and 4):** 274 specs: 272 `[x]`, 2 `[ ]`, 0 `[D]`; no cohost source reads the dashboard's former exposure variables, and the CFG-ENV-012 scan tolerates no pending read (CFG-ENV-008, -009, -012); the internal wiring is no setting anywhere an owner reads (CFG-ENV-013); no `.env.example` ships (CFG-USR-012 retired). Open: CFG-SCH-054 and CFG-RCV-001.
 
 **#372 settings-store design (docs only, not built):** 268 specs: 236 `[x]`, 32 `[ ]`, 0 `[D]`; the loader reads the unit's projection and the delivered credentials; the YAML and secrets-file specs are retired (still `[ ]` while the code has them) ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
@@ -27,7 +29,7 @@ Orientation:
 - docs/intent/config/config-design.md
 
 ### EARS
-- docs/intent/config/config-specs.md (274 specs, prefix `CFG`: 270 `[x]`, 4 `[ ]`, 0 `[D]`; CFG-URL-003 is a retired placeholder, CFG-USR-005 does not exist, and no number is reused)
+- docs/intent/config/config-specs.md (276 specs, prefix `CFG`: 274 `[x]`, 2 `[ ]`, 0 `[D]`; CFG-URL-003 is a retired placeholder, CFG-USR-005 does not exist, and no number is reused)
 
 ### Tests
 `@spec CFG-` annotations are in:
@@ -46,6 +48,8 @@ Orientation:
 - packages/config/test/config-early.test.ts (CFG-SCH-102 to CFG-SCH-112)
 - packages/config/test/config-secrets.test.ts (CFG-SEC-016 to CFG-SEC-018, CFG-USR-016)
 - services/voice/test/kokoro-request.test.ts (CFG-SCH-029)
+- packages/config/test/native-reflex-pattern.test.ts, crates/cohost-config/tests/schema.rs (CFG-SCH-004, CFG-SCH-118, CFG-SCH-119)
+- crates/cohost-config/tests/yaml_read.rs (CFG-SCH-040)
 
 ### Code
 `@spec CFG-` annotations are in:
@@ -95,6 +99,7 @@ Orientation:
 | Service URLs | CFG-URL-001 to CFG-URL-004 | 4 | 0 | 0 |
 | User-owned files | CFG-USR-001 to CFG-USR-021 (CFG-USR-005 does not exist) | 20 | 0 | 0 |
 | Early-reply settings | CFG-SCH-102 to CFG-SCH-112 | 11 | 0 | 0 |
+| Reflex pattern limits | CFG-SCH-118 to CFG-SCH-119 | 2 | 0 | 0 |
 | Structured errors and recovery editing | CFG-RCV-001 to CFG-RCV-006 | 5 | 0 | 1 |
 
 **Summary:** 267 specs: 260 implemented, 7 gaps (#370), 0 deferred. The logging design of #349 (readable terminal lines, a rotated JSON log file per program, the `logging` section replacing `LOG_LEVEL`) is built and pinned by packages/config/test/logging.test.ts, with the owner's case (an invalid config.yaml under the dashboard) in services/dashboard/test/logging.test.ts (#318 built: CFG-SEC-001, CFG-SEC-019, CFG-ENV-012). CFG-SEC-018 (a wildcard clear always works) is held by the dashboard's secret route (DASH-SET-SECRET-014); the early-reply settings (CFG-SCH-102 to 112) are built and pinned by packages/config/test/config-early.test.ts. The `live` flag is carried by `sectionPresentation` and the `GET /config/schema` answer only (CFG-PRES-019, MOD-CFG-022).

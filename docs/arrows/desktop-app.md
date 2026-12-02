@@ -4,7 +4,7 @@ The desktop app: one Rust process built with Tauri that runs the dashboard's ser
 
 ## Status
 
-**MAPPED** — 41 specs: 0 implemented, 40 gaps, 1 deferred. Design and specs are written (#365); there is no code. The build and task tests are written and are `todo` tests until the app epic, except the ignore rule of DESK-BLD-007 and the pin rules of DESK-BLD-004, which run now. The app is the last of three epics: the store, config and control crates (#416), then the Rust dashboard server (#417), then this app, so none of it can be built before the server exists.
+**MAPPED** — 47 specs: 0 implemented, 46 gaps, 1 deferred. Design and specs are written (#365); there is no code. The build and task tests are written and are `todo` tests until the app epic, except the ignore rule of DESK-BLD-007 and the pin rules of DESK-BLD-004, which run now. The app is the last of three epics: the store, config and control crates (#416), then the Rust dashboard server (#417), then this app, so none of it can be built before the server exists.
 
 ## Orientation
 
@@ -20,7 +20,7 @@ The desktop app: one Rust process built with Tauri that runs the dashboard's ser
 - docs/intent/desktop-app/desktop-app-design.md
 
 ### EARS
-- docs/intent/desktop-app/desktop-app-specs.md (41 specs, prefix `DESK`: 0 `[x]`, 40 `[ ]`, 1 `[D]`)
+- docs/intent/desktop-app/desktop-app-specs.md (47 specs, prefix `DESK`: 0 `[x]`, 46 `[ ]`, 1 `[D]`)
 
 ### Tests
 - packages/config/test/desktop-app-build.test.ts (DESK-BLD-001 to DESK-BLD-007; todo tests until the app epic)
@@ -40,4 +40,4 @@ The desktop app: one Rust process built with Tauri that runs the dashboard's ser
 
 ## Cascade owed to the dashboard segment
 
-Two DESK specs name exceptions to dashboard specs, which the dashboard segment states when the Rust server lands (#417): the server prints no unlock line while the app opens a window (DESK-UNL-004, against DASH-SHELL-UNL-001), and `POST /app/raise` passes the gate with no credential (DESK-PROC-008, against DASH-SRV-CTRL-011 and DASH-SRV-CTRL-004).
+Two DESK specs name exceptions to dashboard specs, which the dashboard segment states when the Rust server lands (#417): the server prints no unlock line while the app opens a window (DESK-UNL-004, against DASH-SHELL-UNL-001), and `POST /app/raise` is a state-changing route outside the token gate, decided by its own `Origin` refusal and raise nonce (DESK-PROC-008, DESK-PROC-012, DESK-PROC-013), so DASH-SRV-CTRL-004 lists it among the routes outside the gate of DASH-SRV-CTRL-011. The raise nonce file is in `data/app/`, which no Compose service may mount; deployment states that with its other mount rules.

@@ -3,10 +3,10 @@
 
 use std::sync::OnceLock;
 
-use fancy_regex::Regex;
 use serde_json::{Value, json};
 
 use super::engine::{Seg, fmt_num};
+use super::js_regex::compiles_as_js_regexp;
 use super::lan::is_lan_entry;
 use super::node::*;
 
@@ -90,9 +90,6 @@ fn trim_slashes(v: Value, _: &mut Vec<(Vec<Seg>, String)>) -> Value {
         Value::String(s) => Value::String(s.trim_end_matches('/').to_string()),
         other => other,
     }
-}
-fn valid_regex(m: &str) -> bool {
-    Regex::new(&format!("(?i){m}")).is_ok()
 }
 fn nonblank(s: &str) -> bool {
     !s.trim().is_empty()
@@ -426,7 +423,7 @@ fn build_config() -> Node {
             "match",
             string()
                 .min(1.0)
-                .check(valid_regex, "not a valid regular expression"),
+                .check(compiles_as_js_regexp, "not a valid regular expression"),
         ),
         (
             "on",

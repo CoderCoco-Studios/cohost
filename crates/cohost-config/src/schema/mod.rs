@@ -4,6 +4,7 @@
 
 pub mod emit;
 pub mod engine;
+pub mod js_regex;
 pub mod lan;
 pub mod node;
 pub mod sections;

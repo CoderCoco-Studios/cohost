@@ -272,3 +272,95 @@ fn a_number_in_a_message_is_written_as_javascript_writes_it() {
         "{issues:?}"
     );
 }
+
+fn reflex_ok(pattern: &str) -> bool {
+    let (_, _, issues) = parse(
+        "brain.salience",
+        json!({"reflexes": [{"match": pattern, "say": ["a"]}]}),
+    );
+    for i in &issues {
+        assert!(i.ends_with("not a valid regular expression"), "{issues:?}");
+    }
+    issues.is_empty()
+}
+
+// @spec CFG-SCH-004
+#[test]
+fn a_reflex_pattern_is_accepted_exactly_when_javascript_compiles_it() {
+    // The syntax of other dialects, which `new RegExp(pattern, "i")` refuses.
+    for bad in [
+        "(?i)hello",
+        "(?s).",
+        "a++",
+        "(?>a)",
+        "(?P<n>a)",
+        "(?x) a",
+        "[",
+        "a(",
+        "\\",
+        "a**",
+        "[z-a]",
+        "a{3,2}",
+        "(?<n>a)\\k<m>",
+    ] {
+        assert!(!reflex_ok(bad), "{bad} must be refused");
+    }
+    // What JavaScript compiles, the legacy syntax of a pattern without the `u` flag included.
+    for good in [
+        "hello",
+        "[\\d-a]",
+        "\\cA",
+        "\\1",
+        "\\k<n>",
+        "(?<n>a)\\k<n>",
+        "(?<=a)b",
+        "(?<!a)b",
+        "a{",
+        "{",
+        "]",
+        "\\8",
+        "\\u",
+        "\\p{L}",
+        "(?i:a)",
+        "\u{1F600}",
+    ] {
+        assert!(reflex_ok(good), "{good} must be accepted");
+    }
+}
+
+// @spec CFG-SCH-004
+#[test]
+fn a_reflex_pattern_is_read_as_javascript_reads_one_without_the_u_flag() {
+    // `\u{41}` is 41 times the letter u, so a quantifier after it is a second quantifier; a lazy mark is not.
+    assert!(reflex_ok("\\u{41}"));
+    assert!(reflex_ok("\\u{41}?"));
+    assert!(!reflex_ok("\\u{41}+"));
+    assert!(!reflex_ok("[\\u{41}-a]"));
+    // A quantifier cannot follow a word boundary; a brace that is no quantifier is text.
+    for bad in ["\\b*", "\\b+", "\\B?", "\\b{1}", "\\B{1,}", "\\b{1,2}"] {
+        assert!(!reflex_ok(bad), "{bad} must be refused");
+    }
+    for good in ["\\b{", "\\b{a}", "[\\b*]", "\\\\b*", "\\b"] {
+        assert!(reflex_ok(good), "{good} must be accepted");
+    }
+    // An astral character is two code units: a class range from one to another is out of order.
+    assert!(!reflex_ok("[\u{1F600}-\u{1F601}]"));
+}
+
+// @spec CFG-SCH-004
+#[test]
+fn a_reflex_pattern_past_the_length_limit_is_refused_and_a_long_one_within_it_compiles() {
+    assert!(reflex_ok(&"a|".repeat(2048)));
+    assert!(reflex_ok(&"a".repeat(4096)));
+    assert!(!reflex_ok(&"a".repeat(4097)));
+    assert!(!reflex_ok(&format!(
+        "{}a{}",
+        "(".repeat(300),
+        ")".repeat(300)
+    )));
+    assert!(reflex_ok(&format!(
+        "{}a{}",
+        "(".repeat(200),
+        ")".repeat(200)
+    )));
+}

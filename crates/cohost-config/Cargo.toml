@@ -8,6 +8,7 @@ description = "The configuration loader, schema and helpers: one Rust implementa
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+regress = "0.12"
 fancy-regex = "0.14"
 url = "2"
 serde_yaml_ng = "0.10"

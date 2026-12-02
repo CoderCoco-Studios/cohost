@@ -580,7 +580,7 @@ arrows:
     blocks: [desktop-app, dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, settings-store, control-plane, event-bus]
     detail: native-core.md
-    next: "34 specs: 0 [x], 33 [ ], 1 [D]. Design and specs written for #416; no code or tests yet. Delivery order config, store, control, one pass each; each pass also updates its segment's design and specs for the language change."
+    next: "38 specs: 0 [x], 37 [ ], 1 [D]. Design and specs written for #416; no code yet. Tests: packages/config/test/native-core-layout.test.ts, todo until each crate's pass except CORE-LAY-004 and the addon check of CORE-LAY-005. Delivery order config, store, control, one pass each; each pass also updates its segment's design and specs for the language change."
     drift: null
 
   desktop-app:
@@ -592,7 +592,7 @@ arrows:
     blocks: [deployment]
     blockedBy: [dashboard/server, dashboard/host, dashboard/shell]
     detail: desktop-app.md
-    next: "23 specs: 0 [x], 23 [ ], 0 [D]. Design and specs written for #365; no code or tests yet. The app is the last of three epics (#416 crates, #417 Rust dashboard server), so nothing here is built until the server exists. `mise run app` replaces `mise run dashboard` outright in the app epic, which changes deployment's start-task specs."
+    next: "41 specs: 0 [x], 40 [ ], 1 [D]. Design and specs written for #365; no code yet. Tests: packages/config/test/desktop-app-build.test.ts (DESK-BLD-001 to DESK-BLD-007), todo until the app epic except the ignore rule of DESK-BLD-007 and the pin rules of DESK-BLD-004. The app is the last of three epics (#416 crates, #417 Rust dashboard server), so nothing here is built until the server exists. `mise run app` replaces `mise run dashboard` outright in the app epic, which changes deployment's start-task specs."
     drift: null
 
   settings-store:

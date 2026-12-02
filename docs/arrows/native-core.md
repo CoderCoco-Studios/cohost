@@ -4,7 +4,7 @@ The configuration loader, the settings store and the control plane's service and
 
 ## Status
 
-**MAPPED** — 34 specs: 0 implemented, 33 gaps, 1 deferred. Design and specs are written (#416); there is no code and there are no tests. The first of three epics for the desktop app: these crates, then the Rust dashboard server (#417), then the app (#365). Delivery order: config, store, control.
+**MAPPED** — 38 specs: 0 implemented, 37 gaps, 1 deferred. Design and specs are written (#416); there is no code. The layout and build tests are written and are `todo` tests until each crate's pass, except the package names of CORE-LAY-004 and the addon check of CORE-LAY-005, which run now. The first of three epics for the desktop app: these crates, then the Rust dashboard server (#417), then the app (#365). Delivery order: config, store, control.
 
 ## Orientation
 
@@ -32,10 +32,10 @@ The configuration loader, the settings store and the control plane's service and
 - docs/intent/native-core/native-core-design.md
 
 ### EARS
-- docs/intent/native-core/native-core-specs.md (34 specs, prefix `CORE`: 0 `[x]`, 33 `[ ]`, 1 `[D]`)
+- docs/intent/native-core/native-core-specs.md (38 specs, prefix `CORE`: 0 `[x]`, 37 `[ ]`, 1 `[D]`)
 
 ### Tests
-- None yet.
+- packages/config/test/native-core-layout.test.ts (layout and build; todo tests until each crate's pass)
 
 ### Code
 - None yet.

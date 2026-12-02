@@ -4,12 +4,12 @@ The desktop app: one Rust process built with Tauri that runs the dashboard's ser
 
 ## Status
 
-**MAPPED** — 41 specs: 0 implemented, 40 gaps, 1 deferred. Design and specs are written (#365); there is no code and there are no tests. The app is the last of three epics: the store, config and control crates (#416), then the Rust dashboard server (#417), then this app, so none of it can be built before the server exists.
+**MAPPED** — 41 specs: 0 implemented, 40 gaps, 1 deferred. Design and specs are written (#365); there is no code. The build and task tests are written and are `todo` tests until the app epic, except the ignore rule of DESK-BLD-007 and the pin rules of DESK-BLD-004, which run now. The app is the last of three epics: the store, config and control crates (#416), then the Rust dashboard server (#417), then this app, so none of it can be built before the server exists.
 
 ## Orientation
 
 - Design: [desktop-app-design.md](../intent/desktop-app/desktop-app-design.md), with the HLD's Native layer and tenets 12 and 14.
-- Cross-segment edges: the server, its gate, its listeners and config recovery mode are the dashboard segment's (`DASH-SRV-*`, `DASH-HOST-*`, `DASH-SHELL-UNL-*`); the app cites them and decides none of them. `mise run app` replaces `mise run dashboard` in the app epic, which cascades into deployment's start-task specs (DEPLOY-HOST-001, DEPLOY-TOOL-025) and the docs that name the old task; that cascade has not been made.
+- Cross-segment edges: the server, its gate, its listeners and config recovery mode are the dashboard segment's (`DASH-SRV-*`, `DASH-HOST-*`, `DASH-SHELL-UNL-*`); the app cites them and decides none of them. `mise run app` replaces `mise run dashboard` in the app epic, which cascades into deployment's start-task specs (DEPLOY-HOST-001, DEPLOY-TOOL-025), the dashboard specs for `--open`, which is not an argument of the app (DASH-SRV-CTRL-012, DASH-SHELL-UNL-014, DASH-SHELL-UNL-015), and the docs that name the old task; that cascade has not been made.
 
 ## References
 
@@ -23,7 +23,7 @@ The desktop app: one Rust process built with Tauri that runs the dashboard's ser
 - docs/intent/desktop-app/desktop-app-specs.md (41 specs, prefix `DESK`: 0 `[x]`, 40 `[ ]`, 1 `[D]`)
 
 ### Tests
-- None yet.
+- packages/config/test/desktop-app-build.test.ts (DESK-BLD-001 to DESK-BLD-007; todo tests until the app epic)
 
 ### Code
 - None yet.

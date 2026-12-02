@@ -115,9 +115,9 @@ export const nativeWriteFileAtomic = (file: string, text: string, mode?: number)
  */
 const NON_FINITE: ReadonlyMap<string, number> = new Map([Infinity, -Infinity, NaN].map((n) => [`\u0000number:${n}`, n]));
 
-/** A value as the JSON text the addon takes: a number that is not finite as its marker. */
+/** A value as the JSON text an addon takes: a number that is not finite as its marker. */
 // @spec CORE-BND-001
-const toJson = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) => (typeof v === "number" && !Number.isFinite(v) ? `\u0000number:${v}` : v));
+export const toJson = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) => (typeof v === "number" && !Number.isFinite(v) ? `\u0000number:${v}` : v));
 
 /**
  * The marker the crate holds an unpaired UTF-16 surrogate as, which no Rust string can hold: a NUL character, `surrogate:` and
@@ -127,9 +127,9 @@ const toJson = (value: unknown): string => JSON.stringify(value, (_key, v: unkno
 const SURROGATE_MARK = /\u0000surrogate:(d[89a-f][0-9a-f]{2})/g;
 const unmarked = (text: string): string => (text.includes("\u0000surrogate:") ? text.replace(SURROGATE_MARK, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16))) : text);
 
-/** The value of JSON text the addon returned: a number's marker as the number, a surrogate's marker as the code unit, in values and in keys. */
+/** The value of JSON text an addon returned: a number's marker as the number, a surrogate's marker as the code unit, in values and in keys. */
 // @spec CORE-BND-001
-const json = (text: string): unknown => JSON.parse(text, (_key, v: unknown) => {
+export const json = (text: string): unknown => JSON.parse(text, (_key, v: unknown) => {
   if (typeof v === "string") return NON_FINITE.get(v) ?? unmarked(v);
   if (v === null || typeof v !== "object" || Array.isArray(v) || !Object.keys(v).some((k) => k.includes("\u0000surrogate:"))) return v;
   return Object.fromEntries(Object.entries(v).map(([k, child]) => [unmarked(k), child]));

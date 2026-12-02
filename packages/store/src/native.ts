@@ -6,6 +6,7 @@
  */
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { fromBoundaryJson, toBoundaryJson } from "@cohost/config";
 import { COHOST_STORE_VERSION } from "../../../build/native/store.constants.js";
 import { StoreError, type StoreErrorKind, type StoreIssue } from "./errors.js";
 
@@ -150,8 +151,13 @@ export async function callAsync<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+// @spec CORE-BND-001
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the caller names the type the addon's JSON has (CORE-BND-001)
-export const json = <T>(text: string): T => JSON.parse(text) as T;
+export const json = <T>(text: string): T => fromBoundaryJson(text) as T;
+
+/** A value that holds settings as the JSON text the addon takes: a number that is not finite as its marker, as `json` reads it back. */
+// @spec CORE-BND-001
+export const toJson = toBoundaryJson;
 
 /** What a call wrote to the notice and warning outlets: `{stream, text}`, in order. */
 export interface Output { stream: "write" | "warn" | "warning"; text: string }

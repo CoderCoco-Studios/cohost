@@ -11,7 +11,7 @@ import {
 } from "../../../build/native/store.constants.js";
 import { StoreError, type StoreIssue } from "./errors.js";
 import type { NoticeOut } from "./keys.js";
-import { binding, call, callAsync, json, type NativeHandle, type Output } from "./native.js";
+import { binding, call, callAsync, json, toJson, type NativeHandle, type Output } from "./native.js";
 import { keyFilePath } from "./paths.js";
 
 /** The newest schema version this build knows (STORE-DB-007). */
@@ -255,7 +255,7 @@ export class Store {
    */
   // @spec STORE-SET-001, STORE-SET-002, STORE-SET-003, STORE-SET-005, STORE-SET-006, STORE-SET-007, STORE-DB-006, STORE-RCV-002, CFG-ENV-011
   write(change: StoreChange, opts: WriteOptions = {}): WriteResult {
-    return json<WriteResult>(call(() => this.handle.write(JSON.stringify(nullUndefined(change)), JSON.stringify(opts))));
+    return json<WriteResult>(call(() => this.handle.write(toJson(nullUndefined(change)), JSON.stringify(opts))));
   }
 
   /**
@@ -276,7 +276,7 @@ export class Store {
 
   /** Sets one setting (a whole section when `path` is a section) through `write` (STORE-TASK-002). */
   setKey(path: string, value: unknown, opts: WriteOptions = {}): WriteResult {
-    return json<WriteResult>(call(() => this.handle.setKey(path, JSON.stringify(value ?? null), JSON.stringify(opts))));
+    return json<WriteResult>(call(() => this.handle.setKey(path, toJson(value ?? null), JSON.stringify(opts))));
   }
 
   /** Removes one setting so its default applies (a whole section when `path` is a section) (STORE-TASK-002, STORE-RCV-002). */
@@ -440,12 +440,12 @@ export function sectionOf(path: string): string | undefined { return binding.sec
  * names no section is an issue, as is a section that is not a mapping; values at secret paths are removed and listed.
  */
 export function splitSettings(tree: unknown): { sections: Record<string, unknown>; issues: StoreIssue[]; credentials: string[] } {
-  return json(call(() => binding.splitSettings(JSON.stringify(tree ?? null))));
+  return json(call(() => binding.splitSettings(toJson(tree ?? null))));
 }
 
 /** The nested settings tree of section documents, sparse: what an export's `settings` holds. */
 export function assembleSettings(sections: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  return json(call(() => binding.assembleSettings(JSON.stringify(sections))));
+  return json(call(() => binding.assembleSettings(toJson(sections))));
 }
 
 /**

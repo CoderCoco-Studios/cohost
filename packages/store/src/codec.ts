@@ -5,7 +5,7 @@
 import { EXPORT_SCRYPT as GENERATED_EXPORT_SCRYPT, MIN_PASSPHRASE_LENGTH as GENERATED_MIN_PASSPHRASE } from "../../../build/native/store.constants.js";
 import { StoreError, type StoreIssue } from "./errors.js";
 import type { NoticeOut } from "./keys.js";
-import { binding, call, callAsync, json, type Output } from "./native.js";
+import { binding, call, callAsync, json, toJson, type Output } from "./native.js";
 import { nativeOptions, type Store, type StoreChange, type StoreOptions, type WriteResult } from "./store.js";
 
 /** The scrypt parameters of an export's passphrase key (STORE-IO-002). */
@@ -55,13 +55,13 @@ export interface ImportSummary { added: string[]; changed: string[]; removed: st
 
 /** The change a plan makes to `store`, and a summary of it, paths only. */
 export function planChange(store: Store, plan: ImportPlan): { change: StoreChange; summary: ImportSummary } {
-  return store.planChange(JSON.stringify(plan)) as { change: StoreChange; summary: ImportSummary };
+  return store.planChange(toJson(plan)) as { change: StoreChange; summary: ImportSummary };
 }
 
 /** Imports a plan (STORE-IO-003, STORE-DB-011): validated as a write is; with `dryRun` nothing is written; otherwise a backup is taken first. */
 // @spec STORE-IO-003, STORE-DB-011
 export async function importPlan(store: Store, plan: ImportPlan, opts: { dryRun?: boolean } = {}): Promise<{ result: WriteResult; summary: ImportSummary }> {
-  return json(await store.importPlan(JSON.stringify(plan), opts.dryRun ?? false));
+  return json(await store.importPlan(toJson(plan), opts.dryRun ?? false));
 }
 
 /**
@@ -76,7 +76,7 @@ export function importToStore(plan: ImportPlan, opts: StoreOptions = {}, o: { dr
 async function importToStoreNative(plan: ImportPlan, opts: StoreOptions, dryRun: boolean): Promise<{ result: WriteResult; summary: ImportSummary; moved?: string; damaged?: string }> {
   const o = nativeOptions(opts);
   const r = json<{ value: { result: WriteResult; summary: ImportSummary; moved?: string; damaged?: string }; out: Output[] }>(
-    await callAsync(() => binding.importToStore(JSON.stringify(plan), o.text, dryRun)).catch((e: unknown) => {
+    await callAsync(() => binding.importToStore(toJson(plan), o.text, dryRun)).catch((e: unknown) => {
       if (e instanceof StoreError) writeOut(e.out, o.notice, o.warn);
       throw e;
     }),

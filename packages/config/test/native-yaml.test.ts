@@ -15,6 +15,8 @@ const TEXTS: [string, string][] = [
   ["flow", "a: [1, 2, three]\nb: {x: 1, y: [a, b]}\n"], ["nested", "a:\n  b:\n    c: 1\n  d: [1, 2]\n"], ["list of maps", "- a: 1\n  b: 2\n- a: 3\n"],
   ["anchor", "a: &x {k: 1}\nb: *x\n"], ["merge key", "a: &x {k: 1}\nb:\n  <<: *x\n  j: 2\n"], ["duplicate key", "a: 1\na: 2\n"], ["tab indent", "a:\n\tb: 1\n"], ["bad flow", "a: [unclosed\n"],
   ["bad indent", "a: 1\n b: 2\n"], ["unicode", "name: Cöhost ✓\n"], ["colon in value", "url: http://a:8080/x\n"], ["quoted number", "a: '1'\nb: \"true\"\n"], ["empty string", "a: ''\nb: \"\"\n"],
+  ["wide whole numbers", "a: 12345678901234567890123\nb: 18446744073709551616\nc: 100000000000000000000\nd: 0x10000000000000000\ne: -12345678901234567890123\nf: -9223372036854775809\n"],
+  ["a character outside the basic plane", "a: \"\u{1F600}\"\nb: '\u{1F600}'\nc: \u{1F600}\nd: |\n  \u{1F600}\n"], ["an escaped surrogate pair", "a: \"\\ud83d\\ude00\"\nb: '\\ud83d\\ude00'\nc: \"x\\uD83D\\uDE00 y\"\n"],
   ["multi doc", "a: 1\n---\nb: 2\n"], ["key only list", "a:\n- x\n- y\n"], ["date-like", "a: 2024-01-02\nb: 12:30\n"], ["big int", "n: 9007199254740993\n"],
   ["bool in list", "[yes, No, TRUE]"], ["scalar doc", "hello"], ["number doc", "42"],
 ];

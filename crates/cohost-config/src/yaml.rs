@@ -1,5 +1,12 @@
 //! Reading YAML text into a JSON value (the settings pipeline's first step, CFG-LOAD-001).
 
+use std::collections::HashSet;
+use std::fmt;
+
+use serde::de::{
+    DeserializeSeed, EnumAccess, Error as _, MapAccess, SeqAccess, VariantAccess, Visitor,
+};
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use crate::schema::engine::number_value;
@@ -26,7 +33,7 @@ impl YamlError {
     }
 }
 
-/// Parse YAML text. An empty text, or one of only comments, is `null`, as in the `yaml` package this replaces.
+/// Parse YAML text. An empty text, or one of only comments, is `null`.
 pub fn parse_yaml(text: &str) -> Result<Value, YamlError> {
     if text
         .lines()
@@ -34,44 +41,286 @@ pub fn parse_yaml(text: &str) -> Result<Value, YamlError> {
     {
         return Ok(Value::Null);
     }
-    // Read into the YAML value type first: it refuses a key written twice, which the JSON value type would take silently.
-    let parsed = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(text).map_err(|e| {
-        let (line, column) = e.location().map_or((0, 0), |l| (l.line(), l.column()));
-        YamlError { line, column }
-    })?;
-    convert(&parsed).ok_or(YamlError { line: 0, column: 0 })
+    let mut text = std::borrow::Cow::Borrowed(text);
+    let mut joined: Vec<(usize, usize)> = Vec::new();
+    loop {
+        let error = match serde_yaml_ng::from_str::<Read>(&text) {
+            Ok(Read(value)) => return Ok(value),
+            Err(error) => error,
+        };
+        let (line, column) = error.location().map_or((0, 0), |l| (l.line(), l.column()));
+        // The scanner refuses the escape of half a surrogate pair. Where the other half follows, the two are one character:
+        // the scalar is rewritten with it and the text read again.
+        if error.to_string().contains(BAD_ESCAPE)
+            && let Some(rewritten) = join_surrogate_pairs(&text, line, column, &mut joined)
+        {
+            text = std::borrow::Cow::Owned(rewritten);
+            continue;
+        }
+        // A joined pair is two columns shorter than the two escapes it was written as.
+        let shift = joined
+            .iter()
+            .filter(|(l, c)| *l == line && *c <= column)
+            .count()
+            * (PAIR_WIDTH - JOINED_WIDTH);
+        return Err(YamlError {
+            line,
+            column: column + shift,
+        });
+    }
 }
 
-/// A YAML value as JSON: a number that is not finite (`.inf`, `.nan`) is its marker text, so it stays a number the schema
-/// refuses and is never an absent value (CORE-BND-001); a scalar key is written as its text; a key that is a list or a map
-/// has no JSON form.
-// @spec CORE-BND-001
-fn convert(v: &serde_yaml_ng::Value) -> Option<Value> {
-    use serde_yaml_ng::Value as Y;
-    Some(match v {
-        Y::Null => Value::Null,
-        Y::Bool(b) => Value::Bool(*b),
-        Y::Number(n) => n
-            .as_i64()
-            .map(Value::from)
-            .or_else(|| n.as_u64().map(Value::from))
-            .unwrap_or_else(|| number_value(n.as_f64().unwrap_or(f64::NAN))),
-        Y::String(s) => Value::String(s.clone()),
-        Y::Sequence(items) => Value::Array(items.iter().map(convert).collect::<Option<Vec<_>>>()?),
-        Y::Mapping(map) => {
-            let mut out = serde_json::Map::new();
-            for (k, v) in map {
-                let key = match k {
-                    Y::String(s) => s.clone(),
-                    Y::Bool(b) => b.to_string(),
-                    Y::Number(n) => n.to_string(),
-                    Y::Null => "null".to_string(),
-                    _ => return None,
-                };
-                out.insert(key, convert(v)?);
-            }
-            Value::Object(out)
+/// The scanner's words for an escape that names no character, which the escape of half a surrogate pair is.
+const BAD_ESCAPE: &str = "found invalid Unicode character escape code";
+/// The columns of a surrogate pair written as two escapes (`\uD83D\uDE00`) and as one (`\U0001F600`).
+const PAIR_WIDTH: usize = 12;
+const JOINED_WIDTH: usize = 10;
+
+/// Whether `c` ends a line for the YAML scanner, whose columns the reported position counts.
+fn is_break(c: char) -> bool {
+    matches!(c, '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
+}
+
+/// The byte offset of a 1-based line and column of `text`, as the YAML scanner counts them.
+fn offset_of(text: &str, line: usize, column: usize) -> Option<usize> {
+    let (mut at_line, mut at_column) = (1, 1);
+    let mut chars = text.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if (at_line, at_column) == (line, column) {
+            return Some(i);
         }
-        Y::Tagged(t) => convert(&t.value)?,
-    })
+        if is_break(c) {
+            if c == '\r' && chars.peek().is_some_and(|(_, n)| *n == '\n') {
+                chars.next();
+            }
+            (at_line, at_column) = (at_line + 1, 1);
+        } else {
+            at_column += 1;
+        }
+    }
+    None
+}
+
+/// The value of the four hexadecimal digits of a `\u` escape that starts at byte `at` (the backslash), when `in_range`
+/// holds for it.
+fn surrogate_at(text: &str, at: usize, in_range: fn(u32) -> bool) -> Option<u32> {
+    let escape = text.get(at..at + 6)?;
+    let digits = escape.strip_prefix("\\u")?;
+    if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    u32::from_str_radix(digits, 16)
+        .ok()
+        .filter(|v| in_range(*v))
+}
+
+/// `text` with each escaped surrogate pair (`\uD83D\uDE00`) of one double-quoted scalar written as the escape of its
+/// character (`\U0001F600`): the scalar in which the scanner refused the escape whose digits are at `line` and `column`,
+/// from that escape to the scalar's end. `None` when no pair starts there. Each rewrite is added to `joined` by its line
+/// and the column its escape ends at.
+fn join_surrogate_pairs(
+    text: &str,
+    line: usize,
+    column: usize,
+    joined: &mut Vec<(usize, usize)>,
+) -> Option<String> {
+    let high = |v: u32| (0xD800..0xDC00).contains(&v);
+    let low = |v: u32| (0xDC00..0xE000).contains(&v);
+    let start = offset_of(text, line, column)?.checked_sub(2)?;
+    surrogate_at(text, start, high)?;
+    surrogate_at(text, start + 6, low)?;
+
+    let mut out = String::with_capacity(text.len());
+    out.push_str(&text[..start]);
+    let (mut at_line, mut at_column) = (line, column - 2);
+    let (mut i, mut escaped) = (start, false);
+    while let Some(c) = text[i..].chars().next() {
+        if !escaped {
+            if c == '"' {
+                break;
+            }
+            if let (Some(h), Some(l)) =
+                (surrogate_at(text, i, high), surrogate_at(text, i + 6, low))
+            {
+                let scalar = 0x10000 + ((h - 0xD800) << 10) + (l - 0xDC00);
+                out.push_str(&format!("\\U{scalar:08X}"));
+                at_column += JOINED_WIDTH;
+                joined.push((at_line, at_column));
+                i += PAIR_WIDTH;
+                continue;
+            }
+        }
+        // A backslash escapes the character after it, which may be a quote or a second backslash.
+        escaped = !escaped && c == '\\';
+        let width = if c == '\r' && text[i + 1..].starts_with('\n') {
+            2
+        } else {
+            c.len_utf8()
+        };
+        if is_break(c) {
+            (at_line, at_column) = (at_line + 1, 1);
+        } else {
+            at_column += 1;
+        }
+        out.push_str(&text[i..i + width]);
+        i += width;
+    }
+    out.push_str(&text[i..]);
+    Some(out)
+}
+
+/// A YAML value read as JSON. A whole number wider than 64 bits is the nearest double, as a number with a fraction is; a
+/// number that is not finite (`.inf`, `.nan`) is its marker text, so it stays a number the schema refuses and is never an
+/// absent value (CORE-BND-001); a tag is dropped and its value kept; a scalar key is written as its text, and a key that
+/// is a list or a map has no JSON form.
+// @spec CORE-BND-001
+struct Read(Value);
+
+impl<'de> Deserialize<'de> for Read {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(ReadVisitor).map(Read)
+    }
+}
+
+struct ReadVisitor;
+
+impl<'de> Visitor<'de> for ReadVisitor {
+    type Value = Value;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("any YAML value")
+    }
+    fn visit_bool<E>(self, v: bool) -> Result<Value, E> {
+        Ok(Value::Bool(v))
+    }
+    fn visit_i64<E>(self, v: i64) -> Result<Value, E> {
+        Ok(Value::from(v))
+    }
+    fn visit_u64<E>(self, v: u64) -> Result<Value, E> {
+        Ok(Value::from(v))
+    }
+    fn visit_i128<E>(self, v: i128) -> Result<Value, E> {
+        Ok(number_value(v as f64))
+    }
+    fn visit_u128<E>(self, v: u128) -> Result<Value, E> {
+        Ok(number_value(v as f64))
+    }
+    fn visit_f64<E>(self, v: f64) -> Result<Value, E> {
+        Ok(number_value(v))
+    }
+    fn visit_str<E>(self, v: &str) -> Result<Value, E> {
+        Ok(Value::String(v.to_string()))
+    }
+    fn visit_unit<E>(self) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+    fn visit_none<E>(self) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+    fn visit_some<D: Deserializer<'de>>(self, deserializer: D) -> Result<Value, D::Error> {
+        deserializer.deserialize_any(ReadVisitor)
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
+        let mut items = Vec::new();
+        while let Some(Read(item)) = seq.next_element()? {
+            items.push(item);
+        }
+        Ok(Value::Array(items))
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
+        // A key written twice is refused. Two keys are the same key when they are the same value of the same kind: the
+        // number 1 and the text "1" are two keys that share a name, and the later one is kept.
+        let mut seen = HashSet::new();
+        let mut out = serde_json::Map::new();
+        while let Some(key) = map.next_key_seed(KeyVisitor)? {
+            if !seen.insert((key.kind, key.same)) {
+                return Err(A::Error::custom("a key written twice"));
+            }
+            let Read(value) = map.next_value()?;
+            out.insert(key.text, value);
+        }
+        Ok(Value::Object(out))
+    }
+    fn visit_enum<A: EnumAccess<'de>>(self, data: A) -> Result<Value, A::Error> {
+        let (_tag, contents) = data.variant::<String>()?;
+        contents.newtype_variant::<Read>().map(|Read(v)| v)
+    }
+}
+
+/// The kind of scalar a key is, which with its value tells two keys apart.
+#[derive(PartialEq, Eq, Hash)]
+enum KeyKind {
+    Null,
+    Bool,
+    Number,
+    Text,
+}
+
+/// A mapping key: its kind, the text it is written as in JSON, and the text that is the same for two keys of that kind
+/// exactly when they hold the same value.
+struct Key {
+    kind: KeyKind,
+    text: String,
+    same: String,
+}
+
+impl Key {
+    fn new(kind: KeyKind, text: String) -> Self {
+        Key {
+            kind,
+            same: text.clone(),
+            text,
+        }
+    }
+    /// A key that is a number with a fraction or an exponent, or a whole number wider than 64 bits. Zero and negative zero
+    /// are one value with two texts.
+    fn float(v: f64) -> Self {
+        let text = |v: f64| serde_yaml_ng::Number::from(v).to_string();
+        Key {
+            kind: KeyKind::Number,
+            text: text(v),
+            same: text(v + 0.0),
+        }
+    }
+}
+
+struct KeyVisitor;
+
+impl<'de> DeserializeSeed<'de> for KeyVisitor {
+    type Value = Key;
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Key, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl Visitor<'_> for KeyVisitor {
+    type Value = Key;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("a scalar key")
+    }
+    fn visit_bool<E>(self, v: bool) -> Result<Key, E> {
+        Ok(Key::new(KeyKind::Bool, v.to_string()))
+    }
+    fn visit_i64<E>(self, v: i64) -> Result<Key, E> {
+        Ok(Key::new(KeyKind::Number, v.to_string()))
+    }
+    fn visit_u64<E>(self, v: u64) -> Result<Key, E> {
+        Ok(Key::new(KeyKind::Number, v.to_string()))
+    }
+    fn visit_i128<E>(self, v: i128) -> Result<Key, E> {
+        Ok(Key::float(v as f64))
+    }
+    fn visit_u128<E>(self, v: u128) -> Result<Key, E> {
+        Ok(Key::float(v as f64))
+    }
+    fn visit_f64<E>(self, v: f64) -> Result<Key, E> {
+        Ok(Key::float(v))
+    }
+    fn visit_str<E>(self, v: &str) -> Result<Key, E> {
+        Ok(Key::new(KeyKind::Text, v.to_string()))
+    }
+    fn visit_unit<E>(self) -> Result<Key, E> {
+        Ok(Key::new(KeyKind::Null, "null".to_string()))
+    }
 }

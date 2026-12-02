@@ -25,6 +25,19 @@ env vars, deprecated aliases, migration shims, or upgrade notes. When a design
 changes, replace the old shape outright and update specs, tests, config
 examples, compose, and docs to match.
 
+## Stacked PRs
+
+Work is delivered as stacks of small PRs, each based on the branch of the PR below it, with the stack registered on GitHub.
+A stack's history is linear. When a branch in a stack changes, restack the branches above it by rebasing, and push them with a
+lease: `git rebase --onto <new tip of the parent> <old tip of the parent> <branch>`, then
+`git push --force-with-lease=<branch>:<expected old sha> origin <branch>`. Never plain `--force`. Rebasing and force-pushing with
+a lease is allowed on the branches of a stack and nowhere else; another branch still takes a merge of its base, never a rewrite.
+Never merge a stack's PRs; the owner does.
+
+In a cloud session GraphQL is refused, so `gh stack` and `gh pr` do not work. Use plain git for branches and `gh api` (REST) for the
+rest: `POST /repos/{owner}/{repo}/pulls` for a PR, `POST /repos/{owner}/{repo}/stacks` with `{"pull_requests":[...]}` (bottom to top)
+for a new stack, and `POST /repos/{owner}/{repo}/stacks/{n}/add` to put new PRs on top of an existing one.
+
 ## Specs
 
 Behavior is specified with linked-intent development (LID, below): the HLD at

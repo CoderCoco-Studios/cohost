@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use fancy_regex::Regex;
 use serde_json::{Value, json};
 
-use super::engine::Seg;
+use super::engine::{Seg, fmt_num};
 use super::lan::is_lan_entry;
 use super::node::*;
 
@@ -123,11 +123,7 @@ fn get_f64(v: &Value, path: &[&str]) -> f64 {
     get(v, path).and_then(Value::as_f64).unwrap_or(f64::NAN)
 }
 fn js_num(n: f64) -> String {
-    if n.fract() == 0.0 {
-        format!("{}", n as i64)
-    } else {
-        format!("{n}")
-    }
+    fmt_num(n)
 }
 
 fn d_str(s: &str) -> Node {

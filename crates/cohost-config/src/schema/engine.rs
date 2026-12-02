@@ -34,6 +34,8 @@ type Rel = Vec<(Vec<Seg>, String)>;
 const EARS_SOURCE_TAG_MESSAGE: &str =
     "must be all or a list of source names matching [a-z][a-z0-9-]{0,31}";
 const EARS_SOURCE_TAG: &str = r"^[a-z][a-z0-9-]{0,31}$";
+/// The largest whole number a double holds exactly, JavaScript's `Number.MAX_SAFE_INTEGER`.
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 /// Parse `input` (absent for `None`) with `node`: the normalized value, absent when the node is optional and was absent, and
 /// the problems found.
@@ -44,7 +46,35 @@ pub fn parse_node(node: &Node, input: Option<&Value>) -> (Option<Value>, Vec<Iss
     (value, issues)
 }
 
+/// The marker texts of the numbers JSON text cannot write, each with the name JavaScript gives the number. A value tree holds
+/// such a number as its marker, and so does the JSON that crosses the napi boundary (CORE-BND-001).
+const NON_FINITE: [(&str, &str); 3] = [
+    ("\u{0}number:Infinity", "Infinity"),
+    ("\u{0}number:-Infinity", "-Infinity"),
+    ("\u{0}number:NaN", "NaN"),
+];
+
+/// The value that holds `x` in a tree: the JSON number, or the marker of a number that is not finite.
+pub fn number_value(x: f64) -> Value {
+    serde_json::Number::from_f64(x).map_or_else(
+        || {
+            let i = if x.is_nan() { 2 } else { usize::from(x < 0.0) };
+            Value::String(NON_FINITE[i].0.to_string())
+        },
+        Value::Number,
+    )
+}
+
+/// The name of the number that is not finite which `v` holds (`Infinity`, `-Infinity`, `NaN`), or `None` for any other value.
+pub fn non_finite_name(v: &Value) -> Option<&'static str> {
+    let Value::String(s) = v else { return None };
+    NON_FINITE.iter().find(|(m, _)| m == s).map(|(_, n)| *n)
+}
+
 fn type_name(v: Option<&Value>) -> &'static str {
+    if let Some(name) = v.and_then(non_finite_name) {
+        return name;
+    }
     match v {
         None => "undefined",
         Some(Value::Null) => "null",
@@ -61,18 +91,48 @@ fn js_falsy(v: Option<&Value>) -> bool {
         None | Some(Value::Null) => true,
         Some(Value::Bool(b)) => !b,
         Some(Value::Number(n)) => n.as_f64() == Some(0.0),
-        Some(Value::String(s)) => s.is_empty(),
+        Some(Value::String(s)) => s.is_empty() || v.and_then(non_finite_name) == Some("NaN"),
         _ => false,
     }
 }
 
-/// A number as JavaScript writes it in a message.
-fn fmt_num(n: f64) -> String {
-    if n.fract() == 0.0 && n.abs() < 1e21 {
-        format!("{}", n as i64)
-    } else {
-        format!("{n}")
+/// A number as JavaScript writes it in a message (`Number.prototype.toString`): the shortest digits that read back as the
+/// number, in plain form from 1e-6 up to 1e21 and in exponent form (`1e+21`, `1.5e-7`) outside.
+pub fn fmt_num(n: f64) -> String {
+    if n == 0.0 {
+        return "0".to_string();
     }
+    if !n.is_finite() {
+        return type_name(Some(&number_value(n))).to_string();
+    }
+    // Rust's exponent form holds the same shortest digits: `1.5e-7` is the digits 15 with the point after the first.
+    let text = format!("{:e}", n.abs());
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let point = exponent.parse::<i32>().unwrap_or(0) + 1;
+    let count = digits.len() as i32;
+    let body = if (1..=21).contains(&point) {
+        if count <= point {
+            format!("{digits}{}", "0".repeat((point - count) as usize))
+        } else {
+            format!(
+                "{}.{}",
+                &digits[..point as usize],
+                &digits[point as usize..]
+            )
+        }
+    } else if (-5..=0).contains(&point) {
+        format!("0.{}{digits}", "0".repeat((-point) as usize))
+    } else {
+        let sign = if point > 0 { '+' } else { '-' };
+        let rest = if count > 1 {
+            format!(".{}", &digits[1..])
+        } else {
+            String::new()
+        };
+        format!("{}{rest}e{sign}{}", &digits[..1], (point - 1).abs())
+    };
+    if n < 0.0 { format!("-{body}") } else { body }
 }
 
 fn add(issues: &mut Vec<Issue>, code: &'static str, path: &[Seg], message: String) {
@@ -136,7 +196,9 @@ fn parse(
             }
         }
         Pre::BlankOrNonString => {
-            if !matches!(v, Some(Value::String(s)) if !s.trim().is_empty()) {
+            if !matches!(v, Some(Value::String(s)) if !s.trim().is_empty())
+                || v.and_then(non_finite_name).is_some()
+            {
                 v = None;
             }
         }
@@ -314,9 +376,10 @@ fn parse_str(
     path: &[Seg],
     issues: &mut Vec<Issue>,
 ) -> Value {
-    let Value::String(s) = value else {
-        match (value, num_hint) {
-            (Value::Number(_), Some(hint)) => add(issues, "invalid_type", path, hint.to_string()),
+    let number = value.is_number() || non_finite_name(value).is_some();
+    let (Value::String(s), false) = (value, number) else {
+        match num_hint {
+            Some(hint) if number => add(issues, "invalid_type", path, hint.to_string()),
             _ => invalid_type(issues, path, "string", type_name(Some(value))),
         }
         // zod runs the length checks on any value that has a length: an array too short for `min` fails them too.
@@ -390,6 +453,29 @@ fn parse_num(
         invalid_type(issues, path, "int", "number");
         return value.clone();
     }
+    // A whole number is held exactly only within this range, and a value outside it is reported before the key's own bounds.
+    if int && x > MAX_SAFE_INTEGER {
+        add(
+            issues,
+            "too_big",
+            path,
+            format!(
+                "Too big: expected int to be <={}",
+                fmt_num(MAX_SAFE_INTEGER)
+            ),
+        );
+    }
+    if int && x < -MAX_SAFE_INTEGER {
+        add(
+            issues,
+            "too_small",
+            path,
+            format!(
+                "Too small: expected int to be >={}",
+                fmt_num(-MAX_SAFE_INTEGER)
+            ),
+        );
+    }
     for check in checks {
         match *check {
             NumCheck::Gte(m) if x < m => add(
@@ -440,7 +526,9 @@ fn parse_owner_sources(value: &Value, path: &[Seg], issues: &mut Vec<Issue>) -> 
         p.push(Seg::Idx(i));
         match it {
             Value::String(s) if compiled(EARS_SOURCE_TAG).is_match(s).unwrap_or(false) => {}
-            Value::String(_) => add(issues, "custom", &p, EARS_SOURCE_TAG_MESSAGE.into()),
+            Value::String(_) if non_finite_name(it).is_none() => {
+                add(issues, "custom", &p, EARS_SOURCE_TAG_MESSAGE.into())
+            }
             other => add(
                 issues,
                 "custom",

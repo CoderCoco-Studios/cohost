@@ -37,8 +37,11 @@ test("every section of the example parses to the same value in Rust and in zod",
   for (const path of SECTION_PATHS) compare(path, zodAt(path), path, getIn(example, path.split(".")));
 });
 
-/** Values to try in place of a key's own: a wrong type of each kind, an empty string, null, a negative, a fraction, a huge number. */
-const PROBES: unknown[] = [null, "", " ", "x", "http://x", "ftp://x", 0, -1, 1.5, 1e9, 70000, true, false, [], {}, ["a"], { a: 1 }];
+/**
+ * Values to try in place of a key's own: a wrong type of each kind, an empty string, null, a negative, a fraction, a huge number,
+ * the first whole number past the safe range and numbers far past it on both sides, and the numbers that are not finite.
+ */
+const PROBES: unknown[] = [null, "", " ", "x", "http://x", "ftp://x", 0, -1, 1.5, 1e9, 70000, true, false, [], {}, ["a"], { a: 1 }, 2 ** 53, 1e21, -1e300, Infinity, -Infinity, NaN];
 
 /** Every dotted path of the example's leaves and objects, to replace one at a time with each probe. */
 function paths(v: unknown, prefix: string[] = [], out: string[][] = []): string[][] {

@@ -24,7 +24,7 @@ test("the Rust YAML reader and the yaml package read the same texts to the same 
   const diffs: string[] = [];
   for (const [label, text] of TEXTS) {
     let expected: { ok: true; value: unknown } | { ok: false };
-    try { expected = { ok: true, value: JSON.parse(JSON.stringify(parse(text) ?? null)) }; } catch { expected = { ok: false }; }
+    try { expected = { ok: true, value: parse(text) ?? null }; } catch { expected = { ok: false }; }
     let actual: { ok: true; value: unknown } | { ok: false };
     try { actual = { ok: true, value: nativeParseYaml(text) }; } catch { actual = { ok: false }; }
     if (!isDeepStrictEqual(expected, actual)) diffs.push(`${label}: yaml ${JSON.stringify(expected)} / rust ${JSON.stringify(actual)}`);
@@ -37,6 +37,11 @@ test("the Rust YAML reader and the yaml package read the same texts to the same 
 // @spec CORE-SCH-001
 test("a number with a leading zero stays text", () => {
   assert.deepEqual(nativeParseYaml("a: 010\n"), { a: "010" });
+});
+
+// @spec CORE-BND-001
+test("a number that is not finite is read as that number", () => {
+  assert.deepEqual(nativeParseYaml("a: .inf\nb: -.inf\nc: .nan\nd: [.inf]\n"), { a: Infinity, b: -Infinity, c: NaN, d: [Infinity] });
 });
 
 // @spec CORE-SCH-001

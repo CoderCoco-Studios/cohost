@@ -2,6 +2,8 @@
 
 use serde_json::Value;
 
+use crate::schema::engine::number_value;
+
 /// Where a YAML text fails to parse: the line and column, 1-based. The reason is left out on purpose: a parser's message can
 /// quote the source line, which may hold a credential.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,8 +42,10 @@ pub fn parse_yaml(text: &str) -> Result<Value, YamlError> {
     convert(&parsed).ok_or(YamlError { line: 0, column: 0 })
 }
 
-/// A YAML value as JSON: a number that JSON cannot hold (`.inf`, `.nan`) is null, as `JSON.stringify` writes it; a scalar key is
-/// written as its text; a key that is a list or a map has no JSON form.
+/// A YAML value as JSON: a number that is not finite (`.inf`, `.nan`) is its marker text, so it stays a number the schema
+/// refuses and is never an absent value (CORE-BND-001); a scalar key is written as its text; a key that is a list or a map
+/// has no JSON form.
+// @spec CORE-BND-001
 fn convert(v: &serde_yaml_ng::Value) -> Option<Value> {
     use serde_yaml_ng::Value as Y;
     Some(match v {
@@ -51,12 +55,7 @@ fn convert(v: &serde_yaml_ng::Value) -> Option<Value> {
             .as_i64()
             .map(Value::from)
             .or_else(|| n.as_u64().map(Value::from))
-            .or_else(|| {
-                n.as_f64()
-                    .and_then(serde_json::Number::from_f64)
-                    .map(Value::Number)
-            })
-            .unwrap_or(Value::Null),
+            .unwrap_or_else(|| number_value(n.as_f64().unwrap_or(f64::NAN))),
         Y::String(s) => Value::String(s.clone()),
         Y::Sequence(items) => Value::Array(items.iter().map(convert).collect::<Option<Vec<_>>>()?),
         Y::Mapping(map) => {

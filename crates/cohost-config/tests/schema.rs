@@ -136,3 +136,139 @@ fn the_emotion_map_limits_a_browser_expression() {
     assert_eq!(v["ok"], false);
     assert_eq!(v["issues"][0]["message"], "must be at most 64 characters");
 }
+
+fn non_finite(name: &str) -> Value {
+    Value::String(format!("\u{0}number:{name}"))
+}
+
+/// The problems of the key `key` of `section` when the section holds `value` there, in order, without the key's path.
+fn problems_of(section: &str, key: &str, value: Value) -> Vec<String> {
+    let (_, _, issues) = parse(section, json!({ key: value }));
+    let prefix = format!("[Key({key:?})]: ");
+    issues
+        .iter()
+        .filter_map(|i| i.strip_prefix(&prefix).map(str::to_string))
+        .collect()
+}
+
+// @spec CORE-SCH-005, CORE-BND-001
+#[test]
+fn a_number_that_is_not_finite_is_a_problem_of_its_key_under_every_type() {
+    for name in ["Infinity", "-Infinity", "NaN"] {
+        let cases = [
+            ("llm", "temperature", "number"),
+            ("vision", "timeout_ms", "number"),
+            ("vision", "enabled", "boolean"),
+            ("llm", "model", "string"),
+            ("chat", "sources", "array"),
+            ("tools", "servers", "record"),
+            ("vision", "obs", "object"),
+        ];
+        for (section, key, expected) in cases {
+            assert_eq!(
+                problems_of(section, key, non_finite(name)),
+                [format!(
+                    "Invalid input: expected {expected}, received {name}"
+                )],
+                "{section}.{key}"
+            );
+        }
+    }
+}
+
+// @spec CORE-SCH-005, CFG-SCH-040
+#[test]
+fn a_number_that_is_not_finite_is_a_number_to_the_rules_that_name_one() {
+    let (_, _, issues) = parse(
+        "connections.discord",
+        json!({"guild_id": non_finite("Infinity")}),
+    );
+    assert!(issues[0].contains("write the id in quotes"), "{issues:?}");
+    let (_, _, issues) = parse("tools", json!({"owner_sources": [non_finite("NaN")]}));
+    assert!(
+        issues[0].ends_with("Invalid input: expected string, received NaN"),
+        "{issues:?}"
+    );
+    let (_, _, issues) = parse("tools", json!({"mode": non_finite("Infinity")}));
+    assert!(issues[0].contains("Invalid option"), "{issues:?}");
+    // A key that takes any empty value as its default takes NaN as one, and no other number that is not finite.
+    assert!(problems_of("llm", "provider", non_finite("NaN")).is_empty());
+    assert_eq!(
+        problems_of("llm", "provider", non_finite("Infinity")).len(),
+        1
+    );
+}
+
+// @spec CORE-SCH-005
+#[test]
+fn a_whole_number_key_refuses_a_value_outside_the_safe_range_before_its_own_bounds() {
+    let big = "Too big: expected int to be <=9007199254740991";
+    let small = "Too small: expected int to be >=-9007199254740991";
+    assert!(problems_of("tools", "catalog_ms", json!(9007199254740991u64)).is_empty());
+    assert_eq!(
+        problems_of("tools", "catalog_ms", json!(9007199254740992u64)),
+        [big]
+    );
+    assert_eq!(
+        problems_of("brain.salience", "reminder_expiry_ms", json!(1e21)),
+        [big]
+    );
+    assert_eq!(
+        problems_of("vision", "timeout_ms", json!(-1e300)),
+        [small, "Too small: expected number to be >0"]
+    );
+    assert_eq!(
+        problems_of("dashboard", "port", json!(1e300)),
+        [big, "Too big: expected number to be <=65535"]
+    );
+    // A key that is not a whole number has its own bounds only.
+    assert_eq!(
+        problems_of("llm", "temperature", json!(1e300)),
+        ["Too big: expected number to be <=2"]
+    );
+}
+
+// @spec CORE-SCH-005
+#[test]
+fn a_number_in_a_message_is_written_as_javascript_writes_it() {
+    use cohost_config::schema::engine::fmt_num;
+    let cases = [
+        (0.0, "0"),
+        (-0.0, "0"),
+        (5.0, "5"),
+        (-1.0, "-1"),
+        (1.5, "1.5"),
+        (0.1, "0.1"),
+        (65535.0, "65535"),
+        (9007199254740991.0, "9007199254740991"),
+        (1e20, "100000000000000000000"),
+        (123456789012345680000.0, "123456789012345680000"),
+        (1e21, "1e+21"),
+        (-1e300, "-1e+300"),
+        (1.5e25, "1.5e+25"),
+        (0.000001, "0.000001"),
+        (0.00000015, "1.5e-7"),
+        (1e-7, "1e-7"),
+        (123.456, "123.456"),
+        (f64::INFINITY, "Infinity"),
+        (f64::NEG_INFINITY, "-Infinity"),
+        (f64::NAN, "NaN"),
+    ];
+    for (n, text) in cases {
+        assert_eq!(fmt_num(n), text);
+    }
+    assert_eq!(
+        problems_of("brain", "working_memory_own_lines", json!(4)),
+        Vec::<String>::new()
+    );
+    let (_, _, issues) = parse(
+        "brain",
+        json!({"working_memory_events": -1e300, "working_memory_own_lines": 4}),
+    );
+    assert!(
+        issues
+            .iter()
+            .any(|i| i.contains("must be less than brain.working_memory_events (-1e+300)")),
+        "{issues:?}"
+    );
+}

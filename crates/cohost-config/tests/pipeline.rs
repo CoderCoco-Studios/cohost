@@ -151,3 +151,32 @@ fn a_placeholder_or_bad_yaml_fails_before_the_schema_runs() {
     let r = parse_config_text("a: [x\n", &Map::new(), &Vec::new());
     assert_eq!(r["kind"], "syntax");
 }
+
+// @spec CORE-SCH-005, CORE-BND-001
+#[test]
+fn a_yaml_number_that_is_not_finite_fails_validation_and_is_not_dropped_as_a_null() {
+    let example = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../config/config.example.yaml"
+    ))
+    .unwrap();
+    for (word, name) in [
+        (".inf", "Infinity"),
+        ("-.inf", "-Infinity"),
+        (".nan", "NaN"),
+    ] {
+        let text = example.replacen("  temperature: ", &format!("  temperature: {word} # "), 1);
+        assert_ne!(text, example);
+        let r = parse_config_text(&text, &Map::new(), &Vec::new());
+        assert_eq!(r["ok"], false, "{word}");
+        assert_eq!(r["kind"], "schema");
+        assert_eq!(
+            r["issues"],
+            json!([{"path": "llm.temperature", "message": format!("Invalid input: expected number, received {name}")}])
+        );
+        assert_eq!(
+            coerce_empty_numbers(&r["raw"])["llm"]["temperature"],
+            format!("\u{0}number:{name}")
+        );
+    }
+}

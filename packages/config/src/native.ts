@@ -86,6 +86,21 @@ export const nativeConfigDir = (): string => call(() => binding.configDir());
 export const nativeDataDir = (): string => call(() => binding.dataDir());
 export const nativeWriteFileAtomic = (file: string, text: string, mode?: number): void => call(() => binding.writeFileAtomic(file, text, mode));
 
+/**
+ * The numbers JSON text cannot write, by the marker text each crosses the boundary as (CORE-BND-001). The crate holds the same
+ * three markers and its schema reads each as the number, so a value that is not finite fails validation where `JSON.stringify`
+ * alone would write `null`, which the pipeline drops as an absent key (CFG-LOAD-002).
+ */
+const NON_FINITE: ReadonlyMap<string, number> = new Map([Infinity, -Infinity, NaN].map((n) => [`\u0000number:${n}`, n]));
+
+/** A value as the JSON text the addon takes: a number that is not finite as its marker. */
+// @spec CORE-BND-001
+const toJson = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) => (typeof v === "number" && !Number.isFinite(v) ? `\u0000number:${v}` : v));
+
+/** The value of JSON text the addon returned: a marker as its number. */
+// @spec CORE-BND-001
+const json = (text: string): unknown => JSON.parse(text, (_key, v: unknown) => (typeof v === "string" ? (NON_FINITE.get(v) ?? v) : v));
+
 /** One problem of a parse: zod's issue code, the path of the key and the message. */
 export interface NativeIssue { code: string; path: (string | number)[]; message: string }
 export interface NativeParse { ok: boolean; value?: unknown; issues: NativeIssue[] }
@@ -95,15 +110,13 @@ export interface NativeParse { ok: boolean; value?: unknown; issues: NativeIssue
  * (CORE-SCH-005). `undefined` input is an absent section.
  */
 export function nativeParseSection(section: string, input: unknown): NativeParse {
-  return JSON.parse(call(() => binding.parseSection(section, input === undefined ? "undefined" : JSON.stringify(input)))) as NativeParse;
+  return json(call(() => binding.parseSection(section, input === undefined ? "undefined" : toJson(input)))) as NativeParse;
 }
 
 /** Parses `input` as the emotion map with the Rust schema. */
 export function nativeParseExpressionMap(input: unknown): NativeParse {
-  return JSON.parse(call(() => binding.parseExpressionMap(input === undefined ? "undefined" : JSON.stringify(input)))) as NativeParse;
+  return json(call(() => binding.parseExpressionMap(input === undefined ? "undefined" : toJson(input)))) as NativeParse;
 }
-
-const json = (text: string): unknown => JSON.parse(text);
 
 /** What `loadConfig` returns: the validated sections with the delivered credentials set, and what the facade needs to guard and log it. */
 export interface NativeLoaded { config: Record<string, unknown>; unit: string; file: string; held: string[]; warnings: string[] }
@@ -119,8 +132,8 @@ export const nativeParseConfigText = (text: string, secrets: object, overrides: 
 export const nativeDecodeIsolation = (value?: string): Record<string, string> => json(call(() => binding.decodeIsolation(value))) as Record<string, string>;
 export const nativeEncodeIsolation = (overrides: object): string => call(() => binding.encodeIsolation(JSON.stringify(overrides)));
 export const nativeIsolationOverriddenKeys = (value?: string): { name: string; key: string }[] => json(call(() => binding.isolationOverriddenKeys(value))) as { name: string; key: string }[];
-export const nativePlaceholderIssues = (raw: unknown): { path: string; message: string }[] => json(call(() => binding.placeholderIssues(JSON.stringify(raw ?? null)))) as { path: string; message: string }[];
-export const nativeCoerceEmptyNumbers = (raw: unknown): unknown => (raw === undefined ? undefined : json(call(() => binding.coerceEmptyNumbers(JSON.stringify(raw)))));
+export const nativePlaceholderIssues = (raw: unknown): { path: string; message: string }[] => json(call(() => binding.placeholderIssues(toJson(raw ?? null)))) as { path: string; message: string }[];
+export const nativeCoerceEmptyNumbers = (raw: unknown): unknown => (raw === undefined ? undefined : json(call(() => binding.coerceEmptyNumbers(toJson(raw)))));
 export const nativeUnitSettings = (): unknown => json(call(() => binding.unitSettings())) as unknown;
 export const nativeParseYaml = (text: string): unknown => json(call(() => binding.parseYaml(text))) as unknown;
 export const nativeSecretPathMatches = (path: string, pattern: string): boolean => call(() => binding.secretPathMatches(path, pattern));

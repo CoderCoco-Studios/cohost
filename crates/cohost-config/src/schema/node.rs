@@ -32,6 +32,8 @@ pub enum StrCheck {
     RegexOrEmpty(&'static str, &'static str),
     /// A predicate and the message when it fails.
     Fn(fn(&str) -> bool, &'static str),
+    /// A check that names its own problem, and the message the generated schema carries for it.
+    Told(fn(&str) -> Option<&'static str>, &'static str),
 }
 
 #[derive(Clone, Copy)]
@@ -240,6 +242,10 @@ impl Node {
     }
     pub fn check(self, f: fn(&str) -> bool, message: &'static str) -> Self {
         self.str_check(StrCheck::Fn(f, message))
+    }
+    /// A check that returns the problem of a text, `None` for none; `message` is the one the generated schema carries.
+    pub fn told(self, f: fn(&str) -> Option<&'static str>, message: &'static str) -> Self {
+        self.str_check(StrCheck::Told(f, message))
     }
 }
 

@@ -100,7 +100,7 @@ fn json_schema(node: &Node) -> Value {
                         s.insert("pattern".into(), json!(format!("^$|{p}")));
                         s.insert("x-cohost-message".into(), json!(m));
                     }
-                    StrCheck::Fn(_, m) => {
+                    StrCheck::Fn(_, m) | StrCheck::Told(_, m) => {
                         s.insert("x-cohost-message".into(), json!(m));
                     }
                 }

@@ -431,6 +431,11 @@ fn parse_str(
             StrCheck::Fn(f, message) if !f(s) => {
                 add(issues, "custom", path, (*message).to_string())
             }
+            StrCheck::Told(f, _) => {
+                if let Some(problem) = f(s) {
+                    add(issues, "custom", path, problem.to_string());
+                }
+            }
             _ => {}
         }
     }

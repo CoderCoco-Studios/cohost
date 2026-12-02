@@ -56,10 +56,27 @@ test("patterns generated from the pieces where dialects differ are accepted exac
   assert.equal(diffs.length, 0, `${diffs.length} patterns differ, first ${Math.min(10, diffs.length)}: ${diffs.slice(0, 10).join(" ")}`);
 });
 
-// @spec CFG-SCH-004
-test("a pattern past the limits is refused though JavaScript compiles it, and one within them compiles", () => {
-  for (const [pattern, accepted] of [["a".repeat(4096), true], ["a".repeat(4097), false], ["a|".repeat(2048), true], [`${"(".repeat(200)}a${")".repeat(200)}`, true], [`${"(".repeat(300)}a${")".repeat(300)}`, false]] as const) {
+const problemsOf = (pattern: string): string[] => nativeParseSection("brain.salience.reflexes", [{ match: pattern, say: ["a"] }]).issues.map((i) => i.message);
+const nested = (open: string, depth: number): string => `${open.repeat(depth)}a${")".repeat(depth)}`;
+
+// @spec CFG-SCH-118
+test("a pattern longer than 4096 UTF-16 code units is refused as too long though JavaScript compiles it, and one of 4096 compiles", () => {
+  for (const pattern of ["a".repeat(4096), "a|".repeat(2048), "\u{1F600}".repeat(2048)]) {
+    assert.equal(pattern.length, 4096);
     assert.equal(javascriptAccepts(pattern), true);
-    assert.equal(rustAccepts(pattern), accepted, `${pattern.slice(0, 8)} of length ${pattern.length}`);
+    assert.deepEqual(problemsOf(pattern), []);
+  }
+  for (const pattern of ["a".repeat(4097), `${"a|".repeat(2048)}a`, `${"\u{1F600}".repeat(2048)}a`]) {
+    assert.equal(javascriptAccepts(pattern), true);
+    assert.deepEqual(problemsOf(pattern), ["must be at most 4096 UTF-16 code units long"]);
+  }
+});
+
+// @spec CFG-SCH-119
+test("a pattern with groups more than 255 deep is refused as too deep though JavaScript compiles it, and one 255 deep compiles", () => {
+  for (const open of ["(", "(?:", "(?=", "(?<!"]) {
+    assert.equal(javascriptAccepts(nested(open, 256)), true);
+    assert.deepEqual(problemsOf(nested(open, 255)), [], open);
+    assert.deepEqual(problemsOf(nested(open, 256)), ["must not nest groups more than 255 deep"], open);
   }
 });

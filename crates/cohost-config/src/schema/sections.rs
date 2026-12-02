@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use serde_json::{Value, json};
 
 use super::engine::{Seg, fmt_num};
-use super::js_regex::compiles_as_js_regexp;
+use super::js_regex::{NOT_A_PATTERN, js_regexp_problem};
 use super::lan::is_lan_entry;
 use super::node::*;
 
@@ -421,9 +421,7 @@ fn build_config() -> Node {
     let reflex = object(vec![
         (
             "match",
-            string()
-                .min(1.0)
-                .check(compiles_as_js_regexp, "not a valid regular expression"),
+            string().min(1.0).told(js_regexp_problem, NOT_A_PATTERN),
         ),
         (
             "on",

@@ -347,20 +347,87 @@ fn a_reflex_pattern_is_read_as_javascript_reads_one_without_the_u_flag() {
     assert!(!reflex_ok("[\u{1F600}-\u{1F601}]"));
 }
 
-// @spec CFG-SCH-004
+/// The problems of a reflex whose `match` is `pattern`, as the operator reads them.
+fn reflex_problems(pattern: &str) -> Vec<String> {
+    let input = json!({"reflexes": [{"match": pattern, "say": ["a"]}]});
+    let r = parse_section("brain.salience", Some(&input)).unwrap();
+    r.issues.iter().map(|i| i.message.clone()).collect()
+}
+
+const TOO_LONG: &str = "must be at most 4096 UTF-16 code units long";
+const TOO_DEEP: &str = "must not nest groups more than 255 deep";
+const NOT_A_PATTERN: &str = "not a valid regular expression";
+
+// @spec CFG-SCH-118
 #[test]
-fn a_reflex_pattern_past_the_length_limit_is_refused_and_a_long_one_within_it_compiles() {
-    assert!(reflex_ok(&"a|".repeat(2048)));
-    assert!(reflex_ok(&"a".repeat(4096)));
-    assert!(!reflex_ok(&"a".repeat(4097)));
-    assert!(!reflex_ok(&format!(
-        "{}a{}",
-        "(".repeat(300),
-        ")".repeat(300)
-    )));
-    assert!(reflex_ok(&format!(
-        "{}a{}",
-        "(".repeat(200),
-        ")".repeat(200)
-    )));
+fn a_reflex_pattern_longer_than_4096_code_units_is_refused_as_too_long() {
+    for at_the_limit in [
+        "a".repeat(4096),
+        "a|".repeat(2048),
+        "\\u{41}".repeat(682) + "aaaa",
+        // A character outside the basic plane is two code units.
+        "\u{1F600}".repeat(2048),
+    ] {
+        assert_eq!(at_the_limit.encode_utf16().count(), 4096);
+        assert_eq!(reflex_problems(&at_the_limit), [] as [&str; 0]);
+    }
+    for past_it in [
+        "a".repeat(4097),
+        "a|".repeat(2048) + "a",
+        "\u{1F600}".repeat(2048) + "a",
+        "a".repeat(100_000),
+    ] {
+        assert_eq!(reflex_problems(&past_it), [TOO_LONG]);
+    }
+    // The length is the problem named, whatever else the pattern holds.
+    assert_eq!(reflex_problems(&"(".repeat(4097)), [TOO_LONG]);
+    assert_eq!(reflex_problems(&"\\u{41}".repeat(683)), [TOO_LONG]);
+    // A pattern at the limit that is no pattern is refused as one.
+    assert_eq!(
+        reflex_problems(&("[".to_string() + &"a".repeat(4095))),
+        [NOT_A_PATTERN]
+    );
+}
+
+// @spec CFG-SCH-119
+#[test]
+fn a_reflex_pattern_with_groups_more_than_255_deep_is_refused_as_too_deep() {
+    let nested = |open: &str, depth: usize| format!("{}a{}", open.repeat(depth), ")".repeat(depth));
+    for open in ["(", "(?:", "(?=", "(?!", "(?<=", "(?<!", "(?i:"] {
+        assert_eq!(
+            reflex_problems(&nested(open, 255)),
+            [] as [&str; 0],
+            "{open}"
+        );
+        assert_eq!(reflex_problems(&nested(open, 256)), [TOO_DEEP], "{open}");
+        assert_eq!(reflex_problems(&nested(open, 300)), [TOO_DEEP], "{open}");
+    }
+    // Kinds of group mixed, and named groups.
+    let named = |depth: usize| {
+        let open: String = (0..depth).map(|i| format!("(?<n{i}>")).collect();
+        format!("{open}a{}", ")".repeat(depth))
+    };
+    assert_eq!(reflex_problems(&named(255)), [] as [&str; 0]);
+    assert_eq!(reflex_problems(&named(256)), [TOO_DEEP]);
+    let mixed = |pairs: usize| format!("{}a{}", "(?:(".repeat(pairs), ")".repeat(2 * pairs));
+    assert_eq!(
+        reflex_problems(&format!("({})", mixed(127))),
+        [] as [&str; 0]
+    );
+    assert_eq!(reflex_problems(&mixed(128)), [TOO_DEEP]);
+    // Groups side by side are not nested, and a parenthesis that is escaped or in a class opens no group.
+    assert_eq!(reflex_problems(&"(a)".repeat(1000)), [] as [&str; 0]);
+    assert_eq!(reflex_problems(&"\\(".repeat(300)), [] as [&str; 0]);
+    assert_eq!(
+        reflex_problems(&format!("[{}]", "(".repeat(300))),
+        [] as [&str; 0]
+    );
+    assert_eq!(
+        reflex_problems(&format!("{}[(]\\(a{}", "(".repeat(255), ")".repeat(255))),
+        [] as [&str; 0]
+    );
+    // The depth is the problem named, whatever else the pattern holds; a pattern at the limit that is no pattern is
+    // refused as one.
+    assert_eq!(reflex_problems(&"(".repeat(256)), [TOO_DEEP]);
+    assert_eq!(reflex_problems(&"(".repeat(255)), [NOT_A_PATTERN]);
 }

@@ -195,13 +195,13 @@ export const nativeSectionKeyPaths = (section: string): string[] => json(call(()
 export const nativeSectionPresentation = (section: string): Json => json(call(() => binding.sectionPresentation(section))) as Json;
 export const nativeSectionSecrets = (section: string): string[] => json(call(() => binding.sectionSecrets(section))) as string[];
 export const nativeReadSection = (tree: unknown, section: string, secretsSet: readonly string[], running: object): Json =>
-  json(call(() => binding.readSection(JSON.stringify(tree), section, JSON.stringify(secretsSet), JSON.stringify(running)))) as Json;
+  json(call(() => binding.readSection(toJson(tree), section, JSON.stringify(secretsSet), JSON.stringify(running)))) as Json;
 export const nativeApplySection = (tree: unknown, section: string, values: object, remove: readonly string[], secretsSet: readonly string[], running: object): Json =>
-  json(call(() => binding.applySection(JSON.stringify(tree), section, JSON.stringify(values), JSON.stringify(remove), JSON.stringify(secretsSet), JSON.stringify(running)))) as Json;
+  json(call(() => binding.applySection(toJson(tree), section, toJson(values), JSON.stringify(remove), JSON.stringify(secretsSet), JSON.stringify(running)))) as Json;
 export const nativePathSegments = (path: string): (string | number)[] => json(call(() => binding.pathSegments(path))) as (string | number)[];
 export const nativeResetPathOf = (path: string): string => call(() => binding.resetPathOf(path));
 export const nativeCanSetKey = (path: string): boolean => call(() => binding.canSetKey(path));
 export const nativeInputValue = (path: string, input: string): unknown => json(call(() => binding.inputValue(path, input)));
-export const nativeDumpYaml = (value: unknown): string => call(() => binding.dumpYaml(JSON.stringify(value)));
+export const nativeDumpYaml = (value: unknown): string => call(() => binding.dumpYaml(toJson(value)));
 export const nativeSectionExists = (path: string): boolean => call(() => binding.sectionExists(path));
-export const nativeUnknownKeysOfConfig = (raw: unknown): string[] => json(call(() => binding.unknownKeysOfConfig(JSON.stringify(raw ?? null)))) as string[];
+export const nativeUnknownKeysOfConfig = (raw: unknown): string[] => json(call(() => binding.unknownKeysOfConfig(toJson(raw ?? null)))) as string[];

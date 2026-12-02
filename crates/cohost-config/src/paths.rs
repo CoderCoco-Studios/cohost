@@ -3,10 +3,30 @@
 use crate::error::CoreError;
 use std::path::{Path, PathBuf};
 
+/// `path` as an absolute path without `.` and `..` segments, a relative one taken from `cwd`. The text alone is resolved and
+/// the file system is not read, so `..` names the parent in the path as written and a symbolic link is not followed.
+fn resolved(path: &Path, cwd: &Path) -> PathBuf {
+    use std::path::Component;
+    let joined = cwd.join(path);
+    let absolute = std::path::absolute(&joined).unwrap_or(joined);
+    let mut out = PathBuf::new();
+    for part in absolute.components() {
+        match part {
+            Component::CurDir => {}
+            // `pop` leaves a root as it is, so `/..` is `/`.
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 /// Walk up from `start` to the nearest directory containing `pnpm-workspace.yaml`.
 // @spec CFG-DIR-001
 pub fn find_workspace_root(start: &Path) -> Option<PathBuf> {
-    let mut dir = std::path::absolute(start).ok()?;
+    let mut dir = resolved(start, &cwd());
     loop {
         if dir.join("pnpm-workspace.yaml").exists() {
             return Some(dir);
@@ -18,16 +38,15 @@ pub fn find_workspace_root(start: &Path) -> Option<PathBuf> {
 }
 
 fn root_or(cwd: &Path) -> PathBuf {
-    find_workspace_root(cwd).unwrap_or_else(|| cwd.to_path_buf())
+    let cwd = resolved(cwd, cwd);
+    find_workspace_root(&cwd).unwrap_or(cwd)
 }
 
 /// The configuration directory: `config_dir_env` (the process's `CONFIG_DIR`) when set, else `config` under the workspace root.
 // @spec CFG-DIR-001, CFG-DIR-002
 pub fn config_dir_in(config_dir_env: Option<&str>, cwd: &Path) -> PathBuf {
     match config_dir_env {
-        Some(dir) if !dir.is_empty() => {
-            std::path::absolute(dir).unwrap_or_else(|_| PathBuf::from(dir))
-        }
+        Some(dir) if !dir.is_empty() => resolved(Path::new(dir), cwd),
         _ => root_or(cwd).join("config"),
     }
 }
@@ -41,9 +60,7 @@ pub fn data_dir_in(test_env: bool, named: Option<&str>, cwd: &Path) -> Result<Pa
         return Ok(fixed);
     }
     match named {
-        Some(dir) if !dir.is_empty() => {
-            Ok(std::path::absolute(dir).unwrap_or_else(|_| PathBuf::from(dir)))
-        }
+        Some(dir) if !dir.is_empty() => Ok(resolved(Path::new(dir), cwd)),
         _ => Err(CoreError::new(
             "data-dir-required",
             format!(

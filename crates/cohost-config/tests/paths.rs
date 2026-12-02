@@ -68,3 +68,57 @@ fn the_test_environment_names_its_own_data_dir_and_has_no_default() {
         "an empty name is no name"
     );
 }
+
+// @spec CFG-DIR-001
+#[test]
+fn the_walk_starts_from_the_directory_a_path_with_dot_segments_names() {
+    let root = tempfile::tempdir().unwrap();
+    workspace(root.path());
+    fs::create_dir_all(root.path().join("packages")).unwrap();
+    assert_eq!(
+        find_workspace_root(&root.path().join("packages/..")),
+        Some(root.path().to_path_buf())
+    );
+    assert_eq!(
+        find_workspace_root(&root.path().join("packages/./.")),
+        Some(root.path().to_path_buf())
+    );
+    // `sub/nested/..` names `sub`, so a workspace file in `nested` is not above the start.
+    let nested = root.path().join("sub/nested");
+    fs::create_dir_all(&nested).unwrap();
+    workspace(&nested);
+    assert_eq!(
+        find_workspace_root(&nested.join("..")),
+        Some(root.path().to_path_buf())
+    );
+}
+
+// @spec CFG-DIR-001, CFG-DIR-002, CFG-DIR-006
+#[test]
+fn a_directory_named_with_dot_segments_or_relative_to_the_working_directory_is_resolved() {
+    let root = tempfile::tempdir().unwrap();
+    workspace(root.path());
+    let cwd = root.path().join("services/cortex");
+    fs::create_dir_all(&cwd).unwrap();
+    assert_eq!(
+        config_dir_in(Some("../x"), &cwd),
+        root.path().join("services/x")
+    );
+    assert_eq!(
+        config_dir_in(Some("/etc/./cohost/../other/"), &cwd),
+        Path::new("/etc/other")
+    );
+    assert_eq!(config_dir_in(Some("/../.."), &cwd), Path::new("/"));
+    assert_eq!(
+        config_dir_in(None, &cwd.join("..")),
+        root.path().join("config")
+    );
+    assert_eq!(
+        data_dir_in(true, Some("a/../t"), &cwd).unwrap(),
+        cwd.join("t")
+    );
+    assert_eq!(
+        data_dir_in(false, None, &cwd.join("../cortex")).unwrap(),
+        root.path().join("data")
+    );
+}

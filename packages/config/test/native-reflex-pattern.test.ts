@@ -10,7 +10,7 @@ const rustAccepts = (pattern: string): boolean => {
   for (const i of r.issues) assert.equal(i.message, "not a valid regular expression", pattern);
   return r.ok;
 };
-const javascriptAccepts = (pattern: string): boolean => { try { new RegExp(pattern, "i"); return true; } catch { return false; } };
+const javascriptAccepts = (pattern: string): boolean => { try { return new RegExp(pattern, "i") instanceof RegExp; } catch { return false; } };
 
 const CORPUS: string[] = [
   // The syntax of other dialects, and what JavaScript reads where they differ.

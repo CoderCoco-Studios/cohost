@@ -65,7 +65,7 @@ test("the crates depend on each other exactly as designed", { todo: TODO }, () =
   const own = (c: string) => cargoDeps(c).filter((d) => d.startsWith("cohost-")).toSorted();
   assert.deepEqual(own("cohost-config"), []);
   assert.deepEqual(own("cohost-store"), ["cohost-config"]);
-  assert.deepEqual(own("cohost-control"), ["cohost-config", "cohost-store"]);
+  assert.deepEqual(own("cohost-control"), ["cohost-bus", "cohost-config", "cohost-store"]);
   assert.deepEqual(own("cohost-config-node"), ["cohost-config"]);
   assert.deepEqual(own("cohost-store-node"), ["cohost-store"]);
   assert.deepEqual(own("cohost-control-node"), ["cohost-control"]);

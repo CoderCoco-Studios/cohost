@@ -37,6 +37,11 @@ fn source() -> FakeSource {
             ("cortex".to_string(), msg("cortex", "sk-llm-secret")),
             ("salience".to_string(), msg("salience", "sk-llm-secret")),
             ("memory".to_string(), msg("memory", "sk-llm-secret")),
+            (
+                "voice".to_string(),
+                "{\"unit\":\"voice\",\"credentials\":{\"voice.openai.api_key\":\"sk-voice-secret\"}}"
+                    .to_string(),
+            ),
         ]),
         pocket: "hf-secret".into(),
         fail_project: None,
@@ -418,12 +423,13 @@ async fn redeliver_goes_to_a_waiting_unit_and_one_whose_start_differs_from_its_r
     assert!(r.failures.is_empty(), "{:?}", r.failures);
     let mut delivered = r.delivered.clone();
     delivered.sort();
+    assert_eq!(delivered, ["cortex", "tts-pocket", "voice"]);
+    let records = read_deliveries(w.root.path());
     assert_eq!(
-        delivered,
-        ["cortex", "tts-pocket"],
-        "the fake source holds no message for voice"
+        records["voice"].started_at, "t5",
+        "the stale record moves to the container's start"
     );
-    assert_eq!(read_deliveries(w.root.path())["cortex"].started_at, "t1");
+    assert_eq!(records["cortex"].started_at, "t1");
     let second = p
         .redeliver(
             &BTreeSet::new(),

@@ -386,10 +386,7 @@ impl Store {
                 format!("no backup at {}", source.display()),
             ));
         }
-        self.db.conn().execute(
-            "ATTACH DATABASE ? AS restore_src",
-            [source.to_string_lossy().as_ref()],
-        )?;
+        self.db.attach_read_only(source, "restore_src")?;
         let done = self.immediate(|c| {
             let before = revision_of(c)?;
             for (t, cols) in TABLES {
@@ -433,7 +430,7 @@ fn check_backup(copy: &Path, source: &Path) -> Result<Option<String>, StoreError
             ),
         )
     })?;
-    let version = match check_shape(&db, copy) {
+    let version = match check_shape(&db, source) {
         Ok(v) => v,
         Err(e) if e.kind == "newer" => {
             return Err(StoreError::new(

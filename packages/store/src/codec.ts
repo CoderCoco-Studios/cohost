@@ -1,6 +1,6 @@
 /**
  * Export and import (STORE-IO-*): the format, the sealing of credentials, the plans and the import are the Rust crate's; this file passes
- * plans as JSON and gives the callers the shapes they had.
+ * plans as JSON and gives its callers typed shapes.
  */
 import { EXPORT_SCRYPT as GENERATED_EXPORT_SCRYPT, MIN_PASSPHRASE_LENGTH as GENERATED_MIN_PASSPHRASE } from "../../../build/native/store.constants.js";
 import { StoreError, type StoreIssue } from "./errors.js";

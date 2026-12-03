@@ -155,10 +155,20 @@ impl std::fmt::Debug for StoreChange {
     }
 }
 
+/// The revision a writer says it last read (STORE-SET-003).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExpectedRevision {
+    Is(i64),
+    /// A value that is no integer the store can hold (a fraction, a number beyond 64 bits, a value that is not a number): it equals
+    /// no revision, so the write is a conflict.
+    NoRevision,
+}
+
 #[derive(Default, Clone, Debug)]
 pub struct WriteOptions {
     /// The revision the writer last read (the settings editor's etag); a different current revision applies nothing (STORE-SET-003).
-    pub expected_revision: Option<i64>,
+    /// `None` is a write that gives none, the only unconditional one.
+    pub expected_revision: Option<ExpectedRevision>,
     /// The keys this write sets or removes. While the stored settings already fail the schema, only issues at or under these keys
     /// stop the write, so the first fix of a store with several failing keys can be made (STORE-RCV-002).
     pub only: Option<Vec<String>>,
@@ -681,7 +691,8 @@ pub struct Store {
     pub(crate) session: Option<(i64, Option<Key>)>,
 }
 
-/// The first failure of the integrity, table and meta checks of STORE-DB-004; returns the schema version.
+/// The first failure of the integrity, table and meta checks of STORE-DB-004, named by `file` (the store, or the backup the owner
+/// gave when `db` reads a private copy of it); returns the schema version.
 pub(crate) fn check_shape(db: &Db, file: &Path) -> Result<i64, StoreError> {
     let damaged = |why: String| {
         StoreError::new(
@@ -689,7 +700,7 @@ pub(crate) fn check_shape(db: &Db, file: &Path) -> Result<i64, StoreError> {
             format!("the settings store {} is damaged: {why}", file.display()),
         )
     };
-    db.check_integrity()?;
+    db.check_integrity_as(file)?;
     let c = db.conn();
     let mut stmt = c
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -812,9 +823,8 @@ impl Store {
         default_key_file()
     }
 
-    /// Opens the store, creating it when it does not exist (STORE-DB-002 to -004, -007, -009; STORE-KEY-002 to -005). The seed of a
-    /// new store comes with the import (slice 4 of the store's pass).
-    // @spec STORE-DB-002, STORE-DB-003, STORE-DB-004, STORE-DB-007, STORE-KEY-002, STORE-KEY-003, STORE-KEY-004
+    /// Opens the store, creating and seeding it when it does not exist (STORE-DB-002 to -004, -007, -009; STORE-KEY-002 to -005).
+    // @spec STORE-DB-002, STORE-DB-003, STORE-DB-004, STORE-DB-007, STORE-DB-009, STORE-KEY-002, STORE-KEY-003, STORE-KEY-004
     pub fn open(opts: &StoreOptions) -> Result<Store, StoreError> {
         let warn_default = |m: &str| eprintln!("{m}");
         let warn: &dyn Fn(&str) = match &opts.warn {
@@ -835,14 +845,35 @@ impl Store {
             None => default_key_file()?,
         };
         let file = store_file(&opts.data_dir);
+        // A file SQLite cannot open, set up or read is a damaged store, whatever the reason; one another program holds locked is not.
+        let unusable = |what: &str| {
+            let (file, what) = (file.clone(), what.to_string());
+            move |e: StoreError| {
+                if e.kind == "sqlite" && !is_busy(&e) {
+                    StoreError::new(
+                        "damaged",
+                        format!(
+                            "the settings store {} {what}: {}",
+                            file.display(),
+                            e.message
+                        ),
+                    )
+                } else {
+                    e
+                }
+            }
+        };
         let mut db = Db::open_in(
             &opts.data_dir,
             DbOptions {
                 busy_timeout_ms: busy,
                 read_only: false,
             },
-        )?;
-        let empty: i64 = db.read_one("SELECT count(*) FROM sqlite_master")?;
+        )
+        .map_err(unusable("cannot be opened"))?;
+        let empty: i64 = db
+            .read_one("SELECT count(*) FROM sqlite_master")
+            .map_err(unusable("is damaged"))?;
         let mut created = false;
         if empty == 0 {
             // A new file has no tables: create them and the meta rows in one transaction; a program that loses the race finds them made.
@@ -859,6 +890,31 @@ impl Store {
                 Ok(true)
             })?;
         }
+        let opened = Self::finish_open(db, opts, file.clone(), key_file, created, warn);
+        if created && opened.is_err() {
+            // Creating a store is whole or nothing (STORE-DB-009): one left with tables and no seed would be taken for an existing
+            // store at the next open and stay empty. The connection is closed by now.
+            for f in [
+                file.display().to_string(),
+                format!("{}-wal", file.display()),
+                format!("{}-shm", file.display()),
+            ] {
+                let _ = fs::remove_file(f);
+            }
+        }
+        opened
+    }
+
+    /// The rest of an open, once the tables exist: the checks of STORE-DB-004, the master key and, for a store this open created,
+    /// the seed. The connection is closed when this returns a failure.
+    fn finish_open(
+        db: Db,
+        opts: &StoreOptions,
+        file: PathBuf,
+        key_file: PathBuf,
+        created: bool,
+        warn: &dyn Fn(&str),
+    ) -> Result<Store, StoreError> {
         check_shape(&db, &file)?;
         warn_loose_modes(&file, warn);
         let store_id = meta_get(db.conn(), "store_id")?.unwrap_or_default();
@@ -867,7 +923,7 @@ impl Store {
             data: opts.data_dir.clone(),
             file,
             key_file,
-            busy_timeout_ms: busy,
+            busy_timeout_ms: opts.profile.busy_timeout_ms(),
             store_id,
             key: None,
             key_problem: None,
@@ -892,16 +948,7 @@ impl Store {
                 Err(_) => Vec::new(),
             };
             if seeded.is_err() || !issues.is_empty() {
-                // A store that was created and not seeded is removed, so the next open creates and seeds it again.
-                let file = store.file.clone();
                 drop(store);
-                for f in [
-                    file.display().to_string(),
-                    format!("{}-wal", file.display()),
-                    format!("{}-shm", file.display()),
-                ] {
-                    let _ = fs::remove_file(f);
-                }
                 seeded?;
                 let list = issues
                     .iter()
@@ -1252,7 +1299,7 @@ impl Store {
             };
             let before = revision_of(c)?;
             if let Some(expected) = opts.expected_revision
-                && expected != before
+                && expected != ExpectedRevision::Is(before)
             {
                 early = Some(WriteResult::Conflict { revision: before });
                 return Err(rollback());

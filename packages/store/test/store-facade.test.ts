@@ -40,6 +40,22 @@ test("a section or a credential given as undefined is removed, as before the add
   } finally { s.close(); }
 });
 
+// @spec STORE-DB-011
+test("the store id is the stored one at each read: after a restore from another store's backup it is that store's, and it stays readable after close", async () => {
+  const a = sandbox();
+  const b = sandbox();
+  const sa = await a.open();
+  const sb = await b.open();
+  try {
+    const own = sa.storeId;
+    assert.notEqual(own, sb.storeId);
+    sa.replaceFrom(await sb.backup());
+    assert.equal(sa.storeId, sb.storeId);
+    sa.close();
+    assert.equal(sa.storeId, sb.storeId);
+  } finally { sa.close(); sb.close(); }
+});
+
 // @spec CORE-BND-008
 test("a closed store refuses every call with kind closed, a second close does nothing, and the key problem it had stays readable", async () => {
   const sb = sandbox();

@@ -2,7 +2,7 @@
 //! STORE-KEY-002 to -006): the contract the TypeScript store gave, now through the Rust crate.
 use cohost_store::error::StoreIssue;
 use cohost_store::store::{
-    Notice, Profile, Store, StoreChange, WriteOptions, WriteResult, check_store,
+    ExpectedRevision, Notice, Profile, Store, StoreChange, WriteOptions, WriteResult, check_store,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -131,7 +131,7 @@ fn a_different_expected_revision_applies_nothing_and_returns_the_current_one() {
         .write(
             &change_sections(json!({"logging": {"level": "info"}})),
             &WriteOptions {
-                expected_revision: Some(0),
+                expected_revision: Some(ExpectedRevision::Is(0)),
                 ..WriteOptions::default()
             },
         )
@@ -142,7 +142,7 @@ fn a_different_expected_revision_applies_nothing_and_returns_the_current_one() {
         .write(
             &change_sections(json!({"logging": {"level": "info"}})),
             &WriteOptions {
-                expected_revision: Some(1),
+                expected_revision: Some(ExpectedRevision::Is(1)),
                 ..WriteOptions::default()
             },
         )
@@ -1054,4 +1054,188 @@ fn a_failed_backup_leaves_no_file_that_counts_as_the_days_backup() {
     let second = s.backup(None).unwrap();
     assert_ne!(first, second);
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+}
+
+// @spec STORE-SET-003
+#[test]
+fn an_expected_revision_the_store_cannot_hold_is_a_conflict_and_an_absent_one_is_unconditional() {
+    use cohost_store::json_api::write_options_from_json;
+    let e = env();
+    let mut s = e.open();
+    let change = change_sections(json!({"logging": {"level": "debug"}}));
+    for given in [
+        "1e20", "1.5", "null", "-1", "\"0\"", "\"NaN\"", "true", "[0]",
+    ] {
+        let opts = write_options_from_json(&format!(r#"{{"expectedRevision":{given}}}"#)).unwrap();
+        assert_eq!(
+            s.write(&change, &opts).unwrap(),
+            WriteResult::Conflict { revision: 0 },
+            "expectedRevision {given}"
+        );
+    }
+    assert_eq!(s.config().unwrap()["logging"]["level"], "info");
+    let exact = write_options_from_json(r#"{"expectedRevision":0}"#).unwrap();
+    assert_eq!(
+        s.write(&change, &exact).unwrap(),
+        WriteResult::Committed { revision: 1 }
+    );
+    let absent = write_options_from_json("{}").unwrap();
+    assert_eq!(
+        s.write(&change, &absent).unwrap(),
+        WriteResult::Committed { revision: 2 }
+    );
+}
+
+// @spec STORE-DB-004, STORE-RCV-001
+#[test]
+fn a_store_file_sqlite_cannot_open_is_a_damaged_store_naming_the_file() {
+    let e = env();
+    let file = e.data.join("store/cohost.db");
+    fs::create_dir_all(&file).unwrap();
+    let err = Store::open(&e.opts()).err().unwrap();
+    assert_eq!(err.kind, "damaged", "{}", err.message);
+    assert!(
+        err.message.contains(&file.display().to_string()),
+        "{}",
+        err.message
+    );
+    let p = check_store(&e.opts()).unwrap();
+    assert_eq!(p.len(), 1);
+    assert_eq!(p[0].cause, "damaged");
+    assert!(
+        p[0].message.contains(&file.display().to_string()),
+        "{}",
+        p[0].message
+    );
+    // A restore moves it aside like any damaged store (STORE-TASK-006).
+    let other = env();
+    let backup = other.open().backup(None).unwrap();
+    fs::copy(&other.key, &e.key).unwrap();
+    restore_backup(&backup, &e.opts()).unwrap();
+    assert!(file.is_file());
+}
+
+// @spec STORE-DB-004
+#[test]
+fn a_store_another_program_holds_locked_is_busy_at_open_and_not_damaged() {
+    let e = env();
+    drop(e.open());
+    let holder = raw(&e);
+    holder
+        .execute_batch("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE;")
+        .unwrap();
+    let mut o = e.opts();
+    o.profile = Profile::Dashboard;
+    let err = Store::open(&o).err().unwrap();
+    assert_ne!(err.kind, "damaged", "{}", err.message);
+    assert!(
+        check_store(&o).is_err(),
+        "busy is not a problem of the store"
+    );
+}
+
+// @spec STORE-TASK-005
+#[test]
+fn a_refused_backup_is_named_by_the_file_the_owner_gave() {
+    let e = env();
+    let backup = e.open().backup(None).unwrap();
+    let given = e.data.join("given.db");
+    fs::copy(&backup, &given).unwrap();
+    rusqlite::Connection::open(&given)
+        .unwrap()
+        .execute_batch("DELETE FROM meta WHERE key = 'store_id'")
+        .unwrap();
+    let err = restore_backup(&given, &e.opts()).err().unwrap();
+    assert_eq!(err.kind, "usage");
+    assert!(
+        err.message.contains(&given.display().to_string()) && !err.message.contains(".restore-"),
+        "{}",
+        err.message
+    );
+    assert!(err.message.contains("meta.store_id is missing"));
+
+    // A copy whose pages fail the integrity check is named the same way.
+    let torn = e.data.join("torn.db");
+    fs::copy(&backup, &torn).unwrap();
+    {
+        let c = rusqlite::Connection::open(&torn).unwrap();
+        c.execute_batch("PRAGMA writable_schema = ON; UPDATE sqlite_master SET rootpage = 999 WHERE name = 'sections'; PRAGMA writable_schema = OFF;")
+            .unwrap();
+    }
+    let err = restore_backup(&torn, &e.opts()).err().unwrap();
+    assert_eq!(err.kind, "usage");
+    assert!(
+        err.message.contains(&torn.display().to_string()) && !err.message.contains(".restore-"),
+        "{}",
+        err.message
+    );
+}
+
+fn seed_dir() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config")
+}
+
+// @spec STORE-DB-009
+#[test]
+fn a_first_open_that_fails_on_the_key_leaves_no_store_so_the_next_open_seeds_it() {
+    let e = env();
+    let key_dir = e.key.parent().unwrap().to_path_buf();
+    fs::set_permissions(&key_dir, fs::Permissions::from_mode(0o770)).unwrap();
+    let opts = || {
+        let mut o = e.opts();
+        o.seed = true;
+        o.seed_dir = Some(seed_dir());
+        o
+    };
+    let err = Store::open(&opts()).err().unwrap();
+    assert_eq!(err.kind, "key-mode", "{}", err.message);
+    let file = e.data.join("store/cohost.db");
+    for f in [
+        file.clone(),
+        file.with_extension("db-wal"),
+        file.with_extension("db-shm"),
+    ] {
+        assert!(!f.exists(), "{} was left behind", f.display());
+    }
+    fs::set_permissions(&key_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let s = Store::open(&opts()).unwrap();
+    assert!(
+        s.sections().unwrap().contains_key("cohost"),
+        "the store is seeded"
+    );
+    assert!(check_store(&opts()).unwrap().is_empty());
+}
+
+// @spec STORE-DB-009
+#[test]
+fn a_failed_open_of_a_store_that_already_existed_removes_nothing() {
+    let e = env();
+    drop(e.open());
+    let key_dir = e.key.parent().unwrap().to_path_buf();
+    fs::set_permissions(&key_dir, fs::Permissions::from_mode(0o770)).unwrap();
+    assert_eq!(Store::open(&e.opts()).err().unwrap().kind, "key-mode");
+    assert!(e.data.join("store/cohost.db").is_file());
+}
+
+// @spec STORE-TASK-005
+#[test]
+fn a_backup_whose_path_holds_spaces_and_uri_characters_is_restored_and_left_as_it_was() {
+    let a = env();
+    let mut sa = a.open();
+    sa.write(
+        &change_sections(json!({"logging": {"level": "debug"}})),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    let backup = sa.backup(None).unwrap();
+    let odd = a.data.join("my backups?#100%");
+    fs::create_dir_all(&odd).unwrap();
+    let given = odd.join("a b?c#d%20e.db");
+    fs::copy(&backup, &given).unwrap();
+    let before = fs::read(&given).unwrap();
+    let b = env();
+    let mut sb = b.open();
+    sb.replace_from(&given).unwrap();
+    assert_eq!(sb.config().unwrap()["logging"]["level"], "debug");
+    assert_eq!(fs::read(&given).unwrap(), before);
 }

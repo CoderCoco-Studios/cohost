@@ -42,6 +42,25 @@ test("a write that carries a stale revision applies nothing and returns the curr
   s.close();
 });
 
+// @spec STORE-SET-003
+test("an expected revision that is no integer the store can hold is a conflict, and only an absent one is unconditional", async () => {
+  const sb = sandbox();
+  const s = await sb.open();
+  try {
+    const rev = s.revision();
+    for (const expectedRevision of [1e20, rev + 0.5, Number.NaN, Number.POSITIVE_INFINITY, -1, null, String(rev)] as unknown as number[]) {
+      const conflict = { ok: false, conflict: true, revision: rev };
+      assert.deepEqual(s.write({ personality: "x" }, { expectedRevision }), conflict, `write with ${String(expectedRevision)}`);
+      assert.deepEqual(s.setKey("cohost.timezone", "UTC", { expectedRevision }), conflict, `setKey with ${String(expectedRevision)}`);
+      assert.deepEqual(s.resetKey("cohost.timezone", { expectedRevision }), conflict, `resetKey with ${String(expectedRevision)}`);
+      assert.deepEqual(await s.writeWithRetry({ personality: "x" }, { expectedRevision }), conflict, `writeWithRetry with ${String(expectedRevision)}`);
+    }
+    assert.equal(s.revision(), rev);
+    assert.deepEqual(s.write({ personality: "x" }, { expectedRevision: undefined }), { ok: true, revision: rev + 1 });
+    assert.deepEqual(s.write({ personality: "y" }), { ok: true, revision: rev + 2 });
+  } finally { s.close(); }
+});
+
 // @spec STORE-SET-005, STORE-SET-007
 test("credentials are trimmed and refused when empty, holding a control character, outside SECRET_PATHS or for an unknown server", async () => {
   const sb = sandbox();

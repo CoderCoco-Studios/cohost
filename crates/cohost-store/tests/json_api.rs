@@ -4,7 +4,7 @@ use cohost_store::json_api::{
     Sink, change_from_json, change_to_json, error_json, error_json_with_out, key_id_of_b64,
     options_from_json, write_options_from_json, write_result_json,
 };
-use cohost_store::store::{Profile, WriteResult};
+use cohost_store::store::{ExpectedRevision, Profile, WriteResult};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
@@ -74,7 +74,11 @@ fn a_change_and_a_write_result_cross_as_json_and_an_absent_part_stays_absent() {
         write_options_from_json(r#"{"expectedRevision":4,"only":["a"],"dryRun":true}"#).unwrap();
     assert_eq!(
         (o.expected_revision, o.dry_run, o.only),
-        (Some(4), true, Some(vec!["a".to_string()]))
+        (
+            Some(ExpectedRevision::Is(4)),
+            true,
+            Some(vec!["a".to_string()])
+        )
     );
     assert_eq!(
         write_result_json(&WriteResult::Conflict { revision: 2 }),

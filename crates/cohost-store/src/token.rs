@@ -23,7 +23,7 @@ const SCRYPT_LOG_N: u8 = 15;
 const SCRYPT_N: u64 = 1 << SCRYPT_LOG_N;
 const SCRYPT_R: u32 = 8;
 const SCRYPT_P: u32 = 1;
-/// The memory the verifier records (the stated 64 MiB `maxmem` of the TypeScript store, kept so the stored text stays one form).
+/// The memory the verifier records as `maxmem`, 64 MiB (STORE-TOK-002): the bound a check holds a stored verifier to (STORE-TOK-003).
 const SCRYPT_MAXMEM: u64 = 64 * 1024 * 1024;
 
 /// The scrypt parameters of the token verifier as JSON (`N`, `r`, `p`, `maxmem`).

@@ -6,7 +6,7 @@ use std::path::Path;
 use cohost_config::outbox::{outbox_path, read_personality_outbox, sha256_hex};
 
 use crate::error::StoreError;
-use crate::store::{Store, StoreChange, WriteOptions, WriteResult};
+use crate::store::{ExpectedRevision, Store, StoreChange, WriteOptions, WriteResult};
 
 /// What applying the reflection outbox did: nothing to apply, applied, or kept and why (`conflict` or `invalid`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,7 +117,7 @@ pub fn apply_personality_outbox_between(
     let written = match store.write(
         &change,
         &WriteOptions {
-            expected_revision: Some(revision),
+            expected_revision: Some(ExpectedRevision::Is(revision)),
             ..WriteOptions::default()
         },
     ) {

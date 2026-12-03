@@ -53,15 +53,35 @@ fn classify(file: &Path, e: rusqlite::Error) -> StoreError {
     }
 }
 
+/// The `file:` URI that names `file` read-only to SQLite: the absolute path with every byte outside the unreserved set and `/`
+/// percent-encoded, so a space, `?`, `#` or `%` in a name stays part of the path, and `mode=ro`.
+fn read_only_uri(file: &Path) -> Result<String, StoreError> {
+    use std::os::unix::ffi::OsStrExt;
+    let absolute = std::path::absolute(file)?;
+    let mut uri = String::from("file:");
+    for &b in absolute.as_os_str().as_bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
+            uri.push(b as char);
+        } else {
+            uri.push_str(&format!("%{b:02X}"));
+        }
+    }
+    uri.push_str("?mode=ro");
+    Ok(uri)
+}
+
 impl Db {
     /// Opens the database at `file`. A read-only open never creates the file. Pragmas of STORE-DB-003 are set on a writable open.
     // @spec STORE-DB-001, STORE-DB-003
     pub fn open(file: &Path, opts: DbOptions) -> Result<Db, StoreError> {
-        let flags = if opts.read_only {
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX
-        } else {
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX
-        };
+        // URI names are on so a backup can be attached read-only by its `file:` name (`read_only_uri`).
+        let flags = OpenFlags::SQLITE_OPEN_NO_MUTEX
+            | OpenFlags::SQLITE_OPEN_URI
+            | if opts.read_only {
+                OpenFlags::SQLITE_OPEN_READ_ONLY
+            } else {
+                OpenFlags::SQLITE_OPEN_READ_WRITE
+            };
         let conn = Connection::open_with_flags(file, flags).map_err(|e| classify(file, e))?;
         // Defensive mode and trusted_schema off: a database file is data, and nothing in its schema (a view, a trigger, a function call in a
         // default) may act with this connection's rights, which matters when a backup from elsewhere is attached.
@@ -143,15 +163,34 @@ impl Db {
     /// `PRAGMA integrity_check` must answer `ok`; a damaged store names the file and the first problem (STORE-DB-004).
     // @spec STORE-DB-004
     pub fn check_integrity(&self) -> Result<(), StoreError> {
+        self.check_integrity_as(&self.file)
+    }
+
+    /// `check_integrity`, with the failure naming `named`: the file the owner gave, when this connection reads a private copy of it
+    /// (STORE-TASK-005).
+    pub fn check_integrity_as(&self, named: &Path) -> Result<(), StoreError> {
         let first: String = self
             .conn
             .query_row("PRAGMA integrity_check", [], |r| r.get(0))
-            .map_err(|e| classify(&self.file, e))?;
+            .map_err(|e| classify(named, e))?;
         if first == "ok" {
             Ok(())
         } else {
-            Err(damaged(&self.file, &first))
+            Err(damaged(named, &first))
         }
+    }
+
+    /// Attaches the database at `file` as `name`, read-only: the file is never created or written, whatever this connection may do
+    /// to its own (STORE-TASK-005).
+    // @spec STORE-TASK-005
+    pub fn attach_read_only(&self, file: &Path, name: &str) -> Result<(), StoreError> {
+        self.conn
+            .execute(
+                &format!("ATTACH DATABASE ? AS {name}"),
+                [read_only_uri(file)?],
+            )
+            .map_err(|e| classify(file, e))?;
+        Ok(())
     }
 
     fn txn<T>(

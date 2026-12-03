@@ -1,6 +1,6 @@
 /**
  * The settings store's facade. The store itself (the SQLite tables, the one write, the reads, the master key, backups and recovery) is the
- * Rust crate `cohost-store` (native-core, STORE-PKG-*): this file opens it through the addon and gives its callers the API they had.
+ * Rust crate `cohost-store` (native-core, STORE-PKG-*): this file opens it through the addon and is the API its TypeScript callers use.
  * Calls cross the boundary as JSON; a failure is rethrown as a `StoreError`; what the recovery-key notice and the warnings write is
  * collected by the addon and written here to the outlets the caller named, so no callback crosses (CORE-BND-001).
  */
@@ -146,7 +146,7 @@ export function openStore(opts: StoreOptions = {}): Promise<Store> {
   });
 }
 
-/** A section or credential given as `undefined` removes it, as it did before the addon: JSON would drop the key, so it becomes `null`. */
+/** A section or credential given as `undefined` removes it: JSON would drop the key, so it crosses to the addon as `null`. */
 function nullUndefined(change: StoreChange): StoreChange {
   const fix = <T,>(m: Readonly<Record<string, T | undefined>> | undefined): Record<string, T | null> | undefined =>
     m === undefined ? undefined : Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v === undefined ? null : v]));
@@ -161,12 +161,22 @@ export class Store {
 
   constructor(private readonly handle: NativeHandle, private readonly notice: NoticeOut, private readonly warn: (m: string) => void) {
     this.info = json<Info>(call(() => handle.info()));
+    this.lastStoreId = this.info.storeId;
   }
 
   get file(): string { return this.info.file; }
   get keyFile(): string { return this.info.keyFile; }
   get dataDir(): string { return this.info.dataDir; }
-  get storeId(): string { return this.info.storeId; }
+  /** `meta.store_id`, read at each access: a restore from another store's backup changes it (STORE-DB-011). After close the last answer stands. */
+  get storeId(): string {
+    try {
+      this.lastStoreId = json<Info>(call(() => this.handle.info())).storeId;
+    } catch (e) {
+      if (!(e instanceof StoreError) || e.kind !== "closed") throw e;
+    }
+    return this.lastStoreId;
+  }
+  private lastStoreId: string;
 
   /** Why the master key cannot be used, when the store was opened with `keyOptional`. */
   get keyProblem(): StoreError | undefined {

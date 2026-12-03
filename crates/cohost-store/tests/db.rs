@@ -170,3 +170,28 @@ fn a_read_only_open_of_a_missing_file_fails_and_creates_nothing() {
     );
     assert!(!file.exists());
 }
+
+// @spec STORE-TASK-005
+#[test]
+fn an_attached_file_is_read_only_whatever_its_name_holds_and_a_missing_one_is_not_created() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open_in(dir.path(), opts(100)).unwrap();
+    let odd = dir.path().join("a b?mode=rwc#x%41");
+    fs::create_dir_all(&odd).unwrap();
+    let file = odd.join("c d?e#f%20g.db");
+    {
+        let c = rusqlite::Connection::open(&file).unwrap();
+        c.execute_batch("CREATE TABLE t (x); INSERT INTO t VALUES (7);")
+            .unwrap();
+    }
+    db.attach_read_only(&file, "src").unwrap();
+    let x: i64 = db.read_one("SELECT x FROM src.t").unwrap();
+    assert_eq!(x, 7);
+    assert!(db.conn().is_readonly("src").unwrap());
+    assert!(db.conn().execute("DELETE FROM src.t", []).is_err());
+    db.exec("DETACH DATABASE src").unwrap();
+
+    let missing = odd.join("missing.db");
+    assert!(db.attach_read_only(&missing, "src").is_err());
+    assert!(!missing.exists());
+}

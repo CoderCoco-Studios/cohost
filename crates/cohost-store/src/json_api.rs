@@ -9,7 +9,9 @@ use serde_json::{Map, Value, json};
 
 use crate::error::StoreError;
 use crate::keys::Notice;
-use crate::store::{Profile, StoreChange, StoreOptions, WriteOptions, WriteResult};
+use crate::store::{
+    ExpectedRevision, Profile, StoreChange, StoreOptions, WriteOptions, WriteResult,
+};
 
 /// What a call wrote to the notice and warning outlets, in order: `{stream: "write" | "warn" | "warning", text}`.
 pub type Sink = Arc<Mutex<Vec<Value>>>;
@@ -161,11 +163,17 @@ pub fn change_to_json(c: &StoreChange) -> Value {
     Value::Object(m)
 }
 
-/// `WriteOptions` from JSON: `expectedRevision`, `only`, `dryRun`.
+/// `WriteOptions` from JSON: `expectedRevision`, `only`, `dryRun`. An `expectedRevision` that is present is always compared
+/// (STORE-SET-003): a value that is no 64-bit integer (a fraction, a larger number, `null`, text such as the marker of a number that
+/// is not finite) equals no revision.
+// @spec STORE-SET-003
 pub fn write_options_from_json(text: &str) -> Result<WriteOptions, StoreError> {
     let v = parse(text, "the write options")?;
     Ok(WriteOptions {
-        expected_revision: v.get("expectedRevision").and_then(Value::as_i64),
+        expected_revision: v.get("expectedRevision").map(|r| {
+            r.as_i64()
+                .map_or(ExpectedRevision::NoRevision, ExpectedRevision::Is)
+        }),
         only: v.get("only").and_then(Value::as_array).map(|a| {
             a.iter()
                 .filter_map(|s| s.as_str().map(String::from))

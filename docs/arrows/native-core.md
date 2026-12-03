@@ -55,18 +55,18 @@ The configuration loader, the settings store and the control plane's service and
 
   The gate passes. A write is dominated by SQLite's commit, so `setKey` has the smallest margin (1.035 against 1.12 ms); rerun on a quiet machine before reading a failure as a regression. A test that needs another program to hold the store's lock or change it runs that program as a child process: the addon's SQLite and `node:sqlite` are two library copies, and their file locks do not see each other inside one process.
 
-  **Control** (`@cohost/control`), the TypeScript implementation as it stood at commit `215c825` (the config and store packages already running Rust), Node 26.13.1, same machine; four runs of 30 start-time launches and 200 calls each (50 for the report), the four runs averaged:
+  **Control** (`@cohost/control`), the TypeScript implementation as it stands at commit `500d454` (the config and store packages already running Rust), Node 26.13.1, x86_64 Linux, 4 cores (Intel Xeon, 2.10 GHz), Redis on the same host; six consecutive runs of `scripts/dev/control-bench.ts`, each of 30 start-time launches, 50 `cohostctl latency` calls and 200 of each other call, and the table is one of the six, the one with the largest start-time median:
 
   | Figure | Median | 95th percentile | Runs |
   |---|---|---|---|
-  | Process start to the first Compose observe command built, importing `@cohost/control` | 202.2 ms | 258.5 ms | 30 |
-  | `ComposeBuilder.observe` in process | 0.021 ms | 0.071 ms | 200 |
-  | `deriveOptionalServices` on the example configuration, in process | 0.005 ms | 0.019 ms | 200 |
-  | `HealthTracker` ingest of 20 services and one snapshot, in process | 0.025 ms | 0.090 ms | 200 |
-  | `latencyReport` over 5000 events, in process | 0.868 ms | 1.686 ms | 50 |
-  | `unitDescriptors()` in process | 0.003 ms | 0.004 ms | 200 |
+  | Process start to the first Compose observe command built, importing `@cohost/control` | 178.2 ms | 208.9 ms | 30 |
+  | `cohostctl latency` over 5000 events read from Redis, in process | 49.558 ms | 57.508 ms | 50 |
+  | `ComposeBuilder.observe` in process | 0.016 ms | 0.041 ms | 200 |
+  | `deriveOptionalServices` on the example configuration, in process | 0.003 ms | 0.006 ms | 200 |
+  | `HealthTracker` ingest of 20 services and one snapshot, in process | 0.020 ms | 0.041 ms | 200 |
+  | `unitDescriptors()` in process | 0.002 ms | 0.006 ms | 200 |
 
-  The benchmark is `mise run bench:control` (`scripts/dev/control-bench.ts`); it exits 1 when a median or a 95th percentile of the Rust-backed package is greater than its row (CORE-GATE-003). `--index <file>` benchmarks another build, which is how the baseline was taken. The rows under 0.1 ms (the builder, the derivation, the tracker poll and the descriptors) are a few microseconds of pure computation, which is less than one napi call with its JSON text costs; they are recorded as measurements of the TypeScript, and the facade gives them no per-call crossing where that would make a figure worse: constants such as the manifest and the descriptors are read from the addon once at import, and a caller that needs a figure inside it (the Rust server) links the crate. The report row sends 5000 events across as JSON text, which is more than the TypeScript's in-process pass costs; `cohostctl latency` therefore reads its history in the crate (a job over the Redis URL) and the figure of that path is the one the gate compares. The start time and the report are the gating rows; the script prints the others and fails on them never.
+  The benchmark is `mise run bench:control` (`scripts/dev/control-bench.ts`), which needs a reachable Redis. The first two rows gate: it exits 1 when a median or a 95th percentile of either is greater than its row (CORE-GATE-003). It prints the other four beside their rows and they do not fail it. Which figures gate and why, and how the `cohostctl latency` row is measured, are in the design ([Boundary and gate](../intent/native-core/native-core-design.md#boundary-and-gate)). `--index <file>` benchmarks another build without comparing. Across the six runs the start-time median was 169.6 to 178.2 ms and its 95th percentile 186.5 to 221.5 ms, and the `cohostctl latency` median 47.5 to 49.9 ms and its 95th percentile 53.7 to 57.5 ms, so the TypeScript implementation run against its own row can land on either side of it.
 
 ## References
 

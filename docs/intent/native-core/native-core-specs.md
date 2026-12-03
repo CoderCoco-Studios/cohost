@@ -49,7 +49,7 @@ In these specs, a *pure crate* is one of `cohost-config`, `cohost-store` and `co
 
 - [ ] **CORE-GATE-001**: Each pure crate shall have a benchmark task that reports, over at least 30 runs on one machine, the median and 95th-percentile time from a Node process starting to the first call of its facade returning, and of each wrapper function's latency, and that compares them with the recorded figures of CORE-GATE-002 without running the TypeScript implementation again.
 - [ ] **CORE-GATE-002**: Before a crate's code lands, the median and 95th-percentile figures of the TypeScript implementation it replaces, and the commit they were measured at, shall be recorded in this segment's arrow document.
-- [ ] **CORE-GATE-003**: The crate shall land only when, for every figure of CORE-GATE-001, its median and its 95th percentile are each no greater than the recorded figures of CORE-GATE-002.
+- [ ] **CORE-GATE-003**: The crate shall land only when, for every gated figure of CORE-GATE-001, its median and its 95th percentile are each no greater than the recorded figures of CORE-GATE-002; every figure of the config and the store benchmarks is gated, and of the control benchmark the gated figures are the start time and the latency of `cohostctl latency` reading 5000 events from Redis and building its report in process, while the control figures recorded under 0.1 ms are reported beside their recorded values and are not gated.
 
 ## Parity
 

@@ -1,12 +1,16 @@
 // The dashboard server's benchmark (dashboard-server DSRV-GATE-001, DSRV-GATE-002): the time from the process starting to both listeners
-// accepting connections, and the resident set once the server has been up `--settle` seconds (default 10) with the UI's files fetched and one
-// `/ws` client connected, each as a median and a 95th percentile, over `--runs` launches (default 30) and `--rss-runs` launches (default 10).
-// Without `--cmd` it measures the Node dashboard (`node services/dashboard/dist/index.js`); `--cmd "<program> <args>"` measures another build
-// (the Rust binary). With `--compare` it reads the recorded Node figures from docs/arrows/dashboard-server.md and exits 1 when a median is
-// greater than its recorded figure. The workload: a settings store seeded from `config/`, a control token, the two ports chosen free, no Docker
-// and no stack, so the server's stack probe fails as it does on a machine with Docker stopped.
+// accepting connections, and the resident set once the server has been up `--settle` seconds (default 10, the time DSRV-GATE-001 fixes) with
+// the UI's files fetched and one `/ws` client connected, each as a median and a 95th percentile, over `--runs` launches (default 30, the
+// least DSRV-GATE-001 allows) and `--rss-runs` launches (default 10, likewise the least). Without `--cmd` it measures the Node dashboard
+// (`node services/dashboard/dist/index.js`); `--cmd <program>` measures another build (the Rust binary), with `--cmd-arg <argument>` once
+// per argument of it, each taken whole, so a path with a space is one argument. With `--compare` it reads the recorded Node figures from
+// docs/arrows/dashboard-server.md and exits 1 when a median or a 95th percentile, to the one decimal place the rows hold, is greater than its
+// recorded figure; it compares only the workload the figures were recorded on, so `--compare` with a `--settle` other than 10 is refused. A
+// bad argument exits 2 before anything is measured. The workload: a settings store seeded from `config/`, a control token, the two ports
+// chosen free, no Docker and no stack, so the server's stack probe fails as it does on a machine with Docker stopped. The store and its key
+// file live in a temporary directory that is removed when the script ends, by an error or a signal it can handle included.
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,14 +18,63 @@ import { fileURLToPath } from "node:url";
 import { openStore } from "../../packages/store/src/index.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const arg = (k: string, d: string) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1]! : d; };
-const RUNS = Math.max(8, Number(arg("runs", "30")));
-const RSS_RUNS = Math.max(3, Number(arg("rss-runs", "10")));
-const SETTLE_MS = Number(arg("settle", "10")) * 1000;
-const CMD = arg("cmd", `${process.execPath} ${join(root, "services/dashboard/dist/index.js")}`).split(" ");
-const COMPARE = process.argv.includes("--compare");
+/** The least number of launches each figure is taken over, and the settle time of the resident set (DSRV-GATE-001). */
+const MIN_RUNS = 30;
+const MIN_RSS_RUNS = 10;
+const SETTLE_S = 10;
+/** How long a launch may take to accept connections on both listeners before the script gives up on it. */
+const START_DEADLINE_MS = 60_000;
+
+function usage(problem: string): never {
+  console.error(`dashboard-bench: ${problem}`);
+  console.error("usage: dashboard-bench [--runs <n>] [--rss-runs <n>] [--settle <seconds>] [--cmd <program> [--cmd-arg <argument>]...] [--compare]");
+  process.exit(2);
+}
+const VALUED = new Set(["--runs", "--rss-runs", "--settle", "--cmd", "--cmd-arg"]);
+const given = new Map<string, string[]>();
+let COMPARE = false;
+for (let i = 2; i < process.argv.length; i++) {
+  const a = process.argv[i]!;
+  if (a === "--compare") { COMPARE = true; continue; }
+  if (!VALUED.has(a)) usage(`unknown argument "${a}"`);
+  const v = process.argv[++i];
+  if (v === undefined) usage(`${a} needs a value`);
+  if (a !== "--cmd-arg" && given.has(a)) usage(`${a} is given twice`);
+  given.set(a, [...(given.get(a) ?? []), v]);
+}
+/** A count of launches: a whole number of at least the spec's minimum. */
+function count(name: string, min: number): number {
+  const text = given.get(name)?.[0];
+  if (text === undefined) return min;
+  const n = /^\d+$/.test(text) ? Number(text) : NaN;
+  if (!Number.isSafeInteger(n) || n < min) usage(`${name} takes a whole number of at least ${min} (DSRV-GATE-001), not "${text}"`);
+  return n;
+}
+const RUNS = count("--runs", MIN_RUNS);
+const RSS_RUNS = count("--rss-runs", MIN_RSS_RUNS);
+const SETTLE = ((): number => {
+  const text = given.get("--settle")?.[0];
+  if (text === undefined) return SETTLE_S;
+  const n = /^\d+(\.\d+)?$/.test(text) ? Number(text) : NaN;
+  if (!Number.isFinite(n) || n > 3600) usage(`--settle takes a number of seconds from 0 to 3600, not "${text}"`);
+  if (COMPARE && n !== SETTLE_S) usage(`--compare judges the resident set ${SETTLE_S} s after start only (DSRV-GATE-001), so it cannot be given with --settle ${text}`);
+  return n;
+})();
+if (given.has("--cmd-arg") && !given.has("--cmd")) usage("--cmd-arg needs --cmd");
+const CMD: string[] = given.has("--cmd") ? [given.get("--cmd")![0]!, ...(given.get("--cmd-arg") ?? [])] : [process.execPath, join(root, "services/dashboard/dist/index.js")];
+if (CMD[0] === "") usage("--cmd needs a program");
 const pct = (a: number[], p: number) => a.toSorted((x, y) => x - y)[Math.min(a.length - 1, Math.floor(p * a.length))]!;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// What the script leaves behind when it ends: nothing. The temporary directory holds a settings store and a master key file, and a server
+// may still be running when a signal or an error ends the script.
+let work: string | undefined;
+let running: ChildProcess | undefined;
+process.on("exit", () => {
+  if (running && running.exitCode === null) running.kill("SIGKILL");
+  if (work !== undefined) rmSync(work, { recursive: true, force: true });
+});
+for (const [sig, n] of [["SIGINT", 2], ["SIGTERM", 15], ["SIGHUP", 1]] as const) process.on(sig, () => process.exit(128 + n));
 
 process.env.COHOST_TEST_ENV = "1";
 const quiet = { isTTY: false, write: () => undefined, warn: () => undefined };
@@ -37,7 +90,7 @@ const accepts = (port: number): Promise<boolean> => new Promise((resolve) => {
 
 interface Rig { env: NodeJS.ProcessEnv; port: number; lan: number }
 async function rig(): Promise<Rig> {
-  const work = mkdtempSync(join(tmpdir(), "dashboard-bench-"));
+  work = mkdtempSync(join(tmpdir(), "dashboard-bench-"));
   const dataDir = join(work, "data");
   const keyFile = join(work, "keys", "master.key");
   const [port, lan] = [await freePort(), await freePort()];
@@ -50,10 +103,24 @@ async function rig(): Promise<Rig> {
 
 function launch(r: Rig): ChildProcess {
   const [bin, ...args] = CMD;
-  return spawn(bin!, args, { env: r.env, stdio: "ignore", cwd: root });
+  const c = spawn(bin!, args, { env: r.env, stdio: "ignore", cwd: root });
+  c.once("error", () => undefined); // a program that cannot be started is reported by `listening`
+  running = c;
+  return c;
+}
+/** Resolves once both listeners accept a connection; throws when the server exits first or the deadline passes. */
+async function listening(c: ChildProcess, r: Rig, pollMs: number): Promise<void> {
+  const deadline = performance.now() + START_DEADLINE_MS;
+  for (;;) {
+    if (c.pid === undefined) throw new Error(`could not start ${CMD[0]}`);
+    if (c.exitCode !== null || c.signalCode !== null) throw new Error(`the server exited ${c.exitCode ?? c.signalCode} during start`);
+    if ((await accepts(r.port)) && (await accepts(r.lan))) return;
+    if (performance.now() > deadline) throw new Error(`the server did not accept connections on both listeners within ${START_DEADLINE_MS / 1000} s`);
+    await sleep(pollMs);
+  }
 }
 async function stop(c: ChildProcess): Promise<void> {
-  if (c.exitCode !== null) return;
+  if (c.pid === undefined || c.exitCode !== null || c.signalCode !== null) return;
   const done = new Promise<void>((r) => c.once("exit", () => r()));
   c.kill("SIGTERM");
   await Promise.race([done, sleep(5000).then(() => { c.kill("SIGKILL"); return done; })]);
@@ -63,11 +130,8 @@ async function startTime(r: Rig): Promise<number> {
   const t0 = performance.now();
   const c = launch(r);
   try {
-    for (;;) {
-      if (c.exitCode !== null) throw new Error(`the server exited ${c.exitCode} during start`);
-      if ((await accepts(r.port)) && (await accepts(r.lan))) return performance.now() - t0;
-      await sleep(2);
-    }
+    await listening(c, r, 2);
+    return performance.now() - t0;
   } finally { await stop(c); }
 }
 
@@ -76,18 +140,14 @@ const rssMiB = (pid: number): number => Number(/VmRSS:\s+(\d+) kB/.exec(readFile
 async function residentSet(r: Rig): Promise<number> {
   const c = launch(r);
   try {
-    for (;;) {
-      if (c.exitCode !== null) throw new Error(`the server exited ${c.exitCode} during start`);
-      if ((await accepts(r.port)) && (await accepts(r.lan))) break;
-      await sleep(5);
-    }
+    await listening(c, r, 5);
     // The UI's files, as a browser fetches them, and one feed client.
     const base = `http://127.0.0.1:${r.port}`;
     const html = await (await fetch(`${base}/`)).text();
     for (const m of html.matchAll(/(?:src|href)="(\/[^"]+)"/g)) await (await fetch(`${base}${m[1]}`)).arrayBuffer();
     const ws = new WebSocket(`ws://127.0.0.1:${r.port}/ws`, { headers: { origin: base } } as never);
     await new Promise<void>((resolve, reject) => { ws.onopen = () => resolve(); ws.onerror = () => reject(new Error("the /ws client could not connect")); });
-    await sleep(SETTLE_MS);
+    await sleep(SETTLE * 1000);
     const mib = rssMiB(c.pid!);
     ws.close();
     return mib;
@@ -103,26 +163,35 @@ function recorded(): Record<string, { median: number; p95: number }> {
 }
 
 const START = "Process start to both listeners accepting connections";
-const RSS = "Resident set after the server has been up 10 s with the UI's files fetched and one `/ws` client connected";
-const starts: number[] = [];
-const r = await rig();
-for (let i = 0; i < RUNS + 3; i++) starts.push(await startTime(r));
-starts.splice(0, 3);
-const sets: number[] = [];
-for (let i = 0; i < RSS_RUNS; i++) sets.push(await residentSet(r));
+const RSS = `Resident set after the server has been up ${SETTLE} s with the UI's files fetched and one \`/ws\` client connected`;
+async function measure(): Promise<Record<string, { median: number; p95: number; unit: string; n: number }>> {
+  const r = await rig();
+  const starts: number[] = [];
+  for (let i = 0; i < RUNS + 3; i++) starts.push(await startTime(r));
+  starts.splice(0, 3);
+  const sets: number[] = [];
+  for (let i = 0; i < RSS_RUNS; i++) sets.push(await residentSet(r));
+  return {
+    [START]: { median: pct(starts, 0.5), p95: pct(starts, 0.95), unit: "ms", n: starts.length },
+    [RSS]: { median: pct(sets, 0.5), p95: pct(sets, 0.95), unit: "MiB", n: sets.length },
+  };
+}
 
-const got: Record<string, { median: number; p95: number; unit: string; n: number }> = {
-  [START]: { median: pct(starts, 0.5), p95: pct(starts, 0.95), unit: "ms", n: starts.length },
-  [RSS]: { median: pct(sets, 0.5), p95: pct(sets, 0.95), unit: "MiB", n: sets.length },
-};
+let got: Awaited<ReturnType<typeof measure>>;
+try { got = await measure(); } catch (err) {
+  console.error(`dashboard-bench: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+}
 const want = COMPARE ? recorded() : {};
 let failed = false;
 console.log("figure | median | p95 | runs | recorded median | recorded p95");
 for (const [label, g] of Object.entries(got)) {
   const w = want[label];
   if (COMPARE && w === undefined) { console.log(`${label} | none recorded`); failed = true; continue; }
-  const over = w !== undefined && g.median > w.median;
-  if (over) failed = true;
-  console.log(`${label} | ${g.median.toFixed(1)} ${g.unit} | ${g.p95.toFixed(1)} ${g.unit} | ${g.n} | ${w?.median ?? "-"} | ${w?.p95 ?? "-"}${over ? "  <-- over the recorded median" : ""}`);
+  // A figure is compared as it is printed and recorded, to one decimal place, so a run equal to its row is not over it.
+  const shown = (x: number): number => Number(x.toFixed(1));
+  const over = w === undefined ? [] : [shown(g.median) > w.median ? "median" : "", shown(g.p95) > w.p95 ? "95th percentile" : ""].filter((x) => x !== "");
+  if (over.length > 0) failed = true;
+  console.log(`${label} | ${g.median.toFixed(1)} ${g.unit} | ${g.p95.toFixed(1)} ${g.unit} | ${g.n} | ${w?.median ?? "-"} | ${w?.p95 ?? "-"}${over.length > 0 ? `  <-- over the recorded ${over.join(" and ")}` : ""}`);
 }
 process.exit(failed ? 1 : 0);

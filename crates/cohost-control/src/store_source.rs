@@ -1,4 +1,4 @@
-//! The settings store as the control plane's credential source (settings-store STORE-PKG-003): opened at first use with the control
+//! The settings store as the control plane's credential source (CTRL-RUNTIME-019 to -022): opened at first use with the control
 //! plane's busy timeout (STORE-DB-003) and kept open for the process; projections go under the workspace root. The store is
 //! synchronous, so each call runs on a blocking thread, one at a time.
 
@@ -30,6 +30,7 @@ impl StoreSource {
     }
 
     /// Closes the store; the next call opens it again.
+    // @spec CTRL-RUNTIME-021
     pub fn close(&self) {
         *self.store.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
@@ -37,6 +38,7 @@ impl StoreSource {
     /// Runs `f` on the open store, opening it first (and staying closed when the open fails, so the next call tries again). A call that
     /// panicked may have left the connection inside a transaction, so the store it used is dropped (SQLite rolls the transaction back)
     /// and the next call opens a fresh one.
+    // @spec CTRL-RUNTIME-019, CTRL-RUNTIME-020, CTRL-RUNTIME-022
     pub async fn with_store<T: Send + 'static>(
         &self,
         f: impl FnOnce(&mut Store) -> Result<T, StoreError> + Send + 'static,

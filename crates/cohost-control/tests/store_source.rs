@@ -1,4 +1,4 @@
-//! The settings store as the control plane's credential source (STORE-PKG-003, STORE-PROJ-003, STORE-DLV-002, STORE-DLV-006), over a real
+//! The settings store as the control plane's credential source (CTRL-RUNTIME-019 to -022, STORE-PROJ-003, STORE-DLV-002, STORE-DLV-006), over a real
 //! store in a temporary directory. Ported from the `storeSource` cases of `provision.test.ts`.
 use cohost_control::provision::{
     ComposeProvisioner, CredentialSource, Provisioner, ProvisionerOptions,
@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct World {
     _base: tempfile::TempDir,
@@ -85,7 +86,7 @@ const SECRETS: &[(&str, &str)] = &[
     ("voice.pocket.hf_token", "hf-secret"),
 ];
 
-// @spec STORE-PROJ-003, STORE-PKG-003
+// @spec STORE-PROJ-003
 #[tokio::test]
 async fn project_writes_every_units_projection_and_returns_the_stack_read() {
     let w = world(json!({}), SECRETS);
@@ -150,16 +151,56 @@ async fn a_projection_that_cannot_be_written_is_an_error_naming_the_reason_and_n
     assert!(!e.contains("sk-llm-secret"), "{e}");
 }
 
-// @spec STORE-PKG-003
-#[tokio::test]
-async fn a_store_that_could_not_be_opened_is_tried_again_at_the_next_call() {
-    let w = world(json!({}), SECRETS);
-    let opens = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+/// A source over the world's store that counts how often it builds the options, which it does once per open.
+fn counting_source(w: &World) -> (StoreSource, Arc<AtomicUsize>) {
+    let opens = Arc::new(AtomicUsize::new(0));
     let (data, key, n) = (w.data.clone(), w.key.clone(), opens.clone());
     let s = StoreSource::new(
         w.root.clone(),
         Arc::new(move || {
-            if n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            n.fetch_add(1, Ordering::SeqCst);
+            options(&data, &key)
+        }),
+    );
+    (s, opens)
+}
+
+// @spec CTRL-RUNTIME-019
+#[tokio::test]
+async fn the_store_is_opened_at_the_first_call_and_every_later_call_uses_that_open_store() {
+    let w = world(json!({}), SECRETS);
+    let (s, opens) = counting_source(&w);
+    assert_eq!(
+        opens.load(Ordering::SeqCst),
+        0,
+        "building the source opens nothing"
+    );
+    assert_eq!(s.pocket_token().await.unwrap(), "hf-secret");
+    assert_eq!(
+        opens.load(Ordering::SeqCst),
+        1,
+        "the first call opens the store"
+    );
+    s.project().await.unwrap();
+    assert!(s.message("cortex").await.unwrap().is_some());
+    assert_eq!(s.pocket_token().await.unwrap(), "hf-secret");
+    assert_eq!(
+        opens.load(Ordering::SeqCst),
+        1,
+        "an open store is kept for the process"
+    );
+}
+
+// @spec CTRL-RUNTIME-020
+#[tokio::test]
+async fn a_store_that_could_not_be_opened_is_tried_again_at_the_next_call() {
+    let w = world(json!({}), SECRETS);
+    let opens = Arc::new(AtomicUsize::new(0));
+    let (data, key, n) = (w.data.clone(), w.key.clone(), opens.clone());
+    let s = StoreSource::new(
+        w.root.clone(),
+        Arc::new(move || {
+            if n.fetch_add(1, Ordering::SeqCst) == 0 {
                 // The first open has no master key to read and may not create one.
                 let mut o = options(&data, &data.join("no-such-key"));
                 o.create_key = false;
@@ -169,7 +210,11 @@ async fn a_store_that_could_not_be_opened_is_tried_again_at_the_next_call() {
             }
         }),
     );
-    assert!(s.pocket_token().await.is_err(), "the first open fails");
+    let e = s.pocket_token().await.unwrap_err();
+    assert!(
+        !e.is_empty(),
+        "the first open fails with the store's message"
+    );
     assert_eq!(
         s.pocket_token().await.unwrap(),
         "hf-secret",
@@ -177,16 +222,32 @@ async fn a_store_that_could_not_be_opened_is_tried_again_at_the_next_call() {
     );
     assert_eq!(s.pocket_token().await.unwrap(), "hf-secret");
     assert_eq!(
-        opens.load(std::sync::atomic::Ordering::SeqCst),
+        opens.load(Ordering::SeqCst),
         2,
-        "an open store is kept for the process"
+        "the store opened at the second try is kept"
     );
+}
+
+// @spec CTRL-RUNTIME-021
+#[tokio::test]
+async fn close_closes_the_store_and_the_next_call_opens_it_again() {
+    let w = world(json!({}), SECRETS);
+    let (s, opens) = counting_source(&w);
+    s.close();
+    assert_eq!(
+        opens.load(Ordering::SeqCst),
+        0,
+        "closing a source that holds no store opens nothing"
+    );
+    assert_eq!(s.pocket_token().await.unwrap(), "hf-secret");
+    assert_eq!(opens.load(Ordering::SeqCst), 1);
     s.close();
     assert_eq!(s.pocket_token().await.unwrap(), "hf-secret");
+    assert_eq!(s.pocket_token().await.unwrap(), "hf-secret");
     assert_eq!(
-        opens.load(std::sync::atomic::Ordering::SeqCst),
-        3,
-        "close, then the next call opens again"
+        opens.load(Ordering::SeqCst),
+        2,
+        "close, then the next call opens again and the store is kept"
     );
 }
 
@@ -226,16 +287,16 @@ async fn the_provisioner_over_the_store_writes_the_projections_and_derives_the_p
     assert!(w.root.join("data/projections/eyes/settings.json").exists());
 }
 
-// @spec STORE-PKG-003
+// @spec CTRL-RUNTIME-022
 #[tokio::test]
 async fn a_call_that_panicked_leaves_no_store_behind_and_the_next_call_opens_a_fresh_one() {
     let w = world(json!({}), SECRETS);
-    let opens = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let opens = Arc::new(AtomicUsize::new(0));
     let (data, key, n) = (w.data.clone(), w.key.clone(), opens.clone());
     let s = StoreSource::new(
         w.root.clone(),
         Arc::new(move || {
-            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            n.fetch_add(1, Ordering::SeqCst);
             options(&data, &key)
         }),
     );
@@ -253,22 +314,22 @@ async fn a_call_that_panicked_leaves_no_store_behind_and_the_next_call_opens_a_f
         "the next call works"
     );
     assert_eq!(
-        opens.load(std::sync::atomic::Ordering::SeqCst),
+        opens.load(Ordering::SeqCst),
         2,
         "the store that was open during the panic was not reused"
     );
 }
 
-// @spec STORE-PKG-003
+// @spec CTRL-RUNTIME-022
 #[tokio::test]
 async fn after_a_call_that_panicked_the_store_is_reopened_once_and_then_kept_open() {
     let w = world(json!({}), SECRETS);
-    let opens = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let opens = Arc::new(AtomicUsize::new(0));
     let (data, key, n) = (w.data.clone(), w.key.clone(), opens.clone());
     let s = StoreSource::new(
         w.root.clone(),
         Arc::new(move || {
-            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            n.fetch_add(1, Ordering::SeqCst);
             options(&data, &key)
         }),
     );
@@ -282,7 +343,7 @@ async fn after_a_call_that_panicked_the_store_is_reopened_once_and_then_kept_ope
         assert_eq!(s.pocket_token().await.unwrap(), "hf-secret");
     }
     assert_eq!(
-        opens.load(std::sync::atomic::Ordering::SeqCst),
+        opens.load(Ordering::SeqCst),
         2,
         "one open before the panic and one after it; the later calls reuse the reopened store"
     );

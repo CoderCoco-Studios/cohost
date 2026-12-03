@@ -65,7 +65,7 @@ test("a text that is not YAML is reported with its position and never quotes the
 
 const VALUES: unknown[] = [
   "hello", "yes", "true", "null", "~", "123", "1.5", "", "a: b", "a #b", "-x", "- x", "@x", "x ", " x", "it's", "a\\b", "tab\there", "http://x/y", "qwen2.5:7b-instruct", "a, b",
-  "[x]", "{x}", "*x", "!x", "%x", "| x", "> x", "? x", "é", "Systran/faster-whisper-small", ".5", "0x1F", "1e3", "On", "NO", "y", "2024-01-02", "a\nb", "ends:", "-", "?", ":",
+  "[x]", "{x}", "*x", "!x", "%x", "| x", "> x", "? x", "é", "Systran/faster-whisper-small", ".5", "0x1F", "1e3", "On", "NO", "y", "2024-01-02", "ends:", "-", "?", ":",
   "+1", "-1", "1_000", ".inf", "NaN", "0o17", "1.", "a\"b", "a\"b'c", "ü ö", "Hello World", "x#y", "x #y", "a:b", "&anchor", "=", "<<",
   0, 3000, -5, 0.15, 1.5, -0.5, 1e21, 123456789, true, false, null, [], {}, ["a", "b"], [1, 2, 3], [[1, 2], [3]], [{ a: 1, b: 2 }, { a: 3 }], { a: 1 }, { a: { b: [1, { c: 2, d: [] }], e: {} }, f: "x" },
   { "a b": 1, "x:y": 2, "": 3, "1": 4, yes: 5, "true": 6 }, { list: ["x", "yes", "1", "a: b"], map: { k: "v" } }, [null, "x", true], { a: [] , b: {} }, ["a\nb"], { a: "x\ny" },
@@ -81,4 +81,14 @@ test("the Rust YAML writer and the yaml package write the same text for the same
     if (expected !== actual) diffs.push(`${JSON.stringify(v)}\n   yaml ${JSON.stringify(expected)}\n   rust ${JSON.stringify(actual)}`);
   }
   assert.equal(diffs.length, 0, `${diffs.length} differences:\n${diffs.join("\n")}`);
+});
+
+// @spec MOD-CFG-004
+test("a string the YAML reader would take for something else is written so that it reads back as itself", () => {
+  for (const text of ["a\nb", "a\n---\nb", "#x\ny", "---", "--- x", "...", "\ufeffa", "a\t#b", "0b11", "-0o17", "+0x1F"]) {
+    for (const value of [text, { p: text }, [text], { [text]: 1 }]) {
+      assert.deepEqual(nativeParseYaml(nativeDumpYaml(value)), value, JSON.stringify(nativeDumpYaml(value)));
+    }
+  }
+  assert.equal(nativeDumpYaml("a\nb"), "|-\n  a\n  b\n");
 });

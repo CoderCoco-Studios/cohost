@@ -330,11 +330,10 @@ fn is_number_like(s: &str) -> bool {
     if matches!(t, ".inf" | ".Inf" | ".INF" | ".nan" | ".NaN" | ".NAN") {
         return true;
     }
-    if let Some(hex) = t.strip_prefix("0x") {
-        return !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit());
-    }
-    if let Some(oct) = t.strip_prefix("0o") {
-        return !oct.is_empty() && oct.bytes().all(|b| (b'0'..=b'7').contains(&b));
+    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
+        if let Some(digits) = t.strip_prefix(prefix) {
+            return !digits.is_empty() && digits.chars().all(|c| c.is_digit(radix));
+        }
     }
     let (mantissa, exp) = match t.find(['e', 'E']) {
         Some(i) => (&t[..i], Some(&t[i + 1..])),
@@ -389,10 +388,28 @@ fn needs_quotes(s: &str) -> bool {
     ]) || s.starts_with("- ")
         || s.starts_with("? ")
         || s.starts_with(": ")
+        || s.starts_with("-\t")
+        || s.starts_with("?\t")
+        || s.starts_with(":\t")
+        || s.starts_with('\u{feff}')
+        || is_document_marker(s)
     {
         return true;
     }
-    s.contains(": ") || s.contains(" #") || s.ends_with(':')
+    s.contains(": ")
+        || s.contains(":\t")
+        || s.contains(" #")
+        || s.contains("\t#")
+        || s.ends_with(':')
+}
+
+/// Whether a line starts with `---` or `...` alone or before a space or a tab, which at the start of a line ends or begins a
+/// document.
+fn is_document_marker(line: &str) -> bool {
+    ["---", "..."].iter().any(|marker| {
+        line.strip_prefix(marker)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
+    })
 }
 
 fn quote(s: &str) -> String {
@@ -517,13 +534,16 @@ fn dump_value_after_key(val: &Value, indent: usize, out: &mut String) {
 }
 
 /// A JSON value as YAML text in the style of the `yaml` package (block collections, sequences indented under their key, plain
-/// scalars where they read back as the same string, one trailing newline), never folded.
+/// scalars where they read back as the same string, one trailing newline), never folded. `parse_yaml` reads the text back as
+/// the same value; a multi-line string at the document root is a block indented by two spaces, since the reader takes a line
+/// that starts in the first column as a new value, a comment or a document marker.
 pub fn dump_yaml(v: &Value) -> String {
     let mut out = String::new();
     match v {
         Value::String(s) if !is_scalar_text(s) => {
             out.push_str("|-\n");
             for line in s.split('\n') {
+                out.push_str("  ");
                 out.push_str(line);
                 out.push('\n');
             }

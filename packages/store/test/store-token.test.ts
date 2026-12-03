@@ -139,7 +139,7 @@ function runScript(script: string): { status: number | null; signal: string | nu
   const index = pathToFileURL(join(repo, "packages/store/src/index.ts")).href;
   const sbx = sandbox();
   const r = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `const store = await import(${JSON.stringify(index)});\n${script}`], {
-    cwd: join(repo, "packages/store"),
+    cwd: repo,
     encoding: "utf8",
     timeout: 120_000,
     env: { ...process.env, UV_THREADPOOL_SIZE: "1", SCRIPT_DATA: sbx.data, SCRIPT_KEY: sbx.keyFile, SCRIPT_SEED: join(repo, "config"), SCRIPT_TOKEN: TOKEN },

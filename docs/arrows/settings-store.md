@@ -4,7 +4,7 @@
 
 ## Status
 
-**#385 emotion map editor:** 70 specs: 69 `[x]`, 1 `[ ]`, 0 `[D]`. An emotion map save from the dashboard rewrites the projections of the units that declare the `expressions` document (STORE-PROJ-007, `expressionsUnits()`); see the index entry for the open gaps.
+**#385 emotion map editor:** 71 specs: 70 `[x]`, 1 `[ ]`, 0 `[D]`. An emotion map save from the dashboard rewrites the projections of the units that declare the `expressions` document (STORE-PROJ-007, `expressionsUnits()`); see the index entry for the open gaps.
 
 **#393 no `.env`, step 1 built:** 69 specs: 68 `[x]`, 1 `[ ]`, 0 `[D]`.
 
@@ -25,7 +25,7 @@
 - docs/intent/settings-store/settings-store-design.md
 
 ### EARS
-- docs/intent/settings-store/settings-store-specs.md (70 specs, prefix `STORE`: 69 `[x]`, 1 `[ ]`, 0 `[D]`)
+- docs/intent/settings-store/settings-store-specs.md (71 specs, prefix `STORE`: 70 `[x]`, 1 `[ ]`, 0 `[D]`)
 
 ### Tests
 - packages/store/test/store-db.test.ts, store-keys.test.ts, store-token.test.ts, store-write.test.ts, store-io.test.ts, store-cli.test.ts, store-boundary.test.ts, store-outbox.test.ts

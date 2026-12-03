@@ -36,10 +36,11 @@ export const earsListenerKey = (token: string): string => call(() => binding.ear
 export type BearerResult = "ok" | "bad" | "busy";
 
 /**
- * Checks presented bearer values against the verifier (STORE-TOK-003): scrypt in the addon off the Node thread, one computation at a time
- * with at most four waiting, a fifth answered `busy` at once, and the last four values that verified remembered.
+ * Checks presented bearer values against the verifier (STORE-TOK-003): scrypt in the addon, one computation at a time with at most four
+ * waiting, a fifth answered `busy` at once, and the last four values that verified remembered. The checks run on a thread of the
+ * checker's own, never on Node's shared thread pool (STORE-TOK-006).
  */
-// @spec STORE-TOK-003
+// @spec STORE-TOK-003, STORE-TOK-006
 export class BearerChecker {
   static readonly MAX_WAITING = 4;
   static readonly MAX_REMEMBERED = 4;

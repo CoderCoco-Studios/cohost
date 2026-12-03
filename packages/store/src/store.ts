@@ -312,10 +312,10 @@ export class Store {
   setToken(token: string): number { return call(() => this.handle.setToken(token)); }
 
   /**
-   * Checks a presented bearer value against the verifier (STORE-TOK-003), off the Node thread. When it verifies while the store holds no
-   * ears listener key (after the credentials were discarded), the key is derived from it and stored.
+   * Checks a presented bearer value against the verifier (STORE-TOK-003), on the checker's own thread (STORE-TOK-006). When it verifies
+   * while the store holds no ears listener key (after the credentials were discarded), the key is derived from it and stored.
    */
-  // @spec STORE-TOK-003
+  // @spec STORE-TOK-003, STORE-TOK-006
   checkBearer(value: string): Promise<"ok" | "bad" | "busy"> {
     return callAsync(() => this.handle.checkBearer(value)).then((r) => r as "ok" | "bad" | "busy");
   }

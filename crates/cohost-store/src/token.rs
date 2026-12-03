@@ -1,8 +1,11 @@
 //! The control token (STORE-TOK-001 to -004) and the units' state keys (STORE-STATE-001): the scrypt verifier, the bearer check with its
 //! one-at-a-time gate, the session key and the ears listener key.
 
+use std::collections::VecDeque;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::JoinHandle;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -164,30 +167,39 @@ fn within_maxmem(n: u64, r: u32, p: u32) -> bool {
     128u128 * u128::from(r) * (u128::from(n) + u128::from(p) + 2) <= u128::from(SCRYPT_MAXMEM)
 }
 
-/// What `BearerChecker::begin` decided.
-pub enum Begin {
-    Done(BearerResult),
-    Run(Ticket),
+/// What a submitted check's answer is handed to.
+type Answer = Box<dyn FnOnce(Result<BearerResult, StoreError>) + Send>;
+
+/// A check admitted by `BearerChecker::submit`, waiting for the checker's thread.
+struct Admitted {
+    verifier: Option<String>,
+    value: String,
+    answer: Answer,
 }
 
-/// A place in the gate's line; it is given up when dropped.
-pub struct Ticket(std::sync::Arc<BearerChecker>);
-
-impl Drop for Ticket {
-    fn drop(&mut self) {
-        self.0.outstanding.fetch_sub(1, Ordering::SeqCst);
-    }
+/// The line of submitted checks and the thread that runs them.
+#[derive(Default)]
+struct Line {
+    waiting: VecDeque<Admitted>,
+    /// The thread took a check and has not finished it.
+    computing: bool,
+    /// The thread exists and will look at the line again.
+    alive: bool,
+    stopped: bool,
+    thread: Option<JoinHandle<()>>,
 }
 
 /// Checks presented bearer values against the verifier (STORE-TOK-003): scrypt with the stored parameters, compared in constant time;
 /// one computation at a time with at most four waiting, a fifth answered `Busy` at once. It remembers the SHA-256 of up to four values
 /// that verified against the current verifier, which then skip scrypt, and forgets them when the verifier changes.
+///
+/// `check` computes on the calling thread and blocks it while it waits its turn. `submit` never blocks: its checks run in the order they
+/// were admitted on one thread of the checker's own (STORE-TOK-006). A checker is used through one of the two.
 pub struct BearerChecker {
     gate: Mutex<Gate>,
     turn: Condvar,
     computed: AtomicUsize,
-    /// Checks admitted to compute and not yet finished: the running one and those waiting for it.
-    outstanding: AtomicUsize,
+    line: Mutex<Line>,
 }
 
 impl Default for BearerChecker {
@@ -205,7 +217,7 @@ impl BearerChecker {
             gate: Mutex::new(Gate::default()),
             turn: Condvar::new(),
             computed: AtomicUsize::new(0),
-            outstanding: AtomicUsize::new(0),
+            line: Mutex::new(Line::default()),
         }
     }
 
@@ -220,30 +232,130 @@ impl BearerChecker {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Decides at once, without blocking, whether a check needs the gate: a value that cannot verify or was remembered is answered, a
-    /// check that finds the running one and four waiting is `Busy`, and any other is admitted and holds its place until the ticket
-    /// drops. A caller on an event loop admits first and computes off the loop, so a fifth waiter is answered while the others compute.
-    // @spec STORE-TOK-003
-    pub fn begin(self: &std::sync::Arc<Self>, verifier_text: Option<&str>, value: &str) -> Begin {
+    fn line(&self) -> MutexGuard<'_, Line> {
+        self.line
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Whether the checker's thread exists: it does from the first admitted check until no admitted check is left.
+    pub fn working(&self) -> bool {
+        self.line().alive
+    }
+
+    /// What a check answers without computing: `Bad` for a value that cannot verify, `Ok` for a remembered one.
+    fn known(&self, verifier_text: Option<&str>, value: &str) -> Option<BearerResult> {
         let Some(v) = parse_verifier(verifier_text) else {
-            return Begin::Done(BearerResult::Bad);
+            return Some(BearerResult::Bad);
         };
         if value.is_empty() || !within_maxmem(v.n, v.r, v.p) {
-            return Begin::Done(BearerResult::Bad);
+            return Some(BearerResult::Bad);
         }
         let digest = hex::encode(Sha256::digest(value.as_bytes()));
-        {
-            let g = self.lock();
-            if g.remembered_for.as_deref() == verifier_text && g.remembered.contains(&digest) {
-                return Begin::Done(BearerResult::Ok);
+        let g = self.lock();
+        (g.remembered_for.as_deref() == verifier_text && g.remembered.contains(&digest))
+            .then_some(BearerResult::Ok)
+    }
+
+    /// Checks `value` against the stored verifier text without blocking the caller, and hands the answer to `answer` exactly once
+    /// (STORE-TOK-006). A value that cannot verify or was remembered, and a check that finds one running and four waiting (`Busy`),
+    /// are answered before this returns, on the calling thread. Any other is admitted and answered from the checker's own thread, which
+    /// runs the admitted checks one at a time in the order they were admitted, starts with the first of them and ends when none is
+    /// left. A check that panics is answered as an `internal` error, and one made after `stop` as `closed`.
+    // @spec STORE-TOK-006, STORE-TOK-003
+    pub fn submit(
+        self: &Arc<Self>,
+        verifier_text: Option<String>,
+        value: String,
+        answer: impl FnOnce(Result<BearerResult, StoreError>) + Send + 'static,
+    ) {
+        if let Some(known) = self.known(verifier_text.as_deref(), &value) {
+            return answer(Ok(known));
+        }
+        // A refusal is decided with the line locked and answered with it released.
+        let refusal = {
+            let mut line = self.line();
+            let refusal = if line.stopped {
+                Some(Err(stopped()))
+            } else if line.waiting.len() + usize::from(line.computing) > Self::MAX_WAITING {
+                Some(Ok(BearerResult::Busy))
+            } else if line.alive {
+                None
+            } else {
+                let me = self.clone();
+                match std::thread::Builder::new()
+                    .name("cohost-bearer-check".into())
+                    .spawn(move || me.work())
+                {
+                    Ok(thread) => {
+                        line.alive = true;
+                        line.thread = Some(thread);
+                        None
+                    }
+                    Err(e) => Some(Err(StoreError::new(
+                        "io",
+                        format!("the bearer check's thread could not be started: {e}"),
+                    ))),
+                }
+            };
+            match refusal {
+                Some(refusal) => refusal,
+                None => {
+                    line.waiting.push_back(Admitted {
+                        verifier: verifier_text,
+                        value,
+                        answer: Box::new(answer),
+                    });
+                    return;
+                }
             }
+        };
+        answer(refusal);
+    }
+
+    /// The checker's thread: it takes the admitted checks in order and ends when none is left.
+    fn work(self: Arc<Self>) {
+        loop {
+            let next = {
+                let mut line = self.line();
+                match line.waiting.pop_front() {
+                    Some(next) => {
+                        line.computing = true;
+                        next
+                    }
+                    None => {
+                        line.alive = false;
+                        return;
+                    }
+                }
+            };
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                self.check(next.verifier.as_deref(), &next.value)
+            }))
+            .map_err(|_| StoreError::new("internal", "the bearer check panicked"));
+            self.line().computing = false;
+            // A receiver that panics has taken its answer; the thread goes on to the next check.
+            let answer = next.answer;
+            let _ = catch_unwind(AssertUnwindSafe(move || answer(result)));
         }
-        let held = self.outstanding.fetch_add(1, Ordering::SeqCst);
-        if held > Self::MAX_WAITING {
-            self.outstanding.fetch_sub(1, Ordering::SeqCst);
-            return Begin::Done(BearerResult::Busy);
+    }
+
+    /// Ends the checker for good: the checks still waiting are answered `closed` without being computed, the one being computed is
+    /// answered as it ends, and this returns when the thread has ended. A later `submit` is answered `closed`. It is for the owner
+    /// whose environment is going away (a Node environment being torn down), and is not called from an answer.
+    // @spec STORE-TOK-006
+    pub fn stop(&self) {
+        let (waiting, thread) = {
+            let mut line = self.line();
+            line.stopped = true;
+            (std::mem::take(&mut line.waiting), line.thread.take())
+        };
+        for check in waiting {
+            (check.answer)(Err(stopped()));
         }
-        Begin::Run(Ticket(self.clone()))
+        if let Some(thread) = thread {
+            let _ = thread.join();
+        }
     }
 
     /// Checks `value` against the stored verifier text.
@@ -320,6 +432,10 @@ impl BearerChecker {
             BearerResult::Bad
         }
     }
+}
+
+fn stopped() -> StoreError {
+    StoreError::new("closed", "the bearer checker is stopped")
 }
 
 fn b64_decode(s: &str) -> Option<Vec<u8>> {

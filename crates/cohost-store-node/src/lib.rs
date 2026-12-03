@@ -1,19 +1,20 @@
 //! The napi wrapper of `cohost-store`: it converts between napi values and the functions of the pure crate and holds no logic of its own
 //! (CORE-LAY-003). A failure is thrown as an error whose message is the JSON of `json_api::error_json` (CORE-BND-002). The store is the one
 //! object that stays live across the boundary (CORE-BND-001); calls on it run one at a time in call order (CORE-BND-010), and a call on a
-//! closed handle fails as kind `closed` (CORE-BND-008).
+//! closed handle fails as kind `closed` (CORE-BND-008). A bearer check is settled from its checker's own thread through a deferred
+//! promise, so it takes no thread of Node's shared pool (STORE-TOK-006).
 
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use cohost_store::codec::{ExportSecrets, ImportParts, ImportPlan};
 use cohost_store::error::StoreError;
 use cohost_store::json_api::{self as api, Sink};
 use cohost_store::projection::ProjectionUnit;
 use cohost_store::store::Store;
-use cohost_store::token::{BearerChecker, BearerResult, Begin};
-use napi::bindgen_prelude::AsyncTask;
-use napi::{Env, Error, Result, Status, Task};
+use cohost_store::token::{BearerChecker, BearerResult};
+use napi::bindgen_prelude::{AsyncTask, Object};
+use napi::{Env, Error, JsDeferred, Result, Status, Task};
 use napi_derive::napi;
 use serde_json::{Value, json};
 
@@ -72,6 +73,65 @@ fn job_json(
     AsyncTask::new(JsonTask(Some(Box::new(f))))
 }
 
+/// What a deferred promise is resolved with on the Node thread.
+type Resolver = Box<dyn FnOnce(Env) -> Result<String> + Send>;
+
+/// What settles a promise of JSON text, from any thread.
+struct Settle(JsDeferred<String, Resolver>);
+
+impl Settle {
+    /// `Ok` resolves the promise with the text, `Err` rejects it with the error's JSON.
+    fn settle(self, r: std::result::Result<String, StoreError>) {
+        match r {
+            Ok(text) => self.0.resolve(Box::new(move |_| Ok(text))),
+            Err(e) => self.0.reject(fail(e)),
+        }
+    }
+}
+
+/// A promise of JSON text and what settles it.
+fn promised(env: &Env) -> Result<(Settle, Object<'_>)> {
+    let (deferred, promise) = env.create_deferred::<String, Resolver>()?;
+    Ok((Settle(deferred), promise))
+}
+
+/// The bearer checkers of each Node environment, by the environment's address, and the environments that have a cleanup hook.
+static CHECKERS: Mutex<Vec<(usize, Weak<BearerChecker>)>> = Mutex::new(Vec::new());
+static HOOKED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+/// A bearer checker that is stopped when its Node environment is torn down, so no thread of it outlives the environment
+/// (STORE-TOK-006).
+fn new_checker(env: &Env) -> Result<Arc<BearerChecker>> {
+    let id = env.raw() as usize;
+    let checker = Arc::new(BearerChecker::new());
+    {
+        let mut all = lock(&CHECKERS);
+        all.retain(|(_, c)| c.strong_count() > 0);
+        all.push((id, Arc::downgrade(&checker)));
+    }
+    let mut hooked = lock(&HOOKED);
+    if !hooked.contains(&id) {
+        env.add_env_cleanup_hook(id, |id| {
+            lock(&HOOKED).retain(|e| *e != id);
+            let mine: Vec<Arc<BearerChecker>> = {
+                let mut all = lock(&CHECKERS);
+                let mine = all
+                    .iter()
+                    .filter(|(e, _)| *e == id)
+                    .filter_map(|(_, c)| c.upgrade())
+                    .collect();
+                all.retain(|(e, _)| *e != id);
+                mine
+            };
+            for checker in mine {
+                checker.stop();
+            }
+        })?;
+        hooked.push(id);
+    }
+    Ok(checker)
+}
+
 /// The crate's version, which the facade compares with the one it was built against (CORE-BND-007).
 #[napi]
 pub fn version() -> String {
@@ -126,7 +186,7 @@ impl StoreHandle {
 impl StoreHandle {
     /// Opens the store (`api::options_from_json` names the options); what it wrote to the notice and warning outlets waits in `take_output`.
     #[napi(constructor)]
-    pub fn new(options: String) -> Result<Self> {
+    pub fn new(env: &Env, options: String) -> Result<Self> {
         let out: Sink = Arc::new(Mutex::new(Vec::new()));
         let failed = |e: StoreError, out: &Sink| {
             Error::new(Status::GenericFailure, api::error_json_with_out(&e, out))
@@ -135,7 +195,7 @@ impl StoreHandle {
         let store = Store::open(&opts).map_err(|e| failed(e, &out))?;
         Ok(Self {
             inner: Arc::new(Mutex::new(Some(store))),
-            checker: Arc::new(BearerChecker::new()),
+            checker: new_checker(env)?,
             out,
         })
     }
@@ -281,37 +341,37 @@ impl StoreHandle {
         self.with(|s| s.set_token(&token).map(|r| r as f64))
     }
 
-    /// Checks a presented bearer value: answered at once when it cannot verify, was remembered or finds the gate full, else computed off
-    /// the Node thread; the store is locked only to read the verifier and to store a listener key.
+    /// Checks a presented bearer value: answered at once when it cannot verify, was remembered or finds the line full, else from the
+    /// checker's own thread; the store is locked only to read the verifier and to store a listener key.
     #[napi]
-    pub fn check_bearer(&self, value: String) -> AsyncTask<JsonTask> {
-        let (inner, checker) = (self.inner.clone(), self.checker.clone());
-        // Admission is decided here, on the calling thread, so a fifth waiter is answered while the others compute.
-        let admitted = match lock(&inner).as_ref().map(Store::verifier_text) {
-            Some(Ok(verifier)) => {
-                let begin = checker.begin(verifier.as_deref(), &value);
-                Ok((verifier, begin))
+    pub fn check_bearer<'env>(&self, env: &'env Env, value: String) -> Result<Object<'env>> {
+        let (settle, promise) = promised(env)?;
+        let verifier = match lock(&self.inner).as_ref().map(Store::verifier_text) {
+            Some(Ok(verifier)) => verifier,
+            Some(Err(e)) => {
+                settle.settle(Err(e));
+                return Ok(promise);
             }
-            Some(Err(e)) => Err(e),
-            None => Err(StoreError::new("closed", "the settings store is closed")),
+            None => {
+                settle.settle(Err(StoreError::new(
+                    "closed",
+                    "the settings store is closed",
+                )));
+                return Ok(promise);
+            }
         };
-        job(move || {
-            let (verifier, begin) = admitted?;
-            let result = match begin {
-                Begin::Done(r) => r,
-                Begin::Run(ticket) => {
-                    let r = checker.check(verifier.as_deref(), &value);
-                    drop(ticket);
-                    r
+        let (inner, verified) = (self.inner.clone(), value.clone());
+        self.checker.submit(verifier, value, move |r| {
+            settle.settle(r.and_then(|r| {
+                if r == BearerResult::Ok
+                    && let Some(s) = lock(&inner).as_mut()
+                {
+                    s.adopt_listener_key(&verified)?;
                 }
-            };
-            if result == BearerResult::Ok
-                && let Some(s) = lock(&inner).as_mut()
-            {
-                s.adopt_listener_key(&value)?;
-            }
-            Ok(answer(result))
-        })
+                Ok(answer(r))
+            }));
+        });
+        Ok(promise)
     }
 
     #[napi]
@@ -739,38 +799,30 @@ pub struct NativeChecker {
 #[napi]
 impl NativeChecker {
     #[napi(constructor)]
-    pub fn new() -> Self {
-        Self {
-            inner: Arc::new(BearerChecker::new()),
-        }
+    pub fn new(env: &Env) -> Result<Self> {
+        Ok(Self {
+            inner: new_checker(env)?,
+        })
     }
 
-    /// Checks `value` against the verifier text, off the Node thread: `ok`, `bad` or `busy`.
+    /// Checks `value` against the verifier text, from the checker's own thread: `ok`, `bad` or `busy`.
     #[napi]
-    pub fn check(&self, verifier: Option<String>, value: String) -> AsyncTask<JsonTask> {
-        let checker = self.inner.clone();
-        let begin = checker.begin(verifier.as_deref(), &value);
-        job(move || {
-            Ok(answer(match begin {
-                Begin::Done(r) => r,
-                Begin::Run(ticket) => {
-                    let r = checker.check(verifier.as_deref(), &value);
-                    drop(ticket);
-                    r
-                }
-            }))
-        })
+    pub fn check<'env>(
+        &self,
+        env: &'env Env,
+        verifier: Option<String>,
+        value: String,
+    ) -> Result<Object<'env>> {
+        let (settle, promise) = promised(env)?;
+        self.inner.submit(verifier, value, move |r| {
+            settle.settle(r.map(answer));
+        });
+        Ok(promise)
     }
 
     /// How many scrypt computations this checker ran.
     #[napi]
     pub fn computed(&self) -> f64 {
         self.inner.computed() as f64
-    }
-}
-
-impl Default for NativeChecker {
-    fn default() -> Self {
-        Self::new()
     }
 }

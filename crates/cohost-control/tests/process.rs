@@ -261,6 +261,43 @@ async fn a_program_that_exits_at_its_timeout_is_not_reported_as_timed_out() {
 
 // @spec CTRL-STACK-021
 #[tokio::test]
+async fn a_buffered_command_that_exits_0_on_its_timeout_signal_has_succeeded() {
+    // As Node's `execFile` does: status 0 and no signal is a success, whenever the timeout signal was sent.
+    let mut o = opts();
+    o.timeout_ms = Some(200);
+    let r = ProcessExec::default()
+        .exec(
+            "sh",
+            &sh("trap 'echo done; exit 0' TERM; sleep 5 >/dev/null 2>&1 & wait"),
+            &o,
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.stdout.trim(), "done");
+}
+
+// @spec CTRL-STACK-021
+#[tokio::test]
+async fn a_streamed_command_that_exits_0_on_its_timeout_signal_has_timed_out() {
+    let mut o = opts();
+    o.timeout_ms = Some(200);
+    let (o, _chunks) = recording(o);
+    let e = ProcessExec::default()
+        .exec(
+            "sh",
+            &sh("trap 'exit 0' TERM; sleep 5 >/dev/null 2>&1 & wait"),
+            &o,
+        )
+        .await
+        .unwrap_err();
+    assert!(e.message.contains("timed out"), "{}", e.message);
+    assert!(e.killed);
+    assert_eq!(e.code, Some(0));
+    assert_eq!(e.signal, None);
+}
+
+// @spec CTRL-STACK-021
+#[tokio::test]
 async fn a_signal_is_named_as_node_names_it() {
     let e = ProcessExec::default()
         .exec("sh", &sh("kill -USR1 $$"), &opts())

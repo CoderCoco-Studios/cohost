@@ -218,22 +218,23 @@ impl Drop for AbortOnDrop {
     }
 }
 
-/// SIGTERM, then SIGKILL after `grace_ms` unless the process has exited by then; the exit is checked first at every step.
+/// SIGTERM, then SIGKILL after `grace_ms` unless the process has exited by then; the exit is checked first at every step. The flag says
+/// whether a signal was sent at all: a process that had already exited was not killed.
 async fn terminate(
     child: &mut tokio::process::Child,
     pid: Option<u32>,
     grace_ms: u64,
-) -> std::io::Result<std::process::ExitStatus> {
+) -> std::io::Result<(std::process::ExitStatus, bool)> {
     if let Some(s) = child.try_wait()? {
-        return Ok(s);
+        return Ok((s, false));
     }
     send(pid, libc::SIGTERM);
     tokio::select! {
         biased;
-        s = child.wait() => s,
+        s = child.wait() => s.map(|s| (s, true)),
         _ = tokio::time::sleep(Duration::from_millis(grace_ms)) => {
             send(pid, libc::SIGKILL);
-            child.wait().await
+            child.wait().await.map(|s| (s, true))
         }
     }
 }
@@ -321,16 +322,14 @@ impl Exec for ProcessExec {
             s = child.wait() => s,
             _ = overflow.notified() => {
                 capped = true;
-                terminate(&mut child, pid, self.kill_grace_ms).await
+                terminate(&mut child, pid, self.kill_grace_ms).await.map(|(s, _)| s)
             }
             _ = &mut timeout => {
-                // An exit that happened first is not a timeout.
-                if let Ok(Some(s)) = child.try_wait() {
-                    Ok(s)
-                } else {
-                    timed_out = true;
-                    terminate(&mut child, pid, self.kill_grace_ms).await
-                }
+                // A process that exited before the signal could be sent was not timed out, whatever the order of the two events.
+                terminate(&mut child, pid, self.kill_grace_ms).await.map(|(s, signalled)| {
+                    timed_out = signalled;
+                    s
+                })
             }
         };
         stdin_task.abort();
@@ -361,7 +360,10 @@ impl Exec for ProcessExec {
             stderr: stderr.clone(),
             ..ExecError::new(format!("{command_line}: {e}"))
         })?;
-        if status.success() && !timed_out && !overflowed {
+        // A buffered command follows Node's `execFile`: status 0 with no signal succeeded, even if the timeout signal was sent in the moment
+        // before it exited. A streamed one follows the TypeScript streaming exec, which counts any exit after the timeout fired as a timeout.
+        let streamed = opts.on_output.is_some();
+        if status.success() && !overflowed && !(streamed && timed_out) {
             return Ok(ExecOutput { stdout, stderr });
         }
         let signal = status.signal().map(signal_name);

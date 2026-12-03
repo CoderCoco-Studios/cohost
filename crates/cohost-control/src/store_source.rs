@@ -46,6 +46,8 @@ impl StoreSource {
             let mut guard = match store.lock() {
                 Ok(g) => g,
                 Err(poisoned) => {
+                    // The lock stays poisoned until cleared; left so, every later call would drop and reopen the store.
+                    store.clear_poison();
                     let mut g = poisoned.into_inner();
                     *g = None;
                     g

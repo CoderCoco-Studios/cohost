@@ -258,3 +258,32 @@ async fn a_call_that_panicked_leaves_no_store_behind_and_the_next_call_opens_a_f
         "the store that was open during the panic was not reused"
     );
 }
+
+// @spec STORE-PKG-003
+#[tokio::test]
+async fn after_a_call_that_panicked_the_store_is_reopened_once_and_then_kept_open() {
+    let w = world(json!({}), SECRETS);
+    let opens = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (data, key, n) = (w.data.clone(), w.key.clone(), opens.clone());
+    let s = StoreSource::new(
+        w.root.clone(),
+        Arc::new(move || {
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            options(&data, &key)
+        }),
+    );
+    assert_eq!(s.pocket_token().await.unwrap(), "hf-secret");
+    s.with_store(|_| -> Result<(), cohost_store::error::StoreError> {
+        panic!("a bug inside a store call")
+    })
+    .await
+    .unwrap_err();
+    for _ in 0..5 {
+        assert_eq!(s.pocket_token().await.unwrap(), "hf-secret");
+    }
+    assert_eq!(
+        opens.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "one open before the panic and one after it; the later calls reuse the reopened store"
+    );
+}

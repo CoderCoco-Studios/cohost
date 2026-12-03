@@ -114,6 +114,46 @@ fn an_edit_sets_a_key_and_a_removal_drops_it_and_the_mappings_it_leaves_empty() 
     assert_eq!(r["doc"], Value::Null);
 }
 
+// @spec MOD-CFG-009
+#[test]
+fn a_removal_at_a_list_index_no_list_has_removes_nothing() {
+    let tree = json!({"dashboard": {"allowed_hosts": ["a", "b"]}});
+    for index in [
+        "2",
+        "99999999999999999999",
+        "340282366920938463463374607431768211456",
+    ] {
+        let r = apply_section(
+            &tree,
+            "dashboard",
+            &none(),
+            &[format!("dashboard.allowed_hosts[{index}]")],
+            &[],
+            &none(),
+        )
+        .unwrap();
+        assert_eq!(r["ok"], true, "{index}");
+        assert_eq!(r["doc"], json!({"allowed_hosts": ["a", "b"]}), "{index}");
+    }
+}
+
+// @spec MOD-CFG-009
+#[test]
+fn a_removal_path_with_an_empty_name_names_the_key_without_it() {
+    let tree = json!({"dashboard": {"port": 9000, "allowed_hosts": ["a"]}});
+    let r = apply_section(
+        &tree,
+        "dashboard",
+        &none(),
+        &["dashboard..port".to_string()],
+        &[],
+        &none(),
+    )
+    .unwrap();
+    assert_eq!(r["ok"], true);
+    assert_eq!(r["doc"], json!({"allowed_hosts": ["a"]}));
+}
+
 // @spec MOD-CFG-011
 #[test]
 fn a_secret_a_missing_value_and_a_foreign_path_are_refused() {
@@ -243,6 +283,15 @@ fn a_path_with_list_indexes_splits_into_names_and_numbers_and_a_list_is_reset_wh
         [json!("a"), json!("b"), json!(0), json!("c")]
     );
     assert_eq!(path_segments("x[1][2]"), [json!("x"), json!(1), json!(2)]);
+    assert_eq!(path_segments("a..b"), [json!("a"), json!("b")]);
+    assert_eq!(path_segments(""), Vec::<Value>::new());
+    assert_eq!(path_segments(".a."), [json!("a")]);
+    assert_eq!(path_segments("[3]"), [json!(3)]);
+    assert_eq!(path_segments("a[x]"), [json!("a[x]")]);
+    // An index wider than 64 bits is one no list has, never the first entry.
+    let wide = path_segments("a[99999999999999999999]");
+    assert_eq!(wide[0], json!("a"));
+    assert!(wide[1].as_u64().is_some_and(|i| i > u64::from(u32::MAX)));
     assert_eq!(
         reset_path_of("brain.salience.reflexes[1].match"),
         "brain.salience.reflexes"

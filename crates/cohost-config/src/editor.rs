@@ -400,12 +400,15 @@ pub fn read_section(
     Ok(json!({"keys": keys, "unknown": unknown}))
 }
 
-/// A dotted path with `[i]` list indexes as segments of their own: `a.b[0].c` is `["a", "b", 0, "c"]`.
+/// A dotted path with `[i]` list indexes as segments of their own: `a.b[0].c` is `["a", "b", 0, "c"]`. An empty name is no
+/// segment (`a..b` is `["a", "b"]`), and an index wider than 64 bits is the widest one, which no list has.
 pub fn path_segments(path: &str) -> Vec<Value> {
     let mut out = Vec::new();
     for part in path.split('.') {
         let Some(open) = part.find('[') else {
-            out.push(json!(part));
+            if !part.is_empty() {
+                out.push(json!(part));
+            }
             continue;
         };
         let (name, rest) = part.split_at(open);
@@ -415,7 +418,7 @@ pub fn path_segments(path: &str) -> Vec<Value> {
         while let Some(stripped) = cur.strip_prefix('[') {
             match stripped.split_once(']') {
                 Some((n, tail)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => {
-                    indexes.push(n.parse::<u64>().unwrap_or(0));
+                    indexes.push(n.parse::<u64>().unwrap_or(u64::MAX));
                     cur = tail;
                 }
                 _ => {

@@ -1,4 +1,4 @@
-//! The lifecycle lock (CTRL-LOCK-001 to 003). Ported from `lock.test.ts`.
+//! The lifecycle lock (CTRL-LOCK-001 to 003, CTRL-LOCK-005). Ported from `lock.test.ts`.
 use cohost_control::lock::{Acquire, LifecycleLock, LockOptions};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -150,7 +150,7 @@ fn a_file_whose_process_is_gone_or_that_does_not_parse_is_replaced() {
     }
 }
 
-// @spec CTRL-LOCK-001
+// @spec CTRL-LOCK-001, CTRL-LOCK-005
 #[test]
 fn two_acquirers_racing_for_a_free_lock_get_exactly_one() {
     let (_r, dir, _f) = dirs();

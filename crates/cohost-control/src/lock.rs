@@ -1,4 +1,4 @@
-//! The lifecycle lock (CTRL-LOCK-001 to 003): one lock across the dashboard and `cohostctl`, so two lifecycle actions (stack or service)
+//! The lifecycle lock (CTRL-LOCK-001 to 003, CTRL-LOCK-005): one lock across the dashboard and `cohostctl`, so two lifecycle actions (stack or service)
 //! never run at once. A file under the data directory names the holder; a file whose process is gone is stale and is replaced. It is
 //! taken at the entry point, around a whole action, never inside the controllers.
 
@@ -44,7 +44,8 @@ type Now = Box<dyn Fn() -> i64 + Send + Sync>;
 pub struct LockOptions {
     /// The entry point taking the lock: `dashboard` or `cohostctl`.
     pub by: String,
-    /// The directory of the lock file; `data/` under the working directory by default.
+    /// The directory of the lock file; `data/` under the workspace root by default (under the working directory outside a workspace),
+    /// so every entry point takes the same file whatever directory it is started from.
     pub dir: Option<PathBuf>,
     pub pid: Option<u32>,
     /// Whether a process exists (tests); a signal 0 to the pid by default.
@@ -132,12 +133,16 @@ pub struct LifecycleLock {
 }
 
 impl LifecycleLock {
+    // @spec CTRL-LOCK-001
     pub fn new(o: LockOptions) -> Self {
         Self {
             by: o.by,
-            dir: o
-                .dir
-                .unwrap_or_else(|| std::env::current_dir().unwrap_or_default().join("data")),
+            dir: o.dir.unwrap_or_else(|| {
+                let cwd = std::env::current_dir().unwrap_or_default();
+                cohost_config::paths::find_workspace_root(&cwd)
+                    .unwrap_or(cwd)
+                    .join("data")
+            }),
             pid: o.pid.unwrap_or_else(std::process::id),
             alive: o.alive.unwrap_or_else(|| Box::new(process_alive)),
             now: o.now.unwrap_or_else(|| {
@@ -154,7 +159,7 @@ impl LifecycleLock {
         self.dir.join(LOCK_FILE)
     }
 
-    // @spec CTRL-LOCK-001, CTRL-LOCK-002, CTRL-LOCK-003
+    // @spec CTRL-LOCK-001, CTRL-LOCK-002, CTRL-LOCK-003, CTRL-LOCK-005
     pub fn try_acquire(&self, action: &str) -> Result<Acquire, String> {
         std::fs::create_dir_all(&self.dir)
             .map_err(|e| format!("cannot create {}: {e}", self.dir.display()))?;

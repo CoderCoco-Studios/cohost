@@ -1010,7 +1010,10 @@ fn check_store_creates_no_key_and_changes_nothing() {
             r.get::<_, String>(0)
         })
         .unwrap();
-    assert!(check_store(&e.opts()).unwrap().is_empty() || !e.key.exists());
+    assert!(
+        check_store(&e.opts()).unwrap().is_empty(),
+        "a store with no credential opens under a new key, so the missing key file stops nothing"
+    );
     assert!(!e.key.exists(), "a diagnostic never makes a key");
     let after = raw(&e)
         .query_row("SELECT value FROM meta WHERE key = 'revision'", [], |r| {

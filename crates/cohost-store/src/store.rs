@@ -1730,7 +1730,8 @@ fn apply(
 
 /// The problems that stop the store's use (STORE-RCV-001), of one cause, the first that applies in the order damaged store, newer
 /// store, missing or wrong key (or a key file others can read), invalid settings; an empty list when the store can be used. A
-/// store that does not exist has no problem: it is created when a program opens it.
+/// store that does not exist has no problem: it is created when a program opens it. Nor has one whose key file is missing while it
+/// holds no row in `secrets` or `keys`: a program that opens it makes the key, and this check makes none.
 // @spec STORE-RCV-001
 pub fn check_store(opts: &StoreOptions) -> Result<Vec<StoreProblem>, StoreError> {
     if !store_file(&opts.data_dir).exists() {
@@ -1773,7 +1774,11 @@ pub fn check_store(opts: &StoreOptions) -> Result<Vec<StoreProblem>, StoreError>
         }
     };
     if let Some(p) = store.key_problem() {
-        return Ok(vec![problem("key", p)]);
+        // A missing key file stops nothing while no row needs a key: the next program to open the store makes one (STORE-KEY-002).
+        let unneeded = p.kind == "key-missing" && store.credential_counts()? == (0, 0);
+        if !unneeded {
+            return Ok(vec![problem("key", p)]);
+        }
     }
     match store.verify_rows() {
         Ok(()) => {}

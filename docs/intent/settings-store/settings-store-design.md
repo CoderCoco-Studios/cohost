@@ -257,6 +257,8 @@ The dashboard must start when the store cannot be used, so the owner can fix it 
 When several apply, the cause reported is the first in this order: damaged store, newer store, missing key, invalid settings (STORE-RCV-001).
 
 **Access in recovery.** The session key is encrypted under the master key, so while the store is damaged or newer or the key is missing no browser session can be checked or made: the dashboard prints no unlock link and its gate accepts only a bearer the verifier accepts (`meta.token_verifier` is not encrypted). When the store is so damaged that even the verifier cannot be read, the page shows the host commands instead of controls (`mise run config:restore`, `config:import`, `config:key -- --restore`), which run as the owner's OS user (dashboard DASH-HOST-RCV-028).
+A key file missing from a store that holds no row in `secrets` or `keys` is none of these: nothing in the store needs the key, and the next program that opens the store makes one (STORE-KEY-002). `checkStore()` reports no problem for it and, being a diagnostic, makes no key itself.
+
 
 **Two stated exceptions to settings through the dashboard.** When the verifier itself cannot be read, the fix is a host command run as the owner's OS user, not a page action (dashboard DASH-HOST-RCV-028); and the recovery key made when credentials are discarded from the page is printed only to the dashboard's terminal (or, without one, shown by `mise run config:key -- --show`), never sent to a browser.
 

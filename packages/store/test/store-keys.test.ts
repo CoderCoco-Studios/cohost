@@ -107,6 +107,18 @@ test("a missing key while the store holds credentials is refused, naming the key
   assert.equal(existsSync(sb.keyFile), false);
 });
 
+// @spec STORE-RCV-001, STORE-KEY-002
+test("a missing key file is no problem of a store that holds no credential: checkStore lists nothing and makes no key, and the next open makes one", async () => {
+  const sb = sandbox();
+  (await sb.open()).close();
+  unlinkSync(sb.keyFile);
+  assert.deepEqual(await checkStore(sb.opts), []);
+  assert.equal(existsSync(sb.keyFile), false, "a diagnostic never makes a key");
+  (await sb.open()).close();
+  assert.equal(existsSync(sb.keyFile), true);
+  assert.deepEqual(await checkStore(sb.opts), []);
+});
+
 // @spec STORE-KEY-004
 test("the key id is HMAC-SHA256 of cohost/key-id/v1, 16 hex digits, recorded at the first encryption; another key is refused naming both ids", async () => {
   const sb = sandbox();

@@ -1,4 +1,4 @@
-//! The process implementation of `Exec` (CTRL-STACK-021): a program run by its argv with no shell, its output forwarded as it arrives
+//! The process implementation of `Exec` (CTRL-STACK-021, CTRL-STACK-055 to -057): a program run by its argv with no shell, its output forwarded as it arrives
 //! and only a tail of each stream kept, so a long image build never fills memory and a build helper that holds the output pipes open
 //! cannot hold the caller (or the lifecycle lock it holds) for ever.
 
@@ -247,7 +247,7 @@ fn send(pid: Option<u32>, sig: i32) {
 }
 
 impl Exec for ProcessExec {
-    // @spec CTRL-STACK-021
+    // @spec CTRL-STACK-021, CTRL-STACK-055, CTRL-STACK-056, CTRL-STACK-057
     async fn exec(
         &self,
         file: &str,

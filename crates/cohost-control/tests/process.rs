@@ -1,4 +1,4 @@
-//! The process exec (CTRL-STACK-021) against real programs. Ported from the streaming-exec cases of `build-progress.test.ts`.
+//! The process exec, streamed (CTRL-STACK-021) and buffered (CTRL-STACK-055 to -057), against real programs. Ported from the streaming-exec cases of `build-progress.test.ts`.
 use cohost_control::exec::{Exec, ExecOptions, OutputStream, ProcessExec};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -135,7 +135,7 @@ async fn a_program_that_exits_zero_on_its_own_resolves_while_a_grandchild_holds_
     assert!(r.stdout.contains("started"));
 }
 
-// @spec CTRL-STACK-021
+// @spec CTRL-STACK-055
 #[tokio::test]
 async fn without_on_output_a_command_is_buffered_and_a_timeout_kills_it() {
     let r = ProcessExec::default()
@@ -175,7 +175,7 @@ async fn the_input_goes_to_standard_input_and_the_environment_is_not_inherited()
     assert_eq!(r.stdout.trim(), "unset|1");
 }
 
-// @spec CTRL-STACK-021
+// @spec CTRL-STACK-055
 #[tokio::test]
 async fn a_program_that_cannot_start_is_an_error_naming_it() {
     let e = ProcessExec::default()
@@ -222,7 +222,7 @@ async fn a_panicking_output_callback_does_not_fail_the_command() {
     assert_eq!(r.stdout.trim(), "hi");
 }
 
-// @spec CTRL-STACK-021
+// @spec CTRL-STACK-056
 #[tokio::test]
 async fn a_buffered_command_that_prints_without_end_is_stopped_at_the_buffer_cap() {
     let t0 = Instant::now();
@@ -240,7 +240,7 @@ async fn a_buffered_command_that_prints_without_end_is_stopped_at_the_buffer_cap
     );
 }
 
-// @spec CTRL-STACK-021
+// @spec CTRL-STACK-057
 #[tokio::test]
 async fn a_program_that_exits_at_its_timeout_is_not_reported_as_timed_out() {
     // The program exits 0 at about the moment the timeout fires; whichever the runtime sees first, an exit that happened is an exit.
@@ -259,7 +259,7 @@ async fn a_program_that_exits_at_its_timeout_is_not_reported_as_timed_out() {
     }
 }
 
-// @spec CTRL-STACK-021
+// @spec CTRL-STACK-057
 #[tokio::test]
 async fn a_buffered_command_that_exits_0_on_its_timeout_signal_has_succeeded() {
     // As Node's `execFile` does: status 0 and no signal is a success, whenever the timeout signal was sent.
@@ -296,7 +296,7 @@ async fn a_streamed_command_that_exits_0_on_its_timeout_signal_has_timed_out() {
     assert_eq!(e.signal, None);
 }
 
-// @spec CTRL-STACK-021
+// @spec CTRL-STACK-055
 #[tokio::test]
 async fn a_signal_is_named_as_node_names_it() {
     let e = ProcessExec::default()

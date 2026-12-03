@@ -8,7 +8,7 @@ description = "The control plane's service manifest, controller, runtime and sta
 [dependencies]
 cohost-config = { path = "../cohost-config" }
 cohost-store = { path = "../cohost-store" }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 base64 = "0.23.1"
 libc = "0.2"
 tokio = { version = "1.54.1", features = ["process", "io-util", "time", "rt", "sync", "macros"] }

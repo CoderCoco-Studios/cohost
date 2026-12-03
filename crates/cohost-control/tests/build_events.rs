@@ -205,6 +205,41 @@ fn a_layer_event_carries_its_parent_details_and_numeric_progress() {
 
 // @spec CTRL-STACK-039
 #[test]
+fn a_number_is_the_double_json_parse_reads_correctly_rounded() {
+    let progress = |line: &str| match decode_build_line(line, OutputStream::Stderr) {
+        Some(BuildEvent::Compose {
+            current,
+            total,
+            percent,
+            ..
+        }) => (current, total, percent),
+        other => panic!("{line}: {other:?}"),
+    };
+    // Each literal is the double `JSON.parse` gives; a parser that rounds the decimal in steps lands one unit in the last place away.
+    assert_eq!(
+        progress(r#"{"id":"a","status":"b","percent":3e23}"#),
+        (None, None, Some(3e23_f64))
+    );
+    assert_eq!(
+        progress(r#"{"id":"a","status":"b","percent":5e24}"#),
+        (None, None, Some(5e24_f64))
+    );
+    assert_eq!(
+        progress(r#"{"id":"a","status":"b","total":4.217276575144975e+299}"#),
+        (None, Some(4.217276575144975e299_f64), None)
+    );
+    assert_eq!(
+        progress(r#"{"id":"a","status":"b","percent":7.3133313689908632e-7}"#),
+        (None, None, Some(7.313331368990863e-7_f64))
+    );
+    assert_eq!(
+        progress(r#"{"id":"a","status":"b","current":3e23,"total":5e24,"percent":91.5}"#),
+        (Some(3e23_f64), Some(5e24_f64), Some(91.5))
+    );
+}
+
+// @spec CTRL-STACK-039
+#[test]
 fn anything_else_is_a_text_line_trailing_whitespace_trimmed_and_an_empty_one_is_dropped() {
     assert_eq!(
         decode_build_line("#5 [voice 2/3] RUN make   \t", OutputStream::Stdout),

@@ -4,6 +4,7 @@
 use crate::controller::{Audit, GroupResetter, LifecycleAction, LifecycleRecord};
 use crate::health::HeartbeatData;
 use crate::healthcheck::{HealthSource, HeartbeatEvent};
+use crate::util::js_trim;
 use cohost_bus::codec::parse_heartbeat;
 use cohost_bus::transport::{EntryFields, EventStream};
 use cohost_bus::{BusError, Transport, TransportOptions};
@@ -13,6 +14,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The stream-key prefix of a running stack (BUS-STREAM-008).
 pub const DEFAULT_PREFIX: &str = "cohost";
+
+/// What a link does when Redis cannot be reached or its connection drops; each caller of `BusLink::new` names its choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectMode {
+    /// One connect attempt, ever: once it failed, every later command is refused at once with `BUS_CONNECTION` (BUS-STREAM-009). `cohostctl`'s
+    /// choice, so a command against a stopped stack ends with one line instead of waiting (CTRL-CLI-017).
+    FailFast,
+    /// The connection is opened again after a failure, so a later command succeeds once Redis is back: the choice of a long-running caller
+    /// (the dashboard server) and of the container healthcheck.
+    Reconnect,
+}
 
 /// A connection to the bus with the source name its events are published under (`cohostctl` or `dashboard`).
 #[derive(Clone)]
@@ -27,12 +39,38 @@ fn now_ms() -> u128 {
         .map_or(0, |d| d.as_millis())
 }
 
-/// `Number(text ?? 0)`: NaN for text that is not a number.
+/// `Number(text ?? 0)` for an envelope `ts`: 0 for a missing or blank text, a decimal number, `Infinity` with or without a sign, or a
+/// `0x`, `0o` or `0b` whole number; NaN for any other text (`inf`, `nan`, `1_000`).
 fn js_ts(text: Option<&str>) -> f64 {
-    match text.map(str::trim) {
-        None => 0.0,
-        Some("") => 0.0,
-        Some(t) => t.parse().unwrap_or(f64::NAN),
+    let t = js_trim(text.unwrap_or("0"));
+    if t.is_empty() {
+        return 0.0;
+    }
+    for (prefix, radix) in [
+        ("0x", 16),
+        ("0X", 16),
+        ("0o", 8),
+        ("0O", 8),
+        ("0b", 2),
+        ("0B", 2),
+    ] {
+        if let Some(digits) = t.strip_prefix(prefix) {
+            return digits
+                .chars()
+                .try_fold(0.0, |n, c| {
+                    Some(n * f64::from(radix) + f64::from(c.to_digit(radix)?))
+                })
+                .filter(|_| !digits.is_empty())
+                .unwrap_or(f64::NAN);
+        }
+    }
+    match t {
+        "Infinity" | "+Infinity" => f64::INFINITY,
+        "-Infinity" => f64::NEG_INFINITY,
+        _ if t.chars().all(|c| c.is_ascii_digit() || "+-.eE".contains(c)) => {
+            t.parse().unwrap_or(f64::NAN)
+        }
+        _ => f64::NAN,
     }
 }
 
@@ -47,12 +85,13 @@ fn ts_value(n: f64) -> Value {
 
 impl BusLink {
     /// Begins opening the connection in the background; never blocks or fails. Must be called inside a tokio runtime.
-    pub fn new(url: &str, prefix: &str, source: &str) -> Self {
+    // @spec CTRL-CLI-017
+    pub fn new(url: &str, prefix: &str, source: &str, connect: ConnectMode) -> Self {
         let transport = Transport::new(
             url,
             TransportOptions {
                 prefix: prefix.into(),
-                fail_fast: false,
+                fail_fast: connect == ConnectMode::FailFast,
             },
         );
         Self {
@@ -146,7 +185,7 @@ impl Audit for BusLink {
             .append(EventStream::Events, fields)
             .await
             .map(|_| ())
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.message)
     }
 }
 
@@ -158,12 +197,12 @@ impl GroupResetter for BusLink {
             .transport
             .create_group(group)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.message)?;
         if !created {
             self.transport
                 .move_group_to_latest(group)
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.message)?;
         }
         Ok(())
     }
@@ -171,10 +210,10 @@ impl GroupResetter for BusLink {
 
 impl HealthSource for BusLink {
     async fn recent_health(&self, count: usize) -> Result<Vec<HeartbeatEvent>, String> {
-        self.health_history(count).await.map_err(|e| e.to_string())
+        self.health_history(count).await.map_err(|e| e.message)
     }
 
     async fn server_time(&self) -> Result<f64, String> {
-        self.server_clock().await.map_err(|e| e.to_string())
+        self.server_clock().await.map_err(|e| e.message)
     }
 }

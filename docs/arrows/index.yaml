@@ -581,7 +581,7 @@ arrows:
     blocks: [dashboard-server, desktop-app, dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, settings-store, control-plane, event-bus]
     detail: native-core.md
-    next: "38 specs: 0 [x], 38 [ ], 0 [D]. Design and specs written for #416; no code yet. Tests: packages/config/test/native-core-layout.test.ts, todo until each crate's pass except CORE-LAY-004 and the addon check of CORE-LAY-005. Delivery order config, store, control, one pass each; each pass also updates its segment's design and specs for the language change."
+    next: "38 specs: 0 [x], 38 [ ], 0 [D]. Design and specs written for #416; no code yet. Tests: packages/config/test/native-core-layout.test.ts, todo until each crate's pass except CORE-LAY-004 and the addon check of CORE-LAY-005. Delivery order config, store, control, one pass each; each pass also updates its segment's design and specs for the language change. dashboard-server needs the pure crates only; the last control slice (the wrapper, the facade swap and the deletion of the TypeScript) follows dashboard-server's cutover and nothing of dashboard-server waits for it."
     drift: null
 
   dashboard-server:
@@ -593,7 +593,7 @@ arrows:
     blocks: [desktop-app]
     blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
     detail: dashboard-server.md
-    next: "25 specs: 0 [x], 24 [ ], 1 [D]. Design and specs written for #417, awaiting the owner's review; no code or tests yet. Eight slices (foundation, feed, reads and small writes, settings, stack, avatar, recovery, cutover); the Node baseline is recorded before the crate's code."
+    next: "30 specs: 0 [x], 29 [ ], 1 [D]. Design and specs written for #417, awaiting the owner's review; no code or tests yet. Eight slices (foundation, feed, reads and small writes, settings, stack, avatar, recovery, cutover); the Node baseline is recorded before the crate's code. Of native-core it needs the pure crates (`cohost-config`, `cohost-store`, `cohost-control`), which are built; it does not wait for the control facade swap, which follows this segment's cutover."
     drift: null
 
   desktop-app:

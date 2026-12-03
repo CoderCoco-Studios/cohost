@@ -56,7 +56,7 @@ The crate's connection to the bus (`BusLink`) is opened with the caller's choice
 
 ## What stays in TypeScript
 
-`@cohost/config` keeps the pino logger and its log files and pretty printing, `env`, `envOr` and the `urls` service-address functions, and the generated types. These are TypeScript's own concerns: a log line is written per event and a call into Rust per line would cross the boundary far too often, and the helpers read the process environment of the TypeScript process. The Rust server writes its own logs. The facade functions `loadPersonality` and `loadExpressions` call the wrapper.
+`@cohost/config` keeps the pino logger and its log files and pretty printing, `env`, `envOr` and the `urls` service-address functions, and the generated types. These are TypeScript's own concerns: a log line is written per event and a call into Rust per line would cross the boundary far too often, and the helpers read the process environment of the TypeScript process. The Rust server writes its own logs, through `tracing` with a sink that meets the same logging specs as the pino logger, so both write one form to one directory ([dashboard-server](../dashboard-server/dashboard-server-design.md), What Node supplied, Logging). The facade functions `loadPersonality` and `loadExpressions` call the wrapper.
 
 Under the control pass, `@cohost/control` keeps `cohostctl`'s argument parsing, usage text, exit codes and printing, the entry scripts of the container healthcheck and the unit runner, and the facade; the rest is the crate (CORE-TS-003). The Redis traffic of the controller (the group reset, the `service.lifecycle` audit record) is the crate's, through `cohost-bus`; the tracker's feed (`recentHealth`, `tailHealth`) stays with the caller that owns a bus, which hands each heartbeat to the tracker.
 
@@ -156,13 +156,12 @@ Five slices, each with its tests first: (1) the crate and its database module (o
 ## Open Questions & Future Decisions
 
 1. The SQLite binding and the encryption and YAML crates the store and config use, decided in each crate's own pass.
-2. Whether the Rust server's logging (its own crate or `tracing` in the server) shares log-file rules with the TypeScript logger; [dashboard-server](../dashboard-server/dashboard-server-design.md) decides (`tracing`, the TypeScript logger's file and fields).
-3. The job's event buffer limit and what polling returns when a caller falls behind. Decided in the control pass.
-4. Two processes on one SQLite file (the Rust dashboard server beside `cohostctl` and the `config:*` tasks): who writes, the busy timeout and who runs recovery. STORE-DB-003 already states the timeouts per process; the store pass confirms them for the Rust implementation.
-5. Versioning of the three crates and wrappers beyond the version check at load: whether they release together. Decided in the config pass.
-6. Which crate owns `loadPersonality` and `loadExpressions`: the file parsing is `cohost-config`'s and the facade calls it. Confirmed in the config pass.
-7. The supported platforms: the addon name carries `-gnu`, as the bus addon's does; other targets are not built until the app needs them. Confirmed in the config pass.
-8. Who measures the gate baseline, on which workload, and what counts as a pass; the first part of the config pass.
+2. The job's event buffer limit and what polling returns when a caller falls behind. Decided in the control pass.
+3. Two processes on one SQLite file (the Rust dashboard server beside `cohostctl` and the `config:*` tasks): who writes, the busy timeout and who runs recovery. STORE-DB-003 already states the timeouts per process; the store pass confirms them for the Rust implementation.
+4. Versioning of the three crates and wrappers beyond the version check at load: whether they release together. Decided in the config pass.
+5. Which crate owns `loadPersonality` and `loadExpressions`: the file parsing is `cohost-config`'s and the facade calls it. Confirmed in the config pass.
+6. The supported platforms: the addon name carries `-gnu`, as the bus addon's does; other targets are not built until the app needs them. Confirmed in the config pass.
+7. Who measures the gate baseline, on which workload, and what counts as a pass; the first part of the config pass.
 
 ## References
 

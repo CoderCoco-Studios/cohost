@@ -13,7 +13,7 @@ Every service that talks to the outside world is a publisher and subscriber of [
 
 - A built workspace (`mise run build`) and [Redis](../../start/glossary.md#redis) running (`mise run infra:up`). See [Developer setup](../dev-setup.md).
 - The services you want to watch running. [One service on its own](isolated.md) shows how to start them with no accounts.
-- For the dashboard routes: the [dashboard](../../guide/operate/dashboard.md) running (`mise run dashboard`) and the [control token](../../start/glossary.md#control-token) from your password manager, exported as `CONTROL_TOKEN` in the shell you run `curl` from (never in a shell profile or a file).
+- For the dashboard routes: the [dashboard](../../guide/operate/dashboard.md) running (`mise run dashboard`) and the [control token](../../start/glossary.md#control-token) from your password manager, to paste at a hidden prompt (never into a shell profile, a file or a command line).
 
 ## Injection surfaces
 
@@ -95,10 +95,12 @@ chat.message -> affect.state (mood: happy)
 
 `cortex` logs `memory region did not answer in time` because no `memory` is running. That is expected.
 
-Add the dashboard (`mise run dashboard`, then <http://localhost:3000>, the port being `dashboard.port`) to watch the same events in a browser. Its controls are plain HTTP, so they script well. The route needs the control token (`mise run config:token` sets it and the installer runs it; the dashboard does not start without one), sent from `CONTROL_TOKEN` exported in this shell:
+Add the dashboard (`mise run dashboard`, then <http://localhost:3000>, the port being `dashboard.port`) to watch the same events in a browser. Its controls are plain HTTP, so they script well. The route needs the control token (`mise run config:token` sets it and the installer runs it; the dashboard does not start without one). Paste it at the hidden prompt; `curl` reads the header from its standard input, so the token is in no command's arguments and no environment variable:
 
 ```bash
-curl -XPOST localhost:3000/control -H "authorization: Bearer $CONTROL_TOKEN" -H 'content-type: application/json' -d "{\"cmd\":\"say\",\"id\":\"$(uuidgen)\",\"text\":\"hi\"}"
+read -rs -p 'control token: ' token; echo
+printf 'authorization: Bearer %s\n' "$token" | curl -XPOST localhost:3000/control -H @- -H 'content-type: application/json' -d "{\"cmd\":\"say\",\"id\":\"$(uuidgen)\",\"text\":\"hi\"}"
+unset token
 ```
 
 A `say` needs an `id`, a new UUID version 4 for each line (here from `uuidgen`; in PowerShell, `[guid]::NewGuid()`), which every event of the line carries. This answers 202 with that id and puts a `control` event on the bus. The page plays audio only after you turn it on with the header's **Audio off** button (it then reads **Audio on**), because browsers block autoplay.

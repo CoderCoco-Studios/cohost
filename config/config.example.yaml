@@ -284,8 +284,8 @@ ears:
   http:
     host: 127.0.0.1
     port: 8765
-    # Every POST /audio, on this computer too, must carry Authorization: Bearer <listener key>, the key the audio clients derive
-    # from the control token, exported as CONTROL_TOKEN in the client's own shell (ears gets only that key, never the token). A clip names its source with ?source=<tag> (default http).
+    # Every POST /audio, on this computer too, must carry Authorization: Bearer <listener key>. The settings store derives the key
+    # from the control token and `mise run config:listener-key` prints it for a pipe into an audio client (ears and the clients get only that key, never the token). A clip names its source with ?source=<tag> (default http).
   # The `dir` source: the directory to watch (created if missing) and how often to look. Empty path = not configured (ears idles degraded).
   dir:
     path: ""

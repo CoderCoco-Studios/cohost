@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use crate::error::{ConfigProblem, CoreError, encode_error};
-use crate::paths::config_dir;
 use crate::pipeline::{
     ISOLATION_ENV, apply_isolation, coerce_empty_numbers, decode_isolation, get_path, join_path,
     override_path, set_path, unknown_keys_in,
@@ -195,7 +194,8 @@ pub fn invalid_message(file: &str, lines: &[(String, String)]) -> String {
 /// What a load takes besides the directory.
 #[derive(Default)]
 pub struct LoadOptions {
-    pub dir: Option<PathBuf>,
+    /// The directory holding `settings.json`.
+    pub dir: PathBuf,
     pub unit: Option<String>,
     pub credentials: Map<String, Value>,
     pub isolation: Option<String>,
@@ -231,13 +231,12 @@ fn issues_to(prefix: &[&str], issues: &[Issue]) -> Vec<(String, String)> {
 /// held), then the delivered credentials set at their secret paths. Credentials and unknown keys are reported as warnings.
 // @spec CFG-LOAD-001, CFG-LOAD-003, CFG-LOAD-005, CFG-SCH-086, CFG-SEC-002, CFG-SEC-003, CFG-SEC-016, CFG-SEC-017, CFG-SEC-020, CFG-SEC-021, CFG-ISO-007
 pub fn load_config(opts: &LoadOptions) -> Result<Loaded, CoreError> {
-    let dir = opts.dir.clone().unwrap_or_else(config_dir);
     let isolation = opts
         .isolation
         .clone()
         .or_else(|| std::env::var(ISOLATION_ENV).ok())
         .unwrap_or_default();
-    let (file, projection) = read_projection(&dir)?;
+    let (file, projection) = read_projection(&opts.dir)?;
     let file_text = file.display().to_string();
     let unit = projection.unit.clone();
     if let Some(want) = &opts.unit

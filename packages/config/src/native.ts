@@ -13,15 +13,15 @@ import { ConfigError } from "./errors.js";
 interface Binding {
   version: () => string;
   findWorkspaceRoot: (start?: string) => string | null;
-  configDir: () => string;
+  configDir: (args: string[]) => string;
   dataDir: () => string;
   writeFileAtomic: (file: string, text: string, mode?: number) => void;
   parseSection: (section: string, json: string) => string;
   parseExpressionMap: (json: string) => string;
   loadConfig: (opts: string) => string;
-  readProjection: (dir?: string) => string;
-  loadPersonality: (dir?: string) => string;
-  loadExpressions: (dir?: string) => string;
+  readProjection: (dir: string) => string;
+  loadPersonality: (dir: string) => string;
+  loadExpressions: (dir: string) => string;
   parseConfigText: (text: string, secrets: string, overrides: string) => string;
   decodeIsolation: (value?: string) => string;
   encodeIsolation: (overrides: string) => string;
@@ -104,7 +104,7 @@ function call<T>(fn: () => T): T {
 }
 
 export const nativeFindWorkspaceRoot = (start?: string): string | undefined => call(() => binding.findWorkspaceRoot(start)) ?? undefined;
-export const nativeConfigDir = (): string => call(() => binding.configDir());
+export const nativeConfigDir = (args: readonly string[]): string => call(() => binding.configDir([...args]));
 export const nativeDataDir = (): string => call(() => binding.dataDir());
 export const nativeWriteFileAtomic = (file: string, text: string, mode?: number): void => call(() => binding.writeFileAtomic(file, text, mode));
 
@@ -158,9 +158,9 @@ export interface NativeLoadOptions { dir: string; unit?: string; credentials?: R
 export const nativeLoadConfig = (o: NativeLoadOptions): NativeLoaded => json(call(() => binding.loadConfig(JSON.stringify(o)))) as NativeLoaded;
 
 export interface NativeProjection { file: string; projection: { format: 1; unit: string; revision: number; sections: Record<string, unknown>; documents: { personality?: unknown; expressions?: unknown } } }
-export const nativeReadProjection = (dir?: string): NativeProjection => json(call(() => binding.readProjection(dir))) as NativeProjection;
-export const nativeLoadPersonality = (dir?: string): string => call(() => binding.loadPersonality(dir));
-export const nativeLoadExpressions = (dir?: string): Record<string, unknown> => json(call(() => binding.loadExpressions(dir))) as Record<string, unknown>;
+export const nativeReadProjection = (dir: string): NativeProjection => json(call(() => binding.readProjection(dir))) as NativeProjection;
+export const nativeLoadPersonality = (dir: string): string => call(() => binding.loadPersonality(dir));
+export const nativeLoadExpressions = (dir: string): Record<string, unknown> => json(call(() => binding.loadExpressions(dir))) as Record<string, unknown>;
 
 export const nativeParseConfigText = (text: string, secrets: object, overrides: object): unknown => json(call(() => binding.parseConfigText(text, JSON.stringify(secrets), JSON.stringify(overrides)))) as unknown;
 export const nativeDecodeIsolation = (value?: string): Record<string, string> => json(call(() => binding.decodeIsolation(value))) as Record<string, string>;

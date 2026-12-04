@@ -41,7 +41,7 @@ test("every x-ts-service application service runs the heartbeat healthcheck on t
   assert.ok(appServices.length >= 10);
 });
 
-const IN_NETWORK = ["CONFIG_DIR", "DATABASE_URL", "OLLAMA_URL", "REDIS_URL", "STT_URL", "TTS_URL", "VOICE_URL"];
+const IN_NETWORK = ["DATABASE_URL", "OLLAMA_URL", "REDIS_URL", "STT_URL", "TTS_URL", "VOICE_URL"];
 
 // @spec CTRL-RUNTIME-009, DEPLOY-COMPOSE-003, DEPLOY-COMPOSE-017
 test("the shared environment is the in-network addresses plus the one pass-through COHOST_ISOLATION: ${COHOST_ISOLATION:-}", () => {

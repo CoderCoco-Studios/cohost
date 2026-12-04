@@ -140,7 +140,7 @@ test("the placeholder failure says ${...} is not supported and how to keep the t
   assert.match(m, /lower-case/);
 });
 
-const WIRING = ["REDIS_URL", "DATABASE_URL", "OLLAMA_URL", "TTS_URL", "STT_URL", "VOICE_URL", "VOICE_PORT", "CONFIG_DIR", "COHOST_CREDENTIALS_FD", "COHOST_VERSION"];
+const WIRING = ["REDIS_URL", "DATABASE_URL", "OLLAMA_URL", "TTS_URL", "STT_URL", "VOICE_URL", "VOICE_PORT", "COHOST_CREDENTIALS_FD", "COHOST_VERSION"];
 
 /** Every key name at any depth of a parsed settings object. */
 function keyNames(v: unknown, out = new Set<string>()): Set<string> {

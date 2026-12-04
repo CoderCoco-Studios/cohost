@@ -1,4 +1,4 @@
-//! Where the configuration and the data live (CFG-DIR-001, CFG-DIR-002, CFG-DIR-006, CFG-DIR-007).
+//! Where the configuration and the data live (CFG-DIR-001, CFG-DIR-002, CFG-DIR-006 to CFG-DIR-010).
 
 use crate::error::CoreError;
 use std::path::{Path, PathBuf};
@@ -42,10 +42,66 @@ fn root_or(cwd: &Path) -> PathBuf {
     find_workspace_root(&cwd).unwrap_or(cwd)
 }
 
-/// The configuration directory: `config_dir_env` (the process's `CONFIG_DIR`) when set, else `config` under the workspace root.
-// @spec CFG-DIR-001, CFG-DIR-002
-pub fn config_dir_in(config_dir_env: Option<&str>, cwd: &Path) -> PathBuf {
-    match config_dir_env {
+/// The command-line argument that names the configuration directory.
+pub const CONFIG_DIR_FLAG: &str = "--config-dir";
+
+fn bad_argument(fault: &str) -> CoreError {
+    CoreError::new(
+        "config-dir-argument",
+        format!(
+            "{CONFIG_DIR_FLAG} {fault}: give it once, as {CONFIG_DIR_FLAG} <path> or {CONFIG_DIR_FLAG}=<path>, naming the folder that holds settings.json"
+        ),
+    )
+}
+
+/// The directory `--config-dir` names among `args` (a program's arguments after its script), wherever it stands: the next
+/// argument (`--config-dir <path>`) or the text after `=` (`--config-dir=<path>`). `None` when the argument is absent. A value
+/// that is missing (no next argument, or one that starts with `-`) or empty, and an argument given more than once, is an error:
+/// a caller never falls back from it. Every other argument is left alone.
+// @spec CFG-DIR-009, CFG-DIR-010
+pub fn config_dir_arg(args: &[String]) -> Result<Option<String>, CoreError> {
+    let assigned = format!("{CONFIG_DIR_FLAG}=");
+    let mut found: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        let value = if arg == CONFIG_DIR_FLAG {
+            i += 1;
+            match args.get(i) {
+                Some(next) if next.is_empty() => return Err(bad_argument("has an empty value")),
+                Some(next) if !next.starts_with('-') => next.clone(),
+                _ => return Err(bad_argument("has no value")),
+            }
+        } else if let Some(rest) = arg.strip_prefix(&assigned) {
+            if rest.is_empty() {
+                return Err(bad_argument("has an empty value"));
+            }
+            rest.to_string()
+        } else {
+            i += 1;
+            continue;
+        };
+        if found.is_some() {
+            return Err(bad_argument("is given more than once"));
+        }
+        found = Some(value);
+        i += 1;
+    }
+    Ok(found)
+}
+
+/// The configuration directory: `arg` (the `--config-dir` argument) when given; else, in the test environment only, `named`
+/// (the process's `CONFIG_DIR`) when it is not empty; else `config` under the workspace root. A relative directory is taken
+/// from `cwd`. Outside the test environment `named` has no effect.
+// @spec CFG-DIR-001, CFG-DIR-002, CFG-DIR-008
+pub fn config_dir_in(
+    arg: Option<&str>,
+    test_env: bool,
+    named: Option<&str>,
+    cwd: &Path,
+) -> PathBuf {
+    let named = if test_env { named } else { None };
+    match arg.or(named) {
         Some(dir) if !dir.is_empty() => resolved(Path::new(dir), cwd),
         _ => root_or(cwd).join("config"),
     }
@@ -79,16 +135,23 @@ fn cwd() -> PathBuf {
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
 
-/// `config_dir_in` for the running process.
-pub fn config_dir() -> PathBuf {
-    config_dir_in(env("CONFIG_DIR").as_deref(), &cwd())
+fn test_env() -> bool {
+    env("COHOST_TEST_ENV").is_some_and(|v| !v.is_empty())
+}
+
+/// `config_dir_in` for the running process, whose arguments after its script are `args`.
+// @spec CFG-DIR-001, CFG-DIR-008, CFG-DIR-009
+pub fn config_dir(args: &[String]) -> Result<PathBuf, CoreError> {
+    let arg = config_dir_arg(args)?;
+    Ok(config_dir_in(
+        arg.as_deref(),
+        test_env(),
+        env("CONFIG_DIR").as_deref(),
+        &cwd(),
+    ))
 }
 
 /// `data_dir_in` for the running process.
 pub fn data_dir() -> Result<PathBuf, CoreError> {
-    data_dir_in(
-        env("COHOST_TEST_ENV").is_some_and(|v| !v.is_empty()),
-        env("COHOST_DATA_DIR").as_deref(),
-        &cwd(),
-    )
+    data_dir_in(test_env(), env("COHOST_DATA_DIR").as_deref(), &cwd())
 }

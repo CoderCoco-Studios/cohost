@@ -21,11 +21,15 @@ name: cohost  # @spec DEPLOY-COMPOSE-036
 # under any project (the smoke script's cohost-smoke included) tags the same images and the machine keeps one set.
 # @spec DEPLOY-COMPOSE-037
 
-# The settings every application service gets, whatever its environment: the restart policy, the host gateway, the bus
-# dependency and the container healthcheck. A service that must hold less (tools, DEPLOY-COMPOSE-026) takes this block
+# The settings every application service gets, whatever its environment: the restart policy, the command that names the
+# config directory, the host gateway, the bus dependency and the container healthcheck. A service that must hold less (tools, DEPLOY-COMPOSE-026) takes this block
 # alone and states its own environment.
 x-ts-service-base: &ts-base  # @spec DEPLOY-COMPOSE-026, DEPLOY-COMPOSE-031
   restart: unless-stopped
+  # The image's start command with the folder the unit's projection is mounted at (DEPLOY-COMPOSE-025) as its --config-dir
+  # argument (config CFG-DIR-001). $SERVICE is baked into the image (see Dockerfile). A service that states its own command
+  # (the one-shots) passes the same argument.
+  command: ["sh", "-c", "exec node services/$$SERVICE/dist/index.js --config-dir /app/config"]  # @spec DEPLOY-COMPOSE-038
   # A bounded copy of the output in the Docker daemon, which `docker compose logs` reads; the full log is data/logs/<program>.log.
   logging: { driver: local, options: { max-size: 10m, max-file: "3" } }
   extra_hosts:
@@ -50,8 +54,8 @@ x-ts-service-base: &ts-base  # @spec DEPLOY-COMPOSE-026, DEPLOY-COMPOSE-031
 
 x-ts-service: &ts-service  # @spec DEPLOY-COMPOSE-002, DEPLOY-COMPOSE-015, DEPLOY-COMPOSE-025, DEPLOY-COMPOSE-035
   <<: *ts-base
-  # The environment every application service gets: the in-network addresses and the config directory as constants
-  # (internal wiring, config CFG-ENV-013), and the one pass-through for an isolated start. Operator settings and credentials
+  # The environment every application service gets: the in-network addresses as constants (internal wiring, config
+  # CFG-ENV-013), and the one pass-through for an isolated start. Operator settings and credentials
   # live in the settings store (data/store/), which no container mounts: each service mounts its own projection and receives
   # its credentials in memory. No service reads an env file. A container's data directory is /app/data, `data` under the
   # image's workspace root, so each program's log file lands in the ./data/logs mount (DEPLOY-COMPOSE-029).
@@ -62,7 +66,6 @@ x-ts-service: &ts-service  # @spec DEPLOY-COMPOSE-002, DEPLOY-COMPOSE-015, DEPLO
     TTS_URL: http://tts:8880
     STT_URL: http://stt:8000
     VOICE_URL: http://voice:8700
-    CONFIG_DIR: /app/config
     # The JSON preset the control plane sets on the `docker compose` process for an isolated start; empty leaves the
     # stored settings in charge (CTRL-RUNTIME-009).
     COHOST_ISOLATION: ${COHOST_ISOLATION:-}  # @spec DEPLOY-COMPOSE-017
@@ -126,10 +129,9 @@ services:  # @spec DEPLOY-COMPOSE-001
   models:  # @spec DEPLOY-COMPOSE-008, DEPLOY-COMPOSE-011
     image: cohost-models:0.1.0
     build: { context: ., args: { SERVICE: memory } }
-    command: ["node", "packages/config/dist/pull-models.js"]
+    command: ["node", "packages/config/dist/pull-models.js", "--config-dir", "/app/config"]  # @spec DEPLOY-COMPOSE-038
     environment:
       OLLAMA_URL: http://ollama:11434
-      CONFIG_DIR: /app/config
     volumes:
       - type: bind   # DEPLOY-COMPOSE-025: the models projection (STORE-PROJ-005) (no credential), read-only, never created by Compose
         source: ./data/projections/models
@@ -286,7 +288,7 @@ services:  # @spec DEPLOY-COMPOSE-001
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
-    command: ["node", "services/memory/dist/consolidate.js"]
+    command: ["node", "services/memory/dist/consolidate.js", "--config-dir", "/app/config"]  # @spec DEPLOY-COMPOSE-038
     restart: "no"
     profiles: [maintenance]  # @spec DEPLOY-COMPOSE-004
     healthcheck: { disable: true }  # no heartbeat to check: the one-shot never joins the bus
@@ -308,7 +310,7 @@ services:  # @spec DEPLOY-COMPOSE-001
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
-    command: ["node", "services/memory/dist/reembed.js"]
+    command: ["node", "services/memory/dist/reembed.js", "--config-dir", "/app/config"]  # @spec DEPLOY-COMPOSE-038
     restart: "no"
     profiles: [maintenance]  # @spec DEPLOY-COMPOSE-004
     healthcheck: { disable: true }  # no heartbeat to check: the one-shot never joins the bus
@@ -349,8 +351,8 @@ services:  # @spec DEPLOY-COMPOSE-001
       tts-pocket: { condition: service_started, required: false }
 
   # The tool-calling unit (services/tools, TOOL-SVC-*). Least privilege (DEPLOY-COMPOSE-026): no database
-  # or engine address; it gets the bus address, the config directory it reads and the isolation pass-through, plus its projection
-  # and the host gateway (host-side MCP servers). It has no profile, so every `up` of the stack runs it.
+  # or engine address; it gets the bus address and the isolation pass-through, plus its projection (named by the anchor's
+  # command) and the host gateway (host-side MCP servers). It has no profile, so every `up` of the stack runs it.
   tools:  # @spec DEPLOY-COMPOSE-026, DEPLOY-COMPOSE-027
     <<: *ts-base
     image: cohost-tools:0.1.0
@@ -358,7 +360,6 @@ services:  # @spec DEPLOY-COMPOSE-001
     networks: [tools-redis]   # @spec DEPLOY-NET-002: redis by name, and nothing else of the stack
     environment:
       REDIS_URL: redis://redis:6379
-      CONFIG_DIR: /app/config
       COHOST_ISOLATION: ${COHOST_ISOLATION:-}  # @spec DEPLOY-COMPOSE-017
     volumes:
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose

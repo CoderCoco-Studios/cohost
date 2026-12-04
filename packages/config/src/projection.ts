@@ -125,7 +125,7 @@ export function earsListenerVerifier(cfg: Config): string | undefined {
  */
 // @spec CFG-USR-001
 export function loadPersonality(dir?: string): string {
-  return nativeLoadPersonality(dir);
+  return nativeLoadPersonality(dir ?? configDir());
 }
 
 /**
@@ -134,5 +134,5 @@ export function loadPersonality(dir?: string): string {
  */
 // @spec CFG-USR-002
 export function loadExpressions(dir?: string): ExpressionMap {
-  return nativeLoadExpressions(dir) as ExpressionMap;
+  return nativeLoadExpressions(dir ?? configDir()) as ExpressionMap;
 }

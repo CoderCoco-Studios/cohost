@@ -1,7 +1,7 @@
 /**
  * Projections (settings-store STORE-PROJ-*): what a unit may read of the settings, written as plain JSON for the unit's container to
- * mount read-only at `/app/config` and for a host-run unit to read through `CONFIG_DIR`. Which units get one, what each holds and the
- * writing are the Rust crate's; a projection holds only the sections and documents the unit declares, never a credential.
+ * mount read-only at `/app/config` and for a host-run unit to read through its `--config-dir` argument. Which units get one, what
+ * each holds and the writing are the Rust crate's; a projection holds only the sections and documents the unit declares, never a credential.
  */
 import { join } from "node:path";
 import type { Projection, UnitSettings } from "@cohost/config";

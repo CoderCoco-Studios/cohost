@@ -16,7 +16,7 @@ fn projection(unit: &str, sections: Value) -> Value {
 
 fn opts(dir: &Path) -> LoadOptions {
     LoadOptions {
-        dir: Some(dir.to_path_buf()),
+        dir: dir.to_path_buf(),
         isolation: Some(String::new()),
         ..LoadOptions::default()
     }

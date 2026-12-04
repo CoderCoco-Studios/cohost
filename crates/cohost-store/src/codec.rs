@@ -12,7 +12,9 @@ use serde_json::{Map, Value, json};
 use crate::error::{StoreError, StoreIssue};
 use crate::keys::{Key, Sealed, open as open_sealed, seal};
 use crate::recovery::move_damaged_aside;
-use crate::store::{Store, StoreChange, StoreOptions, WriteOptions, WriteResult, split_settings};
+use crate::store::{
+    Store, StoreChange, StoreOptions, WriteOptions, WriteResult, split_settings, text_issue,
+};
 
 /// The scrypt parameters of an export's passphrase key (STORE-IO-002).
 pub const EXPORT_N: u64 = 131_072;
@@ -132,11 +134,15 @@ fn settings_part(tree: &Value, plan: &mut ImportPlan, issues: &mut Vec<StoreIssu
     }
 }
 
-/// Reads an export (STORE-IO-003): the whole store, so a part it does not hold is removed by the import.
-// @spec STORE-IO-003
+/// Reads an export (STORE-IO-003): the whole store, so a part it does not hold is removed by the import. A text that holds an unpaired
+/// UTF-16 surrogate is an issue of the file, and nothing is planned from it (STORE-IO-007).
+// @spec STORE-IO-003, STORE-IO-007
 pub fn read_export(text: &str) -> (ImportPlan, Vec<StoreIssue>) {
     let mut plan = ImportPlan::default();
     let mut issues = Vec::new();
+    if let Some(i) = text_issue("(file)", text) {
+        return (plan, vec![i]);
+    }
     let doc = match yaml_of(text, "(file)") {
         Ok(d) => d,
         Err(i) => return (plan, vec![i]),
@@ -264,12 +270,28 @@ fn flatten_secrets(
 }
 
 /// Reads parts (STORE-IO-004): the settings as a mapping shaped like an export's `settings`, the personality as text, the expressions
-/// as YAML and the secrets as a plain mapping nested by secret path. Only the parts given are replaced.
-// @spec STORE-IO-004
+/// as YAML and the secrets as a plain mapping nested by secret path. Only the parts given are replaced. A part whose text holds an
+/// unpaired UTF-16 surrogate is an issue at the part's name, and nothing is planned from it (STORE-IO-007).
+// @spec STORE-IO-004, STORE-IO-007
 pub fn read_parts(parts: &ImportParts) -> (ImportPlan, Vec<StoreIssue>) {
     let mut plan = ImportPlan::default();
     let mut issues = Vec::new();
-    if let Some(t) = &parts.settings {
+    // The part's text, or nothing with an issue at its name when the text holds an unpaired surrogate.
+    let mut part = |name: &str, text: &Option<String>| -> Option<String> {
+        let text = text.as_ref()?;
+        match text_issue(name, text) {
+            Some(i) => {
+                issues.push(i);
+                None
+            }
+            None => Some(text.clone()),
+        }
+    };
+    let settings = part("settings", &parts.settings);
+    let personality = part("personality", &parts.personality);
+    let expressions = part("expressions", &parts.expressions);
+    let secrets = part("secrets", &parts.secrets);
+    if let Some(t) = &settings {
         match yaml_of(t, "settings") {
             Ok(v) => settings_part(
                 &if v.is_null() { json!({}) } else { v },
@@ -279,16 +301,16 @@ pub fn read_parts(parts: &ImportParts) -> (ImportPlan, Vec<StoreIssue>) {
             Err(i) => issues.push(i),
         }
     }
-    if let Some(p) = &parts.personality {
-        plan.personality = Some(Some(p.clone()));
+    if let Some(p) = personality {
+        plan.personality = Some(Some(p));
     }
-    if let Some(t) = &parts.expressions {
+    if let Some(t) = &expressions {
         match yaml_of(t, "expressions") {
             Ok(v) => plan.expressions = Some(if v.is_null() { json!({}) } else { v }),
             Err(i) => issues.push(i),
         }
     }
-    if let Some(t) = &parts.secrets {
+    if let Some(t) = &secrets {
         match yaml_of(t, "secrets") {
             Ok(v) => plan.secrets = Some(flatten_secrets(&v, &mut plan, &mut issues, "")),
             Err(i) => issues.push(i),

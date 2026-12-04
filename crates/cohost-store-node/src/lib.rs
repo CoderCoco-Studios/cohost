@@ -519,8 +519,10 @@ impl StoreHandle {
     #[napi]
     pub fn plan_change(&self, plan: String) -> Result<String> {
         self.with(|s| {
-            let (change, summary) =
-                cohost_store::codec::plan_change(s, &ImportPlan::from_json(&parse(&plan)?)?)?;
+            let (change, summary) = cohost_store::codec::plan_change(
+                s,
+                &ImportPlan::from_json(&api::parse(&plan, "the import plan")?)?,
+            )?;
             Ok(text(
                 &json!({"change": api::change_to_json(&change), "summary": summary.to_json()}),
             ))
@@ -532,7 +534,7 @@ impl StoreHandle {
     pub fn import_plan(&self, plan: String, dry_run: bool) -> AsyncTask<JsonTask> {
         let inner = self.inner.clone();
         job(move || {
-            let plan = ImportPlan::from_json(&parse(&plan)?)?;
+            let plan = ImportPlan::from_json(&api::parse(&plan, "the import plan")?)?;
             match lock(&inner).as_mut() {
                 Some(s) => {
                     let (result, summary) = cohost_store::codec::import_plan(s, &plan, dry_run)?;
@@ -546,6 +548,7 @@ impl StoreHandle {
     }
 }
 
+/// The value of JSON text that names units, which holds no setting's text and reaches no write: read as `serde_json` reads it.
 fn parse(t: &str) -> std::result::Result<Value, StoreError> {
     serde_json::from_str(t).map_err(|e| StoreError::new("usage", format!("not JSON: {e}")))
 }
@@ -601,7 +604,7 @@ pub fn import_to_store(plan: String, options: String, dry_run: bool) -> AsyncTas
     job_json(move || {
         with_sink(&options, |o| {
             let out = cohost_store::codec::import_to_store(
-                &ImportPlan::from_json(&parse(&plan)?)?,
+                &ImportPlan::from_json(&api::parse(&plan, "the import plan")?)?,
                 o,
                 dry_run,
             )?;
@@ -639,15 +642,22 @@ pub fn move_damaged_aside(data: String) -> Result<String> {
         .map_err(fail)
 }
 
+/// Reads an export, given as the JSON text of its text, so an unpaired UTF-16 surrogate in it reaches the crate (CORE-BND-001).
 #[napi]
-pub fn read_export(source: String) -> String {
+pub fn read_export(source: String) -> Result<String> {
+    let source = match api::parse(&source, "the export's text").map_err(fail)? {
+        Value::String(s) => s,
+        _ => return Err(fail(StoreError::new("usage", "the export must be text"))),
+    };
     let (plan, issues) = cohost_store::codec::read_export(&source);
-    text(&json!({"plan": plan.to_json(), "issues": api::issues_json(&issues)}))
+    Ok(text(
+        &json!({"plan": plan.to_json(), "issues": api::issues_json(&issues)}),
+    ))
 }
 
 #[napi]
 pub fn read_parts(parts: String) -> Result<String> {
-    let v = parse(&parts).map_err(fail)?;
+    let v = api::parse(&parts, "the parts").map_err(fail)?;
     let part = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
     let (plan, issues) = cohost_store::codec::read_parts(&ImportParts {
         settings: part("settings"),
@@ -739,7 +749,7 @@ pub fn section_of(path: String) -> Option<String> {
 
 #[napi]
 pub fn split_settings(tree: String) -> Result<String> {
-    let v = parse(&tree).map_err(fail)?;
+    let v = api::parse(&tree, "the settings tree").map_err(fail)?;
     let s = cohost_store::store::split_settings(&v);
     Ok(text(
         &json!({"sections": s.sections, "issues": api::issues_json(&s.issues), "credentials": s.credentials}),
@@ -748,7 +758,7 @@ pub fn split_settings(tree: String) -> Result<String> {
 
 #[napi]
 pub fn assemble_settings(sections: String) -> Result<String> {
-    match parse(&sections).map_err(fail)? {
+    match api::parse(&sections, "the sections").map_err(fail)? {
         Value::Object(m) => Ok(text(&Value::Object(
             cohost_store::store::assemble_settings(&m),
         ))),

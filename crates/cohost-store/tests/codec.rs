@@ -400,3 +400,66 @@ fn the_examples_in_the_repository_validate_as_a_seed() {
     assert!(c["cohost"]["name"].is_string());
     assert!(s.personality().unwrap().is_some());
 }
+
+// @spec STORE-IO-007
+#[test]
+fn an_export_or_a_part_whose_text_holds_an_unpaired_surrogate_is_an_issue_of_that_file() {
+    const UNPAIRED: &str = "holds an unpaired UTF-16 surrogate, which is not valid text";
+    let half = "\u{0}surrogate:d83d";
+    let (plan, issues) = read_export(&format!("cohost_export: 1\npersonality: \"p{half}\"\n"));
+    let found = |issues: &[cohost_store::error::StoreIssue]| -> Vec<(String, String)> {
+        issues
+            .iter()
+            .map(|i| (i.path.clone(), i.message.clone()))
+            .collect()
+    };
+    assert_eq!(
+        found(&issues),
+        [("(file)".to_string(), UNPAIRED.to_string())]
+    );
+    assert!(plan.sections.is_none() && plan.personality.is_none() && plan.expressions.is_none());
+    let (plan, issues) = read_parts(&ImportParts {
+        settings: Some(format!("cohost:\n  name: \"a{half}\"\n")),
+        personality: Some(format!("p{half}")),
+        expressions: Some(format!("vmc:\n  happy: \"{half}\"\n")),
+        secrets: Some(format!("llm:\n  openai:\n    api_key: k{half}\n")),
+    });
+    assert_eq!(
+        found(&issues),
+        ["settings", "personality", "expressions", "secrets"]
+            .map(|p| (p.to_string(), UNPAIRED.to_string()))
+    );
+    assert!(
+        plan.sections.is_none()
+            && plan.personality.is_none()
+            && plan.expressions.is_none()
+            && plan.secrets.is_none()
+    );
+}
+
+// @spec STORE-IO-007
+#[test]
+fn an_import_of_a_plan_with_an_unpaired_surrogate_writes_nothing_and_takes_no_backup() {
+    const UNPAIRED: &str = "holds an unpaired UTF-16 surrogate, which is not valid text";
+    let e = env();
+    let mut s = populated(&e);
+    let revision = s.revision().unwrap();
+    let plan = cohost_store::codec::ImportPlan {
+        personality: Some(Some("p\u{0}surrogate:dc00".into())),
+        ..Default::default()
+    };
+    for dry_run in [true, false] {
+        let (result, _) = import_plan(&mut s, &plan, dry_run).unwrap();
+        match result {
+            WriteResult::Invalid { issues } => {
+                assert_eq!(issues.len(), 1);
+                assert_eq!(issues[0].path, "personality");
+                assert_eq!(issues[0].message, UNPAIRED);
+            }
+            other => panic!("expected issues, got {other:?}"),
+        }
+    }
+    assert_eq!(s.revision().unwrap(), revision);
+    assert_eq!(s.personality().unwrap().as_deref(), Some("# Ava\nWarm.\n"));
+    assert!(cohost_store::store::list_backups(&e.opts().data_dir).is_empty());
+}

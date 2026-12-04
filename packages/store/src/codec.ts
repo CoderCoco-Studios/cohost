@@ -34,16 +34,19 @@ export interface ImportPlan {
   notes: string[];
 }
 
-/** Reads an export (STORE-IO-003): the whole store, so a part it does not hold is removed by the import. */
-// @spec STORE-IO-003
-export function readExport(text: string): { plan: ImportPlan; issues: StoreIssue[] } { return json(call(() => binding.readExport(text))); }
+/**
+ * Reads an export (STORE-IO-003): the whole store, so a part it does not hold is removed by the import. The text crosses as JSON
+ * text, so one that holds an unpaired UTF-16 surrogate reaches the crate, which reports it as an issue of the file (STORE-IO-007).
+ */
+// @spec STORE-IO-003, STORE-IO-007
+export function readExport(text: string): { plan: ImportPlan; issues: StoreIssue[] } { return json(call(() => binding.readExport(toJson(text)))); }
 
 /** The texts of an import given as parts (STORE-IO-004): any of the settings, the personality, the expressions and the secrets. */
 export interface ImportParts { settings?: string; personality?: string; expressions?: string; secrets?: string }
 
-/** Reads parts (STORE-IO-004). Only the parts given are replaced. */
-// @spec STORE-IO-004
-export function readParts(parts: ImportParts): { plan: ImportPlan; issues: StoreIssue[] } { return json(call(() => binding.readParts(JSON.stringify(parts)))); }
+/** Reads parts (STORE-IO-004). Only the parts given are replaced; a part with an unpaired UTF-16 surrogate is an issue at its name (STORE-IO-007). */
+// @spec STORE-IO-004, STORE-IO-007
+export function readParts(parts: ImportParts): { plan: ImportPlan; issues: StoreIssue[] } { return json(call(() => binding.readParts(toJson(parts)))); }
 
 /** Opens an export's sealed credentials with the passphrase; a value that does not open is an issue naming its path. */
 export function openSecrets(sealed: ExportSecrets, passphrase: string): { values: Record<string, string>; issues: StoreIssue[] } {

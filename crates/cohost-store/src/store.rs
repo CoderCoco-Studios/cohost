@@ -7,10 +7,12 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use cohost_config::json_text::holds_unpaired_surrogate;
 use cohost_config::pipeline::{
     PathIssue, coerce_empty_numbers, concrete_keys, join_path, placeholder_issues, unknown_keys_in,
 };
 use cohost_config::projection::SECTION_PATHS;
+use cohost_config::schema::engine::UNPAIRED_SURROGATE;
 use cohost_config::schema::sections::{SECRET_PATHS, config_schema, config_sections};
 use cohost_config::schema::{parse_expression_map, parse_section};
 use cohost_config::secrets::secret_path_of;
@@ -438,10 +440,23 @@ fn covers(only: &[String], path: &str) -> bool {
     })
 }
 
+/// The issue of a text no schema reads (the personality, a credential, the text of an import's file) that holds an unpaired UTF-16
+/// surrogate, as the config crate's reader of boundary JSON marks one (STORE-SET-009, STORE-IO-007): the problem the schema reports
+/// for a setting's text (config CFG-SCH-120), at `path`.
+// @spec STORE-SET-009
+pub fn text_issue(path: &str, text: &str) -> Option<StoreIssue> {
+    holds_unpaired_surrogate(text).then(|| StoreIssue {
+        path: path.into(),
+        message: UNPAIRED_SURROGATE.into(),
+    })
+}
+
 fn personality_issue(text: &str) -> Option<StoreIssue> {
-    (text.len() > PERSONALITY_MAX_BYTES).then(|| StoreIssue {
-        path: "personality".into(),
-        message: format!("is longer than {PERSONALITY_MAX_BYTES} bytes"),
+    text_issue("personality", text).or_else(|| {
+        (text.len() > PERSONALITY_MAX_BYTES).then(|| StoreIssue {
+            path: "personality".into(),
+            message: format!("is longer than {PERSONALITY_MAX_BYTES} bytes"),
+        })
     })
 }
 
@@ -1628,7 +1643,7 @@ fn apply(
         issues.extend(expressions_issues(value)?);
     }
 
-    // Credentials: trimmed, non-empty, no control character, a path of SECRET_PATHS, and a server token only for a server the
+    // Credentials: no unpaired surrogate (STORE-SET-009), trimmed, non-empty, no control character, a path of SECRET_PATHS, and a server token only for a server the
     // stored tools section holds once this write applies (STORE-SET-005).
     let tools = next.get("tools").cloned().unwrap_or(Value::Null);
     let servers: Vec<String> = get_in(&tools, &["servers".to_string()])
@@ -1650,6 +1665,10 @@ fn apply(
             clears.push(path.clone());
             continue;
         };
+        if let Some(i) = text_issue(path, value) {
+            issues.push(i);
+            continue;
+        }
         let v = value.trim();
         if v.is_empty() {
             issues.push(bad("is empty".into()));

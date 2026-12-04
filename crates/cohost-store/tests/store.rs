@@ -1242,3 +1242,57 @@ fn a_backup_whose_path_holds_spaces_and_uri_characters_is_restored_and_left_as_i
     assert_eq!(sb.config().unwrap()["logging"]["level"], "debug");
     assert_eq!(fs::read(&given).unwrap(), before);
 }
+
+// A text with an unpaired UTF-16 surrogate reaches the crate as the config crate's marker (native-core design, Texts).
+const UNPAIRED: &str = "holds an unpaired UTF-16 surrogate, which is not valid text";
+
+// @spec STORE-SET-009
+#[test]
+fn a_personality_or_a_credential_with_an_unpaired_surrogate_is_refused_at_its_path() {
+    let e = env();
+    let mut s = e.open();
+    let kept = StoreChange {
+        personality: Some(Some("Be kind.".into())),
+        secrets: Some(
+            [(
+                "llm.openai.api_key".to_string(),
+                Some("sk-kept".to_string()),
+            )]
+            .into(),
+        ),
+        ..StoreChange::default()
+    };
+    s.write(&kept, &WriteOptions::default()).unwrap();
+    let revision = s.revision().unwrap();
+    for half in ["\u{0}surrogate:d83d", "a\u{0}surrogate:dc00b"] {
+        let r = s
+            .write(
+                &StoreChange {
+                    personality: Some(Some(format!("# Ava\n{half}\n"))),
+                    secrets: Some(
+                        [("llm.openai.api_key".to_string(), Some(format!("sk-{half}")))].into(),
+                    ),
+                    ..StoreChange::default()
+                },
+                &WriteOptions::default(),
+            )
+            .unwrap();
+        let found: Vec<(String, String)> = issues(&r)
+            .into_iter()
+            .map(|i| (i.path, i.message))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("personality".to_string(), UNPAIRED.to_string()),
+                ("llm.openai.api_key".to_string(), UNPAIRED.to_string())
+            ]
+        );
+    }
+    assert_eq!(s.personality().unwrap().as_deref(), Some("Be kind."));
+    assert_eq!(
+        s.secret("llm.openai.api_key").unwrap().as_deref(),
+        Some("sk-kept")
+    );
+    assert_eq!(s.revision().unwrap(), revision);
+}

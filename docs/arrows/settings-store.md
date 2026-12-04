@@ -4,6 +4,8 @@
 
 ## Status
 
+**#416 texts, built:** 74 specs: 73 `[x]`, 1 `[ ]`, 0 `[D]`; the write refuses a personality or a credential that holds an unpaired UTF-16 surrogate at `personality` or the credential's path (STORE-SET-009, `text_issue` in `crates/cohost-store/src/store.rs`); a settings tree, a map of sections and an import plan cross the facade with such a text as given, an import of a plan that holds one is refused at its key, and an export's or a part's text that holds one is an issue of that file (STORE-SET-010, STORE-IO-007; `crates/cohost-store/src/codec.rs`, `crates/cohost-store-node/src/lib.rs`). Tests: `packages/store/test/store-text.test.ts`, `crates/cohost-store/tests/store.rs`, `codec.rs`.
+
 **#385 emotion map editor:** 71 specs: 70 `[x]`, 1 `[ ]`, 0 `[D]`. An emotion map save from the dashboard rewrites the projections of the units that declare the `expressions` document (STORE-PROJ-007, `expressionsUnits()`); see the index entry for the open gaps.
 
 **#393 no `.env`, step 1 built:** 69 specs: 68 `[x]`, 1 `[ ]`, 0 `[D]`.
@@ -25,10 +27,10 @@
 - docs/intent/settings-store/settings-store-design.md
 
 ### EARS
-- docs/intent/settings-store/settings-store-specs.md (71 specs, prefix `STORE`: 70 `[x]`, 1 `[ ]`, 0 `[D]`)
+- docs/intent/settings-store/settings-store-specs.md (74 specs, prefix `STORE`: 73 `[x]`, 1 `[ ]`, 0 `[D]`)
 
 ### Tests
-- packages/store/test/store-db.test.ts, store-keys.test.ts, store-token.test.ts, store-write.test.ts, store-io.test.ts, store-cli.test.ts, store-boundary.test.ts, store-outbox.test.ts
+- packages/store/test/store-db.test.ts, store-keys.test.ts, store-token.test.ts, store-write.test.ts, store-io.test.ts, store-cli.test.ts, store-boundary.test.ts, store-outbox.test.ts, store-text.test.ts
 - packages/store/test/store-project.test.ts, store-peek.test.ts
 - packages/config/test/projection.test.ts; packages/shared/test/credentials.test.ts, state.test.ts; packages/control/test/manifest-contract.test.ts, provision.test.ts, run-unit.test.ts, cli-deliver.test.ts, healthcheck.test.ts
 - services/dashboard/test/recovery.test.ts, recovery-start.test.ts, settings.test.ts, secrets.test.ts, expressions.test.ts, routes.test.ts, service.test.ts, deliver.test.ts, unlock.test.ts

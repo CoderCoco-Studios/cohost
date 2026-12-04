@@ -299,8 +299,7 @@ impl StoreHandle {
     #[napi]
     pub fn set_key(&self, path: String, value: String, options: String) -> Result<String> {
         self.with(|s| {
-            let v: Value = serde_json::from_str(&value)
-                .map_err(|e| StoreError::new("usage", format!("the value is not JSON: {e}")))?;
+            let v = api::parse(&value, "the value")?;
             Ok(text(&api::write_result_json(&s.set_key(
                 &path,
                 &v,

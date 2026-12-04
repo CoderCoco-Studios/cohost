@@ -20,8 +20,12 @@ fn usage(message: impl Into<String>) -> StoreError {
     StoreError::new("usage", message)
 }
 
-fn parse(text: &str, what: &str) -> Result<Value, StoreError> {
-    serde_json::from_str(text).map_err(|e| usage(format!("{what} is not JSON: {e}")))
+/// The value of JSON text the facade wrote, read as the config crate reads boundary JSON: the escape of an unpaired UTF-16 surrogate as its
+/// marker in the text or the key that holds it (native-core design, Reading rules of the config crate, Texts), so a write that carries one
+/// reaches the schema, which refuses it at its key (config CFG-SCH-120, CFG-SCH-121), and is not refused whole as text that is not JSON.
+// @spec CORE-BND-001
+pub fn parse(text: &str, what: &str) -> Result<Value, StoreError> {
+    cohost_config::json_text::parse(text).map_err(|e| usage(format!("{what} is {}", e.message)))
 }
 
 /// The error as the JSON the wrapper throws: `{kind, message, issues?}`.

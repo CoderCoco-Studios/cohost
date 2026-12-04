@@ -431,3 +431,127 @@ fn a_reflex_pattern_with_groups_more_than_255_deep_is_refused_as_too_deep() {
     assert_eq!(reflex_problems(&"(".repeat(256)), [TOO_DEEP]);
     assert_eq!(reflex_problems(&"(".repeat(255)), [NOT_A_PATTERN]);
 }
+
+/// A section given as JSON text, where the escape of an unpaired surrogate can be written: the problems as (path, message).
+fn text_problems(section: &str, json: &str) -> Vec<(Value, String)> {
+    let out: Value = serde_json::from_str(&parse_section_json(section, json).unwrap()).unwrap();
+    out["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            (
+                i["path"].clone(),
+                i["message"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+const UNPAIRED: &str = "holds an unpaired UTF-16 surrogate, which is not valid text";
+
+// @spec CFG-SCH-120
+#[test]
+fn a_text_with_an_unpaired_surrogate_is_one_problem_of_its_key() {
+    // A plain text, a text with a default, one with a pattern, one with a length bound and a list entry.
+    assert_eq!(
+        text_problems("cohost", r#"{"name":"a\ud83d","streamer":"x"}"#),
+        [(json!(["name"]), UNPAIRED.to_string())]
+    );
+    assert_eq!(
+        text_problems(
+            "cohost",
+            r#"{"name":"a","streamer":"x","timezone":"\udc00"}"#
+        ),
+        [(json!(["timezone"]), UNPAIRED.to_string())]
+    );
+    assert_eq!(
+        text_problems("renderer", r#"{"model":"a\ud83d.vrm"}"#),
+        [(json!(["model"]), UNPAIRED.to_string())]
+    );
+    assert_eq!(
+        text_problems("dashboard", r#"{"allowed_hosts":["ok","\ud83d"]}"#),
+        [(json!(["allowed_hosts", 1]), UNPAIRED.to_string())]
+    );
+    assert_eq!(
+        text_problems("chat", r#"{"ignore_users":["\ud83d😀"]}"#),
+        [(json!(["ignore_users", 0]), UNPAIRED.to_string())]
+    );
+}
+
+// @spec CFG-SCH-120
+#[test]
+fn a_text_with_an_unpaired_surrogate_runs_no_rule_of_the_object_that_holds_it() {
+    // `voice.voice` is judged by a rule of the `voice` object, which would call this one a bad Kokoro voice name.
+    assert_eq!(
+        text_problems("voice", r#"{"engine":"kokoro","voice":"af\ud83d"}"#),
+        [(json!(["voice"]), UNPAIRED.to_string())]
+    );
+}
+
+// @spec CFG-SCH-120
+#[test]
+fn a_text_whose_surrogates_are_paired_is_judged_by_its_own_rules() {
+    assert_eq!(
+        text_problems("cohost", r#"{"name":"a😀","streamer":"😀"}"#),
+        []
+    );
+    assert_eq!(text_problems("renderer", r#"{"model":"a😀.vrm"}"#).len(), 1);
+}
+
+// @spec CFG-SCH-121
+#[test]
+fn a_key_of_a_map_with_an_unpaired_surrogate_is_an_invalid_key() {
+    let key = |k: &str| json!([format!("{k}\u{0}surrogate:d83d")]);
+    let issues = text_problems(
+        "tools",
+        r#"{"servers":{"a\ud83d":{"url":"http://h"}},"allow":{"t\ud83d":{}}}"#,
+    );
+    assert_eq!(
+        issues,
+        [
+            (
+                json!(["servers", "a\u{0}surrogate:d83d"]),
+                "Invalid key in record".to_string()
+            ),
+            (
+                json!(["allow", "t\u{0}surrogate:d83d"]),
+                "Invalid key in record".to_string()
+            ),
+        ]
+    );
+    let map = |json: &str| -> Vec<(Value, String)> {
+        let out: Value = serde_json::from_str(&parse_expression_map_json(json).unwrap()).unwrap();
+        out["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| {
+                (
+                    i["path"].clone(),
+                    i["message"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        map(r#"{"d\ud83d":{}}"#),
+        [(key("d"), "Invalid key in record".to_string())]
+    );
+    assert_eq!(
+        map(r#"{"vmc":{"gestures":{"g\ud83d":"x"}}}"#),
+        [(
+            json!(["vmc", "gestures", "g\u{0}surrogate:d83d"]),
+            "Invalid key in record".to_string()
+        )]
+    );
+    assert_eq!(
+        map(r#"{"vmc":{"h\ud83d":"x","happy":"y"}}"#),
+        [(json!(["vmc", "h\u{0}surrogate:d83d"]), UNPAIRED.to_string())]
+    );
+    // The value's problem stops the rule that reads the names, as a value of the wrong type does.
+    assert_eq!(
+        map(r#"{"vmc":{"h\ud83d":"x","happy":"y\udc00"}}"#),
+        [(json!(["vmc", "happy"]), UNPAIRED.to_string())]
+    );
+}

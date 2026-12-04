@@ -67,9 +67,7 @@ fn parse_json_input(text: &str) -> Result<Option<Value>, CoreError> {
     if text == "undefined" {
         return Ok(None);
     }
-    serde_json::from_str(text)
-        .map(Some)
-        .map_err(|e| CoreError::new("invalid-json", format!("not JSON: {e}")))
+    crate::json_text::parse(text).map(Some)
 }
 
 /// `parse_section` over JSON text (the text `undefined` is absent input), giving the result as JSON text: the form the wrapper exposes.

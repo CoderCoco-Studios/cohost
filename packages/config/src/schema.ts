@@ -8,11 +8,21 @@ export const Emotion = z.enum([
 ]);
 export type Emotion = z.infer<typeof Emotion>;
 
+/** The problem of a text that holds an unpaired UTF-16 surrogate (CFG-SCH-120). */
+export const UNPAIRED_SURROGATE = "holds an unpaired UTF-16 surrogate, which is not valid text";
+
+/**
+ * A text of the settings: a string that holds no unpaired UTF-16 surrogate, which is no character and which the projection's
+ * reader refuses. The check stops the key's other checks and the rules of the objects around it, as a wrong type does.
+ */
+// @spec CFG-SCH-120, CFG-SCH-121
+const text = (params?: Parameters<typeof z.string>[0]) => z.string(params).refine((s) => s.isWellFormed(), { message: UNPAIRED_SURROGATE, abort: true });
+
 /** Kokoro-FastAPI voice-name syntax (its VOICE_NAME_BODY): ids and `+` mixes with optional `(weight)`. */
 const KOKORO_VOICE = /^[a-zA-Z0-9_][a-zA-Z0-9_+\-(). ]*$/;
 /** A string key with a default: an empty string means "use the default". */
 // @spec CFG-SCH-024
-const str = (def: string) => z.preprocess((v) => (v === "" ? undefined : v), z.string().default(def));
+const str = (def: string) => z.preprocess((v) => (v === "" ? undefined : v), text().default(def));
 
 /**
  * Dotted paths (from the config root) of the credentials (CFG-SEC-003): the sixteen wildcard-free keys and
@@ -55,12 +65,12 @@ const EMPTY_INPUT = {} as never;
 export const ModuleSchema = z.object({
   kind: z.preprocess((v) => v || "rules", z.enum(["rules", "llm", "http"])),
   /** http: POST endpoint. */
-  url: z.string().default(""),
+  url: text().default(""),
   timeout_ms: z.number().int().positive().default(8000),
   /** llm: override the provider/model (e.g. a small local model while the cortex uses Claude). */
   llm: z.object({
     provider: z.preprocess((v) => v || undefined, z.enum(["ollama", "openai", "anthropic", "bedrock"]).optional()),
-    model: z.preprocess((v) => v || undefined, z.string().optional()),
+    model: z.preprocess((v) => v || undefined, text().optional()),
   }).prefault({}).superRefine((v, ctx) => {
     // A model id only means something to one provider; inheriting the cortex's id across providers 404s every call.
     if (v.provider && !v.model) ctx.addIssue({ code: "custom", path: ["model"], message: "required when llm.provider is set on a hook (model ids are provider-specific)" });
@@ -84,14 +94,13 @@ const PORT = z.number().int().min(1).max(65535);
 
 /** A Discord id: a string, because a YAML number cannot hold 19 digits without losing some (CFG-SCH-040). */
 // @spec CFG-SCH-040
-const DISCORD_ID = z
-  .string({ error: (iss) => (typeof iss.input === "number" ? "write the id in quotes: a YAML number cannot hold a 19-digit id without losing digits" : undefined) })
+const DISCORD_ID = text({ error: (iss) => (typeof iss.input === "number" ? "write the id in quotes: a YAML number cannot hold a 19-digit id without losing digits" : undefined) })
   .default("");
 
 /** An optional `http` or `https` URL: blank is allowed and stays blank (CFG-SCH-024). */
 /** An absolute `http` or `https` URL with a host (the form a request is sent to). */
 const isHttpUrl = (u: string): boolean => URL.canParse(u) && /^https?:$/.test(new URL(u).protocol);
-const optionalUrl = (message: string) => z.string().refine((u) => u === "" || isHttpUrl(u), message);
+const optionalUrl = (message: string) => text().refine((u) => u === "" || isHttpUrl(u), message);
 
 /** The name of a `.vrm` model file: a letter or digit first, then letters, digits, spaces, dots, underscores or hyphens, ending in `.vrm` (CFG-SCH-098). The model store reuses it. */
 export const RENDERER_MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9 _.-]*\.vrm$/;
@@ -148,11 +157,11 @@ const TOOL_FILLER_LINES = ["Let me check.", "Hold on, let me look.", "One sec, c
 /** A `tools.servers` entry (CFG-SCH-084 to CFG-SCH-088). */
 // @spec CFG-SCH-084, CFG-SCH-085, CFG-SCH-087, CFG-SCH-088
 const ToolServerSchema = z.object({
-  url: z.string().refine(isServerUrl, "must be an http or https URL with no user name or password"),
+  url: text().refine(isServerUrl, "must be an http or https URL with no user name or password"),
   /** A blank header means `Authorization` (TOOL-MCP-005). */
-  header: z.string().regex(HTTP_HEADER, "must be a valid HTTP header name, or blank for Authorization").default(""),
+  header: text().regex(HTTP_HEADER, "must be a valid HTTP header name, or blank for Authorization").default(""),
   /** The credential, a secret (CFG-SEC-016): merged delivered from the settings store at `tools.servers.<name>.token`. */
-  token: z.string().default(""),
+  token: text().default(""),
   /** True forces the server off the LAN whatever its host (CFG-EGR-015). */
   external: z.boolean().default(false),
 });
@@ -165,7 +174,7 @@ const ToolAllowSchema = z
     acts: z.boolean().default(false),
     chat: z.boolean().default(false),
     confirm: z.boolean().default(true),
-    hash: z.string().default(""),
+    hash: text().default(""),
     effect: z.enum(["read", "acts", "unlabelled"]).default("read"),
   })
   .superRefine((v, ctx) => {
@@ -197,8 +206,8 @@ const ToolsSchema = z
     max_tools_per_server: z.number().int().min(1).default(32),
     max_tools: z.number().int().min(1).default(64),
     owner_sources: OwnerSourcesSchema,
-    servers: z.record(z.string().regex(SERVER_NAME, "must be a lower-case name: a letter, then letters, digits or hyphens, at most 32 characters"), ToolServerSchema).default({}),
-    allow: z.record(z.string().regex(TOOL_NAME, "must be a tool name of letters, digits, _ and -, at most 64 characters"), ToolAllowSchema).default({}),
+    servers: z.record(text().regex(SERVER_NAME, "must be a lower-case name: a letter, then letters, digits or hyphens, at most 32 characters"), ToolServerSchema).default({}),
+    allow: z.record(text().regex(TOOL_NAME, "must be a tool name of letters, digits, _ and -, at most 64 characters"), ToolAllowSchema).default({}),
     timer: z.object({
       max_active: z.number().int().min(1).default(5),
       max_minutes: z.number().int().min(1).default(120),
@@ -213,7 +222,7 @@ const ToolsSchema = z
       filler_after_ms: z.number().int().nonnegative().default(1500),
       max_tokens: z.number().int().min(1).default(512),
       /** Lines spoken while a tool runs; an empty list says none. */
-      filler_lines: z.array(z.string().min(1).max(200)).default(TOOL_FILLER_LINES),
+      filler_lines: z.array(text().min(1).max(200)).default(TOOL_FILLER_LINES),
     }).prefault({}),
   })
   .prefault(EMPTY_INPUT);
@@ -242,12 +251,12 @@ export type LoggingSettings = z.infer<typeof LoggingSchema>;
  * registry host with a port, then `:<tag>` (not `latest`), `@sha256:<64 hex>` or both; at most 255 characters.
  */
 export const IMAGE_REFERENCE = /^(?:[a-z0-9][a-z0-9.-]*:[0-9]+\/)?[a-z0-9][a-z0-9._/-]*(?::(?!latest(?:@|$))[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}(?:@sha256:[0-9a-f]{64})?|@sha256:[0-9a-f]{64})$/;
-const IMAGE_REF = z.string().max(255).refine((v) => v === "" || IMAGE_REFERENCE.test(v), "must be empty or a Docker image reference with a tag other than latest or a sha256 digest, such as ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu126");
+const IMAGE_REF = text().max(255).refine((v) => v === "" || IMAGE_REFERENCE.test(v), "must be empty or a Docker image reference with a tag other than latest or a sha256 digest, such as ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu126");
 
 export const ConfigSchema = z.object({
   cohost: z.object({
-    name: z.string().min(1),
-    streamer: z.string().min(1),
+    name: text().min(1),
+    streamer: text().min(1),
     timezone: str("UTC"),
   }),
   /**
@@ -259,23 +268,23 @@ export const ConfigSchema = z.object({
     /** `mock` is deterministic and offline (isolated runs); opt-in only, never the default. */
     provider: z.preprocess((v) => v || "ollama", z.enum(["ollama", "openai", "anthropic", "bedrock", "mock"])),
     /** Model id as the provider names it (ollama tag, OpenAI-style id, claude-opus-5-5, anthropic.claude-opus-5-5 ...). */
-    model: z.string().min(1),
+    model: text().min(1),
     num_ctx: z.number().int().positive().default(8192),
     /** ollama + openai only; Claude models no longer take sampling parameters. */
     temperature: z.number().min(0).max(2).default(0.9),
     /** ollama + openai: reply length cap. */
     max_tokens: z.number().int().positive().default(120),
-    embed_model: z.string().min(1),
+    embed_model: text().min(1),
     /** Request timeout for chat(), embed() and ping() when the caller passes no AbortSignal. */
     timeout_ms: z.number().int().positive().default(60000),
     openai: z.object({
       base_url: str("https://api.openai.com/v1"),
-      api_key: z.string().default(""),
+      api_key: text().default(""),
     }).prefault({}),
     /** Shared by provider=anthropic and provider=bedrock. */
     claude: z.object({
       /** Claude API key (a secret, delivered from the settings store). */
-      api_key: z.string().default(""),
+      api_key: text().default(""),
       /** Thinking depth. "low" is right for one-line chat replies. */
       effort: z.preprocess((v) => v || "low", z.enum(["low", "medium", "high", "xhigh", "max"])),
       /** Caps thinking + reply together, so it must be roomier than max_tokens above. */
@@ -285,21 +294,21 @@ export const ConfigSchema = z.object({
     }).prefault(EMPTY_INPUT),
     bedrock: z.object({
       /** AWS region of the Bedrock endpoint; all three of region, access key id and secret access key are needed. */
-      region: z.string().default(""),
+      region: text().default(""),
       /** Secrets, delivered from the settings store. A session token is not supported. */
-      access_key_id: z.string().default(""),
-      secret_access_key: z.string().default(""),
+      access_key_id: text().default(""),
+      secret_access_key: text().default(""),
     }).prefault({}),
   }),
   // @spec CFG-SCH-021
   vision: z.object({
     enabled: z.boolean().default(false),
     /** Describer model id; blank loads whatever `enabled` is (CFG-SCH-025), and eyes reports it as a down dependency. */
-    model: z.string().default(""), // @spec CFG-SCH-025
+    model: text().default(""), // @spec CFG-SCH-025
     /** The chat provider that describes frames; `stub` describes images with fixed text and no model call (isolated runs). */
     provider: z.preprocess((v) => v || "ollama", z.enum(["ollama", "openai", "anthropic", "bedrock", "stub"])), // @spec CFG-SCH-001
     /** System prompt of the describe call. It must keep the instruction to reply exactly SAME when nothing changed. */
-    prompt: z.preprocess((v) => (typeof v === "string" && v.trim() ? v : undefined), z.string().default(DEFAULT_VISION_PROMPT)),
+    prompt: z.preprocess((v) => (typeof v === "string" && v.trim() ? v : undefined), text().default(DEFAULT_VISION_PROMPT)),
     temperature: z.number().min(0).max(2).default(0.2),
     /** Longest reply the vision model may write, in tokens. */
     num_predict: z.number().int().positive().default(60),
@@ -315,7 +324,7 @@ export const ConfigSchema = z.object({
     obs: z.object({
       host: str("host.docker.internal"),
       port: z.number().int().default(4455),
-      password: z.string().default(""),
+      password: text().default(""),
       source: str("Game Capture"),
       width: z.number().int().positive().default(896),
     }),
@@ -331,19 +340,19 @@ export const ConfigSchema = z.object({
     fake: z.object({ interval_ms: z.number().int().positive().default(8000) }).prefault({}),
     // @spec CFG-SCH-054
     twitch: z.object({
-      channel: z.string().default(""),
+      channel: text().default(""),
       /** Credentials (secrets, delivered from the settings store); the refresh token is required whenever the access token is set. */
-      client_id: z.string().default(""),
-      client_secret: z.string().default(""),
-      access_token: z.string().default(""),
-      refresh_token: z.string().default(""),
+      client_id: text().default(""),
+      client_secret: text().default(""),
+      access_token: text().default(""),
+      refresh_token: text().default(""),
     }).prefault({}),
     // @spec CFG-SCH-049, CFG-SCH-050, CFG-SCH-051, CFG-SCH-052, CFG-SCH-053
     youtube: z.object({
       /** The video (or live stream) whose chat is read: any string; a value that names no video is a source gap, not a load failure. */
-      video: z.string().default(""),
+      video: text().default(""),
       /** Credential (secret, delivered from the settings store, CFG-SEC-003). */
-      api_key: z.string().default(""),
+      api_key: text().default(""),
       /** `stream` reads the live chat stream; `poll` asks for new messages on an interval. Blank is `stream`. */
       transport: z.preprocess((v) => v || "stream", z.enum(["stream", "poll"])),
       /** The shortest gap between two chat polls, in ms. */
@@ -351,8 +360,8 @@ export const ConfigSchema = z.object({
       /** How often the video is rechecked for a live chat, in ms. */
       recheck_ms: z.number().int().min(30000).default(120000),
     }).prefault(EMPTY_INPUT),
-    ignore_users: z.array(z.string()).default([]),
-    ignore_prefixes: z.array(z.string()).default(["!"]),
+    ignore_users: z.array(text()).default([]),
+    ignore_prefixes: z.array(text()).default(["!"]),
   }),
   /**
    * The brain is several containers ("regions") that only talk over the bus:
@@ -380,7 +389,7 @@ export const ConfigSchema = z.object({
       // @spec CFG-SCH-035
       barge_in: z.boolean().default(false),
       /** Sources whose final speech counts as a barge-in: `http`, `dir` or a connector source tag. */
-      barge_in_sources: z.array(z.string().regex(EARS_SOURCE_TAG, "must be http, dir or a source tag matching [a-z][a-z0-9-]{0,31}")).default(["discord"]),
+      barge_in_sources: z.array(text().regex(EARS_SOURCE_TAG, "must be http, dir or a source tag matching [a-z][a-z0-9-]{0,31}")).default(["discord"]),
       /** Words a transcript needs to count as a barge-in (a backchannel like "mm-hm" does not). */
       barge_in_min_words: z.number().int().min(1).default(2),
       /** Whether salience may interject: answer a sentence while the speaker is still talking (SAL-INTJ-001). Off by default. */
@@ -416,13 +425,13 @@ export const ConfigSchema = z.object({
         .array(
           z.object({
             /** Regex (case-insensitive) tested against the event text. */
-            match: z.string().min(1).refine((m) => { try { RegExp(m, "i"); return true; } catch { return false; } }, { message: "not a valid regular expression" }),
+            match: text().min(1).refine((m) => { try { RegExp(m, "i"); return true; } catch { return false; } }, { message: "not a valid regular expression" }),
             /** Which senses this reflex listens to. */
             on: z.array(z.enum(["chat", "speech", "vision"])).default(["chat", "speech", "vision"]),
             /** One is picked at random. */
-            say: z.array(z.string().min(1)).min(1),
+            say: z.array(text().min(1)).min(1),
             emotion: Emotion.default("surprised"),
-            gesture: z.string().optional(),
+            gesture: text().optional(),
             cooldown_ms: z.number().int().nonnegative().default(30000),
           }),
         )
@@ -537,7 +546,7 @@ export const ConfigSchema = z.object({
      * The voice, checked in the form of `engine` and resolved after parse (`resolveVoice`): blank is the engine's own voice
      * under kokoro and pocket, and stays blank under openai (CFG-SCH-056, CFG-SCH-057).
      */
-    voice: z.string().default(""),
+    voice: text().default(""),
     /** The bound on the wait for the first audio byte of a synthesis and on each gap between its chunks. */
     timeout_ms: z.number().int().positive().default(15000), // @spec CFG-SCH-058
     /** Pace multiplier sent to Kokoro-FastAPI (its accepted range is 0.25 to 4). */
@@ -563,23 +572,23 @@ export const ConfigSchema = z.object({
     fallback: z.object({
       /** Phrases the co-host says when a line fails to play; voice turns each into a clip. Empty turns the feature off. */
       lines: z.array(
-        z.string().max(200).refine((s) => s.trim().length > 0, "must not be empty"),
+        text().max(200).refine((s) => s.trim().length > 0, "must not be empty"),
       ).default([]), // @spec CFG-SCH-017
     }).prefault({}),
     /** The OpenAI-compatible speech server (`engine` openai). */
     openai: z.object({
       /** Empty or an http(s) URL; trailing slashes are dropped (CFG-SCH-060). */
       base_url: optionalUrl("must be empty or an http or https URL").transform((u) => u.replace(/\/+$/, "")).default(""), // @spec CFG-SCH-059, CFG-SCH-060
-      model: z.string().default(""), // @spec CFG-SCH-059
+      model: text().default(""), // @spec CFG-SCH-059
       /** A secret, delivered from the settings store (CFG-SEC-003). */
-      api_key: z.string().default(""), // @spec CFG-SCH-059
+      api_key: text().default(""), // @spec CFG-SCH-059
     }).prefault({}),
     /** The Pocket TTS server (`engine` pocket). */
     pocket: z.object({
       /** Empty (a configuration gap, CFG-SCH-062) or an http(s) URL. */
       url: optionalUrl("must be empty or an http or https URL").default("http://tts-pocket:8000"), // @spec CFG-SCH-061
       /** A secret, delivered from the settings store: only an owner who has accepted the gated Pocket TTS weights needs it (CFG-SEC-003). */
-      hf_token: z.string().default(""), // @spec CFG-SCH-061
+      hf_token: text().default(""), // @spec CFG-SCH-061
     }).prefault({}),
   }).transform((v, ctx) => ({ ...v, voice: resolveVoice(v.engine, v.voice, ctx) })),
   avatar: z.object({
@@ -603,7 +612,7 @@ export const ConfigSchema = z.object({
   // @spec CFG-SCH-097
   renderer: z.object({
     /** A `.vrm` file name in the model directory, or empty for the built-in placeholder model. */
-    model: z.string().max(80).refine((v) => v === "" || RENDERER_MODEL_NAME.test(v), "must be empty or a .vrm file name: a letter or digit first, then letters, digits, spaces, dots, underscores or hyphens, ending in .vrm").default(""), // @spec CFG-SCH-098
+    model: text().max(80).refine((v) => v === "" || RENDERER_MODEL_NAME.test(v), "must be empty or a .vrm file name: a letter or digit first, then letters, digits, spaces, dots, underscores or hyphens, ending in .vrm").default(""), // @spec CFG-SCH-098
     /** Camera distance multiplier. */
     zoom: z.number().min(0.5).max(3).default(1), // @spec CFG-SCH-099
     /** Vertical framing offset, in frame heights: 0 is centred, a positive value raises the model. */
@@ -618,24 +627,24 @@ export const ConfigSchema = z.object({
      * Read at start.
      */
     // @spec CFG-SCH-030
-    sources: z.array(z.string().regex(EARS_SOURCE_TAG, "must be http, dir or a source tag matching [a-z][a-z0-9-]{0,31}")).optional(),
+    sources: z.array(text().regex(EARS_SOURCE_TAG, "must be http, dir or a source tag matching [a-z][a-z0-9-]{0,31}")).optional(),
     /**
      * The `http` source's listener; port 0 picks a free port. It has no token key: its bearer is the listener key derived from
      * `CONTROL_TOKEN`, which the loader merges as `ears.http.verifier` from ears' credential delivery (CFG-SEC-020).
      */
     http: z.object({
-      host: z.preprocess((v) => v || "127.0.0.1", z.string()),
+      host: z.preprocess((v) => v || "127.0.0.1", text()),
       port: z.number().int().min(0).max(65535).default(8765),
     }).prefault(EMPTY_INPUT),
     /** The `dir` source: the directory polled for dropped `.wav` files (empty = not configured) and the poll period. */
     dir: z.object({
-      path: z.string().default(""),
+      path: text().default(""),
       poll_ms: z.number().int().positive().default(1000),
     }).prefault({}),
     silence_ms: z.number().int().positive().default(700),
     /** Sources deaf to the co-host's own voice while a line plays and for `echo_tail_ms` after (EARS-ECHO-004). */
     // @spec CFG-SCH-036
-    echo_suppress_sources: z.array(z.string().regex(EARS_SOURCE_TAG, "must be http, dir or a source tag matching [a-z][a-z0-9-]{0,31}")).default(["desktop"]),
+    echo_suppress_sources: z.array(text().regex(EARS_SOURCE_TAG, "must be http, dir or a source tag matching [a-z][a-z0-9-]{0,31}")).default(["desktop"]),
     echo_tail_ms: z.number().int().min(0).default(1500),
     /**
      * How a connector source's frames are cut into utterances: `silero` (default) runs a speech-activity detector over each
@@ -670,19 +679,19 @@ export const ConfigSchema = z.object({
       /** Empty or an http(s) URL; trailing slashes are dropped. */
       base_url: optionalUrl("must be empty or an http or https URL").transform((u) => u.replace(/\/+$/, "")).default(""), // @spec CFG-SCH-065
       /** A secret, delivered from the settings store (CFG-SEC-003). */
-      api_key: z.string().default(""), // @spec CFG-SCH-065
+      api_key: text().default(""), // @spec CFG-SCH-065
     }).prefault({}),
     /** The NVIDIA Nemotron speech-to-text server. */
     nemotron: z.object({
       url: optionalUrl("must be empty or an http or https URL").default("http://stt-nemotron:8080"), // @spec CFG-SCH-066
       /** A secret, delivered from the settings store (CFG-SEC-003). */
-      api_key: z.string().default(""), // @spec CFG-SCH-066
+      api_key: text().default(""), // @spec CFG-SCH-066
     }).prefault({}),
     /** The Kyutai speech-to-text server, with its end-of-turn detection. */
     kyutai: z.object({
       url: optionalUrl("must be empty or an http or https URL").default("http://stt-kyutai:8080"), // @spec CFG-SCH-067
       /** A secret, delivered from the settings store (CFG-SEC-003). */
-      api_key: z.string().default(""), // @spec CFG-SCH-067
+      api_key: text().default(""), // @spec CFG-SCH-067
       /** Whether the server's end-of-turn detection closes a sentence (`on`) or the silence gap does (`off`). */
       end_of_turn: z.preprocess((v) => v || "off", z.enum(["on", "off"])), // @spec CFG-SCH-068
       /** The end-of-turn probability needed to close a sentence: above 0 and below 1. */
@@ -690,7 +699,7 @@ export const ConfigSchema = z.object({
     }).prefault(EMPTY_INPUT),
     /** Live transcripts equal to one of these (case, spacing and edge punctuation ignored) are dropped: Whisper's silence hallucinations. */
     // @spec EARS-HEAR-010
-    drop_phrases: z.array(z.string()).default([]),
+    drop_phrases: z.array(text()).default([]),
     /**
      * Early reply: a provisional transcript of a sentence still being spoken, published `after_ms` into a pause (EARS-EARLY-001).
      * `max_per_utterance` caps the early transcripts of one utterance (EARS-EARLY-004). `after_ms` must stay below `silence_ms`.
@@ -730,7 +739,7 @@ export const ConfigSchema = z.object({
       file: z.object({
         enabled: z.boolean().default(false),
         /** Relative to the data directory; no absolute path and no `..` segment, so the output cannot write elsewhere. */
-        dir: z.string().refine((d) => d !== "" && !d.startsWith("/") && !/^[A-Za-z]:/.test(d) && !d.split(/[\\/]/).includes(".."), "must be a relative path without `..`").default("mouth/outputs"),
+        dir: text().refine((d) => d !== "" && !d.startsWith("/") && !/^[A-Za-z]:/.test(d) && !d.split(/[\\/]/).includes(".."), "must be a relative path without `..`").default("mouth/outputs"),
         /** The newest this many files are kept. */
         max_files: z.number().int().min(1).default(100),
       }).prefault({}),
@@ -739,7 +748,7 @@ export const ConfigSchema = z.object({
       http: z.object({
         enabled: z.boolean().default(false),
         /** Empty or an http(s) URL; empty while enabled leaves the output down. */
-        url: z.string().refine((u) => u === "" || /^https?:\/\/\S+$/.test(u), "must be empty or an http(s) URL").default(""),
+        url: text().refine((u) => u === "" || /^https?:\/\/\S+$/.test(u), "must be empty or an http(s) URL").default(""),
         timeout_ms: z.number().int().positive().default(5000),
         retries: z.number().int().nonnegative().default(3),
         max_queue: z.number().int().positive().default(20),
@@ -762,14 +771,14 @@ export const ConfigSchema = z.object({
       guild_id: DISCORD_ID,
       voice_channel_id: DISCORD_ID,
       /** The bot token (a secret, delivered from the settings store). */
-      token: z.string().default(""),
+      token: text().default(""),
     }).prefault({}),
   }).prefault({}),
   /** The machines and networks that count as the LAN for the egress rule (CFG-EGR-011); the whole section is optional. */
   // @spec CFG-SCH-071
   network: z.object({
     /** Host names, single addresses, dot suffixes and CIDR ranges. */
-    lan: z.array(z.string().refine(isLanEntry, "must be a host name, an IP address, a dot suffix such as .ts.net, or a CIDR range")).default([]),
+    lan: z.array(text().refine(isLanEntry, "must be a host name, an IP address, a dot suffix such as .ts.net, or a CIDR range")).default([]),
   }).optional(),
   /** MCP servers and tool permissions (CFG-SCH-075); no tool is enabled unless `tools.allow` names it. */
   tools: ToolsSchema,
@@ -798,7 +807,7 @@ export const ConfigSchema = z.object({
     /** The LAN listener's port (the sink page and audio only); applies at the dashboard's next start. */
     lan_port: PORT.default(3001), // @spec CFG-SCH-026
     /** Host names (besides IP addresses and `localhost`) a request to a listener other machines can reach may use; applies at the dashboard's next start. */
-    allowed_hosts: z.array(z.string().regex(HOST_NAME, "must be a host name only: no scheme, port or path (for example streampc or streampc.local)")).default([]), // @spec CFG-SCH-041
+    allowed_hosts: z.array(text().regex(HOST_NAME, "must be a host name only: no scheme, port or path (for example streampc or streampc.local)")).default([]), // @spec CFG-SCH-041
     /** Limits of the dashboard's test uploads. */
     inject: z.object({
       max_image_bytes: z.number().int().positive().default(8388608),
@@ -831,16 +840,17 @@ export const BROWSER_EXPRESSION_MAX = 64;
 /** Per-driver expression map: canonical emotion -> app-specific name, plus gestures. */
 // @spec CFG-SCH-007
 export const ExpressionMapSchema = z.record(
-  z.string(),
+  text(),
   z
-    .object({ gestures: z.record(z.string(), z.string()).prefault({}) })
-    .catchall(z.string()),
+    .object({ gestures: z.record(text(), text()).prefault({}) })
+    .catchall(text()),
 ).superRefine((map, ctx) => {
   // @spec CFG-SCH-101
   for (const [driver, block] of Object.entries(map)) {
-    if (driver !== "browser") continue;
     for (const [name, value] of Object.entries(block)) {
-      if (name !== "gestures" && typeof value === "string" && value.length > BROWSER_EXPRESSION_MAX) {
+      // @spec CFG-SCH-121
+      if (!name.isWellFormed()) ctx.addIssue({ code: "custom", path: [driver, name], message: UNPAIRED_SURROGATE });
+      if (driver === "browser" && name !== "gestures" && typeof value === "string" && value.length > BROWSER_EXPRESSION_MAX) {
         ctx.addIssue({ code: "custom", path: [driver, name], message: `must be at most ${BROWSER_EXPRESSION_MAX} characters` });
       }
     }

@@ -9,9 +9,7 @@ use crate::error::CoreError;
 use crate::pipeline::{self, Overrides};
 use crate::projection::{self, LoadOptions};
 
-fn parse(text: &str) -> Result<Value, CoreError> {
-    serde_json::from_str(text).map_err(|e| CoreError::new("invalid-json", format!("not JSON: {e}")))
-}
+use crate::json_text::parse;
 
 fn object(text: &str) -> Result<Map<String, Value>, CoreError> {
     match parse(text)? {

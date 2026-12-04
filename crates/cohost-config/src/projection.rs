@@ -94,9 +94,10 @@ fn not_written(file: &Path, why: &str) -> CoreError {
     err
 }
 
-/// Read and check the projection in `dir`: a missing file, one that is not JSON, or one that is not an object with `format` 1, a
-/// `unit`, a `revision` and a `sections` object fails with an error naming the file and who writes it.
-// @spec CFG-LOAD-007
+/// Read and check the projection in `dir`: a missing file, one that is not JSON, one that holds a text with an unpaired
+/// surrogate, or one that is not an object with `format` 1, a `unit`, a `revision` and a `sections` object fails with an error
+/// naming the file and who writes it.
+// @spec CFG-LOAD-007, CFG-LOAD-009
 pub fn read_projection(dir: &Path) -> Result<(PathBuf, Projection), CoreError> {
     let file = dir.join(PROJECTION_FILE);
     let text = match std::fs::read_to_string(&file) {
@@ -106,7 +107,15 @@ pub fn read_projection(dir: &Path) -> Result<(PathBuf, Projection), CoreError> {
         }
         Err(e) => return Err(e.into()),
     };
-    let raw: Value = serde_json::from_str(&text).map_err(|_| not_written(&file, "is not JSON"))?;
+    // The store writes no text with an unpaired surrogate (CFG-SCH-120), so the reader refuses a file that holds one, and says so.
+    let raw: Value = serde_json::from_str(&text).map_err(|_| {
+        let why = if crate::json_text::is_json_with_unpaired_surrogate(&text) {
+            "holds a text with an unpaired UTF-16 surrogate, which no write of the settings store produces"
+        } else {
+            "is not JSON"
+        };
+        not_written(&file, why)
+    })?;
     let Some(obj) = raw
         .as_object()
         .filter(|o| o.get("format").and_then(Value::as_i64) == Some(PROJECTION_FORMAT))

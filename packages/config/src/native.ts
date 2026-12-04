@@ -97,9 +97,21 @@ const NON_FINITE: ReadonlyMap<string, number> = new Map([Infinity, -Infinity, Na
 // @spec CORE-BND-001
 const toJson = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) => (typeof v === "number" && !Number.isFinite(v) ? `\u0000number:${v}` : v));
 
-/** The value of JSON text the addon returned: a marker as its number. */
+/**
+ * The marker the crate holds an unpaired UTF-16 surrogate as, which no Rust string can hold: a NUL character, `surrogate:` and
+ * the code unit's four hexadecimal digits (CORE-BND-001). The crate writes it for the escape `JSON.stringify` writes such a code
+ * unit as, so nothing is marked on the way in.
+ */
+const SURROGATE_MARK = /\u0000surrogate:(d[89a-f][0-9a-f]{2})/g;
+const unmarked = (text: string): string => (text.includes("\u0000surrogate:") ? text.replace(SURROGATE_MARK, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16))) : text);
+
+/** The value of JSON text the addon returned: a number's marker as the number, a surrogate's marker as the code unit, in values and in keys. */
 // @spec CORE-BND-001
-const json = (text: string): unknown => JSON.parse(text, (_key, v: unknown) => (typeof v === "string" ? (NON_FINITE.get(v) ?? v) : v));
+const json = (text: string): unknown => JSON.parse(text, (_key, v: unknown) => {
+  if (typeof v === "string") return NON_FINITE.get(v) ?? unmarked(v);
+  if (v === null || typeof v !== "object" || Array.isArray(v) || !Object.keys(v).some((k) => k.includes("\u0000surrogate:"))) return v;
+  return Object.fromEntries(Object.entries(v).map(([k, child]) => [unmarked(k), child]));
+});
 
 /** One problem of a parse: zod's issue code, the path of the key and the message. */
 export interface NativeIssue { code: string; path: (string | number)[]; message: string }

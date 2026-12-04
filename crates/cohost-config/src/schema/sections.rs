@@ -5,10 +5,11 @@ use std::sync::OnceLock;
 
 use serde_json::{Value, json};
 
-use super::engine::{Seg, fmt_num};
+use super::engine::{Seg, UNPAIRED_SURROGATE, fmt_num};
 use super::js_regex::{NOT_A_PATTERN, js_regexp_problem};
 use super::lan::is_lan_entry;
 use super::node::*;
+use crate::json_text::holds_unpaired_surrogate;
 
 /// The nine emotions (CFG-SCH-007).
 pub const EMOTIONS: &[&str] = &[
@@ -792,10 +793,15 @@ fn build_config() -> Node {
     ])
 }
 
+// @spec CFG-SCH-101, CFG-SCH-121
 fn expression_rule(v: Value, issues: &mut Rel) -> Value {
-    if let Some(block) = v.get("browser").and_then(Value::as_object) {
-        for (name, value) in block {
-            if name != "gestures"
+    for (driver, block) in v.as_object().into_iter().flatten() {
+        for (name, value) in block.as_object().into_iter().flatten() {
+            if holds_unpaired_surrogate(name) {
+                issues.push((vec![key(driver), key(name)], UNPAIRED_SURROGATE.to_string()));
+            }
+            if driver == "browser"
+                && name != "gestures"
                 && let Value::String(s) = value
                 && s.encode_utf16().count() > BROWSER_EXPRESSION_MAX
             {

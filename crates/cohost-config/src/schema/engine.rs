@@ -4,6 +4,7 @@
 use serde_json::{Map, Value};
 
 use super::node::{Kind, Node, NumCheck, Pre, StrCheck, compiled};
+use crate::json_text::holds_unpaired_surrogate;
 
 /// One step of a problem's path: an object key or a list index.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,6 +134,16 @@ pub fn fmt_num(n: f64) -> String {
         format!("{}{rest}e{sign}{}", &digits[..1], (point - 1).abs())
     };
     if n < 0.0 { format!("-{body}") } else { body }
+}
+
+/// The problem of a text that holds an unpaired UTF-16 surrogate (CFG-SCH-120).
+pub const UNPAIRED_SURROGATE: &str = "holds an unpaired UTF-16 surrogate, which is not valid text";
+
+/// Whether a problem stops the rules of the objects around it, as it stops zod's checks: a wrong type, a value outside an
+/// enum, a key outside a record's pattern, and a text that is not valid text.
+fn stops(issue: &Issue) -> bool {
+    matches!(issue.code, "invalid_type" | "invalid_value" | "invalid_key")
+        || issue.message == UNPAIRED_SURROGATE
 }
 
 fn add(issues: &mut Vec<Issue>, code: &'static str, path: &[Seg], message: String) {
@@ -285,7 +296,8 @@ fn parse_present(
             let mut out = Map::new();
             for (k, v) in map {
                 path.push(Seg::Key(k.clone()));
-                if !re.is_match(k).unwrap_or(false) {
+                // @spec CFG-SCH-121
+                if holds_unpaired_surrogate(k) || !re.is_match(k).unwrap_or(false) {
                     add(
                         issues,
                         "invalid_key",
@@ -328,9 +340,8 @@ fn parse_present(
         }
         Kind::OwnerSources => parse_owner_sources(value, path, issues),
     };
-    // A transform runs only when nothing failed; a rule runs unless a problem of the kind that stops zod's checks (a wrong
-    // type, a value outside an enum, a key outside a record's pattern) was found below it. A bound or a format that failed
-    // does not stop it.
+    // A transform runs only when nothing failed; a rule runs unless a problem of the kind that stops zod's checks (`stops`)
+    // was found below it. A bound or a format that failed does not stop it.
     if issues.len() == before
         && let Some(post) = node.post
     {
@@ -346,9 +357,7 @@ fn parse_present(
             });
         }
     }
-    let stopped = issues[before..]
-        .iter()
-        .any(|i| matches!(i.code, "invalid_type" | "invalid_value" | "invalid_key"));
+    let stopped = issues[before..].iter().any(stops);
     if !stopped && let Some(rule) = node.rule {
         let mut rel = Rel::new();
         rule(out.clone(), &mut rel);
@@ -404,6 +413,11 @@ fn parse_str(
         }
         return value.clone();
     };
+    // @spec CFG-SCH-120
+    if holds_unpaired_surrogate(s) {
+        add(issues, "custom", path, UNPAIRED_SURROGATE.to_string());
+        return value.clone();
+    }
     for check in checks {
         match check {
             StrCheck::Min(n) if utf16_len(s) < *n => add(

@@ -54,6 +54,48 @@ fn a_missing_or_malformed_projection_names_the_file_and_who_writes_it() {
     }
 }
 
+// @spec CFG-LOAD-009
+#[test]
+fn a_projection_with_an_unpaired_surrogate_is_refused_as_that_and_not_as_not_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("settings.json");
+    for text in [
+        r#"{"format":1,"unit":"chat","revision":1,"sections":{"cohost":{"name":"a\ud83d","streamer":"x"}}}"#,
+        r#"{"format":1,"unit":"chat","revision":1,"sections":{},"documents":{"personality":"\udc00"}}"#,
+        r#"{"format":1,"unit":"chat","revision":1,"sections":{"tools":{"servers":{"a\ud83d":{}}}}}"#,
+    ] {
+        fs::write(&file, text).unwrap();
+        let errors = [
+            read_projection(dir.path()).err().unwrap(),
+            load_config(&opts(dir.path())).err().unwrap(),
+            load_personality(dir.path()).err().unwrap(),
+            load_expressions(dir.path()).err().unwrap(),
+        ];
+        for err in errors {
+            assert_eq!(err.kind, "config");
+            assert!(
+                err.message.starts_with(&format!(
+                    "{} holds a text with an unpaired UTF-16 surrogate, which no write of the settings store produces: ",
+                    file.display()
+                )) && err
+                    .message
+                    .contains("written by the dashboard, cohostctl or the unit runner")
+                    && !err.message.contains("not JSON"),
+                "{}",
+                err.message
+            );
+            assert_eq!(err.problems[0].kind, "syntax");
+        }
+    }
+    // The escape of a whole pair is the character it writes.
+    fs::write(
+        &file,
+        r#"{"format":1,"unit":"chat","revision":1,"sections":{},"documents":{"personality":"😀"}}"#,
+    )
+    .unwrap();
+    assert_eq!(load_personality(dir.path()).unwrap(), "\u{1F600}");
+}
+
 // @spec CFG-LOAD-001
 #[test]
 fn only_the_held_sections_are_loaded_and_a_null_section_takes_its_defaults() {

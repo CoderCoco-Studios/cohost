@@ -39,9 +39,10 @@ test("every section of the example parses to the same value in Rust and in zod",
 
 /**
  * Values to try in place of a key's own: a wrong type of each kind, an empty string, null, a negative, a fraction, a huge number,
- * the first whole number past the safe range and numbers far past it on both sides, and the numbers that are not finite.
+ * the first whole number past the safe range and numbers far past it on both sides, the numbers that are not finite, and a
+ * text, a list entry and a key and value with an unpaired surrogate (CFG-SCH-120, CFG-SCH-121).
  */
-const PROBES: unknown[] = [null, "", " ", "x", "http://x", "ftp://x", 0, -1, 1.5, 1e9, 70000, true, false, [], {}, ["a"], { a: 1 }, 2 ** 53, 1e21, -1e300, Infinity, -Infinity, NaN];
+const PROBES: unknown[] = [null, "", " ", "x", "http://x", "ftp://x", 0, -1, 1.5, 1e9, 70000, true, false, [], {}, ["a"], { a: 1 }, 2 ** 53, 1e21, -1e300, Infinity, -Infinity, NaN, "\ud83d", "a\udc00b", ["\ud83d"], { "\ud83d": "\udc00" }];
 
 /** Every dotted path of the example's leaves and objects, to replace one at a time with each probe. */
 function paths(v: unknown, prefix: string[] = [], out: string[][] = []): string[][] {
@@ -59,7 +60,7 @@ function withValue(root: Record<string, unknown>, path: string[], value: unknown
   return copy;
 }
 
-// @spec CORE-SCH-001, CORE-SCH-005
+// @spec CORE-SCH-001, CORE-SCH-005, CFG-SCH-120, CFG-SCH-121
 test("each key of the example, replaced by each probe value, gives the same problems in Rust and in zod", () => {
   const diffs: string[] = [];
   for (const path of paths(example)) {

@@ -5,6 +5,7 @@
 pub mod atomic;
 pub mod error;
 pub mod json_api;
+pub mod json_text;
 pub mod paths;
 pub mod pipeline;
 pub mod projection;

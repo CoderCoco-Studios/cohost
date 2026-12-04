@@ -15,7 +15,7 @@ The variables below are every one cohost reads. None is a value you set to confi
 
 ## Internal wiring
 
-Where a service finds the other pieces before it can open the bus. These are not operator settings: the Compose file sets them in each [container](../../start/glossary.md#container)'s `environment` block (or the image sets them), the unit runner behind `mise run dev:<service>` sets them for a host-run service, and anything else uses the loopback default.
+Where a service finds the other pieces before it can open the bus. These are not operator settings: the Compose file sets them in each [container](../../start/glossary.md#container)'s `environment` block, the unit runner behind `mise run dev:<service>` sets them for a host-run service, and anything else uses the loopback default.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
@@ -27,11 +27,10 @@ Where a service finds the other pieces before it can open the bus. These are not
 | `VOICE_URL` | `http://127.0.0.1:8700` | The `voice` service's public base URL, which ends up in `voice.utterance`. Compose sets `http://voice:8700` |
 | `VOICE_PORT` | `8700` | The port `voice` listens on |
 | `COHOST_CREDENTIALS_FD` | unset | Set by the unit runner on a host-run service: the file descriptor (`3`) of the pipe its credentials arrive on |
-| `COHOST_VERSION` | `dev` | The version each service reports in its [heartbeat](../../start/glossary.md#heartbeat). The image build sets it |
 
 The folder holding a unit's projection (`settings.json`: the settings sections and documents the unit declares, no credential) is not an environment variable. Each service is started with the argument `--config-dir <folder>` (or `--config-dir=<folder>`): the Compose file's commands pass `/app/config`, where `data/projections/<unit>/` is mounted read-only, and the unit runner passes `data/projections/<unit>/` itself. A relative folder is taken from the working directory. Started without the argument, a service reads `config/` under the workspace root. `--config-dir` with no value, with an empty value or given twice stops the service at once with a one-line error.
 
-The data directory is `data/` under the workspace root (`/app/data` in the containers): the settings store (`store/cohost.db` and its `store/backups/`), files that must outlive a restart, such as the fallback clip cache, each program's log file (`logs/<program>.log`) and the projections (`projections/<unit>/`). The settings store's [master key](../../start/glossary.md#master-key) is `~/.config/cohost/master.key`, mode 0600, outside the checkout so a copy of the checkout, of `data/` or of a backup carries no key; its text, shown once, is the [recovery key](../../start/glossary.md#recovery-key) to keep in your password manager. Every service publishes its heartbeat every 5 seconds.
+The data directory is `data/` under the workspace root (`/app/data` in the containers): the settings store (`store/cohost.db` and its `store/backups/`), files that must outlive a restart, such as the fallback clip cache, each program's log file (`logs/<program>.log`) and the projections (`projections/<unit>/`). The settings store's [master key](../../start/glossary.md#master-key) is `~/.config/cohost/master.key`, mode 0600, outside the checkout so a copy of the checkout, of `data/` or of a backup carries no key; its text, shown once, is the [recovery key](../../start/glossary.md#recovery-key) to keep in your password manager. Every service publishes its [heartbeat](../../start/glossary.md#heartbeat) every 5 seconds, and the version in it is the `version` of the checkout's root `package.json`, on the host and in a container alike; no variable sets it.
 
 ## Set on Compose processes by the control plane
 

@@ -4,6 +4,8 @@ The `@cohost/shared` package as a segment: the one implementation of each runtim
 
 ## Status
 
+**Reported version:** 116 specs: 116 `[x]`, 0 `[ ]`, 0 `[D]`. A heartbeat's `version` is the workspace version, the root `package.json`'s `version` read once at module load, `unknown` when the file gives none; no environment variable sets it (SHARED-LIFE-006).
+
 **`--config-dir`:** 116 specs: 116 `[x]`, 0 `[ ]`, 0 `[D]`. `runService` ends a start whose `--config-dir` argument is malformed with one error line and status 1 before it opens the bus or waits for credentials (SHARED-BOOT-013, config CFG-DIR-009).
 
 **#372 settings-store:** 113 specs: 113 `[x]`, 0 `[ ]`, 0 `[D]`. Built and not yet used by `runService`: `receiveCredentials` and `checkCredentialsMessage` (`credentials.ts`, SHARED-BOOT-010) and the state-file helpers `writeStateFile` and `readStateFile` (`state.ts`, settings-store STORE-STATE-002). Open: SHARED-BOOT-002, 008, 009 and 011, the boot order for a unit that waits for its credentials, which the cut-over wires into `runService` ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.

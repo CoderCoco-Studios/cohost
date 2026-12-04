@@ -177,7 +177,7 @@ The publisher's mechanics are specified by shared-runtime (SHARED-LIFE-006 to 01
 
 `startHeartbeat(bus, { service, version?, mode, deps, detail?, intervalMs?, log? })` returns `{ ready(), degraded(detail?), stop() }`.
 
-- Payload fields: `service`, `instance` (the bus consumer name, `hostname-uuid8`), `pid`, `version` (option, else `COHOST_VERSION`, else `dev`), `startedAt` (`processStartedAt`, the module-load time), `state` (`starting`, `ready`, `degraded`, `stopping`), `deps` (`ok`, `down`, `n/a` per name), `mode` (`live`, `mock`, `off` by convention, a free string in the schema), optional `detail`, `intervalMs`.
+- Payload fields: `service`, `instance` (the bus consumer name, `hostname-uuid8`), `pid`, `version` (option, else the workspace version: the root `package.json`'s `version`, shared-runtime SHARED-LIFE-006), `startedAt` (`processStartedAt`, the module-load time), `state` (`starting`, `ready`, `degraded`, `stopping`), `deps` (`ok`, `down`, `n/a` per name), `mode` (`live`, `mock`, `off` by convention, a free string in the schema), optional `detail`, `intervalMs`.
 - Cadence: one `starting` publish at call time, a steady `setInterval` of `intervalMs`, an immediate publish on `ready()` or `degraded()`, and a watcher at `min(1000, intervalMs)` that republishes if `[state, deps, mode, detail]` changed. Both timers are `unref`ed.
 - A standing `detail` option is published in every state, including `starting` and after `ready()`. Precedence: explicit `degraded(detail)`, then `dependency down: ...`, then the standing detail (SHARED-LIFE-013).
 - `intervalMs` is 5000, fixed (SHARED-LIFE-007); the option exists for tests.
@@ -233,7 +233,6 @@ Configuration (`config.ts`): `loadControlConfig({ advanced })` is used by the da
 |---|---|---|
 | `CONTROL_TOKEN` | no control-plane or dashboard code as a credential; `mise run dashboard:unlock` from its own process environment when the owner sets it there (dashboard DASH-SHELL-UNL-007) | cohost's one lock, kept by the owner (in a password manager) and set with `mise run config:token`; the settings store holds only its verifier (settings-store STORE-TOK-002). Defined non-empty in the environment of the dashboard or the control plane, it is refused by the control plane before any container starts and by the dashboard at start (CTRL-RUNTIME-014, settings-store STORE-TOK-005) |
 | `REDIS_URL` | `Bus` (via `@cohost/config` `urls.redis()`), CLI, healthcheck | bus address; internal wiring (a Compose constant in containers, the loopback default on the host, config CFG-ENV-013), not an operator setting |
-| `COHOST_VERSION` | `startHeartbeat` (`packages/shared/src/lifecycle.ts`) | reported version (default `dev`), set by the image build |
 
 Consumers of this segment: dashboard `control.ts` (`setupControl`, warns on a non-loopback bind and on `--advanced`), `routes.ts` (401 without the token or a session cookie, body parsing of `mode` and `isolated`, refusal-to-status map unknown 404 / forbidden 403, and the stack routes), `feed.ts`, `index.ts`; and the compose healthcheck. Those files are specified in the dashboard segment; this segment owns the semantics they delegate to. The bearer gate guards mutations only: the LAN is the trust boundary, so health reads (`GET /services`, the WebSocket feed) stay open.
 

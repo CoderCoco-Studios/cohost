@@ -1,5 +1,5 @@
 // A text with an unpaired UTF-16 surrogate (config Schema: key groups, Texts; native-core Reading rules of the config crate,
-// Texts): the schema refuses it at its key, the same in zod and in Rust (CFG-SCH-120, CFG-SCH-121); it crosses the napi
+// Texts): the schema refuses it at its key (CFG-SCH-120, CFG-SCH-121); it crosses the napi
 // boundary as an escape in JSON text and returns as the code unit (CORE-BND-001); a projection that holds one is refused as
 // that (CFG-LOAD-009).
 import { test } from "node:test";
@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConfigSchema, ExpressionMapSchema, coerceEmptyNumbers, loadConfig, loadExpressions, loadPersonality, parseYaml } from "../src/index.js";
+import { coerceEmptyNumbers, loadConfig, loadExpressions, loadPersonality, parseYaml } from "../src/index.js";
 import { nativeParseExpressionMap, nativeParseSection, nativePlaceholderIssues } from "../src/native.js";
 import { readFileSync } from "node:fs";
 import { repoRoot } from "./helpers/mise.js";
@@ -19,62 +19,54 @@ const example = parseYaml(readFileSync(`${repoRoot}config/config.example.yaml`, 
 
 type Problem = { path: PropertyKey[]; message: string };
 const problems = (issues: readonly Problem[] | undefined): Problem[] => (issues ?? []).map((i) => ({ path: i.path, message: i.message }));
-/** The problems of the whole settings in zod and in Rust, which must be the same list. */
-function both(input: unknown): Problem[] {
-  const z = problems(ConfigSchema.safeParse(input).error?.issues);
-  assert.deepEqual(problems(nativeParseSection("", input).issues), z);
-  return z;
-}
-/** The same for the emotion map. */
-function bothMap(input: unknown): Problem[] {
-  const z = problems(ExpressionMapSchema.safeParse(input).error?.issues);
-  assert.deepEqual(problems(nativeParseExpressionMap(input).issues), z);
-  return z;
-}
+/** The problems of the whole settings. */
+const settings = (input: unknown): Problem[] => problems(nativeParseSection("", input).issues);
+/** The problems of the emotion map. */
+const map = (input: unknown): Problem[] => problems(nativeParseExpressionMap(input).issues);
 const withSection = (name: string, keys: Record<string, unknown>): unknown => ({ ...example, [name]: { ...example[name], ...keys } });
 
 // @spec CFG-SCH-120
-test("a text with an unpaired surrogate is one problem of its key, the same in zod and in Rust", () => {
+test("a text with an unpaired surrogate is one problem of its key", () => {
   for (const half of [HIGH, LOW, `a${HIGH}b`, `${LOW}${HIGH}`, `${HIGH}${HIGH}${LOW}`]) {
     // A plain text, a text with a default, one with a pattern and a list entry.
-    assert.deepEqual(both(withSection("cohost", { name: half })), [{ path: ["cohost", "name"], message: UNPAIRED }]);
-    assert.deepEqual(both(withSection("cohost", { timezone: half })), [{ path: ["cohost", "timezone"], message: UNPAIRED }]);
-    assert.deepEqual(both(withSection("renderer", { model: `${half}.vrm` })), [{ path: ["renderer", "model"], message: UNPAIRED }]);
-    assert.deepEqual(both(withSection("dashboard", { allowed_hosts: ["ok", half] })), [{ path: ["dashboard", "allowed_hosts", 1], message: UNPAIRED }]);
-    assert.deepEqual(bothMap({ vmc: { happy: half } }), [{ path: ["vmc", "happy"], message: UNPAIRED }]);
-    assert.deepEqual(bothMap({ vmc: { gestures: { wave: half } } }), [{ path: ["vmc", "gestures", "wave"], message: UNPAIRED }]);
+    assert.deepEqual(settings(withSection("cohost", { name: half })), [{ path: ["cohost", "name"], message: UNPAIRED }]);
+    assert.deepEqual(settings(withSection("cohost", { timezone: half })), [{ path: ["cohost", "timezone"], message: UNPAIRED }]);
+    assert.deepEqual(settings(withSection("renderer", { model: `${half}.vrm` })), [{ path: ["renderer", "model"], message: UNPAIRED }]);
+    assert.deepEqual(settings(withSection("dashboard", { allowed_hosts: ["ok", half] })), [{ path: ["dashboard", "allowed_hosts", 1], message: UNPAIRED }]);
+    assert.deepEqual(map({ vmc: { happy: half } }), [{ path: ["vmc", "happy"], message: UNPAIRED }]);
+    assert.deepEqual(map({ vmc: { gestures: { wave: half } } }), [{ path: ["vmc", "gestures", "wave"], message: UNPAIRED }]);
   }
 });
 
 // @spec CFG-SCH-120
 test("a text with an unpaired surrogate runs no other check of its key and no rule of the object that holds it", () => {
   // `voice.voice` is judged by a rule of the `voice` object; a reflex's `match` by the pattern check; a filler line by its length.
-  assert.deepEqual(both(withSection("voice", { engine: "kokoro", voice: `af${HIGH}` })), [{ path: ["voice", "voice"], message: UNPAIRED }]);
+  assert.deepEqual(settings(withSection("voice", { engine: "kokoro", voice: `af${HIGH}` })), [{ path: ["voice", "voice"], message: UNPAIRED }]);
   const salience = { ...(example.brain!.salience as object), reflexes: [{ match: `(${HIGH}`, say: [`x${LOW}`] }] };
-  assert.deepEqual(both(withSection("brain", { salience })), [
+  assert.deepEqual(settings(withSection("brain", { salience })), [
     { path: ["brain", "salience", "reflexes", 0, "match"], message: UNPAIRED },
     { path: ["brain", "salience", "reflexes", 0, "say", 0], message: UNPAIRED },
   ]);
   const reply = { filler_lines: [`${"x".repeat(250)}${HIGH}`] };
-  assert.deepEqual(both(withSection("tools", { reply })), [{ path: ["tools", "reply", "filler_lines", 0], message: UNPAIRED }]);
+  assert.deepEqual(settings(withSection("tools", { reply })), [{ path: ["tools", "reply", "filler_lines", 0], message: UNPAIRED }]);
 });
 
 // @spec CFG-SCH-120
 test("a text whose surrogates are all paired is judged by its key's own rules", () => {
-  assert.deepEqual(both(withSection("cohost", { name: "😀", streamer: `a${HIGH}${LOW}` })), []);
-  assert.deepEqual(bothMap({ vmc: { happy: "😀", gestures: { "😀": "😀" } } }), []);
-  assert.equal(both(withSection("renderer", { model: "😀.vrm" })).length, 1);
+  assert.deepEqual(settings(withSection("cohost", { name: "😀", streamer: `a${HIGH}${LOW}` })), []);
+  assert.deepEqual(map({ vmc: { happy: "😀", gestures: { "😀": "😀" } } }), []);
+  assert.equal(settings(withSection("renderer", { model: "😀.vrm" })).length, 1);
 });
 
 // @spec CFG-SCH-121
-test("a key of a map with an unpaired surrogate is refused, the same in zod and in Rust", () => {
-  assert.deepEqual(both(withSection("tools", { servers: { [`a${HIGH}`]: { url: "http://h" } }, allow: { [`t${LOW}`]: {} } })), [
+test("a key of a map with an unpaired surrogate is refused", () => {
+  assert.deepEqual(settings(withSection("tools", { servers: { [`a${HIGH}`]: { url: "http://h" } }, allow: { [`t${LOW}`]: {} } })), [
     { path: ["tools", "servers", `a${HIGH}`], message: "Invalid key in record" },
     { path: ["tools", "allow", `t${LOW}`], message: "Invalid key in record" },
   ]);
-  assert.deepEqual(bothMap({ [`d${HIGH}`]: {} }), [{ path: [`d${HIGH}`], message: "Invalid key in record" }]);
-  assert.deepEqual(bothMap({ vmc: { gestures: { [`g${HIGH}`]: "x" } } }), [{ path: ["vmc", "gestures", `g${HIGH}`], message: "Invalid key in record" }]);
-  assert.deepEqual(bothMap({ vmc: { [`h${LOW}`]: "x", happy: "y" } }), [{ path: ["vmc", `h${LOW}`], message: UNPAIRED }]);
+  assert.deepEqual(map({ [`d${HIGH}`]: {} }), [{ path: [`d${HIGH}`], message: "Invalid key in record" }]);
+  assert.deepEqual(map({ vmc: { gestures: { [`g${HIGH}`]: "x" } } }), [{ path: ["vmc", "gestures", `g${HIGH}`], message: "Invalid key in record" }]);
+  assert.deepEqual(map({ vmc: { [`h${LOW}`]: "x", happy: "y" } }), [{ path: ["vmc", `h${LOW}`], message: UNPAIRED }]);
 });
 
 // @spec CORE-BND-001

@@ -1,5 +1,5 @@
 schema_version: 2
-last_updated: 2026-11-30
+last_updated: 2026-12-04
 
 # Taxonomy is navigational only and lists the top-level nodes of the design tree.
 #
@@ -194,7 +194,7 @@ arrows:
     blocks: [dashboard/say]
     blockedBy: [config, event-bus, connections]
     detail: ears.md
-    next: "196 specs: 190 [x], 4 [ ], 2 [D]. #396: a preview never opens the echo gate (EARS-ECHO-010). #372 built: EARS-ENG-008 and EARS-SRC-013 take credentials and the listener key from the delivery. Open: the desktop capture helper's hardware-only parts (EARS-SRC-014, 018, 019, 022). The Nemotron and Kyutai adapters are built; their live run against the servers (#190) is manual."
+    next: "197 specs: 191 [x], 4 [ ], 2 [D]. The desktop capture helper and the example clients take the ears listener key on standard input, never CONTROL_TOKEN (EARS-SRC-021, EARS-EX-002), and `mise run desktop-audio` pipes it from the settings store (EARS-SRC-024). #396: a preview never opens the echo gate (EARS-ECHO-010). #372 built: EARS-ENG-008 and EARS-SRC-013 take credentials and the listener key from the delivery. Open: the desktop capture helper's hardware-only parts (EARS-SRC-014, 018, 019, 022). The Nemotron and Kyutai adapters are built; their live run against the servers (#190) is manual."
     drift: null
 
   salience:
@@ -473,7 +473,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [control-plane, settings-store]
     detail: dashboard/shell.md
-    next: "70 specs: 70 [x], 0 [ ], 0 [D]. Open: none; the visual checks are the design's Manual verification."
+    next: "70 specs: 70 [x], 0 [ ], 0 [D]. `mise run dashboard:unlock` takes the token at a hidden prompt or from standard input and refuses CONTROL_TOKEN in its environment (DASH-SHELL-UNL-007). Open: none; the visual checks are the design's Manual verification."
     drift: null
 
   dashboard/settings:
@@ -617,7 +617,7 @@ arrows:
     blocks: [control-plane, dashboard/server, dashboard/host, dashboard/shell, dashboard/settings, deployment, module-contract, shared-runtime, memory/reflection, memory/runtime, chat, avatar]
     blockedBy: [config]
     detail: settings-store.md
-    next: "74 specs: 73 [x], 1 [ ], 0 [D]. #416: the write refuses a personality or a credential with an unpaired UTF-16 surrogate at its path (STORE-SET-009), a tree, a map of sections or an import plan that holds one crosses the facade as given and its import is refused at its key, and an export or part text that holds one is an issue of that file (STORE-SET-010, STORE-IO-007). #385 built: an emotion map save rewrites the projections of the units that declare the expressions document (STORE-PROJ-007). #393 step 1 built: the fixed key path with a test-only override (STORE-KEY-001), the token refused in the process environment only (STORE-TOK-005), the stack read `Store.stackRead()` (STORE-SET-008). #372 steps 1 to 3 built: the package and its config:* tasks, the projections and the delivery, the unit runner, the boot order, the state files, the outbox, and the dashboard's cut-over. Step 4 built: the docs site describes the store. #382: the store-opening tasks are raw (STORE-KEY-002) and the test environment has no default key path (STORE-KEY-001). Open: STORE-DB-007 (no migration until schema version 2)."
+    next: "75 specs: 74 [x], 1 [ ], 0 [D]. `mise run config:listener-key` prints the ears listener key alone on standard output (STORE-TASK-007), and CONTROL_TOKEN in the environment is refused by the unlock task too, no program exempt (STORE-TOK-005). #416: the write refuses a personality or a credential with an unpaired UTF-16 surrogate at its path (STORE-SET-009), a tree, a map of sections or an import plan that holds one crosses the facade as given and its import is refused at its key, and an export or part text that holds one is an issue of that file (STORE-SET-010, STORE-IO-007). #385 built: an emotion map save rewrites the projections of the units that declare the expressions document (STORE-PROJ-007). #393 step 1 built: the fixed key path with a test-only override (STORE-KEY-001), the token refused in the process environment only (STORE-TOK-005), the stack read `Store.stackRead()` (STORE-SET-008). #372 steps 1 to 3 built: the package and its config:* tasks, the projections and the delivery, the unit runner, the boot order, the state files, the outbox, and the dashboard's cut-over. Step 4 built: the docs site describes the store. #382: the store-opening tasks are raw (STORE-KEY-002) and the test environment has no default key path (STORE-KEY-001). Open: STORE-DB-007 (no migration until schema version 2)."
     drift: null
 
 

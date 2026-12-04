@@ -5,10 +5,9 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFile, spawnSync } from "node:child_process";
-import { createHmac } from "node:crypto";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { createServer, type IncomingHttpHeaders } from "node:http";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -34,9 +33,9 @@ const nodeOk = (() => {
 const clipPath = path.join(tmp, "clip.wav");
 writeFileSync(clipPath, wavWrap(Buffer.alloc(32000), 16000, 1));
 
-/** The control token the clients are run with, and the listener key the listener holds (control-plane CTRL-RUNTIME-017). */
+/** The listener key the listener holds and the clients are handed on standard input, and a control token no client may use. */
+const KEY = "67ed33ea3112c4bf1508bfca5a994b3c32d7de97ebf774f9cd18fc085f7517fb";
 const TOKEN = "f00dfeedf00dfeedf00dfeedf00dfeedf00dfeedf00dfeed";
-const KEY = createHmac("sha256", TOKEN).update("cohost/ears-listener/v1").digest("hex");
 
 async function listener(verifier = KEY) {
   const bus = new FakeBus();
@@ -47,16 +46,18 @@ async function listener(verifier = KEY) {
 }
 
 interface Run { code: number; stdout: string; stderr: string }
-/** Runs a client with `CONTROL_TOKEN` set to `TOKEN` unless `env` says otherwise (`undefined` leaves it unset). */
-function run(cmd: string, args: string[], env: Record<string, string | undefined> = { CONTROL_TOKEN: TOKEN }): Promise<Run> {
-  const e: NodeJS.ProcessEnv = { ...process.env };
-  delete e.CONTROL_TOKEN;
-  for (const [k, v] of Object.entries(env)) if (v !== undefined) e[k] = v;
+/** Runs a client with `stdin` (the listener key and a newline by default) piped to it, and `env` added to the environment. */
+function run(cmd: string, args: string[], o: { stdin?: string; env?: Record<string, string> } = {}): Promise<Run> {
+  const e: NodeJS.ProcessEnv = { ...process.env, ...o.env };
+  if (!o.env?.CONTROL_TOKEN) delete e.CONTROL_TOKEN;
   return new Promise((resolve) => {
-    execFile(cmd, args, { env: e, timeout: 30_000 }, (err, stdout, stderr) => {
+    const child = execFile(cmd, args, { env: e, timeout: 30_000 }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === "number" ? (err as unknown as { code: number }).code : 1) : 0;
       resolve({ code, stdout, stderr });
     });
+    // A client that fails before it reads may have closed the pipe already.
+    child.stdin!.on("error", () => undefined);
+    child.stdin!.end(o.stdin ?? `${KEY}\n`);
   });
 }
 
@@ -86,11 +87,11 @@ for (const c of clients) {
   });
 
   // @spec EARS-EX-002
-  test(`${c.name} derives the listener key from the trimmed CONTROL_TOKEN and sends it, never the token; without the variable it exits 1 and sends nothing`, { skip: c.skip }, async () => {
+  test(`${c.name} sends the trimmed listener key it reads from standard input, uses no CONTROL_TOKEN, and with an empty input exits 1 and sends nothing`, { skip: c.skip }, async () => {
     const l = await listener();
     try {
-      const withToken = await run(c.cmd, to(c, l.url), { CONTROL_TOKEN: `  ${TOKEN}\t` });
-      assert.equal(withToken.code, 0, withToken.stderr);
+      const piped = await run(c.cmd, to(c, l.url), { stdin: `  ${KEY}\t\r\n` });
+      assert.equal(piped.code, 0, piped.stderr);
       assert.deepEqual(speakers(l.bus), ["http"], "answered 200 and heard");
     } finally {
       await l.cap.stop();
@@ -100,16 +101,48 @@ for (const c of clients) {
     await new Promise<void>((r) => spy.listen(0, "127.0.0.1", r));
     try {
       const url = `http://127.0.0.1:${(spy.address() as { port: number }).port}/audio`;
-      await run(c.cmd, to(c, url));
+      await run(c.cmd, to(c, url), { env: { CONTROL_TOKEN: TOKEN } });
       assert.equal(seen.length, 1);
       assert.equal(seen[0]!["content-type"], "audio/wav");
-      assert.equal(seen[0]!.authorization, `Bearer ${KEY}`, "the derived key, never the token");
-      for (const env of [{ CONTROL_TOKEN: "" }, { CONTROL_TOKEN: undefined }]) {
-        const r = await run(c.cmd, to(c, url), env);
-        assert.equal(r.code, 1, JSON.stringify(env));
-        assert.match(r.stderr, /CONTROL_TOKEN/);
+      assert.equal(seen[0]!.authorization, `Bearer ${KEY}`, "the key as given, whatever CONTROL_TOKEN holds");
+      for (const stdin of ["", "\n", " \t\r\n"]) {
+        for (const env of [{}, { CONTROL_TOKEN: TOKEN }] as Record<string, string>[]) {
+          const r = await run(c.cmd, to(c, url), { stdin, env });
+          assert.equal(r.code, 1, JSON.stringify([stdin, env]));
+          assert.match(r.stderr, /mise run config:listener-key/);
+          assert.doesNotMatch(r.stderr, /CONTROL_TOKEN/);
+        }
       }
-      assert.equal(seen.length, 1, "nothing sent without the variable");
+      assert.equal(seen.length, 1, "nothing sent without a key");
+    } finally {
+      spy.close();
+    }
+  });
+
+  // @spec EARS-EX-002
+  test(`${c.name} asks for the key without echo when its standard input is a terminal`, { skip: c.skip || (!has("script") && "util-linux script is not installed") }, async () => {
+    const seen: IncomingHttpHeaders[] = [];
+    const spy = createServer((req, res) => { seen.push(req.headers); req.resume(); res.end("{}"); });
+    await new Promise<void>((r) => spy.listen(0, "127.0.0.1", r));
+    try {
+      const url = `http://127.0.0.1:${(spy.address() as { port: number }).port}/audio`;
+      const quoted = [c.cmd, ...to(c, url)].map((w) => `'${w.replaceAll("'", `'\\''`)}'`).join(" ");
+      // `script` gives the client a pseudo-terminal; the key and Enter are typed once the prompt shows, as a person would.
+      const shown = await new Promise<string>((resolve) => {
+        const child = spawn("script", ["-qec", quoted, "/dev/null"], { stdio: ["pipe", "pipe", "ignore"] });
+        const timer = setTimeout(() => child.kill(), 30_000);
+        let out = "";
+        let typed = false;
+        child.stdout.on("data", (d: Buffer) => {
+          out += d.toString("utf8");
+          if (!typed && out.includes("listener key: ")) { typed = true; child.stdin.write(`${KEY}\r`); }
+        });
+        child.on("close", () => { clearTimeout(timer); resolve(out); });
+      });
+      assert.equal(seen.length, 1, shown);
+      assert.equal(seen[0]!.authorization, `Bearer ${KEY}`);
+      assert.match(shown, /listener key: /, "the prompt");
+      assert.ok(!shown.includes(KEY), "the typed key is not echoed");
     } finally {
       spy.close();
     }
@@ -169,6 +202,28 @@ for (const c of clients) {
   });
 }
 
+// @spec EARS-EX-002
+test("send.sh starts curl with the key in no argument and no environment variable: the header goes to curl's standard input", { skip: !has("curl") && "curl not installed" }, async () => {
+  const real = spawnSync("sh", ["-c", "command -v curl"], { encoding: "utf8" }).stdout.trim();
+  const bin = mkdtempSync(path.join(tmp, "bin-"));
+  const record = path.join(bin, "seen");
+  writeFileSync(path.join(bin, "curl"), `#!/bin/sh\n{ printf '%s\\n' "$@"; env; } > '${record}'\nexec '${real}' "$@"\n`);
+  chmodSync(path.join(bin, "curl"), 0o755);
+  const l = await listener();
+  try {
+    const r = await run("sh", [path.join(dir, "send.sh"), clipPath, l.url], { env: { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` } });
+    assert.equal(r.code, 0, r.stderr);
+    const seen = readFileSync(record, "utf8");
+    assert.match(seen, /^-H\n@-$/m, "curl reads the header from its standard input");
+    assert.ok(!seen.includes(KEY), "the key is in no argument and no environment variable of curl");
+    assert.deepEqual(speakers(l.bus), ["http"], "and the clip was accepted with it");
+  } finally {
+    await l.cap.stop();
+  }
+  const src = readFileSync(path.join(dir, "send.sh"), "utf8");
+  assert.doesNotMatch(src, /openssl|hmac/i, "handed the key, the script derives nothing");
+});
+
 // @spec EARS-EX-004
 test("send.sh exits non-zero and still prints the reply body when the status is not 200", { skip: !has("curl") && "curl not installed" }, async () => {
   const l = await listener("ab".repeat(32)); // another key: the clip is refused 401
@@ -186,7 +241,7 @@ test("send_clip.py imports only the standard library and send-clip.ts only node:
   const py = readFileSync(path.join(dir, "send_clip.py"), "utf8");
   const mods = [...py.matchAll(/^\s*(?:import|from)\s+([A-Za-z_][\w.]*)/gm)].map((m) => m[1]!.split(".")[0]!);
   assert.ok(mods.length > 0);
-  const stdlib = new Set(["os", "sys", "urllib", "json", "http", "pathlib", "hmac", "hashlib"]);
+  const stdlib = new Set(["getpass", "sys", "urllib", "json", "http", "pathlib"]);
   for (const m of mods) assert.ok(stdlib.has(m), `non-stdlib import ${m}`);
 
   const ts = readFileSync(path.join(dir, "send-clip.ts"), "utf8");

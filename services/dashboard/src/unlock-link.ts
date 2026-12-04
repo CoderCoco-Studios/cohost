@@ -2,38 +2,43 @@
  * `mise run dashboard:unlock`: asks the running dashboard for a fresh unlock link and prints it (DASH-SHELL-UNL-007). The request
  * carries the control token (`POST /unlock/link`, DASH-SHELL-UNL-006), so it gives nothing the token does not already give.
  */
+import { controlTokenRefusal } from "@cohost/control";
 import { peekStore, processIo, type StoreOptions } from "@cohost/store";
 import { unlockBase } from "./access.js";
 import { recoveryAddress } from "./recovery.js";
 import { parseUnlockArgs } from "./args.js";
 
 export interface UnlockLinkDeps {
-  /** Read for `CONTROL_TOKEN` only; this process's environment by default. */
+  /** Looked at only to refuse a control token in it (STORE-TOK-005); this process's environment by default. */
   env?: NodeJS.ProcessEnv;
   /** The `--host <address>` the dashboard was started with (DASH-SRV-CTRL-012); `127.0.0.1` when absent. */
   host?: string;
-  /** Asks for the token on the terminal without echo; undefined when there is no terminal. */
-  askToken?: () => Promise<string> | undefined;
+  /** Reads the token from standard input: asked for without echo on a terminal, read to its end otherwise. */
+  readToken?: () => Promise<string>;
   /** Where the settings store is (tests); the default otherwise. */
   store?: Pick<StoreOptions, "dataDir">;
 }
 
+/** Standard input as the token's one source: a hidden prompt on a terminal, the whole of a pipe otherwise. */
+function readTokenFromStdin(): Promise<string> {
+  const io = processIo();
+  return io.stdinIsTTY ? io.askHidden("control token: ") : io.readStdin();
+}
+
 /**
- * The link, or why there is none. The token is `CONTROL_TOKEN` of this process's own environment when set (a password
- * manager's runner), else asked for on the terminal without echo. The dashboard is found at the `--host` address (default
- * `127.0.0.1`) and the port read from the stored `dashboard` section through a read-only open, the schema default when the
- * store cannot be read, as config recovery mode reads it. No other environment variable is read.
+ * The link, or why there is none. The token comes from standard input, asked for without echo on a terminal and read to its
+ * end from a pipe (`op read <reference> | mise run dashboard:unlock`), never from an argument or the environment: a
+ * `CONTROL_TOKEN` defined there is refused before anything is read, as the dashboard and the control plane refuse it. The
+ * dashboard is found at the `--host` address (default `127.0.0.1`) and the port read from the stored `dashboard` section
+ * through a read-only open, the schema default when the store cannot be read, as config recovery mode reads it. No other
+ * environment variable is read.
  */
 // @spec DASH-SHELL-UNL-007, STORE-TOK-005
 export async function freshUnlockLink(d: UnlockLinkDeps = {}): Promise<{ ok: true; url: string } | { ok: false; why: string }> {
-  const env = d.env ?? process.env;
-  let token = (env.CONTROL_TOKEN ?? "").trim();
-  if (token === "") {
-    const asked = d.askToken ? d.askToken() : process.stdin.isTTY ? processIo().askHidden("control token: ") : undefined;
-    if (asked === undefined) return { ok: false, why: "no control token given: set CONTROL_TOKEN in this command's environment, or run it in a terminal to be asked for it" };
-    token = (await asked).trim();
-    if (token === "") return { ok: false, why: "no control token given" };
-  }
+  const refusal = controlTokenRefusal(d.env ?? process.env);
+  if (refusal !== undefined) return { ok: false, why: refusal };
+  const token = (await (d.readToken ?? readTokenFromStdin)()).trim();
+  if (token === "") return { ok: false, why: "no control token given: type it at the prompt, or pipe it to standard input" };
   const base = unlockBase(d.host ?? "127.0.0.1", recoveryAddress(peekStore(d.store)).port);
   let res: Response;
   try {

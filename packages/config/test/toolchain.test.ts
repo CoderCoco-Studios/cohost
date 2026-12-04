@@ -204,11 +204,13 @@ test("the installer installs system-wide only Docker, the NVIDIA container toolk
 // ---------------------------------------------------------------------------------------------- the task surface (DEPLOY-TOOL-005 to -016)
 
 const CONFIG_TASKS = ["get", "set", "reset", "secret", "personality", "token", "key", "reset-credentials", "export", "import", "backup", "restore", "check", "project"].map((c) => `config:${c}`);
+// config:listener-key is a config:* task with a run of its own shape (settings-store STORE-TASK-007).
+const LISTENER_KEY_TASK = "config:listener-key";
 
 // @spec DEPLOY-TOOL-005
 test("mise.toml defines every task of the command surface, one dev:<service> per service but the dashboard", () => {
   const names = new Set(miseTasks().keys());
-  for (const n of ["install", "build:native", "build:ts", "build:ui", "build", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:rust-example", "dev", "infra:up", "infra:down", "dashboard", "dashboard:ui", "cohostctl", ...CONFIG_TASKS, "deliver", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "bench:config", "bench:store", "bench:control", "bench:dashboard", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
+  for (const n of ["install", "build:native", "build:ts", "build:ui", "build", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:rust-example", "dev", "infra:up", "infra:down", "dashboard", "dashboard:ui", "desktop-audio", "cohostctl", ...CONFIG_TASKS, LISTENER_KEY_TASK, "deliver", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "bench:config", "bench:store", "bench:control", "bench:dashboard", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
     assert.ok(names.has(n), `task ${n}`);
   }
   for (const s of devServices) assert.ok(names.has(`dev:${s}`), `dev:${s}`);
@@ -224,6 +226,33 @@ test("the config:* tasks and deliver run their entry points after building their
   }
   assert.deepEqual(task("config:project").run, ["tsc -b packages/store", "node packages/store/dist/cli/index.js project"]);
   assert.deepEqual(task("deliver").run, ["tsc -b packages/control", "node packages/control/dist/cli.js deliver"], "deliver runs cohostctl deliver");
+  assert.equal(task(LISTENER_KEY_TASK).run.at(-1), "node packages/store/dist/cli/index.js listener-key");
+});
+
+// @spec STORE-TASK-007
+test("config:listener-key has no dependency and every run line before its last sends standard output to standard error", () => {
+  const t = task(LISTENER_KEY_TASK);
+  assert.deepEqual(t.depends ?? [], [], "mise prints a dependency's standard output on its own");
+  assert.deepEqual(t.run, ["mise run build:native install >&2", "tsc -b packages/store >&2", "node packages/store/dist/cli/index.js listener-key"]);
+  for (const line of t.run.slice(0, -1)) assert.match(line, / >&2$/, line);
+});
+
+// @spec EARS-SRC-024
+test("desktop-audio builds the store package and the helper, then pipes the listener key from the store into the helper's --key-stdin", () => {
+  const t = task("desktop-audio");
+  assert.deepEqual(t.depends, ["build:native", "install"]);
+  assert.equal(t.raw, true);
+  assert.deepEqual(t.run, [
+    "tsc -b packages/store",
+    "cargo build --release -p cohost-desktop-audio",
+    "node packages/store/dist/cli/index.js listener-key | target/release/cohost-desktop-audio --key-stdin",
+  ]);
+  assert.doesNotMatch(JSON.stringify(t.env ?? null), /KEY|TOKEN|SECRET/i, "no credential in the task's environment");
+});
+
+// @spec EARS-EX-002
+test("the example audio clients' tasks are raw, so their hidden prompt reaches the terminal", () => {
+  for (const n of ["example:audio-send:sh", "example:audio-send:py", "example:audio-send:ts"]) assert.equal(task(n).raw, true, n);
 });
 
 /** A run line's problem when it is not a direct tool call: a package.json script, pnpm run/exec/--filter/-r. */
@@ -905,7 +934,7 @@ test("the test-environment scan flags a data directory or key file set without C
 });
 
 // The tasks that open the settings store and may print the recovery key or ask for a value without echo.
-const RAW_TASKS = [...CONFIG_TASKS, "dashboard", "dashboard:unlock", "deliver", "cohostctl", "reflect", "consolidate", "reembed"];
+const RAW_TASKS = [...CONFIG_TASKS, LISTENER_KEY_TASK, "dashboard", "dashboard:unlock", "desktop-audio", "deliver", "cohostctl", "reflect", "consolidate", "reembed"];
 
 // @spec DEPLOY-TOOL-024, STORE-KEY-002
 test("the tasks that open the settings store are raw, so mise gives them the terminal", () => {

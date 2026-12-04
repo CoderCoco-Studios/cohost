@@ -2,6 +2,7 @@
  * Process lifecycle: the per-process shutdown sequence and the heartbeat publisher. Moved here from
  * `@cohost/bus` (which keeps only the transport) so the bus no longer imports its own heartbeat module.
  */
+import { readFileSync } from "node:fs";
 import type { Logger } from "@cohost/config";
 import type { EventInput } from "@cohost/bus";
 
@@ -127,6 +128,24 @@ function heartbeatInterval(option: number | undefined): number {
  * deps/mode change (checked at least once a second), and `stopping` on
  * shutdown (before the service's own onShutdown callback runs).
  */
+/** The `version` of the `package.json` at `file`, or `unknown` when the file cannot be read or parsed or holds no non-empty string one. */
+export function readWorkspaceVersion(file: URL): string {
+  try {
+    const pkg: unknown = JSON.parse(readFileSync(file, "utf8"));
+    const version = pkg !== null && typeof pkg === "object" ? (pkg as { version?: unknown }).version : undefined;
+    return typeof version === "string" && version !== "" ? version : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+/**
+ * The version a heartbeat reports: the workspace root's `package.json` `version`, read once at load. This module is
+ * `packages/shared/src/` on a host run and `packages/shared/dist/` in a build, and the root is three directories above either
+ * (`/app` in the image, which ships the whole workspace). No environment variable sets it.
+ */
+export const workspaceVersion = readWorkspaceVersion(new URL("../../../package.json", import.meta.url));
+
 // @spec SHARED-LIFE-006, SHARED-LIFE-007, SHARED-LIFE-008, SHARED-LIFE-009, SHARED-LIFE-010, SHARED-LIFE-011, SHARED-LIFE-013, SHARED-LIFE-014
 export function startHeartbeat(bus: HealthPublisher, opts: HeartbeatOptions): Heartbeat {
   const intervalMs = heartbeatInterval(opts.intervalMs);
@@ -149,7 +168,7 @@ export function startHeartbeat(bus: HealthPublisher, opts: HeartbeatOptions): He
       service: opts.service,
       instance: bus.consumer,
       pid: process.pid,
-      version: opts.version ?? process.env.COHOST_VERSION ?? "dev",
+      version: opts.version ?? workspaceVersion,
       startedAt: processStartedAt,
       state,
       deps,

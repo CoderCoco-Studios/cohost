@@ -64,7 +64,7 @@ Adding or removing a dependency is the one thing that is not a task: run `pnpm a
 | `deliver` | Runs `cohostctl deliver`: delivers credentials to every running unit that waits for them. After a reboot the containers wait, reporting `waiting for credentials`, until the dashboard starts or this runs |
 | `infra:up` | `doctor:docker`, then `mise run cohostctl -- compose up -d redis postgres ollama tts stt`: the infrastructure for the dev loop, from [Compose](../../start/glossary.md#docker-compose) |
 | `infra:down` | `mise run cohostctl -- compose stop redis postgres ollama tts stt`: stops those containers |
-| `dev:<service>` | Builds what changed, then runs one service through the unit runner (`packages/control/dist/run-unit.js`), which writes the unit's projection, points `CONFIG_DIR` at it and passes the unit's credentials on a pipe (`dev:salience`, `dev:cortex`, and so on for each folder under `services/` except `dashboard`). `mise watch --restart dev:<service>` rebuilds and restarts it on every saved change |
+| `dev:<service>` | Builds what changed, then runs one service through the unit runner (`packages/control/dist/run-unit.js`), which writes the unit's projection, names its folder in the service's `--config-dir` argument and passes the unit's credentials on a pipe (`dev:salience`, `dev:cortex`, and so on for each folder under `services/` except `dashboard`). `mise watch --restart dev:<service>` rebuilds and restarts it on every saved change |
 | `dev` | Every `dev:<service>` task under one `mise watch --restart`, against the infrastructure from `infra:up`; see [Developer setup](../dev-setup.md) |
 
 ### Settings

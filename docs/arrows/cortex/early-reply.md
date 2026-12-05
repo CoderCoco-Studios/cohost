@@ -4,7 +4,7 @@ The early reply: a provisional think prepared on an early transcript, held until
 
 ## Status
 
-**MAPPED.** 45 specs: 45 implemented, 0 gaps, 0 deferred. The early reply (#225) is built; no audit pass has run on it yet.
+**MAPPED.** 45 specs: 45 implemented, 0 gaps, 0 deferred. The early reply is built; no audit pass has run on it yet.
 
 Orientation:
 

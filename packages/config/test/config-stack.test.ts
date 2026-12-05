@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ConfigSchema, PRESENTATION, parseYaml } from "../src/index.js";
+import { PRESENTATION, parseYaml, safeParseConfig } from "../src/index.js";
 import { MINIMAL_YAML, captureWarnings, exampleYaml, isolateEnv, loadSettings } from "./helpers/config-sandbox.js";
 
 // The `stack` section: the Compose choices the control plane makes on the host (config design, Schema: key groups).
@@ -11,7 +11,7 @@ const baseCfg = () => ({
   cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} },
   voice: {}, avatar: { vtube_studio: { host: "h" }, vmc: { host: "h" } }, ears: {}, dashboard: {}, brain: {},
 });
-const parse = (stack: unknown) => ConfigSchema.safeParse({ ...baseCfg(), stack });
+const parse = (stack: unknown) => safeParseConfig({ ...baseCfg(), stack });
 const stackOf = (stack: unknown) => {
   const r = parse(stack);
   assert.ok(r.success, JSON.stringify(r.error?.issues));
@@ -24,7 +24,7 @@ const issuePaths = (stack: unknown): string[] => {
 
 // @spec CFG-SCH-115
 test("stack is an optional section; stack.gpu is auto, on or off, blank or absent to auto, anything else fails naming the key", () => {
-  assert.equal(ConfigSchema.safeParse(baseCfg()).success, true, "settings without a stack section load");
+  assert.equal(safeParseConfig(baseCfg()).success, true, "settings without a stack section load");
   assert.equal(stackOf({}).gpu, "auto");
   assert.equal(stackOf({ gpu: "" }).gpu, "auto");
   assert.equal(stackOf({ gpu: null }).gpu, "auto");

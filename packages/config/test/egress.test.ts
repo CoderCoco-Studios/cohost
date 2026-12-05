@@ -1,7 +1,7 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import dns from "node:dns";
-import { ConfigSchema, egressDestinations, type Config } from "../src/index.js";
+import { egressDestinations, type Config, parseConfig } from "../src/index.js";
 import { isolateEnv } from "./helpers/config-sandbox.js";
 
 isolateEnv();
@@ -10,7 +10,7 @@ const base = () => ({
   cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} },
   voice: {}, avatar: { vtube_studio: { host: "h" }, vmc: { host: "h" } }, ears: {}, dashboard: {}, brain: {},
 });
-const cfg = (over: Record<string, unknown> = {}): Config => ConfigSchema.parse({ ...base(), ...over });
+const cfg = (over: Record<string, unknown> = {}): Config => parseConfig({ ...base(), ...over });
 const entries = (over: Record<string, unknown> = {}) => egressDestinations(cfg(over));
 const of = (over: Record<string, unknown>, service: string) => entries(over).filter((e) => e.service === service);
 const one = (over: Record<string, unknown>, service: string) => {

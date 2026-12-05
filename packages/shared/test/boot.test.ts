@@ -265,6 +265,33 @@ test("a service that is no unit, with no replaced loader, reads no projection an
   }
 });
 
+// @spec SHARED-BOOT-013
+test("a malformed --config-dir argument is logged as one line and ends the process with status 1 before the bus, the credentials wait, the configuration and main", async () => {
+  const saved = process.argv;
+  try {
+    for (const [args, fault] of [[["--config-dir"], /has no value/], [["--config-dir", ""], /has an empty value/], [["--config-dir", "/a", "--config-dir=/b"], /more than once/]] as const) {
+      process.argv = [...saved.slice(0, 2), ...args];
+      // a unit that gets no credentials message, one that waits for one, a program that is no unit, and a replaced loader
+      for (const [service, extra] of [["mouth", { loadConfig: undefined }], ["chat", { loadConfig: undefined, receiveCredentials: async () => { throw new Error("waited for credentials"); } }], ["not-a-unit", { loadConfig: undefined }], ["mouth", {}]] as const) {
+        const r = rig(extra as never);
+        let ran = false;
+        await runService({ service, health: () => { r.order.push("health"); return health() as never; }, main: async () => { ran = true; }, ...r.env } as never);
+        assert.deepEqual(r.exits, [1], service);
+        assert.equal(ran, false, service);
+        assert.deepEqual(r.order, [], `${service}: no configuration, bus, heartbeat or shutdown hook`);
+        const errors = r.lines.filter((l) => l.level === "error").map((l) => String(l.msg));
+        assert.equal(errors.length, 1, service);
+        assert.match(errors[0]!, /^--config-dir /);
+        assert.match(errors[0]!, fault);
+        assert.ok(!errors[0]!.includes("\n"), "one line");
+        assert.deepEqual(r.lines.filter((l) => l.level === "warn"), [], `${service}: nothing else is reported`);
+      }
+    }
+  } finally {
+    process.argv = saved;
+  }
+});
+
 // @spec SHARED-BOOT-002
 test("a health spec that throws on the loaded configuration is logged and ends the process with status 1, with no bus and no main", async () => {
   const r = rig();

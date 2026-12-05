@@ -1,5 +1,5 @@
 //! The HTTP post against a local listener standing in for ears' `POST /audio`.
-use cohost_desktop_audio::post::{DEFAULT_URL, PostError, post_clip, resolve_token};
+use cohost_desktop_audio::post::{DEFAULT_URL, PostError, post_clip};
 use cohost_desktop_audio::retry::{Backoff, ClipQueue, Disposition, FailureLog, disposition};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -92,29 +92,6 @@ fn the_default_url_is_ears_loopback_listener_tagged_desktop() {
     assert_eq!(DEFAULT_URL, "http://127.0.0.1:8765/audio?source=desktop");
 }
 
-// @spec EARS-SRC-021
-#[test]
-fn the_flag_wins_over_the_environment_and_an_empty_value_counts_as_unset() {
-    assert_eq!(
-        resolve_token(Some("a".into()), Some("b".into())).as_deref(),
-        Some("a")
-    );
-    assert_eq!(resolve_token(None, Some("b".into())).as_deref(), Some("b"));
-    assert_eq!(
-        resolve_token(Some(String::new()), Some("b".into())).as_deref(),
-        Some("b")
-    );
-    assert_eq!(
-        resolve_token(Some("a".into()), Some(String::new())).as_deref(),
-        Some("a")
-    );
-    assert_eq!(
-        resolve_token(Some(String::new()), Some(String::new())),
-        None
-    );
-    assert_eq!(resolve_token(None, None), None);
-}
-
 // @spec EARS-SRC-020
 #[tokio::test]
 async fn connection_failures_and_400_408_429_5xx_are_retried_other_refusals_are_dropped() {
@@ -199,9 +176,9 @@ fn a_failure_is_logged_when_first_seen_and_when_it_changes_not_while_it_repeats(
 // @spec EARS-SRC-020
 #[test]
 fn a_dropped_refusal_carries_a_log_line_with_its_status() {
-    match disposition(&PostError::Status(401)) {
-        Disposition::Drop(line) => assert!(line.contains("401"), "{line}"),
-        Disposition::Retry => panic!("401 must be dropped"),
+    match disposition(&PostError::Status(413)) {
+        Disposition::Drop(line) => assert!(line.contains("413"), "{line}"),
+        Disposition::Retry => panic!("413 must be dropped"),
     }
     assert!(matches!(
         disposition(&PostError::Status(400)),
@@ -341,4 +318,18 @@ fn a_colon_in_the_host_must_be_bracketed_and_the_path_takes_no_space_hash_or_con
         assert!(parse_http_target(bad).is_err(), "{bad:?} accepted");
     }
     assert!(parse_http_target("http://[::1]:8765/audio?source=desktop").is_ok());
+}
+
+// @spec EARS-SRC-021, EARS-SRC-020
+#[test]
+fn a_401_is_dropped_with_a_line_that_says_to_start_the_helper_again_for_the_current_key() {
+    match disposition(&PostError::Status(401)) {
+        Disposition::Drop(line) => {
+            assert!(line.contains("401"), "{line}");
+            assert!(line.contains("refused the listener key"), "{line}");
+            assert!(line.contains("mise run desktop-audio"), "{line}");
+            assert!(line.contains("mise run config:listener-key"), "{line}");
+        }
+        Disposition::Retry => panic!("401 must be dropped"),
+    }
 }

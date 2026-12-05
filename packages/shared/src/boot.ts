@@ -1,5 +1,5 @@
 import { Bus } from "@cohost/bus";
-import { createLogger, loadConfig as defaultLoadConfig, unitSettings, type Config, type Logger } from "@cohost/config";
+import { configDir, createLogger, loadConfig as defaultLoadConfig, unitSettings, type Config, type Logger } from "@cohost/config";
 import { onShutdown as defaultOnShutdown, startHeartbeat, type Heartbeat, type HealthPublisher, type HeartbeatSpec } from "./lifecycle.js";
 import { receiveCredentials as defaultReceive, type CredentialsReceiver, type ReceivedCredentials } from "./credentials.js";
 
@@ -60,15 +60,25 @@ export function getsCredentials(service: string): boolean {
  * then `main` (SHARED-BOOT-009). A program that is no unit reads no projection; its configuration holds no section
  * (SHARED-BOOT-012). A configuration that does not load, or a heartbeat spec that throws on it, or a `main` that throws, ends the
  * process with status 1; SIGINT and SIGTERM run the teardown steps (5 s in all) and stop the bus, while waiting too. It never
- * declares readiness.
+ * declares readiness. A `--config-dir` argument that names no folder (config CFG-DIR-009) ends the process with status 1 and
+ * one logged line before any of that (SHARED-BOOT-013).
  */
-// @spec SHARED-BOOT-001, SHARED-BOOT-002, SHARED-BOOT-003, SHARED-BOOT-004, SHARED-BOOT-005, SHARED-BOOT-006, SHARED-BOOT-007, SHARED-BOOT-008, SHARED-BOOT-009, SHARED-BOOT-011, SHARED-BOOT-012, STORE-DLV-004
+// @spec SHARED-BOOT-001, SHARED-BOOT-002, SHARED-BOOT-003, SHARED-BOOT-004, SHARED-BOOT-005, SHARED-BOOT-006, SHARED-BOOT-007, SHARED-BOOT-008, SHARED-BOOT-009, SHARED-BOOT-011, SHARED-BOOT-012, SHARED-BOOT-013, STORE-DLV-004
 export async function runService<B extends BootBus = Bus>(opts: RunServiceOptions<B>): Promise<void> {
   const { service, health, main } = opts;
   const log = opts.log ?? createLogger(service);
   const exit = opts.exit ?? ((code: number) => process.exit(code));
   const registerShutdown = opts.onShutdown ?? defaultOnShutdown;
   const stopTimeoutMs = opts.stopTimeoutMs ?? 5000;
+  // The argument that names the config directory is checked before anything is opened or waited for, so a start with a
+  // malformed one fails at once instead of reading another folder or waiting for credentials first (SHARED-BOOT-013).
+  try {
+    configDir();
+  } catch (err) {
+    log.error(err instanceof Error ? err.message : String(err));
+    exit(1);
+    return;
+  }
   // A program that is no unit of the manifest (an example, a service before its manifest entry) has no projection to read:
   // its configuration holds no section (SHARED-BOOT-012).
   const isUnit = unitSettings(service) !== undefined;

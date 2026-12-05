@@ -55,7 +55,8 @@ Adding or removing a dependency is the one thing that is not a task: run `pnpm a
 | Task | What it does |
 | --- | --- |
 | `dashboard` | Rebuilds the documentation site when the docs changed (`docs:build`), then builds `services/dashboard` and runs it on the host, so the docs it serves match your checkout. If the docs build fails, it says so and the dashboard still starts, without fresh docs; only a failed dashboard build stops it. It refuses to start while the settings store holds no control token (set one with `mise run config:token`) or while its own process environment defines `CONTROL_TOKEN`. Its flags are read once at start: `--host <address>` is where the full dashboard listens (default `127.0.0.1`; another address, such as `0.0.0.0`, opens it to other machines, the control token and the unlock cookie then crossing the network in cleartext, and the startup log prints the URL it actually listens on), `--advanced` lets Redis and [Postgres](../../start/glossary.md#postgres) be stopped and restarted from the dashboard (still behind the token), and `--open` opens the unlock link in the browser once it listens. At start it prints a one-time unlock link to the terminal (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`, pinned at the bottom of the terminal until a browser is unlocked), delivers credentials to every running unit that waits for them, and, when the settings store cannot be used, serves the config recovery screen instead of exiting. It is the one thing you start by hand |
-| `dashboard:unlock` | Prints a fresh one-time unlock link (`http://127.0.0.1:3000/unlock?n=...`) for the running dashboard, as `mise run dashboard` prints at start. It takes the control token from `CONTROL_TOKEN` in its own environment (export it in that shell from your password manager), or else asks for it without echo; `--host <address>` names the address the dashboard was started with (default `127.0.0.1`), and the port comes from the setting `dashboard.port` (the default when the store cannot be read), and asks the dashboard through `POST /unlock/link`. It exits 1 and says why when no token is given, the dashboard is not running at that address, or the token is refused. See [HTTP routes](http.md#dashboard-unlock) |
+| `desktop-audio` | Builds the desktop capture helper and starts it with the `ears` listener key piped from the settings store, so you set nothing; helper flags go after `--`. See [Send audio to ears](../extend/audio-in.md#capture-this-computer-s-audio) |
+| `dashboard:unlock` | Prints a fresh one-time unlock link (`http://127.0.0.1:3000/unlock?n=...`) for the running dashboard, as `mise run dashboard` prints at start. It asks for the control token without echo, or reads it from standard input when something is piped in (`op read <reference> \| mise run dashboard:unlock`, with your password manager's own command); it takes no token from an argument or the environment, and refuses to run while its environment defines `CONTROL_TOKEN`. `--host <address>` names the address the dashboard was started with (default `127.0.0.1`), and the port comes from the setting `dashboard.port` (the default when the store cannot be read), and asks the dashboard through `POST /unlock/link`. It exits 1 and says why when no token is given, the dashboard is not running at that address, or the token is refused. See [HTTP routes](http.md#dashboard-unlock) |
 | `dashboard:ui` | The dashboard UI's Vite dev server |
 | `cohostctl` | Builds `packages/control`, then runs `cohostctl` with the arguments after `--` (see below) |
 | `reflect` | The reflection pass of `memory`, through the unit runner: appends a dated block of bullets to `## Learned` in the personality, which the runner saves to the settings store when the pass exits cleanly |
@@ -64,7 +65,7 @@ Adding or removing a dependency is the one thing that is not a task: run `pnpm a
 | `deliver` | Runs `cohostctl deliver`: delivers credentials to every running unit that waits for them. After a reboot the containers wait, reporting `waiting for credentials`, until the dashboard starts or this runs |
 | `infra:up` | `doctor:docker`, then `mise run cohostctl -- compose up -d redis postgres ollama tts stt`: the infrastructure for the dev loop, from [Compose](../../start/glossary.md#docker-compose) |
 | `infra:down` | `mise run cohostctl -- compose stop redis postgres ollama tts stt`: stops those containers |
-| `dev:<service>` | Builds what changed, then runs one service through the unit runner (`packages/control/dist/run-unit.js`), which writes the unit's projection, points `CONFIG_DIR` at it and passes the unit's credentials on a pipe (`dev:salience`, `dev:cortex`, and so on for each folder under `services/` except `dashboard`). `mise watch --restart dev:<service>` rebuilds and restarts it on every saved change |
+| `dev:<service>` | Builds what changed, then runs one service through the unit runner (`packages/control/dist/run-unit.js`), which writes the unit's projection, names its folder in the service's `--config-dir` argument and passes the unit's credentials on a pipe (`dev:salience`, `dev:cortex`, and so on for each folder under `services/` except `dashboard`). `mise watch --restart dev:<service>` rebuilds and restarts it on every saved change |
 | `dev` | Every `dev:<service>` task under one `mise watch --restart`, against the infrastructure from `infra:up`; see [Developer setup](../dev-setup.md) |
 
 ### Settings
@@ -86,9 +87,10 @@ mise run config:key -- --show
 | `config:personality` | Prints the personality, or edits it in `$EDITOR` with `--edit` |
 | `config:token` | Sets the control token: a generated one, printed once, or your own with `--stdin` |
 | `config:key` | The master key: `--show`, `--confirm`, `--rotate` or `--restore` |
+| `config:listener-key` | Prints the `ears` listener key, alone on standard output, for a pipe into a program that sends audio to `ears`; exits 1 while no control token was ever set |
 | `config:reset-credentials` | Deletes every stored credential and generated key after a typed confirmation, and makes a new master key |
 | `config:export` | Exports the settings as YAML: `config:export -- [file] [--secrets]` |
-| `config:import` | Imports an export, or parts (`--settings`, `--personality`, `--expressions`, `--secrets`); `--dry-run` writes nothing |
+| `config:import` | Imports an export, or parts (`--settings`, `--personality`, `--expressions`, `--secrets`); `--dry-run` writes nothing. A file that is not valid UTF-8 is refused by name |
 | `config:backup` | Takes a backup of the settings store |
 | `config:restore` | Restores a backup: `config:restore -- <file>` |
 | `config:check` | Lists every problem that stops the settings store's use; prints `ok` when there is none |
@@ -117,7 +119,7 @@ Each program under `examples/` that a page tells you to run has a task; the [Ext
 | `example:hook-try` | One request to each hook of a running hook server |
 | `example:model-stub:py`, `example:model-stub:ts` | The example model server stub on port 8901 |
 | `example:model-try` | The example requests against a running model server (its base URL after `--`) |
-| `example:audio-send:sh`, `example:audio-send:py`, `example:audio-send:ts` | Sends a WAV clip to the `http` source of `ears` |
+| `example:audio-send:sh`, `example:audio-send:py`, `example:audio-send:ts` | Sends a WAV clip to the `http` source of `ears`, the listener key on standard input (`mise run config:listener-key \| mise run example:audio-send:py -- clip.wav`) |
 | `example:audio-wav:sox`, `example:audio-wav:ffmpeg` | Converts a recording to the WAV `ears` expects |
 | `example:rust-bus` | The Rust bus example |
 | `example:now-playing` | The example TypeScript service |

@@ -4,6 +4,7 @@ import http from "node:http";
 import net from "node:net";
 import { WebSocket, WebSocketServer } from "ws";
 import { hostPermitted, startListeners, type Listeners } from "../src/host.js";
+import { LOOPBACK_BROWSER, LOOPBACK_OTHER_ALLOWED, LOOPBACK_OTHER_SPELLINGS, LOOPBACK_REFUSED, getWithHosts, upgradeWithHosts } from "./host-spellings.js";
 
 // The Host rule of every listener other machines can reach (the LAN listener, and the full surface when it is not bound to
 // loopback), and the Origin rule of its state-changing route (`POST /sink`), as one table per surface.
@@ -163,4 +164,46 @@ test("a full surface bound to loopback keeps its own Host rule: loopback names o
   for (const [host, ok] of [["localhost:3000", true], ["127.0.0.1:3000", true], ["[::1]:3000", true], ["192.168.1.5:3000", false], ["streampc:3000", false], ["evil.example", false]] as const) {
     assert.equal(await send(b.l.fullPort, "GET", "/health", { host }), ok ? 200 : 403, host);
   }
+});
+
+// The loopback-bound full surface (DASH-HOST-004), over real sockets so each Host header is sent as written.
+
+// @spec DASH-HOST-004
+test("loopback-bound full surface: every spelling a browser sends for a supported way of opening the dashboard is served, and a /ws upgrade with it completes", async () => {
+  const b = await boot("127.0.0.1");
+  for (const host of [...LOOPBACK_BROWSER, ...LOOPBACK_OTHER_ALLOWED]) {
+    const before = b.hits.length;
+    assert.equal((await getWithHosts(b.l.fullPort, "/personality", [host])).status, 200, host);
+    assert.equal(b.hits.length - before, 1, `${host}: served`);
+    assert.equal((await upgradeWithHosts(b.l.fullPort, [host])).status, 101, `upgrade, Host ${host}`);
+  }
+  // The HTTP parser removes the white space around a header value before the check sees it.
+  assert.equal((await getWithHosts(b.l.fullPort, "/health", ["  localhost:3000  "])).status, 200);
+});
+
+// @spec DASH-HOST-004
+test("loopback-bound full surface: every other spelling of a loopback address, an empty Host and no Host are answered 403 forbidden like a foreign name, and nothing runs", async () => {
+  const b = await boot("127.0.0.1");
+  const foreign = await getWithHosts(b.l.fullPort, "/personality", ["rebind.evil.example:3000"]);
+  assert.deepEqual(foreign, { status: 403, body: "forbidden" });
+  for (const host of [...LOOPBACK_OTHER_SPELLINGS, ...LOOPBACK_REFUSED, ""]) {
+    for (const path of ["/health", "/personality"]) {
+      assert.deepEqual(await getWithHosts(b.l.fullPort, path, [host]), foreign, `GET ${path} Host ${JSON.stringify(host)}`);
+    }
+    assert.equal((await upgradeWithHosts(b.l.fullPort, [host])).status, 403, `upgrade, Host ${JSON.stringify(host)}`);
+  }
+  assert.deepEqual(await getWithHosts(b.l.fullPort, "/personality", []), foreign, "HTTP/1.0 with no Host");
+  assert.equal((await upgradeWithHosts(b.l.fullPort, [])).status, 403, "upgrade with no Host");
+  assert.deepEqual(b.hits, [], "no refused request reached a route");
+  assert.equal(b.wss.clients.size, 0);
+});
+
+// @spec DASH-HOST-004
+test("loopback-bound full surface: of several Host headers the first is judged", async () => {
+  const b = await boot("127.0.0.1");
+  assert.equal((await getWithHosts(b.l.fullPort, "/health", ["evil.example", "localhost:3000"])).status, 403);
+  assert.equal((await getWithHosts(b.l.fullPort, "/health", ["127.1", "127.0.0.1"])).status, 403);
+  assert.deepEqual(b.hits, []);
+  assert.equal((await getWithHosts(b.l.fullPort, "/health", ["localhost:3000", "evil.example"])).status, 200);
+  assert.equal((await upgradeWithHosts(b.l.fullPort, ["evil.example", "localhost:3000"])).status, 403);
 });

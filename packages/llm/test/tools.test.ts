@@ -3,11 +3,11 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { ConfigSchema } from "@cohost/config";
+import { configSection } from "@cohost/config";
 import { OpenAICompatible, Ollama, ChatError } from "../src/index.js";
 
 const llmCfg = (over: Record<string, unknown> = {}) =>
-  ConfigSchema.shape.llm.parse({ provider: "openai", model: "m", embed_model: "e", ...over });
+  configSection("llm").parse({ provider: "openai", model: "m", embed_model: "e", ...over });
 const hello = [{ role: "user" as const, content: "hello" }];
 const stopsAll = ["\n\n", "\n[chat]", "\n[voice]", "\n[screen]"];
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

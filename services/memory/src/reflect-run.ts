@@ -84,7 +84,7 @@ export interface ReflectCommandDeps extends ReflectDeps {
   setExitCode?: (code: number) => void;
 }
 
-// @spec MEM-REFLECT-009
+// @spec MEM-REFLECT-009, MEM-REFLECT-016
 /** The `reflect` command: one pass; any failure is logged as `reflect failed` with exit code 1, and the store is closed either way. */
 export async function runReflectCommand({ setExitCode = (code) => { process.exitCode = code; }, ...deps }: ReflectCommandDeps): Promise<void> {
   try {

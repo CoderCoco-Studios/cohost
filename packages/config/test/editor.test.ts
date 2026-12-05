@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parse as parseYaml } from "yaml";
-import { readSection, applySection, sectionJsonSchema, sectionSecrets, schemaAt, SECRET_PATHS, ISOLATION_OVERRIDES } from "../src/index.js";
+import { readSection, applySection, sectionJsonSchema, sectionSecrets, sectionExists, SECRET_PATHS, ISOLATION_OVERRIDES } from "../src/index.js";
 
 /** Stored settings as the settings store nests its sections (`store.settingsTree()`): sparse, only the keys the owner set. */
 const TREE: Record<string, unknown> = parseYaml(`
@@ -34,7 +34,7 @@ dashboard: {}
 const ok = (r: ReturnType<typeof applySection>) => { assert.ok(r.ok, JSON.stringify(r)); return r; };
 
 // @spec MOD-CFG-001, MOD-CFG-002
-test("sectionJsonSchema renders a section from the zod schema with defaults, enums, bounds and secret marks", () => {
+test("sectionJsonSchema renders a section from the schema with defaults, enums, bounds and secret marks", () => {
   const voice = sectionJsonSchema("voice") as any;
   assert.equal(voice.type, "object");
   assert.deepEqual(voice.properties.engine.enum, ["kokoro", "openai", "pocket", "stub"]);
@@ -54,7 +54,7 @@ test("sectionJsonSchema renders a section from the zod schema with defaults, enu
   const leaf = sectionJsonSchema("brain.working_memory_events") as any;
   assert.equal(leaf.type, "integer");
   assert.deepEqual((sectionJsonSchema("brain.salience") as any).properties.module.properties.kind.enum, ["rules", "llm", "http"]);
-  assert.equal(schemaAt("nope"), undefined);
+  assert.equal(sectionExists("nope"), false);
 });
 
 // @spec MOD-CFG-002

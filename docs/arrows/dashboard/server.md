@@ -4,7 +4,7 @@ The dashboard server: process wiring, the one HTTP handler and its gate, the Web
 
 ## Status
 
-**MAPPED.** 89 specs: 89 implemented, 0 gaps, 0 deferred. The dashboard takes `--host <address>`, `--advanced` and `--open` as its own arguments and reads no environment variable for them (DASH-SRV-CTRL-003, -007, -008, -012); the gate checks a bearer against the settings store's verifier and accepts an unlocked browser's session cookie (DASH-SRV-CTRL-004, -011). The entry makes one call to the shared bootstrap `runService` after the store check (DASH-SRV-HTTP-016). The stack snapshot sent on connect carries each optional service's `derived` decision (DASH-SRV-FEED-008). The HTTP routes page of the docs site names the flags (DASH-SRV-DOCS-016).
+**MAPPED.** 90 specs: 90 implemented, 0 gaps, 0 deferred. Every text or JSON body is decoded as UTF-8 strictly, and one that is not valid UTF-8 is answered `400` with one issue, in normal and in recovery mode (DASH-SRV-HTTP-018; `bodyText` in `body.ts`). The dashboard takes `--host <address>`, `--advanced` and `--open` as its own arguments and reads no environment variable for them (DASH-SRV-CTRL-003, -007, -008, -012); the gate checks a bearer against the settings store's verifier and accepts an unlocked browser's session cookie (DASH-SRV-CTRL-004, -011). The entry makes one call to the shared bootstrap `runService` after the store check (DASH-SRV-HTTP-016). The stack snapshot sent on connect carries each optional service's `derived` decision (DASH-SRV-FEED-008). The HTTP routes page of the docs site names the flags (DASH-SRV-DOCS-016).
 
 Orientation:
 
@@ -21,7 +21,7 @@ Orientation:
 - docs/intent/dashboard/server/server-design.md
 
 ### EARS
-- docs/intent/dashboard/server/server-specs.md (89 specs, prefix `DASH-SRV`: 89 `[x]`, 0 `[ ]`, 0 `[D]`)
+- docs/intent/dashboard/server/server-specs.md (90 specs, prefix `DASH-SRV`: 90 `[x]`, 0 `[ ]`, 0 `[D]`)
 
 ### Tests
 `@spec DASH-SRV-` annotations are in:
@@ -98,7 +98,7 @@ Orientation:
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| HTTP routes | DASH-SRV-HTTP-001 to DASH-SRV-HTTP-017 | 17 | 0 | 0 |
+| HTTP routes | DASH-SRV-HTTP-001 to DASH-SRV-HTTP-018 | 18 | 0 | 0 |
 | Audio proxy and sink | DASH-SRV-SINK-001 to DASH-SRV-SINK-004 | 4 | 0 | 0 |
 | WebSocket feed | DASH-SRV-FEED-001 to DASH-SRV-FEED-010 | 10 | 0 | 0 |
 | Control gating | DASH-SRV-CTRL-001 to DASH-SRV-CTRL-012 (11 IDs) | 11 | 0 | 0 |
@@ -110,7 +110,7 @@ Orientation:
 | Build and serving | DASH-SRV-BUILD-001 to DASH-SRV-BUILD-008 | 8 | 0 | 0 |
 | Health | DASH-SRV-HEALTH-001 | 1 | 0 | 0 |
 
-**Summary:** 89 specs: 89 implemented, 0 deferred, 0 gaps.
+**Summary:** 90 specs: 90 implemented, 0 deferred, 0 gaps.
 
 ## Coverage notes
 

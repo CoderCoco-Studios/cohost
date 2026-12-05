@@ -176,7 +176,7 @@ test("the built dashboard prints an unlock link to the terminal only; Reset all 
     assert.equal((await raw(port, "PUT", "/secrets/x", {}, { value: "v" })).status, 401, "normal mode: no token, no cookie, refused");
     assert.equal((await raw(port, "PUT", "/secrets/access-check", { cookie, ...same }, { value: null })).status, 404, "the session holds across the switch to normal mode");
 
-    const cli = spawnSync(process.execPath, [join(repo, "services", "dashboard", "dist", "unlock-link.js")], { cwd: repo, env: { ...d.env, CONTROL_TOKEN: TOKEN }, encoding: "utf8" });
+    const cli = spawnSync(process.execPath, [join(repo, "services", "dashboard", "dist", "unlock-link.js")], { cwd: repo, env: d.env, input: `${TOKEN}\n`, encoding: "utf8" });
     assert.equal(cli.status, 0, cli.stderr);
     const fresh = /\/unlock\?n=[A-Za-z0-9_-]{43}/.exec(cli.stdout)?.[0];
     assert.ok(fresh, cli.stdout);
@@ -187,9 +187,20 @@ test("the built dashboard prints an unlock link to the terminal only; Reset all 
     assert.doesNotMatch(logged, /Unlock this browser/);
     assert.ok(!logged.includes(TOKEN), "the token is never logged");
   } finally { await d.stop(); }
-  const down = spawnSync(process.execPath, [join(repo, "services", "dashboard", "dist", "unlock-link.js")], { cwd: repo, env: { ...d.env, CONTROL_TOKEN: TOKEN }, encoding: "utf8" });
+  const down = spawnSync(process.execPath, [join(repo, "services", "dashboard", "dist", "unlock-link.js")], { cwd: repo, env: d.env, input: `${TOKEN}\n`, encoding: "utf8" });
   assert.equal(down.status, 1);
   assert.match(down.stderr, /not running/);
+  // A CONTROL_TOKEN in the task's environment is refused before anything is read or sent (STORE-TOK-005).
+  const inEnv = spawnSync(process.execPath, [join(repo, "services", "dashboard", "dist", "unlock-link.js")], { cwd: repo, env: { ...d.env, CONTROL_TOKEN: TOKEN }, input: `${TOKEN}\n`, encoding: "utf8" });
+  assert.equal(inEnv.status, 1);
+  assert.match(inEnv.stderr, /^dashboard:unlock: CONTROL_TOKEN is set in the environment.*mise run config:token -- --stdin/);
+  assert.ok(!inEnv.stderr.includes(TOKEN), "the value is never repeated");
+  assert.equal(inEnv.stdout, "");
+  // A token that is not valid UTF-8 is refused before any dashboard is called (settings-store STORE-TASK-008).
+  const bytes = spawnSync(process.execPath, [join(repo, "services", "dashboard", "dist", "unlock-link.js")], { cwd: repo, env: d.env, input: Buffer.concat([Buffer.from(TOKEN), Buffer.from([0xff, 0x0a])]), encoding: "utf8" });
+  assert.equal(bytes.status, 1);
+  assert.equal(bytes.stderr, "dashboard:unlock: the control token on standard input is not valid UTF-8\n");
+  assert.equal(bytes.stdout, "");
 });
 
 // ---- startDashboard in this process
@@ -381,7 +392,7 @@ test("recovery mode prints the unlock link only while the session key can be rea
 });
 
 // @spec DASH-SHELL-UNL-007, STORE-TOK-005
-test("freshUnlockLink takes the token from its own environment, else asks for it, and the port from the stored dashboard section", async () => {
+test("freshUnlockLink takes the token from standard input (a hidden prompt or a pipe), trimmed, refuses CONTROL_TOKEN in its environment, and takes the port from the stored dashboard section", async () => {
   const port = await reservePort();
   const st = await testStore({ edits: { dashboard: { port } } });
   st.close();
@@ -395,20 +406,25 @@ test("freshUnlockLink takes the token from its own environment, else asks for it
   await new Promise<void>((r) => server.listen(port, "127.0.0.1", r));
   try {
     const store = { dataDir: st.opts.dataDir! };
-    assert.deepEqual(await freshUnlockLink({ env: { CONTROL_TOKEN: ` ${TOKEN} ` }, store, askToken: () => { throw new Error("not asked"); } }), { ok: true, url: `http://127.0.0.1:${port}/unlock?n=abc` });
-    assert.deepEqual(await freshUnlockLink({ env: {}, store, askToken: async () => TOKEN }), { ok: true, url: `http://127.0.0.1:${port}/unlock?n=abc` }, "asked on the terminal");
-    const none = await freshUnlockLink({ env: {}, store, askToken: () => undefined });
-    assert.equal(none.ok, false);
-    assert.match((none as { why: string }).why, /no control token given/);
-    const empty = await freshUnlockLink({ env: {}, store, askToken: async () => "  " });
-    assert.deepEqual(empty, { ok: false, why: "no control token given" });
-    const wrong = await freshUnlockLink({ env: { CONTROL_TOKEN: "not-the-token-0123456789abcdef-0123" }, store });
+    assert.deepEqual(await freshUnlockLink({ env: {}, store, readToken: async () => ` ${TOKEN}\n` }), { ok: true, url: `http://127.0.0.1:${port}/unlock?n=abc` }, "read from standard input and trimmed");
+    for (const value of [TOKEN, "any value at all"]) {
+      const refused = await freshUnlockLink({ env: { CONTROL_TOKEN: value }, store, readToken: () => { throw new Error("nothing is read"); } });
+      assert.equal(refused.ok, false);
+      assert.match((refused as { why: string }).why, /^CONTROL_TOKEN is set in the environment: the control token belongs in your password manager/, "the text of the dashboard's and the control plane's refusal");
+      assert.ok(!(refused as { why: string }).why.includes(value), "the value is never repeated");
+    }
+    assert.equal(seen.length, 1, "a refused run sends nothing");
+    assert.deepEqual(await freshUnlockLink({ env: { CONTROL_TOKEN: "  " }, store, readToken: async () => TOKEN }), { ok: true, url: `http://127.0.0.1:${port}/unlock?n=abc` }, "a variable empty after trimming is no token");
+    for (const blank of ["", "  \n"]) {
+      assert.deepEqual(await freshUnlockLink({ env: {}, store, readToken: async () => blank }), { ok: false, why: "no control token given: type it at the prompt, or pipe it to standard input" });
+    }
+    const wrong = await freshUnlockLink({ env: {}, store, readToken: async () => "not-the-token-0123456789abcdef-0123" });
     assert.equal(wrong.ok, false);
     assert.match((wrong as { why: string }).why, /refused the control token/);
     assert.ok(!(wrong as { why: string }).why.includes("not-the-token"), "the token is never repeated");
     assert.ok(seen.every((h) => h?.startsWith("Bearer ")));
   } finally { server.close(); }
-  const down = await freshUnlockLink({ env: { CONTROL_TOKEN: TOKEN }, store: { dataDir: st.opts.dataDir! } });
+  const down = await freshUnlockLink({ env: {}, readToken: async () => TOKEN, store: { dataDir: st.opts.dataDir! } });
   assert.equal(down.ok, false);
   assert.match((down as { why: string }).why, /not running/);
 });
@@ -421,23 +437,24 @@ test("freshUnlockLink finds the dashboard at its --host address (127.0.0.1 by de
   const server = http.createServer((_req, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ ok: true, url: "http://x/unlock?n=abc" })); });
   await new Promise<void>((r) => server.listen(port, "127.0.0.1", r));
   const store = { dataDir: st.opts.dataDir! };
-  const env = { CONTROL_TOKEN: TOKEN, DASHBOARD_HOST: "10.255.255.1" };
+  const env = { DASHBOARD_HOST: "10.255.255.1" };
+  const readToken = async (): Promise<string> => TOKEN;
   try {
-    assert.deepEqual(await freshUnlockLink({ env, store }), { ok: true, url: "http://x/unlock?n=abc" }, "127.0.0.1 by default, whatever DASHBOARD_HOST holds");
-    assert.deepEqual(await freshUnlockLink({ env, store, host: "0.0.0.0" }), { ok: true, url: "http://x/unlock?n=abc" }, "0.0.0.0 is reached at 127.0.0.1");
-    assert.deepEqual(await freshUnlockLink({ env, store, host: "127.0.0.1" }), { ok: true, url: "http://x/unlock?n=abc" });
+    assert.deepEqual(await freshUnlockLink({ env, store, readToken }), { ok: true, url: "http://x/unlock?n=abc" }, "127.0.0.1 by default, whatever DASHBOARD_HOST holds");
+    assert.deepEqual(await freshUnlockLink({ env, store, readToken, host: "0.0.0.0" }), { ok: true, url: "http://x/unlock?n=abc" }, "0.0.0.0 is reached at 127.0.0.1");
+    assert.deepEqual(await freshUnlockLink({ env, store, readToken, host: "127.0.0.1" }), { ok: true, url: "http://x/unlock?n=abc" });
   } finally { server.close(); }
-  const six = await freshUnlockLink({ env, store, host: "::" });
+  const six = await freshUnlockLink({ env, store, readToken, host: "::" });
   assert.equal(six.ok, false);
   assert.match((six as { why: string }).why, new RegExp(`not running at http://\\[::1\\]:${port}`), ":: is reached at ::1, in brackets");
-  const named = await freshUnlockLink({ env, store, host: "fe80::1" });
+  const named = await freshUnlockLink({ env, store, readToken, host: "fe80::1" });
   assert.match((named as { why: string }).why, new RegExp(`http://\\[fe80::1\\]:${port}`));
 });
 
 // @spec DASH-SHELL-UNL-007
 test("the built dashboard:unlock refuses an unknown argument or a --host without a valid address with its usage, exit 2", () => {
   for (const args of [["--bogus"], ["--host"], ["--host", "not a host"], ["--advanced"]]) {
-    const r = spawnSync(process.execPath, [join(repo, "services", "dashboard", "dist", "unlock-link.js"), ...args], { cwd: repo, env: { PATH: process.env.PATH ?? "", CONTROL_TOKEN: TOKEN, COHOST_TEST_ENV: "1", COHOST_DATA_DIR: join(tmpdir(), "cohost-unlock-args-none"), COHOST_KEY_FILE: join(tmpdir(), "cohost-unlock-args-none.key") }, encoding: "utf8" });
+    const r = spawnSync(process.execPath, [join(repo, "services", "dashboard", "dist", "unlock-link.js"), ...args], { cwd: repo, env: { PATH: process.env.PATH ?? "", COHOST_TEST_ENV: "1", COHOST_DATA_DIR: join(tmpdir(), "cohost-unlock-args-none"), COHOST_KEY_FILE: join(tmpdir(), "cohost-unlock-args-none.key") }, encoding: "utf8" });
     assert.equal(r.status, 2, `${args.join(" ")}: ${r.stderr}`);
     assert.match(r.stderr, /usage: mise run dashboard:unlock \[--host <address>\]/);
     assert.equal(r.stdout, "");

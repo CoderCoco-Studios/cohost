@@ -10,11 +10,11 @@ import { checkStore, openStore, restoreBackup, sectionOf, type Store, type Store
 import { generateToken, MIN_TOKEN_LENGTH } from "../token.js";
 import { writeProjections } from "../project.js";
 import type { NoticeOut } from "../keys.js";
-import type { CliIo } from "./io.js";
+import { utf8Text, type CliIo } from "./io.js";
 
 /** The commands of the `config:*` tasks (STORE-TASK-001), each `mise run config:<command> -- <arguments>`. */
 export const COMMANDS = [
-  "get", "set", "reset", "secret", "personality", "token", "key", "reset-credentials", "export", "import", "backup", "restore", "check", "project",
+  "get", "set", "reset", "secret", "personality", "token", "key", "listener-key", "reset-credentials", "export", "import", "backup", "restore", "check", "project",
 ] as const;
 
 const USAGE = `usage: node packages/store/dist/cli/index.js <command> [arguments]
@@ -26,6 +26,8 @@ const USAGE = `usage: node packages/store/dist/cli/index.js <command> [arguments
   token [--stdin] [--if-unset]  set the control token (generated, or read from standard input); --if-unset changes nothing
                               when a token is already set
   key --show | --restore | --rotate | --confirm
+  listener-key                print the ears listener key, alone on standard output, for a pipe into a program that sends
+                              audio to ears
   reset-credentials           delete every credential and generated key after a typed confirmation
   export [file] [--secrets]   write the settings (and, encrypted with a passphrase, the credentials) as YAML
   import <file> | --settings <yaml> --personality <md> --expressions <yaml> --secrets <yaml>  [--dry-run]
@@ -67,11 +69,11 @@ const getIn = (root: unknown, segs: readonly string[]): unknown =>
   segs.reduce<unknown>((o, k) => (o && typeof o === "object" && !Array.isArray(o) ? (o as Record<string, unknown>)[k] : undefined), root);
 
 /**
- * Runs one `config:*` task (STORE-TASK-001 to -006, STORE-KEY-007 to -010, STORE-TOK-001, STORE-IO-002 to -004): opens the store
+ * Runs one `config:*` task (STORE-TASK-001 to -007, STORE-KEY-007 to -010, STORE-TOK-001, STORE-IO-002 to -004): opens the store
  * with the rules of `openStore`, never prints a credential except where the command's purpose is to print one, and returns 0
  * on success and 1 with one message otherwise.
  */
-// @spec STORE-TASK-002, STORE-TASK-003, STORE-TASK-004, STORE-TASK-005, STORE-TASK-006, STORE-TOK-001, STORE-KEY-007, STORE-KEY-008, STORE-KEY-009, STORE-IO-002, STORE-IO-003, STORE-IO-004
+// @spec STORE-TASK-002, STORE-TASK-003, STORE-TASK-004, STORE-TASK-005, STORE-TASK-006, STORE-TASK-008, STORE-TOK-001, STORE-KEY-007, STORE-KEY-008, STORE-KEY-009, STORE-IO-002, STORE-IO-003, STORE-IO-004
 export async function runCli(argv: readonly string[], io: CliIo, opts: StoreOptions = {}): Promise<number> {
   const [command, ...args] = argv;
   // The recovery key goes to standard output only when it is a terminal; the pointer that replaces it goes to standard error.
@@ -86,6 +88,7 @@ export async function runCli(argv: readonly string[], io: CliIo, opts: StoreOpti
       case "personality": return await withStore(base, (s) => personality(s, args, io));
       case "token": return await withStore(base, (s) => token(s, args, io));
       case "key": return await key(args, io, base);
+      case "listener-key": return await withStore(base, (s) => listenerKey(s, args, io));
       case "reset-credentials": return await resetCredentials(io, base);
       case "export": return await withStore(base, (s) => exportCmd(s, args, io));
       case "import": return await importCmd(args, io, base);
@@ -205,7 +208,10 @@ async function personality(s: Store, args: readonly string[], io: CliIo): Promis
     const editor = process.env.EDITOR || "vi";
     const r = spawnSync("sh", ["-c", `${editor} "$1"`, "sh", file], { stdio: "inherit" });
     if (r.status !== 0) { io.err(`the editor exited with status ${r.status ?? "none"}; nothing was changed\n`); return 1; }
-    const failed = writeFailure(s.write({ personality: readFileSync(file, "utf8") }));
+    // @spec STORE-TASK-008
+    const edited = utf8Text(readFileSync(file));
+    if (edited === undefined) { io.err("the edited personality is not valid UTF-8; nothing was changed\n"); return 1; }
+    const failed = writeFailure(s.write({ personality: edited }));
     if (failed) { io.err(failed); return 1; }
     io.out("saved the personality\n");
     return 0;
@@ -260,6 +266,24 @@ async function key(args: readonly string[], io: CliIo, opts: StoreOptions): Prom
   });
 }
 
+/**
+ * `config:listener-key` (STORE-TASK-007): the stored ears listener key and a newline on standard output, nothing else there, so a
+ * pipe hands a program the key alone. Printing this credential is the task's purpose; the line about it goes to standard error,
+ * and only when the key is being shown on a terminal.
+ */
+// @spec STORE-TASK-007
+function listenerKey(s: Store, args: readonly string[], io: CliIo): number {
+  if (args.length > 0) throw new Usage("listener-key takes no argument");
+  const k = s.earsListenerKey();
+  if (k === undefined) {
+    io.err("no ears listener key is stored: set the control token with mise run config:token, which stores one (after config:reset-credentials, unlocking the dashboard with the token stores it again)\n");
+    return 1;
+  }
+  if (io.stdoutIsTTY) io.err("This is the ears listener key. It lets a program send audio to ears and nothing else, and it changes when the control token is set again.\n");
+  io.out(`${k}\n`);
+  return 0;
+}
+
 /** The answer `config:reset-credentials` needs typed before it deletes anything (STORE-KEY-009). */
 export const RESET_CONFIRMATION = "delete credentials";
 
@@ -300,7 +324,15 @@ async function importCmd(args: readonly string[], io: CliIo, opts: StoreOptions,
   const { flags, rest } = parseArgs(args, PARTS);
   const parts = PARTS.filter((p) => flags.has(p));
   if ((rest.length === 1) === (parts.length > 0) || rest.length > 1) throw new Usage("import takes one export file, or the parts --settings, --personality, --expressions and --secrets");
-  const read = (f: string): string => { try { return readFileSync(resolve(f), "utf8"); } catch { throw new StoreError("usage", `cannot read ${resolve(f)}`); } };
+  // A file that is not valid UTF-8 is refused whole, by its name: no byte of it is read as U+FFFD (STORE-TASK-008).
+  // @spec STORE-TASK-008
+  const read = (f: string): string => {
+    let bytes: Buffer;
+    try { bytes = readFileSync(resolve(f)); } catch { throw new StoreError("usage", `cannot read ${resolve(f)}`); }
+    const text = utf8Text(bytes);
+    if (text === undefined) throw new StoreError("usage", `${resolve(f)} is not valid UTF-8; nothing was changed`);
+    return text;
+  };
   const dryRun = flags.has("dry-run");
   // A dry run with no store yet creates nothing: it compares against a throwaway store, seeded as a new one would be, in a
   // temporary directory with its own key file.

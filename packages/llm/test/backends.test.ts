@@ -9,7 +9,7 @@ import http from "node:http";
 import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { ConfigSchema } from "@cohost/config";
+import { configSection } from "@cohost/config";
 import { Context } from "@cohost/working-memory";
 import {
   AnthropicProvider, BedrockProvider, ChatError, MockProvider, Ollama, OpenAICompatible, TRANSCRIPT_STOPS, createChatProvider,
@@ -18,7 +18,7 @@ import {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string): string => readFileSync(path.join(here, "fixtures", name), "utf8");
 const llmCfg = (over: Record<string, unknown> = {}) =>
-  ConfigSchema.shape.llm.parse({ provider: "openai", model: "m", embed_model: "e", ...over });
+  configSection("llm").parse({ provider: "openai", model: "m", embed_model: "e", ...over });
 const user = (content: string) => [{ role: "user" as const, content }];
 
 interface Seen { method?: string; url?: string; headers: http.IncomingHttpHeaders; body: Record<string, unknown> }

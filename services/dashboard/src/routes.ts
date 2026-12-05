@@ -1,10 +1,10 @@
 import type http from "node:http";
 import { handleUnlock, hasSession, pass, pathOf, UnlockLinks, type Gate } from "./access.js";
 import { EventPayloads, LineId, type Bus, type BusEvent, type Publisher } from "@cohost/bus";
-import { ConfigSchema, findWorkspaceRoot, urls, type Logger } from "@cohost/config";
+import { findWorkspaceRoot, urls, type Logger, configSection } from "@cohost/config";
 import { personalityUnits, writeProjections, type Store } from "@cohost/store";
 import { SERVICE_MANIFEST, unitDescriptors, type ServiceController, type ServiceHealth, type StackActionKind, type StartMode } from "@cohost/control";
-import { BodyTooLarge, readText } from "./body.js";
+import { BodyNotUtf8, BodyTooLarge, notUtf8, readText } from "./body.js";
 import { AppliedView } from "./applied.js";
 import { handleDocs, locateDocsDir } from "./docs.js";
 import { handleInject } from "./inject.js";
@@ -69,7 +69,7 @@ const STACK_ACTION = /^\/stack\/(launch|rebuild|stop|restart|consolidate)$/;
 export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
   /** The one lock: every mutation needs it or a session cookie (DASH-SRV-CTRL-004, DASH-SRV-CTRL-011). */
   const gate = d.control.gate;
-  const uploads = d.uploads ?? uploadLimits(ConfigSchema.shape.dashboard.parse({}).inject);
+  const uploads = d.uploads ?? uploadLimits(configSection("dashboard").parse({}).inject);
   const inject = {
     bus: d.bus,
     uploads,
@@ -79,7 +79,7 @@ export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
   const applied = d.models?.applied ?? new AppliedView(d.log);
   const store = d.models?.store ?? new ModelStore(modelsDir());
   const modelRoutes: ModelRoutes = {
-    store, applied, maxBytes: d.models?.maxBytes ?? ConfigSchema.shape.dashboard.parse({}).models.max_bytes, gate, slot: { busy: false },
+    store, applied, maxBytes: d.models?.maxBytes ?? configSection("dashboard").parse({}).models.max_bytes, gate, slot: { busy: false },
   };
   const settings = {
     store: d.store,
@@ -325,6 +325,8 @@ export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
     } catch (err) {
       // @spec DASH-SRV-HTTP-011
       if (err instanceof BodyTooLarge) { sendUnlessStarted(res, 413, "body too large"); return; }
+      // @spec DASH-SRV-HTTP-018
+      if (err instanceof BodyNotUtf8) { notUtf8(res); return; }
       // @spec DASH-SRV-HTTP-004
       d.log.error({ err, path: pathOf(req) }, "request failed"); // the path only: a query string can hold a nonce (DASH-SHELL-UNL-002)
       sendUnlessStarted(res, 500, String(err));

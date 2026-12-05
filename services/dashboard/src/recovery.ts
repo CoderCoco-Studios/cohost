@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { handleUnlock, hasSession, pass, pathOf, unlockBase, unlockLine, unlockUrl, UnlockLinks, type Gate } from "./access.js";
 import { plainTerminal, processTerminal, type UnlockTerminal } from "./pinned-line.js";
 import {
-  ConfigSchema, PRESENTATION, canSetKey, findWorkspaceRoot, inputValue, resetPathOf, setLoggingSource, type Config, type ConfigIssue, type Logger,
+  configSection, PRESENTATION, canSetKey, findWorkspaceRoot, inputValue, resetPathOf, setLoggingSource, type Config, type ConfigIssue, type Logger,
 } from "@cohost/config";
 import {
   LifecycleLock, StackController, configRefusal, controlTokenRefusal, isLoopback, isLoopbackPeer, type LockResult, type StackResult,
@@ -13,7 +13,7 @@ import {
   BearerChecker, StoreError, applyPersonalityOutbox, backupDir, checkStore, dailyBackup, importToStore, listBackups, openSecrets, openStore, peekStore,
   personalityUnits, readExport, restoreBackup, sectionOf, writeProjections, type NoticeOut, type Store, type StoreOptions, type StorePeek, type StoreProblem,
 } from "@cohost/store";
-import { BodyTooLarge, readBody } from "./body.js";
+import { BodyNotUtf8, BodyTooLarge, bodyText, notUtf8, readBody } from "./body.js";
 import { fullSurfaceBind, type ControlFlags } from "./control.js";
 import { guardFullSurface } from "./host.js";
 import { handleUi, locateUiDir } from "./static.js";
@@ -87,7 +87,7 @@ export function recoveryProblems(problems: readonly StoreProblem[], tree: Record
  */
 // @spec DASH-HOST-RCV-002
 export function recoveryAddress(peek: StorePeek | undefined): { port: number; allowedHosts: string[]; fromStore: boolean } {
-  const schema = ConfigSchema.shape.dashboard;
+  const schema = configSection("dashboard");
   const parsed = peek?.dashboard === undefined ? undefined : schema.safeParse(peek.dashboard);
   const d = parsed?.success ? parsed.data : schema.parse({});
   return { port: d.port, allowedHosts: [...d.allowed_hosts], fromStore: parsed?.success === true };
@@ -315,9 +315,10 @@ export function createRecoveryHandler(d: RecoveryHandlerDeps): http.RequestListe
     if (!(await pass(gate, req, res, "json"))) return;
     const { data, tooLarge } = await readBody(req, op === "import" ? IMPORT_LIMIT : BODY_LIMIT);
     if (tooLarge) throw new BodyTooLarge();
+    const text = bodyText(data); // not UTF-8: the handler's catch answers 400 (DASH-SRV-HTTP-018)
     let body: Record<string, unknown>;
     try {
-      const parsed = JSON.parse(data.toString("utf8")) as unknown;
+      const parsed = JSON.parse(text) as unknown;
       if (!isObj(parsed)) throw new Error("not an object");
       body = parsed;
     } catch {
@@ -440,6 +441,8 @@ export function createRecoveryHandler(d: RecoveryHandlerDeps): http.RequestListe
   return (req, res) => {
     void handle(req, res).catch((err: unknown) => {
       if (err instanceof BodyTooLarge) { if (!res.headersSent) { res.writeHead(413); res.end("body too large"); } return; }
+      // @spec DASH-SRV-HTTP-018
+      if (err instanceof BodyNotUtf8) { notUtf8(res); return; }
       d.log.error({ err, path: pathOf(req) }, "config recovery: request failed"); // never the query string (DASH-SHELL-UNL-002)
       if (res.headersSent) res.destroy();
       else json(res, 500, { ok: false, detail: "the request failed; the dashboard's log has the details" });

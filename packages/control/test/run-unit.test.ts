@@ -25,29 +25,31 @@ async function world(unit: string, entryName = "probe.js", exit = 7) {
 const fs = require("node:fs");
 let message = null;
 if (process.env.COHOST_CREDENTIALS_FD) message = fs.readFileSync(Number(process.env.COHOST_CREDENTIALS_FD), "utf8");
-fs.writeFileSync(${JSON.stringify(report)}, JSON.stringify({ cwd: process.cwd(), configDir: process.env.CONFIG_DIR, fd: process.env.COHOST_CREDENTIALS_FD ?? null, message, token: process.env.CONTROL_TOKEN ?? null }));
+fs.writeFileSync(${JSON.stringify(report)}, JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2), envConfigDir: process.env.CONFIG_DIR ?? null, fd: process.env.COHOST_CREDENTIALS_FD ?? null, message, token: process.env.CONTROL_TOKEN ?? null }));
 if (process.env.WRITE_OUTBOX) fs.writeFileSync(process.env.WRITE_OUTBOX, process.env.OUTBOX_TEXT);
 process.exit(${exit});
 `.replace(/^\n/, ""));
   writeFileSync(join(base, "package.json"), JSON.stringify({ type: "commonjs" }));
-  return { root, store, entry, report, data, read: () => JSON.parse(readFileSync(report, "utf8")) as Record<string, string | null> };
+  return { root, store, entry, report, data, read: () => JSON.parse(readFileSync(report, "utf8")) as Record<string, string | null> & { args: string[] } };
 }
 
 // @spec STORE-DLV-007, STORE-DLV-001, DEPLOY-TOOL-014
-test("the unit runner writes the projection, starts the entry in the service directory with CONFIG_DIR and the message on descriptor 3, and exits with the child's status", async () => {
+test("the unit runner writes the projection, starts the entry in the service directory with --config-dir naming the projection and the message on descriptor 3, and exits with the child's status", async () => {
   const w = await world("voice");
   const errs: string[] = [];
   const code = await runUnit(["voice", w.entry], { root: w.root, env: { PATH: process.env.PATH }, store: w.store, err: (l) => errs.push(l), onSignal: () => {} });
   assert.equal(code, 7, errs.join("\n"));
   const r = w.read();
   assert.equal(r.cwd, join(w.root, "services", "voice"));
-  assert.equal(r.configDir, join(w.root, "data", "projections", "voice"));
-  assert.ok(existsSync(join(r.configDir!, "settings.json")));
+  const configDir = join(w.root, "data", "projections", "voice");
+  assert.deepEqual(r.args, ["--config-dir", configDir], "the projection directory is the entry's one argument, as an absolute path");
+  assert.equal(r.envConfigDir, null, "the runner sets no CONFIG_DIR");
+  assert.ok(existsSync(join(configDir, "settings.json")));
   assert.equal(r.fd, "3");
   const m = JSON.parse(r.message!) as { unit: string; credentials: Record<string, string> };
   assert.equal(m.unit, "voice");
   assert.deepEqual(m.credentials, { "voice.openai.api_key": "sk-voice" });
-  assert.doesNotMatch(readFileSync(join(r.configDir!, "settings.json"), "utf8"), /sk-voice/);
+  assert.doesNotMatch(readFileSync(join(configDir, "settings.json"), "utf8"), /sk-voice/);
 });
 
 // @spec STORE-DLV-007

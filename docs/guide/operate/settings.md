@@ -97,9 +97,9 @@ Most of the time you never type the token. Every time the dashboard starts, it p
 Unlock this browser: http://127.0.0.1:3000/unlock?n=...
 ```
 
-Opening it unlocks that browser for 90 days. Each link works once, within 10 minutes. For another browser, or once the link expired, run `mise run dashboard:unlock` while the dashboard runs: it asks for the token without showing it (or takes it from `CONTROL_TOKEN` in that command's own shell) and prints a fresh link. A browser that is not unlocked asks for the token in the [Access dialog](dashboard.md#the-access-dialog).
+Opening it unlocks that browser for 90 days. Each link works once, within 10 minutes. For another browser, or once the link expired, run `mise run dashboard:unlock` while the dashboard runs: it asks for the token without showing it and prints a fresh link. A password manager's command-line tool can pipe the token in instead (`op read <reference> | mise run dashboard:unlock`, with your manager's own command). A browser that is not unlocked asks for the token in the [Access dialog](dashboard.md#the-access-dialog).
 
-A script or `curl` sends the token as `Authorization: Bearer <token>`. To run such an example, export `CONTROL_TOKEN` in that one shell from your password manager; never write it into a shell profile or a file.
+A script or `curl` sends the token as `Authorization: Bearer <token>`. You never export the token to run one: the examples take it at a hidden prompt and hand it to `curl` on standard input, so it is in no environment variable, no command line and no file ([HTTP routes](../../advanced/reference/http.md#dashboard-operator-controls) shows the form).
 
 ## After a reboot
 
@@ -142,7 +142,7 @@ mise run config:import -- cohost-settings.yaml --dry-run
 mise run config:import -- cohost-settings.yaml
 ```
 
-`--dry-run` shows what would be added, changed or removed, and the credentials it would set, and writes nothing. The real import takes a backup first and then makes the store match the file: settings, personality and emotion map, and the credentials too when the file carries them (it asks for the passphrase). A file with any problem is refused whole, listing each problem.
+`--dry-run` shows what would be added, changed or removed, and the credentials it would set, and writes nothing. The real import takes a backup first and then makes the store match the file: settings, personality and emotion map, and the credentials too when the file carries them (it asks for the passphrase). A file with any problem is refused whole, listing each problem. The file must be UTF-8: one in another encoding is refused by name, and nothing of it is imported.
 
 ## Moving to another PC
 

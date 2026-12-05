@@ -4,7 +4,7 @@ The attention region: scores incoming senses, decides when the co-host should sp
 
 ## Status
 
-**PARTIAL** (date and commit in `index.yaml`). The spec file holds 172 specs: 171 `[x]`, 0 `[ ]`, 1 `[D]` (SAL-TRIG-010). No spec is open; the interjection half of early reply (SAL-INTJ, #226) is built, but the segment has no refreshed audit yet. The LLD lists open questions.
+**PARTIAL** (date and commit in `index.yaml`). The spec file holds 172 specs: 171 `[x]`, 0 `[ ]`, 1 `[D]` (SAL-TRIG-010). No spec is open; the interjection half of early reply (SAL-INTJ) is built and newer than the audit. The LLD lists open questions.
 
 ## Decisions applied
 
@@ -102,7 +102,7 @@ Depends on event-bus, config, working-memory (`Context`, `propagatedFlags`), reg
 | Early Provisional Transcripts | SAL-PROV-001 to SAL-PROV-034 | 34 | 0 | 0 |
 | Interjection | SAL-INTJ-001 to SAL-INTJ-024 | 24 | 0 | 0 |
 
-**Summary:** 172 specs: 171 implemented, 0 gaps, 1 deferred (SAL-TRIG-010). The interjection specs SAL-INTJ-001 to SAL-INTJ-024 (#226) and the interjection clauses of SAL-BARGE-001, SAL-PROV-016 and SAL-TRIG-001 are built. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 172 specs: 171 implemented, 0 gaps, 1 deferred (SAL-TRIG-010). The interjection specs SAL-INTJ-001 to SAL-INTJ-024 and the interjection clauses of SAL-BARGE-001, SAL-PROV-016 and SAL-TRIG-001 are built. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Key Findings
 
@@ -119,8 +119,7 @@ Depends on event-bus, config, working-memory (`Context`, `propagatedFlags`), reg
 
 ## Work Required
 
-- #225 (cortex handling of a provisional focus) must land before ears publishes early transcripts: cortex would otherwise treat a provisional focus as an ordinary one and reply twice.
-- #226 (done): SAL-PROV-016 and the interjection clauses of SAL-TRIG-001 are met, with the interjection built in `Salience.final`, `askInterjection` and `interjectionSpoken` in `salience.ts`.
+- No spec is open. A refreshed audit pass over the early-reply and interjection code (`Salience.earlyPass`, `Salience.final`, `askInterjection` and `interjectionSpoken` in `salience.ts`) is outstanding.
 
 - Open LLD questions: repeated mentions across decisions, and several viewers named `unknown`.
 
@@ -131,4 +130,4 @@ None.
 None.
 
 ### Nice to Have
-1. Once event-bus offers a readiness signal for `subscribe`, drop the `resetGroup` call that `main.ts` makes only to know the group exists.
+1. Drop the `resetGroup` call that `main.ts` makes only to know the group exists: `subscribe` reports that through its `onReady` option (event-bus).

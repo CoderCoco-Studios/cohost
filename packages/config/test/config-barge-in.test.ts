@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ConfigSchema } from "../src/index.js";
+import { safeParseConfig } from "../src/index.js";
 
 const baseCfg = () => ({
   cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} },
   voice: {}, avatar: { vtube_studio: { host: "h" }, vmc: { host: "h" } }, dashboard: {},
 });
-const parseSal = (salience: Record<string, unknown>) => ConfigSchema.safeParse({ ...baseCfg(), ears: {}, brain: { salience } });
-const parseEars = (ears: Record<string, unknown>) => ConfigSchema.safeParse({ ...baseCfg(), brain: {}, ears });
+const parseSal = (salience: Record<string, unknown>) => safeParseConfig({ ...baseCfg(), ears: {}, brain: { salience } });
+const parseEars = (ears: Record<string, unknown>) => safeParseConfig({ ...baseCfg(), brain: {}, ears });
 const sal = (s: Record<string, unknown>) => { const r = parseSal(s); assert.ok(r.success, JSON.stringify(r.error?.issues)); return r.data.brain.salience as unknown as Record<string, unknown>; };
 const ears = (e: Record<string, unknown>) => { const r = parseEars(e); assert.ok(r.success, JSON.stringify(r.error?.issues)); return r.data.ears as unknown as Record<string, unknown>; };
 const failsNaming = (r: { success: boolean; error?: { issues: { path: PropertyKey[] }[] } }, key: string, label: string) =>

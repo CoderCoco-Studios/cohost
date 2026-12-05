@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { parseYaml } from "@cohost/config";
 import { checkStore, storeFile } from "../src/index.js";
 import { RESET_CONFIRMATION, runCli } from "../src/cli/run.js";
@@ -225,8 +225,68 @@ test("mise.toml runs each config:* task through the store's entry point after bu
     const task = byName.get(`config:${t}`);
     assert.ok(task, `config:${t}`);
     assert.deepEqual(task.run, ["tsc -b packages/store", `node packages/store/dist/cli/index.js ${t}`], t);
-    assert.deepEqual(task.depends, ["install"], t);
+    assert.deepEqual(task.depends, ["build:native", "install"], t);
   }
+});
+
+// @spec STORE-TASK-007
+test("config:listener-key prints the stored ears listener key alone on standard output, with a line on standard error only on a terminal", async () => {
+  const sb = sandbox();
+  assert.equal(await runCli(["token", "--stdin"], fakeIo({ stdin: TOKEN }), sb.opts), 0);
+  const s = await sb.open();
+  const key = s.earsListenerKey();
+  s.close();
+  assert.match(key ?? "", /^[0-9a-f]{64}$/);
+
+  let io = fakeIo();
+  assert.equal(await runCli(["listener-key"], io, sb.opts), 0, io.stderr);
+  assert.equal(io.stdout, `${key}\n`, "the key and one newline, nothing else");
+  assert.equal(io.stderr, "", "piped: nothing on standard error either");
+
+  io = fakeIo({ tty: true });
+  assert.equal(await runCli(["listener-key"], io, sb.opts), 0, io.stderr);
+  assert.equal(io.stdout, `${key}\n`, "on a terminal standard output is still the key alone");
+  assert.match(io.stderr, /^[^\n]*ears listener key[^\n]*\n$/, "one line on standard error");
+  assert.match(io.stderr, /send audio to ears/);
+  assert.match(io.stderr, /control token is set again/);
+  assert.ok(!io.stderr.includes(key!), "the line does not repeat the key");
+
+  // The built entry point, with standard output a pipe: what `mise run config:listener-key | <program>` hands the program.
+  const r = spawnSync(process.execPath, [join(repo, "packages", "store", "dist", "cli", "index.js"), "listener-key"], { cwd: repo, encoding: "utf8", env: { ...process.env, COHOST_TEST_ENV: "1", COHOST_DATA_DIR: sb.data, COHOST_KEY_FILE: sb.keyFile } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, `${key}\n`);
+  assert.equal(r.stderr, "");
+
+  assert.equal(await runCli(["listener-key", "extra"], fakeIo(), sb.opts), 1, "it takes no argument");
+});
+
+// @spec STORE-TASK-007
+test("config:listener-key exits 1 with one line naming config:token, and nothing on standard output, while no listener key is stored", async () => {
+  const sb = sandbox();
+  (await sb.open()).close();
+  for (const tty of [false, true]) {
+    const io = fakeIo({ tty });
+    assert.equal(await runCli(["listener-key"], io, sb.opts), 1);
+    assert.equal(io.stdout, "");
+    assert.match(io.stderr, /^[^\n]*no ears listener key[^\n]*mise run config:token[^\n]*\n$/);
+  }
+  // After the credentials are deleted the key is gone until the token is set or checked again (STORE-KEY-009).
+  assert.equal(await runCli(["token", "--stdin"], fakeIo({ stdin: TOKEN }), sb.opts), 0);
+  assert.equal(await runCli(["listener-key"], fakeIo(), sb.opts), 0);
+  assert.equal(await runCli(["reset-credentials"], fakeIo({ typed: [RESET_CONFIRMATION] }), sb.opts), 0);
+  const io = fakeIo();
+  assert.equal(await runCli(["listener-key"], io, sb.opts), 1);
+  assert.equal(io.stdout, "");
+});
+
+// @spec STORE-TASK-007
+test("mise.toml's config:listener-key has no dependency and sends its build output to standard error, so its standard output is the key alone", () => {
+  const listed = JSON.parse(execFileSync("mise", ["tasks", "ls", "--json", "--hidden"], { cwd: repo, encoding: "utf8", env: { ...process.env, MISE_QUIET: "1" } })) as { name: string; run: string[]; depends: string[]; raw: boolean }[];
+  const task = listed.find((t) => t.name === "config:listener-key");
+  assert.ok(task, "config:listener-key");
+  assert.deepEqual(task.depends, [], "a dependency's output would reach standard output under mise run");
+  assert.deepEqual(task.run, ["mise run build:native install >&2", "tsc -b packages/store >&2", "node packages/store/dist/cli/index.js listener-key"]);
+  assert.equal(task.raw, true);
 });
 
 // @spec STORE-KEY-002, STORE-IO-002
@@ -266,4 +326,107 @@ test("config:key --rotate keeps the old key file and, without a terminal, points
   assert.notEqual(after, before);
   assert.ok(!io.stdout.includes(after) && !io.stderr.includes(after));
   assert.match(io.stderr, /config:key -- --show/);
+});
+
+// Bytes that are not valid UTF-8: a lone continuation byte, and a lead byte with nothing after it.
+const NOT_UTF8 = [Buffer.from([0x23, 0x20, 0x80, 0x0a]), Buffer.concat([Buffer.from("name: caf"), Buffer.from([0xe9])])];
+const cli = (args: string[], sb: { data: string; keyFile: string }, input: Buffer, env: Record<string, string> = {}) =>
+  spawnSync(process.execPath, [join(repo, "packages", "store", "dist", "cli", "index.js"), ...args], {
+    cwd: repo, input, encoding: "utf8", timeout: 60_000,
+    env: { ...process.env, COHOST_TEST_ENV: "1", COHOST_DATA_DIR: sb.data, COHOST_KEY_FILE: sb.keyFile, ...env },
+  });
+
+// @spec STORE-TASK-008
+test("config:import refuses an export or a part that is not valid UTF-8, naming the file, and changes nothing", async () => {
+  const sb = sandbox();
+  const s = await sb.open();
+  assert.equal(s.write({ personality: "# Kept\n" }).ok, true);
+  const revision = s.revision();
+  s.close();
+  const dir = mkdtempSync(join(tmpdir(), "cohost-bytes-"));
+  for (const [i, bytes] of NOT_UTF8.entries()) {
+    const file = join(dir, `input-${i}`);
+    writeFileSync(file, bytes);
+    for (const args of [["import", file], ["import", file, "--dry-run"], ["import", "--personality", file], ["import", "--settings", file], ["import", "--expressions", file], ["import", "--secrets", file]]) {
+      const io = fakeIo();
+      assert.equal(await runCli(args, io, sb.opts), 1, args.join(" "));
+      assert.equal(io.stderr, `${file} is not valid UTF-8; nothing was changed\n`);
+      assert.equal(io.stdout, "");
+    }
+  }
+  const after = await sb.open();
+  assert.equal(after.personality(), "# Kept\n");
+  assert.equal(after.revision(), revision);
+  after.close();
+});
+
+// @spec STORE-TASK-008
+test("config:import keeps a byte order mark and every character of a file that is valid UTF-8", async () => {
+  const sb = sandbox();
+  const dir = mkdtempSync(join(tmpdir(), "cohost-bytes-"));
+  const text = "\ufeff# Café 😀 \ufffd\n";
+  writeFileSync(join(dir, "personality.md"), text);
+  const io = fakeIo();
+  assert.equal(await runCli(["import", "--personality", join(dir, "personality.md")], io, sb.opts), 0, io.stderr);
+  const s = await sb.open();
+  assert.equal(s.personality(), text);
+  s.close();
+});
+
+// @spec STORE-TASK-008
+test("config:personality --edit refuses an edited file that is not valid UTF-8 and keeps the stored personality", async () => {
+  const sb = sandbox();
+  const s = await sb.open();
+  assert.equal(s.write({ personality: "# Kept\n" }).ok, true);
+  s.close();
+  const editor = process.env.EDITOR;
+  try {
+    // The editor is run as `sh -c '$EDITOR "$1"'`: this one writes a byte that is not UTF-8 into the file.
+    process.env.EDITOR = "printf '# \\200\\n' >";
+    const io = fakeIo();
+    assert.equal(await runCli(["personality", "--edit"], io, sb.opts), 1);
+    assert.equal(io.stderr, "the edited personality is not valid UTF-8; nothing was changed\n");
+    process.env.EDITOR = "printf '# Edited \\303\\251\\n' >";
+    const ok = fakeIo();
+    assert.equal(await runCli(["personality", "--edit"], ok, sb.opts), 0, ok.stderr);
+  } finally {
+    if (editor === undefined) delete process.env.EDITOR; else process.env.EDITOR = editor;
+  }
+  const after = await sb.open();
+  assert.equal(after.personality(), "# Edited é\n");
+  after.close();
+});
+
+// @spec STORE-TASK-008
+test("a task refuses standard input that is not valid UTF-8, read to its end or by the line, and changes nothing", async () => {
+  const sb = sandbox();
+  (await sb.open()).close();
+  const refused = "standard input is not valid UTF-8; nothing was changed\n";
+  const bad = Buffer.concat([Buffer.from("sk-"), Buffer.from([0xff]), Buffer.from("-long-enough-to-be-a-control-token-value\n")]);
+  // Read to its end: a credential and the owner's own token.
+  for (const args of [["secret", "llm.openai.api_key"], ["token", "--stdin"]]) {
+    const r = cli(args, sb, bad);
+    assert.equal(r.status, 1, args.join(" "));
+    assert.equal(r.stderr, refused);
+    assert.equal(r.stdout, "");
+  }
+  // Read by the line: the passphrase of an export with credentials, asked twice.
+  const out = join(mkdtempSync(join(tmpdir(), "cohost-bytes-")), "export.yaml");
+  const line = Buffer.concat([Buffer.from("a passphrase "), Buffer.from([0xc3]), Buffer.from(" long enough\n")]);
+  const r = cli(["export", out, "--secrets"], sb, Buffer.concat([line, line]));
+  assert.equal(r.status, 1);
+  assert.ok(r.stderr.endsWith(refused), r.stderr);
+  assert.equal(existsSync(out), false);
+  const s = await sb.open();
+  assert.equal(s.secret("llm.openai.api_key"), undefined);
+  assert.equal(s.hasVerifier(), false);
+  s.close();
+  // Valid UTF-8 by the line still works, CRLF line ends included, and a credential read to its end is stored as given.
+  const ok = cli(["export", out, "--secrets"], sb, Buffer.from("un mot de passe très long\r\nun mot de passe très long\n"));
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(existsSync(out), true);
+  assert.equal(cli(["secret", "llm.openai.api_key"], sb, Buffer.from("sk-é😀\n")).status, 0);
+  const after = await sb.open();
+  assert.equal(after.secret("llm.openai.api_key"), "sk-é😀");
+  after.close();
 });

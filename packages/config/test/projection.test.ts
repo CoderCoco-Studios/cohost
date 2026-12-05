@@ -199,6 +199,25 @@ test("the reflection outbox holds {base, text}, base the SHA-256 of the text rea
   assert.ok(existsSync(file));
 });
 
+// @spec STORE-OUT-003
+test("the reflection outbox refuses a text with an unpaired surrogate, writes nothing and keeps an outbox that is already there", () => {
+  const refused = { message: "the personality outbox was not written: personality: holds an unpaired UTF-16 surrogate, which is not valid text" };
+  const data = mkdtempSync(join(tmpdir(), "cohost-data-"));
+  for (const half of ["\ud83d", "likes \udc00 frogs"]) {
+    assert.throws(() => writePersonalityOutbox("# Coco\n", `# Coco\n- ${half}\n`, data), refused);
+    assert.throws(() => writePersonalityOutbox(`# Coco ${half}\n`, "# Coco\n", data), refused);
+    assert.equal(existsSync(outboxPath(data)), false);
+  }
+  const file = writePersonalityOutbox("# Coco\n", "# Coco\n- kept\n", data);
+  assert.throws(() => writePersonalityOutbox("# Coco\n", "# Coco\n- \ud83d\n", data), refused);
+  assert.equal(readPersonalityOutbox(data)!.text, "# Coco\n- kept\n");
+  // A pair is a character, and a text is written as it was given: quotes, backslashes, control characters, a byte order mark.
+  const text = "\ufeff# Coco\n- glad 😀 \"quoted\" \\ud83d \u0001\n";
+  writePersonalityOutbox("# 😀\n", text, data);
+  assert.deepEqual(readPersonalityOutbox(data), { base: sha256Hex("# 😀\n"), text });
+  assert.equal(file, outboxPath(data));
+});
+
 // @spec CFG-EGR-001, CFG-LOAD-001
 test("egressDestinations on any unit's projection reads only the sections it holds, and lists that unit's own destinations", () => {
   for (const u of UNIT_SETTINGS.filter((x) => x.config.length > 0)) {

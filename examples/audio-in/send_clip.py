@@ -1,15 +1,13 @@
 """Send one audio clip to cohost's ears `http` source. Standard library only.
 
-    CONTROL_TOKEN=<cohost's control token> mise run example:audio-send:py -- <file> [--url <url>] [--speaker <name>] [--source <tag>]
+    mise run config:listener-key | mise run example:audio-send:py -- <file> [--url <url>] [--speaker <name>] [--source <tag>]
 
-The listener key is derived from CONTROL_TOKEN, read from this command's environment only (export it from
-your password manager); the token itself is never sent.
+The ears listener key comes on standard input. Run from a terminal with nothing piped in, the script asks
+for it without echo. It is never an argument or an environment variable.
 
 A copy outside the checkout runs as `python3 send_clip.py <file> ...`.
 """
-import hashlib
-import hmac
-import os
+import getpass
 import sys
 import urllib.error
 import urllib.parse
@@ -45,12 +43,17 @@ def parse(argv):
     return files[0], options
 
 
+def read_key():
+    """The ears listener key: asked for without echo on a terminal, read from standard input to its end otherwise."""
+    if sys.stdin.isatty():
+        try:
+            return getpass.getpass("ears listener key: ").strip()
+        except EOFError:
+            return ""
+    return sys.stdin.read().strip()
+
+
 # region send
-def listener_key(token):
-    """The listener key: HMAC-SHA256 keyed with the trimmed control token of the label cohost/ears-listener/v1, as hex."""
-    return hmac.new(token.strip().encode(), b"cohost/ears-listener/v1", hashlib.sha256).hexdigest()
-
-
 def send(path, url, key, speaker=None, source=None):
     """POST the file's bytes as audio/wav with the listener key. Returns (status, reply body)."""
     with open(path, "rb") as f:
@@ -70,11 +73,11 @@ def send(path, url, key, speaker=None, source=None):
 
 def main():
     path, options = parse(sys.argv[1:])
-    token = os.environ.get("CONTROL_TOKEN", "").strip()
-    if not token:
-        fail("send_clip.py: set CONTROL_TOKEN to cohost's control token (from your password manager)")
+    key = read_key()
+    if not key:
+        fail("send_clip.py: no listener key on standard input: pipe it in with mise run config:listener-key")
     try:
-        status, text = send(path, options["--url"], listener_key(token), options.get("--speaker"), options.get("--source"))
+        status, text = send(path, options["--url"], key, options.get("--speaker"), options.get("--source"))
     except (OSError, ValueError) as err:
         fail(f"send_clip.py: {err}")
     print(text)

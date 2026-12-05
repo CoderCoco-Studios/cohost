@@ -1,5 +1,5 @@
 schema_version: 2
-last_updated: 2026-11-30
+last_updated: 2026-12-05
 
 # Taxonomy is navigational only and lists the top-level nodes of the design tree.
 #
@@ -22,6 +22,7 @@ taxonomy:
   platform:
     - event-bus
     - native-core
+    - dashboard-server
     - config
     - model-backends
     - region-hooks
@@ -53,7 +54,7 @@ taxonomy:
 
 # The `@cohost/shared` workspace package is the shared-runtime segment. Its
 # blocks / blockedBy follow the import graph it is designed to have (it imports
-# config and bus; every service imports it). Every service has moved onto it
+# config and bus; every service imports it). Every service runs on it
 # (runService); the other segments' blocks / blockedBy list the segments they
 # were designed against and do not repeat shared-runtime, which all of them use.
 # module-contract's edges follow the segments that implement it.
@@ -72,7 +73,7 @@ arrows:
     blocks: [chat, eyes, ears, mouth, salience, affect, memory/episodes, memory/viewers, memory/notes, memory/reflection, memory/runtime, cortex/think, cortex/context, voice, avatar, dashboard/server, module-contract, connections]
     blockedBy: [config, event-bus]
     detail: shared-runtime.md
-    next: "115 specs: 115 [x], 0 [ ], 0 [D]. #396: a kind's eventId rides on its inject.result (SHARED-INJ-014). #384: a program that is no unit (the example service) reads no projection and gets a configuration with no section (SHARED-BOOT-012). #393 built: the heartbeat interval is a fixed 5000 ms that no environment variable sets (SHARED-LIFE-007; `runService` takes a test-only `heartbeatIntervalMs`). #372: runService waits for a unit's credentials message before loading its projection (SHARED-BOOT-009 to -011); a caller that supplies its own loader (the tests, the dashboard) waits for none, and no unit's entry passes one (a test fails otherwise)."
+    next: "116 specs: 116 [x], 0 [ ], 0 [D]. Open: none."
     drift: null
 
   module-contract:
@@ -84,7 +85,7 @@ arrows:
     blocks: []
     blockedBy: [config, event-bus, control-plane, dashboard/server, dashboard/shell, dashboard/settings, dashboard/body, shared-runtime]
     detail: module-contract.md
-    next: "65 specs: 63 [x], 2 [ ], 0 [D]. #396: the test side sheet links each bus event type to the Spine lab's raw event form and holds no bus event form (MOD-TEST-001). #393 built: MOD-CFG-001, `GET /config/schema` serves the host-only `stack` section. #372 built: the settings routes over the store (MOD-CFG-003 to -017), the seed check (MOD-MAN-011), the per-unit boot tests against a projection of the declared sections (MOD-MAN-018). Open: MOD-TEST-007 and -008, the live-stack tools run, which needs Docker (owner hands-on check)."
+    next: "65 specs: 63 [x], 2 [ ], 0 [D]. Open: MOD-TEST-007 and -008, the live-stack tools run, which needs Docker (owner hands-on check, #330)."
     drift: null
 
 
@@ -97,7 +98,7 @@ arrows:
     blocks: [event-bus, model-backends, region-hooks, working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory/episodes, memory/viewers, memory/notes, memory/reflection, memory/runtime, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, cortex/checks, voice, avatar, dashboard/server, dashboard/host, dashboard/settings, dashboard/avatar]
     blockedBy: []
     detail: config.md
-    next: "274 specs: 272 [x], 2 [ ], 0 [D]. #393 step 1 built: the fixed data directory with a test-only override (CFG-DIR-006/007), no dotenv loading (CFG-ENV-004 to -007, -010, CFG-ISO-008, CFG-LOG-002), the `stack` section (CFG-SCH-115 to -117, CFG-PRES-007, -022, CFG-USR-023). #393 step 3 built: no cohost source reads CONTROL_ADVANCED, DASHBOARD_HOST or COHOST_DOCKER_BIN, and the CFG-ENV-012 test tolerates no pending read (CFG-ENV-008, -009, -012). #393 step 4 built: the internal wiring is presented as no setting in the examples, tasks and owner pages (CFG-ENV-013), and no `.env.example` ships (CFG-USR-012 retired). #372 built: the projection loader with delivered credentials (CFG-LOAD, CFG-SEC), the placeholder refusal of every store write (CFG-ENV-011), the settings editor over the stored tree; the YAML and secrets-file readers are gone and their lines retired. Open: CFG-SCH-054 and CFG-RCV-001's store-write clause."
+    next: "282 specs: 280 [x], 2 [ ], 0 [D]. Open: CFG-SCH-054 (a `chat.twitch` default test) and CFG-RCV-001's store-write clause; the specs added since the last audit are not covered by it."
     drift: null
 
   event-bus:
@@ -109,7 +110,7 @@ arrows:
     blocks: [working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory/episodes, memory/viewers, memory/notes, memory/runtime, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, voice, avatar, dashboard/server, dashboard/viewers, dashboard/body, dashboard/say, dashboard/avatar, shared-runtime, connections, module-contract]
     blockedBy: [config]
     detail: event-bus.md
-    next: "223 specs: 218 [x], 0 [ ], 5 [D]. #396: a focus names the bus id of its event (BUS-EVT-065) and inject.result the event the target published (BUS-EVT-066); control carries an operator say's line id (BUS-EVT-062), control and brain.say a line's own voice and speed (BUS-EVT-063), and control, brain.say and the voice events the preview flag, with [\"dashboard\"] a preview's route (BUS-EVT-064, BUS-EVT-023). #392: tests take the ports they hand code under test from reservePort (BUS-TEST-013 to -015). BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 build through the mise tasks (#344). (The early-reply events BUS-EVT-052 to 060, the 37-payload catalogue and the timing stamps of BUS-EVT-024 are built, #221)."
+    next: "223 specs: 218 [x], 0 [ ], 5 [D]. Deferred: the merge-gate procedure (BUS-NAT-GATE-001, 004, 005, 006) and BUS-NAT-RS-009. Open: annotated tests for the six [x] lines that have none (event-bus.md)."
     drift: null
 
   model-backends:
@@ -121,7 +122,7 @@ arrows:
     blocks: [region-hooks, memory/notes, memory/reflection, memory/runtime, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/checks]
     blockedBy: [config]
     detail: model-backends.md
-    next: "227 specs: 227 [x], 0 [ ]. Built: mock complete() and stream() with the tool and failure markers (LLM-MOCK-006..021, VIS-006); complete() and stream() on Ollama and OpenAI-compatible (text events, both clocks, single-JSON fallback, backend error field); complete() and stream() on the Claude API and Bedrock for text (one request builder, SDK streaming under the shared clocks, refusal, fallbacks on complete() only, http/connect/stream/not_configured errors; #161); tool calls on Ollama and OpenAI-compatible (definitions, calls with ids, results, argument rules, finish mapping, streamed calls after the text and before done); tool calls on the Claude API and Bedrock (tool definitions, tool_use calls, tool_result turns, thinking continuation named by provider, cut-off calls dropped, streamed input_json_delta assembly; #163); ChatError kinds http, connect, stream, not_configured; image input on all three calls for OpenAI-compatible, Claude, Bedrock and Ollama (LLM-VIS-001..013; #164)."
+    next: "227 specs: 227 [x], 0 [ ], 0 [D]. Open: an audit pass over the tool, streaming and image specs, which the last audit does not cover."
     drift: null
 
   region-hooks:
@@ -133,7 +134,7 @@ arrows:
     blocks: [salience, affect, cortex/think, cortex/checks, memory/notes, memory/runtime]
     blockedBy: [config, model-backends]
     detail: region-hooks.md
-    next: "60 specs: 60 [x] (HOOK-SCHEMA-003 and HOOK-EX-013 follow the mise tasks of deployment #344); HOOK-EX-011..019 (the TypeScript and Rust reference servers, `try.sh`, the example hook) are new since the last audit."
+    next: "60 specs: 60 [x], 0 [ ], 0 [D]. Open: an audit of HOOK-EX-011 to -019 (the TypeScript and Rust reference servers, `try.sh`, the example hook), which are newer than the last audit."
     drift: null
 
   working-memory:
@@ -145,7 +146,7 @@ arrows:
     blocks: [salience, cortex/think, cortex/context, cortex/line, cortex/early-reply, cortex/checks, dashboard/say]
     blockedBy: [config, event-bus]
     detail: working-memory.md
-    next: "75 specs: 74 [x], 0 [ ], 1 [D] (WM-STACK-001 deferred). #396: a preview enters no window (WM-PUSH-026)."
+    next: "75 specs: 74 [x], 0 [ ], 1 [D] (WM-STACK-001, the interrupted-thought stack). Open: none."
     drift: null
 
   chat:
@@ -157,11 +158,11 @@ arrows:
     blocks: [dashboard/body]
     blockedBy: [config, event-bus]
     detail: chat.md
-    next: "162 specs: 157 [x], 5 [ ], 0 [D]. #396: an injection's inject.result names the chat.message it made (CHAT-INJ-015). #372 built: CHAT-TW-011 keeps the refreshed token encrypted under the unit state key. Open: the Twitch removals CHAT-TW-014 to 017 held for the live check on #330; CHAT-HEALTH-011 needs a live check of the YouTube reader."
+    next: "162 specs: 157 [x], 5 [ ], 0 [D]. Open: the Twitch removals CHAT-TW-014 to -017 and the quiet YouTube chat's health line CHAT-HEALTH-011, held for the live checks on #330."
     drift: null
 
   eyes:
-    status: AUDITED
+    status: MAPPED
     parent: null
     sampled: 2026-10-31
     audited: 2026-11-14
@@ -169,7 +170,7 @@ arrows:
     blocks: []
     blockedBy: [config, event-bus]
     detail: eyes.md
-    next: "64 specs: 64 [x], 0 [ ], 0 [D]. Manual verification: the OBS WebSocket path against a real OBS (docs/advanced/testing/real-backends.md)."
+    next: "64 specs: 64 [x], 0 [ ], 0 [D]. Open: an audit pass (the describer and provider selection are newer than the last audit); the manual check of the OBS WebSocket path against a real OBS (docs/advanced/testing/real-backends.md)."
     drift: null
 
   connections:
@@ -181,7 +182,7 @@ arrows:
     blocks: [ears, mouth]
     blockedBy: [config, event-bus, shared-runtime, control-plane]
     detail: connections.md
-    next: "58 specs: 54 [x], 3 [ ], 1 [D]. #372 built: CONN-DISC-001 takes the bot token from the delivery. Open: the desktop capture helper (CONN-DESK-001, 004, 005; EARS-SRC-014, 018, 019, 022 in ears). The Redis registration test runs in CI; CONN-DESK-001 and 004 flip once it is green."
+    next: "59 specs: 55 [x], 3 [ ], 1 [D]. Open: the desktop capture helper's registration (CONN-DESK-001, 004, 005; EARS-SRC-014, 018, 019, 022 in ears; #231), of which CONN-DESK-001 and 004 close when the Redis registration test is green in CI. Deferred: CONN-DESK-002, the helper's move onto frames."
     drift: null
 
   ears:
@@ -193,7 +194,7 @@ arrows:
     blocks: [dashboard/say]
     blockedBy: [config, event-bus, connections]
     detail: ears.md
-    next: "196 specs: 190 [x], 4 [ ], 2 [D]. #396: a preview never opens the echo gate (EARS-ECHO-010). #372 built: EARS-ENG-008 and EARS-SRC-013 take credentials and the listener key from the delivery. Open: the desktop capture helper's hardware-only parts (EARS-SRC-014, 018, 019, 022). The Nemotron and Kyutai adapters are built; their live run against the servers (#190) is manual."
+    next: "197 specs: 191 [x], 4 [ ], 2 [D]. Open: the desktop capture helper's capture back ends, compiled but not verified on hardware (EARS-SRC-014, 018, 019, 022; #231). The live run of the Nemotron and Kyutai adapters against their servers is manual."
     drift: null
 
   salience:
@@ -205,7 +206,7 @@ arrows:
     blocks: [dashboard/say, dashboard/body]
     blockedBy: [config, event-bus, region-hooks, working-memory, tools]
     detail: salience.md
-    next: "172 specs: 171 [x], 0 [ ], 1 [D]. #396: a chat, speech or vision focus names its event's bus id (SAL-FOCUS-009); a preview brain.say is ignored (SAL-BUSY-009). The interjection half of early reply (SAL-INTJ-001 to 024, #226) is built, with SAL-BARGE-001, SAL-PROV-016 and SAL-TRIG-001 met; a refreshed audit is needed before the segment is marked AUDITED. Early reply's salience half (SAL-PROV-001 to 034, SAL-IN-001 and 007, SAL-FOCUS-004 and 006, SAL-TRIG-001 and 002) is built. Counting a burst once, the guarded scorer prompt (#172), viewer keys, chat.removed forgetting (#182) and due timer reminders (#209, SAL-REM) are built. 1 [D] is SAL-TRIG-010."
+    next: "172 specs: 171 [x], 0 [ ], 1 [D] (SAL-TRIG-010). Open: a refreshed audit pass over the early-reply and interjection code, which is newer than the last audit; the LLD's open questions."
     drift: null
 
   affect:
@@ -217,7 +218,7 @@ arrows:
     blocks: [dashboard/say]
     blockedBy: [config, event-bus, region-hooks]
     detail: affect.md
-    next: "58 specs: 58 [x], 0 [ ], 0 [D]. #396: a preview moves no mood (AFF-IN-021). Viewer identity (AFF-IN-011, AFF-IN-020) and removal handling (AFF-IN-001, AFF-IN-017 to AFF-IN-019) landed with #183."
+    next: "58 specs: 58 [x], 0 [ ], 0 [D]. Open: none."
     drift: null
 
   memory:
@@ -230,7 +231,7 @@ arrows:
     blocks: []
     blockedBy: []
     detail: ../intent/memory/memory-design.md
-    next: "Sub-HLD over five leaves; owns no specs. The leaves hold 178 specs: 178 [x], 0 [ ], 0 [D]. YouTube viewer retention is an owner decision in the sub-HLD."
+    next: "Sub-HLD over five leaves; owns no specs. The leaves hold 180 specs: 180 [x], 0 [ ], 0 [D]. YouTube viewer retention is an owner decision in the sub-HLD."
     drift: null
 
   memory/episodes:
@@ -242,7 +243,7 @@ arrows:
     blocks: [tools, dashboard/say]
     blockedBy: [config, event-bus]
     detail: memory/episodes.md
-    next: "37 specs: 37 [x], 0 [ ], 0 [D]. #396: a preview is not remembered (MEM-EPI-WRITE-020). Open: none."
+    next: "37 specs: 37 [x], 0 [ ], 0 [D]. Open: none."
     drift: null
 
   memory/viewers:
@@ -278,7 +279,7 @@ arrows:
     blocks: []
     blockedBy: [config, model-backends, settings-store]
     detail: memory/reflection.md
-    next: "15 specs: 15 [x], 0 [ ], 0 [D]. #372 built: MEM-REFLECT-007 writes the personality outbox, which the unit runner and the dashboard's start apply."
+    next: "16 specs: 16 [x], 0 [ ], 0 [D]. Open: none."
     drift: null
 
   memory/runtime:
@@ -303,7 +304,7 @@ arrows:
     blocks: []
     blockedBy: []
     detail: ../intent/cortex/cortex-design.md
-    next: "Sub-HLD over six leaves; owns no specs. The leaves hold 286 specs: 285 [x], 0 [ ], 1 [D]; each leaf's entry names what is open."
+    next: "Sub-HLD over six leaves; owns no specs. The leaves hold 293 specs: 292 [x], 0 [ ], 1 [D]; each leaf's entry names what is open."
     drift: null
 
   cortex/think:
@@ -315,7 +316,7 @@ arrows:
     blocks: [dashboard/say]
     blockedBy: [config, event-bus, model-backends, region-hooks, working-memory]
     detail: cortex/think.md
-    next: "62 specs: 61 [x], 0 [ ], 1 [D]. #396: an operator say is published under its control id with its own voice and speed (CTX-THINK-CTRL-008, -009); a preview carries its flag, is never pending, publishes no status and enters no working memory (CTX-THINK-CTRL-010, -011, CTX-THINK-EVT-013). Open: CTX-THINK-REPLAN-001, dynamic speech, deferred until a playback position, the interrupted-thought stack and live vision exist. #225 built the early reply's event and gate changes (CTX-THINK-EVT-001, 009, CTX-THINK-GATE-001, CTX-THINK-SAY-006, CTX-THINK-START-002)."
+    next: "62 specs: 61 [x], 0 [ ], 1 [D]. Deferred: CTX-THINK-REPLAN-001, dynamic speech, until a playback position, the interrupted-thought stack, a re-think inside the latency budget and live vision exist. Open: none."
     drift: null
 
   cortex/context:
@@ -339,7 +340,7 @@ arrows:
     blocks: [dashboard/say]
     blockedBy: [config, event-bus, model-backends, working-memory]
     detail: cortex/line.md
-    next: "63 specs: 63 [x], 0 [ ], 0 [D]. #396: an operator preview never counts as busy at a clause re-check (CTX-LINE-STREAM-038). Open: the LLD's question on a stop while a think is in flight."
+    next: "63 specs: 63 [x], 0 [ ], 0 [D]. Open: the LLD's question on a stop while a think is in flight."
     drift: null
 
   cortex/tools:
@@ -351,7 +352,7 @@ arrows:
     blocks: []
     blockedBy: [config, event-bus, model-backends, tools]
     detail: cortex/tools.md
-    next: "43 specs: 43 [x], 0 [ ], 0 [D]. The tool loop (#210) is built and tested with fakes; no audit pass has run on it yet."
+    next: "43 specs: 43 [x], 0 [ ], 0 [D]. The tool loop is built and tested with fakes. Open: an audit pass; none has run on it."
     drift: null
 
   cortex/early-reply:
@@ -363,7 +364,7 @@ arrows:
     blocks: [dashboard/say]
     blockedBy: [config, event-bus, working-memory]
     detail: cortex/early-reply.md
-    next: "45 specs: 45 [x], 0 [ ], 0 [D]. #396: an operator preview leaves a held think held (CTX-PROV-039). The early reply (#225) is built; no audit pass has run on it yet."
+    next: "45 specs: 45 [x], 0 [ ], 0 [D]. The early reply is built. Open: an audit pass; none has run on it."
     drift: null
 
   cortex/checks:
@@ -387,7 +388,7 @@ arrows:
     blocks: [cortex/tools, dashboard/settings]
     blockedBy: [config, event-bus, shared-runtime, memory/episodes, control-plane]
     detail: tools.md
-    next: "141 specs: 141 [x], 0 [ ], 0 [D]. TOOL-SVC-012 (tools logs with no file, #349) is built. TOOL-SVC-010 (secrets list, #318) and TOOL-SVC-011 (an unreachable server is down, #319) are built. The MCP client (TOOL-MCP-001..028) is done under #206 but unverified against a real server. The built-in tools (TOOL-CLOCK, TOOL-STRM, TOOL-MEM, TOOL-TIMER; #207) are built and tested with fakes; no live Twitch, YouTube or memory run yet."
+    next: "141 specs: 141 [x], 0 [ ], 0 [D]. The MCP client is tested against in-process fake servers and the built-in tools with fakes. Open: the live runs against a real MCP server, Twitch, YouTube and memory (#330); an audit pass, none has run on it."
     drift: null
 
   voice:
@@ -399,7 +400,7 @@ arrows:
     blocks: [dashboard/say]
     blockedBy: [config, event-bus]
     detail: voice.md
-    next: "151 specs: 150 [x], 0 [ ], 1 [D]. #396: a line is synthesized with its brain.say's own voice and speed (VOICE-SYN-010), and the server's error answer to a voice other than the saved one moves no health (VOICE-HLTH-011); a preview carries its flag onto its events and never plays on the virtual sink (VOICE-UTT-005, VOICE-SINK-014). (Clause-by-clause synthesis and arbitration, issue #195, implemented since the last audit). AUDITED pass pending: audited_sha predates the change."
+    next: "151 specs: 150 [x], 0 [ ], 1 [D] (VOICE-ENG-017, Qwen3-TTS). Open: an audit pass comparing the arbitration, store and HTTP code with the specs; the clause-by-clause synthesis and arbitration are newer than the last audit."
     drift: null
 
   mouth:
@@ -411,7 +412,7 @@ arrows:
     blocks: [dashboard/say]
     blockedBy: [config, event-bus, connections]
     detail: mouth.md
-    next: "102 specs: 101 [x], 0 [ ], 1 [D]. #396: a preview utterance is left to the dashboard tab (MOUTH-ROUTE-009). #372 built: MOUTH-LIVE-005 (credentials from the delivery)."
+    next: "102 specs: 101 [x], 0 [ ], 1 [D] (MOUTH-POS-001, playback position). Open: a refreshed audit pass over the clause playback and the routing of a preview, which are newer than the last audit."
     drift: null
 
   avatar:
@@ -423,7 +424,7 @@ arrows:
     blocks: [dashboard/say, dashboard/settings]
     blockedBy: [config, event-bus]
     detail: avatar.md
-    next: "92 specs: 91 [x], 1 [ ], 0 [D]. #396: a preview sets no emotion and starts no lip-sync (AVATAR-BUS-010). #372 built: AVATAR-DRV-006 and AVATAR-VTS-003 (state directory data/avatar, the VTube Studio token encrypted under the unit state key). Open: AVATAR-VTS-018, the VTube Studio parameter signs, a manual check against a real Live2D model."
+    next: "92 specs: 91 [x], 1 [ ], 0 [D]. Open: AVATAR-VTS-018, the VTube Studio parameter signs, a manual check against a real Live2D model."
     drift: null
 
   dashboard:
@@ -436,7 +437,7 @@ arrows:
     blocks: []
     blockedBy: []
     detail: ../intent/dashboard/dashboard-design.md
-    next: "Sub-HLD over eight leaves; owns no specs. The leaves hold 658 specs: 620 [x], 13 [ ], 25 [D]; each leaf's entry names what is open."
+    next: "Sub-HLD over eight leaves; owns no specs. The leaves hold 673 specs: 659 [x], 13 [ ], 1 [D]; each leaf's entry names what is open."
     drift: null
 
   dashboard/server:
@@ -448,7 +449,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [config, event-bus, control-plane, settings-store, shared-runtime]
     detail: dashboard/server.md
-    next: "89 specs: 89 [x], 0 [ ], 0 [D]. Open: none."
+    next: "90 specs: 90 [x], 0 [ ], 0 [D]. Open: none."
     drift: null
 
   dashboard/host:
@@ -484,7 +485,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [config, tools, settings-store, avatar]
     detail: dashboard/settings.md
-    next: "93 specs: 93 [x], 0 [ ], 0 [D]. #385 built: the emotion map routes GET and PUT /avatar/expressions (DASH-SET-EXP-001 to -005) and the Emotion map card of the Avatar page (DASH-SET-036 to -040). Open: none."
+    next: "93 specs: 93 [x], 0 [ ], 0 [D]. Open: none."
     drift: null
 
   dashboard/viewers:
@@ -508,7 +509,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [event-bus, salience, chat]
     detail: dashboard/body.md
-    next: "119 specs: 116 [x], 2 [ ], 1 [D]. A preview is badged in the feed and left out of Mouth's count and speaking state (DASH-BODY-047, DASH-BODY-FLOW-022). The Mouth lab's What happened shows the say timeline, Pick a voice sends a line's own voice and speed, and Preview in this tab plays a line here only; the Attention lab shows the focus on its test input, and the Services test sheet links to the Spine lab's raw event form (#396). Open: the figure's Holo Classic look and parallax (DASH-BODY-011, -044, checked by eye); deferred: per-line pitch (DASH-BODY-LAB-016), which waits on voice."
+    next: "119 specs: 116 [x], 2 [ ], 1 [D]. Open: the figure's Holo Classic look and parallax (DASH-BODY-011, -044), checked by eye. Deferred: per-line pitch (DASH-BODY-LAB-016), which waits on voice."
     drift: null
 
   dashboard/say:
@@ -520,7 +521,7 @@ arrows:
     blocks: []
     blockedBy: [event-bus, cortex/think, cortex/line, cortex/early-reply, voice, mouth, salience, avatar, affect, working-memory, memory/episodes, ears]
     detail: dashboard/say.md
-    next: "52 specs: 52 [x], 0 [ ], 0 [D]. #396 built the line id, the correlated say timeline, a line's own voice and speed, and Preview, played only in the tab that minted it (DASH-SAY-001, -002, -007, -008, -010 to -019, -021, -022, -024, -025, DASH-SAY-SINK-008); DASH-SAY-023 is retired. Open: none."
+    next: "52 specs: 52 [x], 0 [ ], 0 [D]. Open: none."
     drift: null
 
   dashboard/avatar:
@@ -544,7 +545,7 @@ arrows:
     blocks: [dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, event-bus]
     detail: control-plane.md
-    next: "157 specs: 155 [x], 0 [ ], 2 [D]. #402 built: a pulled image is a launch progress row with its bytes (CTRL-STACK-054, CTRL-STACK-024, -039), and the launch end-to-end test removes the projects of killed earlier runs (CTRL-STACK-015). #403 built: every Compose command addresses the project `cohost` from any checkout or worktree (CTRL-STACK-053). #393 step 2 built: optional services derived from the settings and the one Compose argv builder with start and observe scopes, GPU overlay, images and docker executable from `stack` (CTRL-STACK-025 to -037: no ambient COMPOSE_* and a leftover .env refused), `cohostctl compose` and `--advanced` (CTRL-CLI-020, -021); the dashboard's own `--advanced` and `--host` flags are the dashboard step. Build log terminal built: --progress json decoded into build events, BuildProgress over BuildKit step records, the BuildTerminal renderer (CTRL-STACK-020, -022 to -024, -038 to -052, and the `--progress json` of CTRL-STACK-002). #386 built: build output streamed (CTRL-STACK-021). #372 built: projection and delivery around every start (with re-delivery to a container Docker restarted, and no start when the containers cannot be listed), cohostctl deliver, the unit runner, the config gate over checkStore, the listener key from the store, bearerOk over the store's verifier, the healthcheck reporting a waiting unit unhealthy. CTRL-LAT-009, -010 deferred. The status stays MAPPED until an audit pass re-verifies the specs against the code (the last one ran at cb06bf3)."
+    next: "165 specs: 162 [x], 1 [ ], 2 [D]. Implemented in packages/control and ported to crates/cohost-control, which no program links until the facade swap (native-core). Open: CTRL-LOCK-005, which closes when the facade runs the Rust lock; an audit pass that re-verifies the specs against the code. Deferred: CTRL-LAT-009 and -010."
     drift: null
 
   deployment:
@@ -556,7 +557,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "185 specs: 182 [x], 3 [ ], 0 [D]. #402 built: every built service names its image `cohost-<service>:<version>`, so any project builds the same images (DEPLOY-COMPOSE-037, DEPLOY-CI-002). #403 built: `docker-compose.yml` declares `name: cohost` and the smoke script runs under its own project `cohost-smoke` (DEPLOY-COMPOSE-036, DEPLOY-CI-002). #393 built (steps 3 and 4; the installer refuses a leftover .env and warns of a GPU Docker cannot see, DEPLOY-INST-018, -019): the `mise run dashboard` and `dashboard:unlock` flags (DEPLOY-TOOL-025), Compose without env_file and with constants only, no `.env`/`.env.example`, the installer's Compose through cohostctl compose, `infra:*` through cohostctl compose, the test-only COHOST_DATA_DIR/COHOST_KEY_FILE, the docs lines; see deployment.md. #372 built, docs included: projection mounts, the /run/cohost tmpfs and ulimits, the installer's config:token, dev tasks through the unit runner, the legacy plaintext files kept out of git and the build context (DEPLOY-REPO-007), the test tasks on temporary key and data paths with COHOST_TEST_ENV (DEPLOY-TOOL-022), the store-opening tasks raw (DEPLOY-TOOL-024, #382), the DEPLOY-README and DEPLOY-HOST-003 docs lines. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 and DEPLOY-NET-006."
+    next: "187 specs: 184 [x], 3 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330) and DEPLOY-NET-006."
     drift: null
 
   docs-site:
@@ -568,7 +569,7 @@ arrows:
     blocks: [deployment]
     blockedBy: [region-hooks, model-backends, ears, avatar, module-contract, event-bus]
     detail: docs-site.md
-    next: "156 specs: 155 [x], 1 [ ], 0 [D]. #393 built: the Environment and ports page names the CFG-ENV-012 variables and the docs check reads that list from the config specs (DOCS-FACT-003); the README quick start names no `.env` (DOCS-README-003). #372 step 4 built: every page describes the settings store, the Settings, backups and recovery page, DOCS-README-003 and DOCS-EX-004. Open: DOCS-THEME-017 until the favicon is viewed in a browser; run a separate audit to move MAPPED to AUDITED."
+    next: "159 specs: 158 [x], 1 [ ], 0 [D]. Open: DOCS-THEME-017 until the favicon is viewed in a browser; an audit pass, none has run on it."
     drift: null
 
   native-core:
@@ -577,10 +578,22 @@ arrows:
     sampled: 2026-11-30
     audited: null
     audited_sha: null
-    blocks: [desktop-app, dashboard/server, dashboard/host, dashboard/shell]
+    blocks: [dashboard-server, desktop-app, dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, settings-store, control-plane, event-bus]
     detail: native-core.md
-    next: "34 specs: 0 [x], 33 [ ], 1 [D]. Design and specs written for #416; no code or tests yet. Delivery order config, store, control, one pass each; each pass also updates its segment's design and specs for the language change."
+    next: "38 specs: 0 [x], 38 [ ], 0 [D]; the CORE specs stay [ ] until the control pass is complete. Built for #416: the config pass (`cohost-config`, `cohost-config-node`) and the store pass (`cohost-store`, `cohost-store-node`), each with its facade and its gate passing, and the pure `cohost-control` crate. Not built: the control wrapper `cohost-control-node`, the control facade swap, the deletion of the TypeScript control code and the control gate figures. Tests: packages/config/test/native-core-layout.test.ts, where each test that needs all six crates is todo until the control pass lands the last of them. Delivery order config, store, control, one pass each; each pass also updates its segment's design and specs for the language change. dashboard-server needs the pure crates only; the last control slice (the wrapper, the facade swap and the deletion of the TypeScript) follows dashboard-server's cutover and nothing of dashboard-server waits for it."
+    drift: null
+
+  dashboard-server:
+    status: MAPPED
+    parent: null
+    sampled: 2026-12-01
+    audited: null
+    audited_sha: null
+    blocks: [desktop-app]
+    blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
+    detail: dashboard-server.md
+    next: "30 specs: 0 [x], 29 [ ], 1 [D]. Design and specs written for #417, awaiting the owner's review; no code or tests yet. Eight slices (foundation, feed, reads and small writes, settings, stack, avatar, recovery, cutover); the Node baseline is recorded before the crate's code. Of native-core it needs the pure crates (`cohost-config`, `cohost-store`, `cohost-control`), which are built; it does not wait for the control facade swap, which follows this segment's cutover."
     drift: null
 
   desktop-app:
@@ -590,9 +603,9 @@ arrows:
     audited: null
     audited_sha: null
     blocks: [deployment]
-    blockedBy: [dashboard/server, dashboard/host, dashboard/shell]
+    blockedBy: [dashboard-server, dashboard/server, dashboard/host, dashboard/shell]
     detail: desktop-app.md
-    next: "23 specs: 0 [x], 23 [ ], 0 [D]. Design and specs written for #365; no code or tests yet. The app is the last of three epics (#416 crates, #417 Rust dashboard server), so nothing here is built until the server exists. `mise run app` replaces `mise run dashboard` outright in the app epic, which changes deployment's start-task specs."
+    next: "47 specs: 0 [x], 46 [ ], 1 [D]. Design and specs written for #365. Code: crates/cohost-desktop, the decisions that need no Tauri and no server (arguments, window address, navigation policy, start, close and stop rules), with its Rust tests; the shell, the server and the build are not written, so no spec is marked. Tests: crates/cohost-desktop/tests/ and packages/config/test/desktop-app-build.test.ts (DESK-BLD-001 to DESK-BLD-007), todo until the app epic except the ignore rule of DESK-BLD-007 and the pin rules of DESK-BLD-004. The app is the last of three epics (#416 crates, #417 Rust dashboard server), so nothing here is built until the server exists. `mise run app` replaces `mise run dashboard` outright in the app epic, which changes deployment's start-task specs."
     drift: null
 
   settings-store:
@@ -604,7 +617,7 @@ arrows:
     blocks: [control-plane, dashboard/server, dashboard/host, dashboard/shell, dashboard/settings, deployment, module-contract, shared-runtime, memory/reflection, memory/runtime, chat, avatar]
     blockedBy: [config]
     detail: settings-store.md
-    next: "70 specs: 69 [x], 1 [ ], 0 [D]. #385 built: an emotion map save rewrites the projections of the units that declare the expressions document (STORE-PROJ-007). #393 step 1 built: the fixed key path with a test-only override (STORE-KEY-001), the token refused in the process environment only (STORE-TOK-005), the stack read `Store.stackRead()` (STORE-SET-008). #372 steps 1 to 3 built: the package and its config:* tasks, the projections and the delivery, the unit runner, the boot order, the state files, the outbox, and the dashboard's cut-over. Step 4 built: the docs site describes the store. #382: the store-opening tasks are raw (STORE-KEY-002) and the test environment has no default key path (STORE-KEY-001). Open: STORE-DB-007 (no migration until schema version 2)."
+    next: "77 specs: 76 [x], 1 [ ], 0 [D]. Open: STORE-DB-007, whose mechanism is built and which has no migration until schema version 2."
     drift: null
 
 

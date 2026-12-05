@@ -4,7 +4,7 @@ import { EVENT_TYPES } from "@cohost/bus";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ISOLATION_OVERRIDES, SECRET_PATHS, UNIT_SETTINGS, schemaAt, unitsReadingSection } from "@cohost/config";
+import { ISOLATION_OVERRIDES, SECRET_PATHS, UNIT_SETTINGS, sectionExists, unitsReadingSection } from "@cohost/config";
 import { SERVICE_MANIFEST, findService } from "../src/index.js";
 
 const units = SERVICE_MANIFEST.filter((s) => s.pnpmFilter);
@@ -37,7 +37,7 @@ test("config sections are the declared ones and each is a path of ConfigSchema",
     tools: ["tools", "cohost", "chat", "viewer_text", "brain.input_limits", "network"],
   };
   for (const [id, config] of Object.entries(want)) assert.deepEqual(findService(id)!.config, [...config, "logging"], id);
-  for (const s of units) for (const sec of s.config) assert.ok(schemaAt(sec), `${s.id}: ${sec} is not a config path`);
+  for (const s of units) for (const sec of s.config) assert.ok(sectionExists(sec), `${s.id}: ${sec} is not a config path`);
 });
 
 // @spec MOD-MAN-003

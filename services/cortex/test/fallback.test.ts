@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import type { ChatMessage, ChatProvider, ChatResult } from "@cohost/llm";
 import { FakeBus, event, silentLog, testConfig } from "@cohost/testing";
@@ -26,7 +26,7 @@ function setup(opts: { chance?: number; critic?: (i: CriticInput) => CriticOutpu
   });
   const bus = new FakeBus();
   const llm = new FakeLlm();
-  const critic = new Module<CriticInput, CriticOutput>("critic", ModuleSchema.parse({}), {} as never, { rules: opts.critic ?? (() => ({ ok: true })) }, silentLog);
+  const critic = new Module<CriticInput, CriticOutput>("critic", parseModule({}), {} as never, { rules: opts.critic ?? (() => ({ ok: true })) }, silentLog);
   const cortex = new Cortex({ cfg, bus, llm, critic, log: silentLog, loadPersonality: () => "You are Coco." });
   return { cfg, bus, llm, cortex };
 }

@@ -1,6 +1,9 @@
 import { z } from "zod";
 // @spec BUS-EVT-019
-import { Emotion } from "@cohost/config";
+import { EMOTIONS } from "@cohost/config";
+
+/** The emotions of the settings schema (CFG-SCH-007), as the enum the events carry. */
+const Emotion = z.enum(EMOTIONS);
 
 /**
  * Every message on the bus is one of these. Services only ever talk through

@@ -5,7 +5,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { ModuleSchema, type ModuleConfig as ConfigModuleConfig } from "@cohost/config";
+import { type ModuleConfig as ConfigModuleConfig, parseModule } from "@cohost/config";
 import type { ChatEvent, ChatMessage, ChatOptions, ChatProvider, ChatResult } from "@cohost/llm";
 import {
   HOOK_COOLOFF_AFTER, HOOK_COOLOFF_MS, Module, hookHealth, type ModuleConfig, type ModuleImpl,
@@ -47,18 +47,18 @@ class FakeProvider implements ChatProvider {
 }
 
 const llmModule = (provider: ChatProvider, over: Record<string, unknown> = {}, opts: Record<string, unknown> = {}, log = recorder().log) =>
-  new Module("t", ModuleSchema.parse({ kind: "llm", ...over }), llmCfg, llmImpl, log, { provider, ...opts });
+  new Module("t", parseModule({ kind: "llm", ...over }), llmCfg, llmImpl, log, { provider, ...opts });
 
 // @spec HOOK-CFG-001
 test("ModuleConfig is the one type from @cohost/config", () => {
-  const same: ConfigModuleConfig = ModuleSchema.parse({});
+  const same: ConfigModuleConfig = parseModule({});
   const viaModules: ModuleConfig = same;
   assert.equal(viaModules.kind, "rules");
 });
 
 // @spec HOOK-CFG-002
 test("a hook's timeout_ms defaults to 8000, long enough for a hosted model that thinks", () => {
-  assert.equal(ModuleSchema.parse({}).timeout_ms, 8000);
+  assert.equal(parseModule({}).timeout_ms, 8000);
 });
 
 // @spec HOOK-LLM-003
@@ -85,7 +85,7 @@ test("llm kind: a reply whose JSON root is an array reaches validate, and is rej
   const seenRaw: unknown[] = [];
   const impl: ModuleImpl<In, Out> = { rules, llm: { system: "s", user: () => "u", validate: (raw) => { seenRaw.push(raw); return undefined; } } };
   const p = new FakeProvider(async () => 'Scores: [0.2, 0.9] done');
-  const m = new Module("t", ModuleSchema.parse({ kind: "llm" }), llmCfg, impl, recorder().log, { provider: p });
+  const m = new Module("t", parseModule({ kind: "llm" }), llmCfg, impl, recorder().log, { provider: p });
   assert.deepEqual(await m.run({ n: 2 }), { out: 4 });
   assert.deepEqual(seenRaw, [[0.2, 0.9]]);
 });
@@ -94,7 +94,7 @@ test("llm kind: a reply whose JSON root is an array reaches validate, and is rej
 test("a validate that throws falls back to rules instead of rejecting", async () => {
   const impl: ModuleImpl<In, Out> = { rules, llm: { system: "s", user: () => "u", validate: () => { throw new Error("bad validator"); } } };
   const { log, warns } = recorder();
-  const m = new Module("t", ModuleSchema.parse({ kind: "llm" }), llmCfg, impl, log, { provider: new FakeProvider() });
+  const m = new Module("t", parseModule({ kind: "llm" }), llmCfg, impl, log, { provider: new FakeProvider() });
   assert.deepEqual(await m.run({ n: 5 }), { out: 10 });
   assert.match(warns[0]!.msg, /bad validator/);
 });
@@ -143,7 +143,7 @@ await new Promise<void>((r) => server.listen(0, r));
 after(() => server.close());
 const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/m`;
 const httpModule = (over: Record<string, unknown> = {}, opts: Record<string, unknown> = {}, log = recorder().log) =>
-  new Module("t", ModuleSchema.parse({ kind: "http", url, timeout_ms: 30_000, ...over }), llmCfg, llmImpl, log, opts);
+  new Module("t", parseModule({ kind: "http", url, timeout_ms: 30_000, ...over }), llmCfg, llmImpl, log, opts);
 
 // @spec HOOK-HTTP-001, HOOK-HTTP-002
 test("http kind: POSTs the input as JSON with a json content type", async () => {
@@ -198,7 +198,7 @@ test("a success resets the failure streak, and unusable answers count as failure
 
 // @spec HOOK-COOL-003
 test("a rules hook never cools off and never calls out", async () => {
-  const m = new Module("t", ModuleSchema.parse({ kind: "rules" }), llmCfg, llmImpl, recorder().log);
+  const m = new Module("t", parseModule({ kind: "rules" }), llmCfg, llmImpl, recorder().log);
   for (let n = 0; n < 10; n++) await m.run({ n });
   assert.equal(m.coolingOff, false);
 });
@@ -216,7 +216,7 @@ test("ping asks the hook's provider and records the answer; a rules hook has not
   assert.equal(await m.ping(), false);
   assert.equal(m.health().reachable, false);
   assert.equal(m.health().detail, "unreachable");
-  const rulesHook = new Module("r", ModuleSchema.parse({ kind: "rules" }), llmCfg, llmImpl, recorder().log);
+  const rulesHook = new Module("r", parseModule({ kind: "rules" }), llmCfg, llmImpl, recorder().log);
   assert.equal(await rulesHook.ping(), undefined);
 });
 
@@ -247,7 +247,7 @@ test("hookHealth reports mock when a hook inherits the mock provider, and each n
   const mockP = new FakeProvider();
   mockP.name = "mock";
   const onMock = llmModule(mockP);
-  const rulesHook = new Module("r", ModuleSchema.parse({ kind: "rules" }), llmCfg, llmImpl, recorder().log);
+  const rulesHook = new Module("r", parseModule({ kind: "rules" }), llmCfg, llmImpl, recorder().log);
   assert.equal(hookHealth([live, rulesHook]).mode(), "live");
   assert.equal(hookHealth([live, onMock]).mode(), "mock");
   assert.equal(hookHealth([rulesHook]).mode(), "live");
@@ -266,7 +266,7 @@ test("startHooks pings every non-rules hook once and logs the ones that do not a
   const good = llmModule(new FakeProvider());
   const badP = new FakeProvider();
   badP.pingResult = false;
-  const bad = new Module("bad.hook", ModuleSchema.parse({ kind: "llm" }), llmCfg, llmImpl, log, { provider: badP });
+  const bad = new Module("bad.hook", parseModule({ kind: "llm" }), llmCfg, llmImpl, log, { provider: badP });
   const { pingHooks } = await import("../src/index.js");
   await pingHooks([good, bad], log);
   assert.equal(good.health().reachable, true);

@@ -1,0 +1,17 @@
+[package]
+name = "cohost-config-node"
+version.workspace = true
+edition = "2024"
+license = "AGPL-3.0-only"
+description = "The napi wrapper that exposes cohost-config to Node (native-core, CORE-LAY-001)"
+
+[dependencies]
+cohost-config = { version = "0.1.0", path = "../cohost-config" }
+napi = { version = "3.16.2", features = ["napi9"] }
+napi-derive = "3.7.1"
+
+[build-dependencies]
+napi-build = "2.6.0"
+
+[lib]
+crate-type = ["cdylib"]

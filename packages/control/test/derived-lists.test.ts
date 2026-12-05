@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { EVENT_TYPES } from "@cohost/bus";
-import { ConfigSchema, schemaAt } from "@cohost/config";
+import { BRAIN_SECTIONS, CONFIG_SECTIONS, sectionExists } from "@cohost/config";
 import { SERVICE_MANIFEST } from "../src/index.js";
 import { entryProblem, OWN_BOOTSTRAP } from "../../testing/src/unit-contract.js";
 
@@ -35,17 +35,11 @@ test("every unit has a Compose service named for its composeName, and every Comp
   }
 });
 
-const shapeKeys = (s: unknown): string[] => {
-  let cur = s as { _def?: { innerType?: unknown; schema?: unknown }; shape?: Record<string, unknown> };
-  while (cur && !cur.shape && (cur._def?.innerType || cur._def?.schema)) cur = (cur._def!.innerType ?? cur._def!.schema) as typeof cur;
-  return Object.keys(cur.shape ?? {});
-};
-
 // @spec MOD-MAN-008
 test("every declared section is a path of ConfigSchema, and every section ConfigSchema defines is declared by a unit or is dashboard, renderer or stack", () => {
-  for (const u of units) for (const sec of u.config) assert.ok(schemaAt(sec), `${u.id}: ${sec} is not a config path`);
+  for (const u of units) for (const sec of u.config) assert.ok(sectionExists(sec), `${u.id}: ${sec} is not a config path`);
   const declared = new Set(units.flatMap((u) => u.config));
-  const sections = shapeKeys(ConfigSchema).flatMap((k) => (k === "brain" ? shapeKeys(schemaAt("brain")).map((c) => `brain.${c}`) : [k]));
+  const sections = CONFIG_SECTIONS.flatMap((k) => (k === "brain" ? BRAIN_SECTIONS.map((c) => `brain.${c}`) : [k]));
   assert.ok(sections.length >= 10, `read ${sections.join(", ")}`);
   // `dashboard` is host-run, not a unit, `renderer` is read by the dashboard alone and `stack` by the control plane on the host:
   // the three sections no unit declares (config CFG-PRES-007).

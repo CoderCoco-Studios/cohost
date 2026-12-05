@@ -21,7 +21,7 @@ export interface HttpCaptureOptions {
   bodyTimeoutMs?: number;
   /**
    * The listener key every `POST /audio` must carry as `Authorization: Bearer <key>` (`ears.http.verifier`, delivered with ears'
-   * credentials and derived from `CONTROL_TOKEN` by the control plane); absent, every clip is refused 401 (EARS-SRC-013).
+   * credentials; the settings store derives it when the control token is set); absent, every clip is refused 401 (EARS-SRC-013).
    */
   verifier?: string;
   /**
@@ -105,7 +105,7 @@ export function createHttpCapture(o: HttpCaptureOptions): HttpCapture {
     if (url.pathname !== "/audio") return reply(res, 404, { error: "not found" });
     if (req.method !== "POST") return reply(res, 405, { error: "POST only" }, { allow: "POST" });
     if (!listenerKeyMatches(req.headers.authorization, o.verifier)) {
-      return reply(res, 401, { error: "the listener key is required (Authorization: Bearer <key derived from CONTROL_TOKEN>)" }, { "www-authenticate": "Bearer" });
+      return reply(res, 401, { error: "the listener key is required (Authorization: Bearer <the key mise run config:listener-key prints>)" }, { "www-authenticate": "Bearer" });
     }
     const source = url.searchParams.has("source") ? url.searchParams.get("source")! : "http";
     if (source !== "http" && !(o.accepts?.(source) ?? false)) return reply(res, 400, { error: `unknown source '${source}'` });

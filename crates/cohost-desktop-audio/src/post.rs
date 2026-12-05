@@ -74,34 +74,6 @@ impl fmt::Display for PostError {
 
 impl std::error::Error for PostError {}
 
-/// The control token: `--token` when non-empty (an override: a command-line value can be read by
-/// other users through the process list), otherwise `CONTROL_TOKEN` from the environment when
-/// non-empty.
-// @spec EARS-SRC-021
-pub fn resolve_token(flag: Option<String>, env: Option<String>) -> Option<String> {
-    flag.filter(|t| !t.is_empty())
-        .or_else(|| env.filter(|t| !t.is_empty()))
-}
-
-/// The label the ears listener key is an HMAC of (control-plane CTRL-RUNTIME-017).
-pub const LISTENER_LABEL: &str = "cohost/ears-listener/v1";
-
-/// The ears listener key: HMAC-SHA256 keyed with the control token, leading and trailing
-/// whitespace removed, of [`LISTENER_LABEL`], as 64 lowercase hex digits (control-plane
-/// CTRL-RUNTIME-017). The helper sends this key, never the token itself.
-// @spec EARS-SRC-021
-pub fn listener_key(token: &str) -> String {
-    use hmac::{Hmac, KeyInit, Mac};
-    let mut mac = <Hmac<sha2::Sha256> as KeyInit>::new_from_slice(token.trim().as_bytes())
-        .expect("HMAC takes a key of any length");
-    mac.update(LISTENER_LABEL.as_bytes());
-    mac.finalize()
-        .into_bytes()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
 /// A parsed `http://` URL.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpTarget {

@@ -147,8 +147,8 @@ The dashboard starts in recovery mode with the cause `missing key`, or a `mise r
 
 ### `ears` answers 401, or `deps.http` is `down` with the listener key missing
 
-- **Cause:** the `http` audio listener checks every clip for a key derived from the control token, on loopback too. Either `ears` has not received its credentials (it says `waiting for credentials`; see above), the control token changed since `ears` started, or the client sending the clip uses a different token.
-- **Fix:** start or restart `ears` from the dashboard or `cohostctl`; after setting a new control token, press **Restart all**. In the client's shell, export `CONTROL_TOKEN` with the token from your password manager (never in a shell profile or a file). See [Send audio to ears](../advanced/extend/audio-in.md).
+- **Cause:** the `http` audio listener checks every clip for a key derived from the control token, on loopback too. Either `ears` has not received its credentials (it says `waiting for credentials`; see above), the control token changed since `ears` started, or the client sending the clip holds an older key.
+- **Fix:** start or restart `ears` from the dashboard or `cohostctl`; after setting a new control token, press **Restart all**. Then start the client again with the current key: `mise run desktop-audio` for the desktop capture helper, or `mise run config:listener-key` piped into an example client. See [Send audio to ears](../advanced/extend/audio-in.md).
 
 ### The `chat` service does nothing
 

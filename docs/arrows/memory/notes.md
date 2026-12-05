@@ -4,7 +4,7 @@ The viewer notes: layers and strength, live capture, consolidation, surfacing to
 
 ## Status
 
-**MAPPED.** 70 specs: 70 implemented, 0 gaps, 0 deferred. Built in both stores and proven by the contract. Name-only surfacing reaches name-keyed rows only (MEM-NOTES-SURF-006), a link's `discord_display` is never a name key (MEM-NOTES-VOICE-007), and a voice turn reaches a linked speaker's notes by `speakerId` through the link (MEM-NOTES-SURF-008). The `consolidate` one-shot runs through its `mise run` task (MEM-NOTES-CONSOL-012, deployment #344).
+**MAPPED.** 70 specs: 70 implemented, 0 gaps, 0 deferred. Built in both stores and proven by the contract. Name-only surfacing reaches name-keyed rows only (MEM-NOTES-SURF-006), a link's `discord_display` is never a name key (MEM-NOTES-VOICE-007), and a voice turn reaches a linked speaker's notes by `speakerId` through the link (MEM-NOTES-SURF-008). The `consolidate` one-shot runs through its `mise run` task (MEM-NOTES-CONSOL-012).
 
 Orientation:
 

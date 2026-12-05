@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ConfigSchema, ModuleSchema } from "@cohost/config";
+import { configSection, parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import { Context } from "@cohost/working-memory";
 import { scoreRules, toScoreInput, type ScoreInput, type ScoreOutput } from "../src/scoring.js";
@@ -9,9 +9,9 @@ import { Scheduler } from "../src/scheduler.js";
 
 const log = { warn() {}, info() {}, error() {}, debug() {} } as never;
 const salienceCfg = (over: Record<string, unknown> = {}) =>
-  ConfigSchema.shape.brain.shape.salience.parse({ cooldown_ms: 0, idle_chatter_ms: 0, ...over });
+  configSection("brain.salience").parse({ cooldown_ms: 0, idle_chatter_ms: 0, ...over });
 const rulesScorer = (replyOnMention = true) =>
-  new Module<ScoreInput, ScoreOutput>("s", ModuleSchema.parse({}), {} as never, { rules: (i) => scoreRules(i, replyOnMention) }, log);
+  new Module<ScoreInput, ScoreOutput>("s", parseModule({}), {} as never, { rules: (i) => scoreRules(i, replyOnMention) }, log);
 
 let seq = 0;
 const chat = (text: string, extra: Record<string, unknown> = {}) =>
@@ -101,7 +101,7 @@ test("Scheduler: arousal lowers the threshold; idle chatter fires after quiet", 
 
 test("Scheduler: an unchanged unseen set is scored once, not every tick", async () => { // @spec SAL-SCORE-006
   let calls = 0;
-  const counting = new Module<ScoreInput, ScoreOutput>("s", ModuleSchema.parse({}), {} as never, {
+  const counting = new Module<ScoreInput, ScoreOutput>("s", parseModule({}), {} as never, {
     rules: (i) => { calls++; return scoreRules(i, true); },
   }, log);
   const sch = new Scheduler(salienceCfg(), counting);
@@ -119,7 +119,7 @@ test("Scheduler: events that arrive during scoring are not in `scored` and stay 
   const ctx = new Context(10);
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
-  const slow = new Module<ScoreInput, ScoreOutput>("s", ModuleSchema.parse({}), {} as never, {
+  const slow = new Module<ScoreInput, ScoreOutput>("s", parseModule({}), {} as never, {
     rules: (i) => scoreRules(i, true),
   }, log);
   const run = slow.run.bind(slow);

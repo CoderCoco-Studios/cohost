@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore } from "@cohost/store";
-import { ConfigSchema } from "@cohost/config";
+import { parseConfig } from "@cohost/config";
 import { ComposeBuilder, GpuState, StackController, configRefusal, executeCli, runCompose, storeStackSettings, type CliWiring, type ExecFile, type LockResult } from "../src/index.js";
 import { noGpu, BASE, OBSERVE } from "./workspace.js";
 
@@ -179,7 +179,7 @@ test("runCompose: the builder's prefix and the arguments verbatim, the terminal 
   const run = async (bin: string, args: string[], opts: { env: NodeJS.ProcessEnv; cwd: string }) => { runs.push({ bin, args, ...opts }); return 3; };
   const { exec, calls } = recordingExec();
   const builder = new ComposeBuilder({ exec, cwd: root, env: { COMPOSE_PROFILES: "x", KEEP: "1" }, onPath: (n) => n === "docker", observeRead: noGpu });
-  const cfg = ConfigSchema.parse(minimalSettings());
+  const cfg = parseConfig(minimalSettings());
   const read = async () => ({ config: { ...cfg, vision: { ...cfg.vision, enabled: true }, stack: { gpu: "off" as const, images: { kokoro: "", speaches: "" }, docker_bin: "auto" as const } }, credentials: [] });
   const err: string[] = [];
   assert.equal(await runCompose({ args: ["up", "-d", "--wait"], scope: "start" }, { env: {}, err: (l) => err.push(l), root, run, builder, stackRead: read }), 3);

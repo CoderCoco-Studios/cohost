@@ -4,11 +4,11 @@ The connector protocol (registration, heartbeat, capabilities, source and sink t
 
 ## Status
 
-**#372 settings-store design (docs only, not built):** 58 specs: 54 `[x]`, 3 `[ ]`, 1 `[D]`; CONN-DISC-001 takes the bot token from the delivery ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
+**PARTIAL** (chunks 1 to 4 of the build order are built). 59 specs: 55 `[x]`, 3 `[ ]`, 1 `[D]`. The gaps are the desktop helper's registration (CONN-DESK-001, 004, 005); the deferred line is the desktop helper's move onto frames (CONN-DESK-002).
 
-Built since the one-place configuration design ([decision](../decisions/config-in-one-place.md)): the Discord token comes from `connections.discord.token` in `secrets.yaml` (CONN-DISC-001, -002, CONN-INJ-006). Total 58 specs: 54 `[x]`, 3 `[ ]` (CONN-DESK-001, 004 and 005, the desktop helper), 1 `[D]`.
+Built: the protocol library (`packages/bus/src/connector.ts`, `registrar.ts`, including the consumer's `ConnectorRegistry` view), the utterance writer (`packages/shared/src/utterance.ts`), `services/connector-discord`, ears' connector source (`services/ears/src/connector-source.ts`) and mouth's connector sink (`services/mouth/src/connector-output.ts`). The Discord connector logs in with the delivered credential `connections.discord.token` (CONN-DISC-001, -002, CONN-INJ-006; [settings-store.md](settings-store.md)), and its registration reports the workspace version from `@cohost/shared`, its source holding none (CONN-DISC-014, `services/connector-discord/src/service.ts`).
 
-**PARTIAL** (chunks 1 to 4 of the build order are built; sampled 2026-11-12, counts recomputed at #198): 58 specs, 54 implemented, 3 gaps (`[ ]`: the desktop helper's registration, CONN-DESK-001, 004, 005), 1 deferred (`[D]`, the desktop helper's move onto frames, CONN-DESK-002). Built: the protocol library (`packages/bus/src/connector.ts`, `registrar.ts`, including the consumer's `ConnectorRegistry` view), the utterance writer (`packages/shared/src/utterance.ts`), `services/connector-discord`, ears' connector source (`services/ears/src/connector-source.ts`) and mouth's connector sink (`services/mouth/src/connector-output.ts`). Open: the desktop helper (CONN-DESK-001, 004, 005; EARS-SRC-014, 015, 018, 019, 022 in ears) and the live verification of chunk 5. Its pure core (registration, lifecycle, delivery) is in `crates/cohost-desktop-audio`; no Redis registry store or binary exists yet.
+Open: the desktop helper (CONN-DESK-001, 004, 005; EARS-SRC-014, 018, 019, 022 in ears) and the live verification of chunk 5. The helper is `crates/cohost-desktop-audio`: its core (registration, lifecycle, delivery), its Redis registry store (`redis_registry.rs`) and its binary (`main.rs`); CONN-DESK-001 and 004 stay `[ ]` until the Redis registration test is green in CI.
 
 ## Cross-segment cascade
 
@@ -52,7 +52,7 @@ CONN-AUD-006, CONN-AUD-007, CONN-FLUSH-001 to CONN-FLUSH-004 and CONN-DISC-012 a
 - docs/intent/connections/decisions/connector-protocol.md
 
 ### EARS
-- docs/intent/connections/connections-specs.md (58 specs: 54 `[x]`, 3 `[ ]`, 1 `[D]`)
+- docs/intent/connections/connections-specs.md (59 specs: 55 `[x]`, 3 `[ ]`, 1 `[D]`)
 
 ### Tests
 - packages/bus/test/{connector,native-api,native-integration,native-loops}.test.ts
@@ -88,7 +88,7 @@ Reuses `packages/shared/src/discord-voice.ts` (`createDiscordVoiceSession`).
 | Tags | CONN-TAG-001 to 004 | 4 | 4 `[x]` |
 | Audio streams and frames | CONN-AUD-001 to 008 | 8 | 8 `[x]` |
 | Back-pressure and loss | CONN-BP-001 to 006 | 6 | 6 `[x]` |
-| Discord connector | CONN-DISC-001 to 013 | 13 | 13 `[x]` |
+| Discord connector | CONN-DISC-001 to 014 | 14 | 14 `[x]` |
 | Flush | CONN-FLUSH-001 to 004 | 4 | 4 `[x]` |
 | Failure isolation | CONN-ISO-001 to 003 | 3 | 3 `[x]` |
 | Test injection | CONN-INJ-001 to 006 | 6 | 6 `[x]` |

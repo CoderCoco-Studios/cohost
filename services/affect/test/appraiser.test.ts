@@ -1,7 +1,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { ConfigSchema } from "@cohost/config";
+import { parseConfig } from "@cohost/config";
 import { quoteUntrusted, speakerLabel, untrustedNotice } from "@cohost/shared/untrusted";
 import { createAppraiser, appraiseRules, type AppraiseInput } from "../src/appraise.js";
 
@@ -16,7 +16,7 @@ await new Promise<void>((r) => server.listen(0, r));
 after(() => server.close());
 const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/appraise`;
 
-const cfg = ConfigSchema.parse({
+const cfg = parseConfig({
   cohost: { name: "Coco", streamer: "Chris" },
   llm: { model: "m", embed_model: "e" },
   vision: { model: "v", obs: {} },
@@ -66,7 +66,7 @@ after(() => llmServer.close());
 
 test("appraiser llm: the prompt asks for both deltas within -0.5..0.5 and carries mood and line", async () => { // @spec AFF-HOOK-009
   const port = (llmServer.address() as { port: number }).port;
-  const c = ConfigSchema.parse({
+  const c = parseConfig({
     cohost: { name: "Coco", streamer: "Chris" },
     llm: { provider: "openai", model: "m", embed_model: "e", openai: { base_url: `http://127.0.0.1:${port}/v1`, api_key: "" } },
     vision: { model: "v", obs: {} },
@@ -93,7 +93,7 @@ test("appraiser llm: the prompt asks for both deltas within -0.5..0.5 and carrie
 
 async function llmPrompt(i: AppraiseInput): Promise<{ system: string; user: string }> {
   const port = (llmServer.address() as { port: number }).port;
-  const c = ConfigSchema.parse({
+  const c = parseConfig({
     cohost: { name: "Coco", streamer: "Chris" },
     llm: { provider: "openai", model: "m", embed_model: "e", openai: { base_url: `http://127.0.0.1:${port}/v1`, api_key: "" } },
     vision: { model: "v", obs: {} },
@@ -154,7 +154,7 @@ test("appraiser http: the payload carries the bounded text with no marks and no 
   });
   await new Promise<void>((r) => capture.listen(0, r));
   try {
-    const c = ConfigSchema.parse({
+    const c = parseConfig({
       cohost: { name: "Coco", streamer: "Chris" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} },
       chat: { twitch: {} },
       brain: { affect: { module: { kind: "http", url: `http://127.0.0.1:${(capture.address() as { port: number }).port}/a` } } },

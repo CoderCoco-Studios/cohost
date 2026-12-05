@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { parseConfigText, placeholderIssues, parseYaml, loadConfig } from "../src/index.js";
@@ -44,7 +44,7 @@ test("a placeholder is never substituted, a placeholder in a comment is not chec
 // ---- CFG-ENV-012: cohost source reads only the permitted environment variables
 
 const ALLOWED = new Set([
-  "COHOST_ISOLATION", "CONFIG_DIR", "COHOST_TEST_ENV", "COHOST_DATA_DIR", "COHOST_KEY_FILE", "COHOST_CREDENTIALS_FD", "COHOST_VERSION",
+  "COHOST_ISOLATION", "CONFIG_DIR", "COHOST_TEST_ENV", "COHOST_DATA_DIR", "COHOST_KEY_FILE", "COHOST_CREDENTIALS_FD",
   "REDIS_URL", "DATABASE_URL", "OLLAMA_URL", "TTS_URL", "STT_URL", "VOICE_URL", "VOICE_PORT",
   "CONTROL_TOKEN", "EDITOR", "PATH", "HOME", "HOSTNAME", "WSLENV", "NO_COLOR",
 ]);
@@ -86,7 +86,7 @@ test("cohost source reads only the permitted environment variables", () => {
 });
 
 // @spec CFG-ENV-008
-test("CONTROL_TOKEN is read only by the dashboard and @cohost/control, by no service; no cohost source reads CONTROL_ENABLED", () => {
+test("CONTROL_TOKEN is read only by the function that refuses it, and neither the capture helper nor an example audio client names it; no cohost source reads CONTROL_ENABLED", () => {
   const found: string[] = [];
   for (const top of ["packages", "services"]) {
     for (const pkg of readdirSync(join(repo, top))) {
@@ -97,7 +97,21 @@ test("CONTROL_TOKEN is read only by the dashboard and @cohost/control, by no ser
   }
   const token = found.filter((r) => r.endsWith("::CONTROL_TOKEN")).map((r) => r.split("::")[0]!);
   assert.ok(token.length > 0, "the scan sees the CONTROL_TOKEN reads");
-  assert.deepEqual(token.filter((f) => !f.startsWith("services/dashboard/") && !f.startsWith("packages/control/")), [], "CONTROL_TOKEN read outside the dashboard and @cohost/control");
+  assert.deepEqual(token, ["packages/control/src/provision.ts"], "CONTROL_TOKEN is read by controlTokenRefusal alone: every other program calls it, and none reads the token as a credential");
+  // The Rust crates: the control plane's refusal is the one place that names the variable.
+  const rust: string[] = [];
+  for (const crate of readdirSync(join(repo, "crates"))) {
+    const src = join(repo, "crates", crate, "src");
+    if (!existsSync(src)) continue;
+    for (const f of readdirSync(src, { recursive: true, encoding: "utf8" })) {
+      if (f.endsWith(".rs") && /"CONTROL_TOKEN"/.test(readFileSync(join(src, f), "utf8"))) rust.push(`crates/${crate}/src/${f.split(sep).join("/")}`);
+    }
+  }
+  assert.deepEqual(rust, ["crates/cohost-control/src/deliveries.rs"], "CONTROL_TOKEN is read by control_token_refusal alone");
+  // The owner-run audio clients take the listener key on standard input (ears EARS-SRC-021, EARS-EX-002): they do not name the token's variable at all.
+  const named = (dir: string): string[] => readdirSync(join(repo, dir), { recursive: true, encoding: "utf8" }).filter((f) => statSync(join(repo, dir, f)).isFile() && readFileSync(join(repo, dir, f), "utf8").includes("CONTROL_TOKEN")).map((f) => `${dir}/${f}`);
+  assert.deepEqual(named("crates/cohost-desktop-audio/src"), []);
+  assert.deepEqual(named("examples/audio-in"), []);
   assert.deepEqual(found.filter((r) => r.endsWith("::CONTROL_ENABLED")), []);
   assert.deepEqual(found.filter((r) => r.endsWith("::HEARTBEAT_INTERVAL_MS")), [], "the heartbeat interval is fixed (shared-runtime SHARED-LIFE-007)");
   assert.deepEqual(found.filter((r) => /::(CONTROL_ADVANCED|DASHBOARD_HOST|COHOST_DOCKER_BIN)$/.test(r)), [], "the exposure switches are flags of mise run dashboard (dashboard DASH-SRV-CTRL-012)");
@@ -140,7 +154,7 @@ test("the placeholder failure says ${...} is not supported and how to keep the t
   assert.match(m, /lower-case/);
 });
 
-const WIRING = ["REDIS_URL", "DATABASE_URL", "OLLAMA_URL", "TTS_URL", "STT_URL", "VOICE_URL", "VOICE_PORT", "CONFIG_DIR", "COHOST_CREDENTIALS_FD", "COHOST_VERSION"];
+const WIRING = ["REDIS_URL", "DATABASE_URL", "OLLAMA_URL", "TTS_URL", "STT_URL", "VOICE_URL", "VOICE_PORT", "COHOST_CREDENTIALS_FD"];
 
 /** Every key name at any depth of a parsed settings object. */
 function keyNames(v: unknown, out = new Set<string>()): Set<string> {

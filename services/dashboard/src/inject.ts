@@ -2,7 +2,7 @@ import type http from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { EventPayloads, type Bus, type EventType, type Publisher } from "@cohost/bus";
 import { SERVICE_MANIFEST, type HealthState, type ServiceDef } from "@cohost/control";
-import { readBody } from "./body.js";
+import { bodyText, readBody } from "./body.js";
 import { uploadMaxBytes, type UploadKind, type UploadLimits } from "./uploads.js";
 
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
@@ -71,8 +71,9 @@ async function injectEvent(d: InjectDeps, req: http.IncomingMessage, res: http.S
   if (!(await d.authorize(req, res))) return;
   const { data: raw, tooLarge } = await readBody(req, TEXT_LIMIT);
   if (tooLarge) return send(res, 413, "body too large");
+  const text = bodyText(raw); // not UTF-8: the catch-all answers 400 (DASH-SRV-HTTP-018)
   let j: unknown;
-  try { j = JSON.parse(raw.toString("utf8")); } catch { return send(res, 400, "body must be JSON"); }
+  try { j = JSON.parse(text); } catch { return send(res, 400, "body must be JSON"); }
   if (typeof j !== "object" || j === null || Array.isArray(j)) return send(res, 400, "body must be a JSON object");
   const { unit, type, data } = j as Record<string, unknown>;
 
@@ -98,8 +99,9 @@ async function injectText(d: InjectDeps, req: http.IncomingMessage, res: http.Se
   if (!(await d.authorize(req, res))) return;
   const { data, tooLarge } = await readBody(req, TEXT_LIMIT);
   if (tooLarge) return send(res, 413, "body too large");
+  const body = bodyText(data); // not UTF-8: the catch-all answers 400 (DASH-SRV-HTTP-018)
   let j: unknown;
-  try { j = JSON.parse(data.toString("utf8")); } catch { return send(res, 400, "body must be JSON"); }
+  try { j = JSON.parse(body); } catch { return send(res, 400, "body must be JSON"); }
   if (typeof j !== "object" || j === null || Array.isArray(j)) return send(res, 400, "body must be a JSON object");
   const b = j as Record<string, unknown>;
 

@@ -89,7 +89,7 @@ A new kind of event is one more entry in `packages/bus/src/events.ts`: a name an
 ## If it didn't
 
 - **A usage line and nothing else.** The path was missing. Pass the file's path after `--`.
-- **`settings.json does not exist` on start.** The service name passed to `runService` is a unit of the manifest, so it reads that unit's projection, `settings.json` in `CONFIG_DIR`, which the control plane or the unit runner writes when it starts the unit. Run a unit through its `dev:<service>` task, or keep the example's own name.
+- **`settings.json does not exist` on start.** The service name passed to `runService` is a unit of the manifest, so it reads that unit's projection, `settings.json` in the folder its `--config-dir` argument names (without the argument, `config/` at the repository root, which holds none), which the control plane or the unit runner writes when it starts the unit. `runService` reads the argument for you: a service parses nothing. Run a unit through its `dev:<service>` task, or keep the example's own name.
 - **`Cannot find module` for a path under `packages/`.** The workspace is not built. Run `mise run build`; the example imports the built packages.
 - **`publish failed` with `Connection refused`, then `fatal`.** It cannot reach Redis. A host-run service looks for it at `redis://127.0.0.1:6379` (the unit runner passes the address of the stack's Redis); start the infrastructure with `mise run infra:up`.
 - **No `vision.summary` appears.** The title must be non-empty and different from the last one it published. A file the service cannot read publishes nothing, and shows as `down` on the Services screen.

@@ -1,12 +1,12 @@
 import { test, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { ConfigSchema } from "@cohost/config";
+import { configSection } from "@cohost/config";
 import { OpenAICompatible, Ollama, AnthropicProvider, BedrockProvider, MockProvider, createChatProvider, TRANSCRIPT_STOPS } from "../src/index.js";
 import { TRANSCRIPT_TAGS } from "@cohost/working-memory";
 
 const llmCfg = (over: Record<string, unknown> = {}) =>
-  ConfigSchema.shape.llm.parse({ provider: "openai", model: "m", embed_model: "e", ...over });
+  configSection("llm").parse({ provider: "openai", model: "m", embed_model: "e", ...over });
 
 let lastBody: Record<string, unknown> = {};
 let status = 200;

@@ -33,7 +33,7 @@ test("the consolidate service exists next to models", () => {
 test("consolidate builds the memory image and runs the consolidate entry point instead of the default command", () => {
   assert.equal(svc.build?.args.SERVICE, "memory");
   assert.equal(svc.build?.context, ".");
-  assert.deepEqual(svc.command, ["node", "services/memory/dist/consolidate.js"]);
+  assert.deepEqual(svc.command, ["node", "services/memory/dist/consolidate.js", "--config-dir", "/app/config"]);
   assert.ok(existsSync(root("services/memory/src/consolidate.ts")), "the command's source exists");
   assert.equal(svc.restart, "no");
 });
@@ -48,7 +48,7 @@ test("consolidate inherits the shared environment (no env file), mounts ./data/l
   ], "the memory unit's projection, read-only and never created by Compose");
   assert.deepEqual(svc.volumes, memory.volumes);
   assert.deepEqual(svc.tmpfs, ["/run/cohost:mode=0700,size=1m"]);
-  for (const k of ["DATABASE_URL", "OLLAMA_URL", "CONFIG_DIR", "COHOST_ISOLATION"]) {
+  for (const k of ["DATABASE_URL", "OLLAMA_URL", "COHOST_ISOLATION"]) {
     assert.ok(svc.environment?.[k] !== undefined, `${k} is set`);
     assert.equal(svc.environment?.[k], memory.environment?.[k], k);
   }
@@ -90,7 +90,7 @@ test("reembed builds the memory image, runs the reembed entry point, needs postg
   const re = compose.services.reembed!;
   assert.ok(re, "reembed is a service");
   assert.equal(re.build?.args?.SERVICE, "memory");
-  assert.deepEqual(re.command, ["node", "services/memory/dist/reembed.js"]);
+  assert.deepEqual(re.command, ["node", "services/memory/dist/reembed.js", "--config-dir", "/app/config"]);
   assert.ok(existsSync(root("services/memory/src/reembed.ts")), "the command's source exists");
   assert.equal(re.restart, "no");
   assert.deepEqual(re.profiles, svc.profiles, "reembed is in the profile of consolidate");

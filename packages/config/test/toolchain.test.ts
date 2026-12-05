@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { dependencyClosure, miseTasks, readRepo, rel, repoRoot, task } from "./helpers/mise.js";
+import { workspaceMembers } from "./helpers/docs-guides.js";
 
 const miseToml = readRepo("mise.toml");
 const workflowFiles = readdirSync(join(repoRoot, ".github/workflows")).filter((f) => /\.ya?ml$/.test(f));
@@ -204,11 +205,13 @@ test("the installer installs system-wide only Docker, the NVIDIA container toolk
 // ---------------------------------------------------------------------------------------------- the task surface (DEPLOY-TOOL-005 to -016)
 
 const CONFIG_TASKS = ["get", "set", "reset", "secret", "personality", "token", "key", "reset-credentials", "export", "import", "backup", "restore", "check", "project"].map((c) => `config:${c}`);
+// config:listener-key is a config:* task with a run of its own shape (settings-store STORE-TASK-007).
+const LISTENER_KEY_TASK = "config:listener-key";
 
 // @spec DEPLOY-TOOL-005
 test("mise.toml defines every task of the command surface, one dev:<service> per service but the dashboard", () => {
   const names = new Set(miseTasks().keys());
-  for (const n of ["install", "build:native", "build:ts", "build:ui", "build", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:rust-example", "dev", "infra:up", "infra:down", "dashboard", "dashboard:ui", "cohostctl", ...CONFIG_TASKS, "deliver", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
+  for (const n of ["install", "build:native", "build:ts", "build:ui", "build", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:rust-example", "dev", "infra:up", "infra:down", "dashboard", "dashboard:ui", "desktop-audio", "cohostctl", ...CONFIG_TASKS, LISTENER_KEY_TASK, "deliver", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "bench:config", "bench:store", "bench:control", "bench:dashboard", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
     assert.ok(names.has(n), `task ${n}`);
   }
   for (const s of devServices) assert.ok(names.has(`dev:${s}`), `dev:${s}`);
@@ -224,6 +227,33 @@ test("the config:* tasks and deliver run their entry points after building their
   }
   assert.deepEqual(task("config:project").run, ["tsc -b packages/store", "node packages/store/dist/cli/index.js project"]);
   assert.deepEqual(task("deliver").run, ["tsc -b packages/control", "node packages/control/dist/cli.js deliver"], "deliver runs cohostctl deliver");
+  assert.equal(task(LISTENER_KEY_TASK).run.at(-1), "node packages/store/dist/cli/index.js listener-key");
+});
+
+// @spec STORE-TASK-007
+test("config:listener-key has no dependency and every run line before its last sends standard output to standard error", () => {
+  const t = task(LISTENER_KEY_TASK);
+  assert.deepEqual(t.depends ?? [], [], "mise prints a dependency's standard output on its own");
+  assert.deepEqual(t.run, ["mise run build:native install >&2", "tsc -b packages/store >&2", "node packages/store/dist/cli/index.js listener-key"]);
+  for (const line of t.run.slice(0, -1)) assert.match(line, / >&2$/, line);
+});
+
+// @spec EARS-SRC-024
+test("desktop-audio builds the store package and the helper, then pipes the listener key from the store into the helper's --key-stdin", () => {
+  const t = task("desktop-audio");
+  assert.deepEqual(t.depends, ["build:native", "install"]);
+  assert.equal(t.raw, true);
+  assert.deepEqual(t.run, [
+    "tsc -b packages/store",
+    "cargo build --release -p cohost-desktop-audio",
+    "node packages/store/dist/cli/index.js listener-key | target/release/cohost-desktop-audio --key-stdin",
+  ]);
+  assert.doesNotMatch(JSON.stringify(t.env ?? null), /KEY|TOKEN|SECRET/i, "no credential in the task's environment");
+});
+
+// @spec EARS-EX-002
+test("the example audio clients' tasks are raw, so their hidden prompt reaches the terminal", () => {
+  for (const n of ["example:audio-send:sh", "example:audio-send:py", "example:audio-send:ts"]) assert.equal(task(n).raw, true, n);
 });
 
 /** A run line's problem when it is not a direct tool call: a package.json script, pnpm run/exec/--filter/-r. */
@@ -263,10 +293,24 @@ test("install runs the frozen pnpm install over the manifests; build:native buil
   assert.deepEqual(install.sources, ["pnpm-lock.yaml", "pnpm-workspace.yaml", "package.json", "packages/*/package.json", "services/*/package.json"]);
   assert.deepEqual(install.outputs, ["node_modules/.modules.yaml"]);
   const native = task("build:native");
-  assert.equal(native.run[0], "cargo build --release -p cohost-bus-node");
-  assert.equal(native.run.at(-1), "cp target/release/libcohost_bus_node.so packages/bus/native/cohost-bus.linux-x64-gnu.node");
+  assert.match(native.run[0]!, /^cargo build --release -p cohost-bus-node( -p cohost-[a-z]+-node)*$/);
+  assert.ok(native.run.includes("cp target/release/libcohost_bus_node.so packages/bus/native/cohost-bus.linux-x64-gnu.node"));
+  assert.ok(native.run.includes("cp target/release/libcohost_config_node.so build/native/cohost-config-node.linux-x64-gnu.node"));
+  assert.ok(native.run.includes("cp target/release/libcohost_store_node.so build/native/cohost-store-node.linux-x64-gnu.node"));
+  assert.ok(native.run.includes("cargo run --release -q -p cohost-config --bin generate -- build/native"));
+  assert.ok(native.run.includes("cargo run --release -q -p cohost-store --bin generate -- build/native"));
   assert.deepEqual(native.sources, ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**"]);
-  assert.deepEqual(native.outputs, ["packages/bus/native/cohost-bus.linux-x64-gnu.node"]);
+  assert.deepEqual(native.outputs, [
+    "packages/bus/native/cohost-bus.linux-x64-gnu.node",
+    "build/native/cohost-config-node.linux-x64-gnu.node",
+    "build/native/cohost-store-node.linux-x64-gnu.node",
+    "build/native/config.schema.json",
+    "build/native/config.d.ts",
+    "build/native/constants.js",
+    "build/native/constants.d.ts",
+    "build/native/store.constants.js",
+    "build/native/store.constants.d.ts",
+  ]);
 });
 
 // @spec DEPLOY-TOOL-008
@@ -279,16 +323,16 @@ test("docs:build declares the docs, the docs check, the examples and the README 
 // @spec DEPLOY-TOOL-009
 test("the task dependencies are exactly the specified graph", () => {
   const want: Record<string, string[]> = {
-    "build:ts": ["install"], "build:ui": ["build:ts"], typecheck: ["install"], "dashboard:ui": ["build:ts"], deliver: ["build:native", "install"],
+    "build:ts": ["build:native", "install"], "build:ui": ["build:ts"], typecheck: ["build:native", "install"], "dashboard:ui": ["build:ts"], deliver: ["build:native", "install"],
     "stub:llm": ["install"], "stub:tts": ["install"], "docs:build": ["install"], "docs:dev": ["install"], "docs:preview": ["install"],
     build: ["build:native", "build:ts", "build:ui"], "lint:ts": ["typecheck"], lint: ["lint:rust", "lint:ts"], test: ["build", "test:rust"],
     "test:launch": ["build", "doctor:docker"], "test:live": ["build", "doctor:docker"], reflect: ["build:native", "build:ts"], consolidate: ["build:native", "build:ts"], reembed: ["build:native", "build:ts"],
-    "bus:pub": ["build:native", "build:ts"], "bus:tail": ["build:native", "build:ts"], "bus:bench": ["build:native", "build:ts"], "perf:connector": ["build:native", "build:ts"],
+    "bus:pub": ["build:native", "build:ts"], "bus:tail": ["build:native", "build:ts"], "bus:bench": ["build:native", "build:ts"], "bench:config": ["build:native", "build:ts"], "bench:store": ["build:native", "build:ts"], "bench:control": ["build:native", "build:ts"], "bench:dashboard": ["build:native", "build:ts", "build:ui"], "perf:connector": ["build:native", "build:ts"],
     "perf:baseline": ["build:native", "build:ts", "doctor:docker"], "hooks:schemas": ["build:ts"], cohostctl: ["build:native", "install"], dashboard: ["build:native", "build:ui"],
     "infra:up": ["doctor:docker"], "infra:down": ["doctor:docker"], smoke: ["doctor:docker"],
     "test:file": ["build"], "doctor:libatomic": [], install: [], "build:native": [], "lint:rust": [], "test:rust": [], "test:only": [], "lid-check": [], cla: [], doctor: [], "doctor:docker": [],
   };
-  for (const n of CONFIG_TASKS) want[n] = ["install"];
+  for (const n of CONFIG_TASKS) want[n] = ["build:native", "install"];
   for (const s of devServices) want[`dev:${s}`] = ["build:native", "build:ts"];
   for (const [name, deps] of Object.entries(want)) assert.deepEqual([...task(name).depends].toSorted(), [...deps].toSorted(), name);
   // The UI bundles @cohost/shared from its dist/, so a change to the shared sources must rebuild it.
@@ -457,7 +501,7 @@ test("the infra, smoke, lid-check, hooks, bus, perf and stub tasks run their pro
   assert.deepEqual(task("smoke").run, ["scripts/compose-smoke.sh"]);
   assert.deepEqual(task("lid-check").run, ["node scripts/lid-check.mjs"]);
   assert.deepEqual(task("hooks:schemas").run, ["node scripts/gen-hook-schemas.mjs"]);
-  for (const [name, file] of [["bus:bench", "bus-bench"], ["perf:connector", "perf-connector"], ["bus:pub", "bus-pub"], ["bus:tail", "bus-tail"], ["stub:llm", "stub-llm"], ["stub:tts", "stub-tts"]] as const) {
+  for (const [name, file] of [["bus:bench", "bus-bench"], ["bench:config", "config-bench"], ["bench:dashboard", "dashboard-bench"], ["perf:connector", "perf-connector"], ["bus:pub", "bus-pub"], ["bus:tail", "bus-tail"], ["stub:llm", "stub-llm"], ["stub:tts", "stub-tts"]] as const) {
     assert.deepEqual(task(name).run, [`tsx scripts/dev/${file}.ts`], name);
   }
   assert.deepEqual(task("perf:baseline").run, ["scripts/dev/perf-baseline.sh"]);
@@ -677,6 +721,85 @@ test("no workspace package.json has scripts; the root pins pnpm exactly through 
   assert.equal(packageJsonProblems([["package.json", '{"packageManager":"pnpm@12","engines":{"node":">=26"}}']]).length, 2);
 });
 
+// ---------------------------------------------------------------------------------------------- one version (DEPLOY-REPO-009)
+
+/** The Cargo manifests that hold or inherit a version: the two workspace roots, every crate of `crates/` and the examples workspace's members. */
+const cargoManifests = (): string[] => [
+  "Cargo.toml",
+  ...readdirSync(join(repoRoot, "crates")).map((c) => `crates/${c}/Cargo.toml`).filter((f) => existsSync(join(repoRoot, f))),
+  "examples/Cargo.toml",
+  ...workspaceMembers(readRepo("examples/Cargo.toml")).map((m) => `examples/${m}/Cargo.toml`),
+];
+/** Whether a manifest's `[package]` takes its version from the workspace: `version.workspace = true` or `version = { workspace = true }`. */
+const inheritsVersion = (text: string): boolean => {
+  let section = "";
+  for (const line of text.split("\n")) {
+    const h = /^\s*\[([^\]]+)\]\s*$/.exec(line);
+    if (h) { section = h[1]!.trim(); continue; }
+    if (section === "package" && /^\s*version(\.workspace\s*=\s*true|\s*=\s*\{\s*workspace\s*=\s*true\s*\})\s*(#.*)?$/.test(line)) return true;
+  }
+  return false;
+};
+/**
+ * Where a version differs from the root `package.json`'s: a workspace `package.json`, the root `Cargo.toml`'s
+ * `[workspace.package] version`, a crate of `crates/` that does not inherit it, and an example crate's own `version`.
+ */
+const versionProblems = (files: [string, string][]): string[] => {
+  const root = files.find(([f]) => f === "package.json");
+  const version = root ? (JSON.parse(root[1]) as { version?: unknown }).version : undefined;
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) return ["package.json: version is not an exact x.y.z"];
+  const out: string[] = [];
+  for (const [file, text] of files) {
+    if (file.endsWith("package.json")) {
+      const own = (JSON.parse(text) as { version?: unknown }).version;
+      if (own !== version) out.push(`${file}: version is ${JSON.stringify(own)}, the root package.json's is "${version}"`);
+    } else if (file === "Cargo.toml") {
+      const own = tomlString(text, "version", "workspace.package");
+      if (own !== version) out.push(`${file}: [workspace.package] version is ${JSON.stringify(own)}, the root package.json's is "${version}"`);
+    } else if (file.startsWith("crates/")) {
+      if (!inheritsVersion(text) || tomlString(text, "version", "package") !== undefined) out.push(`${file}: [package] does not take its version from the workspace (version.workspace = true)`);
+    } else if (/^\s*\[package\]/m.test(text)) {
+      const own = tomlString(text, "version", "package");
+      if (own !== version) out.push(`${file}: [package] version is ${JSON.stringify(own)}, the root package.json's is "${version}"`);
+    }
+  }
+  return out;
+};
+
+// @spec DEPLOY-REPO-009
+test("every workspace package.json and every crate has the root package.json's version: the crates of crates/ inherit it from the root Cargo.toml", () => {
+  const files = [...workspacePackageJsons(), ...cargoManifests()].map((f) => [f, readRepo(f)] as [string, string]);
+  assert.equal(files.filter(([f]) => f.endsWith("package.json")).length, 23);
+  assert.equal(files.filter(([f]) => f.startsWith("crates/")).length, 8);
+  assert.deepEqual(files.filter(([f]) => f.startsWith("examples/")).map(([f]) => f), ["examples/Cargo.toml", "examples/modules/rust/Cargo.toml", "examples/rust-bus/Cargo.toml"]);
+  assert.deepEqual(versionProblems(files), []);
+});
+
+// @spec DEPLOY-REPO-009
+test("the version check fails, naming the file, for each kind of second version", () => {
+  const ok: [string, string][] = [
+    ["package.json", '{"version":"1.2.3"}'],
+    ["services/x/package.json", '{"name":"x","version":"1.2.3"}'],
+    ["Cargo.toml", '[workspace]\nmembers = ["crates/*"]\n\n[workspace.package]\nversion = "1.2.3"\n'],
+    ["crates/a/Cargo.toml", '[package]\nname = "a"\nversion.workspace = true\n\n[dependencies]\nserde = { version = "1" }\n'],
+    ["crates/b/Cargo.toml", '[package]\nname = "b"\nversion = { workspace = true }\n'],
+    ["examples/Cargo.toml", '[workspace]\nmembers = ["e"]\n'],
+    ["examples/e/Cargo.toml", '[package]\nname = "e"\nversion = "1.2.3"\n'],
+  ];
+  assert.deepEqual(versionProblems(ok), []);
+  const withFile = (file: string, text: string): string[] => versionProblems(ok.map(([f, t]) => [f, f === file ? text : t]));
+  assert.deepEqual(withFile("services/x/package.json", '{"name":"x","version":"1.2.4"}'), ['services/x/package.json: version is "1.2.4", the root package.json\'s is "1.2.3"']);
+  assert.deepEqual(withFile("services/x/package.json", '{"name":"x"}'), ['services/x/package.json: version is undefined, the root package.json\'s is "1.2.3"']);
+  assert.deepEqual(withFile("Cargo.toml", '[workspace]\nmembers = ["crates/*"]\n\n[workspace.package]\nversion = "1.2.4"\n'), ['Cargo.toml: [workspace.package] version is "1.2.4", the root package.json\'s is "1.2.3"']);
+  assert.deepEqual(withFile("Cargo.toml", '[workspace]\nmembers = ["crates/*"]\n'), ['Cargo.toml: [workspace.package] version is undefined, the root package.json\'s is "1.2.3"']);
+  assert.deepEqual(withFile("crates/a/Cargo.toml", '[package]\nname = "a"\nversion = "1.2.3"\n'), ["crates/a/Cargo.toml: [package] does not take its version from the workspace (version.workspace = true)"]);
+  assert.deepEqual(withFile("crates/a/Cargo.toml", '[package]\nname = "a"\n'), ["crates/a/Cargo.toml: [package] does not take its version from the workspace (version.workspace = true)"]);
+  assert.deepEqual(withFile("examples/e/Cargo.toml", '[package]\nname = "e"\nversion = "0.0.1"\n'), ['examples/e/Cargo.toml: [package] version is "0.0.1", the root package.json\'s is "1.2.3"']);
+  assert.deepEqual(withFile("package.json", '{"version":"^1.2.3"}'), ["package.json: version is not an exact x.y.z"]);
+  // The root's version moving alone is a problem of every file that still holds the old one.
+  assert.equal(withFile("package.json", '{"version":"2.0.0"}').length, 3);
+});
+
 // ---------------------------------------------------------------------------------------------- the image (DEPLOY-IMG-001, DEPLOY-IMG-006)
 
 // @spec DEPLOY-IMG-006
@@ -891,7 +1014,7 @@ test("the test-environment scan flags a data directory or key file set without C
 });
 
 // The tasks that open the settings store and may print the recovery key or ask for a value without echo.
-const RAW_TASKS = [...CONFIG_TASKS, "dashboard", "dashboard:unlock", "deliver", "cohostctl", "reflect", "consolidate", "reembed"];
+const RAW_TASKS = [...CONFIG_TASKS, LISTENER_KEY_TASK, "dashboard", "dashboard:unlock", "desktop-audio", "deliver", "cohostctl", "reflect", "consolidate", "reembed"];
 
 // @spec DEPLOY-TOOL-024, STORE-KEY-002
 test("the tasks that open the settings store are raw, so mise gives them the terminal", () => {

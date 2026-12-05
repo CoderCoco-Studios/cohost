@@ -1,0 +1,21 @@
+[package]
+name = "cohost-control"
+version.workspace = true
+edition = "2024"
+license = "AGPL-3.0-only"
+description = "The control plane's service manifest, controller, runtime and stack control: one implementation shared by the dashboard server and the TypeScript tools (native-core CORE-LAY-001)"
+
+[dependencies]
+cohost-bus = { path = "../cohost-bus" }
+cohost-config = { path = "../cohost-config" }
+cohost-store = { path = "../cohost-store" }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+base64 = "0.23.1"
+libc = "0.2"
+tokio = { version = "1.54.1", features = ["process", "io-util", "time", "rt", "sync", "macros"] }
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"
+redis = { version = "1.8.2", features = ["tokio-comp", "aio", "streams"] }
+tokio = { version = "1.54.1", features = ["net", "io-util"] }

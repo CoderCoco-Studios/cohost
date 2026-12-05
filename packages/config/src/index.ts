@@ -1,7 +1,7 @@
 
 export * from "./schema.js";
 export {
-  unknownKeys, parseConfigText, placeholderIssues, coerceEmptyNumbers, ISOLATION_OVERRIDES, ISOLATION_ENV, encodeIsolation, decodeIsolation, isolationOverriddenKeys,
+  parseConfigText, placeholderIssues, coerceEmptyNumbers, ISOLATION_OVERRIDES, ISOLATION_ENV, encodeIsolation, decodeIsolation, isolationOverriddenKeys,
   type ConfigIssue, type ParsedConfigText, type SecretValues, type IsolationName, type IsolationOverrides,
 } from "./pipeline.js";
 export { setConfigLogger } from "./diag.js";
@@ -28,6 +28,12 @@ export { outboxPath, writePersonalityOutbox, readPersonalityOutbox, sha256Hex, t
  * workspace (settings-store STORE-PKG-002).
  */
 export { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+
+/**
+ * The JSON text of the napi boundary, written and read with the markers of the numbers JSON cannot write, for `@cohost/store`'s
+ * facade, whose addon holds the same value tree (native-core CORE-BND-001).
+ */
+export { toJson as toBoundaryJson, json as fromBoundaryJson } from "./native.js";
 
 /** Required env var, throws a readable error if missing. */
 // @spec CFG-ENV-007

@@ -4,14 +4,14 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { ConfigSchema } from "../src/index.js";
+import { parseConfig, safeParseConfig } from "../src/index.js";
 
 const repo = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..");
 const baseCfg = () => ({
   cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} },
   voice: {}, avatar: { vtube_studio: { host: "h" }, vmc: { host: "h" } }, ears: {}, dashboard: {}, brain: {},
 });
-const outputs = (o: Record<string, unknown>) => ConfigSchema.safeParse({ ...baseCfg(), mouth: { outputs: o } });
+const outputs = (o: Record<string, unknown>) => safeParseConfig({ ...baseCfg(), mouth: { outputs: o } });
 const failsOn = (r: ReturnType<typeof outputs>, key: string) => !r.success && r.error.issues.some((i) => i.path.join(".") === key);
 
 // @spec CFG-SCH-031
@@ -44,7 +44,7 @@ test("the shipped example sets the file and http outputs to literals, with the o
   assert.match(block, /url: ""\s+#/);
   for (const line of block.split("\n").filter((l) => /^\s{6}[a-z_]+:/.test(l))) assert.match(line, /#/, `a comment on: ${line.trim()}`);
   const text = parse(example) as { mouth: { outputs: Record<string, Record<string, unknown>> } };
-  const parsed = ConfigSchema.parse({ ...baseCfg(), mouth: text.mouth });
+  const parsed = parseConfig({ ...baseCfg(), mouth: text.mouth });
   assert.deepEqual(parsed.mouth.outputs.file, { enabled: false, dir: "mouth/outputs", max_files: 100 });
   assert.deepEqual(parsed.mouth.outputs.http, { enabled: false, url: "", timeout_ms: 5000, retries: 3, max_queue: 20 });
 });

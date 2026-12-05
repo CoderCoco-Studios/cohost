@@ -52,12 +52,15 @@ mise run cohostctl -- restart cortex --mode fresh
 
 `--mode fresh` resets the service's [consumer groups](../../start/glossary.md#consumer-group) so it ignores [events](../../start/glossary.md#event) published while it was away; `--mode resume` keeps its place. Application services default to `fresh`, except `memory`, which resumes.
 
-**From its task.** Run the service on the host with its `dev:<service>` task, which builds what changed and starts the service's built `dist/index.js` through the unit runner: it writes the unit's projection from the settings store, found from the workspace root whatever the directory, and passes the unit's credentials on a pipe. Choose a stand-in either by the real setting (for example `mise run config:set -- llm.provider mock`) or by `COHOST_ISOLATION` in the shell:
+**From its task.** Run the service on the host with its `dev:<service>` task, which builds what changed and starts the service's built `dist/index.js` through the unit runner: it writes the unit's projection from the settings store, found from the workspace root whatever the directory, and passes the unit's credentials on a pipe. It reads the settings as stored, so choose a stand-in by setting the real setting, and put it back afterwards with `mise run config:reset`:
 
 ```bash
 mise run dev:salience
-COHOST_ISOLATION='{"LLM_PROVIDER":"mock"}' mise run dev:cortex
+mise run config:set -- llm.provider mock
+mise run dev:cortex
 ```
+
+A setting changed this way is the stored setting, so every service started afterwards uses it too, a Launch included, until you change it back (`mise run config:reset -- llm.provider`). The dashboard's **Isolated** switch and `cohostctl --isolated` are the way to give one service a stand-in while the stored settings stay as they are.
 
 `mise watch --restart dev:salience` does the same and rebuilds and restarts the service on every saved change. Its log prints in the terminal as readable lines and goes in full to `data/logs/<service>.log`. Set `logging.level` to `debug` (`mise run config:set -- logging.level debug`) for more output; stop with ctrl-c.
 
@@ -117,10 +120,15 @@ When you are done, stop the background jobs with `pkill -f "scripts/dev/"` and `
 ```bash
 mise run cohostctl -- compose up -d redis
 mise run build
-COHOST_ISOLATION='{"LLM_PROVIDER":"mock"}' mise run dev:cortex &
+mise run config:set -- llm.provider mock
+mise run config:set -- chat.sources '[fake]'
+mise run config:set -- voice.engine stub
+mise run dev:cortex &
 mise run --jobs 2 dev:salience ::: dev:affect &
-COHOST_ISOLATION='{"CHAT_SOURCES":"[fake]"}' mise run dev:chat &
-COHOST_ISOLATION='{"VOICE_ENGINE":"stub"}' mise run dev:voice &
+mise run dev:chat &
+mise run dev:voice &
 ```
+
+The three settings stay as set. Put them back when you are done: `mise run config:reset -- llm.provider`, and the same for `chat.sources` and `voice.engine`, or set the values you use.
 
 Watch the Services screen (or `GET /services`) for `mock` modes, and `brain.say` and `voice.utterance` on the event feed. In-memory data is gone when a process exits. The next page, [Fake inputs](inject.md), shows how to put your own events in.

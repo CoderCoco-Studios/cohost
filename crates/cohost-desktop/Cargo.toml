@@ -1,6 +1,6 @@
 [package]
 name = "cohost-desktop"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 license = "AGPL-3.0-only"
 description = "The desktop app's decisions, kept apart from Tauri and the server so they run and test anywhere (desktop-app DESK-*)"

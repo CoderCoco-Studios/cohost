@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ConfigSchema } from "../src/index.js";
+import { safeParseConfig } from "../src/index.js";
 
 const baseCfg = () => ({
   cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} },
   voice: {}, avatar: { vtube_studio: { host: "h" }, vmc: { host: "h" } }, dashboard: {}, ears: {},
 });
-const parse = (salience: Record<string, unknown>) => ConfigSchema.safeParse({ ...baseCfg(), brain: { salience } });
+const parse = (salience: Record<string, unknown>) => safeParseConfig({ ...baseCfg(), brain: { salience } });
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
 // @spec CFG-SCH-034

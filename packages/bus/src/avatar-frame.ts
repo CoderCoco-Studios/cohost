@@ -4,7 +4,10 @@
  * Pure: no Redis, no transport. Specs: BUS-AVF-002, BUS-AVF-006, BUS-AVF-008, BUS-AVF-011.
  */
 import { z } from "zod";
-import { Emotion } from "@cohost/config";
+import { EMOTIONS } from "@cohost/config";
+
+/** The emotions of the settings schema (CFG-SCH-007), as the enum the events carry. */
+const Emotion = z.enum(EMOTIONS);
 
 /** `MAXLEN ~` of the producer's write: about four seconds at 30 fps (BUS-AVF-005, BUS-AVF-006). */
 // @spec BUS-AVF-006

@@ -1,9 +1,14 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import * as bus from "@cohost/bus";
 import * as shared from "../src/index.js";
 import { startHeartbeat, tracked } from "../src/index.js";
+import { readWorkspaceVersion, workspaceVersion } from "../src/lifecycle.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -27,6 +32,41 @@ test("@cohost/shared exports the lifecycle helpers and @cohost/bus exports none 
 });
 
 // @spec SHARED-LIFE-006
+test("the reported version ignores the environment", () => {
+  const out = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import { startHeartbeat } from ${JSON.stringify(new URL("../src/lifecycle.ts", import.meta.url).href)};
+    const sent = [];
+    const h = startHeartbeat({ consumer: "c", publishHealth: async (hb) => { sent.push(hb); } }, { service: "s", mode: "live", deps: {}, intervalMs: 60000 });
+    await Promise.resolve();
+    console.log(sent[0].version);
+    await h.stop();
+  `], { encoding: "utf8", env: { ...process.env, COHOST_VERSION: "from-the-environment" } });
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stdout.trim(), workspaceVersion);
+  assert.notEqual(workspaceVersion, "from-the-environment");
+});
+
+// @spec SHARED-LIFE-006
+test("the workspace version is unknown when the root package.json gives none", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cohost-version-"));
+  try {
+    const at = (name: string, text?: string): URL => {
+      const p = join(dir, name);
+      if (text !== undefined) writeFileSync(p, text);
+      return pathToFileURL(p);
+    };
+    assert.equal(readWorkspaceVersion(at("ok.json", JSON.stringify({ version: "1.2.3" }))), "1.2.3");
+    assert.equal(readWorkspaceVersion(at("missing.json")), "unknown");
+    assert.equal(readWorkspaceVersion(at("broken.json", "{")), "unknown");
+    assert.equal(readWorkspaceVersion(at("none.json", "{}")), "unknown");
+    assert.equal(readWorkspaceVersion(at("empty.json", JSON.stringify({ version: "" }))), "unknown");
+    assert.equal(readWorkspaceVersion(at("number.json", JSON.stringify({ version: 1 }))), "unknown");
+    assert.equal(readWorkspaceVersion(at("null.json", "null")), "unknown");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("startHeartbeat builds the payload from its options and the process", async () => {
   const b = new RecBus();
   const h = startHeartbeat(b as never, { service: "svc", mode: "live", deps: { x: "ok" }, version: "9.9", detail: "d", intervalMs: 60_000 });
@@ -44,7 +84,9 @@ test("startHeartbeat builds the payload from its options and the process", async
   await Promise.resolve();
   const other = b.sent.find((s) => s.service === "svc2")!;
   assert.equal(other.startedAt, first.startedAt, "startedAt is constant for the process");
-  assert.equal(other.version, process.env.COHOST_VERSION ?? "dev");
+  const root = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")) as { version: string };
+  assert.match(root.version, /^\d+\.\d+\.\d+/);
+  assert.equal(other.version, root.version, "the workspace version: the root package.json's");
   await h.stop(); await second.stop();
 });
 

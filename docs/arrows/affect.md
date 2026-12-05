@@ -97,10 +97,10 @@ Depends on event-bus, config, region-hooks (`Module`), control-plane (heartbeat 
 ## Work Required
 
 ### Must Fix
-None from the chat-safety work: bounded intake, chat counted once per window, and the guarded appraiser prompt are built (AFF-IN-002 to AFF-IN-016, AFF-HOOK-010 to AFF-HOOK-014).
+None.
 
 ### Should Fix
 None.
 
 ### Nice to Have
-1. Once event-bus offers a readiness signal for `subscribe`, drop the `resetGroup` call that `main.ts` makes only to know the group exists.
+1. Drop the `resetGroup` call that `main.ts` makes only to know the group exists: `subscribe` reports that through its `onReady` option (event-bus).

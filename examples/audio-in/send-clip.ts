@@ -1,10 +1,9 @@
 // Send one audio clip to cohost's ears `http` source. Node built-ins only.
-//   CONTROL_TOKEN=<cohost's control token> mise run example:audio-send:ts -- <file> [--url <url>] [--speaker <name>] [--source <tag>]
-// The listener key is derived from CONTROL_TOKEN, read from this command's environment only (export it from your password
-// manager); the token itself is never sent.
+//   mise run config:listener-key | mise run example:audio-send:ts -- <file> [--url <url>] [--speaker <name>] [--source <tag>]
+// The ears listener key comes on standard input. Run from a terminal with nothing piped in, the script asks for it without
+// echo. It is never an argument or an environment variable.
 // A copy outside the checkout runs as `node send-clip.ts <file> ...`.
 // Runs with `node` on Node 22.18 or later, which strips the types.
-import { createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 const DEFAULT_URL = "http://127.0.0.1:8765/audio";
@@ -35,12 +34,38 @@ function parse(argv: string[]): { file: string; options: Record<string, string> 
   return { file: files[0]!, options };
 }
 
-// #region send
-/** The listener key: HMAC-SHA256 keyed with the trimmed control token of the label cohost/ears-listener/v1, as hex. */
-function listenerKey(token: string): string {
-  return createHmac("sha256", token.trim()).update("cohost/ears-listener/v1").digest("hex");
+/** The ears listener key: asked for without echo on a terminal, read from standard input to its end otherwise. */
+async function readKey(): Promise<string> {
+  const stdin = process.stdin;
+  stdin.setEncoding("utf8");
+  if (!stdin.isTTY) {
+    let text = "";
+    for await (const chunk of stdin) text += chunk;
+    return text.trim();
+  }
+  stdin.setRawMode(true);
+  process.stderr.write("ears listener key: ");
+  return new Promise((resolve) => {
+    let key = "";
+    const done = (): void => {
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdin.off("data", onData);
+      process.stderr.write("\n");
+    };
+    const onData = (chunk: string): void => {
+      for (const ch of chunk) {
+        if (ch === "\r" || ch === "\n" || ch === "\u0004") { done(); resolve(key.trim()); return; }
+        if (ch === "\u0003") { done(); process.exit(130); }
+        if (ch === "\u007f" || ch === "\b") key = key.slice(0, -1);
+        else key += ch;
+      }
+    };
+    stdin.on("data", onData);
+  });
 }
 
+// #region send
 /** POST the file's bytes as audio/wav with the listener key. Returns the status and the reply body. */
 async function send(file: string, url: string, key: string, speaker?: string, source?: string): Promise<{ status: number; text: string }> {
   const body = await readFile(file);
@@ -54,10 +79,10 @@ async function send(file: string, url: string, key: string, speaker?: string, so
 // #endregion send
 
 const { file, options } = parse(process.argv.slice(2));
-const token = (process.env.CONTROL_TOKEN ?? "").trim();
-if (token === "") fail("send-clip.ts: set CONTROL_TOKEN to cohost's control token (from your password manager)");
+const key = await readKey();
+if (key === "") fail("send-clip.ts: no listener key on standard input: pipe it in with mise run config:listener-key");
 try {
-  const { status, text } = await send(file, options["--url"]!, listenerKey(token), options["--speaker"], options["--source"]);
+  const { status, text } = await send(file, options["--url"]!, key, options["--speaker"], options["--source"]);
   console.log(text);
   process.exit(status === 200 ? 0 : 1);
 } catch (err) {

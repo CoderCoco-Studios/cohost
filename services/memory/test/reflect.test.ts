@@ -1,5 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readPersonalityOutbox, writePersonalityOutbox } from "@cohost/config";
 import { testConfig } from "@cohost/testing";
 import { untrustedNotice } from "@cohost/shared/untrusted";
 import { InMemoryStore } from "../src/fake-store.js";
@@ -199,6 +203,41 @@ test("a failing reflect logs `reflect failed`, sets exit code 1 and still closes
   };
   assert.deepEqual(await run(true), { errors: ["reflect failed"], codes: [1], closed: 1 });
   assert.deepEqual(await run(false), { errors: [], codes: [], closed: 1 });
+});
+
+// @spec MEM-REFLECT-016, STORE-OUT-003
+test("a reply with an unpaired surrogate fails the save: no outbox, the cursor stays, nothing is printed, `reflect failed` and exit code 1", async () => {
+  const cfg = testConfig();
+  let now = T0;
+  const memory = new InMemoryStore(cfg.brain.memory, () => now);
+  for (let i = 0; i < 6; i++) { await memory.remember("chat", "bob", `line ${i}`); now += 1000; }
+  const data = mkdtempSync(join(tmpdir(), "cohost-reflect-"));
+  const errors: { message: string; err: string }[] = [];
+  const codes: number[] = [];
+  const printed: string[] = [];
+  let reply = "- likes \ud83d frogs";
+  let asked = 0;
+  const log = { warn() {}, info() {}, debug() {}, error: (o: { err: Error }, m?: string) => errors.push({ message: m ?? "", err: o.err.message }) } as never;
+  const run = () => runReflectCommand({
+    cfg, llm: { name: "ollama", chat: async () => { asked++; return reply; } }, memory, log,
+    loadPersonality: () => "# Coco\n\n## Learned\n",
+    savePersonality: (text) => { writePersonalityOutbox("# Coco\n\n## Learned\n", text, data); },
+    now: () => new Date("2026-03-04T05:06:07Z"), print: (s) => printed.push(s), setExitCode: (c) => codes.push(c),
+  });
+  await run();
+  assert.deepEqual(errors, [{ message: "reflect failed", err: "the personality outbox was not written: personality: holds an unpaired UTF-16 surrogate, which is not valid text" }]);
+  assert.deepEqual(codes, [1]);
+  assert.deepEqual(printed, []);
+  assert.equal(await memory.getMeta("last_reflection"), undefined, "the cursor did not move");
+  assert.equal(readPersonalityOutbox(data), undefined, "no outbox was written");
+  // The next run reads the same memories again, and a reply that is text is saved.
+  reply = "- likes 😀 frogs";
+  await run();
+  assert.equal(asked, 2);
+  assert.deepEqual(codes, [1]);
+  assert.equal(readPersonalityOutbox(data)!.text, "# Coco\n\n## Learned\n\n### 2026-03-04\n- likes 😀 frogs\n");
+  assert.equal(printed.length, 1);
+  assert.notEqual(await memory.getMeta("last_reflection"), undefined);
 });
 
 // ---- bounded, quoted reflection transcript (issue #170)

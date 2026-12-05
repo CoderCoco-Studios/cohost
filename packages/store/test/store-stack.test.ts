@@ -87,22 +87,3 @@ test("the stack read fails on every problem checkStore reports: an unknown store
   } finally { s2.close(); }
 });
 
-// @spec STORE-SET-008
-test("the stack read is one read transaction: a write another program commits while it reads does not reach its result", async () => {
-  const sb = sandbox();
-  const s = await sb.open();
-  const other = await sb.open();
-  try {
-    const config = s.config.bind(s);
-    let wrote = false;
-    s.config = () => {
-      const c = config();
-      if (!wrote) { wrote = true; assert.equal(other.write({ secrets: { "llm.openai.api_key": "sk-SECRET" } }).ok, true); }
-      return c;
-    };
-    const r = s.stackRead();
-    assert.ok(wrote, "the other program wrote in the middle of the read");
-    assert.deepEqual(r.credentials, [], "the credential written after the read began is not in its result");
-    assert.deepEqual(s.secretPaths(), ["llm.openai.api_key"], "a later read sees it");
-  } finally { other.close(); s.close(); }
-});

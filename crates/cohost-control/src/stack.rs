@@ -1,0 +1,932 @@
+//! Whole-stack actions and the Compose status probe, shared by the dashboard and `cohostctl` (CTRL-STACK-*). Every command is a fixed
+//! argv run without a shell; nothing a caller passes reaches one (CTRL-STACK-009). This module holds the status probe, the restart
+//! counts and isolation overrides, launch, rebuild, consolidate, stop-all, restart-all and the stack state.
+
+use crate::build_events::{BuildEvent, decode_build_line};
+use crate::compose::{OPTIONAL_SERVICES, StackReader, StartPlan};
+use crate::controller::{
+    ActionOptions, Audit, ControlResult, GroupResetter, Runtime, RuntimeResult, ServiceController,
+};
+use crate::exec::{Exec, ExecError, ExecOptions, OnOutput, OutputStream};
+use crate::lines::{LineSplitter, SplitLine};
+use crate::logs_dir::ensure_logs_dir;
+use crate::manifest::{ServiceDef, service_manifest};
+use crate::provision::BoxFuture;
+use crate::runtime::{ComposeRuntime, ComposeRuntimeOptions};
+use crate::util::{js_trim, slice_utf16};
+use cohost_config::pipeline::override_path;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+
+/// One container of the Compose project, as `docker compose ps` reports it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ContainerStatus {
+    pub service: String,
+    pub status: String,
+    /// The container ID Compose reports, so a caller can tell a recreated container from the one before it.
+    pub id: Option<String>,
+    pub health: Option<String>,
+    pub exit_code: Option<i64>,
+    /// Compose's restart count for the container, when `status_with_restarts` read it.
+    pub restart_count: Option<u64>,
+    /// The isolation overrides the container was started with (`COHOST_ISOLATION`: names of the manifest with non-empty values), an
+    /// empty map when it sets none; `None` where `status_with_restarts` could not read them.
+    pub overrides: Option<BTreeMap<String, String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DockerState {
+    pub ok: bool,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StackStatus {
+    pub docker: DockerState,
+    pub services: Vec<ContainerStatus>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StackActionKind {
+    Launch,
+    Rebuild,
+    Stop,
+    Restart,
+    Consolidate,
+}
+
+impl StackActionKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            StackActionKind::Launch => "launch",
+            StackActionKind::Rebuild => "rebuild",
+            StackActionKind::Stop => "stop",
+            StackActionKind::Restart => "restart",
+            StackActionKind::Consolidate => "consolidate",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StackState {
+    DockerUnavailable,
+    Stopping,
+    Starting,
+    Down,
+    Up,
+    Degraded,
+}
+
+impl StackState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            StackState::DockerUnavailable => "docker-unavailable",
+            StackState::Stopping => "stopping",
+            StackState::Starting => "starting",
+            StackState::Down => "down",
+            StackState::Up => "up",
+            StackState::Degraded => "degraded",
+        }
+    }
+}
+
+/// The stack action that is running, if any, when a state is derived.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunningAction {
+    Launch,
+    Stop,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestartOutcome {
+    pub id: String,
+    pub ok: bool,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StackResult {
+    pub ok: bool,
+    pub detail: Option<String>,
+    /// The last status the action saw (launch, restart-all).
+    pub services: Option<Vec<ContainerStatus>>,
+    /// Per-unit outcomes of restart-all, in manifest order.
+    pub restarts: Vec<RestartOutcome>,
+}
+
+/// Containers that run to completion; they are never waited for and never count as down or degraded.
+pub const ONE_SHOTS: [&str; 3] = ["models", "consolidate", "reembed"];
+
+pub const LAUNCH_TIMEOUT_MS: u64 = 30 * 60_000;
+pub const READY_TIMEOUT_MS: u64 = 180_000;
+pub const POLL_INTERVAL_MS: u64 = 2000;
+pub const REMOVE_TIMEOUT_MS: u64 = 120_000;
+pub const STATUS_TIMEOUT_MS: u64 = 10_000;
+pub const STOP_TIMEOUT_MS: u64 = 300_000;
+
+/// One line per container: Compose service, restart count and the environment as a JSON array of `NAME=value` entries.
+pub const INSPECT_FORMAT: &str = "{{index .Config.Labels \"com.docker.compose.service\"}} {{.RestartCount}} {{json .Config.Env}}";
+
+pub(crate) fn is_container_id(s: &str) -> bool {
+    (12..=64).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// The isolation overrides in one container's environment (a JSON array of `NAME=value`): the `COHOST_ISOLATION` entry's object kept
+/// to the names of the manifest's overrides that have a non-empty string value, empty when the entry is absent or empty (the usual
+/// case), `None` when the environment or the entry is not what it should be. Every other entry is dropped here and never returned or
+/// logged.
+// @spec CTRL-STACK-016
+pub fn isolation_of(env_json: &str) -> Option<BTreeMap<String, String>> {
+    let env: Value = serde_json::from_str(env_json).ok()?;
+    if env.is_null() {
+        return Some(BTreeMap::new());
+    }
+    let list = env.as_array()?;
+    let prefix = "COHOST_ISOLATION=";
+    let text = list
+        .iter()
+        .filter_map(Value::as_str)
+        .find_map(|e| e.strip_prefix(prefix))
+        .map(js_trim);
+    let Some(text) = text.filter(|t| !t.is_empty()) else {
+        return Some(BTreeMap::new());
+    };
+    let value: Value = serde_json::from_str(text).ok()?;
+    let object = value.as_object()?;
+    Some(
+        object
+            .iter()
+            .filter(|(name, _)| override_path(name).is_some())
+            .filter_map(|(name, v)| {
+                v.as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(|s| (name.clone(), s.to_string()))
+            })
+            .collect(),
+    )
+}
+
+fn is_long_running(c: &ContainerStatus) -> bool {
+    !ONE_SHOTS.contains(&c.service.as_str())
+}
+
+pub fn is_ready(c: &ContainerStatus) -> bool {
+    c.status == "running" && c.health.as_deref().is_none_or(|h| h == "healthy")
+}
+
+/// Parses `docker compose ps --format json`: a JSON array, or one JSON object per line.
+fn parse_ps(stdout: &str) -> Result<Vec<ContainerStatus>, String> {
+    let text = js_trim(stdout);
+    if text.is_empty() {
+        return Ok(Vec::new());
+    }
+    let unexpected = || "unexpected output from docker compose ps".to_string();
+    let rows: Vec<Value> = if text.starts_with('[') {
+        match serde_json::from_str::<Value>(text).map_err(|e| e.to_string())? {
+            Value::Array(a) => a,
+            _ => return Err(unexpected()),
+        }
+    } else {
+        text.split('\n')
+            .filter(|l| !js_trim(l).is_empty())
+            .map(|l| serde_json::from_str::<Value>(l).map_err(|e| e.to_string()))
+            .collect::<Result<_, _>>()?
+    };
+    rows.iter()
+        .map(|r| {
+            let (Some(service), Some(state)) = (r["Service"].as_str(), r["State"].as_str()) else {
+                return Err(unexpected());
+            };
+            let non_empty = |k: &str| r[k].as_str().filter(|s| !s.is_empty()).map(String::from);
+            Ok(ContainerStatus {
+                service: service.into(),
+                status: state.into(),
+                id: non_empty("ID"),
+                health: non_empty("Health"),
+                exit_code: if state == "exited" {
+                    exit_code(&r["ExitCode"])
+                } else {
+                    None
+                },
+                ..Default::default()
+            })
+        })
+        .collect()
+}
+
+/// The one stack state a status and the running action (if any) add up to. Pure, so the dashboard and `cohostctl launch` share the
+/// readiness test.
+// @spec CTRL-STACK-011
+pub fn stack_state(status: &StackStatus, running: Option<RunningAction>) -> StackState {
+    if !status.docker.ok {
+        return StackState::DockerUnavailable;
+    }
+    match running {
+        Some(RunningAction::Stop) => return StackState::Stopping,
+        Some(RunningAction::Launch) => return StackState::Starting,
+        None => {}
+    }
+    let long: Vec<_> = status
+        .services
+        .iter()
+        .filter(|c| is_long_running(c))
+        .collect();
+    if !long.iter().any(|c| c.status == "running") {
+        return StackState::Down;
+    }
+    let not_ready: Vec<_> = long.iter().filter(|c| !is_ready(c)).collect();
+    if not_ready.is_empty() {
+        StackState::Up
+    } else if not_ready
+        .iter()
+        .all(|c| c.status == "running" && c.health.as_deref() == Some("starting"))
+    {
+        StackState::Starting
+    } else {
+        StackState::Degraded
+    }
+}
+
+/// The detail of a failed exec: trimmed stderr, else the error message, cut to 500 characters (UTF-16 units).
+pub fn exec_detail(e: &ExecError) -> String {
+    let stderr = js_trim(&e.stderr);
+    slice_utf16(
+        if stderr.is_empty() {
+            &e.message
+        } else {
+            stderr
+        },
+        500,
+    )
+}
+
+/// What `restart_all` calls for each running application unit; `ServiceController` is the one implementation.
+pub trait RestartUnit {
+    fn restart_unit(&self, id: &str) -> impl Future<Output = ControlResult> + Send;
+}
+
+impl<R: Runtime + Sync, G: GroupResetter + Sync, A: Audit + Sync> RestartUnit
+    for ServiceController<R, G, A>
+{
+    async fn restart_unit(&self, id: &str) -> ControlResult {
+        self.restart(id, ActionOptions::default()).await
+    }
+}
+
+type OnPhase = Arc<dyn Fn(StackActionKind, &str) + Send + Sync>;
+type OnBuildOutput = Arc<dyn Fn(StackActionKind, &BuildEvent) + Send + Sync>;
+
+/// The time a launch's readiness wait reads and waits on; the real one uses the system clock, a test supplies its own.
+pub trait Clock {
+    fn now_ms(&self) -> u64;
+    fn sleep(&self, ms: u64) -> BoxFuture<'static, ()>;
+}
+
+struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now_ms(&self) -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64)
+    }
+    fn sleep(&self, ms: u64) -> BoxFuture<'static, ()> {
+        Box::pin(tokio::time::sleep(std::time::Duration::from_millis(ms)))
+    }
+}
+
+pub struct StackControllerOptions<E, S> {
+    /// The runtime this controller drives: its Compose builder runs every command, its manifest names the units.
+    pub runtime: ComposeRuntimeOptions<E, S>,
+    pub on_phase: Option<OnPhase>,
+    /// Each line the `up` of a launch or rebuild prints, decoded into a build event (CTRL-STACK-020, CTRL-STACK-039).
+    pub on_output: Option<OnBuildOutput>,
+    pub clock: Option<Arc<dyn Clock + Send + Sync>>,
+}
+
+// @spec CTRL-STACK-001, CTRL-STACK-009, CTRL-STACK-010
+pub struct StackController<E, S> {
+    exec: E,
+    cwd: std::path::PathBuf,
+    runtime: ComposeRuntime<E, S>,
+    manifest: Vec<ServiceDef>,
+    on_phase: Option<OnPhase>,
+    on_output: Option<OnBuildOutput>,
+    clock: Arc<dyn Clock + Send + Sync>,
+    warn: Arc<dyn Fn(&str) + Send + Sync>,
+}
+
+/// A failed command: the detail, and the exec error behind it when there was one.
+struct Failed {
+    detail: String,
+    err: Option<Box<ExecError>>,
+}
+
+impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> StackController<E, S> {
+    pub fn new(o: StackControllerOptions<E, S>) -> Self {
+        let exec = o.runtime.compose.exec.clone();
+        let cwd = o.runtime.compose.cwd.clone();
+        let manifest = o
+            .runtime
+            .manifest
+            .clone()
+            .unwrap_or_else(|| service_manifest().to_vec());
+        let warn: Arc<dyn Fn(&str) + Send + Sync> = o
+            .runtime
+            .warn
+            .clone()
+            .unwrap_or_else(|| Arc::new(crate::logs_dir::stderr_warn));
+        Self {
+            exec,
+            cwd,
+            runtime: ComposeRuntime::new(o.runtime),
+            manifest,
+            on_phase: o.on_phase,
+            on_output: o.on_output,
+            clock: o.clock.unwrap_or_else(|| Arc::new(SystemClock)),
+            warn,
+        }
+    }
+
+    fn phase(&self, kind: StackActionKind, phase: &str) {
+        if let Some(f) = &self.on_phase {
+            // A progress callback must not fail the action.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(kind, phase)));
+        }
+    }
+
+    /// Runs one Compose command built by the argv builder: an observe-scope command, or a start-scope one from `plan`.
+    /// `COHOST_ISOLATION` is the empty string on every one (CTRL-STACK-017): the stack controller never carries a preset.
+    // @spec CTRL-STACK-017, CTRL-STACK-031
+    async fn compose(
+        &self,
+        args: &[&str],
+        timeout_ms: u64,
+        plan: Option<&StartPlan>,
+        on_output: Option<OnOutput>,
+    ) -> Result<String, Failed> {
+        let cmd = match plan {
+            Some(p) => {
+                self.runtime
+                    .builder
+                    .start(p, args, Default::default())
+                    .await
+            }
+            None => self.runtime.builder.observe(args).await,
+        }
+        .map_err(|detail| Failed { detail, err: None })?;
+        let opts = ExecOptions {
+            env: cmd.env,
+            cwd: self.cwd.clone(),
+            timeout_ms: Some(timeout_ms),
+            on_output,
+            ..Default::default()
+        };
+        match self.exec.exec(&cmd.bin, &cmd.args, &opts).await {
+            Ok(o) => Ok(o.stdout),
+            Err(e) => Err(Failed {
+                detail: exec_detail(&e),
+                err: Some(Box::new(e)),
+            }),
+        }
+    }
+
+    // @spec CTRL-STACK-008
+    pub async fn status(&self) -> StackStatus {
+        match self
+            .compose(
+                &["ps", "--all", "--format", "json"],
+                STATUS_TIMEOUT_MS,
+                None,
+                None,
+            )
+            .await
+        {
+            Err(f) => StackStatus {
+                docker: DockerState {
+                    ok: false,
+                    detail: Some(f.detail),
+                },
+                services: vec![],
+            },
+            Ok(stdout) => match parse_ps(&stdout) {
+                Ok(services) => StackStatus {
+                    docker: DockerState {
+                        ok: true,
+                        detail: None,
+                    },
+                    services,
+                },
+                Err(e) => StackStatus {
+                    docker: DockerState {
+                        ok: false,
+                        detail: Some(slice_utf16(
+                            &format!("cannot read docker compose ps output: {e}"),
+                            500,
+                        )),
+                    },
+                    services: vec![],
+                },
+            },
+        }
+    }
+
+    /// `status` plus each container's Compose restart count and isolation overrides, read with two more fixed commands (`ps -q`, then
+    /// one `docker inspect` over the ids it printed). A failure of either leaves the status as `status` returned it. The inspect
+    /// output holds every container's whole environment, tokens included: only the isolation data is kept from it.
+    // @spec CTRL-STACK-014, CTRL-STACK-016
+    pub async fn status_with_restarts(&self) -> StackStatus {
+        let st = self.status().await;
+        if !st.docker.ok {
+            return st;
+        }
+        let Ok(ids) = self
+            .compose(&["ps", "--all", "-q"], STATUS_TIMEOUT_MS, None, None)
+            .await
+        else {
+            return st;
+        };
+        let list: Vec<String> = ids
+            .split('\n')
+            .map(js_trim)
+            .filter(|l| is_container_id(l))
+            .map(String::from)
+            .collect();
+        if list.is_empty() {
+            return st;
+        }
+        let Ok(docker) = self.runtime.builder.docker().await else {
+            return st;
+        };
+        let mut args: Vec<String> = ["inspect", "--format", INSPECT_FORMAT]
+            .map(String::from)
+            .to_vec();
+        args.extend(list);
+        let opts = ExecOptions {
+            env: docker.env,
+            cwd: self.cwd.clone(),
+            timeout_ms: Some(STATUS_TIMEOUT_MS),
+            ..Default::default()
+        };
+        let Ok(output) = self.exec.exec(&docker.bin, &args, &opts).await else {
+            return st;
+        };
+        let mut counts: BTreeMap<String, u64> = BTreeMap::new();
+        let mut overrides: BTreeMap<String, Option<BTreeMap<String, String>>> = BTreeMap::new();
+        for line in output.stdout.split('\n') {
+            let Some((service, count, env)) = inspect_line(js_trim(line)) else {
+                continue;
+            };
+            let c = counts.entry(service.to_string()).or_insert(0);
+            *c = (*c).max(count);
+            let iso = isolation_of(env);
+            let prior = overrides.get(service).cloned().flatten();
+            let merged = match iso {
+                None => prior,
+                Some(i) => {
+                    let mut m = prior.unwrap_or_default();
+                    m.extend(i);
+                    Some(m)
+                }
+            };
+            overrides.insert(service.to_string(), merged);
+        }
+        StackStatus {
+            docker: st.docker,
+            services: st
+                .services
+                .into_iter()
+                .map(|c| match counts.get(&c.service) {
+                    Some(n) => {
+                        let found = overrides.get(&c.service).cloned().flatten();
+                        ContainerStatus {
+                            restart_count: Some(*n),
+                            overrides: found,
+                            ..c
+                        }
+                    }
+                    None => c,
+                })
+                .collect(),
+        }
+    }
+
+    /// The same as `launch`, reported under kind `rebuild`: both build, so images never lag the code.
+    // @spec CTRL-STACK-013
+    pub async fn rebuild(&self) -> StackResult {
+        self.bring_up(StackActionKind::Rebuild).await
+    }
+
+    // @spec CTRL-STACK-002, CTRL-STACK-003, CTRL-STACK-004, CTRL-STACK-005, CTRL-STACK-018
+    pub async fn launch(&self) -> StackResult {
+        self.bring_up(StackActionKind::Launch).await
+    }
+
+    /// Appends `<service> exited <code>` for each one-shot that exited non-zero.
+    fn with_one_shot_warnings(
+        &self,
+        mut res: StackResult,
+        services: &[ContainerStatus],
+    ) -> StackResult {
+        let warn: Vec<String> = services
+            .iter()
+            .filter(|c| {
+                ONE_SHOTS.contains(&c.service.as_str())
+                    && c.status == "exited"
+                    && c.exit_code.is_some_and(|x| x != 0)
+            })
+            .map(|c| format!("{} exited {}", c.service, c.exit_code.unwrap_or_default()))
+            .collect();
+        if !warn.is_empty() {
+            let mut parts: Vec<String> = res
+                .detail
+                .take()
+                .into_iter()
+                .filter(|d| !d.is_empty())
+                .collect();
+            parts.extend(warn);
+            res.detail = Some(parts.join("; "));
+        }
+        res
+    }
+
+    /// Removes the containers of the optional services `plan` derives off (CTRL-STACK-034): the status probe, then, when one of them has a
+    /// container, phase `removing` and `rm --stop --force <service>...` in manifest order as an observe-scope command, which keeps every
+    /// volume. `None` when it went through (or there was nothing to remove), else the failure's detail.
+    // @spec CTRL-STACK-034
+    async fn remove_derived_off(&self, kind: StackActionKind, plan: &StartPlan) -> Option<String> {
+        let off: Vec<&str> = OPTIONAL_SERVICES
+            .iter()
+            .map(|s| s.service)
+            .filter(|s| plan.derivation.iter().any(|d| d.service == *s && !d.on))
+            .collect();
+        let st = self.status().await;
+        if !st.docker.ok {
+            let names = if off.is_empty() {
+                "none".to_string()
+            } else {
+                off.join(", ")
+            };
+            let why = st
+                .docker
+                .detail
+                .unwrap_or_else(|| "docker unavailable".into());
+            return Some(slice_utf16(
+                &format!(
+                    "cannot remove the containers of the services the settings turn off ({names}): {why}"
+                ),
+                500,
+            ));
+        }
+        let remove: Vec<&str> = off
+            .into_iter()
+            .filter(|s| st.services.iter().any(|c| c.service == *s))
+            .collect();
+        if remove.is_empty() {
+            return None;
+        }
+        self.phase(kind, "removing");
+        let mut args = vec!["rm", "--stop", "--force"];
+        args.extend(&remove);
+        match self.compose(&args, REMOVE_TIMEOUT_MS, None, None).await {
+            Ok(_) => None,
+            Err(f) => {
+                let (stderr, stdout) = f
+                    .err
+                    .as_ref()
+                    .map(|e| (e.stderr.as_str(), e.stdout.as_str()))
+                    .unwrap_or(("", ""));
+                let why = [
+                    last_non_empty(stderr),
+                    last_non_empty(stdout),
+                    f.detail.clone(),
+                ]
+                .into_iter()
+                .find(|t| !t.is_empty())
+                .unwrap_or_default();
+                Some(slice_utf16(
+                    &format!("cannot remove {}: {why}", remove.join(", ")),
+                    500,
+                ))
+            }
+        }
+    }
+
+    // @spec CTRL-RUNTIME-016, CTRL-RUNTIME-014, CTRL-RUNTIME-018, CTRL-STACK-020, CTRL-STACK-033, CTRL-STACK-034, CTRL-STACK-037, CTRL-STACK-038
+    async fn bring_up(&self, kind: StackActionKind) -> StackResult {
+        let failed = |detail: String| StackResult {
+            ok: false,
+            detail: Some(detail),
+            ..Default::default()
+        };
+        // CTRL-STACK-037: before the projections, in its own words.
+        if let Some(r) = self.runtime.builder.dot_env_refusal() {
+            return failed(r);
+        }
+        let before = match self.runtime.provision.before().await {
+            Ok(b) => b,
+            Err(d) => return failed(d),
+        };
+        // CTRL-STACK-033: each launch and rebuild detects the GPU again.
+        self.runtime.builder.detect_gpu(&before.plan.stack).await;
+        let plan = before.plan.clone();
+        if let Some(removal) = self.remove_derived_off(kind, &plan).await {
+            return failed(removal);
+        }
+        self.phase(kind, "compose-build");
+        let warn = self.warn.clone();
+        ensure_logs_dir(&self.cwd, &move |m| warn(m)); // CTRL-RUNTIME-016
+
+        // One splitter per stream: a partial line of standard output is never joined to one of standard error.
+        let state = Arc::new(Mutex::new(UpState::default()));
+        let on_output = self.on_output.clone();
+        let emit = {
+            let state = state.clone();
+            Arc::new(move |stream: OutputStream, l: SplitLine| {
+                let event = match l {
+                    SplitLine::Dropped(n) => Some(BuildEvent::Text {
+                        stream,
+                        line: format!("[output line of {n} characters dropped]"),
+                    }),
+                    SplitLine::Line(text) => decode_build_line(&text, stream),
+                };
+                let Some(event) = event else { return };
+                {
+                    let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+                    match &event {
+                        BuildEvent::ComposeError { message } => {
+                            st.last_error = Some(message.clone())
+                        }
+                        BuildEvent::Text { line, .. } => st.last_text = Some(line.clone()),
+                        _ => {}
+                    }
+                }
+                if let Some(f) = &on_output {
+                    // A progress callback must not fail the action, nor hide the lines after the one it failed on.
+                    let _ =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(kind, &event)));
+                }
+            })
+        };
+        let chunk_emit = emit.clone();
+        let chunk_state = state.clone();
+        let exec_output: OnOutput = Arc::new(move |chunk: &str, stream: OutputStream| {
+            let lines = {
+                let mut st = chunk_state.lock().unwrap_or_else(|e| e.into_inner());
+                match stream {
+                    OutputStream::Stdout => st.stdout.push(chunk),
+                    OutputStream::Stderr => st.stderr.push(chunk),
+                }
+            };
+            for l in lines {
+                chunk_emit(stream, l);
+            }
+        });
+        let up = self
+            .compose(
+                &[
+                    "--progress",
+                    "json",
+                    "up",
+                    "-d",
+                    "--build",
+                    "--remove-orphans",
+                ],
+                LAUNCH_TIMEOUT_MS,
+                Some(&plan),
+                Some(exec_output),
+            )
+            .await;
+        for stream in [OutputStream::Stdout, OutputStream::Stderr] {
+            let rest = {
+                let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+                match stream {
+                    OutputStream::Stdout => st.stdout.end(),
+                    OutputStream::Stderr => st.stderr.end(),
+                }
+            };
+            for l in rest {
+                emit(stream, l);
+            }
+        }
+        if let Err(f) = up {
+            // Compose ends a failed build with its error object; the line that says why is the last of its message.
+            let (last_error, last_text) = {
+                let st = state.lock().unwrap_or_else(|e| e.into_inner());
+                (st.last_error.clone(), st.last_text.clone())
+            };
+            let error_line = last_error
+                .as_deref()
+                .map(last_non_empty)
+                .unwrap_or_default();
+            let message = f
+                .err
+                .as_ref()
+                .map(|e| e.message.clone())
+                .unwrap_or_default();
+            let detail = [error_line, last_text.unwrap_or_default(), message, f.detail]
+                .into_iter()
+                .find(|t| !t.is_empty())
+                .unwrap_or_default();
+            return failed(slice_utf16(&detail, 500));
+        }
+        let delivered = before.after(None).await; // CTRL-RUNTIME-018
+        if !delivered.ok {
+            return failed(
+                delivered
+                    .detail
+                    .unwrap_or_else(|| "a delivery failed".into()),
+            );
+        }
+        self.phase(kind, "waiting");
+        let started = self.clock.now_ms();
+        loop {
+            let st = self.status().await;
+            if !st.docker.ok {
+                return failed(format!(
+                    "docker unavailable while waiting: {}",
+                    st.docker.detail.unwrap_or_else(|| "unknown error".into())
+                ));
+            }
+            let not_ready: Vec<&ContainerStatus> = st
+                .services
+                .iter()
+                .filter(|c| is_long_running(c) && !is_ready(c))
+                .collect();
+            if not_ready.is_empty() {
+                let services = st.services.clone();
+                return self.with_one_shot_warnings(
+                    StackResult {
+                        ok: true,
+                        services: Some(st.services),
+                        ..Default::default()
+                    },
+                    &services,
+                );
+            }
+            if self.clock.now_ms().saturating_sub(started) >= READY_TIMEOUT_MS {
+                let detail = format!(
+                    "not ready after {}s: {}",
+                    READY_TIMEOUT_MS / 1000,
+                    not_ready
+                        .iter()
+                        .map(|c| describe(c))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+                let services = st.services.clone();
+                return self.with_one_shot_warnings(
+                    StackResult {
+                        ok: false,
+                        detail: Some(detail),
+                        services: Some(st.services),
+                        ..Default::default()
+                    },
+                    &services,
+                );
+            }
+            self.clock.sleep(POLL_INTERVAL_MS).await;
+        }
+    }
+
+    /// The viewer-note one-shot through the per-unit runtime, which already runs the same docker binary and cwd.
+    // @spec CTRL-STACK-009
+    pub async fn consolidate(&self) -> RuntimeResult {
+        self.phase(StackActionKind::Consolidate, "running");
+        self.runtime.consolidate().await
+    }
+
+    // @spec CTRL-STACK-006
+    pub async fn stop_all(&self) -> StackResult {
+        self.phase(StackActionKind::Stop, "stopping");
+        match self.compose(&["stop"], STOP_TIMEOUT_MS, None, None).await {
+            Ok(_) => StackResult {
+                ok: true,
+                ..Default::default()
+            },
+            Err(f) => StackResult {
+                ok: false,
+                detail: Some(f.detail),
+                ..Default::default()
+            },
+        }
+    }
+
+    /// Restarts, in manifest order, every application unit whose container the status shows `running`, each through the controller in
+    /// its default mode and not isolated, so each is guarded and audited like a single restart. A failed restart does not stop the
+    /// rest; the result is `ok` only when every restart succeeded.
+    // @spec CTRL-STACK-007
+    pub async fn restart_all<C: RestartUnit>(&self, controller: &C) -> StackResult {
+        let st = self.status().await;
+        if !st.docker.ok {
+            return StackResult {
+                ok: false,
+                detail: Some(
+                    st.docker
+                        .detail
+                        .unwrap_or_else(|| "docker unavailable".into()),
+                ),
+                ..Default::default()
+            };
+        }
+        let running: Vec<&str> = st
+            .services
+            .iter()
+            .filter(|c| c.status == "running")
+            .map(|c| c.service.as_str())
+            .collect();
+        let mut restarts = Vec::new();
+        for def in &self.manifest {
+            if def.pnpm_filter.is_none() || !running.contains(&def.compose_name) {
+                continue;
+            }
+            self.phase(StackActionKind::Restart, &format!("restarting {}", def.id));
+            let r = controller.restart_unit(def.id).await;
+            restarts.push(RestartOutcome {
+                id: def.id.to_string(),
+                ok: r.ok,
+                detail: r.detail.filter(|d| !d.is_empty()),
+            });
+        }
+        if restarts.is_empty() {
+            return StackResult {
+                ok: false,
+                detail: Some("no application service is running".into()),
+                services: Some(st.services),
+                restarts,
+            };
+        }
+        let failed: Vec<String> = restarts
+            .iter()
+            .filter(|x| !x.ok)
+            .map(|x| {
+                format!(
+                    "{}{}",
+                    x.id,
+                    x.detail
+                        .as_ref()
+                        .map(|d| format!(": {d}"))
+                        .unwrap_or_else(|| " failed".into())
+                )
+            })
+            .collect();
+        StackResult {
+            ok: failed.is_empty(),
+            detail: (!failed.is_empty()).then(|| failed.join("; ")),
+            services: Some(st.services),
+            restarts,
+        }
+    }
+}
+
+/// `<service> <count> <env json>` of one `docker inspect --format` line.
+fn inspect_line(line: &str) -> Option<(&str, u64, &str)> {
+    let (service, rest) = line.split_once(' ')?;
+    let (count, env) = rest.split_once(' ')?;
+    if service.is_empty()
+        || env.is_empty()
+        || count.is_empty()
+        || !count.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((service, count.parse().unwrap_or(u64::MAX), env))
+}
+
+/// An exit code: any JSON number that is a whole number, as JavaScript's `typeof === "number"` accepts `1` and `1.0` alike.
+fn exit_code(v: &Value) -> Option<i64> {
+    v.as_i64().or_else(|| {
+        v.as_f64()
+            .filter(|f| f.is_finite() && f.fract() == 0.0)
+            .map(|f| f as i64)
+    })
+}
+
+/// What one `up` accumulates while it runs: a line splitter per stream, and the last error and text line it printed.
+#[derive(Default)]
+struct UpState {
+    stdout: LineSplitter,
+    stderr: LineSplitter,
+    last_error: Option<String>,
+    last_text: Option<String>,
+}
+
+/// The last non-empty line of a text, trimmed.
+fn last_non_empty(text: &str) -> String {
+    text.split('\n')
+        .map(js_trim)
+        .rfind(|l| !l.is_empty())
+        .unwrap_or("")
+        .to_string()
+}
+
+fn describe(c: &ContainerStatus) -> String {
+    match c.health.as_deref().filter(|h| !h.is_empty()) {
+        Some(h) => format!("{} ({}, {h})", c.service, c.status),
+        None => format!("{} ({})", c.service, c.status),
+    }
+}

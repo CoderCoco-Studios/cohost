@@ -37,14 +37,59 @@ fn the_linux_back_end_is_the_pure_rust_pulseaudio_client_with_no_system_binding(
         manifest.lines().any(|l| l.starts_with("pulseaudio = ")),
         "Cargo.toml does not depend on the pulseaudio crate"
     );
-    // No crate in the lock links a system audio library or asks pkg-config for one.
+    // No crate in this crate's dependency closure links a system audio library or asks pkg-config for one. The closure, not the
+    // whole lock: other crates of the workspace (the store's bundled SQLite) list pkg-config as a build dependency of their own.
     let lock = read("../../Cargo.lock");
+    let closure = lock_closure(&lock, "cohost-desktop-audio");
     for banned in ["libpulse", "pkg-config", "alsa-sys", "pipewire-sys"] {
         assert!(
-            !lock.contains(&format!("name = \"{banned}")),
-            "Cargo.lock holds {banned}"
+            !closure.iter().any(|n| n.starts_with(banned)),
+            "the dependency closure of cohost-desktop-audio holds {banned}"
         );
     }
+}
+
+/// The names of every package `root` depends on, directly or not, read from the text of a `Cargo.lock`.
+fn lock_closure(lock: &str, root: &str) -> std::collections::BTreeSet<String> {
+    let mut deps: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    for block in lock.split("[[package]]") {
+        let mut name = None;
+        let mut list = Vec::new();
+        let mut in_deps = false;
+        for line in block.lines() {
+            let line = line.trim();
+            if let Some(n) = line.strip_prefix("name = ") {
+                name = Some(n.trim_matches('"').to_string());
+            } else if line.starts_with("dependencies = [") {
+                in_deps = true;
+            } else if in_deps && line == "]" {
+                in_deps = false;
+            } else if in_deps {
+                // `"name"` or `"name 1.2.3"` or `"name 1.2.3 (source)"`
+                list.push(
+                    line.trim_matches(|c| c == '"' || c == ',')
+                        .split(' ')
+                        .next()
+                        .unwrap_or("")
+                        .to_string(),
+                );
+            }
+        }
+        if let Some(n) = name {
+            deps.entry(n).or_default().extend(list);
+        }
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut todo = vec![root.to_string()];
+    while let Some(n) = todo.pop() {
+        for d in deps.get(&n).into_iter().flatten() {
+            if seen.insert(d.clone()) {
+                todo.push(d.clone());
+            }
+        }
+    }
+    seen
 }
 
 // @spec EARS-SRC-023

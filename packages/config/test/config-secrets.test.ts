@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { writeFileAtomic, SECRET_PATHS, ConfigSchema, sectionJsonSchema, earsListenerVerifier, type Config } from "../src/index.js";
+import { writeFileAtomic, SECRET_PATHS, sectionJsonSchema, earsListenerVerifier, type Config, parseConfig } from "../src/index.js";
 import { MINIMAL_YAML, isolateEnv, sandbox, captureWarnings, loadSettings } from "./helpers/config-sandbox.js";
 
 isolateEnv();
@@ -18,7 +18,7 @@ const getPath = (o: unknown, p: string): unknown => p.split(".").reduce<unknown>
 // @spec CFG-SEC-003, CFG-SCH-039
 test("SECRET_PATHS lists exactly the sixteen wildcard-free credentials and tools.servers.*.token, and each wildcard-free one defaults to the empty string", () => {
   assert.deepEqual([...SECRET_PATHS].toSorted(), [...SIXTEEN, "tools.servers.*.token"].toSorted());
-  const cfg = ConfigSchema.parse({
+  const cfg = parseConfig({
     cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} },
     voice: {}, avatar: { vtube_studio: {}, vmc: {} }, ears: {}, dashboard: {}, brain: {},
   });
@@ -79,7 +79,7 @@ test("a credential-looking variable in the environment or in a .env file reaches
 // @spec CFG-SEC-003, CFG-SCH-049
 test("chat.youtube.api_key is a secret path (owned by CFG-SEC-003): listed, defaulting to empty, set from the delivery and marked in the editor schema", () => {
   assert.ok((SECRET_PATHS as readonly string[]).includes("chat.youtube.api_key"));
-  const cfg = ConfigSchema.parse({
+  const cfg = parseConfig({
     cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: {},
     voice: {}, avatar: { vtube_studio: {}, vmc: {} }, ears: {}, dashboard: {}, brain: {},
   });

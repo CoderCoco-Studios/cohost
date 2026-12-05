@@ -1,7 +1,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { ConfigSchema } from "@cohost/config";
+import { parseConfig } from "@cohost/config";
 import { untrustedNotice } from "@cohost/shared/untrusted";
 import { createCritic } from "../src/critic.js";
 
@@ -17,7 +17,7 @@ const server = http.createServer(async (req, res) => {
 await new Promise<void>((r) => server.listen(0, r));
 after(() => server.close());
 
-const cfg = (critic: Record<string, unknown>) => ConfigSchema.parse({
+const cfg = (critic: Record<string, unknown>) => parseConfig({
   cohost: { name: "Coco", streamer: "Chris" },
   llm: { model: "m", embed_model: "e" },
   vision: { model: "v", obs: {} },
@@ -66,7 +66,7 @@ test("critic http: no boolean ok → unusable → the rules pass the line throug
 
 // @spec CTX-CHECK-CRITIC-006
 test("critic llm: the system prompt carries the reply prompt's length rule, one short spoken line", async () => {
-  const llmCfg = ConfigSchema.parse({
+  const llmCfg = parseConfig({
     cohost: { name: "Coco", streamer: "Chris" },
     llm: { provider: "openai", model: "m", embed_model: "e", openai: { base_url: `http://127.0.0.1:${(server.address() as { port: number }).port}` } },
     vision: { model: "v", obs: {} },
@@ -93,7 +93,7 @@ test("critic llm: the system prompt carries the reply prompt's length rule, one 
   assert.match(system, /Reply with JSON only: \{"ok":true\} or \{"ok":true,"text":"fixed line"\} or \{"ok":false,"note":"why"\}/);
 });
 
-const llmCfg = () => ConfigSchema.parse({
+const llmCfg = () => parseConfig({
   cohost: { name: "Coco", streamer: "Chris" },
   llm: { provider: "openai", model: "m", embed_model: "e", openai: { base_url: `http://127.0.0.1:${(server.address() as { port: number }).port}` } },
   vision: { model: "v", obs: {} },

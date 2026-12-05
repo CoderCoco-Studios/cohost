@@ -36,7 +36,7 @@ test("models builds the shared Dockerfile with SERVICE memory, mounts the models
   assert.equal(models.build?.context, ".");
   assert.equal(models.build?.args?.SERVICE, "memory");
   assert.match(models.image ?? "", /^cohost-models:\d+\.\d+\.\d+$/, "its own name, whatever the project (DEPLOY-COMPOSE-037)");
-  assert.deepEqual(models.command, ["node", "packages/config/dist/pull-models.js"]);
+  assert.deepEqual(models.command, ["node", "packages/config/dist/pull-models.js", "--config-dir", "/app/config"]);
   assert.equal(models.entrypoint, undefined);
   assert.deepEqual(models.volumes, [
     { type: "bind", source: "./data/projections/models", target: "/app/config", read_only: true, bind: { create_host_path: false } },
@@ -50,9 +50,8 @@ test("models takes its model names from its projection alone: no model-name vari
   const code = source.split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n");
   assert.doesNotMatch(code, /LLM_MODEL|VISION_MODEL|EMBED_MODEL|NOTES_MODEL|STT_MODEL/);
   assert.equal(models.env_file, undefined, "no env file");
-  assert.deepEqual(Object.keys(models.environment ?? {}).toSorted(), ["CONFIG_DIR", "OLLAMA_URL"]);
+  assert.deepEqual(Object.keys(models.environment ?? {}), ["OLLAMA_URL"]);
   assert.equal(models.environment!.OLLAMA_URL, "http://ollama:11434");
-  assert.equal(models.environment!.CONFIG_DIR, "/app/config");
 });
 
 // @spec DEPLOY-COMPOSE-011
@@ -93,13 +92,18 @@ function modelsProjection(): string {
   return dir;
 }
 
-/** Runs the compose command (`node <script>`) from the repository root with the service's environment pointed at the projection and the fake. */
+/**
+ * Runs the compose command (`node <script> --config-dir <dir>`) from the repository root, its `--config-dir` naming the
+ * projection in place of the container's mount and the service's environment pointed at the fake. `CONFIG_DIR` names a folder
+ * with no projection, so the run passes only if the argument is what the command reads (config CFG-DIR-008).
+ */
 function runCommand(ollama: string): Promise<{ code: number | null; stderr: string }> {
-  const [exe, script] = models.command!;
-  const env = { ...process.env, ...models.environment, CONFIG_DIR: modelsProjection(), OLLAMA_URL: ollama };
+  const [exe, script, flag, mount] = models.command!;
+  const env = { ...process.env, ...models.environment, CONFIG_DIR: mkdtempSync(join(tmpdir(), "cohost-models-empty-")), OLLAMA_URL: ollama };
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [script!], { cwd: repo, env });
+    const child = spawn(process.execPath, [script!, flag!, modelsProjection()], { cwd: repo, env });
     assert.equal(exe, "node");
+    assert.deepEqual([flag, mount], ["--config-dir", "/app/config"]);
     let stderr = "";
     child.stderr.on("data", (c) => { stderr += String(c); });
     child.on("close", (code) => resolve({ code, stderr }));

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import type { ChatMessage, ChatProvider, ChatResult } from "@cohost/llm";
 import { FakeBus, event, silentLog, testConfig, waitFor } from "@cohost/testing";
@@ -20,7 +20,7 @@ class FakeLlm implements ChatProvider {
   async complete(): Promise<ChatResult> { throw new Error("the reply must be read with stream(), not complete()"); }
   async ping() { return true; }
 }
-const critic = () => new Module<CriticInput, CriticOutput>("critic", ModuleSchema.parse({}), {} as never, { rules: () => ({ ok: true }) }, silentLog);
+const critic = () => new Module<CriticInput, CriticOutput>("critic", parseModule({}), {} as never, { rules: () => ({ ok: true }) }, silentLog);
 
 function setup() {
   const cfg = testConfig({ brain: { memory: { recall_k: 0 }, cortex: { recall_timeout_ms: 100 } } });

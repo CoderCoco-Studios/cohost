@@ -45,20 +45,25 @@ export function lanHandler(full: http.RequestListener, allowedHosts: readonly st
 }
 
 
-/** The Host header's hostname (port and IPv6 brackets removed, lower-cased), or undefined when absent or unparsable. */
-function hostnameOf(host: string | undefined): string | undefined {
-  if (!host) return undefined;
-  try {
-    const h = new URL(`http://${host}`).hostname;
-    return h.startsWith("[") && h.endsWith("]") ? h.slice(1, -1) : h;
-  } catch { return undefined; }
-}
+/** A Host header: a name or a bracketed IPv6 literal, then an optional port of 1 to 5 decimal digits. */
+const HOST_HEADER = /^(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9._-]+)(?::(\d{1,5}))?$/;
 
-/** True when the Host names a loopback address: stops a DNS-rebinding page from reaching a loopback-bound dashboard. */
+/**
+ * True when the Host header's own text names a loopback host: stops a DNS-rebinding page from reaching a loopback-bound
+ * dashboard. The header is a host and an optional port (0 to 65535); the host is judged as written, letters in any case,
+ * by the control plane's `isLoopback` (CTRL-CONFIG-002): `localhost`, four decimal octets in 127.0.0.0/8, or `[::1]`. No URL
+ * parser reads it, so a spelling a parser would rewrite to one of those (`127.1`, `0x7f.1`, `2130706433`, `0177.0.0.1`,
+ * `127.0.0.1.`, `[0:0:0:0:0:0:0:1]`, `user@localhost`) is refused like a foreign name. A browser sends the three accepted
+ * forms, in lower case, for every way of opening the dashboard.
+ */
 // @spec DASH-HOST-004
 export function hostAllowed(host: string | undefined): boolean {
-  const h = hostnameOf(host);
-  return h !== undefined && isLoopback(h); // the control plane's rule (CTRL-CONFIG-002)
+  const m = host === undefined ? null : HOST_HEADER.exec(host);
+  if (!m || (m[2] !== undefined && Number(m[2]) > 65535)) return false;
+  const name = m[1]!;
+  if (!name.startsWith("[")) return isLoopback(name.toLowerCase());
+  const literal = name.slice(1, -1); // brackets hold an IPv6 literal only, so `[127.0.0.1]` is refused
+  return isIP(literal) === 6 && isLoopback(literal);
 }
 
 const DEFAULT_PORT: Record<string, string> = { "http:": "80" };
@@ -84,8 +89,6 @@ export function wsOriginAllowed(origin: string | undefined, host: string | undef
   return origin === undefined || originAllowed(origin, host);
 }
 
-/** A Host header: a name or a bracketed IPv6 literal, then an optional port. */
-const HOST_HEADER = /^(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9._-]+)(?::\d{1,5})?$/;
 /** Dotted-quad IPv4 as a browser sends a typed address: four decimal octets 0 to 255, no leading zeros (`010.1.1.1` is octal to some resolvers). */
 const IPV4_LITERAL = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
 /** A host name as compared: lower-cased, one trailing dot removed. */

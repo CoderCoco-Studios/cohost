@@ -2,8 +2,8 @@
 /**
  * The unit runner (settings-store STORE-DLV-007): `node packages/control/dist/run-unit.js <unit> [entry]`. How every host-run
  * service and one-shot starts (`mise run dev:<service>`, `reflect`, `consolidate`, `reembed`): it opens the settings store,
- * writes the unit's projection, starts `node <entry>` with the service directory as working directory, `CONFIG_DIR` set to
- * the projection directory and, when the unit gets a credentials message, `COHOST_CREDENTIALS_FD=3` and a pipe on descriptor 3
+ * writes the unit's projection, starts `node <entry> --config-dir <the projection directory>` with the service directory as
+ * working directory and, when the unit gets a credentials message, `COHOST_CREDENTIALS_FD=3` and a pipe on descriptor 3
  * that carries the message and is then closed. It forwards SIGINT and SIGTERM and exits with the child's status. After a
  * `reflect` child exits 0 it applies the personality outbox (STORE-OUT-002).
  */
@@ -70,11 +70,11 @@ export async function runUnit(argv: readonly string[], o: RunUnitOptions = {}): 
     return 1;
   }
 
-  const childEnv: NodeJS.ProcessEnv = { ...env, CONFIG_DIR: projectionDir(root, def.composeName) };
+  const childEnv: NodeJS.ProcessEnv = { ...env };
   if (message !== undefined) childEnv.COHOST_CREDENTIALS_FD = "3";
   else delete childEnv.COHOST_CREDENTIALS_FD;
   const spawn = o.spawn ?? nodeSpawn;
-  const child = spawn(process.execPath, [entry], {
+  const child = spawn(process.execPath, [entry, "--config-dir", projectionDir(root, def.composeName)], {
     cwd: join(root, "services", unit),
     env: childEnv,
     stdio: message !== undefined ? ["inherit", "inherit", "inherit", "pipe"] : "inherit",

@@ -48,18 +48,22 @@ sources = ["pnpm-lock.yaml", "pnpm-workspace.yaml", "package.json", "packages/*/
 outputs = ["node_modules/.modules.yaml"]
 
 [tasks."build:native"]
-description = "Build the bus addon (crates/cohost-bus-node) into packages/bus/native/"
+description = "Build the addons (the bus into packages/bus/native/, the native-core wrappers into build/native/) and the files generated from the Rust crates"
 run = [
-  "cargo build --release -p cohost-bus-node",
-  "mkdir -p packages/bus/native",
+  "cargo build --release -p cohost-bus-node -p cohost-config-node -p cohost-store-node",
+  "mkdir -p packages/bus/native build/native",
   "cp target/release/libcohost_bus_node.so packages/bus/native/cohost-bus.linux-x64-gnu.node",
+  "cp target/release/libcohost_config_node.so build/native/cohost-config-node.linux-x64-gnu.node",
+  "cp target/release/libcohost_store_node.so build/native/cohost-store-node.linux-x64-gnu.node",
+  "cargo run --release -q -p cohost-config --bin generate -- build/native",
+  "cargo run --release -q -p cohost-store --bin generate -- build/native",
 ]
 sources = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**"]
-outputs = ["packages/bus/native/cohost-bus.linux-x64-gnu.node"]
+outputs = ["packages/bus/native/cohost-bus.linux-x64-gnu.node", "build/native/cohost-config-node.linux-x64-gnu.node", "build/native/cohost-store-node.linux-x64-gnu.node", "build/native/config.schema.json", "build/native/config.d.ts", "build/native/constants.js", "build/native/constants.d.ts", "build/native/store.constants.js", "build/native/store.constants.d.ts"]
 
 [tasks."build:ts"]
 description = "Compile every package and service (tsc -b, incremental)"
-depends = ["install"]
+depends = ["build:native", "install"]
 run = "tsc -b"
 
 [tasks."build:ui"]
@@ -84,7 +88,7 @@ run = "rm -rf packages/*/dist services/*/dist services/dashboard/dist-ui"
 
 [tasks.typecheck]
 description = "Type-check the workspace, the dashboard UI and the tests"
-depends = ["install"]
+depends = ["build:native", "install"]
 run = ["tsc -b", "tsc -p services/dashboard/ui --noEmit", "scripts/typecheck-tests.sh"]
 
 [tasks."lint:ts"]
@@ -181,11 +185,25 @@ run = [
 ]
 
 [tasks."dashboard:unlock"]
-description = "Print a fresh unlock link for the running dashboard (the control token from CONTROL_TOKEN in this command's environment, else a hidden prompt)"
+description = "Print a fresh unlock link for the running dashboard (the control token at a hidden prompt, or piped to standard input)"
 depends = ["build:native"]
 raw = true
 usage = 'flag "--host <address>" help="The address the dashboard was started with (default 127.0.0.1)"'
 run = ["tsc -b services/dashboard", 'node services/dashboard/dist/unlock-link.js ${usage_host:+--host "$usage_host"}']
+
+# The desktop capture helper (ears EARS-SRC-024). The listener key goes from the settings store to the helper through the pipe of
+# the last line: it is in no argument, no environment variable and no file, and the owner sets nothing. Arguments after `--`
+# reach the helper. Raw, because the store's entry point may print the recovery key of a new store (DEPLOY-TOOL-024).
+# @spec EARS-SRC-024
+[tasks."desktop-audio"]
+description = "Capture this machine's desktop audio and send it to ears (helper flags after --, such as --device <source>)"
+depends = ["build:native", "install"]
+raw = true
+run = [
+  "tsc -b packages/store",
+  "cargo build --release -p cohost-desktop-audio",
+  "node packages/store/dist/cli/index.js listener-key | target/release/cohost-desktop-audio --key-stdin",
+]
 
 [tasks."dashboard:ui"]
 description = "Run the dashboard UI's Vite dev server"
@@ -211,85 +229,94 @@ run = ["tsc -b packages/control", "node packages/control/dist/cli.js"]
 
 [tasks."config:get"]
 description = "Print the effective value of a setting (a credential prints set or not set)"
-depends = ["install"]
+depends = ["build:native", "install"]
 raw = true
 run = ["tsc -b packages/store", "node packages/store/dist/cli/index.js get"]
 
 [tasks."config:set"]
 description = "Set one setting: config:set -- <path> <yaml value>"
-depends = ["install"]
+depends = ["build:native", "install"]
 raw = true
 run = ["tsc -b packages/store", "node packages/store/dist/cli/index.js set"]
 
 [tasks."config:reset"]
 description = "Remove one setting so its default applies: config:reset -- <path>"
-depends = ["install"]
+depends = ["build:native", "install"]
 raw = true
 run = ["tsc -b packages/store", "node packages/store/dist/cli/index.js reset"]
 
 [tasks."config:secret"]
 description = "Set a credential read without echo, or clear it: config:secret -- <path> [--clear]"
-depends = ["install"]
+depends = ["build:native", "install"]
 raw = true
 run = ["tsc -b packages/store", "node packages/store/dist/cli/index.js secret"]
 
 [tasks."config:personality"]
 description = "Print the personality, or edit it in $EDITOR with --edit"
-depends = ["install"]
+depends = ["build:native", "install"]
 raw = true
 run = ["tsc -b packages/store", "node packages/store/dist/cli/index.js personality"]
 
 [tasks."config:token"]
 description = "Set the control token: a generated one, or your own with --stdin"
-depends = ["install"]
+depends = ["build:native", "install"]
 raw = true
 run = ["tsc -b packages/store", "node packages/store/dist/cli/index.js token"]
 
 [tasks."config:key"]
 description = "The master key: --show, --restore, --rotate or --confirm"
-depends = ["install"]
+depends = ["build:native", "install"]
 raw = true
 run = ["tsc -b packages/store", "node packages/store/dist/cli/index.js key"]
 
+# Standard output is the key alone, for a pipe (`mise run config:listener-key | <program>`). mise prints a dependency's standard
+# output on its own, so this task has no `depends` and runs its build steps itself, their output sent to standard error
+# (settings-store STORE-TASK-007).
+# @spec STORE-TASK-007
+[tasks."config:listener-key"]
+description = "Print the ears listener key, alone on standard output, for a pipe into a program that sends audio to ears"
+raw = true
+run = ["mise run build:native install >&2", "tsc -b packages/store >&2", "node packages/store/dist/cli/index.js listener-key"]
+
 [tasks."config:reset-credentials"]
 description = "Delete every stored credential and generated key after a typed confirmation"
-depends = ["install"]
+depends = ["build:native", "install"]
 raw = true
 run = ["tsc -b packages/store", "node packages/store/dist/cli/index.js reset-credentials"]
 
 [tasks."config:export"]
 description = "Export the settings as YAML: config:export -- [file] [--secrets]"
-depends = ["install"]
+depends = ["build:native", "install"]
 raw = true
 run = ["tsc -b packages/store", "node packages/store/dist/cli/index.js export"]
 
 [tasks."config:import"]
 description = "Import an export, or parts (--settings, --personality, --expressions, --secrets); --dry-run writes nothing"
-depends = ["install"]
+depends = ["build:native", "install"]
 raw = true
 run = ["tsc -b packages/store", "node packages/store/dist/cli/index.js import"]
 
 [tasks."config:backup"]
 description = "Take a backup of the settings store"
-depends = ["install"]
+depends = ["build:native", "install"]
 raw = true
 run = ["tsc -b packages/store", "node packages/store/dist/cli/index.js backup"]
 
 [tasks."config:restore"]
 description = "Restore a backup into the settings store: config:restore -- <file>"
-depends = ["install"]
+depends = ["build:native", "install"]
 raw = true
 run = ["tsc -b packages/store", "node packages/store/dist/cli/index.js restore"]
 
 [tasks."config:check"]
 description = "List every problem that stops the settings store's use"
-depends = ["install"]
+depends = ["build:native", "install"]
 raw = true
 run = ["tsc -b packages/store", "node packages/store/dist/cli/index.js check"]
 
 [tasks."config:project"]
 description = "Write every unit's projection (no credentials) under data/projections/"
-depends = ["install"]
+depends = ["build:native", "install"]
 raw = true
 run = ["tsc -b packages/store", "node packages/store/dist/cli/index.js project"]
 
@@ -336,8 +363,8 @@ run = "mise run cohostctl -- compose stop redis postgres ollama tts stt"
 # ------------------------------------------------------------------------------------------ dev loop
 # One task per directory under services/ except dashboard. `outputs = []`: a clean exit never marks a
 # service up to date. `mise watch --restart dev:<service>` rebuilds what changed and restarts it.
-# Each runs the unit runner (settings-store STORE-DLV-007): it writes the unit's projection, points CONFIG_DIR at it and hands
-# the service its credentials on a pipe, so a host-run service reads what a container would and never the settings store.
+# Each runs the unit runner (settings-store STORE-DLV-007): it writes the unit's projection, names its folder in the service's
+# --config-dir argument and hands the service its credentials on a pipe, so a host-run service reads what a container would and never the settings store.
 # @spec DEPLOY-TOOL-014
 
 [tasks."dev:affect"]
@@ -447,6 +474,26 @@ description = "Benchmark the bus (TypeScript against native)"
 depends = ["build:native", "build:ts"]
 run = "tsx scripts/dev/bus-bench.ts"
 
+[tasks."bench:config"]
+description = "Benchmark the config crate against the recorded TypeScript figures (native-core CORE-GATE-001, CORE-GATE-003)"
+depends = ["build:native", "build:ts"]
+run = "tsx scripts/dev/config-bench.ts"
+
+[tasks."bench:store"]
+description = "Benchmark the store crate against the recorded TypeScript figures (native-core CORE-GATE-001, CORE-GATE-003)"
+depends = ["build:native", "build:ts"]
+run = "tsx scripts/dev/store-bench.ts"
+
+[tasks."bench:control"]
+description = "Benchmark the control crate against the recorded TypeScript figures; the start time and cohostctl latency over Redis gate, the other rows are reported; fails without a reachable Redis (REDIS_URL) (native-core CORE-GATE-001, CORE-GATE-003)"
+depends = ["build:native", "build:ts"]
+run = "tsx scripts/dev/control-bench.ts"
+
+[tasks."bench:dashboard"]
+description = "Measure the dashboard server's start time and resident set (dashboard-server DSRV-GATE-001, DSRV-GATE-002); --cmd measures another build, --compare checks it against the recorded Node figures"
+depends = ["build:native", "build:ts", "build:ui"]
+run = "tsx scripts/dev/dashboard-bench.ts"
+
 [tasks."perf:connector"]
 description = "Play a clip into ears as a test connector"
 depends = ["build:native", "build:ts"]
@@ -504,16 +551,22 @@ run = "node examples/model-stub/stub.ts"
 description = "Send the example requests to a running model server"
 run = "sh examples/model-stub/try.sh"
 
+# The audio clients read the ears listener key from standard input, or ask for it without echo on a terminal (ears EARS-EX-002):
+# raw, so the prompt and the typed key pass between the client and the terminal.
+# @spec EARS-EX-002
 [tasks."example:audio-send:sh"]
-description = "Send a WAV clip to ears' http source (curl)"
+description = "Send a WAV clip to ears' http source (curl); the listener key on standard input"
+raw = true
 run = "sh examples/audio-in/send.sh"
 
 [tasks."example:audio-send:py"]
-description = "Send a WAV clip to ears' http source (Python)"
+description = "Send a WAV clip to ears' http source (Python); the listener key on standard input"
+raw = true
 run = "python3 examples/audio-in/send_clip.py"
 
 [tasks."example:audio-send:ts"]
-description = "Send a WAV clip to ears' http source (TypeScript)"
+description = "Send a WAV clip to ears' http source (TypeScript); the listener key on standard input"
+raw = true
 run = "node examples/audio-in/send-clip.ts"
 
 [tasks."example:audio-wav:sox"]

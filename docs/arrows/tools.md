@@ -4,9 +4,9 @@ The tool service: MCP servers over Streamable HTTP added from the dashboard, fou
 
 ## Status
 
-**PARTIAL**: the `tools` service is built (`services/tools`): catalog, call pipeline, confirmation, mock mode and test injection. `tools-specs.md` holds 141 specs: 141 `[x]`, 0 `[ ]` (TOOL-SVC-012, the logger with no file, is built, #349; TOOL-SVC-010, the unit's `secrets` list, #318, and TOOL-SVC-011, a URL its network cannot reach, #319, are built). The MCP client (`services/tools/src/mcp.ts`, #206) is built and tested against in-process fake servers; no real MCP server has been run against the service. The four built-in tools (`services/tools/src/builtin/`, #207) are built and tested with injected clocks, a scripted `fetch` and a fake bus; no live Twitch, YouTube or memory run has been made.
+**PARTIAL.** `tools-specs.md` holds 141 specs: 141 `[x]`, 0 `[ ]`, 0 `[D]`. The `tools` service is built (`services/tools`): catalog, call pipeline, confirmation, mock mode and test injection. The MCP client (`services/tools/src/mcp.ts`) is built and tested against in-process fake servers; no real MCP server has been run against the service. The four built-in tools (`services/tools/src/builtin/`) are built and tested with injected clocks, a scripted `fetch` and a fake bus; no live Twitch, YouTube or memory run has been made.
 
-The `tools` unit is in the control-plane manifest (twelve application services), in `docker-compose.yml` (no profile, least privilege: DEPLOY-COMPOSE-026) and in the root `tsconfig.json` (#208). The `as: "tool"` injection route is #211, so the tools text input is not yet accepted by `POST /inject/text`.
+The `tools` unit is in the control-plane manifest (twelve application services), in `docker-compose.yml` (no profile, least privilege: DEPLOY-COMPOSE-026) and in the root `tsconfig.json`. `POST /inject/text` accepts the tools text input as `as: "tool"` at the service level.
 
 ## References
 
@@ -25,7 +25,11 @@ The `tools` unit is in the control-plane manifest (twelve application services),
 ## Work Required
 
 ### Must Fix
-- Build the service and the cascades below; each segment's own specs carry the lines: cortex (the tool loop, the filler, the `reminder` focus, the prompt, stamps), event-bus (four event types, `focus.kind` `reminder`, `inject.request` target `tools`, `cut` `vetoed`, two `Timing` members), config (the `tools` section, the wildcard secret path, egress entries, the isolation override, presentation), dashboard (the Tools settings, feed rows, the tool test injection), salience (reminders), module-contract, control-plane (the twelfth application service and the twentieth unit, the latency `tool` stage), deployment (the `tools` service, which has no profile), shared-runtime (`untrustedToolNotice`, `parseVideoValue`), chat, memory.
+None.
+
+### Should Fix
+- The live runs no test covers (#330): a real MCP server against the service, a timer reminder end to end, and `stream_info` against real Twitch and YouTube.
+- An arrow audit pass: none has run on this segment.
 
 ### Nice to Have
 None.

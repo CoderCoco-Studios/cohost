@@ -1,6 +1,6 @@
 [package]
 name = "cohost-control"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 license = "AGPL-3.0-only"
 description = "The control plane's service manifest, controller, runtime and stack control: one implementation shared by the dashboard server and the TypeScript tools (native-core CORE-LAY-001)"

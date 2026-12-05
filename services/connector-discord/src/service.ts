@@ -7,7 +7,7 @@ import { createAudioPlayer, type AudioPlayer, type AudioResource } from "@discor
 import { GatewayIntentBits } from "discord.js";
 import { ConnectorRegistrar, FrameSequencer, FrameTracker, type CapabilityEntry } from "@cohost/bus";
 import type { Config } from "@cohost/config";
-import { startIdle, subscribeInject, type HeartbeatSpec, type ServiceContext } from "@cohost/shared";
+import { startIdle, subscribeInject, workspaceVersion, type HeartbeatSpec, type ServiceContext } from "@cohost/shared";
 import { createDiscordVoiceSession, type DiscordVoiceDeps } from "@cohost/shared/discord-voice";
 import { SpeakerCapture, IN_FORMAT } from "./capture.js";
 import { connectorHealth, connectorPlan, readToken } from "./health.js";
@@ -16,7 +16,6 @@ import { Playout, OUT_FORMAT } from "./playout.js";
 
 /** Source and sink tag of this connector (CONN-DISC-005). */
 const TAG = "discord";
-const VERSION = "0.1.0";
 
 export interface ConnectorServiceOptions {
   /** Registration and heartbeat-detail refresh period, ms (default 5000 / 1000). */
@@ -129,7 +128,8 @@ export function createConnectorService(opts: ConnectorServiceOptions = {}): {
       registrar = new ConnectorRegistrar(
         bus,
         {
-          id: TAG, kind: "discord", version: VERSION, intervalMs: opts.intervalMs,
+          id: TAG, kind: "discord", version: workspaceVersion, // @spec CONN-DISC-014
+          intervalMs: opts.intervalMs,
           capabilities: () => capabilities(voiceReady),
           status: () => (!settled ? { state: "starting" } : reason() ? { state: "degraded", detail: reason() } : { state: "ready" }),
         },

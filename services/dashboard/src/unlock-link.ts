@@ -3,7 +3,7 @@
  * carries the control token (`POST /unlock/link`, DASH-SHELL-UNL-006), so it gives nothing the token does not already give.
  */
 import { controlTokenRefusal } from "@cohost/control";
-import { peekStore, processIo, type StoreOptions } from "@cohost/store";
+import { peekStore, processIo, StoreError, type StoreOptions } from "@cohost/store";
 import { unlockBase } from "./access.js";
 import { recoveryAddress } from "./recovery.js";
 import { parseUnlockArgs } from "./args.js";
@@ -37,7 +37,12 @@ function readTokenFromStdin(): Promise<string> {
 export async function freshUnlockLink(d: UnlockLinkDeps = {}): Promise<{ ok: true; url: string } | { ok: false; why: string }> {
   const refusal = controlTokenRefusal(d.env ?? process.env);
   if (refusal !== undefined) return { ok: false, why: refusal };
-  const token = (await (d.readToken ?? readTokenFromStdin)()).trim();
+  let token: string;
+  try { token = (await (d.readToken ?? readTokenFromStdin)()).trim(); } catch (e) {
+    // Standard input that is not valid UTF-8 is not a token: nothing is sent (settings-store STORE-TASK-008).
+    if (e instanceof StoreError) return { ok: false, why: "the control token on standard input is not valid UTF-8" };
+    throw e;
+  }
   if (token === "") return { ok: false, why: "no control token given: type it at the prompt, or pipe it to standard input" };
   const base = unlockBase(d.host ?? "127.0.0.1", recoveryAddress(peekStore(d.store)).port);
   let res: Response;

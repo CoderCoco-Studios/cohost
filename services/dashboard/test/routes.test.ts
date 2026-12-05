@@ -327,3 +327,43 @@ test("POST /control forwards a say's route unchanged and publishes no route when
   assert.deepEqual(routed!.route, ["file", "http"]);
   assert.equal("route" in plain!, false);
 });
+
+// @spec DASH-SRV-HTTP-018
+test("a body that is not valid UTF-8 is answered 400 with one issue, and nothing is saved or published", async () => {
+  const before = personality();
+  const revision = st.store.revision();
+  bus.published.length = 0;
+  const NOT_UTF8 = { ok: false, issues: [{ path: "", message: "the body is not valid UTF-8" }] };
+  const bad = (text: string) => Buffer.concat([Buffer.from(text.split("<bad>")[0]!), Buffer.from([0xe9]), Buffer.from(text.split("<bad>")[1]!)]);
+  const send = (method: string, path: string, body: Buffer) => fetch(`${base}${path}`, { method, headers: AUTH, body: new Uint8Array(body) });
+  const cases: [string, string, Buffer][] = [
+    ["PUT", "/personality", bad("# Caf<bad>\n")],
+    ["PUT", "/config/cohost", bad(JSON.stringify({ etag: String(revision), values: { name: "Caf<bad>" } }))],
+    ["PUT", "/avatar/expressions", bad(JSON.stringify({ etag: String(revision), expressions: { vmc: { happy: "Caf<bad>" } } }))],
+    ["PUT", "/secrets/llm.openai.api_key", bad(JSON.stringify({ value: "sk-<bad>" }))],
+    ["PUT", "/secrets", bad(JSON.stringify({ values: { "llm.openai.api_key": "sk-<bad>" } }))],
+    ["POST", "/control", bad(JSON.stringify({ cmd: "say", text: "caf<bad>", id: "3b241101-e2bb-4255-8caf-4136c566a962" }))],
+    ["POST", "/mouth/routing", bad(JSON.stringify({ outputs: { "caf<bad>": true } }))],
+    ["POST", "/tools/answer", bad(JSON.stringify({ id: "caf<bad>", allow: true }))],
+    ["POST", "/inject/text", bad(JSON.stringify({ level: "chat", text: "caf<bad>" }))],
+    ["POST", "/inject/event", bad(JSON.stringify({ unit: "cortex", type: "chat.message", data: { text: "caf<bad>" } }))],
+    ["POST", "/viewers/forget", bad(JSON.stringify({ reason: "caf<bad>" }))],
+    ["POST", "/sink", bad(JSON.stringify({ event: "done", id: "caf<bad>", seq: 0 }))],
+    ["POST", "/services/cortex/restart", bad(JSON.stringify({ mode: "caf<bad>" }))],
+  ];
+  for (const [method, path, body] of cases) {
+    const r = await send(method, path, body);
+    assert.equal(r.status, 400, `${method} ${path}`);
+    assert.match(r.headers.get("content-type")!, /application\/json/, `${method} ${path}`);
+    assert.deepEqual(await r.json(), NOT_UTF8, `${method} ${path}`);
+  }
+  assert.equal(personality(), before);
+  assert.equal(st.store.revision(), revision);
+  assert.equal(st.store.secret("llm.openai.api_key"), undefined);
+  assert.deepEqual(bus.published, []);
+  // A byte order mark is valid UTF-8 and stays in the saved text.
+  assert.equal((await send("PUT", "/personality", Buffer.from("\ufeff# Café\n"))).status, 204);
+  assert.equal(personality(), "\ufeff# Café\n");
+  assert.equal((await post("/personality", before!, "PUT")).status, 204);
+  bus.published.length = 0;
+});

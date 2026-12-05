@@ -142,7 +142,7 @@ mise run config:import -- cohost-settings.yaml --dry-run
 mise run config:import -- cohost-settings.yaml
 ```
 
-`--dry-run` shows what would be added, changed or removed, and the credentials it would set, and writes nothing. The real import takes a backup first and then makes the store match the file: settings, personality and emotion map, and the credentials too when the file carries them (it asks for the passphrase). A file with any problem is refused whole, listing each problem.
+`--dry-run` shows what would be added, changed or removed, and the credentials it would set, and writes nothing. The real import takes a backup first and then makes the store match the file: settings, personality and emotion map, and the credentials too when the file carries them (it asks for the passphrase). A file with any problem is refused whole, listing each problem. The file must be UTF-8: one in another encoding is refused by name, and nothing of it is imported.
 
 ## Moving to another PC
 

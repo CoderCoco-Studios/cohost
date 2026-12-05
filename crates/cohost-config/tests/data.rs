@@ -122,3 +122,29 @@ fn the_outbox_is_written_private_and_read_back_and_a_malformed_one_is_refused() 
             .contains("is not a personality outbox")
     );
 }
+
+// @spec STORE-OUT-003
+#[test]
+fn an_outbox_text_with_an_unpaired_surrogate_is_refused_and_nothing_is_written() {
+    const REFUSED: &str = "the personality outbox was not written: personality: holds an unpaired UTF-16 surrogate, which is not valid text";
+    // The marker the crate's reader of boundary JSON writes for the escape of an unpaired surrogate.
+    let half = "likes \u{0}surrogate:d83d frogs";
+    let data = tempfile::tempdir().unwrap();
+    let file = outbox_path(data.path());
+    for (read, text) in [("old text", half), (half, "new text")] {
+        let e = write_personality_outbox(read, text, data.path()).unwrap_err();
+        assert_eq!(e.message, REFUSED);
+        assert!(!file.exists());
+    }
+    // An outbox that is already there stays as it is.
+    write_personality_outbox("old text", "new text", data.path()).unwrap();
+    let before = std::fs::read(&file).unwrap();
+    assert!(write_personality_outbox("old text", half, data.path()).is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    // A pair is a character.
+    write_personality_outbox("old text", "glad \u{1F600}", data.path()).unwrap();
+    assert_eq!(
+        read_personality_outbox(&file).unwrap().unwrap()["text"],
+        "glad \u{1F600}"
+    );
+}

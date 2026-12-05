@@ -327,3 +327,106 @@ test("config:key --rotate keeps the old key file and, without a terminal, points
   assert.ok(!io.stdout.includes(after) && !io.stderr.includes(after));
   assert.match(io.stderr, /config:key -- --show/);
 });
+
+// Bytes that are not valid UTF-8: a lone continuation byte, and a lead byte with nothing after it.
+const NOT_UTF8 = [Buffer.from([0x23, 0x20, 0x80, 0x0a]), Buffer.concat([Buffer.from("name: caf"), Buffer.from([0xe9])])];
+const cli = (args: string[], sb: { data: string; keyFile: string }, input: Buffer, env: Record<string, string> = {}) =>
+  spawnSync(process.execPath, [join(repo, "packages", "store", "dist", "cli", "index.js"), ...args], {
+    cwd: repo, input, encoding: "utf8", timeout: 60_000,
+    env: { ...process.env, COHOST_TEST_ENV: "1", COHOST_DATA_DIR: sb.data, COHOST_KEY_FILE: sb.keyFile, ...env },
+  });
+
+// @spec STORE-TASK-008
+test("config:import refuses an export or a part that is not valid UTF-8, naming the file, and changes nothing", async () => {
+  const sb = sandbox();
+  const s = await sb.open();
+  assert.equal(s.write({ personality: "# Kept\n" }).ok, true);
+  const revision = s.revision();
+  s.close();
+  const dir = mkdtempSync(join(tmpdir(), "cohost-bytes-"));
+  for (const [i, bytes] of NOT_UTF8.entries()) {
+    const file = join(dir, `input-${i}`);
+    writeFileSync(file, bytes);
+    for (const args of [["import", file], ["import", file, "--dry-run"], ["import", "--personality", file], ["import", "--settings", file], ["import", "--expressions", file], ["import", "--secrets", file]]) {
+      const io = fakeIo();
+      assert.equal(await runCli(args, io, sb.opts), 1, args.join(" "));
+      assert.equal(io.stderr, `${file} is not valid UTF-8; nothing was changed\n`);
+      assert.equal(io.stdout, "");
+    }
+  }
+  const after = await sb.open();
+  assert.equal(after.personality(), "# Kept\n");
+  assert.equal(after.revision(), revision);
+  after.close();
+});
+
+// @spec STORE-TASK-008
+test("config:import keeps a byte order mark and every character of a file that is valid UTF-8", async () => {
+  const sb = sandbox();
+  const dir = mkdtempSync(join(tmpdir(), "cohost-bytes-"));
+  const text = "\ufeff# Café 😀 \ufffd\n";
+  writeFileSync(join(dir, "personality.md"), text);
+  const io = fakeIo();
+  assert.equal(await runCli(["import", "--personality", join(dir, "personality.md")], io, sb.opts), 0, io.stderr);
+  const s = await sb.open();
+  assert.equal(s.personality(), text);
+  s.close();
+});
+
+// @spec STORE-TASK-008
+test("config:personality --edit refuses an edited file that is not valid UTF-8 and keeps the stored personality", async () => {
+  const sb = sandbox();
+  const s = await sb.open();
+  assert.equal(s.write({ personality: "# Kept\n" }).ok, true);
+  s.close();
+  const editor = process.env.EDITOR;
+  try {
+    // The editor is run as `sh -c '$EDITOR "$1"'`: this one writes a byte that is not UTF-8 into the file.
+    process.env.EDITOR = "printf '# \\200\\n' >";
+    const io = fakeIo();
+    assert.equal(await runCli(["personality", "--edit"], io, sb.opts), 1);
+    assert.equal(io.stderr, "the edited personality is not valid UTF-8; nothing was changed\n");
+    process.env.EDITOR = "printf '# Edited \\303\\251\\n' >";
+    const ok = fakeIo();
+    assert.equal(await runCli(["personality", "--edit"], ok, sb.opts), 0, ok.stderr);
+  } finally {
+    if (editor === undefined) delete process.env.EDITOR; else process.env.EDITOR = editor;
+  }
+  const after = await sb.open();
+  assert.equal(after.personality(), "# Edited é\n");
+  after.close();
+});
+
+// @spec STORE-TASK-008
+test("a task refuses standard input that is not valid UTF-8, read to its end or by the line, and changes nothing", async () => {
+  const sb = sandbox();
+  (await sb.open()).close();
+  const refused = "standard input is not valid UTF-8; nothing was changed\n";
+  const bad = Buffer.concat([Buffer.from("sk-"), Buffer.from([0xff]), Buffer.from("-long-enough-to-be-a-control-token-value\n")]);
+  // Read to its end: a credential and the owner's own token.
+  for (const args of [["secret", "llm.openai.api_key"], ["token", "--stdin"]]) {
+    const r = cli(args, sb, bad);
+    assert.equal(r.status, 1, args.join(" "));
+    assert.equal(r.stderr, refused);
+    assert.equal(r.stdout, "");
+  }
+  // Read by the line: the passphrase of an export with credentials, asked twice.
+  const out = join(mkdtempSync(join(tmpdir(), "cohost-bytes-")), "export.yaml");
+  const line = Buffer.concat([Buffer.from("a passphrase "), Buffer.from([0xc3]), Buffer.from(" long enough\n")]);
+  const r = cli(["export", out, "--secrets"], sb, Buffer.concat([line, line]));
+  assert.equal(r.status, 1);
+  assert.ok(r.stderr.endsWith(refused), r.stderr);
+  assert.equal(existsSync(out), false);
+  const s = await sb.open();
+  assert.equal(s.secret("llm.openai.api_key"), undefined);
+  assert.equal(s.hasVerifier(), false);
+  s.close();
+  // Valid UTF-8 by the line still works, CRLF line ends included, and a credential read to its end is stored as given.
+  const ok = cli(["export", out, "--secrets"], sb, Buffer.from("un mot de passe très long\r\nun mot de passe très long\n"));
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(existsSync(out), true);
+  assert.equal(cli(["secret", "llm.openai.api_key"], sb, Buffer.from("sk-é😀\n")).status, 0);
+  const after = await sb.open();
+  assert.equal(after.secret("llm.openai.api_key"), "sk-é😀");
+  after.close();
+});

@@ -170,12 +170,19 @@ pub fn outbox_path(data: Option<String>) -> Result<String, CoreError> {
         .to_string())
 }
 
+/// Writes the outbox from the two texts, each given as the JSON text of its text, so an unpaired UTF-16 surrogate in either reaches
+/// the crate as its marker and is refused (STORE-OUT-003).
+// @spec STORE-OUT-003
 pub fn write_personality_outbox(
     read_text: &str,
     text: &str,
     data: Option<String>,
 ) -> Result<String, CoreError> {
-    crate::outbox::write_personality_outbox(read_text, text, &data_of(data)?)
+    let string = |json: &str| match parse(json)? {
+        Value::String(s) => Ok(s),
+        _ => Err(CoreError::new("invalid-json", "expected a JSON string")),
+    };
+    crate::outbox::write_personality_outbox(&string(read_text)?, &string(text)?, &data_of(data)?)
         .map(|p| p.display().to_string())
 }
 

@@ -279,7 +279,7 @@ arrows:
     blocks: []
     blockedBy: [config, model-backends, settings-store]
     detail: memory/reflection.md
-    next: "15 specs: 15 [x], 0 [ ], 0 [D]. #372 built: MEM-REFLECT-007 writes the personality outbox, which the unit runner and the dashboard's start apply."
+    next: "16 specs: 16 [x], 0 [ ], 0 [D]. A save the outbox refuses fails the run with exit 1, the cursor unmoved (MEM-REFLECT-016). #372 built: MEM-REFLECT-007 writes the personality outbox, which the unit runner and the dashboard's start apply."
     drift: null
 
   memory/runtime:
@@ -449,7 +449,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [config, event-bus, control-plane, settings-store, shared-runtime]
     detail: dashboard/server.md
-    next: "89 specs: 89 [x], 0 [ ], 0 [D]. Open: none."
+    next: "90 specs: 90 [x], 0 [ ], 0 [D]. A text or JSON body that is not valid UTF-8 is answered 400 with one issue, in normal and recovery mode (DASH-SRV-HTTP-018). Open: none."
     drift: null
 
   dashboard/host:
@@ -617,7 +617,7 @@ arrows:
     blocks: [control-plane, dashboard/server, dashboard/host, dashboard/shell, dashboard/settings, deployment, module-contract, shared-runtime, memory/reflection, memory/runtime, chat, avatar]
     blockedBy: [config]
     detail: settings-store.md
-    next: "75 specs: 74 [x], 1 [ ], 0 [D]. `mise run config:listener-key` prints the ears listener key alone on standard output (STORE-TASK-007), and CONTROL_TOKEN in the environment is refused by the unlock task too, no program exempt (STORE-TOK-005). #416: the write refuses a personality or a credential with an unpaired UTF-16 surrogate at its path (STORE-SET-009), a tree, a map of sections or an import plan that holds one crosses the facade as given and its import is refused at its key, and an export or part text that holds one is an issue of that file (STORE-SET-010, STORE-IO-007). #385 built: an emotion map save rewrites the projections of the units that declare the expressions document (STORE-PROJ-007). #393 step 1 built: the fixed key path with a test-only override (STORE-KEY-001), the token refused in the process environment only (STORE-TOK-005), the stack read `Store.stackRead()` (STORE-SET-008). #372 steps 1 to 3 built: the package and its config:* tasks, the projections and the delivery, the unit runner, the boot order, the state files, the outbox, and the dashboard's cut-over. Step 4 built: the docs site describes the store. #382: the store-opening tasks are raw (STORE-KEY-002) and the test environment has no default key path (STORE-KEY-001). Open: STORE-DB-007 (no migration until schema version 2)."
+    next: "77 specs: 76 [x], 1 [ ], 0 [D]. No text is silently altered: the reflection outbox refuses a text with an unpaired UTF-16 surrogate when `reflect` writes it (STORE-OUT-003), and a `config:*` task refuses a file or standard input that is not valid UTF-8 (STORE-TASK-008). `mise run config:listener-key` prints the ears listener key alone on standard output (STORE-TASK-007), and CONTROL_TOKEN in the environment is refused by the unlock task too, no program exempt (STORE-TOK-005). #416: the write refuses a personality or a credential with an unpaired UTF-16 surrogate at its path (STORE-SET-009), a tree, a map of sections or an import plan that holds one crosses the facade as given and its import is refused at its key, and an export or part text that holds one is an issue of that file (STORE-SET-010, STORE-IO-007). #385 built: an emotion map save rewrites the projections of the units that declare the expressions document (STORE-PROJ-007). #393 step 1 built: the fixed key path with a test-only override (STORE-KEY-001), the token refused in the process environment only (STORE-TOK-005), the stack read `Store.stackRead()` (STORE-SET-008). #372 steps 1 to 3 built: the package and its config:* tasks, the projections and the delivery, the unit runner, the boot order, the state files, the outbox, and the dashboard's cut-over. Step 4 built: the docs site describes the store. #382: the store-opening tasks are raw (STORE-KEY-002) and the test environment has no default key path (STORE-KEY-001). Open: STORE-DB-007 (no migration until schema version 2)."
     drift: null
 
 

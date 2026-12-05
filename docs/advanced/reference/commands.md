@@ -90,7 +90,7 @@ mise run config:key -- --show
 | `config:listener-key` | Prints the `ears` listener key, alone on standard output, for a pipe into a program that sends audio to `ears`; exits 1 while no control token was ever set |
 | `config:reset-credentials` | Deletes every stored credential and generated key after a typed confirmation, and makes a new master key |
 | `config:export` | Exports the settings as YAML: `config:export -- [file] [--secrets]` |
-| `config:import` | Imports an export, or parts (`--settings`, `--personality`, `--expressions`, `--secrets`); `--dry-run` writes nothing |
+| `config:import` | Imports an export, or parts (`--settings`, `--personality`, `--expressions`, `--secrets`); `--dry-run` writes nothing. A file that is not valid UTF-8 is refused by name |
 | `config:backup` | Takes a backup of the settings store |
 | `config:restore` | Restores a backup: `config:restore -- <file>` |
 | `config:check` | Lists every problem that stops the settings store's use; prints `ok` when there is none |

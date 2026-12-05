@@ -177,6 +177,7 @@ pub fn outbox_path(data: Option<String>) -> Result<String> {
     api::outbox_path(data).map_err(fail)
 }
 
+/// Writes the outbox from the two texts, each given as the JSON text of its text (CORE-BND-001, STORE-OUT-003).
 #[napi]
 pub fn write_personality_outbox(
     read_text: String,

@@ -40,7 +40,7 @@ interface Binding {
   ollamaModels: (config: string) => string;
   sha256Hex: (text: string) => string;
   outboxPath: (data?: string) => string;
-  writePersonalityOutbox: (readText: string, text: string, data?: string) => string;
+  writePersonalityOutbox: (readTextJson: string, textJson: string, data?: string) => string;
   readPersonalityOutbox: (data?: string, file?: string) => string;
   presentation: () => string;
   sectionJsonSchema: (section: string) => string;
@@ -181,7 +181,9 @@ export const nativeIsLanEntry = (entry: string): boolean => call(() => binding.i
 export const nativeOllamaModels = (config: unknown): { required: string[]; optional: string[] } => json(call(() => binding.ollamaModels(JSON.stringify(config)))) as { required: string[]; optional: string[] };
 export const nativeSha256Hex = (text: string): string => call(() => binding.sha256Hex(text));
 export const nativeOutboxPath = (data?: string): string => call(() => binding.outboxPath(data));
-export const nativeWritePersonalityOutbox = (readText: string, text: string, data?: string): string => call(() => binding.writePersonalityOutbox(readText, text, data));
+/** Writes the outbox; each text crosses as its JSON text, so an unpaired UTF-16 surrogate reaches the crate, which refuses it (STORE-OUT-003). */
+// @spec STORE-OUT-003
+export const nativeWritePersonalityOutbox = (readText: string, text: string, data?: string): string => call(() => binding.writePersonalityOutbox(JSON.stringify(readText), JSON.stringify(text), data));
 export const nativeReadPersonalityOutbox = (data?: string, file?: string): { base: string; text: string } | undefined => {
   const text = call(() => binding.readPersonalityOutbox(data, file));
   return text === "undefined" ? undefined : (JSON.parse(text) as { base: string; text: string });

@@ -602,3 +602,19 @@ test("a recovery body is capped: an import over 1 MiB and any other write over 6
     assert.equal(db(r), before);
   } finally { await r.close(); }
 });
+
+// @spec DASH-SRV-HTTP-018
+test("a recovery write whose body is not valid UTF-8 is answered 400 with one issue and writes nothing", async () => {
+  const r = await rig("invalid-settings");
+  try {
+    const before = db(r);
+    const body = Buffer.concat([Buffer.from('{"text":"cohost_export: 1\\npersonality: caf'), Buffer.from([0xe9]), Buffer.from('"}')]);
+    for (const op of ["import", "set", "reset", "reset-all", "restore", "key", "discard-credentials"]) {
+      const res = await fetch(`${r.url}/recovery/${op}`, { method: "POST", headers: { "content-type": "application/json", ...AUTH }, body });
+      assert.equal(res.status, 400, op);
+      assert.deepEqual(await res.json(), { ok: false, issues: [{ path: "", message: "the body is not valid UTF-8" }] }, op);
+    }
+    assert.equal(db(r), before);
+    assert.deepEqual(r.logs.filter((l) => l.startsWith("error")), []);
+  } finally { await r.close(); }
+});

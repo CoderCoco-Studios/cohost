@@ -1,4 +1,23 @@
-import { createInterface } from "node:readline";
+import { StoreError } from "../errors.js";
+
+const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/**
+ * The text of bytes that are valid UTF-8, or undefined when they are not: no invalid sequence is replaced by U+FFFD, and a byte
+ * order mark stays in the text as U+FEFF (STORE-TASK-008).
+ */
+// @spec STORE-TASK-008
+export function utf8Text(bytes: Uint8Array): string | undefined {
+  try { return strict.decode(bytes); } catch { return undefined; }
+}
+
+/** Standard input's bytes as text; bytes that are not valid UTF-8 end the task (STORE-TASK-008). */
+// @spec STORE-TASK-008
+function stdinText(bytes: Uint8Array): string {
+  const text = utf8Text(bytes);
+  if (text === undefined) throw new StoreError("usage", "standard input is not valid UTF-8; nothing was changed");
+  return text;
+}
 
 /** What a task reads and writes: standard output and error, the terminal, and standard input. */
 export interface CliIo {
@@ -12,16 +31,32 @@ export interface CliIo {
   askHidden(prompt: string): Promise<string>;
   /** Reads one line with echo, the prompt on standard error (a typed confirmation). */
   ask(prompt: string): Promise<string>;
-  /** Reads standard input to its end. */
+  /** Reads standard input to its end; bytes that are not valid UTF-8 throw a `StoreError` (STORE-TASK-008). */
   readStdin(): Promise<string>;
 }
 
-let lines: AsyncIterator<string> | undefined;
-/** The next line of standard input when it is not a terminal; empty at its end. */
+let chunks: AsyncIterator<Buffer> | undefined;
+let held: Buffer = Buffer.alloc(0);
+let ended = false;
+/**
+ * The next line of standard input when it is not a terminal, without its line end (a line feed, or a carriage return and a line
+ * feed); empty at its end. The line is split off as bytes and then decoded, so a line that is not valid UTF-8 is refused and not
+ * read with U+FFFD in it (STORE-TASK-008).
+ */
+// @spec STORE-TASK-008
 async function nextLine(): Promise<string> {
-  lines ??= createInterface({ input: process.stdin, terminal: false })[Symbol.asyncIterator]();
-  const r = await lines.next();
-  return r.done ? "" : r.value;
+  chunks ??= (process.stdin as AsyncIterable<Buffer>)[Symbol.asyncIterator]();
+  for (;;) {
+    const at = held.indexOf(0x0a);
+    if (at >= 0 || ended) {
+      const line = at >= 0 ? held.subarray(0, at) : held;
+      held = at >= 0 ? held.subarray(at + 1) : Buffer.alloc(0);
+      return stdinText(line.at(-1) === 0x0d ? line.subarray(0, -1) : line);
+    }
+    const r = await chunks.next();
+    if (r.done) ended = true;
+    else held = Buffer.concat([held, r.value]);
+  }
 }
 
 /** Reads a line from the terminal in raw mode, echoing nothing; Ctrl-C exits 130. */
@@ -67,9 +102,9 @@ export function processIo(): CliIo {
       return nextLine();
     },
     readStdin: async () => {
-      const chunks: Buffer[] = [];
-      for await (const c of process.stdin) chunks.push(c as Buffer);
-      return Buffer.concat(chunks).toString("utf8");
+      const read: Buffer[] = [];
+      for await (const c of process.stdin) read.push(c as Buffer);
+      return stdinText(Buffer.concat(read));
     },
   };
 }

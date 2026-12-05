@@ -2,7 +2,7 @@ import type http from "node:http";
 import { randomUUID } from "node:crypto";
 import type { BusEvent, EventInput, Publisher } from "@cohost/bus";
 import { authorized, type Gate } from "./access.js";
-import { BodyTooLarge, readText } from "./body.js";
+import { BodyNotUtf8, BodyTooLarge, readText } from "./body.js";
 
 /** How long a `/viewers` route waits for memory's `memory.viewers.reply`. */
 export const REPLY_TIMEOUT_MS = 3000;
@@ -95,6 +95,7 @@ export async function handleViewers(d: ViewersDeps, req: http.IncomingMessage, r
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new SyntaxError("not an object");
       json = parsed as Record<string, unknown>;
     } catch (err) {
+      if (err instanceof BodyNotUtf8) throw err; // the catch-all answers 400 (DASH-SRV-HTTP-018)
       if (err instanceof BodyTooLarge) send(res, 413, "body too large");
       else send(res, 400, "body must be a JSON object");
       return true;

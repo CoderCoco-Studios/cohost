@@ -21,6 +21,7 @@ const memory = createStore(cfg, createMemoryEmbedder(cfg), log);
 // runner (or the next dashboard start) writes it into the settings store (settings-store STORE-OUT-001, STORE-OUT-002).
 let read: string | undefined;
 const fromProjection = (): string => (read = loadPersonality());
-// @spec STORE-OUT-001, MEM-REFLECT-007
+// A text the outbox refuses throws here, before the cursor moves, and the run fails (MEM-REFLECT-016).
+// @spec STORE-OUT-001, MEM-REFLECT-007, MEM-REFLECT-016
 const toOutbox = (text: string): void => { writePersonalityOutbox(read ?? fromProjection(), text); };
 await runReflectCommand({ cfg, llm, memory, log, loadPersonality: fromProjection, savePersonality: toOutbox, now: () => new Date() });

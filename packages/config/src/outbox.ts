@@ -17,9 +17,10 @@ export const outboxPath = (data: string = dataDir()): string => nativeOutboxPath
 
 /**
  * Writes `{base, text}` to the outbox with mode 0600 through a rename, `base` the SHA-256 of `readText`, the personality the
- * pass read from its projection, and `text` the new whole text. Returns the file written.
+ * pass read from its projection, and `text` the new whole text. Returns the file written. A text that holds an unpaired UTF-16
+ * surrogate is refused, and nothing is written (STORE-OUT-003).
  */
-// @spec STORE-OUT-001
+// @spec STORE-OUT-001, STORE-OUT-003
 export function writePersonalityOutbox(readText: string, text: string, data: string = dataDir()): string {
   return nativeWritePersonalityOutbox(readText, text, data);
 }

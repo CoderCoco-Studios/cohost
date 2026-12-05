@@ -12,6 +12,7 @@ pub mod lock;
 pub mod logs_dir;
 pub mod manifest;
 pub mod process;
+pub mod provision;
 pub mod stack;
 pub mod util;
 

@@ -120,7 +120,7 @@ pub const STOP_TIMEOUT_MS: u64 = 300_000;
 /// One line per container: Compose service, restart count and the environment as a JSON array of `NAME=value` entries.
 pub const INSPECT_FORMAT: &str = "{{index .Config.Labels \"com.docker.compose.service\"}} {{.RestartCount}} {{json .Config.Env}}";
 
-fn is_container_id(s: &str) -> bool {
+pub(crate) fn is_container_id(s: &str) -> bool {
     (12..=64).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))

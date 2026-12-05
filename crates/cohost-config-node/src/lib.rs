@@ -30,9 +30,12 @@ pub fn find_workspace_root(start: Option<String>) -> Option<String> {
     cohost_config::paths::find_workspace_root(&start).map(text)
 }
 
+/// The configuration directory of a process whose arguments after its script are `args` (CFG-DIR-001, CFG-DIR-008 to CFG-DIR-010).
 #[napi]
-pub fn config_dir() -> String {
-    text(cohost_config::paths::config_dir())
+pub fn config_dir(args: Vec<String>) -> Result<String> {
+    cohost_config::paths::config_dir(&args)
+        .map(text)
+        .map_err(fail)
 }
 
 #[napi]
@@ -67,18 +70,18 @@ pub fn load_config(opts: String) -> Result<String> {
 }
 
 #[napi]
-pub fn read_projection(dir: Option<String>) -> Result<String> {
-    api::read_projection(dir).map_err(fail)
+pub fn read_projection(dir: String) -> Result<String> {
+    api::read_projection(&dir).map_err(fail)
 }
 
 #[napi]
-pub fn load_personality(dir: Option<String>) -> Result<String> {
-    api::load_personality(dir).map_err(fail)
+pub fn load_personality(dir: String) -> Result<String> {
+    api::load_personality(&dir).map_err(fail)
 }
 
 #[napi]
-pub fn load_expressions(dir: Option<String>) -> Result<String> {
-    api::load_expressions(dir).map_err(fail)
+pub fn load_expressions(dir: String) -> Result<String> {
+    api::load_expressions(&dir).map_err(fail)
 }
 
 #[napi]

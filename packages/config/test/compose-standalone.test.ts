@@ -25,6 +25,8 @@ interface Svc {
   depends_on?: Record<string, { condition?: string }>;
   healthcheck?: { test?: string[]; interval?: string };
   image?: string;
+  command?: string[];
+  entrypoint?: unknown;
 }
 const compose = parse(readFileSync(root("docker-compose.yml"), "utf8"), { merge: true }) as { services: Record<string, Svc> };
 const names = Object.keys(compose.services).toSorted();
@@ -52,7 +54,7 @@ const appServices = readdirSync(root("services"), { withFileTypes: true })
   .filter((d) => d.isDirectory() && d.name !== "dashboard")
   .map((d) => d.name)
   .toSorted();
-/** The in-network literals of every application service except `tools`, which gets only the bus and config ones (DEPLOY-COMPOSE-026). */
+/** The in-network literals of every application service except `tools`, which gets only the bus one (DEPLOY-COMPOSE-026). */
 const IN_NETWORK = {
   REDIS_URL: "redis://redis:6379",
   DATABASE_URL: "postgres://cohost:cohost@postgres:5432/cohost",
@@ -60,9 +62,10 @@ const IN_NETWORK = {
   TTS_URL: "http://tts:8880",
   STT_URL: "http://stt:8000",
   VOICE_URL: "http://voice:8700",
-  CONFIG_DIR: "/app/config",
 };
-const TOOLS_ENVIRONMENT = ["COHOST_ISOLATION", "CONFIG_DIR", "REDIS_URL"];
+const TOOLS_ENVIRONMENT = ["COHOST_ISOLATION", "REDIS_URL"];
+/** The command of every application service: the image's start command with the config directory argument (DEPLOY-COMPOSE-038). */
+const SERVICE_COMMAND = ["sh", "-c", "exec node services/$$SERVICE/dist/index.js --config-dir /app/config"];
 /** The long-syntax mount of a unit's projection, read-only at /app/config and never created by Compose (DEPLOY-COMPOSE-025). */
 const projectionMount = (unit: string) => ({ type: "bind", source: `./data/projections/${unit}`, target: "/app/config", read_only: true, bind: { create_host_path: false } });
 
@@ -87,13 +90,14 @@ test("every application service builds the root Dockerfile with SERVICE set to i
     assert.equal(svc.depends_on?.redis?.condition, "service_healthy", `${name}: redis healthy`);
     assert.ok(svc.healthcheck?.test?.join(" ").includes("healthcheck.js $$SERVICE"), `${name}: the container healthcheck`);
     assert.equal(svc.environment?.DASHBOARD_URL, undefined, `${name}: no dashboard address`);
+    assert.deepEqual(svc.command, SERVICE_COMMAND, `${name}: the anchor's command (DEPLOY-COMPOSE-038)`);
   }
   // the memory image's one-shots build the memory directory's image too
   for (const name of ["consolidate", "reembed"]) assert.equal(compose.services[name]!.build?.args.SERVICE, "memory", name);
 });
 
 // @spec DEPLOY-COMPOSE-003
-test("the in-network addresses and the config directory are literal constants in each application service's environment block, and no block sets COHOST_DATA_DIR", () => {
+test("the in-network addresses are literal constants in each application service's environment block, and no block sets CONFIG_DIR or COHOST_DATA_DIR", () => {
   for (const name of appServices.filter((n) => n !== "tools")) {
     const env = compose.services[name]!.environment ?? {};
     for (const [k, v] of Object.entries(IN_NETWORK)) {
@@ -101,7 +105,36 @@ test("the in-network addresses and the config directory are literal constants in
       assert.ok(!env[k].includes("${"), `${name}: ${k} is a constant, not an interpolation`);
     }
   }
-  for (const [name, svc] of Object.entries(compose.services)) assert.equal(svc.environment?.COHOST_DATA_DIR, undefined, `${name}: the data directory is /app/data, the image's own (config CFG-DIR-007)`);
+  for (const [name, svc] of Object.entries(compose.services)) {
+    assert.equal(svc.environment?.COHOST_DATA_DIR, undefined, `${name}: the data directory is /app/data, the image's own (config CFG-DIR-007)`);
+    assert.equal(svc.environment?.CONFIG_DIR, undefined, `${name}: the config directory is an argument of the command (DEPLOY-COMPOSE-038)`);
+  }
+});
+
+// @spec DEPLOY-COMPOSE-038
+test("every service that mounts a projection names /app/config once as the --config-dir argument of its command, the healthcheck takes none and no Compose file sets CONFIG_DIR", () => {
+  const mountsProjection = (svc: Svc): boolean => (svc.volumes ?? []).some((m) => typeof m !== "string" && (m as { target?: string }).target === "/app/config");
+  const readers = Object.entries(compose.services).filter(([, svc]) => mountsProjection(svc));
+  assert.deepEqual(readers.map(([n]) => n).toSorted(), [...appServices, "consolidate", "models", "reembed"].toSorted(), "the application services and the three one-shots");
+  for (const [name, svc] of readers) {
+    assert.equal(svc.entrypoint, undefined, `${name}: the command is the whole start line`);
+    const own = ["models", "consolidate", "reembed"].includes(name);
+    if (own) {
+      assert.equal(svc.command?.[0], "node", name);
+      assert.deepEqual(svc.command?.slice(-2), ["--config-dir", "/app/config"], `${name}: its own command ends with the argument`);
+    } else {
+      assert.deepEqual(svc.command, SERVICE_COMMAND, `${name}: the anchor's command`);
+    }
+    const words = (svc.command ?? []).flatMap((part) => part.split(/\s+/));
+    assert.equal(words.filter((w) => w === "--config-dir" || w.startsWith("--config-dir=")).length, 1, `${name}: the argument is given once`);
+    assert.ok(!(svc.healthcheck?.test ?? []).join(" ").includes("--config-dir"), `${name}: the healthcheck reads no projection`);
+  }
+  // The anchor's command is the image's own start command with the argument added (DEPLOY-IMG-002).
+  assert.match(readFileSync(root("Dockerfile"), "utf8"), /^CMD \["sh", "-c", "exec node services\/\$\{SERVICE\}\/dist\/index\.js"\]$/m);
+  for (const file of ["docker-compose.yml", "docker-compose.gpu.yml"]) {
+    const code = readFileSync(root(file), "utf8").split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n");
+    assert.doesNotMatch(code, /CONFIG_DIR/, `${file} sets no CONFIG_DIR`);
+  }
 });
 
 /** The Compose files' text with comments removed and `$$` escapes dropped: what Compose interpolates. */
@@ -219,14 +252,13 @@ test("tools builds the root Dockerfile with SERVICE tools, belongs to no profile
   assert.equal(tools.build?.dockerfile, undefined, "the single root Dockerfile");
   assert.equal(tools.build?.args.SERVICE, "tools");
   assert.equal(tools.env_file, undefined, "least privilege: no env_file");
-  assert.deepEqual(Object.keys(tools.environment ?? {}).toSorted(), TOOLS_ENVIRONMENT, "least privilege: the bus URL, the config directory and the isolation pass-through only");
+  assert.deepEqual(Object.keys(tools.environment ?? {}).toSorted(), TOOLS_ENVIRONMENT, "least privilege: the bus URL and the isolation pass-through only");
   assert.ok(tools.extra_hosts?.includes("host.docker.internal:host-gateway"), "host-side MCP servers are reached through the host gateway");
   assert.equal(tools.profiles, undefined, "no profile: a tool the owner enabled must never silently not run");
   assert.equal(tools.ports, undefined);
   assert.deepEqual(tools.volumes, [projectionMount("tools")], "its projection alone, long syntax, read-only, the source never created (DEPLOY-COMPOSE-025)");
   assert.deepEqual(tools.tmpfs, ["/run/cohost:mode=0700,size=1m"], "its credentials arrive in RAM (DEPLOY-COMPOSE-033)");
   assert.equal(tools.environment?.REDIS_URL, "redis://redis:6379");
-  assert.equal(tools.environment?.CONFIG_DIR, "/app/config");
   assert.equal(tools.environment?.COHOST_ISOLATION, "${COHOST_ISOLATION:-}");
   assert.deepEqual(Object.keys(tools.depends_on ?? {}), ["redis"]);
   assert.equal(tools.depends_on?.redis?.condition, "service_healthy");

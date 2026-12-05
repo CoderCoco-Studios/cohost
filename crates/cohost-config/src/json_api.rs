@@ -1,7 +1,7 @@
 //! The functions the napi wrapper exposes, over JSON text: each takes and returns text and fails with a `CoreError` (CORE-BND-001).
 //! The wrapper only converts between napi values and these.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
@@ -25,15 +25,15 @@ fn overrides(text: &str) -> Result<Overrides, CoreError> {
         .collect())
 }
 
-fn dir_of(dir: Option<String>) -> PathBuf {
-    dir.map_or_else(crate::paths::config_dir, PathBuf::from)
-}
-
-/// `{dir?, unit?, credentials?, isolation?}` as JSON text, the result `{config, unit, file, held, warnings}` as JSON text.
+/// `{dir, unit?, credentials?, isolation?}` as JSON text, the result `{config, unit, file, held, warnings}` as JSON text.
 pub fn load_config(opts: &str) -> Result<String, CoreError> {
     let o = object(opts)?;
     let options = LoadOptions {
-        dir: o.get("dir").and_then(Value::as_str).map(PathBuf::from),
+        dir: o
+            .get("dir")
+            .and_then(Value::as_str)
+            .map(PathBuf::from)
+            .ok_or_else(|| CoreError::new("invalid-json", "expected a `dir` string"))?,
         unit: o.get("unit").and_then(Value::as_str).map(str::to_string),
         credentials: o
             .get("credentials")
@@ -49,18 +49,18 @@ pub fn load_config(opts: &str) -> Result<String, CoreError> {
 }
 
 /// `{file, projection: {unit, revision, sections, documents}}` as JSON text.
-pub fn read_projection(dir: Option<String>) -> Result<String, CoreError> {
-    let (file, p) = projection::read_projection(&dir_of(dir))?;
+pub fn read_projection(dir: &str) -> Result<String, CoreError> {
+    let (file, p) = projection::read_projection(Path::new(dir))?;
     Ok(json!({"file": file.display().to_string(), "projection": {"format": projection::PROJECTION_FORMAT, "unit": p.unit, "revision": p.revision, "sections": p.sections, "documents": p.documents}}).to_string())
 }
 
-pub fn load_personality(dir: Option<String>) -> Result<String, CoreError> {
-    projection::load_personality(&dir_of(dir))
+pub fn load_personality(dir: &str) -> Result<String, CoreError> {
+    projection::load_personality(Path::new(dir))
 }
 
 /// The emotion map of the projection, as JSON text.
-pub fn load_expressions(dir: Option<String>) -> Result<String, CoreError> {
-    projection::load_expressions(&dir_of(dir)).map(|v| v.to_string())
+pub fn load_expressions(dir: &str) -> Result<String, CoreError> {
+    projection::load_expressions(Path::new(dir)).map(|v| v.to_string())
 }
 
 /// The YAML pipeline: `secrets` and `overrides` are JSON objects; the result is the pipeline's JSON.

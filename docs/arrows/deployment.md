@@ -4,6 +4,8 @@ Compose topology, the single parameterised Dockerfile, the project's toolchains 
 
 ## Status
 
+**`--config-dir` (built):** 186 specs: 183 `[x]`, 3 `[ ]`, 0 `[D]`; the `x-ts-service-base` anchor's `command` and the one-shots' own commands end with `--config-dir /app/config`, and no Compose file sets `CONFIG_DIR` (DEPLOY-COMPOSE-038, -002, -003, -026); the dev tasks' unit runner passes the argument (DEPLOY-TOOL-014); `CONFIG_DIR` is a test-environment injection point beside `COHOST_DATA_DIR` and `COHOST_KEY_FILE` (DEPLOY-TOOL-022).
+
 **#402 one set of images (built):** every built service names its image `cohost-<service>:<version>` (the root `package.json` version, or an engine's upstream version), so a build under any project, the smoke script's `cohost-smoke` included, tags the same images (DEPLOY-COMPOSE-037, DEPLOY-CI-002). 185 specs: 182 `[x]`, 3 `[ ]`, 0 `[D]`.
 
 **#403 fixed project name (built):** `docker-compose.yml` declares `name: cohost` and the GPU overlay names none, so a worktree or a checkout under another folder name addresses the same `cohost-*` containers and `cohost_*` volumes (DEPLOY-COMPOSE-036); the smoke script runs under its own project, `docker compose -p cohost-smoke -f docker-compose.yml`, so its `down -v` cannot touch the stack (DEPLOY-CI-002). 184 specs: 181 `[x]`, 3 `[ ]`, 0 `[D]`.

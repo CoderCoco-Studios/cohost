@@ -55,5 +55,7 @@ ARG SERVICE
 ENV NODE_ENV=production SERVICE=${SERVICE}
 WORKDIR /app
 COPY --from=build /app /app
-# config is bind-mounted at runtime (see docker-compose.yml). @spec DEPLOY-IMG-002
+# The unit's projection is bind-mounted at /app/config at runtime, and the Compose file's command names that folder with
+# --config-dir (see docker-compose.yml); this default command names none, so it reads /app/config, `config` under the
+# image's workspace root. @spec DEPLOY-IMG-002
 CMD ["sh", "-c", "exec node services/${SERVICE}/dist/index.js"]

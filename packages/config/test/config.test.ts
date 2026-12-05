@@ -2,6 +2,7 @@ import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, realpathSync, readFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig, configDir, findWorkspaceRoot, loadExpressions, loadPersonality, parseYaml, env, envOr, urls, EMOTIONS, dataDir, setConfigLogger, earsSources, parseConfigText, parseConfig, parseExpressionMap, safeParseConfig, safeParseExpressionMap, configSection, CONFIG_SECTIONS, sectionJsonSchema } from "../src/index.js";
@@ -137,30 +138,137 @@ test("env() requires a non-empty value; envOr() and urls fall back", () => {
   if (saved === undefined) delete process.env.REDIS_URL; else process.env.REDIS_URL = saved;
 });
 
+/** Runs `fn` with the process's arguments after the script path replaced by `args`, as a program started with them sees them. */
+function withArgs<T>(args: readonly string[], fn: () => T): T {
+  const saved = process.argv;
+  process.argv = [...saved.slice(0, 2), ...args];
+  try { return fn(); } finally { process.argv = saved; }
+}
+
 // @spec CFG-DIR-001, CFG-DIR-002
-test("configDir finds <workspace root>/config when cwd is a nested package dir", () => {
+test("configDir is the --config-dir argument, a relative one taken from cwd, else <workspace root>/config, else <cwd>/config", () => {
   const root = mkdtempSync(join(tmpdir(), "cohost-ws-"));
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages:\n  - services/*\n");
   const svc = join(root, "services", "salience");
   mkdirSync(svc, { recursive: true });
   const prevCwd = process.cwd();
-  const prevEnv = process.env.CONFIG_DIR;
   delete process.env.CONFIG_DIR;
   try {
     process.chdir(svc);
     assert.equal(findWorkspaceRoot(), realpathSync(root));
-    assert.equal(configDir(), join(realpathSync(root), "config"));
-    process.env.CONFIG_DIR = "/explicit";
-    assert.equal(configDir(), "/explicit"); // explicit override still wins
-    delete process.env.CONFIG_DIR;
+    withArgs([], () => assert.equal(configDir(), join(realpathSync(root), "config")));
+    withArgs(["--config-dir", "/explicit"], () => assert.equal(configDir(), "/explicit", "the argument wins over the workspace root"));
+    withArgs(["--config-dir=/explicit/b"], () => assert.equal(configDir(), "/explicit/b", "the = form"));
+    withArgs(["--config-dir", "../x/./y"], () => assert.equal(configDir(), join(realpathSync(root), "services", "x", "y"), "a relative path is taken from the working directory"));
     // no workspace file anywhere above: fall back to cwd/config
     const lone = mkdtempSync(join(tmpdir(), "cohost-lone-"));
     process.chdir(lone);
-    assert.equal(configDir(), join(realpathSync(lone), "config"));
+    withArgs([], () => assert.equal(configDir(), join(realpathSync(lone), "config")));
   } finally {
     process.chdir(prevCwd);
-    if (prevEnv === undefined) delete process.env.CONFIG_DIR; else process.env.CONFIG_DIR = prevEnv;
   }
+});
+
+// @spec CFG-DIR-008
+test("CONFIG_DIR names the config directory only under COHOST_TEST_ENV and only without the argument; elsewhere it is ignored", () => {
+  const root = mkdtempSync(join(tmpdir(), "cohost-ws-"));
+  writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
+  const fallback = join(realpathSync(root), "config");
+  const prevCwd = process.cwd();
+  try {
+    process.chdir(root);
+    withArgs([], () => {
+      process.env.CONFIG_DIR = "/from/env";
+      process.env.COHOST_TEST_ENV = "1";
+      assert.equal(configDir(), "/from/env");
+      process.env.CONFIG_DIR = "rel/env";
+      assert.equal(configDir(), join(realpathSync(root), "rel", "env"), "resolved as the argument is");
+      for (const empty of ["", undefined]) {
+        if (empty === undefined) delete process.env.CONFIG_DIR; else process.env.CONFIG_DIR = empty;
+        assert.equal(configDir(), fallback, "the test environment keeps the default when CONFIG_DIR names nothing");
+      }
+      process.env.CONFIG_DIR = "/from/env";
+      for (const off of ["", undefined]) {
+        if (off === undefined) delete process.env.COHOST_TEST_ENV; else process.env.COHOST_TEST_ENV = off;
+        assert.equal(configDir(), fallback, "outside the test environment CONFIG_DIR has no effect");
+      }
+    });
+    process.env.COHOST_TEST_ENV = "1";
+    process.env.CONFIG_DIR = "/from/env";
+    withArgs(["--config-dir", "/from/argument"], () => assert.equal(configDir(), "/from/argument", "the argument wins over CONFIG_DIR"));
+  } finally {
+    process.chdir(prevCwd);
+  }
+});
+
+// @spec CFG-DIR-009
+test("a --config-dir with no value, an empty value or given twice throws a one-line error and never falls back", () => {
+  process.env.COHOST_TEST_ENV = "1";
+  process.env.CONFIG_DIR = "/from/env"; // a fallback would return this
+  const faults: [string[], RegExp][] = [
+    [["--config-dir"], /has no value/],
+    [["--config-dir", "--verbose"], /has no value/],
+    [["--config-dir", "-x"], /has no value/],
+    [["--config-dir", ""], /has an empty value/],
+    [["--config-dir="], /has an empty value/],
+    [["--config-dir", "/a", "--config-dir", "/b"], /is given more than once/],
+    [["--config-dir=/a", "--config-dir", "/a"], /is given more than once/],
+  ];
+  for (const [args, fault] of faults) {
+    withArgs(args, () => assert.throws(() => configDir(), (e: Error & { kind?: string }) => {
+      assert.equal(e.kind, "config-dir-argument", args.join(" "));
+      assert.match(e.message, /^--config-dir /);
+      assert.match(e.message, fault);
+      assert.ok(!e.message.includes("\n"), "one line");
+      return true;
+    }));
+    // the loaders that default to the config directory fail the same way instead of reading another folder
+    withArgs(args, () => {
+      assert.throws(() => loadConfig({ force: true }), /^Error: --config-dir /);
+      assert.throws(() => loadPersonality(), /^Error: --config-dir /);
+      assert.throws(() => loadExpressions(), /^Error: --config-dir /);
+    });
+  }
+  withArgs(["--config-dir=-x"], () => assert.match(configDir(), /\/-x$/, "a folder whose name starts with - is given with ="));
+  withArgs(["--config-dir", "./-x"], () => assert.match(configDir(), /\/-x$/, "or with a leading ./"));
+});
+
+// @spec CFG-DIR-010
+test("configDir reads the argument from process.argv wherever it stands, leaves every other argument alone, and a started program needs no parsing of its own", () => {
+  delete process.env.CONFIG_DIR;
+  withArgs(["chat", "--host", "0.0.0.0", "--config-dir", "/a", "--open"], () => assert.equal(configDir(), "/a"));
+  withArgs(["--open", "--config-dir=/a", "extra"], () => assert.equal(configDir(), "/a"));
+  const root = mkdtempSync(join(tmpdir(), "cohost-ws-"));
+  writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
+  const prevCwd = process.cwd();
+  try {
+    process.chdir(root);
+    withArgs(["--config-directory", "/a", "--config-dirs=/b"], () => assert.equal(configDir(), join(realpathSync(root), "config"), "a longer name is another argument"));
+  } finally {
+    process.chdir(prevCwd);
+  }
+  // A program started with the argument, outside the test environment and with a CONFIG_DIR that must not count: it parses
+  // nothing and its loaders read the folder the argument names.
+  const dir = mkdtempSync(join(tmpdir(), "cohost-argv-"));
+  writeFileSync(join(dir, "settings.json"), JSON.stringify({ format: 1, unit: "salience", revision: 7, sections: {}, documents: { personality: "from the argument" } }));
+  const index = join(repo, "packages", "config", "dist", "index.js");
+  const script = join(mkdtempSync(join(tmpdir(), "cohost-argv-program-")), "program.mjs");
+  writeFileSync(script, `import { configDir, loadPersonality } from ${JSON.stringify(index)}; console.log(JSON.stringify({ dir: configDir(), text: loadPersonality() }));`);
+  const run = (args: string[]) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8", cwd: dir, env: { PATH: process.env.PATH, CONFIG_DIR: "/owner/elsewhere" } });
+  for (const args of [["--config-dir", dir], ["positional", `--config-dir=${dir}`], ["--config-dir", "."]]) {
+    const r = run(args);
+    assert.equal(r.status, 0, r.stderr);
+    const out = JSON.parse(r.stdout) as { dir: string; text: string };
+    assert.equal(realpathSync(out.dir), realpathSync(dir), args.join(" "));
+    assert.equal(out.text, "from the argument");
+  }
+  const none = run([]);
+  assert.notEqual(none.status, 0, "CONFIG_DIR is ignored outside the test environment, so the default folder is read");
+  assert.match(none.stderr, /settings\.json/);
+  assert.doesNotMatch(none.stderr, /owner\/elsewhere/);
+  const bad = run(["--config-dir"]);
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /--config-dir has no value/);
 });
 
 // @spec CFG-URL-002

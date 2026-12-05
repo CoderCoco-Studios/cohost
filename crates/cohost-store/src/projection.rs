@@ -1,6 +1,6 @@
 //! Projections (settings-store STORE-PROJ-*): what a unit may read of the settings, written as plain JSON for the unit's container to
-//! mount read-only at `/app/config` and for a host-run unit to read through `CONFIG_DIR`. A projection holds the stored sections the unit's
-//! manifest entry declares and the documents it declares, never a credential, a key or a verifier.
+//! mount read-only at `/app/config` and for a host-run unit to read through its `--config-dir` argument. A projection holds the
+//! stored sections the unit's manifest entry declares and the documents it declares, never a credential, a key or a verifier.
 
 use std::fs;
 use std::os::unix::fs::DirBuilderExt;

@@ -4,6 +4,8 @@ The `@cohost/shared` package as a segment: the one implementation of each runtim
 
 ## Status
 
+**`--config-dir`:** 116 specs: 116 `[x]`, 0 `[ ]`, 0 `[D]`. `runService` ends a start whose `--config-dir` argument is malformed with one error line and status 1 before it opens the bus or waits for credentials (SHARED-BOOT-013, config CFG-DIR-009).
+
 **#372 settings-store:** 113 specs: 113 `[x]`, 0 `[ ]`, 0 `[D]`. Built and not yet used by `runService`: `receiveCredentials` and `checkCredentialsMessage` (`credentials.ts`, SHARED-BOOT-010) and the state-file helpers `writeStateFile` and `readStateFile` (`state.ts`, settings-store STORE-STATE-002). Open: SHARED-BOOT-002, 008, 009 and 011, the boot order for a unit that waits for its credentials, which the cut-over wires into `runService` ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
 
 **AUDITED** for the specs marked `[x]`. Spec file: 115 specs, 115 `[x]`, 0 `[ ]`, 0 `[D]`. The heartbeat interval is a fixed 5000 ms that no environment variable sets (SHARED-LIFE-007, #393). `@cohost/shared` holds the bootstrap (`runService`, which for a unit that gets a credentials message waits for it before loading its projection, SHARED-BOOT-009 to -011, for a caller that supplies its own loader waits for none, and for a program that is no unit reads no projection, SHARED-BOOT-012), lifecycle (`onShutdown`, `beforeShutdown`, `startHeartbeat`, `tracked`), `retryWithBackoff` and `singleFlight`, `startIdle`, `controlFor`, the inject handler and `subscribeInject`, `receiveCredentials` and the state-file helpers, `parseWav` / `wavWrap` / `resample`, (at the `discord-voice` subpath) `createDiscordVoiceSession`, (at the `untrusted` subpath) the untrusted text guard, and (at the package root) `parseVideoValue`.
@@ -36,7 +38,7 @@ The `@cohost/shared` package as a segment: the one implementation of each runtim
 - docs/intent/shared-runtime/shared-runtime-design.md
 
 ### EARS
-- docs/intent/shared-runtime/shared-runtime-specs.md (115 specs: 115 `[x]`, 0 `[ ]`, 0 `[D]`)
+- docs/intent/shared-runtime/shared-runtime-specs.md (116 specs: 116 `[x]`, 0 `[ ]`, 0 `[D]`)
 
 ### Tests (files carrying `@spec SHARED-` annotations)
 - packages/shared/test/: audio, boot, boundary, control-routing, control, discord-voice, idle, inject-handler, lifecycle, retry, shutdown, untrusted, wav (`*.test.ts`)

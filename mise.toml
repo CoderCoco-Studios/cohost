@@ -340,8 +340,8 @@ run = "mise run cohostctl -- compose stop redis postgres ollama tts stt"
 # ------------------------------------------------------------------------------------------ dev loop
 # One task per directory under services/ except dashboard. `outputs = []`: a clean exit never marks a
 # service up to date. `mise watch --restart dev:<service>` rebuilds what changed and restarts it.
-# Each runs the unit runner (settings-store STORE-DLV-007): it writes the unit's projection, points CONFIG_DIR at it and hands
-# the service its credentials on a pipe, so a host-run service reads what a container would and never the settings store.
+# Each runs the unit runner (settings-store STORE-DLV-007): it writes the unit's projection, names its folder in the service's
+# --config-dir argument and hands the service its credentials on a pipe, so a host-run service reads what a container would and never the settings store.
 # @spec DEPLOY-TOOL-014
 
 [tasks."dev:affect"]

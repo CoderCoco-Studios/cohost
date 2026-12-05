@@ -4,6 +4,8 @@
 
 ## Status
 
+**`--config-dir`, built:** 282 specs: 280 `[x]`, 2 `[ ]`, 0 `[D]`; the folder of a unit's projection is the `--config-dir` argument of the process, read by `configDir()` from `process.argv` and parsed by `config_dir_arg` in `crates/cohost-config/src/paths.rs` (CFG-DIR-001, -010); a malformed argument is an error, never a fallback (CFG-DIR-009); `CONFIG_DIR` names the folder only in the test environment, below the argument (CFG-DIR-008), and is no longer internal wiring (CFG-ENV-012, -013). Open: CFG-SCH-054 and CFG-RCV-001.
+
 **#416 texts, built:** 279 specs: 277 `[x]`, 2 `[ ]`, 0 `[D]`; a text with an unpaired UTF-16 surrogate is refused at its key by the schema (CFG-SCH-120), a map key or an emotion name that holds one too (CFG-SCH-121), so no write of the store produces a projection with one, and a `settings.json` that holds one fails the load naming that cause (CFG-LOAD-009). The check is `parse_str` in `crates/cohost-config/src/schema/engine.rs`; the crate reads the escape from boundary JSON in `crates/cohost-config/src/json_text.rs`. Open: CFG-SCH-054 and CFG-RCV-001.
 
 **#416 reflex pattern limits, built:** 276 specs: 274 `[x]`, 2 `[ ]`, 0 `[D]`; a reflex's `match` longer than 4096 UTF-16 code units, or with groups nested more than 255 deep, is refused with a problem that names the limit (CFG-SCH-118, CFG-SCH-119), checked in `crates/cohost-config/src/schema/js_regex.rs`. Open: CFG-SCH-054 and CFG-RCV-001.
@@ -70,7 +72,7 @@ Orientation:
 **Purpose:** Single place that defines what a valid cohost configuration is and how it is found, seeded, interpolated, validated and cached. Dependency root of the workspace (no workspace deps; everything imports it).
 
 **Key Components:**
-1. `configDir()` / `dataDir()` / `findWorkspaceRoot()` — `CONFIG_DIR` and `COHOST_DATA_DIR` overrides, else the nearest `pnpm-workspace.yaml` ancestor's `config/` and `data/`, else the current directory (`paths.ts`).
+1. `configDir()` / `dataDir()` / `findWorkspaceRoot()` — the `--config-dir` argument (and, in the test environment only, the `CONFIG_DIR` and `COHOST_DATA_DIR` overrides), else the nearest `pnpm-workspace.yaml` ancestor's `config/` and `data/`, else the current directory (`paths.ts`).
 2. `loadConfig()` — reads the unit's projection (`settings.json` in the config directory), takes its declared sections, merges the delivered credentials at the secret paths, applies the isolation overrides by key path from `COHOST_ISOLATION` (CFG-ISO-007), validates with zod, and caches; an undeclared section throws on access (`projection.ts`, `pipeline.ts`). `placeholderIssues` (CFG-ENV-011) is what every settings write of the store refuses.
 3. `ConfigSchema` / `ModuleSchema` / `ExpressionMapSchema` / `Emotion` — shape, defaults, backend-selection enums with blank-to-default preprocessing (`schema.ts`).
 4. `loadPersonality`, `loadExpressions` — the projection's documents (`projection.ts`); the store holds and writes them.
@@ -82,7 +84,7 @@ Orientation:
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Config directory and seeding | CFG-DIR-001 to CFG-DIR-007 | 7 | 0 | 0 |
+| Config directory and seeding | CFG-DIR-001 to CFG-DIR-010 | 10 | 0 | 0 |
 | Environment handling | CFG-ENV-001 to CFG-ENV-012 | 12 | 0 | 0 |
 | Loading and validation pipeline | CFG-LOAD-001 to CFG-LOAD-009 | 9 | 0 | 0 |
 | Secrets file | CFG-SEC-001 to CFG-SEC-020 | 20 | 0 | 0 |

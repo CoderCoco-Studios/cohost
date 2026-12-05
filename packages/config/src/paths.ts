@@ -9,8 +9,17 @@ export function findWorkspaceRoot(start?: string): string | undefined {
   return nativeFindWorkspaceRoot(start);
 }
 
-// @spec CFG-DIR-001, CFG-DIR-002
-export const configDir = (): string => nativeConfigDir();
+/**
+ * The folder that holds the unit's projection, `settings.json`: the one the process's `--config-dir <path>` (or
+ * `--config-dir=<path>`) argument names, read here from `process.argv` wherever it stands among the arguments, so a program
+ * parses nothing itself; without the argument, `config` under the workspace root (cwd when there is none). A relative path is
+ * taken from the working directory. Compose and the unit runner pass the argument. An argument with no value or an empty one,
+ * or one given twice, throws an error with a one-line message (`kind` `config-dir-argument`) instead of falling back. The
+ * `CONFIG_DIR` variable names the folder only in the test environment (`COHOST_TEST_ENV` set and non-empty), where the
+ * argument still wins; elsewhere it has no effect.
+ */
+// @spec CFG-DIR-001, CFG-DIR-002, CFG-DIR-008, CFG-DIR-009, CFG-DIR-010
+export const configDir = (): string => nativeConfigDir(process.argv.slice(2));
 
 /**
  * Where services keep generated files they must remember across restarts: `data` under the workspace root (cwd when there is

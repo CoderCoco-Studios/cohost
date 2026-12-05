@@ -1,7 +1,7 @@
 
 export * from "./schema.js";
 export {
-  unknownKeys, parseConfigText, placeholderIssues, coerceEmptyNumbers, ISOLATION_OVERRIDES, ISOLATION_ENV, encodeIsolation, decodeIsolation, isolationOverriddenKeys,
+  parseConfigText, placeholderIssues, coerceEmptyNumbers, ISOLATION_OVERRIDES, ISOLATION_ENV, encodeIsolation, decodeIsolation, isolationOverriddenKeys,
   type ConfigIssue, type ParsedConfigText, type SecretValues, type IsolationName, type IsolationOverrides,
 } from "./pipeline.js";
 export { setConfigLogger } from "./diag.js";

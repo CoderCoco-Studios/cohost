@@ -4,7 +4,7 @@ The think pipeline's frame: the subscription and event handling, the gates and t
 
 ## Status
 
-**PARTIAL.** 62 specs: 61 implemented, 0 gaps, 1 deferred (CTX-THINK-REPLAN-001, dynamic speech, deferred until a playback position, the interrupted-thought stack, a re-think inside the latency budget and live vision exist). The early reply's event and gate changes (CTX-THINK-EVT-001, 009, CTX-THINK-GATE-001, CTX-THINK-SAY-006, CTX-THINK-START-002) closed with #225.
+**PARTIAL.** 62 specs: 61 implemented, 0 gaps, 1 deferred (CTX-THINK-REPLAN-001, dynamic speech, deferred until a playback position, the interrupted-thought stack, a re-think inside the latency budget and live vision exist).
 
 Orientation:
 

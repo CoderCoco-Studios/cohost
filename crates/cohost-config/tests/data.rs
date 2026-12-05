@@ -5,6 +5,7 @@ use cohost_config::outbox::{
 };
 use cohost_config::presentation::{presentation, section_paths};
 use cohost_config::projection::SECTION_PATHS;
+use cohost_config::schema::emit::config_schema_json;
 use cohost_config::schema::sections::section_node;
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
@@ -28,6 +29,76 @@ fn the_declared_sections_are_the_projection_loaders_and_each_is_a_section_of_the
         presentation()["groups"],
         json!(["Identity", "Brain", "Senses", "Voice and body", "System"])
     );
+}
+
+// @spec CFG-PRES-008
+#[test]
+fn the_schema_definition_carries_no_presentation_text() {
+    // The JSON Schema generated from the definition alone describes no key and titles nothing but the document.
+    // Every schema in the document is visited: the values of a map of names are schemas, a default or an enum is data.
+    fn visit(schema: &serde_json::Value, at: &str, seen: &mut usize) {
+        if let Some(list) = schema.as_array() {
+            for child in list {
+                visit(child, at, seen);
+            }
+        }
+        let Some(o) = schema.as_object() else { return };
+        *seen += 1;
+        assert!(!o.contains_key("description"), "{at} has a description");
+        assert!(
+            at.is_empty() || !o.contains_key("title"),
+            "{at} has a title"
+        );
+        for (word, child) in o {
+            match word.as_str() {
+                "default" | "enum" | "const" | "required" => {}
+                "properties" | "patternProperties" | "$defs" => {
+                    for (name, named) in child.as_object().into_iter().flatten() {
+                        visit(named, &format!("{at}/{name}"), seen);
+                    }
+                }
+                _ => visit(child, &format!("{at}/{word}"), seen),
+            }
+        }
+    }
+    let doc: serde_json::Value = serde_json::from_str(&config_schema_json()).unwrap();
+    assert_eq!(doc["title"], "cohost settings");
+    let mut seen = 0;
+    visit(&doc, "", &mut seen);
+    assert!(seen > 200, "{seen} schemas visited");
+
+    // No source file of the definition holds a help or an about sentence of the table.
+    let mut sentences: Vec<&str> = Vec::new();
+    for s in presentation()["sections"].as_object().unwrap().values() {
+        sentences.push(s["about"].as_str().unwrap());
+    }
+    for k in presentation()["keys"].as_object().unwrap().values() {
+        sentences.push(k["help"].as_str().unwrap());
+        for item in k
+            .get("items")
+            .and_then(|i| i.as_object())
+            .into_iter()
+            .flatten()
+        {
+            sentences.push(item.1["help"].as_str().unwrap());
+        }
+    }
+    assert!(sentences.len() > 200, "{}", sentences.len());
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/schema");
+    let mut files = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let source = std::fs::read_to_string(&path).unwrap();
+        files += 1;
+        for sentence in &sentences {
+            assert!(
+                !source.contains(sentence),
+                "{} holds the presentation text {sentence:?}",
+                path.display()
+            );
+        }
+    }
+    assert!(files >= 6, "{files} files under {}", dir.display());
 }
 
 // @spec CFG-PRES-002

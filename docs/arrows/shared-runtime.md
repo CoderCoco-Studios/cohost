@@ -4,20 +4,16 @@ The `@cohost/shared` package as a segment: the one implementation of each runtim
 
 ## Status
 
-**Reported version:** 116 specs: 116 `[x]`, 0 `[ ]`, 0 `[D]`. A heartbeat's `version` is the workspace version, the root `package.json`'s `version` read once at module load, `unknown` when the file gives none; no environment variable sets it (SHARED-LIFE-006).
+**AUDITED** for the specs marked `[x]`. Spec file: 116 specs, 116 `[x]`, 0 `[ ]`, 0 `[D]`.
 
-**`--config-dir`:** 116 specs: 116 `[x]`, 0 `[ ]`, 0 `[D]`. `runService` ends a start whose `--config-dir` argument is malformed with one error line and status 1 before it opens the bus or waits for credentials (SHARED-BOOT-013, config CFG-DIR-009).
-
-**#372 settings-store:** 113 specs: 113 `[x]`, 0 `[ ]`, 0 `[D]`. Built and not yet used by `runService`: `receiveCredentials` and `checkCredentialsMessage` (`credentials.ts`, SHARED-BOOT-010) and the state-file helpers `writeStateFile` and `readStateFile` (`state.ts`, settings-store STORE-STATE-002). Open: SHARED-BOOT-002, 008, 009 and 011, the boot order for a unit that waits for its credentials, which the cut-over wires into `runService` ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
-
-**AUDITED** for the specs marked `[x]`. Spec file: 115 specs, 115 `[x]`, 0 `[ ]`, 0 `[D]`. The heartbeat interval is a fixed 5000 ms that no environment variable sets (SHARED-LIFE-007, #393). `@cohost/shared` holds the bootstrap (`runService`, which for a unit that gets a credentials message waits for it before loading its projection, SHARED-BOOT-009 to -011, for a caller that supplies its own loader waits for none, and for a program that is no unit reads no projection, SHARED-BOOT-012), lifecycle (`onShutdown`, `beforeShutdown`, `startHeartbeat`, `tracked`), `retryWithBackoff` and `singleFlight`, `startIdle`, `controlFor`, the inject handler and `subscribeInject`, `receiveCredentials` and the state-file helpers, `parseWav` / `wavWrap` / `resample`, (at the `discord-voice` subpath) `createDiscordVoiceSession`, (at the `untrusted` subpath) the untrusted text guard, and (at the package root) `parseVideoValue`.
+`@cohost/shared` holds the bootstrap `runService`: for a unit that gets a credentials message it waits for it before loading its projection (SHARED-BOOT-009 to -011), for a caller that supplies its own loader it waits for none, for a program that is no unit it reads no projection (SHARED-BOOT-012), and a start whose `--config-dir` argument is malformed ends with one error line and status 1 before the bus is opened or credentials are waited for (SHARED-BOOT-013, config CFG-DIR-009). It holds the lifecycle (`onShutdown`, `beforeShutdown`, `startHeartbeat`, `tracked`): a heartbeat's `version` is the workspace version, the root `package.json`'s `version` read once at module load, `unknown` when the file gives none (SHARED-LIFE-006), and the heartbeat interval is a fixed 5000 ms (SHARED-LIFE-007); no environment variable sets either. It also holds `retryWithBackoff` and `singleFlight`, `startIdle`, `controlFor`, the inject handler and `subscribeInject`, `receiveCredentials` and `checkCredentialsMessage` (`credentials.ts`, SHARED-BOOT-010), the state-file helpers `writeStateFile` and `readStateFile` (`state.ts`, settings-store STORE-STATE-002), `parseWav` / `wavWrap` / `resample`, (at the `discord-voice` subpath) `createDiscordVoiceSession`, (at the `untrusted` subpath) the untrusted text guard, and (at the package root) `parseVideoValue`.
 
 ## Spec Coverage
 
 | Category | Spec IDs | Implemented | Deferred | Gaps | Test-annotated |
 |----------|----------|-------------|----------|------|----------------|
-| Service bootstrap | SHARED-BOOT-001 to SHARED-BOOT-008 | 8 | 0 | 0 | 8 |
-| Lifecycle: shutdown and heartbeat | SHARED-LIFE-001 to SHARED-LIFE-015 | 14 | 0 | 1 | 15 |
+| Service bootstrap | SHARED-BOOT-001 to SHARED-BOOT-013 | 13 | 0 | 0 | 13 |
+| Lifecycle: shutdown and heartbeat | SHARED-LIFE-001 to SHARED-LIFE-015 | 15 | 0 | 0 | 15 |
 | Retry with backoff | SHARED-RETRY-001 to SHARED-RETRY-007 | 7 | 0 | 0 | 7 |
 | Missing-credentials idle plan | SHARED-IDLE-001 to SHARED-IDLE-006 | 6 | 0 | 0 | 6 |
 | Control handling | SHARED-CTRL-001 to SHARED-CTRL-008 | 8 | 0 | 0 | 8 |
@@ -29,7 +25,7 @@ The `@cohost/shared` package as a segment: the one implementation of each runtim
 | Video value | SHARED-VID-001 to SHARED-VID-002 | 2 | 0 | 0 | 2 |
 | Head rotation | SHARED-ROT-001 to SHARED-ROT-003 | 3 | 0 | 0 | 3 |
 
-**Summary:** 112 of 113 specs `[x]`; 1 `[ ]`; 0 `[D]`. `node scripts/lid-check.mjs`: 0 problems.
+**Summary:** 116 of 116 specs `[x]`; 0 `[ ]`; 0 `[D]`. `node scripts/lid-check.mjs`: 0 problems.
 
 ## References
 
@@ -53,7 +49,4 @@ The `@cohost/shared` package as a segment: the one implementation of each runtim
 
 ## Work Required
 
-- Untrusted guard totality and tool notice: the totality rule (SHARED-GUARD-003) and `untrustedToolNotice` (SHARED-GUARD-028 to SHARED-GUARD-030) belong to #202.
-
-### Must Fix
-None outstanding for the untrusted text guard's built surface (SHARED-GUARD-001, 002, 004 to 027).
+None.

@@ -79,8 +79,6 @@ pub struct Node {
     pub post: Option<Post>,
     /// A rule over the parsed value, run only when it parsed without a problem (zod's `superRefine`).
     pub rule: Option<Post>,
-    /// A short description for the generated documentation: the setting's section it belongs to is its path; unused by validation.
-    pub name: Option<&'static str>,
     /// The message for a number given where a string is expected (a Discord id written without quotes, CFG-SCH-040).
     pub num_hint: Option<&'static str>,
 }
@@ -94,7 +92,6 @@ fn node(kind: Kind) -> Node {
         optional: false,
         post: None,
         rule: None,
-        name: None,
         num_hint: None,
     }
 }

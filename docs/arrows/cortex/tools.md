@@ -4,7 +4,7 @@ The cortex's side of the tool runtime: the offer, the rounds, the calls and wait
 
 ## Status
 
-**MAPPED.** 43 specs: 43 implemented, 0 gaps, 0 deferred. The tool loop (#210) is built and tested with fakes; no audit pass has run on it yet.
+**MAPPED.** 43 specs: 43 implemented, 0 gaps, 0 deferred. The tool loop is built and tested with fakes; no audit pass has run on it yet.
 
 Orientation:
 

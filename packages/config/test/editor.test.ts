@@ -34,7 +34,7 @@ dashboard: {}
 const ok = (r: ReturnType<typeof applySection>) => { assert.ok(r.ok, JSON.stringify(r)); return r; };
 
 // @spec MOD-CFG-001, MOD-CFG-002
-test("sectionJsonSchema renders a section from the zod schema with defaults, enums, bounds and secret marks", () => {
+test("sectionJsonSchema renders a section from the schema with defaults, enums, bounds and secret marks", () => {
   const voice = sectionJsonSchema("voice") as any;
   assert.equal(voice.type, "object");
   assert.deepEqual(voice.properties.engine.enum, ["kokoro", "openai", "pocket", "stub"]);

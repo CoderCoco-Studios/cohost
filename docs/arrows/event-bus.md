@@ -4,7 +4,11 @@ The typed Redis Streams bus (`@cohost/bus`) that is the only channel between coh
 
 ## Status
 
-**AUDITED** (date and commit in `index.yaml`). Spec file: 223 specs, 218 `[x]`, 0 `[ ]`, 5 `[D]`; BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 name the mise tasks of deployment #344 and are built through them. Every `[x]` line is observed in code. Of the 218 `[x]` specs, 212 have an `@spec` annotation in a test (a test file, a Rust `#[cfg(test)]` module beside the crate code, as for BUS-NAT-ERR-001 in `error.rs` and BUS-NAT-RS-008 in `codec.rs`, or, for BUS-TEST-001 to BUS-TEST-010, the test double `packages/testing/src`), and 6 do not (listed under Work Required; recounted 2026-11-29). A `<!-- test: -->` pointer in the spec file names the test file that carries the annotation. The `[D]` lines are listed under Work Required. The docs site's extension guides added BUS-NAT-EX-001 to BUS-NAT-EX-005 (the Rust example client `cohost-example-bus`); BUS-NAT-EX-001 is verified by a manifest test. BUS-NAT-EX-002 to BUS-NAT-EX-005 are `[x]`: `examples/rust-bus/tests/round_trip.rs` ran against the Redis service of `test.yml` on PR #247 (GitHub Actions run 45095337667, 2026-11-23, log line `RAN round_trip against redis://127.0.0.1:6379`; re-run green on head 65aeab0, run 45096011116), and that file fails, not skips, when `REDIS_URL` is set and Redis is unreachable. `packages/bus/test/example-rust-bus.test.ts` asserts the same under `mise run test`, and a dedicated `test.yml` step fails on a `SKIP` line. The avatar-frame stream (BUS-AVF-001 to BUS-AVF-012) is built on the frames path (`avatar-frame.ts`, `frames.ts`, the `Bus` facade). Its three Redis-gated tests in `avatar-frames.test.ts` skip without a Redis server; where none ran, they are unproven.
+**AUDITED** (date and commit in `index.yaml`). Spec file: 223 specs, 218 `[x]`, 0 `[ ]`, 5 `[D]`. Every `[x]` line is observed in code. Of the 218 `[x]` specs, 212 have an `@spec` annotation in a test (a test file, a Rust `#[cfg(test)]` module beside the crate code, as for BUS-NAT-ERR-001 in `error.rs` and BUS-NAT-RS-008 in `codec.rs`, or, for BUS-TEST-001 to BUS-TEST-010, the test double `packages/testing/src`), and 6 do not (listed under Work Required; counted 2026-11-29). A `<!-- test: -->` pointer in the spec file names the test file that carries the annotation. The `[D]` lines are listed under Work Required.
+
+- BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 name the mise tasks and are built through them.
+- The Rust example client `cohost-example-bus` is BUS-NAT-EX-001 to BUS-NAT-EX-005; BUS-NAT-EX-001 is verified by a manifest test. `examples/rust-bus/tests/round_trip.rs` runs against the Redis service of `test.yml` and fails, not skips, when `REDIS_URL` is set and Redis is unreachable; `packages/bus/test/example-rust-bus.test.ts` asserts the same under `mise run test`, and a dedicated `test.yml` step fails on a `SKIP` line.
+- The avatar-frame stream (BUS-AVF-001 to BUS-AVF-012) is built on the frames path (`avatar-frame.ts`, `frames.ts`, the `Bus` facade). Its three Redis-gated tests in `avatar-frames.test.ts` skip without a Redis server; where none ran, they are unproven.
 
 ## Native transport: events path native, frames path TypeScript (built)
 
@@ -100,12 +104,12 @@ Design: LLD § Native transport (Rust crate `crates/cohost-bus` behind napi-rs f
 | Test double | BUS-TEST-001 to 015 | 15 | 0 | 0 |
 | Tool timer hash | BUS-TIMER-001 to 002 | 2 | 0 | 0 |
 
-**Summary:** 221 specs: 216 implemented, 0 gaps, 5 deferred. The early-reply specs (BUS-EVT-052 to 060) and the 37-payload catalogue (BUS-EVT-001) are built. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 223 specs: 218 implemented, 0 gaps, 5 deferred. The early-reply specs (BUS-EVT-052 to 060) and the 37-payload catalogue (BUS-EVT-001) are built. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Work Required
 
-- `attention.resolve` (BUS-EVT-056 to 057) is a discriminated union, so it has no `.shape`. `services/dashboard/src/inject.ts` (`:91`) would not mark an injected confirm. No unit declares it as an input yet; #225 (cortex) must handle this before one does.
 ### Should Fix
+- `attention.resolve` (BUS-EVT-056 to 057) is a discriminated union, so it has no `.shape`, and `services/dashboard/src/inject.ts` would not mark an injected one `injected`. No unit declares it as a test input; the mark has to be handled before one does.
 
 ### Deferred (`[D]`)
 - BUS-NAT-GATE-001, 004, 005, 006 (merge gate): a one-time procedure; the measured events-path result is recorded in LLD § Measurement gate. BUS-NAT-RS-009 (add a Rust codec type with its fixtures): a procedure for future work, with no Rust service yet.

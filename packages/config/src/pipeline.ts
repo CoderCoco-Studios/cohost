@@ -61,24 +61,6 @@ export function coerceEmptyNumbers(raw: unknown): unknown {
   return nativeCoerceEmptyNumbers(raw);
 }
 
-/**
- * Keys present in the yaml that the schema doesn't know (typos, retired settings), including inside array entries as `path[index].key`,
- * judged against a tree the zod schema parsed. It stays TypeScript while the settings store validates through zod: a tree that came
- * through JSON cannot show a key whose value parsed to nothing, so the loader finds its unknown keys in Rust against the schema itself.
- */
-export function unknownKeys(raw: unknown, parsed: unknown, path = ""): string[] {
-  const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
-  if (Array.isArray(raw) && Array.isArray(parsed)) return raw.flatMap((v, i) => unknownKeys(v, parsed[i], `${path}[${i}]`));
-  if (!isObj(raw) || !isObj(parsed)) return [];
-  const out: string[] = [];
-  for (const [k, v] of Object.entries(raw)) {
-    const here = path ? `${path}.${k}` : k;
-    if (!(k in parsed)) out.push(here);
-    else out.push(...unknownKeys(v, parsed[k], here));
-  }
-  return out;
-}
-
 export interface ConfigIssue { path: string; message: string }
 
 /** Credentials by secret path (CFG-SEC-003), each a non-empty string, as a credentials message delivers them. */

@@ -8,6 +8,8 @@ use cohost_control::controller::{
     ActionOptions, Audit, ControllerOptions, GroupResetter, LifecycleRecord, Runtime,
     RuntimeResult, ServiceController, StartOptions,
 };
+use cohost_control::provision::NoProvision;
+use cohost_control::runtime::ComposeRuntimeOptions;
 use cohost_control::stack::{
     ContainerStatus, DockerState, RunningAction, StackController, StackControllerOptions,
     StackStatus, stack_state,
@@ -108,20 +110,26 @@ fn harness(
     let phases: Arc<Mutex<Vec<(String, String)>>> = Default::default();
     let p = phases.clone();
     let stack = StackController::new(StackControllerOptions {
-        compose: ComposeBuilderOptions {
-            exec: exec.clone(),
-            cwd: cwd.path().to_path_buf(),
-            env: [("BASE".to_string(), "1".to_string())].into(),
-            on_path: Some(Box::new(|n, _| n == "docker")),
-            observe: NoGpu,
-            gpu: None,
+        runtime: ComposeRuntimeOptions {
+            compose: ComposeBuilderOptions {
+                exec: exec.clone(),
+                cwd: cwd.path().to_path_buf(),
+                env: [("BASE".to_string(), "1".to_string())].into(),
+                on_path: Some(Box::new(|n, _| n == "docker")),
+                observe: NoGpu,
+                gpu: None,
+            },
+            manifest: None,
+            provision: Arc::new(NoProvision::new()),
+            warn: Some(Arc::new(|_| {})),
         },
-        manifest: None,
         on_phase: Some(Arc::new(move |k, ph| {
             p.lock()
                 .unwrap()
                 .push((k.as_str().to_string(), ph.to_string()))
         })),
+        on_output: None,
+        clock: None,
     });
     H {
         stack,

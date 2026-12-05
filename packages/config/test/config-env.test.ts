@@ -44,7 +44,7 @@ test("a placeholder is never substituted, a placeholder in a comment is not chec
 // ---- CFG-ENV-012: cohost source reads only the permitted environment variables
 
 const ALLOWED = new Set([
-  "COHOST_ISOLATION", "CONFIG_DIR", "COHOST_TEST_ENV", "COHOST_DATA_DIR", "COHOST_KEY_FILE", "COHOST_CREDENTIALS_FD", "COHOST_VERSION",
+  "COHOST_ISOLATION", "CONFIG_DIR", "COHOST_TEST_ENV", "COHOST_DATA_DIR", "COHOST_KEY_FILE", "COHOST_CREDENTIALS_FD",
   "REDIS_URL", "DATABASE_URL", "OLLAMA_URL", "TTS_URL", "STT_URL", "VOICE_URL", "VOICE_PORT",
   "CONTROL_TOKEN", "EDITOR", "PATH", "HOME", "HOSTNAME", "WSLENV", "NO_COLOR",
 ]);
@@ -140,7 +140,7 @@ test("the placeholder failure says ${...} is not supported and how to keep the t
   assert.match(m, /lower-case/);
 });
 
-const WIRING = ["REDIS_URL", "DATABASE_URL", "OLLAMA_URL", "TTS_URL", "STT_URL", "VOICE_URL", "VOICE_PORT", "COHOST_CREDENTIALS_FD", "COHOST_VERSION"];
+const WIRING = ["REDIS_URL", "DATABASE_URL", "OLLAMA_URL", "TTS_URL", "STT_URL", "VOICE_URL", "VOICE_PORT", "COHOST_CREDENTIALS_FD"];
 
 /** Every key name at any depth of a parsed settings object. */
 function keyNames(v: unknown, out = new Set<string>()): Set<string> {

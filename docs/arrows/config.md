@@ -4,6 +4,8 @@
 
 ## Status
 
+**Reported version, built:** 282 specs: 280 `[x]`, 2 `[ ]`, 0 `[D]`; no cohost source reads `COHOST_VERSION`, which is not among the variables of CFG-ENV-012 or the internal wiring of CFG-ENV-013: a service reports the root `package.json`'s `version` (shared-runtime SHARED-LIFE-006). Open: CFG-SCH-054 and CFG-RCV-001.
+
 **`--config-dir`, built:** 282 specs: 280 `[x]`, 2 `[ ]`, 0 `[D]`; the folder of a unit's projection is the `--config-dir` argument of the process, read by `configDir()` from `process.argv` and parsed by `config_dir_arg` in `crates/cohost-config/src/paths.rs` (CFG-DIR-001, -010); a malformed argument is an error, never a fallback (CFG-DIR-009); `CONFIG_DIR` names the folder only in the test environment, below the argument (CFG-DIR-008), and is no longer internal wiring (CFG-ENV-012, -013). Open: CFG-SCH-054 and CFG-RCV-001.
 
 **#416 texts, built:** 279 specs: 277 `[x]`, 2 `[ ]`, 0 `[D]`; a text with an unpaired UTF-16 surrogate is refused at its key by the schema (CFG-SCH-120), a map key or an emotion name that holds one too (CFG-SCH-121), so no write of the store produces a projection with one, and a `settings.json` that holds one fails the load naming that cause (CFG-LOAD-009). The check is `parse_str` in `crates/cohost-config/src/schema/engine.rs`; the crate reads the escape from boundary JSON in `crates/cohost-config/src/json_text.rs`. Open: CFG-SCH-054 and CFG-RCV-001.

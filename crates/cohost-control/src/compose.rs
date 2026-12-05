@@ -396,6 +396,7 @@ pub async fn detect_gpu<E: Exec>(
         env: env.clone(),
         cwd: cwd.to_path_buf(),
         timeout_ms: Some(GPU_TIMEOUT_MS),
+        ..Default::default()
     };
     let info = ["info", "--format", "{{json .Runtimes}}"].map(String::from);
     if let Ok(out) = exec.exec(bin, &info, &opts).await

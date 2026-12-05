@@ -323,6 +323,7 @@ impl<E: Exec + Clone, S: StackReader> StackController<E, S> {
             env: cmd.env,
             cwd: self.cwd.clone(),
             timeout_ms: Some(timeout_ms),
+            ..Default::default()
         };
         match self.exec.exec(&cmd.bin, &cmd.args, &opts).await {
             Ok(o) => Ok(o.stdout),
@@ -402,6 +403,7 @@ impl<E: Exec + Clone, S: StackReader> StackController<E, S> {
             env: docker.env,
             cwd: self.cwd.clone(),
             timeout_ms: Some(STATUS_TIMEOUT_MS),
+            ..Default::default()
         };
         let Ok(output) = self.exec.exec(&docker.bin, &args, &opts).await else {
             return st;

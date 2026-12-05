@@ -4,7 +4,7 @@
 
 ## Status
 
-**MAPPED**: 151 specs: 150 implemented, 0 gaps, 1 deferred (`VOICE-ENG-017`, Qwen3-TTS). The TTS engine contract, the `kokoro`, `openai`, `pocket` and `stub` adapters, the shared WAV reader, the first-byte and gap bounds, the concurrency gate, the error classes, the configuration gaps, the `tts` dependency with the Pocket probe, the engine fingerprint and the egress warning are implemented (#186). Clause-by-clause synthesis and streamed arbitration (`VOICE-CHUNK-*`, `VOICE-CLAUSE-*`, `VOICE-ENG-005`, epic #192, issue #195) are implemented. The status stays MAPPED until an audit pass compares the new arbitration and store code with the specs.
+**MAPPED**: 151 specs: 150 `[x]`, 0 `[ ]`, 1 `[D]` (`VOICE-ENG-017`, Qwen3-TTS). The TTS engine contract, the `kokoro`, `openai`, `pocket` and `stub` adapters, the shared WAV reader, the first-byte and gap bounds, the concurrency gate, the error classes, the configuration gaps, the `tts` dependency with the Pocket probe, the engine fingerprint and the egress warning are implemented. Clause-by-clause synthesis and streamed arbitration (`VOICE-CHUNK-*`, `VOICE-CLAUSE-*`, `VOICE-ENG-005`) are implemented. The status stays MAPPED until an audit pass compares the arbitration and store code with the specs.
 
 ## Listening and speaking split
 

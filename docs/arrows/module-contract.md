@@ -4,11 +4,11 @@ The four obligations every application service meets (dashboard-configurable thr
 
 ## Status
 
-**#372 settings-store:** 65 specs: 50 `[x]`, 15 `[ ]`, 0 `[D]`. The manifest's `documents` and `stateKey` are built (MOD-MAN-016, -017): every unit's settings declarations (`config`, `secrets`, `documents`, `stateKey`, the Compose name) live in `UNIT_SETTINGS` (`packages/config/src/units.ts`), which `SERVICE_MANIFEST` takes them from and the settings store reads too. Open: the settings routes over the store (MOD-CFG-003..017), the seed (MOD-MAN-011) and the per-unit boot test against a projection (MOD-MAN-018), which needs the services to load their configuration from the projection ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
+**MAPPED.** 65 specs: 63 `[x]`, 2 `[ ]`, 0 `[D]`. The gaps are MOD-TEST-007 and -008, the live-stack tools run, which needs Docker.
 
-Under the one-place configuration design ([decision](../decisions/config-in-one-place.md)) the settings editor reports secrets as set or not set, lists the units that run an isolation override, serves the presentation table with the schema and answers the success and error shapes of MOD-CFG-001 to -021, `?dryRun=1` (MOD-CFG-013) included, both realized by the dashboard's Settings screen. MOD-UI-001 to -006 are retired lines whose behaviour is the dashboard's DASH-SET-*, marked `[x]` like the dashboard's other retired lines. The MOD-CFG and MOD-UI specs total 28: 27 `[x]`, 1 `[ ]`, 0 `[D]`.
-
-**MAPPED.** 65 specs: 63 implemented, 0 deferred, 2 gaps (MOD-TEST-007, -008: the live-stack tools run, which needs Docker). `GET /config/schema` serves the `stack` section, read by the control plane alone (MOD-CFG-001, #393). The settings routes read and write the settings store (MOD-CFG-003 to -017); the manifest declares each unit's settings, documents, secrets and state key (MOD-MAN-015 to -017); every unit has a contract test against the seed (MOD-MAN-011) and a boot test that runs it through `runService` against a projection of only its declared sections and documents, with fake backends, through one declared test input (MOD-MAN-018, `packages/testing/src/boot-projection.ts`, `services/*/test/boot-projection.test.ts`). The test side sheet offers a form per service-level input and, per bus event type, a link to the dashboard's one bus-event form, the Spine lab's (MOD-TEST-001, dashboard DASH-BODY-UI-078; owner ruling on #396).
+- **Manifest.** Every unit's settings declarations (`config`, `secrets`, `documents`, `stateKey`, the Compose name) live in `UNIT_SETTINGS` (`packages/config/src/units.ts`), which `SERVICE_MANIFEST` takes them from and the settings store reads too (MOD-MAN-015 to -017). Every unit has a contract test against the seed (MOD-MAN-011) and a boot test that runs it through `runService` against a projection of only its declared sections and documents, with fake backends, through one declared test input (MOD-MAN-018, `packages/testing/src/boot-projection.ts`, `services/*/test/boot-projection.test.ts`).
+- **Settings routes.** The routes read and write the settings store (MOD-CFG-003 to -017); the editor reports secrets as set or not set, lists the units that run an isolation override, serves the presentation table with the schema and answers the success and error shapes of MOD-CFG-001 to -021, `?dryRun=1` (MOD-CFG-013) included, all realized by the dashboard's Settings screen. `GET /config/schema` serves the `stack` section, read by the control plane alone (MOD-CFG-001). MOD-UI-001 to -006 are retired lines whose behaviour is the dashboard's DASH-SET-*, marked `[x]` like the dashboard's other retired lines.
+- **Test inputs.** The test side sheet offers a form per service-level input and, per bus event type, a link to the dashboard's one bus-event form, the Spine lab's (MOD-TEST-001, dashboard DASH-BODY-UI-078).
 
 ## Spec Coverage
 
@@ -38,7 +38,7 @@ Under the one-place configuration design ([decision](../decisions/config-in-one-
 - docs/intent/module-contract/module-contract-design.md
 
 ### EARS
-- docs/intent/module-contract/module-contract-specs.md (65 specs: 62 `[x]`, 3 `[ ]`, 0 `[D]`; MOD-CFG-001 serves the host-only `stack` section, #393; MOD-MAN-002 is rewritten for the `logging` section and built, #349; MOD-MAN-015, the manifest `secrets` lists, and MOD-MAN-002, eyes declaring `llm`, are built, #318)
+- docs/intent/module-contract/module-contract-specs.md (65 specs: 63 `[x]`, 2 `[ ]`, 0 `[D]`)
 
 ### Code
 - packages/control/src/manifest.ts, health.ts

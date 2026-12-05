@@ -4,7 +4,7 @@ The reflection pass: the one-shot `reflect` run that appends what it learned fro
 
 ## Status
 
-**MAPPED.** 16 specs: 16 implemented, 0 gaps, 0 deferred. A save the outbox refuses (a reply with an unpaired UTF-16 surrogate, settings-store STORE-OUT-003) fails the run with `reflect failed` and exit 1, the cursor unmoved and no block printed (MEM-REFLECT-016). Built: `reflect` writes the personality outbox (MEM-REFLECT-007, settings-store STORE-OUT-001), which the unit runner and the dashboard's start apply (#372).
+**MAPPED.** 16 specs: 16 implemented, 0 gaps, 0 deferred. A save the outbox refuses (a reply with an unpaired UTF-16 surrogate, settings-store STORE-OUT-003) fails the run with `reflect failed` and exit 1, the cursor unmoved and no block printed (MEM-REFLECT-016). Built: `reflect` writes the personality outbox (MEM-REFLECT-007, settings-store STORE-OUT-001), which the unit runner and the dashboard's start apply.
 
 Orientation:
 

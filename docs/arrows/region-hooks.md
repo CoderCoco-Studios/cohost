@@ -4,7 +4,7 @@ The `@cohost/modules` runner (`Module<I, O>`) that lets salience, affect, the co
 
 ## Status
 
-**AUDITED** (date and commit in `index.yaml`). The spec file holds 51 specs: 51 implemented, 0 deferred, 0 gaps. The LLD has no open questions. The docs site's extension guides added HOOK-EX-011 to HOOK-EX-016 (the TypeScript and Rust reference servers, their port argument, the shared try-it script) and HOOK-EX-017 to HOOK-EX-019 (the `shout` example hook), all implemented and tested; the spec file now holds 60 specs (60 `[x]`, 0 `[ ]`, 0 `[D]`). The new specs have not been audited.
+**AUDITED** (date and commit in `index.yaml`). The spec file holds 60 specs: 60 `[x]`, 0 `[ ]`, 0 `[D]`. The LLD has no open questions. HOOK-EX-011 to HOOK-EX-016 (the TypeScript and Rust reference servers of the docs site's extension guides, their port argument, the shared try-it script) and HOOK-EX-017 to HOOK-EX-019 (the `shout` example hook) are implemented and tested, and are newer than the audit.
 
 ## Decisions applied
 
@@ -26,7 +26,7 @@ Owner decisions of 2026-11-01 on the audit questions (P product, B bug, R robust
 - docs/intent/region-hooks/region-hooks-design.md
 
 ### EARS
-- docs/intent/region-hooks/region-hooks-specs.md (60 specs, prefix HOOK: 60 `[x]`, 0 `[ ]`, 0 `[D]`; HOOK-SCHEMA-003 and HOOK-EX-013 follow the mise tasks of deployment #344)
+- docs/intent/region-hooks/region-hooks-specs.md (60 specs, prefix HOOK: 60 `[x]`, 0 `[ ]`, 0 `[D]`; HOOK-SCHEMA-003 and HOOK-EX-013 name mise tasks)
 
 ### Tests
 - packages/modules/test/module.test.ts (kinds, fallback, warnings, cool-off, health; fake HTTP servers for the `http` and OpenAI-compatible `llm` paths)

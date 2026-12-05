@@ -4,7 +4,7 @@ The memory service as a process: its consumer groups, the stores and their schem
 
 ## Status
 
-**MAPPED.** 34 specs: 34 implemented, 0 gaps, 0 deferred. Built. The one-shots log a configuration failure and exit 1 (MEM-RT-START-007, #349); `reembed` runs through its `mise run` task (MEM-RT-REEMBED-001, deployment #344).
+**MAPPED.** 34 specs: 34 implemented, 0 gaps, 0 deferred. Built. The one-shots log a configuration failure and exit 1 (MEM-RT-START-007); `reembed` runs through its `mise run` task (MEM-RT-REEMBED-001).
 
 Orientation:
 

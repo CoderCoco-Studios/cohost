@@ -4,25 +4,15 @@ Service manifest, heartbeat contract and health derivation, start/stop/restart c
 
 ## Status
 
-**Native core control pass (in progress, #416):** 165 specs: 162 `[x]`, 1 `[ ]`, 2 `[D]`. The behavior is being ported to `crates/cohost-control` ([native-core](native-core.md)); the lifecycle lock's acquire became one step under an advisory lock on the data directory, which closes a race of the TypeScript lock (CTRL-LOCK-005, `crates/cohost-control/tests/lock.rs`).
+**MAPPED.** 165 specs: 162 `[x]`, 1 `[ ]`, 2 `[D]`. The gap is CTRL-LOCK-005: the lock that the dashboard and `cohostctl` run, `packages/control/src/lock.ts`, holds no advisory lock on the data directory, so two processes acquiring a free lock at once can both take it; the Rust lock (`crates/cohost-control/src/lock.rs`) meets the line and is tested (`crates/cohost-control/tests/lock.rs`), and the line closes when the facade runs it. The deferred lines are CTRL-LAT-009 and CTRL-LAT-010.
 
-**#416 store credential source (built):** 165 specs: 162 `[x]`, 1 `[ ]`, 2 `[D]`. The settings store as the control plane's credential source is opened at its first call and kept open (CTRL-RUNTIME-019), a failed open is tried again at the next call (CTRL-RUNTIME-020), `close` closes it and a later call reopens it (CTRL-RUNTIME-021), and a call that panicked costs one reopen (CTRL-RUNTIME-022); `crates/cohost-control/src/store_source.rs`, `crates/cohost-control/tests/store_source.rs`.
+The behavior is implemented in `packages/control` and ported to `crates/cohost-control`, which no program links until the facade swap ([native-core](native-core.md)); a spec's test pointer names both tests where both exist.
 
-**#416 buffered exec (built):** 165 specs: 162 `[x]`, 1 `[ ]`, 2 `[D]`. A call of the default exec with no `onOutput` is buffered: it resolves on code 0 with no signal and otherwise rejects with the output, the code and the signal (CTRL-STACK-055), one stream holds at most 16 MiB (CTRL-STACK-056), and a command that ends with code 0 after its timeout's signal was sent has succeeded (CTRL-STACK-057); `crates/cohost-control/tests/process.rs`.
-
-**#402 pull progress (built):** 157 specs: 155 `[x]`, 0 `[ ]`, 2 `[D]`. `decodeBuildLine` keeps a layer event's `parent_id`, `current`, `total` and `percent` (CTRL-STACK-039); `BuildProgress` adds a `pulling` row per image Compose pulls, sums its layers' bytes and marks it `pulled` or `failed` (CTRL-STACK-054), and the first container event ends a row still pulling (CTRL-STACK-024); the launch end-to-end test removes the projects of killed earlier runs (CTRL-STACK-015).
-
-**#403 fixed project name (built):** 156 specs: 154 `[x]`, 0 `[ ]`, 2 `[D]`. The builder passes no `-p`, so every Compose command addresses the project the Compose file names, `cohost`, from any checkout or git worktree (CTRL-STACK-053; deployment DEPLOY-COMPOSE-036).
-
-**#393 no `.env`, control-plane step built:** 155 specs: 153 `[x]`, 0 `[ ]`, 2 `[D]`. The optional services are derived from one store read (CTRL-STACK-025 to -030, `compose.ts`), every Compose command goes through one argv builder with start and observe scopes (CTRL-STACK-031 to -037), Launch removes the containers of services derived off before `up` (CTRL-STACK-034), and `cohostctl` has `compose <args>` and `--advanced` (CTRL-CLI-020, -021).
-
-**#372 settings-store design (docs only, not built):** 120 specs: 114 `[x]`, 4 `[ ]`, 2 `[D]`; projection before and credential delivery after every start, the listener key from the store, `configRefusal` over `checkStore` ([settings-store.md](settings-store.md)). The status paragraphs below describe the code before that design.
-
-Built since the one-place configuration design ([decision](../decisions/config-in-one-place.md)): isolation presets are delivered as `COHOST_ISOLATION` and the stack status reports each running container's overrides (CTRL-STACK-014, -016). Total 120 specs: 103 `[x]`, 15 `[ ]`, 2 `[D]`.
-
-**Build log terminal (built):** 155 specs: 120 `[x]`, 33 `[ ]`, 2 `[D]`. The launch and rebuild `up` runs with `--progress json` (CTRL-STACK-002); its lines are capped at 1 MiB and decoded into build events (CTRL-STACK-020, -038, -039); `BuildProgress` reads rows from BuildKit's step records, single-target builds attributed through Compose's `Image` events (CTRL-STACK-022 to 024, -040, -045 to -048); the pure `BuildTerminal` renders the same events as a 120-column ANSI stream with a live block and a plain-text log (CTRL-STACK-041 to 044, -049 to -052).
-
-**MAPPED**: 165 specs: 162 implemented, 2 deferred (CTRL-LAT-009, CTRL-LAT-010), 1 gap (CTRL-LOCK-005). The control plane reads no control token (CTRL-CONFIG-001); `bearerOk` checks a bearer against the settings store's verifier (CTRL-CONFIG-003); the ears listener key comes from the store (CTRL-RUNTIME-017). Around every start it writes the projections and delivers the credentials (CTRL-RUNTIME-014, -018), including to a container Docker restarted since its recorded delivery, and refuses to start anything when the containers cannot be listed; a one-shot whose wait fails is removed (CTRL-RUNTIME-010). The healthcheck reports a unit that waits for its credentials as unhealthy (CTRL-CHECK-001). CTRL-LAT-030 and -031 run through the `perf:baseline` task of deployment #344.
+- **Token and credentials.** The control plane reads no control token (CTRL-CONFIG-001); `bearerOk` checks a bearer against the settings store's verifier (CTRL-CONFIG-003); the ears listener key comes from the store (CTRL-RUNTIME-017). Around every start it writes the projections and delivers the credentials (CTRL-RUNTIME-014, -018), including to a container Docker restarted since its recorded delivery, and refuses to start anything when the containers cannot be listed; a one-shot whose wait fails is removed (CTRL-RUNTIME-010). The healthcheck reports a unit that waits for its credentials as unhealthy (CTRL-CHECK-001). In the crate, the settings store as the credential source is opened at its first call and kept open (CTRL-RUNTIME-019), a failed open is tried again at the next call (CTRL-RUNTIME-020), `close` closes it and a later call reopens it (CTRL-RUNTIME-021), and a call that panicked costs one reopen (CTRL-RUNTIME-022); `crates/cohost-control/src/store_source.rs`.
+- **Compose commands.** The optional services are derived from one store read (CTRL-STACK-025 to -030, `compose.ts`); every Compose command goes through one argv builder with start and observe scopes (CTRL-STACK-031 to -037) and passes no `-p`, so it addresses the project the Compose file names, `cohost`, from any checkout or git worktree (CTRL-STACK-053; deployment DEPLOY-COMPOSE-036). Launch removes the containers of services derived off before `up` (CTRL-STACK-034). Isolation presets are delivered as `COHOST_ISOLATION`, and the stack status reports each running container's overrides (CTRL-STACK-014, -016). `cohostctl` has `compose <args>` and `--advanced` (CTRL-CLI-020, -021).
+- **Exec.** A call of the default exec with no `onOutput` is buffered: it resolves on code 0 with no signal and otherwise rejects with the output, the code and the signal (CTRL-STACK-055), one stream holds at most 16 MiB (CTRL-STACK-056), and a command that ends with code 0 after its timeout's signal was sent has succeeded (CTRL-STACK-057).
+- **Build output.** The launch and rebuild `up` runs with `--progress json` (CTRL-STACK-002); its lines are capped at 1 MiB and decoded into build events (CTRL-STACK-020, -038, -039), a layer event keeping its `parent_id`, `current`, `total` and `percent`. `BuildProgress` reads rows from BuildKit's step records, single-target builds attributed through Compose's `Image` events (CTRL-STACK-022 to 024, -040, -045 to -048), and adds a `pulling` row per image Compose pulls, summing its layers' bytes and marking it `pulled` or `failed` (CTRL-STACK-054); the first container event ends a row still pulling (CTRL-STACK-024). The pure `BuildTerminal` renders the same events as a 120-column ANSI stream with a live block and a plain-text log (CTRL-STACK-041 to 044, -049 to -052). The launch end-to-end test removes the projects of killed earlier runs (CTRL-STACK-015).
+- **Latency.** CTRL-LAT-030 and -031 run through the `perf:baseline` mise task.
 
 ## Orientation
 
@@ -42,7 +32,7 @@ Built since the one-place configuration design ([decision](../decisions/config-i
 - docs/intent/control-plane/control-plane-design.md
 
 ### EARS
-- docs/intent/control-plane/control-plane-specs.md (165 specs, prefix `CTRL`: 162 `[x]`, 1 `[ ]`, 2 `[D]`; CTRL-LAT-030 and -031 name the `perf:baseline` task of deployment #344)
+- docs/intent/control-plane/control-plane-specs.md (165 specs, prefix `CTRL`: 162 `[x]`, 1 `[ ]`, 2 `[D]`; CTRL-LAT-030 and -031 name the `perf:baseline` mise task)
 
 ### Tests
 - packages/control/test/build-progress.test.ts (build output streaming, the line decoder and the `BuildProgress` rows, CTRL-STACK-020 to 024, -038 to 040 and -045 to -048, over the captured Compose output in `packages/control/test/fixtures/compose-json/`), build-terminal.test.ts (the renderer, CTRL-STACK-041 to 044, -049 to -052)
@@ -115,7 +105,7 @@ Built since the one-place configuration design ([decision](../decisions/config-i
 
 ## Work Required
 
-- Speech engine servers (design 2026-11-16, built in #190): three compose-only units (CTRL-MANIFEST-006), Launch with engine profiles (CTRL-STACK-018) and the Pocket token file (CTRL-STACK-019).
+- Speech engine servers are built: three compose-only units (CTRL-MANIFEST-006), Launch with engine profiles (CTRL-STACK-018) and the Pocket token file (CTRL-STACK-019).
 - The chat isolation preset `CHAT_SOURCES=[fake]` is built (CTRL-RUNTIME-009).
 ### Must Fix
 None.

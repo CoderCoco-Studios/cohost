@@ -4,7 +4,7 @@ Visual sense: OBS screenshot -> vision model through a chat provider that takes 
 
 ## Status
 
-**DRIFTED**: 64 specs: 64 implemented, 0 gaps, 0 deferred. Every spec line is `[x]` and cites a test; the describer, provider selection through `@cohost/llm`, configuration gaps, outage and frame-fault classes, egress notes and the `vision` dependency are built (#189). The arrow has not had its audit pass since this change (last audited 2026-11-14 at `cb06bf3`), so it is not claimed AUDITED.
+**DRIFTED**: 64 specs: 64 `[x]`, 0 `[ ]`, 0 `[D]`. Every spec line cites a test; the describer, provider selection through `@cohost/llm`, configuration gaps, outage and frame-fault classes, egress notes and the `vision` dependency are built. The describer and provider selection are newer than the last audit (date and commit in `index.yaml`), so the arrow is not claimed AUDITED until an audit pass runs.
 
 ## References
 
@@ -83,7 +83,7 @@ Depends on `event-bus`, `config` (including `egressDestinations`), `control-plan
 ## Work Required
 
 ### Must Fix
-1. Run the arrow audit pass over this segment (the status is DRIFTED until it runs; the last audit predates #189).
+1. Run the arrow audit pass over this segment (the status is DRIFTED until it runs; the describer and provider selection are newer than the last audit).
 
 ### Should Fix
 1. Live check of `vision.provider` against a local Ollama vision model and one hosted provider, recorded on #189.

@@ -1,0 +1,9 @@
+//! The control plane (native-core CORE-LAY-001): the service manifest, the controller and, in later slices, the Compose runtime and
+//! the stack control, as one implementation the dashboard server and the TypeScript tools share. The facade `@cohost/control` is the
+//! TypeScript side.
+
+pub mod controller;
+pub mod manifest;
+
+/// This crate's version, which the facade compares with the one it was built against (CORE-BND-007).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

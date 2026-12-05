@@ -984,7 +984,7 @@
    }
   },
   "ears.http.host": {
-   "help": "The network address the http audio source listens on. 127.0.0.1 accepts clips only from this computer; 0.0.0.0 accepts them from other devices too (inside Docker use 0.0.0.0 and publish the port). Every clip must carry the listener key derived from CONTROL_TOKEN, on this computer too.",
+   "help": "The network address the http audio source listens on. 127.0.0.1 accepts clips only from this computer; 0.0.0.0 accepts them from other devices too (inside Docker use 0.0.0.0 and publish the port). Every clip must carry the ears listener key, on this computer too; mise run config:listener-key prints it for a pipe into the program that sends the clip.",
    "label": "HTTP listen address"
   },
   "ears.http.port": {

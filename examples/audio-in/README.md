@@ -7,24 +7,23 @@ convert a recording into the WAV ears reads without resampling.
 | --- | --- |
 | `send_clip.py` | Python 3 client, standard library only |
 | `send-clip.ts` | TypeScript client, Node built-ins only; runs with `node` on Node 22.18 or later |
-| `send.sh` | The same request with `curl`; derives the key with `openssl` |
+| `send.sh` | The same request with `curl` |
 | `to-wav-sox.sh` | Converts any audio `sox` reads to 16 kHz mono 16-bit WAV |
 | `to-wav-ffmpeg.sh` | The same with `ffmpeg` |
 
-Each client reads `CONTROL_TOKEN` from its environment, derives the
-listener key from it and sends that key as its bearer, never the token
-itself; it exits 1 when the variable is empty or unset. Paste the token from
-your password manager at `read -rs` (never into a file), then run a client from
-the checkout, giving the clip's path from the repository root:
+Each client sends the ears listener key as its bearer. The key comes on the
+client's standard input: `mise run config:listener-key` prints it from the
+settings store, so pipe that into a client. You set no environment variable,
+and the key is never an argument of a command. Run from the checkout, giving
+the clip's path from the repository root:
 
 ```sh
-read -rs CONTROL_TOKEN && export CONTROL_TOKEN
-mise run example:audio-send:py -- clip.wav
-mise run example:audio-send:ts -- clip.wav
-mise run example:audio-send:sh -- clip.wav
+mise run config:listener-key | mise run example:audio-send:py -- clip.wav
+mise run config:listener-key | mise run example:audio-send:ts -- clip.wav
+mise run config:listener-key | mise run example:audio-send:sh -- clip.wav
 ```
 
-`send.sh` passes the token to `openssl` as an argument, readable in the process
-list while it runs: on a shared machine, use the Python or TypeScript client.
+Run with nothing piped in, a client asks for the key without showing it. With
+no key it exits 1. The control token is never given to a client.
 The explanation is on the
 [Send audio to ears page](https://codercoco-studios.github.io/cohost/advanced/extend/audio-in).

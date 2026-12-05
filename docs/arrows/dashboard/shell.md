@@ -4,7 +4,7 @@ The operator shell of the dashboard UI: the app's shape, the Aurora theme, heade
 
 ## Status
 
-**MAPPED.** 70 specs: 70 implemented, 0 gaps, 0 deferred. The unlock line is pinned in the terminal and opened with `--open` (DASH-SHELL-UNL-009 to -015); `mise run dashboard:unlock --host` finds the dashboard (DASH-SHELL-UNL-007). The Access dialog names the start flags (DASH-SHELL-ACC-010). The terminal theme tokens of both themes are defined (DASH-SHELL-THEME-001, -007 to -009).
+**MAPPED.** 70 specs: 70 implemented, 0 gaps, 0 deferred. The unlock line is pinned in the terminal and opened with `--open` (DASH-SHELL-UNL-009 to -015); `mise run dashboard:unlock --host` finds the dashboard, takes the token at a hidden prompt or from standard input, and refuses `CONTROL_TOKEN` in its environment (DASH-SHELL-UNL-007). The Access dialog names the start flags (DASH-SHELL-ACC-010). The terminal theme tokens of both themes are defined (DASH-SHELL-THEME-001, -007 to -009).
 
 Orientation:
 

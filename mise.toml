@@ -185,11 +185,25 @@ run = [
 ]
 
 [tasks."dashboard:unlock"]
-description = "Print a fresh unlock link for the running dashboard (the control token from CONTROL_TOKEN in this command's environment, else a hidden prompt)"
+description = "Print a fresh unlock link for the running dashboard (the control token at a hidden prompt, or piped to standard input)"
 depends = ["build:native"]
 raw = true
 usage = 'flag "--host <address>" help="The address the dashboard was started with (default 127.0.0.1)"'
 run = ["tsc -b services/dashboard", 'node services/dashboard/dist/unlock-link.js ${usage_host:+--host "$usage_host"}']
+
+# The desktop capture helper (ears EARS-SRC-024). The listener key goes from the settings store to the helper through the pipe of
+# the last line: it is in no argument, no environment variable and no file, and the owner sets nothing. Arguments after `--`
+# reach the helper. Raw, because the store's entry point may print the recovery key of a new store (DEPLOY-TOOL-024).
+# @spec EARS-SRC-024
+[tasks."desktop-audio"]
+description = "Capture this machine's desktop audio and send it to ears (helper flags after --, such as --device <source>)"
+depends = ["build:native", "install"]
+raw = true
+run = [
+  "tsc -b packages/store",
+  "cargo build --release -p cohost-desktop-audio",
+  "node packages/store/dist/cli/index.js listener-key | target/release/cohost-desktop-audio --key-stdin",
+]
 
 [tasks."dashboard:ui"]
 description = "Run the dashboard UI's Vite dev server"
@@ -254,6 +268,15 @@ description = "The master key: --show, --restore, --rotate or --confirm"
 depends = ["build:native", "install"]
 raw = true
 run = ["tsc -b packages/store", "node packages/store/dist/cli/index.js key"]
+
+# Standard output is the key alone, for a pipe (`mise run config:listener-key | <program>`). mise prints a dependency's standard
+# output on its own, so this task has no `depends` and runs its build steps itself, their output sent to standard error
+# (settings-store STORE-TASK-007).
+# @spec STORE-TASK-007
+[tasks."config:listener-key"]
+description = "Print the ears listener key, alone on standard output, for a pipe into a program that sends audio to ears"
+raw = true
+run = ["mise run build:native install >&2", "tsc -b packages/store >&2", "node packages/store/dist/cli/index.js listener-key"]
 
 [tasks."config:reset-credentials"]
 description = "Delete every stored credential and generated key after a typed confirmation"
@@ -528,16 +551,22 @@ run = "node examples/model-stub/stub.ts"
 description = "Send the example requests to a running model server"
 run = "sh examples/model-stub/try.sh"
 
+# The audio clients read the ears listener key from standard input, or ask for it without echo on a terminal (ears EARS-EX-002):
+# raw, so the prompt and the typed key pass between the client and the terminal.
+# @spec EARS-EX-002
 [tasks."example:audio-send:sh"]
-description = "Send a WAV clip to ears' http source (curl)"
+description = "Send a WAV clip to ears' http source (curl); the listener key on standard input"
+raw = true
 run = "sh examples/audio-in/send.sh"
 
 [tasks."example:audio-send:py"]
-description = "Send a WAV clip to ears' http source (Python)"
+description = "Send a WAV clip to ears' http source (Python); the listener key on standard input"
+raw = true
 run = "python3 examples/audio-in/send_clip.py"
 
 [tasks."example:audio-send:ts"]
-description = "Send a WAV clip to ears' http source (TypeScript)"
+description = "Send a WAV clip to ears' http source (TypeScript); the listener key on standard input"
+raw = true
 run = "node examples/audio-in/send-clip.ts"
 
 [tasks."example:audio-wav:sox"]

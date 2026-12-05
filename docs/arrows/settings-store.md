@@ -4,7 +4,9 @@
 
 ## Status
 
-**#416 texts, built:** 74 specs: 73 `[x]`, 1 `[ ]`, 0 `[D]`; the write refuses a personality or a credential that holds an unpaired UTF-16 surrogate at `personality` or the credential's path (STORE-SET-009, `text_issue` in `crates/cohost-store/src/store.rs`); a settings tree, a map of sections and an import plan cross the facade with such a text as given, an import of a plan that holds one is refused at its key, and an export's or a part's text that holds one is an issue of that file (STORE-SET-010, STORE-IO-007; `crates/cohost-store/src/codec.rs`, `crates/cohost-store-node/src/lib.rs`). Tests: `packages/store/test/store-text.test.ts`, `crates/cohost-store/tests/store.rs`, `codec.rs`.
+**The listener key task, built:** 75 specs: 74 `[x]`, 1 `[ ]`, 0 `[D]`. `mise run config:listener-key` prints the stored ears listener key alone on standard output, for a pipe into a program that sends audio to ears, and its task sends its build output to standard error (STORE-TASK-007, new; `listenerKey` in `packages/store/src/cli/run.ts`). `CONTROL_TOKEN` in the environment is refused by the unlock task too, and no program is exempt or reads it as a credential (STORE-TOK-005).
+
+**#416 texts, built:** the write refuses a personality or a credential that holds an unpaired UTF-16 surrogate at `personality` or the credential's path (STORE-SET-009, `text_issue` in `crates/cohost-store/src/store.rs`); a settings tree, a map of sections and an import plan cross the facade with such a text as given, an import of a plan that holds one is refused at its key, and an export's or a part's text that holds one is an issue of that file (STORE-SET-010, STORE-IO-007; `crates/cohost-store/src/codec.rs`, `crates/cohost-store-node/src/lib.rs`). Tests: `packages/store/test/store-text.test.ts`, `crates/cohost-store/tests/store.rs`, `codec.rs`.
 
 **#385 emotion map editor:** 71 specs: 70 `[x]`, 1 `[ ]`, 0 `[D]`. An emotion map save from the dashboard rewrites the projections of the units that declare the `expressions` document (STORE-PROJ-007, `expressionsUnits()`); see the index entry for the open gaps.
 
@@ -16,7 +18,7 @@
 
 - Design: LLD § The database (library, tables, transactions, backups), Keys (master key, encryption, the control token), Projections, Credential delivery (the carrier comparison), Unit state keys, The reflection pass's write, Seeding, export and import, The `config:*` tasks, Recovery, Decisions & Alternatives (TPM sealing recorded, not built).
 - Only the dashboard, `@cohost/control` and the task entry points import the package (STORE-PKG-001); services read `settings.json` through `@cohost/config` (CFG-LOAD-001).
-- The ears listener key's label stays in control-plane CTRL-RUNTIME-017; the store derives and keeps the key (STORE-TOK-002).
+- The ears listener key's label stays in control-plane CTRL-RUNTIME-017; the store derives and keeps the key (STORE-TOK-002) and hands it to the owner-run audio clients through `config:listener-key` (STORE-TASK-007; ears EARS-SRC-021, EARS-EX-002).
 
 ## References
 
@@ -27,7 +29,7 @@
 - docs/intent/settings-store/settings-store-design.md
 
 ### EARS
-- docs/intent/settings-store/settings-store-specs.md (74 specs, prefix `STORE`: 73 `[x]`, 1 `[ ]`, 0 `[D]`)
+- docs/intent/settings-store/settings-store-specs.md (75 specs, prefix `STORE`: 74 `[x]`, 1 `[ ]`, 0 `[D]`)
 
 ### Tests
 - packages/store/test/store-db.test.ts, store-keys.test.ts, store-token.test.ts, store-write.test.ts, store-io.test.ts, store-cli.test.ts, store-boundary.test.ts, store-outbox.test.ts, store-text.test.ts

@@ -11,7 +11,7 @@ Three services speak HTTP: the [dashboard](../../guide/operate/dashboard.md) (th
 
 ## Who may call what
 
-- **The dashboard does not start without the control token.** The [control token](../../start/glossary.md#control-token) is cohost's one lock, and the settings store keeps only its verifier. When the store holds no verifier, or the dashboard's own environment defines `CONTROL_TOKEN`, the dashboard binds nothing and exits with status 1, in normal mode and in [config recovery mode](#config-recovery-mode), with a message that says which and names `mise run config:token` (never a token). The installer sets one; `mise run config:token` generates one and prints it once, and `mise run config:token -- --stdin` takes your own of at least 32 characters. Below, `<token>` is that token: a script or `curl` sends it with `CONTROL_TOKEN` exported in its own shell from your password manager, never in the shell that starts the dashboard.
+- **The dashboard does not start without the control token.** The [control token](../../start/glossary.md#control-token) is cohost's one lock, and the settings store keeps only its verifier. When the store holds no verifier, or the dashboard's own environment defines `CONTROL_TOKEN`, the dashboard binds nothing and exits with status 1, in normal mode and in [config recovery mode](#config-recovery-mode), with a message that says which and names `mise run config:token` (never a token). The installer sets one; `mise run config:token` generates one and prints it once, and `mise run config:token -- --stdin` takes your own of at least 32 characters. Below, `<token>` is that token: a script or `curl` takes it at a hidden prompt or from standard input and sends it as a header, as the example under [Dashboard: operator controls](#dashboard-operator-controls) does. No command reads the token from an environment variable.
 - **Every route that changes something needs the control token or the session cookie.** Every route marked "token" below needs `Authorization: Bearer <token>` or an unlocked browser's session cookie, and answers `401` with `www-authenticate: Bearer` without them. One check decides every one of them, so no route has a stricter tier: a key marked sensitive only shows a warning on the Settings screen. The only routes that change state without the token are `POST /sink` (the sink page's playback reports, under the `Origin` rule below), `GET /unlock` (which spends its one-time nonce) and `POST /unlock/forget` (which only removes access). A `PUT /config/<section>?dryRun=1` writes nothing and needs no token.
 - **An unlocked browser's session cookie stands in for the control token.** Wherever a route needs `Authorization: Bearer <token>`, in normal mode and in [config recovery mode](#config-recovery-mode), a valid `cohost_session` cookie counts in its place. The cookie comes from the one-time unlock link (see [Dashboard: unlock](#dashboard-unlock)). A request that carries an `Authorization` header is judged by that header alone, so a wrong token fails even from an unlocked browser. On a request whose method is not `GET`, `HEAD` or `OPTIONS`, the cookie counts only when the request carries an `Origin` header naming its own host, as a browser sends it; a script that sends the cookie without an `Origin` is refused. A program on the same machine is not trusted for being local: the `tools` container reaches the host's loopback through `host.docker.internal`, so the token or the cookie is needed whatever address a request comes from. A browser sends a cookie to every port of the host it was set for, so the session cookie also travels with the browser's requests to the other services on `127.0.0.1` (voice, the speech servers, Ollama, a dev server); they do not use it. The `__Host-` prefix and `Secure`, which would narrow that, need HTTPS, which the dashboard does not serve; the 90-day lifetime, [`POST /unlock/forget`](#dashboard-unlock) and setting a new control token limit it.
 - **Viewers routes, reads included, need the control token or an unlocked browser's session cookie**: viewer notes are personal data, so they are never open. On a read the cookie counts with a same-origin `Origin` or none.
@@ -49,13 +49,18 @@ The full dashboard listens on `dashboard.port` (3000 by default). A second liste
 | `POST /mouth/routing` | token | `{"outputs": {"discord": {"enabled": true, "gain_db": 0}}}` | Re-routes `mouth` outputs without a restart by sending it a `set_routing` command. At least one output is required; `gain_db` is -40 to 12. Answers `204`, or `400` with the reason |
 
 ```bash
-curl -XPOST localhost:3000/control -H "authorization: Bearer $CONTROL_TOKEN" -H 'content-type: application/json' -d "{\"cmd\":\"say\",\"id\":\"$(uuidgen)\",\"text\":\"hi\"}"
+read -rs -p 'control token: ' token; echo
+printf 'authorization: Bearer %s\n' "$token" | curl -XPOST localhost:3000/control -H @- -H 'content-type: application/json' -d "{\"cmd\":\"say\",\"id\":\"$(uuidgen)\",\"text\":\"hi\"}"
+unset token
 ```
+
+`read -rs` takes the token at a hidden prompt, and `curl` reads the header from its standard input (`-H @-`), so the token is in no command's arguments, where the process list would show it, and in no environment variable. A password manager's command-line tool can take the place of the prompt: pipe its output through `sed 's/^/authorization: Bearer /'` into the same `curl`.
 
 In PowerShell, mint the id with `[guid]::NewGuid()`:
 
 ```powershell
-Invoke-RestMethod -Method Post http://localhost:3000/control -Headers @{ Authorization = "Bearer $env:CONTROL_TOKEN" } -ContentType 'application/json' -Body (@{ cmd = 'say'; id = [guid]::NewGuid().ToString(); text = 'hi' } | ConvertTo-Json)
+$token = [System.Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'control token')).Password
+Invoke-RestMethod -Method Post http://localhost:3000/control -Headers @{ Authorization = "Bearer $token" } -ContentType 'application/json' -Body (@{ cmd = 'say'; id = [guid]::NewGuid().ToString(); text = 'hi' } | ConvertTo-Json)
 ```
 
 ## Dashboard: services and stack
@@ -102,7 +107,7 @@ The unlock link lets the owner's browser act with the control token without the 
 Unlock this browser: http://127.0.0.1:3000/unlock?n=<nonce>
 ```
 
-The host is the full dashboard's address (`127.0.0.1` when it listens on every address) and the port `dashboard.port`. Each link works once, within 10 minutes of being made, and lives only in the dashboard's memory, so a restart ends the links it printed before. `mise run dashboard:unlock` asks the running dashboard for a fresh one, taking the control token from `CONTROL_TOKEN` in its own environment or a hidden prompt (see [Commands](commands.md)). In recovery mode for a damaged store, a newer store or a missing key, no link is printed and no session cookie counts: only the bearer token passes.
+The host is the full dashboard's address (`127.0.0.1` when it listens on every address) and the port `dashboard.port`. Each link works once, within 10 minutes of being made, and lives only in the dashboard's memory, so a restart ends the links it printed before. `mise run dashboard:unlock` asks the running dashboard for a fresh one, taking the control token at a hidden prompt, or from its standard input when something is piped in (see [Commands](commands.md)). In recovery mode for a damaged store, a newer store or a missing key, no link is printed and no session cookie counts: only the bearer token passes.
 
 | Route | Auth | What it does |
 | --- | --- | --- |
@@ -209,7 +214,7 @@ The `voice` service answers `GET` and `HEAD` only (`405` otherwise) on port 8700
 
 Active when `ears.sources` includes `http`. It listens on `ears.http.host` and `ears.http.port` (`127.0.0.1:8765` by default) and answers one clip at a time.
 
-`POST /audio` carries one clip. The body is a 16-bit WAV (`audio/wav`, `audio/x-wav` or `audio/wave`) or raw 16-bit PCM (`audio/L16` or `audio/pcm`) whose `rate` and `channels` parameters default to 16000 and 1, such as `audio/L16; rate=24000; channels=1`. Bodies are capped at 25 MiB. Query parameters: `speaker` (a name; defaults to the source) and `source` (a [connector](../../start/glossary.md#connector) tag that takes audio over HTTP; defaults to `http`). Every request needs `Authorization: Bearer <listener key>`, on loopback too. The listener key is HMAC-SHA256 keyed with the trimmed control token of the label `cohost/ears-listener/v1`, written as 64 lowercase hex digits. The settings store derives it whenever the token is set and keeps it encrypted, and the control plane delivers it to `ears` alone after the container starts, so ears never holds the token and no request carries it; a client that knows the token derives the key the same way (see [Audio in](../extend/audio-in.md)). Without a delivered key every clip is answered `401`, ears logs one warning that a start through the control plane delivers the key, and `deps.http` is down. After the token is set again, **Restart all** gives ears the new key.
+`POST /audio` carries one clip. The body is a 16-bit WAV (`audio/wav`, `audio/x-wav` or `audio/wave`) or raw 16-bit PCM (`audio/L16` or `audio/pcm`) whose `rate` and `channels` parameters default to 16000 and 1, such as `audio/L16; rate=24000; channels=1`. Bodies are capped at 25 MiB. Query parameters: `speaker` (a name; defaults to the source) and `source` (a [connector](../../start/glossary.md#connector) tag that takes audio over HTTP; defaults to `http`). Every request needs `Authorization: Bearer <listener key>`, on loopback too. The listener key is HMAC-SHA256 keyed with the trimmed control token of the label `cohost/ears-listener/v1`, written as 64 lowercase hex digits. The settings store derives it whenever the token is set and keeps it encrypted, and the control plane delivers it to `ears` alone after the container starts, so ears never holds the token and no request carries it. A client is given the key, never the token: `mise run config:listener-key` prints it, alone on standard output, for a pipe into the client (see [Audio in](../extend/audio-in.md)). Without a delivered key every clip is answered `401`, ears logs one warning that a start through the control plane delivers the key, and `deps.http` is down. After the token is set again, **Restart all** gives ears the new key.
 
 | Status | Meaning |
 | --- | --- |
@@ -224,5 +229,5 @@ Active when `ears.sources` includes `http`. It listens on `ears.http.host` and `
 | `503` | Too many clips are waiting |
 
 ```bash
-curl -X POST -H "Authorization: Bearer $(printf %s cohost/ears-listener/v1 | openssl dgst -sha256 -hmac "$CONTROL_TOKEN" | sed 's/^.*= //')" -H 'Content-Type: audio/wav' --data-binary @clip.wav 'http://127.0.0.1:8765/audio?speaker=Chris'
+mise run config:listener-key | sed 's/^/Authorization: Bearer /' | curl -X POST -H @- -H 'Content-Type: audio/wav' --data-binary @clip.wav 'http://127.0.0.1:8765/audio?speaker=Chris'
 ```

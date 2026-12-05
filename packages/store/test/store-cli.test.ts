@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { parseYaml } from "@cohost/config";
 import { checkStore, storeFile } from "../src/index.js";
 import { RESET_CONFIRMATION, runCli } from "../src/cli/run.js";
@@ -227,6 +227,66 @@ test("mise.toml runs each config:* task through the store's entry point after bu
     assert.deepEqual(task.run, ["tsc -b packages/store", `node packages/store/dist/cli/index.js ${t}`], t);
     assert.deepEqual(task.depends, ["build:native", "install"], t);
   }
+});
+
+// @spec STORE-TASK-007
+test("config:listener-key prints the stored ears listener key alone on standard output, with a line on standard error only on a terminal", async () => {
+  const sb = sandbox();
+  assert.equal(await runCli(["token", "--stdin"], fakeIo({ stdin: TOKEN }), sb.opts), 0);
+  const s = await sb.open();
+  const key = s.earsListenerKey();
+  s.close();
+  assert.match(key ?? "", /^[0-9a-f]{64}$/);
+
+  let io = fakeIo();
+  assert.equal(await runCli(["listener-key"], io, sb.opts), 0, io.stderr);
+  assert.equal(io.stdout, `${key}\n`, "the key and one newline, nothing else");
+  assert.equal(io.stderr, "", "piped: nothing on standard error either");
+
+  io = fakeIo({ tty: true });
+  assert.equal(await runCli(["listener-key"], io, sb.opts), 0, io.stderr);
+  assert.equal(io.stdout, `${key}\n`, "on a terminal standard output is still the key alone");
+  assert.match(io.stderr, /^[^\n]*ears listener key[^\n]*\n$/, "one line on standard error");
+  assert.match(io.stderr, /send audio to ears/);
+  assert.match(io.stderr, /control token is set again/);
+  assert.ok(!io.stderr.includes(key!), "the line does not repeat the key");
+
+  // The built entry point, with standard output a pipe: what `mise run config:listener-key | <program>` hands the program.
+  const r = spawnSync(process.execPath, [join(repo, "packages", "store", "dist", "cli", "index.js"), "listener-key"], { cwd: repo, encoding: "utf8", env: { ...process.env, COHOST_TEST_ENV: "1", COHOST_DATA_DIR: sb.data, COHOST_KEY_FILE: sb.keyFile } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, `${key}\n`);
+  assert.equal(r.stderr, "");
+
+  assert.equal(await runCli(["listener-key", "extra"], fakeIo(), sb.opts), 1, "it takes no argument");
+});
+
+// @spec STORE-TASK-007
+test("config:listener-key exits 1 with one line naming config:token, and nothing on standard output, while no listener key is stored", async () => {
+  const sb = sandbox();
+  (await sb.open()).close();
+  for (const tty of [false, true]) {
+    const io = fakeIo({ tty });
+    assert.equal(await runCli(["listener-key"], io, sb.opts), 1);
+    assert.equal(io.stdout, "");
+    assert.match(io.stderr, /^[^\n]*no ears listener key[^\n]*mise run config:token[^\n]*\n$/);
+  }
+  // After the credentials are deleted the key is gone until the token is set or checked again (STORE-KEY-009).
+  assert.equal(await runCli(["token", "--stdin"], fakeIo({ stdin: TOKEN }), sb.opts), 0);
+  assert.equal(await runCli(["listener-key"], fakeIo(), sb.opts), 0);
+  assert.equal(await runCli(["reset-credentials"], fakeIo({ typed: [RESET_CONFIRMATION] }), sb.opts), 0);
+  const io = fakeIo();
+  assert.equal(await runCli(["listener-key"], io, sb.opts), 1);
+  assert.equal(io.stdout, "");
+});
+
+// @spec STORE-TASK-007
+test("mise.toml's config:listener-key has no dependency and sends its build output to standard error, so its standard output is the key alone", () => {
+  const listed = JSON.parse(execFileSync("mise", ["tasks", "ls", "--json", "--hidden"], { cwd: repo, encoding: "utf8", env: { ...process.env, MISE_QUIET: "1" } })) as { name: string; run: string[]; depends: string[]; raw: boolean }[];
+  const task = listed.find((t) => t.name === "config:listener-key");
+  assert.ok(task, "config:listener-key");
+  assert.deepEqual(task.depends, [], "a dependency's output would reach standard output under mise run");
+  assert.deepEqual(task.run, ["mise run build:native install >&2", "tsc -b packages/store >&2", "node packages/store/dist/cli/index.js listener-key"]);
+  assert.equal(task.raw, true);
 });
 
 // @spec STORE-KEY-002, STORE-IO-002

@@ -127,10 +127,16 @@ pub enum Disposition {
     Drop(String),
 }
 
-// @spec EARS-SRC-020
+/// A 401 means ears holds another listener key than the one this helper read at its start: the
+/// drop line says what to do about it (EARS-SRC-021).
+// @spec EARS-SRC-020, EARS-SRC-021
 pub fn disposition(err: &PostError) -> Disposition {
     if err.is_retryable() {
         Disposition::Retry
+    } else if *err == PostError::Status(401) {
+        Disposition::Drop(format!(
+            "dropped a clip: {err}: ears refused the listener key; start the helper again so it reads the current key (mise run desktop-audio, or the pipe from mise run config:listener-key), and restart ears if the control token was set since ears started"
+        ))
     } else {
         Disposition::Drop(format!("dropped a clip: {err}"))
     }

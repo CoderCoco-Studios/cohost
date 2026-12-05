@@ -770,7 +770,7 @@ const versionProblems = (files: [string, string][]): string[] => {
 test("every workspace package.json and every crate has the root package.json's version: the crates of crates/ inherit it from the root Cargo.toml", () => {
   const files = [...workspacePackageJsons(), ...cargoManifests()].map((f) => [f, readRepo(f)] as [string, string]);
   assert.equal(files.filter(([f]) => f.endsWith("package.json")).length, 23);
-  assert.equal(files.filter(([f]) => f.startsWith("crates/")).length, 8);
+  assert.equal(files.filter(([f]) => f.startsWith("crates/")).length, 9);
   assert.deepEqual(files.filter(([f]) => f.startsWith("examples/")).map(([f]) => f), ["examples/Cargo.toml", "examples/modules/rust/Cargo.toml", "examples/rust-bus/Cargo.toml"]);
   assert.deepEqual(versionProblems(files), []);
 });

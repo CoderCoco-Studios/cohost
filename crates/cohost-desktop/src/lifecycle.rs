@@ -6,7 +6,7 @@ use serde_json::Value;
 pub const PROBE_TIMEOUT_MS: u64 = 2000;
 /// The most the app waits for the server to stop before it gives up and exits 1.
 pub const STOP_TIMEOUT_SECS: u64 = 10;
-/// The exit status of a second launch that raised the first app's window.
+/// The exit status of a second launch once the first app has answered its raise request with 204.
 pub const RAISE_STATUS: i32 = 0;
 /// What the app does when it stops, in order; it starts, stops or restarts no Compose service (DESK-PROC-005).
 pub const STOP_STEPS: [&str; 1] = ["stop the server"];
@@ -39,7 +39,7 @@ pub struct BindFailure {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum StartPlan {
-    /// A running app answered: ask it to raise its window, start no server, exit 0.
+    /// A running app answered: ask it to raise its window and start no server; the exit is 0 once it has answered 204.
     Raise,
     /// Run the server, and open the window.
     Serve,

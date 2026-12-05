@@ -29,6 +29,12 @@ export { outboxPath, writePersonalityOutbox, readPersonalityOutbox, sha256Hex, t
  */
 export { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
+/**
+ * The JSON text of the napi boundary, written and read with the markers of the numbers JSON cannot write, for `@cohost/store`'s
+ * facade, whose addon holds the same value tree (native-core CORE-BND-001).
+ */
+export { toJson as toBoundaryJson, json as fromBoundaryJson } from "./native.js";
+
 /** Required env var, throws a readable error if missing. */
 // @spec CFG-ENV-007
 export function env(name: string): string {

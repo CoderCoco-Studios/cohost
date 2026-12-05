@@ -175,7 +175,7 @@ test("build, type-check and lint tasks run build:native first, and test:rust run
 });
 
 // @spec CORE-BLD-003
-test("cohost-store compiles its SQLite into the crate", { todo: TODO }, () => {
+test("cohost-store compiles its SQLite into the crate", () => {
   const text = readRepo("crates/cohost-store/Cargo.toml");
   assert.match(text, /bundled/);
 });

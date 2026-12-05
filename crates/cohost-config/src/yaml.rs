@@ -360,7 +360,8 @@ fn needs_quotes(s: &str) -> bool {
     if s.is_empty()
         || s.starts_with(char::is_whitespace)
         || s.ends_with(char::is_whitespace)
-        || s.chars().any(|c| c.is_control() && c != '\t')
+        || s.chars()
+            .any(|c| (c.is_control() && c != '\t') || c == '\u{2028}' || c == '\u{2029}')
     {
         return true;
     }
@@ -416,7 +417,15 @@ fn quote(s: &str) -> String {
     if s.contains('"') && !s.contains('\'') && !s.chars().any(char::is_control) {
         return format!("'{s}'");
     }
-    serde_json::to_string(s).expect("a string encodes")
+    let mut out = serde_json::to_string(s).expect("a string encodes");
+    // JSON leaves the next line, line separator and paragraph separator as they are; inside a YAML double-quoted scalar each is a line break.
+    if out.contains(['\u{85}', '\u{2028}', '\u{2029}']) {
+        out = out
+            .replace('\u{85}', "\\N")
+            .replace('\u{2028}', "\\L")
+            .replace('\u{2029}', "\\P");
+    }
+    out
 }
 
 fn scalar(v: &Value) -> String {
@@ -447,8 +456,17 @@ fn scalar(v: &Value) -> String {
     }
 }
 
+/// Whether a string is written as a scalar (plain or quoted) and not as a literal block: one with no line break, or one a block cannot
+/// carry back exactly (a control character other than the line feed, a carriage return, a first line that starts with a space or tab, or
+/// nothing but blank lines).
 fn is_scalar_text(s: &str) -> bool {
-    !s.contains('\n')
+    if !s.contains('\n') {
+        return true;
+    }
+    let first = s.lines().find(|l| !l.is_empty());
+    s.chars()
+        .any(|c| (c.is_control() && c != '\n') || c == '\u{2028}' || c == '\u{2029}')
+        || first.is_none_or(|l| l.starts_with([' ', '\t']))
 }
 
 fn dump_into(v: &Value, indent: usize, out: &mut String) {
@@ -477,14 +495,7 @@ fn dump_into(v: &Value, indent: usize, out: &mut String) {
                 match val {
                     Value::Object(m) if !m.is_empty() => dump_into(val, indent + 2, out),
                     Value::Array(a) if !a.is_empty() => dump_into(val, indent + 2, out),
-                    Value::String(s) if !is_scalar_text(s) => {
-                        out.push_str("|-\n");
-                        for line in s.split('\n') {
-                            out.push_str(&" ".repeat(indent + 2));
-                            out.push_str(line);
-                            out.push('\n');
-                        }
-                    }
+                    Value::String(s) if !is_scalar_text(s) => block_scalar(s, indent + 2, out),
                     other => {
                         out.push_str(&if other.is_object() {
                             "{}".into()
@@ -505,6 +516,28 @@ fn dump_into(v: &Value, indent: usize, out: &mut String) {
     }
 }
 
+/// A multi-line string as a literal block scalar whose chomping indicator keeps the text's trailing newlines: `|-` for none, `|` for
+/// one, `|+` for more, so it reads back as the same string. Blank lines carry no padding.
+fn block_scalar(s: &str, indent: usize, out: &mut String) {
+    let body = s.trim_end_matches('\n');
+    let trailing = s.len() - body.len();
+    out.push_str(match trailing {
+        0 => "|-\n",
+        1 => "|\n",
+        _ => "|+\n",
+    });
+    for line in body.split('\n') {
+        if !line.is_empty() {
+            out.push_str(&" ".repeat(indent));
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    for _ in 1..trailing {
+        out.push('\n');
+    }
+}
+
 fn dump_value_after_key(val: &Value, indent: usize, out: &mut String) {
     match val {
         Value::Object(m) if !m.is_empty() => {
@@ -518,12 +551,8 @@ fn dump_value_after_key(val: &Value, indent: usize, out: &mut String) {
         Value::Object(_) => out.push_str(" {}\n"),
         Value::Array(_) => out.push_str(" []\n"),
         Value::String(s) if !is_scalar_text(s) => {
-            out.push_str(" |-\n");
-            for line in s.split('\n') {
-                out.push_str(&" ".repeat(indent + 2));
-                out.push_str(line);
-                out.push('\n');
-            }
+            out.push(' ');
+            block_scalar(s, indent + 2, out);
         }
         other => {
             out.push(' ');
@@ -540,14 +569,7 @@ fn dump_value_after_key(val: &Value, indent: usize, out: &mut String) {
 pub fn dump_yaml(v: &Value) -> String {
     let mut out = String::new();
     match v {
-        Value::String(s) if !is_scalar_text(s) => {
-            out.push_str("|-\n");
-            for line in s.split('\n') {
-                out.push_str("  ");
-                out.push_str(line);
-                out.push('\n');
-            }
-        }
+        Value::String(s) if !is_scalar_text(s) => block_scalar(s, 2, &mut out),
         _ => dump_into(v, 0, &mut out),
     }
     out

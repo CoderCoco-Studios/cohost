@@ -4,7 +4,9 @@
 
 ## Status
 
-**#385 emotion map editor:** 70 specs: 69 `[x]`, 1 `[ ]`, 0 `[D]`. An emotion map save from the dashboard rewrites the projections of the units that declare the `expressions` document (STORE-PROJ-007, `expressionsUnits()`); see the index entry for the open gaps.
+**#416 texts, built:** 74 specs: 73 `[x]`, 1 `[ ]`, 0 `[D]`; the write refuses a personality or a credential that holds an unpaired UTF-16 surrogate at `personality` or the credential's path (STORE-SET-009, `text_issue` in `crates/cohost-store/src/store.rs`); a settings tree, a map of sections and an import plan cross the facade with such a text as given, an import of a plan that holds one is refused at its key, and an export's or a part's text that holds one is an issue of that file (STORE-SET-010, STORE-IO-007; `crates/cohost-store/src/codec.rs`, `crates/cohost-store-node/src/lib.rs`). Tests: `packages/store/test/store-text.test.ts`, `crates/cohost-store/tests/store.rs`, `codec.rs`.
+
+**#385 emotion map editor:** 71 specs: 70 `[x]`, 1 `[ ]`, 0 `[D]`. An emotion map save from the dashboard rewrites the projections of the units that declare the `expressions` document (STORE-PROJ-007, `expressionsUnits()`); see the index entry for the open gaps.
 
 **#393 no `.env`, step 1 built:** 69 specs: 68 `[x]`, 1 `[ ]`, 0 `[D]`.
 
@@ -25,16 +27,16 @@
 - docs/intent/settings-store/settings-store-design.md
 
 ### EARS
-- docs/intent/settings-store/settings-store-specs.md (70 specs, prefix `STORE`: 69 `[x]`, 1 `[ ]`, 0 `[D]`)
+- docs/intent/settings-store/settings-store-specs.md (74 specs, prefix `STORE`: 73 `[x]`, 1 `[ ]`, 0 `[D]`)
 
 ### Tests
-- packages/store/test/store-db.test.ts, store-keys.test.ts, store-token.test.ts, store-write.test.ts, store-io.test.ts, store-cli.test.ts, store-boundary.test.ts, store-outbox.test.ts
+- packages/store/test/store-db.test.ts, store-keys.test.ts, store-token.test.ts, store-write.test.ts, store-io.test.ts, store-cli.test.ts, store-boundary.test.ts, store-outbox.test.ts, store-text.test.ts
 - packages/store/test/store-project.test.ts, store-peek.test.ts
 - packages/config/test/projection.test.ts; packages/shared/test/credentials.test.ts, state.test.ts; packages/control/test/manifest-contract.test.ts, provision.test.ts, run-unit.test.ts, cli-deliver.test.ts, healthcheck.test.ts
 - services/dashboard/test/recovery.test.ts, recovery-start.test.ts, settings.test.ts, secrets.test.ts, expressions.test.ts, routes.test.ts, service.test.ts, deliver.test.ts, unlock.test.ts
 
 ### Code
-- packages/store/src/ (`db.ts`, `store.ts`, `keys.ts`, `token.ts`, `paths.ts`, `errors.ts`, `codec.ts`, `outbox.ts`, `project.ts`, `deliver.ts`, `cli/`); the `config:*` tasks of `mise.toml`
+- crates/cohost-store/src/ (`db.rs`, `store.rs`, `keys.rs`, `token.rs`, `recovery.rs`, `codec.rs`, `outbox.rs`, `projection.rs`, `delivery.rs`), crates/cohost-store-node/, packages/store/src/ (the facade: `native.ts`, `store.ts`, `keys.ts`, `token.ts`, `paths.ts`, `errors.ts`, `codec.ts`, `outbox.ts`, `project.ts`, `deliver.ts`, `cli/`); the `config:*` tasks of `mise.toml`
 - packages/config/src/units.ts, projection.ts, outbox.ts; packages/shared/src/credentials.ts, state.ts
 - packages/control/src/provision.ts, run-unit.ts; services/dashboard/src/recovery.ts, settings.ts, secrets.ts, expressions.ts, access.ts, deliver.ts
 
@@ -43,7 +45,7 @@
 **Purpose:** one place for every setting and credential, with no credential on disk in plaintext and no service touching the store.
 
 **Key Components:**
-1. `db.ts`: the one wrapper of `node:sqlite`.
-2. `keys.ts`, `token.ts`: the master key file, AES-256-GCM values, the scrypt verifier, the session and listener keys.
-3. `project.ts`, `deliver.ts`: projections and the credentials message (`docker exec` into `/run/cohost`, or a pipe from the unit runner).
-4. `codec.ts`, `cli/*.ts`: export, import and the `config:*` tasks.
+1. `db.rs`: the one module of the crate that opens a database.
+2. `keys.rs`, `token.rs`: the master key file, AES-256-GCM values, the scrypt verifier, the session and listener keys.
+3. `projection.rs`, `delivery.rs`: projections and the credentials message (`docker exec` into `/run/cohost`, or a pipe from the unit runner).
+4. `codec.rs`, and the facade's `cli/*.ts`: export, import and the `config:*` tasks.

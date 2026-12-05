@@ -83,7 +83,7 @@ Every operator setting, the persona, the emotion map and every credential live i
 - Durability and atomicity: **strong**; every write is one transaction validated against the whole schema.
 - Portable and diffable: **partial**; the database is not edited by hand, and the YAML export (credentials only under a passphrase) is the diffable, movable form. Owner decision: hand-editing is given up.
 - Honest effect: **strong**; every stored value is a literal, a placeholder is refused at the write, no environment file exists and no environment variable shadows a setting, and the one override, an isolated start, is reported by the editor.
-- Moving parts: **partial**; a store package, a key file, projection and delivery steps around every start, and a unit runner for the dev loop; no new container and no new system dependency (`node:sqlite` and `node:crypto` ship with Node).
+- Moving parts: **partial**; a store package, a key file, projection and delivery steps around every start, and a unit runner for the dev loop; no new container and no new system dependency (SQLite is compiled into the store crate, and its cryptography is Rust crates).
 
 ### How an isolated start reaches a unit
 

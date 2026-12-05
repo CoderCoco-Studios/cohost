@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseYaml, safeParseConfig } from "@cohost/config";
-import { NEWER_MESSAGE, SCHEMA_VERSION, StoreError, checkStore, moveDamagedAside, restoreBackup, storeFile } from "../src/index.js";
+import { BUSY_TIMEOUT_MS, NEWER_MESSAGE, SCHEMA_VERSION, StoreError, checkStore, moveDamagedAside, restoreBackup, storeFile } from "../src/index.js";
 import { repo, sandbox } from "./helpers.js";
 
 const mode = (f: string): number => statSync(f).mode & 0o777;
@@ -53,9 +53,9 @@ test("the connection runs in WAL mode with synchronous NORMAL, foreign keys and 
   const db = raw(storeFile(sb.data));
   assert.equal(db.prepare("PRAGMA journal_mode").get()!.journal_mode, "wal");
   db.close();
-  const src = readFileSync(join(repo, "packages/store/src/store.ts"), "utf8");
-  assert.match(src, /PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;/);
-  assert.match(src, /BUSY_TIMEOUT_MS = \{ dashboard: 250, other: 5000 \}/);
+  // The other pragmas and the busy timeouts are set by the Rust crate's database module and checked in crates/cohost-store/tests/db.rs;
+  // the facade carries the generated constants.
+  assert.deepEqual({ ...BUSY_TIMEOUT_MS }, { dashboard: 250, other: 5000 });
 });
 
 // @spec STORE-DB-005, STORE-IO-005, STORE-DB-010
@@ -85,6 +85,44 @@ test("a seed that does not validate refuses the store and leaves no store file",
   assert.equal(e.kind, "invalid");
   assert.match(e.message, /cohost\.name/);
   assert.equal(existsSync(storeFile(sb.data)), false);
+});
+
+// @spec STORE-DB-009
+test("a first open that fails on the master key leaves no store file, so the next open creates and seeds the store", async () => {
+  const sb = sandbox();
+  const keyDir = dirname(sb.keyFile);
+  mkdirSync(keyDir, { recursive: true });
+  chmodSync(keyDir, 0o770);
+  const e = await rejection(sb.open());
+  assert.equal(e.kind, "key-mode");
+  assert.deepEqual(existsSync(join(sb.data, "store")) ? readdirSync(join(sb.data, "store")) : [], []);
+  chmodSync(keyDir, 0o700);
+  const s = await sb.open();
+  try {
+    assert.ok(Object.keys(s.sections()).length > 0, "the store is seeded");
+    assert.equal(typeof s.personality(), "string");
+  } finally { s.close(); }
+  assert.deepEqual(await checkStore(sb.opts), []);
+});
+
+// @spec STORE-DB-004, STORE-RCV-001, STORE-TASK-006
+test("a store file SQLite cannot open is a damaged store: checkStore reports it and a restore moves it aside", async () => {
+  const other = sandbox();
+  const o = await other.open();
+  const backup = await o.backup();
+  o.close();
+  const sb = sandbox();
+  mkdirSync(storeFile(sb.data), { recursive: true });
+  const e = await rejection(sb.open());
+  assert.equal(e.kind, "damaged");
+  assert.ok(e.message.includes(storeFile(sb.data)), e.message);
+  assert.deepEqual(await checkStore(sb.opts), [{ cause: "damaged", message: e.message }]);
+  mkdirSync(dirname(sb.keyFile), { recursive: true, mode: 0o700 });
+  writeFileSync(sb.keyFile, readFileSync(other.keyFile), { mode: 0o600 });
+  await restoreBackup(backup, sb.opts);
+  assert.ok(statSync(storeFile(sb.data)).isFile());
+  assert.ok(readdirSync(join(sb.data, "store")).some((f) => f.startsWith("cohost.db.damaged-")));
+  assert.deepEqual(await checkStore(sb.opts), []);
 });
 
 // @spec STORE-DB-004

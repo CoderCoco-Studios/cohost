@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -39,6 +40,25 @@ test("a write that carries a stale revision applies nothing and returns the curr
   assert.deepEqual(s.setKey("cohost.timezone", "Europe/Oslo", { expectedRevision: rev }), { ok: false, conflict: true, revision: rev + 1 });
   assert.equal(s.config().cohost.timezone, "UTC");
   s.close();
+});
+
+// @spec STORE-SET-003
+test("an expected revision that is no integer the store can hold is a conflict, and only an absent one is unconditional", async () => {
+  const sb = sandbox();
+  const s = await sb.open();
+  try {
+    const rev = s.revision();
+    for (const expectedRevision of [1e20, rev + 0.5, Number.NaN, Number.POSITIVE_INFINITY, -1, null, String(rev)] as unknown as number[]) {
+      const conflict = { ok: false, conflict: true, revision: rev };
+      assert.deepEqual(s.write({ personality: "x" }, { expectedRevision }), conflict, `write with ${String(expectedRevision)}`);
+      assert.deepEqual(s.setKey("cohost.timezone", "UTC", { expectedRevision }), conflict, `setKey with ${String(expectedRevision)}`);
+      assert.deepEqual(s.resetKey("cohost.timezone", { expectedRevision }), conflict, `resetKey with ${String(expectedRevision)}`);
+      assert.deepEqual(await s.writeWithRetry({ personality: "x" }, { expectedRevision }), conflict, `writeWithRetry with ${String(expectedRevision)}`);
+    }
+    assert.equal(s.revision(), rev);
+    assert.deepEqual(s.write({ personality: "x" }, { expectedRevision: undefined }), { ok: true, revision: rev + 1 });
+    assert.deepEqual(s.write({ personality: "y" }), { ok: true, revision: rev + 2 });
+  } finally { s.close(); }
 });
 
 // @spec STORE-SET-005, STORE-SET-007
@@ -94,19 +114,30 @@ test("no file of the package but store.ts changes the settings, documents or sec
 test("a write blocked past the busy timeout fails naming the store and changes nothing; the dashboard's write retries and then succeeds", async () => {
   const sb = sandbox();
   const dash = await sb.open({ profile: "dashboard" });
-  const blocker = new DatabaseSync(storeFile(sb.data));
-  blocker.exec("BEGIN IMMEDIATE");
-  const rev = dash.revision();
-  const t0 = performance.now();
-  assert.throws(() => dash.setKey("cohost.timezone", "Asia/Seoul"), (e: StoreError) => e.kind === "busy" && e.message.includes(storeFile(sb.data)) && e.message.includes("SQLITE_BUSY"));
-  assert.ok(performance.now() - t0 < 1000, "the dashboard waits about 250 ms, not 5 s");
-  const pending = dash.writeWithRetry({ sections: { cohost: { ...sec(dash, "cohost"), timezone: "Asia/Seoul" } } });
-  setTimeout(() => blocker.exec("COMMIT"), 400);
-  const r = await pending;
-  assert.equal(r.ok, true);
-  assert.equal(dash.revision(), rev + 1);
-  blocker.close();
-  dash.close();
+  // Another program holds the write lock: a child process, since SQLite's file locks do not conflict between two library copies
+  // inside one process (the addon's and node:sqlite's).
+  const holder = spawn(process.execPath, ["-e", `
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(process.argv[1]);
+    db.exec("BEGIN IMMEDIATE");
+    process.stdout.write("locked\\n");
+    process.stdin.once("data", () => { db.exec("COMMIT"); db.close(); process.exit(0); });
+  `, storeFile(sb.data)], { stdio: ["pipe", "pipe", "inherit"] });
+  await new Promise<void>((resolve) => holder.stdout.once("data", () => { resolve(); }));
+  try {
+    const rev = dash.revision();
+    const t0 = performance.now();
+    assert.throws(() => dash.setKey("cohost.timezone", "Asia/Seoul"), (e: StoreError) => e.kind === "busy" && e.message.includes(storeFile(sb.data)) && e.message.includes("SQLITE_BUSY"));
+    assert.ok(performance.now() - t0 < 1000, "the dashboard waits about 250 ms, not 5 s");
+    const pending = dash.writeWithRetry({ sections: { cohost: { ...sec(dash, "cohost"), timezone: "Asia/Seoul" } } });
+    setTimeout(() => { holder.stdin.write("go\n"); }, 400);
+    const r = await pending;
+    assert.equal(r.ok, true);
+    assert.equal(dash.revision(), rev + 1);
+  } finally {
+    holder.kill();
+    dash.close();
+  }
 });
 
 // @spec STORE-RCV-002

@@ -49,7 +49,10 @@ test("@cohost/store depends on @cohost/config and imports nothing else outside N
 });
 
 // @spec STORE-DB-001
-test("only packages/store/src/db.ts imports node:sqlite", () => {
+test("no TypeScript file of the package opens a database: the Rust crate's db.rs is the one module that does", () => {
   const files = sources(join(repo, "packages/store/src")).filter((f) => importsOf(readFileSync(f, "utf8")).includes("node:sqlite")).map(rel);
-  assert.deepEqual(files, ["packages/store/src/db.ts"]);
+  assert.deepEqual(files, []);
+  const rust = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? rust(join(d, e.name)) : [join(d, e.name)]));
+  const opens = rust(join(repo, "crates/cohost-store/src")).filter((f) => /Connection::open/.test(readFileSync(f, "utf8"))).map(rel);
+  assert.deepEqual(opens, ["crates/cohost-store/src/db.rs"]);
 });

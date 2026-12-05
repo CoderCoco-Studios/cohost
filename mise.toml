@@ -50,14 +50,16 @@ outputs = ["node_modules/.modules.yaml"]
 [tasks."build:native"]
 description = "Build the addons (the bus into packages/bus/native/, the native-core wrappers into build/native/) and the files generated from the Rust crates"
 run = [
-  "cargo build --release -p cohost-bus-node -p cohost-config-node",
+  "cargo build --release -p cohost-bus-node -p cohost-config-node -p cohost-store-node",
   "mkdir -p packages/bus/native build/native",
   "cp target/release/libcohost_bus_node.so packages/bus/native/cohost-bus.linux-x64-gnu.node",
   "cp target/release/libcohost_config_node.so build/native/cohost-config-node.linux-x64-gnu.node",
+  "cp target/release/libcohost_store_node.so build/native/cohost-store-node.linux-x64-gnu.node",
   "cargo run --release -q -p cohost-config --bin generate -- build/native",
+  "cargo run --release -q -p cohost-store --bin generate -- build/native",
 ]
 sources = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**"]
-outputs = ["packages/bus/native/cohost-bus.linux-x64-gnu.node", "build/native/cohost-config-node.linux-x64-gnu.node", "build/native/config.schema.json", "build/native/config.d.ts", "build/native/constants.js", "build/native/constants.d.ts"]
+outputs = ["packages/bus/native/cohost-bus.linux-x64-gnu.node", "build/native/cohost-config-node.linux-x64-gnu.node", "build/native/cohost-store-node.linux-x64-gnu.node", "build/native/config.schema.json", "build/native/config.d.ts", "build/native/constants.js", "build/native/constants.d.ts", "build/native/store.constants.js", "build/native/store.constants.d.ts"]
 
 [tasks."build:ts"]
 description = "Compile every package and service (tsc -b, incremental)"
@@ -453,6 +455,11 @@ run = "tsx scripts/dev/bus-bench.ts"
 description = "Benchmark the config crate against the recorded TypeScript figures (native-core CORE-GATE-001, CORE-GATE-003)"
 depends = ["build:native", "build:ts"]
 run = "tsx scripts/dev/config-bench.ts"
+
+[tasks."bench:store"]
+description = "Benchmark the store crate against the recorded TypeScript figures (native-core CORE-GATE-001, CORE-GATE-003)"
+depends = ["build:native", "build:ts"]
+run = "tsx scripts/dev/store-bench.ts"
 
 [tasks."perf:connector"]
 description = "Play a clip into ears as a test connector"

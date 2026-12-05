@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { setLoggingSource, UNIT_SETTINGS, type UnitSettings } from "@cohost/config";
-import { credentialsMessage, messageText, openStore, pocketToken, writeProjections, type Store, type StoreOptions } from "@cohost/store";
+import { credentialsMessage, messageText, openStore, pocketToken, type Store, type StoreOptions } from "@cohost/store";
 import { SERVICE_MANIFEST, type ServiceDef } from "./manifest.js";
 import type { RuntimeResult } from "./runtime.js";
 import { OPTIONAL_SERVICES, STACK_DEFAULTS, startPlan, type StackRead, type StartPlan } from "./compose.js";
@@ -47,11 +47,7 @@ export function storeSource(root: string, opts: StoreOptions = {}): CredentialSo
   return {
     project: async () => {
       const s = await open();
-      return s.snapshot(() => {
-        const read = s.stackRead();
-        writeProjections(s, root);
-        return read;
-      });
+      return s.projectStack(root);
     },
     message: async (unit) => {
       const m = credentialsMessage(await open(), unit);

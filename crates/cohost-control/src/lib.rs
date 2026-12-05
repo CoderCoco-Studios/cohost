@@ -12,6 +12,7 @@ pub mod docker;
 pub mod exec;
 pub mod health;
 pub mod healthcheck;
+pub mod latency;
 pub mod lines;
 pub mod lock;
 pub mod logs_dir;

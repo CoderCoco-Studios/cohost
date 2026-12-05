@@ -4,7 +4,7 @@ The configuration loader, the settings store and the control plane's service and
 
 ## Status
 
-**MAPPED** — 38 specs: 0 implemented, 37 gaps, 1 deferred. Design and specs are written (#416); there is no code. The layout and build tests are written and are `todo` tests until each crate's pass, except the package names of CORE-LAY-004 and the addon check of CORE-LAY-005, which run now. The first of three epics for the desktop app: these crates, then the Rust dashboard server (#417), then the app (#365). Delivery order: config, store, control.
+**MAPPED** — 38 specs: 0 implemented, 37 gaps, 1 deferred; code has started. Config pass slice 1 is built: the crates `cohost-config` and `cohost-config-node`, the facade's addon loader and the generated constants, with paths and atomic writes running in Rust (their CFG-DIR and STORE-PROJ-002 behavior is covered by Rust tests and the existing TypeScript tests). Slice 2 is built: the Rust schema (every section, default, bound and rule of the zod schema), `validate`-style parsing, the generated JSON Schema, types and constants, and a differential test that runs the same inputs through Rust and zod. The zod schema stays until slice 5, because the editor, presentation and loader (slices 3 and 4) still read it; the bus takes `Emotion` from `constants.js` when zod leaves (CORE-SCH-004). Slice 3 is built: the YAML reader, the isolation overrides, the placeholder and unknown-key checks, the pipeline on a YAML text, the secret-path helpers, the unit declarations, and the projection loader and document readers in Rust, with the cache, the section guard and the logging of the loader's warnings left in the TypeScript facade. Slices 4 and 5 and the store and control passes are not started; the CORE specs stay `[ ]` until a crate's pass is complete. The first of three epics for the desktop app (#365): these crates, then the Rust dashboard server (#417), then the app. Delivery order: config, store, control.
 
 ## Orientation
 
@@ -35,10 +35,10 @@ The configuration loader, the settings store and the control plane's service and
 - docs/intent/native-core/native-core-specs.md (38 specs, prefix `CORE`: 0 `[x]`, 37 `[ ]`, 1 `[D]`)
 
 ### Tests
-- packages/config/test/native-core-layout.test.ts (layout and build; todo tests until each crate's pass)
+- packages/config/test/native-core-layout.test.ts (layout and build; todo tests until each crate's pass), packages/config/test/native-facade.test.ts (addon loading), packages/config/test/native-numbers.test.ts (a number that is not finite across the boundary), packages/config/test/native-text.test.ts and crates/cohost-config/tests/json_text.rs (a text with an unpaired surrogate across the boundary), packages/config/test/native-schema.test.ts (the schema), packages/config/test/native-reflex-pattern.test.ts (a reflex's pattern), packages/config/test/native-yaml.test.ts (the YAML reader), packages/config/test/native-generated.test.ts (the generated files), crates/cohost-config/tests/ (errors, paths, atomic, schema, pipeline, projection, the YAML reader's rules)
 
 ### Code
-- None yet.
+- crates/cohost-config, crates/cohost-config-node, packages/config/src/native.ts (paths, atomic writes, the error JSON, the version check, the schema and its generated files, the YAML reader, the pipeline, the unit declarations and the projection loader)
 
 ## Architecture
 

@@ -1,0 +1,17 @@
+[package]
+name = "cohost-config"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+description = "The configuration loader, schema and helpers: one Rust implementation shared by the dashboard server and the TypeScript services (native-core, CORE-LAY-001)"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+regress = "0.12"
+fancy-regex = "0.14"
+url = "2"
+serde_yaml_ng = "0.10"
+
+[dev-dependencies]
+tempfile = "3"

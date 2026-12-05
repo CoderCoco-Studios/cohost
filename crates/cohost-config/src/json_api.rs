@@ -1,0 +1,129 @@
+//! The functions the napi wrapper exposes, over JSON text: each takes and returns text and fails with a `CoreError` (CORE-BND-001).
+//! The wrapper only converts between napi values and these.
+
+use std::path::PathBuf;
+
+use serde_json::{Map, Value, json};
+
+use crate::error::CoreError;
+use crate::pipeline::{self, Overrides};
+use crate::projection::{self, LoadOptions};
+
+use crate::json_text::parse;
+
+fn object(text: &str) -> Result<Map<String, Value>, CoreError> {
+    match parse(text)? {
+        Value::Object(m) => Ok(m),
+        _ => Err(CoreError::new("invalid-json", "expected a JSON object")),
+    }
+}
+
+fn overrides(text: &str) -> Result<Overrides, CoreError> {
+    Ok(object(text)?
+        .into_iter()
+        .map(|(k, v)| (k, v.as_str().unwrap_or("").to_string()))
+        .collect())
+}
+
+fn dir_of(dir: Option<String>) -> PathBuf {
+    dir.map_or_else(crate::paths::config_dir, PathBuf::from)
+}
+
+/// `{dir?, unit?, credentials?, isolation?}` as JSON text, the result `{config, unit, file, held, warnings}` as JSON text.
+pub fn load_config(opts: &str) -> Result<String, CoreError> {
+    let o = object(opts)?;
+    let options = LoadOptions {
+        dir: o.get("dir").and_then(Value::as_str).map(PathBuf::from),
+        unit: o.get("unit").and_then(Value::as_str).map(str::to_string),
+        credentials: o
+            .get("credentials")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default(),
+        isolation: o
+            .get("isolation")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    };
+    projection::load_config(&options).map(|l| l.to_json())
+}
+
+/// `{file, projection: {unit, revision, sections, documents}}` as JSON text.
+pub fn read_projection(dir: Option<String>) -> Result<String, CoreError> {
+    let (file, p) = projection::read_projection(&dir_of(dir))?;
+    Ok(json!({"file": file.display().to_string(), "projection": {"format": projection::PROJECTION_FORMAT, "unit": p.unit, "revision": p.revision, "sections": p.sections, "documents": p.documents}}).to_string())
+}
+
+pub fn load_personality(dir: Option<String>) -> Result<String, CoreError> {
+    projection::load_personality(&dir_of(dir))
+}
+
+/// The emotion map of the projection, as JSON text.
+pub fn load_expressions(dir: Option<String>) -> Result<String, CoreError> {
+    projection::load_expressions(&dir_of(dir)).map(|v| v.to_string())
+}
+
+/// The YAML pipeline: `secrets` and `overrides` are JSON objects; the result is the pipeline's JSON.
+pub fn parse_config_text(
+    text: &str,
+    secrets: &str,
+    overrides_json: &str,
+) -> Result<String, CoreError> {
+    Ok(
+        pipeline::parse_config_text(text, &object(secrets)?, &overrides(overrides_json)?)
+            .to_string(),
+    )
+}
+
+/// A `COHOST_ISOLATION` value (or the process's own when `None`) as a JSON object of override name to value.
+pub fn decode_isolation(value: Option<String>) -> Result<String, CoreError> {
+    let decoded = pipeline::decode_isolation(value.as_deref())?;
+    Ok(Value::Object(
+        decoded
+            .into_iter()
+            .map(|(k, v)| (k, Value::String(v)))
+            .collect(),
+    )
+    .to_string())
+}
+
+pub fn encode_isolation(overrides_json: &str) -> Result<String, CoreError> {
+    pipeline::encode_isolation(&overrides(overrides_json)?)
+}
+
+/// `[{name, key}]` as JSON text.
+pub fn isolation_overridden_keys(value: Option<String>) -> String {
+    let value = value.or_else(|| std::env::var(pipeline::ISOLATION_ENV).ok());
+    Value::Array(
+        pipeline::isolation_overridden_keys(value.as_deref())
+            .into_iter()
+            .map(|(name, key)| json!({"name": name, "key": key}))
+            .collect(),
+    )
+    .to_string()
+}
+
+/// `[{path, message}]` as JSON text.
+pub fn placeholder_issues(raw: &str) -> Result<String, CoreError> {
+    let issues = pipeline::placeholder_issues(&parse(raw)?, "");
+    Ok(Value::Array(
+        issues
+            .into_iter()
+            .map(|i| json!({"path": i.path, "message": i.message}))
+            .collect(),
+    )
+    .to_string())
+}
+
+pub fn coerce_empty_numbers(raw: &str) -> Result<String, CoreError> {
+    Ok(pipeline::coerce_empty_numbers(&parse(raw)?).to_string())
+}
+
+pub fn unit_settings() -> String {
+    crate::units::unit_settings_json().to_string()
+}
+
+/// YAML text as JSON text, or the failure's position as a `yaml` error.
+pub fn parse_yaml(text: &str) -> Result<String, CoreError> {
+    projection::parse_yaml_value(text).map(|v| v.to_string())
+}

@@ -16,12 +16,11 @@ const code = nativeSrc.split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).
 // @spec BUS-NAT-BLD-002
 test("build:native builds the addon crate and copies the library, and every task that starts a program importing @cohost/bus runs it first", () => {
   const native = task("build:native");
-  assert.deepEqual(native.run, [
-    "cargo build --release -p cohost-bus-node",
-    "mkdir -p packages/bus/native",
-    "cp target/release/libcohost_bus_node.so packages/bus/native/cohost-bus.linux-x64-gnu.node",
-  ]);
-  assert.deepEqual(native.outputs, ["packages/bus/native/cohost-bus.linux-x64-gnu.node"], "skipped while the addon is newer than its sources");
+  // The task also builds the native-core wrappers and their generated files (native-core CORE-BLD-001); the bus's own steps are the ones asserted here.
+  assert.match(native.run[0]!, /^cargo build --release -p cohost-bus-node\b/);
+  assert.ok(native.run.some((c) => c.startsWith("mkdir -p packages/bus/native")));
+  assert.ok(native.run.includes("cp target/release/libcohost_bus_node.so packages/bus/native/cohost-bus.linux-x64-gnu.node"));
+  assert.ok(native.outputs && Array.isArray(native.outputs) && native.outputs.includes("packages/bus/native/cohost-bus.linux-x64-gnu.node"), "skipped while the addon is newer than its sources");
   assert.deepEqual(native.sources, ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**"]);
   const devTasks = [...miseTasks().keys()].filter((n) => n.startsWith("dev:"));
   assert.ok(devTasks.length > 0);

@@ -46,6 +46,7 @@ COPY pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json tsconfig.json ./
 COPY packages ./packages
 COPY services ./services
 COPY --from=native /app/packages/bus/native/cohost-bus.linux-x64-gnu.node ./packages/bus/native/cohost-bus.linux-x64-gnu.node
+COPY --from=native /app/build/native ./build/native
 RUN MISE_TASK_RUN_AUTO_INSTALL=false mise run build:ts
 
 # The runtime carries neither mise, pnpm, Zig nor a Rust toolchain. Its Node is exactly mise.toml's.

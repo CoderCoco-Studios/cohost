@@ -1,6 +1,4 @@
-import { writeFileSync, renameSync, unlinkSync } from "node:fs";
-import { randomBytes } from "node:crypto";
-import { basename, dirname, join } from "node:path";
+import { nativeWriteFileAtomic } from "./native.js";
 
 /**
  * Replace `file` with `text` through a temporary file in the same directory and a rename, so a failed write leaves the
@@ -11,12 +9,5 @@ import { basename, dirname, join } from "node:path";
  */
 // @spec STORE-PROJ-002
 export function writeFileAtomic(file: string, text: string, opts: { mode?: number } = {}): void {
-  const tmp = join(dirname(file), `.${basename(file)}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
-  try {
-    writeFileSync(tmp, text, { encoding: "utf8", flag: "wx", ...(opts.mode !== undefined ? { mode: opts.mode } : {}) });
-    renameSync(tmp, file);
-  } catch (e) {
-    try { unlinkSync(tmp); } catch { /* the temp file was never created */ }
-    throw e;
-  }
+  nativeWriteFileAtomic(file, text, opts.mode);
 }

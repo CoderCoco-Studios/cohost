@@ -1,23 +1,16 @@
-import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { nativeConfigDir, nativeDataDir, nativeFindWorkspaceRoot } from "./native.js";
 
 /**
  * Walk up from `start` to the nearest dir containing pnpm-workspace.yaml.
  * The `dev:<service>` mise tasks and the memory one-shots run with cwd set to the package dir, so cwd alone isn't the repo root.
+ * The Rust implementation is `crates/cohost-config` (native-core).
  */
-export function findWorkspaceRoot(start = process.cwd()): string | undefined {
-  let dir = resolve(start);
-  for (;;) {
-    if (existsSync(join(dir, "pnpm-workspace.yaml"))) return dir;
-    const parent = dirname(dir);
-    if (parent === dir) return undefined;
-    dir = parent;
-  }
+export function findWorkspaceRoot(start?: string): string | undefined {
+  return nativeFindWorkspaceRoot(start);
 }
 
 // @spec CFG-DIR-001, CFG-DIR-002
-export const configDir = (): string =>
-  resolve(process.env.CONFIG_DIR ?? join(findWorkspaceRoot() ?? process.cwd(), "config"));
+export const configDir = (): string => nativeConfigDir();
 
 /**
  * Where services keep generated files they must remember across restarts: `data` under the workspace root (cwd when there is
@@ -28,10 +21,5 @@ export const configDir = (): string =>
  */
 // @spec CFG-DIR-006, CFG-DIR-007
 export function dataDir(): string {
-  const fixed = resolve(findWorkspaceRoot() ?? process.cwd(), "data");
-  if (!process.env.COHOST_TEST_ENV) return fixed;
-  const named = process.env.COHOST_DATA_DIR;
-  if (named) return resolve(named);
-  // A test that got here would read or write the checkout's data/, so it fails instead.
-  throw new Error(`COHOST_TEST_ENV is set but COHOST_DATA_DIR is not: refusing the default data directory ${fixed}; a test must point COHOST_DATA_DIR at a temporary directory`);
+  return nativeDataDir();
 }

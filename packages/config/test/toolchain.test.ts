@@ -263,10 +263,19 @@ test("install runs the frozen pnpm install over the manifests; build:native buil
   assert.deepEqual(install.sources, ["pnpm-lock.yaml", "pnpm-workspace.yaml", "package.json", "packages/*/package.json", "services/*/package.json"]);
   assert.deepEqual(install.outputs, ["node_modules/.modules.yaml"]);
   const native = task("build:native");
-  assert.equal(native.run[0], "cargo build --release -p cohost-bus-node");
-  assert.equal(native.run.at(-1), "cp target/release/libcohost_bus_node.so packages/bus/native/cohost-bus.linux-x64-gnu.node");
+  assert.match(native.run[0]!, /^cargo build --release -p cohost-bus-node( -p cohost-[a-z]+-node)*$/);
+  assert.ok(native.run.includes("cp target/release/libcohost_bus_node.so packages/bus/native/cohost-bus.linux-x64-gnu.node"));
+  assert.ok(native.run.includes("cp target/release/libcohost_config_node.so build/native/cohost-config-node.linux-x64-gnu.node"));
+  assert.match(native.run.at(-1)!, /^cargo run --release -q -p cohost-config --bin generate -- build\/native$/);
   assert.deepEqual(native.sources, ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**"]);
-  assert.deepEqual(native.outputs, ["packages/bus/native/cohost-bus.linux-x64-gnu.node"]);
+  assert.deepEqual(native.outputs, [
+    "packages/bus/native/cohost-bus.linux-x64-gnu.node",
+    "build/native/cohost-config-node.linux-x64-gnu.node",
+    "build/native/config.schema.json",
+    "build/native/config.d.ts",
+    "build/native/constants.js",
+    "build/native/constants.d.ts",
+  ]);
 });
 
 // @spec DEPLOY-TOOL-008
@@ -279,7 +288,7 @@ test("docs:build declares the docs, the docs check, the examples and the README 
 // @spec DEPLOY-TOOL-009
 test("the task dependencies are exactly the specified graph", () => {
   const want: Record<string, string[]> = {
-    "build:ts": ["install"], "build:ui": ["build:ts"], typecheck: ["install"], "dashboard:ui": ["build:ts"], deliver: ["build:native", "install"],
+    "build:ts": ["build:native", "install"], "build:ui": ["build:ts"], typecheck: ["build:native", "install"], "dashboard:ui": ["build:ts"], deliver: ["build:native", "install"],
     "stub:llm": ["install"], "stub:tts": ["install"], "docs:build": ["install"], "docs:dev": ["install"], "docs:preview": ["install"],
     build: ["build:native", "build:ts", "build:ui"], "lint:ts": ["typecheck"], lint: ["lint:rust", "lint:ts"], test: ["build", "test:rust"],
     "test:launch": ["build", "doctor:docker"], "test:live": ["build", "doctor:docker"], reflect: ["build:native", "build:ts"], consolidate: ["build:native", "build:ts"], reembed: ["build:native", "build:ts"],
@@ -288,7 +297,7 @@ test("the task dependencies are exactly the specified graph", () => {
     "infra:up": ["doctor:docker"], "infra:down": ["doctor:docker"], smoke: ["doctor:docker"],
     "test:file": ["build"], "doctor:libatomic": [], install: [], "build:native": [], "lint:rust": [], "test:rust": [], "test:only": [], "lid-check": [], cla: [], doctor: [], "doctor:docker": [],
   };
-  for (const n of CONFIG_TASKS) want[n] = ["install"];
+  for (const n of CONFIG_TASKS) want[n] = ["build:native", "install"];
   for (const s of devServices) want[`dev:${s}`] = ["build:native", "build:ts"];
   for (const [name, deps] of Object.entries(want)) assert.deepEqual([...task(name).depends].toSorted(), [...deps].toSorted(), name);
   // The UI bundles @cohost/shared from its dist/, so a change to the shared sources must rebuild it.

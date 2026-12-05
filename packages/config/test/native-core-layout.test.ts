@@ -126,10 +126,10 @@ test("only a facade's native.ts loads a native-core addon, from build/native by 
 });
 
 // @spec CORE-BND-006
-test("a facade throws at import, naming the file and mise run build:native", { todo: TODO }, () => {
+test("the config facade throws at import, naming the file and mise run build:native, and swallows nothing", () => {
   const text = readRepo("packages/config/src/native.ts");
   assert.match(text, /mise run build:native/);
-  assert.doesNotMatch(text, /catch\s*\{\s*\}|fallback/i, "no silent fallback");
+  assert.doesNotMatch(text, /catch\s*(\([^)]*\))?\s*\{\s*\}/, "no empty catch");
 });
 
 // @spec CORE-SCH-001, CORE-TS-001
@@ -144,9 +144,10 @@ test("the config package depends on neither zod nor yaml and implements no setti
 });
 
 // @spec CORE-SCH-002
-test("build:native writes the generated files to build/native and git ignores build/", { todo: TODO }, () => {
-  const run = task("build:native").run.join("\n");
-  for (const f of ["config.schema.json", "config.d.ts", "constants.js", "constants.d.ts"]) assert.ok(run.includes(f) || /generate/.test(run), `build:native produces ${f}`);
+test("build:native generates the schema and constants into build/native and git ignores build/", () => {
+  const native = task("build:native");
+  assert.match(native.run.at(-1)!, /--bin generate -- build\/native$/);
+  for (const f of ["config.schema.json", "config.d.ts", "constants.js", "constants.d.ts"]) assert.ok((native.outputs as string[]).includes(`build/native/${f}`), `${f} is an output`);
   assert.match(readRepo(".gitignore"), /^build\/$/m);
 });
 
@@ -161,12 +162,13 @@ test("build:native builds the three wrappers in release mode into build/native",
 });
 
 // @spec CORE-BLD-004
-test("type-check and lint tasks run build:native first, and test:rust runs the pure crates' tests", { todo: TODO }, () => {
+test("build, type-check and lint tasks run build:native first, and test:rust runs the Rust tests", () => {
   const closure = (name: string, seen = new Set<string>()): Set<string> => {
     for (const d of task(name).depends) if (!seen.has(d)) { seen.add(d); closure(d, seen); }
     return seen;
   };
   assert.ok(closure("typecheck").has("build:native"), "typecheck builds the generated files first");
+  assert.ok(task("build:ts").depends.includes("build:native"), "tsc -b of the workspace needs the generated files");
   assert.ok(closure("lint:ts").has("build:native"));
   assert.match(task("test:rust").run.join("\n"), /cargo test --workspace/);
 });

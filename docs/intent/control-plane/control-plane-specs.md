@@ -1,6 +1,6 @@
 # control-plane specs
 
-Specs for `packages/control` and the semantics the dashboard and compose consumers delegate to. `[x]` = implemented and observed in code, `[ ]` = intended but not yet implemented (gap), `[D]` = deferred (deliberately not provided). Each `<!-- test: -->` pointer names the test file that carries the matching `@spec` annotation; a line with no pointer has no direct test. Design context: [control-plane-design.md](control-plane-design.md).
+Specs for the control plane, implemented in the package `@cohost/control` (`packages/control`) and in the Rust crate `crates/cohost-control`, and the semantics the dashboard and compose consumers delegate to; a line that names a Rust module or type specifies the crate alone. `[x]` = implemented and observed in code, `[ ]` = intended but not yet implemented (gap), `[D]` = deferred (deliberately not provided). Each `<!-- test: -->` pointer names the test file that carries the matching `@spec` annotation; a line with no pointer has no direct test. Design context: [control-plane-design.md](control-plane-design.md).
 
 ## Service manifest (CTRL-MANIFEST)
 

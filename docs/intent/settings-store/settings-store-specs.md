@@ -1,6 +1,6 @@
 # settings-store specs
 
-Prefix `STORE`. `[x]` = implemented and observed in code; `[ ]` = intended but not yet implemented (gap); `[D]` = deferred. A retired line keeps its number, says `Retired.`, and the number is not reused. Design context: [settings-store-design.md](settings-store-design.md). The `@cohost/store` package and its `config:*` tasks are built; a line stays `[ ]` while a clause of it depends on a consumer (the dashboard, the control plane, a service) that does not use the store yet.
+Prefix `STORE`. `[x]` = implemented and observed in code; `[ ]` = intended but not yet implemented (gap); `[D]` = deferred. A retired line keeps its number, says `Retired.`, and the number is not reused. Design context: [settings-store-design.md](settings-store-design.md). Specs for the settings store: the Rust crate `crates/cohost-store`, its napi wrapper `crates/cohost-store-node`, and the package `@cohost/store` (`packages/store`), the facade over them with the `config:*` tasks.
 
 ## Package boundary (PKG)
 

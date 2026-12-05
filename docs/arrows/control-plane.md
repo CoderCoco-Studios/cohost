@@ -4,7 +4,9 @@ Service manifest, heartbeat contract and health derivation, start/stop/restart c
 
 ## Status
 
-**Native core control pass (in progress, #416):** 161 specs: 158 `[x]`, 1 `[ ]`, 2 `[D]`. The behavior is being ported to `crates/cohost-control` ([native-core](native-core.md)); the lifecycle lock's acquire became one step under an advisory lock on the data directory, which closes a race of the TypeScript lock (CTRL-LOCK-005, `crates/cohost-control/tests/lock.rs`).
+**Native core control pass (in progress, #416):** 165 specs: 162 `[x]`, 1 `[ ]`, 2 `[D]`. The behavior is being ported to `crates/cohost-control` ([native-core](native-core.md)); the lifecycle lock's acquire became one step under an advisory lock on the data directory, which closes a race of the TypeScript lock (CTRL-LOCK-005, `crates/cohost-control/tests/lock.rs`).
+
+**#416 store credential source (built):** 165 specs: 162 `[x]`, 1 `[ ]`, 2 `[D]`. The settings store as the control plane's credential source is opened at its first call and kept open (CTRL-RUNTIME-019), a failed open is tried again at the next call (CTRL-RUNTIME-020), `close` closes it and a later call reopens it (CTRL-RUNTIME-021), and a call that panicked costs one reopen (CTRL-RUNTIME-022); `crates/cohost-control/src/store_source.rs`, `crates/cohost-control/tests/store_source.rs`.
 
 **#416 buffered exec (built):** 160 specs: 158 `[x]`, 0 `[ ]`, 2 `[D]`. A call of the default exec with no `onOutput` is buffered: it resolves on code 0 with no signal and otherwise rejects with the output, the code and the signal (CTRL-STACK-055), one stream holds at most 16 MiB (CTRL-STACK-056), and a command that ends with code 0 after its timeout's signal was sent has succeeded (CTRL-STACK-057); `crates/cohost-control/tests/process.rs`.
 
@@ -40,7 +42,7 @@ Built since the one-place configuration design ([decision](../decisions/config-i
 - docs/intent/control-plane/control-plane-design.md
 
 ### EARS
-- docs/intent/control-plane/control-plane-specs.md (161 specs, prefix `CTRL`: 158 `[x]`, 1 `[ ]`, 2 `[D]`; CTRL-LAT-030 and -031 name the `perf:baseline` task of deployment #344)
+- docs/intent/control-plane/control-plane-specs.md (165 specs, prefix `CTRL`: 162 `[x]`, 1 `[ ]`, 2 `[D]`; CTRL-LAT-030 and -031 name the `perf:baseline` task of deployment #344)
 
 ### Tests
 - packages/control/test/build-progress.test.ts (build output streaming, the line decoder and the `BuildProgress` rows, CTRL-STACK-020 to 024, -038 to 040 and -045 to -048, over the captured Compose output in `packages/control/test/fixtures/compose-json/`), build-terminal.test.ts (the renderer, CTRL-STACK-041 to 044, -049 to -052)

@@ -14,6 +14,7 @@ pub mod manifest;
 pub mod process;
 pub mod provision;
 pub mod stack;
+pub mod store_source;
 pub mod util;
 
 /// This crate's version, which the facade compares with the one it was built against (CORE-BND-007).

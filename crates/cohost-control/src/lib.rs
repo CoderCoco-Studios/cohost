@@ -10,6 +10,8 @@ pub mod controller;
 pub mod deliveries;
 pub mod docker;
 pub mod exec;
+pub mod health;
+pub mod healthcheck;
 pub mod lines;
 pub mod lock;
 pub mod logs_dir;

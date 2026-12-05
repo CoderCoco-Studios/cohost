@@ -1,6 +1,6 @@
 [package]
 name = "cohost-config"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 license = "AGPL-3.0-only"
 description = "The configuration loader, schema and helpers: one Rust implementation shared by the dashboard server and the TypeScript services (native-core, CORE-LAY-001)"

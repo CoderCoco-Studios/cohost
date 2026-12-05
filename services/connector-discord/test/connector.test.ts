@@ -5,7 +5,8 @@ import { PassThrough } from "node:stream";
 import { GatewayIntentBits } from "discord.js";
 import { VoiceConnectionStatus } from "@discordjs/voice";
 import { encodeFrame, decodeFrame, type Frame, type Registration } from "@cohost/bus";
-import { runService, wavWrap } from "@cohost/shared";
+import { readdirSync, readFileSync } from "node:fs";
+import { runService, wavWrap, workspaceVersion } from "@cohost/shared";
 import { FakeBus, event, recordingLog, testConfig, waitFor } from "@cohost/testing";
 import { createConnectorService } from "../src/service.js";
 
@@ -138,6 +139,19 @@ async function up(o: RigOpts = {}) {
   await waitFor(() => r.reg()?.capabilities.every((c) => c.ready) === true, "registered ready");
   return r;
 }
+
+// @spec CONN-DISC-014
+test("the registration's version is the workspace version, the root package.json's, and the source writes no version of its own", async () => {
+  const r = rig();
+  await r.done;
+  const root = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")) as { version: string };
+  assert.match(root.version, /^\d+\.\d+\.\d+$/);
+  assert.equal(r.reg()?.version, root.version);
+  assert.equal(r.reg()?.version, workspaceVersion);
+  for (const f of readdirSync(new URL("../src/", import.meta.url))) {
+    assert.doesNotMatch(readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8"), /["'`]\d+\.\d+\.\d+["'`]/, `${f} writes a version`);
+  }
+});
 
 // @spec CONN-DISC-001, CONN-DISC-003, CONN-DISC-005, CONN-HLTH-001, CONN-HLTH-002
 test("logs in with connections.discord.token, joins undeafened and unmuted with the three intents, registers both capabilities ready and reports ready", async () => {

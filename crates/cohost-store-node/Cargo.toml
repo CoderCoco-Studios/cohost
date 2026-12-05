@@ -1,6 +1,6 @@
 [package]
 name = "cohost-store-node"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 license = "AGPL-3.0-only"
 description = "The napi wrapper that exposes cohost-store to Node (native-core, CORE-LAY-001)"

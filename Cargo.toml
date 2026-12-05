@@ -2,6 +2,11 @@
 resolver = "2"
 members = ["crates/*"]
 
+# DEPLOY-REPO-009: the one version of every crate under crates/, each taking it with `version.workspace = true`. The toolchain
+# test holds it equal to the root package.json's.
+[workspace.package]
+version = "0.1.0"
+
 # BUS-NAT-BLD-007: a panic inside a Rust future must unwind so the binding can
 # catch it and reject with BUS_INTERNAL (BUS-NAT-ERR-006).
 [profile.release]

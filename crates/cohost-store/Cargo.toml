@@ -1,6 +1,6 @@
 [package]
 name = "cohost-store"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 license = "AGPL-3.0-only"
 description = "The settings store: SQLite, the master key and encrypted credentials, one implementation shared by the dashboard server and the TypeScript tasks (native-core CORE-LAY-001)"

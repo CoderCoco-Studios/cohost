@@ -169,3 +169,32 @@ pub fn fail(stderr: &str) -> Result<ExecOutput, ExecError> {
         killed: false,
     })
 }
+
+/// An observe-scope read of the `stack` defaults with the GPU overlay off, so no test runs a GPU detection.
+#[derive(Clone)]
+pub struct NoGpu;
+
+impl cohost_control::compose::StackReader for NoGpu {
+    async fn read(&self) -> Result<Option<cohost_control::compose::StackSettings>, String> {
+        Ok(Some(cohost_control::compose::StackSettings {
+            gpu: cohost_control::compose::Gpu::Off,
+            ..cohost_control::compose::STACK_DEFAULTS
+        }))
+    }
+}
+
+/// The prefix every Compose command starts with (no GPU overlay).
+pub fn base() -> Vec<String> {
+    ["compose", "-f", "docker-compose.yml"]
+        .map(String::from)
+        .to_vec()
+}
+
+/// The prefix of an observe-scope command: every profile (CTRL-STACK-032).
+pub fn observe() -> Vec<String> {
+    let mut v = base();
+    for p in cohost_control::compose::COMPOSE_PROFILES {
+        v.extend(["--profile".to_string(), p.to_string()]);
+    }
+    v
+}

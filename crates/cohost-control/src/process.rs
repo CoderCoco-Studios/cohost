@@ -208,7 +208,7 @@ fn signal_name(n: i32) -> String {
 }
 
 /// Aborts the tasks it holds when dropped, so a cancelled exec leaves no reader or writer behind.
-struct AbortOnDrop(Vec<tokio::task::AbortHandle>);
+pub(crate) struct AbortOnDrop(pub(crate) Vec<tokio::task::AbortHandle>);
 
 impl Drop for AbortOnDrop {
     fn drop(&mut self) {

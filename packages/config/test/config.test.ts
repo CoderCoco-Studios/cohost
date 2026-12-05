@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, realpathSync, readFileSync, mkdirSync } fro
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig, configDir, findWorkspaceRoot, loadExpressions, loadPersonality, parseYaml, env, envOr, urls, EMOTIONS, dataDir, setConfigLogger, earsSources, parseConfigText, ExpressionMapSchema, Emotion } from "../src/index.js";
+import { loadConfig, configDir, findWorkspaceRoot, loadExpressions, loadPersonality, parseYaml, env, envOr, urls, EMOTIONS, dataDir, setConfigLogger, earsSources, parseConfigText, parseConfig, parseExpressionMap, safeParseConfig, safeParseExpressionMap, configSection, CONFIG_SECTIONS, sectionJsonSchema } from "../src/index.js";
 
 /** Every test starts from the environment the file started with; sandbox() and loaders mutate CONFIG_DIR and other variables. */
 const initialEnv = { ...process.env };
@@ -14,22 +14,22 @@ function restoreEnv(to: NodeJS.ProcessEnv = initialEnv): void {
 }
 afterEach(() => { restoreEnv(); setConfigLogger(undefined); });
 
-import { ConfigSchema, ModuleSchema, unknownKeys, type Config } from "../src/index.js";
+import { unknownKeys, type Config } from "../src/index.js";
 import { loadSettings, exampleYaml, projectionDir, MINIMAL_YAML } from "./helpers/config-sandbox.js";
 
 // @spec CFG-SCH-004
 test("reflex match must be a valid regex (a bad one would crash-loop salience)", () => {
-  const reflexes = ConfigSchema.shape.brain.shape.salience.def.innerType.shape.reflexes;
-  assert.equal(reflexes.safeParse([{ match: "(you died", say: ["x"] }]).success, false);
-  assert.equal(reflexes.safeParse([{ match: "\\b(you died)\\b", say: ["x"] }]).success, true);
+  const reflexes = (match: string) => configSection("brain.salience").safeParse({ reflexes: [{ match, say: ["x"] }] });
+  assert.equal(reflexes("(you died").success, false);
+  assert.equal(reflexes("\\b(you died)\\b").success, true);
 });
 
 // @spec CFG-SCH-003
 test("a hook's llm.provider override requires a model; a model alone is fine", () => {
-  assert.equal(ModuleSchema.safeParse({ kind: "llm", llm: { provider: "ollama" } }).success, false);
-  assert.equal(ModuleSchema.safeParse({ kind: "llm", llm: { provider: "ollama", model: "qwen" } }).success, true);
-  assert.equal(ModuleSchema.safeParse({ kind: "llm", llm: { model: "qwen" } }).success, true);
-  assert.equal(ModuleSchema.safeParse({ kind: "llm", llm: { provider: "", model: "" } }).success, true); // empty = inherit
+  assert.equal(configSection("brain.salience.module").safeParse({ kind: "llm", llm: { provider: "ollama" } }).success, false);
+  assert.equal(configSection("brain.salience.module").safeParse({ kind: "llm", llm: { provider: "ollama", model: "qwen" } }).success, true);
+  assert.equal(configSection("brain.salience.module").safeParse({ kind: "llm", llm: { model: "qwen" } }).success, true);
+  assert.equal(configSection("brain.salience.module").safeParse({ kind: "llm", llm: { provider: "", model: "" } }).success, true); // empty = inherit
 });
 
 // @spec CFG-LOAD-005
@@ -182,8 +182,7 @@ test("urls.voice defaults to loopback (host runs), honours VOICE_PORT, and VOICE
 
 // @spec CFG-ISO-001, CFG-ISO-003
 test("brain.memory.store defaults to postgres; 'memory' selects the in-process fake; others are rejected", async () => {
-  const { ConfigSchema } = await import("../src/schema.js");
-  const shape = ConfigSchema.shape.brain.shape.memory;
+  const shape = configSection("brain.memory");
   assert.equal(shape.parse({}).store, "postgres");
   assert.equal(shape.parse({ store: "memory" }).store, "memory");
   assert.equal(shape.safeParse({ store: "sqlite" }).success, false);
@@ -204,14 +203,14 @@ function loadShipped(): Config {
 test("new keys default to live backends when omitted; bad enum values are rejected", () => {
   const base = { cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} },
     voice: {}, avatar: { vtube_studio: { host: "h", port: 1 }, vmc: { host: "h", port: 1 } }, ears: {}, dashboard: {}, brain: {} };
-  const ok = ConfigSchema.parse(base);
+  const ok = parseConfig(base);
   assert.deepEqual([ok.voice.engine, ok.brain.memory.store, ok.brain.memory.embedder, ok.chat.sources, earsSources(ok.ears), ok.mouth.outputs.discord.enabled],
     ["kokoro", "postgres", "ollama", ["twitch"], ["discord"], true]);
-  const bad = ConfigSchema.safeParse({ ...base, chat: { sources: ["irc"], twitch: {} } });
+  const bad = safeParseConfig({ ...base, chat: { sources: ["irc"], twitch: {} } });
   assert.equal(bad.success, false);
   assert.ok(!bad.success && bad.error.issues.some((i) => i.path.join(".").startsWith("chat.sources")));
-  assert.equal(ConfigSchema.safeParse({ ...base, ears: { sources: ["X"] } }).success, false);
-  assert.equal(ConfigSchema.safeParse({ ...base, voice: { engine: "x" } }).success, false);
+  assert.equal(safeParseConfig({ ...base, ears: { sources: ["X"] } }).success, false);
+  assert.equal(safeParseConfig({ ...base, voice: { engine: "x" } }).success, false);
 });
 
 /** Loads the shipped example through the real loader with no credentials and no override. */
@@ -240,23 +239,18 @@ test("loadConfig warns about a typo inside a reflex, without migration advice", 
 
 // @spec CFG-ENV-008
 test("ConfigSchema has no control section and no key for CONTROL_* or HEARTBEAT_INTERVAL_MS", () => {
-  const top = Object.keys(ConfigSchema.shape);
-  assert.ok(!top.includes("control"));
+  assert.ok(!CONFIG_SECTIONS.includes("control"));
   const banned = /control|heartbeat/i;
-  const walk = (s: unknown, path: string): string[] => {
-    let t = s as { _zod?: { def: Record<string, unknown> } };
-    while (t?._zod && (t._zod.def.innerType || t._zod.def.out)) t = (t._zod.def.innerType ?? t._zod.def.out) as typeof t;
-    const shape = t?._zod?.def.shape as Record<string, unknown> | undefined;
-    if (!shape) return [];
-    return Object.entries(shape).flatMap(([k, v]) => [`${path}${k}`, ...walk(v, `${path}${k}.`)]);
-  };
-  assert.deepEqual(walk(ConfigSchema, "").filter((p) => banned.test(p)), []);
+  const walk = (node: { properties?: Record<string, unknown> }, path: string): string[] =>
+    Object.entries(node.properties ?? {}).flatMap(([k, v]) => [`${path}${k}`, ...walk(v as { properties?: Record<string, unknown> }, `${path}${k}.`)]);
+  const keys = CONFIG_SECTIONS.flatMap((s) => [s, ...walk(sectionJsonSchema(s) as { properties?: Record<string, unknown> }, `${s}.`)]);
+  assert.deepEqual(keys.filter((p) => banned.test(p)), []);
 });
 
 // @spec CFG-SCH-009
 test("a hook's explicit llm.provider 'mock' is rejected (it can only be inherited)", () => {
-  assert.equal(ModuleSchema.safeParse({ kind: "llm", llm: { provider: "mock", model: "x" } }).success, false);
-  assert.equal(ModuleSchema.safeParse({ kind: "llm", llm: { provider: "ollama", model: "x" } }).success, true);
+  assert.equal(configSection("brain.salience.module").safeParse({ kind: "llm", llm: { provider: "mock", model: "x" } }).success, false);
+  assert.equal(configSection("brain.salience.module").safeParse({ kind: "llm", llm: { provider: "ollama", model: "x" } }).success, true);
 });
 
 const baseCfg = () => ({ cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} },
@@ -264,10 +258,10 @@ const baseCfg = () => ({ cohost: { name: "a", streamer: "b" }, llm: { model: "m"
 
 // @spec CFG-SCH-011
 test("brain.salience.thinking_timeout_ms and brain.affect.baseline_arousal default and validate", () => {
-  const ok = ConfigSchema.parse(baseCfg());
+  const ok = parseConfig(baseCfg());
   assert.equal(ok.brain.salience.thinking_timeout_ms, 60000);
   assert.equal(ok.brain.affect.baseline_arousal, 0.1);
-  const withBrain = (b: unknown) => ConfigSchema.safeParse({ ...baseCfg(), brain: b });
+  const withBrain = (b: unknown) => safeParseConfig({ ...baseCfg(), brain: b });
   assert.equal(withBrain({ salience: { thinking_timeout_ms: 0 } }).success, false);
   assert.equal(withBrain({ salience: { thinking_timeout_ms: 1.5 } }).success, false);
   assert.equal(withBrain({ salience: { thinking_timeout_ms: 5000 } }).success, true);
@@ -279,22 +273,22 @@ test("brain.salience.thinking_timeout_ms and brain.affect.baseline_arousal defau
 
 // @spec CFG-SCH-012
 test("vision.timeout_ms, upload_timeout_ms and upload_max_bytes default and validate", () => {
-  const ok = ConfigSchema.parse(baseCfg());
+  const ok = parseConfig(baseCfg());
   assert.equal(ok.vision.timeout_ms, 30000);
   assert.equal(ok.vision.upload_timeout_ms, 10000);
   assert.equal(ok.vision.upload_max_bytes, 8388608);
   for (const k of ["timeout_ms", "upload_timeout_ms", "upload_max_bytes"]) {
     for (const v of [0, -1, 1.5]) {
-      assert.equal(ConfigSchema.safeParse({ ...baseCfg(), vision: { model: "v", obs: {}, [k]: v } }).success, false, `${k}=${v}`);
+      assert.equal(safeParseConfig({ ...baseCfg(), vision: { model: "v", obs: {}, [k]: v } }).success, false, `${k}=${v}`);
     }
   }
 });
 
 // @spec CFG-SCH-013
 test("llm.timeout_ms defaults to 60000 and must be a positive integer", () => {
-  assert.equal(ConfigSchema.parse(baseCfg()).llm.timeout_ms, 60000);
+  assert.equal(parseConfig(baseCfg()).llm.timeout_ms, 60000);
   for (const v of [0, -1, 1.5]) {
-    assert.equal(ConfigSchema.safeParse({ ...baseCfg(), llm: { model: "m", embed_model: "e", timeout_ms: v } }).success, false, `${v}`);
+    assert.equal(safeParseConfig({ ...baseCfg(), llm: { model: "m", embed_model: "e", timeout_ms: v } }).success, false, `${v}`);
   }
 });
 
@@ -312,21 +306,21 @@ test("the shipped example shows the new timeout keys with their schema defaults"
 
 // @spec CFG-SCH-014
 test("brain.memory.regular_messages defaults to 25 and must be a positive integer", () => {
-  assert.equal(ConfigSchema.parse(baseCfg()).brain.memory.regular_messages, 25);
-  const with_ = (v: unknown) => ConfigSchema.safeParse({ ...baseCfg(), brain: { memory: { regular_messages: v } } });
+  assert.equal(parseConfig(baseCfg()).brain.memory.regular_messages, 25);
+  const with_ = (v: unknown) => safeParseConfig({ ...baseCfg(), brain: { memory: { regular_messages: v } } });
   for (const v of [0, -1, 1.5]) assert.equal(with_(v).success, false, `${v}`);
   assert.equal(with_(40).success, true);
 });
 
 // @spec CFG-SCH-015
 test("brain.memory.notes defaults to the documented numbers and rejects out-of-range values", () => {
-  const { capture: _c, consolidator: _k, ...numbers } = ConfigSchema.parse(baseCfg()).brain.memory.notes;
+  const { capture: _c, consolidator: _k, ...numbers } = parseConfig(baseCfg()).brain.memory.notes;
   assert.deepEqual(numbers, {
     dirty_threshold: 20, recent_half_life_days: 7, core_half_life_days: 60, reinforce: 0.6, promote_mentions: 3,
     demote_below: 0.3, drop_below: 0.1, returning_strength: 0.3, suppress_similarity: 0.8, capture_min_chars: 8,
     max_notes_per_viewer: 5, max_notes_total: 15, sensitive_cooldown_hours: 24, deleted_retention_days: 30,
   });
-  const with_ = (k: string, v: unknown) => ConfigSchema.safeParse({ ...baseCfg(), brain: { memory: { notes: { [k]: v } } } });
+  const with_ = (k: string, v: unknown) => safeParseConfig({ ...baseCfg(), brain: { memory: { notes: { [k]: v } } } });
   const bad: [string, unknown[]][] = [
     ["dirty_threshold", [0, -1, 1.5]], ["recent_half_life_days", [0, -1]], ["core_half_life_days", [0, -1]],
     ["reinforce", [-0.1, 1.1]], ["promote_mentions", [0, 1.5]], ["demote_below", [-0.1, 1.1]], ["drop_below", [-0.1, 1.1]],
@@ -342,13 +336,13 @@ test("brain.memory.notes defaults to the documented numbers and rejects out-of-r
 
 // @spec CFG-SCH-016
 test("brain.memory.notes.capture and consolidator are hook configs defaulting to rules, with the hook provider/model rules", () => {
-  const notes = ConfigSchema.parse(baseCfg()).brain.memory.notes;
+  const notes = parseConfig(baseCfg()).brain.memory.notes;
   for (const hook of [notes.capture, notes.consolidator]) {
     assert.equal(hook.kind, "rules");
     assert.equal(hook.timeout_ms, 8000);
     assert.equal(hook.llm.provider, undefined);
   }
-  const with_ = (hook: string, v: unknown) => ConfigSchema.safeParse({ ...baseCfg(), brain: { memory: { notes: { [hook]: v } } } });
+  const with_ = (hook: string, v: unknown) => safeParseConfig({ ...baseCfg(), brain: { memory: { notes: { [hook]: v } } } });
   for (const hook of ["capture", "consolidator"] as const) {
     assert.equal(with_(hook, { kind: "llm", llm: { provider: "ollama", model: "x" } }).success, true);
     assert.equal(with_(hook, { kind: "llm", llm: { provider: "ollama" } }).success, false, "provider without a model");
@@ -368,7 +362,7 @@ test("the shipped example configures the consolidator on the cortex's model via 
   assert.equal(c.llm.model, "qwen2.5:7b-instruct-q4_K_M");
   assert.equal(cfg.brain.memory.regular_messages, 25);
   const { capture: _c, consolidator: _k, ...numbers } = cfg.brain.memory.notes;
-  const { capture: _c2, consolidator: _k2, ...expected } = ConfigSchema.parse(baseCfg()).brain.memory.notes;
+  const { capture: _c2, consolidator: _k2, ...expected } = parseConfig(baseCfg()).brain.memory.notes;
   assert.deepEqual(numbers, expected);
   const yaml = readFileSync(join(repo, "config", "config.example.yaml"), "utf8");
   for (const key of Object.keys(expected)) assert.match(yaml, new RegExp(`^\\s+${key}:`, "m"), `${key} listed in the example`);
@@ -376,8 +370,8 @@ test("the shipped example configures the consolidator on the cortex's model via 
 
 // @spec CFG-SCH-019
 test("brain.cortex.fallback_ack_chance defaults to 0.25, accepts 0 to 1 inclusive and rejects anything outside", () => {
-  assert.equal(ConfigSchema.parse(baseCfg()).brain.cortex.fallback_ack_chance, 0.25);
-  const with_ = (v: unknown) => ConfigSchema.safeParse({ ...baseCfg(), brain: { cortex: { fallback_ack_chance: v } } });
+  assert.equal(parseConfig(baseCfg()).brain.cortex.fallback_ack_chance, 0.25);
+  const with_ = (v: unknown) => safeParseConfig({ ...baseCfg(), brain: { cortex: { fallback_ack_chance: v } } });
   for (const v of [0, 0.5, 1]) assert.equal(with_(v).data!.brain.cortex.fallback_ack_chance, v);
   for (const v of [-0.01, 1.01, "x", Number.NaN]) assert.equal(with_(v).success, false, String(v));
 });
@@ -460,7 +454,7 @@ test("the ears section defines no fallback key: an old ears.fallback is dropped 
   const base = { cohost: { name: "C", streamer: "S" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: { channel: "c" } },
     voice: {}, avatar: { vtube_studio: { host: "h" }, vmc: { host: "h" } }, dashboard: {}, brain: {} };
   const raw = { ...base, ears: { fallback: { min_interval_ms: 5000 } } };
-  const parsed = ConfigSchema.safeParse(raw);
+  const parsed = safeParseConfig(raw);
   assert.equal(parsed.success, true);
   assert.equal("fallback" in parsed.data!.ears, false);
   assert.deepEqual(unknownKeys(raw, parsed.data), ["ears.fallback"]);
@@ -468,7 +462,7 @@ test("the ears section defines no fallback key: an old ears.fallback is dropped 
 
 // @spec CFG-SCH-018
 test("mouth.fallback.min_interval_ms defaults to 20000, accepts 0, and rejects negatives and fractions", () => {
-  const with_ = (fallback?: unknown) => ConfigSchema.safeParse({ ...baseCfg(), ...(fallback === undefined ? {} : { mouth: { fallback } }) });
+  const with_ = (fallback?: unknown) => safeParseConfig({ ...baseCfg(), ...(fallback === undefined ? {} : { mouth: { fallback } }) });
   assert.equal(with_().data!.mouth.fallback.min_interval_ms, 20000);
   assert.equal(with_({}).data!.mouth.fallback.min_interval_ms, 20000);
   assert.equal(with_({ min_interval_ms: 0 }).data!.mouth.fallback.min_interval_ms, 0);
@@ -479,21 +473,21 @@ test("mouth.fallback.min_interval_ms defaults to 20000, accepts 0, and rejects n
 
 // @spec CFG-SCH-020
 test("the mouth section is optional: absent or partial, it loads with the Discord output on, empty target, gain 0 and interval 20000", () => {
-  const absent = ConfigSchema.safeParse(baseCfg());
+  const absent = safeParseConfig(baseCfg());
   assert.ok(absent.success);
   assert.deepEqual(absent.data!.mouth, { outputs: { discord: { enabled: true, gain_db: 0 }, dryrun: { enabled: false, fail_every: 0 }, file: { enabled: false, dir: "mouth/outputs", max_files: 100 }, http: { enabled: false, url: "", timeout_ms: 5000, retries: 3, max_queue: 20 } }, fallback: { min_interval_ms: 20000 } });
   for (const partial of [{}, { outputs: {} }, { outputs: { discord: {} } }, { fallback: {} }]) {
-    const r = ConfigSchema.safeParse({ ...baseCfg(), mouth: partial });
+    const r = safeParseConfig({ ...baseCfg(), mouth: partial });
     assert.ok(r.success, JSON.stringify(partial));
     assert.deepEqual(r.data.mouth, absent.data!.mouth, JSON.stringify(partial));
   }
-  const set = ConfigSchema.parse({ ...baseCfg(), mouth: { outputs: { discord: { enabled: false, gain_db: -6.5 } } } });
+  const set = parseConfig({ ...baseCfg(), mouth: { outputs: { discord: { enabled: false, gain_db: -6.5 } } } });
   assert.deepEqual(set.mouth.outputs.discord, { enabled: false, gain_db: -6.5 });
 });
 
 // @spec CFG-SCH-023
 test("mouth.outputs.dryrun defaults to disabled with fail_every 0, and fail_every is an integer of 0 or more", () => {
-  const dry = (v: unknown) => ConfigSchema.safeParse({ ...baseCfg(), mouth: { outputs: { dryrun: v } } });
+  const dry = (v: unknown) => safeParseConfig({ ...baseCfg(), mouth: { outputs: { dryrun: v } } });
   assert.deepEqual(dry({}).data!.mouth.outputs.dryrun, { enabled: false, fail_every: 0 });
   assert.deepEqual(dry({ enabled: true, fail_every: 3 }).data!.mouth.outputs.dryrun, { enabled: true, fail_every: 3 });
   for (const bad of [-1, 1.5, "2"]) assert.equal(dry({ fail_every: bad }).success, false, String(bad));
@@ -502,7 +496,7 @@ test("mouth.outputs.dryrun defaults to disabled with fail_every 0, and fail_ever
 
 // @spec CFG-SCH-020
 test("mouth.outputs.discord.gain_db accepts -40 to 12 inclusive and a failure names the key outside it", () => {
-  const gain = (v: unknown) => ConfigSchema.safeParse({ ...baseCfg(), mouth: { outputs: { discord: { gain_db: v } } } });
+  const gain = (v: unknown) => safeParseConfig({ ...baseCfg(), mouth: { outputs: { discord: { gain_db: v } } } });
   assert.equal(gain(-40).success, true);
   assert.equal(gain(12).success, true);
   assert.equal(gain(0).success, true);
@@ -511,12 +505,12 @@ test("mouth.outputs.discord.gain_db accepts -40 to 12 inclusive and a failure na
     assert.equal(r.success, false, String(bad));
     assert.ok(!r.success && r.error.issues.some((i) => i.path.join(".") === "mouth.outputs.discord.gain_db"), String(bad));
   }
-  assert.equal(ConfigSchema.safeParse({ ...baseCfg(), mouth: { outputs: { discord: { enabled: "yes" } } } }).success, false);
+  assert.equal(safeParseConfig({ ...baseCfg(), mouth: { outputs: { discord: { enabled: "yes" } } } }).success, false);
 });
 
 // @spec CFG-SCH-021, EYES-DESC-007
 test("vision.provider defaults to ollama (blank too), accepts the five providers, rejects others; the describer tuning keys default and validate", () => {
-  const vision = (v: Record<string, unknown>) => ConfigSchema.safeParse({ ...baseCfg(), vision: { model: "v", obs: {}, ...v } });
+  const vision = (v: Record<string, unknown>) => safeParseConfig({ ...baseCfg(), vision: { model: "v", obs: {}, ...v } });
   const d = vision({});
   assert.ok(d.success);
   assert.equal(d.data.vision.provider, "ollama");
@@ -565,7 +559,7 @@ test("the shipped example has no unknown mouth keys: loading it warns about none
 
 // @spec CFG-SCH-017
 test("voice.fallback.lines defaults to an empty list, accepts duplicates, and rejects blank or over-long entries", () => {
-  const with_ = (fallback?: unknown) => ConfigSchema.safeParse({ ...baseCfg(), voice: fallback === undefined ? {} : { fallback } });
+  const with_ = (fallback?: unknown) => safeParseConfig({ ...baseCfg(), voice: fallback === undefined ? {} : { fallback } });
   assert.deepEqual(with_().data!.voice.fallback.lines, []);
   assert.deepEqual(with_({}).data!.voice.fallback.lines, []);
   assert.deepEqual(with_({ lines: ["Oops.", "Oops."] }).data!.voice.fallback.lines, ["Oops.", "Oops."]);
@@ -601,12 +595,12 @@ test("the shipped config.example.yaml carries a starter fallback list of at leas
 
 // @spec CFG-SCH-028
 test("brain.affect republish, short-line cutoff and nudge sizes default to the former constants and validate", () => {
-  const a = ConfigSchema.parse(baseCfg()).brain.affect;
+  const a = parseConfig(baseCfg()).brain.affect;
   assert.deepEqual(
     [a.republish_ms, a.short_line_chars, a.nudge_sub_valence, a.nudge_sub_arousal, a.nudge_screen_arousal, a.nudge_said_valence, a.nudge_said_arousal],
     [15000, 4, 0.05, 0.05, 0.08, 0.08, 0.05],
   );
-  const withAffect = (affect: unknown) => ConfigSchema.safeParse({ ...baseCfg(), brain: { affect } }).success;
+  const withAffect = (affect: unknown) => safeParseConfig({ ...baseCfg(), brain: { affect } }).success;
   assert.equal(withAffect({ republish_ms: 0 }), false);
   assert.equal(withAffect({ republish_ms: 1.5 }), false);
   assert.equal(withAffect({ republish_ms: 30000 }), true);
@@ -622,12 +616,11 @@ test("brain.affect republish, short-line cutoff and nudge sizes default to the f
 
 // @spec CFG-SCH-030
 test("ears.sources accepts http, dir and a connector tag; ears.http and ears.dir default when absent and are validated", async () => {
-  const { ConfigSchema } = await import("../src/schema.js");
   const base = {
     cohost: { name: "Coco", streamer: "Chris" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} },
     chat: { twitch: { channel: "c" } }, brain: {}, voice: {}, avatar: { vtube_studio: { host: "h" }, vmc: { host: "h" } }, dashboard: {},
   };
-  const ears = (e: Record<string, unknown>) => ConfigSchema.safeParse({ ...base, ears: { ...e } });
+  const ears = (e: Record<string, unknown>) => safeParseConfig({ ...base, ears: { ...e } });
   const dflt = ears({});
   assert.ok(dflt.success);
   assert.deepEqual([earsSources(dflt.data.ears), dflt.data.ears.http, dflt.data.ears.dir], [["discord"], { host: "127.0.0.1", port: 8765 }, { path: "", poll_ms: 1000 }]);
@@ -640,23 +633,23 @@ test("ears.sources accepts http, dir and a connector tag; ears.http and ears.dir
 
 // @spec CFG-SCH-010, CFG-SCH-037
 test("vision.obs, avatar.vtube_studio and avatar.vmc are required objects whose hosts and ports default; chat.twitch is optional", () => {
-  assert.equal(ConfigSchema.safeParse(baseCfg()).success, true);
-  const without = (mutate: (c: ReturnType<typeof baseCfg>) => void) => { const c = baseCfg(); mutate(c); return ConfigSchema.safeParse(c).success; };
+  assert.equal(safeParseConfig(baseCfg()).success, true);
+  const without = (mutate: (c: ReturnType<typeof baseCfg>) => void) => { const c = baseCfg(); mutate(c); return safeParseConfig(c).success; };
   assert.equal(without((c) => { delete (c.vision as Record<string, unknown>).obs; }), false, "vision.obs");
   assert.equal(without((c) => { delete (c.chat as Record<string, unknown>).twitch; }), true, "chat.twitch is optional (CFG-SCH-054)");
   assert.equal(without((c) => { delete (c.avatar as Record<string, unknown>).vtube_studio; }), false, "avatar.vtube_studio");
   assert.equal(without((c) => { delete (c.avatar as Record<string, unknown>).vmc; }), false, "avatar.vmc");
-  const c = ConfigSchema.parse({ ...baseCfg(), avatar: { vtube_studio: {}, vmc: {} } });
+  const c = parseConfig({ ...baseCfg(), avatar: { vtube_studio: {}, vmc: {} } });
   assert.deepEqual([c.avatar.vtube_studio.host, c.avatar.vtube_studio.port, c.avatar.vmc.host, c.avatar.vmc.port], ["host.docker.internal", 8001, "host.docker.internal", 39539]);
   assert.equal(c.vision.obs.port, 4455);
-  const blank = ConfigSchema.parse({ ...baseCfg(), avatar: { vtube_studio: { host: "" }, vmc: { host: "" } } });
+  const blank = parseConfig({ ...baseCfg(), avatar: { vtube_studio: { host: "" }, vmc: { host: "" } } });
   assert.deepEqual([blank.avatar.vtube_studio.host, blank.avatar.vmc.host], ["host.docker.internal", "host.docker.internal"], "an empty host means the default");
-  assert.equal(ConfigSchema.parse({ ...baseCfg(), avatar: { vtube_studio: { host: "10.0.0.2", port: 9 }, vmc: { host: "h", port: 1 } } }).avatar.vtube_studio.host, "10.0.0.2");
+  assert.equal(parseConfig({ ...baseCfg(), avatar: { vtube_studio: { host: "10.0.0.2", port: 9 }, vmc: { host: "h", port: 1 } } }).avatar.vtube_studio.host, "10.0.0.2");
 });
 
 // @spec CFG-SCH-038, CFG-SCH-100
 test("dashboard.port and lan_port are ports 1 to 65535 defaulting to 3000 and 3001, inject limits default, and equal ports fail on dashboard.lan_port", () => {
-  const dash = (v: unknown) => ConfigSchema.safeParse({ ...baseCfg(), dashboard: v });
+  const dash = (v: unknown) => safeParseConfig({ ...baseCfg(), dashboard: v });
   assert.deepEqual(dash({}).data!.dashboard, { port: 3000, lan_port: 3001, allowed_hosts: [], inject: { max_image_bytes: 8388608, max_audio_bytes: 26214400, ttl_ms: 300000 }, models: { max_bytes: 104857600 } });
   assert.deepEqual(dash({ inject: {} }).data!.dashboard.inject, { max_image_bytes: 8388608, max_audio_bytes: 26214400, ttl_ms: 300000 });
   assert.deepEqual(dash({ port: 8080, lan_port: 8081, inject: { ttl_ms: 1000 } }).data!.dashboard, { port: 8080, lan_port: 8081, allowed_hosts: [], inject: { max_image_bytes: 8388608, max_audio_bytes: 26214400, ttl_ms: 1000 }, models: { max_bytes: 104857600 } });
@@ -680,7 +673,7 @@ test("dashboard.port and lan_port are ports 1 to 65535 defaulting to 3000 and 30
 
 // @spec CFG-ISO-002
 test("a backend-selection value that is blank takes the live default", () => {
-  const blanks = (v: unknown) => ConfigSchema.parse({
+  const blanks = (v: unknown) => parseConfig({
     ...baseCfg(),
     llm: { model: "m", embed_model: "e", provider: v },
     chat: { source: v, twitch: {} },
@@ -706,24 +699,24 @@ test("a backend-selection value that is blank takes the live default", () => {
   assert.ok(parsed.ok, JSON.stringify(parsed.ok ? [] : parsed.issues));
   const c = parsed.config;
   assert.deepEqual([c.llm.provider, c.chat.sources, c.voice.engine, c.brain.memory.store, c.brain.memory.embedder], ["ollama", ["twitch"], "kokoro", "postgres", "ollama"]);
-  assert.equal(ConfigSchema.safeParse({ ...baseCfg(), chat: { sources: ["bogus"], twitch: {} } }).success, false, "a non-blank unknown value still fails");
+  assert.equal(safeParseConfig({ ...baseCfg(), chat: { sources: ["bogus"], twitch: {} } }).success, false, "a non-blank unknown value still fails");
 });
 
 // @spec CFG-SCH-002
 test("llm: provider values and a blank provider, and the num_ctx, temperature, max_tokens and claude defaults and limits", () => {
   const llm = (over: Record<string, unknown> = {}) => ({ ...baseCfg(), llm: { model: "m", embed_model: "e", ...over } });
-  for (const p of ["ollama", "openai", "anthropic", "bedrock", "mock"]) assert.equal(ConfigSchema.parse(llm({ provider: p })).llm.provider, p);
-  assert.equal(ConfigSchema.safeParse(llm({ provider: "gemini" })).success, false);
-  assert.equal(ConfigSchema.parse(llm({ provider: "" })).llm.provider, "ollama");
-  const d = ConfigSchema.parse(llm()).llm;
+  for (const p of ["ollama", "openai", "anthropic", "bedrock", "mock"]) assert.equal(parseConfig(llm({ provider: p })).llm.provider, p);
+  assert.equal(safeParseConfig(llm({ provider: "gemini" })).success, false);
+  assert.equal(parseConfig(llm({ provider: "" })).llm.provider, "ollama");
+  const d = parseConfig(llm()).llm;
   assert.equal(d.provider, "ollama");
   assert.equal(d.num_ctx, 8192);
   assert.equal(d.temperature, 0.9);
   assert.equal(d.max_tokens, 120);
   assert.deepEqual(d.claude, { api_key: "", effort: "low", max_tokens: 2048, fallbacks: true });
   assert.equal(d.openai.base_url, "https://api.openai.com/v1");
-  assert.equal(ConfigSchema.parse(llm({ openai: { base_url: "" } })).llm.openai.base_url, "https://api.openai.com/v1");
-  const ok = (over: Record<string, unknown>) => ConfigSchema.safeParse(llm(over)).success;
+  assert.equal(parseConfig(llm({ openai: { base_url: "" } })).llm.openai.base_url, "https://api.openai.com/v1");
+  const ok = (over: Record<string, unknown>) => safeParseConfig(llm(over)).success;
   assert.equal(ok({ temperature: 0 }), true);
   assert.equal(ok({ temperature: 2 }), true);
   assert.equal(ok({ temperature: -0.1 }), false);
@@ -731,26 +724,25 @@ test("llm: provider values and a blank provider, and the num_ctx, temperature, m
   assert.equal(ok({ num_ctx: 0 }), false);
   assert.equal(ok({ claude: { max_tokens: 255 } }), false);
   assert.equal(ok({ claude: { max_tokens: 256 } }), true);
-  for (const e of ["low", "medium", "high", "xhigh", "max"]) assert.equal(ConfigSchema.parse(llm({ claude: { effort: e } })).llm.claude.effort, e);
-  assert.equal(ConfigSchema.parse(llm({ claude: { effort: "" } })).llm.claude.effort, "low");
+  for (const e of ["low", "medium", "high", "xhigh", "max"]) assert.equal(parseConfig(llm({ claude: { effort: e } })).llm.claude.effort, e);
+  assert.equal(parseConfig(llm({ claude: { effort: "" } })).llm.claude.effort, "low");
   assert.equal(ok({ claude: { effort: "ultra" } }), false);
-  assert.equal(ConfigSchema.parse(llm({ claude: { fallbacks: false } })).llm.claude.fallbacks, false);
+  assert.equal(parseConfig(llm({ claude: { fallbacks: false } })).llm.claude.fallbacks, false);
 });
 
 // @spec CFG-SCH-007
 test("the nine canonical emotions are the Emotion enum and EMOTIONS; an expression map takes per-driver emotion strings and a gestures map defaulting to empty", () => {
   assert.deepEqual([...EMOTIONS], ["neutral", "happy", "laugh", "surprised", "smug", "sad", "angry", "confused", "think"]);
-  assert.deepEqual(Emotion.options, EMOTIONS);
-  const m = ExpressionMapSchema.parse({ vmc: { happy: "Joy" }, "vtube-studio": { sad: "Cry", gestures: { wave: "WAVE" } } });
+  const m = parseExpressionMap({ vmc: { happy: "Joy" }, "vtube-studio": { sad: "Cry", gestures: { wave: "WAVE" } } });
   assert.deepEqual(m.vmc, { happy: "Joy", gestures: {} });
   assert.deepEqual(m["vtube-studio"], { sad: "Cry", gestures: { wave: "WAVE" } });
-  assert.equal(ExpressionMapSchema.safeParse({ vmc: { happy: 3 } }).success, false, "entries are strings");
-  assert.equal(ExpressionMapSchema.safeParse({ vmc: { gestures: { wave: 1 } } }).success, false, "gestures is a string map");
+  assert.equal(safeParseExpressionMap({ vmc: { happy: 3 } }).success, false, "entries are strings");
+  assert.equal(safeParseExpressionMap({ vmc: { gestures: { wave: 1 } } }).success, false, "gestures is a string map");
 });
 
 // @spec CFG-SCH-008
 test("ConfigSchema defaults: timezone, OBS, twitch channel, ignore_users, idle_motion, VTube Studio plugin identity and the empty API keys and region", () => {
-  const c = ConfigSchema.parse(baseCfg());
+  const c = parseConfig(baseCfg());
   assert.equal(c.cohost.timezone, "UTC");
   assert.deepEqual(c.vision.obs, { host: "host.docker.internal", port: 4455, password: "", source: "Game Capture", width: 896 });
   assert.equal(c.chat.twitch.channel, "");
@@ -761,7 +753,7 @@ test("ConfigSchema defaults: timezone, OBS, twitch channel, ignore_users, idle_m
   assert.equal(c.llm.openai.api_key, "");
   assert.equal(c.llm.claude.api_key, "");
   assert.equal(c.llm.bedrock.region, "");
-  const blank = ConfigSchema.parse({ ...baseCfg(), cohost: { name: "a", streamer: "b", timezone: "" }, vision: { model: "v", obs: { host: "", source: "" } } });
+  const blank = parseConfig({ ...baseCfg(), cohost: { name: "a", streamer: "b", timezone: "" }, vision: { model: "v", obs: { host: "", source: "" } } });
   assert.equal(blank.cohost.timezone, "UTC", "a blank timezone takes the default");
   assert.equal(blank.vision.obs.host, "host.docker.internal");
   assert.equal(blank.vision.obs.source, "Game Capture");
@@ -769,7 +761,7 @@ test("ConfigSchema defaults: timezone, OBS, twitch channel, ignore_users, idle_m
 
 // @spec CFG-SCH-041
 test("dashboard.allowed_hosts is a list of host names, empty by default; a scheme, port, path, space or empty entry fails the load naming the entry", () => {
-  const dash = (v: unknown) => ConfigSchema.safeParse({ ...baseCfg(), dashboard: v });
+  const dash = (v: unknown) => safeParseConfig({ ...baseCfg(), dashboard: v });
   assert.deepEqual(dash({}).data!.dashboard.allowed_hosts, []);
   assert.deepEqual(dash({ allowed_hosts: ["streampc", "Stream-PC.local", "streampc."] }).data!.dashboard.allowed_hosts, ["streampc", "Stream-PC.local", "streampc."]);
   for (const bad of ["http://streampc", "streampc:3001", "streampc/x", "stream pc", "", "*.lan", "192.168.1.5:3001"]) {
@@ -784,15 +776,15 @@ const issuePaths = (r: { success: boolean; error?: { issues: { path: PropertyKey
 
 // @spec CFG-SCH-042
 test("viewer_text is optional: absent, empty or partly set it defaults max_chars to 500 and max_name_chars to 40", () => {
-  assert.deepEqual(ConfigSchema.parse(baseCfg()).viewer_text, { max_chars: 500, max_name_chars: 40 });
-  assert.deepEqual(ConfigSchema.parse({ ...baseCfg(), viewer_text: {} }).viewer_text, { max_chars: 500, max_name_chars: 40 });
-  assert.deepEqual(ConfigSchema.parse({ ...baseCfg(), viewer_text: { max_chars: 200 } }).viewer_text, { max_chars: 200, max_name_chars: 40 });
-  assert.deepEqual(ConfigSchema.parse({ ...baseCfg(), viewer_text: { max_name_chars: 25 } }).viewer_text, { max_chars: 500, max_name_chars: 25 });
+  assert.deepEqual(parseConfig(baseCfg()).viewer_text, { max_chars: 500, max_name_chars: 40 });
+  assert.deepEqual(parseConfig({ ...baseCfg(), viewer_text: {} }).viewer_text, { max_chars: 500, max_name_chars: 40 });
+  assert.deepEqual(parseConfig({ ...baseCfg(), viewer_text: { max_chars: 200 } }).viewer_text, { max_chars: 200, max_name_chars: 40 });
+  assert.deepEqual(parseConfig({ ...baseCfg(), viewer_text: { max_name_chars: 25 } }).viewer_text, { max_chars: 500, max_name_chars: 25 });
 });
 
 // @spec CFG-SCH-043
 test("viewer_text.max_chars is an integer of at least 16 and max_name_chars of at least 8; the loader names the key of a smaller value", () => {
-  const vt = (v: unknown) => ConfigSchema.safeParse({ ...baseCfg(), viewer_text: v });
+  const vt = (v: unknown) => safeParseConfig({ ...baseCfg(), viewer_text: v });
   assert.equal(vt({ max_chars: 16, max_name_chars: 8 }).success, true);
   assert.deepEqual(issuePaths(vt({ max_chars: 15 })), ["viewer_text.max_chars"]);
   assert.deepEqual(issuePaths(vt({ max_name_chars: 7 })), ["viewer_text.max_name_chars"]);
@@ -804,8 +796,8 @@ test("viewer_text.max_chars is an integer of at least 16 and max_name_chars of a
 
 // @spec CFG-SCH-044
 test("brain.input_limits defaults speech_max_chars to 1000 and vision_max_chars to 500, and rejects a value under 16 naming the key", () => {
-  const brain = (b: unknown) => ConfigSchema.safeParse({ ...baseCfg(), brain: b });
-  assert.deepEqual(ConfigSchema.parse(baseCfg()).brain.input_limits, { speech_max_chars: 1000, vision_max_chars: 500 });
+  const brain = (b: unknown) => safeParseConfig({ ...baseCfg(), brain: b });
+  assert.deepEqual(parseConfig(baseCfg()).brain.input_limits, { speech_max_chars: 1000, vision_max_chars: 500 });
   assert.deepEqual(brain({ input_limits: {} }).data!.brain.input_limits, { speech_max_chars: 1000, vision_max_chars: 500 });
   assert.deepEqual(brain({ input_limits: { vision_max_chars: 16 } }).data!.brain.input_limits, { speech_max_chars: 1000, vision_max_chars: 16 });
   for (const k of ["speech_max_chars", "vision_max_chars"]) {
@@ -818,8 +810,8 @@ test("brain.input_limits defaults speech_max_chars to 1000 and vision_max_chars 
 
 // @spec CFG-SCH-045
 test("brain.working_memory_own_lines defaults to 4, is an integer of at least 1, and must be less than working_memory_events, failing on its own key", () => {
-  const brain = (b: unknown) => ConfigSchema.safeParse({ ...baseCfg(), brain: b });
-  assert.equal(ConfigSchema.parse(baseCfg()).brain.working_memory_own_lines, 4);
+  const brain = (b: unknown) => safeParseConfig({ ...baseCfg(), brain: b });
+  assert.equal(parseConfig(baseCfg()).brain.working_memory_own_lines, 4);
   assert.equal(brain({ working_memory_own_lines: 1 }).success, true);
   assert.equal(brain({ working_memory_own_lines: 23 }).success, true); // one less than the default 24 events
   for (const v of [0, -1, 2.5]) assert.deepEqual(issuePaths(brain({ working_memory_own_lines: v })), ["brain.working_memory_own_lines"], `own_lines=${v}`);
@@ -836,8 +828,8 @@ test("brain.working_memory_own_lines defaults to 4, is an integer of at least 1,
 
 // @spec CFG-SCH-046
 test("brain.cortex.repeat_similarity defaults to 0.8 and is a number from 0 to 1 inclusive; 0 (the check off) is accepted", () => {
-  const cortex = (c: unknown) => ConfigSchema.safeParse({ ...baseCfg(), brain: { cortex: c } });
-  assert.equal(ConfigSchema.parse(baseCfg()).brain.cortex.repeat_similarity, 0.8);
+  const cortex = (c: unknown) => safeParseConfig({ ...baseCfg(), brain: { cortex: c } });
+  assert.equal(parseConfig(baseCfg()).brain.cortex.repeat_similarity, 0.8);
   assert.equal(cortex({ repeat_similarity: 0 }).data!.brain.cortex.repeat_similarity, 0);
   assert.equal(cortex({ repeat_similarity: 1 }).success, true);
   assert.equal(cortex({ repeat_similarity: 0.35 }).success, true);
@@ -846,8 +838,8 @@ test("brain.cortex.repeat_similarity defaults to 0.8 and is a number from 0 to 1
 
 // @spec CFG-SCH-047
 test("brain.affect.count_window_ms defaults to 30000 and is a positive integer", () => {
-  const affect = (a: unknown) => ConfigSchema.safeParse({ ...baseCfg(), brain: { affect: a } });
-  assert.equal(ConfigSchema.parse(baseCfg()).brain.affect.count_window_ms, 30000);
+  const affect = (a: unknown) => safeParseConfig({ ...baseCfg(), brain: { affect: a } });
+  assert.equal(parseConfig(baseCfg()).brain.affect.count_window_ms, 30000);
   assert.equal(affect({ count_window_ms: 1 }).success, true);
   for (const v of [0, -5, 1.5]) assert.deepEqual(issuePaths(affect({ count_window_ms: v })), ["brain.affect.count_window_ms"], `count_window_ms=${v}`);
 });

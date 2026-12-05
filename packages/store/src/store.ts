@@ -2,10 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import {
-  ConfigSchema, ExpressionMapSchema, SECRET_PATHS, SECTION_PATHS, coerceEmptyNumbers, dataDir, findWorkspaceRoot, parseYaml, placeholderIssues, secretPathOf,
-  unknownKeys, type Config, type ExpressionMap,
-} from "@cohost/config";
+import { SECRET_PATHS, SECTION_PATHS, coerceEmptyNumbers, dataDir, findWorkspaceRoot, parseYaml, placeholderIssues, secretPathOf, CONFIG_SECTIONS, unknownConfigKeys, type Config, type ExpressionMap, parseExpressionMap, safeParseConfig, safeParseExpressionMap } from "@cohost/config";
 import { isBusy, openDb, type Db, type Row } from "./db.js";
 import { NEWER_MESSAGE, StoreError, type StoreIssue } from "./errors.js";
 import {
@@ -96,7 +93,7 @@ export interface StoreChange {
   replaceSections?: boolean;
   /** The personality's Markdown; `null` removes it. */
   personality?: string | null;
-  /** The emotion map (`ExpressionMapSchema`); `null` removes it. */
+  /** The emotion map (the emotion map's schema); `null` removes it. */
   expressions?: unknown;
   /** Credentials by concrete secret path; `null` clears one. */
   secrets?: Readonly<Record<string, string | null>>;
@@ -232,24 +229,24 @@ export function assembleSettings(sections: Readonly<Record<string, unknown>>): D
  * a section with no stored key is no row (STORE-DB-005), not a missing section.
  */
 function withAllSections(tree: Doc): Doc {
-  for (const name of Object.keys(ConfigSchema.shape)) tree[name] ??= {};
+  for (const name of CONFIG_SECTIONS) tree[name] ??= {};
   return tree;
 }
 
-/** Every issue of an assembled tree against `ConfigSchema`, null values dropped, unknown keys included. */
+/** Every issue of an assembled tree against the settings schema, null values dropped, unknown keys included. */
 function settingsIssues(sections: Readonly<Record<string, unknown>>): StoreIssue[] {
   const tree = withAllSections(coerceEmptyNumbers(assembleSettings(sections)) as Doc);
-  const r = ConfigSchema.safeParse(tree);
-  const unknown = (raw: Doc, parsed: unknown): StoreIssue[] => unknownKeys(raw, parsed).map((path) => ({ path, message: "not a setting of this build" }));
-  if (r.success) return unknown(tree, r.data);
+  const r = safeParseConfig(tree);
+  const unknown = (raw: Doc): StoreIssue[] => unknownConfigKeys(raw).map((path) => ({ path, message: "not a setting of this build" }));
+  if (r.success) return unknown(tree);
   const issues = r.error.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
   // Unknown keys are found against a parse that succeeds: drop the failing keys from a copy and parse it again, so one write
   // reports both kinds.
   const rest = structuredClone(tree);
   for (const i of r.error.issues) deleteIn(rest, i.path.map(String));
   withAllSections(rest);
-  const again = ConfigSchema.safeParse(rest);
-  return again.success ? [...issues, ...unknown(rest, again.data)] : issues;
+  const again = safeParseConfig(rest);
+  return again.success ? [...issues, ...unknown(rest)] : issues;
 }
 
 const covers = (only: readonly string[], path: string): boolean => only.some((k) => path === k || path.startsWith(`${k}.`) || k.startsWith(`${path}.`));
@@ -261,7 +258,7 @@ function personalityIssue(text: unknown): StoreIssue | undefined {
 }
 
 function expressionsIssues(value: unknown): StoreIssue[] {
-  const r = ExpressionMapSchema.safeParse(value ?? {});
+  const r = safeParseExpressionMap(value ?? {});
   return r.success ? [] : r.error.issues.map((i) => ({ path: ["expressions", ...i.path].join("."), message: i.message }));
 }
 
@@ -547,13 +544,13 @@ export class Store {
   settingsTree(): Doc { return assembleSettings(this.sections()); }
 
   /**
-   * The configuration (STORE-DB-010): every stored section assembled and validated with `ConfigSchema`, null values dropped, no
+   * The configuration (STORE-DB-010): every stored section assembled and validated with the settings schema, null values dropped, no
    * isolation override and no credential. Throws an `invalid` error listing every issue when the stored settings fail the schema.
    */
   // @spec STORE-DB-005, STORE-DB-010
   config(): Config {
     const tree = withAllSections(coerceEmptyNumbers(this.settingsTree()) as Doc);
-    const r = ConfigSchema.safeParse(tree);
+    const r = safeParseConfig(tree);
     if (!r.success) {
       const issues = r.error.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
       throw new StoreError("invalid", `the stored settings fail the schema:\n${issues.map((i) => `  ${i.path}: ${i.message}`).join("\n")}`, issues);
@@ -578,7 +575,7 @@ export class Store {
   /** The emotion map, or undefined when none is stored. */
   expressions(): ExpressionMap | undefined {
     const body = this.document("expressions");
-    return body === undefined ? undefined : ExpressionMapSchema.parse(JSON.parse(body));
+    return body === undefined ? undefined : parseExpressionMap(JSON.parse(body));
   }
   /** The stored emotion map as written (no defaults filled in), for an export. */
   expressionsRaw(): unknown {

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { ConfigSchema, SECRET_PATHS, loadExpressions, writeFileAtomic, setConfigLogger } from "../src/index.js";
+import { SECRET_PATHS, loadExpressions, writeFileAtomic, setConfigLogger, parseConfig, safeParseConfig } from "../src/index.js";
 import { MINIMAL_YAML, loadSettings, projectionDir, sectionsOf } from "./helpers/config-sandbox.js";
 
 const repo = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..");
@@ -29,7 +29,7 @@ const base = () => ({
   cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} },
   voice: {}, avatar: { vtube_studio: { host: "h" }, vmc: { host: "h" } }, ears: {}, dashboard: {}, brain: {},
 });
-const issuesOf = (r: ReturnType<typeof ConfigSchema.safeParse>) => (r.success ? [] : r.error.issues.map((i) => i.path.join(".")));
+const issuesOf = (r: ReturnType<typeof safeParseConfig>) => (r.success ? [] : r.error.issues.map((i) => i.path.join(".")));
 
 // @spec CFG-SCH-024
 test("a blank plain string key with a default takes the default; a blank required key still fails", () => {
@@ -40,7 +40,7 @@ test("a blank plain string key with a default takes the default; a blank require
   b.avatar = { vtube_studio: { host: "h", plugin_name: "", plugin_developer: "" }, vmc: { host: "h" } } as never;
   b.ears = { stt_model: "" } as never;
   b.llm = { model: "m", embed_model: "e", openai: { base_url: "" }, claude: { effort: "" } } as never;
-  const c = ConfigSchema.parse(b);
+  const c = parseConfig(b);
   assert.deepEqual(
     [c.cohost.timezone, c.vision.obs.host, c.vision.obs.source, c.voice.voice, c.avatar.vtube_studio.plugin_name, c.avatar.vtube_studio.plugin_developer, c.ears.stt_model, c.llm.openai.base_url, c.llm.claude.effort],
     ["UTC", "host.docker.internal", "Game Capture", "af_heart", "cohost", "cohost", "Systran/faster-whisper-small", "https://api.openai.com/v1", "low"],
@@ -48,7 +48,7 @@ test("a blank plain string key with a default takes the default; a blank require
   const bad = base();
   bad.llm = { model: "", embed_model: "" } as never;
   bad.cohost = { name: "", streamer: "" } as never;
-  assert.deepEqual(issuesOf(ConfigSchema.safeParse(bad)).toSorted(), ["cohost.name", "cohost.streamer", "llm.embed_model", "llm.model"]);
+  assert.deepEqual(issuesOf(safeParseConfig(bad)).toSorted(), ["cohost.name", "cohost.streamer", "llm.embed_model", "llm.model"]);
 });
 
 // @spec CFG-SCH-024
@@ -65,13 +65,13 @@ test("the shipped example loads with ears.stt_model as the literal default model
 test("vision.model defaults to empty and a blank model loads whether vision is enabled or not", () => {
   const off = base();
   off.vision = { enabled: false, obs: {} } as never;
-  assert.equal(ConfigSchema.parse(off).vision.model, "");
+  assert.equal(parseConfig(off).vision.model, "");
   const on = base();
   on.vision = { enabled: true, model: "", obs: {} } as never;
-  assert.deepEqual(issuesOf(ConfigSchema.safeParse(on)), []);
-  assert.equal(ConfigSchema.parse(on).vision.model, "");
+  assert.deepEqual(issuesOf(safeParseConfig(on)), []);
+  assert.equal(parseConfig(on).vision.model, "");
   on.vision = { enabled: true, model: "qwen2.5vl:3b", obs: {} } as never;
-  assert.equal(ConfigSchema.parse(on).vision.model, "qwen2.5vl:3b");
+  assert.equal(parseConfig(on).vision.model, "qwen2.5vl:3b");
 });
 
 // @spec CFG-SCH-027
@@ -80,7 +80,7 @@ test("@cohost/modules re-exports ModuleConfig from the config package instead of
   assert.doesNotMatch(src, /export type ModuleConfig\s*=/);
   assert.match(src, /export type \{[^}]*\bModuleConfig\b[^}]*\} from "@cohost\/config"/);
   const schema = readFileSync(join(repo, "packages", "config", "src", "schema.ts"), "utf8");
-  assert.match(schema, /export type ModuleConfig = z\.infer<typeof ModuleSchema>/);
+  assert.match(schema, /export type \{[^}]*\bModuleConfig\b[^}]*\}/, "the config package re-exports the generated type");
 });
 
 // @spec CFG-LOG-001, CFG-LOAD-005

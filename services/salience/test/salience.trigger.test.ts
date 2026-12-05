@@ -1,6 +1,6 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import { FakeBus, event, recordingLog, silentLog, testConfig } from "@cohost/testing";
 import { Salience } from "../src/salience.js";
@@ -17,7 +17,7 @@ function setup(salience: Record<string, unknown> = {}, log: typeof silentLog = s
   const cfg = testConfig({ brain: { salience: { cooldown_ms: 0, idle_chatter_ms: 0, ...salience } } });
   const bus = new FakeBus();
   let gate: Promise<void> | undefined;
-  const scorer = new Module<ScoreInput, ScoreOutput>("s", ModuleSchema.parse({}), cfg.llm, {
+  const scorer = new Module<ScoreInput, ScoreOutput>("s", parseModule({}), cfg.llm, {
     rules: (i) => scoreRules(i, true),
   }, silentLog);
   const run = scorer.run.bind(scorer);

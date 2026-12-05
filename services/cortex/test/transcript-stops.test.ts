@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createChatProvider, type ChatMessage, type ChatProvider } from "@cohost/llm";
 import { TRANSCRIPT_TAGS } from "@cohost/working-memory";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import { FakeBus, event, silentLog, testConfig } from "@cohost/testing";
 import { Cortex } from "../src/cortex.js";
@@ -40,7 +40,7 @@ test("every other-speaker transcript line starts with a provider stop tag; the c
       yield { type: "done" as const, result: { text: "[happy] hi", toolCalls: [], finish: "stop" as const, message: { role: "assistant" as const, content: "[happy] hi" } } };
     },
   } as unknown as ChatProvider;
-  const critic = new Module<CriticInput, CriticOutput>("critic", ModuleSchema.parse({}), {} as never, { rules: () => ({ ok: true }) }, silentLog);
+  const critic = new Module<CriticInput, CriticOutput>("critic", parseModule({}), {} as never, { rules: () => ({ ok: true }) }, silentLog);
   const cortex = new Cortex({ cfg, bus: new FakeBus(), llm, critic, log: silentLog, loadPersonality: () => "You are Coco." });
   await cortex.onEvent(event("chat.message", { platform: "twitch", user: "bob", text: "hello", isMod: true, isSub: false, mentionsCohost: false }));
   await cortex.onEvent(event("speech.heard", { speaker: "chris", text: "hey there", durationMs: 800 }));

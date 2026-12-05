@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ConfigSchema } from "@cohost/config";
+import { configSection } from "@cohost/config";
 import { appraiseRules } from "../src/appraise.js";
 import { Mood, label } from "../src/mood.js";
 
-const cfg = (over: Record<string, unknown> = {}) => ConfigSchema.shape.brain.shape.affect.parse(over);
+const cfg = (over: Record<string, unknown> = {}) => configSection("brain.affect").parse(over);
 const line = (text: string, over: Record<string, unknown> = {}) =>
   appraiseRules({ source: "chat", who: "u", text, mention: false, valence: 0, arousal: 0, ...over } as never);
 

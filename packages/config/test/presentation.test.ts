@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { ConfigSchema, GROUPS, PRESENTATION, SECTION_PATHS, SECRET_PATHS, sectionJsonSchema, sectionKeyPaths, sectionPresentation } from "../src/index.js";
+import { CONFIG_SECTIONS, GROUPS, PRESENTATION, SECTION_PATHS, SECRET_PATHS, sectionJsonSchema, sectionKeyPaths, sectionPresentation } from "../src/index.js";
 import { SERVICE_MANIFEST } from "../../control/src/manifest.js";
 
 // The presentation table beside the schema (config design, Presentation table): every section and key is named and
@@ -11,7 +11,7 @@ import { SERVICE_MANIFEST } from "../../control/src/manifest.js";
 const oneLine = (s: unknown): s is string => typeof s === "string" && s.trim().length > 0 && !/[\r\n]/.test(s);
 const SECTION_LIST = [...SECTION_PATHS];
 const ALL_KEYS = SECTION_LIST.flatMap((s) => sectionKeyPaths(s));
-const TOP_LEVEL = Object.keys(ConfigSchema.shape);
+const TOP_LEVEL = [...CONFIG_SECTIONS];
 
 /** The JSON Schema node of a dotted key path from the config root. */
 function nodeOf(path: string): any {

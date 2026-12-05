@@ -1,7 +1,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { ConfigSchema } from "@cohost/config";
+import { parseConfig } from "@cohost/config";
 import { createScorer, type ScoreInput } from "../src/scoring.js";
 import { quoteUntrusted, speakerLabel, untrustedNotice } from "@cohost/shared/untrusted";
 
@@ -16,7 +16,7 @@ await new Promise<void>((r) => server.listen(0, r));
 after(() => server.close());
 const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/score`;
 
-const cfg = (salience: Record<string, unknown>) => ConfigSchema.parse({
+const cfg = (salience: Record<string, unknown>) => parseConfig({
   cohost: { name: "Coco", streamer: "Chris" },
   llm: { model: "m", embed_model: "e" },
   vision: { model: "v", obs: {} },
@@ -62,7 +62,7 @@ after(() => llmServer.close());
 
 test("scorer llm: the prompt names both people, caps tokens, and marks mention, mod and sub", async () => { // @spec SAL-SCORE-008
   const base = (llmServer.address() as { port: number }).port;
-  const c = ConfigSchema.parse({
+  const c = parseConfig({
     cohost: { name: "Coco", streamer: "Chris" },
     llm: { provider: "openai", model: "m", embed_model: "e", openai: { base_url: `http://127.0.0.1:${base}/v1`, api_key: "" } },
     vision: { model: "v", obs: {} },
@@ -93,7 +93,7 @@ test("scorer llm: the prompt names both people, caps tokens, and marks mention, 
 
 // ---- the llm prompt quotes viewer text (issue #172)
 
-const llmCfg = (port: number, extra: Record<string, unknown> = {}) => ConfigSchema.parse({
+const llmCfg = (port: number, extra: Record<string, unknown> = {}) => parseConfig({
   cohost: { name: "Coco", streamer: "Chris" },
   llm: { provider: "openai", model: "m", embed_model: "e", openai: { base_url: `http://127.0.0.1:${port}/v1`, api_key: "" } },
   vision: { model: "v", obs: {} },

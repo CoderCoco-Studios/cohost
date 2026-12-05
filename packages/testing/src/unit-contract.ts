@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parseConfigText, schemaAt } from "@cohost/config";
+import { parseConfigText, safeParseSectionAt, sectionExists } from "@cohost/config";
 
 const repoPath = (rel: string): string => fileURLToPath(new URL(`../../../${rel}`, import.meta.url));
 
@@ -55,10 +55,9 @@ export function unitContractTests(id: string): void {
     assert.ok(parsed.ok, "the example validates as a whole");
     const example = parsed.config as unknown;
     for (const section of unit.config) {
-      const schema = schemaAt(section);
-      assert.ok(schema, `${section} is not a path of ConfigSchema`);
+      assert.ok(sectionExists(section), `${section} is not a path of the settings schema`);
       const value = at(example, section);
-      const r = schema.safeParse(value);
+      const r = safeParseSectionAt(section, value);
       assert.ok(r.success, `${section}: ${r.success ? "" : JSON.stringify(r.error.issues)}`);
     }
   });

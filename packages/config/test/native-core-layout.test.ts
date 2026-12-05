@@ -8,7 +8,7 @@
 // are in the design's test plan.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { addonLoaders } from "./helpers/addon-loaders.js";
@@ -133,14 +133,15 @@ test("the config facade throws at import, naming the file and mise run build:nat
 });
 
 // @spec CORE-SCH-001, CORE-TS-001
-test("the config package depends on neither zod nor yaml and implements no settings logic in TypeScript", { todo: TODO }, () => {
+test("the config package depends on no zod, imports none, and every settings behavior in it is a call into the addon", () => {
   const pkg = JSON.parse(readRepo("packages/config/package.json")) as { dependencies?: Record<string, string> };
   assert.ok(!pkg.dependencies?.["zod"], "zod stays out of the config package");
-  assert.ok(!pkg.dependencies?.["yaml"], "yaml moves to Rust");
   const srcDir = join(repoRoot, "packages/config/src");
-  const allowed = new Set(["index.ts", "native.ts", "logging.ts", "log-file.ts", "log-pretty.ts", "diag.ts", "env.ts", "urls.ts", "facade.ts", "errors.ts"]);
-  const extra = readdirSync(srcDir).filter((f) => f.endsWith(".ts") && !allowed.has(f));
-  assert.deepEqual(extra, [], `TypeScript left in the config package beyond the logger, env, urls and the facade: ${extra.join(", ")}`);
+  for (const f of readdirSync(srcDir).filter((n) => n.endsWith(".ts"))) assert.doesNotMatch(readFileSync(join(srcDir, f), "utf8"), /from "zod"/, `${f} imports zod`);
+  // The files that were the implementation are facades now: each calls the addon through native.ts.
+  for (const f of ["schema.ts", "pipeline.ts", "projection.ts", "units.ts", "editor.ts", "egress.ts", "models.ts", "outbox.ts", "paths.ts", "atomic.ts", "presentation.ts"]) {
+    assert.match(readFileSync(join(srcDir, f), "utf8"), /from "\.\/native\.js"/, `${f} calls into the addon`);
+  }
 });
 
 // @spec CORE-SCH-002

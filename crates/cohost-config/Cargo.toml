@@ -12,6 +12,8 @@ regress = "0.12"
 fancy-regex = "0.14"
 url = "2"
 serde_yaml_ng = "0.10"
+sha2 = "0.10"
+hex = "0.4"
 
 [dev-dependencies]
 tempfile = "3"

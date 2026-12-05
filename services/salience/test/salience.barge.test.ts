@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import { FakeBus, event, recordingLog, silentLog, testConfig } from "@cohost/testing";
 import { Salience } from "../src/salience.js";
@@ -16,7 +16,7 @@ function setup(salience: Record<string, unknown> = {}, cortex: Record<string, un
   const cfg = testConfig({ brain: { salience: { cooldown_ms: 0, idle_chatter_ms: 0, barge_in: true, ...salience }, cortex } });
   const bus = new FakeBus();
   let t = 1_000_000;
-  const scorer = new Module<ScoreInput, ScoreOutput>("s", ModuleSchema.parse({}), cfg.llm, { rules: (i) => scoreRules(i, true) }, silentLog);
+  const scorer = new Module<ScoreInput, ScoreOutput>("s", parseModule({}), cfg.llm, { rules: (i) => scoreRules(i, true) }, silentLog);
   const s = new Salience({ cfg, bus, scorer, log, now: () => t });
   return { s, bus, advance: (ms: number) => { t += ms; } };
 }
@@ -281,7 +281,7 @@ test("barge-in: a line without more is not renewed, so it is not barged into aft
 async function interjected(salience: Record<string, unknown> = {}) {
   const cfg = testConfig({ brain: { salience: { cooldown_ms: 0, idle_chatter_ms: 0, barge_in: true, interject: true, ...salience } } });
   const bus = new FakeBus();
-  const scorer = new Module<ScoreInput, ScoreOutput>("s", ModuleSchema.parse({}), cfg.llm, { rules: (i) => scoreRules(i, true) }, silentLog);
+  const scorer = new Module<ScoreInput, ScoreOutput>("s", parseModule({}), cfg.llm, { rules: (i) => scoreRules(i, true) }, silentLog);
   // `random` is the injectable source of SAL-INTJ-004; not on SalienceDeps yet, hence a variable and not an object literal.
   const deps = { cfg, bus, scorer, log: silentLog, now: () => 1_000_000, random: () => 0 };
   const s = new Salience(deps);

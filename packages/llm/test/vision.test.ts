@@ -7,13 +7,13 @@ import http from "node:http";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { ConfigSchema } from "@cohost/config";
+import { configSection } from "@cohost/config";
 import { AnthropicProvider, BedrockProvider, OpenAICompatible, Ollama, ImageDataError } from "../src/index.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = (name: string): string => readFileSync(path.join(here, "fixtures", name), "utf8");
 const llmCfg = (over: Record<string, unknown> = {}) =>
-  ConfigSchema.shape.llm.parse({ provider: "openai", model: "m", embed_model: "e", ...over });
+  configSection("llm").parse({ provider: "openai", model: "m", embed_model: "e", ...over });
 const CONFIGURED = { region: "eu-west-2", access_key_id: "AKIACONFIG", secret_access_key: "config-secret" };
 
 /** Real leading bytes of each supported format, then filler, as the bare base64 the callers send. */

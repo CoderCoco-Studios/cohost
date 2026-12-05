@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ConfigSchema, earsSources } from "../src/index.js";
+import { earsSources, safeParseConfig } from "../src/index.js";
 
 const baseCfg = () => ({
   cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} },
   voice: {}, avatar: { vtube_studio: { host: "h" }, vmc: { host: "h" } }, dashboard: {}, brain: {},
 });
-const parse = (ears: Record<string, unknown>) => ConfigSchema.safeParse({ ...baseCfg(), ears: { ...ears } });
+const parse = (ears: Record<string, unknown>) => safeParseConfig({ ...baseCfg(), ears: { ...ears } });
 const sourcesOf = (ears: Record<string, unknown>) => earsSources(parse(ears).data!.ears);
 
 // @spec CFG-SCH-030, EARS-SRC-001, EARS-SRC-002

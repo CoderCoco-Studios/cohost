@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import { MockProvider, type ChatProvider } from "@cohost/llm";
 import { EMOTIONS } from "@cohost/config";
@@ -9,7 +9,7 @@ import { Cortex } from "../src/cortex.js";
 import type { CriticInput, CriticOutput } from "../src/critic.js";
 import { waitForLlm } from "../src/startup.js";
 
-const critic = new Module<CriticInput, CriticOutput>("critic", ModuleSchema.parse({}), {} as never, { rules: () => ({ ok: true }) }, silentLog);
+const critic = new Module<CriticInput, CriticOutput>("critic", parseModule({}), {} as never, { rules: () => ({ ok: true }) }, silentLog);
 const focus = { reason: "mentioned", score: 1, focus: { kind: "chat" as const, who: "bob", text: "hey Coco, how are you?", mention: true } };
 
 function setup(cfgOver: Record<string, unknown> = {}) {

@@ -4,7 +4,7 @@
 
 ## Status
 
-**#416 texts, built:** 279 specs: 277 `[x]`, 2 `[ ]`, 0 `[D]`; a text with an unpaired UTF-16 surrogate is refused at its key by the zod schema and the Rust schema alike (CFG-SCH-120), a map key or an emotion name that holds one too (CFG-SCH-121), so no write of the store produces a projection with one, and a `settings.json` that holds one fails the load naming that cause (CFG-LOAD-009). The check is `text()` in `packages/config/src/schema.ts` and `parse_str` in `crates/cohost-config/src/schema/engine.rs`; the crate reads the escape from boundary JSON in `crates/cohost-config/src/json_text.rs`. Open: CFG-SCH-054 and CFG-RCV-001.
+**#416 texts, built:** 279 specs: 277 `[x]`, 2 `[ ]`, 0 `[D]`; a text with an unpaired UTF-16 surrogate is refused at its key by the schema (CFG-SCH-120), a map key or an emotion name that holds one too (CFG-SCH-121), so no write of the store produces a projection with one, and a `settings.json` that holds one fails the load naming that cause (CFG-LOAD-009). The check is `parse_str` in `crates/cohost-config/src/schema/engine.rs`; the crate reads the escape from boundary JSON in `crates/cohost-config/src/json_text.rs`. Open: CFG-SCH-054 and CFG-RCV-001.
 
 **#416 reflex pattern limits, built:** 276 specs: 274 `[x]`, 2 `[ ]`, 0 `[D]`; a reflex's `match` longer than 4096 UTF-16 code units, or with groups nested more than 255 deep, is refused with a problem that names the limit (CFG-SCH-118, CFG-SCH-119), checked in `crates/cohost-config/src/schema/js_regex.rs`. Open: CFG-SCH-054 and CFG-RCV-001.
 

@@ -6,12 +6,12 @@ import type { AddressInfo } from "node:net";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ollamaModels, ConfigSchema, OLLAMA_MODEL_SECTIONS, parseYaml, type Config } from "../src/index.js";
+import { ollamaModels, OLLAMA_MODEL_SECTIONS, parseYaml, type Config, parseConfig } from "../src/index.js";
 import { isolateEnv, repo } from "./helpers/config-sandbox.js";
 
 isolateEnv();
 
-const cfg = (over: Record<string, unknown> = {}): Config => ConfigSchema.parse({
+const cfg = (over: Record<string, unknown> = {}): Config => parseConfig({
   cohost: { name: "a", streamer: "b" }, llm: { model: "chat:1", embed_model: "embed:1" }, vision: { model: "" , obs: {} }, chat: { twitch: {} },
   voice: {}, avatar: { vtube_studio: {}, vmc: {} }, ears: {}, dashboard: {}, brain: {}, ...over,
 });

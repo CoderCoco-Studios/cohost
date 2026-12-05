@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
-import { ConfigSchema, PRESENTATION } from "../src/index.js";
+import { PRESENTATION, safeParseConfig, sectionJsonSchema } from "../src/index.js";
 
 // Early reply keys (config design, Early reply keys): defaults, ranges, the after_ms < silence_ms rule and the presentation entries.
 
@@ -15,7 +15,7 @@ const baseCfg = () => ({
 });
 type Sections = { ears?: Record<string, unknown>; salience?: Record<string, unknown>; cortex?: Record<string, unknown> };
 const parse = ({ ears = {}, salience = {}, cortex = {} }: Sections) =>
-  ConfigSchema.safeParse({ ...baseCfg(), ears, brain: { salience, cortex } });
+  safeParseConfig({ ...baseCfg(), ears, brain: { salience, cortex } });
 const ok = (s: Sections) => {
   const r = parse(s);
   assert.ok(r.success, JSON.stringify(r.error?.issues));
@@ -66,7 +66,7 @@ test("ears.early.after_ms equal to or above ears.silence_ms fails the load namin
 // @spec CFG-SCH-106
 test("ears.early.enabled true loads with every ears.stt_engine value", () => {
   // The engines come from the schema itself, so a new engine is covered without editing this list.
-  const engines = (ConfigSchema.shape.ears.shape.stt_engine as unknown as { _zod: { def: { out: { options: string[] } } } })._zod.def.out.options;
+  const engines = ((sectionJsonSchema("ears").properties as Record<string, { enum: string[] }>)["stt_engine"]!).enum;
   assert.ok(engines.length >= 5, "the schema names the stt engines");
   for (const engine of [...engines, ""]) {
     const r = ok({ ears: { stt_engine: engine, early: { enabled: true } } });

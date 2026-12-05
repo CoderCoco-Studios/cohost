@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { ConfigSchema } from "../src/index.js";
+import { safeParseConfig } from "../src/index.js";
 import { MINIMAL_YAML, isolateEnv, loadSettings, exampleYaml, repo } from "./helpers/config-sandbox.js";
 
 isolateEnv();
@@ -12,7 +12,7 @@ const base = () => ({
   cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} },
   voice: {}, avatar: { vtube_studio: { host: "h" }, vmc: { host: "h" } }, ears: {}, dashboard: {}, brain: {},
 });
-const parse = (over: Record<string, unknown> = {}) => ConfigSchema.safeParse({ ...base(), ...over });
+const parse = (over: Record<string, unknown> = {}) => safeParseConfig({ ...base(), ...over });
 const ok = (over: Record<string, unknown> = {}) => {
   const r = parse(over);
   assert.ok(r.success, JSON.stringify(r.success ? [] : r.error.issues));

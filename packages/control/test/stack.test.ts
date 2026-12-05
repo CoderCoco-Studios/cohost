@@ -9,7 +9,7 @@ import {
   type ExecFile, type ContainerStatus, type Runtime, type StackStatus, NO_PROVISION, noProvision, GpuState, STACK_DEFAULTS,
   type Provisioner, type StackSettings, ComposeBuilder, ComposeProvisioner, ComposeRuntime, builderDocker, type CredentialSource,
 } from "../src/index.js";
-import { ConfigSchema } from "@cohost/config";
+import { parseConfig } from "@cohost/config";
 
 /** The minimal settings, as parsed YAML. */
 const MINIMAL: unknown = { cohost: { name: "Coco", streamer: "Chris" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} }, brain: {}, voice: {}, avatar: { vtube_studio: {}, vmc: {} }, ears: {}, dashboard: {} };
@@ -397,7 +397,7 @@ test("a .env at the workspace root: the status probe is Docker unavailable and e
   const calls: Call[] = [];
   let projected = 0;
   const exec: ExecFile = async (file, args, opts) => { calls.push({ file, args, env: opts.env }); return { stdout: "[]", stderr: "" }; };
-  const source: CredentialSource = { project: async () => { projected++; return { config: ConfigSchema.parse(MINIMAL), credentials: [] }; }, message: async () => undefined, pocketToken: async () => "" };
+  const source: CredentialSource = { project: async () => { projected++; return { config: parseConfig(MINIMAL), credentials: [] }; }, message: async () => undefined, pocketToken: async () => "" };
   const builder = new ComposeBuilder({ exec, cwd: dir, env: {}, onPath: () => true, observeRead: noGpu });
   const provision = new ComposeProvisioner({ root: dir, docker: builderDocker(exec, builder, dir), env: {}, source });
   const stack = new StackController({ observeRead: noGpu, provision, exec, cwd: dir, env: {}, onPath: () => true, now: () => 0, sleep: async () => {} });

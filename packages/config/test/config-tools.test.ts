@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { ConfigSchema, type Config } from "../src/index.js";
+import { type Config, safeParseConfig } from "../src/index.js";
 import { MINIMAL_YAML, isolateEnv, loadSettings, exampleYaml, captureWarnings, repo } from "./helpers/config-sandbox.js";
 
 isolateEnv();
@@ -13,7 +13,7 @@ const base = () => ({
   voice: {}, avatar: { vtube_studio: { host: "h" }, vmc: { host: "h" } }, ears: {}, dashboard: {}, brain: {},
 });
 const parse = (tools?: unknown, brain: Record<string, unknown> = {}) =>
-  ConfigSchema.safeParse({ ...base(), brain, ...(tools === undefined ? {} : { tools }) });
+  safeParseConfig({ ...base(), brain, ...(tools === undefined ? {} : { tools }) });
 const ok = (tools?: unknown): any => { const r = parse(tools); assert.ok(r.success, JSON.stringify(r.error?.issues)); return (r.data as any).tools; };
 const failPaths = (tools: unknown): string[] => { const r = parse(tools); return r.success ? [] : r.error.issues.map((i) => i.path.join(".")); };
 const failsAt = (tools: unknown, path: string): boolean => failPaths(tools).some((p) => p === path || p.startsWith(`${path}.`));

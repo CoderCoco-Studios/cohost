@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { handleUnlock, hasSession, pass, pathOf, unlockBase, unlockLine, unlockUrl, UnlockLinks, type Gate } from "./access.js";
 import { plainTerminal, processTerminal, type UnlockTerminal } from "./pinned-line.js";
 import {
-  ConfigSchema, PRESENTATION, canSetKey, findWorkspaceRoot, inputValue, resetPathOf, setLoggingSource, type Config, type ConfigIssue, type Logger,
+  configSection, PRESENTATION, canSetKey, findWorkspaceRoot, inputValue, resetPathOf, setLoggingSource, type Config, type ConfigIssue, type Logger,
 } from "@cohost/config";
 import {
   LifecycleLock, StackController, configRefusal, controlTokenRefusal, isLoopback, isLoopbackPeer, type LockResult, type StackResult,
@@ -87,7 +87,7 @@ export function recoveryProblems(problems: readonly StoreProblem[], tree: Record
  */
 // @spec DASH-HOST-RCV-002
 export function recoveryAddress(peek: StorePeek | undefined): { port: number; allowedHosts: string[]; fromStore: boolean } {
-  const schema = ConfigSchema.shape.dashboard;
+  const schema = configSection("dashboard");
   const parsed = peek?.dashboard === undefined ? undefined : schema.safeParse(peek.dashboard);
   const d = parsed?.success ? parsed.data : schema.parse({});
   return { port: d.port, allowedHosts: [...d.allowed_hosts], fromStore: parsed?.success === true };

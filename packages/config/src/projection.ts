@@ -8,7 +8,7 @@
  * returns throws, naming the section and the unit, when the unit reads a section the projection does not hold. A unit that
  * forgot a declaration fails loudly at the first read instead of running on defaults.
  */
-import { ConfigSchema, type Config, type ExpressionMap } from "./schema.js";
+import { BRAIN_SECTIONS, type Config, type ExpressionMap } from "./schema.js";
 import { SECTION_PATHS } from "./presentation.js";
 import { ISOLATION_ENV } from "./pipeline.js";
 import { configDir } from "./paths.js";
@@ -59,7 +59,6 @@ export function readProjection(dir: string = configDir()): { file: string; proje
 }
 
 const BRAIN = "brain.";
-const brainShape = ConfigSchema.shape.brain.shape as Record<string, unknown>;
 
 /** Wraps `target` so that reading a known section name it does not hold throws, naming the section and the unit. */
 function guard<T extends object>(target: T, known: ReadonlySet<string>, held: ReadonlySet<string>, prefix: string, unit: string): T {
@@ -103,7 +102,7 @@ export function loadConfig(opts: LoadOptions = {}): Config {
   const heldBrain = loaded.held.filter((s) => s.startsWith(BRAIN)).map((s) => s.slice(BRAIN.length));
   const out = loaded.config;
   const knownTop = new Set(SECTION_PATHS.filter((s) => !s.includes(".")));
-  const knownBrain = new Set(Object.keys(brainShape));
+  const knownBrain = new Set(BRAIN_SECTIONS);
   out["brain"] = guard(out["brain"] as object, knownBrain, new Set(heldBrain), BRAIN, loaded.unit);
   const cfg = guard(out, knownTop, new Set(topLevel), "", loaded.unit) as unknown as Config;
   cached = { cfg, key: { dir, unit: opts.unit, isolation, credentials: JSON.stringify(opts.credentials ?? {}) } };

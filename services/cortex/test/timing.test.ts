@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import type { ChatMessage, ChatProvider, ChatResult } from "@cohost/llm";
 import { FakeBus, event, silentLog, testConfig, waitFor } from "@cohost/testing";
@@ -22,7 +22,7 @@ function setup(critic: (i: CriticInput) => CriticOutput | Promise<CriticOutput> 
   // A rules critic whose verdict may take time: `rules` itself must answer synchronously, so the wait sits in `run`.
   const m = module ?? new (class extends Module<CriticInput, CriticOutput> {
     override async run(i: CriticInput): Promise<CriticOutput> { return critic(i); }
-  })("critic", ModuleSchema.parse({}), {} as never, { rules: () => ({ ok: true }) }, silentLog);
+  })("critic", parseModule({}), {} as never, { rules: () => ({ ok: true }) }, silentLog);
   const cortex = new Cortex({ cfg, bus, llm: new FakeLlm(), critic: m, log: silentLog, loadPersonality: () => "You are Coco." });
   return { cortex, bus };
 }
@@ -85,7 +85,7 @@ test("criticEndedAt is set when the critic ran, after llmEndedAt and covering th
 test("criticEndedAt is set when the critic hook falls back, and absent when it did not run", async () => {
   const failing: ChatProvider = { name: "fake", model: "fake", chat: async () => { throw new Error("critic llm down"); }, complete: async () => { throw new Error("not used"); }, stream: () => { throw new Error("not used"); }, ping: async () => true };
   const llmCritic = new Module<CriticInput, CriticOutput>(
-    "critic", ModuleSchema.parse({ kind: "llm" }), testConfig().llm,
+    "critic", parseModule({ kind: "llm" }), testConfig().llm,
     { rules: () => ({ ok: true }), llm: { system: "s", user: () => "u", validate: () => undefined } }, silentLog, { provider: failing },
   );
   const thrown = setup(undefined, llmCritic);

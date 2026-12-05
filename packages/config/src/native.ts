@@ -34,6 +34,28 @@ interface Binding {
   secretPathOf: (path: string) => string | null;
   isSecretPrefix: (path: string) => boolean;
   unitsReadingSection: (section: string) => string[];
+  egressDestinations: (config: string, urls: string) => string;
+  offLanHost: (host: string, lan: string) => boolean;
+  isLanEntry: (entry: string) => boolean;
+  ollamaModels: (config: string) => string;
+  sha256Hex: (text: string) => string;
+  outboxPath: (data?: string) => string;
+  writePersonalityOutbox: (readText: string, text: string, data?: string) => string;
+  readPersonalityOutbox: (data?: string, file?: string) => string;
+  presentation: () => string;
+  sectionJsonSchema: (section: string) => string;
+  sectionKeyPaths: (section: string) => string;
+  sectionPresentation: (section: string) => string;
+  sectionSecrets: (section: string) => string;
+  readSection: (tree: string, section: string, secretsSet: string, running: string) => string;
+  applySection: (tree: string, section: string, values: string, remove: string, secretsSet: string, running: string) => string;
+  pathSegments: (path: string) => string;
+  resetPathOf: (path: string) => string;
+  canSetKey: (path: string) => boolean;
+  inputValue: (path: string, input: string) => string;
+  dumpYaml: (value: string) => string;
+  sectionExists: (path: string) => boolean;
+  unknownKeysOfConfig: (raw: string) => string;
 }
 
 // @spec CORE-BND-005, CORE-BND-006, CORE-BND-007
@@ -152,3 +174,34 @@ export const nativeSecretPathMatches = (path: string, pattern: string): boolean 
 export const nativeSecretPathOf = (path: string): string | undefined => call(() => binding.secretPathOf(path)) ?? undefined;
 export const nativeIsSecretPrefix = (path: string): boolean => call(() => binding.isSecretPrefix(path));
 export const nativeUnitsReadingSection = (section: string): string[] => call(() => binding.unitsReadingSection(section));
+
+export const nativeEgressDestinations = (config: unknown, urls: { tts: string; stt: string; ollama: string }): unknown[] => json(call(() => binding.egressDestinations(JSON.stringify(config), JSON.stringify(urls)))) as unknown[];
+export const nativeOffLanHost = (host: string, lan: readonly string[]): boolean => call(() => binding.offLanHost(host, JSON.stringify(lan)));
+export const nativeIsLanEntry = (entry: string): boolean => call(() => binding.isLanEntry(entry));
+export const nativeOllamaModels = (config: unknown): { required: string[]; optional: string[] } => json(call(() => binding.ollamaModels(JSON.stringify(config)))) as { required: string[]; optional: string[] };
+export const nativeSha256Hex = (text: string): string => call(() => binding.sha256Hex(text));
+export const nativeOutboxPath = (data?: string): string => call(() => binding.outboxPath(data));
+export const nativeWritePersonalityOutbox = (readText: string, text: string, data?: string): string => call(() => binding.writePersonalityOutbox(readText, text, data));
+export const nativeReadPersonalityOutbox = (data?: string, file?: string): { base: string; text: string } | undefined => {
+  const text = call(() => binding.readPersonalityOutbox(data, file));
+  return text === "undefined" ? undefined : (JSON.parse(text) as { base: string; text: string });
+};
+export const nativePresentation = (): { groups: string[]; sectionPaths: string[]; sections: Record<string, unknown>; keys: Record<string, unknown> } =>
+  json(call(() => binding.presentation())) as { groups: string[]; sectionPaths: string[]; sections: Record<string, unknown>; keys: Record<string, unknown> };
+
+type Json = Record<string, unknown>;
+export const nativeSectionJsonSchema = (section: string): Json => json(call(() => binding.sectionJsonSchema(section))) as Json;
+export const nativeSectionKeyPaths = (section: string): string[] => json(call(() => binding.sectionKeyPaths(section))) as string[];
+export const nativeSectionPresentation = (section: string): Json => json(call(() => binding.sectionPresentation(section))) as Json;
+export const nativeSectionSecrets = (section: string): string[] => json(call(() => binding.sectionSecrets(section))) as string[];
+export const nativeReadSection = (tree: unknown, section: string, secretsSet: readonly string[], running: object): Json =>
+  json(call(() => binding.readSection(toJson(tree), section, JSON.stringify(secretsSet), JSON.stringify(running)))) as Json;
+export const nativeApplySection = (tree: unknown, section: string, values: object, remove: readonly string[], secretsSet: readonly string[], running: object): Json =>
+  json(call(() => binding.applySection(toJson(tree), section, toJson(values), JSON.stringify(remove), JSON.stringify(secretsSet), JSON.stringify(running)))) as Json;
+export const nativePathSegments = (path: string): (string | number)[] => json(call(() => binding.pathSegments(path))) as (string | number)[];
+export const nativeResetPathOf = (path: string): string => call(() => binding.resetPathOf(path));
+export const nativeCanSetKey = (path: string): boolean => call(() => binding.canSetKey(path));
+export const nativeInputValue = (path: string, input: string): unknown => json(call(() => binding.inputValue(path, input)));
+export const nativeDumpYaml = (value: unknown): string => call(() => binding.dumpYaml(toJson(value)));
+export const nativeSectionExists = (path: string): boolean => call(() => binding.sectionExists(path));
+export const nativeUnknownKeysOfConfig = (raw: unknown): string[] => json(call(() => binding.unknownKeysOfConfig(toJson(raw ?? null)))) as string[];

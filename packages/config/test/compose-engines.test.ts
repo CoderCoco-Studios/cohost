@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { ConfigSchema, PRESENTATION } from "../src/index.js";
+import { PRESENTATION, parseConfig } from "../src/index.js";
 
 // Structural checks of the optional engine servers (tts-pocket, stt-nemotron, stt-kyutai): the Compose files and the
 // Dockerfiles and script under docker/. Docker is not run: the files are parsed as YAML with merge keys resolved. No test
@@ -284,7 +284,7 @@ test("no Compose file or Dockerfile carries the Pocket token as an environment e
 // @spec DEPLOY-ENG-016
 test("the Compose service names are the hosts of the default engine URLs", () => {
   // The schema requires the sections that have no defaults (cohost, llm, vision, chat, avatar); the engine URLs default.
-  const cfg = ConfigSchema.parse({
+  const cfg = parseConfig({
     cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} },
     voice: {}, avatar: { vtube_studio: { host: "h" }, vmc: { host: "h" } }, ears: {}, dashboard: {}, brain: {},
   });

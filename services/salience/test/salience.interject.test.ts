@@ -1,6 +1,6 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import { FakeBus, event, silentLog, testConfig } from "@cohost/testing";
 import { Salience } from "../src/salience.js";
@@ -22,7 +22,7 @@ function setup(salience: Record<string, unknown> = {}, opts: Opts = {}) {
   let t = opts.t0 ?? 1_000_000;
   const draw = opts.draw ?? 0;
   let draws = 0;
-  const scorer = new Module<ScoreInput, ScoreOutput>("s", ModuleSchema.parse({}), cfg.llm, { rules: (i) => scoreRules(i, true) }, silentLog);
+  const scorer = new Module<ScoreInput, ScoreOutput>("s", parseModule({}), cfg.llm, { rules: (i) => scoreRules(i, true) }, silentLog);
   // `random` is not on SalienceDeps yet: a variable, not an object literal, so only the missing behavior fails.
   const deps = { cfg, bus, scorer, log: silentLog, now: () => t, random: () => { draws++; return draw; } };
   const s = new Salience(deps);

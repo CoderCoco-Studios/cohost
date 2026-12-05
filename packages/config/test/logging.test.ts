@@ -4,10 +4,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  ConfigSchema, LoggingSchema, PRESENTATION, SECTION_PATHS, configLogger, createLogger, escapeTerminal, formatPretty, loadConfig, loggingSettings, parseYaml, setLoggingSource,
-  redact, resetLoggingForTest, type TerminalOut,
-} from "../src/index.js";
+import { PRESENTATION, SECTION_PATHS, configLogger, createLogger, escapeTerminal, formatPretty, loadConfig, loggingSettings, parseYaml, setLoggingSource, redact, resetLoggingForTest, type TerminalOut, configSection, parseConfig, safeParseConfig } from "../src/index.js";
 import { isolateEnv, repo, sandbox, captureWarnings, loadSettings } from "./helpers/config-sandbox.js";
 
 isolateEnv();
@@ -55,12 +52,12 @@ const entry = (o: Record<string, unknown>) => JSON.stringify({ level: 30, time: 
 test("the logging section is optional, blank level and terminal take their defaults, and a bad value fails naming its key", () => {
   const base = { cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} }, chat: { twitch: {} }, voice: {}, avatar: { vtube_studio: {}, vmc: {} }, ears: {}, dashboard: {}, brain: {} };
   const defaults = { level: "info", terminal: "pretty", file: { enabled: true, max_size_mb: 10, max_files: 3 } };
-  assert.deepEqual(ConfigSchema.parse(base).logging, defaults);
-  assert.deepEqual(ConfigSchema.parse({ ...base, logging: { level: "", terminal: "" } }).logging, defaults);
-  for (const level of ["fatal", "error", "warn", "info", "debug", "trace", "silent"]) assert.equal(LoggingSchema.parse({ level }).level, level);
-  assert.equal(LoggingSchema.parse({ terminal: "json" }).terminal, "json");
+  assert.deepEqual(parseConfig(base).logging, defaults);
+  assert.deepEqual(parseConfig({ ...base, logging: { level: "", terminal: "" } }).logging, defaults);
+  for (const level of ["fatal", "error", "warn", "info", "debug", "trace", "silent"]) assert.equal(configSection("logging").parse({ level }).level, level);
+  assert.equal(configSection("logging").parse({ terminal: "json" }).terminal, "json");
   const failsAt = (logging: unknown, key: string) => {
-    const r = ConfigSchema.safeParse({ ...base, logging });
+    const r = safeParseConfig({ ...base, logging });
     assert.ok(!r.success && r.error.issues.some((i) => i.path.join(".") === key), `${JSON.stringify(logging)} fails at ${key}`);
   };
   failsAt({ level: "verbose" }, "logging.level");
@@ -68,7 +65,7 @@ test("the logging section is optional, blank level and terminal take their defau
   failsAt({ file: { enabled: "yes" } }, "logging.file.enabled");
   for (const max_size_mb of [0, 1025, 1.5, "10"]) failsAt({ file: { max_size_mb } }, "logging.file.max_size_mb");
   for (const max_files of [0, 51, 2.5]) failsAt({ file: { max_files } }, "logging.file.max_files");
-  assert.equal(LoggingSchema.parse({ file: { max_size_mb: 1024, max_files: 50 } }).file.max_files, 50);
+  assert.equal(configSection("logging").parse({ file: { max_size_mb: 1024, max_files: 50 } }).file.max_files, 50);
 });
 
 // @spec CFG-USR-022
@@ -530,7 +527,7 @@ test("a class instance whose toJSON throws on the censored copy is written as it
 // @spec CFG-LOG-025
 test("logging adds no dependency, uses no pino transport and starts no worker thread", () => {
   const pkg = JSON.parse(readFileSync(join(repo, "packages", "config", "package.json"), "utf8")) as { dependencies: Record<string, string> };
-  assert.deepEqual(Object.keys(pkg.dependencies).toSorted(), ["pino", "yaml", "zod"]);
+  assert.deepEqual(Object.keys(pkg.dependencies).toSorted(), ["pino", "yaml"]);
   const src = join(repo, "packages", "config", "src");
   for (const f of readdirSync(src)) {
     const text = readFileSync(join(src, f), "utf8");

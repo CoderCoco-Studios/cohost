@@ -1,4 +1,5 @@
 import type { Config } from "./schema.js";
+import { nativeOllamaModels } from "./native.js";
 
 /**
  * The settings sections `ollamaModels` reads: the `models` container's projection holds exactly these (settings-store
@@ -18,21 +19,10 @@ export interface OllamaModels { required: string[]; optional: string[] }
  */
 // @spec CFG-MODEL-001
 export function ollamaModels(config: Config): OllamaModels {
-  const required = new Set<string>();
-  if (config.llm.provider === "ollama") required.add(config.llm.model);
-  if (config.brain.memory.embedder === "ollama") required.add(config.llm.embed_model);
-  if (config.vision.provider === "ollama" && config.vision.model) required.add(config.vision.model);
-
-  const hooks = [
-    config.brain.salience.module, config.brain.affect.module, config.brain.cortex.critic,
-    config.brain.memory.notes.capture, config.brain.memory.notes.consolidator,
-  ];
-  const optional = new Set<string>();
-  for (const hook of hooks) {
-    if (hook.kind !== "llm") continue;
-    if ((hook.llm.provider ?? config.llm.provider) !== "ollama") continue;
-    const model = hook.llm.model ?? config.llm.model;
-    if (!required.has(model)) optional.add(model);
-  }
-  return { required: [...required], optional: [...optional] };
+  // Only the sections of OLLAMA_MODEL_SECTIONS are read; the crate does the judging.
+  return nativeOllamaModels({
+    llm: config.llm,
+    vision: config.vision,
+    brain: { memory: config.brain.memory, salience: config.brain.salience, affect: config.brain.affect, cortex: config.brain.cortex },
+  });
 }

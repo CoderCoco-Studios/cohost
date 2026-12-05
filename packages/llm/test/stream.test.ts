@@ -3,13 +3,13 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { getEventListeners } from "node:events";
-import { ConfigSchema } from "@cohost/config";
+import { configSection } from "@cohost/config";
 import { reservePort } from "@cohost/testing";
 import { AnthropicProvider, BedrockProvider, OpenAICompatible, Ollama, ChatError } from "../src/index.js";
 
 const TIMEOUT = 200; // llm.timeout_ms for the timeout tests
 const llmCfg = (over: Record<string, unknown> = {}) =>
-  ConfigSchema.shape.llm.parse({ provider: "openai", model: "m", embed_model: "e", timeout_ms: TIMEOUT, ...over });
+  configSection("llm").parse({ provider: "openai", model: "m", embed_model: "e", timeout_ms: TIMEOUT, ...over });
 const hello = [{ role: "user" as const, content: "hello" }];
 const stopsAll = ["\n\n", "\n[chat]", "\n[voice]", "\n[screen]"];
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

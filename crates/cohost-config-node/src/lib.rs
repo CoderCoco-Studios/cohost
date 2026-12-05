@@ -143,3 +143,129 @@ pub fn units_reading_section(section: String) -> Vec<String> {
         .map(str::to_string)
         .collect()
 }
+
+#[napi]
+pub fn egress_destinations(config: String, urls: String) -> Result<String> {
+    api::egress_destinations(&config, &urls).map_err(fail)
+}
+
+#[napi]
+pub fn off_lan_host(host: String, lan: String) -> Result<bool> {
+    api::off_lan_host(&host, &lan).map_err(fail)
+}
+
+#[napi]
+pub fn is_lan_entry(entry: String) -> bool {
+    cohost_config::egress::is_lan_entry(&entry)
+}
+
+#[napi]
+pub fn ollama_models(config: String) -> Result<String> {
+    api::ollama_models(&config).map_err(fail)
+}
+
+#[napi]
+pub fn sha256_hex(text: String) -> String {
+    cohost_config::outbox::sha256_hex(&text)
+}
+
+#[napi]
+pub fn outbox_path(data: Option<String>) -> Result<String> {
+    api::outbox_path(data).map_err(fail)
+}
+
+#[napi]
+pub fn write_personality_outbox(
+    read_text: String,
+    text: String,
+    data: Option<String>,
+) -> Result<String> {
+    api::write_personality_outbox(&read_text, &text, data).map_err(fail)
+}
+
+#[napi]
+pub fn read_personality_outbox(data: Option<String>, file: Option<String>) -> Result<String> {
+    api::read_personality_outbox(data, file).map_err(fail)
+}
+
+#[napi]
+pub fn presentation() -> String {
+    api::presentation()
+}
+
+#[napi]
+pub fn section_json_schema(section: String) -> Result<String> {
+    api::section_json_schema(&section).map_err(fail)
+}
+
+#[napi]
+pub fn section_key_paths(section: String) -> Result<String> {
+    api::section_key_paths(&section).map_err(fail)
+}
+
+#[napi]
+pub fn section_presentation(section: String) -> Result<String> {
+    api::section_presentation(&section).map_err(fail)
+}
+
+#[napi]
+pub fn section_secrets(section: String) -> Result<String> {
+    api::section_secrets(&section).map_err(fail)
+}
+
+#[napi]
+pub fn read_section(
+    tree: String,
+    section: String,
+    secrets_set: String,
+    running: String,
+) -> Result<String> {
+    api::read_section(&tree, &section, &secrets_set, &running).map_err(fail)
+}
+
+#[napi]
+pub fn apply_section(
+    tree: String,
+    section: String,
+    values: String,
+    remove: String,
+    secrets_set: String,
+    running: String,
+) -> Result<String> {
+    api::apply_section(&tree, &section, &values, &remove, &secrets_set, &running).map_err(fail)
+}
+
+#[napi]
+pub fn path_segments(path: String) -> String {
+    api::path_segments(&path)
+}
+
+#[napi]
+pub fn reset_path_of(path: String) -> String {
+    cohost_config::editor::reset_path_of(&path).to_string()
+}
+
+#[napi]
+pub fn can_set_key(path: String) -> bool {
+    cohost_config::editor::can_set_key(&path)
+}
+
+#[napi]
+pub fn input_value(path: String, input: String) -> String {
+    api::input_value(&path, &input)
+}
+
+#[napi]
+pub fn dump_yaml(value: String) -> Result<String> {
+    api::dump_yaml(&value).map_err(fail)
+}
+
+#[napi]
+pub fn section_exists(path: String) -> bool {
+    api::section_exists(&path)
+}
+
+#[napi]
+pub fn unknown_keys_of_config(raw: String) -> Result<String> {
+    api::unknown_keys_of_config(&raw).map_err(fail)
+}

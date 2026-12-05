@@ -1,7 +1,7 @@
 import { test, mock, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import type { EventInput } from "@cohost/bus";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import { FakeBus, event, recordingLog, silentLog, testConfig, waitFor } from "@cohost/testing";
 import { boundText } from "@cohost/shared/untrusted";
@@ -17,7 +17,7 @@ afterEach(() => { for (const s of stubs.splice(0)) s.mock.restore(); });
 function setup(kind: "rules" | "http" = "rules", now?: () => number) {
   const bus = new FakeBus();
   const mod = new Module<AppraiseInput, AppraiseOutput>(
-    "a", ModuleSchema.parse(kind === "http" ? { kind, url: "http://appraiser.test/affect" } : {}), cfg.llm,
+    "a", parseModule(kind === "http" ? { kind, url: "http://appraiser.test/affect" } : {}), cfg.llm,
     {
       rules: appraiseRules,
       http: { validate: (raw) => {
@@ -111,7 +111,7 @@ test("publish: only when the state moved, plus a 15 s heartbeat", () => { // @sp
 
 test("mood decay measures elapsed time, not the wall clock: a clock stepped back neither amplifies nor freezes the mood", () => { // @spec AFF-MOOD-003
   const c = testConfig({ brain: { affect: { baseline_valence: 0, half_life_ms: 45_000 } } });
-  const mod = new Module<AppraiseInput, AppraiseOutput>("a", ModuleSchema.parse({}), c.llm, { rules: appraiseRules }, silentLog);
+  const mod = new Module<AppraiseInput, AppraiseOutput>("a", parseModule({}), c.llm, { rules: appraiseRules }, silentLog);
   const affect = new Affect({ cfg: c, bus: new FakeBus(), appraiser: mod, log: silentLog });
   affect.mood.nudge(0.5, 0, "test");
   const peak = affect.mood.valence;
@@ -192,7 +192,7 @@ test("forget_context applies the pending decay first, so the mood lands exactly 
   {
     const bus = new FakeBus();
     const real = testConfig({ brain: { affect: { half_life_ms: 45_000 } } }); // baseline_valence 0.15, baseline_arousal 0.1
-    const mod = new Module<AppraiseInput, AppraiseOutput>("a", ModuleSchema.parse({}), real.llm, { rules: appraiseRules }, silentLog);
+    const mod = new Module<AppraiseInput, AppraiseOutput>("a", parseModule({}), real.llm, { rules: appraiseRules }, silentLog);
     const affect = new Affect({ cfg: real, bus, appraiser: mod, log: silentLog, now: clock.now });
     for (let i = 0; i < 5; i++) affect.onEvent(chat(`LOL POGGERS!!! ${i}`, { userId: `u${i}` }));
     assert.ok(affect.mood.valence > 0.5 && affect.mood.arousal > 0.5, "a real peak");
@@ -212,7 +212,7 @@ test("brain.affect.baseline_arousal is the initial arousal, the decay target and
   {
     const bus = new FakeBus();
     const c = testConfig({ brain: { affect: { baseline_arousal: 0.4, half_life_ms: 10_000 } } });
-    const mod = new Module<AppraiseInput, AppraiseOutput>("a", ModuleSchema.parse({}), c.llm, { rules: appraiseRules }, silentLog);
+    const mod = new Module<AppraiseInput, AppraiseOutput>("a", parseModule({}), c.llm, { rules: appraiseRules }, silentLog);
     const affect = new Affect({ cfg: c, bus, appraiser: mod, log: silentLog, now: clock.now });
     assert.equal(affect.mood.arousal, 0.4, "initial");
 
@@ -263,7 +263,7 @@ test("forget_context discards queued appraisals and the one in flight; pause dro
 test("a failed affect.state publish is logged and affect keeps running", async () => { // @spec AFF-PUB-004
   const bus = new FakeBus();
   const rec = recordingLog();
-  const mod = new Module<AppraiseInput, AppraiseOutput>("a", ModuleSchema.parse({}), cfg.llm, { rules: appraiseRules }, silentLog);
+  const mod = new Module<AppraiseInput, AppraiseOutput>("a", parseModule({}), cfg.llm, { rules: appraiseRules }, silentLog);
   const affect = new Affect({ cfg, bus, appraiser: mod, log: rec.log });
   const unhandled: unknown[] = [];
   const onUnhandled = (e: unknown) => unhandled.push(e);
@@ -292,7 +292,7 @@ const WINDOW = 30_000; // brain.affect.count_window_ms default
 function counted(over: Record<string, unknown> = {}) {
   const c = testConfig({ brain: { affect: { baseline_valence: 0, half_life_ms: 10_000_000, ...over } } });
   const clock = fakeClock();
-  const mod = new Module<AppraiseInput, AppraiseOutput>("a", ModuleSchema.parse({}), c.llm, { rules: appraiseRules }, silentLog);
+  const mod = new Module<AppraiseInput, AppraiseOutput>("a", parseModule({}), c.llm, { rules: appraiseRules }, silentLog);
   return { affect: new Affect({ cfg: c, bus: new FakeBus(), appraiser: mod, log: silentLog, now: clock.now }), clock };
 }
 /** A distinct viewer: its own platform user id and name, so only the text or an explicit repeat can collide. */

@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { ConfigSchema } from "../src/index.js";
+import { safeParseConfig } from "../src/index.js";
 import { repo } from "./helpers/config-sandbox.js";
 
 const baseCfg = () => ({
   cohost: { name: "a", streamer: "b" }, llm: { model: "m", embed_model: "e" }, vision: { model: "v", obs: {} },
   voice: {}, avatar: { vtube_studio: { host: "h" }, vmc: { host: "h" } }, ears: {}, dashboard: {}, brain: {},
 });
-const parse = (chat: Record<string, unknown>) => ConfigSchema.safeParse({ ...baseCfg(), chat });
+const parse = (chat: Record<string, unknown>) => safeParseConfig({ ...baseCfg(), chat });
 const ok = (chat: Record<string, unknown>): any => { const r = parse(chat); assert.ok(r.success, JSON.stringify(r.error?.issues)); return r.data.chat; };
 const failsAt = (chat: Record<string, unknown>, path: string) => {
   const r = parse(chat);
@@ -77,7 +77,7 @@ test("an absent chat.twitch is an object of defaults, as is an absent chat.youtu
   assert.deepEqual(c.twitch, { channel: "", client_id: "", client_secret: "", access_token: "", refresh_token: "" });
   assert.equal(typeof c.youtube, "object");
   assert.deepEqual(ok({ twitch: {} }).twitch, c.twitch);
-  assert.equal(ConfigSchema.safeParse({ ...baseCfg(), chat: {}, vision: { model: "v" } }).success, false, "vision.obs is still required");
+  assert.equal(safeParseConfig({ ...baseCfg(), chat: {}, vision: { model: "v" } }).success, false, "vision.obs is still required");
 });
 
 // @spec CFG-USR-018

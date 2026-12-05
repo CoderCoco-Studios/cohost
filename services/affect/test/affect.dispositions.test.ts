@@ -1,6 +1,6 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { ModuleSchema } from "@cohost/config";
+import { parseModule } from "@cohost/config";
 import { Module } from "@cohost/modules";
 import { FakeBus, event, silentLog, testConfig } from "@cohost/testing";
 import { Affect } from "../src/affect.js";
@@ -17,7 +17,7 @@ function setup(affectCfg: Record<string, unknown> = {}, kind: "rules" | "http" =
   const cfg = testConfig({ brain: { affect: { baseline_valence: 0, half_life_ms: 10_000_000, ...affectCfg } } });
   const bus = new FakeBus();
   const mod = new Module<AppraiseInput, AppraiseOutput>(
-    "a", ModuleSchema.parse(kind === "http" ? { kind, url: "http://appraiser.test/x" } : {}), cfg.llm,
+    "a", parseModule(kind === "http" ? { kind, url: "http://appraiser.test/x" } : {}), cfg.llm,
     {
       rules: appraiseRules,
       http: { validate: (raw) => {
@@ -193,7 +193,7 @@ test("while paused affect keeps decaying and publishing affect.state", () => { /
   let clock = 1_000_000;
   const cfg = testConfig({ brain: { affect: { baseline_valence: 0, half_life_ms: 10_000 } } });
   const bus = new FakeBus();
-  const mod = new Module<AppraiseInput, AppraiseOutput>("a", ModuleSchema.parse({}), cfg.llm, { rules: appraiseRules }, silentLog);
+  const mod = new Module<AppraiseInput, AppraiseOutput>("a", parseModule({}), cfg.llm, { rules: appraiseRules }, silentLog);
   const affect = new Affect({ cfg, bus, appraiser: mod, log: silentLog, now: () => clock });
   affect.onEvent(chat("lol clutch"));
   affect.publish();

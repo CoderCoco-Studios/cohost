@@ -62,8 +62,8 @@ const HOST_NAME: &str = r"^[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?\.?$";
 const SERVER_NAME: &str = r"^[a-z][a-z0-9-]{0,31}$";
 const TOOL_NAME: &str = r"^[A-Za-z0-9_-]{1,64}$";
 const HTTP_HEADER: &str = r"^(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+)?$";
-const RENDERER_MODEL_NAME: &str = r"^[A-Za-z0-9][A-Za-z0-9 _.-]*\.vrm$";
-const IMAGE_REFERENCE: &str = r"^(?:[a-z0-9][a-z0-9.-]*:[0-9]+/)?[a-z0-9][a-z0-9._/-]*(?::(?!latest(?:@|$))[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}(?:@sha256:[0-9a-f]{64})?|@sha256:[0-9a-f]{64})$";
+pub const RENDERER_MODEL_NAME: &str = r"^[A-Za-z0-9][A-Za-z0-9 _.-]*\.vrm$";
+pub const IMAGE_REFERENCE: &str = r"^(?:[a-z0-9][a-z0-9.-]*:[0-9]+/)?[a-z0-9][a-z0-9._/-]*(?::(?!latest(?:@|$))[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}(?:@sha256:[0-9a-f]{64})?|@sha256:[0-9a-f]{64})$";
 const TOOL_FILLER_LINES: [&str; 6] = [
     "Let me check.",
     "Hold on, let me look.",
@@ -845,4 +845,20 @@ pub fn section_node(path: &str) -> Option<&'static Node> {
         }
     }
     Some(node)
+}
+
+/// The top-level sections of the settings, in schema order.
+pub fn config_sections() -> Vec<&'static str> {
+    match &config_schema().kind {
+        Kind::Object { fields, .. } => fields.iter().map(|(n, _)| *n).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The parts of the `brain` section, in schema order.
+pub fn brain_sections() -> Vec<&'static str> {
+    match section_node("brain").map(|n| &n.kind) {
+        Some(Kind::Object { fields, .. }) => fields.iter().map(|(n, _)| *n).collect(),
+        _ => Vec::new(),
+    }
 }

@@ -196,6 +196,11 @@ test("the built dashboard prints an unlock link to the terminal only; Reset all 
   assert.match(inEnv.stderr, /^dashboard:unlock: CONTROL_TOKEN is set in the environment.*mise run config:token -- --stdin/);
   assert.ok(!inEnv.stderr.includes(TOKEN), "the value is never repeated");
   assert.equal(inEnv.stdout, "");
+  // A token that is not valid UTF-8 is refused before any dashboard is called (settings-store STORE-TASK-008).
+  const bytes = spawnSync(process.execPath, [join(repo, "services", "dashboard", "dist", "unlock-link.js")], { cwd: repo, env: d.env, input: Buffer.concat([Buffer.from(TOKEN), Buffer.from([0xff, 0x0a])]), encoding: "utf8" });
+  assert.equal(bytes.status, 1);
+  assert.equal(bytes.stderr, "dashboard:unlock: the control token on standard input is not valid UTF-8\n");
+  assert.equal(bytes.stdout, "");
 });
 
 // ---- startDashboard in this process

@@ -4,7 +4,7 @@ import { EventPayloads, LineId, type Bus, type BusEvent, type Publisher } from "
 import { findWorkspaceRoot, urls, type Logger, configSection } from "@cohost/config";
 import { personalityUnits, writeProjections, type Store } from "@cohost/store";
 import { SERVICE_MANIFEST, unitDescriptors, type ServiceController, type ServiceHealth, type StackActionKind, type StartMode } from "@cohost/control";
-import { BodyTooLarge, readText } from "./body.js";
+import { BodyNotUtf8, BodyTooLarge, notUtf8, readText } from "./body.js";
 import { AppliedView } from "./applied.js";
 import { handleDocs, locateDocsDir } from "./docs.js";
 import { handleInject } from "./inject.js";
@@ -325,6 +325,8 @@ export function createDashboardHandler(d: DashboardDeps): http.RequestListener {
     } catch (err) {
       // @spec DASH-SRV-HTTP-011
       if (err instanceof BodyTooLarge) { sendUnlessStarted(res, 413, "body too large"); return; }
+      // @spec DASH-SRV-HTTP-018
+      if (err instanceof BodyNotUtf8) { notUtf8(res); return; }
       // @spec DASH-SRV-HTTP-004
       d.log.error({ err, path: pathOf(req) }, "request failed"); // the path only: a query string can hold a nonce (DASH-SHELL-UNL-002)
       sendUnlessStarted(res, 500, String(err));

@@ -9,6 +9,8 @@ use sha2::{Digest, Sha256};
 
 use crate::atomic::write_file_atomic;
 use crate::error::CoreError;
+use crate::json_text::holds_unpaired_surrogate;
+use crate::schema::engine::UNPAIRED_SURROGATE;
 
 /// The SHA-256 of a text's UTF-8 bytes, as lower-case hex.
 pub fn sha256_hex(text: &str) -> String {
@@ -21,14 +23,22 @@ pub fn outbox_path(data: &Path) -> PathBuf {
 }
 
 /// Write `{base, text}` to the outbox with mode 0600 through a rename, `base` the SHA-256 of `read_text`, the personality the pass
-/// read from its projection, and `text` the new whole text. Returns the file written.
-// @spec STORE-OUT-001
+/// read from its projection, and `text` the new whole text. Returns the file written. A text that holds an unpaired UTF-16
+/// surrogate, as the crate's reader of boundary JSON marks one, is refused with the store write's problem, and nothing is written
+/// (STORE-OUT-003).
+// @spec STORE-OUT-001, STORE-OUT-003
 pub fn write_personality_outbox(
     read_text: &str,
     text: &str,
     data: &Path,
 ) -> Result<PathBuf, CoreError> {
     use std::os::unix::fs::DirBuilderExt;
+    if holds_unpaired_surrogate(text) || holds_unpaired_surrogate(read_text) {
+        return Err(CoreError::new(
+            "plain",
+            format!("the personality outbox was not written: personality: {UNPAIRED_SURROGATE}"),
+        ));
+    }
     let file = outbox_path(data);
     std::fs::DirBuilder::new()
         .recursive(true)

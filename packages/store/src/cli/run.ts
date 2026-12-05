@@ -10,7 +10,7 @@ import { checkStore, openStore, restoreBackup, sectionOf, type Store, type Store
 import { generateToken, MIN_TOKEN_LENGTH } from "../token.js";
 import { writeProjections } from "../project.js";
 import type { NoticeOut } from "../keys.js";
-import type { CliIo } from "./io.js";
+import { utf8Text, type CliIo } from "./io.js";
 
 /** The commands of the `config:*` tasks (STORE-TASK-001), each `mise run config:<command> -- <arguments>`. */
 export const COMMANDS = [
@@ -73,7 +73,7 @@ const getIn = (root: unknown, segs: readonly string[]): unknown =>
  * with the rules of `openStore`, never prints a credential except where the command's purpose is to print one, and returns 0
  * on success and 1 with one message otherwise.
  */
-// @spec STORE-TASK-002, STORE-TASK-003, STORE-TASK-004, STORE-TASK-005, STORE-TASK-006, STORE-TOK-001, STORE-KEY-007, STORE-KEY-008, STORE-KEY-009, STORE-IO-002, STORE-IO-003, STORE-IO-004
+// @spec STORE-TASK-002, STORE-TASK-003, STORE-TASK-004, STORE-TASK-005, STORE-TASK-006, STORE-TASK-008, STORE-TOK-001, STORE-KEY-007, STORE-KEY-008, STORE-KEY-009, STORE-IO-002, STORE-IO-003, STORE-IO-004
 export async function runCli(argv: readonly string[], io: CliIo, opts: StoreOptions = {}): Promise<number> {
   const [command, ...args] = argv;
   // The recovery key goes to standard output only when it is a terminal; the pointer that replaces it goes to standard error.
@@ -208,7 +208,10 @@ async function personality(s: Store, args: readonly string[], io: CliIo): Promis
     const editor = process.env.EDITOR || "vi";
     const r = spawnSync("sh", ["-c", `${editor} "$1"`, "sh", file], { stdio: "inherit" });
     if (r.status !== 0) { io.err(`the editor exited with status ${r.status ?? "none"}; nothing was changed\n`); return 1; }
-    const failed = writeFailure(s.write({ personality: readFileSync(file, "utf8") }));
+    // @spec STORE-TASK-008
+    const edited = utf8Text(readFileSync(file));
+    if (edited === undefined) { io.err("the edited personality is not valid UTF-8; nothing was changed\n"); return 1; }
+    const failed = writeFailure(s.write({ personality: edited }));
     if (failed) { io.err(failed); return 1; }
     io.out("saved the personality\n");
     return 0;
@@ -321,7 +324,15 @@ async function importCmd(args: readonly string[], io: CliIo, opts: StoreOptions,
   const { flags, rest } = parseArgs(args, PARTS);
   const parts = PARTS.filter((p) => flags.has(p));
   if ((rest.length === 1) === (parts.length > 0) || rest.length > 1) throw new Usage("import takes one export file, or the parts --settings, --personality, --expressions and --secrets");
-  const read = (f: string): string => { try { return readFileSync(resolve(f), "utf8"); } catch { throw new StoreError("usage", `cannot read ${resolve(f)}`); } };
+  // A file that is not valid UTF-8 is refused whole, by its name: no byte of it is read as U+FFFD (STORE-TASK-008).
+  // @spec STORE-TASK-008
+  const read = (f: string): string => {
+    let bytes: Buffer;
+    try { bytes = readFileSync(resolve(f)); } catch { throw new StoreError("usage", `cannot read ${resolve(f)}`); }
+    const text = utf8Text(bytes);
+    if (text === undefined) throw new StoreError("usage", `${resolve(f)} is not valid UTF-8; nothing was changed`);
+    return text;
+  };
   const dryRun = flags.has("dry-run");
   // A dry run with no store yet creates nothing: it compares against a throwaway store, seeded as a new one would be, in a
   // temporary directory with its own key file.

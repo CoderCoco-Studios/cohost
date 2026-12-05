@@ -7,6 +7,7 @@ import { checkStore } from "@cohost/store";
 import { runRecovery } from "../src/recovery.js";
 import { brokenStore, dbState, rawSection, storedSection } from "./store-fixture.js";
 import { reservePort } from "@cohost/testing";
+import { LOOPBACK_BROWSER, LOOPBACK_OTHER_ALLOWED, LOOPBACK_OTHER_SPELLINGS, LOOPBACK_REFUSED, getWithHosts } from "./host-spellings.js";
 
 const logger = () => {
   const lines: string[] = [];
@@ -36,6 +37,13 @@ test("the recovery listener applies the Host and Origin rules: a foreign Host is
     assert.ok(lines.some((l) => l === `error config recovery mode: invalid settings, 2 problems; fix them at http://127.0.0.1:${port}`), lines.join("\n"));
     assert.equal(await request(port, { path: "/recovery", headers: { host: `127.0.0.1:${port}` } }), 200);
     assert.equal(await request(port, { path: "/recovery", headers: { host: "evil.example" } }), 403);
+    // @spec DASH-HOST-004
+    // The same Host check as in normal mode: the header's own text, so another spelling of a loopback address is refused too.
+    const foreign = await getWithHosts(port, "/recovery", ["evil.example"]);
+    assert.deepEqual(foreign, { status: 403, body: "forbidden" });
+    for (const host of [...LOOPBACK_BROWSER, ...LOOPBACK_OTHER_ALLOWED]) assert.equal((await getWithHosts(port, "/recovery", [host])).status, 200, host);
+    for (const host of [...LOOPBACK_OTHER_SPELLINGS, ...LOOPBACK_REFUSED, ""]) assert.deepEqual(await getWithHosts(port, "/recovery", [host]), foreign, JSON.stringify(host));
+    assert.deepEqual(await getWithHosts(port, "/recovery", []), foreign, "no Host");
     const before = dbState(st.opts.dataDir!);
     const etag = ((await (await fetch(`http://127.0.0.1:${port}/recovery`)).json()) as { etag: string }).etag;
     const body = JSON.stringify({ etag });

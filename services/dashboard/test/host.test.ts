@@ -7,6 +7,8 @@ import { WebSocket, WebSocketServer } from "ws";
 import {
   guardFullSurface, hostAllowed, lanAllows, lanHandler, originAllowed, resolvePorts, startListeners,
 } from "../src/host.js";
+import { isLoopback } from "@cohost/control";
+import { LOOPBACK_BROWSER, LOOPBACK_OTHER_ALLOWED, LOOPBACK_OTHER_SPELLINGS, LOOPBACK_REFUSED } from "./host-spellings.js";
 
 const lines: { level: string; obj: unknown; msg?: string }[] = [];
 const log = {
@@ -130,10 +132,22 @@ test("an upgrade to any path other than /ws is refused", async () => {
   await assert.rejects(new Promise((resolve, reject) => { const ws = new WebSocket(`ws://127.0.0.1:${t.l.lanPort}/other`); ws.on("open", resolve); ws.on("error", reject); }));
 });
 
-// @spec DASH-HOST-004
-test("Host check: loopback names pass; anything else is refused; IPv6 brackets and ports are stripped", () => {
-  for (const h of ["localhost", "localhost:3000", "LOCALHOST:3000", "127.0.0.1", "127.0.0.1:3000", "127.9.9.9:1", "[::1]", "[::1]:3000"]) assert.equal(hostAllowed(h), true, h);
-  for (const h of [undefined, "", "evil.example", "evil.example:3000", "localhost.evil.example", "128.0.0.1", "[::2]:3000", "10.0.0.5:3000", "0.0.0.0", "a b", "127.evil.example"]) assert.equal(hostAllowed(h), false, String(h));
+// @spec DASH-HOST-004, CTRL-CONFIG-002
+test("Host check: the header's own host text must be a loopback host as isLoopback writes it; the spellings a browser sends pass, every other spelling of a loopback address is refused", () => {
+  for (const h of [...LOOPBACK_BROWSER, ...LOOPBACK_OTHER_ALLOWED]) assert.equal(hostAllowed(h), true, h);
+  for (const h of [undefined, "", " localhost", "localhost ", ...LOOPBACK_OTHER_SPELLINGS, ...LOOPBACK_REFUSED]) assert.equal(hostAllowed(h), false, JSON.stringify(h));
+});
+
+// @spec DASH-HOST-004, CTRL-CONFIG-002
+test("Host check: without its port and brackets, an accepted Host is exactly what isLoopback accepts, in any letter case", () => {
+  for (const h of [...LOOPBACK_BROWSER, ...LOOPBACK_OTHER_ALLOWED]) {
+    const text = h.startsWith("[") ? h.slice(1, h.indexOf("]")) : h.replace(/:\d+$/, "");
+    assert.equal(isLoopback(text.toLowerCase()), true, h);
+  }
+  for (const h of ["127.1", "0x7f.1", "2130706433", "0177.0.0.1", "127.0.0.1.", "0:0:0:0:0:0:0:1", "localhost."]) {
+    assert.equal(isLoopback(h), false, `isLoopback ${h}`);
+    assert.equal(hostAllowed(h.includes(":") ? `[${h}]` : h), false, h);
+  }
 });
 
 // @spec DASH-HOST-004

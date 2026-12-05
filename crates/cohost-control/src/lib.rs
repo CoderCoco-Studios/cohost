@@ -5,6 +5,7 @@
 pub mod build_events;
 pub mod build_progress;
 pub mod build_terminal;
+pub mod bus;
 pub mod compose;
 pub mod config;
 pub mod controller;

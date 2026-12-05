@@ -218,9 +218,11 @@ name = "cohost-control"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "cohost-bus",
  "cohost-config",
  "cohost-store",
  "libc",
+ "redis",
  "serde_json",
  "tempfile",
  "tokio",

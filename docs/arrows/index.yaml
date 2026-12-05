@@ -605,7 +605,7 @@ arrows:
     blocks: [deployment]
     blockedBy: [dashboard-server, dashboard/server, dashboard/host, dashboard/shell]
     detail: desktop-app.md
-    next: "47 specs: 0 [x], 46 [ ], 1 [D]. Design and specs written for #365; no code yet. Tests: packages/config/test/desktop-app-build.test.ts (DESK-BLD-001 to DESK-BLD-007), todo until the app epic except the ignore rule of DESK-BLD-007 and the pin rules of DESK-BLD-004. The app is the last of three epics (#416 crates, #417 Rust dashboard server), so nothing here is built until the server exists. `mise run app` replaces `mise run dashboard` outright in the app epic, which changes deployment's start-task specs."
+    next: "47 specs: 0 [x], 46 [ ], 1 [D]. Design and specs written for #365. Code: crates/cohost-desktop, the decisions that need no Tauri and no server (arguments, window address, navigation policy, start, close and stop rules), with its Rust tests; the shell, the server and the build are not written, so no spec is marked. Tests: crates/cohost-desktop/tests/ and packages/config/test/desktop-app-build.test.ts (DESK-BLD-001 to DESK-BLD-007), todo until the app epic except the ignore rule of DESK-BLD-007 and the pin rules of DESK-BLD-004. The app is the last of three epics (#416 crates, #417 Rust dashboard server), so nothing here is built until the server exists. `mise run app` replaces `mise run dashboard` outright in the app epic, which changes deployment's start-task specs."
     drift: null
 
   settings-store:

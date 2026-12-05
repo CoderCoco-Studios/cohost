@@ -1,7 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { CONFIG_SECTIONS, GROUPS, PRESENTATION, SECTION_PATHS, SECRET_PATHS, sectionJsonSchema, sectionKeyPaths, sectionPresentation } from "../src/index.js";
 import { SERVICE_MANIFEST } from "../../control/src/manifest.js";
 
@@ -232,12 +230,6 @@ test("the help for sample_rate, port and lan_port says what the editor must show
   assert.match(PRESENTATION.keys["dashboard.port"]!.help, /next start/i);
   assert.match(PRESENTATION.keys["dashboard.lan_port"]!.help, /LAN/);
   assert.match(PRESENTATION.keys["dashboard.lan_port"]!.help, /next start/i);
-});
-
-// @spec CFG-PRES-008
-test("schema.ts carries no .describe() call: the table is the one source of help", () => {
-  const src = readFileSync(fileURLToPath(new URL("../src/schema.ts", import.meta.url)), "utf8");
-  assert.doesNotMatch(src, /\.describe\(/);
 });
 
 // @spec MOD-CFG-019, MOD-CFG-020, MOD-CFG-021

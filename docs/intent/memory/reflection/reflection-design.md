@@ -40,15 +40,22 @@ passes and the `consolidate` one-shot share), so it never overlaps them.
    (`MEM-REFLECT-007`, `appendLearned`, `learned.ts`; only a line that is
    exactly `## Learned` is the heading). The shipped template ends with `## Learned`
    (`config/personality.example.md`). The whole new text is written to the
-   personality outbox, `<dataDir()>/memory/personality-outbox.md`, with the
-   projection revision it read (settings-store STORE-OUT-001), `meta.last_reflection`
-   advances (below), and the block is printed (`reflect-run.ts`). `reflect` runs
-   under the unit runner with the `memory` unit, and the runner, after `reflect`
-   exits 0, saves the outbox as the store's `personality` document when the
-   document has not changed since that revision (STORE-OUT-002); a service never
-   writes the store.
+   personality outbox, `<dataDir()>/memory/personality-outbox.json`, with the
+   SHA-256 of the personality text it read (settings-store STORE-OUT-001), then
+   `meta.last_reflection` advances (below), and the block is printed
+   (`reflect-run.ts`). `reflect` runs under the unit runner with the `memory` unit,
+   and the runner, after `reflect` exits 0, saves the outbox's text as the store's
+   `personality` document when the document still has that hash (STORE-OUT-002); a
+   service never writes the store.
 7. Failures (including missing tables at `connect`) log `reflect failed` and
    set `process.exitCode = 1`; the store is closed in `finally` (`runReflectCommand` in `reflect-run.ts`; `MEM-REFLECT-009`).
+   A save that fails is one of them (`MEM-REFLECT-016`): the outbox refuses a text
+   with an unpaired UTF-16 surrogate, which a model's reply can hold (settings-store
+   STORE-OUT-003), or its file cannot be written. The save comes before the cursor
+   moves and before the block is printed, so a failed save leaves the cursor where
+   it was and prints nothing; the runner applies an outbox only after exit 0, so
+   the stored personality stays, and the next run reads the same memories and asks
+   the model again.
 
 The pass itself is `runReflect` in `reflect-run.ts`, with the config, chat provider,
 store, personality load, outbox write and clock injected; `reflect.ts` is the wiring that

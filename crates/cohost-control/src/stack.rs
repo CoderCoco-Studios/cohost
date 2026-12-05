@@ -1,6 +1,6 @@
 //! Whole-stack actions and the Compose status probe, shared by the dashboard and `cohostctl` (CTRL-STACK-*). Every command is a fixed
 //! argv run without a shell; nothing a caller passes reaches one (CTRL-STACK-009). This module holds the status probe, the restart
-//! counts and isolation overrides, stop-all, restart-all and the stack state; launch, rebuild and consolidate follow with the runtime.
+//! counts and isolation overrides, launch, rebuild, consolidate, stop-all, restart-all and the stack state.
 
 use crate::build_events::{BuildEvent, decode_build_line};
 use crate::compose::{OPTIONAL_SERVICES, StackReader, StartPlan};

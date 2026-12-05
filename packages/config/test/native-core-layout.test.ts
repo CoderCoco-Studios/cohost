@@ -1,0 +1,178 @@
+// The native-core segment's repository-level checks (specs CORE-*): the crate layout and dependencies, where TypeScript may
+// load an addon, what the config package may still implement, and the build tasks. Read from the repository's files and
+// tasks, as the toolchain test does.
+//
+// Phase 5 of #416: the six crates, the facades' addon loading and the generated files land with the crate passes (config,
+// then store, then control), so each test that needs them is a node:test `todo`: it runs, its failure is printed and does not
+// fail the suite, and it becomes an ordinary test when the todo option is removed in the crate's pass. The Rust-side specs
+// are in the design's test plan.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { addonLoaders } from "./helpers/addon-loaders.js";
+import { readRepo, repoRoot, task } from "./helpers/mise.js";
+
+const TODO = "the native-core crates land with the crate passes (#416: config, then store, then control)";
+const PURE = ["cohost-config", "cohost-store", "cohost-control"] as const;
+const WRAPPERS = PURE.map((c) => `${c}-node`);
+const FACADES = { "cohost-config": "packages/config", "cohost-store": "packages/store", "cohost-control": "packages/control" } as const;
+
+/** The crates named in a Cargo.toml's dependency tables (normal, build and development), by crate name. */
+function cargoDeps(crate: string): string[] {
+  const text = readRepo(`crates/${crate}/Cargo.toml`);
+  const names: string[] = [];
+  let inDeps = false;
+  for (const line of text.split("\n")) {
+    const h = /^\s*\[([^\]]+)\]\s*$/.exec(line);
+    if (h) {
+      inDeps = /(^|\.)(dev-|build-)?dependencies$/.test(h[1]!.trim());
+      const sub = /(?:^|\.)(?:dev-|build-)?dependencies\.([\w-]+)$/.exec(h[1]!.trim());
+      if (sub) names.push(sub[1]!);
+      continue;
+    }
+    const m = /^\s*([\w-]+)\s*(?:=|\.)/.exec(line);
+    if (inDeps && m) names.push(m[1]!);
+  }
+  return names;
+}
+
+// @spec CORE-LAY-004
+test("the three packages keep their names and import paths", () => {
+  for (const [, dir] of Object.entries(FACADES)) {
+    const pkg = JSON.parse(readRepo(`${dir}/package.json`)) as { name: string; main?: string };
+    assert.equal(pkg.name, `@cohost/${dir.split("/")[1]}`);
+  }
+});
+
+// @spec CORE-LAY-001
+test("the workspace holds the three pure crates and the three wrappers", { todo: TODO }, () => {
+  for (const c of [...PURE, ...WRAPPERS]) assert.ok(existsSync(join(repoRoot, "crates", c, "Cargo.toml")), `crates/${c}/Cargo.toml`);
+  assert.match(readRepo("Cargo.toml"), /members\s*=\s*\["crates\/\*"\]/);
+});
+
+// @spec CORE-LAY-001
+test("no pure crate depends on napi or a wrapper, in any dependency table", { todo: TODO }, () => {
+  for (const c of PURE) {
+    const bad = cargoDeps(c).filter((d) => d === "napi" || d === "napi-derive" || d === "napi-build" || WRAPPERS.includes(d));
+    assert.deepEqual(bad, [], `${c} depends on ${bad.join(", ")}`);
+  }
+});
+
+// @spec CORE-LAY-002
+test("the crates depend on each other exactly as designed", { todo: TODO }, () => {
+  const own = (c: string) => cargoDeps(c).filter((d) => d.startsWith("cohost-")).toSorted();
+  assert.deepEqual(own("cohost-config"), []);
+  assert.deepEqual(own("cohost-store"), ["cohost-config"]);
+  assert.deepEqual(own("cohost-control"), ["cohost-bus", "cohost-config", "cohost-store"]);
+  assert.deepEqual(own("cohost-config-node"), ["cohost-config"]);
+  assert.deepEqual(own("cohost-store-node"), ["cohost-store"]);
+  assert.deepEqual(own("cohost-control-node"), ["cohost-control"]);
+});
+
+// @spec CORE-LAY-005
+test("the addon check reads every script of a checkout, tests and benchmarks included, and sees a load however its path is built", () => {
+  const root = mkdtempSync(join(tmpdir(), "addon-loaders-"));
+  const files: Record<string, string> = {
+    // The one file that may load the addon.
+    "packages/config/src/native.ts": 'import { createRequire } from "node:module";\nconst file = `cohost-config-node.${process.platform}-${process.arch}-gnu.node`;\nexport const binding = createRequire(import.meta.url)(new URL(`../../../build/native/${file}`, import.meta.url).pathname);\n',
+    // Loads: a test, a benchmark, each script extension, a path built from parts, dlopen and an import of the file.
+    "packages/store/test/x.test.ts": 'import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\nexport const addon = require("../../../build/native/cohost-store-node.linux-x64-gnu.node");\n',
+    "scripts/dev/store-bench.ts": 'import { createRequire } from "node:module";\nimport { join } from "node:path";\nconst name = "cohost-store-node." + process.platform + "-" + process.arch + "-gnu.node";\nexport const addon = createRequire(import.meta.url)(join(process.cwd(), "build", "native", name));\n',
+    "services/voice/src/direct.mts": 'import { createRequire } from "node:module";\nexport const addon = createRequire(import.meta.url)(`${process.cwd()}/build/native/cohost-config-node.linux-x64-gnu.node`);\n',
+    "services/voice/src/direct.cts": 'export const addon = require(require("node:path").resolve("build", "native", process.argv[2]!));\n',
+    "scripts/old.cjs": 'module.exports = require("../build/native/cohost-control-node.linux-x64-gnu.node");\n',
+    "scripts/dl.mjs": 'const m = { exports: {} };\nprocess.dlopen(m, new URL("../build/native/cohost-control-node.linux-x64-gnu.node", import.meta.url).pathname);\nexport default m.exports;\n',
+    "services/dashboard/ui/src/panel.tsx": 'import addon from "../../../../build/native/cohost-config-node.linux-x64-gnu.node";\nexport default addon;\n',
+    ".github/scripts/probe.mjs": 'import { createRequire } from "node:module";\nexport default createRequire(import.meta.url)("../../build/native/cohost-store-node.linux-x64-gnu.node");\n',
+    // No load: the generated constants and types, a file that only names the addon, another addon, and build output.
+    "packages/config/src/schema.ts": 'import { createRequire } from "node:module";\nimport { EMOTIONS } from "../../../build/native/constants.js";\nimport type { Config } from "../../../build/native/config.js";\nexport const pkg = createRequire(import.meta.url)("../package.json") as { version: string };\nexport const emotions: readonly string[] = EMOTIONS;\nexport type C = Config;\n',
+    "packages/config/test/toolchain.test.ts": 'import { existsSync } from "node:fs";\nexport const built = existsSync("build/native/cohost-config-node.linux-x64-gnu.node");\nexport const run = "cp target/release/libcohost_store_node.so build/native/cohost-store-node.linux-x64-gnu.node";\n',
+    "packages/config/test/native-facade.test.ts": 'import { spawnSync } from "node:child_process";\nimport { copyFileSync } from "node:fs";\nimport { join } from "node:path";\nconst ADDON = `cohost-config-node.${process.platform}-${process.arch}-gnu.node`;\ncopyFileSync(join("build/native", ADDON), join("/tmp/x", "build/native", ADDON));\nexport const r = spawnSync(process.execPath, ["--import", "tsx", "-e", "import(process.argv[1])", "packages/config/src/index.ts"]);\n',
+    "packages/bus/src/native.ts": 'import { createRequire } from "node:module";\nconst file = `cohost-bus.${process.platform}-${process.arch}-gnu.node`;\nexport const binding = createRequire(import.meta.url)(new URL(`../native/${file}`, import.meta.url).pathname);\n',
+    "packages/store/dist/x.js": 'module.exports = require("../../../build/native/cohost-store-node.linux-x64-gnu.node");\n',
+    "node_modules/pkg/index.js": 'module.exports = require("../../build/native/cohost-store-node.linux-x64-gnu.node");\n',
+    "build/native/loader.js": 'module.exports = require("./cohost-store-node.linux-x64-gnu.node");\n',
+  };
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), text);
+  }
+  assert.deepEqual(addonLoaders(root), [
+    ".github/scripts/probe.mjs",
+    "packages/config/src/native.ts",
+    "packages/store/test/x.test.ts",
+    "scripts/dev/store-bench.ts",
+    "scripts/dl.mjs",
+    "scripts/old.cjs",
+    "services/dashboard/ui/src/panel.tsx",
+    "services/voice/src/direct.cts",
+    "services/voice/src/direct.mts",
+  ]);
+});
+
+// @spec CORE-LAY-005, CORE-BND-005
+test("only a facade's native.ts loads a native-core addon, from build/native by createRequire", { todo: TODO }, () => {
+  const facades = Object.values(FACADES).map((d) => `${d}/src/native.ts`);
+  for (const f of facades) {
+    const text = readRepo(f);
+    assert.match(text, /createRequire\(import\.meta\.url\)/, `${f} loads through createRequire`);
+    assert.match(text, /build\/native/, `${f} names build/native`);
+    assert.match(text, /-gnu\.node/, `${f} names the addon file`);
+  }
+  // This file is left out: the check's own examples above are written in it.
+  assert.deepEqual(addonLoaders(repoRoot).filter((f) => !facades.includes(f) && f !== "packages/config/test/native-core-layout.test.ts"), []);
+});
+
+// @spec CORE-BND-006
+test("a facade throws at import, naming the file and mise run build:native", { todo: TODO }, () => {
+  const text = readRepo("packages/config/src/native.ts");
+  assert.match(text, /mise run build:native/);
+  assert.doesNotMatch(text, /catch\s*\{\s*\}|fallback/i, "no silent fallback");
+});
+
+// @spec CORE-SCH-001, CORE-TS-001
+test("the config package depends on neither zod nor yaml and implements no settings logic in TypeScript", { todo: TODO }, () => {
+  const pkg = JSON.parse(readRepo("packages/config/package.json")) as { dependencies?: Record<string, string> };
+  assert.ok(!pkg.dependencies?.["zod"], "zod stays out of the config package");
+  assert.ok(!pkg.dependencies?.["yaml"], "yaml moves to Rust");
+  const srcDir = join(repoRoot, "packages/config/src");
+  const allowed = new Set(["index.ts", "native.ts", "logging.ts", "log-file.ts", "log-pretty.ts", "diag.ts", "env.ts", "urls.ts", "facade.ts", "errors.ts"]);
+  const extra = readdirSync(srcDir).filter((f) => f.endsWith(".ts") && !allowed.has(f));
+  assert.deepEqual(extra, [], `TypeScript left in the config package beyond the logger, env, urls and the facade: ${extra.join(", ")}`);
+});
+
+// @spec CORE-SCH-002
+test("build:native writes the generated files to build/native and git ignores build/", { todo: TODO }, () => {
+  const run = task("build:native").run.join("\n");
+  for (const f of ["config.schema.json", "config.d.ts", "constants.js", "constants.d.ts"]) assert.ok(run.includes(f) || /generate/.test(run), `build:native produces ${f}`);
+  assert.match(readRepo(".gitignore"), /^build\/$/m);
+});
+
+// @spec CORE-BLD-001, CORE-BLD-002
+test("build:native builds the three wrappers in release mode into build/native", { todo: TODO }, () => {
+  const run = task("build:native").run.join("\n");
+  for (const w of WRAPPERS) {
+    assert.match(run, new RegExp(`cargo build --release[^\\n]*-p ${w}`), `builds ${w}`);
+    assert.ok(run.includes(`build/native/${w}.linux-x64-gnu.node`), `writes ${w}'s addon`);
+  }
+  assert.doesNotMatch(run, /\b(?:sudo|apt-get|apt|dnf|yum)\b/);
+});
+
+// @spec CORE-BLD-004
+test("type-check and lint tasks run build:native first, and test:rust runs the pure crates' tests", { todo: TODO }, () => {
+  const closure = (name: string, seen = new Set<string>()): Set<string> => {
+    for (const d of task(name).depends) if (!seen.has(d)) { seen.add(d); closure(d, seen); }
+    return seen;
+  };
+  assert.ok(closure("typecheck").has("build:native"), "typecheck builds the generated files first");
+  assert.ok(closure("lint:ts").has("build:native"));
+  assert.match(task("test:rust").run.join("\n"), /cargo test --workspace/);
+});
+
+// @spec CORE-BLD-003
+test("cohost-store compiles its SQLite into the crate", { todo: TODO }, () => {
+  const text = readRepo("crates/cohost-store/Cargo.toml");
+  assert.match(text, /bundled/);
+});

@@ -10,6 +10,11 @@ pub fn js_trim(s: &str) -> &str {
     s.trim_matches(is_js_space)
 }
 
+/// `s` without trailing JavaScript whitespace.
+pub fn js_trim_end(s: &str) -> &str {
+    s.trim_end_matches(is_js_space)
+}
+
 /// `s` cut to its first `n` UTF-16 code units, as JavaScript's `slice(0, n)` cuts a string; a surrogate pair cut in half is replaced.
 pub fn slice_utf16(s: &str, n: usize) -> String {
     let units: Vec<u16> = s.encode_utf16().take(n).collect();

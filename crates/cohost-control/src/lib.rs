@@ -3,6 +3,7 @@
 //! TypeScript side.
 
 pub mod build_events;
+pub mod build_terminal;
 pub mod compose;
 pub mod controller;
 pub mod deliveries;
@@ -17,6 +18,7 @@ pub mod provision;
 pub mod runtime;
 pub mod stack;
 pub mod store_source;
+pub mod timestamp;
 pub mod util;
 
 /// This crate's version, which the facade compares with the one it was built against (CORE-BND-007).

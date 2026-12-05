@@ -99,3 +99,71 @@ impl Exec for FakeExec {
         Ok(ExecOutput::default())
     }
 }
+
+/// One recorded run of a scripted exec.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Run {
+    pub file: String,
+    pub args: Vec<String>,
+    pub env: std::collections::BTreeMap<String, String>,
+    pub cwd: std::path::PathBuf,
+    pub timeout_ms: Option<u64>,
+}
+
+type Script = dyn Fn(&str, &[String]) -> Result<ExecOutput, ExecError> + Send + Sync;
+
+/// An exec that answers each run through a closure and records it.
+#[derive(Clone)]
+pub struct ScriptExec {
+    pub runs: Arc<Mutex<Vec<Run>>>,
+    script: Arc<Script>,
+}
+
+impl ScriptExec {
+    pub fn new(
+        script: impl Fn(&str, &[String]) -> Result<ExecOutput, ExecError> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            runs: Default::default(),
+            script: Arc::new(script),
+        }
+    }
+    pub fn runs(&self) -> Vec<Run> {
+        self.runs.lock().unwrap().clone()
+    }
+}
+
+impl Exec for ScriptExec {
+    async fn exec(
+        &self,
+        file: &str,
+        args: &[String],
+        opts: &ExecOptions,
+    ) -> Result<ExecOutput, ExecError> {
+        self.runs.lock().unwrap().push(Run {
+            file: file.into(),
+            args: args.to_vec(),
+            env: opts.env.clone(),
+            cwd: opts.cwd.clone(),
+            timeout_ms: opts.timeout_ms,
+        });
+        (self.script)(file, args)
+    }
+}
+
+pub fn out(stdout: &str) -> Result<ExecOutput, ExecError> {
+    Ok(ExecOutput {
+        stdout: stdout.into(),
+        stderr: String::new(),
+    })
+}
+
+/// A failed run whose stderr is `stderr` (a program that exited 1).
+pub fn fail(stderr: &str) -> Result<ExecOutput, ExecError> {
+    Err(ExecError {
+        message: "exit 1".into(),
+        stdout: String::new(),
+        stderr: stderr.into(),
+        code: Some(1),
+    })
+}

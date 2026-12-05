@@ -8,6 +8,7 @@
 
 use crate::docker::{DockerBin, on_path_default, resolve_docker_bin};
 use crate::exec::{Exec, ExecOptions};
+use crate::util::{js_trim, slice_utf16};
 use cohost_config::pipeline::{Overrides, encode_isolation};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -103,14 +104,8 @@ pub fn addresses_compose_service(url: &str, host: &str, port: u16) -> bool {
         && u.port_or_known_default() == Some(port)
 }
 
-/// Whether `s` is empty after JavaScript's `trim()`: its whitespace set is Unicode's, without U+0085 and with U+FEFF.
-fn js_trim_is_empty(s: &str) -> bool {
-    s.chars()
-        .all(|c| (c.is_whitespace() && c != '\u{85}') || c == '\u{FEFF}')
-}
-
 fn url_reason(key: &str, url: &str, host: &str, port: u16) -> Option<String> {
-    if js_trim_is_empty(url) {
+    if js_trim(url).is_empty() {
         return Some(format!("{key} is blank"));
     }
     if addresses_compose_service(url, host, port) {
@@ -708,10 +703,4 @@ fn errno_name(e: &std::io::Error) -> String {
         _ => return e.to_string(),
     };
     name.to_string()
-}
-
-/// `s` cut to its first `n` UTF-16 code units, as JavaScript's `slice(0, n)` cuts a string; a surrogate pair cut in half is replaced.
-fn slice_utf16(s: &str, n: usize) -> String {
-    let units: Vec<u16> = s.encode_utf16().take(n).collect();
-    String::from_utf16_lossy(&units)
 }

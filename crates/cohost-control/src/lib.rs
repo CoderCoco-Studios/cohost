@@ -7,6 +7,8 @@ pub mod controller;
 pub mod docker;
 pub mod exec;
 pub mod manifest;
+pub mod stack;
+pub mod util;
 
 /// This crate's version, which the facade compares with the one it was built against (CORE-BND-007).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

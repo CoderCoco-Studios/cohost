@@ -4,9 +4,12 @@
 
 pub mod compose;
 pub mod controller;
+pub mod deliveries;
 pub mod docker;
 pub mod exec;
 pub mod lines;
+pub mod lock;
+pub mod logs_dir;
 pub mod manifest;
 pub mod process;
 pub mod stack;

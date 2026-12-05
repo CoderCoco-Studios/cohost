@@ -15,3 +15,22 @@ pub fn slice_utf16(s: &str, n: usize) -> String {
     let units: Vec<u16> = s.encode_utf16().take(n).collect();
     String::from_utf16_lossy(&units)
 }
+
+/// The errno name a failed system call carries (`EACCES`), as Node reports it; the error's own text for one outside the table.
+pub fn errno_name(e: &std::io::Error) -> String {
+    let name = match e.raw_os_error() {
+        Some(1) => "EPERM",
+        Some(2) => "ENOENT",
+        Some(5) => "EIO",
+        Some(13) => "EACCES",
+        Some(17) => "EEXIST",
+        Some(20) => "ENOTDIR",
+        Some(21) => "EISDIR",
+        Some(28) => "ENOSPC",
+        Some(30) => "EROFS",
+        Some(36) => "ENAMETOOLONG",
+        Some(40) => "ELOOP",
+        _ => return e.to_string(),
+    };
+    name.to_string()
+}

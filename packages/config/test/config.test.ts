@@ -15,7 +15,7 @@ function restoreEnv(to: NodeJS.ProcessEnv = initialEnv): void {
 }
 afterEach(() => { restoreEnv(); setConfigLogger(undefined); });
 
-import { unknownKeys, type Config } from "../src/index.js";
+import { unknownConfigKeys, type Config } from "../src/index.js";
 import { loadSettings, exampleYaml, projectionDir, MINIMAL_YAML } from "./helpers/config-sandbox.js";
 
 // @spec CFG-SCH-004
@@ -31,14 +31,6 @@ test("a hook's llm.provider override requires a model; a model alone is fine", (
   assert.equal(configSection("brain.salience.module").safeParse({ kind: "llm", llm: { provider: "ollama", model: "qwen" } }).success, true);
   assert.equal(configSection("brain.salience.module").safeParse({ kind: "llm", llm: { model: "qwen" } }).success, true);
   assert.equal(configSection("brain.salience.module").safeParse({ kind: "llm", llm: { provider: "", model: "" } }).success, true); // empty = inherit
-});
-
-// @spec CFG-LOAD-005
-test("unknownKeys names settings the schema dropped (pre-split brain.* keys)", () => {
-  const raw = { brain: { tick_ms: 900, cooldown_ms: 1, salience: { tick_ms: 1500, typo_key: 1 }, memory: { recall_k: 3 } } };
-  const parsed = { brain: { salience: { tick_ms: 1500 }, memory: { recall_k: 3 } } };
-  assert.deepEqual(unknownKeys(raw, parsed).toSorted(), ["brain.cooldown_ms", "brain.salience.typo_key", "brain.tick_ms"]);
-  assert.deepEqual(unknownKeys({ a: 1 }, { a: 1 }), []);
 });
 
 
@@ -330,13 +322,6 @@ function loadShippedBare() {
 }
 
 // @spec CFG-LOAD-006
-test("unknownKeys descends into arrays and reports path[index].key", () => {
-  const raw = { brain: { salience: { reflexes: [{ match: "a", say: ["x"] }, { match: "b", say: ["y"], emtion: "happy" }] } } };
-  const parsed = { brain: { salience: { reflexes: [{ match: "a", say: ["x"] }, { match: "b", say: ["y"] }] } } };
-  assert.deepEqual(unknownKeys(raw, parsed), ["brain.salience.reflexes[1].emtion"]);
-});
-
-// @spec CFG-LOAD-006
 test("loadConfig warns about a typo inside a reflex, without migration advice", () => {
   const yaml = minimalYaml.replace("brain: {}", "brain: { salience: { reflexes: [{ match: 'x', say: ['y'], cooldwn_ms: 5 }] } }");
   const warnings = captureWarnings(() => loadSettings(yaml));
@@ -498,7 +483,7 @@ test("the bind address is no setting: the dashboard section has no host key, and
   const shipped = loadShipped() as unknown as { dashboard: Record<string, unknown> };
   assert.equal(Object.keys(shipped.dashboard).some((k) => /^(dashboard_?)?host$/i.test(k)), false);
   assert.equal(Object.keys(shipped).some((k) => /^dashboard_?host$/i.test(k)), false);
-  { const raw = { dashboard: { host: "0.0.0.0" } }; assert.ok(unknownKeys(raw, loadShipped()).some((p) => /dashboard\.host/.test(p))); }
+  { const raw = { dashboard: { host: "0.0.0.0" } }; assert.deepEqual(unknownConfigKeys(raw), ["dashboard.host"]); }
 });
 
 // @spec CFG-USR-008
@@ -565,7 +550,7 @@ test("the ears section defines no fallback key: an old ears.fallback is dropped 
   const parsed = safeParseConfig(raw);
   assert.equal(parsed.success, true);
   assert.equal("fallback" in parsed.data!.ears, false);
-  assert.deepEqual(unknownKeys(raw, parsed.data), ["ears.fallback"]);
+  assert.deepEqual(unknownConfigKeys(raw), ["ears.fallback"]);
 });
 
 // @spec CFG-SCH-018

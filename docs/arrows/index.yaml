@@ -231,7 +231,7 @@ arrows:
     blocks: []
     blockedBy: []
     detail: ../intent/memory/memory-design.md
-    next: "Sub-HLD over five leaves; owns no specs. The leaves hold 178 specs: 178 [x], 0 [ ], 0 [D]. YouTube viewer retention is an owner decision in the sub-HLD."
+    next: "Sub-HLD over five leaves; owns no specs. The leaves hold 180 specs: 180 [x], 0 [ ], 0 [D]. YouTube viewer retention is an owner decision in the sub-HLD."
     drift: null
 
   memory/episodes:
@@ -304,7 +304,7 @@ arrows:
     blocks: []
     blockedBy: []
     detail: ../intent/cortex/cortex-design.md
-    next: "Sub-HLD over six leaves; owns no specs. The leaves hold 286 specs: 285 [x], 0 [ ], 1 [D]; each leaf's entry names what is open."
+    next: "Sub-HLD over six leaves; owns no specs. The leaves hold 293 specs: 292 [x], 0 [ ], 1 [D]; each leaf's entry names what is open."
     drift: null
 
   cortex/think:
@@ -437,7 +437,7 @@ arrows:
     blocks: []
     blockedBy: []
     detail: ../intent/dashboard/dashboard-design.md
-    next: "Sub-HLD over eight leaves; owns no specs. The leaves hold 658 specs: 620 [x], 13 [ ], 25 [D]; each leaf's entry names what is open."
+    next: "Sub-HLD over eight leaves; owns no specs. The leaves hold 673 specs: 659 [x], 13 [ ], 1 [D]; each leaf's entry names what is open."
     drift: null
 
   dashboard/server:
@@ -569,7 +569,7 @@ arrows:
     blocks: [deployment]
     blockedBy: [region-hooks, model-backends, ears, avatar, module-contract, event-bus]
     detail: docs-site.md
-    next: "156 specs: 155 [x], 1 [ ], 0 [D]. #393 built: the Environment and ports page names the CFG-ENV-012 variables and the docs check reads that list from the config specs (DOCS-FACT-003); the README quick start names no `.env` (DOCS-README-003). #372 step 4 built: every page describes the settings store, the Settings, backups and recovery page, DOCS-README-003 and DOCS-EX-004. Open: DOCS-THEME-017 until the favicon is viewed in a browser; run a separate audit to move MAPPED to AUDITED."
+    next: "159 specs: 158 [x], 1 [ ], 0 [D]. #393 built: the Environment and ports page names the CFG-ENV-012 variables and the docs check reads that list from the config specs (DOCS-FACT-003); the README quick start names no `.env` (DOCS-README-003). #372 step 4 built: every page describes the settings store, the Settings, backups and recovery page, DOCS-README-003 and DOCS-EX-004. Open: DOCS-THEME-017 until the favicon is viewed in a browser; run a separate audit to move MAPPED to AUDITED."
     drift: null
 
   native-core:
@@ -581,7 +581,7 @@ arrows:
     blocks: [dashboard-server, desktop-app, dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, settings-store, control-plane, event-bus]
     detail: native-core.md
-    next: "38 specs: 0 [x], 38 [ ], 0 [D]. Design and specs written for #416; no code yet. Tests: packages/config/test/native-core-layout.test.ts, todo until each crate's pass except CORE-LAY-004 and the addon check of CORE-LAY-005. Delivery order config, store, control, one pass each; each pass also updates its segment's design and specs for the language change. dashboard-server needs the pure crates only; the last control slice (the wrapper, the facade swap and the deletion of the TypeScript) follows dashboard-server's cutover and nothing of dashboard-server waits for it."
+    next: "38 specs: 0 [x], 38 [ ], 0 [D]; the CORE specs stay [ ] until the control pass is complete. Built for #416: the config pass (`cohost-config`, `cohost-config-node`) and the store pass (`cohost-store`, `cohost-store-node`), each with its facade and its gate passing, and the pure `cohost-control` crate. Not built: the control wrapper `cohost-control-node`, the control facade swap, the deletion of the TypeScript control code and the control gate figures. Tests: packages/config/test/native-core-layout.test.ts, where each test that needs all six crates is todo until the control pass lands the last of them. Delivery order config, store, control, one pass each; each pass also updates its segment's design and specs for the language change. dashboard-server needs the pure crates only; the last control slice (the wrapper, the facade swap and the deletion of the TypeScript) follows dashboard-server's cutover and nothing of dashboard-server waits for it."
     drift: null
 
   dashboard-server:

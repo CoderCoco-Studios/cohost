@@ -8,9 +8,9 @@
 
 **`--config-dir`, built:** 282 specs: 280 `[x]`, 2 `[ ]`, 0 `[D]`; the folder of a unit's projection is the `--config-dir` argument of the process, read by `configDir()` from `process.argv` and parsed by `config_dir_arg` in `crates/cohost-config/src/paths.rs` (CFG-DIR-001, -010); a malformed argument is an error, never a fallback (CFG-DIR-009); `CONFIG_DIR` names the folder only in the test environment, below the argument (CFG-DIR-008), and is no longer internal wiring (CFG-ENV-012, -013). Open: CFG-SCH-054 and CFG-RCV-001.
 
-**#416 texts, built:** 279 specs: 277 `[x]`, 2 `[ ]`, 0 `[D]`; a text with an unpaired UTF-16 surrogate is refused at its key by the schema (CFG-SCH-120), a map key or an emotion name that holds one too (CFG-SCH-121), so no write of the store produces a projection with one, and a `settings.json` that holds one fails the load naming that cause (CFG-LOAD-009). The check is `parse_str` in `crates/cohost-config/src/schema/engine.rs`; the crate reads the escape from boundary JSON in `crates/cohost-config/src/json_text.rs`. Open: CFG-SCH-054 and CFG-RCV-001.
+**#416 texts, built:** 282 specs: 280 `[x]`, 2 `[ ]`, 0 `[D]`; a text with an unpaired UTF-16 surrogate is refused at its key by the schema (CFG-SCH-120), a map key or an emotion name that holds one too (CFG-SCH-121), so no write of the store produces a projection with one, and a `settings.json` that holds one fails the load naming that cause (CFG-LOAD-009). The check is `parse_str` in `crates/cohost-config/src/schema/engine.rs`; the crate reads the escape from boundary JSON in `crates/cohost-config/src/json_text.rs`. Open: CFG-SCH-054 and CFG-RCV-001.
 
-**#416 reflex pattern limits, built:** 276 specs: 274 `[x]`, 2 `[ ]`, 0 `[D]`; a reflex's `match` longer than 4096 UTF-16 code units, or with groups nested more than 255 deep, is refused with a problem that names the limit (CFG-SCH-118, CFG-SCH-119), checked in `crates/cohost-config/src/schema/js_regex.rs`. Open: CFG-SCH-054 and CFG-RCV-001.
+**#416 reflex pattern limits, built:** 282 specs: 280 `[x]`, 2 `[ ]`, 0 `[D]`; a reflex's `match` longer than 4096 UTF-16 code units, or with groups nested more than 255 deep, is refused with a problem that names the limit (CFG-SCH-118, CFG-SCH-119), checked in `crates/cohost-config/src/schema/js_regex.rs`. Open: CFG-SCH-054 and CFG-RCV-001.
 
 **#393 no `.env`, built (steps 1, 3 and 4):** 274 specs: 272 `[x]`, 2 `[ ]`, 0 `[D]`; no cohost source reads the dashboard's former exposure variables, and the CFG-ENV-012 scan tolerates no pending read (CFG-ENV-008, -009, -012); the internal wiring is no setting anywhere an owner reads (CFG-ENV-013); no `.env.example` ships (CFG-USR-012 retired). Open: CFG-SCH-054 and CFG-RCV-001.
 
@@ -18,7 +18,7 @@
 
 Built since the one-place configuration design ([decision](../decisions/config-in-one-place.md)): the secrets file (CFG-SEC-*), the presentation table (CFG-PRES-*), the models list (CFG-MODEL-*), the override map (CFG-ISO-006) and the literal-only loader; CFG-ENV-012 is enforced by a test that scans cohost source for environment reads. The specs added since the last audit are not covered by it.
 
-**MAPPED.** 268 specs: 266 implemented, 0 deferred, 2 gaps. Services read their unit's projection through `loadConfig` (CFG-LOAD-*) with the credentials delivered in memory (CFG-SEC-*); the YAML files, `secrets.yaml`, `COHOST_SECRETS_FILE` and their readers are gone (the CFG-DIR, CFG-SEC, CFG-RCV and CFG-USR lines that described them are retired). Every settings write of the store refuses a `${NAME}` placeholder (CFG-ENV-011, `placeholderIssues`); the settings editor (`editor.ts`) reads and edits the stored settings tree. Gaps: CFG-SCH-054 (a `chat.twitch` default test) and CFG-RCV-001's clause on a store write, which reports issues as a write result, not a `ConfigError`.
+**MAPPED.** 282 specs: 280 implemented, 0 deferred, 2 gaps. Services read their unit's projection through `loadConfig` (CFG-LOAD-*) with the credentials delivered in memory (CFG-SEC-*); the YAML files, `secrets.yaml`, `COHOST_SECRETS_FILE` and their readers are gone (the CFG-DIR, CFG-SEC, CFG-RCV and CFG-USR lines that described them are retired). Every settings write of the store refuses a `${NAME}` placeholder (CFG-ENV-011, `placeholderIssues`); the settings editor (`editor.ts`) reads and edits the stored settings tree. Gaps: CFG-SCH-054 (a `chat.twitch` default test) and CFG-RCV-001's clause on a store write, which reports issues as a write result, not a `ConfigError`.
 
 Orientation:
 
@@ -35,7 +35,7 @@ Orientation:
 - docs/intent/config/config-design.md
 
 ### EARS
-- docs/intent/config/config-specs.md (279 specs, prefix `CFG`: 277 `[x]`, 2 `[ ]`, 0 `[D]`; CFG-URL-003 is a retired placeholder, CFG-USR-005 does not exist, and no number is reused)
+- docs/intent/config/config-specs.md (282 specs, prefix `CFG`: 280 `[x]`, 2 `[ ]`, 0 `[D]`; CFG-URL-003 is a retired placeholder, CFG-USR-005 does not exist, and no number is reused)
 
 ### Tests
 `@spec CFG-` annotations are in:
@@ -63,7 +63,7 @@ Orientation:
 - packages/config/src/index.ts (helpers, urls), packages/config/src/projection.ts (the projection loader), packages/config/src/logging.ts (logger)
 - packages/config/src/errors.ts (`ConfigError`, CFG-RCV-001)
 - packages/config/src/pipeline.ts (placeholder rejection, null dropping, isolation overrides, `parseConfigText`)
-- packages/config/src/schema.ts (zod schemas, `Emotion`)
+- packages/config/src/schema.ts (the facade of the Rust schema, `Emotion`)
 - crates/cohost-config/src/schema/engine.rs, crates/cohost-config/src/schema/sections.rs (CFG-SCH-120, CFG-SCH-121), crates/cohost-config/src/projection.rs (CFG-LOAD-009)
 - services/dashboard/src/control.ts (CFG-ENV-009)
 - packages/config/src/editor.ts, packages/config/package.json, packages/config/tsconfig.json (no `CFG-` annotations)
@@ -75,21 +75,21 @@ Orientation:
 
 **Key Components:**
 1. `configDir()` / `dataDir()` / `findWorkspaceRoot()` — the `--config-dir` argument (and, in the test environment only, the `CONFIG_DIR` and `COHOST_DATA_DIR` overrides), else the nearest `pnpm-workspace.yaml` ancestor's `config/` and `data/`, else the current directory (`paths.ts`).
-2. `loadConfig()` — reads the unit's projection (`settings.json` in the config directory), takes its declared sections, merges the delivered credentials at the secret paths, applies the isolation overrides by key path from `COHOST_ISOLATION` (CFG-ISO-007), validates with zod, and caches; an undeclared section throws on access (`projection.ts`, `pipeline.ts`). `placeholderIssues` (CFG-ENV-011) is what every settings write of the store refuses.
+2. `loadConfig()` — reads the unit's projection (`settings.json` in the config directory), takes its declared sections, merges the delivered credentials at the secret paths, applies the isolation overrides by key path from `COHOST_ISOLATION` (CFG-ISO-007), validates with the schema in the config crate, and caches; an undeclared section throws on access (`projection.ts`, `pipeline.ts`). `placeholderIssues` (CFG-ENV-011) is what every settings write of the store refuses.
 3. `ConfigSchema` / `ModuleSchema` / `ExpressionMapSchema` / `Emotion` — shape, defaults, backend-selection enums with blank-to-default preprocessing (`schema.ts`).
 4. `loadPersonality`, `loadExpressions` — the projection's documents (`projection.ts`); the store holds and writes them.
-5. `env`, `envOr`, `urls.*`, `createLogger`, `setConfigLogger` — runtime helpers used by every service (`index.ts`, `logging.ts`); `createLogger` builds the process's logging sink: the readable terminal form or JSON on stdout, and the rotated JSON file `data/logs/<program>.log`, from the `logging` section it reads itself (`logging.ts`, `log-pretty.ts`, `log-file.ts`; LLD § Logging). `findWorkspaceRoot`, `configDir`, `dataDir` and `loadDotEnv` live in `paths.ts`.
+5. `env`, `envOr`, `urls.*`, `createLogger`, `setConfigLogger` — runtime helpers used by every service (`index.ts`, `logging.ts`); `createLogger` builds the process's logging sink: the readable terminal form or JSON on stdout, and the rotated JSON file `data/logs/<program>.log`, from the `logging` section it reads itself (`logging.ts`, `log-pretty.ts`, `log-file.ts`; LLD § Logging). `findWorkspaceRoot`, `configDir` and `dataDir` live in `paths.ts`.
 6. `editor.ts` — the settings editor's JSON Schema export, secret marks, the section reader and the section edit over the stored settings tree (the store validates and writes it).
-7. Example files — `config.example.yaml` wires the isolation preset env vars; tests load them as fixtures.
+7. Example files — the `config/*.example.*` files, which the settings store imports as its seed (settings-store STORE-IO-005); tests load them as fixtures.
 
 ## Spec Coverage
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
 | Config directory and seeding | CFG-DIR-001 to CFG-DIR-010 | 10 | 0 | 0 |
-| Environment handling | CFG-ENV-001 to CFG-ENV-012 | 12 | 0 | 0 |
+| Environment handling | CFG-ENV-001 to CFG-ENV-013 | 13 | 0 | 0 |
 | Loading and validation pipeline | CFG-LOAD-001 to CFG-LOAD-009 | 9 | 0 | 0 |
-| Secrets file | CFG-SEC-001 to CFG-SEC-020 | 20 | 0 | 0 |
+| Credentials | CFG-SEC-001 to CFG-SEC-021 | 21 | 0 | 0 |
 | Presentation table | CFG-PRES-001 to CFG-PRES-014 | 14 | 0 | 0 |
 | Renderer presentation | CFG-PRES-018 to CFG-PRES-020 | 3 | 0 | 0 |
 | Tools presentation | CFG-PRES-016 to CFG-PRES-017 | 2 | 0 | 0 |
@@ -107,11 +107,12 @@ Orientation:
 | Service URLs | CFG-URL-001 to CFG-URL-004 | 4 | 0 | 0 |
 | User-owned files | CFG-USR-001 to CFG-USR-021 (CFG-USR-005 does not exist) | 20 | 0 | 0 |
 | Early-reply settings | CFG-SCH-102 to CFG-SCH-112 | 11 | 0 | 0 |
+| Stack settings | CFG-SCH-115 to CFG-SCH-117, CFG-PRES-022, CFG-USR-023 | 5 | 0 | 0 |
 | Reflex pattern limits | CFG-SCH-118 to CFG-SCH-119 | 2 | 0 | 0 |
 | Texts | CFG-SCH-120 to CFG-SCH-121 | 2 | 0 | 0 |
 | Structured errors and recovery editing | CFG-RCV-001 to CFG-RCV-006 | 5 | 0 | 1 |
 
-**Summary:** 267 specs: 260 implemented, 7 gaps (#370), 0 deferred. The logging design of #349 (readable terminal lines, a rotated JSON log file per program, the `logging` section replacing `LOG_LEVEL`) is built and pinned by packages/config/test/logging.test.ts, with the owner's case (an invalid config.yaml under the dashboard) in services/dashboard/test/logging.test.ts (#318 built: CFG-SEC-001, CFG-SEC-019, CFG-ENV-012). CFG-SEC-018 (a wildcard clear always works) is held by the dashboard's secret route (DASH-SET-SECRET-014); the early-reply settings (CFG-SCH-102 to 112) are built and pinned by packages/config/test/config-early.test.ts. The `live` flag is carried by `sectionPresentation` and the `GET /config/schema` answer only (CFG-PRES-019, MOD-CFG-022).
+**Summary:** 282 specs: 280 implemented, 2 gaps (CFG-SCH-054, CFG-RCV-001), 0 deferred. The logging design of #349 (readable terminal lines, a rotated JSON log file per program, the `logging` section replacing `LOG_LEVEL`) is built and pinned by packages/config/test/logging.test.ts, with the owner's case (an invalid config.yaml under the dashboard) in services/dashboard/test/logging.test.ts (#318 built: CFG-SEC-001, CFG-SEC-019, CFG-ENV-012). CFG-SEC-018 (a wildcard clear always works) is held by the dashboard's secret route (DASH-SET-SECRET-014); the early-reply settings (CFG-SCH-102 to 112) are built and pinned by packages/config/test/config-early.test.ts. The `live` flag is carried by `sectionPresentation` and the `GET /config/schema` answer only (CFG-PRES-019, MOD-CFG-022).
 
 ## Coverage notes
 

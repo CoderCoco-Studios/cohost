@@ -8,7 +8,7 @@ Service manifest, heartbeat contract and health derivation, start/stop/restart c
 
 **#416 store credential source (built):** 165 specs: 162 `[x]`, 1 `[ ]`, 2 `[D]`. The settings store as the control plane's credential source is opened at its first call and kept open (CTRL-RUNTIME-019), a failed open is tried again at the next call (CTRL-RUNTIME-020), `close` closes it and a later call reopens it (CTRL-RUNTIME-021), and a call that panicked costs one reopen (CTRL-RUNTIME-022); `crates/cohost-control/src/store_source.rs`, `crates/cohost-control/tests/store_source.rs`.
 
-**#416 buffered exec (built):** 160 specs: 158 `[x]`, 0 `[ ]`, 2 `[D]`. A call of the default exec with no `onOutput` is buffered: it resolves on code 0 with no signal and otherwise rejects with the output, the code and the signal (CTRL-STACK-055), one stream holds at most 16 MiB (CTRL-STACK-056), and a command that ends with code 0 after its timeout's signal was sent has succeeded (CTRL-STACK-057); `crates/cohost-control/tests/process.rs`.
+**#416 buffered exec (built):** 165 specs: 162 `[x]`, 1 `[ ]`, 2 `[D]`. A call of the default exec with no `onOutput` is buffered: it resolves on code 0 with no signal and otherwise rejects with the output, the code and the signal (CTRL-STACK-055), one stream holds at most 16 MiB (CTRL-STACK-056), and a command that ends with code 0 after its timeout's signal was sent has succeeded (CTRL-STACK-057); `crates/cohost-control/tests/process.rs`.
 
 **#402 pull progress (built):** 157 specs: 155 `[x]`, 0 `[ ]`, 2 `[D]`. `decodeBuildLine` keeps a layer event's `parent_id`, `current`, `total` and `percent` (CTRL-STACK-039); `BuildProgress` adds a `pulling` row per image Compose pulls, sums its layers' bytes and marks it `pulled` or `failed` (CTRL-STACK-054), and the first container event ends a row still pulling (CTRL-STACK-024); the launch end-to-end test removes the projects of killed earlier runs (CTRL-STACK-015).
 
@@ -22,7 +22,7 @@ Built since the one-place configuration design ([decision](../decisions/config-i
 
 **Build log terminal (built):** 155 specs: 120 `[x]`, 33 `[ ]`, 2 `[D]`. The launch and rebuild `up` runs with `--progress json` (CTRL-STACK-002); its lines are capped at 1 MiB and decoded into build events (CTRL-STACK-020, -038, -039); `BuildProgress` reads rows from BuildKit's step records, single-target builds attributed through Compose's `Image` events (CTRL-STACK-022 to 024, -040, -045 to -048); the pure `BuildTerminal` renders the same events as a 120-column ANSI stream with a live block and a plain-text log (CTRL-STACK-041 to 044, -049 to -052).
 
-**MAPPED**: 155 specs: 120 implemented, 2 deferred (CTRL-LAT-009, CTRL-LAT-010), 33 gaps (#393, docs only, not built). The control plane reads no control token (CTRL-CONFIG-001); `bearerOk` checks a bearer against the settings store's verifier (CTRL-CONFIG-003); the ears listener key comes from the store (CTRL-RUNTIME-017). Around every start it writes the projections and delivers the credentials (CTRL-RUNTIME-014, -018), including to a container Docker restarted since its recorded delivery, and refuses to start anything when the containers cannot be listed; a one-shot whose wait fails is removed (CTRL-RUNTIME-010). The healthcheck reports a unit that waits for its credentials as unhealthy (CTRL-CHECK-001). CTRL-LAT-030 and -031 run through the `perf:baseline` task of deployment #344.
+**MAPPED**: 165 specs: 162 implemented, 2 deferred (CTRL-LAT-009, CTRL-LAT-010), 1 gap (CTRL-LOCK-005). The control plane reads no control token (CTRL-CONFIG-001); `bearerOk` checks a bearer against the settings store's verifier (CTRL-CONFIG-003); the ears listener key comes from the store (CTRL-RUNTIME-017). Around every start it writes the projections and delivers the credentials (CTRL-RUNTIME-014, -018), including to a container Docker restarted since its recorded delivery, and refuses to start anything when the containers cannot be listed; a one-shot whose wait fails is removed (CTRL-RUNTIME-010). The healthcheck reports a unit that waits for its credentials as unhealthy (CTRL-CHECK-001). CTRL-LAT-030 and -031 run through the `perf:baseline` task of deployment #344.
 
 ## Orientation
 
@@ -91,20 +91,20 @@ Built since the one-place configuration design ([decision](../decisions/config-i
 | Category | Spec IDs | Specs | Implemented | Deferred | Gaps |
 |----------|----------|-------|-------------|----------|------|
 | Service manifest | CTRL-MANIFEST-001 to CTRL-MANIFEST-006 | 6 | 6 | 0 | 0 |
-| Runtime adapters | CTRL-RUNTIME-001 to -004, CTRL-RUNTIME-009 to -018 | 14 | 11 | 0 | 3 |
-| Controller guards and orchestration | CTRL-GUARD-001, -003 to -008 | 7 | 6 | 0 | 1 |
+| Runtime adapters | CTRL-RUNTIME-001 to -004, CTRL-RUNTIME-009 to -022 | 18 | 18 | 0 | 0 |
+| Controller guards and orchestration | CTRL-GUARD-001, -003 to -008 | 7 | 7 | 0 | 0 |
 | Stack controller | CTRL-STACK-001 to CTRL-STACK-057 | 57 | 57 | 0 | 0 |
-| Lifecycle lock | CTRL-LOCK-001 to CTRL-LOCK-005 | 5 | 4 | 1 | 0 |
-| Control configuration | CTRL-CONFIG-001 to CTRL-CONFIG-003 | 3 | 2 | 0 | 1 |
+| Lifecycle lock | CTRL-LOCK-001 to CTRL-LOCK-005 | 5 | 4 | 0 | 1 |
+| Control configuration | CTRL-CONFIG-001 to CTRL-CONFIG-003 | 3 | 3 | 0 | 0 |
 | Health derivation | CTRL-HEALTH-001 to CTRL-HEALTH-011 | 11 | 11 | 0 | 0 |
 | Container healthcheck | CTRL-CHECK-001 to CTRL-CHECK-004 | 4 | 4 | 0 | 0 |
-| cohostctl command line | CTRL-CLI-001 to -005, -008 to -021 | 19 | 12 | 0 | 7 |
-| Config gate | CTRL-GATE-001 to CTRL-GATE-002 | 2 | 1 | 0 | 1 |
+| cohostctl command line | CTRL-CLI-001 to -005, -008 to -021 | 19 | 19 | 0 | 0 |
+| Config gate | CTRL-GATE-001 to CTRL-GATE-002 | 2 | 2 | 0 | 0 |
 | Latency report | CTRL-LAT-001 to CTRL-LAT-014 | 14 | 12 | 2 | 0 |
 | Early-reply latency | CTRL-LAT-018 to CTRL-LAT-033 | 16 | 16 | 0 | 0 |
 | Streamed-line latency | CTRL-LAT-015 to CTRL-LAT-017 | 3 | 3 | 0 | 0 |
 
-**Summary:** 155 specs: 120 implemented, 33 gaps (#393), 2 deferred (CTRL-RUNTIME-016 built, #349). The early-reply latency specs (CTRL-LAT-018 to 033, with CTRL-LAT-003 to 005 revised) are implemented. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 165 specs: 162 implemented, 1 gap (CTRL-LOCK-005), 2 deferred (CTRL-LAT-009, -010). The early-reply latency specs (CTRL-LAT-018 to 033, with CTRL-LAT-003 to 005 revised) are implemented. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Key Findings
 

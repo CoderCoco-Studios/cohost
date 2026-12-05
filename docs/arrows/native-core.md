@@ -9,7 +9,7 @@ The configuration loader, the settings store and the control plane's service and
 ## Orientation
 
 - Design: [native-core-design.md](../intent/native-core/native-core-design.md), with the HLD's Native layer and tenets 11, 12 and 14.
-- Cross-segment edges: the behavior stays with config (`CFG-*`), settings-store (`STORE-*`) and control-plane (`CTRL-*`); this segment owns layout, the boundary, generated types and build wiring. Those three segments' documents still describe the TypeScript implementation (zod, `node:sqlite`, the package layout); each crate's pass updates its segment's design and specs for the language change, and that cascade has not been made.
+- Cross-segment edges: the behavior stays with config (`CFG-*`), settings-store (`STORE-*`) and control-plane (`CTRL-*`); this segment owns layout, the boundary, generated types and build wiring. Each crate's pass updates its segment's design and specs for the language change: the designs of config, settings-store and control-plane describe the Rust implementation, control-plane's with the facade over the wrapper, which is not built yet (Status).
 - The gate baseline (CORE-GATE-002): the TypeScript figures recorded here before each crate's code lands.
 
   **Config** (`@cohost/config`), measured at commit `2063891` on Node 26.13.1, x86_64 Linux, 4 cores; the projection is `config/config.example.yaml` split into the 23 sections of `SECTION_PATHS`, unit `dashboard`:

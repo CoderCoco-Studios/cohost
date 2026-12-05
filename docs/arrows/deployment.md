@@ -6,7 +6,7 @@ Compose topology, the single parameterised Dockerfile, the project's toolchains 
 
 **One version (built):** 187 specs: 184 `[x]`, 3 `[ ]`, 0 `[D]`; the root `package.json`'s `version` is the version of the workspace, the eight crates under `crates/` take theirs from the root `Cargo.toml`'s `[workspace.package]`, and the toolchain test holds that line, every workspace `package.json` and the two example crates to it (DEPLOY-REPO-009; `versionProblems` in `packages/config/test/toolchain.test.ts`).
 
-**`--config-dir` (built):** 186 specs: 183 `[x]`, 3 `[ ]`, 0 `[D]`; the `x-ts-service-base` anchor's `command` and the one-shots' own commands end with `--config-dir /app/config`, and no Compose file sets `CONFIG_DIR` (DEPLOY-COMPOSE-038, -002, -003, -026); the dev tasks' unit runner passes the argument (DEPLOY-TOOL-014); `CONFIG_DIR` is a test-environment injection point beside `COHOST_DATA_DIR` and `COHOST_KEY_FILE` (DEPLOY-TOOL-022).
+**`--config-dir` (built):** 187 specs: 184 `[x]`, 3 `[ ]`, 0 `[D]`; the `x-ts-service-base` anchor's `command` and the one-shots' own commands end with `--config-dir /app/config`, and no Compose file sets `CONFIG_DIR` (DEPLOY-COMPOSE-038, -002, -003, -026); the dev tasks' unit runner passes the argument (DEPLOY-TOOL-014); `CONFIG_DIR` is a test-environment injection point beside `COHOST_DATA_DIR` and `COHOST_KEY_FILE` (DEPLOY-TOOL-022).
 
 **#402 one set of images (built):** every built service names its image `cohost-<service>:<version>` (the root `package.json` version, or an engine's upstream version), so a build under any project, the smoke script's `cohost-smoke` included, tags the same images (DEPLOY-COMPOSE-037, DEPLOY-CI-002). 185 specs: 182 `[x]`, 3 `[ ]`, 0 `[D]`.
 
@@ -22,7 +22,7 @@ Built since the one-place configuration design ([decision](../decisions/config-i
 
 **Toolchains and commands (built, #344).** `mise.toml` pins Node, Zig, Python and watchexec, reads pnpm from `packageManager` and Rust from `rust-toolchain.toml`, and its `[tasks]` are the one command surface: no `package.json` has a `scripts` block. `mise.lock` holds the locked tool versions, and native code compiles and links through Zig by the wrappers `scripts/zig-cc`, `scripts/zig-cxx` and `scripts/zig-ar`. `scripts/fetch-mise.sh` downloads mise at a pinned version and verifies it against `scripts/mise-release-key.asc` before unpacking it; `scripts/doctor.sh` (`mise run doctor`) checks the system prerequisites of HLD Tenet 14 and installs nothing. `scripts/install.sh` bootstraps mise per user, installs system-wide only those prerequisites and runs the same tasks the `Dockerfile` stages and every workflow step run. `packages/config/test/toolchain.test.ts` holds the pins, the task graph, the `Dockerfile` and the workflows to the specs. Specs: DEPLOY-TOOL-001 to -021, DEPLOY-TOOL-023 (`typecheck` also checks every test directory, #353), DEPLOY-INST-015, -016, DEPLOY-CI-012 and the toolchain clauses of DEPLOY-IMG-001, -006, DEPLOY-INST-004, -007, -008, -009, -011, -012, -014, DEPLOY-CI-001 to -004, -006, -007, DEPLOY-SECRET-006, DEPLOY-REPO-002, -006, DEPLOY-HOST-001, -003 to -006 and DEPLOY-README-006. **Linting (built, #346).** `mise run lint` is `lint:ts` (`typecheck`, then `oxlint --type-aware --deny-warnings`) and `lint:rust`; `.oxlintrc.json` holds the rule set (the `correctness` and `suspicious` categories and the promise rules at `error`, each rule turned off with its reason), a `tsconfig.json` in each test directory gives tsgolint the project's compiler options for tests, and CI's `mise run lint` step fails on any finding. `packages/config/test/lint.test.ts` holds the configuration to DEPLOY-LINT-001 to -010; `tsconfig.base.json` sets `noImplicitReturns`, the check `typescript/consistent-return` would duplicate (DEPLOY-LINT-008, #354), and the workspace, the UI type check and the UI bundle are on ES2024 with `no-array-sort` and `no-array-reverse` on (DEPLOY-LINT-009, #355); the dashboard UI is linted with the `react` plugin and the two `react-hooks` rules (DEPLOY-LINT-010, #352). No workflow installs a system package: the desktop audio helper's Linux back end speaks the PulseAudio protocol through the pure-Rust `pulseaudio` client (ears EARS-SRC-023), so every workflow step is an action or one `mise run` (DEPLOY-CI-001, DEPLOY-CI-012). The `Dockerfile`'s `native` stage copies `mise.toml` and `mise.lock` with `rust-toolchain.toml` before `mise install --locked rust zig`, since Zig's version and the locked downloads live in them (DEPLOY-IMG-001). The design cascades to the HLD (Tenet 14, Key Design Decisions), event-bus (BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011, BUS-NAT-GATE-001, -007), docs-site (DOCS-BUILD-001, -002, -006, DOCS-README-003, DOCS-FACT-001, DOCS-GUIDE-005, -026, and the example in DOCS-FACT-002), dashboard (DASH-SRV-DOCS-009, -014, DASH-SRV-BUILD-001, -005, DASH-AV-AVP-001), memory (MEM-RT-REEMBED-001, MEM-NOTES-CONSOL-012), region-hooks (HOOK-SCHEMA-003, HOOK-EX-013), control-plane (CTRL-LAT-030, -031), ears (EARS-SRC-023) and the config, control-plane, module-contract, avatar and voice design prose; those segments' specs are implemented.
 
-**MAPPED** — 181 specs: 157 implemented, 0 deferred, 24 gaps (21 of them #393's, above). Compose mounts each unit's projection and a `/run/cohost` tmpfs, the dev tasks run the unit runner, and the installer sets the token through `config:token`; the operator credentials file and its mounts are retired (DEPLOY-SECRET-*). `.gitignore` and `.dockerignore` keep the plaintext settings and credential files of before the store out (DEPLOY-REPO-007). The test tasks run with temporary data, config and key paths and `COHOST_TEST_ENV=1`, under which the store has no default key path, and a structural test holds every hand-built test environment that starts a store-opening program to naming `COHOST_KEY_FILE` (DEPLOY-TOOL-022, #382). The tasks that open the store are `raw`, so the recovery key and the hidden prompts reach the terminal under `mise run` (DEPLOY-TOOL-024, #382). The docs site describes the store (DEPLOY-README-002, -004, -005, DEPLOY-HOST-003; step 4 of #372). Gaps: the manual Docker-host checks DEPLOY-ENG-018, -020 and DEPLOY-NET-006.
+**MAPPED** — 187 specs: 184 implemented, 0 deferred, 3 gaps (DEPLOY-ENG-018, -020 and DEPLOY-NET-006, the manual Docker-host checks). Compose mounts each unit's projection and a `/run/cohost` tmpfs, the dev tasks run the unit runner, and the installer sets the token through `config:token`; the operator credentials file and its mounts are retired (DEPLOY-SECRET-*). `.gitignore` and `.dockerignore` keep the plaintext settings and credential files of before the store out (DEPLOY-REPO-007). The test tasks run with temporary data, config and key paths and `COHOST_TEST_ENV=1`, under which the store has no default key path, and a structural test holds every hand-built test environment that starts a store-opening program to naming `COHOST_KEY_FILE` (DEPLOY-TOOL-022, #382). The tasks that open the store are `raw`, so the recovery key and the hidden prompts reach the terminal under `mise run` (DEPLOY-TOOL-024, #382). The docs site describes the store (DEPLOY-README-002, -004, -005, DEPLOY-HOST-003; step 4 of #372). Gaps: the manual Docker-host checks DEPLOY-ENG-018, -020 and DEPLOY-NET-006.
 
 **Secret scoping (built, #318) and the tools network (built, #319; DEPLOY-NET-006 is a manual check).** The operator's credentials file is `secrets/secrets.yaml`, which no container mounts; the control plane projects it per unit into `secrets/units/<composeName>/` from each unit's manifest `secrets` list, mounted read-only at `/app/secrets` (DEPLOY-SECRET-001 to -011; amended DEPLOY-COMPOSE-003, -023, -025, -026, DEPLOY-IMG-005, DEPLOY-INST-005, -008, DEPLOY-REPO-003). `tools` joins only a `tools-redis` network holding `redis` (DEPLOY-NET-001 to -006). Cascaded to the HLD (Trust boundary, Configuration split), config (CFG-SEC-001, CFG-SEC-019, CFG-ENV-012), module-contract (MOD-MAN-002, MOD-MAN-015 and the initial `secrets` declarations), control-plane (CTRL-RUNTIME-014 and -015: the projection before compose actions, citing DEPLOY-SECRET-004, and its command-line entry, citing DEPLOY-SECRET-006), dashboard (DASH-SET-SECRET-001, -002, -008, -009, -012, -013) and the docs-site pages; DEPLOY-NET-005 is met by `docs/guide/connect/mcp.md`.
 
@@ -46,7 +46,7 @@ Built since the one-place configuration design ([decision](../decisions/config-i
 - docs/intent/deployment/deployment-design.md
 
 ### EARS
-- docs/intent/deployment/deployment-specs.md (181 specs, prefix `DEPLOY`: 157 `[x]`, 24 `[ ]`, 0 `[D]`)
+- docs/intent/deployment/deployment-specs.md (187 specs, prefix `DEPLOY`: 184 `[x]`, 3 `[ ]`, 0 `[D]`)
 
 ### Tests
 - packages/config/test/compose-standalone.test.ts
@@ -94,23 +94,23 @@ Cited from the specs, not annotated: docs/guide/tune/model.md (DEPLOY-README-002
 
 | Category | Spec IDs | Specs | Implemented | Deferred | Gaps |
 |----------|----------|-------|-------------|----------|------|
-| Compose topology | DEPLOY-COMPOSE-001 to DEPLOY-COMPOSE-035 (no 016) | 34 | 30 | 0 | 4 |
+| Compose topology | DEPLOY-COMPOSE-001 to DEPLOY-COMPOSE-038 (no 016) | 37 | 37 | 0 | 0 |
 | Secret scoping | DEPLOY-SECRET-001 to DEPLOY-SECRET-013 | 13 | 13 | 0 | 0 |
 | The tools network | DEPLOY-NET-001 to DEPLOY-NET-006 | 6 | 5 | 0 | 1 |
-| Speech engine servers | DEPLOY-ENG-001 to DEPLOY-ENG-020 | 20 | 17 | 0 | 3 |
+| Speech engine servers | DEPLOY-ENG-001 to DEPLOY-ENG-020 | 20 | 18 | 0 | 2 |
 | Container health | DEPLOY-HC-001 to DEPLOY-HC-002 | 2 | 2 | 0 | 0 |
-| Toolchains and commands | DEPLOY-TOOL-001 to DEPLOY-TOOL-025 | 25 | 22 | 0 | 3 |
+| Toolchains and commands | DEPLOY-TOOL-001 to DEPLOY-TOOL-025 | 25 | 25 | 0 | 0 |
 | Linting | DEPLOY-LINT-001 to DEPLOY-LINT-010 | 10 | 10 | 0 | 0 |
-| Image build | DEPLOY-IMG-001 to DEPLOY-IMG-006 | 6 | 5 | 0 | 1 |
-| Installer | DEPLOY-INST-001 to DEPLOY-INST-017 | 17 | 12 | 0 | 5 |
-| Continuous integration | DEPLOY-CI-001 to DEPLOY-CI-017 | 17 | 16 | 0 | 1 |
+| Image build | DEPLOY-IMG-001 to DEPLOY-IMG-006 | 6 | 6 | 0 | 0 |
+| Installer | DEPLOY-INST-001 to DEPLOY-INST-019 | 19 | 19 | 0 | 0 |
+| Continuous integration | DEPLOY-CI-001 to DEPLOY-CI-017 | 17 | 17 | 0 | 0 |
 | Licensing and contribution | DEPLOY-LIC-001 to DEPLOY-LIC-007 | 7 | 7 | 0 | 0 |
-| Workspace and repository hygiene | DEPLOY-REPO-001 to DEPLOY-REPO-008 | 8 | 6 | 0 | 2 |
-| Host-run dashboard | DEPLOY-HOST-001 to DEPLOY-HOST-006 | 6 | 3 | 0 | 3 |
-| Documentation consistency | DEPLOY-README-001 to DEPLOY-README-007 | 7 | 5 | 0 | 2 |
+| Workspace and repository hygiene | DEPLOY-REPO-001 to DEPLOY-REPO-009 | 9 | 9 | 0 | 0 |
+| Host-run dashboard | DEPLOY-HOST-001 to DEPLOY-HOST-006 | 6 | 6 | 0 | 0 |
+| Documentation consistency | DEPLOY-README-001 to DEPLOY-README-007 | 7 | 7 | 0 | 0 |
 | Dev helpers | DEPLOY-DEV-001 to DEPLOY-DEV-003 | 3 | 3 | 0 | 0 |
 
-**Summary:** 157 of 181 specs implemented; 0 deferred; 24 open: DEPLOY-ENG-018, -020 and DEPLOY-NET-006 (manual checks, `[ ]` by design until a Docker host run) and the 21 gaps of #393 (Status). The logging design of #349 (DEPLOY-COMPOSE-002, -003, -018, -020, -022, -023 and -028 to -031, DEPLOY-INST-017 and DEPLOY-TOOL-022) is built: `docker-compose.yml`, `scripts/install.sh`, `scripts/test-env.sh` and the test tasks in `mise.toml`. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 184 of 187 specs implemented; 0 deferred; 3 open: DEPLOY-ENG-018, -020 and DEPLOY-NET-006 (manual checks, `[ ]` by design until a Docker host run). The logging design of #349 (DEPLOY-COMPOSE-002, -003, -018, -020, -022, -023 and -028 to -031, DEPLOY-INST-017 and DEPLOY-TOOL-022) is built: `docker-compose.yml`, `scripts/install.sh`, `scripts/test-env.sh` and the test tasks in `mise.toml`. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Work Required
 

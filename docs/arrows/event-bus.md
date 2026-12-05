@@ -100,7 +100,7 @@ Design: LLD § Native transport (Rust crate `crates/cohost-bus` behind napi-rs f
 | Test double | BUS-TEST-001 to 015 | 15 | 0 | 0 |
 | Tool timer hash | BUS-TIMER-001 to 002 | 2 | 0 | 0 |
 
-**Summary:** 221 specs: 216 implemented, 0 gaps, 5 deferred. The early-reply specs (BUS-EVT-052 to 060) and the 37-payload catalogue (BUS-EVT-001) are built. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 223 specs: 218 implemented, 0 gaps, 5 deferred. The early-reply specs (BUS-EVT-052 to 060) and the 37-payload catalogue (BUS-EVT-001) are built. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Work Required
 

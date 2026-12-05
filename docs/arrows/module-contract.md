@@ -15,7 +15,7 @@ Under the one-place configuration design ([decision](../decisions/config-in-one-
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
 | Service descriptor and derived lists | MOD-MAN-001 to MOD-MAN-018 | 18 | 0 | 0 |
-| Settings editor | MOD-CFG-001 to MOD-CFG-022 | 21 | 0 | 1 |
+| Settings editor | MOD-CFG-001 to MOD-CFG-022 | 22 | 0 | 0 |
 | Lifecycle and health | MOD-LIFE-001 to MOD-LIFE-003 | 3 | 0 | 0 |
 | Pause and resume | MOD-PAUSE-001 to MOD-PAUSE-003 | 3 | 0 | 0 |
 | Test side sheet and inputs | MOD-TEST-001 to MOD-TEST-008 | 6 | 0 | 2 |

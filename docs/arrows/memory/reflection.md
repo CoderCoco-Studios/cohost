@@ -27,7 +27,7 @@ Orientation:
 - docs/intent/memory/reflection/reflection-design.md
 
 ### EARS
-- docs/intent/memory/reflection/reflection-specs.md (15 specs, prefix `MEM-REFLECT`: 15 `[x]`, 0 `[ ]`, 0 `[D]`)
+- docs/intent/memory/reflection/reflection-specs.md (16 specs, prefix `MEM-REFLECT`: 16 `[x]`, 0 `[ ]`, 0 `[D]`)
 
 ### Tests
 `@spec MEM-REFLECT-` annotations are in:
@@ -51,9 +51,9 @@ Orientation:
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Reflection | MEM-REFLECT-001 to MEM-REFLECT-015 | 15 | 0 | 0 |
+| Reflection | MEM-REFLECT-001 to MEM-REFLECT-016 | 16 | 0 | 0 |
 
-**Summary:** 15 specs: 15 implemented, 0 deferred, 0 gaps.
+**Summary:** 16 specs: 16 implemented, 0 deferred, 0 gaps.
 
 ## Work Required
 

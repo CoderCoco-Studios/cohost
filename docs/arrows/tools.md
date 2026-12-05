@@ -25,7 +25,11 @@ The `tools` unit is in the control-plane manifest (twelve application services),
 ## Work Required
 
 ### Must Fix
-- Build the service and the cascades below; each segment's own specs carry the lines: cortex (the tool loop, the filler, the `reminder` focus, the prompt, stamps), event-bus (four event types, `focus.kind` `reminder`, `inject.request` target `tools`, `cut` `vetoed`, two `Timing` members), config (the `tools` section, the wildcard secret path, egress entries, the isolation override, presentation), dashboard (the Tools settings, feed rows, the tool test injection), salience (reminders), module-contract, control-plane (the twelfth application service and the twentieth unit, the latency `tool` stage), deployment (the `tools` service, which has no profile), shared-runtime (`untrustedToolNotice`, `parseVideoValue`), chat, memory.
+None.
+
+### Should Fix
+- The live runs no test covers (#330): a real MCP server against the service, a timer reminder end to end, and `stream_info` against real Twitch and YouTube.
+- An arrow audit pass: none has run on this segment.
 
 ### Nice to Have
 None.

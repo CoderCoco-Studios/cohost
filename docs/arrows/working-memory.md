@@ -72,7 +72,6 @@ The in-process rolling window of recent perception events (`Context`), its seen/
 
 ## Work Required
 
-- Platform, user id and forgetting: the chat entry carries `platform`, `userId` (when present) and `messageId` (when present) (WM-PUSH-001), and `forget` removes chat for a `chat.removed` (WM-FORGET-001 to WM-FORGET-006), returning the count removed. Consumers that call `forget` and key viewers by `viewerKey` are other segments' work.
 ### Must Fix
 None.
 

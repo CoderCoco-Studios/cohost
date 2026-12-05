@@ -130,4 +130,4 @@ None.
 None.
 
 ### Nice to Have
-1. Once event-bus offers a readiness signal for `subscribe`, drop the `resetGroup` call that `main.ts` makes only to know the group exists.
+1. Drop the `resetGroup` call that `main.ts` makes only to know the group exists: `subscribe` reports that through its `onReady` option (event-bus).

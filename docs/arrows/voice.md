@@ -138,7 +138,7 @@ Also: services/voice/src/index.ts, services/voice/package.json, services/voice/t
 1. Audit pass: compare the arbitration, store and HTTP code with the spec file (the status is MAPPED).
 
 ### Should Fix
-1. Add an event-bus "subscribed" hook so `ready` does not need the duplicate `resetGroup` call (event-bus segment).
+1. Drop the duplicate `resetGroup` call before `ready` (`boot.ts`): `subscribe` reports that the group exists through its `onReady` option (event-bus).
 
 ### Nice to Have
-2. Handle stereo envelopes by mixing channels.
+1. Handle stereo envelopes by mixing channels.

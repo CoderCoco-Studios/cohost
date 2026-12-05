@@ -102,7 +102,7 @@ Depends on `event-bus`, `config`, `control-plane` (heartbeat), `shared-runtime`.
 ## Work Required
 
 ### Must Fix
-- The quiet-chat health line (CHAT-HEALTH-011): live check of the YouTube reader (#179 manual list).
+- The quiet-chat health line (CHAT-HEALTH-011): live check of the YouTube reader on a real stream (#330).
 - CHAT-TW-014 to CHAT-TW-017: the Twitch removal events to an anonymous client (#330).
 
 ### Nice to Have

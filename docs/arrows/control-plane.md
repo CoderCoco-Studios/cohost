@@ -105,13 +105,11 @@ The behavior is implemented in `packages/control` and ported to `crates/cohost-c
 
 ## Work Required
 
-- Speech engine servers are built: three compose-only units (CTRL-MANIFEST-006), Launch with engine profiles (CTRL-STACK-018) and the Pocket token file (CTRL-STACK-019).
-- The chat isolation preset `CHAT_SOURCES=[fake]` is built (CTRL-RUNTIME-009).
 ### Must Fix
-None.
+1. CTRL-LOCK-005: the lock the dashboard and `cohostctl` run takes no advisory lock on the data directory; the line closes when the facade runs the Rust lock ([native-core](native-core.md)).
 
 ### Should Fix
 None.
 
 ### Nice to Have
-1. Tests for `isLoopback` and the partial gaps in Key Finding 1.
+1. Tests for the partial gaps in Key Finding 1.

@@ -95,7 +95,6 @@ None.
 
 ### Should Fix
 - Audit the stub model servers (LLM-EX-001..006), cited by the docs site's Extend pages.
-1. Fix the docs site's Choose a model page (`docs/guide/tune/model.md`): its override path `brain.<region>.module.llm` does not fit the critic (`brain.cortex.critic.llm`).
 
 ### Nice to Have
 None.

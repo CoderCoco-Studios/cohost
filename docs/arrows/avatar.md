@@ -99,7 +99,7 @@ Also: services/avatar/src/index.ts, services/avatar/package.json, services/avata
 None.
 
 ### Should Fix
-1. Add an event-bus "subscribed" hook so boot does not need the duplicate `resetGroup` call (event-bus segment).
+1. Drop boot's duplicate `resetGroup` call (`boot.ts`): `subscribe` reports that the group exists through its `onReady` option (event-bus).
 2. Re-apply the current expression after a VTS reconnect (the driver forgets its record; the engine does not re-send).
 
 ### Nice to Have

@@ -49,7 +49,4 @@ The `@cohost/shared` package as a segment: the one implementation of each runtim
 
 ## Work Required
 
-- Untrusted guard totality and tool notice: the totality rule (SHARED-GUARD-003) and `untrustedToolNotice` (SHARED-GUARD-028 to SHARED-GUARD-030) belong to #202.
-
-### Must Fix
-None outstanding for the untrusted text guard's built surface (SHARED-GUARD-001, 002, 004 to 027).
+None.

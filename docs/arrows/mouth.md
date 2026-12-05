@@ -4,7 +4,7 @@ The co-host's speaking module: plays `voice.utterance` on the outputs the owner 
 
 ## Status
 
-**AUDITED**, 2026-11-12. 102 specs: 101 `[x]`, 0 `[ ]`, 1 `[D]` (MOUTH-POS-001, playback position). The service is wired into the manifest, Compose (profile `mouth`, run when the control plane derives it on from `mouth.outputs`, control-plane CTRL-STACK-028) and the dashboard's unit list. Mouth uses no Discord token key (MOUTH-CONN-001). Design: [LLD](../intent/mouth/mouth-design.md); decision records: [listen-speak-split](../intent/ears/decisions/listen-speak-split.md), [connector-protocol](../intent/connections/decisions/connector-protocol.md).
+**PARTIAL** (date and commit of the last audit in `index.yaml`). 102 specs: 101 `[x]`, 0 `[ ]`, 1 `[D]` (MOUTH-POS-001, playback position). The clause playback and the routing of a preview are newer than the audit. The service is wired into the manifest, Compose (profile `mouth`, run when the control plane derives it on from `mouth.outputs`, control-plane CTRL-STACK-028) and the dashboard's unit list. Mouth uses no Discord token key (MOUTH-CONN-001). Design: [LLD](../intent/mouth/mouth-design.md); decision records: [listen-speak-split](../intent/ears/decisions/listen-speak-split.md), [connector-protocol](../intent/connections/decisions/connector-protocol.md).
 
 ## Cross-segment lines
 
@@ -80,4 +80,5 @@ MOUTH-STOP-001 to MOUTH-STOP-010 flush queues, stop the line and report it inter
 
 ## Work Required
 
-None.
+### Should Fix
+1. A refreshed audit pass over the clause playback (`playback.ts`) and the routing of a preview, which are newer than the last audit.

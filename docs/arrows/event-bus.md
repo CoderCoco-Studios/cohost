@@ -108,8 +108,8 @@ Design: LLD § Native transport (Rust crate `crates/cohost-bus` behind napi-rs f
 
 ## Work Required
 
-- `attention.resolve` (BUS-EVT-056 to 057) is a discriminated union, so it has no `.shape`. `services/dashboard/src/inject.ts` (`:91`) would not mark an injected confirm. No unit declares it as an input yet; #225 (cortex) must handle this before one does.
 ### Should Fix
+- `attention.resolve` (BUS-EVT-056 to 057) is a discriminated union, so it has no `.shape`, and `services/dashboard/src/inject.ts` would not mark an injected one `injected`. No unit declares it as a test input; the mark has to be handled before one does.
 
 ### Deferred (`[D]`)
 - BUS-NAT-GATE-001, 004, 005, 006 (merge gate): a one-time procedure; the measured events-path result is recorded in LLD § Measurement gate. BUS-NAT-RS-009 (add a Rust codec type with its fixtures): a procedure for future work, with no Rust service yet.

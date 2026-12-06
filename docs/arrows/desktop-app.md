@@ -4,7 +4,7 @@ The desktop app: one Rust process built with Tauri that runs the dashboard's ser
 
 ## Status
 
-**MAPPED** — 47 specs: 0 implemented, 46 gaps, 1 deferred. Design and specs are written (#365); there is no code. The build and task tests are written and are `todo` tests until the app epic, except the ignore rule of DESK-BLD-007 and the pin rules of DESK-BLD-004, which run now. The app is the last of three epics: the store, config and control crates (#416), then the Rust dashboard server (#417), then this app, so none of it can be built before the server exists.
+**MAPPED** — 47 specs: 0 implemented, 46 gaps, 1 deferred. Design and specs are written (#365). The decisions that need no Tauri and no server (arguments, window address, navigation policy, start, close and stop rules) are coded and tested in `crates/cohost-desktop`; the shell, the server and the build are not, so no spec is marked implemented. The build and task tests are written and are `todo` tests until the app epic, except the ignore rule of DESK-BLD-007 and the pin rules of DESK-BLD-004, which run now. The app is the last of three epics: the store, config and control crates (#416), then the Rust dashboard server (#417), then this app, so none of it can be built before the server exists.
 
 ## Orientation
 
@@ -23,10 +23,11 @@ The desktop app: one Rust process built with Tauri that runs the dashboard's ser
 - docs/intent/desktop-app/desktop-app-specs.md (47 specs, prefix `DESK`: 0 `[x]`, 46 `[ ]`, 1 `[D]`)
 
 ### Tests
+- crates/cohost-desktop/tests/ (args, window address, navigation policy and content security policy, start, close and stop decisions: 21 Rust tests)
 - packages/config/test/desktop-app-build.test.ts (DESK-BLD-001 to DESK-BLD-007; todo tests until the app epic)
 
 ### Code
-- None yet.
+- crates/cohost-desktop/src/ (args.rs, window.rs, policy.rs, lifecycle.rs): the decisions that need no Tauri, no server and no display. The Tauri shell, the in-process server and the build container wait for the Rust server (#417).
 
 ## Architecture
 

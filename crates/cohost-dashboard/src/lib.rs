@@ -4,6 +4,7 @@
 pub mod access;
 pub mod args;
 pub mod body;
+pub mod events;
 pub mod files;
 pub mod guards;
 pub mod listeners;

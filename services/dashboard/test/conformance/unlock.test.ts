@@ -1,12 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { TOKEN } from "./daemon.js";
 import { request, type Reply } from "./http.js";
 import { conformance } from "./suite.js";
 
 const bearer = { authorization: `Bearer ${TOKEN}` };
 const COOKIE = /^cohost_session=[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+; HttpOnly; SameSite=Strict; Path=\/; Max-Age=7776000$/;
-const cookieOf = (r: Reply): string => (r.header("set-cookie") ?? "").split(";")[0]!;
+const cookieOf = (r: Reply): string => (r.one("set-cookie") ?? "").split(";")[0]!;
 const nonceOf = (url: string): string => new URL(url).searchParams.get("n")!;
 
 conformance("the gate and the unlock routes", {}, (server) => {
@@ -35,10 +37,10 @@ conformance("the gate and the unlock routes", {}, (server) => {
     const ok = await request(s.port, new URL(url).pathname + new URL(url).search);
     assert.equal(ok.status, 303);
     assert.equal(ok.header("location"), "/", "no nonce in the final address");
-    assert.equal(ok.header("cache-control"), "no-store");
+    assert.equal(ok.one("cache-control"), "no-store");
     assert.equal(ok.header("referrer-policy"), "no-referrer");
-    assert.match(ok.header("set-cookie") ?? "", COOKIE);
-    assert.doesNotMatch(ok.header("set-cookie") ?? "", /Secure/);
+    assert.match(ok.one("set-cookie") ?? "", COOKIE);
+    assert.doesNotMatch(ok.one("set-cookie") ?? "", /Secure/);
     const again = await request(s.port, new URL(url).pathname + new URL(url).search);
     assert.equal(again.status, 400, "a used link");
   });
@@ -52,9 +54,9 @@ conformance("the gate and the unlock routes", {}, (server) => {
     for (const bad of [path, "/unlock?n=made-up", "/unlock", "/unlock?n=%3Cscript%3E", "/unlock?n="]) {
       const r = await request(s.port, bad);
       assert.equal(r.status, 400, bad);
-      assert.equal(r.header("set-cookie"), undefined);
+      assert.equal(r.one("set-cookie"), undefined);
       assert.equal(r.header("content-type"), "text/html; charset=utf-8");
-      assert.equal(r.header("cache-control"), "no-store");
+      assert.equal(r.one("cache-control"), "no-store");
       assert.equal(r.header("referrer-policy"), "no-referrer");
       pages.add(r.text);
     }
@@ -77,9 +79,9 @@ conformance("the gate and the unlock routes", {}, (server) => {
       const r = await request(s.port, again, { headers: { cookie } });
       assert.equal(r.status, 303, again);
       assert.equal(r.header("location"), "/");
-      assert.equal(r.header("cache-control"), "no-store");
+      assert.equal(r.one("cache-control"), "no-store");
       assert.equal(r.header("referrer-policy"), "no-referrer");
-      assert.equal(r.header("set-cookie"), undefined, "the browser keeps the session it holds");
+      assert.equal(r.one("set-cookie"), undefined, "the browser keeps the session it holds");
     }
     assert.equal((await request(s.port, path, { headers: { cookie: "cohost_session=forged.value" } })).status, 400);
   });
@@ -89,7 +91,7 @@ conformance("the gate and the unlock routes", {}, (server) => {
     const s = server();
     const r = await request(s.port, "/unlock/link", { method: "POST", headers: bearer });
     assert.equal(r.status, 200);
-    assert.equal(r.header("cache-control"), "no-store");
+    assert.equal(r.one("cache-control"), "no-store");
     assert.equal(r.header("content-type"), "application/json");
     const body = JSON.parse(r.text) as { ok: boolean; url: string };
     assert.equal(body.ok, true);
@@ -106,7 +108,8 @@ conformance("the gate and the unlock routes", {}, (server) => {
       const refused = await request(s.port, "/unlock/link", { method: "POST", headers });
       assert.equal(refused.status, 401, JSON.stringify(headers));
       assert.equal(refused.header("www-authenticate"), "Bearer");
-      assert.equal((JSON.parse(refused.text) as { ok: boolean }).ok, false);
+      assert.equal(refused.header("content-type"), "application/json");
+      assert.deepEqual(JSON.parse(refused.text), { ok: false, detail: "unauthorized" });
     }
     assert.ok(!s.stdout.some((l) => l.includes(nonceOf(body.url))), "the link is in no line of the output");
   });
@@ -123,8 +126,8 @@ conformance("the gate and the unlock routes", {}, (server) => {
     const s = server();
     const r = await request(s.port, "/unlock/forget", { method: "POST", headers: { origin: `http://127.0.0.1:${s.port}` } });
     assert.equal(r.status, 204);
-    assert.equal(r.header("cache-control"), "no-store");
-    assert.equal(r.header("set-cookie"), "cohost_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0");
+    assert.equal(r.one("cache-control"), "no-store");
+    assert.equal(r.one("set-cookie"), "cohost_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0");
     assert.equal((await request(s.port, "/unlock/forget", { method: "POST", headers: { origin: "http://evil.example" } })).status, 403, "another site cannot send it");
     assert.equal((await request(s.port, "/unlock/forget", { method: "POST" })).status, 204, "a client without an Origin may drop its own cookie");
   });
@@ -144,16 +147,67 @@ conformance("the gate and the unlock routes", {}, (server) => {
     assert.ok(statuses.includes(401), "at least one check ran");
     assert.ok(statuses.includes(429), `at least one was answered 429: ${statuses.join()}`);
     for (const { r } of answered) {
-      if (r.status === 429) assert.equal(r.header("retry-after"), "1");
-      else assert.equal(r.header("www-authenticate"), "Bearer");
+      assert.equal(r.header("content-type"), "application/json");
+      if (r.status === 429) {
+        assert.equal(r.header("retry-after"), "1");
+        assert.deepEqual(JSON.parse(r.text), { ok: false, detail: "too many token checks are waiting; try again in a second" });
+      } else {
+        assert.equal(r.header("www-authenticate"), "Bearer");
+        assert.deepEqual(JSON.parse(r.text), { ok: false, detail: "unauthorized" });
+      }
     }
     assert.ok(cookied.at < Math.max(...answered.map((a) => a.at)), "answered before the last check ended");
   });
 
-  // @spec DASH-SRV-CTRL-011, DASH-SHELL-UNL-005
+  // @spec DASH-SRV-CTRL-011
   test("a good bearer passes again after the flood", async () => {
     const s = server();
     const r = await request(s.port, "/unlock/link", { method: "POST", headers: bearer });
     assert.equal(r.status, 200);
+  });
+});
+
+conformance("the unlock nonce cap", {}, (server) => {
+  // @spec DASH-SHELL-UNL-002
+  test("of the unused nonces the server keeps 16: the 17th link made drops the first, and the last works", async () => {
+    const s = server();
+    const links: string[] = [];
+    for (let i = 0; i < 17; i++) {
+      const r = await request(s.port, "/unlock/link", { method: "POST", headers: bearer });
+      assert.equal(r.status, 200, r.text);
+      const u = new URL((JSON.parse(r.text) as { url: string }).url);
+      links.push(u.pathname + u.search);
+    }
+    assert.equal((await request(s.port, links[0]!)).status, 400, "the first link, dropped as the oldest");
+    assert.equal((await request(s.port, links[1]!)).status, 303, "the second, the oldest of the 16 kept");
+    assert.equal((await request(s.port, links[16]!)).status, 303, "the last");
+  });
+});
+
+conformance("the control token's one place", {}, (server) => {
+  const filesUnder = (dir: string): string[] => {
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(join(dir, e.name)) : [join(dir, e.name)]));
+  };
+
+  // @spec DASH-HOST-006
+  test("the token is accepted only from the Authorization header, never from a query parameter or a body, and it is written to no output and no log file", async () => {
+    const s = server();
+    const attempts: Parameters<typeof request>[2][] = [
+      { method: "POST" },
+      { method: "POST", body: JSON.stringify({ token: TOKEN }), headers: { "content-type": "application/json" } },
+      { method: "POST", body: `token=${TOKEN}`, headers: { "content-type": "application/x-www-form-urlencoded" } },
+      { method: "POST", headers: { cookie: `token=${TOKEN}` } },
+    ];
+    for (const [i, o] of attempts.entries()) {
+      for (const path of ["/unlock/link", `/unlock/link?token=${TOKEN}`, `/unlock/link?CONTROL_TOKEN=${TOKEN}&access_token=${TOKEN}`]) {
+        const r = await request(s.port, path, o);
+        assert.equal(r.status, 401, `attempt ${i} ${path}`);
+        assert.equal(r.header("www-authenticate"), "Bearer");
+      }
+    }
+    assert.equal((await request(s.port, "/unlock/link", { method: "POST", headers: bearer })).status, 200, "the header works");
+    const seen = [...s.stdout, ...s.stderr, ...filesUnder(join(s.dataDir, "logs")).map((f) => readFileSync(f, "utf8"))].join("\n");
+    assert.ok(!seen.includes(TOKEN), "the token is in no line of standard output, standard error or a log file");
   });
 });

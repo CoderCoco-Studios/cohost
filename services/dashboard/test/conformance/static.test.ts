@@ -20,7 +20,7 @@ conformance("the UI bundle", {}, (server) => {
     const r = await request(s.port, "/");
     assert.equal(r.status, 200);
     assert.equal(r.header("content-type"), "text/html; charset=utf-8");
-    assert.equal(r.header("cache-control"), "no-cache");
+    assert.equal(r.one("cache-control"), "no-cache");
     assert.ok(!r.text.includes("__COHOST_NAME__"));
     assert.ok(r.text.includes(`<title>${escaped(COHOST_NAME)} dashboard</title>`), r.text.slice(0, 600));
     assert.ok(r.text.includes(`<meta name="cohost-name" content="${escaped(COHOST_NAME)}" />`));
@@ -38,14 +38,14 @@ conformance("the UI bundle", {}, (server) => {
       assert.equal(r.header("content-type"), "text/javascript; charset=utf-8");
       assert.equal(r.header("content-length"), String(bytes.length));
       assert.equal(r.header("x-content-type-options"), "nosniff");
-      assert.equal(r.header("cache-control"), "public, max-age=31536000, immutable");
+      assert.equal(r.one("cache-control"), "public, max-age=31536000, immutable");
       assert.match(r.header("etag") ?? "", /^W\/"[0-9a-f]+-[0-9a-f]+"$/);
       assert.ok(method === "GET" ? r.body.equals(bytes) : r.body.length === 0, method);
     }
     assert.equal((await request(s.port, `/assets/${css}`)).header("content-type"), "text/css; charset=utf-8");
     const fav = await request(s.port, "/favicon.svg");
     assert.equal(fav.header("content-type"), "image/svg+xml");
-    assert.equal(fav.header("cache-control"), "no-cache");
+    assert.equal(fav.one("cache-control"), "no-cache");
     assert.equal(fav.header("content-length"), String(statSync(join(ui, "favicon.svg")).size));
   });
 
@@ -60,7 +60,7 @@ conformance("the UI bundle", {}, (server) => {
       assert.equal(r.status, 304, inm);
       assert.deepEqual(only(r.headers), ["cache-control", "etag"], inm);
       assert.equal(r.header("etag"), etag);
-      assert.equal(r.header("cache-control"), "public, max-age=31536000, immutable");
+      assert.equal(r.one("cache-control"), "public, max-age=31536000, immutable");
       assert.equal(r.body.length, 0);
     }
     assert.equal((await request(s.port, `/assets/${js}`, { headers: { "if-none-match": 'W/"nope"' } })).status, 200);

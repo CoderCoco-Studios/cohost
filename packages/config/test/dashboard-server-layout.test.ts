@@ -60,6 +60,9 @@ test("no task a person runs starts the crate: the Node dashboard stays the only 
   const mise = readRepo("mise.toml");
   const named = [...miseTasks().values()].filter((t) => t.run.some((line) => /cohost-dashboard/.test(line)) || t.depends.includes("cohost-dashboard")).map((t) => t.name);
   assert.deepEqual(named, ["test:conformance"], "only the test task that runs the conformance suite names the crate");
+  // No other task depends on the conformance task or runs it: only a person or CI starts it.
+  const callers = [...miseTasks().values()].filter((t) => t.name !== "test:conformance" && (t.depends.includes("test:conformance") || t.run.some((line) => /\btest:conformance\b/.test(line)))).map((t) => t.name);
+  assert.deepEqual(callers, [], "no task depends on test:conformance or runs it");
   assert.match(mise, /node services\/dashboard\/dist\/index\.js/);
   assert.match(task("dashboard").run.join("\n"), /node services\/dashboard\/dist\/index\.js/);
   assert.doesNotMatch(task("dashboard").run.join("\n"), /cohost-dashboard|target\//);

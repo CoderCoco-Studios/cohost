@@ -50,7 +50,7 @@ conformance("the docs site", {}, (server) => {
     assert.equal(r.header("content-type"), "text/html; charset=utf-8");
     assert.equal(r.header("content-length"), String(Buffer.byteLength(DOCS["404.html"]!)));
     assert.equal(r.header("x-content-type-options"), "nosniff");
-    assert.equal(r.header("cache-control"), "no-cache");
+    assert.equal(r.one("cache-control"), "no-cache");
   });
 
   // @spec DASH-SRV-DOCS-005
@@ -72,9 +72,9 @@ conformance("the docs site", {}, (server) => {
     const st = statSync(join(dist(server().root), "page.html"));
     const r = await get("/cohost/page.html");
     assert.equal(r.header("etag"), `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`);
-    assert.equal(r.header("cache-control"), "no-cache");
-    assert.equal((await get("/cohost/assets/app.abc123.js")).header("cache-control"), "public, max-age=31536000, immutable");
-    assert.equal((await get("/cohost/")).header("cache-control"), "no-cache");
+    assert.equal(r.one("cache-control"), "no-cache");
+    assert.equal((await get("/cohost/assets/app.abc123.js")).one("cache-control"), "public, max-age=31536000, immutable");
+    assert.equal((await get("/cohost/")).one("cache-control"), "no-cache");
   });
 
   // @spec DASH-SRV-DOCS-006
@@ -143,7 +143,7 @@ conformance("the docs site, not built", { docs: false }, (server) => {
       const r = await request(s.port, p, { method: m });
       assert.equal(r.status, 503, p);
       assert.equal(r.header("content-type"), "text/html; charset=utf-8");
-      assert.equal(r.header("cache-control"), "no-store");
+      assert.equal(r.one("cache-control"), "no-store");
       if (m === "GET") {
         assert.match(r.text, /<title>Docs not built<\/title>/);
         assert.match(r.text, /not been built/);

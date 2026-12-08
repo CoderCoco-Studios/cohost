@@ -8,14 +8,15 @@
  *   site fixture (`docs/.vitepress/dist`) and the same UI bundle (`services/dashboard/dist-ui`, the real one, linked in);
  * - a `PATH` that holds only fakes: a `docker` that answers as a stopped daemon does, and the four browser openers (`wslview`,
  *   `cmd.exe`, `xdg-open`, `open`), which write their arguments to a file instead of opening anything;
- * - `REDIS_URL` as the test run has it, passed through. The routes of slice 1 touch no Redis, so the suite does not need one
- *   and neither server fails to start without it.
+ * - `REDIS_URL` naming `NO_REDIS`, a reserved port nothing listens on, for both servers and never the caller's: the routes of
+ *   slice 1 touch no Redis, so neither server needs one to start, and neither can reach a real bus (the Node server would otherwise
+ *   fall back to `redis://127.0.0.1:6379`).
  *
  * Nothing of the server is faked: the real process answers. The one thing the daemon never does is import from `src/`.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { connect } from "node:net";
+import { connect, createServer, type Server as NetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,6 +32,8 @@ export const repo = fileURLToPath(new URL("../../../../", import.meta.url));
 export const TOKEN = "conformance-control-token-0123456789abcdef";
 /** The co-host's name in the store, written into the UI page. */
 export const COHOST_NAME = `Coco & <b>"Mika"</b>`;
+/** The `REDIS_URL` of every server: port 1 is reserved (tcpmux) and nothing listens on it, so no connection reaches a bus. */
+export const NO_REDIS = "redis://127.0.0.1:1";
 /** `dashboard.allowed_hosts` of every server. */
 export const ALLOWED_HOSTS = ["streampc"];
 
@@ -46,6 +49,11 @@ export interface StartOptions {
   allowedHosts?: string[];
   /** Build the docs fixture (default true); false leaves `docs/.vitepress/dist` absent. */
   docs?: boolean;
+  /**
+   * Another program already listens on this server's full-surface port (`full`, on the loopback address) or LAN port (`lan`, on all
+   * interfaces): the server is expected to exit, and `startServer` resolves once it has, with `exit` set.
+   */
+  taken?: "full" | "lan";
 }
 
 export interface Server {
@@ -57,6 +65,12 @@ export interface Server {
   unlockLine: string;
   /** Every line of standard output so far. */
   stdout: string[];
+  /** Everything written to standard error so far. */
+  stderr: string[];
+  /** The server's data directory (its store and `logs/`). */
+  dataDir: string;
+  /** Set when the server was started with `taken` and has exited: its exit status. */
+  exit?: { code: number | null; signal: string | null };
   /** The fake openers' log: one line per call, `<opener> <arguments>`. */
   openerLog: string;
   /** The temporary workspace root the server runs in. */
@@ -167,14 +181,22 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
   const env: NodeJS.ProcessEnv = {
     PATH: bin, HOME: work, TMPDIR: work,
     COHOST_TEST_ENV: "1", COHOST_DATA_DIR: dataDir, COHOST_KEY_FILE: keyFile, CONFIG_DIR: configDir,
-    ...(process.env.REDIS_URL ? { REDIS_URL: process.env.REDIS_URL } : {}),
+    REDIS_URL: NO_REDIS,
   };
   const args = [...(o.host !== undefined ? ["--host", o.host] : []), ...(o.open ? ["--open"] : [])];
+  let squatter: NetServer | undefined;
+  if (o.taken !== undefined) {
+    const sq = createServer();
+    await new Promise<void>((resolve, reject) => { sq.once("error", reject); sq.listen(o.taken === "lan" ? lanPort : port, o.taken === "lan" ? "0.0.0.0" : "127.0.0.1", resolve); });
+    squatter = sq;
+  }
   const [cmd, argv] = kind === "node" ? [process.execPath, [NODE_ENTRY, ...args]] as const : [RUST_BIN, args] as const;
   const child = spawn(cmd, argv, { env, cwd: root, stdio: ["ignore", "pipe", "pipe"] });
   live.add(child);
   const exited = new Promise<void>((r) => child.once("exit", () => r()));
-  child.once("error", () => undefined); // reported by the wait below
+  const closed = new Promise<{ code: number | null; signal: string | null }>((r) => child.once("close", (code, signal) => r({ code, signal })));
+  let spawnError: Error | undefined;
+  child.once("error", (e) => { spawnError = e; }); // reported by the wait below
 
   const stdout: string[] = [];
   let tail = "";
@@ -193,13 +215,24 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
       child.kill("SIGTERM");
       await Promise.race([exited, sleep(3000).then(() => { child.kill("SIGKILL"); return exited; })]);
     }
+    squatter?.close();
     live.delete(child);
     dirs.delete(work);
     rmSync(work, { recursive: true, force: true });
   };
 
+  await new Promise<void>((r) => { child.once("spawn", () => r()); child.once("error", () => r()); });
+  if (o.taken !== undefined && spawnError === undefined) {
+    const exit = await Promise.race([closed, sleep(20_000).then(() => undefined)]);
+    if (exit === undefined) { await stop(); throw new Error(`the ${kind} server did not exit within 20 s with its ${o.taken} port taken`); }
+    return { kind, port, lanPort, unlockLine: "", stdout, stderr, dataDir, openerLog, root, exit, openerCalls: () => [], waitForOpener: () => Promise.reject(new Error("not running")), stop };
+  }
   const deadline = Date.now() + 60_000;
   for (;;) {
+    if (spawnError !== undefined) {
+      await stop();
+      throw new Error(`the ${kind} server could not be started from ${cmd}${kind === "rust" ? " (build it with `cargo build -p cohost-dashboard`, or name another with COHOST_DASHBOARD_BIN)" : " (build the dashboard with `mise run build`)"}: ${spawnError.message}`);
+    }
     if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
       await stop();
       throw new Error(`the ${kind} server exited during start (${child.exitCode ?? child.signalCode}): ${stderr.join("").slice(-2000)}${stdout.join("\n").slice(-1000)}`);
@@ -211,7 +244,7 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
 
   const openerCalls = (): string[] => readFileSync(openerLog, "utf8").split("\n").filter((l) => l !== "");
   return {
-    kind, port, lanPort, unlockLine, stdout, openerLog, root,
+    kind, port, lanPort, unlockLine, stdout, stderr, dataDir, openerLog, root,
     openerCalls,
     async waitForOpener(want, ms = 10_000) {
       const end = Date.now() + ms;

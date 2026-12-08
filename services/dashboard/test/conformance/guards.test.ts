@@ -111,10 +111,11 @@ conformance("the Host rule of every listener other machines can reach", { host: 
           assert.equal(r.status, 403, `${method} Origin ${origin}`);
         }
       }
-      const path = surface === "LAN listener" ? "/sink" : "/unlock/forget";
+      // Past the guard the request reaches its handler: the LAN listener answers /health to any method, the full surface answers the forget route.
+      const [path, want] = surface === "LAN listener" ? ["/health", [200, "ok"]] as const : ["/unlock/forget", [204, ""]] as const;
       for (const origin of [undefined, `http://${host}`]) {
         const r = await request(port(s), path, { method: "POST", hosts: [host], ...(origin ? { headers: { origin } } : {}) });
-        assert.notEqual(r.status, 403, `POST ${path} Origin ${String(origin)}`);
+        assert.deepEqual(forbidden(r), want, `POST ${path} Origin ${String(origin)}`);
       }
       assert.equal((await request(port(s), "/health", { hosts: [host], headers: { origin: "http://evil.example" } })).status, 200, "a GET is unaffected");
     });

@@ -72,7 +72,7 @@ conformance("keep-alive and framing of the listeners", {}, (server) => {
     const runs = await Promise.all([[s.port, false], [s.lanPort, false], [s.port, true], [s.lanPort, true]].map(([p, h]) => idle(p as number, h as boolean)));
     for (const r of runs) {
       assert.equal(r.extra, 0, "closed without answering");
-      assert.ok(r.ms >= 5_000, `not before the idle time: ${r.ms} ms`);
+      assert.ok(r.ms >= 5_900, `not before the idle time: ${r.ms} ms`);
       assert.ok(r.ms <= 9_000, `soon after it: ${r.ms} ms`);
     }
   });

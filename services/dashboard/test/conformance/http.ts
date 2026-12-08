@@ -18,10 +18,16 @@ export interface Reply {
   /** The whole response head, status line included. */
   head: string;
   text: string;
+  /** The first value of `name`. */
   header(name: string): string | undefined;
+  /** Every value of `name`, in order. */
+  all(name: string): string[];
+  /** The value of `name`, which the response carries at most once: throws when it carries it twice or more. */
+  one(name: string): string | undefined;
 }
 
-function parse(raw: Buffer, headOnly: boolean): Reply | undefined {
+/** `headRequest`: the response is to a HEAD, so every byte after the header block is returned in `body` as it came, to be asserted empty. */
+function parse(raw: Buffer, headRequest: boolean): Reply | undefined {
   const end = raw.indexOf("\r\n\r\n");
   if (end < 0) return undefined;
   const head = raw.subarray(0, end).toString("latin1");
@@ -34,11 +40,17 @@ function parse(raw: Buffer, headOnly: boolean): Reply | undefined {
     const k = l.slice(0, i).toLowerCase();
     headers.set(k, [...(headers.get(k) ?? []), l.slice(i + 1).trim()]);
   }
-  let body: Buffer = headOnly ? Buffer.alloc(0) : raw.subarray(end + 4);
-  if (!headOnly && /chunked/i.test(headers.get("transfer-encoding")?.[0] ?? "")) body = dechunk(body);
+  let body: Buffer = raw.subarray(end + 4);
+  if (!headRequest && /chunked/i.test(headers.get("transfer-encoding")?.[0] ?? "")) body = dechunk(body);
   return {
     status: m ? Number(m[1]) : 0, headers, body, head, text: body.toString("utf8"),
     header: (name) => headers.get(name.toLowerCase())?.[0],
+    all: (name) => headers.get(name.toLowerCase()) ?? [],
+    one: (name) => {
+      const v = headers.get(name.toLowerCase()) ?? [];
+      if (v.length > 1) throw new Error(`the response carries ${name} ${v.length} times: ${JSON.stringify(v)}`);
+      return v[0];
+    },
   };
 }
 

@@ -29,10 +29,11 @@ fn b64(bytes: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn random<const N: usize>() -> [u8; N] {
+/// `N` random bytes; the operating system's random source failing is an error the request answers 500.
+fn random<const N: usize>() -> Result<[u8; N], getrandom::Error> {
     let mut b = [0u8; N];
-    getrandom::fill(&mut b).expect("the operating system's random source");
-    b
+    getrandom::fill(&mut b)?;
+    Ok(b)
 }
 
 fn mac(key: &Key, id: &str) -> String {
@@ -54,9 +55,9 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// A new session cookie value, `<id>.<mac>` under the session key (DASH-SHELL-UNL-005). Nothing is stored: the MAC alone makes it
 /// valid.
 // @spec DASH-SHELL-UNL-005
-pub fn new_session(key: &Key) -> String {
-    let id = b64(&random::<16>());
-    format!("{id}.{}", mac(key, &id))
+pub fn new_session(key: &Key) -> Result<String, getrandom::Error> {
+    let id = b64(&random::<16>()?);
+    Ok(format!("{id}.{}", mac(key, &id)))
 }
 
 /// True when `value` is a session made under `key`, compared in constant time (DASH-SHELL-UNL-005); false with no key.
@@ -128,15 +129,15 @@ impl UnlockLinks {
     }
 
     /// A fresh nonce.
-    pub fn issue(&self) -> String {
-        let n = b64(&random::<32>());
+    pub fn issue(&self) -> Result<String, getrandom::Error> {
+        let n = b64(&random::<32>()?);
         let until = (self.now)().saturating_add(self.ttl_ms);
         let mut s = lock(&self.state);
         s.held.push_back((n.clone(), until));
         while s.held.len() > self.max {
             s.held.pop_front();
         }
-        n
+        Ok(n)
     }
 
     /// True, once, for a nonce issued here within its lifetime; it is gone afterwards either way.
@@ -146,7 +147,11 @@ impl UnlockLinks {
         };
         let until = {
             let mut s = lock(&self.state);
-            let Some(i) = s.held.iter().position(|(held, _)| held == n) else {
+            let Some(i) = s
+                .held
+                .iter()
+                .position(|(held, _)| same_bytes(held.as_bytes(), n.as_bytes()))
+            else {
                 return false;
             };
             s.held.remove(i).map_or(0, |(_, until)| until)
@@ -246,6 +251,11 @@ impl Gate {
                 .map_err(|e| StoreError::new("internal", e.to_string()))??;
         }
         Ok(result)
+    }
+
+    /// Ends the checker for good; a later check is answered as a store error (STORE-TOK-006).
+    pub fn stop(&self) {
+        self.checker.stop();
     }
 
     /// The store's session key, `None` when none can be read.
@@ -380,7 +390,7 @@ pub async fn pass(
     match gate.authorized(method, headers).await {
         Ok(BearerResult::Ok) => Ok(None),
         Ok(other) => Ok(Some(unauthorized(json, other == BearerResult::Busy))),
-        Err(e) => Err(Fail::Error(e.message)),
+        Err(e) => Err(Fail::Error(format!("StoreError: {}", e.message))),
     }
 }
 
@@ -444,8 +454,12 @@ pub async fn handle_unlock(
                     Body::from(BAD_LINK_PAGE),
                 )));
             };
+            let session = match new_session(&key) {
+                Ok(s) => s,
+                Err(e) => return Some(Err(Fail::Error(format!("Error: {e}")))),
+            };
             Some(redirect_home(Some(session_set_cookie(
-                &new_session(&key),
+                &session,
                 SESSION_MAX_AGE,
             ))))
         }
@@ -462,7 +476,11 @@ pub async fn handle_unlock(
                     host_text(headers).unwrap_or_else(|| "127.0.0.1".into())
                 )
             });
-            let url = unlock_url(&base, &app.links.issue());
+            let nonce = match app.links.issue() {
+                Ok(n) => n,
+                Err(e) => return Some(Err(Fail::Error(format!("Error: {e}")))),
+            };
+            let url = unlock_url(&base, &nonce);
             Some(Ok(json_ok(serde_json::json!({"ok": true, "url": url}))))
         }
         // Removing access needs no credential; the Host and Origin checks in front of the handler keep another site from sending it.
@@ -474,7 +492,9 @@ pub async fn handle_unlock(
             );
             r.headers_mut().insert(
                 SET_COOKIE,
-                HeaderValue::from_str(&session_set_cookie("", 0)).ok()?,
+                HeaderValue::from_static(
+                    "cohost_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
+                ),
             );
             Some(Ok(r))
         }

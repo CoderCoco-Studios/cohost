@@ -37,10 +37,46 @@ pub enum Fail {
     Error(String),
 }
 
-impl From<std::io::Error> for Fail {
-    fn from(e: std::io::Error) -> Self {
-        Fail::Error(e.to_string())
+impl Fail {
+    /// A failed `fs` call as Node's `String(err)` prints it: `Error: <CODE>: <description>, <syscall> '<path>'`. A read of a
+    /// directory is `EISDIR`, which Node reports from the `read` call and without a path. An errno without an entry below keeps the
+    /// operating system's own text.
+    pub fn io(e: &std::io::Error, syscall: &str, path: &std::path::Path) -> Self {
+        let Some((code, what)) = e.raw_os_error().and_then(errno_text) else {
+            return Fail::Error(e.to_string());
+        };
+        if code == "EISDIR" && syscall == "open" {
+            return Fail::Error(format!("Error: {code}: {what}, read"));
+        }
+        Fail::Error(format!(
+            "Error: {code}: {what}, {syscall} '{}'",
+            path.display()
+        ))
     }
+}
+
+/// An errno's name and libuv's description of it, as Node's errors carry them.
+fn errno_text(n: i32) -> Option<(&'static str, &'static str)> {
+    Some(match n {
+        libc::EPERM => ("EPERM", "operation not permitted"),
+        libc::ENOENT => ("ENOENT", "no such file or directory"),
+        libc::EIO => ("EIO", "i/o error"),
+        libc::ENXIO => ("ENXIO", "no such device or address"),
+        libc::ENOMEM => ("ENOMEM", "not enough memory"),
+        libc::EACCES => ("EACCES", "permission denied"),
+        libc::EBUSY => ("EBUSY", "resource busy or locked"),
+        libc::ENOTDIR => ("ENOTDIR", "not a directory"),
+        libc::EISDIR => ("EISDIR", "illegal operation on a directory"),
+        libc::EINVAL => ("EINVAL", "invalid argument"),
+        libc::ENFILE => ("ENFILE", "file table overflow"),
+        libc::EMFILE => ("EMFILE", "too many open files"),
+        libc::ENOSPC => ("ENOSPC", "no space left on device"),
+        libc::EROFS => ("EROFS", "read-only file system"),
+        libc::ENAMETOOLONG => ("ENAMETOOLONG", "name too long"),
+        libc::ELOOP => ("ELOOP", "too many symbolic links encountered"),
+        libc::ETXTBSY => ("ETXTBSY", "text file is busy"),
+        _ => return None,
+    })
 }
 
 /// A response with a text body and no `content-type`, as the Node server's `res.writeHead(status); res.end(text)` writes it.

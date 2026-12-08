@@ -77,6 +77,8 @@ pub enum StartError {
     Settings(String),
     /// A listener could not bind (DASH-HOST-003).
     Listen(ListenError),
+    /// The operating system's random source failed, so no unlock link could be made.
+    Random(String),
 }
 
 impl std::fmt::Display for StartError {
@@ -84,6 +86,7 @@ impl std::fmt::Display for StartError {
         match self {
             StartError::Settings(m) => write!(f, "cannot read the settings store: {m}"),
             StartError::Listen(e) => e.fmt(f),
+            StartError::Random(m) => write!(f, "cannot make an unlock link: {m}"),
         }
     }
 }
@@ -223,7 +226,13 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
     // The first unlock line of the process, on standard output alone and never through the log (DASH-SHELL-UNL-001).
     let base = unlock_base(&bind, listeners.full_addr.port());
     app.links.set_base(base.clone());
-    let nonce = app.links.issue();
+    let nonce = match app.links.issue() {
+        Ok(n) => n,
+        Err(e) => {
+            listeners.stop().await;
+            return Err(StartError::Random(e.to_string()));
+        }
+    };
     options
         .out
         .write(&format!("{}\n", unlock_line(&base, &nonce)));

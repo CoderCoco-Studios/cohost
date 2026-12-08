@@ -28,17 +28,17 @@ fn a_nonce_is_accepted_once_only_within_its_10_minutes_and_at_most_16_unused_are
     let clock = now.clone();
     let links =
         UnlockLinks::with_clock(Arc::new(move || clock.load(Ordering::SeqCst)), 600_000, 16);
-    let n = links.issue();
+    let n = links.issue().unwrap();
     assert_eq!(n.len(), 43, "32 random bytes in base64url");
     assert!(url_safe(&n));
     assert!(links.consume(Some(&n)));
     assert!(!links.consume(Some(&n)), "single use");
-    let late = links.issue();
+    let late = links.issue().unwrap();
     now.fetch_add(10 * 60_000 + 1, Ordering::SeqCst);
     assert!(!links.consume(Some(&late)), "expired");
-    let first = links.issue();
+    let first = links.issue().unwrap();
     for _ in 0..16 {
-        links.issue();
+        links.issue().unwrap();
     }
     assert!(
         !links.consume(Some(&first)),
@@ -56,7 +56,7 @@ fn a_nonce_is_still_good_at_the_last_millisecond_of_its_life() {
     let clock = now.clone();
     let links =
         UnlockLinks::with_clock(Arc::new(move || clock.load(Ordering::SeqCst)), 600_000, 16);
-    let n = links.issue();
+    let n = links.issue().unwrap();
     now.store(1_000 + 600_000, Ordering::SeqCst);
     assert!(links.consume(Some(&n)));
 }
@@ -64,7 +64,7 @@ fn a_nonce_is_still_good_at_the_last_millisecond_of_its_life() {
 // @spec DASH-SHELL-UNL-005
 #[test]
 fn a_session_is_valid_under_the_key_that_made_it_and_nothing_else() {
-    let s = new_session(&KEY);
+    let s = new_session(&KEY).unwrap();
     let (id, mac) = s.split_once('.').unwrap();
     assert_eq!((id.len(), mac.len()), (22, 43), "{s}");
     assert!(url_safe(id) && url_safe(mac));
@@ -79,7 +79,7 @@ fn a_session_is_valid_under_the_key_that_made_it_and_nothing_else() {
     assert!(!session_valid(Some(&KEY), Some(".mac")));
     assert!(!session_valid(Some(&KEY), Some("")));
     assert!(!session_valid(Some(&KEY), None));
-    assert_ne!(new_session(&KEY), s, "a fresh id each time");
+    assert_ne!(new_session(&KEY).unwrap(), s, "a fresh id each time");
 }
 
 // @spec DASH-SHELL-UNL-005
@@ -111,7 +111,7 @@ fn setting_the_token_replaces_the_session_key_and_ends_every_session() {
     let store = open_store(dir.path(), Some(TOKEN));
     let key = store.lock().unwrap().session_key().unwrap().unwrap();
     assert_eq!(key.len(), 32);
-    let s = new_session(&key);
+    let s = new_session(&key).unwrap();
     assert!(session_valid(Some(&key), Some(&s)));
     store.lock().unwrap().set_token(TOKEN).unwrap(); // mise run config:token, even with the same token
     let next = store.lock().unwrap().session_key().unwrap().unwrap();
@@ -180,7 +180,7 @@ async fn decide(method: &str, pairs: &[(&str, &str)], busy: bool) -> (BearerResu
 #[tokio::test]
 async fn on_a_read_the_cookie_counts_with_no_origin_or_a_same_origin_one_and_on_a_write_only_with_the_same_origin()
  {
-    let cookie = format!("{SESSION_COOKIE}={}", new_session(&KEY));
+    let cookie = format!("{SESSION_COOKIE}={}", new_session(&KEY).unwrap());
     let host = ("host", "127.0.0.1:3000");
     let ck = ("cookie", cookie.as_str());
     let same = ("origin", "http://127.0.0.1:3000");
@@ -235,7 +235,7 @@ async fn on_a_read_the_cookie_counts_with_no_origin_or_a_same_origin_one_and_on_
 // @spec DASH-SRV-CTRL-011
 #[tokio::test]
 async fn a_request_carrying_authorization_is_judged_by_it_alone() {
-    let cookie = format!("{SESSION_COOKIE}={}", new_session(&KEY));
+    let cookie = format!("{SESSION_COOKIE}={}", new_session(&KEY).unwrap());
     let base = [
         ("host", "127.0.0.1:3000"),
         ("cookie", cookie.as_str()),
@@ -307,7 +307,11 @@ impl World {
 
     /// A browser unlocked by a fresh link: its `Cookie` header value.
     async fn unlock(&self) -> String {
-        let r = get(self.port, &format!("/unlock?n={}", self.app.links.issue())).await;
+        let r = get(
+            self.port,
+            &format!("/unlock?n={}", self.app.links.issue().unwrap()),
+        )
+        .await;
         assert_eq!(r.status, 303);
         cookie_of(&r)
     }
@@ -366,7 +370,7 @@ const BAD_PAGE_TEXT: &str = "<!doctype html>
 async fn get_unlock_consumes_the_nonce_and_sets_the_session_cookie_then_redirects_a_used_or_bad_nonce_is_a_static_page_with_no_cookie()
  {
     let w = normal().await;
-    let n = w.app.links.issue();
+    let n = w.app.links.issue().unwrap();
     let ok = get(w.port, &format!("/unlock?n={n}")).await;
     assert_eq!(ok.status, 303);
     assert_eq!(
@@ -423,14 +427,14 @@ async fn get_unlock_consumes_the_nonce_and_sets_the_session_cookie_then_redirect
         );
     }
     // The first value of a repeated parameter is the one read.
-    let m = w.app.links.issue();
+    let m = w.app.links.issue().unwrap();
     let two = get(w.port, &format!("/unlock?n={m}&n=other")).await;
     assert_eq!(two.status, 303);
     // A Host the guard refuses comes first.
     let foreign = raw(
         w.port,
         "GET",
-        &format!("/unlock?n={}", w.app.links.issue()),
+        &format!("/unlock?n={}", w.app.links.issue().unwrap()),
         &[("Host", "evil.example")],
         b"",
     )
@@ -440,7 +444,7 @@ async fn get_unlock_consumes_the_nonce_and_sets_the_session_cookie_then_redirect
     let head = raw(
         w.port,
         "HEAD",
-        &format!("/unlock?n={}", w.app.links.issue()),
+        &format!("/unlock?n={}", w.app.links.issue().unwrap()),
         &[],
         b"",
     )
@@ -448,7 +452,7 @@ async fn get_unlock_consumes_the_nonce_and_sets_the_session_cookie_then_redirect
     assert_eq!(head.status, 404);
     // The LAN listener has no unlock routes.
     let lan = w.listeners.lan_addr.port();
-    let r = get(lan, &format!("/unlock?n={}", w.app.links.issue())).await;
+    let r = get(lan, &format!("/unlock?n={}", w.app.links.issue().unwrap())).await;
     assert_eq!((r.status, r.text().as_str()), (404, "not found"));
     let r = raw(lan, "POST", "/unlock/forget", &[], b"").await;
     assert_eq!((r.status, r.text().as_str()), (404, "not found"));
@@ -467,7 +471,7 @@ async fn get_unlock_consumes_the_nonce_and_sets_the_session_cookie_then_redirect
 #[tokio::test]
 async fn the_link_opened_again_in_the_browser_it_unlocked_goes_on_to_the_page_with_no_new_cookie() {
     let w = normal().await;
-    let n = w.app.links.issue();
+    let n = w.app.links.issue().unwrap();
     let first = get(w.port, &format!("/unlock?n={n}")).await;
     assert_eq!(first.status, 303);
     let cookie = cookie_of(&first);
@@ -844,4 +848,21 @@ async fn ten_wrong_bearers_at_once_are_answered_401_or_429_while_a_cookie_reques
     )
     .await;
     assert_eq!(ok.status, 200);
+}
+
+// @spec DASH-SRV-HTTP-004
+#[tokio::test]
+async fn a_store_failure_in_the_gate_is_a_500_whose_body_is_the_error_as_node_prints_it() {
+    let w = normal().await;
+    w.app.gate.stop();
+    let r = raw(
+        w.port,
+        "POST",
+        "/unlock/link",
+        &[("authorization", &format!("Bearer {TOKEN}"))],
+        b"",
+    )
+    .await;
+    assert_eq!(r.status, 500);
+    assert_eq!(r.text(), "StoreError: the bearer checker is stopped");
 }

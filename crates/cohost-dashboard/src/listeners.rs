@@ -166,6 +166,8 @@ struct Phase {
     request_started: Option<Instant>,
     /// Whether the awaited request has arrived whole: its header block and all of its body.
     request_done: bool,
+    /// Whether the handler has answered the awaited request, so the response's head is on its way to the client.
+    response_started: bool,
 }
 
 struct ConnState(Mutex<Phase>);
@@ -187,6 +189,7 @@ impl ConnState {
             after_response: false,
             request_started: None,
             request_done: false,
+            response_started: false,
         }))
     }
 
@@ -222,7 +225,12 @@ impl ConnState {
             after_response: true,
             request_started: None,
             request_done: false,
+            response_started: false,
         };
+    }
+
+    fn response_started(&self) {
+        self.lock().response_started = true;
     }
 
     fn check(&self, t: &Timeouts, limits: bool) -> Verdict {
@@ -232,7 +240,10 @@ impl ConnState {
             let late = limits
                 && !p.request_done
                 && p.request_started.is_some_and(|s| s.elapsed() >= t.request);
-            return if late {
+            // Node answers 408 only while no header has been sent; after that it just destroys the socket.
+            return if late && p.response_started {
+                Verdict::Close
+            } else if late {
                 Verdict::TimedOut
             } else {
                 Verdict::Wait
@@ -423,6 +434,7 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
                 state.headers_done();
                 let kept_alive = keeps_alive(&req);
                 let mut resp = handle(&shared, &state, req).await;
+                state.response_started();
                 if kept_alive && !resp.headers().contains_key(CONNECTION) {
                     resp.headers_mut().insert(KEEP_ALIVE, KEEP_ALIVE_VALUE);
                 }

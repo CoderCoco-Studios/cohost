@@ -259,4 +259,23 @@ fn the_opener_runs_in_its_own_process_group_so_ctrl_c_on_the_dashboard_does_not_
         spawn_opener("/nonexistent/cohost-opener", &[URL.into()]),
         SpawnOutcome::Error("ENOENT".into())
     );
+    // Any other failure names its errno, and any signal Linux defines its name.
+    assert_eq!(
+        spawn_opener("/etc/passwd/cohost-opener", &[URL.into()]),
+        SpawnOutcome::Error("ENOTDIR".into())
+    );
+    for (name, number) in [
+        ("USR1", "SIGUSR1"),
+        ("BUS", "SIGBUS"),
+        ("TERM", "SIGTERM"),
+        ("SYS", "SIGSYS"),
+    ] {
+        assert_eq!(
+            spawn_opener("sh", &["-c".into(), format!("kill -{name} $$")]),
+            SpawnOutcome::Exited {
+                code: None,
+                signal: Some(number.into())
+            }
+        );
+    }
 }

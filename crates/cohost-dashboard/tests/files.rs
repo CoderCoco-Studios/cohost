@@ -333,3 +333,25 @@ fn the_ui_directory_is_services_dashboard_dist_ui_under_the_workspace_root_or_th
         alone.join("services/dashboard/dist-ui")
     );
 }
+
+// @spec DASH-SRV-HTTP-004
+#[tokio::test]
+async fn a_file_that_cannot_be_read_is_a_500_whose_body_is_the_error_text_node_prints() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = built("Coco").await;
+    let asset = s.ui.join("assets/index-abc.js");
+    std::fs::set_permissions(&asset, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // A superuser reads any file, so the test only holds for another user.
+    if std::fs::read(&asset).is_ok() {
+        return;
+    }
+    let r = get(s.port, "/assets/index-abc.js").await;
+    assert_eq!(r.status, 500);
+    assert_eq!(
+        r.text(),
+        format!(
+            "Error: EACCES: permission denied, open '{}'",
+            asset.display()
+        )
+    );
+}

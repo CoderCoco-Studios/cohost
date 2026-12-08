@@ -234,8 +234,8 @@ fn etag_of(meta: &std::fs::Metadata) -> String {
 /// otherwise, and a 304 when `If-None-Match` lists the etag or is `*`.
 // @spec DASH-SRV-DOCS-005, DASH-SRV-DOCS-006, DASH-SRV-BUILD-003
 fn serve_file(headers: &HeaderMap, head: bool, root: &Path, file: &Path) -> Result<Response, Fail> {
-    let body = std::fs::read(file)?;
-    let meta = std::fs::metadata(file)?;
+    let body = std::fs::read(file).map_err(|e| Fail::io(&e, "open", file))?;
+    let meta = std::fs::metadata(file).map_err(|e| Fail::io(&e, "stat", file))?;
     let etag = etag_of(&meta);
     let relative = file.strip_prefix(root).ok();
     let under_assets = relative.is_some_and(|r| {
@@ -313,7 +313,7 @@ pub fn handle_ui(
             Ok(bytes) => String::from_utf8_lossy(&bytes)
                 .replace("__COHOST_NAME__", &escape_html(cohost_name))
                 .into_bytes(),
-            Err(e) => return Some(Err(e.into())),
+            Err(e) => return Some(Err(Fail::io(&e, "open", &index))),
         };
         return Some(send(
             false,
@@ -393,7 +393,7 @@ pub fn handle_docs(
     let not_found = || -> Result<Response, Fail> {
         let page = root.join("404.html");
         if real(&page).is_some_and(|rp| inside(&real_root, &rp)) && is_file(&page) {
-            let body = std::fs::read(&page)?;
+            let body = std::fs::read(&page).map_err(|e| Fail::io(&e, "open", &page))?;
             return send(
                 head,
                 StatusCode::NOT_FOUND,

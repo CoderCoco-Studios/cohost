@@ -59,6 +59,6 @@ In these specs, a *pure crate* is one of `cohost-config`, `cohost-store` and `co
 ## Build
 
 - [ ] **CORE-BLD-001**: When `build:native` runs, it shall build the three wrappers in release mode and regenerate the files of CORE-SCH-002, fetching crates through Cargo but installing no package through a system package manager.
-- [ ] **CORE-BLD-002**: Each wrapper shall write its addon to `build/native/<wrapper crate>.<platform>-<arch>-gnu.node`, `<wrapper crate>` being the wrapper's own name (`cohost-config-node`).
+- [ ] **CORE-BLD-002**: Each wrapper shall write its addon to `build/native/<wrapper crate>.<platform>-<arch>-gnu.node`, `<wrapper crate>` being the wrapper's own name (`cohost-config-node`), and no addon, nor any other file under `build/`, shall be committed.
 - [ ] **CORE-BLD-003**: `cohost-store` shall compile its SQLite into the crate with the repository's pinned C compiler and shall need no system SQLite library or header.
 - [ ] **CORE-BLD-004**: Every task that runs `build:native` today, every task that type-checks or lints TypeScript, and every task or test that imports a facade shall run `build:native` first, and `test:rust` shall run the Rust tests of the three pure crates.

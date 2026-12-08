@@ -31,7 +31,7 @@ The dashboard's HTTP server, gate, feed, avatar relay and config recovery mode a
 - docs/intent/dashboard-server/dashboard-server-specs.md (32 specs, prefix `DSRV`: 5 `[x]`, 26 `[ ]`, 1 `[D]`)
 
 ### Tests
-- crates/cohost-dashboard/tests/ (`args.rs`, `guards.rs`, `listeners.rs`, `logging.rs`, `handle.rs`: 66 Rust tests ported from the Node dashboard's `args`, `host`, `host-rules`, `host-docs` and `ws-origin` tests and the config package's `logging` tests; `golden/` holds the TypeScript logger's lines, captured by `golden/capture.mts`)
+- crates/cohost-dashboard/tests/ (`args.rs`, `guards.rs`, `listeners.rs`, `logging.rs`, `handle.rs`: 71 Rust tests ported from the Node dashboard's `args`, `host`, `host-rules`, `host-docs` and `ws-origin` tests and the config package's `logging` tests; `golden/` holds the TypeScript logger's lines, captured by `golden/capture.mts`)
 - packages/config/test/dashboard-server-layout.test.ts (DSRV-LAY-001, DSRV-ORD-001)
 
 ### Code

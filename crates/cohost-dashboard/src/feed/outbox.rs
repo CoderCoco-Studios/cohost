@@ -61,23 +61,44 @@ impl Outbox {
     // @spec DSRV-WS-002, DSRV-WS-004, DSRV-WS-005
     pub fn send(&self, text: String) -> bool {
         let mut g = self.lock();
+        if !self.admit(&mut g, text.len()) {
+            return false;
+        }
+        g.queue.push_back(text);
+        drop(g);
+        self.wake.notify_one();
+        true
+    }
+
+    /// Counts `len` bytes toward the cap without queueing them: what the feed holds back for the socket (the live events that land
+    /// while its replay is read). False when the socket is closed or the hold took the count past the cap, which closes it.
+    // @spec DSRV-WS-004
+    pub fn hold(&self, len: usize) -> bool {
+        let mut g = self.lock();
+        self.admit(&mut g, len)
+    }
+
+    /// Stops counting `len` bytes that `hold` counted, because they are about to be queued or are dropped.
+    pub fn release(&self, len: usize) {
+        let mut g = self.lock();
+        g.bytes = g.bytes.saturating_sub(len);
+    }
+
+    /// Adds `len` to the count, or closes the queue for good when that passes the cap.
+    fn admit(&self, g: &mut Inner, len: usize) -> bool {
         if g.closed {
             return false;
         }
-        if g.bytes + text.len() > self.cap {
+        if g.bytes + len > self.cap {
             g.closed = true;
             g.overflowed = true;
             g.queue.clear();
             g.bytes = 0;
-            drop(g);
             self.overflow.notify_waiters();
             self.wake.notify_waiters();
             return false;
         }
-        g.bytes += text.len();
-        g.queue.push_back(text);
-        drop(g);
-        self.wake.notify_one();
+        g.bytes += len;
         true
     }
 

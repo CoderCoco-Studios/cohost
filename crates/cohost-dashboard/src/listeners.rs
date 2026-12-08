@@ -555,7 +555,7 @@ async fn handle(shared: &Shared, state: &Arc<ConnState>, req: Request<Incoming>)
         if path != "/ws" && path != "/avatar/ws" {
             return refuse_upgrade(StatusCode::BAD_REQUEST);
         }
-        // The feed and the relay accept their upgrades in later slices; until then they are requests like any other.
+        // The relay accepts its upgrade in a later slice; until then it is a request like any other.
     } else {
         // An HTTP/1.1 request must name its host: the HTTP layer answers 400 before any rule below (DASH-HOST-011).
         if req.version() == Version::HTTP_11 && !req.headers().contains_key(HOST) {

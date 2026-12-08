@@ -435,6 +435,43 @@ async fn a_stopped_server_drops_its_sockets_without_a_close_frame() {
     }
 }
 
+// @spec DSRV-WS-008
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_socket_that_connects_while_the_server_stops_is_gone_when_stop_returns() {
+    for round in 0..40 {
+        let t = up().await;
+        let feed = t.handle.feed().clone();
+        let port = if round % 2 == 0 { t.port } else { t.lan_port };
+        let opener = tokio::spawn(async move { open(port, None, None).await });
+        for _ in 0..(round % 7) {
+            tokio::task::yield_now().await;
+        }
+        t.handle.stop().await;
+        assert_eq!(
+            feed.client_count(),
+            0,
+            "round {round}: a socket outlived stop"
+        );
+        assert_eq!(
+            feed.sockets(),
+            0,
+            "round {round}: a socket task outlived stop"
+        );
+        if let Ok(mut ws) = opener.await.unwrap() {
+            loop {
+                match tokio::time::timeout(Duration::from_secs(5), ws.next())
+                    .await
+                    .expect("the connection ends")
+                {
+                    Some(Ok(Message::Close(f))) => panic!("a close frame: {f:?}"),
+                    Some(Ok(_)) => continue,
+                    Some(Err(_)) | None => break,
+                }
+            }
+        }
+    }
+}
+
 // @spec DSRV-WS-004, DSRV-WS-005
 #[tokio::test]
 async fn a_socket_whose_queue_passes_the_cap_is_dropped_and_its_page_count_ends() {

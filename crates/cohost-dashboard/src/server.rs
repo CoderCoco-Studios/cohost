@@ -131,8 +131,9 @@ impl Handle {
     // @spec DSRV-HB-003, DSRV-WS-008, DASH-SRV-HTTP-010
     pub async fn stop(self) {
         self.heartbeat.stop().await;
-        self.feed.stop();
+        // The listeners first, so no upgrade is accepted once the feed has stopped; then the feed, which waits for its sockets.
         self.listeners.stop().await;
+        self.feed.stop_and_drain().await;
         self.bus.close().await;
     }
 }
@@ -284,8 +285,8 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         Ok(n) => n,
         Err(e) => {
             heartbeat.stop().await;
-            feed.stop();
             listeners.stop().await;
+            feed.stop_and_drain().await;
             bus.close().await;
             return Err(StartError::Random(e.to_string()));
         }

@@ -77,8 +77,17 @@ pub struct StackLogBody {
 }
 
 /// The stack as the feed reads it (DSRV-FEED-001): the stack controller implements it and tells the feed of each change through
-/// `Feed::stack_changed`, `Feed::stack_progress` and `Feed::stack_log`, never from inside one of these methods, which the feed calls
-/// with its own lock held.
+/// `Feed::stack_changed`, `Feed::stack_progress` and `Feed::stack_log`.
+///
+/// What the controller must honor:
+/// - The feed calls the methods below with its own lock held, so they must not call back into the feed, and the controller calls
+///   `stack_changed`, `stack_progress` and `stack_log` without holding a lock of its own that these methods take: the feed's lock
+///   is taken inside those calls, and a controller lock held across them would be taken in the opposite order by `connect`.
+/// - A snapshot taken between the controller's update of its log and its `stack_log` call holds that delta, and the delta then
+///   follows it on the same socket, so a delta whose `seq` is at or below its snapshot's can arrive. The page ignores every
+///   `stack-log` that is not the next `seq` of its run (DASH-HOST-UI-072), so the repeat is harmless and the feed does not filter it.
+///   The Node server does not repeat a delta (it takes the snapshot in order with the write that sends the delta), so this is a
+///   difference of the feed's, not a copy.
 pub trait StackSource: Send + Sync {
     /// The `GET /stack` body, with the bus's reachability as the feed has it.
     fn snapshot(&self, bus: BusReach) -> Value;
@@ -184,8 +193,10 @@ struct Client {
     out: Arc<Outbox>,
     /// Whether its tool events go redacted and it is sent no progress or build log (DASH-SET-FEED-011).
     redact: bool,
-    /// While its replay is read: the live events that landed meanwhile.
+    /// While its replay is read: the live events that landed meanwhile, and the bytes of their text, which the socket's queue counts
+    /// toward its cap (`Outbox::hold`) so that a replay read that hangs cannot grow them without end (DSRV-WS-004).
     replaying: Option<Vec<Event>>,
+    held_bytes: usize,
     log: LogState,
 }
 
@@ -212,6 +223,17 @@ struct Shared {
     dispatch: Dispatch,
     inner: Mutex<Inner>,
     stop: watch::Sender<bool>,
+    /// How many socket tasks run (`Feed::socket`), so a stop can wait until every one has ended.
+    sockets: watch::Sender<usize>,
+}
+
+/// One `/ws` socket's task, from the accepted upgrade until the socket is gone; held for as long as it runs.
+pub struct Socket(Feed);
+
+impl Drop for Socket {
+    fn drop(&mut self) {
+        self.0.0.sockets.send_modify(|n| *n -= 1);
+    }
 }
 
 #[derive(Clone)]
@@ -291,6 +313,7 @@ impl Feed {
                 stopped: false,
             }),
             stop,
+            sockets: watch::channel(0).0,
         }))
     }
 
@@ -316,6 +339,17 @@ impl Feed {
         self.lock().clients.len()
     }
 
+    /// Counts a socket task from now until the returned guard is dropped (the connection with it).
+    pub fn socket(&self) -> Socket {
+        self.0.sockets.send_modify(|n| *n += 1);
+        Socket(self.clone())
+    }
+
+    /// How many socket tasks run.
+    pub fn sockets(&self) -> usize {
+        *self.0.sockets.borrow()
+    }
+
     fn services_text(&self, g: &Inner) -> String {
         services_message(&self.0.stack.decorate(g.tracker.snapshot()))
     }
@@ -330,13 +364,17 @@ impl Feed {
 
     // ---------------------------------------------------------------------------------------------------------- connect
 
-    /// Registers a socket: its `services` snapshot, then the `stack` snapshot, then the progress record and the build log's snapshot
+    /// Registers a socket, or none when the feed has stopped (the socket is then dropped without a close frame, DSRV-WS-008): its
+    /// `services` snapshot, then the `stack` snapshot, then the progress record and the build log's snapshot
     /// when it is not redacted, are queued before the call returns, so no broadcast can reach it ahead of them; the socket is left
     /// replaying, which holds live events until `replay` has run (DASH-SRV-FEED-001, DASH-SRV-FEED-008, DASH-HOST-FEED-013,
     /// DASH-HOST-FEED-014).
     // @spec DASH-SRV-FEED-001, DASH-SRV-FEED-008, DASH-SET-FEED-011, DASH-HOST-FEED-013, DASH-HOST-FEED-014
-    pub fn connect(&self, redact: bool, out: Arc<Outbox>) -> ClientId {
+    pub fn connect(&self, redact: bool, out: Arc<Outbox>) -> Option<ClientId> {
         let mut g = self.lock();
+        if g.stopped {
+            return None;
+        }
         out.send(self.services_text(&g));
         out.send(typed("stack", &self.0.stack.snapshot(g.bus)));
         if !redact && let Some(p) = self.0.stack.progress() {
@@ -353,10 +391,11 @@ impl Feed {
                 out,
                 redact,
                 replaying: Some(Vec::new()),
+                held_bytes: 0,
                 log: LogState::Live,
             },
         );
-        id
+        Some(id)
     }
 
     /// The recent events for a socket, oldest first and marked `replay`, then the live events held meanwhile that the replay did not
@@ -369,6 +408,7 @@ impl Feed {
             return read.map(|_| ());
         };
         let held = c.replaying.take().unwrap_or_default();
+        c.out.release(std::mem::take(&mut c.held_bytes));
         let mut sent: HashSet<String> = HashSet::new();
         if let Ok(raw) = &read {
             for ev in raw.iter().filter_map(decode).filter(forwardable) {
@@ -685,14 +725,24 @@ impl Feed {
         let (mut plain, mut redacted) = (None, None);
         let mut g = self.lock();
         for c in g.clients.values_mut() {
+            if !c.out.is_open() {
+                continue;
+            }
+            let text = if c.redact {
+                redacted.get_or_insert_with(|| event_text(&ev, true, false))
+            } else {
+                plain.get_or_insert_with(|| event_text(&ev, false, false))
+            };
             if let Some(held) = &mut c.replaying {
-                held.push(ev.clone());
-            } else if c.out.is_open() {
-                let text = if c.redact {
-                    redacted.get_or_insert_with(|| event_text(&ev, true, false))
+                // What is held is what will be queued: it counts toward the cap from now (DSRV-WS-004).
+                if c.out.hold(text.len()) {
+                    c.held_bytes += text.len();
+                    held.push(ev.clone());
                 } else {
-                    plain.get_or_insert_with(|| event_text(&ev, false, false))
-                };
+                    held.clear();
+                    c.held_bytes = 0;
+                }
+            } else {
                 c.out.send(text.clone());
             }
         }
@@ -730,6 +780,13 @@ impl Feed {
             let mut g = self.lock();
             self.push_services_if_changed(&mut g);
         }
+    }
+
+    /// `stop`, then waits (at most 10 s) until every socket task has ended and its connection is gone (DSRV-WS-008).
+    pub async fn stop_and_drain(&self) {
+        self.stop();
+        let mut n = self.0.sockets.subscribe();
+        let _ = tokio::time::timeout(Duration::from_secs(10), n.wait_for(|n| *n == 0)).await;
     }
 
     /// Ends the seed retry, the tails, the tick and the pushes, and signals the sockets to drop (DSRV-WS-008). Idempotent.

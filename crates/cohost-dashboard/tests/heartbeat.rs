@@ -2,7 +2,7 @@
 //! 5 s beat and a publish that fails (DASH-SRV-HEALTH-001, DSRV-HB-001 to -004, DSRV-EVT-021). Time is the runtime's paused clock.
 mod common;
 use cohost_bus::transport::EventStream;
-use cohost_dashboard::heartbeat::{HEARTBEAT_EVERY_MS, Heartbeat};
+use cohost_dashboard::heartbeat::{HEARTBEAT_EVERY_MS, Heartbeat, instance_name};
 use common::fake_bus::FakeBus;
 use common::logged;
 use serde_json::Value;
@@ -164,4 +164,77 @@ async fn stop_does_not_wait_longer_than_2_s_for_a_stuck_publish() {
     let started = tokio::time::Instant::now();
     hb.stop().await;
     assert!(started.elapsed() <= Duration::from_millis(2000));
+}
+
+// @spec DSRV-HB-007
+#[tokio::test(start_paused = true)]
+async fn heartbeats_are_appended_in_the_order_the_states_were_set_even_when_stop_follows_start_at_once()
+ {
+    for _ in 0..20 {
+        let bus = FakeBus::new();
+        let hb = Heartbeat::start(bus.clone());
+        hb.ready();
+        hb.stop().await;
+        assert_eq!(states(&bus), ["starting", "ready", "stopping"]);
+    }
+}
+
+// @spec DSRV-HB-007, DSRV-HB-003
+#[tokio::test(start_paused = true)]
+async fn a_stuck_append_holds_the_later_heartbeats_behind_it_and_stop_still_returns_within_2_s() {
+    let bus = FakeBus::new();
+    let hb = Heartbeat::start(bus.clone());
+    settle().await;
+    bus.set_hang_append(true);
+    hb.ready();
+    settle().await;
+    let started = tokio::time::Instant::now();
+    hb.stop().await;
+    assert!(started.elapsed() <= Duration::from_millis(2000));
+    assert_eq!(states(&bus), ["starting"]);
+}
+
+// @spec DSRV-HB-005
+#[tokio::test(start_paused = true)]
+async fn started_at_is_the_start_of_the_process_the_same_for_every_heartbeat_of_it() {
+    let before = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let first = FakeBus::new();
+    let a = Heartbeat::start(first.clone());
+    settle().await;
+    std::thread::sleep(Duration::from_millis(20));
+    let second = FakeBus::new();
+    let b = Heartbeat::start(second.clone());
+    settle().await;
+    let (x, y) = (
+        first.heartbeats()[0]["startedAt"].as_u64().unwrap(),
+        second.heartbeats()[0]["startedAt"].as_u64().unwrap(),
+    );
+    assert_eq!(x, y, "one process, one start");
+    assert!(
+        x <= before,
+        "the process started before this test did: {x} > {before}"
+    );
+    a.stop().await;
+    b.stop().await;
+}
+
+// @spec DSRV-HB-006
+#[test]
+fn the_instance_is_the_hostname_or_local_when_it_is_unset_and_an_empty_hostname_is_kept() {
+    let hex8 = |s: &str, host: &str| {
+        let suffix = s.strip_prefix(host).and_then(|r| r.strip_prefix('-'));
+        suffix.is_some_and(|x| x.len() == 8 && x.chars().all(|c| c.is_ascii_hexdigit()))
+    };
+    assert!(hex8(&instance_name(Some("box")), "box"));
+    assert!(hex8(&instance_name(None), "local"));
+    let empty = instance_name(Some(""));
+    assert!(
+        hex8(&empty, ""),
+        "an empty HOSTNAME is kept, as `??` keeps it: {empty}"
+    );
+    assert!(empty.starts_with('-'));
+    assert_ne!(instance_name(None), instance_name(None));
 }

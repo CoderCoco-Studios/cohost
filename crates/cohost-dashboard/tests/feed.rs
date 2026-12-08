@@ -73,7 +73,12 @@ fn rig() -> Rig {
 impl Rig {
     fn client(&self, redact: bool) -> (ClientId, Arc<Outbox>) {
         let out = Outbox::new(QUEUE_CAP);
-        (self.feed.connect(redact, out.clone()), out)
+        (
+            self.feed
+                .connect(redact, out.clone())
+                .expect("the feed is running"),
+            out,
+        )
     }
 }
 
@@ -1149,4 +1154,72 @@ async fn a_socket_the_feed_overflows_is_closed_and_the_others_are_unaffected() {
     );
     assert!(tiny.is_overflowed());
     assert!(ok.is_open());
+}
+
+// @spec DSRV-WS-008
+#[tokio::test(start_paused = true)]
+async fn a_stopped_feed_registers_no_socket_and_a_late_subscriber_sees_the_stop() {
+    let r = rig();
+    r.feed.stop();
+    let out = Outbox::new(QUEUE_CAP);
+    assert!(r.feed.connect(false, out.clone()).is_none());
+    assert_eq!(r.feed.client_count(), 0);
+    assert!(msgs(&out).is_empty(), "a refused socket is sent nothing");
+    let mut late = r.feed.stopped();
+    tokio::time::timeout(Duration::from_secs(1), late.wait_for(|s| *s))
+        .await
+        .expect("the stop is seen by a subscriber that came after it")
+        .unwrap();
+}
+
+// @spec DSRV-WS-004
+#[test]
+fn bytes_held_for_a_socket_count_toward_its_cap_until_released() {
+    let o = Outbox::new(10);
+    assert!(o.hold(6));
+    assert_eq!(o.queued_bytes(), 6);
+    assert!(!o.send("12345".into()), "6 held and 5 queued pass the cap");
+    assert!(o.is_overflowed());
+    let o = Outbox::new(10);
+    assert!(o.hold(6));
+    o.release(6);
+    assert!(
+        o.send("1234567890".into()),
+        "a released hold counts no more"
+    );
+    assert!(!o.hold(1));
+}
+
+// @spec DSRV-WS-004
+#[tokio::test(start_paused = true)]
+async fn the_events_held_while_a_replay_is_read_count_toward_the_socket_cap() {
+    let r = rig();
+    r.feed.start().await;
+    let tiny = Outbox::new(3000);
+    let id = r.feed.connect(false, tiny.clone()).unwrap();
+    until("tails waiting", || r.bus.reads().len() >= 2).await;
+    r.bus.hold_recent();
+    let replay = {
+        let feed = r.feed.clone();
+        tokio::spawn(async move { feed.replay(id).await })
+    };
+    until("the replay read began", || {
+        r.bus
+            .recents()
+            .iter()
+            .filter(|(s, _)| *s == EventStream::Events)
+            .count()
+            >= 1
+    })
+    .await;
+    let big = CHAT.replace("hi", &"x".repeat(400));
+    for _ in 0..20 {
+        r.bus.event("chat.message", &big);
+    }
+    until("the socket is closed by the cap", || !tiny.is_open()).await;
+    assert!(tiny.is_overflowed());
+    assert_eq!(tiny.queued_bytes(), 0, "the queue and the hold are freed");
+    r.bus.release_recent();
+    replay.await.unwrap().unwrap();
+    assert!(msgs(&tiny).is_empty());
 }

@@ -6,7 +6,7 @@ use cohost_bus::transport::EventStream;
 use cohost_control::health::{HealthTracker, HealthTrackerOptions, HeartbeatData};
 use cohost_dashboard::events::{Event, Json};
 use cohost_dashboard::feed::{
-    BusReach, ClientId, Feed, FeedOptions, Hooks, IdleStack, LOG_BACKLOG_MAX, LOG_FLUSH_MS, Outbox,
+    BusReach, ClientId, Feed, FeedOptions, IdleStack, LOG_BACKLOG_MAX, LOG_FLUSH_MS, Outbox,
     QUEUE_CAP, StackLogBody, StackSource, redact_event,
 };
 use common::fake_bus::FakeBus;
@@ -84,8 +84,31 @@ fn msgs(o: &Outbox) -> Vec<Value> {
         .collect()
 }
 
+/// What a client got that is not a snapshot: a `services` push (the first tick tells what is known) or a `stack` one comes when it comes.
+fn events(o: &Outbox) -> Vec<Value> {
+    msgs(o)
+        .into_iter()
+        .filter(|v| v["type"] != "services" && v["type"] != "stack")
+        .collect()
+}
+
+/// Waits until `n` events have reached the client, and returns them.
+async fn next_events(o: &Outbox, n: usize) -> Vec<Value> {
+    let mut got = Vec::new();
+    for _ in 0..2000 {
+        got.extend(events(o));
+        if got.len() >= n {
+            return got;
+        }
+        advance(10).await;
+    }
+    panic!("only {} of {n} events arrived", got.len());
+}
+
 fn kinds(m: &[Value]) -> Vec<String> {
-    m.iter().map(|v| v["type"].as_str().unwrap().to_owned()).collect()
+    m.iter()
+        .map(|v| v["type"].as_str().unwrap().to_owned())
+        .collect()
 }
 
 /// Lets every ready task run, as often as it takes for a chain of them to settle.
@@ -121,7 +144,9 @@ fn now_ms() -> u64 {
 const CHAT: &str = r#"{"platform":"twitch","user":"a","text":"hi"}"#;
 
 fn tool_request(args: &str) -> String {
-    format!(r#"{{"id":"c1","tool":"search","arguments":{args},"origin":"chat","round":1,"listed":true}}"#)
+    format!(
+        r#"{{"id":"c1","tool":"search","arguments":{args},"origin":"chat","round":1,"listed":true}}"#
+    )
 }
 
 fn event(event_type: &str, data: &str) -> Event {
@@ -168,7 +193,11 @@ async fn a_new_client_gets_services_then_the_stack_then_the_replay() {
         ["services", "stack"],
         "both snapshots are queued before any read"
     );
-    assert!(first[0]["services"].as_array().is_some_and(|s| !s.is_empty()));
+    assert!(
+        first[0]["services"]
+            .as_array()
+            .is_some_and(|s| !s.is_empty())
+    );
     assert_eq!(first[1]["state"], "running");
     assert_eq!(first[1]["bus"], "connected", "the bus starts as connected");
     r.feed.replay(id).await.unwrap();
@@ -183,7 +212,10 @@ async fn a_new_client_gets_services_then_the_stack_then_the_replay() {
 async fn the_replay_is_the_60_most_recent_events_oldest_first_each_marked_replay() {
     let r = rig();
     for i in 0..70 {
-        r.bus.event("chat.message", &format!(r#"{{"platform":"twitch","user":"a","text":"m{i}"}}"#));
+        r.bus.event(
+            "chat.message",
+            &format!(r#"{{"platform":"twitch","user":"a","text":"m{i}"}}"#),
+        );
     }
     let (id, out) = r.client(false);
     r.feed.replay(id).await.unwrap();
@@ -201,10 +233,16 @@ async fn the_replay_is_the_60_most_recent_events_oldest_first_each_marked_replay
 async fn the_replay_leaves_out_heartbeats_and_viewer_notes_so_fewer_than_60_may_be_sent() {
     let r = rig();
     r.bus.event("chat.message", CHAT);
-    r.bus.event("memory.notes.request", r#"{"id":"n","viewers":[{"user":"a"}]}"#);
-    r.bus.event("memory.notes.reply", r#"{"id":"n","viewers":[]}"#);
-    r.bus.event("memory.viewers.request", r#"{"id":"v","action":"list"}"#);
-    r.bus.event("memory.viewers.reply", r#"{"id":"v","ok":true}"#);
+    r.bus.event(
+        "memory.notes.request",
+        r#"{"id":"n","viewers":[{"user":"a"}]}"#,
+    );
+    r.bus
+        .event("memory.notes.reply", r#"{"id":"n","viewers":[]}"#);
+    r.bus
+        .event("memory.viewers.request", r#"{"id":"v","action":"list"}"#);
+    r.bus
+        .event("memory.viewers.reply", r#"{"id":"v","ok":true}"#);
     r.bus.event("service.heartbeat", r#"{"service":"x","instance":"i","pid":1,"version":"1","startedAt":1,"state":"ready","deps":{},"mode":"live","intervalMs":5000}"#);
     let (id, out) = r.client(false);
     r.feed.replay(id).await.unwrap();
@@ -213,7 +251,8 @@ async fn the_replay_leaves_out_heartbeats_and_viewer_notes_so_fewer_than_60_may_
 
 // @spec DASH-SRV-FEED-001
 #[tokio::test(start_paused = true)]
-async fn a_live_event_that_lands_during_the_replay_reaches_the_client_once_after_it_and_without_a_marker() {
+async fn a_live_event_that_lands_during_the_replay_reaches_the_client_once_after_it_and_without_a_marker()
+ {
     let r = rig();
     r.bus.event("chat.message", &CHAT.replace("hi", "old"));
     r.feed.start().await;
@@ -234,31 +273,56 @@ async fn a_live_event_that_lands_during_the_replay_reaches_the_client_once_after
         tokio::spawn(async move { feed.replay(id).await })
     };
     until("the replay read began", || {
-        r.bus.recents().iter().filter(|(s, _)| *s == EventStream::Events).count() >= 2
+        r.bus
+            .recents()
+            .iter()
+            .filter(|(s, _)| *s == EventStream::Events)
+            .count()
+            >= 2
     })
     .await;
     r.bus.event("chat.message", &CHAT.replace("hi", "late"));
-    until("the other client hears late", || other_out.queued_bytes() > 100).await;
-    assert!(msgs(&out).is_empty(), "nothing reaches the replaying client before its replay is out");
+    until("the other client hears late", || {
+        other_out.queued_bytes() > 100
+    })
+    .await;
+    assert!(
+        events(&out).is_empty(),
+        "no event reaches the replaying client before its replay is out"
+    );
     r.bus.release_recent();
     replay.await.unwrap().unwrap();
-    let m = msgs(&out);
-    let texts: Vec<_> = m.iter().map(|v| (v["data"]["text"].as_str().unwrap(), v.get("replay").is_some())).collect();
-    assert_eq!(texts, [("old", true), ("dup", true), ("late", false)], "the replay, then the held event once, unmarked");
+    let m = events(&out);
+    let texts: Vec<_> = m
+        .iter()
+        .map(|v| {
+            (
+                v["data"]["text"].as_str().unwrap(),
+                v.get("replay").is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        [("old", true), ("dup", true), ("late", false)],
+        "the replay, then the held event once, unmarked"
+    );
 }
 
 // @spec DASH-SRV-HTTP-012, DASH-SRV-FEED-008
 #[tokio::test(start_paused = true)]
-async fn a_failed_replay_is_an_error_for_the_caller_the_snapshots_stand_and_held_and_later_events_still_arrive() {
+async fn a_failed_replay_is_an_error_for_the_caller_the_snapshots_stand_and_held_and_later_events_still_arrive()
+ {
     let r = rig();
     r.feed.start().await;
     r.bus.set_recent_fails(true);
     let (id, out) = r.client(false);
     assert_eq!(kinds(&msgs(&out)), ["services", "stack"]);
     assert!(r.feed.replay(id).await.is_err());
+    until("tails waiting", || r.bus.reads().len() >= 2).await;
     r.bus.event("chat.message", CHAT);
     until("the live event", || out.queued_bytes() > 0).await;
-    assert_eq!(kinds(&msgs(&out)), ["chat.message"]);
+    assert_eq!(kinds(&events(&out)), ["chat.message"]);
     r.stack.state.lock().unwrap().replace_range(.., "stopped");
     r.feed.stack_changed();
     assert_eq!(kinds(&msgs(&out)), ["stack", "services"]);
@@ -268,7 +332,8 @@ async fn a_failed_replay_is_an_error_for_the_caller_the_snapshots_stand_and_held
 
 // @spec DASH-SRV-FEED-003, DASH-SRV-FEED-002
 #[tokio::test(start_paused = true)]
-async fn the_tracker_is_seeded_from_the_last_500_heartbeats_and_the_health_tail_follows_the_last_seeded_id() {
+async fn the_tracker_is_seeded_from_the_last_500_heartbeats_and_the_health_tail_follows_the_last_seeded_id()
+ {
     let r = rig();
     r.bus.heartbeat("brain", "ready", 1, now_ms());
     let last = r.bus.heartbeat("brain", "ready", 1, now_ms());
@@ -280,7 +345,12 @@ async fn the_tracker_is_seeded_from_the_last_500_heartbeats_and_the_health_tail_
     assert!(reads.contains(&(EventStream::Events, "$".into())));
     let (_, out) = r.client(false);
     let services = msgs(&out)[0]["services"].clone();
-    let brain = services.as_array().unwrap().iter().find(|s| s["service"] == "brain").unwrap();
+    let brain = services
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["service"] == "brain")
+        .unwrap();
     assert_eq!(brain["state"], "up");
 }
 
@@ -298,13 +368,15 @@ async fn the_health_tail_starts_at_the_end_when_no_heartbeat_was_seeded() {
 async fn heartbeats_never_reach_the_event_feed_while_other_events_do() {
     let r = rig();
     r.feed.start().await;
-    let (_, out) = r.client(false);
+    let (id, out) = r.client(false);
+    r.feed.replay(id).await.unwrap();
     msgs(&out);
     until("tails waiting", || r.bus.reads().len() >= 2).await;
     r.bus.event("service.heartbeat", r#"{"service":"x","instance":"i","pid":1,"version":"1","startedAt":1,"state":"ready","deps":{},"mode":"live","intervalMs":5000}"#);
     r.bus.event("chat.message", CHAT);
-    until("the chat event", || out.queued_bytes() > 0).await;
-    let m = msgs(&out);
+    let mut m = next_events(&out, 1).await;
+    advance(10).await;
+    m.extend(events(&out));
     assert_eq!(kinds(&m), ["chat.message"]);
     assert!(m[0].get("replay").is_none());
 }
@@ -315,31 +387,43 @@ async fn viewer_notes_events_never_reach_a_client_live_and_the_viewers_reply_goe
     let replies = Arc::new(Mutex::new(Vec::new()));
     let r = rig_with(|o| {
         let seen = replies.clone();
-        o.hooks.viewers_reply = Some(Arc::new(move |e: &Event| seen.lock().unwrap().push(e.id.clone())));
+        o.hooks.viewers_reply = Some(Arc::new(move |e: &Event| {
+            seen.lock().unwrap().push(e.id.clone())
+        }));
     });
     r.feed.start().await;
-    let (_, out) = r.client(false);
+    let (id, out) = r.client(false);
+    r.feed.replay(id).await.unwrap();
     msgs(&out);
     until("tails waiting", || r.bus.reads().len() >= 2).await;
-    r.bus.event("memory.notes.reply", r#"{"id":"n","viewers":[]}"#);
-    let reply = r.bus.event("memory.viewers.reply", r#"{"id":"v","ok":true}"#);
+    r.bus
+        .event("memory.notes.reply", r#"{"id":"n","viewers":[]}"#);
+    let reply = r
+        .bus
+        .event("memory.viewers.reply", r#"{"id":"v","ok":true}"#);
     r.bus.event("chat.message", CHAT);
-    until("the chat event", || out.queued_bytes() > 0).await;
-    assert_eq!(kinds(&msgs(&out)), ["chat.message"]);
+    let mut m = next_events(&out, 1).await;
+    advance(10).await;
+    m.extend(events(&out));
+    assert_eq!(kinds(&m), ["chat.message"]);
     assert_eq!(*replies.lock().unwrap(), [reply]);
 }
 
 // @spec DSRV-FEED-002
 #[tokio::test(start_paused = true)]
-async fn the_hooks_for_the_viewers_reply_and_avatar_state_run_before_the_filter_and_need_no_consumer() {
+async fn the_hooks_for_the_viewers_reply_and_avatar_state_run_before_the_filter_and_need_no_consumer()
+ {
     let drivers = Arc::new(Mutex::new(Vec::new()));
     let r = rig_with(|o| {
         let seen = drivers.clone();
-        o.hooks.avatar_state = Some(Arc::new(move |d: &str| seen.lock().unwrap().push(d.to_owned())));
+        o.hooks.avatar_state = Some(Arc::new(move |d: &str| {
+            seen.lock().unwrap().push(d.to_owned())
+        }));
     });
     r.feed.start().await;
     until("tails waiting", || r.bus.reads().len() >= 2).await;
-    r.bus.event("memory.viewers.reply", r#"{"id":"v","ok":true}"#); // no consumer: nothing breaks
+    r.bus
+        .event("memory.viewers.reply", r#"{"id":"v","ok":true}"#); // no consumer: nothing breaks
     r.bus.event("avatar.state", r#"{"emotion":"neutral","intensity":0.5,"mouthOpen":0,"mouthSmile":0,"headX":0,"headY":0,"headZ":0,"eyeX":0,"eyeY":0,"blink":0,"driver":"vts","connected":true}"#);
     until("the avatar hook", || !drivers.lock().unwrap().is_empty()).await;
     assert_eq!(*drivers.lock().unwrap(), ["vts"]);
@@ -351,7 +435,9 @@ async fn every_heartbeat_seeded_and_live_reaches_the_heartbeat_hook() {
     let seen: Arc<Mutex<Vec<HeartbeatData>>> = Arc::default();
     let r = rig_with(|o| {
         let s = seen.clone();
-        o.hooks.heartbeat = Some(Arc::new(move |h: &HeartbeatData| s.lock().unwrap().push(h.clone())));
+        o.hooks.heartbeat = Some(Arc::new(move |h: &HeartbeatData| {
+            s.lock().unwrap().push(h.clone())
+        }));
     });
     r.bus.heartbeat("brain", "starting", 1, now_ms());
     r.bus.heartbeat("brain", "ready", 1, now_ms());
@@ -365,7 +451,8 @@ async fn every_heartbeat_seeded_and_live_reaches_the_heartbeat_hook() {
 
 // @spec DASH-SRV-FEED-003, DASH-SRV-HTTP-012
 #[tokio::test(start_paused = true)]
-async fn nothing_starts_until_the_seed_succeeds_and_the_retry_waits_250_ms_doubling_to_a_30_s_cap() {
+async fn nothing_starts_until_the_seed_succeeds_and_the_retry_waits_250_ms_doubling_to_a_30_s_cap()
+{
     let r = rig();
     r.bus.set_down(true);
     let feed = r.feed.clone();
@@ -386,13 +473,18 @@ async fn nothing_starts_until_the_seed_succeeds_and_the_retry_waits_250_ms_doubl
     advance(1).await;
     assert_eq!(attempts(&r.bus), 4); // 1000 ms later: at 1750
     // Attempts at 3750, 7750, 15750 and 31750; then every 30 s (the cap).
-    advance(2000 + 4000 + 8000 + 16000).await;
+    for ms in [2000, 4000, 8000, 16000] {
+        advance(ms).await; // one wait at a time: a wait is counted from when it begins
+    }
     assert_eq!(attempts(&r.bus), 8);
     advance(29_999).await;
     assert_eq!(attempts(&r.bus), 8);
     advance(1).await;
     assert_eq!(attempts(&r.bus), 9);
-    assert!(r.bus.reads().is_empty(), "no tail starts while the seed fails");
+    assert!(
+        r.bus.reads().is_empty(),
+        "no tail starts while the seed fails"
+    );
     r.bus.set_down(false);
     advance(30_000).await;
     started.await.unwrap();
@@ -416,7 +508,8 @@ async fn stopping_the_feed_ends_the_seed_retry() {
 
 // @spec DASH-SRV-FEED-009, DASH-SRV-FEED-008
 #[tokio::test(start_paused = true)]
-async fn the_bus_is_unreachable_from_a_failed_read_until_the_next_one_that_completes_empty_ones_count() {
+async fn the_bus_is_unreachable_from_a_failed_read_until_the_next_one_that_completes_empty_ones_count()
+ {
     let r = rig();
     r.feed.start().await;
     assert_eq!(r.feed.bus_state(), BusReach::Connected);
@@ -424,12 +517,23 @@ async fn the_bus_is_unreachable_from_a_failed_read_until_the_next_one_that_compl
     msgs(&out);
     until("tails waiting", || r.bus.reads().len() >= 2).await;
     r.bus.set_read_fails(true);
-    until("unreachable", || r.feed.bus_state() == BusReach::Unreachable).await;
+    until("unreachable", || {
+        r.feed.bus_state() == BusReach::Unreachable
+    })
+    .await;
     let m = msgs(&out);
-    assert!(m.iter().any(|v| v["type"] == "stack" && v["bus"] == "unreachable"), "a stack push: {m:?}");
+    assert!(
+        m.iter()
+            .any(|v| v["type"] == "stack" && v["bus"] == "unreachable"),
+        "a stack push: {m:?}"
+    );
     r.bus.set_read_fails(false);
     until("connected", || r.feed.bus_state() == BusReach::Connected).await;
-    assert!(msgs(&out).iter().any(|v| v["type"] == "stack" && v["bus"] == "connected"));
+    assert!(
+        msgs(&out)
+            .iter()
+            .any(|v| v["type"] == "stack" && v["bus"] == "connected")
+    );
 }
 
 // @spec DASH-SRV-FEED-009, DASH-SRV-HTTP-012
@@ -441,11 +545,22 @@ async fn a_failed_seed_marks_the_bus_unreachable_and_a_later_one_connected_again
     tokio::spawn(async move { feed.start().await });
     let (_, out) = r.client(false);
     msgs(&out);
-    until("unreachable", || r.feed.bus_state() == BusReach::Unreachable).await;
-    assert!(msgs(&out).iter().any(|v| v["type"] == "stack" && v["bus"] == "unreachable"));
+    until("unreachable", || {
+        r.feed.bus_state() == BusReach::Unreachable
+    })
+    .await;
+    assert!(
+        msgs(&out)
+            .iter()
+            .any(|v| v["type"] == "stack" && v["bus"] == "unreachable")
+    );
     r.bus.set_down(false);
     until("connected", || r.feed.bus_state() == BusReach::Connected).await;
-    assert!(msgs(&out).iter().any(|v| v["type"] == "stack" && v["bus"] == "connected"));
+    assert!(
+        msgs(&out)
+            .iter()
+            .any(|v| v["type"] == "stack" && v["bus"] == "connected")
+    );
 }
 
 // @spec DASH-SRV-FEED-002
@@ -454,27 +569,51 @@ async fn a_failed_seed_marks_the_bus_unreachable_and_a_later_one_connected_again
 async fn the_events_tail_resumes_from_the_last_id_read_after_redis_drops_and_returns() {
     let r = rig();
     r.feed.start().await;
-    let (_, out) = r.client(false);
+    let (id, out) = r.client(false);
+    r.feed.replay(id).await.unwrap();
     msgs(&out);
     until("tails waiting", || r.bus.reads().len() >= 2).await;
     let first = r.bus.event("chat.message", &CHAT.replace("hi", "one"));
-    until("one", || out.queued_bytes() > 0).await;
-    assert_eq!(msgs(&out)[0]["data"]["text"], "one");
+    assert_eq!(next_events(&out, 1).await[0]["data"]["text"], "one");
     r.bus.set_read_fails(true);
-    until("unreachable", || r.feed.bus_state() == BusReach::Unreachable).await;
+    until("unreachable", || {
+        r.feed.bus_state() == BusReach::Unreachable
+    })
+    .await;
     let second = r.bus.event("chat.message", &CHAT.replace("hi", "two"));
     r.bus.set_read_fails(false);
     let mut texts = Vec::new();
     until("two", || {
-        texts.extend(msgs(&out).iter().map(|v| v["data"]["text"].as_str().unwrap().to_owned()));
+        texts.extend(
+            events(&out)
+                .iter()
+                .map(|v| v["data"]["text"].as_str().unwrap().to_owned()),
+        );
         texts.iter().any(|t| t == "two")
     })
     .await;
     advance(10_000).await;
-    texts.extend(msgs(&out).iter().map(|v| v["data"]["text"].as_str().unwrap().to_owned()));
-    assert_eq!(texts, ["two"], "one was delivered before the drop; two once after, none twice");
-    let from_first = r.bus.reads().iter().filter(|(s, id)| *s == EventStream::Events && *id == first).count();
-    assert!(from_first >= 1, "the first read after the drop starts from the last id: {:?}", r.bus.reads());
+    texts.extend(
+        events(&out)
+            .iter()
+            .map(|v| v["data"]["text"].as_str().unwrap().to_owned()),
+    );
+    assert_eq!(
+        texts,
+        ["two"],
+        "one was delivered before the drop; two once after, none twice"
+    );
+    let from_first = r
+        .bus
+        .reads()
+        .iter()
+        .filter(|(s, id)| *s == EventStream::Events && *id == first)
+        .count();
+    assert!(
+        from_first >= 1,
+        "the first read after the drop starts from the last id: {:?}",
+        r.bus.reads()
+    );
     assert!(second != first);
 }
 
@@ -520,7 +659,10 @@ async fn services_is_pushed_when_a_derived_state_changes_and_not_for_identical_h
     assert_eq!(kinds(&pushed), ["services"]);
     r.bus.heartbeat("brain", "ready", 1, 1_000_000);
     advance(1000).await;
-    assert!(msgs(&out).is_empty(), "an identical heartbeat pushes nothing");
+    assert!(
+        msgs(&out).is_empty(),
+        "an identical heartbeat pushes nothing"
+    );
     r.bus.heartbeat("brain", "degraded", 1, 1_000_000);
     until("a push", || out.queued_bytes() > 0).await;
     let m = msgs(&out);
@@ -552,7 +694,8 @@ async fn the_one_second_tick_pushes_a_staleness_transition_without_a_new_heartbe
 
 // @spec DASH-SRV-FEED-008, DASH-SRV-FEED-010
 #[tokio::test(start_paused = true)]
-async fn a_change_of_the_stack_sends_the_stack_message_and_a_fresh_services_message_to_open_clients_only() {
+async fn a_change_of_the_stack_sends_the_stack_message_and_a_fresh_services_message_to_open_clients_only()
+ {
     let r = rig();
     let (_, a) = r.client(false);
     let (_, b) = r.client(true);
@@ -614,7 +757,11 @@ fn a_tool_request_or_confirm_is_sent_with_empty_arguments_and_a_redacted_marker_
         let got: Value = serde_json::from_str(&redacted(t, &data)).unwrap();
         assert_eq!(got["data"]["arguments"], json!({}), "{t}");
         assert_eq!(got["data"]["redacted"], true);
-        assert_eq!(got["data"].as_object().unwrap().keys().last().unwrap(), "redacted", "the marker is the last member");
+        assert_eq!(
+            got["data"].as_object().unwrap().keys().next_back().unwrap(),
+            "redacted",
+            "the marker is the last member"
+        );
     }
     let empty = redacted("tool.request", &tool_request("{}"));
     assert!(!empty.contains("redacted"), "nothing was held: {empty}");
@@ -625,50 +772,116 @@ fn a_tool_request_or_confirm_is_sent_with_empty_arguments_and_a_redacted_marker_
 fn arguments_that_are_not_a_plain_object_are_held_and_the_redaction_fails_closed() {
     for args in ["[]", "[1]", "\"x\"", "5", "null", "true"] {
         let got = redacted("tool.request", &tool_request(args));
-        assert!(got.contains(r#""arguments":{},"origin":"chat","round":1,"listed":true,"redacted":true}"#), "{args}: {got}");
+        assert!(
+            got.contains(
+                r#""arguments":{},"origin":"chat","round":1,"listed":true,"redacted":true}"#
+            ),
+            "{args}: {got}"
+        );
     }
     // A tool.request with no `arguments` at all.
-    let got = redacted("tool.request", r#"{"id":"c1","tool":"s","origin":"chat","round":1,"listed":true}"#);
-    assert!(got.contains(r#""arguments":{}"#) && got.contains(r#""redacted":true"#), "{got}");
+    let got = redacted(
+        "tool.request",
+        r#"{"id":"c1","tool":"s","origin":"chat","round":1,"listed":true}"#,
+    );
+    assert!(
+        got.contains(r#""arguments":{}"#) && got.contains(r#""redacted":true"#),
+        "{got}"
+    );
 }
 
 // @spec DASH-SET-FEED-011
 #[test]
 fn a_tool_result_loses_its_content_and_truncated_and_marks_redacted_only_when_content_was_held() {
-    let r = redacted("tool.result", r#"{"id":"c1","tool":"s","status":"ok","content":"text","durationMs":3,"truncated":true}"#);
-    assert_eq!(r, r#"{"id":"1-0","type":"tool.result","ts":1,"source":"s","data":{"id":"c1","tool":"s","status":"ok","content":"","durationMs":3,"redacted":true}}"#);
-    let e = redacted("tool.result", r#"{"id":"c1","tool":"s","status":"ok","content":"","durationMs":3}"#);
+    let r = redacted(
+        "tool.result",
+        r#"{"id":"c1","tool":"s","status":"ok","content":"text","durationMs":3,"truncated":true}"#,
+    );
+    assert_eq!(
+        r,
+        r#"{"id":"1-0","type":"tool.result","ts":1,"source":"s","data":{"id":"c1","tool":"s","status":"ok","content":"","durationMs":3,"redacted":true}}"#
+    );
+    let e = redacted(
+        "tool.result",
+        r#"{"id":"c1","tool":"s","status":"ok","content":"","durationMs":3}"#,
+    );
     assert!(!e.contains("redacted"), "{e}");
-    let missing = redacted("tool.result", r#"{"id":"c1","tool":"s","status":"ok","durationMs":3}"#);
-    assert!(missing.contains(r#""content":"""#) && missing.contains(r#""redacted":true"#), "{missing}");
+    let missing = redacted(
+        "tool.result",
+        r#"{"id":"c1","tool":"s","status":"ok","durationMs":3}"#,
+    );
+    assert!(
+        missing.contains(r#""content":"""#) && missing.contains(r#""redacted":true"#),
+        "{missing}"
+    );
 }
 
 // @spec DASH-SET-FEED-011
 #[test]
-fn inject_request_for_the_tools_unit_and_tool_timer_are_emptied_with_no_marker_and_other_targets_stay() {
-    let tools = redacted("inject.request", r#"{"id":"i","target":"tools","kind":"text","text":"private"}"#);
-    assert_eq!(tools, r#"{"id":"1-0","type":"inject.request","ts":1,"source":"s","data":{"id":"i","target":"tools","kind":"text","text":""}}"#);
+fn inject_request_for_the_tools_unit_and_tool_timer_are_emptied_with_no_marker_and_other_targets_stay()
+ {
+    let tools = redacted(
+        "inject.request",
+        r#"{"id":"i","target":"tools","kind":"text","text":"private"}"#,
+    );
+    assert_eq!(
+        tools,
+        r#"{"id":"1-0","type":"inject.request","ts":1,"source":"s","data":{"id":"i","target":"tools","kind":"text","text":""}}"#
+    );
     let chat = r#"{"id":"i","target":"chat","kind":"text","text":"hello"}"#;
-    assert_eq!(redacted("inject.request", chat), whole("inject.request", chat));
-    let timer = redacted("tool.timer", r#"{"id":"t","note":"call mum","setAt":1,"dueAt":2}"#);
-    assert_eq!(timer, r#"{"id":"1-0","type":"tool.timer","ts":1,"source":"s","data":{"id":"t","note":"","setAt":1,"dueAt":2}}"#);
+    assert_eq!(
+        redacted("inject.request", chat),
+        whole("inject.request", chat)
+    );
+    let timer = redacted(
+        "tool.timer",
+        r#"{"id":"t","note":"call mum","setAt":1,"dueAt":2}"#,
+    );
+    assert_eq!(
+        timer,
+        r#"{"id":"1-0","type":"tool.timer","ts":1,"source":"s","data":{"id":"t","note":"","setAt":1,"dueAt":2}}"#
+    );
 }
 
 // @spec DASH-SET-FEED-011
 #[test]
 fn recall_text_is_emptied_and_a_memory_that_is_not_an_object_becomes_an_empty_text() {
-    let q = redacted("memory.recall.request", r#"{"id":"r","query":"what did Sam say"}"#);
-    assert_eq!(q, r#"{"id":"1-0","type":"memory.recall.request","ts":1,"source":"s","data":{"id":"r","query":"","redacted":true}}"#);
+    let q = redacted(
+        "memory.recall.request",
+        r#"{"id":"r","query":"what did Sam say"}"#,
+    );
+    assert_eq!(
+        q,
+        r#"{"id":"1-0","type":"memory.recall.request","ts":1,"source":"s","data":{"id":"r","query":"","redacted":true}}"#
+    );
     let q_empty = redacted("memory.recall.request", r#"{"id":"r","query":""}"#);
     assert!(!q_empty.contains("redacted"));
-    let reply = redacted("memory.recall.reply", r#"{"id":"r","memories":[{"ts":1,"kind":"chat","who":"a","text":"secret"},{"ts":2,"kind":"note","who":"b","text":""}]}"#);
-    assert_eq!(reply, r#"{"id":"1-0","type":"memory.recall.reply","ts":1,"source":"s","data":{"id":"r","memories":[{"ts":1,"kind":"chat","who":"a","text":""},{"ts":2,"kind":"note","who":"b","text":""}],"redacted":true}}"#);
-    let all_empty = redacted("memory.recall.reply", r#"{"id":"r","memories":[{"ts":2,"kind":"note","who":"b","text":""}]}"#);
+    let reply = redacted(
+        "memory.recall.reply",
+        r#"{"id":"r","memories":[{"ts":1,"kind":"chat","who":"a","text":"secret"},{"ts":2,"kind":"note","who":"b","text":""}]}"#,
+    );
+    assert_eq!(
+        reply,
+        r#"{"id":"1-0","type":"memory.recall.reply","ts":1,"source":"s","data":{"id":"r","memories":[{"ts":1,"kind":"chat","who":"a","text":""},{"ts":2,"kind":"note","who":"b","text":""}],"redacted":true}}"#
+    );
+    let all_empty = redacted(
+        "memory.recall.reply",
+        r#"{"id":"r","memories":[{"ts":2,"kind":"note","who":"b","text":""}]}"#,
+    );
     assert!(!all_empty.contains("redacted"));
-    let odd = redacted("memory.recall.reply", r#"{"id":"r","memories":[5,null,{"text":"x"}]}"#);
-    assert!(odd.contains(r#""memories":[{"text":""},{"text":""},{"text":""}],"redacted":true"#), "{odd}");
+    let odd = redacted(
+        "memory.recall.reply",
+        r#"{"id":"r","memories":[5,null,{"text":"x"}]}"#,
+    );
+    assert!(
+        odd.contains(r#""memories":[{"text":""},{"text":""},{"text":""}],"redacted":true"#),
+        "{odd}"
+    );
     let none = redacted("memory.recall.reply", r#"{"id":"r"}"#);
-    assert!(none.contains(r#""memories":[]"#) && none.contains(r#""redacted":true"#), "{none}");
+    assert!(
+        none.contains(r#""memories":[]"#) && !none.contains("redacted"),
+        "nothing was held: {none}"
+    );
 }
 
 // @spec DASH-SET-FEED-011
@@ -677,32 +890,37 @@ fn every_other_event_is_unchanged_by_the_redaction() {
     let chat = whole("chat.message", CHAT);
     assert_eq!(redacted("chat.message", CHAT), chat);
     let other = r#"{"id":"i","target":"tools","kind":"image"}"#;
-    assert!(!redacted("inject.request", other).contains("\"text\""), "no text member is added");
+    assert!(
+        redacted("inject.request", other).ends_with(r#""kind":"image","text":""}}"#),
+        "a missing text becomes an empty one, as the spread adds it"
+    );
 }
 
 // @spec DASH-SET-FEED-011, DASH-SET-FEED-012, DASH-SRV-FEED-002
 #[tokio::test(start_paused = true)]
-async fn a_redacted_socket_is_sent_redacted_events_live_and_in_the_replay_and_a_loopback_one_whole() {
+async fn a_redacted_socket_is_sent_redacted_events_live_and_in_the_replay_and_a_loopback_one_whole()
+{
     let r = rig();
-    r.bus.event("tool.request", &tool_request(r#"{"q":"secret"}"#));
+    r.bus
+        .event("tool.request", &tool_request(r#"{"q":"secret"}"#));
     r.feed.start().await;
     let (lan, lan_out) = r.client(true);
     let (full, full_out) = r.client(false);
     r.feed.replay(lan).await.unwrap();
     r.feed.replay(full).await.unwrap();
     until("tails waiting", || r.bus.reads().len() >= 2).await;
-    r.bus.event("tool.request", &tool_request(r#"{"q":"live"}"#));
-    until("both", || lan_out.queued_bytes() > 400 && full_out.queued_bytes() > 400).await;
-    let lan_m = msgs(&lan_out);
-    let full_m = msgs(&full_out);
-    assert_eq!(kinds(&lan_m), ["services", "stack", "tool.request", "tool.request"]);
-    for m in &lan_m[2..] {
+    r.bus
+        .event("tool.request", &tool_request(r#"{"q":"live"}"#));
+    let lan_m = next_events(&lan_out, 2).await;
+    let full_m = next_events(&full_out, 2).await;
+    assert_eq!(kinds(&lan_m), ["tool.request", "tool.request"]);
+    for m in &lan_m {
         assert_eq!(m["data"]["arguments"], json!({}));
         assert_eq!(m["data"]["redacted"], true);
     }
-    assert_eq!(full_m[2]["data"]["arguments"]["q"], "secret");
-    assert_eq!(full_m[3]["data"]["arguments"]["q"], "live");
-    assert!(full_m[3]["data"].get("redacted").is_none());
+    assert_eq!(full_m[0]["data"]["arguments"]["q"], "secret");
+    assert_eq!(full_m[1]["data"]["arguments"]["q"], "live");
+    assert!(full_m[1]["data"].get("redacted").is_none());
 }
 
 // -------------------------------------------------------------------------------------------------- progress and the build log
@@ -713,16 +931,23 @@ fn progress() -> Value {
 
 // @spec DASH-HOST-FEED-013, DASH-HOST-FEED-014
 #[tokio::test(start_paused = true)]
-async fn a_client_is_sent_the_progress_record_then_the_build_log_snapshot_after_the_stack_and_a_redacted_one_neither() {
+async fn a_client_is_sent_the_progress_record_then_the_build_log_snapshot_after_the_stack_and_a_redacted_one_neither()
+ {
     let r = rig();
     *r.stack.progress.lock().unwrap() = Some(progress());
     *r.stack.log.lock().unwrap() = Some(body(5, 3, true, "screen"));
     let (_, open) = r.client(false);
     let (_, lan) = r.client(true);
     let m = msgs(&open);
-    assert_eq!(kinds(&m), ["services", "stack", "stack-progress", "stack-log"]);
+    assert_eq!(
+        kinds(&m),
+        ["services", "stack", "stack-progress", "stack-log"]
+    );
     assert_eq!(m[2]["kind"], "launch");
-    assert_eq!(m[3], json!({"type": "stack-log", "run": 5, "seq": 3, "reset": true, "data": "screen"}));
+    assert_eq!(
+        m[3],
+        json!({"type": "stack-log", "run": 5, "seq": 3, "reset": true, "data": "screen"})
+    );
     assert_eq!(kinds(&msgs(&lan)), ["services", "stack"]);
 }
 
@@ -750,7 +975,10 @@ async fn a_delta_goes_to_every_open_client_that_is_not_redacted_in_order() {
     r.feed.stack_log(body(5, 1, false, "a"));
     r.feed.stack_log(body(5, 2, false, "b"));
     let m = msgs(&open);
-    assert_eq!(m[0], json!({"type": "stack-log", "run": 5, "seq": 1, "data": "a"}));
+    assert_eq!(
+        m[0],
+        json!({"type": "stack-log", "run": 5, "seq": 1, "data": "a"})
+    );
     assert_eq!(m[1]["seq"], 2);
     assert!(msgs(&lan).is_empty());
 }
@@ -761,36 +989,50 @@ fn big(n: usize) -> String {
 
 // @spec DASH-HOST-FEED-016
 #[tokio::test(start_paused = true)]
-async fn a_socket_over_the_backlog_limit_gets_no_delta_until_it_drains_and_then_a_snapshot_at_the_next_delta() {
+async fn a_socket_over_the_backlog_limit_gets_no_delta_until_it_drains_and_then_a_snapshot_at_the_next_delta()
+ {
     let r = rig();
     *r.stack.log.lock().unwrap() = Some(body(5, 9, true, "snapshot"));
     let (_, slow) = r.client(false);
     let (_, quick) = r.client(false);
     msgs(&slow);
     msgs(&quick);
-    r.feed.stack_log(body(5, 1, false, &big(LOG_BACKLOG_MAX + 1))); // sent: nothing was queued
-    assert_eq!(slow.queued_bytes() > LOG_BACKLOG_MAX, true);
+    r.feed
+        .stack_log(body(5, 1, false, &big(LOG_BACKLOG_MAX + 1))); // sent: nothing was queued
+    assert!(slow.queued_bytes() > LOG_BACKLOG_MAX);
     msgs(&quick);
     r.feed.stack_log(body(5, 2, false, "skipped"));
     r.feed.stack_log(body(5, 3, false, "skipped"));
-    assert!(msgs(&quick).len() == 2, "a drained socket keeps getting deltas");
-    assert_eq!(slow.drain().len(), 1, "only the first reached the slow socket");
+    assert!(
+        msgs(&quick).len() == 2,
+        "a drained socket keeps getting deltas"
+    );
+    assert_eq!(
+        slow.drain().len(),
+        1,
+        "only the first reached the slow socket"
+    );
     // Drained now: the next delta is replaced by the snapshot, then deltas follow.
     r.feed.stack_log(body(5, 4, false, "d4"));
     let m = msgs(&slow);
-    assert_eq!(m[0], json!({"type": "stack-log", "run": 5, "seq": 9, "reset": true, "data": "snapshot"}));
+    assert_eq!(
+        m[0],
+        json!({"type": "stack-log", "run": 5, "seq": 9, "reset": true, "data": "snapshot"})
+    );
     r.feed.stack_log(body(5, 10, false, "d10"));
     assert_eq!(msgs(&slow)[0]["seq"], 10);
 }
 
 // @spec DASH-HOST-FEED-016
 #[tokio::test(start_paused = true)]
-async fn a_waiting_socket_is_brought_back_with_a_snapshot_by_the_100_ms_tick_even_after_the_action_ended() {
+async fn a_waiting_socket_is_brought_back_with_a_snapshot_by_the_100_ms_tick_even_after_the_action_ended()
+ {
     let r = rig();
     *r.stack.log.lock().unwrap() = Some(body(5, 9, true, "snapshot"));
     let (_, slow) = r.client(false);
     msgs(&slow);
-    r.feed.stack_log(body(5, 1, false, &big(LOG_BACKLOG_MAX + 1)));
+    r.feed
+        .stack_log(body(5, 1, false, &big(LOG_BACKLOG_MAX + 1)));
     r.feed.stack_log(body(5, 2, false, "skipped")); // over the limit: the socket waits
     slow.drain(); // the peer reads what was queued
     advance(LOG_FLUSH_MS - 1).await;
@@ -800,7 +1042,10 @@ async fn a_waiting_socket_is_brought_back_with_a_snapshot_by_the_100_ms_tick_eve
     assert_eq!(kinds(&m), ["stack-log"]);
     assert_eq!(m[0]["reset"], true);
     advance(1000).await;
-    assert!(msgs(&slow).is_empty(), "the tick stops once no socket waits");
+    assert!(
+        msgs(&slow).is_empty(),
+        "the tick stops once no socket waits"
+    );
 }
 
 // @spec DASH-HOST-FEED-016
@@ -810,7 +1055,8 @@ async fn a_waiting_socket_that_has_not_drained_gets_nothing_at_the_tick() {
     *r.stack.log.lock().unwrap() = Some(body(5, 9, true, "snapshot"));
     let (_, slow) = r.client(false);
     msgs(&slow);
-    r.feed.stack_log(body(5, 1, false, &big(LOG_BACKLOG_MAX + 1)));
+    r.feed
+        .stack_log(body(5, 1, false, &big(LOG_BACKLOG_MAX + 1)));
     r.feed.stack_log(body(5, 2, false, "skipped"));
     advance(500).await;
     assert_eq!(slow.drain().len(), 1, "still only the first");
@@ -825,14 +1071,21 @@ async fn a_new_records_reset_goes_to_every_open_non_redacted_socket_the_waiting_
     let (_, lan) = r.client(true);
     msgs(&slow);
     msgs(&lan);
-    r.feed.stack_log(body(5, 1, false, &big(LOG_BACKLOG_MAX + 1)));
+    r.feed
+        .stack_log(body(5, 1, false, &big(LOG_BACKLOG_MAX + 1)));
     r.feed.stack_log(body(5, 2, false, "skipped")); // now waiting
     r.feed.stack_log(body(6, 0, true, ""));
     let m = msgs(&slow);
-    assert_eq!(m.last().unwrap(), &json!({"type": "stack-log", "run": 6, "seq": 0, "reset": true, "data": ""}));
+    assert_eq!(
+        m.last().unwrap(),
+        &json!({"type": "stack-log", "run": 6, "seq": 0, "reset": true, "data": ""})
+    );
     assert!(msgs(&lan).is_empty());
     advance(1000).await;
-    assert!(msgs(&slow).is_empty(), "the reset ended its wait: no snapshot follows");
+    assert!(
+        msgs(&slow).is_empty(),
+        "the reset ended its wait: no snapshot follows"
+    );
     r.feed.stack_log(body(6, 1, false, "x"));
     assert_eq!(msgs(&slow)[0]["seq"], 1, "deltas follow the reset");
 }
@@ -890,7 +1143,10 @@ async fn a_socket_the_feed_overflows_is_closed_and_the_others_are_unaffected() {
     let (_, ok) = r.client(false);
     msgs(&ok);
     r.feed.stack_changed();
-    assert!(!tiny.is_open(), "the snapshot and the stack message did not fit");
+    assert!(
+        !tiny.is_open(),
+        "the snapshot and the stack message did not fit"
+    );
     assert!(tiny.is_overflowed());
     assert!(ok.is_open());
 }

@@ -36,7 +36,10 @@ pub struct FakeBus {
 }
 
 fn number(id: &str) -> u64 {
-    id.split('-').next().and_then(|n| n.parse().ok()).unwrap_or(0)
+    id.split('-')
+        .next()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
 }
 
 impl FakeBus {
@@ -174,7 +177,11 @@ fn down() -> BusError {
 }
 
 impl BusPort for FakeBus {
-    fn recent(&self, stream: EventStream, count: usize) -> BoxFut<'_, Result<Vec<RawEntry>, BusError>> {
+    fn recent(
+        &self,
+        stream: EventStream,
+        count: usize,
+    ) -> BoxFut<'_, Result<Vec<RawEntry>, BusError>> {
         Box::pin(async move {
             // The answer is what the stream holds when the call is made, even when the call is held back.
             let (answer, held) = {
@@ -261,7 +268,11 @@ impl BusPort for FakeBus {
         })
     }
 
-    fn append(&self, stream: EventStream, fields: EntryFields) -> BoxFut<'_, Result<String, BusError>> {
+    fn append(
+        &self,
+        stream: EventStream,
+        fields: EntryFields,
+    ) -> BoxFut<'_, Result<String, BusError>> {
         Box::pin(async move {
             if self.state.lock().unwrap().hang_append {
                 std::future::pending::<()>().await;

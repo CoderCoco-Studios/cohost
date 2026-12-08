@@ -2,11 +2,15 @@
 //! addresses and the number of LAN pages, and stops it.
 use crate::access::{Gate, UnlockLinks, unlock_base, unlock_line, unlock_url};
 use crate::args::DashboardFlags;
+use crate::bus::{BusPort, DEFAULT_PREFIX, RedisBus, redis_url_from_env};
+use crate::feed::{Feed, FeedConfig, FeedOptions, IdleStack, QUEUE_CAP};
 use crate::files::{locate_docs_dir, locate_ui_dir};
+use crate::heartbeat::Heartbeat;
 use crate::listeners::{ListenError, ListenerOptions, Listeners, Timeouts, start_listeners};
 use crate::logging::{LoggingSettings, Sink, SinkOptions, Stdout, TerminalOut};
 use crate::opener::platform_open;
 use crate::routes::{self, App};
+use crate::ws::FeedState;
 use cohost_store::store::{Profile, Store, StoreOptions};
 use serde_json::Value;
 use std::net::SocketAddr;
@@ -51,6 +55,8 @@ pub struct Options {
     /// Opens the first unlock link in a browser (DSRV-LAY-002). Only the binary sets it, from `--open`; the app has a window and
     /// leaves it unset.
     pub open: Option<Open>,
+    /// The feed's wiring: its bus, stack, hooks and queue cap; every part has a default.
+    pub feed: FeedConfig,
 }
 
 impl Options {
@@ -66,6 +72,7 @@ impl Options {
             docs_dir: None,
             out: Arc::new(Stdout),
             open: flags.open.then(platform_open),
+            feed: FeedConfig::default(),
             flags,
         }
     }
@@ -95,6 +102,9 @@ impl std::error::Error for StartError {}
 
 pub struct Handle {
     listeners: Listeners,
+    feed: Feed,
+    heartbeat: Heartbeat,
+    bus: Arc<dyn BusPort>,
 }
 
 impl Handle {
@@ -111,8 +121,19 @@ impl Handle {
         self.listeners.lan_pages.count()
     }
 
+    /// The live feed, which the stack controller tells of the stack's changes.
+    pub fn feed(&self) -> &Feed {
+        &self.feed
+    }
+
+    /// Stops the server: publishes `stopping` (DSRV-HB-003), ends the feed and drops its sockets without a close frame
+    /// (DSRV-WS-008), closes both listeners and then the bus, as the Node server's shutdown does in that order.
+    // @spec DSRV-HB-003, DSRV-WS-008, DASH-SRV-HTTP-010
     pub async fn stop(self) {
+        self.heartbeat.stop().await;
+        self.feed.stop();
         self.listeners.stop().await;
+        self.bus.close().await;
     }
 }
 
@@ -196,8 +217,31 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         .flags
         .host
         .unwrap_or_else(|| "127.0.0.1".to_string());
-    let listeners = start_listeners(ListenerOptions {
-        router: routes::router(app.clone()),
+    // The bus, the dashboard's own heartbeat (`starting` now) and the feed, which seeds and follows the bus in the background; they
+    // keep trying while Redis is down (DASH-SRV-HTTP-012).
+    let (bus, heartbeat, feed) = tracing::dispatcher::with_default(&dispatch, || {
+        let feed_config = options.feed;
+        let bus: Arc<dyn BusPort> = feed_config.bus.unwrap_or_else(|| {
+            let url = feed_config.redis_url.unwrap_or_else(redis_url_from_env);
+            Arc::new(RedisBus::new(&url, DEFAULT_PREFIX))
+        });
+        let heartbeat = Heartbeat::start(bus.clone());
+        let mut feed_options = FeedOptions::new(bus.clone());
+        feed_options.stack = feed_config.stack.unwrap_or_else(|| Arc::new(IdleStack));
+        feed_options.hooks = feed_config.hooks;
+        let queue_cap = feed_config.queue_cap.unwrap_or(QUEUE_CAP);
+        let feed = Feed::new(feed_options);
+        let seeding = feed.clone();
+        tokio::spawn(async move { seeding.start().await }.with_subscriber(dispatch.clone()));
+        (bus, heartbeat, (feed, queue_cap))
+    });
+    let (feed, queue_cap) = feed;
+    let router = routes::router(app.clone()).layer(axum::Extension(FeedState {
+        feed: feed.clone(),
+        queue_cap,
+    }));
+    let listeners = match start_listeners(ListenerOptions {
+        router,
         bind: bind.clone(),
         port: settings.port,
         lan_port: settings.lan_port,
@@ -207,7 +251,17 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
     })
     .with_subscriber(dispatch.clone())
     .await
-    .map_err(StartError::Listen)?;
+    {
+        Ok(l) => l,
+        Err(e) => {
+            heartbeat.stop().await;
+            feed.stop();
+            bus.close().await;
+            return Err(StartError::Listen(e));
+        }
+    };
+    // Both listeners listen: the heartbeat is `ready` (DSRV-HB-002).
+    heartbeat.ready();
     let ip = listeners.full_addr.ip();
     let host = if ip.is_ipv6() {
         format!("[{ip}]")
@@ -229,7 +283,10 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
     let nonce = match app.links.issue() {
         Ok(n) => n,
         Err(e) => {
+            heartbeat.stop().await;
+            feed.stop();
             listeners.stop().await;
+            bus.close().await;
             return Err(StartError::Random(e.to_string()));
         }
     };
@@ -248,5 +305,10 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
             "the dashboard is locked: open the unlock link printed in this terminal, or paste the control token from your password manager when the page asks"
         );
     });
-    Ok(Handle { listeners })
+    Ok(Handle {
+        listeners,
+        feed,
+        heartbeat,
+        bus,
+    })
 }

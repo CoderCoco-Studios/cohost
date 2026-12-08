@@ -28,7 +28,11 @@ struct World {
 }
 
 fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
 }
 
 fn world(dashboard: Value) -> World {
@@ -40,7 +44,11 @@ fn world(dashboard: Value) -> World {
     let key = keys.join("master.key");
     let mut o = StoreOptions::new(&data);
     o.key_file = Some(key.clone());
-    o.notice = Some(Notice { is_tty: false, write: Box::new(|_| {}), warn: Box::new(|_| {}) });
+    o.notice = Some(Notice {
+        is_tty: false,
+        write: Box::new(|_| {}),
+        warn: Box::new(|_| {}),
+    });
     o.warn = Some(Box::new(|_| {}));
     o.seed = false;
     let mut s = Store::open(&o).unwrap();
@@ -52,10 +60,21 @@ fn world(dashboard: Value) -> World {
         "dashboard": dashboard,
         "logging": {"terminal": "json", "file": {"enabled": false}},
     });
-    let change = StoreChange { sections: sections.as_object().cloned(), ..StoreChange::default() };
-    assert!(matches!(s.write(&change, &WriteOptions::default()).unwrap(), WriteResult::Committed { .. }));
-    s.set_token("test-control-token-0123456789abcdef-0123").unwrap();
-    World { _base: base, data, key }
+    let change = StoreChange {
+        sections: sections.as_object().cloned(),
+        ..StoreChange::default()
+    };
+    assert!(matches!(
+        s.write(&change, &WriteOptions::default()).unwrap(),
+        WriteResult::Committed { .. }
+    ));
+    s.set_token("test-control-token-0123456789abcdef-0123")
+        .unwrap();
+    World {
+        _base: base,
+        data,
+        key,
+    }
 }
 
 struct Up {
@@ -75,7 +94,10 @@ async fn up_with(bus: Arc<FakeBus>, host: Option<&str>, queue_cap: Option<usize>
         let w = world(json!({"port": port, "lan_port": lan_port, "allowed_hosts": ["streampc"]}));
         let out = Arc::new(Capture::default());
         let options = Options {
-            flags: DashboardFlags { host: host.map(str::to_string), ..DashboardFlags::default() },
+            flags: DashboardFlags {
+                host: host.map(str::to_string),
+                ..DashboardFlags::default()
+            },
             data_dir: Some(w.data.clone()),
             key_file: Some(w.key.clone()),
             lan_host: Some("127.0.0.1".into()),
@@ -92,7 +114,15 @@ async fn up_with(bus: Arc<FakeBus>, host: Option<&str>, queue_cap: Option<usize>
             },
         };
         match start(options).await {
-            Ok(handle) => return Up { handle, _world: w, bus, port, lan_port },
+            Ok(handle) => {
+                return Up {
+                    handle,
+                    _world: w,
+                    bus,
+                    port,
+                    lan_port,
+                };
+            }
             Err(StartError::Listen(_)) => continue,
             Err(e) => panic!("{e}"),
         }
@@ -106,8 +136,14 @@ async fn up() -> Up {
 
 type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
-async fn open(port: u16, host: Option<&str>, origin: Option<&str>) -> Result<Ws, tokio_tungstenite::tungstenite::Error> {
-    let mut req = format!("ws://127.0.0.1:{port}/ws").into_client_request().unwrap();
+async fn open(
+    port: u16,
+    host: Option<&str>,
+    origin: Option<&str>,
+) -> Result<Ws, tokio_tungstenite::tungstenite::Error> {
+    let mut req = format!("ws://127.0.0.1:{port}/ws")
+        .into_client_request()
+        .unwrap();
     if let Some(h) = host {
         req.headers_mut().insert("Host", h.parse().unwrap());
     }
@@ -119,7 +155,9 @@ async fn open(port: u16, host: Option<&str>, origin: Option<&str>) -> Result<Ws,
 
 async fn text(ws: &mut Ws) -> Option<Value> {
     loop {
-        let m = tokio::time::timeout(Duration::from_secs(10), ws.next()).await.expect("a message within 10 s");
+        let m = tokio::time::timeout(Duration::from_secs(10), ws.next())
+            .await
+            .expect("a message within 10 s");
         match m {
             Some(Ok(Message::Text(t))) => return Some(serde_json::from_str(t.as_str()).unwrap()),
             Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
@@ -203,13 +241,26 @@ async fn a_refused_host_is_a_403_with_no_body_before_the_library_looks_at_the_ha
 async fn a_refused_origin_is_a_403_on_both_listeners_and_joins_nothing() {
     let t = up().await;
     for port in [t.port, t.lan_port] {
-        for origin in ["http://evil.example", "null", "not a url", "file://", "http://evil.example:80"] {
+        for origin in [
+            "http://evil.example",
+            "null",
+            "not a url",
+            "file://",
+            "http://evil.example:80",
+        ] {
             let r = raw_upgrade(port, "/ws", &[("Origin", origin)], false).await;
             assert_eq!(r.status, 403, "{port} {origin}");
             assert_eq!(r.header("content-length").as_deref(), Some("0"));
             assert!(r.body.is_empty());
         }
-        assert_eq!(refusal(open(port, None, Some("http://evil.example")).await.unwrap_err()), 403);
+        assert_eq!(
+            refusal(
+                open(port, None, Some("http://evil.example"))
+                    .await
+                    .unwrap_err()
+            ),
+            403
+        );
     }
     assert_eq!(t.handle.lan_pages(), 0);
     t.handle.stop().await;
@@ -237,7 +288,9 @@ async fn an_upgrade_with_no_origin_or_its_own_host_as_origin_is_accepted_on_both
     let t = up().await;
     for port in [t.port, t.lan_port] {
         let a = open(port, None, None).await.expect("no Origin");
-        let b = open(port, None, Some(&format!("http://127.0.0.1:{port}"))).await.expect("same Origin");
+        let b = open(port, None, Some(&format!("http://127.0.0.1:{port}")))
+            .await
+            .expect("same Origin");
         drop((a, b));
     }
     t.handle.stop().await;
@@ -274,7 +327,10 @@ async fn a_client_gets_services_then_stack_then_the_replay_on_either_listener() 
         let a = text(&mut ws).await.unwrap();
         let b = text(&mut ws).await.unwrap();
         let c = text(&mut ws).await.unwrap();
-        assert_eq!((a["type"].as_str(), b["type"].as_str(), c["type"].as_str()), (Some("services"), Some("stack"), Some("chat.message")));
+        assert_eq!(
+            (a["type"].as_str(), b["type"].as_str(), c["type"].as_str()),
+            (Some("services"), Some("stack"), Some("chat.message"))
+        );
         assert_eq!(b["state"], "docker-unavailable");
         assert_eq!(c["replay"], true);
     }
@@ -287,7 +343,11 @@ async fn the_lan_page_count_is_the_open_sockets_of_the_lan_listener_and_a_peers_
     let t = up().await;
     let mut full = open(t.port, None, None).await.unwrap();
     text(&mut full).await;
-    assert_eq!(t.handle.lan_pages(), 0, "a full-surface socket is no LAN page");
+    assert_eq!(
+        t.handle.lan_pages(),
+        0,
+        "a full-surface socket is no LAN page"
+    );
     let mut a = open(t.lan_port, None, None).await.unwrap();
     let b = open(t.lan_port, None, None).await.unwrap();
     until("two pages", || t.handle.lan_pages() == 2).await;
@@ -301,7 +361,8 @@ async fn the_lan_page_count_is_the_open_sockets_of_the_lan_listener_and_a_peers_
 
 // @spec DASH-SET-FEED-011, DASH-SET-FEED-012, DASH-HOST-001
 #[tokio::test]
-async fn a_socket_of_the_lan_listener_is_redacted_even_from_the_loopback_address_and_the_full_surface_is_not() {
+async fn a_socket_of_the_lan_listener_is_redacted_even_from_the_loopback_address_and_the_full_surface_is_not()
+ {
     let bus = FakeBus::new();
     bus.event("tool.request", r#"{"id":"c1","tool":"search","arguments":{"q":"secret"},"origin":"chat","round":1,"listed":true}"#);
     let t = up_with(bus, None, None).await;
@@ -343,7 +404,9 @@ async fn messages_a_client_sends_are_ignored_whatever_their_size_and_live_events
     text(&mut ws).await;
     ws.send(Message::text("x".repeat(10_000))).await.unwrap();
     ws.send(Message::binary(vec![1u8; 70_000])).await.unwrap(); // far over the relay's 4096
-    ws.send(Message::text("{\"type\":\"anything\"}")).await.unwrap();
+    ws.send(Message::text("{\"type\":\"anything\"}"))
+        .await
+        .unwrap();
     until("the feed's tails wait", || t.bus.reads().len() >= 2).await;
     t.bus.event("chat.message", CHAT);
     let live = text(&mut ws).await.unwrap();
@@ -361,7 +424,10 @@ async fn a_stopped_server_drops_its_sockets_without_a_close_frame() {
     text(&mut ws).await;
     t.handle.stop().await;
     loop {
-        match tokio::time::timeout(Duration::from_secs(10), ws.next()).await.expect("the connection ends") {
+        match tokio::time::timeout(Duration::from_secs(10), ws.next())
+            .await
+            .expect("the connection ends")
+        {
             Some(Ok(Message::Close(f))) => panic!("a close frame: {f:?}"),
             Some(Ok(_)) => continue,
             Some(Err(_)) | None => break,
@@ -377,14 +443,20 @@ async fn a_socket_whose_queue_passes_the_cap_is_dropped_and_its_page_count_ends(
     let mut stuck = open(t.lan_port, None, None).await.unwrap(); // never read from while the feed floods it
     until("one page", || t.handle.lan_pages() == 1).await;
     until("the feed's tails wait", || t.bus.reads().len() >= 2).await;
-    let big = format!(r#"{{"platform":"twitch","user":"a","text":"{}"}}"#, "x".repeat(100_000));
+    let big = format!(
+        r#"{{"platform":"twitch","user":"a","text":"{}"}}"#,
+        "x".repeat(100_000)
+    );
     for _ in 0..120 {
         t.bus.event("chat.message", &big);
     }
     until("the socket is dropped", || t.handle.lan_pages() == 0).await;
     // The peer finds the connection over once it reads: data first, then the end, a close frame of 1013 when one made it.
     loop {
-        match tokio::time::timeout(Duration::from_secs(20), stuck.next()).await.expect("the connection ends") {
+        match tokio::time::timeout(Duration::from_secs(20), stuck.next())
+            .await
+            .expect("the connection ends")
+        {
             Some(Ok(Message::Close(f))) => {
                 if let Some(f) = f {
                     assert_eq!(u16::from(f.code), 1013);
@@ -406,14 +478,17 @@ async fn a_socket_whose_queue_passes_the_cap_is_dropped_and_its_page_count_ends(
 
 // @spec DASH-SRV-HTTP-012, DASH-SRV-FEED-009, DASH-SRV-FEED-008
 #[tokio::test]
-async fn with_redis_down_at_start_a_client_still_gets_both_snapshots_and_the_feed_recovers_when_it_returns() {
+async fn with_redis_down_at_start_a_client_still_gets_both_snapshots_and_the_feed_recovers_when_it_returns()
+ {
     let bus = FakeBus::new();
     bus.set_down(true);
     let t = up_with(bus.clone(), None, None).await;
     let mut ws = open(t.port, None, None).await.unwrap();
     assert_eq!(text(&mut ws).await.unwrap()["type"], "services");
-    assert_eq!(text(&mut ws).await.unwrap()["type"], "stack");
-    let mut saw = Vec::new();
+    let first = text(&mut ws).await.unwrap();
+    assert_eq!(first["type"], "stack");
+    // The bus starts as connected; the first failed seed may land before or after this client's snapshot.
+    let mut saw = vec![first["bus"].as_str().unwrap().to_owned()];
     while !saw.iter().any(|b: &String| b == "unreachable") {
         let m = text(&mut ws).await.unwrap();
         if m["type"] == "stack" {
@@ -443,23 +518,41 @@ async fn with_redis_down_at_start_a_client_still_gets_both_snapshots_and_the_fee
 
 // @spec DASH-SRV-HEALTH-001, DSRV-HB-001, DSRV-HB-002, DSRV-HB-003
 #[tokio::test]
-async fn the_dashboard_publishes_starting_then_ready_once_both_listeners_listen_and_stopping_on_stop() {
+async fn the_dashboard_publishes_starting_then_ready_once_both_listeners_listen_and_stopping_on_stop()
+ {
     let t = up().await;
     until("ready", || {
         t.bus.heartbeats().iter().any(|h| h["state"] == "ready")
     })
     .await;
-    let states: Vec<String> = t.bus.heartbeats().iter().map(|h| h["state"].as_str().unwrap().to_owned()).collect();
+    let states: Vec<String> = t
+        .bus
+        .heartbeats()
+        .iter()
+        .map(|h| h["state"].as_str().unwrap().to_owned())
+        .collect();
     assert_eq!(states[0], "starting");
     assert_eq!(states[1], "ready");
-    assert!(t.bus.heartbeats().iter().all(|h| h["service"] == "dashboard" && h["mode"] == "live"));
+    assert!(
+        t.bus
+            .heartbeats()
+            .iter()
+            .all(|h| h["service"] == "dashboard" && h["mode"] == "live")
+    );
     // The heartbeat reaches the page's services snapshot through the feed's own health tail.
     let mut ws = open(t.port, None, None).await.unwrap();
     until("the dashboard is known", || t.bus.reads().len() >= 2).await;
     let bus = t.bus.clone();
     t.handle.stop().await;
-    let after: Vec<String> = bus.heartbeats().iter().map(|h| h["state"].as_str().unwrap().to_owned()).collect();
+    let after: Vec<String> = bus
+        .heartbeats()
+        .iter()
+        .map(|h| h["state"].as_str().unwrap().to_owned())
+        .collect();
     assert_eq!(after.last().unwrap(), "stopping");
-    assert!(bus.is_closed(), "the bus is closed after the stopping heartbeat");
+    assert!(
+        bus.is_closed(),
+        "the bus is closed after the stopping heartbeat"
+    );
     let _ = ws.next().await;
 }

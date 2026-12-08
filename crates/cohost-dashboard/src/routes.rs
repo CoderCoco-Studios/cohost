@@ -162,6 +162,12 @@ async fn dispatch(State(app): State<Arc<App>>, req: Request) -> Response {
         tracing::error!(err = INVALID_URL, path = "(unparsable)", "request failed");
         return text(StatusCode::INTERNAL_SERVER_ERROR, INVALID_URL);
     };
+    if target.path == "/ws"
+        && crate::listeners::is_upgrade(req.headers())
+        && req.extensions().get::<crate::ws::FeedState>().is_some()
+    {
+        return crate::ws::accept(req).await;
+    }
     let (parts, _body) = req.into_parts();
     let result = route(&app, &parts, &target).await;
     finish(&target.path, result)

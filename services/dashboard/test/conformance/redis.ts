@@ -1,5 +1,5 @@
 /**
- * The Redis the conformance suite's feed cases use (dashboard-server DSRV-PAR-002, DSRV-PAR-005): the server that
+ * The Redis the conformance suite's feed cases use (dashboard-server DSRV-PAR-002, DSRV-PAR-006 to DSRV-PAR-009): the server that
  * `COHOST_CONFORMANCE_REDIS_URL` names, and no other. The suite never reads `REDIS_URL`, so it can never reach the Redis that
  * the owner's live stack or `mise run test` uses; and it uses the URL only when it names a logical database other than 0, which
  * keeps its streams apart from that default database's, and only for the two streams it deletes when a run begins and ends.

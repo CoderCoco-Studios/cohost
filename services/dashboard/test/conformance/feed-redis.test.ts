@@ -1,11 +1,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openFeed } from "./feed-client.js";
+import { openFeed, type FeedClient } from "./feed-client.js";
 import { clean, xadd } from "./redis.js";
 import { conformance } from "./suite.js";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const chat = (text: string) => ({ platform: "twitch", user: "a", text });
+/**
+ * Resolves once the server's events tail runs: an event published before it starts (it reads from the end of the stream) reaches no
+ * live client, and neither server announces that it is tailing, so probes are published until one arrives live.
+ */
+async function tailing(feed: FeedClient): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    await xadd("cohost:events", "chat.message", "test", chat(`probe-${i}`));
+    try {
+      await feed.waitFor((m) => m.type === "chat.message" && !m.replay && String(m.data.text).startsWith("probe-"), 200);
+      return;
+    } catch { /* not tailing yet */ }
+  }
+  throw new Error("the events tail never delivered a live event");
+}
+
 const TOOL = { id: "c1", tool: "search", arguments: { q: "secret" }, origin: "chat", round: 1, listed: true };
 
 // These cases need the Redis of COHOST_CONFORMANCE_REDIS_URL (redis.ts) and are skipped without it.
@@ -19,7 +34,8 @@ conformance("the /ws feed over a Redis", { needsRedis: true }, (server) => {
     const feed = await openFeed(server().port);
     await feed.waitFor((m) => m.replay && m.data.text === "m59");
     assert.deepEqual(feed.messages.slice(0, 2).map((m) => m.type), ["services", "stack"]);
-    const replayed = feed.messages.slice(2);
+    // Live `services` and `stack` pushes may come between the replayed events; the replay is what carries the marker.
+    const replayed = feed.messages.filter((m) => m.replay);
     // The 60 newest entries are m1 to m9, the notes request and m10 to m59: the request is not sent, so 59 are.
     assert.deepEqual(replayed.map((m) => m.data.text), Array.from({ length: 59 }, (_, i) => `m${i + 1}`));
     assert.ok(replayed.every((m) => m.type === "chat.message" && m.replay === true));
@@ -32,6 +48,7 @@ conformance("the /ws feed over a Redis", { needsRedis: true }, (server) => {
     await xadd("cohost:events", "chat.message", "test", chat("old"));
     const feed = await openFeed(server().port);
     await feed.waitFor((m) => m.replay && m.data.text === "old");
+    await tailing(feed);
     await xadd("cohost:events", "chat.message", "test", chat("live"));
     await feed.waitFor((m) => m.type === "chat.message" && m.data.text === "live");
     await sleep(500);
@@ -49,6 +66,8 @@ conformance("the /ws feed over a Redis", { needsRedis: true }, (server) => {
     const lan = await openFeed(s.lanPort);
     const full = await openFeed(s.port);
     for (const feed of [lan, full]) await feed.waitFor((m) => m.type === "tool.request" && m.replay);
+    await tailing(lan);
+    await tailing(full);
     await xadd("cohost:events", "tool.request", "test", { ...TOOL, id: "c2" });
     for (const feed of [lan, full]) await feed.waitFor((m) => m.type === "tool.request" && m.data.id === "c2");
     for (const m of lan.messages.filter((x) => x.type === "tool.request")) {
@@ -69,9 +88,13 @@ conformance("the /ws feed over a Redis", { needsRedis: true }, (server) => {
     const feed = await openFeed(server().port);
     await feed.waitFor((m) => m.type === "stack");
     const hb = { service: "brain", instance: "i-1", pid: 7, version: "1.0.0", startedAt: Date.now() - 1000, state: "ready", deps: {}, mode: "live", intervalMs: 5000 };
-    await xadd("cohost:health", "service.heartbeat", "brain", hb);
-    const pushed = await feed.waitFor((m) => m.type === "services" && m.services.some((e: { service: string; state: string }) => e.service === "brain" && e.state === "up"));
-    assert.ok(pushed);
+    // The health tail reads from the last heartbeat it was seeded with, or from the end of an empty stream: publish again until it shows.
+    let pushed: Record<string, any> | undefined;
+    for (let i = 0; i < 40 && !pushed; i++) {
+      await xadd("cohost:health", "service.heartbeat", "brain", { ...hb, startedAt: Date.now() - 1000 });
+      pushed = await feed.waitFor((m) => m.type === "services" && m.services.some((e: { service: string; state: string }) => e.service === "brain" && e.state === "up"), 500).catch(() => undefined);
+    }
+    assert.ok(pushed, "no services push showed the brain as up");
     assert.ok(!feed.messages.some((m) => m.type === "service.heartbeat"));
     feed.close();
   });

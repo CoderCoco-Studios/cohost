@@ -2,9 +2,10 @@
 //! reads. A change to that file is a change here; the differential test against the zod schemas and the type-coverage test hold the two
 //! together.
 
-use super::json::Json;
+use super::json::{Json, Text};
 use super::schema::{Absent, Field, ObjectSchema, Rule, Schema};
 use cohost_config::schema::sections::EMOTIONS;
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 const PLATFORMS: &[&str] = &["twitch", "youtube", "discord"];
@@ -35,6 +36,24 @@ const REFUSAL_REASONS: &[&str] = &[
     "shutdown",
 ];
 const ERROR_REASONS: &[&str] = &["tool_error", "unavailable", "limit"];
+/// `[...REFUSAL_REASONS, ...ERROR_REASONS]`, the reasons of a `tool.result`.
+const RESULT_REASONS: &[&str] = &[
+    "unknown_tool",
+    "not_enabled",
+    "acts_not_allowed",
+    "not_approved",
+    "definition_changed",
+    "origin_not_allowed",
+    "invalid_arguments",
+    "server_down",
+    "busy",
+    "denied",
+    "unconfirmed",
+    "shutdown",
+    "tool_error",
+    "unavailable",
+    "limit",
+];
 const CATALOG_REASONS: &[&str] = &[
     "not_enabled",
     "acts_not_allowed",
@@ -145,72 +164,95 @@ fn emotion() -> Schema {
 
 // ----------------------------------------------------------------------------------------------------------- the rules
 
-fn get<'a>(m: &'a [(String, Json)], key: &str) -> Option<&'a Json> {
-    m.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+fn get<'a>(m: &'a [(Text, Json)], key: &str) -> Option<&'a Json> {
+    m.iter().find(|(k, _)| k.is(key)).map(|(_, v)| v)
 }
-fn has(m: &[(String, Json)], key: &str) -> bool {
+fn has(m: &[(Text, Json)], key: &str) -> bool {
     get(m, key).is_some()
 }
 /// zod's `!d.x` for a string member: absent or empty.
-fn blank(m: &[(String, Json)], key: &str) -> bool {
+fn blank(m: &[(Text, Json)], key: &str) -> bool {
     !matches!(get(m, key), Some(Json::Str(s)) if !s.is_empty())
 }
-fn text_of<'a>(m: &'a [(String, Json)], key: &str) -> Option<&'a str> {
+fn text_of<'a>(m: &'a [(Text, Json)], key: &str) -> Option<&'a str> {
     match get(m, key) {
-        Some(Json::Str(s)) => Some(s),
+        Some(Json::Str(s)) => s.as_str(),
         _ => None,
     }
 }
-fn number_of(m: &[(String, Json)], key: &str) -> Option<f64> {
+fn number_of(m: &[(Text, Json)], key: &str) -> Option<f64> {
     match get(m, key) {
         Some(Json::Num(n)) => Some(*n),
         _ => None,
     }
 }
 
-/// `spokenText` and `unsaidText` only with `interrupted`.
-fn playback_done(m: &[(String, Json)]) -> bool {
-    has(m, "interrupted") || (!has(m, "spokenText") && !has(m, "unsaidText"))
+/// `spokenText` and `unsaidText` only with `interrupted`: the issue is on the object.
+fn playback_done(m: &[(Text, Json)]) -> Vec<&'static str> {
+    if has(m, "interrupted") || (!has(m, "spokenText") && !has(m, "unsaidText")) {
+        vec![]
+    } else {
+        vec![""]
+    }
 }
 
 /// `messageId` with scope message and `userId` with scope user.
-fn removed_names_its_target(m: &[(String, Json)]) -> bool {
+fn removed_names_its_target(m: &[(Text, Json)]) -> Vec<&'static str> {
     match text_of(m, "scope") {
-        Some("message") => !blank(m, "messageId"),
-        Some("user") => !blank(m, "userId"),
-        _ => true,
+        Some("message") if blank(m, "messageId") => vec!["messageId"],
+        Some("user") if blank(m, "userId") => vec!["userId"],
+        _ => vec![],
     }
 }
 
-/// The closing clause carries `through` (at most `seq`); any other clause carries no `through`, no `cut` and some text.
-fn clause_closes_consistently(m: &[(String, Json)]) -> bool {
+/// The closing clause carries `through` (at most `seq`); any other clause carries no `through`, no `cut` and some text. The issues are
+/// in the order the refinement reports them.
+fn clause_closes_consistently(m: &[(Text, Json)]) -> Vec<&'static str> {
+    let mut issues = Vec::new();
     if has(m, "last") {
         match (number_of(m, "through"), number_of(m, "seq")) {
-            (None, _) => false,
-            (Some(through), Some(seq)) => through <= seq,
-            (Some(_), None) => true,
+            (None, _) => issues.push("through"),
+            (Some(through), Some(seq)) if through > seq => issues.push("through"),
+            _ => {}
         }
     } else {
-        !has(m, "through") && !has(m, "cut") && text_of(m, "text") != Some("")
+        if has(m, "through") {
+            issues.push("through");
+        }
+        if has(m, "cut") {
+            issues.push("cut");
+        }
+        if text_of(m, "text") == Some("") {
+            issues.push("text");
+        }
     }
+    issues
 }
 
 /// A `reason` only with `refused` or `error`, and only one of that status's.
-fn result_reason_goes_with_status(m: &[(String, Json)]) -> bool {
+fn result_reason_goes_with_status(m: &[(Text, Json)]) -> Vec<&'static str> {
     let Some(reason) = text_of(m, "reason") else {
-        return !has(m, "reason");
+        return vec![];
     };
     let allowed: &[&str] = match text_of(m, "status") {
         Some("refused") => REFUSAL_REASONS,
         Some("error") => ERROR_REASONS,
         _ => &[],
     };
-    allowed.contains(&reason)
+    if allowed.contains(&reason) {
+        vec![]
+    } else {
+        vec!["reason"]
+    }
 }
 
-/// `set_regular` and `link_discord` name the viewer by a key or a name.
-fn names_a_viewer(m: &[(String, Json)]) -> bool {
-    has(m, "key") || has(m, "name")
+/// `set_regular` and `link_discord` name the viewer by a key or a name: the issue is on the object.
+fn names_a_viewer(m: &[(Text, Json)]) -> Vec<&'static str> {
+    if has(m, "key") || has(m, "name") {
+        vec![]
+    } else {
+        vec![""]
+    }
 }
 
 // ------------------------------------------------------------------------------------------------------ shared shapes
@@ -789,13 +831,7 @@ fn build() -> Vec<(&'static str, Schema)> {
                         "status",
                         Schema::Enum(&["ok", "error", "timeout", "refused"]),
                     ),
-                    opt(
-                        "reason",
-                        Schema::Union(vec![
-                            Schema::Enum(REFUSAL_REASONS),
-                            Schema::Enum(ERROR_REASONS),
-                        ]),
-                    ),
+                    opt("reason", Schema::Enum(RESULT_REASONS)),
                     req("content", Schema::Str),
                     req("durationMs", nonneg()),
                     opt("truncated", Schema::True),
@@ -906,6 +942,7 @@ fn build() -> Vec<(&'static str, Schema)> {
 }
 
 static TABLE: OnceLock<Vec<(&'static str, Schema)>> = OnceLock::new();
+static BY_NAME: OnceLock<HashMap<&'static str, usize>> = OnceLock::new();
 
 /// Every event type with its schema, in the order of `EventPayloads`.
 pub fn table() -> &'static [(&'static str, Schema)] {
@@ -914,8 +951,12 @@ pub fn table() -> &'static [(&'static str, Schema)] {
 
 /// The schema of an event type.
 pub fn schema_of(event_type: &str) -> Option<&'static Schema> {
-    table()
-        .iter()
-        .find(|(name, _)| *name == event_type)
-        .map(|(_, s)| s)
+    let by_name = BY_NAME.get_or_init(|| {
+        table()
+            .iter()
+            .enumerate()
+            .map(|(i, (name, _))| (*name, i))
+            .collect()
+    });
+    by_name.get(event_type).map(|i| &table()[*i].1)
 }

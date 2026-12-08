@@ -1,7 +1,7 @@
 //! The stream entry as `Bus` reads and writes it: `decode` of `packages/bus/src/index.ts` for an entry read, and the fields
 //! `Bus.publish` writes (DSRV-EVT-009 to DSRV-EVT-011).
 
-use super::json::{Json, number_text};
+use super::json::{Json, number_text, write_string};
 use super::{Refusal, normalise};
 use cohost_bus::transport::RawEntry;
 
@@ -19,16 +19,31 @@ pub struct Event {
 impl Event {
     /// The event as `JSON.stringify` writes it.
     pub fn to_json(&self) -> String {
-        self.to_value().stringify()
+        let mut out = String::from("{");
+        for (name, text) in [("id", &self.id), ("type", &self.event_type)] {
+            write_string(name, &mut out);
+            out.push(':');
+            write_string(text, &mut out);
+            out.push(',');
+        }
+        out.push_str("\"ts\":");
+        out.push_str(&ts_text(self.ts));
+        out.push_str(",\"source\":");
+        write_string(&self.source, &mut out);
+        out.push_str(",\"data\":");
+        self.data.write(&mut out);
+        out.push('}');
+        out
     }
 
-    pub fn to_value(&self) -> Json {
+    /// The event as a value, which takes the event's members.
+    pub fn into_value(self) -> Json {
         Json::Obj(vec![
-            ("id".into(), Json::Str(self.id.clone())),
-            ("type".into(), Json::Str(self.event_type.clone())),
+            ("id".into(), Json::Str(self.id.into())),
+            ("type".into(), Json::Str(self.event_type.into())),
             ("ts".into(), Json::Num(self.ts)),
-            ("source".into(), Json::Str(self.source.clone())),
-            ("data".into(), self.data.clone()),
+            ("source".into(), Json::Str(self.source.into())),
+            ("data".into(), self.data),
         ])
     }
 }
@@ -41,7 +56,7 @@ pub fn decode(entry: &RawEntry) -> Option<Event> {
     super::catalog::schema_of(event_type)?;
     let data = normalise(
         event_type,
-        &Json::parse(entry.data.as_deref().unwrap_or("{}"))?,
+        Json::parse(entry.data.as_deref().unwrap_or("{}"))?,
     )
     .ok()?;
     Some(Event {
@@ -68,14 +83,14 @@ pub const SOURCE: &str = "dashboard";
 /// What `Bus.publish(type, data)` writes: refused for `service.heartbeat` (which goes on the health stream), for a type no schema holds
 /// and for a payload that fails its schema; otherwise the type, `now_ms` as a decimal string, the source `dashboard` and the JSON text of
 /// the payload the schema returns.
-// @spec DSRV-EVT-011
+// @spec DSRV-EVT-011, DSRV-EVT-020
 pub fn publish_fields(
     event_type: &str,
-    payload: &Json,
+    payload: Json,
     now_ms: u64,
 ) -> Result<PublishFields, Refusal> {
     if event_type == "service.heartbeat" {
-        return Err(Refusal::Invalid);
+        return Err(Refusal::HealthStream);
     }
     let data = normalise(event_type, payload)?;
     Ok(PublishFields {
@@ -126,12 +141,7 @@ pub fn js_number(text: &str) -> f64 {
             if digits.is_empty() {
                 return f64::NAN;
             }
-            return digits
-                .chars()
-                .try_fold(0.0, |n: f64, c| {
-                    Some(n * f64::from(radix) + f64::from(c.to_digit(radix)?))
-                })
-                .unwrap_or(f64::NAN);
+            return radix_value(digits, radix);
         }
     }
     let (sign, body) = match t.as_bytes()[0] {
@@ -146,6 +156,42 @@ pub fn js_number(text: &str) -> f64 {
         return f64::NAN;
     }
     body.parse::<f64>().map_or(f64::NAN, |n| sign * n)
+}
+
+/// The value of digits in a power-of-two radix, rounded once to the nearest double, ties to even, as `Number` rounds the whole
+/// value: NaN for a character that is not a digit of the radix. The digits' bits are read exactly; the 53 leading bits and what the rest
+/// does to them (one bit for half, one for anything beyond) decide the rounding, so a long literal rounds as it does in JavaScript where
+/// folding digit by digit would round at every step.
+fn radix_value(digits: &str, radix: u32) -> f64 {
+    let width = radix.trailing_zeros();
+    let mut bits: Vec<bool> = Vec::with_capacity(digits.len() * width as usize);
+    for c in digits.chars() {
+        let Some(d) = c.to_digit(radix) else {
+            return f64::NAN;
+        };
+        for shift in (0..width).rev() {
+            bits.push(d >> shift & 1 == 1);
+        }
+    }
+    let Some(lead) = bits.iter().position(|b| *b) else {
+        return 0.0;
+    };
+    let bits = &bits[lead..];
+    let mut mantissa: u64 = 0;
+    for b in bits.iter().take(53) {
+        mantissa = mantissa << 1 | u64::from(*b);
+    }
+    let kept = bits.len().min(53);
+    let dropped = bits.len() - kept;
+    if dropped > 0 {
+        let half = bits[53];
+        let sticky = bits[54..].iter().any(|b| *b);
+        if half && (sticky || mantissa & 1 == 1) {
+            mantissa += 1;
+        }
+    }
+    // A mantissa of at most 2^53 is exact in a double, and the scale is a power of two (infinity when it is too large).
+    mantissa as f64 * 2f64.powi(i32::try_from(dropped).unwrap_or(i32::MAX))
 }
 
 /// `UnsignedDecimalLiteral`: `digits [. [digits]] [exp]` or `. digits [exp]`.

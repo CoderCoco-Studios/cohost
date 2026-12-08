@@ -11,15 +11,18 @@ mod json;
 mod schema;
 
 pub use envelope::{Event, PublishFields, SOURCE, decode, js_number, publish_fields, ts_text};
-pub use json::{Json, number_text};
+pub use json::{Json, MAX_DEPTH, Text, number_text};
+pub use schema::{Issue, PathSeg};
 
 /// Why a payload was not accepted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
     /// No schema holds the event type.
     UnknownType,
-    /// The schema refuses the payload.
-    Invalid,
+    /// The schema refuses the payload, with every issue zod reports for it, in zod's order.
+    Invalid(Vec<Issue>),
+    /// The event type is never published to the events stream: `service.heartbeat` goes on the health stream.
+    HealthStream,
 }
 
 /// Every event type, in the order of `EventPayloads` in `packages/bus/src/events.ts`.
@@ -65,12 +68,18 @@ pub const EVENT_TYPES: &[&str] = &[
 
 /// What the zod schema of an event type returns for a payload: the payload with the members the schema does not define removed, the
 /// rest in the schema's member order and its defaults applied; or the refusal.
-// @spec DSRV-EVT-001, DSRV-EVT-005, DSRV-EVT-006
-pub fn normalise(event_type: &str, payload: &Json) -> Result<Json, Refusal> {
+// @spec DSRV-EVT-001, DSRV-EVT-005, DSRV-EVT-006, DSRV-EVT-013, DSRV-EVT-018
+pub fn normalise(event_type: &str, payload: Json) -> Result<Json, Refusal> {
     catalog::schema_of(event_type)
         .ok_or(Refusal::UnknownType)?
         .parse(payload)
-        .ok_or(Refusal::Invalid)
+        .map_err(Refusal::Invalid)
+}
+
+/// The structure of the schema of an event type as data, as the fingerprint of `golden/events.mts` records the zod schema's.
+// @spec DSRV-EVT-016
+pub fn describe(event_type: &str) -> Option<serde_json::Value> {
+    catalog::schema_of(event_type).map(schema::Schema::describe)
 }
 
 #[cfg(test)]

@@ -59,5 +59,7 @@ jobs:
       - run: mise run lint
       # test:rust (cargo test, the Windows check), then the build, then the TypeScript suite.
       - run: mise run test
+      # The Node dashboard and the Rust dashboard binary, held to the same black-box cases (DSRV-PAR-002).
+      - run: mise run test:conformance
       # The Rust bus example's round trip must run, not skip (BUS-NAT-CI-002).
       - run: mise run test:rust-example

@@ -883,10 +883,7 @@ async fn the_lan_listener_answers_408_and_closes_when_a_header_block_has_not_arr
         waited >= Duration::from_millis(300),
         "no earlier than the limit: {waited:?}"
     );
-    assert!(
-        waited < Duration::from_secs(5),
-        "soon after it: {waited:?}"
-    );
+    assert!(waited < Duration::from_secs(5), "soon after it: {waited:?}");
     assert_eq!(hits_len(&hits), 0);
     // A header block that arrives whole in time is answered.
     let mut s = TcpStream::connect(l.lan_addr).await.unwrap();
@@ -953,10 +950,7 @@ async fn a_connection_kept_alive_that_carries_no_byte_for_the_idle_time_is_close
             idle >= Duration::from_millis(250),
             "not before the idle time: {idle:?}"
         );
-        assert!(
-            idle < Duration::from_secs(5),
-            "soon after it: {idle:?}"
-        );
+        assert!(idle < Duration::from_secs(5), "soon after it: {idle:?}");
     }
     l.stop().await;
 }
@@ -1027,7 +1021,8 @@ async fn the_idle_time_runs_from_the_last_byte_until_the_header_block_is_whole()
 
 // @spec DSRV-HTTP-007
 #[tokio::test]
-async fn a_response_to_a_request_that_keeps_the_connection_alive_advertises_the_keep_alive_timeout() {
+async fn a_response_to_a_request_that_keeps_the_connection_alive_advertises_the_keep_alive_timeout()
+{
     let (router, _) = recording();
     let l = boot_with("127.0.0.1", &[], router, Timeouts::default()).await;
     for addr in [l.full_addr, l.lan_addr] {
@@ -1037,28 +1032,42 @@ async fn a_response_to_a_request_that_keeps_the_connection_alive_advertises_the_
             .unwrap();
         let r = read_one(&mut s).await;
         assert_eq!(r.status, 200);
-        assert_eq!(r.header("keep-alive").as_deref(), Some("timeout=5"), "{r:?}");
+        assert_eq!(
+            r.header("keep-alive").as_deref(),
+            Some("timeout=5"),
+            "{r:?}"
+        );
         // The same on a redirect and on a refusal, and on a HEAD.
         s.write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
             .await
             .unwrap();
         let r = read_one(&mut s).await;
-        assert_eq!(r.header("keep-alive").as_deref(), Some("timeout=5"), "{r:?}");
+        assert_eq!(
+            r.header("keep-alive").as_deref(),
+            Some("timeout=5"),
+            "{r:?}"
+        );
         s.write_all(b"GET /health HTTP/1.1\r\nHost: evil.example\r\n\r\n")
             .await
             .unwrap();
         let r = read_one(&mut s).await;
         assert_eq!(r.status, 403);
-        assert_eq!(r.header("keep-alive").as_deref(), Some("timeout=5"), "{r:?}");
+        assert_eq!(
+            r.header("keep-alive").as_deref(),
+            Some("timeout=5"),
+            "{r:?}"
+        );
         // An HTTP/1.0 request that asks to keep the connection alive gets it, framed by a content-length.
-        s.write_all(
-            b"GET /health HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\n\r\n",
-        )
-        .await
-        .unwrap();
+        s.write_all(b"GET /health HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\n\r\n")
+            .await
+            .unwrap();
         let r = read_one(&mut s).await;
         assert_eq!(r.status, 200);
-        assert_eq!(r.header("keep-alive").as_deref(), Some("timeout=5"), "{r:?}");
+        assert_eq!(
+            r.header("keep-alive").as_deref(),
+            Some("timeout=5"),
+            "{r:?}"
+        );
         // Not where the connection closes after the answer: a request that says `close`, HTTP/1.0 without keep-alive.
         for text in [
             "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
@@ -1071,7 +1080,11 @@ async fn a_response_to_a_request_that_keeps_the_connection_alive_advertises_the_
         }
     }
     // A refusal that closes the connection says so itself and advertises no keep-alive.
-    let r = up(l.full_addr.port(), &upgrade_text("/ws", &["evil.example"], None)).await;
+    let r = up(
+        l.full_addr.port(),
+        &upgrade_text("/ws", &["evil.example"], None),
+    )
+    .await;
     assert_eq!(r.status, 403);
     assert_eq!(r.header("keep-alive"), None);
     l.stop().await;
@@ -1103,7 +1116,11 @@ async fn an_http_1_1_request_without_a_host_header_is_a_400_that_closes_on_every
         assert_eq!(r.status, 403, "{r:?}");
         assert_eq!(r.body, "forbidden");
         // An empty Host is a Host and is judged by the rule.
-        let r = send(port, "GET /health HTTP/1.1\r\nHost:\r\nConnection: close\r\n\r\n").await;
+        let r = send(
+            port,
+            "GET /health HTTP/1.1\r\nHost:\r\nConnection: close\r\n\r\n",
+        )
+        .await;
         assert_eq!(r.status, 403, "{r:?}");
     }
     // An upgrade request without a Host is an upgrade, refused by the Host rule.

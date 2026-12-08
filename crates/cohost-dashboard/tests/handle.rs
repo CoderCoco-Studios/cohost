@@ -181,8 +181,12 @@ async fn the_handle_reports_the_ports_the_settings_name_and_logs_where_the_serve
 async fn host_binds_the_full_surface_and_a_non_loopback_one_applies_the_lan_host_rule_with_the_allowed_names()
  {
     let out = Arc::new(Capture::default());
-    let (h, _w, port, _) =
-        start_on_free_ports(Some("0.0.0.0"), json!({"allowed_hosts": ["streampc"]}), &out).await;
+    let (h, _w, port, _) = start_on_free_ports(
+        Some("0.0.0.0"),
+        json!({"allowed_hosts": ["streampc"]}),
+        &out,
+    )
+    .await;
     assert_eq!(h.full_addr().to_string(), format!("0.0.0.0:{port}"));
     assert_eq!(status(port, "streampc:3000").await, 404);
     assert_eq!(status(port, "192.168.1.5").await, 404);

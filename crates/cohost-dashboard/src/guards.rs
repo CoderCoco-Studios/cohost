@@ -122,7 +122,10 @@ pub fn origin_allowed(origin: &str, host: Option<&str>) -> bool {
     let Some(host) = host.filter(|h| !h.is_empty()) else {
         return false;
     };
-    match (http_host_port(origin), http_host_port(&format!("http://{host}"))) {
+    match (
+        http_host_port(origin),
+        http_host_port(&format!("http://{host}")),
+    ) {
         (Some(o), Some(h)) => o == h,
         _ => false,
     }

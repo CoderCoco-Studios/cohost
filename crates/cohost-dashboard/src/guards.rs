@@ -166,8 +166,22 @@ pub fn is_state_changing(method: &str) -> bool {
 pub struct Target {
     /// The path, as the URL standard gives it.
     pub path: String,
+    /// The query string as `URL.search` gives it: empty, or `?` and the query as the URL standard serialises it.
+    pub search: String,
+    /// The query's parameters, decoded, in order.
+    pub query: Vec<(String, String)>,
     /// Whether the query holds a `sink` parameter.
     pub has_sink: bool,
+}
+
+impl Target {
+    /// The first value of a query parameter, as `URLSearchParams.get` gives it.
+    pub fn param(&self, name: &str) -> Option<&str> {
+        self.query
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
 }
 
 /// The target resolved against `http://x` as `new URL(target, "http://x")` does; `None` where that throws.
@@ -175,14 +189,23 @@ pub struct Target {
 pub fn parse_target(target: &str) -> Option<Target> {
     let base = Url::parse("http://x").ok()?;
     let url = Url::options().base_url(Some(&base)).parse(target).ok()?;
+    let query: Vec<(String, String)> = url
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
     Some(Target {
         path: url.path().to_string(),
-        has_sink: url.query_pairs().any(|(k, _)| k == "sink"),
+        search: match url.query() {
+            Some(q) if !q.is_empty() => format!("?{q}"),
+            _ => String::new(),
+        },
+        has_sink: query.iter().any(|(k, _)| k == "sink"),
+        query,
     })
 }
 
 /// Header bytes as the text Node reads them as: each byte a character of its own.
-fn latin1(v: &axum::http::HeaderValue) -> String {
+pub fn latin1(v: &axum::http::HeaderValue) -> String {
     v.as_bytes().iter().map(|b| *b as char).collect()
 }
 

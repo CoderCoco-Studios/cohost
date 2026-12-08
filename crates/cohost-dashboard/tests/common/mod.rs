@@ -1,6 +1,7 @@
 //! The Host spellings of `services/dashboard/test/host-spellings.ts`, shared by the guard and listener tests, and the fixtures the
 //! route tests share: a settings store with a control token, the app over it, a raw HTTP client and a captured log.
 #![allow(dead_code)]
+pub mod fake_bus;
 use cohost_dashboard::access::{Gate, UnlockLinks};
 use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
 use cohost_dashboard::routes::App;

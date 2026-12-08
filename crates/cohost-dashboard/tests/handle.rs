@@ -101,6 +101,11 @@ fn options(w: &World, host: Option<&str>, out: &Arc<Capture>, open: Option<Open>
         docs_dir: None,
         out: out.clone(),
         open,
+        // A port nothing listens on: these tests never reach a Redis, least of all one that a running stack uses.
+        feed: cohost_dashboard::feed::FeedConfig {
+            redis_url: Some("redis://127.0.0.1:1".into()),
+            ..cohost_dashboard::feed::FeedConfig::default()
+        },
     }
 }
 

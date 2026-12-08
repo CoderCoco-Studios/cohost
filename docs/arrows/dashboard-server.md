@@ -4,7 +4,7 @@ The dashboard's HTTP server, gate, feed, avatar relay and config recovery mode a
 
 ## Status
 
-**MAPPED** — 30 specs: 0 implemented, 29 gaps, 1 deferred. The design and specs are written (#417); there is no code and there are no tests. The second of three epics for the desktop app (#365): the native-core crates (#416), then this server, then the app. The server's behavior stays specified by the dashboard leaves' specs and, for `POST /inject/event`, module-contract's MOD-TEST-002 to MOD-TEST-006, which this segment's crate has to meet; of native-core it needs the pure crates, and native-core's last control slice (the facade swap) follows this segment's cutover; this segment owns the layout, the order of the slices, the conformance suite, what replaces what Node supplied, the measurement and the cutover. The design is awaiting the owner's review, in particular the open questions (the terminal crate, the pinned unlock line, the fake Docker).
+**PARTIAL** — 30 specs: 5 implemented, 24 gaps, 1 deferred. The design and specs are written (#417). Slice 1a of the foundation is built in `crates/cohost-dashboard`: the arguments, the logging sink, the Host and Origin guards, the two listeners with their timers and the library's handle, with the 404 as the only route; the gate, the unlock routes, the body reader, `GET /health`, the UI bundle, the docs site and the conformance harness are slice 1b, and every later slice is unbuilt. The second of three epics for the desktop app (#365): the native-core crates (#416), then this server, then the app. The server's behavior stays specified by the dashboard leaves' specs and, for `POST /inject/event`, module-contract's MOD-TEST-002 to MOD-TEST-006, which this segment's crate has to meet; of native-core it needs the pure crates, and native-core's last control slice (the facade swap) follows this segment's cutover; this segment owns the layout, the order of the slices, the conformance suite, what replaces what Node supplied, the measurement and the cutover. The design is awaiting the owner's review, in particular the open questions (the terminal crate, the pinned unlock line, the fake Docker).
 
 ## Orientation
 
@@ -31,10 +31,11 @@ The dashboard's HTTP server, gate, feed, avatar relay and config recovery mode a
 - docs/intent/dashboard-server/dashboard-server-specs.md (30 specs, prefix `DSRV`: 0 `[x]`, 29 `[ ]`, 1 `[D]`)
 
 ### Tests
-- None yet.
+- crates/cohost-dashboard/tests/ (`args.rs`, `guards.rs`, `listeners.rs`, `logging.rs`, `handle.rs`: 66 Rust tests ported from the Node dashboard's `args`, `host`, `host-rules`, `host-docs` and `ws-origin` tests and the config package's `logging` tests; `golden/` holds the TypeScript logger's lines, captured by `golden/capture.mts`)
+- packages/config/test/dashboard-server-layout.test.ts (DSRV-LAY-001, DSRV-ORD-001)
 
 ### Code
-- None yet.
+- crates/cohost-dashboard/src/ (`args.rs`, `guards.rs`, `listeners.rs`, `routes.rs`, `server.rs`, `main.rs`, `logging/`): the library's entry point `start`, which returns a handle, and the binary, which parses its arguments and calls it. Not yet built: the gate, the body reader, the routes, the feed, the relay, recovery mode, the opener for `--open`, signal handling and the 300 s whole-request limit of DSRV-HTTP-004, which needs the body reader.
 
 ## Architecture
 
@@ -45,3 +46,6 @@ The dashboard's HTTP server, gate, feed, avatar relay and config recovery mode a
 ## Notes
 
 - The Node server stays the only server the owner runs until the last slice (DSRV-ORD-001).
+- Marked `[x]` after slice 1a: DSRV-LAY-001, DSRV-LAY-002, DSRV-HTTP-003, DSRV-HTTP-005, DSRV-ORD-001. Met in part and left `[ ]`: DSRV-LAY-003 (the opener for `--open`), DSRV-LAY-004 (the body reader and the sockets), DSRV-HTTP-002 (its body half, which waits for the body reader), DSRV-HTTP-004 (the 300 s whole-request limit), DSRV-WS-003 (the full-relay refusal) and DSRV-PROC-001 (the sink is held to lines captured from the TypeScript logger, not to a live differential run).
+- DSRV-PAR-004 in slice 1a rewords the leaf text that names Node, `node:http`, `ws` or a JavaScript API as its rule and concerns arguments, listeners or guards; the rest waits for its slice.
+- The routes of slice 1a are the 404 (and the 500 of a target that does not parse) behind the guards, and the LAN listener's allow-list and redirect. A WebSocket upgrade that passes the guards for `/ws` or `/avatar/ws` is answered as an ordinary request until the feed (slice 2) and the relay (slice 6) accept it.

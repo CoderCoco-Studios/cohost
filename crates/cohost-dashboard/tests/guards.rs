@@ -1,12 +1,12 @@
 //! The Host and Origin guards and the request path, ported from `services/dashboard/test/{host,host-rules,ws-origin}.test.ts`
 //! (DSRV-HTTP-003, DASH-HOST-004, -005, -008, -009, DASH-SRV-HTTP-019).
 mod common;
-use common::*;
 use cohost_control::config::is_loopback;
 use cohost_dashboard::guards::{
     host_allowed, host_permitted, is_state_changing, lan_allows, origin_allowed, parse_target,
     ws_origin_allowed,
 };
+use common::*;
 
 fn allowed() -> Vec<String> {
     vec!["streampc".to_string()]
@@ -14,7 +14,8 @@ fn allowed() -> Vec<String> {
 
 // @spec DSRV-HTTP-003, DASH-HOST-004
 #[test]
-fn the_loopback_host_rule_accepts_what_a_browser_sends_and_the_loopback_hosts_is_loopback_accepts() {
+fn the_loopback_host_rule_accepts_what_a_browser_sends_and_the_loopback_hosts_is_loopback_accepts()
+{
     for h in LOOPBACK_BROWSER.iter().chain(LOOPBACK_OTHER_ALLOWED) {
         assert!(host_allowed(Some(h)), "{h}");
     }
@@ -59,13 +60,20 @@ fn an_accepted_host_is_exactly_what_is_loopback_accepts_in_any_letter_case() {
 
 // @spec DSRV-HTTP-003, DASH-HOST-009
 #[test]
-fn the_lan_host_rule_is_an_ip_literal_localhost_or_a_listed_name_in_any_case_with_a_trailing_dot_and_any_port() {
+fn the_lan_host_rule_is_an_ip_literal_localhost_or_a_listed_name_in_any_case_with_a_trailing_dot_and_any_port()
+ {
     for (h, ok) in HOSTS {
         assert_eq!(host_permitted(*h, &allowed()), *ok, "{h:?}");
     }
-    assert!(!host_permitted(Some("streampc"), &[]), "an empty list allows no name");
+    assert!(
+        !host_permitted(Some("streampc"), &[]),
+        "an empty list allows no name"
+    );
     assert!(host_permitted(Some("192.168.1.5"), &[]));
-    assert!(host_permitted(Some("Stream.PC."), &["stream.pc".to_string()]));
+    assert!(host_permitted(
+        Some("Stream.PC."),
+        &["stream.pc".to_string()]
+    ));
 }
 
 // @spec DSRV-HTTP-003, DASH-HOST-005
@@ -96,7 +104,10 @@ fn the_origin_rule_compares_host_and_port_with_defaults_explicit() {
         ("http://evil.example", "localhost:3000"),
         ("http://localhost:3001", "localhost:3000"),
         ("http://localhost", "localhost:3000"),
-        ("http://localhost:3000, http://evil.example", "localhost:3000"),
+        (
+            "http://localhost:3000, http://evil.example",
+            "localhost:3000",
+        ),
         ("file://", "localhost:3000"),
         ("http://evil.example:80", "localhost:3000"),
         ("http://localhost.:3000", "localhost:3000"),
@@ -113,18 +124,33 @@ fn the_origin_rule_compares_host_and_port_with_defaults_explicit() {
 fn the_origin_rule_reads_an_address_as_new_url_does() {
     // WHATWG IPv4 parsing: the same address in another spelling is the same host.
     assert!(origin_allowed("http://0x7f.1:3000", Some("127.0.0.1:3000")));
-    assert!(origin_allowed("http://2130706433:3000", Some("127.0.0.1:3000")));
+    assert!(origin_allowed(
+        "http://2130706433:3000",
+        Some("127.0.0.1:3000")
+    ));
     assert!(origin_allowed("http://127.1", Some("127.0.0.1:80")));
-    assert!(!origin_allowed("http://127.0.0.2:3000", Some("127.0.0.1:3000")));
+    assert!(!origin_allowed(
+        "http://127.0.0.2:3000",
+        Some("127.0.0.1:3000")
+    ));
 }
 
 // @spec DSRV-HTTP-003, DASH-HOST-008
 #[test]
 fn a_websocket_origin_is_accepted_when_absent_or_equal_to_its_host() {
     assert!(ws_origin_allowed(None, Some("localhost:3000")));
-    assert!(ws_origin_allowed(Some("http://localhost:3000"), Some("localhost:3000")));
-    assert!(ws_origin_allowed(Some("http://example.test"), Some("example.test:80")));
-    assert!(!ws_origin_allowed(Some("https://example.test:443"), Some("example.test")));
+    assert!(ws_origin_allowed(
+        Some("http://localhost:3000"),
+        Some("localhost:3000")
+    ));
+    assert!(ws_origin_allowed(
+        Some("http://example.test"),
+        Some("example.test:80")
+    ));
+    assert!(!ws_origin_allowed(
+        Some("https://example.test:443"),
+        Some("example.test")
+    ));
     for (o, h) in [
         ("null", Some("localhost:3000")),
         ("", Some("localhost:3000")),
@@ -132,7 +158,10 @@ fn a_websocket_origin_is_accepted_when_absent_or_equal_to_its_host() {
         ("http://evil.example", Some("localhost:3000")),
         ("http://localhost:3001", Some("localhost:3000")),
         ("http://localhost:3000", None),
-        ("http://localhost:3000, http://evil.example", Some("localhost:3000")),
+        (
+            "http://localhost:3000, http://evil.example",
+            Some("localhost:3000"),
+        ),
     ] {
         assert!(!ws_origin_allowed(Some(o), h), "{o} vs {h:?}");
     }
@@ -221,7 +250,10 @@ fn the_path_is_what_the_whatwg_url_standard_gives_for_the_target() {
     assert_eq!(path("/health?x=1#frag").as_deref(), Some("/health"));
     assert_eq!(path("/a/../../b").as_deref(), Some("/b"));
     assert_eq!(path("/a%2Fb").as_deref(), Some("/a%2Fb"));
-    assert_eq!(path("http://evil.example/health").as_deref(), Some("/health"));
+    assert_eq!(
+        path("http://evil.example/health").as_deref(),
+        Some("/health")
+    );
     assert_eq!(path("/").as_deref(), Some("/"));
     assert_eq!(path("//"), None, "a bare // names a host that is empty");
     assert_eq!(path("///"), None);

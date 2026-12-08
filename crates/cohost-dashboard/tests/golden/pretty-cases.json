@@ -30,7 +30,7 @@
     "colour": "14:03:22.517 \u001b[34mDEBUG\u001b[39m dashboard: multi a=1.5 b=null c=false s=\"line\\nbreak \\\"q\\\" \\t tab \\u0001 \\u007f é 日本\"\n    line\n"
   },
   {
-    "input": "{\"level\":60,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"err\":{\"type\":\"Object\",\"message\":\"boom\",\"stack\":\"Error: boom\\n    at x (f.js:1:1)\",\"code\":\"E1\"},\"msg\":\"uncaught exception\"}\n",
+    "input": "{\"level\":60,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"err\":{\"type\":\"Error\",\"message\":\"boom\",\"stack\":\"Error: boom\\n    at x (f.js:1:1)\",\"code\":\"E1\"},\"msg\":\"uncaught exception\"}\n",
     "plain": "14:03:22.517 FATAL dashboard: uncaught exception\n    err:\n      Error: boom\n          at x (f.js:1:1)\n      {\"code\":\"E1\"}\n",
     "colour": "14:03:22.517 \u001b[31mFATAL\u001b[39m dashboard: uncaught exception\n    err:\n      Error: boom\n          at x (f.js:1:1)\n      {\"code\":\"E1\"}\n"
   },

@@ -21,7 +21,9 @@ fn recording() -> (Router, Hits) {
     let router = Router::new().fallback(move |req: Request| {
         let h = h.clone();
         async move {
-            h.lock().unwrap().push(format!("{} {}", req.method(), req.uri()));
+            h.lock()
+                .unwrap()
+                .push(format!("{} {}", req.method(), req.uri()));
             (StatusCode::OK, "ok")
         }
     });
@@ -48,7 +50,10 @@ async fn boot_with(bind: &str, allowed: &[&str], router: Router, timeouts: Timeo
 
 async fn boot(bind: &str, allowed: &[&str]) -> (Listeners, Hits) {
     let (router, hits) = recording();
-    (boot_with(bind, allowed, router, Timeouts::default()).await, hits)
+    (
+        boot_with(bind, allowed, router, Timeouts::default()).await,
+        hits,
+    )
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -89,6 +94,13 @@ async fn send(port: u16, text: &str) -> Reply {
     let mut buf = Vec::new();
     let _ = tokio::time::timeout(Duration::from_secs(5), s.read_to_end(&mut buf)).await;
     Reply::parse(&buf)
+}
+
+/// Writes an upgrade request and reads its response; an accepted upgrade keeps its connection open, so this does not wait for EOF.
+async fn up(port: u16, text: &str) -> Reply {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    s.write_all(text.as_bytes()).await.unwrap();
+    read_one(&mut s).await
 }
 
 fn request(method: &str, path: &str, hosts: &[&str], extra: &[(&str, &str)]) -> String {
@@ -170,7 +182,11 @@ async fn get_slash_on_the_lan_listener_without_the_sink_parameter_is_redirected_
         let r = get(port, path, &["127.0.0.1"]).await;
         assert_eq!(r.status, 302, "{path}");
         assert_eq!(r.header("location").as_deref(), Some("/?sink=1"), "{path}");
-        assert_eq!(r.header("cache-control").as_deref(), Some("no-store"), "{path}");
+        assert_eq!(
+            r.header("cache-control").as_deref(),
+            Some("no-store"),
+            "{path}"
+        );
     }
     assert_eq!(hits_len(&hits), 0, "the redirect runs nothing");
     for path in ["/?sink=1", "/?sink", "/?sink=", "/?x=1&sink=0"] {
@@ -209,14 +225,23 @@ async fn a_docs_path_on_the_lan_listener_is_a_404_not_found_for_every_method_and
 
 // @spec DASH-HOST-009
 #[tokio::test]
-async fn the_lan_listener_and_a_full_surface_beyond_loopback_answer_403_forbidden_to_a_host_that_is_not_allowed() {
+async fn the_lan_listener_and_a_full_surface_beyond_loopback_answer_403_forbidden_to_a_host_that_is_not_allowed()
+ {
     for surface in ["LAN listener", "full surface"] {
         let (l, hits) = boot(
-            if surface == "LAN listener" { "127.0.0.1" } else { "0.0.0.0" },
+            if surface == "LAN listener" {
+                "127.0.0.1"
+            } else {
+                "0.0.0.0"
+            },
             &["streampc"],
         )
         .await;
-        let port = if surface == "LAN listener" { l.lan_addr.port() } else { l.full_addr.port() };
+        let port = if surface == "LAN listener" {
+            l.lan_addr.port()
+        } else {
+            l.full_addr.port()
+        };
         for (host, ok) in HOSTS {
             let hosts: Vec<&str> = host.iter().copied().collect();
             let before = hits_len(&hits);
@@ -225,7 +250,11 @@ async fn the_lan_listener_and_a_full_surface_beyond_loopback_answer_403_forbidde
             if !ok {
                 assert_eq!(r.body, "forbidden", "{surface} {host:?}");
             }
-            assert_eq!(hits_len(&hits) - before, usize::from(*ok), "{surface} {host:?}");
+            assert_eq!(
+                hits_len(&hits) - before,
+                usize::from(*ok),
+                "{surface} {host:?}"
+            );
         }
         l.stop().await;
     }
@@ -235,35 +264,66 @@ async fn the_lan_listener_and_a_full_surface_beyond_loopback_answer_403_forbidde
 #[tokio::test]
 async fn with_no_allowed_names_a_name_host_is_refused_and_an_address_host_is_served() {
     let (l, _) = boot("127.0.0.1", &[]).await;
-    assert_eq!(get(l.lan_addr.port(), "/health", &["streampc:3001"]).await.status, 403);
-    assert_eq!(get(l.lan_addr.port(), "/health", &["192.168.1.5:3001"]).await.status, 200);
+    assert_eq!(
+        get(l.lan_addr.port(), "/health", &["streampc:3001"])
+            .await
+            .status,
+        403
+    );
+    assert_eq!(
+        get(l.lan_addr.port(), "/health", &["192.168.1.5:3001"])
+            .await
+            .status,
+        200
+    );
     l.stop().await;
 }
 
 // @spec DASH-HOST-008, DASH-HOST-009, DSRV-WS-003
 #[tokio::test]
-async fn an_upgrade_is_held_to_the_same_host_rule_with_or_without_an_origin_and_a_refusal_has_no_body() {
+async fn an_upgrade_is_held_to_the_same_host_rule_with_or_without_an_origin_and_a_refusal_has_no_body()
+ {
     for surface in ["LAN listener", "full surface"] {
         let (l, hits) = boot(
-            if surface == "LAN listener" { "127.0.0.1" } else { "0.0.0.0" },
+            if surface == "LAN listener" {
+                "127.0.0.1"
+            } else {
+                "0.0.0.0"
+            },
             &["streampc"],
         )
         .await;
-        let port = if surface == "LAN listener" { l.lan_addr.port() } else { l.full_addr.port() };
+        let port = if surface == "LAN listener" {
+            l.lan_addr.port()
+        } else {
+            l.full_addr.port()
+        };
         for (host, ok) in HOSTS {
             if *host != Some("") {
                 let hosts: Vec<&str> = host.iter().copied().collect();
-                let r = send(port, &upgrade_text("/ws", &hosts, None)).await;
-                assert_eq!(is_bodiless(&r, 403), !ok, "{surface} no Origin, Host {host:?}: {r:?}");
+                let r = up(port, &upgrade_text("/ws", &hosts, None)).await;
+                assert_eq!(
+                    is_bodiless(&r, 403),
+                    !ok,
+                    "{surface} no Origin, Host {host:?}: {r:?}"
+                );
             }
             if let Some(h) = host.filter(|h| !h.is_empty()) {
                 let own = format!("http://{h}");
-                let r = send(port, &upgrade_text("/ws", &[h], Some(&own))).await;
-                assert_eq!(is_bodiless(&r, 403), !ok, "{surface} own Origin, Host {h:?}");
+                let r = up(port, &upgrade_text("/ws", &[h], Some(&own))).await;
+                assert_eq!(
+                    is_bodiless(&r, 403),
+                    !ok,
+                    "{surface} own Origin, Host {h:?}"
+                );
             }
         }
         for origin in ["null", "http://evil.example", "not a url"] {
-            let r = send(port, &upgrade_text("/ws", &["192.168.1.5:3001"], Some(origin))).await;
+            let r = up(
+                port,
+                &upgrade_text("/ws", &["192.168.1.5:3001"], Some(origin)),
+            )
+            .await;
             assert!(is_bodiless(&r, 403), "{surface} Origin {origin}: {r:?}");
         }
         l.stop().await;
@@ -273,7 +333,8 @@ async fn an_upgrade_is_held_to_the_same_host_rule_with_or_without_an_origin_and_
 
 // @spec DASH-HOST-008, DSRV-WS-003
 #[tokio::test]
-async fn an_upgrade_with_a_foreign_origin_is_403_on_both_listeners_and_one_with_its_own_origin_is_not() {
+async fn an_upgrade_with_a_foreign_origin_is_403_on_both_listeners_and_one_with_its_own_origin_is_not()
+ {
     let (l, hits) = boot("127.0.0.1", &[]).await;
     for port in [l.full_addr.port(), l.lan_addr.port()] {
         for origin in [
@@ -284,14 +345,25 @@ async fn an_upgrade_with_a_foreign_origin_is_403_on_both_listeners_and_one_with_
             "file://".to_string(),
             "http://evil.example:80".to_string(),
         ] {
-            let r = send(port, &upgrade_text("/ws", &[&format!("127.0.0.1:{port}")], Some(&origin))).await;
+            let r = up(
+                port,
+                &upgrade_text("/ws", &[&format!("127.0.0.1:{port}")], Some(&origin)),
+            )
+            .await;
             assert!(is_bodiless(&r, 403), "{port} {origin}: {r:?}");
         }
         let own = format!("http://127.0.0.1:{port}");
-        let r = send(port, &upgrade_text("/ws", &[&format!("127.0.0.1:{port}")], Some(&own))).await;
+        let r = up(
+            port,
+            &upgrade_text("/ws", &[&format!("127.0.0.1:{port}")], Some(&own)),
+        )
+        .await;
         assert_ne!(r.status, 403, "{port}: own Origin");
     }
-    assert!(hits_len(&hits) >= 2, "a refused upgrade never reached the handler, an accepted one did");
+    assert!(
+        hits_len(&hits) >= 2,
+        "a refused upgrade never reached the handler, an accepted one did"
+    );
     l.stop().await;
 }
 
@@ -306,7 +378,11 @@ async fn a_browser_upgrade_on_the_lan_listener_needs_an_ip_literal_or_loopback_h
         format!("[fe80::1]:{port}"),
         format!("localhost:{port}"),
     ] {
-        let r = send(port, &upgrade_text("/ws", &[&host], Some(&format!("http://{host}")))).await;
+        let r = up(
+            port,
+            &upgrade_text("/ws", &[&host], Some(&format!("http://{host}"))),
+        )
+        .await;
         assert_ne!(r.status, 403, "{host}");
     }
     for host in [
@@ -315,11 +391,25 @@ async fn a_browser_upgrade_on_the_lan_listener_needs_an_ip_literal_or_loopback_h
         "streampc".to_string(),
         format!("localhost.evil.example:{port}"),
     ] {
-        let r = send(port, &upgrade_text("/ws", &[&host], Some(&format!("http://{host}")))).await;
-        assert!(is_bodiless(&r, 403), "a DNS name {host} with a matching Origin is refused");
+        let r = up(
+            port,
+            &upgrade_text("/ws", &[&host], Some(&format!("http://{host}"))),
+        )
+        .await;
+        assert!(
+            is_bodiless(&r, 403),
+            "a DNS name {host} with a matching Origin is refused"
+        );
     }
-    let r = send(port, &upgrade_text("/ws", &["192.168.1.5"], Some("http://evil.example"))).await;
-    assert!(is_bodiless(&r, 403), "an IP-literal Host still needs a matching Origin");
+    let r = up(
+        port,
+        &upgrade_text("/ws", &["192.168.1.5"], Some("http://evil.example")),
+    )
+    .await;
+    assert!(
+        is_bodiless(&r, 403),
+        "an IP-literal Host still needs a matching Origin"
+    );
     l.stop().await;
 }
 
@@ -329,12 +419,19 @@ async fn an_upgrade_to_a_path_other_than_ws_is_a_400_with_no_body_after_the_guar
     let (l, hits) = boot("127.0.0.1", &[]).await;
     for port in [l.full_addr.port(), l.lan_addr.port()] {
         let host = format!("127.0.0.1:{port}");
-        let r = send(port, &upgrade_text("/other", &[&host], None)).await;
+        let r = up(port, &upgrade_text("/other", &[&host], None)).await;
         assert!(is_bodiless(&r, 400), "{r:?}");
-        let r = send(port, &upgrade_text("/other", &[&host], Some("http://evil.example"))).await;
+        let r = up(
+            port,
+            &upgrade_text("/other", &[&host], Some("http://evil.example")),
+        )
+        .await;
         assert!(is_bodiless(&r, 403), "the guard comes first: {r:?}");
-        let r = send(port, &upgrade_text("//", &[&host], None)).await;
-        assert!(is_bodiless(&r, 400), "an unparsable target is no /ws: {r:?}");
+        let r = up(port, &upgrade_text("//", &[&host], None)).await;
+        assert!(
+            is_bodiless(&r, 400),
+            "an unparsable target is no /ws: {r:?}"
+        );
     }
     assert_eq!(hits_len(&hits), 0);
     l.stop().await;
@@ -342,16 +439,30 @@ async fn an_upgrade_to_a_path_other_than_ws_is_a_400_with_no_body_after_the_guar
 
 // @spec DSRV-WS-003
 #[tokio::test]
-async fn a_request_is_an_upgrade_request_when_it_names_upgrade_in_connection_and_carries_an_upgrade_header() {
+async fn a_request_is_an_upgrade_request_when_it_names_upgrade_in_connection_and_carries_an_upgrade_header()
+ {
     let (l, hits) = boot("127.0.0.1", &[]).await;
     let port = l.full_addr.port();
     let host = format!("127.0.0.1:{port}");
     // No `Connection: upgrade`: an ordinary request, however it is spelled.
-    let r = send(port, &request("GET", "/other", &[&host], &[("Upgrade", "websocket")])).await;
+    let r = send(
+        port,
+        &request("GET", "/other", &[&host], &[("Upgrade", "websocket")]),
+    )
+    .await;
     assert_eq!(r.status, 200);
     let r = send(
         port,
-        &request("GET", "/other", &[&host], &[("Upgrade", "websocket"), ("Connection", "keep-alive, Upgrade")]).replace("Connection: close\r\n", ""),
+        &request(
+            "GET",
+            "/other",
+            &[&host],
+            &[
+                ("Upgrade", "websocket"),
+                ("Connection", "keep-alive, Upgrade"),
+            ],
+        )
+        .replace("Connection: close\r\n", ""),
     )
     .await;
     assert!(is_bodiless(&r, 400), "{r:?}");
@@ -361,39 +472,55 @@ async fn a_request_is_an_upgrade_request_when_it_names_upgrade_in_connection_and
 
 // @spec DASH-HOST-004, DSRV-HTTP-003
 #[tokio::test]
-async fn a_loopback_bound_full_surface_serves_the_spellings_a_browser_sends_and_upgrades_complete() {
+async fn a_loopback_bound_full_surface_serves_the_spellings_a_browser_sends_and_upgrades_complete()
+{
     let (l, hits) = boot("127.0.0.1", &[]).await;
     let port = l.full_addr.port();
     for h in LOOPBACK_BROWSER.iter().chain(LOOPBACK_OTHER_ALLOWED) {
         let before = hits_len(&hits);
         assert_eq!(get(port, "/personality", &[h]).await.status, 200, "{h}");
         assert_eq!(hits_len(&hits) - before, 1, "{h}: served");
-        let r = send(port, &upgrade_text("/ws", &[h], None)).await;
+        let r = up(port, &upgrade_text("/ws", &[h], None)).await;
         assert_ne!(r.status, 403, "upgrade, Host {h}");
     }
     // The HTTP parser removes the white space around a header value before the check sees it.
-    assert_eq!(get(port, "/health", &["  localhost:3000  "]).await.status, 200);
+    assert_eq!(
+        get(port, "/health", &["  localhost:3000  "]).await.status,
+        200
+    );
     l.stop().await;
 }
 
 // @spec DASH-HOST-004, DSRV-HTTP-003
 #[tokio::test]
-async fn a_loopback_bound_full_surface_answers_every_other_spelling_403_forbidden_and_runs_nothing() {
+async fn a_loopback_bound_full_surface_answers_every_other_spelling_403_forbidden_and_runs_nothing()
+{
     let (l, hits) = boot("127.0.0.1", &[]).await;
     let port = l.full_addr.port();
     let foreign = get(port, "/personality", &["rebind.evil.example:3000"]).await;
     assert_eq!((foreign.status, foreign.body.as_str()), (403, "forbidden"));
-    for h in LOOPBACK_OTHER_SPELLINGS.iter().chain(LOOPBACK_REFUSED).chain(&[""]) {
+    for h in LOOPBACK_OTHER_SPELLINGS
+        .iter()
+        .chain(LOOPBACK_REFUSED)
+        .chain(&[""])
+    {
         for path in ["/health", "/personality"] {
             let r = get(port, path, &[h]).await;
-            assert_eq!((r.status, r.body.as_str()), (403, "forbidden"), "GET {path} Host {h:?}");
+            assert_eq!(
+                (r.status, r.body.as_str()),
+                (403, "forbidden"),
+                "GET {path} Host {h:?}"
+            );
         }
-        let r = send(port, &upgrade_text("/ws", &[h], None)).await;
+        let r = up(port, &upgrade_text("/ws", &[h], None)).await;
         assert!(is_bodiless(&r, 403), "upgrade, Host {h:?}: {r:?}");
     }
     let r = get(port, "/personality", &[]).await;
     assert_eq!(r.status, 403, "HTTP/1.0 with no Host");
-    assert!(is_bodiless(&send(port, &upgrade_text("/ws", &[], None)).await, 403));
+    assert!(is_bodiless(
+        &up(port, &upgrade_text("/ws", &[], None)).await,
+        403
+    ));
     assert_eq!(hits_len(&hits), 0, "no refused request reached a route");
     l.stop().await;
 }
@@ -403,11 +530,28 @@ async fn a_loopback_bound_full_surface_answers_every_other_spelling_403_forbidde
 async fn of_several_host_headers_the_first_is_judged() {
     let (l, hits) = boot("127.0.0.1", &[]).await;
     let port = l.full_addr.port();
-    assert_eq!(get(port, "/health", &["evil.example", "localhost:3000"]).await.status, 403);
-    assert_eq!(get(port, "/health", &["127.1", "127.0.0.1"]).await.status, 403);
+    assert_eq!(
+        get(port, "/health", &["evil.example", "localhost:3000"])
+            .await
+            .status,
+        403
+    );
+    assert_eq!(
+        get(port, "/health", &["127.1", "127.0.0.1"]).await.status,
+        403
+    );
     assert_eq!(hits_len(&hits), 0);
-    assert_eq!(get(port, "/health", &["localhost:3000", "evil.example"]).await.status, 200);
-    let r = send(port, &upgrade_text("/ws", &["evil.example", "localhost:3000"], None)).await;
+    assert_eq!(
+        get(port, "/health", &["localhost:3000", "evil.example"])
+            .await
+            .status,
+        200
+    );
+    let r = up(
+        port,
+        &upgrade_text("/ws", &["evil.example", "localhost:3000"], None),
+    )
+    .await;
     assert!(is_bodiless(&r, 403));
     l.stop().await;
 }
@@ -438,15 +582,45 @@ async fn a_state_changing_request_with_a_foreign_origin_is_403_and_runs_nothing(
     let host = format!("127.0.0.1:{port}");
     for m in ["POST", "PUT", "DELETE", "PATCH", "PROPFIND"] {
         for origin in ["http://evil.example", "null"] {
-            let r = send(port, &request(m, "/control", &[&host], &[("Origin", origin)])).await;
-            assert_eq!((r.status, r.body.as_str()), (403, "forbidden"), "{m} {origin}");
+            let r = send(
+                port,
+                &request(m, "/control", &[&host], &[("Origin", origin)]),
+            )
+            .await;
+            assert_eq!(
+                (r.status, r.body.as_str()),
+                (403, "forbidden"),
+                "{m} {origin}"
+            );
         }
     }
     assert_eq!(hits_len(&hits), 0);
-    assert_eq!(send(port, &request("POST", "/control", &[&host], &[])).await.status, 200);
+    assert_eq!(
+        send(port, &request("POST", "/control", &[&host], &[]))
+            .await
+            .status,
+        200
+    );
     let own = format!("http://{host}");
-    assert_eq!(send(port, &request("POST", "/control", &[&host], &[("Origin", &own)])).await.status, 200);
-    let r = send(port, &request("GET", "/personality", &[&host], &[("Origin", "http://evil.example")])).await;
+    assert_eq!(
+        send(
+            port,
+            &request("POST", "/control", &[&host], &[("Origin", &own)])
+        )
+        .await
+        .status,
+        200
+    );
+    let r = send(
+        port,
+        &request(
+            "GET",
+            "/personality",
+            &[&host],
+            &[("Origin", "http://evil.example")],
+        ),
+    )
+    .await;
     assert_eq!(r.status, 200, "GET is not held to the Origin rule");
     l.stop().await;
 }
@@ -457,9 +631,25 @@ async fn the_origin_rule_applies_on_a_non_loopback_full_surface_too() {
     let (l, _) = boot("0.0.0.0", &["my-pc.lan"]).await;
     let port = l.full_addr.port();
     let evil = [("Origin", "http://evil.example")];
-    assert_eq!(send(port, &request("POST", "/control", &["my-pc.lan:3000"], &evil)).await.status, 403);
+    assert_eq!(
+        send(
+            port,
+            &request("POST", "/control", &["my-pc.lan:3000"], &evil)
+        )
+        .await
+        .status,
+        403
+    );
     let own = [("Origin", "http://my-pc.lan:3000")];
-    assert_eq!(send(port, &request("POST", "/control", &["my-pc.lan:3000"], &own)).await.status, 200);
+    assert_eq!(
+        send(
+            port,
+            &request("POST", "/control", &["my-pc.lan:3000"], &own)
+        )
+        .await
+        .status,
+        200
+    );
     l.stop().await;
 }
 
@@ -470,7 +660,13 @@ async fn the_host_and_origin_403_comes_before_the_handler() {
     let port = l.full_addr.port();
     let evil = [("Origin", "http://evil.example")];
     for p in ["/stack/launch", "/services/cortex/stop", "/control"] {
-        assert_eq!(send(port, &request("POST", p, &["rebind.example"], &evil)).await.status, 403, "{p}");
+        assert_eq!(
+            send(port, &request("POST", p, &["rebind.example"], &evil))
+                .await
+                .status,
+            403,
+            "{p}"
+        );
     }
     assert_eq!(hits_len(&hits), 0);
     l.stop().await;
@@ -484,16 +680,56 @@ async fn post_sink_on_the_lan_listener_holds_an_origin_to_its_host() {
     let h = "192.168.1.5:3001";
     let table: [(&str, Option<&str>, Option<&str>, u16); 12] = [
         ("no Origin", Some(h), None, 200),
-        ("same origin by IP", Some(h), Some("http://192.168.1.5:3001"), 200),
-        ("upper-case name with a trailing dot", Some("STREAMPC.:3001"), Some("http://streampc.:3001"), 200),
-        ("same origin by allowed name", Some("streampc:3001"), Some("http://streampc:3001"), 200),
-        ("cross-site Origin", Some(h), Some("http://evil.example"), 403),
-        ("the host with another port", Some(h), Some("http://192.168.1.5:3002"), 403),
+        (
+            "same origin by IP",
+            Some(h),
+            Some("http://192.168.1.5:3001"),
+            200,
+        ),
+        (
+            "upper-case name with a trailing dot",
+            Some("STREAMPC.:3001"),
+            Some("http://streampc.:3001"),
+            200,
+        ),
+        (
+            "same origin by allowed name",
+            Some("streampc:3001"),
+            Some("http://streampc:3001"),
+            200,
+        ),
+        (
+            "cross-site Origin",
+            Some(h),
+            Some("http://evil.example"),
+            403,
+        ),
+        (
+            "the host with another port",
+            Some(h),
+            Some("http://192.168.1.5:3002"),
+            403,
+        ),
         ("Origin: null", Some(h), Some("null"), 403),
         ("unparsable Origin", Some(h), Some("not a url"), 403),
-        ("https naming the same host and port", Some(h), Some("https://192.168.1.5:3001"), 403),
-        ("same origin but a Host that is refused", Some("evil.example:3001"), Some("http://evil.example:3001"), 403),
-        ("no Origin but a Host that is refused", Some("evil.example:3001"), None, 403),
+        (
+            "https naming the same host and port",
+            Some(h),
+            Some("https://192.168.1.5:3001"),
+            403,
+        ),
+        (
+            "same origin but a Host that is refused",
+            Some("evil.example:3001"),
+            Some("http://evil.example:3001"),
+            403,
+        ),
+        (
+            "no Origin but a Host that is refused",
+            Some("evil.example:3001"),
+            None,
+            403,
+        ),
         ("no Host", None, None, 403),
     ];
     for (name, host, origin, expected) in table {
@@ -505,7 +741,11 @@ async fn post_sink_on_the_lan_listener_holds_an_origin_to_its_host() {
         }
         let r = send(port, &request("POST", "/sink", &hosts, &extra)).await;
         assert_eq!(r.status, expected, "{name}");
-        assert_eq!(hits_len(&hits) - before, usize::from(expected == 200), "{name}");
+        assert_eq!(
+            hits_len(&hits) - before,
+            usize::from(expected == 200),
+            "{name}"
+        );
     }
     l.stop().await;
 }
@@ -524,7 +764,13 @@ async fn post_sink_on_a_full_surface_beyond_loopback_follows_the_same_origin_rul
         (None, 200),
     ] {
         let extra: Vec<(&str, &str)> = origin.map(|o| ("Origin", o)).into_iter().collect();
-        assert_eq!(send(port, &request("POST", "/sink", &[h], &extra)).await.status, status, "{origin:?}");
+        assert_eq!(
+            send(port, &request("POST", "/sink", &[h], &extra))
+                .await
+                .status,
+            status,
+            "{origin:?}"
+        );
     }
     l.stop().await;
 }
@@ -535,7 +781,13 @@ async fn a_request_is_routed_by_the_path_the_url_standard_gives_for_its_target()
     let (l, hits) = boot("127.0.0.1", &[]).await;
     let lan = l.lan_addr.port();
     // The LAN allow-list sees `/health` whichever way the target spells it.
-    for target in ["/x/../health", "//evil.com/health", "/./health", "/health?a=1", "http://x/health"] {
+    for target in [
+        "/x/../health",
+        "//evil.com/health",
+        "/./health",
+        "/health?a=1",
+        "http://x/health",
+    ] {
         let r = get(lan, target, &["127.0.0.1"]).await;
         assert_eq!(r.status, 200, "{target}");
     }
@@ -560,7 +812,12 @@ async fn a_request_is_routed_by_the_path_the_url_standard_gives_for_its_target()
     let r = get(l2.full_addr.port(), "/x/../anything", &["127.0.0.1"]).await;
     assert_eq!((r.status, r.body.as_str()), (404, "not found"));
     // The Host rule comes first, so a refused Host is a 403 whatever the target.
-    assert_eq!(get(l2.full_addr.port(), "//", &["evil.example"]).await.status, 403);
+    assert_eq!(
+        get(l2.full_addr.port(), "//", &["evil.example"])
+            .await
+            .status,
+        403
+    );
     l.stop().await;
     l2.stop().await;
 }
@@ -581,7 +838,10 @@ fn the_default_timers_are_the_node_defaults() {
     assert_eq!(t.header, Duration::from_secs(60));
     assert_eq!(t.request, Duration::from_secs(300));
     assert_eq!(t.idle, Duration::from_secs(5));
-    assert!(t.tick <= Duration::from_secs(30), "an overdue request is ended no later than 30 s after its limit");
+    assert!(
+        t.tick <= Duration::from_secs(30),
+        "an overdue request is ended no later than 30 s after its limit"
+    );
 }
 
 // @spec DSRV-HTTP-002
@@ -590,7 +850,9 @@ async fn the_full_surface_sets_no_limit_on_how_long_a_header_block_takes() {
     let (router, _) = recording();
     let l = boot_with("127.0.0.1", &[], router, short()).await;
     let mut s = TcpStream::connect(l.full_addr).await.unwrap();
-    s.write_all(b"GET /x HTTP/1.1\r\nHost: 127.0.0.1\r\n").await.unwrap();
+    s.write_all(b"GET /x HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+        .await
+        .unwrap();
     tokio::time::sleep(Duration::from_millis(1200)).await; // four times the header limit, past the request limit
     s.write_all(b"Connection: close\r\n\r\n").await.unwrap();
     let mut buf = Vec::new();
@@ -606,19 +868,29 @@ async fn the_lan_listener_answers_408_and_closes_when_a_header_block_has_not_arr
     let l = boot_with("127.0.0.1", &[], router, short()).await;
     let mut s = TcpStream::connect(l.lan_addr).await.unwrap();
     let started = Instant::now();
-    s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n").await.unwrap();
+    s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+        .await
+        .unwrap();
     let mut buf = Vec::new();
     s.read_to_end(&mut buf).await.unwrap();
     let waited = started.elapsed();
     let r = Reply::parse(&buf);
     assert_eq!(r.status, 408, "{r:?}");
     assert_eq!(r.header("connection").as_deref(), Some("close"));
-    assert!(waited >= Duration::from_millis(300), "no earlier than the limit: {waited:?}");
-    assert!(waited < Duration::from_millis(1500), "soon after it: {waited:?}");
+    assert!(
+        waited >= Duration::from_millis(300),
+        "no earlier than the limit: {waited:?}"
+    );
+    assert!(
+        waited < Duration::from_millis(1500),
+        "soon after it: {waited:?}"
+    );
     assert_eq!(hits_len(&hits), 0);
     // A header block that arrives whole in time is answered.
     let mut s = TcpStream::connect(l.lan_addr).await.unwrap();
-    s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n").await.unwrap();
+    s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+        .await
+        .unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
     s.write_all(b"Connection: close\r\n\r\n").await.unwrap();
     buf.clear();
@@ -632,11 +904,17 @@ async fn read_one(s: &mut TcpStream) -> Reply {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 1024];
     loop {
-        let n = tokio::time::timeout(Duration::from_secs(5), s.read(&mut chunk)).await.unwrap().unwrap();
+        let n = tokio::time::timeout(Duration::from_secs(5), s.read(&mut chunk))
+            .await
+            .unwrap()
+            .unwrap();
         assert!(n > 0, "closed before a whole response");
         buf.extend_from_slice(&chunk[..n]);
         let r = Reply::parse(&buf);
-        let len: usize = r.header("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+        let len: usize = r
+            .header("content-length")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
         if r.head.ends_with("\r\n\r\n") && r.body.len() >= len {
             return r;
         }
@@ -645,23 +923,38 @@ async fn read_one(s: &mut TcpStream) -> Reply {
 
 // @spec DSRV-HTTP-005
 #[tokio::test]
-async fn a_connection_kept_alive_that_carries_no_byte_for_the_idle_time_is_closed_on_every_listener() {
+async fn a_connection_kept_alive_that_carries_no_byte_for_the_idle_time_is_closed_on_every_listener()
+ {
     let (router, _) = recording();
     let l = boot_with("127.0.0.1", &[], router, short()).await;
     for addr in [l.full_addr, l.lan_addr] {
         let mut s = TcpStream::connect(addr).await.unwrap();
-        s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").await.unwrap();
+        s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .await
+            .unwrap();
         assert_eq!(read_one(&mut s).await.status, 200);
         tokio::time::sleep(Duration::from_millis(100)).await;
-        s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").await.unwrap();
-        assert_eq!(read_one(&mut s).await.status, 200, "a further request inside the window is served");
+        s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .await
+            .unwrap();
+        assert_eq!(
+            read_one(&mut s).await.status,
+            200,
+            "a further request inside the window is served"
+        );
         let answered = Instant::now();
         let mut rest = Vec::new();
         s.read_to_end(&mut rest).await.unwrap();
         let idle = answered.elapsed();
         assert!(rest.is_empty());
-        assert!(idle >= Duration::from_millis(250), "not before the idle time: {idle:?}");
-        assert!(idle < Duration::from_millis(1500), "soon after it: {idle:?}");
+        assert!(
+            idle >= Duration::from_millis(250),
+            "not before the idle time: {idle:?}"
+        );
+        assert!(
+            idle < Duration::from_millis(1500),
+            "soon after it: {idle:?}"
+        );
     }
     l.stop().await;
 }
@@ -680,11 +973,17 @@ async fn a_port_that_is_taken_is_an_error_naming_the_address_and_port() {
         allowed_hosts: vec![],
         timeouts: Timeouts::default(),
     };
-    let e = start_listeners(opts(taken, 0)).await.err().expect("the full surface cannot bind");
+    let e = start_listeners(opts(taken, 0))
+        .await
+        .err()
+        .expect("the full surface cannot bind");
     assert_eq!(e.label, "full surface");
     assert_eq!(e.address, format!("127.0.0.1:{taken}"));
     assert!(e.to_string().contains(&format!("127.0.0.1:{taken}")), "{e}");
-    let e = start_listeners(opts(0, taken)).await.err().expect("the LAN listener cannot bind");
+    let e = start_listeners(opts(0, taken))
+        .await
+        .err()
+        .expect("the LAN listener cannot bind");
     assert_eq!(e.label, "LAN");
     assert_eq!(e.address, format!("127.0.0.1:{taken}"));
     // The full surface listener that was bound is released when the LAN listener fails.
@@ -699,7 +998,9 @@ async fn the_handle_reports_the_bound_addresses_and_stop_closes_listeners_and_co
     assert!(l.full_addr.ip().is_loopback() && l.full_addr.port() != 0);
     assert!(l.lan_addr.port() != 0);
     let mut s = TcpStream::connect(l.full_addr).await.unwrap();
-    s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").await.unwrap();
+    s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        .await
+        .unwrap();
     assert_eq!(read_one(&mut s).await.status, 200);
     let (full, lan) = (l.full_addr, l.lan_addr);
     l.stop().await;

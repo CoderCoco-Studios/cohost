@@ -78,7 +78,7 @@
       }
     },
     "msg": "uncaught exception",
-    "line": "{\"level\":60,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"err\":{\"type\":\"Object\",\"message\":\"boom\",\"stack\":\"Error: boom\\n    at x (f.js:1:1)\",\"code\":\"E1\"},\"msg\":\"uncaught exception\"}"
+    "line": "{\"level\":60,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"err\":{\"type\":\"Error\",\"message\":\"boom\",\"stack\":\"Error: boom\\n    at x (f.js:1:1)\",\"code\":\"E1\"},\"msg\":\"uncaught exception\"}"
   },
   {
     "level": "trace",

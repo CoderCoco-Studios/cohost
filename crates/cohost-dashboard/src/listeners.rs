@@ -1,34 +1,74 @@
-//! The two listeners, their guards and their timers (DASH-HOST-001 to -010, DSRV-HTTP-002, -004, -005, DSRV-WS-003).
+//! The two listeners over one handler, with their guards and timers: the full surface on `--host` and the LAN listener on all
+//! interfaces (DASH-HOST-001 to -010, DASH-SRV-HTTP-009, DSRV-LAY-004, DSRV-HTTP-002, -004, -005, DSRV-WS-003).
+use crate::guards::{
+    host_allowed, host_permitted, host_text, is_state_changing, lan_allows, origin_allowed,
+    origin_text, parse_target, ws_origin_allowed,
+};
+use crate::routes::text;
 use axum::Router;
+use axum::body::Body;
+use axum::http::header::{CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, LOCATION, UPGRADE};
+use axum::http::{HeaderMap, HeaderValue, Request, Response, StatusCode};
+use cohost_control::config::is_loopback;
+use hyper::body::{Frame, Incoming, SizeHint};
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper_util::rt::TokioIo;
+use std::convert::Infallible;
+use std::io;
 use std::net::SocketAddr;
-use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::time::Duration;
+use std::os::fd::AsRawFd;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, ready};
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
+use tokio::task::{JoinHandle, JoinSet};
+use tower::ServiceExt;
+use tracing::instrument::WithSubscriber;
 
+/// How long each request phase may take (DSRV-HTTP-002, -004, -005). The limits of `header` and `request` bind the LAN listener
+/// only; `idle` binds every listener; `tick` is how often the timers are checked, which is how late a limit can be enforced.
 #[derive(Debug, Clone, Copy)]
 pub struct Timeouts {
+    /// A request's header block must arrive within this long of the connection (or the previous response) being ready for it.
     pub header: Duration,
+    /// A request must arrive whole, body included, within this long.
     pub request: Duration,
+    /// A connection kept alive after a response is closed when it carries no byte for this long.
     pub idle: Duration,
     pub tick: Duration,
 }
 
 impl Default for Timeouts {
     fn default() -> Self {
-        todo!()
+        Timeouts {
+            header: Duration::from_secs(60),
+            request: Duration::from_secs(300),
+            idle: Duration::from_secs(5),
+            tick: Duration::from_secs(1),
+        }
     }
 }
 
 pub struct ListenerOptions {
+    /// The one handler both listeners serve (the LAN listener a restricted view of it).
     pub router: Router,
+    /// The full-surface address (DASH-SRV-CTRL-003).
     pub bind: String,
     pub port: u16,
     pub lan_port: u16,
+    /// The LAN listener's address; all interfaces when absent (tests pin loopback).
     pub lan_host: Option<String>,
+    /// `dashboard.allowed_hosts`: names the non-loopback listeners accept in `Host` besides address literals and `localhost`.
     pub allowed_hosts: Vec<String>,
     pub timeouts: Timeouts,
 }
 
+/// A listener that could not bind its address and port (DASH-HOST-003).
 #[derive(Debug)]
 pub struct ListenError {
     pub address: String,
@@ -37,44 +77,479 @@ pub struct ListenError {
 }
 
 impl std::fmt::Display for ListenError {
-    fn fmt(&self, _f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        todo!()
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "dashboard cannot listen on {} ({}): {}",
+            self.address, self.label, self.message
+        )
     }
 }
 
 impl std::error::Error for ListenError {}
 
-/// The count of LAN pages (open `/ws` and `/avatar/ws` sockets through the LAN listener).
+/// The number of LAN pages: open `/ws` and `/avatar/ws` sockets that came through the LAN listener (DSRV-LAY-002).
 #[derive(Clone, Default)]
-pub struct LanPages(pub Arc<AtomicUsize>);
+pub struct LanPages(Arc<AtomicUsize>);
 
+/// One LAN page; it counts while it is held.
 pub struct LanPage(LanPages);
 
 impl LanPages {
     pub fn enter(&self) -> LanPage {
-        todo!()
+        self.0.fetch_add(1, Ordering::SeqCst);
+        LanPage(self.clone())
     }
+
     pub fn count(&self) -> usize {
-        todo!()
+        self.0.load(Ordering::SeqCst)
     }
 }
 
 impl Drop for LanPage {
-    fn drop(&mut self) {}
+    fn drop(&mut self) {
+        (self.0).0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 pub struct Listeners {
     pub full_addr: SocketAddr,
     pub lan_addr: SocketAddr,
     pub lan_pages: LanPages,
+    stop: watch::Sender<bool>,
+    tasks: Vec<JoinHandle<()>>,
 }
 
 impl Listeners {
+    /// Stops accepting and closes every open connection, waiting for nothing else (DASH-SRV-HTTP-010).
     pub async fn stop(self) {
-        todo!()
+        let _ = self.stop.send(true);
+        for t in self.tasks {
+            let _ = t.await;
+        }
     }
 }
 
-pub async fn start_listeners(_o: ListenerOptions) -> Result<Listeners, ListenError> {
-    todo!()
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// The full surface; `loopback` says whether it is bound to a loopback address.
+    Full {
+        loopback: bool,
+    },
+    Lan,
+}
+
+struct Shared {
+    kind: Kind,
+    router: Router,
+    allowed_hosts: Vec<String>,
+    timeouts: Timeouts,
+}
+
+// ------------------------------------------------------------------------------------------------------------ connections
+
+/// Where a connection is in its life, as far as the timers need: waiting for a request's header block, or past it.
+struct Phase {
+    /// When the connection began waiting for a request: its accept, or the end of the previous response.
+    awaiting_since: Instant,
+    /// Whether a byte of the awaited request has arrived.
+    got_byte: bool,
+    /// Whether the awaited request's header block has been read (the handler has been called for it).
+    headers_done: bool,
+    /// Whether a response has been sent on this connection.
+    after_response: bool,
+}
+
+struct ConnState(Mutex<Phase>);
+
+enum Verdict {
+    Wait,
+    /// Close without a word: the connection idled after a response (DSRV-HTTP-005).
+    Close,
+    /// Answer 408 and close: a header block that did not arrive in time (DSRV-HTTP-004).
+    TimedOut,
+}
+
+impl ConnState {
+    fn new() -> Self {
+        ConnState(Mutex::new(Phase {
+            awaiting_since: Instant::now(),
+            got_byte: false,
+            headers_done: false,
+            after_response: false,
+        }))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Phase> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn on_read(&self) {
+        let mut p = self.lock();
+        if !p.headers_done {
+            p.got_byte = true;
+        }
+    }
+
+    fn headers_done(&self) {
+        self.lock().headers_done = true;
+    }
+
+    fn response_done(&self) {
+        let mut p = self.lock();
+        *p = Phase {
+            awaiting_since: Instant::now(),
+            got_byte: false,
+            headers_done: false,
+            after_response: true,
+        };
+    }
+
+    fn check(&self, t: &Timeouts, limits: bool) -> Verdict {
+        let p = self.lock();
+        if p.headers_done {
+            return Verdict::Wait;
+        }
+        let waited = p.awaiting_since.elapsed();
+        if p.after_response && !p.got_byte && waited >= t.idle {
+            return Verdict::Close;
+        }
+        if limits && waited >= t.header {
+            return Verdict::TimedOut;
+        }
+        Verdict::Wait
+    }
+}
+
+/// A socket the timers can watch: reads note that a byte arrived, and the stream stays reachable so a 408 can be written to it
+/// while the HTTP connection is idle in a read.
+struct Watched {
+    stream: Arc<TcpStream>,
+    state: Arc<ConnState>,
+}
+
+impl AsyncRead for Watched {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        loop {
+            ready!(self.stream.poll_read_ready(cx))?;
+            match self.stream.try_read(buf.initialize_unfilled()) {
+                Ok(n) => {
+                    buf.advance(n);
+                    if n > 0 {
+                        self.state.on_read();
+                    }
+                    return Poll::Ready(Ok(()));
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
+                Err(e) => return Poll::Ready(Err(e)),
+            }
+        }
+    }
+}
+
+impl AsyncWrite for Watched {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        loop {
+            ready!(self.stream.poll_write_ready(cx))?;
+            match self.stream.try_write(buf) {
+                Ok(n) => return Poll::Ready(Ok(n)),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
+                Err(e) => return Poll::Ready(Err(e)),
+            }
+        }
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        // SAFETY: `shutdown` on a descriptor this struct keeps open; it only ends the write half.
+        let r = unsafe { libc::shutdown(self.stream.as_raw_fd(), libc::SHUT_WR) };
+        Poll::Ready(if r == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        })
+    }
+}
+
+/// A response body that tells the connection when it has been sent, or dropped with the connection.
+struct Sent {
+    inner: Body,
+    state: Arc<ConnState>,
+}
+
+impl hyper::body::Body for Sent {
+    type Data = <Body as hyper::body::Body>::Data;
+    type Error = <Body as hyper::body::Body>::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
+        Pin::new(&mut self.inner).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.inner.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.inner.size_hint()
+    }
+}
+
+impl Drop for Sent {
+    fn drop(&mut self) {
+        self.state.response_done();
+    }
+}
+
+const REQUEST_TIMEOUT: &[u8] =
+    b"HTTP/1.1 408 Request Timeout\r\nconnection: close\r\ncontent-length: 0\r\n\r\n";
+
+// @spec DSRV-HTTP-002, DSRV-HTTP-004, DSRV-HTTP-005
+async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
+    let stream = Arc::new(stream);
+    let state = Arc::new(ConnState::new());
+    let io = TokioIo::new(Watched {
+        stream: stream.clone(),
+        state: state.clone(),
+    });
+    let svc = {
+        let (shared, state) = (shared.clone(), state.clone());
+        service_fn(move |req: Request<Incoming>| {
+            let (shared, state) = (shared.clone(), state.clone());
+            async move {
+                state.headers_done();
+                let resp = handle(&shared, req).await;
+                Ok::<_, Infallible>(resp.map(|inner| Sent { inner, state }))
+            }
+        })
+    };
+    // The header and request limits bind the LAN listener alone; a full surface that sets none lets an upload idle for 30 s end
+    // by its own rule (DSRV-HTTP-002).
+    let limits = shared.kind == Kind::Lan;
+    let verdict = {
+        let conn = http1::Builder::new().serve_connection(io, svc);
+        tokio::pin!(conn);
+        let mut tick = tokio::time::interval(shared.timeouts.tick);
+        loop {
+            tokio::select! {
+                _ = &mut conn => break Verdict::Wait,
+                _ = tick.tick() => match state.check(&shared.timeouts, limits) {
+                    Verdict::Wait => {}
+                    v => break v,
+                },
+            }
+        }
+        // The connection is dropped here, leaving this function the stream's one owner.
+    };
+    if let Verdict::TimedOut = verdict {
+        let _ = stream.try_write(REQUEST_TIMEOUT);
+    }
+    if let (Verdict::TimedOut, Ok(mut s)) = (verdict, Arc::try_unwrap(stream)) {
+        // Let the 408 reach a client that is still sending, instead of resetting the connection under it.
+        let _ = s.shutdown().await;
+        let mut sink = [0u8; 1024];
+        let _ = tokio::time::timeout(Duration::from_millis(200), async {
+            while matches!(s.read(&mut sink).await, Ok(n) if n > 0) {}
+        })
+        .await;
+    }
+}
+
+// ----------------------------------------------------------------------------------------------------------------- guards
+
+fn forbidden() -> Response<Body> {
+    text(StatusCode::FORBIDDEN, "forbidden")
+}
+
+/// A refused upgrade: the status, no body, and the connection closed (DSRV-WS-003).
+fn refuse_upgrade(status: StatusCode) -> Response<Body> {
+    let mut r = Response::new(Body::empty());
+    *r.status_mut() = status;
+    r.headers_mut()
+        .insert(CONNECTION, HeaderValue::from_static("close"));
+    r.headers_mut()
+        .insert(CONTENT_LENGTH, HeaderValue::from_static("0"));
+    r
+}
+
+/// A request that asks for an upgrade: it carries an `Upgrade` header and a `Connection` header that names `upgrade`.
+fn is_upgrade(h: &HeaderMap) -> bool {
+    h.contains_key(UPGRADE)
+        && h.get_all(CONNECTION).iter().any(|v| {
+            v.as_bytes()
+                .split(|b| *b == b',')
+                .any(|t| t.trim_ascii().eq_ignore_ascii_case(b"upgrade"))
+        })
+}
+
+impl Shared {
+    /// The Host rule of the listener: loopback names only on a full surface bound to loopback, otherwise the rule of every
+    /// listener other machines can reach (DASH-HOST-004, DASH-HOST-009).
+    fn host_ok(&self, host: Option<&str>) -> bool {
+        match self.kind {
+            Kind::Full { loopback: true } => host_allowed(host),
+            _ => host_permitted(host, &self.allowed_hosts),
+        }
+    }
+}
+
+// @spec DASH-HOST-001, DASH-HOST-002, DASH-HOST-004, DASH-HOST-005, DASH-HOST-008, DASH-HOST-009, DASH-HOST-010, DASH-SRV-HTTP-019, DSRV-LAY-004, DSRV-WS-003
+async fn handle(shared: &Shared, req: Request<Incoming>) -> Response<Body> {
+    let host = host_text(req.headers());
+    let origin = origin_text(req.headers());
+    let target = req.uri().to_string();
+    if is_upgrade(req.headers()) {
+        // The Host and Origin guards come first, so a refused upgrade is a 403 whatever the path (DASH-AV-AVR-002).
+        let origin_ok = ws_origin_allowed(origin.as_deref(), host.as_deref());
+        if !shared.host_ok(host.as_deref()) || !origin_ok {
+            return refuse_upgrade(StatusCode::FORBIDDEN);
+        }
+        let path = parse_target(&target).map(|t| t.path).unwrap_or_default();
+        if path != "/ws" && path != "/avatar/ws" {
+            return refuse_upgrade(StatusCode::BAD_REQUEST);
+        }
+        // The feed and the relay accept their upgrades in later slices; until then they are requests like any other.
+    } else {
+        if !shared.host_ok(host.as_deref()) {
+            return forbidden();
+        }
+        let method = req.method().as_str();
+        if is_state_changing(method)
+            && origin
+                .as_deref()
+                .is_some_and(|o| !origin_allowed(o, host.as_deref()))
+        {
+            return forbidden();
+        }
+        if shared.kind == Kind::Lan {
+            let parsed = parse_target(&target);
+            let path = parsed.as_ref().map_or("", |t| t.path.as_str());
+            if !lan_allows(method, path) {
+                return text(StatusCode::NOT_FOUND, "not found");
+            }
+            // The LAN listener has no controls, so the full app shell would load and fail on every call: `/` without `sink` is
+            // the sink view.
+            if method == "GET" && path == "/" && parsed.as_ref().is_some_and(|t| !t.has_sink) {
+                let mut r = Response::new(Body::empty());
+                *r.status_mut() = StatusCode::FOUND;
+                r.headers_mut()
+                    .insert(LOCATION, HeaderValue::from_static("/?sink=1"));
+                r.headers_mut()
+                    .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+                return r;
+            }
+        }
+    }
+    match shared.router.clone().oneshot(req.map(Body::new)).await {
+        Ok(r) => r,
+        Err(never) => match never {},
+    }
+}
+
+// --------------------------------------------------------------------------------------------------------------- listening
+
+/// Binds `host` (all interfaces when absent) and `port`.
+async fn bind(
+    host: Option<&str>,
+    port: u16,
+    label: &'static str,
+) -> Result<TcpListener, ListenError> {
+    let address = format!("{}:{port}", host.unwrap_or("0.0.0.0"));
+    let fail = |message: String| ListenError {
+        address: address.clone(),
+        label,
+        message,
+    };
+    match host {
+        Some(h) => {
+            let addr = tokio::net::lookup_host((h, port))
+                .await
+                .map_err(|e| fail(e.to_string()))?
+                .next()
+                .ok_or_else(|| fail(format!("{h} resolves to no address")))?;
+            TcpListener::bind(addr)
+                .await
+                .map_err(|e| fail(e.to_string()))
+        }
+        None => match TcpListener::bind(("::", port)).await {
+            Ok(l) => Ok(l),
+            Err(_) => TcpListener::bind(("0.0.0.0", port))
+                .await
+                .map_err(|e| fail(e.to_string())),
+        },
+    }
+}
+
+async fn accept_loop(listener: TcpListener, shared: Arc<Shared>, mut stop: watch::Receiver<bool>) {
+    let mut conns = JoinSet::new();
+    loop {
+        tokio::select! {
+            _ = stop.changed() => break,
+            accepted = listener.accept() => {
+                if let Ok((stream, _)) = accepted {
+                    conns.spawn(serve_connection(stream, shared.clone()));
+                }
+            }
+            Some(_) = conns.join_next(), if !conns.is_empty() => {}
+        }
+    }
+    drop(listener);
+    conns.shutdown().await;
+}
+
+/// Starts the full-surface listener and the LAN listener over one shared handler. Resolves once both listen; a listener that
+/// cannot bind is an error naming its address and port, and the other is closed (DASH-HOST-003, DASH-SRV-HTTP-009).
+// @spec DASH-HOST-001, DASH-HOST-003, DASH-SRV-HTTP-009, DSRV-LAY-002, DSRV-LAY-004
+pub async fn start_listeners(o: ListenerOptions) -> Result<Listeners, ListenError> {
+    let loopback = is_loopback(&o.bind);
+    let full = bind(Some(&o.bind), o.port, "full surface").await?;
+    let lan = bind(o.lan_host.as_deref(), o.lan_port, "LAN").await?;
+    let io_err = |address: &str, label, e: io::Error| ListenError {
+        address: address.to_string(),
+        label,
+        message: e.to_string(),
+    };
+    let full_addr = full
+        .local_addr()
+        .map_err(|e| io_err(&o.bind, "full surface", e))?;
+    let lan_addr = lan
+        .local_addr()
+        .map_err(|e| io_err(o.lan_host.as_deref().unwrap_or("0.0.0.0"), "LAN", e))?;
+    let shared = |kind| {
+        Arc::new(Shared {
+            kind,
+            router: o.router.clone(),
+            allowed_hosts: o.allowed_hosts.clone(),
+            timeouts: o.timeouts,
+        })
+    };
+    let dispatch = tracing::dispatcher::get_default(Clone::clone);
+    let (stop, rx) = watch::channel(false);
+    let tasks = vec![
+        tokio::spawn(
+            accept_loop(full, shared(Kind::Full { loopback }), rx.clone())
+                .with_subscriber(dispatch.clone()),
+        ),
+        tokio::spawn(accept_loop(lan, shared(Kind::Lan), rx).with_subscriber(dispatch)),
+    ];
+    Ok(Listeners {
+        full_addr,
+        lan_addr,
+        lan_pages: LanPages::default(),
+        stop,
+        tasks,
+    })
 }

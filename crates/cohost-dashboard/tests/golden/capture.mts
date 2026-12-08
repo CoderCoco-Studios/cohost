@@ -33,7 +33,14 @@ const cases: { level: Level; fields: Record<string, unknown>; msg: string }[] = 
 resetLoggingForTest({ write: () => {}, isTTY: false });
 setLoggingSource(() => ({ level: "trace", terminal: "json", file: { enabled: true } }));
 const log = createLogger("dashboard");
-for (const c of cases) (log[c.level] as (o: object, m: string) => void)(c.fields, c.msg);
+// An `err` field that names type `Error` is logged as an Error instance, which is what pino's serializer writes that shape for.
+const asLogged = (fields: Record<string, unknown>): Record<string, unknown> => {
+  const err = fields.err as { type?: string; message: string; stack: string } | undefined;
+  if (typeof err !== "object" || err.type !== "Error") return fields;
+  const { type: _type, message, stack, ...rest } = err;
+  return { ...fields, err: Object.assign(new Error(message), rest, { stack }) };
+};
+for (const c of cases) (log[c.level] as (o: object, m: string) => void)(asLogged(c.fields), c.msg);
 const lines = readFileSync(join(data, "logs", "dashboard.log"), "utf8").split("\n").filter(Boolean).map(norm);
 writeFileSync(join(here, "json-cases.json"), `${JSON.stringify(cases.map((c, i) => ({ ...c, line: lines[i] })), null, 2)}\n`);
 

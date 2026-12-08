@@ -56,7 +56,11 @@ fn world(dashboard: Value) -> World {
         s.write(&change, &WriteOptions::default()).unwrap(),
         WriteResult::Committed { .. }
     ));
-    World { _base: base, data, key }
+    World {
+        _base: base,
+        data,
+        key,
+    }
 }
 
 #[derive(Default)]
@@ -93,11 +97,16 @@ fn options(w: &World, host: Option<&str>, out: &Arc<Capture>) -> Options {
 
 async fn status(port: u16, host: &str) -> u16 {
     let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-    s.write_all(format!("GET /health HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes())
-        .await
-        .unwrap();
+    s.write_all(
+        format!("GET /health HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes(),
+    )
+    .await
+    .unwrap();
     let mut buf = String::new();
-    tokio::time::timeout(Duration::from_secs(5), s.read_to_string(&mut buf)).await.unwrap().unwrap();
+    tokio::time::timeout(Duration::from_secs(5), s.read_to_string(&mut buf))
+        .await
+        .unwrap()
+        .unwrap();
     buf.get(9..12).and_then(|c| c.parse().ok()).unwrap_or(0)
 }
 
@@ -108,23 +117,42 @@ async fn the_handle_reports_the_ports_the_settings_name_and_logs_where_the_serve
     let w = world(json!({"port": port, "lan_port": lan_port}));
     let out = Arc::new(Capture::default());
     let h = start(options(&w, None, &out)).await.unwrap();
-    assert_eq!(h.full_addr().to_string(), format!("127.0.0.1:{port}"), "the default address is 127.0.0.1");
+    assert_eq!(
+        h.full_addr().to_string(),
+        format!("127.0.0.1:{port}"),
+        "the default address is 127.0.0.1"
+    );
     assert_eq!(h.lan_addr().port(), lan_port);
     assert_eq!(h.lan_pages(), 0);
-    assert_eq!(status(port, "localhost").await, 404, "the routes of slice 1a hold the 404 alone");
+    assert_eq!(
+        status(port, "localhost").await,
+        404,
+        "the routes of slice 1a hold the 404 alone"
+    );
     assert_eq!(status(port, "evil.example").await, 403);
     let log = out.0.lock().unwrap().clone();
-    let online: Value = serde_json::from_str(log.lines().find(|l| l.contains("dashboard online")).unwrap()).unwrap();
+    let online: Value = serde_json::from_str(
+        log.lines()
+            .find(|l| l.contains("dashboard online"))
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(online["url"], format!("http://127.0.0.1:{port}"));
     assert_eq!(online["lanPort"], lan_port);
-    assert_eq!(online["msg"], format!("dashboard online: http://127.0.0.1:{port} (full surface), LAN listener (sink) on port {lan_port}"));
+    assert_eq!(
+        online["msg"],
+        format!(
+            "dashboard online: http://127.0.0.1:{port} (full surface), LAN listener (sink) on port {lan_port}"
+        )
+    );
     h.stop().await;
     assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
 }
 
 // @spec DSRV-LAY-002, DASH-SRV-CTRL-012, DASH-HOST-009
 #[tokio::test]
-async fn host_binds_the_full_surface_and_a_non_loopback_one_applies_the_lan_host_rule_with_the_allowed_names() {
+async fn host_binds_the_full_surface_and_a_non_loopback_one_applies_the_lan_host_rule_with_the_allowed_names()
+ {
     let (port, lan_port) = (free_port(), free_port());
     let w = world(json!({"port": port, "lan_port": lan_port, "allowed_hosts": ["streampc"]}));
     let out = Arc::new(Capture::default());
@@ -143,7 +171,10 @@ async fn a_port_that_cannot_be_bound_is_an_error_naming_the_address_and_port() {
     let taken = blocker.local_addr().unwrap().port();
     let w = world(json!({"port": taken, "lan_port": free_port()}));
     let out = Arc::new(Capture::default());
-    let e = start(options(&w, None, &out)).await.err().expect("the port is taken");
+    let e = start(options(&w, None, &out))
+        .await
+        .err()
+        .expect("the port is taken");
     assert!(e.to_string().contains(&format!("127.0.0.1:{taken}")), "{e}");
     assert!(e.to_string().contains("dashboard cannot listen on"), "{e}");
 }

@@ -1,12 +1,17 @@
 // Records what the TypeScript bus does with payloads and stream entries, for the golden files the Rust event module is held to
 // (DSRV-EVT-005 to DSRV-EVT-011):
 //   events-cases.json    for every event type of `EventPayloads`, a corpus of payload texts and what the zod schema made of each:
-//                        the JSON text of the parsed payload, or null when the schema refuses it.
+//                        the JSON text of the parsed payload, or null and the dotted path of each issue zod reports, in the order it
+//                        reports them, when the schema refuses it.
+//   events-schemas.json  for every event type, a structural fingerprint of its zod schema (members in order, optionality, defaults, types,
+//                        bounds, enum and literal values, regex sources, union branches, strictness, one hash for each refinement), which
+//                        the drift test and the Rust catalog test hold to the committed text.
 //   envelope-cases.json  stream entries as the real `Bus.recent` reads them (the event, or null when it drops the entry) and
 //                        publishes as the real `Bus.publish` writes them (the entry's fields, or null when it refuses).
 // Run from a checkout with its dependencies and addons built, to rewrite the files:
 //   pnpm exec tsx crates/cohost-dashboard/tests/golden/events.mts
 // `services/dashboard/test/event-schemas-golden.test.ts` calls `generate()` and fails when the files differ from its output.
+import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -181,6 +186,8 @@ const RAW_EXTRAS: Record<string, string[]> = {
     `{"id":"a","tool":"t","status":"ok","content":"c","durationMs":1,"truncated":false}`, `{"id":"a","tool":"t","status":"ok","content":"c","durationMs":1,"mock":false}`,
   ],
   "memory.viewers.request": [
+    `{"id":"r","op":"link_discord","discordId":[]}`, `{"id":"r","op":"unlink_discord","discordId":{"length":0}}`, `{"id":"r","op":"set_regular","regular":true,"name":[]}`, `{"id":"r","op":"set_regular","regular":true,"name":"","key":""}`,
+    `{"id":"r","op":"set_regular","regular":true,"name":{"length":"0"}}`, `{"id":"r","op":"get","key":5,"zz":1}`, `{"id":"r","op":"list","query":5}`, `{"id":5,"op":"list"}`, `{"id":"r","op":"set_regular","regular":"x","name":"n"}`,
     `{"id":"r","op":"set_regular","regular":true}`, `{"id":"r","op":"set_regular","regular":true,"name":""}`, `{"id":"r","op":"set_regular","regular":true,"key":""}`, `{"id":"r","op":"set_regular","regular":true,"key":"","name":"n"}`,
     `{"id":"r","op":"link_discord","discordId":"d"}`, `{"id":"r","op":"link_discord","discordId":"","key":"k"}`, `{"id":"r","op":"link_discord","discordId":"d","name":""}`, `{"id":"r","op":"unlink_discord","discordId":""}`,
     `{"id":"r","op":"nope"}`, `{"id":"r"}`, `{"op":"list"}`, `{"id":"r","op":"get"}`, `{"id":"r","op":"list","query":null}`, `{"id":"r","op":"list","key":"k"}`, `{"id":"r","op":["list"]}`, `{"id":"r","op":"LIST"}`,
@@ -201,7 +208,8 @@ const RAW_EXTRAS: Record<string, string[]> = {
     `{"cmd":"say","speed":0.25}`, `{"cmd":"say","speed":0.2499999999999999}`, `{"cmd":"say","speed":4}`, `{"cmd":"say","speed":4.000000000000001}`, `{"cmd":"say","voice":""}`, `{"cmd":"say","preview":false}`,
     `{"cmd":"set_routing","routing":{}}`, `{"cmd":"set_routing","routing":{"a":{}}}`, `{"cmd":"set_routing","routing":{"a":{"extra":1}}}`, `{"cmd":"set_routing","routing":{"a":{"gain_db":-40.00000000000001}}}`,
     `{"cmd":"set_routing","routing":{"a":{"gain_db":12.000000000000002}}}`, `{"cmd":"set_routing","routing":{"a":null}}`, `{"cmd":"set_routing","routing":{"b":{"enabled":true},"2":{"enabled":false},"1":{}}}`,
-    `{"cmd":"set_routing","routing":[]}`, `{"cmd":"say","route":[]}`, `{"cmd":"say","route":["a",1]}`, `{"cmd":"say","route":"discord"}`, `{"cmd":"nope"}`, `{"cmd":"SAY"}`,
+    `{"cmd":"say","voice":[]}`, `{"cmd":"say","voice":["a"]}`, `{"cmd":"say","voice":{}}`, `{"cmd":"say","voice":{"length":0}}`, `{"cmd":"say","voice":{"length":3}}`, `{"cmd":"say","voice":{"length":"2"}}`, `{"cmd":"say","voice":{"length":[]}}`,
+    `{"cmd":"say","voice":0}`, `{"cmd":"say","voice":false}`, `{"cmd":"say","voice":null,"speed":9}`, `{"cmd":"set_routing","routing":[]}`, `{"cmd":"say","route":[]}`, `{"cmd":"say","route":["a",1]}`, `{"cmd":"say","route":"discord"}`, `{"cmd":"nope"}`, `{"cmd":"SAY"}`,
   ],
   "tool.request": [
     `{"id":"a","tool":"t","arguments":{"a":1e999},"origin":"chat","round":1,"listed":true}`, `{"id":"a","tool":"t","arguments":{"a":-1e999},"origin":"chat","round":1,"listed":true}`,
@@ -236,7 +244,12 @@ const RAW_EXTRAS: Record<string, string[]> = {
     `{"service":"c","instance":"i","pid":1,"version":"v","startedAt":1,"state":"ready","deps":{"__proto__":"ok"},"mode":"m","intervalMs":1}`,
     `{"service":"c","instance":"i","pid":1,"version":"v","startedAt":1,"state":"ready","deps":{"a":"ok","a":"down"},"mode":"m","intervalMs":0}`,
   ],
-  "memory.notes.request": [`{"id":"n","viewers":[]}`, `{"id":"n"}`, `{"id":"n","viewers":[{"user":"u"}]}`, `{"id":"n","viewers":{}}`],
+  "memory.notes.request": [
+    `{"id":"n","viewers":[]}`, `{"id":"n"}`, `{"id":"n","viewers":[{"user":"u"}]}`, `{"id":"n","viewers":{}}`, `{"id":"n","viewers":""}`, `{"id":"n","viewers":"x"}`, `{"id":"n","viewers":{"length":0}}`,
+    `{"id":"n","viewers":{"length":1}}`, `{"id":"n","viewers":{"length":"1"}}`, `{"id":"n","viewers":{"length":[]}}`, `{"id":"n","viewers":{"length":null}}`, `{"id":"n","viewers":{"length":false}}`, `{"id":"n","viewers":{"length":[5]}}`,
+    `{"id":"n","viewers":{"length":[1,2]}}`, `{"id":"n","viewers":{"length":{}}}`, `{"id":"n","viewers":{"length":"0x10"}}`, `{"id":"n","viewers":{"length":"  7 "}}`, `{"id":"n","viewers":{"length":"x"}}`, `{"id":"n","viewers":{"length":1e999}}`,
+    `{"id":"n","viewers":{"length":[[],[1]]}}`, `{"id":"n","viewers":{"length":["1e3"]}}`, `{"id":"n","viewers":{"length":[null,2]}}`, `{"id":"n","viewers":5}`, `{"id":"n","viewers":true}`, `{"id":"n","viewers":null}`, `{"id":"n","viewers":[null]}`,
+  ],
   "tool.catalog": [`{"intervalMs":0,"mode":"live","servers":[],"tools":[]}`, `{"intervalMs":-1,"mode":"live","servers":[],"tools":[]}`],
 };
 
@@ -326,25 +339,106 @@ function mutants(seed: J, enums: string[][], heavy: Set<string>): J[] {
   return out;
 }
 
-type Case = [type: string, payload: string, result: string | null];
+/** `[type, payload text, normalised JSON text or null, the dotted path of each issue in zod's order when refused]`. */
+type Case = [type: string, payload: string, result: string | null, issues?: string[]];
 
 /** What the zod schema makes of one payload text. The text must be JSON, which the generator checks. */
-function verdict(type: string, text: string): string | null {
-  const r = (EventPayloads as Record<string, { safeParse(v: unknown): { success: boolean; data?: unknown } }>)[type]!.safeParse(JSON.parse(text));
-  return r.success ? JSON.stringify(r.data) : null;
+function verdict(type: string, text: string): Case {
+  const r = (EventPayloads as Record<string, { safeParse(v: unknown): { success: boolean; data?: unknown; error?: { issues: { path: PropertyKey[] }[] } } }>)[type]!.safeParse(JSON.parse(text));
+  if (r.success) return [type, text, JSON.stringify(r.data)];
+  const paths = r.error!.issues.map((i) => i.path.join("."));
+  // The golden file is read by a JSON reader that refuses a lone surrogate, so no path of it may hold one.
+  for (const p of paths) if (!p.isWellFormed()) throw new Error(`${type} ${text}: an issue path holds a lone surrogate`);
+  return [type, text, null, paths];
 }
 
-/** Payload texts holding an unpaired surrogate escape: JavaScript keeps them and a Rust string cannot (see the design's event schemas). */
-const SURROGATE_CASES: [string, string][] = [
-  ["tool.request", `{"id":"a","tool":"t","arguments":{"s":"\\ud800"},"origin":"chat","round":1,"listed":true}`],
-  ["memory.viewers.reply", `{"id":"r","ok":true,"data":"\\udc00x"}`],
-  ["chat.message", `{"platform":"twitch","user":"\\ud83d","text":"t"}`],
-  ["chat.message", `{"platform":"twitch","user":"\\ud83d\\ude00","text":"\\ude00\\ud83d"}`],
-];
+/** Payload texts of one `tool.request` whose `arguments` hold `members` (a JSON object body). */
+const argsText = (members: string): string => `{"id":"a","tool":"t","arguments":{${members}},"origin":"chat","round":1,"listed":true}`;
 
-function eventCases(): { cases: Case[]; surrogates: Case[] } {
+/** Random 64-bit patterns read as doubles (a fixed seed, so the corpus is the same each run), written in two spellings, 50 to a payload. */
+function randomNumberPayloads(): string[] {
+  let state = 0x9e3779b97f4a7c15n;
+  const next = (): bigint => {
+    state ^= state >> 12n; state ^= (state << 25n) & 0xffffffffffffffffn; state ^= state >> 27n;
+    return (state * 0x2545f4914f6cdd1dn) & 0xffffffffffffffffn;
+  };
+  const view = new DataView(new ArrayBuffer(8));
+  const texts: string[] = [];
+  while (texts.length < 4000) {
+    view.setBigUint64(0, next());
+    const x = view.getFloat64(0);
+    if (!Number.isFinite(x)) continue;
+    texts.push(texts.length % 2 === 0 ? String(x) : x.toExponential(20));
+  }
+  const out: string[] = [];
+  for (let i = 0; i < texts.length; i += 50) out.push(argsText(`"n":[${texts.slice(i, i + 50).join(",")}]`));
+  return out;
+}
+
+/** Objects of up to 60 members mixing integer-like keys, repeated keys and others, for the order and the last-value rules of `JSON.parse`. */
+function keyOrderPayloads(): string[] {
+  const out: string[] = [];
+  for (const n of [3, 17, 18, 40, 60]) {
+    const keys: string[] = [];
+    for (let i = 0; i < n; i++) keys.push(["k", String(n - i), "z", String(i * 7), "01", "4294967295", "4294967294", "-1", "1.5", ""][i % 10]! + (i % 3 === 0 ? "" : String(i)));
+    const members = [...keys, ...keys.filter((_, i) => i % 4 === 0)].map((k, i) => `${JSON.stringify(k)}:${i}`);
+    out.push(argsText(members.join(",")));
+  }
+  return out;
+}
+
+/** What `tool.request` and the other types with free-form or record members make of a lone surrogate, in text, key and record key. */
+const SURROGATE_EXTRAS: Record<string, string[]> = {
+  "tool.request": [
+    argsText(`"s":"\\ud800"`), argsText(`"s":"\\udc00"`), argsText(`"s":"\\ude00\\ud83d"`), argsText(`"s":"\\ud83d\\ude00"`), argsText(`"s":"a\\ud83db"`), argsText(`"s":"\\ud83d\\ud83d\\ude00"`),
+    argsText(`"s":"\\uD800","t":"\\uDC00"`), argsText(`"\\ud800":1`), argsText(`"a\\udc00":{"\\ud83d":2,"\\ud83d\\ude00":3}`), argsText(`"\\ud800":1,"\\ud800":2,"b":3`),
+    argsText(`"x":{"y":[{"z":"\\ud800"},"\\udfff"]}`), argsText(`"\\ud800":{"__proto__":1}`), argsText(`"s":"\\ud800\\ud800"`), argsText(`"s":"\\udc00\\ud800\\ud83d\\ude00\\udc00"`),
+    `{"id":"\\ud800","tool":"t","arguments":{},"origin":"chat","round":1,"listed":true}`, `{"id":"a","tool":"\\ud800","arguments":{},"origin":"chat","round":1,"listed":true}`,
+    `{"id":"a","tool":"a\\ud800","arguments":{},"origin":"chat","round":1,"listed":true}`, `{"id":"a","tool":"t","arguments":{},"origin":"\\ud800","round":1,"listed":true}`,
+    `{"id":"a","tool":"t","arguments":{},"origin":"chat","round":1,"listed":true,"\\ud800":1}`,
+  ],
+  "memory.viewers.reply": [`{"id":"r","ok":true,"data":"\\udc00x"}`, `{"id":"r","ok":true,"data":{"\\ud800":["\\udc00"]}}`, `{"id":"r","ok":true,"error":"\\ud800"}`],
+  "chat.message": [
+    `{"platform":"twitch","user":"\\ud83d","text":"t"}`, `{"platform":"twitch","user":"\\ud83d\\ude00","text":"\\ude00\\ud83d"}`, `{"platform":"\\ud800","user":"u","text":"t"}`, `{"platform":"twitch","user":"","text":"\\ud800\\ud800"}`,
+    `{"platform":"twitch","user":"u","text":"t","\\ud800":1}`,
+  ],
+  control: [
+    `{"cmd":"say","voice":"\\ud800"}`, `{"cmd":"say","id":"\\ud800"}`, `{"cmd":"say","id":"123e4567-e89b-42d3-a456-42661417400\\ud800"}`, `{"cmd":"say","route":["\\ud800","\\udc00"]}`,
+    `{"cmd":"set_routing","routing":{"\\ud800":{"enabled":true}}}`, `{"cmd":"set_routing","routing":{"a":{"\\ud800":1}}}`, `{"cmd":"set_routing","routing":{"a":{"enabled":true}}}`, `{"cmd":"\\ud800"}`,
+  ],
+  "service.heartbeat": [
+    `{"service":"c","instance":"i","pid":1,"version":"v","startedAt":1,"state":"ready","deps":{"\\ud800":"ok"},"mode":"m","intervalMs":1}`,
+    `{"service":"c","instance":"i","pid":1,"version":"v","startedAt":1,"state":"ready","deps":{"a":"\\ud800"},"mode":"m","intervalMs":1}`,
+    `{"service":"\\ud800","instance":"\\udc00","pid":1,"version":"v","startedAt":1,"state":"ready","deps":{},"mode":"\\ud83d","intervalMs":1}`,
+  ],
+  "memory.viewers.request": [`{"id":"\\ud800","op":"list","query":"\\udc00"}`, `{"id":"r","op":"link_discord","discordId":"\\ud800","name":"\\udc00"}`, `{"id":"r","op":"\\ud800"}`],
+  "brain.clause": [`{"id":"a","seq":1,"text":"\\ud800"}`, `{"id":"a","seq":1,"text":"\\ud800","\\udc00":1}`],
+  "tool.result": [`{"id":"a","tool":"t","status":"ok","content":"\\ud800\\udc00\\ud800","durationMs":1}`, `{"id":"a","tool":"t","status":"\\ud800","content":"c","durationMs":1}`],
+};
+
+/** Payload texts holding `__proto__` as a member name: zod skips it in a record before it reads the value, and a plain object drops it. */
+const PROTO_EXTRAS: Record<string, string[]> = {
+  control: [
+    `{"cmd":"set_routing","routing":{"__proto__":5}}`, `{"cmd":"set_routing","routing":{"__proto__":{"zz":1}}}`, `{"cmd":"set_routing","routing":{"__proto__":{"enabled":"x","gain_db":99}}}`,
+    `{"cmd":"set_routing","routing":{"a":{"enabled":true},"__proto__":null,"b":{}}}`, `{"cmd":"set_routing","routing":{"a":3,"__proto__":5}}`, `{"cmd":"set_routing","routing":{"__proto__":5,"__proto__":6}}`,
+    `{"cmd":"say","routing":{"a":{"__proto__":5}}}`, `{"cmd":"say","__proto__":5}`, `{"cmd":"say","__proto__":{"cmd":"mute"}}`, `{"__proto__":1,"cmd":"mute"}`,
+  ],
+  "service.heartbeat": [
+    `{"service":"c","instance":"i","pid":1,"version":"v","startedAt":1,"state":"ready","deps":{"__proto__":"bad"},"mode":"m","intervalMs":1}`,
+    `{"service":"c","instance":"i","pid":1,"version":"v","startedAt":1,"state":"ready","deps":{"a":"ok","__proto__":{"x":1},"b":"down"},"mode":"m","intervalMs":1}`,
+    `{"service":"c","instance":"i","pid":1,"version":"v","startedAt":1,"state":"ready","deps":{"__proto__":"ok","a":"bad"},"mode":"m","intervalMs":1}`,
+    `{"service":"c","instance":"i","pid":1,"version":"v","startedAt":1,"state":"ready","deps":{},"mode":"m","intervalMs":1,"__proto__":{"deps":1}}`,
+  ],
+  "brain.clause": [`{"id":"a","seq":1,"text":"t","__proto__":1}`, `{"id":"a","seq":1,"text":"t","__proto__":{"a":1}}`],
+  "chat.message": [`{"platform":"twitch","user":"u","text":"t","__proto__":{"a":1}}`, `{"__proto__":1,"platform":"twitch","user":"u","text":"t"}`],
+  "memory.viewers.reply": [`{"id":"r","ok":true,"data":{"__proto__":{"a":1},"b":2}}`],
+};
+
+function eventCases(): { cases: Case[]; schemas: Record<string, unknown> } {
   const cases: Case[] = [];
   const types = Object.keys(EventPayloads);
+  const reached = new Map<object, string>();
+  const covered = new Map<object, Set<string>>();
   for (const type of types) {
     const schema = (EventPayloads as Record<string, unknown>)[type];
     const enums = enumSets(schema);
@@ -352,19 +446,155 @@ function eventCases(): { cases: Case[]; surrogates: Case[] } {
     const add = (text: string): void => {
       if (seen.has(text)) return;
       seen.add(text);
-      cases.push([type, text, verdict(type, text)]);
+      cases.push(verdict(type, text));
     };
     for (const seed of SEEDS[type] ?? []) add(render(seed));
     const heavy = new Set<string>();
     // Types that are unions or have rules that join members have a seed for each branch; every seed is mutated. The others
     // mutate their fullest seed only: the rest are valid payloads that take the minimum.
     const seeds = (SEEDS[type] ?? []);
-    for (const seed of BRANCHED.has(type) ? seeds : seeds.slice(0, 1)) for (const m of mutants(seed, enums, heavy)) add(render(m));
+    const mutated = BRANCHED.has(type) ? seeds : seeds.slice(0, 1);
+    for (const seed of mutated) for (const m of mutants(seed, enums, heavy)) add(render(m));
+    for (const seed of mutated) coverageWalk(schema, JSON.parse(render(seed)), covered);
+    objectsOf(schema, type, reached);
     for (const text of RAW_EXTRAS[type] ?? []) add(text);
+    for (const text of SURROGATE_EXTRAS[type] ?? []) add(text);
+    for (const text of PROTO_EXTRAS[type] ?? []) add(text);
+    if (type === "tool.request") for (const text of [...keyOrderPayloads(), ...randomNumberPayloads()]) add(text);
     for (const top of ["null", "[]", "{}", `"x"`, "1", "true", "[{}]", `{"a":1}`]) add(top);
   }
-  const surrogates = SURROGATE_CASES.map(([type, text]): Case => [type, text, verdict(type, text)]);
-  return { cases, surrogates };
+  // @spec DSRV-EVT-017
+  // A member of an object schema that no mutated seed carries is a member the corpus never exercises: a schema that gains one would
+  // go unseen by the cases, so the generator refuses to write them until a seed carries it.
+  const missing: string[] = [];
+  for (const [obj, where] of reached) {
+    const def = (obj as { _zod: { def: { shape: Record<string, unknown> } } })._zod.def;
+    const absent = Object.keys(def.shape).filter((k) => !covered.get(obj)?.has(k));
+    if (absent.length > 0) missing.push(`${where}: ${absent.join(", ")}`);
+  }
+  if (missing.length > 0) throw new Error(`no seed carries these members of an object schema; add them to SEEDS:\n  ${missing.join("\n  ")}`);
+  const schemas: Record<string, unknown> = {};
+  for (const type of types) schemas[type] = describe((EventPayloads as Record<string, unknown>)[type]);
+  return { cases, schemas };
+}
+
+// ---------------------------------------------------------------------------------------------------------- fingerprints
+
+const sourceHash = (fn: unknown): string => createHash("sha256").update(String(fn).replace(/\s+/g, " ")).digest("hex").slice(0, 16);
+
+type Def = { type: string; [k: string]: any };
+const defOf = (s: unknown): Def => (s as { _zod: { def: Def } })._zod.def;
+
+/** The members' absence rule and the schema under the wrappers `optional` and `default`. */
+function unwrap(s: unknown): { inner: unknown; absent: "required" | "optional" | { default: unknown } } {
+  let absent: "required" | "optional" | { default: unknown } = "required";
+  let cur = s;
+  for (;;) {
+    const d = defOf(cur);
+    if (d.type !== "optional" && d.type !== "default") return { inner: cur, absent };
+    if (absent !== "required") throw new Error("a member wrapped in optional and default more than once has no fingerprint");
+    absent = d.type === "optional" ? "optional" : { default: d.defaultValue };
+    cur = d.innerType;
+  }
+}
+
+/**
+ * What a zod schema is, as data: each construct with the properties the Rust catalog has to hold (the members in order with their
+ * absence rule, the type, the bounds, the enum and literal values, the regex, the union branches, whether an object is strict, and a hash
+ * of each refinement's source). A construct this does not know is written as `unsupported`, which no Rust schema equals.
+ */
+function describe(s: unknown): unknown {
+  const d = defOf(s);
+  const checks: Def[] = ((d.checks ?? []) as { _zod: { def: Def } }[]).map((c) => c._zod.def);
+  switch (d.type) {
+    case "object": {
+      const fields = Object.entries(d.shape as Record<string, unknown>).map(([name, f]) => {
+        const { inner, absent } = unwrap(f);
+        return { name, absent, schema: describe(inner) };
+      });
+      const out: Record<string, unknown> = {
+        kind: "object",
+        strict: d.catchall !== undefined && defOf(d.catchall).type === "never",
+        fields,
+        rules: checks.filter((c) => c.check === "custom").map((c) => sourceHash(c.fn)),
+      };
+      const other = checks.filter((c) => c.check !== "custom").map((c) => c.check);
+      if (other.length > 0) out.other = other;
+      if (d.catchall !== undefined && defOf(d.catchall).type !== "never") out.catchall = describe(d.catchall);
+      return out;
+    }
+    case "string": {
+      const out: Record<string, unknown> = { kind: "string" };
+      if (d.format !== undefined) out.format = d.format;
+      if (d.version !== undefined) out.version = d.version;
+      const other: unknown[] = [];
+      for (const c of checks) {
+        if (c.check === "min_length") out.min = c.minimum;
+        else if (c.check === "max_length") out.max = c.maximum;
+        else if (c.check === "string_format" && c.format === "regex") out.regex = (c.pattern as RegExp).source + ((c.pattern as RegExp).flags === "" ? "" : `/${(c.pattern as RegExp).flags}`);
+        else other.push(c.check);
+      }
+      if (other.length > 0) out.other = other;
+      return out;
+    }
+    case "number":
+      return {
+        kind: "number",
+        checks: checks.map((c) =>
+          c.check === "number_format" ? (c.format === "safeint" ? ["int"] : ["format", c.format])
+          : c.check === "greater_than" ? [c.inclusive ? "min" : "gt", c.value]
+          : c.check === "less_than" ? [c.inclusive ? "max" : "lt", c.value]
+          : ["other", c.check]),
+      };
+    case "boolean": case "unknown": return { kind: d.type };
+    case "literal": return { kind: "literal", values: d.values };
+    case "enum": return { kind: "enum", values: Object.values(d.entries as Record<string, string>) };
+    case "array": {
+      const out: Record<string, unknown> = { kind: "array", item: describe(d.element) };
+      for (const c of checks) { if (c.check === "min_length") out.min = c.minimum; else out.other = [...((out.other as unknown[] | undefined) ?? []), c.check]; }
+      return out;
+    }
+    case "record": return { kind: "record", key: describe(d.keyType), value: describe(d.valueType) };
+    case "union": {
+      const out: Record<string, unknown> = { kind: "union" };
+      if (d.discriminator !== undefined) out.discriminator = d.discriminator;
+      out.options = (d.options as unknown[]).map(describe);
+      return out;
+    }
+    case "optional": return { kind: "optional", inner: describe(d.innerType) };
+    case "default": return { kind: "default", value: d.defaultValue, inner: describe(d.innerType) };
+    default: return { kind: "unsupported", zod: d.type };
+  }
+}
+
+/** Every object schema reachable from a schema, once each, with where it was first met. */
+function objectsOf(s: unknown, where: string, into: Map<object, string>): void {
+  const d = defOf(s);
+  if (d.type === "object") {
+    if (into.has(s as object)) return;
+    into.set(s as object, where);
+    for (const [k, f] of Object.entries(d.shape as Record<string, unknown>)) objectsOf(f, `${where}.${k}`, into);
+  } else if (d.type === "optional" || d.type === "default") objectsOf(d.innerType, where, into);
+  else if (d.type === "array") objectsOf(d.element, `${where}[]`, into);
+  else if (d.type === "record") objectsOf(d.valueType, `${where}{}`, into);
+  else if (d.type === "union") (d.options as unknown[]).forEach((o, i) => objectsOf(o, `${where}|${i}`, into));
+}
+
+/** Notes, for each object schema, the members the value carries, following the value down through the schema. */
+function coverageWalk(s: unknown, v: unknown, covered: Map<object, Set<string>>): void {
+  const d = defOf(s);
+  const plain = v !== null && typeof v === "object" && !Array.isArray(v);
+  if (d.type === "optional" || d.type === "default") coverageWalk(d.innerType, v, covered);
+  else if (d.type === "object" && plain) {
+    const set = covered.get(s as object) ?? new Set<string>();
+    covered.set(s as object, set);
+    for (const [k, f] of Object.entries(d.shape as Record<string, unknown>)) if (k in (v as object)) { set.add(k); coverageWalk(f, (v as Record<string, unknown>)[k], covered); }
+  } else if (d.type === "array" && Array.isArray(v)) for (const x of v) coverageWalk(d.element, x, covered);
+  else if (d.type === "record" && plain) for (const x of Object.values(v as object)) coverageWalk(d.valueType, x, covered);
+  else if (d.type === "union") {
+    const taken = (d.options as { safeParse(v: unknown): { success: boolean } }[]).find((o) => o.safeParse(v).success);
+    if (taken !== undefined) coverageWalk(taken, v, covered);
+  }
 }
 
 // -------------------------------------------------------------------------------------------------------------- envelope
@@ -386,7 +616,9 @@ const goodData = `{"platform":"twitch","user":"u","text":"hi","extra":1}`;
 function envelopeEntries(): Entry[] {
   const e = (o: Partial<Entry>): Entry => ({ id: "1-0", type: "chat.message", ts: "1700000000123", source: "src", data: goodData, ...o });
   const out: Entry[] = [e({})];
-  for (const ts of ["0", "1", "-1", "1.5", "1e3", "1E3", "0x10", "0X1f", "0o17", "0b101", "0x", "0b2", "-0x10", "+5", "-5", " 12 ", "\t\n12\u00a0", "\ufeff7", "\u20287", "12abc", "abc", "", " ", "Infinity", "-Infinity", "+Infinity", "infinity", "NaN", "nan", "inf", "1e999", "-1e999", ".5", "5.", ".", "-", "+", "1_000", "1,5", "1e", "1e+", "1e+3", "1e-3", "00012", "0.0000001", "1e21", "123456789012345678901234567890", "9007199254740993", "١٢٣", "5e-324", "1e-400", "０", "--5", "0x1.8", "0.1e1", "1.e1", ".e1"])
+  for (const ts of ["0", "1", "-1", "1.5", "1e3", "1E3", "0x10", "0X1f", "0o17", "0b101", "0x", "0b2", "-0x10", "+5", "-5", " 12 ", "\t\n12\u00a0", "\ufeff7", "\u20287", "12abc", "abc", "", " ", "Infinity", "-Infinity", "+Infinity", "infinity", "NaN", "nan", "inf", "1e999", "-1e999", ".5", "5.", ".", "-", "+", "1_000", "1,5", "1e", "1e+", "1e+3", "1e-3", "00012", "0.0000001", "1e21", "123456789012345678901234567890", "9007199254740993", "١٢٣", "5e-324", "1e-400", "０", "--5", "0x1.8", "0.1e1", "1.e1", ".e1",
+    "0x20000000000001F", "0x20000000000000F", "0x3fffffffffffff8", `0x${"f".repeat(300)}`, `0b${"1".repeat(54)}`, `0o${"7".repeat(30)}`, "0x1fffffffffffff8", "0x1fffffffffffff", "0x20000000000001", "0x20000000000003",
+    `0b1${"0".repeat(60)}1`, `0b1${"0".repeat(52)}1`, `0b1${"0".repeat(53)}1`, `0b11${"0".repeat(52)}1`, "0x00000000000000000000000000001", `0x${"0".repeat(40)}20000000000001F`, "0xFFFFFFFFFFFFF800", "0xFFFFFFFFFFFFFC00", "0xFFFFFFFFFFFFFBFF", `0x1${"0".repeat(255)}`, `0x1${"0".repeat(256)}`, `0x${"f".repeat(256)}`, "0o777777777777777777777777", "0O17", "0B11", "0xg", "0x1_0", "0b102", "-0b1", "+0x1"])
     out.push(e({ ts }));
   out.push({ id: "2-0", type: "chat.message", source: "s", data: goodData }, { id: "3-0", type: "chat.message", ts: "5", data: goodData });
   for (const type of ["", "nope", "constructor", "__proto__", "toString", "hasOwnProperty", "CHAT.MESSAGE", "chat.message ", "service.heartbeat", "control"]) out.push(e({ type }));
@@ -448,13 +680,14 @@ async function envelopeCases(events: Case[]): Promise<{ decode: [Entry, string |
 
 const line = (v: unknown): string => `  ${JSON.stringify(v)}`;
 
-/** The two golden files' text, from the schemas and the bus as they are now. */
-export async function generate(): Promise<{ "events-cases.json": string; "envelope-cases.json": string }> {
-  const { cases, surrogates } = eventCases();
+/** The golden files' text, from the schemas and the bus as they are now. */
+export async function generate(): Promise<{ "events-cases.json": string; "events-schemas.json": string; "envelope-cases.json": string }> {
+  const { cases, schemas } = eventCases();
   const env = await envelopeCases(cases);
-  const events = `{\n"types": ${JSON.stringify(Object.keys(EventPayloads))},\n"cases": [\n${cases.map(line).join(",\n")}\n],\n"surrogates": [\n${surrogates.map(line).join(",\n")}\n]\n}\n`;
+  const events = `{\n"types": ${JSON.stringify(Object.keys(EventPayloads))},\n"cases": [\n${cases.map(line).join(",\n")}\n]\n}\n`;
+  const fingerprints = `{\n${Object.entries(schemas).map(([type, f]) => `  ${JSON.stringify(type)}: ${JSON.stringify(f)}`).join(",\n")}\n}\n`;
   const envelope = `{\n"publishNow": ${PUBLISH_NOW},\n"decode": [\n${env.decode.map(line).join(",\n")}\n],\n"publish": [\n${env.publish.map(line).join(",\n")}\n]\n}\n`;
-  return { "events-cases.json": events, "envelope-cases.json": envelope };
+  return { "events-cases.json": events, "events-schemas.json": fingerprints, "envelope-cases.json": envelope };
 }
 
 if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {

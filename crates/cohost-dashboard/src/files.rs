@@ -1,41 +1,470 @@
 //! The UI bundle and the docs site, read from disk (DASH-SRV-HTTP-001, DASH-SRV-BUILD-001 to -005, DASH-SRV-DOCS-001 to -011).
-use crate::guards::Target;
+use crate::guards::{Target, latin1};
 use crate::routes::Fail;
-use axum::http::{HeaderMap, Method};
+use axum::body::Body;
+use axum::http::header::IF_NONE_MATCH;
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
-use std::path::{Path, PathBuf};
+use cohost_control::util::js_trim;
+use std::path::{Component, Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+/// Content types by extension (DASH-SRV-DOCS-005); the docs site and the UI bundle share them.
+const TYPES: &[(&str, &str)] = &[
+    (".html", "text/html; charset=utf-8"),
+    (".js", "text/javascript; charset=utf-8"),
+    (".mjs", "text/javascript; charset=utf-8"),
+    (".css", "text/css; charset=utf-8"),
+    (".json", "application/json"),
+    (".svg", "image/svg+xml"),
+    (".woff2", "font/woff2"),
+    (".png", "image/png"),
+    (".jpg", "image/jpeg"),
+    (".jpeg", "image/jpeg"),
+    (".webp", "image/webp"),
+    (".ico", "image/x-icon"),
+    (".txt", "text/plain; charset=utf-8"),
+];
+
+const IMMUTABLE: &str = "public, max-age=31536000, immutable";
+const HTML: &str = "text/html; charset=utf-8";
+const PLAIN: &str = "text/plain; charset=utf-8";
+
+/// The page `GET /` answers while the bundle is missing: loads nothing, names the command that builds it.
+const UI_NOT_BUILT: &str = r##"<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dashboard not built</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem}code{background:#8882;padding:.1em .3em;border-radius:4px}</style></head>
+<body><h1>Dashboard not built</h1>
+<p>The dashboard's web page has not been built yet. Run <code>mise run build</code> in the repository, then reload this page.</p>
+<p><code>mise run dashboard</code> builds it each time it starts.</p></body></html>
+"##;
+
+/// The docs site's page while it is not built: loads nothing, names the command that builds it.
+const DOCS_NOT_BUILT: &str = r##"<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Docs not built</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem}code{background:#8882;padding:.1em .3em;border-radius:4px}</style></head>
+<body><h1>Docs not built</h1>
+<p>The docs site has not been built yet. Run <code>mise run docs:build</code> in the repository, then reload this page.</p>
+<p><code>mise run dashboard</code> builds them when it starts.</p></body></html>
+"##;
+
+fn workspace_or(cwd: &Path) -> PathBuf {
+    cohost_config::paths::find_workspace_root(cwd).unwrap_or_else(|| cwd.to_path_buf())
+}
 
 /// The built UI: `services/dashboard/dist-ui` under the workspace root of `cwd`, or under `cwd` when there is none.
 // @spec DASH-SRV-BUILD-001
-pub fn locate_ui_dir(_cwd: &Path) -> PathBuf {
-    todo!()
+pub fn locate_ui_dir(cwd: &Path) -> PathBuf {
+    workspace_or(cwd).join("services/dashboard/dist-ui")
 }
 
 /// The docs directory: `docs/.vitepress/dist` under the workspace root of `cwd`, or under `cwd` when there is none.
 // @spec DASH-SRV-DOCS-001
-pub fn locate_docs_dir(_cwd: &Path) -> PathBuf {
-    todo!()
+pub fn locate_docs_dir(cwd: &Path) -> PathBuf {
+    workspace_or(cwd).join("docs/.vitepress/dist")
 }
+
+// ------------------------------------------------------------------------------------------------------------------ paths
+
+/// `path.resolve(base, rel)`: `rel` against `base` (itself when `rel` is absolute), `.`, `..` and empty parts folded away and no
+/// trailing slash, with nothing read from disk.
+fn resolve(base: &Path, rel: &str) -> PathBuf {
+    let mut parts: Vec<String> = Vec::new();
+    let walk = |text: &str, parts: &mut Vec<String>| {
+        for p in text.split('/') {
+            match p {
+                "" | "." => {}
+                ".." => {
+                    parts.pop();
+                }
+                other => parts.push(other.to_string()),
+            }
+        }
+    };
+    if rel.starts_with('/') {
+        walk(rel, &mut parts);
+    } else {
+        for c in base.components() {
+            match c {
+                Component::Normal(n) => parts.push(n.to_string_lossy().into_owned()),
+                Component::ParentDir => {
+                    parts.pop();
+                }
+                _ => {}
+            }
+        }
+        walk(rel, &mut parts);
+    }
+    let mut out = PathBuf::from("/");
+    out.extend(parts);
+    out
+}
+
+/// A directory as an absolute, folded path.
+fn root_of(dir: &Path) -> PathBuf {
+    let abs = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+    resolve(Path::new("/"), &abs.to_string_lossy())
+}
+
+fn is_file(p: &Path) -> bool {
+    std::fs::metadata(p).is_ok_and(|m| m.is_file())
+}
+
+fn real(p: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(p).ok()
+}
+
+/// `p` is `root` or lies under it, compared as text as the Node server does.
+fn inside(root: &Path, p: &Path) -> bool {
+    let (root, p) = (root.to_string_lossy(), p.to_string_lossy());
+    p == root || p.starts_with(&format!("{root}/"))
+}
+
+/// `decodeURIComponent`: every `%XX` is a byte, and the bytes must be UTF-8. `None` where JavaScript throws.
+fn decode_uri_component(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = b.get(i + 1..i + 3)?;
+            let byte = u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?;
+            if !hex.iter().all(u8::is_ascii_hexdigit) {
+                return None;
+            }
+            out.push(byte);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// The extension as `path.extname` gives it: from the last dot of the last part, none for a leading dot alone.
+fn extname(file: &Path) -> String {
+    let name = file
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match name.rfind('.') {
+        Some(i) if i > 0 && name != ".." => name[i..].to_string(),
+        _ => String::new(),
+    }
+}
+
+// ----------------------------------------------------------------------------------------------------------------- answers
+
+fn header(name: &'static str, value: &str) -> Result<(HeaderName, HeaderValue), Fail> {
+    HeaderValue::from_str(value)
+        .map(|v| (HeaderName::from_static(name), v))
+        .map_err(|e| Fail::Error(e.to_string()))
+}
+
+/// One answer: the status and headers, and the body unless the request was a `HEAD`.
+fn send(
+    head: bool,
+    status: StatusCode,
+    headers: &[(&'static str, String)],
+    body: Vec<u8>,
+) -> Result<Response, Fail> {
+    let mut r = Response::new(if head {
+        Body::empty()
+    } else {
+        Body::from(body)
+    });
+    *r.status_mut() = status;
+    for (k, v) in headers {
+        let (k, v) = header(k, v)?;
+        r.headers_mut().insert(k, v);
+    }
+    Ok(r)
+}
+
+fn plain(head: bool, status: StatusCode, body: &'static str) -> Result<Response, Fail> {
+    send(
+        head,
+        status,
+        &[
+            ("content-type", PLAIN.into()),
+            ("content-length", body.len().to_string()),
+        ],
+        body.as_bytes().to_vec(),
+    )
+}
+
+fn bad_request(head: bool) -> Result<Response, Fail> {
+    plain(head, StatusCode::BAD_REQUEST, "bad request")
+}
+
+fn not_built(head: bool, page: &'static str) -> Result<Response, Fail> {
+    send(
+        head,
+        StatusCode::SERVICE_UNAVAILABLE,
+        &[
+            ("content-type", HTML.into()),
+            ("cache-control", "no-store".into()),
+            ("content-length", page.len().to_string()),
+        ],
+        page.as_bytes().to_vec(),
+    )
+}
+
+/// The weak etag of a file: its size and its mtime in whole milliseconds, in hex.
+fn etag_of(meta: &std::fs::Metadata) -> String {
+    let ms = match meta.modified().ok().map(|t| t.duration_since(UNIX_EPOCH)) {
+        Some(Ok(d)) => (d.as_secs() as f64 * 1000.0 + f64::from(d.subsec_nanos()) / 1e6).floor(),
+        Some(Err(e)) => {
+            let d = e.duration();
+            -((d.as_secs() as f64 * 1000.0 + f64::from(d.subsec_nanos()) / 1e6).ceil())
+        }
+        None => 0.0,
+    };
+    let hex = if ms < 0.0 {
+        format!("-{:x}", (-ms) as u64)
+    } else {
+        format!("{:x}", ms as u64)
+    };
+    format!("W/\"{:x}-{hex}\"", meta.len())
+}
+
+/// Answers one regular file: read whole before the status is written (a failed read is still a 500), with `content-type`,
+/// `content-length`, `nosniff`, a weak size-and-mtime etag, `immutable` caching for a file under `assets/` and `no-cache`
+/// otherwise, and a 304 when `If-None-Match` lists the etag or is `*`.
+// @spec DASH-SRV-DOCS-005, DASH-SRV-DOCS-006, DASH-SRV-BUILD-003
+fn serve_file(headers: &HeaderMap, head: bool, root: &Path, file: &Path) -> Result<Response, Fail> {
+    let body = std::fs::read(file)?;
+    let meta = std::fs::metadata(file)?;
+    let etag = etag_of(&meta);
+    let relative = file.strip_prefix(root).ok();
+    let under_assets = relative.is_some_and(|r| {
+        r.components().count() > 1
+            && r.components()
+                .next()
+                .is_some_and(|c| c.as_os_str() == "assets")
+    });
+    let cache = if under_assets { IMMUTABLE } else { "no-cache" };
+    let inm: Vec<String> = headers.get_all(IF_NONE_MATCH).iter().map(latin1).collect();
+    let bare = |t: &str| {
+        let t = js_trim(t);
+        t.strip_prefix("W/").unwrap_or(t).to_string()
+    };
+    if !inm.is_empty() {
+        let inm = inm.join(", ");
+        if js_trim(&inm) == "*" || inm.split(',').any(|t| bare(t) == bare(&etag)) {
+            return send(
+                head,
+                StatusCode::NOT_MODIFIED,
+                &[("etag", etag), ("cache-control", cache.into())],
+                Vec::new(),
+            );
+        }
+    }
+    let kind = TYPES
+        .iter()
+        .find(|(ext, _)| *ext == extname(file).to_lowercase())
+        .map_or("application/octet-stream", |(_, k)| k);
+    send(
+        head,
+        StatusCode::OK,
+        &[
+            ("content-type", kind.into()),
+            ("content-length", body.len().to_string()),
+            ("x-content-type-options", "nosniff".into()),
+            ("etag", etag),
+            ("cache-control", cache.into()),
+        ],
+        body,
+    )
+}
+
+fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+// -------------------------------------------------------------------------------------------------------------------- the UI
 
 /// The UI's own requests: `GET /` and `GET`/`HEAD` for `/assets/*` and `/favicon.svg`. `None` for anything else.
 // @spec DASH-SRV-HTTP-001, DASH-SRV-BUILD-003, DASH-SRV-BUILD-004, DASH-SRV-BUILD-005
 pub fn handle_ui(
-    _dir: &Path,
-    _cohost_name: &str,
-    _method: &Method,
-    _headers: &HeaderMap,
-    _target: &Target,
+    dir: &Path,
+    cohost_name: &str,
+    method: &Method,
+    headers: &HeaderMap,
+    target: &Target,
 ) -> Option<Result<Response, Fail>> {
-    todo!()
+    let path = target.path.as_str();
+    let root = root_of(dir);
+    if path == "/" {
+        if method != Method::GET {
+            return None;
+        }
+        let index = root.join("index.html");
+        if !is_file(&index) {
+            return Some(not_built(false, UI_NOT_BUILT));
+        }
+        let page = match std::fs::read(&index) {
+            // Read as UTF-8 text the way the Node server reads it: a byte that is not UTF-8 becomes U+FFFD.
+            Ok(bytes) => String::from_utf8_lossy(&bytes)
+                .replace("__COHOST_NAME__", &escape_html(cohost_name))
+                .into_bytes(),
+            Err(e) => return Some(Err(e.into())),
+        };
+        return Some(send(
+            false,
+            StatusCode::OK,
+            &[
+                ("content-type", HTML.into()),
+                ("cache-control", "no-cache".into()),
+                ("content-length", page.len().to_string()),
+            ],
+            page,
+        ));
+    }
+    if path != "/favicon.svg" && !path.starts_with("/assets/") {
+        return None;
+    }
+    if method != Method::GET && method != Method::HEAD {
+        return None;
+    }
+    let head = method == Method::HEAD;
+    let rel = decode_uri_component(&path[1..]).unwrap_or_else(|| "\0".into());
+    if rel.contains('\0') {
+        return Some(bad_request(head));
+    }
+    let file = resolve(&root, &rel);
+    let rp = real(&file);
+    let real_root = real(&root).unwrap_or_else(|| root.clone());
+    if !inside(&root, &file) || !rp.is_some_and(|rp| inside(&real_root, &rp)) || !is_file(&file) {
+        return Some(plain(head, StatusCode::NOT_FOUND, "not found"));
+    }
+    Some(serve_file(headers, head, &root, &file))
+}
+
+// ------------------------------------------------------------------------------------------------------------------ the docs
+
+#[derive(PartialEq, Eq)]
+enum Where {
+    Ok,
+    Outside,
+    Missing,
 }
 
 /// `GET`/`HEAD` for `/cohost` and `/cohost/...` from the built docs; `None` for anything else.
 // @spec DASH-SRV-DOCS-001, DASH-SRV-DOCS-002, DASH-SRV-DOCS-003, DASH-SRV-DOCS-004, DASH-SRV-DOCS-005, DASH-SRV-DOCS-006, DASH-SRV-DOCS-007, DASH-SRV-DOCS-008, DASH-SRV-DOCS-009, DASH-SRV-DOCS-010, DASH-SRV-DOCS-011
 pub fn handle_docs(
-    _dir: &Path,
-    _method: &Method,
-    _headers: &HeaderMap,
-    _target: &Target,
+    dir: &Path,
+    method: &Method,
+    headers: &HeaderMap,
+    target: &Target,
 ) -> Option<Result<Response, Fail>> {
-    todo!()
+    let path = target.path.as_str();
+    if path != "/cohost" && !path.starts_with("/cohost/") {
+        return None;
+    }
+    if method != Method::GET && method != Method::HEAD {
+        return None; // the catch-all 404 answers it
+    }
+    let head = method == Method::HEAD;
+    let root = root_of(dir);
+
+    // 1. Built?
+    if !is_file(&root.join("index.html")) {
+        return Some(not_built(head, DOCS_NOT_BUILT));
+    }
+
+    // 2. Decode and guard.
+    let remainder = if path == "/cohost" {
+        ""
+    } else {
+        &path["/cohost/".len()..]
+    };
+    let rem = decode_uri_component(remainder).unwrap_or_else(|| "\0".into());
+    if rem.contains('\0') {
+        return Some(bad_request(head));
+    }
+
+    let real_root = real(&root).unwrap_or_else(|| root.clone());
+    let not_found = || -> Result<Response, Fail> {
+        let page = root.join("404.html");
+        if real(&page).is_some_and(|rp| inside(&real_root, &rp)) && is_file(&page) {
+            let body = std::fs::read(&page)?;
+            return send(
+                head,
+                StatusCode::NOT_FOUND,
+                &[
+                    ("content-type", HTML.into()),
+                    ("content-length", body.len().to_string()),
+                    ("x-content-type-options", "nosniff".into()),
+                    ("cache-control", "no-cache".into()),
+                ],
+                body,
+            );
+        }
+        plain(head, StatusCode::NOT_FOUND, "not found")
+    };
+
+    let target_path = resolve(&root, &rem);
+    if !inside(&root, &target_path) {
+        return Some(not_found());
+    }
+    let check = |p: &Path| {
+        if !inside(&root, p) {
+            return Where::Outside;
+        }
+        match real(p) {
+            None => Where::Missing,
+            Some(rp) if inside(&real_root, &rp) => Where::Ok,
+            Some(_) => Where::Outside,
+        }
+    };
+
+    // 3. Resolve.
+    let slash = if rem.is_empty() {
+        path == "/cohost/"
+    } else {
+        rem.ends_with('/')
+    };
+    let candidates: Vec<PathBuf> = if path == "/cohost" {
+        Vec::new()
+    } else if slash {
+        vec![resolve(&target_path, "index.html")]
+    } else {
+        let mut with_html = target_path.clone().into_os_string();
+        with_html.push(".html");
+        vec![target_path.clone(), PathBuf::from(with_html)]
+    };
+    for c in &candidates {
+        match check(c) {
+            Where::Outside => return Some(not_found()),
+            Where::Ok if is_file(c) => return Some(serve_file(headers, head, &root, c)),
+            _ => {}
+        }
+    }
+    if !slash {
+        let idx = resolve(&target_path, "index.html");
+        let (dir_state, idx_state) = (check(&target_path), check(&idx));
+        if dir_state == Where::Outside || idx_state == Where::Outside {
+            return Some(not_found());
+        }
+        if dir_state == Where::Ok
+            && idx_state == Where::Ok
+            && is_file(&idx)
+            && std::fs::metadata(&target_path).is_ok_and(|m| m.is_dir())
+        {
+            let location = format!("{path}/{}", target.search);
+            return Some(send(
+                head,
+                StatusCode::MOVED_PERMANENTLY,
+                &[("location", location), ("content-length", "0".into())],
+                Vec::new(),
+            ));
+        }
+    }
+    Some(not_found())
 }

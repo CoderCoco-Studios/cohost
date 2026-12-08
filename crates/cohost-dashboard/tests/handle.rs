@@ -59,6 +59,8 @@ fn world(dashboard: Value) -> World {
         s.write(&change, &WriteOptions::default()).unwrap(),
         WriteResult::Committed { .. }
     ));
+    s.set_token("test-control-token-0123456789abcdef-0123")
+        .unwrap();
     World {
         _base: base,
         data,
@@ -339,4 +341,18 @@ async fn the_first_unlock_url_goes_once_to_the_opener_the_binary_set_and_to_none
     let (h, _w, _, _) = start_on_free_ports(None, json!({}), &none).await;
     assert_eq!(urls.lock().unwrap().len(), 1, "no opener, nothing opened");
     h.stop().await;
+}
+
+// @spec DSRV-LAY-003, DSRV-LAY-002
+#[test]
+fn the_binarys_options_set_the_opener_only_for_open_and_the_app_leaves_it_unset() {
+    let flags = |open| DashboardFlags {
+        open,
+        ..DashboardFlags::default()
+    };
+    assert!(
+        Options::headless(flags(true)).open.is_some(),
+        "--open hands the first unlock link to the platform's opener"
+    );
+    assert!(Options::headless(flags(false)).open.is_none());
 }

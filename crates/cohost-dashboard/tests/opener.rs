@@ -214,7 +214,7 @@ fn the_opener_runs_in_its_own_process_group_so_ctrl_c_on_the_dashboard_does_not_
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("stat");
     // `cat` reads its own /proc stat: its parent is the shell, and the shell leads its group when it was started in a new one.
-    let script = r#"cat /proc/self/stat > "$1""#;
+    let script = r#"cat /proc/self/stat > "$1"; :"#;
     let r = spawn_opener(
         "sh",
         &[

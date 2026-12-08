@@ -347,24 +347,28 @@ pub const HOSTS: &[(Option<&str>, bool)] = &[
     (None, false),
 ];
 
-/// Reads one response off a connection that stays open: the head, then as many body bytes as its `content-length` says.
+/// Reads one response off a connection that stays open: the head, then exactly as many body bytes as its `content-length` says, so
+/// the next response is left unread.
 pub async fn read_response(s: &mut TcpStream) -> Resp {
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 4096];
-    loop {
-        let n = tokio::time::timeout(Duration::from_secs(10), s.read(&mut chunk))
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        let n = tokio::time::timeout(Duration::from_secs(10), s.read(&mut byte))
             .await
             .expect("a response in time")
             .unwrap();
         assert!(n > 0, "the connection closed before a whole response");
-        buf.extend_from_slice(&chunk[..n]);
-        let r = parse_response(&buf);
-        let len: usize = r
-            .header("content-length")
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0);
-        if r.head.ends_with("\r\n\r\n") && r.body.len() >= len {
-            return r;
-        }
+        head.push(byte[0]);
     }
+    let r = parse_response(&head);
+    let len: usize = r
+        .header("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let mut body = vec![0u8; len];
+    tokio::time::timeout(Duration::from_secs(10), s.read_exact(&mut body))
+        .await
+        .expect("a whole body in time")
+        .unwrap();
+    Resp { body, ..r }
 }

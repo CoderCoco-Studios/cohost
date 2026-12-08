@@ -561,11 +561,16 @@ async fn head_answers_the_status_and_headers_get_would_with_no_body() {
         let h = raw(f.port, "HEAD", p, &extra, b"").await;
         assert_eq!(h.status, g.status, "{p}");
         let strip = |r: &Resp| {
-            r.headers
+            let mut h: Vec<_> = r
+                .headers
                 .iter()
                 .filter(|(k, _)| !k.eq_ignore_ascii_case("date"))
+                // The HTTP layer frames a HEAD 304 with `content-length: 0`; framing is hyper's (DSRV-HTTP-006).
+                .filter(|(k, _)| r.status != 304 || !k.eq_ignore_ascii_case("content-length"))
                 .cloned()
-                .collect::<Vec<_>>()
+                .collect();
+            h.sort();
+            h
         };
         assert_eq!(strip(&h), strip(&g), "{p}");
         assert!(h.body.is_empty(), "{p}");

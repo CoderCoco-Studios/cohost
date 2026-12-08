@@ -1,70 +1,166 @@
 //! The gate and the unlock routes (DASH-SRV-CTRL-011, DASH-SHELL-UNL-002 to -008): the one function that decides every
 //! control-token gate, the session cookie, the unlock nonces and their three routes.
-use crate::guards::Target;
+use crate::guards::{Target, host_text, is_state_changing, latin1, origin_allowed, origin_text};
 use crate::routes::{App, Fail};
-use axum::http::{HeaderMap, Method};
+use axum::body::Body;
+use axum::http::header::{AUTHORIZATION, COOKIE, SET_COOKIE};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use cohost_control::config::bearer_ok;
+use cohost_control::util::js_trim;
 use cohost_store::error::StoreError;
 use cohost_store::keys::Key;
 use cohost_store::store::Store;
 use cohost_store::token::{BearerChecker, BearerResult};
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
+use std::collections::VecDeque;
 use std::future::Future;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The session cookie the unlock link sets (DASH-SHELL-UNL-003).
 pub const SESSION_COOKIE: &str = "cohost_session";
 /// 90 days: a new link is one `mise run dashboard:unlock` away.
 pub const SESSION_MAX_AGE: u64 = 7_776_000;
 
+fn b64(bytes: &[u8]) -> String {
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn random<const N: usize>() -> [u8; N] {
+    let mut b = [0u8; N];
+    getrandom::fill(&mut b).expect("the operating system's random source");
+    b
+}
+
+fn mac(key: &Key, id: &str) -> String {
+    let mut m =
+        <Hmac<Sha256> as KeyInit>::new_from_slice(key).expect("an HMAC takes a key of any length");
+    m.update(id.as_bytes());
+    b64(&m.finalize().into_bytes())
+}
+
+/// Equal bytes, compared in time that depends on the length alone.
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// A new session cookie value, `<id>.<mac>` under the session key (DASH-SHELL-UNL-005). Nothing is stored: the MAC alone makes it
 /// valid.
 // @spec DASH-SHELL-UNL-005
-pub fn new_session(_key: &Key) -> String {
-    todo!()
+pub fn new_session(key: &Key) -> String {
+    let id = b64(&random::<16>());
+    format!("{id}.{}", mac(key, &id))
 }
 
 /// True when `value` is a session made under `key`, compared in constant time (DASH-SHELL-UNL-005); false with no key.
 // @spec DASH-SHELL-UNL-005
-pub fn session_valid(_key: Option<&Key>, _value: Option<&str>) -> bool {
-    todo!()
+pub fn session_valid(key: Option<&Key>, value: Option<&str>) -> bool {
+    let (Some(key), Some(value)) = (key, value) else {
+        return false;
+    };
+    match value.find('.') {
+        Some(dot) if dot > 0 => {
+            let want = mac(key, &value[..dot]);
+            same_bytes(&value.as_bytes()[dot + 1..], want.as_bytes())
+        }
+        _ => false,
+    }
 }
 
 /// The value of the session cookie in the text of a `Cookie` header, or `None`.
-pub fn session_cookie(_header: Option<&str>) -> Option<String> {
-    todo!()
+pub fn session_cookie(header: Option<&str>) -> Option<String> {
+    header?.split(';').find_map(|part| {
+        let eq = part.find('=').filter(|eq| *eq > 0)?;
+        (js_trim(&part[..eq]) == SESSION_COOKIE).then(|| js_trim(&part[eq + 1..]).to_string())
+    })
+}
+
+/// The `Cookie` header's text: several headers are joined with `; `, as the HTTP parser keeps them.
+fn cookie_text(headers: &HeaderMap) -> Option<String> {
+    let all: Vec<String> = headers.get_all(COOKIE).iter().map(latin1).collect();
+    (!all.is_empty()).then(|| all.join("; "))
+}
+
+struct Nonces {
+    /// Oldest first, each with the time it stops being accepted.
+    held: VecDeque<(String, i64)>,
+    base: Option<String>,
 }
 
 /// The nonces of the unlock link: 32 random bytes each, accepted once within 10 minutes, at most 16 unused (DASH-SHELL-UNL-002).
 // @spec DASH-SHELL-UNL-002
-pub struct UnlockLinks {}
+pub struct UnlockLinks {
+    now: Arc<dyn Fn() -> i64 + Send + Sync>,
+    ttl_ms: i64,
+    max: usize,
+    state: Mutex<Nonces>,
+}
+
+fn wall_clock_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
 
 impl UnlockLinks {
     pub fn new() -> Self {
-        todo!()
+        Self::with_clock(Arc::new(wall_clock_ms), 10 * 60_000, 16)
     }
 
     /// Links on `now`, a wall clock in milliseconds, so time the machine spent suspended counts too.
-    pub fn with_clock(_now: Arc<dyn Fn() -> i64 + Send + Sync>, _ttl_ms: i64, _max: usize) -> Self {
-        todo!()
+    pub fn with_clock(now: Arc<dyn Fn() -> i64 + Send + Sync>, ttl_ms: i64, max: usize) -> Self {
+        UnlockLinks {
+            now,
+            ttl_ms,
+            max,
+            state: Mutex::new(Nonces {
+                held: VecDeque::new(),
+                base: None,
+            }),
+        }
     }
 
     /// A fresh nonce.
     pub fn issue(&self) -> String {
-        todo!()
+        let n = b64(&random::<32>());
+        let until = (self.now)().saturating_add(self.ttl_ms);
+        let mut s = lock(&self.state);
+        s.held.push_back((n.clone(), until));
+        while s.held.len() > self.max {
+            s.held.pop_front();
+        }
+        n
     }
 
     /// True, once, for a nonce issued here within its lifetime; it is gone afterwards either way.
-    pub fn consume(&self, _nonce: Option<&str>) -> bool {
-        todo!()
+    pub fn consume(&self, nonce: Option<&str>) -> bool {
+        let Some(n) = nonce.filter(|n| !n.is_empty()) else {
+            return false;
+        };
+        let until = {
+            let mut s = lock(&self.state);
+            let Some(i) = s.held.iter().position(|(held, _)| held == n) else {
+                return false;
+            };
+            s.held.remove(i).map_or(0, |(_, until)| until)
+        };
+        (self.now)() <= until
     }
 
     /// The full-surface address and port links name, set once the listener is bound (DASH-SHELL-UNL-001, DASH-SHELL-UNL-006).
-    pub fn set_base(&self, _base: String) {
-        todo!()
+    pub fn set_base(&self, base: String) {
+        lock(&self.state).base = Some(base);
     }
 
     pub fn base(&self) -> Option<String> {
-        todo!()
+        lock(&self.state).base.clone()
     }
 }
 
@@ -77,66 +173,123 @@ impl Default for UnlockLinks {
 /// Where the dashboard bound to `bind` is reached from this machine: the bound address, an unspecified one at the loopback address of
 /// its family, an IPv6 address in brackets.
 // @spec DASH-SHELL-UNL-001, DASH-SHELL-UNL-007
-pub fn unlock_base(_bind: &str, _port: u16) -> String {
-    todo!()
+pub fn unlock_base(bind: &str, port: u16) -> String {
+    let host = match bind {
+        "0.0.0.0" | "" => "127.0.0.1",
+        "::" => "::1",
+        other => other,
+    };
+    if host.contains(':') {
+        format!("http://[{host}]:{port}")
+    } else {
+        format!("http://{host}:{port}")
+    }
 }
 
 /// The unlock link of DASH-SHELL-UNL-001.
-pub fn unlock_url(_base: &str, _nonce: &str) -> String {
-    todo!()
+pub fn unlock_url(base: &str, nonce: &str) -> String {
+    format!("{base}/unlock?n={nonce}")
 }
 
 /// The terminal line of DASH-SHELL-UNL-001.
-pub fn unlock_line(_base: &str, _nonce: &str) -> String {
-    todo!()
+pub fn unlock_line(base: &str, nonce: &str) -> String {
+    format!("Unlock this browser: {}", unlock_url(base, nonce))
 }
 
 /// The answer to a link that is not valid (DASH-SHELL-UNL-004): static, the same bytes for every request.
-pub const BAD_LINK_PAGE: &str = "";
+pub const BAD_LINK_PAGE: &str = r##"<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Unlock link not valid</title></head>
+<body style="font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5">
+<h1>This unlock link is not valid</h1>
+<p>It was already used, it expired (a link lasts 10 minutes), or it is from an earlier start of the dashboard.</p>
+<p>Get a new one: run <code>mise run dashboard:unlock</code> in the cohost folder, or restart the dashboard (<code>mise run dashboard</code>) and open the link it prints in its terminal.</p>
+<p>If this browser is already unlocked, <a href="/">open the dashboard</a>.</p>
+</body>
+</html>
+"##;
 
 /// What the one gate checks against (DASH-SRV-CTRL-011): the settings store's token verifier and its session key.
 pub struct Gate {
-    _store: Arc<Mutex<Store>>,
-    _checker: Arc<BearerChecker>,
+    store: Arc<Mutex<Store>>,
+    checker: Arc<BearerChecker>,
 }
 
 impl Gate {
-    pub fn new(_store: Arc<Mutex<Store>>) -> Self {
-        todo!()
+    pub fn new(store: Arc<Mutex<Store>>) -> Self {
+        Gate {
+            store,
+            checker: Arc::new(BearerChecker::new()),
+        }
     }
 
-    /// Checks a presented bearer value (DSRV-LAY-005).
-    pub async fn verify(&self, _token: &str) -> Result<BearerResult, StoreError> {
-        todo!()
+    /// Checks a presented bearer value (DSRV-LAY-005): the store is locked to read the verifier before the check and to adopt the
+    /// listener key after a value verifies, the check itself is submitted to the checker's own thread, and this waits for its answer
+    /// holding no thread and no lock.
+    pub async fn verify(&self, token: &str) -> Result<BearerResult, StoreError> {
+        let store = self.store.clone();
+        let verifier = tokio::task::spawn_blocking(move || lock(&store).verifier_text())
+            .await
+            .map_err(|e| StoreError::new("internal", e.to_string()))??;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.checker.submit(verifier, token.to_string(), move |r| {
+            let _ = tx.send(r);
+        });
+        let result = rx.await.map_err(|_| {
+            StoreError::new("internal", "the bearer check ended without an answer")
+        })??;
+        if result == BearerResult::Ok {
+            // The store is locked once more, only to keep the ears listener key a verified value derives when it holds none.
+            let (store, value) = (self.store.clone(), token.to_string());
+            tokio::task::spawn_blocking(move || lock(&store).adopt_listener_key(&value))
+                .await
+                .map_err(|e| StoreError::new("internal", e.to_string()))??;
+        }
+        Ok(result)
     }
 
     /// The store's session key, `None` when none can be read.
     pub async fn session_key(&self) -> Option<Key> {
-        todo!()
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || lock(&store).session_key().ok().flatten())
+            .await
+            .ok()
+            .flatten()
     }
 
     /// True when the request carries a valid session cookie, whatever its method and `Origin`.
-    pub async fn has_session(&self, _headers: &HeaderMap) -> bool {
-        todo!()
+    pub async fn has_session(&self, headers: &HeaderMap) -> bool {
+        let cookie = session_cookie(cookie_text(headers).as_deref());
+        session_valid(self.session_key().await.as_ref(), cookie.as_deref())
     }
 
     /// The one decision of DASH-SRV-CTRL-011 over the store.
     pub async fn authorized(
         &self,
-        _method: &Method,
-        _headers: &HeaderMap,
+        method: &Method,
+        headers: &HeaderMap,
     ) -> Result<BearerResult, StoreError> {
-        todo!()
+        authorize(
+            method,
+            headers,
+            |t| async move { self.verify(&t).await },
+            || self.session_key(),
+        )
+        .await
     }
 }
 
 /// The one decision every control-token gate makes (DASH-SRV-CTRL-011), over a verifier and a session key.
+///
+/// A request that carries `Authorization` is judged by that header alone: `Bearer <token>` that the verifier accepts, `Busy` when
+/// too many checks wait. One without it passes on a valid session cookie whose request names its own origin (or, for a read, names
+/// none). Nothing else lifts it: not a loopback bind, not a loopback peer.
 // @spec DASH-SRV-CTRL-011
 pub async fn authorize<E, V, VF, K, KF>(
-    _method: &Method,
-    _headers: &HeaderMap,
-    _verify: V,
-    _session_key: K,
+    method: &Method,
+    headers: &HeaderMap,
+    verify: V,
+    session_key: K,
 ) -> Result<BearerResult, E>
 where
     V: FnOnce(String) -> VF,
@@ -144,32 +297,187 @@ where
     K: FnOnce() -> KF,
     KF: Future<Output = Option<Key>>,
 {
-    todo!()
+    if let Some(auth) = headers.get(AUTHORIZATION) {
+        let mut token = None;
+        let judged = bearer_ok(Some(&latin1(auth)), |t| {
+            token = Some(t.to_string());
+            BearerResult::Ok
+        });
+        return match (judged, token) {
+            (BearerResult::Ok, Some(t)) => verify(t).await,
+            (other, _) => Ok(other),
+        };
+    }
+    let cookie = session_cookie(cookie_text(headers).as_deref());
+    if !session_valid(session_key().await.as_ref(), cookie.as_deref()) {
+        return Ok(BearerResult::Bad);
+    }
+    let counts = match origin_text(headers) {
+        None => !is_state_changing(method.as_str()),
+        Some(origin) => origin_allowed(&origin, host_text(headers).as_deref()),
+    };
+    Ok(if counts {
+        BearerResult::Ok
+    } else {
+        BearerResult::Bad
+    })
+}
+
+fn with_headers(
+    status: StatusCode,
+    headers: &[(&'static str, &'static str)],
+    body: Body,
+) -> Response {
+    let mut r = Response::new(body);
+    *r.status_mut() = status;
+    for (k, v) in headers {
+        r.headers_mut()
+            .insert(HeaderName::from_static(k), HeaderValue::from_static(v));
+    }
+    r
 }
 
 /// The gate's refusal: 401 with `www-authenticate: Bearer`, or, when the check was not run because too many wait, 429 with
 /// `retry-after: 1` (STORE-TOK-003); as JSON `{ok: false, detail}` or, for the plain routes, as text.
-pub fn unauthorized(_json: bool, _busy: bool) -> Response {
-    todo!()
+pub fn unauthorized(json: bool, busy: bool) -> Response {
+    let status = if busy {
+        StatusCode::TOO_MANY_REQUESTS
+    } else {
+        StatusCode::UNAUTHORIZED
+    };
+    let challenge = if busy {
+        ("retry-after", "1")
+    } else {
+        ("www-authenticate", "Bearer")
+    };
+    let detail = if busy {
+        "too many token checks are waiting; try again in a second"
+    } else {
+        "unauthorized"
+    };
+    if json {
+        let body = serde_json::json!({"ok": false, "detail": detail}).to_string();
+        return with_headers(
+            status,
+            &[
+                ("content-type", "application/json"),
+                ("cache-control", "no-store"),
+                challenge,
+            ],
+            Body::from(body),
+        );
+    }
+    with_headers(status, &[challenge], Body::from(detail))
 }
 
 /// Runs the gate: `Ok(None)` when the request may go on, otherwise the refusal to answer.
 pub async fn pass(
-    _gate: &Gate,
-    _method: &Method,
-    _headers: &HeaderMap,
-    _json: bool,
+    gate: &Gate,
+    method: &Method,
+    headers: &HeaderMap,
+    json: bool,
 ) -> Result<Option<Response>, Fail> {
-    todo!()
+    match gate.authorized(method, headers).await {
+        Ok(BearerResult::Ok) => Ok(None),
+        Ok(other) => Ok(Some(unauthorized(json, other == BearerResult::Busy))),
+        Err(e) => Err(Fail::Error(e.message)),
+    }
+}
+
+fn session_set_cookie(value: &str, max_age: u64) -> String {
+    format!("{SESSION_COOKIE}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age}")
+}
+
+fn redirect_home(cookie: Option<String>) -> Result<Response, Fail> {
+    let mut r = with_headers(
+        StatusCode::SEE_OTHER,
+        &[
+            ("location", "/"),
+            ("cache-control", "no-store"),
+            ("referrer-policy", "no-referrer"),
+        ],
+        Body::empty(),
+    );
+    if let Some(c) = cookie {
+        let v = HeaderValue::from_str(&c).map_err(|e| Fail::Error(e.to_string()))?;
+        r.headers_mut().insert(SET_COOKIE, v);
+    }
+    Ok(r)
+}
+
+fn json_ok(value: serde_json::Value) -> Response {
+    with_headers(
+        StatusCode::OK,
+        &[
+            ("content-type", "application/json"),
+            ("cache-control", "no-store"),
+        ],
+        Body::from(value.to_string()),
+    )
 }
 
 /// `GET /unlock?n=`, `POST /unlock/link` and `POST /unlock/forget`. `None` for any other request.
 // @spec DASH-SHELL-UNL-003, DASH-SHELL-UNL-004, DASH-SHELL-UNL-006, DASH-SHELL-UNL-008
 pub async fn handle_unlock(
-    _app: &App,
-    _method: &Method,
-    _headers: &HeaderMap,
-    _target: &Target,
+    app: &App,
+    method: &Method,
+    headers: &HeaderMap,
+    target: &Target,
 ) -> Option<Result<Response, Fail>> {
-    todo!()
+    match (method.as_str(), target.path.as_str()) {
+        ("GET", "/unlock") => {
+            let ok = app.links.consume(target.param("n"));
+            // The browser the link already unlocked may open it again (a second click on the terminal line, a restored tab): it
+            // goes on to its unlocked dashboard, keeping the session it holds.
+            if !ok && app.gate.has_session(headers).await {
+                return Some(redirect_home(None));
+            }
+            let key = app.gate.session_key().await;
+            let Some(key) = key.filter(|_| ok) else {
+                return Some(Ok(with_headers(
+                    StatusCode::BAD_REQUEST,
+                    &[
+                        ("content-type", "text/html; charset=utf-8"),
+                        ("cache-control", "no-store"),
+                        ("referrer-policy", "no-referrer"),
+                    ],
+                    Body::from(BAD_LINK_PAGE),
+                )));
+            };
+            Some(redirect_home(Some(session_set_cookie(
+                &new_session(&key),
+                SESSION_MAX_AGE,
+            ))))
+        }
+        ("POST", "/unlock/link") => {
+            // The one gate: the token, or the session cookie of an unlocked browser minting a link for another (DASH-SRV-CTRL-011).
+            match pass(&app.gate, method, headers, true).await {
+                Ok(Some(refusal)) => return Some(Ok(refusal)),
+                Ok(None) => {}
+                Err(e) => return Some(Err(e)),
+            }
+            let base = app.links.base().unwrap_or_else(|| {
+                format!(
+                    "http://{}",
+                    host_text(headers).unwrap_or_else(|| "127.0.0.1".into())
+                )
+            });
+            let url = unlock_url(&base, &app.links.issue());
+            Some(Ok(json_ok(serde_json::json!({"ok": true, "url": url}))))
+        }
+        // Removing access needs no credential; the Host and Origin checks in front of the handler keep another site from sending it.
+        ("POST", "/unlock/forget") => {
+            let mut r = with_headers(
+                StatusCode::NO_CONTENT,
+                &[("cache-control", "no-store")],
+                Body::empty(),
+            );
+            r.headers_mut().insert(
+                SET_COOKIE,
+                HeaderValue::from_str(&session_set_cookie("", 0)).ok()?,
+            );
+            Some(Ok(r))
+        }
+        _ => None,
+    }
 }

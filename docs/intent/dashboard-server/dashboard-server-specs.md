@@ -18,6 +18,7 @@ In these specs, the *crate* is `crates/cohost-dashboard`; the *binary* is its `c
 - [ ] **DSRV-PAR-002**: The conformance suite shall start a server as a child process through a test daemon, with a real Redis, a temporary data directory, a fake voice upstream and a fake Docker executable on `PATH`, drive it with HTTP and WebSocket clients, and assert the leaf specs' observable behavior, and while the Node server exists every assertion shall run against both the Node server and the crate and shall hold on each.
 - [ ] **DSRV-PAR-003**: Every module of the crate shall have Rust tests, written before the module, that port the TypeScript tests exercising the same module and cite the specs they cover.
 - [ ] **DSRV-PAR-004**: When a leaf spec names Node, `node:http`, `ws` or the Node process, the slice that lands the behavior it describes shall reword that spec and its design text to describe the behavior without the library.
+- [x] **DSRV-PAR-005**: When `mise run test:conformance` runs, it shall build the Rust dashboard binary and run the conformance suite against the Node server and the binary, starting no container and using no running Redis.
 
 ## Transport
 

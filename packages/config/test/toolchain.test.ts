@@ -372,7 +372,7 @@ test("typecheck runs tsc -b, the dashboard UI's check, then tsc -p over every no
   assert.ok(!checked.includes("services/avatar/test/tsconfig.json"), "avatar's tests are a tsc -b project");
 });
 
-// @spec DEPLOY-TOOL-012
+// @spec DEPLOY-TOOL-012, DSRV-PAR-005
 test("test:rust runs the Rust tests and the Windows check; test and test:only run the TypeScript suite with the test tsconfig", () => {
   assert.deepEqual(task("test:rust").run, ["cargo test --workspace", "cargo check --target x86_64-pc-windows-msvc -p cohost-desktop-audio"]);
   const suite = 'scripts/test-env.sh node --import tsx --test "packages/*/test/*.test.ts" "services/*/test/*.test.ts" "services/*/test/ui/*.test.tsx"';

@@ -1,0 +1,97 @@
+[
+  {
+    "input": "{\"level\":30,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"url\":\"http://127.0.0.1:3000\",\"lanPort\":3001,\"msg\":\"dashboard online\"}\n",
+    "plain": "14:03:22.517 INFO  dashboard: dashboard online url=http://127.0.0.1:3000 lanPort=3001\n",
+    "colour": "14:03:22.517 \u001b[32mINFO\u001b[39m  dashboard: dashboard online url=http://127.0.0.1:3000 lanPort=3001\n"
+  },
+  {
+    "input": "{\"level\":40,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"msg\":\"plain warn\"}\n",
+    "plain": "14:03:22.517 WARN  dashboard: plain warn\n",
+    "colour": "14:03:22.517 \u001b[33mWARN\u001b[39m  dashboard: plain warn\n"
+  },
+  {
+    "input": "{\"level\":50,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"path\":\"(unparsable)\",\"err\":\"TypeError: Invalid URL\",\"msg\":\"request failed\"}\n",
+    "plain": "14:03:22.517 ERROR dashboard: request failed path=(unparsable) err=\"TypeError: Invalid URL\"\n",
+    "colour": "14:03:22.517 \u001b[31mERROR\u001b[39m dashboard: request failed path=(unparsable) err=\"TypeError: Invalid URL\"\n"
+  },
+  {
+    "input": "{\"level\":30,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"token\":\"[Redacted]\",\"n\":1,\"nested\":{\"Authorization\":\"[Redacted]\",\"ok\":true,\"api_key\":\"[Redacted]\",\"list\":[{\"cookie\":\"[Redacted]\",\"a\":1}]},\"msg\":\"redaction\"}\n",
+    "plain": "14:03:22.517 INFO  dashboard: redaction token=[Redacted] n=1\n    nested:\n      {\n        \"Authorization\": \"[Redacted]\",\n        \"ok\": true,\n        \"api_key\": \"[Redacted]\",\n        \"list\": [\n          {\n            \"cookie\": \"[Redacted]\",\n            \"a\": 1\n          }\n        ]\n      }\n",
+    "colour": "14:03:22.517 \u001b[32mINFO\u001b[39m  dashboard: redaction token=[Redacted] n=1\n    nested:\n      {\n        \"Authorization\": \"[Redacted]\",\n        \"ok\": true,\n        \"api_key\": \"[Redacted]\",\n        \"list\": [\n          {\n            \"cookie\": \"[Redacted]\",\n            \"a\": 1\n          }\n        ]\n      }\n"
+  },
+  {
+    "input": "{\"level\":30,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"Password\":\"[Redacted]\",\"apikey\":\"[Redacted]\",\"Secret\":\"[Redacted]\",\"other\":\"kept\",\"msg\":\"case-insensitive keys\"}\n",
+    "plain": "14:03:22.517 INFO  dashboard: case-insensitive keys Password=[Redacted] apikey=[Redacted] Secret=[Redacted] other=kept\n",
+    "colour": "14:03:22.517 \u001b[32mINFO\u001b[39m  dashboard: case-insensitive keys Password=[Redacted] apikey=[Redacted] Secret=[Redacted] other=kept\n"
+  },
+  {
+    "input": "{\"level\":20,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"a\":1.5,\"b\":null,\"c\":false,\"s\":\"line\\nbreak \\\"q\\\" \\t tab \\u0001  é 日本\",\"msg\":\"multi\\nline\"}\n",
+    "plain": "14:03:22.517 DEBUG dashboard: multi a=1.5 b=null c=false s=\"line\\nbreak \\\"q\\\" \\t tab \\u0001 \\u007f é 日本\"\n    line\n",
+    "colour": "14:03:22.517 \u001b[34mDEBUG\u001b[39m dashboard: multi a=1.5 b=null c=false s=\"line\\nbreak \\\"q\\\" \\t tab \\u0001 \\u007f é 日本\"\n    line\n"
+  },
+  {
+    "input": "{\"level\":60,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"err\":{\"type\":\"Object\",\"message\":\"boom\",\"stack\":\"Error: boom\\n    at x (f.js:1:1)\",\"code\":\"E1\"},\"msg\":\"uncaught exception\"}\n",
+    "plain": "14:03:22.517 FATAL dashboard: uncaught exception\n    err:\n      Error: boom\n          at x (f.js:1:1)\n      {\"code\":\"E1\"}\n",
+    "colour": "14:03:22.517 \u001b[31mFATAL\u001b[39m dashboard: uncaught exception\n    err:\n      Error: boom\n          at x (f.js:1:1)\n      {\"code\":\"E1\"}\n"
+  },
+  {
+    "input": "{\"level\":10,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"a b\":1,\"msg\":\"key with space\"}\n",
+    "plain": "14:03:22.517 TRACE dashboard: key with space a b=1\n",
+    "colour": "14:03:22.517 \u001b[90mTRACE\u001b[39m dashboard: key with space a b=1\n"
+  },
+  {
+    "input": "{\"level\":30,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"big\":12345678901234,\"neg\":-3,\"zero\":0,\"tiny\":0.000001,\"exp\":1e+21,\"msg\":\"numbers\"}\n",
+    "plain": "14:03:22.517 INFO  dashboard: numbers big=12345678901234 neg=-3 zero=0 tiny=0.000001 exp=1e+21\n",
+    "colour": "14:03:22.517 \u001b[32mINFO\u001b[39m  dashboard: numbers big=12345678901234 neg=-3 zero=0 tiny=0.000001 exp=1e+21\n"
+  },
+  {
+    "input": "{\"level\":30,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"arr\":[1,\"two\",null,{\"three\":3}],\"empty\":{},\"none\":[],\"msg\":\"containers\"}\n",
+    "plain": "14:03:22.517 INFO  dashboard: containers\n    arr:\n      [\n        1,\n        \"two\",\n        null,\n        {\n          \"three\": 3\n        }\n      ]\n    empty:\n      {}\n    none:\n      []\n",
+    "colour": "14:03:22.517 \u001b[32mINFO\u001b[39m  dashboard: containers\n    arr:\n      [\n        1,\n        \"two\",\n        null,\n        {\n          \"three\": 3\n        }\n      ]\n    empty:\n      {}\n    none:\n      []\n"
+  },
+  {
+    "input": "{\"level\":30,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"msg\":\"a=b \\\"q\\\" é\",\"empty\":\"\",\"spaced\":\"x y\",\"eq\":\"k=v\",\"ctl\":\"bell\\u0007 esc\\u001b[2J c1 rlo‮ iso⁦ tab\\there\"}\n",
+    "plain": "14:03:22.517 INFO  dashboard: a=b \"q\" é empty=\"\" spaced=\"x y\" eq=\"k=v\" ctl=\"bell\\u0007 esc\\u001b[2J c1\\u0085 rlo\\u202e iso\\u2066 tab\\there\"\n",
+    "colour": "14:03:22.517 \u001b[32mINFO\u001b[39m  dashboard: a=b \"q\" é empty=\"\" spaced=\"x y\" eq=\"k=v\" ctl=\"bell\\u0007 esc\\u001b[2J c1\\u0085 rlo\\u202e iso\\u2066 tab\\there\"\n"
+  },
+  {
+    "input": "{\"level\":30,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dash\\u001bboard‮\",\"msg\":\"first\\nsecond\\n\\n  indented\\nlast\",\"k\\u001b\":\"v\",\"n\":null,\"t\":true}\n",
+    "plain": "14:03:22.517 INFO  dash\\u001bboard\\u202e: first k\\u001b=v n=null t=true\n    second\n\n      indented\n    last\n",
+    "colour": "14:03:22.517 \u001b[32mINFO\u001b[39m  dash\\u001bboard\\u202e: first k\\u001b=v n=null t=true\n    second\n\n      indented\n    last\n"
+  },
+  {
+    "input": "{\"level\":25,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"msg\":\"odd level\"}\n",
+    "plain": "14:03:22.517 L25   dashboard: odd level\n",
+    "colour": "14:03:22.517 L25   dashboard: odd level\n"
+  },
+  {
+    "input": "{\"level\":30,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\"}\n",
+    "plain": "14:03:22.517 INFO  dashboard: \n",
+    "colour": "14:03:22.517 \u001b[32mINFO\u001b[39m  dashboard: \n"
+  },
+  {
+    "input": "{\"level\":30,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"msg\":{\"not\":\"a string\"}}\n",
+    "plain": "14:03:22.517 INFO  dashboard: {\"not\":\"a string\"}\n",
+    "colour": "14:03:22.517 \u001b[32mINFO\u001b[39m  dashboard: {\"not\":\"a string\"}\n"
+  },
+  {
+    "input": "{\"level\":50,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"msg\":\"e\",\"err\":{\"type\":\"Error\",\"message\":\"m\",\"stack\":\"Error: m\\n    at a\\n    at b\"},\"list\":[1,2]}\n",
+    "plain": "14:03:22.517 ERROR dashboard: e\n    err:\n      Error: m\n          at a\n          at b\n    list:\n      [\n        1,\n        2\n      ]\n",
+    "colour": "14:03:22.517 \u001b[31mERROR\u001b[39m dashboard: e\n    err:\n      Error: m\n          at a\n          at b\n    list:\n      [\n        1,\n        2\n      ]\n"
+  },
+  {
+    "input": "not json at all \u001b[31m\n",
+    "plain": "not json at all \\u001b[31m\n",
+    "colour": "not json at all \\u001b[31m\n"
+  },
+  {
+    "input": "[1,2,3]\n",
+    "plain": "[1,2,3]\n",
+    "colour": "[1,2,3]\n"
+  },
+  {
+    "input": "null\n",
+    "plain": "null\n",
+    "colour": "null\n"
+  }
+]

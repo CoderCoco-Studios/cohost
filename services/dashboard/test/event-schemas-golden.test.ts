@@ -12,7 +12,7 @@ const golden = join(dirname(fileURLToPath(import.meta.url)), "../../../crates/co
 // @spec DSRV-EVT-008
 test("the committed golden files of the event schemas equal what the generator records from events.ts now", async () => {
   const generator = join(golden, "events.mts");
-  const { generate } = (await import(generator)) as { generate(): Promise<Record<string, string>> };
+  const { generate } = (await import(generator)) as { generate: () => Promise<Record<string, string>> };
   const files = await generate();
   assert.deepEqual(Object.keys(files).toSorted(), ["envelope-cases.json", "events-cases.json"]);
   for (const [name, text] of Object.entries(files)) {

@@ -32,11 +32,11 @@ In these specs, the *crate* is `crates/cohost-dashboard`; the *binary* is its `c
 - [ ] **DSRV-WS-001**: When a `/avatar/ws` page sends a message of more than 4096 bytes, the relay shall close that socket with code 1009, and when a page exceeds its message rate, shall close it with code 1008 (DASH-AV-AVR-030, DASH-AV-AVR-033).
 - [ ] **DSRV-WS-002**: The relay and the feed shall each keep one outgoing queue per socket that the server owns, counted in bytes of queued message text, shall judge a socket slow from that queue (DASH-HOST-FEED-016 for the feed, DASH-AV-AVR-035 for the relay), and the relay alone shall judge a send stuck from that queue and the time of its last completed write (DASH-AV-AVR-013), a rule that never applies to a `/ws` socket.
 - [ ] **DSRV-WS-003**: When a WebSocket upgrade request is refused, the server shall answer before it accepts the upgrade: 403 with `content-length: 0`, `connection: close` and no body for a Host or Origin refusal (DASH-HOST-004, DASH-HOST-008, DASH-HOST-009), 400 with the same headers and no body for a path other than `/ws` and `/avatar/ws`, and for a full relay the answer DASH-AV-AVR-003 gives; a request is an upgrade request when it carries an `Upgrade` header and a `Connection` header that names `upgrade`.
-- [ ] **DSRV-WS-004**: When a message would take the bytes queued for one `/ws` socket past 16,777,216, the feed shall close that socket with close code 1013 and the reason `try again later`, drop the connection without waiting for the peer to answer the close, and free that socket's queue.
-- [ ] **DSRV-WS-005**: The feed shall drop no message that is due to a `/ws` socket other than the `stack-log` deltas that DASH-HOST-FEED-016 skips and the messages that the cap of DSRV-WS-004 closes the socket for.
-- [ ] **DSRV-WS-006**: The feed shall ignore every message a `/ws` client sends, whatever its size.
-- [ ] **DSRV-WS-007**: The feed shall send a `/ws` socket no ping of its own, shall close no `/ws` socket for being idle and shall limit the number of open `/ws` sockets by none.
-- [ ] **DSRV-WS-008**: When the server stops, it shall drop every `/ws` connection without sending a close frame.
+- [x] **DSRV-WS-004**: When a message would take the bytes queued for one `/ws` socket past 16,777,216, the feed shall close that socket with close code 1013 and the reason `try again later`, drop the connection without waiting for the peer to answer the close, and free that socket's queue.
+- [x] **DSRV-WS-005**: The feed shall drop no message that is due to a `/ws` socket other than the `stack-log` deltas that DASH-HOST-FEED-016 skips and the messages that the cap of DSRV-WS-004 closes the socket for.
+- [x] **DSRV-WS-006**: The feed shall ignore every message a `/ws` client sends, whatever its size.
+- [x] **DSRV-WS-007**: The feed shall send a `/ws` socket no ping of its own, shall close no `/ws` socket for being idle and shall limit the number of open `/ws` sockets by none.
+- [x] **DSRV-WS-008**: When the server stops, it shall drop every `/ws` connection without sending a close frame.
 
 ## Events and schemas
 
@@ -73,12 +73,12 @@ In these specs, the *crate* is `crates/cohost-dashboard`; the *binary* is its `c
 
 ## Feed and heartbeat
 
-- [ ] **DSRV-FEED-001**: The feed shall read the stack state, its progress record and its build log through one interface that the stack controller implements, and while no controller is attached that interface shall report the stack as `docker-unavailable` with the Docker detail `stack status has not been probed yet`, no action, no last result, no container, no progress record and no build log.
-- [ ] **DSRV-FEED-002**: When the feed reads a `memory.viewers.reply` or an `avatar.state` event from the events stream, it shall hand the event to the hook for that type before it applies the filter of DASH-SRV-FEED-007, whether or not a consumer is attached to the hook.
-- [ ] **DSRV-HB-001**: When the server starts, it shall publish the heartbeat of the service `dashboard` (DASH-SRV-HEALTH-001) with state `starting`, with the members `service`, `instance`, `pid`, `version` (the workspace version), `startedAt` (the start of the process in milliseconds), `state`, `deps` as `{}`, `mode` as `live` and `intervalMs` as 5000, and shall publish it again every 5000 ms.
-- [ ] **DSRV-HB-002**: When both listeners listen, the server shall publish its heartbeat at once with state `ready`.
-- [ ] **DSRV-HB-003**: When the server stops, it shall publish its heartbeat once with state `stopping`, within 2 s, before it closes the connection to the bus.
-- [ ] **DSRV-HB-004**: When a heartbeat cannot be published, the server shall publish the next one at its time, and shall log one warning `heartbeat publish failed` for each 60 s in which one failed.
+- [x] **DSRV-FEED-001**: The feed shall read the stack state, its progress record and its build log through one interface that the stack controller implements, and while no controller is attached that interface shall report the stack as `docker-unavailable` with the Docker detail `stack status has not been probed yet`, no action, no last result, no container, no progress record and no build log.
+- [x] **DSRV-FEED-002**: When the feed reads a `memory.viewers.reply` or an `avatar.state` event from the events stream, it shall hand the event to the hook for that type before it applies the filter of DASH-SRV-FEED-007, whether or not a consumer is attached to the hook.
+- [x] **DSRV-HB-001**: When the server starts, it shall publish the heartbeat of the service `dashboard` (DASH-SRV-HEALTH-001) with state `starting`, with the members `service`, `instance`, `pid`, `version` (the workspace version), `startedAt` (the start of the process in milliseconds), `state`, `deps` as `{}`, `mode` as `live` and `intervalMs` as 5000, and shall publish it again every 5000 ms.
+- [x] **DSRV-HB-002**: When both listeners listen, the server shall publish its heartbeat at once with state `ready`.
+- [x] **DSRV-HB-003**: When the server stops, it shall publish its heartbeat once with state `stopping`, within 2 s, before it closes the connection to the bus.
+- [x] **DSRV-HB-004**: When a heartbeat cannot be published, the server shall publish the next one at its time, and shall log one warning `heartbeat publish failed` for each 60 s in which one failed.
 
 ## Measurement
 

@@ -58,7 +58,7 @@ impl Outbox {
 
     /// Queues a message; false when the socket is closed, or when this message took the queue past the cap, which closes it and frees
     /// the queue.
-    // @spec DSRV-WS-002, DSRV-WS-004
+    // @spec DSRV-WS-002, DSRV-WS-004, DSRV-WS-005
     pub fn send(&self, text: String) -> bool {
         let mut g = self.lock();
         if g.closed {

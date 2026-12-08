@@ -8,9 +8,9 @@
  *   site fixture (`docs/.vitepress/dist`) and the same UI bundle (`services/dashboard/dist-ui`, the real one, linked in);
  * - a `PATH` that holds only fakes: a `docker` that answers as a stopped daemon does, and the four browser openers (`wslview`,
  *   `cmd.exe`, `xdg-open`, `open`), which write their arguments to a file instead of opening anything;
- * - `REDIS_URL` naming `NO_REDIS`, a reserved port nothing listens on, for both servers and never the caller's: the routes of
- *   slice 1 touch no Redis, so neither server needs one to start, and neither can reach a real bus (the Node server would otherwise
- *   fall back to `redis://127.0.0.1:6379`).
+ * - `REDIS_URL` naming `NO_REDIS`, a reserved port nothing listens on, for both servers and never the caller's, unless a case asks
+ *   for the Redis of `COHOST_CONFORMANCE_REDIS_URL` (`redis.ts`): neither server can reach a bus the caller uses (the Node server
+ *   would otherwise fall back to `redis://127.0.0.1:6379`).
  *
  * Nothing of the server is faked: the real process answers. The one thing the daemon never does is import from `src/`.
  */
@@ -47,6 +47,8 @@ export interface StartOptions {
   open?: boolean;
   /** `dashboard.allowed_hosts`; the default is `ALLOWED_HOSTS`. */
   allowedHosts?: string[];
+  /** The `REDIS_URL` of the server; `NO_REDIS` by default, and never the caller's own (see `redis.ts`). */
+  redis?: string;
   /** Build the docs fixture (default true); false leaves `docs/.vitepress/dist` absent. */
   docs?: boolean;
   /**
@@ -181,7 +183,7 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
   const env: NodeJS.ProcessEnv = {
     PATH: bin, HOME: work, TMPDIR: work,
     COHOST_TEST_ENV: "1", COHOST_DATA_DIR: dataDir, COHOST_KEY_FILE: keyFile, CONFIG_DIR: configDir,
-    REDIS_URL: NO_REDIS,
+    REDIS_URL: o.redis ?? NO_REDIS,
   };
   const args = [...(o.host !== undefined ? ["--host", o.host] : []), ...(o.open ? ["--open"] : [])];
   let squatter: NetServer | undefined;

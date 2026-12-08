@@ -1,5 +1,6 @@
 //! The two listeners over one handler, with their guards and timers: the full surface on `--host` and the LAN listener on all
-//! interfaces (DASH-HOST-001 to -010, DASH-SRV-HTTP-009, DSRV-LAY-004, DSRV-HTTP-002, -004, -005, DSRV-WS-003).
+//! interfaces (DASH-HOST-001 to -011, DASH-SRV-HTTP-009, DSRV-LAY-004, DSRV-HTTP-002, -005, DSRV-WS-003, and the 60 s header
+//! limit of DSRV-HTTP-004).
 use crate::guards::{
     host_allowed, host_permitted, host_text, is_state_changing, lan_allows, origin_allowed,
     origin_text, parse_target, ws_origin_allowed,
@@ -7,8 +8,8 @@ use crate::guards::{
 use crate::routes::text;
 use axum::Router;
 use axum::body::Body;
-use axum::http::header::{CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, LOCATION, UPGRADE};
-use axum::http::{HeaderMap, HeaderValue, Request, Response, StatusCode};
+use axum::http::header::{CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, HOST, LOCATION, UPGRADE};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode, Version};
 use cohost_control::config::is_loopback;
 use hyper::body::{Frame, Incoming, SizeHint};
 use hyper::server::conn::http1;
@@ -30,15 +31,17 @@ use tokio::task::{JoinHandle, JoinSet};
 use tower::ServiceExt;
 use tracing::instrument::WithSubscriber;
 
-/// How long each request phase may take (DSRV-HTTP-002, -004, -005). The limits of `header` and `request` bind the LAN listener
-/// only; `idle` binds every listener; `tick` is how often the timers are checked, which is how late a limit can be enforced.
+/// How long each request phase may take (DSRV-HTTP-002, -004, -005). The limit of `header` binds the LAN listener only; `idle`
+/// binds every listener; `tick` is how often the timers are checked, which is how late a limit can be enforced.
 #[derive(Debug, Clone, Copy)]
 pub struct Timeouts {
     /// A request's header block must arrive within this long of the connection (or the previous response) being ready for it.
     pub header: Duration,
-    /// A request must arrive whole, body included, within this long.
+    /// How long a request may take to arrive whole, body included. Nothing enforces it yet: the limit arrives with the body
+    /// reader (DSRV-HTTP-004).
     pub request: Duration,
-    /// A connection kept alive after a response is closed when it carries no byte for this long.
+    /// A connection kept alive after a response is closed when it has carried no byte for this long, counted from the last byte
+    /// received (or the end of the response) until the next request's header block is whole.
     pub idle: Duration,
     pub tick: Duration,
 }
@@ -48,7 +51,8 @@ impl Default for Timeouts {
         Timeouts {
             header: Duration::from_secs(60),
             request: Duration::from_secs(300),
-            idle: Duration::from_secs(5),
+            // Node's keep-alive timeout of 5 s, which its responses advertise, plus its 1 s buffer: the socket closes at 6 s.
+            idle: Duration::from_secs(6),
             tick: Duration::from_secs(1),
         }
     }
@@ -152,8 +156,8 @@ struct Shared {
 struct Phase {
     /// When the connection began waiting for a request: its accept, or the end of the previous response.
     awaiting_since: Instant,
-    /// Whether a byte of the awaited request has arrived.
-    got_byte: bool,
+    /// When the last byte of the awaited request arrived, or the response ended if none has.
+    last_byte: Instant,
     /// Whether the awaited request's header block has been read (the handler has been called for it).
     headers_done: bool,
     /// Whether a response has been sent on this connection.
@@ -164,7 +168,7 @@ struct ConnState(Mutex<Phase>);
 
 enum Verdict {
     Wait,
-    /// Close without a word: the connection idled after a response (DSRV-HTTP-005).
+    /// Close without a word: the connection idled after a response, whether or not part of a request had arrived (DSRV-HTTP-005).
     Close,
     /// Answer 408 and close: a header block that did not arrive in time (DSRV-HTTP-004).
     TimedOut,
@@ -174,7 +178,7 @@ impl ConnState {
     fn new() -> Self {
         ConnState(Mutex::new(Phase {
             awaiting_since: Instant::now(),
-            got_byte: false,
+            last_byte: Instant::now(),
             headers_done: false,
             after_response: false,
         }))
@@ -187,7 +191,7 @@ impl ConnState {
     fn on_read(&self) {
         let mut p = self.lock();
         if !p.headers_done {
-            p.got_byte = true;
+            p.last_byte = Instant::now();
         }
     }
 
@@ -199,7 +203,7 @@ impl ConnState {
         let mut p = self.lock();
         *p = Phase {
             awaiting_since: Instant::now(),
-            got_byte: false,
+            last_byte: Instant::now(),
             headers_done: false,
             after_response: true,
         };
@@ -211,7 +215,7 @@ impl ConnState {
             return Verdict::Wait;
         }
         let waited = p.awaiting_since.elapsed();
-        if p.after_response && !p.got_byte && waited >= t.idle {
+        if p.after_response && p.last_byte.elapsed() >= t.idle {
             return Verdict::Close;
         }
         if limits && waited >= t.header {
@@ -314,10 +318,33 @@ impl Drop for Sent {
     }
 }
 
+const KEEP_ALIVE: HeaderName = HeaderName::from_static("keep-alive");
+/// The keep-alive timeout Node's responses advertise (its `keepAliveTimeout` of 5 s); the connection closes 1 s later
+/// (`Timeouts::idle`).
+const KEEP_ALIVE_VALUE: HeaderValue = HeaderValue::from_static("timeout=5");
+
+/// Whether the connection stays open after the answer to this request, as Node decides it from the request: HTTP/1.1 unless
+/// `Connection` names `close`, HTTP/1.0 only when it names `keep-alive`.
+fn keeps_alive(req: &Request<Incoming>) -> bool {
+    let names = |token: &[u8]| {
+        req.headers().get_all(CONNECTION).iter().any(|v| {
+            v.as_bytes()
+                .split(|b| *b == b',')
+                .any(|t| t.trim_ascii().eq_ignore_ascii_case(token))
+        })
+    };
+    match req.version() {
+        Version::HTTP_11 => !names(b"close"),
+        Version::HTTP_10 => names(b"keep-alive"),
+        _ => false,
+    }
+}
+
 const REQUEST_TIMEOUT: &[u8] =
     b"HTTP/1.1 408 Request Timeout\r\nconnection: close\r\ncontent-length: 0\r\n\r\n";
 
-// @spec DSRV-HTTP-002, DSRV-HTTP-004, DSRV-HTTP-005
+// @spec DSRV-HTTP-002, DSRV-HTTP-004, DSRV-HTTP-005, DSRV-HTTP-007
+// The 60 s header limit is the whole of DSRV-HTTP-004 served here; the 300 s request limit arrives with the body reader.
 async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
     let stream = Arc::new(stream);
     let state = Arc::new(ConnState::new());
@@ -331,7 +358,11 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
             let (shared, state) = (shared.clone(), state.clone());
             async move {
                 state.headers_done();
-                let resp = handle(&shared, req).await;
+                let kept_alive = keeps_alive(&req);
+                let mut resp = handle(&shared, req).await;
+                if kept_alive && !resp.headers().contains_key(CONNECTION) {
+                    resp.headers_mut().insert(KEEP_ALIVE, KEEP_ALIVE_VALUE);
+                }
                 Ok::<_, Infallible>(resp.map(|inner| Sent { inner, state }))
             }
         })
@@ -374,6 +405,15 @@ fn forbidden() -> Response<Body> {
     text(StatusCode::FORBIDDEN, "forbidden")
 }
 
+/// The answer to an HTTP/1.1 request that has no `Host` header: 400, no body, the connection closed (DASH-HOST-011).
+fn missing_host() -> Response<Body> {
+    let mut r = Response::new(Body::empty());
+    *r.status_mut() = StatusCode::BAD_REQUEST;
+    r.headers_mut()
+        .insert(CONNECTION, HeaderValue::from_static("close"));
+    r
+}
+
 /// A refused upgrade: the status, no body, and the connection closed (DSRV-WS-003).
 fn refuse_upgrade(status: StatusCode) -> Response<Body> {
     let mut r = Response::new(Body::empty());
@@ -406,7 +446,7 @@ impl Shared {
     }
 }
 
-// @spec DASH-HOST-001, DASH-HOST-002, DASH-HOST-004, DASH-HOST-005, DASH-HOST-008, DASH-HOST-009, DASH-HOST-010, DASH-SRV-HTTP-019, DSRV-LAY-004, DSRV-WS-003
+// @spec DASH-HOST-001, DASH-HOST-002, DASH-HOST-004, DASH-HOST-005, DASH-HOST-008, DASH-HOST-009, DASH-HOST-010, DASH-HOST-011, DASH-SRV-HTTP-019, DSRV-LAY-004, DSRV-WS-003
 async fn handle(shared: &Shared, req: Request<Incoming>) -> Response<Body> {
     let host = host_text(req.headers());
     let origin = origin_text(req.headers());
@@ -423,6 +463,10 @@ async fn handle(shared: &Shared, req: Request<Incoming>) -> Response<Body> {
         }
         // The feed and the relay accept their upgrades in later slices; until then they are requests like any other.
     } else {
+        // An HTTP/1.1 request must name its host: the HTTP layer answers 400 before any rule below (DASH-HOST-011).
+        if req.version() == Version::HTTP_11 && !req.headers().contains_key(HOST) {
+            return missing_host();
+        }
         if !shared.host_ok(host.as_deref()) {
             return forbidden();
         }
@@ -493,14 +537,21 @@ async fn bind(
     }
 }
 
+/// How long the accept loop waits after an accept fails.
+const ACCEPT_BACKOFF: Duration = Duration::from_millis(50);
+
 async fn accept_loop(listener: TcpListener, shared: Arc<Shared>, mut stop: watch::Receiver<bool>) {
     let mut conns = JoinSet::new();
     loop {
         tokio::select! {
             _ = stop.changed() => break,
             accepted = listener.accept() => {
-                if let Ok((stream, _)) = accepted {
-                    conns.spawn(serve_connection(stream, shared.clone()));
+                match accepted {
+                    Ok((stream, _)) => {
+                        conns.spawn(serve_connection(stream, shared.clone()));
+                    }
+                    // A failed accept (out of descriptors, say) is retried after a pause, so it cannot spin the loop.
+                    Err(_) => tokio::time::sleep(ACCEPT_BACKOFF).await,
                 }
             }
             Some(_) = conns.join_next(), if !conns.is_empty() => {}

@@ -1,5 +1,6 @@
-//! The Host and Origin guards, written on the header's own text with no URL parser between the header and the Host rules
-//! (DSRV-HTTP-003), and the request path as the WHATWG URL standard gives it (DASH-SRV-HTTP-019).
+//! The Host and Origin guards: the Host rules are written on the header's own text with no URL parser between the header and
+//! the rule, and the Origin is parsed by a WHATWG URL parser (DSRV-HTTP-003); the request path is the one the URL standard gives
+//! (DASH-SRV-HTTP-019).
 use axum::http::HeaderMap;
 use axum::http::header::{HOST, ORIGIN};
 use cohost_control::config::is_loopback;
@@ -103,165 +104,25 @@ pub fn host_permitted(host: Option<&str>, allowed: &[String]) -> bool {
     key == "localhost" || allowed.iter().any(|a| name_key(a) == key)
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum HostKind {
-    Domain(String),
-    V4(u32),
-    V6(Ipv6Addr),
-}
-
-/// One part of an IPv4 address in the URL standard's forms: `0x` hexadecimal, a leading `0` octal, otherwise decimal.
-fn ipv4_number(part: &str) -> Option<u64> {
-    if part.is_empty() {
+/// The host and port of an `http:` URL as the WHATWG URL standard reads it (what `new URL` gives in the Node server): the
+/// host as serialised, so names and addresses that the standard writes one way compare equal, and the port with the default
+/// made explicit. `None` where the URL does not parse or its scheme is not `http`.
+fn http_host_port(input: &str) -> Option<(String, u16)> {
+    let url = Url::parse(input).ok()?;
+    if url.scheme() != "http" {
         return None;
     }
-    let (digits, radix) =
-        if let Some(h) = part.strip_prefix("0x").or_else(|| part.strip_prefix("0X")) {
-            (h, 16)
-        } else if part.len() > 1 && part.starts_with('0') {
-            (&part[1..], 8)
-        } else {
-            (part, 10)
-        };
-    if digits.is_empty() {
-        return Some(0);
-    }
-    u64::from_str_radix(digits, radix).ok()
-}
-
-fn ends_in_number(parts: &[&str]) -> bool {
-    let Some(last) = parts.last() else {
-        return false;
-    };
-    !last.is_empty()
-        && (last.bytes().all(|b| b.is_ascii_digit())
-            || last
-                .strip_prefix("0x")
-                .or_else(|| last.strip_prefix("0X"))
-                .is_some_and(|h| h.bytes().all(|b| b.is_ascii_hexdigit())))
-}
-
-fn parse_ipv4(parts: &[&str]) -> Option<u32> {
-    if parts.len() > 4 {
-        return None;
-    }
-    let nums: Option<Vec<u64>> = parts.iter().map(|p| ipv4_number(p)).collect();
-    let nums = nums?;
-    let (last, head) = nums.split_last()?;
-    if head.iter().any(|n| *n > 255) || *last >= 256u64.pow(5 - nums.len() as u32) {
-        return None;
-    }
-    let mut ip = *last;
-    for (i, n) in head.iter().enumerate() {
-        ip += n * 256u64.pow(3 - i as u32);
-    }
-    u32::try_from(ip).ok()
-}
-
-fn percent_decode(s: &str) -> Option<String> {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && i + 2 < b.len()
-            && let (Some(h), Some(l)) = (
-                (b[i + 1] as char).to_digit(16),
-                (b[i + 2] as char).to_digit(16),
-            )
-        {
-            out.push((h * 16 + l) as u8);
-            i += 3;
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
-/// The host and port of the authority `new URL("http://<authority>")` would read, or `None` where it throws.
-fn parse_authority(authority: &str) -> Option<(HostKind, u16)> {
-    let authority = authority
-        .rfind('@')
-        .map_or(authority, |i| &authority[i + 1..]);
-    let (host, port_text) = if let Some(inner) = authority.strip_prefix('[') {
-        let end = inner.find(']')?;
-        let rest = &inner[end + 1..];
-        let v6 = Ipv6Addr::from_str(&inner[..end]).ok()?;
-        let port = match rest.strip_prefix(':') {
-            Some(p) => Some(p),
-            None if rest.is_empty() => None,
-            None => return None,
-        };
-        (HostKind::V6(v6), port)
-    } else {
-        let (h, p) = match authority.split_once(':') {
-            Some((h, p)) => (h, Some(p)),
-            None => (authority, None),
-        };
-        let decoded = percent_decode(h)?.to_lowercase();
-        let forbidden = |c: char| c <= ' ' || c == '\u{7f}' || "#%/:<>?@[\\]^|".contains(c);
-        if decoded.is_empty() || decoded.chars().any(forbidden) {
-            return None;
-        }
-        let mut parts: Vec<&str> = decoded.split('.').collect();
-        if parts.len() > 1 && parts.last() == Some(&"") {
-            parts.pop();
-        }
-        let kind = if ends_in_number(&parts) {
-            HostKind::V4(parse_ipv4(&parts)?)
-        } else {
-            HostKind::Domain(decoded.clone())
-        };
-        (kind, p)
-    };
-    let port = match port_text {
-        None | Some("") => 80,
-        Some(p) => {
-            if !p.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            u16::try_from(p.parse::<u64>().ok()?).ok()?
-        }
-    };
-    Some((host, port))
-}
-
-/// What `new URL(input)` reads of an `http:` URL (the dashboard serves plain HTTP): its host and its port with the default made
-/// explicit. `None` where the URL does not parse or its scheme is not `http`.
-fn parse_http_url(input: &str) -> Option<(HostKind, u16)> {
-    let cleaned: String = input
-        .trim_matches(|c: char| c <= ' ')
-        .chars()
-        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
-        .collect();
-    let (scheme, rest) = cleaned.split_once(':')?;
-    let mut sc = scheme.chars();
-    if !sc.next()?.is_ascii_alphabetic()
-        || !sc.all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
-    {
-        return None;
-    }
-    if !scheme.eq_ignore_ascii_case("http") {
-        return None;
-    }
-    let rest = rest.trim_start_matches(['/', '\\']);
-    let end = rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len());
-    parse_authority(&rest[..end])
+    Some((url.host_str()?.to_string(), url.port_or_known_default()?))
 }
 
 /// True when an Origin is `http:` (the dashboard serves plain HTTP) and its host and port (default ports made explicit) equal the
-/// Host header's, read as `new URL` reads them.
+/// Host header's, both read by a WHATWG URL parser as `new URL` reads them in the Node server.
 // @spec DASH-HOST-005, DSRV-HTTP-003
 pub fn origin_allowed(origin: &str, host: Option<&str>) -> bool {
     let Some(host) = host.filter(|h| !h.is_empty()) else {
         return false;
     };
-    match (
-        parse_http_url(origin),
-        parse_http_url(&format!("http://{host}")),
-    ) {
+    match (http_host_port(origin), http_host_port(&format!("http://{host}"))) {
         (Some(o), Some(h)) => o == h,
         _ => false,
     }

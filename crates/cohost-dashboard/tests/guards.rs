@@ -135,6 +135,38 @@ fn the_origin_rule_reads_an_address_as_new_url_does() {
     ));
 }
 
+// @spec DSRV-HTTP-003, DASH-HOST-005
+#[test]
+fn the_origin_rule_reads_a_name_as_the_whatwg_url_parser_does() {
+    // Each row is what `new URL` gives in the Node server (its `originAllowed`), checked with `node -e`: names the standard maps
+    // to the same host (soft hyphen, percent-encoded or fullwidth letters, ideographic full stops, a trailing dot written as
+    // `%2e`, internationalised names against their punycode form) and punycode labels it refuses.
+    let rows: &[(&str, &str, bool)] = &[
+        ("http://local%C2%ADhost:3000", "localhost:3000", true),
+        (
+            "http://%EF%BD%8C%EF%BD%8F%EF%BD%83%EF%BD%81%EF%BD%8C%EF%BD%88%EF%BD%8F%EF%BD%93%EF%BD%94:3000",
+            "localhost:3000",
+            true,
+        ),
+        ("http://127\u{3002}0\u{3002}0\u{3002}1:3000", "127.0.0.1:3000", true),
+        ("http://localhost:3000", "local\u{ad}host:3000", true),
+        ("http://\u{ff2c}\u{ff2f}\u{ff23}\u{ff21}\u{ff2c}\u{ff28}\u{ff2f}\u{ff33}\u{ff34}:3000", "localhost:3000", true),
+        ("http://stra\u{df}e.test:3000", "xn--strae-oqa.test:3000", true),
+        ("http://stra\u{df}e.test:3000", "strasse.test:3000", false),
+        ("http://m\u{fc}nchen.test", "xn--mnchen-3ya.test:80", true),
+        ("http://xn--mnchen-3ya.test", "m\u{fc}nchen.test", true),
+        ("http://a_b.test:3000", "a_b.test:3000", true),
+        ("http://localhost%2e:3000", "localhost.:3000", true),
+        ("http://127.0.0.1%2e:3000", "127.0.0.1:3000", true),
+        ("http://xn--zz:3000", "xn--zz:3000", false),
+        ("http://xn--zz:3000", "localhost:3000", false),
+        ("http://xn--a.test", "xn--a.test", false),
+    ];
+    for (o, h, want) in rows {
+        assert_eq!(origin_allowed(o, Some(h)), *want, "{o} vs {h}");
+    }
+}
+
 // @spec DSRV-HTTP-003, DASH-HOST-008
 #[test]
 fn a_websocket_origin_is_accepted_when_absent_or_equal_to_its_host() {

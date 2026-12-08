@@ -13,10 +13,10 @@ pub fn text(status: StatusCode, body: &'static str) -> Response {
     r
 }
 
-/// The error text of the 500 answer when a request target does not parse (DASH-SRV-HTTP-004, DASH-SRV-HTTP-019).
+/// The error text of the 500 answer when a request target does not parse (DASH-SRV-HTTP-004, DASH-SRV-HTTP-020).
 pub const INVALID_URL: &str = "TypeError: Invalid URL";
 
-// @spec DASH-SRV-HTTP-003, DASH-SRV-HTTP-004, DASH-SRV-HTTP-019
+// @spec DASH-SRV-HTTP-003, DASH-SRV-HTTP-004, DASH-SRV-HTTP-020
 async fn fallback(req: Request) -> Response {
     if parse_target(&req.uri().to_string()).is_none() {
         // The path only: a query string can hold a nonce (DASH-SHELL-UNL-002).

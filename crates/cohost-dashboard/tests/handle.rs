@@ -2,7 +2,7 @@
 use cohost_dashboard::args::DashboardFlags;
 use cohost_dashboard::listeners::Timeouts;
 use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
-use cohost_dashboard::{Log, Options, start};
+use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -17,6 +17,8 @@ struct World {
     key: PathBuf,
 }
 
+/// A port the system just handed out. The settings store cannot hold port 0 (a port is 1 to 65535), so the server has to be told
+/// its ports; `start_on_free_ports` retries when one is taken in between.
 fn free_port() -> u16 {
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     l.local_addr().unwrap().port()
@@ -95,6 +97,33 @@ fn options(w: &World, host: Option<&str>, out: &Arc<Capture>) -> Options {
     }
 }
 
+/// Starts the server on two free ports with the `dashboard` section `extra` adds to; when either port is taken between being
+/// chosen and being bound, it chooses again.
+async fn start_on_free_ports(
+    host: Option<&str>,
+    extra: Value,
+    out: &Arc<Capture>,
+) -> (Handle, World, u16, u16) {
+    for _ in 0..10 {
+        let (port, lan_port) = (free_port(), free_port());
+        if port == lan_port {
+            continue;
+        }
+        let mut dashboard = json!({"port": port, "lan_port": lan_port});
+        dashboard
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().cloned().unwrap_or_default());
+        let w = world(dashboard);
+        match start(options(&w, host, out)).await {
+            Ok(h) => return (h, w, port, lan_port),
+            Err(StartError::Listen(_)) => continue,
+            Err(e) => panic!("{e}"),
+        }
+    }
+    panic!("no free pair of ports in ten tries");
+}
+
 async fn status(port: u16, host: &str) -> u16 {
     let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     s.write_all(
@@ -113,10 +142,8 @@ async fn status(port: u16, host: &str) -> u16 {
 // @spec DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-006
 #[tokio::test]
 async fn the_handle_reports_the_ports_the_settings_name_and_logs_where_the_server_is_listening() {
-    let (port, lan_port) = (free_port(), free_port());
-    let w = world(json!({"port": port, "lan_port": lan_port}));
     let out = Arc::new(Capture::default());
-    let h = start(options(&w, None, &out)).await.unwrap();
+    let (h, _w, port, lan_port) = start_on_free_ports(None, json!({}), &out).await;
     assert_eq!(
         h.full_addr().to_string(),
         format!("127.0.0.1:{port}"),
@@ -153,10 +180,9 @@ async fn the_handle_reports_the_ports_the_settings_name_and_logs_where_the_serve
 #[tokio::test]
 async fn host_binds_the_full_surface_and_a_non_loopback_one_applies_the_lan_host_rule_with_the_allowed_names()
  {
-    let (port, lan_port) = (free_port(), free_port());
-    let w = world(json!({"port": port, "lan_port": lan_port, "allowed_hosts": ["streampc"]}));
     let out = Arc::new(Capture::default());
-    let h = start(options(&w, Some("0.0.0.0"), &out)).await.unwrap();
+    let (h, _w, port, _) =
+        start_on_free_ports(Some("0.0.0.0"), json!({"allowed_hosts": ["streampc"]}), &out).await;
     assert_eq!(h.full_addr().to_string(), format!("0.0.0.0:{port}"));
     assert_eq!(status(port, "streampc:3000").await, 404);
     assert_eq!(status(port, "192.168.1.5").await, 404);
@@ -169,7 +195,9 @@ async fn host_binds_the_full_surface_and_a_non_loopback_one_applies_the_lan_host
 async fn a_port_that_cannot_be_bound_is_an_error_naming_the_address_and_port() {
     let blocker = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let taken = blocker.local_addr().unwrap().port();
-    let w = world(json!({"port": taken, "lan_port": free_port()}));
+    // The full surface binds first and fails, so the LAN port is never bound; it only has to differ from the taken one.
+    let lan_port = if taken > 1 { taken - 1 } else { 2 };
+    let w = world(json!({"port": taken, "lan_port": lan_port}));
     let out = Arc::new(Capture::default());
     let e = start(options(&w, None, &out))
         .await

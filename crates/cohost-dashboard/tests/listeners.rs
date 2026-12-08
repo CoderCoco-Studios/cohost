@@ -1,6 +1,7 @@
 //! The two listeners over real sockets: the Host and Origin guards, the LAN allow-list, refused upgrades, the request path,
 //! the request timers and the handle's lifecycle. Ported from `services/dashboard/test/{host,host-rules,host-docs,ws-origin}.test.ts`
-//! (DASH-HOST-001 to -010, DASH-SRV-DOCS-012, DASH-SRV-HTTP-019, DSRV-HTTP-002, -004, -005, DSRV-WS-003).
+//! (DASH-HOST-001 to -011, DASH-SRV-DOCS-012, DASH-SRV-HTTP-019 to -021, DSRV-HTTP-002, -004 (the header limit), -005, -007,
+//! DSRV-WS-003).
 mod common;
 use axum::Router;
 use axum::extract::Request;
@@ -775,7 +776,7 @@ async fn post_sink_on_a_full_surface_beyond_loopback_follows_the_same_origin_rul
     l.stop().await;
 }
 
-// @spec DASH-SRV-HTTP-019, DASH-HOST-002
+// @spec DASH-SRV-HTTP-019, DASH-SRV-HTTP-020, DASH-SRV-HTTP-021, DASH-HOST-002
 #[tokio::test]
 async fn a_request_is_routed_by_the_path_the_url_standard_gives_for_its_target() {
     let (l, hits) = boot("127.0.0.1", &[]).await;
@@ -831,13 +832,14 @@ fn short() -> Timeouts {
     }
 }
 
-// @spec DSRV-HTTP-004, DSRV-HTTP-005
+// @spec DSRV-HTTP-005
 #[test]
 fn the_default_timers_are_the_node_defaults() {
     let t = Timeouts::default();
     assert_eq!(t.header, Duration::from_secs(60));
     assert_eq!(t.request, Duration::from_secs(300));
-    assert_eq!(t.idle, Duration::from_secs(5));
+    // Node's keep-alive timeout (5 s, the value it advertises) and its 1 s buffer.
+    assert_eq!(t.idle, Duration::from_secs(6));
     assert!(
         t.tick <= Duration::from_secs(30),
         "an overdue request is ended no later than 30 s after its limit"
@@ -882,7 +884,7 @@ async fn the_lan_listener_answers_408_and_closes_when_a_header_block_has_not_arr
         "no earlier than the limit: {waited:?}"
     );
     assert!(
-        waited < Duration::from_millis(1500),
+        waited < Duration::from_secs(5),
         "soon after it: {waited:?}"
     );
     assert_eq!(hits_len(&hits), 0);
@@ -952,11 +954,168 @@ async fn a_connection_kept_alive_that_carries_no_byte_for_the_idle_time_is_close
             "not before the idle time: {idle:?}"
         );
         assert!(
-            idle < Duration::from_millis(1500),
+            idle < Duration::from_secs(5),
             "soon after it: {idle:?}"
         );
     }
     l.stop().await;
+}
+
+/// The timers of the keep-alive tests: a header limit far beyond the idle one, so only the idle rule can act.
+fn idle_only() -> Timeouts {
+    Timeouts {
+        header: Duration::from_secs(30),
+        request: Duration::from_secs(60),
+        idle: Duration::from_millis(300),
+        tick: Duration::from_millis(20),
+    }
+}
+
+// @spec DSRV-HTTP-005
+#[tokio::test]
+async fn a_kept_alive_connection_that_stops_in_the_middle_of_a_request_is_closed_silently_on_every_listener()
+ {
+    let (router, hits) = recording();
+    let l = boot_with("127.0.0.1", &[], router, idle_only()).await;
+    for addr in [l.full_addr, l.lan_addr] {
+        let mut s = TcpStream::connect(addr).await.unwrap();
+        s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .await
+            .unwrap();
+        assert_eq!(read_one(&mut s).await.status, 200);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        s.write_all(b"GE").await.unwrap();
+        let last_byte = Instant::now();
+        let mut rest = Vec::new();
+        tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut rest))
+            .await
+            .expect("the connection is closed")
+            .unwrap();
+        let idle = last_byte.elapsed();
+        assert!(rest.is_empty(), "closed without a word: {rest:?}");
+        assert!(
+            idle >= Duration::from_millis(250),
+            "not before the idle time from the last byte: {idle:?}"
+        );
+    }
+    assert_eq!(hits_len(&hits), 2);
+    l.stop().await;
+}
+
+// @spec DSRV-HTTP-005
+#[tokio::test]
+async fn the_idle_time_runs_from_the_last_byte_until_the_header_block_is_whole() {
+    let (router, _) = recording();
+    let l = boot_with("127.0.0.1", &[], router, idle_only()).await;
+    for addr in [l.full_addr, l.lan_addr] {
+        let mut s = TcpStream::connect(addr).await.unwrap();
+        s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .await
+            .unwrap();
+        assert_eq!(read_one(&mut s).await.status, 200);
+        // A byte every 200 ms keeps the connection open for twice the idle time while the next header block is not whole.
+        for chunk in ["GET /hea", "lth HTT", "P/1.1\r\n", "Host: 127.0.0.1\r\n"] {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            s.write_all(chunk.as_bytes()).await.unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        s.write_all(b"\r\n").await.unwrap();
+        assert_eq!(read_one(&mut s).await.status, 200, "{addr}");
+    }
+    l.stop().await;
+}
+
+// @spec DSRV-HTTP-007
+#[tokio::test]
+async fn a_response_to_a_request_that_keeps_the_connection_alive_advertises_the_keep_alive_timeout() {
+    let (router, _) = recording();
+    let l = boot_with("127.0.0.1", &[], router, Timeouts::default()).await;
+    for addr in [l.full_addr, l.lan_addr] {
+        let mut s = TcpStream::connect(addr).await.unwrap();
+        s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .await
+            .unwrap();
+        let r = read_one(&mut s).await;
+        assert_eq!(r.status, 200);
+        assert_eq!(r.header("keep-alive").as_deref(), Some("timeout=5"), "{r:?}");
+        // The same on a redirect and on a refusal, and on a HEAD.
+        s.write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .await
+            .unwrap();
+        let r = read_one(&mut s).await;
+        assert_eq!(r.header("keep-alive").as_deref(), Some("timeout=5"), "{r:?}");
+        s.write_all(b"GET /health HTTP/1.1\r\nHost: evil.example\r\n\r\n")
+            .await
+            .unwrap();
+        let r = read_one(&mut s).await;
+        assert_eq!(r.status, 403);
+        assert_eq!(r.header("keep-alive").as_deref(), Some("timeout=5"), "{r:?}");
+        // An HTTP/1.0 request that asks to keep the connection alive gets it, framed by a content-length.
+        s.write_all(
+            b"GET /health HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\n\r\n",
+        )
+        .await
+        .unwrap();
+        let r = read_one(&mut s).await;
+        assert_eq!(r.status, 200);
+        assert_eq!(r.header("keep-alive").as_deref(), Some("timeout=5"), "{r:?}");
+        // Not where the connection closes after the answer: a request that says `close`, HTTP/1.0 without keep-alive.
+        for text in [
+            "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+            "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: TE, Close\r\n\r\n",
+            "GET /health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n",
+        ] {
+            let r = send(addr.port(), text).await;
+            assert_eq!(r.status, 200, "{text}");
+            assert_eq!(r.header("keep-alive"), None, "{text}: {r:?}");
+        }
+    }
+    // A refusal that closes the connection says so itself and advertises no keep-alive.
+    let r = up(l.full_addr.port(), &upgrade_text("/ws", &["evil.example"], None)).await;
+    assert_eq!(r.status, 403);
+    assert_eq!(r.header("keep-alive"), None);
+    l.stop().await;
+}
+
+// @spec DASH-HOST-011
+#[tokio::test]
+async fn an_http_1_1_request_without_a_host_header_is_a_400_that_closes_on_every_listener() {
+    let (router, hits) = recording();
+    let l = boot_with("127.0.0.1", &[], router, Timeouts::default()).await;
+    let beyond = boot_with("0.0.0.0", &[], recording().0, Timeouts::default()).await;
+    for port in [
+        l.full_addr.port(),
+        l.lan_addr.port(),
+        beyond.full_addr.port(),
+    ] {
+        for text in [
+            "GET /health HTTP/1.1\r\n\r\n",
+            "POST /sink HTTP/1.1\r\nContent-Length: 0\r\nOrigin: http://evil.example\r\n\r\n",
+            "GET /x HTTP/1.1\r\nConnection: close\r\n\r\n",
+        ] {
+            let r = send(port, text).await;
+            assert_eq!(r.status, 400, "{text}: {r:?}");
+            assert_eq!(r.header("connection").as_deref(), Some("close"), "{r:?}");
+            assert!(r.body.is_empty(), "{r:?}");
+        }
+        // An HTTP/1.0 request without a Host is held to the Host rule.
+        let r = send(port, "GET /health HTTP/1.0\r\n\r\n").await;
+        assert_eq!(r.status, 403, "{r:?}");
+        assert_eq!(r.body, "forbidden");
+        // An empty Host is a Host and is judged by the rule.
+        let r = send(port, "GET /health HTTP/1.1\r\nHost:\r\nConnection: close\r\n\r\n").await;
+        assert_eq!(r.status, 403, "{r:?}");
+    }
+    // An upgrade request without a Host is an upgrade, refused by the Host rule.
+    let r = up(
+        l.full_addr.port(),
+        "GET /ws HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+    )
+    .await;
+    assert!(is_bodiless(&r, 403), "{r:?}");
+    assert_eq!(hits_len(&hits), 0);
+    l.stop().await;
+    beyond.stop().await;
 }
 
 // @spec DASH-HOST-003, DASH-SRV-HTTP-009

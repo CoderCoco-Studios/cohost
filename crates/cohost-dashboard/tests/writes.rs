@@ -24,6 +24,10 @@ struct Site {
 }
 
 async fn site() -> Site {
+    site_with(Timeouts::default()).await
+}
+
+async fn site_with(timeouts: Timeouts) -> Site {
     let dir = tempfile::tempdir().unwrap();
     let bus = FakeBus::new();
     let mut app = build_app(
@@ -41,7 +45,7 @@ async fn site() -> Site {
         lan_port: 0,
         lan_host: Some("127.0.0.1".into()),
         allowed_hosts: vec![],
-        timeouts: Timeouts::default(),
+        timeouts,
     })
     .with_subscriber(dispatch)
     .await
@@ -271,7 +275,7 @@ async fn a_sink_done_forwards_interrupted_texts_final_and_a_previews_flag() {
     );
 }
 
-// @spec DASH-SRV-HTTP-004, DSRV-RTE-012
+// @spec DASH-SRV-HTTP-004, DSRV-RTE-012, DSRV-RTE-014, DSRV-RTE-015
 #[tokio::test]
 async fn a_sink_body_that_is_no_json_or_that_its_schema_refuses_is_a_500_with_a_request_failed_line_and_publishes_nothing()
  {
@@ -581,7 +585,7 @@ async fn a_preview_is_published_with_its_flag_routed_to_the_dashboard_alone_sett
     assert_eq!(s.entries()[0].1, s.entries()[1].1);
 }
 
-// @spec DASH-SAY-008, DASH-SAY-009, DASH-SAY-024, DASH-SRV-HTTP-004, DSRV-RTE-012
+// @spec DASH-SAY-008, DASH-SAY-009, DASH-SAY-024, DASH-SRV-HTTP-004, DSRV-RTE-012, DSRV-RTE-014, DSRV-RTE-015
 #[tokio::test]
 async fn what_the_event_schema_refuses_stays_a_500_with_a_request_failed_line_and_publishes_nothing()
  {
@@ -711,7 +715,7 @@ async fn mouth_routing_publishes_set_routing_addressed_to_mouth_and_answers_204(
     );
 }
 
-// @spec DASH-SRV-ROUTE-002
+// @spec DASH-SRV-ROUTE-002, DSRV-RTE-018
 #[tokio::test]
 async fn a_routing_body_that_is_no_json_has_no_outputs_or_a_bad_entry_is_400_with_its_text_and_publishes_nothing()
  {
@@ -1023,27 +1027,141 @@ async fn a_publish_that_fails_is_a_500_with_the_error_text_of_the_bus_and_a_requ
     assert_eq!(s.post("/control", r#"{"cmd":"mute"}"#).await.status, 204);
 }
 
-// @spec DASH-SRV-CTRL-011
+/// A raw connection to the site's full surface, to send requests on one connection and read each answer.
+async fn connect(s: &Site) -> tokio::net::TcpStream {
+    tokio::net::TcpStream::connect(("127.0.0.1", s.port()))
+        .await
+        .unwrap()
+}
+
+fn post_head(s: &Site, path: &str, length: usize) -> String {
+    format!(
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: {length}\r\n\r\n",
+        s.port()
+    )
+}
+
+// @spec DASH-SRV-CTRL-011, DSRV-HTTP-009
 #[tokio::test]
-async fn the_gates_refusal_of_a_request_that_is_still_sending_a_large_body_ends_with_the_connection_closed()
+async fn the_gates_refusal_of_a_request_that_is_still_sending_a_large_body_is_answered_with_connection_close_and_ends_with_the_connection_closed()
  {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let s = site_with(Timeouts {
+        linger: std::time::Duration::from_millis(300),
+        ..Timeouts::default()
+    })
+    .await;
+    for path in ["/control", "/mouth/routing", "/tools/answer"] {
+        let mut c = connect(&s).await;
+        c.write_all(post_head(&s, path, 10 * 1024 * 1024).as_bytes())
+            .await
+            .unwrap();
+        // The listener discards what it can and then drops the connection, so a late write may be refused.
+        let _ = c.write_all(&vec![b'z'; 100 * 1024]).await;
+        let r = read_response(&mut c).await;
+        assert_eq!(r.status, 401, "{path}");
+        assert_eq!(r.header("connection").as_deref(), Some("close"), "{path}");
+        assert_eq!(r.header("keep-alive"), None, "{path}");
+        let mut rest = Vec::new();
+        let end = tokio::time::timeout(std::time::Duration::from_secs(5), c.read_to_end(&mut rest))
+            .await
+            .expect("the server closed the connection instead of reading the body to its end");
+        assert!(end.is_ok(), "{path}: the connection ends cleanly");
+        assert!(rest.is_empty(), "{path}");
+    }
+}
+
+// @spec DSRV-HTTP-009
+#[tokio::test]
+async fn the_gates_refusal_of_a_request_with_no_body_or_a_complete_one_keeps_the_connection_and_advertises_it()
+ {
+    use tokio::io::AsyncWriteExt;
     let s = site().await;
-    let mut c = tokio::net::TcpStream::connect(("127.0.0.1", s.port()))
-        .await
-        .unwrap();
-    let head = format!(
-        "POST /control HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: {}\r\n\r\n",
-        s.port(),
-        10 * 1024 * 1024
+    for (path, body) in [
+        ("/control", ""),
+        ("/control", r#"{"cmd":"mute"}"#),
+        ("/tools/answer", r#"{"id":"a","allow":true}"#),
+    ] {
+        let mut c = connect(&s).await;
+        for round in 0..2 {
+            c.write_all(post_head(&s, path, body.len()).as_bytes())
+                .await
+                .unwrap();
+            c.write_all(body.as_bytes()).await.unwrap();
+            let r = read_response(&mut c).await;
+            assert_eq!(r.status, 401, "{path} {body} round {round}");
+            assert_eq!(r.header("connection"), None, "{path} {body}");
+            assert_eq!(r.header("keep-alive").as_deref(), Some("timeout=5"));
+        }
+    }
+    assert!(s.entries().is_empty());
+}
+
+// @spec DSRV-RTE-015, DSRV-RTE-016
+#[tokio::test]
+async fn the_issues_a_refused_payload_is_answered_with_hold_a_path_and_a_message_and_no_zod_code() {
+    let s = site().await;
+    for (path, body, issue_path) in [
+        ("/sink", json!({"event":"playing","seq":0}), json!(["id"])),
+        ("/control", json!({"cmd":"mute","text":3}), json!(["text"])),
+    ] {
+        let r = s.post_json(path, &body).await;
+        assert_eq!(r.status, 500, "{path}");
+        assert!(r.text().starts_with('['), "{path}: {}", r.text());
+        let issues: Value = serde_json::from_str(&r.text()).unwrap();
+        let first = &issues.as_array().unwrap()[0];
+        assert_eq!(first["path"], issue_path, "{path}");
+        assert!(first["message"].as_str().is_some_and(|m| !m.is_empty()));
+        let mut keys: Vec<&String> = first.as_object().unwrap().keys().collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            ["message", "path"],
+            "{path}: no code of zod's is written"
+        );
+    }
+}
+
+/// `levels` arrays inside one another.
+fn nested(levels: usize) -> String {
+    format!("{}{}", "[".repeat(levels), "]".repeat(levels))
+}
+
+// @spec DSRV-RTE-017
+#[tokio::test]
+async fn a_body_nested_past_the_limit_is_answered_as_a_body_json_refuses_on_each_route() {
+    let s = site().await;
+    let deep = nested(600);
+    for (path, body) in [
+        (
+            "/sink",
+            format!(r#"{{"event":"playing","id":"a","seq":0,"x":{deep}}}"#),
+        ),
+        ("/control", format!(r#"{{"cmd":"mute","x":{deep}}}"#)),
+    ] {
+        let r = s.post(path, &body).await;
+        assert_eq!(r.status, 500, "{path}");
+        assert_eq!(r.header("content-type"), None, "{path}");
+        assert!(r.text().starts_with("SyntaxError: "), "{path}");
+    }
+    let r = s
+        .post(
+            "/mouth/routing",
+            &format!(r#"{{"outputs":{{"discord":{{"enabled":true}}}},"x":{deep}}}"#),
+        )
+        .await;
+    assert_eq!((r.status, r.text().as_str()), (400, "body must be JSON"));
+    assert_eq!(
+        r.header("content-type").as_deref(),
+        Some("text/plain; charset=utf-8")
     );
-    c.write_all(head.as_bytes()).await.unwrap();
-    let _ = c.write_all(&vec![b'z'; 100 * 1024]).await;
-    let r = read_response(&mut c).await;
-    assert_eq!((r.status, r.text().as_str()), (401, "unauthorized"));
-    let mut rest = Vec::new();
-    tokio::time::timeout(std::time::Duration::from_secs(5), c.read_to_end(&mut rest))
-        .await
-        .expect("the server closed the connection instead of reading the body to its end")
-        .ok();
+    let r = s
+        .post(
+            "/tools/answer",
+            &format!(r#"{{"id":"a","allow":true,"x":{deep}}}"#),
+        )
+        .await;
+    assert_eq!((r.status, r.text().as_str()), (400, "body must be JSON"));
+    assert_eq!(s.failed_lines(), 2);
+    assert!(s.entries().is_empty(), "nothing is published");
 }

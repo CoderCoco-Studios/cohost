@@ -1,7 +1,7 @@
 //! Publishing an event from the dashboard: the entry `publish_fields` builds, appended to the events stream through the bus port
 //! (DSRV-RTE-004).
 use crate::bus::BusPort;
-use crate::events::{Json, Refusal, publish_fields};
+use crate::events::{Json, PathSeg, Refusal, Text, publish_fields};
 use cohost_bus::BusError;
 use cohost_bus::transport::{EntryFields, EventStream};
 
@@ -12,6 +12,44 @@ pub enum PublishError {
     Refused(Refusal),
     /// The append failed.
     Bus(BusError),
+}
+
+impl PublishError {
+    /// The text a route answers 500 with when an event cannot be published: for a payload the schema refuses, the text a zod error
+    /// has, a JSON array that begins with `[` (DSRV-RTE-015), and for a failed append `Error: ` and the message of the bus error, as
+    /// `String(err)` writes it (DSRV-RTE-013).
+    // @spec DSRV-RTE-013, DSRV-RTE-015, DSRV-RTE-016
+    pub fn text(&self) -> String {
+        match self {
+            PublishError::Refused(Refusal::Invalid(issues)) => {
+                let list: Vec<serde_json::Value> = issues
+                    .iter()
+                    .map(|i| {
+                        let path: Vec<serde_json::Value> = i
+                            .path
+                            .iter()
+                            .map(|seg| match seg {
+                                PathSeg::Index(n) => serde_json::json!(n),
+                                PathSeg::Key(Text::Utf8(k)) => serde_json::json!(k),
+                                PathSeg::Key(Text::Wide(u)) => {
+                                    serde_json::json!(String::from_utf16_lossy(u))
+                                }
+                            })
+                            .collect();
+                        serde_json::json!({"path": path, "message": "the value is not valid"})
+                    })
+                    .collect();
+                serde_json::to_string_pretty(&list).unwrap_or_else(|_| "[]".into())
+            }
+            PublishError::Refused(Refusal::UnknownType) => {
+                "Error: no schema holds the event type".into()
+            }
+            PublishError::Refused(Refusal::HealthStream) => {
+                "Error: the event type is published to the health stream".into()
+            }
+            PublishError::Bus(e) => format!("Error: {}", e.message),
+        }
+    }
 }
 
 /// The wall clock in milliseconds since the epoch, the `ts` of an entry.

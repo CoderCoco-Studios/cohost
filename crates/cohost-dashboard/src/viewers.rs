@@ -7,7 +7,7 @@ use crate::events::{Event, Json, Text};
 use crate::feed::Hook;
 use crate::guards::Target;
 use crate::js::{decode_uri_component, trim};
-use crate::publish::{PublishError, publish};
+use crate::publish::publish;
 use crate::routes::{App, Fail};
 use axum::body::Body;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
@@ -142,7 +142,7 @@ impl Viewers {
 
     /// Publishes `op` (an object without its `id`) and waits for its reply: `None` when none arrives in time. The wait begins before
     /// the publish and the entry goes when this future ends, however it ends.
-    // @spec DSRV-RTE-007, DSRV-RTE-008, DSRV-RTE-011
+    // @spec DSRV-RTE-007, DSRV-RTE-008, DSRV-RTE-013
     pub async fn request(&self, op: Json) -> Result<Option<Reply>, Fail> {
         let deadline = Instant::now() + self.timeout;
         let id = uuid().map_err(|e| Fail::Error(e.to_string()))?;
@@ -163,12 +163,7 @@ impl Viewers {
             now_ms(),
         )
         .await
-        .map_err(|e| {
-            Fail::Error(match e {
-                PublishError::Bus(e) => e.to_string(),
-                PublishError::Refused(r) => format!("{r:?}"),
-            })
-        })?;
+        .map_err(|e| Fail::Error(e.text()))?;
         Ok(timeout_at(deadline, rx).await.ok().and_then(Result::ok))
     }
 }

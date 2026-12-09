@@ -36,6 +36,10 @@ pub trait SecretHooks: Send + Sync {
     fn before_store_read(&self) {}
     /// Called when a write has its turn, before any of its work.
     fn in_turn(&self) {}
+    /// Called right after a request took its place in the queue, before any await: the calls come in the order of the places.
+    fn place_taken(&self) {}
+    /// Called when a request that passed its own checks starts waiting for the places before it to end.
+    fn awaiting_turn(&self) {}
 }
 
 struct NoHooks;
@@ -460,19 +464,36 @@ pub fn refusal(
 
 // ------------------------------------------------------------------------------------------------------------ the queue
 
-/// The tail of the write queue: the receiver of the last place, which the next place takes and waits on (DSRV-RTE-066).
-static TAIL: Mutex<Option<oneshot::Receiver<()>>> = Mutex::new(None);
+/// What a place sends the place behind it when it ends: nothing when it ended after its turn, and the place that was ahead of it when it
+/// was given up without one.
+struct Handoff(Option<Ahead>);
+
+/// The end of the line of places ahead of a request: it closes when the place it belongs to ends after its turn, and delivers the place
+/// that was ahead of it when it was given up without one.
+struct Ahead(oneshot::Receiver<Handoff>);
+
+type Tail = Mutex<Option<Ahead>>;
+
+/// The tail of the write queue: the end of the last place, which the next place takes and waits on (DSRV-RTE-066).
+static TAIL: Tail = Mutex::new(None);
 
 /// A request's place in the queue.
 struct Place {
-    before: Option<oneshot::Receiver<()>>,
-    done: Option<oneshot::Sender<()>>,
+    before: Option<Ahead>,
+    done: Option<oneshot::Sender<Handoff>>,
 }
 
 /// Takes the next place: a synchronous step, so the order of the places is the order the bodies were read.
 fn take_place() -> Place {
+    place_after(&TAIL)
+}
+
+fn place_after(tail: &Tail) -> Place {
     let (done, next) = oneshot::channel();
-    let before = TAIL.lock().unwrap_or_else(|e| e.into_inner()).replace(next);
+    let before = tail
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .replace(Ahead(next));
     Place {
         before,
         done: Some(done),
@@ -480,35 +501,29 @@ fn take_place() -> Place {
 }
 
 /// A write that has its turn; the place behind it is released when this is dropped, however the write ended.
-struct Turn(#[allow(dead_code)] oneshot::Sender<()>);
+struct Turn(#[allow(dead_code)] oneshot::Sender<Handoff>);
 
 impl Place {
     /// Waits for every place before this one to end and then returns the turn.
     async fn turn(mut self) -> Turn {
-        if let Some(before) = self.before.as_mut() {
-            // Closed (the sender dropped) is the signal.
-            let _ = before.await;
+        // The place stays in `before` while it is waited on, so a wait that is cancelled still hands it to the place behind.
+        while let Some(Ahead(end)) = self.before.as_mut() {
+            // Closed (the sender dropped) means that place ended after its turn; a place given up without one hands over the place that
+            // was ahead of it, which is waited on in its stead.
+            let ended = end.await;
+            self.before = ended.ok().and_then(|Handoff(next)| next);
         }
-        self.before = None;
         Turn(self.done.take().expect("a place is taken once"))
     }
 }
 
 impl Drop for Place {
-    /// A place given up without its turn (the request was refused, failed or panicked) releases the place behind it once the places before
-    /// it have ended: the next write still waits for the writes ahead of this one, and for no longer than they take.
+    /// A place given up without its turn (the request was refused, failed or panicked) hands the place behind it the place that was ahead
+    /// of this one: the next write still waits for the writes ahead of this one and for no longer than they take, with no task and no
+    /// runtime needed to pass it on.
     fn drop(&mut self) {
-        let Some(done) = self.done.take() else {
-            return;
-        };
-        match (self.before.take(), tokio::runtime::Handle::try_current()) {
-            (Some(before), Ok(runtime)) => {
-                runtime.spawn(async move {
-                    let _ = before.await;
-                    drop(done);
-                });
-            }
-            _ => drop(done),
+        if let Some(done) = self.done.take() {
+            let _ = done.send(Handoff(self.before.take()));
         }
     }
 }
@@ -534,6 +549,7 @@ pub async fn handle_secrets(
         other => other?,
     };
     let place = take_place();
+    app.secret_hooks.place_taken();
     let name = target.path.strip_prefix(PREFIX).map(String::from);
     let app = app.clone();
     to_the_end(async move {
@@ -545,6 +561,7 @@ pub async fn handle_secrets(
             Checks::Refused(response) => return Ok(response),
             Checks::Write(changes) => changes,
         };
+        app.secret_hooks.awaiting_turn();
         let _turn = place.turn().await;
         let multi = name.is_none();
         // A panic of the write is caught here: its message is scrubbed of the submitted values before it is logged or answered, and the
@@ -681,5 +698,34 @@ mod tests {
             assert!(printed.contains(PLACEHOLDER), "{printed}");
             assert!(!printed.contains(value), "{printed}");
         }
+    }
+
+    // @spec DSRV-RTE-066, DSRV-RTE-074
+    #[tokio::test]
+    async fn a_place_given_up_without_its_turn_keeps_the_next_behind_every_place_ahead_of_it() {
+        let tail = Tail::new(None);
+        let (first, refused, also_refused, last) = (
+            place_after(&tail),
+            place_after(&tail),
+            place_after(&tail),
+            place_after(&tail),
+        );
+        let held = first.turn().await;
+        // Given up on a thread with no runtime, as a place is when the runtime of its request has gone, and in the order that hands one
+        // given-up place to another.
+        std::thread::spawn(move || {
+            drop(also_refused);
+            drop(refused);
+        })
+        .join()
+        .unwrap();
+        let mut behind = Box::pin(last.turn());
+        assert!(
+            (&mut behind).now_or_never().is_none(),
+            "the last waits for the first, not for the places given up"
+        );
+        drop(held);
+        let turn = tokio::time::timeout(std::time::Duration::from_secs(30), behind).await;
+        assert!(turn.is_ok(), "the last has its turn once the first ended");
     }
 }

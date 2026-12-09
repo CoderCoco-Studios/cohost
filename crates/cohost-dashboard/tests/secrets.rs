@@ -28,9 +28,6 @@ const BR_ID: &str = "llm.bedrock.access_key_id";
 const BR_SECRET: &str = "llm.bedrock.secret_access_key";
 const WEATHER: &str = "tools.servers.weather.token";
 const OTHER: &str = "tools.servers.ghost.token";
-/// How long a request is given to pass the gate and reach the store's lock: the gate's token check is slow in a debug build and slower
-/// still with the other tests running. The store's retry budget on a held lock (six attempts of 250 ms and the waits between) is 3 s.
-const SETTLE: Duration = Duration::from_millis(400);
 const UNKNOWN: &str = r#"{"ok":false,"detail":"unknown secret"}"#;
 
 /// A stack that reports the given units running.
@@ -63,9 +60,22 @@ impl ConfigHost for Counting {
     }
 }
 
-/// Holds a request at a step of the secret write, or makes it panic there.
-#[derive(Default)]
+/// How many requests have reached each step of the secret write; a test waits on these instead of for a time to pass.
+#[derive(Default, Clone, Copy)]
+struct Seen {
+    /// Requests that took their place in the queue.
+    placed: usize,
+    /// Requests that passed their own checks and wait for their turn.
+    waiting: usize,
+    /// Requests that reached a read of the stored `tools` section.
+    reads: usize,
+    /// Requests that have their turn.
+    entered: usize,
+}
+
+/// Holds a request at a step of the secret write, makes it panic there, and counts the requests at each step.
 struct Hooks {
+    seen: tokio::sync::watch::Sender<Seen>,
     /// Whether a read of the stored `tools` section waits, and whether a write that has its turn waits.
     held: Mutex<(bool, bool)>,
     changed: Condvar,
@@ -73,7 +83,46 @@ struct Hooks {
     panic_with: Mutex<Option<String>>,
 }
 
+impl Default for Hooks {
+    fn default() -> Self {
+        Self {
+            seen: tokio::sync::watch::channel(Seen::default()).0,
+            held: Mutex::default(),
+            changed: Condvar::default(),
+            panic_with: Mutex::default(),
+        }
+    }
+}
+
 impl Hooks {
+    /// Waits until `count` of the requests are at the step, or fails the test after a bound that only a hang reaches.
+    async fn until(&self, what: &str, count: usize, pick: fn(&Seen) -> usize) {
+        let mut rx = self.seen.subscribe();
+        let reached = tokio::time::timeout(
+            Duration::from_secs(30),
+            rx.wait_for(|seen| pick(seen) >= count),
+        )
+        .await;
+        assert!(reached.is_ok(), "{count} requests never reached: {what}");
+    }
+
+    async fn placed(&self, count: usize) {
+        self.until("their place", count, |s| s.placed).await;
+    }
+
+    async fn waiting(&self, count: usize) {
+        self.until("waiting for their turn", count, |s| s.waiting)
+            .await;
+    }
+
+    async fn reads(&self, count: usize) {
+        self.until("the store read", count, |s| s.reads).await;
+    }
+
+    async fn entered(&self, count: usize) {
+        self.until("their turn", count, |s| s.entered).await;
+    }
+
     fn hold_reads(&self, on: bool) {
         self.held.lock().unwrap().0 = on;
         self.changed.notify_all();
@@ -96,10 +145,20 @@ impl Hooks {
 
 impl SecretHooks for Hooks {
     fn before_store_read(&self) {
+        self.seen.send_modify(|s| s.reads += 1);
         self.wait_while(|h| h.0);
     }
 
+    fn place_taken(&self) {
+        self.seen.send_modify(|s| s.placed += 1);
+    }
+
+    fn awaiting_turn(&self) {
+        self.seen.send_modify(|s| s.waiting += 1);
+    }
+
     fn in_turn(&self) {
+        self.seen.send_modify(|s| s.entered += 1);
         self.wait_while(|h| h.1);
         let message = self.panic_with.lock().unwrap().take();
         if let Some(m) = message {
@@ -348,6 +407,7 @@ fn is_json_no_store(r: &Resp) {
     assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
 }
 
+/// Polls for an effect that happens after the response is gone (a write that outlives its client), where no request is left to wait on.
 async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     let t = Instant::now();
     while !done() {
@@ -1148,7 +1208,8 @@ async fn requests_in_flight_are_applied_one_after_the_other_each_its_own_store_w
 #[tokio::test(flavor = "multi_thread")]
 async fn the_pair_check_of_a_request_reads_the_credentials_the_request_before_it_left() {
     let _serial = QUEUE.lock().await;
-    let s = Arc::new(site(&[]).await);
+    let hooks = Arc::new(Hooks::default());
+    let s = Arc::new(site_with(&[], hooks.clone()).await);
     let lock = s.hold_write_lock();
     // The first request waits on the store; the second, judged alone against the empty store, would be half a pair, and after the first
     // it is a rotation. It is sent after the first has its place.
@@ -1162,7 +1223,7 @@ async fn the_pair_check_of_a_request_reads_the_credentials_the_request_before_it
             .await
         })
     };
-    tokio::time::sleep(SETTLE).await;
+    hooks.entered(1).await;
     let second = {
         let s = s.clone();
         tokio::spawn(async move {
@@ -1170,7 +1231,7 @@ async fn the_pair_check_of_a_request_reads_the_credentials_the_request_before_it
                 .await
         })
     };
-    tokio::time::sleep(SETTLE).await;
+    hooks.placed(2).await;
     lock.execute_batch("ROLLBACK").unwrap();
     let (first, second) = (first.await.unwrap(), second.await.unwrap());
     assert_eq!(
@@ -1194,7 +1255,8 @@ async fn the_pair_check_of_a_request_reads_the_credentials_the_request_before_it
 async fn a_client_that_leaves_while_its_write_waits_in_the_queue_keeps_its_place_and_has_its_write_applied()
  {
     let _serial = QUEUE.lock().await;
-    let s = Arc::new(site(&[]).await);
+    let hooks = Arc::new(Hooks::default());
+    let s = Arc::new(site_with(&[], hooks.clone()).await);
     let rev = s.revision();
     let lock = s.hold_write_lock();
     let bearer = format!("Bearer {TOKEN}");
@@ -1204,7 +1266,7 @@ async fn a_client_that_leaves_while_its_write_waits_in_the_queue_keeps_its_place
         let url = url.clone();
         tokio::spawn(async move { s.put(&url, &json!({"value": "test-first"})).await })
     };
-    tokio::time::sleep(SETTLE).await;
+    hooks.entered(1).await;
     // The second client sends its whole request and goes away while the first write holds the queue.
     let leaver = send_whole(
         s.port(),
@@ -1214,16 +1276,15 @@ async fn a_client_that_leaves_while_its_write_waits_in_the_queue_keeps_its_place
         json!({"value": "test-second"}).to_string().as_bytes(),
     )
     .await;
-    tokio::time::sleep(SETTLE).await;
+    // The second request has its place once its body is read, so the client goes only after that.
+    hooks.placed(2).await;
     drop(leaver);
-    // Long enough that the second request has been through the gate, which is slow under load, before the third is sent.
-    tokio::time::sleep(Duration::from_millis(1500)).await;
     let third = {
         let s = s.clone();
         let url = url.clone();
         tokio::spawn(async move { s.put(&url, &json!({"value": "test-third"})).await })
     };
-    tokio::time::sleep(SETTLE).await;
+    hooks.placed(3).await;
     lock.execute_batch("ROLLBACK").unwrap();
     assert_eq!(first.await.unwrap().status, 200);
     assert_eq!(third.await.unwrap().status, 200);
@@ -1243,7 +1304,8 @@ async fn a_client_that_leaves_while_its_write_waits_in_the_queue_keeps_its_place
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_that_fails_does_not_stop_the_writes_behind_it() {
     let _serial = QUEUE.lock().await;
-    let s = Arc::new(site(&[]).await);
+    let hooks = Arc::new(Hooks::default());
+    let s = Arc::new(site_with(&[], hooks.clone()).await);
     let lock = s.hold_write_lock();
     let url = format!("/secrets/{OPENAI}");
     let first = {
@@ -1251,11 +1313,12 @@ async fn a_write_that_fails_does_not_stop_the_writes_behind_it() {
         // Waits out every retry on the held lock and then fails.
         tokio::spawn(async move { s.put(&url, &json!({"value": "test-first"})).await })
     };
-    tokio::time::sleep(SETTLE).await;
+    hooks.entered(1).await;
     let second = {
         let (s, url) = (s.clone(), url.clone());
         tokio::spawn(async move { s.put(&url, &json!({"value": "test-second"})).await })
     };
+    hooks.placed(2).await;
     let first = first.await.unwrap();
     assert_eq!(first.status, 500, "{}", first.text());
     lock.execute_batch("ROLLBACK").unwrap();
@@ -1282,7 +1345,7 @@ async fn a_request_whose_body_was_read_later_does_not_write_before_one_whose_sto
             .await
         })
     };
-    tokio::time::sleep(SETTLE).await;
+    hooks.reads(1).await;
     // The second needs no store read and so is ready at once.
     let second = {
         let s = s.clone();
@@ -1294,7 +1357,8 @@ async fn a_request_whose_body_was_read_later_does_not_write_before_one_whose_sto
             .await
         })
     };
-    tokio::time::sleep(SETTLE).await;
+    // The second has passed its checks and waits for its turn while the first is held in its own.
+    hooks.waiting(1).await;
     assert_eq!(
         s.values().get(OPENAI),
         None,
@@ -1335,7 +1399,7 @@ async fn a_refused_request_in_the_queue_is_answered_at_once_and_delays_the_next_
             .await
         })
     };
-    tokio::time::sleep(SETTLE).await;
+    hooks.reads(1).await;
     // Refused by its own checks, with the first still held.
     let refused = s
         .put(&format!("/secrets/{OPENAI}"), &json!({"value": "   "}))
@@ -1351,7 +1415,8 @@ async fn a_refused_request_in_the_queue_is_answered_at_once_and_delays_the_next_
             .await
         })
     };
-    tokio::time::sleep(SETTLE).await;
+    // The third has passed its checks and waits for its turn; only the first, held in its checks, is not waiting.
+    hooks.waiting(1).await;
     assert_eq!(
         s.values().get(OPENAI),
         None,
@@ -1379,7 +1444,7 @@ async fn a_panic_in_a_turn_is_a_500_without_the_value_and_the_next_queued_reques
                 .await
         })
     };
-    tokio::time::sleep(SETTLE).await;
+    hooks.entered(1).await;
     let second = {
         let s = s.clone();
         tokio::spawn(async move {
@@ -1390,7 +1455,7 @@ async fn a_panic_in_a_turn_is_a_500_without_the_value_and_the_next_queued_reques
             .await
         })
     };
-    tokio::time::sleep(SETTLE).await;
+    hooks.waiting(2).await;
     hooks.hold_turns(false);
     let (first, second) = (first.await.unwrap(), second.await.unwrap());
     assert_eq!(first.status, 500, "{}", first.text());
@@ -2117,7 +2182,9 @@ async fn a_server_removed_between_the_check_and_the_write_is_refused_by_the_stor
  {
     let _serial = QUEUE.lock().await;
     for multi in [false, true] {
-        let s = Arc::new(site_with_weather(&[]).await);
+        let hooks = Arc::new(Hooks::default());
+        let s = Arc::new(site_with(&[], hooks.clone()).await);
+        s.set_servers(json!({"weather": {"url": "https://api.example.com/mcp"}}));
         let mut without = s.tools_section();
         without.as_object_mut().unwrap().remove("servers");
         let lock = s.hold_write_lock();
@@ -2140,7 +2207,7 @@ async fn a_server_removed_between_the_check_and_the_write_is_refused_by_the_stor
             })
         };
         // The request has passed the pre-check and waits on the store's lock; the lock's holder removes the servers and lets go.
-        tokio::time::sleep(SETTLE).await;
+        hooks.entered(1).await;
         raw_tools_on(&lock, &without);
         lock.execute_batch("COMMIT").unwrap();
         let r = request.await.unwrap();
@@ -2166,7 +2233,8 @@ async fn a_server_removed_between_the_check_and_the_write_is_refused_by_the_stor
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_whose_client_goes_away_while_the_store_is_busy_still_commits() {
     let _serial = QUEUE.lock().await;
-    let s = site(&["cortex"]).await;
+    let hooks = Arc::new(Hooks::default());
+    let s = site_with(&["cortex"], hooks.clone()).await;
     let lock = s.hold_write_lock();
     let bearer = format!("Bearer {TOKEN}");
     let client = send_whole(
@@ -2177,8 +2245,9 @@ async fn a_write_whose_client_goes_away_while_the_store_is_busy_still_commits() 
         json!({"value": "test-1"}).to_string().as_bytes(),
     )
     .await;
-    tokio::time::sleep(SETTLE).await;
+    hooks.entered(1).await;
     drop(client);
+    // Gives the server time to notice the client is gone; the write commits either way.
     tokio::time::sleep(Duration::from_millis(100)).await;
     lock.execute_batch("ROLLBACK").unwrap();
     eventually("the write was not committed", || {

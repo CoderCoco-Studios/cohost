@@ -1309,3 +1309,28 @@ async fn the_count_is_checked_again_at_the_commit_for_a_file_stored_while_the_bo
     assert_eq!(r.stored(), ["One.vrm", "Other.vrm"]);
     assert!(r.incoming().is_empty());
 }
+
+// @spec DSRV-RTE-105
+#[tokio::test]
+async fn a_commit_that_fails_with_an_operating_system_error_is_500_with_its_name_and_frees_the_slot()
+ {
+    if unsafe { libc::geteuid() } == 0 {
+        return; // root ignores the permission bits
+    }
+    let r = rig(&[], "").await;
+    let (mut held, whole) = hold(&r, "Fail").await;
+    // The folder stops taking new names while the body streams: the link of the commit is refused.
+    std::fs::set_permissions(&r.models, std::fs::Permissions::from_mode(0o555)).unwrap();
+    held.write(&whole[HEAD_BYTES..]).await.unwrap();
+    let x = held.answer().await;
+    std::fs::set_permissions(&r.models, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(x.status, 500);
+    assert_eq!(x.text(), r#"{"ok":false,"detail":"EACCES"}"#);
+    assert_eq!(x.header("connection").as_deref(), Some("close"));
+    assert!(r.stored().is_empty());
+    assert_eq!(
+        up(&r, "?name=Next.vrm", &model("n", 8)).await.status,
+        201,
+        "the slot is free"
+    );
+}

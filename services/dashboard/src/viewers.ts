@@ -62,7 +62,7 @@ function send(res: http.ServerResponse, status: number, payload: unknown, header
 const decode = (s: string): string | undefined => { try { return decodeURIComponent(s); } catch { return undefined; } };
 const nonBlank = (x: unknown): x is string => typeof x === "string" && x.trim() !== "";
 
-// @spec DASH-VIEWERS-007, DASH-VIEWERS-009
+// @spec DASH-VIEWERS-007, DASH-VIEWERS-009, DASH-VIEWERS-024, DASH-VIEWERS-026, DASH-VIEWERS-027
 /** Serves every `/viewers` route; returns false when the path is not one of ours. */
 export async function handleViewers(d: ViewersDeps, req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<boolean> {
   if (url.pathname !== "/viewers" && !url.pathname.startsWith("/viewers/")) return false;

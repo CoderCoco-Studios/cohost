@@ -325,7 +325,7 @@ conformance("the /viewers routes over a Redis, with a fake memory", { needsRedis
     }
   });
 
-  // @spec DASH-VIEWERS-001, DASH-VIEWERS-002, DASH-VIEWERS-003, DASH-VIEWERS-004, DASH-VIEWERS-005, DASH-VIEWERS-006, DASH-VIEWERS-018, DASH-VIEWERS-019
+  // @spec DASH-VIEWERS-001, DASH-VIEWERS-002, DASH-VIEWERS-003, DASH-VIEWERS-004, DASH-VIEWERS-005, DASH-VIEWERS-006, DASH-VIEWERS-018, DASH-VIEWERS-019, DASH-VIEWERS-026
   test("each route publishes the request its spec names, as the schema writes it, from the source `dashboard`, with a version 4 UUID for an id", async () => {
     await clean();
     const feed = await openFeed(server().port);
@@ -341,6 +341,7 @@ conformance("the /viewers routes over a Redis, with a fake memory", { needsRedis
         ["POST", "/viewers/Al%20ice/notes/7/delete", { reason: "too personal" }, { op: "delete_note", noteId: "7", reason: "too personal" }],
         ["POST", "/viewers/k/notes/8/delete", {}, { op: "delete_note", noteId: "8" }],
         ["POST", "/viewers/deletions/a%20b/restore", undefined, { op: "restore", deletionId: "a b" }],
+        ["POST", "/viewers/deletions//restore", undefined, { op: "restore", deletionId: "" }],
         ["POST", "/viewers/bob/clear", { reason: "reset" }, { op: "clear", key: "bob", reason: "reset" }],
         ["POST", "/viewers/regular", { key: "k1", regular: true }, { op: "set_regular", regular: true, key: "k1" }],
         ["POST", "/viewers/regular", { name: "Pat", regular: false }, { op: "set_regular", regular: false, name: "Pat" }],
@@ -387,10 +388,13 @@ conformance("the /viewers routes over a Redis, with a fake memory", { needsRedis
     assert.ok(late);
     await xadd("cohost:events", "memory.viewers.reply", "memory", { id: (JSON.parse(late.fields.data!) as { id: string }).id, ok: true, data: { late: true } });
     await sleep(300);
+    const reachedPage = (): boolean => feed.messages.some((msg) => msg.type === "memory.viewers.reply" || JSON.stringify(msg).includes('"late"'));
+    assert.equal(reachedPage(), false, "the late reply did not reach the page's socket");
     const m = memory(() => ({ ok: true, data: { fine: true } }));
     try {
       const next = await request(port, "/viewers", { headers: bearer });
-      assert.deepEqual([next.status, next.text], [200, '{"fine":true}']);
+      assert.deepEqual([next.status, next.text], [200, '{"fine":true}'], "the late reply did not answer a later request");
+      assert.equal(reachedPage(), false, "nor did it reach the page's socket afterwards");
     } finally {
       await m.stop();
       feed.close();

@@ -26,7 +26,7 @@ export function lanAllows(method: string, pathname: string): boolean {
  * Every request first passes the Host rule (`hostPermitted`, DASH-HOST-009), and a state-changing one (`POST /sink`) that
  * carries an `Origin` must name its own Host's host and port (DASH-HOST-010).
  */
-// @spec DASH-HOST-002, DASH-HOST-009, DASH-HOST-010, DASH-SRV-DOCS-012
+// @spec DASH-HOST-002, DASH-HOST-009, DASH-HOST-010, DASH-SRV-DOCS-012, DASH-VIEWERS-025
 export function lanHandler(full: http.RequestListener, allowedHosts: readonly string[] = []): http.RequestListener {
   return (req, res) => {
     if (!hostPermitted(req.headers.host, allowedHosts)) { res.writeHead(403); res.end("forbidden"); return; }

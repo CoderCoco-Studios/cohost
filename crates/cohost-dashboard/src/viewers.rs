@@ -1,4 +1,4 @@
-//! The `/viewers` routes (dashboard viewers leaf, DASH-VIEWERS-001 to -009, -018, -019, -024) and the client that waits for memory's
+//! The `/viewers` routes (dashboard viewers leaf, DASH-VIEWERS-001 to -009, -018, -019, -024 to -027) and the client that waits for memory's
 //! reply (DSRV-RTE-007 to -011). Answered as the Node server's `viewers.ts` answers: the gate first, for any method and path under
 //! `/viewers`, then the body of a POST and its `reason`, then the path, then the request to memory.
 use crate::body::read_text;
@@ -250,7 +250,7 @@ fn decode_nonempty(seg: &str) -> Option<String> {
 }
 
 /// The answer to a `/viewers` request, or `None` for a request none of the routes names.
-// @spec DASH-VIEWERS-007, DASH-VIEWERS-009, DASH-VIEWERS-024
+// @spec DASH-VIEWERS-007, DASH-VIEWERS-009, DASH-VIEWERS-024, DASH-VIEWERS-026, DASH-VIEWERS-027
 pub async fn handle_viewers(
     app: &App,
     parts: &Parts,
@@ -279,7 +279,14 @@ async fn serve(app: &App, parts: &Parts, body: Body, target: &Target) -> Result<
             Err(Fail::TooLarge) => {
                 return Ok(text_answer(StatusCode::PAYLOAD_TOO_LARGE, "body too large"));
             }
-            Err(e) => return Err(e),
+            Err(Fail::NotUtf8) => return Err(Fail::NotUtf8),
+            // Any other failure of the read (a client that went away, a broken chunk, a timer) is a body that is no JSON object.
+            Err(Fail::Error(_)) => {
+                return Ok(text_answer(
+                    StatusCode::BAD_REQUEST,
+                    "body must be a JSON object",
+                ));
+            }
         };
         let parsed = if trim(&raw).is_empty() {
             Some(Json::Obj(vec![]))

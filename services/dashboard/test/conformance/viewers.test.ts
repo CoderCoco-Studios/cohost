@@ -118,8 +118,8 @@ conformance("the /viewers routes that answer without memory", {}, (server) => {
     assert.deepEqual([other.status, other.text, headersOf(other)], [404, "not found", {}]);
   });
 
-  // @spec DASH-VIEWERS-024, DASH-HOST-002
-  test("the LAN listener answers every /viewers request 404 `not found`, with or without the token", async () => {
+  // @spec DASH-VIEWERS-025, DASH-HOST-002
+  test("the LAN listener answers every /viewers request that passes its rules 404 `not found`, with or without the token, and refuses a bad Host or a foreign Origin 403 first", async () => {
     const s = server();
     for (const [method, path] of [["GET", "/viewers"], ["GET", "/viewers/k"], ["POST", "/viewers/regular"], ["POST", "/viewers/k/clear"], ["DELETE", "/viewers/k"]] as const) {
       for (const headers of [{}, bearer]) {
@@ -127,5 +127,9 @@ conformance("the /viewers routes that answer without memory", {}, (server) => {
         assert.deepEqual([r.status, r.text], [404, "not found"], `${method} ${path}`);
       }
     }
+    const badHost = await request(s.lanPort, "/viewers", { hosts: ["evil.example"], headers: bearer });
+    assert.equal(badHost.status, 403, "a bad Host");
+    const foreign = await request(s.lanPort, "/viewers/k/clear", { method: "POST", hosts: ["127.0.0.1"], headers: { ...bearer, origin: "http://evil.example" }, body });
+    assert.equal(foreign.status, 403, "a foreign Origin on a POST");
   });
 });

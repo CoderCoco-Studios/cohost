@@ -1,5 +1,5 @@
 //! The `/viewers` routes and the client that waits for memory's reply. Ported from `viewers.test.ts` (DASH-VIEWERS-001 to -009, -018,
-//! -019, -024) with the rules of the crate (DSRV-RTE-007 to -011). Memory is a wrapper over the fake bus that answers each published
+//! -019, -024 to -027) with the rules of the crate (DSRV-RTE-007 to -011). Memory is a wrapper over the fake bus that answers each published
 //! request through a closure, as the Node test's patched `publish` does.
 mod common;
 use cohost_bus::BusError;
@@ -332,6 +332,31 @@ async fn restore_publishes_the_decoded_id_and_a_malformed_escape_in_it_is_a_404_
             json!({"id": "<id>", "op": "restore", "deletionId": "9"}),
             json!({"id": "<id>", "op": "restore", "deletionId": "a b"}),
         ]
+    );
+}
+
+// @spec DASH-VIEWERS-026
+#[tokio::test]
+async fn an_empty_deletion_id_is_published_as_it_is_and_memorys_not_found_is_the_answer() {
+    let s = site_with(REPLY_TIMEOUT, |req| {
+        Some(if req["deletionId"] == "" {
+            json!({"ok": false, "error": "not_found", "detail": "no such deletion"})
+        } else {
+            json!({"ok": true, "data": {}})
+        })
+    })
+    .await;
+    let r = s.call("POST", "/viewers/deletions//restore", None).await;
+    assert_eq!(
+        (r.status, r.text().as_str()),
+        (
+            404,
+            r#"{"ok":false,"error":"not_found","detail":"no such deletion"}"#
+        )
+    );
+    assert_eq!(
+        s.requests(),
+        [json!({"id": "<id>", "op": "restore", "deletionId": ""})]
     );
 }
 
@@ -772,8 +797,19 @@ async fn no_reply_in_time_answers_504_and_a_late_or_foreign_reply_changes_nothin
     );
     assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
     assert_eq!(s.viewers.pending(), 0);
+    let sent = s.bus.appended().len();
+    let id = s.requests().len();
+    assert_eq!(id, 1);
+    let late = s.bus.appended()[0].1.data.clone();
+    let late_id = serde_json::from_str::<Value>(&late).unwrap()["id"].clone();
+    // The late reply names the request that timed out; nothing waits for it, so it is dropped: no panic, no entry, nothing sent.
+    s.viewers.on_reply(&reply_event(
+        &json!({"id": late_id, "ok": true, "data": {"late": true}}),
+    ));
     s.viewers
-        .on_reply(&reply_event(&json!({"id": "late", "ok": true})));
+        .on_reply(&reply_event(&json!({"id": "foreign", "ok": true})));
+    assert_eq!(s.viewers.pending(), 0);
+    assert_eq!(s.bus.appended().len(), sent, "nothing was sent");
 }
 
 // @spec DSRV-RTE-008
@@ -995,7 +1031,7 @@ async fn the_body_and_its_reason_are_checked_before_the_path_so_an_unknown_post_
     assert!(s.requests().is_empty());
 }
 
-// @spec DASH-VIEWERS-024
+// @spec DASH-VIEWERS-024, DASH-VIEWERS-025
 #[tokio::test]
 async fn an_unknown_path_or_method_is_404_not_found_after_the_gate_and_the_lan_listener_never_answers()
  {
@@ -1038,6 +1074,44 @@ async fn an_unknown_path_or_method_is_404_not_found_after_the_gate_and_the_lan_l
     assert!(s.requests().is_empty());
 }
 
+// @spec DASH-VIEWERS-025
+#[tokio::test]
+async fn the_lan_listener_answers_404_to_every_viewers_request_that_passes_its_rules_and_refuses_the_rest_first()
+ {
+    let s = site().await;
+    let lan = s.l.lan_addr.port();
+    let auth = format!("Bearer {TOKEN}");
+    for headers in [vec![], vec![("authorization", auth.as_str())]] {
+        for (m, p) in [
+            ("GET", "/viewers"),
+            ("GET", "/viewers/k"),
+            ("POST", "/viewers/regular"),
+            ("POST", "/viewers/k/clear"),
+            ("DELETE", "/viewers/k"),
+        ] {
+            let mut h = headers.clone();
+            h.push(("host", "127.0.0.1"));
+            let r = raw(lan, m, p, &h, b"{}").await;
+            assert_eq!((r.status, r.text().as_str()), (404, "not found"), "{m} {p}");
+        }
+    }
+    let r = raw(lan, "GET", "/viewers", &[("host", "evil.example")], b"").await;
+    assert_eq!(r.status, 403, "a bad Host is refused before the path");
+    let r = raw(
+        lan,
+        "POST",
+        "/viewers/k/clear",
+        &[("host", "127.0.0.1"), ("origin", "http://evil.example")],
+        b"{}",
+    )
+    .await;
+    assert_eq!(
+        r.status, 403,
+        "a foreign Origin on a POST is refused before the path"
+    );
+    assert!(s.requests().is_empty());
+}
+
 // @spec DSRV-RTE-009
 #[tokio::test(start_paused = true)]
 async fn the_feeds_viewers_reply_hook_resolves_a_waiting_request_and_the_reply_stays_off_the_sockets()
@@ -1074,4 +1148,78 @@ async fn the_feeds_viewers_reply_hook_resolves_a_waiting_request_and_the_reply_s
     assert_eq!(reply.data.unwrap().stringify(), r#"{"viewers":[]}"#);
     assert_eq!(viewers.pending(), 0);
     feed.stop();
+}
+
+// @spec DASH-VIEWERS-009, DASH-VIEWERS-027
+#[tokio::test]
+async fn a_body_that_fails_midway_is_400_body_must_be_a_json_object_and_logs_nothing() {
+    let s = site().await;
+    let port = s.port();
+    let mut t = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    // Declares 100 bytes, sends 10 and ends its side: the body stream fails.
+    let head = format!(
+        "POST /viewers/k/clear HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {TOKEN}\r\nContent-Length: 100\r\nConnection: close\r\n\r\n{{\"reason\":"
+    );
+    tokio::io::AsyncWriteExt::write_all(&mut t, head.as_bytes())
+        .await
+        .unwrap();
+    tokio::io::AsyncWriteExt::shutdown(&mut t).await.unwrap();
+    let mut buf = Vec::new();
+    let _ = tokio::time::timeout(
+        Duration::from_secs(10),
+        tokio::io::AsyncReadExt::read_to_end(&mut t, &mut buf),
+    )
+    .await;
+    let r = parse_response(&buf);
+    assert_eq!(
+        (r.status, r.text().as_str()),
+        (400, "body must be a JSON object")
+    );
+    assert_eq!(r.header("content-type").as_deref(), Some(TEXT));
+    assert_eq!(s.failed_lines(), 0, "{}", s.log.text());
+    assert!(s.requests().is_empty());
+}
+
+// @spec DASH-VIEWERS-007
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ten_wrong_bearers_at_once_on_a_viewers_route_are_answered_401_or_429_as_text_plain_with_retry_after()
+ {
+    let s = site().await;
+    let mut storm = tokio::task::JoinSet::new();
+    for i in 0..10 {
+        let port = s.port();
+        storm.spawn(async move {
+            let bearer = format!("Bearer wrong-bearer-{i}");
+            raw(port, "GET", "/viewers", &[("authorization", &bearer)], b"").await
+        });
+    }
+    let mut statuses = Vec::new();
+    while let Some(r) = storm.join_next().await {
+        let r = r.unwrap();
+        assert_eq!(r.header("content-type").as_deref(), Some(TEXT));
+        match r.status {
+            401 => {
+                assert_eq!(r.header("www-authenticate").as_deref(), Some("Bearer"));
+                assert_eq!(r.text(), "unauthorized");
+            }
+            429 => {
+                assert_eq!(r.header("retry-after").as_deref(), Some("1"));
+                assert_eq!(r.header("www-authenticate"), None);
+                assert_eq!(
+                    r.text(),
+                    "too many token checks are waiting; try again in a second"
+                );
+            }
+            other => panic!("a wrong bearer was answered {other}"),
+        }
+        statuses.push(r.status);
+    }
+    assert!(statuses.contains(&401), "some checks ran: {statuses:?}");
+    assert!(
+        statuses.contains(&429),
+        "the rest were refused: {statuses:?}"
+    );
+    assert!(s.requests().is_empty());
 }

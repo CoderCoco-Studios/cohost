@@ -114,7 +114,7 @@ pub const INVALID_URL: &str = "TypeError: Invalid URL";
 pub fn finish(path: &str, result: Result<Response, Fail>) -> Response {
     match result {
         Ok(r) => r,
-        Err(Fail::TooLarge) => text(StatusCode::PAYLOAD_TOO_LARGE, "body too large"),
+        Err(Fail::TooLarge) => crate::body::too_large(),
         Err(Fail::NotUtf8) => not_utf8(),
         Err(Fail::Error(err)) => {
             tracing::error!(err = %err, path = %path, "request failed");
@@ -176,6 +176,9 @@ async fn route(
     }
     if let Some(r) = crate::proxy::handle_proxies(app, parts, &target.path).await {
         return r;
+    }
+    if crate::writes::is_write_route(parts, target) {
+        return crate::writes::handle_writes(app, parts, body, target).await;
     }
     if let Some(r) = crate::viewers::handle_viewers(app, parts, body, target).await {
         return r;

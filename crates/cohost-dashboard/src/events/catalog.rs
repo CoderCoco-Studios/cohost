@@ -319,7 +319,7 @@ fn line_route() -> Schema {
     array(Schema::Str)
 }
 
-fn routing_patch() -> Schema {
+pub(super) fn routing_patch() -> Schema {
     record(strict(
         vec![
             opt("enabled", Schema::Bool),

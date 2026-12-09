@@ -14,6 +14,13 @@ pub enum PublishError {
     Bus(BusError),
 }
 
+/// The wall clock in milliseconds since the epoch, the `ts` of an entry.
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
 /// Appends the event to the events stream and returns the id the stream gave it.
 // @spec DSRV-RTE-004
 pub async fn publish(

@@ -482,8 +482,9 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
     if let Verdict::TimedOut = verdict {
         let _ = stream.try_write(REQUEST_TIMEOUT);
     }
-    if let (Verdict::TimedOut, Ok(mut s)) = (verdict, Arc::try_unwrap(stream)) {
-        // Let the 408 reach a client that is still sending, instead of resetting the connection under it.
+    if let (Verdict::TimedOut | Verdict::Wait, Ok(mut s)) = (verdict, Arc::try_unwrap(stream)) {
+        // Let the 408, or the 413 of a body that went over its cap (DSRV-HTTP-008), reach a client that is still sending, instead of
+        // resetting the connection under it. A connection its peer closed has nothing to read, so this ends at once.
         let _ = s.shutdown().await;
         let mut sink = [0u8; 1024];
         let _ = tokio::time::timeout(Duration::from_millis(200), async {

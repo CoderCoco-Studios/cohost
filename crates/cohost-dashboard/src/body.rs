@@ -1,12 +1,22 @@
-//! The one request-body reader (DSRV-LAY-004, DASH-SRV-HTTP-015, DASH-SRV-HTTP-018): a body up to the route's cap, the rest drained and
-//! discarded, and text decoded strictly.
+//! The one request-body reader (DSRV-LAY-004, DASH-SRV-HTTP-015, DASH-SRV-HTTP-018): a body up to the route's cap, a body over it
+//! refused at once without reading the rest (DSRV-HTTP-008), and text decoded strictly.
 use crate::guards::latin1;
 use crate::routes::Fail;
 use axum::body::Body;
-use axum::http::header::{CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::header::{CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
 use http_body_util::BodyExt;
+
+/// The answer to a body over its route's cap: 413 `body too large` and `connection: close` (DSRV-HTTP-008).
+// @spec DASH-SRV-HTTP-011, DSRV-HTTP-008
+pub fn too_large() -> Response {
+    let mut r = Response::new(Body::from("body too large"));
+    *r.status_mut() = StatusCode::PAYLOAD_TOO_LARGE;
+    r.headers_mut()
+        .insert(CONNECTION, HeaderValue::from_static("close"));
+    r
+}
 
 /// The cap on every JSON or text body the dashboard reads.
 pub const BODY_LIMIT: usize = 64 * 1024;
@@ -18,36 +28,38 @@ pub struct Read {
     pub too_large: bool,
 }
 
-/// Collects a request body up to `max` bytes. Past the cap the rest is drained and discarded, `too_large` is true and `data` is
-/// empty; a declared `content-length` over the cap is judged before any byte is kept.
-// @spec DASH-SRV-HTTP-015
+/// Collects a request body up to `max` bytes. A declared `content-length` over the cap is judged before any byte is read, and a body
+/// that passes the cap stops being read at that chunk: `too_large` is true, `data` is empty and no further byte is taken from the
+/// body, so the route can answer at once and close the connection (DSRV-HTTP-008).
+// @spec DASH-SRV-HTTP-015, DSRV-HTTP-008
 pub async fn read_body(headers: &HeaderMap, mut body: Body, max: usize) -> Result<Read, Fail> {
     // `Number(header)`: a value that is no finite number declares nothing.
     let declared = headers
         .get(CONTENT_LENGTH)
         .and_then(|v| latin1(v).trim().parse::<f64>().ok())
         .filter(|n| n.is_finite());
-    let mut too_large = declared.is_some_and(|n| n > max as f64);
+    let over = Read {
+        data: Vec::new(),
+        too_large: true,
+    };
+    if declared.is_some_and(|n| n > max as f64) {
+        return Ok(over);
+    }
     let mut data: Vec<u8> = Vec::new();
     while let Some(frame) = body.frame().await {
         let frame = frame.map_err(|e| Fail::Error(e.to_string()))?;
         let Ok(chunk) = frame.into_data() else {
             continue;
         };
-        if too_large {
-            continue;
-        }
         if data.len() + chunk.len() > max {
-            too_large = true;
-            data = Vec::new();
-            continue;
+            return Ok(over);
         }
         data.extend_from_slice(&chunk);
     }
-    if too_large {
-        data = Vec::new();
-    }
-    Ok(Read { data, too_large })
+    Ok(Read {
+        data,
+        too_large: false,
+    })
 }
 
 /// A body's bytes as text, decoded strictly: bytes that are not valid UTF-8 are `Fail::NotUtf8`. A byte order mark stays in the text.

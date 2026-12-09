@@ -277,7 +277,9 @@ async fn serve(app: &App, parts: &Parts, body: Body, target: &Target) -> Result<
         let raw = match read_text(&parts.headers, body).await {
             Ok(t) => t,
             Err(Fail::TooLarge) => {
-                return Ok(text_answer(StatusCode::PAYLOAD_TOO_LARGE, "body too large"));
+                let mut r = text_answer(StatusCode::PAYLOAD_TOO_LARGE, "body too large");
+                header(&mut r, "connection", "close");
+                return Ok(r);
             }
             Err(Fail::NotUtf8) => return Err(Fail::NotUtf8),
             // Any other failure of the read (a client that went away, a broken chunk, a timer) is a body that is no JSON object.

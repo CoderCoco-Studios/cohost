@@ -12,7 +12,6 @@ use cohost_store::paths::store_file;
 use cohost_store::store::{Store, StoreChange, WriteOptions};
 use common::*;
 use serde_json::{Value, json};
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use tracing::instrument::WithSubscriber;
 
@@ -190,7 +189,10 @@ async fn services_lists_every_known_service_unknown_in_the_text_json_stringify_w
     );
     assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
     let services: Vec<Value> = s.app.feed.services().iter().map(|h| h.to_json()).collect();
-    assert_eq!(r.text(), json_text(&json!({ "services": services })));
+    assert_eq!(
+        r.text(),
+        json_text(&json!({ "services": services })).unwrap()
+    );
     let body: Value = serde_json::from_str(&r.text()).unwrap();
     let list = body["services"].as_array().unwrap();
     assert!(!list.is_empty());
@@ -213,7 +215,10 @@ async fn the_manifest_lists_the_twenty_units_in_manifest_order() {
         Some("application/json")
     );
     assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
-    assert_eq!(r.text(), json_text(&json!({ "units": unit_descriptors() })));
+    assert_eq!(
+        r.text(),
+        json_text(&json!({ "units": unit_descriptors() })).unwrap()
+    );
     let body: Value = serde_json::from_str(&r.text()).unwrap();
     let units = body["units"].as_array().unwrap();
     assert_eq!(units.len(), 20);
@@ -326,7 +331,10 @@ async fn egress_answers_the_destinations_of_the_stored_settings_with_no_cache_co
     );
     let config = s.store.lock().unwrap().config().unwrap();
     let want = egress_destinations(&config, &s.app.urls);
-    assert_eq!(r.text(), json_text(&json!({ "destinations": want })));
+    assert_eq!(
+        r.text(),
+        json_text(&json!({ "destinations": want })).unwrap()
+    );
     let body: Value = serde_json::from_str(&r.text()).unwrap();
     let list = body["destinations"].as_array().unwrap();
     assert!(list.contains(&json!({"service": "voice", "data": "text", "engine": "openai", "host": "api.example.com", "offLan": true})), "{list:?}");
@@ -334,7 +342,7 @@ async fn egress_answers_the_destinations_of_the_stored_settings_with_no_cache_co
     assert!(!r.text().contains("pw-URL-SECRET"));
 }
 
-// @spec DASH-HOST-EGR-001
+// @spec DASH-HOST-EGR-001, DSRV-RTE-003
 #[tokio::test]
 async fn egress_reads_the_stored_settings_on_every_request_and_the_service_addresses_the_app_holds()
 {
@@ -468,5 +476,4 @@ async fn the_routes_that_were_there_are_unchanged() {
     let s = site().await;
     assert_eq!(get(s.port(), "/health").await.text(), "ok");
     assert_eq!(get(s.port(), "/nope").await.status, 404);
-    let _ = Path::new("");
 }

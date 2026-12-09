@@ -454,6 +454,38 @@ async fn every_heartbeat_seeded_and_live_reaches_the_heartbeat_hook() {
     assert_eq!(seen.lock().unwrap()[2].service, "voice");
 }
 
+// @spec DASH-SRV-FEED-003, DASH-SRV-FEED-006
+#[tokio::test(start_paused = true)]
+async fn a_heartbeat_whose_text_holds_a_lone_surrogate_escape_still_reaches_the_tracker_and_the_list()
+ {
+    let seen: Arc<Mutex<Vec<HeartbeatData>>> = Arc::default();
+    let r = rig_with(|o| {
+        let s = seen.clone();
+        o.hooks.heartbeat = Some(Arc::new(move |h: &HeartbeatData| {
+            s.lock().unwrap().push(h.clone())
+        }));
+    });
+    let data = |service: &str| {
+        format!(
+            r#"{{"service":"{service}","instance":"i-1","pid":7,"version":"1.0.0","startedAt":1,"state":"ready","deps":{{}},"mode":"live","detail":"half \ud800 of a pair","intervalMs":5000}}"#
+        )
+    };
+    r.bus.heartbeat_text("brain", &data("brain"), now_ms());
+    r.feed.start().await;
+    until("tails waiting", || r.bus.reads().len() >= 2).await;
+    r.bus.heartbeat_text("voice", &data("voice"), now_ms());
+    until("the live one", || seen.lock().unwrap().len() == 2).await;
+    let state = |service: &str| {
+        r.feed
+            .services()
+            .into_iter()
+            .find(|s| s.service == service)
+            .map(|s| s.state.as_str())
+    };
+    assert_eq!(state("brain"), Some("up"), "the seeded one");
+    assert_eq!(state("voice"), Some("up"), "the live one");
+}
+
 // @spec DASH-SRV-FEED-003, DASH-SRV-HTTP-012
 #[tokio::test(start_paused = true)]
 async fn nothing_starts_until_the_seed_succeeds_and_the_retry_waits_250_ms_doubling_to_a_30_s_cap()

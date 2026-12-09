@@ -65,5 +65,17 @@ fn json_text_is_what_json_stringify_writes() {
         r#"{{"2":1.5,"10":2,"b":1,"a":1e+21,"s":"\u0007\"\\\n{}é😀","n":null,"list":[0.1,100000000000000000000,0,1e-7]}}"#,
         '\u{2028}'
     );
-    assert_eq!(js::json_text(&v), want);
+    assert_eq!(js::json_text(&v).unwrap(), want);
+}
+
+// @spec DSRV-RTE-002
+#[test]
+fn json_text_refuses_a_value_nested_deeper_than_the_json_reader_reads() {
+    let nested = |levels: usize| (0..levels).fold(json!(1), |inner, _| json!([inner]));
+    let deepest = js::json_text(&nested(cohost_dashboard::events::MAX_DEPTH)).unwrap();
+    assert!(deepest.starts_with("[[[") && deepest.ends_with("]]]"));
+    assert_eq!(
+        js::json_text(&nested(cohost_dashboard::events::MAX_DEPTH + 1)),
+        Err(js::JsonTextError)
+    );
 }

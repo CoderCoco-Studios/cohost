@@ -11,7 +11,7 @@ pub use outbox::{Frame, Outbox, QUEUE_CAP, run_writer};
 pub use redact::redact_event;
 
 use crate::bus::BusPort;
-use crate::events::{Event, Json, decode};
+use crate::events::{Event, Json, Text, decode};
 use cohost_bus::BusError;
 use cohost_bus::transport::{EventStream, RawEntry};
 use cohost_control::health::{HealthTracker, HealthTrackerOptions, HeartbeatData, ServiceHealth};
@@ -281,8 +281,47 @@ fn event_text(ev: &Event, redact: bool, replay: bool) -> String {
     v.stringify()
 }
 
+/// The heartbeat an event holds, read from the crate's own value, which keeps what a `serde_json` value cannot (text with a lone
+/// surrogate). `HeartbeatData` holds Rust strings, so such text reaches the tracker with each lone surrogate as U+FFFD; the
+/// heartbeat itself is never dropped for it. `None` when a field the schema requires is missing or has the wrong type.
 fn heartbeat_of(ev: &Event) -> Option<HeartbeatData> {
-    HeartbeatData::from_json(&serde_json::from_str(&ev.data.stringify()).ok()?)
+    let text = |key: &str| match ev.data.get(key)? {
+        Json::Str(t) => Some(lossy(t)),
+        _ => None,
+    };
+    let number = |key: &str| match ev.data.get(key)? {
+        Json::Num(n) => Some(*n),
+        _ => None,
+    };
+    let Json::Obj(members) = ev.data.get("deps")? else {
+        return None;
+    };
+    let deps = members
+        .iter()
+        .map(|(k, v)| match v {
+            Json::Str(t) => Some((lossy(k), lossy(t))),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(HeartbeatData {
+        service: text("service")?,
+        instance: text("instance")?,
+        pid: number("pid")?,
+        version: text("version")?,
+        started_at: number("startedAt")?,
+        state: text("state")?,
+        deps,
+        mode: text("mode")?,
+        detail: text("detail"),
+        interval_ms: number("intervalMs")?,
+    })
+}
+
+fn lossy(t: &Text) -> String {
+    match t {
+        Text::Utf8(s) => s.clone(),
+        Text::Wide(units) => String::from_utf16_lossy(units),
+    }
 }
 
 fn retry_delay(failures: u32) -> Duration {

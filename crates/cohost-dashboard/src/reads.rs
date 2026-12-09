@@ -14,8 +14,9 @@ use cohost_store::error::StoreError;
 use serde_json::{Value, json};
 
 /// A JSON answer: `application/json`, and `no-store` where the route says so.
-fn json_response(status: StatusCode, body: &Value, no_store: bool) -> Response {
-    let mut r = Response::new(Body::from(json_text(body)));
+fn json_response(status: StatusCode, body: &Value, no_store: bool) -> Result<Response, Fail> {
+    let text = json_text(body).map_err(|e| Fail::Error(e.to_string()))?;
+    let mut r = Response::new(Body::from(text));
     *r.status_mut() = status;
     r.headers_mut()
         .insert(CONTENT_TYPE, "application/json".parse().unwrap());
@@ -23,7 +24,7 @@ fn json_response(status: StatusCode, body: &Value, no_store: bool) -> Response {
         r.headers_mut()
             .insert(CACHE_CONTROL, "no-store".parse().unwrap());
     }
-    r
+    Ok(r)
 }
 
 /// A failed store call as `String(err)` prints the `StoreError` the Node store throws (DASH-SRV-HTTP-004).
@@ -39,9 +40,9 @@ pub async fn handle_reads(app: &App, parts: &Parts, path: &str) -> Option<Result
     }
     Some(match path {
         "/personality" => personality(app).await,
-        "/services" => Ok(services(app)),
-        "/services/manifest" => Ok(manifest()),
-        "/services/control" => Ok(control(app, parts).await),
+        "/services" => services(app),
+        "/services/manifest" => manifest(),
+        "/services/control" => control(app, parts).await,
         "/egress" => egress(app).await,
         _ => return None,
     })
@@ -68,14 +69,14 @@ async fn personality(app: &App) -> Result<Response, Fail> {
 
 /// Every known service with its derived state, as the feed sends the list.
 // @spec DASH-SRV-FEED-006, DSRV-RTE-005
-fn services(app: &App) -> Response {
+fn services(app: &App) -> Result<Response, Fail> {
     let list: Vec<Value> = app.feed.services().iter().map(|s| s.to_json()).collect();
     json_response(StatusCode::OK, &json!({ "services": list }), true)
 }
 
 /// The control plane's units, in manifest order.
 // @spec DASH-SRV-HTTP-014
-fn manifest() -> Response {
+fn manifest() -> Result<Response, Fail> {
     json_response(
         StatusCode::OK,
         &json!({ "units": unit_descriptors() }),
@@ -85,7 +86,7 @@ fn manifest() -> Response {
 
 /// The runtime (always `compose`), whether `--advanced` was given, and whether the request holds a valid session.
 // @spec DASH-SRV-CTRL-007
-async fn control(app: &App, parts: &Parts) -> Response {
+async fn control(app: &App, parts: &Parts) -> Result<Response, Fail> {
     let unlocked = app.gate.has_session(&parts.headers).await;
     json_response(
         StatusCode::OK,
@@ -99,7 +100,7 @@ async fn control(app: &App, parts: &Parts) -> Response {
 async fn egress(app: &App) -> Result<Response, Fail> {
     let store = app.store.clone();
     let config = blocking(move || store.lock().unwrap_or_else(|e| e.into_inner()).config()).await?;
-    Ok(match config {
+    match config {
         Ok(config) => {
             let destinations = egress_destinations(&config, &app.urls);
             json_response(
@@ -113,5 +114,5 @@ async fn egress(app: &App) -> Result<Response, Fail> {
             &json!({"ok": false, "detail": e.message}),
             true,
         ),
-    })
+    }
 }

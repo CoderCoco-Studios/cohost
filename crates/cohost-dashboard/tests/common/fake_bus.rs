@@ -112,6 +112,20 @@ impl FakeBus {
         )
     }
 
+    /// A `service.heartbeat` entry of the health stream whose `data` is exactly `data`.
+    pub fn heartbeat_text(&self, service: &str, data: &str, ts: u64) -> String {
+        self.add(
+            EventStream::Health,
+            RawEntry {
+                id: String::new(),
+                r#type: Some("service.heartbeat".into()),
+                ts: Some(ts.to_string()),
+                source: Some(service.into()),
+                data: Some(data.into()),
+            },
+        )
+    }
+
     pub fn set_down(&self, down: bool) {
         self.state.lock().unwrap().down = down;
         self.wake.notify_waiters();

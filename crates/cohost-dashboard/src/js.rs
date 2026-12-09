@@ -1,7 +1,7 @@
 //! JavaScript's rules where the server needs them: which characters `String.prototype.trim` and `/\s/` treat as whitespace
 //! (`char::is_whitespace` differs on both: U+FEFF is whitespace in JavaScript and U+0085 is not), the split of `/\s+/`, and the
 //! text `JSON.stringify` writes for a `serde_json` value (DSRV-JS-001, DSRV-JS-002, DSRV-RTE-002).
-use crate::events::Json;
+use crate::events::{Json, MAX_DEPTH};
 use serde_json::Value;
 
 /// Whether `c` is in ECMAScript's WhiteSpace or LineTerminator productions.
@@ -52,9 +52,27 @@ pub fn split_whitespace(text: &str) -> Vec<&str> {
     out
 }
 
+/// A value that `json_text` cannot write.
+#[derive(Debug, PartialEq, Eq)]
+pub struct JsonTextError;
+
+impl std::fmt::Display for JsonTextError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the value is nested more than {} levels deep", MAX_DEPTH)
+    }
+}
+
+impl std::error::Error for JsonTextError {}
+
 /// `JSON.stringify(value)`: the members in JavaScript's property order and the numbers as `Number::toString` writes them.
+///
+/// The value is read back through the crate's JavaScript JSON reader, which sets the members in JavaScript's order and reads every
+/// number as a double. That reader refuses only text nested deeper than [`MAX_DEPTH`] levels (`serde_json` writes valid JSON,
+/// so no other text fails), so an `Err` means exactly that; a route turns it into its 500 answer. The values the routes build are
+/// shallow, so it does not happen on a read route.
 // @spec DSRV-RTE-002
-pub fn json_text(value: &Value) -> String {
-    // Read back as JavaScript reads JSON, which sets the members in its order and the numbers as doubles, and written as it writes it.
-    Json::parse(&value.to_string()).map_or_else(|| value.to_string(), |j| j.stringify())
+pub fn json_text(value: &Value) -> Result<String, JsonTextError> {
+    Json::parse(&value.to_string())
+        .map(|j| j.stringify())
+        .ok_or(JsonTextError)
 }

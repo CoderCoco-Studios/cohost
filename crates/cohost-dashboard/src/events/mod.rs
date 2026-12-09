@@ -89,6 +89,16 @@ pub fn is_line_id(value: &Json) -> bool {
     schema::Schema::Uuid4.parse(value.clone()).is_ok()
 }
 
+/// Whether the schema of an event type is an object that has a member `name`: what `"name" in schema.shape` asks of the zod schema (a
+/// union has no `shape`, so it has no member).
+// @spec MOD-TEST-003
+pub fn has_member(event_type: &str, name: &str) -> bool {
+    matches!(
+        catalog::schema_of(event_type),
+        Some(schema::Schema::Object(o)) if o.fields.iter().any(|f| f.name == name)
+    )
+}
+
 /// The structure of the schema of an event type as data, as the fingerprint of `golden/events.mts` records the zod schema's.
 // @spec DSRV-EVT-016
 pub fn describe(event_type: &str) -> Option<serde_json::Value> {

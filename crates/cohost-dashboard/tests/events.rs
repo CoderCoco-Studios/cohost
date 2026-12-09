@@ -453,3 +453,16 @@ fn a_publish_writes_the_fields_bus_publish_writes() {
         bad.iter().take(10).cloned().collect::<Vec<_>>().join("\n")
     );
 }
+
+// @spec MOD-TEST-003
+#[test]
+fn a_member_is_in_an_event_only_where_its_schema_is_an_object_that_holds_it() {
+    use cohost_dashboard::events::has_member;
+    for t in ["chat.message", "speech.heard", "vision.summary", "brain.say", "attention.focus"] {
+        assert!(has_member(t, "injected"), "{t}");
+    }
+    for t in ["affect.state", "memory.recall.request", "control", "no.such"] {
+        assert!(!has_member(t, "injected"), "{t}");
+    }
+    assert!(!has_member("chat.message", "nope"));
+}

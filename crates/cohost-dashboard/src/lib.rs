@@ -10,6 +10,7 @@ pub mod feed;
 pub mod files;
 pub mod guards;
 pub mod heartbeat;
+pub mod inject;
 pub mod js;
 pub mod listeners;
 pub mod logging;

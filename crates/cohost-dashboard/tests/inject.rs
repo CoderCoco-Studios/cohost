@@ -451,7 +451,7 @@ async fn bus_level_chat_publishes_an_injected_chat_message_with_the_collapsed_te
     );
     assert_eq!(
         s.of("chat.message").last().unwrap(),
-        &json!({"platform": "youtube", "user": "u", "text": "a b\u{85}c d", "isMod": false, "isSub": true, "mentionsCohost": false, "injected": true, "remember": true})
+        &json!({"platform": "youtube", "user": "u", "text": "a b \u{85}c d", "isMod": false, "isSub": true, "mentionsCohost": false, "injected": true, "remember": true})
     );
     // a lone surrogate keeps its code unit through the collapse
     accepted(&s.post("/inject/text", r#"{"level":"bus","text":" a \ud800  b "}"#).await);

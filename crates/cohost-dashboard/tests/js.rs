@@ -79,3 +79,22 @@ fn json_text_refuses_a_value_nested_deeper_than_the_json_reader_reads() {
         Err(js::JsonTextError)
     );
 }
+
+// @spec DSRV-JS-001, DSRV-JS-002
+#[test]
+fn a_text_is_blank_and_collapsed_by_the_code_units_with_a_lone_surrogate_kept() {
+    use cohost_dashboard::events::Text;
+    let t = |s: &str| Text::from(s);
+    assert!(js::is_blank(&t("")));
+    assert!(js::is_blank(&t(" \u{a0}\u{feff}\u{2028}\u{3000}\t")));
+    assert!(!js::is_blank(&t("\u{85}")), "U+0085 is not JavaScript whitespace");
+    assert!(!js::is_blank(&Text::from_units(vec![0x20, 0xd800])));
+    assert_eq!(js::collapse_whitespace(&t("  a \u{a0}\u{feff} b\n")), t("a b"));
+    assert_eq!(js::collapse_whitespace(&t("\u{85}  \u{85}")), t("\u{85} \u{85}"));
+    assert_eq!(js::collapse_whitespace(&t(" \t ")), t(""));
+    let lone = Text::from_units(vec![0x20, 0x61, 0x20, 0x20, 0xd800, 0x20, 0x62, 0x20]);
+    assert_eq!(
+        js::collapse_whitespace(&lone),
+        Text::from_units(vec![0x61, 0x20, 0xd800, 0x20, 0x62])
+    );
+}

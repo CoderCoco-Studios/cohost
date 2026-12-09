@@ -1,7 +1,7 @@
 //! JavaScript's rules where the server needs them: which characters `String.prototype.trim` and `/\s/` treat as whitespace
 //! (`char::is_whitespace` differs on both: U+FEFF is whitespace in JavaScript and U+0085 is not), the split of `/\s+/`, and the
 //! text `JSON.stringify` writes for a `serde_json` value (DSRV-JS-001, DSRV-JS-002, DSRV-RTE-002).
-use crate::events::{Json, MAX_DEPTH};
+use crate::events::{Json, MAX_DEPTH, Text};
 use serde_json::Value;
 
 /// Whether `c` is in ECMAScript's WhiteSpace or LineTerminator productions.
@@ -50,6 +50,44 @@ pub fn split_whitespace(text: &str) -> Vec<&str> {
     }
     out.push(&text[start..]);
     out
+}
+
+fn unit_is_space(u: u16) -> bool {
+    char::from_u32(u32::from(u)).is_some_and(is_space)
+}
+
+/// The UTF-16 code units of a JavaScript string.
+fn units(text: &Text) -> Vec<u16> {
+    match text {
+        Text::Utf8(s) => s.encode_utf16().collect(),
+        Text::Wide(u) => u.clone(),
+    }
+}
+
+/// `text.trim() === ""`: the string has no code unit outside the whitespace; a lone surrogate is not whitespace.
+// @spec DSRV-JS-001
+pub fn is_blank(text: &Text) -> bool {
+    units(text).into_iter().all(unit_is_space)
+}
+
+/// `text.replace(/\s+/g, " ").trim()`: each run of whitespace one space, and no space at either end, over the code units, so a lone
+/// surrogate stays.
+// @spec DSRV-JS-001, DSRV-JS-002
+pub fn collapse_whitespace(text: &Text) -> Text {
+    let mut out: Vec<u16> = Vec::new();
+    let mut in_run = false;
+    for u in units(text) {
+        if unit_is_space(u) {
+            in_run = true;
+            continue;
+        }
+        if in_run && !out.is_empty() {
+            out.push(u16::from(b' '));
+        }
+        in_run = false;
+        out.push(u);
+    }
+    Text::from_units(out)
 }
 
 /// A value that `json_text` cannot write.

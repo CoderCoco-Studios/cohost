@@ -180,6 +180,9 @@ async fn route(
     if crate::writes::is_write_route(parts, target) {
         return crate::writes::handle_writes(app, parts, body, target).await;
     }
+    if crate::inject::is_inject_route(parts, target) {
+        return crate::inject::handle_inject(app, parts, body, target).await;
+    }
     if let Some(r) = crate::viewers::handle_viewers(app, parts, body, target).await {
         return r;
     }

@@ -10,6 +10,7 @@ use crate::listeners::{ListenError, ListenerOptions, Listeners, Timeouts, start_
 use crate::logging::{LoggingSettings, Sink, SinkOptions, Stdout, TerminalOut};
 use crate::opener::platform_open;
 use crate::routes::{self, App};
+use crate::urls::service_urls_from_env;
 use crate::ws::FeedState;
 use cohost_store::store::{Profile, Store, StoreOptions};
 use serde_json::Value;
@@ -207,13 +208,6 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         }
     };
     let cwd = std::env::current_dir().map_err(|e| StartError::Settings(e.to_string()))?;
-    let app = Arc::new(App {
-        gate: Gate::new(Arc::new(Mutex::new(store))),
-        links: UnlockLinks::new(),
-        ui_dir: options.ui_dir.unwrap_or_else(|| locate_ui_dir(&cwd)),
-        docs_dir: options.docs_dir.unwrap_or_else(|| locate_docs_dir(&cwd)),
-        cohost_name: settings.cohost_name,
-    });
     let bind = options
         .flags
         .host
@@ -237,6 +231,18 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         (bus, heartbeat, (feed, queue_cap))
     });
     let (feed, queue_cap) = feed;
+    let store = Arc::new(Mutex::new(store));
+    let app = Arc::new(App {
+        gate: Gate::new(store.clone()),
+        links: UnlockLinks::new(),
+        ui_dir: options.ui_dir.unwrap_or_else(|| locate_ui_dir(&cwd)),
+        docs_dir: options.docs_dir.unwrap_or_else(|| locate_docs_dir(&cwd)),
+        cohost_name: settings.cohost_name,
+        store,
+        advanced: options.flags.advanced,
+        urls: service_urls_from_env(),
+        feed: feed.clone(),
+    });
     let router = routes::router(app.clone()).layer(axum::Extension(FeedState {
         feed: feed.clone(),
         queue_cap,

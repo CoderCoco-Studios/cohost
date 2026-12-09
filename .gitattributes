@@ -2,3 +2,4 @@
 crates/cohost-dashboard/tests/golden/events-cases.json linguist-generated -diff
 crates/cohost-dashboard/tests/golden/events-schemas.json linguist-generated -diff
 crates/cohost-dashboard/tests/golden/envelope-cases.json linguist-generated -diff
+crates/cohost-dashboard/tests/golden/js-space.json linguist-generated -diff

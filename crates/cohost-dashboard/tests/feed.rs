@@ -1223,3 +1223,55 @@ async fn the_events_held_while_a_replay_is_read_count_toward_the_socket_cap() {
     replay.await.unwrap().unwrap();
     assert!(msgs(&tiny).is_empty());
 }
+
+// ------------------------------------------------------------------------------------------------------ the services snapshot
+
+/// A stack whose decoration gives every service the Compose restart count 2.
+struct Restarting(FakeStack);
+
+impl StackSource for Restarting {
+    fn snapshot(&self, bus: BusReach) -> Value {
+        self.0.snapshot(bus)
+    }
+    fn progress(&self) -> Option<Value> {
+        None
+    }
+    fn log_snapshot(&self) -> Option<StackLogBody> {
+        None
+    }
+    fn decorate(
+        &self,
+        mut services: Vec<cohost_control::health::ServiceHealth>,
+    ) -> Vec<cohost_control::health::ServiceHealth> {
+        for s in &mut services {
+            s.container_restarts = Some(2);
+        }
+        services
+    }
+}
+
+// @spec DSRV-RTE-005, DASH-SRV-FEED-010
+#[tokio::test]
+async fn the_services_snapshot_is_the_list_a_socket_is_sent_with_the_stacks_restart_counts_applied() {
+    let plain = rig();
+    let list = plain.feed.services();
+    assert!(!list.is_empty() && list.iter().all(|s| s.container_restarts.is_none()));
+    let (_, out) = plain.client(false);
+    let first = msgs(&out).remove(0);
+    let want: Vec<Value> = list.iter().map(|s| s.to_json()).collect();
+    assert_eq!(first, json!({"type": "services", "services": want}));
+
+    let stack = Arc::new(Restarting(FakeStack {
+        state: Mutex::new("running".into()),
+        progress: Mutex::new(None),
+        log: Mutex::new(None),
+    }));
+    let decorated = rig_with(|o| o.stack = stack.clone());
+    let list = decorated.feed.services();
+    assert!(list.iter().all(|s| s.container_restarts == Some(2)));
+    let (_, out) = decorated.client(false);
+    let first = msgs(&out).remove(0);
+    let want: Vec<Value> = list.iter().map(|s| s.to_json()).collect();
+    assert_eq!(first, json!({"type": "services", "services": want}));
+    assert_eq!(first["services"][0]["containerRestarts"], 2);
+}

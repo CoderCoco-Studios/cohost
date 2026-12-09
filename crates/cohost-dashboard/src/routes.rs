@@ -10,7 +10,10 @@ use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use cohost_config::egress::ServiceUrls;
+use cohost_store::store::Store;
+use crate::feed::Feed;
 
 /// What the routes run over.
 pub struct App {
@@ -24,6 +27,14 @@ pub struct App {
     pub docs_dir: PathBuf,
     /// `cohost.name`, which fills `__COHOST_NAME__` in the page (DASH-SRV-HTTP-001).
     pub cohost_name: String,
+    /// The settings store the read routes answer from (`personality`, the assembled configuration); the one the gate holds.
+    pub store: Arc<Mutex<Store>>,
+    /// Whether the dashboard was started with `--advanced` (DASH-SRV-CTRL-012), which `GET /services/control` reports.
+    pub advanced: bool,
+    /// The default addresses of the services, from the environment (DSRV-RTE-003).
+    pub urls: ServiceUrls,
+    /// The live feed, whose `services` snapshot `GET /services` answers.
+    pub feed: Feed,
 }
 
 /// Why a handler did not produce its answer.

@@ -2,7 +2,9 @@
 //! route tests share: a settings store with a control token, the app over it, a raw HTTP client and a captured log.
 #![allow(dead_code)]
 pub mod fake_bus;
+use cohost_config::egress::ServiceUrls;
 use cohost_dashboard::access::{Gate, UnlockLinks};
+use cohost_dashboard::feed::{Feed, FeedOptions};
 use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
 use cohost_dashboard::routes::App;
 use cohost_store::store::{Notice, Store, StoreOptions};
@@ -52,13 +54,36 @@ pub fn app_over(
     ui_dir: std::path::PathBuf,
     docs_dir: std::path::PathBuf,
 ) -> Arc<App> {
-    Arc::new(App {
-        gate: Gate::new(store),
+    Arc::new(build_app(store, ui_dir, docs_dir))
+}
+
+/// The service addresses of the fixtures: the defaults of an environment that sets none.
+pub fn default_urls() -> ServiceUrls {
+    ServiceUrls {
+        tts: "http://127.0.0.1:8880".into(),
+        stt: "http://127.0.0.1:8000".into(),
+        ollama: "http://127.0.0.1:11434".into(),
+    }
+}
+
+/// The app over `store`, which a test may change before it shares it: a feed over an empty fake bus that was never started, started
+/// without `--advanced`, and the default service addresses.
+pub fn build_app(
+    store: Arc<Mutex<Store>>,
+    ui_dir: std::path::PathBuf,
+    docs_dir: std::path::PathBuf,
+) -> App {
+    App {
+        gate: Gate::new(store.clone()),
         links: UnlockLinks::new(),
         ui_dir,
         docs_dir,
         cohost_name: "Coco".into(),
-    })
+        store,
+        advanced: false,
+        urls: default_urls(),
+        feed: Feed::new(FeedOptions::new(fake_bus::FakeBus::new())),
+    }
 }
 
 /// A captured terminal: what the server wrote to standard output.

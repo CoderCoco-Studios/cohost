@@ -350,6 +350,13 @@ impl Feed {
         *self.0.sockets.borrow()
     }
 
+    /// The `services` list as the feed sends it: every known service with its derived state and the stack's Compose restart counts
+    /// applied (DASH-SRV-FEED-006, DASH-SRV-FEED-010).
+    // @spec DSRV-RTE-005
+    pub fn services(&self) -> Vec<ServiceHealth> {
+        unimplemented!("DSRV-RTE-005")
+    }
+
     fn services_text(&self, g: &Inner) -> String {
         services_message(&self.0.stack.decorate(g.tracker.snapshot()))
     }

@@ -76,6 +76,14 @@ async fn the_first_heartbeat_is_starting_with_the_members_the_shared_boot_code_p
     );
     assert!(data["startedAt"].as_u64().unwrap() <= fields.ts.parse::<u64>().unwrap());
     assert_eq!(HEARTBEAT_EVERY_MS, 5000);
+    // The `ts` is the wall clock now, in milliseconds, as a decimal string without sign, point or leading zero.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+    let ts = fields.ts.parse::<u128>().unwrap();
+    assert!(ts <= now && now - ts < 60_000 && fields.ts == ts.to_string(), "{}", fields.ts);
+    // `data` is the JSON text of the payload the schema returns: the schema leaves it as it is.
+    let payload = cohost_dashboard::events::Json::parse(&fields.data).unwrap();
+    let normalised = cohost_dashboard::events::normalise("service.heartbeat", payload).unwrap();
+    assert_eq!(normalised.stringify(), fields.data);
 }
 
 // @spec DSRV-HB-001, DSRV-HB-002

@@ -175,6 +175,7 @@ pub fn build_app_in(
         ),
         bus,
         host: cohost_dashboard::config::no_host(),
+        secret_hooks: cohost_dashboard::secrets::no_hooks(),
     }
 }
 

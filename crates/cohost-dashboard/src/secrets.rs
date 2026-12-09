@@ -1,6 +1,7 @@
 //! `PUT /secrets/:path` and `PUT /secrets`, answered as the Node server's `secrets.ts` answers them (DSRV-RTE-065 to -073): the write-only
-//! route over the settings store's encrypted credentials, on the full surface only. A value that arrives here is never printed: it is
-//! held in types that do not derive `Debug`, and every text built from a failure goes through `scrub` before it reaches an answer or a log.
+//! route over the settings store's encrypted credentials, on the full surface only. A value that arrives here is never printed: from the
+//! moment the body is parsed into its entries it is held in a `Secret`, whose `Debug` prints a placeholder, and the parsed body is dropped
+//! before anything is awaited; every text built from a failure goes through `scrub` before it reaches an answer or a log.
 use crate::access::pass;
 use crate::body::{read_text, too_large};
 use crate::events::{Json, Text};
@@ -20,11 +21,31 @@ use cohost_control::manifest::service_manifest;
 use cohost_store::error::StoreError;
 use cohost_store::json_api::change_from_json;
 use cohost_store::store::{WriteOptions, WriteResult};
+use futures_util::FutureExt;
 use std::collections::HashSet;
+use std::fmt;
+use std::panic::AssertUnwindSafe;
 use std::sync::Mutex;
 use tokio::sync::oneshot;
 
 const PREFIX: &str = "/secrets/";
+
+/// Steps of a secret write at which a test can hold the request or make it fail; every method does nothing by default.
+pub trait SecretHooks: Send + Sync {
+    /// Called on the blocking pool just before the stored `tools` section is read for the check of a token's server.
+    fn before_store_read(&self) {}
+    /// Called when a write has its turn, before any of its work.
+    fn in_turn(&self) {}
+}
+
+struct NoHooks;
+
+impl SecretHooks for NoHooks {}
+
+/// The hooks that do nothing.
+pub fn no_hooks() -> std::sync::Arc<dyn SecretHooks> {
+    std::sync::Arc::new(NoHooks)
+}
 
 /// The two credentials a Bedrock client needs together; exactly one set makes the services that build it refuse to start.
 const BEDROCK_PAIR: [&str; 2] = ["llm.bedrock.access_key_id", "llm.bedrock.secret_access_key"];
@@ -36,17 +57,9 @@ pub fn is_secrets_route(parts: &Parts, target: &Target) -> bool {
     parts.method == Method::PUT && (target.path == "/secrets" || target.path.starts_with(PREFIX))
 }
 
-fn unknown(paths: Option<Vec<Text>>) -> Response {
-    let mut members = vec![("ok", Json::Bool(false)), ("detail", s("unknown secret"))];
-    if let Some(paths) = paths {
-        members.push((
-            "paths",
-            Json::Arr(paths.into_iter().map(Json::Str).collect()),
-        ));
-    }
-    json_reply(StatusCode::NOT_FOUND, &obj(members))
-}
+const UNKNOWN_SECRET: &str = "unknown secret";
 
+/// A refusal as `{"ok":false,"detail":<detail>[,"paths":[...]]}` with the status, as JSON.
 fn bad(detail: Text, paths: Option<Vec<Text>>, status: StatusCode) -> Response {
     let mut members = vec![("ok", Json::Bool(false)), ("detail", Json::Str(detail))];
     if let Some(paths) = paths {
@@ -71,22 +84,98 @@ fn over_the_cap() -> Response {
     r
 }
 
-/// Replaces every occurrence of each submitted value in `text` with `[redacted]`, one value after the other in request order, as a
-/// last line of defence for text bound for an answer or a log (DSRV-RTE-069). An empty value replaces nothing.
-// @spec DSRV-RTE-069
-pub fn scrub(text: &str, values: &[String]) -> String {
-    values.iter().fold(text.to_string(), |t, v| {
-        if v.is_empty() {
-            t
-        } else {
-            t.replace(v.as_str(), "[redacted]")
-        }
-    })
+/// A value a secret route received, held from the moment the body is parsed into its entries until it is handed to the store's change.
+/// Its `Debug` prints a placeholder and it has no `Display`, so no log call, error text or panic that formats it can print the value
+/// (DSRV-RTE-071).
+#[derive(Clone)]
+pub struct Secret(Text);
+
+impl Secret {
+    pub fn new(text: Text) -> Secret {
+        Secret(text)
+    }
+
+    fn text(&self) -> &Text {
+        &self.0
+    }
+
+    fn units(&self) -> Vec<u16> {
+        units_of(&self.0)
+    }
 }
 
-/// A value after the checks: `None` clears the secret, `Some` sets it, trimmed. It holds a secret and so has no `Debug`
-/// (DSRV-RTE-071).
-type Checked = Option<Text>;
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(PLACEHOLDER)
+    }
+}
+
+/// What `Debug` prints for a `Secret`.
+pub const PLACEHOLDER: &str = "[secret]";
+
+/// Replaces every occurrence of each submitted value in `text` with `[redacted]`, one value after the other in request order, as a
+/// last line of defence for text bound for an answer or a log (DSRV-RTE-069). The match is over UTF-16 code units, as `replaceAll` over
+/// a JavaScript string is, so a value that holds a lone surrogate is replaced like any other. An empty value replaces nothing.
+// @spec DSRV-RTE-069
+pub fn scrub(text: &Text, values: &[Secret]) -> Text {
+    let redacted: Vec<u16> = "[redacted]".encode_utf16().collect();
+    let mut units = units_of(text);
+    for value in values {
+        let needle = value.units();
+        if needle.is_empty() {
+            continue;
+        }
+        let mut out = Vec::with_capacity(units.len());
+        let mut i = 0;
+        while i < units.len() {
+            if units[i..].starts_with(&needle) {
+                out.extend_from_slice(&redacted);
+                i += needle.len();
+            } else {
+                out.push(units[i]);
+                i += 1;
+            }
+        }
+        units = out;
+    }
+    Text::from_units(units)
+}
+
+/// The text for a log field: a lone surrogate, which a Rust string cannot hold, becomes U+FFFD.
+fn for_log(text: &Text) -> String {
+    match text {
+        Text::Utf8(s) => s.clone(),
+        Text::Wide(u) => String::from_utf16_lossy(u),
+    }
+}
+
+/// A member of the parsed body, taken out of it: the rest of the body is dropped with the parsed value.
+fn take_member(body: Json, key: &str) -> Option<Json> {
+    match body {
+        Json::Obj(members) => members.into_iter().find(|(k, _)| k.is(key)).map(|(_, v)| v),
+        _ => None,
+    }
+}
+
+/// A submitted value as the checks see it, made as soon as the parsed body is taken apart: `null`, a string (a `Secret`), or any other
+/// value, whose content is dropped, as no check or answer uses it.
+#[derive(Debug)]
+enum Entry {
+    Clear,
+    Set(Secret),
+    Other,
+}
+
+fn entry_of(v: Json) -> Entry {
+    match v {
+        Json::Null => Entry::Clear,
+        Json::Str(t) => Entry::Set(Secret(t)),
+        _ => Entry::Other,
+    }
+}
+
+/// A value after the checks: `None` clears the secret, `Some` sets it, trimmed.
+type Checked = Option<Secret>;
 
 fn units_of(text: &Text) -> Vec<u16> {
     match text {
@@ -98,11 +187,11 @@ fn units_of(text: &Text) -> Vec<u16> {
 /// A value that is `null`, or a string that is not empty after `String.prototype.trim` and holds no C0 or DEL character after it;
 /// otherwise why not. The checks run over UTF-16 code units, so a lone surrogate is a character like any other.
 // @spec DASH-SET-SECRET-006
-fn check_value(v: &Json) -> Result<Checked, &'static str> {
+fn check_value(v: &Entry) -> Result<Checked, &'static str> {
     match v {
-        Json::Null => Ok(None),
-        Json::Str(t) => {
-            let units = units_of(t);
+        Entry::Clear => Ok(None),
+        Entry::Set(t) => {
+            let units = t.units();
             let space = |u: &u16| char::from_u32(u32::from(*u)).is_some_and(is_space);
             let from = units.iter().position(|u| !space(u));
             let Some(from) = from else {
@@ -113,9 +202,9 @@ fn check_value(v: &Json) -> Result<Checked, &'static str> {
             if trimmed.iter().any(|u| *u < 0x20 || *u == 0x7f) {
                 return Err("value must be a single line of printable characters");
             }
-            Ok(Some(Text::from_units(trimmed.to_vec())))
+            Ok(Some(Secret(Text::from_units(trimmed.to_vec()))))
         }
-        _ => Err("value must be a string, or null to clear the secret"),
+        Entry::Other => Err("value must be a string, or null to clear the secret"),
     }
 }
 
@@ -131,7 +220,9 @@ fn server_of(path: &str) -> Option<&str> {
 /// The `tools.servers` names of the stored `tools` section, read fresh, on the blocking pool.
 async fn saved_servers(app: &App) -> Result<HashSet<String>, Fail> {
     let store = app.store.clone();
+    let hooks = app.secret_hooks.clone();
     let tree = blocking(move || {
+        hooks.before_store_read();
         store
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -147,16 +238,16 @@ async fn saved_servers(app: &App) -> Result<HashSet<String>, Fail> {
         .unwrap_or_default())
 }
 
-/// True for a set (a value that is not `null`, whatever its type) of a token whose server the saved section does not hold. The saved
-/// section is read once for a request, when its first token needs it.
+/// The paths of the sets (`(path, true)`: a value that is not `null`, whatever its type) of a token whose server the saved section does
+/// not hold. The saved section is read once for a request, when its first token needs it.
 async fn ghosts(
     app: &App,
     held: &mut Option<HashSet<String>>,
-    entries: &[(&Text, &Json)],
+    entries: &[(&Text, bool)],
 ) -> Result<Vec<Text>, Fail> {
     let mut out = Vec::new();
-    for (path, value) in entries {
-        if matches!(value, Json::Null) {
+    for (path, is_set) in entries {
+        if !is_set {
             continue;
         }
         let Some(name) = path.as_str().and_then(server_of) else {
@@ -172,20 +263,18 @@ async fn ghosts(
     Ok(out)
 }
 
-/// The change a request asks for, its paths in request order. No `Debug`: it holds the values.
+/// The change a request asks for, its paths in request order. Its values are `Secret`s, so its `Debug` prints placeholders
+/// (DSRV-RTE-071).
 // @spec DSRV-RTE-071
+#[derive(Debug)]
 struct Changes {
     entries: Vec<(String, Checked)>,
 }
 
 impl Changes {
     /// The trimmed values to scrub, in request order.
-    fn values(&self) -> Vec<String> {
-        self.entries
-            .iter()
-            .filter_map(|(_, v)| v.as_ref().and_then(|t| t.as_str()))
-            .map(String::from)
-            .collect()
+    fn secrets(&self) -> Vec<Secret> {
+        self.entries.iter().filter_map(|(_, v)| v.clone()).collect()
     }
 
     /// The text the store's change is read from: `{"secrets": {<path>: <value or null>}}`, the values handed over as DSRV-RTE-027 states.
@@ -196,7 +285,8 @@ impl Changes {
             .map(|(p, v)| {
                 (
                     Text::from(p.as_str()),
-                    v.clone().map_or(Json::Null, Json::Str),
+                    v.as_ref()
+                        .map_or(Json::Null, |v| Json::Str(v.text().clone())),
                 )
             })
             .collect();
@@ -222,9 +312,10 @@ fn refused(r: Response) -> Result<Checks, Fail> {
 }
 
 /// The checks of the multi form, in the order of `secrets.ts`: the shape of `values`, the unknown paths, the servers a token names, and
-/// the first value refused.
+/// the first value refused. The body is parsed into its entries at once and the parsed value is dropped with the text, before the
+/// first await.
 // @spec DASH-SET-SECRET-011, DASH-SET-SECRET-015
-async fn check_multi(app: &App, raw: &str) -> Result<Checks, Fail> {
+async fn check_multi(app: &App, raw: String) -> Result<Checks, Fail> {
     let shape = || {
         bad(
             Text::from(
@@ -234,26 +325,39 @@ async fn check_multi(app: &App, raw: &str) -> Result<Checks, Fail> {
             StatusCode::BAD_REQUEST,
         )
     };
-    let parsed = parse_object(raw);
-    let Some(Json::Obj(values)) = parsed.as_ref().and_then(|p| p.get("values")) else {
+    let parsed = parse_object(&raw);
+    drop(raw);
+    let Some(Json::Obj(members)) = parsed.and_then(|p| take_member(p, "values")) else {
         return refused(shape());
     };
-    if values.is_empty() {
+    let entries: Vec<(Text, Entry)> = members.into_iter().map(|(p, v)| (p, entry_of(v))).collect();
+    if entries.is_empty() {
         return refused(shape());
     }
-    let unknown_paths: Vec<Text> = values
+    let unknown_paths: Vec<Text> = entries
         .iter()
         .filter(|(p, _)| p.as_str().and_then(secret_path_of).is_none())
         .map(|(p, _)| p.clone())
         .collect();
     if !unknown_paths.is_empty() {
-        return refused(unknown(Some(unknown_paths)));
+        return refused(bad(
+            UNKNOWN_SECRET.into(),
+            Some(unknown_paths),
+            StatusCode::NOT_FOUND,
+        ));
     }
-    let entries: Vec<(&Text, &Json)> = values.iter().map(|(p, v)| (p, v)).collect();
+    let sets: Vec<(&Text, bool)> = entries
+        .iter()
+        .map(|(p, v)| (p, !matches!(v, Entry::Clear)))
+        .collect();
     let mut held = None;
-    let missing = ghosts(app, &mut held, &entries).await?;
+    let missing = ghosts(app, &mut held, &sets).await?;
     if !missing.is_empty() {
-        return refused(unknown(Some(missing)));
+        return refused(bad(
+            UNKNOWN_SECRET.into(),
+            Some(missing),
+            StatusCode::NOT_FOUND,
+        ));
     }
     let mut changes = Vec::new();
     for (path, value) in &entries {
@@ -264,7 +368,7 @@ async fn check_multi(app: &App, raw: &str) -> Result<Checks, Fail> {
                 detail.extend(format!(": {why}").encode_utf16());
                 return refused(bad(
                     Text::from_units(detail),
-                    Some(vec![(*path).clone()]),
+                    Some(vec![path.clone()]),
                     StatusCode::BAD_REQUEST,
                 ));
             }
@@ -274,17 +378,19 @@ async fn check_multi(app: &App, raw: &str) -> Result<Checks, Fail> {
 }
 
 /// The checks of the single form: the path, the `value` member, the server a token names, and the value (DASH-SET-SECRET-005, -006,
-/// -013, -014).
+/// -013, -014). As in the multi form, the parsed body is dropped before the first await.
 // @spec DASH-SET-SECRET-005, DASH-SET-SECRET-006, DASH-SET-SECRET-013, DASH-SET-SECRET-014
-async fn check_single(app: &App, name: &str, raw: &str) -> Result<Checks, Fail> {
+async fn check_single(app: &App, name: &str, raw: String) -> Result<Checks, Fail> {
+    let unknown = || refused(bad(UNKNOWN_SECRET.into(), None, StatusCode::NOT_FOUND));
     let Some(path) = decode_uri_component(name) else {
-        return refused(unknown(None));
+        return unknown();
     };
     if secret_path_of(&path).is_none() {
-        return refused(unknown(None));
+        return unknown();
     }
-    let parsed = parse_object(raw);
-    let Some(value) = parsed.as_ref().and_then(|p| p.get("value")) else {
+    let parsed = parse_object(&raw);
+    drop(raw);
+    let Some(value) = parsed.and_then(|p| take_member(p, "value")).map(entry_of) else {
         return refused(bad(
             Text::from("the body must be { value: <string | null> }"),
             None,
@@ -293,13 +399,11 @@ async fn check_single(app: &App, name: &str, raw: &str) -> Result<Checks, Fail> 
     };
     let path_text = Text::from(path.as_str());
     let mut held = None;
-    if !ghosts(app, &mut held, &[(&path_text, value)])
-        .await?
-        .is_empty()
-    {
-        return refused(unknown(None));
+    let sets = [(&path_text, !matches!(value, Entry::Clear))];
+    if !ghosts(app, &mut held, &sets).await?.is_empty() {
+        return unknown();
     }
-    match check_value(value) {
+    match check_value(&value) {
         Ok(v) => Ok(Checks::Write(Changes {
             entries: vec![(path, v)],
         })),
@@ -312,19 +416,14 @@ async fn check_single(app: &App, name: &str, raw: &str) -> Result<Checks, Fail> 
 // @spec DSRV-RTE-068, DSRV-RTE-069, DASH-SET-SECRET-007, DASH-SET-SECRET-008
 pub fn refusal(
     multi: bool,
-    values: &[String],
+    values: &[Secret],
     result: Result<WriteResult, StoreError>,
 ) -> Option<Response> {
-    let failed = |detail: String| {
-        Some(json_reply(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &obj(vec![("ok", Json::Bool(false)), ("detail", s(&detail))]),
-        ))
-    };
+    let failed = |detail: Text| Some(bad(detail, None, StatusCode::INTERNAL_SERVER_ERROR));
     match result {
         Err(e) => {
-            let detail = scrub(&e.message, values);
-            tracing::error!(detail = %detail, "secret write failed");
+            let detail = scrub(&Text::from(e.message), values);
+            tracing::error!(detail = %for_log(&detail), "secret write failed");
             failed(detail)
         }
         Ok(WriteResult::Committed { .. }) => None,
@@ -338,7 +437,11 @@ pub fn refusal(
                 .map(|i| Text::from(i.path.as_str()))
                 .collect();
             if !missing.is_empty() {
-                return Some(unknown(multi.then_some(missing)));
+                return Some(bad(
+                    UNKNOWN_SECRET.into(),
+                    multi.then_some(missing),
+                    StatusCode::NOT_FOUND,
+                ));
             }
             let joined = issues
                 .iter()
@@ -350,45 +453,72 @@ pub fn refusal(
             } else {
                 joined
             };
-            failed(scrub(&joined, values))
+            failed(scrub(&Text::from(joined), values))
         }
     }
 }
 
 // ------------------------------------------------------------------------------------------------------------ the queue
 
-/// The tail of the write queue: the receiver of the last write's place, which the next write takes and waits on (DSRV-RTE-066).
+/// The tail of the write queue: the receiver of the last place, which the next place takes and waits on (DSRV-RTE-066).
 static TAIL: Mutex<Option<oneshot::Receiver<()>>> = Mutex::new(None);
 
-/// A write's place in the queue.
+/// A request's place in the queue.
 struct Place {
     before: Option<oneshot::Receiver<()>>,
-    done: oneshot::Sender<()>,
+    done: Option<oneshot::Sender<()>>,
 }
 
-/// Takes the next place: a synchronous step, so the order of the places is the order the bodies were read. The place is let go of when
-/// the `Place`'s sender is dropped, however the write ended, a panic or an abort included.
+/// Takes the next place: a synchronous step, so the order of the places is the order the bodies were read.
 fn take_place() -> Place {
     let (done, next) = oneshot::channel();
     let before = TAIL.lock().unwrap_or_else(|e| e.into_inner()).replace(next);
-    Place { before, done }
+    Place {
+        before,
+        done: Some(done),
+    }
 }
 
+/// A write that has its turn; the place behind it is released when this is dropped, however the write ended.
+struct Turn(#[allow(dead_code)] oneshot::Sender<()>);
+
 impl Place {
-    /// Waits for the write before this one to end; the returned sender is dropped when this one does.
-    async fn turn(self) -> oneshot::Sender<()> {
-        if let Some(before) = self.before {
+    /// Waits for every place before this one to end and then returns the turn.
+    async fn turn(mut self) -> Turn {
+        if let Some(before) = self.before.as_mut() {
             // Closed (the sender dropped) is the signal.
             let _ = before.await;
         }
-        self.done
+        self.before = None;
+        Turn(self.done.take().expect("a place is taken once"))
+    }
+}
+
+impl Drop for Place {
+    /// A place given up without its turn (the request was refused, failed or panicked) releases the place behind it once the places before
+    /// it have ended: the next write still waits for the writes ahead of this one, and for no longer than they take.
+    fn drop(&mut self) {
+        let Some(done) = self.done.take() else {
+            return;
+        };
+        match (self.before.take(), tokio::runtime::Handle::try_current()) {
+            (Some(before), Ok(runtime)) => {
+                runtime.spawn(async move {
+                    let _ = before.await;
+                    drop(done);
+                });
+            }
+            _ => drop(done),
+        }
     }
 }
 
 // ------------------------------------------------------------------------------------------------------------ the route
 
-/// The answer to a request `is_secrets_route` accepted: the gate, the body (a JSON 413, UTF-8), the request's own checks, and then the
-/// write on a task of its own that the client leaving does not end.
+/// The answer to a request `is_secrets_route` accepted: the gate, the body (a JSON 413, UTF-8), and then, on a task of its own that the
+/// client leaving does not end, the request's own checks, its turn in the queue and the write. The place in the queue is taken the moment
+/// the body has been read, with no await between, so the writes run in the order the bodies were read however long a request's own
+/// checks take; a request the checks refuse gives its place up at once (DSRV-RTE-066).
 // @spec DASH-SET-SECRET-001, DASH-SET-SECRET-002, DASH-SET-SECRET-003, DASH-SET-SECRET-010, DSRV-RTE-042, DSRV-RTE-065, DSRV-RTE-066
 pub async fn handle_secrets(
     app: &std::sync::Arc<App>,
@@ -403,31 +533,46 @@ pub async fn handle_secrets(
         Err(Fail::TooLarge) => return Ok(over_the_cap()),
         other => other?,
     };
-    let multi = target.path == "/secrets";
-    let checks = if multi {
-        check_multi(app, &raw).await?
-    } else {
-        check_single(app, &target.path[PREFIX.len()..], &raw).await?
-    };
-    let changes = match checks {
-        Checks::Refused(response) => return Ok(response),
-        Checks::Write(changes) => changes,
-    };
-    drop(raw);
-    // The place in the queue is taken here, before the work is spawned and with no wait between, so it is the place of this body.
     let place = take_place();
+    let name = target.path.strip_prefix(PREFIX).map(String::from);
     let app = app.clone();
     to_the_end(async move {
+        let checks = match &name {
+            None => check_multi(&app, raw).await,
+            Some(name) => check_single(&app, name, raw).await,
+        };
+        let changes = match checks? {
+            Checks::Refused(response) => return Ok(response),
+            Checks::Write(changes) => changes,
+        };
         let _turn = place.turn().await;
-        Ok(write(&app, multi, changes).await)
+        let multi = name.is_none();
+        // A panic of the write is caught here: its message is scrubbed of the submitted values before it is logged or answered, and the
+        // turn, dropped on the way out, releases the next write.
+        match AssertUnwindSafe(write(&app, multi, &changes))
+            .catch_unwind()
+            .await
+        {
+            Ok(answer) => Ok(answer),
+            Err(payload) => {
+                let message = payload
+                    .downcast_ref::<String>()
+                    .map(String::as_str)
+                    .or_else(|| payload.downcast_ref::<&str>().copied())
+                    .unwrap_or("the write panicked");
+                let detail = scrub(&Text::from(message), &changes.secrets());
+                Err(Fail::Error(for_log(&detail)))
+            }
+        }
     })
     .await
 }
 
 /// The write of a request that has its turn: the Bedrock pair check, then the store's one write with retry, then the answer.
 // @spec DASH-SET-SECRET-012, DASH-SET-SECRET-013, DSRV-RTE-067, DSRV-RTE-070
-async fn write(app: &App, multi: bool, changes: Changes) -> Response {
-    let values = changes.values();
+async fn write(app: &App, multi: bool, changes: &Changes) -> Response {
+    app.secret_hooks.in_turn();
+    let values = changes.secrets();
     let thrown = |e: StoreError| refusal(multi, &values, Err(e)).expect("an error is refused");
     if changes
         .entries
@@ -505,4 +650,36 @@ async fn write(app: &App, multi: bool, changes: Changes) -> Response {
             ("restart", Json::Arr(restart)),
         ]),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // @spec DSRV-RTE-071
+    #[test]
+    fn the_entries_the_checked_values_and_the_changes_print_the_placeholder_and_not_the_value() {
+        let value = "test-value-1";
+        let entry = Entry::Set(Secret(Text::from(format!("  {value}  "))));
+        let checked = check_value(&entry);
+        assert!(
+            matches!(&checked, Ok(Some(s)) if s.units() == value.encode_utf16().collect::<Vec<_>>())
+        );
+        let changes = Changes {
+            entries: vec![
+                ("llm.openai.api_key".into(), checked.clone().unwrap()),
+                ("llm.claude.api_key".into(), None),
+            ],
+        };
+        for printed in [
+            format!("{entry:?}"),
+            format!("{checked:?}"),
+            format!("{changes:?}"),
+            format!("{changes:#?}"),
+            format!("{:?}", changes.secrets()),
+        ] {
+            assert!(printed.contains(PLACEHOLDER), "{printed}");
+            assert!(!printed.contains(value), "{printed}");
+        }
+    }
 }

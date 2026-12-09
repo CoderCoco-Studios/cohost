@@ -50,6 +50,9 @@ pub struct App {
     pub bus: Arc<dyn crate::bus::BusPort>,
     /// What the config routes take from the avatar and stack slices (DSRV-RTE-054).
     pub host: Arc<dyn crate::config::ConfigHost>,
+    /// The seam the secret routes' tests use to hold or fail a request at a chosen step (DSRV-RTE-066, DSRV-RTE-069); the default does
+    /// nothing.
+    pub secret_hooks: Arc<dyn crate::secrets::SecretHooks>,
 }
 
 /// Why a handler did not produce its answer.

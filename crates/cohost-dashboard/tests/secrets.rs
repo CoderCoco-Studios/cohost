@@ -6,10 +6,11 @@ mod common;
 use cohost_config::schema::sections::SECRET_PATHS;
 use cohost_control::manifest::service_manifest;
 use cohost_dashboard::config::ConfigHost;
+use cohost_dashboard::events::Text;
 use cohost_dashboard::feed::{BusReach, Feed, FeedOptions, StackLogBody, StackSource};
 use cohost_dashboard::listeners::{ListenerOptions, Listeners, Timeouts, start_listeners};
 use cohost_dashboard::routes;
-use cohost_dashboard::secrets::{refusal, scrub};
+use cohost_dashboard::secrets::{PLACEHOLDER, Secret, SecretHooks, refusal, scrub};
 use cohost_store::error::{StoreError, StoreIssue};
 use cohost_store::store::{Profile, Store, WriteResult};
 use common::fake_bus::FakeBus;
@@ -18,7 +19,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tracing::instrument::WithSubscriber;
 
@@ -62,6 +63,55 @@ impl ConfigHost for Counting {
     }
 }
 
+/// Holds a request at a step of the secret write, or makes it panic there.
+#[derive(Default)]
+struct Hooks {
+    /// Whether a read of the stored `tools` section waits, and whether a write that has its turn waits.
+    held: Mutex<(bool, bool)>,
+    changed: Condvar,
+    /// The message of the one panic the next write to have its turn raises, once it is no longer held.
+    panic_with: Mutex<Option<String>>,
+}
+
+impl Hooks {
+    fn hold_reads(&self, on: bool) {
+        self.held.lock().unwrap().0 = on;
+        self.changed.notify_all();
+    }
+
+    fn hold_turns(&self, on: bool) {
+        self.held.lock().unwrap().1 = on;
+        self.changed.notify_all();
+    }
+
+    fn wait_while(&self, pick: fn(&(bool, bool)) -> bool) {
+        // Bounded, so a test that fails while a step is held does not leave the runtime waiting on it for good.
+        let g = self.held.lock().unwrap();
+        let _ = self
+            .changed
+            .wait_timeout_while(g, Duration::from_secs(20), |h| pick(h))
+            .unwrap();
+    }
+}
+
+impl SecretHooks for Hooks {
+    fn before_store_read(&self) {
+        self.wait_while(|h| h.0);
+    }
+
+    fn in_turn(&self) {
+        self.wait_while(|h| h.1);
+        let message = self.panic_with.lock().unwrap().take();
+        if let Some(m) = message {
+            panic!("{m}");
+        }
+    }
+}
+
+/// The write queue is one per process and the tests of this file share it: a test that holds a write or a request at a step takes this
+/// first, so the others' timing is the one its own requests make.
+static QUEUE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 struct Site {
     l: Listeners,
     bus: Arc<FakeBus>,
@@ -73,6 +123,10 @@ struct Site {
 }
 
 async fn site(running: &[&str]) -> Site {
+    site_with(running, cohost_dashboard::secrets::no_hooks()).await
+}
+
+async fn site_with(running: &[&str], hooks: Arc<dyn SecretHooks>) -> Site {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("ws");
     std::fs::create_dir_all(&root).unwrap();
@@ -90,6 +144,7 @@ async fn site(running: &[&str]) -> Site {
     fo.stack = Arc::new(Running(running.iter().map(|s| s.to_string()).collect()));
     app.feed = Feed::new(fo);
     app.host = host.clone();
+    app.secret_hooks = hooks;
     let (dispatch, log) = logged(dir.path());
     let l = start_listeners(ListenerOptions {
         router: routes::router(Arc::new(app)),
@@ -812,7 +867,7 @@ async fn the_value_appears_in_no_response_header_body_log_line_or_event_on_succe
 async fn an_error_or_issue_that_carries_the_value_is_scrubbed_from_the_answer_and_the_log() {
     let dir = tempfile::tempdir().unwrap();
     let (dispatch, log) = logged(dir.path());
-    let values = vec![LEAK.to_string(), "test-second".to_string()];
+    let values = secrets(&[LEAK, "test-second"]);
     let answers = tracing::dispatcher::with_default(&dispatch, || {
         let throw = StoreError::new(
             "busy",
@@ -884,40 +939,118 @@ async fn an_error_or_issue_that_carries_the_value_is_scrubbed_from_the_answer_an
     assert!(!log.text().contains(LEAK) && !log.text().contains("test-second"));
 }
 
+fn secrets(values: &[&str]) -> Vec<Secret> {
+    values.iter().map(|v| Secret::new(Text::from(*v))).collect()
+}
+
+fn scrubbed(text: &str, values: &[&str]) -> String {
+    scrub(&Text::from(text), &secrets(values))
+        .as_str()
+        .expect("well formed text")
+        .to_string()
+}
+
 // @spec DSRV-RTE-069
 #[test]
 fn the_scrub_replaces_every_occurrence_of_each_value_in_request_order() {
-    let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     assert_eq!(
-        scrub("a test-1 b test-1", &v(&["test-1"])),
+        scrubbed("a test-1 b test-1", &["test-1"]),
         "a [redacted] b [redacted]"
     );
     assert_eq!(
-        scrub("test-12", &v(&["test-1", "test-12"])),
+        scrubbed("test-12", &["test-1", "test-12"]),
         "[redacted]2",
         "the first value goes first"
     );
-    assert_eq!(scrub("nothing here", &v(&["test-1"])), "nothing here");
-    assert_eq!(scrub("keep", &v(&[])), "keep");
+    assert_eq!(scrubbed("nothing here", &["test-1"]), "nothing here");
+    assert_eq!(scrubbed("keep", &[]), "keep");
     assert_eq!(
-        scrub("keep", &v(&[""])),
+        scrubbed("keep", &[""]),
         "keep",
         "an empty value replaces nothing"
     );
 }
 
+// @spec DSRV-RTE-069
+#[test]
+fn the_scrub_covers_a_value_that_holds_a_lone_surrogate_in_an_error_text_that_carries_it() {
+    let lone = Secret::new(Text::from_units(vec![0x74, 0xD800, 0x75]));
+    let text = Text::from_units(
+        "refused <"
+            .encode_utf16()
+            .chain([0x74, 0xD800, 0x75])
+            .chain("> twice <".encode_utf16())
+            .chain([0x74, 0xD800, 0x75])
+            .chain(">".encode_utf16())
+            .collect(),
+    );
+    assert!(text.as_str().is_none(), "the text holds a lone surrogate");
+    let out = scrub(&text, &[lone]);
+    assert_eq!(
+        out.as_str(),
+        Some("refused <[redacted]> twice <[redacted]>")
+    );
+    // A value that is half of a surrogate pair is replaced inside a pair, as `replaceAll` over UTF-16 does.
+    let half = Secret::new(Text::from_units(vec![0xD83D]));
+    let out = scrub(&Text::from("a\u{1F600}b"), &[half]);
+    assert!(out.as_str().is_none());
+    assert_eq!(
+        out,
+        Text::from_units("a[redacted]".encode_utf16().chain([0xDE00, 0x62]).collect())
+    );
+}
+
 // @spec DSRV-RTE-071
 #[test]
-fn no_type_of_the_secret_routes_derives_debug() {
+fn a_secret_prints_a_placeholder_and_never_its_value() {
+    let value = "test-value-1";
+    let secret = Secret::new(Text::from(value));
+    for printed in [
+        format!("{secret:?}"),
+        format!("{secret:#?}"),
+        format!("{:?}", Some(&secret)),
+        format!("{:?}", vec![secret.clone()]),
+    ] {
+        assert!(printed.contains(PLACEHOLDER), "{printed}");
+        assert!(!printed.contains(value), "{printed}");
+    }
+}
+
+/// The source of the secret routes without its unit tests.
+fn secret_routes_source() -> String {
     let src =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/secrets.rs")).unwrap();
-    for (n, line) in src.lines().enumerate() {
+    src.split("#[cfg(test)]").next().unwrap().to_string()
+}
+
+// @spec DSRV-RTE-071
+#[test]
+fn the_secret_routes_source_formats_nothing_with_debug_and_raises_no_panic_of_its_own() {
+    // The lines that may name one of these: the placeholder implementation and a fixed message on a value that is no secret.
+    let allowed = [
+        "f.write_str(PLACEHOLDER)",
+        ".expect(\"an error is refused\")",
+        ".expect(\"a place is taken once\")",
+    ];
+    let bad = [
+        "{:?",
+        "{:#?",
+        "= ?",
+        "(?",
+        "dbg!",
+        "panic!",
+        ".unwrap()",
+        "unreachable!",
+        "todo!",
+    ];
+    for (n, line) in secret_routes_source().lines().enumerate() {
         let l = line.trim();
-        assert!(
-            !(l.starts_with("#[derive(") && l.contains("Debug")),
-            "src/secrets.rs:{} derives Debug: {l}",
-            n + 1
-        );
+        if l.starts_with("//") || allowed.iter().any(|a| l.contains(a)) {
+            continue;
+        }
+        for b in bad {
+            assert!(!l.contains(b), "src/secrets.rs:{} holds `{b}`: {l}", n + 1);
+        }
     }
 }
 
@@ -925,6 +1058,7 @@ fn no_type_of_the_secret_routes_derives_debug() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_the_store_cannot_make_is_500_with_the_errors_text_never_the_value_and_leaves_the_store_as_it_was()
  {
+    let _serial = QUEUE.lock().await;
     let s = site(&[]).await;
     s.set_secrets(&[("llm.claude.api_key", "test-c")]);
     let before = s.snapshot();
@@ -951,11 +1085,29 @@ async fn a_write_the_store_cannot_make_is_500_with_the_errors_text_never_the_val
     assert_eq!(s.snapshot(), before);
 }
 
+// @spec DSRV-RTE-069
+#[tokio::test(flavor = "multi_thread")]
+async fn a_one_character_value_blanks_that_character_in_the_text_of_a_store_error_as_the_node_server_does()
+ {
+    let _serial = QUEUE.lock().await;
+    let s = site(&[]).await;
+    let lock = s.hold_write_lock();
+    let r = s
+        .put(&format!("/secrets/{OPENAI}"), &json!({"value": "e"}))
+        .await;
+    lock.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(r.status, 500, "{}", r.text());
+    let detail = json_body(&r)["detail"].as_str().unwrap().to_string();
+    assert!(detail.contains("[redacted]"), "{detail}");
+    assert!(!detail.replace("[redacted]", "").contains('e'), "{detail}");
+}
+
 // ------------------------------------------------------------------------------------------------ the queue
 
 // @spec DASH-SET-SECRET-009, DSRV-RTE-066
 #[tokio::test(flavor = "multi_thread")]
 async fn requests_in_flight_are_applied_one_after_the_other_each_its_own_store_write() {
+    let _serial = QUEUE.lock().await;
     let s = Arc::new(site(&[]).await);
     let rev = s.revision();
     let paths: Vec<&str> = SECRET_PATHS
@@ -995,6 +1147,7 @@ async fn requests_in_flight_are_applied_one_after_the_other_each_its_own_store_w
 // @spec DASH-SET-SECRET-009, DASH-SET-SECRET-012, DSRV-RTE-066, DSRV-RTE-067
 #[tokio::test(flavor = "multi_thread")]
 async fn the_pair_check_of_a_request_reads_the_credentials_the_request_before_it_left() {
+    let _serial = QUEUE.lock().await;
     let s = Arc::new(site(&[]).await);
     let lock = s.hold_write_lock();
     // The first request waits on the store; the second, judged alone against the empty store, would be half a pair, and after the first
@@ -1040,6 +1193,7 @@ async fn the_pair_check_of_a_request_reads_the_credentials_the_request_before_it
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_that_leaves_while_its_write_waits_in_the_queue_keeps_its_place_and_has_its_write_applied()
  {
+    let _serial = QUEUE.lock().await;
     let s = Arc::new(site(&[]).await);
     let rev = s.revision();
     let lock = s.hold_write_lock();
@@ -1087,6 +1241,7 @@ async fn a_client_that_leaves_while_its_write_waits_in_the_queue_keeps_its_place
 // @spec DSRV-RTE-066
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_that_fails_does_not_stop_the_writes_behind_it() {
+    let _serial = QUEUE.lock().await;
     let s = Arc::new(site(&[]).await);
     let lock = s.hold_write_lock();
     let url = format!("/secrets/{OPENAI}");
@@ -1105,6 +1260,152 @@ async fn a_write_that_fails_does_not_stop_the_writes_behind_it() {
     lock.execute_batch("ROLLBACK").unwrap();
     assert_eq!(second.await.unwrap().status, 200);
     assert_eq!(s.values()[OPENAI], "test-second");
+}
+
+// @spec DSRV-RTE-066
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_whose_body_was_read_later_does_not_write_before_one_whose_store_read_is_slow() {
+    let _serial = QUEUE.lock().await;
+    let hooks = Arc::new(Hooks::default());
+    let s = Arc::new(site_with(&[], hooks.clone()).await);
+    s.set_servers(json!({"weather": {"url": "https://api.example.com/mcp"}}));
+    // The first body is read first; its check of the token's server reads the store, which the hook holds.
+    hooks.hold_reads(true);
+    let first = {
+        let s = s.clone();
+        tokio::spawn(async move {
+            s.put(
+                "/secrets",
+                &json!({"values": {WEATHER: "test-first", OPENAI: "test-first"}}),
+            )
+            .await
+        })
+    };
+    tokio::time::sleep(SETTLE).await;
+    // The second needs no store read and so is ready at once.
+    let second = {
+        let s = s.clone();
+        tokio::spawn(async move {
+            s.put(
+                &format!("/secrets/{OPENAI}"),
+                &json!({"value": "test-second"}),
+            )
+            .await
+        })
+    };
+    tokio::time::sleep(SETTLE).await;
+    assert_eq!(
+        s.values().get(OPENAI),
+        None,
+        "nothing is written while the first is held"
+    );
+    hooks.hold_reads(false);
+    let (first, second) = (first.await.unwrap(), second.await.unwrap());
+    assert_eq!(
+        (first.status, second.status),
+        (200, 200),
+        "{} {}",
+        first.text(),
+        second.text()
+    );
+    assert_eq!(
+        s.values()[OPENAI],
+        "test-second",
+        "the write whose body was read second ran second"
+    );
+}
+
+// @spec DSRV-RTE-066
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_request_in_the_queue_is_answered_at_once_and_delays_the_next_only_as_far_as_the_one_before_it()
+ {
+    let _serial = QUEUE.lock().await;
+    let hooks = Arc::new(Hooks::default());
+    let s = Arc::new(site_with(&[], hooks.clone()).await);
+    s.set_servers(json!({"weather": {"url": "https://api.example.com/mcp"}}));
+    hooks.hold_reads(true);
+    let first = {
+        let s = s.clone();
+        tokio::spawn(async move {
+            s.put(
+                "/secrets",
+                &json!({"values": {WEATHER: "test-first", OPENAI: "test-first"}}),
+            )
+            .await
+        })
+    };
+    tokio::time::sleep(SETTLE).await;
+    // Refused by its own checks, with the first still held.
+    let refused = s
+        .put(&format!("/secrets/{OPENAI}"), &json!({"value": "   "}))
+        .await;
+    assert_eq!(refused.status, 400, "{}", refused.text());
+    let third = {
+        let s = s.clone();
+        tokio::spawn(async move {
+            s.put(
+                &format!("/secrets/{OPENAI}"),
+                &json!({"value": "test-third"}),
+            )
+            .await
+        })
+    };
+    tokio::time::sleep(SETTLE).await;
+    assert_eq!(
+        s.values().get(OPENAI),
+        None,
+        "the third waits for the first, not the refusal"
+    );
+    hooks.hold_reads(false);
+    assert_eq!(first.await.unwrap().status, 200);
+    assert_eq!(third.await.unwrap().status, 200);
+    assert_eq!(s.values()[OPENAI], "test-third");
+}
+
+// @spec DSRV-RTE-066, DSRV-RTE-069
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_in_a_turn_is_a_500_without_the_value_and_the_next_queued_request_still_runs() {
+    let _serial = QUEUE.lock().await;
+    let hooks = Arc::new(Hooks::default());
+    let s = Arc::new(site_with(&[], hooks.clone()).await);
+    let value = "test-value-1";
+    *hooks.panic_with.lock().unwrap() = Some(format!("boom {value}"));
+    hooks.hold_turns(true);
+    let first = {
+        let s = s.clone();
+        tokio::spawn(async move {
+            s.put(&format!("/secrets/{OPENAI}"), &json!({"value": value}))
+                .await
+        })
+    };
+    tokio::time::sleep(SETTLE).await;
+    let second = {
+        let s = s.clone();
+        tokio::spawn(async move {
+            s.put(
+                "/secrets/llm.claude.api_key",
+                &json!({"value": "test-other"}),
+            )
+            .await
+        })
+    };
+    tokio::time::sleep(SETTLE).await;
+    hooks.hold_turns(false);
+    let (first, second) = (first.await.unwrap(), second.await.unwrap());
+    assert_eq!(first.status, 500, "{}", first.text());
+    assert_eq!(first.text(), "boom [redacted]");
+    s.nowhere(&[&first], value);
+    assert!(
+        s.log.entries().iter().any(|l| l["msg"] == "request failed"),
+        "the failure is logged"
+    );
+    assert_eq!(
+        second.status,
+        200,
+        "the next request ran: {}",
+        second.text()
+    );
+    assert_eq!(s.values()["llm.claude.api_key"], "test-other");
 }
 
 // ------------------------------------------------------------------------------------------------ restart
@@ -1813,6 +2114,7 @@ async fn a_set_is_404_while_the_store_holds_no_tools_section_or_one_with_no_serv
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_removed_between_the_check_and_the_write_is_refused_by_the_store_as_an_unknown_secret()
  {
+    let _serial = QUEUE.lock().await;
     for multi in [false, true] {
         let s = Arc::new(site_with_weather(&[]).await);
         let mut without = s.tools_section();
@@ -1862,6 +2164,7 @@ async fn a_server_removed_between_the_check_and_the_write_is_refused_by_the_stor
 // @spec DSRV-RTE-042, DSRV-RTE-067
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_whose_client_goes_away_while_the_store_is_busy_still_commits() {
+    let _serial = QUEUE.lock().await;
     let s = site(&["cortex"]).await;
     let lock = s.hold_write_lock();
     let bearer = format!("Bearer {TOKEN}");

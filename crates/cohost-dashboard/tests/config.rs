@@ -5,9 +5,11 @@
 mod common;
 use axum::response::Response;
 use cohost_control::manifest::service_manifest;
+use cohost_dashboard::avatar::{AvatarHost, AvatarModels};
 use cohost_dashboard::bus::BoxFut;
 use cohost_dashboard::config::{ConfigHost, Framing, Loadable, RendererSave};
 use cohost_dashboard::feed::{BusReach, Feed, FeedOptions, StackLogBody, StackSource};
+use cohost_dashboard::models::ModelLimits;
 use cohost_dashboard::listeners::{ListenerOptions, Listeners, Timeouts, start_listeners};
 use cohost_dashboard::routes;
 use cohost_dashboard::routes::Fail;
@@ -2053,4 +2055,190 @@ async fn the_framing_the_host_hears_is_numbers_and_a_value_of_another_type_is_re
         (applied[0].0.zoom, applied[0].0.offset_y, applied[0].0.turn),
         (1.5, 0.25, -0.5)
     );
+}
+
+// ------------------------------------------------------------------------------------------------ the avatar host (DSRV-RTE-056)
+
+/// A glTF binary holding a VRM 1.0 head, with `json` as the JSON chunk's text.
+fn vrm_bytes(json: &str) -> Vec<u8> {
+    let mut body = json.as_bytes().to_vec();
+    while body.len() % 4 != 0 {
+        body.push(b' ');
+    }
+    let mut out = b"glTF".to_vec();
+    out.extend(2u32.to_le_bytes());
+    out.extend(((20 + body.len()) as u32).to_le_bytes());
+    out.extend((body.len() as u32).to_le_bytes());
+    out.extend(0x4e4f534au32.to_le_bytes());
+    out.extend(body);
+    out
+}
+
+const VRM_OK: &str = r#"{"extensionsUsed":["VRMC_vrm"],"extensions":{"VRMC_vrm":{"meta":{"name":"x"}}}}"#;
+
+/// A site whose host is the avatar host over a model folder in a temporary data directory holding `files`.
+async fn avatar_site(
+    running: &[&str],
+    files: &[(&str, Vec<u8>)],
+) -> (Site, Arc<AvatarModels>, tempfile::TempDir) {
+    let data = tempfile::tempdir().unwrap();
+    let dir = cohost_dashboard::models::models_dir(data.path());
+    std::fs::create_dir_all(&dir).unwrap();
+    for (n, b) in files {
+        std::fs::write(dir.join(n), b).unwrap();
+    }
+    let models = Arc::new(AvatarModels::new(data.path(), ModelLimits::default()));
+    models
+        .start(&Framing {
+            model: String::new(),
+            zoom: 1.0,
+            offset_y: 0.0,
+            turn: 0.0,
+        })
+        .await
+        .unwrap();
+    let host: Arc<dyn ConfigHost> = Arc::new(AvatarHost::new(models.clone()));
+    (
+        site_with(running, Profile::Other, Some(host)).await,
+        models,
+        data,
+    )
+}
+
+// @spec DSRV-RTE-056, DASH-AV-MDL-037, DASH-AV-AVR-024
+#[tokio::test]
+async fn a_renderer_save_naming_a_stored_model_that_loads_is_written_and_applied_before_the_answer_and_restarts_nothing()
+ {
+    let (s, models, data) = avatar_site(&["avatar", "voice"], &[("Hana.vrm", vrm_bytes(VRM_OK))]).await;
+    let r = s
+        .put(
+            "/config/renderer",
+            &json!({"etag": s.etag(), "values": {"model": "hANA.vrm", "zoom": 1.5, "offset_y": 0.25, "turn": 10}}),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    is_json_no_store(&r);
+    let body = json_body(&r);
+    assert_eq!((body["ok"].clone(), body["restart"].clone()), (json!(true), json!([])), "no unit is restarted");
+    assert_eq!(s.section("renderer")["model"], "hANA.vrm");
+    let view = models.applied.get();
+    let file = data.path().join("dashboard/avatar-models/Hana.vrm");
+    let size = std::fs::metadata(&file).unwrap().len();
+    let ms = {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::metadata(&file).unwrap();
+        m.mtime() * 1000 + m.mtime_nsec() / 1_000_000
+    };
+    let applied = view.model.expect("the model is applied by the time the answer is made");
+    assert_eq!(applied.name, "Hana.vrm");
+    assert_eq!(applied.version, format!("{size:x}-{ms:x}"));
+    assert_eq!((view.configured_model.as_str(), view.zoom, view.offset_y, view.turn), ("hANA.vrm", 1.5, 0.25, 10.0));
+    // A blank model applies none.
+    let r = s
+        .put(
+            "/config/renderer",
+            &json!({"etag": s.etag(), "values": {"model": ""}}),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(models.applied.get().model, None);
+}
+
+// @spec DSRV-RTE-055, DSRV-RTE-056, DASH-AV-MDL-037, DASH-AV-MDL-014
+#[tokio::test]
+async fn a_renderer_save_naming_a_model_that_is_missing_or_fails_its_head_check_is_refused_a_dry_run_included_and_writes_nothing()
+ {
+    let (s, models, _data) = avatar_site(
+        &[],
+        &[
+            ("Hana.vrm", vrm_bytes(VRM_OK)),
+            ("Broken.vrm", b"not a glTF binary at all, only some bytes".to_vec()),
+            ("Needs.vrm", vrm_bytes(r#"{"extensionsUsed":["VRMC_vrm"],"extensions":{"VRMC_vrm":{}},"extensionsRequired":["Foo"]}"#)),
+        ],
+    )
+    .await;
+    let before = s.snapshot();
+    for model in ["Ghost.vrm", "Broken.vrm", "Needs.vrm"] {
+        for path in ["/config/renderer", "/config/renderer?dryRun=1"] {
+            let r = s
+                .put(path, &json!({"etag": s.etag(), "values": {"model": model}}))
+                .await;
+            assert_eq!(r.status, 400, "{model} {path}: {}", r.text());
+            is_json_no_store(&r);
+            assert_eq!(
+                r.text(),
+                format!(
+                    r#"{{"ok":false,"issues":[{{"path":"renderer.model","message":"renderer.model must be empty or the name of a stored model that loads; {model} is not one"}}]}}"#
+                )
+            );
+        }
+    }
+    assert_eq!(s.snapshot(), before, "nothing was written");
+    assert_eq!(models.applied.get().model, None);
+}
+
+// @spec DSRV-RTE-056, DASH-AV-MDL-037
+#[tokio::test]
+async fn the_check_follows_the_etag_and_judges_the_section_as_the_store_would_hold_it() {
+    let (s, models, data) = avatar_site(&[], &[("Hana.vrm", vrm_bytes(VRM_OK))]).await;
+    // The etag comes first: a stale etag with a bad model is a 409.
+    let r = s
+        .put(
+            "/config/renderer",
+            &json!({"etag": "stale", "values": {"model": "Ghost.vrm"}}),
+        )
+        .await;
+    assert_eq!(r.status, 409, "{}", r.text());
+    // A stored model that no longer loads fails a save that does not send `model`.
+    s.set_key("renderer.model", json!("Hana.vrm"));
+    let r = s
+        .put("/config/renderer", &json!({"etag": s.etag(), "values": {"zoom": 1.2}}))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    std::fs::write(data.path().join("dashboard/avatar-models/Hana.vrm"), b"the file was replaced by something that is not a model").unwrap();
+    let r = s
+        .put("/config/renderer", &json!({"etag": s.etag(), "values": {"zoom": 1.3}}))
+        .await;
+    assert_eq!(r.status, 400, "{}", r.text());
+    assert!(json_body(&r)["issues"][0]["message"].as_str().unwrap().ends_with("; Hana.vrm is not one"));
+    assert_eq!(models.applied.get().zoom, 1.2, "the refused save left the view as it was");
+}
+
+// @spec DSRV-RTE-056, DASH-AV-AVR-024
+#[tokio::test]
+async fn a_dry_run_changes_neither_the_view_nor_the_store_and_a_value_set_outside_goes_live_with_the_next_save() {
+    let (s, models, _data) = avatar_site(&[], &[("Hana.vrm", vrm_bytes(VRM_OK))]).await;
+    let r = s
+        .put(
+            "/config/renderer?dryRun=1",
+            &json!({"etag": s.etag(), "values": {"model": "Hana.vrm", "zoom": 2.0}}),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(json_body(&r)["dryRun"], json!(true));
+    assert_eq!((models.applied.get().model, models.applied.get().zoom), (None, 1.0));
+    s.set_key("renderer.zoom", json!(2.5));
+    assert_eq!(models.applied.get().zoom, 1.0, "the view reads the settings at start and at a save, never the store alone");
+    let r = s
+        .put("/config/renderer", &json!({"etag": s.etag(), "values": {"turn": 5}}))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let a = models.applied.get();
+    assert_eq!((a.zoom, a.turn), (2.5, 5.0), "the section as the store holds it after the edit");
+}
+
+// @spec DSRV-RTE-056
+#[tokio::test]
+async fn a_save_of_another_section_is_answered_while_the_applied_views_lock_is_held() {
+    let (s, models, _data) = avatar_site(&[], &[("Hana.vrm", vrm_bytes(VRM_OK))]).await;
+    let guard = models.applied.lock().await;
+    let other = s
+        .put("/config/voice", &json!({"etag": s.etag(), "values": {"speed": 1.2}}))
+        .await;
+    assert_eq!(other.status, 200, "{}", other.text());
+    drop(guard);
+    let r = s
+        .put("/config/renderer", &json!({"etag": s.etag(), "values": {"model": "Hana.vrm"}}))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
 }

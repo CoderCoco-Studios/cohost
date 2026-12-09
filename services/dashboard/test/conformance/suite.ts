@@ -4,13 +4,27 @@
  */
 import { after, before, describe } from "node:test";
 import { KINDS, startServer, type Kind, type Server, type StartOptions } from "./daemon.js";
+import { REDIS, clean, tellSkipped } from "./redis.js";
 
-export function conformance(title: string, options: StartOptions, define: (server: () => Server, kind: Kind) => void): void {
+/** `redis`: the cases need the Redis of `COHOST_CONFORMANCE_REDIS_URL`; they are skipped, with one message, without it. */
+export type SuiteOptions = StartOptions & { redis?: undefined; needsRedis?: true };
+
+export function conformance(title: string, options: SuiteOptions, define: (server: () => Server, kind: Kind) => void): void {
+  const { needsRedis, ...start } = options;
   for (const kind of KINDS) {
+    if (needsRedis && "skip" in REDIS) {
+      tellSkipped();
+      describe(`${title} [${kind}]`, { skip: REDIS.skip }, () => {});
+      continue;
+    }
     describe(`${title} [${kind}]`, () => {
       let server: Server | undefined;
-      before(async () => { server = await startServer(kind, options); });
-      after(async () => { await server?.stop(); });
+      // The two streams are deleted before a server that uses the suite's Redis starts and after it has stopped: they are all it creates.
+      before(async () => {
+        if (needsRedis) await clean();
+        server = await startServer(kind, needsRedis && "url" in REDIS ? { ...start, redis: REDIS.url } : start);
+      });
+      after(async () => { await server?.stop(); if (needsRedis) await clean(); });
       define(() => {
         if (!server) throw new Error("the server did not start");
         return server;

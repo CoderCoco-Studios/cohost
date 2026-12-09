@@ -6,6 +6,7 @@ use crate::guards::{
     origin_text, parse_target, ws_origin_allowed,
 };
 use crate::routes::text;
+use crate::ws::WsListener;
 use axum::Router;
 use axum::body::Body;
 use axum::http::header::{CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, HOST, LOCATION, UPGRADE};
@@ -145,6 +146,7 @@ enum Kind {
 
 struct Shared {
     kind: Kind,
+    lan_pages: LanPages,
     router: Router,
     allowed_hosts: Vec<String>,
     timeouts: Timeouts,
@@ -168,6 +170,8 @@ struct Phase {
     request_done: bool,
     /// Whether the handler has answered the awaited request, so the response's head is on its way to the client.
     response_started: bool,
+    /// Whether the connection became a WebSocket: no timer applies to it from then on (DSRV-WS-007).
+    upgraded: bool,
 }
 
 struct ConnState(Mutex<Phase>);
@@ -190,6 +194,7 @@ impl ConnState {
             request_started: None,
             request_done: false,
             response_started: false,
+            upgraded: false,
         }))
     }
 
@@ -216,8 +221,13 @@ impl ConnState {
         self.lock().headers_done = true;
     }
 
+    fn upgraded(&self) {
+        self.lock().upgraded = true;
+    }
+
     fn response_done(&self) {
         let mut p = self.lock();
+        let upgraded = p.upgraded;
         *p = Phase {
             awaiting_since: Instant::now(),
             last_byte: Instant::now(),
@@ -226,6 +236,7 @@ impl ConnState {
             request_started: None,
             request_done: false,
             response_started: false,
+            upgraded,
         };
     }
 
@@ -235,6 +246,9 @@ impl ConnState {
 
     fn check(&self, t: &Timeouts, limits: bool) -> Verdict {
         let p = self.lock();
+        if p.upgraded {
+            return Verdict::Wait;
+        }
         if p.headers_done {
             // The request limit: the whole request, body included, within `request` of its first byte (DSRV-HTTP-004).
             let late = limits
@@ -435,6 +449,9 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
                 let kept_alive = keeps_alive(&req);
                 let mut resp = handle(&shared, &state, req).await;
                 state.response_started();
+                if resp.status() == StatusCode::SWITCHING_PROTOCOLS {
+                    state.upgraded();
+                }
                 if kept_alive && !resp.headers().contains_key(CONNECTION) {
                     resp.headers_mut().insert(KEEP_ALIVE, KEEP_ALIVE_VALUE);
                 }
@@ -446,7 +463,9 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
     // by its own rule (DSRV-HTTP-002).
     let limits = shared.kind == Kind::Lan;
     let verdict = {
-        let conn = http1::Builder::new().serve_connection(io, svc);
+        let conn = http1::Builder::new()
+            .serve_connection(io, svc)
+            .with_upgrades();
         tokio::pin!(conn);
         let mut tick = tokio::time::interval(shared.timeouts.tick);
         loop {
@@ -501,7 +520,7 @@ fn refuse_upgrade(status: StatusCode) -> Response<Body> {
 }
 
 /// A request that asks for an upgrade: it carries an `Upgrade` header and a `Connection` header that names `upgrade`.
-fn is_upgrade(h: &HeaderMap) -> bool {
+pub(crate) fn is_upgrade(h: &HeaderMap) -> bool {
     h.contains_key(UPGRADE)
         && h.get_all(CONNECTION).iter().any(|v| {
             v.as_bytes()
@@ -536,7 +555,7 @@ async fn handle(shared: &Shared, state: &Arc<ConnState>, req: Request<Incoming>)
         if path != "/ws" && path != "/avatar/ws" {
             return refuse_upgrade(StatusCode::BAD_REQUEST);
         }
-        // The feed and the relay accept their upgrades in later slices; until then they are requests like any other.
+        // The relay accepts its upgrade in a later slice; until then it is a request like any other.
     } else {
         // An HTTP/1.1 request must name its host: the HTTP layer answers 400 before any rule below (DASH-HOST-011).
         if req.version() == Version::HTTP_11 && !req.headers().contains_key(HOST) {
@@ -572,7 +591,12 @@ async fn handle(shared: &Shared, state: &Arc<ConnState>, req: Request<Incoming>)
             }
         }
     }
-    let req = req.map(|b| Body::new(Tracked::new(b, state.clone())));
+    let mut req = req.map(|b| Body::new(Tracked::new(b, state.clone())));
+    // What the `/ws` socket needs to know of the listener it arrived on (DASH-SET-FEED-011, DSRV-LAY-002).
+    req.extensions_mut().insert(WsListener {
+        redact: !matches!(shared.kind, Kind::Full { loopback: true }),
+        lan: (shared.kind == Kind::Lan).then(|| shared.lan_pages.clone()),
+    });
     match shared.router.clone().oneshot(req).await {
         Ok(r) => r,
         Err(never) => match never {},
@@ -659,9 +683,11 @@ pub async fn start_listeners(o: ListenerOptions) -> Result<Listeners, ListenErro
     let lan_addr = lan
         .local_addr()
         .map_err(|e| io_err(o.lan_host.as_deref().unwrap_or("0.0.0.0"), "LAN", e))?;
+    let lan_pages = LanPages::default();
     let shared = |kind| {
         Arc::new(Shared {
             kind,
+            lan_pages: lan_pages.clone(),
             router: o.router.clone(),
             allowed_hosts: o.allowed_hosts.clone(),
             timeouts: o.timeouts,
@@ -679,7 +705,7 @@ pub async fn start_listeners(o: ListenerOptions) -> Result<Listeners, ListenErro
     Ok(Listeners {
         full_addr,
         lan_addr,
-        lan_pages: LanPages::default(),
+        lan_pages,
         stop,
         tasks,
     })

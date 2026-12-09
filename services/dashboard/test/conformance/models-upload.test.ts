@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { TOKEN } from "./daemon.js";
 import { exchange, request, type Reply } from "./http.js";
@@ -193,6 +194,34 @@ conformance("the avatar model upload", {
     }
     assert.deepEqual(ls(), before);
     sameAsNode(kind, "upload bad heads", out);
+  });
+
+  // @spec DASH-AV-MDL-024, DASH-AV-MDL-038, DSRV-RTE-102
+  test("an answer written in the middle of the body closes the connection after a bounded discard, on both servers", async () => {
+    const s = server();
+    const before = ls();
+    const bad = vrm("Cut", 8);
+    bad.write("gltf", 0, "latin1");
+    const head = `POST /avatar/models?name=Cut.vrm HTTP/1.1\r\nHost: 127.0.0.1:${s.port}\r\nAuthorization: Bearer ${TOKEN}\r\nContent-Length: ${MiB}\r\n\r\n`;
+    const chunk = Buffer.alloc(16 * 1024);
+    // The client keeps sending at 800 KiB/s, never more than 3 MiB; each server closes by its own bound (2 s here, 1 MiB or 5 s there).
+    const seen = await new Promise<{ text: string; ms: number }>((resolve, reject) => {
+      const sock = connect(s.port, "127.0.0.1");
+      const started = Date.now();
+      let text = "";
+      let sent = 0;
+      const pump = setInterval(() => { if (sent < 3 * MiB && !sock.destroyed) { sock.write(chunk); sent += chunk.length; } }, 20);
+      const guard = setTimeout(() => { sock.destroy(); reject(new Error("the server kept the connection open")); }, 6000);
+      sock.on("data", (d) => { text += d.toString("latin1"); });
+      sock.on("error", () => undefined);
+      sock.on("close", () => { clearInterval(pump); clearTimeout(guard); resolve({ text, ms: Date.now() - started }); });
+      sock.write(Buffer.concat([Buffer.from(head, "latin1"), bad]));
+    });
+    assert.match(seen.text, /^HTTP\/1\.1 400 /);
+    assert.match(seen.text, /\r\nconnection: close\r\n/i);
+    assert.match(seen.text, /"detail":"not a glTF binary: the magic is not glTF"/);
+    assert.ok(seen.ms < 5000, `closed after ${seen.ms} ms`);
+    assert.deepEqual(ls(), before);
   });
 
   // @spec DASH-AV-MDL-027, DSRV-RTE-101

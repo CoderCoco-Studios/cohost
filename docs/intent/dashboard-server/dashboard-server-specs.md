@@ -112,6 +112,13 @@ In these specs, the *crate* is `crates/cohost-dashboard`; the *binary* is its `c
 - [x] **DSRV-HB-006**: The `instance` member of the dashboard's heartbeat shall be the value of the environment variable `HOSTNAME`, a hyphen and eight lowercase hexadecimal digits chosen at random for the process, with `local` in place of `HOSTNAME` only when it is not set, so that an empty `HOSTNAME` gives `-` and the digits.
 - [x] **DSRV-HB-007**: The dashboard shall append its heartbeats to the health stream in the order in which their states were set, and shall append its `stopping` heartbeat after every earlier one that has been asked for, so that `ready` is never written after `stopping`.
 
+## Stack
+
+- [ ] **DSRV-STK-001**: The library's options shall carry the stack as an optional part, and while it is absent the server shall run no stack service, probe nothing and start no process, the stack interface reporting as DSRV-FEED-001 and DSRV-FEED-004 state.
+- [ ] **DSRV-STK-002**: When the real executor builds the stack while `COHOST_TEST_ENV` is set and not empty, it shall refuse, with the start failing and naming the reason, unless each of `docker`, `docker.exe`, `nvidia-smi` and `nvidia-smi.exe` that the `PATH` of the stack's environment resolves to a file is under the system temporary directory once symbolic links are followed, and the refusal shall come before any process is started.
+- [ ] **DSRV-STK-003**: The stack controller's observe-scope read of the `stack` section (CTRL-STACK-035) shall be taken from the settings store the server holds open, answering no settings, so that the defaults apply, when the store cannot be used for any reason but a busy store, and answering the failure for a busy store.
+- [ ] **DSRV-STK-004**: The stack service shall tell the feed of each change of its snapshot through the feed's `stack_changed` after it has released every lock of its own, and shall answer the feed's stack interface (DSRV-FEED-001) with its snapshot, the ids of the units it reports running (DSRV-FEED-005) and the Compose restart counts of DASH-SRV-FEED-010.
+
 ## Routes and helpers
 
 - [x] **DSRV-RTE-001**: When a request's method and path are not exactly those that a route matched by an exact path names, where the path is the pathname of `new URL(target, "http://x")` and the query string is ignored, that route shall not answer it: a wrong method, `HEAD` for a `GET` route and a path with a trailing slash shall fall to the 404 of DASH-SRV-HTTP-003 when no other route answers them, and no such route shall answer 405.

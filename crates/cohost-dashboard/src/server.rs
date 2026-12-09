@@ -207,6 +207,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
             sink.dispatch()
         }
     };
+    tracing::dispatcher::with_default(&dispatch, crate::urls::warn_unusable_from_env);
     let cwd = std::env::current_dir().map_err(|e| StartError::Settings(e.to_string()))?;
     let bind = options
         .flags

@@ -37,3 +37,33 @@ pub fn voice_url(get: impl Fn(&str) -> Option<String>) -> String {
 pub fn voice_url_from_env() -> String {
     voice_url(|name| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned()))
 }
+
+/// Logs one warning for each of the TTS, Ollama and voice addresses the client cannot request, naming the variable it came from
+/// and why, and never the address itself (it may hold a password); the speech-to-text address is never requested by this server
+/// (DSRV-UP-012). The server logs it once, at start, and each request to the address is refused as ever (DSRV-UP-002).
+// @spec DSRV-UP-012
+pub fn warn_unusable(get: impl Fn(&str) -> Option<String>) {
+    let urls = service_urls(&get);
+    let voice_var = if get("VOICE_URL").is_some_and(|v| !v.is_empty()) {
+        "VOICE_URL"
+    } else {
+        "VOICE_PORT"
+    };
+    for (var, address) in [
+        ("TTS_URL", urls.tts),
+        ("OLLAMA_URL", urls.ollama),
+        (voice_var, voice_url(&get)),
+    ] {
+        if let Some(why) = crate::upstream::unusable(&address) {
+            tracing::warn!(
+                variable = var,
+                "{var} is not an address this server can request, so every request to that service is refused: {why}"
+            );
+        }
+    }
+}
+
+/// `warn_unusable` over the process's environment.
+pub fn warn_unusable_from_env() {
+    warn_unusable(|name| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned()))
+}

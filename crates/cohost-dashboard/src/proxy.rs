@@ -90,7 +90,15 @@ async fn fetch_json(app: &App, base: &str, path: &str, who: &str) -> Result<Json
     if declared_length(reply.headers()).is_some_and(|n| n > limits.options_max_bytes as u64) {
         return Err(over());
     }
-    let bytes = match read_body(reply.into_body(), deadline, limits.options_max_bytes).await {
+    let declared = declared_length(reply.headers());
+    let bytes = match read_body(
+        reply.into_body(),
+        deadline,
+        limits.options_max_bytes,
+        declared,
+    )
+    .await
+    {
         Ok(b) => b,
         Err(Fault::TooLarge) => return Err(over()),
         Err(Fault::Timeout) => return Err(late()),
@@ -194,9 +202,11 @@ async fn models(app: &App) -> Result<Response, Fail> {
 }
 
 /// The voice service's reply to `GET <path>`, whole, answered with its status and content-type and no other header.
-// @spec DASH-SRV-SINK-001, DSRV-UP-003, DSRV-UP-004, DSRV-UP-005, DSRV-UP-006, DSRV-UP-007, DSRV-UP-008, DASH-SRV-HTTP-004
+// @spec DASH-SRV-SINK-001, DSRV-UP-003, DSRV-UP-004, DSRV-UP-005, DSRV-UP-006, DSRV-UP-007, DSRV-UP-008, DSRV-UP-011, DASH-SRV-HTTP-004
 async fn audio(app: &App, path: &str) -> Result<Response, Fail> {
     let limits = app.upstream.limits;
+    // The place comes first and the deadline starts after it: waiting for a turn is not part of the 30 s (DSRV-UP-011).
+    let _slot = app.upstream.audio_slot().await;
     let deadline = Instant::now() + limits.audio_deadline;
     let late = || {
         Fail::Error(format!(
@@ -219,7 +229,8 @@ async fn audio(app: &App, path: &str) -> Result<Response, Fail> {
         Err(Fault::Timeout) => return Err(late()),
         Err(_) => return Err(Fail::Error("TypeError: fetch failed".into())),
     };
-    if declared_length(reply.headers()).is_some_and(|n| n > limits.audio_max_bytes as u64) {
+    let declared = declared_length(reply.headers());
+    if declared.is_some_and(|n| n > limits.audio_max_bytes as u64) {
         return Err(big());
     }
     let (status, content_type) = {
@@ -238,7 +249,14 @@ async fn audio(app: &App, path: &str) -> Result<Response, Fail> {
         (reply.status(), value)
     };
     // The whole body before any header is written: a body that fails part-way is still a 500 (DASH-SRV-HTTP-004).
-    let body = match read_body(reply.into_body(), deadline, limits.audio_max_bytes).await {
+    let body = match read_body(
+        reply.into_body(),
+        deadline,
+        limits.audio_max_bytes,
+        declared,
+    )
+    .await
+    {
         Ok(b) => b,
         Err(Fault::TooLarge) => return Err(big()),
         Err(Fault::Timeout) => return Err(late()),

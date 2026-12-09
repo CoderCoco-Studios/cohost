@@ -140,6 +140,7 @@ fn small(options_ms: u64, options_bytes: usize, audio_ms: u64, audio_bytes: usiz
         options_max_bytes: options_bytes,
         audio_deadline: Duration::from_millis(audio_ms),
         audio_max_bytes: audio_bytes,
+        audio_concurrency: 16,
     }
 }
 
@@ -637,6 +638,7 @@ fn the_default_limits_are_the_real_ones() {
     assert_eq!(l.options_max_bytes, 1_048_576);
     assert_eq!(l.audio_deadline, Duration::from_secs(30));
     assert_eq!(l.audio_max_bytes, 67_108_864);
+    assert_eq!(l.audio_concurrency, 16);
 }
 
 // @spec DASH-SET-OPT-004
@@ -980,8 +982,15 @@ async fn which_paths_are_audio_and_what_the_voice_service_is_sent_follow_new_url
                 assert_eq!(v.last().target, *path, "{target}");
             }
             None => {
-                assert_ne!(v.count(), before + 1, "{target}: reached the voice service");
+                assert_eq!(v.count(), before, "{target}: reached the voice service");
                 assert!(!(r.status == 200 && r.body == b"RIFFDATA"), "{target}");
+                // Only a path that resolves to a route of its own (`/health`) is answered; every other one is the 404.
+                let own = ["/audio/../health", "/audio/%2e%2e/health"];
+                if own.contains(target) {
+                    assert_eq!(r.status, 200, "{target}");
+                } else {
+                    assert_eq!(r.status, 404, "{target}: {}", r.text());
+                }
             }
         }
     }
@@ -1284,4 +1293,237 @@ async fn an_audio_request_is_plain_http_with_a_host_header_only() {
             .iter()
             .all(|h| h.names() == ["host"] && h.method == "GET")
     );
+}
+
+// ------------------------------------------------------------------------------------------------- audio fetches at once
+
+/// An upstream that answers `RIFFDATA` to each request once the gate has a permit for it.
+fn gated(gate: Arc<tokio::sync::Semaphore>) -> Handler {
+    Arc::new(move |_, mut s| {
+        let gate = gate.clone();
+        Box::pin(async move {
+            use tokio::io::AsyncWriteExt;
+            gate.acquire().await.unwrap().forget();
+            let _ = s
+                .write_all(&response(
+                    200,
+                    &[("content-type", "audio/wav")],
+                    b"RIFFDATA",
+                ))
+                .await;
+            let _ = s.shutdown().await;
+        })
+    })
+}
+
+async fn until(what: &str, mut ok: impl FnMut() -> bool) {
+    for _ in 0..200 {
+        if ok() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("never: {what}");
+}
+
+fn at_once(n: usize, deadline_ms: u64) -> Limits {
+    Limits {
+        audio_concurrency: n,
+        ..small(3000, 1024, deadline_ms, 1024 * 1024)
+    }
+}
+
+// @spec DSRV-UP-011
+#[tokio::test]
+async fn the_request_after_the_bound_waits_for_a_fetch_to_end_and_then_completes_on_either_listener()
+ {
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let v = fake(gated(gate.clone())).await;
+    let s = site(Wiring {
+        voice: Some(v.url.clone()),
+        limits: Some(at_once(2, 30_000)),
+        ..Default::default()
+    })
+    .await;
+    let (full, lan) = (s.port(), s.lan());
+    let tasks: Vec<_> = [full, lan, full]
+        .into_iter()
+        .map(|p| tokio::spawn(async move { get(p, "/audio/a.wav").await }))
+        .collect();
+    until("two fetches started", || v.count() == 2).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(v.count(), 2, "the third request was not sent on");
+    gate.add_permits(1);
+    until("the waiting request's fetch started", || v.count() == 3).await;
+    gate.add_permits(2);
+    for t in tasks {
+        let r = t.await.unwrap();
+        assert_eq!((r.status, r.text().as_str()), (200, "RIFFDATA"));
+    }
+    assert!(s.failed().is_empty(), "{}", s.log.text());
+}
+
+// @spec DSRV-UP-011
+#[tokio::test]
+async fn a_waiting_request_that_is_dropped_leaves_the_queue_and_frees_no_fetch_it_did_not_hold() {
+    use tokio::io::AsyncWriteExt;
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let v = fake(gated(gate.clone())).await;
+    let s = site(Wiring {
+        voice: Some(v.url.clone()),
+        limits: Some(at_once(1, 30_000)),
+        ..Default::default()
+    })
+    .await;
+    let port = s.port();
+    let first = tokio::spawn(async move { get(port, "/audio/first.wav").await });
+    until("the first fetch started", || v.count() == 1).await;
+    // A second request waits, then its client goes away.
+    let mut gone = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    gone.write_all(b"GET /audio/gone.wav HTTP/1.1\r\nhost: x\r\n\r\n")
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    drop(gone);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // A third waits behind the first: the dropped one freed nothing.
+    let third = tokio::spawn(async move { get(port, "/audio/third.wav").await });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(v.targets(), ["GET /audio/first.wav"]);
+    gate.add_permits(1);
+    assert_eq!(first.await.unwrap().status, 200);
+    until("the third fetch started", || v.count() == 2).await;
+    gate.add_permits(1);
+    assert_eq!(third.await.unwrap().status, 200);
+    // The dropped request never reached the voice service and left no permit held: a fourth is served at once.
+    gate.add_permits(1);
+    let fourth = tokio::time::timeout(Duration::from_secs(5), get(port, "/audio/fourth.wav"))
+        .await
+        .expect("a permit leaked");
+    assert_eq!(fourth.status, 200);
+    assert_eq!(
+        v.targets(),
+        [
+            "GET /audio/first.wav",
+            "GET /audio/third.wav",
+            "GET /audio/fourth.wav"
+        ]
+    );
+}
+
+// @spec DSRV-UP-011, DSRV-UP-006
+#[tokio::test]
+async fn the_deadline_of_a_reply_starts_when_its_fetch_starts_and_not_while_it_waits() {
+    let v = fake(Arc::new(|_, mut s| {
+        Box::pin(async move {
+            use tokio::io::AsyncWriteExt;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let _ = s
+                .write_all(&response(
+                    200,
+                    &[("content-type", "audio/wav")],
+                    b"RIFFDATA",
+                ))
+                .await;
+            let _ = s.shutdown().await;
+        })
+    }))
+    .await;
+    let s = site(Wiring {
+        voice: Some(v.url.clone()),
+        limits: Some(at_once(1, 450)),
+        ..Default::default()
+    })
+    .await;
+    let port = s.port();
+    let t = Instant::now();
+    let both =
+        futures_util::future::join(get(port, "/audio/a.wav"), get(port, "/audio/b.wav")).await;
+    assert!(
+        t.elapsed() > Duration::from_millis(550),
+        "they ran one after the other"
+    );
+    assert_eq!(
+        (both.0.status, both.1.status),
+        (200, 200),
+        "{} {}",
+        both.0.text(),
+        both.1.text()
+    );
+    assert!(s.failed().is_empty(), "{}", s.log.text());
+}
+
+// @spec DSRV-UP-005
+#[tokio::test]
+async fn a_body_is_buffered_at_its_declared_length_and_never_grown_past_the_cap() {
+    use cohost_dashboard::upstream::{declared_length, read_body};
+    use tokio::io::AsyncWriteExt;
+    // 100-byte chunks with a pause between them, so each is its own frame.
+    let chunks = |head: &'static str, n: usize| -> Handler {
+        Arc::new(move |_, mut s| {
+            Box::pin(async move {
+                let _ = s
+                    .write_all(
+                        format!("HTTP/1.1 200 OK\r\n{head}connection: close\r\n\r\n").as_bytes(),
+                    )
+                    .await;
+                for _ in 0..n {
+                    let _ = s.write_all(&[b'a'; 100]).await;
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                let _ = s.shutdown().await;
+            })
+        })
+    };
+    let read = |url: String, max: usize| async move {
+        let up = Upstream::default();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let r = up.send(&url, "/x", None, deadline).await.unwrap();
+        let declared = declared_length(r.headers());
+        read_body(r.into_body(), deadline, max, declared).await
+    };
+    let declared = fake(chunks("content-length: 900\r\n", 9)).await;
+    let body = read(declared.url.clone(), 1000).await.unwrap();
+    assert_eq!((body.len(), body.capacity()), (900, 900));
+    let undeclared = fake(chunks("", 9)).await;
+    let body = read(undeclared.url.clone(), 1000).await.unwrap();
+    assert_eq!(body.len(), 900);
+    assert!(body.capacity() <= 1000, "{}", body.capacity());
+}
+
+// @spec DSRV-UP-013
+#[tokio::test]
+async fn a_reply_header_block_is_refused_only_at_hyper_s_limit_which_is_above_nodes_16_kib() {
+    let with_header = |n: usize| {
+        let big = "a".repeat(n);
+        fake(answer(response(
+            200,
+            &[("content-type", "audio/wav"), ("x-padding", &big)],
+            b"RIFFDATA",
+        )))
+    };
+    // Past Node's 16 KiB and under hyper's: served.
+    let served = with_header(20 * 1024).await;
+    let s = site(Wiring {
+        voice: Some(served.url.clone()),
+        ..Default::default()
+    })
+    .await;
+    let r = get(s.port(), "/audio/a.wav").await;
+    assert_eq!((r.status, r.text().as_str()), (200, "RIFFDATA"));
+    // Past hyper's: the failure of a reply with no status line.
+    let refused = with_header(1024 * 1024).await;
+    let s = site(Wiring {
+        voice: Some(refused.url.clone()),
+        ..Default::default()
+    })
+    .await;
+    let r = get(s.port(), "/audio/a.wav").await;
+    assert_eq!(
+        (r.status, r.text().as_str()),
+        (500, "TypeError: fetch failed")
+    );
+    assert_eq!(s.failed().len(), 1);
 }

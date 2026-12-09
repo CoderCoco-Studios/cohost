@@ -88,10 +88,10 @@ Prefix `DASH-HOST`. Design: [host-design.md](host-design.md). Verified against t
 
 Design: LLD § Egress note. The destinations come from `egressDestinations(config)` (config CFG-EGR-001 to CFG-EGR-013).
 
-- [x] **DASH-HOST-EGR-001**: When `GET /egress` is requested, the dashboard shall answer 200 `{destinations: [{service, data, engine, host, hosted, offLan}]}` from `egressDestinations` over the config it loads with the loader the services use (`network.lan` included), ungated. <!-- test: services/dashboard/test/egress.test.ts -->
+- [x] **DASH-HOST-EGR-001**: When `GET /egress` is requested, the dashboard shall answer 200 `{destinations: [{service, data, engine, host, hosted, offLan}]}` from `egressDestinations` over the settings store's assembled configuration (`network.lan` included), read on each request, with `content-type: application/json` and no `cache-control`, ungated. <!-- test: services/dashboard/test/egress.test.ts -->
 - [x] **DASH-HOST-EGR-002**: The dashboard shall serve `GET /egress` on the full-surface listener only and answer 404 on the LAN listener (DASH-HOST-002). <!-- test: services/dashboard/test/egress.test.ts -->
 - [x] **DASH-HOST-EGR-003**: No `GET /egress` answer shall contain the value of a secret key. <!-- test: services/dashboard/test/egress.test.ts -->
-- [x] **DASH-HOST-EGR-004**: If the config cannot be loaded when `GET /egress` is requested, then the dashboard shall answer 500 `{ok: false, detail}` naming the loader's first error and never cache the answer. <!-- test: services/dashboard/test/egress.test.ts -->
+- [x] **DASH-HOST-EGR-004**: If the settings store cannot assemble the configuration when `GET /egress` is requested, then the dashboard shall answer 500 `{ok: false, detail}` with `content-type: application/json` and `cache-control: no-store`, where `detail` is the text of the store's error, which lists every issue it found. <!-- test: services/dashboard/test/egress.test.ts -->
 
 ## Config recovery mode (RCV)
 

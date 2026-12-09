@@ -87,6 +87,16 @@ In these specs, the *crate* is `crates/cohost-dashboard`; the *binary* is its `c
 - [x] **DSRV-HB-006**: The `instance` member of the dashboard's heartbeat shall be the value of the environment variable `HOSTNAME`, a hyphen and eight lowercase hexadecimal digits chosen at random for the process, with `local` in place of `HOSTNAME` only when it is not set, so that an empty `HOSTNAME` gives `-` and the digits.
 - [x] **DSRV-HB-007**: The dashboard shall append its heartbeats to the health stream in the order in which their states were set, and shall append its `stopping` heartbeat after every earlier one that has been asked for, so that `ready` is never written after `stopping`.
 
+## Routes and helpers
+
+- [ ] **DSRV-RTE-001**: When a request's method and path are not exactly those a route names, where the path is the pathname of `new URL(target, "http://x")` and the query string is ignored, no route shall answer it: a wrong method, `HEAD` for a `GET` route and a path with a trailing slash shall fall to the 404 of DASH-SRV-HTTP-003, and no route shall answer 405.
+- [ ] **DSRV-RTE-002**: The JSON text of a route's answer shall be byte-identical to what `JSON.stringify` writes for the same value: the members in the order the Node server builds them, numbers as `Number.prototype.toString` writes them and strings with the escapes `JSON.stringify` writes.
+- [ ] **DSRV-RTE-003**: The server shall take the default addresses of the text-to-speech, speech-to-text and Ollama servers from `TTS_URL`, `STT_URL` and `OLLAMA_URL`, with an empty variable counting as unset and `http://127.0.0.1:8880`, `http://127.0.0.1:8000` and `http://127.0.0.1:11434` for an unset one (CFG-URL-001).
+- [ ] **DSRV-RTE-004**: When the server publishes an event to the events stream, it shall append the entry that `publish_fields` builds (DSRV-EVT-011), give the id the stream assigned to it, and append nothing when the event's schema refuses the payload.
+- [ ] **DSRV-RTE-005**: The `services` list of `GET /services` shall be the list the feed sends in its `services` message, with the Compose restart counts of the stack state applied (DASH-SRV-FEED-010).
+- [ ] **DSRV-JS-001**: Where the server trims a string as JavaScript's `String.prototype.trim` does, it shall remove exactly the characters of ECMAScript's WhiteSpace and LineTerminator productions, which include U+FEFF and not U+0085.
+- [ ] **DSRV-JS-002**: Where the server splits a string on `/\s+/` as JavaScript does, it shall treat as a separator exactly the characters of DSRV-JS-001 and nothing else.
+
 ## Measurement
 
 - [ ] **DSRV-GATE-001**: The arrow document shall record, before any crate code lands, the Node server's figures: the time from the process starting to both listeners bound, and the resident set 10 s after start with one `/ws` client connected and the UI's files fetched, as medians and 95th percentiles over at least 30 launches (at least 10 for the resident set) with the commit and the machine.

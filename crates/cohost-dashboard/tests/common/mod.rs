@@ -8,7 +8,7 @@ use cohost_dashboard::access::{Gate, UnlockLinks};
 use cohost_dashboard::feed::{Feed, FeedOptions};
 use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
 use cohost_dashboard::routes::App;
-use cohost_store::store::{Notice, Store, StoreOptions};
+use cohost_store::store::{Notice, Profile, Store, StoreOptions};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -28,6 +28,16 @@ pub fn open_store(dir: &Path, token: Option<&str>) -> Arc<Mutex<Store>> {
 /// A settings store in `dir` seeded from the repository's `config/` examples (STORE-IO-005) when `seed` is true, with `token` set when
 /// given.
 pub fn open_store_seeded(dir: &Path, token: Option<&str>, seed: bool) -> Arc<Mutex<Store>> {
+    open_store_as(dir, token, seed, Profile::Other)
+}
+
+/// `open_store_seeded` with the profile the program opens the store as: the dashboard's has the 250 ms busy timeout (STORE-DB-003).
+pub fn open_store_as(
+    dir: &Path,
+    token: Option<&str>,
+    seed: bool,
+    profile: Profile,
+) -> Arc<Mutex<Store>> {
     let keys = dir.join("key");
     std::fs::create_dir_all(&keys).unwrap();
     std::fs::set_permissions(&keys, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
@@ -40,6 +50,7 @@ pub fn open_store_seeded(dir: &Path, token: Option<&str>, seed: bool) -> Arc<Mut
     });
     o.warn = Some(Box::new(|_| {}));
     o.seed = seed;
+    o.profile = profile;
     o.seed_dir = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config"));
     let mut s = Store::open(&o).unwrap();
     if let Some(t) = token {
@@ -81,8 +92,32 @@ pub fn build_app(
     ui_dir: std::path::PathBuf,
     docs_dir: std::path::PathBuf,
 ) -> App {
+    // The root the projections are written under is the directory that holds the fixture's UI directory, which is always a fresh
+    // temporary directory: a path anywhere else is refused here, so no test can write into the repository (DSRV-RTE-029).
+    let root = ui_dir
+        .parent()
+        .expect("a UI directory has a parent")
+        .to_path_buf();
+    build_app_in(store, root, ui_dir, docs_dir)
+}
+
+/// `build_app` with the workspace root named, which must be inside the system's temporary directory.
+pub fn build_app_in(
+    store: Arc<Mutex<Store>>,
+    root: std::path::PathBuf,
+    ui_dir: std::path::PathBuf,
+    docs_dir: std::path::PathBuf,
+) -> App {
+    let tmp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    let real = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+    assert!(
+        real.starts_with(&tmp),
+        "a test's root must be a temporary directory, not {}",
+        root.display()
+    );
     let bus = fake_bus::FakeBus::new();
     App {
+        root,
         gate: Gate::new(store.clone()),
         links: UnlockLinks::new(),
         ui_dir,

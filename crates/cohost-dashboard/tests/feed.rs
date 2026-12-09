@@ -45,6 +45,9 @@ impl StackSource for FakeStack {
     fn log_snapshot(&self) -> Option<StackLogBody> {
         self.log.lock().unwrap().clone()
     }
+    fn running_units(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 struct Rig {
@@ -784,6 +787,14 @@ async fn without_a_controller_the_stack_is_docker_unavailable_and_not_probed() {
     );
 }
 
+// @spec DSRV-FEED-004
+#[test]
+fn the_idle_stack_reports_no_unit_running_and_the_feed_reads_it_from_the_stack() {
+    assert!(IdleStack.running_units().is_empty());
+    let feed = Feed::new(FeedOptions::new(FakeBus::new()));
+    assert!(feed.running_units().is_empty());
+}
+
 // ------------------------------------------------------------------------------------------------------------- redaction
 
 // @spec DASH-SET-FEED-011
@@ -1274,6 +1285,9 @@ impl StackSource for Restarting {
     }
     fn log_snapshot(&self) -> Option<StackLogBody> {
         None
+    }
+    fn running_units(&self) -> Vec<String> {
+        Vec::new()
     }
     fn decorate(
         &self,

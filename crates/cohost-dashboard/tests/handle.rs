@@ -95,6 +95,7 @@ fn options(w: &World, host: Option<&str>, out: &Arc<Capture>, open: Option<Open>
         },
         data_dir: Some(w.data.clone()),
         key_file: Some(w.key.clone()),
+        root: Some(w.data.clone()),
         lan_host: Some("127.0.0.1".into()),
         timeouts: Timeouts::default(),
         log: Log::Dispatch(sink.dispatch()),

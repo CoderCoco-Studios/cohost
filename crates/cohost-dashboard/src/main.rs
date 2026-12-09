@@ -28,7 +28,12 @@ fn main() -> ExitCode {
         }
     };
     runtime.block_on(async {
-        match start(Options::headless(flags)).await {
+        let mut options = Options::headless(flags);
+        // The conformance daemon names its root; the process never takes one from anywhere else (DSRV-RTE-030).
+        options.root = std::env::var_os("COHOST_TEST_ROOT")
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from);
+        match start(options).await {
             Ok(_handle) => {
                 // Signals and shutdown are DSRV-PROC-002; until then the server runs until it is killed.
                 std::future::pending::<ExitCode>().await

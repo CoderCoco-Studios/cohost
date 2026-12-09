@@ -27,7 +27,8 @@ export function conformance(title: string, options: SuiteOptions, define: (serve
     }
     describe(`${title} [${kind}]`, () => {
       let server: Server | undefined;
-      // The two streams are deleted before a server that uses the suite's Redis starts and after it has stopped: they are all it creates.
+      // The two event streams and the upload keys the run's requests made are deleted before a server that uses the suite's Redis starts and after it has
+      // stopped; the cases that publish avatar frames create the frame stream and delete it themselves (`dropFrames`).
       before(async () => {
         if (needsRedis) {
           await beforeClean?.(kind);

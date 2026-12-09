@@ -59,6 +59,10 @@ In these specs, the *crate* is `crates/cohost-dashboard`; the *binary* is its `c
 - [x] **DSRV-WS-022**: When a read of the avatar-frame stream returns at least one entry that decodes, the port shall call the handler once with every decoded frame of that read in stream order, each frame in the member order of `AvatarFrameSchema`.
 - [x] **DSRV-WS-023**: When a read of the avatar-frame stream fails while the read has not been stopped, the port shall log one warning, `tailAvatarFrames read failed`, with the error, `delayMs` and `failures`, wait `min(30000, 250 * 2^(failures-1))` ms, then read again from `$` and not from the last id, and shall reset the failure count after a read that completes (BUS-AVF-012).
 - [x] **DSRV-WS-024**: When the stop of an avatar-frame read is called, or the bus port is closed, the port shall end the read at once, including a blocked read and a retry wait, close the read's reader, and log nothing for the read it interrupted.
+- [x] **DSRV-WS-025**: If the handler of an avatar-frame read panics, the port shall catch the panic, log one line `handler failed` at level error with `err` the panic's text, `type` `"avatar-frames"` and `id` the id of the last entry of the batch, and go on reading from that id (the guard of `tailAvatarFrames`, which logs `{err, type, id}`).
+- [x] **DSRV-WS-026**: The relay shall count a batch of avatar frames only while the reader that read it is the relay's current reader, and shall leave its frame state and its sockets as they are for a batch from a reader that was stopped or replaced.
+- [x] **DSRV-WS-027**: The port shall not call the handler of an avatar-frame read for a batch whose read returned after the read's stop was called or the bus port was closed.
+- [x] **DSRV-WS-028**: The port shall close the reader of an avatar-frame read however the read's task ends.
 
 ## Events and schemas
 

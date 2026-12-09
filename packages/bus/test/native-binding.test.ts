@@ -2,7 +2,7 @@
 // are TypeScript (connector.ts), the binding serves the events path only (BUS-NAT-RS-*, BUS-NAT-TRN-013).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import * as bus from "../src/index.js";
 import * as native from "../src/native.js";
 import { FakeTransport, busWith } from "./native-helpers.js";
@@ -20,6 +20,19 @@ test("encodeFrame and decodeFrame are TypeScript exports of @cohost/bus, not the
   const encoded = bus.encodeFrame({ epoch: 1, seq: 0, rate: 16000, ch: 1, pcm: Buffer.alloc(4) });
   assert.ok(Array.isArray(encoded));
   assert.deepEqual(encoded.slice(0, 10), ["v", "1", "epoch", "1", "seq", "0", "rate", "16000", "ch", "1"]);
+});
+
+// @spec BUS-NAT-TRN-015
+test("the binding does not expose the crate's raw stream read", () => {
+  for (const name of ["readStream", "read_stream"]) {
+    assert.ok(!(name in native), `${name} is not exported by native.ts`);
+  }
+  // The binding's own source (crates/cohost-bus-node) names neither spelling: it wraps the events path only.
+  const dir = new URL("../../../crates/cohost-bus-node/src/", import.meta.url);
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".rs"))) {
+    const text = readFileSync(new URL(file, dir), "utf8");
+    assert.ok(!/read_stream|readStream/.test(text), `${file} does not expose the raw stream read`);
+  }
 });
 
 // @spec BUS-NAT-RS-004

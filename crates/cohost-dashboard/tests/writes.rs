@@ -290,7 +290,7 @@ async fn a_sink_body_that_is_no_json_or_that_its_schema_refuses_is_a_500_with_a_
         json!({"event":"done","id":"a","seq":0,"spokenText":"x"}),
         json!({"event":"done","id":"a","seq":0,"interrupted":null}),
     ] {
-        bad.push((b.to_string(), "ZodError"));
+        bad.push((b.to_string(), "["));
     }
     for (n, (body, prefix)) in bad.iter().enumerate() {
         let r = s.post("/sink", body).await;
@@ -603,7 +603,7 @@ async fn what_the_event_schema_refuses_stays_a_500_with_a_request_failed_line_an
         let r = s.post_json("/control", b).await;
         assert_eq!(r.status, 500, "{b}");
         assert_eq!(r.header("content-type"), None);
-        assert!(r.text().starts_with("ZodError"), "{b}: {}", r.text());
+        assert!(r.text().starts_with("["), "{b}: {}", r.text());
         assert_eq!(s.failed_lines(), n + 1);
     }
     let r = s.post("/control", "null").await;
@@ -1021,4 +1021,29 @@ async fn a_publish_that_fails_is_a_500_with_the_error_text_of_the_bus_and_a_requ
     }
     s.bus.set_fail_append(false);
     assert_eq!(s.post("/control", r#"{"cmd":"mute"}"#).await.status, 204);
+}
+
+// @spec DASH-SRV-CTRL-011
+#[tokio::test]
+async fn the_gates_refusal_of_a_request_that_is_still_sending_a_large_body_ends_with_the_connection_closed()
+ {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let s = site().await;
+    let mut c = tokio::net::TcpStream::connect(("127.0.0.1", s.port()))
+        .await
+        .unwrap();
+    let head = format!(
+        "POST /control HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: {}\r\n\r\n",
+        s.port(),
+        10 * 1024 * 1024
+    );
+    c.write_all(head.as_bytes()).await.unwrap();
+    let _ = c.write_all(&vec![b'z'; 100 * 1024]).await;
+    let r = read_response(&mut c).await;
+    assert_eq!((r.status, r.text().as_str()), (401, "unauthorized"));
+    let mut rest = Vec::new();
+    tokio::time::timeout(std::time::Duration::from_secs(5), c.read_to_end(&mut rest))
+        .await
+        .expect("the server closed the connection instead of reading the body to its end")
+        .ok();
 }

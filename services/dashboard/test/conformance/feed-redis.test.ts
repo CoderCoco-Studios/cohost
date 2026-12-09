@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Bus } from "@cohost/bus";
 import { TOKEN } from "./daemon.js";
 import { openFeed, type FeedClient } from "./feed-client.js";
-import { request } from "./http.js";
+import { request, type Reply } from "./http.js";
 import { REDIS, clean, redisRun, xadd } from "./redis.js";
 import { conformance } from "./suite.js";
 
@@ -278,6 +278,13 @@ const requests = async (): Promise<Row[]> => (await entries("cohost:events")).fi
 
 const bearer = { authorization: `Bearer ${TOKEN}` };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** The headers an answer carries, less the connection's and the framing's (the parsers' to choose, DSRV-HTTP-006). */
+const headersOf = (r: Reply): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const [k, v] of r.headers) if (!["date", "connection", "keep-alive", "content-length", "transfer-encoding"].includes(k)) out[k] = v.join(", ");
+  return out;
+};
+const json = (port: number, path: string, body: unknown, headers: Record<string, string> = bearer) => request(port, path, { method: "POST", headers, body: JSON.stringify(body) });
 const post = (port: number, path: string, body: unknown) => request(port, path, { method: "POST", headers: bearer, body: JSON.stringify(body) });
 
 // The /viewers routes that reach memory. They run in this file, so no other file's server shares the streams a fake memory reads and
@@ -399,5 +406,115 @@ conformance("the /viewers routes over a Redis, with a fake memory", { needsRedis
       await m.stop();
       feed.close();
     }
+  });
+});
+
+const ID = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
+
+/** What a request left on the events stream, as `[type, data]` in order, after checking each entry's other fields. */
+const published = async (): Promise<[string, string][]> => {
+  const rows = (await entries("cohost:events")).filter((e) => e.fields.source === "dashboard");
+  for (const e of rows) {
+    assert.deepEqual(Object.keys(e.fields).toSorted(), ["data", "source", "ts", "type"], "the entry's fields");
+    assert.match(e.fields.ts!, /^[1-9][0-9]{12,}$/, "the wall clock in milliseconds as a decimal string");
+    assert.ok(Math.abs(Date.now() - Number(e.fields.ts)) < 60_000, "the entry's ts is the wall clock");
+  }
+  // The same entries as the real `Bus` reads them (DSRV-EVT-002).
+  if (!("url" in REDIS)) throw new Error("no Redis");
+  const bus = new Bus("conformance-reader", undefined, REDIS.url);
+  try {
+    const read = (await bus.recent(100)).filter((e) => e.source === "dashboard");
+    assert.equal(read.length, rows.length, "the real Bus read a different number of entries");
+    for (const [i, row] of rows.entries()) {
+      assert.deepEqual([read[i]?.id, read[i]?.type, read[i]?.ts], [row.id, row.fields.type, Number(row.fields.ts)]);
+      assert.deepEqual(read[i]?.data, JSON.parse(row.fields.data!));
+    }
+  } finally {
+    await bus.stop();
+  }
+  return rows.map((e) => [e.fields.type!, e.fields.data!]);
+};
+
+// What each accepted request of the four write routes leaves on the stream, field by field with the exact `data` text, held to the same
+// constants on both servers (so the two servers agree). They run in this file, so no other file's server shares the stream they read.
+conformance("the sink, control, mouth routing and tool answer routes over a Redis", { needsRedis: true }, (server) => {
+  // @spec DASH-SRV-SINK-002, DASH-SAY-SINK-006, DASH-SAY-SINK-007, DASH-SAY-SINK-008, DSRV-EVT-002
+  test("a sink report is published as voice.playing or voice.done with the data text the schema writes, on either listener", async () => {
+    await clean();
+    const s = server();
+    const sink = (port: number, body: unknown) => request(port, "/sink", { method: "POST", body: JSON.stringify(body) });
+    for (const r of [
+      await sink(s.port, { event: "playing", id: "a1", seq: 0, extra: 1 }),
+      await sink(s.lanPort, { event: "done", id: "a1", seq: 2 }),
+      await sink(s.port, { seq: 1, id: "a2", spokenText: "one two", interrupted: true, unsaidText: "three", event: "done" }),
+      await sink(s.port, { event: "done", id: "a3", seq: 3, final: true }),
+      await sink(s.lanPort, { event: "playing", id: "p1", seq: 0, preview: true }),
+      await sink(s.port, { event: "done", id: "p1", seq: 0, preview: true, final: true }),
+    ]) assert.deepEqual([r.status, r.text, r.header("content-type")], [204, "", undefined]);
+    assert.deepEqual(await published(), [
+      ["voice.playing", '{"id":"a1","seq":0,"sink":"dashboard"}'],
+      ["voice.done", '{"id":"a1","seq":2,"sink":"dashboard"}'],
+      ["voice.done", '{"id":"a2","seq":1,"sink":"dashboard","interrupted":true,"spokenText":"one two","unsaidText":"three"}'],
+      ["voice.done", '{"id":"a3","seq":3,"sink":"dashboard","final":true}'],
+      ["voice.playing", '{"id":"p1","seq":0,"sink":"dashboard","preview":true}'],
+      ["voice.done", '{"id":"p1","seq":0,"sink":"dashboard","preview":true,"final":true}'],
+    ]);
+  });
+
+  // @spec DASH-SRV-HTTP-007, DASH-SRV-HTTP-008, DASH-SRV-HTTP-017, DASH-SAY-001, DASH-SAY-007, DASH-SAY-008, DASH-SAY-024, DSRV-EVT-002
+  test("a say is published with its id, its preview route and its members in the schema's order and answered 202 {id}; another cmd is published and answered 204", async () => {
+    await clean();
+    const port = server().port;
+    const say = await json(port, "/control", { preview: true, speed: 1.5, voice: "am_adam", id: ID, text: "hi", cmd: "say" });
+    assert.deepEqual([say.status, say.text, headersOf(say)], [202, JSON.stringify({ id: ID }), { "content-type": "application/json" }]);
+    const upper = await json(port, "/control", { cmd: "say", id: ID.toUpperCase(), text: "hello", route: ["discord"], target: "cortex" });
+    assert.deepEqual([upper.status, upper.text], [202, JSON.stringify({ id: ID.toUpperCase() })]);
+    for (const b of [{ cmd: "pause", target: "cortex" }, { cmd: "mute", ignored: 1 }]) {
+      const r = await json(port, "/control", b);
+      assert.deepEqual([r.status, r.text, headersOf(r)], [204, "", {}]);
+    }
+    assert.deepEqual(await published(), [
+      ["control", `{"cmd":"say","text":"hi","route":["dashboard"],"id":"${ID}","voice":"am_adam","speed":1.5,"preview":true}`],
+      ["control", `{"cmd":"say","text":"hello","target":"cortex","route":["discord"],"id":"${ID.toUpperCase()}"}`],
+      ["control", '{"cmd":"pause","target":"cortex"}'],
+      ["control", '{"cmd":"mute"}'],
+    ]);
+  });
+
+  // @spec DASH-SRV-ROUTE-001, DSRV-EVT-002
+  test("a routing change is published as set_routing addressed to mouth, the outputs in JavaScript's key order and each entry in the schema's", async () => {
+    await clean();
+    const r = await json(server().port, "/mouth/routing", { outputs: { discord: { gain_db: -6, enabled: false }, 2: {}, dryrun: { enabled: true } } });
+    assert.deepEqual([r.status, r.text, headersOf(r)], [204, "", {}]);
+    assert.deepEqual(await published(), [["control", '{"cmd":"set_routing","target":"mouth","routing":{"2":{},"discord":{"enabled":false,"gain_db":-6},"dryrun":{"enabled":true}}}']]);
+  });
+
+  // @spec DASH-SET-TOOL-001, DSRV-EVT-002
+  test("a tool answer is published with its id and allow alone and answered 202 with no body", async () => {
+    await clean();
+    const port = server().port;
+    for (const b of [{ id: "call-1", allow: true }, { allow: false, id: "call-2", injected: true }, { id: "a".repeat(256), allow: true }]) {
+      const r = await json(port, "/tools/answer", b);
+      assert.deepEqual([r.status, r.text, headersOf(r)], [202, "", {}]);
+    }
+    assert.deepEqual(await published(), [
+      ["tool.answer", '{"id":"call-1","allow":true}'],
+      ["tool.answer", '{"id":"call-2","allow":false}'],
+      ["tool.answer", `{"id":"${"a".repeat(256)}","allow":true}`],
+    ]);
+  });
+
+  // @spec DASH-SAY-009, DASH-SRV-SINK-003, DASH-SAY-SINK-005, DASH-SRV-ROUTE-002, DASH-SET-TOOL-001
+  test("a request that is refused, by a check of the route or by the event schema, leaves nothing on the stream", async () => {
+    await clean();
+    const port = server().port;
+    await json(port, "/sink", { event: "x" }, {});
+    await json(port, "/sink", { event: "playing", id: "a", seq: 0, preview: false }, {});
+    await json(port, "/control", { cmd: "say", text: "hi" });
+    await json(port, "/control", { cmd: "shout" });
+    await json(port, "/mouth/routing", { outputs: {} });
+    await json(port, "/mouth/routing", { outputs: { discord: { gain_db: 99 } } });
+    await json(port, "/tools/answer", { id: "", allow: true });
+    assert.deepEqual(await published(), []);
   });
 });

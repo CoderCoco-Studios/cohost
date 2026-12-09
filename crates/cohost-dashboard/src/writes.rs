@@ -5,7 +5,7 @@
 //! the rest is the crate's own (DSRV-RTE-012); a failed append is `Error: <message>` as `String(err)` writes it (DSRV-RTE-013).
 use crate::access::pass;
 use crate::body::read_text;
-use crate::events::{Json, Refusal, Text, is_line_id, parse_routing_patch};
+use crate::events::{Issue, Json, PathSeg, Refusal, Text, is_line_id, parse_routing_patch};
 use crate::guards::Target;
 use crate::js::trim;
 use crate::publish::{PublishError, now_ms, publish};
@@ -61,6 +61,27 @@ fn empty(status: StatusCode) -> Response {
     r
 }
 
+/// What `String(err)` writes for a zod error: the issues as indented JSON, a text that begins with `[`. The paths are the schema's and the
+/// message is the crate's own.
+fn zod_text(issues: &[Issue]) -> String {
+    let list: Vec<serde_json::Value> = issues
+        .iter()
+        .map(|i| {
+            let path: Vec<serde_json::Value> = i
+                .path
+                .iter()
+                .map(|seg| match seg {
+                    PathSeg::Index(n) => serde_json::json!(n),
+                    PathSeg::Key(Text::Utf8(k)) => serde_json::json!(k),
+                    PathSeg::Key(Text::Wide(u)) => serde_json::json!(String::from_utf16_lossy(u)),
+                })
+                .collect();
+            serde_json::json!({"code": "invalid_value", "path": path, "message": "Invalid input"})
+        })
+        .collect();
+    serde_json::to_string_pretty(&list).unwrap_or_else(|_| "[]".into())
+}
+
 /// The failure of a `JSON.parse` that throws: `SyntaxError`, the text after it the crate's own (DSRV-RTE-012).
 fn syntax_error() -> Fail {
     Fail::Error("SyntaxError: the body is not valid JSON".into())
@@ -73,19 +94,14 @@ fn null_body(first: &str) -> Fail {
     ))
 }
 
-/// Publishes the event; a payload the schema refuses is `ZodError` with the crate's own text (DSRV-RTE-012) and a failed append is
+/// Publishes the event; a payload the schema refuses is the text of a zod error, a JSON array of its issues, which the crate writes in
+/// its own words (DSRV-RTE-012) and a failed append is
 /// `Error: <message>` (DSRV-RTE-013).
 // @spec DSRV-RTE-004, DSRV-RTE-012, DSRV-RTE-013
 async fn publish_event(app: &App, event_type: &str, payload: Json) -> Result<(), Fail> {
     match publish(&*app.bus, event_type, payload, now_ms()).await {
         Ok(_) => Ok(()),
-        Err(PublishError::Refused(Refusal::Invalid(issues))) => {
-            let at: Vec<String> = issues.iter().map(|i| i.path_text()).collect();
-            Err(Fail::Error(format!(
-                "ZodError: the payload of {event_type} is refused at [{}]",
-                at.join(", ")
-            )))
-        }
+        Err(PublishError::Refused(Refusal::Invalid(issues))) => Err(Fail::Error(zod_text(&issues))),
         Err(PublishError::Refused(other)) => Err(Fail::Error(format!("Error: {other:?}"))),
         Err(PublishError::Bus(e)) => Err(Fail::Error(format!("Error: {}", e.message))),
     }

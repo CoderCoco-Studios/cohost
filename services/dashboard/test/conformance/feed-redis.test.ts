@@ -916,6 +916,17 @@ conformance("the avatar relay's frames over a Redis", { needsRedis: true }, (ser
     try { await run(); } finally { await dropFrames(); }
   };
 
+  // First of the frame cases on purpose: the state stays live for a while after a frame, so the state before any frame can be seen only here.
+  // @spec DASH-AV-AVR-008, DASH-AV-AVR-009, DSRV-WS-013
+  test("a frame makes the state live: a page is sent the status message with state live, as the same text on both servers", () => withStream(async () => {
+    const page = await join(server().port);
+    assert.notEqual(JSON.parse(page.messages[1]!).state, "live", "no frame has been read yet");
+    await reading(page);
+    const live = await arrives(page, (m) => m.includes('"type":"status"') && m.includes('"state":"live"'));
+    agree(kind, "avatar status live", [page.messages[1], live]);
+    page.ws.close();
+  }));
+
   // @spec DSRV-WS-013, DSRV-WS-022, DASH-AV-AVR-010, DASH-AV-AVR-011, BUS-AVF-007
   test("a frame published to the avatar-frame stream reaches a connected page as the same frame message on both servers, its members in the schema's order whatever order the entry wrote them", () => withStream(async () => {
     const page = await join(server().port);
@@ -960,16 +971,6 @@ conformance("the avatar relay's frames over a Redis", { needsRedis: true }, (ser
     assert.equal(burst.at(-1)!.text, text, "the newest frame is the last one sent");
     assert.equal(burst.every((m) => (m.frame.mouthOpen as number) >= 0.11), true);
     agree(kind, "avatar frame burst", text);
-    page.ws.close();
-  }));
-
-  // @spec DASH-AV-AVR-008, DASH-AV-AVR-009, DSRV-WS-013
-  test("a frame makes the state live: a page is sent the status message with state live, as the same text on both servers", () => withStream(async () => {
-    const page = await join(server().port);
-    assert.notEqual(JSON.parse(page.messages[1]!).state, "live", "no frame has been read yet");
-    await reading(page);
-    const live = await arrives(page, (m) => m.includes('"type":"status"') && m.includes('"state":"live"'));
-    agree(kind, "avatar status live", [page.messages[1], live]);
     page.ws.close();
   }));
 });

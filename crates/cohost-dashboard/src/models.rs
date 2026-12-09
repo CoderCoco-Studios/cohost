@@ -3,19 +3,21 @@
 //! the temporary file of an upload and its commit (DASH-AV-MDL-001 to -003, -011 to -014, -018, -020, -022, -024 to -026, -028, -031).
 //!
 //! A request never builds a path from a name: the grammar decides which directory entries are models, and a name is matched against the
-//! listing. Texts are `Text` values (UTF-16 code units where JavaScript would hold a lone surrogate) so that a refusal and a metadata
+//! listing. A path the store writes is built inside the store from a `ModelName`, a name that has passed the grammar or was derived
+//! (DSRV-RTE-087). Texts are `Text` values (UTF-16 code units where JavaScript would hold a lone surrogate) so that a refusal and a metadata
 //! string are the Node server's, byte for byte (DSRV-RTE-079, -081, -082).
 use crate::config::Loadable;
 use crate::events::{Json, Text, number_text};
 use crate::routes::{Fail, blocking, errno_text};
 use crate::settings::{obj, s};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
 
 /// Stored models per folder (DASH-AV-MDL-020).
 pub const MODEL_MAX_COUNT: usize = 20;
@@ -158,15 +160,40 @@ pub fn model_name_ok(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b' ' | b'_' | b'.' | b'-'))
 }
 
+/// A stored model's file name that is in the grammar (DASH-AV-MDL-002): made by `new`, which checks it, or by `derive`, whose result is in
+/// the grammar by construction. The store builds every path it writes from one and from its own folder, so no method takes a path or an
+/// unchecked name from outside (DSRV-RTE-087).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ModelName(String);
+
+impl ModelName {
+    /// The name, when it is in the grammar.
+    // @spec DSRV-RTE-087
+    pub fn new(name: &str) -> Option<ModelName> {
+        model_name_ok(name).then(|| ModelName(name.to_string()))
+    }
+
+    /// The stored name an upload's `name` query derives (DASH-AV-MDL-018).
+    // @spec DSRV-RTE-087
+    pub fn derive(query: &str) -> ModelName {
+        let name = derived_name(query);
+        debug_assert!(model_name_ok(&name), "a derived name is in the grammar");
+        ModelName(name)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// Two names that differ only in case are one name (DASH-AV-MDL-003): `a.toLowerCase() === b.toLowerCase()`.
 // @spec DASH-AV-MDL-003
 pub fn same_model(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
-/// The stored name an upload's `name` query derives (DASH-AV-MDL-018): the last path segment (a backslash splits as well as a slash),
-/// NFC, `.vrm` removed in any case, each UTF-16 code unit outside the grammar replaced by `_` (so a character outside the Basic
-/// Multilingual Plane becomes two), leading non-alphanumerics removed, the stem cut to 76 characters, `model` when empty, `.vrm` appended.
+/// The stored name an upload's `name` query derives (DASH-AV-MDL-018), as `derivedName` does; the crate's result equals Node's for every
+/// name of the golden corpus (DSRV-RTE-081).
 // @spec DASH-AV-MDL-018, DSRV-RTE-081
 pub fn derived_name(query: &str) -> String {
     let last = query.rsplit(['/', '\\']).next().unwrap_or("");
@@ -257,6 +284,9 @@ pub enum HeadVerdict {
     /// The verdict must see this many bytes before it can decide.
     Need(usize),
     Error(Text),
+    /// `judgeHead` throws where it converts an `extensionsRequired` entry to text and `String(entry)` throws (DSRV-RTE-082): there is no
+    /// verdict, and a listing gives the file the error of a file that cannot be read.
+    Throws,
     Ok {
         total: u32,
         meta: Meta,
@@ -264,11 +294,12 @@ pub enum HeadVerdict {
 }
 
 impl HeadVerdict {
-    /// `{need}`, `{error}` or `{ok: true, total, meta}`, as the golden corpus records the Node judge's verdict.
+    /// `{need}`, `{error}`, `{throws: true}` or `{ok: true, total, meta}`, as the golden corpus records the Node judge's verdict.
     pub fn to_json(&self) -> Json {
         match self {
             HeadVerdict::Need(n) => obj(vec![("need", Json::Num(*n as f64))]),
             HeadVerdict::Error(e) => obj(vec![("error", Json::Str(e.clone()))]),
+            HeadVerdict::Throws => obj(vec![("throws", Json::Bool(true))]),
             HeadVerdict::Ok { total, meta } => obj(vec![
                 ("ok", Json::Bool(true)),
                 ("total", Json::Num(f64::from(*total))),
@@ -289,10 +320,12 @@ fn units(t: &Text) -> Vec<u16> {
     }
 }
 
-/// `String(value)` for a parsed JSON value (DSRV-RTE-082): an object is `[object Object]`, an array its members' texts joined by `,` with
-/// `null` as the empty text, a number as `Number::toString` writes it.
-fn js_string(v: &Json) -> Vec<u16> {
-    let plain = |x: &str| x.encode_utf16().collect::<Vec<u16>>();
+/// `String(value)` for a parsed JSON value (DSRV-RTE-082), `None` where it throws: an object is `[object Object]` unless it has an own
+/// member named `toString` (JSON never holds a function, so the conversion finds no callable `toString`, and the inherited `valueOf`
+/// answers the object itself, which is no primitive: a TypeError, whatever the member holds); an array its members' texts joined by `,`
+/// with `null` as the empty text, throwing where a member does; a number as `Number::toString` writes it.
+fn js_string(v: &Json) -> Option<Vec<u16>> {
+    let plain = |x: &str| Some(x.encode_utf16().collect::<Vec<u16>>());
     match v {
         Json::Null => plain("null"),
         Json::Bool(b) => plain(if *b { "true" } else { "false" }),
@@ -305,8 +338,14 @@ fn js_string(v: &Json) -> Vec<u16> {
                 "-Infinity".into()
             }
         })),
-        Json::Str(t) => units(t),
-        Json::Obj(_) => plain("[object Object]"),
+        Json::Str(t) => Some(units(t)),
+        Json::Obj(members) => {
+            if members.iter().any(|(key, _)| key.is("toString")) {
+                None
+            } else {
+                plain("[object Object]")
+            }
+        }
         Json::Arr(items) => {
             let mut out = Vec::new();
             for (i, item) in items.iter().enumerate() {
@@ -314,10 +353,10 @@ fn js_string(v: &Json) -> Vec<u16> {
                     out.push(u16::from(b','));
                 }
                 if !matches!(item, Json::Null) {
-                    out.extend(js_string(item));
+                    out.extend(js_string(item)?);
                 }
             }
-            out
+            Some(out)
         }
     }
 }
@@ -442,16 +481,37 @@ fn describe(json: &Json, v1: bool) -> Meta {
     }
 }
 
-/// Expression names are de-duplicated, sorted by UTF-16 code unit and capped at 256 (DASH-AV-MDL-013).
-fn unique(names: Vec<Text>) -> Vec<Text> {
-    let mut seen = HashSet::new();
-    let mut out: Vec<Text> = names
-        .into_iter()
-        .filter(|n| seen.insert(n.clone()))
-        .collect();
-    out.sort_by_key(units);
-    out.truncate(EXPRESSIONS_MAX);
-    out
+/// The code units of a text, without copying it.
+enum Units<'a> {
+    Narrow(std::str::EncodeUtf16<'a>),
+    Wide(std::iter::Copied<std::slice::Iter<'a, u16>>),
+}
+
+impl Iterator for Units<'_> {
+    type Item = u16;
+    fn next(&mut self) -> Option<u16> {
+        match self {
+            Units::Narrow(i) => i.next(),
+            Units::Wide(i) => i.next(),
+        }
+    }
+}
+
+fn code_units(t: &Text) -> Units<'_> {
+    match t {
+        Text::Utf8(x) => Units::Narrow(x.encode_utf16()),
+        Text::Wide(u) => Units::Wide(u.iter().copied()),
+    }
+}
+
+/// Expression names are sorted by UTF-16 code unit, de-duplicated and capped at 256 (DASH-AV-MDL-013). The sort compares the code units
+/// of two names in place and the duplicates are the neighbours it leaves, so a chunk of many names costs no copy of them and no set.
+fn unique(mut names: Vec<Text>) -> Vec<Text> {
+    let by_units = |a: &Text, b: &Text| -> Ordering { code_units(a).cmp(code_units(b)) };
+    names.sort_by(by_units);
+    names.dedup_by(|a, b| by_units(a, b) == Ordering::Equal);
+    names.truncate(EXPRESSIONS_MAX);
+    names
 }
 
 /// Judges the glTF binary head held in `buf`, as far as it reaches (DASH-AV-MDL-024 to -026): the magic, version 2, the first chunk the
@@ -518,8 +578,11 @@ pub fn judge_head(buf: &[u8]) -> HeadVerdict {
         for e in required {
             if !matches!(e, Json::Str(t) if t.as_str().is_some_and(|n| SUPPORTED_EXTENSIONS.contains(&n)))
             {
+                let Some(named) = js_string(e) else {
+                    return HeadVerdict::Throws;
+                };
                 let mut message: Vec<u16> = "extensionsRequired names ".encode_utf16().collect();
-                message.extend(js_string(e));
+                message.extend(named);
                 message.extend(", which the renderer does not load".encode_utf16());
                 return HeadVerdict::Error(Text::from_units(message));
             }
@@ -596,11 +659,37 @@ struct Cached {
     head: Head,
 }
 
+/// What a head judgement tells a probe a test has installed: a listing finds another judging and waits for it, or it begins to judge.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JudgeEvent {
+    Waiting(String),
+    Judging(String),
+}
+
+#[doc(hidden)]
+pub type JudgeProbe = Arc<dyn Fn(JudgeEvent) + Send + Sync>;
+
+/// A temporary upload file the store created in its own folder; the only path `ModelStore::commit` takes besides a `ModelName`.
+#[derive(Debug)]
+pub struct Incoming {
+    path: PathBuf,
+}
+
+impl Incoming {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
 /// The stored-model folder: listing, the head checks and their cache, the temporary file of an upload, and the start-up sweep. The
 /// methods that read or write the disk block; the `_async` forms run them on the runtime's blocking pool.
 pub struct ModelStore {
     dir: PathBuf,
     cache: Mutex<HashMap<String, Cached>>,
+    /// Held while one head is judged: a chunk may be 16 MiB of JSON, and the Node server parses one at a time (DSRV-RTE-085).
+    judging: Mutex<()>,
+    probe: Option<JudgeProbe>,
 }
 
 fn hex(n: i64) -> String {
@@ -613,10 +702,14 @@ fn hex(n: i64) -> String {
 
 /// A head that could not be read: only the error code leaves the store, since a message can carry the folder's absolute path.
 fn unreadable(e: &io::Error) -> Head {
-    let code = e
-        .raw_os_error()
-        .and_then(errno_text)
-        .map_or("unknown error", |(code, _)| code);
+    cannot_read(
+        e.raw_os_error()
+            .and_then(errno_text)
+            .map_or("unknown error", |(code, _)| code),
+    )
+}
+
+fn cannot_read(code: &str) -> Head {
     Head::Error(Text::from(format!("the file cannot be read ({code})")))
 }
 
@@ -645,6 +738,8 @@ fn judge_file(path: &Path, size: u64) -> Head {
         match judge_head(&buf) {
             HeadVerdict::Ok { meta, .. } => return Head::Meta(meta),
             HeadVerdict::Error(e) => return Head::Error(e),
+            // Node's `judgeHead` threw a TypeError, which has no code (DSRV-RTE-082).
+            HeadVerdict::Throws => return cannot_read("unknown error"),
             HeadVerdict::Need(need) => {
                 if need as u64 > size {
                     return ends_inside();
@@ -673,7 +768,61 @@ impl ModelStore {
         ModelStore {
             dir,
             cache: Mutex::new(HashMap::new()),
+            judging: Mutex::new(()),
+            probe: None,
         }
+    }
+
+    /// A store that tells `probe` when a listing waits for another's judgement and when it begins one.
+    #[doc(hidden)]
+    pub fn with_probe(mut self, probe: JudgeProbe) -> ModelStore {
+        self.probe = Some(probe);
+        self
+    }
+
+    fn cached(&self, name: &str, size: u64, mtime_ms: i64) -> Option<Head> {
+        self.cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(name)
+            .filter(|c| c.size == size && c.mtime_ms == mtime_ms)
+            .map(|c| c.head.clone())
+    }
+
+    /// The head of a listed file: the cached one while its size and modification time stand, else the one judgement of it. Only one head is
+    /// judged at a time in a store (the judgement parses a JSON chunk of up to 16 MiB), and a listing that waited takes the head the one
+    /// before it cached when that is the file it wanted (DSRV-RTE-085).
+    // @spec DSRV-RTE-085
+    fn head_of(&self, name: &str, path: &Path, size: u64, mtime_ms: i64) -> Head {
+        if let Some(head) = self.cached(name, size, mtime_ms) {
+            return head;
+        }
+        let _one = match self.judging.try_lock() {
+            Ok(g) => g,
+            Err(TryLockError::Poisoned(p)) => p.into_inner(),
+            Err(TryLockError::WouldBlock) => {
+                if let Some(probe) = &self.probe {
+                    probe(JudgeEvent::Waiting(name.to_string()));
+                }
+                self.judging.lock().unwrap_or_else(|e| e.into_inner())
+            }
+        };
+        if let Some(head) = self.cached(name, size, mtime_ms) {
+            return head;
+        }
+        if let Some(probe) = &self.probe {
+            probe(JudgeEvent::Judging(name.to_string()));
+        }
+        let head = judge_file(path, size);
+        self.cache.lock().unwrap_or_else(|e| e.into_inner()).insert(
+            name.to_string(),
+            Cached {
+                size,
+                mtime_ms,
+                head: head.clone(),
+            },
+        );
+        head
     }
 
     pub fn dir(&self) -> &Path {
@@ -729,25 +878,7 @@ impl ModelStore {
             let modified = ((i128::from(md.mtime()) * 1_000_000_000 + i128::from(md.mtime_nsec()))
                 / 1_000_000) as i64;
             let version = format!("{:x}-{}", bytes, hex(modified));
-            let hit = self
-                .cache
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .get(&name)
-                .filter(|c| c.size == bytes && c.mtime_ms == modified)
-                .map(|c| c.head.clone());
-            let head = hit.unwrap_or_else(|| {
-                let head = judge_file(&path, bytes);
-                self.cache.lock().unwrap_or_else(|e| e.into_inner()).insert(
-                    name.clone(),
-                    Cached {
-                        size: bytes,
-                        mtime_ms: modified,
-                        head: head.clone(),
-                    },
-                );
-                head
-            });
+            let head = self.head_of(&name, &path, bytes, modified);
             out.push(Stored {
                 name,
                 path,
@@ -795,7 +926,7 @@ impl ModelStore {
     /// Creates `.incoming-<16 hex>` exclusively in the folder, mode 0644, making the folder at the first upload (DASH-AV-MDL-001,
     /// DASH-AV-MDL-022).
     // @spec DASH-AV-MDL-001, DASH-AV-MDL-022
-    pub fn create_temp(&self) -> io::Result<(File, PathBuf)> {
+    pub fn create_temp(&self) -> io::Result<(File, Incoming)> {
         std::fs::create_dir_all(&self.dir)?;
         let mut random = [0u8; 8];
         getrandom::fill(&mut random).map_err(|e| io::Error::other(e.to_string()))?;
@@ -811,17 +942,19 @@ impl ModelStore {
             .create_new(true)
             .mode(0o644)
             .open(&path)?;
-        Ok((file, path))
+        Ok((file, Incoming { path }))
     }
 
-    /// Links (without replace) or renames (with it) a finished temporary file to `dest` (DASH-AV-MDL-028).
-    // @spec DASH-AV-MDL-028
-    pub fn commit(&self, tmp: &Path, dest: &Path, replace: bool) -> io::Result<Commit> {
+    /// Links (without replace) or renames (with it) a finished temporary file to the stored name `dest` in this store's folder
+    /// (DASH-AV-MDL-028). The destination is built here from the folder and a checked name (DSRV-RTE-087).
+    // @spec DASH-AV-MDL-028, DSRV-RTE-087
+    pub fn commit(&self, tmp: &Incoming, dest: &ModelName, replace: bool) -> io::Result<Commit> {
+        let dest = self.dir.join(dest.as_str());
         if replace {
-            std::fs::rename(tmp, dest)?;
+            std::fs::rename(&tmp.path, &dest)?;
             return Ok(Commit::Ok);
         }
-        match std::fs::hard_link(tmp, dest) {
+        match std::fs::hard_link(&tmp.path, &dest) {
             Ok(()) => Ok(Commit::Ok),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(Commit::Exists),
             Err(e) => Err(e),

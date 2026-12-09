@@ -1,7 +1,8 @@
 // Records what the TypeScript model store (`services/dashboard/src/models.ts`) makes of a corpus of small glTF binaries and of upload names,
 // for the golden file the Rust model store is held to (DSRV-RTE-079, DSRV-RTE-081, DSRV-RTE-082):
 //   models-cases.json  `heads`: for each case the file's bytes (hex), what `judgeHead` decides about the whole of them and what the
-//                      store's listing of a file holding them makes of it (its metadata, or its error); `names`: each upload name
+//                      store's listing of a file holding them makes of it (its metadata, or its error; a head for which `judgeHead` throws is
+//                      recorded as `{throws: true}`); `names`: each upload name
 //                      and the stored name `derivedName` derives from it.
 // A text with a lone surrogate is written by `JSON.stringify` as its `\udXXX` escape. A case with `deep` set nests its JSON deeper than
 // the 512 levels the Rust JSON reader reads (DSRV-RTE-078): Node's verdict is recorded and the Rust test holds the crate to the error.
@@ -12,7 +13,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { derivedName, judgeHead, ModelStore } from "../../../../services/dashboard/src/models.js";
+import { derivedName, judgeHead, ModelStore, type HeadVerdict } from "../../../../services/dashboard/src/models.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -156,6 +157,23 @@ add("required: an array of members", ok0({ extensionsRequired: [[1, "x", null, [
 add("required: an array holding a null first", ok0({ extensionsRequired: [[null, null]] }));
 add("required: an array holding an array of nulls", ok0({ extensionsRequired: [[[null], [[]], [null, 1]]] }));
 add("required: an array with a lone surrogate", glb(`{"extensionsUsed":["VRMC_vrm"],"extensions":{"VRMC_vrm":{}},"extensionsRequired":[["a\\ud800",1.5]]}`));
+// `String(entry)` throws a TypeError for an object with an own `toString` member (JSON never makes one callable, and the inherited `valueOf` answers
+// the object itself), also inside an array, whose join converts each member: `judgeHead` throws and the listing gives `unknown error`.
+add("required: an object with an own toString number", ok0({ extensionsRequired: [{ toString: 1 }] }));
+add("required: an object with an own toString null", ok0({ extensionsRequired: [{ toString: null }] }));
+add("required: an object with an own toString string", ok0({ extensionsRequired: [{ toString: "x", a: 1 }] }));
+add("required: an object with an own toString object", ok0({ extensionsRequired: [{ toString: {} }] }));
+add("required: an object with an own toString and valueOf", ok0({ extensionsRequired: [{ toString: 1, valueOf: 1 }] }));
+add("required: an object with an own valueOf only", ok0({ extensionsRequired: [{ valueOf: 1 }] }));
+add("required: an object with an own valueOf null", ok0({ extensionsRequired: [{ valueOf: null, a: [1] }] }));
+add("required: an object with a proto key holding toString", glb(`{"extensionsUsed":["VRMC_vrm"],"extensions":{"VRMC_vrm":{}},"extensionsRequired":[{"__proto__":{"toString":1}}]}`));
+add("required: an array holding an object with toString", ok0({ extensionsRequired: [[{ toString: 1 }]] }));
+add("required: an array holding a number then toString", ok0({ extensionsRequired: [[1, { toString: 1 }]] }));
+add("required: an array nested deeper with toString", ok0({ extensionsRequired: [[[null, [{ toString: true }]]]] }));
+add("required: an array of nulls and an object with toString", ok0({ extensionsRequired: [[null, null, { toString: 0 }]] }));
+add("required: an array holding an object with valueOf", ok0({ extensionsRequired: [[null, { valueOf: 1 }]] }));
+add("required: a toString object after a supported name", ok0({ extensionsRequired: ["VRMC_vrm", { toString: 1 }] }));
+add("required: an unsupported name before a toString object", ok0({ extensionsRequired: ["Foo", { toString: 1 }] }));
 add("required: a number first", ok0({ extensionsRequired: [3, "Foo"] }));
 add("required: the first unsupported wins", ok0({ extensionsRequired: ["VRMC_vrm", "A", "B"] }));
 add("required: before the undecodable", ok0({ extensionsUsed: ["VRMC_vrm", "KHR_draco_mesh_compression"], extensionsRequired: ["Zed"] }));
@@ -259,8 +277,10 @@ const NAMES = [
 export async function generate(): Promise<Record<string, string>> {
   const entries = await listed();
   const heads = cases.map((c) => {
-    const v = judgeHead(c.bytes);
-    const head = "need" in v ? { need: v.need } : "error" in v ? { error: v.error } : { ok: true, total: v.total, meta: v.meta };
+    // `judgeHead` throws where `String(entry)` does (a TypeError); the listing gives such a file `the file cannot be read (unknown error)`.
+    let v: HeadVerdict | { throws: true };
+    try { v = judgeHead(c.bytes); } catch { v = { throws: true }; }
+    const head = "throws" in v ? { throws: true } : "need" in v ? { need: v.need } : "error" in v ? { error: v.error } : { ok: true, total: v.total, meta: v.meta };
     return { name: c.name, hex: c.bytes.toString("hex"), head, listed: entries.get(c.name) ?? null, ...(c.deep ? { deep: true } : {}) };
   });
   const names = NAMES.map((input) => ({ input, output: derivedName(input) }));

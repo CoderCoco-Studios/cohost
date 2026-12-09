@@ -10,9 +10,10 @@ use cohost_dashboard::config::{Committed, ConfigHost, Framing, Loadable, Outcome
 use cohost_dashboard::models::{ModelLimits, models_dir};
 use cohost_dashboard::routes::Fail;
 use common::logged;
+use futures_util::FutureExt;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
@@ -161,6 +162,97 @@ fn the_view_calls_its_listeners_after_each_change_and_a_stopped_listener_gets_no
     v.off(id);
     v.apply(&framing("", 3.0, 0.0, 0.0), &stored());
     assert_eq!(*seen.lock().unwrap(), [2.0]);
+}
+
+// @spec DASH-AV-AVR-021, DASH-AV-AVR-027
+#[test]
+fn a_refresh_that_changes_nothing_calls_no_listener_and_an_apply_calls_them_whether_or_not_it_changed_anything()
+ {
+    let v = AppliedView::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let c = calls.clone();
+    v.on_change(move |_| {
+        c.fetch_add(1, Ordering::SeqCst);
+    });
+    let none = AppliedView::new();
+    let c = calls.clone();
+    none.on_change(move |_| {
+        c.fetch_add(100, Ordering::SeqCst);
+    });
+    none.refresh(&stored());
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "no applied model: nothing to follow"
+    );
+    v.start(&framing("Aiko.vrm", 1.0, 0.0, 0.0), &stored());
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "a start sets the view");
+    v.refresh(&stored());
+    v.refresh(&stored()[1..]);
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "the same version, and no stored file to follow, change nothing"
+    );
+    let moved = vec![Loadable {
+        name: "Aiko.vrm".into(),
+        version: "99-18c0z".into(),
+    }];
+    v.refresh(&moved);
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "a new version is a change");
+    v.refresh(&moved);
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "and then nothing is");
+    // Node's `apply` sets the view whatever it held, so it pushes even a view equal to the one it had.
+    v.apply(&framing("Aiko.vrm", 1.0, 0.0, 0.0), &moved);
+    v.apply(&framing("Aiko.vrm", 1.0, 0.0, 0.0), &moved);
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
+}
+
+// @spec DSRV-RTE-086
+#[test]
+fn a_push_visits_the_listeners_as_a_live_set_does_one_removed_by_an_earlier_listener_is_skipped_and_one_added_is_visited()
+ {
+    let v = Arc::new(AppliedView::new());
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let b_id = Arc::new(Mutex::new(None));
+    let once = Arc::new(AtomicBool::new(false));
+    let (view, l, b, o) = (v.clone(), log.clone(), b_id.clone(), once.clone());
+    v.on_change(move |_| {
+        l.lock().unwrap().push("A");
+        if !o.swap(true, Ordering::SeqCst) {
+            view.off(b.lock().unwrap().expect("B is registered"));
+            let l = l.clone();
+            view.on_change(move |_| l.lock().unwrap().push("C"));
+        }
+    });
+    let l = log.clone();
+    *b_id.lock().unwrap() = Some(v.on_change(move |_| l.lock().unwrap().push("B")));
+    let l = log.clone();
+    v.on_change(move |_| l.lock().unwrap().push("D"));
+    v.apply(&framing("", 2.0, 0.0, 0.0), &stored());
+    assert_eq!(
+        *log.lock().unwrap(),
+        ["A", "D", "C"],
+        "B was removed before its turn, and C was added behind D during the push"
+    );
+    log.lock().unwrap().clear();
+    v.apply(&framing("", 3.0, 0.0, 0.0), &stored());
+    assert_eq!(
+        *log.lock().unwrap(),
+        ["A", "D", "C"],
+        "the next push has no B"
+    );
+    // A listener that stops itself during its own call is not called again, and the others still are.
+    let me = Arc::new(Mutex::new(None));
+    let (view, l, m) = (v.clone(), log.clone(), me.clone());
+    *me.lock().unwrap() = Some(v.on_change(move |_| {
+        l.lock().unwrap().push("S");
+        view.off(m.lock().unwrap().unwrap());
+    }));
+    log.lock().unwrap().clear();
+    v.apply(&framing("", 4.0, 0.0, 0.0), &stored());
+    v.apply(&framing("", 5.0, 0.0, 0.0), &stored());
+    assert_eq!(*log.lock().unwrap(), ["A", "D", "C", "S", "A", "D", "C"]);
 }
 
 // @spec DASH-AV-AVR-021
@@ -312,9 +404,15 @@ async fn a_committed_renderer_save_sets_the_view_from_its_framing_before_the_loc
     let host = AvatarHost::new(models.clone());
     let seen = Arc::new(Mutex::new(Vec::new()));
     let s = seen.clone();
-    models
-        .applied
-        .on_change(move |a| s.lock().unwrap().push(a.clone()));
+    let held_in_push = Arc::new(Mutex::new(Vec::new()));
+    let (h, applied_view) = (held_in_push.clone(), models.applied.clone());
+    models.applied.on_change(move |a| {
+        // The lock is tried once, without waiting: a view that is pushed before the lock is released finds it taken.
+        h.lock()
+            .unwrap()
+            .push(applied_view.lock().now_or_never().is_none());
+        s.lock().unwrap().push(a.clone());
+    });
     // Neither a refused save, nor a dry run, nor a save of a section with no framing sets the view.
     host.renderer_save(Box::new(|_| {
         Box::pin(async {
@@ -356,6 +454,12 @@ async fn a_committed_renderer_save_sets_the_view_from_its_framing_before_the_loc
         (Some("Hana.vrm"), "hANA.vrm", 1.5, 0.25, 10.0)
     );
     assert_eq!(seen.lock().unwrap().len(), 1, "the view is pushed once");
+    assert_eq!(
+        *held_in_push.lock().unwrap(),
+        [true],
+        "the listener found the lock still held"
+    );
+    drop(models.applied.lock().await);
     // A save that fails ends with its failure and sets nothing.
     let r = host
         .renderer_save(Box::new(|_| {

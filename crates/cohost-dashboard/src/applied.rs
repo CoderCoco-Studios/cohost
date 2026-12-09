@@ -28,6 +28,15 @@ pub struct Applied {
 
 type Listener = Arc<dyn Fn(&Applied) + Send + Sync>;
 
+/// The listeners in the order they were added, as the `Set` of `applied.ts` holds them: a push walks the live list by position, so a
+/// listener removed before its turn is skipped and one added during the push is visited (DSRV-RTE-086). A removal during a push leaves a
+/// hole, so that no position moves under a walker; the holes are closed when the last push ends.
+#[derive(Default)]
+struct Listeners {
+    slots: Vec<Option<(u64, Listener)>>,
+    walking: usize,
+}
+
 /// The model a selection names among the loadable ones, without regard to ASCII case.
 fn resolve<'a>(models: &'a [Loadable], name: &str) -> Option<&'a Loadable> {
     models.iter().find(|m| same_model(&m.name, name))
@@ -39,7 +48,7 @@ pub struct AppliedView {
     /// `tokio` mutex gives itself to its waiters in the order they asked and is free when its holder ends however it ends (DSRV-RTE-083).
     lock: tokio::sync::Mutex<()>,
     state: Mutex<Applied>,
-    listeners: Mutex<Vec<(u64, Listener)>>,
+    listeners: Mutex<Listeners>,
     next_listener: AtomicU64,
 }
 
@@ -60,7 +69,7 @@ impl AppliedView {
                 offset_y: 0.0,
                 turn: 0.0,
             }),
-            listeners: Mutex::new(Vec::new()),
+            listeners: Mutex::new(Listeners::default()),
             next_listener: AtomicU64::new(0),
         }
     }
@@ -81,16 +90,24 @@ impl AppliedView {
         self.listeners
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .push((id, Arc::new(f)));
+            .slots
+            .push(Some((id, Arc::new(f))));
         id
     }
 
-    /// Stops a listener.
+    /// Stops a listener; one stopped during a push that has not reached it yet is not called by that push (DSRV-RTE-086).
+    // @spec DSRV-RTE-086
     pub fn off(&self, id: u64) {
-        self.listeners
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|(i, _)| *i != id);
+        let mut l = self.listeners.lock().unwrap_or_else(|e| e.into_inner());
+        let walking = l.walking > 0;
+        for slot in l.slots.iter_mut() {
+            if slot.as_ref().is_some_and(|(i, _)| *i == id) {
+                *slot = None;
+            }
+        }
+        if !walking {
+            l.slots.retain(Option::is_some);
+        }
     }
 
     /// Sets the view at start from `renderer.*`; a `renderer.model` naming no loadable model logs a warning (DASH-AV-AVR-023).
@@ -138,17 +155,36 @@ impl AppliedView {
         }
     }
 
-    // A listener that panics is logged and skipped: the change is already committed, so no caller sees its failure (DASH-AV-AVR-021).
+    // A listener that panics is logged and skipped: the change is already committed, so no caller sees its failure (DASH-AV-AVR-021). The
+    // push walks the live list (DSRV-RTE-086), taking the list's lock only to read one slot, never across a listener's call.
+    // @spec DSRV-RTE-086
     fn set(&self, next: Applied) {
         *self.state.lock().unwrap_or_else(|e| e.into_inner()) = next.clone();
-        let listeners: Vec<Listener> = self
-            .listeners
+        struct Walk<'a>(&'a Mutex<Listeners>);
+        impl Walk<'_> {
+            fn at(&self, i: usize) -> Option<Option<Listener>> {
+                let l = self.0.lock().unwrap_or_else(|e| e.into_inner());
+                l.slots.get(i).map(|s| s.as_ref().map(|(_, f)| f.clone()))
+            }
+        }
+        impl Drop for Walk<'_> {
+            fn drop(&mut self) {
+                let mut l = self.0.lock().unwrap_or_else(|e| e.into_inner());
+                l.walking -= 1;
+                if l.walking == 0 {
+                    l.slots.retain(Option::is_some);
+                }
+            }
+        }
+        self.listeners
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .map(|(_, f)| f.clone())
-            .collect();
-        for f in listeners {
+            .walking += 1;
+        let walk = Walk(&self.listeners);
+        let mut i = 0;
+        while let Some(slot) = walk.at(i) {
+            i += 1;
+            let Some(f) = slot else { continue };
             if let Err(payload) = catch_unwind(AssertUnwindSafe(|| f(&next))) {
                 let why = payload
                     .downcast_ref::<&str>()

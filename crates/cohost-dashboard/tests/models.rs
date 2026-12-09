@@ -4,15 +4,18 @@
 //! -082). Every test builds its folder in a temporary directory; no test names a path of the repository or of the developer's machine.
 use cohost_dashboard::events::{Json, Text};
 use cohost_dashboard::models::{
-    Commit, Head, HeadVerdict, JSON_CHUNK_MAX, MODEL_MAX_COUNT, MODEL_MAX_TOTAL_BYTES,
-    MODEL_NAME_MAX, ModelLimits, ModelStore, derived_name, judge_head, model_name_ok, models_dir,
-    same_model,
+    Commit, Head, HeadVerdict, JSON_CHUNK_MAX, JudgeEvent, MODEL_MAX_COUNT, MODEL_MAX_TOTAL_BYTES,
+    MODEL_NAME_MAX, ModelLimits, ModelName, ModelStore, derived_name, judge_head, model_name_ok,
+    models_dir, same_model,
 };
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 // ------------------------------------------------------------------------------------------------------------------ fixtures
@@ -186,6 +189,227 @@ fn the_listing_of_a_file_holding_each_case_gives_the_entry_the_node_store_record
         bad.iter().take(3).cloned().collect::<Vec<_>>().join("\n")
     );
     assert_eq!(by.len(), cases.len(), "every case is listed");
+}
+
+/// What Node's `String(JSON.parse(entry))` gave for each entry in a probe run under Node (None: it threw a TypeError). An own member
+/// named `toString` is what makes `String` throw, whatever its value, since JSON never holds a function and the inherited `valueOf`
+/// answers the object itself; an own `valueOf` alone does not, and an array converts each member the same way (`null` as empty).
+const STRING_PROBE: [(&str, Option<&str>); 25] = [
+    (r#"{"toString":1}"#, None),
+    (r#"{"toString":null}"#, None),
+    (r#"{"toString":"x"}"#, None),
+    (r#"{"toString":{}}"#, None),
+    (r#"{"toString":[]}"#, None),
+    (r#"{"toString":true}"#, None),
+    (r#"{"to\u0053tring":1}"#, None),
+    (r#"{"toString":1,"valueOf":1}"#, None),
+    (r#"{"valueOf":1}"#, Some("[object Object]")),
+    (r#"{"valueOf":null}"#, Some("[object Object]")),
+    (r#"{"a":1}"#, Some("[object Object]")),
+    (r#"{"__proto__":1}"#, Some("[object Object]")),
+    (r#"{"__proto__":{"toString":1}}"#, Some("[object Object]")),
+    (r#"{"constructor":1}"#, Some("[object Object]")),
+    (r#"{"tostring":1}"#, Some("[object Object]")),
+    (r#"[{"toString":1}]"#, None),
+    (r#"[1,{"toString":1}]"#, None),
+    (r#"[[{"toString":1}]]"#, None),
+    (r#"[{"toString":1},null]"#, None),
+    (r#"[null,null]"#, Some(",")),
+    (r#"[null,{"valueOf":1}]"#, Some(",[object Object]")),
+    (r#"[{"valueOf":1}]"#, Some("[object Object]")),
+    (r#"[[null],[[]],[null,1]]"#, Some(",,,1")),
+    (r#"[{}]"#, Some("[object Object]")),
+    (r#"[]"#, Some("")),
+];
+
+// @spec DSRV-RTE-082
+#[test]
+fn an_extensions_required_entry_that_string_throws_for_has_no_verdict_and_every_other_entry_is_named_as_string_writes_it()
+ {
+    for (entry, text) in STRING_PROBE {
+        let json = format!(
+            r#"{{"extensionsUsed":["VRMC_vrm"],"extensions":{{"VRMC_vrm":{{}}}},"extensionsRequired":[{entry}]}}"#
+        );
+        let got = judge_head(&glb(&json, None));
+        match text {
+            None => assert_eq!(got, HeadVerdict::Throws, "{entry}"),
+            Some(t) => assert_eq!(
+                got,
+                HeadVerdict::Error(Text::from(format!(
+                    "extensionsRequired names {t}, which the renderer does not load"
+                ))),
+                "{entry}"
+            ),
+        }
+    }
+}
+
+// @spec DSRV-RTE-082
+#[test]
+fn a_file_whose_head_has_no_verdict_is_listed_with_the_error_of_a_file_that_cannot_be_read_and_the_listing_keeps_it()
+ {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = models_dir(tmp.path());
+    let json = r#"{"extensionsUsed":["VRMC_vrm"],"extensions":{"VRMC_vrm":{}},"extensionsRequired":[{"toString":1}]}"#;
+    put(&dir, "Odd.vrm", &glb(json, None));
+    let store = ModelStore::new(dir);
+    for _ in 0..2 {
+        let listed = store.stored().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(
+            listed[0].head,
+            Head::Error(Text::from("the file cannot be read (unknown error)"))
+        );
+    }
+    assert!(store.loadable().unwrap().is_empty(), "it does not load");
+}
+
+/// A store whose probe reports each event on a channel and holds a judgement at a gate the test opens, counting the judgements that are
+/// open at once.
+struct Rig {
+    store: Arc<ModelStore>,
+    events: std::sync::mpsc::Receiver<JudgeEvent>,
+    open: Sender<()>,
+    most_at_once: Arc<AtomicUsize>,
+}
+
+fn rig(dir: &Path) -> Rig {
+    let (tx, events) = channel::<JudgeEvent>();
+    let (open, gate) = channel::<()>();
+    let (tx, gate) = (Mutex::new(tx), Mutex::new(gate));
+    let (now, most_at_once) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let (n, m) = (now.clone(), most_at_once.clone());
+    let store = ModelStore::new(dir.to_path_buf()).with_probe(Arc::new(move |e| {
+        let judging = matches!(e, JudgeEvent::Judging(_));
+        tx.lock().unwrap().send(e).unwrap();
+        if judging {
+            m.fetch_max(n.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            // No sleep: the judgement is held until the test lets it go, and a hold that nobody ends fails the test instead of hanging it.
+            gate.lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(60))
+                .unwrap();
+            n.fetch_sub(1, Ordering::SeqCst);
+        }
+    }));
+    Rig {
+        store: Arc::new(store),
+        events,
+        open,
+        most_at_once,
+    }
+}
+
+fn next(r: &Rig) -> JudgeEvent {
+    r.events.recv_timeout(Duration::from_secs(60)).unwrap()
+}
+
+// @spec DSRV-RTE-085
+#[test]
+fn two_listings_of_the_same_uncached_file_judge_it_once_the_second_waits_for_the_first_and_takes_its_head()
+ {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = models_dir(tmp.path());
+    put(&dir, "Aiko.vrm", &model());
+    let r = rig(&dir);
+    let first = {
+        let s = r.store.clone();
+        std::thread::spawn(move || s.stored().unwrap())
+    };
+    assert_eq!(next(&r), JudgeEvent::Judging("Aiko.vrm".into()));
+    let second = {
+        let s = r.store.clone();
+        std::thread::spawn(move || s.stored().unwrap())
+    };
+    assert_eq!(
+        next(&r),
+        JudgeEvent::Waiting("Aiko.vrm".into()),
+        "the second finds the first judging"
+    );
+    r.open.send(()).unwrap();
+    let (a, b) = (first.join().unwrap(), second.join().unwrap());
+    assert!(matches!(a[0].head, Head::Meta(_)));
+    assert_eq!(a, b);
+    assert!(r.events.try_recv().is_err(), "the file was judged once");
+    assert_eq!(r.most_at_once.load(Ordering::SeqCst), 1);
+    r.store.stored().unwrap();
+    assert!(
+        r.events.try_recv().is_err(),
+        "and a third listing hits the cache"
+    );
+}
+
+// @spec DSRV-RTE-085
+#[test]
+fn listings_of_different_uncached_files_judge_one_file_at_a_time_and_each_file_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = models_dir(tmp.path());
+    put(&dir, "Aiko.vrm", &model());
+    put(&dir, "Bea.vrm", &model());
+    let r = rig(&dir);
+    let spawn = || {
+        let s = r.store.clone();
+        std::thread::spawn(move || s.stored().unwrap())
+    };
+    let first = spawn();
+    let JudgeEvent::Judging(x) = next(&r) else {
+        panic!("a listing judges first")
+    };
+    let second = spawn();
+    assert_eq!(
+        next(&r),
+        JudgeEvent::Waiting(x.clone()),
+        "the second reaches the same file and waits, with the first still judging"
+    );
+    r.open.send(()).unwrap();
+    // The other file is judged next, by whichever listing gets to it first, and by no more than one at a time.
+    let y = loop {
+        match next(&r) {
+            JudgeEvent::Judging(y) => break y,
+            JudgeEvent::Waiting(_) => {}
+        }
+    };
+    assert_ne!(x, y);
+    r.open.send(()).unwrap();
+    let (a, b) = (first.join().unwrap(), second.join().unwrap());
+    assert_eq!(a, b);
+    assert_eq!(a.len(), 2);
+    assert_eq!(r.most_at_once.load(Ordering::SeqCst), 1);
+    assert!(
+        r.events
+            .try_iter()
+            .all(|e| matches!(e, JudgeEvent::Waiting(_))),
+        "no file was judged twice"
+    );
+}
+
+// @spec DSRV-RTE-085
+#[test]
+fn a_file_that_changes_is_judged_again_and_the_json_chunk_the_judge_reads_is_at_most_16_mib() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = models_dir(tmp.path());
+    put(&dir, "Aiko.vrm", &model());
+    let r = rig(&dir);
+    r.open.send(()).unwrap();
+    r.open.send(()).unwrap();
+    r.store.stored().unwrap();
+    put(&dir, "Aiko.vrm", &glb(V1, Some(65)));
+    r.store.stored().unwrap();
+    let judged = r
+        .events
+        .try_iter()
+        .filter(|e| matches!(e, JudgeEvent::Judging(_)))
+        .count();
+    assert_eq!(judged, 2, "a new size is a new judgement");
+    assert_eq!(JSON_CHUNK_MAX, 16 * 1024 * 1024);
+    let over = glb(V1, None);
+    let mut big = over[..12].to_vec();
+    big.extend((JSON_CHUNK_MAX + 1).to_le_bytes());
+    big.extend(0x4e4f534au32.to_le_bytes());
+    assert_eq!(
+        judge_head(&big),
+        HeadVerdict::Error(Text::from("the JSON chunk is over 16 MiB"))
+    );
 }
 
 // @spec DSRV-RTE-078
@@ -705,7 +929,8 @@ fn a_temporary_file_is_created_exclusively_in_the_folder_which_the_first_upload_
     let dir = models_dir(tmp.path());
     let store = ModelStore::new(dir.clone());
     assert!(!dir.exists());
-    let (mut f, path) = store.create_temp().unwrap();
+    let (mut f, incoming) = store.create_temp().unwrap();
+    let path = incoming.path().to_path_buf();
     assert!(dir.is_dir(), "the folder is made at the first upload");
     let name = path.file_name().unwrap().to_str().unwrap();
     let hex = name
@@ -723,7 +948,11 @@ fn a_temporary_file_is_created_exclusively_in_the_folder_which_the_first_upload_
     assert_eq!(mode & 0o111, 0, "not executable");
     f.write_all(b"part").unwrap();
     let (_g, other) = store.create_temp().unwrap();
-    assert_ne!(path, other, "two uploads never share a temporary file");
+    assert_ne!(
+        path,
+        other.path(),
+        "two uploads never share a temporary file"
+    );
     // A name that exists is never reused: O_EXCL refuses it.
     let taken = std::fs::OpenOptions::new()
         .write(true)
@@ -734,7 +963,7 @@ fn a_temporary_file_is_created_exclusively_in_the_folder_which_the_first_upload_
     assert!(names(&store).is_empty());
 }
 
-// @spec DASH-AV-MDL-028
+// @spec DASH-AV-MDL-028, DSRV-RTE-087
 #[test]
 fn a_commit_without_replace_links_the_file_and_reports_a_name_that_exists_and_a_commit_with_replace_renames_over_it()
  {
@@ -743,7 +972,8 @@ fn a_commit_without_replace_links_the_file_and_reports_a_name_that_exists_and_a_
     let (mut a, tmp_a) = store.create_temp().unwrap();
     a.write_all(b"first").unwrap();
     let dest = tmp.path().join("Aiko.vrm");
-    assert_eq!(store.commit(&tmp_a, &dest, false).unwrap(), Commit::Ok);
+    let aiko = ModelName::new("Aiko.vrm").unwrap();
+    assert_eq!(store.commit(&tmp_a, &aiko, false).unwrap(), Commit::Ok);
     assert_eq!(std::fs::read(&dest).unwrap(), b"first");
     assert_eq!(
         std::fs::metadata(&dest).unwrap().nlink(),
@@ -753,7 +983,7 @@ fn a_commit_without_replace_links_the_file_and_reports_a_name_that_exists_and_a_
     let (mut b, tmp_b) = store.create_temp().unwrap();
     b.write_all(b"second").unwrap();
     assert_eq!(
-        store.commit(&tmp_b, &dest, false).unwrap(),
+        store.commit(&tmp_b, &aiko, false).unwrap(),
         Commit::Exists,
         "the name has appeared meanwhile"
     );
@@ -762,16 +992,66 @@ fn a_commit_without_replace_links_the_file_and_reports_a_name_that_exists_and_a_
         b"first",
         "nothing is replaced"
     );
-    assert_eq!(store.commit(&tmp_b, &dest, true).unwrap(), Commit::Ok);
+    assert_eq!(store.commit(&tmp_b, &aiko, true).unwrap(), Commit::Ok);
     assert_eq!(std::fs::read(&dest).unwrap(), b"second");
-    assert!(!tmp_b.exists(), "a rename moves the temporary file");
+    assert!(!tmp_b.path().exists(), "a rename moves the temporary file");
     // An entry the listing does not show (a directory) holding the name is `exists` for a link and an error for a rename.
-    let dir_dest = tmp.path().join("Dir.vrm");
-    std::fs::create_dir(&dir_dest).unwrap();
+    std::fs::create_dir(tmp.path().join("Dir.vrm")).unwrap();
+    let dir_name = ModelName::new("Dir.vrm").unwrap();
     assert_eq!(
-        store.commit(&tmp_a, &dir_dest, false).unwrap(),
+        store.commit(&tmp_a, &dir_name, false).unwrap(),
         Commit::Exists
     );
+}
+
+// @spec DSRV-RTE-087
+#[test]
+fn a_commit_names_its_destination_by_a_checked_name_and_builds_the_path_inside_the_stores_own_folder()
+ {
+    for bad in [
+        "../Evil.vrm",
+        "a/b.vrm",
+        "a\\b.vrm",
+        "/etc/passwd",
+        "..",
+        "",
+        ".vrm",
+        "Aiko.VRM",
+        "é.vrm",
+        "x.vrm\0",
+    ] {
+        assert_eq!(ModelName::new(bad), None, "{bad:?}");
+    }
+    assert_eq!(ModelName::new("Aiko.vrm").unwrap().as_str(), "Aiko.vrm");
+    // Every name an upload may derive, whatever the query holds, is a name the store accepts.
+    for q in [
+        "../../etc/passwd",
+        "..\\x",
+        "",
+        "/",
+        "日本語",
+        "a/b/c.VRM",
+        &"é".repeat(200),
+    ] {
+        let n = ModelName::derive(q);
+        assert_eq!(ModelName::new(n.as_str()).as_ref(), Some(&n), "{q:?}");
+    }
+    assert_eq!(ModelName::derive("../../x/Hana.vrm").as_str(), "Hana.vrm");
+    // The file lands in the store's folder, under the name, and nowhere else.
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("models");
+    let store = ModelStore::new(dir.clone());
+    let (mut f, incoming) = store.create_temp().unwrap();
+    f.write_all(b"x").unwrap();
+    let name = ModelName::derive("..\\..\\up/Hana.vrm");
+    store.commit(&incoming, &name, true).unwrap();
+    let mut entries: Vec<String> = std::fs::read_dir(tmp.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    entries.sort();
+    assert_eq!(entries, ["models"]);
+    assert_eq!(std::fs::read(dir.join("Hana.vrm")).unwrap(), b"x");
 }
 
 // @spec DASH-AV-MDL-020

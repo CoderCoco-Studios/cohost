@@ -167,25 +167,25 @@ pub struct RelayDeps {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Live {
+enum Flow {
     Live,
     Off,
     Waiting,
 }
 
-impl Live {
+impl Flow {
     fn text(self) -> &'static str {
         match self {
-            Live::Live => "live",
-            Live::Off => "off",
-            Live::Waiting => "waiting",
+            Flow::Live => "live",
+            Flow::Off => "off",
+            Flow::Waiting => "waiting",
         }
     }
 }
 
 #[derive(Clone, PartialEq, Eq)]
 struct Status {
-    state: Live,
+    state: Flow,
     driver: Option<String>,
 }
 
@@ -462,7 +462,7 @@ impl Relay {
                 last_frame_at: None,
                 avatar_state: None,
                 last_status: Status {
-                    state: Live::Waiting,
+                    state: Flow::Waiting,
                     driver: None,
                 },
                 last_warn_at: f64::NEG_INFINITY,
@@ -581,7 +581,7 @@ impl Relay {
         let t = i.now();
         let status = i.status(&st, t);
         let a = i.applied.get();
-        let fps = if status.state == Live::Live {
+        let fps = if status.state == Flow::Live {
             Json::Num(rate_of(&mut st.frame_times, t))
         } else {
             Json::Null
@@ -690,11 +690,11 @@ impl Inner {
         let recent = st.avatar_state.as_ref().filter(|(_, at)| t - at <= OFF_MS);
         let driver = recent.map(|(d, _)| d.clone());
         let state = if st.last_frame_at.is_some_and(|f| t - f <= LIVE_MS) {
-            Live::Live
+            Flow::Live
         } else if driver.as_deref().is_some_and(|d| d != "browser") {
-            Live::Off
+            Flow::Off
         } else {
-            Live::Waiting
+            Flow::Waiting
         };
         Status { state, driver }
     }

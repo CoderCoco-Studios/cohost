@@ -1,0 +1,4 @@
+# Golden files recorded by crates/cohost-dashboard/tests/golden/events.mts: generated, so reviews and diffs skip them.
+crates/cohost-dashboard/tests/golden/events-cases.json linguist-generated -diff
+crates/cohost-dashboard/tests/golden/events-schemas.json linguist-generated -diff
+crates/cohost-dashboard/tests/golden/envelope-cases.json linguist-generated -diff

@@ -5,6 +5,7 @@ pub mod access;
 pub mod args;
 pub mod body;
 pub mod bus;
+pub mod config;
 pub mod events;
 pub mod feed;
 pub mod files;

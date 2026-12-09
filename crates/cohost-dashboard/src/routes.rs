@@ -48,6 +48,8 @@ pub struct App {
     pub root: PathBuf,
     /// The server's one bus port, which the routes that publish append to (DSRV-RTE-004).
     pub bus: Arc<dyn crate::bus::BusPort>,
+    /// What the config routes take from the avatar and stack slices (DSRV-RTE-054).
+    pub host: Arc<dyn crate::config::ConfigHost>,
 }
 
 /// Why a handler did not produce its answer.

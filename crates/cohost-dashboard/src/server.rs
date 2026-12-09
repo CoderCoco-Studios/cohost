@@ -314,6 +314,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         root,
         viewers,
         bus: bus.clone(),
+        host: crate::config::no_host(),
     });
     let router = routes::router(app.clone()).layer(axum::Extension(FeedState {
         feed: feed.clone(),

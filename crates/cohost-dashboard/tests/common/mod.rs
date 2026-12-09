@@ -174,6 +174,7 @@ pub fn build_app_in(
             cohost_dashboard::viewers::REPLY_TIMEOUT,
         ),
         bus,
+        host: cohost_dashboard::config::no_host(),
     }
 }
 

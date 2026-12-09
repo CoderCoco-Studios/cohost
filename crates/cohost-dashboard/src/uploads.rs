@@ -23,14 +23,27 @@ impl Default for Uploads {
     }
 }
 
+/// The largest integer a JavaScript number holds exactly, which is as far as the config's integer rule (zod's `.int()`) goes.
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+
+/// A whole number as zod's `.int()` takes it: written as an integer or as a float with no fraction (`5.0`, `1e3`), no larger than
+/// `MAX_SAFE_INTEGER` in magnitude.
+fn whole_number(v: &Value) -> Option<u64> {
+    let x = v.as_f64()?;
+    if x.fract() == 0.0 && x.abs() <= MAX_SAFE_INTEGER {
+        u64::try_from(x as i64).ok()
+    } else {
+        None
+    }
+}
+
 impl Uploads {
     /// The limits of the loaded config's `dashboard.inject`; the error names the key that is not a positive integer.
     // @spec DSRV-RTE-025, DASH-SRV-UPL-001, DASH-SRV-UPL-002
     pub fn from_config(cfg: &Value) -> Result<Uploads, String> {
         let inject = &cfg["dashboard"]["inject"];
         let key = |k: &str| {
-            inject[k]
-                .as_u64()
+            whole_number(&inject[k])
                 .filter(|n| *n > 0)
                 .ok_or_else(|| format!("dashboard.inject.{k} is not a positive integer"))
         };

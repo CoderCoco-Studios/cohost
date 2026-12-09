@@ -688,17 +688,18 @@ const stored = async (id: string): Promise<{ bytes: string | null; pttl: number 
 });
 /** Every upload key the suite's database holds: the run's requests made them all, so this is what they stored. */
 const uploadKeys = async (): Promise<string[]> => ((await redisRun(redisUrl(), ["KEYS", uploadKey("*")])) as string[]).toSorted();
-const bin = (port: number, path: string, body: string, type?: string): Promise<Reply> =>
+const bin = (port: number, path: string, body: string | Buffer, type?: string): Promise<Reply> =>
   request(port, path, { method: "POST", headers: { ...(type === undefined ? {} : { "content-type": type }), ...bearer }, body });
 type InjectRequest = { id: string; target: string; kind: string; uploadId: string; contentType: string; meta?: { user?: string; source?: string }; remember: boolean };
 /** The `inject.request` entries a run published, each upload recorded for the clean-up, and the rows with the ids written as `<id>` and `<upload>` for the servers to be compared. */
 const injectRequests = async (): Promise<{ parsed: InjectRequest[]; rows: [string, string][] }> => {
   const rows = await published();
   const parsed = rows.map(([type, data]) => {
-    assert.equal(type, "inject.request");
     const d = JSON.parse(data) as InjectRequest;
-    assert.match(d.uploadId, /^[0-9a-f]{32}$/);
+    // Recorded before anything is asserted on it, so a case that fails after this still has the key deleted by the next clean.
     made(d.uploadId);
+    assert.equal(type, "inject.request");
+    assert.match(d.uploadId, /^[0-9a-f]{32}$/);
     return d;
   });
   const blind = rows.map(([t, data], i): [string, string] => [t, data.replaceAll(parsed[i]!.id, "<id>").replaceAll(parsed[i]!.uploadId, "<upload>")]);
@@ -738,6 +739,37 @@ conformance("the binary injection routes over a Redis", { needsRedis: true }, (s
     ]);
     assert.equal(new Set(parsed.map((d) => d.uploadId)).size, parsed.length, "each upload has its own id");
     agree(kind, "binary injections", rows);
+  });
+
+  // Every byte value, so a decoding that alters bytes above 0x7f (UTF-8 replacement characters, a latin-1 round trip) is caught.
+  // @spec DASH-SRV-UPL-002, DSRV-RTE-022, DSRV-RTE-023
+  test("an image and a clip of all 256 byte values are stored as a Redis string under cohost:upload:<id> with the default expiry and read back byte for byte", async () => {
+    await clean();
+    const port = server().port;
+    await seed(port, ...UP("eyes", "ears"));
+    const everyByte = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
+    idOf(await bin(port, "/inject/image", everyByte, "image/png"));
+    idOf(await bin(port, "/inject/audio", everyByte, "audio/wav"));
+    const { parsed } = await injectRequests();
+    assert.equal(parsed.length, 2);
+    for (const d of parsed) {
+      assert.equal(await redisRun(redisUrl(), ["TYPE", uploadKey(d.uploadId)]), "string", `the type of ${d.uploadId}`);
+      const pttl = (await redisRun(redisUrl(), ["PTTL", uploadKey(d.uploadId)])) as number;
+      assert.ok(pttl > 290_000 && pttl <= 300_000, `the upload expires within the default 300000 ms, not ${pttl}`);
+    }
+    // The key listing comes before the takes, which delete the keys.
+    assert.deepEqual(await uploadKeys(), parsed.map((d) => uploadKey(d.uploadId)).toSorted(), "nothing else was stored");
+    const bus = new Bus("conformance-reader", undefined, redisUrl());
+    try {
+      for (const d of parsed) {
+        const got = await bus.takeUpload(d.uploadId);
+        assert.ok(Buffer.isBuffer(got), `the upload ${d.uploadId} was not stored`);
+        assert.equal(got.length, 256, `the length of ${d.uploadId}`);
+        assert.ok(got.equals(everyByte), `the bytes of ${d.uploadId} are the bytes sent`);
+      }
+    } finally {
+      await bus.stop();
+    }
   });
 
   // @spec DASH-SRV-INJ-005, DSRV-RTE-022

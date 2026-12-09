@@ -1453,6 +1453,49 @@ async fn a_declared_length_over_the_cap_is_answered_at_once_and_a_streamed_body_
     assert_eq!(s.bus.uploads()[0].1, b"123456789");
 }
 
+// @spec DSRV-HTTP-009, DSRV-RTE-022
+#[tokio::test]
+async fn a_refusal_written_before_the_body_has_arrived_whole_says_connection_close_and_ends_the_connection_and_one_with_the_body_in_keeps_it()
+ {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let s = site().await;
+    let head = |length: usize| {
+        format!(
+            "POST /inject/audio HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nauthorization: {}\r\ncontent-type: image/png\r\nContent-Length: {length}\r\n\r\n",
+            s.port(),
+            bearer()
+        )
+    };
+    // The 415 is answered while the body is still to come; the body is sent after the answer is read.
+    let mut c = tokio::net::TcpStream::connect(("127.0.0.1", s.port()))
+        .await
+        .unwrap();
+    c.write_all(head(1024 * 1024).as_bytes()).await.unwrap();
+    let r = read_response(&mut c).await;
+    assert_eq!(r.status, 415);
+    assert_eq!(r.header("connection").as_deref(), Some("close"));
+    assert_eq!(r.header("keep-alive"), None);
+    let _ = c.write_all(&vec![b'z'; 64 * 1024]).await;
+    let mut rest = Vec::new();
+    let end = tokio::time::timeout(std::time::Duration::from_secs(5), c.read_to_end(&mut rest))
+        .await
+        .expect("the server closed the connection instead of waiting for the body");
+    assert!(end.is_ok() && rest.is_empty());
+    // The same refusal with the body in with its headers keeps the connection, twice.
+    let mut c = tokio::net::TcpStream::connect(("127.0.0.1", s.port()))
+        .await
+        .unwrap();
+    for round in 0..2 {
+        c.write_all(head(3).as_bytes()).await.unwrap();
+        c.write_all(b"abc").await.unwrap();
+        let r = read_response(&mut c).await;
+        assert_eq!(r.status, 415, "round {round}");
+        assert_eq!(r.header("connection"), None, "round {round}");
+        assert_eq!(r.header("keep-alive").as_deref(), Some("timeout=5"));
+    }
+    s.nothing();
+}
+
 // @spec DASH-SRV-INJ-006, DSRV-RTE-022
 #[tokio::test]
 async fn an_empty_body_is_400_empty_body_and_comes_before_the_not_running_refusal() {
@@ -1897,7 +1940,23 @@ fn the_limits_are_read_from_dashboard_inject_of_the_config_with_its_defaults_and
     }
     let u = Uploads::from_config(&cfg).unwrap();
     assert_eq!((u.max_image_bytes, u.ttl_ms), (8388608, 300000));
-    for bad in [json!(0), json!(-5), json!(1.5), json!("8"), json!(null)] {
+    // zod's `.int()` takes a whole number however it is written (`5.0`, `1e3`) up to the largest safe integer, and refuses the rest.
+    let whole = json!({"dashboard": {"inject": {"max_image_bytes": 5.0, "max_audio_bytes": 1e3, "ttl_ms": 9007199254740991u64}}});
+    let u = Uploads::from_config(&whole).unwrap();
+    assert_eq!(
+        (u.max_image_bytes, u.max_audio_bytes, u.ttl_ms),
+        (5, 1000, 9007199254740991)
+    );
+    for bad in [
+        json!(0),
+        json!(0.0),
+        json!(-5),
+        json!(1.5),
+        json!("8"),
+        json!(null),
+        json!(9007199254740992u64),
+        json!(1e300),
+    ] {
         let cfg = json!({"dashboard": {"inject": {"max_image_bytes": bad, "max_audio_bytes": 2, "ttl_ms": 3}}});
         let e = Uploads::from_config(&cfg).unwrap_err();
         assert!(e.contains("max_image_bytes"), "{bad}: {e}");

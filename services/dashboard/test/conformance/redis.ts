@@ -105,6 +105,27 @@ export function tellSkipped(): void {
   console.warn(`conformance: skipping the cases that need a Redis: ${REDIS.skip}`);
 }
 
+/** The avatar-frame stream under the default key prefix (BUS-AVF-001): created by the cases that publish a frame, which delete it themselves. */
+export const AVATAR_FRAMES = "cohost:avatar.frames";
+
+/** Appends an entry to the avatar-frame stream with exactly the fields given (name, value, name, value, ...), as a producer or a faulty one writes it. */
+export async function xaddFrame(...fields: string[]): Promise<void> {
+  if (!("url" in REDIS)) throw new Error("no Redis");
+  await redisRun(REDIS.url, ["XADD", AVATAR_FRAMES, "*", ...fields]);
+}
+
+/** Appends `frames` to the avatar-frame stream in order on one connection, as `Bus.publishAvatarFrame` writes them (`ts`, then `data`). */
+export async function publishFrames(...frames: string[]): Promise<void> {
+  if (!("url" in REDIS)) throw new Error("no Redis");
+  await redisRun(REDIS.url, ...frames.map((f) => ["XADD", AVATAR_FRAMES, "*", "ts", String(Date.now()), "data", f]));
+}
+
+/** Deletes the avatar-frame stream of the suite's Redis. */
+export async function dropFrames(): Promise<void> {
+  if (!("url" in REDIS)) return;
+  await redisRun(REDIS.url, ["DEL", AVATAR_FRAMES]);
+}
+
 /** The key under which a server stores the upload `id` (BUS-UPL-001, DSRV-PAR-009). */
 export const uploadKey = (id: string): string => `cohost:upload:${id}`;
 

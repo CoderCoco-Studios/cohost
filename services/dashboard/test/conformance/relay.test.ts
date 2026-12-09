@@ -1,60 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { WebSocket } from "ws";
 import { TOKEN } from "./daemon.js";
 import { exchange, request, type Reply } from "./http.js";
+import { join, type Page } from "./relay-client.js";
 import { conformance, sameAsNode } from "./suite.js";
 
 // The renderer relay (`/avatar/ws` on both listeners and `GET /avatar/renderer`) held to the Node server's observable behavior: the
 // connect pair as text, every refusal's raw answer (the `date` the HTTP library adds aside), the caps, the close codes of the message
-// cap and rate, the model report in the snapshot and an applied-view change pushed to a socket. Frames need a frame on the bus: the
-// Rust server's source delivers none until the bus crate can read the avatar-frame stream (DSRV-WS-013), so frame fan-out is held by
-// the crate's own tests with a source they drive (crates/cohost-dashboard/tests/relay.rs and relay_socket.rs); the rate window, the
-// ping and the send limit are held there on an injected clock.
+// cap and rate, the model report in the snapshot and an applied-view change pushed to a socket. Frames need a Redis: the cases that publish an avatar frame are in feed-redis.test.ts, and the crate's own tests (crates/cohost-dashboard/tests/relay.rs and
+// relay_socket.rs) hold the frame fan-out with a source they drive; the rate window, the ping and the send limit are held there on an injected clock.
 
 const bearer = { authorization: `Bearer ${TOKEN}` };
-
-/** A relay client: every text message it receives, in order, and how it closed. */
-interface Page {
-  ws: WebSocket;
-  messages: string[];
-  closeCode: () => number | undefined;
-  /** Resolves when `n` messages have arrived. */
-  until(n: number): Promise<void>;
-  /** Resolves once the server has handled everything this client sent before. */
-  barrier(): Promise<void>;
-  closed: Promise<number>;
-}
-
-const open: WebSocket[] = [];
-process.on("exit", () => { for (const w of open) w.terminate(); });
-
-function connect(port: number, o: { preview?: boolean; headers?: Record<string, string> } = {}): Promise<Page> {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/avatar/ws${o.preview ? "?preview=1" : ""}`, { headers: o.headers });
-    open.push(ws);
-    const messages: string[] = [];
-    const waiters = new Set<() => void>();
-    let code: number | undefined;
-    const closed = new Promise<number>((res) => ws.on("close", (c) => { code = c; for (const w of waiters) w(); res(c); }));
-    ws.on("message", (d, binary) => { if (!binary) messages.push(String(d)); for (const w of waiters) w(); });
-    ws.on("unexpected-response", (_q, res) => { res.resume(); reject(new Error(`refused with ${res.statusCode}`)); });
-    ws.on("error", (e) => { if (!/Unexpected server response/.test(String(e))) reject(e); });
-    ws.on("open", () => resolve({
-      ws, messages, closed, closeCode: () => code,
-      until: (n) => new Promise((res) => { const check = (): void => { if (messages.length >= n || code !== undefined) { waiters.delete(check); res(); } }; waiters.add(check); check(); }),
-      barrier: async () => { const p = once(ws, "pong"); ws.ping(); await p; },
-    }));
-  });
-}
-
-/** A page that has read its connect pair. */
-async function join(port: number, preview = false): Promise<Page> {
-  const p = await connect(port, { preview });
-  await p.until(2);
-  return p;
-}
 
 /** The raw upgrade request of a client that sends what a browser does (a key and version 13). */
 const upgrade = (port: number, headers: string[] = [], path = "/avatar/ws"): Promise<Reply> =>

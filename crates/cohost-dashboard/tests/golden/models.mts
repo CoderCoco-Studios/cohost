@@ -250,7 +250,7 @@ const NAMES = [
   "é.vrm", "e\u0301.vrm", "xe\u0301", "xé", "\u00c5ngstr\u00f6m.vrm", "A\u030a.vrm", "\u212b.vrm", "a\u212b", "\u1100\u1161.vrm", "a\u1100\u1161", "a\u1100\u1161\u11a8b", "\u0041\u0301\u0302", "ᄀ", "\u01c6", "\ufb01", "x\u2460y",
   `${emoji}.vrm`, `${emoji}smile.vrm`, `a${emoji}b.vrm`, `a${emoji}${emoji}b`, `${emoji}${emoji}${emoji}x`, `a${emoji}`, "日本語.vrm", "日本語a", "a日本語", "ab日c", "ñ", "n\u0303", "\u00df", "ǅ",
   "x\u0000y", "x\ty", "x\ny.vrm", "a:b*c?d|e<f>g\"h", "a'b", "a~b", "a+b=c", "100%", "a%20b", "a@b#c$d",
-  "a".repeat(75), "a".repeat(76), "a".repeat(77), "a".repeat(100), `${"a".repeat(76)}.vrm`, `${"a".repeat(80)}.vrm`, `${"a".repeat(75)}${emoji}`, `${"a".repeat(74)}${emoji}b`, `${"a".repeat(75)}é`, `${"a".repeat(76)}é`, `${"é".repeat(100)}`, `b${"é".repeat(100)}`, `x${emoji.repeat(50)}`,
+  "a".repeat(75), "a".repeat(76), "a".repeat(77), "a".repeat(100), `${"a".repeat(76)}.vrm`, `${"a".repeat(80)}.vrm`, `${"a".repeat(75)}${emoji}`, `${"a".repeat(74)}${emoji}b`, `${"a".repeat(75)}é`, `${"a".repeat(76)}é`, "é".repeat(100), `b${"é".repeat(100)}`, `x${emoji.repeat(50)}`,
   `${"/".repeat(5)}name`, "a/b/", "a/b//", "path/to/.vrm", "path/to/ .vrm", "path/to/x .vrm",
   "model", "Model.vrm", "MODEL.VRM", "\u00a0x", "x\u00a0y", "\u3000x", "x\ufeffy", "\ufeffx", "x\u200by",
   "\u0301x", "\u0301\u0301e", "e\u0301\u0301", "ǹ", "n\u0300", "\u1e9b\u0323", "\u2126", "a\u2126b", "\ufa6c", "\ud7a3", "\ud7a3\u11a8",

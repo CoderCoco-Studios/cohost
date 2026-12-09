@@ -459,8 +459,10 @@ fn seed_renderer(w: &World, renderer: Value) {
 
 /// A glTF binary holding a VRM 1.0 head: the header and one JSON chunk.
 fn model_bytes() -> Vec<u8> {
-    let mut json = br#"{"extensionsUsed":["VRMC_vrm"],"extensions":{"VRMC_vrm":{"meta":{"name":"x"}}}}"#.to_vec();
-    while json.len() % 4 != 0 {
+    let mut json =
+        br#"{"extensionsUsed":["VRMC_vrm"],"extensions":{"VRMC_vrm":{"meta":{"name":"x"}}}}"#
+            .to_vec();
+    while !json.len().is_multiple_of(4) {
         json.push(b' ');
     }
     let mut out = b"glTF".to_vec();
@@ -491,25 +493,45 @@ fn world_with_models(files: &[(&str, &[u8])]) -> (World, u16, u16) {
 
 // @spec DSRV-RTE-084, DSRV-RTE-077, DASH-AV-MDL-031, DASH-AV-AVR-023
 #[tokio::test]
-async fn the_start_reads_the_model_folder_of_its_own_data_directory_and_sets_the_applied_view_from_renderer() {
-    let (w, _, _) = world_with_models(&[("Hana.vrm", &model_bytes()), (".incoming-0123456789abcdef", b"partial")]);
-    seed_renderer(&w, json!({"model": "hana.VRM", "zoom": 1.75, "offset_y": -0.5, "turn": 12}));
+async fn the_start_reads_the_model_folder_of_its_own_data_directory_and_sets_the_applied_view_from_renderer()
+ {
+    let (w, _, _) = world_with_models(&[
+        ("Hana.vrm", &model_bytes()),
+        (".incoming-0123456789abcdef", b"partial"),
+    ]);
+    seed_renderer(
+        &w,
+        json!({"model": "hana.vrm", "zoom": 1.75, "offset_y": -0.5, "turn": 12}),
+    );
     let out = Arc::new(Capture::default());
     let h = start(options(&w, None, &out, None)).await.unwrap();
     let dir = w.data.join("dashboard").join("avatar-models");
-    assert!(!dir.join(".incoming-0123456789abcdef").exists(), "the sweep ran");
+    assert!(
+        !dir.join(".incoming-0123456789abcdef").exists(),
+        "the sweep ran"
+    );
     let a = h.models().applied.get();
     let m = a.model.expect("the stored model is applied");
-    assert_eq!((m.name.as_str(), a.configured_model.as_str()), ("Hana.vrm", "hana.VRM"));
+    assert_eq!(
+        (m.name.as_str(), a.configured_model.as_str()),
+        ("Hana.vrm", "hana.vrm")
+    );
     assert_eq!((a.zoom, a.offset_y, a.turn), (1.75, -0.5, 12.0));
     assert_eq!(h.models().store.dir(), dir);
-    assert!(!out.0.lock().unwrap().contains("renderer.model names no stored model"), "a model that loads logs no warning");
+    assert!(
+        !out.0
+            .lock()
+            .unwrap()
+            .contains("renderer.model names no stored model"),
+        "a model that loads logs no warning"
+    );
     h.stop().await;
 }
 
 // @spec DSRV-RTE-084, DASH-AV-AVR-023
 #[tokio::test]
-async fn a_renderer_model_that_does_not_load_applies_none_and_logs_a_warning_naming_it_and_an_absent_folder_is_not_made() {
+async fn a_renderer_model_that_does_not_load_applies_none_and_logs_a_warning_naming_it_and_an_absent_folder_is_not_made()
+ {
     let (w, _, _) = world_with_models(&[("Broken.vrm", b"not a model, but a file of some length")]);
     seed_renderer(&w, json!({"model": "Broken.vrm"}));
     let out = Arc::new(Capture::default());
@@ -517,8 +539,20 @@ async fn a_renderer_model_that_does_not_load_applies_none_and_logs_a_warning_nam
     assert_eq!(h.models().applied.get().model, None);
     assert_eq!(h.models().applied.get().configured_model, "Broken.vrm");
     let log = out.0.lock().unwrap().clone();
-    let line: Value = serde_json::from_str(log.lines().find(|l| l.contains("renderer.model names no stored model")).expect("a warning is logged")).unwrap();
-    assert_eq!((line["level"].as_i64(), line["key"].as_str(), line["model"].as_str()), (Some(40), Some("renderer.model"), Some("Broken.vrm")));
+    let line: Value = serde_json::from_str(
+        log.lines()
+            .find(|l| l.contains("renderer.model names no stored model"))
+            .expect("a warning is logged"),
+    )
+    .unwrap();
+    assert_eq!(
+        (
+            line["level"].as_i64(),
+            line["key"].as_str(),
+            line["model"].as_str()
+        ),
+        (Some(40), Some("renderer.model"), Some("Broken.vrm"))
+    );
     h.stop().await;
     // A data directory with no model folder starts, and the start makes no folder.
     let w2 = world(json!({"port": free_port(), "lan_port": free_port()}));
@@ -541,9 +575,15 @@ async fn a_model_folder_that_cannot_be_read_fails_the_start_before_either_listen
     std::fs::create_dir_all(w.data.join("dashboard")).unwrap();
     std::fs::write(w.data.join("dashboard").join("avatar-models"), b"a file").unwrap();
     let out = Arc::new(Capture::default());
-    let e = start(options(&w, None, &out, None)).await.err().expect("the folder cannot be read");
+    let e = start(options(&w, None, &out, None))
+        .await
+        .err()
+        .expect("the folder cannot be read");
     assert!(matches!(e, StartError::Models(_)), "{e}");
     assert!(e.to_string().contains("ENOTDIR"), "{e}");
-    assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err(), "no listener was bound");
+    assert!(
+        TcpStream::connect(("127.0.0.1", port)).await.is_err(),
+        "no listener was bound"
+    );
     assert!(TcpStream::connect(("127.0.0.1", lan_port)).await.is_err());
 }

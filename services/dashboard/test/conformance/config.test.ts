@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { TOKEN } from "./daemon.js";
 import { request, type Json, type Reply } from "./http.js";
 import { readSectionText } from "./store-raw.js";
@@ -20,6 +22,20 @@ const get = (port: number, path: string) => request(port, path);
 const put = (port: number, path: string, body: Json | string | Buffer, headers: Record<string, string> = bearer) =>
   request(port, path, { method: "PUT", headers, body: typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body) });
 const etagOf = async (port: number): Promise<string> => (JSON.parse((await get(port, "/config/voice")).text) as { etag: string }).etag;
+
+/** A glTF binary holding the head of a VRM 1.0 model: the header and one JSON chunk, padded to a multiple of 4. */
+function vrmFile(json: string): Buffer {
+  let text = json;
+  while (Buffer.byteLength(text) % 4) text += " ";
+  const body = Buffer.from(text);
+  const head = Buffer.alloc(20);
+  head.write("glTF", 0, "latin1");
+  head.writeUInt32LE(2, 4);
+  head.writeUInt32LE(20 + body.length, 8);
+  head.writeUInt32LE(body.length, 12);
+  head.writeUInt32LE(0x4e4f534a, 16);
+  return Buffer.concat([head, body]);
+}
 
 const JSON_NO_STORE = { "content-type": "application/json", "cache-control": "no-store" };
 
@@ -195,6 +211,35 @@ conformance("the settings editor routes that answer without a bus", {}, (server,
     out.push(seen(ok));
     out.push(seen(await get(port, "/config/renderer")));
     sameAsNode(kind, "config renderer", out);
+  });
+
+  // @spec DSRV-RTE-056, DSRV-RTE-055, DASH-AV-MDL-037, DASH-AV-AVR-024
+  test("a renderer save naming a stored model that loads is written, and one naming a model that fails its head check or is missing is refused, as on Node", async () => {
+    const s = server();
+    const port = s.port;
+    // Each server's own temporary data directory holds the model folder (the daemon sets COHOST_DATA_DIR to it): the files are seeded there.
+    const dir = join(s.dataDir, "dashboard", "avatar-models");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "Good.vrm"), vrmFile('{"extensionsUsed":["VRMC_vrm"],"extensions":{"VRMC_vrm":{"meta":{"name":"Good"}}}}'));
+    writeFileSync(join(dir, "Bad.vrm"), "this is not a glTF binary, only some bytes");
+    const out: unknown[] = [];
+    for (const model of ["Bad.vrm", "Ghost.vrm"]) {
+      const refused = await put(port, "/config/renderer", { etag: await etagOf(port), values: { model } });
+      assert.equal(refused.status, 400, refused.text);
+      assert.deepEqual(JSON.parse(refused.text), { ok: false, issues: [{ path: "renderer.model", message: `renderer.model must be empty or the name of a stored model that loads; ${model} is not one` }] });
+      out.push(seen(refused));
+    }
+    out.push(seen(await put(port, "/config/renderer", { etag: "stale", values: { model: "Bad.vrm" } })));
+    const dry = await put(port, "/config/renderer?dryRun=1", { etag: await etagOf(port), values: { model: "good.vrm" } });
+    assert.equal(dry.status, 200, dry.text);
+    out.push(seen(dry));
+    const saved = await put(port, "/config/renderer", { etag: await etagOf(port), values: { model: "good.vrm", zoom: 1.25 } });
+    assert.equal(saved.status, 200, saved.text);
+    assert.deepEqual((JSON.parse(saved.text) as { restart: string[] }).restart, []);
+    out.push(seen(saved));
+    out.push(seen(await get(port, "/config/renderer")));
+    out.push(seen(await put(port, "/config/renderer", { etag: await etagOf(port), values: { model: "" } })));
+    sameAsNode(kind, "config renderer with stored models", out);
   });
 
   // @spec DSRV-RTE-057, DASH-HOST-002

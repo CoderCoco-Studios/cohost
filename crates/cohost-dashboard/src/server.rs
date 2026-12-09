@@ -2,13 +2,16 @@
 //! addresses and the number of LAN pages, and stops it.
 use crate::access::{Gate, UnlockLinks, unlock_base, unlock_line, unlock_url};
 use crate::args::DashboardFlags;
+use crate::avatar::{AvatarHost, AvatarModels};
 use crate::bus::{BusPort, DEFAULT_PREFIX, RedisBus, redis_url_from_env};
+use crate::config::Framing;
 use crate::events::Event;
 use crate::feed::{Feed, FeedConfig, FeedOptions, IdleStack, QUEUE_CAP};
 use crate::files::{locate_docs_dir, locate_ui_dir};
 use crate::heartbeat::Heartbeat;
 use crate::listeners::{ListenError, ListenerOptions, Listeners, Timeouts, start_listeners};
 use crate::logging::{LoggingSettings, Sink, SinkOptions, Stdout, TerminalOut};
+use crate::models::ModelLimits;
 use crate::opener::platform_open;
 use crate::routes::{self, App};
 use crate::uploads::Uploads;
@@ -96,6 +99,8 @@ pub enum StartError {
     Root(String),
     /// The operating system's random source failed, so no unlock link could be made.
     Random(String),
+    /// The avatar model folder could not be read (DSRV-RTE-084).
+    Models(String),
 }
 
 impl std::fmt::Display for StartError {
@@ -105,6 +110,7 @@ impl std::fmt::Display for StartError {
             StartError::Listen(e) => e.fmt(f),
             StartError::Root(m) => f.write_str(m),
             StartError::Random(m) => write!(f, "cannot make an unlock link: {m}"),
+            StartError::Models(m) => write!(f, "cannot read the avatar model folder: {m}"),
         }
     }
 }
@@ -112,6 +118,7 @@ impl std::fmt::Display for StartError {
 impl std::error::Error for StartError {}
 
 pub struct Handle {
+    models: Arc<AvatarModels>,
     listeners: Listeners,
     feed: Feed,
     heartbeat: Heartbeat,
@@ -130,6 +137,11 @@ impl Handle {
     /// The number of LAN pages: open `/ws` and `/avatar/ws` sockets that came through the LAN listener.
     pub fn lan_pages(&self) -> usize {
         self.listeners.lan_pages.count()
+    }
+
+    /// The avatar model store and the applied view the server built at start (DSRV-RTE-084).
+    pub fn models(&self) -> &Arc<AvatarModels> {
+        &self.models
     }
 
     /// The live feed, which the stack controller tells of the stack's changes.
@@ -157,6 +169,9 @@ struct Settings {
     allowed_hosts: Vec<String>,
     logging: Option<Value>,
     uploads: Uploads,
+    /// `renderer.model`, `zoom`, `offset_y` and `turn`, which the applied view starts from (DASH-AV-AVR-023).
+    renderer: Framing,
+    models: ModelLimits,
 }
 
 fn read_settings(
@@ -189,6 +204,16 @@ fn read_settings(
             .unwrap_or_default(),
         logging: cfg.get("logging").cloned(),
         uploads: Uploads::from_config(&cfg).map_err(settings_err)?,
+        renderer: Framing {
+            model: cfg["renderer"]["model"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+            zoom: cfg["renderer"]["zoom"].as_f64().unwrap_or(f64::NAN),
+            offset_y: cfg["renderer"]["offset_y"].as_f64().unwrap_or(f64::NAN),
+            turn: cfg["renderer"]["turn"].as_f64().unwrap_or(f64::NAN),
+        },
+        models: ModelLimits::from_config(&cfg).map_err(settings_err)?,
     };
     Ok((settings, store))
 }
@@ -246,6 +271,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
     };
     let key_file = options.key_file;
     let dir = data_dir.clone();
+    let models_data_dir = data_dir.clone();
     let (settings, store) = tokio::task::spawn_blocking(move || read_settings(dir, key_file))
         .await
         .map_err(|e| StartError::Settings(e.to_string()))??;
@@ -264,6 +290,19 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         }
     };
     tracing::dispatcher::with_default(&dispatch, crate::urls::warn_unusable_from_env);
+    // The model folder lives under the data directory this start was given, never under a default lookup (DSRV-RTE-077); the sweep, the
+    // listing and the applied view's start come before anything listens, and a folder that cannot be read fails the start (DSRV-RTE-084).
+    let models = Arc::new(AvatarModels::new(&models_data_dir, settings.models));
+    models
+        .start(&settings.renderer)
+        .with_subscriber(dispatch.clone())
+        .await
+        .map_err(|e| {
+            StartError::Models(match e {
+                crate::routes::Fail::Error(text) => text,
+                other => format!("{other:?}"),
+            })
+        })?;
     let bind = options
         .flags
         .host
@@ -314,7 +353,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         root,
         viewers,
         bus: bus.clone(),
-        host: crate::config::no_host(),
+        host: Arc::new(AvatarHost::new(models.clone())),
         secret_hooks: crate::secrets::no_hooks(),
     });
     let router = routes::router(app.clone()).layer(axum::Extension(FeedState {
@@ -387,6 +426,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         );
     });
     Ok(Handle {
+        models,
         listeners,
         feed,
         heartbeat,

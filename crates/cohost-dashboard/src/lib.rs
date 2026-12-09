@@ -2,7 +2,9 @@
 //! arguments, the logging sink, the Host and Origin guards and the two listeners with their timers; routes land in later slices.
 
 pub mod access;
+pub mod applied;
 pub mod args;
+pub mod avatar;
 pub mod body;
 pub mod bus;
 pub mod config;
@@ -15,6 +17,7 @@ pub mod inject;
 pub mod js;
 pub mod listeners;
 pub mod logging;
+pub mod models;
 pub mod opener;
 pub mod proxy;
 pub mod publish;

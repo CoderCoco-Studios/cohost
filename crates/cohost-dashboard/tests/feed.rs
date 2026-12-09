@@ -1252,7 +1252,8 @@ impl StackSource for Restarting {
 
 // @spec DSRV-RTE-005, DASH-SRV-FEED-010
 #[tokio::test]
-async fn the_services_snapshot_is_the_list_a_socket_is_sent_with_the_stacks_restart_counts_applied() {
+async fn the_services_snapshot_is_the_list_a_socket_is_sent_with_the_stacks_restart_counts_applied()
+{
     let plain = rig();
     let list = plain.feed.services();
     assert!(!list.is_empty() && list.iter().all(|s| s.container_restarts.is_none()));

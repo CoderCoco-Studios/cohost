@@ -21,6 +21,12 @@ pub const TOKEN: &str = "test-control-token-0123456789abcdef-0123";
 
 /// A settings store in `dir` holding no sections, with `token` set when given.
 pub fn open_store(dir: &Path, token: Option<&str>) -> Arc<Mutex<Store>> {
+    open_store_seeded(dir, token, false)
+}
+
+/// A settings store in `dir` seeded from the repository's `config/` examples (STORE-IO-005) when `seed` is true, with `token` set when
+/// given.
+pub fn open_store_seeded(dir: &Path, token: Option<&str>, seed: bool) -> Arc<Mutex<Store>> {
     let keys = dir.join("key");
     std::fs::create_dir_all(&keys).unwrap();
     std::fs::set_permissions(&keys, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
@@ -32,7 +38,8 @@ pub fn open_store(dir: &Path, token: Option<&str>) -> Arc<Mutex<Store>> {
         warn: Box::new(|_| {}),
     });
     o.warn = Some(Box::new(|_| {}));
-    o.seed = false;
+    o.seed = seed;
+    o.seed_dir = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config"));
     let mut s = Store::open(&o).unwrap();
     if let Some(t) = token {
         s.set_token(t).unwrap();

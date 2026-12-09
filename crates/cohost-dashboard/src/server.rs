@@ -182,7 +182,7 @@ fn read_settings(
 }
 
 /// Starts the server: reads the settings, builds the logging sink, binds both listeners and logs where it listens.
-// @spec DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DSRV-PROC-001
+// @spec DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DSRV-PROC-001, DSRV-RTE-003
 pub async fn start(options: Options) -> Result<Handle, StartError> {
     let data_dir = match options.data_dir {
         Some(d) => d,

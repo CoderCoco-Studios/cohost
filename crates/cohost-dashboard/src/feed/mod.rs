@@ -354,11 +354,15 @@ impl Feed {
     /// applied (DASH-SRV-FEED-006, DASH-SRV-FEED-010).
     // @spec DSRV-RTE-005
     pub fn services(&self) -> Vec<ServiceHealth> {
-        unimplemented!("DSRV-RTE-005")
+        self.services_of(&self.lock())
+    }
+
+    fn services_of(&self, g: &Inner) -> Vec<ServiceHealth> {
+        self.0.stack.decorate(g.tracker.snapshot())
     }
 
     fn services_text(&self, g: &Inner) -> String {
-        services_message(&self.0.stack.decorate(g.tracker.snapshot()))
+        services_message(&self.services_of(g))
     }
 
     fn broadcast(g: &Inner, text: &str) {

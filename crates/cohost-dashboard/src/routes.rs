@@ -2,6 +2,7 @@
 //! docs site, the 404 and the one error rule of DASH-SRV-HTTP-004.
 use crate::access::{Gate, UnlockLinks, handle_unlock};
 use crate::body::not_utf8;
+use crate::feed::Feed;
 use crate::files::{handle_docs, handle_ui};
 use crate::guards::{Target, parse_target};
 use axum::Router;
@@ -9,11 +10,10 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 use cohost_config::egress::ServiceUrls;
 use cohost_store::store::Store;
-use crate::feed::Feed;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 /// What the routes run over.
 pub struct App {
@@ -118,17 +118,20 @@ pub fn finish(path: &str, result: Result<Response, Fail>) -> Response {
 }
 
 /// Runs a blocking file read off the async threads; a read that panics is a failed request.
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, Fail> {
+pub(crate) async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, Fail> {
     tokio::task::spawn_blocking(f)
         .await
         .map_err(|e| Fail::Error(e.to_string()))
 }
 
 /// The routes in the order the Node server tries them: the UI, the docs, the unlock routes, `/health`, and the 404 for the rest.
-// @spec DASH-SRV-HTTP-001, DASH-SRV-HTTP-002, DASH-SRV-HTTP-003, DASH-SHELL-UNL-003, DASH-SRV-DOCS-001, DASH-SRV-DOCS-011
+// @spec DASH-SRV-HTTP-001, DASH-SRV-HTTP-002, DASH-SRV-HTTP-003, DASH-SHELL-UNL-003, DASH-SRV-DOCS-001, DASH-SRV-DOCS-011, DSRV-RTE-001
 async fn route(
     app: &App,
     parts: &axum::http::request::Parts,
+    _body: Body,
     target: &Target,
 ) -> Result<Response, Fail> {
     let (method, headers) = (&parts.method, &parts.headers);
@@ -160,6 +163,9 @@ async fn route(
     if let Some(r) = handle_unlock(app, method, headers, target).await {
         return r;
     }
+    if let Some(r) = crate::reads::handle_reads(app, parts, &target.path).await {
+        return r;
+    }
     if target.path == "/health" {
         return Ok(text(StatusCode::OK, "ok"));
     }
@@ -179,8 +185,8 @@ async fn dispatch(State(app): State<Arc<App>>, req: Request) -> Response {
     {
         return crate::ws::accept(req).await;
     }
-    let (parts, _body) = req.into_parts();
-    let result = route(&app, &parts, &target).await;
+    let (parts, body) = req.into_parts();
+    let result = route(&app, &parts, body, &target).await;
     finish(&target.path, result)
 }
 

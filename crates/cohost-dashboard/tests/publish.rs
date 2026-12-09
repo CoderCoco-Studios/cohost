@@ -13,7 +13,9 @@ fn chat() -> Json {
 #[tokio::test]
 async fn a_publish_appends_the_entry_the_schema_builds_and_returns_the_id_the_stream_gave() {
     let bus = FakeBus::new();
-    let id = publish(&*bus, "chat.message", chat(), 1_700_000_000_123).await.unwrap();
+    let id = publish(&*bus, "chat.message", chat(), 1_700_000_000_123)
+        .await
+        .unwrap();
     let appended = bus.appended();
     assert_eq!(appended.len(), 1);
     let (stream, fields) = &appended[0];
@@ -22,8 +24,11 @@ async fn a_publish_appends_the_entry_the_schema_builds_and_returns_the_id_the_st
     assert_eq!(fields.r#type, "chat.message");
     assert_eq!(fields.ts, "1700000000123");
     assert_eq!(fields.source, "dashboard");
-    // The payload as the schema returns it: the unknown member is gone.
-    assert_eq!(fields.data, r#"{"platform":"twitch","user":"a","text":"hi"}"#);
+    // The payload as the schema returns it: the unknown member is gone and the defaults are in.
+    assert_eq!(
+        fields.data,
+        r#"{"platform":"twitch","user":"a","text":"hi","isMod":false,"isSub":false,"mentionsCohost":false}"#
+    );
 }
 
 // @spec DSRV-RTE-004

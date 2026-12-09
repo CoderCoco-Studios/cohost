@@ -454,7 +454,7 @@ async fn every_heartbeat_seeded_and_live_reaches_the_heartbeat_hook() {
     assert_eq!(seen.lock().unwrap()[2].service, "voice");
 }
 
-// @spec DASH-SRV-FEED-003, DASH-SRV-FEED-006
+// @spec DASH-SRV-FEED-003, DASH-SRV-FEED-006, DSRV-FEED-003
 #[tokio::test(start_paused = true)]
 async fn a_heartbeat_whose_text_holds_a_lone_surrogate_escape_still_reaches_the_tracker_and_the_list()
  {
@@ -484,6 +484,10 @@ async fn a_heartbeat_whose_text_holds_a_lone_surrogate_escape_still_reaches_the_
     };
     assert_eq!(state("brain"), Some("up"), "the seeded one");
     assert_eq!(state("voice"), Some("up"), "the live one");
+    // The tracker holds Rust strings, so half of a pair reaches it as U+FFFD where Node keeps the code unit (DSRV-FEED-003).
+    for h in seen.lock().unwrap().iter() {
+        assert_eq!(h.detail.as_deref(), Some("half \u{fffd} of a pair"));
+    }
 }
 
 // @spec DASH-SRV-FEED-003, DASH-SRV-HTTP-012

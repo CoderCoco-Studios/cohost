@@ -8,6 +8,8 @@
  *   site fixture (`docs/.vitepress/dist`) and the same UI bundle (`services/dashboard/dist-ui`, the real one, linked in);
  * - a `PATH` that holds only fakes: a `docker` that answers as a stopped daemon does, and the four browser openers (`wslview`,
  *   `cmd.exe`, `xdg-open`, `open`), which write their arguments to a file instead of opening anything;
+ * - fake voice, text-to-speech and Ollama upstreams (`VOICE_URL`, `TTS_URL`, `OLLAMA_URL`): small `node:http` servers on ephemeral ports,
+ *   each recording what it was asked and answering as the case says (`Fake.use`), the same for both servers;
  * - `REDIS_URL` naming `NO_REDIS`, a reserved port nothing listens on, for both servers and never the caller's, unless a case asks
  *   for the Redis of `COHOST_CONFORMANCE_REDIS_URL` (`redis.ts`): neither server can reach a bus the caller uses (the Node server
  *   would otherwise fall back to `redis://127.0.0.1:6379`).
@@ -15,6 +17,7 @@
  * Nothing of the server is faked: the real process answers. The one thing the daemon never does is import from `src/`.
  */
 import { spawn, type ChildProcess } from "node:child_process";
+import { createServer as createHttpServer, type IncomingHttpHeaders, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect, createServer, type Server as NetServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -60,8 +63,27 @@ export interface StartOptions {
   taken?: "full" | "lan";
 }
 
+/** One request a fake upstream received. */
+export interface FakeHit { method: string; url: string; headers: IncomingHttpHeaders }
+export type FakeHandler = (req: IncomingMessage, res: ServerResponse) => void;
+
+/** A stand-in upstream service: answers 404 until a case sets its handler with `use`, and records every request. */
+export interface Fake {
+  url: string;
+  port: number;
+  hits: FakeHit[];
+  /** Sets how the fake answers from now on and forgets the hits so far. */
+  use(handler: FakeHandler): void;
+  /** Stops listening and drops every connection, so that its port refuses connections. */
+  down(): void;
+}
+
 export interface Server {
   kind: Kind;
+  /** The fake voice (`VOICE_URL`), text-to-speech (`TTS_URL`) and Ollama (`OLLAMA_URL`) upstreams the server was given. */
+  voice: Fake;
+  tts: Fake;
+  ollama: Fake;
   /** The full surface's port and the LAN listener's port. */
   port: number;
   lanPort: number;
@@ -94,6 +116,7 @@ export interface Server {
 const live = new Set<ChildProcess>();
 const dirs = new Set<string>();
 function cleanup(): void {
+  stopFakes();
   for (const c of live) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 }
@@ -108,6 +131,29 @@ const accepts = (port: number): Promise<boolean> => new Promise((resolve) => {
   c.once("connect", () => { c.destroy(); resolve(true); });
   c.once("error", () => resolve(false));
 });
+
+// ---------------------------------------------------------------------------------------------- the fake upstreams
+
+const fakeServers = new Set<HttpServer>();
+
+async function startFake(): Promise<Fake> {
+  let handler: FakeHandler = (_req, res) => { res.writeHead(404); res.end("gone"); };
+  const hits: FakeHit[] = [];
+  const srv = createHttpServer((req, res) => { hits.push({ method: req.method ?? "", url: req.url ?? "", headers: req.headers }); handler(req, res); });
+  fakeServers.add(srv);
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  const port = (srv.address() as { port: number }).port;
+  return {
+    url: `http://127.0.0.1:${port}`, port, hits,
+    use(h) { handler = h; hits.length = 0; },
+    down() { srv.closeAllConnections(); srv.close(); },
+  };
+}
+
+function stopFakes(): void {
+  for (const s of fakeServers) { s.closeAllConnections(); s.close(); }
+  fakeServers.clear();
+}
 
 // ---------------------------------------------------------------------------------------------- the environment
 
@@ -179,6 +225,7 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
   const configDir = join(work, "config");
   mkdirSync(configDir, { recursive: true });
   for (const f of readdirSync(join(repo, "config")).filter((n) => n.includes(".example."))) copyFileSync(join(repo, "config", f), join(configDir, f));
+  const [voice, tts, ollama] = [await startFake(), await startFake(), await startFake()];
   const [port, lanPort] = [await reservePort(), await reservePort()];
   await seedStore(dataDir, keyFile, { port, lanPort }, o.allowedHosts ?? ALLOWED_HOSTS, o.seed);
 
@@ -191,6 +238,7 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
     PATH: bin, HOME: work, TMPDIR: work,
     COHOST_TEST_ENV: "1", COHOST_DATA_DIR: dataDir, COHOST_KEY_FILE: keyFile, CONFIG_DIR: configDir,
     REDIS_URL: o.redis ?? NO_REDIS,
+    VOICE_URL: voice.url, TTS_URL: tts.url, OLLAMA_URL: ollama.url,
   };
   const args = [...(o.host !== undefined ? ["--host", o.host] : []), ...(o.open ? ["--open"] : [])];
   let squatter: NetServer | undefined;
@@ -225,6 +273,7 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
       await Promise.race([exited, sleep(3000).then(() => { child.kill("SIGKILL"); return exited; })]);
     }
     squatter?.close();
+    for (const f of [voice, tts, ollama]) f.down();
     live.delete(child);
     dirs.delete(work);
     rmSync(work, { recursive: true, force: true });
@@ -234,7 +283,7 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
   if (o.taken !== undefined && spawnError === undefined) {
     const exit = await Promise.race([closed, sleep(20_000).then(() => undefined)]);
     if (exit === undefined) { await stop(); throw new Error(`the ${kind} server did not exit within 20 s with its ${o.taken} port taken`); }
-    return { kind, port, lanPort, unlockLine: "", stdout, stderr, dataDir, env, openerLog, root, pid: child.pid ?? 0, exit, openerCalls: () => [], waitForOpener: () => Promise.reject(new Error("not running")), stop };
+    return { kind, voice, tts, ollama, port, lanPort, unlockLine: "", stdout, stderr, dataDir, env, openerLog, root, pid: child.pid ?? 0, exit, openerCalls: () => [], waitForOpener: () => Promise.reject(new Error("not running")), stop };
   }
   const deadline = Date.now() + 60_000;
   for (;;) {
@@ -253,7 +302,7 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
 
   const openerCalls = (): string[] => readFileSync(openerLog, "utf8").split("\n").filter((l) => l !== "");
   return {
-    kind, port, lanPort, unlockLine, stdout, stderr, dataDir, env, openerLog, root, pid: child.pid ?? 0,
+    kind, voice, tts, ollama, port, lanPort, unlockLine, stdout, stderr, dataDir, env, openerLog, root, pid: child.pid ?? 0,
     openerCalls,
     async waitForOpener(want, ms = 10_000) {
       const end = Date.now() + ms;

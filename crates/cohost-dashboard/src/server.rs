@@ -242,6 +242,8 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         advanced: options.flags.advanced,
         urls: service_urls_from_env(),
         feed: feed.clone(),
+        voice_url: crate::urls::voice_url_from_env(),
+        upstream: crate::upstream::Upstream::default(),
     });
     let router = routes::router(app.clone()).layer(axum::Extension(FeedState {
         feed: feed.clone(),

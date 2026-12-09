@@ -199,12 +199,21 @@ fn read_settings(
 // @spec DSRV-RTE-030
 pub fn resolve_root(
     explicit: Option<PathBuf>,
-    _test_env: bool,
+    test_env: bool,
     cwd: &std::path::Path,
 ) -> Result<PathBuf, StartError> {
-    Ok(explicit.unwrap_or_else(|| {
-        cohost_config::paths::find_workspace_root(cwd).unwrap_or_else(|| cwd.to_path_buf())
-    }))
+    match explicit {
+        Some(root) => Ok(root),
+        None if test_env => Err(StartError::Root(
+            "COHOST_TEST_ENV is set but no workspace root was named: refusing to fall back to the workspace root of the working \
+             directory, which would be the repository's and hold the projections the developer's containers mount; a test must \
+             pass the root option, which the binary reads from COHOST_TEST_ROOT"
+                .into(),
+        )),
+        None => Ok(
+            cohost_config::paths::find_workspace_root(cwd).unwrap_or_else(|| cwd.to_path_buf())
+        ),
+    }
 }
 
 /// Starts the server: reads the settings, builds the logging sink, binds both listeners and logs where it listens.

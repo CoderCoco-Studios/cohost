@@ -245,7 +245,7 @@ async fn get_answers_the_stored_document_as_written_and_the_revision_as_the_etag
         format!(
             r#"{{"etag":"{}","expressions":{}}}"#,
             s.etag(),
-            from_boundary(&stored).stringify()
+            from_boundary(&stored).unwrap().stringify()
         )
     );
     // No document: an empty object.
@@ -685,7 +685,7 @@ fn a_value_read_from_the_store_has_its_number_and_surrogate_markers_replaced_in_
         "\u{0}surrogate:dc00": 1,
         "10": true, "2": null,
     });
-    let j = from_boundary(&v);
+    let j = from_boundary(&v).unwrap();
     assert_eq!(j.get("inf"), Some(&Json::Num(f64::INFINITY)));
     assert!(matches!(j.get("nan"), Some(Json::Num(n)) if n.is_nan()));
     assert_eq!(

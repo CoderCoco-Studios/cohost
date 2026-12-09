@@ -1,5 +1,222 @@
-//! The Host spellings of `services/dashboard/test/host-spellings.ts`, shared by the guard and listener tests.
+//! The Host spellings of `services/dashboard/test/host-spellings.ts`, shared by the guard and listener tests, and the fixtures the
+//! route tests share: a settings store with a control token, the app over it, a raw HTTP client and a captured log.
 #![allow(dead_code)]
+use cohost_dashboard::access::{Gate, UnlockLinks};
+use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
+use cohost_dashboard::routes::App;
+use cohost_store::store::{Notice, Store, StoreOptions};
+use serde_json::{Value, json};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tracing::Dispatch;
+
+/// The control token the fixtures' store verifies (32 or more characters, as STORE-TOK-002 asks).
+pub const TOKEN: &str = "test-control-token-0123456789abcdef-0123";
+
+/// A settings store in `dir` holding no sections, with `token` set when given.
+pub fn open_store(dir: &Path, token: Option<&str>) -> Arc<Mutex<Store>> {
+    let keys = dir.join("key");
+    std::fs::create_dir_all(&keys).unwrap();
+    std::fs::set_permissions(&keys, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    let mut o = StoreOptions::new(&dir.join("data"));
+    o.key_file = Some(keys.join("master.key"));
+    o.notice = Some(Notice {
+        is_tty: false,
+        write: Box::new(|_| {}),
+        warn: Box::new(|_| {}),
+    });
+    o.warn = Some(Box::new(|_| {}));
+    o.seed = false;
+    let mut s = Store::open(&o).unwrap();
+    if let Some(t) = token {
+        s.set_token(t).unwrap();
+    }
+    Arc::new(Mutex::new(s))
+}
+
+/// The app over a store in `dir` with `TOKEN` set, a UI at `dir/ui` and docs at `dir/docs` (neither built until a test writes them).
+pub fn test_app(dir: &Path) -> Arc<App> {
+    app_over(
+        open_store(dir, Some(TOKEN)),
+        dir.join("ui"),
+        dir.join("docs"),
+    )
+}
+
+pub fn app_over(
+    store: Arc<Mutex<Store>>,
+    ui_dir: std::path::PathBuf,
+    docs_dir: std::path::PathBuf,
+) -> Arc<App> {
+    Arc::new(App {
+        gate: Gate::new(store),
+        links: UnlockLinks::new(),
+        ui_dir,
+        docs_dir,
+        cohost_name: "Coco".into(),
+    })
+}
+
+/// A captured terminal: what the server wrote to standard output.
+#[derive(Default)]
+pub struct Capture(pub Mutex<String>);
+
+impl TerminalOut for Capture {
+    fn write(&self, text: &str) {
+        self.0.lock().unwrap().push_str(text);
+    }
+    fn is_tty(&self) -> bool {
+        false
+    }
+}
+
+impl Capture {
+    pub fn text(&self) -> String {
+        self.0.lock().unwrap().clone()
+    }
+
+    /// The JSON log lines written so far.
+    pub fn entries(&self) -> Vec<Value> {
+        self.text()
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect()
+    }
+}
+
+/// A log dispatcher writing JSON lines to the returned capture; its log file goes under `dir`.
+pub fn logged(dir: &Path) -> (Dispatch, Arc<Capture>) {
+    let out = Arc::new(Capture::default());
+    let sink = Sink::new(SinkOptions::new(
+        "dashboard",
+        LoggingSettings::from_section(Some(&json!({"terminal": "json"}))),
+        dir.to_path_buf(),
+        out.clone(),
+    ));
+    (sink.dispatch(), out)
+}
+
+/// One response read off a socket.
+#[derive(Debug)]
+pub struct Resp {
+    pub status: u16,
+    pub head: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+impl Resp {
+    pub fn header(&self, name: &str) -> Option<String> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.clone())
+    }
+
+    pub fn all(&self, name: &str) -> Vec<String> {
+        self.headers
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.clone())
+            .collect()
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+
+    /// The header names in the order they arrived, lower-cased.
+    pub fn names(&self) -> Vec<String> {
+        self.headers.iter().map(|(k, _)| k.to_lowercase()).collect()
+    }
+}
+
+fn dechunk(mut raw: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    while let Some(i) = raw.windows(2).position(|w| w == b"\r\n") {
+        let size =
+            usize::from_str_radix(String::from_utf8_lossy(&raw[..i]).trim(), 16).unwrap_or(0);
+        raw = &raw[i + 2..];
+        if size == 0 || raw.len() < size {
+            break;
+        }
+        out.extend_from_slice(&raw[..size]);
+        raw = raw.get(size + 2..).unwrap_or_default();
+    }
+    out
+}
+
+/// Parses a response read to the end of the connection.
+pub fn parse_response(raw: &[u8]) -> Resp {
+    let split = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map_or(raw.len(), |i| i + 4);
+    let head = String::from_utf8_lossy(&raw[..split]).into_owned();
+    let status = head
+        .strip_prefix("HTTP/1.")
+        .and_then(|r| r.get(2..5))
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let headers: Vec<(String, String)> = head
+        .lines()
+        .skip(1)
+        .filter_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            Some((k.trim().to_string(), v.trim().to_string()))
+        })
+        .collect();
+    let rest = &raw[split..];
+    let chunked = headers
+        .iter()
+        .any(|(k, v)| k.eq_ignore_ascii_case("transfer-encoding") && v.contains("chunked"));
+    let body = if chunked {
+        dechunk(rest)
+    } else {
+        rest.to_vec()
+    };
+    Resp {
+        status,
+        head,
+        headers,
+        body,
+    }
+}
+
+/// One request on its own connection, `Connection: close`: the path goes out exactly as given. `Host` is the loopback address and
+/// port of the server unless `headers` names one.
+pub async fn raw(
+    port: u16,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> Resp {
+    let mut t = format!("{method} {path} HTTP/1.1\r\n");
+    if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("host")) {
+        t += &format!("Host: 127.0.0.1:{port}\r\n");
+    }
+    for (k, v) in headers {
+        t += &format!("{k}: {v}\r\n");
+    }
+    if !body.is_empty() || matches!(method, "POST" | "PUT") {
+        t += &format!("Content-Length: {}\r\n", body.len());
+    }
+    t += "Connection: close\r\n\r\n";
+    let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    s.write_all(t.as_bytes()).await.unwrap();
+    s.write_all(body).await.unwrap();
+    let mut buf = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(20), s.read_to_end(&mut buf)).await;
+    parse_response(&buf)
+}
+
+pub async fn get(port: u16, path: &str) -> Resp {
+    raw(port, "GET", path, &[], b"").await
+}
 
 /// What a browser sends for the supported ways of opening the dashboard.
 pub const LOOPBACK_BROWSER: &[&str] = &[
@@ -129,3 +346,29 @@ pub const HOSTS: &[(Option<&str>, bool)] = &[
     (Some(""), false),
     (None, false),
 ];
+
+/// Reads one response off a connection that stays open: the head, then exactly as many body bytes as its `content-length` says, so
+/// the next response is left unread.
+pub async fn read_response(s: &mut TcpStream) -> Resp {
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        let n = tokio::time::timeout(Duration::from_secs(10), s.read(&mut byte))
+            .await
+            .expect("a response in time")
+            .unwrap();
+        assert!(n > 0, "the connection closed before a whole response");
+        head.push(byte[0]);
+    }
+    let r = parse_response(&head);
+    let len: usize = r
+        .header("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let mut body = vec![0u8; len];
+    tokio::time::timeout(Duration::from_secs(10), s.read_exact(&mut body))
+        .await
+        .expect("a whole body in time")
+        .unwrap();
+    Resp { body, ..r }
+}

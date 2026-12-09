@@ -795,8 +795,9 @@ async fn a_request_is_routed_by_the_path_the_url_standard_gives_for_its_target()
     assert_eq!(get(lan, "/x/health", &["127.0.0.1"]).await.status, 404);
     assert_eq!(hits_len(&hits), 5);
     // A target that does not parse is a 500 on the full surface with the default routes, and a 404 on the LAN listener.
+    let dir = tempfile::tempdir().unwrap();
     let l2 = start_listeners(ListenerOptions {
-        router: routes::router(),
+        router: routes::router(test_app(dir.path())),
         bind: "127.0.0.1".into(),
         port: 0,
         lan_port: 0,
@@ -895,6 +896,203 @@ async fn the_lan_listener_answers_408_and_closes_when_a_header_block_has_not_arr
     buf.clear();
     s.read_to_end(&mut buf).await.unwrap();
     assert_eq!(Reply::parse(&buf).status, 200);
+    l.stop().await;
+}
+
+/// A router that reads each whole body before it answers, and sleeps first on `/health?slow`.
+fn reading() -> (Router, Hits) {
+    let hits: Hits = Arc::default();
+    let h = hits.clone();
+    let router = Router::new().fallback(move |req: Request| {
+        let h = h.clone();
+        async move {
+            let slow = req.uri().query() == Some("slow");
+            let line = format!("{} {}", req.method(), req.uri());
+            let n = axum::body::to_bytes(req.into_body(), usize::MAX)
+                .await
+                .map_or(0, |b| b.len());
+            if slow {
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+            }
+            h.lock().unwrap().push(format!("{line} {n}"));
+            (StatusCode::OK, "ok")
+        }
+    });
+    (router, hits)
+}
+
+// @spec DSRV-HTTP-004
+#[tokio::test]
+async fn the_lan_listener_answers_408_and_closes_when_a_request_has_not_arrived_whole_in_time_body_included()
+ {
+    let (router, hits) = reading();
+    let l = boot_with("127.0.0.1", &[], router, short()).await;
+    let mut s = TcpStream::connect(l.lan_addr).await.unwrap();
+    let started = Instant::now();
+    s.write_all(b"POST /sink HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 100\r\n\r\nabc")
+        .await
+        .unwrap();
+    // A byte every 100 ms: the header block is whole, the body never is.
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 512];
+    loop {
+        match tokio::time::timeout(Duration::from_millis(100), s.read(&mut chunk)).await {
+            Ok(Ok(0) | Err(_)) => break,
+            Ok(Ok(n)) => buf.extend_from_slice(&chunk[..n]),
+            Err(_) => {
+                let _ = s.write_all(b"x").await;
+            }
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "never answered"
+        );
+    }
+    let waited = started.elapsed();
+    let r = Reply::parse(&buf);
+    assert_eq!(r.status, 408, "{r:?}");
+    assert_eq!(r.header("connection").as_deref(), Some("close"));
+    assert!(
+        waited >= Duration::from_millis(1000),
+        "no earlier than the limit: {waited:?}"
+    );
+    assert!(waited < Duration::from_secs(5), "soon after it: {waited:?}");
+    assert_eq!(hits_len(&hits), 0, "the request was never whole");
+    l.stop().await;
+}
+
+/// A response body fed from a channel, so a test chooses when each chunk is sent.
+struct Fed(tokio::sync::mpsc::Receiver<axum::body::Bytes>);
+
+impl hyper::body::Body for Fed {
+    type Data = axum::body::Bytes;
+    type Error = std::convert::Infallible;
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+        self.0
+            .poll_recv(cx)
+            .map(|c| c.map(|b| Ok(hyper::body::Frame::data(b))))
+    }
+}
+
+// @spec DSRV-HTTP-004
+#[tokio::test]
+async fn the_request_limit_closes_without_a_408_once_the_response_has_started() {
+    let router = Router::new().fallback(|_req: Request| async move {
+        let (tx, rx) = tokio::sync::mpsc::channel(4);
+        tokio::spawn(async move {
+            let _ = tx.send("part1".into()).await;
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            let _ = tx.send("part2".into()).await;
+        });
+        axum::response::Response::new(axum::body::Body::new(Fed(rx)))
+    });
+    let l = boot_with("127.0.0.1", &[], router, short()).await;
+    let mut s = TcpStream::connect(l.lan_addr).await.unwrap();
+    let started = Instant::now();
+    // The request never arrives whole (3 of 100 body bytes), but the handler has answered and begun its body.
+    s.write_all(b"POST /sink HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 100\r\n\r\nabc")
+        .await
+        .unwrap();
+    let mut buf = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut buf)).await;
+    let text = String::from_utf8_lossy(&buf).to_string();
+    assert!(text.starts_with("HTTP/1.1 200"), "{text:?}");
+    assert!(
+        text.contains("part1"),
+        "the started body was sent: {text:?}"
+    );
+    assert!(
+        !text.contains("408"),
+        "no 408 inside a started response: {text:?}"
+    );
+    assert!(!text.contains("part2"), "closed at the limit: {text:?}");
+    assert!(
+        started.elapsed() >= Duration::from_millis(1000)
+            && started.elapsed() < Duration::from_secs(3),
+        "closed at the request limit: {:?}",
+        started.elapsed()
+    );
+    l.stop().await;
+}
+
+// @spec DSRV-HTTP-004
+#[tokio::test]
+async fn on_the_lan_listener_a_body_slower_than_the_header_limit_is_served_while_the_whole_request_is_inside_its_limit()
+ {
+    let (router, hits) = reading();
+    let l = boot_with("127.0.0.1", &[], router, short()).await;
+    let mut s = TcpStream::connect(l.lan_addr).await.unwrap();
+    s.write_all(b"POST /sink HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 10\r\nConnection: close\r\n\r\nabc")
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await; // longer than the 300 ms header limit, shorter than the 1000 ms request limit
+    s.write_all(b"defghij").await.unwrap();
+    let mut buf = Vec::new();
+    s.read_to_end(&mut buf).await.unwrap();
+    assert_eq!(Reply::parse(&buf).status, 200);
+    assert_eq!(*hits.lock().unwrap(), vec!["POST /sink 10".to_string()]);
+    l.stop().await;
+}
+
+// @spec DSRV-HTTP-004
+#[tokio::test]
+async fn the_request_limit_ends_when_the_request_has_arrived_so_a_slow_handler_is_not_cut_off() {
+    let (router, _) = reading();
+    let l = boot_with("127.0.0.1", &[], router, short()).await;
+    let r = get(l.lan_addr.port(), "/health?slow", &["127.0.0.1"]).await;
+    assert_eq!(
+        r.status, 200,
+        "the handler took 1.5 s, past the 1 s request limit: {r:?}"
+    );
+    l.stop().await;
+}
+
+// @spec DSRV-HTTP-004
+#[tokio::test]
+async fn the_request_limit_runs_from_each_request_of_a_kept_alive_connection_not_from_the_connection()
+ {
+    let (router, _) = reading();
+    let timeouts = Timeouts {
+        header: Duration::from_secs(30),
+        request: Duration::from_millis(1000),
+        idle: Duration::from_secs(5),
+        tick: Duration::from_millis(20),
+    };
+    let l = boot_with("127.0.0.1", &[], router, timeouts).await;
+    let mut s = TcpStream::connect(l.lan_addr).await.unwrap();
+    let started = Instant::now();
+    for _ in 0..4 {
+        s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .await
+            .unwrap();
+        assert_eq!(read_one(&mut s).await.status, 200);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+    }
+    assert!(
+        started.elapsed() > Duration::from_millis(1500),
+        "longer than the request limit in all"
+    );
+    l.stop().await;
+}
+
+// @spec DSRV-HTTP-002
+#[tokio::test]
+async fn the_full_surface_sets_no_limit_on_how_long_a_request_body_takes() {
+    let (router, hits) = reading();
+    let l = boot_with("127.0.0.1", &[], router, short()).await;
+    let mut s = TcpStream::connect(l.full_addr).await.unwrap();
+    s.write_all(b"POST /x HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 10\r\nConnection: close\r\n\r\nabc")
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(1300)).await; // past the 1000 ms request limit, which binds the LAN listener alone
+    s.write_all(b"defghij").await.unwrap();
+    let mut buf = Vec::new();
+    s.read_to_end(&mut buf).await.unwrap();
+    assert_eq!(Reply::parse(&buf).status, 200);
+    assert_eq!(*hits.lock().unwrap(), vec!["POST /x 10".to_string()]);
     l.stop().await;
 }
 
@@ -1140,8 +1338,9 @@ async fn an_http_1_1_request_without_a_host_header_is_a_400_that_closes_on_every
 async fn a_port_that_is_taken_is_an_error_naming_the_address_and_port() {
     let blocker = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let taken = blocker.local_addr().unwrap().port();
+    let dir = tempfile::tempdir().unwrap();
     let opts = |port, lan_port| ListenerOptions {
-        router: routes::router(),
+        router: routes::router(test_app(dir.path())),
         bind: "127.0.0.1".into(),
         port,
         lan_port,

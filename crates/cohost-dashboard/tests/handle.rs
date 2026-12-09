@@ -2,6 +2,7 @@
 use cohost_dashboard::args::DashboardFlags;
 use cohost_dashboard::listeners::Timeouts;
 use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
+use cohost_dashboard::server::Open;
 use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
 use serde_json::{Value, json};
@@ -58,6 +59,8 @@ fn world(dashboard: Value) -> World {
         s.write(&change, &WriteOptions::default()).unwrap(),
         WriteResult::Committed { .. }
     ));
+    s.set_token("test-control-token-0123456789abcdef-0123")
+        .unwrap();
     World {
         _base: base,
         data,
@@ -77,7 +80,7 @@ impl TerminalOut for Capture {
     }
 }
 
-fn options(w: &World, host: Option<&str>, out: &Arc<Capture>) -> Options {
+fn options(w: &World, host: Option<&str>, out: &Arc<Capture>, open: Option<Open>) -> Options {
     let sink = Sink::new(SinkOptions::new(
         "dashboard",
         LoggingSettings::from_section(Some(&json!({"terminal": "json"}))),
@@ -94,6 +97,10 @@ fn options(w: &World, host: Option<&str>, out: &Arc<Capture>) -> Options {
         lan_host: Some("127.0.0.1".into()),
         timeouts: Timeouts::default(),
         log: Log::Dispatch(sink.dispatch()),
+        ui_dir: None,
+        docs_dir: None,
+        out: out.clone(),
+        open,
     }
 }
 
@@ -103,6 +110,15 @@ async fn start_on_free_ports(
     host: Option<&str>,
     extra: Value,
     out: &Arc<Capture>,
+) -> (Handle, World, u16, u16) {
+    start_opening(host, extra, out, None).await
+}
+
+async fn start_opening(
+    host: Option<&str>,
+    extra: Value,
+    out: &Arc<Capture>,
+    open: Option<Open>,
 ) -> (Handle, World, u16, u16) {
     for _ in 0..10 {
         let (port, lan_port) = (free_port(), free_port());
@@ -115,7 +131,7 @@ async fn start_on_free_ports(
             .unwrap()
             .extend(extra.as_object().cloned().unwrap_or_default());
         let w = world(dashboard);
-        match start(options(&w, host, out)).await {
+        match start(options(&w, host, out, open.clone())).await {
             Ok(h) => return (h, w, port, lan_port),
             Err(StartError::Listen(_)) => continue,
             Err(e) => panic!("{e}"),
@@ -151,11 +167,7 @@ async fn the_handle_reports_the_ports_the_settings_name_and_logs_where_the_serve
     );
     assert_eq!(h.lan_addr().port(), lan_port);
     assert_eq!(h.lan_pages(), 0);
-    assert_eq!(
-        status(port, "localhost").await,
-        404,
-        "the routes of slice 1a hold the 404 alone"
-    );
+    assert_eq!(status(port, "localhost").await, 200, "GET /health");
     assert_eq!(status(port, "evil.example").await, 403);
     let log = out.0.lock().unwrap().clone();
     let online: Value = serde_json::from_str(
@@ -188,8 +200,8 @@ async fn host_binds_the_full_surface_and_a_non_loopback_one_applies_the_lan_host
     )
     .await;
     assert_eq!(h.full_addr().to_string(), format!("0.0.0.0:{port}"));
-    assert_eq!(status(port, "streampc:3000").await, 404);
-    assert_eq!(status(port, "192.168.1.5").await, 404);
+    assert_eq!(status(port, "streampc:3000").await, 200);
+    assert_eq!(status(port, "192.168.1.5").await, 200);
     assert_eq!(status(port, "otherpc").await, 403);
     h.stop().await;
 }
@@ -203,10 +215,144 @@ async fn a_port_that_cannot_be_bound_is_an_error_naming_the_address_and_port() {
     let lan_port = if taken > 1 { taken - 1 } else { 2 };
     let w = world(json!({"port": taken, "lan_port": lan_port}));
     let out = Arc::new(Capture::default());
-    let e = start(options(&w, None, &out))
+    let e = start(options(&w, None, &out, None))
         .await
         .err()
         .expect("the port is taken");
     assert!(e.to_string().contains(&format!("127.0.0.1:{taken}")), "{e}");
     assert!(e.to_string().contains("dashboard cannot listen on"), "{e}");
+}
+
+/// The terminal line `Unlock this browser: <url>` among what the server wrote, and every log line (the JSON ones).
+fn unlock_lines(out: &Capture) -> (Vec<String>, Vec<String>) {
+    let text = out.0.lock().unwrap().clone();
+    let (log, plain): (Vec<_>, Vec<_>) = text
+        .lines()
+        .map(str::to_string)
+        .partition(|l| serde_json::from_str::<Value>(l).is_ok());
+    (plain, log)
+}
+
+async fn path_status(port: u16, path: &str) -> (u16, String) {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    s.write_all(
+        format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n")
+            .as_bytes(),
+    )
+    .await
+    .unwrap();
+    let mut buf = String::new();
+    tokio::time::timeout(Duration::from_secs(5), s.read_to_string(&mut buf))
+        .await
+        .unwrap()
+        .unwrap();
+    (
+        buf.get(9..12).and_then(|c| c.parse().ok()).unwrap_or(0),
+        buf,
+    )
+}
+
+// @spec DASH-SHELL-UNL-001, DASH-SHELL-UNL-002, DASH-SHELL-UNL-003, DSRV-DEF-001
+#[tokio::test]
+async fn the_start_writes_one_plain_unlock_line_to_standard_output_and_never_to_the_log() {
+    let out = Arc::new(Capture::default());
+    let (h, _w, port, _) = start_on_free_ports(None, json!({}), &out).await;
+    let (plain, log) = unlock_lines(&out);
+    assert_eq!(plain.len(), 1, "{plain:?}");
+    let prefix = format!("Unlock this browser: http://127.0.0.1:{port}/unlock?n=");
+    let nonce = plain[0]
+        .strip_prefix(&prefix)
+        .unwrap_or_else(|| panic!("{}", plain[0]));
+    assert_eq!(nonce.len(), 43);
+    assert!(
+        log.iter()
+            .all(|l| !l.contains("unlock?n=") && !l.contains(nonce)),
+        "never through the logger: {log:?}"
+    );
+    assert!(
+        log.iter().any(|l| l
+            .contains("the dashboard is locked: open the unlock link printed in this terminal")),
+        "{log:?}"
+    );
+    // The link works once.
+    let (status, reply) = path_status(port, &format!("/unlock?n={nonce}")).await;
+    assert_eq!(status, 303, "{reply}");
+    assert!(reply.contains("set-cookie: cohost_session="), "{reply}");
+    assert_eq!(
+        path_status(port, &format!("/unlock?n={nonce}")).await.0,
+        400
+    );
+    h.stop().await;
+}
+
+// @spec DASH-SHELL-UNL-001
+#[tokio::test]
+async fn the_unlock_link_names_the_address_it_was_started_on_an_unspecified_one_as_the_loopback_of_its_family()
+ {
+    let out = Arc::new(Capture::default());
+    let (h, _w, port, _) = start_on_free_ports(Some("0.0.0.0"), json!({}), &out).await;
+    let (plain, _) = unlock_lines(&out);
+    assert!(
+        plain[0].starts_with(&format!(
+            "Unlock this browser: http://127.0.0.1:{port}/unlock?n="
+        )),
+        "{}",
+        plain[0]
+    );
+    h.stop().await;
+}
+
+// @spec DSRV-LAY-002, DASH-SHELL-UNL-014
+#[tokio::test]
+async fn the_first_unlock_url_goes_once_to_the_opener_the_binary_set_and_to_none_without_one() {
+    let urls: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = urls.clone();
+    let open: Open = Arc::new(move |url, warn| {
+        seen.lock().unwrap().push(url.to_string());
+        warn(
+            "--open: the browser opener test could not be started (ENOENT); open the unlock link printed in this terminal",
+        );
+    });
+    let out = Arc::new(Capture::default());
+    let (h, _w, port, _) = start_opening(None, json!({}), &out, Some(open)).await;
+    let (plain, log) = unlock_lines(&out);
+    let line_url = plain[0]
+        .strip_prefix("Unlock this browser: ")
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        *urls.lock().unwrap(),
+        vec![line_url.clone()],
+        "once, the line's own URL"
+    );
+    assert!(line_url.starts_with(&format!("http://127.0.0.1:{port}/unlock?n=")));
+    // Its warning is one log line of level warn that does not hold the link.
+    let warns: Vec<&String> = log.iter().filter(|l| l.contains("\"level\":40")).collect();
+    assert_eq!(warns.len(), 1, "{log:?}");
+    assert!(
+        warns[0].contains("--open: the browser opener test could not be started"),
+        "{}",
+        warns[0]
+    );
+    assert!(!warns[0].contains("unlock?n="));
+    h.stop().await;
+
+    let none = Arc::new(Capture::default());
+    let (h, _w, _, _) = start_on_free_ports(None, json!({}), &none).await;
+    assert_eq!(urls.lock().unwrap().len(), 1, "no opener, nothing opened");
+    h.stop().await;
+}
+
+// @spec DSRV-LAY-003, DSRV-LAY-002
+#[test]
+fn the_binarys_options_set_the_opener_only_for_open_and_the_app_leaves_it_unset() {
+    let flags = |open| DashboardFlags {
+        open,
+        ..DashboardFlags::default()
+    };
+    assert!(
+        Options::headless(flags(true)).open.is_some(),
+        "--open hands the first unlock link to the platform's opener"
+    );
+    assert!(Options::headless(flags(false)).open.is_none());
 }

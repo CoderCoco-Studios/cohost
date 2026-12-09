@@ -1,10 +1,14 @@
 //! The dashboard's HTTP server as a library and a headless binary (dashboard-server design, "The crate"). Slice 1a holds the
 //! arguments, the logging sink, the Host and Origin guards and the two listeners with their timers; routes land in later slices.
 
+pub mod access;
 pub mod args;
+pub mod body;
+pub mod files;
 pub mod guards;
 pub mod listeners;
 pub mod logging;
+pub mod opener;
 pub mod routes;
 pub mod server;
 

@@ -11,7 +11,7 @@ use axum::body::Body;
 use axum::http::header::{CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, HOST, LOCATION, UPGRADE};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode, Version};
 use cohost_control::config::is_loopback;
-use hyper::body::{Frame, Incoming, SizeHint};
+use hyper::body::{Body as _, Frame, Incoming, SizeHint};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
@@ -37,8 +37,8 @@ use tracing::instrument::WithSubscriber;
 pub struct Timeouts {
     /// A request's header block must arrive within this long of the connection (or the previous response) being ready for it.
     pub header: Duration,
-    /// How long a request may take to arrive whole, body included. Nothing enforces it yet: the limit arrives with the body
-    /// reader (DSRV-HTTP-004).
+    /// How long a request may take to arrive whole, body included, counted from its first byte; it binds the LAN listener alone
+    /// (DSRV-HTTP-004).
     pub request: Duration,
     /// A connection kept alive after a response is closed when it has carried no byte for this long, counted from the last byte
     /// received (or the end of the response) until the next request's header block is whole.
@@ -162,6 +162,12 @@ struct Phase {
     headers_done: bool,
     /// Whether a response has been sent on this connection.
     after_response: bool,
+    /// When the first byte of the awaited request arrived.
+    request_started: Option<Instant>,
+    /// Whether the awaited request has arrived whole: its header block and all of its body.
+    request_done: bool,
+    /// Whether the handler has answered the awaited request, so the response's head is on its way to the client.
+    response_started: bool,
 }
 
 struct ConnState(Mutex<Phase>);
@@ -181,6 +187,9 @@ impl ConnState {
             last_byte: Instant::now(),
             headers_done: false,
             after_response: false,
+            request_started: None,
+            request_done: false,
+            response_started: false,
         }))
     }
 
@@ -193,6 +202,14 @@ impl ConnState {
         if !p.headers_done {
             p.last_byte = Instant::now();
         }
+        if p.request_started.is_none() {
+            p.request_started = Some(Instant::now());
+        }
+    }
+
+    /// The awaited request's body has been read to its end (or it had none).
+    fn request_done(&self) {
+        self.lock().request_done = true;
     }
 
     fn headers_done(&self) {
@@ -206,13 +223,31 @@ impl ConnState {
             last_byte: Instant::now(),
             headers_done: false,
             after_response: true,
+            request_started: None,
+            request_done: false,
+            response_started: false,
         };
+    }
+
+    fn response_started(&self) {
+        self.lock().response_started = true;
     }
 
     fn check(&self, t: &Timeouts, limits: bool) -> Verdict {
         let p = self.lock();
         if p.headers_done {
-            return Verdict::Wait;
+            // The request limit: the whole request, body included, within `request` of its first byte (DSRV-HTTP-004).
+            let late = limits
+                && !p.request_done
+                && p.request_started.is_some_and(|s| s.elapsed() >= t.request);
+            // Node answers 408 only while no header has been sent; after that it just destroys the socket.
+            return if late && p.response_started {
+                Verdict::Close
+            } else if late {
+                Verdict::TimedOut
+            } else {
+                Verdict::Wait
+            };
         }
         let waited = p.awaiting_since.elapsed();
         if p.after_response && p.last_byte.elapsed() >= t.idle {
@@ -286,6 +321,45 @@ impl AsyncWrite for Watched {
     }
 }
 
+/// A request body that tells the connection when it has been read to its end.
+struct Tracked {
+    inner: Incoming,
+    state: Arc<ConnState>,
+}
+
+impl Tracked {
+    fn new(inner: Incoming, state: Arc<ConnState>) -> Self {
+        if inner.is_end_stream() {
+            state.request_done();
+        }
+        Tracked { inner, state }
+    }
+}
+
+impl hyper::body::Body for Tracked {
+    type Data = <Incoming as hyper::body::Body>::Data;
+    type Error = <Incoming as hyper::body::Body>::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
+        let polled = Pin::new(&mut self.inner).poll_frame(cx);
+        if matches!(polled, Poll::Ready(None)) || self.inner.is_end_stream() {
+            self.state.request_done();
+        }
+        polled
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.inner.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.inner.size_hint()
+    }
+}
+
 /// A response body that tells the connection when it has been sent, or dropped with the connection.
 struct Sent {
     inner: Body,
@@ -344,7 +418,7 @@ const REQUEST_TIMEOUT: &[u8] =
     b"HTTP/1.1 408 Request Timeout\r\nconnection: close\r\ncontent-length: 0\r\n\r\n";
 
 // @spec DSRV-HTTP-002, DSRV-HTTP-004, DSRV-HTTP-005, DSRV-HTTP-007
-// The 60 s header limit is the whole of DSRV-HTTP-004 served here; the 300 s request limit arrives with the body reader.
+// DSRV-HTTP-004: the 60 s header limit and the 300 s request limit, both on the LAN listener alone.
 async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
     let stream = Arc::new(stream);
     let state = Arc::new(ConnState::new());
@@ -359,7 +433,8 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
             async move {
                 state.headers_done();
                 let kept_alive = keeps_alive(&req);
-                let mut resp = handle(&shared, req).await;
+                let mut resp = handle(&shared, &state, req).await;
+                state.response_started();
                 if kept_alive && !resp.headers().contains_key(CONNECTION) {
                     resp.headers_mut().insert(KEEP_ALIVE, KEEP_ALIVE_VALUE);
                 }
@@ -447,7 +522,7 @@ impl Shared {
 }
 
 // @spec DASH-HOST-001, DASH-HOST-002, DASH-HOST-004, DASH-HOST-005, DASH-HOST-008, DASH-HOST-009, DASH-HOST-010, DASH-HOST-011, DASH-SRV-HTTP-019, DSRV-LAY-004, DSRV-WS-003
-async fn handle(shared: &Shared, req: Request<Incoming>) -> Response<Body> {
+async fn handle(shared: &Shared, state: &Arc<ConnState>, req: Request<Incoming>) -> Response<Body> {
     let host = host_text(req.headers());
     let origin = origin_text(req.headers());
     let target = req.uri().to_string();
@@ -497,7 +572,8 @@ async fn handle(shared: &Shared, req: Request<Incoming>) -> Response<Body> {
             }
         }
     }
-    match shared.router.clone().oneshot(req.map(Body::new)).await {
+    let req = req.map(|b| Body::new(Tracked::new(b, state.clone())));
+    match shared.router.clone().oneshot(req).await {
         Ok(r) => r,
         Err(never) => match never {},
     }
@@ -542,13 +618,17 @@ const ACCEPT_BACKOFF: Duration = Duration::from_millis(50);
 
 async fn accept_loop(listener: TcpListener, shared: Arc<Shared>, mut stop: watch::Receiver<bool>) {
     let mut conns = JoinSet::new();
+    // Each connection logs where the listener does: a spawned task does not inherit its parent's `tracing` dispatcher.
+    let dispatch = tracing::dispatcher::get_default(Clone::clone);
     loop {
         tokio::select! {
             _ = stop.changed() => break,
             accepted = listener.accept() => {
                 match accepted {
                     Ok((stream, _)) => {
-                        conns.spawn(serve_connection(stream, shared.clone()));
+                        conns.spawn(
+                            serve_connection(stream, shared.clone()).with_subscriber(dispatch.clone()),
+                        );
                     }
                     // A failed accept (out of descriptors, say) is retried after a pause, so it cannot spin the loop.
                     Err(_) => tokio::time::sleep(ACCEPT_BACKOFF).await,

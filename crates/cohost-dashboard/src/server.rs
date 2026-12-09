@@ -1,14 +1,17 @@
 //! The library's entry point (DSRV-LAY-002): starts the server from parsed options and returns a handle that reports the bound
 //! addresses and the number of LAN pages, and stops it.
+use crate::access::{Gate, UnlockLinks, unlock_base, unlock_line, unlock_url};
 use crate::args::DashboardFlags;
+use crate::files::{locate_docs_dir, locate_ui_dir};
 use crate::listeners::{ListenError, ListenerOptions, Listeners, Timeouts, start_listeners};
-use crate::logging::{LoggingSettings, Sink, SinkOptions, Stdout};
-use crate::routes;
+use crate::logging::{LoggingSettings, Sink, SinkOptions, Stdout, TerminalOut};
+use crate::opener::platform_open;
+use crate::routes::{self, App};
 use cohost_store::store::{Profile, Store, StoreOptions};
 use serde_json::Value;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tracing::Dispatch;
 use tracing::instrument::WithSubscriber;
 
@@ -22,6 +25,12 @@ pub enum Log {
     Off,
 }
 
+/// Logs one warning of the server's own log (the opener's failure, DASH-SHELL-UNL-015).
+pub type Warn = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// Opens a URL in the owner's browser, once, logging its failure through `Warn` (DASH-SHELL-UNL-014).
+pub type Open = Arc<dyn Fn(&str, Warn) + Send + Sync>;
+
 pub struct Options {
     /// The parsed arguments (DASH-SRV-CTRL-012).
     pub flags: DashboardFlags,
@@ -33,18 +42,31 @@ pub struct Options {
     pub lan_host: Option<String>,
     pub timeouts: Timeouts,
     pub log: Log,
+    /// The directory of the built UI; `services/dashboard/dist-ui` under the workspace root when absent (DASH-SRV-BUILD-001).
+    pub ui_dir: Option<PathBuf>,
+    /// The directory of the built docs site; `docs/.vitepress/dist` under the workspace root when absent (DASH-SRV-DOCS-001).
+    pub docs_dir: Option<PathBuf>,
+    /// Where the unlock line is written (DASH-SHELL-UNL-001): standard output, never the log.
+    pub out: Arc<dyn TerminalOut>,
+    /// Opens the first unlock link in a browser (DSRV-LAY-002). Only the binary sets it, from `--open`; the app has a window and
+    /// leaves it unset.
+    pub open: Option<Open>,
 }
 
 impl Options {
     /// The options of the binary: the process's data directory, the process's log and the Node server's timers.
     pub fn headless(flags: DashboardFlags) -> Self {
         Options {
-            flags,
             data_dir: None,
             key_file: None,
             lan_host: None,
             timeouts: Timeouts::default(),
             log: Log::Process,
+            ui_dir: None,
+            docs_dir: None,
+            out: Arc::new(Stdout),
+            open: flags.open.then(platform_open),
+            flags,
         }
     }
 }
@@ -55,6 +77,8 @@ pub enum StartError {
     Settings(String),
     /// A listener could not bind (DASH-HOST-003).
     Listen(ListenError),
+    /// The operating system's random source failed, so no unlock link could be made.
+    Random(String),
 }
 
 impl std::fmt::Display for StartError {
@@ -62,6 +86,7 @@ impl std::fmt::Display for StartError {
         match self {
             StartError::Settings(m) => write!(f, "cannot read the settings store: {m}"),
             StartError::Listen(e) => e.fmt(f),
+            StartError::Random(m) => write!(f, "cannot make an unlock link: {m}"),
         }
     }
 }
@@ -93,13 +118,17 @@ impl Handle {
 
 /// The configuration the server needs at start.
 struct Settings {
+    cohost_name: String,
     port: u16,
     lan_port: u16,
     allowed_hosts: Vec<String>,
     logging: Option<Value>,
 }
 
-fn read_settings(data_dir: PathBuf, key_file: Option<PathBuf>) -> Result<Settings, StartError> {
+fn read_settings(
+    data_dir: PathBuf,
+    key_file: Option<PathBuf>,
+) -> Result<(Settings, Store), StartError> {
     let settings_err = |m: String| StartError::Settings(m);
     let mut o = StoreOptions::new(&data_dir);
     o.key_file = key_file;
@@ -108,7 +137,11 @@ fn read_settings(data_dir: PathBuf, key_file: Option<PathBuf>) -> Result<Setting
     let cfg = store.config().map_err(|e| settings_err(e.message))?;
     let dash = &cfg["dashboard"];
     let port = |k: &str| dash[k].as_u64().and_then(|p| u16::try_from(p).ok());
-    Ok(Settings {
+    let settings = Settings {
+        cohost_name: cfg["cohost"]["name"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
         port: port("port").ok_or_else(|| settings_err("dashboard.port is not a port".into()))?,
         lan_port: port("lan_port")
             .ok_or_else(|| settings_err("dashboard.lan_port is not a port".into()))?,
@@ -121,7 +154,8 @@ fn read_settings(data_dir: PathBuf, key_file: Option<PathBuf>) -> Result<Setting
             })
             .unwrap_or_default(),
         logging: cfg.get("logging").cloned(),
-    })
+    };
+    Ok((settings, store))
 }
 
 /// Starts the server: reads the settings, builds the logging sink, binds both listeners and logs where it listens.
@@ -133,7 +167,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
     };
     let key_file = options.key_file;
     let dir = data_dir.clone();
-    let settings = tokio::task::spawn_blocking(move || read_settings(dir, key_file))
+    let (settings, store) = tokio::task::spawn_blocking(move || read_settings(dir, key_file))
         .await
         .map_err(|e| StartError::Settings(e.to_string()))??;
     let dispatch = match options.log {
@@ -150,12 +184,21 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
             sink.dispatch()
         }
     };
+    let cwd = std::env::current_dir().map_err(|e| StartError::Settings(e.to_string()))?;
+    let app = Arc::new(App {
+        gate: Gate::new(Arc::new(Mutex::new(store))),
+        links: UnlockLinks::new(),
+        ui_dir: options.ui_dir.unwrap_or_else(|| locate_ui_dir(&cwd)),
+        docs_dir: options.docs_dir.unwrap_or_else(|| locate_docs_dir(&cwd)),
+        cohost_name: settings.cohost_name,
+    });
+    let bind = options
+        .flags
+        .host
+        .unwrap_or_else(|| "127.0.0.1".to_string());
     let listeners = start_listeners(ListenerOptions {
-        router: routes::router(),
-        bind: options
-            .flags
-            .host
-            .unwrap_or_else(|| "127.0.0.1".to_string()),
+        router: routes::router(app.clone()),
+        bind: bind.clone(),
         port: settings.port,
         lan_port: settings.lan_port,
         lan_host: options.lan_host,
@@ -178,6 +221,31 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
             url = %url,
             lanPort = u64::from(lan_port),
             "dashboard online: {url} (full surface), LAN listener (sink) on port {lan_port}"
+        );
+    });
+    // The first unlock line of the process, on standard output alone and never through the log (DASH-SHELL-UNL-001).
+    let base = unlock_base(&bind, listeners.full_addr.port());
+    app.links.set_base(base.clone());
+    let nonce = match app.links.issue() {
+        Ok(n) => n,
+        Err(e) => {
+            listeners.stop().await;
+            return Err(StartError::Random(e.to_string()));
+        }
+    };
+    options
+        .out
+        .write(&format!("{}\n", unlock_line(&base, &nonce)));
+    if let Some(open) = options.open {
+        let warn_dispatch = dispatch.clone();
+        let warn: Warn = Arc::new(move |m: &str| {
+            tracing::dispatcher::with_default(&warn_dispatch, || tracing::warn!("{m}"));
+        });
+        open(&unlock_url(&base, &nonce), warn);
+    }
+    tracing::dispatcher::with_default(&dispatch, || {
+        tracing::info!(
+            "the dashboard is locked: open the unlock link printed in this terminal, or paste the control token from your password manager when the page asks"
         );
     });
     Ok(Handle { listeners })

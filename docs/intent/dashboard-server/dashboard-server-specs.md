@@ -64,7 +64,7 @@ In these specs, the *crate* is `crates/cohost-dashboard`; the *binary* is its `c
 - [x] **DSRV-EVT-018**: When the crate refuses a payload, it shall report every issue zod reports for it, each with the path `issue.path.join(".")` gives, in the order zod reports them.
 - [x] **DSRV-EVT-019**: When a string of a payload has half of a surrogate pair written as an escape, the crate shall keep it and write it as `JSON.stringify` does, as the escape `\udXXX`.
 - [x] **DSRV-EVT-020**: When the crate is asked to build the entry for `service.heartbeat`, for an event type `events.ts` does not define or for a payload its schema refuses, it shall build none.
-- [x] **DSRV-EVT-021**: When the server publishes its own heartbeat, it shall append to the health stream an entry of type `service.heartbeat` whose `ts` is the wall clock in milliseconds as a decimal string, whose `source` is `dashboard` and whose `data` is the JSON text of the heartbeat payload that the schema returns, and a test shall read the entry back from the health stream and check its type, its `ts`, its `source` and its `data`.
+- [ ] **DSRV-EVT-021**: When the server publishes its own heartbeat, it shall append to the health stream an entry that the real `Bus` reader reads: of type `service.heartbeat`, with `ts` the wall clock in milliseconds as a decimal string, `source` `dashboard` and `data` the JSON text of the heartbeat payload that the schema returns, and a test shall read back what the server appended through the real `Bus.recentHealth`.
 
 ## Build terminal
 
@@ -89,13 +89,13 @@ In these specs, the *crate* is `crates/cohost-dashboard`; the *binary* is its `c
 
 ## Routes and helpers
 
-- [x] **DSRV-RTE-001**: When a request's method and path are not exactly those a route names, where the path is the pathname of `new URL(target, "http://x")` and the query string is ignored, no route shall answer it: a wrong method, `HEAD` for a `GET` route and a path with a trailing slash shall fall to the 404 of DASH-SRV-HTTP-003, and no route shall answer 405.
+- [x] **DSRV-RTE-001**: When a request's method and path are not exactly those that a route matched by an exact path names, where the path is the pathname of `new URL(target, "http://x")` and the query string is ignored, that route shall not answer it: a wrong method, `HEAD` for a `GET` route and a path with a trailing slash shall fall to the 404 of DASH-SRV-HTTP-003 when no other route answers them, and no such route shall answer 405.
 - [x] **DSRV-RTE-002**: The JSON text of a route's answer shall be byte-identical to what `JSON.stringify` writes for the same value: the members in the order the Node server builds them, numbers as `Number.prototype.toString` writes them and strings with the escapes `JSON.stringify` writes.
-- [x] **DSRV-RTE-003**: The server shall take the default addresses of the text-to-speech, speech-to-text and Ollama servers from `TTS_URL`, `STT_URL` and `OLLAMA_URL`, with an empty variable counting as unset and `http://127.0.0.1:8880`, `http://127.0.0.1:8000` and `http://127.0.0.1:11434` for an unset one (CFG-URL-001).
+- [x] **DSRV-RTE-003**: The server shall read `TTS_URL`, `STT_URL` and `OLLAMA_URL` once, when it starts, and take from them the default addresses of the text-to-speech, speech-to-text and Ollama servers, with an empty variable counting as unset and `http://127.0.0.1:8880`, `http://127.0.0.1:8000` and `http://127.0.0.1:11434` for an unset one (CFG-URL-001).
 - [x] **DSRV-RTE-004**: When the server publishes an event to the events stream, it shall append the entry that `publish_fields` builds (DSRV-EVT-011), give the id the stream assigned to it, and append nothing when the event's schema refuses the payload.
 - [x] **DSRV-RTE-005**: The `services` list of `GET /services` shall be the list the feed sends in its `services` message, with the Compose restart counts of the stack state applied (DASH-SRV-FEED-010).
-- [x] **DSRV-JS-001**: Where the server trims a string as JavaScript's `String.prototype.trim` does, it shall remove exactly the characters of ECMAScript's WhiteSpace and LineTerminator productions, which include U+FEFF and not U+0085.
-- [x] **DSRV-JS-002**: Where the server splits a string on `/\s+/` as JavaScript does, it shall treat as a separator exactly the characters of DSRV-JS-001 and nothing else.
+- [x] **DSRV-JS-001**: The crate's `trim` shall remove from both ends of a string exactly the characters of ECMAScript's WhiteSpace and LineTerminator productions, as `String.prototype.trim` does, which include U+FEFF and not U+0085.
+- [x] **DSRV-JS-002**: The crate's `split_whitespace` shall return what `String.prototype.split(/\s+/)` returns, treating as a separator exactly the characters of DSRV-JS-001 and nothing else.
 
 ## Measurement
 

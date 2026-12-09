@@ -209,12 +209,7 @@ async fn places(t: &Up, n: usize) {
 }
 
 /// An upgrade request on its own connection, the key left out when `key` is false; the answer as read.
-async fn raw_upgrade(
-    port: u16,
-    path: &str,
-    headers: &[(&str, &str)],
-    key: bool,
-) -> common::Resp {
+async fn raw_upgrade(port: u16, path: &str, headers: &[(&str, &str)], key: bool) -> common::Resp {
     let mut t = format!("GET {path} HTTP/1.1\r\n");
     if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("host")) {
         t += &format!("Host: 127.0.0.1:{port}\r\n");
@@ -266,7 +261,10 @@ async fn avatar_ws_upgrades_on_both_listeners_and_sends_only_view_then_status() 
     let t = up().await;
     for port in [t.port, t.lan_port] {
         let mut ws = join(port, false).await;
-        assert!(barrier(&mut ws).await.is_empty(), "no feed message follows the connect pair on {port}");
+        assert!(
+            barrier(&mut ws).await.is_empty(),
+            "no feed message follows the connect pair on {port}"
+        );
     }
     t.handle.stop().await;
 }
@@ -283,7 +281,8 @@ async fn a_plain_get_of_avatar_ws_is_a_404_on_both_listeners() {
 
 // @spec DSRV-LAY-002
 #[tokio::test]
-async fn a_socket_through_the_lan_listener_is_a_lan_page_while_it_is_open_and_one_through_the_full_surface_is_not() {
+async fn a_socket_through_the_lan_listener_is_a_lan_page_while_it_is_open_and_one_through_the_full_surface_is_not()
+ {
     let t = up().await;
     let mut full = join(t.port, false).await;
     assert_eq!(t.handle.lan_pages(), 0);
@@ -305,7 +304,8 @@ async fn a_socket_through_the_lan_listener_is_a_lan_page_while_it_is_open_and_on
 
 // @spec DASH-AV-AVR-002, DSRV-WS-003, DASH-HOST-008
 #[tokio::test]
-async fn a_cross_site_null_or_unparsable_origin_is_a_403_with_no_body_on_both_listeners_and_completes_no_socket() {
+async fn a_cross_site_null_or_unparsable_origin_is_a_403_with_no_body_on_both_listeners_and_completes_no_socket()
+ {
     let t = up().await;
     for port in [t.port, t.lan_port] {
         for origin in ["http://evil.example", "null", "not a url"] {
@@ -318,22 +318,36 @@ async fn a_cross_site_null_or_unparsable_origin_is_a_403_with_no_body_on_both_li
             }
         }
     }
-    assert_eq!(t.bus.frame_reads(), (0, 0), "a refused upgrade starts no reader");
+    assert_eq!(
+        t.bus.frame_reads(),
+        (0, 0),
+        "a refused upgrade starts no reader"
+    );
     let own = format!("http://127.0.0.1:{}", t.port);
-    assert!(open_as(t.port, false, &[("Origin", own.as_str())]).await.is_ok(), "an Origin equal to the Host is accepted");
+    assert!(
+        open_as(t.port, false, &[("Origin", own.as_str())])
+            .await
+            .is_ok(),
+        "an Origin equal to the Host is accepted"
+    );
     t.handle.stop().await;
 }
 
 // @spec DASH-AV-AVR-002, DASH-HOST-004, DASH-HOST-009
 #[tokio::test]
-async fn a_foreign_host_name_is_a_403_on_both_listeners_and_an_address_literal_is_accepted_on_the_lan_listener() {
+async fn a_foreign_host_name_is_a_403_on_both_listeners_and_an_address_literal_is_accepted_on_the_lan_listener()
+ {
     let t = up().await;
     for port in [t.port, t.lan_port] {
         let r = raw_upgrade(port, "/avatar/ws", &[("Host", "rebind.example")], false).await;
         assert_eq!(r.status, 403, "{port}");
     }
     let lan_host = format!("127.0.0.1:{}", t.lan_port);
-    assert!(open_as(t.lan_port, false, &[("Host", lan_host.as_str())]).await.is_ok());
+    assert!(
+        open_as(t.lan_port, false, &[("Host", lan_host.as_str())])
+            .await
+            .is_ok()
+    );
     t.handle.stop().await;
 }
 
@@ -341,6 +355,7 @@ async fn a_foreign_host_name_is_a_403_on_both_listeners_and_an_address_literal_i
 #[tokio::test]
 async fn a_fifth_page_on_a_listener_is_a_503_with_the_documented_bytes_and_a_close_frees_a_place() {
     let t = up().await;
+    let mut keep = Vec::new();
     for port in [t.port, t.lan_port] {
         let mut held = Vec::new();
         for _ in 0..4 {
@@ -348,7 +363,10 @@ async fn a_fifth_page_on_a_listener_is_a_503_with_the_documented_bytes_and_a_clo
         }
         let r = raw_upgrade(port, "/avatar/ws", &[], true).await;
         assert_eq!(r.status, 503, "fifth page on {port}");
-        assert_eq!(&r.names()[..3], ["retry-after", "connection", "content-length"]);
+        assert_eq!(
+            &r.names()[..3],
+            ["retry-after", "connection", "content-length"]
+        );
         assert_eq!(r.header("retry-after").as_deref(), Some("5"));
         assert_eq!(r.header("connection").as_deref(), Some("close"));
         assert_eq!(r.header("content-length").as_deref(), Some("0"));
@@ -359,36 +377,56 @@ async fn a_fifth_page_on_a_listener_is_a_503_with_the_documented_bytes_and_a_clo
         let n = if port == t.port { 3 } else { 7 };
         places(&t, n).await;
         held.push(join(port, false).await);
+        keep.extend(held);
     }
     t.handle.stop().await;
 }
 
 // @spec DASH-AV-AVR-003
 #[tokio::test]
-async fn a_third_preview_on_the_full_surface_is_a_503_and_preview_1_on_the_lan_listener_counts_as_a_page() {
+async fn a_third_preview_on_the_full_surface_is_a_503_and_preview_1_on_the_lan_listener_counts_as_a_page()
+ {
     let t = up().await;
     let _p1 = join(t.port, true).await;
     let _p2 = join(t.port, true).await;
-    assert_eq!(raw_upgrade(t.port, "/avatar/ws?preview=1", &[], true).await.status, 503);
+    assert_eq!(
+        raw_upgrade(t.port, "/avatar/ws?preview=1", &[], true)
+            .await
+            .status,
+        503
+    );
     let mut pages = Vec::new();
     for _ in 0..4 {
         pages.push(join(t.port, false).await);
     }
-    assert_eq!(raw_upgrade(t.port, "/avatar/ws", &[], true).await.status, 503, "four pages fit beside two previews, a fifth does not");
+    assert_eq!(
+        raw_upgrade(t.port, "/avatar/ws", &[], true).await.status,
+        503,
+        "four pages fit beside two previews, a fifth does not"
+    );
     let mut lan = Vec::new();
     for _ in 0..4 {
         lan.push(join(t.lan_port, true).await);
     }
-    assert_eq!(raw_upgrade(t.lan_port, "/avatar/ws?preview=1", &[], true).await.status, 503);
+    assert_eq!(
+        raw_upgrade(t.lan_port, "/avatar/ws?preview=1", &[], true)
+            .await
+            .status,
+        503
+    );
     let s = common::get(t.port, "/avatar/renderer").await;
     let s: Value = serde_json::from_str(&s.text()).unwrap();
-    assert_eq!((s["previews"].clone(), s["pages"].as_array().unwrap().len()), (json!(2), 8));
+    assert_eq!(
+        (s["previews"].clone(), s["pages"].as_array().unwrap().len()),
+        (json!(2), 8)
+    );
     t.handle.stop().await;
 }
 
 // @spec DSRV-WS-009
 #[tokio::test]
-async fn the_caps_are_judged_before_the_library_looks_at_the_handshake_and_a_refused_handshake_takes_no_place() {
+async fn the_caps_are_judged_before_the_library_looks_at_the_handshake_and_a_refused_handshake_takes_no_place()
+ {
     let t = up().await;
     // A handshake the library refuses (no key) leaves no place taken.
     for _ in 0..6 {
@@ -400,7 +438,10 @@ async fn the_caps_are_judged_before_the_library_looks_at_the_handshake_and_a_ref
         held.push(join(t.port, false).await);
     }
     // With every place taken, the same refused handshake is the cap's 503.
-    assert_eq!(raw_upgrade(t.port, "/avatar/ws", &[], false).await.status, 503);
+    assert_eq!(
+        raw_upgrade(t.port, "/avatar/ws", &[], false).await.status,
+        503
+    );
     t.handle.stop().await;
 }
 
@@ -408,13 +449,21 @@ async fn the_caps_are_judged_before_the_library_looks_at_the_handshake_and_a_ref
 
 // @spec DASH-AV-AVR-030, DSRV-WS-010
 #[tokio::test]
-async fn a_message_over_4096_bytes_closes_the_socket_with_1009_on_either_listener_4096_is_accepted() {
+async fn a_message_over_4096_bytes_closes_the_socket_with_1009_on_either_listener_4096_is_accepted()
+{
     let t = up().await;
     for port in [t.port, t.lan_port] {
         let mut ws = join(port, false).await;
-        ws.send(Message::Text("x".repeat(4096).into())).await.unwrap();
-        assert!(barrier(&mut ws).await.is_empty(), "4096 bytes is within the cap");
-        ws.send(Message::Text("x".repeat(4097).into())).await.unwrap();
+        ws.send(Message::Text("x".repeat(4096).into()))
+            .await
+            .unwrap();
+        assert!(
+            barrier(&mut ws).await.is_empty(),
+            "4096 bytes is within the cap"
+        );
+        ws.send(Message::Text("x".repeat(4097).into()))
+            .await
+            .unwrap();
         match next(&mut ws).await {
             Some(Message::Close(Some(f))) => {
                 assert_eq!(u16::from(f.code), 1009);
@@ -429,13 +478,17 @@ async fn a_message_over_4096_bytes_closes_the_socket_with_1009_on_either_listene
 
 // @spec DASH-AV-AVR-033, DSRV-WS-001
 #[tokio::test]
-async fn a_socket_that_sends_more_than_20_messages_in_a_second_is_closed_with_1008_and_holds_no_place_from_then_on() {
+async fn a_socket_that_sends_more_than_20_messages_in_a_second_is_closed_with_1008_and_holds_no_place_from_then_on()
+ {
     let t = up().await;
     let mut ok = join(t.port, false).await;
     for _ in 0..20 {
         ok.send(Message::Text("x".into())).await.unwrap();
     }
-    assert!(barrier(&mut ok).await.is_empty(), "20 messages in a second are within the rate");
+    assert!(
+        barrier(&mut ok).await.is_empty(),
+        "20 messages in a second are within the rate"
+    );
     t.clock.advance(1000);
     for _ in 0..21 {
         ok.send(Message::Text("x".into())).await.unwrap();
@@ -462,7 +515,10 @@ async fn a_loopback_pages_model_report_reaches_the_renderer_snapshot_and_other_m
     let idle = common::get(t.port, "/avatar/renderer").await;
     assert_eq!(idle.status, 200);
     assert_eq!(idle.names()[..2], ["content-type", "cache-control"]);
-    assert_eq!(idle.header("content-type").as_deref(), Some("application/json"));
+    assert_eq!(
+        idle.header("content-type").as_deref(),
+        Some("application/json")
+    );
     assert_eq!(idle.header("cache-control").as_deref(), Some("no-store"));
     let at = t.clock.now_ms();
     assert_eq!(
@@ -476,11 +532,17 @@ async fn a_loopback_pages_model_report_reaches_the_renderer_snapshot_and_other_m
     ))
     .await
     .unwrap();
-    ws.send(Message::Binary(b"{\"type\":\"model\"}".to_vec().into())).await.unwrap();
+    ws.send(Message::Binary(b"{\"type\":\"model\"}".to_vec().into()))
+        .await
+        .unwrap();
     ws.send(Message::Text("not json".into())).await.unwrap();
     barrier(&mut ws).await;
-    let s: Value = serde_json::from_str(&common::get(t.port, "/avatar/renderer").await.text()).unwrap();
-    assert_eq!(s["pages"][0]["model"], json!({"state": "loading", "detail": "fetching"}));
+    let s: Value =
+        serde_json::from_str(&common::get(t.port, "/avatar/renderer").await.text()).unwrap();
+    assert_eq!(
+        s["pages"][0]["model"],
+        json!({"state": "loading", "detail": "fetching"})
+    );
     t.handle.stop().await;
 }
 
@@ -489,12 +551,20 @@ async fn a_loopback_pages_model_report_reaches_the_renderer_snapshot_and_other_m
 async fn the_renderer_route_needs_no_token_answers_get_alone_and_is_a_404_on_the_lan_listener() {
     let t = up().await;
     assert_eq!(common::get(t.port, "/avatar/renderer").await.status, 200);
-    assert_eq!(common::get(t.lan_port, "/avatar/renderer").await.status, 404);
+    assert_eq!(
+        common::get(t.lan_port, "/avatar/renderer").await.status,
+        404
+    );
     for method in ["HEAD", "POST", "DELETE"] {
         let r = common::raw(t.port, method, "/avatar/renderer", &[], b"").await;
         assert_ne!(r.status, 200, "{method}");
     }
-    assert_eq!(common::raw(t.lan_port, "HEAD", "/avatar/renderer", &[], b"").await.status, 404);
+    assert_eq!(
+        common::raw(t.lan_port, "HEAD", "/avatar/renderer", &[], b"")
+            .await
+            .status,
+        404
+    );
     t.handle.stop().await;
 }
 
@@ -524,13 +594,17 @@ async fn an_applied_view_change_is_pushed_to_a_connected_socket_with_the_models_
 
 // @spec DASH-AV-AVR-010, DASH-AV-AVR-011, DASH-AV-AVR-012
 #[tokio::test]
-async fn frames_from_the_source_reach_a_connected_socket_newest_of_a_batch_only_and_the_reader_follows_the_sockets() {
+async fn frames_from_the_source_reach_a_connected_socket_newest_of_a_batch_only_and_the_reader_follows_the_sockets()
+ {
     let t = up().await;
     assert_eq!(t.bus.frame_reads(), (0, 0));
     let mut a = join(t.port, false).await;
     let mut b = join(t.lan_port, false).await;
     assert_eq!(t.bus.frame_reads(), (1, 0), "one reader for both listeners");
-    t.bus.deliver_frames(vec![frame(json!({"mouthOpen": 0.1})), frame(json!({"mouthOpen": 0.3}))]);
+    t.bus.deliver_frames(vec![
+        frame(json!({"mouthOpen": 0.1})),
+        frame(json!({"mouthOpen": 0.3})),
+    ]);
     for ws in [&mut a, &mut b] {
         let m = text(ws).await;
         assert_eq!(m["type"], "frame");
@@ -553,14 +627,17 @@ async fn the_relay_pings_a_connected_socket_every_10_s_of_its_clock() {
     let t = up().await;
     let mut ws = join(t.port, false).await;
     t.clock.advance(10_000);
-    let got = tokio::time::timeout(Duration::from_secs(10), ws.next()).await.unwrap();
+    let got = tokio::time::timeout(Duration::from_secs(10), ws.next())
+        .await
+        .unwrap();
     assert!(matches!(got, Some(Ok(Message::Ping(_)))), "{got:?}");
     t.handle.stop().await;
 }
 
 // @spec DSRV-WS-015, DSRV-WS-014, DASH-SRV-HTTP-010
 #[tokio::test]
-async fn a_stop_drops_every_relay_socket_without_a_close_frame_stops_the_reader_and_leaves_no_listener() {
+async fn a_stop_drops_every_relay_socket_without_a_close_frame_stops_the_reader_and_leaves_no_listener()
+ {
     let t = up().await;
     let mut a = join(t.port, false).await;
     let mut b = join(t.lan_port, false).await;
@@ -568,16 +645,26 @@ async fn a_stop_drops_every_relay_socket_without_a_close_frame_stops_the_reader_
     t.handle.stop().await;
     for ws in [&mut a, &mut b] {
         loop {
-            match tokio::time::timeout(Duration::from_secs(10), ws.next()).await.unwrap() {
+            match tokio::time::timeout(Duration::from_secs(10), ws.next())
+                .await
+                .unwrap()
+            {
                 Some(Ok(Message::Close(_))) => panic!("a close frame was sent"),
                 Some(Ok(_)) => continue,
                 _ => break,
             }
         }
     }
-    assert_eq!(bus.frame_reads(), (1, 1), "the reader is stopped exactly once");
+    assert_eq!(
+        bus.frame_reads(),
+        (1, 1),
+        "the reader is stopped exactly once"
+    );
     for p in [port, lan_port] {
-        assert!(TcpStream::connect(("127.0.0.1", p)).await.is_err(), "{p} no longer listens");
+        assert!(
+            TcpStream::connect(("127.0.0.1", p)).await.is_err(),
+            "{p} no longer listens"
+        );
     }
 }
 

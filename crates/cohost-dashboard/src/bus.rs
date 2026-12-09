@@ -24,6 +24,7 @@ pub fn redis_url_from_env() -> String {
         .unwrap_or_else(|| DEFAULT_REDIS_URL.to_string())
 }
 
+// @spec DSRV-WS-012
 /// The handler of an avatar-frame read: called with each read's frames in stream order, as the JSON values the stream holds (DSRV-WS-012).
 pub type FrameHandler = Arc<dyn Fn(Vec<crate::events::Json>) + Send + Sync>;
 

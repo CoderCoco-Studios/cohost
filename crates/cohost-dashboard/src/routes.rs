@@ -262,10 +262,7 @@ async fn dispatch(State(app): State<Arc<App>>, req: Request) -> Response {
     }
     if target.path == "/avatar/ws"
         && crate::listeners::is_upgrade(req.headers())
-        && req
-            .extensions()
-            .get::<crate::relay::Relay>()
-            .is_some()
+        && req.extensions().get::<crate::relay::Relay>().is_some()
     {
         return crate::relay_ws::accept(req).await;
     }

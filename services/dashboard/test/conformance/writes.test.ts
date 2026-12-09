@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TOKEN } from "./daemon.js";
-import { request, type Reply } from "./http.js";
+import { request, type Json, type Reply } from "./http.js";
 import { conformance } from "./suite.js";
 
 const bearer = { authorization: `Bearer ${TOKEN}` };
@@ -15,7 +15,7 @@ const headersOf = (r: Reply): Record<string, string> => {
   return out;
 };
 const post = (port: number, path: string, body: string | Buffer, headers: Record<string, string> = bearer) => request(port, path, { method: "POST", headers, body });
-const json = (port: number, path: string, body: unknown, headers: Record<string, string> = bearer) => post(port, path, JSON.stringify(body), headers);
+const json = (port: number, path: string, body: Json, headers: Record<string, string> = bearer) => post(port, path, JSON.stringify(body), headers);
 
 // None of these cases reaches a publish that succeeds: a server that is given no Redis has no bus, so every case stops at the gate, at a
 // 400 or a 413, at a 404, or at a 500 that nothing but the engine's or the bus's text tells apart. The accepted requests are in
@@ -42,7 +42,7 @@ conformance("the sink, control, mouth routing and tool answer routes that answer
   // @spec DASH-SRV-SINK-003, DASH-SAY-SINK-005
   test("a sink report with an event other than playing or done, or a seq that is not a non-negative integer, is 400 with no content type; the event is judged first", async () => {
     const port = server().port;
-    const expect = async (body: unknown, text: string) => {
+    const expect = async (body: Json, text: string) => {
       const r = await json(port, "/sink", body, {});
       assert.deepEqual([r.status, r.text, headersOf(r)], [400, text, {}], JSON.stringify(body));
     };
@@ -57,7 +57,7 @@ conformance("the sink, control, mouth routing and tool answer routes that answer
   // @spec DASH-SAY-002, DASH-SAY-003, DASH-SAY-004, DASH-SAY-005, DASH-SAY-006
   test("a /control body the say rules refuse is 400 with its text as text/plain and nothing is published", async () => {
     const port = server().port;
-    const cases: [unknown, string][] = [
+    const cases: [Json, string][] = [
       [{ cmd: "say", text: "hi" }, "a say needs an id that is a UUID version 4"],
       [{ cmd: "say", text: "hi", id: "1b4e28ba-2fa1-11d2-883f-0016d3cca427" }, "a say needs an id that is a UUID version 4"],
       [{ cmd: "say", text: "", id: 7 }, "a say needs an id that is a UUID version 4"],
@@ -87,7 +87,7 @@ conformance("the sink, control, mouth routing and tool answer routes that answer
       const r = await post(port, "/mouth/routing", body);
       assert.deepEqual([r.status, r.text, headersOf(r)], [400, text, { "content-type": TEXT }], body);
     }
-    const bad: unknown[] = [[], {}, null, 7, { outputs: [] }, { outputs: null }, { outputs: { discord: { enabled: "yes" } } }, { outputs: { discord: { gain_db: "loud" } } },
+    const bad: Json[] = [[], {}, null, 7, { outputs: [] }, { outputs: null }, { outputs: { discord: { enabled: "yes" } } }, { outputs: { discord: { gain_db: "loud" } } },
       { outputs: { discord: { gain_db: 13 } } }, { outputs: { discord: { gain_db: -41 } } }, { outputs: { discord: { volume: 1 } } }, { outputs: { discord: 5 } }];
     for (const body of bad) {
       const r = await json(port, "/mouth/routing", body);
@@ -148,7 +148,7 @@ conformance("the sink, control, mouth routing and tool answer routes that answer
   // @spec DSRV-RTE-013, DASH-SRV-HTTP-004
   test("an accepted request whose publish fails, the server having no bus, is a 500 with no content type whose text begins `Error: `", async () => {
     const port = server().port;
-    const cases: [string, unknown, Record<string, string>][] = [
+    const cases: [string, Json, Record<string, string>][] = [
       ["/sink", { event: "playing", id: "a", seq: 0 }, {}],
       ["/control", { cmd: "mute" }, bearer],
       ["/control", { cmd: "say", id: ID, text: "hi" }, bearer],

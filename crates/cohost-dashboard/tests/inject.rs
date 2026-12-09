@@ -621,7 +621,7 @@ async fn text_refused_after(s: &Site, body: Value, text: &str) {
 
 // ------------------------------------------------------------------------------------------------------------ not running
 
-// @spec MOD-TEST-005, DSRV-RTE-020
+// @spec DSRV-RTE-020
 #[tokio::test]
 async fn service_level_text_for_a_unit_that_is_down_or_unknown_is_409_and_bus_level_is_never_refused()
  {
@@ -660,7 +660,7 @@ async fn service_level_text_for_a_unit_that_is_down_or_unknown_is_409_and_bus_le
     assert_eq!((r.status, r.text().as_str()), (400, BLANK));
 }
 
-// @spec MOD-TEST-005, DSRV-RTE-020
+// @spec DSRV-RTE-020
 #[tokio::test]
 async fn a_unit_that_is_degraded_is_accepted_and_the_other_unit_s_state_does_not_matter() {
     let s = site_with(&[("chat", "degraded"), ("tools", "ready")]).await;
@@ -836,8 +836,7 @@ async fn data_the_schema_refuses_is_400_with_the_dotted_paths_of_zod_s_issues_in
         json!({"reason": "r", "score": "high", "focus": {"x": 1}}),
     )
     .await;
-    let found = paths(&r);
-    assert!(found.starts_with(&["score".to_string()]), "{found:?}");
+    assert_eq!(paths(&r), ["score", "focus.kind", "focus.text"]);
     assert!(s.entries().is_empty(), "nothing is published");
     // the schema's refusal comes ahead of the not-running refusal
     let down = site_with(&[]).await;
@@ -925,7 +924,7 @@ async fn an_injected_brain_say_is_published_once_as_injected_and_never_as_a_cont
     assert_eq!(s.of("brain.say").len(), 2);
 }
 
-// @spec MOD-TEST-005, DSRV-RTE-020
+// @spec DSRV-RTE-020
 #[tokio::test]
 async fn an_injection_for_a_unit_that_is_down_or_unknown_is_409_after_the_checks_and_publishes_nothing()
  {
@@ -992,7 +991,7 @@ async fn a_publish_that_fails_is_a_500_with_no_content_type_and_error_and_the_me
     assert!(s.entries().is_empty());
 }
 
-// @spec DSRV-RTE-001, DSRV-RTE-019, DASH-HOST-002
+// @spec DSRV-RTE-001, DSRV-RTE-021, DASH-HOST-002
 #[tokio::test]
 async fn the_routes_are_exact_posts_on_the_full_surface_and_the_lan_listener_answers_404() {
     let s = site().await;

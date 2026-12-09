@@ -23,7 +23,7 @@ const SERVICE_KINDS: [&str; 3] = ["text", "image", "audio"];
 const PLATFORMS: [&str; 3] = ["twitch", "youtube", "discord"];
 
 /// Whether a request is one of the two routes': a `POST` to the exact path (DSRV-RTE-001).
-// @spec DSRV-RTE-001, DSRV-RTE-019
+// @spec DSRV-RTE-001, DSRV-RTE-019, DSRV-RTE-021
 pub fn is_inject_route(parts: &Parts, target: &Target) -> bool {
     parts.method == Method::POST && matches!(target.path.as_str(), "/inject/text" | "/inject/event")
 }
@@ -129,7 +129,7 @@ fn not_running(app: &App, unit: &str) -> Option<Response> {
 }
 
 /// Publishes the event and answers 202 with the id the bus gave it.
-// @spec DSRV-RTE-004, DSRV-RTE-013, DSRV-RTE-015
+// @spec DSRV-RTE-004, DSRV-RTE-013
 async fn publish_accepted(app: &App, event_type: &str, payload: Json) -> Result<Response, Fail> {
     let id = publish(&*app.bus, event_type, payload, now_ms())
         .await

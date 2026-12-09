@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TOKEN } from "./daemon.js";
-import { request, type Reply } from "./http.js";
+import { request, type Json, type Reply } from "./http.js";
 import { conformance } from "./suite.js";
 
 const bearer = { authorization: `Bearer ${TOKEN}` };
@@ -14,7 +14,7 @@ const headersOf = (r: Reply): Record<string, string> => {
   return out;
 };
 const post = (port: number, path: string, body: string | Buffer, headers: Record<string, string> = bearer) => request(port, path, { method: "POST", headers, body });
-const json = (port: number, path: string, body: unknown, headers: Record<string, string> = bearer) => post(port, path, JSON.stringify(body), headers);
+const json = (port: number, path: string, body: Json, headers: Record<string, string> = bearer) => post(port, path, JSON.stringify(body), headers);
 
 const LEVEL = "level must be 'service' or 'bus'";
 const AS = "as must be chat, speech, vision or tool";
@@ -71,7 +71,7 @@ conformance("the injection routes that answer without a bus", {}, (server) => {
     const port = server().port;
     const platform = "platform must be twitch, youtube or discord";
     const service = "service-level text injection supports only as: chat or tool; use level: bus for speech/vision";
-    const cases: [unknown, string][] = [
+    const cases: [Json, string][] = [
       [{}, LEVEL], [{ level: null, text: "x" }, LEVEL], [{ level: "nope", text: "x" }, LEVEL], [{ level: "Bus", text: "x" }, LEVEL], [{ level: "x", as: "y", text: " " }, LEVEL],
       [{ level: "bus", as: "weird", text: "x" }, AS], [{ level: "bus", as: 3, text: "x" }, AS], [{ level: "bus", as: "", text: "x" }, AS], [{ level: "bus", as: "weird", text: " " }, AS],
       [{ level: "bus", as: "tool", text: " " }, "as: tool is for level: service only"],
@@ -88,7 +88,7 @@ conformance("the injection routes that answer without a bus", {}, (server) => {
       [{ level: "bus", text: "hi", source: "desktop" }, SOURCE_ONLY], [{ level: "bus", as: "vision", text: "hi", source: "desktop" }, SOURCE_ONLY],
       [{ level: "service", text: "hi", source: "desktop" }, SOURCE_ONLY], [{ level: "service", as: "tool", text: "hi", source: "desktop" }, SOURCE_ONLY], [{ level: "bus", text: "hi", source: null }, SOURCE_ONLY],
       [{ level: "bus", as: "speech", text: "hi", source: 3 }, SOURCE_TAG], [{ level: "bus", as: "speech", text: "hi", source: null }, SOURCE_TAG], [{ level: "bus", as: "speech", text: "hi", source: ["desk"] }, SOURCE_TAG],
-      ...["Desktop", "1abc", "has space", "", "x_y", "-x", "desk\n", "dés", "a".repeat(33)].map((source): [unknown, string] => [{ level: "bus", as: "speech", text: "hi", source }, SOURCE_TAG]),
+      ...["Desktop", "1abc", "has space", "", "x_y", "-x", "desk\n", "dés", "a".repeat(33)].map((source): [Json, string] => [{ level: "bus", as: "speech", text: "hi", source }, SOURCE_TAG]),
     ];
     for (const [body, text] of cases) {
       const r = await json(port, "/inject/text", body);
@@ -99,7 +99,7 @@ conformance("the injection routes that answer without a bus", {}, (server) => {
   // @spec MOD-TEST-002, DSRV-RTE-019
   test("a unit that is no unit and a type that is no input of it are 400 with inject.ts's texts", async () => {
     const port = server().port;
-    const cases: [unknown, string][] = [
+    const cases: [Json, string][] = [
       [{ type: "chat.message", data: chat }, UNIT], [{ unit: "nope", type: "chat.message", data: chat }, UNIT], [{ unit: 7, type: "chat.message", data: chat }, UNIT],
       [{ unit: null, type: "chat.message" }, UNIT], [{ unit: "redis", type: "chat.message", data: chat }, UNIT], [{ unit: "tts-pocket", type: "chat.message", data: chat }, UNIT], [{ unit: "nope" }, UNIT],
       [{ unit: "cortex", type: "chat.message", data: chat }, "type must be one of cortex's test inputs: attention.focus"],
@@ -118,7 +118,7 @@ conformance("the injection routes that answer without a bus", {}, (server) => {
   test("data the schema refuses is 400 `{ok: false, issues}` as JSON with the dotted paths zod reports, ahead of the not-running refusal", async () => {
     const port = server().port;
     const say = { id: "s", text: "hi", emotion: "neutral" };
-    const cases: [unknown, string[]][] = [
+    const cases: [Json, string[]][] = [
       [{ unit: "salience", type: "chat.message", data: { platform: "irc", user: 7 } }, ["platform", "user", "text"]],
       [{ unit: "salience", type: "chat.message" }, [""]],
       [{ unit: "salience", type: "chat.message", data: null }, [""]],
@@ -126,6 +126,7 @@ conformance("the injection routes that answer without a bus", {}, (server) => {
       [{ unit: "salience", type: "chat.message", data: "x" }, [""]],
       [{ unit: "voice", type: "brain.say", data: { ...say, route: "file" } }, ["route"]],
       [{ unit: "voice", type: "brain.say", data: { ...say, route: ["file", 5] } }, ["route.1"]],
+      [{ unit: "cortex", type: "attention.focus", data: { reason: "r", score: "high", focus: { x: 1 } } }, ["score", "focus.kind", "focus.text"]],
     ];
     for (const [body, paths] of cases) {
       const r = await json(port, "/inject/event", body);
@@ -138,10 +139,10 @@ conformance("the injection routes that answer without a bus", {}, (server) => {
     }
   });
 
-  // @spec MOD-TEST-005, DSRV-RTE-020
+  // @spec DSRV-RTE-020
   test("an injection for a unit that is unknown is 409 `{ok: false, detail}` as JSON after the checks, and a bus-level text is not refused for it", async () => {
     const port = server().port;
-    const refused = async (path: string, body: unknown, unit: string) => {
+    const refused = async (path: string, body: Json, unit: string) => {
       const r = await json(port, path, body);
       assert.deepEqual([r.status, r.text, headersOf(r)], [409, JSON.stringify({ ok: false, detail: `service not running: ${unit}` }), { "content-type": "application/json" }], JSON.stringify(body));
     };
@@ -177,7 +178,7 @@ conformance("the injection routes that answer without a bus", {}, (server) => {
     }
   });
 
-  // @spec DASH-HOST-002, DSRV-RTE-019
+  // @spec DASH-HOST-002, DSRV-RTE-021
   test("the LAN listener answers 404 for both routes, with or without the token", async () => {
     const lan = server().lanPort;
     for (const path of ["/inject/text", "/inject/event"]) {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Bus } from "@cohost/bus";
 import { TOKEN } from "./daemon.js";
 import { openFeed, type FeedClient } from "./feed-client.js";
-import { request, type Reply } from "./http.js";
+import { request, type Json, type Reply } from "./http.js";
 import { REDIS, clean, redisRun, xadd } from "./redis.js";
 import { conformance } from "./suite.js";
 
@@ -284,8 +284,8 @@ const headersOf = (r: Reply): Record<string, string> => {
   for (const [k, v] of r.headers) if (!["date", "connection", "keep-alive", "content-length", "transfer-encoding"].includes(k)) out[k] = v.join(", ");
   return out;
 };
-const json = (port: number, path: string, body: unknown, headers: Record<string, string> = bearer) => request(port, path, { method: "POST", headers, body: JSON.stringify(body) });
-const post = (port: number, path: string, body: unknown) => request(port, path, { method: "POST", headers: bearer, body: JSON.stringify(body) });
+const json = (port: number, path: string, body: Json, headers: Record<string, string> = bearer) => request(port, path, { method: "POST", headers, body: JSON.stringify(body) });
+const post = (port: number, path: string, body: Json) => request(port, path, { method: "POST", headers: bearer, body: JSON.stringify(body) });
 
 // The /viewers routes that reach memory. They run in this file, so no other file's server shares the streams a fake memory reads and
 // writes, and a feed client first makes sure the server's events tail is running before a reply is written.
@@ -340,7 +340,7 @@ conformance("the /viewers routes over a Redis, with a fake memory", { needsRedis
     const m = memory(() => ({ ok: true, data: {} }));
     try {
       const port = server().port;
-      const sent: [string, string, unknown, Record<string, unknown>][] = [
+      const sent: [string, string, Json | undefined, Record<string, unknown>][] = [
         ["GET", "/viewers?q=a%20b+c", undefined, { op: "list", query: "a b c" }],
         ["GET", "/viewers/", undefined, { op: "list" }],
         ["GET", "/viewers?q=", undefined, { op: "list" }],
@@ -575,7 +575,7 @@ conformance("the injection routes over a Redis", { needsRedis: true }, (server, 
     await clean();
     const port = server().port;
     await seed(port, ...UP("chat", "tools"));
-    const bodies: unknown[] = [
+    const bodies: (Json | string)[] = [
       { level: "bus", text: "  hi   there ", user: "bob", isMod: true },
       { level: "bus", as: null, text: "yo", user: "" },
       { level: "bus", as: "chat", text: " a  b﻿\u0085c\t\n d ", platform: "youtube", isSub: true, remember: true, user: "u" },
@@ -613,7 +613,7 @@ conformance("the injection routes over a Redis", { needsRedis: true }, (server, 
     await seed(port, ...UP("salience", "avatar", "memory", "voice", "cortex"));
     const say = { id: "s1", text: "testing", emotion: "happy" };
     const bodies = [
-      { unit: "salience", type: "chat.message", data: chat },
+      { unit: "salience", type: "chat.message", data: { platform: "twitch", user: "bob", text: "hi" } },
       { unit: "salience", type: "vision.summary", data: { text: "boss", injected: false, extra: 1 } },
       { unit: "salience", type: "speech.heard", data: { speaker: "al", text: "hi", durationMs: 5, remember: true } },
       { unit: "avatar", type: "affect.state", data: { valence: 0.2, arousal: 0.3, mood: "neutral" } },
@@ -635,16 +635,16 @@ conformance("the injection routes over a Redis", { needsRedis: true }, (server, 
     agree(kind, "event injections", rows);
   });
 
-  // @spec MOD-TEST-005, DSRV-RTE-020
+  // @spec DSRV-RTE-020
   test("an injection for a unit whose latest heartbeat is stopping is 409 and publishes nothing, and one for a degraded unit is accepted", async () => {
     await clean();
     const port = server().port;
     await seed(port, { affect: "stopping", chat: "stopping", cortex: "degraded", tools: "ready" }, { affect: "down", chat: "down", cortex: "degraded", tools: "up" });
-    const refused = async (path: string, body: unknown, unit: string) => {
+    const refused = async (path: string, body: Json, unit: string) => {
       const r = await json(port, path, body);
       assert.deepEqual([r.status, r.text, headersOf(r)], [409, JSON.stringify({ ok: false, detail: `service not running: ${unit}` }), { "content-type": "application/json" }], JSON.stringify(body));
     };
-    await refused("/inject/event", { unit: "affect", type: "chat.message", data: chat }, "affect");
+    await refused("/inject/event", { unit: "affect", type: "chat.message", data: chat("hi") }, "affect");
     await refused("/inject/text", { level: "service", text: "hi" }, "chat");
     assert.deepEqual(await published(), []);
     // the other units' states do not matter: chat is down and tools is up
@@ -661,7 +661,7 @@ conformance("the injection routes over a Redis", { needsRedis: true }, (server, 
     await clean();
     const port = server().port;
     await seed(port, ...UP("salience", "voice"));
-    const bad = async (body: unknown, paths: string[]) => {
+    const bad = async (body: Json, paths: string[]) => {
       const r = await json(port, "/inject/event", body);
       assert.deepEqual([r.status, headersOf(r)], [400, { "content-type": "application/json" }], JSON.stringify(body));
       const j = JSON.parse(r.text) as { ok: boolean; issues: { path: string; message: string }[] };

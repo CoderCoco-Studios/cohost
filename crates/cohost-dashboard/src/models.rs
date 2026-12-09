@@ -291,8 +291,9 @@ pub enum HeadVerdict {
     Need(usize),
     Error(Text),
     /// `judgeHead` throws where it converts an `extensionsRequired` entry to text and `String(entry)` throws (DSRV-RTE-082): there is no
-    /// verdict, and a listing gives the file the error of a file that cannot be read.
-    Throws,
+    /// verdict, and a listing gives the file the error of a file that cannot be read. The text is what `Object.prototype.toString.call`
+    /// gives the entry that threw (`[object Object]` or `[object Array]`), which an upload's refusal names (DSRV-RTE-106).
+    Throws(&'static str),
     Ok {
         total: u32,
         meta: Meta,
@@ -305,7 +306,7 @@ impl HeadVerdict {
         match self {
             HeadVerdict::Need(n) => obj(vec![("need", Json::Num(*n as f64))]),
             HeadVerdict::Error(e) => obj(vec![("error", Json::Str(e.clone()))]),
-            HeadVerdict::Throws => obj(vec![("throws", Json::Bool(true))]),
+            HeadVerdict::Throws(_) => obj(vec![("throws", Json::Bool(true))]),
             HeadVerdict::Ok { total, meta } => obj(vec![
                 ("ok", Json::Bool(true)),
                 ("total", Json::Num(f64::from(*total))),
@@ -585,7 +586,11 @@ pub fn judge_head(buf: &[u8]) -> HeadVerdict {
             if !matches!(e, Json::Str(t) if t.as_str().is_some_and(|n| SUPPORTED_EXTENSIONS.contains(&n)))
             {
                 let Some(named) = js_string(e) else {
-                    return HeadVerdict::Throws;
+                    return HeadVerdict::Throws(if matches!(e, Json::Arr(_)) {
+                        "[object Array]"
+                    } else {
+                        "[object Object]"
+                    });
                 };
                 let mut message: Vec<u16> = "extensionsRequired names ".encode_utf16().collect();
                 message.extend(named);
@@ -673,12 +678,20 @@ pub enum JudgeEvent {
     Judging(String),
 }
 
+/// The name a probe is given for the judgement of an upload's head.
+#[doc(hidden)]
+pub const UPLOAD_PROBE_NAME: &str = "<upload>";
+
 #[doc(hidden)]
 pub type JudgeProbe = Arc<dyn Fn(JudgeEvent) + Send + Sync>;
 
 /// A seam a test installs to fail the write of an upload's chunk: called before each write, it gives the error the write is to fail with.
 #[doc(hidden)]
 pub type WriteFault = Arc<dyn Fn() -> Option<io::Error> + Send + Sync>;
+
+/// A seam a test installs to act just before a commit links the temporary file to its name, as a writer outside the process would.
+#[doc(hidden)]
+pub type LinkHook = Arc<dyn Fn() + Send + Sync>;
 
 /// A temporary upload file the store created in its own folder; the only path `ModelStore::commit` takes besides a `ModelName`.
 #[derive(Debug)]
@@ -727,6 +740,7 @@ pub struct ModelStore {
     judging: Mutex<()>,
     probe: Option<JudgeProbe>,
     fault: Option<WriteFault>,
+    link_hook: Option<LinkHook>,
     /// Whether an upload holds the slot (DSRV-RTE-100).
     slot: AtomicBool,
 }
@@ -778,7 +792,7 @@ fn judge_file(path: &Path, size: u64) -> Head {
             HeadVerdict::Ok { meta, .. } => return Head::Meta(meta),
             HeadVerdict::Error(e) => return Head::Error(e),
             // Node's `judgeHead` threw a TypeError, which has no code (DSRV-RTE-082).
-            HeadVerdict::Throws => return cannot_read("unknown error"),
+            HeadVerdict::Throws(_) => return cannot_read("unknown error"),
             HeadVerdict::Need(need) => {
                 if need as u64 > size {
                     return ends_inside();
@@ -810,6 +824,7 @@ impl ModelStore {
             judging: Mutex::new(()),
             probe: None,
             fault: None,
+            link_hook: None,
             slot: AtomicBool::new(false),
         }
     }
@@ -818,6 +833,13 @@ impl ModelStore {
     #[doc(hidden)]
     pub fn with_write_fault(mut self, fault: WriteFault) -> ModelStore {
         self.fault = Some(fault);
+        self
+    }
+
+    /// A store that calls `hook` just before a commit links the temporary file to its name (DSRV-RTE-104).
+    #[doc(hidden)]
+    pub fn with_link_hook(mut self, hook: LinkHook) -> ModelStore {
+        self.link_hook = Some(hook);
         self
     }
 
@@ -875,6 +897,40 @@ impl ModelStore {
 
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// Judges the head of an upload under the same lock as a listing's judgement, so that the JSON chunks of up to 16 MiB are never parsed
+    /// at once (DSRV-RTE-085). A test's probe sees it as the file `<upload>`, a name no stored model can have. The lock is held only for
+    /// the judgement, on the blocking pool, and never across an await.
+    // @spec DSRV-RTE-085
+    pub fn judge_upload(&self, buf: &[u8]) -> HeadVerdict {
+        let _one = match self.judging.try_lock() {
+            Ok(g) => g,
+            Err(TryLockError::Poisoned(p)) => p.into_inner(),
+            Err(TryLockError::WouldBlock) => {
+                if let Some(probe) = &self.probe {
+                    probe(JudgeEvent::Waiting(UPLOAD_PROBE_NAME.to_string()));
+                }
+                self.judging.lock().unwrap_or_else(|e| e.into_inner())
+            }
+        };
+        if let Some(probe) = &self.probe {
+            probe(JudgeEvent::Judging(UPLOAD_PROBE_NAME.to_string()));
+        }
+        judge_head(buf)
+    }
+
+    /// `judge_upload` on the blocking pool; the buffer comes back with the verdict.
+    pub async fn judge_upload_async(
+        self: &Arc<Self>,
+        buf: Vec<u8>,
+    ) -> Result<(Vec<u8>, HeadVerdict), Fail> {
+        let store = self.clone();
+        blocking(move || {
+            let v = store.judge_upload(&buf);
+            (buf, v)
+        })
+        .await
     }
 
     /// The names in the folder that a `String` holds, empty when the folder does not exist yet.
@@ -1076,6 +1132,9 @@ impl ModelStore {
         if replace {
             std::fs::rename(&tmp.path, &dest)?;
             return Ok(Commit::Ok);
+        }
+        if let Some(hook) = &self.link_hook {
+            hook();
         }
         match std::fs::hard_link(&tmp.path, &dest) {
             Ok(()) => Ok(Commit::Ok),

@@ -14,6 +14,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -790,6 +791,11 @@ async fn a_header_whose_total_passes_max_bytes_is_refused_413_as_soon_as_the_hea
         r#"{"ok":false,"detail":"the header says 100000 bytes, over dashboard.models.max_bytes"}"#
     );
     assert!(r.ls().is_empty());
+    assert_eq!(
+        up(&r, "?name=Next.vrm", &model("n", 8)).await.status,
+        201,
+        "the slot is free after the 413"
+    );
 }
 
 // ----------------------------------------------------------------------------------------------------------------- the stream
@@ -924,6 +930,11 @@ async fn a_bad_head_is_400_with_the_judges_text_as_soon_as_it_is_read_with_the_f
         assert_eq!(x.header("connection").as_deref(), Some("close"), "{why}");
         assert!(r.ls().is_empty(), "{why}: nothing left behind");
     }
+    assert_eq!(
+        up(&r, "?name=Next.vrm", &model("n", 8)).await.status,
+        201,
+        "the slot is free after the 400"
+    );
 }
 
 // @spec DASH-AV-MDL-026, DASH-AV-MDL-025
@@ -984,7 +995,7 @@ async fn a_body_shorter_or_longer_than_the_headers_total_and_one_that_ends_insid
 
 // @spec DASH-AV-MDL-028, DASH-AV-MDL-019, DSRV-RTE-104
 #[tokio::test]
-async fn without_replace_the_file_is_linked_and_a_name_that_appeared_meanwhile_is_409_with_replace_it_is_renamed_and_the_temporary_file_is_always_removed()
+async fn a_name_stored_while_the_body_streams_is_409_at_the_first_recheck_without_replace_the_file_is_linked_and_with_replace_it_is_renamed()
  {
     let r = rig(&[], "").await;
     let (mut held, whole) = hold(&r, "Race").await;
@@ -992,12 +1003,20 @@ async fn without_replace_the_file_is_linked_and_a_name_that_appeared_meanwhile_i
     held.write(&whole[HEAD_BYTES..]).await.unwrap();
     let x = held.answer().await;
     assert_eq!(x.status, 409);
-    assert_eq!(json(&x)["name"], "Race.vrm");
+    assert_eq!(
+        x.text(),
+        r#"{"ok":false,"detail":"a model of that name is stored; replace=1 replaces it","name":"Race.vrm"}"#
+    );
     assert_eq!(
         std::fs::read_to_string(r.models.join("Race.vrm")).unwrap(),
         "taken by hand"
     );
     assert_eq!(r.ls(), ["Race.vrm"], "the temporary file is removed");
+    assert_eq!(
+        up(&r, "?name=Next.vrm", &model("n", 8)).await.status,
+        201,
+        "the slot is free after the 409"
+    );
 
     assert_eq!(
         up(&r, "?name=Fresh.vrm", &model("fresh", 8)).await.status,
@@ -1308,6 +1327,12 @@ async fn the_count_is_checked_again_at_the_commit_for_a_file_stored_while_the_bo
     );
     assert_eq!(r.stored(), ["One.vrm", "Other.vrm"]);
     assert!(r.incoming().is_empty());
+    std::fs::remove_file(r.models.join("Other.vrm")).unwrap();
+    assert_eq!(
+        up(&r, "?name=Next.vrm", &model("n", 8)).await.status,
+        201,
+        "the slot is free after the 409"
+    );
 }
 
 // @spec DSRV-RTE-105
@@ -1333,4 +1358,234 @@ async fn a_commit_that_fails_with_an_operating_system_error_is_500_with_its_name
         201,
         "the slot is free"
     );
+}
+
+// ------------------------------------------------------------------------------------------------- the checks before the file
+
+// @spec DSRV-RTE-106, DSRV-RTE-082
+#[tokio::test]
+async fn a_head_judgement_that_throws_is_400_naming_the_entry_as_object_prototype_to_string_does_and_the_listing_keeps_its_error()
+ {
+    let r = rig(&[], "").await;
+    let cases = [
+        (
+            r#","extensionsRequired":[{"toString":1}]"#,
+            "[object Object]",
+        ),
+        (
+            r#","extensionsRequired":["VRM",[{"toString":1}]]"#,
+            "[object Array]",
+        ),
+        (
+            r#","extensionsRequired":[[[{"toString":"x"}],2]]"#,
+            "[object Array]",
+        ),
+    ];
+    for (extra, tag) in cases {
+        let x = up(&r, "?name=Odd.vrm", &glb_of(extra).bytes()).await;
+        assert_eq!(x.status, 400, "{extra}: {}", x.text());
+        assert_eq!(
+            x.text(),
+            format!(
+                r#"{{"ok":false,"detail":"extensionsRequired names {tag}, which the renderer does not load"}}"#
+            ),
+            "{extra}"
+        );
+        assert_eq!(x.header("connection").as_deref(), Some("close"));
+        assert!(r.ls().is_empty(), "{extra}: nothing left behind");
+    }
+    assert_eq!(
+        up(&r, "?name=Next.vrm", &model("n", 8)).await.status,
+        201,
+        "the slot is free"
+    );
+    // A file of that kind already in the folder is listed as a file that cannot be read.
+    seed_file(
+        &r.models,
+        "Odd.vrm",
+        &glb_of(r#","extensionsRequired":[{"toString":1}]"#).bytes(),
+    );
+    let listing = json(&get(r.port, "/avatar/models").await);
+    let odd = listing["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] == "Odd.vrm")
+        .unwrap()
+        .clone();
+    assert_eq!(odd["error"], "the file cannot be read (unknown error)");
+}
+
+/// A server whose model folder exists and cannot be written, or `None` (after saying why) when the effective user is root.
+async fn unwritable(limits: ModelLimits) -> Option<Rig> {
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("skipped: the effective uid is 0, which ignores the permission bits");
+        return None;
+    }
+    let r = rig_limits(&[("One.vrm", model("one", 8))], limits).await;
+    std::fs::set_permissions(&r.models, std::fs::Permissions::from_mode(0o555)).unwrap();
+    Some(r)
+}
+
+// @spec DSRV-RTE-101
+#[tokio::test]
+async fn a_first_chunk_with_a_bad_head_or_over_the_limit_is_answered_before_any_temporary_file_is_made()
+ {
+    let limits = ModelLimits {
+        max_bytes: 4096,
+        ..ModelLimits::default()
+    };
+    let Some(r) = unwritable(limits).await else {
+        return;
+    };
+    let auth = bearer();
+    let mut bad = glb_of("");
+    bad.magic = b"gltf";
+    let mut big_head = glb_of("");
+    big_head.declared_total = Some(100_000);
+    let cases: Vec<(&str, Vec<u8>, u16)> = vec![
+        ("a bad head", bad.bytes(), 400),
+        ("a total over the limit", big_head.bytes(), 413),
+        ("a chunk over the limit", vec![0u8; 5000], 413),
+    ];
+    let mut got = Vec::new();
+    for (why, body, _) in &cases {
+        let mut o = open(&r, "?name=New.vrm", &[("Authorization", &auth)], None).await;
+        o.write(body).await.unwrap(); // one chunk, and no end of the body
+        got.push((why, o.answer().await));
+    }
+    let listed = r.ls();
+    std::fs::set_permissions(&r.models, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for ((why, x), (_, _, status)) in got.iter().zip(&cases) {
+        assert_eq!(x.status, *status, "{why}: {}", x.text());
+    }
+    assert_eq!(listed, ["One.vrm"], "no temporary file was made");
+    assert_eq!(
+        up(&r, "?name=Next.vrm", &model("n", 8)).await.status,
+        201,
+        "the slot is free"
+    );
+}
+
+// ------------------------------------------------------------------------------------------------------------ the commit's link
+
+// @spec DSRV-RTE-104
+#[tokio::test]
+async fn a_name_taken_between_the_last_listing_and_the_link_is_409_stored_meanwhile_with_the_file_left_alone()
+ {
+    let make: Box<dyn FnOnce(PathBuf) -> ModelStore> = Box::new(|folder| {
+        let once = AtomicBool::new(true);
+        ModelStore::new(folder.clone()).with_link_hook(Arc::new(move || {
+            if once.swap(false, Ordering::SeqCst) {
+                std::fs::write(folder.join("Race.vrm"), "taken by hand").unwrap();
+            }
+        }))
+    });
+    let r = rig_with(
+        &[],
+        "",
+        ModelLimits::default(),
+        Some(make),
+        Timeouts::default(),
+    )
+    .await;
+    let x = up(&r, "?name=Race.vrm", &model("race", 8)).await;
+    assert_eq!(x.status, 409, "{}", x.text());
+    assert_eq!(
+        x.text(),
+        r#"{"ok":false,"detail":"a model of that name was stored meanwhile","name":"Race.vrm"}"#
+    );
+    assert_eq!(x.header("connection").as_deref(), Some("close"));
+    assert_eq!(r.read("Race.vrm"), b"taken by hand");
+    assert_eq!(r.ls(), ["Race.vrm"], "the temporary file is removed");
+    assert_eq!(
+        up(&r, "?name=Next.vrm", &model("n", 8)).await.status,
+        201,
+        "the slot is free after the 409"
+    );
+}
+
+// ------------------------------------------------------------------------------------------------------------- the idle timer
+
+// @spec DSRV-RTE-107
+#[tokio::test]
+async fn the_idle_limit_times_the_wait_for_the_next_frame_so_a_write_that_stalls_past_it_is_not_a_408()
+ {
+    let (entered_tx, entered) = mpsc::channel::<()>();
+    let (release, gate) = mpsc::channel::<()>();
+    let (entered_tx, gate) = (Mutex::new(entered_tx), Mutex::new(gate));
+    let first = AtomicBool::new(true);
+    let make: Box<dyn FnOnce(PathBuf) -> ModelStore> = Box::new(move |folder| {
+        ModelStore::new(folder).with_write_fault(Arc::new(move || {
+            if first.swap(false, Ordering::SeqCst) {
+                entered_tx.lock().unwrap().send(()).unwrap();
+                // The first write is held until the test lets it go; a hold nobody ends fails the test instead of hanging it.
+                gate.lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(60))
+                    .unwrap();
+            }
+            None
+        }))
+    });
+    let idle = Duration::from_millis(200);
+    let limits = ModelLimits {
+        idle,
+        ..ModelLimits::default()
+    };
+    let r = rig_with(&[], "", limits, Some(make), Timeouts::default()).await;
+    let whole = model("stall", 64);
+    let mut o = open_authorised(&r, "?name=Stall.vrm", &whole, whole.len()).await;
+    tokio::task::spawn_blocking(move || entered.recv_timeout(Duration::from_secs(60)).unwrap())
+        .await
+        .unwrap();
+    // The write is pending; no body frame is awaited, so the idle limit has nothing to time however long the write takes.
+    tokio::time::sleep(idle * 4).await;
+    release.send(()).unwrap();
+    let x = o.answer().await;
+    assert_eq!(x.status, 201, "{}", x.text());
+    assert_eq!(r.read("Stall.vrm"), whole);
+}
+
+// ------------------------------------------------------------------------------------------------------------- the error names
+
+// @spec DSRV-RTE-105
+#[test]
+fn an_operating_system_error_is_named_as_libuv_names_it() {
+    let path = Path::new("/models");
+    for (errno, line) in [
+        (libc::EFBIG, "EFBIG: file too large, write"),
+        (libc::EMLINK, "EMLINK: too many links, write"),
+        (libc::ENOTEMPTY, "ENOTEMPTY: directory not empty, write"),
+        (libc::EXDEV, "EXDEV: cross-device link not permitted, write"),
+        (libc::ENOSPC, "ENOSPC: no space left on device, write"),
+        (libc::EACCES, "EACCES: permission denied, write"),
+    ] {
+        assert_eq!(
+            routes::Fail::io(&io::Error::from_raw_os_error(errno), "write", path),
+            routes::Fail::Error(format!("Error: {line} '/models'")),
+            "{errno}"
+        );
+    }
+}
+
+// @spec DSRV-RTE-105
+#[tokio::test]
+async fn a_write_that_fails_with_a_named_error_other_than_a_full_disk_is_500_with_its_name() {
+    let make: Box<dyn FnOnce(PathBuf) -> ModelStore> = Box::new(|folder| {
+        ModelStore::new(folder)
+            .with_write_fault(Arc::new(|| Some(io::Error::from_raw_os_error(libc::EFBIG))))
+    });
+    let r = rig_with(
+        &[],
+        "",
+        ModelLimits::default(),
+        Some(make),
+        Timeouts::default(),
+    )
+    .await;
+    let x = up(&r, "?name=Big.vrm", &model("b", 8)).await;
+    assert_eq!(x.status, 500);
+    assert_eq!(x.text(), r#"{"ok":false,"detail":"EFBIG"}"#);
+    assert!(r.ls().is_empty());
 }

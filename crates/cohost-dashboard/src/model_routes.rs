@@ -8,7 +8,7 @@ use crate::guards::{Target, latin1};
 use crate::js::{decode_uri_component, trim};
 use crate::models::{
     Commit, Head, HeadVerdict, MODEL_MAX_COUNT, MODEL_MAX_TOTAL_BYTES, ModelName, Pending, Stored,
-    derived_name, hex, judge_head, same_model,
+    derived_name, hex, same_model,
 };
 use crate::routes::{App, Fail, blocking, errno_text, to_the_end};
 use axum::body::Body;
@@ -441,7 +441,7 @@ fn stop(status: StatusCode, detail: impl Into<Text>) -> Got {
 /// before the next is taken from the request (DSRV-RTE-101), the cap is refused at the first chunk over it (DASH-AV-MDL-021), and no
 /// chunk for the idle limit is a 408 (DASH-AV-MDL-023). Only the head is ever held in memory besides one chunk. Every return but `Done`
 /// drops the temporary file, so it is removed before the answer.
-// @spec DASH-AV-MDL-021, DASH-AV-MDL-023, DASH-AV-MDL-024, DASH-AV-MDL-027, DSRV-RTE-101
+// @spec DASH-AV-MDL-021, DASH-AV-MDL-023, DASH-AV-MDL-024, DASH-AV-MDL-027, DSRV-RTE-101, DSRV-RTE-106, DSRV-RTE-107
 async fn stream_body(app: &Arc<App>, mut body: Body) -> Got {
     let (store, limits) = (&app.models.store, app.models.limits);
     let mut pending: Option<Pending> = None;
@@ -463,14 +463,7 @@ async fn stream_body(app: &Arc<App>, mut body: Body) -> Got {
             continue;
         }
         received += chunk.len() as u64;
-        // The temporary file is made at the first byte, once the idle timer is running (DSRV-RTE-101).
-        if pending.is_none() {
-            match store.begin_async().await {
-                Ok(p) => pending = Some(p),
-                Err(e) => return Got::Failed(e),
-            }
-        }
-        let file = pending.as_mut().expect("the temporary file is open");
+        // The size and the head are judged before the temporary file is made, so a chunk that stops the upload makes none, as in Node.
         if received > limits.max_bytes {
             return stop(
                 StatusCode::PAYLOAD_TOO_LARGE,
@@ -480,47 +473,59 @@ async fn stream_body(app: &Arc<App>, mut body: Body) -> Got {
                 ),
             );
         }
-        if total.is_some() {
-            if let Err(e) = store.write_async(file, chunk).await {
+        let mut first_write: Option<Bytes> = None;
+        if total.is_none() {
+            head.extend_from_slice(&chunk);
+            if head.len() >= need {
+                let buf = std::mem::take(&mut head);
+                // A JSON chunk is up to 16 MiB, so the judgement is made off the async threads, one at a time (DSRV-RTE-085).
+                let Ok((buf, verdict)) = store.judge_upload_async(buf).await else {
+                    return Got::Failed(io::Error::other("the head judgement failed"));
+                };
+                match verdict {
+                    HeadVerdict::Need(n) => {
+                        need = n;
+                        head = buf;
+                    }
+                    HeadVerdict::Error(text) => return Got::Stop(StatusCode::BAD_REQUEST, text),
+                    // Node's `judgeHead` throws inside the `data` handler, which ends the process there (a defect left to the owner);
+                    // here it is refused as the other head checks are, naming the entry as `Object.prototype.toString` does (DSRV-RTE-106).
+                    HeadVerdict::Throws(tag) => {
+                        return stop(
+                            StatusCode::BAD_REQUEST,
+                            format!(
+                                "extensionsRequired names {tag}, which the renderer does not load"
+                            ),
+                        );
+                    }
+                    HeadVerdict::Ok { total: t, .. } => {
+                        if u64::from(t) > limits.max_bytes {
+                            return stop(
+                                StatusCode::PAYLOAD_TOO_LARGE,
+                                format!(
+                                    "the header says {t} bytes, over dashboard.models.max_bytes"
+                                ),
+                            );
+                        }
+                        total = Some(u64::from(t));
+                        first_write = Some(Bytes::from(buf));
+                    }
+                }
+            }
+        } else {
+            first_write = Some(chunk);
+        }
+        // The temporary file is made once a chunk has passed, with the idle timer running (DSRV-RTE-101).
+        if pending.is_none() {
+            match store.begin_async().await {
+                Ok(p) => pending = Some(p),
+                Err(e) => return Got::Failed(e),
+            }
+        }
+        if let Some(bytes) = first_write {
+            let file = pending.as_mut().expect("the temporary file is open");
+            if let Err(e) = store.write_async(file, bytes).await {
                 return Got::Failed(e);
-            }
-            continue;
-        }
-        head.extend_from_slice(&chunk);
-        if head.len() < need {
-            continue;
-        }
-        let buf = std::mem::take(&mut head);
-        // A JSON chunk is up to 16 MiB, so the judgement is made off the async threads.
-        let Ok((buf, verdict)) = blocking(move || {
-            let v = judge_head(&buf);
-            (buf, v)
-        })
-        .await
-        else {
-            return Got::Failed(io::Error::other("the head judgement failed"));
-        };
-        match verdict {
-            HeadVerdict::Need(n) => {
-                need = n;
-                head = buf;
-            }
-            HeadVerdict::Error(text) => return Got::Stop(StatusCode::BAD_REQUEST, text),
-            // Node's `judgeHead` throws inside the `data` handler, which ends the process there; the upload fails as a write does.
-            HeadVerdict::Throws => {
-                return Got::Failed(io::Error::other("the head judgement threw"));
-            }
-            HeadVerdict::Ok { total: t, .. } => {
-                if u64::from(t) > limits.max_bytes {
-                    return stop(
-                        StatusCode::PAYLOAD_TOO_LARGE,
-                        format!("the header says {t} bytes, over dashboard.models.max_bytes"),
-                    );
-                }
-                total = Some(u64::from(t));
-                if let Err(e) = store.write_async(file, Bytes::from(buf)).await {
-                    return Got::Failed(e);
-                }
             }
         }
     }
@@ -601,9 +606,15 @@ async fn commit_upload(
                 Some(name.as_str()),
             );
         }
-        let dest = existing
-            .and_then(|e| ModelName::new(&e.name))
-            .unwrap_or_else(|| name.clone());
+        // A listed name is in the grammar, so the stored spelling always parses; were it not, renaming over another spelling would be worse
+        // than failing.
+        let dest = match existing {
+            Some(e) => match ModelName::new(&e.name) {
+                Some(n) => n,
+                None => return Ok(failure(None)),
+            },
+            None => name.clone(),
+        };
         let committed = store
             .commit_async(&pending, dest.clone(), existing.is_some())
             .await;

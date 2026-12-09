@@ -87,6 +87,7 @@ impl Fail {
 }
 
 /// An errno's name and libuv's description of it, as Node's errors carry them.
+// @spec DSRV-RTE-105
 pub(crate) fn errno_text(n: i32) -> Option<(&'static str, &'static str)> {
     Some(match n {
         libc::EPERM => ("EPERM", "operation not permitted"),
@@ -106,6 +107,10 @@ pub(crate) fn errno_text(n: i32) -> Option<(&'static str, &'static str)> {
         libc::ENAMETOOLONG => ("ENAMETOOLONG", "name too long"),
         libc::ELOOP => ("ELOOP", "too many symbolic links encountered"),
         libc::ETXTBSY => ("ETXTBSY", "text file is busy"),
+        libc::EFBIG => ("EFBIG", "file too large"),
+        libc::EMLINK => ("EMLINK", "too many links"),
+        libc::ENOTEMPTY => ("ENOTEMPTY", "directory not empty"),
+        libc::EXDEV => ("EXDEV", "cross-device link not permitted"),
         _ => return None,
     })
 }

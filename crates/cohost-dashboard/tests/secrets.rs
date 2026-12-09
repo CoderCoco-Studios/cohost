@@ -1216,7 +1216,8 @@ async fn a_client_that_leaves_while_its_write_waits_in_the_queue_keeps_its_place
     .await;
     tokio::time::sleep(SETTLE).await;
     drop(leaver);
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // Long enough that the second request has been through the gate, which is slow under load, before the third is sent.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
     let third = {
         let s = s.clone();
         let url = url.clone();

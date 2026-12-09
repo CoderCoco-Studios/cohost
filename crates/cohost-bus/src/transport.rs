@@ -378,14 +378,14 @@ fn raw_entry(id: String, fields: &[Vec<u8>]) -> RawEntry {
     }
 }
 
-/// A flat field list as `(name, value)` pairs; a last name with no value is ignored.
-fn field_pairs(fields: &[Vec<u8>]) -> Vec<(Vec<u8>, Vec<u8>)> {
-    fields
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|[name, value]| (name.clone(), value.clone()))
-        .collect()
+/// A flat field list as `(name, value)` pairs, moving each name and value; a last name with no value is ignored.
+fn field_pairs(fields: Vec<Vec<u8>>) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut pairs = Vec::with_capacity(fields.len() / 2);
+    let mut it = fields.into_iter();
+    while let (Some(name), Some(value)) = (it.next(), it.next()) {
+        pairs.push((name, value));
+    }
+    pairs
 }
 
 /// The entries of an `XREAD` / `XREADGROUP` reply for one stream; `None` when nothing was read.
@@ -1015,7 +1015,7 @@ impl Reader {
                 list.into_iter()
                     .map(|(id, f)| StreamEntry {
                         id,
-                        fields: field_pairs(&f),
+                        fields: field_pairs(f),
                     })
                     .collect()
             }))
@@ -1046,7 +1046,7 @@ mod tests {
             f(b"2"),
         ];
         assert_eq!(
-            field_pairs(&flat),
+            field_pairs(flat),
             vec![
                 (f(b"ts"), f(b"1")),
                 (f(b"data"), f(&[0xff, 0x7b])),
@@ -1054,10 +1054,10 @@ mod tests {
             ]
         );
         assert_eq!(
-            field_pairs(&[f(b"a"), f(b"b"), f(b"orphan")]),
+            field_pairs(vec![f(b"a"), f(b"b"), f(b"orphan")]),
             vec![(f(b"a"), f(b"b"))]
         );
-        assert!(field_pairs(&[]).is_empty());
+        assert!(field_pairs(Vec::new()).is_empty());
     }
 
     // @spec BUS-TIMER-002

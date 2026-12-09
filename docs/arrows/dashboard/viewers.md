@@ -4,7 +4,7 @@ The Viewers page: its master and detail layout, its routes, their access protect
 
 ## Status
 
-**MAPPED.** 24 specs: 24 implemented, 0 gaps, 0 deferred. Every stored viewer note is listed with its deletions, can be deleted or restored, and the regular flag is set here; every `/viewers` route, reads included, passes the one gate, and viewer notes never travel on `/ws` (DASH-SRV-FEED-007).
+**MAPPED.** 27 specs: 27 implemented, 0 gaps, 0 deferred. Every stored viewer note is listed with its deletions, can be deleted or restored, and the regular flag is set here; every `/viewers` route, reads included, passes the one gate, and viewer notes never travel on `/ws` (DASH-SRV-FEED-007).
 
 Orientation:
 
@@ -21,7 +21,7 @@ Orientation:
 - docs/intent/dashboard/viewers/viewers-design.md
 
 ### EARS
-- docs/intent/dashboard/viewers/viewers-specs.md (24 specs, prefix `DASH-VIEWERS`: 24 `[x]`, 0 `[ ]`, 0 `[D]`)
+- docs/intent/dashboard/viewers/viewers-specs.md (27 specs, prefix `DASH-VIEWERS`: 27 `[x]`, 0 `[ ]`, 0 `[D]`)
 
 ### Tests
 `@spec DASH-VIEWERS-` annotations are in:
@@ -30,12 +30,17 @@ Orientation:
 - services/dashboard/test/ui/viewers.test.tsx
 - services/dashboard/test/ui/visual-defects.test.tsx
 - services/dashboard/test/viewers.test.ts
+- services/dashboard/test/conformance/viewers.test.ts
+- services/dashboard/test/conformance/feed-redis.test.ts
+- crates/cohost-dashboard/tests/viewers.rs
 
 ### Code
 `@spec DASH-VIEWERS-` annotations are in:
 - services/dashboard/src/feed.ts
+- services/dashboard/src/host.ts
 - services/dashboard/src/routes.ts
 - services/dashboard/src/viewers.ts
+- crates/cohost-dashboard/src/viewers.rs
 - services/dashboard/ui/src/screens/viewers/MemoryExplainer.tsx
 - services/dashboard/ui/src/screens/viewers/ViewerDetail.tsx
 - services/dashboard/ui/src/screens/viewers/ViewerList.tsx
@@ -47,6 +52,6 @@ Orientation:
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Viewers page | DASH-VIEWERS-001 to DASH-VIEWERS-024 | 24 | 0 | 0 |
+| Viewers page | DASH-VIEWERS-001 to DASH-VIEWERS-027 | 27 | 0 | 0 |
 
-**Summary:** 24 specs: 24 implemented, 0 deferred, 0 gaps.
+**Summary:** 27 specs: 27 implemented, 0 deferred, 0 gaps.

@@ -56,7 +56,7 @@ A reply with `ok: true` answers 200 with its `data`; `error: "not_found"` answer
 (DASH-VIEWERS-008). Bodies are capped at 64 KiB like the other JSON routes
 (DASH-VIEWERS-009). The order of the checks is fixed: the gate (DASH-VIEWERS-007), then,
 for a POST, the body and its `reason`, then the path and the fields the route needs,
-then the request (DASH-VIEWERS-009, DASH-VIEWERS-024).
+then the request (DASH-VIEWERS-009, DASH-VIEWERS-024, DASH-VIEWERS-027). A deletion id that is empty is published as it is and memory answers it `not_found` (DASH-VIEWERS-026); the other ids and keys a route needs are refused when empty (DASH-VIEWERS-024).
 
 ### Access protection
 
@@ -90,7 +90,7 @@ The options considered (the owner chose A):
 A was chosen because the owner wants one token: a browser that is unlocked is
 unlocked everywhere, the Viewers page included, and the gate is the one every
 other gated route already uses. The Viewers routes are not on the LAN listener
-([Listeners](../host/host-design.md#listeners)), so with the full surface on loopback they are host-local as well.
+([Listeners](../host/host-design.md#listeners); DASH-VIEWERS-025), so with the full surface on loopback they are host-local as well.
 Notes still cross the Redis stream, which the trust boundary already covers
 (Compose publishes Redis on the host's loopback only, deployment segment).
 

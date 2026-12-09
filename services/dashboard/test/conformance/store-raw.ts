@@ -33,3 +33,16 @@ export function writeSection(dataDir: string, path: string, doc: unknown): void 
     db.close();
   `, file(dataDir), path, doc === undefined ? "" : JSON.stringify(doc)], { stdio: ["ignore", "ignore", "inherit"] });
 }
+
+/** The stored document of section `path` as the text the store holds it, undefined when none is stored: the bytes a save wrote. */
+export function readSectionText(dataDir: string, path: string): string | undefined {
+  const out = execFileSync(process.execPath, ["-e", `
+    const { DatabaseSync } = require("node:sqlite");
+    const [file, path] = process.argv.slice(1);
+    const db = new DatabaseSync(file, { timeout: 5000 });
+    const row = db.prepare("SELECT doc FROM sections WHERE path = ?").get(path);
+    db.close();
+    process.stdout.write(row ? "=" + String(row.doc) : "");
+  `, file(dataDir), path], { encoding: "utf8" });
+  return out === "" ? undefined : out.slice(1);
+}

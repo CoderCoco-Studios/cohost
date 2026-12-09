@@ -108,6 +108,7 @@ fn options(w: &World, host: Option<&str>, out: &Arc<Capture>, open: Option<Open>
             redis_url: Some("redis://127.0.0.1:1".into()),
             ..cohost_dashboard::feed::FeedConfig::default()
         },
+        clock: None,
     }
 }
 

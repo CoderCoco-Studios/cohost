@@ -2,7 +2,8 @@
 //! blocking read that ends after its block time with nothing), with switches to make every call fail or one call wait.
 use cohost_bus::BusError;
 use cohost_bus::transport::{EntryFields, EventStream, RawEntry};
-use cohost_dashboard::bus::{BoxFut, BusPort};
+use cohost_dashboard::bus::{BoxFut, BusPort, FrameHandler, FrameStop};
+use cohost_dashboard::events::Json;
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -33,9 +34,15 @@ struct State {
     /// The uploads stored, as `(id, bytes, ttl in ms)`.
     uploads: Vec<(String, Vec<u8>, u64)>,
     closed: bool,
+    /// The avatar-frame read the relay started: its generation and handler; the starts and the stops that ended a running read.
+    frames: Option<(u64, FrameHandler)>,
+    frame_gen: u64,
+    frame_starts: usize,
+    frame_stops: usize,
 }
 
 pub struct FakeBus {
+    me: std::sync::Weak<FakeBus>,
     state: Mutex<State>,
     wake: Notify,
     release: Notify,
@@ -50,7 +57,8 @@ fn number(id: &str) -> u64 {
 
 impl FakeBus {
     pub fn new() -> Arc<FakeBus> {
-        Arc::new(FakeBus {
+        Arc::new_cyclic(|me| FakeBus {
+            me: me.clone(),
             state: Mutex::new(State::default()),
             wake: Notify::new(),
             release: Notify::new(),
@@ -202,6 +210,41 @@ impl FakeBus {
             .collect()
     }
 
+    /// Delivers `batch` to the avatar-frame read as one read's frames; panics when no read runs.
+    pub fn deliver_frames(&self, batch: Vec<Json>) {
+        let h = self
+            .state
+            .lock()
+            .unwrap()
+            .frames
+            .as_ref()
+            .map(|(_, h)| h.clone())
+            .expect("no frame reader is running");
+        h(batch);
+    }
+
+    /// Whether an avatar-frame read runs.
+    pub fn reading(&self) -> bool {
+        self.state.lock().unwrap().frames.is_some()
+    }
+
+    /// How many avatar-frame reads were started and how many running reads were stopped.
+    pub fn frame_reads(&self) -> (usize, usize) {
+        let s = self.state.lock().unwrap();
+        (s.frame_starts, s.frame_stops)
+    }
+
+    /// The `read` calls made on the events stream (the feed's tail; the relay must make none, DASH-AV-AVR-020).
+    pub fn event_reads(&self) -> usize {
+        self.state
+            .lock()
+            .unwrap()
+            .reads
+            .iter()
+            .filter(|(s, _)| *s == EventStream::Events)
+            .count()
+    }
+
     pub fn is_closed(&self) -> bool {
         self.state.lock().unwrap().closed
     }
@@ -212,6 +255,23 @@ fn down() -> BusError {
 }
 
 impl BusPort for FakeBus {
+    fn tail_avatar_frames(&self, handler: FrameHandler) -> FrameStop {
+        let mut s = self.state.lock().unwrap();
+        s.frame_starts += 1;
+        s.frame_gen += 1;
+        let generation = s.frame_gen;
+        s.frames = Some((generation, handler));
+        let me = self.me.clone();
+        Arc::new(move || {
+            let Some(bus) = me.upgrade() else { return };
+            let mut s = bus.state.lock().unwrap();
+            if s.frames.as_ref().is_some_and(|(g, _)| *g == generation) {
+                s.frames = None;
+                s.frame_stops += 1;
+            }
+        })
+    }
+
     fn recent(
         &self,
         stream: EventStream,

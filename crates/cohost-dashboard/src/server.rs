@@ -13,6 +13,7 @@ use crate::listeners::{ListenError, ListenerOptions, Listeners, Timeouts, start_
 use crate::logging::{LoggingSettings, Sink, SinkOptions, Stdout, TerminalOut};
 use crate::models::ModelLimits;
 use crate::opener::platform_open;
+use crate::relay::{Clock, Relay, RelayDeps, SystemClock};
 use crate::routes::{self, App};
 use crate::uploads::Uploads;
 use crate::urls::service_urls_from_env;
@@ -67,6 +68,8 @@ pub struct Options {
     pub open: Option<Open>,
     /// The feed's wiring: its bus, stack, hooks and queue cap; every part has a default.
     pub feed: FeedConfig,
+    /// The relay's clock (DSRV-WS-011); the system's when absent.
+    pub clock: Option<Arc<dyn Clock>>,
 }
 
 impl Options {
@@ -84,6 +87,7 @@ impl Options {
             out: Arc::new(Stdout),
             open: flags.open.then(platform_open),
             feed: FeedConfig::default(),
+            clock: None,
             flags,
         }
     }
@@ -121,6 +125,7 @@ pub struct Handle {
     models: Arc<AvatarModels>,
     listeners: Listeners,
     feed: Feed,
+    relay: Relay,
     heartbeat: Heartbeat,
     bus: Arc<dyn BusPort>,
 }
@@ -144,6 +149,11 @@ impl Handle {
         &self.models
     }
 
+    /// The renderer relay.
+    pub fn relay(&self) -> &Relay {
+        &self.relay
+    }
+
     /// The live feed, which the stack controller tells of the stack's changes.
     pub fn feed(&self) -> &Feed {
         &self.feed
@@ -151,11 +161,14 @@ impl Handle {
 
     /// Stops the server: publishes `stopping` (DSRV-HB-003), ends the feed and drops its sockets without a close frame
     /// (DSRV-WS-008), closes both listeners and then the bus, as the Node server's shutdown does in that order.
-    // @spec DSRV-HB-003, DSRV-WS-008, DASH-SRV-HTTP-010
+    // @spec DSRV-HB-003, DSRV-WS-008, DSRV-WS-015, DASH-SRV-HTTP-010
     pub async fn stop(self) {
         self.heartbeat.stop().await;
-        // The listeners first, so no upgrade is accepted once the feed has stopped; then the feed, which waits for its sockets.
+        // The relay first: it refuses every later upgrade and drops its sockets (DSRV-WS-015). Then the listeners, so no upgrade is
+        // accepted once the feed has stopped, and the feed, which waits for its sockets.
+        self.relay.stop();
         self.listeners.stop().await;
+        self.relay.drained().await;
         self.feed.stop_and_drain().await;
         self.bus.close().await;
     }
@@ -329,13 +342,27 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
             }),
             None => own,
         });
+        // The relay takes the driver of each `avatar.state` the feed sees, before a hook the caller supplied (DASH-AV-AVR-020).
+        let relay = Relay::new(RelayDeps {
+            bus: bus.clone(),
+            applied: models.applied.clone(),
+            clock: options.clock.unwrap_or_else(|| SystemClock::new()),
+        });
+        let observer = relay.clone();
+        feed_options.hooks.avatar_state = Some(match feed_options.hooks.avatar_state.take() {
+            Some(theirs) => Arc::new(move |driver: &str| {
+                observer.observe_state(driver);
+                theirs(driver);
+            }),
+            None => Arc::new(move |driver: &str| observer.observe_state(driver)),
+        });
         let queue_cap = feed_config.queue_cap.unwrap_or(QUEUE_CAP);
         let feed = Feed::new(feed_options);
         let seeding = feed.clone();
         tokio::spawn(async move { seeding.start().await }.with_subscriber(dispatch.clone()));
-        (bus, heartbeat, (feed, queue_cap), viewers)
+        (bus, heartbeat, (feed, queue_cap, relay), viewers)
     });
-    let (feed, queue_cap) = feed;
+    let (feed, queue_cap, relay) = feed;
     let store = Arc::new(Mutex::new(store));
     let app = Arc::new(App {
         gate: Gate::new(store.clone()),
@@ -357,10 +384,12 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         models: models.clone(),
         secret_hooks: crate::secrets::no_hooks(),
     });
-    let router = routes::router(app.clone()).layer(axum::Extension(FeedState {
-        feed: feed.clone(),
-        queue_cap,
-    }));
+    let router = routes::router(app.clone())
+        .layer(axum::Extension(FeedState {
+            feed: feed.clone(),
+            queue_cap,
+        }))
+        .layer(axum::Extension(relay.clone()));
     let listeners = match start_listeners(ListenerOptions {
         router,
         bind: bind.clone(),
@@ -376,6 +405,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         Ok(l) => l,
         Err(e) => {
             heartbeat.stop().await;
+            relay.stop();
             feed.stop();
             bus.close().await;
             return Err(StartError::Listen(e));
@@ -405,7 +435,9 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         Ok(n) => n,
         Err(e) => {
             heartbeat.stop().await;
+            relay.stop();
             listeners.stop().await;
+            relay.drained().await;
             feed.stop_and_drain().await;
             bus.close().await;
             return Err(StartError::Random(e.to_string()));
@@ -430,6 +462,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         models,
         listeners,
         feed,
+        relay,
         heartbeat,
         bus,
     })

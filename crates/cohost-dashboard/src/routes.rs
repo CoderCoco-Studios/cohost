@@ -164,7 +164,7 @@ pub(crate) async fn to_the_end<T: Send + 'static>(
         .unwrap_or_else(|e| Err(Fail::Error(e.to_string())))
 }
 
-/// The routes in the order the Node server tries them: the UI, the avatar page, the docs, the unlock routes, `/health`, and the 404 for the rest.
+/// The routes in the order the Node server tries them: the UI, the avatar page, the renderer's status, the docs, the unlock routes, `/health`, and the 404 for the rest.
 // @spec DASH-SRV-HTTP-001, DASH-SRV-HTTP-002, DASH-SRV-HTTP-003, DASH-SHELL-UNL-003, DASH-SRV-DOCS-001, DASH-SRV-DOCS-011, DSRV-RTE-001
 async fn route(
     app: &Arc<App>,
@@ -191,6 +191,9 @@ async fn route(
         blocking(move || crate::files::handle_avatar_page(&dir, &m, &t)).await?
     };
     if let Some(r) = avatar {
+        return r;
+    }
+    if let Some(r) = crate::relay_ws::handle_renderer(parts, &target.path) {
         return r;
     }
     let docs = {
@@ -256,6 +259,15 @@ async fn dispatch(State(app): State<Arc<App>>, req: Request) -> Response {
         && req.extensions().get::<crate::ws::FeedState>().is_some()
     {
         return crate::ws::accept(req).await;
+    }
+    if target.path == "/avatar/ws"
+        && crate::listeners::is_upgrade(req.headers())
+        && req
+            .extensions()
+            .get::<crate::relay::Relay>()
+            .is_some()
+    {
+        return crate::relay_ws::accept(req).await;
     }
     let (parts, body) = req.into_parts();
     let result = route(&app, &parts, body, &target).await;

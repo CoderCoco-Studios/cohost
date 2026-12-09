@@ -6,6 +6,7 @@ use cohost_bus::transport::{EntryFields, EventStream, RawEntry, Reader};
 use cohost_bus::{BusError, Transport, TransportOptions};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
 pub type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -23,7 +24,16 @@ pub fn redis_url_from_env() -> String {
         .unwrap_or_else(|| DEFAULT_REDIS_URL.to_string())
 }
 
+/// The handler of an avatar-frame read: called with each read's frames in stream order, as the JSON values the stream holds (DSRV-WS-012).
+pub type FrameHandler = Arc<dyn Fn(Vec<crate::events::Json>) + Send + Sync>;
+
+/// Ends a frame read; calling it again, or after the read ended, does nothing (DSRV-WS-012).
+pub type FrameStop = Arc<dyn Fn() + Send + Sync>;
+
 pub trait BusPort: Send + Sync + 'static {
+    /// Follows the avatar-frame stream from its end: `handler` gets the frames of each read, nothing from before the call is replayed, and
+    /// the returned stop ends the read (BUS-AVF-007, DSRV-WS-012).
+    fn tail_avatar_frames(&self, handler: FrameHandler) -> FrameStop;
     /// The newest `count` entries of a stream, oldest first.
     fn recent(
         &self,
@@ -83,6 +93,11 @@ impl RedisBus {
 }
 
 impl BusPort for RedisBus {
+    // DSRV-WS-013 (open): `cohost-bus` has no read of the avatar-frame stream, so this source delivers no frame and its stop does nothing.
+    fn tail_avatar_frames(&self, _handler: FrameHandler) -> FrameStop {
+        Arc::new(|| {})
+    }
+
     fn recent(
         &self,
         stream: EventStream,

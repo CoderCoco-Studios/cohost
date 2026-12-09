@@ -5,6 +5,7 @@ use crate::bus::BoxFut;
 use crate::config::{ConfigHost, Framing, RendererSave};
 use crate::models::{ModelLimits, ModelStore, models_dir};
 use crate::routes::Fail;
+use crate::stack::StackService;
 use axum::response::Response;
 use std::path::Path;
 use std::sync::Arc;
@@ -45,11 +46,23 @@ impl AvatarModels {
 /// stack controller's (DSRV-RTE-075, -076): until it exists the host reports no override and reads nothing again.
 pub struct AvatarHost {
     models: Arc<AvatarModels>,
+    stack: Option<Arc<StackService>>,
 }
 
 impl AvatarHost {
     pub fn new(models: Arc<AvatarModels>) -> AvatarHost {
-        AvatarHost { models }
+        AvatarHost {
+            models,
+            stack: None,
+        }
+    }
+
+    /// The host of a server whose stack service reads the derivation and the running overrides (DSRV-RTE-075, DSRV-RTE-076).
+    pub fn with_stack(models: Arc<AvatarModels>, stack: Arc<StackService>) -> AvatarHost {
+        AvatarHost {
+            models,
+            stack: Some(stack),
+        }
     }
 }
 

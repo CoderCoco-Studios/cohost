@@ -127,8 +127,9 @@ impl ConfigHost for TestHost {
             Ok(outcome.response)
         })
     }
-    fn saved(&self) {
+    fn saved<'a>(&'a self) -> BoxFut<'a, ()> {
         self.saved.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async {})
     }
 }
 

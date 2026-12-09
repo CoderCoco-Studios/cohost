@@ -15,6 +15,7 @@ use crate::models::ModelLimits;
 use crate::opener::platform_open;
 use crate::relay::{Clock, Relay, RelayDeps, SystemClock};
 use crate::routes::{self, App};
+use crate::stack::{StackConfig, StackService};
 use crate::uploads::Uploads;
 use crate::urls::service_urls_from_env;
 use crate::viewers::{REPLY_TIMEOUT, Viewers};
@@ -70,6 +71,9 @@ pub struct Options {
     pub feed: FeedConfig,
     /// The relay's clock (DSRV-WS-011); the system's when absent.
     pub clock: Option<Arc<dyn Clock>>,
+    /// The stack (DSRV-STK-001): with none the server runs no stack service, probes nothing and starts no process. Only the binary
+    /// names the real one (DSRV-STK-002).
+    pub stack: Option<StackConfig>,
 }
 
 impl Options {
@@ -88,6 +92,7 @@ impl Options {
             open: flags.open.then(platform_open),
             feed: FeedConfig::default(),
             clock: None,
+            stack: None,
             flags,
         }
     }
@@ -152,6 +157,11 @@ impl Handle {
     /// The renderer relay.
     pub fn relay(&self) -> &Relay {
         &self.relay
+    }
+
+    /// The stack service, when the server was given a stack (DSRV-STK-001).
+    pub fn stack(&self) -> Option<&Arc<StackService>> {
+        None
     }
 
     /// The live feed, which the stack controller tells of the stack's changes.

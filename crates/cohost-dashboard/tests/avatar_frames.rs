@@ -1,6 +1,6 @@
 //! The real source of the relay's frames below the port: the read loop over a scripted reader, so that its reads, its decoding, its
 //! batches, its retry and its stop are judged without Redis. Ported from `packages/bus/test/avatar-frames.test.ts` and
-//! `native-loops.test.ts` (DSRV-WS-013, DSRV-WS-020 to -024).
+//! `native-loops.test.ts` (DSRV-WS-013, DSRV-WS-020 to -028).
 mod common;
 use cohost_bus::BusError;
 use cohost_bus::transport::StreamEntry;
@@ -63,6 +63,9 @@ struct Scripted {
     closes: Mutex<usize>,
     closed: AtomicBool,
     closed_signal: watch::Sender<bool>,
+    /// Run once, in the read that answers next, just before it answers: what a stop from another thread does while the loop is
+    /// mid-poll.
+    before_answer: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Scripted {
@@ -74,7 +77,12 @@ impl Scripted {
             closes: Mutex::new(0),
             closed: AtomicBool::new(false),
             closed_signal: watch::channel(false).0,
+            before_answer: Mutex::new(None),
         })
+    }
+
+    fn before_next_answer(&self, f: impl FnOnce() + Send + 'static) {
+        *self.before_answer.lock().unwrap() = Some(Box::new(f));
     }
 
     /// Resolves once the loop has made `n` reads.
@@ -128,6 +136,9 @@ impl FrameReader for Scripted {
                 Some(s) => {
                     if s.delay_ms > 0 {
                         tokio::time::sleep(Duration::from_millis(s.delay_ms)).await;
+                    }
+                    if let Some(f) = self.before_answer.lock().unwrap().take() {
+                        f();
                     }
                     match s.outcome {
                         Outcome::Entries(e) => Ok(Some(e)),
@@ -200,14 +211,30 @@ fn start(
     tokio::task::JoinHandle<()>,
     Batches,
 ) {
+    let (stop, task, got, _port) = start_on_port(reader, dispatch);
+    (stop, task, got)
+}
+
+/// `start` with the port's closed signal, which the test sets as `RedisBus::close` does.
+fn start_on_port(
+    reader: &Arc<Scripted>,
+    dispatch: tracing::Dispatch,
+) -> (
+    cohost_dashboard::bus::FrameStop,
+    tokio::task::JoinHandle<()>,
+    Batches,
+    watch::Sender<bool>,
+) {
     let (handler, got) = collector();
+    let (port, port_closed) = watch::channel(false);
     let (stop, task) = tail(
         reader.clone(),
         handler,
         &tokio::runtime::Handle::current(),
         dispatch,
+        port_closed,
     );
-    (stop, task, got)
+    (stop, task, got, port)
 }
 
 fn quiet() -> tracing::Dispatch {
@@ -498,4 +525,170 @@ async fn a_read_that_fails_because_the_transport_closed_ends_the_loop_with_no_lo
     assert_eq!(r.calls().len(), 1);
     assert_eq!(r.closes(), 1, "the reader is closed when the loop ends");
     assert!(out.entries().is_empty());
+}
+
+// @spec DSRV-WS-024
+#[tokio::test(start_paused = true)]
+async fn the_port_closing_during_a_retry_wait_ends_the_loop_at_once_and_closes_the_reader() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dispatch, out) = common::logged(tmp.path());
+    let down = || BusError::connection("down");
+    // The backoff has reached its 30 s ceiling when the port closes.
+    let r = Scripted::new((0..9).map(|_| step(Outcome::Fail(down()))).collect());
+    let (_stop, task, _got, port) = start_on_port(&r, dispatch);
+    r.reads(9).await;
+    while out.entries().len() < 9 {
+        tokio::task::yield_now().await;
+    }
+    let begun = Instant::now();
+    port.send_replace(true);
+    ended(task).await;
+    assert_eq!(
+        Instant::now() - begun,
+        Duration::ZERO,
+        "no part of the 30 s wait ran"
+    );
+    assert_eq!(r.calls().len(), 9);
+    assert_eq!(r.closes(), 1, "the reader is released");
+}
+
+// @spec DSRV-WS-024
+#[tokio::test(start_paused = true)]
+async fn the_port_closing_during_a_blocked_read_ends_the_loop_closes_the_reader_and_logs_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dispatch, out) = common::logged(tmp.path());
+    let r = Scripted::new(vec![]);
+    let (_stop, task, got, port) = start_on_port(&r, dispatch);
+    r.reads(1).await;
+    port.send_replace(true);
+    ended(task).await;
+    assert_eq!(r.closes(), 1);
+    assert!(got.lock().unwrap().is_empty());
+    assert!(out.entries().is_empty());
+}
+
+// @spec DSRV-WS-024
+#[tokio::test(start_paused = true)]
+async fn a_loop_started_on_a_closed_port_makes_no_read_and_closes_its_reader() {
+    let r = Scripted::new(vec![step(Outcome::Entries(vec![entry(
+        "1-0",
+        &frame_text("0.1"),
+    )]))]);
+    let (handler, got) = collector();
+    let (_port, port_closed) = watch::channel(true);
+    let (_stop, task) = tail(
+        r.clone(),
+        handler,
+        &tokio::runtime::Handle::current(),
+        quiet(),
+        port_closed,
+    );
+    ended(task).await;
+    assert!(r.calls().is_empty());
+    assert_eq!(r.closes(), 1);
+    assert!(got.lock().unwrap().is_empty());
+}
+
+/// A handler that panics on its first call and collects the batches of every other.
+fn panicking_once() -> (FrameHandler, Batches) {
+    let got: Batches = Arc::default();
+    let sink = got.clone();
+    let calls = Arc::new(Mutex::new(0usize));
+    let handler: FrameHandler = Arc::new(move |batch| {
+        let first = {
+            let mut n = calls.lock().unwrap();
+            *n += 1;
+            *n == 1
+        };
+        assert!(!first, "the handler failed");
+        sink.lock().unwrap().push(batch);
+    });
+    (handler, got)
+}
+
+// @spec DSRV-WS-025
+#[tokio::test(start_paused = true)]
+async fn a_handler_that_panics_is_logged_once_and_the_next_batch_is_still_delivered() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dispatch, out) = common::logged(tmp.path());
+    let r = Scripted::new(vec![
+        step(Outcome::Entries(vec![
+            entry("1-0", &frame_text("0.1")),
+            entry("2-0", &frame_text("0.2")),
+        ])),
+        step(Outcome::Entries(vec![entry("3-0", &frame_text("0.3"))])),
+    ]);
+    let (handler, got) = panicking_once();
+    let (stop, task) = tail(
+        r.clone(),
+        handler,
+        &tokio::runtime::Handle::current(),
+        dispatch,
+        watch::channel(false).1,
+    );
+    r.reads(3).await;
+    assert_eq!(texts(&got), vec![vec![canon("0.3")]]);
+    assert_eq!(r.froms(), ["$", "2-0", "3-0"], "the read went on");
+    let lines: Vec<_> = out
+        .entries()
+        .into_iter()
+        .filter(|e| e["msg"] == "handler failed")
+        .collect();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["level"], 50);
+    assert_eq!(lines[0]["type"], "avatar-frames");
+    assert_eq!(lines[0]["id"], "2-0", "the id of the batch's last entry");
+    assert!(
+        lines[0]["err"]
+            .as_str()
+            .unwrap()
+            .contains("the handler failed")
+    );
+    stop();
+    ended(task).await;
+    assert_eq!(r.closes(), 1);
+}
+
+// @spec DSRV-WS-028
+#[tokio::test(start_paused = true)]
+async fn the_reader_is_closed_when_the_task_is_cut_short() {
+    let r = Scripted::new(vec![]);
+    let (_stop, task, _got) = start(&r, quiet());
+    r.reads(1).await;
+    task.abort();
+    let _ = task.await;
+    assert_eq!(r.closes(), 1, "the drop of the task closes the reader");
+}
+
+// @spec DSRV-WS-027
+#[tokio::test(start_paused = true)]
+async fn a_batch_a_read_returns_as_the_stop_is_called_is_not_delivered() {
+    let r = Scripted::new(vec![step(Outcome::Entries(vec![entry(
+        "1-0",
+        &frame_text("0.1"),
+    )]))]);
+    let (stop, task, got) = start(&r, quiet());
+    r.before_next_answer(move || stop());
+    ended(task).await;
+    assert!(
+        got.lock().unwrap().is_empty(),
+        "no frame arrives after the stop"
+    );
+    assert_eq!(r.closes(), 1);
+}
+
+// @spec DSRV-WS-027
+#[tokio::test(start_paused = true)]
+async fn a_batch_a_read_returns_as_the_port_closes_is_not_delivered() {
+    let r = Scripted::new(vec![step(Outcome::Entries(vec![entry(
+        "1-0",
+        &frame_text("0.1"),
+    )]))]);
+    let (_stop, task, got, port) = start_on_port(&r, quiet());
+    r.before_next_answer(move || {
+        port.send_replace(true);
+    });
+    ended(task).await;
+    assert!(got.lock().unwrap().is_empty());
+    assert_eq!(r.closes(), 1);
 }

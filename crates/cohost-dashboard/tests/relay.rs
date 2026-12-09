@@ -835,6 +835,47 @@ async fn a_configured_model_with_no_stored_file_leaves_applied_model_null_and_co
     );
 }
 
+// @spec DSRV-WS-026
+#[tokio::test]
+async fn a_batch_from_a_reader_that_was_stopped_is_ignored_and_the_frame_state_stays_unset() {
+    let r = rig();
+    let mut a = r.page();
+    r.clock.to_tick(1000);
+    a.end();
+    assert!(!r.bus.reading());
+    // The stopped reader's last read returns after the last socket has left.
+    r.bus
+        .deliver_frames_of(0, vec![frame(json!({"mouthOpen": 0.4}))]);
+    let mut b = r.page();
+    r.clock.advance(1000);
+    let s = r.renderer();
+    assert_eq!(s["state"], "waiting", "no frame has been received");
+    assert_eq!(s["fps"], Value::Null);
+    assert!(b.values().is_empty());
+}
+
+// @spec DSRV-WS-026
+#[tokio::test]
+async fn a_batch_from_an_older_reader_does_not_mix_with_the_current_readers() {
+    let r = rig();
+    let mut a = r.page();
+    a.end();
+    let mut b = r.page();
+    assert_eq!(r.bus.frame_reads(), (2, 1));
+    r.bus
+        .deliver_frames_of(0, vec![frame(json!({"mouthOpen": 0.1}))]);
+    r.bus
+        .deliver_frames_of(1, vec![frame(json!({"mouthOpen": 0.2}))]);
+    r.bus
+        .deliver_frames_of(0, vec![frame(json!({"mouthOpen": 0.3}))]);
+    let seen: Vec<Value> = b
+        .values()
+        .iter()
+        .map(|v| v["frame"]["mouthOpen"].clone())
+        .collect();
+    assert_eq!(seen, [json!(0.2)]);
+}
+
 // @spec DASH-AV-AVR-019
 #[tokio::test]
 async fn fps_is_the_frames_received_in_2_s_over_2_rounded_null_unless_live_and_sent_fps_counts_finished_sends()

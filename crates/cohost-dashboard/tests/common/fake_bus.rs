@@ -37,6 +37,8 @@ struct State {
     /// The avatar-frame read the relay started: its generation and handler; the starts and the stops that ended a running read.
     frames: Option<(u64, FrameHandler)>,
     frame_gen: u64,
+    /// The handler of every read ever started, in start order, whether or not it was stopped since.
+    frame_handlers: Vec<FrameHandler>,
     frame_starts: usize,
     frame_stops: usize,
 }
@@ -223,6 +225,13 @@ impl FakeBus {
         h(batch);
     }
 
+    /// Delivers `batch` through the handler of the `n`th avatar-frame read started (from 0), as a read that was stopped, or replaced by a
+    /// later one, might still do.
+    pub fn deliver_frames_of(&self, n: usize, batch: Vec<Json>) {
+        let h = self.state.lock().unwrap().frame_handlers[n].clone();
+        h(batch);
+    }
+
     /// Whether an avatar-frame read runs.
     pub fn reading(&self) -> bool {
         self.state.lock().unwrap().frames.is_some()
@@ -260,6 +269,7 @@ impl BusPort for FakeBus {
         s.frame_starts += 1;
         s.frame_gen += 1;
         let generation = s.frame_gen;
+        s.frame_handlers.push(handler.clone());
         s.frames = Some((generation, handler));
         let me = self.me.clone();
         Arc::new(move || {

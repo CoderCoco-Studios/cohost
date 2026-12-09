@@ -6,6 +6,7 @@ use crate::events::Json;
 use crate::relay::validate_frame;
 use cohost_bus::transport::{Reader, StreamEntry};
 use cohost_bus::{BusError, ErrorCode};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -130,15 +131,35 @@ async fn stopped(rx: &mut watch::Receiver<bool>) {
     }
 }
 
+/// Closes the reader when dropped, so that it is closed however the task ends, a panic and a cut-short task included.
+struct CloseOnDrop(Box<dyn Fn() + Send>);
+
+impl Drop for CloseOnDrop {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}
+
+/// The text of a panic's payload.
+fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "the handler panicked".to_string())
+}
+
 /// Follows the stream as `tailAvatarFrames` does, as a task on `runtime`: a read from `$`, then from the last id delivered; a failed
-/// read is logged to `dispatch`, waited out and read again from `$`. The stop ends it at once and closes the reader. The task is
-/// returned for a test to await.
-// @spec DSRV-WS-013, DSRV-WS-020, DSRV-WS-021, DSRV-WS-022, DSRV-WS-023, DSRV-WS-024
+/// read is logged to `dispatch`, waited out and read again from `$`. The stop, and `port_closed` turning true (the bus port closed),
+/// end it at once, a blocked read and a retry wait included, and close the reader. A handler that panics is logged as `handler failed`
+/// and the loop goes on. The task is returned for a test to await.
+// @spec DSRV-WS-013, DSRV-WS-020, DSRV-WS-021, DSRV-WS-022, DSRV-WS-023, DSRV-WS-024, DSRV-WS-025, DSRV-WS-027, DSRV-WS-028
 pub fn tail(
     reader: Arc<dyn FrameReader>,
     handler: FrameHandler,
     runtime: &Handle,
     dispatch: Dispatch,
+    mut port_closed: watch::Receiver<bool>,
 ) -> (FrameStop, JoinHandle<()>) {
     let (stop_tx, mut stop_rx) = watch::channel(false);
     let closed = Arc::new(AtomicBool::new(false));
@@ -151,14 +172,16 @@ pub fn tail(
         }
     };
     let task = {
-        let close = close.clone();
+        let guard = CloseOnDrop(Box::new(close.clone()));
         runtime.spawn(async move {
+            let _guard = guard;
             let mut last = "$".to_string();
             let mut failures: u32 = 0;
             loop {
                 let read = tokio::select! {
                     biased;
                     () = stopped(&mut stop_rx) => break,
+                    () = stopped(&mut port_closed) => break,
                     r = read_frames(&*reader, &last) => r,
                 };
                 match read {
@@ -180,6 +203,7 @@ pub fn tail(
                         tokio::select! {
                             () = tokio::time::sleep(delay) => {}
                             () = stopped(&mut stop_rx) => break,
+                            () = stopped(&mut port_closed) => break,
                         }
                         last = "$".to_string();
                     }
@@ -191,11 +215,19 @@ pub fn tail(
                             last = id;
                             batch.push(frame);
                         }
-                        handler(batch);
+                        // No frame arrives after the stop: Node's handler runs in the turn of the reply, before a stop can be called.
+                        if *stop_rx.borrow() || *port_closed.borrow() {
+                            break;
+                        }
+                        if let Err(payload) = catch_unwind(AssertUnwindSafe(|| handler(batch))) {
+                            let err = panic_text(&*payload);
+                            tracing::dispatcher::with_default(&dispatch, || {
+                                tracing::error!(err = %err, r#type = "avatar-frames", id = %last, "handler failed");
+                            });
+                        }
                     }
                 }
             }
-            close();
         })
     };
     let stop: FrameStop = Arc::new(move || {

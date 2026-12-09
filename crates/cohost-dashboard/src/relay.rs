@@ -228,6 +228,9 @@ struct State {
     joins: u64,
     socks: BTreeMap<u64, Sock>,
     reader: Option<FrameStop>,
+    /// Counts the readers started and stopped: a batch carries the number of the reader that read it and counts only while that reader
+    /// is the current one.
+    reader_gen: u64,
     frame_times: Vec<f64>,
     last_frame_at: Option<f64>,
     avatar_state: Option<(String, f64)>,
@@ -468,6 +471,7 @@ impl Relay {
                 joins: 0,
                 socks: BTreeMap::new(),
                 reader: None,
+                reader_gen: 0,
                 frame_times: Vec::new(),
                 last_frame_at: None,
                 avatar_state: None,
@@ -854,24 +858,27 @@ impl Inner {
             return;
         }
         let weak = self.me.clone();
+        st.reader_gen += 1;
+        let generation = st.reader_gen;
         st.reader = Some(self.bus.tail_avatar_frames(Arc::new(move |batch| {
             if let Some(i) = weak.upgrade() {
-                i.on_frames(batch);
+                i.on_frames(generation, batch);
             }
         })));
     }
 
     fn stop_reader(&self, st: &mut State) {
         if let Some(stop) = st.reader.take() {
+            st.reader_gen += 1;
             stop();
         }
     }
 
     /// One read's frames: each is judged (DASH-AV-AVR-034), the newest valid one is sent to every socket (DASH-AV-AVR-012).
-    // @spec DASH-AV-AVR-012, DASH-AV-AVR-034, DSRV-RTE-109
-    fn on_frames(&self, batch: Vec<Json>) {
+    // @spec DASH-AV-AVR-012, DASH-AV-AVR-034, DSRV-RTE-109, DSRV-WS-026
+    fn on_frames(&self, generation: u64, batch: Vec<Json>) {
         let mut st = self.lock();
-        if st.stopped {
+        if st.stopped || st.reader.is_none() || st.reader_gen != generation {
             return;
         }
         let mut newest = None;

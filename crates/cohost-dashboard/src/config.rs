@@ -7,8 +7,12 @@ use crate::guards::Target;
 use crate::js::decode_uri_component;
 use crate::reads::store_failure;
 use crate::routes::{App, Fail, blocking, to_the_end};
-use crate::settings::{body_issue, expected_revision, json_reply, obj, refused_write, s, write_failed};
-use crate::storewrite::{boundary_text, from_boundary, from_boundary_text, write_once, write_with_retry};
+use crate::settings::{
+    body_issue, expected_revision, json_reply, obj, refused_write, s, write_failed,
+};
+use crate::storewrite::{
+    boundary_text, from_boundary, from_boundary_text, write_once, write_with_retry,
+};
 use axum::body::Body;
 use axum::http::request::Parts;
 use axum::http::{Method, StatusCode};
@@ -196,10 +200,7 @@ async fn schema() -> Result<Response, Fail> {
             ];
             let head = vec![(key("path"), s(path))];
             let presented = members(from_boundary(&presentation).map_err(failure)?);
-            sections.push(spread(
-                members(spread(head, presented)),
-                own,
-            ));
+            sections.push(spread(members(spread(head, presented)), own));
         }
         Ok(obj(vec![
             ("groups", groups),
@@ -210,10 +211,11 @@ async fn schema() -> Result<Response, Fail> {
     Ok(json_reply(StatusCode::OK, &built))
 }
 
+/// The revision, the settings tree and the names of the credentials the store holds.
+type StoreRead = (i64, Map<String, Value>, Vec<String>);
+
 /// What a read of a section needs of the store, taken under one lock: the revision, the settings tree and the credentials it holds.
-fn read_store(
-    store: &Arc<Mutex<Store>>,
-) -> Result<(i64, Map<String, Value>, Vec<String>), StoreError> {
+fn read_store(store: &Arc<Mutex<Store>>) -> Result<StoreRead, StoreError> {
     let store = store.lock().unwrap_or_else(|e| e.into_inner());
     Ok((
         store.revision()?,
@@ -297,7 +299,8 @@ async fn put(
 ) -> Result<Response, Fail> {
     // A dry run (the first `dryRun` parameter is exactly `1`) writes nothing and is not gated; every other save passes the one gate.
     let dry_run = target.param("dryRun") == Some("1");
-    if !dry_run && let Some(refusal) = pass(&app.gate, &parts.method, &parts.headers, false).await? {
+    if !dry_run && let Some(refusal) = pass(&app.gate, &parts.method, &parts.headers, false).await?
+    {
         return Ok(refusal);
     }
     let raw = read_text(&parts.headers, body).await?;
@@ -330,9 +333,10 @@ fn model_issue(models: &[Loadable], model: &Text) -> Option<Text> {
             Text::Wide(u) => u.clone(),
         }
     };
-    let mut message: Vec<u16> = "renderer.model must be empty or the name of a stored model that loads; "
-        .encode_utf16()
-        .collect();
+    let mut message: Vec<u16> =
+        "renderer.model must be empty or the name of a stored model that loads; "
+            .encode_utf16()
+            .collect();
     message.extend(units(model));
     message.extend(" is not one".encode_utf16());
     Some(Text::from_units(message))
@@ -357,10 +361,19 @@ fn framing_of(tree: &Map<String, Value>, doc: &Json) -> Result<(Framing, Text), 
         let doc = cohost_config::json_text::parse(&boundary_text(doc)).map_err(failure)?;
         tree.insert("renderer".into(), doc);
     }
-    let read = cohost_config::json_api::read_section(&Value::Object(tree).to_string(), "renderer", "[]", "{}")
-        .map_err(|e| failure(e.message))?;
+    let read = cohost_config::json_api::read_section(
+        &Value::Object(tree).to_string(),
+        "renderer",
+        "[]",
+        "{}",
+    )
+    .map_err(|e| failure(e.message))?;
     let read = from_boundary_text(&read).map_err(failure)?;
-    let value = |k: &str| read.get("keys").and_then(|keys| keys.get(k)).and_then(|e| e.get("value"));
+    let value = |k: &str| {
+        read.get("keys")
+            .and_then(|keys| keys.get(k))
+            .and_then(|e| e.get("value"))
+    };
     let model = match value("model") {
         Some(Json::Str(m)) => m.clone(),
         _ => Text::from(""),
@@ -399,11 +412,17 @@ async fn save(app: &App, name: &str, dry_run: bool, edit: Edit) -> Result<Respon
     }
     let running = Value::Object(app.host.running_overrides(name)).to_string();
     let applied = {
-        let (tree_text, name, values) = (Value::Object(tree.clone()).to_string(), name.to_string(), boundary_text(&edit.values));
+        let (tree_text, name, values) = (
+            Value::Object(tree.clone()).to_string(),
+            name.to_string(),
+            boundary_text(&edit.values),
+        );
         let remove = Json::Arr(edit.remove).stringify();
         let secrets = names_text(&secrets);
         blocking(move || {
-            cohost_config::json_api::apply_section(&tree_text, &name, &values, &remove, &secrets, &running)
+            cohost_config::json_api::apply_section(
+                &tree_text, &name, &values, &remove, &secrets, &running,
+            )
         })
         .await?
         .map_err(|e| failure(e.message))?
@@ -417,14 +436,23 @@ async fn save(app: &App, name: &str, dry_run: bool, edit: Edit) -> Result<Respon
         ));
     }
     let doc = applied.get("doc").cloned().unwrap_or(Json::Null);
-    let warnings = applied.get("warnings").cloned().unwrap_or(Json::Arr(vec![]));
+    let warnings = applied
+        .get("warnings")
+        .cloned()
+        .unwrap_or(Json::Arr(vec![]));
     let framing = if name == "renderer" {
         let (framing, model) = framing_of(&tree, &doc)?;
         if let Some(message) = model_issue(&models, &model) {
-            let issue = obj(vec![("path", s("renderer.model")), ("message", Json::Str(message))]);
+            let issue = obj(vec![
+                ("path", s("renderer.model")),
+                ("message", Json::Str(message)),
+            ]);
             return Ok(json_reply(
                 StatusCode::BAD_REQUEST,
-                &obj(vec![("ok", Json::Bool(false)), ("issues", Json::Arr(vec![issue]))]),
+                &obj(vec![
+                    ("ok", Json::Bool(false)),
+                    ("issues", Json::Arr(vec![issue])),
+                ]),
             ));
         }
         Some(framing)

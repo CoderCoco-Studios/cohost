@@ -22,7 +22,6 @@ const put = (port: number, path: string, body: Json | string | Buffer, headers: 
 const etagOf = async (port: number): Promise<string> => (JSON.parse((await get(port, "/config/voice")).text) as { etag: string }).etag;
 
 const JSON_NO_STORE = { "content-type": "application/json", "cache-control": "no-store" };
-const UNKNOWN = JSON.stringify({ ok: false, detail: "unknown section" });
 
 // Every case writes the settings store of the server it runs against, which the daemon made in a temporary directory of its own with its own
 // key file (`Server.dataDir`): nothing here names the developer's data directory or the repository's `data/`.
@@ -149,7 +148,7 @@ conformance("the settings editor routes that answer without a bus", {}, (server,
     assert.equal((JSON.parse(read.text) as { etag: string }).etag, after);
     assert.equal(await etagOf(s.port), after, "one write, one revision");
     const stored = readSectionText(s.dataDir, "voice");
-    assert.ok(stored?.includes('"speed":1.25'), stored);
+    assert.ok(stored?.includes('"speed":1.25'), String(stored));
     sameAsNode(kind, "config save", [seen(r), seen(read), stored]);
     // The old etag is stale for every section now.
     const stale = await put(s.port, "/config/logging", { etag: before, values: { level: "debug" } });

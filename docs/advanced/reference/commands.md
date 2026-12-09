@@ -45,6 +45,7 @@ Adding or removing a dependency is the one thing that is not a task: run `pnpm a
 | `test:file` | Builds, then runs the test files given after the task name (`mise run test:file -- services/voice/test/wav.test.ts`); runner flags such as `--test-name-pattern` go before the files |
 | `test:launch` | `build` and `doctor:docker`, then the launch end-to-end test against Docker (one container of its own project); `test` does not run it |
 | `test:live` | `build` and `doctor:docker`, then the live-stack end-to-end test: the whole stack under Docker with a dashboard in front; `test` does not run it |
+| `test:conformance` | `build`, then builds the Rust dashboard binary and runs the conformance suite: the Node dashboard and the binary each started as a child process and held to the same black-box cases (no container and no Redis needed); `test` does not run it, CI does |
 | `test:rust-example` | The Rust bus example's round trip against Redis; fails when the round trip is skipped |
 | `lid-check` | Every `@spec` ID in code and tests exists and is defined once |
 | `cla` | The `cla` workflow's CLA signature check; it needs the workflow's event and `GITHUB_TOKEN`, so it does not run locally |

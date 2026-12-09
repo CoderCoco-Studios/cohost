@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { readRepo, repoRoot } from "./helpers/mise.js";
+import { miseTasks, readRepo, repoRoot, task } from "./helpers/mise.js";
 
 const CRATE = "crates/cohost-dashboard";
 const ALLOWED = ["cohost-bus", "cohost-config", "cohost-store", "cohost-control"];
@@ -56,8 +56,14 @@ test("the crate depends on no workspace crate but the bus, config, store and con
 });
 
 // @spec DSRV-ORD-001
-test("no task starts the crate: the Node dashboard stays the only server a task starts until the cutover", () => {
+test("no task a person runs starts the crate: the Node dashboard stays the only server they start until the cutover, and the conformance suite's task builds the binary", () => {
   const mise = readRepo("mise.toml");
-  assert.doesNotMatch(mise, /cohost-dashboard/);
+  const named = [...miseTasks().values()].filter((t) => t.run.some((line) => /cohost-dashboard/.test(line)) || t.depends.includes("cohost-dashboard")).map((t) => t.name);
+  assert.deepEqual(named, ["test:conformance"], "only the test task that runs the conformance suite names the crate");
+  // No other task depends on the conformance task or runs it: only a person or CI starts it.
+  const callers = [...miseTasks().values()].filter((t) => t.name !== "test:conformance" && (t.depends.includes("test:conformance") || t.run.some((line) => /\btest:conformance\b/.test(line)))).map((t) => t.name);
+  assert.deepEqual(callers, [], "no task depends on test:conformance or runs it");
   assert.match(mise, /node services\/dashboard\/dist\/index\.js/);
+  assert.match(task("dashboard").run.join("\n"), /node services\/dashboard\/dist\/index\.js/);
+  assert.doesNotMatch(task("dashboard").run.join("\n"), /cohost-dashboard|target\//);
 });

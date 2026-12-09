@@ -9,6 +9,19 @@ version = "0.1.0"
 
 # BUS-NAT-BLD-007: a panic inside a Rust future must unwind so the binding can
 # catch it and reject with BUS_INTERNAL (BUS-NAT-ERR-006).
+# The store's scrypt token check costs about 750 ms unoptimised; the debug binary the conformance suite starts would spend that on each
+# wrong bearer, so the hashing crates are built optimised in the dev profile.
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
+
 [profile.release]
 panic = "unwind"
 lto = true

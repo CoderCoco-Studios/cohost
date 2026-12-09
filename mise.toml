@@ -140,6 +140,20 @@ depends = ["build", "doctor:docker"]
 env = { COHOST_LIVE_STACK = "1" }
 run = "scripts/test-env.sh node --import tsx --test services/dashboard/test/live-stack.e2e.ts"
 
+# The conformance suite (dashboard-server DSRV-PAR-002): black-box tests that start the Node dashboard and the Rust dashboard binary as
+# child processes and hold both to the same assertions. The binary is built here, not by `build`; it starts only under this task (DSRV-ORD-001).
+# Nothing it starts needs Redis or Docker (the suite fakes `docker` and the browser opener), so CI runs it with the test job's services.
+# @spec DSRV-PAR-002, DSRV-PAR-005, DSRV-ORD-001
+[tasks."test:conformance"]
+description = "Run the conformance suite: the Node dashboard and the Rust dashboard binary, each as a child process, against the same black-box cases"
+depends = ["build"]
+env = { TSX_TSCONFIG_PATH = "tsconfig.test.json" }
+run = [
+  "cargo build -p cohost-dashboard",
+  # Two files at a time: each starts a server of its own, and a dashboard process holds about 110 MiB.
+  'scripts/test-env.sh node --import tsx --test --test-concurrency=2 "services/dashboard/test/conformance/*.test.ts"',
+]
+
 [tasks."test:rust-example"]
 description = "Run the Rust bus example's round trip; fails when it skips"
 shell = "bash -c"

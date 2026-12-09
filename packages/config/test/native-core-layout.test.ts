@@ -8,6 +8,7 @@
 // are in the design's test plan.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -150,6 +151,12 @@ test("build:native generates the schema and constants into build/native and git 
   assert.match(native.run.at(-1)!, /--bin generate -- build\/native$/);
   for (const f of ["config.schema.json", "config.d.ts", "constants.js", "constants.d.ts"]) assert.ok((native.outputs as string[]).includes(`build/native/${f}`), `${f} is an output`);
   assert.match(readRepo(".gitignore"), /^build\/$/m);
+});
+
+// @spec CORE-SCH-002, CORE-BLD-002
+test("nothing under build/ is tracked by git: the addons and the generated files are build outputs", () => {
+  const tracked = execFileSync("git", ["ls-files", "--", "build"], { cwd: repoRoot, encoding: "utf8" }).trim();
+  assert.equal(tracked, "", `tracked files under build/:\n${tracked}`);
 });
 
 // @spec CORE-BLD-001, CORE-BLD-002

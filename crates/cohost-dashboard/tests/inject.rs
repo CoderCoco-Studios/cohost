@@ -1,14 +1,15 @@
-//! `POST /inject/text` and `POST /inject/event`, ported from `inject.test.ts`, `inject-event.test.ts` and the text and event cases of
-//! `inject-connector.test.ts` (DASH-SRV-INJ-001 to -004, -008, -009, -011, -012, MOD-TEST-002 to -006) with the rules of the crate
-//! (DSRV-RTE-001, -013, -019, -020, DSRV-EVT-003, DSRV-HTTP-008, DSRV-JS-001, -002). The not-running refusal reads the feed's `services`
-//! list, so a site starts its feed over a fake bus that already holds the heartbeats of the units a test needs. The binary routes
-//! (`/inject/image`, `/inject/audio`) are a later slice.
+//! `POST /inject/text`, `/inject/event`, `/inject/image` and `/inject/audio`, ported from `inject.test.ts`, `inject-event.test.ts`,
+//! `inject-connector.test.ts` and `uploads.test.ts` (DASH-SRV-INJ-001 to -006, -008 to -012, DASH-SRV-UPL-001, -003, MOD-TEST-002 to
+//! -006) with the rules of the crate (DSRV-RTE-001, -013, -019 to -025, DSRV-EVT-003, DSRV-HTTP-008, DSRV-JS-001, -002). The not-running
+//! refusal reads the feed's `services` list, so a site starts its feed over a fake bus that already holds the heartbeats of the units a
+//! test needs.
 mod common;
 use cohost_bus::transport::EventStream;
 use cohost_dashboard::bus::BusPort;
 use cohost_dashboard::feed::{Feed, FeedOptions};
 use cohost_dashboard::listeners::{ListenerOptions, Listeners, Timeouts, start_listeners};
 use cohost_dashboard::routes;
+use cohost_dashboard::uploads::Uploads;
 use common::fake_bus::FakeBus;
 use common::*;
 use serde_json::{Value, json};
@@ -33,7 +34,17 @@ fn now_ms() -> u64 {
 
 /// Every unit a test posts to, heartbeating `ready`.
 const ALL: &[&str] = &[
-    "chat", "tools", "salience", "affect", "memory", "cortex", "voice", "avatar",
+    "chat",
+    "tools",
+    "salience",
+    "affect",
+    "memory",
+    "cortex",
+    "voice",
+    "avatar",
+    "eyes",
+    "ears",
+    "connector-discord",
 ];
 
 async fn site() -> Site {
@@ -42,6 +53,11 @@ async fn site() -> Site {
 
 /// A site whose feed has been seeded with one heartbeat for each `(unit, state)`; a unit not listed has none, so it is `unknown`.
 async fn site_with(beats: &[(&str, &str)]) -> Site {
+    site_limited(beats, Uploads::default()).await
+}
+
+/// `site_with` and the upload limits the app holds.
+async fn site_limited(beats: &[(&str, &str)], uploads: Uploads) -> Site {
     let dir = tempfile::tempdir().unwrap();
     let bus = FakeBus::new();
     for (unit, state) in beats {
@@ -53,6 +69,7 @@ async fn site_with(beats: &[(&str, &str)]) -> Site {
         dir.path().join("docs"),
     );
     app.bus = bus.clone();
+    app.uploads = uploads;
     app.feed = Feed::new(FeedOptions::new(bus.clone()));
     app.feed.start().await;
     let app = Arc::new(app);
@@ -97,6 +114,38 @@ impl Site {
 
     async fn post(&self, path: &str, body: &str) -> Resp {
         self.post_bytes(path, body.as_bytes()).await
+    }
+
+    /// A POST of raw bytes with the bearer token and, when given, a content type.
+    async fn bin(&self, path: &str, body: &[u8], content_type: Option<&str>) -> Resp {
+        let auth = bearer();
+        let mut headers = vec![("authorization", auth.as_str())];
+        if let Some(t) = content_type {
+            headers.push(("content-type", t));
+        }
+        raw(self.port(), "POST", path, &headers, body).await
+    }
+
+    /// The raw bytes of a request with the bearer token, no `connection` header and whatever `framing` and `body` say, answered by the
+    /// bytes the server sends until it closes the connection.
+    async fn exchange(&self, path: &str, content_type: &str, framing: &str, body: &[u8]) -> Resp {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let head = format!(
+            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nauthorization: {}\r\ncontent-type: {content_type}\r\n{framing}\r\n\r\n",
+            self.port(),
+            bearer()
+        );
+        let mut s = tokio::net::TcpStream::connect(("127.0.0.1", self.port()))
+            .await
+            .unwrap();
+        s.write_all(head.as_bytes()).await.unwrap();
+        s.write_all(body).await.unwrap();
+        let mut buf = Vec::new();
+        tokio::time::timeout(std::time::Duration::from_secs(20), s.read_to_end(&mut buf))
+            .await
+            .expect("the server closed the connection")
+            .unwrap();
+        parse_response(&buf)
     }
 
     async fn text(&self, body: &Value) -> Resp {
@@ -1069,4 +1118,788 @@ async fn a_body_nested_more_than_512_levels_deep_is_answered_as_a_body_json_pars
         assert_eq!(r.header("content-type").as_deref(), Some(TEXT));
     }
     accepted(&s.post("/inject/text", &deep(100)).await);
+}
+
+// ---------------------------------------------------------------------------------------------------- the binary routes
+
+const BIN: [(&str, &str); 2] = [
+    ("/inject/image", "image/png"),
+    ("/inject/audio", "audio/wav"),
+];
+const TARGETS: &str = "target must be ears or connector-discord";
+
+fn small(image: usize, audio: usize) -> Uploads {
+    Uploads {
+        max_image_bytes: image,
+        max_audio_bytes: audio,
+        ttl_ms: 300_000,
+    }
+}
+
+impl Site {
+    /// Nothing was stored and nothing was published.
+    fn nothing(&self) {
+        assert!(self.bus.uploads().is_empty(), "an upload was stored");
+        assert!(self.entries().is_empty(), "an event was published");
+    }
+
+    /// The one `inject.request` published, with its upload.
+    fn the_request(&self) -> (Value, (String, Vec<u8>, u64)) {
+        let mut requests = self.of("inject.request");
+        let mut uploads = self.bus.uploads();
+        assert_eq!((requests.len(), uploads.len()), (1, 1));
+        (requests.remove(0), uploads.remove(0))
+    }
+}
+
+// @spec DSRV-RTE-022, DASH-SRV-CTRL-004
+#[tokio::test]
+async fn both_binary_routes_need_the_bearer_token_and_answer_a_plain_401_before_anything_else_is_checked()
+ {
+    let s = site().await;
+    for (path, _) in BIN {
+        for auth in [
+            None,
+            Some("Bearer wrong"),
+            Some("Basic abc"),
+            Some("Bearer "),
+        ] {
+            let mut headers = vec![("content-type", "text/html")];
+            if let Some(a) = auth {
+                headers.push(("authorization", a));
+            }
+            let r = raw(
+                s.port(),
+                "POST",
+                &format!("{path}?level=bus&source=Bad&target=nope"),
+                &headers,
+                b"",
+            )
+            .await;
+            assert_eq!(
+                (r.status, r.text().as_str()),
+                (401, "unauthorized"),
+                "{path} {auth:?}"
+            );
+            assert_eq!(r.header("www-authenticate").as_deref(), Some("Bearer"));
+        }
+    }
+    s.nothing();
+}
+
+// @spec DASH-SRV-INJ-006, DSRV-RTE-022
+#[tokio::test]
+async fn the_level_is_checked_first_and_its_two_texts_are_node_s() {
+    let s = site().await;
+    for (path, ty) in BIN {
+        let r = s
+            .bin(
+                &format!("{path}?level=bus&source=Bad"),
+                b"x",
+                Some("text/html"),
+            )
+            .await;
+        assert_eq!(
+            (r.status, r.text().as_str()),
+            (
+                400,
+                "bus-level injection is text only: use POST /inject/text"
+            ),
+            "{path}"
+        );
+        assert_eq!(r.header("content-type").as_deref(), Some(TEXT));
+        for level in ["", "x", "Service", "BUS", "service%20", "1"] {
+            let r = s
+                .bin(&format!("{path}?level={level}"), b"x", Some(ty))
+                .await;
+            assert_eq!(
+                (r.status, r.text().as_str()),
+                (400, "level must be 'service' or 'bus'"),
+                "{path} {level:?}"
+            );
+            assert_eq!(r.header("content-type").as_deref(), Some(TEXT));
+        }
+        // `?level` with no value is an empty one, which is not absent.
+        let r = s.bin(&format!("{path}?level"), b"x", Some(ty)).await;
+        assert_eq!(r.status, 400, "{path}");
+    }
+    s.nothing();
+}
+
+// @spec DASH-SRV-INJ-006, DASH-SRV-INJ-009, DASH-SRV-INJ-010, DSRV-RTE-022
+#[tokio::test]
+async fn the_source_and_the_target_are_checked_before_the_content_type_with_node_s_texts() {
+    let s = site().await;
+    let cases: &[(&str, &str, &str)] = &[
+        (
+            "/inject/image?source=desktop",
+            "text/html",
+            "source is only for audio",
+        ),
+        (
+            "/inject/image?source=",
+            "text/html",
+            "source is only for audio",
+        ),
+        (
+            "/inject/image?source=Bad&target=nope",
+            "text/html",
+            "source is only for audio",
+        ),
+        (
+            "/inject/image?target=ears",
+            "text/html",
+            "target is only for audio",
+        ),
+        (
+            "/inject/image?target=",
+            "image/png",
+            "target is only for audio",
+        ),
+        ("/inject/audio?source=Desktop", "text/html", SOURCE_TAG),
+        ("/inject/audio?source=", "text/html", SOURCE_TAG),
+        ("/inject/audio?source=1abc", "audio/wav", SOURCE_TAG),
+        ("/inject/audio?source=has%20space", "audio/wav", SOURCE_TAG),
+        ("/inject/audio?source=x_y", "audio/wav", SOURCE_TAG),
+        ("/inject/audio?source=-x", "audio/wav", SOURCE_TAG),
+        ("/inject/audio?source=desk%0A", "audio/wav", SOURCE_TAG),
+        ("/inject/audio?source=d%C3%A9s", "audio/wav", SOURCE_TAG),
+        (
+            &format!("/inject/audio?source={}", "a".repeat(33)),
+            "audio/wav",
+            SOURCE_TAG,
+        ),
+        (
+            "/inject/audio?source=Bad&target=nope",
+            "audio/wav",
+            SOURCE_TAG,
+        ),
+        ("/inject/audio?target=nope", "text/html", TARGETS),
+        ("/inject/audio?target=", "audio/wav", TARGETS),
+        ("/inject/audio?target=Ears", "audio/wav", TARGETS),
+        ("/inject/audio?target=eyes", "audio/wav", TARGETS),
+        ("/inject/audio?target=ears%20", "audio/wav", TARGETS),
+        (
+            "/inject/audio?target=connector-discord&source=desktop",
+            "text/html",
+            "source is for ears, not connector-discord",
+        ),
+        (
+            "/inject/audio?source=desktop&target=connector-discord",
+            "audio/wav",
+            "source is for ears, not connector-discord",
+        ),
+        (
+            "/inject/audio?target=connector-discord&source=Bad",
+            "audio/wav",
+            SOURCE_TAG,
+        ),
+    ];
+    for (path, ty, text) in cases {
+        let r = s.bin(path, b"x", Some(ty)).await;
+        assert_eq!((r.status, r.text().as_str()), (400, *text), "{path} {ty}");
+        assert_eq!(r.header("content-type").as_deref(), Some(TEXT), "{path}");
+    }
+    s.nothing();
+}
+
+// @spec DASH-SRV-INJ-006, DSRV-RTE-022
+#[tokio::test]
+async fn a_content_type_outside_the_kind_s_list_is_415_and_the_answer_echoes_it_trimmed_and_lower_cased()
+ {
+    let s = site().await;
+    let cases: &[(&str, Option<&str>, &str)] = &[
+        ("/inject/image", Some("text/html"), "text/html"),
+        ("/inject/image", None, ""),
+        ("/inject/image", Some(""), ""),
+        ("/inject/image", Some("IMAGE/GIF"), "image/gif"),
+        ("/inject/image", Some("image/png2"), "image/png2"),
+        (
+            "/inject/image",
+            Some("image/svg+xml; charset=utf-8"),
+            "image/svg+xml",
+        ),
+        (
+            "/inject/image",
+            Some("Text/HTML ; charset=UTF-8"),
+            "text/html",
+        ),
+        ("/inject/image", Some("; image/png"), ""),
+        ("/inject/image", Some("audio/wav"), "audio/wav"),
+        ("/inject/audio", Some("image/png"), "image/png"),
+        ("/inject/audio", Some("audio/flac"), "audio/flac"),
+        ("/inject/audio", Some("audio"), "audio"),
+        (
+            "/inject/audio",
+            Some("application/octet-stream"),
+            "application/octet-stream",
+        ),
+        // Header bytes are read one to a character, so the two bytes of `é` are two characters.
+        ("/inject/audio", Some("audio/é"), "audio/ã©"),
+    ];
+    for (path, ty, echoed) in cases {
+        let r = s.bin(path, b"x", *ty).await;
+        assert_eq!(
+            (r.status, r.text()),
+            (415, format!("unsupported content type '{echoed}'")),
+            "{path} {ty:?}"
+        );
+        assert_eq!(r.header("content-type").as_deref(), Some(TEXT), "{path}");
+    }
+    s.nothing();
+}
+
+// @spec DASH-SRV-INJ-006, DASH-SRV-UPL-001, DSRV-RTE-022, DSRV-HTTP-008
+#[tokio::test]
+async fn a_body_over_the_cap_of_its_kind_is_413_with_node_s_text_and_nothing_is_stored_or_published()
+ {
+    let s = site_limited(
+        &ALL.iter().map(|u| (*u, "ready")).collect::<Vec<_>>(),
+        small(8, 12),
+    )
+    .await;
+    let r = s.bin("/inject/image", &[7; 9], Some("image/png")).await;
+    assert_eq!(
+        (r.status, r.text().as_str()),
+        (413, "image exceeds 8 bytes")
+    );
+    assert_eq!(r.header("content-type").as_deref(), Some(TEXT));
+    assert_eq!(r.header("connection").as_deref(), Some("close"));
+    let r = s.bin("/inject/audio", &[7; 13], Some("audio/wav")).await;
+    assert_eq!(
+        (r.status, r.text().as_str()),
+        (413, "audio exceeds 12 bytes")
+    );
+    assert_eq!(r.header("content-type").as_deref(), Some(TEXT));
+    assert_eq!(r.header("connection").as_deref(), Some("close"));
+    // The caps are the kinds' own, and the content type is judged before the size.
+    let r = s.bin("/inject/image", &[7; 9], Some("text/html")).await;
+    assert_eq!(r.status, 415);
+    s.nothing();
+    // A body at the cap is accepted.
+    accepted(&s.bin("/inject/image", &[7; 8], Some("image/png")).await);
+    accepted(&s.bin("/inject/audio", &[7; 12], Some("audio/wav")).await);
+    assert_eq!(s.bus.uploads().len(), 2);
+}
+
+// @spec DASH-SRV-INJ-006, DSRV-RTE-022, DSRV-HTTP-008
+#[tokio::test]
+async fn a_declared_length_over_the_cap_is_answered_at_once_and_a_streamed_body_that_passes_it_too_and_both_close_the_connection()
+ {
+    let s = site_limited(
+        &ALL.iter().map(|u| (*u, "ready")).collect::<Vec<_>>(),
+        small(8, 12),
+    )
+    .await;
+    // Declared: 1 MiB announced, 3 bytes sent; the answer cannot wait for the rest.
+    let r = s
+        .exchange(
+            "/inject/image",
+            "image/png",
+            "Content-Length: 1048576",
+            b"abc",
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.text().as_str()),
+        (413, "image exceeds 8 bytes")
+    );
+    assert_eq!(r.header("connection").as_deref(), Some("close"));
+    assert_eq!(r.header("content-type").as_deref(), Some(TEXT));
+    assert_eq!(r.header("keep-alive"), None);
+    // Streamed with no length: 5 and 4 bytes are within 8, the next 4 are not.
+    let chunks = b"5\r\n12345\r\n4\r\n6789\r\n4\r\nabcd\r\n0\r\n\r\n";
+    let r = s
+        .exchange(
+            "/inject/image",
+            "image/png",
+            "Transfer-Encoding: chunked",
+            chunks,
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.text().as_str()),
+        (413, "image exceeds 8 bytes")
+    );
+    assert_eq!(r.header("connection").as_deref(), Some("close"));
+    let r = s
+        .exchange(
+            "/inject/audio",
+            "audio/wav",
+            "Transfer-Encoding: chunked",
+            b"7\r\n1234567\r\n6\r\nabcdef\r\n0\r\n\r\n",
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.text().as_str()),
+        (413, "audio exceeds 12 bytes")
+    );
+    assert_eq!(r.header("connection").as_deref(), Some("close"));
+    // A streamed body that stays within the cap is accepted.
+    let r = s
+        .exchange(
+            "/inject/audio",
+            "audio/wav",
+            "Transfer-Encoding: chunked\r\nConnection: close",
+            b"5\r\n12345\r\n4\r\n6789\r\n0\r\n\r\n",
+        )
+        .await;
+    accepted(&r);
+    assert_eq!(
+        s.bus.uploads().len(),
+        1,
+        "only the body within its cap was stored"
+    );
+    assert_eq!(s.bus.uploads()[0].1, b"123456789");
+}
+
+// @spec DASH-SRV-INJ-006, DSRV-RTE-022
+#[tokio::test]
+async fn an_empty_body_is_400_empty_body_and_comes_before_the_not_running_refusal() {
+    let s = site_with(&[]).await;
+    for (path, ty) in BIN {
+        let r = s.bin(path, b"", Some(ty)).await;
+        assert_eq!((r.status, r.text().as_str()), (400, "empty body"), "{path}");
+        assert_eq!(r.header("content-type").as_deref(), Some(TEXT));
+    }
+    s.nothing();
+}
+
+// @spec DASH-SRV-INJ-008, DASH-SRV-INJ-010, DSRV-RTE-020, DSRV-RTE-022
+#[tokio::test]
+async fn a_clip_for_a_unit_that_is_down_or_unknown_is_409_after_the_checks_and_stores_and_publishes_nothing()
+ {
+    let s = site_with(&[
+        ("eyes", "down"),
+        ("ears", "ready"),
+        ("connector-discord", "stopping"),
+    ])
+    .await;
+    let json_409 = |r: &Resp, unit: &str| {
+        assert_eq!(r.status, 409, "{}", r.text());
+        assert_eq!(
+            r.header("content-type").as_deref(),
+            Some("application/json")
+        );
+        let v: Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(
+            v,
+            json!({"ok": false, "detail": format!("service not running: {unit}")})
+        );
+        assert_eq!(
+            r.text(),
+            format!(r#"{{"ok":false,"detail":"service not running: {unit}"}}"#)
+        );
+    };
+    json_409(
+        &s.bin("/inject/image", b"x", Some("image/png")).await,
+        "eyes",
+    );
+    json_409(
+        &s.bin(
+            "/inject/audio?target=connector-discord",
+            b"x",
+            Some("audio/wav"),
+        )
+        .await,
+        "connector-discord",
+    );
+    s.nothing();
+    // `ears` is ready: the state of the other units does not matter.
+    accepted(&s.bin("/inject/audio", b"x", Some("audio/wav")).await);
+    // A unit with no heartbeat is `unknown`.
+    let s = site_with(&[("eyes", "ready")]).await;
+    json_409(
+        &s.bin("/inject/audio", b"x", Some("audio/wav")).await,
+        "ears",
+    );
+    json_409(
+        &s.bin("/inject/audio?target=ears", b"x", Some("audio/mpeg"))
+            .await,
+        "ears",
+    );
+    s.nothing();
+    // A refusal that comes earlier is not the 409.
+    assert_eq!(
+        s.bin("/inject/audio", b"x", Some("text/html")).await.status,
+        415
+    );
+    assert_eq!(
+        s.bin("/inject/audio?source=Bad", b"x", Some("audio/wav"))
+            .await
+            .status,
+        400
+    );
+    // A unit that is degraded is accepted.
+    let s = site_with(&[("eyes", "degraded")]).await;
+    accepted(&s.bin("/inject/image", b"x", Some("image/jpeg")).await);
+}
+
+// @spec DASH-SRV-INJ-005, DSRV-RTE-022, DSRV-RTE-023
+#[tokio::test]
+async fn an_image_is_stored_under_a_128_bit_id_with_the_ttl_and_the_request_carries_the_id_and_the_type_and_no_url()
+ {
+    let s = site().await;
+    let png = b"\x89PNG\r\n\x1a\nDATA\x00\xff";
+    let r = s
+        .bin("/inject/image?remember=1", png, Some("image/png"))
+        .await;
+    accepted(&r);
+    let (req, (upload_id, bytes, ttl)) = s.the_request();
+    assert_eq!(id_of(&r), req["id"].as_str().unwrap());
+    assert!(is_uuid_v4(req["id"].as_str().unwrap()));
+    assert_eq!(bytes, png);
+    assert_eq!(ttl, 300_000);
+    assert_eq!(upload_id.len(), 32);
+    assert!(
+        upload_id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    );
+    assert_eq!(req["uploadId"], upload_id);
+    let data = &s.entries()[0].1;
+    assert_eq!(
+        data,
+        &format!(
+            r#"{{"id":"{}","target":"eyes","kind":"image","uploadId":"{upload_id}","contentType":"image/png","remember":true}}"#,
+            req["id"].as_str().unwrap()
+        )
+    );
+    assert!(
+        !data.contains("DATA"),
+        "the bytes are not on the event stream"
+    );
+    assert!(!data.contains("url"));
+    // Another request, another id.
+    accepted(&s.bin("/inject/image", png, Some("image/jpeg")).await);
+    let ids: Vec<String> = s.bus.uploads().into_iter().map(|u| u.0).collect();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+}
+
+// @spec DASH-SRV-INJ-005, DASH-SRV-INJ-009, DASH-SRV-INJ-010, DSRV-RTE-022
+#[tokio::test]
+async fn audio_of_each_type_goes_to_ears_or_the_connector_with_the_user_and_the_source_in_meta() {
+    let s = site().await;
+    for ty in [
+        "audio/wav",
+        "audio/x-wav",
+        "audio/mpeg",
+        "audio/ogg; codecs=opus",
+        "audio/webm",
+        "AUDIO/MP4;x=y",
+    ] {
+        accepted(&s.bin("/inject/audio", b"RIFF", Some(ty)).await);
+    }
+    for ty in ["image/png", "image/jpeg", "image/webp", "Image/PNG; q=1"] {
+        accepted(&s.bin("/inject/image", b"x", Some(ty)).await);
+    }
+    let types: Vec<String> = s
+        .of("inject.request")
+        .iter()
+        .map(|v| v["contentType"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        types,
+        [
+            "audio/wav",
+            "audio/x-wav",
+            "audio/mpeg",
+            "audio/ogg",
+            "audio/webm",
+            "audio/mp4",
+            "image/png",
+            "image/jpeg",
+            "image/webp",
+            "image/png"
+        ]
+    );
+    let n = s.entries().len();
+    accepted(
+        &s.bin(
+            "/inject/audio?user=alice&source=desktop",
+            b"RIFF",
+            Some("audio/wav"),
+        )
+        .await,
+    );
+    accepted(
+        &s.bin("/inject/audio?user=al", b"RIFF", Some("audio/wav"))
+            .await,
+    );
+    accepted(
+        &s.bin("/inject/audio?source=a-1", b"RIFF", Some("audio/wav"))
+            .await,
+    );
+    accepted(
+        &s.bin(
+            "/inject/audio?target=ears&user=bo",
+            b"RIFF",
+            Some("audio/wav"),
+        )
+        .await,
+    );
+    accepted(
+        &s.bin(
+            "/inject/audio?target=connector-discord&user=cy",
+            b"RIFF",
+            Some("audio/wav"),
+        )
+        .await,
+    );
+    accepted(
+        &s.bin(
+            "/inject/audio?target=connector-discord",
+            b"RIFF",
+            Some("audio/wav"),
+        )
+        .await,
+    );
+    accepted(
+        &s.bin("/inject/image?user=im", b"x", Some("image/png"))
+            .await,
+    );
+    let rest: Vec<Value> = s.of("inject.request").split_off(n);
+    let shape: Vec<(String, Option<Value>, Value)> = rest
+        .iter()
+        .map(|v| {
+            (
+                v["target"].as_str().unwrap().to_string(),
+                v.get("meta").cloned(),
+                v["remember"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        vec![
+            (
+                "ears".into(),
+                Some(json!({"user": "alice", "source": "desktop"})),
+                json!(false)
+            ),
+            ("ears".into(), Some(json!({"user": "al"})), json!(false)),
+            ("ears".into(), Some(json!({"source": "a-1"})), json!(false)),
+            ("ears".into(), Some(json!({"user": "bo"})), json!(false)),
+            (
+                "connector-discord".into(),
+                Some(json!({"user": "cy"})),
+                json!(false)
+            ),
+            ("connector-discord".into(), None, json!(false)),
+            ("eyes".into(), Some(json!({"user": "im"})), json!(false)),
+        ]
+    );
+    assert!(rest.iter().all(|v| v["kind"]
+        == if v["target"] == "eyes" {
+            "image"
+        } else {
+            "audio"
+        }));
+    // The member order is the schema's: user before source.
+    assert!(
+        s.entries()[n]
+            .1
+            .contains(r#""meta":{"user":"alice","source":"desktop"},"remember":false"#)
+    );
+}
+
+// @spec DASH-SRV-INJ-005, DSRV-RTE-022
+#[tokio::test]
+async fn the_query_is_read_as_url_search_params_reads_it() {
+    let s = site().await;
+    let q = |query: &'static str| {
+        let s = &s;
+        async move {
+            let before = s.of("inject.request").len();
+            accepted(
+                &s.bin(&format!("/inject/audio?{query}"), b"x", Some("audio/wav"))
+                    .await,
+            );
+            let mut all = s.of("inject.request");
+            assert_eq!(all.len(), before + 1, "{query}");
+            all.pop().unwrap()
+        }
+    };
+    let user = |v: &Value| v.get("meta").and_then(|m| m.get("user")).cloned();
+    // An empty `user` is none, whatever follows it.
+    assert_eq!(user(&q("user=").await), None);
+    assert_eq!(user(&q("user=&user=a").await), None);
+    assert_eq!(user(&q("user=a&user=b").await), Some(json!("a")));
+    assert_eq!(user(&q("user=a+b%20c%C3%A9").await), Some(json!("a b cé")));
+    assert_eq!(user(&q("x=1&user=%zz").await), Some(json!("%zz")));
+    assert_eq!(user(&q("user=%E0%A4%A").await), Some(json!("\u{fffd}%A")));
+    assert_eq!(user(&q("%75ser=pct").await), Some(json!("pct")));
+    // `remember` is true for `1` and `true` alone, and the first of a repeated parameter counts.
+    for (query, want) in [
+        ("remember=1", true),
+        ("remember=true", true),
+        ("remember=TRUE", false),
+        ("remember=True", false),
+        ("remember=yes", false),
+        ("remember=0", false),
+        ("remember=", false),
+        ("remember", false),
+        ("remember=1&remember=0", true),
+        ("remember=0&remember=1", false),
+        ("remember=%31", true),
+        ("remember=tru%65", true),
+        ("remember=1%20", false),
+    ] {
+        assert_eq!(q(query).await["remember"], json!(want), "{query}");
+    }
+    // The first `level` counts, and a parameter no one reads is ignored.
+    assert_eq!(q("level=service&level=bus").await["kind"], "audio");
+    q("nothing=at-all&level=service").await;
+    let r = s
+        .bin(
+            "/inject/audio?level=bus&level=service",
+            b"x",
+            Some("audio/wav"),
+        )
+        .await;
+    assert_eq!(r.status, 400);
+}
+
+// @spec DASH-SRV-UPL-003, DSRV-RTE-023
+#[tokio::test]
+async fn a_store_that_fails_is_503_upload_store_unavailable_and_publishes_nothing() {
+    let s = site().await;
+    s.bus.set_fail_upload(true);
+    for (path, ty) in BIN {
+        let n = s.failed_lines();
+        let r = s.bin(path, b"RIFF", Some(ty)).await;
+        assert_eq!(
+            (r.status, r.text().as_str()),
+            (503, "upload store unavailable"),
+            "{path}"
+        );
+        assert_eq!(r.header("content-type").as_deref(), Some(TEXT));
+        assert_eq!(s.failed_lines(), n, "a 503 is not a failed request");
+    }
+    s.nothing();
+    // The store is back: the next request is accepted.
+    s.bus.set_fail_upload(false);
+    accepted(&s.bin("/inject/image", b"x", Some("image/png")).await);
+}
+
+// @spec DSRV-RTE-024, DSRV-RTE-013
+#[tokio::test]
+async fn a_publish_that_fails_after_the_upload_was_stored_is_a_500_and_the_upload_stays() {
+    let s = site().await;
+    s.bus.set_fail_append(true);
+    for (n, (path, ty)) in BIN.iter().enumerate() {
+        let lines = s.failed_lines();
+        let r = s.bin(path, b"RIFF", Some(ty)).await;
+        assert_eq!(r.status, 500, "{path}");
+        assert_eq!(r.header("content-type"), None);
+        assert_eq!(r.text(), "Error: connect ECONNREFUSED 127.0.0.1:1");
+        assert_eq!(s.failed_lines(), lines + 1);
+        assert_eq!(
+            s.bus.uploads().len(),
+            n + 1,
+            "the stored upload is left to its expiry"
+        );
+    }
+    assert!(s.entries().is_empty());
+}
+
+// @spec DSRV-RTE-001, DSRV-RTE-021, DASH-HOST-002
+#[tokio::test]
+async fn the_binary_routes_are_exact_posts_on_the_full_surface_and_the_lan_listener_answers_404() {
+    let s = site().await;
+    let auth = bearer();
+    for (path, ty) in BIN {
+        for (method, p) in [
+            ("GET", path.to_string()),
+            ("HEAD", path.to_string()),
+            ("PUT", path.to_string()),
+            ("DELETE", path.to_string()),
+            ("POST", format!("{path}/")),
+            ("POST", format!("{path}x")),
+        ] {
+            let r = raw(
+                s.port(),
+                method,
+                &p,
+                &[("authorization", &auth), ("content-type", ty)],
+                b"x",
+            )
+            .await;
+            assert_eq!(r.status, 404, "{method} {p}");
+            assert_eq!(r.header("content-type"), None);
+        }
+        let r = s.bin(&format!("/a/..{path}"), b"x", Some(ty)).await;
+        assert_eq!(r.status, 202, "{path}");
+        for headers in [
+            vec![("content-type", ty)],
+            vec![("authorization", auth.as_str()), ("content-type", ty)],
+        ] {
+            let r = raw(s.lan(), "POST", path, &headers, b"x").await;
+            assert_eq!((r.status, r.text().as_str()), (404, "not found"), "{path}");
+            assert_eq!(r.header("content-type"), None);
+        }
+        for origin in ["http://evil.example", "null"] {
+            let r = raw(
+                s.port(),
+                "POST",
+                path,
+                &[
+                    ("authorization", &auth),
+                    ("origin", origin),
+                    ("content-type", ty),
+                ],
+                b"x",
+            )
+            .await;
+            assert_eq!(
+                (r.status, r.text().as_str()),
+                (403, "forbidden"),
+                "{path} {origin}"
+            );
+        }
+    }
+    assert_eq!(
+        s.bus.uploads().len(),
+        2,
+        "only the two accepted requests stored anything"
+    );
+}
+
+// @spec DSRV-RTE-025, DASH-SRV-UPL-001
+#[test]
+fn the_limits_are_read_from_dashboard_inject_of_the_config_with_its_defaults_and_nothing_else() {
+    use cohost_dashboard::uploads::Uploads;
+    let d = Uploads::default();
+    assert_eq!(
+        (d.max_image_bytes, d.max_audio_bytes, d.ttl_ms),
+        (8 * 1024 * 1024, 25 * 1024 * 1024, 300_000)
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store_seeded(dir.path(), None, true);
+    let cfg = store.lock().unwrap().config().unwrap();
+    let u = Uploads::from_config(&cfg).unwrap();
+    assert_eq!(
+        (u.max_image_bytes, u.max_audio_bytes, u.ttl_ms),
+        (8388608, 26214400, 300000)
+    );
+    let custom = json!({"dashboard": {"inject": {"max_image_bytes": 100, "max_audio_bytes": 200, "ttl_ms": 5000}}});
+    let u = Uploads::from_config(&custom).unwrap();
+    assert_eq!(
+        (u.max_image_bytes, u.max_audio_bytes, u.ttl_ms),
+        (100, 200, 5000)
+    );
+    // The environment is not read.
+    // SAFETY: no other test reads these names.
+    unsafe {
+        std::env::set_var("INJECT_MAX_IMAGE_BYTES", "1");
+        std::env::set_var("INJECT_TTL_MS", "3");
+    }
+    let u = Uploads::from_config(&cfg).unwrap();
+    assert_eq!((u.max_image_bytes, u.ttl_ms), (8388608, 300000));
+    for bad in [json!(0), json!(-5), json!(1.5), json!("8"), json!(null)] {
+        let cfg = json!({"dashboard": {"inject": {"max_image_bytes": bad, "max_audio_bytes": 2, "ttl_ms": 3}}});
+        let e = Uploads::from_config(&cfg).unwrap_err();
+        assert!(e.contains("max_image_bytes"), "{bad}: {e}");
+    }
 }

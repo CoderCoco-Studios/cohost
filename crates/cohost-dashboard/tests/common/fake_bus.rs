@@ -26,6 +26,10 @@ struct State {
     appended: Vec<(EventStream, EntryFields)>,
     fail_append: bool,
     hang_append: bool,
+    /// Only `put_upload` fails.
+    fail_upload: bool,
+    /// The uploads stored, as `(id, bytes, ttl in ms)`.
+    uploads: Vec<(String, Vec<u8>, u64)>,
     closed: bool,
 }
 
@@ -156,6 +160,16 @@ impl FakeBus {
     /// An append that never completes (a Redis that accepts the command and never answers).
     pub fn set_hang_append(&self, hang: bool) {
         self.state.lock().unwrap().hang_append = hang;
+    }
+
+    /// Only `put_upload` fails.
+    pub fn set_fail_upload(&self, fail: bool) {
+        self.state.lock().unwrap().fail_upload = fail;
+    }
+
+    /// The uploads stored through `put_upload`, as `(id, bytes, ttl in ms)`.
+    pub fn uploads(&self) -> Vec<(String, Vec<u8>, u64)> {
+        self.state.lock().unwrap().uploads.clone()
     }
 
     /// The `(stream, from id)` of every read so far.
@@ -306,6 +320,22 @@ impl BusPort for FakeBus {
                 data: Some(fields.data),
             };
             Ok(self.add(stream, entry))
+        })
+    }
+
+    fn put_upload(
+        &self,
+        id: String,
+        bytes: Vec<u8>,
+        ttl_ms: u64,
+    ) -> BoxFut<'_, Result<(), BusError>> {
+        Box::pin(async move {
+            let mut s = self.state.lock().unwrap();
+            if s.down || s.fail_upload {
+                return Err(down());
+            }
+            s.uploads.push((id, bytes, ttl_ms));
+            Ok(())
         })
     }
 

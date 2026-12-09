@@ -2,7 +2,7 @@
  * The Redis the conformance suite's feed cases use (dashboard-server DSRV-PAR-002, DSRV-PAR-006 to DSRV-PAR-009): the server that
  * `COHOST_CONFORMANCE_REDIS_URL` names, and no other. The suite never reads `REDIS_URL`, so it can never reach the Redis that
  * the owner's live stack or `mise run test` uses; and it uses the URL only when it names a logical database other than 0, which
- * keeps its streams apart from that default database's, and only for the two streams it deletes when a run begins and ends.
+ * keeps its streams apart from that default database's, and only for the two streams, and the upload keys its own requests made, that it deletes when a run begins and ends.
  *
  * When the variable is unset, names no database, or names a Redis that cannot be reached, the cases that need Redis are skipped
  * with one message that says why, and the rest of the suite runs as before.
@@ -105,9 +105,19 @@ export function tellSkipped(): void {
   console.warn(`conformance: skipping the cases that need a Redis: ${REDIS.skip}`);
 }
 
-/** Deletes the two streams a run's servers create, in the suite's own database. */
+/** The key under which a server stores the upload `id` (BUS-UPL-001, DSRV-PAR-009). */
+export const uploadKey = (id: string): string => `cohost:upload:${id}`;
+
+const madeUploads = new Set<string>();
+/** Records that a request of the run caused the upload `id` to be stored, so that the next `clean` deletes its key and no other. */
+export function made(id: string): void { madeUploads.add(uploadKey(id)); }
+
+/** Deletes the two streams a run's servers create and the upload keys the run's requests made (`made`), in the suite's own database. */
 export async function clean(): Promise<void> {
-  if ("url" in REDIS) await redisRun(REDIS.url, ["DEL", ...STREAMS]);
+  if (!("url" in REDIS)) return;
+  const keys = [...STREAMS, ...madeUploads];
+  madeUploads.clear();
+  await redisRun(REDIS.url, ["DEL", ...keys]);
 }
 
 /** Appends an entry to `stream` as `Bus` writes it. */

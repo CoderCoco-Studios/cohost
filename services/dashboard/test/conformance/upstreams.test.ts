@@ -290,7 +290,7 @@ conformance("GET /audio/*", {}, (server) => {
     const s = server();
     s.voice.use((_q, res) => { res.writeHead(200, { "content-type": "audio/wav", "content-length": "100" }); res.write("abc"); setTimeout(() => res.destroy(), 20); });
     const r = await request(s.port, "/audio/cut.wav");
-    assert.deepEqual([r.status, r.header("content-type"), r.header("cache-control")], [500, undefined, undefined]);
+    assert.deepEqual([r.status, r.header("content-type"), r.header("cache-control"), r.text], [500, undefined, undefined, "TypeError: terminated"]);
     assert.equal((await request(s.port, "/health")).text, "ok");
   });
 
@@ -299,7 +299,7 @@ conformance("GET /audio/*", {}, (server) => {
     const s = server();
     s.voice.down();
     const r = await request(s.port, "/audio/a.wav");
-    assert.deepEqual([r.status, r.header("content-type"), r.header("cache-control")], [500, undefined, undefined]);
+    assert.deepEqual([r.status, r.header("content-type"), r.header("cache-control"), r.text], [500, undefined, undefined, "TypeError: fetch failed"]);
     assert.equal((await request(s.port, "/health")).text, "ok");
   });
 });

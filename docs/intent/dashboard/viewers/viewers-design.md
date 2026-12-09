@@ -54,7 +54,9 @@ existing main-stream tail (DASH-VIEWERS-008).
 A reply with `ok: true` answers 200 with its `data`; `error: "not_found"` answers
 404; any other failure 500; no reply in time answers 504 "memory did not answer"
 (DASH-VIEWERS-008). Bodies are capped at 64 KiB like the other JSON routes
-(DASH-VIEWERS-009).
+(DASH-VIEWERS-009). The order of the checks is fixed: the gate (DASH-VIEWERS-007), then,
+for a POST, the body and its `reason`, then the path and the fields the route needs,
+then the request (DASH-VIEWERS-009, DASH-VIEWERS-024).
 
 ### Access protection
 

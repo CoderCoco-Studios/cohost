@@ -1,0 +1,120 @@
+[
+  {
+    "level": "info",
+    "fields": {
+      "url": "http://127.0.0.1:3000",
+      "lanPort": 3001
+    },
+    "msg": "dashboard online",
+    "line": "{\"level\":30,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"url\":\"http://127.0.0.1:3000\",\"lanPort\":3001,\"msg\":\"dashboard online\"}"
+  },
+  {
+    "level": "warn",
+    "fields": {},
+    "msg": "plain warn",
+    "line": "{\"level\":40,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"msg\":\"plain warn\"}"
+  },
+  {
+    "level": "error",
+    "fields": {
+      "path": "(unparsable)",
+      "err": "TypeError: Invalid URL"
+    },
+    "msg": "request failed",
+    "line": "{\"level\":50,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"path\":\"(unparsable)\",\"err\":\"TypeError: Invalid URL\",\"msg\":\"request failed\"}"
+  },
+  {
+    "level": "info",
+    "fields": {
+      "token": "abc",
+      "n": 1,
+      "nested": {
+        "Authorization": "Bearer x",
+        "ok": true,
+        "api_key": "k",
+        "list": [
+          {
+            "cookie": "c",
+            "a": 1
+          }
+        ]
+      }
+    },
+    "msg": "redaction",
+    "line": "{\"level\":30,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"token\":\"[Redacted]\",\"n\":1,\"nested\":{\"Authorization\":\"[Redacted]\",\"ok\":true,\"api_key\":\"[Redacted]\",\"list\":[{\"cookie\":\"[Redacted]\",\"a\":1}]},\"msg\":\"redaction\"}"
+  },
+  {
+    "level": "info",
+    "fields": {
+      "Password": "p",
+      "apikey": "k",
+      "Secret": {
+        "deep": 1
+      },
+      "other": "kept"
+    },
+    "msg": "case-insensitive keys",
+    "line": "{\"level\":30,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"Password\":\"[Redacted]\",\"apikey\":\"[Redacted]\",\"Secret\":\"[Redacted]\",\"other\":\"kept\",\"msg\":\"case-insensitive keys\"}"
+  },
+  {
+    "level": "debug",
+    "fields": {
+      "a": 1.5,
+      "b": null,
+      "c": false,
+      "s": "line\nbreak \"q\" \t tab \u0001  é 日本"
+    },
+    "msg": "multi\nline",
+    "line": "{\"level\":20,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"a\":1.5,\"b\":null,\"c\":false,\"s\":\"line\\nbreak \\\"q\\\" \\t tab \\u0001  é 日本\",\"msg\":\"multi\\nline\"}"
+  },
+  {
+    "level": "fatal",
+    "fields": {
+      "err": {
+        "type": "Error",
+        "message": "boom",
+        "stack": "Error: boom\n    at x (f.js:1:1)",
+        "code": "E1"
+      }
+    },
+    "msg": "uncaught exception",
+    "line": "{\"level\":60,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"err\":{\"type\":\"Error\",\"message\":\"boom\",\"stack\":\"Error: boom\\n    at x (f.js:1:1)\",\"code\":\"E1\"},\"msg\":\"uncaught exception\"}"
+  },
+  {
+    "level": "trace",
+    "fields": {
+      "a b": 1
+    },
+    "msg": "key with space",
+    "line": "{\"level\":10,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"a b\":1,\"msg\":\"key with space\"}"
+  },
+  {
+    "level": "info",
+    "fields": {
+      "big": 12345678901234,
+      "neg": -3,
+      "zero": 0,
+      "tiny": 0.000001,
+      "exp": 1e+21
+    },
+    "msg": "numbers",
+    "line": "{\"level\":30,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"big\":12345678901234,\"neg\":-3,\"zero\":0,\"tiny\":0.000001,\"exp\":1e+21,\"msg\":\"numbers\"}"
+  },
+  {
+    "level": "info",
+    "fields": {
+      "arr": [
+        1,
+        "two",
+        null,
+        {
+          "three": 3
+        }
+      ],
+      "empty": {},
+      "none": []
+    },
+    "msg": "containers",
+    "line": "{\"level\":30,\"time\":1764079402517,\"pid\":1,\"hostname\":\"h\",\"name\":\"dashboard\",\"arr\":[1,\"two\",null,{\"three\":3}],\"empty\":{},\"none\":[],\"msg\":\"containers\"}"
+  }
+]

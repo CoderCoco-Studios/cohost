@@ -1,0 +1,33 @@
+[package]
+name = "cohost-dashboard"
+version.workspace = true
+edition = "2024"
+license = "AGPL-3.0-only"
+description = "The dashboard's HTTP server as a library and a headless binary: listeners, guards, logging and, in later slices, every route (dashboard-server DSRV-*)"
+
+[lib]
+name = "cohost_dashboard"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cohost-dashboard"
+path = "src/main.rs"
+
+[dependencies]
+cohost-config = { path = "../cohost-config" }
+cohost-store = { path = "../cohost-store" }
+cohost-control = { path = "../cohost-control" }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+hyper = { version = "1.13.1", features = ["server", "http1"] }
+hyper-util = { version = "0.1.21", features = ["tokio", "service"] }
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
+http-body-util = "0.1.5"
+tracing = "0.1.44"
+url = "2.5.9"
+libc = "0.2.191"
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }

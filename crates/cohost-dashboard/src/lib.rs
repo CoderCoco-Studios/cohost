@@ -1,0 +1,17 @@
+//! The dashboard's HTTP server as a library and a headless binary (dashboard-server design, "The crate"). Slice 1a holds the
+//! arguments, the logging sink, the Host and Origin guards and the two listeners with their timers; routes land in later slices.
+
+pub mod args;
+pub mod guards;
+pub mod listeners;
+pub mod logging;
+pub mod routes;
+pub mod server;
+
+pub use server::{Handle, Log, Options, StartError, start};
+
+/// Logs at `fatal`, the one level `tracing` has no macro for: an `error` event of the target the sink reads as level 60.
+#[macro_export]
+macro_rules! fatal {
+    ($($t:tt)*) => { ::tracing::error!(target: $crate::logging::FATAL_TARGET, $($t)*) };
+}

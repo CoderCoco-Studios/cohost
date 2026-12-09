@@ -18,6 +18,7 @@ use std::io;
 use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, TryLockError};
+use std::time::Duration;
 
 /// Stored models per folder (DASH-AV-MDL-020).
 pub const MODEL_MAX_COUNT: usize = 20;
@@ -101,13 +102,15 @@ const USAGE_0X: [(&str, &str); 4] = [
     ("sexualUssageName", "Sexual use"),
 ];
 
-/// What the folder holds and what an upload may carry: `dashboard.models.max_bytes` from the loaded settings, and the two fixed limits of
-/// DASH-AV-MDL-020.
+/// What the folder holds and what an upload may carry: `dashboard.models.max_bytes` from the loaded settings, the two fixed limits of
+/// DASH-AV-MDL-020 and the idle limit of DASH-AV-MDL-023.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModelLimits {
     pub max_bytes: u64,
     pub max_models: usize,
     pub max_total_bytes: u64,
+    /// How long an upload may go without a byte before it is aborted with 408 (DASH-AV-MDL-023): 30 s, a value a test makes small.
+    pub idle: Duration,
 }
 
 impl Default for ModelLimits {
@@ -117,6 +120,7 @@ impl Default for ModelLimits {
             max_bytes: 104_857_600,
             max_models: MODEL_MAX_COUNT,
             max_total_bytes: MODEL_MAX_TOTAL_BYTES,
+            idle: Duration::from_secs(30),
         }
     }
 }
@@ -670,6 +674,10 @@ pub enum JudgeEvent {
 #[doc(hidden)]
 pub type JudgeProbe = Arc<dyn Fn(JudgeEvent) + Send + Sync>;
 
+/// A seam a test installs to fail the write of an upload's chunk: called before each write, it gives the error the write is to fail with.
+#[doc(hidden)]
+pub type WriteFault = Arc<dyn Fn() -> Option<io::Error> + Send + Sync>;
+
 /// A temporary upload file the store created in its own folder; the only path `ModelStore::commit` takes besides a `ModelName`.
 #[derive(Debug)]
 pub struct Incoming {
@@ -690,6 +698,7 @@ pub struct ModelStore {
     /// Held while one head is judged: a chunk may be 16 MiB of JSON, and the Node server parses one at a time (DSRV-RTE-085).
     judging: Mutex<()>,
     probe: Option<JudgeProbe>,
+    fault: Option<WriteFault>,
 }
 
 pub(crate) fn hex(n: i64) -> String {
@@ -770,7 +779,15 @@ impl ModelStore {
             cache: Mutex::new(HashMap::new()),
             judging: Mutex::new(()),
             probe: None,
+            fault: None,
         }
+    }
+
+    /// A store whose chunk writes fail with the error `fault` gives, while it gives one (a full disk, in a test).
+    #[doc(hidden)]
+    pub fn with_write_fault(mut self, fault: WriteFault) -> ModelStore {
+        self.fault = Some(fault);
+        self
     }
 
     /// A store that tells `probe` when a listing waits for another's judgement and when it begins one.

@@ -41,6 +41,8 @@ pub struct App {
     pub upstream: crate::upstream::Upstream,
     /// The client of the `/viewers` routes, which waits for memory's replies (DSRV-RTE-007).
     pub viewers: Arc<crate::viewers::Viewers>,
+    /// The server's one bus port, which the routes that publish append to (DSRV-RTE-004).
+    pub bus: Arc<dyn crate::bus::BusPort>,
 }
 
 /// Why a handler did not produce its answer.

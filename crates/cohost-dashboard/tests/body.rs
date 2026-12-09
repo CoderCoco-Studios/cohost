@@ -13,13 +13,15 @@ use common::*;
 use hyper::body::{Bytes, Frame};
 use std::collections::VecDeque;
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tracing::instrument::WithSubscriber;
 
-/// A request body that arrives in the given chunks.
-struct Chunks(VecDeque<Vec<u8>>);
+/// A request body that arrives in the given chunks, counting how many were taken from it.
+struct Chunks(VecDeque<Vec<u8>>, Arc<AtomicUsize>);
 
 impl hyper::body::Body for Chunks {
     type Data = Bytes;
@@ -29,12 +31,26 @@ impl hyper::body::Body for Chunks {
         mut self: Pin<&mut Self>,
         _: &mut Context<'_>,
     ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
-        Poll::Ready(self.0.pop_front().map(|c| Ok(Frame::data(Bytes::from(c)))))
+        let next = self.0.pop_front();
+        if next.is_some() {
+            self.1.fetch_add(1, Ordering::SeqCst);
+        }
+        Poll::Ready(next.map(|c| Ok(Frame::data(Bytes::from(c)))))
     }
 }
 
 fn body(chunks: &[&[u8]]) -> Body {
-    Body::new(Chunks(chunks.iter().map(|c| c.to_vec()).collect()))
+    counted(chunks).0
+}
+
+/// A body and the count of chunks taken from it.
+fn counted(chunks: &[&[u8]]) -> (Body, Arc<AtomicUsize>) {
+    let taken = Arc::new(AtomicUsize::new(0));
+    let b = Body::new(Chunks(
+        chunks.iter().map(|c| c.to_vec()).collect(),
+        taken.clone(),
+    ));
+    (b, taken)
 }
 
 fn declared(n: &str) -> HeaderMap {
@@ -43,9 +59,37 @@ fn declared(n: &str) -> HeaderMap {
     h
 }
 
+// @spec DASH-SRV-HTTP-015, DSRV-HTTP-008
+#[tokio::test]
+async fn read_body_stops_at_the_chunk_that_passes_the_cap_and_takes_nothing_after_it() {
+    let none = HeaderMap::new();
+    let (b, taken) = counted(&[b"abc", b"de", b"fg", b"hi"]);
+    assert_eq!(
+        read_body(&none, b, 4).await,
+        Ok(Read {
+            data: vec![],
+            too_large: true
+        })
+    );
+    assert_eq!(taken.load(Ordering::SeqCst), 2, "the rest is not read");
+    let (b, taken) = counted(&[b"x", b"y"]);
+    assert_eq!(
+        read_body(&declared("99"), b, 4).await,
+        Ok(Read {
+            data: vec![],
+            too_large: true
+        })
+    );
+    assert_eq!(
+        taken.load(Ordering::SeqCst),
+        0,
+        "a declared length over the cap reads nothing"
+    );
+}
+
 // @spec DASH-SRV-HTTP-015
 #[tokio::test]
-async fn read_body_returns_the_bytes_up_to_the_cap_and_flags_a_larger_body_draining_the_rest() {
+async fn read_body_returns_the_bytes_up_to_the_cap_and_flags_a_larger_body() {
     let none = HeaderMap::new();
     assert_eq!(
         read_body(&none, body(&[b"ab", b"cd"]), 4).await,
@@ -205,9 +249,10 @@ async fn a_body_over_64_kib_is_a_413_on_either_listener_and_one_exactly_at_the_c
     l.stop().await;
 }
 
-// @spec DASH-SRV-HTTP-015
+// @spec DSRV-HTTP-008
 #[tokio::test]
-async fn a_chunked_body_over_the_cap_is_refused_and_its_connection_goes_on_serving() {
+async fn a_chunked_body_over_the_cap_is_answered_413_with_connection_close_and_the_connection_closes()
+ {
     let dir = tempfile::tempdir().unwrap();
     let (l, _) = serve(dir.path()).await;
     let mut s = TcpStream::connect(l.full_addr).await.unwrap();
@@ -230,12 +275,41 @@ async fn a_chunked_body_over_the_cap_is_refused_and_its_connection_goes_on_servi
         (first.status, first.text().as_str()),
         (413, "body too large")
     );
-    let second = read_response(&mut s).await;
-    assert_eq!(
-        (second.status, second.text().as_str()),
-        (200, "2"),
-        "the rest of the first body was drained"
+    assert_eq!(first.header("connection").as_deref(), Some("close"));
+    let mut rest = Vec::new();
+    let end = tokio::time::timeout(std::time::Duration::from_secs(5), s.read_to_end(&mut rest))
+        .await
+        .expect("the connection is closed");
+    assert!(end.is_ok() || rest.is_empty());
+    assert!(
+        rest.is_empty(),
+        "no second answer: the request behind the body is never read"
     );
+    l.stop().await;
+}
+
+// @spec DSRV-HTTP-008
+#[tokio::test]
+async fn a_413_reaches_a_sender_that_is_still_sending_and_the_connection_closes_before_it_is_done()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let (l, _) = serve(dir.path()).await;
+    let mut s = TcpStream::connect(l.full_addr).await.unwrap();
+    let host = format!("127.0.0.1:{}", l.full_addr.port());
+    // A body that declares 10 MiB and sends 100 KiB of it.
+    let head = format!(
+        "POST /control HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\n\r\n",
+        10 * 1024 * 1024
+    );
+    s.write_all(head.as_bytes()).await.unwrap();
+    let _ = s.write_all(&vec![b'z'; 100 * 1024]).await;
+    let r = read_response(&mut s).await;
+    assert_eq!((r.status, r.text().as_str()), (413, "body too large"));
+    assert_eq!(r.header("connection").as_deref(), Some("close"));
+    let mut rest = Vec::new();
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), s.read_to_end(&mut rest))
+        .await
+        .expect("the server closed the connection while the body was unfinished");
     l.stop().await;
 }
 

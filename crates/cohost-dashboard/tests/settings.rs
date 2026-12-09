@@ -324,7 +324,7 @@ async fn the_restart_list_names_the_running_units_that_declare_the_document_in_m
  {
     let declared: Vec<String> = service_manifest()
         .iter()
-        .filter(|u| u.documents.iter().any(|d| *d == "expressions"))
+        .filter(|u| u.documents.contains(&"expressions"))
         .map(|u| u.id.to_string())
         .collect();
     assert_eq!(declared, ["avatar"]);

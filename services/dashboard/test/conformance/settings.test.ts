@@ -48,7 +48,7 @@ conformance("the emotion map and personality routes that answer without a bus", 
     const before = await get(port);
     for (const auth of [undefined, "Bearer wrong", `Bearer ${TOKEN}x`, TOKEN, "Basic abc", "Bearer "]) {
       for (const body of ["{nope", "x".repeat(70 * 1024)]) {
-        const headers = auth === undefined ? {} : { authorization: auth };
+        const headers: Record<string, string> = auth === undefined ? {} : { authorization: auth };
         for (const r of [await put(port, body, headers), await putPersonality(port, body, headers)]) {
           assert.deepEqual([r.status, r.text, headersOf(r)], [401, "unauthorized", { "www-authenticate": "Bearer" }], `${auth}`);
         }

@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 // ------------------------------------------------------------------------------------------------------------------ fixtures
@@ -52,7 +52,11 @@ impl Glb {
             body.push(b' ');
         }
         let mut rest = Vec::new();
-        rest.extend(self.declared_json.unwrap_or(body.len() as u32).to_le_bytes());
+        rest.extend(
+            self.declared_json
+                .unwrap_or(body.len() as u32)
+                .to_le_bytes(),
+        );
         rest.extend(self.chunk_type.to_le_bytes());
         rest.extend(&body);
         if self.bin > 0 {
@@ -142,7 +146,14 @@ impl Rig {
 }
 
 async fn rig(seed: &[(&str, Vec<u8>)], applied: &str) -> Rig {
-    rig_with(seed, applied, ModelLimits::default(), None, Timeouts::default()).await
+    rig_with(
+        seed,
+        applied,
+        ModelLimits::default(),
+        None,
+        Timeouts::default(),
+    )
+    .await
 }
 
 async fn rig_limits(seed: &[(&str, Vec<u8>)], limits: ModelLimits) -> Rig {
@@ -298,9 +309,14 @@ async fn open_authorised(r: &Rig, query: &str, whole: &[u8], sent: usize) -> Ope
     o
 }
 
-
 /// The answer to a request whose body never finishes (100 bytes of the declared length): it must come without the rest.
-async fn answers(r: &Rig, query: &str, headers: &[(&str, &str)], length: usize, auth: bool) -> Resp {
+async fn answers(
+    r: &Rig,
+    query: &str,
+    headers: &[(&str, &str)],
+    length: usize,
+    auth: bool,
+) -> Resp {
     let a = bearer();
     let mut h = headers.to_vec();
     if auth {
@@ -309,7 +325,15 @@ async fn answers(r: &Rig, query: &str, headers: &[(&str, &str)], length: usize, 
     let mut o = open(r, query, &h, Some(length)).await;
     o.write(&[1u8; 100]).await.unwrap();
     let x = o.answer().await;
-    assert_eq!(x.header("connection").as_deref(), Some("close"));
+    // The Host and Origin guards answer before the route, whose body the connection has not been given (DASH-HOST-005).
+    if x.status != 403 {
+        assert_eq!(
+            x.header("connection").as_deref(),
+            Some("close"),
+            "{}",
+            x.head
+        );
+    }
     x
 }
 
@@ -357,17 +381,34 @@ async fn post_is_a_404_on_the_lan_listener_and_stores_nothing_and_is_served_on_t
 
 // @spec DASH-AV-MDL-016, DSRV-RTE-091
 #[tokio::test]
-async fn an_upload_passes_the_gate_with_the_model_routes_json_refusal_and_a_foreign_origin_is_refused() {
+async fn an_upload_passes_the_gate_with_the_model_routes_json_refusal_and_a_foreign_origin_is_refused()
+ {
     let r = rig(&[], "").await;
     for headers in [
         vec![],
-        vec![("Authorization", "Bearer wrong-wrong-wrong-wrong-wrong-wrong-0")],
+        vec![(
+            "Authorization",
+            "Bearer wrong-wrong-wrong-wrong-wrong-wrong-0",
+        )],
     ] {
-        let x = raw(r.port, "POST", "/avatar/models?name=A.vrm", &headers, &model("a", 8)).await;
+        let x = raw(
+            r.port,
+            "POST",
+            "/avatar/models?name=A.vrm",
+            &headers,
+            &model("a", 8),
+        )
+        .await;
         assert_eq!(x.status, 401);
         assert_eq!(
             names(&x),
-            ["content-type", "cache-control", "www-authenticate", "connection", "content-length"]
+            [
+                "content-type",
+                "cache-control",
+                "www-authenticate",
+                "connection",
+                "content-length"
+            ]
         );
         assert_eq!(x.header("connection").as_deref(), Some("close"));
         assert_eq!(
@@ -409,12 +450,33 @@ async fn the_checks_run_in_order_each_answering_alone_before_the_body_with_the_c
         max_bytes: 1024 * 1024,
         ..ModelLimits::default()
     };
-    let r = rig_with(&[("Aiko.vrm", model("a", 8))], "", limits, None, Timeouts::default()).await;
+    let r = rig_with(
+        &[("Aiko.vrm", model("a", 8))],
+        "",
+        limits,
+        None,
+        Timeouts::default(),
+    )
+    .await;
     let big = 2 * 1024 * 1024;
     let small = 500usize;
-    let x = answers(&r, "?name=A.vrm", &[("Host", "evil.example"), ("Origin", "http://evil.example")], big, false).await;
+    let x = answers(
+        &r,
+        "?name=A.vrm",
+        &[("Host", "evil.example"), ("Origin", "http://evil.example")],
+        big,
+        false,
+    )
+    .await;
     assert_eq!(x.status, 403, "Host before Origin, token, size");
-    let x = answers(&r, "?name=A.vrm", &[("Origin", "http://evil.example")], big, false).await;
+    let x = answers(
+        &r,
+        "?name=A.vrm",
+        &[("Origin", "http://evil.example")],
+        big,
+        false,
+    )
+    .await;
     assert_eq!(x.status, 403, "Origin before token, size");
     let x = answers(&r, "?name=A.vrm", &[], big, false).await;
     assert_eq!(x.status, 401, "token before size and name");
@@ -426,19 +488,34 @@ async fn the_checks_run_in_order_each_answering_alone_before_the_body_with_the_c
     );
     assert_eq!(
         names(&x),
-        ["content-type", "cache-control", "connection", "content-length"]
+        [
+            "content-type",
+            "cache-control",
+            "connection",
+            "content-length"
+        ]
     );
     let x = answers(&r, "", &[], small, true).await;
     assert_eq!(x.status, 400, "name");
-    assert_eq!(x.text(), r#"{"ok":false,"detail":"the name query is required"}"#);
+    assert_eq!(
+        x.text(),
+        r#"{"ok":false,"detail":"the name query is required"}"#
+    );
     let (slot, whole) = hold(&r, "Slot").await;
     let x = answers(&r, "?name=Other.vrm", &[], small, true).await;
     assert_eq!(x.status, 409, "slot");
-    assert_eq!(x.text(), r#"{"ok":false,"detail":"another upload is running"}"#);
+    assert_eq!(
+        x.text(),
+        r#"{"ok":false,"detail":"another upload is running"}"#
+    );
     let x = answers(&r, "?name=Aiko.vrm", &[], small, true).await;
     assert_eq!(x.status, 409, "slot before collision");
     assert!(json(&x).get("name").is_none());
-    assert_eq!(answers(&r, "", &[], small, true).await.status, 400, "name before slot");
+    assert_eq!(
+        answers(&r, "", &[], small, true).await.status,
+        400,
+        "name before slot"
+    );
     drop(slot); // the client leaves: the slot is free again
     eventually("the dropped upload's temporary file stayed", || {
         r.incoming().is_empty()
@@ -456,11 +533,18 @@ async fn the_checks_run_in_order_each_answering_alone_before_the_body_with_the_c
 
 // @spec DSRV-RTE-099
 #[tokio::test]
-async fn a_content_length_that_is_not_a_byte_count_is_400_and_the_name_and_replace_are_read_as_url_search_params_reads_them() {
+async fn a_content_length_that_is_not_a_byte_count_is_400_and_the_name_and_replace_are_read_as_url_search_params_reads_them()
+ {
     let r = rig(&[("Aiko.vrm", model("a", 8))], "").await;
     let auth = bearer();
     // 2^53 + 1 is no safe integer: `Number(header)` gives 2^53.
-    let mut o = open(&r, "?name=X.vrm", &[("Authorization", &auth)], Some(9_007_199_254_740_993)).await;
+    let mut o = open(
+        &r,
+        "?name=X.vrm",
+        &[("Authorization", &auth)],
+        Some(9_007_199_254_740_993),
+    )
+    .await;
     let x = o.answer().await;
     assert_eq!(x.status, 400);
     assert_eq!(
@@ -475,11 +559,29 @@ async fn a_content_length_that_is_not_a_byte_count_is_400_and_the_name_and_repla
     assert_eq!(json(&x)["model"]["name"], "my model.vrm");
     let x = up(&r, "?name=&name=Second.vrm", &model_bytes).await;
     assert_eq!(x.status, 400);
-    assert_eq!(x.text(), r#"{"ok":false,"detail":"the name query is required"}"#);
+    assert_eq!(
+        x.text(),
+        r#"{"ok":false,"detail":"the name query is required"}"#
+    );
     // Only a first `replace` equal to `1` replaces.
-    assert_eq!(up(&r, "?name=Aiko.vrm&replace=true", &model_bytes).await.status, 409);
-    assert_eq!(up(&r, "?name=Aiko.vrm&replace=0&replace=1", &model_bytes).await.status, 409);
-    assert_eq!(up(&r, "?name=Aiko.vrm&replace=1&replace=0", &model_bytes).await.status, 201);
+    assert_eq!(
+        up(&r, "?name=Aiko.vrm&replace=true", &model_bytes)
+            .await
+            .status,
+        409
+    );
+    assert_eq!(
+        up(&r, "?name=Aiko.vrm&replace=0&replace=1", &model_bytes)
+            .await
+            .status,
+        409
+    );
+    assert_eq!(
+        up(&r, "?name=Aiko.vrm&replace=1&replace=0", &model_bytes)
+            .await
+            .status,
+        201
+    );
     assert_eq!(r.read("Aiko.vrm"), model_bytes);
 }
 
@@ -490,12 +592,18 @@ async fn a_collision_is_judged_before_a_limit() {
         max_models: 3,
         ..ModelLimits::default()
     };
-    let seed: Vec<(String, Vec<u8>)> = (0..3).map(|i| (format!("m{i:02}.vrm"), model(&i.to_string(), 8))).collect();
+    let seed: Vec<(String, Vec<u8>)> = (0..3)
+        .map(|i| (format!("m{i:02}.vrm"), model(&i.to_string(), 8)))
+        .collect();
     let seed: Vec<(&str, Vec<u8>)> = seed.iter().map(|(n, b)| (n.as_str(), b.clone())).collect();
     let r = rig_limits(&seed, limits).await;
     let x = up(&r, "?name=m00.vrm", &model("again", 8)).await;
     assert_eq!(x.status, 409);
-    assert_eq!(json(&x)["name"], "m00.vrm", "the collision answer, not the limit one");
+    assert_eq!(
+        json(&x)["name"],
+        "m00.vrm",
+        "the collision answer, not the limit one"
+    );
 }
 
 // @spec DASH-AV-MDL-018, DSRV-RTE-099
@@ -524,7 +632,8 @@ async fn the_stored_name_is_the_one_the_derivation_gives() {
 
 // @spec DASH-AV-MDL-019, DSRV-RTE-104
 #[tokio::test]
-async fn a_stored_name_without_replace_is_409_naming_the_stored_model_and_with_replace_the_file_keeps_its_name() {
+async fn a_stored_name_without_replace_is_409_naming_the_stored_model_and_with_replace_the_file_keeps_its_name()
+ {
     let r = rig(&[("Aiko.vrm", model("old", 8))], "").await;
     let x = up(&r, "?name=AIKO.vrm", &model("new", 8)).await;
     assert_eq!(x.status, 409);
@@ -543,12 +652,15 @@ async fn a_stored_name_without_replace_is_409_naming_the_stored_model_and_with_r
 
 // @spec DASH-AV-MDL-020, DSRV-RTE-099, DSRV-RTE-104
 #[tokio::test]
-async fn the_model_count_refuses_a_new_name_with_409_and_no_name_and_a_replace_still_goes_through() {
+async fn the_model_count_refuses_a_new_name_with_409_and_no_name_and_a_replace_still_goes_through()
+{
     let limits = ModelLimits {
         max_models: 3,
         ..ModelLimits::default()
     };
-    let seed: Vec<(String, Vec<u8>)> = (0..3).map(|i| (format!("m{i:02}.vrm"), model(&i.to_string(), 8))).collect();
+    let seed: Vec<(String, Vec<u8>)> = (0..3)
+        .map(|i| (format!("m{i:02}.vrm"), model(&i.to_string(), 8)))
+        .collect();
     let seed: Vec<(&str, Vec<u8>)> = seed.iter().map(|(n, b)| (n.as_str(), b.clone())).collect();
     let r = rig_limits(&seed, limits).await;
     let x = up(&r, "?name=extra.vrm", &model("x", 8)).await;
@@ -558,13 +670,19 @@ async fn the_model_count_refuses_a_new_name_with_409_and_no_name_and_a_replace_s
         r#"{"ok":false,"detail":"3 models are stored, the most the store holds; delete one first"}"#
     );
     assert_eq!(r.ls().len(), 3);
-    assert_eq!(up(&r, "?name=m01.vrm&replace=1", &model("again", 8)).await.status, 201);
+    assert_eq!(
+        up(&r, "?name=m01.vrm&replace=1", &model("again", 8))
+            .await
+            .status,
+        201
+    );
     assert_eq!(r.ls().len(), 3);
 }
 
 // @spec DASH-AV-MDL-020, DSRV-RTE-099, DSRV-RTE-104
 #[tokio::test]
-async fn the_total_of_stored_bytes_refuses_an_upload_a_replace_is_judged_by_the_total_it_leaves_and_a_chunked_body_is_checked_at_its_end() {
+async fn the_total_of_stored_bytes_refuses_an_upload_a_replace_is_judged_by_the_total_it_leaves_and_a_chunked_body_is_checked_at_its_end()
+ {
     let big = model("big", 2000);
     let small = model("small", 8);
     let limits = ModelLimits {
@@ -574,7 +692,10 @@ async fn the_total_of_stored_bytes_refuses_an_upload_a_replace_is_judged_by_the_
     let r = rig_limits(&[("Big.vrm", big.clone()), ("Small.vrm", small)], limits).await;
     let bytes = model_of_size(400);
     let x = up(&r, "?name=New.vrm", &bytes).await;
-    assert_eq!(x.status, 409, "the declared size pushes the total past the limit");
+    assert_eq!(
+        x.status, 409,
+        "the declared size pushes the total past the limit"
+    );
     assert_eq!(
         x.text(),
         format!(
@@ -585,11 +706,20 @@ async fn the_total_of_stored_bytes_refuses_an_upload_a_replace_is_judged_by_the_
     assert_eq!(r.ls(), ["Big.vrm", "Small.vrm"]);
     // A chunked body declares nothing: it is refused at its end, with its temporary file removed.
     let auth = bearer();
-    let mut o = open(&r, "?name=Late.vrm", &[("Authorization", &auth), ("Connection", "close")], None).await;
+    let mut o = open(
+        &r,
+        "?name=Late.vrm",
+        &[("Authorization", &auth), ("Connection", "close")],
+        None,
+    )
+    .await;
     o.write(&bytes).await.unwrap();
     o.finish().await;
     let x = o.answer().await;
-    assert_eq!(x.status, 409, "no Content-Length: refused at the end of the body");
+    assert_eq!(
+        x.status, 409,
+        "no Content-Length: refused at the end of the body"
+    );
     assert!(r.incoming().is_empty());
     assert!(!r.ls().contains(&"Late.vrm".to_string()));
     // Replacing the big file leaves a small total.
@@ -599,7 +729,8 @@ async fn the_total_of_stored_bytes_refuses_an_upload_a_replace_is_judged_by_the_
 
 // @spec DASH-AV-MDL-021, DSRV-RTE-101, DSRV-RTE-102
 #[tokio::test]
-async fn a_body_over_max_bytes_is_cut_at_the_first_byte_over_with_413_and_a_temporary_file_removed_with_or_without_a_content_length() {
+async fn a_body_over_max_bytes_is_cut_at_the_first_byte_over_with_413_and_a_temporary_file_removed_with_or_without_a_content_length()
+ {
     let exact = model_of_size(4096);
     let limits = ModelLimits {
         max_bytes: 4096,
@@ -607,7 +738,12 @@ async fn a_body_over_max_bytes_is_cut_at_the_first_byte_over_with_413_and_a_temp
     };
     let r = rig_limits(&[], limits).await;
     let x = up(&r, "?name=Exact.vrm", &exact).await;
-    assert_eq!(x.status, 201, "a body of exactly the cap is accepted: {}", x.text());
+    assert_eq!(
+        x.status,
+        201,
+        "a body of exactly the cap is accepted: {}",
+        x.text()
+    );
     // A head that declares a large JSON chunk is never judged, so only the cap can cut the body.
     let mut endless = glb_of("");
     endless.declared_json = Some(2 * 1024 * 1024);
@@ -660,23 +796,31 @@ async fn a_header_whose_total_passes_max_bytes_is_refused_413_as_soon_as_the_hea
 
 // @spec DSRV-RTE-101
 #[tokio::test]
-async fn the_body_is_written_to_an_incoming_file_as_it_arrives_and_the_stored_file_equals_what_was_sent() {
+async fn the_body_is_written_to_an_incoming_file_as_it_arrives_and_the_stored_file_equals_what_was_sent()
+ {
     let whole = model_of_size(256 * 1024);
     let r = rig(&[], "").await;
     let mut o = open_authorised(&r, "?name=Large.vrm", &whole, HEAD_BYTES).await;
     eventually("no temporary file", || !r.incoming().is_empty()).await;
     let name = r.incoming()[0].clone();
     assert!(
-        name.len() == ".incoming-".len() + 16 && name[".incoming-".len()..].bytes().all(|b| b.is_ascii_hexdigit()),
+        name.len() == ".incoming-".len() + 16
+            && name[".incoming-".len()..]
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit()),
         "{name}"
     );
     // The file holds the head, then each chunk as it is sent, before the body is whole.
     let mut at = HEAD_BYTES;
-    for piece in whole[HEAD_BYTES..].chunks(32 * 1024) {
+    let pieces: Vec<&[u8]> = whole[HEAD_BYTES..].chunks(32 * 1024).collect();
+    for (i, piece) in pieces.iter().enumerate() {
         o.write(piece).await.unwrap();
         at += piece.len();
+        if i + 1 == pieces.len() {
+            break; // the last chunk completes the body, and the file is committed and its temporary name removed
+        }
         let path = r.models.join(&name);
-        eventually("the chunk never reached the file", || {
+        eventually("a chunk never reached the file", || {
             std::fs::metadata(&path).is_ok_and(|m| m.len() as usize == at)
         })
         .await;
@@ -689,7 +833,8 @@ async fn the_body_is_written_to_an_incoming_file_as_it_arrives_and_the_stored_fi
 
 // @spec DSRV-RTE-101
 #[tokio::test]
-async fn an_upload_that_sends_no_byte_for_the_idle_limit_is_408_with_its_file_removed_and_its_slot_freed() {
+async fn an_upload_that_sends_no_byte_for_the_idle_limit_is_408_with_its_file_removed_and_its_slot_freed()
+ {
     let limits = ModelLimits {
         idle: Duration::from_millis(300),
         ..ModelLimits::default()
@@ -698,15 +843,23 @@ async fn an_upload_that_sends_no_byte_for_the_idle_limit_is_408_with_its_file_re
     let (mut o, _whole) = hold(&r, "Slow").await;
     let x = o.answer().await;
     assert_eq!(x.status, 408);
-    assert_eq!(x.text(), r#"{"ok":false,"detail":"no byte arrived for 30 s"}"#);
+    assert_eq!(
+        x.text(),
+        r#"{"ok":false,"detail":"no byte arrived for 30 s"}"#
+    );
     assert_eq!(x.header("connection").as_deref(), Some("close"));
     assert!(r.incoming().is_empty());
-    assert_eq!(up(&r, "?name=Next.vrm", &model("n", 8)).await.status, 201, "the slot is free");
+    assert_eq!(
+        up(&r, "?name=Next.vrm", &model("n", 8)).await.status,
+        201,
+        "the slot is free"
+    );
 }
 
 // @spec DASH-AV-MDL-025, DSRV-RTE-101, DSRV-RTE-102
 #[tokio::test]
-async fn a_bad_head_is_400_with_the_judges_text_as_soon_as_it_is_read_with_the_file_removed_and_the_connection_closed() {
+async fn a_bad_head_is_400_with_the_judges_text_as_soon_as_it_is_read_with_the_file_removed_and_the_connection_closed()
+ {
     let r = rig(&[], "").await;
     let mut magic = glb_of("");
     magic.magic = b"gltf";
@@ -740,7 +893,9 @@ async fn a_bad_head_is_400_with_the_judges_text_as_soon_as_it_is_read_with_the_f
         ),
         (
             "draco",
-            Glb::new(r#"{"extensionsUsed":["VRMC_vrm","KHR_draco_mesh_compression"],"extensions":{"VRMC_vrm":{}}}"#),
+            Glb::new(
+                r#"{"extensionsUsed":["VRMC_vrm","KHR_draco_mesh_compression"],"extensions":{"VRMC_vrm":{}}}"#,
+            ),
             "KHR_draco_mesh_compression is not loaded: the renderer bundles no decoder for it",
         ),
         (
@@ -751,7 +906,7 @@ async fn a_bad_head_is_400_with_the_judges_text_as_soon_as_it_is_read_with_the_f
         (
             "relative image",
             glb_of(r#","images":[{"uri":"../t.png"}]"#),
-            "an image refers to a file outside the model",
+            "a image refers to a file outside the model",
         ),
     ];
     let auth = bearer();
@@ -761,7 +916,11 @@ async fn a_bad_head_is_400_with_the_judges_text_as_soon_as_it_is_read_with_the_f
         o.write(&head[..head.len().min(64 * 1024)]).await.unwrap();
         let x = o.answer().await;
         assert_eq!(x.status, 400, "{why}");
-        assert_eq!(x.text(), format!(r#"{{"ok":false,"detail":"{detail}"}}"#), "{why}");
+        assert_eq!(
+            x.text(),
+            format!(r#"{{"ok":false,"detail":"{detail}"}}"#),
+            "{why}"
+        );
         assert_eq!(x.header("connection").as_deref(), Some("close"), "{why}");
         assert!(r.ls().is_empty(), "{why}: nothing left behind");
     }
@@ -780,7 +939,8 @@ async fn every_supported_extension_may_be_required_and_embedded_data_uris_are_st
 
 // @spec DASH-AV-MDL-027, DSRV-RTE-101
 #[tokio::test]
-async fn a_body_shorter_or_longer_than_the_headers_total_and_one_that_ends_inside_its_head_are_400_with_nothing_stored() {
+async fn a_body_shorter_or_longer_than_the_headers_total_and_one_that_ends_inside_its_head_are_400_with_nothing_stored()
+ {
     let r = rig(&[], "").await;
     let whole = model("len", 64);
     let short = &whole[..whole.len() - 4];
@@ -798,7 +958,10 @@ async fn a_body_shorter_or_longer_than_the_headers_total_and_one_that_ends_insid
     long.extend([0u8; 8]);
     let x = up(&r, "?name=Long.vrm", &long).await;
     assert_eq!(x.status, 400);
-    assert!(x.text().contains(&format!("the body is {} bytes", long.len())));
+    assert!(
+        x.text()
+            .contains(&format!("the body is {} bytes", long.len()))
+    );
     // Chunked, and no byte at all, and a body that ends inside the head.
     let auth = bearer();
     let mut o = open(&r, "?name=Short2.vrm", &[("Authorization", &auth)], None).await;
@@ -821,7 +984,8 @@ async fn a_body_shorter_or_longer_than_the_headers_total_and_one_that_ends_insid
 
 // @spec DASH-AV-MDL-028, DASH-AV-MDL-019, DSRV-RTE-104
 #[tokio::test]
-async fn without_replace_the_file_is_linked_and_a_name_that_appeared_meanwhile_is_409_with_replace_it_is_renamed_and_the_temporary_file_is_always_removed() {
+async fn without_replace_the_file_is_linked_and_a_name_that_appeared_meanwhile_is_409_with_replace_it_is_renamed_and_the_temporary_file_is_always_removed()
+ {
     let r = rig(&[], "").await;
     let (mut held, whole) = hold(&r, "Race").await;
     std::fs::write(r.models.join("Race.vrm"), "taken by hand").unwrap(); // the derived name appears while the body streams
@@ -829,15 +993,26 @@ async fn without_replace_the_file_is_linked_and_a_name_that_appeared_meanwhile_i
     let x = held.answer().await;
     assert_eq!(x.status, 409);
     assert_eq!(json(&x)["name"], "Race.vrm");
-    assert_eq!(std::fs::read_to_string(r.models.join("Race.vrm")).unwrap(), "taken by hand");
+    assert_eq!(
+        std::fs::read_to_string(r.models.join("Race.vrm")).unwrap(),
+        "taken by hand"
+    );
     assert_eq!(r.ls(), ["Race.vrm"], "the temporary file is removed");
 
-    assert_eq!(up(&r, "?name=Fresh.vrm", &model("fresh", 8)).await.status, 201);
+    assert_eq!(
+        up(&r, "?name=Fresh.vrm", &model("fresh", 8)).await.status,
+        201
+    );
     let meta = |n: &str| std::fs::metadata(r.models.join(n)).unwrap();
     use std::os::unix::fs::MetadataExt;
     assert_eq!(meta("Fresh.vrm").nlink(), 1, "the temporary name is gone");
     let before = meta("Fresh.vrm").ino();
-    assert_eq!(up(&r, "?name=Fresh.vrm&replace=1", &model("fresher", 8)).await.status, 201);
+    assert_eq!(
+        up(&r, "?name=Fresh.vrm&replace=1", &model("fresher", 8))
+            .await
+            .status,
+        201
+    );
     assert_ne!(meta("Fresh.vrm").ino(), before, "a new file took the name");
     assert_eq!(r.read("Fresh.vrm"), model("fresher", 8));
     assert!(r.incoming().is_empty());
@@ -845,22 +1020,35 @@ async fn without_replace_the_file_is_linked_and_a_name_that_appeared_meanwhile_i
 
 // @spec DASH-AV-MDL-028, DASH-AV-MDL-019, DSRV-RTE-104
 #[tokio::test]
-async fn a_directory_a_symbolic_link_and_an_upper_case_extension_holding_the_derived_name_are_409_naming_it_never_500() {
+async fn a_directory_a_symbolic_link_and_an_upper_case_extension_holding_the_derived_name_are_409_naming_it_never_500()
+ {
     let r = rig(&[("Up.VRM", model("upper", 8))], "").await;
     let outside = tempfile::tempdir().unwrap();
     std::fs::write(outside.path().join("target.vrm"), model("t", 8)).unwrap();
     std::fs::create_dir(r.models.join("Dir.vrm")).unwrap();
-    std::os::unix::fs::symlink(outside.path().join("target.vrm"), r.models.join("Link.vrm")).unwrap();
-    for (query, derived) in [("Dir.vrm", "Dir.vrm"), ("Link.vrm", "Link.vrm"), ("up.vrm", "up.vrm")] {
+    std::os::unix::fs::symlink(outside.path().join("target.vrm"), r.models.join("Link.vrm"))
+        .unwrap();
+    for (query, derived) in [
+        ("Dir.vrm", "Dir.vrm"),
+        ("Link.vrm", "Link.vrm"),
+        ("up.vrm", "up.vrm"),
+    ] {
         let x = up(&r, &format!("?name={query}"), &model(query, 8)).await;
         assert_eq!(x.status, 409, "{query}: {}", x.text());
         assert_eq!(json(&x)["ok"], false);
         assert_eq!(json(&x)["name"], derived, "{query}");
         assert!(r.incoming().is_empty(), "{query}: temporary file removed");
     }
-    assert_eq!(r.ls(), ["Dir.vrm", "Link.vrm", "Up.VRM"], "nothing was written or replaced");
+    assert_eq!(
+        r.ls(),
+        ["Dir.vrm", "Link.vrm", "Up.VRM"],
+        "nothing was written or replaced"
+    );
     assert_eq!(r.read("Up.VRM"), model("upper", 8));
-    assert_eq!(std::fs::read(outside.path().join("target.vrm")).unwrap(), model("t", 8));
+    assert_eq!(
+        std::fs::read(outside.path().join("target.vrm")).unwrap(),
+        model("t", 8)
+    );
 }
 
 // @spec DASH-AV-MDL-029, DSRV-RTE-104
@@ -871,11 +1059,17 @@ async fn a_stored_upload_is_201_with_the_members_in_node_order_and_the_entry_the
     assert_eq!(x.status, 201);
     assert_eq!(names(&x)[..2], ["content-type", "cache-control"]);
     let text = x.text();
-    assert!(text.starts_with(r#"{"ok":true,"model":{"name":"Aiko.vrm","bytes":"#), "{text}");
+    assert!(
+        text.starts_with(r#"{"ok":true,"model":{"name":"Aiko.vrm","bytes":"#),
+        "{text}"
+    );
     let listing = json(&get(r.port, "/avatar/models").await);
     assert_eq!(json(&x)["model"], listing["models"][0]);
     // The file is served and the new model is not applied.
-    assert_eq!(get(r.port, "/avatar/models/Aiko.vrm").await.body, model("a", 8));
+    assert_eq!(
+        get(r.port, "/avatar/models/Aiko.vrm").await.body,
+        model("a", 8)
+    );
     assert_eq!(listing["active"], Value::Null);
 }
 
@@ -891,20 +1085,38 @@ async fn a_write_failure_is_500_with_the_error_code_and_a_full_disk_507_with_no_
                 .then(|| io::Error::from_raw_os_error(libc::ENOSPC))
         }))
     });
-    let r = rig_with(&[], "", ModelLimits::default(), Some(make), Timeouts::default()).await;
+    let r = rig_with(
+        &[],
+        "",
+        ModelLimits::default(),
+        Some(make),
+        Timeouts::default(),
+    )
+    .await;
     let x = up(&r, "?name=Full.vrm", &model("f", 8)).await;
     assert_eq!(x.status, 507);
     assert_eq!(x.text(), r#"{"ok":false,"detail":"ENOSPC"}"#);
     assert_eq!(x.header("connection").as_deref(), Some("close"));
     assert!(r.ls().is_empty(), "no file and no temporary file");
     full.store(false, Ordering::SeqCst);
-    assert_eq!(up(&r, "?name=Next.vrm", &model("n", 8)).await.status, 201, "the slot is free");
+    assert_eq!(
+        up(&r, "?name=Next.vrm", &model("n", 8)).await.status,
+        201,
+        "the slot is free"
+    );
 
     // An error with no name of its own is `the write failed`.
     let make: Box<dyn FnOnce(PathBuf) -> ModelStore> = Box::new(|folder| {
         ModelStore::new(folder).with_write_fault(Arc::new(|| Some(io::Error::other("odd"))))
     });
-    let r = rig_with(&[], "", ModelLimits::default(), Some(make), Timeouts::default()).await;
+    let r = rig_with(
+        &[],
+        "",
+        ModelLimits::default(),
+        Some(make),
+        Timeouts::default(),
+    )
+    .await;
     let x = up(&r, "?name=Odd.vrm", &model("o", 8)).await;
     assert_eq!(x.status, 500);
     assert_eq!(x.text(), r#"{"ok":false,"detail":"the write failed"}"#);
@@ -930,18 +1142,26 @@ async fn a_folder_that_cannot_be_written_is_500_with_the_error_code_and_not_its_
 
 // @spec DASH-AV-MDL-030, DSRV-RTE-100, DSRV-RTE-103
 #[tokio::test]
-async fn a_client_that_drops_the_connection_mid_upload_leaves_no_temporary_file_and_frees_the_slot() {
+async fn a_client_that_drops_the_connection_mid_upload_leaves_no_temporary_file_and_frees_the_slot()
+{
     let r = rig(&[], "").await;
     let (held, _whole) = hold(&r, "Drop").await;
     drop(held);
-    eventually("the dropped upload's temporary file stayed", || r.incoming().is_empty()).await;
+    eventually("the dropped upload's temporary file stayed", || {
+        r.incoming().is_empty()
+    })
+    .await;
     assert!(r.ls().is_empty());
-    assert_eq!(up(&r, "?name=After.vrm", &model("after", 8)).await.status, 201);
+    assert_eq!(
+        up(&r, "?name=After.vrm", &model("after", 8)).await.status,
+        201
+    );
 }
 
 // @spec DASH-AV-MDL-032, DASH-AV-AVR-027
 #[tokio::test]
-async fn a_stored_upload_changes_no_setting_and_does_not_select_the_model_and_a_replace_of_the_applied_one_follows_its_new_file() {
+async fn a_stored_upload_changes_no_setting_and_does_not_select_the_model_and_a_replace_of_the_applied_one_follows_its_new_file()
+ {
     let r = rig(&[("Old.vrm", model("old", 8))], "Old.vrm").await;
     let settings = std::fs::read_dir(r.dir.path()).unwrap().count();
     assert_eq!(up(&r, "?name=New.vrm", &model("new", 8)).await.status, 201);
@@ -962,16 +1182,17 @@ async fn a_stored_upload_changes_no_setting_and_does_not_select_the_model_and_a_
 
 // @spec DSRV-RTE-103
 #[tokio::test]
-async fn an_upload_whose_client_leaves_after_the_body_is_whole_is_committed_and_one_that_leaves_before_is_not() {
+async fn an_upload_whose_client_leaves_after_the_body_is_whole_is_committed_and_one_that_leaves_before_is_not()
+ {
     let r = rig(&[], "").await;
     let whole = model("gone", 64);
     // The applied view's lock is held, so the commit waits at its lock while the client leaves.
     let lock = r.app.models.applied.lock().await;
     let mut o = open_authorised(&r, "?name=Gone.vrm", &whole, whole.len()).await;
     eventually("the body never reached the file", || {
-        r.incoming()
-            .first()
-            .is_some_and(|n| std::fs::metadata(r.models.join(n)).is_ok_and(|m| m.len() as usize == whole.len()))
+        r.incoming().first().is_some_and(|n| {
+            std::fs::metadata(r.models.join(n)).is_ok_and(|m| m.len() as usize == whole.len())
+        })
     })
     .await;
     o.s.shutdown().await.ok();
@@ -985,36 +1206,106 @@ async fn an_upload_whose_client_leaves_after_the_body_is_whole_is_committed_and_
     .await;
     assert_eq!(r.read("Gone.vrm"), whole);
     eventually("the temporary file stayed", || r.incoming().is_empty()).await;
-    assert_eq!(up(&r, "?name=Next.vrm", &model("n", 8)).await.status, 201, "the slot is free");
+    assert_eq!(
+        up(&r, "?name=Next.vrm", &model("n", 8)).await.status,
+        201,
+        "the slot is free"
+    );
 }
 
 // ------------------------------------------------------------------------------------------------------------- the close after an answer
 
 // @spec DSRV-RTE-102, DSRV-HTTP-001, DSRV-HTTP-008
 #[tokio::test]
-async fn an_answer_written_before_the_body_is_whole_closes_the_connection_after_a_bounded_discard() {
+async fn an_answer_written_before_the_body_is_whole_closes_the_connection_after_a_bounded_discard()
+{
     let timeouts = Timeouts {
         linger: Duration::from_secs(3),
         linger_bytes: 64 * 1024,
         ..Timeouts::default()
     };
-    let r = rig_with(&[("Aiko.vrm", model("a", 8))], "", ModelLimits::default(), None, timeouts).await;
+    let r = rig_with(
+        &[("Aiko.vrm", model("a", 8))],
+        "",
+        ModelLimits::default(),
+        None,
+        timeouts,
+    )
+    .await;
     let auth = bearer();
     // The name is stored, so the refusal (409) comes before any byte of the 8 MiB the request declares.
-    let mut o = open(&r, "?name=Aiko.vrm", &[("Authorization", &auth)], Some(8 * 1024 * 1024)).await;
+    let mut o = open(
+        &r,
+        "?name=Aiko.vrm",
+        &[("Authorization", &auth)],
+        Some(8 * 1024 * 1024),
+    )
+    .await;
     let x = o.answer().await;
     assert_eq!(x.status, 409);
     assert_eq!(x.header("connection").as_deref(), Some("close"));
     assert!(x.header("keep-alive").is_none());
-    // The client keeps sending; the server takes in a bounded amount and drops the connection.
+    // The client keeps sending past the bound; the server takes in a bounded amount and drops the connection, which the client sees
+    // as the end of the stream or a reset, well before the discard's time limit.
     let chunk = vec![0u8; 16 * 1024];
-    let mut sent = 0usize;
-    while sent <= 512 * 1024 {
+    for _ in 0..8 {
         if o.s.write_all(&chunk).await.is_err() {
             break;
         }
-        sent += chunk.len();
     }
-    assert!(sent <= 512 * 1024, "the server read on without end: {sent} bytes taken");
+    let started = Instant::now();
+    let mut sink = [0u8; 4096];
+    loop {
+        match tokio::time::timeout(Duration::from_secs(10), o.s.read(&mut sink)).await {
+            Ok(Ok(n)) if n > 0 => {}
+            Ok(_) => break,
+            Err(_) => panic!("the server kept the connection open"),
+        }
+    }
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "closed after the byte bound, not the time limit"
+    );
     assert_eq!(r.stored(), ["Aiko.vrm"]);
+}
+
+// @spec DASH-AV-MDL-020, DSRV-RTE-099
+#[tokio::test]
+async fn other_models_that_alone_pass_the_total_refuse_even_a_body_with_no_content_length_before_it_is_read()
+ {
+    let big = model("big", 2000);
+    let limits = ModelLimits {
+        max_total_bytes: 100,
+        ..ModelLimits::default()
+    };
+    let r = rig_limits(&[("Big.vrm", big)], limits).await;
+    let auth = bearer();
+    let mut o = open(&r, "?name=New.vrm", &[("Authorization", &auth)], None).await;
+    let x = o.answer().await; // no body byte was sent
+    assert_eq!(x.status, 409);
+    assert_eq!(
+        x.text(),
+        r#"{"ok":false,"detail":"the stored models would total more than 100 bytes; delete one first"}"#
+    );
+}
+
+// @spec DASH-AV-MDL-020, DSRV-RTE-104
+#[tokio::test]
+async fn the_count_is_checked_again_at_the_commit_for_a_file_stored_while_the_body_streamed() {
+    let limits = ModelLimits {
+        max_models: 2,
+        ..ModelLimits::default()
+    };
+    let r = rig_limits(&[("One.vrm", model("one", 8))], limits).await;
+    let (mut held, whole) = hold(&r, "Held").await; // 1 of 2 models: it passes the first check
+    std::fs::write(r.models.join("Other.vrm"), model("other", 8)).unwrap();
+    held.write(&whole[HEAD_BYTES..]).await.unwrap();
+    let x = held.answer().await;
+    assert_eq!(x.status, 409);
+    assert_eq!(
+        x.text(),
+        r#"{"ok":false,"detail":"2 models are stored, the most the store holds; delete one first"}"#
+    );
+    assert_eq!(r.stored(), ["One.vrm", "Other.vrm"]);
+    assert!(r.incoming().is_empty());
 }

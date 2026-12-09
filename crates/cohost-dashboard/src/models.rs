@@ -10,6 +10,7 @@ use crate::config::Loadable;
 use crate::events::{Json, Text, number_text};
 use crate::routes::{Fail, blocking, errno_text};
 use crate::settings::{obj, s};
+use bytes::Bytes;
 use serde_json::Value;
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -17,6 +18,7 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::time::Duration;
 
@@ -690,6 +692,32 @@ impl Incoming {
     }
 }
 
+/// An upload's temporary file while its body arrives: the open handle and the `Incoming` the store made. Dropping it removes the file,
+/// so an upload that is refused, fails, times out or whose client leaves (its future dropped) leaves nothing behind, and so does the end
+/// of a commit, after which the temporary name is not needed (DASH-AV-MDL-028, DASH-AV-MDL-030, DSRV-RTE-101).
+pub struct Pending {
+    file: Arc<File>,
+    incoming: Arc<Incoming>,
+    at: u64,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        // After a rename the name is gone already; any other failure leaves the file for the next start's sweep.
+        let _ = std::fs::remove_file(self.incoming.path());
+    }
+}
+
+/// The one upload slot of a store, held while an upload runs and given back when this is dropped, however the upload ends
+/// (DSRV-RTE-100).
+pub struct UploadSlot(Arc<ModelStore>);
+
+impl Drop for UploadSlot {
+    fn drop(&mut self) {
+        self.0.slot.store(false, AtomicOrdering::SeqCst);
+    }
+}
+
 /// The stored-model folder: listing, the head checks and their cache, the temporary file of an upload, and the start-up sweep. The
 /// methods that read or write the disk block; the `_async` forms run them on the runtime's blocking pool.
 pub struct ModelStore {
@@ -699,6 +727,8 @@ pub struct ModelStore {
     judging: Mutex<()>,
     probe: Option<JudgeProbe>,
     fault: Option<WriteFault>,
+    /// Whether an upload holds the slot (DSRV-RTE-100).
+    slot: AtomicBool,
 }
 
 pub(crate) fn hex(n: i64) -> String {
@@ -780,6 +810,7 @@ impl ModelStore {
             judging: Mutex::new(()),
             probe: None,
             fault: None,
+            slot: AtomicBool::new(false),
         }
     }
 
@@ -970,6 +1001,71 @@ impl ModelStore {
             .mode(0o644)
             .open(&path)?;
         Ok((file, Incoming { path }))
+    }
+
+    /// Takes the upload slot, or `None` when an upload holds it (DSRV-RTE-100).
+    // @spec DSRV-RTE-100
+    pub fn take_slot(self: &Arc<Self>) -> Option<UploadSlot> {
+        self.slot
+            .compare_exchange(false, true, AtomicOrdering::SeqCst, AtomicOrdering::SeqCst)
+            .ok()
+            .map(|_| UploadSlot(self.clone()))
+    }
+
+    /// `names` on the blocking pool.
+    pub async fn names_async(self: &Arc<Self>) -> Result<Vec<String>, Fail> {
+        let store = self.clone();
+        blocking(move || store.names()).await?
+    }
+
+    /// Makes the temporary file of an upload on the blocking pool. The `Pending` is made there, so that a caller that was dropped while
+    /// the file was being made still has it removed when the task ends (DSRV-RTE-101).
+    // @spec DSRV-RTE-101
+    pub async fn begin_async(self: &Arc<Self>) -> io::Result<Pending> {
+        let store = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let (file, incoming) = store.create_temp()?;
+            Ok(Pending {
+                file: Arc::new(file),
+                incoming: Arc::new(incoming),
+                at: 0,
+            })
+        })
+        .await
+        .map_err(io::Error::other)?
+    }
+
+    /// Appends `chunk` to the upload's temporary file on the blocking pool and returns when it is written, so that the caller takes the
+    /// next chunk from the request only after this one is on disk (DSRV-RTE-101).
+    // @spec DSRV-RTE-101
+    pub async fn write_async(self: &Arc<Self>, p: &mut Pending, chunk: Bytes) -> io::Result<()> {
+        let (store, file, at) = (self.clone(), p.file.clone(), p.at);
+        let len = chunk.len() as u64;
+        tokio::task::spawn_blocking(move || {
+            if let Some(fault) = &store.fault
+                && let Some(e) = fault()
+            {
+                return Err(e);
+            }
+            file.write_all_at(&chunk, at)
+        })
+        .await
+        .map_err(io::Error::other)??;
+        p.at += len;
+        Ok(())
+    }
+
+    /// `commit` of an upload's temporary file on the blocking pool.
+    pub async fn commit_async(
+        self: &Arc<Self>,
+        p: &Pending,
+        dest: ModelName,
+        replace: bool,
+    ) -> io::Result<Commit> {
+        let (store, incoming) = (self.clone(), p.incoming.clone());
+        tokio::task::spawn_blocking(move || store.commit(&incoming, &dest, replace))
+            .await
+            .map_err(io::Error::other)?
     }
 
     /// Links (without replace) or renames (with it) a finished temporary file to the stored name `dest` in this store's folder

@@ -224,6 +224,9 @@ async fn route(
     if crate::config::is_config_route(parts, target) {
         return crate::config::handle_config(app, parts, body, target).await;
     }
+    if crate::model_routes::is_upload(parts, target) {
+        return crate::model_routes::upload(app, parts, body, target).await;
+    }
     if let Some(r) = crate::viewers::handle_viewers(app, parts, body, target).await {
         return r;
     }

@@ -3,6 +3,8 @@
 use crate::access::{Gate, UnlockLinks, unlock_base, unlock_line, unlock_url};
 use crate::args::DashboardFlags;
 use crate::bus::{BusPort, DEFAULT_PREFIX, RedisBus, redis_url_from_env};
+use crate::events::Event;
+use crate::viewers::{REPLY_TIMEOUT, Viewers};
 use crate::feed::{Feed, FeedConfig, FeedOptions, IdleStack, QUEUE_CAP};
 use crate::files::{locate_docs_dir, locate_ui_dir};
 use crate::heartbeat::Heartbeat;
@@ -215,7 +217,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         .unwrap_or_else(|| "127.0.0.1".to_string());
     // The bus, the dashboard's own heartbeat (`starting` now) and the feed, which seeds and follows the bus in the background; they
     // keep trying while Redis is down (DASH-SRV-HTTP-012).
-    let (bus, heartbeat, feed) = tracing::dispatcher::with_default(&dispatch, || {
+    let (bus, heartbeat, feed, viewers) = tracing::dispatcher::with_default(&dispatch, || {
         let feed_config = options.feed;
         let bus: Arc<dyn BusPort> = feed_config.bus.unwrap_or_else(|| {
             let url = feed_config.redis_url.unwrap_or_else(redis_url_from_env);
@@ -224,12 +226,22 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         let heartbeat = Heartbeat::start(bus.clone());
         let mut feed_options = FeedOptions::new(bus.clone());
         feed_options.stack = feed_config.stack.unwrap_or_else(|| Arc::new(IdleStack));
+        // The viewers client sees every reply first; a hook the caller supplied sees it after (DSRV-RTE-009).
+        let viewers = Viewers::new(bus.clone(), REPLY_TIMEOUT);
         feed_options.hooks = feed_config.hooks;
+        let own = viewers.hook();
+        feed_options.hooks.viewers_reply = Some(match feed_options.hooks.viewers_reply.take() {
+            Some(theirs) => Arc::new(move |e: &Event| {
+                own(e);
+                theirs(e);
+            }),
+            None => own,
+        });
         let queue_cap = feed_config.queue_cap.unwrap_or(QUEUE_CAP);
         let feed = Feed::new(feed_options);
         let seeding = feed.clone();
         tokio::spawn(async move { seeding.start().await }.with_subscriber(dispatch.clone()));
-        (bus, heartbeat, (feed, queue_cap))
+        (bus, heartbeat, (feed, queue_cap), viewers)
     });
     let (feed, queue_cap) = feed;
     let store = Arc::new(Mutex::new(store));
@@ -245,6 +257,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         feed: feed.clone(),
         voice_url: crate::urls::voice_url_from_env(),
         upstream: crate::upstream::Upstream::default(),
+        viewers,
     });
     let router = routes::router(app.clone()).layer(axum::Extension(FeedState {
         feed: feed.clone(),

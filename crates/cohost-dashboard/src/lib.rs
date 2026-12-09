@@ -21,6 +21,7 @@ pub mod routes;
 pub mod server;
 pub mod upstream;
 pub mod urls;
+pub mod viewers;
 pub mod ws;
 
 pub use server::{Handle, Log, Options, StartError, start};

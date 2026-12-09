@@ -39,6 +39,8 @@ pub struct App {
     pub voice_url: String,
     /// The client of the services' own servers, with its limits (DSRV-UP-001).
     pub upstream: crate::upstream::Upstream,
+    /// The client of the `/viewers` routes, which waits for memory's replies (DSRV-RTE-007).
+    pub viewers: Arc<crate::viewers::Viewers>,
 }
 
 /// Why a handler did not produce its answer.
@@ -135,7 +137,7 @@ pub(crate) async fn blocking<T: Send + 'static>(
 async fn route(
     app: &App,
     parts: &axum::http::request::Parts,
-    _body: Body,
+    body: Body,
     target: &Target,
 ) -> Result<Response, Fail> {
     let (method, headers) = (&parts.method, &parts.headers);
@@ -171,6 +173,9 @@ async fn route(
         return r;
     }
     if let Some(r) = crate::proxy::handle_proxies(app, parts, &target.path).await {
+        return r;
+    }
+    if let Some(r) = crate::viewers::handle_viewers(app, parts, body, target).await {
         return r;
     }
     if target.path == "/health" {

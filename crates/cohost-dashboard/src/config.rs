@@ -76,7 +76,8 @@ pub trait ConfigHost: Send + Sync {
     fn renderer_save<'a>(&'a self, save: RendererSave<'a>) -> BoxFut<'a, Result<Response, Fail>> {
         Box::pin(async move { Ok(save(Vec::new()).await?.response) })
     }
-    /// A committed save of a section other than `renderer`: the stack's derivation is read again (DASH-HOST-STACK-018).
+    /// A committed save of a section other than `renderer`, or a committed secret write: the stack's derivation is read again
+    /// (DASH-HOST-STACK-018).
     fn saved(&self) {}
 }
 

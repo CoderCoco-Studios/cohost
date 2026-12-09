@@ -27,6 +27,9 @@ const BR_ID: &str = "llm.bedrock.access_key_id";
 const BR_SECRET: &str = "llm.bedrock.secret_access_key";
 const WEATHER: &str = "tools.servers.weather.token";
 const OTHER: &str = "tools.servers.ghost.token";
+/// How long a request is given to pass the gate and reach the store's lock: the gate's token check is slow in a debug build and slower
+/// still with the other tests running. The store's retry budget on a held lock (six attempts of 250 ms and the waits between) is 3 s.
+const SETTLE: Duration = Duration::from_millis(400);
 const UNKNOWN: &str = r#"{"ok":false,"detail":"unknown secret"}"#;
 
 /// A stack that reports the given units running.
@@ -221,13 +224,8 @@ impl Site {
 
     /// A `PUT` with the control token.
     async fn put(&self, path: &str, body: &Value) -> Resp {
-        self.request(
-            self.port(),
-            path,
-            Some(TOKEN),
-            body.to_string().as_bytes(),
-        )
-        .await
+        self.request(self.port(), path, Some(TOKEN), body.to_string().as_bytes())
+            .await
     }
 
     async fn put_text(&self, path: &str, body: &str) -> Resp {
@@ -318,11 +316,19 @@ fn readers_of(path: &str) -> Vec<&'static str> {
 async fn a_set_stores_the_value_trimmed_encrypted_and_answers_ok_set_restart_changing_no_setting() {
     let s = site(&[]).await;
     let sections = s.sections_text();
-    let r = s.put(&format!("/secrets/{OPENAI}"), &json!({"value": "  test-value-1\n"})).await;
+    let r = s
+        .put(
+            &format!("/secrets/{OPENAI}"),
+            &json!({"value": "  test-value-1\n"}),
+        )
+        .await;
     assert_eq!(r.status, 200, "{}", r.text());
     is_json_no_store(&r);
     assert_eq!(r.text(), r#"{"ok":true,"set":true,"restart":[]}"#);
-    assert_eq!(s.values(), BTreeMap::from([(OPENAI.into(), "test-value-1".to_string())]));
+    assert_eq!(
+        s.values(),
+        BTreeMap::from([(OPENAI.into(), "test-value-1".to_string())])
+    );
     for f in ["cohost.db", "cohost.db-wal"] {
         if let Ok(bytes) = std::fs::read(s.dir.path().join("data/store").join(f)) {
             assert!(
@@ -346,20 +352,33 @@ async fn each_of_the_sixteen_wildcard_free_secret_paths_can_be_set_and_cleared()
         if *p == BR_ID || *p == BR_SECRET {
             continue;
         }
-        let r = s.put(&format!("/secrets/{p}"), &json!({"value": format!("v-{p}")})).await;
+        let r = s
+            .put(
+                &format!("/secrets/{p}"),
+                &json!({"value": format!("v-{p}")}),
+            )
+            .await;
         assert_eq!(r.status, 200, "{p}");
         assert_eq!(s.values()[*p], format!("v-{p}"));
-        let r = s.put(&format!("/secrets/{p}"), &json!({"value": null})).await;
+        let r = s
+            .put(&format!("/secrets/{p}"), &json!({"value": null}))
+            .await;
         assert_eq!(r.status, 200, "{p}");
         assert!(!s.values().contains_key(*p));
     }
     let both = s
-        .put("/secrets", &json!({"values": {BR_ID: "id", BR_SECRET: "sec"}}))
+        .put(
+            "/secrets",
+            &json!({"values": {BR_ID: "id", BR_SECRET: "sec"}}),
+        )
         .await;
     assert_eq!(both.status, 200);
     assert_eq!(
         s.values(),
-        BTreeMap::from([(BR_ID.into(), "id".to_string()), (BR_SECRET.into(), "sec".to_string())])
+        BTreeMap::from([
+            (BR_ID.into(), "id".to_string()),
+            (BR_SECRET.into(), "sec".to_string())
+        ])
     );
 }
 
@@ -391,8 +410,16 @@ async fn the_engine_secrets_are_secret_paths_of_the_schema_and_each_is_stored_tr
         .collect();
     let sections = s.sections_text();
     for p in engine {
-        assert!(advertised.iter().any(|a| a == p), "{p} is declared by a schema section");
-        let r = s.put(&format!("/secrets/{p}"), &json!({"value": format!("  v-{p}\n")})).await;
+        assert!(
+            advertised.iter().any(|a| a == p),
+            "{p} is declared by a schema section"
+        );
+        let r = s
+            .put(
+                &format!("/secrets/{p}"),
+                &json!({"value": format!("  v-{p}\n")}),
+            )
+            .await;
         assert_eq!(r.status, 200, "{p}");
         assert_eq!(json_body(&r)["set"], true);
         assert_eq!(s.values()[p], format!("v-{p}"));
@@ -405,7 +432,9 @@ async fn the_engine_secrets_are_secret_paths_of_the_schema_and_each_is_stored_tr
 async fn a_clear_deletes_the_credential_keeps_every_other_and_every_read_reports_it_not_set() {
     let s = site(&[]).await;
     s.set_secrets(&[(OPENAI, "test-old"), ("llm.claude.api_key", "test-claude")]);
-    let r = s.put(&format!("/secrets/{OPENAI}"), &json!({"value": null})).await;
+    let r = s
+        .put(&format!("/secrets/{OPENAI}"), &json!({"value": null}))
+        .await;
     assert_eq!(r.text(), r#"{"ok":true,"set":false,"restart":[]}"#);
     assert_eq!(
         s.values(),
@@ -418,19 +447,26 @@ async fn a_clear_deletes_the_credential_keeps_every_other_and_every_read_reports
 
 // @spec DASH-SET-SECRET-003
 #[tokio::test]
-async fn the_write_passes_the_one_gate_a_missing_or_wrong_token_is_a_json_401_and_nothing_is_written() {
+async fn the_write_passes_the_one_gate_a_missing_or_wrong_token_is_a_json_401_and_nothing_is_written()
+ {
     let s = site(&[]).await;
     let before = s.snapshot();
     for tok in [None, Some("wrong"), Some("")] {
         let r = s
-            .put_as(&format!("/secrets/{OPENAI}"), &json!({"value": "test-never"}), tok)
+            .put_as(
+                &format!("/secrets/{OPENAI}"),
+                &json!({"value": "test-never"}),
+                tok,
+            )
             .await;
         assert_eq!(r.status, 401, "{tok:?}");
         assert_eq!(r.header("www-authenticate").as_deref(), Some("Bearer"));
         is_json_no_store(&r);
         assert_eq!(json_body(&r)["ok"], false);
     }
-    let r = s.put_as("/secrets", &json!({"values": {OPENAI: "x"}}), None).await;
+    let r = s
+        .put_as("/secrets", &json!({"values": {OPENAI: "x"}}), None)
+        .await;
     assert_eq!(r.status, 401);
     assert_eq!(s.snapshot(), before);
 }
@@ -441,8 +477,16 @@ async fn the_token_is_checked_before_the_path() {
     let s = site(&[]).await;
     let before = s.snapshot();
     let body = json!({"value": null});
-    assert_eq!(s.put_as("/secrets/access-check", &body, Some("wrong")).await.status, 401);
-    assert_eq!(s.put_as("/secrets/access-check", &body, None).await.status, 401);
+    assert_eq!(
+        s.put_as("/secrets/access-check", &body, Some("wrong"))
+            .await
+            .status,
+        401
+    );
+    assert_eq!(
+        s.put_as("/secrets/access-check", &body, None).await.status,
+        401
+    );
     let ok = s.put("/secrets/access-check", &body).await;
     assert_eq!(ok.status, 404);
     is_json_no_store(&ok);
@@ -456,7 +500,10 @@ async fn the_derived_ears_http_verifier_is_no_secret_path() {
     let s = site(&[]).await;
     let before = s.snapshot();
     let r = s
-        .put("/secrets/ears.http.verifier", &json!({"value": "ab".repeat(32)}))
+        .put(
+            "/secrets/ears.http.verifier",
+            &json!({"value": "ab".repeat(32)}),
+        )
         .await;
     assert_eq!((r.status, r.text().as_str()), (404, UNKNOWN));
     assert_eq!(s.snapshot(), before);
@@ -473,9 +520,19 @@ async fn after_the_token_the_refusals_come_in_the_order_size_utf8_path_body() {
         let (s, path, auth, body) = (&s, path.to_string(), auth.map(String::from), body.to_vec());
         async move { s.request(s.port(), &path, auth.as_deref(), &body).await }
     };
-    assert_eq!(t(&url, Some("wrong"), huge.as_bytes()).await.status, 401, "token before size");
+    assert_eq!(
+        t(&url, Some("wrong"), huge.as_bytes()).await.status,
+        401,
+        "token before size"
+    );
     assert_eq!(t(&url, Some(TOKEN), huge.as_bytes()).await.status, 413);
-    assert_eq!(t("/secrets/nope", Some(TOKEN), huge.as_bytes()).await.status, 413, "size before path");
+    assert_eq!(
+        t("/secrets/nope", Some(TOKEN), huge.as_bytes())
+            .await
+            .status,
+        413,
+        "size before path"
+    );
     let not_utf8 = [b'{', b'"', 0xff, b'"', b'}'];
     for path in ["/secrets/nope", url.as_str()] {
         let r = t(path, Some(TOKEN), &not_utf8).await;
@@ -486,7 +543,11 @@ async fn after_the_token_the_refusals_come_in_the_order_size_utf8_path_body() {
             r#"{"ok":false,"issues":[{"path":"","message":"the body is not valid UTF-8"}]}"#
         );
     }
-    assert_eq!(t("/secrets/nope", Some(TOKEN), b"not json").await.status, 404, "path before body");
+    assert_eq!(
+        t("/secrets/nope", Some(TOKEN), b"not json").await.status,
+        404,
+        "path before body"
+    );
     assert_eq!(t(&url, Some(TOKEN), b"not json").await.status, 400);
     assert_eq!(s.snapshot(), before);
 }
@@ -497,10 +558,15 @@ async fn a_body_over_the_cap_is_a_json_413_with_the_connection_closed_and_writes
     let s = site(&[]).await;
     let before = s.snapshot();
     for (path, body) in [
-        (format!("/secrets/{OPENAI}"), json!({"value": "x".repeat(64 * 1024)}).to_string()),
+        (
+            format!("/secrets/{OPENAI}"),
+            json!({"value": "x".repeat(64 * 1024)}).to_string(),
+        ),
         ("/secrets".to_string(), "x".repeat(70 * 1024)),
     ] {
-        let r = s.request(s.port(), &path, Some(TOKEN), body.as_bytes()).await;
+        let r = s
+            .request(s.port(), &path, Some(TOKEN), body.as_bytes())
+            .await;
         assert_eq!(r.status, 413, "{path}");
         assert_eq!(r.text(), r#"{"ok":false,"detail":"body too large"}"#);
         is_json_no_store(&r);
@@ -515,14 +581,35 @@ async fn a_path_that_is_not_a_secret_path_is_404_unknown_secret_with_bad_escapes
     let s = site(&[]).await;
     let before = s.snapshot();
     let bad = [
-        "llm", "llm.openai", "llm.openai.base_url", "llm.model", "voice.speed", "dashboard.port",
-        "llm.openai.api_key.x", "LLM.OPENAI.API_KEY", "%20llm.openai.api_key", "llm.openai.api_key%20",
-        "llm.openai.api_key%0A", "", "__proto__", "constructor", "prototype", "toString",
-        "__proto__.polluted", "..%2F..%2Fetc%2Fpasswd", "..%2Fsecrets.yaml",
-        "llm%2Eopenai%2Eapi_key%00", "llm.openai.api_key%", "%E0%A4%A", "%", "llm.openai.api_key%2F..",
+        "llm",
+        "llm.openai",
+        "llm.openai.base_url",
+        "llm.model",
+        "voice.speed",
+        "dashboard.port",
+        "llm.openai.api_key.x",
+        "LLM.OPENAI.API_KEY",
+        "%20llm.openai.api_key",
+        "llm.openai.api_key%20",
+        "llm.openai.api_key%0A",
+        "",
+        "__proto__",
+        "constructor",
+        "prototype",
+        "toString",
+        "__proto__.polluted",
+        "..%2F..%2Fetc%2Fpasswd",
+        "..%2Fsecrets.yaml",
+        "llm%2Eopenai%2Eapi_key%00",
+        "llm.openai.api_key%",
+        "%E0%A4%A",
+        "%",
+        "llm.openai.api_key%2F..",
     ];
     for p in bad {
-        let r = s.put(&format!("/secrets/{p}"), &json!({"value": "test-never"})).await;
+        let r = s
+            .put(&format!("/secrets/{p}"), &json!({"value": "test-never"}))
+            .await;
         assert_eq!(r.status, 404, "{p}");
         is_json_no_store(&r);
         assert_eq!(r.text(), UNKNOWN, "{p}");
@@ -532,14 +619,31 @@ async fn a_path_that_is_not_a_secret_path_is_404_unknown_secret_with_bad_escapes
 
 // @spec DASH-SET-SECRET-006
 #[tokio::test]
-async fn a_body_that_is_not_an_object_lacks_value_or_holds_an_unusable_value_is_400_and_nothing_is_written() {
+async fn a_body_that_is_not_an_object_lacks_value_or_holds_an_unusable_value_is_400_and_nothing_is_written()
+ {
     let s = site(&[]).await;
     let before = s.snapshot();
     let bodies = [
-        "not json", "", "null", "[]", "\"x\"", "42", "{}", r#"{"other":"x"}"#, r#"{"value":""}"#,
-        r#"{"value":"   \n\t "}"#, r#"{"value":5}"#, r#"{"value":true}"#, r#"{"value":["a"]}"#,
-        r#"{"value":{"a":1}}"#, r#"{"value":"line1\nline2"}"#, r#"{"value":"line1\r\nline2"}"#,
-        r#"{"value":"a\u0000b"}"#, r#"{"value":"\u0000"}"#, r#"{"value":"a\tb"}"#, r#"{"value":"a\u007fb"}"#,
+        "not json",
+        "",
+        "null",
+        "[]",
+        "\"x\"",
+        "42",
+        "{}",
+        r#"{"other":"x"}"#,
+        r#"{"value":""}"#,
+        r#"{"value":"   \n\t "}"#,
+        r#"{"value":5}"#,
+        r#"{"value":true}"#,
+        r#"{"value":["a"]}"#,
+        r#"{"value":{"a":1}}"#,
+        r#"{"value":"line1\nline2"}"#,
+        r#"{"value":"line1\r\nline2"}"#,
+        r#"{"value":"a\u0000b"}"#,
+        r#"{"value":"\u0000"}"#,
+        r#"{"value":"a\tb"}"#,
+        r#"{"value":"a\u007fb"}"#,
         r#"{"value":"a\u0007b"}"#,
     ];
     for b in bodies {
@@ -549,7 +653,10 @@ async fn a_body_that_is_not_an_object_lacks_value_or_holds_an_unusable_value_is_
         let j = json_body(&r);
         assert_eq!(j["ok"], false);
         assert!(j["detail"].is_string(), "{b}");
-        assert!(!r.text().contains("line1"), "the detail never carries the value");
+        assert!(
+            !r.text().contains("line1"),
+            "the detail never carries the value"
+        );
     }
     assert_eq!(s.snapshot(), before);
     // The details are Node's.
@@ -558,10 +665,22 @@ async fn a_body_that_is_not_an_object_lacks_value_or_holds_an_unusable_value_is_
         let b = b.to_string();
         async move { json_body(&s.put_text(&format!("/secrets/{OPENAI}"), &b).await)["detail"].clone() }
     };
-    assert_eq!(detail("{}").await, "the body must be { value: <string | null> }");
-    assert_eq!(detail(r#"{"value":5}"#).await, "value must be a string, or null to clear the secret");
-    assert_eq!(detail(r#"{"value":" "}"#).await, "value is empty after trimming; to remove a secret, send null");
-    assert_eq!(detail(r#"{"value":"a\nb"}"#).await, "value must be a single line of printable characters");
+    assert_eq!(
+        detail("{}").await,
+        "the body must be { value: <string | null> }"
+    );
+    assert_eq!(
+        detail(r#"{"value":5}"#).await,
+        "value must be a string, or null to clear the secret"
+    );
+    assert_eq!(
+        detail(r#"{"value":" "}"#).await,
+        "value is empty after trimming; to remove a secret, send null"
+    );
+    assert_eq!(
+        detail(r#"{"value":"a\nb"}"#).await,
+        "value must be a single line of printable characters"
+    );
 }
 
 // @spec DASH-SET-SECRET-006
@@ -570,18 +689,30 @@ async fn a_value_is_trimmed_by_the_javascript_rules_before_it_is_judged_and_stor
     let s = site(&[]).await;
     // U+FEFF and U+00A0 are whitespace to `trim`; U+0085 is not and is no C0 character either.
     let r = s
-        .put_text(&format!("/secrets/{OPENAI}"), "{\"value\":\"\\ufeff\\u00a0 test-value-2 \\u2003\"}")
+        .put_text(
+            &format!("/secrets/{OPENAI}"),
+            "{\"value\":\"\\ufeff\\u00a0 test-value-2 \\u2003\"}",
+        )
         .await;
     assert_eq!(r.status, 200, "{}", r.text());
     assert_eq!(s.values()[OPENAI], "test-value-2");
     let r = s
-        .put_text(&format!("/secrets/{OPENAI}"), "{\"value\":\"\\ufeff\\u00a0\\u3000\"}")
+        .put_text(
+            &format!("/secrets/{OPENAI}"),
+            "{\"value\":\"\\ufeff\\u00a0\\u3000\"}",
+        )
         .await;
-    assert_eq!(r.status, 400, "a value of whitespace only is empty after trimming");
+    assert_eq!(
+        r.status, 400,
+        "a value of whitespace only is empty after trimming"
+    );
     let r = s
         .put_text(&format!("/secrets/{OPENAI}"), "{\"value\":\"a\\u0085b\"}")
         .await;
-    assert_eq!(r.status, 200, "U+0085 is not a control character of the check");
+    assert_eq!(
+        r.status, 200,
+        "U+0085 is not a control character of the check"
+    );
     assert_eq!(s.values()[OPENAI], "a\u{85}b");
 }
 
@@ -591,7 +722,11 @@ async fn a_stored_secret_is_reported_only_as_set_or_not_set() {
     let s = site(&[]).await;
     let before = json_body(&s.get("/config/llm").await);
     assert_eq!(before["keys"]["openai.api_key"]["set"], false);
-    s.put(&format!("/secrets/{OPENAI}"), &json!({"value": "test-SHOWN-NOWHERE"})).await;
+    s.put(
+        &format!("/secrets/{OPENAI}"),
+        &json!({"value": "test-SHOWN-NOWHERE"}),
+    )
+    .await;
     let r = s.get("/config/llm").await;
     assert!(!r.text().contains("test-SHOWN-NOWHERE"));
     assert_eq!(json_body(&r)["keys"]["openai.api_key"]["set"], true);
@@ -603,27 +738,71 @@ const LEAK: &str = "test-LEAK-0123456789-unique";
 
 // @spec DASH-SET-SECRET-007, DSRV-RTE-069
 #[tokio::test]
-async fn the_value_appears_in_no_response_header_body_log_line_or_event_on_success_or_on_any_refusal() {
+async fn the_value_appears_in_no_response_header_body_log_line_or_event_on_success_or_on_any_refusal()
+ {
     let s = site_with_weather(&[]).await;
     let mut seen: Vec<Resp> = Vec::new();
     let url = format!("/secrets/{OPENAI}");
     // The accepted write, the pair check, the unknown path, the per-entry check, a truncated body, the gate, the unknown server,
     // the unknown-path single form, a value of the wrong type that sits in a refused entry and the multi form's own refusals.
     seen.push(s.put(&url, &json!({"value": LEAK})).await);
-    seen.push(s.put("/secrets", &json!({"values": {OPENAI: LEAK, BR_ID: LEAK}})).await);
-    seen.push(s.put("/secrets", &json!({"values": {"nope.path": LEAK}})).await);
-    seen.push(s.put("/secrets", &json!({"values": {OPENAI: format!("{LEAK}\n{LEAK}")}})).await);
-    seen.push(s.put(&url, &json!({"value": format!("{LEAK}\n{LEAK}")})).await);
+    seen.push(
+        s.put("/secrets", &json!({"values": {OPENAI: LEAK, BR_ID: LEAK}}))
+            .await,
+    );
+    seen.push(
+        s.put("/secrets", &json!({"values": {"nope.path": LEAK}}))
+            .await,
+    );
+    seen.push(
+        s.put(
+            "/secrets",
+            &json!({"values": {OPENAI: format!("{LEAK}\n{LEAK}")}}),
+        )
+        .await,
+    );
+    seen.push(
+        s.put(&url, &json!({"value": format!("{LEAK}\n{LEAK}")}))
+            .await,
+    );
     seen.push(s.put_text(&url, &format!("{{\"value\": \"{LEAK}\"")).await);
     seen.push(s.put_as(&url, &json!({"value": LEAK}), Some("wrong")).await);
     seen.push(s.put("/secrets/unknown", &json!({"value": LEAK})).await);
-    seen.push(s.put(&format!("/secrets/{OTHER}"), &json!({"value": LEAK})).await);
-    seen.push(s.put("/secrets", &json!({"values": {OTHER: LEAK, OPENAI: LEAK}})).await);
-    seen.push(s.put(&format!("/secrets/{BR_ID}"), &json!({"value": LEAK})).await);
-    seen.push(s.put_text(&format!("/secrets/{OPENAI}"), &format!("{{\"value\":\"{LEAK}\",\"x\":{}}}", "[".repeat(600))).await);
-    seen.push(s.request(s.port(), &url, Some(TOKEN), format!("{{\"value\":\"{LEAK}\"}}{}", "x".repeat(70 * 1024)).as_bytes()).await);
+    seen.push(
+        s.put(&format!("/secrets/{OTHER}"), &json!({"value": LEAK}))
+            .await,
+    );
+    seen.push(
+        s.put("/secrets", &json!({"values": {OTHER: LEAK, OPENAI: LEAK}}))
+            .await,
+    );
+    seen.push(
+        s.put(&format!("/secrets/{BR_ID}"), &json!({"value": LEAK}))
+            .await,
+    );
+    seen.push(
+        s.put_text(
+            &format!("/secrets/{OPENAI}"),
+            &format!("{{\"value\":\"{LEAK}\",\"x\":{}}}", "[".repeat(600)),
+        )
+        .await,
+    );
+    seen.push(
+        s.request(
+            s.port(),
+            &url,
+            Some(TOKEN),
+            format!("{{\"value\":\"{LEAK}\"}}{}", "x".repeat(70 * 1024)).as_bytes(),
+        )
+        .await,
+    );
     let statuses: Vec<u16> = seen.iter().map(|r| r.status).collect();
-    assert_eq!(statuses, [200, 400, 404, 400, 400, 400, 401, 404, 404, 404, 400, 400, 413]);
+    assert_eq!(
+        statuses,
+        [
+            200, 400, 404, 400, 400, 400, 401, 404, 404, 404, 400, 400, 413
+        ]
+    );
     let refs: Vec<&Resp> = seen.iter().collect();
     s.nowhere(&refs, LEAK);
 }
@@ -669,7 +848,9 @@ async fn an_error_or_issue_that_carries_the_value_is_scrubbed_from_the_answer_an
     }
     assert!(answers[4].is_none(), "a commit is no refusal");
     for a in answers.into_iter().flatten() {
-        let bytes = axum::body::to_bytes(a.into_body(), usize::MAX).await.unwrap();
+        let bytes = axum::body::to_bytes(a.into_body(), usize::MAX)
+            .await
+            .unwrap();
         texts.push(String::from_utf8(bytes.to_vec()).unwrap());
     }
     assert_eq!(
@@ -686,8 +867,15 @@ async fn an_error_or_issue_that_carries_the_value_is_scrubbed_from_the_answer_an
         assert!(!t.contains(LEAK) && !t.contains("test-second"), "{t}");
     }
     let lines = log.entries();
-    let failed: Vec<&Value> = lines.iter().filter(|l| l["msg"] == "secret write failed").collect();
-    assert_eq!(failed.len(), 1, "one log line, for the thrown error only: {lines:?}");
+    let failed: Vec<&Value> = lines
+        .iter()
+        .filter(|l| l["msg"] == "secret write failed")
+        .collect();
+    assert_eq!(
+        failed.len(),
+        1,
+        "one log line, for the thrown error only: {lines:?}"
+    );
     assert_eq!(failed[0]["level"], 50);
     assert_eq!(
         failed[0]["detail"],
@@ -700,17 +888,29 @@ async fn an_error_or_issue_that_carries_the_value_is_scrubbed_from_the_answer_an
 #[test]
 fn the_scrub_replaces_every_occurrence_of_each_value_in_request_order() {
     let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    assert_eq!(scrub("a test-1 b test-1", &v(&["test-1"])), "a [redacted] b [redacted]");
-    assert_eq!(scrub("test-12", &v(&["test-1", "test-12"])), "[redacted]2", "the first value goes first");
+    assert_eq!(
+        scrub("a test-1 b test-1", &v(&["test-1"])),
+        "a [redacted] b [redacted]"
+    );
+    assert_eq!(
+        scrub("test-12", &v(&["test-1", "test-12"])),
+        "[redacted]2",
+        "the first value goes first"
+    );
     assert_eq!(scrub("nothing here", &v(&["test-1"])), "nothing here");
     assert_eq!(scrub("keep", &v(&[])), "keep");
-    assert_eq!(scrub("keep", &v(&[""])), "keep", "an empty value replaces nothing");
+    assert_eq!(
+        scrub("keep", &v(&[""])),
+        "keep",
+        "an empty value replaces nothing"
+    );
 }
 
 // @spec DSRV-RTE-071
 #[test]
 fn no_type_of_the_secret_routes_derives_debug() {
-    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/secrets.rs")).unwrap();
+    let src =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/secrets.rs")).unwrap();
     for (n, line) in src.lines().enumerate() {
         let l = line.trim();
         assert!(
@@ -723,12 +923,15 @@ fn no_type_of_the_secret_routes_derives_debug() {
 
 // @spec DASH-SET-SECRET-008, DSRV-RTE-068, DSRV-RTE-069
 #[tokio::test(flavor = "multi_thread")]
-async fn a_write_the_store_cannot_make_is_500_with_the_errors_text_never_the_value_and_leaves_the_store_as_it_was() {
+async fn a_write_the_store_cannot_make_is_500_with_the_errors_text_never_the_value_and_leaves_the_store_as_it_was()
+ {
     let s = site(&[]).await;
     s.set_secrets(&[("llm.claude.api_key", "test-c")]);
     let before = s.snapshot();
     let lock = s.hold_write_lock();
-    let r = s.put(&format!("/secrets/{OPENAI}"), &json!({"value": LEAK})).await;
+    let r = s
+        .put(&format!("/secrets/{OPENAI}"), &json!({"value": LEAK}))
+        .await;
     assert_eq!(r.status, 500, "{}", r.text());
     is_json_no_store(&r);
     let j = json_body(&r);
@@ -737,7 +940,10 @@ async fn a_write_the_store_cannot_make_is_500_with_the_errors_text_never_the_val
     s.nowhere(&[&r], LEAK);
     let lines = s.log.entries();
     assert_eq!(
-        lines.iter().filter(|l| l["msg"] == "secret write failed").count(),
+        lines
+            .iter()
+            .filter(|l| l["msg"] == "secret write failed")
+            .count(),
         1,
         "{lines:?}"
     );
@@ -756,20 +962,34 @@ async fn requests_in_flight_are_applied_one_after_the_other_each_its_own_store_w
         .iter()
         .copied()
         .filter(|p| *p != BR_ID && *p != BR_SECRET && !p.contains('*'))
+        // The gate computes one token check at a time and lets four wait: a fifth at once is as many as it admits (DSRV-LAY-005).
+        .take(5)
         .collect();
     let mut tasks = Vec::new();
     for p in &paths {
         let (s, p) = (s.clone(), p.to_string());
         tasks.push(tokio::spawn(async move {
-            s.put(&format!("/secrets/{p}"), &json!({"value": format!("v-{p}")})).await.status
+            s.put(
+                &format!("/secrets/{p}"),
+                &json!({"value": format!("v-{p}")}),
+            )
+            .await
+            .status
         }));
     }
     for t in tasks {
         assert_eq!(t.await.unwrap(), 200);
     }
-    let want: BTreeMap<String, String> = paths.iter().map(|p| (p.to_string(), format!("v-{p}"))).collect();
+    let want: BTreeMap<String, String> = paths
+        .iter()
+        .map(|p| (p.to_string(), format!("v-{p}")))
+        .collect();
     assert_eq!(s.values(), want);
-    assert_eq!(s.revision(), rev + paths.len() as i64, "one store transaction per request");
+    assert_eq!(
+        s.revision(),
+        rev + paths.len() as i64,
+        "one store transaction per request"
+    );
 }
 
 // @spec DASH-SET-SECRET-009, DASH-SET-SECRET-012, DSRV-RTE-066, DSRV-RTE-067
@@ -782,27 +1002,44 @@ async fn the_pair_check_of_a_request_reads_the_credentials_the_request_before_it
     let first = {
         let s = s.clone();
         tokio::spawn(async move {
-            s.put("/secrets", &json!({"values": {BR_ID: "id", BR_SECRET: "sec"}})).await
+            s.put(
+                "/secrets",
+                &json!({"values": {BR_ID: "id", BR_SECRET: "sec"}}),
+            )
+            .await
         })
     };
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    tokio::time::sleep(SETTLE).await;
     let second = {
         let s = s.clone();
-        tokio::spawn(async move { s.put(&format!("/secrets/{BR_ID}"), &json!({"value": "id2"})).await })
+        tokio::spawn(async move {
+            s.put(&format!("/secrets/{BR_ID}"), &json!({"value": "id2"}))
+                .await
+        })
     };
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    tokio::time::sleep(SETTLE).await;
     lock.execute_batch("ROLLBACK").unwrap();
     let (first, second) = (first.await.unwrap(), second.await.unwrap());
-    assert_eq!((first.status, second.status), (200, 200), "{} {}", first.text(), second.text());
+    assert_eq!(
+        (first.status, second.status),
+        (200, 200),
+        "{} {}",
+        first.text(),
+        second.text()
+    );
     assert_eq!(
         s.values(),
-        BTreeMap::from([(BR_ID.into(), "id2".to_string()), (BR_SECRET.into(), "sec".to_string())])
+        BTreeMap::from([
+            (BR_ID.into(), "id2".to_string()),
+            (BR_SECRET.into(), "sec".to_string())
+        ])
     );
 }
 
 // @spec DSRV-RTE-066, DSRV-RTE-042
 #[tokio::test(flavor = "multi_thread")]
-async fn a_client_that_leaves_while_its_write_waits_in_the_queue_keeps_its_place_and_has_its_write_applied() {
+async fn a_client_that_leaves_while_its_write_waits_in_the_queue_keeps_its_place_and_has_its_write_applied()
+ {
     let s = Arc::new(site(&[]).await);
     let rev = s.revision();
     let lock = s.hold_write_lock();
@@ -813,7 +1050,7 @@ async fn a_client_that_leaves_while_its_write_waits_in_the_queue_keeps_its_place
         let url = url.clone();
         tokio::spawn(async move { s.put(&url, &json!({"value": "test-first"})).await })
     };
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    tokio::time::sleep(SETTLE).await;
     // The second client sends its whole request and goes away while the first write holds the queue.
     let leaver = send_whole(
         s.port(),
@@ -823,7 +1060,7 @@ async fn a_client_that_leaves_while_its_write_waits_in_the_queue_keeps_its_place
         json!({"value": "test-second"}).to_string().as_bytes(),
     )
     .await;
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    tokio::time::sleep(SETTLE).await;
     drop(leaver);
     tokio::time::sleep(Duration::from_millis(100)).await;
     let third = {
@@ -831,12 +1068,19 @@ async fn a_client_that_leaves_while_its_write_waits_in_the_queue_keeps_its_place
         let url = url.clone();
         tokio::spawn(async move { s.put(&url, &json!({"value": "test-third"})).await })
     };
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    tokio::time::sleep(SETTLE).await;
     lock.execute_batch("ROLLBACK").unwrap();
     assert_eq!(first.await.unwrap().status, 200);
     assert_eq!(third.await.unwrap().status, 200);
-    eventually("the second write was not applied", || s.revision() == rev + 3).await;
-    assert_eq!(s.values()[OPENAI], "test-third", "the writes ran in arrival order");
+    eventually("the second write was not applied", || {
+        s.revision() == rev + 3
+    })
+    .await;
+    assert_eq!(
+        s.values()[OPENAI],
+        "test-third",
+        "the writes ran in arrival order"
+    );
     assert_eq!(s.host.saved.load(Ordering::SeqCst), 3);
 }
 
@@ -851,7 +1095,7 @@ async fn a_write_that_fails_does_not_stop_the_writes_behind_it() {
         // Waits out every retry on the held lock and then fails.
         tokio::spawn(async move { s.put(&url, &json!({"value": "test-first"})).await })
     };
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    tokio::time::sleep(SETTLE).await;
     let second = {
         let (s, url) = (s.clone(), url.clone());
         tokio::spawn(async move { s.put(&url, &json!({"value": "test-second"})).await })
@@ -873,15 +1117,23 @@ async fn restart_lists_in_manifest_order_the_running_units_whose_secrets_list_de
     let mut running: Vec<&str> = readers.iter().rev().copied().collect();
     running.push("voice");
     let s = site(&running).await;
-    let r = s.put(&format!("/secrets/{OPENAI}"), &json!({"value": "test-1"})).await;
+    let r = s
+        .put(&format!("/secrets/{OPENAI}"), &json!({"value": "test-1"}))
+        .await;
     assert_eq!(json_body(&r)["restart"], json!(readers));
     let stopped = site(&[readers[0]]).await;
     let r = stopped
         .put(&format!("/secrets/{OPENAI}"), &json!({"value": "test-1"}))
         .await;
-    assert_eq!(json_body(&r)["restart"], json!([readers[0]]), "only the running units");
+    assert_eq!(
+        json_body(&r)["restart"],
+        json!([readers[0]]),
+        "only the running units"
+    );
     let none = site(&[]).await;
-    let r = none.put(&format!("/secrets/{OPENAI}"), &json!({"value": "test-1"})).await;
+    let r = none
+        .put(&format!("/secrets/{OPENAI}"), &json!({"value": "test-1"}))
+        .await;
     assert_eq!(json_body(&r)["restart"], json!([]));
 }
 
@@ -892,32 +1144,58 @@ async fn a_unit_that_reads_a_section_but_does_not_declare_the_path_is_not_restar
     let s = site(&all).await;
     let restart_of = |body: Value, path: &'static str| {
         let s = &s;
-        async move {
-            json_body(&s.put(&format!("/secrets/{path}"), &body).await)["restart"].clone()
-        }
+        async move { json_body(&s.put(&format!("/secrets/{path}"), &body).await)["restart"].clone() }
     };
-    assert_eq!(restart_of(json!({"value": "d"}), "connections.discord.token").await, json!(["connector-discord"]));
-    assert_eq!(restart_of(json!({"value": "y"}), "chat.youtube.api_key").await, json!(["chat", "tools"]));
-    assert_eq!(restart_of(json!({"value": "t"}), "chat.twitch.access_token").await, json!(["chat"]));
-    assert_eq!(restart_of(json!({"value": "v"}), "voice.openai.api_key").await, json!(["voice"]));
-    assert_eq!(restart_of(json!({"value": "hf"}), "voice.pocket.hf_token").await, json!([]));
-    assert_eq!(restart_of(json!({"value": null}), "voice.pocket.hf_token").await, json!([]));
+    assert_eq!(
+        restart_of(json!({"value": "d"}), "connections.discord.token").await,
+        json!(["connector-discord"])
+    );
+    assert_eq!(
+        restart_of(json!({"value": "y"}), "chat.youtube.api_key").await,
+        json!(["chat", "tools"])
+    );
+    assert_eq!(
+        restart_of(json!({"value": "t"}), "chat.twitch.access_token").await,
+        json!(["chat"])
+    );
+    assert_eq!(
+        restart_of(json!({"value": "v"}), "voice.openai.api_key").await,
+        json!(["voice"])
+    );
+    assert_eq!(
+        restart_of(json!({"value": "hf"}), "voice.pocket.hf_token").await,
+        json!([])
+    );
+    assert_eq!(
+        restart_of(json!({"value": null}), "voice.pocket.hf_token").await,
+        json!([])
+    );
     let multi = s
-        .put("/secrets", &json!({"values": {"connections.discord.token": "d", "ears.openai.api_key": "e"}}))
+        .put(
+            "/secrets",
+            &json!({"values": {"connections.discord.token": "d", "ears.openai.api_key": "e"}}),
+        )
         .await;
-    assert_eq!(json_body(&multi)["restart"], json!(["ears", "connector-discord"]), "the union in manifest order");
+    assert_eq!(
+        json_body(&multi)["restart"],
+        json!(["ears", "connector-discord"]),
+        "the union in manifest order"
+    );
 }
 
 // @spec DSRV-RTE-070, DSRV-RTE-054
 #[tokio::test]
 async fn the_config_host_is_told_of_each_committed_write_and_of_no_refusal() {
     let s = site(&[]).await;
-    s.put(&format!("/secrets/{OPENAI}"), &json!({"value": "test-1"})).await;
+    s.put(&format!("/secrets/{OPENAI}"), &json!({"value": "test-1"}))
+        .await;
     s.put("/secrets", &json!({"values": {OPENAI: null}})).await;
     assert_eq!(s.host.saved.load(Ordering::SeqCst), 2);
-    s.put(&format!("/secrets/{OPENAI}"), &json!({"value": ""})).await;
+    s.put(&format!("/secrets/{OPENAI}"), &json!({"value": ""}))
+        .await;
     s.put("/secrets", &json!({"values": {"nope": "x"}})).await;
-    s.put_as("/secrets", &json!({"values": {OPENAI: "x"}}), None).await;
+    s.put_as("/secrets", &json!({"values": {OPENAI: "x"}}), None)
+        .await;
     assert_eq!(s.host.saved.load(Ordering::SeqCst), 2);
 }
 
@@ -935,10 +1213,25 @@ async fn host_and_origin_checks_apply_before_the_token() {
         async move {
             let mut h = vec![("authorization", bearer.as_str())];
             h.extend(extra);
-            raw(s.port(), "PUT", &format!("/secrets/{OPENAI}"), &h, body.as_bytes()).await.status
+            raw(
+                s.port(),
+                "PUT",
+                &format!("/secrets/{OPENAI}"),
+                &h,
+                body.as_bytes(),
+            )
+            .await
+            .status
         }
     };
-    assert_eq!(via(vec![("host", "127.0.0.1"), ("origin", "http://evil.example")]).await, 403);
+    assert_eq!(
+        via(vec![
+            ("host", "127.0.0.1"),
+            ("origin", "http://evil.example")
+        ])
+        .await,
+        403
+    );
     assert_eq!(via(vec![("host", "rebind.example")]).await, 403);
     assert_eq!(s.snapshot(), before);
     assert_eq!(via(vec![("host", "127.0.0.1")]).await, 200);
@@ -951,16 +1244,29 @@ async fn the_secret_routes_are_not_served_on_the_lan_listener_and_other_methods_
     let before = s.snapshot();
     let body = json!({"value": "test-never"}).to_string();
     let multi = json!({"values": {OPENAI: "x"}}).to_string();
-    let r = s.request(s.lan(), &format!("/secrets/{OPENAI}"), Some(TOKEN), body.as_bytes()).await;
+    let r = s
+        .request(
+            s.lan(),
+            &format!("/secrets/{OPENAI}"),
+            Some(TOKEN),
+            body.as_bytes(),
+        )
+        .await;
     assert_eq!(r.status, 404);
-    let r = s.request(s.lan(), "/secrets", Some(TOKEN), multi.as_bytes()).await;
+    let r = s
+        .request(s.lan(), "/secrets", Some(TOKEN), multi.as_bytes())
+        .await;
     assert_eq!(r.status, 404);
     assert_eq!(s.snapshot(), before);
     let bearer = format!("Bearer {TOKEN}");
     for method in ["GET", "POST", "DELETE", "PATCH"] {
         for path in ["/secrets", "/secrets/", &format!("/secrets/{OPENAI}")] {
             let r = raw(s.port(), method, path, &[("authorization", &bearer)], b"{}").await;
-            assert_eq!((r.status, r.text().as_str()), (404, "not found"), "{method} {path}");
+            assert_eq!(
+                (r.status, r.text().as_str()),
+                (404, "not found"),
+                "{method} {path}"
+            );
             assert_eq!(r.header("content-type"), None);
         }
     }
@@ -1002,18 +1308,33 @@ async fn put_secrets_sets_and_clears_several_paths_in_one_store_write() {
 async fn put_secrets_is_gated_before_the_body_is_judged() {
     let s = site(&[]).await;
     let before = s.snapshot();
-    assert_eq!(s.request(s.port(), "/secrets", Some("wrong"), b"not json").await.status, 401);
-    assert_eq!(s.put_as("/secrets", &json!({"values": {OPENAI: "x"}}), None).await.status, 401);
+    assert_eq!(
+        s.request(s.port(), "/secrets", Some("wrong"), b"not json")
+            .await
+            .status,
+        401
+    );
+    assert_eq!(
+        s.put_as("/secrets", &json!({"values": {OPENAI: "x"}}), None)
+            .await
+            .status,
+        401
+    );
     assert_eq!(s.put_text("/secrets", "not json").await.status, 400);
     assert_eq!(s.snapshot(), before);
 }
 
 // @spec DASH-SET-SECRET-011, DASH-SET-SECRET-006, DSRV-RTE-072
 #[tokio::test]
-async fn put_secrets_refuses_a_bad_body_an_unknown_path_or_an_unusable_value_with_nothing_written() {
+async fn put_secrets_refuses_a_bad_body_an_unknown_path_or_an_unusable_value_with_nothing_written()
+{
     let s = site(&[]).await;
     let before = s.snapshot();
-    let deep = format!("{{\"values\":{{\"{OPENAI}\":{}{}}}}}", "[".repeat(600), "]".repeat(600));
+    let deep = format!(
+        "{{\"values\":{{\"{OPENAI}\":{}{}}}}}",
+        "[".repeat(600),
+        "]".repeat(600)
+    );
     let bad: Vec<(String, u16)> = vec![
         ("not json".into(), 400),
         ("{}".into(), 400),
@@ -1025,8 +1346,14 @@ async fn put_secrets_refuses_a_bad_body_an_unknown_path_or_an_unusable_value_wit
         (r#"{"values":{"llm.openai.api_key":""}}"#.into(), 400),
         (r#"{"values":{"llm.openai.api_key":5}}"#.into(), 400),
         (r#"{"values":{"llm.openai.api_key":"a\nb"}}"#.into(), 400),
-        (r#"{"values":{"llm.openai.api_key":"ok","llm.openai.base_url":"x"}}"#.into(), 404),
-        (r#"{"values":{"llm.openai.api_key":"ok","nope":"x"}}"#.into(), 404),
+        (
+            r#"{"values":{"llm.openai.api_key":"ok","llm.openai.base_url":"x"}}"#.into(),
+            404,
+        ),
+        (
+            r#"{"values":{"llm.openai.api_key":"ok","nope":"x"}}"#.into(),
+            404,
+        ),
         (r#"{"values":{"__proto__":"x"}}"#.into(), 404),
         (r#"{"values":{"constructor":"x"}}"#.into(), 404),
         (deep, 400),
@@ -1039,8 +1366,17 @@ async fn put_secrets_refuses_a_bad_body_an_unknown_path_or_an_unusable_value_wit
     }
     assert_eq!(s.snapshot(), before);
     // The answers' members are Node's.
-    let r = s.put_text("/secrets", r#"{"values":{"a":"x","llm.openai.api_key":"ok","5":"y","b":null}}"#).await;
-    assert_eq!(r.text(), r#"{"ok":false,"detail":"unknown secret","paths":["5","a","b"]}"#, "integer-like keys first, as JavaScript orders them");
+    let r = s
+        .put_text(
+            "/secrets",
+            r#"{"values":{"a":"x","llm.openai.api_key":"ok","5":"y","b":null}}"#,
+        )
+        .await;
+    assert_eq!(
+        r.text(),
+        r#"{"ok":false,"detail":"unknown secret","paths":["5","a","b"]}"#,
+        "integer-like keys first, as JavaScript orders them"
+    );
     let r = s.put_text("/secrets", r#"{"values":{"llm.openai.api_key":"ok","llm.claude.api_key":"a\nb","vision.obs.password":""}}"#).await;
     assert_eq!(
         r.text(),
@@ -1056,12 +1392,16 @@ async fn put_secrets_refuses_a_bad_body_an_unknown_path_or_an_unusable_value_wit
 
 // @spec DSRV-RTE-072
 #[tokio::test]
-async fn a_single_write_nested_past_the_readers_depth_is_answered_as_a_body_that_is_not_an_object() {
+async fn a_single_write_nested_past_the_readers_depth_is_answered_as_a_body_that_is_not_an_object()
+{
     let s = site(&[]).await;
     let deep = format!("{{\"value\":{}{}}}", "[".repeat(600), "]".repeat(600));
     let r = s.put_text(&format!("/secrets/{OPENAI}"), &deep).await;
     assert_eq!(r.status, 400);
-    assert_eq!(json_body(&r)["detail"], "the body must be { value: <string | null> }");
+    assert_eq!(
+        json_body(&r)["detail"],
+        "the body must be { value: <string | null> }"
+    );
 }
 
 // ------------------------------------------------------------------------------------------------ the Bedrock pair
@@ -1072,10 +1412,26 @@ async fn a_request_that_would_leave_exactly_one_bedrock_credential_set_is_400_na
     let s = site(&[]).await;
     let before = s.snapshot();
     let cases: Vec<(&str, String, Value)> = vec![
-        ("single: the key id alone", format!("/secrets/{BR_ID}"), json!({"value": "id"})),
-        ("single: the secret key alone", format!("/secrets/{BR_SECRET}"), json!({"value": "sec"})),
-        ("multi: only one", "/secrets".into(), json!({"values": {BR_ID: "id", OPENAI: "k"}})),
-        ("multi: one set, one cleared", "/secrets".into(), json!({"values": {BR_ID: "id", BR_SECRET: null}})),
+        (
+            "single: the key id alone",
+            format!("/secrets/{BR_ID}"),
+            json!({"value": "id"}),
+        ),
+        (
+            "single: the secret key alone",
+            format!("/secrets/{BR_SECRET}"),
+            json!({"value": "sec"}),
+        ),
+        (
+            "multi: only one",
+            "/secrets".into(),
+            json!({"values": {BR_ID: "id", OPENAI: "k"}}),
+        ),
+        (
+            "multi: one set, one cleared",
+            "/secrets".into(),
+            json!({"values": {BR_ID: "id", BR_SECRET: null}}),
+        ),
     ];
     for (name, path, body) in cases {
         let r = s.put(&path, &body).await;
@@ -1085,10 +1441,15 @@ async fn a_request_that_would_leave_exactly_one_bedrock_credential_set_is_400_na
         assert_eq!(j["ok"], false);
         assert_eq!(j["paths"], json!([BR_ID, BR_SECRET]), "{name}");
         let detail = j["detail"].as_str().unwrap();
-        assert!(detail.contains(BR_ID) && detail.contains(BR_SECRET), "{name}");
+        assert!(
+            detail.contains(BR_ID) && detail.contains(BR_SECRET),
+            "{name}"
+        );
         assert_eq!(
             detail,
-            format!("{BR_ID} and {BR_SECRET} must be set or cleared together: with only one of them set the services that build the model client refuse to start")
+            format!(
+                "{BR_ID} and {BR_SECRET} must be set or cleared together: with only one of them set the services that build the model client refuse to start"
+            )
         );
     }
     assert_eq!(s.snapshot(), before);
@@ -1098,17 +1459,53 @@ async fn a_request_that_would_leave_exactly_one_bedrock_credential_set_is_400_na
 #[tokio::test]
 async fn the_pair_is_judged_on_the_state_the_request_would_leave() {
     let s = site(&[]).await;
-    assert_eq!(s.put("/secrets", &json!({"values": {BR_ID: "id", BR_SECRET: "sec"}})).await.status, 200);
-    assert_eq!(s.put(&format!("/secrets/{BR_ID}"), &json!({"value": "id2"})).await.status, 200, "rotate one while the other is set");
+    assert_eq!(
+        s.put(
+            "/secrets",
+            &json!({"values": {BR_ID: "id", BR_SECRET: "sec"}})
+        )
+        .await
+        .status,
+        200
+    );
+    assert_eq!(
+        s.put(&format!("/secrets/{BR_ID}"), &json!({"value": "id2"}))
+            .await
+            .status,
+        200,
+        "rotate one while the other is set"
+    );
     assert_eq!(
         s.values(),
-        BTreeMap::from([(BR_ID.into(), "id2".to_string()), (BR_SECRET.into(), "sec".to_string())])
+        BTreeMap::from([
+            (BR_ID.into(), "id2".to_string()),
+            (BR_SECRET.into(), "sec".to_string())
+        ])
     );
-    assert_eq!(s.put(&format!("/secrets/{BR_SECRET}"), &json!({"value": null})).await.status, 400);
+    assert_eq!(
+        s.put(&format!("/secrets/{BR_SECRET}"), &json!({"value": null}))
+            .await
+            .status,
+        400
+    );
     assert_eq!(s.values().len(), 2);
-    assert_eq!(s.put("/secrets", &json!({"values": {BR_ID: null, BR_SECRET: null}})).await.status, 200);
+    assert_eq!(
+        s.put(
+            "/secrets",
+            &json!({"values": {BR_ID: null, BR_SECRET: null}})
+        )
+        .await
+        .status,
+        200
+    );
     assert!(s.values().is_empty());
-    assert_eq!(s.put(&format!("/secrets/{BR_ID}"), &json!({"value": null})).await.status, 200, "clearing a credential whose partner is empty leaves neither set");
+    assert_eq!(
+        s.put(&format!("/secrets/{BR_ID}"), &json!({"value": null}))
+            .await
+            .status,
+        200,
+        "clearing a credential whose partner is empty leaves neither set"
+    );
 }
 
 // @spec DASH-SET-SECRET-012
@@ -1116,7 +1513,12 @@ async fn the_pair_is_judged_on_the_state_the_request_would_leave() {
 async fn a_request_that_names_neither_credential_is_not_refused_for_a_half_set_pair_in_the_store() {
     let s = site(&[]).await;
     s.set_secrets(&[(BR_ID, "id")]);
-    assert_eq!(s.put(&format!("/secrets/{OPENAI}"), &json!({"value": "test-1"})).await.status, 200);
+    assert_eq!(
+        s.put(&format!("/secrets/{OPENAI}"), &json!({"value": "test-1"}))
+            .await
+            .status,
+        200
+    );
 }
 
 // ------------------------------------------------------------------------------------------------ tools.servers.<name>.token
@@ -1126,17 +1528,34 @@ async fn a_request_that_names_neither_credential_is_not_refused_for_a_half_set_p
 async fn a_token_for_a_held_server_is_set_trimmed_and_cleared_and_restart_lists_the_tools_unit() {
     let readers = readers_of("tools.servers.*.token");
     assert_eq!(readers, ["tools"]);
-    let sections: Vec<&str> = service_manifest().iter().filter(|u| u.config.contains(&"tools")).map(|u| u.id).collect();
+    let sections: Vec<&str> = service_manifest()
+        .iter()
+        .filter(|u| u.config.contains(&"tools"))
+        .map(|u| u.id)
+        .collect();
     let mut running = sections.clone();
     running.reverse();
     running.push("voice");
     let s = site_with_weather(&running).await;
-    let set = s.put(&format!("/secrets/{WEATHER}"), &json!({"value": "  test-mcp-1 "})).await;
+    let set = s
+        .put(
+            &format!("/secrets/{WEATHER}"),
+            &json!({"value": "  test-mcp-1 "}),
+        )
+        .await;
     assert_eq!(set.status, 200, "{}", set.text());
     assert_eq!(set.text(), r#"{"ok":true,"set":true,"restart":["tools"]}"#);
-    assert_eq!(s.values(), BTreeMap::from([(WEATHER.into(), "test-mcp-1".to_string())]));
-    let clear = s.put(&format!("/secrets/{WEATHER}"), &json!({"value": null})).await;
-    assert_eq!(clear.text(), r#"{"ok":true,"set":false,"restart":["tools"]}"#);
+    assert_eq!(
+        s.values(),
+        BTreeMap::from([(WEATHER.into(), "test-mcp-1".to_string())])
+    );
+    let clear = s
+        .put(&format!("/secrets/{WEATHER}"), &json!({"value": null}))
+        .await;
+    assert_eq!(
+        clear.text(),
+        r#"{"ok":true,"set":false,"restart":["tools"]}"#
+    );
     assert!(s.values().is_empty());
 }
 
@@ -1145,20 +1564,37 @@ async fn a_token_for_a_held_server_is_set_trimmed_and_cleared_and_restart_lists_
 async fn put_secrets_sets_a_held_servers_token_with_other_secrets_in_one_write() {
     let s = site_with_weather(&["tools"]).await;
     let rev = s.revision();
-    let r = s.put("/secrets", &json!({"values": {WEATHER: "test-mcp-2", OPENAI: "test-1"}})).await;
+    let r = s
+        .put(
+            "/secrets",
+            &json!({"values": {WEATHER: "test-mcp-2", OPENAI: "test-1"}}),
+        )
+        .await;
     assert_eq!(r.status, 200, "{}", r.text());
     let j = json_body(&r);
     assert_eq!(j["set"], json!({WEATHER: true, OPENAI: true}));
-    assert!(j["restart"].as_array().unwrap().iter().any(|x| x == "tools"));
+    assert!(
+        j["restart"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x == "tools")
+    );
     assert_eq!(s.revision(), rev + 1);
 }
 
 // @spec DASH-SET-SECRET-014
 #[tokio::test]
-async fn a_set_for_a_server_the_tools_section_does_not_hold_is_404_unknown_secret_and_writes_nothing() {
+async fn a_set_for_a_server_the_tools_section_does_not_hold_is_404_unknown_secret_and_writes_nothing()
+ {
     let s = site_with_weather(&[]).await;
     let before = s.snapshot();
-    let r = s.put(&format!("/secrets/{OTHER}"), &json!({"value": "test-mcp-3"})).await;
+    let r = s
+        .put(
+            &format!("/secrets/{OTHER}"),
+            &json!({"value": "test-mcp-3"}),
+        )
+        .await;
     assert_eq!((r.status, r.text().as_str()), (404, UNKNOWN));
     is_json_no_store(&r);
     assert_eq!(s.snapshot(), before);
@@ -1170,28 +1606,57 @@ async fn a_set_for_a_server_the_tools_section_does_not_hold_is_404_unknown_secre
 async fn a_clear_for_a_server_the_section_does_not_hold_works_and_keeps_every_other_secret() {
     let s = site(&[]).await;
     s.set_secrets(&[(OPENAI, "test-keep")]);
-    let r = s.put(&format!("/secrets/{OTHER}"), &json!({"value": null})).await;
+    let r = s
+        .put(&format!("/secrets/{OTHER}"), &json!({"value": null}))
+        .await;
     assert_eq!(r.text(), r#"{"ok":true,"set":false,"restart":[]}"#);
-    assert_eq!(s.values(), BTreeMap::from([(OPENAI.into(), "test-keep".to_string())]));
+    assert_eq!(
+        s.values(),
+        BTreeMap::from([(OPENAI.into(), "test-keep".to_string())])
+    );
     // And with no tools section stored at all.
     s.raw_tools(&Value::Null);
-    assert_eq!(s.put(&format!("/secrets/{OTHER}"), &json!({"value": null})).await.status, 200);
+    assert_eq!(
+        s.put(&format!("/secrets/{OTHER}"), &json!({"value": null}))
+            .await
+            .status,
+        200
+    );
 }
 
 // @spec DASH-SET-SECRET-014, DASH-SET-SECRET-015
 #[tokio::test]
-async fn put_secrets_lets_a_clear_for_an_unknown_server_through_but_refuses_a_set_naming_the_path_and_applies_none() {
+async fn put_secrets_lets_a_clear_for_an_unknown_server_through_but_refuses_a_set_naming_the_path_and_applies_none()
+ {
     let s = site_with_weather(&[]).await;
-    let cleared = s.put("/secrets", &json!({"values": {OTHER: null, WEATHER: "test-mcp-4"}})).await;
+    let cleared = s
+        .put(
+            "/secrets",
+            &json!({"values": {OTHER: null, WEATHER: "test-mcp-4"}}),
+        )
+        .await;
     assert_eq!(cleared.status, 200, "{}", cleared.text());
-    assert_eq!(json_body(&cleared)["set"], json!({OTHER: false, WEATHER: true}));
+    assert_eq!(
+        json_body(&cleared)["set"],
+        json!({OTHER: false, WEATHER: true})
+    );
     let before = s.snapshot();
     let refused = s
-        .put("/secrets", &json!({"values": {OTHER: "test-mcp-5", WEATHER: "test-mcp-6", OPENAI: null}}))
+        .put(
+            "/secrets",
+            &json!({"values": {OTHER: "test-mcp-5", WEATHER: "test-mcp-6", OPENAI: null}}),
+        )
         .await;
     assert_eq!(refused.status, 404);
-    assert_eq!(refused.text(), format!(r#"{{"ok":false,"detail":"unknown secret","paths":["{OTHER}"]}}"#));
-    assert_eq!(s.snapshot(), before, "none of it applied, the clear included");
+    assert_eq!(
+        refused.text(),
+        format!(r#"{{"ok":false,"detail":"unknown secret","paths":["{OTHER}"]}}"#)
+    );
+    assert_eq!(
+        s.snapshot(),
+        before,
+        "none of it applied, the clear included"
+    );
 }
 
 // @spec DASH-SET-SECRET-013, DASH-SET-SECRET-014
@@ -1204,11 +1669,18 @@ async fn the_stored_section_is_read_at_the_request_not_cached() {
         t
     });
     let url = format!("/secrets/{WEATHER}");
-    assert_eq!(s.put(&url, &json!({"value": "early"})).await.status, 404, "not saved yet");
+    assert_eq!(
+        s.put(&url, &json!({"value": "early"})).await.status,
+        404,
+        "not saved yet"
+    );
     s.set_servers(json!({"weather": {"url": "https://api.example.com/mcp"}}));
     assert_eq!(s.put(&url, &json!({"value": "now"})).await.status, 200);
     s.set_servers(json!({}));
-    assert!(s.values().is_empty(), "removing the server took its token with it");
+    assert!(
+        s.values().is_empty(),
+        "removing the server took its token with it"
+    );
     assert_eq!(s.put(&url, &json!({"value": "again"})).await.status, 404);
     assert_eq!(s.put(&url, &json!({"value": null})).await.status, 200);
 }
@@ -1218,15 +1690,33 @@ async fn the_stored_section_is_read_at_the_request_not_cached() {
 async fn a_name_that_is_not_a_server_name_of_the_stored_section_is_never_a_set() {
     let s = site_with_weather(&[]).await;
     let long = "a".repeat(40);
-    for name in ["Weather", "we_ather", "wea.ther", "constructor", "__proto__", long.as_str(), ""] {
+    for name in [
+        "Weather",
+        "we_ather",
+        "wea.ther",
+        "constructor",
+        "__proto__",
+        long.as_str(),
+        "",
+    ] {
         let path = format!("tools.servers.{name}.token");
         let enc: String = path.bytes().map(|b| format!("%{b:02X}")).collect();
-        let r = s.put(&format!("/secrets/{enc}"), &json!({"value": "test-x-secret"})).await;
+        let r = s
+            .put(
+                &format!("/secrets/{enc}"),
+                &json!({"value": "test-x-secret"}),
+            )
+            .await;
         assert_eq!(r.status, 404, "{path}");
     }
     assert!(s.values().is_empty());
     for name in ["constructor", "__proto__", "toString"] {
-        let r = s.put(&format!("/secrets/tools.servers.{name}.token"), &json!({"value": null})).await;
+        let r = s
+            .put(
+                &format!("/secrets/tools.servers.{name}.token"),
+                &json!({"value": null}),
+            )
+            .await;
         assert!(r.status == 200 || r.status == 404, "{name}: {}", r.status);
     }
 }
@@ -1235,8 +1725,26 @@ async fn a_name_that_is_not_a_server_name_of_the_stored_section_is_never_a_set()
 #[tokio::test]
 async fn a_token_write_is_gated_before_the_stored_section_is_looked_at() {
     let s = site_with_weather(&[]).await;
-    assert_eq!(s.put_as(&format!("/secrets/{WEATHER}"), &json!({"value": "x"}), Some("")).await.status, 401);
-    assert_eq!(s.put_as(&format!("/secrets/{OTHER}"), &json!({"value": null}), Some("wrong")).await.status, 401);
+    assert_eq!(
+        s.put_as(
+            &format!("/secrets/{WEATHER}"),
+            &json!({"value": "x"}),
+            Some("")
+        )
+        .await
+        .status,
+        401
+    );
+    assert_eq!(
+        s.put_as(
+            &format!("/secrets/{OTHER}"),
+            &json!({"value": null}),
+            Some("wrong")
+        )
+        .await
+        .status,
+        401
+    );
     assert!(s.values().is_empty());
 }
 
@@ -1244,7 +1752,15 @@ async fn a_token_write_is_gated_before_the_stored_section_is_looked_at() {
 #[tokio::test]
 async fn the_tools_section_reports_the_token_only_as_set_or_not_set() {
     let s = site_with_weather(&[]).await;
-    assert_eq!(s.put(&format!("/secrets/{WEATHER}"), &json!({"value": "test-mcp-hidden-9"})).await.status, 200);
+    assert_eq!(
+        s.put(
+            &format!("/secrets/{WEATHER}"),
+            &json!({"value": "test-mcp-hidden-9"})
+        )
+        .await
+        .status,
+        200
+    );
     let r = s.get("/config/tools").await;
     assert_eq!(r.status, 200);
     assert!(!r.text().contains("test-mcp-hidden-9"));
@@ -1263,12 +1779,30 @@ async fn a_set_is_404_while_the_store_holds_no_tools_section_or_one_with_no_serv
         t.as_object_mut().unwrap().remove("servers");
         t
     });
-    assert_eq!(none.put(&format!("/secrets/{WEATHER}"), &json!({"value": "x-1"})).await.status, 404, "no servers");
+    assert_eq!(
+        none.put(&format!("/secrets/{WEATHER}"), &json!({"value": "x-1"}))
+            .await
+            .status,
+        404,
+        "no servers"
+    );
     let no_section = site(&[]).await;
     no_section.raw_tools(&Value::Null);
-    assert_eq!(no_section.put(&format!("/secrets/{WEATHER}"), &json!({"value": "x-2"})).await.status, 404, "no tools section");
+    assert_eq!(
+        no_section
+            .put(&format!("/secrets/{WEATHER}"), &json!({"value": "x-2"}))
+            .await
+            .status,
+        404,
+        "no tools section"
+    );
     for s in [&none, &no_section] {
-        let r = s.put("/secrets", &json!({"values": {WEATHER: "x-4", OPENAI: "test-4"}})).await;
+        let r = s
+            .put(
+                "/secrets",
+                &json!({"values": {WEATHER: "x-4", OPENAI: "test-4"}}),
+            )
+            .await;
         assert_eq!(r.status, 404);
         assert_eq!(json_body(&r)["paths"], json!([WEATHER]));
         assert!(s.values().is_empty(), "nothing written");
@@ -1277,7 +1811,8 @@ async fn a_set_is_404_while_the_store_holds_no_tools_section_or_one_with_no_serv
 
 // @spec DASH-SET-SECRET-013, DSRV-RTE-068
 #[tokio::test(flavor = "multi_thread")]
-async fn a_server_removed_between_the_check_and_the_write_is_refused_by_the_store_as_an_unknown_secret() {
+async fn a_server_removed_between_the_check_and_the_write_is_refused_by_the_store_as_an_unknown_secret()
+ {
     for multi in [false, true] {
         let s = Arc::new(site_with_weather(&[]).await);
         let mut without = s.tools_section();
@@ -1287,14 +1822,22 @@ async fn a_server_removed_between_the_check_and_the_write_is_refused_by_the_stor
             let s = s.clone();
             tokio::spawn(async move {
                 if multi {
-                    s.put("/secrets", &json!({"values": {WEATHER: "test-mcp-7", OPENAI: "test-7"}})).await
+                    s.put(
+                        "/secrets",
+                        &json!({"values": {WEATHER: "test-mcp-7", OPENAI: "test-7"}}),
+                    )
+                    .await
                 } else {
-                    s.put(&format!("/secrets/{WEATHER}"), &json!({"value": "test-mcp-7"})).await
+                    s.put(
+                        &format!("/secrets/{WEATHER}"),
+                        &json!({"value": "test-mcp-7"}),
+                    )
+                    .await
                 }
             })
         };
         // The request has passed the pre-check and waits on the store's lock; the lock's holder removes the servers and lets go.
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        tokio::time::sleep(SETTLE).await;
         raw_tools_on(&lock, &without);
         lock.execute_batch("COMMIT").unwrap();
         let r = request.await.unwrap();
@@ -1306,7 +1849,10 @@ async fn a_server_removed_between_the_check_and_the_write_is_refused_by_the_stor
             UNKNOWN.to_string()
         };
         assert_eq!(r.text(), want, "multi={multi}");
-        assert!(s.values().is_empty(), "nothing was written, the other credential included");
+        assert!(
+            s.values().is_empty(),
+            "nothing was written, the other credential included"
+        );
         s.nowhere(&[&r], "test-mcp-7");
     }
 }
@@ -1327,7 +1873,7 @@ async fn a_write_whose_client_goes_away_while_the_store_is_busy_still_commits() 
         json!({"value": "test-1"}).to_string().as_bytes(),
     )
     .await;
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    tokio::time::sleep(SETTLE).await;
     drop(client);
     tokio::time::sleep(Duration::from_millis(100)).await;
     lock.execute_batch("ROLLBACK").unwrap();
@@ -1335,7 +1881,10 @@ async fn a_write_whose_client_goes_away_while_the_store_is_busy_still_commits() 
         s.values().get(OPENAI).map(String::as_str) == Some("test-1")
     })
     .await;
-    eventually("the host was not told", || s.host.saved.load(Ordering::SeqCst) == 1).await;
+    eventually("the host was not told", || {
+        s.host.saved.load(Ordering::SeqCst) == 1
+    })
+    .await;
     assert!(!s.projected());
     assert!(s.bus.appended().is_empty());
 }

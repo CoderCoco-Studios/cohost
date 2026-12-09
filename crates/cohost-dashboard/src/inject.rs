@@ -83,11 +83,7 @@ fn json_answer(status: StatusCode, body: &Json) -> Response {
 
 /// The gate, the read and the parse that both routes share: the body as an object, or the answer to refuse it with.
 // @spec DSRV-RTE-017, DSRV-RTE-019, DASH-SRV-HTTP-011, DASH-SRV-HTTP-018, DSRV-HTTP-008
-async fn read_object(
-    app: &App,
-    parts: &Parts,
-    body: Body,
-) -> Result<Result<Json, Response>, Fail> {
+async fn read_object(app: &App, parts: &Parts, body: Body) -> Result<Result<Json, Response>, Fail> {
     if let Some(r) = pass(&app.gate, &parts.method, &parts.headers, false).await? {
         return Ok(Err(r));
     }
@@ -401,9 +397,9 @@ async fn inject_event(app: &App, b: &Json) -> Result<Response, Fail> {
     };
     let inputs = def.test.inputs;
     let event_type = match b.get("type") {
-        Some(Json::Str(t)) => t.as_str().filter(|ty| {
-            !SERVICE_KINDS.contains(ty) && inputs.contains(ty)
-        }),
+        Some(Json::Str(t)) => t
+            .as_str()
+            .filter(|ty| !SERVICE_KINDS.contains(ty) && inputs.contains(ty)),
         _ => None,
     };
     let Some(event_type) = event_type else {

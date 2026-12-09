@@ -518,3 +518,159 @@ conformance("the sink, control, mouth routing and tool answer routes over a Redi
     assert.deepEqual(await published(), []);
   });
 });
+
+// ----------------------------------------------------------------------------------------------------------------- injection
+
+/** One start time for every heartbeat a run publishes: a unit that shows three distinct start times within a minute is crash-looping. */
+const STARTED_AT = Date.now() - 1000;
+const BEAT = (service: string, state: string) => ({ service, instance: "i-1", pid: 7, version: "1.0.0", startedAt: STARTED_AT, state, deps: {}, mode: "live", intervalMs: 5000 });
+
+/** The derived state of each unit in the server's `GET /services`. */
+const stateOf = async (port: number): Promise<Record<string, string>> => {
+  const r = await request(port, "/services", { method: "GET" });
+  return Object.fromEntries((JSON.parse(r.text) as { services: { service: string; state: string }[] }).services.map((s) => [s.service, s.state]));
+};
+
+/**
+ * Publishes a heartbeat of each unit in `beats` (unit to heartbeat state) until the server's services list shows each unit in the state
+ * `want` names: the health tail reads from the last heartbeat it was seeded with, or from the end of an empty stream, so the first ones
+ * may be missed. A unit's state stays in the server's tracker after the streams are deleted, so each case seeds the units it uses.
+ */
+const seed = async (port: number, beats: Record<string, string>, want: Record<string, string>): Promise<void> => {
+  for (let i = 0; i < 40; i++) {
+    for (const [unit, state] of Object.entries(beats)) await xadd("cohost:health", "service.heartbeat", unit, BEAT(unit, state));
+    await sleep(250);
+    const now = await stateOf(port);
+    if (Object.entries(want).every(([unit, state]) => now[unit] === state)) return;
+  }
+  throw new Error(`the services list never showed ${JSON.stringify(want)}`);
+};
+const UP = (...units: string[]): [Record<string, string>, Record<string, string>] => [Object.fromEntries(units.map((u) => [u, "ready"])), Object.fromEntries(units.map((u) => [u, "up"]))];
+
+/** A request's `id` answer, as `{id}` and nothing else. */
+const idOf = (r: Reply): string => {
+  assert.equal(r.status, 202, r.text);
+  assert.deepEqual(headersOf(r), { "content-type": "application/json" });
+  const j = JSON.parse(r.text) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(j), ["id"]);
+  return j.id as string;
+};
+/** The ids the events stream gave the entries the dashboard published, in order. */
+const dashboardIds = async (): Promise<string[]> => (await entries("cohost:events")).filter((e) => e.fields.source === "dashboard").map((e) => e.id);
+
+/** What the node server published for a case, kept for the rust server's run of it: the two must publish the same entries. */
+const node = new Map<string, unknown>();
+const agree = (kind: string, name: string, value: unknown): void => {
+  if (kind === "node") { node.set(name, value); return; }
+  assert.ok(node.has(name), `the node server's run of ${name} did not leave its entries to compare`);
+  assert.deepEqual(value, node.get(name), name);
+};
+/** The service-level request ids are random: the entries are compared with each id written as `<id>`, after each answer's id was found in its entry. */
+const withoutIds = (rows: [string, string][], ids: string[]): [string, string][] => rows.map(([t, d]) => [t, ids.reduce((s, id) => s.replaceAll(id, "<id>"), d)]);
+
+// What each accepted injection leaves on the stream, field by field with the exact `data` text; the node and the rust server must leave the same.
+conformance("the injection routes over a Redis", { needsRedis: true }, (server, kind) => {
+  // @spec DASH-SRV-INJ-002, DASH-SRV-INJ-003, DASH-SRV-INJ-004, DASH-SRV-INJ-011, DASH-SRV-INJ-012, DSRV-RTE-019, DSRV-EVT-002
+  test("each text injection is published as the schema writes it, as chat with and without remember and user and as each other `as`, and answered 202 {id}", async () => {
+    await clean();
+    const port = server().port;
+    await seed(port, ...UP("chat", "tools"));
+    const bodies: unknown[] = [
+      { level: "bus", text: "  hi   there ", user: "bob", isMod: true },
+      { level: "bus", as: null, text: "yo", user: "" },
+      { level: "bus", as: "chat", text: " a  b﻿\u0085c\t\n d ", platform: "youtube", isSub: true, remember: true, user: "u" },
+      { level: "bus", as: "chat", text: "plain", remember: false, isMod: false },
+      '{"level":"bus","text":" a \\ud800  b "}',
+      { level: "bus", as: "speech", text: "hello", user: "al", remember: true },
+      { level: "bus", as: "speech", text: " anon  y ", user: "" },
+      { level: "bus", as: "speech", text: "src", source: "desktop", remember: false },
+      { level: "bus", as: "vision", text: "a  boss fight", remember: true },
+      { level: "bus", as: "vision", text: "calm", user: "ignored" },
+      { level: "service", text: " hello  there ", user: "bob", platform: "youtube", isSub: true },
+      { level: "service", as: null, text: "plain", user: "", isMod: false, remember: true },
+      { level: "service", as: "tool", text: " stream_info ", remember: true, user: "bob", platform: "twitch", isMod: true, isSub: true },
+    ];
+    const ids: string[] = [];
+    for (const body of bodies) ids.push(idOf(typeof body === "string" ? await request(port, "/inject/text", { method: "POST", headers: bearer, body }) : await json(port, "/inject/text", body)));
+    const rows = await published();
+    assert.equal(rows.length, bodies.length);
+    assert.deepEqual(ids.slice(0, 10), (await dashboardIds()).slice(0, 10), "a bus-level answer carries the bus id of its entry");
+    for (const id of ids.slice(10)) {
+      assert.match(id, UUID);
+      assert.ok(rows.some(([, d]) => d.includes(`"id":"${id}"`)), `the request id ${id} is in an inject.request`);
+    }
+    assert.deepEqual(rows[0], ["chat.message", '{"platform":"twitch","user":"bob","text":"hi there","isMod":true,"isSub":false,"mentionsCohost":false,"injected":true,"remember":false}']);
+    assert.deepEqual(rows.slice(5, 8).map(([t]) => t), ["speech.heard", "speech.heard", "speech.heard"]);
+    assert.deepEqual(rows.slice(8, 10).map(([t]) => t), ["vision.summary", "vision.summary"]);
+    assert.deepEqual(rows.slice(10).map(([t]) => t), ["inject.request", "inject.request", "inject.request"]);
+    agree(kind, "text injections", withoutIds(rows, ids.slice(10)));
+  });
+
+  // @spec MOD-TEST-002, MOD-TEST-003, MOD-TEST-006, DASH-SRV-HTTP-017, DSRV-RTE-019, DSRV-EVT-002
+  test("an injected event is published with injected: true where its schema has the member and without it where it has none, and answered 202 with the bus id", async () => {
+    await clean();
+    const port = server().port;
+    await seed(port, ...UP("salience", "avatar", "memory", "voice", "cortex"));
+    const say = { id: "s1", text: "testing", emotion: "happy" };
+    const bodies = [
+      { unit: "salience", type: "chat.message", data: chat },
+      { unit: "salience", type: "vision.summary", data: { text: "boss", injected: false, extra: 1 } },
+      { unit: "salience", type: "speech.heard", data: { speaker: "al", text: "hi", durationMs: 5, remember: true } },
+      { unit: "avatar", type: "affect.state", data: { valence: 0.2, arousal: 0.3, mood: "neutral" } },
+      { unit: "memory", type: "memory.recall.request", data: { id: "r1", query: "q", injected: true } },
+      { unit: "voice", type: "brain.say", data: say },
+      { unit: "voice", type: "brain.say", data: { ...say, route: ["file"], injected: false } },
+      { unit: "cortex", type: "attention.focus", data: { reason: "r", score: 0.5 } },
+    ];
+    const ids: string[] = [];
+    for (const body of bodies) ids.push(idOf(await json(port, "/inject/event", body)));
+    const rows = await published();
+    assert.deepEqual(ids, await dashboardIds(), "each answer carries the bus id of its entry");
+    assert.deepEqual(rows.map(([t]) => t), bodies.map((b) => b.type));
+    assert.deepEqual(rows[0], ["chat.message", '{"platform":"twitch","user":"bob","text":"hi","isMod":false,"isSub":false,"mentionsCohost":false,"injected":true}']);
+    assert.deepEqual(rows[1], ["vision.summary", '{"text":"boss","changed":true,"injected":true}']);
+    assert.ok(!rows[3]![1].includes("injected") && !rows[4]![1].includes("injected"), "no injected member where the schema has none");
+    assert.ok(rows[5]![1].includes('"injected":true') && rows[6]![1].includes('"injected":true'));
+    assert.equal(rows.filter(([t]) => t === "control").length, 0, "an injected brain.say is no control say");
+    agree(kind, "event injections", rows);
+  });
+
+  // @spec MOD-TEST-005, DSRV-RTE-020
+  test("an injection for a unit whose latest heartbeat is stopping is 409 and publishes nothing, and one for a degraded unit is accepted", async () => {
+    await clean();
+    const port = server().port;
+    await seed(port, { affect: "stopping", chat: "stopping", cortex: "degraded", tools: "ready" }, { affect: "down", chat: "down", cortex: "degraded", tools: "up" });
+    const refused = async (path: string, body: unknown, unit: string) => {
+      const r = await json(port, path, body);
+      assert.deepEqual([r.status, r.text, headersOf(r)], [409, JSON.stringify({ ok: false, detail: `service not running: ${unit}` }), { "content-type": "application/json" }], JSON.stringify(body));
+    };
+    await refused("/inject/event", { unit: "affect", type: "chat.message", data: chat }, "affect");
+    await refused("/inject/text", { level: "service", text: "hi" }, "chat");
+    assert.deepEqual(await published(), []);
+    // the other units' states do not matter: chat is down and tools is up
+    idOf(await json(port, "/inject/text", { level: "service", as: "tool", text: "stream_info" }));
+    idOf(await json(port, "/inject/event", { unit: "cortex", type: "attention.focus", data: { reason: "r", score: 0.5 } }));
+    idOf(await json(port, "/inject/text", { level: "bus", text: "bus level is not refused for chat" }));
+    const rows = await published();
+    assert.deepEqual(rows.map(([t]) => t), ["inject.request", "attention.focus", "chat.message"]);
+    agree(kind, "not running", withoutIds(rows, [(JSON.parse(rows[0]![1]) as { id: string }).id]));
+  });
+
+  // @spec DSRV-EVT-003, MOD-TEST-002
+  test("data the schema refuses is 400 with the paths of its issues and leaves nothing on the stream", async () => {
+    await clean();
+    const port = server().port;
+    await seed(port, ...UP("salience", "voice"));
+    const bad = async (body: unknown, paths: string[]) => {
+      const r = await json(port, "/inject/event", body);
+      assert.deepEqual([r.status, headersOf(r)], [400, { "content-type": "application/json" }], JSON.stringify(body));
+      const j = JSON.parse(r.text) as { ok: boolean; issues: { path: string; message: string }[] };
+      assert.deepEqual([j.ok, j.issues.map((i) => i.path)], [false, paths], JSON.stringify(body));
+      assert.ok(j.issues.every((i) => i.message.length > 0));
+    };
+    await bad({ unit: "salience", type: "chat.message", data: { platform: "irc", user: 7 } }, ["platform", "user", "text"]);
+    await bad({ unit: "salience", type: "chat.message" }, [""]);
+    await bad({ unit: "voice", type: "brain.say", data: { id: "s", text: "hi", emotion: "neutral", route: ["file", 5] } }, ["route.1"]);
+    assert.deepEqual(await published(), []);
+  });
+});

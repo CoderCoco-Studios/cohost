@@ -92,14 +92,7 @@ impl Site {
 
     async fn post_bytes(&self, path: &str, body: &[u8]) -> Resp {
         let auth = bearer();
-        raw(
-            self.port(),
-            "POST",
-            path,
-            &[("authorization", &auth)],
-            body,
-        )
-        .await
+        raw(self.port(), "POST", path, &[("authorization", &auth)], body).await
     }
 
     async fn post(&self, path: &str, body: &str) -> Resp {
@@ -169,15 +162,17 @@ fn is_uuid_v4(id: &str) -> bool {
         && [8, 13, 18, 23].iter().all(|i| b[*i] == b'-')
         && b[14] == b'4'
         && matches!(b[19], b'8' | b'9' | b'a' | b'b')
-        && id
-            .chars()
-            .enumerate()
-            .all(|(i, c)| [8, 13, 18, 23].contains(&i) || c.is_ascii_hexdigit() && !c.is_uppercase())
+        && id.chars().enumerate().all(|(i, c)| {
+            [8, 13, 18, 23].contains(&i) || c.is_ascii_hexdigit() && !c.is_uppercase()
+        })
 }
 
 fn accepted(r: &Resp) {
     assert_eq!(r.status, 202, "{}", r.text());
-    assert_eq!(r.header("content-type").as_deref(), Some("application/json"));
+    assert_eq!(
+        r.header("content-type").as_deref(),
+        Some("application/json")
+    );
 }
 
 // ------------------------------------------------------------------------------------------------------- the gate and the cap
@@ -187,7 +182,12 @@ fn accepted(r: &Resp) {
 async fn both_routes_need_the_bearer_token_and_answer_a_plain_401_before_the_body_is_read() {
     let s = site().await;
     for path in ["/inject/text", "/inject/event"] {
-        for auth in [None, Some("Bearer wrong"), Some("Basic abc"), Some("Bearer ")] {
+        for auth in [
+            None,
+            Some("Bearer wrong"),
+            Some("Basic abc"),
+            Some("Bearer "),
+        ] {
             let mut headers = vec![];
             if let Some(a) = auth {
                 headers.push(("authorization", a));
@@ -211,16 +211,24 @@ async fn both_routes_need_the_bearer_token_and_answer_a_plain_401_before_the_bod
 
 // @spec DASH-SRV-INJ-001, MOD-TEST-004, DSRV-RTE-019, DSRV-HTTP-008
 #[tokio::test]
-async fn a_body_over_64_kib_is_413_as_text_plain_with_the_connection_closed_and_nothing_is_published() {
+async fn a_body_over_64_kib_is_413_as_text_plain_with_the_connection_closed_and_nothing_is_published()
+ {
     let s = site().await;
     let big = "x".repeat(64 * 1024 + 1);
     for path in ["/inject/text", "/inject/event"] {
         let r = s.post(path, &big).await;
-        assert_eq!((r.status, r.text().as_str()), (413, "body too large"), "{path}");
+        assert_eq!(
+            (r.status, r.text().as_str()),
+            (413, "body too large"),
+            "{path}"
+        );
         assert_eq!(r.header("content-type").as_deref(), Some(TEXT), "{path}");
         assert_eq!(r.header("connection").as_deref(), Some("close"), "{path}");
     }
-    let at_the_cap = format!(r#"{{"level":"bus","text":"{}"}}"#, "x".repeat(64 * 1024 - 25));
+    let at_the_cap = format!(
+        r#"{{"level":"bus","text":"{}"}}"#,
+        "x".repeat(64 * 1024 - 25)
+    );
     assert_eq!(at_the_cap.len(), 64 * 1024);
     accepted(&s.post("/inject/text", &at_the_cap).await);
     assert_eq!(s.entries().len(), 1);
@@ -228,12 +236,16 @@ async fn a_body_over_64_kib_is_413_as_text_plain_with_the_connection_closed_and_
 
 // @spec DSRV-RTE-019
 #[tokio::test]
-async fn a_body_that_is_not_utf_8_is_the_400_of_the_error_rule_and_a_body_that_is_no_object_is_400_with_its_text() {
+async fn a_body_that_is_not_utf_8_is_the_400_of_the_error_rule_and_a_body_that_is_no_object_is_400_with_its_text()
+ {
     let s = site().await;
     for path in ["/inject/text", "/inject/event"] {
         let r = s.post_bytes(path, &[b'{', 0xff, b'}']).await;
         assert_eq!(r.status, 400, "{path}");
-        assert_eq!(r.header("content-type").as_deref(), Some("application/json"));
+        assert_eq!(
+            r.header("content-type").as_deref(),
+            Some("application/json")
+        );
         assert_eq!(
             r.text(),
             r#"{"ok":false,"issues":[{"path":"","message":"the body is not valid UTF-8"}]}"#
@@ -379,25 +391,57 @@ async fn the_text_checks_run_in_the_order_inject_ts_makes_them_with_its_texts() 
     .await;
 }
 
-// @spec DASH-SRV-INJ-001, DASH-SRV-INJ-009, DSRV-RTE-019
+// @spec DASH-SRV-INJ-001, DSRV-RTE-019
 #[tokio::test]
 async fn a_source_is_for_bus_level_speech_alone_and_must_be_a_tag() {
     let s = site().await;
     let mut cases = vec![
-        (json!({"level": "bus", "text": "hi", "source": "desktop"}), SOURCE_ONLY),
-        (json!({"level": "bus", "as": "vision", "text": "hi", "source": "desktop"}), SOURCE_ONLY),
-        (json!({"level": "service", "text": "hi", "source": "desktop"}), SOURCE_ONLY),
-        (json!({"level": "service", "as": "tool", "text": "hi", "source": "desktop"}), SOURCE_ONLY),
-        (json!({"level": "bus", "text": "hi", "source": null}), SOURCE_ONLY),
-        (json!({"level": "bus", "as": "speech", "text": "hi", "source": 3}), SOURCE_TAG),
-        (json!({"level": "bus", "as": "speech", "text": "hi", "source": null}), SOURCE_TAG),
-        (json!({"level": "bus", "as": "speech", "text": "hi", "source": ["desk"]}), SOURCE_TAG),
+        (
+            json!({"level": "bus", "text": "hi", "source": "desktop"}),
+            SOURCE_ONLY,
+        ),
+        (
+            json!({"level": "bus", "as": "vision", "text": "hi", "source": "desktop"}),
+            SOURCE_ONLY,
+        ),
+        (
+            json!({"level": "service", "text": "hi", "source": "desktop"}),
+            SOURCE_ONLY,
+        ),
+        (
+            json!({"level": "service", "as": "tool", "text": "hi", "source": "desktop"}),
+            SOURCE_ONLY,
+        ),
+        (
+            json!({"level": "bus", "text": "hi", "source": null}),
+            SOURCE_ONLY,
+        ),
+        (
+            json!({"level": "bus", "as": "speech", "text": "hi", "source": 3}),
+            SOURCE_TAG,
+        ),
+        (
+            json!({"level": "bus", "as": "speech", "text": "hi", "source": null}),
+            SOURCE_TAG,
+        ),
+        (
+            json!({"level": "bus", "as": "speech", "text": "hi", "source": ["desk"]}),
+            SOURCE_TAG,
+        ),
     ];
     let long = "a".repeat(33);
     let too_long = json!({"level": "bus", "as": "speech", "text": "hi", "source": long});
     cases.push((too_long, SOURCE_TAG));
     for bad in [
-        "Desktop", "1abc", "has space", "", "x_y", "-x", "desk\n", "dés", "desk\u{0}",
+        "Desktop",
+        "1abc",
+        "has space",
+        "",
+        "x_y",
+        "-x",
+        "desk\n",
+        "dés",
+        "desk\u{0}",
     ] {
         cases.push((
             json!({"level": "bus", "as": "speech", "text": "hi", "source": bad}),
@@ -418,13 +462,18 @@ async fn a_source_is_for_bus_level_speech_alone_and_must_be_a_tag() {
 
 // @spec DASH-SRV-INJ-002
 #[tokio::test]
-async fn bus_level_chat_publishes_an_injected_chat_message_with_the_collapsed_text_and_answers_with_the_bus_id() {
+async fn bus_level_chat_publishes_an_injected_chat_message_with_the_collapsed_text_and_answers_with_the_bus_id()
+ {
     let s = site().await;
     let r = s
         .text(&json!({"level": "bus", "text": "  hi   there ", "user": "bob", "isMod": true}))
         .await;
     accepted(&r);
-    assert_eq!(id_of(&r), s.newest_id().await, "the answer carries the published event's bus id");
+    assert_eq!(
+        id_of(&r),
+        s.newest_id().await,
+        "the answer carries the published event's bus id"
+    );
     assert_eq!(
         s.entries(),
         vec![(
@@ -454,15 +503,22 @@ async fn bus_level_chat_publishes_an_injected_chat_message_with_the_collapsed_te
         &json!({"platform": "youtube", "user": "u", "text": "a b \u{85}c d", "isMod": false, "isSub": true, "mentionsCohost": false, "injected": true, "remember": true})
     );
     // a lone surrogate keeps its code unit through the collapse
-    accepted(&s.post("/inject/text", r#"{"level":"bus","text":" a \ud800  b "}"#).await);
+    accepted(
+        &s.post("/inject/text", r#"{"level":"bus","text":" a \ud800  b "}"#)
+            .await,
+    );
     assert!(
-        s.entries().last().unwrap().1.contains(r#""text":"a \ud800 b""#),
+        s.entries()
+            .last()
+            .unwrap()
+            .1
+            .contains(r#""text":"a \ud800 b""#),
         "{:?}",
         s.entries().last()
     );
 }
 
-// @spec DASH-SRV-INJ-003, DASH-SRV-INJ-009
+// @spec DASH-SRV-INJ-003
 #[tokio::test]
 async fn bus_level_speech_and_vision_publish_their_events_and_answer_with_the_bus_id() {
     let s = site().await;
@@ -494,9 +550,10 @@ async fn bus_level_speech_and_vision_publish_their_events_and_answer_with_the_bu
     );
 }
 
-// @spec DASH-SRV-INJ-004, DASH-SRV-INJ-008
+// @spec DASH-SRV-INJ-004
 #[tokio::test]
-async fn service_level_chat_publishes_an_inject_request_with_the_raw_text_and_the_supplied_viewer_fields() {
+async fn service_level_chat_publishes_an_inject_request_with_the_raw_text_and_the_supplied_viewer_fields()
+ {
     let s = site().await;
     let r = s
         .text(&json!({"level": "service", "text": " hello  there ", "user": "bob", "platform": "youtube", "isSub": true}))
@@ -516,7 +573,7 @@ async fn service_level_chat_publishes_an_inject_request_with_the_raw_text_and_th
     assert!(s.of("chat.message").is_empty());
 }
 
-// @spec DASH-SRV-INJ-011, DASH-SRV-INJ-012, DASH-SRV-INJ-008
+// @spec DASH-SRV-INJ-011, DASH-SRV-INJ-012
 #[tokio::test]
 async fn a_tool_injection_is_gated_goes_to_the_tools_unit_and_ignores_the_viewer_fields() {
     let s = site().await;
@@ -547,7 +604,12 @@ async fn a_tool_injection_is_gated_goes_to_the_tools_unit_and_ignores_the_viewer
         )]
     );
     // the fields it ignores are still checked
-    text_refused_after(&s, json!({"level": "service", "as": "tool", "text": "x", "remember": "yes"}), "remember must be a boolean").await;
+    text_refused_after(
+        &s,
+        json!({"level": "service", "as": "tool", "text": "x", "remember": "yes"}),
+        "remember must be a boolean",
+    )
+    .await;
 }
 
 async fn text_refused_after(s: &Site, body: Value, text: &str) {
@@ -559,9 +621,10 @@ async fn text_refused_after(s: &Site, body: Value, text: &str) {
 
 // ------------------------------------------------------------------------------------------------------------ not running
 
-// @spec MOD-TEST-005, DASH-SRV-INJ-008, DSRV-RTE-020
+// @spec MOD-TEST-005, DSRV-RTE-020
 #[tokio::test]
-async fn service_level_text_for_a_unit_that_is_down_or_unknown_is_409_and_bus_level_is_never_refused() {
+async fn service_level_text_for_a_unit_that_is_down_or_unknown_is_409_and_bus_level_is_never_refused()
+ {
     // chat has no heartbeat (unknown), tools has a stopping one (derived down), the other states are accepted
     let s = site_with(&[("tools", "stopping")]).await;
     for body in [
@@ -569,10 +632,20 @@ async fn service_level_text_for_a_unit_that_is_down_or_unknown_is_409_and_bus_le
         json!({"level": "service", "as": "tool", "text": "hi"}),
     ] {
         let r = s.text(&body).await;
-        let unit = if body["as"] == "tool" { "tools" } else { "chat" };
+        let unit = if body["as"] == "tool" {
+            "tools"
+        } else {
+            "chat"
+        };
         assert_eq!(r.status, 409);
-        assert_eq!(r.header("content-type").as_deref(), Some("application/json"));
-        assert_eq!(r.text(), format!(r#"{{"ok":false,"detail":"service not running: {unit}"}}"#));
+        assert_eq!(
+            r.header("content-type").as_deref(),
+            Some("application/json")
+        );
+        assert_eq!(
+            r.text(),
+            format!(r#"{{"ok":false,"detail":"service not running: {unit}"}}"#)
+        );
     }
     assert!(s.entries().is_empty());
     for body in [
@@ -592,10 +665,19 @@ async fn service_level_text_for_a_unit_that_is_down_or_unknown_is_409_and_bus_le
 async fn a_unit_that_is_degraded_is_accepted_and_the_other_unit_s_state_does_not_matter() {
     let s = site_with(&[("chat", "degraded"), ("tools", "ready")]).await;
     accepted(&s.text(&json!({"level": "service", "text": "hi"})).await);
-    accepted(&s.text(&json!({"level": "service", "as": "tool", "text": "hi"})).await);
+    accepted(
+        &s.text(&json!({"level": "service", "as": "tool", "text": "hi"}))
+            .await,
+    );
     let only_tools = site_with(&[("tools", "ready")]).await;
-    accepted(&only_tools.text(&json!({"level": "service", "as": "tool", "text": "hi"})).await);
-    let r = only_tools.text(&json!({"level": "service", "text": "hi"})).await;
+    accepted(
+        &only_tools
+            .text(&json!({"level": "service", "as": "tool", "text": "hi"}))
+            .await,
+    );
+    let r = only_tools
+        .text(&json!({"level": "service", "text": "hi"}))
+        .await;
     assert_eq!(r.status, 409);
     assert_eq!(only_tools.of("inject.request").len(), 1);
 }
@@ -613,7 +695,8 @@ async fn event_refused(s: &Site, cases: &[(Value, &str)]) {
 }
 
 async fn ev(s: &Site, unit: &str, ty: &str, data: Value) -> Resp {
-    s.event(&json!({"unit": unit, "type": ty, "data": data})).await
+    s.event(&json!({"unit": unit, "type": ty, "data": data}))
+        .await
 }
 
 const CHAT: fn() -> Value = || json!({"platform": "twitch", "user": "bob", "text": "hi"});
@@ -629,20 +712,47 @@ async fn a_unit_that_is_no_unit_and_a_type_that_is_no_input_of_it_are_400_with_i
         &s,
         &[
             (json!({"type": "chat.message", "data": CHAT()}), UNIT),
-            (json!({"unit": "nope", "type": "chat.message", "data": CHAT()}), UNIT),
-            (json!({"unit": 7, "type": "chat.message", "data": CHAT()}), UNIT),
+            (
+                json!({"unit": "nope", "type": "chat.message", "data": CHAT()}),
+                UNIT,
+            ),
+            (
+                json!({"unit": 7, "type": "chat.message", "data": CHAT()}),
+                UNIT,
+            ),
             (json!({"unit": null, "type": "chat.message"}), UNIT),
-            (json!({"unit": "redis", "type": "chat.message", "data": CHAT()}), UNIT),
-            (json!({"unit": "tts-pocket", "type": "chat.message", "data": CHAT()}), UNIT),
+            (
+                json!({"unit": "redis", "type": "chat.message", "data": CHAT()}),
+                UNIT,
+            ),
+            (
+                json!({"unit": "tts-pocket", "type": "chat.message", "data": CHAT()}),
+                UNIT,
+            ),
             (json!({"unit": "nope"}), UNIT),
-            (json!({"unit": "cortex", "type": "chat.message", "data": CHAT()}), "type must be one of cortex's test inputs: attention.focus"),
-            (json!({"unit": "chat", "type": "text", "data": {}}), "type must be one of chat's test inputs: none"),
-            (json!({"unit": "eyes", "type": "image", "data": {}}), "type must be one of eyes's test inputs: none"),
-            (json!({"unit": "salience", "type": "no.such", "data": {}}), salience),
+            (
+                json!({"unit": "cortex", "type": "chat.message", "data": CHAT()}),
+                "type must be one of cortex's test inputs: attention.focus",
+            ),
+            (
+                json!({"unit": "chat", "type": "text", "data": {}}),
+                "type must be one of chat's test inputs: none",
+            ),
+            (
+                json!({"unit": "eyes", "type": "image", "data": {}}),
+                "type must be one of eyes's test inputs: none",
+            ),
+            (
+                json!({"unit": "salience", "type": "no.such", "data": {}}),
+                salience,
+            ),
             (json!({"unit": "salience", "data": {}}), salience),
             (json!({"unit": "salience", "type": 3}), salience),
             (json!({"unit": "salience", "type": null}), salience),
-            (json!({"unit": "salience", "type": "brain.say", "data": {}}), salience),
+            (
+                json!({"unit": "salience", "type": "brain.say", "data": {}}),
+                salience,
+            ),
             (
                 json!({"unit": "voice", "type": "chat.message", "data": CHAT()}),
                 "type must be one of voice's test inputs: brain.say",
@@ -658,7 +768,10 @@ async fn a_unit_that_is_no_unit_and_a_type_that_is_no_input_of_it_are_400_with_i
 
 fn issues(r: &Resp) -> Vec<(String, String)> {
     assert_eq!(r.status, 400, "{}", r.text());
-    assert_eq!(r.header("content-type").as_deref(), Some("application/json"));
+    assert_eq!(
+        r.header("content-type").as_deref(),
+        Some("application/json")
+    );
     let v: Value = serde_json::from_slice(&r.body).unwrap();
     let o = v.as_object().unwrap();
     assert_eq!(o.keys().collect::<Vec<_>>(), ["ok", "issues"]);
@@ -685,24 +798,44 @@ fn paths(r: &Resp) -> Vec<String> {
 #[tokio::test]
 async fn data_the_schema_refuses_is_400_with_the_dotted_paths_of_zod_s_issues_in_its_order() {
     let s = site().await;
-    let r = ev(&s, "salience", "chat.message", json!({"platform": "irc", "user": 7})).await;
+    let r = ev(
+        &s,
+        "salience",
+        "chat.message",
+        json!({"platform": "irc", "user": 7}),
+    )
+    .await;
     assert_eq!(paths(&r), ["platform", "user", "text"]);
     // the data missing, null, and not an object are one issue at the root: the empty path
-    let r = s.event(&json!({"unit": "salience", "type": "chat.message"})).await;
+    let r = s
+        .event(&json!({"unit": "salience", "type": "chat.message"}))
+        .await;
     assert_eq!(paths(&r), [""]);
     for data in [json!(null), json!([]), json!("x"), json!(3)] {
         let r = ev(&s, "salience", "chat.message", data.clone()).await;
         assert_eq!(paths(&r), [""], "{data}");
     }
     let say = json!({"id": "s", "text": "hi", "emotion": "neutral"});
-    let r = ev(&s, "voice", "brain.say", json!({"id": "s", "text": "hi", "emotion": "neutral", "route": "file"})).await;
+    let r = ev(
+        &s,
+        "voice",
+        "brain.say",
+        json!({"id": "s", "text": "hi", "emotion": "neutral", "route": "file"}),
+    )
+    .await;
     assert_eq!(paths(&r), ["route"]);
     let mut with_route = say.clone();
     with_route["route"] = json!(["file", 5]);
     let r = ev(&s, "voice", "brain.say", with_route).await;
     assert_eq!(paths(&r), ["route.1"]);
     // a member the schema refuses on a nested value, the data's other members left alone
-    let r = ev(&s, "cortex", "attention.focus", json!({"reason": "r", "score": "high", "focus": {"x": 1}})).await;
+    let r = ev(
+        &s,
+        "cortex",
+        "attention.focus",
+        json!({"reason": "r", "score": "high", "focus": {"x": 1}}),
+    )
+    .await;
     let found = paths(&r);
     assert!(found.starts_with(&["score".to_string()]), "{found:?}");
     assert!(s.entries().is_empty(), "nothing is published");
@@ -718,9 +851,12 @@ async fn data_the_schema_refuses_is_400_with_the_dotted_paths_of_zod_s_issues_in
 
 // @spec MOD-TEST-003, DSRV-RTE-004
 #[tokio::test]
-async fn an_accepted_injection_publishes_one_event_with_injected_true_and_answers_with_the_bus_id() {
+async fn an_accepted_injection_publishes_one_event_with_injected_true_and_answers_with_the_bus_id()
+{
     let s = site().await;
-    let r = s.event(&json!({"unit": "salience", "type": "chat.message", "data": CHAT()})).await;
+    let r = s
+        .event(&json!({"unit": "salience", "type": "chat.message", "data": CHAT()}))
+        .await;
     accepted(&r);
     assert_eq!(id_of(&r), s.newest_id().await);
     assert_eq!(
@@ -747,8 +883,14 @@ async fn injected_is_left_unset_where_the_event_schema_has_no_injected_member() 
     let s = site().await;
     accepted(&s.event(&json!({"unit": "avatar", "type": "affect.state", "data": {"valence": 0.2, "arousal": 0.3, "mood": "neutral"}})).await);
     accepted(&s.event(&json!({"unit": "memory", "type": "memory.recall.request", "data": {"id": "r1", "query": "q"}})).await);
-    assert_eq!(s.of("affect.state"), vec![json!({"valence": 0.2, "arousal": 0.3, "mood": "neutral"})]);
-    assert_eq!(s.of("memory.recall.request"), vec![json!({"id": "r1", "query": "q"})]);
+    assert_eq!(
+        s.of("affect.state"),
+        vec![json!({"valence": 0.2, "arousal": 0.3, "mood": "neutral"})]
+    );
+    assert_eq!(
+        s.of("memory.recall.request"),
+        vec![json!({"id": "r1", "query": "q"})]
+    );
     accepted(&s.event(&json!({"unit": "memory", "type": "memory.recall.request", "data": {"id": "r2", "query": "q", "injected": true}})).await);
     assert!(s.of("memory.recall.request")[1].get("injected").is_none());
 }
@@ -758,10 +900,16 @@ async fn injected_is_left_unset_where_the_event_schema_has_no_injected_member() 
 async fn an_injected_brain_say_is_published_once_as_injected_and_never_as_a_control_say() {
     let s = site().await;
     let say = json!({"id": "s1", "text": "testing", "emotion": "happy"});
-    accepted(&s.event(&json!({"unit": "voice", "type": "brain.say", "data": say})).await);
+    accepted(
+        &s.event(&json!({"unit": "voice", "type": "brain.say", "data": say}))
+            .await,
+    );
     let mut routed = say.clone();
     routed["route"] = json!(["file"]);
-    accepted(&s.event(&json!({"unit": "voice", "type": "brain.say", "data": routed})).await);
+    accepted(
+        &s.event(&json!({"unit": "voice", "type": "brain.say", "data": routed}))
+            .await,
+    );
     let said = s.of("brain.say");
     assert_eq!(said.len(), 2);
     assert!(said.iter().all(|d| d["injected"] == json!(true)));
@@ -769,27 +917,45 @@ async fn an_injected_brain_say_is_published_once_as_injected_and_never_as_a_cont
     assert!(said[0].get("route").is_none());
     assert!(s.of("control").is_empty());
     for unit in ["cortex", "chat", "salience"] {
-        let r = s.event(&json!({"unit": unit, "type": "brain.say", "data": say})).await;
+        let r = s
+            .event(&json!({"unit": unit, "type": "brain.say", "data": say}))
+            .await;
         assert_eq!(r.status, 400, "{unit}");
     }
     assert_eq!(s.of("brain.say").len(), 2);
 }
 
-// @spec MOD-TEST-005, DASH-SRV-INJ-008, DSRV-RTE-020
+// @spec MOD-TEST-005, DSRV-RTE-020
 #[tokio::test]
-async fn an_injection_for_a_unit_that_is_down_or_unknown_is_409_after_the_checks_and_publishes_nothing() {
-    let s = site_with(&[("salience", "stopping"), ("cortex", "degraded"), ("memory", "ready")]).await;
+async fn an_injection_for_a_unit_that_is_down_or_unknown_is_409_after_the_checks_and_publishes_nothing()
+ {
+    let s = site_with(&[
+        ("salience", "stopping"),
+        ("cortex", "degraded"),
+        ("memory", "ready"),
+    ])
+    .await;
     for unit in ["salience", "affect"] {
-        let r = s.event(&json!({"unit": unit, "type": "chat.message", "data": CHAT()})).await;
+        let r = s
+            .event(&json!({"unit": unit, "type": "chat.message", "data": CHAT()}))
+            .await;
         assert_eq!(r.status, 409, "{unit}");
-        assert_eq!(r.header("content-type").as_deref(), Some("application/json"));
-        assert_eq!(r.text(), format!(r#"{{"ok":false,"detail":"service not running: {unit}"}}"#));
+        assert_eq!(
+            r.header("content-type").as_deref(),
+            Some("application/json")
+        );
+        assert_eq!(
+            r.text(),
+            format!(r#"{{"ok":false,"detail":"service not running: {unit}"}}"#)
+        );
     }
     assert!(s.entries().is_empty());
     accepted(&s.event(&json!({"unit": "cortex", "type": "attention.focus", "data": {"reason": "r", "score": 0.5}})).await);
     accepted(&s.event(&json!({"unit": "memory", "type": "memory.recall.request", "data": {"id": "r", "query": "q"}})).await);
     // a unit the manifest does not hold is refused as such, not as not running
-    let r = s.event(&json!({"unit": "nope", "type": "chat.message", "data": CHAT()})).await;
+    let r = s
+        .event(&json!({"unit": "nope", "type": "chat.message", "data": CHAT()}))
+        .await;
     assert_eq!((r.status, r.text().as_str()), (400, UNIT));
 }
 
@@ -803,7 +969,10 @@ async fn a_publish_that_fails_is_a_500_with_no_content_type_and_error_and_the_me
     for (path, body) in [
         ("/inject/text", json!({"level": "bus", "text": "hi"})),
         ("/inject/text", json!({"level": "service", "text": "hi"})),
-        ("/inject/text", json!({"level": "service", "as": "tool", "text": "hi"})),
+        (
+            "/inject/text",
+            json!({"level": "service", "as": "tool", "text": "hi"}),
+        ),
         (
             "/inject/event",
             json!({"unit": "salience", "type": "chat.message", "data": CHAT()}),
@@ -813,7 +982,11 @@ async fn a_publish_that_fails_is_a_500_with_no_content_type_and_error_and_the_me
         let r = s.post(path, &body.to_string()).await;
         assert_eq!(r.status, 500, "{body}");
         assert_eq!(r.header("content-type"), None, "{body}");
-        assert_eq!(r.text(), "Error: connect ECONNREFUSED 127.0.0.1:1", "{body}");
+        assert_eq!(
+            r.text(),
+            "Error: connect ECONNREFUSED 127.0.0.1:1",
+            "{body}"
+        );
         assert_eq!(s.failed_lines(), n + 1);
     }
     assert!(s.entries().is_empty());
@@ -839,10 +1012,21 @@ async fn the_routes_are_exact_posts_on_the_full_surface_and_the_lan_listener_ans
         }
         for p in [format!("{path}?x=1"), format!("/a/..{path}")] {
             let r = s.post(&p, "not json").await;
-            assert_eq!((r.status, r.text().as_str()), (400, "body must be JSON"), "{p}");
+            assert_eq!(
+                (r.status, r.text().as_str()),
+                (400, "body must be JSON"),
+                "{p}"
+            );
         }
         for headers in [vec![], vec![("authorization", auth.as_str())]] {
-            let r = raw(s.lan(), "POST", path, &headers, br#"{"level":"bus","text":"hi"}"#).await;
+            let r = raw(
+                s.lan(),
+                "POST",
+                path,
+                &headers,
+                br#"{"level":"bus","text":"hi"}"#,
+            )
+            .await;
             assert_eq!((r.status, r.text().as_str()), (404, "not found"), "{path}");
             assert_eq!(r.header("content-type"), None);
         }
@@ -855,8 +1039,35 @@ async fn the_routes_are_exact_posts_on_the_full_surface_and_the_lan_listener_ans
                 b"{nope",
             )
             .await;
-            assert_eq!((r.status, r.text().as_str()), (403, "forbidden"), "{path} {origin}");
+            assert_eq!(
+                (r.status, r.text().as_str()),
+                (403, "forbidden"),
+                "{path} {origin}"
+            );
         }
     }
     assert!(s.entries().is_empty());
+}
+
+// @spec DSRV-RTE-017
+#[tokio::test]
+async fn a_body_nested_more_than_512_levels_deep_is_answered_as_a_body_json_parse_refuses() {
+    let s = site().await;
+    let deep = |n: usize| {
+        format!(
+            r#"{{"level":"bus","text":"x","extra":{}{}}}"#,
+            "[".repeat(n),
+            "]".repeat(n)
+        )
+    };
+    for path in ["/inject/text", "/inject/event"] {
+        let r = s.post(path, &deep(600)).await;
+        assert_eq!(
+            (r.status, r.text().as_str()),
+            (400, "body must be JSON"),
+            "{path}"
+        );
+        assert_eq!(r.header("content-type").as_deref(), Some(TEXT));
+    }
+    accepted(&s.post("/inject/text", &deep(100)).await);
 }

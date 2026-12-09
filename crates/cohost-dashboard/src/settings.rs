@@ -7,7 +7,7 @@ use crate::events::{Json, Text, number_text};
 use crate::guards::Target;
 use crate::publish::{now_ms, publish};
 use crate::reads::store_failure;
-use crate::routes::{App, Fail, blocking};
+use crate::routes::{App, Fail, blocking, to_the_end};
 use crate::storewrite::{boundary_text, from_boundary, write_with_retry};
 use axum::body::Body;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
@@ -21,6 +21,7 @@ use cohost_store::projection::{
     ProjectionUnit, expressions_units, personality_units, write_projections,
 };
 use cohost_store::store::{StoreChange, WriteOptions, WriteResult};
+use std::sync::Arc;
 
 const EXPRESSIONS: &str = "/avatar/expressions";
 const PERSONALITY: &str = "/personality";
@@ -38,7 +39,7 @@ pub fn is_settings_route(parts: &Parts, target: &Target) -> bool {
 
 /// The answer to a request `is_settings_route` accepted.
 pub async fn handle_settings(
-    app: &App,
+    app: &Arc<App>,
     parts: &Parts,
     body: Body,
     target: &Target,
@@ -158,7 +159,7 @@ async fn project(app: &App, units: Vec<ProjectionUnit>) -> Result<Option<String>
 }
 
 /// `GET /avatar/expressions`: the stored document as written and the store's revision as the etag.
-// @spec DSRV-RTE-031, DSRV-RTE-028, DASH-SET-EXP-001
+// @spec DSRV-RTE-028, DASH-SET-EXP-001
 async fn get_expressions(app: &App) -> Result<Response, Fail> {
     let store = app.store.clone();
     let read = blocking(move || {
@@ -199,8 +200,8 @@ fn expressions_change(
 }
 
 /// `PUT /avatar/expressions`: replaces the whole document, then rewrites the projections of the units that declare it.
-// @spec DSRV-RTE-032, DSRV-RTE-033, DSRV-RTE-034, DSRV-RTE-027, DASH-SET-EXP-002, DASH-SET-EXP-003, DASH-SET-EXP-004, DASH-SET-EXP-005, STORE-PROJ-007
-async fn put_expressions(app: &App, parts: &Parts, body: Body) -> Result<Response, Fail> {
+// @spec DSRV-RTE-032, DSRV-RTE-033, DSRV-RTE-034, DSRV-RTE-043, DSRV-RTE-027, DASH-SET-EXP-002, DASH-SET-EXP-003, DASH-SET-EXP-004, DASH-SET-EXP-005, DSRV-RTE-042, STORE-PROJ-007
+async fn put_expressions(app: &Arc<App>, parts: &Parts, body: Body) -> Result<Response, Fail> {
     if let Some(refusal) = pass(&app.gate, &parts.method, &parts.headers, false).await? {
         return Ok(refusal);
     }
@@ -215,6 +216,13 @@ async fn put_expressions(app: &App, parts: &Parts, body: Body) -> Result<Respons
             "the body must be { etag: string, expressions: object }",
         ));
     };
+    let (app, expressions, etag) = (app.clone(), expressions.clone(), etag.clone());
+    // From here the work ends whether or not the client stays (DSRV-RTE-042).
+    to_the_end(async move { save_expressions(&app, &expressions, &etag).await }).await
+}
+
+/// The save of `PUT /avatar/expressions` once its body is read: the write, the projections and the answer.
+async fn save_expressions(app: &App, expressions: &Json, etag: &Text) -> Result<Response, Fail> {
     let written = match expressions_change(expressions, etag) {
         Ok((change, opts)) => write_with_retry(&app.store, change, opts).await,
         Err(e) => Err(e),
@@ -258,13 +266,20 @@ async fn put_expressions(app: &App, parts: &Parts, body: Body) -> Result<Respons
 
 /// `PUT /personality`: saves the body as the `personality` document, rewrites the projections of the units that declare it and tells
 /// cortex to read it again.
-// @spec DSRV-RTE-035, DSRV-RTE-036, DSRV-RTE-037, DASH-SRV-HTTP-006, STORE-PROJ-006
-async fn put_personality(app: &App, parts: &Parts, body: Body) -> Result<Response, Fail> {
+// @spec DSRV-RTE-035, DSRV-RTE-036, DSRV-RTE-037, DASH-SRV-HTTP-006, DSRV-RTE-042, STORE-PROJ-006
+async fn put_personality(app: &Arc<App>, parts: &Parts, body: Body) -> Result<Response, Fail> {
     if let Some(refusal) = pass(&app.gate, &parts.method, &parts.headers, false).await? {
         return Ok(refusal);
     }
     let text = read_text(&parts.headers, body).await?;
-    let change = change_from_json(&boundary_text(&obj(vec![("personality", s(&text))])))
+    let app = app.clone();
+    // From here the work ends whether or not the client stays (DSRV-RTE-042).
+    to_the_end(async move { save_personality(&app, &text).await }).await
+}
+
+/// The save of `PUT /personality` once its body is read: the write, the projections, the reload and the answer.
+async fn save_personality(app: &App, text: &str) -> Result<Response, Fail> {
+    let change = change_from_json(&boundary_text(&obj(vec![("personality", s(text))])))
         .map_err(|e| store_failure(&e))?;
     let written = write_with_retry(&app.store, change, WriteOptions::default())
         .await

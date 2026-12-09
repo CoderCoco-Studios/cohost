@@ -51,7 +51,7 @@ pub struct Options {
     pub timeouts: Timeouts,
     pub log: Log,
     /// The workspace root the projections are written under (DSRV-RTE-029). Without one the nearest workspace root above the working
-    /// directory is used, and a start with `COHOST_TEST_ENV` set is refused (DSRV-RTE-030).
+    /// directory is used, and a start with `COHOST_TEST_ENV` set is refused (DSRV-RTE-039).
     pub root: Option<PathBuf>,
     /// The directory of the built UI; `services/dashboard/dist-ui` under the workspace root when absent (DASH-SRV-BUILD-001).
     pub ui_dir: Option<PathBuf>,
@@ -193,10 +193,25 @@ fn read_settings(
     Ok((settings, store))
 }
 
+/// The workspace root the binary names to the library: the value of `COHOST_TEST_ROOT` when `COHOST_TEST_ENV` is set and not empty and
+/// `COHOST_TEST_ROOT` is not empty, and none otherwise, so that outside a test run the variable is ignored (DSRV-RTE-040,
+/// DSRV-RTE-041).
+// @spec DSRV-RTE-040, DSRV-RTE-041
+pub fn root_from_env(
+    test_env: Option<std::ffi::OsString>,
+    test_root: Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    test_env
+        .filter(|v| !v.is_empty())
+        .and(test_root)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
 /// The workspace root the projections are written under: the explicit one; else, unless the test environment is set, the nearest
 /// workspace root above `cwd`, or `cwd` itself when there is none, as the Node server finds it (DSRV-RTE-030). The fallback is refused
-/// in the test environment, as the default data directory and the default key file are: it would name the repository.
-// @spec DSRV-RTE-030
+/// in the test environment (DSRV-RTE-039), as the default data directory and the default key file are: it would name the repository.
+// @spec DSRV-RTE-030, DSRV-RTE-039
 pub fn resolve_root(
     explicit: Option<PathBuf>,
     test_env: bool,

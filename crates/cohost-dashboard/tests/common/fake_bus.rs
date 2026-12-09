@@ -26,6 +26,8 @@ struct State {
     appended: Vec<(EventStream, EntryFields)>,
     fail_append: bool,
     hang_append: bool,
+    /// Every append waits this long before it takes effect and every upload this long before it is acknowledged (a slow Redis).
+    step_delay: Duration,
     /// Only `put_upload` fails.
     fail_upload: bool,
     /// The uploads stored, as `(id, bytes, ttl in ms)`.
@@ -160,6 +162,11 @@ impl FakeBus {
     /// An append that never completes (a Redis that accepts the command and never answers).
     pub fn set_hang_append(&self, hang: bool) {
         self.state.lock().unwrap().hang_append = hang;
+    }
+
+    /// Every append takes this long before it takes effect and every upload this long to be acknowledged, so a test can drop the client while one is in flight.
+    pub fn set_step_delay(&self, delay: Duration) {
+        self.state.lock().unwrap().step_delay = delay;
     }
 
     /// Only `put_upload` fails.
@@ -305,6 +312,10 @@ impl BusPort for FakeBus {
             if self.state.lock().unwrap().hang_append {
                 std::future::pending::<()>().await;
             }
+            let delay = self.state.lock().unwrap().step_delay;
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
             {
                 let mut s = self.state.lock().unwrap();
                 if s.down || s.fail_append {
@@ -330,11 +341,18 @@ impl BusPort for FakeBus {
         ttl_ms: u64,
     ) -> BoxFut<'_, Result<(), BusError>> {
         Box::pin(async move {
-            let mut s = self.state.lock().unwrap();
-            if s.down || s.fail_upload {
-                return Err(down());
+            let delay = {
+                let mut s = self.state.lock().unwrap();
+                if s.down || s.fail_upload {
+                    return Err(down());
+                }
+                s.uploads.push((id, bytes, ttl_ms));
+                s.step_delay
+            };
+            // The upload is held at once and its acknowledgement is slow.
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
             }
-            s.uploads.push((id, bytes, ttl_ms));
             Ok(())
         })
     }

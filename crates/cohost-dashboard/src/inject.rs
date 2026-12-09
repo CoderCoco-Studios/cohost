@@ -10,7 +10,7 @@ use crate::events::{EVENT_TYPES, Json, PathSeg, Refusal, Text, has_member, norma
 use crate::guards::{Target, latin1};
 use crate::js::{collapse_whitespace, is_blank, trim};
 use crate::publish::{now_ms, publish};
-use crate::routes::{App, Fail};
+use crate::routes::{App, Fail, to_the_end};
 use axum::body::Body;
 use axum::http::header::CONTENT_TYPE;
 use axum::http::request::Parts;
@@ -18,6 +18,7 @@ use axum::http::{HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use cohost_control::health::HealthState;
 use cohost_control::manifest::service_manifest;
+use std::sync::Arc;
 
 /// The kinds of a unit's test inputs that are not bus event types: the service-level injections of the other routes.
 const SERVICE_KINDS: [&str; 3] = ["text", "image", "audio"];
@@ -36,7 +37,7 @@ pub fn is_inject_route(parts: &Parts, target: &Target) -> bool {
 
 /// The answer to a request `is_inject_route` accepted.
 pub async fn handle_inject(
-    app: &App,
+    app: &Arc<App>,
     parts: &Parts,
     body: Body,
     target: &Target,
@@ -532,9 +533,9 @@ fn content_type_of(headers: &axum::http::HeaderMap) -> String {
 
 /// `POST /inject/image` and `POST /inject/audio`: the gate, then the refusals of `injectBinary` in its order, the upload's store and
 /// the `inject.request` that names it.
-// @spec DASH-SRV-INJ-005, DASH-SRV-INJ-006, DASH-SRV-INJ-008, DASH-SRV-INJ-009, DASH-SRV-INJ-010, MOD-TEST-005, DASH-SRV-UPL-001, DASH-SRV-UPL-002, DASH-SRV-UPL-003, DSRV-RTE-022, DSRV-RTE-023, DSRV-RTE-024
+// @spec DASH-SRV-INJ-005, DASH-SRV-INJ-006, DASH-SRV-INJ-008, DASH-SRV-INJ-009, DASH-SRV-INJ-010, MOD-TEST-005, DASH-SRV-UPL-001, DASH-SRV-UPL-002, DASH-SRV-UPL-003, DSRV-RTE-022, DSRV-RTE-023, DSRV-RTE-024, DSRV-RTE-042
 async fn inject_binary(
-    app: &App,
+    app: &Arc<App>,
     parts: &Parts,
     body: Body,
     target: &Target,
@@ -600,10 +601,50 @@ async fn inject_binary(
         return Ok(r);
     }
 
+    let (app, data) = (app.clone(), read.data);
+    let params = BinaryRequest {
+        unit: unit.to_string(),
+        kind,
+        content_type,
+        user: target
+            .param("user")
+            .filter(|u| !u.is_empty())
+            .map(String::from),
+        source: source.map(String::from),
+        remember: matches!(target.param("remember"), Some("1" | "true")),
+    };
+    // From here the work ends whether or not the client stays: the upload is stored and then announced (DSRV-RTE-042).
+    to_the_end(async move { store_and_announce(&app, data, params).await }).await
+}
+
+/// What `inject_binary` has settled about a request before the upload is stored.
+struct BinaryRequest {
+    unit: String,
+    kind: Kind,
+    content_type: String,
+    user: Option<String>,
+    source: Option<String>,
+    remember: bool,
+}
+
+/// The upload's store and the `inject.request` that names it.
+async fn store_and_announce(
+    app: &App,
+    data: Vec<u8>,
+    request: BinaryRequest,
+) -> Result<Response, Fail> {
+    let BinaryRequest {
+        unit,
+        kind,
+        content_type,
+        user,
+        source,
+        remember,
+    } = request;
     let id = upload_id()?;
     if app
         .bus
-        .put_upload(id.clone(), read.data, app.uploads.ttl_ms)
+        .put_upload(id.clone(), data, app.uploads.ttl_ms)
         .await
         .is_err()
     {
@@ -612,27 +653,24 @@ async fn inject_binary(
             "upload store unavailable",
         ));
     }
-    // An empty `user` is none (`|| undefined`).
-    let user = target.param("user").filter(|u| !u.is_empty());
     let request_id = uuid()?;
     let mut members = vec![
         ("id", s(&request_id)),
-        ("target", s(unit)),
+        ("target", s(&unit)),
         ("kind", s(kind.name())),
         ("uploadId", s(&id)),
         ("contentType", s(&content_type)),
     ];
     if user.is_some() || source.is_some() {
         let mut meta = Vec::new();
-        if let Some(u) = user {
+        if let Some(u) = &user {
             meta.push(("user", s(u)));
         }
-        if let Some(src) = source {
+        if let Some(src) = &source {
             meta.push(("source", s(src)));
         }
         members.push(("meta", obj(meta)));
     }
-    let remember = matches!(target.param("remember"), Some("1" | "true"));
     members.push(("remember", Json::Bool(remember)));
     // A failed append leaves the stored upload to its expiry, as Node does (DSRV-RTE-024).
     publish_accepted_as(app, "inject.request", obj(members), &request_id).await

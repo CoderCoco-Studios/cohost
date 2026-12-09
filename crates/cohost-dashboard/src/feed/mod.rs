@@ -95,7 +95,7 @@ pub trait StackSource: Send + Sync {
     fn progress(&self) -> Option<Value>;
     /// A snapshot of the record's build terminal, in order with the deltas sent so far (DASH-HOST-FEED-014); `None` without one.
     fn log_snapshot(&self) -> Option<StackLogBody>;
-    /// The ids of the units the latest stack status shows running: none when Docker is unavailable (DSRV-FEED-004). Read by the routes
+    /// The ids of the units the latest stack status shows running: none when Docker is unavailable (DSRV-FEED-005). Read by the routes
     /// that offer a restart (`PUT /avatar/expressions`), never with the feed's lock held.
     fn running_units(&self) -> Vec<String>;
     /// Applied to every `services` snapshot before it is sent (the Compose restart counts, DASH-SRV-FEED-010).
@@ -371,7 +371,7 @@ impl Feed {
         tokio::spawn(f.with_subscriber(self.0.dispatch.clone()))
     }
 
-    /// The ids of the units the stack reports running (DSRV-FEED-004).
+    /// The ids of the units the stack reports running (DSRV-FEED-005).
     pub fn running_units(&self) -> Vec<String> {
         self.0.stack.running_units()
     }

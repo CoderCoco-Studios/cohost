@@ -101,6 +101,49 @@ pub fn build_app(
     build_app_in(store, root, ui_dir, docs_dir)
 }
 
+/// Whether `root` is inside `tmp` once symbolic links are followed. The nearest ancestor of `root` that exists is canonicalised and
+/// the part below it, which names nothing yet, is added; a `..` in that part is refused, as it would climb out of what was checked.
+pub fn check_temp_root(root: &Path, tmp: &Path) -> Result<(), String> {
+    use std::path::Component;
+    let tmp = std::fs::canonicalize(tmp).map_err(|e| format!("the temporary directory: {e}"))?;
+    let mut base = root;
+    while !base.exists() {
+        base = base
+            .parent()
+            .ok_or_else(|| format!("{} has no existing ancestor", root.display()))?;
+    }
+    let rest = root.strip_prefix(base).unwrap_or(Path::new(""));
+    if rest.components().any(|c| c == Component::ParentDir) {
+        return Err(format!("{} climbs out with ..", root.display()));
+    }
+    let real = std::fs::canonicalize(base).map_err(|e| format!("{}: {e}", base.display()))?;
+    if real.starts_with(&tmp) {
+        Ok(())
+    } else {
+        Err(format!("{} is not under {}", root.display(), tmp.display()))
+    }
+}
+
+/// One request that is sent whole on its own connection, which is returned open with no answer read: the test closes it by dropping it.
+pub async fn send_whole(
+    port: u16,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> TcpStream {
+    let mut t = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n");
+    for (k, v) in headers {
+        t += &format!("{k}: {v}\r\n");
+    }
+    t += &format!("Content-Length: {}\r\n\r\n", body.len());
+    let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    s.write_all(t.as_bytes()).await.unwrap();
+    s.write_all(body).await.unwrap();
+    s.flush().await.unwrap();
+    s
+}
+
 /// `build_app` with the workspace root named, which must be inside the system's temporary directory.
 pub fn build_app_in(
     store: Arc<Mutex<Store>>,
@@ -108,13 +151,9 @@ pub fn build_app_in(
     ui_dir: std::path::PathBuf,
     docs_dir: std::path::PathBuf,
 ) -> App {
-    let tmp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
-    let real = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
-    assert!(
-        real.starts_with(&tmp),
-        "a test's root must be a temporary directory, not {}",
-        root.display()
-    );
+    if let Err(why) = check_temp_root(&root, &std::env::temp_dir()) {
+        panic!("a test's root must be a temporary directory: {why}");
+    }
     let bus = fake_bus::FakeBus::new();
     App {
         root,

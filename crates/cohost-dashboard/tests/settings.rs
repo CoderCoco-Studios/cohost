@@ -1,6 +1,6 @@
 //! `GET` and `PUT /avatar/expressions`, `PUT /personality` and the settings-write plumbing under them. Ported from `expressions.test.ts` and the
 //! personality cases of `routes.test.ts` (DASH-SET-EXP-001 to -005, DASH-SRV-HTTP-006, STORE-PROJ-006, STORE-PROJ-007) with the rules of the
-//! crate (DSRV-RTE-026 to -038, DSRV-FEED-004). Every test builds its site in a fresh temporary directory: the store's data directory, the
+//! crate (DSRV-RTE-026 to -043, DSRV-FEED-004). Every test builds its site in a fresh temporary directory: the store's data directory, the
 //! projections' root and the key all live inside it, and nothing here names a path of the repository or of the developer's machine.
 mod common;
 use cohost_control::manifest::service_manifest;
@@ -8,7 +8,7 @@ use cohost_dashboard::events::Json;
 use cohost_dashboard::feed::{BusReach, Feed, FeedOptions, StackLogBody, StackSource};
 use cohost_dashboard::listeners::{ListenerOptions, Listeners, Timeouts, start_listeners};
 use cohost_dashboard::routes;
-use cohost_dashboard::server::{StartError, resolve_root};
+use cohost_dashboard::server::{StartError, resolve_root, root_from_env};
 use cohost_dashboard::settings::{expected_revision, refused_write, warning_header};
 use cohost_dashboard::storewrite::{boundary_text, from_boundary, write_with_retry};
 use cohost_store::error::StoreIssue;
@@ -19,7 +19,7 @@ use cohost_store::store::{
 use common::fake_bus::FakeBus;
 use common::*;
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tracing::instrument::WithSubscriber;
@@ -230,7 +230,7 @@ fn is_json_no_store(r: &Resp) {
 
 // -------------------------------------------------------------------------------------------------------- GET /avatar/expressions
 
-// @spec DSRV-RTE-031, DSRV-RTE-028, DASH-SET-EXP-001
+// @spec DSRV-RTE-028, DASH-SET-EXP-001
 #[tokio::test]
 async fn get_answers_the_stored_document_as_written_and_the_revision_as_the_etag_ungated_and_never_cached()
  {
@@ -318,7 +318,7 @@ async fn a_save_stores_the_whole_document_rewrites_the_projections_of_the_units_
     );
 }
 
-// @spec DSRV-RTE-034, DSRV-FEED-004, DASH-SET-EXP-002
+// @spec DASH-SET-EXP-002
 #[tokio::test]
 async fn the_restart_list_names_the_running_units_that_declare_the_document_in_manifest_order_and_none_when_nothing_runs()
  {
@@ -433,7 +433,7 @@ async fn refusals_come_in_order_origin_then_the_gate_then_the_size_then_utf8_the
     assert!(s.projected().is_empty());
 }
 
-// @spec DSRV-RTE-032, DSRV-EVT-014, DASH-SET-EXP-004
+// @spec DSRV-RTE-032, DSRV-EVT-014
 #[tokio::test]
 async fn a_body_that_is_not_json_or_not_etag_string_and_expressions_object_is_400_with_one_issue_and_nothing_is_written()
  {
@@ -470,7 +470,7 @@ async fn a_body_that_is_not_json_or_not_etag_string_and_expressions_object_is_40
     assert!(s.projected().is_empty(), "no projection is written");
 }
 
-// @spec DSRV-RTE-033, DASH-SET-EXP-004
+// @spec DSRV-RTE-033
 #[tokio::test]
 async fn a_document_the_schema_refuses_is_400_with_each_issue_under_expressions_and_nothing_is_written()
  {
@@ -515,7 +515,7 @@ async fn a_document_the_schema_refuses_is_400_with_each_issue_under_expressions_
     );
 }
 
-// @spec DSRV-RTE-033, DSRV-RTE-027, DASH-SET-EXP-004
+// @spec DSRV-RTE-033, DSRV-RTE-027
 #[tokio::test]
 async fn a_stale_etag_is_409_with_the_current_revision_and_an_etag_is_a_revision_only_as_ascii_digits()
  {
@@ -591,7 +591,7 @@ async fn a_failed_store_write_is_500_with_the_error_text_and_leaves_the_store_un
     assert!(s.projected().is_empty());
 }
 
-// @spec DSRV-RTE-034, DASH-SET-EXP-005
+// @spec DSRV-RTE-043, DASH-SET-EXP-005
 #[tokio::test]
 async fn a_save_whose_projections_cannot_be_rewritten_is_still_saved_with_a_warning_and_a_log_line()
 {
@@ -761,7 +761,7 @@ async fn a_write_whose_blocker_leaves_during_the_retries_commits_and_a_conflict_
 
 // ----------------------------------------------------------------------------------------------------------- the root
 
-// @spec DSRV-RTE-030
+// @spec DSRV-RTE-030, DSRV-RTE-039
 #[test]
 fn the_root_is_the_explicit_one_else_the_nearest_workspace_root_and_never_a_guess_in_the_test_environment()
  {
@@ -793,27 +793,179 @@ fn the_root_is_the_explicit_one_else_the_nearest_workspace_root_and_never_a_gues
     }
 }
 
-// @spec DSRV-RTE-030
+// @spec DSRV-RTE-040, DSRV-RTE-041
+#[test]
+fn the_binary_reads_the_test_root_in_a_test_run_and_ignores_it_outside_one() {
+    use std::ffi::OsString;
+    let root = || Some(OsString::from("/tmp/named-root"));
+    let on = || Some(OsString::from("1"));
+    assert_eq!(
+        root_from_env(on(), root()),
+        Some(PathBuf::from("/tmp/named-root")),
+        "a test run takes the named root"
+    );
+    assert_eq!(root_from_env(on(), None), None);
+    assert_eq!(root_from_env(on(), Some(OsString::new())), None);
+    assert_eq!(
+        root_from_env(None, root()),
+        None,
+        "outside a test run the variable is ignored"
+    );
+    assert_eq!(root_from_env(Some(OsString::new()), root()), None);
+}
+
+// @spec DSRV-RTE-039, DSRV-RTE-040
 #[test]
 fn the_binary_in_the_test_environment_without_a_root_refuses_before_it_opens_the_store() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("pnpm-workspace.yaml"), "packages: []\n").unwrap();
     let data = dir.path().join("data");
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cohost-dashboard"))
-        .current_dir(dir.path())
-        .env_clear()
-        .env("COHOST_TEST_ENV", "1")
-        .env("COHOST_DATA_DIR", &data)
-        .env("COHOST_KEY_FILE", dir.path().join("master.key"))
-        .output()
-        .unwrap();
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    for named in [None, Some("")] {
+        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_cohost-dashboard"));
+        cmd.current_dir(dir.path())
+            .env_clear()
+            .env("COHOST_TEST_ENV", "1")
+            .env("COHOST_DATA_DIR", &data)
+            .env("COHOST_KEY_FILE", dir.path().join("master.key"));
+        if let Some(root) = named {
+            cmd.env("COHOST_TEST_ROOT", root);
+        }
+        let out = cmd.output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{stderr}");
+        assert!(
+            stderr.contains("COHOST_TEST_ENV") && stderr.contains("COHOST_TEST_ROOT"),
+            "{stderr}"
+        );
+        assert!(!data.exists(), "the settings store was not opened");
+    }
+}
+
+// ------------------------------------------------------------------------------------------ the temporary-directory fixture check
+
+#[test]
+fn the_fixture_root_check_follows_links_and_dots_and_refuses_a_path_that_is_not_below_the_temporary_directory()
+ {
+    let tmp = tempfile::tempdir().unwrap();
+    let t = tmp.path();
     assert!(
-        stderr.contains("COHOST_TEST_ENV") && stderr.contains("COHOST_TEST_ROOT"),
-        "{stderr}"
+        check_temp_root(&t.join("fresh/ws"), t).is_ok(),
+        "a root that does not exist yet"
     );
-    assert!(!data.exists(), "the settings store was not opened");
+    assert!(check_temp_root(t, t).is_ok());
+    assert!(check_temp_root(Path::new("/"), t).is_err());
+    assert!(
+        check_temp_root(&t.join("../outside/ws"), t).is_err(),
+        "a dot-dot that names a directory that does not exist"
+    );
+    assert!(
+        check_temp_root(&t.join("missing/../../outside"), t).is_err(),
+        "a dot-dot below a missing directory"
+    );
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/"));
+    assert!(
+        check_temp_root(&home.join("never-made-here/x"), t).is_err(),
+        "an absolute path elsewhere"
+    );
+    let link = t.join("link");
+    std::os::unix::fs::symlink("/usr", &link).unwrap();
+    assert!(
+        check_temp_root(&link.join("deep/ws"), t).is_err(),
+        "a link that leaves the directory, with a root below it that does not exist"
+    );
+}
+
+// ------------------------------------------------------------------------------------------------ a client that goes away
+
+/// Waits up to ten seconds for `done`, which a request's work that outlives its client makes true.
+async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+    let t = Instant::now();
+    while !done() {
+        assert!(t.elapsed() < Duration::from_secs(10), "{what}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+// @spec DSRV-RTE-042, DSRV-RTE-035
+#[tokio::test(flavor = "multi_thread")]
+async fn a_personality_save_whose_client_goes_away_after_its_body_still_projects_and_publishes_the_reload()
+ {
+    let s = site(&[]).await;
+    s.bus.set_step_delay(Duration::from_millis(400));
+    let bearer = format!("Bearer {TOKEN}");
+    let client = send_whole(
+        s.port(),
+        "PUT",
+        "/personality",
+        &[("authorization", &bearer)],
+        b"# gone\n",
+    )
+    .await;
+    let mut names: Vec<String> = personality_units()
+        .iter()
+        .map(|u| u.compose_name.clone())
+        .collect();
+    names.sort();
+    eventually("the projections were not written", || {
+        s.projected() == names
+    })
+    .await;
+    // The body was read and the save is under way: the client goes away while the publish is in flight.
+    drop(client);
+    assert!(
+        s.entries().is_empty(),
+        "the publish is still in flight when the client has gone"
+    );
+    eventually("the reload was not published", || !s.entries().is_empty()).await;
+    assert_eq!(
+        s.entries(),
+        [(
+            "control".to_string(),
+            r#"{"cmd":"reload_personality"}"#.to_string()
+        )]
+    );
+    assert_eq!(
+        s.store.lock().unwrap().personality().unwrap().as_deref(),
+        Some("# gone\n")
+    );
+}
+
+// @spec DSRV-RTE-042
+#[tokio::test(flavor = "multi_thread")]
+async fn an_expressions_save_whose_client_goes_away_while_its_write_waits_still_commits_and_projects()
+ {
+    let s = site_as(&[], Profile::Dashboard).await;
+    let lock = s.hold_write_lock();
+    let body = json!({"etag": s.etag(), "expressions": map()}).to_string();
+    let bearer = format!("Bearer {TOKEN}");
+    let client = send_whole(
+        s.port(),
+        "PUT",
+        "/avatar/expressions",
+        &[("authorization", &bearer)],
+        body.as_bytes(),
+    )
+    .await;
+    // The body is read and the write is waiting on the lock: the client goes away.
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    drop(client);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    lock.execute_batch("ROLLBACK").unwrap();
+    let mut names: Vec<String> = expressions_units()
+        .iter()
+        .map(|u| u.compose_name.clone())
+        .collect();
+    names.sort();
+    eventually("the projections were not written", || {
+        s.projected() == names
+    })
+    .await;
+    assert_eq!(
+        s.store.lock().unwrap().expressions_raw().unwrap(),
+        Some(map())
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------- PUT /personality

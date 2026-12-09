@@ -31,7 +31,7 @@ const MAP = {
 // The server's root is a temporary directory of the daemon's (DSRV-RTE-029, -030): every projection below is read from, and every symbolic
 // link below is made in, that directory alone.
 conformance("the emotion map and personality routes that answer without a bus", {}, (server, kind) => {
-  // @spec DASH-SET-EXP-001, DSRV-RTE-031
+  // @spec DASH-SET-EXP-001
   test("GET /avatar/expressions answers 200 with the stored document and the revision, JSON, never cached, ungated", async () => {
     const r = await get(server().port);
     assert.equal(r.status, 200);
@@ -135,7 +135,7 @@ conformance("the emotion map and personality routes that answer without a bus", 
     sameAsNode(kind, "padded etag", seen(padded));
   });
 
-  // @spec DASH-SET-EXP-005, DSRV-RTE-034
+  // @spec DASH-SET-EXP-005, DSRV-RTE-043
   test("a save whose projections cannot be rewritten is still saved and answers 200 with the warning", async () => {
     const s = server();
     const undo = breakProjections(s);

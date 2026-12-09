@@ -440,7 +440,7 @@ async fn the_text_checks_run_in_the_order_inject_ts_makes_them_with_its_texts() 
     .await;
 }
 
-// @spec DASH-SRV-INJ-001, DSRV-RTE-019
+// @spec DASH-SRV-INJ-001, DASH-SRV-INJ-009, DSRV-RTE-019
 #[tokio::test]
 async fn a_source_is_for_bus_level_speech_alone_and_must_be_a_tag() {
     let s = site().await;
@@ -567,7 +567,7 @@ async fn bus_level_chat_publishes_an_injected_chat_message_with_the_collapsed_te
     );
 }
 
-// @spec DASH-SRV-INJ-003
+// @spec DASH-SRV-INJ-003, DASH-SRV-INJ-009
 #[tokio::test]
 async fn bus_level_speech_and_vision_publish_their_events_and_answer_with_the_bus_id() {
     let s = site().await;
@@ -670,7 +670,7 @@ async fn text_refused_after(s: &Site, body: Value, text: &str) {
 
 // ------------------------------------------------------------------------------------------------------------ not running
 
-// @spec DSRV-RTE-020
+// @spec DSRV-RTE-020, DASH-SRV-INJ-008
 #[tokio::test]
 async fn service_level_text_for_a_unit_that_is_down_or_unknown_is_409_and_bus_level_is_never_refused()
  {
@@ -973,7 +973,7 @@ async fn an_injected_brain_say_is_published_once_as_injected_and_never_as_a_cont
     assert_eq!(s.of("brain.say").len(), 2);
 }
 
-// @spec DSRV-RTE-020
+// @spec DSRV-RTE-020, DASH-SRV-INJ-008
 #[tokio::test]
 async fn an_injection_for_a_unit_that_is_down_or_unknown_is_409_after_the_checks_and_publishes_nothing()
  {

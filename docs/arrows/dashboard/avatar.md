@@ -31,6 +31,7 @@ Orientation:
 - services/dashboard/test/models-transport.test.ts
 - services/dashboard/test/models-upload.test.ts
 - crates/cohost-dashboard/tests/models.rs (the Rust model store, cited by DASH-AV-MDL-012, -014, -018, -026, -031)
+- crates/cohost-dashboard/tests/model_routes.rs and services/dashboard/test/conformance/models.test.ts (the Rust model read and delete routes and the avatar page, cited by DASH-AV-MDL-004 to -010, -033 to -036 and DASH-AV-AVP-001)
 - crates/cohost-dashboard/tests/applied.rs, config.rs and handle.rs (the Rust applied view and host, cited by DASH-AV-AVR-023, DASH-AV-AVR-024, DASH-AV-MDL-037)
 - services/dashboard/test/models.test.ts
 - services/dashboard/test/relay-hardening.test.ts

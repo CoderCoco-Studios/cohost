@@ -692,7 +692,7 @@ pub struct ModelStore {
     probe: Option<JudgeProbe>,
 }
 
-fn hex(n: i64) -> String {
+pub(crate) fn hex(n: i64) -> String {
     if n < 0 {
         format!("-{:x}", n.unsigned_abs())
     } else {
@@ -903,6 +903,12 @@ impl ModelStore {
                 version: m.version,
             })
             .collect())
+    }
+
+    /// Unlinks the stored model `name` from this store's own folder (DSRV-RTE-093).
+    // @spec DSRV-RTE-093
+    pub fn remove(&self, _name: &ModelName) -> io::Result<()> {
+        unimplemented!("slice 6b: the removal")
     }
 
     /// `sweep` on the blocking pool.

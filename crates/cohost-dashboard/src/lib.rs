@@ -17,6 +17,7 @@ pub mod inject;
 pub mod js;
 pub mod listeners;
 pub mod logging;
+pub mod model_routes;
 pub mod models;
 pub mod opener;
 pub mod proxy;

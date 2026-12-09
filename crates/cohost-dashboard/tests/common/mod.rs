@@ -155,6 +155,10 @@ pub fn build_app_in(
         panic!("a test's root must be a temporary directory: {why}");
     }
     let bus = fake_bus::FakeBus::new();
+    let models = std::sync::Arc::new(cohost_dashboard::avatar::AvatarModels::new(
+        &root.join("model-data"),
+        cohost_dashboard::models::ModelLimits::default(),
+    ));
     App {
         root,
         gate: Gate::new(store.clone()),
@@ -176,6 +180,7 @@ pub fn build_app_in(
         bus,
         host: cohost_dashboard::config::no_host(),
         secret_hooks: cohost_dashboard::secrets::no_hooks(),
+        models,
     }
 }
 

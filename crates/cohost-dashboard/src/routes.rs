@@ -53,6 +53,8 @@ pub struct App {
     /// The seam the secret routes' tests use to hold or fail a request at a chosen step (DSRV-RTE-066, DSRV-RTE-069); the default does
     /// nothing.
     pub secret_hooks: Arc<dyn crate::secrets::SecretHooks>,
+    /// The model store and the applied view the model routes answer from (DSRV-RTE-095); the one the host holds.
+    pub models: Arc<crate::avatar::AvatarModels>,
 }
 
 /// Why a handler did not produce its answer.
@@ -157,7 +159,7 @@ pub(crate) async fn to_the_end<T: Send + 'static>(
         .unwrap_or_else(|e| Err(Fail::Error(e.to_string())))
 }
 
-/// The routes in the order the Node server tries them: the UI, the docs, the unlock routes, `/health`, and the 404 for the rest.
+/// The routes in the order the Node server tries them: the UI, the avatar page, the docs, the unlock routes, `/health`, and the 404 for the rest.
 // @spec DASH-SRV-HTTP-001, DASH-SRV-HTTP-002, DASH-SRV-HTTP-003, DASH-SHELL-UNL-003, DASH-SRV-DOCS-001, DASH-SRV-DOCS-011, DSRV-RTE-001
 async fn route(
     app: &Arc<App>,
@@ -177,6 +179,13 @@ async fn route(
         blocking(move || handle_ui(&dir, &name, &m, &h, &t)).await?
     };
     if let Some(r) = ui {
+        return r;
+    }
+    let avatar = {
+        let (dir, m, t) = (app.ui_dir.clone(), method.clone(), target.clone());
+        blocking(move || crate::files::handle_avatar_page(&dir, &m, &t)).await?
+    };
+    if let Some(r) = avatar {
         return r;
     }
     let docs = {
@@ -216,6 +225,9 @@ async fn route(
         return crate::config::handle_config(app, parts, body, target).await;
     }
     if let Some(r) = crate::viewers::handle_viewers(app, parts, body, target).await {
+        return r;
+    }
+    if let Some(r) = crate::model_routes::handle_models(app, parts, target).await {
         return r;
     }
     if target.path == "/health" {

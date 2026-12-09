@@ -446,3 +446,14 @@ pub fn handle_docs(
     }
     Some(not_found())
 }
+
+// ------------------------------------------------------------------------------------------------------------- the avatar page
+
+/// `GET`/`HEAD /avatar` (DASH-AV-AVP-001, DASH-AV-AVP-002, DSRV-RTE-096). Stub until the code step.
+pub fn handle_avatar_page(
+    _dir: &Path,
+    _method: &Method,
+    _target: &Target,
+) -> Option<Result<Response, Fail>> {
+    None
+}

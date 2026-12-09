@@ -6,7 +6,9 @@
 //! No test here runs a program: every status comes from a fake `StackOps` or a scripted `Exec`, the real executor is built only in
 //! the refusal's tests and is never given a probe, and no test starts the server with `StackConfig::process`.
 mod common;
-use cohost_control::compose::{OPTIONAL_SERVICES, ServiceDerivation, StackReader, derive_optional_services};
+use cohost_control::compose::{
+    OPTIONAL_SERVICES, ServiceDerivation, StackReader, derive_optional_services,
+};
 use cohost_control::exec::{Exec, ExecError, ExecOptions, ExecOutput};
 use cohost_control::lock::{Acquire, LifecycleLock, LockOptions};
 use cohost_control::stack::{ContainerStatus, DockerState, StackStatus};
@@ -236,11 +238,15 @@ async fn a_one_shot_container_carries_one_shot_and_its_exit_code_once_it_has_exi
 
 // @spec DASH-HOST-STACK-010
 #[tokio::test]
-async fn the_snapshot_carries_each_containers_restart_count_and_isolation_overrides_empty_for_none_and_absent_where_unread() {
+async fn the_snapshot_carries_each_containers_restart_count_and_isolation_overrides_empty_for_none_and_absent_where_unread()
+ {
     let with = |service: &str, overrides: Option<&[(&str, &str)]>| ContainerStatus {
         restart_count: Some(0),
-        overrides: overrides
-            .map(|o| o.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()),
+        overrides: overrides.map(|o| {
+            o.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        }),
         ..container(service, "running")
     };
     let (svc, _ops, _bus) = service(status(vec![
@@ -261,7 +267,8 @@ async fn the_snapshot_carries_each_containers_restart_count_and_isolation_overri
 
 // @spec DASH-SRV-FEED-008
 #[tokio::test]
-async fn a_change_is_told_when_the_state_a_container_or_the_bus_changes_and_not_for_identical_probes_or_a_reordered_list() {
+async fn a_change_is_told_when_the_state_a_container_or_the_bus_changes_and_not_for_identical_probes_or_a_reordered_list()
+ {
     let (svc, ops, bus) = service(up());
     let seen = pushes(&svc);
     svc.probe().await;
@@ -271,7 +278,11 @@ async fn a_change_is_told_when_the_state_a_container_or_the_bus_changes_and_not_
     reversed.services.reverse();
     ops.set(reversed);
     svc.probe().await;
-    assert_eq!(seen.lock().unwrap().len(), 1, "the same snapshot is told once");
+    assert_eq!(
+        seen.lock().unwrap().len(),
+        1,
+        "the same snapshot is told once"
+    );
     let mut unhealthy = healthy("redis");
     unhealthy.health = Some("unhealthy".into());
     ops.set(status(vec![unhealthy, container("cortex", "running")]));
@@ -332,12 +343,20 @@ async fn the_probe_runs_at_startup_and_every_5000_ms_and_never_two_at_once() {
         tokio::time::advance(Duration::from_millis(5000)).await;
         settle().await;
     }
-    assert_eq!(ops.calls().len(), 1, "a tick while a probe is in flight starts nothing");
+    assert_eq!(
+        ops.calls().len(),
+        1,
+        "a tick while a probe is in flight starts nothing"
+    );
     ops.release.notify_one();
     settle().await;
     tokio::time::advance(Duration::from_millis(5000)).await;
     ops.entered.notified().await;
-    assert_eq!(ops.calls().len(), 2, "the next tick of the 5000 ms grid probes again");
+    assert_eq!(
+        ops.calls().len(),
+        2,
+        "the next tick of the 5000 ms grid probes again"
+    );
     ops.release.notify_one();
     settle().await;
     svc.stop();
@@ -388,7 +407,11 @@ async fn a_status_without_counts_keeps_each_containers_last_count_while_its_id_i
     svc.probe().await;
     ops.set(counted("a1", None));
     svc.probe().await;
-    assert_eq!(count(&svc), None, "the count of a1 was dropped when a1 was missing from a status");
+    assert_eq!(
+        count(&svc),
+        None,
+        "the count of a1 was dropped when a1 was missing from a status"
+    );
 }
 
 // @spec DASH-HOST-STACK-016
@@ -404,7 +427,10 @@ async fn a_failed_status_read_keeps_the_restart_counts() {
         services: vec![],
     });
     svc.probe().await;
-    assert_eq!(svc.snapshot_now()["docker"], json!({"ok": false, "detail": "daemon gone"}));
+    assert_eq!(
+        svc.snapshot_now()["docker"],
+        json!({"ok": false, "detail": "daemon gone"})
+    );
     ops.set(counted("a1", None));
     svc.probe().await;
     assert_eq!(count(&svc), Some(2));
@@ -443,7 +469,8 @@ fn derive_counting(n: &Arc<AtomicUsize>, on: &Arc<AtomicBool>) -> Derive {
 
 // @spec DASH-HOST-STACK-018
 #[tokio::test]
-async fn the_snapshot_carries_derived_for_the_seven_optional_services_in_order_from_one_store_read_per_probe() {
+async fn the_snapshot_carries_derived_for_the_seven_optional_services_in_order_from_one_store_read_per_probe()
+ {
     let dir = tempfile::tempdir().unwrap();
     let store = open_store(dir.path());
     let reads = Arc::new(AtomicUsize::new(0));
@@ -458,26 +485,42 @@ async fn the_snapshot_carries_derived_for_the_seven_optional_services_in_order_f
     let svc = StackService::new(o);
     svc.attach(FakeOps::new(up()));
     svc.probe().await;
-    assert_eq!(reads.load(Ordering::SeqCst), 1, "one read of the store for the probe");
+    assert_eq!(
+        reads.load(Ordering::SeqCst),
+        1,
+        "one read of the store for the probe"
+    );
     let derived = svc.snapshot_now()["derived"].as_array().unwrap().clone();
     assert_eq!(
-        derived.iter().map(|d| d["service"].as_str().unwrap()).collect::<Vec<_>>(),
+        derived
+            .iter()
+            .map(|d| d["service"].as_str().unwrap())
+            .collect::<Vec<_>>(),
         ORDER
     );
-    let expected: Vec<Value> = derive_optional_services(&store.lock().unwrap().stack_read().unwrap())
-        .iter()
-        .map(|d| match &d.reason {
-            Some(r) => json!({"service": d.service, "on": d.on, "reason": r}),
-            None => json!({"service": d.service, "on": d.on}),
-        })
-        .collect();
+    let expected: Vec<Value> =
+        derive_optional_services(&store.lock().unwrap().stack_read().unwrap())
+            .iter()
+            .map(|d| match &d.reason {
+                Some(r) => json!({"service": d.service, "on": d.on, "reason": r}),
+                None => json!({"service": d.service, "on": d.on}),
+            })
+            .collect();
     assert_eq!(derived, expected);
     for d in &derived {
-        assert_eq!(d.get("reason").is_some(), d["on"] == false, "{d}: a reason exactly when off");
+        assert_eq!(
+            d.get("reason").is_some(),
+            d["on"] == false,
+            "{d}: a reason exactly when off"
+        );
     }
     assert_eq!(OPTIONAL_SERVICES.len(), ORDER.len());
     svc.probe().await;
-    assert_eq!(reads.load(Ordering::SeqCst), 2, "and again after the next probe");
+    assert_eq!(
+        reads.load(Ordering::SeqCst),
+        2,
+        "and again after the next probe"
+    );
 }
 
 // @spec DASH-HOST-STACK-018
@@ -486,7 +529,10 @@ async fn while_the_store_cannot_be_read_the_snapshot_carries_no_derived() {
     let bus = bus_cell();
     let mut o = options(&bus);
     o.derive = Some(derivation_over(Arc::new(|| {
-        Err(StoreError::new("invalid", "the stored settings fail the schema"))
+        Err(StoreError::new(
+            "invalid",
+            "the stored settings fail the schema",
+        ))
     })));
     let svc = StackService::new(o);
     svc.attach(FakeOps::new(up()));
@@ -503,9 +549,11 @@ async fn a_busy_store_keeps_the_last_derivation_and_a_store_that_cannot_be_used_
     let (f, s) = (fail.clone(), store.clone());
     let bus = bus_cell();
     let mut o = options(&bus);
-    o.derive = Some(derivation_over(Arc::new(move || match f.lock().unwrap().clone() {
-        Some(e) => Err(e),
-        None => s.lock().unwrap().stack_read(),
+    o.derive = Some(derivation_over(Arc::new(move || {
+        match f.lock().unwrap().clone() {
+            Some(e) => Err(e),
+            None => s.lock().unwrap().stack_read(),
+        }
     })));
     let svc = StackService::new(o);
     svc.attach(FakeOps::new(up()));
@@ -514,26 +562,46 @@ async fn a_busy_store_keeps_the_last_derivation_and_a_store_that_cannot_be_used_
     assert!(good.is_array());
     *fail.lock().unwrap() = Some(StoreError::new("busy", "the settings store is busy"));
     svc.probe().await;
-    assert_eq!(svc.snapshot_now()["derived"], good, "kept under a busy store");
+    assert_eq!(
+        svc.snapshot_now()["derived"],
+        good,
+        "kept under a busy store"
+    );
     let mut locked = StoreError::new("sqlite", "database is locked");
     locked.sqlite_code = Some(5);
     *fail.lock().unwrap() = Some(locked);
     svc.probe().await;
-    assert_eq!(svc.snapshot_now()["derived"], good, "kept under SQLite's SQLITE_BUSY");
-    *fail.lock().unwrap() = Some(StoreError::new("invalid", "the stored settings fail the schema"));
+    assert_eq!(
+        svc.snapshot_now()["derived"],
+        good,
+        "kept under SQLite's SQLITE_BUSY"
+    );
+    *fail.lock().unwrap() = Some(StoreError::new(
+        "invalid",
+        "the stored settings fail the schema",
+    ));
     svc.probe().await;
-    assert!(svc.snapshot_now().get("derived").is_none(), "dropped when the store cannot be used");
+    assert!(
+        svc.snapshot_now().get("derived").is_none(),
+        "dropped when the store cannot be used"
+    );
     *fail.lock().unwrap() = None;
     svc.probe().await;
     *fail.lock().unwrap() = Some(StoreError::new("io", "disk I/O error"));
     svc.probe().await;
-    assert!(svc.snapshot_now().get("derived").is_none(), "any other failure drops it too");
+    assert!(
+        svc.snapshot_now().get("derived").is_none(),
+        "any other failure drops it too"
+    );
 }
 
 // @spec DASH-HOST-STACK-018, DASH-SRV-FEED-008
 #[tokio::test]
 async fn a_change_of_the_derivation_is_told_and_the_same_derivation_tells_nothing() {
-    let (n, on) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
+    let (n, on) = (
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicBool::new(false)),
+    );
     let bus = bus_cell();
     let mut o = options(&bus);
     o.derive = Some(derive_counting(&n, &on));
@@ -542,30 +610,49 @@ async fn a_change_of_the_derivation_is_told_and_the_same_derivation_tells_nothin
     svc.probe().await;
     let seen = pushes(&svc);
     svc.rederive().await;
-    assert_eq!(seen.lock().unwrap().len(), 0, "nothing changed, nothing told");
+    assert_eq!(
+        seen.lock().unwrap().len(),
+        0,
+        "nothing changed, nothing told"
+    );
     on.store(true, Ordering::SeqCst);
     svc.rederive().await;
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0]["derived"][0], json!({"service": "eyes", "on": true}));
+    assert_eq!(
+        seen[0]["derived"][0],
+        json!({"service": "eyes", "on": true})
+    );
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the reads of the store
 
 // @spec DSRV-STK-003
 #[test]
-fn the_stack_settings_come_from_the_open_store_defaults_when_it_cannot_be_used_and_the_failure_when_it_is_busy() {
+fn the_stack_settings_come_from_the_open_store_defaults_when_it_cannot_be_used_and_the_failure_when_it_is_busy()
+ {
     let dir = tempfile::tempdir().unwrap();
     let store = open_store(dir.path());
     let read = store.lock().unwrap().stack_read();
-    let got = settings_from(read).unwrap().expect("the store's stack section");
-    assert_eq!(got.docker_bin, cohost_control::compose::STACK_DEFAULTS.docker_bin);
+    let got = settings_from(read)
+        .unwrap()
+        .expect("the store's stack section");
     assert_eq!(
-        settings_from(Err(StoreError::new("invalid", "the stored settings fail the schema"))),
+        got.docker_bin,
+        cohost_control::compose::STACK_DEFAULTS.docker_bin
+    );
+    assert_eq!(
+        settings_from(Err(StoreError::new(
+            "invalid",
+            "the stored settings fail the schema"
+        ))),
         Ok(None),
         "unusable: the defaults apply"
     );
-    assert_eq!(settings_from(Err(StoreError::new("io", "cannot open"))), Ok(None));
+    assert_eq!(
+        settings_from(Err(StoreError::new("io", "cannot open"))),
+        Ok(None)
+    );
     let busy = settings_from(Err(StoreError::new("busy", "the settings store is busy")));
     assert_eq!(busy, Err("the settings store is busy".to_string()));
 }
@@ -597,13 +684,18 @@ fn running_units_of(svc: &StackService) -> Vec<String> {
 
 // @spec DSRV-FEED-005
 #[tokio::test]
-async fn the_running_units_are_the_services_the_latest_status_shows_running_and_none_when_docker_is_unavailable() {
+async fn the_running_units_are_the_services_the_latest_status_shows_running_and_none_when_docker_is_unavailable()
+ {
     let (svc, ops, _bus) = service(status(vec![
         container("cortex", "running"),
         container("voice", "exited"),
         healthy("redis"),
     ]));
-    assert_eq!(running_units_of(&svc), Vec::<String>::new(), "before a probe");
+    assert_eq!(
+        running_units_of(&svc),
+        Vec::<String>::new(),
+        "before a probe"
+    );
     svc.probe().await;
     assert_eq!(running_units_of(&svc), ["cortex", "redis"]);
     ops.set(StackStatus {
@@ -619,15 +711,19 @@ async fn the_running_units_are_the_services_the_latest_status_shows_running_and_
 
 fn overridden(service: &str, status: &str, overrides: Option<&[(&str, &str)]>) -> ContainerStatus {
     ContainerStatus {
-        overrides: overrides
-            .map(|o| o.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()),
+        overrides: overrides.map(|o| {
+            o.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        }),
         ..container(service, status)
     }
 }
 
 // @spec DSRV-RTE-076
 #[tokio::test]
-async fn the_running_overrides_of_a_section_are_the_override_names_with_the_running_units_that_declare_it_and_were_started_with_them() {
+async fn the_running_overrides_of_a_section_are_the_override_names_with_the_running_units_that_declare_it_and_were_started_with_them()
+ {
     let (svc, ops, _bus) = service(status(vec![
         overridden("avatar", "running", Some(&[("AVATAR_DRIVER", "null")])),
         overridden("cortex", "running", Some(&[("LLM_PROVIDER", "mock")])),
@@ -643,24 +739,44 @@ async fn the_running_overrides_of_a_section_are_the_override_names_with_the_runn
         Value::Object(svc.running_overrides("llm")),
         json!({"LLM_PROVIDER": ["cortex"]})
     );
-    assert_eq!(Value::Object(svc.running_overrides("voice")), json!({}), "an empty object overrides nothing");
+    assert_eq!(
+        Value::Object(svc.running_overrides("voice")),
+        json!({}),
+        "an empty object overrides nothing"
+    );
     assert_eq!(
         Value::Object(svc.running_overrides("brain")),
         json!({}),
         "a unit that does not declare the section is never listed"
     );
-    ops.set(status(vec![overridden("avatar", "exited", Some(&[("AVATAR_DRIVER", "null")]))]));
+    ops.set(status(vec![overridden(
+        "avatar",
+        "exited",
+        Some(&[("AVATAR_DRIVER", "null")]),
+    )]));
     svc.probe().await;
-    assert_eq!(Value::Object(svc.running_overrides("avatar")), json!({}), "not running");
+    assert_eq!(
+        Value::Object(svc.running_overrides("avatar")),
+        json!({}),
+        "not running"
+    );
     ops.set(StackStatus {
         docker: DockerState {
             ok: false,
             detail: Some("no docker".into()),
         },
-        services: vec![overridden("avatar", "running", Some(&[("AVATAR_DRIVER", "null")]))],
+        services: vec![overridden(
+            "avatar",
+            "running",
+            Some(&[("AVATAR_DRIVER", "null")]),
+        )],
     });
     svc.probe().await;
-    assert_eq!(Value::Object(svc.running_overrides("avatar")), json!({}), "Docker unavailable");
+    assert_eq!(
+        Value::Object(svc.running_overrides("avatar")),
+        json!({}),
+        "Docker unavailable"
+    );
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the slot
@@ -683,13 +799,17 @@ fn with_lock(lock: Arc<LifecycleLock>) -> Arc<StackService> {
 
 // @spec DASH-HOST-STACK-003
 #[test]
-fn a_second_claim_is_refused_while_the_slot_is_held_naming_the_holder_and_a_dropped_claim_frees_it() {
+fn a_second_claim_is_refused_while_the_slot_is_held_naming_the_holder_and_a_dropped_claim_frees_it()
+{
     let svc = StackService::new(options(&bus_cell()));
     assert_eq!(svc.busy_kind(), None);
     let held = svc.try_acquire("service-start").expect("a free slot");
     assert!(svc.try_acquire("service-stop").is_none());
     assert_eq!(svc.busy_kind().as_deref(), Some("service-start"));
-    assert_eq!(svc.busy_detail(), "busy: service-start held by dashboard (pid 4242)");
+    assert_eq!(
+        svc.busy_detail(),
+        "busy: service-start held by dashboard (pid 4242)"
+    );
     drop(held);
     assert_eq!(svc.busy_kind(), None);
     assert!(svc.try_acquire("service-stop").is_some());
@@ -720,7 +840,10 @@ fn a_lock_held_by_cohostctl_refuses_the_claim_naming_the_holder_and_takes_no_slo
     let svc = with_lock(lock_in(dir.path(), "dashboard", 4242));
     assert!(svc.try_acquire("service-start").is_none());
     assert_eq!(svc.busy_kind(), None, "a refused claim holds no slot");
-    assert_eq!(svc.busy_detail(), "busy: launch held by cohostctl (pid 777)");
+    assert_eq!(
+        svc.busy_detail(),
+        "busy: launch held by cohostctl (pid 777)"
+    );
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the guard
@@ -747,21 +870,38 @@ fn a_test_run_refuses_a_docker_program_outside_the_temporary_directory_and_accep
     let inside = temp.path().join("bin");
     std::fs::create_dir(&inside).unwrap();
     std::fs::write(inside.join("docker"), "").unwrap();
-    std::fs::set_permissions(inside.join("docker"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(
+        inside.join("docker"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
     assert_eq!(refuse_outside_temp(&path_env(&inside), temp.path()), Ok(()));
     // The same program in another directory, not under the one named as the temporary directory.
     let elsewhere = bin_with(&["docker"]);
     let refused = refuse_outside_temp(&path_env(elsewhere.path()), temp.path()).unwrap_err();
     assert!(refused.contains("docker"), "{refused}");
-    assert!(refused.contains(&elsewhere.path().display().to_string()), "{refused}");
+    assert!(
+        refused.contains(&elsewhere.path().display().to_string()),
+        "{refused}"
+    );
     // Each of the four programs is judged, and a program the PATH does not resolve is no refusal.
     for name in ["docker.exe", "nvidia-smi", "nvidia-smi.exe"] {
         let other = bin_with(&[name]);
-        assert!(refuse_outside_temp(&path_env(other.path()), temp.path()).is_err(), "{name}");
+        assert!(
+            refuse_outside_temp(&path_env(other.path()), temp.path()).is_err(),
+            "{name}"
+        );
     }
     let empty = tempfile::tempdir().unwrap();
-    assert_eq!(refuse_outside_temp(&path_env(empty.path()), temp.path()), Ok(()));
-    assert_eq!(refuse_outside_temp(&BTreeMap::new(), temp.path()), Ok(()), "no PATH resolves nothing");
+    assert_eq!(
+        refuse_outside_temp(&path_env(empty.path()), temp.path()),
+        Ok(())
+    );
+    assert_eq!(
+        refuse_outside_temp(&BTreeMap::new(), temp.path()),
+        Ok(()),
+        "no PATH resolves nothing"
+    );
 }
 
 // @spec DSRV-STK-002
@@ -784,7 +924,8 @@ fn context(env: BTreeMap<String, String>) -> (tempfile::TempDir, StackContext) {
 
 // @spec DSRV-STK-002
 #[test]
-fn the_real_executor_is_built_only_when_a_test_run_accepts_the_programs_it_would_run_and_building_it_runs_nothing() {
+fn the_real_executor_is_built_only_when_a_test_run_accepts_the_programs_it_would_run_and_building_it_runs_nothing()
+ {
     let temp = tempfile::tempdir().unwrap();
     let elsewhere = bin_with(&["docker"]);
     let (_d, refused) = context(path_env(elsewhere.path()));
@@ -800,27 +941,40 @@ fn the_real_executor_is_built_only_when_a_test_run_accepts_the_programs_it_would
 // ------------------------------------------------------------------------------------------------------------------ a scripted executor
 
 /// An executor that answers from a script and records every argv; nothing is ever spawned.
+type Argv = (String, Vec<String>);
+type Answer = Arc<dyn Fn(&str, &[String]) -> Result<String, String> + Send + Sync>;
+
 #[derive(Clone)]
 struct Script {
-    calls: Arc<Mutex<Vec<(String, Vec<String>)>>>,
-    answer: Arc<dyn Fn(&str, &[String]) -> Result<String, String> + Send + Sync>,
+    calls: Arc<Mutex<Vec<Argv>>>,
+    answer: Answer,
 }
 
 impl Script {
-    fn new(answer: impl Fn(&str, &[String]) -> Result<String, String> + Send + Sync + 'static) -> Script {
+    fn new(
+        answer: impl Fn(&str, &[String]) -> Result<String, String> + Send + Sync + 'static,
+    ) -> Script {
         Script {
             calls: Default::default(),
             answer: Arc::new(answer),
         }
     }
-    fn calls(&self) -> Vec<(String, Vec<String>)> {
+    fn calls(&self) -> Vec<Argv> {
         self.calls.lock().unwrap().clone()
     }
 }
 
 impl Exec for Script {
-    async fn exec(&self, file: &str, args: &[String], _opts: &ExecOptions) -> Result<ExecOutput, ExecError> {
-        self.calls.lock().unwrap().push((file.to_string(), args.to_vec()));
+    async fn exec(
+        &self,
+        file: &str,
+        args: &[String],
+        _opts: &ExecOptions,
+    ) -> Result<ExecOutput, ExecError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push((file.to_string(), args.to_vec()));
         match (self.answer)(file, args) {
             Ok(stdout) => Ok(ExecOutput {
                 stdout,
@@ -1009,7 +1163,10 @@ async fn a_server_given_no_stack_runs_no_service_and_answers_get_stack_as_an_idl
     assert!(up.handle.stack().is_none(), "no stack service is built");
     let r = common::get(up.port, "/stack").await;
     assert_eq!(r.status, 200);
-    assert_eq!(r.header("content-type").as_deref(), Some("application/json"));
+    assert_eq!(
+        r.header("content-type").as_deref(),
+        Some("application/json")
+    );
     assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
     assert_eq!(r.text(), IDLE_BODY);
     assert!(up.handle.feed().running_units().is_empty());
@@ -1018,7 +1175,8 @@ async fn a_server_given_no_stack_runs_no_service_and_answers_get_stack_as_an_idl
 
 // @spec DASH-HOST-STACK-001, DASH-HOST-STACK-010, DASH-SRV-CTRL-005, DSRV-STK-004
 #[tokio::test]
-async fn a_server_given_a_stack_probes_at_start_and_get_stack_answers_the_latest_probe_without_a_token() {
+async fn a_server_given_a_stack_probes_at_start_and_get_stack_answers_the_latest_probe_without_a_token()
+ {
     let exec = docker(ps_rows(), INSPECT);
     let up = server(Some(exec.clone())).await;
     let svc = up.handle.stack().expect("the stack service").clone();
@@ -1027,7 +1185,10 @@ async fn a_server_given_a_stack_probes_at_start_and_get_stack_answers_the_latest
     assert_eq!(r.status, 200);
     assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
     let body: Value = serde_json::from_str(&r.text()).unwrap();
-    assert_eq!(body["state"], "degraded", "voice is long-running and exited");
+    assert_eq!(
+        body["state"], "degraded",
+        "voice is long-running and exited"
+    );
     assert_eq!(body["bus"], "connected");
     assert_eq!(
         body["services"],
@@ -1037,10 +1198,18 @@ async fn a_server_given_a_stack_probes_at_start_and_get_stack_answers_the_latest
             {"service": "voice", "status": "exited"},
         ])
     );
-    assert_eq!(r.text(), serde_json::to_string(&body).unwrap(), "the body is the snapshot's own text");
-    let first = exec.calls().first().cloned().unwrap();
-    assert_eq!(first.0, "docker");
-    assert!(first.1.iter().any(|a| a == "ps"), "the first call is the Compose status read: {first:?}");
+    assert_eq!(
+        r.text(),
+        serde_json::to_string(&body).unwrap(),
+        "the body is the snapshot's own text"
+    );
+    // Every call is the `docker` of the environment's PATH (the GPU detection may come first), and the status read is among them.
+    let calls = exec.calls();
+    assert!(calls.iter().all(|(file, _)| file == "docker"), "{calls:?}");
+    assert!(
+        calls.iter().any(|(_, a)| a.iter().any(|x| x == "ps")),
+        "{calls:?}"
+    );
     up.handle.stop().await;
 }
 
@@ -1051,10 +1220,19 @@ async fn a_save_lists_the_running_units_that_read_the_section_from_the_stacks_la
     let svc = up.handle.stack().unwrap().clone();
     until_snapshot(&svc, |s| s["state"] != "docker-unavailable").await;
     let etag = etag_of(up.port, "logging").await;
-    let r = put(up.port, "/config/logging", &json!({"etag": etag, "values": {"level": "debug"}})).await;
+    let r = put(
+        up.port,
+        "/config/logging",
+        &json!({"etag": etag, "values": {"level": "debug"}}),
+    )
+    .await;
     assert_eq!(r.status, 200, "{}", r.text());
     let body: Value = serde_json::from_str(&r.text()).unwrap();
-    assert_eq!(body["restart"], json!(["cortex", "avatar"]), "in manifest order, running only");
+    assert_eq!(
+        body["restart"],
+        json!(["cortex", "avatar"]),
+        "in manifest order, running only"
+    );
     up.handle.stop().await;
 }
 
@@ -1067,9 +1245,17 @@ async fn a_save_lists_no_unit_to_restart_while_docker_is_unavailable() {
     until_snapshot(&svc, |s| s["docker"]["detail"] != NOT_PROBED).await;
     assert_eq!(svc.snapshot_now()["docker"]["ok"], false);
     let etag = etag_of(up.port, "logging").await;
-    let r = put(up.port, "/config/logging", &json!({"etag": etag, "values": {"level": "debug"}})).await;
+    let r = put(
+        up.port,
+        "/config/logging",
+        &json!({"etag": etag, "values": {"level": "debug"}}),
+    )
+    .await;
     assert_eq!(r.status, 200, "{}", r.text());
-    assert_eq!(serde_json::from_str::<Value>(&r.text()).unwrap()["restart"], json!([]));
+    assert_eq!(
+        serde_json::from_str::<Value>(&r.text()).unwrap()["restart"],
+        json!([])
+    );
     up.handle.stop().await;
 }
 
@@ -1090,7 +1276,8 @@ async fn get_config_reports_the_isolation_overrides_the_running_units_were_start
 
 // @spec DSRV-RTE-075, DASH-HOST-STACK-018, DASH-SRV-FEED-008
 #[tokio::test]
-async fn a_committed_save_reads_the_derivation_again_and_tells_it_before_it_answers_and_get_stack_reads_no_store() {
+async fn a_committed_save_reads_the_derivation_again_and_tells_it_before_it_answers_and_get_stack_reads_no_store()
+ {
     let up = server(Some(docker(ps_rows(), INSPECT))).await;
     let svc = up.handle.stack().unwrap().clone();
     until_snapshot(&svc, |s| s["derived"].is_array()).await;
@@ -1098,12 +1285,30 @@ async fn a_committed_save_reads_the_derivation_again_and_tells_it_before_it_answ
     let eyes = |v: &Value| v["derived"][0]["on"].as_bool().unwrap();
     let before = eyes(&svc.snapshot_now());
     let etag = etag_of(up.port, "vision").await;
-    let dry = put(up.port, "/config/vision?dryRun=1", &json!({"etag": etag, "values": {"enabled": !before}})).await;
+    let dry = put(
+        up.port,
+        "/config/vision?dryRun=1",
+        &json!({"etag": etag, "values": {"enabled": !before}}),
+    )
+    .await;
     assert_eq!(dry.status, 200, "{}", dry.text());
-    assert_eq!(eyes(&svc.snapshot_now()), before, "a dry run writes nothing and reads nothing again");
-    let saved = put(up.port, "/config/vision", &json!({"etag": etag, "values": {"enabled": !before}})).await;
+    assert_eq!(
+        eyes(&svc.snapshot_now()),
+        before,
+        "a dry run writes nothing and reads nothing again"
+    );
+    let saved = put(
+        up.port,
+        "/config/vision",
+        &json!({"etag": etag, "values": {"enabled": !before}}),
+    )
+    .await;
     assert_eq!(saved.status, 200, "{}", saved.text());
-    assert_eq!(eyes(seen.lock().unwrap().last().expect("a push")), !before, "told before the answer");
+    assert_eq!(
+        eyes(seen.lock().unwrap().last().expect("a push")),
+        !before,
+        "told before the answer"
+    );
     let served: Value = serde_json::from_str(&common::get(up.port, "/stack").await.text()).unwrap();
     assert_eq!(eyes(&served), !before);
     up.handle.stop().await;
@@ -1145,7 +1350,11 @@ async fn a_renderer_save_reads_the_derivation_again_before_the_applied_views_loc
     }))
     .await
     .unwrap();
-    assert_eq!(*held_during_read.lock().unwrap(), [true], "read once, inside the lock");
+    assert_eq!(
+        *held_during_read.lock().unwrap(),
+        [true],
+        "read once, inside the lock"
+    );
     assert_eq!(seen.lock().unwrap().len(), 1, "and told");
     // A refused save reads nothing.
     host.renderer_save(Box::new(|_| {
@@ -1160,7 +1369,11 @@ async fn a_renderer_save_reads_the_derivation_again_before_the_applied_views_loc
     .unwrap();
     assert_eq!(held_during_read.lock().unwrap().len(), 1);
     host.saved().await;
-    assert_eq!(held_during_read.lock().unwrap().len(), 2, "a save of another section reads it again");
+    assert_eq!(
+        held_during_read.lock().unwrap().len(),
+        2,
+        "a save of another section reads it again"
+    );
 }
 
 // @spec DSRV-STK-004, DASH-SRV-FEED-008, DASH-HOST-STACK-001
@@ -1171,9 +1384,19 @@ async fn a_connecting_client_is_sent_the_stack_snapshot_and_each_change_is_pushe
     let svc = up.handle.stack().unwrap().clone();
     until_snapshot(&svc, |s| s["state"] != "docker-unavailable").await;
     let out = cohost_dashboard::feed::Outbox::new(cohost_dashboard::feed::QUEUE_CAP);
-    up.handle.feed().connect(false, out.clone()).expect("a running feed");
-    let msgs: Vec<Value> = out.drain().iter().map(|m| serde_json::from_str(m).unwrap()).collect();
-    let stack = msgs.iter().find(|m| m["type"] == "stack").expect("a stack message");
+    up.handle
+        .feed()
+        .connect(false, out.clone())
+        .expect("a running feed");
+    let msgs: Vec<Value> = out
+        .drain()
+        .iter()
+        .map(|m| serde_json::from_str(m).unwrap())
+        .collect();
+    let stack = msgs
+        .iter()
+        .find(|m| m["type"] == "stack")
+        .expect("a stack message");
     assert_eq!(stack["state"], "degraded");
     assert_eq!(stack["services"][0]["service"], "avatar");
     up.handle.stop().await;
@@ -1185,7 +1408,11 @@ async fn the_stack_interface_of_a_server_with_none_reports_what_an_unprobed_stac
     let up = server(None).await;
     let out = cohost_dashboard::feed::Outbox::new(cohost_dashboard::feed::QUEUE_CAP);
     up.handle.feed().connect(false, out.clone()).unwrap();
-    let msgs: Vec<Value> = out.drain().iter().map(|m| serde_json::from_str(m).unwrap()).collect();
+    let msgs: Vec<Value> = out
+        .drain()
+        .iter()
+        .map(|m| serde_json::from_str(m).unwrap())
+        .collect();
     let stack = msgs.iter().find(|m| m["type"] == "stack").unwrap();
     assert_eq!(stack["docker"]["detail"], NOT_PROBED);
     assert_eq!(stack["services"], json!([]));

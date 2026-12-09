@@ -376,6 +376,12 @@ impl Feed {
         self.0.stack.running_units()
     }
 
+    /// The stack snapshot `GET /stack` answers, with the bus's reachability as the feed has it.
+    pub fn stack_snapshot(&self) -> Value {
+        let bus = self.bus_state();
+        self.0.stack.snapshot(bus)
+    }
+
     /// The bus's reachability as the stack message reports it (DASH-SRV-FEED-009).
     pub fn bus_state(&self) -> BusReach {
         self.lock().bus

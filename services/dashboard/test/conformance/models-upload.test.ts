@@ -23,9 +23,9 @@ interface PostOptions { auth?: boolean; headers?: Record<string, string>; body?:
  */
 function post(port: number, query: string, o: PostOptions = {}): Promise<Reply> {
   const body = o.body;
-  const auth = o.auth === false ? {} : bearer;
-  const framing = o.length === null ? "Transfer-Encoding: chunked\r\n" : `Content-Length: ${o.length ?? body?.length ?? 0}\r\n`;
-  const head = `POST /avatar/models${query} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n${Object.entries({ ...auth, ...o.headers }).map(([k, v]) => `${k}: ${v}\r\n`).join("")}${framing}Connection: close\r\n\r\n`;
+  const headers: Record<string, string> = { ...(o.auth === false ? {} : bearer), ...o.headers };
+  const framing = o.length === null ? "Transfer-Encoding: chunked\r\n" : `Content-Length: ${o.length === undefined ? (body?.length ?? 0) : o.length}\r\n`;
+  const head = `POST /avatar/models${query} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n${Object.entries(headers).map(([k, v]) => `${k}: ${v}\r\n`).join("")}${framing}Connection: close\r\n\r\n`;
   const wire = body === undefined
     ? Buffer.from(head, "latin1")
     : o.length === null
@@ -74,7 +74,7 @@ conformance("the avatar model upload", {
   seed: (s) => { assert.equal(s.setKey("dashboard.models.max_bytes", MiB).ok, true); },
 }, (server, kind) => {
   const folder = (): string => join(server().dataDir, "dashboard", "avatar-models");
-  const ls = (): string[] => (existsSync(folder()) ? readdirSync(folder()).sort() : []);
+  const ls = (): string[] => (existsSync(folder()) ? readdirSync(folder()).toSorted() : []);
 
   // @spec DASH-AV-MDL-016, DASH-AV-MDL-017, DSRV-RTE-099, DSRV-HTTP-001
   test("every refusal before the body is the same on both servers, with the connection closed and nothing stored", async () => {

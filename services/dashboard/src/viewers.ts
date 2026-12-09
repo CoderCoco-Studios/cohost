@@ -121,7 +121,8 @@ export async function handleViewers(d: ViewersDeps, req: http.IncomingMessage, r
     }
     if (!op && seg.length === 3 && seg[0] === "deletions" && seg[2] === "restore") {
       // @spec DASH-VIEWERS-004
-      op = { op: "restore", deletionId: decode(seg[1]!) ?? "" };
+      const deletionId = decode(seg[1]!);
+      if (deletionId !== undefined) op = { op: "restore", deletionId };
     } else if (!op && seg.length === 4 && seg[1] === "notes" && seg[3] === "delete" && key) {
       // @spec DASH-VIEWERS-003
       const noteId = decode(seg[2]!);

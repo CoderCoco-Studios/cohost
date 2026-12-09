@@ -206,6 +206,9 @@ async fn route(
     if crate::settings::is_settings_route(parts, target) {
         return crate::settings::handle_settings(app, parts, body, target).await;
     }
+    if crate::config::is_config_route(parts, target) {
+        return crate::config::handle_config(app, parts, body, target).await;
+    }
     if let Some(r) = crate::viewers::handle_viewers(app, parts, body, target).await {
         return r;
     }

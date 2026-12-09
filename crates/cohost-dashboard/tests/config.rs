@@ -1222,10 +1222,10 @@ async fn the_model_check_follows_the_etag_and_the_edit_and_precedes_any_write_an
     let r = s.put("/config/renderer", &json!({"etag": s.etag(), "values": {"model": "Hana", "nope": 1}})).await;
     assert_eq!((r.status, paths(&json_body(&r)["issues"])), (400, vec!["nope".to_string()]));
     // A stored model the request does not send still decides: the section as the save would leave it.
-    s.set_key("renderer.model", json!("Stored"));
+    s.set_key("renderer.model", json!("Stored.vrm"));
     let r = s.put("/config/renderer", &json!({"etag": s.etag(), "values": {"zoom": 1.2}})).await;
     assert_eq!(r.status, 400);
-    assert!(json_body(&r)["issues"][0]["message"].as_str().unwrap().ends_with("; Stored is not one"));
+    assert!(json_body(&r)["issues"][0]["message"].as_str().unwrap().ends_with("; Stored.vrm is not one"));
     // Removing the model leaves it blank.
     let r = s.put("/config/renderer", &json!({"etag": s.etag(), "values": {"zoom": 1.2}, "remove": ["renderer.model"]})).await;
     assert_eq!(r.status, 200, "{}", r.text());
@@ -1234,20 +1234,20 @@ async fn the_model_check_follows_the_etag_and_the_edit_and_precedes_any_write_an
 // @spec DSRV-RTE-054, DSRV-RTE-055
 #[tokio::test]
 async fn a_model_the_host_lists_is_accepted_without_regard_to_ascii_case_and_the_host_hears_of_a_committed_save_only() {
-    let host = lookup_host(&[("Hana", "v1")]);
+    let host = lookup_host(&[("Hana.vrm", "v1")]);
     let s = site_with(&[], Profile::Other, Some(host.clone())).await;
-    let r = s.put("/config/renderer?dryRun=1", &json!({"etag": s.etag(), "values": {"model": "hANA"}})).await;
+    let r = s.put("/config/renderer?dryRun=1", &json!({"etag": s.etag(), "values": {"model": "hANA.vrm"}})).await;
     assert_eq!(r.status, 200, "{}", r.text());
     assert!(host.applied.lock().unwrap().is_empty());
     assert_eq!(host.saved.load(Ordering::SeqCst), 0, "a dry run is heard of by no one");
-    let r = s.put("/config/renderer", &json!({"etag": s.etag(), "values": {"model": "hANA", "zoom": 1.5}})).await;
+    let r = s.put("/config/renderer", &json!({"etag": s.etag(), "values": {"model": "hANA.vrm", "zoom": 1.5}})).await;
     assert_eq!(r.status, 200, "{}", r.text());
     assert_eq!(host.saved.load(Ordering::SeqCst), 1);
     let applied = host.applied.lock().unwrap();
     assert_eq!(applied.len(), 1);
-    assert_eq!(applied[0].0.model, "hANA");
+    assert_eq!(applied[0].0.model, "hANA.vrm");
     assert_eq!(applied[0].0.zoom, 1.5);
-    assert_eq!(applied[0].1, [Loadable { name: "Hana".into(), version: "v1".into() }]);
+    assert_eq!(applied[0].1, [Loadable { name: "Hana.vrm".into(), version: "v1".into() }]);
     drop(applied);
     // A refused save and another section's save: the view is set by a `renderer` save alone, the re-derivation follows any.
     assert_eq!(s.put("/config/renderer", &json!({"etag": s.etag(), "values": {"model": "Other"}})).await.status, 400);

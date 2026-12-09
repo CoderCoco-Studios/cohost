@@ -44,6 +44,24 @@ pub async fn write_with_retry(
     }
 }
 
+/// `Store::write` once, on the blocking pool with the store locked for that attempt alone: the write of a dry run, which is never retried.
+// @spec DSRV-RTE-051
+pub async fn write_once(
+    store: &SharedStore,
+    change: StoreChange,
+    opts: WriteOptions,
+) -> Result<WriteResult, StoreError> {
+    let store = store.clone();
+    tokio::task::spawn_blocking(move || {
+        store
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .write(&change, &opts)
+    })
+    .await
+    .map_err(|e| StoreError::new("internal", e.to_string()))?
+}
+
 /// The marker a number that is not finite crosses the boundary as (CORE-BND-001): a NUL character and `number:` before its name.
 fn number_marker(n: f64) -> Text {
     let name = if n.is_nan() {
@@ -132,6 +150,12 @@ fn unmarked(value: Json) -> Json {
         ),
         other => other,
     }
+}
+
+/// Text that a native crate wrote as JSON, read as `from_boundary` reads a value: the crate's own text of a value (DSRV-RTE-028).
+// @spec DSRV-RTE-028
+pub fn from_boundary_text(text: &str) -> Result<Json, JsonTextError> {
+    Json::parse(text).map(unmarked).ok_or(JsonTextError)
 }
 
 /// A value the store returned, as JavaScript holds it: its text read as `JSON.parse` reads it, with each number marker as the number

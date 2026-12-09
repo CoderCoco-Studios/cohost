@@ -51,11 +51,11 @@ pub async fn handle_settings(
     }
 }
 
-fn s(x: &str) -> Json {
+pub(crate) fn s(x: &str) -> Json {
     Json::Str(Text::from(x))
 }
 
-fn obj(members: Vec<(&str, Json)>) -> Json {
+pub(crate) fn obj(members: Vec<(&str, Json)>) -> Json {
     Json::Obj(
         members
             .into_iter()
@@ -65,7 +65,7 @@ fn obj(members: Vec<(&str, Json)>) -> Json {
 }
 
 /// A JSON answer, `application/json` and never cached.
-fn json_reply(status: StatusCode, body: &Json) -> Response {
+pub(crate) fn json_reply(status: StatusCode, body: &Json) -> Response {
     let mut r = Response::new(Body::from(body.stringify()));
     *r.status_mut() = status;
     r.headers_mut()
@@ -76,7 +76,7 @@ fn json_reply(status: StatusCode, body: &Json) -> Response {
 }
 
 /// `{ok: false, issues: [{path: "", message}]}` as 400: the answer to a body that is not what the route reads.
-fn body_issue(message: &str) -> Response {
+pub(crate) fn body_issue(message: &str) -> Response {
     let issue = obj(vec![("path", s("")), ("message", s(message))]);
     json_reply(
         StatusCode::BAD_REQUEST,
@@ -137,7 +137,7 @@ pub fn warning_header(text: &str) -> String {
 }
 
 /// The store failing a write as the route that catches it answers: `{ok: false, detail}` as 500.
-fn write_failed(e: &StoreError) -> Response {
+pub(crate) fn write_failed(e: &StoreError) -> Response {
     json_reply(
         StatusCode::INTERNAL_SERVER_ERROR,
         &obj(vec![("ok", Json::Bool(false)), ("detail", s(&e.message))]),

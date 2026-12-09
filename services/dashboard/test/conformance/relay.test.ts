@@ -157,6 +157,19 @@ conformance("the avatar relay", {}, (server, kind) => {
     sameAsNode(kind, "relay close codes", out);
   });
 
+  // @spec DSRV-WS-016
+  test("a text message that is not UTF-8 closes the socket with 1007 and no reason, on both servers", async () => {
+    const s = server();
+    const out: unknown[] = [];
+    for (const port of [s.port, s.lanPort]) {
+      const page = await join(port);
+      // A masked text frame (zero key) holding two bytes that no UTF-8 text contains.
+      (page.ws as unknown as { _socket: { write(b: Buffer): void } })._socket.write(Buffer.from([0x81, 0x82, 0, 0, 0, 0, 0xff, 0xfe]));
+      out.push(await page.closed);
+    }
+    sameAsNode(kind, "relay invalid UTF-8 close codes", out);
+  });
+
   // @spec DASH-AV-AVR-016, DASH-AV-AVR-018, DASH-AV-AVR-019, DSRV-RTE-108
   test("a loopback page's model report reaches the snapshot as the same text; other messages do not, and the route is ungated, no-store and a 404 on the LAN listener", async () => {
     const s = server();

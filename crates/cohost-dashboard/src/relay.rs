@@ -202,6 +202,14 @@ struct Sock {
     model: Option<(&'static str, Text)>,
     busy: bool,
     send_timer: Option<TimerId>,
+    /// The number of the socket's current send: a timer acts only for the send it was set for, so one that could not be cleared in
+    /// time leaves a later send alone (DASH-AV-AVR-013).
+    send_seq: u64,
+    /// Whether a ping is queued or being written: the next is queued only after the writer reports it, which with one text at a time
+    /// (`busy`) and one close bounds the socket's queue at three items (DSRV-WS-002).
+    ping_pending: bool,
+    /// The order in which sockets completed their handshakes, the order of the renderer snapshot's pages (DASH-AV-AVR-018).
+    join_seq: u64,
     ping_timer: Option<TimerId>,
     slots: [Option<String>; 3],
     /// Finish times of this socket's `frame` sends (sentFps, DASH-AV-AVR-019).
@@ -217,6 +225,7 @@ struct Sock {
 struct State {
     stopped: bool,
     next_id: u64,
+    joins: u64,
     socks: BTreeMap<u64, Sock>,
     reader: Option<FrameStop>,
     frame_times: Vec<f64>,
@@ -456,6 +465,7 @@ impl Relay {
             state: Mutex::new(State {
                 stopped: false,
                 next_id: 0,
+                joins: 0,
                 socks: BTreeMap::new(),
                 reader: None,
                 frame_times: Vec::new(),
@@ -547,6 +557,9 @@ impl Relay {
                 model: None,
                 busy: false,
                 send_timer: None,
+                send_seq: 0,
+                ping_pending: false,
+                join_seq: 0,
                 ping_timer: None,
                 slots: [None, None, None],
                 sent: Vec::new(),
@@ -588,7 +601,10 @@ impl Relay {
         };
         let mut pages = Vec::new();
         let mut previews = 0;
-        for s in st.socks.values_mut().filter(|s| s.joined) {
+        // In the order the sockets completed their handshakes, as the Node relay's set holds them.
+        let mut joined: Vec<&mut Sock> = st.socks.values_mut().filter(|s| s.joined).collect();
+        joined.sort_by_key(|s| s.join_seq);
+        for s in joined {
             if s.preview {
                 previews += 1;
                 continue;
@@ -663,11 +679,24 @@ impl Relay {
         self.0.places.subscribe()
     }
 
-    /// Resolves when no socket of the relay is left: every admitted request has joined and ended, or been dropped (DSRV-WS-015).
+    /// Resolves when no socket of the relay is left: every admitted request has joined and ended, or been dropped (DSRV-WS-015); after
+    /// 10 s it gives up and logs how many are left (DSRV-WS-019).
+    // @spec DSRV-WS-015, DSRV-WS-019
     pub async fn drained(&self) {
         let mut rx = self.0.live.subscribe();
         // Bounded as the feed's wait for its sockets is, so that a request whose upgrade never completes cannot hold a stop.
-        let _ = tokio::time::timeout(Duration::from_secs(10), rx.wait_for(|n| *n == 0)).await;
+        let gave_up = tokio::time::timeout(Duration::from_secs(10), rx.wait_for(|n| *n == 0))
+            .await
+            .is_err();
+        if gave_up {
+            let left = *rx.borrow();
+            tracing::dispatcher::with_default(&self.0.dispatch, || {
+                tracing::warn!(
+                    sockets = left,
+                    "avatar relay sockets still open 10 s after the stop"
+                );
+            });
+        }
     }
 
     /// The same wait, for a test that holds the relay while the server runs.
@@ -755,11 +784,12 @@ impl Inner {
 
     fn send(&self, s: &mut Sock, id: u64, slot: Slot, msg: String) {
         s.busy = true;
-        let weak = self.me.clone();
+        s.send_seq += 1;
+        let (weak, seq) = (self.me.clone(), s.send_seq);
         s.send_timer = Some(self.clock.set_timeout(
             Box::new(move || {
                 if let Some(i) = weak.upgrade() {
-                    i.send_timeout(id);
+                    i.send_timeout(id, seq);
                 }
             }),
             SEND_TIMEOUT_MS,
@@ -771,12 +801,16 @@ impl Inner {
 
     /// A send still unfinished after 5 s terminates its socket, but only while data of it is buffered: a send whose data has reached the
     /// connection is finished before its completion is reported (DASH-AV-AVR-013, DASH-AV-AVR-035).
-    // @spec DASH-AV-AVR-013, DASH-AV-AVR-035
-    fn send_timeout(&self, id: u64) {
+    // @spec DASH-AV-AVR-013, DASH-AV-AVR-035, DSRV-WS-018
+    fn send_timeout(&self, id: u64, seq: u64) {
         let mut st = self.lock();
         let Some(s) = st.socks.get_mut(&id) else {
             return;
         };
+        // A timer of a send that has ended, whose clearing came too late, is not this send's.
+        if s.send_seq != seq || s.send_timer.is_none() {
+            return;
+        }
         s.send_timer = None;
         if s.buffered.load(Ordering::SeqCst) {
             self.drop_sock(&mut st, id);
@@ -872,7 +906,7 @@ impl Inner {
         });
     }
 
-    // @spec DASH-AV-AVR-004
+    // @spec DASH-AV-AVR-004, DSRV-WS-002
     fn ping(&self, id: u64) {
         let mut st = self.lock();
         let Some(s) = st.socks.get(&id).filter(|s| s.joined) else {
@@ -880,7 +914,10 @@ impl Inner {
         };
         if self.now() - s.last_pong >= SILENT_MS {
             self.drop_sock(&mut st, id);
-        } else if let Some(out) = &s.out {
+        } else if let Some(out) = s.out.clone().filter(|_| !s.ping_pending) {
+            if let Some(s) = st.socks.get_mut(&id) {
+                s.ping_pending = true;
+            }
             let _ = out.send(Out::Ping);
         }
     }
@@ -941,6 +978,8 @@ impl Inner {
             return false;
         }
         let t = self.now();
+        st.joins += 1;
+        let joins = st.joins;
         let weak = self.me.clone();
         let ping_timer = self.clock.set_interval(
             Arc::new(move || {
@@ -954,6 +993,7 @@ impl Inner {
             return false;
         };
         s.joined = true;
+        s.join_seq = joins;
         s.since = t;
         s.last_pong = t;
         s.out = Some(tx);
@@ -1041,6 +1081,15 @@ impl Conn {
     /// The writer has begun a write the connection has not yet taken, or has taken it all (DSRV-WS-002).
     pub fn set_buffered(&self, on: bool) {
         self.buffered.store(on, Ordering::SeqCst);
+    }
+
+    /// The writer finished the write of a ping: the connection has taken it all, and the next ping may be queued (DSRV-WS-002).
+    pub fn ping_sent(&self) {
+        self.buffered.store(false, Ordering::SeqCst);
+        let mut st = self.inner.lock();
+        if let Some(s) = st.socks.get_mut(&self.id) {
+            s.ping_pending = false;
+        }
     }
 
     /// Signals when the relay terminates the socket: the task drops the connection at once, with no close frame.

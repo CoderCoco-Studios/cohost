@@ -2,7 +2,7 @@
 //! and a fake clock: admission and every refusal's raw answer, the connect pair, the caps, the message cap and rate with their close
 //! codes, the model report reaching the snapshot, the applied view pushed to a socket, frames, pings, the LAN page count and the stop.
 //! Ported from `services/dashboard/test/{relay-socket,relay-routes,relay-hardening}.test.ts` (DASH-AV-AVR-001 to -004, -010 to -012,
-//! -016, -018, -021, -030, -033, DSRV-WS-001, -003, -009, -010, -014, -015, DSRV-LAY-002, -004, DSRV-RTE-108).
+//! -016, -018, -021, -030, -033, DSRV-WS-001, -003, -009, -010, -014 to -017, DSRV-LAY-002, -004, DSRV-RTE-108).
 mod common;
 use cohost_dashboard::args::DashboardFlags;
 use cohost_dashboard::bus::BusPort;
@@ -240,6 +240,75 @@ async fn raw_upgrade(port: u16, path: &str, headers: &[(&str, &str)], key: bool)
     })
     .await;
     parse_response(&buf)
+}
+
+/// A socket spoken at the byte level: the handshake done, frames written masked with a zero key and what the server sends kept as bytes,
+/// for what a library client cannot say (an invalid text) or must not do (answer a close).
+struct Raw {
+    stream: TcpStream,
+    buf: Vec<u8>,
+}
+
+impl Raw {
+    async fn open(port: u16) -> Raw {
+        let req = format!(
+            "GET /avatar/ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+        );
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        stream.write_all(req.as_bytes()).await.unwrap();
+        let mut raw = Raw {
+            stream,
+            buf: Vec::new(),
+        };
+        let head = raw.until(b"\r\n\r\n").await;
+        assert!(raw.buf[..head].starts_with(b"HTTP/1.1 101"), "upgraded");
+        raw.buf.drain(..head);
+        raw
+    }
+
+    async fn send(&mut self, opcode: u8, payload: &[u8]) {
+        let mut f = vec![0x80 | opcode];
+        match payload.len() {
+            n if n < 126 => f.push(0x80 | n as u8),
+            n => {
+                f.push(0x80 | 126);
+                f.extend_from_slice(&(n as u16).to_be_bytes());
+            }
+        }
+        f.extend_from_slice(&[0, 0, 0, 0]);
+        f.extend_from_slice(payload);
+        self.stream.write_all(&f).await.unwrap();
+    }
+
+    /// Reads until the bytes held contain `needle`; the end of the needle's first occurrence.
+    async fn until(&mut self, needle: &[u8]) -> usize {
+        loop {
+            if let Some(at) = self.buf.windows(needle.len()).position(|w| w == needle) {
+                return at + needle.len();
+            }
+            let mut chunk = [0u8; 4096];
+            let n = tokio::time::timeout(Duration::from_secs(10), self.stream.read(&mut chunk))
+                .await
+                .expect("bytes within 10 s")
+                .unwrap_or(0);
+            assert!(n > 0, "the connection ended before {needle:?}");
+            self.buf.extend_from_slice(&chunk[..n]);
+        }
+    }
+
+    /// Reads until the server ends the connection.
+    async fn read_to_end(&mut self) {
+        loop {
+            let mut chunk = [0u8; 4096];
+            match tokio::time::timeout(Duration::from_secs(10), self.stream.read(&mut chunk))
+                .await
+                .expect("the connection ends within 10 s")
+            {
+                Ok(0) | Err(_) => return,
+                Ok(_) => {}
+            }
+        }
+    }
 }
 
 fn frame(over: Value) -> Json {
@@ -675,4 +744,46 @@ async fn with_no_socket_open_at_the_stop_the_reader_was_never_started() {
     let bus = t.bus.clone();
     t.handle.stop().await;
     assert_eq!(bus.frame_reads(), (0, 0));
+}
+
+// ----------------------------------------------------------------------------------- the socket task's waits end at the relay's kill
+
+// @spec DSRV-WS-015, DSRV-WS-017
+#[tokio::test]
+async fn a_stop_ends_a_socket_that_waits_for_the_answer_to_its_1009_at_once() {
+    let t = up().await;
+    let mut raw = Raw::open(t.port).await;
+    raw.send(1, &vec![b'x'; 4097]).await;
+    raw.until(&[0x88, 0x02, 0x03, 0xf1]).await; // the close of 1009, which this peer never answers
+    tokio::time::timeout(Duration::from_secs(3), t.handle.stop())
+        .await
+        .expect("the stop returns without waiting out the close's 30 s or the drain's 10 s");
+}
+
+// @spec DSRV-WS-017, DASH-AV-AVR-004
+#[tokio::test]
+async fn a_relay_drop_of_a_silent_socket_ends_the_task_that_waits_for_the_answer_to_its_1009() {
+    let t = up().await;
+    let mut raw = Raw::open(t.port).await;
+    raw.send(1, &vec![b'x'; 4097]).await;
+    raw.until(&[0x88, 0x02, 0x03, 0xf1]).await;
+    t.clock.advance(20_000); // no pong in 20 s: the relay terminates the socket
+    places(&t, 0).await;
+    tokio::time::timeout(Duration::from_secs(3), t.handle.relay().idle())
+        .await
+        .expect("the socket's task ends with the relay's drop");
+    t.handle.stop().await;
+}
+
+// @spec DSRV-WS-016
+#[tokio::test]
+async fn a_text_message_that_is_not_utf8_is_closed_with_1007_and_no_reason_as_ws_does() {
+    let t = up().await;
+    let mut raw = Raw::open(t.port).await;
+    raw.send(1, &[0xff, 0xfe]).await;
+    raw.until(&[0x88, 0x02, 0x03, 0xef]).await;
+    raw.send(8, &[0x03, 0xef]).await; // the peer answers the close
+    raw.read_to_end().await;
+    places(&t, 0).await;
+    t.handle.stop().await;
 }

@@ -11,8 +11,7 @@ use axum::http::header::{CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use futures_util::stream::SplitSink;
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
@@ -76,19 +75,34 @@ pub async fn accept(req: Request) -> Response {
         .on_upgrade(move |ws| serve(ws, ticket, lan).with_subscriber(dispatch))
 }
 
-/// Whether the library refused a message or a frame for its size.
-fn too_big(e: &axum::Error) -> bool {
-    e.to_string().contains("Message too long")
+/// The close code `ws` answers a stream error with, when the library's typed error says the peer broke the protocol in a way `ws` closes
+/// for: 1009 for a message or a frame over the maximum size, 1007 for a text that is not UTF-8 (DSRV-WS-010).
+// @spec DSRV-WS-010, DSRV-WS-016
+fn close_code(e: &axum::Error) -> Option<u16> {
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(e);
+    while let Some(err) = source {
+        match err.downcast_ref::<tungstenite::Error>() {
+            Some(tungstenite::Error::Capacity(
+                tungstenite::error::CapacityError::MessageTooLong { .. },
+            )) => return Some(1009),
+            Some(tungstenite::Error::Utf8(_)) => return Some(1007),
+            Some(_) => return None,
+            None => source = err.source(),
+        }
+    }
+    None
 }
 
 /// The writer of one socket: it takes what the core asks for, one text at a time, and reports the end of each write. A write the
 /// connection does not take at the first poll is buffered until it ends, which is what the core's stuck-send rule reads (DSRV-WS-002).
-async fn run_writer(
-    mut sink: SplitSink<WebSocket, Message>,
+pub async fn run_writer<S>(
+    mut sink: S,
     mut rx: mpsc::UnboundedReceiver<Out>,
     conn: Arc<Conn>,
     close_sent: Arc<Notify>,
-) {
+) where
+    S: Sink<Message> + Unpin,
+{
     while let Some(out) = rx.recv().await {
         match out {
             Out::Text { msg, slot } => {
@@ -106,9 +120,20 @@ async fn run_writer(
                 }
             }
             Out::Ping => {
-                if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
+                // A ping's bytes count as buffered as a text's do, so a send queued behind a ping the connection does not take is judged
+                // stuck (DSRV-WS-002).
+                let mut write = Box::pin(sink.send(Message::Ping(Vec::new().into())));
+                let ok = match futures_util::poll!(write.as_mut()) {
+                    Poll::Ready(r) => r.is_ok(),
+                    Poll::Pending => {
+                        conn.set_buffered(true);
+                        write.await.is_ok()
+                    }
+                };
+                if !ok {
                     return;
                 }
+                conn.ping_sent();
             }
             Out::Close { code, reason } => {
                 let _ = sink
@@ -125,10 +150,44 @@ async fn run_writer(
     std::future::pending::<()>().await;
 }
 
+/// What follows a close frame the relay asked for after the library refused a message: the frame's write is waited for and then the peer's
+/// answer, at most 30 s (DSRV-WS-014), then what the peer still sends is discarded for at most 1 s, or until it closes or the stream fails
+/// twice (DSRV-WS-010). The relay's terminate (`kill`) ends the wait at any point, as it ends every other wait of the socket's task
+/// (DSRV-WS-015).
+// @spec DSRV-WS-010, DSRV-WS-014, DSRV-WS-017
+pub async fn end_refused<S>(close_sent: &Notify, kill: &Notify, incoming: &mut S)
+where
+    S: Stream<Item = Result<Message, axum::Error>> + Unpin,
+{
+    let waits = async {
+        let _ = tokio::time::timeout(CLOSE_TIMEOUT, close_sent.notified()).await;
+        let _ = tokio::time::timeout(DISCARD, async {
+            let mut errors = 0;
+            loop {
+                match incoming.next().await {
+                    None | Some(Ok(Message::Close(_))) => break,
+                    Some(Ok(_)) => {}
+                    Some(Err(_)) => {
+                        errors += 1;
+                        if errors >= 2 {
+                            break;
+                        }
+                    }
+                }
+            }
+        })
+        .await;
+    };
+    tokio::select! {
+        _ = kill.notified() => {}
+        _ = waits => {}
+    }
+}
+
 /// Serves one socket from the completed upgrade until its end (DSRV-WS-014): what it sends goes to the core, a message over 4096 bytes
-/// is closed with 1009 (DSRV-WS-010), a close frame that goes unanswered for 30 s ends the connection, and the relay's terminate drops it
+/// is closed with 1009 and one that is not UTF-8 with 1007 (DSRV-WS-010), a close frame that goes unanswered for 30 s ends the connection, and the relay's terminate drops it
 /// at once with no close frame.
-// @spec DASH-AV-AVR-030, DASH-AV-AVR-033, DSRV-WS-001, DSRV-WS-010, DSRV-WS-014, DSRV-LAY-002
+// @spec DASH-AV-AVR-030, DASH-AV-AVR-033, DSRV-WS-001, DSRV-WS-010, DSRV-WS-014, DSRV-WS-016, DSRV-WS-017, DSRV-LAY-002
 async fn serve(socket: WebSocket, ticket: Ticket, lan: Option<LanPages>) {
     let (tx, rx) = mpsc::unbounded_channel();
     let Some(conn) = ticket.join(tx) else { return };
@@ -139,6 +198,7 @@ async fn serve(socket: WebSocket, ticket: Ticket, lan: Option<LanPages>) {
     let close_sent = Arc::new(Notify::new());
     let mut writer = tokio::spawn(run_writer(sink, rx, conn.clone(), close_sent.clone()));
     let mut grace: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
+    let mut writer_ended = false;
     loop {
         tokio::select! {
             next = incoming.next() => match next {
@@ -146,39 +206,30 @@ async fn serve(socket: WebSocket, ticket: Ticket, lan: Option<LanPages>) {
                 Some(Ok(Message::Binary(_))) => conn.message(true, ""),
                 Some(Ok(Message::Pong(_))) => conn.pong(),
                 Some(Ok(Message::Ping(_) | Message::Close(_))) => {}
-                Some(Err(e)) if too_big(&e) => {
-                    conn.close_with(1009, "");
-                    let _ = tokio::time::timeout(CLOSE_TIMEOUT, close_sent.notified()).await;
-                    let _ = tokio::time::timeout(DISCARD, async {
-                        let mut errors = 0;
-                        loop {
-                            match incoming.next().await {
-                                None | Some(Ok(Message::Close(_))) => break,
-                                Some(Ok(_)) => {}
-                                Some(Err(_)) => {
-                                    errors += 1;
-                                    if errors >= 2 {
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    })
-                    .await;
+                Some(Err(e)) => {
+                    if let Some(code) = close_code(&e) {
+                        conn.close_with(code, "");
+                        end_refused(&close_sent, &kill, &mut incoming).await;
+                    }
                     break;
                 }
-                Some(Err(_)) | None => break,
+                None => break,
             },
             _ = kill.notified() => break,
-            _ = &mut writer => break,
+            _ = &mut writer => {
+                writer_ended = true;
+                break;
+            }
             _ = close_sent.notified(), if grace.is_none() => {
                 grace = Some(Box::pin(tokio::time::sleep(CLOSE_TIMEOUT)));
             }
             _ = async { grace.as_mut().unwrap().await }, if grace.is_some() => break,
         }
     }
-    writer.abort();
-    let _ = writer.await;
+    if !writer_ended {
+        writer.abort();
+        let _ = writer.await;
+    }
     drop(incoming);
     drop(page);
     drop(conn);

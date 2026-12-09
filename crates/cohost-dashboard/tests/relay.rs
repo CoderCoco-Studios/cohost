@@ -1,19 +1,26 @@
 //! The renderer relay's core without a socket: a fake clock, a frame source the test drives and each socket's end of the writer, so
 //! every rule of DASH-AV-AVR-001 to -035 that is not the transport's is judged deterministically. Ported from
 //! `services/dashboard/test/{relay-messages,relay-status,relay-hardening,relay-socket}.test.ts`, whose fake clock and bus this follows
-//! (DSRV-WS-002, DSRV-WS-009, DSRV-WS-011, DSRV-WS-012, DSRV-WS-014, DSRV-WS-015, DSRV-RTE-108 to -111).
+//! (DSRV-WS-002, DSRV-WS-009, DSRV-WS-011, DSRV-WS-012, DSRV-WS-014, DSRV-WS-015, DSRV-WS-017 to -019, DSRV-RTE-108 to -111).
 mod common;
+use axum::extract::ws::Message;
 use cohost_dashboard::applied::AppliedView;
 use cohost_dashboard::config::{Framing, Loadable};
 use cohost_dashboard::events::Json;
 use cohost_dashboard::relay::{
-    Conn, Listener, Out, Refusal, Relay, RelayDeps, Slot, Ticket, address_key,
+    Clock, Conn, Listener, Out, Refusal, Relay, RelayDeps, Slot, Ticket, TimerId, address_key,
 };
+use cohost_dashboard::relay_ws::{end_refused, run_writer};
 use common::fake_bus::FakeBus;
 use common::fake_clock::{FakeClock, START};
 use futures_util::FutureExt;
+use futures_util::Sink;
 use serde_json::{Value, json};
+use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::Mutex;
+use std::task::{Context, Poll, Waker};
+use tokio::sync::Notify;
 use tokio::sync::mpsc;
 
 struct Rig {
@@ -1112,4 +1119,277 @@ async fn a_stop_terminates_every_socket_stops_the_reader_once_and_refuses_every_
         (0, 0),
         "with no socket open the reader was never started"
     );
+}
+
+// ------------------------------------------------------------------------------------------- the writer, the queue, stale timers
+
+/// A connection the test can stall: while the gate is shut, the first poll of a write is pending (the connection takes nothing).
+struct Gate {
+    open: Mutex<bool>,
+    waker: Mutex<Option<Waker>>,
+    /// Signalled each time a write is found pending.
+    stalled: Notify,
+    /// Signalled each time a message is written.
+    wrote: Notify,
+    written: Mutex<Vec<Message>>,
+}
+
+impl Gate {
+    fn new(open: bool) -> Arc<Gate> {
+        Arc::new(Gate {
+            open: Mutex::new(open),
+            waker: Mutex::new(None),
+            stalled: Notify::new(),
+            wrote: Notify::new(),
+            written: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn set(&self, open: bool) {
+        *self.open.lock().unwrap() = open;
+        if open && let Some(w) = self.waker.lock().unwrap().take() {
+            w.wake();
+        }
+    }
+
+    fn written(&self) -> usize {
+        self.written.lock().unwrap().len()
+    }
+
+    /// Returns once `n` messages have been written; a bound of 5 s of real time only ever matters to a failing test.
+    async fn until_written(&self, n: usize) {
+        while self.written() < n {
+            tokio::time::timeout(std::time::Duration::from_secs(5), self.wrote.notified())
+                .await
+                .expect("the writes happen");
+        }
+    }
+}
+
+struct Stalled(Arc<Gate>);
+
+impl Sink<Message> for Stalled {
+    type Error = std::convert::Infallible;
+
+    fn poll_ready(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        if *self.0.open.lock().unwrap() {
+            return Poll::Ready(Ok(()));
+        }
+        *self.0.waker.lock().unwrap() = Some(cx.waker().clone());
+        self.0.stalled.notify_one();
+        Poll::Pending
+    }
+
+    fn start_send(self: Pin<&mut Self>, item: Message) -> Result<(), Self::Error> {
+        self.0.written.lock().unwrap().push(item);
+        self.0.wrote.notify_one();
+        Ok(())
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_close(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+// @spec DSRV-WS-002, DASH-AV-AVR-013, DASH-AV-AVR-004
+#[tokio::test]
+async fn a_ping_the_connection_has_not_taken_counts_as_buffered_so_the_send_queued_behind_it_is_stuck_at_5_s()
+ {
+    let r = rig();
+    let ticket = r
+        .relay
+        .admit(Listener::Full, false, Some("127.0.0.1"))
+        .unwrap();
+    let (tx, rx) = mpsc::unbounded_channel();
+    let conn = Arc::new(ticket.join(tx).expect("the relay runs"));
+    let gate = Gate::new(true);
+    let writer = tokio::spawn(run_writer(
+        Stalled(gate.clone()),
+        rx,
+        conn.clone(),
+        Arc::new(Notify::new()),
+    ));
+    gate.until_written(2).await; // the connect pair
+    gate.set(false);
+    r.clock.advance(10_000); // the ping, which the connection does not take
+    tokio::time::timeout(std::time::Duration::from_secs(5), gate.stalled.notified())
+        .await
+        .expect("the writer has begun the ping");
+    r.zoom(2.0); // a view, queued behind the ping, its 5 s limit running
+    r.clock.advance(4_999);
+    assert!(
+        conn.killed().notified().now_or_never().is_none(),
+        "not terminated at 4999 ms"
+    );
+    r.clock.advance(1);
+    assert!(
+        conn.killed().notified().now_or_never().is_some(),
+        "the send queued behind an unwritten ping is stuck at 5 s, as a ping's bytes count in bufferedAmount"
+    );
+    writer.abort();
+}
+
+// @spec DSRV-WS-002
+#[tokio::test]
+async fn no_ping_is_queued_while_the_one_before_it_is_unwritten_and_a_socket_holds_at_most_a_text_a_ping_and_a_close()
+ {
+    let r = rig();
+    let mut a = r.page();
+    // The writer never reports a ping: an answering socket is never silent, and the queue holds the one ping.
+    for _ in 0..6 {
+        r.clock.advance(10_000);
+        a.conn.as_ref().unwrap().pong();
+    }
+    a.pump();
+    assert_eq!(a.pings, 1, "one ping is waiting, no more");
+    a.conn.as_ref().unwrap().ping_sent();
+    r.clock.advance(10_000);
+    a.pump();
+    assert_eq!(
+        a.pings, 2,
+        "the next ping goes once the writer has written the first"
+    );
+    // A text is queued only while the socket is free of one, a close once: three items at most.
+    for _ in 0..50 {
+        r.zoom(3.0);
+        r.zoom(1.0);
+    }
+    assert!(a.rx.len() <= 3, "{} items queued", a.rx.len());
+}
+
+/// A clock whose timers are cleared without being stopped: what `clear` cannot recall still runs, as a timer task that has already
+/// removed itself does on the system clock. The test fires them by hand.
+type Callback = Box<dyn FnOnce() + Send>;
+
+struct Racy {
+    next: Mutex<u64>,
+    timeouts: Mutex<Vec<Option<Callback>>>,
+}
+
+impl Clock for Racy {
+    fn now(&self) -> f64 {
+        START
+    }
+
+    fn set_interval(&self, _: Arc<dyn Fn() + Send + Sync>, _: u64) -> TimerId {
+        let mut n = self.next.lock().unwrap();
+        *n += 1;
+        *n
+    }
+
+    fn set_timeout(&self, f: Box<dyn FnOnce() + Send>, _: u64) -> TimerId {
+        self.timeouts.lock().unwrap().push(Some(f));
+        let mut n = self.next.lock().unwrap();
+        *n += 1;
+        *n
+    }
+
+    fn clear(&self, _: TimerId) {}
+}
+
+// @spec DASH-AV-AVR-013, DSRV-WS-018
+#[tokio::test]
+async fn a_send_timer_that_could_not_be_cleared_and_fires_after_the_next_send_began_leaves_that_send_alone()
+ {
+    let clock = Arc::new(Racy {
+        next: Mutex::new(0),
+        timeouts: Mutex::new(Vec::new()),
+    });
+    let relay = Relay::new(RelayDeps {
+        bus: FakeBus::new(),
+        applied: Arc::new(AppliedView::new()),
+        clock: clock.clone(),
+    });
+    let ticket = relay
+        .admit(Listener::Full, false, Some("127.0.0.1"))
+        .unwrap();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let conn = ticket.join(tx).expect("the relay runs");
+    let take = |i: usize| clock.timeouts.lock().unwrap()[i].take().unwrap();
+    let first = take(0); // the view's 5 s timer
+    conn.sent(Slot::View, true); // the status goes out next, with a timer of its own
+    conn.set_buffered(true); // its write is begun and the connection has not taken it
+    first(); // the first timer fires although it was cleared
+    assert!(
+        conn.killed().notified().now_or_never().is_none(),
+        "a stale timer does not end a send that began after it"
+    );
+    take(1)(); // the status's own timer, 5 s on
+    assert!(
+        conn.killed().notified().now_or_never().is_some(),
+        "the current send's timer still ends a stuck send"
+    );
+}
+
+// @spec DASH-AV-AVR-018, DSRV-RTE-108
+#[tokio::test]
+async fn the_renderers_pages_are_in_the_order_the_sockets_completed_their_handshakes() {
+    let r = rig();
+    let earlier = r
+        .relay
+        .admit(Listener::Full, false, Some("127.0.0.1"))
+        .unwrap();
+    let later = r
+        .relay
+        .admit(Listener::Full, false, Some("127.0.0.1"))
+        .unwrap();
+    let (tx_a, _rx_a) = mpsc::unbounded_channel();
+    let (tx_b, _rx_b) = mpsc::unbounded_channel();
+    let _first = later.join(tx_a).expect("the relay runs");
+    r.clock.advance(1_000);
+    let _second = earlier.join(tx_b).expect("the relay runs");
+    let sinces: Vec<f64> = r.renderer()["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["since"].as_f64().unwrap())
+        .collect();
+    assert_eq!(
+        sinces,
+        [START, START + 1_000.0],
+        "the socket that joined first is listed first, whichever was admitted first"
+    );
+}
+
+// @spec DSRV-WS-015, DSRV-WS-019
+#[tokio::test(start_paused = true)]
+async fn a_wait_for_the_sockets_that_gives_up_after_10_s_logs_how_many_are_left() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dispatch, out) = common::logged(tmp.path());
+    let r = rig_with(Some(&dispatch));
+    let _page = r.page();
+    let _lan = r.join(Listener::Lan, false, "127.0.0.1");
+    r.relay.stop();
+    r.relay.drained().await;
+    let lines: Vec<_> = out
+        .entries()
+        .into_iter()
+        .filter(|e| e["msg"].as_str().is_some_and(|m| m.contains("still open")))
+        .collect();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["level"], 40, "a warning");
+    assert_eq!(lines[0]["sockets"], 2);
+}
+
+// @spec DSRV-WS-010, DSRV-WS-014, DSRV-WS-017
+#[tokio::test(start_paused = true)]
+async fn the_waits_after_a_refused_message_end_at_the_relays_terminate_whatever_they_wait_for() {
+    // The close frame is not written (a peer that reads nothing) and the peer sends nothing: without the terminate the waits run their
+    // 30 s and 1 s on the clock.
+    let kill = Notify::new();
+    let close_sent = Notify::new();
+    let mut incoming = futures_util::stream::pending::<Result<Message, axum::Error>>();
+    kill.notify_one();
+    let start = tokio::time::Instant::now();
+    end_refused(&close_sent, &kill, &mut incoming).await;
+    assert_eq!(start.elapsed(), std::time::Duration::ZERO);
+    // And with no terminate they run out: the 30 s for the close frame's write, then the 1 s of discarding.
+    let kill = Notify::new();
+    let start = tokio::time::Instant::now();
+    end_refused(&close_sent, &kill, &mut incoming).await;
+    assert_eq!(start.elapsed(), std::time::Duration::from_secs(31));
 }

@@ -328,6 +328,7 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tower",
  "tracing",
+ "tungstenite 0.29.0",
  "url",
 ]
 

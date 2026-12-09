@@ -16,7 +16,7 @@ use axum::http::header::{
     X_CONTENT_TYPE_OPTIONS,
 };
 use axum::http::request::Parts;
-use axum::http::{HeaderName, HeaderValue, Method, StatusCode};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use bytes::Bytes;
 use cohost_store::token::BearerResult;
@@ -124,8 +124,11 @@ pub fn gate_refusal(busy: bool) -> Response {
 
 /// The body of a model: 64 KiB reads of the open file on the blocking pool, one at a time as the connection takes them. A file that
 /// ends before its length, or fails to read, ends the stream in an error, which cuts the connection; the file closes when the stream is
-/// dropped, whether it ended or the client left (DSRV-RTE-088).
-fn file_body(file: File, len: u64) -> Body {
+/// dropped, whether it ended or the client left (DSRV-RTE-088). It declares the length `len` it was given and sends no more than that:
+/// a file that grew since is sent to `len` (DSRV-RTE-098), one that shrank ends the stream in an error (DSRV-RTE-097).
+// @spec DSRV-RTE-088, DSRV-RTE-097, DSRV-RTE-098
+#[doc(hidden)]
+pub fn file_body(file: File, len: u64) -> Body {
     let stream =
         futures_util::stream::unfold((Arc::new(file), 0u64), move |(file, at)| async move {
             if at >= len {
@@ -290,10 +293,20 @@ async fn list(app: &Arc<App>) -> Result<Response, Fail> {
 
 // ---------------------------------------------------------------------------------------------------------------------- delete
 
-/// What follows the gate of `DELETE /avatar/models/<name>`: the name, then, holding the applied view's lock, the listing, the applied
+/// The work of `DELETE /avatar/models/<name>`: the gate, the name, then, holding the applied view's lock, the listing, the applied
 /// check and the removal (DASH-AV-MDL-033 to -036, DSRV-RTE-092).
 // @spec DASH-AV-MDL-034, DASH-AV-MDL-035, DASH-AV-MDL-036, DASH-AV-AVR-028, DSRV-RTE-092, DSRV-RTE-093
-async fn delete_named(app: Arc<App>, raw: String) -> Result<Response, Fail> {
+async fn delete_named(
+    app: Arc<App>,
+    method: Method,
+    headers: HeaderMap,
+    raw: String,
+) -> Result<Response, Fail> {
+    match app.gate.authorized(&method, &headers).await {
+        Ok(BearerResult::Ok) => {}
+        Ok(other) => return Ok(gate_refusal(other == BearerResult::Busy)),
+        Err(e) => return Err(Fail::Error(format!("StoreError: {}", e.message))),
+    }
     let gone = "no stored model has that name";
     let Some(name) = decoded_name(&raw) else {
         return not_found(gone);
@@ -329,16 +342,17 @@ async fn delete_named(app: Arc<App>, raw: String) -> Result<Response, Fail> {
     Ok(json_answer(StatusCode::OK, r#"{"ok":true}"#.into()))
 }
 
-/// `DELETE /avatar/models/<name>`: the gate in the model routes' own form, then the work, which runs to its end when the client leaves.
+/// `DELETE /avatar/models/<name>`: a request with no body has its whole work after the body, so the gate and what follows run to
+/// their end when the client leaves (DSRV-RTE-092).
 // @spec DASH-AV-MDL-033, DSRV-RTE-091, DSRV-RTE-092
 async fn delete(app: &Arc<App>, parts: &Parts, raw: &str) -> Result<Response, Fail> {
-    match app.gate.authorized(&parts.method, &parts.headers).await {
-        Ok(BearerResult::Ok) => {}
-        Ok(other) => return Ok(gate_refusal(other == BearerResult::Busy)),
-        Err(e) => return Err(Fail::Error(format!("StoreError: {}", e.message))),
-    }
-    let (app, raw) = (app.clone(), raw.to_string());
-    to_the_end(async move { delete_named(app, raw).await }).await
+    let (app, method, headers, raw) = (
+        app.clone(),
+        parts.method.clone(),
+        parts.headers.clone(),
+        raw.to_string(),
+    );
+    to_the_end(async move { delete_named(app, method, headers, raw).await }).await
 }
 
 // ---------------------------------------------------------------------------------------------------------------------- routes

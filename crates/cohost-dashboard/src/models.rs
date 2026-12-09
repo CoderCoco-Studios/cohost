@@ -905,17 +905,14 @@ impl ModelStore {
             .collect())
     }
 
-    /// Unlinks the stored model `name` from this store's own folder (DSRV-RTE-093).
+    /// Unlinks the entry `name` of this store's own folder (DSRV-RTE-093).
     // @spec DSRV-RTE-093
     ///
-    /// Only a regular file is unlinked, judged without following a link, and a directory is never removed: an entry that is not a
-    /// regular file when it is looked at (a link or a directory that took the name since the listing) is reported as missing.
+    /// The path is built here from a `ModelName` and handed to `unlink` as it is: `unlink` never follows a link in the last component
+    /// and never removes a directory (it fails `EISDIR`), so an entry that became a link or a directory since the listing is
+    /// answered as Node's `unlink` answers it.
     pub fn remove(&self, name: &ModelName) -> io::Result<()> {
-        let path = self.dir.join(name.as_str());
-        if !std::fs::symlink_metadata(&path)?.is_file() {
-            return Err(io::Error::from_raw_os_error(libc::ENOENT));
-        }
-        std::fs::remove_file(&path)
+        std::fs::remove_file(self.dir.join(name.as_str()))
     }
 
     /// `sweep` on the blocking pool.

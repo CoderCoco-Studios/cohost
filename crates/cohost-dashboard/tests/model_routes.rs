@@ -5,7 +5,7 @@ mod common;
 use cohost_dashboard::avatar::AvatarModels;
 use cohost_dashboard::config::Framing;
 use cohost_dashboard::listeners::{ListenerOptions, Listeners, Timeouts, start_listeners};
-use cohost_dashboard::model_routes::{gate_refusal, not_modified, open_model};
+use cohost_dashboard::model_routes::{file_body, gate_refusal, not_modified, open_model};
 use cohost_dashboard::models::{
     JudgeEvent, MODEL_MAX_COUNT, ModelLimits, ModelName, ModelStore, models_dir,
 };
@@ -573,7 +573,66 @@ fn a_model_file_is_opened_without_following_a_link_and_only_when_it_is_a_regular
     }
 }
 
-// @spec DSRV-RTE-088
+/// The body of the file `bytes` opened by `open_model`, with `change` made to the file after the open, as the bytes the stream sent or
+/// the error it ended in.
+async fn streamed_after(bytes: &[u8], change: impl FnOnce(&Path)) -> Result<Vec<u8>, axum::Error> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("M.vrm");
+    std::fs::write(&path, bytes).unwrap();
+    let opened = open_model(&path).unwrap();
+    change(&path);
+    let body = file_body(opened.file, opened.len);
+    axum::body::to_bytes(body, usize::MAX)
+        .await
+        .map(|b| b.to_vec())
+}
+
+// @spec DSRV-RTE-097
+#[tokio::test]
+async fn a_file_that_shrinks_after_it_was_opened_ends_the_body_in_an_error_after_the_bytes_it_still_holds()
+ {
+    let all = model("s", 200 * 1024);
+    let kept = 100 * 1024;
+    let got = streamed_after(&all, |p| {
+        File::options()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .set_len(kept as u64)
+            .unwrap();
+    })
+    .await;
+    assert!(got.is_err(), "a short file is an error, not a short body");
+    let got = streamed_after(&all, |p| {
+        std::fs::File::options()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .set_len(0)
+            .unwrap();
+    })
+    .await;
+    assert!(got.is_err(), "an emptied file is an error too");
+}
+
+// @spec DSRV-RTE-098
+#[tokio::test]
+async fn a_file_that_grows_after_it_was_opened_is_sent_to_the_declared_length_and_no_more() {
+    let all = model("g", 100 * 1024);
+    let got = streamed_after(&all, |p| {
+        use std::io::Write;
+        let mut f = File::options().append(true).open(p).unwrap();
+        f.write_all(&[7u8; 70 * 1024]).unwrap();
+    })
+    .await
+    .expect("a longer file is not an error");
+    assert!(
+        got == all,
+        "exactly the declared length, the first bytes of the file"
+    );
+}
+
+// @spec DSRV-RTE-088, DSRV-RTE-097
 #[tokio::test]
 async fn a_large_model_is_streamed_a_client_that_leaves_closes_the_file_and_a_file_that_ends_early_cuts_the_connection()
  {
@@ -1142,7 +1201,7 @@ async fn deleting_a_stored_model_that_is_not_applied_removes_it_by_any_ascii_cas
 
 // @spec DSRV-RTE-093, DSRV-RTE-087
 #[test]
-fn the_store_unlinks_only_a_regular_file_of_its_own_folder_never_a_link_target_and_never_a_directory()
+fn the_store_unlinks_the_entry_of_its_own_folder_without_following_a_link_and_never_removes_a_directory()
  {
     let dir = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
@@ -1156,23 +1215,105 @@ fn the_store_unlinks_only_a_regular_file_of_its_own_folder_never_a_link_target_a
     let name = |n: &str| ModelName::new(n).unwrap();
     store.remove(&name("Real.vrm")).unwrap();
     assert!(!folder.join("Real.vrm").exists());
-    for n in ["Dir.vrm", "Link.vrm", "Missing.vrm"] {
-        assert!(store.remove(&name(n)).is_err(), "{n}");
-    }
+    store.remove(&name("Link.vrm")).unwrap();
+    assert!(
+        std::fs::symlink_metadata(folder.join("Link.vrm")).is_err(),
+        "a link is unlinked"
+    );
+    assert_eq!(
+        std::fs::read(outside.path().join("secret.vrm")).unwrap(),
+        b"secret",
+        "the link's target is untouched"
+    );
+    let e = store.remove(&name("Dir.vrm")).unwrap_err();
+    assert_eq!(e.raw_os_error(), Some(libc::EISDIR));
     assert!(
         folder.join("Dir.vrm").is_dir(),
         "a directory is never removed"
     );
-    assert!(
-        std::fs::symlink_metadata(folder.join("Link.vrm")).is_ok()
-            && outside.path().join("secret.vrm").exists(),
-        "a link is neither followed nor removed"
+    let e = store.remove(&name("Missing.vrm")).unwrap_err();
+    assert_eq!(e.raw_os_error(), Some(libc::ENOENT));
+}
+
+/// Deletes `Gone.vrm` with the entry swapped, once the delete has listed it as a regular file, by `swap`; the answer is the delete's.
+async fn delete_swapped_after_the_listing(
+    r: &Rig,
+    p: Parked,
+    swap: impl FnOnce(&Path) + Send,
+) -> Resp {
+    p.armed.store(true, Ordering::SeqCst);
+    let (entered, release) = (p.entered, p.release);
+    let folder = r.models.clone();
+    let swapper = async move {
+        let (name, release) = tokio::task::spawn_blocking(move || {
+            (
+                entered
+                    .recv_timeout(Duration::from_secs(10))
+                    .expect("the delete reached its listing"),
+                release,
+            )
+        })
+        .await
+        .unwrap();
+        assert_eq!(name, "Gone.vrm");
+        swap(&folder);
+        release.send(()).unwrap();
+    };
+    let (answer, ()) = tokio::join!(r.delete("Gone.vrm"), swapper);
+    answer
+}
+
+// @spec DSRV-RTE-093
+#[tokio::test]
+async fn an_entry_swapped_for_a_link_after_the_listing_is_unlinked_and_the_target_outside_stays() {
+    let (make, p) = parked();
+    let r = rig_with(&[], "", Some(make), ModelLimits::default()).await;
+    seed_file(&r.models, "Gone.vrm", &model("g", 8));
+    let outside = tempfile::tempdir().unwrap();
+    let target = outside.path().join("secret.vrm");
+    std::fs::write(&target, b"secret").unwrap();
+    let t = target.clone();
+    let x = delete_swapped_after_the_listing(&r, p, move |folder| {
+        std::fs::remove_file(folder.join("Gone.vrm")).unwrap();
+        symlink(&t, folder.join("Gone.vrm")).unwrap();
+    })
+    .await;
+    assert_eq!(x.status, 200, "{}", x.text());
+    assert!(r.ls().is_empty(), "the link is gone");
+    assert_eq!(std::fs::read(&target).unwrap(), b"secret");
+}
+
+// @spec DSRV-RTE-093
+#[tokio::test]
+async fn an_entry_swapped_for_a_directory_after_the_listing_is_nodes_eisdir_500_and_the_directory_stays()
+ {
+    let (make, p) = parked();
+    let r = rig_with(&[], "", Some(make), ModelLimits::default()).await;
+    seed_file(&r.models, "Gone.vrm", &model("g", 8));
+    let x = delete_swapped_after_the_listing(&r, p, |folder| {
+        std::fs::remove_file(folder.join("Gone.vrm")).unwrap();
+        std::fs::create_dir(folder.join("Gone.vrm")).unwrap();
+    })
+    .await;
+    assert_eq!(x.status, 500);
+    assert_eq!(
+        x.text(),
+        format!(
+            "Error: EISDIR: illegal operation on a directory, unlink '{}'",
+            r.models.join("Gone.vrm").display()
+        )
     );
+    assert!(r.models.join("Gone.vrm").is_dir());
 }
 
 // @spec DSRV-RTE-093
 #[tokio::test]
 async fn a_failed_unlink_is_a_500_with_nodes_string_of_the_error_and_the_file_stays() {
+    // Root can write to a folder whatever its mode, so the unlink would succeed.
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("skipped: the effective uid is 0, which a 0555 folder does not stop");
+        return;
+    }
     let r = rig(&[("Aiko.vrm", model("a", 8))], "").await;
     std::fs::set_permissions(&r.models, std::fs::Permissions::from_mode(0o555)).unwrap();
     let x = r.delete("Aiko.vrm").await;
@@ -1319,6 +1460,45 @@ async fn a_delete_whose_client_has_left_runs_to_its_end_and_removes_the_file() {
     let folder = r.models.clone();
     eventually(
         "the file of a delete whose client left is still there",
+        || !folder.join("Gone.vrm").exists(),
+    )
+    .await;
+}
+
+// @spec DSRV-RTE-092
+#[tokio::test]
+async fn a_delete_whose_client_leaves_during_the_gate_check_is_still_made() {
+    let r = rig(&[("Gone.vrm", model("g", 8))], "").await;
+    // The gate reads the verifier on the blocking pool under the settings store's lock: holding that lock holds the check.
+    let (locked_tx, locked) = channel::<()>();
+    let (release, release_rx) = channel::<()>();
+    let store = r.app.store.clone();
+    let holder = std::thread::spawn(move || {
+        let _held = store.lock().unwrap();
+        locked_tx.send(()).unwrap();
+        let _ = release_rx.recv();
+    });
+    locked.recv_timeout(Duration::from_secs(10)).unwrap();
+    let before = Arc::strong_count(&r.app.store);
+    let mut s = TcpStream::connect(("127.0.0.1", r.port)).await.unwrap();
+    let request = format!(
+        "DELETE /avatar/models/Gone.vrm HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {TOKEN}\r\n\r\n",
+        r.port
+    );
+    s.write_all(request.as_bytes()).await.unwrap();
+    // The check's job on the blocking pool owns a clone of the store until it has the lock and is done.
+    eventually("the gate's check never began", || {
+        Arc::strong_count(&r.app.store) > before
+    })
+    .await;
+    drop(s); // the client leaves during the gate check
+    // The server's reactor has seen the close once it has answered a request made after it, on another connection.
+    assert_eq!(get(r.port, "/avatar/models").await.status, 200);
+    release.send(()).unwrap();
+    holder.join().unwrap();
+    let folder = r.models.clone();
+    eventually(
+        "the file of a delete whose client left during the gate check is still there",
         || !folder.join("Gone.vrm").exists(),
     )
     .await;

@@ -449,11 +449,63 @@ pub fn handle_docs(
 
 // ------------------------------------------------------------------------------------------------------------- the avatar page
 
-/// `GET`/`HEAD /avatar` (DASH-AV-AVP-001, DASH-AV-AVP-002, DSRV-RTE-096). Stub until the code step.
+/// The renderer page's Content-Security-Policy: its own script and style, `blob:` and `data:` images and fetches, nothing else
+/// (DASH-AV-AVP-002).
+const AVATAR_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' blob: data:; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
+/// The not-built page loads nothing: its one style is inline, and no script, image or frame is allowed (DASH-AV-AVP-001).
+const AVATAR_NOT_BUILT_CSP: &str =
+    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'";
+
+/// The page `GET /avatar` answers while the renderer page is not built: loads nothing, names the command that builds it.
+const AVATAR_NOT_BUILT: &str = r##"<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Avatar renderer not built</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem}code{background:#8882;padding:.1em .3em;border-radius:4px}</style></head>
+<body><h1>Avatar renderer not built</h1>
+<p>The avatar renderer page has not been built yet. Run <code>mise run build</code> in the repository, then reload this page.</p></body></html>
+"##;
+
+/// `GET`/`HEAD /avatar`: the built `avatar.html`, read on each request as the bytes the file holds, with the fixed Content-Security-Policy,
+/// or the 503 not-built page when it is not a regular file. Served on both listeners. `None` for anything else.
+// @spec DASH-AV-AVP-001, DASH-AV-AVP-002, DSRV-RTE-096
 pub fn handle_avatar_page(
-    _dir: &Path,
-    _method: &Method,
-    _target: &Target,
+    dir: &Path,
+    method: &Method,
+    target: &Target,
 ) -> Option<Result<Response, Fail>> {
-    None
+    if target.path != "/avatar" || (method != Method::GET && method != Method::HEAD) {
+        return None;
+    }
+    let head = method == Method::HEAD;
+    let file = root_of(dir).join("avatar.html");
+    if !is_file(&file) {
+        return Some(send(
+            head,
+            StatusCode::SERVICE_UNAVAILABLE,
+            &[
+                ("content-type", HTML.into()),
+                ("cache-control", "no-store".into()),
+                ("content-length", AVATAR_NOT_BUILT.len().to_string()),
+                ("x-content-type-options", "nosniff".into()),
+                ("content-security-policy", AVATAR_NOT_BUILT_CSP.into()),
+            ],
+            AVATAR_NOT_BUILT.as_bytes().to_vec(),
+        ));
+    }
+    let body = match std::fs::read(&file) {
+        Ok(body) => body,
+        Err(e) => return Some(Err(Fail::io(&e, "open", &file))),
+    };
+    Some(send(
+        head,
+        StatusCode::OK,
+        &[
+            ("content-type", HTML.into()),
+            ("cache-control", "no-cache".into()),
+            ("content-length", body.len().to_string()),
+            ("content-security-policy", AVATAR_CSP.into()),
+            ("x-content-type-options", "nosniff".into()),
+        ],
+        body,
+    ))
 }

@@ -907,8 +907,15 @@ impl ModelStore {
 
     /// Unlinks the stored model `name` from this store's own folder (DSRV-RTE-093).
     // @spec DSRV-RTE-093
-    pub fn remove(&self, _name: &ModelName) -> io::Result<()> {
-        unimplemented!("slice 6b: the removal")
+    ///
+    /// Only a regular file is unlinked, judged without following a link, and a directory is never removed: an entry that is not a
+    /// regular file when it is looked at (a link or a directory that took the name since the listing) is reported as missing.
+    pub fn remove(&self, name: &ModelName) -> io::Result<()> {
+        let path = self.dir.join(name.as_str());
+        if !std::fs::symlink_metadata(&path)?.is_file() {
+            return Err(io::Error::from_raw_os_error(libc::ENOENT));
+        }
+        std::fs::remove_file(&path)
     }
 
     /// `sweep` on the blocking pool.

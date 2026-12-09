@@ -50,7 +50,12 @@ impl Fake {
     }
 
     pub fn last(&self) -> Hit {
-        self.hits.lock().unwrap().last().cloned().expect("a request")
+        self.hits
+            .lock()
+            .unwrap()
+            .last()
+            .cloned()
+            .expect("a request")
     }
 }
 
@@ -116,7 +121,13 @@ pub fn response(status: u16, extra: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
     for (k, v) in extra {
         out.extend(format!("{k}: {v}\r\n").bytes());
     }
-    out.extend(format!("content-length: {}\r\nconnection: close\r\n\r\n", body.len()).bytes());
+    out.extend(
+        format!(
+            "content-length: {}\r\nconnection: close\r\n\r\n",
+            body.len()
+        )
+        .bytes(),
+    );
     out.extend_from_slice(body);
     out
 }
@@ -142,17 +153,14 @@ pub fn silent() -> Handler {
 
 /// A handler that writes the head of a 200 answer that declares `declared` bytes (`None`: no length, the body ends with the
 /// connection), then `chunk` repeated `times` times, then `end` (when `hang` is false the connection closes after).
-pub fn streamed(
-    head_extra: &'static str,
-    chunk: Vec<u8>,
-    times: usize,
-    hang: bool,
-) -> Handler {
+pub fn streamed(head_extra: &'static str, chunk: Vec<u8>, times: usize, hang: bool) -> Handler {
     Arc::new(move |_, mut s| {
         let chunk = chunk.clone();
         Box::pin(async move {
             let _ = s
-                .write_all(format!("HTTP/1.1 200 OK\r\n{head_extra}connection: close\r\n\r\n").as_bytes())
+                .write_all(
+                    format!("HTTP/1.1 200 OK\r\n{head_extra}connection: close\r\n\r\n").as_bytes(),
+                )
                 .await;
             for _ in 0..times {
                 if s.write_all(&chunk).await.is_err() {

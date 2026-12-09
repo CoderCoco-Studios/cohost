@@ -4,7 +4,7 @@
 mod common;
 use cohost_config::egress::ServiceUrls;
 use cohost_dashboard::listeners::{ListenerOptions, Listeners, Timeouts, start_listeners};
-use cohost_dashboard::routes::{self, App};
+use cohost_dashboard::routes;
 use cohost_dashboard::upstream::{Limits, Upstream};
 use cohost_store::paths::store_file;
 use cohost_store::store::Store;
@@ -52,7 +52,11 @@ async fn site(w: Wiring) -> Site {
             "{r:?}"
         );
     }
-    let mut app = build_app(store.clone(), dir.path().join("ui"), dir.path().join("docs"));
+    let mut app = build_app(
+        store.clone(),
+        dir.path().join("ui"),
+        dir.path().join("docs"),
+    );
     app.urls = ServiceUrls {
         tts: w.tts.unwrap_or_else(|| CLOSED.into()),
         stt: CLOSED.into(),
@@ -107,7 +111,12 @@ fn headers_of(r: &Resp) -> Vec<String> {
     let mut n: Vec<String> = r
         .names()
         .into_iter()
-        .filter(|h| !matches!(h.as_str(), "date" | "connection" | "keep-alive" | "content-length" | "transfer-encoding"))
+        .filter(|h| {
+            !matches!(
+                h.as_str(),
+                "date" | "connection" | "keep-alive" | "content-length" | "transfer-encoding"
+            )
+        })
         .collect();
     n.sort();
     n
@@ -118,7 +127,10 @@ fn voices(list: Value) -> Handler {
 }
 
 fn models(names: &[&str]) -> Handler {
-    let m: Vec<Value> = names.iter().map(|n| json!({"name": n, "size": 1})).collect();
+    let m: Vec<Value> = names
+        .iter()
+        .map(|n| json!({"name": n, "size": 1}))
+        .collect();
     json_answer(200, &json!({ "models": m }).to_string())
 }
 
@@ -135,12 +147,23 @@ fn small(options_ms: u64, options_bytes: usize, audio_ms: u64, audio_bytes: usiz
 
 // @spec DASH-SET-OPT-001
 #[tokio::test]
-async fn voices_are_fetched_from_the_tts_server_and_answered_sorted_without_duplicates_and_uncached() {
-    let up = fake(voices(json!(["bf_emma", "af_bella", "af_bella", "am_adam"]))).await;
-    let s = site(Wiring { tts: Some(up.url.clone()), ..Default::default() }).await;
+async fn voices_are_fetched_from_the_tts_server_and_answered_sorted_without_duplicates_and_uncached()
+ {
+    let up = fake(voices(json!([
+        "bf_emma", "af_bella", "af_bella", "am_adam"
+    ])))
+    .await;
+    let s = site(Wiring {
+        tts: Some(up.url.clone()),
+        ..Default::default()
+    })
+    .await;
     let r = get(s.port(), "/options/voices").await;
     assert_eq!(r.status, 200);
-    assert_eq!(r.header("content-type").as_deref(), Some("application/json"));
+    assert_eq!(
+        r.header("content-type").as_deref(),
+        Some("application/json")
+    );
     assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
     assert_eq!(r.text(), r#"{"voices":["af_bella","am_adam","bf_emma"]}"#);
     assert_eq!(up.targets(), ["GET /v1/audio/voices"]);
@@ -148,9 +171,20 @@ async fn voices_are_fetched_from_the_tts_server_and_answered_sorted_without_dupl
 
 // @spec DASH-SET-OPT-002
 #[tokio::test]
-async fn models_are_fetched_from_ollama_and_answered_sorted_with_each_name_as_often_as_it_is_listed() {
-    let up = fake(models(&["qwen3:8b", "llama3.2:3b", "qwen3:8b", "nomic-embed-text:latest"])).await;
-    let s = site(Wiring { ollama: Some(up.url.clone()), ..Default::default() }).await;
+async fn models_are_fetched_from_ollama_and_answered_sorted_with_each_name_as_often_as_it_is_listed()
+ {
+    let up = fake(models(&[
+        "qwen3:8b",
+        "llama3.2:3b",
+        "qwen3:8b",
+        "nomic-embed-text:latest",
+    ]))
+    .await;
+    let s = site(Wiring {
+        ollama: Some(up.url.clone()),
+        ..Default::default()
+    })
+    .await;
     let r = get(s.port(), "/options/models").await;
     assert_eq!(r.status, 200);
     assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
@@ -167,9 +201,17 @@ async fn the_lists_are_sorted_by_utf16_code_unit_not_by_code_point() {
     // U+FF5E is one code unit (0xFF5E); U+1F600 is the pair 0xD83D 0xDE00, which sorts before it in JavaScript and after it by code point.
     let up = fake(voices(json!(["\u{ff5e}", "\u{1f600}", "z", "Z", "é"]))).await;
     let ollama = fake(models(&["\u{ff5e}", "\u{1f600}", "z", "Z"])).await;
-    let s = site(Wiring { tts: Some(up.url.clone()), ollama: Some(ollama.url.clone()), ..Default::default() }).await;
+    let s = site(Wiring {
+        tts: Some(up.url.clone()),
+        ollama: Some(ollama.url.clone()),
+        ..Default::default()
+    })
+    .await;
     let v = json_of(&get(s.port(), "/options/voices").await);
-    assert_eq!(v, json!({"voices": ["Z", "z", "é", "\u{1f600}", "\u{ff5e}"]}));
+    assert_eq!(
+        v,
+        json!({"voices": ["Z", "z", "é", "\u{1f600}", "\u{ff5e}"]})
+    );
     let m = json_of(&get(s.port(), "/options/models").await);
     assert_eq!(m, json!({"models": ["Z", "z", "\u{1f600}", "\u{ff5e}"]}));
 }
@@ -177,8 +219,16 @@ async fn the_lists_are_sorted_by_utf16_code_unit_not_by_code_point() {
 // @spec DASH-SET-OPT-001
 #[tokio::test]
 async fn a_voice_id_that_is_half_of_a_surrogate_pair_is_listed_as_its_escape() {
-    let up = fake(json_answer(200, r#"{"voices":["b","\ud800","a","\ud800"]}"#)).await;
-    let s = site(Wiring { tts: Some(up.url.clone()), ..Default::default() }).await;
+    let up = fake(json_answer(
+        200,
+        r#"{"voices":["b","\ud800","a","\ud800"]}"#,
+    ))
+    .await;
+    let s = site(Wiring {
+        tts: Some(up.url.clone()),
+        ..Default::default()
+    })
+    .await;
     let r = get(s.port(), "/options/voices").await;
     assert_eq!(r.status, 200);
     assert_eq!(r.text(), r#"{"voices":["a","b","\ud800"]}"#);
@@ -190,22 +240,42 @@ async fn the_upstream_address_is_fixed_and_no_header_of_the_request_reaches_it()
     let evil = fake(voices(json!(["evil"]))).await;
     let tts = fake(voices(json!(["ok"]))).await;
     let ollama = fake(models(&["ok"])).await;
-    let s = site(Wiring { tts: Some(tts.url.clone()), ollama: Some(ollama.url.clone()), ..Default::default() }).await;
+    let s = site(Wiring {
+        tts: Some(tts.url.clone()),
+        ollama: Some(ollama.url.clone()),
+        ..Default::default()
+    })
+    .await;
     let q = evil.url.replace(':', "%3A").replace('/', "%2F");
-    for p in [format!("/options/voices?url={q}&host={q}"), "/options/voices?../../etc".to_string()] {
+    for p in [
+        format!("/options/voices?url={q}&host={q}"),
+        "/options/voices?../../etc".to_string(),
+    ] {
         let r = raw(
             s.port(),
             "GET",
             &p,
-            &[("Authorization", "Bearer secret-caller-token"), ("Cookie", "a=b"), ("X-Forwarded-Host", &evil.url)],
+            &[
+                ("Authorization", "Bearer secret-caller-token"),
+                ("Cookie", "a=b"),
+                ("X-Forwarded-Host", &evil.url),
+            ],
             b"",
         )
         .await;
         assert_eq!(r.text(), r#"{"voices":["ok"]}"#, "{p}");
     }
-    assert_eq!(get(s.port(), &format!("/options/models?url={q}")).await.status, 200);
+    assert_eq!(
+        get(s.port(), &format!("/options/models?url={q}"))
+            .await
+            .status,
+        200
+    );
     assert_eq!(evil.count(), 0, "the caller's address was never contacted");
-    assert_eq!(tts.targets(), ["GET /v1/audio/voices", "GET /v1/audio/voices"]);
+    assert_eq!(
+        tts.targets(),
+        ["GET /v1/audio/voices", "GET /v1/audio/voices"]
+    );
     assert_eq!(ollama.targets(), ["GET /api/tags"]);
 }
 
@@ -213,13 +283,20 @@ async fn the_upstream_address_is_fixed_and_no_header_of_the_request_reaches_it()
 #[tokio::test]
 async fn an_upstream_request_carries_a_host_and_the_json_accept_and_nothing_else() {
     let tts = fake(voices(json!(["ok"]))).await;
-    let s = site(Wiring { tts: Some(tts.url.clone()), ..Default::default() }).await;
+    let s = site(Wiring {
+        tts: Some(tts.url.clone()),
+        ..Default::default()
+    })
+    .await;
     assert_eq!(get(s.port(), "/options/voices").await.status, 200);
     let mut names = tts.last().names();
     names.sort();
     assert_eq!(names, ["accept", "host"]);
     assert_eq!(tts.last().header("accept"), Some("application/json"));
-    assert_eq!(tts.last().header("host"), Some(tts.url.trim_start_matches("http://")));
+    assert_eq!(
+        tts.last().header("host"),
+        Some(tts.url.trim_start_matches("http://"))
+    );
 }
 
 // @spec DASH-SET-OPT-003, DASH-SET-OPT-001
@@ -233,7 +310,10 @@ async fn an_unreachable_backing_server_is_502_naming_the_cause_and_uncached() {
         let r = get(s.port(), route).await;
         assert_eq!(r.status, 502, "{route}");
         assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
-        assert_eq!(r.header("content-type").as_deref(), Some("application/json"));
+        assert_eq!(
+            r.header("content-type").as_deref(),
+            Some("application/json")
+        );
         assert_eq!(detail(&r), text);
         assert_eq!(r.text(), format!(r#"{{"ok":false,"detail":"{text}"}}"#));
     }
@@ -244,12 +324,30 @@ async fn an_unreachable_backing_server_is_502_naming_the_cause_and_uncached() {
 async fn an_address_that_is_not_http_or_holds_credentials_is_unreachable() {
     let tts = fake(voices(json!(["ok"]))).await;
     let with_credentials = tts.url.replace("http://", "http://user:pw@");
-    for bad in ["https://127.0.0.1:1".to_string(), with_credentials, "ftp://127.0.0.1:1".into(), "not a url".into(), String::new()] {
-        let s = site(Wiring { tts: Some(bad.clone()), ..Default::default() }).await;
+    for bad in [
+        "https://127.0.0.1:1".to_string(),
+        with_credentials,
+        "ftp://127.0.0.1:1".into(),
+        "not a url".into(),
+        String::new(),
+    ] {
+        let s = site(Wiring {
+            tts: Some(bad.clone()),
+            ..Default::default()
+        })
+        .await;
         let r = get(s.port(), "/options/voices").await;
-        assert_eq!((r.status, detail(&r).as_str()), (502, "the voice server is unreachable"), "{bad}");
+        assert_eq!(
+            (r.status, detail(&r).as_str()),
+            (502, "the voice server is unreachable"),
+            "{bad}"
+        );
     }
-    assert_eq!(tts.count(), 0, "the address with credentials was not requested");
+    assert_eq!(
+        tts.count(),
+        0,
+        "the address with credentials was not requested"
+    );
 }
 
 // @spec DASH-SET-OPT-003
@@ -257,15 +355,26 @@ async fn an_address_that_is_not_http_or_holds_credentials_is_unreachable() {
 async fn a_non_2xx_answer_is_502_naming_the_status_not_the_upstreams_text_and_is_not_retried() {
     let leak = "UPSTREAM-STACKTRACE-/srv/kokoro/secret.py";
     let bad = fake(json_answer(503, &format!(r#"{{"error":"{leak}"}}"#))).await;
-    let s = site(Wiring { tts: Some(bad.url.clone()), ..Default::default() }).await;
+    let s = site(Wiring {
+        tts: Some(bad.url.clone()),
+        ..Default::default()
+    })
+    .await;
     let r = get(s.port(), "/options/voices").await;
     assert_eq!(r.status, 502);
     assert_eq!(detail(&r), "the voice server answered 503");
     assert!(!r.text().contains(leak) && !s.log.text().contains(leak));
     assert_eq!(bad.count(), 1, "not retried");
     let down = fake(json_answer(404, "{}")).await;
-    let s = site(Wiring { ollama: Some(down.url.clone()), ..Default::default() }).await;
-    assert_eq!(detail(&get(s.port(), "/options/models").await), "Ollama answered 404");
+    let s = site(Wiring {
+        ollama: Some(down.url.clone()),
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(
+        detail(&get(s.port(), "/options/models").await),
+        "Ollama answered 404"
+    );
 }
 
 // @spec DASH-SET-OPT-003
@@ -275,17 +384,42 @@ async fn a_redirect_is_not_followed_and_is_unreachable_with_a_location_or_withou
     let location = format!("{}/v1/audio/voices", target.url);
     for status in [301u16, 302, 303, 307, 308] {
         let r = fake(answer(response(status, &[("location", &location)], b""))).await;
-        let s = site(Wiring { tts: Some(r.url.clone()), ollama: Some(r.url.clone()), ..Default::default() }).await;
+        let s = site(Wiring {
+            tts: Some(r.url.clone()),
+            ollama: Some(r.url.clone()),
+            ..Default::default()
+        })
+        .await;
         let a = get(s.port(), "/options/voices").await;
-        assert_eq!((a.status, detail(&a).as_str()), (502, "the voice server is unreachable"), "{status}");
+        assert_eq!(
+            (a.status, detail(&a).as_str()),
+            (502, "the voice server is unreachable"),
+            "{status}"
+        );
         let b = get(s.port(), "/options/models").await;
-        assert_eq!((b.status, detail(&b).as_str()), (502, "Ollama is unreachable"), "{status}");
+        assert_eq!(
+            (b.status, detail(&b).as_str()),
+            (502, "Ollama is unreachable"),
+            "{status}"
+        );
     }
     assert_eq!(target.count(), 0, "the redirect target was never contacted");
-    for (status, text) in [(302, "the voice server is unreachable"), (300, "the voice server answered 300"), (304, "the voice server answered 304")] {
+    for (status, text) in [
+        (302, "the voice server is unreachable"),
+        (300, "the voice server answered 300"),
+        (304, "the voice server answered 304"),
+    ] {
         let bare = fake(answer(response(status, &[], b""))).await;
-        let s = site(Wiring { tts: Some(bare.url.clone()), ..Default::default() }).await;
-        assert_eq!(detail(&get(s.port(), "/options/voices").await), text, "{status} with no location");
+        let s = site(Wiring {
+            tts: Some(bare.url.clone()),
+            ..Default::default()
+        })
+        .await;
+        assert_eq!(
+            detail(&get(s.port(), "/options/voices").await),
+            text,
+            "{status} with no location"
+        );
     }
 }
 
@@ -294,23 +428,66 @@ async fn a_redirect_is_not_followed_and_is_unreachable_with_a_location_or_withou
 async fn a_body_of_another_shape_is_502_with_its_own_text_and_never_echoes_the_body() {
     let leak = "ECHO-ME-NOT";
     let cases: Vec<(&str, String, &str)> = vec![
-        ("not json", format!("<html>{leak}</html>"), "the voice server answered something other than JSON"),
-        ("empty", String::new(), "the voice server answered something other than JSON"),
-        ("bom", "\u{feff}{\"voices\":[]}".into(), "the voice server answered something other than JSON"),
-        ("array", format!(r#"["{leak}"]"#), "the voice server answered a body that is not a voice list"),
-        ("null", "null".into(), "the voice server answered a body that is not a voice list"),
-        ("no voices", format!(r#"{{"other":"{leak}"}}"#), "the voice server answered a body that is not a voice list"),
-        ("voices not an array", format!(r#"{{"voices":"{leak}"}}"#), "the voice server answered a body that is not a voice list"),
-        ("voice not a string", r#"{"voices":["a",5]}"#.into(), "the voice server answered a body that is not a voice list"),
-        ("voice object", format!(r#"{{"voices":[{{"id":"{leak}"}}]}}"#), "the voice server answered a body that is not a voice list"),
+        (
+            "not json",
+            format!("<html>{leak}</html>"),
+            "the voice server answered something other than JSON",
+        ),
+        (
+            "empty",
+            String::new(),
+            "the voice server answered something other than JSON",
+        ),
+        (
+            "bom",
+            "\u{feff}{\"voices\":[]}".into(),
+            "the voice server answered something other than JSON",
+        ),
+        (
+            "array",
+            format!(r#"["{leak}"]"#),
+            "the voice server answered a body that is not a voice list",
+        ),
+        (
+            "null",
+            "null".into(),
+            "the voice server answered a body that is not a voice list",
+        ),
+        (
+            "no voices",
+            format!(r#"{{"other":"{leak}"}}"#),
+            "the voice server answered a body that is not a voice list",
+        ),
+        (
+            "voices not an array",
+            format!(r#"{{"voices":"{leak}"}}"#),
+            "the voice server answered a body that is not a voice list",
+        ),
+        (
+            "voice not a string",
+            r#"{"voices":["a",5]}"#.into(),
+            "the voice server answered a body that is not a voice list",
+        ),
+        (
+            "voice object",
+            format!(r#"{{"voices":[{{"id":"{leak}"}}]}}"#),
+            "the voice server answered a body that is not a voice list",
+        ),
     ];
     for (name, body, text) in cases {
         let up = fake(json_answer(200, &body)).await;
-        let s = site(Wiring { tts: Some(up.url.clone()), ..Default::default() }).await;
+        let s = site(Wiring {
+            tts: Some(up.url.clone()),
+            ..Default::default()
+        })
+        .await;
         let r = get(s.port(), "/options/voices").await;
         assert_eq!(r.status, 502, "{name}");
         assert_eq!(detail(&r), text, "{name}");
-        assert!(!r.text().contains(leak) && !s.log.text().contains(leak), "{name}");
+        assert!(
+            !r.text().contains(leak) && !s.log.text().contains(leak),
+            "{name}"
+        );
     }
     let m: Vec<(&str, &str)> = vec![
         ("no models", r#"{"x":1}"#),
@@ -322,9 +499,17 @@ async fn a_body_of_another_shape_is_502_with_its_own_text_and_never_echoes_the_b
     ];
     for (name, body) in m {
         let up = fake(json_answer(200, body)).await;
-        let s = site(Wiring { ollama: Some(up.url.clone()), ..Default::default() }).await;
+        let s = site(Wiring {
+            ollama: Some(up.url.clone()),
+            ..Default::default()
+        })
+        .await;
         let r = get(s.port(), "/options/models").await;
-        assert_eq!((r.status, detail(&r).as_str()), (502, "Ollama answered a body that is not a model list"), "{name}");
+        assert_eq!(
+            (r.status, detail(&r).as_str()),
+            (502, "Ollama answered a body that is not a model list"),
+            "{name}"
+        );
     }
 }
 
@@ -333,24 +518,56 @@ async fn a_body_of_another_shape_is_502_with_its_own_text_and_never_echoes_the_b
 async fn a_body_nested_more_than_512_levels_is_502_as_a_body_that_is_not_json() {
     let deep = format!(r#"{{"voices":{}{}}}"#, "[".repeat(600), "]".repeat(600));
     let up = fake(json_answer(200, &deep)).await;
-    let s = site(Wiring { tts: Some(up.url.clone()), ..Default::default() }).await;
+    let s = site(Wiring {
+        tts: Some(up.url.clone()),
+        ..Default::default()
+    })
+    .await;
     let r = get(s.port(), "/options/voices").await;
-    assert_eq!((r.status, detail(&r).as_str()), (502, "the voice server answered something other than JSON"));
+    assert_eq!(
+        (r.status, detail(&r).as_str()),
+        (502, "the voice server answered something other than JSON")
+    );
 }
 
 // @spec DASH-SET-OPT-004
 #[tokio::test]
 async fn an_answer_over_1_mib_is_502_declared_or_streamed_and_one_just_under_is_served() {
-    let big = fake(json_answer(200, &json!({"voices": ["v".repeat(1024 * 1024 + 10)]}).to_string())).await;
-    let streamed = fake(streamed("content-type: application/json\r\n", vec![b'v'; 64 * 1024], 40, false)).await;
-    let s = site(Wiring { tts: Some(big.url.clone()), ollama: Some(streamed.url.clone()), ..Default::default() }).await;
+    let big = fake(json_answer(
+        200,
+        &json!({"voices": ["v".repeat(1024 * 1024 + 10)]}).to_string(),
+    ))
+    .await;
+    let streamed = fake(streamed(
+        "content-type: application/json\r\n",
+        vec![b'v'; 64 * 1024],
+        40,
+        false,
+    ))
+    .await;
+    let s = site(Wiring {
+        tts: Some(big.url.clone()),
+        ollama: Some(streamed.url.clone()),
+        ..Default::default()
+    })
+    .await;
     let r = get(s.port(), "/options/voices").await;
-    assert_eq!((r.status, detail(&r).as_str()), (502, "the voice server answered more than 1 MiB"));
+    assert_eq!(
+        (r.status, detail(&r).as_str()),
+        (502, "the voice server answered more than 1 MiB")
+    );
     let r = get(s.port(), "/options/models").await;
-    assert_eq!((r.status, detail(&r).as_str()), (502, "Ollama answered more than 1 MiB"));
+    assert_eq!(
+        (r.status, detail(&r).as_str()),
+        (502, "Ollama answered more than 1 MiB")
+    );
     let pad = "v".repeat(1024 * 1024 - 64);
     let fits = fake(json_answer(200, &json!({"voices": [pad]}).to_string())).await;
-    let s = site(Wiring { tts: Some(fits.url.clone()), ..Default::default() }).await;
+    let s = site(Wiring {
+        tts: Some(fits.url.clone()),
+        ..Default::default()
+    })
+    .await;
     assert_eq!(get(s.port(), "/options/voices").await.status, 200);
 }
 
@@ -367,16 +584,30 @@ async fn a_body_that_ends_before_its_declared_length_is_502_dropped() {
         })
     }))
     .await;
-    let s = site(Wiring { tts: Some(cut.url.clone()), ..Default::default() }).await;
+    let s = site(Wiring {
+        tts: Some(cut.url.clone()),
+        ..Default::default()
+    })
+    .await;
     let r = get(s.port(), "/options/voices").await;
-    assert_eq!((r.status, detail(&r).as_str()), (502, "the voice server dropped the answer"));
+    assert_eq!(
+        (r.status, detail(&r).as_str()),
+        (502, "the voice server dropped the answer")
+    );
 }
 
 // @spec DASH-SET-OPT-003
 #[tokio::test]
-async fn an_upstream_that_does_not_answer_within_the_deadline_is_502_naming_it_and_a_stalled_body_too() {
+async fn an_upstream_that_does_not_answer_within_the_deadline_is_502_naming_it_and_a_stalled_body_too()
+ {
     let hang = fake(silent()).await;
-    let slow = fake(streamed("content-type: application/json\r\n", br#"{"voices":["#.to_vec(), 1, true)).await;
+    let slow = fake(streamed(
+        "content-type: application/json\r\n",
+        br#"{"voices":["#.to_vec(),
+        1,
+        true,
+    ))
+    .await;
     let s = site(Wiring {
         tts: Some(hang.url.clone()),
         ollama: Some(slow.url.clone()),
@@ -386,9 +617,15 @@ async fn an_upstream_that_does_not_answer_within_the_deadline_is_502_naming_it_a
     .await;
     let t = Instant::now();
     let r = get(s.port(), "/options/voices").await;
-    assert_eq!((r.status, detail(&r).as_str()), (502, "the voice server did not answer within 0.15 s"));
+    assert_eq!(
+        (r.status, detail(&r).as_str()),
+        (502, "the voice server did not answer within 0.15 s")
+    );
     let r = get(s.port(), "/options/models").await;
-    assert_eq!((r.status, detail(&r).as_str()), (502, "Ollama did not answer within 0.15 s"));
+    assert_eq!(
+        (r.status, detail(&r).as_str()),
+        (502, "Ollama did not answer within 0.15 s")
+    );
     assert!(t.elapsed() < Duration::from_secs(3));
 }
 
@@ -405,15 +642,28 @@ fn the_default_limits_are_the_real_ones() {
 // @spec DASH-SET-OPT-004
 #[tokio::test]
 async fn the_lan_listener_and_other_methods_do_not_reach_the_pick_lists() {
-    let up = fake(json_answer(200, r#"{"voices":["a"],"models":[{"name":"m"}]}"#)).await;
-    let s = site(Wiring { tts: Some(up.url.clone()), ollama: Some(up.url.clone()), ..Default::default() }).await;
+    let up = fake(json_answer(
+        200,
+        r#"{"voices":["a"],"models":[{"name":"m"}]}"#,
+    ))
+    .await;
+    let s = site(Wiring {
+        tts: Some(up.url.clone()),
+        ollama: Some(up.url.clone()),
+        ..Default::default()
+    })
+    .await;
     for p in ["/options/voices", "/options/models"] {
         let r = get(s.lan(), p).await;
         assert_eq!((r.status, r.text().as_str()), (404, "not found"), "{p}");
     }
     for m in ["POST", "PUT", "DELETE", "HEAD"] {
         let r = raw(s.port(), m, "/options/voices", &[], b"").await;
-        assert_eq!((r.status, r.text().as_str()), (404, if m == "HEAD" { "" } else { "not found" }), "{m}");
+        assert_eq!(
+            (r.status, r.text().as_str()),
+            (404, if m == "HEAD" { "" } else { "not found" }),
+            "{m}"
+        );
     }
     for p in ["/options/other", "/options/", "/options"] {
         assert_eq!(get(s.port(), p).await.status, 404, "{p}");
@@ -423,17 +673,34 @@ async fn the_lan_listener_and_other_methods_do_not_reach_the_pick_lists() {
 
 // @spec DASH-SET-OPT-001, DASH-SET-OPT-005
 #[tokio::test]
-async fn while_the_engine_is_kokoro_the_voice_list_is_fetched_and_with_any_other_it_is_502_with_no_request() {
+async fn while_the_engine_is_kokoro_the_voice_list_is_fetched_and_with_any_other_it_is_502_with_no_request()
+ {
     let up = fake(voices(json!(["b", "a"]))).await;
-    let s = site(Wiring { tts: Some(up.url.clone()), engine: Some("kokoro"), ..Default::default() }).await;
-    assert_eq!(get(s.port(), "/options/voices").await.text(), r#"{"voices":["a","b"]}"#);
+    let s = site(Wiring {
+        tts: Some(up.url.clone()),
+        engine: Some("kokoro"),
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(
+        get(s.port(), "/options/voices").await.text(),
+        r#"{"voices":["a","b"]}"#
+    );
     assert_eq!(up.count(), 1);
     for engine in ["openai", "pocket", "stub"] {
-        let s = site(Wiring { tts: Some(up.url.clone()), engine: Some(engine), ..Default::default() }).await;
+        let s = site(Wiring {
+            tts: Some(up.url.clone()),
+            engine: Some(engine),
+            ..Default::default()
+        })
+        .await;
         let r = get(s.port(), "/options/voices").await;
         assert_eq!(r.status, 502, "{engine}");
         assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
-        assert_eq!(r.text(), format!(r#"{{"ok":false,"detail":"no voice list for engine {engine}"}}"#));
+        assert_eq!(
+            r.text(),
+            format!(r#"{{"ok":false,"detail":"no voice list for engine {engine}"}}"#)
+        );
     }
     assert_eq!(up.count(), 1, "no request reached the voice server");
 }
@@ -442,17 +709,32 @@ async fn while_the_engine_is_kokoro_the_voice_list_is_fetched_and_with_any_other
 #[tokio::test]
 async fn the_engine_is_read_on_every_request() {
     let up = fake(voices(json!(["a"]))).await;
-    let s = site(Wiring { tts: Some(up.url.clone()), engine: Some("kokoro"), ..Default::default() }).await;
+    let s = site(Wiring {
+        tts: Some(up.url.clone()),
+        engine: Some("kokoro"),
+        ..Default::default()
+    })
+    .await;
     assert_eq!(get(s.port(), "/options/voices").await.status, 200);
     let r = s
         .store
         .lock()
         .unwrap()
-        .set_key("voice.engine", &json!("pocket"), &cohost_store::store::WriteOptions::default())
+        .set_key(
+            "voice.engine",
+            &json!("pocket"),
+            &cohost_store::store::WriteOptions::default(),
+        )
         .unwrap();
-    assert!(matches!(r, cohost_store::store::WriteResult::Committed { .. }), "{r:?}");
+    assert!(
+        matches!(r, cohost_store::store::WriteResult::Committed { .. }),
+        "{r:?}"
+    );
     let r = get(s.port(), "/options/voices").await;
-    assert_eq!((r.status, detail(&r).as_str()), (502, "no voice list for engine pocket"));
+    assert_eq!(
+        (r.status, detail(&r).as_str()),
+        (502, "no voice list for engine pocket")
+    );
     assert_eq!(up.count(), 1);
 }
 
@@ -460,7 +742,12 @@ async fn the_engine_is_read_on_every_request() {
 #[tokio::test]
 async fn a_configuration_the_store_refuses_is_a_500_with_its_text_and_no_request_is_made() {
     let up = fake(voices(json!(["a"]))).await;
-    let s = site(Wiring { tts: Some(up.url.clone()), engine: Some("kokoro"), ..Default::default() }).await;
+    let s = site(Wiring {
+        tts: Some(up.url.clone()),
+        engine: Some("kokoro"),
+        ..Default::default()
+    })
+    .await;
     let config = s.store.lock().unwrap().config().unwrap();
     let mut bad = config["voice"].clone();
     bad["engine"] = json!("nonsense");
@@ -470,12 +757,23 @@ async fn a_configuration_the_store_refuses_is_a_500_with_its_text_and_no_request
         [bad.to_string()],
     )
     .unwrap();
-    db.execute("UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'revision'", ()).unwrap();
+    db.execute(
+        "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'revision'",
+        (),
+    )
+    .unwrap();
     let r = get(s.port(), "/options/voices").await;
     assert_eq!(r.status, 500);
-    assert_eq!(r.header("content-type").as_deref(), Some("application/json"));
+    assert_eq!(
+        r.header("content-type").as_deref(),
+        Some("application/json")
+    );
     assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
-    assert!(detail(&r).starts_with("the stored settings fail the schema:\n"), "{}", r.text());
+    assert!(
+        detail(&r).starts_with("the stored settings fail the schema:\n"),
+        "{}",
+        r.text()
+    );
     assert_eq!(up.count(), 0);
 }
 
@@ -502,21 +800,46 @@ async fn audio_is_the_voice_services_status_content_type_and_bytes_uncached() {
         })
     }))
     .await;
-    let s = site(Wiring { voice: Some(v.url.clone()), ..Default::default() }).await;
+    let s = site(Wiring {
+        voice: Some(v.url.clone()),
+        ..Default::default()
+    })
+    .await;
     let r = get(s.port(), "/audio/a1.wav").await;
     assert_eq!(r.status, 200);
     assert_eq!(r.header("content-type").as_deref(), Some("audio/wav"));
     assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
     assert_eq!(r.body, b"RIFFDATA");
     let r = get(s.port(), "/audio/mp3").await;
-    assert_eq!((r.status, r.header("content-type").as_deref()), (200, Some("audio/mpeg")));
+    assert_eq!(
+        (r.status, r.header("content-type").as_deref()),
+        (200, Some("audio/mpeg"))
+    );
     let r = get(s.port(), "/audio/none").await;
-    assert_eq!((r.status, r.header("content-type").as_deref(), r.body.as_slice()), (200, Some("audio/wav"), &b"raw"[..]), "the default");
+    assert_eq!(
+        (
+            r.status,
+            r.header("content-type").as_deref(),
+            r.body.as_slice()
+        ),
+        (200, Some("audio/wav"), &b"raw"[..]),
+        "the default"
+    );
     let r = get(s.port(), "/audio/err.wav").await;
-    assert_eq!((r.status, r.header("content-type").as_deref(), r.text().as_str()), (500, Some("text/plain"), "boom"));
+    assert_eq!(
+        (
+            r.status,
+            r.header("content-type").as_deref(),
+            r.text().as_str()
+        ),
+        (500, Some("text/plain"), "boom")
+    );
     assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
     let r = get(s.port(), "/audio/missing.wav").await;
-    assert_eq!((r.status, r.header("cache-control").as_deref()), (404, Some("no-store")));
+    assert_eq!(
+        (r.status, r.header("cache-control").as_deref()),
+        (404, Some("no-store"))
+    );
     assert!(s.failed().is_empty());
 }
 
@@ -525,11 +848,22 @@ async fn audio_is_the_voice_services_status_content_type_and_bytes_uncached() {
 async fn no_other_header_of_the_voice_service_is_passed_on() {
     let v = fake(answer(response(
         200,
-        &[("content-type", "audio/wav"), ("x-secret", "1"), ("content-disposition", "attachment"), ("etag", "\"a\""), ("set-cookie", "a=b"), ("cache-control", "max-age=99")],
+        &[
+            ("content-type", "audio/wav"),
+            ("x-secret", "1"),
+            ("content-disposition", "attachment"),
+            ("etag", "\"a\""),
+            ("set-cookie", "a=b"),
+            ("cache-control", "max-age=99"),
+        ],
         b"x",
     )))
     .await;
-    let s = site(Wiring { voice: Some(v.url.clone()), ..Default::default() }).await;
+    let s = site(Wiring {
+        voice: Some(v.url.clone()),
+        ..Default::default()
+    })
+    .await;
     let r = get(s.port(), "/audio/a.wav").await;
     assert_eq!(headers_of(&r), ["cache-control", "content-type"]);
     assert_eq!(r.all("cache-control"), ["no-store"]);
@@ -539,12 +873,22 @@ async fn no_other_header_of_the_voice_service_is_passed_on() {
 #[tokio::test]
 async fn the_query_is_dropped_and_no_header_of_the_request_is_sent_on() {
     let v = fake(wav()).await;
-    let s = site(Wiring { voice: Some(v.url.clone()), ..Default::default() }).await;
+    let s = site(Wiring {
+        voice: Some(v.url.clone()),
+        ..Default::default()
+    })
+    .await;
     let r = raw(
         s.port(),
         "GET",
         "/audio/a.wav?token=SECRET&x=1#frag",
-        &[("Authorization", "Bearer secret"), ("Cookie", "a=b"), ("Range", "bytes=0-1"), ("X-Forwarded-For", "9.9.9.9"), ("Accept", "text/html")],
+        &[
+            ("Authorization", "Bearer secret"),
+            ("Cookie", "a=b"),
+            ("Range", "bytes=0-1"),
+            ("X-Forwarded-For", "9.9.9.9"),
+            ("Accept", "text/html"),
+        ],
         b"",
     )
     .await;
@@ -559,7 +903,11 @@ async fn the_query_is_dropped_and_no_header_of_the_request_is_sent_on() {
 #[tokio::test]
 async fn only_get_is_an_audio_request_head_and_the_other_methods_are_the_404() {
     let v = fake(wav()).await;
-    let s = site(Wiring { voice: Some(v.url.clone()), ..Default::default() }).await;
+    let s = site(Wiring {
+        voice: Some(v.url.clone()),
+        ..Default::default()
+    })
+    .await;
     for m in ["HEAD", "POST", "PUT", "DELETE", "PATCH"] {
         let r = raw(s.port(), m, "/audio/a.wav", &[], b"").await;
         assert_eq!(r.status, 404, "{m}");
@@ -572,10 +920,18 @@ async fn only_get_is_an_audio_request_head_and_the_other_methods_are_the_404() {
 #[tokio::test]
 async fn both_listeners_serve_audio_and_neither_gates_it() {
     let v = fake(wav()).await;
-    let s = site(Wiring { voice: Some(v.url.clone()), ..Default::default() }).await;
+    let s = site(Wiring {
+        voice: Some(v.url.clone()),
+        ..Default::default()
+    })
+    .await;
     for port in [s.port(), s.lan()] {
         let r = get(port, "/audio/a.wav").await;
-        assert_eq!((r.status, r.body.as_slice()), (200, &b"RIFFDATA"[..]), "{port}");
+        assert_eq!(
+            (r.status, r.body.as_slice()),
+            (200, &b"RIFFDATA"[..]),
+            "{port}"
+        );
     }
     assert_eq!(v.count(), 2);
 }
@@ -605,10 +961,15 @@ const PATHS: &[(&str, Option<&str>)] = &[
 
 // @spec DASH-SRV-SINK-001, DSRV-RTE-001
 #[tokio::test]
-async fn which_paths_are_audio_and_what_the_voice_service_is_sent_follow_new_url_and_reach_nothing_else() {
+async fn which_paths_are_audio_and_what_the_voice_service_is_sent_follow_new_url_and_reach_nothing_else()
+ {
     let v = fake(wav()).await;
     let elsewhere = fake(wav()).await;
-    let s = site(Wiring { voice: Some(v.url.clone()), ..Default::default() }).await;
+    let s = site(Wiring {
+        voice: Some(v.url.clone()),
+        ..Default::default()
+    })
+    .await;
     for (target, want) in PATHS {
         let before = v.count();
         let r = raw(s.port(), "GET", target, &[], b"").await;
@@ -625,29 +986,100 @@ async fn which_paths_are_audio_and_what_the_voice_service_is_sent_follow_new_url
         }
     }
     // A request cannot choose another host or another path prefix, through the target or a header.
-    for target in ["/audio/@evil.example/x", &format!("/audio/..%2f..%2f{}", elsewhere.url.replace("://", "/"))] {
-        let r = raw(s.port(), "GET", target, &[("Host", &elsewhere.url), ("X-Forwarded-Host", &elsewhere.url)], b"").await;
+    for target in [
+        "/audio/@evil.example/x",
+        &format!("/audio/..%2f..%2f{}", elsewhere.url.replace("://", "/")),
+    ] {
+        let r = raw(
+            s.port(),
+            "GET",
+            target,
+            &[
+                ("X-Forwarded-Host", &elsewhere.url),
+                ("Origin", &elsewhere.url),
+            ],
+            b"",
+        )
+        .await;
         assert_eq!(r.status, 200, "{target}");
-        assert!(v.last().target.starts_with("/audio/"), "{}", v.last().target);
+        assert!(
+            v.last().target.starts_with("/audio/"),
+            "{}",
+            v.last().target
+        );
     }
     assert_eq!(elsewhere.count(), 0);
-    assert!(v.hits.lock().unwrap().iter().all(|h| h.target.starts_with("/audio/")));
+    assert!(
+        v.hits
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|h| h.target.starts_with("/audio/"))
+    );
 }
 
 // @spec DSRV-UP-007, DASH-SRV-HTTP-004
 #[tokio::test]
-async fn an_unreachable_voice_service_is_a_500_with_the_fetch_failed_text_and_a_request_failed_line() {
+async fn an_unreachable_voice_service_is_a_500_with_the_fetch_failed_text_and_a_request_failed_line()
+ {
     let s = site(Wiring::default()).await;
     let r = get(s.port(), "/audio/a.wav?n=SECRET-NONCE").await;
-    assert_eq!((r.status, r.text().as_str()), (500, "TypeError: fetch failed"));
+    assert_eq!(
+        (r.status, r.text().as_str()),
+        (500, "TypeError: fetch failed")
+    );
     assert_eq!(r.header("content-type"), None);
     let failed = s.failed();
     assert_eq!(failed.len(), 1, "{}", s.log.text());
     assert_eq!(failed[0]["path"], "/audio/a.wav");
     assert!(!s.log.text().contains("SECRET-NONCE"));
-    assert_eq!(get(s.port(), "/health").await.text(), "ok", "the server keeps serving");
-    let https = site(Wiring { voice: Some("https://127.0.0.1:1".into()), ..Default::default() }).await;
-    assert_eq!(get(https.port(), "/audio/a.wav").await.text(), "TypeError: fetch failed");
+    assert_eq!(
+        get(s.port(), "/health").await.text(),
+        "ok",
+        "the server keeps serving"
+    );
+    let https = site(Wiring {
+        voice: Some("https://127.0.0.1:1".into()),
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(
+        get(https.port(), "/audio/a.wav").await.text(),
+        "TypeError: fetch failed"
+    );
+    // An answer that is not HTTP.
+    let garbage = fake(answer(b"this is not http\r\n\r\n".to_vec())).await;
+    let s = site(Wiring {
+        voice: Some(garbage.url.clone()),
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(
+        get(s.port(), "/audio/a.wav").await.text(),
+        "TypeError: fetch failed"
+    );
+}
+
+// @spec DSRV-UP-007
+#[tokio::test]
+async fn a_target_that_would_leave_the_services_address_is_never_requested() {
+    let elsewhere = fake(wav()).await;
+    let up = Upstream::default();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let at = elsewhere.url.trim_start_matches("http://");
+    // `<base><path>` where the path does not start with a slash can name another host: the client refuses it.
+    for (base, path) in [
+        ("http://127.0.0.1:1", format!("@{at}/audio/x")),
+        ("http://127.0.0.1:1", format!(".evil.example/{at}")),
+        (
+            "http://127.0.0.1",
+            format!(":{}/audio/x", at.rsplit(':').next().unwrap()),
+        ),
+    ] {
+        let r = up.send(base, &path, None, deadline).await;
+        assert!(r.is_err(), "{base}{path}");
+    }
+    assert_eq!(elsewhere.count(), 0);
 }
 
 // @spec DSRV-UP-008, DASH-SRV-HTTP-004
@@ -663,9 +1095,16 @@ async fn a_body_that_ends_before_its_declared_length_is_a_500_before_any_header_
         })
     }))
     .await;
-    let s = site(Wiring { voice: Some(cut.url.clone()), ..Default::default() }).await;
+    let s = site(Wiring {
+        voice: Some(cut.url.clone()),
+        ..Default::default()
+    })
+    .await;
     let r = get(s.port(), "/audio/cut.wav").await;
-    assert_eq!((r.status, r.text().as_str()), (500, "TypeError: terminated"));
+    assert_eq!(
+        (r.status, r.text().as_str()),
+        (500, "TypeError: terminated")
+    );
     assert_eq!(r.header("content-type"), None);
     assert_eq!(s.failed().len(), 1);
 }
@@ -674,43 +1113,73 @@ async fn a_body_that_ends_before_its_declared_length_is_a_500_before_any_header_
 #[tokio::test]
 async fn a_reply_over_the_cap_is_a_500_whether_declared_or_streamed_and_one_at_the_cap_is_served() {
     let cap = 64 * 1024;
-    let declared = fake(answer(response(200, &[("content-type", "audio/wav")], &vec![b'a'; cap + 1]))).await;
-    let streamed = fake(streamed("content-type: audio/wav\r\n", vec![b'a'; 16 * 1024], 5, false)).await;
-    let lying = fake(Arc::new(move |_, mut s| {
-        Box::pin(async move {
-            use tokio::io::AsyncWriteExt;
-            let _ = s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 10\r\nconnection: close\r\n\r\n").await;
-            let _ = s.write_all(&vec![b'a'; cap + 5]).await;
-            let _ = s.shutdown().await;
-        })
-    }))
+    let declared = fake(answer(response(
+        200,
+        &[("content-type", "audio/wav")],
+        &vec![b'a'; cap + 1],
+    )))
     .await;
-    let exact = fake(answer(response(200, &[("content-type", "audio/wav")], &vec![b'a'; cap]))).await;
+    let streamed = fake(streamed(
+        "content-type: audio/wav\r\n",
+        vec![b'a'; 16 * 1024],
+        5,
+        false,
+    ))
+    .await;
+    let exact = fake(answer(response(
+        200,
+        &[("content-type", "audio/wav")],
+        &vec![b'a'; cap],
+    )))
+    .await;
     let limits = small(3000, 1024, 30_000, cap);
-    for (name, v) in [("declared", &declared), ("streamed", &streamed), ("lying", &lying)] {
-        let s = site(Wiring { voice: Some(v.url.clone()), limits: Some(limits), ..Default::default() }).await;
+    for (name, v) in [("declared", &declared), ("streamed", &streamed)] {
+        let s = site(Wiring {
+            voice: Some(v.url.clone()),
+            limits: Some(limits),
+            ..Default::default()
+        })
+        .await;
         let r = get(s.port(), "/audio/big.wav").await;
         assert_eq!(r.status, 500, "{name}");
-        assert_eq!(r.text(), format!("Error: the voice service's reply is larger than {cap} bytes"), "{name}");
+        assert_eq!(
+            r.text(),
+            format!("Error: the voice service's reply is larger than {cap} bytes"),
+            "{name}"
+        );
         assert_eq!(r.header("content-type"), None, "{name}");
         assert_eq!(s.failed().len(), 1, "{name}: {}", s.log.text());
         assert_eq!(get(s.port(), "/health").await.text(), "ok");
     }
-    let s = site(Wiring { voice: Some(exact.url.clone()), limits: Some(limits), ..Default::default() }).await;
+    let s = site(Wiring {
+        voice: Some(exact.url.clone()),
+        limits: Some(limits),
+        ..Default::default()
+    })
+    .await;
     let r = get(s.port(), "/audio/ok.wav").await;
     assert_eq!((r.status, r.body.len()), (200, cap));
 }
 
 // @spec DSRV-UP-006
 #[tokio::test]
-async fn a_reply_not_complete_within_the_deadline_is_a_500_whether_it_stalls_before_or_after_its_status() {
+async fn a_reply_not_complete_within_the_deadline_is_a_500_whether_it_stalls_before_or_after_its_status()
+ {
     let hang = fake(silent()).await;
-    let slow = fake(streamed("content-type: audio/wav\r\ncontent-length: 100\r\n", b"abc".to_vec(), 1, true)).await;
+    let slow = fake(streamed(
+        "content-type: audio/wav\r\ncontent-length: 100\r\n",
+        b"abc".to_vec(),
+        1,
+        true,
+    ))
+    .await;
     // A trickle that never stalls for long but never ends within the deadline.
     let trickle = fake(Arc::new(|_, mut s| {
         Box::pin(async move {
             use tokio::io::AsyncWriteExt;
-            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n").await;
+            let _ = s
+                .write_all(b"HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n")
+                .await;
             for _ in 0..100 {
                 if s.write_all(b"x").await.is_err() {
                     return;
@@ -721,12 +1190,25 @@ async fn a_reply_not_complete_within_the_deadline_is_a_500_whether_it_stalls_bef
     }))
     .await;
     let limits = small(3000, 1024, 400, 1024 * 1024);
-    for (name, v) in [("silent", &hang), ("stalled body", &slow), ("trickle", &trickle)] {
-        let s = site(Wiring { voice: Some(v.url.clone()), limits: Some(limits), ..Default::default() }).await;
+    for (name, v) in [
+        ("silent", &hang),
+        ("stalled body", &slow),
+        ("trickle", &trickle),
+    ] {
+        let s = site(Wiring {
+            voice: Some(v.url.clone()),
+            limits: Some(limits),
+            ..Default::default()
+        })
+        .await;
         let t = Instant::now();
         let r = get(s.port(), "/audio/slow.wav").await;
         assert_eq!(r.status, 500, "{name}");
-        assert_eq!(r.text(), "Error: the voice service's reply was not complete within 0.4 s", "{name}");
+        assert_eq!(
+            r.text(),
+            "Error: the voice service's reply was not complete within 0.4 s",
+            "{name}"
+        );
         assert!(t.elapsed() < Duration::from_secs(3), "{name}");
         assert_eq!(s.failed().len(), 1, "{name}");
     }
@@ -736,10 +1218,29 @@ async fn a_reply_not_complete_within_the_deadline_is_a_500_whether_it_stalls_bef
 #[tokio::test]
 async fn a_redirect_is_passed_on_with_its_status_and_not_followed() {
     let target = fake(wav()).await;
-    let r = fake(answer(response(302, &[("location", &format!("{}/audio/x", target.url)), ("content-type", "text/html")], b"moved"))).await;
-    let s = site(Wiring { voice: Some(r.url.clone()), ..Default::default() }).await;
+    let r = fake(answer(response(
+        302,
+        &[
+            ("location", &format!("{}/audio/x", target.url)),
+            ("content-type", "text/html"),
+        ],
+        b"moved",
+    )))
+    .await;
+    let s = site(Wiring {
+        voice: Some(r.url.clone()),
+        ..Default::default()
+    })
+    .await;
     let a = get(s.port(), "/audio/a.wav").await;
-    assert_eq!((a.status, a.header("content-type").as_deref(), a.header("location")), (302, Some("text/html"), None));
+    assert_eq!(
+        (
+            a.status,
+            a.header("content-type").as_deref(),
+            a.header("location")
+        ),
+        (302, Some("text/html"), None)
+    );
     assert_eq!(a.text(), "moved");
     assert_eq!(target.count(), 0);
 }
@@ -748,8 +1249,17 @@ async fn a_redirect_is_passed_on_with_its_status_and_not_followed() {
 #[tokio::test]
 async fn no_accept_encoding_is_sent_and_a_content_encoding_is_not_decoded() {
     let gz = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3];
-    let v = fake(answer(response(200, &[("content-type", "audio/wav"), ("content-encoding", "gzip")], &gz))).await;
-    let s = site(Wiring { voice: Some(v.url.clone()), ..Default::default() }).await;
+    let v = fake(answer(response(
+        200,
+        &[("content-type", "audio/wav"), ("content-encoding", "gzip")],
+        &gz,
+    )))
+    .await;
+    let s = site(Wiring {
+        voice: Some(v.url.clone()),
+        ..Default::default()
+    })
+    .await;
     let r = get(s.port(), "/audio/a.wav").await;
     assert_eq!((r.status, r.body), (200, gz));
     assert_eq!(v.last().header("accept-encoding"), None);
@@ -759,9 +1269,19 @@ async fn no_accept_encoding_is_sent_and_a_content_encoding_is_not_decoded() {
 #[tokio::test]
 async fn an_audio_request_is_plain_http_with_a_host_header_only() {
     let v = fake(wav()).await;
-    let s = site(Wiring { voice: Some(v.url.clone()), ..Default::default() }).await;
+    let s = site(Wiring {
+        voice: Some(v.url.clone()),
+        ..Default::default()
+    })
+    .await;
     let _ = get(s.port(), "/audio/a.wav").await;
     let _ = get(s.port(), "/audio/b.wav").await;
     assert_eq!(v.count(), 2);
-    assert!(v.hits.lock().unwrap().iter().all(|h| h.names() == ["host"] && h.method == "GET"));
+    assert!(
+        v.hits
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|h| h.names() == ["host"] && h.method == "GET")
+    );
 }

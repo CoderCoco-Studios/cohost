@@ -14,6 +14,7 @@ pub mod js;
 pub mod listeners;
 pub mod logging;
 pub mod opener;
+pub mod proxy;
 pub mod publish;
 pub mod reads;
 pub mod routes;

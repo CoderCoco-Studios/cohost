@@ -44,7 +44,7 @@ conformance("GET /options/voices and /options/models", { seed: (s) => { assert.e
     const s = server();
     s.tts.use(json(200, '{"voices":["\\uff5e","\ud83d\ude00","z","Z","é","\\ud800"]}'));
     s.ollama.use(json(200, { models: [{ name: "\uff5e" }, { name: "\ud83d\ude00" }, { name: "z" }, { name: "Z" }] }));
-    assert.equal((await request(s.port, "/options/voices")).text, JSON.stringify({ voices: ["Z", "z", "é", "\ud800", "\ud83d\ude00", "\uff5e"].sort() }));
+    assert.equal((await request(s.port, "/options/voices")).text, JSON.stringify({ voices: ["Z", "z", "é", "\ud800", "\ud83d\ude00", "\uff5e"].toSorted() }));
     assert.equal((await request(s.port, "/options/models")).text, JSON.stringify({ models: ["Z", "z", "\ud83d\ude00", "\uff5e"] }));
   });
 
@@ -128,7 +128,8 @@ conformance("GET /options/voices and /options/models", { seed: (s) => { assert.e
   test("an answer over 1 MiB is 502 whether it is declared or streamed, and one just under is served", async () => {
     const s = server();
     s.tts.use(json(200, { voices: ["v".repeat(1024 * 1024 + 10)] }));
-    assert.deepEqual([...(await Promise.all([request(s.port, "/options/voices")])).map((r) => [r.status, detail(r)])], [[502, `${VOICE} answered more than 1 MiB`]]);
+    const v = await request(s.port, "/options/voices");
+    assert.deepEqual([v.status, detail(v)], [502, `${VOICE} answered more than 1 MiB`]);
     s.ollama.use((_q, res) => {
       res.writeHead(200, { "content-type": "application/json" });
       res.write('{"models":[{"name":"');

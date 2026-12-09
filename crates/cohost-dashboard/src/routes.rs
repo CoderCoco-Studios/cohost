@@ -170,6 +170,9 @@ async fn route(
     if let Some(r) = crate::reads::handle_reads(app, parts, &target.path).await {
         return r;
     }
+    if let Some(r) = crate::proxy::handle_proxies(app, parts, &target.path).await {
+        return r;
+    }
     if target.path == "/health" {
         return Ok(text(StatusCode::OK, "ok"));
     }

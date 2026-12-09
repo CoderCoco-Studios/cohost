@@ -8,7 +8,7 @@ Design: LLD The say path, Playback on the page (Which lines a page plays) and Th
 
 - [x] **DASH-SAY-001**: When `POST /control` carries `cmd: "say"` with an `id` that is a UUID version 4 and passes every check of DASH-SAY-002 to DASH-SAY-006, the dashboard shall publish the `control` with that `id` unchanged and respond 202 `{id}`. <!-- test: services/dashboard/test/say-body.test.ts -->
 - [x] **DASH-SAY-002**: If `POST /control` carries `cmd: "say"` with no `id` or an `id` that is not a UUID version 4, then the dashboard shall respond 400 and publish nothing. <!-- test: services/dashboard/test/say-body.test.ts -->
-- [x] **DASH-SAY-003**: If `POST /control` carries `cmd: "say"` with no `text` or a `text` that is blank, then the dashboard shall respond 400 and publish nothing.
+- [x] **DASH-SAY-003**: If `POST /control` carries `cmd: "say"` with no `text` or a `text` that is blank (empty or only the characters JavaScript's `String.prototype.trim` removes, DSRV-JS-001), then the dashboard shall respond 400 and publish nothing.
 - [x] **DASH-SAY-004**: If `POST /control` carries `cmd: "say"` with a `target` other than `cortex`, then the dashboard shall respond 400 and publish nothing; a `say` with no `target` is accepted.
 - [x] **DASH-SAY-005**: If `POST /control` carries `preview: true` with a `route` that is present and is not `["dashboard"]`, or, whatever its `cmd`, a `route` of `["dashboard"]` without `preview: true`, then the dashboard shall respond 400 and publish nothing.
 - [x] **DASH-SAY-006**: If `POST /control` carries `voice`, `speed`, `preview` or `id` with a `cmd` other than `say`, then the dashboard shall respond 400 and publish nothing.

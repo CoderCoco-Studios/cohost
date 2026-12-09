@@ -26,7 +26,7 @@ const JSON_NO_STORE = { "content-type": "application/json", "cache-control": "no
 // Every case writes the settings store of the server it runs against, which the daemon made in a temporary directory of its own with its own
 // key file (`Server.dataDir`): nothing here names the developer's data directory or the repository's `data/`.
 conformance("the settings editor routes that answer without a bus", {}, (server, kind) => {
-  // @spec DSRV-RTE-047, MOD-CFG-001, MOD-CFG-019, MOD-CFG-020, MOD-CFG-021, MOD-CFG-022
+  // @spec DSRV-RTE-058, MOD-CFG-001, MOD-CFG-019, MOD-CFG-020, MOD-CFG-021, MOD-CFG-022
   test("GET /config/schema answers the same bytes on both servers, JSON, never cached, ungated", async () => {
     const r = await get(server().port, "/config/schema");
     assert.equal(r.status, 200);
@@ -37,7 +37,7 @@ conformance("the settings editor routes that answer without a bus", {}, (server,
     sameAsNode(kind, "config schema", seen(r));
   });
 
-  // @spec DSRV-RTE-047, MOD-CFG-003, MOD-CFG-004, MOD-CFG-006
+  // @spec DSRV-RTE-059, MOD-CFG-003, MOD-CFG-004, MOD-CFG-006
   test("GET /config/:section answers the same bytes on both servers for every declared section", async () => {
     const port = server().port;
     const { sections } = JSON.parse((await get(port, "/config/schema")).text) as { sections: { path: string }[] };
@@ -47,9 +47,9 @@ conformance("the settings editor routes that answer without a bus", {}, (server,
       assert.equal(r.status, 200, path);
       assert.deepEqual(headersOf(r), JSON_NO_STORE, path);
       if (path === "dashboard") {
-        // The two servers listen on ports of their own, which the section holds.
+        // The two servers listen on ports of their own, which the section holds: those two keys' value and raw text are masked, every other member is compared.
         const j = JSON.parse(r.text) as { keys: Record<string, unknown> };
-        for (const k of ["port", "lan_port", "allowed_hosts"]) delete j.keys[k];
+        for (const k of ["port", "lan_port"]) Object.assign(j.keys[k] as object, { value: "masked", raw: "masked" });
         out[path] = [r.status, headersOf(r), j];
       } else out[path] = seen(r);
     }
@@ -116,7 +116,7 @@ conformance("the settings editor routes that answer without a bus", {}, (server,
     sameAsNode(kind, "config dry runs", out);
   });
 
-  // @spec DSRV-RTE-049, DSRV-RTE-050, DSRV-RTE-051, MOD-CFG-008, MOD-CFG-009, MOD-CFG-012
+  // @spec DSRV-RTE-049, DSRV-RTE-050, DSRV-RTE-063, MOD-CFG-008, MOD-CFG-009, MOD-CFG-012
   test("a stale etag is 409, an unknown key, a secret key, an invalid value and a wrong type are 400 with the same issues, writing nothing", async () => {
     const port = server().port;
     const etag = await etagOf(port);
@@ -135,7 +135,7 @@ conformance("the settings editor routes that answer without a bus", {}, (server,
     sameAsNode(kind, "config refused edits", out);
   });
 
-  // @spec DSRV-RTE-050, DSRV-RTE-051, DSRV-RTE-052, DSRV-RTE-053, MOD-CFG-010, MOD-CFG-014, MOD-CFG-015
+  // @spec DSRV-RTE-050, DSRV-RTE-052, DSRV-RTE-053, DSRV-RTE-060, MOD-CFG-010, MOD-CFG-014, MOD-CFG-015
   test("a real save advances the etag, answers the same body, reads back the same and stores the same bytes", async () => {
     const s = server();
     const before = await etagOf(s.port);
@@ -159,7 +159,24 @@ conformance("the settings editor routes that answer without a bus", {}, (server,
     const removed = await put(s.port, "/config/voice", { etag: await etagOf(s.port), values: {}, remove: ["voice.voice"] });
     assert.equal(logging.status, 200, logging.text);
     assert.equal(removed.status, 200, removed.text);
+    assert.equal(next.status, 200, next.text);
     sameAsNode(kind, "config more saves", [seen(stale), seen(next), seen(logging), seen(removed), readSectionText(s.dataDir, "logging"), readSectionText(s.dataDir, "voice"), seen(await get(s.port, "/config/voice"))]);
+  });
+
+  // @spec DSRV-RTE-027, DSRV-RTE-028, DSRV-RTE-052, DSRV-RTE-059, DSRV-RTE-060
+  test("a save of a map whose keys JavaScript reorders and of a float stores, answers and reads back the same on both servers", async () => {
+    const s = server();
+    // The keys are written in the order b, 10, 2; the body is text because `JSON.stringify` of an object would reorder them.
+    const allow = '{"enabled":true,"acts":false,"chat":false,"confirm":true}';
+    const map = await put(s.port, "/config/tools", `{"etag":"${await etagOf(s.port)}","values":{"allow":{"b":${allow},"10":${allow},"2":${allow}}}}`);
+    assert.equal(map.status, 200, map.text);
+    const mapRead = await get(s.port, "/config/tools");
+    const float = await put(s.port, "/config/voice", `{"etag":"${await etagOf(s.port)}","values":{"speed":1.2345678901234567}}`);
+    assert.equal(float.status, 200, float.text);
+    const floatRead = await get(s.port, "/config/voice");
+    const stored = [readSectionText(s.dataDir, "tools"), readSectionText(s.dataDir, "voice")];
+    assert.ok(stored[0]?.includes('"allow"') && stored[1]?.includes("1.2345678901234567"), String(stored));
+    sameAsNode(kind, "config map and float", [seen(map), seen(mapRead), seen(float), seen(floatRead), stored]);
   });
 
   // @spec DSRV-RTE-054, DSRV-RTE-055, DASH-AV-AVR-029

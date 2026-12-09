@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Bus } from "@cohost/bus";
+import { TOKEN } from "./daemon.js";
 import { openFeed, type FeedClient } from "./feed-client.js";
 import { request } from "./http.js";
 import { REDIS, clean, redisRun, xadd } from "./redis.js";
@@ -250,5 +251,149 @@ conformance("the Redis the suite gives each server", {
     await xadd("cohost:events", "chat.message", LEFT_BEHIND, chat(LEFT_BEHIND));
     await xadd("cohost:health", "service.heartbeat", LEFT_BEHIND, { left: true });
     assert.equal(await redisRun(REDIS.url, ["XLEN", "cohost:events"]), 1);
+  });
+});
+
+/** Answers each `memory.viewers.request` of the events stream through `answer`, as memory does; no answer (undefined) stays silent. */
+function memory(answer: (req: Record<string, any>) => Record<string, unknown> | undefined): { stop(): Promise<void> } {
+  const state = { stopped: false };
+  const seen = new Set<string>();
+  const loop = (async () => {
+    while (!state.stopped) {
+      for (const e of await entries("cohost:events")) {
+        if (e.fields.type !== "memory.viewers.request" || seen.has(e.id)) continue;
+        seen.add(e.id);
+        const req = JSON.parse(e.fields.data!) as Record<string, any>;
+        const rep = answer(req);
+        if (rep) await xadd("cohost:events", "memory.viewers.reply", "memory", { id: req.id, ...rep });
+      }
+      await sleep(25);
+    }
+  })();
+  return { async stop() { state.stopped = true; await loop; } };
+}
+
+/** The `memory.viewers.request` entries of the events stream, oldest first. */
+const requests = async (): Promise<Row[]> => (await entries("cohost:events")).filter((e) => e.fields.type === "memory.viewers.request");
+
+const bearer = { authorization: `Bearer ${TOKEN}` };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const post = (port: number, path: string, body: unknown) => request(port, path, { method: "POST", headers: bearer, body: JSON.stringify(body) });
+
+// The /viewers routes that reach memory. They run in this file, so no other file's server shares the streams a fake memory reads and
+// writes, and a feed client first makes sure the server's events tail is running before a reply is written.
+conformance("the /viewers routes over a Redis, with a fake memory", { needsRedis: true }, (server) => {
+  // @spec DASH-VIEWERS-008
+  test("the reply maps to the answer: ok to 200 with its data (or {}), not_found to 404, any other failure to 500, with the detail each defaults to", async () => {
+    await clean();
+    const feed = await openFeed(server().port);
+    await tailing(feed);
+    const m = memory((req) => {
+      switch (`${req.op} ${req.key ?? ""}`) {
+        case "get zed": return { ok: false, error: "not_found", detail: "no viewer zed" };
+        case "get bare": return { ok: false, error: "not_found" };
+        case "get empty": return { ok: false, error: "not_found", detail: "" };
+        case "get nulldata": return { ok: true, data: null };
+        case "get nodata": return { ok: true };
+        case "get found": return { ok: true, data: { key: "found", n: 1.5, s: "é\u2028" } };
+        case "list ": return { ok: false, error: "failed", detail: "Error: db down" };
+        case "restore ": return { ok: false, detail: "odd" };
+        default: return { ok: false };
+      }
+    });
+    try {
+      const port = server().port;
+      const cases: [string, string, number, string][] = [
+        ["GET", "/viewers/zed", 404, '{"ok":false,"error":"not_found","detail":"no viewer zed"}'],
+        ["GET", "/viewers/bare", 404, '{"ok":false,"error":"not_found","detail":"not found"}'],
+        ["GET", "/viewers/empty", 404, '{"ok":false,"error":"not_found","detail":""}'],
+        ["GET", "/viewers/nulldata", 200, "{}"],
+        ["GET", "/viewers/nodata", 200, "{}"],
+        ["GET", "/viewers/found", 200, '{"key":"found","n":1.5,"s":"é\u2028"}'],
+        ["GET", "/viewers", 500, '{"ok":false,"error":"failed","detail":"Error: db down"}'],
+        ["POST", "/viewers/deletions/1/restore", 500, '{"ok":false,"error":"failed","detail":"odd"}'],
+        ["POST", "/viewers/k/clear", 500, '{"ok":false,"error":"failed","detail":"memory failed"}'],
+      ];
+      for (const [method, path, status, text] of cases) {
+        const r = await request(port, path, { method, headers: bearer, body: method === "POST" ? "{}" : undefined });
+        assert.deepEqual([r.status, r.text], [status, text], `${method} ${path}`);
+        assert.deepEqual([r.header("content-type"), r.header("cache-control")], ["application/json", "no-store"], path);
+      }
+    } finally {
+      await m.stop();
+      feed.close();
+    }
+  });
+
+  // @spec DASH-VIEWERS-001, DASH-VIEWERS-002, DASH-VIEWERS-003, DASH-VIEWERS-004, DASH-VIEWERS-005, DASH-VIEWERS-006, DASH-VIEWERS-018, DASH-VIEWERS-019
+  test("each route publishes the request its spec names, as the schema writes it, from the source `dashboard`, with a version 4 UUID for an id", async () => {
+    await clean();
+    const feed = await openFeed(server().port);
+    await tailing(feed);
+    const m = memory(() => ({ ok: true, data: {} }));
+    try {
+      const port = server().port;
+      const sent: [string, string, unknown, Record<string, unknown>][] = [
+        ["GET", "/viewers?q=a%20b+c", undefined, { op: "list", query: "a b c" }],
+        ["GET", "/viewers/", undefined, { op: "list" }],
+        ["GET", "/viewers?q=", undefined, { op: "list" }],
+        ["GET", "/viewers/Al%20ice%2F2", undefined, { op: "get", key: "Al ice/2" }],
+        ["POST", "/viewers/Al%20ice/notes/7/delete", { reason: "too personal" }, { op: "delete_note", noteId: "7", reason: "too personal" }],
+        ["POST", "/viewers/k/notes/8/delete", {}, { op: "delete_note", noteId: "8" }],
+        ["POST", "/viewers/deletions/a%20b/restore", undefined, { op: "restore", deletionId: "a b" }],
+        ["POST", "/viewers/bob/clear", { reason: "reset" }, { op: "clear", key: "bob", reason: "reset" }],
+        ["POST", "/viewers/regular", { key: "k1", regular: true }, { op: "set_regular", regular: true, key: "k1" }],
+        ["POST", "/viewers/regular", { name: "Pat", regular: false }, { op: "set_regular", regular: false, name: "Pat" }],
+        ["POST", "/viewers/links", { discordId: "123", name: "Pat" }, { op: "link_discord", discordId: "123", name: "Pat" }],
+        ["POST", "/viewers/links/12%2034/delete", undefined, { op: "unlink_discord", discordId: "12 34" }],
+      ];
+      for (const [method, path, body] of sent) {
+        const r = method === "GET" ? await request(port, path, { headers: bearer }) : await post(port, path, body ?? {});
+        assert.equal(r.status, 200, `${method} ${path}: ${r.text}`);
+      }
+      // A route that is refused, or has no such viewer, publishes nothing.
+      assert.equal((await post(port, "/viewers/deletions/%E0%A4%A/restore", {})).status, 404);
+      assert.equal((await post(port, "/viewers/regular", { regular: true })).status, 400);
+      const rows = await requests();
+      assert.equal(rows.length, sent.length);
+      const before = Date.now();
+      rows.forEach((row, i) => {
+        const data = JSON.parse(row.fields.data!) as { id: string };
+        assert.equal(row.fields.source, "dashboard");
+        assert.match(row.fields.ts!, /^[1-9][0-9]{12,}$/);
+        assert.ok(Math.abs(before - Number(row.fields.ts)) < 60_000);
+        assert.match(data.id, UUID);
+        assert.equal(row.fields.data, JSON.stringify({ id: data.id, ...sent[i]![3] }), `${sent[i]![0]} ${sent[i]![1]}`);
+      });
+      assert.equal(new Set(rows.map((r) => (JSON.parse(r.fields.data!) as { id: string }).id)).size, rows.length, "every request has its own id");
+    } finally {
+      await m.stop();
+      feed.close();
+    }
+  });
+
+  // @spec DASH-VIEWERS-008
+  test("no reply within 3000 ms answers 504 `memory did not answer`; a reply that comes late changes nothing and the next request is answered", async () => {
+    await clean();
+    const feed = await openFeed(server().port);
+    await tailing(feed);
+    const port = server().port;
+    const began = Date.now();
+    const r = await request(port, "/viewers", { headers: bearer });
+    const took = Date.now() - began;
+    assert.deepEqual([r.status, r.text, r.header("content-type"), r.header("cache-control")], [504, '{"ok":false,"detail":"memory did not answer"}', "application/json", "no-store"]);
+    assert.ok(took >= 2900 && took < 9000, `the 504 came after ${took} ms`);
+    const [late] = await requests();
+    assert.ok(late);
+    await xadd("cohost:events", "memory.viewers.reply", "memory", { id: (JSON.parse(late.fields.data!) as { id: string }).id, ok: true, data: { late: true } });
+    await sleep(300);
+    const m = memory(() => ({ ok: true, data: { fine: true } }));
+    try {
+      const next = await request(port, "/viewers", { headers: bearer });
+      assert.deepEqual([next.status, next.text], [200, '{"fine":true}']);
+    } finally {
+      await m.stop();
+      feed.close();
+    }
   });
 });

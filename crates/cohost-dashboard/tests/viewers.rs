@@ -48,7 +48,8 @@ impl BusPort for Memory {
             tokio::time::sleep(self.delay).await;
             let id = self.inner.append(s, f).await?;
             if sent.r#type == "memory.viewers.request" {
-                let req: Value = serde_json::from_str(&sent.data).unwrap();
+                let req: Value =
+                    serde_json::from_str(&sent.data.replace("\\ud800", "\u{fffd}")).unwrap();
                 if let (Some(mut rep), Some(viewers)) = ((self.answer)(&req), self.viewers.get()) {
                     rep["id"] = req["id"].clone();
                     let viewers = viewers.clone();
@@ -127,7 +128,10 @@ async fn site_with(
 }
 
 async fn site() -> Site {
-    site_with(REPLY_TIMEOUT, |_| Some(json!({"ok": true, "data": {"fine": true}}))).await
+    site_with(REPLY_TIMEOUT, |_| {
+        Some(json!({"ok": true, "data": {"fine": true}}))
+    })
+    .await
 }
 
 impl Site {
@@ -155,7 +159,14 @@ impl Site {
         body: Option<&str>,
         headers: &[(&str, &str)],
     ) -> Resp {
-        raw(self.port(), method, path, headers, body.unwrap_or("").as_bytes()).await
+        raw(
+            self.port(),
+            method,
+            path,
+            headers,
+            body.unwrap_or("").as_bytes(),
+        )
+        .await
     }
 
     /// The requests memory was sent, with their ids replaced by `"<id>"` after checking each is a non-empty text.
@@ -184,10 +195,6 @@ impl Site {
     }
 }
 
-fn json_of(r: &Resp) -> Value {
-    serde_json::from_slice(&r.body).unwrap_or_else(|e| panic!("{e}: {}", r.text()))
-}
-
 const TEXT: &str = "text/plain; charset=utf-8";
 
 // @spec DASH-VIEWERS-001
@@ -200,7 +207,10 @@ async fn get_viewers_publishes_a_list_request_with_q_and_answers_200_with_the_re
     let r = s.call("GET", "/viewers?q=ali", None).await;
     assert_eq!(r.status, 200);
     assert_eq!(r.text(), r#"{"viewers":[{"key":"1"}]}"#);
-    assert_eq!(r.header("content-type").as_deref(), Some("application/json"));
+    assert_eq!(
+        r.header("content-type").as_deref(),
+        Some("application/json")
+    );
     assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
     s.call("GET", "/viewers", None).await;
     s.call("GET", "/viewers?q=", None).await;
@@ -213,7 +223,7 @@ async fn get_viewers_publishes_a_list_request_with_q_and_answers_200_with_the_re
             json!({"id": "<id>", "op": "list"}),
             json!({"id": "<id>", "op": "list"}),
             json!({"id": "<id>", "op": "list", "query": "a b c"}),
-            json!({"id": "<id>", "op": "list", "query": "\u{fffd}\u{fffd}A"}),
+            json!({"id": "<id>", "op": "list", "query": "\u{fffd}%A"}),
         ][..],
         "a trailing slash lists; an empty q is absent; the first q counts and the text decodes as a form does"
     );
@@ -223,12 +233,20 @@ async fn get_viewers_publishes_a_list_request_with_q_and_answers_200_with_the_re
 #[tokio::test]
 async fn get_viewers_key_publishes_a_get_with_the_decoded_key_and_a_bad_escape_names_no_viewer() {
     let s = site().await;
-    assert_eq!(s.call("GET", "/viewers/Al%20ice%2F2", None).await.status, 200);
+    assert_eq!(
+        s.call("GET", "/viewers/Al%20ice%2F2", None).await.status,
+        200
+    );
     assert_eq!(
         s.requests(),
         [json!({"id": "<id>", "op": "get", "key": "Al ice/2"})]
     );
-    for p in ["/viewers/%E0%A4%A", "/viewers/%", "/viewers/%FF", "/viewers/a%zz"] {
+    for p in [
+        "/viewers/%E0%A4%A",
+        "/viewers/%",
+        "/viewers/%FF",
+        "/viewers/a%zz",
+    ] {
         let r = s.call("GET", p, None).await;
         assert_eq!((r.status, r.text().as_str()), (404, "not found"), "{p}");
         assert_eq!(r.header("content-type").as_deref(), Some(TEXT), "{p}");
@@ -241,12 +259,37 @@ async fn get_viewers_key_publishes_a_get_with_the_decoded_key_and_a_bad_escape_n
 async fn delete_note_publishes_the_note_id_and_the_optional_reason() {
     let s = site().await;
     let p = "/viewers/1/notes/42/delete";
-    assert_eq!(s.call("POST", p, Some(r#"{"reason":"too personal"}"#)).await.status, 200);
-    assert_eq!(s.call("POST", "/viewers/1/notes/43/delete", Some("")).await.status, 200);
-    let bad = s.call("POST", "/viewers/1/notes/44/delete", Some(r#"{"reason":5}"#)).await;
-    assert_eq!((bad.status, bad.text().as_str()), (400, "reason must be a string"));
+    assert_eq!(
+        s.call("POST", p, Some(r#"{"reason":"too personal"}"#))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        s.call("POST", "/viewers/1/notes/43/delete", Some(""))
+            .await
+            .status,
+        200
+    );
+    let bad = s
+        .call(
+            "POST",
+            "/viewers/1/notes/44/delete",
+            Some(r#"{"reason":5}"#),
+        )
+        .await;
+    assert_eq!(
+        (bad.status, bad.text().as_str()),
+        (400, "reason must be a string")
+    );
     assert_eq!(bad.header("content-type").as_deref(), Some(TEXT));
-    let null = s.call("POST", "/viewers/1/notes/44/delete", Some(r#"{"reason":null}"#)).await;
+    let null = s
+        .call(
+            "POST",
+            "/viewers/1/notes/44/delete",
+            Some(r#"{"reason":null}"#),
+        )
+        .await;
     assert_eq!(null.status, 400);
     assert_eq!(
         s.requests(),
@@ -259,10 +302,21 @@ async fn delete_note_publishes_the_note_id_and_the_optional_reason() {
 
 // @spec DASH-VIEWERS-004, DASH-VIEWERS-024
 #[tokio::test]
-async fn restore_publishes_the_decoded_id_and_a_malformed_escape_in_it_is_a_404_with_nothing_published() {
+async fn restore_publishes_the_decoded_id_and_a_malformed_escape_in_it_is_a_404_with_nothing_published()
+ {
     let s = site().await;
-    assert_eq!(s.call("POST", "/viewers/deletions/9/restore", None).await.status, 200);
-    assert_eq!(s.call("POST", "/viewers/deletions/a%20b/restore", None).await.status, 200);
+    assert_eq!(
+        s.call("POST", "/viewers/deletions/9/restore", None)
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        s.call("POST", "/viewers/deletions/a%20b/restore", None)
+            .await
+            .status,
+        200
+    );
     for p in [
         "/viewers/deletions/%E0%A4%A/restore",
         "/viewers/deletions/%/restore",
@@ -285,8 +339,22 @@ async fn restore_publishes_the_decoded_id_and_a_malformed_escape_in_it_is_a_404_
 #[tokio::test]
 async fn clear_publishes_the_key_and_the_optional_reason() {
     let s = site().await;
-    assert_eq!(s.call("POST", "/viewers/Al%20ice/clear", Some(r#"{"reason":"reset"}"#)).await.status, 200);
-    assert_eq!(s.call("POST", "/viewers/bob/clear", Some("{}")).await.status, 200);
+    assert_eq!(
+        s.call(
+            "POST",
+            "/viewers/Al%20ice/clear",
+            Some(r#"{"reason":"reset"}"#)
+        )
+        .await
+        .status,
+        200
+    );
+    assert_eq!(
+        s.call("POST", "/viewers/bob/clear", Some("{}"))
+            .await
+            .status,
+        200
+    );
     assert_eq!(
         s.requests(),
         [
@@ -306,13 +374,37 @@ async fn clear_publishes_the_key_and_the_optional_reason() {
 async fn set_regular_publishes_for_a_non_blank_key_or_name_and_anything_else_is_a_400() {
     let s = site().await;
     let p = "/viewers/regular";
-    assert_eq!(s.call("POST", p, Some(r#"{"key":"k1","regular":true}"#)).await.status, 200);
-    assert_eq!(s.call("POST", p, Some(r#"{"name":"Pat","regular":false}"#)).await.status, 200);
+    assert_eq!(
+        s.call("POST", p, Some(r#"{"key":"k1","regular":true}"#))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        s.call("POST", p, Some(r#"{"name":"Pat","regular":false}"#))
+            .await
+            .status,
+        200
+    );
     // JavaScript's blank: U+00A0 and U+FEFF are, U+0085 is not; a key wins over a name; a blank key falls back to a name.
-    assert_eq!(s.call("POST", p, Some(r#"{"key":"\u0085","regular":true}"#)).await.status, 200);
-    assert_eq!(s.call("POST", p, Some(r#"{"key":"k","name":"n","regular":true}"#)).await.status, 200);
-    assert_eq!(s.call("POST", p, Some(r#"{"key":"  ","name":"n","regular":true}"#)).await.status, 200);
-    assert_eq!(s.call("POST", p, Some(r#"{"key":"\ud800x","regular":true}"#)).await.status, 200);
+    assert_eq!(
+        s.call("POST", p, Some(r#"{"key":"\u0085","regular":true}"#))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        s.call("POST", p, Some(r#"{"key":"k","name":"n","regular":true}"#))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        s.call("POST", p, Some(r#"{"key":"  ","name":"n","regular":true}"#))
+            .await
+            .status,
+        200
+    );
     let want = [
         json!({"id": "<id>", "op": "set_regular", "key": "k1", "regular": true}),
         json!({"id": "<id>", "op": "set_regular", "name": "Pat", "regular": false}),
@@ -320,13 +412,7 @@ async fn set_regular_publishes_for_a_non_blank_key_or_name_and_anything_else_is_
         json!({"id": "<id>", "op": "set_regular", "key": "k", "regular": true}),
         json!({"id": "<id>", "op": "set_regular", "name": "n", "regular": true}),
     ];
-    assert_eq!(s.requests()[..5], want);
-    let sent = s.bus.appended();
-    assert!(
-        sent.last().unwrap().1.data.contains(r#""key":"\ud800x""#),
-        "a lone surrogate stays as JavaScript writes it: {}",
-        sent.last().unwrap().1.data
-    );
+    assert_eq!(s.requests(), want);
     for bad in [
         r#"{"regular":true}"#,
         r#"{"name":"   ","regular":true}"#,
@@ -341,15 +427,85 @@ async fn set_regular_publishes_for_a_non_blank_key_or_name_and_anything_else_is_
         assert_eq!(r.text(), "body needs a boolean regular and a key or a name");
         assert_eq!(r.header("content-type").as_deref(), Some(TEXT));
     }
-    assert_eq!(s.requests().len(), 6);
+    assert_eq!(s.requests().len(), 5);
+    // A lone surrogate in the key stays as JavaScript writes it.
+    assert_eq!(
+        s.call("POST", p, Some(r#"{"key":"\ud800x","regular":true}"#))
+            .await
+            .status,
+        200
+    );
+    let sent = s.bus.appended();
+    assert!(
+        sent.last().unwrap().1.data.contains(r#""key":"\ud800x""#),
+        "{}",
+        sent.last().unwrap().1.data
+    );
+}
+
+// @spec DASH-VIEWERS-006, DASH-VIEWERS-018, DSRV-RTE-004
+#[tokio::test]
+async fn the_published_data_is_the_schemas_text_with_the_id_first() {
+    let s = site().await;
+    s.call(
+        "POST",
+        "/viewers/regular",
+        Some(r#"{"name":"Pat","key":"","regular":false}"#),
+    )
+    .await;
+    s.call(
+        "POST",
+        "/viewers/links",
+        Some(r#"{"name":"P","key":"k","discordId":"1"}"#),
+    )
+    .await;
+    s.call(
+        "POST",
+        "/viewers/k/notes/7/delete",
+        Some(r#"{"reason":"r"}"#),
+    )
+    .await;
+    let texts: Vec<String> = s.bus.appended().into_iter().map(|(_, f)| f.data).collect();
+    let tail = |t: &str| t[t.find(r#","op""#).unwrap()..].to_owned();
+    assert!(texts[0].starts_with(r#"{"id":""#));
+    assert_eq!(
+        tail(&texts[0]),
+        r#","op":"set_regular","regular":false,"name":"Pat"}"#
+    );
+    assert_eq!(
+        tail(&texts[1]),
+        r#","op":"link_discord","discordId":"1","key":"k"}"#
+    );
+    assert_eq!(
+        tail(&texts[2]),
+        r#","op":"delete_note","noteId":"7","reason":"r"}"#
+    );
 }
 
 // @spec DASH-VIEWERS-018
 #[tokio::test]
 async fn links_publishes_link_discord_for_an_id_and_a_key_or_a_name() {
     let s = site().await;
-    assert_eq!(s.call("POST", "/viewers/links", Some(r#"{"discordId":"123","key":"k1"}"#)).await.status, 200);
-    assert_eq!(s.call("POST", "/viewers/links", Some(r#"{"discordId":"123","name":"Pat"}"#)).await.status, 200);
+    assert_eq!(
+        s.call(
+            "POST",
+            "/viewers/links",
+            Some(r#"{"discordId":"123","key":"k1"}"#)
+        )
+        .await
+        .status,
+        200
+    );
+    assert_eq!(
+        s.call(
+            "POST",
+            "/viewers/links",
+            Some(r#"{"discordId":"123","name":"Pat"}"#)
+        )
+        .await
+        .status,
+        200
+    );
     assert_eq!(
         s.requests(),
         [
@@ -375,12 +531,22 @@ async fn links_publishes_link_discord_for_an_id_and_a_key_or_a_name() {
 #[tokio::test]
 async fn unlink_publishes_the_decoded_discord_id() {
     let s = site().await;
-    assert_eq!(s.call("POST", "/viewers/links/12%2034/delete", None).await.status, 200);
+    assert_eq!(
+        s.call("POST", "/viewers/links/12%2034/delete", None)
+            .await
+            .status,
+        200
+    );
     assert_eq!(
         s.requests(),
         [json!({"id": "<id>", "op": "unlink_discord", "discordId": "12 34"})]
     );
-    assert_eq!(s.call("POST", "/viewers/links/%zz/delete", None).await.status, 404);
+    assert_eq!(
+        s.call("POST", "/viewers/links/%zz/delete", None)
+            .await
+            .status,
+        404
+    );
     assert_eq!(s.requests().len(), 1);
 }
 
@@ -404,9 +570,17 @@ async fn every_viewers_route_for_any_method_needs_the_token_and_the_refusal_is_t
     ];
     let wrong = format!("Bearer {TOKEN}x");
     for (m, p) in routes {
-        for auth in [None, Some("Bearer wrong"), Some(wrong.as_str()), Some(TOKEN), Some("Basic abc")] {
+        for auth in [
+            None,
+            Some("Bearer wrong"),
+            Some(wrong.as_str()),
+            Some(TOKEN),
+            Some("Basic abc"),
+        ] {
             let h: Vec<(&str, &str)> = auth.map(|a| ("authorization", a)).into_iter().collect();
-            let r = s.call_with(m, p, Some(r#"{"name":"x","regular":true}"#), &h).await;
+            let r = s
+                .call_with(m, p, Some(r#"{"name":"x","regular":true}"#), &h)
+                .await;
             assert_eq!(r.status, 401, "{m} {p} {auth:?}");
             assert_eq!(r.header("www-authenticate").as_deref(), Some("Bearer"));
             assert_eq!(r.header("content-type").as_deref(), Some(TEXT), "{m} {p}");
@@ -419,7 +593,10 @@ async fn every_viewers_route_for_any_method_needs_the_token_and_the_refusal_is_t
     assert_eq!(s.call("GET", "/viewers", None).await.status, 200);
     // A path that only starts like /viewers is not this route's.
     let r = s.call_with("GET", "/viewersx", None, &[]).await;
-    assert_eq!((r.status, r.text().as_str(), r.header("content-type")), (404, "not found", None));
+    assert_eq!(
+        (r.status, r.text().as_str(), r.header("content-type")),
+        (404, "not found", None)
+    );
 }
 
 // @spec DASH-VIEWERS-007
@@ -430,13 +607,20 @@ async fn the_gates_busy_refusal_is_a_429_with_retry_after_as_text_plain() {
     assert_eq!(r.headers()["content-type"], TEXT);
     assert_eq!(r.headers()["retry-after"], "1");
     assert!(r.headers().get("www-authenticate").is_none());
-    let body = http_body_util::BodyExt::collect(r.into_body()).await.unwrap().to_bytes();
-    assert_eq!(&body[..], b"too many token checks are waiting; try again in a second");
+    let body = http_body_util::BodyExt::collect(r.into_body())
+        .await
+        .unwrap()
+        .to_bytes();
+    assert_eq!(
+        &body[..],
+        b"too many token checks are waiting; try again in a second"
+    );
 }
 
 // @spec DASH-VIEWERS-007, DASH-SRV-CTRL-011
 #[tokio::test]
-async fn an_unlocked_browsers_cookie_opens_a_read_with_no_origin_or_its_own_and_a_write_with_its_own_origin_only() {
+async fn an_unlocked_browsers_cookie_opens_a_read_with_no_origin_or_its_own_and_a_write_with_its_own_origin_only()
+ {
     let s = site().await;
     let key = s.app.gate.session_key().await.expect("a session key");
     let cookie = format!("{SESSION_COOKIE}={}", new_session(&key).unwrap());
@@ -444,17 +628,57 @@ async fn an_unlocked_browsers_cookie_opens_a_read_with_no_origin_or_its_own_and_
     let c = [("cookie", cookie.as_str())];
     let same = [("cookie", cookie.as_str()), ("origin", origin.as_str())];
     let body = Some(r#"{"name":"x","regular":true}"#);
-    assert_eq!(s.call_with("GET", "/viewers", None, &c).await.status, 200, "a read with no Origin");
-    assert_eq!(s.call_with("GET", "/viewers/k", None, &same).await.status, 200, "a read with its own Origin");
-    assert_eq!(s.call_with("POST", "/viewers/regular", body, &same).await.status, 200, "a write with its own Origin");
+    assert_eq!(
+        s.call_with("GET", "/viewers", None, &c).await.status,
+        200,
+        "a read with no Origin"
+    );
+    assert_eq!(
+        s.call_with("GET", "/viewers/k", None, &same).await.status,
+        200,
+        "a read with its own Origin"
+    );
+    assert_eq!(
+        s.call_with("POST", "/viewers/regular", body, &same)
+            .await
+            .status,
+        200,
+        "a write with its own Origin"
+    );
     assert_eq!(s.requests().len(), 3);
-    assert_eq!(s.call_with("POST", "/viewers/regular", body, &c).await.status, 401, "a write with no Origin");
-    let foreign = [("cookie", cookie.as_str()), ("origin", "http://evil.example")];
-    assert_eq!(s.call_with("GET", "/viewers", None, &foreign).await.status, 401, "another origin");
+    assert_eq!(
+        s.call_with("POST", "/viewers/regular", body, &c)
+            .await
+            .status,
+        401,
+        "a write with no Origin"
+    );
+    let foreign = [
+        ("cookie", cookie.as_str()),
+        ("origin", "http://evil.example"),
+    ];
+    assert_eq!(
+        s.call_with("GET", "/viewers", None, &foreign).await.status,
+        401,
+        "another origin"
+    );
     let other = format!("{SESSION_COOKIE}={}", new_session(&[9u8; 32]).unwrap());
-    assert_eq!(s.call_with("GET", "/viewers", None, &[("cookie", other.as_str())]).await.status, 401, "another key");
-    let judged = [("cookie", cookie.as_str()), ("authorization", "Bearer wrong")];
-    assert_eq!(s.call_with("GET", "/viewers", None, &judged).await.status, 401, "Authorization alone judges");
+    assert_eq!(
+        s.call_with("GET", "/viewers", None, &[("cookie", other.as_str())])
+            .await
+            .status,
+        401,
+        "another key"
+    );
+    let judged = [
+        ("cookie", cookie.as_str()),
+        ("authorization", "Bearer wrong"),
+    ];
+    assert_eq!(
+        s.call_with("GET", "/viewers", None, &judged).await.status,
+        401,
+        "Authorization alone judges"
+    );
     assert_eq!(s.requests().len(), 3);
 }
 
@@ -463,7 +687,9 @@ async fn an_unlocked_browsers_cookie_opens_a_read_with_no_origin_or_its_own_and_
 async fn the_reply_maps_to_the_answer_with_the_defaults_of_each_missing_field() {
     let s = site_with(REPLY_TIMEOUT, |req| {
         Some(match (req["op"].as_str().unwrap(), req["key"].as_str()) {
-            ("get", Some("zed")) => json!({"ok": false, "error": "not_found", "detail": "no viewer zed"}),
+            ("get", Some("zed")) => {
+                json!({"ok": false, "error": "not_found", "detail": "no viewer zed"})
+            }
             ("get", Some("bare")) => json!({"ok": false, "error": "not_found"}),
             ("get", Some("empty")) => json!({"ok": false, "error": "not_found", "detail": ""}),
             ("get", Some("nulldata")) => json!({"ok": true, "data": null}),
@@ -475,35 +701,79 @@ async fn the_reply_maps_to_the_answer_with_the_defaults_of_each_missing_field() 
     })
     .await;
     let cases = [
-        ("GET", "/viewers/zed", 404, r#"{"ok":false,"error":"not_found","detail":"no viewer zed"}"#),
-        ("GET", "/viewers/bare", 404, r#"{"ok":false,"error":"not_found","detail":"not found"}"#),
-        ("GET", "/viewers/empty", 404, r#"{"ok":false,"error":"not_found","detail":""}"#),
+        (
+            "GET",
+            "/viewers/zed",
+            404,
+            r#"{"ok":false,"error":"not_found","detail":"no viewer zed"}"#,
+        ),
+        (
+            "GET",
+            "/viewers/bare",
+            404,
+            r#"{"ok":false,"error":"not_found","detail":"not found"}"#,
+        ),
+        (
+            "GET",
+            "/viewers/empty",
+            404,
+            r#"{"ok":false,"error":"not_found","detail":""}"#,
+        ),
         ("GET", "/viewers/nulldata", 200, "{}"),
         ("GET", "/viewers/nodata", 200, "{}"),
-        ("GET", "/viewers", 500, r#"{"ok":false,"error":"failed","detail":"Error: db down"}"#),
-        ("POST", "/viewers/deletions/1/restore", 500, r#"{"ok":false,"error":"failed","detail":"odd"}"#),
-        ("POST", "/viewers/k/clear", 500, r#"{"ok":false,"error":"failed","detail":"memory failed"}"#),
+        (
+            "GET",
+            "/viewers",
+            500,
+            r#"{"ok":false,"error":"failed","detail":"Error: db down"}"#,
+        ),
+        (
+            "POST",
+            "/viewers/deletions/1/restore",
+            500,
+            r#"{"ok":false,"error":"failed","detail":"odd"}"#,
+        ),
+        (
+            "POST",
+            "/viewers/k/clear",
+            500,
+            r#"{"ok":false,"error":"failed","detail":"memory failed"}"#,
+        ),
     ];
     for (m, p, status, body) in cases {
         let r = s.call(m, p, Some("{}")).await;
         assert_eq!((r.status, r.text().as_str()), (status, body), "{m} {p}");
-        assert_eq!(r.header("content-type").as_deref(), Some("application/json"), "{p}");
-        assert_eq!(r.header("cache-control").as_deref(), Some("no-store"), "{p}");
+        assert_eq!(
+            r.header("content-type").as_deref(),
+            Some("application/json"),
+            "{p}"
+        );
+        assert_eq!(
+            r.header("cache-control").as_deref(),
+            Some("no-store"),
+            "{p}"
+        );
     }
     assert_eq!(s.viewers.pending(), 0);
 }
 
 // @spec DASH-VIEWERS-008, DSRV-RTE-008
-#[tokio::test(start_paused = true)]
-async fn no_reply_in_3000_ms_answers_504_and_a_late_or_foreign_reply_changes_nothing() {
-    let s = site_with(REPLY_TIMEOUT, |_| None).await;
+#[tokio::test]
+async fn no_reply_in_time_answers_504_and_a_late_or_foreign_reply_changes_nothing() {
+    // A short wait on the real clock: a paused clock jumps over the gate's blocking store read to the client's own timeout. The exact
+    // 3000 ms is held by the paused-clock test of the client below.
+    let s = site_with(Duration::from_millis(80), |_| None).await;
     let r = s.call("GET", "/viewers", None).await;
     assert_eq!(r.status, 504);
     assert_eq!(r.text(), r#"{"ok":false,"detail":"memory did not answer"}"#);
-    assert_eq!(r.header("content-type").as_deref(), Some("application/json"));
+    assert_eq!(
+        r.header("content-type").as_deref(),
+        Some("application/json")
+    );
     assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
     assert_eq!(s.viewers.pending(), 0);
-    s.viewers.on_reply(&reply_event(&json!({"id": "late", "ok": true})));
+    s.viewers
+        .on_reply(&reply_event(&json!({"id": "late", "ok": true})));
 }
 
 // @spec DSRV-RTE-008
@@ -512,7 +782,8 @@ async fn the_wait_is_3000_ms_from_before_the_publish_not_a_millisecond_less_and_
     let bus = FakeBus::new();
     let viewers = Viewers::new(bus.clone(), REPLY_TIMEOUT);
     let v = viewers.clone();
-    let task = tokio::spawn(async move { v.request(Json::parse(r#"{"op":"list"}"#).unwrap()).await });
+    let task =
+        tokio::spawn(async move { v.request(Json::parse(r#"{"op":"list"}"#).unwrap()).await });
     tokio::time::sleep(Duration::from_millis(2999)).await;
     assert!(!task.is_finished(), "still waiting at 2999 ms");
     assert_eq!(viewers.pending(), 1);
@@ -529,7 +800,9 @@ async fn the_wait_is_3000_ms_from_before_the_publish_not_a_millisecond_less_and_
     });
     let viewers = Viewers::new(slow, Duration::from_millis(50));
     let began = tokio::time::Instant::now();
-    let reply = viewers.request(Json::parse(r#"{"op":"list"}"#).unwrap()).await;
+    let reply = viewers
+        .request(Json::parse(r#"{"op":"list"}"#).unwrap())
+        .await;
     assert!(reply.unwrap().is_none());
     assert_eq!(began.elapsed(), Duration::from_millis(100));
     assert_eq!(viewers.pending(), 0);
@@ -537,14 +810,21 @@ async fn the_wait_is_3000_ms_from_before_the_publish_not_a_millisecond_less_and_
 
 // @spec DSRV-RTE-007
 #[tokio::test]
-async fn a_reply_is_matched_by_id_a_stray_one_is_dropped_and_the_entry_goes_when_the_request_ends() {
+async fn a_reply_is_matched_by_id_a_stray_one_is_dropped_and_the_entry_goes_when_the_request_ends()
+{
     let bus = FakeBus::new();
     let viewers = Viewers::new(bus.clone(), Duration::from_secs(30));
     let (a, b) = {
         let (va, vb) = (viewers.clone(), viewers.clone());
         (
-            tokio::spawn(async move { va.request(Json::parse(r#"{"op":"get","key":"a"}"#).unwrap()).await }),
-            tokio::spawn(async move { vb.request(Json::parse(r#"{"op":"get","key":"b"}"#).unwrap()).await }),
+            tokio::spawn(async move {
+                va.request(Json::parse(r#"{"op":"get","key":"a"}"#).unwrap())
+                    .await
+            }),
+            tokio::spawn(async move {
+                vb.request(Json::parse(r#"{"op":"get","key":"b"}"#).unwrap())
+                    .await
+            }),
         )
     };
     for _ in 0..1000 {
@@ -568,16 +848,31 @@ async fn a_reply_is_matched_by_id_a_stray_one_is_dropped_and_the_entry_goes_when
     assert_eq!(ia.len(), 36, "a version 4 UUID: {ia}");
     assert_eq!(ia.as_bytes()[14], b'4');
     assert_eq!(viewers.pending(), 2);
-    viewers.on_reply(&reply_event(&json!({"id": "unknown", "ok": true, "data": "stray"})));
-    viewers.on_reply(&reply_event(&json!({"id": ib, "ok": true, "data": "for b"})));
-    viewers.on_reply(&reply_event(&json!({"id": ia, "ok": true, "data": "for a"})));
-    viewers.on_reply(&reply_event(&json!({"id": ia, "ok": true, "data": "again"})));
-    let (ra, rb) = (a.await.unwrap().unwrap().unwrap(), b.await.unwrap().unwrap().unwrap());
+    viewers.on_reply(&reply_event(
+        &json!({"id": "unknown", "ok": true, "data": "stray"}),
+    ));
+    viewers.on_reply(&reply_event(
+        &json!({"id": ib, "ok": true, "data": "for b"}),
+    ));
+    viewers.on_reply(&reply_event(
+        &json!({"id": ia, "ok": true, "data": "for a"}),
+    ));
+    viewers.on_reply(&reply_event(
+        &json!({"id": ia, "ok": true, "data": "again"}),
+    ));
+    let (ra, rb) = (
+        a.await.unwrap().unwrap().unwrap(),
+        b.await.unwrap().unwrap().unwrap(),
+    );
     assert_eq!(ra.data.unwrap().stringify(), r#""for a""#);
     assert_eq!(rb.data.unwrap().stringify(), r#""for b""#);
     assert_eq!(viewers.pending(), 0);
     viewers.on_reply(&reply_event(&json!({"id": ia, "ok": true})));
-    assert_eq!(viewers.pending(), 0, "a reply nobody waits for leaves no entry");
+    assert_eq!(
+        viewers.pending(),
+        0,
+        "a reply nobody waits for leaves no entry"
+    );
 }
 
 // @spec DSRV-RTE-007
@@ -587,9 +882,14 @@ async fn a_request_whose_client_goes_away_or_whose_publish_fails_leaves_nothing_
     // The client gives up while the request waits.
     let port = s.port();
     let auth = format!("Bearer {TOKEN}");
-    let mut t = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-    let head = format!("GET /viewers HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: {auth}\r\n\r\n");
-    tokio::io::AsyncWriteExt::write_all(&mut t, head.as_bytes()).await.unwrap();
+    let mut t = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let head =
+        format!("GET /viewers HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: {auth}\r\n\r\n");
+    tokio::io::AsyncWriteExt::write_all(&mut t, head.as_bytes())
+        .await
+        .unwrap();
     for _ in 0..500 {
         if s.viewers.pending() == 1 {
             break;
@@ -624,7 +924,8 @@ async fn a_publish_failure_is_a_500_with_a_request_failed_line_and_leaves_nothin
 
 // @spec DASH-VIEWERS-009, DSRV-RTE-010
 #[tokio::test]
-async fn a_post_body_over_64_kib_is_413_and_one_that_is_not_a_json_object_is_400_publishing_nothing() {
+async fn a_post_body_over_64_kib_is_413_and_one_that_is_not_a_json_object_is_400_publishing_nothing()
+ {
     let s = site().await;
     let big = "x".repeat(65 * 1024);
     let r = s.call("POST", "/viewers/regular", Some(&big)).await;
@@ -632,15 +933,27 @@ async fn a_post_body_over_64_kib_is_413_and_one_that_is_not_a_json_object_is_400
     assert_eq!(r.header("content-type").as_deref(), Some(TEXT));
     for bad in ["{nope", "[1]", "null", "7", "\"s\"", "\u{feff}{}", "{} x"] {
         let r = s.call("POST", "/viewers/k/clear", Some(bad)).await;
-        assert_eq!((r.status, r.text().as_str()), (400, "body must be a JSON object"), "{bad:?}");
+        assert_eq!(
+            (r.status, r.text().as_str()),
+            (400, "body must be a JSON object"),
+            "{bad:?}"
+        );
         assert_eq!(r.header("content-type").as_deref(), Some(TEXT));
     }
     let deep = format!("{{\"a\":{}{}}}", "[".repeat(600), "]".repeat(600));
     let r = s.call("POST", "/viewers/k/clear", Some(&deep)).await;
-    assert_eq!((r.status, r.text().as_str()), (400, "body must be a JSON object"), "nested past 512 levels");
+    assert_eq!(
+        (r.status, r.text().as_str()),
+        (400, "body must be a JSON object"),
+        "nested past 512 levels"
+    );
     assert!(s.requests().is_empty());
     for blank in ["", "  \n", "\u{feff}", "\u{a0}\u{2028}"] {
-        assert_eq!(s.call("POST", "/viewers/k/clear", Some(blank)).await.status, 200, "{blank:?}");
+        assert_eq!(
+            s.call("POST", "/viewers/k/clear", Some(blank)).await.status,
+            200,
+            "{blank:?}"
+        );
     }
     assert_eq!(s.requests().len(), 4);
     let not_utf8 = raw(
@@ -657,13 +970,24 @@ async fn a_post_body_over_64_kib_is_413_and_one_that_is_not_a_json_object_is_400
 
 // @spec DASH-VIEWERS-009, DASH-VIEWERS-024
 #[tokio::test]
-async fn the_body_and_its_reason_are_checked_before_the_path_so_an_unknown_post_path_is_400_or_404_by_its_body() {
+async fn the_body_and_its_reason_are_checked_before_the_path_so_an_unknown_post_path_is_400_or_404_by_its_body()
+ {
     let s = site().await;
     let r = s.call("POST", "/viewers/a/b/c/d/e", Some("{nope")).await;
-    assert_eq!((r.status, r.text().as_str()), (400, "body must be a JSON object"));
-    let r = s.call("POST", "/viewers/a/b/c/d/e", Some(r#"{"reason":1}"#)).await;
-    assert_eq!((r.status, r.text().as_str()), (400, "reason must be a string"));
-    let r = s.call("POST", "/viewers", Some(&"x".repeat(65 * 1024))).await;
+    assert_eq!(
+        (r.status, r.text().as_str()),
+        (400, "body must be a JSON object")
+    );
+    let r = s
+        .call("POST", "/viewers/a/b/c/d/e", Some(r#"{"reason":1}"#))
+        .await;
+    assert_eq!(
+        (r.status, r.text().as_str()),
+        (400, "reason must be a string")
+    );
+    let r = s
+        .call("POST", "/viewers", Some(&"x".repeat(65 * 1024)))
+        .await;
     assert_eq!(r.status, 413);
     let r = s.call("POST", "/viewers/a/b/c/d/e", Some("{}")).await;
     assert_eq!((r.status, r.text().as_str()), (404, "not found"));
@@ -673,7 +997,8 @@ async fn the_body_and_its_reason_are_checked_before_the_path_so_an_unknown_post_
 
 // @spec DASH-VIEWERS-024
 #[tokio::test]
-async fn an_unknown_path_or_method_is_404_not_found_after_the_gate_and_the_lan_listener_never_answers() {
+async fn an_unknown_path_or_method_is_404_not_found_after_the_gate_and_the_lan_listener_never_answers()
+ {
     let s = site().await;
     for (m, p) in [
         ("DELETE", "/viewers/k"),
@@ -715,7 +1040,8 @@ async fn an_unknown_path_or_method_is_404_not_found_after_the_gate_and_the_lan_l
 
 // @spec DSRV-RTE-009
 #[tokio::test(start_paused = true)]
-async fn the_feeds_viewers_reply_hook_resolves_a_waiting_request_and_the_reply_stays_off_the_sockets() {
+async fn the_feeds_viewers_reply_hook_resolves_a_waiting_request_and_the_reply_stays_off_the_sockets()
+ {
     let bus = FakeBus::new();
     let viewers = Viewers::new(bus.clone(), REPLY_TIMEOUT);
     let mut options = FeedOptions::new(bus.clone());
@@ -729,7 +1055,8 @@ async fn the_feeds_viewers_reply_hook_resolves_a_waiting_request_and_the_reply_s
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
     let v = viewers.clone();
-    let task = tokio::spawn(async move { v.request(Json::parse(r#"{"op":"list"}"#).unwrap()).await });
+    let task =
+        tokio::spawn(async move { v.request(Json::parse(r#"{"op":"list"}"#).unwrap()).await });
     for _ in 0..1000 {
         if !bus.appended().is_empty() {
             break;

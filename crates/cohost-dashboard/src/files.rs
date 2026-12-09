@@ -120,28 +120,6 @@ fn inside(root: &Path, p: &Path) -> bool {
     p == root || p.starts_with(&format!("{root}/"))
 }
 
-/// `decodeURIComponent`: every `%XX` is a byte, and the bytes must be UTF-8. `None` where JavaScript throws.
-fn decode_uri_component(s: &str) -> Option<String> {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' {
-            let hex = b.get(i + 1..i + 3)?;
-            let byte = u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?;
-            if !hex.iter().all(u8::is_ascii_hexdigit) {
-                return None;
-            }
-            out.push(byte);
-            i += 3;
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
 /// The extension as `path.extname` gives it: from the last dot of the last part, none for a leading dot alone.
 fn extname(file: &Path) -> String {
     let name = file
@@ -333,7 +311,7 @@ pub fn handle_ui(
         return None;
     }
     let head = method == Method::HEAD;
-    let rel = decode_uri_component(&path[1..]).unwrap_or_else(|| "\0".into());
+    let rel = crate::js::decode_uri_component(&path[1..]).unwrap_or_else(|| "\0".into());
     if rel.contains('\0') {
         return Some(bad_request(head));
     }
@@ -384,7 +362,7 @@ pub fn handle_docs(
     } else {
         &path["/cohost/".len()..]
     };
-    let rem = decode_uri_component(remainder).unwrap_or_else(|| "\0".into());
+    let rem = crate::js::decode_uri_component(remainder).unwrap_or_else(|| "\0".into());
     if rem.contains('\0') {
         return Some(bad_request(head));
     }

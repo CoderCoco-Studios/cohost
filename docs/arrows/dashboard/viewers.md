@@ -4,7 +4,7 @@ The Viewers page: its master and detail layout, its routes, their access protect
 
 ## Status
 
-**MAPPED.** 23 specs: 23 implemented, 0 gaps, 0 deferred. Every stored viewer note is listed with its deletions, can be deleted or restored, and the regular flag is set here; every `/viewers` route, reads included, passes the one gate, and viewer notes never travel on `/ws` (DASH-SRV-FEED-007).
+**MAPPED.** 24 specs: 24 implemented, 0 gaps, 0 deferred. Every stored viewer note is listed with its deletions, can be deleted or restored, and the regular flag is set here; every `/viewers` route, reads included, passes the one gate, and viewer notes never travel on `/ws` (DASH-SRV-FEED-007).
 
 Orientation:
 
@@ -21,7 +21,7 @@ Orientation:
 - docs/intent/dashboard/viewers/viewers-design.md
 
 ### EARS
-- docs/intent/dashboard/viewers/viewers-specs.md (23 specs, prefix `DASH-VIEWERS`: 23 `[x]`, 0 `[ ]`, 0 `[D]`)
+- docs/intent/dashboard/viewers/viewers-specs.md (24 specs, prefix `DASH-VIEWERS`: 24 `[x]`, 0 `[ ]`, 0 `[D]`)
 
 ### Tests
 `@spec DASH-VIEWERS-` annotations are in:
@@ -47,6 +47,6 @@ Orientation:
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Viewers page | DASH-VIEWERS-001 to DASH-VIEWERS-023 | 23 | 0 | 0 |
+| Viewers page | DASH-VIEWERS-001 to DASH-VIEWERS-024 | 24 | 0 | 0 |
 
-**Summary:** 23 specs: 23 implemented, 0 deferred, 0 gaps.
+**Summary:** 24 specs: 24 implemented, 0 deferred, 0 gaps.

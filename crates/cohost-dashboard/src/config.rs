@@ -2,6 +2,7 @@
 //! (DSRV-RTE-044 to -057): the section editor over the settings store, served on the full surface only.
 use crate::access::pass;
 use crate::body::read_text;
+use crate::bus::BoxFut;
 use crate::events::{Json, Text, number_text};
 use crate::guards::Target;
 use crate::js::decode_uri_component;
@@ -42,22 +43,40 @@ pub struct Framing {
     pub turn: f64,
 }
 
-/// What the config routes take from the parts of the server later slices build (DSRV-RTE-054): the models that load, the isolation
-/// overrides the running units were started with, and the two things that follow a committed save. The defaults are those of a server
-/// with no model installed and no stack status.
+/// What a `renderer` save does once its model check has the models that load: the save itself, which answers and says whether it committed.
+pub type RendererSave<'a> =
+    Box<dyn FnOnce(Vec<Loadable>) -> BoxFut<'a, Result<Outcome, Fail>> + Send + 'a>;
+
+/// The answer of a save and, when it committed, what the committed save leaves the host to follow up.
+pub struct Outcome {
+    pub response: Response,
+    pub committed: Option<Committed>,
+}
+
+/// A committed save that is no dry run: the `renderer` section's model and framing for a `renderer` save, `None` for any other.
+pub struct Committed {
+    pub framing: Option<Framing>,
+}
+
+/// What the config routes take from the parts of the server later slices build (DSRV-RTE-054): the isolation overrides the running
+/// units were started with, the `renderer` save with the avatar model store and the applied view's lock, and the stack's re-derivation
+/// after any other committed save. The defaults are those of a server with no model installed and no stack status.
 pub trait ConfigHost: Send + Sync {
-    /// The models the avatar model store lists without an `error`.
-    fn loadable_models(&self) -> Vec<Loadable> {
-        Vec::new()
-    }
     /// The override name to the ids of the running units, in manifest order, whose container was started with it, for the units that
     /// declare `section` (MOD-CFG-018).
     fn running_overrides(&self, _section: &str) -> Map<String, Value> {
         Map::new()
     }
-    /// A committed `renderer` save: the applied view is set from the saved section (DASH-AV-AVR-024).
-    fn applied(&self, _framing: &Framing, _models: &[Loadable]) {}
-    /// A committed save of any section: the stack's derivation is read again (DASH-HOST-STACK-018).
+    /// A save of `renderer`, a dry run included. As the Node server's applied view runs it (`applied.lock.run`), the host takes its
+    /// lock for the whole span: it lists the models the avatar model store lists without an `error`, off the runtime's async threads
+    /// (the listing reads the disk), passes them to `save`, which checks the revision, the edit, the model and the write, and then, when
+    /// `save` committed, sets the applied view from `Committed::framing` (DASH-AV-AVR-024) and reads the stack's derivation again
+    /// (DASH-HOST-STACK-018), still inside the lock; it answers with `Outcome::response`. Saves of other sections do not take the lock.
+    /// The default lists no model and follows no save.
+    fn renderer_save<'a>(&'a self, save: RendererSave<'a>) -> BoxFut<'a, Result<Response, Fail>> {
+        Box::pin(async move { Ok(save(Vec::new()).await?.response) })
+    }
+    /// A committed save of a section other than `renderer`: the stack's derivation is read again (DASH-HOST-STACK-018).
     fn saved(&self) {}
 }
 
@@ -179,7 +198,7 @@ fn key(name: &str) -> Text {
 }
 
 /// `GET /config/schema`.
-// @spec DSRV-RTE-047
+// @spec DSRV-RTE-058
 async fn schema() -> Result<Response, Fail> {
     let built = blocking(|| -> Result<Json, Fail> {
         let groups = from_boundary(&presentation()["groups"]).map_err(failure)?;
@@ -230,7 +249,7 @@ fn names_text(names: &[String]) -> String {
 }
 
 /// `GET /config/:section`: the store's revision as `etag` and the crate's read of the section.
-// @spec DSRV-RTE-047
+// @spec DSRV-RTE-059
 async fn read(app: &Arc<App>, name: &str) -> Result<Response, Fail> {
     let store = app.store.clone();
     let (revision, tree, secrets) = blocking(move || read_store(&store))
@@ -342,19 +361,22 @@ fn model_issue(models: &[Loadable], model: &Text) -> Option<Text> {
     Some(Text::from_units(message))
 }
 
-/// `Number(value)` for the values a section's schema can hold.
+/// `Number(value)` for the values the saved section can hold: a committed `renderer` save holds numbers at `zoom`, `offset_y` and
+/// `turn`, since the store refuses any other type there, and the answer of a save that does not commit never reaches the host.
 fn number(value: Option<&Json>) -> f64 {
     match value {
         Some(Json::Num(n)) => *n,
-        Some(Json::Bool(b)) => f64::from(u8::from(*b)),
-        Some(Json::Null) => 0.0,
         _ => f64::NAN,
     }
 }
 
-/// The `renderer` section as the edited file would hold it: its model and framing (DASH-AV-AVR-024).
-fn framing_of(tree: &Map<String, Value>, doc: &Json) -> Result<(Framing, Text), Fail> {
-    let mut tree = tree.clone();
+/// The `renderer` section as the edited file would hold it: its model and framing (DASH-AV-AVR-024). The crate's section read and the
+/// tree's copy run on the blocking pool.
+async fn framing_of(tree: Map<String, Value>, doc: Json) -> Result<(Framing, Text), Fail> {
+    blocking(move || framing_in(tree, &doc)).await?
+}
+
+fn framing_in(mut tree: Map<String, Value>, doc: &Json) -> Result<(Framing, Text), Fail> {
     if matches!(doc, Json::Null) {
         tree.remove("renderer");
     } else {
@@ -387,14 +409,33 @@ fn framing_of(tree: &Map<String, Value>, doc: &Json) -> Result<(Framing, Text), 
     Ok((framing, model))
 }
 
-/// The save of `PUT /config/:section` once its body is read, in the order of `settings.ts`.
-// @spec DSRV-RTE-049, DSRV-RTE-050, DSRV-RTE-051, DSRV-RTE-052, DSRV-RTE-053, DSRV-RTE-055
+/// The save of `PUT /config/:section` once its body is read, in the order of `settings.ts`: a `renderer` save runs inside the host's
+/// lock with the models that load, any other section's without it.
+// @spec DSRV-RTE-049, DSRV-RTE-050, DSRV-RTE-052, DSRV-RTE-053, DSRV-RTE-055, DSRV-RTE-060, DSRV-RTE-061, DSRV-RTE-062, DSRV-RTE-063, DSRV-RTE-064
 async fn save(app: &App, name: &str, dry_run: bool, edit: Edit) -> Result<Response, Fail> {
-    // A save of `renderer` reads the models that load first, so the check sees the models the host lists now.
-    let models = if name == "renderer" {
-        app.host.loadable_models()
-    } else {
-        Vec::new()
+    if name == "renderer" {
+        let save: RendererSave<'_> =
+            Box::new(move |models| Box::pin(run_save(app, name, dry_run, edit, models)));
+        return app.host.renderer_save(save).await;
+    }
+    let outcome = run_save(app, name, dry_run, edit, Vec::new()).await?;
+    if outcome.committed.is_some() {
+        app.host.saved();
+    }
+    Ok(outcome.response)
+}
+
+/// The revision check, the edit, the model check and the write, against the models that load now.
+async fn run_save(
+    app: &App,
+    name: &str,
+    dry_run: bool,
+    edit: Edit,
+    models: Vec<Loadable>,
+) -> Result<Outcome, Fail> {
+    let refused = |response: Response| Outcome {
+        response,
+        committed: None,
     };
     let store = app.store.clone();
     let (revision, tree, secrets) = blocking(move || read_store(&store))
@@ -402,13 +443,13 @@ async fn save(app: &App, name: &str, dry_run: bool, edit: Edit) -> Result<Respon
         .map_err(|e| store_failure(&e))?;
     let expected = edit.etag.as_str().map_or(-1.0, expected_revision);
     if expected != revision as f64 {
-        return Ok(json_reply(
+        return Ok(refused(json_reply(
             StatusCode::CONFLICT,
             &obj(vec![
                 ("ok", Json::Bool(false)),
                 ("etag", s(&revision.to_string())),
             ]),
-        ));
+        )));
     }
     let running = Value::Object(app.host.running_overrides(name)).to_string();
     let applied = {
@@ -430,10 +471,10 @@ async fn save(app: &App, name: &str, dry_run: bool, edit: Edit) -> Result<Respon
     let applied = from_boundary_text(&applied).map_err(failure)?;
     if !matches!(applied.get("ok"), Some(Json::Bool(true))) {
         let issues = applied.get("issues").cloned().unwrap_or(Json::Null);
-        return Ok(json_reply(
+        return Ok(refused(json_reply(
             StatusCode::BAD_REQUEST,
             &obj(vec![("ok", Json::Bool(false)), ("issues", issues)]),
-        ));
+        )));
     }
     let doc = applied.get("doc").cloned().unwrap_or(Json::Null);
     let warnings = applied
@@ -441,19 +482,19 @@ async fn save(app: &App, name: &str, dry_run: bool, edit: Edit) -> Result<Respon
         .cloned()
         .unwrap_or(Json::Arr(vec![]));
     let framing = if name == "renderer" {
-        let (framing, model) = framing_of(&tree, &doc)?;
+        let (framing, model) = framing_of(tree, doc.clone()).await?;
         if let Some(message) = model_issue(&models, &model) {
             let issue = obj(vec![
                 ("path", s("renderer.model")),
                 ("message", Json::Str(message)),
             ]);
-            return Ok(json_reply(
+            return Ok(refused(json_reply(
                 StatusCode::BAD_REQUEST,
                 &obj(vec![
                     ("ok", Json::Bool(false)),
                     ("issues", Json::Arr(vec![issue])),
                 ]),
-            ));
+            )));
         }
         Some(framing)
     } else {
@@ -461,10 +502,10 @@ async fn save(app: &App, name: &str, dry_run: bool, edit: Edit) -> Result<Respon
     };
     let written = write_sections(app, name, &doc, expected, dry_run).await;
     let committed = match written {
-        Err(e) => return Ok(write_failed(&e)),
+        Err(e) => return Ok(refused(write_failed(&e))),
         Ok(result) => {
             if let Some(refusal) = refused_write(&result) {
-                return Ok(refusal);
+                return Ok(refused(refusal));
             }
             match result {
                 WriteResult::Committed { revision } => revision,
@@ -473,34 +514,33 @@ async fn save(app: &App, name: &str, dry_run: bool, edit: Edit) -> Result<Respon
         }
     };
     if dry_run {
-        return Ok(json_reply(
+        return Ok(refused(json_reply(
             StatusCode::OK,
             &obj(vec![
                 ("ok", Json::Bool(true)),
                 ("dryRun", Json::Bool(true)),
                 ("warnings", warnings),
             ]),
-        ));
+        )));
     }
-    if let Some(framing) = &framing {
-        app.host.applied(framing, &models);
-    }
-    app.host.saved();
     let running = app.feed.running_units();
     let restart: Vec<Json> = readers(name)
         .into_iter()
         .filter(|id| running.iter().any(|r| r == id))
         .map(s)
         .collect();
-    Ok(json_reply(
-        StatusCode::OK,
-        &obj(vec![
-            ("ok", Json::Bool(true)),
-            ("etag", s(&committed.to_string())),
-            ("restart", Json::Arr(restart)),
-            ("warnings", warnings),
-        ]),
-    ))
+    Ok(Outcome {
+        response: json_reply(
+            StatusCode::OK,
+            &obj(vec![
+                ("ok", Json::Bool(true)),
+                ("etag", s(&committed.to_string())),
+                ("restart", Json::Arr(restart)),
+                ("warnings", warnings),
+            ]),
+        ),
+        committed: Some(Committed { framing }),
+    })
 }
 
 /// The store's one write of `{sections: {<name>: <doc>}}` against `expected`: once in dry-run mode for a dry run, with retry otherwise.

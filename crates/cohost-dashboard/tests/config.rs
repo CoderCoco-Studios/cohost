@@ -3,11 +3,14 @@
 //! its site in a fresh temporary directory: the store's data directory, the projections' root and the key all live inside it, and nothing
 //! here names a path of the repository or of the developer's machine.
 mod common;
+use axum::response::Response;
 use cohost_control::manifest::service_manifest;
-use cohost_dashboard::config::{ConfigHost, Framing, Loadable};
+use cohost_dashboard::bus::BoxFut;
+use cohost_dashboard::config::{ConfigHost, Framing, Loadable, RendererSave};
 use cohost_dashboard::feed::{BusReach, Feed, FeedOptions, StackLogBody, StackSource};
 use cohost_dashboard::listeners::{ListenerOptions, Listeners, Timeouts, start_listeners};
 use cohost_dashboard::routes;
+use cohost_dashboard::routes::Fail;
 use cohost_store::store::{Profile, Store, StoreChange};
 use common::fake_bus::FakeBus;
 use common::*;
@@ -44,7 +47,17 @@ struct Container {
     overrides: Option<Vec<(&'static str, &'static str)>>,
 }
 
-/// A host with a list of loadable models and a stack status, which records what follows a committed save.
+/// A semaphore that starts with no permit.
+struct Permits(tokio::sync::Semaphore);
+
+impl Default for Permits {
+    fn default() -> Self {
+        Self(tokio::sync::Semaphore::new(0))
+    }
+}
+
+/// A host with a list of loadable models and a stack status, which holds a lock over each `renderer` save as the applied view does and
+/// records what follows a committed save.
 #[derive(Default)]
 struct TestHost {
     models: Vec<Loadable>,
@@ -52,13 +65,24 @@ struct TestHost {
     containers: Vec<Container>,
     applied: Mutex<Vec<(Framing, Vec<Loadable>)>>,
     saved: AtomicUsize,
+    /// The applied view's lock.
+    lock: tokio::sync::Mutex<()>,
+    /// How many times the models were listed.
+    listings: AtomicUsize,
+    /// While set, the next committed `renderer` save signals `reached` after its follow-up and waits for `release` before it lets go of the
+    /// lock.
+    gate_next: std::sync::atomic::AtomicBool,
+    reached: Permits,
+    release: Permits,
+    /// Run once when the overrides of a section are asked for, which is after the revision check and before the write.
+    between: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl ConfigHost for TestHost {
-    fn loadable_models(&self) -> Vec<Loadable> {
-        self.models.clone()
-    }
     fn running_overrides(&self, section: &str) -> Map<String, Value> {
+        if let Some(step) = self.between.lock().unwrap().take() {
+            step();
+        }
         let mut out: Map<String, Value> = Map::new();
         if !self.docker_ok {
             return out;
@@ -81,11 +105,25 @@ impl ConfigHost for TestHost {
         }
         out
     }
-    fn applied(&self, framing: &Framing, models: &[Loadable]) {
-        self.applied
-            .lock()
-            .unwrap()
-            .push((framing.clone(), models.to_vec()));
+    fn renderer_save<'a>(&'a self, save: RendererSave<'a>) -> BoxFut<'a, Result<Response, Fail>> {
+        Box::pin(async move {
+            let _lock = self.lock.lock().await;
+            let models = self.models.clone();
+            self.listings.fetch_add(1, Ordering::SeqCst);
+            let models = tokio::task::spawn_blocking(move || models).await.unwrap();
+            let outcome = save(models.clone()).await?;
+            if let Some(committed) = outcome.committed {
+                if let Some(framing) = committed.framing {
+                    self.applied.lock().unwrap().push((framing, models));
+                }
+                self.saved.fetch_add(1, Ordering::SeqCst);
+                if self.gate_next.swap(false, Ordering::SeqCst) {
+                    self.reached.0.add_permits(1);
+                    self.release.0.acquire().await.unwrap().forget();
+                }
+            }
+            Ok(outcome.response)
+        })
     }
     fn saved(&self) {
         self.saved.fetch_add(1, Ordering::SeqCst);
@@ -347,7 +385,7 @@ async fn etag_of(s: &Site, section: &str) -> String {
 
 // ---------------------------------------------------------------------------------------------------------- GET /config/schema
 
-// @spec DSRV-RTE-045, DSRV-RTE-047, MOD-CFG-001
+// @spec DSRV-RTE-045, DSRV-RTE-058, DSRV-RTE-059, MOD-CFG-001
 #[tokio::test]
 async fn the_schema_lists_every_declared_section_with_its_readers_schema_and_secrets_ungated_and_never_cached()
  {
@@ -413,7 +451,7 @@ async fn the_schema_lists_every_declared_section_with_its_readers_schema_and_sec
     ));
 }
 
-// @spec DSRV-RTE-047, MOD-CFG-001, MOD-CFG-019, MOD-CFG-020, MOD-CFG-021, MOD-CFG-022
+// @spec DSRV-RTE-058, MOD-CFG-001, MOD-CFG-019, MOD-CFG-020, MOD-CFG-021, MOD-CFG-022
 #[tokio::test]
 async fn the_schema_carries_the_groups_and_each_sections_presentation_with_the_help_as_the_schema_description()
  {
@@ -499,7 +537,7 @@ async fn the_schema_carries_the_groups_and_each_sections_presentation_with_the_h
 
 // ---------------------------------------------------------------------------------------------------------- GET /config/:section
 
-// @spec DSRV-RTE-045, DSRV-RTE-047, MOD-CFG-003
+// @spec DSRV-RTE-045, DSRV-RTE-059, MOD-CFG-003
 #[tokio::test]
 async fn a_section_read_answers_the_revision_as_the_etag_keys_and_unknown_ungated_and_404_for_any_other_name()
  {
@@ -1025,7 +1063,7 @@ async fn a_key_outside_the_schema_or_not_editable_is_a_400_naming_each_and_nothi
     assert_eq!(s.snapshot(), before);
 }
 
-// @spec DSRV-RTE-050, DSRV-RTE-051, MOD-CFG-009
+// @spec DSRV-RTE-050, DSRV-RTE-063, MOD-CFG-009
 #[tokio::test]
 async fn remove_deletes_each_named_stored_key_an_unknown_key_included_so_the_default_applies_or_the_key_goes()
  {
@@ -1055,7 +1093,7 @@ async fn remove_deletes_each_named_stored_key_an_unknown_key_included_so_the_def
     assert_eq!(again["keys"]["speed"]["source"], "default");
 }
 
-// @spec DSRV-RTE-050, DSRV-RTE-051, MOD-CFG-012
+// @spec DSRV-RTE-050, DSRV-RTE-063, MOD-CFG-012
 #[tokio::test]
 async fn an_edit_that_makes_the_settings_invalid_is_a_400_with_the_stores_issues_and_nothing_is_written()
  {
@@ -1076,7 +1114,7 @@ async fn an_edit_that_makes_the_settings_invalid_is_a_400_with_the_stores_issues
     assert_eq!(s.snapshot(), before);
 }
 
-// @spec DSRV-RTE-051, MOD-CFG-012
+// @spec DSRV-RTE-063, MOD-CFG-012
 #[tokio::test]
 async fn a_value_holding_a_name_placeholder_is_refused_never_substituted() {
     let s = site(&[]).await;
@@ -1149,7 +1187,7 @@ async fn a_dry_run_runs_every_check_writes_nothing_and_answers_200_with_the_warn
     assert_eq!(s.entries(), 0);
 }
 
-// @spec DSRV-RTE-051, DSRV-RTE-052, DSRV-RTE-053, MOD-CFG-010, MOD-CFG-014, MOD-CFG-015, MOD-CFG-016
+// @spec DSRV-RTE-060, DSRV-RTE-052, DSRV-RTE-053, MOD-CFG-010, MOD-CFG-014, MOD-CFG-015, MOD-CFG-016
 #[tokio::test]
 async fn a_valid_save_commits_through_the_stores_one_write_and_answers_the_new_etag_the_running_readers_and_the_warnings()
  {
@@ -1207,7 +1245,7 @@ async fn a_valid_save_commits_through_the_stores_one_write_and_answers_the_new_e
     assert!(!s.root.join(".env").exists());
 }
 
-// @spec DSRV-RTE-051, MOD-CFG-010
+// @spec DSRV-RTE-060, MOD-CFG-010
 #[tokio::test]
 async fn a_save_of_a_section_the_store_does_not_hold_adds_it() {
     let s = site(&[]).await;
@@ -1484,7 +1522,7 @@ async fn a_save_of_a_key_an_isolated_running_unit_overrides_warns_naming_the_key
     assert_eq!(json_body(&real)["warnings"], json!(warnings));
 }
 
-// @spec DSRV-RTE-047, DSRV-RTE-052, MOD-CFG-017
+// @spec DSRV-RTE-058, DSRV-RTE-059, DSRV-RTE-052, MOD-CFG-017
 #[tokio::test]
 async fn no_config_response_an_error_or_an_issue_message_included_holds_a_secret_value() {
     let s = site(&[]).await;
@@ -1565,7 +1603,7 @@ async fn the_routes_never_write_a_credential_and_never_touch_the_env_file() {
     assert!(!s.dir.path().join(".env").exists());
 }
 
-// @spec DSRV-RTE-051, MOD-CFG-014
+// @spec DSRV-RTE-060, DSRV-RTE-061, MOD-CFG-014
 #[tokio::test]
 async fn a_failed_write_is_a_500_with_the_error_text_and_a_dry_run_is_one_attempt() {
     let s = site_with(&[], Profile::Dashboard, None).await;
@@ -1616,7 +1654,7 @@ async fn a_failed_write_is_a_500_with_the_error_text_and_a_dry_run_is_one_attemp
     assert_eq!(s.snapshot(), before);
 }
 
-// @spec DSRV-RTE-051, MOD-CFG-009, MOD-CFG-010, MOD-CFG-012
+// @spec DSRV-RTE-063, MOD-CFG-009, MOD-CFG-010, MOD-CFG-012
 #[tokio::test]
 async fn while_the_stored_section_holds_an_unknown_key_a_save_that_does_not_remove_it_is_refused_naming_it_and_one_that_removes_it_is_written()
  {
@@ -1887,4 +1925,132 @@ async fn a_save_whose_client_goes_away_while_its_write_waits_still_commits() {
         host.saved.load(Ordering::SeqCst) == 1
     })
     .await;
+}
+
+// ------------------------------------------------------------------------------------------------ the host's lock and the store's conflict
+
+// @spec DSRV-RTE-054, DSRV-RTE-056, DSRV-RTE-064
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renderer_save_runs_inside_the_hosts_lock_to_its_after_save_step_and_another_sections_save_does_not_wait()
+ {
+    let host = lookup_host(&[("Hana.vrm", "v1")]);
+    let s = Arc::new(site_with(&[], Profile::Other, Some(host.clone())).await);
+    host.gate_next.store(true, Ordering::SeqCst);
+    let first = {
+        let s = s.clone();
+        tokio::spawn(async move {
+            s.put(
+                "/config/renderer",
+                &json!({"etag": s.etag(), "values": {"zoom": 1.5}}),
+            )
+            .await
+        })
+    };
+    // The first save has committed and sits in its after-save step, holding the lock.
+    host.reached.0.acquire().await.unwrap().forget();
+    assert_eq!(host.listings.load(Ordering::SeqCst), 1);
+    // A save of another section does not take the lock; it is answered while the first is held.
+    let other = s
+        .put(
+            "/config/voice",
+            &json!({"etag": s.etag(), "values": {"speed": 1.2}}),
+        )
+        .await;
+    assert_eq!(other.status, 200, "{}", other.text());
+    assert_eq!(host.listings.load(Ordering::SeqCst), 1, "it lists no model");
+    // A second `renderer` save waits for the first's after-save step: it has not listed the models while the lock is held.
+    let second = {
+        let s = s.clone();
+        tokio::spawn(async move {
+            s.put(
+                "/config/renderer",
+                &json!({"etag": s.etag(), "values": {"zoom": 1.25}}),
+            )
+            .await
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(!second.is_finished(), "the second save waited for the lock");
+    assert!(
+        !first.is_finished(),
+        "the first save is still in its after-save step"
+    );
+    assert_eq!(host.listings.load(Ordering::SeqCst), 1);
+    host.release.0.add_permits(1);
+    let (first, second) = (first.await.unwrap(), second.await.unwrap());
+    assert_eq!(first.status, 200, "{}", first.text());
+    assert_eq!(second.status, 200, "{}", second.text());
+    assert_eq!(host.listings.load(Ordering::SeqCst), 2);
+    assert_eq!(host.applied.lock().unwrap().len(), 2);
+}
+
+// @spec DSRV-RTE-062, MOD-CFG-008
+#[tokio::test]
+async fn a_revision_the_store_advances_between_the_check_and_the_write_is_a_409_with_the_new_etag()
+{
+    let host = lookup_host(&[]);
+    let s = site_with(&[], Profile::Other, Some(host.clone())).await;
+    let store = s.store.clone();
+    *host.between.lock().unwrap() = Some(Box::new(move || {
+        let r = store
+            .lock()
+            .unwrap()
+            .set_key("cohost.timezone", &json!("Asia/Tokyo"), &Default::default())
+            .unwrap();
+        assert!(matches!(
+            r,
+            cohost_store::store::WriteResult::Committed { .. }
+        ));
+    }));
+    let stale = s.etag();
+    let r = s
+        .put(
+            "/config/voice",
+            &json!({"etag": stale, "values": {"speed": 1.2}}),
+        )
+        .await;
+    assert_eq!(r.status, 409, "{}", r.text());
+    is_json_no_store(&r);
+    assert_eq!(r.text(), format!(r#"{{"ok":false,"etag":"{}"}}"#, s.etag()));
+    assert_ne!(s.etag(), stale, "the step advanced the revision");
+    assert!(
+        s.section("voice").get("speed") != Some(&json!(1.2)),
+        "the refused save wrote nothing"
+    );
+    assert_eq!(host.saved.load(Ordering::SeqCst), 0);
+}
+
+// @spec DSRV-RTE-049, DSRV-RTE-055, DASH-AV-AVR-024
+#[tokio::test]
+async fn the_framing_the_host_hears_is_numbers_and_a_value_of_another_type_is_refused_before_it() {
+    let host = lookup_host(&[]);
+    let s = site_with(&[], Profile::Other, Some(host.clone())).await;
+    for bad in [
+        json!("1.5"),
+        json!(true),
+        json!(null),
+        json!([1.5]),
+        json!({}),
+    ] {
+        let r = s
+            .put(
+                "/config/renderer",
+                &json!({"etag": s.etag(), "values": {"zoom": bad}}),
+            )
+            .await;
+        assert_eq!(r.status, 400, "{bad}: {}", r.text());
+    }
+    assert!(host.applied.lock().unwrap().is_empty());
+    let r = s
+        .put(
+            "/config/renderer",
+            &json!({"etag": s.etag(), "values": {"zoom": 1.5, "offset_y": 0.25, "turn": -0.5}}),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let applied = host.applied.lock().unwrap();
+    assert_eq!(
+        (applied[0].0.zoom, applied[0].0.offset_y, applied[0].0.turn),
+        (1.5, 0.25, -0.5)
+    );
 }

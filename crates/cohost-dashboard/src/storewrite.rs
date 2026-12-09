@@ -45,7 +45,7 @@ pub async fn write_with_retry(
 }
 
 /// `Store::write` once, on the blocking pool with the store locked for that attempt alone: the write of a dry run, which is never retried.
-// @spec DSRV-RTE-051
+// @spec DSRV-RTE-060
 pub async fn write_once(
     store: &SharedStore,
     change: StoreChange,

@@ -4,7 +4,7 @@ The typed Redis Streams bus (`@cohost/bus`) that is the only channel between coh
 
 ## Status
 
-**AUDITED** (date and commit in `index.yaml`). Spec file: 223 specs, 218 `[x]`, 0 `[ ]`, 5 `[D]`. Every `[x]` line is observed in code. Of the 218 `[x]` specs, 212 have an `@spec` annotation in a test (a test file, a Rust `#[cfg(test)]` module beside the crate code, as for BUS-NAT-ERR-001 in `error.rs` and BUS-NAT-RS-008 in `codec.rs`, or, for BUS-TEST-001 to BUS-TEST-010, the test double `packages/testing/src`), and 6 do not (listed under Work Required; counted 2026-11-29). A `<!-- test: -->` pointer in the spec file names the test file that carries the annotation. The `[D]` lines are listed under Work Required.
+**AUDITED** (date and commit in `index.yaml`). Spec file: 224 specs, 219 `[x]`, 0 `[ ]`, 5 `[D]`. Every `[x]` line is observed in code. Of the 219 `[x]` specs, 213 have an `@spec` annotation in a test (a test file, a Rust `#[cfg(test)]` module beside the crate code, as for BUS-NAT-ERR-001 in `error.rs` and BUS-NAT-RS-008 in `codec.rs`, or, for BUS-TEST-001 to BUS-TEST-010, the test double `packages/testing/src`), and 6 do not (listed under Work Required; counted 2026-11-29). A `<!-- test: -->` pointer in the spec file names the test file that carries the annotation. The `[D]` lines are listed under Work Required.
 
 - BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 name the mise tasks and are built through them.
 - The Rust example client `cohost-example-bus` is BUS-NAT-EX-001 to BUS-NAT-EX-005; BUS-NAT-EX-001 is verified by a manifest test. `examples/rust-bus/tests/round_trip.rs` runs against the Redis service of `test.yml` and fails, not skips, when `REDIS_URL` is set and Redis is unreachable; `packages/bus/test/example-rust-bus.test.ts` asserts the same under `mise run test`, and a dedicated `test.yml` step fails on a `SKIP` line.
@@ -39,7 +39,7 @@ Design: LLD § Native transport (Rust crate `crates/cohost-bus` behind napi-rs f
 - docs/intent/event-bus/event-bus-design.md
 
 ### EARS
-- docs/intent/event-bus/event-bus-specs.md (223 specs: 218 `[x]`, 0 `[ ]`, 5 `[D]`; retired numbers listed in the spec file are not reused)
+- docs/intent/event-bus/event-bus-specs.md (224 specs: 219 `[x]`, 0 `[ ]`, 5 `[D]`; retired numbers listed in the spec file are not reused)
 
 ### Tests
 - packages/bus/test/: early.test.ts, bus.test.ts, clauses.test.ts, tool-events.test.ts, timers.test.ts, resilience.test.ts, native-api.test.ts, native-loops.test.ts, native-binding.test.ts, native-integration.test.ts, native-panic.test.ts, native-build.test.ts, native-bench.test.ts, frames.test.ts, contract.test.ts, connector.test.ts, upload.test.ts, partial.test.ts, timing.test.ts, control-routing.test.ts
@@ -90,7 +90,7 @@ Design: LLD § Native transport (Rust crate `crates/cohost-bus` behind napi-rs f
 | Shutdown | BUS-STOP-001 | 1 | 0 | 0 |
 | Native: facade API | BUS-NAT-API-001 to 011 | 11 | 0 | 0 |
 | Native: examples | BUS-NAT-EX-001 to 005 | 5 | 0 | 0 |
-| Native: transport | BUS-NAT-TRN-001 to 014 (006, 012 retired) | 12 | 0 | 0 |
+| Native: transport | BUS-NAT-TRN-001 to 015 (006, 012 retired) | 13 | 0 | 0 |
 | Native: acks | BUS-NAT-ACK-001 to 009 | 9 | 0 | 0 |
 | Native: connections | BUS-NAT-CONN-001 to 008 | 8 | 0 | 0 |
 | Native: errors | BUS-NAT-ERR-001 to 011 | 11 | 0 | 0 |
@@ -104,7 +104,7 @@ Design: LLD § Native transport (Rust crate `crates/cohost-bus` behind napi-rs f
 | Test double | BUS-TEST-001 to 015 | 15 | 0 | 0 |
 | Tool timer hash | BUS-TIMER-001 to 002 | 2 | 0 | 0 |
 
-**Summary:** 223 specs: 218 implemented, 0 gaps, 5 deferred. The early-reply specs (BUS-EVT-052 to 060) and the 37-payload catalogue (BUS-EVT-001) are built. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 224 specs: 219 implemented, 0 gaps, 5 deferred. The early-reply specs (BUS-EVT-052 to 060) and the 37-payload catalogue (BUS-EVT-001) are built. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Work Required
 

@@ -42,6 +42,31 @@ conformance("the body reader", {}, (server, kind) => {
     c.destroy();
   });
 
+  // DSRV-HTTP-009 is the second place the two servers differ, for the same reason: the gate refuses a request without reading its body,
+  // and the Rust server then closes the connection and says so, where the Node server drains the body and keeps the connection. The
+  // `connection` and `keep-alive` headers are read here, which `headersOf` of the other files strips.
+  // @spec DSRV-HTTP-009, DSRV-HTTP-007
+  test("the gate's refusal of a request whose body is unread carries connection: close on the Rust server and keep-alive: timeout=5 on the Node server; a request with no body keeps the connection on both", async () => {
+    const port = server().port;
+    const unread = await Conn.open(port);
+    unread.write(`POST /control HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Length: ${1024 * 1024}\r\n\r\n${"x".repeat(100 * 1024)}`);
+    const r = await unread.read();
+    assert.equal(r.status, 401);
+    if (kind === "rust") {
+      assert.deepEqual([r.header("connection"), r.header("keep-alive")], ["close", undefined]);
+    } else {
+      assert.deepEqual([r.header("connection") === "close", r.header("keep-alive")], [false, "timeout=5"]);
+    }
+    unread.destroy();
+    const empty = await Conn.open(port);
+    for (let round = 0; round < 2; round++) {
+      empty.write(`POST /control HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Length: 0\r\n\r\n`);
+      const e = await empty.read();
+      assert.deepEqual([e.status, e.header("connection") === "close", e.header("keep-alive")], [401, false, "timeout=5"], `round ${round}`);
+    }
+    empty.destroy();
+  });
+
   // @spec DASH-SRV-HTTP-018
   test("a body that is not valid UTF-8 is 400 with the issue and nothing is published", async () => {
     const s = server();

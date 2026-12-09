@@ -202,6 +202,14 @@ fn no_module_that_reads_a_request_body_decodes_it_leniently() {
 /// A server whose one route reads a text body up to the cap, answers its length, and fails as asked: `/boom` with an error text,
 /// everything through the one error rule.
 async fn serve(dir: &std::path::Path) -> (Listeners, std::sync::Arc<Capture>) {
+    serve_with(dir, Timeouts::default()).await
+}
+
+/// `serve` with the listener's limits given.
+async fn serve_with(
+    dir: &std::path::Path,
+    timeouts: Timeouts,
+) -> (Listeners, std::sync::Arc<Capture>) {
     let (dispatch, out) = logged(dir);
     let router = Router::new().fallback(|req: Request| async move {
         let path = parse_target(&req.uri().to_string())
@@ -224,7 +232,7 @@ async fn serve(dir: &std::path::Path) -> (Listeners, std::sync::Arc<Capture>) {
         lan_port: 0,
         lan_host: Some("127.0.0.1".into()),
         allowed_hosts: vec![],
-        timeouts: Timeouts::default(),
+        timeouts,
     })
     .with_subscriber(dispatch)
     .await
@@ -254,7 +262,7 @@ async fn a_body_over_64_kib_is_a_413_on_either_listener_and_one_exactly_at_the_c
 async fn a_chunked_body_over_the_cap_is_answered_413_with_connection_close_and_the_connection_closes()
  {
     let dir = tempfile::tempdir().unwrap();
-    let (l, _) = serve(dir.path()).await;
+    let (l, _) = serve_with(dir.path(), lingering(300, 1024 * 1024)).await;
     let mut s = TcpStream::connect(l.full_addr).await.unwrap();
     let host = format!("127.0.0.1:{}", l.full_addr.port());
     let mut req =
@@ -280,7 +288,7 @@ async fn a_chunked_body_over_the_cap_is_answered_413_with_connection_close_and_t
     let end = tokio::time::timeout(std::time::Duration::from_secs(5), s.read_to_end(&mut rest))
         .await
         .expect("the connection is closed");
-    assert!(end.is_ok() || rest.is_empty());
+    assert!(end.is_ok(), "the connection ends cleanly after the answer");
     assert!(
         rest.is_empty(),
         "no second answer: the request behind the body is never read"
@@ -293,7 +301,7 @@ async fn a_chunked_body_over_the_cap_is_answered_413_with_connection_close_and_t
 async fn a_413_reaches_a_sender_that_is_still_sending_and_the_connection_closes_before_it_is_done()
 {
     let dir = tempfile::tempdir().unwrap();
-    let (l, _) = serve(dir.path()).await;
+    let (l, _) = serve_with(dir.path(), lingering(300, 1024 * 1024)).await;
     let mut s = TcpStream::connect(l.full_addr).await.unwrap();
     let host = format!("127.0.0.1:{}", l.full_addr.port());
     // A body that declares 10 MiB and sends 100 KiB of it.
@@ -302,15 +310,84 @@ async fn a_413_reaches_a_sender_that_is_still_sending_and_the_connection_closes_
         10 * 1024 * 1024
     );
     s.write_all(head.as_bytes()).await.unwrap();
+    // The listener discards up to its bound and then drops the connection, so a sender may see its own write refused.
     let _ = s.write_all(&vec![b'z'; 100 * 1024]).await;
     let r = read_response(&mut s).await;
     assert_eq!((r.status, r.text().as_str()), (413, "body too large"));
     assert_eq!(r.header("connection").as_deref(), Some("close"));
     let mut rest = Vec::new();
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), s.read_to_end(&mut rest))
+    let end = tokio::time::timeout(std::time::Duration::from_secs(5), s.read_to_end(&mut rest))
         .await
         .expect("the server closed the connection while the body was unfinished");
+    assert!(
+        end.is_ok() || rest.is_empty(),
+        "the connection ends with nothing after the answer"
+    );
+    assert!(rest.is_empty());
     l.stop().await;
+}
+
+/// Listener limits whose linger is `ms` milliseconds or `bytes`.
+fn lingering(ms: u64, bytes: usize) -> Timeouts {
+    Timeouts {
+        linger: std::time::Duration::from_millis(ms),
+        linger_bytes: bytes,
+        ..Timeouts::default()
+    }
+}
+
+// @spec DSRV-HTTP-008
+#[tokio::test]
+async fn a_413_is_read_by_a_sender_that_keeps_writing_for_longer_than_a_fixed_200_ms_and_reads_only_afterwards()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let (l, _) = serve_with(dir.path(), lingering(1500, 256 * 1024)).await;
+    let mut s = TcpStream::connect(l.full_addr).await.unwrap();
+    let host = format!("127.0.0.1:{}", l.full_addr.port());
+    let head = format!(
+        "POST /control HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\n\r\n",
+        10 * 1024 * 1024
+    );
+    s.write_all(head.as_bytes()).await.unwrap();
+    // 1 KiB every 10 ms for 500 ms, past the old 200 ms and inside the 1.5 s and 256 KiB of the bound; the answer is read after.
+    for _ in 0..50 {
+        s.write_all(&[b'z'; 1024])
+            .await
+            .expect("the listener is still discarding");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let r = read_response(&mut s).await;
+    assert_eq!((r.status, r.text().as_str()), (413, "body too large"));
+    l.stop().await;
+}
+
+// @spec DSRV-HTTP-008
+#[tokio::test]
+async fn a_sender_that_never_stops_is_dropped_once_the_discard_has_taken_its_bytes_or_its_time() {
+    for limits in [lingering(60_000, 64 * 1024), lingering(300, usize::MAX)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (l, _) = serve_with(dir.path(), limits).await;
+        let mut s = TcpStream::connect(l.full_addr).await.unwrap();
+        let host = format!("127.0.0.1:{}", l.full_addr.port());
+        let head = format!(
+            "POST /control HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\n\r\n",
+            1024 * 1024 * 1024
+        );
+        s.write_all(head.as_bytes()).await.unwrap();
+        let started = std::time::Instant::now();
+        let dropped = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                if s.write_all(&[b'z'; 1024]).await.is_err() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+        })
+        .await;
+        assert!(dropped.is_ok(), "the listener dropped the connection");
+        assert!(started.elapsed() < std::time::Duration::from_secs(8));
+        l.stop().await;
+    }
 }
 
 // @spec DASH-SRV-HTTP-018

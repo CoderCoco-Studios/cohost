@@ -2,6 +2,7 @@
 //! stream, and the port over `cohost-bus`'s transport. The transport reconnects after a failure, so a call made once Redis is back
 //! succeeds (`ConnectMode::Reconnect` of the control crate's `BusLink`, which has no tail and keeps no entry ids, so the dashboard
 //! opens the transport itself).
+use crate::avatar_frames::{self, RedisFrameReader};
 use cohost_bus::transport::{EntryFields, EventStream, RawEntry, Reader};
 use cohost_bus::{BusError, Transport, TransportOptions};
 use std::future::Future;
@@ -71,6 +72,9 @@ pub struct RedisBus {
     transport: Transport,
     events: Reader,
     health: Reader,
+    prefix: String,
+    /// The runtime the avatar-frame reads run on: `tail_avatar_frames` is a plain call that may be made off the runtime's threads.
+    runtime: tokio::runtime::Handle,
 }
 
 impl RedisBus {
@@ -89,14 +93,19 @@ impl RedisBus {
             transport,
             events,
             health,
+            prefix: prefix.into(),
+            runtime: tokio::runtime::Handle::current(),
         }
     }
 }
 
 impl BusPort for RedisBus {
-    // DSRV-WS-013 (open): `cohost-bus` has no read of the avatar-frame stream, so this source delivers no frame and its stop does nothing.
-    fn tail_avatar_frames(&self, _handler: FrameHandler) -> FrameStop {
-        Arc::new(|| {})
+    // @spec DSRV-WS-013
+    fn tail_avatar_frames(&self, handler: FrameHandler) -> FrameStop {
+        let reader = RedisFrameReader::new(self.transport.open_reader(), &self.prefix);
+        // A spawned task does not inherit its caller's `tracing` dispatcher.
+        let dispatch = tracing::dispatcher::get_default(Clone::clone);
+        avatar_frames::tail(Arc::new(reader), handler, &self.runtime, dispatch).0
     }
 
     fn recent(

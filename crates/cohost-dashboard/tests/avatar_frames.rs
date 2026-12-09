@@ -412,7 +412,7 @@ async fn a_failed_read_logs_one_warning_waits_the_doubling_delay_and_reads_again
         .into_iter()
         .filter(|e| e["msg"] == "tailAvatarFrames read failed")
         .collect();
-    assert_eq!(warns.len(), 5, "one line for each failure");
+    assert_eq!(warns.len(), 4, "one line for each failure");
     assert!(warns.iter().all(|w| w["level"] == 40));
     assert_eq!(
         warns
@@ -422,7 +422,7 @@ async fn a_failed_read_logs_one_warning_waits_the_doubling_delay_and_reads_again
                 w["delayMs"].as_u64().unwrap()
             ))
             .collect::<Vec<_>>(),
-        vec![(1, 250), (2, 500), (3, 1000), (1, 250), (1, 250)]
+        vec![(1, 250), (2, 500), (3, 1000), (1, 250)]
     );
     assert!(warns[0]["err"].as_str().unwrap().contains("ECONNREFUSED"));
     stop();

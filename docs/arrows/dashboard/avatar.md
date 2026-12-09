@@ -4,7 +4,7 @@ The avatar renderer: the applied view, the relay, the renderer page, the model f
 
 ## Status
 
-**MAPPED.** 124 specs: 113 implemented, 11 gaps, 0 deferred. The model store, its routes and the applied view (DASH-AV-MDL-001 to -037, the applied lines DASH-AV-AVR-023, -024, -026 to -029) are implemented in `services/dashboard/src/models.ts`, `model-routes.ts` and `applied.ts`. The relay (`services/dashboard/src/avatar-relay.ts`: DASH-AV-AVR-001 to -021 and -030 to -035) is implemented and tested by `services/dashboard/test/relay-*.test.ts`. The renderer page (DASH-AV-AVP-003 to -040) is built in `services/dashboard/ui/src/avatar/`; the settings and Mouth-lab status (DASH-AV-AVS-001 to -011) are implemented. Gaps: the renderer page specs that need a browser or GPU (DASH-AV-AVP-006 to -008, -016 to -019, -025, -031, -034, -037), the owner's manual checks.
+**MAPPED.** 125 specs: 114 implemented, 11 gaps, 0 deferred. The model store, its routes and the applied view (DASH-AV-MDL-001 to -038, the applied lines DASH-AV-AVR-023, -024, -026 to -029) are implemented in `services/dashboard/src/models.ts`, `model-routes.ts` and `applied.ts`. The relay (`services/dashboard/src/avatar-relay.ts`: DASH-AV-AVR-001 to -021 and -030 to -035) is implemented and tested by `services/dashboard/test/relay-*.test.ts`. The renderer page (DASH-AV-AVP-003 to -040) is built in `services/dashboard/ui/src/avatar/`; the settings and Mouth-lab status (DASH-AV-AVS-001 to -011) are implemented. Gaps: the renderer page specs that need a browser or GPU (DASH-AV-AVP-006 to -008, -016 to -019, -025, -031, -034, -037), the owner's manual checks.
 
 Orientation:
 
@@ -21,7 +21,7 @@ Orientation:
 - docs/intent/dashboard/avatar/avatar-design.md
 
 ### EARS
-- docs/intent/dashboard/avatar/avatar-specs.md (124 specs, prefix `DASH-AV`: 113 `[x]`, 11 `[ ]`, 0 `[D]`)
+- docs/intent/dashboard/avatar/avatar-specs.md (125 specs, prefix `DASH-AV`: 114 `[x]`, 11 `[ ]`, 0 `[D]`)
 
 ### Tests
 `@spec DASH-AV-` annotations are in:
@@ -90,12 +90,12 @@ Orientation:
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
 | Avatar renderer: applied view and relay (AVR) | DASH-AV-AVR-001 to DASH-AV-AVR-035 (33 IDs) | 33 | 0 | 0 |
-| Avatar renderer: model files (MDL) | DASH-AV-MDL-001 to DASH-AV-MDL-037 | 37 | 0 | 0 |
+| Avatar renderer: model files (MDL) | DASH-AV-MDL-001 to DASH-AV-MDL-038 | 38 | 0 | 0 |
 | Avatar renderer: the page (AVP) | DASH-AV-AVP-001 to DASH-AV-AVP-040 | 29 | 0 | 11 |
 | Avatar renderer: settings and visibility (AVS) | DASH-AV-AVS-001 to DASH-AV-AVS-011 | 11 | 0 | 0 |
 | Avatar renderer: the build (BUILD) | DASH-AV-BUILD-009 to DASH-AV-BUILD-011 | 3 | 0 | 0 |
 
-**Summary:** 124 specs: 113 implemented, 0 deferred, 11 gaps.
+**Summary:** 125 specs: 114 implemented, 0 deferred, 11 gaps.
 
 ## Coverage notes
 

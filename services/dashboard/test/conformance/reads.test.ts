@@ -36,7 +36,7 @@ conformance("GET /personality with a personality stored", { seed: (s) => { const
   test("answers the stored text, text/plain with a charset and no cache-control", async () => {
     const r = await request(server().port, "/personality");
     assert.equal(r.status, 200);
-    assert.equal(r.body.toString("utf8"), PERSONALITY);
+    assert.deepEqual(r.body, Buffer.from(PERSONALITY, "utf8"));
     assert.deepEqual(headersOf(r), { "content-type": "text/plain; charset=utf-8" });
   });
 });
@@ -57,7 +57,6 @@ conformance("the services reads and the 404 rules of the read routes", {}, (serv
     const r = await request(server().port, "/services");
     assert.equal(r.status, 200);
     assert.deepEqual(headersOf(r), JSON_NO_STORE);
-    canonical(r);
     // Recorded from the Node server: the same list, in the same order, with the same text.
     assert.equal(r.text, SERVICES);
   });
@@ -112,7 +111,11 @@ conformance("the services reads and the 404 rules of the read routes", {}, (serv
       assert.equal(head.status, 404, `HEAD ${path}`);
       assert.equal(head.body.length, 0);
       for (const p of [`${path}/`, `${path}x`, path.toUpperCase()]) assert.deepEqual([(await request(s.port, p)).status, (await request(s.port, p)).text], [404, "not found"], p);
-      for (const p of [`${path}?x=1`, `${path}?`, `/x/..${path}`, `//evil.com${path}`]) assert.equal((await request(s.port, p)).status, 200, p);
+      const plain = await request(s.port, path);
+      for (const p of [`${path}?x=1`, `${path}?`, `/x/..${path}`, `//evil.com${path}`]) {
+        const same = await request(s.port, p);
+        assert.deepEqual([same.status, same.text, headersOf(same)], [200, plain.text, headersOf(plain)], p);
+      }
     }
   });
 
@@ -126,6 +129,11 @@ conformance("the services reads and the 404 rules of the read routes", {}, (serv
   });
 });
 
+/** `GET /egress` over the configuration the case below seeds, with `TTS_URL`, `STT_URL` and `OLLAMA_URL` unset: recorded from the Node server. */
+const EGRESS = '{"destinations":[{"service":"voice","data":"text","engine":"openai","host":"api.example.com","offLan":true},{"service":"ears","data":"audio","engine":"speaches","host":"127.0.0.1","offLan":false},{"service":"eyes","data":"frames","engine":"ollama","host":"127.0.0.1","offLan":false},{"service":"cortex","data":"text","engine":"anthropic","hosted":"anthropic","offLan":true}]}';
+/** `GET /egress` after the case below has written an engine and a temperature the store refuses: recorded from the Node server. */
+const EGRESS_REFUSED = '{"ok":false,"detail":"the stored settings fail the schema:\\n  llm.temperature: Too big: expected number to be <=2\\n  voice.engine: Invalid option: expected one of \\"kokoro\\"|\\"openai\\"|\\"pocket\\"|\\"stub\\""}';
+
 conformance("GET /egress over a seeded configuration", {
   seed: (s) => {
     for (const [k, v] of [["network.lan", ["corp.example.com"]], ["voice.engine", "openai"], ["voice.openai.base_url", "https://user:pw-URL-SECRET@api.example.com/v1"], ["llm.provider", "anthropic"]] as const) {
@@ -134,15 +142,13 @@ conformance("GET /egress over a seeded configuration", {
     }
   },
 }, (server) => {
-  // @spec DASH-HOST-EGR-001, DASH-HOST-EGR-003, DSRV-RTE-002
+  // @spec DASH-HOST-EGR-001, DASH-HOST-EGR-003, DSRV-RTE-002, DSRV-RTE-003
   test("answers the destinations of the stored settings with no cache-control, and no secret in them", async () => {
     const r = await request(server().port, "/egress");
     assert.equal(r.status, 200);
     assert.deepEqual(headersOf(r), { "content-type": "application/json" });
-    const { destinations } = canonical(r) as { destinations: Record<string, unknown>[] };
-    assert.deepEqual(destinations.find((d) => d.service === "voice"), { service: "voice", data: "text", engine: "openai", host: "api.example.com", offLan: true });
-    assert.deepEqual(destinations.find((d) => d.service === "cortex"), { service: "cortex", data: "text", engine: "anthropic", hosted: "anthropic", offLan: true });
-    assert.ok(destinations.some((d) => d.service === "ears" && d.data === "audio"));
+    // The exact text: the list's order, every member and its order, and the default service addresses (127.0.0.1:8880, :8000 and :11434).
+    assert.equal(r.text, EGRESS);
     assert.ok(!r.text.includes("pw-URL-SECRET"));
   });
 
@@ -156,14 +162,11 @@ conformance("GET /egress over a seeded configuration", {
     const r = await request(s.port, "/egress");
     assert.equal(r.status, 500);
     assert.deepEqual(headersOf(r), JSON_NO_STORE);
-    const body = canonical(r) as { ok: boolean; detail: string };
-    assert.deepEqual(Object.keys(body), ["ok", "detail"]);
-    assert.equal(body.ok, false);
-    assert.ok(body.detail.startsWith("the stored settings fail the schema:\n"), body.detail);
-    assert.match(body.detail, /voice\.engine/);
-    assert.match(body.detail, /llm\.temperature/);
+    assert.equal(r.text, EGRESS_REFUSED);
     writeSection(s.dataDir, "voice", voice);
     writeSection(s.dataDir, "llm", llm);
-    assert.equal((await request(s.port, "/egress")).status, 200, "a failure is never cached");
+    const again = await request(s.port, "/egress");
+    assert.equal(again.status, 200, "a failure is never cached");
+    assert.equal(again.text, EGRESS);
   });
 });

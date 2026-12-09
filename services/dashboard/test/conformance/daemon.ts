@@ -81,6 +81,8 @@ export interface Server {
   openerLog: string;
   /** The temporary workspace root the server runs in. */
   root: string;
+  /** The server's process id: the `pid` of its heartbeat. */
+  pid: number;
   /** Resolves with the log's lines once `want(lines)` holds, or rejects after `ms` (default 10 s). */
   waitForOpener(want: (lines: string[]) => boolean, ms?: number): Promise<string[]>;
   openerCalls(): string[];
@@ -232,7 +234,7 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
   if (o.taken !== undefined && spawnError === undefined) {
     const exit = await Promise.race([closed, sleep(20_000).then(() => undefined)]);
     if (exit === undefined) { await stop(); throw new Error(`the ${kind} server did not exit within 20 s with its ${o.taken} port taken`); }
-    return { kind, port, lanPort, unlockLine: "", stdout, stderr, dataDir, env, openerLog, root, exit, openerCalls: () => [], waitForOpener: () => Promise.reject(new Error("not running")), stop };
+    return { kind, port, lanPort, unlockLine: "", stdout, stderr, dataDir, env, openerLog, root, pid: child.pid ?? 0, exit, openerCalls: () => [], waitForOpener: () => Promise.reject(new Error("not running")), stop };
   }
   const deadline = Date.now() + 60_000;
   for (;;) {
@@ -251,7 +253,7 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
 
   const openerCalls = (): string[] => readFileSync(openerLog, "utf8").split("\n").filter((l) => l !== "");
   return {
-    kind, port, lanPort, unlockLine, stdout, stderr, dataDir, env, openerLog, root,
+    kind, port, lanPort, unlockLine, stdout, stderr, dataDir, env, openerLog, root, pid: child.pid ?? 0,
     openerCalls,
     async waitForOpener(want, ms = 10_000) {
       const end = Date.now() + ms;

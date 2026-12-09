@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { Bus } from "@cohost/bus";
 import { openFeed, type FeedClient } from "./feed-client.js";
 import { request } from "./http.js";
-import { REDIS, STREAMS, clean, redisRun, xadd } from "./redis.js";
+import { REDIS, clean, redisRun, xadd } from "./redis.js";
 import { conformance } from "./suite.js";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -100,7 +101,7 @@ conformance("the /ws feed over a Redis", { needsRedis: true }, (server) => {
     feed.close();
   });
 
-  // @spec DASH-SRV-HEALTH-001, DSRV-EVT-021, DSRV-HB-001, DSRV-HB-002
+  // @spec DASH-SRV-HEALTH-001, DSRV-HB-001, DSRV-HB-002
   test("the dashboard's own heartbeat reaches the page's services as up", async () => {
     const feed = await openFeed(server().port);
     const up = await feed.waitFor((m) => m.type === "services" && m.services.some((e: { service: string; state: string }) => e.service === "dashboard" && e.state === "up"), 20_000);
@@ -140,51 +141,114 @@ conformance("GET /services over a Redis", { needsRedis: true }, (server) => {
   });
 });
 
-/** The last entry of a stream as `{field: value}`, or undefined when it holds none. */
-const lastEntry = async (stream: string): Promise<Record<string, string> | undefined> => {
+/** An entry of a stream: its id and its `{field: value}`. */
+interface Row { id: string; fields: Record<string, string> }
+
+/** The stream's entries oldest first, none when it does not exist. */
+const entries = async (stream: string): Promise<Row[]> => {
   if (!("url" in REDIS)) throw new Error("no Redis");
-  const rows = (await redisRun(REDIS.url, ["XREVRANGE", stream, "+", "-", "COUNT", "1"])) as [string, string[]][];
-  const fields = rows[0]?.[1];
-  return fields && Object.fromEntries(Array.from({ length: fields.length / 2 }, (_, i) => [fields[2 * i]!, fields[2 * i + 1]!]));
+  const rows = (await redisRun(REDIS.url, ["XRANGE", stream, "-", "+"])) as [string, string[]][];
+  return rows.map(([id, f]) => ({ id, fields: Object.fromEntries(Array.from({ length: f.length / 2 }, (_, i) => [f[2 * i]!, f[2 * i + 1]!])) }));
 };
-const UNRELATED = "cohost:conformance:unrelated";
+
+/** The latest heartbeat entry on the health stream that carries the process id `pid`, waiting up to `ms` (the dashboard beats at once and every 5 s). */
+const heartbeatOf = async (pid: number, ms = 15_000): Promise<Row> => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const mine = (await entries("cohost:health")).filter((e) => e.fields.type === "service.heartbeat" && (JSON.parse(e.fields.data ?? "null") as { pid?: number } | null)?.pid === pid);
+    if (mine.length > 0) return mine.at(-1)!;
+    if (Date.now() > end) throw new Error(`no heartbeat of process ${pid} reached the suite's Redis within ${ms} ms`);
+    await sleep(100);
+  }
+};
+
+const UNRELATED_KEY = "cohost:conformance:unrelated-key";
+const UNRELATED_STREAM = "cohost:conformance:unrelated-stream";
+/** Left on the two streams by the cases of a run, and planted on them before the next one. */
+const LEFT_BEHIND = "left-behind";
+const STALE = "stale";
+const exists = async (...keys: string[]): Promise<number> => {
+  if (!("url" in REDIS)) throw new Error("no Redis");
+  return (await redisRun(REDIS.url, ["EXISTS", ...keys])) as number;
+};
+const get = async (key: string): Promise<unknown> => {
+  if (!("url" in REDIS)) throw new Error("no Redis");
+  return redisRun(REDIS.url, ["GET", key]);
+};
 
 // These cases hold the suite's own rules for the Redis it gives each server (DSRV-PAR-006, DSRV-PAR-009) and the dashboard's own
 // heartbeat entry (DSRV-EVT-021); they run in this file, so no other file's server shares the streams they read.
-conformance("the Redis the suite gives each server", { needsRedis: true }, (server, kind) => {
-  // @spec DSRV-PAR-006, DSRV-EVT-021
-  test("the server is given the Redis the suite names, its own heartbeat entry lands there, and its fields are the ones the bus reads", async () => {
+conformance("the Redis the suite gives each server", {
+  needsRedis: true,
+  // Before the clean that precedes a run: stale entries on both streams, an unrelated key and an unrelated stream.
+  async beforeClean() {
+    if (!("url" in REDIS)) return;
+    await xadd("cohost:events", "chat.message", STALE, chat("stale"));
+    await xadd("cohost:health", "service.heartbeat", STALE, { stale: true });
+    await redisRun(REDIS.url, ["SET", UNRELATED_KEY, "keep"], ["XADD", UNRELATED_STREAM, "*", "k", "keep"]);
+  },
+  // After the clean that follows a run: what the run left on the streams is gone and nothing else is.
+  async afterClean(kind) {
+    if (!("url" in REDIS)) return;
+    try {
+      assert.equal(await exists("cohost:events", "cohost:health"), 0, `after the ${kind} server's run both streams are deleted`);
+      assert.equal(await get(UNRELATED_KEY), "keep", `the clean-up after the ${kind} server's run deleted a key that is no stream of the suite`);
+      assert.equal(await redisRun(REDIS.url, ["XLEN", UNRELATED_STREAM]), 1, `the clean-up after the ${kind} server's run deleted another stream`);
+    } finally {
+      await redisRun(REDIS.url, ["DEL", UNRELATED_KEY, UNRELATED_STREAM]);
+    }
+  },
+}, (server) => {
+  // @spec DSRV-PAR-006
+  test("the server is given the Redis the suite names, on its logical database, and writes there", async () => {
     assert.ok("url" in REDIS);
     const s = server();
-    assert.equal(s.env.REDIS_URL, REDIS.url, "the server's REDIS_URL is the suite's URL, on the logical database it names");
-    assert.match(new URL(REDIS.url).pathname, /^\/[1-9][0-9]*$/);
-    let entry: Record<string, string> | undefined;
-    for (let i = 0; i < 100 && !entry; i++) {
-      entry = (await lastEntry("cohost:health"));
-      if (!entry) await sleep(100);
-    }
-    assert.ok(entry, "no heartbeat of the server reached the suite's Redis");
-    assert.equal(entry.type, "service.heartbeat");
-    assert.equal(entry.source, "dashboard");
-    assert.match(entry.ts!, /^[1-9][0-9]{12,}$/, "the wall clock in milliseconds as a decimal string");
-    const data = JSON.parse(entry.data!) as Record<string, unknown>;
+    assert.equal(s.env.REDIS_URL, REDIS.url, "the server's REDIS_URL is the suite's URL");
+    assert.match(new URL(REDIS.url).pathname, /^\/[1-9][0-9]*$/, "a logical database other than 0");
+    if (process.env.REDIS_URL !== undefined) assert.notEqual(s.env.REDIS_URL, process.env.REDIS_URL, "never the Redis that REDIS_URL names");
+    // The server's own heartbeat, found by its process id, is on the suite's Redis: this server wrote to the server and database the URL names.
+    const beat = await heartbeatOf(s.pid);
+    assert.equal(beat.fields.source, "dashboard");
+  });
+
+  // @spec DSRV-EVT-021
+  test("the server's heartbeat entry has the fields the real Bus reads", async () => {
+    assert.ok("url" in REDIS);
+    const s = server();
+    const raw = await heartbeatOf(s.pid);
+    assert.equal(raw.fields.type, "service.heartbeat");
+    assert.equal(raw.fields.source, "dashboard");
+    assert.match(raw.fields.ts!, /^[1-9][0-9]{12,}$/, "the wall clock in milliseconds as a decimal string");
+    assert.ok(Math.abs(Date.now() - Number(raw.fields.ts)) < 60_000, "the entry's ts is the wall clock");
+    const data = JSON.parse(raw.fields.data!) as Record<string, unknown>;
     assert.equal(data.service, "dashboard");
-    assert.deepEqual(Object.keys(data).slice(0, 4), ["service", "instance", "pid", "version"]);
-    assert.equal(JSON.stringify(data), entry.data, "data is the JSON text of the payload");
-    if (kind === "node") await redisRun(REDIS.url, ["SET", UNRELATED, "keep"]);
+    assert.equal(data.pid, s.pid);
+    assert.equal(JSON.stringify(data), raw.fields.data, "data is the JSON text of the payload");
+    // The same entry as the real `Bus` reads it.
+    const bus = new Bus("conformance-reader", undefined, REDIS.url);
+    try {
+      const read = (await bus.recentHealth(100)).find((e) => e.id === raw.id);
+      assert.ok(read, "the real Bus did not read the entry");
+      assert.equal(read.type, "service.heartbeat");
+      assert.equal(read.source, "dashboard");
+      assert.equal(read.ts, Number(raw.fields.ts));
+      assert.deepEqual(read.data, data);
+    } finally {
+      await bus.stop();
+    }
   });
 
   // @spec DSRV-PAR-009
-  test("a run begins and ends with the two streams deleted and nothing else deleted", async () => {
+  test("a run begins with the two streams deleted and nothing else deleted, and leaves what the next clean-up removes", async () => {
     assert.ok("url" in REDIS);
-    // An earlier run left an entry on the events stream as its last act; the clean-up after it and before this run removed it.
-    assert.equal(await redisRun(REDIS.url, ["XLEN", "cohost:events"]), 0);
-    if (kind === "rust") {
-      assert.equal(await redisRun(REDIS.url, ["GET", UNRELATED]), "keep", "a key that is no stream of the suite survives the clean-ups after the first run and before this one");
-      await redisRun(REDIS.url, ["DEL", UNRELATED]);
-    }
-    await xadd("cohost:events", "chat.message", "test", chat("left behind"));
+    // Before the run: what beforeClean planted on the two streams is gone, and the key and the stream that are no stream of the suite stand.
+    assert.equal((await entries("cohost:events")).length, 0, "an entry planted on the events stream survived the clean-up before the run");
+    assert.ok(!(await entries("cohost:health")).some((e) => e.fields.source === STALE), "an entry planted on the health stream survived the clean-up before the run");
+    assert.equal(await get(UNRELATED_KEY), "keep", "the clean-up before the run deleted a key that is no stream of the suite");
+    assert.equal(await redisRun(REDIS.url, ["XLEN", UNRELATED_STREAM]), 1, "the clean-up before the run deleted another stream");
+    // Leave an entry on each stream for the clean-up after the run, which afterClean checks.
+    await xadd("cohost:events", "chat.message", LEFT_BEHIND, chat(LEFT_BEHIND));
+    await xadd("cohost:health", "service.heartbeat", LEFT_BEHIND, { left: true });
     assert.equal(await redisRun(REDIS.url, ["XLEN", "cohost:events"]), 1);
-    assert.deepEqual(STREAMS, ["cohost:events", "cohost:health"]);
   });
 });

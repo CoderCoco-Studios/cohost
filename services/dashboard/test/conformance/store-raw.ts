@@ -13,7 +13,7 @@ export function readSection(dataDir: string, path: string): unknown {
   const out = execFileSync(process.execPath, ["-e", `
     const { DatabaseSync } = require("node:sqlite");
     const [file, path] = process.argv.slice(1);
-    const db = new DatabaseSync(file);
+    const db = new DatabaseSync(file, { timeout: 5000 });
     const row = db.prepare("SELECT doc FROM sections WHERE path = ?").get(path);
     db.close();
     process.stdout.write(row ? String(row.doc) : "");
@@ -26,7 +26,7 @@ export function writeSection(dataDir: string, path: string, doc: unknown): void 
   execFileSync(process.execPath, ["-e", `
     const { DatabaseSync } = require("node:sqlite");
     const [file, path, doc] = process.argv.slice(1);
-    const db = new DatabaseSync(file);
+    const db = new DatabaseSync(file, { timeout: 5000 });
     if (doc === "") db.prepare("DELETE FROM sections WHERE path = ?").run(path);
     else db.prepare("INSERT INTO sections (path, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT (path) DO UPDATE SET doc = excluded.doc").run(path, doc, new Date().toISOString());
     db.exec("UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'revision'");

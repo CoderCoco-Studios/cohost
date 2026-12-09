@@ -2,6 +2,7 @@
  * One `describe` block per server kind over a server started for it (dashboard-server DSRV-PAR-002): `define` is called once for
  * each kind with the same options, so every case is asserted on the Node server and on the Rust server alike.
  */
+import assert from "node:assert/strict";
 import { after, before, describe } from "node:test";
 import { KINDS, startServer, type Kind, type Server, type StartOptions } from "./daemon.js";
 import { REDIS, clean, tellSkipped } from "./redis.js";
@@ -51,3 +52,15 @@ export function conformance(title: string, options: SuiteOptions, define: (serve
 
 /** A case option that leaves `kind`'s run of the case failing-but-not-fatal, with the difference named (`todo`). */
 export const todoFor = (kind: Kind, only: Kind, why: string): { todo: string | false } => ({ todo: kind === only ? why : false });
+
+const nodeSaw = new Map<string, unknown>();
+/**
+ * Holds the Rust server to what the Node server gave for the same case: the Node suite runs first, so `value` is recorded under `key`
+ * for the kind `node` and compared, deeply and strictly, for `rust`. A case whose Node run did not record its key fails the Rust run, so
+ * the comparison is never silently skipped.
+ */
+export function sameAsNode(kind: Kind, key: string, value: unknown): void {
+  if (kind === "node") { nodeSaw.set(key, value); return; }
+  if (!nodeSaw.has(key)) throw new Error(`the Node server recorded nothing under ${JSON.stringify(key)}`);
+  assert.deepEqual(value, nodeSaw.get(key), `the Rust server differs from the Node server on ${key}`);
+}

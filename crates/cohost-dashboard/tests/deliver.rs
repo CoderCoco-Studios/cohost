@@ -441,7 +441,6 @@ async fn failures_are_logged_as_warnings_and_a_failed_delivery_is_logged_with_th
     assert_eq!(t.released(), 2);
     // A later run still works.
     *t.s.throws.lock().unwrap() = None;
-    t.waiting("voice");
     t.r.run().await;
     assert_eq!(t.calls().len(), 3);
 }
@@ -938,6 +937,29 @@ fn heartbeat(bus: &FakeBus, service: &str, state: &str, detail: Option<&str>, ts
     bus.heartbeat_text(service, &data.to_string(), ts);
 }
 
+/// The sets as the server's re-delivery gave them, without the dashboard's own heartbeat, which the feed may or may not have seeded.
+fn norm(mut s: Sets) -> Sets {
+    s.ready.remove("dashboard");
+    s
+}
+
+/// Returns once the server's first status probe has been taken and every run it caused has ended, so that what the test does next is
+/// the only thing that asks for a run.
+async fn settled(up: &Up, ops: &FakeOps) {
+    let svc = up.handle.stack().unwrap().clone();
+    let wake = Arc::new(Notify::new());
+    let w = wake.clone();
+    let id = svc.on_change(Arc::new(move |_| w.notify_one()));
+    until(&wake, || svc.snapshot_now()["docker"]["ok"] == true).await;
+    svc.off_change(id);
+    ops.called(1).await;
+    turns().await;
+    let n = ops.calls().len();
+    ops.finished(n).await;
+    turns().await;
+    assert_eq!(ops.calls().len(), n, "no run is left to come");
+}
+
 fn over_ops(ops: &Arc<FakeOps>) -> impl Fn(&Path) -> Option<StackConfig> + use<> {
     let ops = ops.clone();
     move |_| Some(StackConfig::with_ops(ops.clone()))
@@ -984,7 +1006,7 @@ async fn after_the_heartbeat_seed_the_server_re_delivers_to_the_units_waiting_fo
     .await;
     ops.called(1).await;
     assert_eq!(
-        ops.calls()[0],
+        norm(ops.calls()[0].clone()),
         sets(&["cortex"], &["voice"]),
         "one delivery sees the whole seed"
     );
@@ -1016,10 +1038,10 @@ async fn a_live_waiting_heartbeat_and_a_change_of_the_stack_snapshot_each_ask_fo
         heartbeat(bus, "voice", "ready", None, 1_700_000_000_000);
     })
     .await;
-    ops.called(1).await;
-    ops.finished(1).await;
-    assert_eq!(ops.calls()[0], sets(&[], &["voice"]));
+    settled(&up, &ops).await;
+    assert_eq!(norm(ops.calls()[0].clone()), sets(&[], &["voice"]));
     // A unit that starts waiting after the seed.
+    let n = ops.calls().len();
     heartbeat(
         &up.bus,
         "cortex",
@@ -1027,21 +1049,23 @@ async fn a_live_waiting_heartbeat_and_a_change_of_the_stack_snapshot_each_ask_fo
         Some(WAITING),
         1_700_000_000_002,
     );
-    ops.called(2).await;
-    assert_eq!(ops.calls()[1], sets(&["cortex"], &["voice"]));
-    ops.finished(2).await;
-    // A change of the snapshot.
+    until(&ops.wake, || {
+        ops.calls()[n..]
+            .iter()
+            .any(|c| c.waiting == set(&["cortex"]))
+    })
+    .await;
+    ops.finished(ops.calls().len()).await;
+    turns().await;
+    let n = ops.calls().len();
+    // A change of the snapshot: the run has nobody waiting, for cortex was delivered to.
     up.handle
         .stack()
         .unwrap()
         .observe(status_of(&["cortex", "voice"]))
         .await;
-    ops.called(3).await;
-    assert_eq!(
-        ops.calls()[2],
-        sets(&[], &["voice"]),
-        "cortex was delivered to, so it no longer waits"
-    );
+    ops.called(n + 1).await;
+    assert_eq!(norm(ops.calls()[n].clone()), sets(&[], &["voice"]));
     up.handle.stop().await;
 }
 
@@ -1050,22 +1074,26 @@ async fn a_live_waiting_heartbeat_and_a_change_of_the_stack_snapshot_each_ask_fo
 async fn stopping_the_server_neither_waits_for_a_run_in_progress_nor_cancels_it_and_asks_for_no_more()
  {
     let ops = Arc::new(FakeOps::default());
-    ops.hold.store(true, Ordering::SeqCst);
     let up = server(over_ops(&ops), |bus| {
         heartbeat(bus, "voice", "ready", None, 1_700_000_000_000);
     })
     .await;
-    ops.called(1).await;
+    settled(&up, &ops).await;
     let svc = up.handle.stack().unwrap().clone();
+    // A change of the snapshot asks for a run, which parks in the delivery.
+    ops.hold.store(true, Ordering::SeqCst);
+    let n = ops.calls().len();
+    svc.observe(status_of(&["cortex"])).await;
+    ops.called(n + 1).await;
     up.handle.stop().await; // returns while the delivery is parked
     ops.hold.store(false, Ordering::SeqCst);
     ops.release.notify_one();
-    ops.finished(1).await; // the run was not cancelled
-    svc.observe(status_of(&["cortex"])).await;
+    ops.finished(n + 1).await; // the run was not cancelled
+    svc.observe(status_of(&["cortex", "voice"])).await;
     turns().await;
     assert_eq!(
         ops.calls().len(),
-        1,
+        n + 1,
         "a change after the stop asks for no run"
     );
 }
@@ -1142,9 +1170,20 @@ async fn the_real_stack_finds_docker_first_and_answers_the_builders_reason_as_th
     // The server's own first run, after the feed's seed, finds no Docker.
     poll(|| !lines(&up.out, DOCKER_NOT_FOUND).is_empty()).await;
     turns().await;
+    // The probe that finds no Docker changes the snapshot, which asks for another run: each run logs the one failure and no other.
     let w = lines(&up.out, DOCKER_NOT_FOUND);
-    assert_eq!(w.len(), 1, "{:?}", up.out.entries());
-    assert_eq!(w[0]["level"], 40);
+    assert!(w.iter().all(|l| l["level"] == 40), "{w:?}");
+    let others: Vec<_> = up
+        .out
+        .entries()
+        .into_iter()
+        .filter(|e| e["level"].as_u64() >= Some(40) && e["msg"] != DOCKER_NOT_FOUND)
+        .collect();
+    assert_eq!(
+        others,
+        Vec::<Value>::new(),
+        "the builder's reason is the only failure"
+    );
     assert!(
         script
             .calls

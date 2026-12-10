@@ -625,7 +625,7 @@ async fn the_schema_table_accepts_the_edges_of_every_range_and_refuses_what_zod_
     let good = [
         json!({"mouthOpen": 1, "headX": 90, "headY": -90, "eyeX": -1, "eyeY": 1, "blink": 1, "intensity": 1}),
         json!({"expression": "e".repeat(64)}),
-        json!({"expression": "\u{1F600}".repeat(32)}),
+        json!({"expression": "\u{1F600}".repeat(64)}),
         json!({"emotion": "happy"}),
     ];
     for g in good {
@@ -642,7 +642,7 @@ async fn the_schema_table_accepts_the_edges_of_every_range_and_refuses_what_zod_
         json!({"emotion": null}),
         json!({"intensity": null}),
         json!({"expression": "e".repeat(65)}),
-        json!({"expression": "\u{1F600}".repeat(33)}),
+        json!({"expression": "\u{1F600}".repeat(65)}),
         json!({"expression": 7}),
     ];
     for b in bad {

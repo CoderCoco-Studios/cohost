@@ -4,7 +4,7 @@
 mod common;
 use cohost_bus::BusError;
 use cohost_bus::transport::StreamEntry;
-use cohost_dashboard::avatar_frames::{FrameReader, tail};
+use cohost_dashboard::avatar_frames::{FrameReader, decode_entry, tail};
 use cohost_dashboard::bus::{BoxFut, FrameHandler};
 use cohost_dashboard::events::Json;
 use std::collections::VecDeque;
@@ -691,4 +691,38 @@ async fn a_batch_a_read_returns_as_the_port_closes_is_not_delivered() {
     ended(task).await;
     assert!(got.lock().unwrap().is_empty());
     assert_eq!(r.closes(), 1);
+}
+
+// @spec DSRV-EVT-012, DSRV-RTE-111
+#[test]
+fn every_entry_of_the_corpus_is_kept_or_dropped_and_returned_as_the_text_decode_avatar_frame_gave()
+{
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/frames-cases.json");
+    let golden: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("the golden file"))
+            .expect("it is JSON");
+    let cases = golden["cases"].as_array().expect("cases");
+    let kept = cases.iter().filter(|c| !c[1].is_null()).count();
+    assert!(cases.len() > 1000, "the corpus is {} cases", cases.len());
+    assert!(
+        kept > 300 && kept < cases.len(),
+        "{kept} of them are valid frames"
+    );
+    let mut bad = Vec::new();
+    for case in cases {
+        let (text, want) = (case[0].as_str().unwrap(), case[1].as_str());
+        let got = decode_entry(&entry("1-0", text)).map(|f| f.stringify());
+        if got.as_deref() != want {
+            let shown: String = text.chars().take(160).collect();
+            bad.push(format!("{shown:?}\n  zod: {want:?}\n  crate: {got:?}"));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{} of {} cases differ from zod; the first:\n{}",
+        bad.len(),
+        cases.len(),
+        bad.iter().take(12).cloned().collect::<Vec<_>>().join("\n")
+    );
 }

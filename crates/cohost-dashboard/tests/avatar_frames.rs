@@ -364,6 +364,49 @@ async fn an_entry_that_does_not_decode_is_dropped_and_the_rest_of_its_read_is_de
     stop();
 }
 
+/// What `Buffer.toString("utf8")` makes of each byte sequence in a `data` field's expression, as a Node 24 process printed it: one U+FFFD
+/// for each maximal invalid prefix, as `String::from_utf8_lossy` does, so the reader needs no conversion of its own.
+// @spec DSRV-WS-020, DSRV-EVT-012
+#[test]
+fn a_data_field_that_is_not_utf_8_is_read_with_one_replacement_character_for_each_invalid_prefix_as_a_node_buffer_reads_it()
+ {
+    let at = frame_text("0.5").find("\"expression\":\"").unwrap() + 14;
+    let cases: [(&[u8], &str); 11] = [
+        (&[0xff], "\u{fffd}"),
+        (&[0xc3], "\u{fffd}"),
+        (&[0xe2, 0x82], "\u{fffd}"),
+        (&[0xf0, 0x9f, 0x98], "\u{fffd}"),
+        (&[0xc0, 0x80], "\u{fffd}\u{fffd}"),
+        (&[0xed, 0xa0, 0x80], "\u{fffd}\u{fffd}\u{fffd}"),
+        (
+            &[0xf4, 0x90, 0x80, 0x80],
+            "\u{fffd}\u{fffd}\u{fffd}\u{fffd}",
+        ),
+        (&[0xc3, 0x28], "\u{fffd}("),
+        (&[0x80], "\u{fffd}"),
+        (&[0xe2, 0x82, 0x41], "\u{fffd}A"),
+        (&[0xf0, 0x9f, 0x98, 0x80], "\u{1f600}"),
+    ];
+    for (invalid, want) in cases {
+        let mut data = frame_text("0.5").into_bytes();
+        for (i, b) in invalid.iter().enumerate() {
+            data.insert(at + i, *b);
+        }
+        let got = decode_entry(&raw_entry("1-0", vec![(bytes("data"), data)]))
+            .map(|f| f.stringify())
+            .unwrap_or_else(|| panic!("{invalid:02x?} was dropped"));
+        assert_eq!(
+            got,
+            canon("0.5").replace("\"expression\":\"\"", &format!("\"expression\":\"{want}\"")),
+            "{invalid:02x?}"
+        );
+    }
+    // A byte that is not UTF-8 outside a string is not JSON once it is replaced, so the entry is dropped.
+    let mut data = frame_text("0.5").into_bytes();
+    data.insert(0, 0xff);
+    assert!(decode_entry(&raw_entry("1-0", vec![(bytes("data"), data)])).is_none());
+}
+
 // @spec DSRV-WS-021
 #[tokio::test(start_paused = true)]
 async fn a_read_with_no_decoded_entry_reads_on_for_the_rest_of_its_block() {

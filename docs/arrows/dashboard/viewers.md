@@ -29,17 +29,16 @@ Orientation:
 - services/dashboard/test/ui/stylesheet.test.tsx
 - services/dashboard/test/ui/viewers.test.tsx
 - services/dashboard/test/ui/visual-defects.test.tsx
-- services/dashboard/test/viewers.test.ts
 - services/dashboard/test/conformance/viewers.test.ts
 - services/dashboard/test/conformance/feed-redis.test.ts
 - crates/cohost-dashboard/tests/viewers.rs
 
 ### Code
 `@spec DASH-VIEWERS-` annotations are in:
-- services/dashboard/src/feed.ts
-- services/dashboard/src/host.ts
-- services/dashboard/src/routes.ts
-- services/dashboard/src/viewers.ts
+- crates/cohost-dashboard/src/feed/mod.rs
+- crates/cohost-dashboard/src/listeners.rs
+- crates/cohost-dashboard/src/routes.rs
+- crates/cohost-dashboard/src/viewers.rs
 - crates/cohost-dashboard/src/viewers.rs
 - services/dashboard/ui/src/screens/viewers/MemoryExplainer.tsx
 - services/dashboard/ui/src/screens/viewers/ViewerDetail.tsx

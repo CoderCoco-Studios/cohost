@@ -1,5 +1,5 @@
 //! The build log's terminal model (DSRV-TERM-001 to -011): what it acts on, what it ignores, its bounds and the shape of its
-//! serialisation. Equivalence with xterm.js is held by the differential test `services/dashboard/test/build-terminal-diff.test.ts`
+//! serialisation. Equivalence with xterm.js is held by the differential test `services/dashboard/test/build-terminal-golden.test.ts`
 //! over `golden/terminal-cases.json` (`terminal_golden.rs` holds this crate to the file).
 use cohost_dashboard::terminal::{
     BuildScreen, COLS, ROWS, SCROLLBACK, SNAPSHOT_MAX_BYTES, json_len,

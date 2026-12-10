@@ -1,6 +1,6 @@
 //! The live `/ws` feed: what each socket is sent on connect (the `services` and `stack` snapshots, the progress record, the build log's
 //! snapshot, the replay of recent events) and afterwards (bus events, `services`, `stack`, `stack-progress` and `stack-log`), the
-//! bus tails that feed it and the per-socket queues it writes through. Ported from `services/dashboard/src/feed.ts`
+//! bus tails that feed it and the per-socket queues it writes through. As DASH-SRV-FEED specifies
 //! (DASH-SRV-FEED-001 to -010, DASH-SET-FEED-011, DASH-HOST-FEED-013 to -017, DASH-SRV-HTTP-012).
 //!
 //! The feed knows its sockets only as queues (`Outbox`) and a redaction flag, so what it decides is tested without a socket.

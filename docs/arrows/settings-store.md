@@ -33,12 +33,12 @@
 - packages/store/test/store-db.test.ts, store-keys.test.ts, store-token.test.ts, store-write.test.ts, store-io.test.ts, store-cli.test.ts, store-boundary.test.ts, store-outbox.test.ts, store-text.test.ts
 - packages/store/test/store-project.test.ts, store-peek.test.ts
 - packages/config/test/projection.test.ts; packages/shared/test/credentials.test.ts, state.test.ts; packages/control/test/manifest-contract.test.ts, provision.test.ts, run-unit.test.ts, cli-deliver.test.ts, healthcheck.test.ts
-- services/dashboard/test/recovery.test.ts, recovery-start.test.ts, settings.test.ts, secrets.test.ts, expressions.test.ts, routes.test.ts, service.test.ts, deliver.test.ts, unlock.test.ts
+- crates/cohost-dashboard/tests/recovery.rs, start.rs, config.rs, secrets.rs, settings.rs, routes.rs, deliver.rs, access.rs
 
 ### Code
 - crates/cohost-store/src/ (`db.rs`, `store.rs`, `keys.rs`, `token.rs`, `recovery.rs`, `codec.rs`, `outbox.rs`, `projection.rs`, `delivery.rs`), crates/cohost-store-node/, packages/store/src/ (the facade: `native.ts`, `store.ts`, `keys.ts`, `token.ts`, `paths.ts`, `errors.ts`, `codec.ts`, `outbox.ts`, `project.ts`, `deliver.ts`, `cli/`); the `config:*` tasks of `mise.toml`
 - packages/config/src/units.ts, projection.ts, outbox.ts; packages/shared/src/credentials.ts, state.ts
-- packages/control/src/provision.ts, run-unit.ts; services/dashboard/src/recovery.ts, settings.ts, secrets.ts, expressions.ts, access.ts, deliver.ts
+- packages/control/src/provision.ts, run-unit.ts; crates/cohost-dashboard/src/recovery.rs, settings.rs, secrets.rs, access.rs, deliver.rs
 
 ## Architecture
 

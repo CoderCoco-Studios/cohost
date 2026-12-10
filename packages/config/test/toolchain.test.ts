@@ -328,7 +328,7 @@ test("the task dependencies are exactly the specified graph", () => {
     build: ["build:native", "build:ts", "build:ui"], "lint:ts": ["typecheck"], lint: ["lint:rust", "lint:ts"], test: ["build", "test:rust"],
     "test:launch": ["build", "doctor:docker"], "test:live": ["build", "doctor:docker"], "test:conformance": ["build"], reflect: ["build:native", "build:ts"], consolidate: ["build:native", "build:ts"], reembed: ["build:native", "build:ts"],
     "bus:pub": ["build:native", "build:ts"], "bus:tail": ["build:native", "build:ts"], "bus:bench": ["build:native", "build:ts"], "bench:config": ["build:native", "build:ts"], "bench:store": ["build:native", "build:ts"], "bench:control": ["build:native", "build:ts"], "bench:dashboard": ["build:native", "build:ts", "build:ui"], "perf:connector": ["build:native", "build:ts"],
-    "perf:baseline": ["build:native", "build:ts", "doctor:docker"], "hooks:schemas": ["build:ts"], cohostctl: ["build:native", "install"], dashboard: ["build:native", "build:ui"],
+    "perf:baseline": ["build:native", "build:ts", "doctor:docker"], "hooks:schemas": ["build:ts"], cohostctl: ["build:native", "install"], dashboard: ["build:ui"],
     "infra:up": ["doctor:docker"], "infra:down": ["doctor:docker"], smoke: ["doctor:docker"],
     "test:file": ["build"], "doctor:libatomic": [], install: [], "build:native": [], "lint:rust": [], "test:rust": [], "test:only": [], "lid-check": [], cla: [], doctor: [], "doctor:docker": [],
   };
@@ -383,7 +383,7 @@ test("test:rust runs the Rust tests and the Windows check; test and test:only ru
   assert.deepEqual(task("test:only").depends, []);
   assert.deepEqual(task("test:file").run, ["scripts/test-env.sh node --import tsx --test"], "the files given after the task name are its arguments");
   assert.deepEqual(task("test:launch").run, ["scripts/test-env.sh node --import tsx --test packages/control/test/launch.e2e.ts"]);
-  assert.deepEqual(task("test:live").run, ["scripts/test-env.sh node --import tsx --test services/dashboard/test/live-stack.e2e.ts"]);
+  assert.deepEqual(task("test:live").run, ["cargo build --release -p cohost-dashboard", "scripts/test-env.sh node --import tsx --test services/dashboard/test/live-stack.e2e.ts"]);
   assert.match(JSON.stringify(task("test:live").env), /COHOST_LIVE_STACK\W+1/);
   assert.deepEqual(task("test:conformance").run, ["cargo build -p cohost-dashboard", 'scripts/test-env.sh node --import tsx --test --test-concurrency=2 "services/dashboard/test/conformance/*.test.ts"']);
   assert.match(JSON.stringify(task("test:conformance").env), /TSX_TSCONFIG_PATH\W+tsconfig\.test\.json/);
@@ -503,9 +503,10 @@ test("the infra, smoke, lid-check, hooks, bus, perf and stub tasks run their pro
   assert.deepEqual(task("smoke").run, ["scripts/compose-smoke.sh"]);
   assert.deepEqual(task("lid-check").run, ["node scripts/lid-check.mjs"]);
   assert.deepEqual(task("hooks:schemas").run, ["node scripts/gen-hook-schemas.mjs"]);
-  for (const [name, file] of [["bus:bench", "bus-bench"], ["bench:config", "config-bench"], ["bench:dashboard", "dashboard-bench"], ["perf:connector", "perf-connector"], ["bus:pub", "bus-pub"], ["bus:tail", "bus-tail"], ["stub:llm", "stub-llm"], ["stub:tts", "stub-tts"]] as const) {
+  for (const [name, file] of [["bus:bench", "bus-bench"], ["bench:config", "config-bench"], ["perf:connector", "perf-connector"], ["bus:pub", "bus-pub"], ["bus:tail", "bus-tail"], ["stub:llm", "stub-llm"], ["stub:tts", "stub-tts"]] as const) {
     assert.deepEqual(task(name).run, [`tsx scripts/dev/${file}.ts`], name);
   }
+  assert.deepEqual(task("bench:dashboard").run, ["cargo build --release -p cohost-dashboard", "tsx scripts/dev/dashboard-bench.ts"], "the benchmark measures the release binary it builds first");
   assert.deepEqual(task("perf:baseline").run, ["scripts/dev/perf-baseline.sh"]);
   // mise appends the arguments after the task name to the task's last command: the program is that command.
   assert.match(task("cohostctl").run.at(-1)!, /^node packages\/control\/dist\/cli\.js$/);
@@ -857,7 +858,7 @@ test("the Dockerfile's stages: toolchain from debian with mise, native with Rust
 // @spec DEPLOY-TOOL-022
 test("the test tasks run through test-env.sh, which gives the run temporary data and config directories and removes them", () => {
   for (const name of ["test", "test:only", "test:file", "test:launch", "test:live", "test:conformance"]) {
-    for (const line of name === "test:conformance" ? task(name).run.slice(-1) : task(name).run) assert.match(line, /^scripts\/test-env\.sh node /, `${name}: ${line}`);
+    for (const line of name === "test:conformance" || name === "test:live" ? task(name).run.slice(-1) : task(name).run) assert.match(line, /^scripts\/test-env\.sh node /, `${name}: ${line}`);
   }
   const script = join(repoRoot, "scripts", "test-env.sh");
   const probe = "for k in COHOST_DATA_DIR CONFIG_DIR COHOST_ENV_FILE COHOST_KEY_FILE COHOST_TEST_ENV; do printf '%s=%s\\n' \"$k\" \"${!k}\"; done; ls \"$CONFIG_DIR\"; exit 3";
@@ -931,7 +932,7 @@ function envLiterals(text: string): { line: number; body: string; around: string
 }
 
 // The programs that open the settings store, as a test names them to start them.
-const STORE_PROGRAMS = /dashboard["', /]+dist["', /]+(?:index|unlock-link)\.js|store["', /]+dist["', /]+cli|control["', /]+dist["', /]+(?:cli|run-unit)\.js|mise run (?:config:[a-z]|dashboard\b|deliver\b|cohostctl\b)/;
+const STORE_PROGRAMS = /dashboard["', /]+dist["', /]+unlock-link\.js|target["', /]+release["', /]+cohost-dashboard|store["', /]+dist["', /]+cli|control["', /]+dist["', /]+(?:cli|run-unit)\.js|mise run (?:config:[a-z]|dashboard\b|deliver\b|cohostctl\b)/;
 
 /**
  * The lines of `text` holding an environment built from scratch within 400 characters of a store-opening program (the spawn
@@ -957,7 +958,7 @@ test("a test that starts a store-opening program with an environment of its own 
 
 // @spec DEPLOY-TOOL-022
 test("the environment scan flags a hand-built environment with no COHOST_KEY_FILE beside a store program, and nothing else", () => {
-  const dash = 'spawn(node, [join(repo, "services", "dashboard", "dist", "index.js")], {\n  env: { PATH: process.env.PATH, COHOST_DATA_DIR: d },\n});';
+  const dash = 'spawn(bin, [join(repo, "target", "release", "cohost-dashboard")], {\n  env: { PATH: process.env.PATH, COHOST_DATA_DIR: d },\n});';
   assert.deepEqual(keyFileOffenders(`x;\n${dash}`), [3]);
   assert.deepEqual(keyFileOffenders(dash.replace("COHOST_DATA_DIR: d", "COHOST_DATA_DIR: d, COHOST_KEY_FILE: k")), []);
   assert.deepEqual(keyFileOffenders(dash.replace("PATH: process.env.PATH", "...process.env")), []);

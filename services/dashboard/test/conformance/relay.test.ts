@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { TOKEN } from "./daemon.js";
 import { exchange, request, type Reply } from "./http.js";
 import { join, type Page } from "./relay-client.js";
-import { conformance, sameAsNode } from "./suite.js";
+import { conformance, sameAsRecorded } from "./suite.js";
 
-// The renderer relay (`/avatar/ws` on both listeners and `GET /avatar/renderer`) held to the Node server's observable behavior: the
+// The renderer relay (`/avatar/ws` on both listeners and `GET /avatar/renderer`) held to the recorded observable behavior: the
 // connect pair as text, every refusal's raw answer (the `date` the HTTP library adds aside), the caps, the close codes of the message
 // cap and rate, the model report in the snapshot and an applied-view change pushed to a socket. Frames need a Redis: the cases that publish an avatar frame are in feed-redis.test.ts, and the crate's own tests (crates/cohost-dashboard/tests/relay.rs and
 // relay_socket.rs) hold the frame fan-out with a source they drive; the rate window, the ping and the send limit are held there on an injected clock.
@@ -16,7 +16,7 @@ const bearer = { authorization: `Bearer ${TOKEN}` };
 const upgrade = (port: number, headers: string[] = [], path = "/avatar/ws"): Promise<Reply> =>
   exchange(port, `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n${headers.map((h) => `${h}\r\n`).join("")}Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`);
 
-/** A refusal as both servers must agree on it: the status line, the header lines without the `date` the library adds, and the body. */
+/** A refusal as the recorded answer holds it: the status line, the header lines without the `date` the library adds, and the body. */
 const refusal = (r: Reply): unknown => ({ head: r.head.split("\r\n").filter((l) => !/^date:/i.test(l)), body: r.text });
 
 /** The snapshot's text with each page's `since` (the time its socket connected) masked. */
@@ -29,9 +29,9 @@ async function save(port: number, values: Record<string, unknown>): Promise<void
   assert.equal(r.status, 200, r.text);
 }
 
-conformance("the avatar relay", {}, (server, kind) => {
+conformance("the avatar relay", {}, (server) => {
   // @spec DASH-AV-AVR-001, DASH-AV-AVR-005, DASH-AV-AVR-006, DASH-AV-AVR-007, DSRV-RTE-109
-  test("a page on either listener gets its view then its status, as the same text on both servers, and a preview sees the same view on the LAN listener", async () => {
+  test("a page on either listener gets its view then its status, as the recorded text, and a preview sees the same view on the LAN listener", async () => {
     const s = server();
     const out: string[][] = [];
     for (const port of [s.port, s.lanPort]) {
@@ -46,7 +46,7 @@ conformance("the avatar relay", {}, (server, kind) => {
     const lanPreview = await join(s.lanPort, true);
     out.push(lanPreview.messages.slice(0, 2));
     lanPreview.ws.close();
-    sameAsNode(kind, "relay hello", out);
+    sameAsRecorded("relay hello", out);
   });
 
   // @spec DASH-AV-AVR-002, DSRV-WS-003
@@ -64,7 +64,7 @@ conformance("the avatar relay", {}, (server, kind) => {
       out.push(refusal(host));
     }
     assert.equal(JSON.parse(await snapshot(s.port)).pages.length, 0);
-    sameAsNode(kind, "relay refusals", out);
+    sameAsRecorded("relay refusals", out);
   });
 
   // @spec DASH-AV-AVR-003, DSRV-WS-003
@@ -90,11 +90,11 @@ conformance("the avatar relay", {}, (server, kind) => {
     const snap = JSON.parse(await snapshot(s.port));
     out.push([snap.previews, snap.pages.length]);
     for (const p of [...previews, ...four]) p.ws.close();
-    sameAsNode(kind, "relay caps", out);
+    sameAsRecorded("relay caps", out);
   });
 
   // @spec DASH-AV-AVR-030, DASH-AV-AVR-033
-  test("a message over 4096 bytes closes the socket with 1009 and more than 20 messages in a second with 1008, on both servers", async () => {
+  test("a message over 4096 bytes closes the socket with 1009 and more than 20 messages in a second with 1008", async () => {
     const s = server();
     const out: unknown[] = [];
     for (const port of [s.port, s.lanPort]) {
@@ -110,11 +110,11 @@ conformance("the avatar relay", {}, (server, kind) => {
       for (let i = 0; i < 25; i++) fast.ws.send("x");
       out.push(await fast.closed);
     }
-    sameAsNode(kind, "relay close codes", out);
+    sameAsRecorded("relay close codes", out);
   });
 
   // @spec DSRV-WS-016
-  test("a text message that is not UTF-8 closes the socket with 1007 and no reason, on both servers", async () => {
+  test("a text message that is not UTF-8 closes the socket with 1007 and no reason", async () => {
     const s = server();
     const out: unknown[] = [];
     for (const port of [s.port, s.lanPort]) {
@@ -123,7 +123,7 @@ conformance("the avatar relay", {}, (server, kind) => {
       (page.ws as unknown as { _socket: { write(b: Buffer): void } })._socket.write(Buffer.from([0x81, 0x82, 0, 0, 0, 0, 0xff, 0xfe]));
       out.push(await page.closed);
     }
-    sameAsNode(kind, "relay invalid UTF-8 close codes", out);
+    sameAsRecorded("relay invalid UTF-8 close codes", out);
   });
 
   // @spec DASH-AV-AVR-016, DASH-AV-AVR-018, DASH-AV-AVR-019, DSRV-RTE-108
@@ -145,7 +145,7 @@ conformance("the avatar relay", {}, (server, kind) => {
     assert.equal((await request(s.port, "/avatar/renderer", { method: "HEAD" })).status, 404);
     page.ws.close();
     // The framing of the body (a length or chunks) is the HTTP library's (DSRV-HTTP-006); the headers the route sets are compared.
-    sameAsNode(kind, "relay snapshot", [text, idle.head.split("\r\n").slice(0, 3)]);
+    sameAsRecorded("relay snapshot", [text, idle.head.split("\r\n").slice(0, 3)]);
   });
 
   // @spec DASH-AV-AVR-021, DASH-AV-AVR-024
@@ -154,7 +154,7 @@ conformance("the avatar relay", {}, (server, kind) => {
     const a = await join(s.port), b = await join(s.lanPort);
     await save(s.port, { zoom: 2.5, offset_y: -0.25, turn: 30 });
     await Promise.all([a.until(3), b.until(3)]);
-    sameAsNode(kind, "relay view push", [a.messages[2], b.messages[2]]);
+    sameAsRecorded("relay view push", [a.messages[2], b.messages[2]]);
     a.ws.close(); b.ws.close();
     await save(s.port, { zoom: 1, offset_y: 0, turn: 0 });
   });

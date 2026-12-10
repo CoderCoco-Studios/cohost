@@ -1,6 +1,6 @@
 // A small `GET /config/schema` payload that covers every control kind the Settings screen renders, plus the
 // `GET /config/<section>` answers that go with it. Shapes follow `GET /config/schema` and `GET /config/:section`
-// (services/dashboard/src/settings.ts, packages/config/src/editor.ts).
+// (crates/cohost-dashboard/src/config.rs, packages/config/src/editor.ts).
 
 export const GROUPS = ["Identity", "Brain", "Senses", "Voice and body", "System"];
 

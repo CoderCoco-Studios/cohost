@@ -204,7 +204,7 @@ async fn services_lists_every_known_service_unknown_in_the_text_json_stringify_w
     assert!(r.text().starts_with(r#"{"services":[{"service":"#));
 }
 
-// @spec DASH-SRV-HTTP-014, DSRV-RTE-002
+// @spec DASH-SRV-HTTP-014, DSRV-RTE-002, MOD-MAN-007
 #[tokio::test]
 async fn the_manifest_lists_the_twenty_units_in_manifest_order() {
     let s = site().await;

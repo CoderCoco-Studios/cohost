@@ -10,7 +10,7 @@ export const bodyValue = (body: Buffer): string => {
 };
 
 /**
- * What a case compares between the two servers: the status, the header names in the order they came, every value but the
+ * What a case holds the answer to: the status, the header names in the order they came, every value but the
  * connection's and the framing's (the parsers' to choose, DSRV-HTTP-006; a body is held to its `content-length` where it has one), and
  * the body, byte for byte.
  */

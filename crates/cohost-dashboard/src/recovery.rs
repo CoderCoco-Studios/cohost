@@ -1,5 +1,5 @@
 //! Config recovery mode's request handler (dashboard-server slice 7a, DSRV-RCV-001 to -009): what the server answers when the settings
-//! store cannot be used, ported from `services/dashboard/src/recovery.ts`. The routes are the UI, `/health`, `GET /services/control`, the
+//! store cannot be used, as DASH-HOST-RCV specifies. The routes are the UI, `/health`, `GET /services/control`, the
 //! unlock routes, `GET /recovery`, the seven recovery writes and, with the control token, the Stop; every other stack and lifecycle
 //! `POST` is refused (409) and everything else is 503.
 //!

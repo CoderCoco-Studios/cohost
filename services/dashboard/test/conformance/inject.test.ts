@@ -218,7 +218,7 @@ const bin = (port: number, path: string, body: string | Buffer, type: string | u
 const seedLimits = (s: Store): void => {
   for (const [k, v] of [["dashboard.inject.max_image_bytes", 1024], ["dashboard.inject.max_audio_bytes", 2048], ["dashboard.inject.ttl_ms", 90_000]] as const) assert.equal(s.setKey(k, v).ok, true, k);
 };
-conformance("the binary injection routes that answer without a bus", { seed: seedLimits }, (server, kind) => {
+conformance("the binary injection routes that answer without a bus", { seed: seedLimits }, (server) => {
   // @spec DSRV-RTE-022, DASH-SRV-CTRL-004
   test("both routes answer a plain-text 401 before the query, the content type and the body are read, whatever the credential", async () => {
     const port = server().port;
@@ -301,10 +301,9 @@ conformance("the binary injection routes that answer without a bus", { seed: see
     }
   });
 
-  // DSRV-HTTP-008 is the one place the two servers differ in what our own code decides: past the cap the Rust server answers at once with
-  // `connection: close` and closes, where the Node server reads the rest of the body and keeps the connection.
+  // DSRV-HTTP-008: past the cap the server answers at once with `connection: close` and closes after a bounded discard of the rest of the body.
   // @spec DSRV-HTTP-008, DASH-SRV-INJ-006
-  test("a body over the cap, declared or streamed, is answered 413 with the connection closed by the Rust server and kept by the Node server", async () => {
+  test("a body over the cap, declared or streamed, is answered 413 with the connection closed", async () => {
     const port = server().port;
     const head = (extra: string) => `POST /inject/image HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nauthorization: Bearer ${TOKEN}\r\ncontent-type: image/png\r\n${extra}\r\n\r\n`;
     const chunk = (n: number) => `${n.toString(16)}\r\n${"x".repeat(n)}\r\n`;
@@ -316,14 +315,8 @@ conformance("the binary injection routes that answer without a bus", { seed: see
       c.write(wire);
       const r = await c.read();
       assert.deepEqual([r.status, r.text, r.header("content-type")], [413, "image exceeds 1024 bytes", TEXT], how);
-      if (kind === "rust") {
-        assert.equal(r.header("connection"), "close", how);
-        await Promise.race([c.closed, new Promise((_, no) => setTimeout(() => no(new Error(`the connection stayed open after the ${how} 413`)), 5000))]);
-      } else {
-        c.write(`GET /health HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`);
-        const h = await c.read();
-        assert.deepEqual([h.status, h.text], [200, "ok"], `the Node server kept the connection after the ${how} 413`);
-      }
+      assert.equal(r.header("connection"), "close", how);
+      await Promise.race([c.closed, new Promise((_, no) => setTimeout(() => no(new Error(`the connection stayed open after the ${how} 413`)), 5000))]);
       c.destroy();
     }
   });

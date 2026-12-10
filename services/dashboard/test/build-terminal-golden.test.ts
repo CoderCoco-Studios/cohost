@@ -1,32 +1,32 @@
-// The differential test of the Rust build-log terminal against the headless xterm of the Node server (DSRV-TERM-001). The cases of
-// `crates/cohost-dashboard/tests/golden/terminal.mts` (the control crate's captured Compose output and synthetic lines, rendered by the
-// TypeScript `BuildTerminal` into the frames the dashboard writes) are written to the Node terminal, which is serialised by its addon, and
-// were written to the Rust terminal, whose serialisations `terminal_golden.rs` records in the file and holds the crate to. Each serialisation
-// is replayed into a fresh xterm.js terminal; the two are compared cell by cell (DSRV-TERM-007), then the frames that followed the cut are
-// written to both restored terminals and to the terminal that was never serialised, and they are compared again (DSRV-TERM-006).
+// The half of the differential test of the build log's terminal (DSRV-TERM-001, DSRV-TERM-006, DSRV-TERM-007) that needs no server: the page's
+// terminal is xterm.js, so the recorded serialisations are held to what xterm.js itself shows. `crates/cohost-dashboard/tests/terminal_golden.rs`
+// holds the Rust terminal's serialisation of each case to the one recorded in `terminal-cases.json`; this test replays the recorded frames into
+// the headless xterm.js terminal and its serialisation addon, replays that serialisation and the recorded Rust one into two fresh terminals, and
+// compares the screens cell by cell, again after the frames that followed the cut are written to both, and against the terminal that saw
+// every frame and was never serialised. Together the two tests hold the Rust serialisation to xterm.js.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+// @xterm/headless ships CommonJS only: its classes are reached through the module object, which Node gives as the default.
 import xterm from "@xterm/headless";
 import serialize from "@xterm/addon-serialize";
-import { createScreen as createServerScreen, SCREEN, type Screen } from "../src/build-log.js";
 
 const golden = join(dirname(fileURLToPath(import.meta.url)), "../../../crates/cohost-dashboard/tests/golden");
 interface Recorded { name: string; scrollback: number; feed: unknown; chunks: string[]; cuts: number[]; rust: string[] }
 const recorded = (): Recorded[] => JSON.parse(readFileSync(join(golden, "terminal-cases.json"), "utf8")) as Recorded[];
 
-/** The Node server's terminal; a case that exercises eviction keeps fewer rows of scrollback, on both sides (the Rust terminal's `with_scrollback`). */
-function createScreen(scrollback: number = SCREEN.scrollback): Screen {
-  if (scrollback === SCREEN.scrollback) return createServerScreen();
-  const terminal = new xterm.Terminal({ ...SCREEN, scrollback, allowProposedApi: true });
+/** The build log's terminal: 120 columns by 20 rows (DSRV-TERM-001); a case that exercises eviction keeps fewer rows of scrollback, on both sides. */
+interface Screen { terminal: InstanceType<typeof xterm.Terminal>; serialize(): string; dispose(): void }
+function createScreen(scrollback: number): Screen {
+  const terminal = new xterm.Terminal({ cols: 120, rows: 20, scrollback, allowProposedApi: true });
   const addon = new serialize.SerializeAddon();
   terminal.loadAddon(addon);
-  return { terminal, write: (data, done) => terminal.write(data, done), serialize: () => addon.serialize(), dispose: () => terminal.dispose() };
+  return { terminal, serialize: () => addon.serialize(), dispose: () => terminal.dispose() };
 }
 
-const write = (s: Screen, data: string): Promise<void> => new Promise<void>((r) => s.write(data, r));
+const write = (s: Screen, data: string): Promise<void> => new Promise<void>((r) => s.terminal.write(data, r));
 
 /** What DSRV-TERM-007 compares: the cursor, and for every row of the buffer its wrapped mark and each cell's text, width, colours and flags. */
 function view(s: Screen): { cursor: [number, number, number]; rows: string[] } {
@@ -58,7 +58,7 @@ function same(a: Screen, b: Screen, label: string): void {
 }
 
 // @spec DSRV-TERM-001, DSRV-TERM-006, DSRV-TERM-007
-test("the screen after replaying the Node serialisation and the Rust one into xterm.js is the same at each cut, and stays the same, and the same as a terminal never serialised, as the rest of the frames are written", { timeout: 120_000 }, async () => {
+test("the screen after replaying xterm.js's serialisation and the recorded Rust one into xterm.js is the same at each cut, and stays the same, and the same as a terminal never serialised, as the rest of the frames are written", { timeout: 120_000 }, async () => {
   const cases = recorded();
   assert.ok(cases.length >= 10);
   assert.ok(cases.some((c) => c.scrollback < 100), "a case evicts through a small scrollback");
@@ -69,22 +69,22 @@ test("the screen after replaying the Node serialisation and the Rust one into xt
       const label = `${c.name} @ frame ${cut}/${c.chunks.length}`;
       const live = createScreen(c.scrollback);
       for (const chunk of c.chunks.slice(0, cut)) await write(live, chunk);
-      const node = live.serialize();
+      const fromLive = live.serialize();
       const rust = c.rust[i]!;
-      assert.ok(node.length > 0 && rust.length > 0, `${label}: both serialisations hold something`);
-      const [fromNode, fromRust] = [createScreen(c.scrollback), createScreen(c.scrollback)];
-      await write(fromNode, node);
+      assert.ok(fromLive.length > 0 && rust.length > 0, `${label}: both serialisations hold something`);
+      const [fromXterm, fromRust] = [createScreen(c.scrollback), createScreen(c.scrollback)];
+      await write(fromXterm, fromLive);
       await write(fromRust, rust);
-      same(fromNode, fromRust, `${label}, replayed`);
+      same(fromXterm, fromRust, `${label}, replayed`);
       for (const chunk of c.chunks.slice(cut)) {
         await write(live, chunk);
-        await write(fromNode, chunk);
+        await write(fromXterm, chunk);
         await write(fromRust, chunk);
       }
-      same(fromNode, fromRust, `${label}, then the rest of the frames`);
+      same(fromXterm, fromRust, `${label}, then the rest of the frames`);
       same(fromRust, live, `${label}, the Rust restore against a terminal that saw every frame`);
       compared++;
-      for (const s of [live, fromNode, fromRust]) s.dispose();
+      for (const s of [live, fromXterm, fromRust]) s.dispose();
     }
   }
   assert.ok(compared >= 35, `${compared} cuts compared`);
@@ -103,7 +103,7 @@ test("the cases reach the scrollback, wrapped rows, wide characters, every attri
     ["a redraw of the live block", all.includes("\x1b[") && /\x1b\[\d+A\r/.test(all)],
     ["bold", all.includes("\x1b[1m")], ["dim", all.includes("\x1b[2m")], ["italic", all.includes("\x1b[3m")], ["underline", all.includes("\x1b[4m")], ["inverse", all.includes("\x1b[7m")],
     ["a 256 colour", all.includes("38;5;208")], ["an RGB colour", all.includes("38;2;10;200;30")], ["a background", all.includes("\x1b[41;37m")],
-    ["a wide character", all.includes("日本語")], ["a combining mark", all.includes("é")], ["a tab", all.includes("\there")],
+    ["a wide character", all.includes("日本語")], ["a combining mark", all.includes("é")], ["a tab", all.includes("\there")],
     ["more rows than the screen", recorded().some((c) => c.name === "scroll")], ["more steps than the block shows", all.includes("... 3 more running") || all.includes("more running")],
   ] as const) assert.ok(found, `no case has ${what}`);
 });

@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { TOKEN } from "./daemon.js";
 import { exchange, request, type Reply } from "./http.js";
 import { shape, vrm, vrmFile } from "./models-files.js";
-import { conformance, sameAsNode } from "./suite.js";
+import { conformance, sameAsRecorded } from "./suite.js";
 
-// POST /avatar/models on both servers (DASH-AV-MDL-015 to -032, dashboard-server DSRV-RTE-099 to -105). Every case writes into the
+// POST /avatar/models (DASH-AV-MDL-015 to -032, dashboard-server DSRV-RTE-099 to -105). Every case writes into the
 // temporary data directory the daemon made for its server and nowhere else, and no body is larger than 1 MiB: the size limits that need
 // a smaller `max_bytes` than the settings allow (1 MiB at least), the upload slot, the idle limit and the count at the commit are the
 // crate's own tests' (crates/cohost-dashboard/tests/model_upload.rs).
@@ -70,12 +70,12 @@ const withTotal = (b: Buffer, total: number): Buffer => { const c = Buffer.from(
 
 conformance("the avatar model upload", {
   seed: (s) => { assert.equal(s.setKey("dashboard.models.max_bytes", MiB).ok, true); },
-}, (server, kind) => {
+}, (server) => {
   const folder = (): string => join(server().dataDir, "dashboard", "avatar-models");
   const ls = (): string[] => (existsSync(folder()) ? readdirSync(folder()).toSorted() : []);
 
   // @spec DASH-AV-MDL-016, DASH-AV-MDL-017, DSRV-RTE-099, DSRV-HTTP-001
-  test("every refusal before the body is the same on both servers, with the connection closed and nothing stored", async () => {
+  test("every refusal before the body is, with the connection closed and nothing stored", async () => {
     const s = server();
     const out: unknown[] = [];
     const refused: [string, string, PostOptions, number][] = [
@@ -94,11 +94,11 @@ conformance("the avatar model upload", {
       out.push([what, ...shape(r)]);
     }
     assert.deepEqual(ls(), []);
-    sameAsNode(kind, "upload refusals before the body", out);
+    sameAsRecorded("upload refusals before the body", out);
   });
 
   // @spec DASH-AV-MDL-029, DASH-AV-MDL-011, DASH-AV-MDL-004, DASH-AV-MDL-018, DASH-AV-MDL-022, DSRV-RTE-104
-  test("an upload is answered 201 with the listing's entry, then listed and served byte for byte, as on the Node server", async () => {
+  test("an upload is answered 201 with the listing's entry, then listed and served byte for byte", async () => {
     const s = server();
     const bytes = vrm("Aiko", 64);
     const out: unknown[] = [];
@@ -118,7 +118,7 @@ conformance("the avatar model upload", {
     const chunked = await post(s.port, "?name=..%2Fsub%2FMy%20h%C3%A9ro.VRM", { body: vrm("Hero", 8), length: null });
     assert.equal(chunked.status, 201, chunked.text);
     out.push(masked(chunked));
-    sameAsNode(kind, "upload stored and served", out);
+    sameAsRecorded("upload stored and served", out);
   });
 
   // @spec DASH-AV-MDL-017, DASH-AV-MDL-019, DASH-AV-MDL-028, DSRV-RTE-099, DSRV-RTE-104
@@ -142,11 +142,11 @@ conformance("the avatar model upload", {
     out.push(masked(r));
     assert.ok(readFileSync(join(folder(), "Aiko.vrm")).equals(bytes));
     assert.ok(!ls().some((n) => n.startsWith(".incoming-")));
-    sameAsNode(kind, "upload collision and replace", out);
+    sameAsRecorded("upload collision and replace", out);
   });
 
   // @spec DASH-AV-MDL-032, DASH-AV-AVR-027
-  test("replacing the applied model's file is served at once and the applied name stays, as on the Node server", async () => {
+  test("replacing the applied model's file is served at once and the applied name stays", async () => {
     const s = server();
     await apply(s.port, "Aiko.vrm");
     const before = await request(s.port, "/avatar/model");
@@ -159,11 +159,11 @@ conformance("the avatar model upload", {
     assert.notEqual(after.header("etag"), before.header("etag"), "the etag follows the new file");
     const listing = JSON.parse((await request(s.port, "/avatar/models")).text) as { active: string };
     assert.equal(listing.active, "Aiko.vrm");
-    sameAsNode(kind, "upload replacing the applied model", [masked(r), masked(after), listing.active]);
+    sameAsRecorded("upload replacing the applied model", [masked(r), masked(after), listing.active]);
   });
 
   // @spec DASH-AV-MDL-024, DASH-AV-MDL-025, DSRV-RTE-101
-  test("a body whose head fails is 400 with the same text on both servers, and nothing is stored", async () => {
+  test("a body whose head fails is 400 with the same text, and nothing is stored", async () => {
     const s = server();
     const before = ls();
     const bad = (extra: string): Buffer => vrmFile(`{"asset":{"version":"2.0"},${VRM}${extra}}`, 8);
@@ -190,18 +190,18 @@ conformance("the avatar model upload", {
       out.push([what, ...shape(r)]);
     }
     assert.deepEqual(ls(), before);
-    sameAsNode(kind, "upload bad heads", out);
+    sameAsRecorded("upload bad heads", out);
   });
 
   // @spec DASH-AV-MDL-024, DASH-AV-MDL-038, DSRV-RTE-102
-  test("an answer written in the middle of the body closes the connection after a bounded discard, on both servers", async () => {
+  test("an answer written in the middle of the body closes the connection after a bounded discard", async () => {
     const s = server();
     const before = ls();
     const bad = vrm("Cut", 8);
     bad.write("gltf", 0, "latin1");
     const head = `POST /avatar/models?name=Cut.vrm HTTP/1.1\r\nHost: 127.0.0.1:${s.port}\r\nAuthorization: Bearer ${TOKEN}\r\nContent-Length: ${MiB}\r\n\r\n`;
     const chunk = Buffer.alloc(16 * 1024);
-    // The client keeps sending at 800 KiB/s, never more than 3 MiB; each server closes by its own bound (2 s here, 1 MiB or 5 s there).
+    // The client keeps sending at 800 KiB/s, never more than 3 MiB; the server closes by its bound (1 MiB or 5 s, DSRV-HTTP-008).
     const seen = await new Promise<{ text: string; ms: number }>((resolve, reject) => {
       const sock = connect(s.port, "127.0.0.1");
       const started = Date.now();
@@ -222,7 +222,7 @@ conformance("the avatar model upload", {
   });
 
   // @spec DASH-AV-MDL-027, DSRV-RTE-101
-  test("a body shorter or longer than its header's total, or ending inside its head, is 400 with the same text on both servers", async () => {
+  test("a body shorter or longer than its header's total, or ending inside its head, is 400 with the same text", async () => {
     const s = server();
     const before = ls();
     const whole = vrm("Len", 64);
@@ -244,11 +244,11 @@ conformance("the avatar model upload", {
     }
     assert.deepEqual(ls(), before);
     { const r = await post(s.port, "?name=Len.vrm", { body: whole }); assert.equal(r.status, 201, r.text); }
-    sameAsNode(kind, "upload length mismatches", out);
+    sameAsRecorded("upload length mismatches", out);
   });
 
   // @spec DASH-AV-MDL-021, DSRV-RTE-101, DSRV-RTE-102
-  test("a body over max_bytes is 413 at the first byte over, or as soon as the head says so, the same on both servers", async () => {
+  test("a body over max_bytes is 413 at the first byte over, or as soon as the head says so,", async () => {
     const s = server();
     const before = ls();
     const out: unknown[] = [];
@@ -260,11 +260,11 @@ conformance("the avatar model upload", {
     assert.equal(total.status, 413, total.text);
     out.push(shape(total));
     assert.deepEqual(ls(), before);
-    sameAsNode(kind, "upload over the cap", out);
+    sameAsRecorded("upload over the cap", out);
   });
 
   // @spec DASH-AV-MDL-020, DSRV-RTE-099
-  test("twenty stored models refuse a new name with 409 and no name, and a replace still goes through, the same on both servers", async () => {
+  test("twenty stored models refuse a new name with 409 and no name, and a replace still goes through,", async () => {
     const s = server();
     const stored = ls().filter((n) => n.endsWith(".vrm")).length;
     for (let i = stored; i < 20; i++) {
@@ -283,6 +283,6 @@ conformance("the avatar model upload", {
     const replaced = await post(s.port, "?name=Aiko.vrm&replace=1", { body: vrm("Again", 8) });
     assert.equal(replaced.status, 201, replaced.text);
     assert.equal(ls().length, 20);
-    sameAsNode(kind, "upload at the model count", out);
+    sameAsRecorded("upload at the model count", out);
   });
 });

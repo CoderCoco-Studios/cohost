@@ -1,4 +1,4 @@
-//! The avatar model store, as `services/dashboard/src/models.ts` keeps it: the folder `<data dir>/dashboard/avatar-models`, the grammar of
+//! The avatar model store, as the avatar leaf (DASH-AV-MDL) specifies it: the folder `<data dir>/dashboard/avatar-models`, the grammar of
 //! a stored name, the name an upload derives, the judge of a glTF binary's head and the metadata it reads, the listing with its cache,
 //! the temporary file of an upload and its commit (DASH-AV-MDL-001 to -003, -011 to -014, -018, -020, -022, -024 to -026, -028, -031).
 //!

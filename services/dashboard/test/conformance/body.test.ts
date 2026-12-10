@@ -6,7 +6,7 @@ import { conformance } from "./suite.js";
 
 const bearer = { authorization: `Bearer ${TOKEN}` };
 
-conformance("the body reader", {}, (server, kind) => {
+conformance("the body reader", {}, (server) => {
   // @spec DASH-SRV-HTTP-015
   test("a body that no route reads is drained and does not make the answer a 413", async () => {
     const r = await request(server().port, "/unlock/link", { method: "POST", headers: bearer, body: "x".repeat(200 * 1024) });
@@ -20,43 +20,30 @@ conformance("the body reader", {}, (server, kind) => {
     assert.equal(big.header("content-type"), undefined);
   });
 
-  // DSRV-HTTP-008 is the one place the two servers differ in what our own code decides, by the owner's ruling: past the cap the Rust
-  // server answers at once with `connection: close` and closes, where the Node server reads and discards the rest of the body and keeps
-  // the connection (its answer carries no `connection` header of its own).
+  // DSRV-HTTP-008: past the cap the server answers at once with `connection: close` and closes after a bounded discard of the rest of the body.
   // @spec DSRV-HTTP-008, DASH-SRV-HTTP-015
-  test("a body over the cap is answered 413 with connection: close and the connection closed by the Rust server, and kept by the Node server", async () => {
+  test("a body over the cap is answered 413 with connection: close and the connection closed", async () => {
     const port = server().port;
     const body = "x".repeat(64 * 1024 + 1);
     const c = await Conn.open(port);
     c.write(`POST /control HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nauthorization: Bearer ${TOKEN}\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
     const r = await c.read();
     assert.deepEqual([r.status, r.text], [413, "body too large"]);
-    if (kind === "rust") {
-      assert.equal(r.header("connection"), "close");
-      await Promise.race([c.closed, new Promise((_, no) => setTimeout(() => no(new Error("the connection stayed open after the 413")), 5000))]);
-    } else {
-      c.write(`GET /health HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`);
-      const h = await c.read();
-      assert.deepEqual([h.status, h.text], [200, "ok"], "the Node server kept the connection");
-    }
+    assert.equal(r.header("connection"), "close");
+    await Promise.race([c.closed, new Promise((_, no) => setTimeout(() => no(new Error("the connection stayed open after the 413")), 5000))]);
     c.destroy();
   });
 
-  // DSRV-HTTP-009 is the second place the two servers differ, for the same reason: the gate refuses a request without reading its body,
-  // and the Rust server then closes the connection and says so, where the Node server drains the body and keeps the connection. The
+  // DSRV-HTTP-009: the gate refuses a request without reading its body, and the server then closes the connection and says so. The
   // `connection` and `keep-alive` headers are read here, which `headersOf` of the other files strips.
   // @spec DSRV-HTTP-009, DSRV-HTTP-007
-  test("the gate's refusal of a request whose body is unread carries connection: close on the Rust server and keep-alive: timeout=5 on the Node server; a request with no body keeps the connection on both", async () => {
+  test("the gate's refusal of a request whose body is unread carries connection: close; a request with no body keeps the connection", async () => {
     const port = server().port;
     const unread = await Conn.open(port);
     unread.write(`POST /control HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Length: ${1024 * 1024}\r\n\r\n${"x".repeat(100 * 1024)}`);
     const r = await unread.read();
     assert.equal(r.status, 401);
-    if (kind === "rust") {
-      assert.deepEqual([r.header("connection"), r.header("keep-alive")], ["close", undefined]);
-    } else {
-      assert.deepEqual([r.header("connection") === "close", r.header("keep-alive")], [false, "timeout=5"]);
-    }
+    assert.deepEqual([r.header("connection"), r.header("keep-alive")], ["close", undefined]);
     unread.destroy();
     const empty = await Conn.open(port);
     for (let round = 0; round < 2; round++) {
@@ -70,20 +57,16 @@ conformance("the body reader", {}, (server, kind) => {
   // DSRV-HTTP-009 covers any answer written before the body has arrived whole, so a binary route's 415 is closed the same way as the
   // gate's refusal: the body is still in flight when the answer is written, and arrives after the answer is read.
   // @spec DSRV-HTTP-009, DSRV-HTTP-007
-  test("a 415 written while the request's body is still in flight carries connection: close on the Rust server and keep-alive: timeout=5 on the Node server; with the body in it keeps the connection on both", async () => {
+  test("a 415 written while the request's body is still in flight carries connection: close; with the body in it the connection is kept", async () => {
     const port = server().port;
     const head = (length: number) => `POST /inject/audio HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nauthorization: Bearer ${TOKEN}\r\ncontent-type: image/png\r\nContent-Length: ${length}\r\n\r\n`;
     const inflight = await Conn.open(port);
     inflight.write(head(1024 * 1024));
     const r = await inflight.read();
     assert.equal(r.status, 415);
-    if (kind === "rust") {
-      assert.deepEqual([r.header("connection"), r.header("keep-alive")], ["close", undefined]);
-      inflight.write("x".repeat(64 * 1024));
-      await Promise.race([inflight.closed, new Promise((_, no) => setTimeout(() => no(new Error("the connection stayed open after the 415")), 5000))]);
-    } else {
-      assert.deepEqual([r.header("connection") === "close", r.header("keep-alive")], [false, "timeout=5"]);
-    }
+    assert.deepEqual([r.header("connection"), r.header("keep-alive")], ["close", undefined]);
+    inflight.write("x".repeat(64 * 1024));
+    await Promise.race([inflight.closed, new Promise((_, no) => setTimeout(() => no(new Error("the connection stayed open after the 415")), 5000))]);
     inflight.destroy();
     const whole = await Conn.open(port);
     for (let round = 0; round < 2; round++) {

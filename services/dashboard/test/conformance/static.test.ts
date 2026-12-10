@@ -11,8 +11,8 @@ const js = readdirSync(join(ui, "assets")).find((f) => /^index-.*\.js$/.test(f))
 const css = readdirSync(join(ui, "assets")).find((f) => /^index-.*\.css$/.test(f))!;
 const escaped = (s: string): string => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 
-// Not run here: the 503 page of a UI that is not built (DASH-SRV-BUILD-005). The Node server finds its UI beside its own `dist/`, which a
-// harness cannot move, so only the crate's own tests (crates/cohost-dashboard/tests/files.rs) show it.
+// Not run here: the 503 page of a UI that is not built (DASH-SRV-BUILD-005). The server finds its UI under the working directory's workspace root, which a
+// harness cannot empty of its bundle, so only the crate's own tests (crates/cohost-dashboard/tests/files.rs) show it.
 conformance("the UI bundle", {}, (server) => {
   // @spec DASH-SRV-HTTP-001
   test("GET / serves the built index with every co-host name occurrence HTML-escaped, uncached", async () => {

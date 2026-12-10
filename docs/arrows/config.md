@@ -56,7 +56,7 @@ Orientation:
 - packages/config/src/pipeline.ts (placeholder rejection, null dropping, isolation overrides, `parseConfigText`)
 - packages/config/src/schema.ts (the facade of the Rust schema, `Emotion`)
 - crates/cohost-config/src/schema/engine.rs, crates/cohost-config/src/schema/sections.rs (CFG-SCH-120, CFG-SCH-121), crates/cohost-config/src/projection.rs (CFG-LOAD-009)
-- services/dashboard/src/control.ts (CFG-ENV-009)
+- crates/cohost-dashboard/src/start.rs (CFG-ENV-009)
 - packages/config/src/editor.ts, packages/config/package.json, packages/config/tsconfig.json (no `CFG-` annotations)
 - config/config.example.yaml, config/expressions.example.yaml, config/personality.example.md (realize CFG-ISO-004, CFG-ISO-005, CFG-USR-*; no annotations: the settings store imports them as its seed, settings-store STORE-IO-005)
 
@@ -103,7 +103,7 @@ Orientation:
 | Texts | CFG-SCH-120 to CFG-SCH-121 | 2 | 0 | 0 |
 | Structured errors and recovery editing | CFG-RCV-001 to CFG-RCV-006 | 5 | 0 | 1 |
 
-**Summary:** 282 specs: 280 implemented, 2 gaps (CFG-SCH-054, CFG-RCV-001), 0 deferred. Logging (readable terminal lines, a rotated JSON log file per program, the `logging` section) is built and pinned by packages/config/test/logging.test.ts and services/dashboard/test/logging.test.ts. CFG-SEC-018 (a wildcard clear always works) is held by the dashboard's secret route (DASH-SET-SECRET-014); the early-reply settings (CFG-SCH-102 to 112) are built and pinned by packages/config/test/config-early.test.ts. The `live` flag is carried by `sectionPresentation` and the `GET /config/schema` answer only (CFG-PRES-019, MOD-CFG-022).
+**Summary:** 282 specs: 280 implemented, 2 gaps (CFG-SCH-054, CFG-RCV-001), 0 deferred. Logging (readable terminal lines, a rotated JSON log file per program, the `logging` section) is built and pinned by packages/config/test/logging.test.ts and crates/cohost-dashboard/tests/logging.rs. CFG-SEC-018 (a wildcard clear always works) is held by the dashboard's secret route (DASH-SET-SECRET-014); the early-reply settings (CFG-SCH-102 to 112) are built and pinned by packages/config/test/config-early.test.ts. The `live` flag is carried by `sectionPresentation` and the `GET /config/schema` answer only (CFG-PRES-019, MOD-CFG-022).
 
 ## Coverage notes
 

@@ -10,7 +10,7 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 const upgrade = (path: string, headers: Record<string, string>): string =>
   `GET ${path} HTTP/1.1\r\n${Object.entries(headers).map(([k, v]) => `${k}: ${v}\r\n`).join("")}Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`;
 
-// Redis is absent: both servers start without one, and the feed is all they are asked for here.
+// Redis is absent: the server starts without one, and the feed is all it is asked for here.
 conformance("the /ws upgrade and the feed without a Redis", {}, (server) => {
   // @spec DSRV-WS-003, DASH-HOST-004, DASH-HOST-009
   test("an upgrade with a foreign Host is answered 403 with no body and `connection: close` before the upgrade, on both listeners", async () => {

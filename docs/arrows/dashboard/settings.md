@@ -25,15 +25,8 @@ Orientation:
 
 ### Tests
 `@spec DASH-SET-` annotations are in:
-- services/dashboard/test/expressions.test.ts
-- services/dashboard/test/options.test.ts
-- services/dashboard/test/secrets.test.ts
 - crates/cohost-dashboard/tests/secrets.rs
 - services/dashboard/test/conformance/secrets.test.ts
-- services/dashboard/test/settings.test.ts
-- services/dashboard/test/tools-feed.test.ts
-- services/dashboard/test/tools-secrets.test.ts
-- services/dashboard/test/tools.test.ts
 - services/dashboard/test/ui/api.test.tsx
 - services/dashboard/test/ui/components-form.test.tsx
 - services/dashboard/test/ui/egress-note.test.tsx
@@ -52,18 +45,17 @@ Orientation:
 - services/dashboard/test/ui/tools-feed-rows.test.tsx
 - services/dashboard/test/ui/tools-settings.test.tsx
 - services/dashboard/test/ui/visual-defects.test.tsx
-- services/dashboard/test/unlock.test.ts
 
 ### Code
 `@spec DASH-SET-` annotations are in:
-- services/dashboard/src/expressions.ts
-- services/dashboard/src/feed.ts
-- services/dashboard/src/host.ts
-- services/dashboard/src/options.ts
-- services/dashboard/src/routes.ts
-- services/dashboard/src/secrets.ts
+- crates/cohost-dashboard/src/settings.rs
+- crates/cohost-dashboard/src/feed/mod.rs
+- crates/cohost-dashboard/src/listeners.rs
+- crates/cohost-dashboard/src/upstream.rs
+- crates/cohost-dashboard/src/routes.rs
 - crates/cohost-dashboard/src/secrets.rs
-- services/dashboard/src/tools-routes.ts
+- crates/cohost-dashboard/src/secrets.rs
+- crates/cohost-dashboard/src/writes.rs
 - services/dashboard/ui/src/app/ConfirmBars.tsx
 - services/dashboard/ui/src/components/ModelPicker.tsx
 - services/dashboard/ui/src/components/SecretField.tsx

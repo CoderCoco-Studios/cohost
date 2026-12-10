@@ -457,31 +457,22 @@ importers:
 
   services/dashboard:
     dependencies:
-      '@cohost/bus':
-        specifier: workspace:*
-        version: link:../../packages/bus
       '@cohost/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@cohost/store':
+        specifier: workspace:*
+        version: link:../../packages/store
+    devDependencies:
+      '@cohost/bus':
+        specifier: workspace:*
+        version: link:../../packages/bus
       '@cohost/control':
         specifier: workspace:*
         version: link:../../packages/control
       '@cohost/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@cohost/store':
-        specifier: workspace:*
-        version: link:../../packages/store
-      '@xterm/addon-serialize':
-        specifier: ^0.14.0
-        version: 0.14.0
-      '@xterm/headless':
-        specifier: ^6.0.0
-        version: 6.0.0
-      ws:
-        specifier: ^8.23.0
-        version: 8.23.0
-    devDependencies:
       '@cohost/testing':
         specifier: workspace:*
         version: link:../../packages/testing
@@ -515,6 +506,12 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.3.0
         version: 6.3.0(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
+      '@xterm/addon-serialize':
+        specifier: ^0.14.0
+        version: 0.14.0
+      '@xterm/headless':
+        specifier: ^6.0.0
+        version: 6.0.0
       '@xterm/xterm':
         specifier: ^6.0.0
         version: 6.0.0
@@ -533,6 +530,9 @@ importers:
       vite:
         specifier: ^8.3.8
         version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)
+      ws:
+        specifier: ^8.23.0
+        version: 8.23.0
 
   services/ears:
     dependencies:

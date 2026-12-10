@@ -5,7 +5,7 @@ import { screen, userEvent, within } from "./helpers/render";
 import { boot, settle } from "./settings-helpers";
 
 // Saves whose answer is lost, and conflicts, against the fake file of settings-helpers (which behaves like
-// services/dashboard/src/settings.ts: one etag for the file, 409 before validation, a read returns what was written).
+// crates/cohost-dashboard/src/config.rs: one etag for the file, 409 before validation, a read returns what was written).
 
 const body = (c: { body?: string }) => JSON.parse(c.body ?? "null");
 const row = (key: string): HTMLElement => document.querySelector<HTMLElement>(`[data-key="${key}"]`)!;

@@ -56,24 +56,21 @@ test("the crate depends on no workspace crate but the bus, config, store and con
 });
 
 // @spec DSRV-ORD-001
-test("no task a person runs starts the crate: the Node dashboard stays the only server they start until the cutover, and the conformance suite's task builds the binary", () => {
-  const mise = readRepo("mise.toml");
-  const named = [...miseTasks().values()].filter((t) => t.run.some((line) => /cohost-dashboard/.test(line)) || t.depends.includes("cohost-dashboard")).map((t) => t.name);
-  assert.deepEqual(named, ["test:conformance"], "only the test task that runs the conformance suite names the crate");
+test("the tasks that name the binary are the dashboard task, the benchmark, the live test and the conformance suite, and only the conformance task runs the suite", () => {
+  const named = [...miseTasks().values()].filter((t) => t.run.some((line) => /cohost-dashboard/.test(line)) || t.depends.includes("cohost-dashboard")).map((t) => t.name).toSorted();
+  assert.deepEqual(named, ["bench:dashboard", "dashboard", "test:conformance", "test:live"], "the tasks that build or start the binary");
   // No other task depends on the conformance task or runs it: only a person or CI starts it.
   const callers = [...miseTasks().values()].filter((t) => t.name !== "test:conformance" && (t.depends.includes("test:conformance") || t.run.some((line) => /\btest:conformance\b/.test(line)))).map((t) => t.name);
   assert.deepEqual(callers, [], "no task depends on test:conformance or runs it");
-  assert.match(mise, /node services\/dashboard\/dist\/index\.js/);
-  assert.match(task("dashboard").run.join("\n"), /node services\/dashboard\/dist\/index\.js/);
-  assert.doesNotMatch(task("dashboard").run.join("\n"), /cohost-dashboard|target\//);
+  assert.match(task("dashboard").run.join("\n"), /target\/release\/cohost-dashboard/);
 });
 
 // @spec DSRV-PAR-016
-test("test:conformance runs both servers by default, takes --only rust and --bless, and no other task runs the suite", () => {
+test("test:conformance takes --bless and no flag that selects a server, and no other task runs the suite", () => {
   const t = task("test:conformance") as unknown as { usage?: string; run: string[] };
-  assert.match(t.usage ?? "", /flag "--only <kind>"[^\n]*\{\s*choices "rust"\s*\}/, "--only takes the one value rust");
+  assert.doesNotMatch(t.usage ?? "", /--only/, "no flag selects a server");
   assert.match(t.usage ?? "", /flag "--bless"/);
-  assert.deepEqual(t.run, ["cargo build -p cohost-dashboard", 'scripts/test-env.sh node --import tsx --test --test-concurrency=2 "services/dashboard/test/conformance/*.test.ts"'], "the run lines hold no flag: both servers without one");
+  assert.deepEqual(t.run, ["cargo build -p cohost-dashboard", 'scripts/test-env.sh node --import tsx --test --test-concurrency=2 "services/dashboard/test/conformance/*.test.ts"'], "the run lines hold no flag");
   const runners = [...miseTasks().values()].filter((x) => x.run.some((line) => /conformance\/\*\.test\.ts/.test(line))).map((x) => x.name);
   assert.deepEqual(runners, ["test:conformance"]);
 });

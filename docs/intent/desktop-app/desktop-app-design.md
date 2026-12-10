@@ -9,7 +9,7 @@ The desktop app is one Rust process built with Tauri. It runs the dashboard's se
 
 ## Context and Design Philosophy
 
-The dashboard is the one program the owner starts by hand; everything else starts from it. Today that is a Node server whose address the owner opens in a browser. The owner wants a standalone application with a smaller footprint and a faster start, on the owner's machine: Windows with WSL2, Docker Desktop and an NVIDIA GPU, where the stack runs in the distro.
+The dashboard is the one program the owner starts by hand; everything else starts from it. Today that is the `cohost-dashboard` server, started with `mise run dashboard`, whose address the owner opens in a browser. The owner wants a standalone application with a smaller footprint and a faster start, on the owner's machine: Windows with WSL2, Docker Desktop and an NVIDIA GPU, where the stack runs in the distro.
 
 The app separates three things that stay separate by construction:
 
@@ -60,7 +60,7 @@ An AppImage normally mounts itself through FUSE 2, a system library that current
 
 ## Delivery order
 
-The app is the last of three epics, because the server it runs does not exist in Rust yet: the `cohost-store`, `cohost-config` and `cohost-control` crates with their napi wrappers, then the Rust dashboard server, then this app. This segment's specs are active only as each epic lands; until the Rust server exists, the app has nothing to run, and the Node dashboard keeps its `mise run dashboard` task. When the app lands, `mise run app` replaces that task outright, with `--host` and `--advanced` as its flags, and the docs, tests and specs that name the old task or `--open` (DASH-SRV-CTRL-012, DASH-SHELL-UNL-014, DASH-SHELL-UNL-015) change in the same epic.
+The app is the last of three epics, because the server it runs is built first: the `cohost-store`, `cohost-config` and `cohost-control` crates with their napi wrappers, then the Rust dashboard server (`cohost-dashboard`), then this app. This segment's specs are active only as the app lands; until then the `mise run dashboard` task starts the server alone. When the app lands, `mise run app` replaces that task outright, with `--host` and `--advanced` as its flags, and the docs, tests and specs that name the old task or `--open` (DASH-SRV-CTRL-012, DASH-SHELL-UNL-014, DASH-SHELL-UNL-015) change in the same epic.
 
 ## Decisions & Alternatives
 
@@ -113,7 +113,7 @@ These depend on a real WSL2 distro with WSLg and cannot be checked in a build co
 2. Whether the AppImage Tauri's bundler produces uses a runtime that needs no FUSE 2, which would make unpacking unnecessary (Deferred 4).
 3. The window opens through WSLg and renders the dashboard, including the bundled webview libraries.
 4. Headless start with WSLg unavailable prints the warning and serves every listener.
-5. Memory and start time of the dashboard against the Node dashboard, measured before and after.
+5. Memory and start time of the dashboard against the recorded baseline of the dashboard that preceded the binary (dashboard-server DSRV-GATE-001), measured before and after.
 
 ## References
 

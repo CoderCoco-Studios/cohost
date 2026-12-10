@@ -112,9 +112,9 @@ None open.
 ## References
 
 Files in leaf:
-- `services/dashboard/src/viewers.ts`
+- `crates/cohost-dashboard/src/viewers.rs`
 - `services/dashboard/ui/src/screens/viewers/`
-- `services/dashboard/test/viewers.test.ts`, `services/dashboard/test/ui/viewers.test.tsx`
+- `crates/cohost-dashboard/tests/viewers.rs`, `services/dashboard/test/ui/viewers.test.tsx`
 
 Other segments (direction):
 - memory: owns the viewer notes and answers `memory.viewers.request` / `memory.notes.request` with their replies ([memory/notes](../../memory/notes/notes-design.md#owner-operations); `set_regular` and the Discord links: [memory/viewers](../../memory/viewers/viewers-design.md#owner-operations-on-viewers)).

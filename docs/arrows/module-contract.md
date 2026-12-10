@@ -45,12 +45,12 @@ The four obligations every application service meets (dashboard-configurable thr
 - packages/config/src/units.ts
 - packages/testing/src/unit-contract.ts
 - packages/config/src/index.ts, schema.ts, editor.ts, pipeline.ts
-- services/dashboard/src/routes.ts, inject.ts, settings.ts, services/dashboard/ui/src/screens/services/, services/dashboard/ui/src/screens/settings/
+- crates/cohost-dashboard/src/routes.rs, inject.ts, settings.ts, services/dashboard/ui/src/screens/services/, services/dashboard/ui/src/screens/settings/
 
 ### Tests
 - packages/control/test/manifest.test.ts, manifest-contract.test.ts, derived-lists.test.ts, needs.test.ts, independence.test.ts
 - packages/config/test/editor.test.ts
-- services/dashboard/test/settings.test.ts, inject-event.test.ts, stack-rebuild.test.ts, unit-contract.test.ts, live-stack.e2e.ts
+- crates/cohost-dashboard/tests/settings.rs, inject.rs, stack_actions.rs, reads.rs, services/dashboard/test/live-stack.e2e.ts
 - services/dashboard/test/ui/services.test.tsx, services-test-sheet.test.tsx
 - services/{affect,avatar,chat,connector-discord,cortex,ears,eyes,memory,mouth,salience,voice}/test/contract.test.ts; services/cortex/test/independence.test.ts; services/salience/test/independence.test.ts; services/memory/test/main.test.ts
 

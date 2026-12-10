@@ -4,7 +4,7 @@ The say path and the playback of lines on the dashboard's pages, the sink view i
 
 ## Status
 
-**MAPPED.** 52 specs: 52 implemented, 0 gaps, 0 deferred. Built: the `say` command of `POST /control` with its line id, a line's own voice and speed (DASH-SAY-008) and body checks (`sayRefusal` in `services/dashboard/src/routes.ts`), the Mouth lab's correlated say timeline (`state/say.ts`, `screens/body/labs/SayTimeline.tsx`; DASH-SAY-010 to -019), the audio queue, autoplay handling and stop on the page, the streamed-line page specs (DASH-SAY-UI-038 to -054), and Preview: a `say` marked `preview` routed to the dashboard alone (DASH-SAY-007, -024), played only by the tab that minted it, which unlocks audio within the press and reports the flag or a refusal (DASH-SAY-021, -022, -025, DASH-SAY-SINK-008). DASH-SAY-023 is retired.
+**MAPPED.** 52 specs: 52 implemented, 0 gaps, 0 deferred. Built: the `say` command of `POST /control` with its line id, a line's own voice and speed (DASH-SAY-008) and body checks (`sayRefusal` in `crates/cohost-dashboard/src/routes.rs`), the Mouth lab's correlated say timeline (`state/say.ts`, `screens/body/labs/SayTimeline.tsx`; DASH-SAY-010 to -019), the audio queue, autoplay handling and stop on the page, the streamed-line page specs (DASH-SAY-UI-038 to -054), and Preview: a `say` marked `preview` routed to the dashboard alone (DASH-SAY-007, -024), played only by the tab that minted it, which unlocks audio within the press and reports the flag or a refusal (DASH-SAY-021, -022, -025, DASH-SAY-SINK-008). DASH-SAY-023 is retired.
 
 Orientation:
 
@@ -25,8 +25,6 @@ Orientation:
 
 ### Tests
 `@spec DASH-SAY-` annotations are in:
-- services/dashboard/test/routes.test.ts
-- services/dashboard/test/say-body.test.ts
 - services/dashboard/test/ui/audio.test.tsx
 - services/dashboard/test/ui/body-labs.test.tsx
 - services/dashboard/test/ui/feed-card.test.tsx
@@ -40,7 +38,7 @@ Orientation:
 
 ### Code
 `@spec DASH-SAY-` annotations are in:
-- services/dashboard/src/routes.ts
+- crates/cohost-dashboard/src/routes.rs
 - services/dashboard/ui/src/app/App.tsx
 - services/dashboard/ui/src/app/SinkView.tsx
 - services/dashboard/ui/src/screens/body/Feed.tsx

@@ -75,10 +75,10 @@ An emulated DOM covers behaviour, roles and names; the checks below need a real 
 ## References
 
 Files in leaf:
-- `services/dashboard/src/routes.ts` (the `say` command of `POST /control` and the `/sink` route)
+- `crates/cohost-dashboard/src/routes.rs` (the `say` command of `POST /control` and the `/sink` route)
 - `services/dashboard/ui/src/state/audio.ts`, `services/dashboard/ui/src/app/SinkView.tsx`
 - `services/dashboard/ui/src/state/say.ts` (the line id and the timeline store), `services/dashboard/ui/src/screens/body/labs/SayTimeline.tsx` (the Mouth lab's What happened)
-- `services/dashboard/test/say-body.test.ts`, `routes.test.ts`, and `services/dashboard/test/ui/audio.test.tsx`, `sink.test.tsx`, `feed-card.test.tsx`, `say-timeline.test.tsx`
+- `crates/cohost-dashboard/tests/writes.rs`, `routes.rs`, and `services/dashboard/test/ui/audio.test.tsx`, `sink.test.tsx`, `feed-card.test.tsx`, `say-timeline.test.tsx`
 
 Other segments (direction):
 - cortex: speaks a `say` as a `brain.say`.

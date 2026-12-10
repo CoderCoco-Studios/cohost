@@ -4,7 +4,7 @@ The avatar renderer: the applied view, the relay, the renderer page, the model f
 
 ## Status
 
-**MAPPED.** 125 specs: 114 implemented, 11 gaps, 0 deferred. The model store, its routes and the applied view (DASH-AV-MDL-001 to -038, the applied lines DASH-AV-AVR-023, -024, -026 to -029) are implemented in `services/dashboard/src/models.ts`, `model-routes.ts` and `applied.ts`. The relay (`services/dashboard/src/avatar-relay.ts`: DASH-AV-AVR-001 to -021 and -030 to -035) is implemented and tested by `services/dashboard/test/relay-*.test.ts`. The renderer page (DASH-AV-AVP-003 to -040) is built in `services/dashboard/ui/src/avatar/`; the settings and Mouth-lab status (DASH-AV-AVS-001 to -011) are implemented. Gaps: the renderer page specs that need a browser or GPU (DASH-AV-AVP-006 to -008, -016 to -019, -025, -031, -034, -037), the owner's manual checks.
+**MAPPED.** 125 specs: 114 implemented, 11 gaps, 0 deferred. The model store, its routes and the applied view (DASH-AV-MDL-001 to -038, the applied lines DASH-AV-AVR-023, -024, -026 to -029) are implemented in `crates/cohost-dashboard/src/models.rs`, `model-routes.ts` and `applied.ts`. The relay (`crates/cohost-dashboard/src/relay.rs`: DASH-AV-AVR-001 to -021 and -030 to -035) is implemented and tested by `services/dashboard/test/relay-*.test.ts`. The renderer page (DASH-AV-AVP-003 to -040) is built in `services/dashboard/ui/src/avatar/`; the settings and Mouth-lab status (DASH-AV-AVS-001 to -011) are implemented. Gaps: the renderer page specs that need a browser or GPU (DASH-AV-AVP-006 to -008, -016 to -019, -025, -031, -034, -037), the owner's manual checks.
 
 Orientation:
 
@@ -26,20 +26,10 @@ Orientation:
 ### Tests
 `@spec DASH-AV-` annotations are in:
 - packages/control/test/config.test.ts
-- services/dashboard/test/applied-view.test.ts
-- services/dashboard/test/models-applied.test.ts
-- services/dashboard/test/models-transport.test.ts
-- services/dashboard/test/models-upload.test.ts
 - crates/cohost-dashboard/tests/models.rs (the Rust model store, cited by DASH-AV-MDL-012, -014, -018, -026, -031)
 - crates/cohost-dashboard/tests/model_routes.rs and services/dashboard/test/conformance/models.test.ts (the Rust model read and delete routes and the avatar page, cited by DASH-AV-MDL-004 to -010, -033 to -036 and DASH-AV-AVP-001)
 - crates/cohost-dashboard/tests/relay.rs, relay_socket.rs and services/dashboard/test/conformance/relay.test.ts (the Rust avatar relay and GET /avatar/renderer, cited by DASH-AV-AVR-001 to -003, -005 to -007, -016, -018, -019, -021, -024, -030, -033)
 - crates/cohost-dashboard/tests/applied.rs, config.rs and handle.rs (the Rust applied view and host, cited by DASH-AV-AVR-023, DASH-AV-AVR-024, DASH-AV-MDL-037)
-- services/dashboard/test/models.test.ts
-- services/dashboard/test/relay-hardening.test.ts
-- services/dashboard/test/relay-messages.test.ts
-- services/dashboard/test/relay-routes.test.ts
-- services/dashboard/test/relay-socket.test.ts
-- services/dashboard/test/relay-status.test.ts
 - services/dashboard/test/ui/avatar-loader.test.tsx
 - services/dashboard/test/ui/avatar-motion.test.tsx
 - services/dashboard/test/ui/avatar-pose.test.tsx
@@ -54,16 +44,16 @@ Orientation:
 ### Code
 `@spec DASH-AV-` annotations are in:
 - packages/control/src/config.ts
-- services/dashboard/src/applied.ts
-- services/dashboard/src/avatar-relay.ts
-- services/dashboard/src/feed.ts
-- services/dashboard/src/host.ts
-- services/dashboard/src/model-routes.ts
-- services/dashboard/src/models.ts
-- services/dashboard/src/routes.ts
-- services/dashboard/src/service.ts
-- services/dashboard/src/settings.ts
-- services/dashboard/src/static.ts
+- crates/cohost-dashboard/src/applied.rs
+- crates/cohost-dashboard/src/relay.rs
+- crates/cohost-dashboard/src/feed/mod.rs
+- crates/cohost-dashboard/src/listeners.rs
+- crates/cohost-dashboard/src/model_routes.rs
+- crates/cohost-dashboard/src/models.rs
+- crates/cohost-dashboard/src/routes.rs
+- crates/cohost-dashboard/src/start.rs
+- crates/cohost-dashboard/src/config.rs
+- crates/cohost-dashboard/src/files.rs
 - services/dashboard/ui/notices.ts
 - services/dashboard/ui/src/app/notices.ts
 - services/dashboard/ui/src/avatar/context-loss.ts

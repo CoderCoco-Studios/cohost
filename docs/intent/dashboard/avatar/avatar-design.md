@@ -239,7 +239,7 @@ An emulated DOM covers behaviour, roles and names; the checks below need a real 
 ## References
 
 Files in leaf:
-- `services/dashboard/src/avatar-relay.ts` (the relay), `applied.ts` (the applied view), `models.ts`, `model-routes.ts` (the model store: list, validation, upload, delete, serving)
+- `crates/cohost-dashboard/src/relay.rs` (the relay), `applied.ts` (the applied view), `models.ts`, `model-routes.ts` (the model store: list, validation, upload, delete, serving)
 - `services/dashboard/ui/avatar.html`, `services/dashboard/ui/src/avatar/` (the renderer page), `services/dashboard/ui/src/screens/settings/Avatar*.tsx`, `RendererStatus.tsx`, `services/dashboard/ui/notices.ts`
 - `services/dashboard/test/relay-*.test.ts`, `models*.test.ts`, `applied-view.test.ts`, and `services/dashboard/test/ui/avatar-*.test.tsx`, `settings-avatar.test.tsx`
 

@@ -1,8 +1,8 @@
 # dashboard-server specs
 
-Prefix `DSRV`. Design: [dashboard-server-design.md](dashboard-server-design.md). These specs cover how the dashboard's server is laid out as the Rust crate `cohost-dashboard`, the order its routes land in, how it is shown to behave as the Node server did, what it replaces from Node, its measurement and the cutover. The behavior of every route stays in the dashboard leaves' specs (`DASH-*`).
+Prefix `DSRV`. Design: [dashboard-server-design.md](dashboard-server-design.md). These specs cover how the dashboard's server is laid out as the Rust crate `cohost-dashboard`, the order its routes land in, how it is held to the recorded answers of its conformance suite, where it differs from the behavior the dashboard leaves were first written against, its measurement and the cutover. The behavior of every route stays in the dashboard leaves' specs (`DASH-*`).
 
-In these specs, the *crate* is `crates/cohost-dashboard`; the *binary* is its `cohost-dashboard` executable; the *Node server* is `services/dashboard/src` as it stands before the cutover; the *conformance suite* is the black-box tests of DSRV-PAR-002; a *test daemon* is the small program that starts one server for the suite; the *server's leaf specs* are the `DASH-SRV`, `DASH-HOST`, `DASH-SET`, `DASH-VIEWERS`, `DASH-SAY`, `DASH-AV`, `DASH-BODY` and `DASH-SHELL-UNL` specs that describe the server's behavior and not the UI's, together with module-contract's MOD-TEST-002 to MOD-TEST-006, which specify `POST /inject/event`.
+In these specs, the *crate* is `crates/cohost-dashboard`; the *binary* is its `cohost-dashboard` executable; the *recorded answers* are the files under `services/dashboard/test/conformance/recorded/`; the *conformance suite* is the black-box tests of DSRV-PAR-002; a *test daemon* is the small program that starts one server for the suite; the *server's leaf specs* are the `DASH-SRV`, `DASH-HOST`, `DASH-SET`, `DASH-VIEWERS`, `DASH-SAY`, `DASH-AV`, `DASH-BODY` and `DASH-SHELL-UNL` specs that describe the server's behavior and not the UI's, together with module-contract's MOD-TEST-002 to MOD-TEST-006, which specify `POST /inject/event`.
 
 ## Layout
 
@@ -14,29 +14,29 @@ In these specs, the *crate* is `crates/cohost-dashboard`; the *binary* is its `c
 
 ## Parity
 
-- [ ] **DSRV-PAR-001**: The crate shall meet every server leaf spec; a server leaf spec shall be marked `[x]` only where a test of the crate cites it.
-- [ ] **DSRV-PAR-002**: The conformance suite shall start a server as a child process through a test daemon, with a Redis, a temporary data directory, a fake voice upstream and a fake Docker executable on `PATH`, drive it with HTTP and WebSocket clients, and run the cases that need a Redis against the Redis server that `COHOST_CONFORMANCE_REDIS_URL` names, and assert the leaf specs' observable behavior, and while the Node server exists every assertion shall run against both the Node server and the crate and shall hold on each.
-- [ ] **DSRV-PAR-003**: Every module of the crate shall have Rust tests, written before the module, that port the TypeScript tests exercising the same module and cite the specs they cover.
-- [ ] **DSRV-PAR-004**: When a leaf spec names Node, `node:http`, `ws` or the Node process, the slice that lands the behavior it describes shall reword that spec and its design text to describe the behavior without the library.
-- [x] **DSRV-PAR-005**: When `mise run test:conformance` runs, it shall build the Rust dashboard binary and run the conformance suite against the Node server and the binary, starting no container.
+- [x] **DSRV-PAR-001**: The crate shall meet every server leaf spec that is not deferred (DSRV-DEF-001); a server leaf spec shall be marked `[x]` only where a test of the crate cites it.
+- [x] **DSRV-PAR-002**: The conformance suite shall start a server as a child process through a test daemon, with a Redis, a temporary data directory, a fake voice upstream and a fake Docker executable on `PATH`, drive it with HTTP and WebSocket clients, and run the cases that need a Redis against the Redis server that `COHOST_CONFORMANCE_REDIS_URL` names, and hold the binary to the recorded answers of the leaf specs' observable behavior.
+- [x] **DSRV-PAR-003**: Every module of the crate shall have Rust tests, written before the module, that cover the behavior the module's leaf specs state and cite the specs they cover.
+- [x] **DSRV-PAR-004**: No leaf spec or design text shall name Node, `node:http`, `ws` or the Node process as the dashboard server; each describes the behavior without the library.
+- [x] **DSRV-PAR-005**: When `mise run test:conformance` runs, it shall build the Rust dashboard binary and run the conformance suite against the binary, starting no container.
 - [x] **DSRV-PAR-006**: When the conformance suite runs a case that needs a Redis, it shall give each server the Redis server that `COHOST_CONFORMANCE_REDIS_URL` names, on the logical database that URL names, and no other Redis server, never the one that `REDIS_URL` names.
 - [x] **DSRV-PAR-007**: When the conformance suite runs a case that needs no Redis, it shall give each server a URL to a port nothing listens on, so that no Redis is reachable.
 - [x] **DSRV-PAR-008**: When `COHOST_CONFORMANCE_REDIS_URL` is unset, is not a URL, names no logical database or database 0, or names a Redis server that cannot be reached, the conformance suite shall skip the cases that need a Redis with one message that says why, and run every other case.
 - [x] **DSRV-PAR-009**: Before and after each server's run of the cases that need a Redis, the conformance suite shall delete from that Redis server the two streams `cohost:events` and `cohost:health` and the `cohost:upload:<id>` keys that its own requests created (the ids read back from the stream entries they caused), and shall delete nothing else.
-- [x] **DSRV-PAR-010**: The conformance suite shall hold every value its Node run records for the Rust run to equal in one JSON file for each test file, `services/dashboard/test/conformance/recorded/<test file>.json`, an object whose members are the record keys in code-unit order, one to a line, each with its value in compact JSON.
-- [x] **DSRV-PAR-011**: When both servers run, the suite shall fail a case whose Node run records a key that the recorded file lacks or a value that differs from the file's.
-- [x] **DSRV-PAR-012**: When both servers run, the suite shall fail a test file that ends with a key in its recorded file that none of its cases recorded.
-- [x] **DSRV-PAR-013**: When `mise run test:conformance` is given `--bless`, the suite shall run both servers and rewrite each recorded file from the Node run's values only when the process that ran its test file exits with status 0.
-- [x] **DSRV-PAR-014**: When `mise run test:conformance` is given `--only rust`, the suite shall start no Node server.
+- [x] **DSRV-PAR-010**: The conformance suite shall hold every value the binary's run records to equal the value in one JSON file for each test file, `services/dashboard/test/conformance/recorded/<test file>.json`, an object whose members are the record keys in code-unit order, one to a line, each with its value in compact JSON.
+- [x] **DSRV-PAR-011**: Retired. DSRV-PAR-018 states it. Number not reused.
+- [x] **DSRV-PAR-012**: Retired. DSRV-PAR-020 states it. Number not reused.
+- [x] **DSRV-PAR-013**: When `mise run test:conformance` is given `--bless`, the suite shall rewrite each recorded file from the binary's values only when the process that ran its test file exits with status 0.
+- [x] **DSRV-PAR-014**: Retired. No flag selects a server (DSRV-PAR-016). Number not reused.
 - [x] **DSRV-PAR-015**: A value that the suite records shall hold no port, temporary or home path, token, bearer value, cookie value, nonce, process id or time of the run that recorded it.
-- [x] **DSRV-PAR-016**: `mise run test:conformance` shall run both servers when it is given neither flag, and no other task shall run the conformance suite.
+- [x] **DSRV-PAR-016**: No flag, argument or environment variable of `mise run test:conformance` shall select a server, and no other task shall run the conformance suite.
 - [x] **DSRV-PAR-017**: The conformance cases that need a Redis shall neither read nor write a recorded file, and shall hold each server, the binary alone included, to the entry texts they state as fixed values.
-- [x] **DSRV-PAR-018**: When `mise run test:conformance` is given `--only rust`, the suite shall hold the Rust run of each recorded case to the value in the recorded file.
-- [x] **DSRV-PAR-019**: When `mise run test:conformance` is given `--only rust`, the suite shall fail a case whose key the recorded file lacks.
-- [x] **DSRV-PAR-020**: When `mise run test:conformance` is given `--only rust`, the suite shall fail a test file that ends with a key in its recorded file that none of its cases read.
+- [x] **DSRV-PAR-018**: The conformance suite shall hold the binary's run of each recorded case to the value in the recorded file.
+- [x] **DSRV-PAR-019**: The conformance suite shall fail a case whose key the recorded file lacks.
+- [x] **DSRV-PAR-020**: The conformance suite shall fail a test file that ends with a key in its recorded file that none of its cases read.
 - [x] **DSRV-PAR-021**: When a body the suite records is, byte for byte, the text of a source the suite computes without either server (a file of the built UI, the page with the co-host name put in, an example file of `config/`, the config schema `@cohost/config` generates, the services manifest `@cohost/control` generates), the suite shall record a token naming that source in place of the body, and any other body as itself.
 - [x] **DSRV-PAR-022**: When the `CI` environment variable is set to anything but an empty text, `0` or `false`, the suite shall refuse to rewrite a recorded file.
-- [ ] **DSRV-PAR-023**: After the cutover, `mise run test:conformance --bless` shall rewrite each recorded file from the binary's answers, and the reviewed diff of the files shall be the gate on a change of an answer.
+- [x] **DSRV-PAR-023**: `mise run test:conformance --bless` shall rewrite each recorded file from the binary's answers, and the reviewed diff of the files shall be the gate on a change of an answer.
 
 ## Transport
 
@@ -389,16 +389,16 @@ In these specs, the *crate* is `crates/cohost-dashboard`; the *binary* is its `c
 
 ## Measurement
 
-- [ ] **DSRV-GATE-001**: The arrow document shall record the Node server's figures, as `mise run bench:dashboard` measures them under the same confinement as the binary's launches, with the commit and the machine: the time from the process starting to both listeners bound, and the resident set 10 s after start with one `/ws` client connected and the UI's files fetched, as medians and 95th percentiles over at least 30 launches (at least 10 for the resident set).
-- [ ] **DSRV-GATE-002**: `mise run bench:dashboard` shall measure the same two figures for the binary on the same workload, print them beside the recorded Node figures and exit 1 when a median or a 95th percentile is greater than the Node server's; it shall exit 2 before measuring when given a number of launches that is not a whole number of at least 30 (at least 10 for the resident set), or a comparison with a settle time other than 10 s.
+- [ ] **DSRV-GATE-001**: The arrow document shall record the figures of the Node dashboard that preceded the binary (the baseline), as `mise run bench:dashboard` measures them under the same confinement as the binary's launches, with the commit and the machine: the time from the process starting to both listeners bound, and the resident set 10 s after start with one `/ws` client connected and the UI's files fetched, as medians and 95th percentiles over at least 30 launches (at least 10 for the resident set).
+- [ ] **DSRV-GATE-002**: `mise run bench:dashboard` shall measure the same two figures for the binary on the same workload, print them beside the recorded baseline and exit 1 when a median or a 95th percentile is greater than the baseline's; it shall exit 2 before measuring when given a number of launches that is not a whole number of at least 30 (at least 10 for the resident set), or a comparison with a settle time other than 10 s.
 
 ## Order and cutover
 
-- [x] **DSRV-ORD-001**: Until the cutover the Node server shall be the only server any task starts for the owner, and the crate shall be started only by tests, the conformance suite and the benchmark.
-- [ ] **DSRV-CUT-001**: When the last slice lands, `mise run dashboard` shall start the binary with each flag deployment DEPLOY-TOOL-025 has the task pass, and the same change shall delete every file of `services/dashboard/src` except `unlock-link.ts`, the tests that import a deleted file, the Node server's Dockerfile entries and the dashboard package's `ws`, xterm and `@cohost/control` dependencies, and shall keep `services/dashboard/ui` and its built bundle unchanged.
-- [ ] **DSRV-CUT-002**: After the cutover no task, flag or environment variable shall select a Node dashboard, and the conformance suite shall run against the binary alone.
-- [ ] **DSRV-CUT-003**: After the cutover `services/dashboard/src` shall hold `unlock-link.ts` and no other file; that file shall meet DASH-SHELL-UNL-007 with its own copies of the `--host` forms and usage rule of DASH-SRV-CTRL-012, of the stored port with its schema default and of the address it calls for a wildcard or IPv6 host; `mise run dashboard:unlock` shall build and run that file alone; and one table of address and argument cases shall be run against it and against the crate's rules.
-- [x] **DSRV-CUT-004**: The `--host` forms and usage reasons, the base address, the stored port with its default of `unlock-link.ts` shall be what `args.ts`, `access.ts` and `recovery.ts` give for every row of the case table that `golden/unlock-link-cases.json` records.
+- [x] **DSRV-ORD-001**: `mise run dashboard` and the desktop app's server shall be the one binary, and the benchmark, the conformance suite and the tests shall be the only other programs that start it.
+- [x] **DSRV-CUT-001**: `mise run dashboard` shall start the binary with each flag deployment DEPLOY-TOOL-025 has the task pass, and `services/dashboard/src` shall hold no file but `unlock-link.ts` and the dashboard package no `ws`, xterm or `@cohost/control` dependency of the program's own, while `services/dashboard/ui` and its built bundle are the binary's UI.
+- [x] **DSRV-CUT-002**: No task, flag or environment variable shall select any dashboard but the binary, and the conformance suite shall run against the binary alone.
+- [x] **DSRV-CUT-003**: `services/dashboard/src` shall hold `unlock-link.ts` and no other file; that file shall meet DASH-SHELL-UNL-007 with its own copies of the `--host` forms and usage rule of DASH-SRV-CTRL-012, of the stored port with its schema default and of the address it calls for a wildcard or IPv6 host; `mise run dashboard:unlock` shall build and run that file alone; and one table of address and argument cases shall be run against it and against the crate's rules.
+- [x] **DSRV-CUT-004**: The `--host` forms and usage reasons, the base address and the stored port with its default of `unlock-link.ts` shall be what the recorded table `golden/unlock-link-cases.json` gives for every row of its cases.
 - [x] **DSRV-CUT-005**: The crate's `valid_host`, `parse_dashboard_args` for the rows that hold only `--host`, `unlock_base` and `recovery_address` shall give, for every row of that table, what the table records.
 - [x] **DSRV-CUT-006**: `unlock-link.ts` shall import, of this repository, `@cohost/store` and `@cohost/config` only, and no file of the repository.
 - [x] **DSRV-CUT-007**: When the `CI` environment variable is set to anything but an empty text, `0` or `false`, the test that holds the case table's golden file shall refuse to rewrite it.

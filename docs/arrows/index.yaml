@@ -473,7 +473,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [control-plane, settings-store]
     detail: dashboard/shell.md
-    next: "70 specs: 70 [x], 0 [ ], 0 [D]. Open: none; the visual checks are the design's Manual verification."
+    next: "70 specs: 65 [x], 0 [ ], 5 [D]. Deferred: DASH-SHELL-UNL-009 to -013, the pinned unlock line (dashboard-server DSRV-DEF-001). The visual checks are the design's Manual verification."
     drift: null
 
   dashboard/settings:
@@ -593,7 +593,7 @@ arrows:
     blocks: [desktop-app]
     blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
     detail: dashboard-server.md
-    next: "361 specs: 349 [x], 10 [ ], 2 [D]. Built in crates/cohost-dashboard: every route of the Node server on both listeners and in config recovery mode, the /ws feed, the avatar relay, the stack service with its actions, build log and credentials re-delivery, the settings, config and secret writes, the model store, the start path with its location guard, and the binary; the conformance suite (services/dashboard/test/conformance, mise run test:conformance) holds the binary to the Node server, route-matrix.test.ts on every path, method and listener, and runs against the binary alone with the Node server's answers read from checked-in files (mise run test:conformance --only rust); unlock-link.ts carries its own copies of the server's address and argument rules, held to them and to the crate by one table of cases. Open: DSRV-PAR-001 to -004, DSRV-PAR-023, DSRV-GATE-001 and -002, DSRV-CUT-001 to -003; deferred DSRV-PROC-010 and DSRV-DEF-001. The route table, the stated differences and the owner notes are in dashboard-server.md."
+    next: "361 specs: 357 [x], 2 [ ], 2 [D]. The binary in crates/cohost-dashboard serves every route on both listeners and in config recovery mode, the /ws feed, the avatar relay, the stack service and the start path; mise run dashboard builds and starts it; services/dashboard/src holds unlock-link.ts alone, which carries its own copies of the address and argument rules, held to them and to the crate by one table of cases; the conformance suite (services/dashboard/test/conformance, mise run test:conformance) runs the binary alone against the recorded files, which --bless rewrites and CI refuses to. Open: DSRV-GATE-001 and -002; deferred DSRV-PROC-010 and DSRV-DEF-001. The route table, the stated differences and the owner notes are in dashboard-server.md."
     drift: null
 
   desktop-app:

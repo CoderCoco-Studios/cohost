@@ -4,7 +4,7 @@ The operator shell of the dashboard UI: the app's shape, the Aurora theme, heade
 
 ## Status
 
-**MAPPED.** 70 specs: 70 implemented, 0 gaps, 0 deferred. The unlock line is pinned in the terminal and opened with `--open` (DASH-SHELL-UNL-009 to -015); `mise run dashboard:unlock --host` finds the dashboard, takes the token at a hidden prompt or from standard input, and refuses `CONTROL_TOKEN` in its environment (DASH-SHELL-UNL-007). The Access dialog names the start flags (DASH-SHELL-ACC-010). The terminal theme tokens of both themes are defined (DASH-SHELL-THEME-001, -007 to -009).
+**MAPPED.** 70 specs: 65 implemented, 0 gaps, 5 deferred. The unlock line is written once at start and opened with `--open` (DASH-SHELL-UNL-014, -015); the pinned and redrawn line (DASH-SHELL-UNL-009 to -013) is deferred (dashboard-server DSRV-DEF-001); `mise run dashboard:unlock --host` finds the dashboard, takes the token at a hidden prompt or from standard input, and refuses `CONTROL_TOKEN` in its environment (DASH-SHELL-UNL-007). The Access dialog names the start flags (DASH-SHELL-ACC-010). The terminal theme tokens of both themes are defined (DASH-SHELL-THEME-001, -007 to -009).
 
 Orientation:
 
@@ -25,15 +25,7 @@ Orientation:
 
 ### Tests
 `@spec DASH-SHELL-` annotations are in:
-- services/dashboard/test/args.test.ts
 - services/dashboard/test/docs-script.test.ts
-- services/dashboard/test/opener.test.ts
-- services/dashboard/test/pinned-line.test.ts
-- services/dashboard/test/pinned-wiring.test.ts
-- services/dashboard/test/recovery-start.test.ts
-- services/dashboard/test/recovery.test.ts
-- services/dashboard/test/secrets.test.ts
-- services/dashboard/test/service.test.ts
 - services/dashboard/test/ui/access-dialog.test.tsx
 - services/dashboard/test/ui/access.test.tsx
 - services/dashboard/test/ui/api.test.tsx
@@ -71,18 +63,16 @@ Orientation:
 - services/dashboard/test/ui/tools-test-sheet.test.tsx
 - services/dashboard/test/ui/viewers.test.tsx
 - services/dashboard/test/ui/visual-defects.test.tsx
-- services/dashboard/test/unlock.test.ts
 
 ### Code
 `@spec DASH-SHELL-` annotations are in:
-- services/dashboard/src/access.ts
-- services/dashboard/src/args.ts
-- services/dashboard/src/index.ts
-- services/dashboard/src/opener.ts
-- services/dashboard/src/pinned-line.ts
-- services/dashboard/src/recovery.ts
-- services/dashboard/src/routes.ts
-- services/dashboard/src/service.ts
+- crates/cohost-dashboard/src/access.rs
+- crates/cohost-dashboard/src/args.rs
+- crates/cohost-dashboard/src/main.rs
+- crates/cohost-dashboard/src/opener.rs
+- crates/cohost-dashboard/src/recovery.rs
+- crates/cohost-dashboard/src/routes.rs
+- crates/cohost-dashboard/src/start.rs
 - services/dashboard/src/unlock-link.ts
 - services/dashboard/ui/src/app/AccessDialog.tsx
 - services/dashboard/ui/src/app/App.tsx

@@ -4,7 +4,7 @@ The dashboard as a host program: starting it outside Compose, its listeners and 
 
 ## Status
 
-**MAPPED.** 103 specs: 103 implemented, 0 gaps, 0 deferred. While bound to loopback, the full surface judges the `Host` header's own text by the control plane's `isLoopback`, so a spelling a URL parser would rewrite to a loopback address is refused like a foreign name (DASH-HOST-004, `hostAllowed` in `services/dashboard/src/host.ts`; control-plane CTRL-CONFIG-002). The launch progress record keeps a headless terminal fed by the control plane's `BuildTerminal` (DASH-HOST-STACK-019) and a 2 MiB plain-text log (DASH-HOST-STACK-020) served at `GET /stack/log` (DASH-HOST-STACK-021, -022); `/ws` carries it as `stack-log` snapshots and 100 ms deltas (DASH-HOST-FEED-013 to -018). Launch, rebuild and restart-all progress shows in a launch progress dialog over every operator screen, not dismissible while the action runs (DASH-HOST-UI-055 to -057, DASH-HOST-UI-060 to -064), with an xterm.js Build log offering Copy, Download .log and Text view (DASH-HOST-UI-057, DASH-HOST-UI-072 to -077). The containers without a heartbeat are Infrastructure rows of the Services table, the one-shot `models` read as completed (DASH-HOST-UI-058, DASH-HOST-UI-065, -066); services the settings turn off show as Off rows (DASH-HOST-UI-071). `GET /egress` answers the engine and chat-model destinations of the saved config (DASH-HOST-EGR-001 to -004) and the Services screen marks the rows that leave the LAN (DASH-HOST-UI-037). Config recovery mode covers the four causes `checkStore()` reports (DASH-HOST-RCV-001 to -029).
+**MAPPED.** 103 specs: 103 implemented, 0 gaps, 0 deferred. While bound to loopback, the full surface judges the `Host` header's own text by the control plane's `isLoopback`, so a spelling a URL parser would rewrite to a loopback address is refused like a foreign name (DASH-HOST-004, `hostAllowed` in `crates/cohost-dashboard/src/listeners.rs`; control-plane CTRL-CONFIG-002). The launch progress record keeps a headless terminal fed by the control plane's `BuildTerminal` (DASH-HOST-STACK-019) and a 2 MiB plain-text log (DASH-HOST-STACK-020) served at `GET /stack/log` (DASH-HOST-STACK-021, -022); `/ws` carries it as `stack-log` snapshots and 100 ms deltas (DASH-HOST-FEED-013 to -018). Launch, rebuild and restart-all progress shows in a launch progress dialog over every operator screen, not dismissible while the action runs (DASH-HOST-UI-055 to -057, DASH-HOST-UI-060 to -064), with an xterm.js Build log offering Copy, Download .log and Text view (DASH-HOST-UI-057, DASH-HOST-UI-072 to -077). The containers without a heartbeat are Infrastructure rows of the Services table, the one-shot `models` read as completed (DASH-HOST-UI-058, DASH-HOST-UI-065, -066); services the settings turn off show as Off rows (DASH-HOST-UI-071). `GET /egress` answers the engine and chat-model destinations of the saved config (DASH-HOST-EGR-001 to -004) and the Services screen marks the rows that leave the LAN (DASH-HOST-UI-037). Config recovery mode covers the four causes `checkStore()` reports (DASH-HOST-RCV-001 to -029).
 
 Orientation:
 
@@ -25,27 +25,6 @@ Orientation:
 
 ### Tests
 `@spec DASH-HOST-` annotations are in:
-- services/dashboard/test/control.test.ts
-- services/dashboard/test/egress.test.ts
-- services/dashboard/test/host-rules.test.ts
-- services/dashboard/test/host.test.ts
-- services/dashboard/test/logging.test.ts
-- services/dashboard/test/recovery-listener.test.ts
-- services/dashboard/test/recovery-start.test.ts
-- services/dashboard/test/recovery.test.ts
-- services/dashboard/test/relay-routes.test.ts
-- services/dashboard/test/routes.test.ts
-- services/dashboard/test/secrets.test.ts
-- services/dashboard/test/service.test.ts
-- services/dashboard/test/stack-derived.test.ts
-- services/dashboard/test/stack-lock.test.ts
-- services/dashboard/test/stack-log-route.test.ts
-- services/dashboard/test/stack-log.test.ts
-- services/dashboard/test/stack-progress.test.ts
-- services/dashboard/test/stack-rebuild.test.ts
-- services/dashboard/test/stack.test.ts
-- services/dashboard/test/tools-feed.test.ts
-- services/dashboard/test/tools.test.ts
 - services/dashboard/test/ui/build-log.test.tsx
 - services/dashboard/test/ui/egress-note.test.tsx
 - services/dashboard/test/ui/launch-modal.test.tsx
@@ -60,20 +39,18 @@ Orientation:
 - services/dashboard/test/ui/shell.test.tsx
 - services/dashboard/test/ui/sink.test.tsx
 - services/dashboard/test/ui/visual-defects.test.tsx
-- services/dashboard/test/unlock.test.ts
-- services/dashboard/test/ws-origin.test.ts
 
 ### Code
 `@spec DASH-HOST-` annotations are in:
-- services/dashboard/src/build-log.ts
-- services/dashboard/src/egress.ts
-- services/dashboard/src/feed.ts
-- services/dashboard/src/host.ts
-- services/dashboard/src/index.ts
-- services/dashboard/src/recovery.ts
-- services/dashboard/src/routes.ts
-- services/dashboard/src/service.ts
-- services/dashboard/src/stack.ts
+- crates/cohost-dashboard/src/build_log.rs
+- crates/cohost-dashboard/src/reads.rs
+- crates/cohost-dashboard/src/feed/mod.rs
+- crates/cohost-dashboard/src/listeners.rs
+- crates/cohost-dashboard/src/main.rs
+- crates/cohost-dashboard/src/recovery.rs
+- crates/cohost-dashboard/src/routes.rs
+- crates/cohost-dashboard/src/start.rs
+- crates/cohost-dashboard/src/stack.rs
 - services/dashboard/ui/src/app/App.tsx
 - services/dashboard/ui/src/app/Header.tsx
 - services/dashboard/ui/src/app/LaunchDialog.tsx

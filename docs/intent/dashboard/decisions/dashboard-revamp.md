@@ -15,7 +15,7 @@ The owner's direction is a full rebuild: a React and TypeScript app, the Aurora 
 | Option | For | Against | Verdict |
 |---|---|---|---|
 | Keep one static HTML file, fix the defects in place | No build step; no new dependency | Fixes the symptoms and keeps the cause: string-built HTML, no reuse, no way to test components, a one-second re-render that only careful hand patching avoids | Rejected |
-| **React 19 and TypeScript 7, bundled by Vite into static files the Node server serves** | Components with keyed rendering fix the focus and escaping classes of bug; one settings renderer serves every section; the owner asked for it; testing tools exist that run on the repository's runner | A build step and dev-only dependencies; the bundle must be built before first use | **Selected** |
+| **React 19 and TypeScript 7, bundled by Vite into static files the dashboard serves** | Components with keyed rendering fix the focus and escaping classes of bug; one settings renderer serves every section; the owner asked for it; testing tools exist that run on the repository's runner | A build step and dev-only dependencies; the bundle must be built before first use | **Selected** |
 | Lighter framework (Preact, Svelte, Solid, Lit) | Smaller output | Not what the owner asked for; the testing-library ecosystem and the owner's familiarity are React's | Rejected |
 | Server-rendered HTML with htmx | No client build | The feed, audio sink and settings drafts are client state; a second rendering path on the server | Rejected |
 
@@ -25,7 +25,7 @@ TypeScript 7 is the monorepo's root compiler, not a UI-specific one: the UI is t
 
 ### Dependencies
 
-Every new dependency is dev-only: it is bundled into the static files or run by tests, and the running dashboard still loads only `ws` and the workspace packages. Versions are the npm registry's `latest` on 2026-11-15; the lockfile pins them.
+Every new dependency is dev-only: it is bundled into the static files or run by tests, and the running dashboard loads none of them. Versions are the npm registry's `latest` on 2026-11-15; the lockfile pins them.
 
 | Package | Version | Reason |
 |---|---|---|

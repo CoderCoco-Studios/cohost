@@ -1,7 +1,13 @@
-//! The build log's terminal model (DSRV-TERM-001 to -007): what it acts on, what it ignores, its bounds and the shape of its
+//! The build log's terminal model (DSRV-TERM-001 to -011): what it acts on, what it ignores, its bounds and the shape of its
 //! serialisation. Equivalence with xterm.js is held by the differential test `services/dashboard/test/build-terminal-diff.test.ts`
 //! over `golden/terminal-cases.json` (`terminal_golden.rs` holds this crate to the file).
-use cohost_dashboard::terminal::{BuildScreen, COLS, ROWS, SCROLLBACK};
+use cohost_dashboard::terminal::{
+    BuildScreen, COLS, ROWS, SCROLLBACK, SNAPSHOT_MAX_BYTES, json_len,
+};
+use std::sync::Mutex;
+
+/// The tests that build a full-size terminal (about 19 MB) take this, so that one is alive at a time.
+static HEAVY: Mutex<()> = Mutex::new(());
 
 const END: &str = "\x1b[0m";
 
@@ -124,18 +130,30 @@ fn each_cell_carries_the_shortest_escape_that_changes_the_attributes_of_the_cell
 #[test]
 fn an_attribute_is_changed_alone_and_the_attributes_are_reset_when_that_is_shorter() {
     // Added or changed alone.
-    assert_eq!(shown("\x1b[1mA\x1b[3mB").split(END).next().unwrap(), "\x1b[1mA\x1b[3mB");
-    assert_eq!(shown("\x1b[31mA\x1b[32mB").split(END).next().unwrap(), "\x1b[31mA\x1b[32mB");
+    assert_eq!(
+        shown("\x1b[1mA\x1b[3mB").split(END).next().unwrap(),
+        "\x1b[1mA\x1b[3mB"
+    );
+    assert_eq!(
+        shown("\x1b[31mA\x1b[32mB").split(END).next().unwrap(),
+        "\x1b[31mA\x1b[32mB"
+    );
     assert_eq!(
         shown("\x1b[1;3mA\x1b[23mB").split(END).next().unwrap(),
         "\x1b[1;3mA\x1b[23mB"
     );
     assert_eq!(
-        shown("\x1b[4;7;1mA\x1b[24mB\x1b[27mC").split(END).next().unwrap(),
+        shown("\x1b[4;7;1mA\x1b[24mB\x1b[27mC")
+            .split(END)
+            .next()
+            .unwrap(),
         "\x1b[1;4;7mA\x1b[24mB\x1b[27mC"
     );
     assert_eq!(
-        shown("\x1b[31;42;1mA\x1b[39mB\x1b[49mC").split(END).next().unwrap(),
+        shown("\x1b[31;42;1mA\x1b[39mB\x1b[49mC")
+            .split(END)
+            .next()
+            .unwrap(),
         "\x1b[1;31;42mA\x1b[39mB\x1b[49mC"
     );
     assert_eq!(
@@ -143,14 +161,20 @@ fn an_attribute_is_changed_alone_and_the_attributes_are_reset_when_that_is_short
         "\x1b[1;4mA\x1b[22mB"
     );
     // Bold and dim are cleared together by 22: moving from one to the other is a reset and the attribute, which is the shorter.
-    assert_eq!(shown("\x1b[1mA\x1b[2mB").split(END).next().unwrap(), "\x1b[1mA\x1b[0;2mB");
+    assert_eq!(
+        shown("\x1b[1mA\x1b[2mB").split(END).next().unwrap(),
+        "\x1b[1mA\x1b[0;2mB"
+    );
     // Several to clear: the reset and what stays is shorter than each one's off code.
     assert_eq!(
         shown("\x1b[3;4;31mA\x1b[0;4mB").split(END).next().unwrap(),
         "\x1b[3;4;31mA\x1b[0;4mB"
     );
     // Back to the default attributes: the reset.
-    assert_eq!(shown("\x1b[1;31mA\x1b[0mB").split(END).next().unwrap(), "\x1b[1;31mA");
+    assert_eq!(
+        shown("\x1b[1;31mA\x1b[0mB").split(END).next().unwrap(),
+        "\x1b[1;31mA"
+    );
 }
 
 // @spec DSRV-TERM-004
@@ -261,7 +285,9 @@ fn scroll_lines(from: usize, to: usize) -> String {
 
 // @spec DSRV-TERM-003, DSRV-TERM-005
 #[test]
-fn a_full_size_terminal_written_6000_coloured_lines_serialises_the_newest_5020_rows_in_a_bounded_time() {
+fn a_full_size_terminal_written_6000_coloured_lines_serialises_the_newest_5020_rows_in_a_bounded_time()
+ {
+    let _one = HEAVY.lock().unwrap_or_else(|e| e.into_inner());
     let mut t = BuildScreen::new();
     for i in 0..6000 {
         t.write(&format!("\x1b[3{}mline {i}\x1b[0m\r\n", 1 + i % 6));
@@ -270,14 +296,157 @@ fn a_full_size_terminal_written_6000_coloured_lines_serialises_the_newest_5020_r
     let started = std::time::Instant::now();
     let out = t.serialise();
     let took = started.elapsed();
-    eprintln!("serialising a full terminal took {took:?}, {} bytes", out.len());
+    eprintln!(
+        "serialising a full terminal took {took:?}, {} bytes",
+        out.len()
+    );
     let rows: Vec<&str> = out.split("\r\n").collect();
     assert_eq!(rows.len(), SCROLLBACK + ROWS as usize);
     // 6,000 lines leave the screen's last row blank and 19 lines above it: the scrollback holds lines 981 to 5980.
     assert_eq!(rows[0], format!("\x1b[3{}mline 981{END}", 1 + 981 % 6));
-    assert_eq!(rows[SCROLLBACK - 1], format!("\x1b[3{}mline 5980{END}", 1 + 5980 % 6));
-    assert_eq!(rows[SCROLLBACK + 18], format!("\x1b[3{}mline 5999{END}", 1 + 5999 % 6));
+    assert_eq!(
+        rows[SCROLLBACK - 1],
+        format!("\x1b[3{}mline 5980{END}", 1 + 5980 % 6)
+    );
+    assert_eq!(
+        rows[SCROLLBACK + 18],
+        format!("\x1b[3{}mline 5999{END}", 1 + 5999 % 6)
+    );
     assert_eq!(rows[SCROLLBACK + 19], format!("{END}\x1b[20;1H"));
     // Only a quadratic walk over the scrollback would take this long.
-    assert!(took < std::time::Duration::from_secs(10), "serialising took {took:?}");
+    assert!(
+        took < std::time::Duration::from_secs(10),
+        "serialising took {took:?}"
+    );
+}
+
+/// 5,100 rows of 120 characters, each in a colour of its own (an RGB value, or one of the palette's 240): the most attribute changes
+/// a snapshot can hold.
+fn worst_case(rgb: bool) -> BuildScreen {
+    let mut t = BuildScreen::new();
+    for i in 0..5100usize {
+        let line: String = (0..120usize)
+            .map(|c| {
+                let n = i * 120 + c;
+                if rgb {
+                    format!(
+                        "\x1b[38;2;{};{};{}mx",
+                        n % 256,
+                        (c * 7) % 256,
+                        (i * 3) % 256
+                    )
+                } else {
+                    format!("\x1b[38;5;{}mx", 16 + n % 240)
+                }
+            })
+            .collect();
+        t.write(&format!("{line}\x1b[0m\r\n"));
+    }
+    t
+}
+
+// @spec DSRV-TERM-008
+#[test]
+fn json_len_is_the_length_of_the_json_string_content() {
+    let sample = "plain \"quoted\" back\\slash \r\n\t\x08\x0c\x1b[31m \x7f é 日本語 \u{1f600}";
+    assert_eq!(
+        json_len(sample),
+        serde_json::to_string(sample).unwrap().len() - 2
+    );
+}
+
+// @spec DSRV-TERM-008
+#[test]
+fn a_snapshot_over_the_bound_is_the_screen_rows_alone_and_one_within_it_is_the_whole_serialisation()
+{
+    let mut t = BuildScreen::new();
+    for i in 0..100 {
+        t.write(&format!("\x1b[3{}mline {i}\x1b[0m\r\n", 1 + i % 6));
+    }
+    let full = t.serialise();
+    assert_eq!(t.snapshot_within(json_len(&full) + 256), full);
+    let screen_only = t.snapshot_within(json_len(&full) + 255);
+    assert_ne!(screen_only, full);
+    let rows: Vec<&str> = screen_only.split("\r\n").collect();
+    assert_eq!(rows.len(), ROWS as usize);
+    assert!(
+        rows[0].contains("line 81") && rows[18].contains("line 99"),
+        "the newest 19 lines and a blank row"
+    );
+    assert_eq!(rows[19], format!("{END}\x1b[20;1H"));
+    assert_eq!(
+        t.scrollback_rows(),
+        100 - 19,
+        "what the terminal holds is untouched"
+    );
+    assert_eq!(t.serialise(), full);
+}
+
+// @spec DSRV-TERM-008
+#[test]
+fn the_snapshot_of_a_terminal_with_a_colour_for_every_character_fits_the_bound_a_socket_queue_holds()
+ {
+    let _one = HEAVY.lock().unwrap_or_else(|e| e.into_inner());
+    for rgb in [false, true] {
+        let mut t = worst_case(rgb);
+        let full = t.serialise();
+        eprintln!(
+            "worst case (rgb {rgb}): {} bytes serialised, {} as JSON, bound {SNAPSHOT_MAX_BYTES}",
+            full.len(),
+            json_len(&full)
+        );
+        assert!(
+            json_len(&full) > SNAPSHOT_MAX_BYTES,
+            "the whole serialisation is over the bound"
+        );
+        drop(full);
+        let snapshot = t.snapshot();
+        assert!(json_len(&snapshot) + 256 <= SNAPSHOT_MAX_BYTES);
+        let rows: Vec<&str> = snapshot.split("\r\n").collect();
+        assert_eq!(rows.len(), ROWS as usize);
+        assert!(
+            rows[18].matches("x").count() >= 100,
+            "the newest screen rows"
+        );
+    }
+}
+
+// @spec DSRV-TERM-009
+#[test]
+fn bold_and_dim_are_exclusive_in_the_terminal_library_the_later_one_wins() {
+    assert_eq!(
+        shown("\x1b[1;2mX"),
+        format!("\x1b[2mX{END}{}", tail(1, "\x1b[1;2H"))
+    );
+    assert_eq!(
+        shown("\x1b[2;1mX"),
+        format!("\x1b[1mX{END}{}", tail(1, "\x1b[1;2H"))
+    );
+    assert_eq!(
+        shown("\x1b[1m\x1b[2mX"),
+        format!("\x1b[2mX{END}{}", tail(1, "\x1b[1;2H"))
+    );
+}
+
+// @spec DSRV-TERM-010
+#[test]
+fn the_colon_form_of_an_underline_style_is_ignored_by_the_terminal_library() {
+    assert_eq!(shown("\x1b[4:3mX"), format!("X{}", tail(1, "\x1b[1;2H")));
+    assert_eq!(
+        shown("\x1b[4mX"),
+        format!("\x1b[4mX{END}{}", tail(1, "\x1b[1;2H"))
+    );
+}
+
+// @spec DSRV-TERM-011
+#[test]
+fn a_colour_index_out_of_range_ends_the_terminal_librarys_reading_of_the_sequence() {
+    assert_eq!(
+        shown("\x1b[38;5;300;1mX"),
+        format!("X{}", tail(1, "\x1b[1;2H"))
+    );
+    assert_eq!(
+        shown("\x1b[38;5;255;1mX"),
+        format!("\x1b[1;38;5;255mX{END}{}", tail(1, "\x1b[1;2H"))
+    );
 }

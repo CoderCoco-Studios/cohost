@@ -1,4 +1,4 @@
-//! The Rust half of the differential test of the build log's terminal (DSRV-TERM-001, DSRV-TERM-006): `golden/terminal-cases.json` holds the
+//! The Rust half of the differential test of the build log's terminal (DSRV-TERM-001, DSRV-TERM-006, DSRV-TERM-012): `golden/terminal-cases.json` holds the
 //! frames the TypeScript build terminal rendered and, for each cut, the serialisation this crate's terminal made of them. This test runs the
 //! frames through the terminal and fails when a serialisation differs from the recorded one; `COHOST_BLESS_TERMINAL=1` records them instead.
 //! `services/dashboard/test/build-terminal-diff.test.ts` replays the recorded serialisations and the Node server's into xterm.js and
@@ -89,7 +89,8 @@ fn stream_of(name: &str) -> OutputStream {
 fn part_events(part: &Value) -> Vec<BuildEvent> {
     if let Some(name) = part["fixture"].as_str() {
         let stream = part["stream"].as_str().unwrap();
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packages/control/test/fixtures/compose-json");
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packages/control/test/fixtures/compose-json");
         let text = std::fs::read_to_string(dir.join(format!("{name}.{stream}.ndjson"))).unwrap();
         return text
             .split('\n')
@@ -100,7 +101,9 @@ fn part_events(part: &Value) -> Vec<BuildEvent> {
         .as_array()
         .expect("lines")
         .iter()
-        .filter_map(|l| decode_build_line(l[1].as_str().unwrap(), stream_of(l[0].as_str().unwrap())))
+        .filter_map(|l| {
+            decode_build_line(l[1].as_str().unwrap(), stream_of(l[0].as_str().unwrap()))
+        })
         .collect()
 }
 
@@ -118,7 +121,12 @@ fn interleave<T: Clone>(a: &[T], b: &[T], n: usize) -> Vec<T> {
 
 /// The frames of the control crate's build terminal fed a case's feed as the generator feeds the TypeScript one.
 fn rust_frames(feed: &Value) -> Vec<String> {
-    let parts: Vec<Vec<BuildEvent>> = feed["parts"].as_array().unwrap().iter().map(part_events).collect();
+    let parts: Vec<Vec<BuildEvent>> = feed["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(part_events)
+        .collect();
     let events = if parts.len() == 2 {
         interleave(&parts[0], &parts[1], feed["n"].as_u64().unwrap() as usize)
     } else {
@@ -126,7 +134,10 @@ fn rust_frames(feed: &Value) -> Vec<String> {
     };
     let per = feed["per"].as_u64().unwrap() as usize;
     let start = feed["start"].as_f64().unwrap();
-    let mut t = BuildTerminal::new(BuildTerminalOptions { start, on_plain: None });
+    let mut t = BuildTerminal::new(BuildTerminalOptions {
+        start,
+        on_plain: None,
+    });
     let mut out = Vec::new();
     let mut now = start;
     for batch in events.chunks(per) {
@@ -151,8 +162,17 @@ fn rust_frames(feed: &Value) -> Vec<String> {
 fn first_difference(name: &str, want: &[String], got: &[String]) -> Option<String> {
     for (i, (w, g)) in want.iter().zip(got).enumerate() {
         if w != g {
-            let at = w.bytes().zip(g.bytes()).position(|(a, b)| a != b).unwrap_or(w.len().min(g.len()));
-            let around = |s: &str| s.bytes().skip(at.saturating_sub(20)).take(60).collect::<Vec<u8>>();
+            let at = w
+                .bytes()
+                .zip(g.bytes())
+                .position(|(a, b)| a != b)
+                .unwrap_or(w.len().min(g.len()));
+            let around = |s: &str| {
+                s.bytes()
+                    .skip(at.saturating_sub(20))
+                    .take(60)
+                    .collect::<Vec<u8>>()
+            };
             return Some(format!(
                 "{name}: frame {i} differs at byte {at}: TypeScript {:?}, Rust {:?}",
                 String::from_utf8_lossy(&around(w)),
@@ -160,10 +180,16 @@ fn first_difference(name: &str, want: &[String], got: &[String]) -> Option<Strin
             ));
         }
     }
-    (want.len() != got.len()).then(|| format!("{name}: {} TypeScript frames, {} Rust frames", want.len(), got.len()))
+    (want.len() != got.len()).then(|| {
+        format!(
+            "{name}: {} TypeScript frames, {} Rust frames",
+            want.len(),
+            got.len()
+        )
+    })
 }
 
-// @spec DSRV-TERM-008
+// @spec DSRV-TERM-012
 #[test]
 fn the_control_crates_build_terminal_renders_the_recorded_frames_byte_for_byte() {
     let text = std::fs::read_to_string(file()).unwrap();

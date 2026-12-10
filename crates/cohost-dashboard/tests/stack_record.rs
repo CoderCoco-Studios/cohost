@@ -12,7 +12,9 @@ use cohost_control::stack::{
     ContainerStatus, DockerState, RestartOutcome, StackActionKind, StackResult, StackStatus,
 };
 use cohost_dashboard::bus::BoxFut;
-use cohost_dashboard::feed::{BusReach, StackLogBody, StackSource};
+use cohost_dashboard::feed::{
+    BusReach, Feed, FeedOptions, Outbox, QUEUE_CAP, StackLogBody, StackSource,
+};
 use cohost_dashboard::stack::{StackOps, StackRequest, StackService, StackServiceOptions};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -452,6 +454,28 @@ async fn progress_is_pushed_at_once_for_a_change_outside_the_window_then_one_pus
     );
 }
 
+// @spec DSRV-STK-025
+#[tokio::test(start_paused = true)]
+async fn a_window_that_woke_after_a_newer_one_opened_leaves_the_newer_one_open() {
+    let rig = Rig::new(up()).await;
+    rig.start(Launch).await;
+    let stale = rig.svc.progress_window(); // the window the first launch opened
+    rig.end(ok()).await; // the end's push closes it: a task of it that woke now would wait for the lock this takes
+    rig.start(Rebuild).await; // and the next action's start opens a new one
+    assert!(rig.svc.progress_window() > stale);
+    let base = rig.progresses().len();
+    rig.svc.progress_window_ended(stale); // the late task takes the lock
+    rig.svc
+        .build_output(Rebuild, &text("inside the new window"));
+    assert_eq!(
+        rig.progresses().len(),
+        base,
+        "the change waits for the window's end, as no push was made in the last 250 ms"
+    );
+    rig.advance(250).await;
+    assert_eq!(rig.progresses().len(), base + 1, "and goes out then, once");
+}
+
 // @spec DASH-HOST-STACK-011
 #[tokio::test(start_paused = true)]
 async fn rows_come_from_the_parser_a_started_container_takes_its_health_and_an_ok_end_settles_the_rest()
@@ -657,6 +681,51 @@ async fn a_snapshot_taken_between_frames_holds_exactly_the_deltas_up_to_its_seq(
     let mut fresh = cohost_dashboard::terminal::BuildScreen::new();
     fresh.write(&late.data);
     assert!(fresh.serialise().contains("beta"));
+}
+
+// @spec DSRV-TERM-008, DSRV-STK-023
+#[tokio::test(start_paused = true)]
+async fn the_snapshot_of_a_build_with_a_colour_for_every_character_leaves_the_socket_open_and_is_the_screen_rows()
+ {
+    let rig = Rig::new(up()).await;
+    rig.start(Launch).await;
+    for i in 0..5100usize {
+        let line: String = (0..119usize)
+            .map(|c| format!("\x1b[38;5;{}mx", 16 + (i * 119 + c) % 240))
+            .collect();
+        rig.svc.build_output(Launch, &text(&line));
+    }
+    rig.advance(100).await;
+    rig.until(|t| t.iter().any(|m| matches!(m, Told::Log(_, 1, false, _))))
+        .await;
+    let feed = Feed::new({
+        let mut o = FeedOptions::new(common::fake_bus::FakeBus::new());
+        o.stack = rig.svc.clone();
+        o
+    });
+    let out = Outbox::new(QUEUE_CAP);
+    feed.connect(false, out.clone()).expect("the feed runs");
+    assert!(
+        out.is_open() && !out.is_overflowed(),
+        "the socket stays open"
+    );
+    let sent = out.drain();
+    let log = sent
+        .iter()
+        .find(|m| m.contains("\"type\":\"stack-log\""))
+        .expect("the build log's snapshot is sent");
+    assert!(log.contains("\"reset\":true"));
+    assert!(
+        log.len() < QUEUE_CAP / 2,
+        "the message is {} bytes",
+        log.len()
+    );
+    let value: Value = serde_json::from_str(log).unwrap();
+    assert_eq!(
+        value["data"].as_str().unwrap().split("\r\n").count(),
+        20,
+        "the screen's 20 rows"
+    );
 }
 
 // @spec DSRV-STK-023

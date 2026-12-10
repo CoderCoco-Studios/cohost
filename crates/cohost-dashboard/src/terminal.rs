@@ -1,7 +1,9 @@
-//! The build log's terminal (DSRV-TERM-001 to -007): the `vt100` crate's state machine, sized as the page's terminal, and a serialiser that
+//! The build log's terminal (DSRV-TERM-001 to -011): the `vt100` crate's state machine, sized as the page's terminal, and a serialiser that
 //! writes the scrollback and the screen as the bytes a fresh terminal of the same size turns back into them, for a page that joins late.
 //! The serialiser reads each row's cells itself: the crate's formatted captures write an attribute as a change from the previous cell and
-//! leave the pen set at a line break, where the blank row a line feed then scrolls in would take its background in xterm.js.
+//! leave the pen set at a line break, where the blank row a line feed then scrolls in would take its background in xterm.js. A cell's
+//! attributes are written as the shortest change from the cell before it. The terminal's own state machine is the `vt100` crate's, whose
+//! few differences from xterm.js (DSRV-TERM-009 to -011) stand.
 use std::num::NonZeroU16;
 use vt100::Color;
 
@@ -55,9 +57,35 @@ impl BuildScreen {
     /// terminal of this size, the rows above the screen become its scrollback and the next frame's cursor-up redraws the live block in place.
     // @spec DSRV-TERM-001, DSRV-TERM-005
     pub fn serialise(&mut self) -> String {
+        self.write_out(true)
+    }
+
+    /// The serialisation when its `stack-log` message fits `max` bytes, else the 20 screen rows alone, which a page restores in place of the
+    /// scrollback it would have been sent: a terminal full of attribute changes serialises to more than a socket's queue holds, and a
+    /// message that closes the socket is sent again on the next connection, for ever (DSRV-TERM-008).
+    // @spec DSRV-TERM-008
+    pub fn snapshot_within(&mut self, max: usize) -> String {
+        let full = self.write_out(true);
+        if json_len(&full) + MESSAGE_SLACK <= max {
+            return full;
+        }
+        self.write_out(false)
+    }
+
+    /// `snapshot_within` the bound of a `/ws` message.
+    pub fn snapshot(&mut self) -> String {
+        self.snapshot_within(SNAPSHOT_MAX_BYTES)
+    }
+
+    /// The rows of the serialisation: the scrollback's when `scrollback`, and the screen's.
+    fn write_out(&mut self, scrollback: bool) -> String {
         let screen = self.parser.screen_mut();
         let viewing = screen.scrollback();
-        let held = screen.scrollback_len();
+        let held = if scrollback {
+            screen.scrollback_len()
+        } else {
+            0
+        };
         let mut out = String::new();
         let mut pen = Pen::default();
         for offset in (1..=held).rev() {
@@ -81,6 +109,25 @@ impl BuildScreen {
 }
 
 const RESET: &str = "\x1b[0m";
+
+/// The most a snapshot's text may weigh as the JSON string of a `stack-log` message: half of a `/ws` socket's queue (DSRV-WS-004), so the
+/// message and the others queued with it stay under the cap that closes the socket.
+pub const SNAPSHOT_MAX_BYTES: usize = crate::feed::QUEUE_CAP / 2;
+
+/// What the message's fields other than the snapshot's text weigh, with room to spare.
+const MESSAGE_SLACK: usize = 256;
+
+/// The bytes `s` takes as a JSON string's content: `"` and `\` and the short control escapes two, other control characters six
+/// (`\u001b`), anything else as in UTF-8.
+pub fn json_len(s: &str) -> usize {
+    s.chars()
+        .map(|c| match c {
+            '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+            c if c < ' ' => 6,
+            c => c.len_utf8(),
+        })
+        .sum()
+}
 
 /// What a cell's attributes come to for the escape that sets them.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]

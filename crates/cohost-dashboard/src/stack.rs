@@ -656,6 +656,9 @@ struct State {
     progress_listeners: Vec<(Subscription, ProgressListener)>,
     log_listeners: Vec<(Subscription, LogListener)>,
     progress_timer: Option<JoinHandle<()>>,
+    /// The number of the throttle window now open, or the last one: a window's task that wakes after another opened or the flush that ended
+    /// it finds its number passed and does nothing (DSRV-STK-025).
+    progress_window: u64,
     progress_dirty: bool,
     last_key: String,
     listeners: Vec<(Subscription, Listener)>,
@@ -1070,18 +1073,19 @@ impl StackService {
         let push = {
             let mut st = self.lock();
             if flush {
+                st.progress_window += 1;
                 if let Some(t) = st.progress_timer.take() {
                     t.abort();
                 }
                 if st.record.as_ref().is_some_and(|r| r.running) {
-                    st.progress_timer = Some(self.open_window());
+                    st.progress_timer = Some(self.open_window(&mut st));
                 }
                 true
             } else if st.progress_timer.is_some() {
                 st.progress_dirty = true;
                 false
             } else {
-                st.progress_timer = Some(self.open_window());
+                st.progress_timer = Some(self.open_window(&mut st));
                 true
             }
         };
@@ -1090,28 +1094,50 @@ impl StackService {
         }
     }
 
-    /// A throttle window: at its end the latest record goes out when it changed meanwhile, and the next window opens.
-    fn open_window(&self) -> JoinHandle<()> {
+    /// A throttle window, numbered under the lock that opens it: at its end the latest record goes out when it changed meanwhile, and the
+    /// next window opens.
+    fn open_window(&self, st: &mut State) -> JoinHandle<()> {
+        st.progress_window += 1;
+        let window = st.progress_window;
         let me = self.me.clone();
         tokio::spawn(
             tracing::instrument::WithSubscriber::with_current_subscriber(async move {
                 tokio::time::sleep(Duration::from_millis(PROGRESS_MS)).await;
-                let Some(svc) = me.upgrade() else { return };
-                let again = {
-                    let mut st = svc.lock();
-                    st.progress_timer = None;
-                    if st.progress_dirty {
-                        st.progress_timer = Some(svc.open_window());
-                        true
-                    } else {
-                        false
-                    }
-                };
-                if again {
-                    svc.emit_progress();
+                if let Some(svc) = me.upgrade() {
+                    svc.progress_window_ended(window);
                 }
             }),
         )
+    }
+
+    /// The number of the throttle window now open (a seam of the throttle's tests).
+    #[doc(hidden)]
+    pub fn progress_window(&self) -> u64 {
+        self.lock().progress_window
+    }
+
+    /// The end of throttle window number `window`, which the window's task runs when its time is up: a window that another has replaced
+    /// since it opened (the task woke and waited for the lock while a flush or a new window took it) does nothing, where it would
+    /// otherwise clear the live window's timer and let the next change go out inside it (a seam of the throttle's tests).
+    // @spec DSRV-STK-025
+    #[doc(hidden)]
+    pub fn progress_window_ended(&self, window: u64) {
+        let again = {
+            let mut st = self.lock();
+            if st.progress_window != window {
+                return;
+            }
+            st.progress_timer = None;
+            if st.progress_dirty {
+                st.progress_timer = Some(self.open_window(&mut st));
+                true
+            } else {
+                false
+            }
+        };
+        if again {
+            self.emit_progress();
+        }
     }
 
     /// The record's 100 ms frames (DASH-HOST-STACK-019): each asks its build terminal for one and sends a non-empty frame as a delta.

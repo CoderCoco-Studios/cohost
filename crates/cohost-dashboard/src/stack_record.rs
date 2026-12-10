@@ -183,7 +183,7 @@ impl Record {
             run: self.started_at,
             seq: self.seq,
             reset: true,
-            data: self.screen.serialise(),
+            data: self.screen.snapshot(),
         }
     }
 

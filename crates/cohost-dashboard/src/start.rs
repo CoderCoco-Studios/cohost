@@ -84,6 +84,18 @@ impl Shutdown {
         (Shutdown(Source::Manual(n.clone())), ShutdownTrigger(n))
     }
 
+    /// Whether a shutdown has been asked for and not yet taken: a signal that arrived while nothing waited for it, or a fired trigger.
+    fn requested(&mut self) -> bool {
+        use futures_util::FutureExt;
+        match &mut self.0 {
+            Source::Os(s) => {
+                s.interrupt.recv().now_or_never().is_some()
+                    || s.terminate.recv().now_or_never().is_some()
+            }
+            Source::Manual(n) => n.notified().now_or_never().is_some(),
+        }
+    }
+
     async fn wait(&mut self) {
         match &mut self.0 {
             Source::Os(s) => tokio::select! {
@@ -100,6 +112,11 @@ async fn wait_for(shutdown: &mut Option<Shutdown>) {
         Some(s) => s.wait().await,
         None => std::future::pending().await,
     }
+}
+
+/// Whether the start is to end now: a shutdown was asked for before the phase that comes next (DSRV-PROC-012).
+fn stop_requested(shutdown: &mut Option<Shutdown>) -> bool {
+    shutdown.as_mut().is_some_and(Shutdown::requested)
 }
 
 /// How the start was called.
@@ -531,6 +548,9 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
             return Started::Exit(1);
         }
     };
+    if stop_requested(&mut shutdown) {
+        return Started::Exit(0);
+    }
     let flags = options.flags.clone();
     let timeouts = options.timeouts;
     let open = options.open.take().map(first_only);
@@ -555,6 +575,9 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
         Ok(Err(e)) => return crash(&early, &store_text(&e)),
         Err(e) => return crash(&early, &e),
     };
+    if stop_requested(&mut shutdown) {
+        return Started::Exit(0);
+    }
     let mut store: Option<Store> = None;
     if problems.is_empty() {
         let w = at.clone();
@@ -664,12 +687,15 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
             logging_of(Some(&store)).as_ref(),
             &loc.data_dir,
             &out,
-            false,
+            true,
             true,
         );
         lines = Lines(dispatch.clone());
     }
 
+    if stop_requested(&mut shutdown) {
+        return Started::Exit(0);
+    }
     // The reflection outbox, then the day's backup (DSRV-START-005).
     let (root, l) = (loc.root.clone(), lines.clone());
     let done = blocking(move || {
@@ -706,6 +732,9 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
         Err(e) => return crash(&lines, &e),
     }
 
+    if stop_requested(&mut shutdown) {
+        return Started::Exit(0);
+    }
     options.root = Some(loc.root.clone());
     options.data_dir = Some(loc.data_dir.clone());
     options.key_file = loc.key_file.clone();
@@ -722,6 +751,14 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
         }
         Err(e) => crash(&lines, &e.to_string()),
     }
+}
+
+/// Runs `body`, the process's work, and answers its exit status; a panic that reaches it (the panic hook has logged it at `fatal` as the
+/// uncaught exception of CFG-LOG-023 and printed it to standard error) ends the process with status 1, as Node ends one with an
+/// uncaught exception (DSRV-PROC-011).
+// @spec DSRV-PROC-011
+pub fn run_to_status(body: impl FnOnce() -> i32) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(1)
 }
 
 /// A failure that is not the store's refusal: logged at `error` as `fatal`, status 1 (DSRV-PROC-004).

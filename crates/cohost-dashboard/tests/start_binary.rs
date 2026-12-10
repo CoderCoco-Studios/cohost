@@ -86,6 +86,11 @@ struct World {
 
 /// A workspace root in a fresh temporary directory with a seeded store, a token and free ports, and a `bin` holding an inert `docker`.
 fn world(invalid: bool) -> World {
+    world_logging(invalid, None)
+}
+
+/// `world`, with the store's `logging.level` set to `level` and its terminal form to `json`.
+fn world_logging(invalid: bool, level: Option<&str>) -> World {
     let base = tempfile::tempdir().unwrap();
     let root = base.path().join("ws");
     let keys = root.join("keys");
@@ -110,13 +115,22 @@ fn world(invalid: bool) -> World {
     ] {
         s.set_key(k, &json!(v), &Default::default()).unwrap();
     }
+    if let Some(level) = level {
+        for (k, v) in [("logging.level", level), ("logging.terminal", "json")] {
+            s.set_key(k, &json!(v), &Default::default()).unwrap();
+        }
+    }
+    let mut llm = s
+        .sections()
+        .unwrap()
+        .get("llm")
+        .and_then(|l| l.as_object().cloned())
+        .unwrap_or_default();
     drop(s);
     if invalid {
-        raw_section(
-            &root.join("data"),
-            "llm",
-            &json!({"temperature": 99, "retired_key": true}),
-        );
+        llm.insert("temperature".into(), json!(99));
+        llm.insert("retired_key".into(), json!(true));
+        raw_section(&root.join("data"), "llm", &serde_json::Value::Object(llm));
     }
     let bin = base.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -245,4 +259,100 @@ fn a_path_that_reaches_outside_the_temporary_directory_refuses_the_real_stack_in
             "nothing bound"
         );
     }
+}
+
+/// Resets the two invalid keys of the damaged store through recovery mode's listener, one request at a time.
+fn fix_invalid(port: u16) {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let a = recovery_site::auth();
+        for path in ["llm.retired_key", "llm.temperature"] {
+            let state =
+                recovery_site::json_of(&common::raw(port, "GET", "/recovery", &[], b"").await);
+            let r = common::raw(
+                port,
+                "POST",
+                "/recovery/reset",
+                &[
+                    ("content-type", "application/json"),
+                    (a[0].0, a[0].1.as_str()),
+                ],
+                json!({"etag": state["etag"], "path": path})
+                    .to_string()
+                    .as_bytes(),
+            )
+            .await;
+            assert_eq!(r.status, 200, "{}", r.text());
+        }
+    });
+}
+
+/// Runs the binary over a damaged store until recovery mode is left and normal operation is up, ends it with SIGTERM and answers every
+/// standard output line and the text of the log file.
+fn log_over_a_recovery(level: Option<&str>) -> (Vec<String>, String) {
+    let w = world_logging(true, level);
+    let mut run = spawn(command(&w, w.root.to_str().unwrap(), &bin_path(&w)));
+    run.line(|l| l.contains("config recovery mode: invalid settings, "));
+    run.line(|l| l.starts_with("Unlock this browser: "));
+    fix_invalid(w.port);
+    run.line(|l| l.starts_with("Unlock this browser: "));
+    assert_eq!(run.terminate_and_wait(), Some(0));
+    while let Ok(l) = run.lines.try_recv() {
+        run.seen.push(l);
+    }
+    let file = std::fs::read_to_string(w.root.join("data/logs/dashboard.log")).unwrap_or_default();
+    (run.seen.clone(), file)
+}
+
+// @spec DSRV-START-001, DSRV-START-014
+#[test]
+fn the_process_log_uses_the_stores_logging_section_after_recovery_mode_made_it_usable_and_writes_each_entry_once()
+ {
+    // With no `logging` section stored the default level is `info`: normal operation's start line is written once to each output.
+    let (out, file) = log_over_a_recovery(None);
+    let online = |lines: &[String]| {
+        lines
+            .iter()
+            .filter(|l| l.contains("dashboard online: "))
+            .count()
+    };
+    assert_eq!(online(&out), 1, "{out:#?}");
+    assert_eq!(
+        file.lines()
+            .filter(|l| l.contains("dashboard online: "))
+            .count(),
+        1,
+        "{file}"
+    );
+
+    // With `logging.level` set to `warn` in the store, no info line is written after recovery mode, to either output.
+    let (out, file) = log_over_a_recovery(Some("warn"));
+    assert!(
+        out.iter()
+            .any(|l| l.contains("config recovery mode: invalid settings, ")),
+        "{out:#?}"
+    );
+    assert_eq!(online(&out), 0, "{out:#?}");
+    // Recovery mode itself logs at the defaults, its `info` lines included; what follows its last line is the store's settings.
+    let after = |text: &str| -> String {
+        let all: Vec<&str> = text.lines().collect();
+        let left = all
+            .iter()
+            .position(|l| l.contains("leaving config recovery mode"))
+            .unwrap_or_else(|| panic!("recovery mode was not left: {text}"));
+        all[left + 1..].join("\n")
+    };
+    let infos = |text: &str| {
+        text.lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter(|e| e["level"].as_i64().is_some_and(|n| n < 40))
+            .count()
+    };
+    assert_eq!(infos(&after(&out.join("\n"))), 0, "{out:#?}");
+    // The sink still writes what the level lets through: the feed's warning about the Redis nothing listens on.
+    assert!(after(&out.join("\n")).contains("\"level\":40"), "{out:#?}");
+    assert_eq!(infos(&after(&file)), 0, "{file}");
 }

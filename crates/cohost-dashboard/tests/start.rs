@@ -711,8 +711,6 @@ async fn recovery_mode_builds_its_stop_from_the_named_stack_whose_refusals_apply
         stop.status,
         stop.text()
     );
-    // The lifecycle lock is taken under the workspace root's `data`.
-    assert!(rig.root.join("data").exists() || stop.status != 200);
     trigger.fire();
     assert_eq!(exit_code(running.await.unwrap()), 0);
 }
@@ -1049,4 +1047,199 @@ fn a_lifecycle_action_still_running_at_shutdown_is_not_waited_for_and_its_comman
     dropped
         .recv_timeout(Duration::from_secs(30))
         .expect("the running command was not dropped with the runtime");
+}
+
+// @spec DSRV-PROC-012
+#[tokio::test]
+async fn a_shutdown_asked_for_before_the_start_began_ends_it_with_status_0_before_anything_is_checked_opened_or_bound()
+ {
+    for rig in [usable(), damaged(Cause::Invalid, true)] {
+        let before = rig.db();
+        let (o, trigger) = rig.start_options();
+        trigger.fire();
+        assert_eq!(exit_code(start_dashboard(o).await), 0, "{}", rig.log.text());
+        assert!(rig.port_is_free(), "nothing was bound");
+        assert_eq!(rig.out.text(), "", "no unlock line");
+        assert_eq!(rig.log.text(), "", "nothing was logged");
+        assert_eq!(rig.db(), before, "the store was not touched");
+        assert!(list_backups(&rig.paths.data).is_empty(), "no backup");
+    }
+}
+
+// @spec DSRV-PROC-011
+#[test]
+fn a_panic_that_reaches_the_process_entry_ends_it_with_status_1_and_anything_else_keeps_its_status()
+{
+    use cohost_dashboard::start::run_to_status;
+    assert_eq!(run_to_status(|| 0), 0);
+    assert_eq!(run_to_status(|| 7), 7);
+    assert_eq!(run_to_status(|| panic!("the panic of a test")), 1);
+}
+
+// @spec DSRV-PROC-013
+#[tokio::test]
+async fn a_store_that_cannot_be_checked_is_logged_at_error_as_fatal_with_the_error_and_ends_with_status_1()
+ {
+    let rig = usable();
+    // The data directory is a file: nothing can be read from it.
+    std::fs::remove_dir_all(&rig.paths.data).unwrap();
+    std::fs::write(&rig.paths.data, "not a directory").unwrap();
+    assert_eq!(exit_code(rig.start().await), 1);
+    let entries = rig.log.entries();
+    let fatal = entries
+        .iter()
+        .find(|e| e["msg"] == "fatal")
+        .unwrap_or_else(|| panic!("a `fatal` line; the log was: {}", rig.log.text()));
+    assert_eq!(fatal["level"], 50);
+    assert!(
+        fatal["err"].as_str().is_some_and(|e| !e.is_empty()),
+        "{fatal}"
+    );
+    assert!(rig.port_is_free());
+}
+
+fn warnings(rig: &Rig) -> Vec<Value> {
+    rig.log
+        .entries()
+        .into_iter()
+        .filter(|e| e["level"] == 40)
+        .collect()
+}
+
+// @spec DSRV-START-016
+#[tokio::test]
+async fn personality_projections_that_cannot_be_rewritten_are_a_warning_with_the_error_and_the_start_goes_on()
+ {
+    let rig = usable();
+    let current = {
+        let s = open_store_as(rig.paths.dir.path(), None, false, Profile::Dashboard);
+        s.lock().unwrap().personality().unwrap().unwrap_or_default()
+    };
+    cohost_config::outbox::write_personality_outbox(
+        &current,
+        &format!("{current}\n## Learned\n- likes tea\n"),
+        &rig.paths.data,
+    )
+    .unwrap();
+    // A file where the workspace root's `data` directory belongs: the projections cannot be made under it.
+    std::fs::create_dir_all(&rig.root).unwrap();
+    std::fs::write(rig.root.join("data"), "not a directory").unwrap();
+    let Started::Running(running) = rig.start().await else {
+        panic!("{}", rig.log.text());
+    };
+    let warns = warnings(&rig);
+    assert_eq!(warns.len(), 1, "{warns:?}");
+    assert_eq!(
+        warns[0]["msg"],
+        "the personality projections could not be rewritten"
+    );
+    assert!(
+        warns[0]["err"].as_str().is_some_and(|e| !e.is_empty()),
+        "{}",
+        warns[0]
+    );
+    assert!(
+        rig.log
+            .messages()
+            .contains(&"applied the reflection pass's personality block".to_string())
+    );
+    running.handle.stop().await;
+}
+
+// @spec DSRV-START-017
+#[tokio::test]
+async fn a_backup_that_cannot_be_taken_is_a_warning_with_the_error_and_the_start_goes_on() {
+    let rig = usable();
+    // A file where the backups directory belongs.
+    std::fs::write(rig.paths.data.join("store/backups"), "not a directory").unwrap();
+    let Started::Running(running) = rig.start().await else {
+        panic!("{}", rig.log.text());
+    };
+    let warns = warnings(&rig);
+    assert_eq!(warns.len(), 1, "{warns:?}");
+    assert_eq!(
+        warns[0]["msg"],
+        "the day's backup of the settings store could not be taken"
+    );
+    assert!(
+        warns[0]["err"].as_str().is_some_and(|e| !e.is_empty()),
+        "{}",
+        warns[0]
+    );
+    running.handle.stop().await;
+}
+
+/// An executor whose `docker compose stop` waits until the test lets it go, and tells when it began.
+#[derive(Clone)]
+struct Holding {
+    entered: Arc<Notify>,
+    release: Arc<Notify>,
+}
+
+impl cohost_control::exec::Exec for Holding {
+    async fn exec(
+        &self,
+        _file: &str,
+        args: &[String],
+        _opts: &cohost_control::exec::ExecOptions,
+    ) -> Result<cohost_control::exec::ExecOutput, cohost_control::exec::ExecError> {
+        if args.iter().any(|a| a == "stop") {
+            self.entered.notify_one();
+            self.release.notified().await;
+        }
+        Ok(cohost_control::exec::ExecOutput {
+            stdout: String::new(),
+            stderr: String::new(),
+        })
+    }
+}
+
+// @spec DSRV-START-012
+#[tokio::test]
+async fn recovery_modes_stop_holds_the_lifecycle_lock_in_data_under_the_workspace_root_while_it_runs_and_releases_it()
+ {
+    let rig = Arc::new(damaged(Cause::Invalid, true));
+    let held = Holding {
+        entered: Arc::new(Notify::new()),
+        release: Arc::new(Notify::new()),
+    };
+    let bin = rig.paths.dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let docker = bin.join("docker");
+    std::fs::write(&docker, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&docker, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let path = bin.to_str().unwrap().to_string();
+    let (mut o, trigger) = rig.start_options();
+    let h = held.clone();
+    o.stack = Some(Arc::new(move || {
+        let mut c = StackConfig::with_exec(h.clone());
+        c.env = Some([("PATH".to_string(), path.clone())].into());
+        c
+    }));
+    let running = tokio::spawn(start_dashboard(o));
+    rig.log.until(|t| t.contains("config recovery mode")).await;
+    let lock = rig.root.join("data/control.lock");
+    assert!(!lock.exists(), "no lock before the Stop");
+    let a = auth();
+    let port = rig.port;
+    let stop = tokio::spawn(async move {
+        raw(
+            port,
+            "POST",
+            "/stack/stop",
+            &[(a[0].0, a[0].1.as_str())],
+            b"",
+        )
+        .await
+    });
+    tokio::time::timeout(Duration::from_secs(30), held.entered.notified())
+        .await
+        .expect("the Stop never ran its command");
+    assert!(lock.exists(), "the Stop holds {}", lock.display());
+    held.release.notify_one();
+    let answered = stop.await.unwrap();
+    assert_eq!(answered.status, 200, "{}", answered.text());
+    assert!(!lock.exists(), "the lock is released when the Stop ends");
+    trigger.fire();
+    assert_eq!(exit_code(running.await.unwrap()), 0);
 }

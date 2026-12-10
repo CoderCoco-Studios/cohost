@@ -34,39 +34,41 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let code = runtime.block_on(async {
-        let mut options = Options::headless(flags);
-        // The conformance daemon names one root and every location derives from it; the process takes none from anywhere else and
-        // reads the variable only in a test run (DSRV-LOC-004, DSRV-RTE-040, DSRV-RTE-041).
-        let given = given_from_env(
-            std::env::var_os("COHOST_TEST_ENV"),
-            std::env::var_os("COHOST_TEST_ROOT"),
-        );
-        options.root = given.root;
-        options.data_dir = given.data_dir;
-        options.key_file = given.key_file;
-        options.ui_dir = given.ui_dir;
-        options.docs_dir = given.docs_dir;
-        let shutdown = match Shutdown::os() {
-            Ok(s) => s,
-            Err(e) => {
-                eprintln!("dashboard: cannot handle signals: {e}");
-                return 1;
+    let code = cohost_dashboard::start::run_to_status(|| {
+        runtime.block_on(async {
+            let mut options = Options::headless(flags);
+            // The conformance daemon names one root and every location derives from it; the process takes none from anywhere else and
+            // reads the variable only in a test run (DSRV-LOC-004, DSRV-RTE-040, DSRV-RTE-041).
+            let given = given_from_env(
+                std::env::var_os("COHOST_TEST_ENV"),
+                std::env::var_os("COHOST_TEST_ROOT"),
+            );
+            options.root = given.root;
+            options.data_dir = given.data_dir;
+            options.key_file = given.key_file;
+            options.ui_dir = given.ui_dir;
+            options.docs_dir = given.docs_dir;
+            let shutdown = match Shutdown::os() {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("dashboard: cannot handle signals: {e}");
+                    return 1;
+                }
+            };
+            let started = start_dashboard(StartOptions {
+                options,
+                env: None,
+                // The one place the real Docker CLI is named (DSRV-STK-002), for normal operation and for recovery mode's Stop alike.
+                stack: Some(Arc::new(StackConfig::process)),
+                shutdown: Some(shutdown),
+                notice: None,
+            })
+            .await;
+            match started {
+                Started::Running(running) => running.until_shutdown().await,
+                Started::Exit(code) => code,
             }
-        };
-        let started = start_dashboard(StartOptions {
-            options,
-            env: None,
-            // The one place the real Docker CLI is named (DSRV-STK-002), for normal operation and for recovery mode's Stop alike.
-            stack: Some(Arc::new(StackConfig::process)),
-            shutdown: Some(shutdown),
-            notice: None,
         })
-        .await;
-        match started {
-            Started::Running(running) => running.until_shutdown().await,
-            Started::Exit(code) => code,
-        }
     });
     // What still runs (a lifecycle action, a credentials delivery) is cut with the runtime and nothing waits for it (DSRV-PROC-003),
     // as `process.exit(0)` ends the Node process.

@@ -133,21 +133,62 @@ pub struct Running {
     shutdown: Option<Shutdown>,
 }
 
-/// Time allowed to the teardown steps and the bus together after a signal: 5 s and 2 s (`runService`, BUS-NAT-ACK-007).
-pub const SHUTDOWN_BOUND: Duration = Duration::from_secs(7);
+/// The time each phase of a shutdown is allowed, as Node's `runShutdown` and `runService` allow it (DSRV-PROC-005): the pre-shutdown
+/// hooks 2 s (the `stopping` heartbeat), the teardown steps 5 s in all, the bus 2 s (BUS-NAT-ACK-007). A phase past its bound is
+/// abandoned and the next one begins; no phase takes time from another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShutdownBounds {
+    pub hooks: Duration,
+    pub teardown: Duration,
+    pub bus: Duration,
+}
+
+impl ShutdownBounds {
+    /// Node's bounds.
+    pub const fn node() -> ShutdownBounds {
+        ShutdownBounds {
+            hooks: Duration::from_secs(2),
+            teardown: Duration::from_secs(5),
+            bus: Duration::from_secs(2),
+        }
+    }
+}
+
+/// Waits for the shutdown, then runs the three phases in order, each under its own bound, and answers the exit status 0 as `runShutdown`
+/// ends the Node process. The shutdown is waited for once: a signal that arrives from then on is not waited for again and changes
+/// nothing (DSRV-PROC-005, DSRV-PROC-008).
+// @spec DSRV-PROC-002, DSRV-PROC-005, DSRV-PROC-006, DSRV-PROC-007, DSRV-PROC-008
+pub async fn shutdown_sequence(
+    shutdown: &mut Option<Shutdown>,
+    bounds: ShutdownBounds,
+    hooks: BoxFut<'_, ()>,
+    teardown: BoxFut<'_, ()>,
+    bus: BoxFut<'_, ()>,
+) -> i32 {
+    wait_for(shutdown).await;
+    let _ = tokio::time::timeout(bounds.hooks, hooks).await;
+    let _ = tokio::time::timeout(bounds.teardown, teardown).await;
+    let _ = tokio::time::timeout(bounds.bus, bus).await;
+    0
+}
 
 impl Running {
-    /// Waits for the shutdown, stops the server as DASH-SRV-HTTP-010 specifies within `SHUTDOWN_BOUND` and answers the exit status, 0
-    /// as `runShutdown` ends the Node process.
-    // @spec DSRV-PROC-002
+    /// Waits for the shutdown, stops the server as DASH-SRV-HTTP-010 specifies, each phase within `ShutdownBounds::node()`, and answers
+    /// the exit status, 0 as `runShutdown` ends the Node process.
+    // @spec DSRV-PROC-002, DSRV-PROC-005
     pub async fn until_shutdown(self) -> i32 {
         let Running {
             handle,
             mut shutdown,
         } = self;
-        wait_for(&mut shutdown).await;
-        let _ = tokio::time::timeout(SHUTDOWN_BOUND, handle.stop()).await;
-        0
+        shutdown_sequence(
+            &mut shutdown,
+            ShutdownBounds::node(),
+            Box::pin(handle.stop_hooks()),
+            Box::pin(handle.stop_teardown()),
+            Box::pin(handle.stop_bus()),
+        )
+        .await
     }
 }
 

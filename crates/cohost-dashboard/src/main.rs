@@ -6,7 +6,6 @@ use cohost_dashboard::stack::StackConfig;
 use cohost_dashboard::start::{Shutdown, StartOptions, Started, start_dashboard};
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
 
 // @spec DSRV-LAY-002, DSRV-LAY-003, DASH-SRV-CTRL-012, DSRV-RTE-040, DSRV-RTE-041, DSRV-LOC-004, DSRV-PROC-002, DSRV-PROC-004
 fn main() -> ExitCode {
@@ -69,7 +68,8 @@ fn main() -> ExitCode {
             Started::Exit(code) => code,
         }
     });
-    // What still runs (a lifecycle action, a credentials delivery) is cut with the runtime (DSRV-PROC-003).
-    runtime.shutdown_timeout(Duration::from_secs(1));
+    // What still runs (a lifecycle action, a credentials delivery) is cut with the runtime and nothing waits for it (DSRV-PROC-003),
+    // as `process.exit(0)` ends the Node process.
+    runtime.shutdown_background();
     ExitCode::from(u8::try_from(code).unwrap_or(1))
 }

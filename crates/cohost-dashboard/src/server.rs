@@ -193,11 +193,25 @@ impl Handle {
     }
 
     /// Stops the server: publishes `stopping` (DSRV-HB-003), ends the feed and drops its sockets without a close frame
-    /// (DSRV-WS-008), closes both listeners and then the bus, as the Node server's shutdown does in that order.
+    /// (DSRV-WS-008), closes both listeners and then the bus, as the Node server's shutdown does in that order. Unbounded: the
+    /// process bounds each phase (`start::shutdown_sequence`, DSRV-PROC-005).
     // @spec DSRV-HB-003, DSRV-WS-008, DSRV-WS-015, DASH-SRV-HTTP-010
     pub async fn stop(self) {
+        self.stop_hooks().await;
+        self.stop_teardown().await;
+        self.stop_bus().await;
+    }
+
+    /// The first phase of a shutdown: the `stopping` heartbeat, Node's pre-shutdown hook (DSRV-HB-003).
+    pub async fn stop_hooks(&self) {
+        self.heartbeat.stop().await;
+    }
+
+    /// The second phase: the stack's probe and subscriptions, the relay, both listeners and the feed (DASH-SRV-HTTP-010); a stack
+    /// action that is running is neither waited for nor cancelled (DSRV-STK-034).
+    pub async fn stop_teardown(&self) {
         if let Some((stack, [change, progress, log], redelivery)) = &self.stack {
-            // No change of the snapshot asks for a run from here on; a run in progress is neither waited for nor cancelled (DSRV-STK-034).
+            // No change of the snapshot asks for a run from here on.
             if let Some(redelivery) = redelivery {
                 stack.off_change(*redelivery);
             }
@@ -206,13 +220,16 @@ impl Handle {
             stack.off_progress(*progress);
             stack.off_log(*log);
         }
-        self.heartbeat.stop().await;
         // The relay first: it refuses every later upgrade and drops its sockets (DSRV-WS-015). Then the listeners, so no upgrade is
         // accepted once the feed has stopped, and the feed, which waits for its sockets.
         self.relay.stop();
         self.listeners.stop().await;
         self.relay.drained().await;
         self.feed.stop_and_drain().await;
+    }
+
+    /// The last phase: the bus, which sends the acknowledgements its subscriptions have queued first.
+    pub async fn stop_bus(&self) {
         self.bus.close().await;
     }
 }

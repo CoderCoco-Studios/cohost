@@ -10,7 +10,10 @@ use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut}
 use cohost_dashboard::recovery::NoticeSink;
 use cohost_dashboard::server::Open;
 use cohost_dashboard::stack::StackConfig;
-use cohost_dashboard::start::{Shutdown, ShutdownTrigger, StartOptions, Started, start_dashboard};
+use cohost_dashboard::start::{
+    Shutdown, ShutdownBounds, ShutdownTrigger, StartOptions, Started, shutdown_sequence,
+    start_dashboard,
+};
 use cohost_dashboard::{Log, Options};
 use cohost_store::recovery::list_backups;
 use cohost_store::store::{Profile, Store};
@@ -762,8 +765,6 @@ async fn a_shutdown_after_a_normal_start_stops_the_server_and_answers_status_0()
     trigger.fire();
     assert_eq!(until.await.unwrap(), 0);
     assert!(rig.port_is_free(), "the listener is closed");
-    // A trigger fired twice (a second signal) changes nothing.
-    trigger.fire();
 }
 
 // @spec DSRV-LOC-001, DSRV-LOC-002
@@ -821,4 +822,231 @@ async fn a_location_that_is_not_named_or_not_under_the_temporary_directory_ends_
     );
     assert!(!rig.paths.dir.path().join("logs").exists());
     assert!(!Path::new("/logs").exists());
+}
+
+/// A phase that counts its starts and never ends.
+fn hung(count: &Arc<std::sync::atomic::AtomicUsize>) -> cohost_dashboard::bus::BoxFut<'static, ()> {
+    let count = count.clone();
+    Box::pin(async move {
+        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        std::future::pending::<()>().await;
+    })
+}
+
+/// A phase that ends at once, counting its start.
+fn quick(
+    count: &Arc<std::sync::atomic::AtomicUsize>,
+) -> cohost_dashboard::bus::BoxFut<'static, ()> {
+    let count = count.clone();
+    Box::pin(async move {
+        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    })
+}
+
+// @spec DSRV-PROC-005, DSRV-PROC-006, DSRV-PROC-007
+#[tokio::test(start_paused = true)]
+async fn each_shutdown_phase_has_node_s_own_bound_so_a_hung_phase_takes_nothing_from_the_next() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (hooks, teardown, bus) = (
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicUsize::new(0)),
+    );
+    let (shutdown, trigger) = Shutdown::manual();
+    let mut shutdown = Some(shutdown);
+    trigger.fire();
+    let began = tokio::time::Instant::now();
+    let code = shutdown_sequence(
+        &mut shutdown,
+        ShutdownBounds::node(),
+        hung(&hooks),
+        hung(&teardown),
+        hung(&bus),
+    )
+    .await;
+    assert_eq!(code, 0);
+    // 2 s for the hooks, 5 s for the teardown, 2 s for the bus: every phase ran, each to its own bound.
+    assert_eq!(began.elapsed(), Duration::from_secs(9));
+    assert_eq!(
+        [&hooks, &teardown, &bus].map(|c| c.load(Ordering::SeqCst)),
+        [1, 1, 1]
+    );
+    assert_eq!(ShutdownBounds::node().hooks, Duration::from_secs(2));
+    assert_eq!(ShutdownBounds::node().teardown, Duration::from_secs(5));
+    assert_eq!(ShutdownBounds::node().bus, Duration::from_secs(2));
+
+    // A phase that ends early does not wait for its bound; the others still get all of theirs.
+    let (hooks, teardown, bus) = (
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicUsize::new(0)),
+    );
+    let (shutdown, trigger) = Shutdown::manual();
+    let mut shutdown = Some(shutdown);
+    trigger.fire();
+    let began = tokio::time::Instant::now();
+    shutdown_sequence(
+        &mut shutdown,
+        ShutdownBounds::node(),
+        quick(&hooks),
+        hung(&teardown),
+        quick(&bus),
+    )
+    .await;
+    assert_eq!(began.elapsed(), Duration::from_secs(5));
+}
+
+// @spec DSRV-PROC-008
+#[tokio::test(start_paused = true)]
+async fn a_second_signal_while_the_shutdown_runs_changes_nothing() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (hooks, teardown, bus) = (
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicUsize::new(0)),
+    );
+    let (shutdown, trigger) = Shutdown::manual();
+    let mut shutdown = Some(shutdown);
+    trigger.fire();
+    let began = tokio::time::Instant::now();
+    let signals = async {
+        // Signals at 1 s, in the teardown at 3 s and during the bus at 8 s: none of them restarts, shortens or repeats a phase.
+        for at in [1u64, 3, 8] {
+            tokio::time::sleep_until(began + Duration::from_secs(at)).await;
+            trigger.fire();
+        }
+    };
+    let ended = shutdown_sequence(
+        &mut shutdown,
+        ShutdownBounds::node(),
+        hung(&hooks),
+        hung(&teardown),
+        hung(&bus),
+    );
+    let (code, ()) = tokio::join!(ended, signals);
+    assert_eq!(code, 0);
+    assert_eq!(began.elapsed(), Duration::from_secs(9));
+    assert_eq!(
+        [&hooks, &teardown, &bus].map(|c| c.load(Ordering::SeqCst)),
+        [1, 1, 1]
+    );
+}
+
+/// An executor whose `docker compose up` never ends and tells a test when it begins and when its future is dropped; every other command
+/// answers at once with what a probe reads.
+#[derive(Clone)]
+struct Blocking {
+    entered: Arc<Notify>,
+    dropped: Arc<Mutex<std::sync::mpsc::Sender<()>>>,
+}
+
+struct Cut(Arc<Mutex<std::sync::mpsc::Sender<()>>>);
+
+impl Drop for Cut {
+    fn drop(&mut self) {
+        let _ = self.0.lock().unwrap().send(());
+    }
+}
+
+impl cohost_control::exec::Exec for Blocking {
+    async fn exec(
+        &self,
+        _file: &str,
+        args: &[String],
+        _opts: &cohost_control::exec::ExecOptions,
+    ) -> Result<cohost_control::exec::ExecOutput, cohost_control::exec::ExecError> {
+        let has = |s: &str| args.iter().any(|a| a == s);
+        let out = |s: &str| {
+            Ok(cohost_control::exec::ExecOutput {
+                stdout: s.to_string(),
+                stderr: String::new(),
+            })
+        };
+        if has("up") {
+            let _cut = Cut(self.dropped.clone());
+            self.entered.notify_one();
+            std::future::pending::<()>().await;
+        }
+        if has("ps") {
+            return out("[]");
+        }
+        out("")
+    }
+}
+
+// @spec DSRV-PROC-009, DSRV-PROC-010
+#[test]
+fn a_lifecycle_action_still_running_at_shutdown_is_not_waited_for_and_its_command_is_dropped_with_the_runtime()
+ {
+    let rig = usable();
+    let (entered, (tx, dropped)) = (Arc::new(Notify::new()), std::sync::mpsc::channel());
+    let script = Blocking {
+        entered: entered.clone(),
+        dropped: Arc::new(Mutex::new(tx)),
+    };
+    // The PATH holds one temporary directory with an inert `docker`: the scripted executor answers, nothing is run.
+    let bin = rig.paths.dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let docker = bin.join("docker");
+    std::fs::write(&docker, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&docker, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let path = bin.to_str().unwrap().to_string();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let (mut o, trigger) = rig.start_options();
+        o.stack = Some(Arc::new(move || {
+            let mut c = StackConfig::with_exec(script.clone());
+            c.env = Some([("PATH".to_string(), path.clone())].into());
+            c
+        }));
+        let Started::Running(running) = start_dashboard(o).await else {
+            panic!("{}", rig.log.text());
+        };
+        running.handle.stack().expect("a stack").probe().await;
+        let port = rig.port;
+        let headers = [
+            ("Authorization", format!("Bearer {TOKEN}")),
+            ("Content-Type", "application/json".to_string()),
+        ];
+        let request = tokio::spawn(async move {
+            let h: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            raw(port, "POST", "/services/cortex/start", &h, br#"{"mode":"resume"}"#).await
+        });
+        let mut request = request;
+        tokio::select! {
+            () = entered.notified() => {}
+            answered = &mut request => {
+                let r = answered.unwrap();
+                panic!("the request ended before its command began: {} {}", r.status, r.text());
+            }
+            () = tokio::time::sleep(Duration::from_secs(30)) => panic!("the lifecycle action never reached its command"),
+        }
+        trigger.fire();
+        let began = std::time::Instant::now();
+        let code = tokio::time::timeout(Duration::from_secs(30), running.until_shutdown())
+            .await
+            .expect("the shutdown waited for the running action");
+        assert_eq!(code, 0);
+        assert!(
+            began.elapsed() < Duration::from_secs(5),
+            "the shutdown took {:?}",
+            began.elapsed()
+        );
+        // The listeners were closed, so the client is gone; the action is the server's own task and is not cancelled by that.
+        drop(request);
+        assert!(
+            dropped.try_recv().is_err(),
+            "nothing cut the command before the runtime ended"
+        );
+    });
+    // The process ends the runtime without waiting for what still runs: the command's future is dropped, which is what the real
+    // executor answers with killing its child.
+    runtime.shutdown_background();
+    dropped
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the running command was not dropped with the runtime");
 }

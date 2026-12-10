@@ -2245,11 +2245,17 @@ async fn the_check_follows_the_etag_and_judges_the_section_as_the_store_would_ho
     );
 }
 
-// @spec DSRV-RTE-056, DASH-AV-AVR-024
+// @spec DSRV-RTE-056, DASH-AV-AVR-024, DASH-AV-AVR-029
 #[tokio::test]
 async fn a_dry_run_changes_neither_the_view_nor_the_store_and_a_value_set_outside_goes_live_with_the_next_save()
  {
     let (s, models, _data) = avatar_site(&[], &[("Hana.vrm", vrm_bytes(VRM_OK))]).await;
+    let pages_told = Arc::new(AtomicUsize::new(0));
+    let told = pages_told.clone();
+    models.applied.on_change(move |_| {
+        told.fetch_add(1, Ordering::SeqCst);
+    });
+    let before = s.snapshot();
     let r = s
         .put(
             "/config/renderer?dryRun=1",
@@ -2261,6 +2267,12 @@ async fn a_dry_run_changes_neither_the_view_nor_the_store_and_a_value_set_outsid
     assert_eq!(
         (models.applied.get().model, models.applied.get().zoom),
         (None, 1.0)
+    );
+    assert_eq!(s.snapshot(), before, "a dry run writes nothing");
+    assert_eq!(
+        pages_told.load(Ordering::SeqCst),
+        0,
+        "a dry run pushes the view to no open page"
     );
     s.set_key("renderer.zoom", json!(2.5));
     assert_eq!(

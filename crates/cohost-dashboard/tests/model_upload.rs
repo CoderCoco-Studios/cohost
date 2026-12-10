@@ -837,7 +837,7 @@ async fn the_body_is_written_to_an_incoming_file_as_it_arrives_and_the_stored_fi
     assert!(r.incoming().is_empty());
 }
 
-// @spec DSRV-RTE-101
+// @spec DSRV-RTE-101, DASH-AV-MDL-023
 #[tokio::test]
 async fn an_upload_that_sends_no_byte_for_the_idle_limit_is_408_with_its_file_removed_and_its_slot_freed()
  {

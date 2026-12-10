@@ -7,15 +7,22 @@
 // docs/arrows/dashboard-server.md and exits 1 when a median or a 95th percentile, to the one decimal place the rows hold, is greater than its
 // recorded figure; it compares only the workload the figures were recorded on, so `--compare` with a `--settle` other than 10 is refused. A
 // bad argument exits 2 before anything is measured. The workload: a settings store seeded from `config/`, a control token, the two ports
-// chosen free, no Docker and no stack, so the server's stack probe fails as it does on a machine with Docker stopped. The store and its key
-// file live in a temporary directory that is removed when the script ends, by an error or a signal it can handle included.
+// chosen free, no Docker and no stack, so the server's stack probe fails as it does on a machine with Docker stopped.
+//
+// Every launch, the Node server's and the binary's alike, is confined to one temporary workspace the script makes: its working directory, its
+// workspace root (`COHOST_TEST_ROOT`, with the `pnpm-workspace.yaml` the Node server finds it by), the settings store, the key file, a copy of
+// the built UI and the example configuration all lie below it; its `PATH` holds one directory with an inert `docker` that answers as a stopped
+// daemon does; its `REDIS_URL` names port 1, where nothing listens, so no bus is reached, and the voice, speech and Ollama URLs name the same
+// port; its environment is built here and holds nothing of the caller's, with `COHOST_TEST_ENV` set. The directory is removed when the script
+// ends, by an error or a signal it can handle included.
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, cpSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openStore } from "../../packages/store/src/index.js";
+import { over, recorded, rssLabel, START_LABEL } from "./dashboard-bench-record.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 /** The least number of launches each figure is taken over, and the settle time of the resident set (DSRV-GATE-001). */
@@ -88,22 +95,41 @@ const accepts = (port: number): Promise<boolean> => new Promise((resolve) => {
   c.once("error", () => resolve(false));
 });
 
-interface Rig { env: NodeJS.ProcessEnv; port: number; lan: number }
+interface Rig { env: NodeJS.ProcessEnv; cwd: string; port: number; lan: number }
+/** The port nothing listens on (tcpmux, reserved): every URL a launch is given for a service or a bus names it. */
+const NOTHING = "127.0.0.1:1";
 async function rig(): Promise<Rig> {
   work = mkdtempSync(join(tmpdir(), "dashboard-bench-"));
-  const dataDir = join(work, "data");
-  const keyFile = join(work, "keys", "master.key");
+  const ws = join(work, "ws");
+  mkdirSync(ws, { recursive: true });
+  writeFileSync(join(ws, "pnpm-workspace.yaml"), "packages: []\n");
+  // A copy, not a link: the binary refuses a UI directory that resolves outside the temporary directory.
+  cpSync(join(root, "services/dashboard/dist-ui"), join(ws, "services/dashboard/dist-ui"), { recursive: true });
+  const dataDir = join(ws, "data");
+  const keyFile = join(ws, "keys", "master.key");
+  const configDir = join(work, "config");
+  mkdirSync(configDir, { recursive: true });
+  for (const f of readdirSync(join(root, "config")).filter((n) => n.includes(".example."))) copyFileSync(join(root, "config", f), join(configDir, f));
+  const bin = join(work, "bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "docker"), `#!/bin/sh\necho "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2\nexit 1\n`);
+  chmodSync(join(bin, "docker"), 0o755);
   const [port, lan] = [await freePort(), await freePort()];
   const store = await openStore({ dataDir, keyFile, seedDir: join(root, "config"), notice: quiet, warn: () => undefined });
   store.setToken("token-that-is-long-enough-for-the-dashboard-bench-32");
   for (const [k, v] of [["dashboard.port", port], ["dashboard.lan_port", lan]] as const) if (!store.setKey(k, v).ok) throw new Error(`cannot set ${k}`);
   store.close();
-  return { env: { ...process.env, COHOST_TEST_ENV: "1", COHOST_DATA_DIR: dataDir, COHOST_KEY_FILE: keyFile }, port, lan };
+  const env: NodeJS.ProcessEnv = {
+    PATH: bin, HOME: work, TMPDIR: work,
+    COHOST_TEST_ENV: "1", COHOST_DATA_DIR: dataDir, COHOST_KEY_FILE: keyFile, CONFIG_DIR: configDir, COHOST_TEST_ROOT: ws,
+    REDIS_URL: `redis://${NOTHING}`, VOICE_URL: `http://${NOTHING}`, TTS_URL: `http://${NOTHING}`, OLLAMA_URL: `http://${NOTHING}`,
+  };
+  return { env, cwd: ws, port, lan };
 }
 
 function launch(r: Rig): ChildProcess {
   const [bin, ...args] = CMD;
-  const c = spawn(bin!, args, { env: r.env, stdio: "ignore", cwd: root });
+  const c = spawn(bin!, args, { env: r.env, stdio: "ignore", cwd: r.cwd });
   c.once("error", () => undefined); // a program that cannot be started is reported by `listening`
   running = c;
   return c;
@@ -154,16 +180,8 @@ async function residentSet(r: Rig): Promise<number> {
   } finally { await stop(c); }
 }
 
-/** The recorded Node figures: the rows of the dashboard baseline table of the arrow document, by their label. */
-function recorded(): Record<string, { median: number; p95: number }> {
-  const doc = readFileSync(join(root, "docs/arrows/dashboard-server.md"), "utf8");
-  const out: Record<string, { median: number; p95: number }> = {};
-  for (const m of doc.matchAll(/^\s*\| (.+?) \| ([\d.]+) (?:ms|MiB) \| ([\d.]+) (?:ms|MiB) \| \d+ \|$/gm)) out[m[1]!] = { median: Number(m[2]), p95: Number(m[3]) };
-  return out;
-}
-
-const START = "Process start to both listeners accepting connections";
-const RSS = `Resident set after the server has been up ${SETTLE} s with the UI's files fetched and one \`/ws\` client connected`;
+const START = START_LABEL;
+const RSS = rssLabel(SETTLE);
 async function measure(): Promise<Record<string, { median: number; p95: number; unit: string; n: number }>> {
   const r = await rig();
   const starts: number[] = [];
@@ -182,16 +200,14 @@ try { got = await measure(); } catch (err) {
   console.error(`dashboard-bench: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
 }
-const want = COMPARE ? recorded() : {};
+const want = COMPARE ? recorded(readFileSync(join(root, "docs/arrows/dashboard-server.md"), "utf8")) : {};
 let failed = false;
 console.log("figure | median | p95 | runs | recorded median | recorded p95");
 for (const [label, g] of Object.entries(got)) {
   const w = want[label];
   if (COMPARE && w === undefined) { console.log(`${label} | none recorded`); failed = true; continue; }
-  // A figure is compared as it is printed and recorded, to one decimal place, so a run equal to its row is not over it.
-  const shown = (x: number): number => Number(x.toFixed(1));
-  const over = w === undefined ? [] : [shown(g.median) > w.median ? "median" : "", shown(g.p95) > w.p95 ? "95th percentile" : ""].filter((x) => x !== "");
-  if (over.length > 0) failed = true;
-  console.log(`${label} | ${g.median.toFixed(1)} ${g.unit} | ${g.p95.toFixed(1)} ${g.unit} | ${g.n} | ${w?.median ?? "-"} | ${w?.p95 ?? "-"}${over.length > 0 ? `  <-- over the recorded ${over.join(" and ")}` : ""}`);
+  const beyond = w === undefined ? [] : over(g, w);
+  if (beyond.length > 0) failed = true;
+  console.log(`${label} | ${g.median.toFixed(1)} ${g.unit} | ${g.p95.toFixed(1)} ${g.unit} | ${g.n} | ${w?.median ?? "-"} | ${w?.p95 ?? "-"}${beyond.length > 0 ? `  <-- over the recorded ${beyond.join(" and ")}` : ""}`);
 }
 process.exit(failed ? 1 : 0);

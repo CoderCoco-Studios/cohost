@@ -6,6 +6,9 @@
 //   events-schemas.json  for every event type, a structural fingerprint of its zod schema (members in order, optionality, defaults, types,
 //                        bounds, enum and literal values, regex sources, union branches, strictness, one hash for each refinement), which
 //                        the drift test and the Rust catalog test hold to the committed text.
+//   frames-cases.json    avatar-frame entries' `data` texts, each with what the real `decodeAvatarFrame` of `avatar-frame.ts` makes of it:
+//                        the JSON text of the frame it returns (members in the schema's order) or null when it drops the entry
+//                        (DSRV-EVT-012).
 //   envelope-cases.json  stream entries as the real `Bus.recent` reads them (the event, or null when it drops the entry) and
 //                        publishes as the real `Bus.publish` writes them (the entry's fields, or null when it refuses).
 // Run from a checkout with its dependencies and addons built, to rewrite the files:
@@ -16,6 +19,8 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Bus, EventPayloads } from "../../../../packages/bus/src/index.js";
+import { decodeAvatarFrame } from "../../../../packages/bus/src/avatar-frame.js";
+import { EMOTIONS } from "../../../../packages/config/src/index.js";
 import type { BusTransport, RawEntry } from "../../../../packages/bus/src/transport.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -597,6 +602,113 @@ function coverageWalk(s: unknown, v: unknown, covered: Map<object, Set<string>>)
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------- avatar frames
+
+/** The members of a frame in the schema's order, each in the middle of its range, and the range of each number (BUS-AVF-002). */
+const FRAME_BASE: [string, number | string][] = [
+  ["mouthOpen", 0.5], ["mouthSmile", 0.25], ["headX", 12.5], ["headY", -30], ["headZ", 0], ["eyeX", -0.5], ["eyeY", 0.75], ["blink", 0.1],
+  ["emotion", "happy"], ["intensity", 0.8], ["expression", "smile"],
+];
+const FRAME_RANGES: Record<string, [number, number]> = {
+  mouthOpen: [0, 1], mouthSmile: [0, 1], headX: [-90, 90], headY: [-90, 90], headZ: [-90, 90], eyeX: [-1, 1], eyeY: [-1, 1], blink: [0, 1], intensity: [0, 1],
+};
+
+/** A frame text from the base with some members replaced (a `Raw` or a value) or removed (`undefined`) and others added, in the order given. */
+function frameText(over: Record<string, J | undefined> = {}, order?: string[]): string {
+  const members = new Map<string, J>(FRAME_BASE.map(([k, v]) => [k, v]));
+  for (const [k, v] of Object.entries(over)) { if (v === undefined) members.delete(k); else members.set(k, v); }
+  const keys = order ?? [...members.keys()];
+  return render(Object.fromEntries(keys.filter((k) => members.has(k)).map((k) => [k, members.get(k) as J])) as J);
+}
+
+/** A small deterministic generator, so that a regenerated corpus is the committed one. */
+function prng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Avatar-frame `data` texts: the valid ones over the ranges and the enum, each boundary, each wrong type, unknown and missing members,
+ * numbers JSON cannot hold, odd JSON, and seeded mixtures of them. */
+function frameTexts(): string[] {
+  const out: string[] = [frameText()];
+  const numbers = Object.keys(FRAME_RANGES);
+  const WRONG: J[] = ["0.5", "", "a", null, true, false, [], [0.5], {}, { a: 1 }, new Raw("[[[]]]")];
+  const ODD_NUMBERS = ["0", "-0", "0.0", "-0.0", "1", "1.0", "1e0", "1E0", "1e-0", "0.5e0", "5e-1", "0.50", "5e-7", "1e-7", "0.000001", "1e-6", "9.999999999999999e-7", "0.30000000000000004", "0.1", "0.2", "0.7", "0.9999999999999999", "1.0000000000000002", "-1.0000000000000002", "90.00000000000001", "-90.00000000000001", "89.99999999999999", "-89.99999999999999", "1e999", "-1e999", "1e-999", "-1e-999", "5e-324", "-5e-324", "4.9e-324", "1.7976931348623157e308", "-1.7976931348623157e308", "1e308", "1e400", "100", "-100", "2", "-2", "0.1e1", "10e-1", "100e-2", "12345678901234567890", "0.00000000000000000001", "1e21", "1e-21", "-0e5", "0e999"];
+  // Each number member at each of the boundaries and just outside them.
+  for (const k of numbers) {
+    const [lo, hi] = FRAME_RANGES[k] as [number, number];
+    const edges = [lo, hi, (lo + hi) / 2, lo + 1e-9, hi - 1e-9, Math.sign(lo) * Math.abs(lo) * 0.5, 0, -0];
+    for (const v of edges) out.push(frameText({ [k]: new Raw(Object.is(v, -0) ? "-0" : String(v)) }));
+    for (const v of [lo - 1e-9, hi + 1e-9, lo - 1, hi + 1, lo * 2 - 1, hi * 2 + 1, Infinity, -Infinity, NaN]) out.push(frameText({ [k]: new Raw(String(v)) }));
+    for (const n of ODD_NUMBERS) out.push(frameText({ [k]: new Raw(n) }));
+    for (const w of WRONG) out.push(frameText({ [k]: w }));
+    out.push(frameText({ [k]: undefined }), frameText({ [k]: new Raw("NaN") }), frameText({ [k]: new Raw("Infinity") }), frameText({ [k]: new Raw("-Infinity") }), frameText({ [k]: new Raw("0x10") }), frameText({ [k]: new Raw("+0.5") }), frameText({ [k]: new Raw(".5") }), frameText({ [k]: new Raw("5.") }), frameText({ [k]: new Raw("01") }));
+  }
+  // The emotions, and near misses of them.
+  for (const e of EMOTIONS) out.push(frameText({ emotion: e }), frameText({ emotion: e.toUpperCase() }), frameText({ emotion: `${e} ` }), frameText({ emotion: ` ${e}` }), frameText({ emotion: e.slice(1) }));
+  for (const e of ["", "neutral2", "Happy", "HAPPY", "happy\u0000", "joy", "constructor", "__proto__", "toString", "hasOwnProperty", "ａngry"]) out.push(frameText({ emotion: e }));
+  for (const w of WRONG) out.push(frameText({ emotion: w }), frameText({ expression: w }));
+  out.push(frameText({ emotion: 1 }), frameText({ emotion: 0 }), frameText({ expression: 0 }), frameText({ emotion: undefined }), frameText({ expression: undefined }));
+  // Expressions: lengths in UTF-16 units, escapes, surrogates and what JSON.stringify writes back.
+  for (const e of ["", "a", "x".repeat(63), "x".repeat(64), "x".repeat(65), "x".repeat(1000), "é".repeat(64), "é".repeat(65), "\u{1F600}".repeat(32), "\u{1F600}".repeat(33), "\u{1F600}".repeat(32) + "x", "a\u{1F600}".repeat(21), "\u0000", "\u001f", "\u007f", "\u0080", "\u2028", "\u2029", "\ufeff", "\ufffd", "\"", "\\", "/", "a\nb", "a\tb", "\u00a0", "\ud7ff", "\ue000", "<script>", "'", "`", "constructor", "__proto__"]) out.push(frameText({ expression: e }));
+  // The 64-unit bound (z.string().max(64) counts UTF-16 units): 64 and 65 code points of each width, a pair or a lone surrogate at the boundary.
+  const ASTRAL = "\u{1F600}";
+  for (const e of [ASTRAL.repeat(64), ASTRAL.repeat(65), "\u4e2d".repeat(64), "\u4e2d".repeat(65), "x".repeat(62) + ASTRAL, "x".repeat(63) + ASTRAL, "x".repeat(63) + ASTRAL + "x", ASTRAL.repeat(31) + "\ud83d", ASTRAL.repeat(31) + "\ude00", ASTRAL.repeat(31) + "\ud83d\ud83d", ASTRAL.repeat(31) + "xx", ASTRAL.repeat(32) + "\ud83d", ASTRAL.repeat(32) + "\ude00", "x".repeat(63) + "\ud83d", "x".repeat(63) + "\ude00", "x".repeat(64) + "\ud83d", "x".repeat(64) + "\ude00", "\ud83d" + "x".repeat(63), "\ude00" + "x".repeat(63), "\ud83d" + "x".repeat(64), ASTRAL + "x".repeat(62), ASTRAL + "x".repeat(63), "a" + ASTRAL.repeat(31) + "\ud83d", "a" + ASTRAL.repeat(31) + "\ud83d\ude00"]) out.push(frameText({ expression: e }));
+  for (const raw of ['"\\ud800"', '"\\udc00"', '"\\ud83d"', '"\\ud83d\\ude00"', '"\\ude00\\ud83d"', '"\\u0041"', '"\\u00e9"', '"\\/"', '"\\b\\f\\n\\r\\t"', '"\\u2028\\u2029"', '"\\ud800\\ud800"', `"${"\\ud83d\\ude00".repeat(32)}"`, `"${"\\ud83d\\ude00".repeat(33)}"`, `"${"\\ud800".repeat(64)}"`, `"${"\\ud800".repeat(65)}"`, `"${"\\u0041".repeat(64)}"`, `"${"\\u0041".repeat(65)}"`, '"\\x41"', '"\\u00"', '"\\uZZZZ"', '"a\nb"', '"\t"', '"\u0001"', '"unterminated', "'single'"]) out.push(frameText({ expression: new Raw(raw) }));
+  // Members in another order, repeated members (the last one wins), unknown members, a missing member, nothing but some members.
+  const names = FRAME_BASE.map(([k]) => k);
+  out.push(frameText({}, names.toReversed()), frameText({}, ["expression", "emotion", ...names.slice(0, 9)]), frameText({}, ["emotion", "mouthOpen", ...names.filter((n) => n !== "emotion" && n !== "mouthOpen")]));
+  const body = names.map((k) => `${JSON.stringify(k)}:${render(FRAME_BASE.find(([n]) => n === k)?.[1] as J)}`);
+  out.push(`{${body.join(",")},"mouthOpen":2}`, `{"mouthOpen":2,${body.join(",")}}`, `{"mouthOpen":0.5,"mouthOpen":3,${body.slice(1).join(",")}}`, `{"emotion":"nope",${body.join(",")}}`, `{"expression":"x",${body.join(",")}}`,
+    // Deliberately not JSON (a JS expression where a value belongs), kept as the one case of its kind among the repeated members.
+    `{"expression":"x".repeat(1),${body.join(",")}}`);
+  for (const extra of ['"extra":1', '"extra":null', '"":1', '"mouthopen":0.5', '"MouthOpen":0.5', '"__proto__":{}', '"__proto__":1', '"constructor":1', '"toString":1', '"mouthOpen ":1', '"\\u006douthOpen":0.5', '"expression2":""', '"timestamp":1', '"type":"avatar"', '"nested":{"a":[1,2,{"b":null}]}', `"deep":${"[".repeat(600)}${"]".repeat(600)}`, `"deep":${"[".repeat(100)}${"]".repeat(100)}`]) out.push(`{${body.join(",")},${extra}}`, `{${extra},${body.join(",")}}`);
+  for (const k of names) for (const extra of ['"extra":1', '"__proto__":1']) out.push(`{${body.filter((b) => !b.startsWith(`${JSON.stringify(k)}:`)).join(",")},${extra}}`);
+  for (let n = 0; n <= names.length; n++) out.push(`{${body.slice(0, n).join(",")}}`, `{${body.slice(n).join(",")}}`);
+  // Texts that are not a frame, are not JSON, or are JSON that JSON.parse and the crate could read differently.
+  const good = frameText();
+  for (const t of ["", " ", "{", "}", "{}", "[]", "[{}]", "null", "true", "false", "0", "1", '""', '"x"', "NaN", "Infinity", "-Infinity", "undefined", "{'a':1}", "{a:1}", `${good},`, `${good}x`, `${good} ${good}`, ` \n\t\r${good}\n `, `\ufeff${good}`, `\u00a0${good}`, `\u2028${good}`, `\f${good}`, `${good}\u0000`, good.replace("}", ",}"), good.replace("{", "{,"), good.replace(/:/, "::"), good.replace(/"/, "'"), good.replace(",", ";"), good.slice(0, -1), good.slice(1), good.slice(0, 40), `[${good}]`, `{"frame":${good}}`, JSON.stringify(good), `"${good.replaceAll('"', '\\"')}"`, `${good}${"\n".repeat(100)}`, "{\"mouthOpen\":0.5,\"mouthSmile\":0.25,\"headX\":1,\"headY\":1,\"headZ\":1,\"eyeX\":0,\"eyeY\":0,\"blink\":0,\"emotion\":\"neutral\",\"intensity\":0,\"expression\":\"\"}", "{\"mouthOpen\":1,\"mouthSmile\":1,\"headX\":90,\"headY\":-90,\"headZ\":90,\"eyeX\":1,\"eyeY\":-1,\"blink\":1,\"emotion\":\"angry\",\"intensity\":1,\"expression\":\"x\"}"]) out.push(t);
+  for (const t of ["[".repeat(100) + "]".repeat(100), "[".repeat(600) + "]".repeat(600), "[".repeat(5000), `{"a":${"{\"a\":".repeat(600)}1${"}".repeat(600)}}`]) out.push(t);
+  // Seeded mixtures: a few members replaced with values of other kinds, and members dropped or added.
+  const rand = prng(0xa7a7a7);
+  const pool: (() => J)[] = [
+    () => new Raw(ODD_NUMBERS[Math.floor(rand() * ODD_NUMBERS.length)] as string),
+    () => rand() * 4 - 2,
+    () => Math.round(rand() * 200 - 100) / 10,
+    () => (rand() < 0.5 ? 0 : 1),
+    () => WRONG[Math.floor(rand() * WRONG.length)] as J,
+    () => (EMOTIONS as readonly string[])[Math.floor(rand() * EMOTIONS.length)] as string,
+    () => "x".repeat(Math.floor(rand() * 80)),
+    () => rand() * 90 - 45,
+  ];
+  for (let i = 0; i < 400; i++) {
+    const over: Record<string, J | undefined> = {};
+    const changes = 1 + Math.floor(rand() * 4);
+    for (let c = 0; c < changes; c++) {
+      const k = names[Math.floor(rand() * names.length)] as string;
+      const roll = rand();
+      over[k] = roll < 0.1 ? undefined : (pool[Math.floor(rand() * pool.length)] as () => J)();
+    }
+    if (rand() < 0.1) over[`extra${i}`] = 1;
+    out.push(frameText(over, rand() < 0.3 ? names.toSorted(() => rand() - 0.5).concat(Object.keys(over).filter((k) => !names.includes(k))) : undefined));
+  }
+  return out;
+}
+
+/** Each text with what `decodeAvatarFrame` makes of an entry holding it: the frame's JSON text, or null. */
+function frameCases(): [string, string | null][] {
+  return frameTexts().map((text) => {
+    const frame = decodeAvatarFrame(["ts", "1", "data", text]);
+    return [text, frame === null ? null : JSON.stringify(frame)];
+  });
+}
+
 // -------------------------------------------------------------------------------------------------------------- envelope
 
 /** A transport that answers only what `Bus.recent` and `Bus.publish` ask of it. */
@@ -681,13 +793,14 @@ async function envelopeCases(events: Case[]): Promise<{ decode: [Entry, string |
 const line = (v: unknown): string => `  ${JSON.stringify(v)}`;
 
 /** The golden files' text, from the schemas and the bus as they are now. */
-export async function generate(): Promise<{ "events-cases.json": string; "events-schemas.json": string; "envelope-cases.json": string }> {
+export async function generate(): Promise<{ "events-cases.json": string; "events-schemas.json": string; "envelope-cases.json": string; "frames-cases.json": string }> {
   const { cases, schemas } = eventCases();
   const env = await envelopeCases(cases);
   const events = `{\n"types": ${JSON.stringify(Object.keys(EventPayloads))},\n"cases": [\n${cases.map(line).join(",\n")}\n]\n}\n`;
   const fingerprints = `{\n${Object.entries(schemas).map(([type, f]) => `  ${JSON.stringify(type)}: ${JSON.stringify(f)}`).join(",\n")}\n}\n`;
   const envelope = `{\n"publishNow": ${PUBLISH_NOW},\n"decode": [\n${env.decode.map(line).join(",\n")}\n],\n"publish": [\n${env.publish.map(line).join(",\n")}\n]\n}\n`;
-  return { "events-cases.json": events, "events-schemas.json": fingerprints, "envelope-cases.json": envelope };
+  const frames = `{\n"cases": [\n${frameCases().map(line).join(",\n")}\n]\n}\n`;
+  return { "events-cases.json": events, "events-schemas.json": fingerprints, "envelope-cases.json": envelope, "frames-cases.json": frames };
 }
 
 if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {

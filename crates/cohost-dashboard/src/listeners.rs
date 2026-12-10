@@ -576,6 +576,7 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
     let limits = matches!(shared.kind, Kind::Lan | Kind::Recovery { .. });
     let verdict = {
         let conn = http1::Builder::new()
+            .max_header_size(MAX_HEAD)
             .serve_connection(io, svc)
             .with_upgrades();
         tokio::pin!(conn);
@@ -775,6 +776,12 @@ async fn bind(
         },
     }
 }
+
+/// The most bytes a request's line, header lines and closing blank line may be together, on every listener: 16 KiB, the order of Node's
+/// `maxHeaderSize` (DSRV-HTTP-006). Past it hyper answers 431 and closes the connection, so that a client holding many connections open
+/// makes the server buffer tens of KiB for each and not the 408 KiB of hyper's default. Neither this server nor Node caps the number of
+/// connections.
+const MAX_HEAD: usize = 16 * 1024;
 
 /// How long the accept loop waits after an accept fails.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(50);

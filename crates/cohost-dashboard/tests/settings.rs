@@ -212,6 +212,28 @@ impl Site {
         std::os::unix::fs::symlink(&elsewhere, self.root.join("data")).unwrap();
     }
 
+    /// Another program's write to the store's file, past the store's validation: the document of a section as given, the revision raised.
+    fn raw_section(&self, path: &str, edit: impl FnOnce(&mut Value)) {
+        let c = rusqlite::Connection::open(self.dir.path().join("data/store/cohost.db")).unwrap();
+        c.busy_timeout(Duration::from_secs(5)).unwrap();
+        let text: String = c
+            .query_row("SELECT doc FROM sections WHERE path = ?1", [path], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let mut doc: Value = serde_json::from_str(&text).unwrap();
+        edit(&mut doc);
+        c.execute(
+            "UPDATE sections SET doc = ?2 WHERE path = ?1",
+            (path, doc.to_string()),
+        )
+        .unwrap();
+        c.execute_batch(
+            "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'revision'",
+        )
+        .unwrap();
+    }
+
     /// A second connection to the store's file, holding the write lock until it is dropped or rolled back.
     fn hold_write_lock(&self) -> rusqlite::Connection {
         let c = rusqlite::Connection::open(self.dir.path().join("data/store/cohost.db")).unwrap();
@@ -437,7 +459,7 @@ async fn refusals_come_in_order_origin_then_the_gate_then_the_size_then_utf8_the
     assert!(s.projected().is_empty());
 }
 
-// @spec DSRV-RTE-032, DSRV-EVT-014
+// @spec DSRV-RTE-032, DSRV-EVT-014, DASH-SET-EXP-004
 #[tokio::test]
 async fn a_body_that_is_not_json_or_not_etag_string_and_expressions_object_is_400_with_one_issue_and_nothing_is_written()
  {
@@ -474,7 +496,7 @@ async fn a_body_that_is_not_json_or_not_etag_string_and_expressions_object_is_40
     assert!(s.projected().is_empty(), "no projection is written");
 }
 
-// @spec DSRV-RTE-033
+// @spec DSRV-RTE-033, DASH-SET-EXP-004
 #[tokio::test]
 async fn a_document_the_schema_refuses_is_400_with_each_issue_under_expressions_and_nothing_is_written()
  {
@@ -519,7 +541,35 @@ async fn a_document_the_schema_refuses_is_400_with_each_issue_under_expressions_
     );
 }
 
-// @spec DSRV-RTE-033, DSRV-RTE-027
+// @spec DSRV-RTE-033, DASH-SET-EXP-004
+#[tokio::test]
+async fn an_issue_the_stores_write_finds_in_the_stored_settings_comes_with_the_answer_at_that_settings_own_path_and_nothing_is_written()
+ {
+    let s = site(&[]).await;
+    s.raw_section("llm", |doc| doc["temperature"] = json!(99));
+    let before = s.snapshot();
+    let r = s
+        .put(&json!({"etag": s.etag(), "expressions": map()}))
+        .await;
+    assert_eq!(r.status, 400, "{}", r.text());
+    let body = json_body(&r);
+    assert_eq!(body["ok"], false);
+    let paths: Vec<&str> = body["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["path"].as_str().unwrap())
+        .collect();
+    assert!(paths.contains(&"llm.temperature"), "{paths:?}");
+    assert!(
+        paths.iter().all(|p| !p.starts_with("expressions.")),
+        "the document itself is valid"
+    );
+    assert_eq!(s.snapshot(), before);
+    assert!(s.projected().is_empty());
+}
+
+// @spec DSRV-RTE-033, DSRV-RTE-027, DASH-SET-EXP-004
 #[tokio::test]
 async fn a_stale_etag_is_409_with_the_current_revision_and_an_etag_is_a_revision_only_as_ascii_digits()
  {
@@ -552,7 +602,7 @@ async fn a_stale_etag_is_409_with_the_current_revision_and_an_etag_is_a_revision
     assert_eq!(r.status, 200, "{}", r.text());
 }
 
-// @spec DSRV-RTE-033
+// @spec DSRV-RTE-033, DASH-SET-EXP-004
 #[test]
 fn the_expected_revision_is_the_number_the_digits_make_and_minus_one_for_any_other_text() {
     assert_eq!(expected_revision("007"), 7.0);
@@ -834,7 +884,7 @@ fn the_binary_reads_the_test_root_in_a_test_run_and_ignores_it_outside_one() {
     assert_eq!(root_from_env(Some(OsString::new()), root()), None);
 }
 
-// @spec DSRV-RTE-039, DSRV-RTE-040, DSRV-LOC-001
+// @spec DSRV-RTE-039, DSRV-RTE-040, DSRV-LOC-001, DSRV-PROC-001
 #[test]
 fn the_binary_in_the_test_environment_without_a_root_refuses_before_it_opens_the_store() {
     let dir = tempfile::tempdir().unwrap();

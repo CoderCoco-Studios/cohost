@@ -378,7 +378,7 @@ const FRAME_RANGES: [(&str, (f64, f64)); 8] = [
 ];
 
 /// `AvatarFrameSchema.safeParse` (BUS-AVF-002): exactly the eleven members, numbers in their ranges, one of the nine emotions and an
-/// expression of at most 64 UTF-16 code units; the frame it returns has the members in the schema's order. The `Err` is the reason a
+/// expression of at most 64 code points; the frame it returns has the members in the schema's order. The `Err` is the reason a
 /// warning names (DSRV-RTE-111, DSRV-EVT-012).
 // @spec DSRV-RTE-111, DASH-AV-AVR-034
 pub fn validate_frame(raw: &Json) -> Result<Json, String> {
@@ -407,7 +407,9 @@ pub fn validate_frame(raw: &Json) -> Result<Json, String> {
     }
     out.push(("intensity", number("intensity", UNIT)?));
     match raw.get("expression") {
-        Some(Json::Str(e)) if e.utf16_len() <= 64 => out.push(("expression", Json::Str(e.clone()))),
+        Some(Json::Str(e)) if e.code_point_len() <= 64 => {
+            out.push(("expression", Json::Str(e.clone())))
+        }
         Some(Json::Str(_)) => return Err("expression is over 64 characters".into()),
         Some(_) => return Err("expression is not a string".into()),
         None => return Err("expression is required".into()),

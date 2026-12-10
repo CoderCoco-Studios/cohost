@@ -4,7 +4,7 @@
 mod common;
 use cohost_bus::BusError;
 use cohost_bus::transport::StreamEntry;
-use cohost_dashboard::avatar_frames::{FrameReader, tail};
+use cohost_dashboard::avatar_frames::{FrameReader, decode_entry, tail};
 use cohost_dashboard::bus::{BoxFut, FrameHandler};
 use cohost_dashboard::events::Json;
 use std::collections::VecDeque;
@@ -364,6 +364,49 @@ async fn an_entry_that_does_not_decode_is_dropped_and_the_rest_of_its_read_is_de
     stop();
 }
 
+/// What `Buffer.toString("utf8")` makes of each byte sequence in a `data` field's expression, as a Node 24 process printed it: one U+FFFD
+/// for each maximal invalid prefix, as `String::from_utf8_lossy` does, so the reader needs no conversion of its own.
+// @spec DSRV-WS-020, DSRV-EVT-012
+#[test]
+fn a_data_field_that_is_not_utf_8_is_read_with_one_replacement_character_for_each_invalid_prefix_as_a_node_buffer_reads_it()
+ {
+    let at = frame_text("0.5").find("\"expression\":\"").unwrap() + 14;
+    let cases: [(&[u8], &str); 11] = [
+        (&[0xff], "\u{fffd}"),
+        (&[0xc3], "\u{fffd}"),
+        (&[0xe2, 0x82], "\u{fffd}"),
+        (&[0xf0, 0x9f, 0x98], "\u{fffd}"),
+        (&[0xc0, 0x80], "\u{fffd}\u{fffd}"),
+        (&[0xed, 0xa0, 0x80], "\u{fffd}\u{fffd}\u{fffd}"),
+        (
+            &[0xf4, 0x90, 0x80, 0x80],
+            "\u{fffd}\u{fffd}\u{fffd}\u{fffd}",
+        ),
+        (&[0xc3, 0x28], "\u{fffd}("),
+        (&[0x80], "\u{fffd}"),
+        (&[0xe2, 0x82, 0x41], "\u{fffd}A"),
+        (&[0xf0, 0x9f, 0x98, 0x80], "\u{1f600}"),
+    ];
+    for (invalid, want) in cases {
+        let mut data = frame_text("0.5").into_bytes();
+        for (i, b) in invalid.iter().enumerate() {
+            data.insert(at + i, *b);
+        }
+        let got = decode_entry(&raw_entry("1-0", vec![(bytes("data"), data)]))
+            .map(|f| f.stringify())
+            .unwrap_or_else(|| panic!("{invalid:02x?} was dropped"));
+        assert_eq!(
+            got,
+            canon("0.5").replace("\"expression\":\"\"", &format!("\"expression\":\"{want}\"")),
+            "{invalid:02x?}"
+        );
+    }
+    // A byte that is not UTF-8 outside a string is not JSON once it is replaced, so the entry is dropped.
+    let mut data = frame_text("0.5").into_bytes();
+    data.insert(0, 0xff);
+    assert!(decode_entry(&raw_entry("1-0", vec![(bytes("data"), data)])).is_none());
+}
+
 // @spec DSRV-WS-021
 #[tokio::test(start_paused = true)]
 async fn a_read_with_no_decoded_entry_reads_on_for_the_rest_of_its_block() {
@@ -691,4 +734,38 @@ async fn a_batch_a_read_returns_as_the_port_closes_is_not_delivered() {
     ended(task).await;
     assert!(got.lock().unwrap().is_empty());
     assert_eq!(r.closes(), 1);
+}
+
+// @spec DSRV-EVT-012, DSRV-RTE-111
+#[test]
+fn every_entry_of_the_corpus_is_kept_or_dropped_and_returned_as_the_text_decode_avatar_frame_gave()
+{
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/frames-cases.json");
+    let golden: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("the golden file"))
+            .expect("it is JSON");
+    let cases = golden["cases"].as_array().expect("cases");
+    let kept = cases.iter().filter(|c| !c[1].is_null()).count();
+    assert!(cases.len() > 1000, "the corpus is {} cases", cases.len());
+    assert!(
+        kept > 300 && kept < cases.len(),
+        "{kept} of them are valid frames"
+    );
+    let mut bad = Vec::new();
+    for case in cases {
+        let (text, want) = (case[0].as_str().unwrap(), case[1].as_str());
+        let got = decode_entry(&entry("1-0", text)).map(|f| f.stringify());
+        if got.as_deref() != want {
+            let shown: String = text.chars().take(160).collect();
+            bad.push(format!("{shown:?}\n  zod: {want:?}\n  crate: {got:?}"));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{} of {} cases differ from zod; the first:\n{}",
+        bad.len(),
+        cases.len(),
+        bad.iter().take(12).cloned().collect::<Vec<_>>().join("\n")
+    );
 }

@@ -10,12 +10,12 @@ import { fileURLToPath } from "node:url";
 
 const golden = join(dirname(fileURLToPath(import.meta.url)), "../../../crates/cohost-dashboard/tests/golden");
 
-// @spec DSRV-EVT-008, DSRV-EVT-015, DSRV-EVT-017
+// @spec DSRV-EVT-008, DSRV-EVT-012, DSRV-EVT-015, DSRV-EVT-017
 test("the committed golden files of the event schemas equal what the generator records from events.ts now", async () => {
   const generator = join(golden, "events.mts");
   const { generate } = (await import(generator)) as { generate: () => Promise<Record<string, string>> };
   const files = await generate();
-  assert.deepEqual(Object.keys(files).toSorted(), ["envelope-cases.json", "events-cases.json", "events-schemas.json"]);
+  assert.deepEqual(Object.keys(files).toSorted(), ["envelope-cases.json", "events-cases.json", "events-schemas.json", "frames-cases.json"]);
   const fingerprints = (text: string): Record<string, unknown> => JSON.parse(text) as Record<string, unknown>;
   const now = fingerprints(files["events-schemas.json"] ?? "{}");
   const committedFingerprints = fingerprints(readFileSync(join(golden, "events-schemas.json"), "utf8"));

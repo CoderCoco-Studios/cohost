@@ -46,6 +46,25 @@ impl Text {
         }
     }
 
+    /// The length zod measures a string's maximum by: code points, a surrogate pair counted once and a lone surrogate as itself.
+    pub fn code_point_len(&self) -> usize {
+        match self {
+            Text::Utf8(s) => s.chars().count(),
+            Text::Wide(u) => {
+                let mut count = u.len();
+                let mut i = 0;
+                while i + 1 < u.len() {
+                    if (u[i] & 0xfc00) == 0xd800 && (u[i + 1] & 0xfc00) == 0xdc00 {
+                        count -= 1;
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                count
+            }
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.utf16_len() == 0
     }

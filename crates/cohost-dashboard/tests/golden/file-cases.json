@@ -1,0 +1,665 @@
+[
+  {
+    "name": "rotation through numbered files, those past max_files deleted",
+    "settings": {
+      "terminal": "json",
+      "file": {
+        "max_size_mb": 1,
+        "max_files": 2
+      }
+    },
+    "steps": [
+      {
+        "op": "emit",
+        "msg": "entry 1",
+        "kb": 600
+      },
+      {
+        "op": "emit",
+        "msg": "entry 2",
+        "kb": 600
+      },
+      {
+        "op": "emit",
+        "msg": "entry 3",
+        "kb": 600
+      },
+      {
+        "op": "emit",
+        "msg": "entry 4",
+        "kb": 600
+      },
+      {
+        "op": "emit",
+        "msg": "entry 5",
+        "kb": 600
+      },
+      {
+        "op": "snapshot"
+      },
+      {
+        "op": "write",
+        "path": "logs/dashboard.7.log",
+        "text": "old\n"
+      },
+      {
+        "op": "emit",
+        "msg": "six",
+        "kb": 600
+      },
+      {
+        "op": "snapshot"
+      }
+    ],
+    "outcomes": [
+      {
+        "names": [
+          "dashboard.1.log",
+          "dashboard.2.log",
+          "dashboard.log"
+        ],
+        "files": {
+          "dashboard.1.log": [
+            {
+              "msg": "entry 4",
+              "big": 614400
+            }
+          ],
+          "dashboard.2.log": [
+            {
+              "msg": "entry 3",
+              "big": 614400
+            }
+          ],
+          "dashboard.log": [
+            {
+              "msg": "entry 5",
+              "big": 614400
+            }
+          ]
+        },
+        "warnings": []
+      },
+      {
+        "names": [
+          "dashboard.1.log",
+          "dashboard.2.log",
+          "dashboard.log"
+        ],
+        "files": {
+          "dashboard.1.log": [
+            {
+              "msg": "entry 5",
+              "big": 614400
+            }
+          ],
+          "dashboard.2.log": [
+            {
+              "msg": "entry 4",
+              "big": 614400
+            }
+          ],
+          "dashboard.log": [
+            {
+              "msg": "six",
+              "big": 614400
+            }
+          ]
+        },
+        "warnings": []
+      }
+    ]
+  },
+  {
+    "name": "a retried rotation does not shift the older files twice",
+    "settings": {
+      "terminal": "json",
+      "file": {
+        "max_size_mb": 1,
+        "max_files": 3
+      }
+    },
+    "steps": [
+      {
+        "op": "emit",
+        "msg": "current",
+        "kb": 700
+      },
+      {
+        "op": "write",
+        "path": "logs/dashboard.2.log",
+        "text": "older\n"
+      },
+      {
+        "op": "emit",
+        "msg": "next",
+        "kb": 700
+      },
+      {
+        "op": "snapshot"
+      }
+    ],
+    "outcomes": [
+      {
+        "names": [
+          "dashboard.1.log",
+          "dashboard.2.log",
+          "dashboard.log"
+        ],
+        "files": {
+          "dashboard.1.log": [
+            {
+              "msg": "current",
+              "big": 716800
+            }
+          ],
+          "dashboard.2.log": [
+            "older"
+          ],
+          "dashboard.log": [
+            {
+              "msg": "next",
+              "big": 716800
+            }
+          ]
+        },
+        "warnings": []
+      }
+    ]
+  },
+  {
+    "name": "an empty file is never rotated",
+    "settings": {
+      "terminal": "json",
+      "file": {
+        "max_size_mb": 1,
+        "max_files": 3
+      }
+    },
+    "steps": [
+      {
+        "op": "emit",
+        "msg": "huge",
+        "kb": 2048
+      },
+      {
+        "op": "snapshot"
+      },
+      {
+        "op": "emit",
+        "msg": "after",
+        "kb": 1
+      },
+      {
+        "op": "snapshot"
+      }
+    ],
+    "outcomes": [
+      {
+        "names": [
+          "dashboard.log"
+        ],
+        "files": {
+          "dashboard.log": [
+            {
+              "msg": "huge",
+              "big": 2097152
+            }
+          ]
+        },
+        "warnings": []
+      },
+      {
+        "names": [
+          "dashboard.1.log",
+          "dashboard.log"
+        ],
+        "files": {
+          "dashboard.1.log": [
+            {
+              "msg": "huge",
+              "big": 2097152
+            }
+          ],
+          "dashboard.log": [
+            {
+              "msg": "after",
+              "big": 1024
+            }
+          ]
+        },
+        "warnings": []
+      }
+    ]
+  },
+  {
+    "name": "the level is the threshold of both outputs",
+    "settings": {
+      "level": "warn",
+      "terminal": "json"
+    },
+    "steps": [
+      {
+        "op": "emit",
+        "msg": "quiet",
+        "level": "info"
+      },
+      {
+        "op": "emit",
+        "msg": "loud",
+        "level": "warn"
+      },
+      {
+        "op": "emit",
+        "msg": "louder",
+        "level": "error"
+      },
+      {
+        "op": "emit",
+        "msg": "debugging",
+        "level": "debug"
+      },
+      {
+        "op": "snapshot"
+      }
+    ],
+    "outcomes": [
+      {
+        "names": [
+          "dashboard.log"
+        ],
+        "files": {
+          "dashboard.log": [
+            {
+              "msg": "loud"
+            },
+            {
+              "msg": "louder"
+            }
+          ]
+        },
+        "warnings": []
+      }
+    ]
+  },
+  {
+    "name": "a log directory that cannot be made warns once per episode",
+    "settings": {
+      "terminal": "json"
+    },
+    "steps": [
+      {
+        "op": "write",
+        "path": "logs",
+        "text": "a file where the directory belongs"
+      },
+      {
+        "op": "emit",
+        "msg": "one"
+      },
+      {
+        "op": "emit",
+        "msg": "two"
+      },
+      {
+        "op": "snapshot"
+      },
+      {
+        "op": "rmrf",
+        "path": "logs"
+      },
+      {
+        "op": "emit",
+        "msg": "three"
+      },
+      {
+        "op": "snapshot"
+      },
+      {
+        "op": "rmrf",
+        "path": "logs"
+      },
+      {
+        "op": "write",
+        "path": "logs",
+        "text": "broken again"
+      },
+      {
+        "op": "emit",
+        "msg": "four"
+      },
+      {
+        "op": "emit",
+        "msg": "five"
+      },
+      {
+        "op": "snapshot"
+      }
+    ],
+    "outcomes": [
+      {
+        "names": null,
+        "files": {},
+        "warnings": [
+          {
+            "level": 40,
+            "name": "dashboard",
+            "msg": "cannot write the log file <data>/logs/dashboard.log: EEXIST"
+          }
+        ]
+      },
+      {
+        "names": [
+          "dashboard.log"
+        ],
+        "files": {
+          "dashboard.log": [
+            {
+              "msg": "three"
+            }
+          ]
+        },
+        "warnings": [
+          {
+            "level": 40,
+            "name": "dashboard",
+            "msg": "cannot write the log file <data>/logs/dashboard.log: EEXIST"
+          }
+        ]
+      },
+      {
+        "names": null,
+        "files": {},
+        "warnings": [
+          {
+            "level": 40,
+            "name": "dashboard",
+            "msg": "cannot write the log file <data>/logs/dashboard.log: EEXIST"
+          },
+          {
+            "level": 40,
+            "name": "dashboard",
+            "msg": "cannot write the log file <data>/logs/dashboard.log: EEXIST"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a log file that cannot be opened warns once per episode",
+    "settings": {
+      "terminal": "json"
+    },
+    "steps": [
+      {
+        "op": "mkdir",
+        "path": "logs/dashboard.log"
+      },
+      {
+        "op": "emit",
+        "msg": "one"
+      },
+      {
+        "op": "emit",
+        "msg": "two"
+      },
+      {
+        "op": "snapshot"
+      },
+      {
+        "op": "rmrf",
+        "path": "logs/dashboard.log"
+      },
+      {
+        "op": "emit",
+        "msg": "three"
+      },
+      {
+        "op": "snapshot"
+      },
+      {
+        "op": "rmrf",
+        "path": "logs/dashboard.log"
+      },
+      {
+        "op": "mkdir",
+        "path": "logs/dashboard.log"
+      },
+      {
+        "op": "emit",
+        "msg": "four"
+      },
+      {
+        "op": "emit",
+        "msg": "five"
+      },
+      {
+        "op": "snapshot"
+      }
+    ],
+    "outcomes": [
+      {
+        "names": [
+          "dashboard.log"
+        ],
+        "files": {
+          "dashboard.log": [
+            "<directory>"
+          ]
+        },
+        "warnings": [
+          {
+            "level": 40,
+            "name": "dashboard",
+            "msg": "cannot write the log file <data>/logs/dashboard.log: EISDIR"
+          }
+        ]
+      },
+      {
+        "names": [
+          "dashboard.log"
+        ],
+        "files": {
+          "dashboard.log": [
+            {
+              "msg": "three"
+            }
+          ]
+        },
+        "warnings": [
+          {
+            "level": 40,
+            "name": "dashboard",
+            "msg": "cannot write the log file <data>/logs/dashboard.log: EISDIR"
+          }
+        ]
+      },
+      {
+        "names": [
+          "dashboard.log"
+        ],
+        "files": {
+          "dashboard.log": [
+            "<directory>"
+          ]
+        },
+        "warnings": [
+          {
+            "level": 40,
+            "name": "dashboard",
+            "msg": "cannot write the log file <data>/logs/dashboard.log: EISDIR"
+          },
+          {
+            "level": 40,
+            "name": "dashboard",
+            "msg": "cannot write the log file <data>/logs/dashboard.log: EISDIR"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a rotation that cannot rename warns once, keeps appending and retries",
+    "settings": {
+      "terminal": "json",
+      "file": {
+        "max_size_mb": 1,
+        "max_files": 3
+      }
+    },
+    "steps": [
+      {
+        "op": "emit",
+        "msg": "first",
+        "kb": 700
+      },
+      {
+        "op": "chmod",
+        "path": "logs",
+        "mode": "555"
+      },
+      {
+        "op": "emit",
+        "msg": "second",
+        "kb": 700
+      },
+      {
+        "op": "emit",
+        "msg": "third",
+        "kb": 700
+      },
+      {
+        "op": "chmod",
+        "path": "logs",
+        "mode": "755"
+      },
+      {
+        "op": "snapshot"
+      },
+      {
+        "op": "emit",
+        "msg": "fourth",
+        "kb": 700
+      },
+      {
+        "op": "snapshot"
+      }
+    ],
+    "outcomes": [
+      {
+        "names": [
+          "dashboard.log"
+        ],
+        "files": {
+          "dashboard.log": [
+            {
+              "msg": "first",
+              "big": 716800
+            },
+            {
+              "msg": "second",
+              "big": 716800
+            },
+            {
+              "msg": "third",
+              "big": 716800
+            }
+          ]
+        },
+        "warnings": [
+          {
+            "level": 40,
+            "name": "dashboard",
+            "msg": "cannot rotate the log file <data>/logs/dashboard.log: EACCES"
+          }
+        ]
+      },
+      {
+        "names": [
+          "dashboard.1.log",
+          "dashboard.log"
+        ],
+        "files": {
+          "dashboard.1.log": [
+            {
+              "msg": "first",
+              "big": 716800
+            },
+            {
+              "msg": "second",
+              "big": 716800
+            },
+            {
+              "msg": "third",
+              "big": 716800
+            }
+          ],
+          "dashboard.log": [
+            {
+              "msg": "fourth",
+              "big": 716800
+            }
+          ]
+        },
+        "warnings": [
+          {
+            "level": 40,
+            "name": "dashboard",
+            "msg": "cannot rotate the log file <data>/logs/dashboard.log: EACCES"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a sink made without the file writes none",
+    "settings": {
+      "terminal": "json",
+      "file": {
+        "enabled": true
+      }
+    },
+    "file": false,
+    "steps": [
+      {
+        "op": "emit",
+        "msg": "x"
+      },
+      {
+        "op": "snapshot"
+      }
+    ],
+    "outcomes": [
+      {
+        "names": null,
+        "files": {},
+        "warnings": []
+      }
+    ]
+  },
+  {
+    "name": "a disabled file writes none",
+    "settings": {
+      "terminal": "json",
+      "file": {
+        "enabled": false
+      }
+    },
+    "steps": [
+      {
+        "op": "emit",
+        "msg": "x"
+      },
+      {
+        "op": "snapshot"
+      }
+    ],
+    "outcomes": [
+      {
+        "names": null,
+        "files": {},
+        "warnings": []
+      }
+    ]
+  }
+]

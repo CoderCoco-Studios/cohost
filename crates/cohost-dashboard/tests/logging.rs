@@ -124,6 +124,116 @@ fn big(n: usize) -> String {
     "x".repeat(n)
 }
 
+/// What the directory and the terminal hold, as `golden/capture.mts` records it: the log directory's names (`null` when it is not a
+/// directory), each log file's lines (the message and the length of a `big` or `huge` field, or the line itself when it is not JSON, or `["<directory>"]` for a name that is a directory),
+/// and the warnings written to the terminal, with the data directory named `<data>`.
+fn snapshot(r: &Rig) -> Value {
+    let logs = r.logs();
+    let names: Option<Vec<String>> = logs.is_dir().then(|| {
+        let mut n: Vec<String> = fs::read_dir(&logs)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        n.sort();
+        n
+    });
+    let mut files = Map::new();
+    for name in names.iter().flatten() {
+        if logs.join(name).is_dir() {
+            files.insert(name.clone(), json!(["<directory>"]));
+            continue;
+        }
+        let text = fs::read_to_string(logs.join(name)).unwrap();
+        let lines: Vec<Value> = text
+            .lines()
+            .map(|l| match serde_json::from_str::<Value>(l) {
+                Ok(Value::Object(e)) => {
+                    let len = |k: &str| e.get(k).and_then(Value::as_str).map(str::len);
+                    match len("big").or_else(|| len("huge")) {
+                        Some(n) => json!({"msg": e["msg"], "big": n}),
+                        None => json!({"msg": e["msg"]}),
+                    }
+                }
+                _ => json!(l),
+            })
+            .collect();
+        files.insert(name.clone(), Value::Array(lines));
+    }
+    let data = r.data.to_str().unwrap();
+    let warnings: Vec<Value> = r
+        .out
+        .text()
+        .lines()
+        .filter(|l| l.contains("\"msg\":\"cannot "))
+        .map(|l| {
+            let e: Value = serde_json::from_str(l).unwrap();
+            json!({"level": e["level"], "name": e["name"], "msg": e["msg"].as_str().unwrap().replace(data, "<data>")})
+        })
+        .collect();
+    json!({"names": names, "files": files, "warnings": warnings})
+}
+
+// @spec DSRV-PROC-001, CFG-LOG-012, CFG-LOG-013, CFG-LOG-014, CFG-LOG-015, CFG-LOG-016, CFG-LOG-020, CFG-LOG-021, CFG-LOG-022
+#[test]
+fn the_log_file_ends_as_the_typescript_loggers_ends_after_each_scenario_of_the_golden_file() {
+    let scenarios: Vec<Value> =
+        serde_json::from_str(include_str!("golden/file-cases.json")).unwrap();
+    assert!(scenarios.len() >= 8);
+    let root = unsafe { libc::geteuid() } == 0;
+    for sc in &scenarios {
+        let name = sc["name"].as_str().unwrap();
+        let steps = sc["steps"].as_array().unwrap();
+        if root && steps.iter().any(|s| s["op"] == "chmod") {
+            continue; // root ignores directory permissions
+        }
+        let r = rig_with(
+            sc["settings"].clone(),
+            false,
+            sc["file"].as_bool().unwrap_or(true),
+            "dashboard",
+        );
+        let mut outcomes = Vec::new();
+        for step in steps {
+            let path = || r.data.join(step["path"].as_str().unwrap());
+            match step["op"].as_str().unwrap() {
+                "emit" => {
+                    let mut f = Map::new();
+                    if let Some(kb) = step["kb"].as_u64() {
+                        f.insert("big".into(), big(kb as usize * 1024).into());
+                    }
+                    let level = step["level"].as_str().unwrap_or("info");
+                    r.sink
+                        .emit(level_of(level), &f, step["msg"].as_str().unwrap());
+                }
+                "write" => {
+                    fs::create_dir_all(path().parent().unwrap()).unwrap();
+                    fs::write(path(), step["text"].as_str().unwrap()).unwrap();
+                }
+                "mkdir" => fs::create_dir_all(path()).unwrap(),
+                "rmrf" => {
+                    if path().is_dir() {
+                        fs::remove_dir_all(path()).unwrap();
+                    } else {
+                        let _ = fs::remove_file(path());
+                    }
+                }
+                "chmod" => {
+                    let mode = u32::from_str_radix(step["mode"].as_str().unwrap(), 8).unwrap();
+                    fs::set_permissions(path(), fs::Permissions::from_mode(mode)).unwrap();
+                }
+                "snapshot" => outcomes.push(snapshot(&r)),
+                other => panic!("{other}"),
+            }
+        }
+        let _ = fs::set_permissions(r.logs(), fs::Permissions::from_mode(0o755));
+        assert_eq!(
+            Value::Array(outcomes),
+            sc["outcomes"],
+            "{name}: the directory and the terminal after each snapshot"
+        );
+    }
+}
+
 // @spec DSRV-PROC-001, CFG-LOG-011, CFG-LOG-012, CFG-LOG-024
 #[test]
 fn the_json_line_is_the_one_pino_writes_for_the_same_entry() {
@@ -148,7 +258,7 @@ fn the_json_line_is_the_one_pino_writes_for_the_same_entry() {
     );
 }
 
-// @spec DSRV-PROC-001, CFG-LOG-005 to CFG-LOG-010
+// @spec DSRV-PROC-001, CFG-LOG-005, CFG-LOG-006, CFG-LOG-007, CFG-LOG-008, CFG-LOG-009, CFG-LOG-010
 #[test]
 fn the_pretty_form_is_the_one_the_typescript_formatter_prints() {
     let cases: Vec<Value> = serde_json::from_str(include_str!("golden/pretty-cases.json")).unwrap();

@@ -179,7 +179,7 @@ fn bin_path(w: &World) -> String {
     w.base.path().join("bin").to_string_lossy().into_owned()
 }
 
-// @spec DSRV-LOC-004, DSRV-LOC-019, DSRV-LOC-020
+// @spec DSRV-LOC-004, DSRV-LOC-019, DSRV-LOC-020, DSRV-PROC-001
 #[test]
 fn a_test_run_with_no_root_named_ends_with_status_1_and_a_fatal_line_before_anything_is_touched() {
     let w = world(false);

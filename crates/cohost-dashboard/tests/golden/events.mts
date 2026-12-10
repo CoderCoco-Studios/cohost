@@ -660,7 +660,7 @@ function frameTexts(): string[] {
   for (const raw of ['"\\ud800"', '"\\udc00"', '"\\ud83d"', '"\\ud83d\\ude00"', '"\\ude00\\ud83d"', '"\\u0041"', '"\\u00e9"', '"\\/"', '"\\b\\f\\n\\r\\t"', '"\\u2028\\u2029"', '"\\ud800\\ud800"', `"${"\\ud83d\\ude00".repeat(32)}"`, `"${"\\ud83d\\ude00".repeat(33)}"`, `"${"\\ud800".repeat(64)}"`, `"${"\\ud800".repeat(65)}"`, `"${"\\u0041".repeat(64)}"`, `"${"\\u0041".repeat(65)}"`, '"\\x41"', '"\\u00"', '"\\uZZZZ"', '"a\nb"', '"\t"', '"\u0001"', '"unterminated', "'single'"]) out.push(frameText({ expression: new Raw(raw) }));
   // Members in another order, repeated members (the last one wins), unknown members, a missing member, nothing but some members.
   const names = FRAME_BASE.map(([k]) => k);
-  out.push(frameText({}, [...names].reverse()), frameText({}, ["expression", "emotion", ...names.slice(0, 9)]), frameText({}, ["emotion", "mouthOpen", ...names.filter((n) => n !== "emotion" && n !== "mouthOpen")]));
+  out.push(frameText({}, names.toReversed()), frameText({}, ["expression", "emotion", ...names.slice(0, 9)]), frameText({}, ["emotion", "mouthOpen", ...names.filter((n) => n !== "emotion" && n !== "mouthOpen")]));
   const body = names.map((k) => `${JSON.stringify(k)}:${render(FRAME_BASE.find(([n]) => n === k)?.[1] as J)}`);
   out.push(`{${body.join(",")},"mouthOpen":2}`, `{"mouthOpen":2,${body.join(",")}}`, `{"mouthOpen":0.5,"mouthOpen":3,${body.slice(1).join(",")}}`, `{"emotion":"nope",${body.join(",")}}`, `{"expression":"x".repeat(1),${body.join(",")}}`);
   for (const extra of ['"extra":1', '"extra":null', '"":1', '"mouthopen":0.5', '"MouthOpen":0.5', '"__proto__":{}', '"__proto__":1', '"constructor":1', '"toString":1', '"mouthOpen ":1', '"\\u006douthOpen":0.5', '"expression2":""', '"timestamp":1', '"type":"avatar"', '"nested":{"a":[1,2,{"b":null}]}', `"deep":${"[".repeat(600)}${"]".repeat(600)}`, `"deep":${"[".repeat(100)}${"]".repeat(100)}`]) out.push(`{${body.join(",")},${extra}}`, `{${extra},${body.join(",")}}`);
@@ -691,7 +691,7 @@ function frameTexts(): string[] {
       over[k] = roll < 0.1 ? undefined : (pool[Math.floor(rand() * pool.length)] as () => J)();
     }
     if (rand() < 0.1) over[`extra${i}`] = 1;
-    out.push(frameText(over, rand() < 0.3 ? [...names].sort(() => rand() - 0.5).concat(Object.keys(over).filter((k) => !names.includes(k))) : undefined));
+    out.push(frameText(over, rand() < 0.3 ? names.toSorted(() => rand() - 0.5).concat(Object.keys(over).filter((k) => !names.includes(k))) : undefined));
   }
   return out;
 }

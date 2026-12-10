@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openStore } from "../../packages/store/src/index.js";
+import { over, recorded, rssLabel, START_LABEL } from "./dashboard-bench-record.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 /** The least number of launches each figure is taken over, and the settle time of the resident set (DSRV-GATE-001). */
@@ -179,16 +180,8 @@ async function residentSet(r: Rig): Promise<number> {
   } finally { await stop(c); }
 }
 
-/** The recorded Node figures: the rows of the dashboard baseline table of the arrow document, by their label. */
-function recorded(): Record<string, { median: number; p95: number }> {
-  const doc = readFileSync(join(root, "docs/arrows/dashboard-server.md"), "utf8");
-  const out: Record<string, { median: number; p95: number }> = {};
-  for (const m of doc.matchAll(/^\s*\| (.+?) \| ([\d.]+) (?:ms|MiB) \| ([\d.]+) (?:ms|MiB) \| \d+ \|$/gm)) out[m[1]!] = { median: Number(m[2]), p95: Number(m[3]) };
-  return out;
-}
-
-const START = "Process start to both listeners accepting connections";
-const RSS = `Resident set after the server has been up ${SETTLE} s with the UI's files fetched and one \`/ws\` client connected`;
+const START = START_LABEL;
+const RSS = rssLabel(SETTLE);
 async function measure(): Promise<Record<string, { median: number; p95: number; unit: string; n: number }>> {
   const r = await rig();
   const starts: number[] = [];
@@ -207,16 +200,14 @@ try { got = await measure(); } catch (err) {
   console.error(`dashboard-bench: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
 }
-const want = COMPARE ? recorded() : {};
+const want = COMPARE ? recorded(readFileSync(join(root, "docs/arrows/dashboard-server.md"), "utf8")) : {};
 let failed = false;
 console.log("figure | median | p95 | runs | recorded median | recorded p95");
 for (const [label, g] of Object.entries(got)) {
   const w = want[label];
   if (COMPARE && w === undefined) { console.log(`${label} | none recorded`); failed = true; continue; }
-  // A figure is compared as it is printed and recorded, to one decimal place, so a run equal to its row is not over it.
-  const shown = (x: number): number => Number(x.toFixed(1));
-  const over = w === undefined ? [] : [shown(g.median) > w.median ? "median" : "", shown(g.p95) > w.p95 ? "95th percentile" : ""].filter((x) => x !== "");
-  if (over.length > 0) failed = true;
-  console.log(`${label} | ${g.median.toFixed(1)} ${g.unit} | ${g.p95.toFixed(1)} ${g.unit} | ${g.n} | ${w?.median ?? "-"} | ${w?.p95 ?? "-"}${over.length > 0 ? `  <-- over the recorded ${over.join(" and ")}` : ""}`);
+  const beyond = w === undefined ? [] : over(g, w);
+  if (beyond.length > 0) failed = true;
+  console.log(`${label} | ${g.median.toFixed(1)} ${g.unit} | ${g.p95.toFixed(1)} ${g.unit} | ${g.n} | ${w?.median ?? "-"} | ${w?.p95 ?? "-"}${beyond.length > 0 ? `  <-- over the recorded ${beyond.join(" and ")}` : ""}`);
 }
 process.exit(failed ? 1 : 0);

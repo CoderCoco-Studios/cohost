@@ -1439,7 +1439,7 @@ async fn a_lifecycle_lock_that_cannot_be_taken_runs_nothing_and_answers_the_gene
     // The lock's directory is below a regular file, so its `mkdir` fails.
     let file = paths.dir.path().join("a-file");
     std::fs::write(&file, "x").unwrap();
-    let (dispatch, log) = logged(paths.dir.path());
+    let (dispatch, log) = logged_at(paths.dir.path(), Some("trace"));
     let notices = Default::default();
     let valid = cohost_dashboard::recovery::Valid::new();
     let stack = Scripted::ok();

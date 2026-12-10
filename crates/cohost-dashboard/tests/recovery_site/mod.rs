@@ -6,7 +6,7 @@
 //! (DSRV-RCV-001), so no test can reach the developer's store, key file, `data/` or `data/control.lock`; the stack is a scripted
 //! `StopAll`, so nothing here can run Docker. Every secret is the plainly fake `FAKE`.
 #![allow(dead_code)]
-use super::common::{Capture, Resp, TOKEN, logged, open_store_as, raw};
+use super::common::{Capture, Resp, TOKEN, logged_at, open_store_as, raw};
 use axum::extract::Request;
 use cohost_control::lock::{LifecycleLock, LockOptions};
 use cohost_control::stack::StackResult;
@@ -329,7 +329,8 @@ impl Site {
     }
 
     pub async fn start_over(paths: Paths, o: Opts) -> Site {
-        let (dispatch, log) = logged(paths.dir.path());
+        // The most verbose level, so the secrecy assertions read every line the server can write.
+        let (dispatch, log) = logged_at(paths.dir.path(), Some("trace"));
         let notices = Arc::new(Mutex::new(Vec::new()));
         let valid = Valid::new();
         let (deps, lock_dir, ui_dir) = deps_over(&paths, &o, &notices, &valid);
@@ -467,6 +468,11 @@ impl Site {
             for a in answers {
                 assert!(!a.head.contains(n), "{n} is in a head: {}", a.head);
                 assert!(!a.text().contains(n), "{n} is in an answer: {}", a.text());
+                let debug = format!("{a:?}");
+                assert!(
+                    !debug.contains(n),
+                    "{n} is in an answer's Debug text: {debug}"
+                );
             }
         }
     }

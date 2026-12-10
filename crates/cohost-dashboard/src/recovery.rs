@@ -12,7 +12,7 @@ use crate::events::{Json, Text};
 use crate::files::handle_ui;
 use crate::guards::{Target, parse_target};
 use crate::routes::{Fail, INVALID_URL, blocking, text, to_the_end};
-use crate::settings::{body_issue, json_reply, obj, refused_write, s};
+use crate::settings::{body_issue, expected_revision, json_reply, obj, refused_write, s};
 use crate::storewrite::boundary_text;
 use axum::Router;
 use axum::body::Body;
@@ -374,6 +374,13 @@ impl Drop for Guard {
     }
 }
 
+/// What one request holds until its response is sent or gone: the leave of recovery mode, so that it is never before the answer.
+type Held = Arc<Mutex<Vec<Guard>>>;
+
+tokio::task_local! {
+    static HELD: Held;
+}
+
 /// The response with its body holding `guards`: they drop when the body is sent to its end or dropped (the client gone).
 fn guarded(resp: Response, guards: Vec<Guard>) -> Response {
     let (parts, body) = resp.into_parts();
@@ -398,7 +405,26 @@ async fn work<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Resu
     })
 }
 
-fn text_of(j: &Json) -> Option<String> {
+/// The text of a string that goes to the store, to a file, to a comparison or into an answer: a lone UTF-16 surrogate, which
+/// `JSON.parse` keeps and a Rust string cannot hold, is the marker the store's schema reads and refuses at its key (CORE-BND-001,
+/// STORE-IO-007), and an answer writes it back as the code unit. Nothing is ever converted lossily on this path.
+fn store_text(j: &Json) -> Option<String> {
+    match j {
+        Json::Str(Text::Utf8(t)) => Some(t.clone()),
+        Json::Str(Text::Wide(_)) => {
+            match cohost_store::json_api::parse(&boundary_text(j), "the text") {
+                Ok(Value::String(marked)) => Some(marked),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The export passphrase: the text Node's UTF-8 encoding of it gives, where each lone surrogate is U+FFFD's bytes `EF BF BD`, so a
+/// passphrase that holds one opens what the same passphrase opens in Node. It is compared by the key derivation alone, never stored,
+/// written or echoed.
+fn passphrase_text(j: &Json) -> Option<String> {
     match j {
         Json::Str(Text::Utf8(t)) => Some(t.clone()),
         Json::Str(Text::Wide(u)) => Some(String::from_utf16_lossy(u)),
@@ -440,6 +466,12 @@ fn finish(path: &str, result: Result<Response, Fail>) -> Response {
     }
 }
 
+/// What a test sets to break the store between a request's check and the operation that follows it: it is called, in the blocking
+/// closure and before the store is opened or read, with the operation's name (`session-key`, `tree`, `set`, `reset`, `reset-all`,
+/// `key`, `discard` or `peek`). A panic in it is a failed read; a change it makes to the store files is a store that cannot be opened.
+#[doc(hidden)]
+pub type Fault = Arc<dyn Fn(&'static str) + Send + Sync>;
+
 /// The recovery handler: shared state of one run of config recovery mode.
 pub struct Recovery {
     d: RecoveryDeps,
@@ -451,6 +483,7 @@ pub struct Recovery {
     left: AtomicBool,
     stops: AtomicUsize,
     stops_done: Notify,
+    fault: Mutex<Option<Fault>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -474,6 +507,7 @@ impl Recovery {
             left: AtomicBool::new(false),
             stops: AtomicUsize::new(0),
             stops_done: Notify::new(),
+            fault: Mutex::new(None),
             d,
         })
     }
@@ -487,22 +521,54 @@ impl Recovery {
         *lock(&self.cause)
     }
 
-    /// Opens the store for one operation with the key optional, so a missing key is not a failure to open.
+    /// Installs a `Fault` (a test seam; nothing in the program does).
+    #[doc(hidden)]
+    pub fn inject_fault(&self, f: Fault) {
+        *lock(&self.fault) = Some(f);
+    }
+
+    fn fault(&self) -> Option<Fault> {
+        lock(&self.fault).clone()
+    }
+
+    /// Opens the store for one operation with the key optional, so a missing key is not a failure to open; a failure to open is the
+    /// operation's own error, as in `withStore`, where the open and the call fail alike.
+    async fn with_store_raw<T: Send + 'static>(
+        &self,
+        op: &'static str,
+        f: impl FnOnce(&mut Store) -> Result<T, StoreError> + Send + 'static,
+    ) -> Result<Result<T, StoreError>, Fail> {
+        let at = self.at.clone();
+        let fault = self.fault();
+        work(move || {
+            if let Some(f) = &fault {
+                f(op);
+            }
+            let mut store = Store::open(&at.opts(true))?;
+            f(&mut store)
+        })
+        .await
+    }
+
+    /// `with_store_raw` for an operation whose `StoreError` is a failed request (500): a route that catches it uses `with_store_raw`.
     async fn with_store<T: Send + 'static>(
         &self,
-        f: impl FnOnce(&mut Store) -> T + Send + 'static,
+        op: &'static str,
+        f: impl FnOnce(&mut Store) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, Fail> {
-        let at = self.at.clone();
-        work(move || {
-            let mut store = Store::open(&at.opts(true)).map_err(store_fail)?;
-            Ok(f(&mut store))
-        })
-        .await?
+        self.with_store_raw(op, f).await?.map_err(store_fail)
     }
 
     async fn peek(&self) -> Result<Option<StorePeek>, Fail> {
         let data = self.at.data.clone();
-        work(move || peek_store(&data)).await
+        let fault = self.fault();
+        work(move || {
+            if let Some(f) = &fault {
+                f("peek");
+            }
+            peek_store(&data)
+        })
+        .await
     }
 
     async fn etag(&self) -> Result<Option<String>, Fail> {
@@ -524,10 +590,9 @@ impl Recovery {
         self.session.set(None);
         if cause == Some(Cause::Invalid) {
             let key = self
-                .with_store(|st| st.session_key())
+                .with_store("session-key", |st| st.session_key())
                 .await
                 .ok()
-                .and_then(Result::ok)
                 .flatten();
             self.session.set(key);
         }
@@ -535,10 +600,7 @@ impl Recovery {
     }
 
     async fn tree(&self) -> Option<Map<String, Value>> {
-        self.with_store(|st| st.settings_tree())
-            .await
-            .ok()
-            .and_then(Result::ok)
+        self.with_store("tree", |st| st.settings_tree()).await.ok()
     }
 
     /// Where the normal dashboard listens once the store is usable, said only when it is not the recovery listener's port.
@@ -556,9 +618,9 @@ impl Recovery {
     /// Leaves recovery mode, once, when the answer is sent or its client has gone, so a dropped page cannot strand the server; a Stop
     /// still running is waited for first, so `docker compose stop` finishes and is answered before the listener closes (DSRV-RCV-002).
     // @spec DSRV-RCV-002
-    fn leave(self: &Arc<Self>) -> Vec<Guard> {
+    fn leave(self: &Arc<Self>) {
         if self.left.swap(true, Ordering::SeqCst) {
-            return Vec::new();
+            return;
         }
         let this = self.clone();
         // The task logs to the subscriber of the request that found the store usable.
@@ -579,9 +641,12 @@ impl Recovery {
         }
         .with_current_subscriber();
         let runtime = tokio::runtime::Handle::current();
-        vec![Guard(Some(Box::new(move || {
-            runtime.spawn(go);
-        })))]
+        // The request holds the guard until its response, whatever it is, has been sent or is gone (`Held`).
+        let _ = HELD.try_with(|held| {
+            lock(held).push(Guard(Some(Box::new(move || {
+                runtime.spawn(go);
+            }))));
+        });
     }
 
     /// Answers a write that has been carried out: the fresh problem list, and leaving recovery mode when it is empty.
@@ -589,7 +654,6 @@ impl Recovery {
         let problems = self.check().await?;
         tracing::info!("config recovery: {what}");
         let n = problems.len();
-        let mut guards = Vec::new();
         if n > 0 {
             tracing::info!(
                 "config recovery: {n} problem{} remain{}",
@@ -597,7 +661,7 @@ impl Recovery {
                 if n == 1 { "s" } else { "" }
             );
         } else {
-            guards = self.leave();
+            self.leave();
         }
         let valid = n == 0;
         let etag = self.etag().await?;
@@ -615,7 +679,7 @@ impl Recovery {
         if valid {
             m.extend(self.moved().await?);
         }
-        Ok(guarded(json_reply(StatusCode::OK, &obj(m)), guards))
+        Ok(json_reply(StatusCode::OK, &obj(m)))
     }
 
     /// `POST /stack/stop`: `docker compose stop` through the injected stack, under the lifecycle lock, answered with its result since
@@ -665,8 +729,14 @@ async fn dispatch(State(rec): State<Arc<Recovery>>, req: Request) -> Response {
         .as_ref()
         .map_or("(unparsable)".to_string(), |t| t.path.clone());
     let (parts, body) = req.into_parts();
-    let result = to_the_end(async move { handle(&rec, parts, body, target).await }).await;
-    finish(&path, result)
+    let held: Held = Arc::default();
+    let result = to_the_end(HELD.scope(held.clone(), async move {
+        handle(&rec, parts, body, target).await
+    }))
+    .await;
+    // Whatever the request came to, the answer (a 500 included) holds what leaving recovery mode waits for: the answer is sent first.
+    let guards = std::mem::take(&mut *lock(&held));
+    guarded(finish(&path, result), guards)
 }
 
 async fn handle(
@@ -780,10 +850,10 @@ fn is_lifecycle_post(path: &str) -> bool {
 async fn state(rec: &Arc<Recovery>) -> Result<Response, Fail> {
     let problems = rec.check().await?;
     if problems.is_empty() {
-        let guards = rec.leave();
+        rec.leave();
         let mut m = vec![("active", Json::Bool(false))];
         m.extend(rec.moved().await?);
-        return Ok(guarded(json_reply(StatusCode::OK, &obj(m)), guards));
+        return Ok(json_reply(StatusCode::OK, &obj(m)));
     }
     let peek = rec.peek().await?;
     let etag = peek
@@ -837,7 +907,7 @@ fn wrong_cause(rec: &Recovery, want: &[Cause]) -> Option<Response> {
 
 /// A `POST /recovery/<op>`: the verifier, the gate, the body, the store's check, then the operation.
 // @spec DASH-HOST-RCV-005, DASH-HOST-RCV-006, DASH-HOST-RCV-007, DASH-HOST-RCV-024, DASH-HOST-RCV-025, DASH-HOST-RCV-026, DASH-HOST-RCV-027, DASH-HOST-RCV-028
-// @spec DSRV-RCV-009, DASH-SRV-HTTP-015, DASH-SRV-HTTP-018
+// @spec DSRV-RCV-009, DSRV-RCV-010, DSRV-RCV-011, DASH-SRV-HTTP-015, DASH-SRV-HTTP-018
 async fn write(rec: &Arc<Recovery>, op: &str, parts: &Parts, body: Body) -> Result<Response, Fail> {
     // A store whose verifier cannot be read (or holds none) is fixed on the host, as the owner's OS user (DASH-HOST-RCV-028).
     if rec.peek().await?.and_then(|p| p.verifier).is_none() {
@@ -908,11 +978,8 @@ async fn edit(
     if let Some(r) = wrong_cause(rec, &[Cause::Invalid]) {
         return Ok(r);
     }
-    let etag = body
-        .get("etag")
-        .and_then(text_of)
-        .filter(|_| matches!(body.get("etag"), Some(Json::Str(_))));
-    let path = body.get("path").and_then(text_of);
+    let etag = body.get("etag").and_then(store_text);
+    let path = body.get("path").and_then(store_text);
     let Some(etag) = etag.filter(|_| op == "reset-all" || path.is_some()) else {
         let message = if op == "reset-all" {
             "the body must be { etag: string }"
@@ -930,10 +997,10 @@ async fn edit(
         return Ok(json_reply(StatusCode::CONFLICT, &obj(m)));
     }
     let opts = WriteOptions {
-        expected_revision: Some(
-            etag.parse::<i64>()
-                .map_or(ExpectedRevision::NoRevision, ExpectedRevision::Is),
-        ),
+        expected_revision: Some(match expected_revision(&etag) {
+            n if n >= 0.0 && n <= i64::MAX as f64 => ExpectedRevision::Is(n as i64),
+            _ => ExpectedRevision::NoRevision,
+        }),
         ..WriteOptions::default()
     };
     let tree = rec.tree().await;
@@ -949,7 +1016,7 @@ async fn edit(
             }
             let value = match body.get("value") {
                 None => Value::Null,
-                Some(v) => match text_of(v).filter(|_| matches!(v, Json::Str(_))) {
+                Some(v) => match store_text(v) {
                     Some(typed) => input_value(&path, &typed),
                     None => cohost_store::json_api::parse(&boundary_text(v), "the value")
                         .map_err(store_fail)?,
@@ -957,9 +1024,8 @@ async fn edit(
             };
             let p = path.clone();
             let r = rec
-                .with_store(move |st| set(st, &p, &value, &opts))
-                .await?
-                .map_err(store_fail)?;
+                .with_store("set", move |st| set(st, &p, &value, &opts))
+                .await?;
             (r, format!("set {path}"))
         }
         "reset" => {
@@ -975,9 +1041,8 @@ async fn edit(
             let key = reset_path_of(&found.path).to_string();
             let k = key.clone();
             let r = rec
-                .with_store(move |st| st.reset_key(&k, &opts))
-                .await?
-                .map_err(store_fail)?;
+                .with_store("reset", move |st| st.reset_key(&k, &opts))
+                .await?;
             (r, format!("reset {key}"))
         }
         _ => {
@@ -999,9 +1064,8 @@ async fn edit(
                 .collect();
             let n = outer.len();
             let r = rec
-                .with_store(move |st| st.reset_keys(&outer, &opts))
-                .await?
-                .map_err(store_fail)?;
+                .with_store("reset-all", move |st| st.reset_keys(&outer, &opts))
+                .await?;
             (
                 r,
                 format!("reset all ({n} key{})", if n == 1 { "" } else { "s" }),
@@ -1055,13 +1119,10 @@ fn set(
 /// `restore`: a listed backup replaces the store.
 // @spec DASH-HOST-RCV-024
 async fn restore(rec: &Arc<Recovery>, body: &Json) -> Result<Response, Fail> {
-    let name = body.get("backup").and_then(text_of);
+    let name = body.get("backup").and_then(store_text);
     let data = rec.at.data.clone();
     let listed = work(move || list_backups(&data)).await?;
-    let Some(name) = name
-        .filter(|_| matches!(body.get("backup"), Some(Json::Str(_))))
-        .filter(|n| listed.iter().any(|b| &b.name == n))
-    else {
+    let Some(name) = name.filter(|n| listed.iter().any(|b| &b.name == n)) else {
         return Ok(detail(
             StatusCode::NOT_FOUND,
             "no listed backup has that name",
@@ -1079,10 +1140,7 @@ async fn restore(rec: &Arc<Recovery>, body: &Json) -> Result<Response, Fail> {
 /// `import`: an export file replaces the stored settings, its credentials opened with the passphrase.
 // @spec DASH-HOST-RCV-025
 async fn import(rec: &Arc<Recovery>, body: &Json) -> Result<Response, Fail> {
-    let text = body
-        .get("text")
-        .filter(|t| matches!(t, Json::Str(_)))
-        .and_then(text_of);
+    let text = body.get("text").and_then(store_text);
     let passphrase = body.get("passphrase");
     let well_formed = text.is_some() && matches!(passphrase, None | Some(Json::Str(_)));
     let (true, Some(text)) = (well_formed, text) else {
@@ -1091,7 +1149,7 @@ async fn import(rec: &Arc<Recovery>, body: &Json) -> Result<Response, Fail> {
             "the body must be { text: string, passphrase?: string }",
         )]));
     };
-    let passphrase = passphrase.and_then(text_of);
+    let passphrase = passphrase.and_then(passphrase_text);
     let (plan, issues) = work(move || {
         let (mut plan, mut issues) = read_export(&text);
         if issues.is_empty()
@@ -1154,17 +1212,17 @@ async fn key(rec: &Arc<Recovery>, parts: &Parts, body: &Json) -> Result<Response
             "the recovery key is accepted only from this machine: restore it on the host with mise run config:key -- --restore",
         ));
     }
-    let Some(key) = body
-        .get("recoveryKey")
-        .filter(|k| matches!(k, Json::Str(_)))
-        .and_then(text_of)
-    else {
+    let Some(key) = body.get("recoveryKey").and_then(store_text) else {
         return Ok(refuse(vec![issue(
             "recoveryKey",
             "the body must be { recoveryKey: string }",
         )]));
     };
-    let restored = rec.with_store(move |st| st.restore_key(&key)).await?;
+    // `try { await withStore(...) } catch (e) { if (!(e instanceof StoreError)) throw e; 400 }`: a store that cannot be opened is as much
+    // a 400 as a key it refuses.
+    let restored = rec
+        .with_store_raw("key", move |st| st.restore_key(&key))
+        .await?;
     if let Err(e) = restored {
         return Ok(detail(StatusCode::BAD_REQUEST, &e.message));
     }
@@ -1174,9 +1232,10 @@ async fn key(rec: &Arc<Recovery>, parts: &Parts, body: &Json) -> Result<Response
 /// `discard-credentials`: every stored credential and generated key is deleted under a new key, which is shown on the terminal alone.
 // @spec DASH-HOST-RCV-027
 async fn discard(rec: &Arc<Recovery>, body: &Json) -> Result<Response, Fail> {
-    let confirmed = body.get("confirm").and_then(text_of).is_some_and(|c| {
-        c == DISCARD_CONFIRMATION && matches!(body.get("confirm"), Some(Json::Str(_)))
-    });
+    let confirmed = body
+        .get("confirm")
+        .and_then(store_text)
+        .is_some_and(|c| c == DISCARD_CONFIRMATION);
     if !confirmed {
         return Ok(detail(
             StatusCode::BAD_REQUEST,
@@ -1184,8 +1243,7 @@ async fn discard(rec: &Arc<Recovery>, body: &Json) -> Result<Response, Fail> {
         ));
     }
     let sink = rec.d.notice.clone();
-    rec.with_store(move |st| st.reset_credentials(&sink.notice()))
-        .await?
-        .map_err(store_fail)?;
+    rec.with_store("discard", move |st| st.reset_credentials(&sink.notice()))
+        .await?;
     rec.written("credentials discarded").await
 }

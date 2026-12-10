@@ -1,10 +1,14 @@
 //! `cohost-dashboard`: the dashboard server run headless. It parses its arguments and calls the library (DSRV-LAY-003).
 use cohost_dashboard::args::parse_dashboard_args;
-use cohost_dashboard::server::root_from_env;
-use cohost_dashboard::{Options, StartError, start};
+use cohost_dashboard::locations::given_from_env;
+use cohost_dashboard::start::{Shutdown, StartOptions, Started, start_dashboard};
+use cohost_dashboard::stack::StackConfig;
+use cohost_dashboard::Options;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
 
-// @spec DSRV-LAY-002, DSRV-LAY-003, DASH-SRV-CTRL-012, DSRV-RTE-040, DSRV-RTE-041
+// @spec DSRV-LAY-002, DSRV-LAY-003, DASH-SRV-CTRL-012, DSRV-RTE-040, DSRV-RTE-041, DSRV-LOC-004, DSRV-PROC-002, DSRV-PROC-004
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args_os()
         .skip(1)
@@ -28,29 +32,41 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    runtime.block_on(async {
+    let code = runtime.block_on(async {
         let mut options = Options::headless(flags);
-        // The one place the real Docker CLI is named (DSRV-STK-002).
-        options.stack = Some(cohost_dashboard::stack::StackConfig::process());
-        // The conformance daemon names its root; the process takes one from nowhere else and from this variable only in a test run
-        // (DSRV-RTE-040, DSRV-RTE-041).
-        options.root = root_from_env(
+        // The conformance daemon names one root and every location derives from it; the process takes none from anywhere else and
+        // reads the variable only in a test run (DSRV-LOC-004, DSRV-RTE-040, DSRV-RTE-041).
+        let given = given_from_env(
             std::env::var_os("COHOST_TEST_ENV"),
             std::env::var_os("COHOST_TEST_ROOT"),
         );
-        match start(options).await {
-            Ok(_handle) => {
-                // Signals and shutdown are DSRV-PROC-002; until then the server runs until it is killed.
-                std::future::pending::<ExitCode>().await
-            }
-            Err(e @ StartError::Listen(_)) => {
-                cohost_dashboard::fatal!("{e}");
-                ExitCode::FAILURE
-            }
+        options.root = given.root;
+        options.data_dir = given.data_dir;
+        options.key_file = given.key_file;
+        options.ui_dir = given.ui_dir;
+        options.docs_dir = given.docs_dir;
+        let shutdown = match Shutdown::os() {
+            Ok(s) => s,
             Err(e) => {
-                eprintln!("dashboard: {e}");
-                ExitCode::FAILURE
+                eprintln!("dashboard: cannot handle signals: {e}");
+                return 1;
             }
+        };
+        let started = start_dashboard(StartOptions {
+            options,
+            env: None,
+            // The one place the real Docker CLI is named (DSRV-STK-002), for normal operation and for recovery mode's Stop alike.
+            stack: Some(Arc::new(StackConfig::process)),
+            shutdown: Some(shutdown),
+            notice: None,
+        })
+        .await;
+        match started {
+            Started::Running(running) => running.until_shutdown().await,
+            Started::Exit(code) => code,
         }
-    })
+    });
+    // What still runs (a lifecycle action, a credentials delivery) is cut with the runtime (DSRV-PROC-003).
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    ExitCode::from(u8::try_from(code).unwrap_or(1))
 }

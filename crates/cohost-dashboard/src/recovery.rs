@@ -255,7 +255,7 @@ pub struct NoticeSink {
 }
 
 impl NoticeSink {
-    fn notice(&self) -> Notice {
+    pub(crate) fn notice(&self) -> Notice {
         let (w, v) = (self.write.clone(), self.warn.clone());
         Notice {
             is_tty: self.is_tty,

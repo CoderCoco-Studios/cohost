@@ -26,7 +26,7 @@ tracing = "0.1.44"
 url = "2.5.9"
 libc = "0.2.191"
 serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util", "signal"] }
 hmac = "0.13.0"
 sha2 = "0.11.3"
 base64 = "0.23.1"

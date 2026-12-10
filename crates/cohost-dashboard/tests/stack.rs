@@ -1276,7 +1276,7 @@ fn context(env: BTreeMap<String, String>) -> (tempfile::TempDir, StackContext) {
         bus: Default::default(),
         service: Default::default(),
         root,
-        store,
+        read: cohost_dashboard::stack::read_of(store),
         env,
     };
     (dir, ctx)
@@ -1326,6 +1326,8 @@ fn a_test_harness_binary_is_recognised_by_its_place_under_a_profiles_deps_direct
         "/work/cohost/target/debug/deps/stack-0123456789abcdef",
         "target/release/deps/stack-1",
         "/work/cohost/target/x86_64-unknown-linux-gnu/debug/deps/cohost_dashboard-9f",
+        // A split build directory (cargo's `build-dir`): the harness is not under `deps`, and its name ends in the metadata hash.
+        "/work/cohost/target/debug/build/cohost-dashboard/b3ef624ffc290e90/out/start-b3ef624ffc290e90",
     ] {
         assert!(is_test_harness(Path::new(yes)), "{yes}");
     }
@@ -1334,6 +1336,7 @@ fn a_test_harness_binary_is_recognised_by_its_place_under_a_profiles_deps_direct
         "/work/cohost/target/release/cohost-dashboard",
         "/usr/local/bin/cohost-dashboard",
         "/deps/cohost-dashboard",
+        "/work/cohost/target/debug/cohost-dashboard-0123",
         "cohost-dashboard",
         "/",
         "",

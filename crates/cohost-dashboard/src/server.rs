@@ -360,7 +360,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
             let env = given.unwrap_or_else(|| crate::stack::lossy_env(std::env::vars_os()));
             let ctx = StackContext {
                 root: root.clone(),
-                store: store.clone(),
+                read: crate::stack::read_of(store.clone()),
                 env,
                 data_dir: models_data_dir.clone(),
                 key_file: stack_key_file,

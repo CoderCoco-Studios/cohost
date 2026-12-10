@@ -300,36 +300,44 @@ pub async fn read_settings(read: Read, sleep: &Sleep) -> Result<Option<StackSett
 
 /// The controller's `stack` settings reader over the settings store the server holds open.
 pub struct StoreStackReader {
-    store: Arc<Mutex<Store>>,
+    read: Read,
     sleep: Sleep,
 }
 
 impl StoreStackReader {
     /// A reader that waits between tries of a busy store on the tokio clock.
     pub fn new(store: Arc<Mutex<Store>>) -> StoreStackReader {
-        let sleep: Sleep = Arc::new(|d| Box::pin(tokio::time::sleep(d)));
-        StoreStackReader { store, sleep }
+        Self::over(read_of(store))
     }
+
+    /// A reader over one read of the store that the caller supplies: config recovery mode's, which opens the store afresh for each read
+    /// and so answers no settings for a store that cannot be opened (DSRV-STK-003).
+    pub fn over(read: Read) -> StoreStackReader {
+        let sleep: Sleep = Arc::new(|d| Box::pin(tokio::time::sleep(d)));
+        StoreStackReader { read, sleep }
+    }
+}
+
+/// One read of the stack's settings from the store the server holds open.
+pub fn read_of(store: Arc<Mutex<Store>>) -> Read {
+    Arc::new(move || store.lock().unwrap_or_else(|e| e.into_inner()).stack_read())
 }
 
 impl StackReader for StoreStackReader {
     // @spec DSRV-STK-003
     async fn read(&self) -> Result<Option<StackSettings>, String> {
-        let store = self.store.clone();
-        let read: Read =
-            Arc::new(move || store.lock().unwrap_or_else(|e| e.into_inner()).stack_read());
-        read_settings(read, &self.sleep).await
+        read_settings(self.read.clone(), &self.sleep).await
     }
 }
 
 // ------------------------------------------------------------------------------------------------------------ building the stack
 
-/// What a stack is built from: the server's root, its open settings store and the environment the programs would run in, the data
+/// What a stack is built from: the server's root, a read of its settings store's `stack` section and the environment the programs would run in, the data
 /// directory and key file the control plane opens the store from for the delivery of credentials, the `--advanced` switch, and the
 /// cells that hold the bus and the service once they exist.
 pub struct StackContext {
     pub root: PathBuf,
-    pub store: Arc<Mutex<Store>>,
+    pub read: Read,
     pub env: BTreeMap<String, String>,
     pub data_dir: PathBuf,
     pub key_file: Option<PathBuf>,
@@ -394,7 +402,7 @@ where
             cwd: ctx.root.clone(),
             env: ctx.env.clone(),
             on_path: None,
-            observe: StoreStackReader::new(ctx.store.clone()),
+            observe: StoreStackReader::over(ctx.read.clone()),
             gpu: None,
         },
         manifest: None,
@@ -424,7 +432,7 @@ where
             cwd: ctx.root.clone(),
             env: ctx.env.clone(),
             on_path: None,
-            observe: StoreStackReader::new(ctx.store.clone()),
+            observe: StoreStackReader::over(ctx.read.clone()),
             gpu: None,
         }),
         root: ctx.root.clone(),
@@ -469,7 +477,7 @@ where
         cwd: ctx.root.clone(),
         env: ctx.env.clone(),
         on_path: None,
-        observe: StoreStackReader::new(ctx.store.clone()),
+        observe: StoreStackReader::over(ctx.read.clone()),
         gpu: None,
     }));
     let redeliver: RedeliverFn = Arc::new(move |waiting, ready| {
@@ -552,17 +560,25 @@ pub fn process_ops(
     Ok(build_ops(ProcessExec::default(), ctx))
 }
 
-/// Whether `exe` is a Rust test harness binary: `<profile directory>/deps/<name>-<hash>`, where the real binary is
-/// `<profile directory>/cohost-dashboard`.
+/// Whether `exe` is a Rust test harness binary: `<profile directory>/deps/<name>-<hash>`, or any file whose name ends in the 16 hex digits
+/// of cargo's metadata hash (`<name>-<hash>`, as under a split build directory such as `build/<package>/<hash>/out/`), where the real binary
+/// is `<profile directory>/cohost-dashboard`.
 // @spec DSRV-STK-006
 pub fn is_test_harness(exe: &Path) -> bool {
-    let Some(deps) = exe
+    let hashed = exe
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.rsplit_once('-'))
+        .is_some_and(|(_, h)| {
+            h.len() == 16 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        });
+    let in_deps = exe
         .parent()
         .filter(|d| d.file_name().is_some_and(|n| n == "deps"))
-    else {
-        return false;
-    };
-    deps.parent().and_then(Path::file_name).is_some()
+        .and_then(|deps| deps.parent())
+        .and_then(Path::file_name)
+        .is_some();
+    hashed || in_deps
 }
 
 /// The programs a test run must not reach by name outside the temporary directory.

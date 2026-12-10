@@ -1,0 +1,146 @@
+//! The locations the start path resolves (DSRV-LOC-001 to -005), and the one rule that keeps a test run off the developer's own: in a
+//! test run no default is resolved, every location is named and every one lies under the system temporary directory. The rule is one
+//! function over its inputs (`resolve_locations`), so it is tested without a process, a store or a path outside a temporary directory.
+use crate::stack::is_test_harness;
+use std::ffi::OsString;
+use std::path::{Component, Path, PathBuf};
+
+/// The locations a caller names; every one that is absent is a default outside a test run and a refusal inside one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Given {
+    /// The workspace root: the projections and the lifecycle lock's `data/` are under it.
+    pub root: Option<PathBuf>,
+    /// The settings store's data directory.
+    pub data_dir: Option<PathBuf>,
+    /// The settings store's master key file.
+    pub key_file: Option<PathBuf>,
+    /// The built UI.
+    pub ui_dir: Option<PathBuf>,
+    /// The built docs site.
+    pub docs_dir: Option<PathBuf>,
+}
+
+/// The locations the start path works on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Locations {
+    pub root: PathBuf,
+    pub data_dir: PathBuf,
+    /// `None` is the settings store's own default key file (outside a test run only).
+    pub key_file: Option<PathBuf>,
+    pub ui_dir: PathBuf,
+    pub docs_dir: PathBuf,
+    /// Where a new settings store is seeded from (DSRV-LOC-005).
+    pub seed_dir: PathBuf,
+}
+
+/// Whether the process is a test run: `COHOST_TEST_ENV` is set and not empty, or `exe`, the running program, is a Rust test harness
+/// binary (DSRV-LOC-001, DSRV-STK-006).
+// @spec DSRV-LOC-001
+pub fn is_test_run(test_env: Option<OsString>, exe: &Path) -> bool {
+    test_env.is_some_and(|v| !v.is_empty()) || is_test_harness(exe)
+}
+
+/// The locations the binary names: in a test run (`test_env` set and not empty) with `test_root` set and not empty, every one below that
+/// directory; otherwise none, and `test_root` is ignored (DSRV-LOC-004, DSRV-RTE-041).
+// @spec DSRV-LOC-004
+pub fn given_from_env(test_env: Option<OsString>, test_root: Option<OsString>) -> Given {
+    match crate::server::root_from_env(test_env, test_root) {
+        None => Given::default(),
+        Some(root) => Given {
+            data_dir: Some(root.join("data")),
+            key_file: Some(root.join("keys/master.key")),
+            ui_dir: Some(root.join("services/dashboard/dist-ui")),
+            docs_dir: Some(root.join("docs/.vitepress/dist")),
+            root: Some(root),
+        },
+    }
+}
+
+/// Whether `path`, which names something that may not exist yet, lies under `temp` (itself canonical): the nearest ancestor that exists is
+/// canonicalised, so a link on the way is followed, and the part below it, which names nothing yet, may not climb with `..`.
+fn under_temp(path: &Path, temp: &Path) -> Result<(), String> {
+    if !path.is_absolute() {
+        return Err("it is not an absolute path".into());
+    }
+    let mut base = path;
+    while !base.exists() {
+        base = base
+            .parent()
+            .ok_or_else(|| "it has no ancestor that exists".to_string())?;
+    }
+    let rest = path.strip_prefix(base).unwrap_or(Path::new(""));
+    if rest.components().any(|c| c == Component::ParentDir) {
+        return Err("it climbs out with `..` below the part that exists".into());
+    }
+    let real = std::fs::canonicalize(base).map_err(|e| format!("{} cannot be resolved: {e}", base.display()))?;
+    // A `..` inside the part that exists is resolved by `canonicalize`; the one below it was refused above.
+    if real.starts_with(temp) {
+        Ok(())
+    } else {
+        Err(format!("it resolves to {}, which is not under the temporary directory {}", real.join(rest).display(), temp.display()))
+    }
+}
+
+/// The locations of a start: in a test run every one named and under `temp`, outside one the Node server's defaults (DSRV-LOC-001 to
+/// -003, -005). The refusal says which location and why, and nothing has been opened, created, locked or bound.
+// @spec DSRV-LOC-001, DSRV-LOC-002, DSRV-LOC-003, DSRV-LOC-005
+pub fn resolve_locations(
+    given: Given,
+    test_run: bool,
+    temp: &Path,
+    cwd: &Path,
+) -> Result<Locations, String> {
+    if !test_run {
+        let root = given.root.unwrap_or_else(|| {
+            cohost_config::paths::find_workspace_root(cwd).unwrap_or_else(|| cwd.to_path_buf())
+        });
+        return Ok(Locations {
+            data_dir: given.data_dir.unwrap_or_else(|| root.join("data")),
+            key_file: given.key_file,
+            ui_dir: given.ui_dir.unwrap_or_else(|| root.join("services/dashboard/dist-ui")),
+            docs_dir: given.docs_dir.unwrap_or_else(|| root.join("docs/.vitepress/dist")),
+            seed_dir: root.join("config"),
+            root,
+        });
+    }
+    let named = |what: &str, v: Option<PathBuf>| {
+        v.ok_or_else(|| {
+            format!(
+                "this is a test run (COHOST_TEST_ENV is set or the program is a Rust test harness) and the {what} was not named: the start resolves no default location, \
+                 so a test names every one under a temporary directory (the binary reads them from COHOST_TEST_ROOT)"
+            )
+        })
+    };
+    let root = named("workspace root", given.root)?;
+    let data_dir = named("data directory", given.data_dir)?;
+    let key_file = named("key file", given.key_file)?;
+    let ui_dir = named("UI directory", given.ui_dir)?;
+    let docs_dir = named("docs directory", given.docs_dir)?;
+    let temp = std::fs::canonicalize(temp).map_err(|e| {
+        format!("the temporary directory {} cannot be resolved: {e}", temp.display())
+    })?;
+    if !temp.components().any(|c| matches!(c, Component::Normal(_))) {
+        return Err(format!(
+            "the temporary directory {} is the root of the file system, so nothing can be shown to be inside it",
+            temp.display()
+        ));
+    }
+    for (what, path) in [
+        ("workspace root", &root),
+        ("data directory", &data_dir),
+        ("key file", &key_file),
+        ("UI directory", &ui_dir),
+        ("docs directory", &docs_dir),
+    ] {
+        under_temp(path, &temp)
+            .map_err(|why| format!("the {what} {} is refused in a test run: {why}", path.display()))?;
+    }
+    Ok(Locations {
+        seed_dir: root.join("config"),
+        root,
+        data_dir,
+        key_file: Some(key_file),
+        ui_dir,
+        docs_dir,
+    })
+}

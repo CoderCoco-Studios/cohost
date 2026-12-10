@@ -1,10 +1,9 @@
 //! The UI bundle: `GET /`, `GET`/`HEAD` for `/assets/*` and `/favicon.svg`. Ported from `services/dashboard/test/static.test.ts`
 //! (DASH-SRV-HTTP-001, DASH-SRV-BUILD-001, -003, -004, -005).
 mod common;
-use cohost_dashboard::access::{Gate, UnlockLinks};
 use cohost_dashboard::files::locate_ui_dir;
 use cohost_dashboard::listeners::{ListenerOptions, Listeners, Timeouts, start_listeners};
-use cohost_dashboard::routes::{self, App};
+use cohost_dashboard::routes;
 use common::*;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -19,13 +18,13 @@ struct Site {
 }
 
 async fn serve_named(ui: &Path, name: &str, keep: tempfile::TempDir) -> Site {
-    let app = Arc::new(App {
-        gate: Gate::new(open_store(keep.path(), None)),
-        links: UnlockLinks::new(),
-        ui_dir: ui.to_path_buf(),
-        docs_dir: keep.path().join("no-docs"),
-        cohost_name: name.to_string(),
-    });
+    let mut app = build_app(
+        open_store(keep.path(), None),
+        ui.to_path_buf(),
+        keep.path().join("no-docs"),
+    );
+    app.cohost_name = name.to_string();
+    let app = Arc::new(app);
     let listeners = start_listeners(ListenerOptions {
         router: routes::router(app),
         bind: "127.0.0.1".into(),

@@ -7,10 +7,17 @@ import { KINDS, startServer, type Kind, type Server, type StartOptions } from ".
 import { REDIS, clean, tellSkipped } from "./redis.js";
 
 /** `redis`: the cases need the Redis of `COHOST_CONFORMANCE_REDIS_URL`; they are skipped, with one message, without it. */
-export type SuiteOptions = StartOptions & { redis?: undefined; needsRedis?: true };
+export type SuiteOptions = StartOptions & {
+  redis?: undefined;
+  needsRedis?: true;
+  /** Runs with the Redis cases' `kind` just before the suite deletes the two streams that precede that kind's run (DSRV-PAR-009). */
+  beforeClean?: (kind: Kind) => Promise<void>;
+  /** Runs just after the suite has deleted the two streams that follow that kind's run (DSRV-PAR-009). */
+  afterClean?: (kind: Kind) => Promise<void>;
+};
 
 export function conformance(title: string, options: SuiteOptions, define: (server: () => Server, kind: Kind) => void): void {
-  const { needsRedis, ...start } = options;
+  const { needsRedis, beforeClean, afterClean, ...start } = options;
   for (const kind of KINDS) {
     if (needsRedis && "skip" in REDIS) {
       tellSkipped();
@@ -21,10 +28,19 @@ export function conformance(title: string, options: SuiteOptions, define: (serve
       let server: Server | undefined;
       // The two streams are deleted before a server that uses the suite's Redis starts and after it has stopped: they are all it creates.
       before(async () => {
-        if (needsRedis) await clean();
+        if (needsRedis) {
+          await beforeClean?.(kind);
+          await clean();
+        }
         server = await startServer(kind, needsRedis && "url" in REDIS ? { ...start, redis: REDIS.url } : start);
       });
-      after(async () => { await server?.stop(); if (needsRedis) await clean(); });
+      after(async () => {
+        await server?.stop();
+        if (needsRedis) {
+          await clean();
+          await afterClean?.(kind);
+        }
+      });
       define(() => {
         if (!server) throw new Error("the server did not start");
         return server;

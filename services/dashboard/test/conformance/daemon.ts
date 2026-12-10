@@ -20,7 +20,7 @@ import { connect, createServer, type Server as NetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { openStore } from "@cohost/store";
+import { openStore, type Store } from "@cohost/store";
 import { reservePort } from "@cohost/testing";
 
 export type Kind = "node" | "rust";
@@ -49,6 +49,8 @@ export interface StartOptions {
   allowedHosts?: string[];
   /** The `REDIS_URL` of the server; `NO_REDIS` by default, and never the caller's own (see `redis.ts`). */
   redis?: string;
+  /** Changes the seeded settings store before the server starts (a personality, an engine): called with the open store. */
+  seed?: (store: Store) => void;
   /** Build the docs fixture (default true); false leaves `docs/.vitepress/dist` absent. */
   docs?: boolean;
   /**
@@ -71,12 +73,16 @@ export interface Server {
   stderr: string[];
   /** The server's data directory (its store and `logs/`). */
   dataDir: string;
+  /** The environment the server was started with, which the daemon built and which holds nothing of the caller's. */
+  env: NodeJS.ProcessEnv;
   /** Set when the server was started with `taken` and has exited: its exit status. */
   exit?: { code: number | null; signal: string | null };
   /** The fake openers' log: one line per call, `<opener> <arguments>`. */
   openerLog: string;
   /** The temporary workspace root the server runs in. */
   root: string;
+  /** The server's process id: the `pid` of its heartbeat. */
+  pid: number;
   /** Resolves with the log's lines once `want(lines)` holds, or rejects after `ms` (default 10 s). */
   waitForOpener(want: (lines: string[]) => boolean, ms?: number): Promise<string[]>;
   openerCalls(): string[];
@@ -142,7 +148,7 @@ function writeFakes(bin: string, openerLog: string): void {
   for (const name of ["wslview", "cmd.exe", "xdg-open", "open"]) script(name, `printf '%s' '${name}' >> '${openerLog}'\nfor a in "$@"; do printf ' %s' "$a" >> '${openerLog}'; done\nprintf '\\n' >> '${openerLog}'`);
 }
 
-async function seedStore(dataDir: string, keyFile: string, ports: { port: number; lanPort: number }, allowedHosts: string[]): Promise<void> {
+async function seedStore(dataDir: string, keyFile: string, ports: { port: number; lanPort: number }, allowedHosts: string[], more?: (store: Store) => void): Promise<void> {
   const quiet = { isTTY: false, write: () => undefined, warn: () => undefined };
   const store = await openStore({ dataDir, keyFile, seedDir: join(repo, "config"), notice: quiet, warn: () => undefined });
   try {
@@ -151,6 +157,7 @@ async function seedStore(dataDir: string, keyFile: string, ports: { port: number
       const r = store.setKey(k, v);
       if (!r.ok) throw new Error(`cannot set ${k}: ${JSON.stringify(r)}`);
     }
+    more?.(store);
   } finally { store.close(); }
 }
 
@@ -173,7 +180,7 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
   mkdirSync(configDir, { recursive: true });
   for (const f of readdirSync(join(repo, "config")).filter((n) => n.includes(".example."))) copyFileSync(join(repo, "config", f), join(configDir, f));
   const [port, lanPort] = [await reservePort(), await reservePort()];
-  await seedStore(dataDir, keyFile, { port, lanPort }, o.allowedHosts ?? ALLOWED_HOSTS);
+  await seedStore(dataDir, keyFile, { port, lanPort }, o.allowedHosts ?? ALLOWED_HOSTS, o.seed);
 
   const bin = join(work, "bin");
   const openerLog = join(work, "opener.log");
@@ -227,7 +234,7 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
   if (o.taken !== undefined && spawnError === undefined) {
     const exit = await Promise.race([closed, sleep(20_000).then(() => undefined)]);
     if (exit === undefined) { await stop(); throw new Error(`the ${kind} server did not exit within 20 s with its ${o.taken} port taken`); }
-    return { kind, port, lanPort, unlockLine: "", stdout, stderr, dataDir, openerLog, root, exit, openerCalls: () => [], waitForOpener: () => Promise.reject(new Error("not running")), stop };
+    return { kind, port, lanPort, unlockLine: "", stdout, stderr, dataDir, env, openerLog, root, pid: child.pid ?? 0, exit, openerCalls: () => [], waitForOpener: () => Promise.reject(new Error("not running")), stop };
   }
   const deadline = Date.now() + 60_000;
   for (;;) {
@@ -246,7 +253,7 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
 
   const openerCalls = (): string[] => readFileSync(openerLog, "utf8").split("\n").filter((l) => l !== "");
   return {
-    kind, port, lanPort, unlockLine, stdout, stderr, dataDir, openerLog, root,
+    kind, port, lanPort, unlockLine, stdout, stderr, dataDir, env, openerLog, root, pid: child.pid ?? 0,
     openerCalls,
     async waitForOpener(want, ms = 10_000) {
       const end = Date.now() + ms;

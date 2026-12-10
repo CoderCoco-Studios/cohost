@@ -10,11 +10,15 @@ pub mod feed;
 pub mod files;
 pub mod guards;
 pub mod heartbeat;
+pub mod js;
 pub mod listeners;
 pub mod logging;
 pub mod opener;
+pub mod publish;
+pub mod reads;
 pub mod routes;
 pub mod server;
+pub mod urls;
 pub mod ws;
 
 pub use server::{Handle, Log, Options, StartError, start};

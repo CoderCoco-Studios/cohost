@@ -11,7 +11,7 @@ import { connect } from "node:net";
 
 export type Redis = { url: string } | { skip: string };
 
-/** The streams the two servers write under the default key prefix: what a run creates, and all that it deletes. */
+/** The streams the server writes under the default key prefix: what a run creates, and all that it deletes. */
 export const STREAMS = ["cohost:events", "cohost:health"] as const;
 
 /** One command as the RESP protocol writes it. */

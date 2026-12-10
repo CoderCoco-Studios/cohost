@@ -19,7 +19,7 @@ conformance("keep-alive and framing of the listeners", {}, (server) => {
           ["403 of a refused Host", GET("evil.example")],
           ["404", GET("127.0.0.1", "/nope")],
           // HTTP/1.0 cannot keep a connection alive over a chunked body, so whether a server does depends on how it frames the answer, which
-          // the HTTP parsers decide (DSRV-HTTP-006): the case uses a file, which both servers frame by its length.
+          // the HTTP parsers decide (DSRV-HTTP-006): the case uses a file, which the server frames by its length.
           ["HTTP/1.0 with keep-alive", "GET /favicon.svg HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\n\r\n"],
         ];
         for (const [what, text] of answers) {

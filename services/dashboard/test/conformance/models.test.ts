@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { TOKEN, repo } from "./daemon.js";
 import { request } from "./http.js";
 import { shape, vrm, vrmFile } from "./models-files.js";
-import { conformance, sameAsNode } from "./suite.js";
+import { conformance, sameAsRecorded } from "./suite.js";
 
 const bearer = { authorization: `Bearer ${TOKEN}` };
 const FILES: Record<string, Buffer> = {
@@ -18,7 +18,7 @@ const FILES: Record<string, Buffer> = {
 const ui = join(repo, "services/dashboard/dist-ui");
 const del = (port: number, name: string, headers: Record<string, string> = bearer) => request(port, `/avatar/models/${name}`, { method: "DELETE", headers });
 
-/** Seeds each server's own temporary data directory once with the same files, each dated the same, and says where they are. */
+/** Seeds the server's own temporary data directory once with the same files, each dated the same, and says where they are. */
 const seeded = new Set<string>();
 function folderOf(dataDir: string): string {
   const dir = join(dataDir, "dashboard", "avatar-models");
@@ -40,12 +40,12 @@ async function apply(port: number, model: string): Promise<void> {
   assert.equal(r.status, 200, r.text);
 }
 
-// Not run here: the 503 'not built' page of `/avatar` (DASH-AV-AVP-001). The Node server finds its UI beside its own `dist/`, which a
-// harness cannot move, so only the crate's own tests (crates/cohost-dashboard/tests/model_routes.rs) show it.
+// Not run here: the 503 'not built' page of `/avatar` (DASH-AV-AVP-001). The server finds its UI under the working directory's workspace root, which a
+// harness cannot empty of its bundle, so only the crate's own tests (crates/cohost-dashboard/tests/model_routes.rs) show it.
 // Every case writes into the temporary data directory the daemon made for its server (`Server.dataDir`) and nowhere else.
-conformance("the avatar model read and delete routes and the avatar page", {}, (server, kind) => {
+conformance("the avatar model read and delete routes and the avatar page", {}, (server) => {
   // @spec DASH-AV-AVP-001, DASH-AV-AVP-002, DSRV-RTE-096
-  test("GET and HEAD /avatar answer the built avatar.html with the fixed policy on both listeners, headers in the same order on both servers", async () => {
+  test("GET and HEAD /avatar answer the built avatar.html with the fixed policy on both listeners, headers in the recorded order", async () => {
     const s = server();
     const built = readFileSync(join(ui, "avatar.html"));
     const out: unknown[] = [];
@@ -60,11 +60,11 @@ conformance("the avatar model read and delete routes and the avatar page", {}, (
       }
     }
     for (const [method, path] of [["POST", "/avatar"], ["GET", "/avatar/"], ["GET", "/Avatar"]] as const) out.push(shape(await request(s.port, path, { method })));
-    sameAsNode(kind, "avatar page", out);
+    sameAsRecorded("avatar page", out);
   });
 
   // @spec DASH-AV-MDL-010, DASH-AV-MDL-011, DASH-AV-MDL-006, DASH-AV-MDL-008, DASH-AV-MDL-009, DSRV-RTE-094
-  test("the listing with no model applied, the 404 of an unapplied model and the LAN listener's answers are the same on both servers", async () => {
+  test("the listing with no model applied, the 404 of an unapplied model and the LAN listener's answers are", async () => {
     const s = server();
     folderOf(s.dataDir);
     const out: unknown[] = [];
@@ -78,11 +78,11 @@ conformance("the avatar model read and delete routes and the avatar page", {}, (
     for (const [method, path] of [["GET", "/avatar/models"], ["GET", "/avatar/models/Good.vrm"], ["HEAD", "/avatar/models/Good.vrm"], ["DELETE", "/avatar/models/Good.vrm"], ["GET", "/avatar/model"], ["HEAD", "/avatar/model"]] as const) {
       out.push(shape(await request(s.lanPort, path, { method, headers: bearer })));
     }
-    sameAsNode(kind, "model listing before apply", out);
+    sameAsRecorded("model listing before apply", out);
   });
 
   // @spec DASH-AV-MDL-004, DASH-AV-MDL-005, DASH-AV-MDL-008, DASH-AV-AVR-026, DSRV-RTE-088, DSRV-RTE-089, DSRV-RTE-090
-  test("the applied model is served with the same headers, bytes and 304 forms on both servers, on both listeners", async () => {
+  test("the applied model is served with the same headers, bytes and 304 forms, on both listeners", async () => {
     const s = server();
     folderOf(s.dataDir);
     await apply(s.port, "Good.vrm");
@@ -100,11 +100,11 @@ conformance("the avatar model read and delete routes and the avatar page", {}, (
       for (const method of ["GET", "HEAD"]) out.push(shape(await request(s.port, "/avatar/model", { method, headers: { "if-none-match": inm } })));
     }
     out.push(shape(await request(s.port, "/avatar/model", { headers: { range: "bytes=0-9" } })));
-    sameAsNode(kind, "applied model reads", out);
+    sameAsRecorded("applied model reads", out);
   });
 
   // @spec DASH-AV-MDL-009, DASH-AV-MDL-007, DSRV-RTE-095
-  test("a stored model is served by name as the applied one is, and every 404 of a name has the same body on both servers", async () => {
+  test("a stored model is served by name as the applied one is, and every 404 of a name has the same body", async () => {
     const s = server();
     folderOf(s.dataDir);
     const out: unknown[] = [];
@@ -121,11 +121,11 @@ conformance("the avatar model read and delete routes and the avatar page", {}, (
     for (const [method, path] of [["POST", "/avatar/model"], ["PUT", "/avatar/model"], ["DELETE", "/avatar/model"], ["HEAD", "/avatar/models"], ["DELETE", "/avatar/models"], ["PUT", "/avatar/models/Good.vrm"], ["PATCH", "/avatar/models/Good.vrm"], ["POST", "/avatar/models/Good.vrm"], ["GET", "/avatar/modelsx"]] as const) {
       out.push(shape(await request(s.port, path, { method, headers: bearer })));
     }
-    sameAsNode(kind, "stored model reads", out);
+    sameAsRecorded("stored model reads", out);
   });
 
   // @spec DASH-AV-MDL-033, DASH-AV-MDL-034, DASH-AV-MDL-035, DSRV-RTE-091, DASH-AV-MDL-016
-  test("a delete the gate refuses, one that names no model and one that names the applied model are answered alike by both servers, nothing is removed", async () => {
+  test("a delete the gate refuses, one that names no model and one that names the applied model are answered as recorded, nothing is removed", async () => {
     const s = server();
     const dir = folderOf(s.dataDir);
     const out: unknown[] = [];
@@ -133,7 +133,7 @@ conformance("the avatar model read and delete routes and the avatar page", {}, (
     for (const headers of refused) {
       const r = await del(s.port, "Other.vrm", headers);
       assert.equal(r.status, 401);
-      assert.equal(r.header("connection"), "close", "the refusal closes the connection on both servers");
+      assert.equal(r.header("connection"), "close", "the refusal closes the connection");
       assert.equal(r.header("www-authenticate"), "Bearer");
       assert.equal(r.text, '{"ok":false,"detail":"the control token is missing or wrong"}');
       out.push(shape(r));
@@ -149,11 +149,11 @@ conformance("the avatar model read and delete routes and the avatar page", {}, (
       out.push(shape(r));
     }
     assert.ok(["Good.vrm", "Other.vrm", "Bad.vrm", "Third.vrm"].every((n) => existsSync(join(dir, n))));
-    sameAsNode(kind, "model delete refusals", out);
+    sameAsRecorded("model delete refusals", out);
   });
 
   // @spec DASH-AV-MDL-036, DASH-AV-MDL-011, DSRV-RTE-093
-  test("a delete of a stored model that is not applied answers 200 {ok:true} and the listing and the downloads follow, as on the Node server", async () => {
+  test("a delete of a stored model that is not applied answers 200 {ok:true} and the listing and the downloads follow", async () => {
     const s = server();
     const dir = folderOf(s.dataDir);
     const out: unknown[] = [];
@@ -169,6 +169,6 @@ conformance("the avatar model read and delete routes and the avatar page", {}, (
     // The applied model's file is gone from the folder: the route answers 404 and never names it.
     rmSync(join(dir, "Good.vrm"));
     out.push(shape(await request(s.port, "/avatar/model")));
-    sameAsNode(kind, "model delete and after", out);
+    sameAsRecorded("model delete and after", out);
   });
 });

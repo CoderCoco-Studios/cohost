@@ -8,7 +8,7 @@ import { readSection, writeSection } from "./store-raw.js";
 
 /**
  * The headers a read route answers with, less the ones that name the connection and the time and the ones that frame the body (the
- * parsers' to choose, DSRV-HTTP-006: the Node server frames these answers chunked and the binary by length): what the two servers must agree on.
+ * parsers' to choose, DSRV-HTTP-006: the recorded answers were framed chunked and the binary frames by length): what the recorded answers and the binary's must agree on.
  */
 const headersOf = (r: Reply): Record<string, string> => {
   const out: Record<string, string> = {};
@@ -57,7 +57,7 @@ conformance("the services reads and the 404 rules of the read routes", {}, (serv
     const r = await request(server().port, "/services");
     assert.equal(r.status, 200);
     assert.deepEqual(headersOf(r), JSON_NO_STORE);
-    // Recorded from the Node server: the same list, in the same order, with the same text.
+    // The recorded answer: the same list, in the same order, with the same text.
     assert.equal(r.text, SERVICES);
   });
 
@@ -70,7 +70,7 @@ conformance("the services reads and the 404 rules of the read routes", {}, (serv
     assert.equal(units.length, 20);
     for (const u of units) assert.deepEqual(Object.keys(u), ["id", "config", "uses", "requires", "pause", "test", "infra", "defaultMode"]);
     assert.ok(units.some((u) => u.id === "connector-discord"));
-    // Recorded from the Node server: the same bytes.
+    // The recorded answer: the same bytes.
     assert.equal(r.body.length, 4176);
     assert.equal(createHash("sha256").update(r.body).digest("hex"), "6128797c4ab267d30aa61c4b98afce79fcbafdc293f870e785c5d606e53c5323");
   });
@@ -102,7 +102,7 @@ conformance("the services reads and the 404 rules of the read routes", {}, (serv
   test("a wrong method, HEAD and a trailing slash are the 404, and the query string is ignored", async () => {
     const s = server();
     for (const path of READ_ROUTES) {
-      // `PUT /personality` is a gated write of a later slice; the Node server answers it 401 where the binary has no such route yet.
+      // `PUT /personality` is a gated write: it answers 401 without the token.
       for (const method of ["POST", "PUT", "DELETE", "PATCH", "OPTIONS"].filter((m) => !(m === "PUT" && path === "/personality"))) {
         const r = await request(s.port, path, { method });
         assert.deepEqual([r.status, r.text, r.header("content-type")], [404, "not found", undefined], `${method} ${path}`);
@@ -129,9 +129,9 @@ conformance("the services reads and the 404 rules of the read routes", {}, (serv
   });
 });
 
-/** `GET /egress` over the configuration the case below seeds, with `TTS_URL`, `STT_URL` and `OLLAMA_URL` unset: recorded from the Node server. */
+/** `GET /egress` over the configuration the case below seeds, with `TTS_URL`, `STT_URL` and `OLLAMA_URL` unset: held to the recorded answer. */
 const EGRESS = '{"destinations":[{"service":"voice","data":"text","engine":"openai","host":"api.example.com","offLan":true},{"service":"ears","data":"audio","engine":"speaches","host":"127.0.0.1","offLan":false},{"service":"eyes","data":"frames","engine":"ollama","host":"127.0.0.1","offLan":false},{"service":"cortex","data":"text","engine":"anthropic","hosted":"anthropic","offLan":true}]}';
-/** `GET /egress` after the case below has written an engine and a temperature the store refuses: recorded from the Node server. */
+/** `GET /egress` after the case below has written an engine and a temperature the store refuses: held to the recorded answer. */
 const EGRESS_REFUSED = '{"ok":false,"detail":"the stored settings fail the schema:\\n  llm.temperature: Too big: expected number to be <=2\\n  voice.engine: Invalid option: expected one of \\"kokoro\\"|\\"openai\\"|\\"pocket\\"|\\"stub\\""}';
 
 conformance("GET /egress over a seeded configuration", {
@@ -173,7 +173,7 @@ conformance("GET /egress over a seeded configuration", {
 
 const DAEMON_STOPPED = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?";
 
-// Both servers probe the `docker` the daemon puts first on `PATH` (a script that answers as a stopped daemon does) and no other.
+// The server probes the `docker` the daemon puts first on `PATH` (a script that answers as a stopped daemon does) and no other.
 conformance("GET /stack against the daemon's fake docker", {}, (server) => {
   // @spec DASH-HOST-STACK-001, DASH-SRV-CTRL-005
   test("answers the probe of the stopped daemon: docker unavailable with its message, no container, ungated, JSON.stringify's text, no-store", async () => {

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Bus } from "@cohost/bus";
-import { SELECTION, TOKEN } from "./daemon.js";
+import { TOKEN } from "./daemon.js";
 import { openFeed, type FeedClient } from "./feed-client.js";
 import { request, type Json, type Reply } from "./http.js";
 import { REDIS, clean, dropFrames, made, publishFrames, redisRun, uploadKey, xadd, xaddFrame } from "./redis.js";
@@ -13,7 +13,7 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 const chat = (text: string) => ({ platform: "twitch", user: "a", text });
 /**
  * Resolves once the server's events tail runs: an event published before it starts (it reads from the end of the stream) reaches no
- * live client, and neither server announces that it is tailing, so probes are published until one arrives live.
+ * live client, and the server does not announce that it is tailing, so probes are published until one arrives live.
  */
 async function tailing(feed: FeedClient): Promise<void> {
   for (let i = 0; i < 100; i++) {
@@ -179,9 +179,9 @@ const get = async (key: string): Promise<unknown> => {
   return redisRun(REDIS.url, ["GET", key]);
 };
 
-// These cases hold the suite's own rules for the Redis it gives each server (DSRV-PAR-006, DSRV-PAR-009) and the dashboard's own
+// These cases hold the suite's own rules for the Redis it gives the server (DSRV-PAR-006, DSRV-PAR-009) and the dashboard's own
 // heartbeat entry (DSRV-EVT-021); they run in this file, so no other file's server shares the streams they read.
-conformance("the Redis the suite gives each server", {
+conformance("the Redis the suite gives the server", {
   needsRedis: true,
   // Before the clean that precedes a run: stale entries on both streams, an unrelated key and an unrelated stream.
   async beforeClean() {
@@ -191,12 +191,12 @@ conformance("the Redis the suite gives each server", {
     await redisRun(REDIS.url, ["SET", UNRELATED_KEY, "keep"], ["XADD", UNRELATED_STREAM, "*", "k", "keep"]);
   },
   // After the clean that follows a run: what the run left on the streams is gone and nothing else is.
-  async afterClean(kind) {
+  async afterClean() {
     if (!("url" in REDIS)) return;
     try {
-      assert.equal(await exists("cohost:events", "cohost:health"), 0, `after the ${kind} server's run both streams are deleted`);
-      assert.equal(await get(UNRELATED_KEY), "keep", `the clean-up after the ${kind} server's run deleted a key that is no stream of the suite`);
-      assert.equal(await redisRun(REDIS.url, ["XLEN", UNRELATED_STREAM]), 1, `the clean-up after the ${kind} server's run deleted another stream`);
+      assert.equal(await exists("cohost:events", "cohost:health"), 0, `after the server's run both streams are deleted`);
+      assert.equal(await get(UNRELATED_KEY), "keep", `the clean-up after the server's run deleted a key that is no stream of the suite`);
+      assert.equal(await redisRun(REDIS.url, ["XLEN", UNRELATED_STREAM]), 1, `the clean-up after the server's run deleted another stream`);
     } finally {
       await redisRun(REDIS.url, ["DEL", UNRELATED_KEY, UNRELATED_STREAM]);
     }
@@ -437,8 +437,8 @@ const published = async (): Promise<[string, string][]> => {
   return rows.map((e) => [e.fields.type!, e.fields.data!]);
 };
 
-// What each accepted request of the four write routes leaves on the stream, field by field with the exact `data` text, held to the same
-// constants on both servers (so the two servers agree). They run in this file, so no other file's server shares the stream they read.
+// What each accepted request of the four write routes leaves on the stream, field by field with the exact `data` text, held to fixed
+// constants. They run in this file, so no other file's server shares the stream they read.
 conformance("the sink, control, mouth routing and tool answer routes over a Redis", { needsRedis: true }, (server) => {
   // @spec DASH-SRV-SINK-002, DASH-SAY-SINK-006, DASH-SAY-SINK-007, DASH-SAY-SINK-008, DSRV-EVT-002
   test("a sink report is published as voice.playing or voice.done with the data text the schema writes, on either listener", async () => {
@@ -561,21 +561,11 @@ const idOf = (r: Reply): string => {
 const dashboardIds = async (): Promise<string[]> => (await entries("cohost:events")).filter((e) => e.fields.source === "dashboard").map((e) => e.id);
 
 /**
- * What the Node server published for a case, kept for the Rust server's run of it while the Node server runs: the two must publish the same
- * entries. Nothing is recorded in a file (a file could only be written where a Redis runs): every case states the entries it expects as fixed
- * texts and holds each server to them (`fixed`), so the binary alone runs and asserts them too; this live comparison is the extra check
- * that both servers agree while both run.
+ * Nothing is recorded in a file (a file could only be written where a Redis runs): every case states the entries it expects as fixed texts and
+ * holds the server to them with `fixed`; the message names the case, so a failure in a log says which one differs.
  */
-const node = new Map<string, unknown>();
-const agree = (kind: string, name: string, value: unknown): void => {
-  if (kind === "node") { node.set(name, value); return; }
-  if (SELECTION.mode === "rust") return;
-  assert.ok(node.has(name), `the node server's run of ${name} did not leave its entries to compare`);
-  assert.deepEqual(value, node.get(name), name);
-};
-/** `actual` is `expected` on the `kind` server: the message names the case and the server, so a failure in a log says which one differs. */
-const fixed = (kind: string, name: string, actual: unknown, expected: unknown): void => { assert.deepEqual(actual, expected, `${name}: the entries or answers differ from the fixed ones on the ${kind} server`); };
-/** The `data` text of an `inject.request` entry as each server writes it (BUS-EVT: the members in the schema's order, `meta` and `remember` as given). */
+const fixed = (name: string, actual: unknown, expected: unknown): void => { assert.deepEqual(actual, expected, `${name}: the entries or answers differ from the fixed ones`); };
+/** The `data` text of an `inject.request` entry as the server writes it (BUS-EVT: the members in the schema's order, `meta` and `remember` as given). */
 const requestRow = (target: string, kind: "image" | "audio", contentType: string, meta?: { user?: string; source?: string }, remember = false): [string, string] =>
   ["inject.request", `{"id":"<id>","target":"${target}","kind":"${kind}","uploadId":"<upload>","contentType":"${contentType}"${meta === undefined ? "" : `,"meta":${JSON.stringify(meta)}`},"remember":${remember}}`];
 /** The service-level request ids are random: the entries are compared with each id written as `<id>`, after each answer's id was found in its entry. */
@@ -615,8 +605,8 @@ const NOT_RUNNING_ROWS: [string, string][] = [
   ["chat.message", '{"platform":"twitch","user":"injected_viewer","text":"bus level is not refused for chat","isMod":false,"isSub":false,"mentionsCohost":false,"injected":true,"remember":false}'],
 ];
 
-// What each accepted injection leaves on the stream, field by field with the exact `data` text; the node and the rust server must leave the same.
-conformance("the injection routes over a Redis", { needsRedis: true }, (server, kind) => {
+// What each accepted injection leaves on the stream, field by field with the exact `data` text.
+conformance("the injection routes over a Redis", { needsRedis: true }, (server) => {
   // @spec DASH-SRV-INJ-002, DASH-SRV-INJ-003, DASH-SRV-INJ-004, DASH-SRV-INJ-011, DASH-SRV-INJ-012, DSRV-RTE-019, DSRV-EVT-002
   test("each text injection is published as the schema writes it, as chat with and without remember and user and as each other `as`, and answered 202 {id}", async () => {
     await clean();
@@ -651,8 +641,7 @@ conformance("the injection routes over a Redis", { needsRedis: true }, (server, 
     assert.deepEqual(rows.slice(8, 10).map(([t]) => t), ["vision.summary", "vision.summary"]);
     assert.deepEqual(rows.slice(10).map(([t]) => t), ["inject.request", "inject.request", "inject.request"]);
     const shown = withoutIds(rows, ids.slice(10));
-    fixed(kind, "text injections", shown, TEXT_ROWS);
-    agree(kind, "text injections", shown);
+    fixed("text injections", shown, TEXT_ROWS);
   });
 
   // @spec MOD-TEST-002, MOD-TEST-003, MOD-TEST-006, DASH-SRV-HTTP-017, DSRV-RTE-019, DSRV-EVT-002
@@ -681,8 +670,7 @@ conformance("the injection routes over a Redis", { needsRedis: true }, (server, 
     assert.ok(!rows[3]![1].includes("injected") && !rows[4]![1].includes("injected"), "no injected member where the schema has none");
     assert.ok(rows[5]![1].includes('"injected":true') && rows[6]![1].includes('"injected":true'));
     assert.equal(rows.filter(([t]) => t === "control").length, 0, "an injected brain.say is no control say");
-    fixed(kind, "event injections", rows, EVENT_ROWS);
-    agree(kind, "event injections", rows);
+    fixed("event injections", rows, EVENT_ROWS);
   });
 
   // @spec DSRV-RTE-020
@@ -704,8 +692,7 @@ conformance("the injection routes over a Redis", { needsRedis: true }, (server, 
     const rows = await published();
     assert.deepEqual(rows.map(([t]) => t), ["inject.request", "attention.focus", "chat.message"]);
     const shown = withoutIds(rows, [(JSON.parse(rows[0]![1]) as { id: string }).id]);
-    fixed(kind, "not running", shown, NOT_RUNNING_ROWS);
-    agree(kind, "not running", shown);
+    fixed("not running", shown, NOT_RUNNING_ROWS);
   });
 
   // @spec DSRV-EVT-003, MOD-TEST-002
@@ -758,8 +745,8 @@ const injectRequests = async (): Promise<{ parsed: InjectRequest[]; rows: [strin
   return { parsed, rows: blind };
 };
 
-// What each accepted clip leaves in Redis and on the stream: the key, the bytes, the expiry and the entry's exact `data` text; the node and the rust server must leave the same.
-conformance("the binary injection routes over a Redis", { needsRedis: true }, (server, kind) => {
+// What each accepted clip leaves in Redis and on the stream: the key, the bytes, the expiry and the entry's exact `data` text.
+conformance("the binary injection routes over a Redis", { needsRedis: true }, (server) => {
   // @spec DASH-SRV-INJ-005, DASH-SRV-INJ-009, DASH-SRV-INJ-010, DASH-SRV-UPL-002, DSRV-RTE-022, DSRV-RTE-023
   test("an accepted image and accepted audio are stored under cohost:upload:<id> with the default expiry, answered 202 {id}, and published as inject.request with the exact data", async () => {
     await clean();
@@ -840,7 +827,7 @@ conformance("the binary injection routes over a Redis", { needsRedis: true }, (s
       [undefined, false], [undefined, false], [{ user: "a" }, false], [{ user: "a b c\u00e9" }, false], [{ user: "%zz" }, false], [undefined, false],
       [undefined, true], [undefined, true], [undefined, false], [undefined, false], [undefined, false], [undefined, false],
     ];
-    fixed(kind, "the query's entries", rows, expected.map(([meta, remember]) => requestRow("ears", "audio", "audio/wav", meta, remember)));
+    fixed("the query's entries", rows, expected.map(([meta, remember]) => requestRow("ears", "audio", "audio/wav", meta, remember)));
   });
 
   // @spec DASH-SRV-INJ-008, DASH-SRV-INJ-010, DSRV-RTE-020, DSRV-RTE-022
@@ -865,7 +852,7 @@ conformance("the binary injection routes over a Redis", { needsRedis: true }, (s
   });
 });
 
-// The caps and the expiry are the settings' (DSRV-RTE-025), on both servers.
+// The caps and the expiry are the settings' (DSRV-RTE-025).
 conformance("the binary injection routes' limits over a Redis", {
   needsRedis: true,
   seed: (s) => { for (const [k, v] of [["dashboard.inject.max_image_bytes", 1024], ["dashboard.inject.max_audio_bytes", 2048], ["dashboard.inject.ttl_ms", 90_000]] as const) assert.equal(s.setKey(k, v).ok, true, k); },
@@ -896,8 +883,8 @@ conformance("the binary injection routes' limits over a Redis", {
 });
 
 // The personality write publishes the reload after it saves and projects (DSRV-RTE-035); the entry it leaves, the projections it writes and
-// the warning header of a projection that cannot be written are the same on both servers.
-conformance("PUT /personality over a Redis", { needsRedis: true }, (server, kind) => {
+// the warning header of a projection that cannot be written are.
+conformance("PUT /personality over a Redis", { needsRedis: true }, (server) => {
   const put = (port: number, body: string) => request(port, "/personality", { method: "PUT", headers: bearer, body });
   const seen = (r: Reply): [number, Record<string, string>, string] => [r.status, headersOf(r), r.text];
 
@@ -913,10 +900,9 @@ conformance("PUT /personality over a Redis", { needsRedis: true }, (server, kind
     assert.ok(Object.keys(files).length > 0);
     for (const [name, text] of Object.entries(files)) assert.equal((JSON.parse(text) as { documents: { personality?: string } }).documents.personality, "# Coco v2\n\u00e9 \ud83d\ude00\n", name);
     // The units that declare the personality document (STORE-PROJ-006) are each projected with that document alone, under their own name.
-    fixed(kind, "personality save", Object.keys(files), ["cortex", "memory"]);
-    fixed(kind, "personality save", Object.entries(files).map(([name, text]) => { const j = JSON.parse(text) as { format: number; unit: string; documents: object }; return [name, j.format, j.unit, j.documents]; }),
+    fixed("personality save", Object.keys(files), ["cortex", "memory"]);
+    fixed("personality save", Object.entries(files).map(([name, text]) => { const j = JSON.parse(text) as { format: number; unit: string; documents: object }; return [name, j.format, j.unit, j.documents]; }),
       ["cortex", "memory"].map((name) => [name, 1, name, { personality: "# Coco v2\n\u00e9 \ud83d\ude00\n" }]));
-    agree(kind, "personality save", [seen(r), files]);
   });
 
   // @spec DASH-SRV-HTTP-006, DSRV-RTE-036
@@ -933,15 +919,14 @@ conformance("PUT /personality over a Redis", { needsRedis: true }, (server, kind
       assert.deepEqual(await published(), [["control", '{"cmd":"reload_personality"}']]);
       assert.equal((await request(s.port, "/personality")).text, "# Coco v3 \u00e9\n");
       const shown = warning.replaceAll(s.root, "<root>");
-      fixed(kind, "personality projection failure", [r.status, shown], [204, "the personality is saved, but its projections could not be rewritten: cannot write the projections: <root>/data is a symbolic link; units that start now read the previous text"]);
-      agree(kind, "personality projection failure", [r.status, shown]);
+      fixed("personality projection failure", [r.status, shown], [204, "the personality is saved, but its projections could not be rewritten: cannot write the projections: <root>/data is a symbolic link; units that start now read the previous text"]);
     } finally { undo(); }
   });
 });
 
 // The avatar-frame stream `<prefix>:avatar.frames` (BUS-AVF-001) read by the renderer relay as `Bus.tailAvatarFrames` reads it (BUS-AVF-007,
 // BUS-AVF-008), through what a page on `/avatar/ws` is sent. The crate's own tests hold the read's loop (crates/cohost-dashboard/tests/avatar_frames.rs);
-// these cases hold what only a Redis shows: that the same entries reach a page as the same text on both servers. The batching of a burst is not
+// these cases hold what only a Redis shows: that the same entries reach a page as the recorded text. The batching of a burst is not
 // asserted, since entries that reach the reader in separate reads are sent separately.
 conformance("the avatar relay's frames over a Redis", { needsRedis: true }, (server) => {
   /** A frame in the order of `AvatarFrameSchema` (BUS-AVF-002). */
@@ -961,7 +946,7 @@ conformance("the avatar relay's frames over a Redis", { needsRedis: true }, (ser
   }
   /**
    * Resolves once the server's frame read runs: a frame published before it starts (it reads from the end of the stream) reaches no page, and
-   * neither server announces that it is reading, so probe frames are published until one reaches the page.
+   * the server does not announce that it is reading, so probe frames are published until one reaches the page.
    */
   async function reading(page: Page): Promise<void> {
     for (let i = 0; i < 100; i++) {
@@ -979,7 +964,7 @@ conformance("the avatar relay's frames over a Redis", { needsRedis: true }, (ser
 
   // First of the frame cases on purpose: the state stays live for a while after a frame, so the state before any frame can be seen only here.
   // @spec DASH-AV-AVR-008, DASH-AV-AVR-009, DSRV-WS-013
-  test("a frame makes the state live: a page is sent the status message with state live, as the same text on both servers", () => withStream(async () => {
+  test("a frame makes the state live: a page is sent the status message with state live, as the recorded text", () => withStream(async () => {
     const page = await join(server().port);
     assert.notEqual(JSON.parse(page.messages[1]!).state, "live", "no frame has been read yet");
     await reading(page);
@@ -989,7 +974,7 @@ conformance("the avatar relay's frames over a Redis", { needsRedis: true }, (ser
   }));
 
   // @spec DSRV-WS-013, DSRV-WS-022, DASH-AV-AVR-010, DASH-AV-AVR-011, BUS-AVF-007
-  test("a frame published to the avatar-frame stream reaches a connected page as the same frame message on both servers, its members in the schema's order whatever order the entry wrote them", () => withStream(async () => {
+  test("a frame published to the avatar-frame stream reaches a connected page as the recorded frame message, its members in the schema's order whatever order the entry wrote them", () => withStream(async () => {
     const page = await join(server().port);
     await reading(page);
     const sent = frame({ mouthOpen: 0.77, expression: "wave" });
@@ -1001,7 +986,7 @@ conformance("the avatar relay's frames over a Redis", { needsRedis: true }, (ser
   }));
 
   // @spec DSRV-WS-020, BUS-AVF-008, DASH-AV-AVR-034
-  test("an entry that does not decode is dropped on both servers: a missing data field, text that is not JSON, a value out of range, an unknown member, an unknown emotion and an expression over 64 characters reach no page", () => withStream(async () => {
+  test("an entry that does not decode is dropped: a missing data field, text that is not JSON, a value out of range, an unknown member, an unknown emotion and an expression over 64 characters reach no page", () => withStream(async () => {
     const page = await join(server().port);
     await reading(page);
     await xaddFrame("ts", String(Date.now()));
@@ -1021,7 +1006,7 @@ conformance("the avatar relay's frames over a Redis", { needsRedis: true }, (ser
   }));
 
   // @spec DSRV-WS-013, DASH-AV-AVR-012, BUS-AVF-007
-  test("the newest frame of a burst is the one a page is last sent, on both servers", () => withStream(async () => {
+  test("the newest frame of a burst is the one a page is last sent", () => withStream(async () => {
     const page = await join(server().port);
     await reading(page);
     await publishFrames(...[0.11, 0.12, 0.13, 0.14, 0.15].map((m) => JSON.stringify(frame({ mouthOpen: m, expression: "burst" }))));

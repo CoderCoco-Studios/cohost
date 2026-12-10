@@ -1,14 +1,13 @@
 /**
- * The answers the suite holds a server to that the Node server gave (dashboard-server DSRV-PAR-010 to DSRV-PAR-023): one JSON file per
- * test file under `recorded/`, an object whose keys are the record keys in sorted order, one key to a line.
+ * The answers the suite holds the dashboard binary to (dashboard-server DSRV-PAR-010 to DSRV-PAR-023): one JSON file per test file under
+ * `recorded/`, an object whose keys are the record keys in sorted order, one key to a line.
  *
- * - Both servers run: the Node run records each value in memory and holds it to the file's value (a key the file lacks, or a value that
- *   differs, fails the case), the Rust run is held to the Node run's value, and a run that ends with a key in the file that no case
- *   recorded fails; with `bless` the file is rewritten from the Node run instead of being compared.
- * - The binary alone: the Rust run is held to the file's value, a key the file lacks fails the case, and a run that ends with a key in the
- *   file that no case read fails.
+ * - A run compares: the binary's value under each key is held to the file's value (a key the file lacks, or a different value, fails the
+ *   case), and a run that ends with a key in the file that no case read fails.
+ * - A blessing run (`--bless`, refused when `CI` is set) records the binary's value under each key and rewrites the file from them once its
+ *   test file's process has passed; the reviewed diff of the file is the gate on a change of an answer (DSRV-PAR-023).
  *
- * A body that is the content of a source the suite computes without either server is recorded as a token naming the source, not as its
+ * A body that is the content of a source the suite computes without the server is recorded as a token naming the source, not as its
  * bytes (DSRV-PAR-021), so a rebuilt page, a changed schema or a changed example does not change the files. The table of sources:
  *
  * | Token                                                                  | The body that equals it                                                                    |
@@ -20,7 +19,7 @@
  * | `<generated services manifest>`                                        | what `GET /services/manifest` serialises: `@cohost/control`'s unit descriptors              |
  *
  * The token stands only for a body equal to the source byte for byte; any other body is recorded as itself, so a regression shows in the
- * recorded file. The texts of a library (zod's messages, `TypeError: Invalid URL`) are recorded as the Node server answered them.
+ * recorded file. The texts of a library (zod's messages, `TypeError: Invalid URL`) are recorded as the binary answers them.
  *
  * The module holds no state of its own beyond what a recorder reads, and reads and writes only the file it is given, so its behavior is
  * tested with files in a temporary directory (`conformance-record.test.ts`).
@@ -31,42 +30,31 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GROUPS, sectionJsonSchema, sectionPresentation, sectionSecrets } from "@cohost/config";
 import { SERVICE_MANIFEST, unitDescriptors } from "@cohost/control";
-import type { Kind } from "./daemon.js";
-
-export type RecordMode = "both" | "rust";
 
 /** Whether the environment is a CI run's (`CI` set to anything but empty, `0` or `false`), where nothing is rewritten. */
 // @spec DSRV-PAR-022
 export const blessingRefused = (env: NodeJS.ProcessEnv): boolean => !["", "0", "false"].includes((env.CI ?? "").toLowerCase());
 
-/** What the environment selects: the servers that run, and whether the recorded files are rewritten. */
+/** What the environment selects: whether the recorded files are rewritten from the binary's answers. */
 export interface Selection {
-  mode: RecordMode;
-  kinds: readonly Kind[];
   bless: boolean;
 }
 
 /**
- * `COHOST_CONFORMANCE_ONLY=rust` runs the binary alone, with the recorded files as the Node server's answers; unset runs both servers;
- * any other value is an error. `COHOST_BLESS_CONFORMANCE=1` rewrites the files from the Node run, which only both servers can do.
- * `mise run test:conformance --only rust` and `--bless` arrive as the same two settings under mise's names, `usage_only` and `usage_bless`.
+ * `COHOST_BLESS_CONFORMANCE=1` rewrites the recorded files from the binary's answers; unset compares with them. `mise run test:conformance --bless`
+ * arrives as the same setting under mise's name, `usage_bless`. A blessing is refused when `CI` is set.
  */
-// @spec DSRV-PAR-013, DSRV-PAR-014, DSRV-PAR-016, DSRV-PAR-022
+// @spec DSRV-PAR-013, DSRV-PAR-016, DSRV-PAR-022, DSRV-PAR-023
 export function select(env: NodeJS.ProcessEnv): Selection {
-  const only = env.COHOST_CONFORMANCE_ONLY ?? env.usage_only;
-  if (only !== undefined && only !== "" && only !== "rust") throw new Error(`COHOST_CONFORMANCE_ONLY is ${JSON.stringify(only)}: the only value is "rust"`);
   const bless = env.COHOST_BLESS_CONFORMANCE === "1" || env.usage_bless === "true";
   if (bless && blessingRefused(env)) throw new Error("the recorded files are not rewritten when CI is set: bless them on a developer's machine and review the diff");
-  const alone = only === "rust";
-  if (bless && alone) throw new Error("COHOST_BLESS_CONFORMANCE=1 rewrites the recorded files from the Node run: it cannot run with COHOST_CONFORMANCE_ONLY=rust");
-  return alone ? { mode: "rust", kinds: ["rust"], bless } : { mode: "both", kinds: ["node", "rust"], bless };
+  return { bless };
 }
 
 export interface RecorderOptions {
   /** The file of this test file's keys. */
   file: string;
-  mode: RecordMode;
-  /** Rewrite the file from the Node run (only with both servers). */
+  /** Rewrite the file from the binary's answers instead of comparing with it. */
   bless: boolean;
   /** The sources whose bodies are recorded as tokens (none: every body is recorded as itself). */
   sources?: readonly Source[];
@@ -82,7 +70,7 @@ export const normalize = (value: unknown): unknown => {
 
 const once = <T>(f: () => T): (() => T) => { let v: { value: T } | undefined; return () => (v ??= { value: f() }).value; };
 
-/** A body the suite can compute without asking either server: `token` stands for it in a recorded file. */
+/** A body the suite can compute without asking the server: `token` stands for it in a recorded file. */
 export interface Source {
   token: string;
   /** The body's text. */
@@ -122,7 +110,7 @@ export function knownSources(names: Readonly<Record<string, string>>): Source[] 
   }
   const page = "services/dashboard/dist-ui/index.html";
   for (const [label, name] of Object.entries(names)) sources.push({ token: `<file ${page} as ${label}>`, text: once(() => (textOf(page) ?? "").split("__COHOST_NAME__").join(escapeHtml(name))) });
-  // The two generated bodies are what the Node server's routes write: `JSON.stringify` of the same functions' results.
+  // The two generated bodies are what the server's routes write: `JSON.stringify` of the same functions' results.
   const sections = [...new Set(SERVICE_MANIFEST.flatMap((s) => s.config)), "dashboard", "renderer", "stack"];
   sources.push({
     token: "<generated config schema>",
@@ -185,16 +173,15 @@ export function parseRecord(text: string, file: string): Map<string, unknown> {
   return new Map(Object.entries(parsed));
 }
 
-// @spec DSRV-PAR-010, DSRV-PAR-011, DSRV-PAR-012, DSRV-PAR-013, DSRV-PAR-014, DSRV-PAR-018, DSRV-PAR-019, DSRV-PAR-020
+// @spec DSRV-PAR-010, DSRV-PAR-013, DSRV-PAR-018, DSRV-PAR-019, DSRV-PAR-020, DSRV-PAR-023
 export class Recorder {
   private held: Map<string, unknown> | undefined;
+  /** The values a blessing run recorded. */
   private readonly seen = new Map<string, unknown>();
-  /** The keys the binary alone has consulted. */
+  /** The keys a comparing run has consulted. */
   private readonly read = new Set<string>();
 
-  constructor(private readonly o: RecorderOptions) {
-    if (o.bless && o.mode === "rust") throw new Error("the recorded files are rewritten from the Node run: blessing needs both servers");
-  }
+  constructor(private readonly o: RecorderOptions) {}
 
   /** The file's entries: none when the file does not exist (every key is then missing). */
   private file(): Map<string, unknown> {
@@ -202,25 +189,12 @@ export class Recorder {
     return this.held;
   }
 
-  /**
-   * What the Node server gave under `key`: the Node run's own value while it runs, the file's value when the binary runs alone.
-   * Throws when there is none, so a comparison is never silently skipped.
-   */
-  node(key: string): unknown {
-    if (this.o.mode === "both") {
-      if (!this.seen.has(key)) throw new Error(`the Node server recorded nothing under ${JSON.stringify(key)}`);
-      return this.seen.get(key);
-    }
+  /** The file's value under `key`. Throws when there is none, so a comparison is never silently skipped. */
+  recorded(key: string): unknown {
     const file = this.file();
     this.read.add(key);
-    if (!file.has(key)) throw new Error(`${this.o.file} holds nothing under ${JSON.stringify(key)}`);
+    if (!file.has(key)) throw new Error(`${this.o.file} holds nothing under ${JSON.stringify(key)}: run the suite with COHOST_BLESS_CONFORMANCE=1 to record it`);
     return file.get(key);
-  }
-
-  /** Whether `node(key)` has a value. */
-  has(key: string): boolean {
-    if (this.o.mode === "rust") this.read.add(key);
-    return this.o.mode === "both" ? this.seen.has(key) : this.file().has(key);
   }
 
   /** `value` as the file holds it: JSON's view of it, with the bodies that equal a source as tokens. */
@@ -228,36 +202,23 @@ export class Recorder {
     return refer(normalize(value), this.o.sources ?? []);
   }
 
-  /** The Node run's `value` under `key` (held to the file unless blessing); the Rust run's `value`, held to what the Node server gave. */
-  same(kind: Kind, key: string, value: unknown): void {
-    if (kind === "node") {
-      this.record(key, value);
+  /** The binary's `value` under `key`, held to the file's value; a blessing run records it instead. */
+  same(key: string, value: unknown): void {
+    const v = this.shown(value);
+    if (this.o.bless) {
+      this.seen.set(key, v);
       return;
     }
-    assert.deepEqual(this.shown(value), this.node(key), `the Rust server differs from the Node server on ${key}`);
+    assert.deepEqual(v, this.recorded(key), `the binary's answer for ${key} is not the one in ${this.o.file}: run the suite with COHOST_BLESS_CONFORMANCE=1 to record it`);
   }
 
-  /** Records the Node run's value; unless blessing, it must equal the file's. */
-  record(key: string, value: unknown): void {
-    const v = this.shown(value);
-    this.seen.set(key, v);
-    if (this.o.bless) return;
-    const file = this.file();
-    if (!file.has(key)) throw new Error(`${this.o.file} holds nothing under ${JSON.stringify(key)}: run the suite with COHOST_BLESS_CONFORMANCE=1 to record it`);
-    assert.deepEqual(v, file.get(key), `the Node server's answer for ${key} is not the one in ${this.o.file}: run the suite with COHOST_BLESS_CONFORMANCE=1 to record it`);
-  }
-
-  /**
-   * The keys of the file that no case recorded (with both servers) or read (the binary alone): the run fails on them, so a dropped case
-   * shows in either mode. A file none of whose cases ran names none: that run has failed elsewhere.
-   */
+  /** The keys of the file that no case read: the run fails on them, so a dropped case shows. A file none of whose cases ran names none: that run has failed elsewhere. */
   stale(): string[] {
     if (this.o.bless) return [];
-    if (this.o.mode === "both") return this.seen.size === 0 ? [] : [...this.file().keys()].filter((k) => !this.seen.has(k));
     return this.read.size === 0 ? [] : [...this.file().keys()].filter((k) => !this.read.has(k));
   }
 
-  /** Writes the file from the Node run's values (blessing), and returns whether it wrote one. */
+  /** Writes the file from the binary's values (blessing), and returns whether it wrote one. */
   bless(): boolean {
     if (!this.o.bless || this.seen.size === 0) return false;
     writeFileSync(this.o.file, render(this.seen));

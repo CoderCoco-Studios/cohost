@@ -1,20 +1,19 @@
 /**
- * The conformance suite's test daemon (dashboard-server DSRV-PAR-002): starts one dashboard server as a child process, the Node
- * server (`services/dashboard/dist/index.js`) or the Rust binary (`cohost-dashboard`), over one environment built here for both:
+ * The conformance suite's test daemon (dashboard-server DSRV-PAR-002): starts the Rust dashboard binary (`cohost-dashboard`) as a child
+ * process over one environment built here:
  *
- * - a temporary data directory whose settings store is seeded from `config/` the same way for both, with a known control token,
- *   ports this harness chose, and the same `cohost.name` and `dashboard.allowed_hosts`;
- * - a temporary workspace root (`pnpm-workspace.yaml`) that is each server's working directory, so both find the same built docs
- *   site fixture (`docs/.vitepress/dist`) and the same UI bundle (`services/dashboard/dist-ui`, the real one, linked in);
+ * - a temporary data directory whose settings store is seeded from `config/`, with a known control token, ports this harness chose, and
+ *   a known `cohost.name` and `dashboard.allowed_hosts`;
+ * - a temporary workspace root that is the server's working directory, holding the built docs site fixture (`docs/.vitepress/dist`) and a
+ *   copy of the UI bundle (`services/dashboard/dist-ui`, the real one);
  * - a `PATH` that holds only fakes: a `docker` that answers as a stopped daemon does, and the four browser openers (`wslview`,
  *   `cmd.exe`, `xdg-open`, `open`), which write their arguments to a file instead of opening anything;
  * - fake voice, text-to-speech and Ollama upstreams (`VOICE_URL`, `TTS_URL`, `OLLAMA_URL`): small `node:http` servers on ephemeral ports,
- *   each recording what it was asked and answering as the case says (`Fake.use`), the same for both servers;
- * - `REDIS_URL` naming `NO_REDIS`, a reserved port nothing listens on, for both servers and never the caller's, unless a case asks
- *   for the Redis of `COHOST_CONFORMANCE_REDIS_URL` (`redis.ts`): neither server can reach a bus the caller uses (the Node server
- *   would otherwise fall back to `redis://127.0.0.1:6379`).
+ *   each recording what it was asked and answering as the case says (`Fake.use`);
+ * - `REDIS_URL` naming `NO_REDIS`, a reserved port nothing listens on and never the caller's, unless a case asks for the Redis of
+ *   `COHOST_CONFORMANCE_REDIS_URL` (`redis.ts`): the server cannot reach a bus the caller uses.
  *
- * Nothing of the server is faked: the real process answers. The one thing the daemon never does is import from `src/`.
+ * Nothing of the server is faked: the real process answers. The one thing the daemon never does is import the server's code.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer as createHttpServer, type IncomingHttpHeaders, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
@@ -28,14 +27,8 @@ import { reservePort } from "@cohost/testing";
 import { select } from "./recorded.js";
 import { readSection, writeSection } from "./store-raw.js";
 
-export type Kind = "node" | "rust";
-/** The environment's choice (`recorded.ts`): both servers, or the binary alone with the Node server's answers held in files (DSRV-PAR-014). */
+/** The environment's choice (`recorded.ts`): whether the recorded files are rewritten from the binary's answers (DSRV-PAR-013, DSRV-PAR-023). */
 export const SELECTION = select(process.env);
-/** The servers every case runs against, in this order (DSRV-PAR-002); the binary alone when `COHOST_CONFORMANCE_ONLY=rust`. */
-export const KINDS: readonly Kind[] = SELECTION.kinds;
-/** How many servers of each kind this process has started: the binary alone prints it at the end, so a run can show it started no Node server. */
-export const started: Record<Kind, number> = { node: 0, rust: 0 };
-if (SELECTION.mode === "rust") process.on("exit", () => { process.stderr.write(`# conformance: binary alone: started ${started.rust} Rust servers and ${started.node} Node servers\n`); });
 
 export const repo = fileURLToPath(new URL("../../../../", import.meta.url));
 /** The control token of every server the daemon starts (32 characters or more, STORE-TOK-002). */
@@ -47,7 +40,6 @@ export const NO_REDIS = "redis://127.0.0.1:1";
 /** `dashboard.allowed_hosts` of every server. */
 export const ALLOWED_HOSTS = ["streampc"];
 
-const NODE_ENTRY = join(repo, "services/dashboard/dist/index.js");
 const RUST_BIN = process.env.COHOST_DASHBOARD_BIN ?? join(repo, "target/debug/cohost-dashboard");
 
 export interface StartOptions {
@@ -92,7 +84,6 @@ export interface Fake {
 }
 
 export interface Server {
-  kind: Kind;
   /** The fake voice (`VOICE_URL`), text-to-speech (`TTS_URL`) and Ollama (`OLLAMA_URL`) upstreams the server was given. */
   voice: Fake;
   tts: Fake;
@@ -170,7 +161,7 @@ function stopFakes(): void {
 
 // ---------------------------------------------------------------------------------------------- the environment
 
-/** The built docs site both servers serve under `/cohost` (the cases read these files' contents). */
+/** The built docs site the server serves under `/cohost` (the cases read these files' contents). */
 export const DOCS: Record<string, string> = {
   "index.html": "<h1>home</h1>",
   "404.html": "<h1>custom 404</h1>",
@@ -222,19 +213,16 @@ async function seedStore(dataDir: string, keyFile: string, ports: { port: number
 
 // ---------------------------------------------------------------------------------------------- start
 
-/** Starts `kind` and resolves once it has written its unlock line and both listeners accept connections. */
-// @spec DSRV-PAR-014
-export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Server> {
-  if (!KINDS.includes(kind)) throw new Error(`the ${kind} server is not part of this run (COHOST_CONFORMANCE_ONLY=rust runs the binary alone)`);
-  started[kind]++;
-  const work = mkdtempSync(join(tmpdir(), `conformance-${kind}-`));
+/** Starts the binary and resolves once it has written its unlock line and both listeners accept connections. */
+// @spec DSRV-PAR-002
+export async function startServer(o: StartOptions = {}): Promise<Server> {
+  const work = mkdtempSync(join(tmpdir(), "conformance-"));
   dirs.add(work);
   const root = join(work, "ws");
   mkdirSync(root, { recursive: true });
-  writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
   if (o.docs !== false) writeDocs(root);
   mkdirSync(join(root, "services/dashboard"), { recursive: true });
-  // A copy, not a link: the Rust binary refuses a UI directory that resolves outside the temporary directory (DSRV-LOC-002).
+  // A copy, not a link: the binary refuses a UI directory that resolves outside the temporary directory (DSRV-LOC-002).
   cpSync(join(repo, "services/dashboard/dist-ui"), join(root, "services/dashboard/dist-ui"), { recursive: true });
 
   // Every location lies below the workspace root, the one directory the Rust binary is told in a test run (DSRV-LOC-004).
@@ -259,8 +247,8 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
   const env: NodeJS.ProcessEnv = {
     PATH: bin, HOME: work, TMPDIR: work,
     COHOST_TEST_ENV: "1", COHOST_DATA_DIR: dataDir, COHOST_KEY_FILE: keyFile, CONFIG_DIR: configDir,
-    // The workspace root the projections are written under: the Node server finds it from its working directory, and the binary, which refuses
-    // to guess one in the test environment (DSRV-RTE-030), is told it. It is the temporary directory the daemon made, never the repository.
+    // The workspace root the projections are written under: the binary refuses to guess one in the test environment (DSRV-RTE-030), so it is
+    // told it. It is the temporary directory the daemon made, never the repository.
     COHOST_TEST_ROOT: root,
     REDIS_URL: o.redis ?? NO_REDIS,
     VOICE_URL: voice.url, TTS_URL: tts.url, OLLAMA_URL: ollama.url,
@@ -272,8 +260,7 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
     await new Promise<void>((resolve, reject) => { sq.once("error", reject); sq.listen(o.taken === "lan" ? lanPort : port, o.taken === "lan" ? "0.0.0.0" : "127.0.0.1", resolve); });
     squatter = sq;
   }
-  const [cmd, argv] = kind === "node" ? [process.execPath, [NODE_ENTRY, ...args]] as const : [RUST_BIN, args] as const;
-  const child = spawn(cmd, argv, { env, cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(RUST_BIN, args, { env, cwd: root, stdio: ["ignore", "pipe", "pipe"] });
   live.add(child);
   const exited = new Promise<void>((r) => child.once("exit", () => r()));
   const closed = new Promise<{ code: number | null; signal: string | null }>((r) => child.once("close", (code, signal) => r({ code, signal })));
@@ -307,27 +294,27 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
   await new Promise<void>((r) => { child.once("spawn", () => r()); child.once("error", () => r()); });
   if (o.taken !== undefined && spawnError === undefined) {
     const exit = await Promise.race([closed, sleep(20_000).then(() => undefined)]);
-    if (exit === undefined) { await stop(); throw new Error(`the ${kind} server did not exit within 20 s with its ${o.taken} port taken`); }
-    return { kind, voice, tts, ollama, port, lanPort, unlockLine: "", stdout, stderr, dataDir, env, openerLog, root, pid: child.pid ?? 0, exit, openerCalls: () => [], waitForOpener: () => Promise.reject(new Error("not running")), stop };
+    if (exit === undefined) { await stop(); throw new Error(`the server did not exit within 20 s with its ${o.taken} port taken`); }
+    return { voice, tts, ollama, port, lanPort, unlockLine: "", stdout, stderr, dataDir, env, openerLog, root, pid: child.pid ?? 0, exit, openerCalls: () => [], waitForOpener: () => Promise.reject(new Error("not running")), stop };
   }
   const deadline = Date.now() + 60_000;
   for (;;) {
     if (spawnError !== undefined) {
       await stop();
-      throw new Error(`the ${kind} server could not be started from ${cmd}${kind === "rust" ? " (build it with `cargo build -p cohost-dashboard`, or name another with COHOST_DASHBOARD_BIN)" : " (build the dashboard with `mise run build`)"}: ${spawnError.message}`);
+      throw new Error(`the server could not be started from ${RUST_BIN} (build it with \`cargo build -p cohost-dashboard\`, or name another with COHOST_DASHBOARD_BIN): ${spawnError.message}`);
     }
     if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
       await stop();
-      throw new Error(`the ${kind} server exited during start (${child.exitCode ?? child.signalCode}): ${stderr.join("").slice(-2000)}${stdout.join("\n").slice(-1000)}`);
+      throw new Error(`the server exited during start (${child.exitCode ?? child.signalCode}): ${stderr.join("").slice(-2000)}${stdout.join("\n").slice(-1000)}`);
     }
     if (unlockLine !== undefined && (await accepts(port)) && (o.recovery !== undefined || (await accepts(lanPort)))) break;
-    if (Date.now() > deadline) { await stop(); throw new Error(`the ${kind} server was not listening within 60 s: ${stderr.join("").slice(-2000)}`); }
+    if (Date.now() > deadline) { await stop(); throw new Error(`the server was not listening within 60 s: ${stderr.join("").slice(-2000)}`); }
     await sleep(10);
   }
 
   const openerCalls = (): string[] => readFileSync(openerLog, "utf8").split("\n").filter((l) => l !== "");
   return {
-    kind, voice, tts, ollama, port, lanPort, unlockLine, stdout, stderr, dataDir, env, openerLog, root, pid: child.pid ?? 0,
+    voice, tts, ollama, port, lanPort, unlockLine, stdout, stderr, dataDir, env, openerLog, root, pid: child.pid ?? 0,
     openerCalls,
     async waitForOpener(want, ms = 10_000) {
       const end = Date.now() + ms;

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { TOKEN } from "./daemon.js";
 import { Conn, request, type Json, type Reply } from "./http.js";
 import { readSection, writeSection } from "./store-raw.js";
-import { conformance, sameAsNode } from "./suite.js";
+import { conformance, sameAsRecorded } from "./suite.js";
 
 const bearer = { authorization: `Bearer ${TOKEN}` };
 
@@ -13,7 +13,7 @@ const headersOf = (r: Reply): Record<string, string> => {
   for (const [k, v] of r.headers) if (!["date", "connection", "keep-alive", "content-length", "transfer-encoding"].includes(k)) out[k] = v.join(", ");
   return out;
 };
-/** What a case compares between the two servers: the status, every header but the parsers' and the text. */
+/** What a case holds the answer to: the status, every header but the parsers' and the text. */
 const seen = (r: Reply): [number, Record<string, string>, string] => [r.status, headersOf(r), r.text];
 
 const OPENAI = "llm.openai.api_key";
@@ -30,8 +30,8 @@ const FAKE = "test-conf-";
 
 // Every case writes the settings store of the server it runs against, which the daemon made in a temporary directory of its own with its own
 // key file (`Server.dataDir`): nothing here names the developer's data directory, key file or the repository's `data/`. The cases run in
-// order and share one server per kind; each states which credentials it leaves set.
-conformance("the secret write routes that answer without a bus", {}, (server, kind) => {
+// order and share one server; each states which credentials it leaves set.
+conformance("the secret write routes that answer without a bus", {}, (server) => {
   const everything: Reply[] = [];
   const put = async (path: string, body: Json | string | Buffer, headers: Record<string, string> = bearer, port = server().port): Promise<Reply> => {
     const r = await request(port, path, { method: "PUT", headers, body: typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body) });
@@ -59,11 +59,11 @@ conformance("the secret write routes that answer without a bus", {}, (server, ki
     }
     assert.ok((out as [number][]).every((o) => o[0] === 401));
     assert.deepEqual((out[0] as [number, Record<string, string>])[1]["www-authenticate"], "Bearer");
-    sameAsNode(kind, "secrets gate", out);
+    sameAsRecorded("secrets gate", out);
   });
 
   // @spec DSRV-RTE-065, DASH-SET-SECRET-003, DASH-SET-SECRET-006
-  test("a body over 64 KiB is the JSON 413 with the same headers, the Rust server closing the connection and the Node server keeping it", async () => {
+  test("a body over 64 KiB is the JSON 413 with the recorded headers, the server closing the connection", async () => {
     const port = server().port;
     const out: unknown[] = [];
     for (const path of [`/secrets/${OPENAI}`, "/secrets/nope", "/secrets"]) {
@@ -72,21 +72,15 @@ conformance("the secret write routes that answer without a bus", {}, (server, ki
     }
     assert.ok((out as [number, Record<string, string>, string][]).every((o) => o[0] === 413 && o[2] === '{"ok":false,"detail":"body too large"}'));
     assert.deepEqual((out[0] as [number, Record<string, string>])[1], JSON_NO_STORE);
-    sameAsNode(kind, "secrets 413", out);
+    sameAsRecorded("secrets 413", out);
 
     const body = "x".repeat(64 * 1024 + 1);
     const c = await Conn.open(port);
     c.write(`PUT /secrets HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nauthorization: Bearer ${TOKEN}\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
     const r = await c.read();
     assert.deepEqual([r.status, r.text], [413, '{"ok":false,"detail":"body too large"}']);
-    if (kind === "rust") {
-      assert.equal(r.header("connection"), "close");
-      await Promise.race([c.closed, new Promise((_, no) => setTimeout(() => no(new Error("the connection stayed open after the 413")), 5000))]);
-    } else {
-      c.write(`GET /health HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`);
-      const h = await c.read();
-      assert.deepEqual([h.status, h.text], [200, "ok"], "the Node server kept the connection");
-    }
+    assert.equal(r.header("connection"), "close");
+    await Promise.race([c.closed, new Promise((_, no) => setTimeout(() => no(new Error("the connection stayed open after the 413")), 5000))]);
     c.destroy();
   });
 
@@ -95,7 +89,7 @@ conformance("the secret write routes that answer without a bus", {}, (server, ki
     const out: unknown[] = [];
     for (const path of [`/secrets/${OPENAI}`, "/secrets/nope", "/secrets"]) out.push(seen(await put(path, Buffer.from([0x7b, 0x22, 0xff, 0x22, 0x7d]))));
     assert.ok((out as [number][]).every((o) => o[0] === 400));
-    sameAsNode(kind, "secrets not utf8", out);
+    sameAsRecorded("secrets not utf8", out);
   });
 
   // @spec DASH-SET-SECRET-005, DASH-SET-SECRET-003
@@ -105,7 +99,7 @@ conformance("the secret write routes that answer without a bus", {}, (server, ki
       for (const body of [{ value: `${FAKE}2` }, "not json"]) out.push([p, ...seen(await put(`/secrets/${p}`, body))]);
     }
     assert.ok((out as [string, number][]).every((o) => o[1] === 404));
-    sameAsNode(kind, "secrets unknown paths", out);
+    sameAsRecorded("secrets unknown paths", out);
   });
 
   // @spec DASH-SET-SECRET-006, DASH-SET-SECRET-011
@@ -121,7 +115,7 @@ conformance("the secret write routes that answer without a bus", {}, (server, ki
     out.push(seen(await put("/secrets", { values: { [OPENAI]: `${FAKE}4`, "llm.openai.base_url": "x" } })));
     assert.ok((out as [number][]).every((o) => o[0] === 400 || o[0] === 404));
     assert.equal((await get("/config/llm")).text, before, "nothing was written");
-    sameAsNode(kind, "secrets bad bodies", out);
+    sameAsRecorded("secrets bad bodies", out);
   });
 
   // @spec DASH-SET-SECRET-012
@@ -134,7 +128,7 @@ conformance("the secret write routes that answer without a bus", {}, (server, ki
     out.push(seen(await put("/secrets", { values: { [BR_ID]: `${FAKE}id`, [BR_SECRET]: null } })));
     assert.ok((out as [number, Record<string, string>, string][]).every((o) => o[0] === 400 && (JSON.parse(o[2]) as { paths: string[] }).paths.join() === `${BR_ID},${BR_SECRET}`));
     assert.equal((await get("/config/llm")).text, before);
-    sameAsNode(kind, "secrets pair refusals", out);
+    sameAsRecorded("secrets pair refusals", out);
   });
 
   // @spec DASH-SET-SECRET-013, DASH-SET-SECRET-014, DASH-SET-SECRET-015
@@ -148,11 +142,11 @@ conformance("the secret write routes that answer without a bus", {}, (server, ki
     out.push(seen(await put(`/secrets/${GHOST}`, { value: null })));
     out.push(seen(await put("/secrets", { values: { [GHOST]: null, [WEATHER]: null } })));
     assert.deepEqual((out.slice(4) as [number][]).map((o) => o[0]), [200, 200]);
-    sameAsNode(kind, "secrets ghosts", out);
+    sameAsRecorded("secrets ghosts", out);
   });
 
   // @spec DASH-SET-SECRET-001, DASH-SET-SECRET-008, DASH-SET-SECRET-007, DSRV-RTE-070
-  test("an accepted single write answers the same bytes and the credential then reads as set, never its value", async () => {
+  test("an accepted single write answers the recorded bytes and the credential then reads as set, never its value", async () => {
     const r = await put(`/secrets/${OPENAI}`, { value: `  ${FAKE}8\n` });
     assert.equal(r.status, 200, r.text);
     assert.deepEqual(headersOf(r), JSON_NO_STORE);
@@ -160,11 +154,11 @@ conformance("the secret write routes that answer without a bus", {}, (server, ki
     assert.equal(await set(OPENAI), true);
     const read = await get("/config/llm");
     assert.ok(!read.text.includes(FAKE));
-    sameAsNode(kind, "secrets single set", [seen(r), seen(read)]);
+    sameAsRecorded("secrets single set", [seen(r), seen(read)]);
     const cleared = await put(`/secrets/${OPENAI}`, { value: null });
     assert.equal(cleared.text, '{"ok":true,"set":false,"restart":[]}');
     assert.equal(await set(OPENAI), false);
-    sameAsNode(kind, "secrets single clear", [seen(cleared), seen(await get("/config/llm"))]);
+    sameAsRecorded("secrets single clear", [seen(cleared), seen(await get("/config/llm"))]);
   });
 
   // @spec DASH-SET-SECRET-011, DASH-SET-SECRET-012, DSRV-RTE-067, DSRV-RTE-070
@@ -179,11 +173,11 @@ conformance("the secret write routes that answer without a bus", {}, (server, ki
     assert.equal(second.status, 200, second.text);
     assert.deepEqual(JSON.parse(second.text).set, { [OPENAI]: false, [CLAUDE]: false, [BR_ID]: false, [BR_SECRET]: false });
     assert.equal(await set(OBS), true, "a credential the request did not name is kept");
-    sameAsNode(kind, "secrets multi", [seen(first), reads1, seen(rotate), seen(second), seen(await get("/config/llm")), seen(await get("/config/vision"))]);
+    sameAsRecorded("secrets multi", [seen(first), reads1, seen(rotate), seen(second), seen(await get("/config/llm")), seen(await get("/config/vision"))]);
   });
 
   // @spec DASH-SET-SECRET-006, DSRV-RTE-027
-  test("a value that is whitespace around text, whitespace alone or holds a lone surrogate is judged the same on both servers", async () => {
+  test("a value that is whitespace around text, whitespace alone or holds a lone surrogate is judged", async () => {
     const out: unknown[] = [];
     for (const v of ["\\ufeff\\u00a0 " + FAKE + "15 \\u2003", "\\ufeff\\u00a0\\u3000", "a\\u0085b" + FAKE, "\\ud83d" + FAKE, "\\ude00"]) {
       out.push(seen(await put(`/secrets/${CLAUDE}`, `{"value":"${v}"}`)));
@@ -192,7 +186,7 @@ conformance("the secret write routes that answer without a bus", {}, (server, ki
     assert.equal((out[0] as [number])[0], 200);
     assert.equal((out[2] as [number])[0], 400);
     out.push(seen(await put(`/secrets/${CLAUDE}`, { value: null })));
-    sameAsNode(kind, "secrets javascript trim", out);
+    sameAsRecorded("secrets javascript trim", out);
   });
 
   // @spec DASH-SET-SECRET-013, DASH-SET-SECRET-014, DASH-SET-SECRET-015
@@ -209,7 +203,7 @@ conformance("the secret write routes that answer without a bus", {}, (server, ki
     out.push(seen(await get("/config/tools")));
     assert.deepEqual((out as [number][]).map((o) => o[0]), [200, 200, 200, 404, 200, 200]);
     assert.equal(await set("tools.servers.weather.token"), false);
-    sameAsNode(kind, "secrets tools token", out);
+    sameAsRecorded("secrets tools token", out);
   });
 
   // @spec DASH-SET-SECRET-010, DASH-HOST-002, DSRV-RTE-073
@@ -223,7 +217,7 @@ conformance("the secret write routes that answer without a bus", {}, (server, ki
       }
     }
     assert.ok((out as unknown[][]).every((o) => o[0] === 404 || o[2] === 404));
-    sameAsNode(kind, "secrets lan and methods", out);
+    sameAsRecorded("secrets lan and methods", out);
     assert.equal(await set(OPENAI), false, "nothing was written");
   });
 
@@ -234,7 +228,7 @@ conformance("the secret write routes that answer without a bus", {}, (server, ki
     out.push(seen(await request(server().port, `/secrets/${OPENAI}`, { method: "PUT", headers: bearer, hosts: ["rebind.example"], body: JSON.stringify({ value: `${FAKE}21` }) })));
     assert.deepEqual((out as [number][]).map((o) => o[0]), [403, 403]);
     assert.equal(await set(OPENAI), false);
-    sameAsNode(kind, "secrets host and origin", out);
+    sameAsRecorded("secrets host and origin", out);
   });
 
   // @spec DASH-SET-SECRET-007, DSRV-RTE-069

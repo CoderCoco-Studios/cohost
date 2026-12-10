@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { TOKEN } from "./daemon.js";
 import { request, type Json, type Reply } from "./http.js";
 import { breakProjections, projections } from "./projections.js";
-import { conformance, sameAsNode } from "./suite.js";
+import { conformance, sameAsRecorded } from "./suite.js";
 
 const bearer = { authorization: `Bearer ${TOKEN}` };
 const EXPRESSIONS = "/avatar/expressions";
@@ -14,7 +14,7 @@ const headersOf = (r: Reply): Record<string, string> => {
   for (const [k, v] of r.headers) if (!["date", "connection", "keep-alive", "content-length", "transfer-encoding"].includes(k)) out[k] = v.join(", ");
   return out;
 };
-/** What a case compares between the two servers: the status, every header but the parsers' and the text. */
+/** What a case holds the answer to: the status, every header but the parsers' and the text. */
 const seen = (r: Reply): [number, Record<string, string>, string] => [r.status, headersOf(r), r.text];
 
 const get = (port: number) => request(port, EXPRESSIONS);
@@ -30,7 +30,7 @@ const MAP = {
 
 // The server's root is a temporary directory of the daemon's (DSRV-RTE-029, -030): every projection below is read from, and every symbolic
 // link below is made in, that directory alone.
-conformance("the emotion map and personality routes that answer without a bus", {}, (server, kind) => {
+conformance("the emotion map and personality routes that answer without a bus", {}, (server) => {
   // @spec DASH-SET-EXP-001
   test("GET /avatar/expressions answers 200 with the stored document and the revision, JSON, never cached, ungated", async () => {
     const r = await get(server().port);
@@ -39,7 +39,7 @@ conformance("the emotion map and personality routes that answer without a bus", 
     const body = JSON.parse(r.text) as { etag: string; expressions: Record<string, unknown> };
     assert.match(body.etag, /^\d+$/);
     assert.ok(body.expressions.browser && body.expressions["vtube-studio"]);
-    sameAsNode(kind, "get expressions", seen(r));
+    sameAsRecorded("get expressions", seen(r));
   });
 
   // @spec DASH-SET-EXP-003, DASH-SRV-HTTP-006, DSRV-RTE-032, DSRV-RTE-035
@@ -59,7 +59,7 @@ conformance("the emotion map and personality routes that answer without a bus", 
   });
 
   // @spec DASH-SET-EXP-003, DSRV-RTE-032, DASH-HOST-004, DASH-HOST-005
-  test("a foreign Origin or Host is refused before the gate on both writes, as on both servers", async () => {
+  test("a foreign Origin or Host is refused before the gate on both writes", async () => {
     const port = server().port;
     const out: unknown[] = [];
     for (const path of [EXPRESSIONS, "/personality"]) {
@@ -67,7 +67,7 @@ conformance("the emotion map and personality routes that answer without a bus", 
       out.push(seen(await request(port, path, { method: "PUT", headers: bearer, hosts: ["rebind.example"], body: "{}" })));
     }
     assert.ok((out as [number][]).every(([status]) => status === 403), JSON.stringify(out));
-    sameAsNode(kind, "foreign origin and host", out);
+    sameAsRecorded("foreign origin and host", out);
   });
 
   // @spec DASH-SET-EXP-003, DSRV-RTE-032, DSRV-RTE-035, DASH-SRV-HTTP-011, DASH-SRV-HTTP-018
@@ -79,7 +79,7 @@ conformance("the emotion map and personality routes that answer without a bus", 
     out.push(seen(await put(port, Buffer.from([0xff, 0xfe, 0x7b]))));
     out.push(seen(await putPersonality(port, Buffer.from([0xc3, 0x28]))));
     assert.deepEqual((out as [number][]).map((o) => o[0]), [413, 413, 400, 400]);
-    sameAsNode(kind, "size and utf-8", out);
+    sameAsRecorded("size and utf-8", out);
   });
 
   // @spec DASH-SET-EXP-004, DSRV-RTE-032
@@ -94,7 +94,7 @@ conformance("the emotion map and personality routes that answer without a bus", 
       assert.deepEqual(JSON.parse(r.text), { ok: false, issues: [{ path: "", message: r.text.includes("not JSON") ? "the body is not JSON" : "the body must be { etag: string, expressions: object }" }] });
       out.push(seen(r));
     }
-    sameAsNode(kind, "not json or shape", out);
+    sameAsRecorded("not json or shape", out);
   });
 
   // @spec DASH-SET-EXP-004, DSRV-RTE-033
@@ -110,7 +110,7 @@ conformance("the emotion map and personality routes that answer without a bus", 
     assert.ok((stale as [number, unknown, string][]).every(([status, , text]) => status === 409 && text === JSON.stringify({ ok: false, etag })), JSON.stringify(stale));
     assert.equal(await etagOf(port), etag, "nothing was written");
     assert.deepEqual(projections(server()), {});
-    sameAsNode(kind, "refused and stale", [seen(refused), stale]);
+    sameAsRecorded("refused and stale", [seen(refused), stale]);
   });
 
   // @spec DASH-SET-EXP-002, DSRV-RTE-033, DSRV-RTE-034, DSRV-RTE-027, DSRV-RTE-028, STORE-PROJ-007
@@ -128,11 +128,11 @@ conformance("the emotion map and personality routes that answer without a bus", 
     const files = projections(s);
     assert.deepEqual(Object.keys(files), ["avatar"], "only the units that declare the document");
     assert.deepEqual((JSON.parse(files.avatar!) as { documents: { expressions: unknown } }).documents.expressions, MAP);
-    sameAsNode(kind, "accepted save", [seen(r), seen(read), files]);
+    sameAsRecorded("accepted save", [seen(r), seen(read), files]);
     // A zero-padded etag is the revision it spells.
     const padded = await put(s.port, { etag: `00${after}`, expressions: MAP });
     assert.equal(padded.status, 200, padded.text);
-    sameAsNode(kind, "padded etag", seen(padded));
+    sameAsRecorded("padded etag", seen(padded));
   });
 
   // @spec DASH-SET-EXP-005, DSRV-RTE-043
@@ -145,7 +145,7 @@ conformance("the emotion map and personality routes that answer without a bus", 
       const body = JSON.parse(r.text) as { ok: boolean; etag: string; warnings: string[] };
       assert.equal(body.warnings.length, 1);
       assert.match(body.warnings[0]!, /^the emotion map is saved, but its projections could not be rewritten: .*; a unit started now reads the map its start projects$/);
-      sameAsNode(kind, "projection failure", [r.status, headersOf(r), body.ok, body.warnings.map((w) => w.replaceAll(s.root, "<root>"))]);
+      sameAsRecorded("projection failure", [r.status, headersOf(r), body.ok, body.warnings.map((w) => w.replaceAll(s.root, "<root>"))]);
     } finally { undo(); }
   });
 
@@ -158,6 +158,6 @@ conformance("the emotion map and personality routes that answer without a bus", 
       assert.equal(r.status, 404, `${method} ${path}`);
       out.push(seen(r));
     }
-    sameAsNode(kind, "lan", out);
+    sameAsRecorded("lan", out);
   });
 });

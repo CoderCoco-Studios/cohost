@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { connect } from "node:net";
 import { request } from "./http.js";
-import { sameAsNode, conformance } from "./suite.js";
+import { sameAsRecorded, conformance } from "./suite.js";
 import { TOKEN } from "./daemon.js";
 
 const bearer = { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" };
@@ -13,9 +13,9 @@ const accepts = (port: number): Promise<boolean> => new Promise((resolve) => {
   c.once("error", () => resolve(false));
 });
 
-// Both servers start over a store whose `llm` section is invalid, in a temporary directory of their own (the daemon's `recovery` option):
-// recovery mode listens on the stored port and nothing else does. The last case mends the store and finds normal mode on both.
-conformance("config recovery mode", { recovery: "invalid-settings" }, (server, kind) => {
+// The server starts over a store whose `llm` section is invalid, in a temporary directory of its own (the daemon's `recovery` option):
+// recovery mode listens on the stored port and nothing else does. The last case mends the store and finds normal mode.
+conformance("config recovery mode", { recovery: "invalid-settings" }, (server) => {
   // @spec DASH-HOST-RCV-001, DASH-HOST-RCV-004, DSRV-START-004, DSRV-START-007, DSRV-START-008
   test("GET /recovery names the cause and the problems, the unlock line is on standard output and the log's line is the recovery one", async () => {
     const s = server();
@@ -24,7 +24,7 @@ conformance("config recovery mode", { recovery: "invalid-settings" }, (server, k
     const body = JSON.parse(r.text) as { active: boolean; cause: string; problems: { path: string; message: string }[]; etag: string };
     assert.equal(body.active, true);
     assert.equal(body.cause, "invalid-settings");
-    sameAsNode(kind, "recovery state", { cause: body.cause, problems: body.problems.map((p) => [p.path, p.message]), type: r.header("content-type"), cache: r.header("cache-control") });
+    sameAsRecorded("recovery state", { cause: body.cause, problems: body.problems.map((p) => [p.path, p.message]), type: r.header("content-type"), cache: r.header("cache-control") });
     assert.match(s.unlockLine, /^Unlock this browser: http:\/\/127\.0\.0\.1:\d+\//);
     assert.ok(s.stdout.some((l) => l.includes(`config recovery mode: invalid settings, ${body.problems.length} problems; fix them at http://127.0.0.1:${s.port}`)), s.stdout.join("\n"));
   });
@@ -38,7 +38,7 @@ conformance("config recovery mode", { recovery: "invalid-settings" }, (server, k
       assert.equal(r.status, 503, `${method} ${path}`);
       seen.push([method, path, r.status, r.text, r.header("content-type")]);
     }
-    sameAsNode(kind, "recovery fall-through", seen);
+    sameAsRecorded("recovery fall-through", seen);
     assert.equal(await accepts(s.lanPort), false, "the LAN listener is not up");
   });
 
@@ -53,7 +53,7 @@ conformance("config recovery mode", { recovery: "invalid-settings" }, (server, k
       assert.equal(r.status, 401);
       seen.push([r.status, r.text, r.header("content-type")]);
     }
-    sameAsNode(kind, "recovery gate", seen);
+    sameAsRecorded("recovery gate", seen);
     assert.equal((await request(s.port, "/recovery")).text, before.text);
   });
 

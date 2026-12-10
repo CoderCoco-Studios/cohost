@@ -183,6 +183,11 @@ async fn route(
     target: &Target,
 ) -> Result<Response, Fail> {
     let (method, headers) = (&parts.method, &parts.headers);
+    // No other route names a path of these three, so trying them first is not observable; their answer is the Node server's, whose handler
+    // runs on when the client has gone, and a route that awaits another route's check first could be dropped before it began (DSRV-RTE-114).
+    if crate::recovery_routes::is_recovery_route(parts, target) {
+        return crate::recovery_routes::handle_recovery(app.clone(), parts, target).await;
+    }
     let ui = {
         let (dir, name, m, h, t) = (
             app.ui_dir.clone(),

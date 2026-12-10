@@ -67,3 +67,26 @@ conformance("the route matrix", {}, (server, kind) => {
     });
   }
 });
+
+// Config recovery mode's handler (DASH-HOST-RCV-003, DASH-HOST-RCV-010): the same paths and methods over a store that needs mending, on the one
+// listener it has. Unauthenticated, and with the token for GET, HEAD, DELETE, PATCH and OPTIONS, which write nothing.
+conformance("the route matrix in config recovery mode", { recovery: "invalid-settings" }, (server, kind) => {
+  // @spec DSRV-RTE-112
+  test("every method on every route's path answers the same in recovery mode", async () => {
+    const s = server();
+    const different: string[] = [];
+    for (const auth of [false, true]) {
+      for (const path of PATHS) {
+        for (const method of METHODS) {
+          if (auth && (method === "POST" || method === "PUT")) continue;
+          const headers = auth ? { authorization: `Bearer ${TOKEN}` } : undefined;
+          const r = await request(s.port, path, { method, ...(headers ? { headers } : {}) });
+          const text = method === "HEAD" ? "" : r.status === 500 && r.text.startsWith("SyntaxError: ") ? "SyntaxError: ..." : r.text;
+          const key = `recovery ${auth ? "token" : "none"} ${method} ${path}`;
+          try { sameAsNode(kind, key, [r.status, ...HEADERS.map((h) => r.all(h)), text]); } catch (e) { different.push(`${key}: ${(e as Error).message.split("\n").slice(0, 12).join(" | ")}`); }
+        }
+      }
+    }
+    assert.deepEqual(different, []);
+  });
+});

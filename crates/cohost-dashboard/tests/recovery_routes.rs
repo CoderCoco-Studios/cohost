@@ -163,21 +163,29 @@ async fn key_confirmed_passes_the_gate_clears_the_flag_logs_and_answers_204_with
 async fn a_confirm_whose_client_has_gone_is_carried_out() {
     let s = site().await;
     s.flag();
-    let token = format!("Bearer {TOKEN}");
-    let req = format!(
-        "POST /recovery/key-confirmed HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: {token}\r\nContent-Length: 0\r\n\r\n",
-        s.port()
-    );
-    {
-        use tokio::io::AsyncWriteExt;
-        let mut c = tokio::net::TcpStream::connect(("127.0.0.1", s.port()))
-            .await
-            .unwrap();
-        c.write_all(req.as_bytes()).await.unwrap();
-        // Closed without reading the answer.
-    }
+    // Another program holds the store file's write lock, so the confirm waits in its write.
+    let other = rusqlite::Connection::open(store_file(&s.dir.path().join("data"))).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let auth = format!("Bearer {TOKEN}");
+    let client = send_whole(
+        s.port(),
+        "POST",
+        "/recovery/key-confirmed",
+        &[("Authorization", &auth)],
+        b"",
+    )
+    .await;
+    until_a_write_waits(&s.store).await;
+    drop(client);
+    other.execute_batch("COMMIT").unwrap();
+    let saved = || {
+        s.log
+            .entries()
+            .iter()
+            .any(|e| e["msg"] == "the recovery key is marked as saved")
+    };
     let end = std::time::Instant::now() + Duration::from_secs(10);
-    while s.unconfirmed() {
+    while s.unconfirmed() || !saved() {
         assert!(std::time::Instant::now() < end, "the confirm never ran");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }

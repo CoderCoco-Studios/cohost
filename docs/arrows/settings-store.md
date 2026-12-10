@@ -38,7 +38,7 @@
 ### Code
 - crates/cohost-store/src/ (`db.rs`, `store.rs`, `keys.rs`, `token.rs`, `recovery.rs`, `codec.rs`, `outbox.rs`, `projection.rs`, `delivery.rs`), crates/cohost-store-node/, packages/store/src/ (the facade: `native.ts`, `store.ts`, `keys.ts`, `token.ts`, `paths.ts`, `errors.ts`, `codec.ts`, `outbox.ts`, `project.ts`, `deliver.ts`, `cli/`); the `config:*` tasks of `mise.toml`
 - packages/config/src/units.ts, projection.ts, outbox.ts; packages/shared/src/credentials.ts, state.ts
-- packages/control/src/provision.ts, run-unit.ts; crates/cohost-dashboard/src/recovery.rs, settings.ts, secrets.ts, expressions.ts, access.ts, deliver.ts
+- packages/control/src/provision.ts, run-unit.ts; crates/cohost-dashboard/src/recovery.rs, settings.rs, secrets.rs, access.rs, deliver.rs
 
 ## Architecture
 

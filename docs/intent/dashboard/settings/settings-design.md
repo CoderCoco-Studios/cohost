@@ -180,7 +180,7 @@ Recorded follow-ups, none of which blocks the design:
 ## References
 
 Files in leaf:
-- `crates/cohost-dashboard/src/config.rs`, `secrets.ts`, `expressions.ts`, `options.ts`, `tools-routes.ts`
+- `crates/cohost-dashboard/src/config.rs`, `secrets.rs`, `settings.rs` (the expressions and personality writes), `upstream.rs` and `reads.rs` (the pick lists and egress), `writes.rs` (the tool answer route)
 - `services/dashboard/ui/src/screens/settings/`, `services/dashboard/ui/src/app/ConfirmBars.tsx`, `services/dashboard/ui/src/state/tools.ts`
 - `crates/cohost-dashboard/tests/config.rs`, `secrets.rs`, `settings.rs`, `upstreams.rs`, `writes.rs`, and `services/dashboard/test/ui/settings-*.test.tsx`, `tools-*.test.tsx`
 

@@ -26,6 +26,7 @@ use cohost_dashboard::stack::{Refusal, StackConfig, StackOps, StackService, Stac
 use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
 use common::fake_bus::FakeBus;
+use common::free_port;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
@@ -975,14 +976,6 @@ struct World {
     _base: tempfile::TempDir,
     data: PathBuf,
     key: PathBuf,
-}
-
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 fn world(dashboard: Value, secrets: &[(&str, &str)]) -> World {

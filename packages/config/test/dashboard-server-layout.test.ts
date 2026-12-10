@@ -67,3 +67,13 @@ test("no task a person runs starts the crate: the Node dashboard stays the only 
   assert.match(task("dashboard").run.join("\n"), /node services\/dashboard\/dist\/index\.js/);
   assert.doesNotMatch(task("dashboard").run.join("\n"), /cohost-dashboard|target\//);
 });
+
+// @spec DSRV-PAR-016
+test("test:conformance runs both servers by default, takes --only rust and --bless, and no other task runs the suite", () => {
+  const t = task("test:conformance") as unknown as { usage?: string; run: string[] };
+  assert.match(t.usage ?? "", /flag "--only <kind>"[^\n]*\{\s*choices "rust"\s*\}/, "--only takes the one value rust");
+  assert.match(t.usage ?? "", /flag "--bless"/);
+  assert.deepEqual(t.run, ["cargo build -p cohost-dashboard", 'scripts/test-env.sh node --import tsx --test --test-concurrency=2 "services/dashboard/test/conformance/*.test.ts"'], "the run lines hold no flag: both servers without one");
+  const runners = [...miseTasks().values()].filter((x) => x.run.some((line) => /conformance\/\*\.test\.ts/.test(line))).map((x) => x.name);
+  assert.deepEqual(runners, ["test:conformance"]);
+});

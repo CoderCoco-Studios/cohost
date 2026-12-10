@@ -1007,6 +1007,114 @@ async fn an_injection_for_a_unit_that_is_down_or_unknown_is_409_after_the_checks
     assert_eq!((r.status, r.text().as_str()), (400, UNIT));
 }
 
+// ------------------------------------------------------------------------------------------------------ the module contract's inputs
+
+/// One valid payload for each bus event type a unit may be fed; a type with no sample fails the table.
+fn sample(event_type: &str) -> Value {
+    match event_type {
+        "chat.message" => json!({"platform": "twitch", "user": "bob", "text": "hi"}),
+        "speech.heard" => json!({"speaker": "chris", "text": "hello", "durationMs": 100}),
+        "vision.summary" => json!({"text": "a boss fight", "changed": true}),
+        "brain.say" => json!({"id": "s1", "text": "hi", "emotion": "neutral"}),
+        "memory.recall.request" => json!({"id": "r1", "query": "q"}),
+        "attention.focus" => json!({"reason": "r", "score": 0.5}),
+        "affect.state" => json!({"valence": 0.2, "arousal": 0.3, "mood": "neutral"}),
+        other => panic!("add a sample payload for {other}"),
+    }
+}
+
+/// Sends the input `input` of unit `unit` to `s`, as the unit's declaration says it is fed, and names the unit a refusal says is not running.
+async fn feed_input(s: &Site, unit: &str, input: &str) -> (Resp, String) {
+    match input {
+        "text" if unit == "tools" => (
+            s.text(&json!({"level": "service", "as": "tool", "text": "stream_info"}))
+                .await,
+            "tools".into(),
+        ),
+        "text" => (
+            s.text(&json!({"level": "service", "text": "hi"})).await,
+            "chat".into(),
+        ),
+        "image" => (
+            s.bin("/inject/image", b"PNG", Some("image/png")).await,
+            "eyes".into(),
+        ),
+        "audio" => (
+            s.bin(
+                &format!("/inject/audio?target={unit}"),
+                b"RIFF",
+                Some("audio/wav"),
+            )
+            .await,
+            unit.into(),
+        ),
+        event_type => (
+            s.event(&json!({"unit": unit, "type": event_type, "data": sample(event_type)}))
+                .await,
+            unit.into(),
+        ),
+    }
+}
+
+// @spec MOD-MAN-010, MOD-TEST-002, MOD-TEST-003, MOD-TEST-005
+#[tokio::test]
+async fn each_declared_input_of_each_application_unit_is_accepted_while_it_is_up_and_409_while_it_is_down_or_unknown()
+ {
+    let units: Vec<_> = cohost_control::manifest::service_manifest()
+        .iter()
+        .filter(|u| u.pnpm_filter.is_some())
+        .collect();
+    assert_eq!(units.len(), 12, "one row for each application unit");
+    let all_ready: Vec<(&str, &str)> = units.iter().map(|u| (u.id, "ready")).collect();
+    let up = site_with(&all_ready).await;
+    for u in &units {
+        assert!(!u.test.inputs.is_empty(), "{} declares test inputs", u.id);
+        // "stopping" derives down; no heartbeat at all is unknown.
+        for (state, beat) in [("down", Some("stopping")), ("unknown", None)] {
+            let beats: Vec<(&str, &str)> = units
+                .iter()
+                .filter_map(|o| {
+                    if o.id == u.id {
+                        beat.map(|b| (o.id, b))
+                    } else {
+                        Some((o.id, "ready"))
+                    }
+                })
+                .collect();
+            let down = site_with(&beats).await;
+            for input in u.test.inputs {
+                let (refused, named) = feed_input(&down, u.id, input).await;
+                assert_eq!(
+                    refused.status,
+                    409,
+                    "{}/{input} while {state}: {}",
+                    u.id,
+                    refused.text()
+                );
+                assert_eq!(
+                    refused.text(),
+                    format!(r#"{{"ok":false,"detail":"service not running: {named}"}}"#),
+                    "{}/{input} while {state}",
+                    u.id
+                );
+                let (accepted, _) = feed_input(&up, u.id, input).await;
+                assert_eq!(
+                    accepted.status,
+                    202,
+                    "{}/{input} while up: {}",
+                    u.id,
+                    accepted.text()
+                );
+            }
+            assert!(
+                down.entries().is_empty(),
+                "{}: a refused injection publishes nothing",
+                u.id
+            );
+        }
+    }
+}
+
 // ----------------------------------------------------------------------------------------------------- publish failure, routing
 
 // @spec DSRV-RTE-013, DSRV-RTE-019

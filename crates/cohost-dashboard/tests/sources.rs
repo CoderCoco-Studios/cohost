@@ -172,3 +172,159 @@ fn the_stack_the_binary_names_appears_in_tests_only_inside_the_tests_of_its_refu
         }
     }
 }
+
+/// Every read of the process environment in `src`, as `(file, what is asked)`: the literal name, the identifier a closure is given the
+/// name through, or `*` for the whole environment.
+fn environment_reads() -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for (p, text) in sources("src") {
+        let file = relative(&p);
+        for call in ["env::var_os(", "env::vars_os(", "env::var(", "env::vars("] {
+            for (at, _) in text.match_indices(call) {
+                let rest = &text[at + call.len()..];
+                let arg = rest[..rest.find(')').unwrap()].trim();
+                let what = if arg.is_empty() {
+                    "*".to_string()
+                } else {
+                    arg.trim_matches('"').to_string()
+                };
+                found.push((file.clone(), what));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+// @spec DASH-SRV-HTTP-009, DASH-HOST-001
+#[test]
+fn the_crate_reads_no_environment_variable_but_those_of_the_allow_list_and_never_a_port() {
+    // Every read of the process environment in `src` and why it is made. The ports come from the settings store alone: no `PORT`,
+    // `DASHBOARD_PORT` or `DASHBOARD_LAN_PORT` is read, and neither is `DASHBOARD_HOST` (the bind address is the `--host` flag).
+    let allowed: [(&str, &str, &str); 20] = [
+        ("src/bus.rs", "REDIS_URL", "the bus's address"),
+        (
+            "src/heartbeat.rs",
+            "HOSTNAME",
+            "the host name a heartbeat reports",
+        ),
+        (
+            "src/locations.rs",
+            "HOME",
+            "the home directory, the default location of the key file",
+        ),
+        (
+            "src/logging/mod.rs",
+            "NO_COLOR",
+            "whether the terminal log is coloured",
+        ),
+        (
+            "src/main.rs",
+            "COHOST_TEST_ENV",
+            "whether this is a test run (the locations it may use)",
+        ),
+        (
+            "src/main.rs",
+            "COHOST_TEST_ENV",
+            "whether this is a test run (the bus it names)",
+        ),
+        (
+            "src/main.rs",
+            "COHOST_TEST_ROOT",
+            "the workspace root a test run is told",
+        ),
+        (
+            "src/main.rs",
+            "REDIS_URL",
+            "the bus's address, given to the start",
+        ),
+        (
+            "src/opener.rs",
+            "COHOST_TEST_ENV",
+            "whether this is a test run (no opener is started)",
+        ),
+        (
+            "src/opener.rs",
+            "PATH",
+            "where the browser opener programs are looked for",
+        ),
+        (
+            "src/opener.rs",
+            "PATH",
+            "where the browser opener programs are looked for",
+        ),
+        (
+            "src/server.rs",
+            "*",
+            "the environment the control plane's stack is given, and the CONTROL_TOKEN refusal reads",
+        ),
+        (
+            "src/server.rs",
+            "COHOST_TEST_ENV",
+            "whether this is a test run",
+        ),
+        (
+            "src/stack.rs",
+            "COHOST_TEST_ENV",
+            "whether this is a test run",
+        ),
+        (
+            "src/start.rs",
+            "*",
+            "the environment the CONTROL_TOKEN refusal reads",
+        ),
+        (
+            "src/start.rs",
+            "*",
+            "the environment the recovery mode's stack is given",
+        ),
+        (
+            "src/start.rs",
+            "COHOST_TEST_ENV",
+            "whether this is a test run",
+        ),
+        (
+            "src/urls.rs",
+            "name",
+            "a service URL variable the caller names (VOICE_URL, TTS_URL, OLLAMA_URL and their port forms), for the service URLs",
+        ),
+        ("src/urls.rs", "name", "the same, for the voice URL"),
+        (
+            "src/urls.rs",
+            "name",
+            "the same, for the warning about an unusable one",
+        ),
+    ];
+    let mut expected: Vec<(String, String)> = allowed
+        .iter()
+        .map(|(f, n, _)| (f.to_string(), n.to_string()))
+        .collect();
+    expected.sort();
+    assert_eq!(
+        environment_reads(),
+        expected,
+        "a read of the environment was added or removed: add it to the allow-list with its purpose, or remove it"
+    );
+    for (_, name, _) in allowed {
+        assert!(
+            ![
+                "PORT",
+                "DASHBOARD_PORT",
+                "DASHBOARD_LAN_PORT",
+                "DASHBOARD_HOST"
+            ]
+            .contains(&name),
+            "{name} is not read"
+        );
+    }
+    for (p, text) in sources("src") {
+        for banned in [
+            "\"DASHBOARD_PORT\"",
+            "\"DASHBOARD_LAN_PORT\"",
+            "\"DASHBOARD_HOST\"",
+            "\"PORT\"",
+        ] {
+            assert!(!text.contains(banned), "{} names {banned}", p.display());
+        }
+    }
+}

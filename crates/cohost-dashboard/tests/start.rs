@@ -17,7 +17,7 @@ use cohost_dashboard::start::{
 use cohost_dashboard::{Log, Options};
 use cohost_store::recovery::list_backups;
 use cohost_store::store::{Profile, Store};
-use common::{TOKEN, open_store_as, raw};
+use common::{TOKEN, free_port, open_store_as, raw};
 use recovery_site::{Cause, Paths, auth, broken, json_of, raw_section};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -81,15 +81,6 @@ impl Watched {
     }
 }
 
-/// A port the system just handed out; the store cannot hold port 0.
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 struct Rig {
     paths: Paths,
     port: u16,
@@ -98,6 +89,17 @@ struct Rig {
     log: Arc<Watched>,
     /// Standard output as the start sees it: the unlock lines.
     out: Arc<Watched>,
+}
+
+/// The ports the rigs name are never one port twice, in one test or between tests running in parallel (the start was flaky when the kernel
+/// handed out a port a dropped listener had just held).
+// @spec DSRV-START-001
+#[test]
+fn the_ports_a_rig_names_are_never_handed_out_twice() {
+    let ports: Vec<u16> = (0..400).map(|_| free_port()).collect();
+    let distinct: std::collections::HashSet<u16> = ports.iter().copied().collect();
+    assert_eq!(distinct.len(), ports.len(), "a port was handed out twice");
+    assert!(!ports.contains(&0));
 }
 
 fn point_at_free_ports(s: &mut Store) -> u16 {

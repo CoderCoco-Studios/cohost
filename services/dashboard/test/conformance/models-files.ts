@@ -3,6 +3,12 @@ import type { Reply } from "./http.js";
 
 const SKIP = ["date", "connection", "keep-alive", "transfer-encoding", "content-length"];
 
+/** A body as a recorded file holds it: its text when it is valid UTF-8 (readable in review), else `base64:` and its bytes in base64. */
+export const bodyValue = (body: Buffer): string => {
+  const text = body.toString("utf8");
+  return Buffer.from(text, "utf8").equals(body) ? text : `base64:${body.toString("base64")}`;
+};
+
 /**
  * What a case compares between the two servers: the status, the header names in the order they came, every value but the
  * connection's and the framing's (the parsers' to choose, DSRV-HTTP-006; a body is held to its `content-length` where it has one), and
@@ -14,7 +20,7 @@ export const shape = (r: Reply): [number, string[], Record<string, string>, stri
   const names = [...r.headers.keys()].filter((k) => !SKIP.includes(k));
   const values: Record<string, string> = {};
   for (const k of names) values[k] = (r.headers.get(k) ?? []).join(", ");
-  return [r.status, names, values, r.body.toString("base64")];
+  return [r.status, names, values, bodyValue(r.body)];
 };
 
 /** A glTF binary holding the head of a VRM 1.0 model and `bin` bytes of geometry after it. */

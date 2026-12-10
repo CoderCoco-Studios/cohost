@@ -11,7 +11,7 @@ export { StoreError, NEWER_MESSAGE, type StoreErrorKind, type StoreIssue } from 
 export { keyFilePath, storeFile, storeDir, backupDir } from "./paths.js";
 export { KEY_PREFIX, formatKey, parseKey, keyId, type NoticeOut } from "./keys.js";
 export {
-  BearerChecker, MIN_TOKEN_LENGTH, TOKEN_SCRYPT, EARS_LISTENER_LABEL, earsListenerKey, generateToken, makeVerifier, parseVerifier,
+  BearerChecker, MIN_TOKEN_LENGTH, controlTokenRefusal, TOKEN_SCRYPT, EARS_LISTENER_LABEL, earsListenerKey, generateToken, makeVerifier, parseVerifier,
   type BearerResult, type TokenVerifier,
 } from "./token.js";
 export {

@@ -25,11 +25,17 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openStore, type Store } from "@cohost/store";
 import { reservePort } from "@cohost/testing";
+import { select } from "./recorded.js";
 import { readSection, writeSection } from "./store-raw.js";
 
 export type Kind = "node" | "rust";
-/** The servers every case runs against, in this order (DSRV-PAR-002). */
-export const KINDS: readonly Kind[] = ["node", "rust"];
+/** The environment's choice (`recorded.ts`): both servers, or the binary alone with the Node server's answers held in files (DSRV-PAR-014). */
+export const SELECTION = select(process.env);
+/** The servers every case runs against, in this order (DSRV-PAR-002); the binary alone when `COHOST_CONFORMANCE_ONLY=rust`. */
+export const KINDS: readonly Kind[] = SELECTION.kinds;
+/** How many servers of each kind this process has started: the binary alone prints it at the end, so a run can show it started no Node server. */
+export const started: Record<Kind, number> = { node: 0, rust: 0 };
+if (SELECTION.mode === "rust") process.on("exit", () => { process.stderr.write(`# conformance: binary alone: started ${started.rust} Rust servers and ${started.node} Node servers\n`); });
 
 export const repo = fileURLToPath(new URL("../../../../", import.meta.url));
 /** The control token of every server the daemon starts (32 characters or more, STORE-TOK-002). */
@@ -217,7 +223,10 @@ async function seedStore(dataDir: string, keyFile: string, ports: { port: number
 // ---------------------------------------------------------------------------------------------- start
 
 /** Starts `kind` and resolves once it has written its unlock line and both listeners accept connections. */
+// @spec DSRV-PAR-014
 export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Server> {
+  if (!KINDS.includes(kind)) throw new Error(`the ${kind} server is not part of this run (COHOST_CONFORMANCE_ONLY=rust runs the binary alone)`);
+  started[kind]++;
   const work = mkdtempSync(join(tmpdir(), `conformance-${kind}-`));
   dirs.add(work);
   const root = join(work, "ws");

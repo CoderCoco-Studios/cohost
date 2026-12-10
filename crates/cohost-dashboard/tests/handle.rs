@@ -6,6 +6,7 @@ use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut}
 use cohost_dashboard::server::Open;
 use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
+use common::free_port;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -17,13 +18,6 @@ struct World {
     _base: tempfile::TempDir,
     data: PathBuf,
     key: PathBuf,
-}
-
-/// A port the system just handed out. The settings store cannot hold port 0 (a port is 1 to 65535), so the server has to be told
-/// its ports; `start_on_free_ports` retries when one is taken in between.
-fn free_port() -> u16 {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    l.local_addr().unwrap().port()
 }
 
 /// A store holding the keys the schema requires, the `dashboard` section given and a quiet `logging` section.

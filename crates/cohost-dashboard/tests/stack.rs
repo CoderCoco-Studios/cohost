@@ -29,6 +29,7 @@ use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::error::StoreError;
 use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
 use common::fake_bus::FakeBus;
+use common::free_port;
 use futures_util::FutureExt;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -1570,11 +1571,6 @@ struct World {
 }
 
 const TOKEN: &str = "test-control-token-0123456789abcdef-0123";
-
-fn free_port() -> u16 {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    l.local_addr().unwrap().port()
-}
 
 fn world(dashboard: Value) -> World {
     let base = tempfile::tempdir().unwrap();

@@ -37,6 +37,27 @@ fn serialisations(chunks: &[String], cuts: &[usize], scrollback: usize) -> Vec<S
     out
 }
 
+/// Whether `ci`, the value of the `CI` variable, makes a CI run: set to anything but empty, `0` or `false`.
+fn blessing_refused(ci: Option<&std::ffi::OsStr>) -> bool {
+    ci.is_some_and(|v| {
+        let v = v.to_string_lossy().to_lowercase();
+        !["", "0", "false"].contains(&v.as_str())
+    })
+}
+
+// @spec DSRV-TERM-001
+#[test]
+fn recording_the_serialisations_is_refused_when_ci_is_set() {
+    use std::ffi::OsStr;
+    assert!(!blessing_refused(None));
+    for v in ["", "0", "false", "FALSE"] {
+        assert!(!blessing_refused(Some(OsStr::new(v))), "CI={v}");
+    }
+    for v in ["true", "1", "yes"] {
+        assert!(blessing_refused(Some(OsStr::new(v))), "CI={v}");
+    }
+}
+
 // @spec DSRV-TERM-001, DSRV-TERM-005, DSRV-TERM-006
 #[test]
 fn the_terminals_serialisations_of_the_recorded_frames_are_the_recorded_ones() {
@@ -44,6 +65,10 @@ fn the_terminals_serialisations_of_the_recorded_frames_are_the_recorded_ones() {
     let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
     assert!(cases.len() >= 9);
     let bless = std::env::var_os("COHOST_BLESS_TERMINAL").is_some_and(|v| !v.is_empty());
+    assert!(
+        !(bless && blessing_refused(std::env::var_os("CI").as_deref())),
+        "the recorded serialisations are not rewritten when CI is set: record them on a developer's machine and review the diff"
+    );
     let mut lines = Vec::new();
     for case in &cases {
         let name = case["name"].as_str().unwrap();

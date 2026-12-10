@@ -623,6 +623,17 @@ pub struct StackServiceOptions {
 
 pub type Subscription = u64;
 type Listener = Arc<dyn Fn(&Value) + Send + Sync>;
+/// Hears each progress record the service pushes (DASH-HOST-FEED-013).
+pub type ProgressListener = Arc<dyn Fn(&Value) + Send + Sync>;
+/// Hears each `stack-log` message (DASH-HOST-FEED-015, -017).
+pub type LogListener = Arc<dyn Fn(&StackLogBody) + Send + Sync>;
+
+/// The record's plain-text log as `GET /stack/log` answers it (DASH-HOST-STACK-021).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogFile {
+    pub name: String,
+    pub text: String,
+}
 
 #[derive(Default)]
 struct State {
@@ -954,6 +965,22 @@ impl StackService {
             m.insert("derived".into(), Value::Array(list.collect()));
         }
         Value::Object(m)
+    }
+
+    pub fn on_progress(&self, _cb: ProgressListener) -> Subscription {
+        0
+    }
+
+    pub fn off_progress(&self, _id: Subscription) {}
+
+    pub fn on_log(&self, _cb: LogListener) -> Subscription {
+        0
+    }
+
+    pub fn off_log(&self, _id: Subscription) {}
+
+    pub fn log_file(&self) -> Option<LogFile> {
+        None
     }
 
     /// The snapshot `GET /stack` answers and the feed sends.

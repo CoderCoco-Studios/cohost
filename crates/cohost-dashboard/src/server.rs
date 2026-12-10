@@ -135,6 +135,8 @@ impl std::error::Error for StartError {}
 
 pub struct Handle {
     stack: Option<(Arc<StackService>, crate::stack::Subscription)>,
+    /// Ends the probe loop when the handle is dropped without `stop`.
+    _probe: Option<crate::stack::LoopGuard>,
     models: Arc<AvatarModels>,
     listeners: Listeners,
     feed: Feed,
@@ -182,7 +184,7 @@ impl Handle {
     // @spec DSRV-HB-003, DSRV-WS-008, DSRV-WS-015, DASH-SRV-HTTP-010
     pub async fn stop(self) {
         if let Some((stack, listener)) = &self.stack {
-            stack.stop();
+            stack.stop().await;
             stack.off_change(*listener);
         }
         self.heartbeat.stop().await;
@@ -332,10 +334,12 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
     let stack = match options.stack {
         None => None,
         Some(config) => {
+            let given = config.env.clone();
+            let env = given.unwrap_or_else(|| crate::stack::lossy_env(std::env::vars_os()));
             let ctx = StackContext {
                 root: root.clone(),
                 store: store.clone(),
-                env: config.env.unwrap_or_else(|| std::env::vars().collect()),
+                env,
             };
             let ops = (config.make)(&ctx).map_err(StartError::Stack)?;
             let cell = feed_cell.clone();
@@ -523,8 +527,10 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
             "the dashboard is locked: open the unlock link printed in this terminal, or paste the control token from your password manager when the page asks"
         );
     });
+    let _probe = stack.as_ref().map(|(s, _)| s.guard());
     Ok(Handle {
         stack,
+        _probe,
         models,
         listeners,
         feed,

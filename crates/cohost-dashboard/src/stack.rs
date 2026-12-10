@@ -66,10 +66,16 @@ fn busy(e: &StoreError) -> bool {
     e.kind == "busy" || e.sqlite_code.is_some_and(|c| c & 0xff == 5)
 }
 
+/// Whether a failed read is another program writing, worth another try: the store's `busy`, or SQLite's `SQLITE_BUSY` or
+/// `SQLITE_LOCKED` with any extended code.
+fn transient(e: &StoreError) -> bool {
+    e.kind == "busy" || e.sqlite_code.is_some_and(|c| matches!(c & 0xff, 5 | 6))
+}
+
 /// The optional services' derivation from one read of the settings store; `None` while it cannot be read.
 pub type Derive = Arc<dyn Fn() -> BoxFut<'static, Option<Vec<ServiceDerivation>>> + Send + Sync>;
 
-type Read = Arc<dyn Fn() -> Result<StackRead, StoreError> + Send + Sync>;
+pub type Read = Arc<dyn Fn() -> Result<StackRead, StoreError> + Send + Sync>;
 
 /// The derivation over `read`, run on the blocking pool. A read that fails only because the store is busy answers the last
 /// derivation, so lock contention does not drop it; any other failure answers none (STORE-SET-008, DASH-HOST-STACK-018).
@@ -107,25 +113,59 @@ pub fn store_derivation(store: Arc<Mutex<Store>>) -> Derive {
 pub fn settings_from(read: Result<StackRead, StoreError>) -> Result<Option<StackSettings>, String> {
     match read {
         Ok(r) => Ok(Some(stack_settings(&r.config))),
-        Err(e) if busy(&e) => Err(e.message),
+        Err(e) if transient(&e) => Err(e.message),
         Err(_) => Ok(None),
+    }
+}
+
+/// A wait between tries of a busy store; the clock the waits are taken from.
+pub type Sleep = Arc<dyn Fn(Duration) -> BoxFut<'static, ()> + Send + Sync>;
+
+/// Tries of a busy store before the read gives up and reports it, and the wait after try `n`, `n` times this (compose.ts).
+pub const BUSY_TRIES: u32 = 4;
+pub const BUSY_WAIT_MS: u64 = 100;
+
+/// The settings of one read of the store, tried again while the store is busy or locked, with a wait of 100 ms times the number of
+/// the try between tries; after the fourth busy answer the failure is answered (CTRL-STACK-035).
+// @spec DSRV-STK-003, DSRV-STK-008
+pub async fn read_settings(read: Read, sleep: &Sleep) -> Result<Option<StackSettings>, String> {
+    let mut tries: u32 = 1;
+    loop {
+        let r = read.clone();
+        let got = tokio::task::spawn_blocking(move || r())
+            .await
+            .map_err(|e| format!("the settings store call did not finish: {e}"))?;
+        match got {
+            Err(e) if transient(&e) && tries < BUSY_TRIES => {
+                sleep(Duration::from_millis(BUSY_WAIT_MS * u64::from(tries))).await;
+                tries += 1;
+            }
+            other => return settings_from(other),
+        }
     }
 }
 
 /// The controller's `stack` settings reader over the settings store the server holds open.
 pub struct StoreStackReader {
-    pub store: Arc<Mutex<Store>>,
+    store: Arc<Mutex<Store>>,
+    sleep: Sleep,
+}
+
+impl StoreStackReader {
+    /// A reader that waits between tries of a busy store on the tokio clock.
+    pub fn new(store: Arc<Mutex<Store>>) -> StoreStackReader {
+        let sleep: Sleep = Arc::new(|d| Box::pin(tokio::time::sleep(d)));
+        StoreStackReader { store, sleep }
+    }
 }
 
 impl StackReader for StoreStackReader {
     // @spec DSRV-STK-003
     async fn read(&self) -> Result<Option<StackSettings>, String> {
         let store = self.store.clone();
-        tokio::task::spawn_blocking(move || {
-            settings_from(store.lock().unwrap_or_else(|e| e.into_inner()).stack_read())
-        })
-        .await
-        .map_err(|e| format!("the settings store call did not finish: {e}"))?
+        let read: Read =
+            Arc::new(move || store.lock().unwrap_or_else(|e| e.into_inner()).stack_read());
+        read_settings(read, &self.sleep).await
     }
 }
 
@@ -168,9 +208,7 @@ where
                 cwd: ctx.root.clone(),
                 env: ctx.env.clone(),
                 on_path: None,
-                observe: StoreStackReader {
-                    store: ctx.store.clone(),
-                },
+                observe: StoreStackReader::new(ctx.store.clone()),
                 gpu: None,
             },
             manifest: None,
@@ -191,7 +229,9 @@ impl StackConfig {
             probe: None,
             make: Box::new(|ctx| {
                 let test_run = std::env::var_os("COHOST_TEST_ENV").is_some_and(|v| !v.is_empty());
-                process_ops(ctx, test_run, &std::env::temp_dir())
+                let exe = std::env::current_exe()
+                    .map_err(|e| format!("the running program cannot be told: {e}"))?;
+                process_ops(ctx, test_run, &std::env::temp_dir(), &exe)
             }),
         }
     }
@@ -209,47 +249,127 @@ impl StackConfig {
     }
 }
 
-/// The real executor's stack. In a test run it is refused unless every Docker program the environment resolves is under `temp`;
-/// building it starts no process (DSRV-STK-002).
-// @spec DSRV-STK-002
+/// The real executor's stack. It is refused when `exe`, the running program, is a Rust test harness, whatever the environment says, and
+/// in a test run (`COHOST_TEST_ENV` set) unless `refuse_outside_temp` accepts the `PATH` the programs would run with; building it
+/// starts no process.
+// @spec DSRV-STK-002, DSRV-STK-006, DSRV-STK-007
 pub fn process_ops(
     ctx: &StackContext,
     test_run: bool,
     temp: &Path,
+    exe: &Path,
 ) -> Result<Arc<dyn StackOps>, String> {
-    if test_run {
-        refuse_outside_temp(&ctx.env, temp)
-            .map_err(|why| format!("COHOST_TEST_ENV is set: {why}"))?;
+    if is_test_harness(exe) {
+        return Err(format!(
+            "the running program {} is a Rust test harness, which never gets the real Docker executor",
+            exe.display()
+        ));
     }
+    refuse_outside_temp(ctx.env.get("PATH").map(String::as_str), temp, test_run)
+        .map_err(|why| format!("COHOST_TEST_ENV is set: {why}"))?;
     Ok(build_ops(ProcessExec::default(), ctx))
 }
 
-/// `Err` with the reason when a program the stack could run (`docker`, `docker.exe`, `nvidia-smi`, `nvidia-smi.exe`) resolves, on the
-/// `PATH` of `env`, to a file that is not under `temp` once links are followed.
-// @spec DSRV-STK-002
-pub fn refuse_outside_temp(env: &BTreeMap<String, String>, temp: &Path) -> Result<(), String> {
-    let Some(path) = env.get("PATH") else {
-        return Ok(());
+/// Whether `exe` is a Rust test harness binary: `<profile directory>/deps/<name>-<hash>`, where the real binary is
+/// `<profile directory>/cohost-dashboard`.
+// @spec DSRV-STK-006
+pub fn is_test_harness(exe: &Path) -> bool {
+    let Some(deps) = exe
+        .parent()
+        .filter(|d| d.file_name().is_some_and(|n| n == "deps"))
+    else {
+        return false;
     };
-    let temp = std::fs::canonicalize(temp).map_err(|e| format!("the temporary directory: {e}"))?;
-    for name in ["docker", "docker.exe", "nvidia-smi", "nvidia-smi.exe"] {
-        let found = path
-            .split(':')
-            .filter(|d| !d.is_empty())
-            .map(|d| Path::new(d).join(name))
-            .find(|f| std::fs::metadata(f).is_ok_and(|m| m.is_file()));
-        let Some(file) = found else { continue };
-        let real = std::fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
+    deps.parent().and_then(Path::file_name).is_some()
+}
+
+/// The programs a test run must not reach by name outside the temporary directory.
+const GUARDED: [&str; 4] = ["docker", "docker.exe", "nvidia-smi", "nvidia-smi.exe"];
+
+/// In a test run, `Err` with the reason unless nothing a program search over `path` (the `PATH` the stack's programs would run with)
+/// can reach is outside the system temporary directory `temp`: `temp` resolves and is not the root, `path` is set and not empty, and
+/// every entry is an absolute path that resolves, links followed, to a directory under `temp`, in which any `docker`, `docker.exe`,
+/// `nvidia-smi` or `nvidia-smi.exe` also resolves under `temp`. The executable bit and the lookup order do not matter: with every
+/// entry under `temp`, no program can come from anywhere else. Outside a test run nothing is judged.
+// @spec DSRV-STK-002, DSRV-STK-005
+pub fn refuse_outside_temp(path: Option<&str>, temp: &Path, test_run: bool) -> Result<(), String> {
+    if !test_run {
+        return Ok(());
+    }
+    let temp = std::fs::canonicalize(temp).map_err(|e| {
+        format!(
+            "the temporary directory {} cannot be resolved: {e}",
+            temp.display()
+        )
+    })?;
+    if !temp
+        .components()
+        .any(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return Err(format!(
+            "the temporary directory {} is the root of the file system, so nothing can be shown to be inside it",
+            temp.display()
+        ));
+    }
+    let path = path.filter(|p| !p.is_empty()).ok_or_else(|| {
+        "PATH is not set or is empty: a program would be found by the system's default search"
+            .to_string()
+    })?;
+    for entry in path.split(':') {
+        if entry.is_empty() {
+            return Err(format!(
+                "PATH has an empty entry (the current directory): {path:?}"
+            ));
+        }
+        let dir = Path::new(entry);
+        if !dir.is_absolute() {
+            return Err(format!("PATH entry {entry:?} is not an absolute path"));
+        }
+        let real = std::fs::canonicalize(dir)
+            .map_err(|e| format!("PATH entry {entry:?} cannot be resolved: {e}"))?;
+        if !real.is_dir() {
+            return Err(format!("PATH entry {entry:?} is not a directory"));
+        }
         if !real.starts_with(&temp) {
             return Err(format!(
-                "{name} resolves to {} ({}), which is outside the temporary directory {}: a test run starts no program from anywhere else",
-                file.display(),
+                "PATH entry {entry:?} resolves to {}, outside the temporary directory {}: a test run starts no program from anywhere else",
                 real.display(),
                 temp.display()
             ));
         }
+        for name in GUARDED {
+            let file = dir.join(name);
+            if std::fs::symlink_metadata(&file).is_err() {
+                continue;
+            }
+            let real = std::fs::canonicalize(&file)
+                .map_err(|e| format!("{name} in PATH entry {entry:?} cannot be resolved: {e}"))?;
+            if !real.starts_with(&temp) {
+                return Err(format!(
+                    "{name} in PATH entry {entry:?} resolves to {}, outside the temporary directory {}",
+                    real.display(),
+                    temp.display()
+                ));
+            }
+        }
     }
     Ok(())
+}
+
+/// The environment of a process from its variables as Node's `process.env` presents them: a name or value that is not UTF-8 has its
+/// invalid bytes replaced by U+FFFD, and no variable makes this fail.
+// @spec DSRV-STK-009
+pub fn lossy_env(
+    vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> BTreeMap<String, String> {
+    vars.into_iter()
+        .map(|(k, v)| {
+            (
+                k.to_string_lossy().into_owned(),
+                v.to_string_lossy().into_owned(),
+            )
+        })
+        .collect()
 }
 
 // ------------------------------------------------------------------------------------------------------------ the service
@@ -291,6 +411,38 @@ struct State {
 pub struct StackService {
     o: StackServiceOptions,
     state: Mutex<State>,
+}
+
+/// Ends the probe loop of its service when dropped.
+pub struct LoopGuard(Arc<StackService>);
+
+impl Drop for LoopGuard {
+    fn drop(&mut self) {
+        self.0.abort_loop();
+    }
+}
+
+impl Drop for StackService {
+    fn drop(&mut self) {
+        if let Some(t) = self
+            .state
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .timer
+            .take()
+        {
+            t.abort();
+        }
+    }
+}
+
+/// Why a claim of the action slot failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// Another action holds the slot or the lifecycle lock; `busy_detail` names the holder.
+    Busy,
+    /// The lifecycle lock could not be taken at all (its directory or file cannot be used).
+    Failed(String),
 }
 
 /// The slot an action holds; dropping it frees the slot and the lifecycle lock.
@@ -506,23 +658,21 @@ impl StackService {
         self.observe(status).await;
     }
 
-    /// Probes now and then every `probe` until `stop()`. A tick that falls while a probe is in flight starts nothing.
-    // @spec DASH-HOST-STACK-007
+    /// Probes now and then every `probe` (at least 1 ms, as `setInterval` takes it) until `stop()`, the service's drop or its guard's.
+    /// The loop holds the service only while it probes. A tick that falls while a probe is in flight starts nothing.
+    // @spec DASH-HOST-STACK-007, DSRV-STK-010
     pub fn start(self: &Arc<Self>) {
-        let me = self.clone();
-        let every = self.o.probe;
+        let me = Arc::downgrade(self);
+        let every = self.o.probe.max(Duration::from_millis(1)).as_nanos();
         let task = tokio::spawn(async move {
-            // The grid of `every` from the start: a tick that falls while a probe is in flight starts nothing, so the next probe is
-            // at the first grid time after the one that ended.
+            // The grid of `every` from the start: the next probe is at the first grid time after the one that ended.
             let begun = tokio::time::Instant::now();
-            let mut n: u32 = 1;
             loop {
-                me.probe().await;
-                let now = tokio::time::Instant::now();
-                while begun + every * n <= now {
-                    n += 1;
-                }
-                tokio::time::sleep_until(begun + every * n).await;
+                let Some(svc) = me.upgrade() else { break };
+                svc.probe().await;
+                drop(svc);
+                let n = (tokio::time::Instant::now() - begun).as_nanos() / every + 1;
+                tokio::time::sleep_until(begun + Duration::from_nanos((every * n) as u64)).await;
             }
         });
         if let Some(old) = self.lock().timer.replace(task) {
@@ -530,30 +680,47 @@ impl StackService {
         }
     }
 
-    pub fn stop(&self) {
+    /// Ends the probe loop and returns once its task has ended.
+    // @spec DSRV-STK-011
+    pub async fn stop(&self) {
+        let task = self.lock().timer.take();
+        if let Some(t) = task {
+            t.abort();
+            let _ = t.await;
+        }
+    }
+
+    fn abort_loop(&self) {
         if let Some(t) = self.lock().timer.take() {
             t.abort();
         }
     }
 
+    /// A guard that ends the probe loop when it is dropped.
+    // @spec DSRV-STK-011
+    pub fn guard(self: &Arc<Self>) -> LoopGuard {
+        LoopGuard(self.clone())
+    }
+
     /// Claims the one action slot for a per-service lifecycle request; dropping the guard frees it. `None` when busy.
-    // @spec DASH-HOST-STACK-003, DASH-HOST-STACK-009
-    pub fn try_acquire(self: &Arc<Self>, kind: &str) -> Option<SlotGuard> {
+    // @spec DASH-HOST-STACK-003, DASH-HOST-STACK-009, DSRV-STK-012
+    pub fn try_acquire(self: &Arc<Self>, kind: &str) -> Result<SlotGuard, Refusal> {
         let mut st = self.lock();
         if st.slot.is_some() {
-            return None;
+            return Err(Refusal::Busy);
         }
         st.foreign = None;
         let held = match self.o.lock.as_ref().map(|l| l.try_acquire(kind)) {
             None => None,
             Some(Ok(Acquire::Acquired(g))) => Some(g),
-            Some(Ok(Acquire::Busy { detail, .. })) | Some(Err(detail)) => {
+            Some(Ok(Acquire::Busy { detail, .. })) => {
                 st.foreign = Some(detail);
-                return None;
+                return Err(Refusal::Busy);
             }
+            Some(Err(detail)) => return Err(Refusal::Failed(detail)),
         };
         st.slot = Some(kind.to_string());
-        Some(SlotGuard {
+        Ok(SlotGuard {
             svc: self.clone(),
             kind: kind.to_string(),
             held,
@@ -579,7 +746,7 @@ impl StackService {
 
     /// The isolation overrides the running units that declare `section` were started with, from the latest status: override name to
     /// unit ids, in manifest order (MOD-CFG-018).
-    // @spec DSRV-RTE-076
+    // @spec DSRV-RTE-076, DSRV-STK-013
     pub fn running_overrides(&self, section: &str) -> Map<String, Value> {
         let st = self.lock();
         let mut out: Map<String, Value> = Map::new();
@@ -590,8 +757,10 @@ impl StackService {
             .iter()
             .filter(|u| u.config.contains(&section))
         {
+            // The last of the containers of one service name, as the Node server's `Map` keeps it.
             let started = sorted(status)
                 .into_iter()
+                .rev()
                 .find(|c| c.service == unit.id && c.status == "running" && c.overrides.is_some());
             for name in started
                 .and_then(|c| c.overrides.as_ref())

@@ -1,7 +1,7 @@
 //! The stack service: the probe, the snapshot, the derivation, the action slot and the seams it fills (the feed's stack interface,
 //! the config host), over scripted statuses and a scripted executor. Ported from `services/dashboard/test/{stack,stack-derived,
 //! stack-lock,stack-progress,stack-rebuild,settings}.test.ts` (DASH-HOST-STACK-001, -003, -007, -009, -010, -016, -018,
-//! DASH-SRV-FEED-008, DASH-SRV-CTRL-005, DSRV-FEED-004, -005, DSRV-RTE-075, -076, DSRV-STK-001 to -004).
+//! DASH-SRV-FEED-008, DASH-SRV-CTRL-005, DSRV-FEED-004, -005, DSRV-RTE-075, -076, DSRV-STK-001 to -013).
 //!
 //! No test here runs a program: every status comes from a fake `StackOps` or a scripted `Exec`, the real executor is built only in
 //! the refusal's tests and is never given a probe, and no test starts the server with `StackConfig::process`.
@@ -19,8 +19,9 @@ use cohost_dashboard::config::{ConfigHost, Outcome};
 use cohost_dashboard::feed::{BusReach, FeedConfig, StackSource};
 use cohost_dashboard::listeners::Timeouts;
 use cohost_dashboard::stack::{
-    Derive, NOT_PROBED, StackConfig, StackContext, StackOps, StackService, StackServiceOptions,
-    StoreStackReader, derivation_over, process_ops, refuse_outside_temp, settings_from,
+    Derive, LoopGuard, NOT_PROBED, Read, Refusal, Sleep, StackConfig, StackContext, StackOps,
+    StackService, StackServiceOptions, StoreStackReader, derivation_over, is_test_harness,
+    lossy_env, process_ops, read_settings, refuse_outside_temp, settings_from,
 };
 use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::error::StoreError;
@@ -359,7 +360,7 @@ async fn the_probe_runs_at_startup_and_every_5000_ms_and_never_two_at_once() {
     );
     ops.release.notify_one();
     settle().await;
-    svc.stop();
+    svc.stop().await;
     tokio::time::advance(Duration::from_millis(20_000)).await;
     settle().await;
     assert_eq!(ops.calls().len(), 2, "a stopped service probes no more");
@@ -662,9 +663,7 @@ fn the_stack_settings_come_from_the_open_store_defaults_when_it_cannot_be_used_a
 async fn the_reader_over_the_open_store_answers_what_the_store_holds() {
     let dir = tempfile::tempdir().unwrap();
     let store = open_store(dir.path());
-    let reader = StoreStackReader {
-        store: store.clone(),
-    };
+    let reader = StoreStackReader::new(store.clone());
     let first = reader.read().await.unwrap().unwrap();
     store
         .lock()
@@ -674,6 +673,104 @@ async fn the_reader_over_the_open_store_answers_what_the_store_holds() {
     let second = reader.read().await.unwrap().unwrap();
     assert_ne!(first.gpu, second.gpu);
     assert_eq!(second.gpu, cohost_control::compose::Gpu::Off);
+}
+
+/// A source of reads that answers from a script, and a sleep that records its waits and returns at once.
+type Scripted = (Read, Arc<Mutex<usize>>, Sleep, Arc<Mutex<Vec<u64>>>);
+
+fn scripted(answers: Vec<Result<(), StoreError>>) -> Scripted {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store(dir.path());
+    let good = store.lock().unwrap().stack_read().unwrap();
+    drop(store);
+    let script = Arc::new(Mutex::new(answers.into_iter()));
+    let reads = Arc::new(Mutex::new(0usize));
+    let r = reads.clone();
+    let read: Read = Arc::new(move || {
+        *r.lock().unwrap() += 1;
+        match script
+            .lock()
+            .unwrap()
+            .next()
+            .expect("a read the script has no answer for")
+        {
+            Ok(()) => Ok(good.clone()),
+            Err(e) => Err(e),
+        }
+    });
+    let waits: Arc<Mutex<Vec<u64>>> = Default::default();
+    let w = waits.clone();
+    let sleep: Sleep = Arc::new(move |d| {
+        w.lock().unwrap().push(d.as_millis() as u64);
+        Box::pin(async {})
+    });
+    (read, reads, sleep, waits)
+}
+
+fn busy_error() -> StoreError {
+    StoreError::new("busy", "the settings store is busy")
+}
+
+fn sqlite_error(code: i32) -> StoreError {
+    let mut e = StoreError::new("sqlite", "database is locked");
+    e.sqlite_code = Some(code);
+    e
+}
+
+// @spec DSRV-STK-008
+#[tokio::test]
+async fn a_busy_store_is_tried_four_times_with_waits_of_100_200_and_300_ms_and_then_the_failure_is_answered()
+ {
+    let (read, reads, sleep, waits) = scripted(vec![Err(busy_error()); 4]);
+    let got = read_settings(read, &sleep).await;
+    assert_eq!(got, Err("the settings store is busy".to_string()));
+    assert_eq!(*reads.lock().unwrap(), 4);
+    assert_eq!(*waits.lock().unwrap(), vec![100, 200, 300]);
+}
+
+// @spec DSRV-STK-008
+#[tokio::test]
+async fn a_read_that_succeeds_after_a_busy_one_answers_the_settings_and_stops_waiting() {
+    let (read, reads, sleep, waits) =
+        scripted(vec![Err(busy_error()), Err(sqlite_error(5)), Ok(())]);
+    let got = read_settings(read, &sleep).await;
+    assert!(matches!(got, Ok(Some(_))), "{got:?}");
+    assert_eq!(*reads.lock().unwrap(), 3);
+    assert_eq!(*waits.lock().unwrap(), vec![100, 200]);
+}
+
+// @spec DSRV-STK-003, DSRV-STK-008
+#[tokio::test]
+async fn sqlite_locked_and_its_extended_codes_are_transient_like_busy_and_any_other_failure_takes_the_defaults_at_once()
+ {
+    for code in [5, 6, 261, 262, 517] {
+        let (read, reads, sleep, waits) = scripted(vec![Err(sqlite_error(code)), Ok(())]);
+        assert!(
+            matches!(read_settings(read, &sleep).await, Ok(Some(_))),
+            "{code}"
+        );
+        assert_eq!(
+            (*reads.lock().unwrap(), waits.lock().unwrap().clone()),
+            (2, vec![100]),
+            "{code}"
+        );
+    }
+    assert_eq!(
+        settings_from(Err(sqlite_error(6))),
+        Err("database is locked".to_string())
+    );
+    for e in [
+        sqlite_error(10),
+        StoreError::new("invalid", "bad"),
+        StoreError::new("io", "x"),
+    ] {
+        let (read, reads, sleep, waits) = scripted(vec![Err(e)]);
+        assert_eq!(read_settings(read, &sleep).await, Ok(None));
+        assert_eq!(
+            (*reads.lock().unwrap(), waits.lock().unwrap().len()),
+            (1, 0)
+        );
+    }
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the running units
@@ -804,7 +901,7 @@ fn a_second_claim_is_refused_while_the_slot_is_held_naming_the_holder_and_a_drop
     let svc = StackService::new(options(&bus_cell()));
     assert_eq!(svc.busy_kind(), None);
     let held = svc.try_acquire("service-start").expect("a free slot");
-    assert!(svc.try_acquire("service-stop").is_none());
+    assert!(svc.try_acquire("service-stop").is_err());
     assert_eq!(svc.busy_kind().as_deref(), Some("service-start"));
     assert_eq!(
         svc.busy_detail(),
@@ -812,7 +909,7 @@ fn a_second_claim_is_refused_while_the_slot_is_held_naming_the_holder_and_a_drop
     );
     drop(held);
     assert_eq!(svc.busy_kind(), None);
-    assert!(svc.try_acquire("service-stop").is_some());
+    assert!(svc.try_acquire("service-stop").is_ok());
 }
 
 // @spec DASH-HOST-STACK-009
@@ -838,7 +935,7 @@ fn a_lock_held_by_cohostctl_refuses_the_claim_naming_the_holder_and_takes_no_slo
         panic!("the first holder takes the lock");
     };
     let svc = with_lock(lock_in(dir.path(), "dashboard", 4242));
-    assert!(svc.try_acquire("service-start").is_none());
+    assert!(svc.try_acquire("service-start").is_err());
     assert_eq!(svc.busy_kind(), None, "a refused claim holds no slot");
     assert_eq!(
         svc.busy_detail(),
@@ -846,7 +943,303 @@ fn a_lock_held_by_cohostctl_refuses_the_claim_naming_the_holder_and_takes_no_slo
     );
 }
 
+// @spec DSRV-STK-013
+#[tokio::test]
+async fn two_running_containers_of_one_service_name_answer_with_the_last_as_the_nodes_map_keeps_it()
+{
+    let (svc, _ops, _bus) = service(status(vec![
+        overridden("avatar", "running", Some(&[("AVATAR_DRIVER", "first")])),
+        overridden("avatar", "running", Some(&[("LLM_PROVIDER", "last")])),
+    ]));
+    svc.probe().await;
+    assert_eq!(
+        Value::Object(svc.running_overrides("avatar")),
+        json!({"LLM_PROVIDER": ["avatar"]})
+    );
+}
+
+// @spec DSRV-STK-012
+#[test]
+fn a_lifecycle_lock_that_cannot_be_taken_at_all_is_a_failure_apart_from_busy_and_takes_no_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a-file");
+    std::fs::write(&file, "").unwrap();
+    // The lock's directory would have to be made below a file.
+    let svc = with_lock(lock_in(&file.join("sub"), "dashboard", 4242));
+    let Err(Refusal::Failed(why)) = svc.try_acquire("service-start") else {
+        panic!("a lock that cannot be taken is not a busy answer");
+    };
+    assert!(why.contains("cannot create"), "{why}");
+    assert_eq!(svc.busy_kind(), None);
+    // A busy slot and a busy lock stay busy.
+    let free = with_lock(lock_in(dir.path(), "dashboard", 4242));
+    let _held = free.try_acquire("service-start").unwrap();
+    assert_eq!(free.try_acquire("service-stop").err(), Some(Refusal::Busy));
+}
+
+// ------------------------------------------------------------------------------------------------------------------ the loop's end
+
+// @spec DSRV-STK-011
+#[tokio::test(start_paused = true)]
+async fn stopping_the_service_waits_until_its_loop_has_ended() {
+    let (svc, ops, _bus) = service(up());
+    ops.hold.store(true, Ordering::SeqCst);
+    svc.start();
+    ops.entered.notified().await; // a probe is in flight inside the loop
+    assert_eq!(
+        Arc::strong_count(&svc),
+        2,
+        "the loop holds the service while it probes"
+    );
+    svc.stop().await;
+    assert_eq!(
+        (Arc::strong_count(&svc), Arc::weak_count(&svc)),
+        (1, 0),
+        "the loop's task is gone when stop has answered"
+    );
+}
+
+// @spec DSRV-STK-011
+#[tokio::test(start_paused = true)]
+async fn a_service_that_is_dropped_leaves_no_loop_running() {
+    let (svc, ops, _bus) = service(up());
+    let gone = Arc::downgrade(&svc);
+    svc.start();
+    settle().await;
+    assert_eq!(ops.calls().len(), 1);
+    drop(svc);
+    settle().await;
+    assert!(
+        gone.upgrade().is_none(),
+        "the loop does not keep the service alive"
+    );
+    tokio::time::advance(Duration::from_millis(20_000)).await;
+    settle().await;
+    assert_eq!(ops.calls().len(), 1);
+}
+
+// @spec DSRV-STK-011
+#[tokio::test(start_paused = true)]
+async fn a_dropped_guard_ends_the_loop_of_a_service_that_something_else_still_holds() {
+    let (svc, ops, _bus) = service(up());
+    svc.start();
+    settle().await;
+    let guard: LoopGuard = svc.guard();
+    tokio::time::advance(Duration::from_millis(5000)).await;
+    settle().await;
+    assert_eq!(ops.calls().len(), 2);
+    drop(guard);
+    settle().await;
+    tokio::time::advance(Duration::from_millis(20_000)).await;
+    settle().await;
+    assert_eq!(ops.calls().len(), 2, "no probe after the guard went");
+}
+
+// @spec DSRV-STK-010
+#[tokio::test(start_paused = true)]
+async fn a_probe_interval_of_zero_is_one_millisecond_as_a_set_interval_of_zero_is() {
+    let bus = bus_cell();
+    let mut o = options(&bus);
+    o.probe = Duration::ZERO;
+    let svc = StackService::new(o);
+    let ops = FakeOps::new(up());
+    svc.attach(ops.clone());
+    svc.start();
+    settle().await;
+    tokio::time::advance(Duration::from_millis(5)).await;
+    settle().await;
+    let n = ops.calls().len();
+    assert!(
+        (2..=7).contains(&n),
+        "a bounded number of probes, not a spin: {n}"
+    );
+    svc.stop().await;
+}
+
 // ------------------------------------------------------------------------------------------------------------------ the guard
+
+/// A temporary directory standing for the system's, and its canonical form (the guard compares canonical paths).
+fn temp_dir() -> (tempfile::TempDir, PathBuf) {
+    let d = tempfile::tempdir().unwrap();
+    let real = std::fs::canonicalize(d.path()).unwrap();
+    (d, real)
+}
+
+/// A directory below `base` holding the named files, each with the given mode; nothing here ever runs one.
+fn bin_in(base: &Path, name: &str, files: &[(&str, u32)]) -> PathBuf {
+    let dir = base.join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (f, mode) in files {
+        let file = dir.join(f);
+        std::fs::write(&file, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(*mode))
+            .unwrap();
+    }
+    dir
+}
+
+fn refused(path: &str, temp: &Path) -> String {
+    refuse_outside_temp(Some(path), temp, true).expect_err(path)
+}
+
+// @spec DSRV-STK-002
+#[test]
+fn outside_a_test_run_the_guard_judges_nothing() {
+    let (_t, temp) = temp_dir();
+    assert_eq!(refuse_outside_temp(None, &temp, false), Ok(()));
+    assert_eq!(
+        refuse_outside_temp(Some("/usr/bin:rel"), &temp, false),
+        Ok(())
+    );
+}
+
+// @spec DSRV-STK-002
+#[test]
+fn a_test_run_with_no_path_or_an_empty_one_is_refused() {
+    let (_t, temp) = temp_dir();
+    assert!(
+        refuse_outside_temp(None, &temp, true)
+            .unwrap_err()
+            .contains("PATH")
+    );
+    assert!(refused("", &temp).contains("PATH"));
+}
+
+// @spec DSRV-STK-002
+#[test]
+fn every_entry_of_the_path_must_be_a_directory_under_the_temporary_directory_whatever_it_holds() {
+    let (_t, temp) = temp_dir();
+    let inside = bin_in(&temp, "bin", &[("docker", 0o755)]);
+    let plain = bin_in(&temp, "plain", &[]);
+    assert_eq!(
+        refuse_outside_temp(Some(inside.to_str().unwrap()), &temp, true),
+        Ok(())
+    );
+    let two = format!("{}:{}", inside.display(), plain.display());
+    assert_eq!(refuse_outside_temp(Some(&two), &temp, true), Ok(()));
+    assert_eq!(
+        refuse_outside_temp(Some(temp.to_str().unwrap()), &temp, true),
+        Ok(()),
+        "the temporary directory itself"
+    );
+    // A non-executable docker below the temporary directory in front of a real directory after it: the guard does not look at
+    // the executable bit, so the real directory is refused whatever the lookup would have done.
+    let lead = bin_in(&temp, "lead", &[("docker", 0o644)]);
+    let why = refused(&format!("{}:/usr/bin", lead.display()), &temp);
+    assert!(why.contains("/usr/bin"), "{why}");
+    assert!(why.contains("temporary directory"), "{why}");
+    // Another directory that exists, and one that does not.
+    let other = tempfile::tempdir().unwrap();
+    let other = other.path().to_str().unwrap().to_string();
+    assert!(refused(&other, &temp).contains(&other));
+    let missing = temp.join("missing");
+    let why = refused(missing.to_str().unwrap(), &temp);
+    assert!(why.contains(missing.to_str().unwrap()), "{why}");
+    // An entry that is a file, not a directory.
+    let file = inside.join("docker");
+    assert!(refused(file.to_str().unwrap(), &temp).contains(file.to_str().unwrap()));
+    // A dot-dot that leaves the temporary directory once resolved.
+    let up = format!("{}/..", temp.display());
+    assert!(refused(&up, &temp).contains("/.."));
+}
+
+// @spec DSRV-STK-002
+#[test]
+fn a_relative_or_empty_entry_of_the_path_is_refused() {
+    let (_t, temp) = temp_dir();
+    let inside = bin_in(&temp, "bin", &[]);
+    let i = inside.display();
+    for bad in [
+        "bin".to_string(),
+        ".".to_string(),
+        "./bin".to_string(),
+        format!("{i}:bin"),
+        format!("{i}::{i}"),
+        format!(":{i}"),
+        format!("{i}:"),
+    ] {
+        let why = refused(&bad, &temp);
+        assert!(why.contains("PATH"), "{bad}: {why}");
+    }
+    let why = refused(&format!("{i}:rel/dir"), &temp);
+    assert!(
+        why.contains("rel/dir"),
+        "the offending entry is named: {why}"
+    );
+}
+
+// @spec DSRV-STK-002
+#[test]
+fn an_entry_that_is_a_link_out_of_the_temporary_directory_is_refused_and_one_that_stays_inside_is_not()
+ {
+    let (_t, temp) = temp_dir();
+    let outside = tempfile::tempdir().unwrap();
+    let out_link = temp.join("out");
+    std::os::unix::fs::symlink(outside.path(), &out_link).unwrap();
+    let why = refused(out_link.to_str().unwrap(), &temp);
+    assert!(why.contains(out_link.to_str().unwrap()), "{why}");
+    let real = bin_in(&temp, "real", &[]);
+    let in_link = temp.join("inlink");
+    std::os::unix::fs::symlink(&real, &in_link).unwrap();
+    assert_eq!(
+        refuse_outside_temp(Some(in_link.to_str().unwrap()), &temp, true),
+        Ok(())
+    );
+}
+
+// @spec DSRV-STK-005
+#[test]
+fn each_docker_program_in_an_entry_must_itself_resolve_under_the_temporary_directory() {
+    let (_t, temp) = temp_dir();
+    let outside = bin_in(
+        &std::fs::canonicalize(tempfile::tempdir().unwrap().keep()).unwrap(),
+        "o",
+        &[
+            ("docker", 0o755),
+            ("docker.exe", 0o755),
+            ("nvidia-smi", 0o755),
+            ("nvidia-smi.exe", 0o755),
+        ],
+    );
+    for name in ["docker", "docker.exe", "nvidia-smi", "nvidia-smi.exe"] {
+        let dir = bin_in(&temp, &format!("d-{name}"), &[]);
+        std::os::unix::fs::symlink(outside.join(name), dir.join(name)).unwrap();
+        let why = refused(dir.to_str().unwrap(), &temp);
+        assert!(why.contains(name), "{name}: {why}");
+        assert!(why.contains(dir.to_str().unwrap()), "{name}: {why}");
+        // The same name as a link that stays inside is accepted.
+        let ok = bin_in(&temp, &format!("ok-{name}"), &[("real", 0o755)]);
+        std::os::unix::fs::symlink(ok.join("real"), ok.join(name)).unwrap();
+        assert_eq!(
+            refuse_outside_temp(Some(ok.to_str().unwrap()), &temp, true),
+            Ok(()),
+            "{name}"
+        );
+    }
+    // A link that points nowhere cannot be shown to stay inside: refused.
+    let dangling = bin_in(&temp, "dangling", &[]);
+    std::os::unix::fs::symlink(temp.join("nothing-here"), dangling.join("docker")).unwrap();
+    assert!(refused(dangling.to_str().unwrap(), &temp).contains("docker"));
+    std::fs::remove_dir_all(outside.parent().unwrap()).unwrap();
+}
+
+// @spec DSRV-STK-002
+#[test]
+fn a_temporary_directory_that_is_the_root_or_cannot_be_resolved_refuses_every_path() {
+    assert!(refused("/usr/bin", Path::new("/")).contains("temporary directory"));
+    let (_t, temp) = temp_dir();
+    let inside = bin_in(&temp, "bin", &[]);
+    assert!(refused(inside.to_str().unwrap(), Path::new("/")).contains("temporary directory"));
+    let gone = temp.join("not-made");
+    assert!(refused(inside.to_str().unwrap(), &gone).contains("temporary directory"));
+}
+
+fn context(env: BTreeMap<String, String>) -> (tempfile::TempDir, StackContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store(dir.path());
+    let root = dir.path().to_path_buf();
+    (dir, StackContext { root, store, env })
+}
 
 /// A directory holding an executable `docker` that nothing here ever runs.
 fn bin_with(names: &[&str]) -> tempfile::TempDir {
@@ -859,83 +1252,119 @@ fn bin_with(names: &[&str]) -> tempfile::TempDir {
     d
 }
 
-fn path_env(dir: &Path) -> BTreeMap<String, String> {
-    [("PATH".to_string(), dir.display().to_string())].into()
+fn path_env(path: &str) -> BTreeMap<String, String> {
+    [("PATH".to_string(), path.to_string())].into()
 }
 
-// @spec DSRV-STK-002
+const BINARY: &str = "/work/cohost/target/debug/cohost-dashboard";
+
+// @spec DSRV-STK-002, DSRV-STK-007
 #[test]
-fn a_test_run_refuses_a_docker_program_outside_the_temporary_directory_and_accepts_one_inside_it() {
-    let temp = tempfile::tempdir().unwrap();
-    let inside = temp.path().join("bin");
-    std::fs::create_dir(&inside).unwrap();
-    std::fs::write(inside.join("docker"), "").unwrap();
-    std::fs::set_permissions(
-        inside.join("docker"),
-        std::os::unix::fs::PermissionsExt::from_mode(0o755),
-    )
-    .unwrap();
-    assert_eq!(refuse_outside_temp(&path_env(&inside), temp.path()), Ok(()));
-    // The same program in another directory, not under the one named as the temporary directory.
-    let elsewhere = bin_with(&["docker"]);
-    let refused = refuse_outside_temp(&path_env(elsewhere.path()), temp.path()).unwrap_err();
-    assert!(refused.contains("docker"), "{refused}");
-    assert!(
-        refused.contains(&elsewhere.path().display().to_string()),
-        "{refused}"
-    );
-    // Each of the four programs is judged, and a program the PATH does not resolve is no refusal.
-    for name in ["docker.exe", "nvidia-smi", "nvidia-smi.exe"] {
-        let other = bin_with(&[name]);
-        assert!(
-            refuse_outside_temp(&path_env(other.path()), temp.path()).is_err(),
-            "{name}"
-        );
-    }
-    let empty = tempfile::tempdir().unwrap();
-    assert_eq!(
-        refuse_outside_temp(&path_env(empty.path()), temp.path()),
-        Ok(())
-    );
-    assert_eq!(
-        refuse_outside_temp(&BTreeMap::new(), temp.path()),
-        Ok(()),
-        "no PATH resolves nothing"
-    );
-}
-
-// @spec DSRV-STK-002
-#[test]
-fn a_program_reached_through_a_link_out_of_the_temporary_directory_is_refused() {
-    let temp = tempfile::tempdir().unwrap();
-    let outside = bin_with(&["docker"]);
-    let inside = temp.path().join("bin");
-    std::fs::create_dir(&inside).unwrap();
-    std::os::unix::fs::symlink(outside.path().join("docker"), inside.join("docker")).unwrap();
-    assert!(refuse_outside_temp(&path_env(&inside), temp.path()).is_err());
-}
-
-fn context(env: BTreeMap<String, String>) -> (tempfile::TempDir, StackContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = open_store(dir.path());
-    let root = dir.path().to_path_buf();
-    (dir, StackContext { root, store, env })
-}
-
-// @spec DSRV-STK-002
-#[test]
-fn the_real_executor_is_built_only_when_a_test_run_accepts_the_programs_it_would_run_and_building_it_runs_nothing()
+fn the_real_executor_is_built_only_when_a_test_run_accepts_the_path_and_the_process_is_no_test_harness_and_building_it_runs_nothing()
  {
-    let temp = tempfile::tempdir().unwrap();
-    let elsewhere = bin_with(&["docker"]);
-    let (_d, refused) = context(path_env(elsewhere.path()));
-    let Err(why) = process_ops(&refused, true, temp.path()) else {
-        panic!("a test run must refuse a docker outside the temporary directory");
+    let (_t, temp) = temp_dir();
+    let inside = bin_in(&temp, "bin", &[]);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let (_d, bad) = context(path_env(elsewhere.path().to_str().unwrap()));
+    let Err(why) = process_ops(&bad, true, &temp, Path::new(BINARY)) else {
+        panic!("a test run must refuse a PATH outside the temporary directory");
     };
     assert!(why.contains("COHOST_TEST_ENV"), "{why}");
-    // Outside a test run nothing is judged; the executor is built and no program is started by building it.
-    let (_d2, ok) = context(path_env(elsewhere.path()));
-    assert!(process_ops(&ok, false, temp.path()).is_ok());
+    assert!(why.contains(elsewhere.path().to_str().unwrap()), "{why}");
+    let (_d2, ok) = context(path_env(inside.to_str().unwrap()));
+    assert!(process_ops(&ok, true, &temp, Path::new(BINARY)).is_ok());
+    // Outside a test run the PATH is not judged; the executor is built and building it starts no program.
+    let (_d3, any) = context(path_env(elsewhere.path().to_str().unwrap()));
+    assert!(process_ops(&any, false, &temp, Path::new(BINARY)).is_ok());
+}
+
+// @spec DSRV-STK-006
+#[test]
+fn a_test_harness_binary_is_recognised_by_its_place_under_a_profiles_deps_directory() {
+    for yes in [
+        "/work/cohost/target/debug/deps/stack-0123456789abcdef",
+        "target/release/deps/stack-1",
+        "/work/cohost/target/x86_64-unknown-linux-gnu/debug/deps/cohost_dashboard-9f",
+    ] {
+        assert!(is_test_harness(Path::new(yes)), "{yes}");
+    }
+    for no in [
+        BINARY,
+        "/work/cohost/target/release/cohost-dashboard",
+        "/usr/local/bin/cohost-dashboard",
+        "/deps/cohost-dashboard",
+        "cohost-dashboard",
+        "/",
+        "",
+    ] {
+        assert!(!is_test_harness(Path::new(no)), "{no}");
+    }
+}
+
+// @spec DSRV-STK-006
+#[test]
+fn the_real_executor_is_refused_in_a_test_harness_whatever_the_environment_says() {
+    let (_t, temp) = temp_dir();
+    let inside = bin_in(&temp, "bin", &[]);
+    let harness = Path::new("/work/cohost/target/debug/deps/stack-0123456789abcdef");
+    for test_run in [false, true] {
+        let (_d, ctx) = context(path_env(inside.to_str().unwrap()));
+        let Err(why) = process_ops(&ctx, test_run, &temp, harness) else {
+            panic!("a test harness must never get the real executor");
+        };
+        assert!(why.contains("test harness"), "{why}");
+        assert!(why.contains(harness.to_str().unwrap()), "{why}");
+    }
+}
+
+// @spec DSRV-STK-002
+#[test]
+fn the_binary_in_a_test_run_refuses_a_path_the_guard_cannot_accept_and_starts_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store(dir.path());
+    drop(store);
+    let root = dir.path().join("ws");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("pnpm-workspace.yaml"), "packages: []\n").unwrap();
+    let bin = bin_in(dir.path(), "bin", &[]);
+    // No real directory is named, and nothing on the PATH is executable: a guard that failed could reach no program.
+    let gone = "/nonexistent-cohost-guard-test/bin";
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cohost-dashboard"))
+        .current_dir(dir.path())
+        .env_clear()
+        .env("PATH", format!("{}:{gone}", bin.display()))
+        .env("TMPDIR", dir.path())
+        .env("HOME", dir.path())
+        .env("COHOST_TEST_ENV", "1")
+        .env("COHOST_TEST_ROOT", &root)
+        .env("COHOST_DATA_DIR", dir.path().join("data"))
+        .env("COHOST_KEY_FILE", dir.path().join("key/master.key"))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("cannot build the stack"), "{stderr}");
+    assert!(stderr.contains("COHOST_TEST_ENV"), "{stderr}");
+    assert!(stderr.contains(gone), "{stderr}");
+}
+
+// @spec DSRV-STK-009
+#[test]
+fn the_process_environment_is_taken_without_panicking_on_a_variable_that_is_not_utf_8() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    let env = lossy_env([
+        (OsString::from("A"), OsString::from("1")),
+        (
+            OsString::from("B"),
+            OsString::from_vec(vec![b'x', 0xff, b'y']),
+        ),
+        (OsString::from_vec(vec![b'k', 0xfe]), OsString::from("v")),
+    ]);
+    assert_eq!(env["A"], "1");
+    assert_eq!(env["B"], "x\u{FFFD}y");
+    assert_eq!(env["k\u{FFFD}"], "v");
+    assert_eq!(env.len(), 3);
 }
 
 // ------------------------------------------------------------------------------------------------------------------ a scripted executor
@@ -1096,7 +1525,7 @@ async fn server(stack: Option<Script>) -> Up {
         let bin = bin_with(&["docker"]);
         let config = stack.clone().map(|s| {
             let mut c = StackConfig::with_exec(s);
-            c.env = Some(path_env(bin.path()));
+            c.env = Some(path_env(bin.path().to_str().unwrap()));
             c
         });
         let options = Options {

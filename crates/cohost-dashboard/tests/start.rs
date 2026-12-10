@@ -227,6 +227,8 @@ impl Rig {
     }
 }
 
+type Set = fn(&mut Options, PathBuf);
+
 const NO_TOKEN: &str = "the dashboard cannot start: the settings store holds no control token: run mise run config:token (or mise run config:token -- --stdin with your own) and keep the token in your password manager";
 
 fn exit_code(s: Started) -> i32 {
@@ -238,7 +240,8 @@ fn exit_code(s: Started) -> i32 {
 
 // @spec DASH-SRV-HTTP-016, DSRV-START-001, DSRV-START-005, DASH-SHELL-UNL-001
 #[tokio::test]
-async fn a_usable_store_starts_normal_operation_with_the_unlock_line_on_standard_output_and_not_in_the_log() {
+async fn a_usable_store_starts_normal_operation_with_the_unlock_line_on_standard_output_and_not_in_the_log()
+ {
     let rig = usable();
     let Started::Running(running) = rig.start().await else {
         panic!("the start ended: {}", rig.log.text());
@@ -246,22 +249,34 @@ async fn a_usable_store_starts_normal_operation_with_the_unlock_line_on_standard
     assert_eq!(running.handle.full_addr().port(), rig.port);
     let out = rig.out.text();
     assert_eq!(out.lines().count(), 1, "{out}");
-    assert!(out.starts_with("Unlock this browser: http://127.0.0.1:"), "{out}");
+    assert!(
+        out.starts_with("Unlock this browser: http://127.0.0.1:"),
+        "{out}"
+    );
     let nonce = out.trim().rsplit("nonce=").next().unwrap_or("").to_string();
     assert!(!nonce.is_empty());
     assert!(!rig.log.text().contains(&nonce), "the link is in the log");
-    assert!(rig.log.messages().iter().any(|m| m.starts_with("dashboard online: ")));
+    assert!(
+        rig.log
+            .messages()
+            .iter()
+            .any(|m| m.starts_with("dashboard online: "))
+    );
     running.handle.stop().await;
     assert!(rig.port_is_free());
 }
 
 // @spec DASH-SRV-CTRL-002, STORE-TOK-005, DSRV-START-002
 #[tokio::test]
-async fn a_control_token_in_the_environment_is_refused_with_nothing_bound_and_a_dot_env_file_is_ignored() {
+async fn a_control_token_in_the_environment_is_refused_with_nothing_bound_and_a_dot_env_file_is_ignored()
+ {
     let rig = usable();
     let value = "s3cret-token-in-the-env-0123456789abcdef";
     let (mut o, _t) = rig.start_options();
-    o.env = Some(BTreeMap::from([("CONTROL_TOKEN".to_string(), value.to_string())]));
+    o.env = Some(BTreeMap::from([(
+        "CONTROL_TOKEN".to_string(),
+        value.to_string(),
+    )]));
     assert_eq!(exit_code(start_dashboard(o).await), 1);
     let fatals = rig.fatals();
     assert_eq!(
@@ -275,10 +290,18 @@ async fn a_control_token_in_the_environment_is_refused_with_nothing_bound_and_a_
     // The same with the store damaged: refused before recovery mode binds.
     let rig = damaged(Cause::Invalid, true);
     let (mut o, _t) = rig.start_options();
-    o.env = Some(BTreeMap::from([("CONTROL_TOKEN".to_string(), value.to_string())]));
+    o.env = Some(BTreeMap::from([(
+        "CONTROL_TOKEN".to_string(),
+        value.to_string(),
+    )]));
     assert_eq!(exit_code(start_dashboard(o).await), 1);
     assert!(rig.fatals()[0].contains("CONTROL_TOKEN is set in the environment"));
-    assert!(!rig.log.messages().iter().any(|m| m.starts_with("config recovery mode")));
+    assert!(
+        !rig.log
+            .messages()
+            .iter()
+            .any(|m| m.starts_with("config recovery mode"))
+    );
     assert!(rig.port_is_free());
     assert_eq!(rig.out.text(), "", "no unlock line");
 
@@ -304,13 +327,22 @@ async fn a_store_that_holds_no_token_verifier_is_refused_before_anything_binds_i
     let rig = damaged(Cause::Invalid, false);
     assert_eq!(exit_code(rig.start().await), 1, "{}", rig.log.text());
     assert_eq!(rig.fatals(), vec![NO_TOKEN.to_string()]);
-    assert!(rig.port_is_free(), "a broken store with no verifier is refused before recovery mode binds");
-    assert!(!rig.log.messages().iter().any(|m| m.starts_with("config recovery mode")));
+    assert!(
+        rig.port_is_free(),
+        "a broken store with no verifier is refused before recovery mode binds"
+    );
+    assert!(
+        !rig.log
+            .messages()
+            .iter()
+            .any(|m| m.starts_with("config recovery mode"))
+    );
 }
 
 // @spec DASH-SRV-CTRL-002, DSRV-START-003, DSRV-START-004, DSRV-START-009
 #[tokio::test]
-async fn a_store_left_with_no_verifier_by_a_restore_of_an_older_backup_is_refused_when_recovery_mode_leaves() {
+async fn a_store_left_with_no_verifier_by_a_restore_of_an_older_backup_is_refused_when_recovery_mode_leaves()
+ {
     let backup = Arc::new(Mutex::new(String::new()));
     let b = backup.clone();
     let port = Arc::new(Mutex::new(0u16));
@@ -319,7 +351,13 @@ async fn a_store_left_with_no_verifier_by_a_restore_of_an_older_backup_is_refuse
     let paths = broken(Cause::Invalid, false, move |s| {
         let ports = point_at_free_ports(s);
         *p.lock().unwrap() = ports;
-        *b.lock().unwrap() = s.backup(None).unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        *b.lock().unwrap() = s
+            .backup(None)
+            .unwrap()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
         s.set_token(TOKEN).unwrap();
     });
     let port = *port.lock().unwrap();
@@ -335,24 +373,30 @@ async fn a_store_left_with_no_verifier_by_a_restore_of_an_older_backup_is_refuse
         port,
         "POST",
         "/recovery/restore",
-        &[("content-type", "application/json"), (a[0].0, a[0].1.as_str())],
+        &[
+            ("content-type", "application/json"),
+            (a[0].0, a[0].1.as_str()),
+        ],
         json!({"backup": name}).to_string().as_bytes(),
     )
     .await;
     assert_eq!(restored.status, 200, "{}", restored.text());
     assert_eq!(exit_code(running.await.unwrap()), 1);
     assert_eq!(rig.fatals(), vec![NO_TOKEN.to_string()]);
-    assert!(rig.port_is_free(), "the listener was closed before the refusal");
+    assert!(
+        rig.port_is_free(),
+        "the listener was closed before the refusal"
+    );
 }
 
 // @spec STORE-OUT-002, STORE-PROJ-006, DSRV-START-005
 #[tokio::test]
-async fn a_reflection_outbox_present_at_start_is_applied_and_the_personality_projections_rewritten() {
+async fn a_reflection_outbox_present_at_start_is_applied_and_the_personality_projections_rewritten()
+{
     let rig = usable();
     let current = {
         let s = open_store_as(rig.paths.dir.path(), None, false, Profile::Dashboard);
-        let t = s.lock().unwrap().personality().unwrap().unwrap_or_default();
-        t
+        s.lock().unwrap().personality().unwrap().unwrap_or_default()
     };
     let new = format!("{current}\n## Learned\n- likes tea\n");
     cohost_config::outbox::write_personality_outbox(&current, &new, &rig.paths.data).unwrap();
@@ -360,19 +404,31 @@ async fn a_reflection_outbox_present_at_start_is_applied_and_the_personality_pro
         panic!("{}", rig.log.text());
     };
     assert!(
-        rig.log.messages().contains(&"applied the reflection pass's personality block".to_string()),
+        rig.log
+            .messages()
+            .contains(&"applied the reflection pass's personality block".to_string()),
         "{:?}",
         rig.log.messages()
     );
     running.handle.stop().await;
     let s = open_store_as(rig.paths.dir.path(), None, false, Profile::Dashboard);
-    assert!(s.lock().unwrap().personality().unwrap().unwrap_or_default().contains("likes tea"));
+    assert!(
+        s.lock()
+            .unwrap()
+            .personality()
+            .unwrap()
+            .unwrap_or_default()
+            .contains("likes tea")
+    );
     assert!(
         !cohost_config::outbox::outbox_path(&rig.paths.data).exists(),
         "the outbox is gone"
     );
     let projections = rig.root.join("data/projections");
-    let found: Vec<_> = std::fs::read_dir(&projections).unwrap().map(Result::unwrap).collect();
+    let found: Vec<_> = std::fs::read_dir(&projections)
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
     assert!(!found.is_empty());
     for d in found {
         let text = std::fs::read_to_string(d.path().join("settings.json")).unwrap();
@@ -381,13 +437,27 @@ async fn a_reflection_outbox_present_at_start_is_applied_and_the_personality_pro
 
     // An outbox written against another personality is kept, with its message at `warn`.
     let rig = usable();
-    cohost_config::outbox::write_personality_outbox("not what is stored", "new text", &rig.paths.data).unwrap();
+    cohost_config::outbox::write_personality_outbox(
+        "not what is stored",
+        "new text",
+        &rig.paths.data,
+    )
+    .unwrap();
     let Started::Running(running) = rig.start().await else {
         panic!("{}", rig.log.text());
     };
-    let warns: Vec<Value> = rig.log.entries().into_iter().filter(|e| e["level"] == 40).collect();
+    let warns: Vec<Value> = rig
+        .log
+        .entries()
+        .into_iter()
+        .filter(|e| e["level"] == 40)
+        .collect();
     assert_eq!(warns.len(), 1, "{warns:?}");
-    assert!(!rig.log.messages().contains(&"applied the reflection pass's personality block".to_string()));
+    assert!(
+        !rig.log
+            .messages()
+            .contains(&"applied the reflection pass's personality block".to_string())
+    );
     running.handle.stop().await;
 }
 
@@ -412,8 +482,13 @@ async fn the_days_first_start_takes_a_backup_of_the_store_and_a_second_start_tha
 
 // @spec DSRV-START-006, DSRV-START-007, DSRV-START-008, DSRV-START-010, DASH-SHELL-UNL-001, DASH-HOST-RCV-028
 #[tokio::test]
-async fn recovery_mode_writes_the_unlock_line_only_while_the_session_key_can_be_read_and_a_shutdown_leaves_it_with_status_0() {
-    for (cause, lines) in [(Cause::Invalid, 1), (Cause::Newer, 0), (Cause::MissingKey, 0)] {
+async fn recovery_mode_writes_the_unlock_line_only_while_the_session_key_can_be_read_and_a_shutdown_leaves_it_with_status_0()
+ {
+    for (cause, lines) in [
+        (Cause::Invalid, 1),
+        (Cause::Newer, 0),
+        (Cause::MissingKey, 0),
+    ] {
         let rig = damaged(cause, true);
         let (o, trigger) = rig.start_options();
         let running = tokio::spawn(start_dashboard(o));
@@ -421,7 +496,11 @@ async fn recovery_mode_writes_the_unlock_line_only_while_the_session_key_can_be_
         let entries = rig.log.entries();
         let line = entries
             .iter()
-            .find(|e| e["msg"].as_str().is_some_and(|m| m.starts_with("config recovery mode")))
+            .find(|e| {
+                e["msg"]
+                    .as_str()
+                    .is_some_and(|m| m.starts_with("config recovery mode"))
+            })
             .unwrap();
         let url = format!("http://127.0.0.1:{}", rig.port);
         assert_eq!(line["level"], 50, "{log}");
@@ -433,11 +512,30 @@ async fn recovery_mode_writes_the_unlock_line_only_while_the_session_key_can_be_
             Cause::Newer => ("newer store", ""),
             _ => ("missing key", ""),
         };
-        assert_eq!(msg, format!("config recovery mode: {text}, {n} problem{plural}; fix them at {url}"));
-        assert_eq!(rig.out.text().lines().count(), lines, "{cause:?}: {}", rig.out.text());
+        assert_eq!(
+            msg,
+            format!("config recovery mode: {text}, {n} problem{plural}; fix them at {url}")
+        );
+        assert_eq!(
+            rig.out.text().lines().count(),
+            lines,
+            "{cause:?}: {}",
+            rig.out.text()
+        );
         if lines == 1 {
-            assert!(rig.out.text().starts_with("Unlock this browser: http://127.0.0.1:"));
-            let nonce = rig.out.text().trim().rsplit("nonce=").next().unwrap().to_string();
+            assert!(
+                rig.out
+                    .text()
+                    .starts_with("Unlock this browser: http://127.0.0.1:")
+            );
+            let nonce = rig
+                .out
+                .text()
+                .trim()
+                .rsplit("nonce=")
+                .next()
+                .unwrap()
+                .to_string();
             assert!(!rig.log.text().contains(&nonce), "the link is in the log");
         }
         // Every problem is logged first: `<cause>: <path: >message`.
@@ -445,13 +543,18 @@ async fn recovery_mode_writes_the_unlock_line_only_while_the_session_key_can_be_
             rig.log
                 .messages()
                 .iter()
-                .any(|m| m.starts_with("settings: llm.") || m.starts_with("newer: ") || m.starts_with("key: ")),
+                .any(|m| m.starts_with("settings: llm.")
+                    || m.starts_with("newer: ")
+                    || m.starts_with("key: ")),
             "{:?}",
             rig.log.messages()
         );
         trigger.fire();
         assert_eq!(exit_code(running.await.unwrap()), 0);
-        assert!(rig.port_is_free(), "{cause:?}: the listener and its connections are closed");
+        assert!(
+            rig.port_is_free(),
+            "{cause:?}: the listener and its connections are closed"
+        );
     }
 }
 
@@ -464,8 +567,13 @@ async fn fix_invalid(port: u16) {
             port,
             "POST",
             "/recovery/reset",
-            &[("content-type", "application/json"), (a[0].0, a[0].1.as_str())],
-            json!({"etag": state["etag"], "path": path}).to_string().as_bytes(),
+            &[
+                ("content-type", "application/json"),
+                (a[0].0, a[0].1.as_str()),
+            ],
+            json!({"etag": state["etag"], "path": path})
+                .to_string()
+                .as_bytes(),
         )
         .await;
         assert_eq!(r.status, 200, "{}", r.text());
@@ -474,7 +582,8 @@ async fn fix_invalid(port: u16) {
 
 // @spec DSRV-START-004, DSRV-START-008, DSRV-START-009, DASH-HOST-RCV-001, DASH-HOST-RCV-011, DASH-SHELL-UNL-014
 #[tokio::test]
-async fn invalid_settings_are_fixed_in_recovery_mode_and_the_start_goes_on_with_one_opener_for_both_modes() {
+async fn invalid_settings_are_fixed_in_recovery_mode_and_the_start_goes_on_with_one_opener_for_both_modes()
+ {
     let rig = Arc::new(damaged(Cause::Invalid, true));
     let opened: Arc<Mutex<Vec<String>>> = Arc::default();
     let o = opened.clone();
@@ -491,13 +600,32 @@ async fn invalid_settings_are_fixed_in_recovery_mode_and_the_start_goes_on_with_
     // Recovery mode's link was opened; normal operation's was not (DASH-SHELL-UNL-014).
     let urls = opened.lock().unwrap().clone();
     assert_eq!(urls.len(), 1, "{urls:?}");
-    assert!(urls[0].starts_with(&format!("http://127.0.0.1:{}/", rig.port)), "{urls:?}");
-    assert_eq!(rig.out.text().lines().count(), 2, "one unlock line per mode: {}", rig.out.text());
+    assert!(
+        urls[0].starts_with(&format!("http://127.0.0.1:{}/", rig.port)),
+        "{urls:?}"
+    );
+    assert_eq!(
+        rig.out.text().lines().count(),
+        2,
+        "one unlock line per mode: {}",
+        rig.out.text()
+    );
     let messages = rig.log.messages();
-    let left = messages.iter().position(|m| m.starts_with("config recovery: the settings store can be used"));
-    let online = messages.iter().position(|m| m.starts_with("dashboard online: "));
-    assert!(left.is_some() && online.is_some() && left < online, "{messages:?}");
-    assert_eq!(running.handle.full_addr().port(), rig.port, "normal operation listens where recovery mode did");
+    let left = messages
+        .iter()
+        .position(|m| m.starts_with("config recovery: the settings store can be used"));
+    let online = messages
+        .iter()
+        .position(|m| m.starts_with("dashboard online: "));
+    assert!(
+        left.is_some() && online.is_some() && left < online,
+        "{messages:?}"
+    );
+    assert_eq!(
+        running.handle.full_addr().port(),
+        rig.port,
+        "normal operation listens where recovery mode did"
+    );
     running.handle.stop().await;
 }
 
@@ -510,12 +638,22 @@ async fn a_port_recovery_mode_cannot_bind_is_a_fatal_line_and_status_1() {
     let fatals = rig.fatals();
     assert_eq!(fatals.len(), 1, "{fatals:?}");
     assert!(
-        fatals[0].starts_with(&format!("dashboard cannot listen on 127.0.0.1:{} (config recovery): ", rig.port)),
+        fatals[0].starts_with(&format!(
+            "dashboard cannot listen on 127.0.0.1:{} (config recovery): ",
+            rig.port
+        )),
         "{}",
         fatals[0]
     );
-    assert!(!fatals[0].contains("default port"), "the port is the stored one");
-    assert_eq!(rig.out.text(), "", "no link for a listener that is not there");
+    assert!(
+        !fatals[0].contains("default port"),
+        "the port is the stored one"
+    );
+    assert_eq!(
+        rig.out.text(),
+        "",
+        "no link for a listener that is not there"
+    );
     drop(squatter);
 
     // A stored dashboard section that cannot be used leaves the default port, and the line says so. The default port is held here
@@ -535,14 +673,19 @@ async fn a_port_recovery_mode_cannot_bind_is_a_fatal_line_and_status_1() {
 
 // @spec DSRV-START-011, DSRV-STK-006
 #[tokio::test]
-async fn recovery_mode_builds_its_stop_from_the_named_stack_whose_refusals_apply_and_with_none_the_stop_fails() {
+async fn recovery_mode_builds_its_stop_from_the_named_stack_whose_refusals_apply_and_with_none_the_stop_fails()
+ {
     // The real executor is refused inside a test harness, whatever the environment: the start ends before it binds.
     let rig = damaged(Cause::Invalid, true);
     let (mut o, _t) = rig.start_options();
     o.stack = Some(Arc::new(StackConfig::process));
     assert_eq!(exit_code(start_dashboard(o).await), 1);
     let fatals = rig.fatals();
-    assert!(fatals[0].starts_with("the dashboard cannot start: ") && fatals[0].contains("Rust test harness"), "{fatals:?}");
+    assert!(
+        fatals[0].starts_with("the dashboard cannot start: ")
+            && fatals[0].contains("Rust test harness"),
+        "{fatals:?}"
+    );
     assert!(rig.port_is_free());
     assert_eq!(rig.out.text(), "");
 
@@ -552,8 +695,20 @@ async fn recovery_mode_builds_its_stop_from_the_named_stack_whose_refusals_apply
     let running = tokio::spawn(start_dashboard(o));
     rig.log.until(|t| t.contains("config recovery mode")).await;
     let a = auth();
-    let stop = raw(rig.port, "POST", "/stack/stop", &[(a[0].0, a[0].1.as_str())], b"").await;
-    assert!(stop.text().contains("no stack is configured"), "{} {}", stop.status, stop.text());
+    let stop = raw(
+        rig.port,
+        "POST",
+        "/stack/stop",
+        &[(a[0].0, a[0].1.as_str())],
+        b"",
+    )
+    .await;
+    assert!(
+        stop.text().contains("no stack is configured"),
+        "{} {}",
+        stop.status,
+        stop.text()
+    );
     // The lifecycle lock is taken under the workspace root's `data`.
     assert!(rig.root.join("data").exists() || stop.status != 200);
     trigger.fire();
@@ -562,16 +717,23 @@ async fn recovery_mode_builds_its_stop_from_the_named_stack_whose_refusals_apply
 
 // @spec DSRV-PROC-004, DSRV-STK-006
 #[tokio::test]
-async fn a_start_that_fails_after_the_store_opened_is_logged_through_the_server_log_and_ends_with_status_1() {
+async fn a_start_that_fails_after_the_store_opened_is_logged_through_the_server_log_and_ends_with_status_1()
+ {
     // A stack the harness refuses ends normal operation's start: an error line `fatal` with the reason, nothing bound.
     let rig = usable();
     let (mut o, _t) = rig.start_options();
     o.stack = Some(Arc::new(StackConfig::process));
     assert_eq!(exit_code(start_dashboard(o).await), 1);
     let entries = rig.log.entries();
-    let fatal = entries.iter().find(|e| e["msg"] == "fatal").expect("a `fatal` line");
+    let fatal = entries
+        .iter()
+        .find(|e| e["msg"] == "fatal")
+        .expect("a `fatal` line");
     assert_eq!(fatal["level"], 50);
-    assert!(fatal["err"].as_str().unwrap().contains("Rust test harness"), "{fatal}");
+    assert!(
+        fatal["err"].as_str().unwrap().contains("Rust test harness"),
+        "{fatal}"
+    );
     assert!(rig.port_is_free());
 
     // A bind failure is a `fatal` line.
@@ -580,7 +742,11 @@ async fn a_start_that_fails_after_the_store_opened_is_logged_through_the_server_
     assert_eq!(exit_code(rig.start().await), 1);
     let fatals = rig.fatals();
     assert_eq!(fatals.len(), 1, "{fatals:?}");
-    assert!(fatals[0].starts_with("dashboard cannot listen on "), "{}", fatals[0]);
+    assert!(
+        fatals[0].starts_with("dashboard cannot listen on "),
+        "{}",
+        fatals[0]
+    );
     drop(squatter);
 }
 
@@ -603,7 +769,8 @@ async fn a_shutdown_after_a_normal_start_stops_the_server_and_answers_status_0()
 
 // @spec DSRV-LOC-001, DSRV-LOC-002
 #[tokio::test]
-async fn a_location_that_is_not_named_or_not_under_the_temporary_directory_ends_the_start_before_anything_is_touched() {
+async fn a_location_that_is_not_named_or_not_under_the_temporary_directory_ends_the_start_before_anything_is_touched()
+ {
     let rig = usable();
     let before = rig.db();
     // Not named: the root.
@@ -611,20 +778,31 @@ async fn a_location_that_is_not_named_or_not_under_the_temporary_directory_ends_
     o.options.root = None;
     assert_eq!(exit_code(start_dashboard(o).await), 1);
     let fatals = rig.fatals();
-    assert!(fatals[0].contains("workspace root was not named") && fatals[0].contains("no default location"), "{fatals:?}");
+    assert!(
+        fatals[0].contains("workspace root was not named")
+            && fatals[0].contains("no default location"),
+        "{fatals:?}"
+    );
     // Named outside the temporary directory: the data directory and the key file, each on its own.
     for (what, set) in [
-        ("data directory", (|o: &mut Options, p: PathBuf| o.data_dir = Some(p)) as fn(&mut Options, PathBuf)),
+        (
+            "data directory",
+            (|o: &mut Options, p: PathBuf| o.data_dir = Some(p)) as Set,
+        ),
         ("key file", |o, p| o.key_file = Some(p)),
         ("UI directory", |o, p| o.ui_dir = Some(p)),
     ] {
-        let outside = PathBuf::from("/usr/share/cohost-start-test-never-made").join(what.replace(' ', "-"));
+        let outside =
+            PathBuf::from("/usr/share/cohost-start-test-never-made").join(what.replace(' ', "-"));
         let rig = usable();
         let (mut o, _t) = rig.start_options();
         set(&mut o.options, outside.clone());
         assert_eq!(exit_code(start_dashboard(o).await), 1, "{what}");
         let fatals = rig.fatals();
-        assert!(fatals[0].contains(what) && fatals[0].contains("temporary directory"), "{what}: {fatals:?}");
+        assert!(
+            fatals[0].contains(what) && fatals[0].contains("temporary directory"),
+            "{what}: {fatals:?}"
+        );
         assert!(!outside.exists());
         assert!(rig.port_is_free());
         assert_eq!(rig.out.text(), "");
@@ -638,7 +816,10 @@ async fn a_location_that_is_not_named_or_not_under_the_temporary_directory_ends_
     o.options.root = None;
     assert_eq!(exit_code(start_dashboard(o).await), 1);
     let line = rig.out.text();
-    assert!(line.contains("the dashboard cannot start: ") && line.contains("workspace root"), "{line}");
+    assert!(
+        line.contains("the dashboard cannot start: ") && line.contains("workspace root"),
+        "{line}"
+    );
     assert!(!rig.paths.dir.path().join("logs").exists());
     assert!(!Path::new("/logs").exists());
 }

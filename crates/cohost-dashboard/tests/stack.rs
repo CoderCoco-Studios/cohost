@@ -1365,10 +1365,16 @@ fn the_real_executor_is_refused_in_a_test_harness_whatever_the_environment_says(
 #[test]
 fn the_binary_in_a_test_run_refuses_a_path_the_guard_cannot_accept_and_starts_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let store = open_store(dir.path());
+    let store = common::open_store_as(
+        dir.path(),
+        Some(common::TOKEN),
+        true,
+        cohost_store::store::Profile::Dashboard,
+    );
     drop(store);
-    let root = dir.path().join("ws");
-    std::fs::create_dir_all(&root).unwrap();
+    // The binary names every location below the one root (DSRV-LOC-004): the fixture's store and key are where it looks.
+    let root = dir.path().to_path_buf();
+    std::fs::rename(dir.path().join("key"), dir.path().join("keys")).unwrap();
     std::fs::write(root.join("pnpm-workspace.yaml"), "packages: []\n").unwrap();
     let bin = bin_in(dir.path(), "bin", &[]);
     // No real directory is named, and nothing on the PATH is executable: a guard that failed could reach no program.
@@ -1381,15 +1387,15 @@ fn the_binary_in_a_test_run_refuses_a_path_the_guard_cannot_accept_and_starts_no
         .env("HOME", dir.path())
         .env("COHOST_TEST_ENV", "1")
         .env("COHOST_TEST_ROOT", &root)
-        .env("COHOST_DATA_DIR", dir.path().join("data"))
-        .env("COHOST_KEY_FILE", dir.path().join("key/master.key"))
         .output()
         .unwrap();
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(1), "{stderr}");
-    assert!(stderr.contains("cannot build the stack"), "{stderr}");
-    assert!(stderr.contains("COHOST_TEST_ENV"), "{stderr}");
-    assert!(stderr.contains(gone), "{stderr}");
+    // The refusal is a line of the server's log on standard output (DSRV-PROC-004).
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("cannot build the stack"), "{stdout}");
+    assert!(stdout.contains("COHOST_TEST_ENV"), "{stdout}");
+    assert!(stdout.contains(gone), "{stdout}");
+    assert!(out.stderr.is_empty());
 }
 
 // @spec DSRV-STK-009

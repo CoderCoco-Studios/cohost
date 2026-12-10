@@ -72,12 +72,17 @@ fn under_temp(path: &Path, temp: &Path) -> Result<(), String> {
     if rest.components().any(|c| c == Component::ParentDir) {
         return Err("it climbs out with `..` below the part that exists".into());
     }
-    let real = std::fs::canonicalize(base).map_err(|e| format!("{} cannot be resolved: {e}", base.display()))?;
+    let real = std::fs::canonicalize(base)
+        .map_err(|e| format!("{} cannot be resolved: {e}", base.display()))?;
     // A `..` inside the part that exists is resolved by `canonicalize`; the one below it was refused above.
     if real.starts_with(temp) {
         Ok(())
     } else {
-        Err(format!("it resolves to {}, which is not under the temporary directory {}", real.join(rest).display(), temp.display()))
+        Err(format!(
+            "it resolves to {}, which is not under the temporary directory {}",
+            real.join(rest).display(),
+            temp.display()
+        ))
     }
 }
 
@@ -97,8 +102,12 @@ pub fn resolve_locations(
         return Ok(Locations {
             data_dir: given.data_dir.unwrap_or_else(|| root.join("data")),
             key_file: given.key_file,
-            ui_dir: given.ui_dir.unwrap_or_else(|| root.join("services/dashboard/dist-ui")),
-            docs_dir: given.docs_dir.unwrap_or_else(|| root.join("docs/.vitepress/dist")),
+            ui_dir: given
+                .ui_dir
+                .unwrap_or_else(|| root.join("services/dashboard/dist-ui")),
+            docs_dir: given
+                .docs_dir
+                .unwrap_or_else(|| root.join("docs/.vitepress/dist")),
             seed_dir: root.join("config"),
             root,
         });
@@ -117,7 +126,10 @@ pub fn resolve_locations(
     let ui_dir = named("UI directory", given.ui_dir)?;
     let docs_dir = named("docs directory", given.docs_dir)?;
     let temp = std::fs::canonicalize(temp).map_err(|e| {
-        format!("the temporary directory {} cannot be resolved: {e}", temp.display())
+        format!(
+            "the temporary directory {} cannot be resolved: {e}",
+            temp.display()
+        )
     })?;
     if !temp.components().any(|c| matches!(c, Component::Normal(_))) {
         return Err(format!(
@@ -132,8 +144,12 @@ pub fn resolve_locations(
         ("UI directory", &ui_dir),
         ("docs directory", &docs_dir),
     ] {
-        under_temp(path, &temp)
-            .map_err(|why| format!("the {what} {} is refused in a test run: {why}", path.display()))?;
+        under_temp(path, &temp).map_err(|why| {
+            format!(
+                "the {what} {} is refused in a test run: {why}",
+                path.display()
+            )
+        })?;
     }
     Ok(Locations {
         seed_dir: root.join("config"),

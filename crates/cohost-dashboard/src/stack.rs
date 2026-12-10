@@ -570,7 +570,9 @@ pub fn is_test_harness(exe: &Path) -> bool {
         .and_then(|n| n.to_str())
         .and_then(|n| n.rsplit_once('-'))
         .is_some_and(|(_, h)| {
-            h.len() == 16 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            h.len() == 16
+                && h.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         });
     let in_deps = exe
         .parent()

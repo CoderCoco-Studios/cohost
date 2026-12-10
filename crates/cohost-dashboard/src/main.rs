@@ -1,9 +1,9 @@
 //! `cohost-dashboard`: the dashboard server run headless. It parses its arguments and calls the library (DSRV-LAY-003).
+use cohost_dashboard::Options;
 use cohost_dashboard::args::parse_dashboard_args;
 use cohost_dashboard::locations::given_from_env;
-use cohost_dashboard::start::{Shutdown, StartOptions, Started, start_dashboard};
 use cohost_dashboard::stack::StackConfig;
-use cohost_dashboard::Options;
+use cohost_dashboard::start::{Shutdown, StartOptions, Started, start_dashboard};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;

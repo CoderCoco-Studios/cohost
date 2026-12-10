@@ -60,14 +60,22 @@ impl Run {
             if let Some(s) = self.child.try_wait().unwrap() {
                 return s.code();
             }
-            assert!(Instant::now() < end, "the child did not exit; seen: {:#?}", self.seen);
+            assert!(
+                Instant::now() < end,
+                "the child did not exit; seen: {:#?}",
+                self.seen
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
     }
 }
 
 fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
 }
 
 struct World {
@@ -87,17 +95,28 @@ fn world(invalid: bool) -> World {
     o.key_file = Some(keys.join("master.key"));
     o.profile = Profile::Dashboard;
     o.seed_dir = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config"));
-    o.notice = Some(Notice { is_tty: false, write: Box::new(|_| {}), warn: Box::new(|_| {}) });
+    o.notice = Some(Notice {
+        is_tty: false,
+        write: Box::new(|_| {}),
+        warn: Box::new(|_| {}),
+    });
     o.warn = Some(Box::new(|_| {}));
     let mut s = Store::open(&o).unwrap();
     s.set_token(TOKEN).unwrap();
     let port = free_port();
-    for (k, v) in [("dashboard.port", port), ("dashboard.lan_port", free_port())] {
+    for (k, v) in [
+        ("dashboard.port", port),
+        ("dashboard.lan_port", free_port()),
+    ] {
         s.set_key(k, &json!(v), &Default::default()).unwrap();
     }
     drop(s);
     if invalid {
-        raw_section(&root.join("data"), "llm", &json!({"temperature": 99, "retired_key": true}));
+        raw_section(
+            &root.join("data"),
+            "llm",
+            &json!({"temperature": 99, "retired_key": true}),
+        );
     }
     let bin = base.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -135,7 +154,11 @@ fn spawn(mut c: Command) -> Run {
             }
         }
     });
-    Run { child, lines, seen: Vec::new() }
+    Run {
+        child,
+        lines,
+        seen: Vec::new(),
+    }
 }
 
 fn bin_path(w: &World) -> String {
@@ -154,8 +177,15 @@ fn a_test_run_with_no_root_named_ends_with_status_1_and_a_fatal_line_before_anyt
     let line = run.line(|l| l.contains("the dashboard cannot start"));
     assert!(line.contains("workspace root"), "{line}");
     assert_eq!(run.wait(20), Some(1));
-    assert_eq!(std::fs::read_dir(&empty).unwrap().count(), 0, "nothing was created");
-    let before: Vec<_> = std::fs::read_dir(w.root.join("data")).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(
+        std::fs::read_dir(&empty).unwrap().count(),
+        0,
+        "nothing was created"
+    );
+    let before: Vec<_> = std::fs::read_dir(w.root.join("data"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
     assert!(!before.iter().any(|n| n == "control.lock"));
     let mut err = String::new();
     std::io::Read::read_to_string(run.child.stderr.as_mut().unwrap(), &mut err).unwrap();
@@ -182,7 +212,10 @@ fn a_sigterm_after_a_normal_start_ends_the_binary_with_status_0() {
     let link = run.line(|l| l.starts_with("Unlock this browser: "));
     assert!(link.contains(&format!("127.0.0.1:{}", w.port)), "{link}");
     assert_eq!(run.terminate_and_wait(), Some(0));
-    assert!(std::net::TcpListener::bind(("127.0.0.1", w.port)).is_ok(), "the listener is closed");
+    assert!(
+        std::net::TcpListener::bind(("127.0.0.1", w.port)).is_ok(),
+        "the listener is closed"
+    );
 }
 
 // @spec DSRV-START-010, DSRV-START-008, DSRV-PROC-002
@@ -198,7 +231,8 @@ fn a_sigterm_in_config_recovery_mode_ends_the_binary_with_status_0() {
 
 // @spec DSRV-START-011, DSRV-STK-002, DSRV-STK-005
 #[test]
-fn a_path_that_reaches_outside_the_temporary_directory_refuses_the_real_stack_in_both_modes_before_anything_binds() {
+fn a_path_that_reaches_outside_the_temporary_directory_refuses_the_real_stack_in_both_modes_before_anything_binds()
+ {
     for invalid in [false, true] {
         let w = world(invalid);
         // `/usr/bin` is outside the temporary directory: the refusal reads the entries and runs nothing.
@@ -206,6 +240,9 @@ fn a_path_that_reaches_outside_the_temporary_directory_refuses_the_real_stack_in
         let mut run = spawn(command(&w, w.root.to_str().unwrap(), &path));
         run.line(|l| l.contains("COHOST_TEST_ENV is set") || l.contains("cannot build the stack"));
         assert_eq!(run.wait(20), Some(1), "invalid={invalid}");
-        assert!(std::net::TcpListener::bind(("127.0.0.1", w.port)).is_ok(), "nothing bound");
+        assert!(
+            std::net::TcpListener::bind(("127.0.0.1", w.port)).is_ok(),
+            "nothing bound"
+        );
     }
 }

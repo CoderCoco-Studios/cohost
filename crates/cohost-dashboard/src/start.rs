@@ -22,18 +22,18 @@ use crate::stack::{StackConfig, StackContext, lossy_env};
 use cohost_control::deliveries::control_token_refusal;
 use cohost_control::lock::{LifecycleLock, LockOptions};
 use cohost_control::stack::StackResult;
+use cohost_store::error::StoreError;
 use cohost_store::outbox::{OutboxResult, apply_personality_outbox};
 use cohost_store::projection::{personality_units, write_projections};
 use cohost_store::recovery::daily_backup;
-use cohost_store::error::StoreError;
 use cohost_store::store::{
     Profile, Store, StoreOptions, StoreProblem, check_store, default_key_file, peek_store,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::Notify;
@@ -118,6 +118,7 @@ pub struct StartOptions {
 }
 
 /// How the start ended.
+#[allow(clippy::large_enum_variant)]
 pub enum Started {
     /// Normal operation runs.
     Running(Running),
@@ -140,7 +141,10 @@ impl Running {
     /// as `runShutdown` ends the Node process.
     // @spec DSRV-PROC-002
     pub async fn until_shutdown(self) -> i32 {
-        let Running { handle, mut shutdown } = self;
+        let Running {
+            handle,
+            mut shutdown,
+        } = self;
         wait_for(&mut shutdown).await;
         let _ = tokio::time::timeout(SHUTDOWN_BOUND, handle.stop()).await;
         0
@@ -347,7 +351,8 @@ async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
         None => match default_key_file() {
             Ok(k) => k,
             Err(e) => {
-                r.lines.fatal(&format!("the dashboard cannot start: {}", e.message));
+                r.lines
+                    .fatal(&format!("the dashboard cannot start: {}", e.message));
                 return RecoveryEnd::Exit(1);
             }
         },
@@ -628,7 +633,10 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
             Ok(OutboxResult::Applied { .. }) => {
                 l.info("applied the reflection pass's personality block");
                 if let Err(e) = write_projections(&mut store, &root, Some(&personality_units())) {
-                    l.warn_err("the personality projections could not be rewritten", &e.message);
+                    l.warn_err(
+                        "the personality projections could not be rewritten",
+                        &e.message,
+                    );
                 }
             }
             Ok(OutboxResult::Kept { message, .. }) => l.warn(&message),

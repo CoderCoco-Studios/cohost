@@ -1,8 +1,12 @@
 //! The location guard of the start path (DSRV-LOC-001 to -005): a pure function over the locations named, the system temporary
 //! directory and the working directory. Every path a test makes is in a fresh temporary directory; nothing outside is written.
-use cohost_dashboard::locations::{Given, Locations, given_from_env, is_test_run, resolve_locations};
+use cohost_dashboard::locations::{
+    Given, Locations, given_from_env, is_test_run, resolve_locations,
+};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+
+type Set = fn(&mut Given, PathBuf);
 
 fn os(s: &str) -> Option<OsString> {
     Some(OsString::from(s))
@@ -19,7 +23,9 @@ fn under(base: &Path) -> Given {
     }
 }
 
-fn names() -> [(&'static str, fn(&mut Given)); 5] {
+type Drop = fn(&mut Given);
+
+fn names() -> [(&'static str, Drop); 5] {
     [
         ("root", |g| g.root = None),
         ("data directory", |g| g.data_dir = None),
@@ -48,7 +54,8 @@ fn a_test_run_resolves_no_default_every_location_must_be_named() {
 
 // @spec DSRV-LOC-001, DSRV-LOC-005
 #[test]
-fn a_test_run_with_every_location_under_the_temporary_directory_is_accepted_and_seeds_from_the_root() {
+fn a_test_run_with_every_location_under_the_temporary_directory_is_accepted_and_seeds_from_the_root()
+ {
     let temp = tempfile::tempdir().unwrap();
     let t = std::fs::canonicalize(temp.path()).unwrap();
     let got = resolve_locations(under(&t), true, &t, Path::new("/")).unwrap();
@@ -71,7 +78,7 @@ fn a_test_run_refuses_a_location_outside_the_temporary_directory_whichever_it_is
     let temp = tempfile::tempdir().unwrap();
     let t = std::fs::canonicalize(temp.path()).unwrap();
     for (name, set) in [
-        ("root", (|g: &mut Given, p: PathBuf| g.root = Some(p)) as fn(&mut Given, PathBuf)),
+        ("root", (|g, p| g.root = Some(p)) as Set),
         ("data directory", |g, p| g.data_dir = Some(p)),
         ("key file", |g, p| g.key_file = Some(p)),
         ("UI directory", |g, p| g.ui_dir = Some(p)),
@@ -80,29 +87,49 @@ fn a_test_run_refuses_a_location_outside_the_temporary_directory_whichever_it_is
         let mut g = under(&t);
         set(&mut g, PathBuf::from("/usr/share/cohost-not-here"));
         let why = resolve_locations(g, true, &t, Path::new("/")).unwrap_err();
-        assert!(why.contains(name) && why.contains("temporary directory"), "{name}: {why}");
+        assert!(
+            why.contains(name) && why.contains("temporary directory"),
+            "{name}: {why}"
+        );
     }
 }
 
 // @spec DSRV-LOC-002
 #[test]
-fn a_test_run_refuses_a_path_that_climbs_out_a_relative_one_and_a_link_that_leaves_the_temporary_directory() {
+fn a_test_run_refuses_a_path_that_climbs_out_a_relative_one_and_a_link_that_leaves_the_temporary_directory()
+ {
     let temp = tempfile::tempdir().unwrap();
     let t = std::fs::canonicalize(temp.path()).unwrap();
     let mut g = under(&t);
     g.data_dir = Some(t.join("ws/../../usr/data"));
-    assert!(resolve_locations(g, true, &t, Path::new("/")).unwrap_err().contains("data directory"));
+    assert!(
+        resolve_locations(g, true, &t, Path::new("/"))
+            .unwrap_err()
+            .contains("data directory")
+    );
     let mut g = under(&t);
     g.key_file = Some(PathBuf::from("keys/master.key"));
-    assert!(resolve_locations(g, true, &t, Path::new("/")).unwrap_err().contains("key file"));
+    assert!(
+        resolve_locations(g, true, &t, Path::new("/"))
+            .unwrap_err()
+            .contains("key file")
+    );
     // A link inside the temporary directory to a place outside it: what lies below the link is outside.
     std::os::unix::fs::symlink("/usr", t.join("out")).unwrap();
     let mut g = under(&t);
     g.root = Some(t.join("out/ws"));
-    assert!(resolve_locations(g, true, &t, Path::new("/")).unwrap_err().contains("root"));
+    assert!(
+        resolve_locations(g, true, &t, Path::new("/"))
+            .unwrap_err()
+            .contains("root")
+    );
     let mut g = under(&t);
     g.ui_dir = Some(t.join("out"));
-    assert!(resolve_locations(g, true, &t, Path::new("/")).unwrap_err().contains("UI directory"));
+    assert!(
+        resolve_locations(g, true, &t, Path::new("/"))
+            .unwrap_err()
+            .contains("UI directory")
+    );
 }
 
 // @spec DSRV-LOC-002
@@ -167,7 +194,12 @@ fn the_binary_names_every_location_below_the_one_test_root_and_only_in_a_test_ru
             docs_dir: Some(PathBuf::from("/tmp/x/ws/docs/.vitepress/dist")),
         }
     );
-    for (env, root) in [(None, os("/tmp/x")), (os(""), os("/tmp/x")), (os("1"), None), (os("1"), os(""))] {
+    for (env, root) in [
+        (None, os("/tmp/x")),
+        (os(""), os("/tmp/x")),
+        (os("1"), None),
+        (os("1"), os("")),
+    ] {
         assert_eq!(given_from_env(env, root), Given::default());
     }
 }

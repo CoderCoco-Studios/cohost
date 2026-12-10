@@ -47,7 +47,8 @@ conformance("config recovery mode", { recovery: "invalid-settings" }, (server, k
     const s = server();
     const before = await request(s.port, "/recovery");
     const seen: unknown[] = [];
-    for (const headers of [{ "content-type": "application/json" }, { authorization: "Bearer nope", "content-type": "application/json" }]) {
+    const refused: Record<string, string>[] = [{ "content-type": "application/json" }, { authorization: "Bearer nope", "content-type": "application/json" }];
+    for (const headers of refused) {
       const r = await request(s.port, "/recovery/reset", { method: "POST", headers, body: JSON.stringify({ etag: "1", path: "llm.temperature" }) });
       assert.equal(r.status, 401);
       seen.push([r.status, r.text, r.header("content-type")]);

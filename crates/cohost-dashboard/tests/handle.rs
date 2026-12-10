@@ -109,6 +109,7 @@ fn options(w: &World, host: Option<&str>, out: &Arc<Capture>, open: Option<Open>
             ..cohost_dashboard::feed::FeedConfig::default()
         },
         clock: None,
+        stack: None,
     }
 }
 

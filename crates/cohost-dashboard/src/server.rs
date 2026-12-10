@@ -6,7 +6,7 @@ use crate::avatar::{AvatarHost, AvatarModels};
 use crate::bus::{BusPort, DEFAULT_PREFIX, RedisBus, redis_url_from_env};
 use crate::config::Framing;
 use crate::events::Event;
-use crate::feed::{Feed, FeedConfig, FeedOptions, IdleStack, QUEUE_CAP};
+use crate::feed::{BusReach, Feed, FeedConfig, FeedOptions, IdleStack, QUEUE_CAP};
 use crate::files::{locate_docs_dir, locate_ui_dir};
 use crate::heartbeat::Heartbeat;
 use crate::listeners::{ListenError, ListenerOptions, Listeners, Timeouts, start_listeners};
@@ -15,15 +15,20 @@ use crate::models::ModelLimits;
 use crate::opener::platform_open;
 use crate::relay::{Clock, Relay, RelayDeps, SystemClock};
 use crate::routes::{self, App};
+use crate::stack::{
+    PROBE_MS, StackConfig, StackContext, StackService, StackServiceOptions, store_derivation,
+};
 use crate::uploads::Uploads;
 use crate::urls::service_urls_from_env;
 use crate::viewers::{REPLY_TIMEOUT, Viewers};
 use crate::ws::FeedState;
+use cohost_control::lock::{LifecycleLock, LockOptions};
 use cohost_store::store::{Profile, Store, StoreOptions};
 use serde_json::Value;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 use tracing::Dispatch;
 use tracing::instrument::WithSubscriber;
 
@@ -70,6 +75,9 @@ pub struct Options {
     pub feed: FeedConfig,
     /// The relay's clock (DSRV-WS-011); the system's when absent.
     pub clock: Option<Arc<dyn Clock>>,
+    /// The stack (DSRV-STK-001): with none the server runs no stack service, probes nothing and starts no process. Only the binary
+    /// names the real one (DSRV-STK-002).
+    pub stack: Option<StackConfig>,
 }
 
 impl Options {
@@ -88,6 +96,7 @@ impl Options {
             open: flags.open.then(platform_open),
             feed: FeedConfig::default(),
             clock: None,
+            stack: None,
             flags,
         }
     }
@@ -105,6 +114,8 @@ pub enum StartError {
     Random(String),
     /// The avatar model folder could not be read (DSRV-RTE-084).
     Models(String),
+    /// The stack could not be built (DSRV-STK-002).
+    Stack(String),
 }
 
 impl std::fmt::Display for StartError {
@@ -115,6 +126,7 @@ impl std::fmt::Display for StartError {
             StartError::Root(m) => f.write_str(m),
             StartError::Random(m) => write!(f, "cannot make an unlock link: {m}"),
             StartError::Models(m) => write!(f, "cannot read the avatar model folder: {m}"),
+            StartError::Stack(m) => write!(f, "cannot build the stack: {m}"),
         }
     }
 }
@@ -122,6 +134,9 @@ impl std::fmt::Display for StartError {
 impl std::error::Error for StartError {}
 
 pub struct Handle {
+    stack: Option<(Arc<StackService>, crate::stack::Subscription)>,
+    /// Ends the probe loop when the handle is dropped without `stop`.
+    _probe: Option<crate::stack::LoopGuard>,
     models: Arc<AvatarModels>,
     listeners: Listeners,
     feed: Feed,
@@ -154,6 +169,11 @@ impl Handle {
         &self.relay
     }
 
+    /// The stack service, when the server was given a stack (DSRV-STK-001).
+    pub fn stack(&self) -> Option<&Arc<StackService>> {
+        self.stack.as_ref().map(|(s, _)| s)
+    }
+
     /// The live feed, which the stack controller tells of the stack's changes.
     pub fn feed(&self) -> &Feed {
         &self.feed
@@ -163,6 +183,10 @@ impl Handle {
     /// (DSRV-WS-008), closes both listeners and then the bus, as the Node server's shutdown does in that order.
     // @spec DSRV-HB-003, DSRV-WS-008, DSRV-WS-015, DASH-SRV-HTTP-010
     pub async fn stop(self) {
+        if let Some((stack, listener)) = &self.stack {
+            stack.stop().await;
+            stack.off_change(*listener);
+        }
         self.heartbeat.stop().await;
         // The relay first: it refuses every later upgrade and drops its sockets (DSRV-WS-015). Then the listeners, so no upgrade is
         // accepted once the feed has stopped, and the feed, which waits for its sockets.
@@ -303,6 +327,39 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         }
     };
     tracing::dispatcher::with_default(&dispatch, crate::urls::warn_unusable_from_env);
+    let store = Arc::new(Mutex::new(store));
+    // The stack, when the options carry one: its controller is built before anything runs, so a refusal (DSRV-STK-002) ends the start
+    // with nothing started. The feed's bus state reaches the service through a cell filled once the feed exists.
+    let feed_cell: Arc<OnceLock<Feed>> = Arc::new(OnceLock::new());
+    let stack = match options.stack {
+        None => None,
+        Some(config) => {
+            let given = config.env.clone();
+            let env = given.unwrap_or_else(|| crate::stack::lossy_env(std::env::vars_os()));
+            let ctx = StackContext {
+                root: root.clone(),
+                store: store.clone(),
+                env,
+            };
+            let ops = (config.make)(&ctx).map_err(StartError::Stack)?;
+            let cell = feed_cell.clone();
+            let service = StackService::new(StackServiceOptions {
+                bus: Arc::new(move || cell.get().map_or(BusReach::Connected, |f| f.bus_state())),
+                lock: Some(Arc::new(LifecycleLock::new(LockOptions {
+                    by: "dashboard".into(),
+                    dir: Some(root.join("data")),
+                    pid: None,
+                    alive: None,
+                    now: None,
+                }))),
+                pid: None,
+                derive: Some(store_derivation(store.clone())),
+                probe: config.probe.unwrap_or(Duration::from_millis(PROBE_MS)),
+            });
+            service.attach(ops);
+            Some(service)
+        }
+    };
     // The model folder lives under the data directory this start was given, never under a default lookup (DSRV-RTE-077); the sweep, the
     // listing and the applied view's start come before anything listens, and a folder that cannot be read fails the start (DSRV-RTE-084).
     let models = Arc::new(AvatarModels::new(&models_data_dir, settings.models));
@@ -330,7 +387,10 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         });
         let heartbeat = Heartbeat::start(bus.clone());
         let mut feed_options = FeedOptions::new(bus.clone());
-        feed_options.stack = feed_config.stack.unwrap_or_else(|| Arc::new(IdleStack));
+        feed_options.stack = match &stack {
+            Some(s) => s.clone(),
+            None => feed_config.stack.unwrap_or_else(|| Arc::new(IdleStack)),
+        };
         // The viewers client sees every reply first; a hook the caller supplied sees it after (DSRV-RTE-009).
         let viewers = Viewers::new(bus.clone(), REPLY_TIMEOUT);
         feed_options.hooks = feed_config.hooks;
@@ -358,12 +418,12 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         });
         let queue_cap = feed_config.queue_cap.unwrap_or(QUEUE_CAP);
         let feed = Feed::new(feed_options);
+        let _ = feed_cell.set(feed.clone());
         let seeding = feed.clone();
         tokio::spawn(async move { seeding.start().await }.with_subscriber(dispatch.clone()));
         (bus, heartbeat, (feed, queue_cap, relay), viewers)
     });
     let (feed, queue_cap, relay) = feed;
-    let store = Arc::new(Mutex::new(store));
     let app = Arc::new(App {
         gate: Gate::new(store.clone()),
         links: UnlockLinks::new(),
@@ -380,7 +440,10 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         root,
         viewers,
         bus: bus.clone(),
-        host: Arc::new(AvatarHost::new(models.clone())),
+        host: match &stack {
+            Some(s) => Arc::new(AvatarHost::with_stack(models.clone(), s.clone())),
+            None => Arc::new(AvatarHost::new(models.clone())),
+        },
         models: models.clone(),
         secret_hooks: crate::secrets::no_hooks(),
     });
@@ -411,8 +474,14 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
             return Err(StartError::Listen(e));
         }
     };
-    // Both listeners listen: the heartbeat is `ready` (DSRV-HB-002).
+    // Both listeners listen: the heartbeat is `ready` (DSRV-HB-002), and the stack probes (DASH-HOST-STACK-007).
     heartbeat.ready();
+    let stack = stack.map(|s| {
+        let told = feed.clone();
+        let listener = s.on_change(Arc::new(move |_| told.stack_changed()));
+        s.start();
+        (s, listener)
+    });
     let ip = listeners.full_addr.ip();
     let host = if ip.is_ipv6() {
         format!("[{ip}]")
@@ -458,7 +527,10 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
             "the dashboard is locked: open the unlock link printed in this terminal, or paste the control token from your password manager when the page asks"
         );
     });
+    let _probe = stack.as_ref().map(|(s, _)| s.guard());
     Ok(Handle {
+        stack,
+        _probe,
         models,
         listeners,
         feed,

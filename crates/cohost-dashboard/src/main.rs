@@ -30,6 +30,8 @@ fn main() -> ExitCode {
     };
     runtime.block_on(async {
         let mut options = Options::headless(flags);
+        // The one place the real Docker CLI is named (DSRV-STK-002).
+        options.stack = Some(cohost_dashboard::stack::StackConfig::process());
         // The conformance daemon names its root; the process takes one from nowhere else and from this variable only in a test run
         // (DSRV-RTE-040, DSRV-RTE-041).
         options.root = root_from_env(

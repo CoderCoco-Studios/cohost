@@ -78,7 +78,9 @@ pub trait ConfigHost: Send + Sync {
     }
     /// A committed save of a section other than `renderer`, or a committed secret write: the stack's derivation is read again
     /// (DASH-HOST-STACK-018).
-    fn saved(&self) {}
+    fn saved<'a>(&'a self) -> BoxFut<'a, ()> {
+        Box::pin(async {})
+    }
 }
 
 /// The host of a server with no model installed and no stack status.
@@ -421,7 +423,7 @@ async fn save(app: &App, name: &str, dry_run: bool, edit: Edit) -> Result<Respon
     }
     let outcome = run_save(app, name, dry_run, edit, Vec::new()).await?;
     if outcome.committed.is_some() {
-        app.host.saved();
+        app.host.saved().await;
     }
     Ok(outcome.response)
 }

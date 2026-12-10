@@ -116,6 +116,7 @@ async fn up() -> Up {
                 ..FeedConfig::default()
             },
             clock: Some(clock.clone()),
+            stack: None,
         };
         match start(options).await {
             Ok(handle) => {

@@ -5,6 +5,7 @@
 mod common;
 use cohost_config::schema::sections::SECRET_PATHS;
 use cohost_control::manifest::service_manifest;
+use cohost_dashboard::bus::BoxFut;
 use cohost_dashboard::config::ConfigHost;
 use cohost_dashboard::events::Text;
 use cohost_dashboard::feed::{BusReach, Feed, FeedOptions, StackLogBody, StackSource};
@@ -55,8 +56,9 @@ struct Counting {
 }
 
 impl ConfigHost for Counting {
-    fn saved(&self) {
+    fn saved<'a>(&'a self) -> BoxFut<'a, ()> {
         self.saved.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async {})
     }
 }
 

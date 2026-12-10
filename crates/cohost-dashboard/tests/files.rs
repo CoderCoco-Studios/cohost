@@ -254,7 +254,7 @@ async fn only_get_and_head_are_served_here_any_other_method_is_the_unknown_route
     for (m, p) in [
         ("POST", "/assets/index-abc.js"),
         ("DELETE", "/assets/index-abc.js"),
-        ("GET", "/stack"),
+        ("GET", "/no-such-route"),
         ("POST", "/"),
         ("HEAD", "/"),
         ("PUT", "/favicon.svg"),
@@ -294,7 +294,7 @@ async fn with_no_built_index_get_slash_is_a_503_dashboard_not_built_page_naming_
         Some(&*body.len().to_string())
     );
     assert_eq!(get(s.port, "/assets/index-abc.js").await.status, 404);
-    let other = get(s.port, "/stack").await;
+    let other = get(s.port, "/no-such-route").await;
     assert_eq!(
         (other.status, other.text().as_str()),
         (404, "not found"),

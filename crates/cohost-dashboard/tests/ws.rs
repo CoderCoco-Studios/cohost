@@ -114,6 +114,7 @@ async fn up_with(bus: Arc<FakeBus>, host: Option<&str>, queue_cap: Option<usize>
                 ..FeedConfig::default()
             },
             clock: None,
+            stack: None,
         };
         match start(options).await {
             Ok(handle) => {

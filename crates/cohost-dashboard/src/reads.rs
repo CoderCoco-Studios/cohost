@@ -43,6 +43,7 @@ pub async fn handle_reads(app: &App, parts: &Parts, path: &str) -> Option<Result
         "/services" => services(app),
         "/services/manifest" => manifest(),
         "/services/control" => control(app, parts).await,
+        "/stack" => stack(app),
         "/egress" => egress(app).await,
         _ => return None,
     })
@@ -82,6 +83,12 @@ fn manifest() -> Result<Response, Fail> {
         &json!({ "units": unit_descriptors() }),
         true,
     )
+}
+
+/// The stack snapshot as it stands: ungated, and never reading the settings store (the derivation follows the probes and the writes).
+// @spec DASH-HOST-STACK-001, DASH-HOST-STACK-018, DASH-SRV-CTRL-005
+fn stack(app: &App) -> Result<Response, Fail> {
+    json_response(StatusCode::OK, &app.feed.stack_snapshot(), true)
 }
 
 /// The runtime (always `compose`), whether `--advanced` was given, and whether the request holds a valid session.

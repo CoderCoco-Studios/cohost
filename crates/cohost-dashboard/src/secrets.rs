@@ -635,7 +635,7 @@ async fn write(app: &App, multi: bool, changes: &Changes) -> Response {
     if let Some(answer) = refusal(multi, &values, written) {
         return answer;
     }
-    app.host.saved();
+    app.host.saved().await;
     let paths: Vec<&str> = changes.entries.iter().map(|(p, _)| p.as_str()).collect();
     let running = app.feed.running_units();
     let restart: Vec<Json> = service_manifest()

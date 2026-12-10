@@ -1,9 +1,10 @@
 //! `cohost-dashboard`: the dashboard server run headless. It parses its arguments and calls the library (DSRV-LAY-003).
 use cohost_dashboard::args::parse_dashboard_args;
+use cohost_dashboard::server::root_from_env;
 use cohost_dashboard::{Options, StartError, start};
 use std::process::ExitCode;
 
-// @spec DSRV-LAY-002, DSRV-LAY-003, DASH-SRV-CTRL-012
+// @spec DSRV-LAY-002, DSRV-LAY-003, DASH-SRV-CTRL-012, DSRV-RTE-040, DSRV-RTE-041
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args_os()
         .skip(1)
@@ -28,7 +29,14 @@ fn main() -> ExitCode {
         }
     };
     runtime.block_on(async {
-        match start(Options::headless(flags)).await {
+        let mut options = Options::headless(flags);
+        // The conformance daemon names its root; the process takes one from nowhere else and from this variable only in a test run
+        // (DSRV-RTE-040, DSRV-RTE-041).
+        options.root = root_from_env(
+            std::env::var_os("COHOST_TEST_ENV"),
+            std::env::var_os("COHOST_TEST_ROOT"),
+        );
+        match start(options).await {
             Ok(_handle) => {
                 // Signals and shutdown are DSRV-PROC-002; until then the server runs until it is killed.
                 std::future::pending::<ExitCode>().await

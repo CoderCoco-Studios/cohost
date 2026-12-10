@@ -1152,6 +1152,43 @@ impl Site {
     }
 }
 
+// @spec DSRV-RTE-042, DSRV-RTE-023
+#[tokio::test(flavor = "multi_thread")]
+async fn an_image_whose_client_goes_away_after_its_body_is_still_stored_and_then_announced() {
+    let s = site().await;
+    s.bus.set_step_delay(std::time::Duration::from_millis(400));
+    let auth = bearer();
+    let client = send_whole(
+        s.port(),
+        "POST",
+        "/inject/image",
+        &[("authorization", &auth), ("content-type", "image/png")],
+        b"\x89PNG-bytes",
+    )
+    .await;
+    let t = std::time::Instant::now();
+    while s.bus.uploads().is_empty() {
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(10),
+            "the upload was not stored"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    // The body was read and the upload is held: the client goes away while the store is still acknowledging.
+    drop(client);
+    assert!(s.of("inject.request").is_empty());
+    while s.of("inject.request").is_empty() {
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(10),
+            "the request was not published after the upload"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let (request, upload) = s.the_request();
+    assert_eq!(request["uploadId"], upload.0);
+    assert_eq!(upload.1, b"\x89PNG-bytes");
+}
+
 // @spec DSRV-RTE-022, DASH-SRV-CTRL-004
 #[tokio::test]
 async fn both_binary_routes_need_the_bearer_token_and_answer_a_plain_401_before_anything_else_is_checked()

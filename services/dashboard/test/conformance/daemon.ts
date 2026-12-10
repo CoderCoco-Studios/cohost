@@ -237,6 +237,9 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
   const env: NodeJS.ProcessEnv = {
     PATH: bin, HOME: work, TMPDIR: work,
     COHOST_TEST_ENV: "1", COHOST_DATA_DIR: dataDir, COHOST_KEY_FILE: keyFile, CONFIG_DIR: configDir,
+    // The workspace root the projections are written under: the Node server finds it from its working directory, and the binary, which refuses
+    // to guess one in the test environment (DSRV-RTE-030), is told it. It is the temporary directory the daemon made, never the repository.
+    COHOST_TEST_ROOT: root,
     REDIS_URL: o.redis ?? NO_REDIS,
     VOICE_URL: voice.url, TTS_URL: tts.url, OLLAMA_URL: ollama.url,
   };

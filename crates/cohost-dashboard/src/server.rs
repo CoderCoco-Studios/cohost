@@ -50,6 +50,9 @@ pub struct Options {
     pub lan_host: Option<String>,
     pub timeouts: Timeouts,
     pub log: Log,
+    /// The workspace root the projections are written under (DSRV-RTE-029). Without one the nearest workspace root above the working
+    /// directory is used, and a start with `COHOST_TEST_ENV` set is refused (DSRV-RTE-039).
+    pub root: Option<PathBuf>,
     /// The directory of the built UI; `services/dashboard/dist-ui` under the workspace root when absent (DASH-SRV-BUILD-001).
     pub ui_dir: Option<PathBuf>,
     /// The directory of the built docs site; `docs/.vitepress/dist` under the workspace root when absent (DASH-SRV-DOCS-001).
@@ -69,6 +72,7 @@ impl Options {
         Options {
             data_dir: None,
             key_file: None,
+            root: None,
             lan_host: None,
             timeouts: Timeouts::default(),
             log: Log::Process,
@@ -88,6 +92,8 @@ pub enum StartError {
     Settings(String),
     /// A listener could not bind (DASH-HOST-003).
     Listen(ListenError),
+    /// No workspace root was named and none may be assumed (DSRV-RTE-030).
+    Root(String),
     /// The operating system's random source failed, so no unlock link could be made.
     Random(String),
 }
@@ -97,6 +103,7 @@ impl std::fmt::Display for StartError {
         match self {
             StartError::Settings(m) => write!(f, "cannot read the settings store: {m}"),
             StartError::Listen(e) => e.fmt(f),
+            StartError::Root(m) => f.write_str(m),
             StartError::Random(m) => write!(f, "cannot make an unlock link: {m}"),
         }
     }
@@ -186,9 +193,53 @@ fn read_settings(
     Ok((settings, store))
 }
 
+/// The workspace root the binary names to the library: the value of `COHOST_TEST_ROOT` when `COHOST_TEST_ENV` is set and not empty and
+/// `COHOST_TEST_ROOT` is not empty, and none otherwise, so that outside a test run the variable is ignored (DSRV-RTE-040,
+/// DSRV-RTE-041).
+// @spec DSRV-RTE-040, DSRV-RTE-041
+pub fn root_from_env(
+    test_env: Option<std::ffi::OsString>,
+    test_root: Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    test_env
+        .filter(|v| !v.is_empty())
+        .and(test_root)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The workspace root the projections are written under: the explicit one; else, unless the test environment is set, the nearest
+/// workspace root above `cwd`, or `cwd` itself when there is none, as the Node server finds it (DSRV-RTE-030). The fallback is refused
+/// in the test environment (DSRV-RTE-039), as the default data directory and the default key file are: it would name the repository.
+// @spec DSRV-RTE-030, DSRV-RTE-039
+pub fn resolve_root(
+    explicit: Option<PathBuf>,
+    test_env: bool,
+    cwd: &std::path::Path,
+) -> Result<PathBuf, StartError> {
+    match explicit {
+        Some(root) => Ok(root),
+        None if test_env => Err(StartError::Root(
+            "COHOST_TEST_ENV is set but no workspace root was named: refusing to fall back to the workspace root of the working \
+             directory, which would be the repository's and hold the projections the developer's containers mount; a test must \
+             pass the root option, which the binary reads from COHOST_TEST_ROOT"
+                .into(),
+        )),
+        None => Ok(
+            cohost_config::paths::find_workspace_root(cwd).unwrap_or_else(|| cwd.to_path_buf())
+        ),
+    }
+}
+
 /// Starts the server: reads the settings, builds the logging sink, binds both listeners and logs where it listens.
 // @spec DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DSRV-PROC-001, DSRV-RTE-003
 pub async fn start(options: Options) -> Result<Handle, StartError> {
+    let cwd = std::env::current_dir().map_err(|e| StartError::Settings(e.to_string()))?;
+    let root = resolve_root(
+        options.root,
+        std::env::var_os("COHOST_TEST_ENV").is_some_and(|v| !v.is_empty()),
+        &cwd,
+    )?;
     let data_dir = match options.data_dir {
         Some(d) => d,
         None => cohost_config::paths::data_dir().map_err(|e| StartError::Settings(e.message))?,
@@ -213,7 +264,6 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         }
     };
     tracing::dispatcher::with_default(&dispatch, crate::urls::warn_unusable_from_env);
-    let cwd = std::env::current_dir().map_err(|e| StartError::Settings(e.to_string()))?;
     let bind = options
         .flags
         .host
@@ -261,6 +311,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         voice_url: crate::urls::voice_url_from_env(),
         upstream: crate::upstream::Upstream::default(),
         uploads: settings.uploads,
+        root,
         viewers,
         bus: bus.clone(),
     });

@@ -20,6 +20,8 @@ pub mod publish;
 pub mod reads;
 pub mod routes;
 pub mod server;
+pub mod settings;
+pub mod storewrite;
 pub mod uploads;
 pub mod upstream;
 pub mod urls;

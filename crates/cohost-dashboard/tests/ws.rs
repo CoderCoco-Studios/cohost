@@ -100,6 +100,7 @@ async fn up_with(bus: Arc<FakeBus>, host: Option<&str>, queue_cap: Option<usize>
             },
             data_dir: Some(w.data.clone()),
             key_file: Some(w.key.clone()),
+            root: Some(w.data.clone()),
             lan_host: Some("127.0.0.1".into()),
             timeouts: Timeouts::default(),
             log: Log::Off,

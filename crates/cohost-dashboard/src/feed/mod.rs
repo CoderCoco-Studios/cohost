@@ -95,6 +95,9 @@ pub trait StackSource: Send + Sync {
     fn progress(&self) -> Option<Value>;
     /// A snapshot of the record's build terminal, in order with the deltas sent so far (DASH-HOST-FEED-014); `None` without one.
     fn log_snapshot(&self) -> Option<StackLogBody>;
+    /// The ids of the units the latest stack status shows running: none when Docker is unavailable (DSRV-FEED-005). Read by the routes
+    /// that offer a restart (`PUT /avatar/expressions`), never with the feed's lock held.
+    fn running_units(&self) -> Vec<String>;
     /// Applied to every `services` snapshot before it is sent (the Compose restart counts, DASH-SRV-FEED-010).
     fn decorate(&self, services: Vec<ServiceHealth>) -> Vec<ServiceHealth> {
         services
@@ -102,8 +105,8 @@ pub trait StackSource: Send + Sync {
 }
 
 /// The stack before a controller is attached: Docker unreachable because nothing has probed it, no action, no result, no container,
-/// no progress record and no build log (DSRV-FEED-001).
-// @spec DSRV-FEED-001
+/// no progress record and no build log (DSRV-FEED-001), and no unit running (DSRV-FEED-004).
+// @spec DSRV-FEED-001, DSRV-FEED-004
 pub struct IdleStack;
 
 impl StackSource for IdleStack {
@@ -124,6 +127,10 @@ impl StackSource for IdleStack {
 
     fn log_snapshot(&self) -> Option<StackLogBody> {
         None
+    }
+
+    fn running_units(&self) -> Vec<String> {
+        Vec::new()
     }
 }
 
@@ -362,6 +369,11 @@ impl Feed {
 
     fn spawn(&self, f: impl std::future::Future<Output = ()> + Send + 'static) -> JoinHandle<()> {
         tokio::spawn(f.with_subscriber(self.0.dispatch.clone()))
+    }
+
+    /// The ids of the units the stack reports running (DSRV-FEED-005).
+    pub fn running_units(&self) -> Vec<String> {
+        self.0.stack.running_units()
     }
 
     /// The bus's reachability as the stack message reports it (DASH-SRV-FEED-009).

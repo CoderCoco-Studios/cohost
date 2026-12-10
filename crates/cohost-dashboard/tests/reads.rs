@@ -432,6 +432,10 @@ async fn only_a_get_of_the_exact_path_is_answered_and_the_query_is_ignored() {
     let s = site().await;
     for path in ROUTES {
         for method in ["POST", "PUT", "DELETE", "PATCH", "OPTIONS"] {
+            // `PUT /personality` is the save route, which the gate answers (settings.rs).
+            if method == "PUT" && path == "/personality" {
+                continue;
+            }
             let r = raw(s.port(), method, path, &[], b"").await;
             assert_eq!(
                 (r.status, r.text().as_str()),

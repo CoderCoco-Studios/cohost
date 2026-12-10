@@ -5,6 +5,7 @@ import { TOKEN } from "./daemon.js";
 import { openFeed, type FeedClient } from "./feed-client.js";
 import { request, type Json, type Reply } from "./http.js";
 import { REDIS, clean, made, redisRun, uploadKey, xadd } from "./redis.js";
+import { breakProjections, projections } from "./projections.js";
 import { conformance } from "./suite.js";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -835,5 +836,43 @@ conformance("the binary injection routes' limits over a Redis", {
     assert.deepEqual(await uploadKeys(), keys, "the refused bodies were not stored");
     assert.equal((await published()).length, 2, "and not published");
     agree(kind, "binary limits", rows);
+  });
+});
+
+// The personality write publishes the reload after it saves and projects (DSRV-RTE-035); the entry it leaves, the projections it writes and
+// the warning header of a projection that cannot be written are the same on both servers.
+conformance("PUT /personality over a Redis", { needsRedis: true }, (server, kind) => {
+  const put = (port: number, body: string) => request(port, "/personality", { method: "PUT", headers: bearer, body });
+  const seen = (r: Reply): [number, Record<string, string>, string] => [r.status, headersOf(r), r.text];
+
+  // @spec DASH-SRV-HTTP-006, STORE-PROJ-006, DSRV-RTE-035, DSRV-EVT-002
+  test("a save is stored, projected for every unit that declares the personality, published as control reload_personality and answered 204 with no header", async () => {
+    await clean();
+    const s = server();
+    const r = await put(s.port, "# Coco v2\n\u00e9 \ud83d\ude00\n");
+    assert.deepEqual(seen(r), [204, {}, ""]);
+    assert.deepEqual(await published(), [["control", '{"cmd":"reload_personality"}']]);
+    assert.equal((await request(s.port, "/personality")).text, "# Coco v2\n\u00e9 \ud83d\ude00\n");
+    const files = projections(s);
+    assert.ok(Object.keys(files).length > 0);
+    for (const [name, text] of Object.entries(files)) assert.equal((JSON.parse(text) as { documents: { personality?: string } }).documents.personality, "# Coco v2\n\u00e9 \ud83d\ude00\n", name);
+    agree(kind, "personality save", [seen(r), files]);
+  });
+
+  // @spec DASH-SRV-HTTP-006, DSRV-RTE-036
+  test("a save whose projections cannot be written is still stored and published and answered 204 with the warning in x-cohost-warning", async () => {
+    await clean();
+    const s = server();
+    const undo = breakProjections(s);
+    try {
+      const r = await put(s.port, "# Coco v3 \u00e9\n");
+      assert.equal(r.status, 204);
+      const warning = r.header("x-cohost-warning")!;
+      assert.match(warning, /^the personality is saved, but its projections could not be rewritten: .*; units that start now read the previous text$/);
+      assert.match(warning, /^[\x20-\x7e]{1,500}$/);
+      assert.deepEqual(await published(), [["control", '{"cmd":"reload_personality"}']]);
+      assert.equal((await request(s.port, "/personality")).text, "# Coco v3 \u00e9\n");
+      agree(kind, "personality projection failure", [r.status, warning.replaceAll(s.root, "<root>")]);
+    } finally { undo(); }
   });
 });

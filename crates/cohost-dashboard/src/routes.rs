@@ -43,6 +43,9 @@ pub struct App {
     pub viewers: Arc<crate::viewers::Viewers>,
     /// The caps and the expiry of an injected upload, from the settings at start (DSRV-RTE-025).
     pub uploads: crate::uploads::Uploads,
+    /// The workspace root the projections are written under, `<root>/data/projections/<unit>/settings.json` (DSRV-RTE-029). Required, with
+    /// no default: a state built without naming one would write the projections a developer's running containers mount.
+    pub root: PathBuf,
     /// The server's one bus port, which the routes that publish append to (DSRV-RTE-004).
     pub bus: Arc<dyn crate::bus::BusPort>,
 }
@@ -136,10 +139,23 @@ pub(crate) async fn blocking<T: Send + 'static>(
         .map_err(|e| Fail::Error(e.to_string()))
 }
 
+/// Runs the work that follows a request's body to its end on its own task: hyper drops the handler's future when the client closes the
+/// connection, and the Node server's handler runs on, so a save that began is finished (its projections written, its event published)
+/// whether or not anyone is left to read the answer (DSRV-RTE-042).
+// @spec DSRV-RTE-042
+pub(crate) async fn to_the_end<T: Send + 'static>(
+    work: impl std::future::Future<Output = Result<T, Fail>> + Send + 'static,
+) -> Result<T, Fail> {
+    // The task logs to the subscriber the request's own does, as a spawned task does not inherit a scoped one.
+    tokio::spawn(tracing::instrument::WithSubscriber::with_current_subscriber(work))
+        .await
+        .unwrap_or_else(|e| Err(Fail::Error(e.to_string())))
+}
+
 /// The routes in the order the Node server tries them: the UI, the docs, the unlock routes, `/health`, and the 404 for the rest.
 // @spec DASH-SRV-HTTP-001, DASH-SRV-HTTP-002, DASH-SRV-HTTP-003, DASH-SHELL-UNL-003, DASH-SRV-DOCS-001, DASH-SRV-DOCS-011, DSRV-RTE-001
 async fn route(
-    app: &App,
+    app: &Arc<App>,
     parts: &axum::http::request::Parts,
     body: Body,
     target: &Target,
@@ -184,6 +200,9 @@ async fn route(
     }
     if crate::inject::is_inject_route(parts, target) {
         return crate::inject::handle_inject(app, parts, body, target).await;
+    }
+    if crate::settings::is_settings_route(parts, target) {
+        return crate::settings::handle_settings(app, parts, body, target).await;
     }
     if let Some(r) = crate::viewers::handle_viewers(app, parts, body, target).await {
         return r;

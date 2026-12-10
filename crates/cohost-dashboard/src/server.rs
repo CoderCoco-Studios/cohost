@@ -22,6 +22,7 @@ use crate::uploads::Uploads;
 use crate::urls::service_urls_from_env;
 use crate::viewers::{REPLY_TIMEOUT, Viewers};
 use crate::ws::FeedState;
+use cohost_control::health::HeartbeatData;
 use cohost_control::lock::{LifecycleLock, LockOptions};
 use cohost_store::store::{Profile, Store, StoreOptions};
 use serde_json::Value;
@@ -134,7 +135,13 @@ impl std::fmt::Display for StartError {
 impl std::error::Error for StartError {}
 
 pub struct Handle {
-    stack: Option<(Arc<StackService>, [crate::stack::Subscription; 3])>,
+    stack: Option<(
+        Arc<StackService>,
+        [crate::stack::Subscription; 3],
+        Option<crate::stack::Subscription>,
+    )>,
+    /// The credentials re-delivery, with a stack only (DSRV-STK-026).
+    redeliverer: Option<crate::deliver::Redeliverer>,
     /// Ends the probe loop when the handle is dropped without `stop`.
     _probe: Option<crate::stack::LoopGuard>,
     models: Arc<AvatarModels>,
@@ -171,7 +178,12 @@ impl Handle {
 
     /// The stack service, when the server was given a stack (DSRV-STK-001).
     pub fn stack(&self) -> Option<&Arc<StackService>> {
-        self.stack.as_ref().map(|(s, _)| s)
+        self.stack.as_ref().map(|(s, ..)| s)
+    }
+
+    /// The credentials re-delivery, when the server was given a stack (DSRV-STK-026).
+    pub fn redeliverer(&self) -> Option<&crate::deliver::Redeliverer> {
+        self.redeliverer.as_ref()
     }
 
     /// The live feed, which the stack controller tells of the stack's changes.
@@ -183,7 +195,11 @@ impl Handle {
     /// (DSRV-WS-008), closes both listeners and then the bus, as the Node server's shutdown does in that order.
     // @spec DSRV-HB-003, DSRV-WS-008, DSRV-WS-015, DASH-SRV-HTTP-010
     pub async fn stop(self) {
-        if let Some((stack, [change, progress, log])) = &self.stack {
+        if let Some((stack, [change, progress, log], redelivery)) = &self.stack {
+            // No change of the snapshot asks for a run from here on; a run in progress is neither waited for nor cancelled (DSRV-STK-034).
+            if let Some(redelivery) = redelivery {
+                stack.off_change(*redelivery);
+            }
             stack.stop().await;
             stack.off_change(*change);
             stack.off_progress(*progress);
@@ -336,6 +352,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
     let feed_cell: Arc<OnceLock<Feed>> = Arc::new(OnceLock::new());
     let bus_cell: crate::stack::BusCell = Arc::new(OnceLock::new());
     let service_cell: crate::stack::ServiceCell = Arc::new(OnceLock::new());
+    let mut stack_ops: Option<Arc<dyn crate::stack::StackOps>> = None;
     let stack = match options.stack {
         None => None,
         Some(config) => {
@@ -368,6 +385,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
                 now: config.now,
             });
             let _ = service_cell.set(Arc::downgrade(&service));
+            stack_ops = Some(ops.clone());
             service.attach(ops);
             Some(service)
         }
@@ -389,6 +407,16 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         .flags
         .host
         .unwrap_or_else(|| "127.0.0.1".to_string());
+    // The credentials re-delivery exists only with a stack (DSRV-STK-026); the real delivery is the stack's own, built where the real
+    // executor is (DSRV-STK-002).
+    let redeliverer = match (&stack, stack_ops) {
+        (Some(service), Some(ops)) => Some(crate::deliver::Redeliverer::over_stack(
+            service,
+            ops,
+            dispatch.clone(),
+        )),
+        _ => None,
+    };
     // The bus, the dashboard's own heartbeat (`starting` now) and the feed, which seeds and follows the bus in the background; they
     // keep trying while Redis is down (DASH-SRV-HTTP-012).
     let (bus, heartbeat, feed, viewers) = tracing::dispatcher::with_default(&dispatch, || {
@@ -428,11 +456,34 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
             }),
             None => Arc::new(move |driver: &str| observer.observe_state(driver)),
         });
+        // Every heartbeat, seeded and live, reaches the re-delivery, before a hook the caller supplied.
+        if let Some(redeliverer) = redeliverer.clone() {
+            feed_options.hooks.heartbeat = Some(match feed_options.hooks.heartbeat.take() {
+                Some(theirs) => Arc::new(move |hb: &HeartbeatData| {
+                    redeliverer.observe(hb);
+                    theirs(hb);
+                }),
+                None => Arc::new(move |hb: &HeartbeatData| redeliverer.observe(hb)),
+            });
+        }
         let queue_cap = feed_config.queue_cap.unwrap_or(QUEUE_CAP);
         let feed = Feed::new(feed_options);
         let _ = feed_cell.set(feed.clone());
         let seeding = feed.clone();
-        tokio::spawn(async move { seeding.start().await }.with_subscriber(dispatch.clone()));
+        let first = redeliverer.clone();
+        tokio::spawn(
+            async move {
+                seeding.start().await;
+                // The first run waits for the seed, so a unit already ready is skipped; a server stopped meanwhile makes none
+                // (DSRV-STK-027).
+                if let Some(redeliverer) = first
+                    && !*seeding.stopped().borrow()
+                {
+                    redeliverer.start().await;
+                }
+            }
+            .with_subscriber(dispatch.clone()),
+        );
         (bus, heartbeat, (feed, queue_cap, relay), viewers)
     });
     let (feed, queue_cap, relay) = feed;
@@ -497,8 +548,12 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         let progress = s.on_progress(Arc::new(move |p| told.stack_progress(p.clone())));
         let told = feed.clone();
         let log = s.on_log(Arc::new(move |m| told.stack_log(m.clone())));
+        // Every change of the stack's snapshot (a container restarted by Docker) asks for a re-delivery (DSRV-STK-029).
+        let redelivery = redeliverer
+            .clone()
+            .map(|r| s.on_change(Arc::new(move |_| r.ask())));
         s.start();
-        (s, [change, progress, log])
+        (s, [change, progress, log], redelivery)
     });
     let ip = listeners.full_addr.ip();
     let host = if ip.is_ipv6() {
@@ -545,9 +600,10 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
             "the dashboard is locked: open the unlock link printed in this terminal, or paste the control token from your password manager when the page asks"
         );
     });
-    let _probe = stack.as_ref().map(|(s, _)| s.guard());
+    let _probe = stack.as_ref().map(|(s, ..)| s.guard());
     Ok(Handle {
         stack,
+        redeliverer,
         _probe,
         models,
         listeners,

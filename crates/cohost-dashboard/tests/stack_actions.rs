@@ -1630,6 +1630,15 @@ fn ps_rows() -> Value {
 async fn over_script(script: &Script, setup: Setup) -> Up {
     let up = server(Some(Plan::Script(script.clone())), setup).await;
     probe_now(&up).await;
+    // The server's own credentials re-delivery (DSRV-STK-026) runs after the feed's seed over the same scripted executor: let it end
+    // before the test counts what the executor was asked.
+    let redeliverer = up.handle.redeliverer().expect("a stack").clone();
+    tokio::time::timeout(Duration::from_secs(30), async {
+        redeliverer.started().await;
+        redeliverer.idle().await;
+    })
+    .await
+    .expect("the re-delivery started and ended its run");
     up
 }
 

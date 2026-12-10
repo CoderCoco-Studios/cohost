@@ -20,10 +20,20 @@ use std::sync::Arc;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct DockerRunOpts {
+    /// What the program reads on its standard input: a credentials message, so `Debug` never shows it.
     pub input: Option<String>,
     pub timeout_ms: Option<u64>,
+}
+
+impl std::fmt::Debug for DockerRunOpts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DockerRunOpts")
+            .field("input", &self.input.as_ref().map(|_| "…"))
+            .field("timeout_ms", &self.timeout_ms)
+            .finish()
+    }
 }
 
 /// Runs the docker CLI with fixed arguments: `compose` commands run with the project's environment and working directory.
@@ -536,5 +546,21 @@ impl Provisioner for NoProvision {
                 Box::pin(async { RuntimeResult::ok() })
             }))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_debug_of_the_docker_options_does_not_show_the_input() {
+        let opts = DockerRunOpts {
+            input: Some("test-value-1".into()),
+            timeout_ms: Some(30_000),
+        };
+        let text = format!("{opts:?}");
+        assert!(!text.contains("test-value-1"), "{text}");
+        assert!(text.contains("30000"), "{text}");
     }
 }

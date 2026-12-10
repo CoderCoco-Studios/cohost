@@ -236,10 +236,15 @@ impl Capture {
 
 /// A log dispatcher writing JSON lines to the returned capture; its log file goes under `dir`.
 pub fn logged(dir: &Path) -> (Dispatch, Arc<Capture>) {
+    logged_at(dir, None)
+}
+
+/// `logged` at the level `level` (`trace` is the most verbose), the default level when `None`.
+pub fn logged_at(dir: &Path, level: Option<&str>) -> (Dispatch, Arc<Capture>) {
     let out = Arc::new(Capture::default());
     let sink = Sink::new(SinkOptions::new(
         "dashboard",
-        LoggingSettings::from_section(Some(&json!({"terminal": "json"}))),
+        LoggingSettings::from_section(Some(&json!({"terminal": "json", "level": level}))),
         dir.to_path_buf(),
         out.clone(),
     ));

@@ -22,7 +22,7 @@ use cohost_control::lock::{Acquire, LifecycleLock, LockError, LockGuard, LockSte
 use cohost_control::manifest::service_manifest;
 use cohost_control::process::ProcessExec;
 use cohost_control::provision::{
-    BoxFuture, ComposeProvisioner, DockerRun, DockerRunOpts, ProvisionerOptions,
+    BoxFuture, ComposeProvisioner, DockerRun, DockerRunOpts, ProvisionerOptions, Redelivered,
 };
 use cohost_control::runtime::{ComposeRuntime, ComposeRuntimeOptions};
 use cohost_control::stack::{
@@ -34,7 +34,7 @@ use cohost_control::store_source::StoreSource;
 use cohost_store::error::StoreError;
 use cohost_store::store::{StackRead, Store};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
@@ -54,6 +54,15 @@ pub trait StackOps: Send + Sync {
     /// Restarts every running application unit through the service controller.
     fn restart_all(&self) -> BoxFut<'_, StackResult>;
     fn consolidate(&self) -> BoxFut<'_, RuntimeResult>;
+    /// Delivers credentials to the running units that wait for them or were started since their last delivery (STORE-DLV-005); the
+    /// scripted operations of a test deliver nothing unless they say otherwise.
+    fn redeliver(
+        &self,
+        _waiting: BTreeSet<String>,
+        _ready: BTreeSet<String>,
+    ) -> BoxFut<'_, Redelivered> {
+        Box::pin(async { Redelivered::default() })
+    }
     /// One lifecycle request of `POST /services/:id/(start|stop|restart)`, through the service controller.
     fn lifecycle(
         &self,
@@ -145,7 +154,12 @@ type Service<E, S> = ServiceController<ComposeRuntime<E, S>, Bridge, Bridge>;
 struct Controller<E, S> {
     stack: StackController<E, S>,
     service: Service<E, S>,
+    redeliver: RedeliverFn,
 }
+
+/// The delivery of credentials to the units waiting for them (STORE-DLV-005) over the control crate's provisioner.
+type RedeliverFn =
+    Arc<dyn Fn(BTreeSet<String>, BTreeSet<String>) -> BoxFut<'static, Redelivered> + Send + Sync>;
 
 impl<E, S> StackOps for Controller<E, S>
 where
@@ -154,6 +168,14 @@ where
 {
     fn status(&self) -> BoxFut<'_, StackStatus> {
         Box::pin(self.stack.status())
+    }
+    // @spec DSRV-STK-035
+    fn redeliver(
+        &self,
+        waiting: BTreeSet<String>,
+        ready: BTreeSet<String>,
+    ) -> BoxFut<'_, Redelivered> {
+        (self.redeliver)(waiting, ready)
     }
     fn status_with_restarts(&self) -> BoxFut<'_, StackStatus> {
         Box::pin(self.stack.status_with_restarts())
@@ -414,6 +436,7 @@ where
         source: StoreSource::new(ctx.root.clone(), make),
         manifest: None,
     }));
+    let redelivery = provision.clone();
     let (phases, outputs) = (ctx.service.clone(), ctx.service.clone());
     let stack = StackController::new(StackControllerOptions {
         runtime: runtime_options(&exec, ctx, provision.clone()),
@@ -439,7 +462,33 @@ where
         advanced: ctx.advanced,
         manifest: None,
     });
-    Arc::new(Controller { stack, service })
+    // As Node's `storeRedeliver` does, find Docker first: a missing one is one failure with the builder's reason, not the
+    // provisioner's listing failure.
+    let checker = Arc::new(ComposeBuilder::new(ComposeBuilderOptions {
+        exec: exec.clone(),
+        cwd: ctx.root.clone(),
+        env: ctx.env.clone(),
+        on_path: None,
+        observe: StoreStackReader::new(ctx.store.clone()),
+        gpu: None,
+    }));
+    let redeliver: RedeliverFn = Arc::new(move |waiting, ready| {
+        let (checker, provision) = (checker.clone(), redelivery.clone());
+        Box::pin(async move {
+            if let Err(reason) = checker.docker().await {
+                return Redelivered {
+                    delivered: vec![],
+                    failures: vec![reason],
+                };
+            }
+            provision.redeliver(&waiting, &ready).await
+        })
+    });
+    Arc::new(Controller {
+        stack,
+        service,
+        redeliver,
+    })
 }
 
 impl StackConfig {

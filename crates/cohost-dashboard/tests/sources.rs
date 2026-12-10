@@ -26,10 +26,6 @@ fn sources(sub: &str) -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-fn name(p: &Path) -> String {
-    p.file_name().unwrap().to_string_lossy().into_owned()
-}
-
 /// The needles are built from parts so that this file never contains them.
 fn needle_executor() -> String {
     ["Process", "Exec"].concat()

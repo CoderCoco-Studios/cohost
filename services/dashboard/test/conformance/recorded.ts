@@ -27,7 +27,7 @@
  */
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GROUPS, sectionJsonSchema, sectionPresentation, sectionSecrets } from "@cohost/config";
 import { SERVICE_MANIFEST, unitDescriptors } from "@cohost/control";

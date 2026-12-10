@@ -7,8 +7,8 @@ import { configSection } from "@cohost/config";
 import { controlTokenRefusal, peekStore, processIo, StoreError, type StoreOptions, type StorePeek } from "@cohost/store";
 
 // This file stands alone (dashboard-server DSRV-CUT-006): it imports `@cohost/store`, `@cohost/config` and Node's own modules and no other
-// package or file of the repository. What it needs of the dashboard server it carries as its own copies below, held to the server's modules
-// by the table of `test/unlock-link-cases.test.ts` and to the Rust crate's rules by the same table (`tests/unlock_link_cases.rs`). The
+// package or file of the repository. What it needs of the dashboard server it carries as its own copies below, held to the recorded answers of
+// one table of cases by `test/unlock-link-cases.test.ts` and, by the same table, to the Rust crate's rules (`tests/unlock_link_cases.rs`). The
 // refusal of a `CONTROL_TOKEN` in the environment is `@cohost/store`'s (STORE-TOK-005).
 
 export const UNLOCK_USAGE = "usage: mise run dashboard:unlock [--host <address>]";

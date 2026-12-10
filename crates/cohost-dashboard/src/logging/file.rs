@@ -97,7 +97,9 @@ impl LogFile {
     fn append(&mut self, bytes: &[u8]) -> io::Result<()> {
         let mut st = match fs::metadata(&self.path) {
             Ok(m) => Some(m),
-            Err(e) if e.raw_os_error() == Some(libc::ENOENT) => None,
+            // `statSync(path, { throwIfNoEntry: false })` takes a path below something that is not a directory as no entry too, so the
+            // failure that follows is the directory's own (EEXIST from `mkdir`), as in Node.
+            Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT | libc::ENOTDIR)) => None,
             Err(e) => return Err(e),
         };
         if self.file.is_some()
@@ -124,7 +126,7 @@ impl LogFile {
     }
 
     fn open(&mut self, fresh: bool) -> io::Result<()> {
-        if !self.dir.exists() {
+        if !self.dir.is_dir() {
             fs::DirBuilder::new()
                 .recursive(true)
                 .mode(0o755)

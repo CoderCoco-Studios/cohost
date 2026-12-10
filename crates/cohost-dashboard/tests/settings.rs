@@ -884,7 +884,7 @@ fn the_binary_reads_the_test_root_in_a_test_run_and_ignores_it_outside_one() {
     assert_eq!(root_from_env(Some(OsString::new()), root()), None);
 }
 
-// @spec DSRV-RTE-039, DSRV-RTE-040, DSRV-LOC-001
+// @spec DSRV-RTE-039, DSRV-RTE-040, DSRV-LOC-001, DSRV-PROC-001
 #[test]
 fn the_binary_in_the_test_environment_without_a_root_refuses_before_it_opens_the_store() {
     let dir = tempfile::tempdir().unwrap();

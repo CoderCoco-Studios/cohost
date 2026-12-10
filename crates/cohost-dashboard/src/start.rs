@@ -284,10 +284,8 @@ fn recovery_stop(
         return Ok(Arc::new(NoStack));
     };
     let config = factory();
-    let env = config
-        .env
-        .clone()
-        .unwrap_or_else(|| lossy_env(std::env::vars_os()));
+    let given = config.env.clone();
+    let env = given.unwrap_or_else(|| lossy_env(std::env::vars_os()));
     let (data, key) = (loc.data_dir.clone(), loc.key_file.clone());
     let ctx = StackContext {
         root: loc.root.clone(),

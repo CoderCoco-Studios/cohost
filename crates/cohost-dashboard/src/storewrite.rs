@@ -1,6 +1,7 @@
 //! The settings store's write path for the routes that save a document or a setting: a write retried without holding the store's lock
 //! while it waits (DSRV-RTE-026), and the two directions of the boundary a value crosses to and from the store (DSRV-RTE-027,
 //! DSRV-RTE-028).
+use crate::bus::BoxFut;
 use crate::events::{Json, Text};
 use crate::js::JsonTextError;
 use cohost_store::error::StoreError;
@@ -12,6 +13,15 @@ use std::time::Duration;
 /// The store as the routes share it.
 pub type SharedStore = Arc<Mutex<Store>>;
 
+/// How a write waits out a busy store between two attempts; the server's is the runtime's timer, a test's records the wait and returns
+/// at once.
+pub type BusyWait = Arc<dyn Fn(Duration) -> BoxFut<'static, ()> + Send + Sync>;
+
+/// The wait of the running server: a timer of the runtime.
+pub fn timer_wait() -> BusyWait {
+    Arc::new(|d| Box::pin(tokio::time::sleep(d)))
+}
+
 /// `Store::write` with the retry the dashboard makes (STORE-SET-004): each attempt runs on the blocking pool with the store locked for
 /// that attempt alone, and a `busy` failure is waited out with the lock released, 50, 100, 200, 400 and 800 ms, before the next attempt.
 /// `Store::write_with_retry` would sleep its thread with the lock held for the whole of the waits, and every other request that needs
@@ -19,6 +29,7 @@ pub type SharedStore = Arc<Mutex<Store>>;
 // @spec DSRV-RTE-026
 pub async fn write_with_retry(
     store: &SharedStore,
+    wait: &BusyWait,
     change: StoreChange,
     opts: WriteOptions,
 ) -> Result<WriteResult, StoreError> {
@@ -36,7 +47,7 @@ pub async fn write_with_retry(
         .map_err(|e| StoreError::new("internal", e.to_string()))?;
         match attempt {
             Err(e) if e.kind == "busy" && tries < BUSY_RETRY_MS.len() => {
-                tokio::time::sleep(Duration::from_millis(BUSY_RETRY_MS[tries])).await;
+                wait(Duration::from_millis(BUSY_RETRY_MS[tries])).await;
                 tries += 1;
             }
             done => return done,

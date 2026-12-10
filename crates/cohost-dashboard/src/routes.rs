@@ -58,6 +58,9 @@ pub struct App {
     /// The stack service the action routes run over (DSRV-STK-001); none when the server was given no stack, and then they answer 503
     /// (DSRV-STK-014).
     pub stack: Option<Arc<crate::stack::StackService>>,
+    /// How a save waits out a busy settings store between two attempts (DSRV-RTE-026): the runtime's timer in the server, a recorder in a
+    /// test.
+    pub busy_wait: crate::storewrite::BusyWait,
 }
 
 /// Why a handler did not produce its answer.

@@ -567,6 +567,6 @@ async fn write_sections(
     if dry_run {
         write_once(&app.store, change, options).await
     } else {
-        write_with_retry(&app.store, change, options).await
+        write_with_retry(&app.store, &app.busy_wait, change, options).await
     }
 }

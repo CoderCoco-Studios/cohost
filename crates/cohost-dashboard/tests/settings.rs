@@ -10,7 +10,7 @@ use cohost_dashboard::listeners::{ListenerOptions, Listeners, Timeouts, start_li
 use cohost_dashboard::routes;
 use cohost_dashboard::server::{StartError, resolve_root, root_from_env};
 use cohost_dashboard::settings::{expected_revision, refused_write, warning_header};
-use cohost_dashboard::storewrite::{boundary_text, from_boundary, write_with_retry};
+use cohost_dashboard::storewrite::{boundary_text, from_boundary, timer_wait, write_with_retry};
 use cohost_store::error::StoreIssue;
 use cohost_store::projection::{expressions_units, personality_units};
 use cohost_store::store::{
@@ -49,6 +49,7 @@ struct Site {
     store: Arc<Mutex<Store>>,
     root: PathBuf,
     dir: tempfile::TempDir,
+    waits: Arc<BusyWaits>,
 }
 
 async fn site(running: &[&str]) -> Site {
@@ -69,6 +70,8 @@ async fn site_as(running: &[&str], profile: Profile) -> Site {
         dir.path().join("docs"),
     );
     app.bus = bus.clone();
+    let waits = BusyWaits::new();
+    app.busy_wait = waits.hook();
     let mut fo = FeedOptions::new(bus.clone());
     fo.stack = Arc::new(Running(running.iter().map(|s| s.to_string()).collect()));
     app.feed = Feed::new(fo);
@@ -92,6 +95,7 @@ async fn site_as(running: &[&str], profile: Profile) -> Site {
         store,
         root,
         dir,
+        waits,
     }
 }
 
@@ -527,13 +531,14 @@ async fn a_stale_etag_is_409_with_the_current_revision_and_an_etag_is_a_revision
         .set_key("avatar.driver", &json!("vmc"), &WriteOptions::default())
         .unwrap();
     let before = s.snapshot();
-    let t = Instant::now();
+    s.waits.instant();
     let r = s.put(&json!({"etag": stale, "expressions": map()})).await;
     assert_eq!(r.status, 409);
     is_json_no_store(&r);
     assert_eq!(r.text(), format!(r#"{{"ok":false,"etag":"{}"}}"#, s.etag()));
-    assert!(
-        t.elapsed() < Duration::from_millis(1000),
+    assert_eq!(
+        s.waits.recorded(),
+        Vec::<u64>::new(),
         "a conflict is not retried"
     );
     for e in ["not-a-number", "-1", "1e3", "", " 5", "٣"] {
@@ -566,14 +571,15 @@ fn the_expected_revision_is_the_number_the_digits_make_and_minus_one_for_any_oth
 async fn a_failed_store_write_is_500_with_the_error_text_and_leaves_the_store_unchanged() {
     let s = site_as(&[], Profile::Dashboard).await;
     let before = s.snapshot();
+    s.waits.instant();
     let lock = s.hold_write_lock();
-    let t = Instant::now();
     let r = s
         .put(&json!({"etag": s.etag(), "expressions": map()}))
         .await;
-    assert!(
-        t.elapsed() >= Duration::from_millis(1500),
-        "the waits of 50 to 800 ms were made"
+    assert_eq!(
+        s.waits.recorded(),
+        [50, 100, 200, 400, 800],
+        "the waits of 50 to 800 ms were asked for"
     );
     assert_eq!(r.status, 500);
     is_json_no_store(&r);
@@ -706,11 +712,12 @@ async fn a_blocked_write_is_retried_with_the_lock_released_between_attempts() {
         personality: Some(Some("held".into())),
         ..StoreChange::default()
     };
+    let waits = BusyWaits::new();
+    let wait = waits.hook();
     let t = Instant::now();
-    let write =
-        tokio::spawn(
-            async move { write_with_retry(&store, change, WriteOptions::default()).await },
-        );
+    let write = tokio::spawn(async move {
+        write_with_retry(&store, &wait, change, WriteOptions::default()).await
+    });
     let mut free = 0;
     while t.elapsed() < Duration::from_millis(1200) {
         if s.store.try_lock().is_ok() {
@@ -724,8 +731,9 @@ async fn a_blocked_write_is_retried_with_the_lock_released_between_attempts() {
     );
     let err = write.await.unwrap().unwrap_err();
     assert_eq!(err.kind, "busy");
-    assert!(
-        t.elapsed() >= Duration::from_millis(1550),
+    assert_eq!(
+        waits.recorded(),
+        [50, 100, 200, 400, 800],
         "50 + 100 + 200 + 400 + 800 ms were waited"
     );
     lock.execute_batch("ROLLBACK").unwrap();
@@ -744,19 +752,31 @@ async fn a_write_whose_blocker_leaves_during_the_retries_commits_and_a_conflict_
         personality: Some(Some("after the wait".into())),
         ..StoreChange::default()
     };
-    let r = write_with_retry(&s.store, change.clone(), WriteOptions::default())
-        .await
-        .unwrap();
+    let r = write_with_retry(
+        &s.store,
+        &timer_wait(),
+        change.clone(),
+        WriteOptions::default(),
+    )
+    .await
+    .unwrap();
     assert!(matches!(r, WriteResult::Committed { .. }), "{r:?}");
     releaser.join().unwrap();
-    let t = Instant::now();
     let stale = WriteOptions {
         expected_revision: Some(ExpectedRevision::Is(s.revision() + 5)),
         ..WriteOptions::default()
     };
-    let r = write_with_retry(&s.store, change, stale).await.unwrap();
+    let waits = BusyWaits::new();
+    waits.instant();
+    let r = write_with_retry(&s.store, &waits.hook(), change, stale)
+        .await
+        .unwrap();
     assert!(matches!(r, WriteResult::Conflict { .. }), "{r:?}");
-    assert!(t.elapsed() < Duration::from_millis(400));
+    assert_eq!(
+        waits.recorded(),
+        Vec::<u64>::new(),
+        "a conflict is not retried"
+    );
 }
 
 // ----------------------------------------------------------------------------------------------------------- the root

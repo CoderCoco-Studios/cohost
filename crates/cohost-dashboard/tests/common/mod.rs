@@ -98,6 +98,48 @@ pub fn default_urls() -> ServiceUrls {
     }
 }
 
+/// The waits a save makes on a busy store (DSRV-RTE-026): each is recorded in milliseconds, and it is made with the runtime's timer
+/// unless the test has called `instant`, after which it returns at once. A test asserts the waits that were asked for, never a time.
+#[derive(Default)]
+pub struct BusyWaits {
+    made: Mutex<Vec<u64>>,
+    instant: std::sync::atomic::AtomicBool,
+}
+
+impl BusyWaits {
+    pub fn new() -> Arc<BusyWaits> {
+        Arc::default()
+    }
+
+    /// From here on a wait is recorded and returns at once.
+    pub fn instant(&self) {
+        self.instant
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The seam `App::busy_wait` takes.
+    pub fn hook(self: &Arc<Self>) -> cohost_dashboard::storewrite::BusyWait {
+        let me = self.clone();
+        Arc::new(move |d: Duration| {
+            me.made
+                .lock()
+                .unwrap()
+                .push(u64::try_from(d.as_millis()).unwrap());
+            let at_once = me.instant.load(std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async move {
+                if !at_once {
+                    tokio::time::sleep(d).await;
+                }
+            })
+        })
+    }
+
+    /// The waits asked for so far, in milliseconds, in order.
+    pub fn recorded(&self) -> Vec<u64> {
+        self.made.lock().unwrap().clone()
+    }
+}
+
 /// The app over `store`, which a test may change before it shares it: a feed over an empty fake bus that was never started, started
 /// without `--advanced`, and the default service addresses.
 pub fn build_app(
@@ -216,6 +258,7 @@ pub fn build_app_in(
         secret_hooks: cohost_dashboard::secrets::no_hooks(),
         models,
         stack: None,
+        busy_wait: cohost_dashboard::storewrite::timer_wait(),
     }
 }
 

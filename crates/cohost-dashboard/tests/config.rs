@@ -139,6 +139,7 @@ struct Site {
     store: Arc<Mutex<Store>>,
     root: PathBuf,
     dir: tempfile::TempDir,
+    waits: Arc<BusyWaits>,
 }
 
 async fn site(running: &[&str]) -> Site {
@@ -159,6 +160,8 @@ async fn site_with(running: &[&str], profile: Profile, host: Option<Arc<dyn Conf
         dir.path().join("docs"),
     );
     app.bus = bus.clone();
+    let waits = BusyWaits::new();
+    app.busy_wait = waits.hook();
     let mut fo = FeedOptions::new(bus.clone());
     fo.stack = Arc::new(Running(running.iter().map(|s| s.to_string()).collect()));
     app.feed = Feed::new(fo);
@@ -184,6 +187,7 @@ async fn site_with(running: &[&str], profile: Profile, host: Option<Arc<dyn Conf
         store,
         root,
         dir,
+        waits,
     }
 }
 
@@ -1611,16 +1615,17 @@ async fn the_routes_never_write_a_credential_and_never_touch_the_env_file() {
 async fn a_failed_write_is_a_500_with_the_error_text_and_a_dry_run_is_one_attempt() {
     let s = site_with(&[], Profile::Dashboard, None).await;
     let before = s.snapshot();
+    s.waits.instant();
     let lock = s.hold_write_lock();
-    let t = Instant::now();
     let r = s
         .put(
             "/config/voice?dryRun=1",
             &json!({"etag": s.etag(), "values": {"speed": 1.5}}),
         )
         .await;
-    assert!(
-        t.elapsed() < Duration::from_millis(1500),
+    assert_eq!(
+        s.waits.recorded(),
+        Vec::<u64>::new(),
         "a dry run does not retry"
     );
     assert_eq!(r.status, 500);
@@ -1635,16 +1640,16 @@ async fn a_failed_write_is_a_500_with_the_error_text_and_a_dry_run_is_one_attemp
         "{j}"
     );
     // A real save waits out the busy store with the waits of DSRV-RTE-026 and fails the same way.
-    let t = Instant::now();
     let r = s
         .put(
             "/config/voice",
             &json!({"etag": s.etag(), "values": {"speed": 1.5}}),
         )
         .await;
-    assert!(
-        t.elapsed() >= Duration::from_millis(1500),
-        "the waits of 50 to 800 ms were made"
+    assert_eq!(
+        s.waits.recorded(),
+        [50, 100, 200, 400, 800],
+        "the waits of 50 to 800 ms were asked for"
     );
     assert_eq!(r.status, 500);
     assert!(

@@ -611,6 +611,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         },
         models: models.clone(),
         secret_hooks: crate::secrets::no_hooks(),
+        busy_wait: crate::storewrite::timer_wait(),
     });
     let router = routes::router(app.clone())
         .layer(axum::Extension(FeedState {

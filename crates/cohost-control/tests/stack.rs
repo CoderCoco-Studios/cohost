@@ -994,3 +994,72 @@ async fn a_restart_count_beyond_u64_is_kept_as_the_largest_count() {
         Some(u64::MAX)
     );
 }
+
+/// Hooks that count the reads that went through them.
+struct Counting(Mutex<Vec<&'static str>>);
+
+impl cohost_control::stack::StatusHooks for Counting {
+    fn observed<'a>(
+        &'a self,
+        read: cohost_control::provision::BoxFuture<'a, StackStatus>,
+    ) -> cohost_control::provision::BoxFuture<'a, StackStatus> {
+        self.0.lock().unwrap().push("observed");
+        read
+    }
+    fn exclusive<'a>(
+        &'a self,
+        read: cohost_control::provision::BoxFuture<'a, StackStatus>,
+    ) -> cohost_control::provision::BoxFuture<'a, StackStatus> {
+        self.0.lock().unwrap().push("exclusive");
+        read
+    }
+}
+
+// @spec CTRL-STACK-058
+#[tokio::test]
+async fn status_hooks_see_each_status_read_and_each_restart_count_read_once_and_the_plain_read_inside_the_latter_reaches_neither()
+ {
+    let row = json!({"Service": "redis", "State": "running", "Health": "healthy"});
+    let h = harness(
+        ok_ps(std::slice::from_ref(&row)),
+        Some(Ok("aaaaaaaaaaaa\n".into())),
+        Some(Ok("redis 2 []\n".into())),
+        None,
+    );
+    let hooks = Arc::new(Counting(Mutex::default()));
+    let stack = h.stack.with_status_hooks(hooks.clone());
+    assert_eq!(stack.status().await.services.len(), 1);
+    assert_eq!(*hooks.0.lock().unwrap(), ["observed"]);
+    hooks.0.lock().unwrap().clear();
+    let with = stack.status_with_restarts().await;
+    assert_eq!(with.services[0].restart_count, Some(2));
+    assert_eq!(*hooks.0.lock().unwrap(), ["exclusive"]);
+    // A stop-all is no status read, and a restart-all reads the status through `observed`.
+    hooks.0.lock().unwrap().clear();
+    let _ = stack.restart_all(&NoRestart).await;
+    assert_eq!(*hooks.0.lock().unwrap(), ["observed"]);
+}
+
+// @spec CTRL-STACK-058
+#[tokio::test]
+async fn a_controller_without_hooks_reads_as_before() {
+    let h = harness(
+        ok_ps(&[json!({"Service": "redis", "State": "running"})]),
+        None,
+        None,
+        None,
+    );
+    assert_eq!(h.stack.status().await.services.len(), 1);
+    assert_eq!(h.stack.status_with_restarts().await.services.len(), 1);
+}
+
+struct NoRestart;
+impl cohost_control::stack::RestartUnit for NoRestart {
+    async fn restart_unit(&self, _id: &str) -> cohost_control::controller::ControlResult {
+        cohost_control::controller::ControlResult {
+            ok: true,
+            detail: None,
+            refused: None,
+        }
+    }
+}

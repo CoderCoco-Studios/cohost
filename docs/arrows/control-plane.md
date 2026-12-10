@@ -4,7 +4,7 @@ Service manifest, heartbeat contract and health derivation, start/stop/restart c
 
 ## Status
 
-**MAPPED.** 165 specs: 162 `[x]`, 1 `[ ]`, 2 `[D]`. The gap is CTRL-LOCK-005: the lock that the dashboard and `cohostctl` run, `packages/control/src/lock.ts`, holds no advisory lock on the data directory, so two processes acquiring a free lock at once can both take it; the Rust lock (`crates/cohost-control/src/lock.rs`) meets the line and is tested (`crates/cohost-control/tests/lock.rs`), and the line closes when the facade runs it. The deferred lines are CTRL-LAT-009 and CTRL-LAT-010.
+**MAPPED.** 166 specs: 163 `[x]`, 1 `[ ]`, 2 `[D]`. The gap is CTRL-LOCK-005: the lock that the dashboard and `cohostctl` run, `packages/control/src/lock.ts`, holds no advisory lock on the data directory, so two processes acquiring a free lock at once can both take it; the Rust lock (`crates/cohost-control/src/lock.rs`) meets the line and is tested (`crates/cohost-control/tests/lock.rs`), and the line closes when the facade runs it. The deferred lines are CTRL-LAT-009 and CTRL-LAT-010.
 
 The behavior is implemented in `packages/control` and ported to `crates/cohost-control`, which no program links until the facade swap ([native-core](native-core.md)); a spec's test pointer names both tests where both exist.
 
@@ -32,7 +32,7 @@ The behavior is implemented in `packages/control` and ported to `crates/cohost-c
 - docs/intent/control-plane/control-plane-design.md
 
 ### EARS
-- docs/intent/control-plane/control-plane-specs.md (165 specs, prefix `CTRL`: 162 `[x]`, 1 `[ ]`, 2 `[D]`; CTRL-LAT-030 and -031 name the `perf:baseline` mise task)
+- docs/intent/control-plane/control-plane-specs.md (166 specs, prefix `CTRL`: 163 `[x]`, 1 `[ ]`, 2 `[D]`; CTRL-LAT-030 and -031 name the `perf:baseline` mise task)
 
 ### Tests
 - packages/control/test/build-progress.test.ts (build output streaming, the line decoder and the `BuildProgress` rows, CTRL-STACK-020 to 024, -038 to 040 and -045 to -048, over the captured Compose output in `packages/control/test/fixtures/compose-json/`), build-terminal.test.ts (the renderer, CTRL-STACK-041 to 044, -049 to -052)
@@ -94,7 +94,7 @@ The behavior is implemented in `packages/control` and ported to `crates/cohost-c
 | Early-reply latency | CTRL-LAT-018 to CTRL-LAT-033 | 16 | 16 | 0 | 0 |
 | Streamed-line latency | CTRL-LAT-015 to CTRL-LAT-017 | 3 | 3 | 0 | 0 |
 
-**Summary:** 165 specs: 162 implemented, 1 gap (CTRL-LOCK-005), 2 deferred (CTRL-LAT-009, -010). The early-reply latency specs (CTRL-LAT-018 to 033, with CTRL-LAT-003 to 005 revised) are implemented. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 166 specs: 163 implemented, 1 gap (CTRL-LOCK-005), 2 deferred (CTRL-LAT-009, -010). The early-reply latency specs (CTRL-LAT-018 to 033, with CTRL-LAT-003 to 005 revised) are implemented. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Key Findings
 

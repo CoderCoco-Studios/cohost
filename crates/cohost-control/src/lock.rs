@@ -104,9 +104,9 @@ struct DirLock(
     std::fs::File,
 );
 
-fn serialise(dir: &std::path::Path) -> Result<DirLock, String> {
+fn serialise(dir: &std::path::Path) -> Result<DirLock, LockError> {
     use std::os::fd::AsRawFd;
-    let f = std::fs::File::open(dir).map_err(|e| format!("cannot open {}: {e}", dir.display()))?;
+    let f = std::fs::File::open(dir).map_err(|e| LockError::io(LockStep::OpenDir, dir, e))?;
     loop {
         // SAFETY: the descriptor is open for the call; the lock is released when the file is closed.
         if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } == 0 {
@@ -114,10 +114,62 @@ fn serialise(dir: &std::path::Path) -> Result<DirLock, String> {
         }
         let e = std::io::Error::last_os_error();
         if e.kind() != std::io::ErrorKind::Interrupted {
-            return Err(format!("cannot lock {}: {e}", dir.display()));
+            return Err(LockError::io(LockStep::FlockDir, dir, e));
         }
     }
 }
+
+/// The step of taking the lifecycle lock that failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LockStep {
+    /// Creating the lock's directory (`mkdir`).
+    CreateDir,
+    /// Opening the directory to serialise the processes that take the lock.
+    OpenDir,
+    /// Taking the advisory lock on that directory.
+    FlockDir,
+    /// Creating the lock file exclusively (`open`), failing with anything but "already exists".
+    CreateFile,
+    /// Writing the holder into the lock file.
+    WriteFile,
+    /// Three attempts each found the file there, then gone or stale, and none created it; no I/O error is behind it.
+    Retries,
+}
+
+/// A lifecycle lock that could not be taken at all, as opposed to one another holder has (`Acquire::Busy`): the failing step, the path
+/// it was applied to and the I/O error behind it. `Display` is the text `try_acquire` returns.
+#[derive(Debug)]
+pub struct LockError {
+    pub step: LockStep,
+    pub path: PathBuf,
+    pub source: Option<std::io::Error>,
+}
+
+impl LockError {
+    fn io(step: LockStep, path: &std::path::Path, e: std::io::Error) -> Self {
+        Self {
+            step,
+            path: path.to_path_buf(),
+            source: Some(e),
+        }
+    }
+}
+
+impl std::fmt::Display for LockError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let p = self.path.display();
+        match (&self.source, self.step) {
+            (Some(e), LockStep::CreateDir) => write!(f, "cannot create {p}: {e}"),
+            (Some(e), LockStep::OpenDir) => write!(f, "cannot open {p}: {e}"),
+            (Some(e), LockStep::FlockDir) => write!(f, "cannot lock {p}: {e}"),
+            (Some(e), LockStep::WriteFile) => write!(f, "cannot write {p}: {e}"),
+            (Some(e), _) => write!(f, "cannot take the lifecycle lock {p}: {e}"),
+            (None, _) => write!(f, "cannot take the lifecycle lock {p}"),
+        }
+    }
+}
+
+impl std::error::Error for LockError {}
 
 pub enum Acquire {
     Acquired(LockGuard),
@@ -161,8 +213,14 @@ impl LifecycleLock {
 
     // @spec CTRL-LOCK-001, CTRL-LOCK-002, CTRL-LOCK-003, CTRL-LOCK-005
     pub fn try_acquire(&self, action: &str) -> Result<Acquire, String> {
+        self.try_acquire_detailed(action).map_err(|e| e.to_string())
+    }
+
+    /// `try_acquire` with the failure's step, path and I/O error kept, for a caller that words the error itself.
+    // @spec CTRL-LOCK-001, CTRL-LOCK-002, CTRL-LOCK-003, CTRL-LOCK-005
+    pub fn try_acquire_detailed(&self, action: &str) -> Result<Acquire, LockError> {
         std::fs::create_dir_all(&self.dir)
-            .map_err(|e| format!("cannot create {}: {e}", self.dir.display()))?;
+            .map_err(|e| LockError::io(LockStep::CreateDir, &self.dir, e))?;
         let file = self.file();
         // The check, the removal of a stale file and the creation are one step among the processes that use this implementation: an
         // advisory lock on the directory, released when `_serialised` is dropped. Without it a second acquirer can read the file
@@ -182,7 +240,7 @@ impl LifecycleLock {
             {
                 Ok(mut f) => {
                     f.write_all(mine.to_json().to_string().as_bytes())
-                        .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+                        .map_err(|e| LockError::io(LockStep::WriteFile, &file, e))?;
                     return Ok(Acquire::Acquired(LockGuard {
                         file,
                         mine,
@@ -190,12 +248,7 @@ impl LifecycleLock {
                     }));
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(e) => {
-                    return Err(format!(
-                        "cannot take the lifecycle lock {}: {e}",
-                        file.display()
-                    ));
-                }
+                Err(e) => return Err(LockError::io(LockStep::CreateFile, &file, e)),
             }
             // Released between the two calls: try again.
             let Ok(text) = std::fs::read_to_string(&file) else {
@@ -213,6 +266,10 @@ impl LifecycleLock {
             // A holder that is gone, or a file that does not parse, is stale; another process may have removed it first.
             let _ = std::fs::remove_file(&file);
         }
-        Err(format!("cannot take the lifecycle lock {}", file.display()))
+        Err(LockError {
+            step: LockStep::Retries,
+            path: file,
+            source: None,
+        })
     }
 }

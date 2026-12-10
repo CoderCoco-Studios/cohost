@@ -203,6 +203,7 @@ pub fn build_app_in(
         host: cohost_dashboard::config::no_host(),
         secret_hooks: cohost_dashboard::secrets::no_hooks(),
         models,
+        stack: None,
     }
 }
 

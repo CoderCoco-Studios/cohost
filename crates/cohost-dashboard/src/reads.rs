@@ -14,7 +14,11 @@ use cohost_store::error::StoreError;
 use serde_json::{Value, json};
 
 /// A JSON answer: `application/json`, and `no-store` where the route says so.
-fn json_response(status: StatusCode, body: &Value, no_store: bool) -> Result<Response, Fail> {
+pub(crate) fn json_response(
+    status: StatusCode,
+    body: &Value,
+    no_store: bool,
+) -> Result<Response, Fail> {
     let text = json_text(body).map_err(|e| Fail::Error(e.to_string()))?;
     let mut r = Response::new(Body::from(text));
     *r.status_mut() = status;

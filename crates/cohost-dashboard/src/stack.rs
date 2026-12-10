@@ -1,41 +1,150 @@
 //! The stack service: the state side of the Node server's `stack.ts` (dashboard-server design, "The stack service"). The probe of
 //! the Compose status, the restart counts kept across reads, the derivation of the optional services, the one action slot with the
 //! lifecycle lock, and the listeners the feed hears the changes through.
-use crate::bus::BoxFut;
+use crate::bus::{BoxFut, BusPort};
+use crate::events::Json;
 use crate::feed::{BusReach, StackLogBody, StackSource};
+use crate::publish::{now_ms, publish};
+use cohost_control::build_events::BuildEvent;
+use cohost_control::build_progress::{BuildProgress, container_service};
 use cohost_control::compose::{
-    ComposeBuilderOptions, ServiceDerivation, StackReader, StackSettings, derive_optional_services,
-    stack_settings,
+    ComposeBuilder, ComposeBuilderOptions, ServiceDerivation, StackReader, StackSettings,
+    derive_optional_services, stack_settings,
 };
-use cohost_control::exec::Exec;
+use cohost_control::controller::{
+    ActionOptions, Audit, ControlResult, ControllerOptions, GroupResetter, LifecycleAction,
+    LifecycleRecord, RuntimeResult, ServiceController,
+};
+use cohost_control::exec::{Exec, ExecError, ExecOptions, ExecOutput};
 use cohost_control::health::{ServiceHealth, with_container_restarts};
-use cohost_control::lock::{Acquire, LifecycleLock, LockGuard};
+use cohost_control::lock::{Acquire, LifecycleLock, LockError, LockGuard, LockStep};
 use cohost_control::manifest::service_manifest;
 use cohost_control::process::ProcessExec;
-use cohost_control::provision::{BoxFuture, Prepared, Provisioner};
-use cohost_control::runtime::ComposeRuntimeOptions;
-use cohost_control::stack::{
-    ContainerStatus, ONE_SHOTS, StackController, StackControllerOptions, StackStatus, stack_state,
+use cohost_control::provision::{
+    BoxFuture, ComposeProvisioner, DockerRun, DockerRunOpts, ProvisionerOptions,
 };
+use cohost_control::runtime::{ComposeRuntime, ComposeRuntimeOptions};
+use cohost_control::stack::{
+    ContainerStatus, ONE_SHOTS, RunningAction, StackActionKind, StackController,
+    StackControllerOptions, StackResult, StackState, StackStatus, StatusHooks, is_ready,
+    stack_state,
+};
+use cohost_control::store_source::StoreSource;
 use cohost_store::error::StoreError;
 use cohost_store::store::{StackRead, Store};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 use tokio::task::JoinHandle;
 
 pub const PROBE_MS: u64 = 5000;
 pub const NOT_PROBED: &str = "stack status has not been probed yet";
 
-/// The slice of the stack controller the service reads.
+/// The slice of the stack controller the service drives: the status reads, the five stack actions and the service controller's
+/// lifecycle verbs (the Node server's `StackOps`, with the restart-all's service controller and the lifecycle's inside it).
 pub trait StackOps: Send + Sync {
     fn status(&self) -> BoxFut<'_, StackStatus>;
     fn status_with_restarts(&self) -> BoxFut<'_, StackStatus>;
+    fn launch(&self) -> BoxFut<'_, StackResult>;
+    fn rebuild(&self) -> BoxFut<'_, StackResult>;
+    fn stop_all(&self) -> BoxFut<'_, StackResult>;
+    /// Restarts every running application unit through the service controller.
+    fn restart_all(&self) -> BoxFut<'_, StackResult>;
+    fn consolidate(&self) -> BoxFut<'_, RuntimeResult>;
+    /// One lifecycle request of `POST /services/:id/(start|stop|restart)`, through the service controller.
+    fn lifecycle(
+        &self,
+        action: LifecycleAction,
+        id: &str,
+        opts: ActionOptions,
+    ) -> BoxFut<'_, ControlResult>;
 }
 
-struct Controller<E, S>(StackController<E, S>);
+/// The server's one bus port as the service controller's consumer-group reset and audit sink (DSRV-STK-018), through a cell the server
+/// fills once the bus exists.
+pub type BusCell = Arc<OnceLock<Arc<dyn BusPort>>>;
+
+/// The stack service as the controller's hooks reach it, through a cell the server fills once the service exists.
+pub type ServiceCell = Arc<OnceLock<Weak<StackService>>>;
+
+#[derive(Clone)]
+struct Bridge(BusCell);
+
+impl GroupResetter for Bridge {
+    async fn reset_group(&self, group: &str) -> Result<(), String> {
+        let bus = self.0.get().ok_or("the bus is not up yet")?;
+        bus.reset_group(group).await.map_err(|e| e.message)
+    }
+}
+
+impl Audit for Bridge {
+    /// Appends the `service.lifecycle` record; its members are in the schema's order and an absent detail is left out (BUS-EVT-008). A
+    /// failure is logged as the Node server logs it, `could not publish service.lifecycle` with the error and the record, and returned
+    /// for the controller to drop (DASH-SRV-SVC-004).
+    // @spec DSRV-STK-018, DASH-SRV-SVC-004
+    async fn record(&self, rec: &LifecycleRecord) -> Result<(), String> {
+        let mut data = Map::new();
+        data.insert("service".into(), rec.service.clone().into());
+        data.insert("action".into(), rec.action.as_str().into());
+        data.insert("by".into(), rec.by.clone().into());
+        data.insert("ok".into(), rec.ok.into());
+        if let Some(d) = &rec.detail {
+            data.insert("detail".into(), d.clone().into());
+        }
+        let data = Value::Object(data).to_string();
+        let sent = self.append(&data).await;
+        if let Err(err) = &sent {
+            tracing::warn!(err = %err, rec = %data, "could not publish service.lifecycle");
+        }
+        sent
+    }
+}
+
+impl Bridge {
+    async fn append(&self, data: &str) -> Result<(), String> {
+        let bus = self.0.get().ok_or("the bus is not up yet")?;
+        let payload = Json::parse(data).ok_or("the record is not JSON")?;
+        publish(bus.as_ref(), "service.lifecycle", payload, now_ms())
+            .await
+            .map(|_| ())
+            .map_err(|e| e.text())
+    }
+}
+
+/// The hooks the controller's status reads go through: one queue for every read, and the plain status reads are the service's current
+/// status (DSRV-STK-020).
+struct Hooks(ServiceCell);
+
+impl StatusHooks for Hooks {
+    // @spec DSRV-STK-020
+    fn observed<'a>(&'a self, read: BoxFuture<'a, StackStatus>) -> BoxFuture<'a, StackStatus> {
+        Box::pin(async move {
+            let Some(svc) = self.0.get().and_then(Weak::upgrade) else {
+                return read.await;
+            };
+            svc.observed(read).await
+        })
+    }
+
+    // @spec DSRV-STK-020
+    fn exclusive<'a>(&'a self, read: BoxFuture<'a, StackStatus>) -> BoxFuture<'a, StackStatus> {
+        Box::pin(async move {
+            let Some(svc) = self.0.get().and_then(Weak::upgrade) else {
+                return read.await;
+            };
+            svc.exclusive(read).await
+        })
+    }
+}
+
+type Service<E, S> = ServiceController<ComposeRuntime<E, S>, Bridge, Bridge>;
+
+struct Controller<E, S> {
+    stack: StackController<E, S>,
+    service: Service<E, S>,
+}
 
 impl<E, S> StackOps for Controller<E, S>
 where
@@ -43,20 +152,41 @@ where
     S: StackReader + Send + Sync + 'static,
 {
     fn status(&self) -> BoxFut<'_, StackStatus> {
-        Box::pin(self.0.status())
+        Box::pin(self.stack.status())
     }
     fn status_with_restarts(&self) -> BoxFut<'_, StackStatus> {
-        Box::pin(self.0.status_with_restarts())
+        Box::pin(self.stack.status_with_restarts())
     }
-}
-
-/// A stack controller as the service's operations.
-pub fn controller_ops<E, S>(c: StackController<E, S>) -> Arc<dyn StackOps>
-where
-    E: Exec + Clone + Send + Sync + 'static,
-    S: StackReader + Send + Sync + 'static,
-{
-    Arc::new(Controller(c))
+    fn launch(&self) -> BoxFut<'_, StackResult> {
+        Box::pin(self.stack.launch())
+    }
+    fn rebuild(&self) -> BoxFut<'_, StackResult> {
+        Box::pin(self.stack.rebuild())
+    }
+    fn stop_all(&self) -> BoxFut<'_, StackResult> {
+        Box::pin(self.stack.stop_all())
+    }
+    fn restart_all(&self) -> BoxFut<'_, StackResult> {
+        Box::pin(self.stack.restart_all(&self.service))
+    }
+    fn consolidate(&self) -> BoxFut<'_, RuntimeResult> {
+        Box::pin(self.stack.consolidate())
+    }
+    fn lifecycle(
+        &self,
+        action: LifecycleAction,
+        id: &str,
+        opts: ActionOptions,
+    ) -> BoxFut<'_, ControlResult> {
+        let id = id.to_string();
+        Box::pin(async move {
+            match action {
+                LifecycleAction::Start => self.service.start(&id, opts).await,
+                LifecycleAction::Stop => self.service.stop(&id).await,
+                LifecycleAction::Restart => self.service.restart(&id, opts).await,
+            }
+        })
+    }
 }
 
 // ------------------------------------------------------------------------------------------------------------ the store's reads
@@ -171,11 +301,18 @@ impl StackReader for StoreStackReader {
 
 // ------------------------------------------------------------------------------------------------------------ building the stack
 
-/// What a stack is built from: the server's root, its open settings store and the environment the programs would run in.
+/// What a stack is built from: the server's root, its open settings store and the environment the programs would run in, the data
+/// directory and key file the control plane opens the store from for the delivery of credentials, the `--advanced` switch, and the
+/// cells that hold the bus and the service once they exist.
 pub struct StackContext {
     pub root: PathBuf,
     pub store: Arc<Mutex<Store>>,
     pub env: BTreeMap<String, String>,
+    pub data_dir: PathBuf,
+    pub key_file: Option<PathBuf>,
+    pub advanced: bool,
+    pub bus: BusCell,
+    pub service: ServiceCell,
 }
 
 type Make = Box<dyn FnOnce(&StackContext) -> Result<Arc<dyn StackOps>, String> + Send>;
@@ -185,40 +322,123 @@ pub struct StackConfig {
     pub env: Option<BTreeMap<String, String>>,
     /// The time between probes; 5 s when absent.
     pub probe: Option<Duration>,
+    /// The time an action's `startedAt` and `finishedAt` are taken from, in milliseconds since the epoch; the system's when absent.
+    pub now: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
     pub(crate) make: Make,
 }
 
-/// The stack actions need the delivery of credentials, which a later slice brings; until then a start refuses.
-struct Unprovisioned;
+/// A `DockerRun` over the Compose builder: a `compose` command as an observe-scope command, any other with the builder's executable
+/// (`builderDocker` of the Node control plane).
+struct BuilderDocker<E> {
+    exec: E,
+    builder: ComposeBuilder<E, StoreStackReader>,
+    root: PathBuf,
+}
 
-impl Provisioner for Unprovisioned {
-    fn before(&self) -> BoxFuture<'_, Result<Prepared, String>> {
-        Box::pin(async { Err("the stack actions are not available yet".to_string()) })
+impl<E: Exec + Clone + Send + Sync + 'static> DockerRun for BuilderDocker<E> {
+    async fn run(&self, args: &[String], opts: DockerRunOpts) -> Result<ExecOutput, ExecError> {
+        let extra = |env: BTreeMap<String, String>| ExecOptions {
+            env,
+            cwd: self.root.clone(),
+            timeout_ms: opts.timeout_ms,
+            input: opts.input.clone(),
+            ..Default::default()
+        };
+        if args.first().map(String::as_str) == Some("compose") {
+            let cmd = self
+                .builder
+                .observe(&args[1..])
+                .await
+                .map_err(ExecError::new)?;
+            return self.exec.exec(&cmd.bin, &cmd.args, &extra(cmd.env)).await;
+        }
+        let d = self.builder.docker().await.map_err(ExecError::new)?;
+        self.exec.exec(&d.bin, args, &extra(d.env)).await
     }
 }
 
+fn runtime_options<E>(
+    exec: &E,
+    ctx: &StackContext,
+    provision: Arc<dyn cohost_control::provision::Provisioner + Send + Sync>,
+) -> ComposeRuntimeOptions<E, StoreStackReader>
+where
+    E: Exec + Clone + Send + Sync + 'static,
+{
+    ComposeRuntimeOptions {
+        compose: ComposeBuilderOptions {
+            exec: exec.clone(),
+            cwd: ctx.root.clone(),
+            env: ctx.env.clone(),
+            on_path: None,
+            observe: StoreStackReader::new(ctx.store.clone()),
+            gpu: None,
+        },
+        manifest: None,
+        provision,
+        warn: Some(Arc::new(|m: &str| tracing::warn!("{m}"))),
+    }
+}
+
+/// The stack over `exec`: the controller whose phases, build output and status reads report to the service, the service controller over
+/// a runtime of its own, and the control crate's provisioner (the projections and the delivery of credentials, over the settings store
+/// of the data directory) shared by both (DSRV-STK-019).
+// @spec DSRV-STK-018, DSRV-STK-019
 fn build_ops<E>(exec: E, ctx: &StackContext) -> Arc<dyn StackOps>
 where
     E: Exec + Clone + Send + Sync + 'static,
 {
-    controller_ops(StackController::new(StackControllerOptions {
-        runtime: ComposeRuntimeOptions {
-            compose: ComposeBuilderOptions {
-                exec,
-                cwd: ctx.root.clone(),
-                env: ctx.env.clone(),
-                on_path: None,
-                observe: StoreStackReader::new(ctx.store.clone()),
-                gpu: None,
-            },
-            manifest: None,
-            provision: Arc::new(Unprovisioned),
-            warn: None,
-        },
-        on_phase: None,
-        on_output: None,
+    let (dir, key) = (ctx.data_dir.clone(), ctx.key_file.clone());
+    let make: cohost_control::store_source::MakeOptions = Arc::new(move || {
+        let mut o = cohost_store::store::StoreOptions::new(&dir);
+        o.key_file = key.clone();
+        o
+    });
+    let docker = BuilderDocker {
+        exec: exec.clone(),
+        builder: ComposeBuilder::new(ComposeBuilderOptions {
+            exec: exec.clone(),
+            cwd: ctx.root.clone(),
+            env: ctx.env.clone(),
+            on_path: None,
+            observe: StoreStackReader::new(ctx.store.clone()),
+            gpu: None,
+        }),
+        root: ctx.root.clone(),
+    };
+    let provision = Arc::new(ComposeProvisioner::new(ProvisionerOptions {
+        root: ctx.root.clone(),
+        docker,
+        env: ctx.env.clone(),
+        source: StoreSource::new(ctx.root.clone(), make),
+        manifest: None,
+    }));
+    let (phases, outputs) = (ctx.service.clone(), ctx.service.clone());
+    let stack = StackController::new(StackControllerOptions {
+        runtime: runtime_options(&exec, ctx, provision.clone()),
+        on_phase: Some(Arc::new(move |kind, phase| {
+            if let Some(svc) = phases.get().and_then(Weak::upgrade) {
+                svc.on_phase(kind, phase);
+            }
+        })),
+        on_output: Some(Arc::new(move |kind, event| {
+            if let Some(svc) = outputs.get().and_then(Weak::upgrade) {
+                svc.build_output(kind, event);
+            }
+        })),
         clock: None,
-    }))
+    })
+    .with_status_hooks(Arc::new(Hooks(ctx.service.clone())));
+    let bridge = Bridge(ctx.bus.clone());
+    let service = ServiceController::new(ControllerOptions {
+        runtime: ComposeRuntime::new(runtime_options(&exec, ctx, provision)),
+        groups: bridge.clone(),
+        audit: Some(bridge),
+        by: "dashboard".into(),
+        advanced: ctx.advanced,
+        manifest: None,
+    });
+    Arc::new(Controller { stack, service })
 }
 
 impl StackConfig {
@@ -227,6 +447,7 @@ impl StackConfig {
         StackConfig {
             env: None,
             probe: None,
+            now: None,
             make: Box::new(|ctx| {
                 let test_run = std::env::var_os("COHOST_TEST_ENV").is_some_and(|v| !v.is_empty());
                 let exe = std::env::current_exe()
@@ -244,7 +465,18 @@ impl StackConfig {
         StackConfig {
             env: None,
             probe: None,
+            now: None,
             make: Box::new(move |ctx| Ok(build_ops(exec, ctx))),
+        }
+    }
+
+    /// A stack whose operations are the caller's (a test's scripted ones): nothing is built over an executor.
+    pub fn with_ops(ops: Arc<dyn StackOps>) -> StackConfig {
+        StackConfig {
+            env: None,
+            probe: None,
+            now: None,
+            make: Box::new(move |_| Ok(ops)),
         }
     }
 }
@@ -385,6 +617,8 @@ pub struct StackServiceOptions {
     pub derive: Option<Derive>,
     /// The time between probes.
     pub probe: Duration,
+    /// The time an action's `startedAt` and `finishedAt` are taken from, in milliseconds since the epoch; the system's when absent.
+    pub now: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
 }
 
 pub type Subscription = u64;
@@ -400,10 +634,55 @@ struct State {
     /// The last restart count of each container, by container id, for the containers of the latest status (DASH-HOST-STACK-016).
     counts: HashMap<String, u64>,
     probing: bool,
+    /// The action that holds the slot, as the snapshot shows it, and the result of the last one that ended.
+    action: Option<Action>,
+    last: Option<Last>,
+    /// Set while a launch's readiness wait polls: the service's own probe is skipped and the wait's statuses are used instead.
+    waiting: bool,
+    /// The parser of a running launch's or rebuild's build output, for the stale marks (DASH-HOST-STACK-014).
+    parser: Option<BuildProgress>,
     last_key: String,
     listeners: Vec<(Subscription, Listener)>,
     next_id: Subscription,
     timer: Option<JoinHandle<()>>,
+}
+
+struct Action {
+    kind: StackActionKind,
+    phase: String,
+    started_at: u64,
+}
+
+struct Last {
+    kind: StackActionKind,
+    ok: bool,
+    detail: Option<String>,
+    services: Vec<ContainerStatus>,
+    finished_at: u64,
+}
+
+/// What an action's end carries, from a stack action's result or the consolidation's.
+struct Outcome {
+    ok: bool,
+    detail: Option<String>,
+    services: Vec<ContainerStatus>,
+}
+
+impl From<StackResult> for Outcome {
+    fn from(r: StackResult) -> Outcome {
+        Outcome {
+            ok: r.ok,
+            detail: r.detail,
+            services: r.services.unwrap_or_default(),
+        }
+    }
+}
+
+/// What `request` answers: started, or refused with the HTTP status the route sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StackRequest {
+    Started(StackActionKind),
+    Refused { status: u16, detail: String },
 }
 
 /// The dashboard's stack state: the latest Compose status probe, the one action slot and the listeners told of each change.
@@ -411,6 +690,8 @@ struct State {
 pub struct StackService {
     o: StackServiceOptions,
     state: Mutex<State>,
+    /// The one queue the status reads go through, so two never overlap (DSRV-STK-020).
+    chain: tokio::sync::Mutex<()>,
 }
 
 /// Ends the probe loop of its service when dropped.
@@ -441,8 +722,42 @@ impl Drop for StackService {
 pub enum Refusal {
     /// Another action holds the slot or the lifecycle lock; `busy_detail` names the holder.
     Busy,
-    /// The lifecycle lock could not be taken at all (its directory or file cannot be used).
+    /// The lifecycle lock could not be taken at all (its directory or file cannot be used): the text of the error the Node server
+    /// throws for it, `Error: ` and all (`lock_error_text`).
     Failed(String),
+}
+
+/// A lifecycle lock that could not be taken as the Node server's `String(err)` prints what its lock throws (DSRV-STK-017): the raw
+/// `fs` error of the `mkdir` of the lock's directory or the `open` of its file, a `write` error with no path, or, when three attempts
+/// found the file there and none created it, `Error: cannot take the lifecycle lock <file>`. The two steps that only this lock
+/// implementation has (the directory's `open` and `flock` that serialise processes) are worded the same way.
+fn lock_error_text(e: &LockError) -> String {
+    let syscall = match e.step {
+        LockStep::Retries => return format!("Error: {e}"),
+        LockStep::CreateDir => "mkdir",
+        LockStep::OpenDir | LockStep::CreateFile => "open",
+        LockStep::FlockDir => "flock",
+        LockStep::WriteFile => "write",
+    };
+    let Some(src) = &e.source else {
+        return format!("Error: {e}");
+    };
+    let text = match crate::routes::Fail::io(src, syscall, &e.path) {
+        crate::routes::Fail::Error(t) => t,
+        _ => src.to_string(),
+    };
+    if e.step == LockStep::WriteFile {
+        // Node's `writeSync` error names no path.
+        return match src.raw_os_error().and_then(crate::routes::errno_text) {
+            Some((code, what)) => format!("Error: {code}: {what}, write"),
+            None => format!("Error: {src}"),
+        };
+    }
+    if text.starts_with("Error: ") {
+        text
+    } else {
+        format!("Error: {text}")
+    }
 }
 
 /// The slot an action holds; dropping it frees the slot and the lifecycle lock.
@@ -471,7 +786,7 @@ fn sorted(status: &StackStatus) -> Vec<&ContainerStatus> {
     v
 }
 
-fn container_json(c: &ContainerStatus) -> Value {
+fn container_json(c: &ContainerStatus, stale: bool) -> Value {
     let mut m = Map::new();
     m.insert("service".into(), c.service.clone().into());
     m.insert("status".into(), c.status.clone().into());
@@ -484,6 +799,9 @@ fn container_json(c: &ContainerStatus) -> Value {
     if let Some(o) = &c.overrides {
         m.insert("overrides".into(), json!(o));
     }
+    if stale {
+        m.insert("stale".into(), true.into());
+    }
     let one_shot = ONE_SHOTS.contains(&c.service.as_str());
     if one_shot {
         m.insert("oneShot".into(), true.into());
@@ -494,11 +812,72 @@ fn container_json(c: &ContainerStatus) -> Value {
     Value::Object(m)
 }
 
+/// `last` as the snapshot shows it: the kind, the result and the long-running containers that were not ready.
+fn last_json(l: &Last) -> Value {
+    let mut m = Map::new();
+    m.insert("kind".into(), l.kind.as_str().into());
+    m.insert("ok".into(), l.ok.into());
+    if let Some(d) = l.detail.as_ref().filter(|d| !d.is_empty()) {
+        m.insert("detail".into(), d.clone().into());
+    }
+    if !l.services.is_empty() {
+        let list = l.services.iter().map(|c| {
+            let mut s = Map::new();
+            s.insert("service".into(), c.service.clone().into());
+            s.insert("status".into(), c.status.clone().into());
+            if let Some(h) = c.health.as_ref().filter(|h| !h.is_empty()) {
+                s.insert("health".into(), h.clone().into());
+            }
+            Value::Object(s)
+        });
+        m.insert("services".into(), Value::Array(list.collect()));
+    }
+    m.insert("finishedAt".into(), l.finished_at.into());
+    Value::Object(m)
+}
+
+/// While a launch or rebuild builds, in any phase but `waiting`: the services Compose has acted on, by the containers of the output so
+/// far (DASH-HOST-STACK-014); a container that is not running and whose service is not among them is stale. None at any other time.
+// @spec DASH-HOST-STACK-014
+fn stale_test(st: &State) -> Option<std::collections::HashSet<String>> {
+    let a = st.action.as_ref()?;
+    let parser = st.parser.as_ref()?;
+    if !matches!(a.kind, StackActionKind::Launch | StackActionKind::Rebuild) || a.phase == "waiting"
+    {
+        return None;
+    }
+    let names: Vec<String> = st
+        .status
+        .iter()
+        .flat_map(|s| s.services.iter().map(|c| c.service.clone()))
+        .collect();
+    Some(
+        parser
+            .touched()
+            .iter()
+            .filter_map(|n| container_service(n, &names))
+            .collect(),
+    )
+}
+
+/// The text of a panic, as the message of the error Node's controller would have thrown.
+pub(crate) fn panic_message(p: &(dyn std::any::Any + Send)) -> String {
+    p.downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| p.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "the action panicked".into())
+}
+
+fn system_now() -> u64 {
+    now_ms()
+}
+
 impl StackService {
     pub fn new(o: StackServiceOptions) -> Arc<StackService> {
         Arc::new(StackService {
             o,
             state: Mutex::new(State::default()),
+            chain: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -512,10 +891,15 @@ impl StackService {
 
     fn build(&self, bus: BusReach) -> Value {
         let st = self.lock();
+        let running = match st.action.as_ref().map(|a| a.kind) {
+            Some(StackActionKind::Launch | StackActionKind::Rebuild) => Some(RunningAction::Launch),
+            Some(StackActionKind::Stop) => Some(RunningAction::Stop),
+            _ => None,
+        };
         let mut m = Map::new();
         match &st.status {
             Some(s) => {
-                m.insert("state".into(), stack_state(s, None).as_str().into());
+                m.insert("state".into(), stack_state(s, running).as_str().into());
                 let mut d = Map::new();
                 d.insert("ok".into(), s.docker.ok.into());
                 if let Some(detail) = &s.docker.detail {
@@ -529,12 +913,37 @@ impl StackService {
             }
         }
         m.insert("bus".into(), bus.as_str().into());
-        m.insert("action".into(), Value::Null);
-        m.insert("last".into(), Value::Null);
+        m.insert(
+            "action".into(),
+            match &st.action {
+                Some(a) => {
+                    json!({"kind": a.kind.as_str(), "phase": a.phase, "startedAt": a.started_at})
+                }
+                None => Value::Null,
+            },
+        );
+        m.insert(
+            "last".into(),
+            match &st.last {
+                Some(l) => last_json(l),
+                None => Value::Null,
+            },
+        );
+        let touched = stale_test(&st);
         let services: Vec<Value> = st
             .status
             .as_ref()
-            .map(|s| sorted(s).into_iter().map(container_json).collect())
+            .map(|s| {
+                sorted(s)
+                    .into_iter()
+                    .map(|c| {
+                        let stale = touched
+                            .as_ref()
+                            .is_some_and(|t| c.status != "running" && !t.contains(&c.service));
+                        container_json(c, stale)
+                    })
+                    .collect()
+            })
             .unwrap_or_default();
         m.insert("services".into(), Value::Array(services));
         if let Some(derived) = &st.derived {
@@ -647,7 +1056,7 @@ impl StackService {
         let ops = {
             let mut st = self.lock();
             let Some(ops) = st.ops.clone() else { return };
-            if st.probing {
+            if st.probing || st.waiting {
                 return;
             }
             st.probing = true;
@@ -702,6 +1111,209 @@ impl StackService {
         LoopGuard(self.clone())
     }
 
+    /// The operations the service was attached, for the lifecycle routes.
+    pub fn ops(&self) -> Option<Arc<dyn StackOps>> {
+        self.lock().ops.clone()
+    }
+
+    /// Runs one status read of the controller's own on the queue and takes its result as the current status (DSRV-STK-020).
+    // @spec DSRV-STK-020, DASH-HOST-STACK-015
+    pub async fn observed(&self, read: BoxFuture<'_, StackStatus>) -> StackStatus {
+        let _turn = self.chain.lock().await;
+        let s = read.await;
+        self.observe(s.clone()).await;
+        s
+    }
+
+    /// Runs one read on the queue, after every earlier one (DSRV-STK-020).
+    // @spec DSRV-STK-020, DASH-HOST-STACK-007
+    pub async fn exclusive(&self, read: BoxFuture<'_, StackStatus>) -> StackStatus {
+        let _turn = self.chain.lock().await;
+        read.await
+    }
+
+    fn now(&self) -> u64 {
+        self.o.now.as_ref().map_or_else(system_now, |f| f())
+    }
+
+    /// A phase change of the running action `kind`: a probe follows unless a launch's readiness wait polls (DASH-HOST-STACK-007).
+    // @spec DASH-HOST-STACK-007
+    pub fn on_phase(self: &Arc<Self>, kind: StackActionKind, phase: &str) {
+        {
+            let mut st = self.lock();
+            if st.action.as_ref().is_none_or(|a| a.kind != kind) {
+                return;
+            }
+            if let Some(a) = st.action.as_mut() {
+                a.phase = phase.to_string();
+            }
+            if matches!(kind, StackActionKind::Launch | StackActionKind::Rebuild)
+                && phase == "waiting"
+            {
+                st.waiting = true;
+            }
+        }
+        self.refresh();
+        if !self.lock().waiting {
+            let me = self.clone();
+            tokio::spawn(async move { me.probe().await });
+        }
+    }
+
+    /// One decoded output line of a launch's or rebuild's `up`. Today it feeds the stale marks alone; the progress record, the build
+    /// terminal and the log take it here in a later slice (DASH-HOST-STACK-011).
+    // @spec DASH-HOST-STACK-014
+    pub fn build_output(&self, kind: StackActionKind, event: &BuildEvent) {
+        let changed = {
+            let mut st = self.lock();
+            if st.action.as_ref().is_none_or(|a| a.kind != kind) {
+                return;
+            }
+            st.parser.as_mut().is_some_and(|p| p.push(event))
+        };
+        if changed {
+            self.refresh(); // a container line can end a container's stale mark
+        }
+    }
+
+    /// Validates a stack action and, when allowed, starts it on its own task (DASH-HOST-STACK-002 to -005, -009). The refusals are
+    /// checked in this order: the slot, Docker, the precondition, the lifecycle lock. `Err` is a lifecycle lock that cannot be taken at
+    /// all (DSRV-STK-017).
+    // @spec DASH-HOST-STACK-002, DASH-HOST-STACK-003, DASH-HOST-STACK-004, DASH-HOST-STACK-005, DASH-HOST-STACK-009
+    pub fn request(self: &Arc<Self>, kind: StackActionKind) -> Result<StackRequest, String> {
+        let refuse = |status: u16, detail: String| Ok(StackRequest::Refused { status, detail });
+        let ops = {
+            let st = self.lock();
+            if st.slot.is_some() {
+                drop(st);
+                return refuse(409, self.busy_detail());
+            }
+            let ready = st.status.as_ref().filter(|s| s.docker.ok);
+            let (Some(status), Some(ops)) = (ready, st.ops.clone()) else {
+                let detail = st.status.as_ref().and_then(|s| s.docker.detail.clone());
+                return refuse(503, detail.unwrap_or_else(|| NOT_PROBED.into()));
+            };
+            if kind == StackActionKind::Restart && stack_state(status, None) == StackState::Down {
+                return refuse(
+                    409,
+                    "the stack is down: nothing to restart; launch it first".into(),
+                );
+            }
+            if kind == StackActionKind::Consolidate
+                && status
+                    .services
+                    .iter()
+                    .any(|c| c.service == "memory" && c.status == "running")
+            {
+                return refuse(
+                    409,
+                    "the memory service is running and consolidates on its own; stop the stack (or memory) first".into(),
+                );
+            }
+            ops
+        };
+        let guard = match self.try_acquire(kind.as_str()) {
+            Ok(g) => g,
+            Err(Refusal::Busy) => return refuse(409, self.busy_detail()),
+            Err(Refusal::Failed(why)) => return Err(why),
+        };
+        {
+            let mut st = self.lock();
+            st.action = Some(Action {
+                kind,
+                phase: "starting".into(),
+                started_at: self.now(),
+            });
+            st.parser =
+                matches!(kind, StackActionKind::Launch | StackActionKind::Rebuild).then(|| {
+                    BuildProgress::new(
+                        service_manifest()
+                            .iter()
+                            .map(|d| d.compose_name.to_string())
+                            .chain(ONE_SHOTS.iter().map(|s| s.to_string()))
+                            .collect(),
+                    )
+                });
+        }
+        tracing::info!(kind = kind.as_str(), "stack {} started", kind.as_str());
+        self.refresh();
+        let me = self.clone();
+        tokio::spawn(
+            tracing::instrument::WithSubscriber::with_current_subscriber(async move {
+                me.run(kind, ops, guard).await
+            }),
+        );
+        Ok(StackRequest::Started(kind))
+    }
+
+    /// The action's work to its end, and what follows it: `last`, the slot and the lock freed, the log, the snapshot and a probe. A
+    /// panic of the work is a failed result.
+    // @spec DASH-HOST-STACK-006, DASH-HOST-STACK-009, DSRV-STK-016
+    async fn run(self: Arc<Self>, kind: StackActionKind, ops: Arc<dyn StackOps>, guard: SlotGuard) {
+        use futures_util::FutureExt;
+        let work = async {
+            match kind {
+                StackActionKind::Launch => Outcome::from(ops.launch().await),
+                StackActionKind::Rebuild => Outcome::from(ops.rebuild().await),
+                StackActionKind::Stop => Outcome::from(ops.stop_all().await),
+                StackActionKind::Restart => Outcome::from(ops.restart_all().await),
+                StackActionKind::Consolidate => {
+                    let r = ops.consolidate().await;
+                    Outcome {
+                        ok: r.ok,
+                        detail: r.detail,
+                        services: vec![],
+                    }
+                }
+            }
+        };
+        let res = match std::panic::AssertUnwindSafe(work).catch_unwind().await {
+            Ok(r) => r,
+            Err(p) => Outcome {
+                ok: false,
+                detail: Some(panic_message(p.as_ref())),
+                services: vec![],
+            },
+        };
+        let not_ready: Vec<ContainerStatus> = res
+            .services
+            .iter()
+            .filter(|c| !ONE_SHOTS.contains(&c.service.as_str()) && !is_ready(c))
+            .cloned()
+            .collect();
+        {
+            let mut st = self.lock();
+            st.last = Some(Last {
+                kind,
+                ok: res.ok,
+                detail: res.detail.clone(),
+                services: not_ready,
+                finished_at: self.now(),
+            });
+            st.action = None;
+            st.waiting = false;
+            st.parser = None;
+        }
+        drop(guard);
+        if res.ok {
+            tracing::info!(
+                kind = kind.as_str(),
+                detail = res.detail.as_deref(),
+                "stack {} finished",
+                kind.as_str()
+            );
+        } else {
+            tracing::warn!(
+                kind = kind.as_str(),
+                detail = res.detail.as_deref(),
+                "stack {} failed",
+                kind.as_str()
+            );
+        }
+        self.refresh();
+        self.probe().await;
+    }
+
     /// Claims the one action slot for a per-service lifecycle request; dropping the guard frees it. `None` when busy.
     // @spec DASH-HOST-STACK-003, DASH-HOST-STACK-009, DSRV-STK-012
     pub fn try_acquire(self: &Arc<Self>, kind: &str) -> Result<SlotGuard, Refusal> {
@@ -710,14 +1322,14 @@ impl StackService {
             return Err(Refusal::Busy);
         }
         st.foreign = None;
-        let held = match self.o.lock.as_ref().map(|l| l.try_acquire(kind)) {
+        let held = match self.o.lock.as_ref().map(|l| l.try_acquire_detailed(kind)) {
             None => None,
             Some(Ok(Acquire::Acquired(g))) => Some(g),
             Some(Ok(Acquire::Busy { detail, .. })) => {
                 st.foreign = Some(detail);
                 return Err(Refusal::Busy);
             }
-            Some(Err(detail)) => return Err(Refusal::Failed(detail)),
+            Some(Err(e)) => return Err(Refusal::Failed(lock_error_text(&e))),
         };
         st.slot = Some(kind.to_string());
         Ok(SlotGuard {
@@ -814,5 +1426,44 @@ impl StackSource for StackService {
             }
         };
         with_container_restarts(services, &status)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn err(step: LockStep, errno: Option<i32>) -> LockError {
+        LockError {
+            step,
+            path: PathBuf::from("/r/data/control.lock"),
+            source: errno.map(std::io::Error::from_raw_os_error),
+        }
+    }
+
+    // @spec DSRV-STK-017
+    #[test]
+    fn a_lock_error_reads_as_the_error_the_node_lock_throws() {
+        let text = |step, errno| lock_error_text(&err(step, errno));
+        assert_eq!(
+            text(LockStep::CreateFile, Some(libc::EACCES)),
+            "Error: EACCES: permission denied, open '/r/data/control.lock'"
+        );
+        assert_eq!(
+            text(LockStep::CreateDir, Some(libc::EROFS)),
+            "Error: EROFS: read-only file system, mkdir '/r/data/control.lock'"
+        );
+        // A failed `writeSync` names no path.
+        assert_eq!(
+            text(LockStep::WriteFile, Some(libc::ENOSPC)),
+            "Error: ENOSPC: no space left on device, write"
+        );
+        // Three attempts that found the file and none that created it.
+        assert_eq!(
+            text(LockStep::Retries, None),
+            "Error: cannot take the lifecycle lock /r/data/control.lock"
+        );
+        // An errno the table lacks keeps the operating system's text.
+        assert!(text(LockStep::CreateFile, Some(libc::EDQUOT)).starts_with("Error: "));
     }
 }

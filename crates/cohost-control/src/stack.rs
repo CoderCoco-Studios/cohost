@@ -318,6 +318,17 @@ pub struct StackController<E, S> {
     on_output: Option<OnBuildOutput>,
     clock: Arc<dyn Clock + Send + Sync>,
     warn: Arc<dyn Fn(&str) + Send + Sync>,
+    hooks: Option<Arc<dyn StatusHooks>>,
+}
+
+/// What a caller wraps around the controller's own status reads, as a subclass of the TypeScript controller overrides `status` and
+/// `statusWithRestarts` (CTRL-STACK-058). The launch's removal probe and the plain read inside `status_with_restarts` are no such read.
+pub trait StatusHooks: Send + Sync {
+    /// Runs one status read of the controller's own, `status` (the launch readiness wait's and a restart-all's included), and may
+    /// serialise it and take its result.
+    fn observed<'a>(&'a self, read: BoxFuture<'a, StackStatus>) -> BoxFuture<'a, StackStatus>;
+    /// Runs one `status_with_restarts` read, whose plain status read inside it never goes through `observed`.
+    fn exclusive<'a>(&'a self, read: BoxFuture<'a, StackStatus>) -> BoxFuture<'a, StackStatus>;
 }
 
 /// A failed command: the detail, and the exec error behind it when there was one.
@@ -349,7 +360,14 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
             on_output: o.on_output,
             clock: o.clock.unwrap_or_else(|| Arc::new(SystemClock)),
             warn,
+            hooks: None,
         }
+    }
+
+    /// The controller with `hooks` around its status reads (CTRL-STACK-058).
+    pub fn with_status_hooks(mut self, hooks: Arc<dyn StatusHooks>) -> Self {
+        self.hooks = Some(hooks);
+        self
     }
 
     fn phase(&self, kind: StackActionKind, phase: &str) {
@@ -395,8 +413,16 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
         }
     }
 
-    // @spec CTRL-STACK-008
+    // @spec CTRL-STACK-008, CTRL-STACK-058
     pub async fn status(&self) -> StackStatus {
+        match &self.hooks {
+            None => self.plain_status().await,
+            Some(h) => h.observed(Box::pin(self.plain_status())).await,
+        }
+    }
+
+    /// The status read itself; `status_with_restarts` reads it through here so the hooks' `observed` sees only the callers of `status`.
+    async fn plain_status(&self) -> StackStatus {
         match self
             .compose(
                 &["ps", "--all", "--format", "json"],
@@ -438,9 +464,16 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
     /// `status` plus each container's Compose restart count and isolation overrides, read with two more fixed commands (`ps -q`, then
     /// one `docker inspect` over the ids it printed). A failure of either leaves the status as `status` returned it. The inspect
     /// output holds every container's whole environment, tokens included: only the isolation data is kept from it.
-    // @spec CTRL-STACK-014, CTRL-STACK-016
+    // @spec CTRL-STACK-014, CTRL-STACK-016, CTRL-STACK-058
     pub async fn status_with_restarts(&self) -> StackStatus {
-        let st = self.status().await;
+        match &self.hooks {
+            None => self.read_with_restarts().await,
+            Some(h) => h.exclusive(Box::pin(self.read_with_restarts())).await,
+        }
+    }
+
+    async fn read_with_restarts(&self) -> StackStatus {
+        let st = self.plain_status().await;
         if !st.docker.ok {
             return st;
         }
@@ -564,7 +597,8 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
             .map(|s| s.service)
             .filter(|s| plan.derivation.iter().any(|d| d.service == *s && !d.on))
             .collect();
-        let st = self.status().await;
+        // The plain read: the removal probe is not one of the reads the hooks observe (CTRL-STACK-058).
+        let st = self.plain_status().await;
         if !st.docker.ok {
             let names = if off.is_empty() {
                 "none".to_string()

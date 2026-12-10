@@ -306,7 +306,8 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         Some(d) => d,
         None => cohost_config::paths::data_dir().map_err(|e| StartError::Settings(e.message))?,
     };
-    let key_file = options.key_file;
+    let key_file = options.key_file.clone();
+    let stack_key_file = options.key_file;
     let dir = data_dir.clone();
     let models_data_dir = data_dir.clone();
     let (settings, store) = tokio::task::spawn_blocking(move || read_settings(dir, key_file))
@@ -331,6 +332,8 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
     // The stack, when the options carry one: its controller is built before anything runs, so a refusal (DSRV-STK-002) ends the start
     // with nothing started. The feed's bus state reaches the service through a cell filled once the feed exists.
     let feed_cell: Arc<OnceLock<Feed>> = Arc::new(OnceLock::new());
+    let bus_cell: crate::stack::BusCell = Arc::new(OnceLock::new());
+    let service_cell: crate::stack::ServiceCell = Arc::new(OnceLock::new());
     let stack = match options.stack {
         None => None,
         Some(config) => {
@@ -340,6 +343,11 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
                 root: root.clone(),
                 store: store.clone(),
                 env,
+                data_dir: models_data_dir.clone(),
+                key_file: stack_key_file,
+                advanced: options.flags.advanced,
+                bus: bus_cell.clone(),
+                service: service_cell.clone(),
             };
             let ops = (config.make)(&ctx).map_err(StartError::Stack)?;
             let cell = feed_cell.clone();
@@ -355,7 +363,9 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
                 pid: None,
                 derive: Some(store_derivation(store.clone())),
                 probe: config.probe.unwrap_or(Duration::from_millis(PROBE_MS)),
+                now: config.now,
             });
+            let _ = service_cell.set(Arc::downgrade(&service));
             service.attach(ops);
             Some(service)
         }
@@ -424,7 +434,9 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         (bus, heartbeat, (feed, queue_cap, relay), viewers)
     });
     let (feed, queue_cap, relay) = feed;
+    let _ = bus_cell.set(bus.clone());
     let app = Arc::new(App {
+        stack: stack.clone(),
         gate: Gate::new(store.clone()),
         links: UnlockLinks::new(),
         ui_dir: options.ui_dir.unwrap_or_else(|| locate_ui_dir(&cwd)),

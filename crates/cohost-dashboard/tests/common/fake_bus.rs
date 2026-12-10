@@ -34,6 +34,8 @@ struct State {
     /// The uploads stored, as `(id, bytes, ttl in ms)`.
     uploads: Vec<(String, Vec<u8>, u64)>,
     closed: bool,
+    /// The consumer groups reset, in order.
+    resets: Vec<String>,
     /// The avatar-frame read the relay started: its generation and handler; the starts and the stops that ended a running read.
     frames: Option<(u64, FrameHandler)>,
     frame_gen: u64,
@@ -254,6 +256,10 @@ impl FakeBus {
             .count()
     }
 
+    pub fn resets(&self) -> Vec<String> {
+        self.state.lock().unwrap().resets.clone()
+    }
+
     pub fn is_closed(&self) -> bool {
         self.state.lock().unwrap().closed
     }
@@ -264,6 +270,11 @@ fn down() -> BusError {
 }
 
 impl BusPort for FakeBus {
+    fn reset_group(&self, group: &str) -> BoxFut<'_, Result<(), BusError>> {
+        self.state.lock().unwrap().resets.push(group.to_string());
+        Box::pin(async { Ok(()) })
+    }
+
     fn tail_avatar_frames(&self, handler: FrameHandler) -> FrameStop {
         let mut s = self.state.lock().unwrap();
         s.frame_starts += 1;

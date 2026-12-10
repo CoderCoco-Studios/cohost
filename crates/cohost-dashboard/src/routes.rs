@@ -55,6 +55,9 @@ pub struct App {
     pub secret_hooks: Arc<dyn crate::secrets::SecretHooks>,
     /// The model store and the applied view the model routes answer from (DSRV-RTE-095); the one the host holds.
     pub models: Arc<crate::avatar::AvatarModels>,
+    /// The stack service the action routes run over (DSRV-STK-001); none when the server was given no stack, and then they answer 503
+    /// (DSRV-STK-014).
+    pub stack: Option<Arc<crate::stack::StackService>>,
 }
 
 /// Why a handler did not produce its answer.
@@ -97,6 +100,7 @@ pub(crate) fn errno_text(n: i32) -> Option<(&'static str, &'static str)> {
         libc::ENOMEM => ("ENOMEM", "not enough memory"),
         libc::EACCES => ("EACCES", "permission denied"),
         libc::EBUSY => ("EBUSY", "resource busy or locked"),
+        libc::EEXIST => ("EEXIST", "file already exists"),
         libc::ENOTDIR => ("ENOTDIR", "not a directory"),
         libc::EISDIR => ("EISDIR", "illegal operation on a directory"),
         libc::EINVAL => ("EINVAL", "invalid argument"),
@@ -161,7 +165,13 @@ pub(crate) async fn to_the_end<T: Send + 'static>(
     // The task logs to the subscriber the request's own does, as a spawned task does not inherit a scoped one.
     tokio::spawn(tracing::instrument::WithSubscriber::with_current_subscriber(work))
         .await
-        .unwrap_or_else(|e| Err(Fail::Error(e.to_string())))
+        .unwrap_or_else(|e| {
+            // A panic is the error Node's handler would have thrown: `String(err)`, `Error: <message>`.
+            Err(Fail::Error(match e.try_into_panic() {
+                Ok(p) => format!("Error: {}", crate::stack::panic_message(p.as_ref())),
+                Err(e) => e.to_string(),
+            }))
+        })
 }
 
 /// The routes in the order the Node server tries them: the UI, the avatar page, the renderer's status, the docs, the unlock routes, `/health`, and the 404 for the rest.
@@ -234,6 +244,9 @@ async fn route(
     }
     if crate::model_routes::is_upload(parts, target) {
         return crate::model_routes::upload(app, parts, body, target).await;
+    }
+    if crate::stack_routes::is_stack_route(parts, target) {
+        return crate::stack_routes::handle_stack(app, parts, body, target).await;
     }
     if let Some(r) = crate::viewers::handle_viewers(app, parts, body, target).await {
         return r;

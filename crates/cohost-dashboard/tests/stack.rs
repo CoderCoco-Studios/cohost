@@ -9,9 +9,10 @@ mod common;
 use cohost_control::compose::{
     OPTIONAL_SERVICES, ServiceDerivation, StackReader, derive_optional_services,
 };
+use cohost_control::controller::{ActionOptions, ControlResult, LifecycleAction, RuntimeResult};
 use cohost_control::exec::{Exec, ExecError, ExecOptions, ExecOutput};
 use cohost_control::lock::{Acquire, LifecycleLock, LockOptions};
-use cohost_control::stack::{ContainerStatus, DockerState, StackStatus};
+use cohost_control::stack::{ContainerStatus, DockerState, StackResult, StackStatus};
 use cohost_dashboard::args::DashboardFlags;
 use cohost_dashboard::avatar::{AvatarHost, AvatarModels};
 use cohost_dashboard::bus::{BoxFut, BusPort};
@@ -109,6 +110,29 @@ impl StackOps for FakeOps {
     fn status_with_restarts(&self) -> BoxFut<'_, StackStatus> {
         Box::pin(self.read("statusWithRestarts"))
     }
+    fn launch(&self) -> BoxFut<'_, StackResult> {
+        unreachable!("this fake runs no action")
+    }
+    fn rebuild(&self) -> BoxFut<'_, StackResult> {
+        unreachable!("this fake runs no action")
+    }
+    fn stop_all(&self) -> BoxFut<'_, StackResult> {
+        unreachable!("this fake runs no action")
+    }
+    fn restart_all(&self) -> BoxFut<'_, StackResult> {
+        unreachable!("this fake runs no action")
+    }
+    fn consolidate(&self) -> BoxFut<'_, RuntimeResult> {
+        unreachable!("this fake runs no action")
+    }
+    fn lifecycle(
+        &self,
+        _action: LifecycleAction,
+        _id: &str,
+        _opts: ActionOptions,
+    ) -> BoxFut<'_, ControlResult> {
+        unreachable!("this fake runs no action")
+    }
 }
 
 fn bus_cell() -> Arc<Mutex<BusReach>> {
@@ -123,6 +147,7 @@ fn options(bus: &Arc<Mutex<BusReach>>) -> StackServiceOptions {
         pid: Some(4242),
         derive: None,
         probe: Duration::from_millis(5000),
+        now: None,
     }
 }
 
@@ -969,7 +994,13 @@ fn a_lifecycle_lock_that_cannot_be_taken_at_all_is_a_failure_apart_from_busy_and
     let Err(Refusal::Failed(why)) = svc.try_acquire("service-start") else {
         panic!("a lock that cannot be taken is not a busy answer");
     };
-    assert!(why.contains("cannot create"), "{why}");
+    assert_eq!(
+        why,
+        format!(
+            "Error: ENOTDIR: not a directory, mkdir '{}'",
+            file.join("sub").display()
+        )
+    );
     assert_eq!(svc.busy_kind(), None);
     // A busy slot and a busy lock stay busy.
     let free = with_lock(lock_in(dir.path(), "dashboard", 4242));
@@ -1238,7 +1269,17 @@ fn context(env: BTreeMap<String, String>) -> (tempfile::TempDir, StackContext) {
     let dir = tempfile::tempdir().unwrap();
     let store = open_store(dir.path());
     let root = dir.path().to_path_buf();
-    (dir, StackContext { root, store, env })
+    let ctx = StackContext {
+        data_dir: root.clone(),
+        key_file: None,
+        advanced: false,
+        bus: Default::default(),
+        service: Default::default(),
+        root,
+        store,
+        env,
+    };
+    (dir, ctx)
 }
 
 /// A directory holding an executable `docker` that nothing here ever runs.

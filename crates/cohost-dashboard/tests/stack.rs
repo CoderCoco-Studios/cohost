@@ -21,9 +21,9 @@ use cohost_dashboard::feed::{BusReach, FeedConfig, StackSource};
 use cohost_dashboard::listeners::Timeouts;
 use cohost_dashboard::locations::Surroundings;
 use cohost_dashboard::stack::{
-    Derive, LoopGuard, NOT_PROBED, Read, Refusal, Sleep, StackConfig, StackContext, StackOps,
-    StackService, StackServiceOptions, StoreStackReader, derivation_over, is_test_harness,
-    lossy_env, read_settings, refuse_outside_temp, settings_from, stack_refusal,
+    Derive, LoopGuard, NOT_PROBED, Read, Refusal, Sleep, StackConfig, StackOps, StackService,
+    StackServiceOptions, StoreStackReader, derivation_over, is_test_harness, lossy_env,
+    read_settings, refuse_outside_temp, settings_from, stack_refusal,
 };
 use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::error::StoreError;
@@ -1290,23 +1290,6 @@ fn a_temporary_directory_that_is_the_root_or_cannot_be_resolved_refuses_every_pa
     assert!(refused(inside.to_str().unwrap(), Path::new("/")).contains("temporary directory"));
     let gone = temp.join("not-made");
     assert!(refused(inside.to_str().unwrap(), &gone).contains("temporary directory"));
-}
-
-fn context(env: BTreeMap<String, String>) -> (tempfile::TempDir, StackContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = open_store(dir.path());
-    let root = dir.path().to_path_buf();
-    let ctx = StackContext {
-        data_dir: root.clone(),
-        key_file: None,
-        advanced: false,
-        bus: Default::default(),
-        service: Default::default(),
-        root,
-        read: cohost_dashboard::stack::read_of(store),
-        env,
-    };
-    (dir, ctx)
 }
 
 /// A directory holding an executable `docker` that nothing here ever runs.

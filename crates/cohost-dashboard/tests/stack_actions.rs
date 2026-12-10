@@ -1778,7 +1778,7 @@ async fn a_failed_audit_publish_is_logged_as_a_warning_with_the_error_and_the_re
     assert_eq!(r.status, 200);
     // Node awaits the audit before it answers, and so does this server; the wait is on the log's own write, not on the order.
     let lost = |e: &Value| e["msg"] == "could not publish service.lifecycle";
-    let entries = out.until_entries(|all| all.iter().any(|e| lost(e))).await;
+    let entries = out.until_entries(|all| all.iter().any(lost)).await;
     let warned: Vec<Value> = entries.into_iter().filter(|e| lost(e)).collect();
     assert_eq!(warned.len(), 1, "{warned:?}");
     assert_eq!(warned[0]["level"], 40, "a warning");

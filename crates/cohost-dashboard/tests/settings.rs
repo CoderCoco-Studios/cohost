@@ -949,7 +949,7 @@ async fn an_expressions_save_whose_client_goes_away_while_its_write_waits_still_
     )
     .await;
     // The body is read and the write is waiting on the lock: the client goes away.
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    until_a_write_waits(&s.store).await;
     drop(client);
     tokio::time::sleep(Duration::from_millis(100)).await;
     lock.execute_batch("ROLLBACK").unwrap();

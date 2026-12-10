@@ -125,6 +125,27 @@ pub fn check_temp_root(root: &Path, tmp: &Path) -> Result<(), String> {
     }
 }
 
+/// Returns once the server is waiting in a write of the store: the store's mutex, which a write attempt holds for as long as it waits on
+/// the file's lock, is held at five polls running (the reads the server makes before it hold it for a moment only). A test that holds
+/// the file's write lock calls this after it sends the request, so that what it does next happens with the body read and the write
+/// waiting, on a machine as slow as it is. The thirty seconds bound only ends a test that never gets there.
+pub async fn until_a_write_waits(store: &Mutex<Store>) {
+    let start = std::time::Instant::now();
+    let mut held = 0;
+    while held < 5 {
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "the server never waited in a write"
+        );
+        if matches!(store.try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
+            held += 1;
+        } else {
+            held = 0;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// One request that is sent whole on its own connection, which is returned open with no answer read: the test closes it by dropping it.
 pub async fn send_whole(
     port: u16,

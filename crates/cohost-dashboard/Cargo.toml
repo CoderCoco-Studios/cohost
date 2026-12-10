@@ -18,8 +18,8 @@ cohost-config = { path = "../cohost-config" }
 cohost-store = { path = "../cohost-store" }
 cohost-control = { path = "../cohost-control" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
-hyper = { version = "1.13.1", features = ["server", "http1"] }
-hyper-util = { version = "0.1.21", features = ["tokio", "service"] }
+hyper = { version = "1.13.1", features = ["server", "http1", "client"] }
+hyper-util = { version = "0.1.21", features = ["tokio", "service", "client-legacy"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 http-body-util = "0.1.5"
 tracing = "0.1.44"
@@ -33,6 +33,7 @@ base64 = "0.23.1"
 getrandom = "0.4.4"
 cohost-bus = { path = "../cohost-bus" }
 futures-util = "0.3.34"
+bytes = "1.12.2"
 
 [dev-dependencies]
 futures-util = "0.3.34"

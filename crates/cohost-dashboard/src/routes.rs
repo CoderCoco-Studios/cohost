@@ -35,6 +35,10 @@ pub struct App {
     pub urls: ServiceUrls,
     /// The live feed, whose `services` snapshot `GET /services` answers.
     pub feed: Feed,
+    /// The voice service's address, from the environment (DSRV-RTE-006).
+    pub voice_url: String,
+    /// The client of the services' own servers, with its limits (DSRV-UP-001).
+    pub upstream: crate::upstream::Upstream,
 }
 
 /// Why a handler did not produce its answer.
@@ -164,6 +168,9 @@ async fn route(
         return r;
     }
     if let Some(r) = crate::reads::handle_reads(app, parts, &target.path).await {
+        return r;
+    }
+    if let Some(r) = crate::proxy::handle_proxies(app, parts, &target.path).await {
         return r;
     }
     if target.path == "/health" {

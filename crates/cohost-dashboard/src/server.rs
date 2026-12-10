@@ -207,6 +207,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
             sink.dispatch()
         }
     };
+    tracing::dispatcher::with_default(&dispatch, crate::urls::warn_unusable_from_env);
     let cwd = std::env::current_dir().map_err(|e| StartError::Settings(e.to_string()))?;
     let bind = options
         .flags
@@ -242,6 +243,8 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         advanced: options.flags.advanced,
         urls: service_urls_from_env(),
         feed: feed.clone(),
+        voice_url: crate::urls::voice_url_from_env(),
+        upstream: crate::upstream::Upstream::default(),
     });
     let router = routes::router(app.clone()).layer(axum::Extension(FeedState {
         feed: feed.clone(),

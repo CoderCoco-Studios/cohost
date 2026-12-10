@@ -28,10 +28,10 @@ Prefix `DASH-SRV`. Design: [server-design.md](server-design.md). Verified agains
 
 ## Audio proxy and sink
 
-- [x] **DASH-SRV-SINK-001**: When `GET /audio/<path>` is requested, the dashboard shall fetch `<urls.voice()>/audio/<path>` and return the upstream status and content-type (default `audio/wav`) with `cache-control: no-store`. <!-- openspec: dashboard § Audio sink --> <!-- test: services/dashboard/test/routes.test.ts -->
+- [x] **DASH-SRV-SINK-001**: When a `GET` request's path (the query string dropped) starts with `/audio/`, the dashboard shall fetch the voice service's address (DASH-SRV-SINK-004) followed by that path, with none of the request's headers, and answer with the upstream status, the upstream `content-type` (default `audio/wav`) and `cache-control: no-store`, and with no other upstream header. <!-- openspec: dashboard § Audio sink --> <!-- test: services/dashboard/test/routes.test.ts, crates/cohost-dashboard/tests/upstreams.rs, services/dashboard/test/conformance/upstreams.test.ts -->
 - [x] **DASH-SRV-SINK-002**: When `POST /sink` carries `{event: "playing", id, seq}`, the dashboard shall publish `voice.playing {id, seq, sink: "dashboard"}`; when it carries `{event: "done", id, seq}`, it shall publish `voice.done {id, seq, sink: "dashboard"}`; in both cases it shall respond 204. <!-- openspec: dashboard § Audio sink --> <!-- test: services/dashboard/test/routes.test.ts -->
 - [x] **DASH-SRV-SINK-003**: If `POST /sink` carries an `event` other than `playing` or `done`, then the dashboard shall respond 400 and publish nothing. <!-- openspec: dashboard § Audio sink --> <!-- test: services/dashboard/test/routes.test.ts -->
-- [x] **DASH-SRV-SINK-004**: When `VOICE_URL` is not set, the dashboard shall proxy audio from voice's loopback address `http://127.0.0.1:<VOICE_PORT>` (port default 8700), as resolved by `urls.voice()`. <!-- openspec: dashboard § Audio sink --> <!-- test: packages/config/test/config.test.ts -->
+- [x] **DASH-SRV-SINK-004**: When `VOICE_URL` is not set, the dashboard shall proxy audio from voice's loopback address `http://127.0.0.1:<VOICE_PORT>` (port default 8700) as the address of voice (CFG-URL-002). <!-- openspec: dashboard § Audio sink --> <!-- test: packages/config/test/config.test.ts, crates/cohost-dashboard/tests/urls.rs -->
 
 ## WebSocket feed
 

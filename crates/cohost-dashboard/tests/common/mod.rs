@@ -2,6 +2,7 @@
 //! route tests share: a settings store with a control token, the app over it, a raw HTTP client and a captured log.
 #![allow(dead_code)]
 pub mod fake_bus;
+pub mod fake_upstream;
 use cohost_config::egress::ServiceUrls;
 use cohost_dashboard::access::{Gate, UnlockLinks};
 use cohost_dashboard::feed::{Feed, FeedOptions};
@@ -90,6 +91,8 @@ pub fn build_app(
         advanced: false,
         urls: default_urls(),
         feed: Feed::new(FeedOptions::new(fake_bus::FakeBus::new())),
+        voice_url: "http://127.0.0.1:8700".into(),
+        upstream: Default::default(),
     }
 }
 

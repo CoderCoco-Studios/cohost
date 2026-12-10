@@ -1836,3 +1836,63 @@ async fn a_restart_all_over_the_real_controller_restarts_each_running_applicatio
     );
     assert!(events.iter().all(|e| e["action"] == "restart"));
 }
+
+// @spec DSRV-STK-023, DASH-HOST-FEED-013, DASH-HOST-FEED-014, DASH-HOST-FEED-017
+#[tokio::test]
+async fn a_launch_on_a_started_server_reaches_a_page_as_an_empty_reset_then_stack_progress_and_a_page_that_joins_gets_both_after_the_stack()
+ {
+    use cohost_dashboard::feed::{Outbox, QUEUE_CAP};
+    let ops = ActionOps::new(up());
+    let s = over_ops(&ops, Setup::default()).await;
+    let feed = s.handle.feed();
+    let first = Outbox::new(QUEUE_CAP);
+    feed.connect(false, first.clone()).expect("the feed runs");
+    let kinds = |texts: Vec<String>| -> Vec<String> {
+        texts
+            .iter()
+            .map(|t| {
+                let v: Value = serde_json::from_str(t).unwrap();
+                match v["type"].as_str().unwrap() {
+                    "stack-log" if v["reset"] == true => format!("reset {}", v["seq"]),
+                    k => k.to_string(),
+                }
+            })
+            .collect()
+    };
+    assert_eq!(
+        kinds(first.drain()),
+        ["services", "stack"],
+        "no record, no progress and no log"
+    );
+    let r = post(s.port, "/stack/launch", true, "").await;
+    assert_eq!(r.status, 202);
+    tokio::time::timeout(Duration::from_secs(30), ops.entered.notified())
+        .await
+        .unwrap();
+    let sent = kinds(first.drain());
+    let at = |k: &str| {
+        sent.iter()
+            .position(|x| x == k)
+            .unwrap_or_else(|| panic!("{k} in {sent:?}"))
+    };
+    assert!(
+        at("reset 0") < at("stack-progress"),
+        "the empty snapshot comes before the first stack-progress: {sent:?}"
+    );
+    let late = Outbox::new(QUEUE_CAP);
+    feed.connect(false, late.clone()).expect("the feed runs");
+    assert_eq!(
+        kinds(late.drain()),
+        ["services", "stack", "stack-progress", "reset 0"]
+    );
+    let lan = Outbox::new(QUEUE_CAP);
+    feed.connect(true, lan.clone()).expect("the feed runs");
+    assert_eq!(
+        kinds(lan.drain()),
+        ["services", "stack"],
+        "a redacted page gets neither"
+    );
+    ops.finish(ok());
+    let svc = s.handle.stack().unwrap().clone();
+    idle(&svc).await;
+}

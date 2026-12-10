@@ -86,4 +86,19 @@ conformance("stack and lifecycle POSTs against the daemon's fake docker", {}, (s
     sameAsNode(kind, "503 launch", shape(r));
     for (const k of STACK.slice(1)) sameAsNode(kind, `503 ${k}`, shape(await post(port, `/stack/${k}`)));
   });
+
+  // @spec DASH-HOST-STACK-021, DASH-HOST-STACK-022, DSRV-STK-024
+  test("GET /stack/log with no build is the gated 404 `no build log` on both servers, and the LAN listener answers it 404", async () => {
+    const port = server().port;
+    const bare = await request(port, "/stack/log");
+    assert.equal(bare.status, 401);
+    assert.equal(bare.header("www-authenticate"), "Bearer");
+    sameAsNode(kind, "401 stack log", shape(bare));
+    const none = await request(port, "/stack/log", { headers: bearer });
+    assert.equal(none.status, 404);
+    assert.equal(none.text, '{"ok":false,"detail":"no build log"}');
+    assert.equal(none.header("cache-control"), "no-store");
+    sameAsNode(kind, "404 stack log", shape(none));
+    sameAsNode(kind, "lan stack log", shape(await request(server().lanPort, "/stack/log", { headers: bearer })));
+  });
 });

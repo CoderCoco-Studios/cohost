@@ -134,7 +134,7 @@ impl std::fmt::Display for StartError {
 impl std::error::Error for StartError {}
 
 pub struct Handle {
-    stack: Option<(Arc<StackService>, crate::stack::Subscription)>,
+    stack: Option<(Arc<StackService>, [crate::stack::Subscription; 3])>,
     /// Ends the probe loop when the handle is dropped without `stop`.
     _probe: Option<crate::stack::LoopGuard>,
     models: Arc<AvatarModels>,
@@ -183,9 +183,11 @@ impl Handle {
     /// (DSRV-WS-008), closes both listeners and then the bus, as the Node server's shutdown does in that order.
     // @spec DSRV-HB-003, DSRV-WS-008, DSRV-WS-015, DASH-SRV-HTTP-010
     pub async fn stop(self) {
-        if let Some((stack, listener)) = &self.stack {
+        if let Some((stack, [change, progress, log])) = &self.stack {
             stack.stop().await;
-            stack.off_change(*listener);
+            stack.off_change(*change);
+            stack.off_progress(*progress);
+            stack.off_log(*log);
         }
         self.heartbeat.stop().await;
         // The relay first: it refuses every later upgrade and drops its sockets (DSRV-WS-015). Then the listeners, so no upgrade is
@@ -490,9 +492,13 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
     heartbeat.ready();
     let stack = stack.map(|s| {
         let told = feed.clone();
-        let listener = s.on_change(Arc::new(move |_| told.stack_changed()));
+        let change = s.on_change(Arc::new(move |_| told.stack_changed()));
+        let told = feed.clone();
+        let progress = s.on_progress(Arc::new(move |p| told.stack_progress(p.clone())));
+        let told = feed.clone();
+        let log = s.on_log(Arc::new(move |m| told.stack_log(m.clone())));
         s.start();
-        (s, listener)
+        (s, [change, progress, log])
     });
     let ip = listeners.full_addr.ip();
     let host = if ip.is_ipv6() {

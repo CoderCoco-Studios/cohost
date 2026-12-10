@@ -1025,8 +1025,8 @@ async fn stopping_the_service_waits_until_its_loop_has_ended() {
     svc.stop().await;
     assert_eq!(
         (Arc::strong_count(&svc), Arc::weak_count(&svc)),
-        (1, 0),
-        "the loop's task is gone when stop has answered"
+        (1, 1),
+        "the loop's task is gone when stop has answered; the one weak count is the service's own handle for its tasks"
     );
 }
 

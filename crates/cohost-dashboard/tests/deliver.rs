@@ -19,7 +19,7 @@ use cohost_control::provision::{
 use cohost_control::stack::{DockerState, StackResult, StackStatus};
 use cohost_dashboard::args::DashboardFlags;
 use cohost_dashboard::bus::{BoxFut, BusPort};
-use cohost_dashboard::deliver::{Claim, Redeliver, Redeliverer, RedelivererDeps, Sets};
+use cohost_dashboard::deliver::{Acquire, Redeliver, Redeliverer, RedelivererDeps, Sets};
 use cohost_dashboard::feed::{BusReach, FeedConfig};
 use cohost_dashboard::listeners::Timeouts;
 use cohost_dashboard::stack::{StackConfig, StackOps, StackService, StackServiceOptions};
@@ -166,7 +166,7 @@ fn rig() -> Rig {
         })
     });
     let me = s.clone();
-    let acquire: Arc<dyn Fn(&str) -> Option<Claim> + Send + Sync> = Arc::new(move |kind: &str| {
+    let acquire: Acquire = Arc::new(move |kind: &str| {
         if me.held.load(Ordering::SeqCst) {
             return None;
         }
@@ -635,7 +635,6 @@ async fn a_run_is_skipped_while_a_lifecycle_action_or_another_process_holds_the_
     // A lifecycle request of this process holds the slot.
     let guard = svc
         .try_acquire("service-restart")
-        .ok()
         .expect("the slot is free");
     r.start().await;
     assert_eq!(ops.calls(), vec![]);
@@ -789,9 +788,8 @@ async fn no_log_line_holds_a_credential_value_though_the_delivery_wrote_one_and_
             "{text}"
         );
         assert!(!text.contains(SECRET), "a log line holds the value: {text}");
-        assert_eq!(
+        assert!(
             std::fs::read_dir(root.path()).unwrap().count() > 0,
-            true,
             "the control plane recorded under the temporary root only"
         );
     }
@@ -1100,9 +1098,12 @@ async fn stopping_the_server_neither_waits_for_a_run_in_progress_nor_cancels_it_
 
 // --- the real controller over a scripted executor
 
+/// One program run: its name, its arguments and its standard input.
+type Call = (String, Vec<String>, Option<String>);
+
 #[derive(Clone, Default)]
 struct Script {
-    calls: Arc<Mutex<Vec<(String, Vec<String>, Option<String>)>>>,
+    calls: Arc<Mutex<Vec<Call>>>,
     /// The containers `compose ps` lists, as `inspect` lines.
     containers: Arc<Mutex<Vec<String>>>,
 }

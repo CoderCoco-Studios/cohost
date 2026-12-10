@@ -241,7 +241,7 @@ fn exit_code(s: Started) -> i32 {
     }
 }
 
-// @spec DASH-SRV-HTTP-016, DSRV-START-001, DSRV-START-005, DASH-SHELL-UNL-001
+// @spec DASH-SRV-HTTP-016, DSRV-START-001, DASH-SHELL-UNL-001
 #[tokio::test]
 async fn a_usable_store_starts_normal_operation_with_the_unlock_line_on_standard_output_and_not_in_the_log()
  {
@@ -392,7 +392,7 @@ async fn a_store_left_with_no_verifier_by_a_restore_of_an_older_backup_is_refuse
     );
 }
 
-// @spec STORE-OUT-002, STORE-PROJ-006, DSRV-START-005
+// @spec STORE-OUT-002, STORE-PROJ-006, DSRV-START-005, DSRV-START-018
 #[tokio::test]
 async fn a_reflection_outbox_present_at_start_is_applied_and_the_personality_projections_rewritten()
 {
@@ -464,7 +464,7 @@ async fn a_reflection_outbox_present_at_start_is_applied_and_the_personality_pro
     running.handle.stop().await;
 }
 
-// @spec STORE-DB-008, DSRV-START-005
+// @spec STORE-DB-008, DSRV-START-019
 #[tokio::test]
 async fn the_days_first_start_takes_a_backup_of_the_store_and_a_second_start_that_day_takes_none() {
     let rig = usable();
@@ -841,7 +841,7 @@ fn quick(
     })
 }
 
-// @spec DSRV-PROC-005, DSRV-PROC-006, DSRV-PROC-007
+// @spec DSRV-PROC-005, DSRV-PROC-006, DSRV-PROC-007, DSRV-PROC-014
 #[tokio::test(start_paused = true)]
 async fn each_shutdown_phase_has_node_s_own_bound_so_a_hung_phase_takes_nothing_from_the_next() {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -972,7 +972,7 @@ impl cohost_control::exec::Exec for Blocking {
     }
 }
 
-// @spec DSRV-PROC-009, DSRV-PROC-010
+// @spec DSRV-PROC-003, DSRV-PROC-009
 #[test]
 fn a_lifecycle_action_still_running_at_shutdown_is_not_waited_for_and_its_command_is_dropped_with_the_runtime()
  {

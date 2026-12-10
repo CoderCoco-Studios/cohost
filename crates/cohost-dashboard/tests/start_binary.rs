@@ -307,7 +307,7 @@ fn log_over_a_recovery(level: Option<&str>) -> (Vec<String>, String) {
     (run.seen.clone(), file)
 }
 
-// @spec DSRV-START-001, DSRV-START-014
+// @spec DSRV-START-014, DSRV-START-015
 #[test]
 fn the_process_log_uses_the_stores_logging_section_after_recovery_mode_made_it_usable_and_writes_each_entry_once()
  {

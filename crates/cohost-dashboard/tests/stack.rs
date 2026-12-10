@@ -1367,7 +1367,7 @@ fn a_process_that_is_not_armed_is_refused_the_real_executor_whatever_else_holds(
     }
 }
 
-// @spec DSRV-STK-006
+// @spec DSRV-STK-038
 #[test]
 fn a_test_harness_binary_is_recognised_by_its_place_under_a_profiles_deps_directory() {
     for yes in [
@@ -1393,7 +1393,7 @@ fn a_test_harness_binary_is_recognised_by_its_place_under_a_profiles_deps_direct
     }
 }
 
-// @spec DSRV-STK-006
+// @spec DSRV-STK-038
 #[test]
 fn an_armed_process_that_is_a_test_harness_binary_is_refused_the_real_executor_whatever_the_environment_says()
  {

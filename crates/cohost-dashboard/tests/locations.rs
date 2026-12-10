@@ -149,7 +149,7 @@ fn a_test_run_refuses_a_path_that_climbs_out_a_relative_one_and_a_link_that_leav
     );
 }
 
-// @spec DSRV-LOC-002
+// @spec DSRV-LOC-002, DSRV-LOC-008
 #[test]
 fn a_test_run_refuses_every_location_when_the_temporary_directory_is_the_root_of_the_file_system() {
     let g = Given {
@@ -255,7 +255,7 @@ fn a_test_run_is_a_test_environment_or_a_rust_test_harness() {
     assert!(!is_test_run(os(""), binary));
 }
 
-// @spec DSRV-LOC-007
+// @spec DSRV-LOC-011
 #[test]
 fn no_test_process_is_armed() {
     assert!(

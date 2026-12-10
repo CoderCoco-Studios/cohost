@@ -7,7 +7,7 @@ use cohost_dashboard::start::{Shutdown, StartOptions, Started, start_dashboard};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-// @spec DSRV-LAY-002, DSRV-LAY-003, DASH-SRV-CTRL-012, DSRV-RTE-040, DSRV-RTE-041, DSRV-LOC-004, DSRV-PROC-002, DSRV-PROC-004
+// @spec DSRV-LAY-002, DSRV-LAY-003, DASH-SRV-CTRL-012, DSRV-RTE-040, DSRV-RTE-041, DSRV-LOC-004, DSRV-LOC-007, DSRV-PROC-002, DSRV-PROC-004, DSRV-PROC-011
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args_os()
         .skip(1)

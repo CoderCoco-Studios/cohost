@@ -1,6 +1,7 @@
-//! The locations the start path resolves (DSRV-LOC-001 to -005), and the one rule that keeps a test run off the developer's own: in a
-//! test run no default is resolved, every location is named and every one lies under the system temporary directory. The rule is one
-//! function over its inputs (`resolve_locations`), so it is tested without a process, a store or a path outside a temporary directory.
+//! The locations the start path resolves (DSRV-LOC-001 to -011), and the rules that keep a test run off the developer's own: the process
+//! is armed only by `main` of the binary, so every other process is a test run, in which no default is resolved, every location is named
+//! and every one lies under a system temporary directory that is not too broad. Each rule is a function over its inputs, so it is tested
+//! without a process, a store or a path outside a temporary directory.
 use crate::stack::is_test_harness;
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
@@ -11,6 +12,7 @@ static ARMED: AtomicBool = AtomicBool::new(false);
 /// Arms the process: from now on the start path may resolve a default location and build the real Docker executor, subject to the rules
 /// of a test run. Only `main` of the binary calls it, once; no test, and no library code, ever does (a repository test reads the sources
 /// for any other mention).
+// @spec DSRV-LOC-007
 #[doc(hidden)]
 pub fn arm_process_defaults_binary_main_only() {
     ARMED.store(true, Ordering::SeqCst);
@@ -74,6 +76,7 @@ pub fn test_run_of(armed: bool, test_env: Option<OsString>, exe: &Path) -> bool 
 }
 
 /// `Err` naming the first of the root, the data directory and the key file that is not named, in a test run (DSRV-LOC-006).
+// @spec DSRV-LOC-006
 pub fn unnamed_location(
     test_run: bool,
     root: Option<&Path>,
@@ -148,6 +151,7 @@ pub fn given_from_env(test_env: Option<OsString>, test_root: Option<OsString>) -
 
 /// The UI or docs directory: the one named, or the default `default`, which in a test run is accepted only when it lies inside the
 /// repository checkout `checkout`, where it is read and never written (DSRV-LOC-009).
+// @spec DSRV-LOC-009
 pub fn read_only_default(
     named: Option<PathBuf>,
     test_run: bool,
@@ -168,6 +172,7 @@ pub fn read_only_default(
 }
 
 /// The canonical form of the system temporary directory, when it can vouch for what lies under it.
+// @spec DSRV-LOC-008
 pub fn canonical_temp(temp: &Path, around: &Surroundings) -> Result<PathBuf, String> {
     let temp = std::fs::canonicalize(temp).map_err(|e| {
         format!(
@@ -234,7 +239,7 @@ fn under_temp(path: &Path, temp: &Path) -> Result<(), String> {
 
 /// The locations of a start: in a test run every one named and under `temp`, outside one the Node server's defaults (DSRV-LOC-001 to
 /// -003, -005). The refusal says which location and why, and nothing has been opened, created, locked or bound.
-// @spec DSRV-LOC-001, DSRV-LOC-002, DSRV-LOC-003, DSRV-LOC-005
+// @spec DSRV-LOC-001, DSRV-LOC-002, DSRV-LOC-003, DSRV-LOC-005, DSRV-LOC-008
 pub fn resolve_locations(
     given: Given,
     test_run: bool,

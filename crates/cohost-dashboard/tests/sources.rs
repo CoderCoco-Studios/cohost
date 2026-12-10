@@ -1,5 +1,5 @@
 //! The repository-level rules that keep a test off the developer's own Docker, settings store and master key (DSRV-LOC-007,
-//! DSRV-STK-006): read from the crate's own sources, so a line added later that breaks one fails here.
+//! DSRV-LOC-010): read from the crate's own sources, so a line added later that breaks one fails here.
 use std::path::{Path, PathBuf};
 
 fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -43,7 +43,7 @@ fn needle_process_stack() -> String {
     ["StackConfig::", "process"].concat()
 }
 
-// @spec DSRV-STK-006
+// @spec DSRV-LOC-010
 #[test]
 fn no_test_names_the_real_process_executor() {
     let needle = needle_executor();
@@ -56,7 +56,7 @@ fn no_test_names_the_real_process_executor() {
     }
 }
 
-// @spec DSRV-LOC-007
+// @spec DSRV-LOC-007, DSRV-LOC-010
 #[test]
 fn only_the_binarys_main_and_the_locations_module_name_the_function_that_arms_the_process() {
     let needle = needle_arm();
@@ -93,7 +93,7 @@ fn enclosing_fn(text: &str, at: usize) -> Option<String> {
     )
 }
 
-// @spec DSRV-STK-006
+// @spec DSRV-LOC-010
 #[test]
 fn the_stack_the_binary_names_appears_in_tests_only_inside_the_tests_of_its_refusal() {
     let needle = needle_process_stack();

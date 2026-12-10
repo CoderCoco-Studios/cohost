@@ -330,7 +330,7 @@ pub fn resolve_root(
 }
 
 /// Starts the server: reads the settings, builds the logging sink, binds both listeners and logs where it listens.
-// @spec DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DSRV-PROC-001, DSRV-RTE-003
+// @spec DSRV-LOC-006, DSRV-LOC-009, DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DSRV-PROC-001, DSRV-RTE-003
 pub async fn start(options: Options) -> Result<Handle, StartError> {
     let cwd = std::env::current_dir().map_err(|e| StartError::Settings(e.to_string()))?;
     let cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);

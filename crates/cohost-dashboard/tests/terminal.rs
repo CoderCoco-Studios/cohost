@@ -224,3 +224,26 @@ fn scroll_lines(from: usize, to: usize) -> String {
         .map(|i| format!("\x1b[90m#{i} \x1b[0mline {i}\x1b[0m\r\n"))
         .collect()
 }
+
+// @spec DSRV-TERM-003, DSRV-TERM-005
+#[test]
+fn a_full_size_terminal_written_6000_coloured_lines_serialises_the_newest_5020_rows_in_a_bounded_time() {
+    let mut t = BuildScreen::new();
+    for i in 0..6000 {
+        t.write(&format!("\x1b[3{}mline {i}\x1b[0m\r\n", 1 + i % 6));
+    }
+    assert_eq!(t.scrollback_rows(), SCROLLBACK);
+    let started = std::time::Instant::now();
+    let out = t.serialise();
+    let took = started.elapsed();
+    eprintln!("serialising a full terminal took {took:?}, {} bytes", out.len());
+    let rows: Vec<&str> = out.split("\r\n").collect();
+    assert_eq!(rows.len(), SCROLLBACK + ROWS as usize);
+    // 6,000 lines leave the screen's last row blank and 19 lines above it: the scrollback holds lines 981 to 5980.
+    assert_eq!(rows[0], format!("\x1b[0;3{}mline 981{END}", 1 + 981 % 6));
+    assert_eq!(rows[SCROLLBACK - 1], format!("\x1b[0;3{}mline 5980{END}", 1 + 5980 % 6));
+    assert_eq!(rows[SCROLLBACK + 18], format!("\x1b[0;3{}mline 5999{END}", 1 + 5999 % 6));
+    assert_eq!(rows[SCROLLBACK + 19], format!("{END}\x1b[20;1H"));
+    // Only a quadratic walk over the scrollback would take this long.
+    assert!(took < std::time::Duration::from_secs(10), "serialising took {took:?}");
+}

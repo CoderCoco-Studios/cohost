@@ -9,11 +9,22 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createScreen, type Screen } from "../src/build-log.js";
+import xterm from "@xterm/headless";
+import serialize from "@xterm/addon-serialize";
+import { createScreen as createServerScreen, SCREEN, type Screen } from "../src/build-log.js";
 
 const golden = join(dirname(fileURLToPath(import.meta.url)), "../../../crates/cohost-dashboard/tests/golden");
-interface Recorded { name: string; chunks: string[]; cuts: number[]; rust: string[] }
+interface Recorded { name: string; scrollback: number; feed: unknown; chunks: string[]; cuts: number[]; rust: string[] }
 const recorded = (): Recorded[] => JSON.parse(readFileSync(join(golden, "terminal-cases.json"), "utf8")) as Recorded[];
+
+/** The Node server's terminal; a case that exercises eviction keeps fewer rows of scrollback, on both sides (the Rust terminal's `with_scrollback`). */
+function createScreen(scrollback: number = SCREEN.scrollback): Screen {
+  if (scrollback === SCREEN.scrollback) return createServerScreen();
+  const terminal = new xterm.Terminal({ ...SCREEN, scrollback, allowProposedApi: true });
+  const addon = new serialize.SerializeAddon();
+  terminal.loadAddon(addon);
+  return { terminal, write: (data, done) => terminal.write(data, done), serialize: () => addon.serialize(), dispose: () => terminal.dispose() };
+}
 
 const write = (s: Screen, data: string): Promise<void> => new Promise<void>((r) => s.write(data, r));
 
@@ -49,18 +60,19 @@ function same(a: Screen, b: Screen, label: string): void {
 // @spec DSRV-TERM-001, DSRV-TERM-006, DSRV-TERM-007
 test("the screen after replaying the Node serialisation and the Rust one into xterm.js is the same at each cut, and stays the same, and the same as a terminal never serialised, as the rest of the frames are written", { timeout: 120_000 }, async () => {
   const cases = recorded();
-  assert.ok(cases.length >= 9);
+  assert.ok(cases.length >= 10);
+  assert.ok(cases.some((c) => c.scrollback < 100), "a case evicts through a small scrollback");
   let compared = 0;
   for (const c of cases) {
     assert.equal(c.rust.length, c.cuts.length, `${c.name}: the Rust serialisations are recorded (run the Rust golden test with COHOST_BLESS_TERMINAL=1)`);
     for (const [i, cut] of c.cuts.entries()) {
       const label = `${c.name} @ frame ${cut}/${c.chunks.length}`;
-      const live = createScreen();
+      const live = createScreen(c.scrollback);
       for (const chunk of c.chunks.slice(0, cut)) await write(live, chunk);
       const node = live.serialize();
       const rust = c.rust[i]!;
       assert.ok(node.length > 0 && rust.length > 0, `${label}: both serialisations hold something`);
-      const [fromNode, fromRust] = [createScreen(), createScreen()];
+      const [fromNode, fromRust] = [createScreen(c.scrollback), createScreen(c.scrollback)];
       await write(fromNode, node);
       await write(fromRust, rust);
       same(fromNode, fromRust, `${label}, replayed`);
@@ -75,13 +87,13 @@ test("the screen after replaying the Node serialisation and the Rust one into xt
       for (const s of [live, fromNode, fromRust]) s.dispose();
     }
   }
-  assert.ok(compared >= 30, `${compared} cuts compared`);
+  assert.ok(compared >= 35, `${compared} cuts compared`);
 });
 
 // @spec DSRV-TERM-001
 test("the committed cases are what the generator renders from the captured Compose output and the synthetic lines now", async () => {
-  const { cases } = (await import(join(golden, "terminal.mts"))) as { cases: () => { name: string; chunks: string[]; cuts: number[] }[] };
-  assert.deepEqual(recorded().map(({ name, chunks, cuts }) => ({ name, chunks, cuts })), cases(), "terminal-cases.json is stale: run the generator (see terminal.mts)");
+  const { cases } = (await import(join(golden, "terminal.mts"))) as { cases: () => Omit<Recorded, "rust">[] };
+  assert.deepEqual(recorded().map(({ name, scrollback, feed, chunks, cuts }) => ({ name, scrollback, feed, chunks, cuts })), cases(), "terminal-cases.json is stale: run the generator (see terminal.mts)");
 });
 
 // @spec DSRV-TERM-001

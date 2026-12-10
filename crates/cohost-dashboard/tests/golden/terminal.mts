@@ -2,7 +2,7 @@
 // stream the TypeScript `BuildTerminal` renders from the control crate's captured Compose output (`packages/control/test/fixtures/
 // compose-json/`) and from synthetic lines, cut into the frames the dashboard writes to its terminal, and the frame counts at which each
 // terminal is serialised.
-//   terminal-cases.json  `name`, `chunks` (the frames, in order), `cuts` (the numbers of frames written when a serialisation is taken)
+//   terminal-cases.json  `name`, `scrollback` (the rows the terminals keep), `feed` (what the Rust build terminal needs to render the same frames: see `Feed`), `chunks` (the frames, in order), `cuts` (the numbers of frames written when a serialisation is taken)
 //                        and `rust`: the Rust terminal's serialisation at each cut, which `crates/cohost-dashboard/tests/terminal_golden.rs`
 //                        rewrites (COHOST_BLESS_TERMINAL=1) and otherwise holds the crate to.
 // `services/dashboard/test/build-terminal-diff.test.ts` compares `cases()` with the file's other members, replays the Node serialisation and
@@ -20,7 +20,13 @@ const FIXTURES = join(here, "../../../../packages/control/test/fixtures/compose-
 const START = Date.parse("2026-11-28T16:49:28.000Z");
 const ESC = "\x1b";
 
-export interface Case { name: string; chunks: string[]; cuts: number[] }
+/** Where a case's events come from: a captured fixture's stream, or lines of the Compose output written out (`[stream, line]`). */
+export type Part = { fixture: string; stream: "stdout" | "stderr" } | { lines: [string, string][] };
+/** What the Rust build terminal needs to reproduce a case's frames: the parts' events (taken `n` at a time, alternately, when there are two),
+ *  the number of events pushed between frames, the start time and whether the build succeeded. */
+export interface Feed { start: number; per: number; ok: boolean; n?: number; parts: Part[] }
+/** `scrollback` is the rows the terminals under test keep (5,000 unless a case exercises eviction with fewer, on both sides). */
+export interface Case { name: string; scrollback: number; feed: Feed; chunks: string[]; cuts: number[] }
 
 const fixture = (name: string, stream: "stdout" | "stderr"): BuildEvent[] =>
   readFileSync(join(FIXTURES, `${name}.${stream}.ndjson`), "utf8").split("\n").flatMap((l) => {
@@ -35,11 +41,35 @@ function interleave<T>(a: T[], b: T[], n: number): T[] {
   return out;
 }
 
+/** A synthetic event as the line of Compose output that decodes to it. */
+function wire(e: BuildEvent): [string, string] {
+  if (e.type === "text") return [e.stream, e.line];
+  if (e.type !== "solve") throw new Error("a synthetic case holds text and solve events only");
+  const logs = e.logs.map((l) => ({ vertex: l.vertex, stream: l.stream, data: Buffer.from(l.text, "utf8").toString("base64") }));
+  return ["stdout", JSON.stringify({ vertexes: e.vertexes, statuses: e.statuses, logs, warnings: [] })];
+}
+
+/** The events of a feed's parts. */
+function eventsOf(feed: Feed): BuildEvent[] {
+  const parts = feed.parts.map((p) =>
+    "fixture" in p ? fixture(p.fixture, p.stream) : p.lines.flatMap(([stream, line]) => {
+      const e = decodeBuildLine(line, stream as "stdout" | "stderr");
+      return e ? [e] : [];
+    }));
+  return parts.length === 2 ? interleave(parts[0]!, parts[1]!, feed.n!) : parts[0]!;
+}
+
+/** The case a feed renders to. */
+function caseOf(name: string, feed: Feed, scrollback = 5000): Case {
+  const chunks = frames(eventsOf(feed), feed.per, feed.ok, feed.start);
+  return { name, scrollback, feed, chunks, cuts: cutsOf(chunks.length) };
+}
+
 /** The frames of a terminal fed `events` `per` at a time, 100 ms apart, then finished. */
-function frames(events: BuildEvent[], per: number, ok = true): string[] {
-  const t = new BuildTerminal({ start: START });
+function frames(events: BuildEvent[], per: number, ok = true, start = START): string[] {
+  const t = new BuildTerminal({ start });
   const out: string[] = [];
-  let now = START;
+  let now = start;
   for (let i = 0; i < events.length; i += per) {
     for (const e of events.slice(i, i + per)) t.push(e);
     now += 100;
@@ -64,12 +94,18 @@ const output = (digest: string, data: string): BuildEvent => ({ type: "solve", v
 
 function synthetic(): Case[] {
   const cases: Case[] = [];
-  const add = (name: string, events: BuildEvent[], per: number, ok = true): void => {
-    const chunks = frames(events, per, ok);
-    cases.push({ name, chunks, cuts: cutsOf(chunks.length) });
+  const add = (name: string, events: BuildEvent[], per: number, ok = true, scrollback = 5000): void => {
+    cases.push(caseOf(name, { start: START, per, ok, parts: [{ lines: events.map(wire) }] }, scrollback));
   };
   // Many scroll-area lines: past the 20 rows of the screen and into the scrollback.
   add("scroll", Array.from({ length: 70 }, (_, i) => text(`${ESC}[3${1 + (i % 6)}mline ${i}${ESC}[0m of the scroll`)), 7);
+  // Eviction: 300 lines through terminals that keep 50 rows of scrollback (both sides), a live block under them.
+  const rotating = Array.from({ length: 300 }, (_, i) => text(`${ESC}[3${1 + (i % 6)}mevict ${i}${ESC}[0m of the eviction case`));
+  const live = ["sha256:e0", "sha256:e1", "sha256:e2"];
+  add("evict", [
+    ...live.map((d, i) => vertex(d, `[${i + 1}/3] RUN evict ${i}`, START + i * 50)),
+    ...rotating.slice(0, 150), status(live[0]!, "layer a", 2000, 5000), ...rotating.slice(150), status(live[1]!, "layer b", 4000, 5000),
+  ], 5, true, 50);
   // Line lengths at the edge of the 120 columns, wide characters, combining marks, tabs and a line past 4096 characters.
   const long = "x".repeat(300);
   add("wrap", [
@@ -104,13 +140,14 @@ function synthetic(): Case[] {
 export function cases(): Case[] {
   const out: Case[] = [];
   for (const name of ["single-ok", "single-fail", "two-services"]) {
-    const events = interleave(fixture(name, "stdout"), fixture(name, "stderr"), 4);
-    const chunks = frames(events, name === "two-services" ? 6 : 4, name !== "single-fail");
-    out.push({ name: `fixture ${name}`, chunks, cuts: cutsOf(chunks.length) });
+    out.push(caseOf(`fixture ${name}`, {
+      start: START, per: name === "two-services" ? 6 : 4, ok: name !== "single-fail", n: 4,
+      parts: [{ fixture: name, stream: "stdout" }, { fixture: name, stream: "stderr" }],
+    }));
   }
-  const pulls = interleave(fixture("pull-two", "stderr"), fixture("dry-up", "stderr"), 2);
-  const chunks = frames(pulls, 2);
-  out.push({ name: "fixture pull-two and dry-up", chunks, cuts: cutsOf(chunks.length) });
+  out.push(caseOf("fixture pull-two and dry-up", {
+    start: START, per: 2, ok: true, n: 2, parts: [{ fixture: "pull-two", stream: "stderr" }, { fixture: "dry-up", stream: "stderr" }],
+  }));
   return [...out, ...synthetic()];
 }
 

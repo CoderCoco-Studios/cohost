@@ -318,6 +318,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "icu_normalizer",
  "libc",
  "rusqlite",
  "serde_json",

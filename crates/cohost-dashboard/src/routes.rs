@@ -85,7 +85,7 @@ impl Fail {
 }
 
 /// An errno's name and libuv's description of it, as Node's errors carry them.
-fn errno_text(n: i32) -> Option<(&'static str, &'static str)> {
+pub(crate) fn errno_text(n: i32) -> Option<(&'static str, &'static str)> {
     Some(match n {
         libc::EPERM => ("EPERM", "operation not permitted"),
         libc::ENOENT => ("ENOENT", "no such file or directory"),

@@ -10,7 +10,7 @@ use crate::feed::{BusReach, Feed, FeedConfig, FeedOptions, IdleStack, QUEUE_CAP}
 use crate::files::{locate_docs_dir, locate_ui_dir};
 use crate::heartbeat::Heartbeat;
 use crate::listeners::{ListenError, ListenerOptions, Listeners, Timeouts, start_listeners};
-use crate::locations::{Surroundings, armed, test_run_of, unnamed_location};
+use crate::locations::{Surroundings, armed, read_only_default, test_run_of, unnamed_location};
 use crate::logging::{LoggingSettings, Sink, SinkOptions, Stdout, TerminalOut};
 use crate::models::ModelLimits;
 use crate::opener::platform_open;
@@ -329,31 +329,6 @@ pub fn resolve_root(
     }
 }
 
-/// The UI or docs directory: the one named, or in a test run the default only when it lies inside the repository checkout, where it is
-/// read and never written; outside a test run the default stands.
-fn read_only_default(
-    named: Option<PathBuf>,
-    test_run: bool,
-    what: &str,
-    default: &std::path::Path,
-) -> Result<PathBuf, StartError> {
-    if let Some(n) = named {
-        return Ok(n);
-    }
-    if test_run {
-        let inside = Surroundings::of_process()
-            .checkout
-            .is_some_and(|c| default.starts_with(c));
-        if !inside {
-            return Err(StartError::Root(format!(
-                "this is a test run and the {what} was not named, and its default {} is not inside the repository checkout",
-                default.display()
-            )));
-        }
-    }
-    Ok(default.to_path_buf())
-}
-
 /// Starts the server: reads the settings, builds the logging sink, binds both listeners and logs where it listens.
 // @spec DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DSRV-PROC-001, DSRV-RTE-003
 pub async fn start(options: Options) -> Result<Handle, StartError> {
@@ -378,20 +353,23 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         ))
     })?;
     let root = resolve_root(options.root, test_run, &cwd)?;
-    let (ui_dir, docs_dir) = (
-        read_only_default(
-            options.ui_dir,
-            test_run,
-            "UI directory",
-            &locate_ui_dir(&cwd),
-        )?,
-        read_only_default(
-            options.docs_dir,
-            test_run,
-            "docs directory",
-            &locate_docs_dir(&cwd),
-        )?,
-    );
+    let checkout = Surroundings::of_process().checkout;
+    let ui_dir = read_only_default(
+        options.ui_dir,
+        test_run,
+        "UI directory",
+        &locate_ui_dir(&cwd),
+        checkout.as_deref(),
+    )
+    .map_err(StartError::Root)?;
+    let docs_dir = read_only_default(
+        options.docs_dir,
+        test_run,
+        "docs directory",
+        &locate_docs_dir(&cwd),
+        checkout.as_deref(),
+    )
+    .map_err(StartError::Root)?;
     let data_dir = match options.data_dir {
         Some(d) => d,
         None => cohost_config::paths::data_dir().map_err(|e| StartError::Settings(e.message))?,

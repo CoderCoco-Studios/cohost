@@ -2,7 +2,7 @@
 //! directory and the working directory. Every path a test makes is in a fresh temporary directory; nothing outside is written.
 use cohost_dashboard::locations::{
     Given, Locations, Surroundings, armed, canonical_temp, given_from_env, is_test_run,
-    resolve_locations, test_run_of, unnamed_location,
+    read_only_default, resolve_locations, test_run_of, unnamed_location,
 };
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -345,4 +345,37 @@ fn a_temporary_directory_that_is_too_broad_is_refused_whatever_lies_under_it() {
     // A link to the home directory is followed.
     std::os::unix::fs::symlink(&home, ok.join("home-link")).unwrap();
     assert!(canonical_temp(&ok.join("home-link"), &around).is_err());
+}
+
+// @spec DSRV-LOC-009
+#[test]
+fn a_test_run_takes_a_default_ui_or_docs_directory_only_inside_the_checkout() {
+    let checkout = Path::new("/work/cohost");
+    let inside = Path::new("/work/cohost/services/dashboard/dist-ui");
+    let outside = Path::new("/home/someone/dist-ui");
+    let got = |named: Option<&str>, run: bool, default: &Path, c: Option<&Path>| {
+        read_only_default(named.map(PathBuf::from), run, "UI directory", default, c)
+    };
+    assert_eq!(
+        got(None, true, inside, Some(checkout)),
+        Ok(inside.to_path_buf())
+    );
+    let why = got(None, true, outside, Some(checkout)).unwrap_err();
+    assert!(
+        why.contains("UI directory") && why.contains("checkout"),
+        "{why}"
+    );
+    assert!(
+        got(None, true, inside, None).is_err(),
+        "no checkout is known"
+    );
+    // A named directory stands (the location guard judges it), and outside a test run the default does.
+    assert_eq!(
+        got(Some("/x/ui"), true, outside, Some(checkout)),
+        Ok(PathBuf::from("/x/ui"))
+    );
+    assert_eq!(
+        got(None, false, outside, Some(checkout)),
+        Ok(outside.to_path_buf())
+    );
 }

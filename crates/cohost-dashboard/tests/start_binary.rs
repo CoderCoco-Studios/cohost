@@ -356,3 +356,28 @@ fn the_process_log_uses_the_stores_logging_section_after_recovery_mode_made_it_u
     assert!(after(&out.join("\n")).contains("\"level\":40"), "{out:#?}");
     assert_eq!(infos(&after(&file)), 0, "{file}");
 }
+
+// @spec DSRV-START-013
+#[test]
+fn the_process_log_of_a_usable_store_uses_its_logging_section_from_the_first_line() {
+    let w = world_logging(false, Some("warn"));
+    let mut run = spawn(command(&w, w.root.to_str().unwrap(), &bin_path(&w)));
+    run.line(|l| l.starts_with("Unlock this browser: "));
+    assert_eq!(run.terminate_and_wait(), Some(0));
+    while let Ok(l) = run.lines.try_recv() {
+        run.seen.push(l);
+    }
+    let entries: Vec<serde_json::Value> = run
+        .seen
+        .iter()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    assert!(!entries.is_empty(), "{:#?}", run.seen);
+    assert!(
+        entries.iter().all(|e| e["level"].as_i64().unwrap() >= 40),
+        "{:#?}",
+        run.seen
+    );
+    let file = std::fs::read_to_string(w.root.join("data/logs/dashboard.log")).unwrap_or_default();
+    assert!(file.lines().all(|l| !l.contains("\"level\":30")), "{file}");
+}

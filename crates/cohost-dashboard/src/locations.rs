@@ -146,6 +146,27 @@ pub fn given_from_env(test_env: Option<OsString>, test_root: Option<OsString>) -
     }
 }
 
+/// The UI or docs directory: the one named, or the default `default`, which in a test run is accepted only when it lies inside the
+/// repository checkout `checkout`, where it is read and never written (DSRV-LOC-009).
+pub fn read_only_default(
+    named: Option<PathBuf>,
+    test_run: bool,
+    what: &str,
+    default: &Path,
+    checkout: Option<&Path>,
+) -> Result<PathBuf, String> {
+    if let Some(n) = named {
+        return Ok(n);
+    }
+    if test_run && !checkout.is_some_and(|c| default.starts_with(c)) {
+        return Err(format!(
+            "this is a test run and the {what} was not named, and its default {} is not inside the repository checkout",
+            default.display()
+        ));
+    }
+    Ok(default.to_path_buf())
+}
+
 /// The canonical form of the system temporary directory, when it can vouch for what lies under it.
 pub fn canonical_temp(temp: &Path, around: &Surroundings) -> Result<PathBuf, String> {
     let temp = std::fs::canonicalize(temp).map_err(|e| {

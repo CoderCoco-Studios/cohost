@@ -1051,7 +1051,7 @@ fn a_lifecycle_action_still_running_at_shutdown_is_not_waited_for_and_its_comman
 
 // @spec DSRV-PROC-012
 #[tokio::test]
-async fn a_shutdown_asked_for_before_the_start_began_ends_it_with_status_0_before_anything_is_checked_opened_or_bound()
+async fn a_shutdown_asked_for_before_the_start_began_ends_it_with_status_0_before_anything_is_opened_written_or_bound()
  {
     for rig in [usable(), damaged(Cause::Invalid, true)] {
         let before = rig.db();
@@ -1242,4 +1242,36 @@ async fn recovery_modes_stop_holds_the_lifecycle_lock_in_data_under_the_workspac
     assert!(!lock.exists(), "the lock is released when the Stop ends");
     trigger.fire();
     assert_eq!(exit_code(running.await.unwrap()), 0);
+}
+
+// @spec DSRV-LOC-006
+#[tokio::test]
+async fn the_server_in_a_process_that_is_not_armed_refuses_a_root_a_data_directory_or_a_key_file_that_is_not_named()
+ {
+    for (what, drop) in [
+        (
+            "workspace root",
+            (|o: &mut Options| o.root = None) as fn(&mut Options),
+        ),
+        ("data directory", |o| o.data_dir = None),
+        ("key file", |o| o.key_file = None),
+    ] {
+        let rig = usable();
+        let mut options = rig.options();
+        drop(&mut options);
+        match cohost_dashboard::start(options).await {
+            Err(cohost_dashboard::StartError::Root(why)) => {
+                assert!(
+                    why.contains(what) && why.contains("not named"),
+                    "{what}: {why}"
+                );
+            }
+            Err(other) => panic!("{what}: another error: {other}"),
+            Ok(handle) => {
+                handle.stop().await;
+                panic!("{what}: the server started with a default location");
+            }
+        }
+        assert!(rig.port_is_free(), "{what}: nothing was bound");
+    }
 }

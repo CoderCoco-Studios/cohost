@@ -24,11 +24,12 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, ready};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
+use tokio::time::Instant;
 use tower::ServiceExt;
 use tracing::instrument::WithSubscriber;
 
@@ -150,6 +151,11 @@ enum Kind {
         loopback: bool,
     },
     Lan,
+    /// Config recovery mode's one listener (DSRV-RCV-003): the full surface's Host rule, an upgrade request served as an ordinary
+    /// one, and the request limits of the LAN listener (DSRV-HTTP-004).
+    Recovery {
+        loopback: bool,
+    },
 }
 
 struct Shared {
@@ -509,7 +515,7 @@ const REQUEST_TIMEOUT: &[u8] =
     b"HTTP/1.1 408 Request Timeout\r\nconnection: close\r\ncontent-length: 0\r\n\r\n";
 
 // @spec DSRV-HTTP-002, DSRV-HTTP-004, DSRV-HTTP-005, DSRV-HTTP-007, DSRV-HTTP-008, DSRV-HTTP-009
-// DSRV-HTTP-004: the 60 s header limit and the 300 s request limit, both on the LAN listener alone.
+// DSRV-HTTP-004: the 60 s header limit and the 300 s request limit, on the LAN listener and config recovery mode's.
 async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
     let peer = stream.peer_addr().ok().map(|a| a.ip().to_string());
     let stream = Arc::new(stream);
@@ -550,9 +556,9 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
             }
         })
     };
-    // The header and request limits bind the LAN listener alone; a full surface that sets none lets an upload idle for 30 s end
-    // by its own rule (DSRV-HTTP-002).
-    let limits = shared.kind == Kind::Lan;
+    // The header and request limits bind the LAN listener and config recovery mode's; a full surface that sets none lets an upload idle
+    // for 30 s end by its own rule (DSRV-HTTP-002).
+    let limits = matches!(shared.kind, Kind::Lan | Kind::Recovery { .. });
     let verdict = {
         let conn = http1::Builder::new()
             .serve_connection(io, svc)
@@ -638,7 +644,7 @@ impl Shared {
     /// listener other machines can reach (DASH-HOST-004, DASH-HOST-009).
     fn host_ok(&self, host: Option<&str>) -> bool {
         match self.kind {
-            Kind::Full { loopback: true } => host_allowed(host),
+            Kind::Full { loopback: true } | Kind::Recovery { loopback: true } => host_allowed(host),
             _ => host_permitted(host, &self.allowed_hosts),
         }
     }
@@ -654,7 +660,8 @@ async fn handle(
     let host = host_text(req.headers());
     let origin = origin_text(req.headers());
     let target = req.uri().to_string();
-    if is_upgrade(req.headers()) {
+    // Config recovery mode's server has no upgrade handler, so an upgrade request is an ordinary one there (DSRV-RCV-003).
+    if is_upgrade(req.headers()) && !matches!(shared.kind, Kind::Recovery { .. }) {
         // The Host and Origin guards come first, so a refused upgrade is a 403 whatever the path (DASH-AV-AVR-002).
         let origin_ok = ws_origin_allowed(origin.as_deref(), host.as_deref());
         if !shared.host_ok(host.as_deref()) || !origin_ok {
@@ -826,4 +833,58 @@ pub async fn start_listeners(o: ListenerOptions) -> Result<Listeners, ListenErro
         stop,
         tasks,
     })
+}
+
+/// What config recovery mode's listener serves and where (DSRV-RCV-003).
+pub struct RecoveryListenerOptions {
+    /// The recovery handler's router (`recovery::Recovery::router`).
+    pub router: Router,
+    /// The full-surface address (DASH-SRV-CTRL-003).
+    pub bind: String,
+    /// The port from the stored `dashboard` section or the schema default (`recovery::recovery_address`).
+    pub port: u16,
+    /// The allowed host names from the same place.
+    pub allowed_hosts: Vec<String>,
+    pub timeouts: Timeouts,
+}
+
+/// Config recovery mode's one listener.
+pub struct RecoveryListener {
+    pub addr: SocketAddr,
+    stop: watch::Sender<bool>,
+    task: JoinHandle<()>,
+}
+
+impl RecoveryListener {
+    /// Stops accepting and closes every open connection, waiting for nothing else.
+    pub async fn stop(self) {
+        let _ = self.stop.send(true);
+        let _ = self.task.await;
+    }
+}
+
+/// Binds config recovery mode's listener and serves its handler: one full-surface listener, no LAN listener, no feed. A port that
+/// cannot be bound is an error naming its address and port (DASH-HOST-RCV-002).
+// @spec DASH-HOST-RCV-001, DASH-HOST-RCV-002, DASH-HOST-RCV-003, DSRV-RCV-003
+pub async fn start_recovery_listener(
+    o: RecoveryListenerOptions,
+) -> Result<RecoveryListener, ListenError> {
+    let loopback = is_loopback(&o.bind);
+    let listener = bind(Some(&o.bind), o.port, "config recovery").await?;
+    let addr = listener.local_addr().map_err(|e| ListenError {
+        address: o.bind.clone(),
+        label: "config recovery",
+        message: e.to_string(),
+    })?;
+    let shared = Arc::new(Shared {
+        kind: Kind::Recovery { loopback },
+        lan_pages: LanPages::default(),
+        router: o.router,
+        allowed_hosts: o.allowed_hosts,
+        timeouts: o.timeouts,
+    });
+    let dispatch = tracing::dispatcher::get_default(Clone::clone);
+    let (stop, rx) = watch::channel(false);
+    let task = tokio::spawn(accept_loop(listener, shared, rx).with_subscriber(dispatch));
+    Ok(RecoveryListener { addr, stop, task })
 }

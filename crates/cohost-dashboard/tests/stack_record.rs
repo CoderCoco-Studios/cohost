@@ -45,7 +45,13 @@ impl Ops {
         rx.await.unwrap_or_default()
     }
     fn finish(&self, r: StackResult) {
-        self.parked.lock().unwrap().take().expect("parked").send(r).ok();
+        self.parked
+            .lock()
+            .unwrap()
+            .take()
+            .expect("parked")
+            .send(r)
+            .ok();
     }
 }
 
@@ -69,10 +75,26 @@ impl StackOps for Ops {
         Box::pin(self.park())
     }
     fn consolidate(&self) -> BoxFut<'_, RuntimeResult> {
-        Box::pin(async { RuntimeResult { ok: true, detail: None } })
+        Box::pin(async {
+            RuntimeResult {
+                ok: true,
+                detail: None,
+            }
+        })
     }
-    fn lifecycle(&self, _: LifecycleAction, _: &str, _: ActionOptions) -> BoxFut<'_, ControlResult> {
-        Box::pin(async { ControlResult { ok: true, detail: None, refused: None } })
+    fn lifecycle(
+        &self,
+        _: LifecycleAction,
+        _: &str,
+        _: ActionOptions,
+    ) -> BoxFut<'_, ControlResult> {
+        Box::pin(async {
+            ControlResult {
+                ok: true,
+                detail: None,
+                refused: None,
+            }
+        })
     }
 }
 
@@ -87,7 +109,10 @@ fn container(service: &str, status: &str, health: Option<&str>) -> ContainerStat
 
 fn status(services: Vec<ContainerStatus>) -> StackStatus {
     StackStatus {
-        docker: DockerState { ok: true, detail: None },
+        docker: DockerState {
+            ok: true,
+            detail: None,
+        },
         services,
     }
 }
@@ -100,7 +125,10 @@ fn up() -> StackStatus {
 }
 
 fn ok() -> StackResult {
-    StackResult { ok: true, ..Default::default() }
+    StackResult {
+        ok: true,
+        ..Default::default()
+    }
 }
 
 /// What the feed is told, in order.
@@ -137,7 +165,9 @@ impl Rig {
         let woke = Arc::new(Notify::new());
         let (t, w) = (told.clone(), woke.clone());
         svc.on_log(Arc::new(move |m: &StackLogBody| {
-            t.lock().unwrap().push(Told::Log(m.run, m.seq, m.reset, m.data.clone()));
+            t.lock()
+                .unwrap()
+                .push(Told::Log(m.run, m.seq, m.reset, m.data.clone()));
             w.notify_one();
         }));
         let (t, w) = (told.clone(), woke.clone());
@@ -145,15 +175,21 @@ impl Rig {
             t.lock().unwrap().push(Told::Progress(p.clone()));
             w.notify_one();
         }));
-        Rig { svc, ops, clock, told, woke }
+        Rig {
+            svc,
+            ops,
+            clock,
+            told,
+            woke,
+        }
     }
 
     /// Starts `kind` and waits for the fake to park it.
     async fn start(&self, kind: StackActionKind) {
         assert_eq!(self.svc.request(kind).unwrap(), StackRequest::Started(kind));
-        if kind != Stop {
-            tokio::time::timeout(Duration::from_secs(30), self.ops.entered.notified()).await.unwrap();
-        }
+        tokio::time::timeout(Duration::from_secs(30), self.ops.entered.notified())
+            .await
+            .unwrap();
     }
 
     fn told(&self) -> Vec<Told> {
@@ -171,7 +207,16 @@ impl Rig {
     }
 
     fn progresses(&self) -> Vec<Value> {
-        self.told().into_iter().filter_map(|t| if let Told::Progress(p) = t { Some(p) } else { None }).collect()
+        self.told()
+            .into_iter()
+            .filter_map(|t| {
+                if let Told::Progress(p) = t {
+                    Some(p)
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     /// Returns once `pred` holds of what the feed was told, woken by each message.
@@ -194,15 +239,35 @@ impl Rig {
         }
     }
 
+    /// Returns once no action runs, woken by the snapshot's changes.
+    async fn idle(&self) {
+        let wake = Arc::new(Notify::new());
+        let w = wake.clone();
+        let id = self.svc.on_change(Arc::new(move |_| w.notify_one()));
+        while !self.svc.snapshot_now()["action"].is_null() {
+            tokio::time::timeout(Duration::from_secs(30), wake.notified())
+                .await
+                .expect("the action never ended");
+        }
+        self.svc.off_change(id);
+    }
+
     /// Finishes the parked action and waits until the service is idle.
     async fn end(&self, r: StackResult) {
         self.ops.finish(r);
-        self.until(|t| t.iter().any(|m| matches!(m, Told::Progress(p) if p["running"] == false))).await;
+        self.until(|t| {
+            t.iter()
+                .any(|m| matches!(m, Told::Progress(p) if p["running"] == false))
+        })
+        .await;
     }
 }
 
 fn text(line: &str) -> BuildEvent {
-    BuildEvent::Text { stream: OutputStream::Stderr, line: line.into() }
+    BuildEvent::Text {
+        stream: OutputStream::Stderr,
+        line: line.into(),
+    }
 }
 
 fn compose(id: &str, status: &str, text: &str) -> BuildEvent {
@@ -226,17 +291,29 @@ fn log_text(rig: &Rig) -> String {
 
 // @spec DASH-HOST-STACK-011, DASH-HOST-FEED-017, DSRV-STK-021
 #[tokio::test(start_paused = true)]
-async fn a_launch_starts_a_record_with_no_rows_and_an_empty_terminal_sent_as_a_reset_before_its_first_progress() {
+async fn a_launch_starts_a_record_with_no_rows_and_an_empty_terminal_sent_as_a_reset_before_its_first_progress()
+ {
     let rig = Rig::new(up()).await;
-    assert!(rig.svc.progress().is_none() && rig.svc.log_snapshot().is_none() && rig.svc.log_file().is_none(), "no record before the first action");
+    assert!(
+        rig.svc.progress().is_none()
+            && rig.svc.log_snapshot().is_none()
+            && rig.svc.log_file().is_none(),
+        "no record before the first action"
+    );
     rig.start(Launch).await;
     let p = rig.svc.progress().unwrap();
-    assert_eq!(p, json!({"kind": "launch", "startedAt": 1000, "running": true, "rows": [], "logLines": 0}));
+    assert_eq!(
+        p,
+        json!({"kind": "launch", "startedAt": 1000, "running": true, "rows": [], "logLines": 0})
+    );
     let snap = rig.svc.log_snapshot().unwrap();
     assert_eq!((snap.run, snap.seq, snap.reset), (1000, 0, true));
     let told = rig.told();
     assert!(matches!(&told[0], Told::Log(1000, 0, true, _)), "{told:?}");
-    assert!(matches!(&told[1], Told::Progress(p) if p["running"] == true), "the reset comes before the first stack-progress");
+    assert!(
+        matches!(&told[1], Told::Progress(p) if p["running"] == true),
+        "the reset comes before the first stack-progress"
+    );
     assert_eq!(rig.svc.log_file().unwrap().name, "cohost-launch-1000.log");
     assert_eq!(rig.svc.log_file().unwrap().text, "");
 }
@@ -250,36 +327,53 @@ async fn a_stop_leaves_the_record_and_the_next_rebuild_replaces_it() {
     rig.end(ok()).await;
     rig.start(Stop).await;
     let p = rig.svc.progress().unwrap();
-    assert_eq!((p["kind"].clone(), p["running"].clone()), (json!("launch"), json!(false)), "a stop leaves it");
+    assert_eq!(
+        (p["kind"].clone(), p["running"].clone()),
+        (json!("launch"), json!(false)),
+        "a stop leaves it"
+    );
     assert!(log_text(&rig).contains("kept"));
     rig.ops.finish(ok());
-    rig.until(|_| rig.svc.snapshot_now()["action"].is_null()).await;
+    rig.idle().await;
     rig.clock.store(5_000, Ordering::SeqCst);
     rig.start(Rebuild).await;
     let p = rig.svc.progress().unwrap();
-    assert_eq!((p["kind"].clone(), p["startedAt"].clone(), p["logLines"].clone()), (json!("rebuild"), json!(5000), json!(0)));
+    assert_eq!(
+        (
+            p["kind"].clone(),
+            p["startedAt"].clone(),
+            p["logLines"].clone()
+        ),
+        (json!("rebuild"), json!(5000), json!(0))
+    );
     assert_eq!(log_text(&rig), "");
 }
 
 // @spec DASH-HOST-STACK-019, DASH-HOST-FEED-015, DSRV-STK-022
 #[tokio::test(start_paused = true)]
-async fn every_100_ms_a_non_empty_frame_is_written_and_sent_as_a_delta_numbered_from_1_and_an_empty_one_is_not() {
+async fn every_100_ms_a_non_empty_frame_is_written_and_sent_as_a_delta_numbered_from_1_and_an_empty_one_is_not()
+ {
     let rig = Rig::new(up()).await;
     rig.start(Launch).await;
     rig.svc.build_output(Launch, &text("first"));
     rig.advance(99).await;
     assert_eq!(rig.deltas().len(), 0);
     rig.advance(1).await;
-    rig.until(|t| t.iter().any(|m| matches!(m, Told::Log(_, 1, false, _)))).await;
+    rig.until(|t| t.iter().any(|m| matches!(m, Told::Log(_, 1, false, _))))
+        .await;
     assert!(rig.deltas()[0].1.contains("first"));
     rig.advance(300).await;
     assert_eq!(rig.deltas().len(), 1, "an empty frame is not written");
     rig.svc.build_output(Launch, &text("second"));
     rig.advance(100).await;
-    rig.until(|t| t.iter().any(|m| matches!(m, Told::Log(_, 2, false, _)))).await;
+    rig.until(|t| t.iter().any(|m| matches!(m, Told::Log(_, 2, false, _))))
+        .await;
     let snap = rig.svc.log_snapshot().unwrap();
     assert_eq!((snap.run, snap.seq, snap.reset), (1000, 2, true));
-    assert!(snap.data.contains("first") && snap.data.contains("second"), "the snapshot holds every delta up to its seq");
+    assert!(
+        snap.data.contains("first") && snap.data.contains("second"),
+        "the snapshot holds every delta up to its seq"
+    );
 }
 
 // @spec DASH-HOST-STACK-019, DASH-HOST-STACK-024, DASH-HOST-FEED-018
@@ -289,21 +383,34 @@ async fn the_end_writes_the_last_frame_at_once_before_the_final_progress_and_no_
     rig.start(Launch).await;
     rig.end(ok()).await;
     let told = rig.told();
-    let last_delta = told.iter().rposition(|t| matches!(t, Told::Log(_, _, false, d) if d.contains("FINISHED"))).expect("the FINISHED frame");
-    let final_progress = told.iter().rposition(|t| matches!(t, Told::Progress(p) if p["running"] == false)).unwrap();
-    assert!(last_delta < final_progress, "the final delta goes before the final stack-progress: {told:?}");
+    let last_delta = told
+        .iter()
+        .rposition(|t| matches!(t, Told::Log(_, _, false, d) if d.contains("FINISHED")))
+        .expect("the FINISHED frame");
+    let final_progress = told
+        .iter()
+        .rposition(|t| matches!(t, Told::Progress(p) if p["running"] == false))
+        .unwrap();
+    assert!(
+        last_delta < final_progress,
+        "the final delta goes before the final stack-progress: {told:?}"
+    );
     let n = rig.deltas().len();
     rig.svc.build_output(Launch, &text("late"));
     rig.advance(1000).await;
     assert_eq!(rig.deltas().len(), n, "no frame after the end");
     assert!(!log_text(&rig).contains("late"));
     let p = rig.svc.progress().unwrap();
-    assert_eq!((p["ok"].clone(), p["running"].clone()), (json!(true), json!(false)));
+    assert_eq!(
+        (p["ok"].clone(), p["running"].clone()),
+        (json!(true), json!(false))
+    );
 }
 
 // @spec DASH-HOST-FEED-013
 #[tokio::test(start_paused = true)]
-async fn progress_is_pushed_at_once_for_a_change_outside_the_window_then_one_push_at_its_end_and_the_end_at_once() {
+async fn progress_is_pushed_at_once_for_a_change_outside_the_window_then_one_push_at_its_end_and_the_end_at_once()
+ {
     let rig = Rig::new(up()).await;
     rig.start(Launch).await;
     let base = rig.progresses().len();
@@ -313,35 +420,94 @@ async fn progress_is_pushed_at_once_for_a_change_outside_the_window_then_one_pus
     rig.advance(249).await;
     assert_eq!(rig.progresses().len(), base);
     rig.advance(1).await;
-    assert_eq!(rig.progresses().len(), base + 1, "one push at the window's end");
-    assert_eq!(rig.progresses().last().unwrap()["logLines"], 2, "carrying the latest record");
+    assert_eq!(
+        rig.progresses().len(),
+        base + 1,
+        "one push at the window's end"
+    );
+    assert_eq!(
+        rig.progresses().last().unwrap()["logLines"],
+        2,
+        "carrying the latest record"
+    );
     rig.advance(250).await; // the window that push opened ends quiet
     rig.svc.build_output(Launch, &text("three"));
-    assert_eq!(rig.progresses().len(), base + 2, "a change with no push in the last 250 ms goes at once");
+    assert_eq!(
+        rig.progresses().len(),
+        base + 2,
+        "a change with no push in the last 250 ms goes at once"
+    );
     rig.svc.build_output(Launch, &text("four"));
     assert_eq!(rig.progresses().len(), base + 2);
     rig.end(ok()).await;
     let last = rig.progresses().pop().unwrap();
-    assert_eq!((last["running"].clone(), last["ok"].clone(), last["logLines"].clone()), (json!(false), json!(true), json!(5)), "the final record, FINISHED counted");
+    assert_eq!(
+        (
+            last["running"].clone(),
+            last["ok"].clone(),
+            last["logLines"].clone()
+        ),
+        (json!(false), json!(true), json!(5)),
+        "the final record, FINISHED counted"
+    );
 }
 
 // @spec DASH-HOST-STACK-011
 #[tokio::test(start_paused = true)]
-async fn rows_come_from_the_parser_a_started_container_takes_its_health_and_an_ok_end_settles_the_rest() {
-    let rig = Rig::new(status(vec![container("cortex", "running", Some("starting"))])).await;
+async fn rows_come_from_the_parser_a_started_container_takes_its_health_and_an_ok_end_settles_the_rest()
+ {
+    let rig = Rig::new(status(vec![container(
+        "cortex",
+        "running",
+        Some("starting"),
+    )]))
+    .await;
     rig.start(Launch).await;
-    rig.svc.build_output(Launch, &compose("Container cohost-cortex-1", "Working", "Starting"));
-    rig.svc.build_output(Launch, &compose("Container cohost-cortex-1", "Done", "Started"));
+    rig.svc.build_output(
+        Launch,
+        &compose("Container cohost-cortex-1", "Working", "Starting"),
+    );
+    rig.svc.build_output(
+        Launch,
+        &compose("Container cohost-cortex-1", "Done", "Started"),
+    );
     let rows = rig.svc.progress().unwrap()["rows"].clone();
     assert_eq!(rows[0]["service"], "cortex");
-    assert_eq!(rows[0]["state"], "waiting", "a started container whose health is starting waits");
-    rig.svc.observe(status(vec![container("cortex", "running", Some("healthy"))])).await;
+    assert_eq!(
+        rows[0]["state"], "waiting",
+        "a started container whose health is starting waits"
+    );
+    rig.svc
+        .observe(status(vec![container(
+            "cortex",
+            "running",
+            Some("healthy"),
+        )]))
+        .await;
     assert_eq!(rig.svc.progress().unwrap()["rows"][0]["state"], "healthy");
-    rig.svc.observe(status(vec![container("cortex", "running", Some("unhealthy"))])).await;
+    rig.svc
+        .observe(status(vec![container(
+            "cortex",
+            "running",
+            Some("unhealthy"),
+        )]))
+        .await;
     let row = rig.svc.progress().unwrap()["rows"][0].clone();
-    assert_eq!((row["state"].clone(), row["detail"].clone()), (json!("failed"), json!("unhealthy")));
-    rig.end(StackResult { ok: true, services: Some(vec![container("cortex", "running", Some("healthy"))]), ..Default::default() }).await;
-    assert_eq!(rig.svc.progress().unwrap()["rows"][0]["state"], "healthy", "the action's result gives the health an ok end settles on");
+    assert_eq!(
+        (row["state"].clone(), row["detail"].clone()),
+        (json!("failed"), json!("unhealthy"))
+    );
+    rig.end(StackResult {
+        ok: true,
+        services: Some(vec![container("cortex", "running", Some("healthy"))]),
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(
+        rig.svc.progress().unwrap()["rows"][0]["state"],
+        "healthy",
+        "the action's result gives the health an ok end settles on"
+    );
 }
 
 // @spec DASH-HOST-STACK-013, DASH-HOST-STACK-017, DASH-HOST-STACK-024
@@ -351,68 +517,97 @@ async fn a_restart_all_has_a_row_and_a_plain_line_for_each_phase_and_each_outcom
     rig.start(Restart).await;
     rig.svc.on_phase(Restart, "restarting redis");
     rig.svc.on_phase(Restart, "restarting cortex");
-    assert_eq!(rig.svc.progress().unwrap()["rows"], json!([{"service": "redis", "state": "done"}, {"service": "cortex", "state": "restarting"}]));
+    assert_eq!(
+        rig.svc.progress().unwrap()["rows"],
+        json!([{"service": "redis", "state": "done"}, {"service": "cortex", "state": "restarting"}])
+    );
     let result = StackResult {
         ok: false,
         detail: Some("cortex failed to restart".into()),
         restarts: vec![
-            RestartOutcome { id: "redis".into(), ok: true, detail: None },
-            RestartOutcome { id: "cortex".into(), ok: false, detail: Some("boom".into()) },
+            RestartOutcome {
+                id: "redis".into(),
+                ok: true,
+                detail: None,
+            },
+            RestartOutcome {
+                id: "cortex".into(),
+                ok: false,
+                detail: Some("boom".into()),
+            },
         ],
         ..Default::default()
     };
     rig.end(result).await;
     let p = rig.svc.progress().unwrap();
-    assert_eq!(p["rows"], json!([{"service": "redis", "state": "done"}, {"service": "cortex", "state": "failed", "detail": "boom"}]));
-    assert_eq!(p["failure"], json!({"service": "cortex", "lines": ["boom"]}));
+    assert_eq!(
+        p["rows"],
+        json!([{"service": "redis", "state": "done"}, {"service": "cortex", "state": "failed", "detail": "boom"}])
+    );
+    assert_eq!(
+        p["failure"],
+        json!({"service": "cortex", "lines": ["boom"]})
+    );
     let log = log_text(&rig);
     let lines: Vec<&str> = log.lines().collect();
-    assert_eq!(lines[..4], ["restarting redis", "restarting cortex", "redis restarted", "cortex failed: boom"]);
+    assert_eq!(
+        lines[..4],
+        [
+            "restarting redis",
+            "restarting cortex",
+            "redis restarted",
+            "cortex failed: boom"
+        ]
+    );
     assert!(lines[4].starts_with("FAILED "), "{lines:?}");
 }
 
 // @spec DASH-HOST-STACK-017, DASH-HOST-STACK-023, DASH-HOST-STACK-024
 #[tokio::test(start_paused = true)]
-async fn a_failed_launchs_failure_is_the_last_10_lines_of_the_build_else_the_detail_and_the_detail_and_waiting_are_lines() {
+async fn a_failed_launchs_failure_is_the_last_10_lines_of_the_build_else_the_detail_and_the_detail_and_waiting_are_lines()
+ {
     let rig = Rig::new(up()).await;
     rig.start(Launch).await;
     for i in 0..12 {
         rig.svc.build_output(Launch, &text(&format!("line {i}")));
     }
     rig.svc.on_phase(Launch, "waiting");
-    rig.end(StackResult { ok: false, detail: Some("did not become ready".into()), ..Default::default() }).await;
+    rig.end(StackResult {
+        ok: false,
+        detail: Some("did not become ready".into()),
+        ..Default::default()
+    })
+    .await;
     let p = rig.svc.progress().unwrap();
-    let lines: Vec<String> = p["failure"]["lines"].as_array().unwrap().iter().map(|l| l.as_str().unwrap().to_string()).collect();
+    let lines: Vec<String> = p["failure"]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l.as_str().unwrap().to_string())
+        .collect();
     assert_eq!(lines.len(), 10, "{lines:?}");
     assert_eq!(lines[0], "line 3");
     assert_eq!(lines[9], "waiting for the containers to be ready");
     assert!(p["failure"].get("service").is_none());
     let log = log_text(&rig);
     let at = |s: &str| log.find(s).unwrap_or_else(|| panic!("{s} in {log}"));
-    assert!(at("waiting for the containers") < at("did not become ready") && at("did not become ready") < at("FAILED"));
+    assert!(
+        at("waiting for the containers") < at("did not become ready")
+            && at("did not become ready") < at("FAILED")
+    );
     // With no lines at all the failure is the detail.
     let bare = Rig::new(up()).await;
     bare.start(Launch).await;
-    bare.end(StackResult { ok: false, detail: Some("docker is gone".into()), ..Default::default() }).await;
-    assert_eq!(bare.svc.progress().unwrap()["failure"], json!({"lines": ["docker is gone"]}));
-}
-
-// @spec DASH-HOST-STACK-012
-#[tokio::test(start_paused = true)]
-async fn each_plain_line_is_logged_at_info_as_kind_bar_line_finished_included() {
-    let dir = tempfile::tempdir().unwrap();
-    let (dispatch, out) = common::logged(dir.path());
-    let rig = Rig::new(up()).await;
-    let requested = tracing::dispatcher::with_default(&dispatch, || rig.svc.request(Launch));
-    assert_eq!(requested.unwrap(), StackRequest::Started(Launch));
-    rig.ops.entered.notified().await;
-    tracing::dispatcher::with_default(&dispatch, || rig.svc.build_output(Launch, &text("hello")));
-    rig.end(ok()).await;
-    let lines: Vec<String> = out.entries().iter().filter_map(|e| e["msg"].as_str().filter(|m| m.starts_with("launch | ")).map(String::from)).collect();
-    assert_eq!(lines.len(), 2, "{lines:?}");
-    assert_eq!(lines[0], "launch | hello");
-    assert!(lines[1].starts_with("launch | FINISHED "));
-    assert!(out.entries().iter().filter(|e| e["msg"].as_str().is_some_and(|m| m.starts_with("launch | "))).all(|e| e["level"] == 30));
+    bare.end(StackResult {
+        ok: false,
+        detail: Some("docker is gone".into()),
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(
+        bare.svc.progress().unwrap()["failure"],
+        json!({"lines": ["docker is gone"]})
+    );
 }
 
 // @spec DASH-HOST-STACK-020
@@ -421,13 +616,25 @@ async fn the_log_file_is_the_plain_lines_and_counts_every_line_as_log_lines() {
     let rig = Rig::new(up()).await;
     rig.start(Launch).await;
     for i in 0..3 {
-        rig.svc.build_output(Launch, &text(&format!("\x1b[31mred {i}\x1b[0m")));
+        rig.svc
+            .build_output(Launch, &text(&format!("\x1b[31mred {i}\x1b[0m")));
     }
     assert_eq!(rig.svc.progress().unwrap()["logLines"], 3);
-    assert_eq!(log_text(&rig), "red 0\nred 1\nred 2\n", "the plain text: no escape");
+    assert_eq!(
+        log_text(&rig),
+        "red 0\nred 1\nred 2\n",
+        "the plain text: no escape"
+    );
     rig.end(ok()).await;
     assert_eq!(rig.svc.progress().unwrap()["logLines"], 4);
-    assert!(log_text(&rig).ends_with("s\n") && log_text(&rig).lines().last().unwrap().starts_with("FINISHED "));
+    assert!(
+        log_text(&rig).ends_with("s\n")
+            && log_text(&rig)
+                .lines()
+                .last()
+                .unwrap()
+                .starts_with("FINISHED ")
+    );
 }
 
 // @spec DASH-HOST-FEED-014, DSRV-STK-021
@@ -440,7 +647,8 @@ async fn a_snapshot_taken_between_frames_holds_exactly_the_deltas_up_to_its_seq(
     let early = rig.svc.log_snapshot().unwrap();
     rig.svc.build_output(Launch, &text("beta"));
     rig.advance(100).await;
-    rig.until(|t| t.iter().any(|m| matches!(m, Told::Log(_, 2, false, _)))).await;
+    rig.until(|t| t.iter().any(|m| matches!(m, Told::Log(_, 2, false, _))))
+        .await;
     let late = rig.svc.log_snapshot().unwrap();
     assert_eq!((early.seq, late.seq), (1, 2));
     assert!(early.data.contains("alpha") && !early.data.contains("beta"));

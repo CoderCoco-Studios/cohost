@@ -9,7 +9,10 @@ fn a_log_under_its_cap_keeps_every_line_each_ended_by_a_newline_and_an_empty_one
     assert_eq!(log.text(), "");
     log.add(&"a".repeat(10));
     log.add(&"b".repeat(10));
-    assert_eq!(log.text(), format!("{}\n{}\n", "a".repeat(10), "b".repeat(10)));
+    assert_eq!(
+        log.text(),
+        format!("{}\n{}\n", "a".repeat(10), "b".repeat(10))
+    );
     assert_eq!(log.count(), 2);
     assert_eq!(log.tail(1), ["b".repeat(10)]);
     assert_eq!(log.tail(5).len(), 2);
@@ -17,7 +20,8 @@ fn a_log_under_its_cap_keeps_every_line_each_ended_by_a_newline_and_an_empty_one
 
 // @spec DASH-HOST-STACK-020
 #[test]
-fn a_line_that_alone_passes_the_cap_is_cut_to_fit_keeping_its_start_and_the_marker_and_each_newline_count() {
+fn a_line_that_alone_passes_the_cap_is_cut_to_fit_keeping_its_start_and_the_marker_and_each_newline_count()
+ {
     let mut log = PlainLog::with_cap(40);
     log.add(&"a".repeat(10));
     log.add(&"b".repeat(10));
@@ -35,7 +39,8 @@ fn a_line_that_alone_passes_the_cap_is_cut_to_fit_keeping_its_start_and_the_mark
 
 // @spec DASH-HOST-STACK-020
 #[test]
-fn the_default_log_keeps_at_most_2_mib_drops_the_oldest_lines_behind_a_marker_and_counts_every_line() {
+fn the_default_log_keeps_at_most_2_mib_drops_the_oldest_lines_behind_a_marker_and_counts_every_line()
+ {
     let mut log = PlainLog::new();
     let n = 3000usize;
     for i in 0..n {
@@ -52,7 +57,10 @@ fn the_default_log_keeps_at_most_2_mib_drops_the_oldest_lines_behind_a_marker_an
         .unwrap();
     assert_eq!(lines.len() - 1 + dropped, n, "kept and dropped add up");
     assert!(lines[1].starts_with(&format!("{dropped:04}")));
-    assert!(text.len() + 1001 > LOG_CAP_BYTES, "no more dropped than needed");
+    assert!(
+        text.len() + 1001 > LOG_CAP_BYTES,
+        "no more dropped than needed"
+    );
     assert_eq!(log.count(), n as u64);
     assert_eq!(log.tail(2).len(), 2);
     assert!(!log.tail(2).iter().any(|l| l.contains("earlier lines")));

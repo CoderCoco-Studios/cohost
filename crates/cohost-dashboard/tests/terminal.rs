@@ -24,7 +24,10 @@ fn the_terminal_is_120_columns_by_20_rows_with_5000_rows_of_scrollback() {
     assert_eq!((COLS, ROWS, SCROLLBACK), (120, 20, 5000));
     let mut t = BuildScreen::new();
     assert_eq!(t.scrollback_rows(), 0);
-    assert_eq!(t.serialise(), format!("{}{END}\x1b[1;1H", "\r\n".repeat(19)));
+    assert_eq!(
+        t.serialise(),
+        format!("{}{END}\x1b[1;1H", "\r\n".repeat(19))
+    );
 }
 
 // @spec DSRV-TERM-002, DSRV-TERM-005
@@ -64,7 +67,10 @@ fn a_wide_character_takes_two_cells_and_one_that_does_not_fit_the_last_column_wr
 // @spec DSRV-TERM-002
 #[test]
 fn a_combining_mark_stays_in_its_base_characters_cell() {
-    assert_eq!(shown("e\u{301}x"), format!("e\u{301}x{}", tail(1, "\x1b[1;3H")));
+    assert_eq!(
+        shown("e\u{301}x"),
+        format!("e\u{301}x{}", tail(1, "\x1b[1;3H"))
+    );
 }
 
 // @spec DSRV-TERM-002
@@ -181,15 +187,17 @@ fn bytes_it_does_not_act_on_change_nothing_and_never_panic() {
     t.write_bytes(&vec![b'x'; 1 << 20]);
     assert!(t.scrollback_rows() <= 100);
     let out = t.serialise();
-    assert!(out.split("\r\n").count() <= 120, "no more rows than the screen and its scrollback");
+    assert!(
+        out.split("\r\n").count() <= 120,
+        "no more rows than the screen and its scrollback"
+    );
 }
 
 // @spec DSRV-TERM-006
 #[test]
 fn a_terminal_restored_from_a_serialisation_draws_the_next_frames_where_the_original_does() {
-    let live_block = |n: usize| -> String {
-        (0..n).map(|i| format!("=> step {i} 0.{n}s\r\n")).collect()
-    };
+    let live_block =
+        |n: usize| -> String { (0..n).map(|i| format!("=> step {i} 0.{n}s\r\n")).collect() };
     let frame_one = format!("\x1b[J{}{}", scroll_lines(0, 25), live_block(3));
     let frame_two = format!("\x1b[3A\r\x1b[J{}{}", scroll_lines(25, 31), live_block(5));
     let frame_three = "\x1b[5A\r\x1b[J\x1b[1;32mFINISHED 1.0s\x1b[0m\r\n".to_string();
@@ -197,7 +205,11 @@ fn a_terminal_restored_from_a_serialisation_draws_the_next_frames_where_the_orig
     live.write(&frame_one);
     let mut restored = BuildScreen::new();
     restored.write(&live.serialise());
-    assert_eq!(restored.serialise(), live.serialise(), "a serialisation restores to itself");
+    assert_eq!(
+        restored.serialise(),
+        live.serialise(),
+        "a serialisation restores to itself"
+    );
     for frame in [&frame_two, &frame_three] {
         live.write(frame);
         restored.write(frame);
@@ -208,5 +220,7 @@ fn a_terminal_restored_from_a_serialisation_draws_the_next_frames_where_the_orig
 }
 
 fn scroll_lines(from: usize, to: usize) -> String {
-    (from..to).map(|i| format!("\x1b[90m#{i} \x1b[0mline {i}\x1b[0m\r\n")).collect()
+    (from..to)
+        .map(|i| format!("\x1b[90m#{i} \x1b[0mline {i}\x1b[0m\r\n"))
+        .collect()
 }

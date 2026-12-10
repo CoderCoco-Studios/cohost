@@ -45,10 +45,15 @@ fn lifecycle(path: &str) -> Option<(&str, LifecycleAction)> {
     Some((id, action))
 }
 
-/// Whether the request is one of these routes: a `POST` of an exact path (DSRV-RTE-001).
+/// Whether the request is one of these routes: a `POST` of an exact path, or `GET /stack/log` (DSRV-RTE-001).
 pub fn is_stack_route(parts: &Parts, target: &Target) -> bool {
-    parts.method == Method::POST
-        && (stack_action(&target.path).is_some() || lifecycle(&target.path).is_some())
+    (parts.method == Method::POST
+        && (stack_action(&target.path).is_some() || lifecycle(&target.path).is_some()))
+        || is_log(parts, target)
+}
+
+fn is_log(parts: &Parts, target: &Target) -> bool {
+    parts.method == Method::GET && target.path == "/stack/log"
 }
 
 /// A JSON answer: `application/json` and no `cache-control`, as `res.writeHead(status, {"content-type": "application/json"})` writes it.
@@ -77,11 +82,51 @@ pub async fn handle_stack(
     body: Body,
     target: &Target,
 ) -> Result<Response, Fail> {
+    if is_log(parts, target) {
+        return build_log(app, parts).await;
+    }
     if let Some(kind) = stack_action(&target.path) {
         return action(app, parts, kind).await;
     }
     let (id, verb) = lifecycle(&target.path).expect("is_stack_route named it");
     lifecycle_request(app, parts, body, id, verb).await
+}
+
+/// `GET /stack/log`: through the control-token gate, the record's plain-text log as a file, or 404 `no build log` when there is no record
+/// (the LAN listener never reaches it, DASH-HOST-002).
+// @spec DASH-HOST-STACK-021, DASH-HOST-STACK-022, DSRV-STK-024
+async fn build_log(app: &App, parts: &Parts) -> Result<Response, Fail> {
+    if let Some(refusal) = pass(&app.gate, &parts.method, &parts.headers, true).await? {
+        return Ok(refusal);
+    }
+    let Some(file) = app.stack.as_ref().and_then(|s| s.log_file()) else {
+        return answer_no_store(404, &json!({"ok": false, "detail": "no build log"}));
+    };
+    let mut r = Response::new(Body::from(file.text));
+    r.headers_mut().insert(
+        axum::http::header::CONTENT_TYPE,
+        "text/plain; charset=utf-8".parse().expect("a header value"),
+    );
+    r.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        "no-store".parse().expect("a header value"),
+    );
+    // The name is the kind and the start time: nothing in it needs escaping.
+    r.headers_mut().insert(
+        axum::http::header::CONTENT_DISPOSITION,
+        format!("attachment; filename=\"{}\"", file.name)
+            .parse()
+            .map_err(|_| Fail::Error("the log's name is not a header value".into()))?,
+    );
+    Ok(r)
+}
+
+fn answer_no_store(status: u16, body: &Value) -> Result<Response, Fail> {
+    json_response(
+        StatusCode::from_u16(status).map_err(|e| Fail::Error(e.to_string()))?,
+        body,
+        true,
+    )
 }
 
 /// A stack action: the gate, then the service's checks. The body is never read, and the action runs on its own task after the answer.

@@ -5,6 +5,7 @@ use crate::bus::{BoxFut, BusPort};
 use crate::events::Json;
 use crate::feed::{BusReach, StackLogBody, StackSource};
 use crate::publish::{now_ms, publish};
+use crate::stack_record::{Ended, FRAME_MS, PROGRESS_MS, Record, WAITING_LINE, is_recorded};
 use cohost_control::build_events::BuildEvent;
 use cohost_control::build_progress::{BuildProgress, container_service};
 use cohost_control::compose::{
@@ -25,7 +26,7 @@ use cohost_control::provision::{
 };
 use cohost_control::runtime::{ComposeRuntime, ComposeRuntimeOptions};
 use cohost_control::stack::{
-    ContainerStatus, ONE_SHOTS, RunningAction, StackActionKind, StackController,
+    ContainerStatus, ONE_SHOTS, RestartOutcome, RunningAction, StackActionKind, StackController,
     StackControllerOptions, StackResult, StackState, StackStatus, StatusHooks, is_ready,
     stack_state,
 };
@@ -650,8 +651,12 @@ struct State {
     last: Option<Last>,
     /// Set while a launch's readiness wait polls: the service's own probe is skipped and the wait's statuses are used instead.
     waiting: bool,
-    /// The parser of a running launch's or rebuild's build output, for the stale marks (DASH-HOST-STACK-014).
-    parser: Option<BuildProgress>,
+    /// The progress record of the last launch, rebuild or restart-all, kept until the next one starts (DASH-HOST-STACK-011).
+    record: Option<Record>,
+    progress_listeners: Vec<(Subscription, ProgressListener)>,
+    log_listeners: Vec<(Subscription, LogListener)>,
+    progress_timer: Option<JoinHandle<()>>,
+    progress_dirty: bool,
     last_key: String,
     listeners: Vec<(Subscription, Listener)>,
     next_id: Subscription,
@@ -676,7 +681,8 @@ struct Last {
 struct Outcome {
     ok: bool,
     detail: Option<String>,
-    services: Vec<ContainerStatus>,
+    services: Option<Vec<ContainerStatus>>,
+    restarts: Vec<RestartOutcome>,
 }
 
 impl From<StackResult> for Outcome {
@@ -684,7 +690,8 @@ impl From<StackResult> for Outcome {
         Outcome {
             ok: r.ok,
             detail: r.detail,
-            services: r.services.unwrap_or_default(),
+            services: r.services,
+            restarts: r.restarts,
         }
     }
 }
@@ -699,6 +706,8 @@ pub enum StackRequest {
 /// The dashboard's stack state: the latest Compose status probe, the one action slot and the listeners told of each change.
 // @spec DASH-HOST-STACK-001, DASH-HOST-STACK-003, DASH-HOST-STACK-007, DASH-HOST-STACK-009
 pub struct StackService {
+    /// The service itself, for the tasks it starts, which must not keep it alive.
+    me: std::sync::Weak<StackService>,
     o: StackServiceOptions,
     state: Mutex<State>,
     /// The one queue the status reads go through, so two never overlap (DSRV-STK-020).
@@ -716,13 +725,11 @@ impl Drop for LoopGuard {
 
 impl Drop for StackService {
     fn drop(&mut self) {
-        if let Some(t) = self
-            .state
-            .get_mut()
-            .unwrap_or_else(|e| e.into_inner())
-            .timer
-            .take()
-        {
+        let st = self.state.get_mut().unwrap_or_else(|e| e.into_inner());
+        if let Some(t) = st.timer.take() {
+            t.abort();
+        }
+        if let Some(t) = st.progress_timer.take() {
             t.abort();
         }
     }
@@ -847,12 +854,20 @@ fn last_json(l: &Last) -> Value {
     Value::Object(m)
 }
 
+/// The containers of the latest status: the health a record's rows take while its action runs.
+fn current_services(st: &State) -> Vec<ContainerStatus> {
+    st.status
+        .as_ref()
+        .map(|s| s.services.clone())
+        .unwrap_or_default()
+}
+
 /// While a launch or rebuild builds, in any phase but `waiting`: the services Compose has acted on, by the containers of the output so
 /// far (DASH-HOST-STACK-014); a container that is not running and whose service is not among them is stale. None at any other time.
 // @spec DASH-HOST-STACK-014
 fn stale_test(st: &State) -> Option<std::collections::HashSet<String>> {
     let a = st.action.as_ref()?;
-    let parser = st.parser.as_ref()?;
+    let parser = st.record.as_ref().filter(|r| r.running)?.parser.as_ref()?;
     if !matches!(a.kind, StackActionKind::Launch | StackActionKind::Rebuild) || a.phase == "waiting"
     {
         return None;
@@ -885,7 +900,8 @@ fn system_now() -> u64 {
 
 impl StackService {
     pub fn new(o: StackServiceOptions) -> Arc<StackService> {
-        Arc::new(StackService {
+        Arc::new_cyclic(|me| StackService {
+            me: me.clone(),
             o,
             state: Mutex::new(State::default()),
             chain: tokio::sync::Mutex::new(()),
@@ -967,20 +983,169 @@ impl StackService {
         Value::Object(m)
     }
 
-    pub fn on_progress(&self, _cb: ProgressListener) -> Subscription {
-        0
+    /// Hears each progress record pushed, throttled as DASH-HOST-FEED-013 says.
+    pub fn on_progress(&self, cb: ProgressListener) -> Subscription {
+        let mut st = self.lock();
+        st.next_id += 1;
+        let id = st.next_id;
+        st.progress_listeners.push((id, cb));
+        id
     }
 
-    pub fn off_progress(&self, _id: Subscription) {}
-
-    pub fn on_log(&self, _cb: LogListener) -> Subscription {
-        0
+    pub fn off_progress(&self, id: Subscription) {
+        self.lock().progress_listeners.retain(|(i, _)| *i != id);
     }
 
-    pub fn off_log(&self, _id: Subscription) {}
+    /// Hears each `stack-log` delta and each new record's empty snapshot (DASH-HOST-FEED-015, -017).
+    pub fn on_log(&self, cb: LogListener) -> Subscription {
+        let mut st = self.lock();
+        st.next_id += 1;
+        let id = st.next_id;
+        st.log_listeners.push((id, cb));
+        id
+    }
 
+    pub fn off_log(&self, id: Subscription) {
+        self.lock().log_listeners.retain(|(i, _)| *i != id);
+    }
+
+    /// The record's plain-text log as a file, or none when there is no record (DASH-HOST-STACK-021).
+    // @spec DASH-HOST-STACK-021
     pub fn log_file(&self) -> Option<LogFile> {
-        None
+        let st = self.lock();
+        st.record.as_ref().map(|r| LogFile {
+            name: r.log_name(),
+            text: r.log_text(),
+        })
+    }
+
+    /// The progress record as `stack-progress` carries it; none before the first (DASH-HOST-STACK-011).
+    // @spec DASH-HOST-STACK-011, DASH-HOST-FEED-013
+    fn progress_value(&self) -> Option<Value> {
+        let st = self.lock();
+        let record = st.record.as_ref()?;
+        Some(record.progress(&current_services(&st)))
+    }
+
+    /// Hands `m` to every log listener, with no lock of the service's held (DSRV-STK-023).
+    fn emit_log(&self, m: StackLogBody) {
+        let listeners: Vec<LogListener> = self
+            .lock()
+            .log_listeners
+            .iter()
+            .map(|(_, l)| l.clone())
+            .collect();
+        for l in listeners {
+            l(&m);
+        }
+    }
+
+    fn emit_progress(&self) {
+        let (value, listeners): (Option<Value>, Vec<ProgressListener>) = {
+            let mut st = self.lock();
+            st.progress_dirty = false;
+            let value = st
+                .record
+                .as_ref()
+                .map(|r| r.progress(&current_services(&st)));
+            (
+                value,
+                st.progress_listeners
+                    .iter()
+                    .map(|(_, l)| l.clone())
+                    .collect(),
+            )
+        };
+        if let Some(p) = value {
+            for l in listeners {
+                l(&p);
+            }
+        }
+    }
+
+    /// Leading and trailing throttle: a change with no push in the window goes at once; later ones wait for the window's end. With
+    /// `flush` the push goes at once and a record still running opens a window, so the output that follows waits for its end.
+    // @spec DASH-HOST-FEED-013, DSRV-STK-022
+    fn progress_changed(&self, flush: bool) {
+        let push = {
+            let mut st = self.lock();
+            if flush {
+                if let Some(t) = st.progress_timer.take() {
+                    t.abort();
+                }
+                if st.record.as_ref().is_some_and(|r| r.running) {
+                    st.progress_timer = Some(self.open_window());
+                }
+                true
+            } else if st.progress_timer.is_some() {
+                st.progress_dirty = true;
+                false
+            } else {
+                st.progress_timer = Some(self.open_window());
+                true
+            }
+        };
+        if push {
+            self.emit_progress();
+        }
+    }
+
+    /// A throttle window: at its end the latest record goes out when it changed meanwhile, and the next window opens.
+    fn open_window(&self) -> JoinHandle<()> {
+        let me = self.me.clone();
+        tokio::spawn(
+            tracing::instrument::WithSubscriber::with_current_subscriber(async move {
+                tokio::time::sleep(Duration::from_millis(PROGRESS_MS)).await;
+                let Some(svc) = me.upgrade() else { return };
+                let again = {
+                    let mut st = svc.lock();
+                    st.progress_timer = None;
+                    if st.progress_dirty {
+                        st.progress_timer = Some(svc.open_window());
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if again {
+                    svc.emit_progress();
+                }
+            }),
+        )
+    }
+
+    /// The record's 100 ms frames (DASH-HOST-STACK-019): each asks its build terminal for one and sends a non-empty frame as a delta.
+    fn spawn_frames(&self) -> JoinHandle<()> {
+        let me = self.me.clone();
+        tokio::spawn(
+            tracing::instrument::WithSubscriber::with_current_subscriber(async move {
+                let every = Duration::from_millis(FRAME_MS);
+                let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+                tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                loop {
+                    tick.tick().await;
+                    let Some(svc) = me.upgrade() else { return };
+                    svc.write_frame();
+                }
+            }),
+        )
+    }
+
+    /// Asks the running record's build terminal for a frame and writes a non-empty one to its screen; the delta goes out after the
+    /// terminal and the numbering are settled under the one lock (DSRV-STK-021).
+    // @spec DASH-HOST-STACK-019, DASH-HOST-FEED-015, DSRV-STK-021
+    fn write_frame(&self) {
+        let delta = {
+            let now = self.now();
+            let mut st = self.lock();
+            match st.record.as_mut().filter(|r| r.running && !r.ending) {
+                Some(r) => r.frame(now),
+                None => None,
+            }
+        };
+        if let Some(d) = delta {
+            self.emit_log(d);
+        }
     }
 
     /// The snapshot `GET /stack` answers and the feed sends.
@@ -1034,6 +1199,7 @@ impl StackService {
     /// Takes a status as current, keeping each container's restart count across reads that lack one (DASH-HOST-STACK-016).
     // @spec DASH-HOST-STACK-016
     pub async fn observe(&self, s: StackStatus) {
+        let live = self.rows_key();
         {
             let mut st = self.lock();
             if !s.docker.ok {
@@ -1069,6 +1235,20 @@ impl StackService {
         }
         self.rederive().await;
         self.refresh();
+        // A started row takes its container's health from this status (DASH-HOST-STACK-011).
+        if live.is_some() && self.rows_key() != live {
+            self.progress_changed(false);
+        }
+    }
+
+    /// The running record's rows as text, to see whether a status changed them; none unless a launch or rebuild builds.
+    fn rows_key(&self) -> Option<String> {
+        let st = self.lock();
+        let r = st
+            .record
+            .as_ref()
+            .filter(|r| r.running && r.parser.is_some())?;
+        Some(Value::Array(r.rows(&current_services(&st))).to_string())
     }
 
     /// One status probe; skipped while another is in flight.
@@ -1166,6 +1346,7 @@ impl StackService {
     /// A phase change of the running action `kind`: a probe follows unless a launch's readiness wait polls (DASH-HOST-STACK-007).
     // @spec DASH-HOST-STACK-007
     pub fn on_phase(self: &Arc<Self>, kind: StackActionKind, phase: &str) {
+        let mut changed = false;
         {
             let mut st = self.lock();
             if st.action.as_ref().is_none_or(|a| a.kind != kind) {
@@ -1174,11 +1355,30 @@ impl StackService {
             if let Some(a) = st.action.as_mut() {
                 a.phase = phase.to_string();
             }
-            if matches!(kind, StackActionKind::Launch | StackActionKind::Rebuild)
-                && phase == "waiting"
-            {
+            let waits = matches!(kind, StackActionKind::Launch | StackActionKind::Rebuild)
+                && phase == "waiting";
+            if waits {
                 st.waiting = true;
             }
+            if let Some(r) = st
+                .record
+                .as_mut()
+                .filter(|r| r.running && !r.ending && r.kind == kind)
+            {
+                if kind == StackActionKind::Restart && phase.starts_with("restarting ") {
+                    // DASH-HOST-STACK-013
+                    r.restarting(phase, &phase["restarting ".len()..]);
+                    changed = true;
+                }
+                if waits {
+                    // DASH-HOST-STACK-023
+                    r.line(WAITING_LINE);
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.progress_changed(false);
         }
         self.refresh();
         if !self.lock().waiting {
@@ -1187,19 +1387,27 @@ impl StackService {
         }
     }
 
-    /// One decoded output line of a launch's or rebuild's `up`. Today it feeds the stale marks alone; the progress record, the build
-    /// terminal and the log take it here in a later slice (DASH-HOST-STACK-011).
-    // @spec DASH-HOST-STACK-014
+    /// One decoded output line of a launch's or rebuild's `up`: to the record's build terminal and its parser (DASH-HOST-STACK-011); a
+    /// container line can end a container's stale mark (DASH-HOST-STACK-014).
+    // @spec DASH-HOST-STACK-011, DASH-HOST-STACK-014
     pub fn build_output(&self, kind: StackActionKind, event: &BuildEvent) {
-        let changed = {
+        let (rows, lines) = {
             let mut st = self.lock();
-            if st.action.as_ref().is_none_or(|a| a.kind != kind) {
+            let Some(r) = st
+                .record
+                .as_mut()
+                .filter(|r| r.running && !r.ending && r.kind == kind)
+            else {
                 return;
-            }
-            st.parser.as_mut().is_some_and(|p| p.push(event))
+            };
+            let before = r.log_count();
+            (r.push(event), r.log_count() != before)
         };
-        if changed {
-            self.refresh(); // a container line can end a container's stale mark
+        if rows {
+            self.refresh();
+        }
+        if rows || lines {
+            self.progress_changed(false);
         }
     }
 
@@ -1244,6 +1452,7 @@ impl StackService {
             Err(Refusal::Busy) => return refuse(409, self.busy_detail()),
             Err(Refusal::Failed(why)) => return Err(why),
         };
+        let mut reset: Option<StackLogBody> = None;
         {
             let mut st = self.lock();
             st.action = Some(Action {
@@ -1251,16 +1460,28 @@ impl StackService {
                 phase: "starting".into(),
                 started_at: self.now(),
             });
-            st.parser =
-                matches!(kind, StackActionKind::Launch | StackActionKind::Rebuild).then(|| {
-                    BuildProgress::new(
-                        service_manifest()
-                            .iter()
-                            .map(|d| d.compose_name.to_string())
-                            .chain(ONE_SHOTS.iter().map(|s| s.to_string()))
-                            .collect(),
-                    )
-                });
+            if is_recorded(kind) {
+                let parser = matches!(kind, StackActionKind::Launch | StackActionKind::Rebuild)
+                    .then(|| {
+                        BuildProgress::new(
+                            service_manifest()
+                                .iter()
+                                .map(|d| d.compose_name.to_string())
+                                .chain(ONE_SHOTS.iter().map(|s| s.to_string()))
+                                .collect(),
+                        )
+                    });
+                let started = st.action.as_ref().map_or(0, |a| a.started_at);
+                let mut r = Record::new(kind, started, parser);
+                r.set_frames(self.spawn_frames());
+                // The old record is dropped with its frames; DASH-HOST-FEED-017: the new empty terminal goes out before its first progress.
+                reset = Some(r.snapshot());
+                st.record = Some(r);
+            }
+        }
+        if let Some(m) = reset {
+            self.emit_log(m);
+            self.progress_changed(true);
         }
         tracing::info!(kind = kind.as_str(), "stack {} started", kind.as_str());
         self.refresh();
@@ -1289,7 +1510,8 @@ impl StackService {
                     Outcome {
                         ok: r.ok,
                         detail: r.detail,
-                        services: vec![],
+                        services: None,
+                        restarts: vec![],
                     }
                 }
             }
@@ -1299,12 +1521,47 @@ impl StackService {
             Err(p) => Outcome {
                 ok: false,
                 detail: Some(panic_message(p.as_ref())),
-                services: vec![],
+                services: None,
+                restarts: vec![],
             },
         };
+        // The record's end sequence (DASH-HOST-STACK-024): its last frame goes out before the final progress, and a failure of it is
+        // logged and does not keep the slot (DSRV-STK-016).
+        let ending = {
+            let now = self.now();
+            let mut st = self.lock();
+            let status = current_services(&st);
+            st.record
+                .as_mut()
+                .filter(|r| r.running && r.kind == kind)
+                .map(|r| {
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        r.end(
+                            &Ended {
+                                ok: res.ok,
+                                detail: res.detail.as_deref(),
+                                services: res.services.as_deref(),
+                                restarts: &res.restarts,
+                            },
+                            &status,
+                            now,
+                        )
+                    }))
+                })
+        };
+        match ending {
+            Some(Ok(Some(last))) => self.emit_log(last),
+            Some(Err(_)) => tracing::error!(
+                kind = kind.as_str(),
+                "stack {}: ending its progress record failed",
+                kind.as_str()
+            ),
+            _ => {}
+        }
         let not_ready: Vec<ContainerStatus> = res
             .services
             .iter()
+            .flatten()
             .filter(|c| !ONE_SHOTS.contains(&c.service.as_str()) && !is_ready(c))
             .cloned()
             .collect();
@@ -1319,7 +1576,10 @@ impl StackService {
             });
             st.action = None;
             st.waiting = false;
-            st.parser = None;
+            let at = self.now();
+            if let Some(r) = st.record.as_mut().filter(|r| r.running && r.kind == kind) {
+                r.finish(res.ok, at);
+            }
         }
         drop(guard);
         if res.ok {
@@ -1338,6 +1598,9 @@ impl StackService {
             );
         }
         self.refresh();
+        if self.lock().record.as_ref().is_some_and(|r| r.kind == kind) {
+            self.progress_changed(true);
+        }
         self.probe().await;
     }
 
@@ -1419,12 +1682,14 @@ impl StackSource for StackService {
         self.build(bus)
     }
 
+    // @spec DSRV-STK-023
     fn progress(&self) -> Option<Value> {
-        None
+        self.progress_value()
     }
 
+    // @spec DSRV-STK-023, DASH-HOST-FEED-014
     fn log_snapshot(&self) -> Option<StackLogBody> {
-        None
+        self.lock().record.as_mut().map(Record::snapshot)
     }
 
     // @spec DSRV-FEED-005

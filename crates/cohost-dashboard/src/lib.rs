@@ -32,6 +32,7 @@ pub mod secrets;
 pub mod server;
 pub mod settings;
 pub mod stack;
+pub mod stack_record;
 pub mod stack_routes;
 pub mod storewrite;
 pub mod terminal;

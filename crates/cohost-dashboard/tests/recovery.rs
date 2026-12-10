@@ -1005,6 +1005,27 @@ async fn stack_posts_other_than_stop_and_every_lifecycle_post_are_refused_other_
     site.stop().await;
 }
 
+// @spec DSRV-RTE-117
+#[tokio::test]
+async fn a_request_that_matches_no_recovery_route_is_answered_the_same_with_the_control_token_and_without()
+ {
+    let site = Site::start(Cause::Invalid, Opts::default()).await;
+    let a = auth();
+    for method in ["GET", "HEAD", "DELETE", "PATCH", "OPTIONS"] {
+        for path in ["/stack", "/nope", "/config/llm", "/recovery/x/y"] {
+            let bare = raw(site.port, method, path, &[], b"").await;
+            let with = raw(site.port, method, path, &[(a[0].0, a[0].1.as_str())], b"").await;
+            assert_eq!(bare.status, 503, "{method} {path}");
+            assert_eq!(
+                (with.status, with.text(), with.header("content-type")),
+                (bare.status, bare.text(), bare.header("content-type")),
+                "{method} {path}"
+            );
+        }
+    }
+    site.stop().await;
+}
+
 // @spec DSRV-RCV-004
 #[tokio::test]
 async fn the_ui_page_names_the_co_host_cohost() {

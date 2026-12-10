@@ -4,11 +4,17 @@ import { exchange, request } from "./http.js";
 import { sameAsNode, conformance } from "./suite.js";
 import { TOKEN } from "./daemon.js";
 
-// The route-parity sweep (dashboard-server DSRV-RTE-112): every request the Node server answers specially and the near misses of each, in
+// The route-parity sweep (dashboard-server DSRV-PAR-001): every request the Node server answers specially and the near misses of each, in
 // every method, on both listeners, sent without a credential, so a gated route answers its refusal and no request changes anything; then
 // again with the control token for the methods that change nothing (a route that is not matched answers the same with or without it).
-// The Rust server is held to the Node server on the status, the headers a client acts on, and the body, except the text after `SyntaxError: `
-// of a 500, which is the crate's own (DSRV-RTE-012).
+// The Rust server is held to the Node server on the status, the headers a client acts on and the body, except the text after `SyntaxError: ` of
+// a 500, which is the crate's own (DSRV-RTE-012). `etag` is compared with its modification time masked (each server serves its own copy of the
+// built files, so the time differs and the size does not), `connection` by value, and `content-length` where the Node server sends one: Node
+// frames an answer written after `writeHead` as chunked and sends no length on a HEAD, where the Rust server sends the length (the framing is
+// the HTTP library's, DSRV-HTTP-006), and the length each server sends must be the length of the body it sent. A HEAD answer carries no body.
+// Not here: `POST` and `PUT` with the control token (they would change what the servers hold), and the accepted answers of `POST /stack/<action>`,
+// `POST /services/<id>/<action>` (200 and the 409 busy) and `GET /stack/log` with a log, which need a Docker that answers as a running daemon;
+// the suite's fake `docker` answers as a stopped one. Each server's own tests cover them (design doc, test plan).
 const PATHS = [
   "/", "/index.html", "/assets/", "/assets/app.abc123.js", "/assets/nope.js", "/favicon.svg", "/favicon.svg/",
   "/avatar", "/avatar/", "/avatar/renderer", "/avatar/ws", "/avatar/model", "/avatar/model/", "/avatar/models", "/avatar/models/", "/avatar/models/x.vrm",
@@ -22,12 +28,29 @@ const PATHS = [
   "/services", "/services/", "/services/manifest", "/services/control", "/services/x/start", "/services/x/stop", "/services/x/restart", "/services/x/bad", "/services/x",
   "/stack", "/stack/", "/stack/log", "/stack/launch", "/stack/rebuild", "/stack/stop", "/stack/restart", "/stack/consolidate", "/stack/x",
   "/personality", "/personality/", "/control", "/control/", "/sink", "/sink/", "/health", "/health/", "/health/x", "/ws", "/nope", "/x/../health", "/audio/../health",
+  // A query string, which no route reads (a write's `dryRun` is read by its own route), a `%2F` and a `%2e` that no server decodes into a route,
+  // a `//` prefix, and capitals.
+  "/?sink=1", "/unlock?n=x", "/health?x=1", "/config/voice?dryRun=1", "/personality?dryRun=1", "/stack/launch?dryRun=1", "/services/x/start?dryRun=1",
+  "/avatar%2Fws", "/stack%2Flog", "/health%2F", "/%2e/health", "/%2e%2e/health", "/assets/%2e%2e/health", "/assets%2Fapp.abc123.js", "/%68ealth",
+  "//", "//health", "//evil.com/health", "//stack",
+  "/HEALTH", "/Health", "/Stack", "/STACK/LOG", "/CONFIG", "/Avatar/ws", "/WS",
 ];
+/** `W/"<size>-<mtime>"` with the time masked: the size is the content's, the time is the copy's. */
+const maskEtag = (values: string[]): string[] => values.map((v) => v.replace(/^(W\/)?"([0-9a-f]+)-[0-9a-f]+"$/, '$1"$2-*"'));
+/** The length the Node server sent for a request, when it sent one; the Rust server must send the same for it. */
+const nodeLength = new Map<string, string>();
+function lengthOk(kind: string, key: string, r: { all(n: string): string[]; body: Buffer }, method: string): void {
+  const sent = r.all("content-length");
+  if (method !== "HEAD" && sent.length > 0) assert.equal(sent[0], String(r.body.length), `${key}: the length sent is the length of the body`);
+  if (kind === "node") { if (sent.length > 0) nodeLength.set(key, sent[0]!); return; }
+  const node = nodeLength.get(key);
+  if (node !== undefined) assert.deepEqual(sent, [node], `${key}: the Rust server sends the length the Node server sends`);
+}
 const METHODS = ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"];
-const HEADERS = ["content-type", "cache-control", "www-authenticate", "location", "content-security-policy", "x-content-type-options", "retry-after", "content-disposition", "allow", "set-cookie"];
+const HEADERS = ["content-type", "cache-control", "www-authenticate", "location", "content-security-policy", "x-content-type-options", "retry-after", "content-disposition", "allow", "set-cookie", "etag", "connection"];
 
 conformance("the route matrix", {}, (server, kind) => {
-  // @spec DSRV-RTE-112
+  // @spec DSRV-PAR-001
   for (const listener of ["full", "lan"] as const) {
     test(`every method on every route's path answers the same on the ${listener} listener`, async () => {
       const s = server();
@@ -41,9 +64,11 @@ conformance("the route matrix", {}, (server, kind) => {
             const headers = auth ? { authorization: `Bearer ${TOKEN}` } : undefined;
             const r = await request(port, path, { method, ...(hosts ? { hosts } : {}), ...(headers ? { headers } : {}) });
             const text = method === "HEAD" ? "" : r.status === 500 && r.text.startsWith("SyntaxError: ") ? "SyntaxError: ..." : r.text;
-            const seen = [r.status, ...HEADERS.map((h) => r.all(h)), text];
+            if (method === "HEAD") assert.equal(r.body.length, 0, `${listener} HEAD ${path}: a HEAD answer carries no body`);
             const key = `${listener} ${auth ? "token" : "none"} ${method} ${path}`;
-            try { sameAsNode(kind, key, seen); } catch (e) { different.push(`${key}: ${(e as Error).message.split("\n").slice(0, 12).join(" | ")}`); }
+            lengthOk(kind, key, r, method);
+            const seen = [r.status, ...HEADERS.map((h) => (h === "etag" ? maskEtag(r.all(h)) : r.all(h))), text];
+            try { sameAsNode(kind, key, seen); } catch (e) { different.push(`${key}: ${(e as Error).message.split("\n").slice(0, 40).join(" | ")}`); }
           }
         }
       }
@@ -51,7 +76,7 @@ conformance("the route matrix", {}, (server, kind) => {
     });
   }
 
-  // @spec DSRV-RTE-112
+  // @spec DSRV-PAR-001, DSRV-WS-003
   for (const listener of ["full", "lan"] as const) {
     test(`an upgrade request for any path but the two sockets' is answered the same on the ${listener} listener`, async () => {
       const s = server();
@@ -61,7 +86,7 @@ conformance("the route matrix", {}, (server, kind) => {
       for (const path of PATHS.filter((p) => p !== "/ws" && p !== "/avatar/ws")) {
         const r = await exchange(port, `GET ${path} HTTP/1.1\r\nHost: ${host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`);
         const key = `upgrade ${listener} ${path}`;
-        try { sameAsNode(kind, key, [r.status, r.all("content-length"), r.text]); } catch (e) { different.push(`${key}: ${(e as Error).message.split("\n").slice(0, 12).join(" | ")}`); }
+        try { sameAsNode(kind, key, [r.status, r.all("content-length"), r.text]); } catch (e) { different.push(`${key}: ${(e as Error).message.split("\n").slice(0, 40).join(" | ")}`); }
       }
       assert.deepEqual(different, []);
     });
@@ -71,7 +96,7 @@ conformance("the route matrix", {}, (server, kind) => {
 // Config recovery mode's handler (DASH-HOST-RCV-003, DASH-HOST-RCV-010): the same paths and methods over a store that needs mending, on the one
 // listener it has. Unauthenticated, and with the token for GET, HEAD, DELETE, PATCH and OPTIONS, which write nothing.
 conformance("the route matrix in config recovery mode", { recovery: "invalid-settings" }, (server, kind) => {
-  // @spec DSRV-RTE-112
+  // @spec DSRV-PAR-001
   test("every method on every route's path answers the same in recovery mode", async () => {
     const s = server();
     const different: string[] = [];
@@ -82,8 +107,10 @@ conformance("the route matrix in config recovery mode", { recovery: "invalid-set
           const headers = auth ? { authorization: `Bearer ${TOKEN}` } : undefined;
           const r = await request(s.port, path, { method, ...(headers ? { headers } : {}) });
           const text = method === "HEAD" ? "" : r.status === 500 && r.text.startsWith("SyntaxError: ") ? "SyntaxError: ..." : r.text;
+          if (method === "HEAD") assert.equal(r.body.length, 0, `recovery HEAD ${path}: a HEAD answer carries no body`);
           const key = `recovery ${auth ? "token" : "none"} ${method} ${path}`;
-          try { sameAsNode(kind, key, [r.status, ...HEADERS.map((h) => r.all(h)), text]); } catch (e) { different.push(`${key}: ${(e as Error).message.split("\n").slice(0, 12).join(" | ")}`); }
+          lengthOk(kind, key, r, method);
+          try { sameAsNode(kind, key, [r.status, ...HEADERS.map((h) => (h === "etag" ? maskEtag(r.all(h)) : r.all(h))), text]); } catch (e) { different.push(`${key}: ${(e as Error).message.split("\n").slice(0, 40).join(" | ")}`); }
         }
       }
     }

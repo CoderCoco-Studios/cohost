@@ -286,3 +286,44 @@ async fn a_store_that_cannot_be_read_or_changed_is_a_500_with_the_error_text() {
     assert_eq!(failed[1]["path"], "/recovery");
     assert!(!s.log.text().contains("SECRET-NONCE"));
 }
+
+// @spec DSRV-HTTP-009, DSRV-RTE-115
+#[tokio::test]
+async fn the_409_for_a_recovery_post_closes_the_connection_while_the_body_is_still_to_come_and_keeps_it_when_the_body_came_with_the_head()
+ {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let s = site().await;
+    let head = |length: usize| {
+        format!(
+            "POST /recovery/restore HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: {length}\r\n\r\n",
+            s.port()
+        )
+    };
+    // The 409 is written before the body has arrived: it says `connection: close` and the connection ends.
+    let mut c = tokio::net::TcpStream::connect(("127.0.0.1", s.port()))
+        .await
+        .unwrap();
+    c.write_all(head(1024 * 1024).as_bytes()).await.unwrap();
+    let r = read_response(&mut c).await;
+    assert_eq!(r.status, 409);
+    assert_eq!(r.header("connection").as_deref(), Some("close"));
+    assert_eq!(r.header("keep-alive"), None);
+    let _ = c.write_all(&vec![b'z'; 64 * 1024]).await;
+    let mut rest = Vec::new();
+    let end = tokio::time::timeout(Duration::from_secs(5), c.read_to_end(&mut rest))
+        .await
+        .expect("the server closed the connection instead of waiting for the body");
+    assert!(end.is_ok() && rest.is_empty());
+    // The same answer with the body in with its head keeps the connection, twice.
+    let mut c = tokio::net::TcpStream::connect(("127.0.0.1", s.port()))
+        .await
+        .unwrap();
+    for round in 0..2 {
+        c.write_all(head(2).as_bytes()).await.unwrap();
+        c.write_all(b"{}").await.unwrap();
+        let r = read_response(&mut c).await;
+        assert_eq!(r.status, 409, "round {round}");
+        assert_eq!(r.header("connection"), None, "round {round}");
+        assert_eq!(r.header("keep-alive").as_deref(), Some("timeout=5"));
+    }
+}

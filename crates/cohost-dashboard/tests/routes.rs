@@ -65,3 +65,32 @@ async fn a_request_that_matches_no_route_is_a_404_not_found_with_no_content_type
         assert_eq!(r.header("content-type"), None);
     }
 }
+
+// @spec DSRV-RTE-112
+#[tokio::test]
+async fn a_request_that_matches_no_route_is_answered_the_same_with_the_control_token_and_without_on_both_listeners()
+ {
+    let (l, _dir) = serve().await;
+    let token = format!("Bearer {TOKEN}");
+    for port in [l.full_addr.port(), l.lan_addr.port()] {
+        for method in ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"] {
+            for path in ["/nope", "/health/", "/Health", "/stack/", "/services/x"] {
+                let bare = raw(port, method, path, &[], b"").await;
+                let with = raw(
+                    port,
+                    method,
+                    path,
+                    &[("Authorization", token.as_str())],
+                    b"",
+                )
+                .await;
+                assert_eq!(bare.status, 404, "{port} {method} {path}");
+                assert_eq!(
+                    (with.status, with.text(), with.header("content-type")),
+                    (bare.status, bare.text(), bare.header("content-type")),
+                    "{port} {method} {path}"
+                );
+            }
+        }
+    }
+}

@@ -63,6 +63,11 @@ pub trait BusPort: Send + Sync + 'static {
         bytes: Vec<u8>,
         ttl_ms: u64,
     ) -> BoxFut<'_, Result<(), BusError>>;
+    /// Points a consumer group at the newest entry of the events stream, creating it (and the stream) there when it does not exist
+    /// (BUS-GROUP-001): what the service controller's fresh start calls (DSRV-STK-018). A bus that cannot do it fails.
+    fn reset_group(&self, _group: &str) -> BoxFut<'_, Result<(), BusError>> {
+        Box::pin(async { Err(BusError::connection("the bus cannot reset a consumer group")) })
+    }
     /// Ends every blocked read and closes the connection.
     fn close(&self) -> BoxFut<'_, ()>;
 }
@@ -159,6 +164,16 @@ impl BusPort for RedisBus {
         ttl_ms: u64,
     ) -> BoxFut<'_, Result<(), BusError>> {
         Box::pin(async move { self.transport.put_upload(&id, &bytes, ttl_ms).await })
+    }
+
+    fn reset_group(&self, group: &str) -> BoxFut<'_, Result<(), BusError>> {
+        let group = group.to_string();
+        Box::pin(async move {
+            if !self.transport.create_group(&group).await? {
+                self.transport.move_group_to_latest(&group).await?;
+            }
+            Ok(())
+        })
     }
 
     fn close(&self) -> BoxFut<'_, ()> {

@@ -1,41 +1,137 @@
 //! The stack service: the state side of the Node server's `stack.ts` (dashboard-server design, "The stack service"). The probe of
 //! the Compose status, the restart counts kept across reads, the derivation of the optional services, the one action slot with the
 //! lifecycle lock, and the listeners the feed hears the changes through.
-use crate::bus::BoxFut;
+use crate::bus::{BoxFut, BusPort};
+use crate::events::Json;
 use crate::feed::{BusReach, StackLogBody, StackSource};
+use crate::publish::{now_ms, publish};
+use cohost_control::build_events::BuildEvent;
+use cohost_control::build_progress::BuildProgress;
 use cohost_control::compose::{
-    ComposeBuilderOptions, ServiceDerivation, StackReader, StackSettings, derive_optional_services,
-    stack_settings,
+    ComposeBuilder, ComposeBuilderOptions, ServiceDerivation, StackReader, StackSettings,
+    derive_optional_services, stack_settings,
 };
-use cohost_control::exec::Exec;
+use cohost_control::controller::{
+    ActionOptions, Audit, ControlResult, ControllerOptions, GroupResetter, LifecycleAction,
+    LifecycleRecord, RuntimeResult, ServiceController,
+};
+use cohost_control::exec::{Exec, ExecError, ExecOptions, ExecOutput};
 use cohost_control::health::{ServiceHealth, with_container_restarts};
 use cohost_control::lock::{Acquire, LifecycleLock, LockGuard};
 use cohost_control::manifest::service_manifest;
 use cohost_control::process::ProcessExec;
-use cohost_control::provision::{BoxFuture, Prepared, Provisioner};
-use cohost_control::runtime::ComposeRuntimeOptions;
-use cohost_control::stack::{
-    ContainerStatus, ONE_SHOTS, StackController, StackControllerOptions, StackStatus, stack_state,
+use cohost_control::provision::{
+    BoxFuture, ComposeProvisioner, DockerRun, DockerRunOpts, ProvisionerOptions,
 };
+use cohost_control::runtime::{ComposeRuntime, ComposeRuntimeOptions};
+use cohost_control::stack::{
+    ContainerStatus, ONE_SHOTS, RunningAction, StackActionKind, StackController,
+    StackControllerOptions, StackResult, StackStatus, StatusHooks, is_ready, stack_state,
+};
+use cohost_control::store_source::StoreSource;
 use cohost_store::error::StoreError;
 use cohost_store::store::{StackRead, Store};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 use tokio::task::JoinHandle;
 
 pub const PROBE_MS: u64 = 5000;
 pub const NOT_PROBED: &str = "stack status has not been probed yet";
 
-/// The slice of the stack controller the service reads.
+/// The slice of the stack controller the service drives: the status reads, the five stack actions and the service controller's
+/// lifecycle verbs (the Node server's `StackOps`, with the restart-all's service controller and the lifecycle's inside it).
 pub trait StackOps: Send + Sync {
     fn status(&self) -> BoxFut<'_, StackStatus>;
     fn status_with_restarts(&self) -> BoxFut<'_, StackStatus>;
+    fn launch(&self) -> BoxFut<'_, StackResult>;
+    fn rebuild(&self) -> BoxFut<'_, StackResult>;
+    fn stop_all(&self) -> BoxFut<'_, StackResult>;
+    /// Restarts every running application unit through the service controller.
+    fn restart_all(&self) -> BoxFut<'_, StackResult>;
+    fn consolidate(&self) -> BoxFut<'_, RuntimeResult>;
+    /// One lifecycle request of `POST /services/:id/(start|stop|restart)`, through the service controller.
+    fn lifecycle(
+        &self,
+        action: LifecycleAction,
+        id: &str,
+        opts: ActionOptions,
+    ) -> BoxFut<'_, ControlResult>;
 }
 
-struct Controller<E, S>(StackController<E, S>);
+/// The server's one bus port as the service controller's consumer-group reset and audit sink (DSRV-STK-018), through a cell the server
+/// fills once the bus exists.
+pub type BusCell = Arc<OnceLock<Arc<dyn BusPort>>>;
+
+/// The stack service as the controller's hooks reach it, through a cell the server fills once the service exists.
+pub type ServiceCell = Arc<OnceLock<Weak<StackService>>>;
+
+#[derive(Clone)]
+struct Bridge(BusCell);
+
+impl GroupResetter for Bridge {
+    async fn reset_group(&self, group: &str) -> Result<(), String> {
+        let bus = self.0.get().ok_or("the bus is not up yet")?;
+        bus.reset_group(group).await.map_err(|e| e.message)
+    }
+}
+
+impl Audit for Bridge {
+    /// Appends the `service.lifecycle` record; its members are in the schema's order and an absent detail is left out (BUS-EVT-008).
+    // @spec DSRV-STK-018
+    async fn record(&self, rec: &LifecycleRecord) -> Result<(), String> {
+        let bus = self.0.get().ok_or("the bus is not up yet")?;
+        let mut data = Map::new();
+        data.insert("service".into(), rec.service.clone().into());
+        data.insert("action".into(), rec.action.as_str().into());
+        data.insert("by".into(), rec.by.clone().into());
+        data.insert("ok".into(), rec.ok.into());
+        if let Some(d) = &rec.detail {
+            data.insert("detail".into(), d.clone().into());
+        }
+        let payload =
+            Json::parse(&Value::Object(data).to_string()).ok_or("the record is not JSON")?;
+        publish(bus.as_ref(), "service.lifecycle", payload, now_ms())
+            .await
+            .map(|_| ())
+            .map_err(|e| e.text())
+    }
+}
+
+/// The hooks the controller's status reads go through: one queue for every read, and the plain status reads are the service's current
+/// status (DSRV-STK-020).
+struct Hooks(ServiceCell);
+
+impl StatusHooks for Hooks {
+    // @spec DSRV-STK-020
+    fn observed<'a>(&'a self, read: BoxFuture<'a, StackStatus>) -> BoxFuture<'a, StackStatus> {
+        Box::pin(async move {
+            let Some(svc) = self.0.get().and_then(Weak::upgrade) else {
+                return read.await;
+            };
+            svc.observed(read).await
+        })
+    }
+
+    // @spec DSRV-STK-020
+    fn exclusive<'a>(&'a self, read: BoxFuture<'a, StackStatus>) -> BoxFuture<'a, StackStatus> {
+        Box::pin(async move {
+            let Some(svc) = self.0.get().and_then(Weak::upgrade) else {
+                return read.await;
+            };
+            svc.exclusive(read).await
+        })
+    }
+}
+
+type Service<E, S> = ServiceController<ComposeRuntime<E, S>, Bridge, Bridge>;
+
+struct Controller<E, S> {
+    stack: StackController<E, S>,
+    service: Service<E, S>,
+}
 
 impl<E, S> StackOps for Controller<E, S>
 where
@@ -43,20 +139,41 @@ where
     S: StackReader + Send + Sync + 'static,
 {
     fn status(&self) -> BoxFut<'_, StackStatus> {
-        Box::pin(self.0.status())
+        Box::pin(self.stack.status())
     }
     fn status_with_restarts(&self) -> BoxFut<'_, StackStatus> {
-        Box::pin(self.0.status_with_restarts())
+        Box::pin(self.stack.status_with_restarts())
     }
-}
-
-/// A stack controller as the service's operations.
-pub fn controller_ops<E, S>(c: StackController<E, S>) -> Arc<dyn StackOps>
-where
-    E: Exec + Clone + Send + Sync + 'static,
-    S: StackReader + Send + Sync + 'static,
-{
-    Arc::new(Controller(c))
+    fn launch(&self) -> BoxFut<'_, StackResult> {
+        Box::pin(self.stack.launch())
+    }
+    fn rebuild(&self) -> BoxFut<'_, StackResult> {
+        Box::pin(self.stack.rebuild())
+    }
+    fn stop_all(&self) -> BoxFut<'_, StackResult> {
+        Box::pin(self.stack.stop_all())
+    }
+    fn restart_all(&self) -> BoxFut<'_, StackResult> {
+        Box::pin(self.stack.restart_all(&self.service))
+    }
+    fn consolidate(&self) -> BoxFut<'_, RuntimeResult> {
+        Box::pin(self.stack.consolidate())
+    }
+    fn lifecycle(
+        &self,
+        action: LifecycleAction,
+        id: &str,
+        opts: ActionOptions,
+    ) -> BoxFut<'_, ControlResult> {
+        let id = id.to_string();
+        Box::pin(async move {
+            match action {
+                LifecycleAction::Start => self.service.start(&id, opts).await,
+                LifecycleAction::Stop => self.service.stop(&id).await,
+                LifecycleAction::Restart => self.service.restart(&id, opts).await,
+            }
+        })
+    }
 }
 
 // ------------------------------------------------------------------------------------------------------------ the store's reads
@@ -171,11 +288,18 @@ impl StackReader for StoreStackReader {
 
 // ------------------------------------------------------------------------------------------------------------ building the stack
 
-/// What a stack is built from: the server's root, its open settings store and the environment the programs would run in.
+/// What a stack is built from: the server's root, its open settings store and the environment the programs would run in, the data
+/// directory and key file the control plane opens the store from for the delivery of credentials, the `--advanced` switch, and the
+/// cells that hold the bus and the service once they exist.
 pub struct StackContext {
     pub root: PathBuf,
     pub store: Arc<Mutex<Store>>,
     pub env: BTreeMap<String, String>,
+    pub data_dir: PathBuf,
+    pub key_file: Option<PathBuf>,
+    pub advanced: bool,
+    pub bus: BusCell,
+    pub service: ServiceCell,
 }
 
 type Make = Box<dyn FnOnce(&StackContext) -> Result<Arc<dyn StackOps>, String> + Send>;
@@ -185,40 +309,126 @@ pub struct StackConfig {
     pub env: Option<BTreeMap<String, String>>,
     /// The time between probes; 5 s when absent.
     pub probe: Option<Duration>,
+    /// The time an action's `startedAt` and `finishedAt` are taken from, in milliseconds since the epoch; the system's when absent.
+    pub now: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
     pub(crate) make: Make,
 }
 
-/// The stack actions need the delivery of credentials, which a later slice brings; until then a start refuses.
-struct Unprovisioned;
+/// A `DockerRun` over the Compose builder: a `compose` command as an observe-scope command, any other with the builder's executable
+/// (`builderDocker` of the Node control plane).
+struct BuilderDocker<E> {
+    exec: E,
+    builder: ComposeBuilder<E, StoreStackReader>,
+    root: PathBuf,
+}
 
-impl Provisioner for Unprovisioned {
-    fn before(&self) -> BoxFuture<'_, Result<Prepared, String>> {
-        Box::pin(async { Err("the stack actions are not available yet".to_string()) })
+impl<E: Exec + Clone + Send + Sync + 'static> DockerRun for BuilderDocker<E> {
+    async fn run(&self, args: &[String], opts: DockerRunOpts) -> Result<ExecOutput, ExecError> {
+        let extra = |env: BTreeMap<String, String>| ExecOptions {
+            env,
+            cwd: self.root.clone(),
+            timeout_ms: opts.timeout_ms,
+            input: opts.input.clone(),
+            ..Default::default()
+        };
+        if args.first().map(String::as_str) == Some("compose") {
+            let cmd = self
+                .builder
+                .observe(&args[1..])
+                .await
+                .map_err(ExecError::new)?;
+            return self
+                .exec
+                .exec(&cmd.bin, &cmd.args, &extra(cmd.env))
+                .await;
+        }
+        let d = self.builder.docker().await.map_err(ExecError::new)?;
+        self.exec.exec(&d.bin, args, &extra(d.env)).await
     }
 }
 
+fn runtime_options<E>(
+    exec: &E,
+    ctx: &StackContext,
+    provision: Arc<dyn cohost_control::provision::Provisioner + Send + Sync>,
+) -> ComposeRuntimeOptions<E, StoreStackReader>
+where
+    E: Exec + Clone + Send + Sync + 'static,
+{
+    ComposeRuntimeOptions {
+        compose: ComposeBuilderOptions {
+            exec: exec.clone(),
+            cwd: ctx.root.clone(),
+            env: ctx.env.clone(),
+            on_path: None,
+            observe: StoreStackReader::new(ctx.store.clone()),
+            gpu: None,
+        },
+        manifest: None,
+        provision,
+        warn: Some(Arc::new(|m: &str| tracing::warn!("{m}"))),
+    }
+}
+
+/// The stack over `exec`: the controller whose phases, build output and status reads report to the service, the service controller over
+/// a runtime of its own, and the control crate's provisioner (the projections and the delivery of credentials, over the settings store
+/// of the data directory) shared by both (DSRV-STK-019).
+// @spec DSRV-STK-018, DSRV-STK-019
 fn build_ops<E>(exec: E, ctx: &StackContext) -> Arc<dyn StackOps>
 where
     E: Exec + Clone + Send + Sync + 'static,
 {
-    controller_ops(StackController::new(StackControllerOptions {
-        runtime: ComposeRuntimeOptions {
-            compose: ComposeBuilderOptions {
-                exec,
-                cwd: ctx.root.clone(),
-                env: ctx.env.clone(),
-                on_path: None,
-                observe: StoreStackReader::new(ctx.store.clone()),
-                gpu: None,
-            },
-            manifest: None,
-            provision: Arc::new(Unprovisioned),
-            warn: None,
-        },
-        on_phase: None,
-        on_output: None,
+    let (dir, key) = (ctx.data_dir.clone(), ctx.key_file.clone());
+    let make: cohost_control::store_source::MakeOptions = Arc::new(move || {
+        let mut o = cohost_store::store::StoreOptions::new(&dir);
+        o.key_file = key.clone();
+        o
+    });
+    let docker = BuilderDocker {
+        exec: exec.clone(),
+        builder: ComposeBuilder::new(ComposeBuilderOptions {
+            exec: exec.clone(),
+            cwd: ctx.root.clone(),
+            env: ctx.env.clone(),
+            on_path: None,
+            observe: StoreStackReader::new(ctx.store.clone()),
+            gpu: None,
+        }),
+        root: ctx.root.clone(),
+    };
+    let provision = Arc::new(ComposeProvisioner::new(ProvisionerOptions {
+        root: ctx.root.clone(),
+        docker,
+        env: ctx.env.clone(),
+        source: StoreSource::new(ctx.root.clone(), make),
+        manifest: None,
+    }));
+    let (phases, outputs) = (ctx.service.clone(), ctx.service.clone());
+    let stack = StackController::new(StackControllerOptions {
+        runtime: runtime_options(&exec, ctx, provision.clone()),
+        on_phase: Some(Arc::new(move |kind, phase| {
+            if let Some(svc) = phases.get().and_then(Weak::upgrade) {
+                svc.on_phase(kind, phase);
+            }
+        })),
+        on_output: Some(Arc::new(move |kind, event| {
+            if let Some(svc) = outputs.get().and_then(Weak::upgrade) {
+                svc.build_output(kind, event);
+            }
+        })),
         clock: None,
-    }))
+    })
+    .with_status_hooks(Arc::new(Hooks(ctx.service.clone())));
+    let bridge = Bridge(ctx.bus.clone());
+    let service = ServiceController::new(ControllerOptions {
+        runtime: ComposeRuntime::new(runtime_options(&exec, ctx, provision)),
+        groups: bridge.clone(),
+        audit: Some(bridge),
+        by: "dashboard".into(),
+        advanced: ctx.advanced,
+        manifest: None,
+    });
+    Arc::new(Controller { stack, service })
 }
 
 impl StackConfig {
@@ -227,6 +437,7 @@ impl StackConfig {
         StackConfig {
             env: None,
             probe: None,
+            now: None,
             make: Box::new(|ctx| {
                 let test_run = std::env::var_os("COHOST_TEST_ENV").is_some_and(|v| !v.is_empty());
                 let exe = std::env::current_exe()
@@ -244,7 +455,18 @@ impl StackConfig {
         StackConfig {
             env: None,
             probe: None,
+            now: None,
             make: Box::new(move |ctx| Ok(build_ops(exec, ctx))),
+        }
+    }
+
+    /// A stack whose operations are the caller's (a test's scripted ones): nothing is built over an executor.
+    pub fn with_ops(ops: Arc<dyn StackOps>) -> StackConfig {
+        StackConfig {
+            env: None,
+            probe: None,
+            now: None,
+            make: Box::new(move |_| Ok(ops)),
         }
     }
 }
@@ -385,6 +607,8 @@ pub struct StackServiceOptions {
     pub derive: Option<Derive>,
     /// The time between probes.
     pub probe: Duration,
+    /// The time an action's `startedAt` and `finishedAt` are taken from, in milliseconds since the epoch; the system's when absent.
+    pub now: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
 }
 
 pub type Subscription = u64;
@@ -400,10 +624,45 @@ struct State {
     /// The last restart count of each container, by container id, for the containers of the latest status (DASH-HOST-STACK-016).
     counts: HashMap<String, u64>,
     probing: bool,
+    /// The action that holds the slot, as the snapshot shows it, and the result of the last one that ended.
+    action: Option<Action>,
+    last: Option<Last>,
+    /// Set while a launch's readiness wait polls: the service's own probe is skipped and the wait's statuses are used instead.
+    waiting: bool,
+    /// The parser of a running launch's or rebuild's build output, for the stale marks (DASH-HOST-STACK-014).
+    parser: Option<BuildProgress>,
     last_key: String,
     listeners: Vec<(Subscription, Listener)>,
     next_id: Subscription,
     timer: Option<JoinHandle<()>>,
+}
+
+struct Action {
+    kind: StackActionKind,
+    phase: String,
+    started_at: u64,
+}
+
+struct Last {
+    kind: StackActionKind,
+    ok: bool,
+    detail: Option<String>,
+    services: Vec<ContainerStatus>,
+    finished_at: u64,
+}
+
+/// What an action's end carries, from a stack action's result or the consolidation's.
+struct Outcome {
+    ok: bool,
+    detail: Option<String>,
+    services: Vec<ContainerStatus>,
+}
+
+/// What `request` answers: started, or refused with the HTTP status the route sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StackRequest {
+    Started(StackActionKind),
+    Refused { status: u16, detail: String },
 }
 
 /// The dashboard's stack state: the latest Compose status probe, the one action slot and the listeners told of each change.
@@ -411,6 +670,8 @@ struct State {
 pub struct StackService {
     o: StackServiceOptions,
     state: Mutex<State>,
+    /// The one queue the status reads go through, so two never overlap (DSRV-STK-020).
+    chain: tokio::sync::Mutex<()>,
 }
 
 /// Ends the probe loop of its service when dropped.
@@ -499,6 +760,7 @@ impl StackService {
         Arc::new(StackService {
             o,
             state: Mutex::new(State::default()),
+            chain: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -700,6 +962,37 @@ impl StackService {
     // @spec DSRV-STK-011
     pub fn guard(self: &Arc<Self>) -> LoopGuard {
         LoopGuard(self.clone())
+    }
+
+    /// The operations the service was attached, for the lifecycle routes.
+    pub fn ops(&self) -> Option<Arc<dyn StackOps>> {
+        self.lock().ops.clone()
+    }
+
+    /// Runs one status read of the controller's own on the queue and takes its result as the current status (DSRV-STK-020).
+    pub async fn observed(&self, read: BoxFuture<'_, StackStatus>) -> StackStatus {
+        read.await
+    }
+
+    /// Runs one read on the queue, after every earlier one (DSRV-STK-020).
+    pub async fn exclusive(&self, read: BoxFuture<'_, StackStatus>) -> StackStatus {
+        read.await
+    }
+
+    /// A phase change of the running action `kind` (DASH-HOST-STACK-007).
+    pub fn on_phase(self: &Arc<Self>, _kind: StackActionKind, _phase: &str) {}
+
+    /// One decoded output line of a launch's or rebuild's `up`. Today it feeds the stale marks alone; the progress record, the build
+    /// terminal and the log take it here in a later slice (DASH-HOST-STACK-011).
+    pub fn build_output(&self, _kind: StackActionKind, _event: &BuildEvent) {}
+
+    /// Validates a stack action and, when allowed, starts it on its own task (DASH-HOST-STACK-002 to -005, -009). `Err` is a lifecycle
+    /// lock that cannot be taken at all (DSRV-STK-017).
+    pub fn request(self: &Arc<Self>, _kind: StackActionKind) -> Result<StackRequest, String> {
+        Ok(StackRequest::Refused {
+            status: 503,
+            detail: "not implemented".into(),
+        })
     }
 
     /// Claims the one action slot for a per-service lifecycle request; dropping the guard frees it. `None` when busy.

@@ -55,6 +55,9 @@ pub struct App {
     pub secret_hooks: Arc<dyn crate::secrets::SecretHooks>,
     /// The model store and the applied view the model routes answer from (DSRV-RTE-095); the one the host holds.
     pub models: Arc<crate::avatar::AvatarModels>,
+    /// The stack service the action routes run over (DSRV-STK-001); none when the server was given no stack, and then they answer 503
+    /// (DSRV-STK-014).
+    pub stack: Option<Arc<crate::stack::StackService>>,
 }
 
 /// Why a handler did not produce its answer.

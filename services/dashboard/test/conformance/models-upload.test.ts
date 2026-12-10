@@ -43,11 +43,8 @@ function masked(r: Reply): ReturnType<typeof shape> {
     assert.match(etag, /^W\/"[0-9a-f]+-[0-9a-f]+"$/, "the etag's form");
     values["etag"] = etag.replace(/-[0-9a-f]+"$/, '-MS"');
   }
-  const text = Buffer.from(body, "base64").toString("utf8");
-  if (r.header("content-type") === "application/json") {
-    const json = JSON.parse(text, (k, v: unknown) => (k === "modified" ? 0 : v)) as unknown;
-    return [status, names, values, JSON.stringify(json)];
-  }
+  // Only the named field is masked, by a replace on the text: the number formats and the whitespace stay as the server wrote them.
+  if (r.header("content-type") === "application/json") return [status, names, values, body.replace(/"modified":\d+/g, '"modified":0')];
   return [status, names, values, body];
 }
 

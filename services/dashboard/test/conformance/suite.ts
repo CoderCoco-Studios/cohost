@@ -5,8 +5,8 @@
 import { after, before, describe } from "node:test";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { KINDS, SELECTION, startServer, type Kind, type Server, type StartOptions } from "./daemon.js";
-import { Recorder } from "./recorded.js";
+import { COHOST_NAME, KINDS, SELECTION, startServer, type Kind, type Server, type StartOptions } from "./daemon.js";
+import { Recorder, blessWhenPassed, knownSources, referenceFor, type Source } from "./recorded.js";
 import { REDIS, clean, tellSkipped } from "./redis.js";
 
 /** `redis`: the cases need the Redis of `COHOST_CONFORMANCE_REDIS_URL`; they are skipped, with one message, without it. */
@@ -60,24 +60,30 @@ export const todoFor = (kind: Kind, only: Kind, why: string): { todo: string | f
 /** The files of recorded answers, beside the suite. */
 export const RECORDED = join(dirname(fileURLToPath(import.meta.url)), "recorded");
 
+/** The sources a body may be recorded as a token of: the page under the two names the suite's servers hold (the one it gives them, and the default). */
+const sources = (): Source[] => (known ??= knownSources({ "the suite's co-host name": COHOST_NAME, "the default name": "cohost" }));
+let known: Source[] | undefined;
+/** The token of the source `text` equals byte for byte, if any (see `recorded.ts`). */
+export const referenceOf = (text: string): string | undefined => referenceFor(text, sources());
+
 let recorder: Recorder | undefined;
 /**
  * This test file's record: `recorded/<file>.json` for the `<file>.test.ts` this process runs (the test runner starts one process for each
- * file). It is finished once the file's last case has run: a key of the file that no case recorded fails the run, and a blessing run writes
- * the file, unless a case failed.
+ * file). It is finished once the file's last case has run: a key of the file that no case recorded (with both servers) or read (the binary alone) fails the
+ * run, and a blessing run writes the file, unless a case failed.
  */
-// @spec DSRV-PAR-012, DSRV-PAR-013
+// @spec DSRV-PAR-012, DSRV-PAR-013, DSRV-PAR-020
 export function record(): Recorder {
   if (recorder) return recorder;
   const entry = process.argv[1];
   if (entry === undefined || !entry.endsWith(".test.ts")) throw new Error(`the recorded answers belong to a test file: this process runs ${String(entry)}`);
-  const r = new Recorder({ file: join(RECORDED, `${basename(entry, ".test.ts")}.json`), mode: SELECTION.mode, bless: SELECTION.bless });
+  const r = new Recorder({ file: join(RECORDED, `${basename(entry, ".test.ts")}.json`), mode: SELECTION.mode, bless: SELECTION.bless, sources: sources() });
   recorder = r;
   after(() => {
     const stale = r.stale();
     if (stale.length > 0) throw new Error(`${stale.length} key(s) of the recorded file were recorded by no case (run the suite with COHOST_BLESS_CONFORMANCE=1 to drop them): ${JSON.stringify(stale.slice(0, 10))}`);
   });
-  process.on("exit", (code) => { if (code === 0) r.bless(); });
+  process.on("exit", (code) => { blessWhenPassed(r, code); });
   return r;
 }
 
@@ -93,5 +99,3 @@ export function sameAsNode(kind: Kind, key: string, value: unknown): void {
 
 /** What the Node server gave under `key` (the recorded value when the binary runs alone): throws when nothing was recorded. */
 export const nodeGave = (key: string): unknown => record().node(key);
-/** Whether `nodeGave(key)` has a value. */
-export const nodeRecorded = (key: string): boolean => record().has(key);

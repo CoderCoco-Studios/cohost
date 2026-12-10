@@ -64,5 +64,9 @@ jobs:
       - run: mise run test:conformance
         env:
           COHOST_CONFORMANCE_REDIS_URL: redis://127.0.0.1:6379/5
+      # The binary alone against the recorded answers, while the Node server can still explain a failure (DSRV-PAR-014).
+      - run: mise run test:conformance --only rust
+        env:
+          COHOST_CONFORMANCE_REDIS_URL: redis://127.0.0.1:6379/5
       # The Rust bus example's round trip must run, not skip (BUS-NAT-CI-002).
       - run: mise run test:rust-example

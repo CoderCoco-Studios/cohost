@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { exchange, request } from "./http.js";
-import { sameAsNode, nodeGave, conformance } from "./suite.js";
+import { sameAsNode, nodeGave, conformance, referenceOf } from "./suite.js";
 import { TOKEN, type Kind } from "./daemon.js";
 
 // The route-parity sweep (dashboard-server DSRV-PAR-001): every request the Node server answers specially and the near misses of each, in
@@ -37,14 +37,28 @@ const PATHS = [
 ];
 /** `W/"<size>-<mtime>"` with the time masked: the size is the content's, the time is the copy's. */
 const maskEtag = (values: string[]): string[] => values.map((v) => v.replace(/^(W\/)?"([0-9a-f]+)-[0-9a-f]+"$/, '$1"$2-*"'));
-/** The length the Node server sent for a request, when it sent one (recorded as `null` when it sent none); the Rust server must send the same for it. */
-function lengthOk(kind: Kind, key: string, r: { all(n: string): string[]; body: Buffer }, method: string): void {
+/** What a GET sent as `content-length` and what was recorded for it, by listener, credentials and path: a HEAD's length is that of the GET's body. */
+const getLengths = new Map<string, { sent: string; shown: string }>();
+/**
+ * The length the Node server sent for a request, when it sent one (recorded as `null` when it sent none); the Rust server must send the same
+ * for it. The length of a body that is a source's text (the built page) is recorded as that source's token, as the body is: the bytes change
+ * with a build, the length with them. A HEAD's length is recorded as its GET's when the two agree.
+ */
+function lengthOk(kind: Kind, key: string, r: { all(n: string): string[]; body: Buffer; text: string }, method: string, getKey: string): void {
   const sent = r.all("content-length");
   if (method !== "HEAD" && sent.length > 0) assert.equal(sent[0], String(r.body.length), `${key}: the length sent is the length of the body`);
+  let shown: string | null = sent[0] ?? null;
+  if (sent[0] !== undefined) {
+    const own = method === "HEAD" ? undefined : referenceOf(r.text);
+    if (own !== undefined) shown = `length of ${own}`;
+    if (method === "GET") getLengths.set(getKey, { sent: sent[0], shown: shown ?? sent[0] });
+    const get = method === "HEAD" ? getLengths.get(getKey) : undefined;
+    if (get !== undefined && get.sent === sent[0]) shown = get.shown;
+  }
   const recorded = `length ${key}`;
-  if (kind === "node") { sameAsNode("node", recorded, sent[0] ?? null); return; }
+  if (kind === "node") { sameAsNode("node", recorded, shown); return; }
   const node = nodeGave(recorded);
-  if (node !== null) assert.deepEqual(sent, [node], `${key}: the Rust server sends the length the Node server sends`);
+  if (node !== null) assert.deepEqual(shown, node, `${key}: the Rust server sends the length the Node server sends`);
 }
 const METHODS = ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"];
 const HEADERS = ["content-type", "cache-control", "www-authenticate", "location", "content-security-policy", "x-content-type-options", "retry-after", "content-disposition", "allow", "set-cookie", "etag", "connection"];
@@ -66,7 +80,7 @@ conformance("the route matrix", {}, (server, kind) => {
             const text = method === "HEAD" ? "" : r.status === 500 && r.text.startsWith("SyntaxError: ") ? "SyntaxError: ..." : r.text;
             if (method === "HEAD") assert.equal(r.body.length, 0, `${listener} HEAD ${path}: a HEAD answer carries no body`);
             const key = `${listener} ${auth ? "token" : "none"} ${method} ${path}`;
-            lengthOk(kind, key, r, method);
+            lengthOk(kind, key, r, method, `${kind} ${listener} ${auth} ${path}`);
             const seen = [r.status, ...HEADERS.map((h) => (h === "etag" ? maskEtag(r.all(h)) : r.all(h))), text];
             try { sameAsNode(kind, key, seen); } catch (e) { different.push(`${key}: ${(e as Error).message.split("\n").slice(0, 40).join(" | ")}`); }
           }
@@ -109,7 +123,7 @@ conformance("the route matrix in config recovery mode", { recovery: "invalid-set
           const text = method === "HEAD" ? "" : r.status === 500 && r.text.startsWith("SyntaxError: ") ? "SyntaxError: ..." : r.text;
           if (method === "HEAD") assert.equal(r.body.length, 0, `recovery HEAD ${path}: a HEAD answer carries no body`);
           const key = `recovery ${auth ? "token" : "none"} ${method} ${path}`;
-          lengthOk(kind, key, r, method);
+          lengthOk(kind, key, r, method, `${kind} recovery ${auth} ${path}`);
           try { sameAsNode(kind, key, [r.status, ...HEADERS.map((h) => (h === "etag" ? maskEtag(r.all(h)) : r.all(h))), text]); } catch (e) { different.push(`${key}: ${(e as Error).message.split("\n").slice(0, 40).join(" | ")}`); }
         }
       }

@@ -562,8 +562,9 @@ const dashboardIds = async (): Promise<string[]> => (await entries("cohost:event
 
 /**
  * What the Node server published for a case, kept for the Rust server's run of it while the Node server runs: the two must publish the same
- * entries. Nothing is recorded in a file (a file could only be written where a Redis runs): the cases that cannot state every entry
- * as a fixed text hold each server to the texts they do state, and this comparison is the rest of their check until the Node server is gone.
+ * entries. Nothing is recorded in a file (a file could only be written where a Redis runs): every case states the entries it expects as fixed
+ * texts and holds each server to them (`fixed`), so the binary alone runs and asserts them too; this live comparison is the extra check
+ * that both servers agree while both run.
  */
 const node = new Map<string, unknown>();
 const agree = (kind: string, name: string, value: unknown): void => {
@@ -572,11 +573,47 @@ const agree = (kind: string, name: string, value: unknown): void => {
   assert.ok(node.has(name), `the node server's run of ${name} did not leave its entries to compare`);
   assert.deepEqual(value, node.get(name), name);
 };
+/** `actual` is `expected` on the `kind` server: the message names the case and the server, so a failure in a log says which one differs. */
+const fixed = (kind: string, name: string, actual: unknown, expected: unknown): void => { assert.deepEqual(actual, expected, `${name}: the entries or answers differ from the fixed ones on the ${kind} server`); };
 /** The `data` text of an `inject.request` entry as each server writes it (BUS-EVT: the members in the schema's order, `meta` and `remember` as given). */
 const requestRow = (target: string, kind: "image" | "audio", contentType: string, meta?: { user?: string; source?: string }, remember = false): [string, string] =>
   ["inject.request", `{"id":"<id>","target":"${target}","kind":"${kind}","uploadId":"<upload>","contentType":"${contentType}"${meta === undefined ? "" : `,"meta":${JSON.stringify(meta)}`},"remember":${remember}}`];
 /** The service-level request ids are random: the entries are compared with each id written as `<id>`, after each answer's id was found in its entry. */
 const withoutIds = (rows: [string, string][], ids: string[]): [string, string][] => rows.map(([t, d]) => [t, ids.reduce((s, id) => s.replaceAll(id, "<id>"), d)]);
+
+/** What the text injections leave on the stream, in the order the cases send them, each request id written as `<id>`. */
+const TEXT_ROWS: [string, string][] = [
+  ["chat.message", '{"platform":"twitch","user":"bob","text":"hi there","isMod":true,"isSub":false,"mentionsCohost":false,"injected":true,"remember":false}'],
+  ["chat.message", '{"platform":"twitch","user":"injected_viewer","text":"yo","isMod":false,"isSub":false,"mentionsCohost":false,"injected":true,"remember":false}'],
+  ["chat.message", '{"platform":"youtube","user":"u","text":"a b c d","isMod":false,"isSub":true,"mentionsCohost":false,"injected":true,"remember":true}'],
+  ["chat.message", '{"platform":"twitch","user":"injected_viewer","text":"plain","isMod":false,"isSub":false,"mentionsCohost":false,"injected":true,"remember":false}'],
+  ["chat.message", '{"platform":"twitch","user":"injected_viewer","text":"a \\ud800 b","isMod":false,"isSub":false,"mentionsCohost":false,"injected":true,"remember":false}'],
+  ["speech.heard", '{"speaker":"al","text":"hello","durationMs":0,"injected":true,"remember":true}'],
+  ["speech.heard", '{"speaker":"injected","text":"anon y","durationMs":0,"injected":true,"remember":false}'],
+  ["speech.heard", '{"speaker":"injected","text":"src","durationMs":0,"source":"desktop","injected":true,"remember":false}'],
+  ["vision.summary", '{"text":"a boss fight","changed":true,"injected":true,"remember":true}'],
+  ["vision.summary", '{"text":"calm","changed":true,"injected":true,"remember":false}'],
+  ["inject.request", '{"id":"<id>","target":"chat","kind":"text","text":" hello  there ","meta":{"user":"bob","platform":"youtube","isSub":true},"remember":false}'],
+  ["inject.request", '{"id":"<id>","target":"chat","kind":"text","text":"plain","meta":{"isMod":false},"remember":true}'],
+  ["inject.request", '{"id":"<id>","target":"tools","kind":"text","text":" stream_info ","remember":false}'],
+];
+/** What the event injections leave on the stream, in the order the cases send them. */
+const EVENT_ROWS: [string, string][] = [
+  ["chat.message", '{"platform":"twitch","user":"bob","text":"hi","isMod":false,"isSub":false,"mentionsCohost":false,"injected":true}'],
+  ["vision.summary", '{"text":"boss","changed":true,"injected":true}'],
+  ["speech.heard", '{"speaker":"al","text":"hi","durationMs":5,"injected":true,"remember":true}'],
+  ["affect.state", '{"valence":0.2,"arousal":0.3,"mood":"neutral"}'],
+  ["memory.recall.request", '{"id":"r1","query":"q"}'],
+  ["brain.say", '{"id":"s1","text":"testing","emotion":"happy","injected":true}'],
+  ["brain.say", '{"id":"s1","text":"testing","emotion":"happy","route":["file"],"injected":true}'],
+  ["attention.focus", '{"reason":"r","score":0.5,"injected":true}'],
+];
+/** What the accepted requests of the not-running case leave on the stream: the tool request, the cortex event and the bus-level chat line. */
+const NOT_RUNNING_ROWS: [string, string][] = [
+  ["inject.request", '{"id":"<id>","target":"tools","kind":"text","text":"stream_info","remember":false}'],
+  ["attention.focus", '{"reason":"r","score":0.5,"injected":true}'],
+  ["chat.message", '{"platform":"twitch","user":"injected_viewer","text":"bus level is not refused for chat","isMod":false,"isSub":false,"mentionsCohost":false,"injected":true,"remember":false}'],
+];
 
 // What each accepted injection leaves on the stream, field by field with the exact `data` text; the node and the rust server must leave the same.
 conformance("the injection routes over a Redis", { needsRedis: true }, (server, kind) => {
@@ -613,7 +650,9 @@ conformance("the injection routes over a Redis", { needsRedis: true }, (server, 
     assert.deepEqual(rows.slice(5, 8).map(([t]) => t), ["speech.heard", "speech.heard", "speech.heard"]);
     assert.deepEqual(rows.slice(8, 10).map(([t]) => t), ["vision.summary", "vision.summary"]);
     assert.deepEqual(rows.slice(10).map(([t]) => t), ["inject.request", "inject.request", "inject.request"]);
-    agree(kind, "text injections", withoutIds(rows, ids.slice(10)));
+    const shown = withoutIds(rows, ids.slice(10));
+    fixed(kind, "text injections", shown, TEXT_ROWS);
+    agree(kind, "text injections", shown);
   });
 
   // @spec MOD-TEST-002, MOD-TEST-003, MOD-TEST-006, DASH-SRV-HTTP-017, DSRV-RTE-019, DSRV-EVT-002
@@ -642,6 +681,7 @@ conformance("the injection routes over a Redis", { needsRedis: true }, (server, 
     assert.ok(!rows[3]![1].includes("injected") && !rows[4]![1].includes("injected"), "no injected member where the schema has none");
     assert.ok(rows[5]![1].includes('"injected":true') && rows[6]![1].includes('"injected":true'));
     assert.equal(rows.filter(([t]) => t === "control").length, 0, "an injected brain.say is no control say");
+    fixed(kind, "event injections", rows, EVENT_ROWS);
     agree(kind, "event injections", rows);
   });
 
@@ -663,7 +703,9 @@ conformance("the injection routes over a Redis", { needsRedis: true }, (server, 
     idOf(await json(port, "/inject/text", { level: "bus", text: "bus level is not refused for chat" }));
     const rows = await published();
     assert.deepEqual(rows.map(([t]) => t), ["inject.request", "attention.focus", "chat.message"]);
-    agree(kind, "not running", withoutIds(rows, [(JSON.parse(rows[0]![1]) as { id: string }).id]));
+    const shown = withoutIds(rows, [(JSON.parse(rows[0]![1]) as { id: string }).id]);
+    fixed(kind, "not running", shown, NOT_RUNNING_ROWS);
+    agree(kind, "not running", shown);
   });
 
   // @spec DSRV-EVT-003, MOD-TEST-002
@@ -717,7 +759,7 @@ const injectRequests = async (): Promise<{ parsed: InjectRequest[]; rows: [strin
 };
 
 // What each accepted clip leaves in Redis and on the stream: the key, the bytes, the expiry and the entry's exact `data` text; the node and the rust server must leave the same.
-conformance("the binary injection routes over a Redis", { needsRedis: true }, (server) => {
+conformance("the binary injection routes over a Redis", { needsRedis: true }, (server, kind) => {
   // @spec DASH-SRV-INJ-005, DASH-SRV-INJ-009, DASH-SRV-INJ-010, DASH-SRV-UPL-002, DSRV-RTE-022, DSRV-RTE-023
   test("an accepted image and accepted audio are stored under cohost:upload:<id> with the default expiry, answered 202 {id}, and published as inject.request with the exact data", async () => {
     await clean();
@@ -792,7 +834,13 @@ conformance("the binary injection routes over a Redis", { needsRedis: true }, (s
     assert.deepEqual(parsed.map((d) => [d.meta?.user, d.remember]), [
       [undefined, false], [undefined, false], ["a", false], ["a b cé", false], ["%zz", false], [undefined, false], [undefined, true], [undefined, true], [undefined, false], [undefined, false], [undefined, false], [undefined, false],
     ], JSON.stringify(queries));
-    assert.deepEqual(rows, parsed.map((d) => requestRow("ears", "audio", "audio/wav", d.meta, d.remember)), "each entry's exact text");
+    // The entry's `meta` is stated here, not rebuilt from what the server wrote: `"meta":{}` and no `meta` are different texts, and an empty or
+    // absent `user` leaves none.
+    const expected: [{ user: string } | undefined, boolean][] = [
+      [undefined, false], [undefined, false], [{ user: "a" }, false], [{ user: "a b c\u00e9" }, false], [{ user: "%zz" }, false], [undefined, false],
+      [undefined, true], [undefined, true], [undefined, false], [undefined, false], [undefined, false], [undefined, false],
+    ];
+    fixed(kind, "the query's entries", rows, expected.map(([meta, remember]) => requestRow("ears", "audio", "audio/wav", meta, remember)));
   });
 
   // @spec DASH-SRV-INJ-008, DASH-SRV-INJ-010, DSRV-RTE-020, DSRV-RTE-022
@@ -864,6 +912,10 @@ conformance("PUT /personality over a Redis", { needsRedis: true }, (server, kind
     const files = projections(s);
     assert.ok(Object.keys(files).length > 0);
     for (const [name, text] of Object.entries(files)) assert.equal((JSON.parse(text) as { documents: { personality?: string } }).documents.personality, "# Coco v2\n\u00e9 \ud83d\ude00\n", name);
+    // The units that declare the personality document (STORE-PROJ-006) are each projected with that document alone, under their own name.
+    fixed(kind, "personality save", Object.keys(files), ["cortex", "memory"]);
+    fixed(kind, "personality save", Object.entries(files).map(([name, text]) => { const j = JSON.parse(text) as { format: number; unit: string; documents: object }; return [name, j.format, j.unit, j.documents]; }),
+      ["cortex", "memory"].map((name) => [name, 1, name, { personality: "# Coco v2\n\u00e9 \ud83d\ude00\n" }]));
     agree(kind, "personality save", [seen(r), files]);
   });
 
@@ -880,7 +932,9 @@ conformance("PUT /personality over a Redis", { needsRedis: true }, (server, kind
       assert.match(warning, /^[\x20-\x7e]{1,500}$/);
       assert.deepEqual(await published(), [["control", '{"cmd":"reload_personality"}']]);
       assert.equal((await request(s.port, "/personality")).text, "# Coco v3 \u00e9\n");
-      agree(kind, "personality projection failure", [r.status, warning.replaceAll(s.root, "<root>")]);
+      const shown = warning.replaceAll(s.root, "<root>");
+      fixed(kind, "personality projection failure", [r.status, shown], [204, "the personality is saved, but its projections could not be rewritten: cannot write the projections: <root>/data is a symbolic link; units that start now read the previous text"]);
+      agree(kind, "personality projection failure", [r.status, shown]);
     } finally { undo(); }
   });
 });

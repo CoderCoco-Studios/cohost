@@ -1,0 +1,910 @@
+{
+ "hosts": [
+  {
+   "host": "127.0.0.1",
+   "valid": true
+  },
+  {
+   "host": "0.0.0.0",
+   "valid": true
+  },
+  {
+   "host": "255.255.255.255",
+   "valid": true
+  },
+  {
+   "host": "192.168.1.20",
+   "valid": true
+  },
+  {
+   "host": "10.0.0.1",
+   "valid": true
+  },
+  {
+   "host": "999.1.1.1",
+   "valid": false
+  },
+  {
+   "host": "1.2.3",
+   "valid": false
+  },
+  {
+   "host": "1.2.3.4.5",
+   "valid": false
+  },
+  {
+   "host": "01.2.3.4",
+   "valid": false
+  },
+  {
+   "host": "1.2.3.4 ",
+   "valid": false
+  },
+  {
+   "host": "",
+   "valid": false
+  },
+  {
+   "host": "::",
+   "valid": true
+  },
+  {
+   "host": "::1",
+   "valid": true
+  },
+  {
+   "host": "::ffff:127.0.0.1",
+   "valid": true
+  },
+  {
+   "host": "fe80::1",
+   "valid": true
+  },
+  {
+   "host": "fe80::1%eth0",
+   "valid": false
+  },
+  {
+   "host": "2001:db8::1",
+   "valid": true
+  },
+  {
+   "host": "2001:db8:0:0:0:0:0:1",
+   "valid": true
+  },
+  {
+   "host": "[::1]",
+   "valid": false
+  },
+  {
+   "host": "[::]",
+   "valid": false
+  },
+  {
+   "host": "[2001:db8::1]",
+   "valid": false
+  },
+  {
+   "host": "1::2::3",
+   "valid": false
+  },
+  {
+   "host": "12345::1",
+   "valid": false
+  },
+  {
+   "host": ":::",
+   "valid": false
+  },
+  {
+   "host": "localhost",
+   "valid": true
+  },
+  {
+   "host": "streampc",
+   "valid": true
+  },
+  {
+   "host": "stream-pc",
+   "valid": true
+  },
+  {
+   "host": "Stream.PC.local",
+   "valid": true
+  },
+  {
+   "host": "a.b.c",
+   "valid": true
+  },
+  {
+   "host": "-a",
+   "valid": false
+  },
+  {
+   "host": "a-",
+   "valid": false
+  },
+  {
+   "host": "a..b",
+   "valid": false
+  },
+  {
+   "host": ".a",
+   "valid": false
+  },
+  {
+   "host": "a.",
+   "valid": false
+  },
+  {
+   "host": "a_b",
+   "valid": false
+  },
+  {
+   "host": "a b",
+   "valid": false
+  },
+  {
+   "host": "a/b",
+   "valid": false
+  },
+  {
+   "host": "a:80",
+   "valid": false
+  },
+  {
+   "host": "a@b",
+   "valid": false
+  },
+  {
+   "host": "ünï.example",
+   "valid": false
+  },
+  {
+   "host": "0x7f.1",
+   "valid": true
+  },
+  {
+   "host": "123",
+   "valid": false
+  },
+  {
+   "host": "1.2",
+   "valid": false
+  },
+  {
+   "host": "1.2.3.",
+   "valid": false
+  },
+  {
+   "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "valid": true
+  },
+  {
+   "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "valid": false
+  },
+  {
+   "host": "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a",
+   "valid": true
+  },
+  {
+   "host": "--open",
+   "valid": false
+  },
+  {
+   "host": "--host",
+   "valid": false
+  }
+ ],
+ "bases": [
+  {
+   "bind": "",
+   "port": 3000,
+   "base": "http://127.0.0.1:3000"
+  },
+  {
+   "bind": "",
+   "port": 1,
+   "base": "http://127.0.0.1:1"
+  },
+  {
+   "bind": "",
+   "port": 80,
+   "base": "http://127.0.0.1:80"
+  },
+  {
+   "bind": "",
+   "port": 65535,
+   "base": "http://127.0.0.1:65535"
+  },
+  {
+   "bind": "",
+   "port": 4242,
+   "base": "http://127.0.0.1:4242"
+  },
+  {
+   "bind": "0.0.0.0",
+   "port": 3000,
+   "base": "http://127.0.0.1:3000"
+  },
+  {
+   "bind": "0.0.0.0",
+   "port": 1,
+   "base": "http://127.0.0.1:1"
+  },
+  {
+   "bind": "0.0.0.0",
+   "port": 80,
+   "base": "http://127.0.0.1:80"
+  },
+  {
+   "bind": "0.0.0.0",
+   "port": 65535,
+   "base": "http://127.0.0.1:65535"
+  },
+  {
+   "bind": "0.0.0.0",
+   "port": 4242,
+   "base": "http://127.0.0.1:4242"
+  },
+  {
+   "bind": "::",
+   "port": 3000,
+   "base": "http://[::1]:3000"
+  },
+  {
+   "bind": "::",
+   "port": 1,
+   "base": "http://[::1]:1"
+  },
+  {
+   "bind": "::",
+   "port": 80,
+   "base": "http://[::1]:80"
+  },
+  {
+   "bind": "::",
+   "port": 65535,
+   "base": "http://[::1]:65535"
+  },
+  {
+   "bind": "::",
+   "port": 4242,
+   "base": "http://[::1]:4242"
+  },
+  {
+   "bind": "127.0.0.1",
+   "port": 3000,
+   "base": "http://127.0.0.1:3000"
+  },
+  {
+   "bind": "127.0.0.1",
+   "port": 1,
+   "base": "http://127.0.0.1:1"
+  },
+  {
+   "bind": "127.0.0.1",
+   "port": 80,
+   "base": "http://127.0.0.1:80"
+  },
+  {
+   "bind": "127.0.0.1",
+   "port": 65535,
+   "base": "http://127.0.0.1:65535"
+  },
+  {
+   "bind": "127.0.0.1",
+   "port": 4242,
+   "base": "http://127.0.0.1:4242"
+  },
+  {
+   "bind": "::1",
+   "port": 3000,
+   "base": "http://[::1]:3000"
+  },
+  {
+   "bind": "::1",
+   "port": 1,
+   "base": "http://[::1]:1"
+  },
+  {
+   "bind": "::1",
+   "port": 80,
+   "base": "http://[::1]:80"
+  },
+  {
+   "bind": "::1",
+   "port": 65535,
+   "base": "http://[::1]:65535"
+  },
+  {
+   "bind": "::1",
+   "port": 4242,
+   "base": "http://[::1]:4242"
+  },
+  {
+   "bind": "192.168.1.20",
+   "port": 3000,
+   "base": "http://192.168.1.20:3000"
+  },
+  {
+   "bind": "192.168.1.20",
+   "port": 1,
+   "base": "http://192.168.1.20:1"
+  },
+  {
+   "bind": "192.168.1.20",
+   "port": 80,
+   "base": "http://192.168.1.20:80"
+  },
+  {
+   "bind": "192.168.1.20",
+   "port": 65535,
+   "base": "http://192.168.1.20:65535"
+  },
+  {
+   "bind": "192.168.1.20",
+   "port": 4242,
+   "base": "http://192.168.1.20:4242"
+  },
+  {
+   "bind": "2001:db8::1",
+   "port": 3000,
+   "base": "http://[2001:db8::1]:3000"
+  },
+  {
+   "bind": "2001:db8::1",
+   "port": 1,
+   "base": "http://[2001:db8::1]:1"
+  },
+  {
+   "bind": "2001:db8::1",
+   "port": 80,
+   "base": "http://[2001:db8::1]:80"
+  },
+  {
+   "bind": "2001:db8::1",
+   "port": 65535,
+   "base": "http://[2001:db8::1]:65535"
+  },
+  {
+   "bind": "2001:db8::1",
+   "port": 4242,
+   "base": "http://[2001:db8::1]:4242"
+  },
+  {
+   "bind": "streampc",
+   "port": 3000,
+   "base": "http://streampc:3000"
+  },
+  {
+   "bind": "streampc",
+   "port": 1,
+   "base": "http://streampc:1"
+  },
+  {
+   "bind": "streampc",
+   "port": 80,
+   "base": "http://streampc:80"
+  },
+  {
+   "bind": "streampc",
+   "port": 65535,
+   "base": "http://streampc:65535"
+  },
+  {
+   "bind": "streampc",
+   "port": 4242,
+   "base": "http://streampc:4242"
+  },
+  {
+   "bind": "localhost",
+   "port": 3000,
+   "base": "http://localhost:3000"
+  },
+  {
+   "bind": "localhost",
+   "port": 1,
+   "base": "http://localhost:1"
+  },
+  {
+   "bind": "localhost",
+   "port": 80,
+   "base": "http://localhost:80"
+  },
+  {
+   "bind": "localhost",
+   "port": 65535,
+   "base": "http://localhost:65535"
+  },
+  {
+   "bind": "localhost",
+   "port": 4242,
+   "base": "http://localhost:4242"
+  },
+  {
+   "bind": "[::1]",
+   "port": 3000,
+   "base": "http://[[::1]]:3000"
+  },
+  {
+   "bind": "[::1]",
+   "port": 1,
+   "base": "http://[[::1]]:1"
+  },
+  {
+   "bind": "[::1]",
+   "port": 80,
+   "base": "http://[[::1]]:80"
+  },
+  {
+   "bind": "[::1]",
+   "port": 65535,
+   "base": "http://[[::1]]:65535"
+  },
+  {
+   "bind": "[::1]",
+   "port": 4242,
+   "base": "http://[[::1]]:4242"
+  },
+  {
+   "bind": "fe80::1",
+   "port": 3000,
+   "base": "http://[fe80::1]:3000"
+  },
+  {
+   "bind": "fe80::1",
+   "port": 1,
+   "base": "http://[fe80::1]:1"
+  },
+  {
+   "bind": "fe80::1",
+   "port": 80,
+   "base": "http://[fe80::1]:80"
+  },
+  {
+   "bind": "fe80::1",
+   "port": 65535,
+   "base": "http://[fe80::1]:65535"
+  },
+  {
+   "bind": "fe80::1",
+   "port": 4242,
+   "base": "http://[fe80::1]:4242"
+  }
+ ],
+ "args": [
+  {
+   "args": [],
+   "server": true,
+   "ok": true,
+   "host": null
+  },
+  {
+   "args": [
+    "--host",
+    "0.0.0.0"
+   ],
+   "server": true,
+   "ok": true,
+   "host": "0.0.0.0"
+  },
+  {
+   "args": [
+    "--host",
+    "::"
+   ],
+   "server": true,
+   "ok": true,
+   "host": "::"
+  },
+  {
+   "args": [
+    "--host",
+    "::1"
+   ],
+   "server": true,
+   "ok": true,
+   "host": "::1"
+  },
+  {
+   "args": [
+    "--host",
+    "streampc"
+   ],
+   "server": true,
+   "ok": true,
+   "host": "streampc"
+  },
+  {
+   "args": [
+    "--host",
+    "127.0.0.1"
+   ],
+   "server": true,
+   "ok": true,
+   "host": "127.0.0.1"
+  },
+  {
+   "args": [
+    "--host",
+    "[::1]"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "--host \"[::1]\" is not an IPv4 address, an IPv6 address or a host name",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--host",
+    "fe80::1%eth0"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "--host \"fe80::1%eth0\" is not an IPv4 address, an IPv6 address or a host name",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--host",
+    ""
+   ],
+   "server": true,
+   "ok": false,
+   "why": "--host \"\" is not an IPv4 address, an IPv6 address or a host name",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--host"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "--host needs an address",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--host",
+    "--host"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "--host \"--host\" is not an IPv4 address, an IPv6 address or a host name",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--host",
+    "a",
+    "--host",
+    "b"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "--host is given more than once",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--host",
+    "--open"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "--host \"--open\" is not an IPv4 address, an IPv6 address or a host name",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--host",
+    "not a host"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "--host \"not a host\" is not an IPv4 address, an IPv6 address or a host name",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--host",
+    "999.1.1.1"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "--host \"999.1.1.1\" is not an IPv4 address, an IPv6 address or a host name",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--bogus"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "unknown argument \"--bogus\"",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--HOST",
+    "a"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "unknown argument \"--HOST\"",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "-h"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "unknown argument \"-h\"",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "x"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "unknown argument \"x\"",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--host=a"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "unknown argument \"--host=a\"",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "a"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "unknown argument \"a\"",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--",
+    "--host",
+    "a"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "unknown argument \"--\"",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--advanced"
+   ],
+   "server": false,
+   "ok": false,
+   "why": "unknown argument \"--advanced\"",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--open"
+   ],
+   "server": false,
+   "ok": false,
+   "why": "unknown argument \"--open\"",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--advanced",
+    "--host",
+    "a"
+   ],
+   "server": false,
+   "ok": false,
+   "why": "unknown argument \"--advanced\"",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--host",
+    "a",
+    "--open"
+   ],
+   "server": false,
+   "ok": false,
+   "why": "unknown argument \"--open\"",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--open",
+    "--advanced"
+   ],
+   "server": false,
+   "ok": false,
+   "why": "unknown argument \"--open\"",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--host",
+    "a",
+    "--advanced",
+    "--open"
+   ],
+   "server": false,
+   "ok": false,
+   "why": "unknown argument \"--advanced\"",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  }
+ ],
+ "ports": [
+  {
+   "name": "the store cannot be read",
+   "peek": "unreadable",
+   "port": 3000
+  },
+  {
+   "name": "the store holds no dashboard section",
+   "peek": "none",
+   "port": 3000
+  },
+  {
+   "name": "an empty section",
+   "peek": "section",
+   "dashboard": {},
+   "port": 3000
+  },
+  {
+   "name": "a stored port",
+   "peek": "section",
+   "dashboard": {
+    "port": 4242
+   },
+   "port": 4242
+  },
+  {
+   "name": "a stored port and the other keys",
+   "peek": "section",
+   "dashboard": {
+    "port": 4242,
+    "lan_port": 4243,
+    "allowed_hosts": [
+     "streampc"
+    ]
+   },
+   "port": 4242
+  },
+  {
+   "name": "the lowest port",
+   "peek": "section",
+   "dashboard": {
+    "port": 1
+   },
+   "port": 1
+  },
+  {
+   "name": "the highest port",
+   "peek": "section",
+   "dashboard": {
+    "port": 65535
+   },
+   "port": 65535
+  },
+  {
+   "name": "port 0 is not valid",
+   "peek": "section",
+   "dashboard": {
+    "port": 0
+   },
+   "port": 3000
+  },
+  {
+   "name": "a port over 65535",
+   "peek": "section",
+   "dashboard": {
+    "port": 65536
+   },
+   "port": 3000
+  },
+  {
+   "name": "a port that is a text",
+   "peek": "section",
+   "dashboard": {
+    "port": "4242"
+   },
+   "port": 3000
+  },
+  {
+   "name": "a port with a fraction",
+   "peek": "section",
+   "dashboard": {
+    "port": 4242.5
+   },
+   "port": 3000
+  },
+  {
+   "name": "a valid port beside an invalid key",
+   "peek": "section",
+   "dashboard": {
+    "port": 4242,
+    "allowed_hosts": "streampc"
+   },
+   "port": 3000
+  },
+  {
+   "name": "a key the schema does not define",
+   "peek": "section",
+   "dashboard": {
+    "port": 4242,
+    "retired_key": true
+   },
+   "port": 4242
+  },
+  {
+   "name": "a section that is null",
+   "peek": "section",
+   "dashboard": null,
+   "port": 3000
+  },
+  {
+   "name": "a section that is a list",
+   "peek": "section",
+   "dashboard": [
+    4242
+   ],
+   "port": 3000
+  }
+ ],
+ "tokens": [
+  {
+   "env": {},
+   "refusal": null
+  },
+  {
+   "env": {
+    "CONTROL_TOKEN": ""
+   },
+   "refusal": null
+  },
+  {
+   "env": {
+    "CONTROL_TOKEN": "  \t"
+   },
+   "refusal": null
+  },
+  {
+   "env": {
+    "CONTROL_TOKEN": "x"
+   },
+   "refusal": "CONTROL_TOKEN is set in the environment: the control token belongs in your password manager and is set with mise run config:token -- --stdin; the settings store keeps only its verifier"
+  },
+  {
+   "env": {
+    "CONTROL_TOKEN": "  fake-token-for-the-test  "
+   },
+   "refusal": "CONTROL_TOKEN is set in the environment: the control token belongs in your password manager and is set with mise run config:token -- --stdin; the settings store keeps only its verifier"
+  },
+  {
+   "env": {
+    "PATH": "/bin",
+    "HOME": "/x"
+   },
+   "refusal": null
+  },
+  {
+   "env": {
+    "control_token": "x"
+   },
+   "refusal": null
+  }
+ ]
+}

@@ -19,6 +19,12 @@ import { openStore } from "@cohost/store";
 // engine servers off; the test checks that derivation, that every unit it turns on is up and that no container of one it turns
 // off exists. It then starts eyes and connector-discord isolated (their presets; the start adds the named service's profile,
 // CTRL-STACK-032), waits for them, and injects into each unit that runs.
+//
+// The test is marked `todo` (TODO below): it has never run against the Rust binary. Under `scripts/test-env.sh` the binary is a test
+// run (COHOST_TEST_ENV is set) and refuses every location it was not given under a temporary directory, and the stack it would start is
+// the owner's own Compose project (`name: cohost`, fixed host ports), which a test must not touch. The design question is in
+// module-contract-design.md (Decisions & Alternatives, "Live isolated-stack run"). The child's standard error is part of the failure
+// message, so a refusal is read from the report.
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const env: NodeJS.ProcessEnv = { ...process.env };
@@ -33,6 +39,8 @@ const sh = (args: string[]) => new Promise<string>((resolve, reject) => {
   // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- `err` is node's ExecFileException, an Error
   execFile(docker.bin, args, { env, cwd: root, timeout: 30_000, maxBuffer: 64 << 20 }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
 });
+/** Why the test cannot pass yet; see the header. */
+const TODO = "the binary refuses the test environment's locations and the stack is the owner's own Compose project: needs an owner decision (module-contract-design.md)";
 const skip = process.env.COHOST_LIVE_STACK !== "1" ? "set COHOST_LIVE_STACK=1 to run the live stack test"
   : !process.env.COHOST_TEST_ENV ? "run through scripts/test-env.sh (mise run test:live), so the store is a temporary one"
   : !docker.ok ? docker.detail
@@ -96,7 +104,7 @@ const ISOLATED = ["eyes", "connector-discord"];
 const chat = (text: string) => ({ platform: "twitch", user: "live_verify", text, mentionsCohost: true });
 
 // @spec MOD-TEST-007, MOD-TEST-008
-test("every unit of the isolated stack answers its declared input", { skip, timeout: 900_000 }, async () => {
+test("every unit of the isolated stack answers its declared input", { skip, todo: TODO, timeout: 900_000 }, async () => {
   const store = await openStore({ profile: "other" });
   try {
     store.setToken(TOKEN);
@@ -105,17 +113,25 @@ test("every unit of the isolated stack answers its declared input", { skip, time
       assert.ok(r.ok, `${path}: ${JSON.stringify(r)}`);
     }
   } finally { store.close(); }
-  const dash: ChildProcess = spawn(join(root, "target/release/cohost-dashboard"), [], { env, cwd: root, stdio: "ignore" });
+  const dash: ChildProcess = spawn(join(root, "target/release/cohost-dashboard"), [], { env, cwd: root, stdio: ["ignore", "ignore", "pipe"] });
+  let stderr = "";
+  dash.stderr?.on("data", (chunk: Buffer) => { stderr += chunk.toString(); });
+  const exited = new Promise<number | null>((resolve) => dash.once("exit", (code) => resolve(code)));
+  const child: { exit: number | null | undefined } = { exit: undefined };
+  void exited.then((code) => { child.exit = code; });
+  const dashboardSays = () => `the dashboard process exited with ${String(child.exit)}; its standard error:\n${stderr}`;
   let launchedHere = false;
   try {
     for (let i = 0; ; i++) {
-      assert.ok(i < 60, "the dashboard did not come up");
+      assert.ok(child.exit === undefined, dashboardSays());
+      assert.ok(i < 60, `the dashboard did not come up; its standard error so far:\n${stderr}`);
       if (await fetch(`${BASE}/health`).then((r) => r.ok, () => false)) break;
       await sleep(1000);
     }
     // /health answers before the controller has its first snapshot: wait until /stack answers too.
     for (let i = 0; ; i++) {
-      assert.ok(i < 60, "the dashboard's /stack did not answer");
+      assert.ok(child.exit === undefined, dashboardSays());
+      assert.ok(i < 60, `the dashboard's /stack did not answer; its standard error so far:\n${stderr}`);
       if ((await api("GET", "/stack").catch(() => ({ status: 0 }))).status === 200) break;
       await sleep(1000);
     }

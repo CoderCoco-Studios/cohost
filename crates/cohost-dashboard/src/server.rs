@@ -174,6 +174,11 @@ impl Handle {
         self.stack.as_ref().map(|(s, _)| s)
     }
 
+    /// The credentials re-delivery, when the server was given a stack (DSRV-STK-026).
+    pub fn redeliverer(&self) -> Option<&crate::deliver::Redeliverer> {
+        None
+    }
+
     /// The live feed, which the stack controller tells of the stack's changes.
     pub fn feed(&self) -> &Feed {
         &self.feed

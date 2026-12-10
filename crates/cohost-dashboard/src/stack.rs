@@ -22,7 +22,7 @@ use cohost_control::lock::{Acquire, LifecycleLock, LockError, LockGuard, LockSte
 use cohost_control::manifest::service_manifest;
 use cohost_control::process::ProcessExec;
 use cohost_control::provision::{
-    BoxFuture, ComposeProvisioner, DockerRun, DockerRunOpts, ProvisionerOptions,
+    BoxFuture, ComposeProvisioner, DockerRun, DockerRunOpts, ProvisionerOptions, Redelivered,
 };
 use cohost_control::runtime::{ComposeRuntime, ComposeRuntimeOptions};
 use cohost_control::stack::{
@@ -34,7 +34,7 @@ use cohost_control::store_source::StoreSource;
 use cohost_store::error::StoreError;
 use cohost_store::store::{StackRead, Store};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
@@ -54,6 +54,15 @@ pub trait StackOps: Send + Sync {
     /// Restarts every running application unit through the service controller.
     fn restart_all(&self) -> BoxFut<'_, StackResult>;
     fn consolidate(&self) -> BoxFut<'_, RuntimeResult>;
+    /// Delivers credentials to the running units that wait for them or were started since their last delivery (STORE-DLV-005); the
+    /// scripted operations of a test deliver nothing unless they say otherwise.
+    fn redeliver(
+        &self,
+        _waiting: BTreeSet<String>,
+        _ready: BTreeSet<String>,
+    ) -> BoxFut<'_, Redelivered> {
+        Box::pin(async { Redelivered::default() })
+    }
     /// One lifecycle request of `POST /services/:id/(start|stop|restart)`, through the service controller.
     fn lifecycle(
         &self,

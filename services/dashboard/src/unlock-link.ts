@@ -4,11 +4,12 @@
  */
 import { isIPv4, isIPv6 } from "node:net";
 import { configSection } from "@cohost/config";
-import { peekStore, processIo, StoreError, type StoreOptions, type StorePeek } from "@cohost/store";
+import { controlTokenRefusal, peekStore, processIo, StoreError, type StoreOptions, type StorePeek } from "@cohost/store";
 
-// This file stands alone (dashboard-server DSRV-CUT-003): it imports `@cohost/store`, `@cohost/config` and Node's own modules and no other
+// This file stands alone (dashboard-server DSRV-CUT-006): it imports `@cohost/store`, `@cohost/config` and Node's own modules and no other
 // package or file of the repository. What it needs of the dashboard server it carries as its own copies below, held to the server's modules
-// by the table of `test/unlock-link-cases.test.ts` and to the Rust crate's rules by the same table (`tests/unlock_link_cases.rs`).
+// by the table of `test/unlock-link-cases.test.ts` and to the Rust crate's rules by the same table (`tests/unlock_link_cases.rs`). The
+// refusal of a `CONTROL_TOKEN` in the environment is `@cohost/store`'s (STORE-TOK-005).
 
 export const UNLOCK_USAGE = "usage: mise run dashboard:unlock [--host <address>]";
 
@@ -62,15 +63,6 @@ export function storedPort(peek: StorePeek | undefined): number {
   const schema = configSection("dashboard");
   const parsed = peek?.dashboard === undefined ? undefined : schema.safeParse(peek.dashboard);
   return (parsed?.success ? parsed.data : schema.parse({})).port;
-}
-
-/**
- * Why `CONTROL_TOKEN` stops this program (settings-store STORE-TOK-005): its own process environment defines it with a value that is not
- * empty after trimming. Names the environment, never the value; undefined when it does not. The text is the control plane's.
- */
-export function controlTokenRefusal(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  if ((env.CONTROL_TOKEN ?? "").trim() === "") return undefined;
-  return "CONTROL_TOKEN is set in the environment: the control token belongs in your password manager and is set with mise run config:token -- --stdin; the settings store keeps only its verifier";
 }
 
 export interface UnlockLinkDeps {

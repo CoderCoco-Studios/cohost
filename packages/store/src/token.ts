@@ -53,3 +53,14 @@ export class BearerChecker {
     return callAsync(() => this.native.check(this.verifier(), value)).then((r) => r as BearerResult);
   }
 }
+
+/**
+ * Why `CONTROL_TOKEN` stops a program (STORE-TOK-005): its own process environment defines it with a value that is not empty after
+ * trimming. Names the environment, never the value; undefined when it does not. No file is read. The control plane, the dashboard's
+ * recovery check and `mise run dashboard:unlock` all refuse with this text.
+ */
+// @spec STORE-TOK-005
+export function controlTokenRefusal(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if ((env.CONTROL_TOKEN ?? "").trim() === "") return undefined;
+  return "CONTROL_TOKEN is set in the environment: the control token belongs in your password manager and is set with mise run config:token -- --stdin; the settings store keeps only its verifier";
+}

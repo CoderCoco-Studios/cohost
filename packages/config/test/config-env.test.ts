@@ -97,8 +97,7 @@ test("CONTROL_TOKEN is read only by the function that refuses it, and neither th
   }
   const token = found.filter((r) => r.endsWith("::CONTROL_TOKEN")).map((r) => r.split("::")[0]!);
   assert.ok(token.length > 0, "the scan sees the CONTROL_TOKEN reads");
-  // The unlock-link CLI imports only the store and config packages (dashboard-server DSRV-CUT-003), so it carries its own copy of the refusal's text.
-  assert.deepEqual(token, ["packages/control/src/provision.ts", "services/dashboard/src/unlock-link.ts"], "CONTROL_TOKEN is read by controlTokenRefusal and the unlock-link CLI's copy of it alone: every other program calls one of them, and none reads the token as a credential");
+  assert.deepEqual(token, ["packages/store/src/token.ts"], "CONTROL_TOKEN is read by controlTokenRefusal alone: every other program calls it, and none reads the token as a credential");
   // The Rust crates: the control plane's refusal is the one place that names the variable.
   const rust: string[] = [];
   for (const crate of readdirSync(join(repo, "crates"))) {

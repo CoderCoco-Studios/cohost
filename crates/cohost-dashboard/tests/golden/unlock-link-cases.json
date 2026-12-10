@@ -57,6 +57,22 @@
    "valid": true
   },
   {
+   "host": "::FFFF:127.0.0.1",
+   "valid": true
+  },
+  {
+   "host": "::ffff:127.0.0.01",
+   "valid": false
+  },
+  {
+   "host": "127.000.0.1",
+   "valid": false
+  },
+  {
+   "host": "2001:DB8::1",
+   "valid": true
+  },
+  {
    "host": "fe80::1",
    "valid": true
   },
@@ -665,6 +681,45 @@
   },
   {
    "args": [
+    "--host="
+   ],
+   "server": true,
+   "ok": false,
+   "why": "unknown argument \"--host=\"",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--host",
+    "a\"b"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "--host \"a\\\"b\" is not an IPv4 address, an IPv6 address or a host name",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--host",
+    "ünï.example"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "--host \"ünï.example\" is not an IPv4 address, an IPv6 address or a host name",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
+    "--host",
+    "ü"
+   ],
+   "server": true,
+   "ok": false,
+   "why": "--host \"ü\" is not an IPv4 address, an IPv6 address or a host name",
+   "usage": "usage: mise run dashboard:unlock [--host <address>]"
+  },
+  {
+   "args": [
     "a"
    ],
    "server": true,
@@ -862,49 +917,6 @@
     4242
    ],
    "port": 3000
-  }
- ],
- "tokens": [
-  {
-   "env": {},
-   "refusal": null
-  },
-  {
-   "env": {
-    "CONTROL_TOKEN": ""
-   },
-   "refusal": null
-  },
-  {
-   "env": {
-    "CONTROL_TOKEN": "  \t"
-   },
-   "refusal": null
-  },
-  {
-   "env": {
-    "CONTROL_TOKEN": "x"
-   },
-   "refusal": "CONTROL_TOKEN is set in the environment: the control token belongs in your password manager and is set with mise run config:token -- --stdin; the settings store keeps only its verifier"
-  },
-  {
-   "env": {
-    "CONTROL_TOKEN": "  fake-token-for-the-test  "
-   },
-   "refusal": "CONTROL_TOKEN is set in the environment: the control token belongs in your password manager and is set with mise run config:token -- --stdin; the settings store keeps only its verifier"
-  },
-  {
-   "env": {
-    "PATH": "/bin",
-    "HOME": "/x"
-   },
-   "refusal": null
-  },
-  {
-   "env": {
-    "control_token": "x"
-   },
-   "refusal": null
   }
  ]
 }

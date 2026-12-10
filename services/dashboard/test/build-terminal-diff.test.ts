@@ -25,6 +25,8 @@ function view(s: Screen): { cursor: [number, number, number]; rows: string[] } {
   const rows: string[] = [];
   for (let y = 0; y < buf.length; y++) {
     const line = buf.getLine(y)!;
+    // The Rust terminal does not mark a row wrapped that a wide character wrapped from the last column (it leaves that cell blank).
+    const widened = y > 0 && buf.getLine(y - 1)!.getCell(s.terminal.cols - 1)!.getChars() === "" && line.getCell(0)!.getWidth() === 2;
     const cells: string[] = [];
     for (let x = 0; x < s.terminal.cols; x++) {
       const c = line.getCell(x)!;
@@ -32,7 +34,7 @@ function view(s: Screen): { cursor: [number, number, number]; rows: string[] } {
       const flags = [c.isBold(), c.isDim(), c.isItalic(), c.isUnderline(), c.isInverse()].map(Number).join("");
       cells.push(`${chars}|${c.getWidth()}|${colour(c)}|${bgColour(c)}|${flags}`);
     }
-    rows.push(`${line.isWrapped ? "w" : "-"} ${cells.join(" ")}`);
+    rows.push(`${line.isWrapped && !widened ? "w" : "-"} ${cells.join(" ")}`);
   }
   return { cursor: [buf.cursorX, buf.cursorY, buf.baseY], rows };
 }

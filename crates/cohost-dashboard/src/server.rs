@@ -23,6 +23,7 @@ use crate::uploads::Uploads;
 use crate::urls::service_urls_from_env;
 use crate::viewers::{REPLY_TIMEOUT, Viewers};
 use crate::ws::FeedState;
+use cohost_control::config::is_loopback;
 use cohost_control::health::HeartbeatData;
 use cohost_control::lock::{LifecycleLock, LockOptions};
 use cohost_store::store::{Profile, Store, StoreOptions};
@@ -348,6 +349,24 @@ pub fn resolve_root(
     }
 }
 
+/// The control setup's start lines, in Node's order: the cleartext warning for a non-loopback `--host` (DASH-SRV-CTRL-003), the
+/// `--advanced` warning (DASH-SRV-CTRL-008), then the `service control ready` line. Config recovery mode logs none of them.
+// @spec DASH-SRV-CTRL-003, DASH-SRV-CTRL-008
+fn log_control_setup(dispatch: &Dispatch, bind: &str, advanced: bool) {
+    tracing::dispatcher::with_default(dispatch, || {
+        if !is_loopback(bind) {
+            tracing::warn!(
+                bind = %bind,
+                "the dashboard is bound to a non-loopback address: the control token and the session cookie travel in cleartext over plain HTTP; use it on a network you trust, or reach it through an SSH tunnel"
+            );
+        }
+        if advanced {
+            tracing::warn!("--advanced: redis/postgres can be stopped from the dashboard");
+        }
+        tracing::info!(runtime = "compose", bind = %bind, "service control ready");
+    });
+}
+
 /// Starts the server: reads the settings, builds the logging sink, binds both listeners and logs where it listens.
 // @spec DSRV-LOC-006, DSRV-LOC-009, DSRV-LOC-014, DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DSRV-PROC-001, DSRV-RTE-003
 pub async fn start(options: Options) -> Result<Handle, StartError> {
@@ -425,6 +444,12 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         }
     };
     tracing::dispatcher::with_default(&dispatch, crate::urls::warn_unusable_from_env);
+    let bind = options
+        .flags
+        .host
+        .clone()
+        .unwrap_or_else(|| "127.0.0.1".to_string());
+    log_control_setup(&dispatch, &bind, options.flags.advanced);
     let store = Arc::new(Mutex::new(store));
     // The stack, when the options carry one: its controller is built before anything runs, so a refusal (DSRV-STK-002) ends the start
     // with nothing started. The feed's bus state reaches the service through a cell filled once the feed exists.
@@ -482,10 +507,6 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
                 other => format!("{other:?}"),
             })
         })?;
-    let bind = options
-        .flags
-        .host
-        .unwrap_or_else(|| "127.0.0.1".to_string());
     // The credentials re-delivery exists only with a stack (DSRV-STK-026); the real delivery is the stack's own, built where the real
     // executor is (DSRV-STK-002).
     let redeliverer = match (&stack, stack_ops) {

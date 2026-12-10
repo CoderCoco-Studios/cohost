@@ -102,6 +102,12 @@ pub trait StackSource: Send + Sync {
     fn decorate(&self, services: Vec<ServiceHealth>) -> Vec<ServiceHealth> {
         services
     }
+    /// Asks the stack to recompute its snapshot, which holds the bus's reachability, and tell its listeners when it differs from the
+    /// last one told (a flip of the bus, DASH-SRV-FEED-008). `true` when the stack has listeners that carry the change to the feed; a
+    /// stack without any answers `false` and the feed pushes the change itself.
+    fn refresh_stack(&self) -> bool {
+        false
+    }
 }
 
 /// The stack before a controller is attached: Docker unreachable because nothing has probed it, no action, no result, no container,
@@ -503,6 +509,7 @@ impl Feed {
 
     // ------------------------------------------------------------------------------------------------------- the stack
 
+    // @spec DSRV-FEED-006
     fn set_bus(&self, next: BusReach) {
         {
             let mut g = self.lock();
@@ -511,7 +518,11 @@ impl Feed {
             }
             g.bus = next;
         }
-        self.stack_changed();
+        // The snapshot holds the bus: the stack's listeners (the feed's push, the credentials re-delivery) hear the flip as any other
+        // change of the snapshot (DASH-SRV-FEED-008).
+        if !self.0.stack.refresh_stack() {
+            self.stack_changed();
+        }
     }
 
     /// Tells every open client the stack state when it differs from the last one told, and a fresh `services` message with it

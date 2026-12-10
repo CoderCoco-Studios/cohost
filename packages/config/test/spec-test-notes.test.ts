@@ -31,11 +31,12 @@ function notes(): { where: string; id: string; path: string }[] {
         .split("\n")
         .forEach((line, i) => {
           const def = DEFINITION.exec(line);
-          if (!def) return;
+          const id = def?.[1];
+          if (!id) return;
           for (const n of line.matchAll(NOTE)) {
-            for (const raw of n[1].split(",")) {
+            for (const raw of (n[1] ?? "").split(",")) {
               const path = raw.trim().replace(/\s.*$/, "");
-              if (path) found.push({ where: `${relative(root, join(root, file)).split(sep).join("/")}:${i + 1}`, id: def[1], path });
+              if (path) found.push({ where: `${relative(root, join(root, file)).split(sep).join("/")}:${i + 1}`, id, path });
             }
           }
         });
@@ -101,7 +102,8 @@ function serverLeaves(): { id: string; mark: string; retired: boolean }[] {
       else if (name.endsWith("-specs.md")) {
         for (const line of readFileSync(join(root, p), "utf8").split("\n")) {
           const m = /^\s*- \[([ xD])\] \*\*([A-Z0-9-]+-\d{3})\*\*:\s*(.*)/.exec(line);
-          if (m && SERVER_LEAF.test(m[2])) out.push({ id: m[2], mark: m[1], retired: /^Retired\b/.test(m[3]) });
+          const [, mark = "", id = "", text = ""] = m ?? [];
+          if (m && SERVER_LEAF.test(id)) out.push({ id, mark, retired: /^Retired\b/.test(text) });
         }
       }
     }

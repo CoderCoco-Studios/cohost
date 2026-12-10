@@ -88,6 +88,10 @@ struct ActionOps {
     life: Mutex<Option<oneshot::Sender<ControlResult>>>,
     life_entered: Notify,
     life_result: Mutex<ControlResult>,
+    /// Whether the lifecycle verbs panic.
+    life_panics: AtomicBool,
+    /// Woken by each call the fake records, so a test waits for a call instead of for a number of scheduler turns.
+    called: Notify,
 }
 
 impl ActionOps {
@@ -101,6 +105,8 @@ impl ActionOps {
             hold_life: AtomicBool::new(false),
             life: Default::default(),
             life_entered: Notify::new(),
+            life_panics: AtomicBool::new(false),
+            called: Notify::new(),
             life_result: Mutex::new(ControlResult {
                 ok: true,
                 detail: None,
@@ -113,6 +119,20 @@ impl ActionOps {
     }
     fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
+    }
+    fn record(&self, line: String) {
+        self.calls.lock().unwrap().push(line);
+        self.called.notify_one();
+    }
+    /// Returns once the calls recorded since the last `clear` satisfy `pred`, woken by each call.
+    async fn until_calls(&self, pred: impl Fn(&[String]) -> bool) {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while !pred(&self.calls()) {
+                self.called.notified().await;
+            }
+        })
+        .await
+        .expect("the calls the test waits for never came");
     }
     /// The calls that are not status reads.
     fn ran(&self) -> Vec<String> {
@@ -143,7 +163,7 @@ impl ActionOps {
             .ok();
     }
     async fn park(&self, name: &str) -> StackResult {
-        self.calls.lock().unwrap().push(name.into());
+        self.record(name.into());
         if self.panics.load(Ordering::SeqCst) {
             panic!("spawn EACCES");
         }
@@ -153,7 +173,7 @@ impl ActionOps {
         rx.await.unwrap_or_default()
     }
     async fn read(&self, name: &str) -> StackStatus {
-        self.calls.lock().unwrap().push(name.into());
+        self.record(name.into());
         self.status.lock().unwrap().clone()
     }
 }
@@ -206,7 +226,10 @@ impl StackOps for ActionOps {
             opts.isolated
         );
         Box::pin(async move {
-            self.calls.lock().unwrap().push(line);
+            self.record(line);
+            if self.life_panics.load(Ordering::SeqCst) {
+                panic!("spawn EACCES");
+            }
             if self.hold_life.load(Ordering::SeqCst) {
                 let (tx, rx) = oneshot::channel();
                 *self.life.lock().unwrap() = Some(tx);
@@ -241,12 +264,6 @@ async fn probed(initial: StackStatus) -> (Arc<StackService>, Arc<ActionOps>) {
     svc.probe().await;
     ops.clear();
     (svc, ops)
-}
-
-async fn settle() {
-    for _ in 0..50 {
-        tokio::task::yield_now().await;
-    }
 }
 
 /// Returns once `pred` holds of the service's snapshot, woken by the changes the service reports.
@@ -596,9 +613,116 @@ async fn a_lifecycle_lock_that_cannot_be_taken_at_all_is_an_error_and_takes_no_s
     svc.attach(ops.clone());
     svc.probe().await;
     let err = svc.request(Stop).unwrap_err();
-    assert!(err.starts_with("cannot create "), "{err}");
+    assert_eq!(
+        err,
+        format!(
+            "Error: ENOTDIR: not a directory, mkdir '{}'",
+            file.join("under").display()
+        )
+    );
     assert_eq!(svc.busy_kind(), None);
     assert!(svc.snapshot_now()["action"].is_null());
+}
+
+/// A directory the test cannot write into, whatever the lock's own steps are; `None` (and a note) when running as root, which a mode
+/// does not stop.
+fn unwritable(dir: &Path) -> Option<()> {
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("skipped: the effective uid is 0, which a 0555 directory does not stop");
+        return None;
+    }
+    std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o555)).unwrap();
+    Some(())
+}
+
+fn writable(dir: &Path) {
+    std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+}
+
+// @spec DSRV-STK-017
+#[tokio::test]
+async fn a_lock_directory_that_cannot_be_made_or_a_lock_file_that_cannot_be_created_is_the_raw_errno_error_of_the_failing_call()
+ {
+    let root = tempfile::tempdir().unwrap();
+    let parent = root.path().join("r");
+    std::fs::create_dir(&parent).unwrap();
+    if unwritable(&parent).is_none() {
+        return;
+    }
+    // The directory is missing and cannot be made: `mkdir '<dir>'`.
+    let dir = parent.join("data");
+    let mut o = options();
+    o.lock = Some(lock_in(&dir, "dashboard", 4242));
+    let svc = StackService::new(o);
+    svc.attach(ActionOps::new(up()));
+    svc.probe().await;
+    let made = svc.request(Stop).unwrap_err();
+    // The directory is there and cannot be written to: `open '<dir>/control.lock'`.
+    writable(&parent);
+    std::fs::create_dir(&dir).unwrap();
+    unwritable(&dir).unwrap();
+    let created = svc.request(Stop).unwrap_err();
+    writable(&dir);
+    assert_eq!(
+        made,
+        format!(
+            "Error: EACCES: permission denied, mkdir '{}'",
+            dir.display()
+        )
+    );
+    assert_eq!(
+        created,
+        format!(
+            "Error: EACCES: permission denied, open '{}'",
+            dir.join("control.lock").display()
+        )
+    );
+    assert_eq!(svc.busy_kind(), None);
+}
+
+// @spec DASH-HOST-STACK-006
+#[tokio::test]
+async fn an_action_that_finishes_logs_its_result_as_info_when_ok_and_as_a_warning_when_not() {
+    let log_dir = tempfile::tempdir().unwrap();
+    let (dispatch, out) = common::logged(log_dir.path());
+    let (svc, ops) = probed(up()).await;
+    for (result, level, msg, detail) in [
+        (ok(), 30, "stack restart finished", None),
+        (
+            StackResult {
+                ok: false,
+                detail: Some("cortex did not restart".into()),
+                ..Default::default()
+            },
+            40,
+            "stack restart failed",
+            Some("cortex did not restart"),
+        ),
+    ] {
+        ops.clear();
+        // The action's task logs to the subscriber the request was made under.
+        let requested = tracing::dispatcher::with_default(&dispatch, || svc.request(Restart));
+        assert_eq!(requested.unwrap(), started(Restart));
+        ops.until_calls(|c| c.iter().any(|x| x == "restart")).await;
+        ops.clear();
+        ops.finish(result);
+        // The result's log line comes before the probe that follows the action.
+        ops.until_calls(|c| c.iter().any(|x| x == "statusWithRestarts"))
+            .await;
+        let lines: Vec<Value> = out
+            .entries()
+            .into_iter()
+            .filter(|e| e["msg"] == msg)
+            .collect();
+        assert_eq!(lines.len(), 1, "{msg}: {lines:?}");
+        assert_eq!(lines[0]["level"], level, "{msg}");
+        assert_eq!(lines[0]["kind"], "restart", "{msg}");
+        assert_eq!(
+            lines[0].get("detail").and_then(Value::as_str),
+            detail,
+            "{msg}"
+        );
+    }
 }
 
 // @spec DASH-HOST-STACK-007
@@ -613,7 +737,7 @@ async fn a_phase_change_of_a_running_action_probes_and_the_launch_readiness_wait
         .unwrap();
     ops.clear();
     svc.on_phase(Launch, "compose-up");
-    settle().await;
+    ops.until_calls(|c| !c.is_empty()).await;
     assert_eq!(
         ops.calls(),
         ["statusWithRestarts"],
@@ -833,6 +957,8 @@ struct Setup {
     advanced: bool,
     /// A regular file where the lifecycle lock's directory would be, so the lock cannot be taken at all.
     lock_blocked: bool,
+    /// Where the server's log goes; nowhere by default.
+    log: Option<tracing::Dispatch>,
 }
 
 /// A server on two free ports and an in-memory bus, over the given stack (`None`: no stack).
@@ -859,7 +985,7 @@ async fn server(plan: Option<Plan>, setup: Setup) -> Up {
             root: Some(w.data.clone()),
             lan_host: Some("127.0.0.1".into()),
             timeouts: Timeouts::default(),
-            log: Log::Off,
+            log: setup.log.clone().map_or(Log::Off, Log::Dispatch),
             ui_dir: None,
             docs_dir: None,
             out: Arc::new(common::Capture::default()),
@@ -1157,12 +1283,17 @@ async fn stopping_the_server_does_not_wait_for_a_running_action() {
     tokio::time::timeout(Duration::from_secs(30), ops.entered.notified())
         .await
         .unwrap();
+    let svc = s.handle.stack().unwrap().clone();
     let Up { handle, .. } = s;
     tokio::time::timeout(Duration::from_secs(30), handle.stop())
         .await
         .expect("the stop returned with the action still running");
     assert_eq!(ops.ran(), ["launch"]);
+    assert_eq!(svc.busy_kind().as_deref(), Some("launch"));
+    // The action is not cut short: it finishes, sets `last` and frees the slot.
     ops.finish(ok());
+    until_snapshot(&svc, |v| v["action"].is_null() && v["last"]["ok"] == true).await;
+    assert_eq!(svc.busy_kind(), None);
 }
 
 // @spec DSRV-STK-017, DASH-SRV-HTTP-004
@@ -1182,7 +1313,8 @@ async fn a_lock_that_cannot_be_taken_at_all_is_a_500_with_the_errors_text_for_a_
         let r = post(s.port, path, true, "").await;
         assert_eq!(r.status, 500, "{path}");
         assert!(
-            r.text().starts_with("Error: cannot create "),
+            r.text()
+                .starts_with("Error: EEXIST: file already exists, mkdir '"),
             "{}",
             r.text()
         );
@@ -1191,6 +1323,21 @@ async fn a_lock_that_cannot_be_taken_at_all_is_a_500_with_the_errors_text_for_a_
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the lifecycle routes
+
+// @spec DSRV-STK-016, DASH-SRV-HTTP-004
+#[tokio::test]
+async fn a_lifecycle_action_that_panics_is_a_500_with_the_error_text_node_prints_and_frees_the_slot()
+ {
+    let ops = ActionOps::new(up());
+    ops.life_panics.store(true, Ordering::SeqCst);
+    let s = over_ops(&ops, Setup::default()).await;
+    let r = post(s.port, "/services/cortex/restart", true, "").await;
+    assert_eq!(
+        (r.status, r.text()),
+        (500, "Error: spawn EACCES".to_string())
+    );
+    assert_eq!(s.handle.stack().unwrap().busy_kind(), None);
+}
 
 // @spec DASH-SRV-SVC-001, DASH-SRV-SVC-002
 #[tokio::test]
@@ -1369,7 +1516,7 @@ async fn a_lifecycle_post_needs_the_gate_whatever_the_flags() {
 #[tokio::test]
 async fn a_lifecycle_request_runs_to_its_end_and_frees_its_slot_when_the_client_leaves_before_the_answer()
  {
-    use tokio::io::AsyncWriteExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let ops = ActionOps::new(up());
     ops.hold_life.store(true, Ordering::SeqCst);
     let s = over_ops(&ops, Setup::default()).await;
@@ -1384,8 +1531,15 @@ async fn a_lifecycle_request_runs_to_its_end_and_frees_its_slot_when_the_client_
     tokio::time::timeout(Duration::from_secs(30), ops.life_entered.notified())
         .await
         .unwrap();
-    drop(conn);
-    settle().await;
+    // The client leaves its sending half and waits for the server to close the connection: the server has then seen it go, and wrote
+    // no answer, while the request's work is still parked.
+    conn.shutdown().await.unwrap();
+    let mut rest = Vec::new();
+    tokio::time::timeout(Duration::from_secs(30), conn.read_to_end(&mut rest))
+        .await
+        .expect("the server closed the connection")
+        .ok();
+    assert!(rest.is_empty(), "no answer was written: {rest:?}");
     let svc = s.handle.stack().unwrap().clone();
     assert_eq!(
         svc.busy_kind().as_deref(),
@@ -1594,6 +1748,41 @@ async fn a_failed_audit_publish_does_not_fail_the_request() {
     let r = post(s.port, "/services/voice/stop", true, "").await;
     assert_eq!((r.status, r.text()), (200, r#"{"ok":true}"#.to_string()));
     assert_eq!(script.compose("stop", "voice"), 1);
+}
+
+// @spec DASH-SRV-SVC-004
+#[tokio::test]
+async fn a_failed_audit_publish_is_logged_as_a_warning_with_the_error_and_the_record() {
+    let log_dir = tempfile::tempdir().unwrap();
+    let (dispatch, out) = common::logged(log_dir.path());
+    let script = Script::new(ps_rows());
+    let s = over_script(
+        &script,
+        Setup {
+            log: Some(dispatch),
+            ..Setup::default()
+        },
+    )
+    .await;
+    s.bus.set_fail_append(true);
+    let r = post(s.port, "/services/voice/stop", true, "").await;
+    assert_eq!(r.status, 200);
+    let warned: Vec<Value> = out
+        .entries()
+        .into_iter()
+        .filter(|e| e["msg"] == "could not publish service.lifecycle")
+        .collect();
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert_eq!(warned[0]["level"], 40, "a warning");
+    assert!(
+        warned[0]["err"].as_str().is_some_and(|e| !e.is_empty()),
+        "{}",
+        warned[0]
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(warned[0]["rec"].as_str().unwrap()).unwrap(),
+        json!({"service": "voice", "action": "stop", "by": "dashboard", "ok": true})
+    );
 }
 
 // @spec DASH-HOST-STACK-002, DASH-HOST-STACK-006, DASH-HOST-STACK-007

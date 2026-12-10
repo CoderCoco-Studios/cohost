@@ -67,7 +67,7 @@ fn not_probed() -> Result<Response, Fail> {
 /// The failure of a lifecycle lock that cannot be taken at all: the text of the error Node throws, which the one error rule answers 500
 /// with (DSRV-STK-017).
 fn lock_failure(why: String) -> Fail {
-    Fail::Error(format!("Error: {why}"))
+    Fail::Error(why)
 }
 
 // @spec DASH-SRV-CTRL-001, DASH-SRV-CTRL-004, DASH-HOST-STACK-002, DSRV-STK-014, DSRV-STK-017

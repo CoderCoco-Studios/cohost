@@ -994,7 +994,13 @@ fn a_lifecycle_lock_that_cannot_be_taken_at_all_is_a_failure_apart_from_busy_and
     let Err(Refusal::Failed(why)) = svc.try_acquire("service-start") else {
         panic!("a lock that cannot be taken is not a busy answer");
     };
-    assert!(why.contains("cannot create"), "{why}");
+    assert_eq!(
+        why,
+        format!(
+            "Error: ENOTDIR: not a directory, mkdir '{}'",
+            file.join("sub").display()
+        )
+    );
     assert_eq!(svc.busy_kind(), None);
     // A busy slot and a busy lock stay busy.
     let free = with_lock(lock_in(dir.path(), "dashboard", 4242));

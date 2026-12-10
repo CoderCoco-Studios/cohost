@@ -17,7 +17,7 @@ use cohost_control::controller::{
 };
 use cohost_control::exec::{Exec, ExecError, ExecOptions, ExecOutput};
 use cohost_control::health::{ServiceHealth, with_container_restarts};
-use cohost_control::lock::{Acquire, LifecycleLock, LockGuard};
+use cohost_control::lock::{Acquire, LifecycleLock, LockError, LockGuard, LockStep};
 use cohost_control::manifest::service_manifest;
 use cohost_control::process::ProcessExec;
 use cohost_control::provision::{
@@ -80,10 +80,11 @@ impl GroupResetter for Bridge {
 }
 
 impl Audit for Bridge {
-    /// Appends the `service.lifecycle` record; its members are in the schema's order and an absent detail is left out (BUS-EVT-008).
-    // @spec DSRV-STK-018
+    /// Appends the `service.lifecycle` record; its members are in the schema's order and an absent detail is left out (BUS-EVT-008). A
+    /// failure is logged as the Node server logs it, `could not publish service.lifecycle` with the error and the record, and returned
+    /// for the controller to drop (DASH-SRV-SVC-004).
+    // @spec DSRV-STK-018, DASH-SRV-SVC-004
     async fn record(&self, rec: &LifecycleRecord) -> Result<(), String> {
-        let bus = self.0.get().ok_or("the bus is not up yet")?;
         let mut data = Map::new();
         data.insert("service".into(), rec.service.clone().into());
         data.insert("action".into(), rec.action.as_str().into());
@@ -92,8 +93,19 @@ impl Audit for Bridge {
         if let Some(d) = &rec.detail {
             data.insert("detail".into(), d.clone().into());
         }
-        let payload =
-            Json::parse(&Value::Object(data).to_string()).ok_or("the record is not JSON")?;
+        let data = Value::Object(data).to_string();
+        let sent = self.append(&data).await;
+        if let Err(err) = &sent {
+            tracing::warn!(err = %err, rec = %data, "could not publish service.lifecycle");
+        }
+        sent
+    }
+}
+
+impl Bridge {
+    async fn append(&self, data: &str) -> Result<(), String> {
+        let bus = self.0.get().ok_or("the bus is not up yet")?;
+        let payload = Json::parse(data).ok_or("the record is not JSON")?;
         publish(bus.as_ref(), "service.lifecycle", payload, now_ms())
             .await
             .map(|_| ())
@@ -710,8 +722,42 @@ impl Drop for StackService {
 pub enum Refusal {
     /// Another action holds the slot or the lifecycle lock; `busy_detail` names the holder.
     Busy,
-    /// The lifecycle lock could not be taken at all (its directory or file cannot be used).
+    /// The lifecycle lock could not be taken at all (its directory or file cannot be used): the text of the error the Node server
+    /// throws for it, `Error: ` and all (`lock_error_text`).
     Failed(String),
+}
+
+/// A lifecycle lock that could not be taken as the Node server's `String(err)` prints what its lock throws (DSRV-STK-017): the raw
+/// `fs` error of the `mkdir` of the lock's directory or the `open` of its file, a `write` error with no path, or, when three attempts
+/// found the file there and none created it, `Error: cannot take the lifecycle lock <file>`. The two steps that only this lock
+/// implementation has (the directory's `open` and `flock` that serialise processes) are worded the same way.
+fn lock_error_text(e: &LockError) -> String {
+    let syscall = match e.step {
+        LockStep::Retries => return format!("Error: {e}"),
+        LockStep::CreateDir => "mkdir",
+        LockStep::OpenDir | LockStep::CreateFile => "open",
+        LockStep::FlockDir => "flock",
+        LockStep::WriteFile => "write",
+    };
+    let Some(src) = &e.source else {
+        return format!("Error: {e}");
+    };
+    let text = match crate::routes::Fail::io(src, syscall, &e.path) {
+        crate::routes::Fail::Error(t) => t,
+        _ => src.to_string(),
+    };
+    if e.step == LockStep::WriteFile {
+        // Node's `writeSync` error names no path.
+        return match src.raw_os_error().and_then(crate::routes::errno_text) {
+            Some((code, what)) => format!("Error: {code}: {what}, write"),
+            None => format!("Error: {src}"),
+        };
+    }
+    if text.starts_with("Error: ") {
+        text
+    } else {
+        format!("Error: {text}")
+    }
 }
 
 /// The slot an action holds; dropping it frees the slot and the lifecycle lock.
@@ -815,7 +861,7 @@ fn stale_test(st: &State) -> Option<std::collections::HashSet<String>> {
 }
 
 /// The text of a panic, as the message of the error Node's controller would have thrown.
-fn panic_message(p: &(dyn std::any::Any + Send)) -> String {
+pub(crate) fn panic_message(p: &(dyn std::any::Any + Send)) -> String {
     p.downcast_ref::<&str>()
         .map(|s| s.to_string())
         .or_else(|| p.downcast_ref::<String>().cloned())
@@ -1249,18 +1295,17 @@ impl StackService {
             st.parser = None;
         }
         drop(guard);
-        let detail = res.detail.as_deref().unwrap_or("");
         if res.ok {
             tracing::info!(
                 kind = kind.as_str(),
-                detail = detail,
+                detail = res.detail.as_deref(),
                 "stack {} finished",
                 kind.as_str()
             );
         } else {
             tracing::warn!(
                 kind = kind.as_str(),
-                detail = detail,
+                detail = res.detail.as_deref(),
                 "stack {} failed",
                 kind.as_str()
             );
@@ -1277,14 +1322,14 @@ impl StackService {
             return Err(Refusal::Busy);
         }
         st.foreign = None;
-        let held = match self.o.lock.as_ref().map(|l| l.try_acquire(kind)) {
+        let held = match self.o.lock.as_ref().map(|l| l.try_acquire_detailed(kind)) {
             None => None,
             Some(Ok(Acquire::Acquired(g))) => Some(g),
             Some(Ok(Acquire::Busy { detail, .. })) => {
                 st.foreign = Some(detail);
                 return Err(Refusal::Busy);
             }
-            Some(Err(detail)) => return Err(Refusal::Failed(detail)),
+            Some(Err(e)) => return Err(Refusal::Failed(lock_error_text(&e))),
         };
         st.slot = Some(kind.to_string());
         Ok(SlotGuard {
@@ -1381,5 +1426,44 @@ impl StackSource for StackService {
             }
         };
         with_container_restarts(services, &status)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn err(step: LockStep, errno: Option<i32>) -> LockError {
+        LockError {
+            step,
+            path: PathBuf::from("/r/data/control.lock"),
+            source: errno.map(std::io::Error::from_raw_os_error),
+        }
+    }
+
+    // @spec DSRV-STK-017
+    #[test]
+    fn a_lock_error_reads_as_the_error_the_node_lock_throws() {
+        let text = |step, errno| lock_error_text(&err(step, errno));
+        assert_eq!(
+            text(LockStep::CreateFile, Some(libc::EACCES)),
+            "Error: EACCES: permission denied, open '/r/data/control.lock'"
+        );
+        assert_eq!(
+            text(LockStep::CreateDir, Some(libc::EROFS)),
+            "Error: EROFS: read-only file system, mkdir '/r/data/control.lock'"
+        );
+        // A failed `writeSync` names no path.
+        assert_eq!(
+            text(LockStep::WriteFile, Some(libc::ENOSPC)),
+            "Error: ENOSPC: no space left on device, write"
+        );
+        // Three attempts that found the file and none that created it.
+        assert_eq!(
+            text(LockStep::Retries, None),
+            "Error: cannot take the lifecycle lock /r/data/control.lock"
+        );
+        // An errno the table lacks keeps the operating system's text.
+        assert!(text(LockStep::CreateFile, Some(libc::EDQUOT)).starts_with("Error: "));
     }
 }

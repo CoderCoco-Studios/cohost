@@ -28,6 +28,8 @@ Orientation:
 - services/dashboard/test/expressions.test.ts
 - services/dashboard/test/options.test.ts
 - services/dashboard/test/secrets.test.ts
+- crates/cohost-dashboard/tests/secrets.rs
+- services/dashboard/test/conformance/secrets.test.ts
 - services/dashboard/test/settings.test.ts
 - services/dashboard/test/tools-feed.test.ts
 - services/dashboard/test/tools-secrets.test.ts
@@ -60,6 +62,7 @@ Orientation:
 - services/dashboard/src/options.ts
 - services/dashboard/src/routes.ts
 - services/dashboard/src/secrets.ts
+- crates/cohost-dashboard/src/secrets.rs
 - services/dashboard/src/tools-routes.ts
 - services/dashboard/ui/src/app/ConfirmBars.tsx
 - services/dashboard/ui/src/components/ModelPicker.tsx

@@ -15,7 +15,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 async fn with_hosts(port: u16, path: &str, hosts: &[&str]) -> (u16, String) {
-    let mut t = format!("GET {path} HTTP/{}\r\n", if hosts.is_empty() { "1.0" } else { "1.1" });
+    let mut t = format!(
+        "GET {path} HTTP/{}\r\n",
+        if hosts.is_empty() { "1.0" } else { "1.1" }
+    );
     for h in hosts {
         t += &format!("Host: {h}\r\n");
     }
@@ -30,16 +33,26 @@ async fn with_hosts(port: u16, path: &str, hosts: &[&str]) -> (u16, String) {
 
 // @spec DASH-HOST-RCV-001, DASH-HOST-RCV-002, DASH-HOST-RCV-003, DASH-HOST-004, DSRV-RCV-003
 #[tokio::test]
-async fn the_recovery_listener_applies_the_host_and_origin_rules_a_foreign_origin_on_a_write_is_403_and_writes_nothing() {
+async fn the_recovery_listener_applies_the_host_and_origin_rules_a_foreign_origin_on_a_write_is_403_and_writes_nothing()
+ {
     let site = Site::start(Cause::Invalid, Opts::default()).await;
     let port = site.port;
-    assert_eq!(with_hosts(port, "/recovery", &[&format!("127.0.0.1:{port}")]).await.0, 200);
+    assert_eq!(
+        with_hosts(port, "/recovery", &[&format!("127.0.0.1:{port}")])
+            .await
+            .0,
+        200
+    );
     let foreign = with_hosts(port, "/recovery", &["evil.example"]).await;
     assert_eq!(foreign, (403, "forbidden".to_string()));
     for h in LOOPBACK_BROWSER.iter().chain(LOOPBACK_OTHER_ALLOWED) {
         assert_eq!(with_hosts(port, "/recovery", &[h]).await.0, 200, "{h}");
     }
-    for h in LOOPBACK_OTHER_SPELLINGS.iter().chain(LOOPBACK_REFUSED).chain(&[""]) {
+    for h in LOOPBACK_OTHER_SPELLINGS
+        .iter()
+        .chain(LOOPBACK_REFUSED)
+        .chain(&[""])
+    {
         assert_eq!(with_hosts(port, "/recovery", &[h]).await, foreign, "{h:?}");
     }
     assert_eq!(with_hosts(port, "/recovery", &[]).await, foreign, "no Host");
@@ -67,7 +80,8 @@ async fn the_recovery_listener_applies_the_host_and_origin_rules_a_foreign_origi
 
 // @spec DSRV-RCV-003
 #[tokio::test]
-async fn a_listener_bound_off_loopback_takes_the_allowed_host_names_and_serves_an_upgrade_request_as_an_ordinary_one() {
+async fn a_listener_bound_off_loopback_takes_the_allowed_host_names_and_serves_an_upgrade_request_as_an_ordinary_one()
+ {
     let site = Site::start(
         Cause::Invalid,
         Opts {
@@ -77,23 +91,37 @@ async fn a_listener_bound_off_loopback_takes_the_allowed_host_names_and_serves_a
     )
     .await;
     // The test listener is on loopback, so the loopback rule applies: the allowed name is no loopback name.
-    assert_eq!(with_hosts(site.port, "/health", &["cohost.lan"]).await.0, 403);
+    assert_eq!(
+        with_hosts(site.port, "/health", &["cohost.lan"]).await.0,
+        403
+    );
     let r = raw(
         site.port,
         "GET",
         "/health",
-        &[("connection", "Upgrade"), ("upgrade", "websocket"), ("sec-websocket-version", "13"), ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")],
+        &[
+            ("connection", "Upgrade"),
+            ("upgrade", "websocket"),
+            ("sec-websocket-version", "13"),
+            ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+        ],
         b"",
     )
     .await;
-    assert_eq!((r.status, r.text().as_str()), (200, "ok"), "an upgrade request is an ordinary request here");
+    assert_eq!(
+        (r.status, r.text().as_str()),
+        (200, "ok"),
+        "an upgrade request is an ordinary request here"
+    );
     site.stop().await;
 }
 
 // @spec DASH-HOST-RCV-002
 #[tokio::test]
 async fn a_port_that_is_taken_is_an_error_naming_the_address_and_port() {
-    let busy = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let busy = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
     let port = busy.local_addr().unwrap().port();
     let r = start_recovery_listener(RecoveryListenerOptions {
         router: Router::new(),
@@ -105,7 +133,9 @@ async fn a_port_that_is_taken_is_an_error_naming_the_address_and_port() {
     .await;
     let e = r.err().expect("the port is taken");
     assert!(
-        e.to_string().starts_with(&format!("dashboard cannot listen on 127.0.0.1:{port} (config recovery): ")),
+        e.to_string().starts_with(&format!(
+            "dashboard cannot listen on 127.0.0.1:{port} (config recovery): "
+        )),
         "{e}"
     );
 }
@@ -119,7 +149,9 @@ fn reading() -> (Router, Hits) {
         let h = h.clone();
         async move {
             let line = format!("{} {}", req.method(), req.uri());
-            let n = axum::body::to_bytes(req.into_body(), usize::MAX).await.map_or(0, |b| b.len());
+            let n = axum::body::to_bytes(req.into_body(), usize::MAX)
+                .await
+                .map_or(0, |b| b.len());
             h.lock().unwrap().push(format!("{line} {n}"));
             (StatusCode::OK, "ok")
         }
@@ -151,19 +183,25 @@ async fn boot(router: Router) -> cohost_dashboard::listeners::RecoveryListener {
 
 // @spec DSRV-HTTP-004
 #[tokio::test]
-async fn the_recovery_listener_answers_408_and_closes_when_a_header_block_has_not_arrived_in_time() {
+async fn the_recovery_listener_answers_408_and_closes_when_a_header_block_has_not_arrived_in_time()
+{
     let (router, hits) = reading();
     let l = boot(router).await;
     let mut s = TcpStream::connect(l.addr).await.unwrap();
     let started = Instant::now();
-    s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n").await.unwrap();
+    s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+        .await
+        .unwrap();
     let mut buf = Vec::new();
     let _ = tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut buf)).await;
     let waited = started.elapsed();
     let r = parse_response(&buf);
     assert_eq!(r.status, 408, "{r:?}");
     assert_eq!(r.header("connection").as_deref(), Some("close"));
-    assert!(waited >= Duration::from_millis(300), "no earlier than the limit: {waited:?}");
+    assert!(
+        waited >= Duration::from_millis(300),
+        "no earlier than the limit: {waited:?}"
+    );
     assert!(waited < Duration::from_secs(5), "soon after it: {waited:?}");
     assert!(hits.lock().unwrap().is_empty());
     l.stop().await;
@@ -171,12 +209,15 @@ async fn the_recovery_listener_answers_408_and_closes_when_a_header_block_has_no
 
 // @spec DSRV-HTTP-004
 #[tokio::test]
-async fn the_recovery_listener_answers_408_when_a_request_has_not_arrived_whole_in_time_body_included() {
+async fn the_recovery_listener_answers_408_when_a_request_has_not_arrived_whole_in_time_body_included()
+ {
     let (router, hits) = reading();
     let l = boot(router).await;
     let mut s = TcpStream::connect(l.addr).await.unwrap();
     let started = Instant::now();
-    s.write_all(b"POST /sink HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 100\r\n\r\nabc").await.unwrap();
+    s.write_all(b"POST /sink HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 100\r\n\r\nabc")
+        .await
+        .unwrap();
     let mut buf = Vec::new();
     let mut chunk = [0u8; 512];
     loop {
@@ -187,25 +228,37 @@ async fn the_recovery_listener_answers_408_when_a_request_has_not_arrived_whole_
                 let _ = s.write_all(b"x").await;
             }
         }
-        assert!(started.elapsed() < Duration::from_secs(10), "never answered");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "never answered"
+        );
     }
     let waited = started.elapsed();
     let r = parse_response(&buf);
     assert_eq!(r.status, 408, "{r:?}");
     assert_eq!(r.header("connection").as_deref(), Some("close"));
-    assert!(waited >= Duration::from_millis(1000), "no earlier than the limit: {waited:?}");
+    assert!(
+        waited >= Duration::from_millis(1000),
+        "no earlier than the limit: {waited:?}"
+    );
     assert!(waited < Duration::from_secs(5), "soon after it: {waited:?}");
-    assert!(hits.lock().unwrap().is_empty(), "the request was never whole");
+    assert!(
+        hits.lock().unwrap().is_empty(),
+        "the request was never whole"
+    );
     l.stop().await;
 }
 
 // @spec DSRV-HTTP-004, DSRV-HTTP-005
 #[tokio::test]
-async fn a_whole_request_is_answered_and_a_kept_alive_connection_that_idles_is_closed_without_an_answer() {
+async fn a_whole_request_is_answered_and_a_kept_alive_connection_that_idles_is_closed_without_an_answer()
+ {
     let (router, _) = reading();
     let l = boot(router).await;
     let mut s = TcpStream::connect(l.addr).await.unwrap();
-    s.write_all(b"GET /x HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").await.unwrap();
+    s.write_all(b"GET /x HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        .await
+        .unwrap();
     let r = read_response(&mut s).await;
     assert_eq!(r.status, 200);
     let mut rest = Vec::new();

@@ -30,11 +30,11 @@ use cohost_store::codec::{import_to_store, open_secrets, read_export};
 use cohost_store::error::{StoreError, StoreIssue};
 use cohost_store::keys::Notice;
 use cohost_store::paths::backup_dir;
+use cohost_store::recovery::{list_backups, restore_backup};
 use cohost_store::store::{
     ExpectedRevision, Profile, Store, StoreOptions, StorePeek, StoreProblem, WriteOptions,
     WriteResult, check_store, peek_store, section_of,
 };
-use cohost_store::recovery::{list_backups, restore_backup};
 use http_body_util::BodyExt;
 use serde_json::{Map, Value};
 use std::path::PathBuf;
@@ -50,7 +50,8 @@ pub const IMPORT_LIMIT: usize = 1024 * 1024;
 /// What `POST /recovery/discard-credentials` needs typed (DASH-HOST-RCV-027).
 pub const DISCARD_CONFIRMATION: &str = "delete credentials";
 const BODY_LIMIT: usize = 64 * 1024;
-const RECOVERY_DETAIL: &str = "the dashboard is in config recovery mode: fix the settings store on its recovery screen first";
+const RECOVERY_DETAIL: &str =
+    "the dashboard is in config recovery mode: fix the settings store on its recovery screen first";
 const FAILED: &str = "the request failed; the dashboard's log has the details";
 /// The largest list index `set` pads a list up to; a list that long cannot be valid settings.
 const MAX_INDEX: usize = 100_000;
@@ -235,7 +236,11 @@ pub fn recovery_address(peek: Option<&StorePeek>) -> RecoveryAddress {
             .unwrap_or(3000),
         allowed_hosts: value["allowed_hosts"]
             .as_array()
-            .map(|a| a.iter().filter_map(|h| h.as_str().map(String::from)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|h| h.as_str().map(String::from))
+                    .collect()
+            })
             .unwrap_or_default(),
         from_store,
     }
@@ -501,7 +506,11 @@ impl Recovery {
     }
 
     async fn etag(&self) -> Result<Option<String>, Fail> {
-        Ok(self.peek().await?.and_then(|p| p.revision).map(|r| r.to_string()))
+        Ok(self
+            .peek()
+            .await?
+            .and_then(|p| p.revision)
+            .map(|r| r.to_string()))
     }
 
     /// Checks the store, records the cause and, while the cause is invalid settings (the master key can be used then), the session key.
@@ -563,7 +572,9 @@ impl Recovery {
                 }
                 n.await;
             }
-            tracing::info!("config recovery: the settings store can be used; leaving config recovery mode");
+            tracing::info!(
+                "config recovery: the settings store can be used; leaving config recovery mode"
+            );
             (this.d.on_valid)();
         }
         .with_current_subscriber();
@@ -596,7 +607,10 @@ impl Recovery {
         if let Some(e) = etag {
             m.push(("etag", s(&e)));
         }
-        m.push(("problems", Json::Arr(shown.iter().map(Problem::json).collect())));
+        m.push((
+            "problems",
+            Json::Arr(shown.iter().map(Problem::json).collect()),
+        ));
         m.push(("valid", Json::Bool(valid)));
         if valid {
             m.extend(self.moved().await?);
@@ -635,7 +649,10 @@ impl Recovery {
             .detail
             .unwrap_or_else(|| "docker compose stop failed".into());
         tracing::error!(detail = %why, "config recovery: stop failed: {why}");
-        Ok(guarded(detail(StatusCode::BAD_GATEWAY, &why), vec![answered]))
+        Ok(guarded(
+            detail(StatusCode::BAD_GATEWAY, &why),
+            vec![answered],
+        ))
     }
 }
 
@@ -726,7 +743,13 @@ async fn handle(
             *method == Method::POST
                 && matches!(
                     *op,
-                    "set" | "reset" | "reset-all" | "restore" | "import" | "key" | "discard-credentials"
+                    "set"
+                        | "reset"
+                        | "reset-all"
+                        | "restore"
+                        | "import"
+                        | "key"
+                        | "discard-credentials"
                 )
         })
         .map(str::to_string);
@@ -763,7 +786,10 @@ async fn state(rec: &Arc<Recovery>) -> Result<Response, Fail> {
         return Ok(guarded(json_reply(StatusCode::OK, &obj(m)), guards));
     }
     let peek = rec.peek().await?;
-    let etag = peek.as_ref().and_then(|p| p.revision).map(|r| r.to_string());
+    let etag = peek
+        .as_ref()
+        .and_then(|p| p.revision)
+        .map(|r| r.to_string());
     let tree = rec.tree().await;
     let shown = recovery_problems(&problems, tree.as_ref());
     let data = rec.at.data.clone();
@@ -775,7 +801,10 @@ async fn state(rec: &Arc<Recovery>) -> Result<Response, Fail> {
     if let Some(e) = etag {
         m.push(("etag", s(&e)));
     }
-    m.push(("problems", Json::Arr(shown.iter().map(Problem::json).collect())));
+    m.push((
+        "problems",
+        Json::Arr(shown.iter().map(Problem::json).collect()),
+    ));
     m.push((
         "backups",
         Json::Arr(
@@ -814,14 +843,20 @@ async fn write(rec: &Arc<Recovery>, op: &str, parts: &Parts, body: Body) -> Resu
     if rec.peek().await?.and_then(|p| p.verifier).is_none() {
         return Ok(detail(
             StatusCode::CONFLICT,
-            &format!("the settings store's token verifier cannot be read, so the dashboard cannot check the control token: fix it on the host with {HOST_COMMANDS}"),
+            &format!(
+                "the settings store's token verifier cannot be read, so the dashboard cannot check the control token: fix it on the host with {HOST_COMMANDS}"
+            ),
         ));
     }
     // Every recovery write passes the one gate, whatever address the full surface is bound to: no write is exempt (DASH-HOST-RCV-003).
     if let Some(refusal) = pass(&rec.gate, &parts.method, &parts.headers, true).await? {
         return Ok(refusal);
     }
-    let limit = if op == "import" { IMPORT_LIMIT } else { BODY_LIMIT };
+    let limit = if op == "import" {
+        IMPORT_LIMIT
+    } else {
+        BODY_LIMIT
+    };
     let read = read_body(&parts.headers, body, limit).await?;
     if read.too_large {
         return Err(Fail::TooLarge);
@@ -873,9 +908,10 @@ async fn edit(
     if let Some(r) = wrong_cause(rec, &[Cause::Invalid]) {
         return Ok(r);
     }
-    let etag = body.get("etag").and_then(text_of).filter(|_| {
-        matches!(body.get("etag"), Some(Json::Str(_)))
-    });
+    let etag = body
+        .get("etag")
+        .and_then(text_of)
+        .filter(|_| matches!(body.get("etag"), Some(Json::Str(_))));
     let path = body.get("path").and_then(text_of);
     let Some(etag) = etag.filter(|_| op == "reset-all" || path.is_some()) else {
         let message = if op == "reset-all" {
@@ -966,7 +1002,10 @@ async fn edit(
                 .with_store(move |st| st.reset_keys(&outer, &opts))
                 .await?
                 .map_err(store_fail)?;
-            (r, format!("reset all ({n} key{})", if n == 1 { "" } else { "s" }))
+            (
+                r,
+                format!("reset all ({n} key{})", if n == 1 { "" } else { "s" }),
+            )
         }
     };
     if let Some(refusal) = refused_write(&result) {
@@ -1040,7 +1079,10 @@ async fn restore(rec: &Arc<Recovery>, body: &Json) -> Result<Response, Fail> {
 /// `import`: an export file replaces the stored settings, its credentials opened with the passphrase.
 // @spec DASH-HOST-RCV-025
 async fn import(rec: &Arc<Recovery>, body: &Json) -> Result<Response, Fail> {
-    let text = body.get("text").filter(|t| matches!(t, Json::Str(_))).and_then(text_of);
+    let text = body
+        .get("text")
+        .filter(|t| matches!(t, Json::Str(_)))
+        .and_then(text_of);
     let passphrase = body.get("passphrase");
     let well_formed = text.is_some() && matches!(passphrase, None | Some(Json::Str(_)));
     let (true, Some(text)) = (well_formed, text) else {
@@ -1132,10 +1174,9 @@ async fn key(rec: &Arc<Recovery>, parts: &Parts, body: &Json) -> Result<Response
 /// `discard-credentials`: every stored credential and generated key is deleted under a new key, which is shown on the terminal alone.
 // @spec DASH-HOST-RCV-027
 async fn discard(rec: &Arc<Recovery>, body: &Json) -> Result<Response, Fail> {
-    let confirmed = body
-        .get("confirm")
-        .and_then(text_of)
-        .is_some_and(|c| c == DISCARD_CONFIRMATION && matches!(body.get("confirm"), Some(Json::Str(_))));
+    let confirmed = body.get("confirm").and_then(text_of).is_some_and(|c| {
+        c == DISCARD_CONFIRMATION && matches!(body.get("confirm"), Some(Json::Str(_)))
+    });
     if !confirmed {
         return Ok(detail(
             StatusCode::BAD_REQUEST,

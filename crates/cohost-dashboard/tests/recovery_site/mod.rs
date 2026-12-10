@@ -10,11 +10,11 @@ use super::common::{Capture, Resp, TOKEN, logged, open_store_as, raw};
 use axum::extract::Request;
 use cohost_control::lock::{LifecycleLock, LockOptions};
 use cohost_control::stack::StackResult;
+use cohost_dashboard::access::UnlockLinks;
 use cohost_dashboard::bus::BoxFut;
 use cohost_dashboard::listeners::{
     RecoveryListener, RecoveryListenerOptions, Timeouts, start_recovery_listener,
 };
-use cohost_dashboard::access::UnlockLinks;
 use cohost_dashboard::recovery::{NoticeSink, Recovery, RecoveryDeps, StopAll, Valid};
 use cohost_dashboard::relay::Listener;
 use cohost_dashboard::relay_ws::Peer;
@@ -79,7 +79,10 @@ pub fn db_state(data: &Path) -> String {
         let mut st = db.prepare(sql).unwrap();
         st.query_map([], |r| {
             (0..cols)
-                .map(|i| r.get::<_, rusqlite::types::Value>(i).map(|v| format!("{v:?}")))
+                .map(|i| {
+                    r.get::<_, rusqlite::types::Value>(i)
+                        .map(|v| format!("{v:?}"))
+                })
                 .collect()
         })
         .unwrap()
@@ -105,12 +108,7 @@ pub struct Paths {
 /// (a backup, the recovery key, a stored port, a credential).
 pub fn broken(cause: Cause, token: bool, before: impl FnOnce(&mut Store)) -> Paths {
     let dir = tempfile::tempdir().unwrap();
-    let store = open_store_as(
-        dir.path(),
-        token.then_some(TOKEN),
-        true,
-        Profile::Dashboard,
-    );
+    let store = open_store_as(dir.path(), token.then_some(TOKEN), true, Profile::Dashboard);
     let llm = {
         let mut s = store.lock().unwrap();
         before(&mut s);
@@ -290,7 +288,8 @@ pub fn deps_over(
     let ui_dir = paths.dir.path().join("no-ui");
     let sink = |n: &Arc<Mutex<Vec<String>>>| {
         let n = n.clone();
-        Arc::new(move |t: &str| n.lock().unwrap().push(t.to_string())) as Arc<dyn Fn(&str) + Send + Sync>
+        Arc::new(move |t: &str| n.lock().unwrap().push(t.to_string()))
+            as Arc<dyn Fn(&str) + Send + Sync>
     };
     let deps = RecoveryDeps {
         data_dir: paths.data.clone(),
@@ -334,13 +333,15 @@ impl Site {
         let rec = Recovery::new(deps);
         let mut router = rec.router();
         if let Some(addr) = o.peer {
-            router = router.layer(tower::util::MapRequestLayer::new(move |mut req: Request| {
-                req.extensions_mut().insert(Peer {
-                    listener: Listener::Full,
-                    address: Some(addr.to_string()),
-                });
-                req
-            }));
+            router = router.layer(tower::util::MapRequestLayer::new(
+                move |mut req: Request| {
+                    req.extensions_mut().insert(Peer {
+                        listener: Listener::Full,
+                        address: Some(addr.to_string()),
+                    });
+                    req
+                },
+            ));
         }
         let l = start_recovery_listener(RecoveryListenerOptions {
             router,
@@ -383,8 +384,12 @@ impl Site {
     /// `POST /recovery/<op>` with the control token and a JSON body.
     pub async fn post(&self, op: &str, body: &Value) -> Resp {
         let a = auth();
-        self.post_with(op, body.to_string().as_bytes(), &[(a[0].0, a[0].1.as_str())])
-            .await
+        self.post_with(
+            op,
+            body.to_string().as_bytes(),
+            &[(a[0].0, a[0].1.as_str())],
+        )
+        .await
     }
 
     pub async fn post_with(&self, op: &str, body: &[u8], headers: &[(&str, &str)]) -> Resp {
@@ -400,8 +405,8 @@ impl Site {
     /// The stored section `path`, read with a store opened as the handler opens it.
     pub fn section(&self, path: &str) -> Value {
         let s = self.open();
-        let v = s.sections().unwrap().get(path).cloned().unwrap_or(json!({}));
-        v
+        let sections = s.sections().unwrap();
+        sections.get(path).cloned().unwrap_or(json!({}))
     }
 
     pub fn open(&self) -> Store {
@@ -422,7 +427,12 @@ impl Site {
         self.log
             .entries()
             .iter()
-            .map(|e| (e["level"].as_i64().unwrap_or(0), e["msg"].as_str().unwrap_or("").to_string()))
+            .map(|e| {
+                (
+                    e["level"].as_i64().unwrap_or(0),
+                    e["msg"].as_str().unwrap_or("").to_string(),
+                )
+            })
             .collect()
     }
 

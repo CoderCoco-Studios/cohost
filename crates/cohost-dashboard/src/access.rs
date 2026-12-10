@@ -325,7 +325,7 @@ impl Gate {
         session_valid(self.session_key().await.as_ref(), cookie.as_deref())
     }
 
-/// The one decision of DASH-SRV-CTRL-011 over the store.
+    /// The one decision of DASH-SRV-CTRL-011 over the store.
     pub async fn authorized(
         &self,
         method: &Method,

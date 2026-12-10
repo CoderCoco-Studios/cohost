@@ -354,6 +354,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         viewers,
         bus: bus.clone(),
         host: Arc::new(AvatarHost::new(models.clone())),
+        models: models.clone(),
         secret_hooks: crate::secrets::no_hooks(),
     });
     let router = routes::router(app.clone()).layer(axum::Extension(FeedState {

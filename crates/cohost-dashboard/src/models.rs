@@ -692,7 +692,7 @@ pub struct ModelStore {
     probe: Option<JudgeProbe>,
 }
 
-fn hex(n: i64) -> String {
+pub(crate) fn hex(n: i64) -> String {
     if n < 0 {
         format!("-{:x}", n.unsigned_abs())
     } else {
@@ -903,6 +903,16 @@ impl ModelStore {
                 version: m.version,
             })
             .collect())
+    }
+
+    /// Unlinks the entry `name` of this store's own folder (DSRV-RTE-093).
+    // @spec DSRV-RTE-093
+    ///
+    /// The path is built here from a `ModelName` and handed to `unlink` as it is: `unlink` never follows a link in the last component
+    /// and never removes a directory (it fails `EISDIR`), so an entry that became a link or a directory since the listing is
+    /// answered as Node's `unlink` answers it.
+    pub fn remove(&self, name: &ModelName) -> io::Result<()> {
+        std::fs::remove_file(self.dir.join(name.as_str()))
     }
 
     /// `sweep` on the blocking pool.

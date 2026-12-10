@@ -1853,6 +1853,51 @@ async fn get_config_reports_the_isolation_overrides_the_running_units_were_start
     up.handle.stop().await;
 }
 
+// @spec DASH-HOST-STACK-015, DSRV-STK-020
+#[tokio::test]
+async fn a_probe_that_reads_restart_counts_changes_the_snapshot_once_and_never_with_the_plain_status_it_reads_first()
+ {
+    // The container is replaced and turns healthy between two probes, so the plain status read first holds a changed container with no
+    // count to keep.
+    let id = Arc::new(Mutex::new(String::from(ID_A)));
+    let seen_id = id.clone();
+    let exec = Script::new(move |_file, args| {
+        let has = |s: &str| args.iter().any(|a| a == s);
+        let id = seen_id.lock().unwrap().clone();
+        if args.first().map(String::as_str) == Some("info") {
+            return Ok("{}".into());
+        }
+        if args.first().map(String::as_str) == Some("inspect") {
+            return Ok("cortex 3 [\"COHOST_ISOLATION=\"]\n".into());
+        }
+        if has("-q") {
+            return Ok(format!("{id}\n"));
+        }
+        if has("ps") {
+            let health = if id == ID_A { "" } else { "healthy" };
+            return Ok(json!([{"Service": "cortex", "State": "running", "Health": health, "ExitCode": 0, "ID": id}]).to_string());
+        }
+        Ok(String::new())
+    });
+    let up = server(Some(exec)).await;
+    let svc = up.handle.stack().unwrap().clone();
+    until_snapshot(&svc, |s| s["services"][0]["restartCount"] == json!(3)).await;
+    let seen = pushes(&svc);
+    *id.lock().unwrap() = "dddddddddddd".into();
+    for _ in 0..3 {
+        svc.probe().await;
+    }
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(
+        seen.len(),
+        1,
+        "one change, the probes after it find nothing new"
+    );
+    assert_eq!(seen[0]["services"][0]["restartCount"], json!(3));
+    assert_eq!(seen[0]["services"][0]["health"], json!("healthy"));
+    up.handle.stop().await;
+}
+
 // @spec DSRV-RTE-075, DASH-HOST-STACK-018, DASH-SRV-FEED-008
 #[tokio::test]
 async fn a_committed_save_reads_the_derivation_again_and_tells_it_before_it_answers_and_get_stack_reads_no_store()

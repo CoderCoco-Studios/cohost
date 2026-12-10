@@ -211,7 +211,7 @@ fn a_websocket_origin_is_accepted_when_absent_or_equal_to_its_host() {
     }
 }
 
-// @spec DASH-HOST-002
+// @spec DASH-HOST-002, DASH-SRV-INJ-007
 #[test]
 fn the_lan_allow_list_is_exactly_the_sink_page_its_files_audio_and_health() {
     let yes = [

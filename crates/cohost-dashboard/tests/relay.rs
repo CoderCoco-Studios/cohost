@@ -782,6 +782,37 @@ async fn a_socket_not_on_loopback_is_listed_only_as_connected_and_every_message_
     assert!(!far.terminated(), "ignoring is not closing");
 }
 
+// @spec DASH-AV-AVR-031
+#[tokio::test]
+async fn a_socket_is_on_loopback_for_1_and_127_slash_8_and_their_mapped_forms_and_a_lan_address_is_not_even_mapped()
+ {
+    let cases = [
+        ("127.0.0.1", true),
+        ("127.9.9.9", true),
+        ("::1", true),
+        ("::ffff:127.0.0.1", true),
+        ("::FFFF:127.4.5.6", true),
+        ("192.168.1.5", false),
+        ("::ffff:192.168.1.5", false),
+        ("::", false),
+        ("::ffff:0.0.0.0", false),
+        ("127.evil.example", false),
+        ("::ffff:10.0.0.1", false),
+        ("fe80::1", false),
+    ];
+    for (address, on_loopback) in cases {
+        let r = rig();
+        let sock = r.join(Listener::Full, false, address);
+        sock.say(&report(json!({"detail": "reported"})));
+        let model = r.renderer()["pages"][0]["model"].clone();
+        assert_eq!(
+            model != Value::Null,
+            on_loopback,
+            "{address}: only a loopback page's model report is kept"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------- the route
 
 // @spec DASH-AV-AVR-018, DSRV-RTE-108

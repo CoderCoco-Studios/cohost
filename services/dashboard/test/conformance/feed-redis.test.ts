@@ -585,7 +585,7 @@ const withoutIds = (rows: [string, string][], ids: string[]): [string, string][]
 const TEXT_ROWS: [string, string][] = [
   ["chat.message", '{"platform":"twitch","user":"bob","text":"hi there","isMod":true,"isSub":false,"mentionsCohost":false,"injected":true,"remember":false}'],
   ["chat.message", '{"platform":"twitch","user":"injected_viewer","text":"yo","isMod":false,"isSub":false,"mentionsCohost":false,"injected":true,"remember":false}'],
-  ["chat.message", '{"platform":"youtube","user":"u","text":"a b c d","isMod":false,"isSub":true,"mentionsCohost":false,"injected":true,"remember":true}'],
+  ["chat.message", '{"platform":"youtube","user":"u","text":"a b \u0085c d","isMod":false,"isSub":true,"mentionsCohost":false,"injected":true,"remember":true}'],
   ["chat.message", '{"platform":"twitch","user":"injected_viewer","text":"plain","isMod":false,"isSub":false,"mentionsCohost":false,"injected":true,"remember":false}'],
   ["chat.message", '{"platform":"twitch","user":"injected_viewer","text":"a \\ud800 b","isMod":false,"isSub":false,"mentionsCohost":false,"injected":true,"remember":false}'],
   ["speech.heard", '{"speaker":"al","text":"hello","durationMs":0,"injected":true,"remember":true}'],

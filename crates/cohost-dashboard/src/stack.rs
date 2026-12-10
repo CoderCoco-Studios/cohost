@@ -6,7 +6,7 @@ use crate::events::Json;
 use crate::feed::{BusReach, StackLogBody, StackSource};
 use crate::publish::{now_ms, publish};
 use cohost_control::build_events::BuildEvent;
-use cohost_control::build_progress::BuildProgress;
+use cohost_control::build_progress::{BuildProgress, container_service};
 use cohost_control::compose::{
     ComposeBuilder, ComposeBuilderOptions, ServiceDerivation, StackReader, StackSettings,
     derive_optional_services, stack_settings,
@@ -26,7 +26,8 @@ use cohost_control::provision::{
 use cohost_control::runtime::{ComposeRuntime, ComposeRuntimeOptions};
 use cohost_control::stack::{
     ContainerStatus, ONE_SHOTS, RunningAction, StackActionKind, StackController,
-    StackControllerOptions, StackResult, StackStatus, StatusHooks, is_ready, stack_state,
+    StackControllerOptions, StackResult, StackState, StackStatus, StatusHooks, is_ready,
+    stack_state,
 };
 use cohost_control::store_source::StoreSource;
 use cohost_store::error::StoreError;
@@ -337,10 +338,7 @@ impl<E: Exec + Clone + Send + Sync + 'static> DockerRun for BuilderDocker<E> {
                 .observe(&args[1..])
                 .await
                 .map_err(ExecError::new)?;
-            return self
-                .exec
-                .exec(&cmd.bin, &cmd.args, &extra(cmd.env))
-                .await;
+            return self.exec.exec(&cmd.bin, &cmd.args, &extra(cmd.env)).await;
         }
         let d = self.builder.docker().await.map_err(ExecError::new)?;
         self.exec.exec(&d.bin, args, &extra(d.env)).await
@@ -658,6 +656,16 @@ struct Outcome {
     services: Vec<ContainerStatus>,
 }
 
+impl From<StackResult> for Outcome {
+    fn from(r: StackResult) -> Outcome {
+        Outcome {
+            ok: r.ok,
+            detail: r.detail,
+            services: r.services.unwrap_or_default(),
+        }
+    }
+}
+
 /// What `request` answers: started, or refused with the HTTP status the route sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StackRequest {
@@ -732,7 +740,7 @@ fn sorted(status: &StackStatus) -> Vec<&ContainerStatus> {
     v
 }
 
-fn container_json(c: &ContainerStatus) -> Value {
+fn container_json(c: &ContainerStatus, stale: bool) -> Value {
     let mut m = Map::new();
     m.insert("service".into(), c.service.clone().into());
     m.insert("status".into(), c.status.clone().into());
@@ -745,6 +753,9 @@ fn container_json(c: &ContainerStatus) -> Value {
     if let Some(o) = &c.overrides {
         m.insert("overrides".into(), json!(o));
     }
+    if stale {
+        m.insert("stale".into(), true.into());
+    }
     let one_shot = ONE_SHOTS.contains(&c.service.as_str());
     if one_shot {
         m.insert("oneShot".into(), true.into());
@@ -753,6 +764,66 @@ fn container_json(c: &ContainerStatus) -> Value {
         }
     }
     Value::Object(m)
+}
+
+/// `last` as the snapshot shows it: the kind, the result and the long-running containers that were not ready.
+fn last_json(l: &Last) -> Value {
+    let mut m = Map::new();
+    m.insert("kind".into(), l.kind.as_str().into());
+    m.insert("ok".into(), l.ok.into());
+    if let Some(d) = l.detail.as_ref().filter(|d| !d.is_empty()) {
+        m.insert("detail".into(), d.clone().into());
+    }
+    if !l.services.is_empty() {
+        let list = l.services.iter().map(|c| {
+            let mut s = Map::new();
+            s.insert("service".into(), c.service.clone().into());
+            s.insert("status".into(), c.status.clone().into());
+            if let Some(h) = c.health.as_ref().filter(|h| !h.is_empty()) {
+                s.insert("health".into(), h.clone().into());
+            }
+            Value::Object(s)
+        });
+        m.insert("services".into(), Value::Array(list.collect()));
+    }
+    m.insert("finishedAt".into(), l.finished_at.into());
+    Value::Object(m)
+}
+
+/// While a launch or rebuild builds, in any phase but `waiting`: the services Compose has acted on, by the containers of the output so
+/// far (DASH-HOST-STACK-014); a container that is not running and whose service is not among them is stale. None at any other time.
+// @spec DASH-HOST-STACK-014
+fn stale_test(st: &State) -> Option<std::collections::HashSet<String>> {
+    let a = st.action.as_ref()?;
+    let parser = st.parser.as_ref()?;
+    if !matches!(a.kind, StackActionKind::Launch | StackActionKind::Rebuild) || a.phase == "waiting"
+    {
+        return None;
+    }
+    let names: Vec<String> = st
+        .status
+        .iter()
+        .flat_map(|s| s.services.iter().map(|c| c.service.clone()))
+        .collect();
+    Some(
+        parser
+            .touched()
+            .iter()
+            .filter_map(|n| container_service(n, &names))
+            .collect(),
+    )
+}
+
+/// The text of a panic, as the message of the error Node's controller would have thrown.
+fn panic_message(p: &(dyn std::any::Any + Send)) -> String {
+    p.downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| p.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "the action panicked".into())
+}
+
+fn system_now() -> u64 {
+    now_ms()
 }
 
 impl StackService {
@@ -774,10 +845,15 @@ impl StackService {
 
     fn build(&self, bus: BusReach) -> Value {
         let st = self.lock();
+        let running = match st.action.as_ref().map(|a| a.kind) {
+            Some(StackActionKind::Launch | StackActionKind::Rebuild) => Some(RunningAction::Launch),
+            Some(StackActionKind::Stop) => Some(RunningAction::Stop),
+            _ => None,
+        };
         let mut m = Map::new();
         match &st.status {
             Some(s) => {
-                m.insert("state".into(), stack_state(s, None).as_str().into());
+                m.insert("state".into(), stack_state(s, running).as_str().into());
                 let mut d = Map::new();
                 d.insert("ok".into(), s.docker.ok.into());
                 if let Some(detail) = &s.docker.detail {
@@ -791,12 +867,37 @@ impl StackService {
             }
         }
         m.insert("bus".into(), bus.as_str().into());
-        m.insert("action".into(), Value::Null);
-        m.insert("last".into(), Value::Null);
+        m.insert(
+            "action".into(),
+            match &st.action {
+                Some(a) => {
+                    json!({"kind": a.kind.as_str(), "phase": a.phase, "startedAt": a.started_at})
+                }
+                None => Value::Null,
+            },
+        );
+        m.insert(
+            "last".into(),
+            match &st.last {
+                Some(l) => last_json(l),
+                None => Value::Null,
+            },
+        );
+        let touched = stale_test(&st);
         let services: Vec<Value> = st
             .status
             .as_ref()
-            .map(|s| sorted(s).into_iter().map(container_json).collect())
+            .map(|s| {
+                sorted(s)
+                    .into_iter()
+                    .map(|c| {
+                        let stale = touched
+                            .as_ref()
+                            .is_some_and(|t| c.status != "running" && !t.contains(&c.service));
+                        container_json(c, stale)
+                    })
+                    .collect()
+            })
             .unwrap_or_default();
         m.insert("services".into(), Value::Array(services));
         if let Some(derived) = &st.derived {
@@ -909,7 +1010,7 @@ impl StackService {
         let ops = {
             let mut st = self.lock();
             let Some(ops) = st.ops.clone() else { return };
-            if st.probing {
+            if st.probing || st.waiting {
                 return;
             }
             st.probing = true;
@@ -970,29 +1071,202 @@ impl StackService {
     }
 
     /// Runs one status read of the controller's own on the queue and takes its result as the current status (DSRV-STK-020).
+    // @spec DSRV-STK-020, DASH-HOST-STACK-015
     pub async fn observed(&self, read: BoxFuture<'_, StackStatus>) -> StackStatus {
-        read.await
+        let _turn = self.chain.lock().await;
+        let s = read.await;
+        self.observe(s.clone()).await;
+        s
     }
 
     /// Runs one read on the queue, after every earlier one (DSRV-STK-020).
+    // @spec DSRV-STK-020, DASH-HOST-STACK-007
     pub async fn exclusive(&self, read: BoxFuture<'_, StackStatus>) -> StackStatus {
+        let _turn = self.chain.lock().await;
         read.await
     }
 
-    /// A phase change of the running action `kind` (DASH-HOST-STACK-007).
-    pub fn on_phase(self: &Arc<Self>, _kind: StackActionKind, _phase: &str) {}
+    fn now(&self) -> u64 {
+        self.o.now.as_ref().map_or_else(system_now, |f| f())
+    }
+
+    /// A phase change of the running action `kind`: a probe follows unless a launch's readiness wait polls (DASH-HOST-STACK-007).
+    // @spec DASH-HOST-STACK-007
+    pub fn on_phase(self: &Arc<Self>, kind: StackActionKind, phase: &str) {
+        {
+            let mut st = self.lock();
+            if st.action.as_ref().is_none_or(|a| a.kind != kind) {
+                return;
+            }
+            if let Some(a) = st.action.as_mut() {
+                a.phase = phase.to_string();
+            }
+            if matches!(kind, StackActionKind::Launch | StackActionKind::Rebuild)
+                && phase == "waiting"
+            {
+                st.waiting = true;
+            }
+        }
+        self.refresh();
+        if !self.lock().waiting {
+            let me = self.clone();
+            tokio::spawn(async move { me.probe().await });
+        }
+    }
 
     /// One decoded output line of a launch's or rebuild's `up`. Today it feeds the stale marks alone; the progress record, the build
     /// terminal and the log take it here in a later slice (DASH-HOST-STACK-011).
-    pub fn build_output(&self, _kind: StackActionKind, _event: &BuildEvent) {}
+    // @spec DASH-HOST-STACK-014
+    pub fn build_output(&self, kind: StackActionKind, event: &BuildEvent) {
+        let changed = {
+            let mut st = self.lock();
+            if st.action.as_ref().is_none_or(|a| a.kind != kind) {
+                return;
+            }
+            st.parser.as_mut().is_some_and(|p| p.push(event))
+        };
+        if changed {
+            self.refresh(); // a container line can end a container's stale mark
+        }
+    }
 
-    /// Validates a stack action and, when allowed, starts it on its own task (DASH-HOST-STACK-002 to -005, -009). `Err` is a lifecycle
-    /// lock that cannot be taken at all (DSRV-STK-017).
-    pub fn request(self: &Arc<Self>, _kind: StackActionKind) -> Result<StackRequest, String> {
-        Ok(StackRequest::Refused {
-            status: 503,
-            detail: "not implemented".into(),
-        })
+    /// Validates a stack action and, when allowed, starts it on its own task (DASH-HOST-STACK-002 to -005, -009). The refusals are
+    /// checked in this order: the slot, Docker, the precondition, the lifecycle lock. `Err` is a lifecycle lock that cannot be taken at
+    /// all (DSRV-STK-017).
+    // @spec DASH-HOST-STACK-002, DASH-HOST-STACK-003, DASH-HOST-STACK-004, DASH-HOST-STACK-005, DASH-HOST-STACK-009
+    pub fn request(self: &Arc<Self>, kind: StackActionKind) -> Result<StackRequest, String> {
+        let refuse = |status: u16, detail: String| Ok(StackRequest::Refused { status, detail });
+        let ops = {
+            let st = self.lock();
+            if st.slot.is_some() {
+                drop(st);
+                return refuse(409, self.busy_detail());
+            }
+            let ready = st.status.as_ref().filter(|s| s.docker.ok);
+            let (Some(status), Some(ops)) = (ready, st.ops.clone()) else {
+                let detail = st.status.as_ref().and_then(|s| s.docker.detail.clone());
+                return refuse(503, detail.unwrap_or_else(|| NOT_PROBED.into()));
+            };
+            if kind == StackActionKind::Restart && stack_state(status, None) == StackState::Down {
+                return refuse(
+                    409,
+                    "the stack is down: nothing to restart; launch it first".into(),
+                );
+            }
+            if kind == StackActionKind::Consolidate
+                && status
+                    .services
+                    .iter()
+                    .any(|c| c.service == "memory" && c.status == "running")
+            {
+                return refuse(
+                    409,
+                    "the memory service is running and consolidates on its own; stop the stack (or memory) first".into(),
+                );
+            }
+            ops
+        };
+        let guard = match self.try_acquire(kind.as_str()) {
+            Ok(g) => g,
+            Err(Refusal::Busy) => return refuse(409, self.busy_detail()),
+            Err(Refusal::Failed(why)) => return Err(why),
+        };
+        {
+            let mut st = self.lock();
+            st.action = Some(Action {
+                kind,
+                phase: "starting".into(),
+                started_at: self.now(),
+            });
+            st.parser =
+                matches!(kind, StackActionKind::Launch | StackActionKind::Rebuild).then(|| {
+                    BuildProgress::new(
+                        service_manifest()
+                            .iter()
+                            .map(|d| d.compose_name.to_string())
+                            .chain(ONE_SHOTS.iter().map(|s| s.to_string()))
+                            .collect(),
+                    )
+                });
+        }
+        tracing::info!(kind = kind.as_str(), "stack {} started", kind.as_str());
+        self.refresh();
+        let me = self.clone();
+        tokio::spawn(
+            tracing::instrument::WithSubscriber::with_current_subscriber(async move {
+                me.run(kind, ops, guard).await
+            }),
+        );
+        Ok(StackRequest::Started(kind))
+    }
+
+    /// The action's work to its end, and what follows it: `last`, the slot and the lock freed, the log, the snapshot and a probe. A
+    /// panic of the work is a failed result.
+    // @spec DASH-HOST-STACK-006, DASH-HOST-STACK-009, DSRV-STK-016
+    async fn run(self: Arc<Self>, kind: StackActionKind, ops: Arc<dyn StackOps>, guard: SlotGuard) {
+        use futures_util::FutureExt;
+        let work = async {
+            match kind {
+                StackActionKind::Launch => Outcome::from(ops.launch().await),
+                StackActionKind::Rebuild => Outcome::from(ops.rebuild().await),
+                StackActionKind::Stop => Outcome::from(ops.stop_all().await),
+                StackActionKind::Restart => Outcome::from(ops.restart_all().await),
+                StackActionKind::Consolidate => {
+                    let r = ops.consolidate().await;
+                    Outcome {
+                        ok: r.ok,
+                        detail: r.detail,
+                        services: vec![],
+                    }
+                }
+            }
+        };
+        let res = match std::panic::AssertUnwindSafe(work).catch_unwind().await {
+            Ok(r) => r,
+            Err(p) => Outcome {
+                ok: false,
+                detail: Some(panic_message(p.as_ref())),
+                services: vec![],
+            },
+        };
+        let not_ready: Vec<ContainerStatus> = res
+            .services
+            .iter()
+            .filter(|c| !ONE_SHOTS.contains(&c.service.as_str()) && !is_ready(c))
+            .cloned()
+            .collect();
+        {
+            let mut st = self.lock();
+            st.last = Some(Last {
+                kind,
+                ok: res.ok,
+                detail: res.detail.clone(),
+                services: not_ready,
+                finished_at: self.now(),
+            });
+            st.action = None;
+            st.waiting = false;
+            st.parser = None;
+        }
+        drop(guard);
+        let detail = res.detail.as_deref().unwrap_or("");
+        if res.ok {
+            tracing::info!(
+                kind = kind.as_str(),
+                detail = detail,
+                "stack {} finished",
+                kind.as_str()
+            );
+        } else {
+            tracing::warn!(
+                kind = kind.as_str(),
+                detail = detail,
+                "stack {} failed",
+                kind.as_str()
+            );
+        }
+        self.refresh();
+        self.probe().await;
     }
 
     /// Claims the one action slot for a per-service lifecycle request; dropping the guard frees it. `None` when busy.

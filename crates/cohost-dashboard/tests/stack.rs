@@ -9,9 +9,9 @@ mod common;
 use cohost_control::compose::{
     OPTIONAL_SERVICES, ServiceDerivation, StackReader, derive_optional_services,
 };
+use cohost_control::controller::{ActionOptions, ControlResult, LifecycleAction, RuntimeResult};
 use cohost_control::exec::{Exec, ExecError, ExecOptions, ExecOutput};
 use cohost_control::lock::{Acquire, LifecycleLock, LockOptions};
-use cohost_control::controller::{ActionOptions, ControlResult, LifecycleAction, RuntimeResult};
 use cohost_control::stack::{ContainerStatus, DockerState, StackResult, StackStatus};
 use cohost_dashboard::args::DashboardFlags;
 use cohost_dashboard::avatar::{AvatarHost, AvatarModels};

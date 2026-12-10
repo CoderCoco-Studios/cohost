@@ -66,7 +66,11 @@ pub trait BusPort: Send + Sync + 'static {
     /// Points a consumer group at the newest entry of the events stream, creating it (and the stream) there when it does not exist
     /// (BUS-GROUP-001): what the service controller's fresh start calls (DSRV-STK-018). A bus that cannot do it fails.
     fn reset_group(&self, _group: &str) -> BoxFut<'_, Result<(), BusError>> {
-        Box::pin(async { Err(BusError::connection("the bus cannot reset a consumer group")) })
+        Box::pin(async {
+            Err(BusError::connection(
+                "the bus cannot reset a consumer group",
+            ))
+        })
     }
     /// Ends every blocked read and closes the connection.
     fn close(&self) -> BoxFut<'_, ()>;

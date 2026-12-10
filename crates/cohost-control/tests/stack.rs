@@ -1017,9 +1017,15 @@ impl cohost_control::stack::StatusHooks for Counting {
 
 // @spec CTRL-STACK-058
 #[tokio::test]
-async fn status_hooks_see_each_status_read_and_each_restart_count_read_once_and_the_plain_read_inside_the_latter_reaches_neither() {
+async fn status_hooks_see_each_status_read_and_each_restart_count_read_once_and_the_plain_read_inside_the_latter_reaches_neither()
+ {
     let row = json!({"Service": "redis", "State": "running", "Health": "healthy"});
-    let h = harness(ok_ps(&[row.clone()]), Some(Ok("aaaaaaaaaaaa\n".into())), Some(Ok("redis 2 []\n".into())), None);
+    let h = harness(
+        ok_ps(std::slice::from_ref(&row)),
+        Some(Ok("aaaaaaaaaaaa\n".into())),
+        Some(Ok("redis 2 []\n".into())),
+        None,
+    );
     let hooks = Arc::new(Counting(Mutex::default()));
     let stack = h.stack.with_status_hooks(hooks.clone());
     assert_eq!(stack.status().await.services.len(), 1);
@@ -1037,7 +1043,12 @@ async fn status_hooks_see_each_status_read_and_each_restart_count_read_once_and_
 // @spec CTRL-STACK-058
 #[tokio::test]
 async fn a_controller_without_hooks_reads_as_before() {
-    let h = harness(ok_ps(&[json!({"Service": "redis", "State": "running"})]), None, None, None);
+    let h = harness(
+        ok_ps(&[json!({"Service": "redis", "State": "running"})]),
+        None,
+        None,
+        None,
+    );
     assert_eq!(h.stack.status().await.services.len(), 1);
     assert_eq!(h.stack.status_with_restarts().await.services.len(), 1);
 }

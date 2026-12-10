@@ -27,7 +27,6 @@ use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
 use common::fake_bus::FakeBus;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -296,11 +295,12 @@ async fn an_accepted_action_runs_in_the_background_with_its_kind_as_the_action_a
         .await
         .expect("restart-all ran");
     svc.on_phase(Restart, "restarting cortex");
+    assert_eq!(svc.snapshot_now()["action"]["phase"], "restarting cortex");
     assert_eq!(
-        svc.snapshot_now()["action"]["phase"],
-        "restarting cortex"
+        svc.snapshot_now()["state"],
+        "up",
+        "restart-all is not starting or stopping"
     );
-    assert_eq!(svc.snapshot_now()["state"], "up", "restart-all is not starting or stopping");
     ops.finish(ok());
     idle(&svc).await;
     assert_eq!(svc.busy_kind(), None);
@@ -309,14 +309,25 @@ async fn an_accepted_action_runs_in_the_background_with_its_kind_as_the_action_a
 
 // @spec DASH-HOST-STACK-008, DASH-HOST-STACK-001
 #[tokio::test]
-async fn a_launch_or_rebuild_reads_as_starting_and_a_stop_as_stopping_while_it_runs_and_the_member_order_is_nodes() {
-    for (kind, state) in [(Launch, "starting"), (Rebuild, "starting"), (Stop, "stopping")] {
+async fn a_launch_or_rebuild_reads_as_starting_and_a_stop_as_stopping_while_it_runs_and_the_member_order_is_nodes()
+ {
+    for (kind, state) in [
+        (Launch, "starting"),
+        (Rebuild, "starting"),
+        (Stop, "stopping"),
+    ] {
         let (svc, ops) = probed(up()).await;
         assert_eq!(svc.request(kind).unwrap(), started(kind));
         let s = svc.snapshot_now();
         assert_eq!(s["state"], state, "{kind:?}");
         let names: Vec<&String> = s.as_object().unwrap().keys().collect();
-        assert_eq!(names, ["state", "docker", "bus", "action", "last", "services"]);
+        assert_eq!(
+            names,
+            ["state", "docker", "bus", "action", "last", "services"]
+        );
+        tokio::time::timeout(Duration::from_secs(30), ops.entered.notified())
+            .await
+            .unwrap();
         ops.finish(ok());
         idle(&svc).await;
         assert_eq!(svc.snapshot_now()["state"], "up");
@@ -347,10 +358,16 @@ async fn a_lifecycle_claim_holds_the_same_slot_and_is_not_a_stack_action() {
         svc.request(Stop).unwrap(),
         refused(409, "busy: service-restart held by dashboard (pid 4242)")
     );
-    assert!(svc.snapshot_now()["action"].is_null(), "the page keeps its buttons");
+    assert!(
+        svc.snapshot_now()["action"].is_null(),
+        "the page keeps its buttons"
+    );
     drop(claim);
     assert_eq!(svc.request(Stop).unwrap(), started(Stop));
-    assert!(svc.try_acquire("service-start").is_err(), "a stack action holds it now");
+    assert!(
+        svc.try_acquire("service-start").is_err(),
+        "a stack action holds it now"
+    );
 }
 
 // @spec DASH-HOST-STACK-004
@@ -380,13 +397,20 @@ async fn no_probe_yet_or_docker_unavailable_is_503_with_the_probes_detail_and_no
 
 // @spec DASH-HOST-STACK-005
 #[tokio::test]
-async fn restart_while_the_stack_is_down_and_consolidate_while_memory_runs_are_409_and_name_the_reason() {
+async fn restart_while_the_stack_is_down_and_consolidate_while_memory_runs_are_409_and_name_the_reason()
+ {
     let (svc, ops) = probed(down()).await;
     assert_eq!(
         svc.request(Restart).unwrap(),
-        refused(409, "the stack is down: nothing to restart; launch it first")
+        refused(
+            409,
+            "the stack is down: nothing to restart; launch it first"
+        )
     );
-    ops.set(status(vec![container("cortex", "running"), container("memory", "running")]));
+    ops.set(status(vec![
+        container("cortex", "running"),
+        container("memory", "running"),
+    ]));
     svc.probe().await;
     assert_eq!(
         svc.request(Consolidate).unwrap(),
@@ -395,7 +419,10 @@ async fn restart_while_the_stack_is_down_and_consolidate_while_memory_runs_are_4
             "the memory service is running and consolidates on its own; stop the stack (or memory) first"
         )
     );
-    ops.set(status(vec![container("cortex", "running"), container("memory", "exited")]));
+    ops.set(status(vec![
+        container("cortex", "running"),
+        container("memory", "exited"),
+    ]));
     svc.probe().await;
     assert_eq!(svc.request(Consolidate).unwrap(), started(Consolidate));
     tokio::time::timeout(Duration::from_secs(30), ops.entered.notified())
@@ -406,7 +433,8 @@ async fn restart_while_the_stack_is_down_and_consolidate_while_memory_runs_are_4
 
 // @spec DASH-HOST-STACK-006
 #[tokio::test]
-async fn a_finished_action_sets_last_with_only_the_services_that_are_not_ready_and_frees_the_slot() {
+async fn a_finished_action_sets_last_with_only_the_services_that_are_not_ready_and_frees_the_slot()
+{
     let svc = StackService::new(StackServiceOptions {
         now: Some(Arc::new(|| 99)),
         ..options()
@@ -443,7 +471,11 @@ async fn a_finished_action_sets_last_with_only_the_services_that_are_not_ready_a
     );
     let members: Vec<&String> = s["last"].as_object().unwrap().keys().collect();
     assert_eq!(members, ["kind", "ok", "detail", "services", "finishedAt"]);
-    assert_eq!(svc.request(Stop).unwrap(), started(Stop), "the slot is free again");
+    assert_eq!(
+        svc.request(Stop).unwrap(),
+        started(Stop),
+        "the slot is free again"
+    );
     tokio::time::timeout(Duration::from_secs(30), ops.entered.notified())
         .await
         .unwrap();
@@ -457,7 +489,8 @@ async fn a_finished_action_sets_last_with_only_the_services_that_are_not_ready_a
 
 // @spec DSRV-STK-016, DASH-HOST-STACK-006, DASH-HOST-STACK-009
 #[tokio::test]
-async fn an_action_that_panics_ends_as_a_failed_result_with_the_panics_message_and_frees_the_slot_and_the_lock() {
+async fn an_action_that_panics_ends_as_a_failed_result_with_the_panics_message_and_frees_the_slot_and_the_lock()
+ {
     let dir = tempfile::tempdir().unwrap();
     let mut o = options();
     o.lock = Some(lock_in(dir.path(), "dashboard", 4242));
@@ -470,7 +503,10 @@ async fn an_action_that_panics_ends_as_a_failed_result_with_the_panics_message_a
     idle(&svc).await;
     let last = svc.snapshot_now()["last"].clone();
     assert_eq!(last["ok"], false);
-    assert!(last["detail"].as_str().unwrap().contains("spawn EACCES"), "{last}");
+    assert!(
+        last["detail"].as_str().unwrap().contains("spawn EACCES"),
+        "{last}"
+    );
     assert_eq!(svc.busy_kind(), None);
     assert!(
         matches!(
@@ -493,7 +529,8 @@ fn lock_in(dir: &Path, by: &str, pid: u32) -> Arc<LifecycleLock> {
 
 // @spec DASH-HOST-STACK-009
 #[tokio::test]
-async fn a_stack_action_holds_the_lifecycle_lock_until_it_ends_and_a_lock_cohostctl_holds_refuses_it_naming_the_holder() {
+async fn a_stack_action_holds_the_lifecycle_lock_until_it_ends_and_a_lock_cohostctl_holds_refuses_it_naming_the_holder()
+ {
     let dir = tempfile::tempdir().unwrap();
     let mut o = options();
     o.lock = Some(lock_in(dir.path(), "dashboard", 4242));
@@ -510,7 +547,11 @@ async fn a_stack_action_holds_the_lifecycle_lock_until_it_ends_and_a_lock_cohost
         refused(409, "busy: stop-all held by cohostctl (pid 4321)")
     );
     assert!(svc.snapshot_now()["action"].is_null());
-    assert_eq!(svc.busy_kind(), None, "nothing was left claimed in this process");
+    assert_eq!(
+        svc.busy_kind(),
+        None,
+        "nothing was left claimed in this process"
+    );
     held.release();
     assert_eq!(svc.request(Launch).unwrap(), started(Launch));
     assert!(
@@ -535,7 +576,10 @@ async fn a_request_that_the_docker_or_precondition_checks_refuse_takes_no_lock()
     let ops = ActionOps::new(down());
     svc.attach(ops.clone());
     svc.probe().await;
-    assert!(matches!(svc.request(Restart).unwrap(), StackRequest::Refused { status: 409, .. }));
+    assert!(matches!(
+        svc.request(Restart).unwrap(),
+        StackRequest::Refused { status: 409, .. }
+    ));
     assert!(!dir.path().join("control.lock").exists(), "no lock file");
 }
 
@@ -559,7 +603,8 @@ async fn a_lifecycle_lock_that_cannot_be_taken_at_all_is_an_error_and_takes_no_s
 
 // @spec DASH-HOST-STACK-007
 #[tokio::test]
-async fn a_phase_change_of_a_running_action_probes_and_the_launch_readiness_wait_suppresses_the_timer_probe_and_its_statuses_are_used() {
+async fn a_phase_change_of_a_running_action_probes_and_the_launch_readiness_wait_suppresses_the_timer_probe_and_its_statuses_are_used()
+ {
     let (svc, ops) = probed(down()).await;
     ops.set(up());
     assert_eq!(svc.request(Launch).unwrap(), started(Launch));
@@ -569,7 +614,11 @@ async fn a_phase_change_of_a_running_action_probes_and_the_launch_readiness_wait
     ops.clear();
     svc.on_phase(Launch, "compose-up");
     settle().await;
-    assert_eq!(ops.calls(), ["statusWithRestarts"], "the phase change probed");
+    assert_eq!(
+        ops.calls(),
+        ["statusWithRestarts"],
+        "the phase change probed"
+    );
     ops.clear();
     svc.on_phase(Launch, "waiting");
     svc.probe().await; // the timer's probe: skipped during the wait
@@ -588,12 +637,17 @@ async fn a_phase_change_of_a_running_action_probes_and_the_launch_readiness_wait
     idle(&svc).await;
     ops.clear();
     svc.probe().await;
-    assert_eq!(ops.calls(), ["statusWithRestarts"], "the wait is over: probing resumes");
+    assert_eq!(
+        ops.calls(),
+        ["statusWithRestarts"],
+        "the wait is over: probing resumes"
+    );
 }
 
 // @spec DASH-HOST-STACK-007, DSRV-STK-020
 #[tokio::test]
-async fn reads_made_through_the_exclusive_queue_never_overlap_and_an_observed_read_is_taken_as_the_current_status() {
+async fn reads_made_through_the_exclusive_queue_never_overlap_and_an_observed_read_is_taken_as_the_current_status()
+ {
     let (svc, _ops) = probed(down()).await;
     let (active, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let job = |svc: Arc<StackService>, kind: u8| {
@@ -615,7 +669,11 @@ async fn reads_made_through_the_exclusive_queue_never_overlap_and_an_observed_re
             }
         }
     };
-    let (a, b, c) = tokio::join!(job(svc.clone(), 0), job(svc.clone(), 1), job(svc.clone(), 0));
+    let (a, b, c) = tokio::join!(
+        job(svc.clone(), 0),
+        job(svc.clone(), 1),
+        job(svc.clone(), 0)
+    );
     assert_eq!((a, b, c), (up(), up(), up()));
     assert_eq!(most.load(Ordering::SeqCst), 1, "never two at once");
     assert_eq!(
@@ -627,7 +685,8 @@ async fn reads_made_through_the_exclusive_queue_never_overlap_and_an_observed_re
 
 // @spec DASH-HOST-STACK-014
 #[tokio::test]
-async fn while_a_launch_builds_a_container_that_is_not_running_and_that_compose_has_not_touched_is_stale_touched_or_waiting_it_is_not() {
+async fn while_a_launch_builds_a_container_that_is_not_running_and_that_compose_has_not_touched_is_stale_touched_or_waiting_it_is_not()
+ {
     let stale = |s: &Value| -> Vec<String> {
         s["services"]
             .as_array()
@@ -647,7 +706,10 @@ async fn while_a_launch_builds_a_container_that_is_not_running_and_that_compose_
         total: None,
         percent: None,
     };
-    let initial = status(vec![container("redis", "exited"), container("cortex", "running")]);
+    let initial = status(vec![
+        container("redis", "exited"),
+        container("cortex", "running"),
+    ]);
     let (svc, _ops) = probed(initial.clone()).await;
     assert_eq!(svc.request(Launch).unwrap(), started(Launch));
     assert_eq!(stale(&svc.snapshot_now()), ["redis"]);
@@ -682,7 +744,11 @@ async fn a_started_action_and_each_new_phase_are_told_and_the_same_phase_again_i
     svc.on_phase(Launch, "waiting");
     assert_eq!(seen.lock().unwrap().len(), 2);
     svc.on_phase(Stop, "stopping");
-    assert_eq!(seen.lock().unwrap().len(), 2, "a phase of another kind is not this action's");
+    assert_eq!(
+        seen.lock().unwrap().len(),
+        2,
+        "a phase of another kind is not this action's"
+    );
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the server
@@ -870,7 +936,8 @@ fn json_of(r: &common::Resp) -> Value {
 
 // @spec DASH-HOST-STACK-002, DASH-SRV-CTRL-001, DASH-SRV-CTRL-004
 #[tokio::test]
-async fn every_stack_post_needs_the_bearer_token_401_with_www_authenticate_nothing_runs_and_a_token_in_the_query_or_body_does_not_count() {
+async fn every_stack_post_needs_the_bearer_token_401_with_www_authenticate_nothing_runs_and_a_token_in_the_query_or_body_does_not_count()
+ {
     let ops = ActionOps::new(up());
     let s = over_ops(&ops, Setup::default()).await;
     for k in ["launch", "rebuild", "stop", "restart", "consolidate"] {
@@ -887,9 +954,21 @@ async fn every_stack_post_needs_the_bearer_token_401_with_www_authenticate_nothi
     )
     .await;
     assert_eq!(wrong.status, 401);
-    assert_eq!(post(s.port, &format!("/stack/launch?token={TOKEN}"), false, "").await.status, 401);
     assert_eq!(
-        post(s.port, "/stack/launch", false, &json!({"token": TOKEN}).to_string()).await.status,
+        post(s.port, &format!("/stack/launch?token={TOKEN}"), false, "")
+            .await
+            .status,
+        401
+    );
+    assert_eq!(
+        post(
+            s.port,
+            "/stack/launch",
+            false,
+            &json!({"token": TOKEN}).to_string()
+        )
+        .await
+        .status,
         401
     );
     assert_eq!(ops.ran(), Vec::<String>::new());
@@ -897,7 +976,8 @@ async fn every_stack_post_needs_the_bearer_token_401_with_www_authenticate_nothi
 
 // @spec DASH-HOST-STACK-002, DASH-HOST-STACK-008
 #[tokio::test]
-async fn an_authorized_stack_post_answers_202_at_once_ignores_any_body_and_the_action_keeps_running() {
+async fn an_authorized_stack_post_answers_202_at_once_ignores_any_body_and_the_action_keeps_running()
+ {
     let ops = ActionOps::new(up());
     let s = over_ops(&ops, Setup::default()).await;
     let r = post(
@@ -909,7 +989,10 @@ async fn an_authorized_stack_post_answers_202_at_once_ignores_any_body_and_the_a
     .await;
     assert_eq!(r.status, 202);
     assert_eq!(r.text(), r#"{"ok":true,"action":"launch"}"#);
-    assert_eq!(r.header("content-type").as_deref(), Some("application/json"));
+    assert_eq!(
+        r.header("content-type").as_deref(),
+        Some("application/json")
+    );
     assert_eq!(r.header("cache-control"), None);
     let svc = s.handle.stack().unwrap().clone();
     assert_eq!(svc.snapshot_now()["action"]["kind"], "launch");
@@ -925,19 +1008,27 @@ async fn an_authorized_stack_post_answers_202_at_once_ignores_any_body_and_the_a
         assert_eq!(x.status, 202, "{route}");
         assert_eq!(x.text(), format!(r#"{{"ok":true,"action":"{kind}"}}"#));
     }
-    assert_eq!(ops.ran(), ["launch", "rebuild", "stop", "restart", "consolidate"]);
+    assert_eq!(
+        ops.ran(),
+        ["launch", "rebuild", "stop", "restart", "consolidate"]
+    );
 }
 
 // @spec DASH-HOST-STACK-003
 #[tokio::test]
-async fn a_second_stack_post_and_a_lifecycle_post_are_409_busy_and_a_lifecycle_post_blocks_a_stack_post() {
+async fn a_second_stack_post_and_a_lifecycle_post_are_409_busy_and_a_lifecycle_post_blocks_a_stack_post()
+ {
     let ops = ActionOps::new(up());
     let s = over_ops(&ops, Setup::default()).await;
     let svc = s.handle.stack().unwrap().clone();
     post(s.port, "/stack/launch", true, "").await;
     let again = post(s.port, "/stack/launch", true, "").await;
     assert_eq!(again.status, 409);
-    assert_eq!(again.text(), r#"{"ok":false,"detail":"busy: launch held by dashboard (pid 4242)"}"#.replace("4242", &std::process::id().to_string()));
+    assert_eq!(
+        again.text(),
+        r#"{"ok":false,"detail":"busy: launch held by dashboard (pid 4242)"}"#
+            .replace("4242", &std::process::id().to_string())
+    );
     let life = post(s.port, "/services/cortex/restart", true, "").await;
     assert_eq!(life.status, 409);
     assert_eq!(json_of(&life)["detail"], json_of(&again)["detail"]);
@@ -946,7 +1037,8 @@ async fn a_second_stack_post_and_a_lifecycle_post_are_409_busy_and_a_lifecycle_p
     idle(&svc).await;
     ops.hold_life.store(true, Ordering::SeqCst);
     let port = s.port;
-    let pending = tokio::spawn(async move { post(port, "/services/cortex/restart", true, "").await });
+    let pending =
+        tokio::spawn(async move { post(port, "/services/cortex/restart", true, "").await });
     tokio::time::timeout(Duration::from_secs(30), ops.life_entered.notified())
         .await
         .unwrap();
@@ -954,7 +1046,10 @@ async fn a_second_stack_post_and_a_lifecycle_post_are_409_busy_and_a_lifecycle_p
     assert_eq!(blocked.status, 409);
     assert_eq!(
         json_of(&blocked)["detail"],
-        format!("busy: service-restart held by dashboard (pid {})", std::process::id())
+        format!(
+            "busy: service-restart held by dashboard (pid {})",
+            std::process::id()
+        )
     );
     ops.release_life(ControlResult {
         ok: true,
@@ -962,7 +1057,11 @@ async fn a_second_stack_post_and_a_lifecycle_post_are_409_busy_and_a_lifecycle_p
         refused: None,
     });
     assert_eq!(pending.await.unwrap().status, 200);
-    assert_eq!(post(s.port, "/stack/stop", true, "").await.status, 202, "the lifecycle request freed the slot");
+    assert_eq!(
+        post(s.port, "/stack/stop", true, "").await.status,
+        202,
+        "the lifecycle request freed the slot"
+    );
 }
 
 // @spec DASH-HOST-STACK-004, DASH-HOST-STACK-005
@@ -972,7 +1071,10 @@ async fn a_stack_post_is_503_when_docker_is_unavailable_and_409_for_a_failed_pre
     let s = over_ops(&ops, Setup::default()).await;
     let r = post(s.port, "/stack/stop", true, "").await;
     assert_eq!(r.status, 503);
-    assert_eq!(r.text(), r#"{"ok":false,"detail":"docker: command not found"}"#);
+    assert_eq!(
+        r.text(),
+        r#"{"ok":false,"detail":"docker: command not found"}"#
+    );
     ops.set(down());
     probe_now(&s).await;
     let c = post(s.port, "/stack/restart", true, "").await;
@@ -985,13 +1087,21 @@ async fn a_stack_post_is_503_when_docker_is_unavailable_and_409_for_a_failed_pre
 async fn refusals_are_checked_in_order_401_before_409_busy_before_503_before_409_precondition() {
     let ops = ActionOps::new(no_docker());
     let s = over_ops(&ops, Setup::default()).await;
-    assert_eq!(post(s.port, "/stack/restart", false, "").await.status, 401, "no token beats docker unavailable");
+    assert_eq!(
+        post(s.port, "/stack/restart", false, "").await.status,
+        401,
+        "no token beats docker unavailable"
+    );
     let busy_ops = ActionOps::new(up());
     let b = over_ops(&busy_ops, Setup::default()).await;
     post(b.port, "/stack/launch", true, "").await;
     busy_ops.set(no_docker());
     probe_now(&b).await;
-    assert_eq!(post(b.port, "/stack/stop", true, "").await.status, 409, "busy beats docker unavailable");
+    assert_eq!(
+        post(b.port, "/stack/stop", true, "").await.status,
+        409,
+        "busy beats docker unavailable"
+    );
     let down_ops = ActionOps::new(down());
     let d = over_ops(&down_ops, Setup::default()).await;
     down_ops.set(down());
@@ -1011,17 +1121,31 @@ async fn unknown_stack_routes_and_a_get_on_a_stack_action_are_404() {
 
 // @spec DSRV-STK-014
 #[tokio::test]
-async fn a_server_with_no_stack_answers_503_to_a_stack_post_and_a_lifecycle_post_that_pass_their_checks() {
+async fn a_server_with_no_stack_answers_503_to_a_stack_post_and_a_lifecycle_post_that_pass_their_checks()
+ {
     let s = server(None, Setup::default()).await;
     let body = r#"{"ok":false,"detail":"stack status has not been probed yet"}"#;
     for path in ["/stack/launch", "/stack/stop", "/services/cortex/restart"] {
         let r = post(s.port, path, true, "").await;
         assert_eq!(r.status, 503, "{path}");
         assert_eq!(r.text(), body);
-        assert_eq!(r.header("content-type").as_deref(), Some("application/json"));
+        assert_eq!(
+            r.header("content-type").as_deref(),
+            Some("application/json")
+        );
     }
-    assert_eq!(post(s.port, "/stack/launch", false, "").await.status, 401, "the gate comes first");
-    assert_eq!(post(s.port, "/services/cortex/restart", true, "{nope").await.status, 400, "the body check comes first");
+    assert_eq!(
+        post(s.port, "/stack/launch", false, "").await.status,
+        401,
+        "the gate comes first"
+    );
+    assert_eq!(
+        post(s.port, "/services/cortex/restart", true, "{nope")
+            .await
+            .status,
+        400,
+        "the body check comes first"
+    );
 }
 
 // @spec DSRV-STK-015
@@ -1043,13 +1167,25 @@ async fn stopping_the_server_does_not_wait_for_a_running_action() {
 
 // @spec DSRV-STK-017, DASH-SRV-HTTP-004
 #[tokio::test]
-async fn a_lock_that_cannot_be_taken_at_all_is_a_500_with_the_errors_text_for_a_stack_post_and_a_lifecycle_post() {
+async fn a_lock_that_cannot_be_taken_at_all_is_a_500_with_the_errors_text_for_a_stack_post_and_a_lifecycle_post()
+ {
     let ops = ActionOps::new(up());
-    let s = over_ops(&ops, Setup { lock_blocked: true, ..Setup::default() }).await;
+    let s = over_ops(
+        &ops,
+        Setup {
+            lock_blocked: true,
+            ..Setup::default()
+        },
+    )
+    .await;
     for path in ["/stack/stop", "/services/cortex/stop"] {
         let r = post(s.port, path, true, "").await;
         assert_eq!(r.status, 500, "{path}");
-        assert!(r.text().starts_with("Error: cannot create "), "{}", r.text());
+        assert!(
+            r.text().starts_with("Error: cannot create "),
+            "{}",
+            r.text()
+        );
     }
     assert_eq!(ops.ran(), Vec::<String>::new());
 }
@@ -1058,15 +1194,31 @@ async fn a_lock_that_cannot_be_taken_at_all_is_a_500_with_the_errors_text_for_a_
 
 // @spec DASH-SRV-SVC-001, DASH-SRV-SVC-002
 #[tokio::test]
-async fn a_lifecycle_post_hands_the_id_the_mode_and_the_isolation_to_the_controller_and_answers_its_result() {
+async fn a_lifecycle_post_hands_the_id_the_mode_and_the_isolation_to_the_controller_and_answers_its_result()
+ {
     let ops = ActionOps::new(up());
     let s = over_ops(&ops, Setup::default()).await;
     let r = post(s.port, "/services/cortex/restart", true, "").await;
     assert_eq!(r.status, 200);
     assert_eq!(r.text(), r#"{"ok":true}"#);
-    assert_eq!(r.header("content-type").as_deref(), Some("application/json"));
-    post(s.port, "/services/memory/restart", true, r#"{"mode":"fresh"}"#).await;
-    post(s.port, "/services/salience/start", true, r#"{"isolated":true,"other":1}"#).await;
+    assert_eq!(
+        r.header("content-type").as_deref(),
+        Some("application/json")
+    );
+    post(
+        s.port,
+        "/services/memory/restart",
+        true,
+        r#"{"mode":"fresh"}"#,
+    )
+    .await;
+    post(
+        s.port,
+        "/services/salience/start",
+        true,
+        r#"{"isolated":true,"other":1}"#,
+    )
+    .await;
     post(s.port, "/services/voice/stop", true, "   ").await;
     assert_eq!(
         ops.ran(),
@@ -1083,16 +1235,31 @@ async fn a_lifecycle_post_hands_the_id_the_mode_and_the_isolation_to_the_control
         refused: None,
     };
     let f = post(s.port, "/services/cortex/start", true, "").await;
-    assert_eq!((f.status, f.text()), (200, r#"{"ok":false,"detail":"boom"}"#.to_string()));
-    assert_eq!(s.handle.stack().unwrap().busy_kind(), None, "the slot is free after each");
+    assert_eq!(
+        (f.status, f.text()),
+        (200, r#"{"ok":false,"detail":"boom"}"#.to_string())
+    );
+    assert_eq!(
+        s.handle.stack().unwrap().busy_kind(),
+        None,
+        "the slot is free after each"
+    );
 }
 
 // @spec DASH-SRV-SVC-002
 #[tokio::test]
-async fn a_lifecycle_body_that_is_not_a_json_object_or_has_a_bad_mode_or_isolated_is_a_400_text_and_runs_nothing() {
+async fn a_lifecycle_body_that_is_not_a_json_object_or_has_a_bad_mode_or_isolated_is_a_400_text_and_runs_nothing()
+ {
     let ops = ActionOps::new(up());
     let s = over_ops(&ops, Setup::default()).await;
-    for body in ["{nope", r#"{"mode":"sideways"}"#, r#"{"isolated":"yes"}"#, "[1]", "null", "7"] {
+    for body in [
+        "{nope",
+        r#"{"mode":"sideways"}"#,
+        r#"{"isolated":"yes"}"#,
+        "[1]",
+        "null",
+        "7",
+    ] {
         let r = post(s.port, "/services/memory/start", true, body).await;
         assert_eq!(r.status, 400, "{body}");
         assert_eq!(r.text(), "bad request body");
@@ -1122,7 +1289,14 @@ async fn a_lifecycle_body_that_is_not_utf_8_is_the_400_of_the_one_body_rule() {
     let s = over_ops(&ops, Setup::default()).await;
     let headers = authed();
     let refs: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let r = common::raw(s.port, "POST", "/services/cortex/stop", &refs, &[0xff, 0xfe]).await;
+    let r = common::raw(
+        s.port,
+        "POST",
+        "/services/cortex/stop",
+        &refs,
+        &[0xff, 0xfe],
+    )
+    .await;
     assert_eq!(r.status, 400);
     assert!(r.text().contains("the body is not valid UTF-8"));
     assert_eq!(ops.ran(), Vec::<String>::new());
@@ -1130,21 +1304,42 @@ async fn a_lifecycle_body_that_is_not_utf_8_is_the_400_of_the_one_body_rule() {
 
 // @spec DASH-SRV-HTTP-013, DASH-SRV-CTRL-004
 #[tokio::test]
-async fn a_lifecycle_id_with_a_malformed_escape_is_a_404_like_an_unknown_service_after_the_gate_and_before_the_body() {
+async fn a_lifecycle_id_with_a_malformed_escape_is_a_404_like_an_unknown_service_after_the_gate_and_before_the_body()
+ {
     let ops = ActionOps::new(up());
     let s = over_ops(&ops, Setup::default()).await;
     for id in ["%E0%A4%A", "%", "cortex%zz"] {
         let r = post(s.port, &format!("/services/{id}/stop"), true, "{nope").await;
         assert_eq!(r.status, 404, "{id}");
         assert_eq!(r.text(), r#"{"ok":false,"detail":"unknown service"}"#);
-        assert_eq!(r.header("content-type").as_deref(), Some("application/json"));
-        assert_eq!(r.header("connection").as_deref(), Some("close"), "answered before the body arrived whole");
+        assert_eq!(
+            r.header("content-type").as_deref(),
+            Some("application/json")
+        );
+        assert_eq!(
+            r.header("connection").as_deref(),
+            Some("close"),
+            "answered before the body arrived whole"
+        );
     }
-    assert_eq!(post(s.port, "/services/%E0%A4%A/stop", false, "").await.status, 401);
-    for path in ["/services/cortex/pause", "/services/cortex/", "/services//start", "/services/a/b/start"] {
+    assert_eq!(
+        post(s.port, "/services/%E0%A4%A/stop", false, "")
+            .await
+            .status,
+        401
+    );
+    for path in [
+        "/services/cortex/pause",
+        "/services/cortex/",
+        "/services//start",
+        "/services/a/b/start",
+    ] {
         assert_eq!(post(s.port, path, true, "").await.status, 404, "{path}");
     }
-    assert_eq!(common::get(s.port, "/services/cortex/start").await.status, 404);
+    assert_eq!(
+        common::get(s.port, "/services/cortex/start").await.status,
+        404
+    );
     assert_eq!(ops.ran(), Vec::<String>::new());
 }
 
@@ -1153,7 +1348,14 @@ async fn a_lifecycle_id_with_a_malformed_escape_is_a_404_like_an_unknown_service
 async fn a_lifecycle_post_needs_the_gate_whatever_the_flags() {
     for advanced in [false, true] {
         let ops = ActionOps::new(up());
-        let s = over_ops(&ops, Setup { advanced, ..Setup::default() }).await;
+        let s = over_ops(
+            &ops,
+            Setup {
+                advanced,
+                ..Setup::default()
+            },
+        )
+        .await;
         for act in ["start", "stop", "restart"] {
             let r = post(s.port, &format!("/services/cortex/{act}"), false, "").await;
             assert_eq!(r.status, 401, "{act}");
@@ -1165,12 +1367,15 @@ async fn a_lifecycle_post_needs_the_gate_whatever_the_flags() {
 
 // @spec DSRV-RTE-042
 #[tokio::test]
-async fn a_lifecycle_request_runs_to_its_end_and_frees_its_slot_when_the_client_leaves_before_the_answer() {
+async fn a_lifecycle_request_runs_to_its_end_and_frees_its_slot_when_the_client_leaves_before_the_answer()
+ {
     use tokio::io::AsyncWriteExt;
     let ops = ActionOps::new(up());
     ops.hold_life.store(true, Ordering::SeqCst);
     let s = over_ops(&ops, Setup::default()).await;
-    let mut conn = tokio::net::TcpStream::connect(("127.0.0.1", s.port)).await.unwrap();
+    let mut conn = tokio::net::TcpStream::connect(("127.0.0.1", s.port))
+        .await
+        .unwrap();
     let req = format!(
         "POST /services/cortex/restart HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {TOKEN}\r\nContent-Length: 0\r\n\r\n",
         s.port
@@ -1182,7 +1387,11 @@ async fn a_lifecycle_request_runs_to_its_end_and_frees_its_slot_when_the_client_
     drop(conn);
     settle().await;
     let svc = s.handle.stack().unwrap().clone();
-    assert_eq!(svc.busy_kind().as_deref(), Some("service-restart"), "the request is still running");
+    assert_eq!(
+        svc.busy_kind().as_deref(),
+        Some("service-restart"),
+        "the request is still running"
+    );
     ops.release_life(ControlResult {
         ok: true,
         detail: None,
@@ -1222,7 +1431,9 @@ impl Script {
     fn compose(&self, verb: &str, unit: &str) -> usize {
         self.calls()
             .iter()
-            .filter(|(_, a)| a.iter().any(|x| x == verb) && a.last().map(String::as_str) == Some(unit))
+            .filter(|(_, a)| {
+                a.iter().any(|x| x == verb) && a.last().map(String::as_str) == Some(unit)
+            })
             .count()
     }
 }
@@ -1239,7 +1450,12 @@ impl Exec for Script {
             .unwrap()
             .push((file.to_string(), args.to_vec()));
         let has = |s: &str| args.iter().any(|a| a == s);
-        let out = |s: String| Ok(ExecOutput { stdout: s, stderr: String::new() });
+        let out = |s: String| {
+            Ok(ExecOutput {
+                stdout: s,
+                stderr: String::new(),
+            })
+        };
         if has("-q") {
             return out(String::new()); // no container: nothing to read counts of, nothing to deliver to
         }
@@ -1273,7 +1489,8 @@ fn lifecycle_events(bus: &FakeBus) -> Vec<Value> {
 
 // @spec DASH-SRV-SVC-001, DSRV-STK-018, DSRV-STK-019
 #[tokio::test]
-async fn a_restart_of_a_fresh_unit_stops_resets_its_group_through_the_bus_starts_with_projections_and_is_audited_as_the_dashboard() {
+async fn a_restart_of_a_fresh_unit_stops_resets_its_group_through_the_bus_starts_with_projections_and_is_audited_as_the_dashboard()
+ {
     let script = Script::new(ps_rows());
     let s = over_script(&script, Setup::default()).await;
     let r = post(s.port, "/services/cortex/restart", true, "").await;
@@ -1290,7 +1507,15 @@ async fn a_restart_of_a_fresh_unit_stops_resets_its_group_through_the_bus_starts
         std::fs::read_dir(&projections).is_ok_and(|mut d| d.next().is_some()),
         "a start writes the projections under <root>/data/projections"
     );
-    let source = s.bus.appended().iter().find(|(_, f)| f.r#type == "service.lifecycle").unwrap().1.source.clone();
+    let source = s
+        .bus
+        .appended()
+        .iter()
+        .find(|(_, f)| f.r#type == "service.lifecycle")
+        .unwrap()
+        .1
+        .source
+        .clone();
     assert_eq!(source, "dashboard");
 }
 
@@ -1299,16 +1524,29 @@ async fn a_restart_of_a_fresh_unit_stops_resets_its_group_through_the_bus_starts
 async fn a_fresh_mode_in_the_body_resets_every_group_of_the_unit_and_a_resume_start_resets_none() {
     let script = Script::new(ps_rows());
     let s = over_script(&script, Setup::default()).await;
-    post(s.port, "/services/memory/restart", true, r#"{"mode":"fresh"}"#).await;
+    post(
+        s.port,
+        "/services/memory/restart",
+        true,
+        r#"{"mode":"fresh"}"#,
+    )
+    .await;
     assert_eq!(s.bus.resets(), ["memory", "memory-recall", "memory-notes"]);
     let n = s.bus.resets().len();
-    post(s.port, "/services/memory/start", true, r#"{"mode":"resume"}"#).await;
+    post(
+        s.port,
+        "/services/memory/start",
+        true,
+        r#"{"mode":"resume"}"#,
+    )
+    .await;
     assert_eq!(s.bus.resets().len(), n);
 }
 
 // @spec DASH-SRV-SVC-003, DASH-SRV-CTRL-008
 #[tokio::test]
-async fn an_unknown_id_is_404_the_dashboard_is_no_unit_infrastructure_is_403_unless_advanced_and_nothing_is_run_or_audited() {
+async fn an_unknown_id_is_404_the_dashboard_is_no_unit_infrastructure_is_403_unless_advanced_and_nothing_is_run_or_audited()
+ {
     let script = Script::new(ps_rows());
     let s = over_script(&script, Setup::default()).await;
     let before = script.calls().len();
@@ -1330,8 +1568,20 @@ async fn an_unknown_id_is_404_the_dashboard_is_no_unit_infrastructure_is_403_unl
     assert_eq!(script.calls().len(), before, "nothing was run");
     assert_eq!(lifecycle_events(&s.bus), Vec::<Value>::new());
     let adv = Script::new(ps_rows());
-    let a = over_script(&adv, Setup { advanced: true, ..Setup::default() }).await;
-    assert_eq!(post(a.port, "/services/postgres/stop", true, "").await.status, 200);
+    let a = over_script(
+        &adv,
+        Setup {
+            advanced: true,
+            ..Setup::default()
+        },
+    )
+    .await;
+    assert_eq!(
+        post(a.port, "/services/postgres/stop", true, "")
+            .await
+            .status,
+        200
+    );
     assert_eq!(adv.compose("stop", "postgres"), 1);
 }
 
@@ -1348,21 +1598,33 @@ async fn a_failed_audit_publish_does_not_fail_the_request() {
 
 // @spec DASH-HOST-STACK-002, DASH-HOST-STACK-006, DASH-HOST-STACK-007
 #[tokio::test]
-async fn a_stop_all_over_the_real_controller_runs_compose_stop_and_ends_with_last_and_the_status_it_reads_is_the_current_one() {
+async fn a_stop_all_over_the_real_controller_runs_compose_stop_and_ends_with_last_and_the_status_it_reads_is_the_current_one()
+ {
     let script = Script::new(ps_rows());
     let s = over_script(&script, Setup::default()).await;
     let svc = s.handle.stack().unwrap().clone();
     let r = post(s.port, "/stack/stop", true, "").await;
-    assert_eq!((r.status, r.text()), (202, r#"{"ok":true,"action":"stop"}"#.to_string()));
+    assert_eq!(
+        (r.status, r.text()),
+        (202, r#"{"ok":true,"action":"stop"}"#.to_string())
+    );
     until_snapshot(&svc, |v| v["last"]["kind"] == "stop").await;
     let last = svc.snapshot_now()["last"].clone();
     assert_eq!(last["ok"], true, "{last}");
-    assert!(script.calls().iter().any(|(_, a)| a.iter().any(|x| x == "stop") && a.len() > 3 && a.iter().any(|x| x == "compose")));
+    assert!(
+        script
+            .calls()
+            .iter()
+            .any(|(_, a)| a.iter().any(|x| x == "stop")
+                && a.len() > 3
+                && a.iter().any(|x| x == "compose"))
+    );
 }
 
 // @spec DASH-HOST-STACK-006, DSRV-STK-018, DSRV-STK-020
 #[tokio::test]
-async fn a_restart_all_over_the_real_controller_restarts_each_running_application_unit_through_the_service_controller_and_audits_each() {
+async fn a_restart_all_over_the_real_controller_restarts_each_running_application_unit_through_the_service_controller_and_audits_each()
+ {
     let script = Script::new(ps_rows());
     let s = over_script(&script, Setup::default()).await;
     let svc = s.handle.stack().unwrap().clone();
@@ -1371,8 +1633,17 @@ async fn a_restart_all_over_the_real_controller_restarts_each_running_applicatio
     until_snapshot(&svc, |v| v["last"]["kind"] == "restart").await;
     let last = svc.snapshot_now()["last"].clone();
     assert_eq!(last["ok"], true, "{last}");
-    assert!(script.compose("up", "cortex") + script.compose("restart", "cortex") >= 1, "{:?}", script.calls());
+    assert!(
+        script.compose("up", "cortex") + script.compose("restart", "cortex") >= 1,
+        "{:?}",
+        script.calls()
+    );
     let events = lifecycle_events(&s.bus);
-    assert!(events.iter().any(|e| e["service"] == "cortex" && e["by"] == "dashboard"), "{events:?}");
+    assert!(
+        events
+            .iter()
+            .any(|e| e["service"] == "cortex" && e["by"] == "dashboard"),
+        "{events:?}"
+    );
     assert!(events.iter().all(|e| e["action"] == "restart"));
 }

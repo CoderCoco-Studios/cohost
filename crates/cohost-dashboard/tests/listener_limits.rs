@@ -5,6 +5,14 @@
 //! limit is crossed by one tick of the clock and no test waits in real time. The routers are plain (no blocking call, no store), so
 //! the paused runtime is never idle while a request is still on its way to its answer, and the clock never moves on its own.
 //! Every socket is on loopback and no path or store is touched.
+//!
+//! A paused clock moves on by itself whenever the runtime has nothing to run. A client that writes a header block in two writes
+//! on a kept-alive connection, without `set_nodelay(true)`, has its second write held by Nagle's algorithm until the server's kernel
+//! acknowledges the first (a delayed ACK, tens of milliseconds): on a real clock that wait is invisible, but on a paused clock the
+//! runtime sees no event and jumps to the server's next timer, so the server's 6 s idle close fires first and the client reads EOF
+//! (never a 408: no header limit is near) while the tail is still unsent. That is the test's doing, not the server's: with
+//! `set_nodelay(true)` the split request is answered at once on the paused clock, and on a real clock without it
+//! (`a_second_request_split_over_two_writes_is_served_on_every_listener_on_a_real_clock`).
 mod common;
 use axum::Router;
 use axum::extract::Request;
@@ -380,6 +388,103 @@ async fn the_request_limit_runs_from_each_request_of_a_kept_alive_connection_not
             tokio::time::advance(Duration::from_secs(5)).await;
         }
         assert_eq!(hits.lock().unwrap().len(), 62);
+        up.stop().await;
+    }
+}
+
+/// Lets the other tasks run, with no time passing and no sleep.
+async fn yields() {
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+}
+
+// @spec DSRV-HTTP-004
+#[tokio::test]
+async fn a_second_request_split_over_two_writes_is_served_on_every_listener_on_a_real_clock() {
+    // The loopback listener, besides the two that hold the limits.
+    let mut ups: Vec<(String, Up, SocketAddr)> = Vec::new();
+    for which in [Which::Lan, Which::Recovery] {
+        let (up, addr) = boot(which, reading().0).await;
+        ups.push((format!("{which:?}"), up, addr));
+    }
+    let l = start_listeners(ListenerOptions {
+        router: reading().0,
+        bind: "127.0.0.1".into(),
+        port: 0,
+        lan_port: 0,
+        lan_host: Some("127.0.0.1".into()),
+        allowed_hosts: vec![],
+        timeouts: Timeouts::default(),
+    })
+    .await
+    .unwrap();
+    let full = l.full_addr;
+    ups.push(("Full".into(), Up::Lan(l), full));
+    for (name, up, addr) in ups {
+        let run = async {
+            let mut s = TcpStream::connect(addr).await.unwrap();
+            for round in 1..=2 {
+                if round == 2 {
+                    // Split the header block: the lines, flushed and let through, then the final blank line.
+                    s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+                        .await
+                        .unwrap();
+                    s.flush().await.unwrap();
+                    yields().await;
+                    s.write_all(b"\r\n").await.unwrap();
+                } else {
+                    s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                        .await
+                        .unwrap();
+                }
+                let mut got = Vec::new();
+                while !got.ends_with(b"ok") {
+                    let mut chunk = [0u8; 256];
+                    let k = s.read(&mut chunk).await.unwrap();
+                    assert!(k > 0, "{name}: request {round}: closed, got {got:?}");
+                    got.extend_from_slice(&chunk[..k]);
+                }
+                assert_eq!(parse_response(&got).status, 200, "{name}: request {round}");
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), run)
+            .await
+            .unwrap_or_else(|_| panic!("{name}: the split second request was never answered"));
+        up.stop().await;
+    }
+}
+
+// @spec DSRV-HTTP-004
+#[tokio::test(start_paused = true)]
+async fn a_second_request_split_over_two_writes_is_served_at_once_on_the_paused_clock_when_the_client_sends_without_nagle_delay()
+ {
+    for which in [Which::Lan, Which::Recovery] {
+        let (router, hits) = reading();
+        let (up, addr) = boot(which, router).await;
+        let mut s = TcpStream::connect(addr).await.unwrap();
+        s.set_nodelay(true).unwrap();
+        s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .await
+            .unwrap();
+        let mut b = [0u8; 512];
+        assert!(s.read(&mut b).await.unwrap() > 0, "{which:?}: first answer");
+        let t0 = tokio::time::Instant::now();
+        s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+            .await
+            .unwrap();
+        yields().await;
+        s.write_all(b"\r\n").await.unwrap();
+        let n = tokio::time::timeout(Duration::from_secs(30), s.read(&mut b))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            b[..n].starts_with(b"HTTP/1.1 200"),
+            "{which:?}: the split request is answered"
+        );
+        assert!(t0.elapsed() < TICK, "{which:?}: no timer fired to get it");
+        assert_eq!(hits.lock().unwrap().len(), 2);
         up.stop().await;
     }
 }

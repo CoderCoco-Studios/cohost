@@ -24,6 +24,15 @@ Open (the `[ ]` specs): the parity umbrella specs DSRV-PAR-001 to -004 (marked w
 
   The benchmark is `mise run bench:dashboard` (`scripts/dev/dashboard-bench.ts`); `--cmd <program>`, with `--cmd-arg <argument>` once for each of its arguments, measures another build, and with `--compare` it exits 1 when a median or a 95th percentile, to the one decimal place the rows hold, is greater than its row (DSRV-GATE-002). It refuses, with exit 2, fewer than 30 start-time launches or 10 resident-set launches, and a comparison at a settle time other than 10 s. Across the six runs the start-time median was 296.7 to 309.6 ms and the resident-set median 112.0 to 114.0 MiB, so the Node server run against its own rows can land on either side of them; the rows stand as recorded and the gate judges the Rust binary against them.
 
+- The same two figures for both servers on one machine in one session, commit `a100dd47` (slice 8a), AMD Ryzen 9 9950X (16 cores, 32 threads) under WSL2 on Linux 6.18, Node 24.18.0, the binary built with `cargo build --release -p cohost-dashboard`, each from `mise run bench:dashboard` (the binary with `--cmd target/release/cohost-dashboard`), 30 start-time launches after 3 not counted and 10 resident-set launches, one launch at a time, every launch confined to a temporary workspace with an inert `docker` on a `PATH` of its own and a `REDIS_URL` that reaches nothing (the script's header). They are not comparable with the recorded row above, which was taken on another machine; they compare the two servers with each other:
+
+  | Figure | Node median | Node 95th percentile | Binary median | Binary 95th percentile | Runs |
+  |---|---|---|---|---|---|
+  | Process start to both listeners accepting connections | 192.1 ms | 217.7 ms | 11.4 ms | 12.1 ms | 30 |
+  | Resident set after the server has been up 10 s with the UI's files fetched and one `/ws` client connected | 115.5 MiB | 115.9 MiB | 14.6 MiB | 15.0 MiB | 10 |
+
+  The binary's medians and 95th percentiles are below the Node server's on this machine, and below the recorded rows of the other machine.
+
 ## References
 
 ### HLD

@@ -87,6 +87,28 @@ test("POST /viewers/deletions/:id/restore publishes restore", async () => {
   assert.deepEqual(t.requests().map(({ id: _id, ...rest }) => rest), [{ op: "restore", deletionId: "9" }]);
 });
 
+// @spec DASH-VIEWERS-026
+test("POST /viewers/deletions//restore publishes restore with the empty id as it is, and memory's not_found is the answer", async () => {
+  const t = await boot({ reply: (req) => (req.deletionId === "" ? { ok: false, error: "not_found", detail: "no such deletion" } : { ok: true, data: {} }) });
+  const r = await t.call("POST", "/viewers/deletions//restore");
+  assert.equal(r.status, 404);
+  assert.deepEqual(await r.json(), { ok: false, error: "not_found", detail: "no such deletion" });
+  assert.deepEqual(t.requests().map(({ id: _id, ...rest }) => rest), [{ op: "restore", deletionId: "" }]);
+});
+
+// @spec DASH-VIEWERS-004, DASH-VIEWERS-024
+test("POST /viewers/deletions/:id/restore with a malformed escape in the id is 404 and publishes nothing", async () => {
+  const t = await boot();
+  for (const p of ["/viewers/deletions/%E0%A4%A/restore", "/viewers/deletions/%/restore", "/viewers/deletions/%FF/restore"]) {
+    const r = await t.call("POST", p);
+    assert.equal(r.status, 404, p);
+    assert.equal(await r.text(), "not found");
+  }
+  assert.equal(t.requests().length, 0);
+  assert.equal((await t.call("POST", "/viewers/deletions/a%20b/restore")).status, 200);
+  assert.deepEqual(t.requests().map(({ id: _id, ...rest }) => rest), [{ op: "restore", deletionId: "a b" }]);
+});
+
 // @spec DASH-VIEWERS-005
 test("POST /viewers/:key/clear publishes clear with the key and the optional reason", async () => {
   const t = await boot();

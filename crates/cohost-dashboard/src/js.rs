@@ -76,3 +76,25 @@ pub fn json_text(value: &Value) -> Result<String, JsonTextError> {
         .map(|j| j.stringify())
         .ok_or(JsonTextError)
 }
+
+/// `decodeURIComponent`: every `%XX` is a byte, and the bytes must be UTF-8. `None` where JavaScript throws.
+pub fn decode_uri_component(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = b.get(i + 1..i + 3)?;
+            let byte = u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?;
+            if !hex.iter().all(u8::is_ascii_hexdigit) {
+                return None;
+            }
+            out.push(byte);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}

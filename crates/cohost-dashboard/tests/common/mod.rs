@@ -81,6 +81,7 @@ pub fn build_app(
     ui_dir: std::path::PathBuf,
     docs_dir: std::path::PathBuf,
 ) -> App {
+    let bus = fake_bus::FakeBus::new();
     App {
         gate: Gate::new(store.clone()),
         links: UnlockLinks::new(),
@@ -90,9 +91,13 @@ pub fn build_app(
         store,
         advanced: false,
         urls: default_urls(),
-        feed: Feed::new(FeedOptions::new(fake_bus::FakeBus::new())),
+        feed: Feed::new(FeedOptions::new(bus.clone())),
         voice_url: "http://127.0.0.1:8700".into(),
         upstream: Default::default(),
+        viewers: cohost_dashboard::viewers::Viewers::new(
+            bus,
+            cohost_dashboard::viewers::REPLY_TIMEOUT,
+        ),
     }
 }
 

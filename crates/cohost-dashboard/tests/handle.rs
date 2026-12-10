@@ -1,4 +1,5 @@
-//! The library's entry point over a real settings store (DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-003, DASH-HOST-006).
+//! The library's entry point over a real settings store (DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-003, DASH-HOST-006, DSRV-RTE-009).
+mod common;
 use cohost_dashboard::args::DashboardFlags;
 use cohost_dashboard::listeners::Timeouts;
 use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
@@ -360,4 +361,73 @@ fn the_binarys_options_set_the_opener_only_for_open_and_the_app_leaves_it_unset(
         "--open hands the first unlock link to the platform's opener"
     );
     assert!(Options::headless(flags(false)).open.is_none());
+}
+
+// @spec DSRV-RTE-009
+#[tokio::test]
+async fn the_started_servers_viewers_route_is_answered_from_the_feeds_bus_and_a_callers_hook_sees_the_same_reply()
+ {
+    let fake = common::fake_bus::FakeBus::new();
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let out = Arc::new(Capture::default());
+    let mut handle = None;
+    for _ in 0..10 {
+        let (port, lan_port) = (free_port(), free_port());
+        if port == lan_port {
+            continue;
+        }
+        let w = world(json!({"port": port, "lan_port": lan_port}));
+        let mut o = options(&w, None, &out, None);
+        o.feed = cohost_dashboard::feed::FeedConfig {
+            bus: Some(fake.clone()),
+            ..cohost_dashboard::feed::FeedConfig::default()
+        };
+        let sink = seen.clone();
+        o.feed.hooks.viewers_reply = Some(Arc::new(move |e: &cohost_dashboard::events::Event| {
+            sink.lock().unwrap().push(e.event_type.clone());
+        }));
+        match start(o).await {
+            Ok(h) => {
+                handle = Some((h, w, port));
+                break;
+            }
+            Err(StartError::Listen(_)) => continue,
+            Err(e) => panic!("{e}"),
+        }
+    }
+    let (h, _w, port) = handle.expect("a free pair of ports");
+    for _ in 0..1000 {
+        if fake.reads().len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let auth = format!("Bearer {}", "test-control-token-0123456789abcdef-0123");
+    let request = tokio::spawn(async move {
+        common::raw(port, "GET", "/viewers", &[("authorization", &auth)], b"").await
+    });
+    let mut id = Value::Null;
+    for _ in 0..1000 {
+        let sent = fake.appended();
+        if let Some((_, f)) = sent
+            .iter()
+            .find(|(_, f)| f.r#type == "memory.viewers.request")
+        {
+            id = serde_json::from_str::<Value>(&f.data).unwrap()["id"].clone();
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(id.is_string(), "the request reached the feed's bus");
+    fake.event(
+        "memory.viewers.reply",
+        &json!({"id": id, "ok": true, "data": {"viewers": []}}).to_string(),
+    );
+    let r = tokio::time::timeout(Duration::from_secs(10), request)
+        .await
+        .expect("answered before the 3000 ms wait ends")
+        .unwrap();
+    assert_eq!((r.status, r.text().as_str()), (200, r#"{"viewers":[]}"#));
+    assert_eq!(*seen.lock().unwrap(), ["memory.viewers.reply"]);
+    h.stop().await;
 }

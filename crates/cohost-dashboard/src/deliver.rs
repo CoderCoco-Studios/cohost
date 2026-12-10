@@ -10,7 +10,7 @@
 //! Its log lines carry unit ids and the control plane's failure texts only, never a credential value (DSRV-STK-033): it handles no
 //! message, only the sets of unit ids it gives the delivery and the unit ids and texts the delivery answers.
 use crate::bus::BoxFut;
-use crate::stack::{StackOps, StackService};
+use crate::stack::{Refusal, StackOps, StackService};
 use cohost_control::health::HeartbeatData;
 use cohost_control::healthcheck::WAITING_DETAIL;
 use cohost_control::provision::Redelivered;
@@ -36,8 +36,9 @@ pub type Redeliver =
     Arc<dyn Fn(Sets) -> BoxFut<'static, Result<Redelivered, String>> + Send + Sync>;
 /// What a claim of the action slot and the lifecycle lock holds; dropping it frees both.
 pub type Claim = Box<dyn Send>;
-/// Claims the slot and the lock as `kind`; `None` while they are not granted.
-pub type Acquire = Arc<dyn Fn(&str) -> Option<Claim> + Send + Sync>;
+/// Claims the slot and the lock as `kind`; the refusal says whether they are held by another (`Busy`) or the lock could not be taken
+/// at all (`Failed`, with the text of the error).
+pub type Acquire = Arc<dyn Fn(&str) -> Result<Claim, Refusal> + Send + Sync>;
 /// The time in milliseconds.
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
@@ -75,6 +76,8 @@ struct Inner {
     now: Clock,
     handle: Handle,
     state: Mutex<State>,
+    /// True once `start` has been called.
+    live: watch::Sender<bool>,
 }
 
 #[derive(Clone)]
@@ -109,6 +112,7 @@ impl Redeliverer {
             now,
             handle: Handle::current(),
             state: Mutex::new(State::default()),
+            live: watch::channel(false).0,
         }))
     }
 
@@ -126,8 +130,8 @@ impl Redeliverer {
                 Box::pin(async move { Ok(ops.redeliver(sets.waiting, sets.ready).await) })
             }),
             acquire: Arc::new(move |kind: &str| {
-                let svc = service.upgrade()?;
-                svc.try_acquire(kind).ok().map(|g| Box::new(g) as Claim)
+                let svc = service.upgrade().ok_or(Refusal::Busy)?;
+                svc.try_acquire(kind).map(|g| Box::new(g) as Claim)
             }),
             log,
             now: None,
@@ -182,12 +186,26 @@ impl Redeliverer {
     // @spec DSRV-STK-027
     pub async fn start(&self) {
         self.lock().live = true;
-        self.run().await;
+        let done = self.request();
+        self.0.live.send_replace(true);
+        if let Some(mut done) = done {
+            let _ = done.wait_for(|d| *d).await;
+        }
     }
 
-    /// Whether `start` has been called: the first run has been made or is being made.
-    pub fn is_live(&self) -> bool {
-        self.lock().live
+    /// Resolves once `start` has been called, with its first run made or in progress.
+    #[doc(hidden)]
+    pub async fn started(&self) {
+        let _ = self.0.live.subscribe().wait_for(|l| *l).await;
+    }
+
+    /// Resolves when the run in progress, if any, has ended; it asks for no run.
+    #[doc(hidden)]
+    pub async fn idle(&self) {
+        let running = self.lock().running.clone();
+        if let Some(mut done) = running {
+            let _ = done.wait_for(|d| *d).await;
+        }
     }
 
     /// The units waiting and the units ready, by their newest heartbeats.
@@ -239,6 +257,11 @@ impl Redeliverer {
         let me = self.clone();
         self.0.handle.spawn(
             async move {
+                let mut run = Run {
+                    me: me.clone(),
+                    tx,
+                    clean: false,
+                };
                 loop {
                     me.once().await;
                     let mut st = me.lock();
@@ -249,7 +272,7 @@ impl Redeliverer {
                     st.running = None;
                     break;
                 }
-                let _ = tx.send(true);
+                run.clean = true;
             }
             .with_subscriber(self.0.deps.log.clone()),
         );
@@ -259,13 +282,27 @@ impl Redeliverer {
     /// One delivery under the slot and the lock.
     // @spec DSRV-STK-031, DSRV-STK-032, DSRV-STK-033
     async fn once(&self) {
-        let Some(claim) = (self.0.deps.acquire)("deliver") else {
-            return;
+        let claim = match (self.0.deps.acquire)("deliver") {
+            Ok(claim) => claim,
+            // Another holds the slot or the lock: that holder delivers to what it starts.
+            Err(Refusal::Busy) => return,
+            // The lock cannot be used at all: the run is skipped and the next trigger tries again.
+            Err(Refusal::Failed(why)) => {
+                tracing::warn!(err = %why, "the credentials could not be delivered");
+                return;
+            }
         };
-        let delivery = (self.0.deps.redeliver)(self.sets());
-        // The delivery runs on a task of its own so that a panic in it ends this run and not the loop that makes the next one; only
-        // the fact of the panic is logged, never its payload.
-        let result = match self.0.handle.spawn(delivery).await {
+        let (redeliver, sets) = (self.0.deps.redeliver.clone(), self.sets());
+        // The delivery runs on a task of its own so that a panic in it ends this run and not the loop that makes the next one, under
+        // the re-deliverer's log. A panic is logged here as a fixed message: its payload, which the process's panic hook prints where
+        // the panic happens, is never read.
+        let delivery = async move { redeliver(sets).await };
+        let result = match self
+            .0
+            .handle
+            .spawn(delivery.with_subscriber(self.0.deps.log.clone()))
+            .await
+        {
             Ok(r) => r,
             Err(e) if e.is_panic() => Err("the delivery panicked".to_string()),
             Err(_) => Err("the delivery was cancelled".to_string()),
@@ -289,5 +326,25 @@ impl Redeliverer {
             Err(e) => tracing::warn!(err = %e, "the credentials could not be delivered"),
         }
         drop(claim);
+    }
+}
+
+/// A run in progress. However it ends (a panic in the run included), the next trigger can start a run, and everyone waiting for it is
+/// answered.
+struct Run {
+    me: Redeliverer,
+    tx: watch::Sender<bool>,
+    /// Set when the loop ended normally, having cleared the state itself under the lock that decided it was over.
+    clean: bool,
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        if !self.clean {
+            let mut st = self.me.lock();
+            st.running = None;
+            st.again = false;
+        }
+        let _ = self.tx.send(true);
     }
 }

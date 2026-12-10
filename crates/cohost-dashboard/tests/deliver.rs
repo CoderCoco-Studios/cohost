@@ -22,7 +22,7 @@ use cohost_dashboard::bus::{BoxFut, BusPort};
 use cohost_dashboard::deliver::{Acquire, Redeliver, Redeliverer, RedelivererDeps, Sets};
 use cohost_dashboard::feed::{BusReach, FeedConfig};
 use cohost_dashboard::listeners::Timeouts;
-use cohost_dashboard::stack::{StackConfig, StackOps, StackService, StackServiceOptions};
+use cohost_dashboard::stack::{Refusal, StackConfig, StackOps, StackService, StackServiceOptions};
 use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
 use common::fake_bus::FakeBus;
@@ -168,10 +168,10 @@ fn rig() -> Rig {
     let me = s.clone();
     let acquire: Acquire = Arc::new(move |kind: &str| {
         if me.held.load(Ordering::SeqCst) {
-            return None;
+            return Err(Refusal::Busy);
         }
         me.acquired.lock().unwrap().push(kind.to_string());
-        Some(Box::new(Held(me.clone())))
+        Ok(Box::new(Held(me.clone())))
     });
     let me = s.clone();
     let r = Redeliverer::new(RedelivererDeps {
@@ -225,7 +225,7 @@ impl Rig {
     }
 }
 
-// @spec DSRV-STK-027, DSRV-STK-028, DSRV-STK-031, DSRV-STK-032, STORE-DLV-005
+// @spec DSRV-STK-027, DSRV-STK-028, DSRV-STK-036, DSRV-STK-037, DSRV-STK-031, DSRV-STK-032
 #[tokio::test]
 async fn the_first_run_waits_for_start_and_one_delivery_sees_every_units_newest_heartbeat() {
     let t = rig();
@@ -247,7 +247,7 @@ async fn the_first_run_waits_for_start_and_one_delivery_sees_every_units_newest_
     assert_eq!(line[0]["level"], 30, "an info line");
 }
 
-// @spec DSRV-STK-028, DSRV-STK-029, STORE-DLV-005
+// @spec DSRV-STK-028, DSRV-STK-029
 #[tokio::test]
 async fn a_unit_counts_as_waiting_only_for_a_waiting_heartbeat_received_after_its_last_delivery() {
     let t = rig();
@@ -268,7 +268,7 @@ async fn a_unit_counts_as_waiting_only_for_a_waiting_heartbeat_received_after_it
     assert_eq!(t.delivered_lines("cortex"), 2);
 }
 
-// @spec DSRV-STK-028, DSRV-STK-029, STORE-DLV-005
+// @spec DSRV-STK-028, DSRV-STK-029
 #[tokio::test]
 async fn a_waiting_heartbeat_within_one_interval_of_a_delivery_asks_for_none_and_one_past_it_does()
 {
@@ -299,7 +299,7 @@ async fn a_waiting_heartbeat_within_one_interval_of_a_delivery_asks_for_none_and
     assert_eq!(t.delivered_lines("cortex"), 2);
 }
 
-// @spec DSRV-STK-028, STORE-DLV-005
+// @spec DSRV-STK-028
 #[tokio::test]
 async fn a_heartbeat_that_names_no_interval_is_taken_as_5000_ms() {
     let t = rig();
@@ -320,7 +320,7 @@ async fn a_heartbeat_that_names_no_interval_is_taken_as_5000_ms() {
     assert_eq!(t.calls().last(), Some(&sets(&["cortex"], &[])));
 }
 
-// @spec DSRV-STK-028, STORE-DLV-005
+// @spec DSRV-STK-028, DSRV-STK-036
 #[tokio::test]
 async fn the_sets_hold_waiting_and_ready_by_the_newest_heartbeats_and_a_stopping_unit_is_neither() {
     let t = rig();
@@ -336,7 +336,7 @@ async fn the_sets_hold_waiting_and_ready_by_the_newest_heartbeats_and_a_stopping
     assert_eq!(t.r.sets(), sets(&["b"], &["a", "c"]));
 }
 
-// @spec DSRV-STK-029, STORE-DLV-005
+// @spec DSRV-STK-029
 #[tokio::test]
 async fn a_heartbeat_that_is_not_a_waiting_one_asks_for_no_run() {
     let t = rig();
@@ -349,7 +349,7 @@ async fn a_heartbeat_that_is_not_a_waiting_one_asks_for_no_run() {
     assert_eq!(t.calls().len(), n);
 }
 
-// @spec DSRV-STK-028, DSRV-STK-031, STORE-DLV-005
+// @spec DSRV-STK-028, DSRV-STK-031
 #[tokio::test]
 async fn a_unit_the_delivery_did_not_reach_keeps_waiting_for_the_next_run() {
     let t = rig();
@@ -362,7 +362,7 @@ async fn a_unit_the_delivery_did_not_reach_keeps_waiting_for_the_next_run() {
     assert_eq!(t.delivered_lines("cortex"), 0);
 }
 
-// @spec DSRV-STK-030, STORE-DLV-005
+// @spec DSRV-STK-030
 #[tokio::test]
 async fn a_run_asked_for_while_one_runs_waits_for_it_and_runs_once_more_however_often_it_was_asked()
 {
@@ -400,7 +400,7 @@ async fn a_run_asked_for_while_one_runs_waits_for_it_and_runs_once_more_however_
     assert_eq!(t.released(), 2);
 }
 
-// @spec DSRV-STK-031, STORE-DLV-005
+// @spec DSRV-STK-031
 #[tokio::test]
 async fn a_run_that_finds_the_slot_held_is_skipped_with_nothing_delivered_and_nothing_released() {
     let t = rig();
@@ -418,7 +418,7 @@ async fn a_run_that_finds_the_slot_held_is_skipped_with_nothing_delivered_and_no
     );
 }
 
-// @spec DSRV-STK-032, DSRV-STK-031, STORE-DLV-005
+// @spec DSRV-STK-032, DSRV-STK-031
 #[tokio::test]
 async fn failures_are_logged_as_warnings_and_a_failed_delivery_is_logged_with_the_slot_freed_either_way()
  {
@@ -445,11 +445,11 @@ async fn failures_are_logged_as_warnings_and_a_failed_delivery_is_logged_with_th
     assert_eq!(t.calls().len(), 3);
 }
 
-// @spec DSRV-STK-032, STORE-DLV-005
+// @spec DSRV-STK-032, DSRV-STK-033
 #[tokio::test]
-async fn a_delivery_that_panics_is_logged_and_does_not_stop_the_next_run() {
+async fn a_delivery_that_panics_is_logged_without_its_payload_and_does_not_stop_the_next_run() {
     let dir = tempfile::tempdir().unwrap();
-    let (dispatch, out) = common::logged(dir.path());
+    let (dispatch, out) = common::logged_at(dir.path(), Some("trace"));
     let n = Arc::new(AtomicUsize::new(0));
     let count = n.clone();
     let r = Redeliverer::new(RedelivererDeps {
@@ -457,22 +457,107 @@ async fn a_delivery_that_panics_is_logged_and_does_not_stop_the_next_run() {
             let first = count.fetch_add(1, Ordering::SeqCst) == 0;
             Box::pin(async move {
                 if first {
-                    panic!("boom");
+                    panic!("the panic's payload holds {SECRET}");
                 }
                 Ok(Redelivered::default())
             })
         }),
-        acquire: Arc::new(|_| Some(Box::new(()))),
+        acquire: Arc::new(|_| Ok(Box::new(()))),
         log: dispatch,
         now: Some(Arc::new(|| 1)),
     });
     r.start().await;
-    assert_eq!(
-        lines(&out, "the credentials could not be delivered").len(),
-        1
+    let warned = lines(&out, "the credentials could not be delivered");
+    assert_eq!(warned.len(), 1);
+    assert_eq!(warned[0]["err"], "the delivery panicked");
+    assert!(
+        !out.text().contains(SECRET),
+        "the log holds the payload: {}",
+        out.text()
     );
     r.run().await;
     assert_eq!(n.load(Ordering::SeqCst), 2);
+}
+
+// @spec DSRV-STK-033
+#[tokio::test]
+async fn a_line_logged_inside_a_delivery_goes_to_the_re_deliverers_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let (dispatch, out) = common::logged(dir.path());
+    let r = Redeliverer::new(RedelivererDeps {
+        redeliver: Arc::new(|_| {
+            Box::pin(async {
+                tracing::info!("a line from inside the delivery");
+                Ok(Redelivered::default())
+            })
+        }),
+        acquire: Arc::new(|_| Ok(Box::new(()))),
+        log: dispatch,
+        now: Some(Arc::new(|| 1)),
+    });
+    r.start().await;
+    assert_eq!(lines(&out, "a line from inside the delivery").len(), 1);
+}
+
+// @spec DSRV-STK-030, DSRV-STK-032
+#[tokio::test]
+async fn a_panic_in_the_claim_or_the_run_does_not_stop_the_re_delivery_for_the_life_of_the_process()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let (dispatch, _out) = common::logged(dir.path());
+    let n = Arc::new(AtomicUsize::new(0));
+    let (count, acquires) = (n.clone(), Arc::new(AtomicUsize::new(0)));
+    let tried = acquires.clone();
+    let r = Redeliverer::new(RedelivererDeps {
+        redeliver: Arc::new(move |_| {
+            count.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(Redelivered::default()) })
+        }),
+        acquire: Arc::new(move |_| {
+            if tried.fetch_add(1, Ordering::SeqCst) == 0 {
+                panic!("the claim panicked");
+            }
+            Ok(Box::new(()))
+        }),
+        log: dispatch,
+        now: Some(Arc::new(|| 1)),
+    });
+    // The run that panics answers whoever waits for it.
+    r.start().await;
+    assert_eq!(n.load(Ordering::SeqCst), 0);
+    r.run().await;
+    assert_eq!(
+        n.load(Ordering::SeqCst),
+        1,
+        "the next trigger runs a delivery"
+    );
+    assert_eq!(acquires.load(Ordering::SeqCst), 2);
+}
+
+// @spec DSRV-STK-030
+#[tokio::test]
+async fn idle_waits_for_the_run_in_progress_and_asks_for_no_other() {
+    let t = rig();
+    t.s.hold.store(true, Ordering::SeqCst);
+    let started = tokio::spawn({
+        let r = t.r.clone();
+        async move { r.start().await }
+    });
+    t.r.started().await;
+    t.called(1).await;
+    let idle = tokio::spawn({
+        let r = t.r.clone();
+        async move { r.idle().await }
+    });
+    turns().await;
+    assert!(!idle.is_finished(), "a run is in progress");
+    t.open_all();
+    idle.await.unwrap();
+    started.await.unwrap();
+    assert_eq!(t.calls().len(), 1, "waiting for the run asked for none");
+    // With no run in progress it answers at once.
+    t.r.idle().await;
+    assert_eq!(t.calls().len(), 1);
 }
 
 // ------------------------------------------------------------------------------------------ the slot, the lock and the provisioner
@@ -607,7 +692,7 @@ fn over(
     (r, out, dir)
 }
 
-// @spec DSRV-STK-031, DASH-HOST-STACK-009, STORE-DLV-005
+// @spec DSRV-STK-031, DASH-HOST-STACK-009
 #[tokio::test]
 async fn a_run_holds_the_stack_slot_as_deliver_while_it_delivers_and_frees_it_after() {
     let svc = service(None);
@@ -625,13 +710,13 @@ async fn a_run_holds_the_stack_slot_as_deliver_while_it_delivers_and_frees_it_af
     until(&ops.wake, || svc.busy_kind().is_none()).await;
 }
 
-// @spec DSRV-STK-031, DASH-HOST-STACK-009, STORE-DLV-005
+// @spec DSRV-STK-031, DASH-HOST-STACK-009
 #[tokio::test]
 async fn a_run_is_skipped_while_a_lifecycle_action_or_another_process_holds_the_slot_or_the_lock() {
     let dir = tempfile::tempdir().unwrap();
     let svc = service(Some(lock_in(dir.path(), "dashboard")));
     let ops = Arc::new(FakeOps::default());
-    let (r, _out, _d) = over(&svc, &ops);
+    let (r, out, _d) = over(&svc, &ops);
     // A lifecycle request of this process holds the slot.
     let guard = svc
         .try_acquire("service-restart")
@@ -647,6 +732,12 @@ async fn a_run_is_skipped_while_a_lifecycle_action_or_another_process_holds_the_
     r.run().await;
     assert_eq!(ops.calls(), vec![]);
     assert_eq!(svc.busy_kind(), None, "a refused claim takes no slot");
+    assert!(
+        out.entries()
+            .iter()
+            .all(|e| e["level"].as_u64().unwrap_or(0) < 40),
+        "a busy slot or lock is skipped without a warning"
+    );
     drop(held);
     r.run().await;
     assert_eq!(
@@ -656,9 +747,9 @@ async fn a_run_is_skipped_while_a_lifecycle_action_or_another_process_holds_the_
     );
 }
 
-// @spec DSRV-STK-031, DSRV-STK-012, STORE-DLV-005
+// @spec DSRV-STK-031, DSRV-STK-012
 #[tokio::test]
-async fn a_lock_that_cannot_be_taken_at_all_skips_the_run_takes_no_slot_and_the_next_run_tries_again()
+async fn a_lock_that_cannot_be_taken_at_all_skips_the_run_takes_no_slot_warns_once_per_run_and_the_next_run_tries_again()
  {
     let dir = tempfile::tempdir().unwrap();
     let blocked = dir.path().join("blocked");
@@ -667,18 +758,32 @@ async fn a_lock_that_cannot_be_taken_at_all_skips_the_run_takes_no_slot_and_the_
     let ops = Arc::new(FakeOps::default());
     let (r, out, _d) = over(&svc, &ops);
     r.start().await;
-    r.run().await;
     assert_eq!(ops.calls(), vec![]);
     assert_eq!(svc.busy_kind(), None);
-    assert!(
-        out.entries()
-            .iter()
-            .all(|e| e["level"].as_u64().unwrap_or(0) < 40),
-        "no warning is logged for it"
+    let warned = lines(&out, "the credentials could not be delivered");
+    assert_eq!(warned.len(), 1, "one warning for the one run: {warned:?}");
+    assert_eq!(warned[0]["level"], 40);
+    assert_eq!(
+        warned[0]["err"],
+        format!(
+            "Error: EEXIST: file already exists, mkdir '{}'",
+            blocked.display()
+        ),
+        "the text a lifecycle request's refusal carries (DSRV-STK-017)"
+    );
+    r.run().await;
+    assert_eq!(
+        lines(&out, "the credentials could not be delivered").len(),
+        2
     );
     std::fs::remove_file(&blocked).unwrap();
     r.run().await;
     assert_eq!(ops.calls().len(), 1);
+    assert_eq!(
+        lines(&out, "the credentials could not be delivered").len(),
+        2,
+        "a run that can take the lock warns of nothing"
+    );
 }
 
 // --- the provisioner over a fake docker and a fake credential source
@@ -700,10 +805,34 @@ impl CredentialSource for FakeSource {
     }
 }
 
+/// How the fake docker's `exec` ends, as the control crate's real executor ends a failed command: the status or the signal, or the timeout.
+#[derive(Clone, Copy)]
+struct Ends {
+    code: Option<i32>,
+    why: &'static str,
+    killed: bool,
+}
+
+impl Ends {
+    /// The error `ProcessExec` builds for `docker <args>` (`Command failed: <command line> (<why>)`, the program's output and status).
+    fn error(self, args: &[String]) -> ExecError {
+        ExecError {
+            stderr: "sh: 1: cannot create /run/cohost: Permission denied\n".into(),
+            code: self.code,
+            killed: self.killed,
+            ..ExecError::new(format!(
+                "Command failed: docker {} ({})",
+                args.join(" "),
+                self.why
+            ))
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 struct FakeDocker {
     inputs: Arc<Mutex<Vec<String>>>,
-    fail_with: Arc<Mutex<Option<ExecError>>>,
+    fail_with: Arc<Mutex<Option<Ends>>>,
 }
 
 impl DockerRun for FakeDocker {
@@ -731,8 +860,8 @@ impl DockerRun for FakeDocker {
                         .lock()
                         .unwrap()
                         .push(opts.input.clone().unwrap_or_default());
-                    match this.fail_with.lock().unwrap().clone() {
-                        Some(e) => Err(e),
+                    match *this.fail_with.lock().unwrap() {
+                        Some(e) => Err(e.error(&args)),
                         None => out(""),
                     }
                 }
@@ -742,17 +871,20 @@ impl DockerRun for FakeDocker {
     }
 }
 
-// @spec DSRV-STK-033, STORE-DLV-005
+// @spec DSRV-STK-033
 #[tokio::test]
 async fn no_log_line_holds_a_credential_value_though_the_delivery_wrote_one_and_failed() {
     for failure in [
-        ExecError {
+        Ends {
             code: Some(126),
-            ..ExecError::new(
-                "Command failed: docker exec -i c00000000000 sh -c umask 077 (exit 126)",
-            )
+            why: "exit 126",
+            killed: false,
         },
-        ExecError::new("Command failed: docker exec -i c00000000000 sh -c umask 077 (timed out)"),
+        Ends {
+            code: None,
+            why: "timed out",
+            killed: true,
+        },
     ] {
         let root = tempfile::tempdir().unwrap();
         let docker = FakeDocker::default();
@@ -765,13 +897,22 @@ async fn no_log_line_holds_a_credential_value_though_the_delivery_wrote_one_and_
             manifest: None,
         });
         let dir = tempfile::tempdir().unwrap();
-        let (dispatch, out) = common::logged(dir.path());
+        let (dispatch, out) = common::logged_at(dir.path(), Some("trace"));
+        let returned: Arc<Mutex<Vec<Redelivered>>> = Arc::default();
+        let kept = returned.clone();
         let r = Redeliverer::new(RedelivererDeps {
             redeliver: Arc::new(move |g: Sets| {
-                let prov = prov.clone();
-                Box::pin(async move { Ok(prov.redeliver(&g.waiting, &g.ready).await) })
+                let (prov, kept) = (prov.clone(), kept.clone());
+                Box::pin(async move {
+                    let r = prov.redeliver(&g.waiting, &g.ready).await;
+                    kept.lock().unwrap().push(Redelivered {
+                        delivered: r.delivered.clone(),
+                        failures: r.failures.clone(),
+                    });
+                    Ok(r)
+                })
             }),
-            acquire: Arc::new(|_| Some(Box::new(()))),
+            acquire: Arc::new(|_| Ok(Box::new(()))),
             log: dispatch,
             now: None,
         });
@@ -787,12 +928,43 @@ async fn no_log_line_holds_a_credential_value_though_the_delivery_wrote_one_and_
             text.contains("the credentials of cortex could not be delivered"),
             "{text}"
         );
+        assert!(text.contains("Command failed: ") || text.contains("docker exec exited"));
         assert!(!text.contains(SECRET), "a log line holds the value: {text}");
+        let returned = returned.lock().unwrap();
+        assert_eq!(returned.len(), 1);
+        assert_eq!(returned[0].failures.len(), 1);
+        let shown = format!("{returned:?}");
+        assert!(
+            !shown.contains(SECRET),
+            "a returned value holds it: {shown}"
+        );
+        assert!(
+            !format!("{:?}", failure.error(&["exec".to_string()])).contains(SECRET),
+            "the error holds it"
+        );
+        assert!(
+            !everything_under(dir.path()).contains(SECRET),
+            "the log file holds it"
+        );
         assert!(
             std::fs::read_dir(root.path()).unwrap().count() > 0,
             "the control plane recorded under the temporary root only"
         );
     }
+}
+
+/// The text of every file under `dir`.
+fn everything_under(dir: &Path) -> String {
+    let mut all = String::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            all.push_str(&everything_under(&path));
+        } else {
+            all.push_str(&String::from_utf8_lossy(&std::fs::read(&path).unwrap()));
+        }
+    }
+    all
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the server
@@ -813,7 +985,7 @@ fn free_port() -> u16 {
         .port()
 }
 
-fn world(dashboard: Value) -> World {
+fn world(dashboard: Value, secrets: &[(&str, &str)]) -> World {
     let base = tempfile::tempdir().unwrap();
     let data = base.path().join("data");
     let keys = base.path().join("key");
@@ -840,6 +1012,12 @@ fn world(dashboard: Value) -> World {
     });
     let change = StoreChange {
         sections: sections.as_object().cloned(),
+        secrets: (!secrets.is_empty()).then(|| {
+            secrets
+                .iter()
+                .map(|(k, v)| (k.to_string(), Some(v.to_string())))
+                .collect()
+        }),
         ..StoreChange::default()
     };
     assert!(matches!(
@@ -876,17 +1054,29 @@ struct Up {
 /// A server on two free ports and an in-memory bus, over the given stack config (`None`: no stack); `seed` is called with the bus
 /// before the server starts, so its heartbeats are the feed's seed.
 async fn server(stack: impl Fn(&Path) -> Option<StackConfig>, seed: impl Fn(&FakeBus)) -> Up {
+    server_with(stack, seed, &[]).await
+}
+
+/// `server`, with the settings store holding the given secrets (`path`, value).
+async fn server_with(
+    stack: impl Fn(&Path) -> Option<StackConfig>,
+    seed: impl Fn(&FakeBus),
+    secrets: &[(&str, &str)],
+) -> Up {
     for _ in 0..10 {
         let (port, lan_port) = (free_port(), free_port());
         if port == lan_port {
             continue;
         }
-        let w = world(json!({"port": port, "lan_port": lan_port, "allowed_hosts": ["streampc"]}));
+        let w = world(
+            json!({"port": port, "lan_port": lan_port, "allowed_hosts": ["streampc"]}),
+            secrets,
+        );
         let bin = bin_with(&["docker"]);
         let bus = FakeBus::new();
         seed(&bus);
         let log = tempfile::tempdir().unwrap();
-        let (dispatch, out) = common::logged(log.path());
+        let (dispatch, out) = common::logged_at(log.path(), Some("trace"));
         let options = Options {
             flags: DashboardFlags::default(),
             data_dir: Some(w.data.clone()),
@@ -980,7 +1170,7 @@ fn status_of(services: &[&str]) -> StackStatus {
     }
 }
 
-// @spec DSRV-STK-026, STORE-DLV-005
+// @spec DSRV-STK-026
 #[tokio::test]
 async fn a_server_without_a_stack_has_no_re_delivery_and_one_with_a_stack_has_one() {
     let none = server(|_| None, |_| {}).await;
@@ -992,7 +1182,7 @@ async fn a_server_without_a_stack_has_no_re_delivery_and_one_with_a_stack_has_on
     some.handle.stop().await;
 }
 
-// @spec DSRV-STK-027, DSRV-STK-028, DSRV-STK-032, STORE-DLV-005, DASH-SRV-HTTP-012
+// @spec DSRV-STK-027, DSRV-STK-028, DSRV-STK-037, DSRV-STK-032, STORE-DLV-005, DASH-SRV-HTTP-012
 #[tokio::test]
 async fn after_the_heartbeat_seed_the_server_re_delivers_to_the_units_waiting_for_credentials_logging_each()
  {
@@ -1016,7 +1206,7 @@ async fn after_the_heartbeat_seed_the_server_re_delivers_to_the_units_waiting_fo
     up.handle.stop().await;
 }
 
-// @spec DSRV-STK-027, STORE-DLV-005
+// @spec DSRV-STK-027
 #[tokio::test]
 async fn a_server_stopped_before_the_heartbeat_seed_made_one_makes_no_run() {
     let ops = Arc::new(FakeOps::default());
@@ -1028,7 +1218,7 @@ async fn a_server_stopped_before_the_heartbeat_seed_made_one_makes_no_run() {
     assert_eq!(ops.calls(), vec![]);
 }
 
-// @spec DSRV-STK-029, STORE-DLV-005
+// @spec DSRV-STK-029
 #[tokio::test]
 async fn a_live_waiting_heartbeat_and_a_change_of_the_stack_snapshot_each_ask_for_a_run() {
     let ops = Arc::new(FakeOps::default());
@@ -1067,7 +1257,7 @@ async fn a_live_waiting_heartbeat_and_a_change_of_the_stack_snapshot_each_ask_fo
     up.handle.stop().await;
 }
 
-// @spec DSRV-STK-034, DSRV-STK-015, STORE-DLV-005
+// @spec DSRV-STK-034, DSRV-STK-015
 #[tokio::test]
 async fn stopping_the_server_neither_waits_for_a_run_in_progress_nor_cancels_it_and_asks_for_no_more()
  {
@@ -1106,6 +1296,8 @@ struct Script {
     calls: Arc<Mutex<Vec<Call>>>,
     /// The containers `compose ps` lists, as `inspect` lines.
     containers: Arc<Mutex<Vec<String>>>,
+    /// How the `docker exec` of a delivery ends, when it does not succeed.
+    exec_fails: Arc<Mutex<Option<Ends>>>,
 }
 
 impl Script {
@@ -1148,6 +1340,11 @@ impl Exec for Script {
         if args.first().map(String::as_str) == Some("inspect") {
             return out(lines.join("\n"));
         }
+        if args.first().map(String::as_str) == Some("exec")
+            && let Some(ends) = *self.exec_fails.lock().unwrap()
+        {
+            return Err(ends.error(args));
+        }
         out(String::new())
     }
 }
@@ -1162,7 +1359,7 @@ fn with_script(script: &Script, path: Option<&Path>) -> StackConfig {
     c
 }
 
-// @spec DSRV-STK-035, DSRV-STK-032, STORE-DLV-005
+// @spec DSRV-STK-035, DSRV-STK-032
 #[tokio::test]
 async fn the_real_stack_finds_docker_first_and_answers_the_builders_reason_as_the_only_failure() {
     let script = Script::default();
@@ -1197,26 +1394,83 @@ async fn the_real_stack_finds_docker_first_and_answers_the_builders_reason_as_th
     up.handle.stop().await;
 }
 
-// @spec DSRV-STK-035, DSRV-STK-033, STORE-DLV-005
-#[tokio::test]
-async fn the_real_stack_delivers_through_the_provisioner_over_the_scripted_executor() {
-    let script = Script::default();
+/// The server over the scripted executor with one `tts-pocket` container and `SECRET` stored where the provisioner reads it.
+async fn pocket_server(script: &Script) -> Up {
     script
         .containers
         .lock()
         .unwrap()
         .push("c00000000000 /cohost-tts-pocket-1 tts-pocket 2026-01-01T00:00:00Z true".into());
     let s = script.clone();
-    let up = server(move |bin| Some(with_script(&s, Some(bin))), |_| {}).await;
+    server_with(
+        move |bin| Some(with_script(&s, Some(bin))),
+        |_| {},
+        &[("voice.pocket.hf_token", SECRET)],
+    )
+    .await
+}
+
+/// Asserts that `SECRET` is in none of the server's log lines, none of its log files and not in its deliveries file.
+fn assert_secret_nowhere(up: &Up) {
+    let text = up.out.text();
+    assert!(!text.contains(SECRET), "a log line holds the value: {text}");
+    let files = everything_under(up._log.path());
+    assert!(!files.contains(SECRET), "a log file holds the value");
+    let deliveries = up._world.data.join("data/control/deliveries.json");
+    if let Ok(recorded) = std::fs::read_to_string(&deliveries) {
+        assert!(!recorded.contains(SECRET), "the deliveries file holds it");
+    }
+}
+
+// @spec DSRV-STK-035, DSRV-STK-033, STORE-DLV-005
+#[tokio::test]
+async fn the_real_stack_delivers_through_the_provisioner_over_the_scripted_executor() {
+    let script = Script::default();
+    let up = pocket_server(&script).await;
     poll(|| !lines(&up.out, "delivered credentials to tts-pocket").is_empty()).await;
     let execs = script.execs();
     assert_eq!(execs.len(), 1, "{execs:?}");
     assert_eq!(execs[0].0[..3], ["exec", "-i", "c00000000000"]);
     assert_eq!(execs[0].0.last().map(String::as_str), Some(POCKET_SCRIPT));
     assert_eq!(
+        execs[0].1.as_deref(),
+        Some(SECRET),
+        "the stored value reached the container's input"
+    );
+    assert_eq!(
         lines(&up.out, "delivered credentials to tts-pocket").len(),
         1
     );
-    assert!(!up.out.text().contains(SECRET));
+    assert_secret_nowhere(&up);
+    let deliveries = up._world.data.join("data/control/deliveries.json");
+    assert!(
+        std::fs::read_to_string(deliveries)
+            .unwrap()
+            .contains("tts-pocket"),
+        "the delivery was recorded"
+    );
+    up.handle.stop().await;
+}
+
+// @spec DSRV-STK-035, DSRV-STK-033
+#[tokio::test]
+async fn the_real_stack_keeps_a_stored_value_out_of_the_log_when_the_delivery_fails() {
+    let script = Script::default();
+    *script.exec_fails.lock().unwrap() = Some(Ends {
+        code: Some(1),
+        why: "exit 1",
+        killed: false,
+    });
+    let up = pocket_server(&script).await;
+    let failure = "the credentials of tts-pocket could not be delivered (docker exec exited 1)";
+    poll(|| !lines(&up.out, failure).is_empty()).await;
+    let execs = script.execs();
+    assert_eq!(
+        execs[0].1.as_deref(),
+        Some(SECRET),
+        "the value was written to the input that failed"
+    );
+    assert!(lines(&up.out, failure)[0]["level"] == 40);
+    assert_secret_nowhere(&up);
     up.handle.stop().await;
 }

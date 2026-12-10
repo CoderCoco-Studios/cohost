@@ -1634,13 +1634,11 @@ async fn over_script(script: &Script, setup: Setup) -> Up {
     // before the test counts what the executor was asked.
     let redeliverer = up.handle.redeliverer().expect("a stack").clone();
     tokio::time::timeout(Duration::from_secs(30), async {
-        while !redeliverer.is_live() {
-            tokio::task::yield_now().await;
-        }
+        redeliverer.started().await;
+        redeliverer.idle().await;
     })
     .await
-    .expect("the re-delivery started");
-    redeliverer.run().await;
+    .expect("the re-delivery started and ended its run");
     up
 }
 

@@ -1,5 +1,5 @@
 //! Config recovery mode's listener over real sockets. Ported from `services/dashboard/test/recovery-listener.test.ts` (DASH-HOST-RCV-001
-//! to -003) with the rules of the crate (DSRV-RCV-003, DSRV-HTTP-004). Every store and path is in a fresh temporary directory.
+//! to -003) with the rules of the crate (DSRV-RCV-003, DSRV-HTTP-005; the limits of DSRV-HTTP-004 are in `listener_limits.rs`). Every store and path is in a fresh temporary directory.
 mod common;
 mod recovery_site;
 use axum::Router;
@@ -10,7 +10,7 @@ use common::*;
 use recovery_site::*;
 use serde_json::json;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -181,74 +181,6 @@ async fn boot(router: Router) -> cohost_dashboard::listeners::RecoveryListener {
     .unwrap()
 }
 
-// @spec DSRV-HTTP-004
-#[tokio::test]
-async fn the_recovery_listener_answers_408_and_closes_when_a_header_block_has_not_arrived_in_time()
-{
-    let (router, hits) = reading();
-    let l = boot(router).await;
-    let mut s = TcpStream::connect(l.addr).await.unwrap();
-    let started = Instant::now();
-    s.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n")
-        .await
-        .unwrap();
-    let mut buf = Vec::new();
-    let _ = tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut buf)).await;
-    let waited = started.elapsed();
-    let r = parse_response(&buf);
-    assert_eq!(r.status, 408, "{r:?}");
-    assert_eq!(r.header("connection").as_deref(), Some("close"));
-    assert!(
-        waited >= Duration::from_millis(300),
-        "no earlier than the limit: {waited:?}"
-    );
-    assert!(waited < Duration::from_secs(5), "soon after it: {waited:?}");
-    assert!(hits.lock().unwrap().is_empty());
-    l.stop().await;
-}
-
-// @spec DSRV-HTTP-004
-#[tokio::test]
-async fn the_recovery_listener_answers_408_when_a_request_has_not_arrived_whole_in_time_body_included()
- {
-    let (router, hits) = reading();
-    let l = boot(router).await;
-    let mut s = TcpStream::connect(l.addr).await.unwrap();
-    let started = Instant::now();
-    s.write_all(b"POST /sink HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 100\r\n\r\nabc")
-        .await
-        .unwrap();
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 512];
-    loop {
-        match tokio::time::timeout(Duration::from_millis(100), s.read(&mut chunk)).await {
-            Ok(Ok(0) | Err(_)) => break,
-            Ok(Ok(n)) => buf.extend_from_slice(&chunk[..n]),
-            Err(_) => {
-                let _ = s.write_all(b"x").await;
-            }
-        }
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "never answered"
-        );
-    }
-    let waited = started.elapsed();
-    let r = parse_response(&buf);
-    assert_eq!(r.status, 408, "{r:?}");
-    assert_eq!(r.header("connection").as_deref(), Some("close"));
-    assert!(
-        waited >= Duration::from_millis(1000),
-        "no earlier than the limit: {waited:?}"
-    );
-    assert!(waited < Duration::from_secs(5), "soon after it: {waited:?}");
-    assert!(
-        hits.lock().unwrap().is_empty(),
-        "the request was never whole"
-    );
-    l.stop().await;
-}
-
 // @spec DSRV-HTTP-004, DSRV-HTTP-005
 #[tokio::test]
 async fn a_whole_request_is_answered_and_a_kept_alive_connection_that_idles_is_closed_without_an_answer()
@@ -264,62 +196,5 @@ async fn a_whole_request_is_answered_and_a_kept_alive_connection_that_idles_is_c
     let mut rest = Vec::new();
     let _ = tokio::time::timeout(Duration::from_secs(5), s.read_to_end(&mut rest)).await;
     assert!(rest.is_empty(), "closed without a word: {rest:?}");
-    l.stop().await;
-}
-
-/// A response body fed from a channel, so a test chooses when each chunk is sent.
-struct Fed(tokio::sync::mpsc::Receiver<axum::body::Bytes>);
-
-impl hyper::body::Body for Fed {
-    type Data = axum::body::Bytes;
-    type Error = std::convert::Infallible;
-    fn poll_frame(
-        mut self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
-        self.0
-            .poll_recv(cx)
-            .map(|c| c.map(|b| Ok(hyper::body::Frame::data(b))))
-    }
-}
-
-// @spec DSRV-HTTP-004
-#[tokio::test]
-async fn the_recovery_listeners_request_limit_closes_without_a_408_once_the_response_has_started() {
-    let router = Router::new().fallback(|_req: Request| async move {
-        let (tx, rx) = tokio::sync::mpsc::channel(4);
-        tokio::spawn(async move {
-            let _ = tx.send("part1".into()).await;
-            tokio::time::sleep(Duration::from_secs(3)).await;
-            let _ = tx.send("part2".into()).await;
-        });
-        axum::response::Response::new(axum::body::Body::new(Fed(rx)))
-    });
-    let l = boot(router).await;
-    let mut s = TcpStream::connect(l.addr).await.unwrap();
-    let started = Instant::now();
-    // The request never arrives whole (3 of 100 body bytes), but the handler has answered and begun its body.
-    s.write_all(b"POST /sink HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 100\r\n\r\nabc")
-        .await
-        .unwrap();
-    let mut buf = Vec::new();
-    let _ = tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut buf)).await;
-    let text = String::from_utf8_lossy(&buf).to_string();
-    assert!(text.starts_with("HTTP/1.1 200"), "{text:?}");
-    assert!(
-        text.contains("part1"),
-        "the started body was sent: {text:?}"
-    );
-    assert!(
-        !text.contains("408"),
-        "no 408 inside a started response: {text:?}"
-    );
-    assert!(!text.contains("part2"), "closed at the limit: {text:?}");
-    assert!(
-        started.elapsed() >= Duration::from_millis(1000)
-            && started.elapsed() < Duration::from_secs(3),
-        "closed at the request limit: {:?}",
-        started.elapsed()
-    );
     l.stop().await;
 }

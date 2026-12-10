@@ -330,12 +330,70 @@ pub fn spawn_opener(cmd: &str, args: &[String]) -> SpawnOutcome {
     }
 }
 
-/// The opener the binary hands the library for `--open`: the platform's, run on a thread of its own so the server never waits on it.
-pub fn platform_open() -> crate::server::Open {
-    std::sync::Arc::new(|url: &str, warn| {
+/// Starts the opener program: `spawn_opener`, or a test's.
+pub type SpawnFn = std::sync::Arc<dyn Fn(&str, &[String]) -> SpawnOutcome + Send + Sync>;
+
+/// Whether the decision to start an opener has been taken: `Ok`, or the reason it is refused.
+pub type OpenGate = std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
+
+/// `Err` with the reason unless a browser opener may be started: only a process that `main` of the binary armed starts one, and in a test run
+/// only when the `PATH` the opener would be found on lies under a temporary directory that vouches for it, as the Docker programs' does
+/// (`refuse_outside_temp`). A pure function of its inputs (DSRV-LOC-012, DSRV-LOC-013).
+// @spec DSRV-LOC-012, DSRV-LOC-013
+pub fn open_refusal(
+    armed: bool,
+    test_run: bool,
+    path: Option<&str>,
+    temp: &std::path::Path,
+    around: &crate::locations::Surroundings,
+) -> Result<(), String> {
+    if !armed {
+        return Err(
+            "the process is not armed, so it never starts a browser opener: only the binary's main arms it".into(),
+        );
+    }
+    crate::stack::refuse_outside_temp(path, temp, test_run, around)
+        .map_err(|why| format!("COHOST_TEST_ENV is set: {why}"))
+}
+
+/// The decision of this process, from what it is and where it stands.
+pub fn process_open_gate() -> Result<(), String> {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let armed = crate::locations::armed();
+    let test_run = crate::locations::test_run_of(armed, std::env::var_os("COHOST_TEST_ENV"), &exe);
+    let path = std::env::var("PATH").ok();
+    open_refusal(
+        armed,
+        test_run,
+        path.as_deref(),
+        &std::env::temp_dir(),
+        &crate::locations::Surroundings::of_process(),
+    )
+}
+
+/// An opener over `spawn` that asks `gate` first: a refusal starts nothing and is one warning that names the reason and never the link,
+/// which carries a one-time nonce. Allowed, the program runs on a thread of its own, so the server never waits on it.
+// @spec DSRV-LOC-012, DSRV-LOC-013, DASH-SHELL-UNL-014, DASH-SHELL-UNL-015
+pub fn open_through(spawn: SpawnFn, gate: OpenGate) -> crate::server::Open {
+    std::sync::Arc::new(move |url: &str, warn| {
+        if let Err(why) = gate() {
+            warn(&format!(
+                "--open: the browser was not opened ({why}); {FALLBACK}"
+            ));
+            return;
+        }
         let url = url.to_string();
+        let spawn = spawn.clone();
         std::thread::spawn(move || {
-            open_in_browser(&url, &ThisHost, &spawn_opener, &|m| warn(m));
+            open_in_browser(&url, &ThisHost, &*spawn, &|m| warn(m));
         });
     })
+}
+
+/// The opener the binary hands the library for `--open`: the platform's, subject to the arm and the rules of a test run.
+pub fn platform_open() -> crate::server::Open {
+    open_through(
+        std::sync::Arc::new(spawn_opener),
+        std::sync::Arc::new(process_open_gate),
+    )
 }

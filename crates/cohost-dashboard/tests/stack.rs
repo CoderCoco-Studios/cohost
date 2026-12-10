@@ -19,10 +19,11 @@ use cohost_dashboard::bus::{BoxFut, BusPort};
 use cohost_dashboard::config::{ConfigHost, Outcome};
 use cohost_dashboard::feed::{BusReach, FeedConfig, StackSource};
 use cohost_dashboard::listeners::Timeouts;
+use cohost_dashboard::locations::Surroundings;
 use cohost_dashboard::stack::{
-    Derive, LoopGuard, NOT_PROBED, Read, Refusal, Sleep, StackConfig, StackContext, StackOps,
-    StackService, StackServiceOptions, StoreStackReader, derivation_over, is_test_harness,
-    lossy_env, process_ops, read_settings, refuse_outside_temp, settings_from,
+    Derive, LoopGuard, NOT_PROBED, Read, Refusal, Sleep, StackConfig, StackOps, StackService,
+    StackServiceOptions, StoreStackReader, derivation_over, is_test_harness, lossy_env,
+    read_settings, refuse_outside_temp, settings_from, stack_refusal,
 };
 use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::error::StoreError;
@@ -1110,16 +1111,19 @@ fn bin_in(base: &Path, name: &str, files: &[(&str, u32)]) -> PathBuf {
 }
 
 fn refused(path: &str, temp: &Path) -> String {
-    refuse_outside_temp(Some(path), temp, true).expect_err(path)
+    refuse_outside_temp(Some(path), temp, true, &Surroundings::default()).expect_err(path)
 }
 
 // @spec DSRV-STK-002
 #[test]
 fn outside_a_test_run_the_guard_judges_nothing() {
     let (_t, temp) = temp_dir();
-    assert_eq!(refuse_outside_temp(None, &temp, false), Ok(()));
     assert_eq!(
-        refuse_outside_temp(Some("/usr/bin:rel"), &temp, false),
+        refuse_outside_temp(None, &temp, false, &Surroundings::default()),
+        Ok(())
+    );
+    assert_eq!(
+        refuse_outside_temp(Some("/usr/bin:rel"), &temp, false, &Surroundings::default()),
         Ok(())
     );
 }
@@ -1129,7 +1133,7 @@ fn outside_a_test_run_the_guard_judges_nothing() {
 fn a_test_run_with_no_path_or_an_empty_one_is_refused() {
     let (_t, temp) = temp_dir();
     assert!(
-        refuse_outside_temp(None, &temp, true)
+        refuse_outside_temp(None, &temp, true, &Surroundings::default())
             .unwrap_err()
             .contains("PATH")
     );
@@ -1143,13 +1147,26 @@ fn every_entry_of_the_path_must_be_a_directory_under_the_temporary_directory_wha
     let inside = bin_in(&temp, "bin", &[("docker", 0o755)]);
     let plain = bin_in(&temp, "plain", &[]);
     assert_eq!(
-        refuse_outside_temp(Some(inside.to_str().unwrap()), &temp, true),
+        refuse_outside_temp(
+            Some(inside.to_str().unwrap()),
+            &temp,
+            true,
+            &Surroundings::default()
+        ),
         Ok(())
     );
     let two = format!("{}:{}", inside.display(), plain.display());
-    assert_eq!(refuse_outside_temp(Some(&two), &temp, true), Ok(()));
     assert_eq!(
-        refuse_outside_temp(Some(temp.to_str().unwrap()), &temp, true),
+        refuse_outside_temp(Some(&two), &temp, true, &Surroundings::default()),
+        Ok(())
+    );
+    assert_eq!(
+        refuse_outside_temp(
+            Some(temp.to_str().unwrap()),
+            &temp,
+            true,
+            &Surroundings::default()
+        ),
         Ok(()),
         "the temporary directory itself"
     );
@@ -1213,7 +1230,12 @@ fn an_entry_that_is_a_link_out_of_the_temporary_directory_is_refused_and_one_tha
     let in_link = temp.join("inlink");
     std::os::unix::fs::symlink(&real, &in_link).unwrap();
     assert_eq!(
-        refuse_outside_temp(Some(in_link.to_str().unwrap()), &temp, true),
+        refuse_outside_temp(
+            Some(in_link.to_str().unwrap()),
+            &temp,
+            true,
+            &Surroundings::default()
+        ),
         Ok(())
     );
 }
@@ -1242,7 +1264,12 @@ fn each_docker_program_in_an_entry_must_itself_resolve_under_the_temporary_direc
         let ok = bin_in(&temp, &format!("ok-{name}"), &[("real", 0o755)]);
         std::os::unix::fs::symlink(ok.join("real"), ok.join(name)).unwrap();
         assert_eq!(
-            refuse_outside_temp(Some(ok.to_str().unwrap()), &temp, true),
+            refuse_outside_temp(
+                Some(ok.to_str().unwrap()),
+                &temp,
+                true,
+                &Surroundings::default()
+            ),
             Ok(()),
             "{name}"
         );
@@ -1265,23 +1292,6 @@ fn a_temporary_directory_that_is_the_root_or_cannot_be_resolved_refuses_every_pa
     assert!(refused(inside.to_str().unwrap(), &gone).contains("temporary directory"));
 }
 
-fn context(env: BTreeMap<String, String>) -> (tempfile::TempDir, StackContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = open_store(dir.path());
-    let root = dir.path().to_path_buf();
-    let ctx = StackContext {
-        data_dir: root.clone(),
-        key_file: None,
-        advanced: false,
-        bus: Default::default(),
-        service: Default::default(),
-        root,
-        store,
-        env,
-    };
-    (dir, ctx)
-}
-
 /// A directory holding an executable `docker` that nothing here ever runs.
 fn bin_with(names: &[&str]) -> tempfile::TempDir {
     let d = tempfile::tempdir().unwrap();
@@ -1301,31 +1311,54 @@ const BINARY: &str = "/work/cohost/target/debug/cohost-dashboard";
 
 // @spec DSRV-STK-002, DSRV-STK-007
 #[test]
-fn the_real_executor_is_built_only_when_a_test_run_accepts_the_path_and_the_process_is_no_test_harness_and_building_it_runs_nothing()
+fn an_armed_test_run_accepts_only_a_path_under_the_temporary_directory_and_outside_a_test_run_the_path_is_not_judged()
  {
     let (_t, temp) = temp_dir();
     let inside = bin_in(&temp, "bin", &[]);
     let elsewhere = tempfile::tempdir().unwrap();
-    let (_d, bad) = context(path_env(elsewhere.path().to_str().unwrap()));
-    let Err(why) = process_ops(&bad, true, &temp, Path::new(BINARY)) else {
+    let around = Surroundings::default();
+    let bad = elsewhere.path().to_str().unwrap();
+    let Err(why) = stack_refusal(true, true, Path::new(BINARY), Some(bad), &temp, &around) else {
         panic!("a test run must refuse a PATH outside the temporary directory");
     };
     assert!(why.contains("COHOST_TEST_ENV"), "{why}");
-    assert!(why.contains(elsewhere.path().to_str().unwrap()), "{why}");
-    let (_d2, ok) = context(path_env(inside.to_str().unwrap()));
-    assert!(process_ops(&ok, true, &temp, Path::new(BINARY)).is_ok());
-    // Outside a test run the PATH is not judged; the executor is built and building it starts no program.
-    let (_d3, any) = context(path_env(elsewhere.path().to_str().unwrap()));
-    assert!(process_ops(&any, false, &temp, Path::new(BINARY)).is_ok());
+    assert!(why.contains(bad), "{why}");
+    let ok = inside.to_str().unwrap();
+    assert!(stack_refusal(true, true, Path::new(BINARY), Some(ok), &temp, &around).is_ok());
+    // Outside a test run the PATH is not judged.
+    assert!(stack_refusal(true, false, Path::new(BINARY), Some(bad), &temp, &around).is_ok());
 }
 
 // @spec DSRV-STK-006
+#[test]
+fn a_process_that_is_not_armed_is_refused_the_real_executor_whatever_else_holds() {
+    let (_t, temp) = temp_dir();
+    let inside = bin_in(&temp, "bin", &[]);
+    let ok = inside.to_str().unwrap();
+    for test_run in [false, true] {
+        let Err(why) = stack_refusal(
+            false,
+            test_run,
+            Path::new(BINARY),
+            Some(ok),
+            &temp,
+            &Surroundings::default(),
+        ) else {
+            panic!("an unarmed process must never get the real executor (test_run={test_run})");
+        };
+        assert!(why.contains("not armed"), "{why}");
+    }
+}
+
+// @spec DSRV-STK-038
 #[test]
 fn a_test_harness_binary_is_recognised_by_its_place_under_a_profiles_deps_directory() {
     for yes in [
         "/work/cohost/target/debug/deps/stack-0123456789abcdef",
         "target/release/deps/stack-1",
         "/work/cohost/target/x86_64-unknown-linux-gnu/debug/deps/cohost_dashboard-9f",
+        // A split build directory (cargo's `build-dir`): the harness is not under `deps`, and its name ends in the metadata hash.
+        "/work/cohost/target/debug/build/cohost-dashboard/b3ef624ffc290e90/out/start-b3ef624ffc290e90",
     ] {
         assert!(is_test_harness(Path::new(yes)), "{yes}");
     }
@@ -1334,6 +1367,7 @@ fn a_test_harness_binary_is_recognised_by_its_place_under_a_profiles_deps_direct
         "/work/cohost/target/release/cohost-dashboard",
         "/usr/local/bin/cohost-dashboard",
         "/deps/cohost-dashboard",
+        "/work/cohost/target/debug/cohost-dashboard-0123",
         "cohost-dashboard",
         "/",
         "",
@@ -1342,15 +1376,22 @@ fn a_test_harness_binary_is_recognised_by_its_place_under_a_profiles_deps_direct
     }
 }
 
-// @spec DSRV-STK-006
+// @spec DSRV-STK-038
 #[test]
-fn the_real_executor_is_refused_in_a_test_harness_whatever_the_environment_says() {
+fn an_armed_process_that_is_a_test_harness_binary_is_refused_the_real_executor_whatever_the_environment_says()
+ {
     let (_t, temp) = temp_dir();
     let inside = bin_in(&temp, "bin", &[]);
     let harness = Path::new("/work/cohost/target/debug/deps/stack-0123456789abcdef");
     for test_run in [false, true] {
-        let (_d, ctx) = context(path_env(inside.to_str().unwrap()));
-        let Err(why) = process_ops(&ctx, test_run, &temp, harness) else {
+        let Err(why) = stack_refusal(
+            true,
+            test_run,
+            harness,
+            Some(inside.to_str().unwrap()),
+            &temp,
+            &Surroundings::default(),
+        ) else {
             panic!("a test harness must never get the real executor");
         };
         assert!(why.contains("test harness"), "{why}");
@@ -1358,14 +1399,42 @@ fn the_real_executor_is_refused_in_a_test_harness_whatever_the_environment_says(
     }
 }
 
+// @spec DSRV-LOC-008
+#[test]
+fn a_temporary_directory_that_is_too_broad_refuses_every_path() {
+    let (_t, temp) = temp_dir();
+    let inside = bin_in(&temp, "bin", &[]);
+    // The temporary directory is the home directory: nothing under it is shown to be apart from it.
+    let around = Surroundings {
+        home: Some(temp.clone()),
+        checkout: None,
+        ..Surroundings::default()
+    };
+    let why = refuse_outside_temp(Some(inside.to_str().unwrap()), &temp, true, &around)
+        .expect_err("a home directory as the temporary directory");
+    assert!(why.contains("temporary directory"), "{why}");
+    let around = Surroundings {
+        home: Some(temp.join("home")),
+        checkout: None,
+        ..Surroundings::default()
+    };
+    assert!(refuse_outside_temp(Some(inside.to_str().unwrap()), &temp, true, &around).is_err());
+}
+
 // @spec DSRV-STK-002
 #[test]
 fn the_binary_in_a_test_run_refuses_a_path_the_guard_cannot_accept_and_starts_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let store = open_store(dir.path());
+    let store = common::open_store_as(
+        dir.path(),
+        Some(common::TOKEN),
+        true,
+        cohost_store::store::Profile::Dashboard,
+    );
     drop(store);
-    let root = dir.path().join("ws");
-    std::fs::create_dir_all(&root).unwrap();
+    // The binary names every location below the one root (DSRV-LOC-004): the fixture's store and key are where it looks.
+    let root = dir.path().to_path_buf();
+    std::fs::rename(dir.path().join("key"), dir.path().join("keys")).unwrap();
     std::fs::write(root.join("pnpm-workspace.yaml"), "packages: []\n").unwrap();
     let bin = bin_in(dir.path(), "bin", &[]);
     // No real directory is named, and nothing on the PATH is executable: a guard that failed could reach no program.
@@ -1378,15 +1447,15 @@ fn the_binary_in_a_test_run_refuses_a_path_the_guard_cannot_accept_and_starts_no
         .env("HOME", dir.path())
         .env("COHOST_TEST_ENV", "1")
         .env("COHOST_TEST_ROOT", &root)
-        .env("COHOST_DATA_DIR", dir.path().join("data"))
-        .env("COHOST_KEY_FILE", dir.path().join("key/master.key"))
         .output()
         .unwrap();
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(1), "{stderr}");
-    assert!(stderr.contains("cannot build the stack"), "{stderr}");
-    assert!(stderr.contains("COHOST_TEST_ENV"), "{stderr}");
-    assert!(stderr.contains(gone), "{stderr}");
+    // The refusal is a line of the server's log on standard output (DSRV-PROC-004).
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("cannot build the stack"), "{stdout}");
+    assert!(stdout.contains("COHOST_TEST_ENV"), "{stdout}");
+    assert!(stdout.contains(gone), "{stdout}");
+    assert!(out.stderr.is_empty());
 }
 
 // @spec DSRV-STK-009
@@ -1622,6 +1691,46 @@ async fn etag_of(port: u16, section: &str) -> String {
         .as_str()
         .unwrap()
         .to_string()
+}
+
+// @spec DSRV-STK-006, DSRV-STK-002
+#[tokio::test]
+async fn the_stack_the_binary_names_is_refused_in_a_process_that_is_not_armed_and_the_start_ends_with_nothing_bound()
+ {
+    let (port, lan_port) = (free_port(), free_port());
+    let w = world(json!({"port": port, "lan_port": lan_port, "allowed_hosts": ["streampc"]}));
+    // A PATH of one temporary directory holding an inert docker: were the refusal not there, nothing real could be reached.
+    let bin = bin_with(&["docker"]);
+    let mut config = StackConfig::process();
+    config.env = Some(path_env(bin.path().to_str().unwrap()));
+    let options = Options {
+        flags: DashboardFlags::default(),
+        data_dir: Some(w.data.clone()),
+        key_file: Some(w.key.clone()),
+        root: Some(w.data.clone()),
+        lan_host: Some("127.0.0.1".into()),
+        timeouts: Timeouts::default(),
+        log: Log::Off,
+        ui_dir: None,
+        docs_dir: None,
+        out: Arc::new(common::Capture::default()),
+        open: None,
+        feed: FeedConfig {
+            bus: Some(FakeBus::new() as Arc<dyn BusPort>),
+            ..FeedConfig::default()
+        },
+        clock: None,
+        stack: Some(config),
+    };
+    match start(options).await {
+        Err(StartError::Stack(why)) => assert!(why.contains("not armed"), "{why}"),
+        Err(other) => panic!("another error: {other}"),
+        Ok(handle) => {
+            handle.stop().await;
+            panic!("the real stack was built in a process that is not armed");
+        }
+    }
+    assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
 }
 
 const IDLE_BODY: &str = r#"{"state":"docker-unavailable","docker":{"ok":false,"detail":"stack status has not been probed yet"},"bus":"connected","action":null,"last":null,"services":[]}"#;

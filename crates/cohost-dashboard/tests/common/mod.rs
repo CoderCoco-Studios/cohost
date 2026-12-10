@@ -4,6 +4,18 @@
 pub mod fake_bus;
 pub mod fake_clock;
 pub mod fake_upstream;
+
+/// The canary of every test binary that includes this module: no test process is armed, so none resolves a default location or builds
+/// the real Docker executor, whatever the build layout and the environment (DSRV-LOC-007).
+// @spec DSRV-LOC-011
+#[test]
+fn no_test_process_in_this_binary_is_armed() {
+    assert!(
+        !cohost_dashboard::locations::armed(),
+        "a test process was armed: the start path would resolve the developer's own locations"
+    );
+}
+
 use cohost_config::egress::ServiceUrls;
 use cohost_dashboard::access::{Gate, UnlockLinks};
 use cohost_dashboard::feed::{Feed, FeedOptions};

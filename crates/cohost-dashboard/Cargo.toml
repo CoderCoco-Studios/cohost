@@ -8,6 +8,9 @@ description = "The dashboard's HTTP server as a library and a headless binary: l
 [lib]
 name = "cohost_dashboard"
 path = "src/lib.rs"
+# A doctest is compiled to a binary under a temporary directory that no path rule of the location guard recognises as a test process
+# (DSRV-LOC-007), so the crate has none.
+doctest = false
 
 [[bin]]
 name = "cohost-dashboard"
@@ -26,7 +29,7 @@ tracing = "0.1.44"
 url = "2.5.9"
 libc = "0.2.191"
 serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util", "signal"] }
 hmac = "0.13.0"
 sha2 = "0.11.3"
 base64 = "0.23.1"

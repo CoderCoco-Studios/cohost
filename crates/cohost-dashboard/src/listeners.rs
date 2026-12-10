@@ -131,15 +131,30 @@ pub struct Listeners {
     pub lan_addr: SocketAddr,
     pub lan_pages: LanPages,
     stop: watch::Sender<bool>,
-    tasks: Vec<JoinHandle<()>>,
+    tasks: std::sync::Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl Listeners {
     /// Stops accepting and closes every open connection, waiting for nothing else (DASH-SRV-HTTP-010).
-    pub async fn stop(self) {
+    pub async fn stop(&self) {
         let _ = self.stop.send(true);
-        for t in self.tasks {
+        let tasks = std::mem::take(&mut *self.tasks.lock().unwrap_or_else(|e| e.into_inner()));
+        // A caller that gives up on this wait (a bound that passed) drops the future: the tasks are aborted then, and an accept loop's
+        // connections go with it, so nothing keeps serving once the stop has been abandoned (DSRV-PROC-015).
+        let mut tasks = AbortOnDrop(tasks);
+        for t in &mut tasks.0 {
             let _ = t.await;
+        }
+    }
+}
+
+/// Aborts the tasks it holds when it is dropped; a task that has ended is unaffected.
+struct AbortOnDrop(Vec<JoinHandle<()>>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        for t in &self.0 {
+            t.abort();
         }
     }
 }
@@ -831,7 +846,7 @@ pub async fn start_listeners(o: ListenerOptions) -> Result<Listeners, ListenErro
         lan_addr,
         lan_pages,
         stop,
-        tasks,
+        tasks: std::sync::Mutex::new(tasks),
     })
 }
 

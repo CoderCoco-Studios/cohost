@@ -1,0 +1,780 @@
+//! The library's start path (dashboard-server slice 7b, DSRV-START-001 to -012, DSRV-PROC-002 to -004): Node's `startDashboard` and
+//! `runRecovery` (`services/dashboard/src/recovery.ts`) and the process's shutdown (`runService` and `service.ts`).
+//!
+//! The start checks the settings store, opens it when it can, builds the log from its `logging` section, refuses a `CONTROL_TOKEN` in
+//! the environment and a store with no verifier, runs config recovery mode while the check finds problems, applies the personality
+//! outbox, takes the day's backup and starts normal operation (`server::start`). Every default of the process is a value its caller
+//! may name; in a test run none is resolved (`locations`).
+use crate::access::{UnlockLinks, unlock_base, unlock_line, unlock_url};
+use crate::args::DashboardFlags;
+use crate::bus::BoxFut;
+use crate::listeners::{
+    RecoveryListener, RecoveryListenerOptions, Timeouts, start_recovery_listener,
+};
+use crate::locations::{
+    Given, Locations, Surroundings, armed, resolve_locations, test_run_of, unnamed_bus,
+};
+use crate::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
+use crate::recovery::{
+    Cause, NoticeSink, Recovery, RecoveryDeps, StackOpsStop, StopAll, Valid, cause_of,
+    recovery_address,
+};
+use crate::server::{Handle, Log, Open, Options, StartError, Warn, start};
+use crate::stack::{StackConfig, StackContext, lossy_env};
+use cohost_control::deliveries::control_token_refusal;
+use cohost_control::lock::{LifecycleLock, LockOptions};
+use cohost_control::stack::StackResult;
+use cohost_store::error::StoreError;
+use cohost_store::outbox::{OutboxResult, apply_personality_outbox};
+use cohost_store::projection::{personality_units, write_projections};
+use cohost_store::recovery::daily_backup;
+use cohost_store::store::{
+    Profile, Store, StoreOptions, StoreProblem, check_store, default_key_file, peek_store,
+};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use tokio::signal::unix::{Signal, SignalKind, signal};
+use tokio::sync::Notify;
+use tracing::Dispatch;
+use tracing::instrument::WithSubscriber;
+
+/// Builds the stack of one start: config recovery mode's Stop and normal operation each build their own from it (DSRV-START-011). Only
+/// the binary names the real one (`StackConfig::process`, DSRV-STK-002).
+pub type StackFactory = Arc<dyn Fn() -> StackConfig + Send + Sync>;
+
+/// What ends a start: SIGINT or SIGTERM (`Shutdown::os`), or a trigger a test fires (`Shutdown::manual`).
+pub struct Shutdown(Source);
+
+enum Source {
+    Os(Box<Signals>),
+    Manual(Arc<Notify>),
+}
+
+struct Signals {
+    interrupt: Signal,
+    terminate: Signal,
+}
+
+/// Fires a `Shutdown::manual`.
+#[derive(Clone)]
+pub struct ShutdownTrigger(Arc<Notify>);
+
+impl ShutdownTrigger {
+    /// Asks the start to shut down, once; a call made before the start waits for it is kept.
+    pub fn fire(&self) {
+        self.0.notify_one();
+    }
+}
+
+impl Shutdown {
+    /// SIGINT and SIGTERM, handled from now on: a signal that arrives before anything waits for it is kept, and one that arrives after
+    /// the shutdown began changes nothing (DSRV-PROC-002).
+    pub fn os() -> std::io::Result<Shutdown> {
+        Ok(Shutdown(Source::Os(Box::new(Signals {
+            interrupt: signal(SignalKind::interrupt())?,
+            terminate: signal(SignalKind::terminate())?,
+        }))))
+    }
+
+    /// A shutdown that nothing but the returned trigger asks for.
+    pub fn manual() -> (Shutdown, ShutdownTrigger) {
+        let n = Arc::new(Notify::new());
+        (Shutdown(Source::Manual(n.clone())), ShutdownTrigger(n))
+    }
+
+    /// Whether a shutdown has been asked for and not yet taken: a signal that arrived while nothing waited for it, or a fired trigger.
+    fn requested(&mut self) -> bool {
+        use futures_util::FutureExt;
+        match &mut self.0 {
+            Source::Os(s) => {
+                s.interrupt.recv().now_or_never().is_some()
+                    || s.terminate.recv().now_or_never().is_some()
+            }
+            Source::Manual(n) => n.notified().now_or_never().is_some(),
+        }
+    }
+
+    async fn wait(&mut self) {
+        match &mut self.0 {
+            Source::Os(s) => tokio::select! {
+                _ = s.interrupt.recv() => (),
+                _ = s.terminate.recv() => (),
+            },
+            Source::Manual(n) => n.notified().await,
+        }
+    }
+}
+
+async fn wait_for(shutdown: &mut Option<Shutdown>) {
+    match shutdown {
+        Some(s) => s.wait().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Whether the start is to end now: a shutdown was asked for before the phase that comes next (DSRV-PROC-012).
+fn stop_requested(shutdown: &mut Option<Shutdown>) -> bool {
+    shutdown.as_mut().is_some_and(Shutdown::requested)
+}
+
+/// How the start was called.
+pub struct StartOptions {
+    /// The options of normal operation. `root`, `data_dir`, `key_file`, `ui_dir` and `docs_dir` are the locations named (DSRV-LOC-001);
+    /// `stack` is ignored in favour of the factory below, and `log` and `open` serve both modes.
+    pub options: Options,
+    /// The environment the start reads `CONTROL_TOKEN` from; the process's when absent.
+    pub env: Option<BTreeMap<String, String>>,
+    /// The stack of config recovery mode's Stop and of normal operation; none runs no stack.
+    pub stack: Option<StackFactory>,
+    /// What ends the start; none installs nothing.
+    pub shutdown: Option<Shutdown>,
+    /// Where the recovery key a discarded credential makes goes; the terminal (`options.out`) when absent.
+    pub notice: Option<NoticeSink>,
+}
+
+/// How the start ended.
+#[allow(clippy::large_enum_variant)]
+pub enum Started {
+    /// Normal operation runs.
+    Running(Running),
+    /// The process is to end with this status (a refusal, a bind failure, a shutdown during config recovery mode); everything the
+    /// start opened is closed.
+    Exit(i32),
+}
+
+/// Normal operation: the server's handle and what ends it.
+pub struct Running {
+    pub handle: Handle,
+    shutdown: Option<Shutdown>,
+}
+
+/// The time each phase of a shutdown is allowed, as Node's `runShutdown` and `runService` allow it (DSRV-PROC-005): the pre-shutdown
+/// hooks 2 s (the `stopping` heartbeat), the teardown steps 5 s in all, the bus 2 s (BUS-NAT-ACK-007). A phase past its bound is
+/// abandoned and the next one begins; no phase takes time from another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShutdownBounds {
+    pub hooks: Duration,
+    pub teardown: Duration,
+    pub bus: Duration,
+}
+
+impl ShutdownBounds {
+    /// Node's bounds.
+    pub const fn node() -> ShutdownBounds {
+        ShutdownBounds {
+            hooks: Duration::from_secs(2),
+            teardown: Duration::from_secs(5),
+            bus: Duration::from_secs(2),
+        }
+    }
+}
+
+/// Waits for the shutdown, then runs the three phases in order, each under its own bound, and answers the exit status 0 as `runShutdown`
+/// ends the Node process. The shutdown is waited for once: a signal that arrives from then on is not waited for again and changes
+/// nothing (DSRV-PROC-005, DSRV-PROC-008).
+// @spec DSRV-PROC-002, DSRV-PROC-005, DSRV-PROC-006, DSRV-PROC-007, DSRV-PROC-008
+pub async fn shutdown_sequence(
+    shutdown: &mut Option<Shutdown>,
+    bounds: ShutdownBounds,
+    hooks: BoxFut<'_, ()>,
+    teardown: BoxFut<'_, ()>,
+    bus: BoxFut<'_, ()>,
+) -> i32 {
+    wait_for(shutdown).await;
+    let _ = tokio::time::timeout(bounds.hooks, hooks).await;
+    let _ = tokio::time::timeout(bounds.teardown, teardown).await;
+    let _ = tokio::time::timeout(bounds.bus, bus).await;
+    0
+}
+
+impl Running {
+    /// Waits for the shutdown, stops the server as DASH-SRV-HTTP-010 specifies, each phase within `ShutdownBounds::node()`, and answers
+    /// the exit status, 0 as `runShutdown` ends the Node process.
+    // @spec DSRV-PROC-002, DSRV-PROC-005
+    pub async fn until_shutdown(self) -> i32 {
+        let Running {
+            handle,
+            mut shutdown,
+        } = self;
+        shutdown_sequence(
+            &mut shutdown,
+            ShutdownBounds::node(),
+            Box::pin(handle.stop_hooks()),
+            Box::pin(handle.stop_teardown()),
+            Box::pin(handle.stop_bus()),
+        )
+        .await
+    }
+}
+
+/// The opener of the whole process: it opens the first link it is given and no other (DASH-SHELL-UNL-014), so config recovery mode and
+/// normal operation share it.
+fn first_only(open: Open) -> Open {
+    let done = Arc::new(AtomicBool::new(false));
+    Arc::new(move |url: &str, warn: Warn| {
+        if !done.swap(true, Ordering::SeqCst) {
+            open(url, warn);
+        }
+    })
+}
+
+// ----------------------------------------------------------------------------------------------------------------- log lines
+
+#[derive(Clone)]
+struct Lines(Dispatch);
+
+impl Lines {
+    fn info(&self, text: &str) {
+        tracing::dispatcher::with_default(&self.0, || tracing::info!("{text}"));
+    }
+
+    fn warn(&self, text: &str) {
+        tracing::dispatcher::with_default(&self.0, || tracing::warn!("{text}"));
+    }
+
+    fn warn_err(&self, text: &str, err: &str) {
+        tracing::dispatcher::with_default(&self.0, || tracing::warn!(err = %err, "{text}"));
+    }
+
+    fn error(&self, text: &str) {
+        tracing::dispatcher::with_default(&self.0, || tracing::error!("{text}"));
+    }
+
+    fn fatal(&self, text: &str) {
+        tracing::dispatcher::with_default(&self.0, || crate::fatal!("{text}"));
+    }
+}
+
+/// The log of `log`: the process's sink with the settings of the `logging` section (installed as the process's output when `install`
+/// is true), a test's dispatcher or none.
+fn dispatch_of(
+    log: &Log,
+    logging: Option<&Value>,
+    data_dir: &std::path::Path,
+    out: &Arc<dyn TerminalOut>,
+    install: bool,
+    file: bool,
+) -> Dispatch {
+    match log {
+        Log::Process => {
+            let mut o = SinkOptions::new(
+                "dashboard",
+                LoggingSettings::from_section(logging),
+                data_dir.to_path_buf(),
+                out.clone(),
+            );
+            o.file = file;
+            let sink = Sink::new(o);
+            if install {
+                sink.install();
+            }
+            sink.dispatch()
+        }
+        Log::Dispatch(d) => d.clone(),
+        Log::Off => crate::logging::silent_dispatch(),
+    }
+}
+
+// ----------------------------------------------------------------------------------------------------------------- the store
+
+/// Where the store is and how it is opened; the store's option types are not `Send`, so each blocking closure builds its own.
+#[derive(Clone)]
+struct Where {
+    data: PathBuf,
+    key: Option<PathBuf>,
+    seed: PathBuf,
+    notice: Option<NoticeSink>,
+}
+
+impl Where {
+    fn opts(&self) -> StoreOptions {
+        let mut o = StoreOptions::new(&self.data);
+        o.key_file = self.key.clone();
+        o.profile = Profile::Dashboard;
+        o.seed_dir = Some(self.seed.clone());
+        if let Some(n) = &self.notice {
+            o.notice = Some(n.notice());
+            let warn = n.warn.clone();
+            o.warn = Some(Box::new(move |m| warn(m)));
+        }
+        o
+    }
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn store_text(e: &StoreError) -> String {
+    format!("StoreError: {}", e.message)
+}
+
+const NO_VERIFIER: &str = "the settings store holds no control token: run mise run config:token (or mise run config:token -- --stdin with your own) and keep the token in your password manager";
+
+/// What config recovery mode's Stop does when the start was given no stack.
+struct NoStack;
+
+impl StopAll for NoStack {
+    fn stop_all(&self) -> BoxFut<'_, StackResult> {
+        Box::pin(async {
+            StackResult {
+                ok: false,
+                detail: Some("no stack is configured".into()),
+                ..Default::default()
+            }
+        })
+    }
+}
+
+/// The Stop of config recovery mode: the stack of `factory` over a context whose settings read opens the store afresh and never creates
+/// its key or seeds it, so it answers no settings for a store that cannot be used (DSRV-STK-003). The refusals of the real executor
+/// apply when it is built (DSRV-START-011).
+fn recovery_stop(
+    factory: &Option<StackFactory>,
+    loc: &Locations,
+    advanced: bool,
+) -> Result<Arc<dyn StopAll>, String> {
+    let Some(factory) = factory else {
+        return Ok(Arc::new(NoStack));
+    };
+    let config = factory();
+    let given = config.env.clone();
+    let env = given.unwrap_or_else(|| lossy_env(std::env::vars_os()));
+    let (data, key) = (loc.data_dir.clone(), loc.key_file.clone());
+    let ctx = StackContext {
+        root: loc.root.clone(),
+        read: Arc::new(move || {
+            let mut o = StoreOptions::new(&data);
+            o.key_file = key.clone();
+            o.profile = Profile::Dashboard;
+            o.seed = false;
+            o.create_key = false;
+            o.key_optional = true;
+            o.warn = Some(Box::new(|_| {}));
+            Store::open(&o)?.stack_read()
+        }),
+        env,
+        data_dir: loc.data_dir.clone(),
+        key_file: loc.key_file.clone(),
+        advanced,
+        bus: Default::default(),
+        service: Default::default(),
+    };
+    (config.make)(&ctx).map(|ops| Arc::new(StackOpsStop(ops)) as Arc<dyn StopAll>)
+}
+
+// ----------------------------------------------------------------------------------------------------------------- recovery
+
+enum RecoveryEnd {
+    /// A request found the store usable.
+    Valid,
+    Exit(i32),
+}
+
+struct Recover<'a> {
+    lines: &'a Lines,
+    dispatch: &'a Dispatch,
+    flags: &'a DashboardFlags,
+    loc: &'a Locations,
+    problems: &'a [StoreProblem],
+    notice: NoticeSink,
+    out: &'a Arc<dyn TerminalOut>,
+    open: Option<Open>,
+    stack: Arc<dyn StopAll>,
+    timeouts: Timeouts,
+    shutdown: &'a mut Option<Shutdown>,
+}
+
+/// Runs config recovery mode: one full-surface listener with the recovery routes, until a request finds the store usable (or the
+/// shutdown, or a port that cannot be bound).
+// @spec DSRV-START-006, DSRV-START-007, DSRV-START-008, DSRV-START-009, DSRV-START-010, DSRV-START-012, DASH-HOST-RCV-001, DASH-HOST-RCV-002, DASH-HOST-RCV-003, DASH-HOST-RCV-011, DASH-SHELL-UNL-001, DASH-SHELL-UNL-014
+async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
+    let bind = r
+        .flags
+        .host
+        .clone()
+        .unwrap_or_else(|| "127.0.0.1".to_string());
+    let links = Arc::new(UnlockLinks::new());
+    let data = r.loc.data_dir.clone();
+    let peek = blocking(move || peek_store(&data)).await.ok().flatten();
+    let address = recovery_address(peek.as_ref());
+    let key_file = match &r.loc.key_file {
+        Some(k) => k.clone(),
+        None => match default_key_file() {
+            Ok(k) => k,
+            Err(e) => {
+                r.lines
+                    .fatal(&format!("the dashboard cannot start: {}", e.message));
+                return RecoveryEnd::Exit(1);
+            }
+        },
+    };
+    let valid = Valid::new();
+    let rec = Recovery::new(RecoveryDeps {
+        data_dir: r.loc.data_dir.clone(),
+        key_file,
+        ui_dir: r.loc.ui_dir.clone(),
+        advanced: r.flags.advanced,
+        bound_port: Some(address.port),
+        links: links.clone(),
+        lock: Arc::new(LifecycleLock::new(LockOptions {
+            by: "dashboard".into(),
+            dir: Some(r.loc.root.join("data")),
+            pid: None,
+            alive: None,
+            now: None,
+        })),
+        stack: r.stack.clone(),
+        notice: r.notice.clone(),
+        on_valid: valid.hook(),
+    });
+    let listener: RecoveryListener = match start_recovery_listener(RecoveryListenerOptions {
+        router: rec.router(),
+        bind: bind.clone(),
+        port: address.port,
+        allowed_hosts: address.allowed_hosts.clone(),
+        timeouts: r.timeouts,
+    })
+    .with_subscriber(r.dispatch.clone())
+    .await
+    {
+        Ok(l) => l,
+        Err(e) => {
+            // A stored dashboard section that cannot be used leaves nothing but the default port: say so, so the owner knows what to free.
+            let why = if address.from_store {
+                String::new()
+            } else {
+                format!(
+                    "; the stored dashboard section could not be used, so the default port {} was used: free that port",
+                    address.port
+                )
+            };
+            r.lines.fatal(&format!("{e}{why}"));
+            return RecoveryEnd::Exit(1);
+        }
+    };
+    let ip = listener.addr.ip();
+    let host = if ip.is_ipv6() {
+        format!("[{ip}]")
+    } else {
+        ip.to_string()
+    };
+    let url = format!("http://{host}:{}", listener.addr.port());
+    let n = r.problems.len();
+    let cause = cause_of(r.problems).unwrap_or(Cause::Invalid);
+    tracing::dispatcher::with_default(r.dispatch, || {
+        tracing::error!(
+            url = %url,
+            "config recovery mode: {}, {n} problem{}; fix them at {url}",
+            cause.text(),
+            if n == 1 { "" } else { "s" }
+        );
+    });
+    let base = unlock_base(&bind, listener.addr.port());
+    links.set_base(base.clone());
+    // Only while the session key can be read is a link any use (DASH-SHELL-UNL-001, DASH-HOST-RCV-028).
+    if cause == Cause::Invalid {
+        match links.issue() {
+            Ok(nonce) => {
+                r.out.write(&format!("{}\n", unlock_line(&base, &nonce)));
+                if let Some(open) = &r.open {
+                    let lines = r.lines.clone();
+                    let warn: Warn = Arc::new(move |m: &str| lines.warn(m));
+                    open(&unlock_url(&base, &nonce), warn);
+                }
+            }
+            Err(e) => {
+                r.lines.fatal(&format!("cannot make an unlock link: {e}"));
+                listener.stop().await;
+                return RecoveryEnd::Exit(1);
+            }
+        }
+    }
+    let end = tokio::select! {
+        () = valid.wait() => RecoveryEnd::Valid,
+        () = wait_for(r.shutdown) => RecoveryEnd::Exit(0),
+    };
+    // The listener and every connection of it are closed before the start goes on (DSRV-START-009).
+    listener.stop().await;
+    end
+}
+
+// ----------------------------------------------------------------------------------------------------------------- the start
+
+/// The dashboard's start (DSRV-START-001 to -012): see the module.
+// @spec DSRV-START-001, DSRV-START-002, DSRV-START-003, DSRV-START-004, DSRV-START-005, DSRV-START-011, DSRV-START-013, DSRV-START-014, DSRV-START-015, DSRV-START-016, DSRV-START-017, DSRV-START-018, DSRV-START-019, DSRV-PROC-004, DSRV-PROC-012, DSRV-PROC-013, DSRV-LOC-001, DSRV-LOC-002, DSRV-LOC-003, DSRV-LOC-005, DSRV-LOC-014, DSRV-LOC-019, DSRV-LOC-020, DASH-SRV-HTTP-016, DASH-SRV-CTRL-002, DASH-HOST-RCV-001, DASH-HOST-RCV-011, STORE-PKG-003, STORE-TOK-005, STORE-OUT-002, STORE-DB-008
+pub async fn start_dashboard(o: StartOptions) -> Started {
+    let StartOptions {
+        mut options,
+        env,
+        stack,
+        mut shutdown,
+        notice,
+    } = o;
+    let out = options.out.clone();
+    // The refusal of a location, and every line before the store can be read, is written on a sink of the defaults that writes no file.
+    let early = Lines(dispatch_of(
+        &options.log,
+        None,
+        std::path::Path::new("/"),
+        &out,
+        false,
+        false,
+    ));
+    let exe = std::env::current_exe().unwrap_or_default();
+    let test_run = test_run_of(armed(), std::env::var_os("COHOST_TEST_ENV"), &exe);
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let given = Given {
+        root: options.root.clone(),
+        data_dir: options.data_dir.clone(),
+        key_file: options.key_file.clone(),
+        ui_dir: options.ui_dir.clone(),
+        docs_dir: options.docs_dir.clone(),
+    };
+    let loc = match resolve_locations(
+        given,
+        test_run,
+        &std::env::temp_dir(),
+        &cwd,
+        &Surroundings::of_process(),
+    ) {
+        Ok(l) => l,
+        Err(why) => {
+            early.fatal(&format!("the dashboard cannot start: {why}"));
+            return Started::Exit(1);
+        }
+    };
+    if let Err(what) = unnamed_bus(
+        test_run,
+        options.feed.bus.is_some(),
+        options.feed.redis_url.is_some(),
+    ) {
+        early.fatal(&format!(
+            "the dashboard cannot start: this is a test run and the {what} was not named: the server takes no default Redis address, so a test names its bus or its Redis URL"
+        ));
+        return Started::Exit(1);
+    }
+    if stop_requested(&mut shutdown) {
+        return Started::Exit(0);
+    }
+    let flags = options.flags.clone();
+    let timeouts = options.timeouts;
+    let open = options.open.take().map(first_only);
+    let notice = notice.unwrap_or_else(|| {
+        let (w, v) = (out.clone(), early.clone());
+        NoticeSink {
+            is_tty: out.is_tty(),
+            write: Arc::new(move |t| w.write(t)),
+            warn: Arc::new(move |t| v.warn(t)),
+        }
+    });
+    let at = Where {
+        data: loc.data_dir.clone(),
+        key: loc.key_file.clone(),
+        seed: loc.seed_dir.clone(),
+        notice: Some(notice.clone()),
+    };
+    let w = at.clone();
+    let checked = blocking(move || check_store(&w.opts())).await;
+    let mut problems = match checked {
+        Ok(Ok(p)) => p,
+        Ok(Err(e)) => return crash(&early, &store_text(&e)),
+        Err(e) => return crash(&early, &e),
+    };
+    if stop_requested(&mut shutdown) {
+        return Started::Exit(0);
+    }
+    let mut store: Option<Store> = None;
+    if problems.is_empty() {
+        let w = at.clone();
+        match blocking(move || Store::open(&w.opts())).await {
+            Ok(Ok(s)) => store = Some(s),
+            Ok(Err(e)) => return crash(&early, &store_text(&e)),
+            Err(e) => return crash(&early, &e),
+        }
+    }
+    // The logging source is the store's own section; while the store cannot be used the defaults apply (DSRV-START-001).
+    let logging_of = |s: Option<&Store>| {
+        s.and_then(|s| s.sections().ok())
+            .and_then(|m| m.get("logging").cloned())
+    };
+    let mut dispatch = dispatch_of(
+        &options.log,
+        logging_of(store.as_ref()).as_ref(),
+        &loc.data_dir,
+        &out,
+        true,
+        true,
+    );
+    let mut lines = Lines(dispatch.clone());
+    let fail = |lines: &Lines, store: Option<Store>, message: &str| {
+        lines.fatal(&format!("the dashboard cannot start: {message}"));
+        drop(store);
+        Started::Exit(1)
+    };
+
+    let env = env.unwrap_or_else(|| lossy_env(std::env::vars_os()));
+    if let Some(refusal) = control_token_refusal(&env) {
+        return fail(
+            &lines,
+            store,
+            &format!("{refusal}; unset it once the token is in your password manager"),
+        );
+    }
+    match store.as_ref().map(Store::has_verifier) {
+        Some(Ok(false)) => return fail(&lines, store, NO_VERIFIER),
+        Some(Err(e)) => return fail(&lines, store, &store_text(&e)),
+        _ => {}
+    }
+
+    let reopened = store.is_none();
+    while !problems.is_empty() {
+        for p in &problems {
+            lines.error(&format!(
+                "{}: {}{}",
+                p.cause,
+                p.path.as_ref().map_or(String::new(), |p| format!("{p}: ")),
+                p.message
+            ));
+        }
+        let data = loc.data_dir.clone();
+        let peek = blocking(move || peek_store(&data)).await.ok().flatten();
+        if peek.as_ref().is_some_and(|p| p.verifier.is_none()) {
+            return fail(&lines, None, NO_VERIFIER);
+        }
+        let stop = match recovery_stop(&stack, &loc, flags.advanced) {
+            Ok(s) => s,
+            Err(why) => return fail(&lines, None, &why),
+        };
+        let end = run_recovery(Recover {
+            lines: &lines,
+            dispatch: &dispatch,
+            flags: &flags,
+            loc: &loc,
+            problems: &problems,
+            notice: notice.clone(),
+            out: &out,
+            open: open.clone(),
+            stack: stop,
+            timeouts,
+            shutdown: &mut shutdown,
+        })
+        .await;
+        match end {
+            RecoveryEnd::Exit(code) => return Started::Exit(code),
+            RecoveryEnd::Valid => {}
+        }
+        let w = at.clone();
+        problems = match blocking(move || check_store(&w.opts())).await {
+            Ok(Ok(p)) => p,
+            Ok(Err(e)) => return crash(&lines, &store_text(&e)),
+            Err(e) => return crash(&lines, &e),
+        };
+    }
+    if store.is_none() {
+        let w = at.clone();
+        match blocking(move || Store::open(&w.opts())).await {
+            Ok(Ok(s)) => store = Some(s),
+            Ok(Err(e)) => return crash(&lines, &store_text(&e)),
+            Err(e) => return crash(&lines, &e),
+        }
+    }
+    let mut store = store.expect("the store is open once the check finds no problem");
+    // A recovery import into a new store, or a restore of a backup taken before the token was set, can leave no verifier.
+    match store.has_verifier() {
+        Ok(true) => {}
+        Ok(false) => return fail(&lines, Some(store), NO_VERIFIER),
+        Err(e) => return fail(&lines, Some(store), &store_text(&e)),
+    }
+    // Recovery mode made the store usable: the log reads the store's own `logging` section from here on (DSRV-START-001).
+    if reopened && matches!(options.log, Log::Process) {
+        dispatch = dispatch_of(
+            &options.log,
+            logging_of(Some(&store)).as_ref(),
+            &loc.data_dir,
+            &out,
+            true,
+            true,
+        );
+        lines = Lines(dispatch.clone());
+    }
+
+    if stop_requested(&mut shutdown) {
+        return Started::Exit(0);
+    }
+    // The reflection outbox, then the day's backup (DSRV-START-005).
+    let (root, l) = (loc.root.clone(), lines.clone());
+    let done = blocking(move || {
+        let data = store.data_dir().to_path_buf();
+        match apply_personality_outbox(&mut store, &data) {
+            Ok(OutboxResult::Applied { .. }) => {
+                l.info("applied the reflection pass's personality block");
+                if let Err(e) = write_projections(&mut store, &root, Some(&personality_units())) {
+                    l.warn_err(
+                        "the personality projections could not be rewritten",
+                        &e.message,
+                    );
+                }
+            }
+            Ok(OutboxResult::Kept { message, .. }) => l.warn(&message),
+            Ok(OutboxResult::None) => {}
+            Err(e) => return Err(store_text(&e)),
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+        if let Err(e) = daily_backup(&store, now) {
+            l.warn_err(
+                "the day's backup of the settings store could not be taken",
+                &e.message,
+            );
+        }
+        Ok(())
+    })
+    .await;
+    match done {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => return crash(&lines, &e),
+        Err(e) => return crash(&lines, &e),
+    }
+
+    if stop_requested(&mut shutdown) {
+        return Started::Exit(0);
+    }
+    options.root = Some(loc.root.clone());
+    options.data_dir = Some(loc.data_dir.clone());
+    options.key_file = loc.key_file.clone();
+    options.ui_dir = Some(loc.ui_dir.clone());
+    options.docs_dir = Some(loc.docs_dir.clone());
+    options.log = Log::Dispatch(dispatch.clone());
+    options.open = open;
+    options.stack = stack.as_ref().map(|f| f());
+    match start(options).await {
+        Ok(handle) => Started::Running(Running { handle, shutdown }),
+        Err(e @ StartError::Listen(_)) => {
+            lines.fatal(&e.to_string());
+            Started::Exit(1)
+        }
+        Err(e) => crash(&lines, &e.to_string()),
+    }
+}
+
+/// Runs `body`, the process's work, and answers its exit status; a panic that reaches it (the panic hook has logged it at `fatal` as the
+/// uncaught exception of CFG-LOG-023 and printed it to standard error) ends the process with status 1, as Node ends one with an
+/// uncaught exception (DSRV-PROC-011).
+// @spec DSRV-PROC-011
+pub fn run_to_status(body: impl FnOnce() -> i32) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(1)
+}
+
+/// A failure that is not the store's refusal: logged at `error` as `fatal`, status 1 (DSRV-PROC-004).
+fn crash(lines: &Lines, err: &str) -> Started {
+    tracing::dispatcher::with_default(&lines.0, || tracing::error!(err = %err, "fatal"));
+    Started::Exit(1)
+}

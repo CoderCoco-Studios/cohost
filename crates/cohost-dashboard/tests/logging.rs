@@ -640,3 +640,38 @@ fn a_panic_is_logged_at_fatal_with_its_message_and_location_in_both_outputs() {
     );
     assert_eq!(lines(&r.file("dashboard"))[0], line);
 }
+
+// @spec DSRV-START-021
+#[test]
+fn the_sink_answers_sometimes_to_a_call_site_its_level_disables_so_nothing_is_cached_as_never() {
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::subscriber::Interest;
+    use tracing::{Event, Metadata, Subscriber};
+    type Seen = Arc<Mutex<Option<&'static Metadata<'static>>>>;
+    // A subscriber that keeps the metadata of the call site it is asked about.
+    struct Spy(Seen);
+    impl Subscriber for Spy {
+        fn register_callsite(&self, m: &'static Metadata<'static>) -> Interest {
+            *self.0.lock().unwrap() = Some(m);
+            Interest::sometimes()
+        }
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &Attributes<'_>) -> Id {
+            Id::from_u64(1)
+        }
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, _: &Event<'_>) {}
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+    let seen: Seen = Arc::default();
+    tracing::subscriber::with_default(Spy(seen.clone()), || tracing::info!("a call site"));
+    let meta = seen.lock().unwrap().expect("the call site registered");
+    // The sink's level is `error`: the call site is `info`, so the sink does not write it, yet its interest is not `never`.
+    let r = rig(json!({"level": "error"}));
+    let interest = r.sink.subscriber().register_callsite(meta);
+    assert!(interest.is_sometimes(), "{interest:?}");
+}

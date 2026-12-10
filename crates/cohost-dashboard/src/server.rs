@@ -10,6 +10,7 @@ use crate::feed::{BusReach, Feed, FeedConfig, FeedOptions, IdleStack, QUEUE_CAP}
 use crate::files::{locate_docs_dir, locate_ui_dir};
 use crate::heartbeat::Heartbeat;
 use crate::listeners::{ListenError, ListenerOptions, Listeners, Timeouts, start_listeners};
+use crate::locations::{Surroundings, armed, read_only_default, test_run_of, unnamed_location};
 use crate::logging::{LoggingSettings, Sink, SinkOptions, Stdout, TerminalOut};
 use crate::models::ModelLimits;
 use crate::opener::platform_open;
@@ -192,11 +193,44 @@ impl Handle {
     }
 
     /// Stops the server: publishes `stopping` (DSRV-HB-003), ends the feed and drops its sockets without a close frame
-    /// (DSRV-WS-008), closes both listeners and then the bus, as the Node server's shutdown does in that order.
+    /// (DSRV-WS-008), closes both listeners and then the bus, as the Node server's shutdown does in that order. Unbounded: the
+    /// process bounds each phase (`start::shutdown_sequence`, DSRV-PROC-005).
     // @spec DSRV-HB-003, DSRV-WS-008, DSRV-WS-015, DASH-SRV-HTTP-010
     pub async fn stop(self) {
+        self.stop_hooks().await;
+        self.stop_teardown().await;
+        self.stop_bus().await;
+    }
+
+    /// The first phase of a shutdown: the `stopping` heartbeat, Node's pre-shutdown hook (DSRV-HB-003).
+    pub async fn stop_hooks(&self) {
+        self.heartbeat.stop().await;
+    }
+
+    /// The second phase: the stack's probe and subscriptions, the relay, both listeners and the feed (DASH-SRV-HTTP-010); a stack
+    /// action that is running is neither waited for nor cancelled (DSRV-STK-034).
+    ///
+    /// When the caller gives up on this future (the shutdown's bound passed), the listeners' tasks, the relay's sockets and the feed's
+    /// tasks are ended with it, so nothing of the server keeps running after the stop was abandoned (DSRV-PROC-015).
+    // @spec DSRV-PROC-015
+    pub async fn stop_teardown(&self) {
+        struct Abandon<'a>(&'a Handle, bool);
+        impl Drop for Abandon<'_> {
+            fn drop(&mut self) {
+                if self.1 {
+                    self.0.relay.stop();
+                    self.0.feed.stop();
+                }
+            }
+        }
+        let mut abandon = Abandon(self, true);
+        self.teardown_steps().await;
+        abandon.1 = false;
+    }
+
+    async fn teardown_steps(&self) {
         if let Some((stack, [change, progress, log], redelivery)) = &self.stack {
-            // No change of the snapshot asks for a run from here on; a run in progress is neither waited for nor cancelled (DSRV-STK-034).
+            // No change of the snapshot asks for a run from here on.
             if let Some(redelivery) = redelivery {
                 stack.off_change(*redelivery);
             }
@@ -205,13 +239,16 @@ impl Handle {
             stack.off_progress(*progress);
             stack.off_log(*log);
         }
-        self.heartbeat.stop().await;
         // The relay first: it refuses every later upgrade and drops its sockets (DSRV-WS-015). Then the listeners, so no upgrade is
         // accepted once the feed has stopped, and the feed, which waits for its sockets.
         self.relay.stop();
         self.listeners.stop().await;
         self.relay.drained().await;
         self.feed.stop_and_drain().await;
+    }
+
+    /// The last phase: the bus, which sends the acknowledgements its subscriptions have queued first.
+    pub async fn stop_bus(&self) {
         self.bus.close().await;
     }
 }
@@ -312,14 +349,56 @@ pub fn resolve_root(
 }
 
 /// Starts the server: reads the settings, builds the logging sink, binds both listeners and logs where it listens.
-// @spec DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DSRV-PROC-001, DSRV-RTE-003
+// @spec DSRV-LOC-006, DSRV-LOC-009, DSRV-LOC-014, DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DSRV-PROC-001, DSRV-RTE-003
 pub async fn start(options: Options) -> Result<Handle, StartError> {
     let cwd = std::env::current_dir().map_err(|e| StartError::Settings(e.to_string()))?;
-    let root = resolve_root(
-        options.root,
-        std::env::var_os("COHOST_TEST_ENV").is_some_and(|v| !v.is_empty()),
-        &cwd,
-    )?;
+    let cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
+    // A process that `main` of the binary did not arm is a test run, whatever its environment says: it resolves no default location
+    // that would reach the developer's own settings store, master key or workspace (DSRV-LOC-006, DSRV-LOC-007).
+    let test_run = test_run_of(
+        armed(),
+        std::env::var_os("COHOST_TEST_ENV"),
+        &std::env::current_exe().unwrap_or_default(),
+    );
+    unnamed_location(
+        test_run,
+        options.root.as_deref(),
+        options.data_dir.as_deref(),
+        options.key_file.as_deref(),
+    )
+    .map_err(|what| {
+        StartError::Root(format!(
+            "this is a test run and the {what} was not named: the server resolves no default location, so a test names every one"
+        ))
+    })?;
+    crate::locations::unnamed_bus(
+        test_run,
+        options.feed.bus.is_some(),
+        options.feed.redis_url.is_some(),
+    )
+    .map_err(|what| {
+        StartError::Root(format!(
+            "this is a test run and the {what} was not named: the server takes no default Redis address, so a test names its bus or its Redis URL"
+        ))
+    })?;
+    let root = resolve_root(options.root, test_run, &cwd)?;
+    let checkout = Surroundings::of_process().checkout;
+    let ui_dir = read_only_default(
+        options.ui_dir,
+        test_run,
+        "UI directory",
+        &locate_ui_dir(&cwd),
+        checkout.as_deref(),
+    )
+    .map_err(StartError::Root)?;
+    let docs_dir = read_only_default(
+        options.docs_dir,
+        test_run,
+        "docs directory",
+        &locate_docs_dir(&cwd),
+        checkout.as_deref(),
+    )
+    .map_err(StartError::Root)?;
     let data_dir = match options.data_dir {
         Some(d) => d,
         None => cohost_config::paths::data_dir().map_err(|e| StartError::Settings(e.message))?,
@@ -333,7 +412,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         .map_err(|e| StartError::Settings(e.to_string()))??;
     let dispatch = match options.log {
         Log::Dispatch(d) => d,
-        Log::Off => Dispatch::none(),
+        Log::Off => crate::logging::silent_dispatch(),
         Log::Process => {
             let sink = Sink::new(SinkOptions::new(
                 "dashboard",
@@ -360,7 +439,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
             let env = given.unwrap_or_else(|| crate::stack::lossy_env(std::env::vars_os()));
             let ctx = StackContext {
                 root: root.clone(),
-                store: store.clone(),
+                read: crate::stack::read_of(store.clone()),
                 env,
                 data_dir: models_data_dir.clone(),
                 key_file: stack_key_file,
@@ -492,8 +571,8 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         stack: stack.clone(),
         gate: Gate::new(store.clone()),
         links: UnlockLinks::new(),
-        ui_dir: options.ui_dir.unwrap_or_else(|| locate_ui_dir(&cwd)),
-        docs_dir: options.docs_dir.unwrap_or_else(|| locate_docs_dir(&cwd)),
+        ui_dir,
+        docs_dir,
         cohost_name: settings.cohost_name,
         store,
         advanced: options.flags.advanced,

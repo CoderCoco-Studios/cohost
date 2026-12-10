@@ -18,13 +18,14 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer as createHttpServer, type IncomingHttpHeaders, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect, createServer, type Server as NetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openStore, type Store } from "@cohost/store";
 import { reservePort } from "@cohost/testing";
+import { readSection, writeSection } from "./store-raw.js";
 
 export type Kind = "node" | "rust";
 /** The servers every case runs against, in this order (DSRV-PAR-002). */
@@ -61,6 +62,12 @@ export interface StartOptions {
    * interfaces): the server is expected to exit, and `startServer` resolves once it has, with `exit` set.
    */
   taken?: "full" | "lan";
+  /**
+   * Starts the server in config recovery mode: once the store is seeded, its `llm` section is made invalid (`temperature: 99` and a key the
+   * schema does not define), so the check finds problems and the server runs recovery mode on the stored full-surface port, with no LAN listener,
+   * until a request finds the store usable. `startServer` resolves once the unlock line is written and that port accepts connections.
+   */
+  recovery?: "invalid-settings";
 }
 
 /** One request a fake upstream received. */
@@ -218,16 +225,22 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
   if (o.docs !== false) writeDocs(root);
   mkdirSync(join(root, "services/dashboard"), { recursive: true });
-  symlinkSync(join(repo, "services/dashboard/dist-ui"), join(root, "services/dashboard/dist-ui"));
+  // A copy, not a link: the Rust binary refuses a UI directory that resolves outside the temporary directory (DSRV-LOC-002).
+  cpSync(join(repo, "services/dashboard/dist-ui"), join(root, "services/dashboard/dist-ui"), { recursive: true });
 
-  const dataDir = join(work, "data");
-  const keyFile = join(work, "keys", "master.key");
+  // Every location lies below the workspace root, the one directory the Rust binary is told in a test run (DSRV-LOC-004).
+  const dataDir = join(root, "data");
+  const keyFile = join(root, "keys", "master.key");
   const configDir = join(work, "config");
   mkdirSync(configDir, { recursive: true });
   for (const f of readdirSync(join(repo, "config")).filter((n) => n.includes(".example."))) copyFileSync(join(repo, "config", f), join(configDir, f));
   const [voice, tts, ollama] = [await startFake(), await startFake(), await startFake()];
   const [port, lanPort] = [await reservePort(), await reservePort()];
   await seedStore(dataDir, keyFile, { port, lanPort }, o.allowedHosts ?? ALLOWED_HOSTS, o.seed);
+  if (o.recovery === "invalid-settings") {
+    const llm = readSection(dataDir, "llm") as Record<string, unknown>;
+    writeSection(dataDir, "llm", { ...llm, temperature: 99, retired_key: true });
+  }
 
   const bin = join(work, "bin");
   const openerLog = join(work, "opener.log");
@@ -298,7 +311,7 @@ export async function startServer(kind: Kind, o: StartOptions = {}): Promise<Ser
       await stop();
       throw new Error(`the ${kind} server exited during start (${child.exitCode ?? child.signalCode}): ${stderr.join("").slice(-2000)}${stdout.join("\n").slice(-1000)}`);
     }
-    if (unlockLine !== undefined && (await accepts(port)) && (await accepts(lanPort))) break;
+    if (unlockLine !== undefined && (await accepts(port)) && (o.recovery !== undefined || (await accepts(lanPort)))) break;
     if (Date.now() > deadline) { await stop(); throw new Error(`the ${kind} server was not listening within 60 s: ${stderr.join("").slice(-2000)}`); }
     await sleep(10);
   }

@@ -1776,6 +1776,7 @@ async fn a_failed_audit_publish_is_logged_as_a_warning_with_the_error_and_the_re
     s.bus.set_fail_append(true);
     let r = post(s.port, "/services/voice/stop", true, "").await;
     assert_eq!(r.status, 200);
+    // Node awaits the audit before it answers, and so does this server: the line is written before the answer is sent.
     let warned: Vec<Value> = out
         .entries()
         .into_iter()

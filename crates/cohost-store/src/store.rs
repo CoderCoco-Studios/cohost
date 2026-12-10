@@ -822,7 +822,9 @@ pub(crate) fn kept_key_files(key_file: &Path) -> Vec<PathBuf> {
     kept
 }
 
-pub(crate) fn default_key_file() -> Result<PathBuf, StoreError> {
+/// The default master key file of STORE-KEY-001, from `HOME` and `COHOST_KEY_FILE` as `key_file_path` reads them. The dashboard's start path
+/// calls it only outside a test run (DSRV-LOC-003).
+pub fn default_key_file() -> Result<PathBuf, StoreError> {
     let home = std::env::var_os("HOME")
         .filter(|h| !h.is_empty())
         .ok_or_else(|| StoreError::new("usage", "HOME is not set, so the master key file's place (~/.config/cohost/master.key) is unknown; set HOME or name the key file"))?;

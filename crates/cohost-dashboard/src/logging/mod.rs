@@ -379,7 +379,12 @@ impl Sink {
 
     /// A `tracing` dispatcher that writes every event through this sink.
     pub fn dispatch(self: &Arc<Self>) -> Dispatch {
-        Dispatch::new(SinkSubscriber(self.clone()))
+        Dispatch::new(self.subscriber())
+    }
+
+    /// The `tracing` subscriber of this sink, which `dispatch` wraps.
+    pub fn subscriber(self: &Arc<Self>) -> SinkSubscriber {
+        SinkSubscriber(self.clone())
     }
 
     /// Logs a panic at `fatal` with it as `err`, the Rust form of the uncaught exception of CFG-LOG-023.
@@ -395,26 +400,92 @@ impl Sink {
         self.emit(Level::Fatal, &fields, "uncaught exception");
     }
 
-    /// Makes this sink the process's `tracing` output (the first call of a process wins) and logs panics through it, and then
-    /// lets the previous panic hook print as before.
+    /// Makes this sink the process's `tracing` output and logs panics through it, and then lets the previous panic hook print as
+    /// before. A later call replaces the sink the process writes through (the global default is one forwarder, and the panic hook is
+    /// installed once), so the process has one sink at a time.
     pub fn install(self: &Arc<Self>) {
-        let _ = tracing::dispatcher::set_global_default(self.dispatch());
-        let sink = self.clone();
-        let previous = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            let message = info
-                .payload()
-                .downcast_ref::<&str>()
-                .map(|s| s.to_string())
-                .or_else(|| info.payload().downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "panic".to_string());
-            let location = info
-                .location()
-                .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()));
-            sink.log_panic(&message, location.as_deref());
-            previous(info);
-        }));
+        *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.clone());
+        INSTALL.call_once(|| {
+            let _ = tracing::dispatcher::set_global_default(Dispatch::new(Forward));
+            let previous = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                let message = info
+                    .payload()
+                    .downcast_ref::<&str>()
+                    .map(|s| s.to_string())
+                    .or_else(|| info.payload().downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "panic".to_string());
+                let location = info
+                    .location()
+                    .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()));
+                if let Some(sink) = active() {
+                    sink.log_panic(&message, location.as_deref());
+                }
+                previous(info);
+            }));
+        });
     }
+}
+
+static ACTIVE: Mutex<Option<Arc<Sink>>> = Mutex::new(None);
+static INSTALL: std::sync::Once = std::sync::Once::new();
+
+fn active() -> Option<Arc<Sink>> {
+    ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The dispatcher of `Log::Off`: it writes nothing. It is one process-wide dispatcher that is registered for good, never
+/// `Dispatch::none()`: `tracing-core` takes the interest of a call site from the default of the thread that reaches it first while at most
+/// one dispatcher is registered, and caches it, so a thread under `none` would make a call site `never` for every dispatcher that
+/// registers later. This one answers `sometimes` to every call site and leaves the level hint unset, so it changes neither.
+// @spec DSRV-START-020
+pub fn silent_dispatch() -> Dispatch {
+    static SILENT: std::sync::OnceLock<Dispatch> = std::sync::OnceLock::new();
+    SILENT.get_or_init(|| Dispatch::new(Silent)).clone()
+}
+
+struct Silent;
+
+impl Subscriber for Silent {
+    fn register_callsite(&self, _: &'static Metadata<'static>) -> tracing::subscriber::Interest {
+        tracing::subscriber::Interest::sometimes()
+    }
+    fn enabled(&self, _: &Metadata<'_>) -> bool {
+        false
+    }
+    fn new_span(&self, _: &Attributes<'_>) -> Id {
+        Id::from_u64(1)
+    }
+    fn record(&self, _: &Id, _: &Record<'_>) {}
+    fn record_follows_from(&self, _: &Id, _: &Id) {}
+    fn event(&self, _: &Event<'_>) {}
+    fn enter(&self, _: &Id) {}
+    fn exit(&self, _: &Id) {}
+}
+
+/// The process's global default: it writes through the sink most recently installed.
+struct Forward;
+
+impl Subscriber for Forward {
+    /// Asked at every event, not once per call site: the installed sink's level can change.
+    fn register_callsite(&self, _: &'static Metadata<'static>) -> tracing::subscriber::Interest {
+        tracing::subscriber::Interest::sometimes()
+    }
+    fn enabled(&self, meta: &Metadata<'_>) -> bool {
+        active().is_some_and(|s| s.enabled(Level::of(meta)))
+    }
+    fn new_span(&self, _: &Attributes<'_>) -> Id {
+        Id::from_u64(1)
+    }
+    fn record(&self, _: &Id, _: &Record<'_>) {}
+    fn record_follows_from(&self, _: &Id, _: &Id) {}
+    fn event(&self, event: &Event<'_>) {
+        if let Some(s) = active() {
+            SinkSubscriber(s).event(event);
+        }
+    }
+    fn enter(&self, _: &Id) {}
+    fn exit(&self, _: &Id) {}
 }
 
 /// The JSON line pino writes: the level, the time, the process, the logger's name, the entry's own fields and the message, in that
@@ -509,9 +580,15 @@ impl Visit for Fields {
     }
 }
 
-struct SinkSubscriber(Arc<Sink>);
+/// Writes every event through its sink; see `Sink::subscriber`.
+pub struct SinkSubscriber(Arc<Sink>);
 
+// @spec DSRV-START-021
 impl Subscriber for SinkSubscriber {
+    /// Never `never` or `always`: another dispatcher may reach the call site later, and the answer is asked at each event.
+    fn register_callsite(&self, _: &'static Metadata<'static>) -> tracing::subscriber::Interest {
+        tracing::subscriber::Interest::sometimes()
+    }
     fn enabled(&self, meta: &Metadata<'_>) -> bool {
         self.0.enabled(Level::of(meta))
     }

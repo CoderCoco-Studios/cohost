@@ -52,7 +52,7 @@ function frames(events: BuildEvent[], per: number, ok = true): string[] {
   return out;
 }
 
-const cutsOf = (n: number): number[] => [...new Set([Math.ceil(n / 4), Math.ceil(n / 2), Math.max(1, n - 2), n])].sort((a, b) => a - b);
+const cutsOf = (n: number): number[] => [...new Set([Math.ceil(n / 4), Math.ceil(n / 2), Math.max(1, n - 2), n])].toSorted((a, b) => a - b);
 const text = (line: string): BuildEvent => ({ type: "text", stream: "stderr", line });
 const vertex = (digest: string, name: string, started: number, extra: Record<string, unknown> = {}): BuildEvent => ({
   type: "solve", vertexes: [{ digest, name, started: new Date(started).toISOString(), ...extra }], statuses: [], logs: [], warnings: [],

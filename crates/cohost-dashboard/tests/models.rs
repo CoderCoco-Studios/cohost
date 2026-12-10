@@ -1,7 +1,6 @@
 //! The avatar model store: the names, the head judge and the metadata, the listing and its cache, the temporary file and the commit
-//! (DASH-AV-MDL-001 to -003, -011 to -014, -018, -020, -022, -026, -028, -031). Ported from `services/dashboard/test/models.test.ts`,
-//! and held to what the Node store makes of a generated corpus by the golden file `golden/models.mts` writes (DSRV-RTE-078, -079, -081,
-//! -082). Every test builds its folder in a temporary directory; no test names a path of the repository or of the developer's machine.
+//! (DASH-AV-MDL-001 to -003, -011 to -014, -018, -020, -022, -026, -028, -031), and held to the verdicts, refusal texts, metadata,
+//! listing entries and derived names the cases of the committed corpus `golden/models-cases.json` record (DSRV-RTE-078, -079, -081, -082). Every test builds its folder in a temporary directory; no test names a path of the repository or of the developer's machine.
 use cohost_dashboard::events::{Json, Text};
 use cohost_dashboard::models::{
     Commit, Head, HeadVerdict, JSON_CHUNK_MAX, JudgeEvent, MODEL_MAX_COUNT, MODEL_MAX_TOTAL_BYTES,
@@ -96,7 +95,7 @@ const DEEP: &str = "the JSON chunk does not parse";
 
 // @spec DSRV-RTE-079, DSRV-RTE-082, DASH-AV-MDL-012, DASH-AV-MDL-024, DASH-AV-MDL-025, DASH-AV-MDL-026
 #[test]
-fn the_head_judge_gives_for_every_case_of_the_corpus_the_verdict_the_node_judge_recorded() {
+fn the_head_judge_gives_for_every_case_of_the_corpus_the_verdict_the_case_records() {
     let g = golden();
     let cases = array(&g, "heads");
     assert!(
@@ -509,7 +508,7 @@ fn a_json_chunk_nested_more_than_512_levels_is_refused_where_node_reads_it_and_5
 
 // @spec DSRV-RTE-081, DASH-AV-MDL-018
 #[test]
-fn the_derived_name_of_every_upload_name_of_the_corpus_is_the_one_the_node_store_derives() {
+fn the_derived_name_of_every_upload_name_of_the_corpus_is_the_one_the_case_records() {
     let g = golden();
     let names = array(&g, "names");
     assert!(names.len() > 90);
@@ -521,7 +520,7 @@ fn the_derived_name_of_every_upload_name_of_the_corpus_is_the_one_the_node_store
         );
         let got = derived_name(input);
         if got != output {
-            bad.push(format!("{input:?}: node {output:?}, rust {got:?}"));
+            bad.push(format!("{input:?}: recorded {output:?}, derived {got:?}"));
         }
     }
     assert!(

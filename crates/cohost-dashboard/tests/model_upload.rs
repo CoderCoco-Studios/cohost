@@ -1288,6 +1288,180 @@ async fn an_answer_written_before_the_body_is_whole_closes_the_connection_after_
     assert_eq!(r.stored(), ["Aiko.vrm"]);
 }
 
+/// The three answers DASH-AV-MDL-038 names, each given in the middle of an upload's body.
+#[derive(Clone, Copy, Debug)]
+enum Refusal {
+    /// `413` of DASH-AV-MDL-021: the declared length passes the cap.
+    TooBig,
+    /// `408` of DASH-AV-MDL-023: no byte for the idle limit.
+    Idle,
+    /// `400` of DASH-AV-MDL-024: the head of the file is not a glTF binary.
+    BadHead,
+}
+
+impl Refusal {
+    const ALL: [Refusal; 3] = [Refusal::TooBig, Refusal::Idle, Refusal::BadHead];
+
+    fn status(self) -> u16 {
+        match self {
+            Refusal::TooBig => 413,
+            Refusal::Idle => 408,
+            Refusal::BadHead => 400,
+        }
+    }
+}
+
+/// A server under `timeouts` and an upload it has refused with `which` while the client still has body to send: the connection, its
+/// answer read and checked to be written with `connection: close`.
+async fn refused(which: Refusal, timeouts: Timeouts) -> (Rig, Open) {
+    let limits = ModelLimits {
+        max_bytes: 100_000,
+        idle: Duration::from_millis(300),
+        ..ModelLimits::default()
+    };
+    let r = rig_with(&[], "", limits, None, timeouts).await;
+    let auth = bearer();
+    let mut o = match which {
+        Refusal::TooBig => {
+            // The head declares 4 MiB, over the 100,000 byte cap, and no body byte is sent.
+            open(
+                &r,
+                "?name=Big.vrm",
+                &[("Authorization", &auth)],
+                Some(4 << 20),
+            )
+            .await
+        }
+        Refusal::Idle => hold(&r, "Slow").await.0,
+        Refusal::BadHead => {
+            let mut bad = model("bad", 4096);
+            bad[..4].copy_from_slice(b"gltf");
+            let mut o = open(
+                &r,
+                "?name=Bad.vrm",
+                &[("Authorization", &auth)],
+                Some(90_000),
+            )
+            .await;
+            o.write(&bad[..HEAD_BYTES]).await.unwrap();
+            o
+        }
+    };
+    let x = o.answer().await;
+    assert_eq!(x.status, which.status(), "{which:?}: {}", x.text());
+    assert_eq!(x.header("connection").as_deref(), Some("close"));
+    assert!(x.header("keep-alive").is_none());
+    (r, o)
+}
+
+/// Writes `chunk` to `o` every `pause` until a write fails, which is the server having dropped the connection (the answer's end of the
+/// stream, the server's shutdown of its write side, is not the drop: the server goes on discarding what the client sends until a
+/// bound). Returns the time that took and the bytes written; a panic when no write failed within `within`.
+async fn dropped_after(
+    o: &mut Open,
+    chunk: &[u8],
+    pause: Duration,
+    within: Duration,
+) -> (Duration, usize) {
+    let started = Instant::now();
+    let mut sent = 0usize;
+    let sending = async {
+        loop {
+            if o.s.write_all(chunk).await.is_err() {
+                break;
+            }
+            sent += chunk.len();
+            if !pause.is_zero() {
+                tokio::time::sleep(pause).await;
+            }
+        }
+    };
+    tokio::time::timeout(within, sending)
+        .await
+        .unwrap_or_else(|_| panic!("the connection was still taking bytes after {within:?}"));
+    (started.elapsed(), sent)
+}
+
+// @spec DASH-AV-MDL-038, DSRV-HTTP-008
+#[tokio::test]
+async fn the_bounds_of_the_discard_are_5_s_and_1_mib() {
+    let t = Timeouts::default();
+    assert_eq!(t.linger, Duration::from_secs(5));
+    assert_eq!(t.linger_bytes, 1024 * 1024);
+}
+
+// @spec DASH-AV-MDL-038, DSRV-HTTP-008
+#[tokio::test]
+async fn an_upload_refused_with_413_408_or_400_is_dropped_when_the_time_bound_of_the_discard_ends_for_a_client_that_sends_little()
+ {
+    for which in Refusal::ALL {
+        let timeouts = Timeouts {
+            linger: Duration::from_millis(700),
+            linger_bytes: usize::MAX,
+            ..Timeouts::default()
+        };
+        let (_r, mut o) = refused(which, timeouts).await;
+        let (took, sent) = dropped_after(
+            &mut o,
+            &[0u8; 1],
+            Duration::from_millis(20),
+            Duration::from_secs(20),
+        )
+        .await;
+        assert!(
+            took >= Duration::from_millis(500),
+            "{which:?}: dropped after {took:?}, before the time bound of the discard"
+        );
+        assert!(sent < 1000, "{which:?}: {sent} bytes were taken in");
+    }
+}
+
+// @spec DASH-AV-MDL-038, DSRV-HTTP-008
+#[tokio::test]
+async fn an_upload_refused_with_413_408_or_400_is_dropped_when_a_client_still_sending_passes_the_byte_bound_of_the_discard()
+ {
+    for which in Refusal::ALL {
+        let timeouts = Timeouts {
+            linger: Duration::from_secs(60),
+            linger_bytes: 32 * 1024,
+            ..Timeouts::default()
+        };
+        let (_r, mut o) = refused(which, timeouts).await;
+        let (took, sent) = dropped_after(
+            &mut o,
+            &[0u8; 16 * 1024],
+            Duration::ZERO,
+            Duration::from_secs(20),
+        )
+        .await;
+        assert!(
+            took < Duration::from_secs(20),
+            "{which:?}: dropped after {took:?}, not at the byte bound"
+        );
+        assert!(sent >= 32 * 1024, "{which:?}: dropped after {sent} bytes");
+    }
+}
+
+// @spec DASH-AV-MDL-038, DSRV-HTTP-008
+#[tokio::test]
+async fn an_upload_refused_with_413_is_dropped_before_the_5_s_bound_when_a_client_sends_just_over_1_mib()
+ {
+    let (_r, mut o) = refused(Refusal::TooBig, Timeouts::default()).await;
+    // 1 MiB and 64 KiB, once, then silence: the bytes are what ends the discard, not the 5 s.
+    let (took, sent) = dropped_after(
+        &mut o,
+        &vec![0u8; 64 * 1024],
+        Duration::from_millis(5),
+        Duration::from_secs(20),
+    )
+    .await;
+    assert!(
+        took < Duration::from_millis(4500),
+        "dropped after {took:?}, at the 5 s time bound and not at the 1 MiB bound"
+    );
+    assert!(sent >= 1024 * 1024, "dropped after {sent} bytes");
+}
+
 // @spec DASH-AV-MDL-020, DSRV-RTE-099
 #[tokio::test]
 async fn other_models_that_alone_pass_the_total_refuse_even_a_body_with_no_content_length_before_it_is_read()

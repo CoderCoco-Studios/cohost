@@ -457,3 +457,47 @@ fn no_task_selects_a_node_dashboard_and_the_conformance_suite_takes_no_server_ki
         "the daemon starts the binary alone"
     );
 }
+
+/// The needles of the rule below are built from parts so that this file never contains them.
+fn body_reading_needles() -> Vec<String> {
+    [
+        ["Body", "Ext"].concat(),
+        [".fra", "me()"].concat(),
+        ["into_data_", "stream"].concat(),
+        ["body::to_", "bytes"].concat(),
+    ]
+    .into()
+}
+
+// @spec DASH-SRV-HTTP-015
+#[test]
+fn a_route_reads_a_request_body_only_through_the_body_module_or_the_uploads_own_frame_loop() {
+    // The modules that take frames from a body: `body` (the one reader with the per-route caps, and `read_text`), `model_routes` (the
+    // upload, whose answer can precede its body, so it reads frames with the idle limit, DSRV-HTTP-001), `upstream` (the body of the
+    // voice server's *response*, not a request's) and `recovery` (which wraps a *response* body to hold guards until it is sent).
+    let allowed = [
+        "src/body.rs",
+        "src/model_routes.rs",
+        "src/upstream.rs",
+        "src/recovery.rs",
+    ];
+    let needles = body_reading_needles();
+    let mut seen = 0;
+    for (p, text) in sources("src") {
+        let rel = relative(&p);
+        let named = needles.iter().filter(|n| text.contains(n.as_str())).count();
+        if allowed.contains(&rel.as_str()) {
+            seen += usize::from(named > 0);
+            continue;
+        }
+        assert_eq!(
+            named, 0,
+            "{rel} reads or wraps a body itself: a route takes its request body from `body::read_body` or `body::read_text`"
+        );
+    }
+    assert_eq!(
+        seen,
+        allowed.len(),
+        "each module the rule allows still reads a body: drop the one that no longer does from the list"
+    );
+}

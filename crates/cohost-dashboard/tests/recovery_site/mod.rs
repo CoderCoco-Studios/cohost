@@ -248,6 +248,8 @@ pub struct Opts {
     pub timeouts: Timeouts,
     pub allowed_hosts: Vec<String>,
     pub lock_alive: bool,
+    /// Notified, in the poll that starts the handler, when a request arrives.
+    pub arrived: Option<Arc<Notify>>,
 }
 
 impl Default for Opts {
@@ -260,6 +262,7 @@ impl Default for Opts {
             timeouts: Timeouts::default(),
             allowed_hosts: vec![],
             lock_alive: false,
+            arrived: None,
         }
     }
 }
@@ -340,6 +343,17 @@ impl Site {
                         address: Some(addr.to_string()),
                     });
                     req
+                },
+            ));
+        }
+        if let Some(n) = o.arrived.clone() {
+            router = router.layer(axum::middleware::from_fn(
+                move |req: Request, next: axum::middleware::Next| {
+                    let n = n.clone();
+                    async move {
+                        n.notify_one();
+                        next.run(req).await
+                    }
                 },
             ));
         }

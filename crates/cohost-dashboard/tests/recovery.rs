@@ -1679,3 +1679,139 @@ async fn a_recovery_write_whose_body_is_not_valid_utf8_is_400_with_one_issue_and
     );
     site.stop().await;
 }
+
+// @spec DSRV-LAY-005, DSRV-RCV-005
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ten_wrong_bearers_at_once_in_recovery_mode_are_answered_401_or_429_while_a_cookie_request_and_a_read_are_answered_before_the_checks_end()
+ {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let site = Site::start(Cause::Invalid, Opts::default()).await;
+    let a = auth();
+    let link = raw(
+        site.port,
+        "POST",
+        "/unlock/link",
+        &[(a[0].0, a[0].1.as_str())],
+        b"",
+    )
+    .await;
+    let url = s(&json_of(&link), "url");
+    let path = url
+        .split_once(&format!("127.0.0.1:{}", site.port))
+        .map_or(url.clone(), |(_, p)| p.to_string());
+    let opened = raw(site.port, "GET", &path, &[], b"").await;
+    let cookie = opened
+        .header("set-cookie")
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let origin = format!("http://127.0.0.1:{}", site.port);
+    let done = Arc::new(AtomicUsize::new(0));
+    let mut storm = tokio::task::JoinSet::new();
+    for i in 0..10 {
+        let (port, done) = (site.port, done.clone());
+        storm.spawn(async move {
+            let bearer = format!("Bearer wrong-bearer-{i}");
+            let r = raw(
+                port,
+                "POST",
+                "/unlock/link",
+                &[("authorization", &bearer)],
+                b"",
+            )
+            .await;
+            done.fetch_add(1, Ordering::SeqCst);
+            r
+        });
+    }
+    // While the checks run: the gate lets a cookie through and a read of the store's state is answered.
+    let by_cookie = raw(
+        site.port,
+        "POST",
+        "/unlock/link",
+        &[("cookie", &cookie), ("origin", &origin)],
+        b"",
+    )
+    .await;
+    assert_eq!(by_cookie.status, 200);
+    assert_eq!(site.state().await["active"], true);
+    let finished = done.load(Ordering::SeqCst);
+    assert!(
+        finished < 10,
+        "answered while checks were still waiting or computing ({finished} of 10 done)"
+    );
+    let mut statuses = Vec::new();
+    while let Some(r) = storm.join_next().await {
+        let r = r.unwrap();
+        match r.status {
+            401 => assert_eq!(r.header("www-authenticate").as_deref(), Some("Bearer")),
+            429 => assert_eq!(r.header("retry-after").as_deref(), Some("1")),
+            other => panic!("a wrong bearer was answered {other}"),
+        }
+        statuses.push(r.status);
+    }
+    assert!(statuses.contains(&401), "some checks ran: {statuses:?}");
+    assert!(
+        statuses.contains(&429),
+        "one computing and four waiting, the rest refused: {statuses:?}"
+    );
+    let ok = raw(
+        site.port,
+        "POST",
+        "/unlock/link",
+        &[(a[0].0, a[0].1.as_str())],
+        b"",
+    )
+    .await;
+    assert_eq!(ok.status, 200);
+    site.stop().await;
+}
+
+// @spec DSRV-RCV-007, DSRV-RCV-002
+#[tokio::test]
+async fn a_write_whose_client_closes_the_connection_after_sending_it_is_carried_out_and_logged_to_its_end()
+ {
+    use tokio::io::AsyncWriteExt;
+    let arrived = std::sync::Arc::new(tokio::sync::Notify::new());
+    let site = Site::start(
+        Cause::Invalid,
+        Opts {
+            arrived: Some(arrived.clone()),
+            ..Opts::default()
+        },
+    )
+    .await;
+    let etag = site.state().await["etag"].clone();
+    // The read above arrived too; its signal is consumed so the one awaited below is the write's.
+    arrived.notified().await;
+    let body = json!({"etag": etag}).to_string();
+    let a = auth();
+    let request = format!(
+        "POST /recovery/reset-all HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\n{}: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        site.port,
+        a[0].0,
+        a[0].1,
+        body.len()
+    );
+    let mut socket = tokio::net::TcpStream::connect(("127.0.0.1", site.port))
+        .await
+        .unwrap();
+    socket.write_all(request.as_bytes()).await.unwrap();
+    // The client goes, without reading the answer, as soon as the handler has started.
+    arrived.notified().await;
+    drop(socket);
+    // The handler's own signal, not a pause: the store was fixed, so recovery mode is left.
+    left(&site).await;
+    let llm = site.section("llm");
+    assert!(llm.get("temperature").is_none() && llm.get("retired_key").is_none());
+    let infos = site.infos();
+    assert!(
+        infos.contains(&"config recovery: reset all (2 keys)".to_string()),
+        "{infos:?}"
+    );
+    assert_eq!(site.valid.count(), 1);
+    site.stop().await;
+}

@@ -138,30 +138,27 @@ run = "scripts/test-env.sh node --import tsx --test packages/control/test/launch
 description = "Run the live-stack end-to-end test: the whole stack under Docker with a dashboard in front"
 depends = ["build", "doctor:docker"]
 env = { COHOST_LIVE_STACK = "1" }
-run = "scripts/test-env.sh node --import tsx --test services/dashboard/test/live-stack.e2e.ts"
+run = ["cargo build --release -p cohost-dashboard", "scripts/test-env.sh node --import tsx --test services/dashboard/test/live-stack.e2e.ts"]
 
-# The conformance suite (dashboard-server DSRV-PAR-002): black-box tests that start the Node dashboard and the Rust dashboard binary as
-# child processes and hold both to the same assertions. The binary is built here, not by `build`; it starts only under this task (DSRV-ORD-001).
-# Nothing it starts needs Docker (the suite fakes `docker` and the browser opener). The feed cases that need a Redis run only when
-# COHOST_CONFORMANCE_REDIS_URL names one, in a logical database other than 0; otherwise they are skipped with one message (DSRV-PAR-008).
+# The conformance suite (dashboard-server DSRV-PAR-002): black-box tests that start the Rust dashboard binary as a child process and hold it to the
+# assertions of each case. The binary is built here, not by `build`; it starts only under this task (DSRV-ORD-001). Nothing it starts needs Docker
+# (the suite fakes `docker` and the browser opener). The feed cases that need a Redis run only when COHOST_CONFORMANCE_REDIS_URL names one, in a
+# logical database other than 0; otherwise they are skipped with one message (DSRV-PAR-008).
 #
-# `--only rust` runs the binary alone: no Node server is started, and each answer the Node server gave is read from the checked-in files
-# beside the suite (`services/dashboard/test/conformance/recorded/`). `--bless` runs both servers and rewrites each of those files from the Node
-# server's answers once every case of its test file has passed. Mise hands the flags to the suite as `usage_only` and `usage_bless`.
-# @spec DSRV-PAR-002, DSRV-PAR-005, DSRV-PAR-006, DSRV-PAR-007, DSRV-PAR-008, DSRV-PAR-009, DSRV-PAR-013, DSRV-PAR-014, DSRV-PAR-016, DSRV-ORD-001
+# Each answer a case holds the binary to is read from the checked-in files beside the suite (`services/dashboard/test/conformance/recorded/`).
+# `--bless` rewrites each of those files from the binary's answers once every case of its test file has passed, and is refused when CI is set;
+# the reviewed diff of the files is the gate on a change of an answer (DSRV-PAR-023). Mise hands the flag to the suite as `usage_bless`.
+# @spec DSRV-PAR-002, DSRV-PAR-005, DSRV-PAR-006, DSRV-PAR-007, DSRV-PAR-008, DSRV-PAR-009, DSRV-PAR-013, DSRV-PAR-016, DSRV-PAR-023, DSRV-ORD-001
 [tasks."test:conformance"]
-description = "Run the conformance suite: the Node dashboard and the Rust dashboard binary, each as a child process, against the same black-box cases"
+description = "Run the conformance suite: the Rust dashboard binary as a child process, held to the recorded answers"
 depends = ["build"]
 env = { TSX_TSCONFIG_PATH = "tsconfig.test.json" }
 usage = '''
-flag "--only <kind>" help="Run the binary alone, with the Node server's answers read from the recorded files" {
-  choices "rust"
-}
-flag "--bless" help="Run both servers and rewrite the recorded files from the Node server's answers"
+flag "--bless" help="Rewrite the recorded files from the binary's answers (refused when CI is set)"
 '''
 run = [
   "cargo build -p cohost-dashboard",
-  # Two files at a time: each starts a server of its own, and a dashboard process holds about 110 MiB.
+  # Two files at a time: each starts a server of its own.
   'scripts/test-env.sh node --import tsx --test --test-concurrency=2 "services/dashboard/test/conformance/*.test.ts"',
 ]
 
@@ -194,10 +191,13 @@ run = "scripts/compose-smoke.sh"
 
 [tasks.dashboard]
 description = "Build and start the dashboard on this machine (it brings up the stack)"
-depends = ["build:native", "build:ui"]
+# The server is the `cohost-dashboard` binary, built in release into target/release/; the page it serves is built first (build:ui, which also
+# builds the workspace the page's build needs).
+depends = ["build:ui"]
 raw = true
 # Each flag given is passed on to the dashboard, which reads it once at start (deployment DEPLOY-TOOL-025, dashboard DASH-SRV-CTRL-012).
-# @spec DEPLOY-TOOL-025
+# `exec` makes the binary the task's process, so an interrupt reaches it and its shutdown runs.
+# @spec DEPLOY-TOOL-025, DSRV-CUT-001
 usage = '''
 flag "--host <address>" help="The address the full dashboard listens on (default 127.0.0.1); another address lets other machines reach it"
 flag "--advanced" help="Let Redis and Postgres be restarted and stopped from the dashboard"
@@ -205,8 +205,8 @@ flag "--open" help="Open the unlock link in the browser once the dashboard is li
 '''
 run = [
   "mise run docs:build || echo 'mise run dashboard: the docs build failed (see above); starting the dashboard anyway' >&2",
-  "tsc -b services/dashboard",
-  'node services/dashboard/dist/index.js ${usage_host:+--host "$usage_host"} ${usage_advanced:+--advanced} ${usage_open:+--open}',
+  "cargo build --release -p cohost-dashboard",
+  'exec target/release/cohost-dashboard ${usage_host:+--host "$usage_host"} ${usage_advanced:+--advanced} ${usage_open:+--open}',
 ]
 
 [tasks."dashboard:unlock"]
@@ -515,9 +515,9 @@ depends = ["build:native", "build:ts"]
 run = "tsx scripts/dev/control-bench.ts"
 
 [tasks."bench:dashboard"]
-description = "Measure the dashboard server's start time and resident set (dashboard-server DSRV-GATE-001, DSRV-GATE-002); --cmd measures another build, --compare checks it against the recorded Node figures"
+description = "Measure the dashboard binary's start time and resident set (dashboard-server DSRV-GATE-001, DSRV-GATE-002); --cmd measures another build, --compare checks it against the recorded baseline figures"
 depends = ["build:native", "build:ts", "build:ui"]
-run = "tsx scripts/dev/dashboard-bench.ts"
+run = ["cargo build --release -p cohost-dashboard", "tsx scripts/dev/dashboard-bench.ts"]
 
 [tasks."perf:connector"]
 description = "Play a clip into ears as a test connector"

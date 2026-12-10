@@ -1,16 +1,16 @@
 // The dashboard server's benchmark (dashboard-server DSRV-GATE-001, DSRV-GATE-002): the time from the process starting to both listeners
 // accepting connections, and the resident set once the server has been up `--settle` seconds (default 10, the time DSRV-GATE-001 fixes) with
 // the UI's files fetched and one `/ws` client connected, each as a median and a 95th percentile, over `--runs` launches (default 30, the
-// least DSRV-GATE-001 allows) and `--rss-runs` launches (default 10, likewise the least). Without `--cmd` it measures the Node dashboard
-// (`node services/dashboard/dist/index.js`); `--cmd <program>` measures another build (the Rust binary), with `--cmd-arg <argument>` once
-// per argument of it, each taken whole, so a path with a space is one argument. With `--compare` it reads the recorded Node figures from
-// docs/arrows/dashboard-server.md and exits 1 when a median or a 95th percentile, to the one decimal place the rows hold, is greater than its
-// recorded figure; it compares only the workload the figures were recorded on, so `--compare` with a `--settle` other than 10 is refused. A
+// least DSRV-GATE-001 allows) and `--rss-runs` launches (default 10, likewise the least). Without `--cmd` it measures the release binary
+// (`target/release/cohost-dashboard`, built by `mise run bench:dashboard`); `--cmd <program>` measures another build, with `--cmd-arg <argument>` once
+// per argument of it, each taken whole, so a path with a space is one argument. With `--compare` it reads the recorded baseline figures (the
+// first server's, the Node server's) from docs/arrows/dashboard-server.md and exits 1 when a median or a 95th percentile, to the one decimal place
+// the rows hold, is greater than its recorded figure; it compares only the workload the figures were recorded on, so `--compare` with a `--settle` other than 10 is refused. A
 // bad argument exits 2 before anything is measured. The workload: a settings store seeded from `config/`, a control token, the two ports
 // chosen free, no Docker and no stack, so the server's stack probe fails as it does on a machine with Docker stopped.
 //
-// Every launch, the Node server's and the binary's alike, is confined to one temporary workspace the script makes: its working directory, its
-// workspace root (`COHOST_TEST_ROOT`, with the `pnpm-workspace.yaml` the Node server finds it by), the settings store, the key file, a copy of
+// Every launch is confined to one temporary workspace the script makes: its working directory, its
+// workspace root (`COHOST_TEST_ROOT`), the settings store, the key file, a copy of
 // the built UI and the example configuration all lie below it; its `PATH` holds one directory with an inert `docker` that answers as a stopped
 // daemon does; its `REDIS_URL` names port 1, where nothing listens, so no bus is reached, and the voice, speech and Ollama URLs name the same
 // port; its environment is built here and holds nothing of the caller's, with `COHOST_TEST_ENV` set. The directory is removed when the script
@@ -68,7 +68,7 @@ const SETTLE = ((): number => {
   return n;
 })();
 if (given.has("--cmd-arg") && !given.has("--cmd")) usage("--cmd-arg needs --cmd");
-const CMD: string[] = given.has("--cmd") ? [given.get("--cmd")![0]!, ...(given.get("--cmd-arg") ?? [])] : [process.execPath, join(root, "services/dashboard/dist/index.js")];
+const CMD: string[] = given.has("--cmd") ? [given.get("--cmd")![0]!, ...(given.get("--cmd-arg") ?? [])] : [join(root, "target/release/cohost-dashboard")];
 if (CMD[0] === "") usage("--cmd needs a program");
 const pct = (a: number[], p: number) => a.toSorted((x, y) => x - y)[Math.min(a.length - 1, Math.floor(p * a.length))]!;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -102,7 +102,6 @@ async function rig(): Promise<Rig> {
   work = mkdtempSync(join(tmpdir(), "dashboard-bench-"));
   const ws = join(work, "ws");
   mkdirSync(ws, { recursive: true });
-  writeFileSync(join(ws, "pnpm-workspace.yaml"), "packages: []\n");
   // A copy, not a link: the binary refuses a UI directory that resolves outside the temporary directory.
   cpSync(join(root, "services/dashboard/dist-ui"), join(ws, "services/dashboard/dist-ui"), { recursive: true });
   const dataDir = join(ws, "data");

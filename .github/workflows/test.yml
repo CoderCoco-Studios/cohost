@@ -59,13 +59,9 @@ jobs:
       - run: mise run lint
       # test:rust (cargo test, the Windows check), then the build, then the TypeScript suite.
       - run: mise run test
-      # The Node dashboard and the Rust dashboard binary, held to the same black-box cases (DSRV-PAR-002).
+      # The Rust dashboard binary held to the recorded answers (DSRV-PAR-002).
       # Its Redis cases use logical database 5 of the job's Redis; `mise run test` uses database 0 (REDIS_URL), which the suite never reads.
       - run: mise run test:conformance
-        env:
-          COHOST_CONFORMANCE_REDIS_URL: redis://127.0.0.1:6379/5
-      # The binary alone against the recorded answers, while the Node server can still explain a failure (DSRV-PAR-014).
-      - run: mise run test:conformance --only rust
         env:
           COHOST_CONFORMANCE_REDIS_URL: redis://127.0.0.1:6379/5
       # The Rust bus example's round trip must run, not skip (BUS-NAT-CI-002).

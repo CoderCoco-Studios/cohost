@@ -105,7 +105,7 @@ test("every unit of the isolated stack answers its declared input", { skip, time
       assert.ok(r.ok, `${path}: ${JSON.stringify(r)}`);
     }
   } finally { store.close(); }
-  const dash: ChildProcess = spawn(process.execPath, [join(root, "services/dashboard/dist/index.js")], { env, cwd: root, stdio: "ignore" });
+  const dash: ChildProcess = spawn(join(root, "target/release/cohost-dashboard"), [], { env, cwd: root, stdio: "ignore" });
   let launchedHere = false;
   try {
     for (let i = 0; ; i++) {

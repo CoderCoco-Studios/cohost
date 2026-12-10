@@ -457,31 +457,22 @@ importers:
 
   services/dashboard:
     dependencies:
-      '@cohost/bus':
-        specifier: workspace:*
-        version: link:../../packages/bus
       '@cohost/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@cohost/store':
+        specifier: workspace:*
+        version: link:../../packages/store
+    devDependencies:
+      '@cohost/bus':
+        specifier: workspace:*
+        version: link:../../packages/bus
       '@cohost/control':
         specifier: workspace:*
         version: link:../../packages/control
       '@cohost/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@cohost/store':
-        specifier: workspace:*
-        version: link:../../packages/store
-      '@xterm/addon-serialize':
-        specifier: ^0.14.0
-        version: 0.14.0
-      '@xterm/headless':
-        specifier: ^6.0.0
-        version: 6.0.0
-      ws:
-        specifier: ^8.23.0
-        version: 8.23.0
-    devDependencies:
       '@cohost/testing':
         specifier: workspace:*
         version: link:../../packages/testing
@@ -533,6 +524,9 @@ importers:
       vite:
         specifier: ^8.3.8
         version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1)
+      ws:
+        specifier: ^8.23.0
+        version: 8.23.0
 
   services/ears:
     dependencies:
@@ -2465,12 +2459,6 @@ packages:
 
   '@vueuse/shared@12.8.2':
     resolution: {integrity: sha512-dznP38YzxZoNloI0qpEfpkms8knDtaoQ6Y/sfS0L7Yki4zh40LFHEhur0odJC6xTHG5dxWVPiUWBXn+wCG2s5w==}
-
-  '@xterm/addon-serialize@0.14.0':
-    resolution: {integrity: sha512-uteyTU1EkrQa2Ux6P/uFl2fzmXI46jy5uoQMKEOM0fKTyiW7cSn0WrFenHm5vO5uEXX/GpwW/FgILvv3r0WbkA==}
-
-  '@xterm/headless@6.0.0':
-    resolution: {integrity: sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==}
 
   '@xterm/xterm@6.0.0':
     resolution: {integrity: sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg==}
@@ -5059,10 +5047,6 @@ snapshots:
       vue: 3.5.45(typescript@7.0.2)
     transitivePeerDependencies:
       - typescript
-
-  '@xterm/addon-serialize@0.14.0': {}
-
-  '@xterm/headless@6.0.0': {}
 
   '@xterm/xterm@6.0.0': {}
 

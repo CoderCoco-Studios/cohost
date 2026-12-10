@@ -1234,7 +1234,7 @@ async fn an_upload_whose_client_leaves_after_the_body_is_whole_is_committed_and_
 
 // ------------------------------------------------------------------------------------------------------------- the close after an answer
 
-// @spec DSRV-RTE-102, DSRV-HTTP-001, DSRV-HTTP-008
+// @spec DSRV-RTE-102, DSRV-HTTP-001, DSRV-HTTP-008, DASH-AV-MDL-038
 #[tokio::test]
 async fn an_answer_written_before_the_body_is_whole_closes_the_connection_after_a_bounded_discard()
 {

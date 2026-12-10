@@ -328,3 +328,132 @@ fn the_crate_reads_no_environment_variable_but_those_of_the_allow_list_and_never
         }
     }
 }
+
+/// The repository's root, two levels above the crate.
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The text of the `[<table>]` table of `mise.toml`, up to the next table.
+fn mise_table(table: &str) -> String {
+    let text = std::fs::read_to_string(repo_root().join("mise.toml")).unwrap();
+    let header = format!("[{table}]");
+    let start = text
+        .lines()
+        .position(|l| l.trim_end() == header)
+        .unwrap_or_else(|| panic!("mise.toml has no {header} table"));
+    text.lines()
+        .skip(start + 1)
+        .take_while(|l| !l.starts_with('['))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+// @spec DSRV-CUT-003
+#[test]
+fn the_dashboard_services_src_holds_the_unlock_link_cli_and_no_other_file() {
+    let mut found = Vec::new();
+    for e in std::fs::read_dir(repo_root().join("services/dashboard/src")).unwrap() {
+        found.push(e.unwrap().file_name().to_string_lossy().into_owned());
+    }
+    found.sort();
+    assert_eq!(found, ["unlock-link.ts"]);
+}
+
+// @spec DSRV-CUT-003
+#[test]
+fn the_unlock_task_builds_and_runs_the_one_file_alone() {
+    let unlock = mise_table("tasks.\"dashboard:unlock\"");
+    assert!(
+        unlock.contains("\"tsc -b services/dashboard\""),
+        "builds the dashboard package: {unlock}"
+    );
+    assert!(
+        unlock.contains("node services/dashboard/dist/unlock-link.js"),
+        "runs the built CLI: {unlock}"
+    );
+    let tsconfig =
+        std::fs::read_to_string(repo_root().join("services/dashboard/tsconfig.json")).unwrap();
+    assert!(
+        tsconfig.contains("\"include\": [\"src\"]"),
+        "the package builds src, which holds the CLI alone: {tsconfig}"
+    );
+}
+
+// @spec DSRV-CUT-001
+#[test]
+fn the_dashboard_task_builds_the_binary_and_starts_it_with_each_flag_it_was_given() {
+    let task = mise_table("tasks.dashboard");
+    for flag in ["--host <address>", "--advanced", "--open"] {
+        assert!(
+            task.contains(&format!("flag \"{flag}\"")),
+            "the task declares {flag}"
+        );
+    }
+    assert!(
+        task.contains("\"cargo build --release -p cohost-dashboard\""),
+        "builds the binary in release: {task}"
+    );
+    assert!(
+        task.contains(
+            "exec target/release/cohost-dashboard ${usage_host:+--host \"$usage_host\"} ${usage_advanced:+--advanced} ${usage_open:+--open}"
+        ),
+        "starts the binary with the flags given: {task}"
+    );
+    for entry in task
+        .lines()
+        .filter(|l| l.trim_start().starts_with(['"', '\'']))
+    {
+        for gone in ["node ", "tsc ", "tsx "] {
+            assert!(
+                !entry.contains(gone),
+                "an entry of the task runs `{gone}`: {entry}"
+            );
+        }
+    }
+    assert!(
+        task.contains("\"build:ui\""),
+        "the page is built first: {task}"
+    );
+}
+
+// @spec DSRV-CUT-001
+#[test]
+fn the_dashboard_package_keeps_none_of_the_servers_dependencies() {
+    let manifest: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(repo_root().join("services/dashboard/package.json")).unwrap(),
+    )
+    .unwrap();
+    for gone in [
+        "ws",
+        "@xterm/headless",
+        "@xterm/addon-serialize",
+        "@cohost/control",
+    ] {
+        assert!(
+            manifest["dependencies"].get(gone).is_none(),
+            "{gone} is not a runtime dependency of the dashboard package"
+        );
+    }
+    assert!(manifest.get("main").is_none(), "no entry point is named");
+}
+
+// @spec DSRV-CUT-002
+#[test]
+fn no_task_selects_a_node_dashboard_and_the_conformance_suite_takes_no_server_kind() {
+    let mise = std::fs::read_to_string(repo_root().join("mise.toml")).unwrap();
+    for gone in [
+        "services/dashboard/dist/index.js",
+        "--only <kind>",
+        "usage_only",
+    ] {
+        assert!(!mise.contains(gone), "mise.toml still names {gone}");
+    }
+    let daemon =
+        std::fs::read_to_string(repo_root().join("services/dashboard/test/conformance/daemon.ts"))
+            .unwrap();
+    assert!(
+        !daemon.contains("NODE_ENTRY") && !daemon.contains("COHOST_CONFORMANCE_ONLY"),
+        "the daemon starts the binary alone"
+    );
+}

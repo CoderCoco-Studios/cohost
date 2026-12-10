@@ -1,5 +1,5 @@
 //! The renderer relay's core: `/avatar/ws`'s sockets, their caps, the frame reader the sockets share, the per-socket sender with its
-//! slots, the state and driver the owner sees and the snapshot of `GET /avatar/renderer`, as `services/dashboard/src/avatar-relay.ts`
+//! slots, the state and driver the owner sees and the snapshot of `GET /avatar/renderer`, as the avatar leaf (DASH-AV-AVR) specifies
 //! keeps them (DASH-AV-AVR-001 to DASH-AV-AVR-035).
 //!
 //! The core is synchronous code over one lock and holds no socket. A socket's task reports what happens to it (a message, a pong, the end

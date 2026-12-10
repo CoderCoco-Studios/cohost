@@ -179,7 +179,7 @@ Screenshots are in the session scratchpad and are not committed.
 
 - A live table with real states: with no bus, every service was `unknown`, so the `down` and `stale` rows, the failure-after-success note and the refresh interval were exercised only by the unit tests.
 - The `pnpm dashboard` stderr notice after a failed docs build was not run for real; the script's text and a stubbed run are covered by `services/dashboard/test/docs-script.test.ts`.
-- The LAN listener (port 47312) was not requested for a docs path; it is covered by `services/dashboard/test/host-docs.test.ts`.
+- The LAN listener (port 47312) was not requested for a docs path; it is covered by `crates/cohost-dashboard/tests/docs.rs`.
 - Only Chrome, only at 1280px, only the dark dashboard page.
 
 ## Extension guides and their examples (2026-11-15)

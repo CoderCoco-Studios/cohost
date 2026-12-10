@@ -1,5 +1,5 @@
-//! The library's start path (dashboard-server slice 7b, DSRV-START-001 to -012, DSRV-PROC-002 to -004): Node's `startDashboard` and
-//! `runRecovery` (`services/dashboard/src/recovery.ts`) and the process's shutdown (`runService` and `service.ts`).
+//! The library's start path (dashboard-server slice 7b, DSRV-START-001 to -012, DSRV-PROC-002 to -004): the normal start,
+//! recovery mode's start and the process's shutdown.
 //!
 //! The start checks the settings store, opens it when it can, builds the log from its `logging` section, refuses a `CONTROL_TOKEN` in
 //! the environment and a store with no verifier, runs config recovery mode while the check finds problems, applies the personality

@@ -1,4 +1,4 @@
-//! The applied view, as `services/dashboard/src/applied.ts` keeps it: what the renderer shows now, set at start from the stored
+//! The applied view, as the avatar leaf (DASH-AV-MDL) specifies it: what the renderer shows now, set at start from the stored
 //! `renderer.*` and after each committed save of `renderer`, with the lock that orders a save with the avatar routes' writes and the
 //! listeners the relay hooks (DASH-AV-AVR-021, -023, -024, -027, -028).
 use crate::config::{Framing, Loadable};

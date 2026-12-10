@@ -1,4 +1,4 @@
-//! The avatar model routes, as `services/dashboard/src/model-routes.ts` answers them: `GET` and `HEAD /avatar/model` (the applied model),
+//! The avatar model routes, as the avatar leaf (DASH-AV-MDL) specifies them: `GET` and `HEAD /avatar/model` (the applied model),
 //! `GET` and `HEAD /avatar/models/<name>`, `GET /avatar/models`, `DELETE /avatar/models/<name>` and the upload `POST /avatar/models`
 //! (DSRV-RTE-099 to -105). A request never builds a path: a name from the path is decoded, held to the grammar by `ModelName::new` and matched
 //! against the store's listing, and the store builds every path from its own folder (DASH-AV-MDL-007, DSRV-RTE-087).

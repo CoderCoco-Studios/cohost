@@ -1,6 +1,6 @@
 //! Config recovery mode's handler, the cases a review of slice 7a found: what a value that holds a lone surrogate does, which failures
 //! of the store are a 400 and which a 500, when recovery mode is left after a failed answer, and which etag text counts. Ported from the
-//! behavior of `services/dashboard/src/recovery.ts` (DASH-HOST-RCV-004 to -028) with the rules of the crate (DSRV-RCV-001 to -009).
+//! behavior of the recovery handler (DASH-HOST-RCV-004 to -028) with the rules of the crate (DSRV-RCV-001 to -009).
 //!
 //! Every store, key file, backup, lock directory and workspace root is in a fresh temporary directory and handed to the handler; a test
 //! that breaks the store breaks that copy only. Every secret is the plainly fake `test-value-1`.

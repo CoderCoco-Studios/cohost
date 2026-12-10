@@ -22,7 +22,7 @@ type Reply = { status: number; json: unknown };
 type Props = Record<string, { type?: string; minimum?: number; maximum?: number; minLength?: number; enum?: unknown[] }>;
 
 /**
- * The config file as the real server models it (services/dashboard/src/settings.ts): ONE etag for the whole config.yaml, returned
+ * The config file as the real server models it (crates/cohost-dashboard/src/config.rs): ONE etag for the whole config.yaml, returned
  * by every section read and by every write response. The etag is a hash of the file's text, so it changes when a write changes
  * the text and stays when the written text is byte-identical to what the file held. A write whose etag is not the current one is
  * a 409 that carries the current etag, answered before any validation; a body whose values do not satisfy the schema is a 400

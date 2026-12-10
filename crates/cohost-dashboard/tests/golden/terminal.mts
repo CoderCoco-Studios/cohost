@@ -1,0 +1,126 @@
+// The cases of the differential test of the build log's terminal (dashboard-server DSRV-TERM-001, DSRV-TERM-006, DSRV-TERM-007): the byte
+// stream the TypeScript `BuildTerminal` renders from the control crate's captured Compose output (`packages/control/test/fixtures/
+// compose-json/`) and from synthetic lines, cut into the frames the dashboard writes to its terminal, and the frame counts at which each
+// terminal is serialised.
+//   terminal-cases.json  `name`, `chunks` (the frames, in order), `cuts` (the numbers of frames written when a serialisation is taken)
+//                        and `rust`: the Rust terminal's serialisation at each cut, which `crates/cohost-dashboard/tests/terminal_golden.rs`
+//                        rewrites (COHOST_BLESS_TERMINAL=1) and otherwise holds the crate to.
+// `services/dashboard/test/build-terminal-diff.test.ts` compares `cases()` with the file's other members, replays the Node serialisation and
+// the recorded Rust one into fresh xterm.js terminals, writes the remaining frames to both and compares the buffers. Run from a checkout with
+// its dependencies built, to write the cases (keeping the recorded `rust` of a case that has not changed):
+//   TSX_TSCONFIG_PATH=tsconfig.test.json pnpm exec tsx crates/cohost-dashboard/tests/golden/terminal.mts
+// then `COHOST_BLESS_TERMINAL=1 cargo test -p cohost-dashboard --test terminal_golden` to record the Rust halves.
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { BuildTerminal, decodeBuildLine, type BuildEvent } from "../../../../packages/control/src/index.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const FIXTURES = join(here, "../../../../packages/control/test/fixtures/compose-json");
+const START = Date.parse("2026-11-28T16:49:28.000Z");
+const ESC = "\x1b";
+
+export interface Case { name: string; chunks: string[]; cuts: number[] }
+
+const fixture = (name: string, stream: "stdout" | "stderr"): BuildEvent[] =>
+  readFileSync(join(FIXTURES, `${name}.${stream}.ndjson`), "utf8").split("\n").flatMap((l) => {
+    const e = decodeBuildLine(l, stream);
+    return e ? [e] : [];
+  });
+
+/** `a` and `b` taken `n` at a time, alternately. */
+function interleave<T>(a: T[], b: T[], n: number): T[] {
+  const out: T[] = [];
+  for (let i = 0; i < Math.max(a.length, b.length); i += n) out.push(...a.slice(i, i + n), ...b.slice(i, i + n));
+  return out;
+}
+
+/** The frames of a terminal fed `events` `per` at a time, 100 ms apart, then finished. */
+function frames(events: BuildEvent[], per: number, ok = true): string[] {
+  const t = new BuildTerminal({ start: START });
+  const out: string[] = [];
+  let now = START;
+  for (let i = 0; i < events.length; i += per) {
+    for (const e of events.slice(i, i + per)) t.push(e);
+    now += 100;
+    const f = t.frame(now);
+    if (f !== "") out.push(f);
+  }
+  t.finish(ok, now + 100);
+  const last = t.frame(now + 100);
+  if (last !== "") out.push(last);
+  return out;
+}
+
+const cutsOf = (n: number): number[] => [...new Set([Math.ceil(n / 4), Math.ceil(n / 2), Math.max(1, n - 2), n])].sort((a, b) => a - b);
+const text = (line: string): BuildEvent => ({ type: "text", stream: "stderr", line });
+const vertex = (digest: string, name: string, started: number, extra: Record<string, unknown> = {}): BuildEvent => ({
+  type: "solve", vertexes: [{ digest, name, started: new Date(started).toISOString(), ...extra }], statuses: [], logs: [], warnings: [],
+} as BuildEvent);
+const status = (digest: string, id: string, current: number, total: number): BuildEvent => ({
+  type: "solve", vertexes: [], statuses: [{ id, vertex: digest, current, total, timestamp: "0001-01-01T00:00:00Z" }], logs: [], warnings: [],
+} as unknown as BuildEvent);
+const output = (digest: string, data: string): BuildEvent => ({ type: "solve", vertexes: [], statuses: [], logs: [{ vertex: digest, stream: 1, text: data }], warnings: [] });
+
+function synthetic(): Case[] {
+  const cases: Case[] = [];
+  const add = (name: string, events: BuildEvent[], per: number, ok = true): void => {
+    const chunks = frames(events, per, ok);
+    cases.push({ name, chunks, cuts: cutsOf(chunks.length) });
+  };
+  // Many scroll-area lines: past the 20 rows of the screen and into the scrollback.
+  add("scroll", Array.from({ length: 70 }, (_, i) => text(`${ESC}[3${1 + (i % 6)}mline ${i}${ESC}[0m of the scroll`)), 7);
+  // Line lengths at the edge of the 120 columns, wide characters, combining marks, tabs and a line past 4096 characters.
+  const long = "x".repeat(300);
+  add("wrap", [
+    text("a".repeat(118)), text("b".repeat(119)), text("c".repeat(120)), text("d".repeat(121)), text("e".repeat(240)), text(long),
+    text("w".repeat(119) + "日本語"), text("日本語".repeat(45)), text("é".repeat(60) + "é".repeat(60)), text("tab\there\tand\tthere"), text("y".repeat(5000)),
+    text(`${ESC}[1;31m${"R".repeat(130)}${ESC}[0m tail`), text("end"),
+  ], 3);
+  // The attributes the terminal holds: bold, dim, italic, underline, inverse and the colour forms, across a wrapped line too.
+  add("attributes", [
+    text(`${ESC}[1mbold${ESC}[0m ${ESC}[2mdim${ESC}[0m ${ESC}[3mitalic${ESC}[0m ${ESC}[4munderline${ESC}[0m ${ESC}[7minverse${ESC}[0m`),
+    text(`${ESC}[31mred${ESC}[92mbright green${ESC}[0m ${ESC}[38;5;208morange${ESC}[0m ${ESC}[38;2;10;200;30mrgb${ESC}[0m`),
+    text(`${ESC}[41;37mwhite on red${ESC}[0m ${ESC}[48;5;21mblue bg${ESC}[0m ${ESC}[48;2;200;100;0mrgb bg${ESC}[49m default bg ${ESC}[0m`),
+    text(`${ESC}[1;4;33m${"wrapped ".repeat(30)}${ESC}[0m after`),
+    text(`${ESC}[1;32mFINE${ESC}[39m bold only${ESC}[22m plain${ESC}[m`),
+    text(`${ESC}[34;1mbold blue ${ESC}[0;33myellow`), text("plain"),
+  ], 2);
+  // A live block taller than the 12 lines it is cut to, redrawn as bars advance and steps end.
+  const steps = Array.from({ length: 14 }, (_, i) => `sha256:${String(i).padStart(2, "0")}`);
+  const events: BuildEvent[] = [];
+  steps.forEach((d, i) => events.push(vertex(d, `[${i + 1}/14] RUN step ${i}`, START + i * 50)));
+  for (let r = 1; r <= 4; r++) steps.slice(0, 6).forEach((d, i) => events.push(status(d, `layer ${i}`, r * 1000, 5000)));
+  events.push(output(steps[0]!, `${ESC}[32mok${ESC}[0m first\nsecond\n`));
+  events.push(vertex(steps[0]!, "[1/14] RUN step 0", START, { completed: new Date(START + 900).toISOString() }));
+  for (let r = 5; r <= 6; r++) steps.slice(1, 6).forEach((d, i) => events.push(status(d, `layer ${i + 1}`, r * 800, 5000)));
+  steps.slice(1, 9).forEach((d, i) => events.push(vertex(d, `[${i + 2}/14] RUN step ${i + 1}`, START + (i + 1) * 50, { completed: new Date(START + 2000 + i * 100).toISOString() })));
+  add("live-block", events, 5);
+  add("live-block-failed", events.slice(0, 40), 5, false);
+  return cases;
+}
+
+/** The cases, without the Rust terminal's serialisations. */
+export function cases(): Case[] {
+  const out: Case[] = [];
+  for (const name of ["single-ok", "single-fail", "two-services"]) {
+    const events = interleave(fixture(name, "stdout"), fixture(name, "stderr"), 4);
+    const chunks = frames(events, name === "two-services" ? 6 : 4, name !== "single-fail");
+    out.push({ name: `fixture ${name}`, chunks, cuts: cutsOf(chunks.length) });
+  }
+  const pulls = interleave(fixture("pull-two", "stderr"), fixture("dry-up", "stderr"), 2);
+  const chunks = frames(pulls, 2);
+  out.push({ name: "fixture pull-two and dry-up", chunks, cuts: cutsOf(chunks.length) });
+  return [...out, ...synthetic()];
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const file = join(here, "terminal-cases.json");
+  let kept = new Map<string, string[]>();
+  try {
+    kept = new Map((JSON.parse(readFileSync(file, "utf8")) as { name: string; chunks: string[]; rust: string[] }[]).map((c) => [c.name + JSON.stringify(c.chunks), c.rust]));
+  } catch { /* a first run */ }
+  const written = cases().map((c) => ({ ...c, rust: kept.get(c.name + JSON.stringify(c.chunks)) ?? [] }));
+  writeFileSync(file, `[\n${written.map((c) => JSON.stringify(c)).join(",\n")}\n]\n`);
+  console.log(`wrote ${written.length} cases, ${written.reduce((n, c) => n + c.chunks.length, 0)} frames`);
+}

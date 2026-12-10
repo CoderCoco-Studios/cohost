@@ -3,7 +3,7 @@
 //! DASH-HOST-RCV-029, STORE-KEY-010, DSRV-RTE-113 to -116).
 mod common;
 use cohost_dashboard::listeners::{ListenerOptions, Listeners, Timeouts, start_listeners};
-use cohost_dashboard::routes::{self, App};
+use cohost_dashboard::routes;
 use cohost_store::paths::store_file;
 use cohost_store::store::Store;
 use common::*;
@@ -39,12 +39,7 @@ async fn site() -> Site {
     .with_subscriber(dispatch)
     .await
     .unwrap();
-    Site {
-        l,
-        dir,
-        store,
-        log,
-    }
+    Site { l, dir, store, log }
 }
 
 impl Site {
@@ -85,7 +80,8 @@ const CONFLICT: &str = r#"{"ok":false,"detail":"the dashboard is not in config r
 
 // @spec DASH-HOST-RCV-004, DASH-HOST-RCV-029, STORE-KEY-010, DSRV-RTE-113
 #[tokio::test]
-async fn get_recovery_is_active_false_with_the_unconfirmed_flag_while_it_is_set_and_without_the_gate() {
+async fn get_recovery_is_active_false_with_the_unconfirmed_flag_while_it_is_set_and_without_the_gate()
+ {
     let s = site().await;
     s.flag();
     let r = get(s.port(), "/recovery").await;
@@ -100,12 +96,11 @@ async fn get_recovery_is_active_false_with_the_unconfirmed_flag_while_it_is_set_
     );
     assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
     // Read afresh on every request.
-    s.store
-        .lock()
-        .unwrap()
-        .confirm_recovery_key()
-        .unwrap();
-    assert_eq!(get(s.port(), "/recovery").await.text(), r#"{"active":false}"#);
+    s.store.lock().unwrap().confirm_recovery_key().unwrap();
+    assert_eq!(
+        get(s.port(), "/recovery").await.text(),
+        r#"{"active":false}"#
+    );
     s.flag();
     assert_eq!(
         get(s.port(), "/recovery").await.text(),
@@ -150,10 +145,15 @@ async fn key_confirmed_passes_the_gate_clears_the_flag_logs_and_answers_204_with
         .collect();
     assert_eq!(saved.len(), 1, "{}", s.log.text());
     assert_eq!(saved[0]["level"], 30, "info");
-    assert_eq!(get(s.port(), "/recovery").await.text(), r#"{"active":false}"#);
+    assert_eq!(
+        get(s.port(), "/recovery").await.text(),
+        r#"{"active":false}"#
+    );
     // Confirming a key that is already confirmed is the same answer.
     assert_eq!(
-        post(s.port(), "/recovery/key-confirmed", true, b"").await.status,
+        post(s.port(), "/recovery/key-confirmed", true, b"")
+            .await
+            .status,
         204
     );
 }
@@ -259,7 +259,13 @@ async fn a_store_that_cannot_be_read_or_changed_is_a_500_with_the_error_text() {
         "CREATE TRIGGER no_delete BEFORE DELETE ON meta BEGIN SELECT RAISE(ABORT, 'refused'); END",
     )
     .unwrap();
-    let r = post(s.port(), "/recovery/key-confirmed?n=SECRET-NONCE", true, b"").await;
+    let r = post(
+        s.port(),
+        "/recovery/key-confirmed?n=SECRET-NONCE",
+        true,
+        b"",
+    )
+    .await;
     assert_eq!(r.status, 500);
     assert!(r.text().starts_with("StoreError: "), "{}", r.text());
     assert_eq!(r.header("content-type"), None);

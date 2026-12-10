@@ -68,7 +68,7 @@ conformance("config recovery mode", { recovery: "invalid-settings" }, (server, k
     const end = Date.now() + 30_000;
     for (;;) {
       const r = await request(s.port, "/recovery").catch(() => undefined);
-      if (r !== undefined && r.status === 200 && (JSON.parse(r.text) as { active: boolean }).active === false && (await accepts(s.lanPort))) break;
+      if (r !== undefined && r.status === 200 && !(JSON.parse(r.text) as { active: boolean }).active && (await accepts(s.lanPort))) break;
       assert.ok(Date.now() < end, `normal mode did not come up within 30 s: ${JSON.stringify(r?.status)} stdout ${s.stdout.slice(-12).join("\n")} stderr ${s.stderr.join("").slice(-1500)}`);
       await new Promise((r2) => setTimeout(r2, 50));
     }

@@ -4,7 +4,8 @@ import { Bus } from "@cohost/bus";
 import { TOKEN } from "./daemon.js";
 import { openFeed, type FeedClient } from "./feed-client.js";
 import { request, type Json, type Reply } from "./http.js";
-import { REDIS, clean, made, redisRun, uploadKey, xadd } from "./redis.js";
+import { REDIS, clean, dropFrames, made, publishFrames, redisRun, uploadKey, xadd, xaddFrame } from "./redis.js";
+import { join, type Page } from "./relay-client.js";
 import { breakProjections, projections } from "./projections.js";
 import { conformance } from "./suite.js";
 
@@ -875,4 +876,101 @@ conformance("PUT /personality over a Redis", { needsRedis: true }, (server, kind
       agree(kind, "personality projection failure", [r.status, warning.replaceAll(s.root, "<root>")]);
     } finally { undo(); }
   });
+});
+
+// The avatar-frame stream `<prefix>:avatar.frames` (BUS-AVF-001) read by the renderer relay as `Bus.tailAvatarFrames` reads it (BUS-AVF-007,
+// BUS-AVF-008), through what a page on `/avatar/ws` is sent. The crate's own tests hold the read's loop (crates/cohost-dashboard/tests/avatar_frames.rs);
+// these cases hold what only a Redis shows: that the same entries reach a page as the same text on both servers. The batching of a burst is not
+// asserted, since entries that reach the reader in separate reads are sent separately.
+conformance("the avatar relay's frames over a Redis", { needsRedis: true }, (server, kind) => {
+  /** A frame in the order of `AvatarFrameSchema` (BUS-AVF-002). */
+  const BASE = { mouthOpen: 0.5, mouthSmile: 0.25, headX: 1.5, headY: -2, headZ: 3, eyeX: 0.1, eyeY: -0.1, blink: 0, emotion: "neutral", intensity: 0.5, expression: "" };
+  const frame = (o: Record<string, unknown> = {}): Record<string, unknown> => ({ ...BASE, ...o });
+  const frameMessages = (page: Page): { text: string; frame: Record<string, unknown> }[] =>
+    page.messages.map((text) => ({ text, msg: JSON.parse(text) as { type: string; frame: Record<string, unknown> } })).filter((m) => m.msg.type === "frame").map((m) => ({ text: m.text, frame: m.msg.frame }));
+  /** Polls for a message of the page that `pred` accepts: the wait is for a network hop, not for the order of two tasks. */
+  async function arrives(page: Page, pred: (m: string) => boolean, ms = 10_000): Promise<string> {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const m = page.messages.find(pred);
+      if (m !== undefined) return m;
+      await sleep(25);
+    }
+    throw new Error(`no such message arrived: ${JSON.stringify(page.messages.slice(-5))}`);
+  }
+  /**
+   * Resolves once the server's frame read runs: a frame published before it starts (it reads from the end of the stream) reaches no page, and
+   * neither server announces that it is reading, so probe frames are published until one reaches the page.
+   */
+  async function reading(page: Page): Promise<void> {
+    for (let i = 0; i < 100; i++) {
+      await publishFrames(JSON.stringify(frame({ expression: "probe" })));
+      await arrives(page, (m) => m.includes('"type":"frame"'), 200).then(() => undefined, () => undefined);
+      if (frameMessages(page).length > 0) return;
+    }
+    throw new Error("the frame read never delivered a frame");
+  }
+  const isProbe = (f: Record<string, unknown>): boolean => f.expression === "probe";
+  const withStream = async (run: () => Promise<void>): Promise<void> => {
+    await dropFrames();
+    try { await run(); } finally { await dropFrames(); }
+  };
+
+  // First of the frame cases on purpose: the state stays live for a while after a frame, so the state before any frame can be seen only here.
+  // @spec DASH-AV-AVR-008, DASH-AV-AVR-009, DSRV-WS-013
+  test("a frame makes the state live: a page is sent the status message with state live, as the same text on both servers", () => withStream(async () => {
+    const page = await join(server().port);
+    assert.notEqual(JSON.parse(page.messages[1]!).state, "live", "no frame has been read yet");
+    await reading(page);
+    const live = await arrives(page, (m) => m.includes('"type":"status"') && m.includes('"state":"live"'));
+    agree(kind, "avatar status live", [page.messages[1], live]);
+    page.ws.close();
+  }));
+
+  // @spec DSRV-WS-013, DSRV-WS-022, DASH-AV-AVR-010, DASH-AV-AVR-011, BUS-AVF-007
+  test("a frame published to the avatar-frame stream reaches a connected page as the same frame message on both servers, its members in the schema's order whatever order the entry wrote them", () => withStream(async () => {
+    const page = await join(server().port);
+    await reading(page);
+    const sent = frame({ mouthOpen: 0.77, expression: "wave" });
+    // The entry writes the members in reverse, with whitespace; the page is sent the schema's order, compact.
+    await publishFrames(JSON.stringify(Object.fromEntries(Object.entries(sent).toReversed()), null, 1));
+    const text = await arrives(page, (m) => m.includes('"mouthOpen":0.77'));
+    assert.equal(text, JSON.stringify({ type: "frame", frame: sent }));
+    agree(kind, "avatar frame text", text);
+    page.ws.close();
+  }));
+
+  // @spec DSRV-WS-020, BUS-AVF-008, DASH-AV-AVR-034
+  test("an entry that does not decode is dropped on both servers: a missing data field, text that is not JSON, a value out of range, an unknown member, an unknown emotion and an expression over 64 characters reach no page", () => withStream(async () => {
+    const page = await join(server().port);
+    await reading(page);
+    await xaddFrame("ts", String(Date.now()));
+    await xaddFrame("ts", String(Date.now()), "data", "not json");
+    await xaddFrame("ts", String(Date.now()), "data", JSON.stringify(frame({ mouthOpen: 2 })));
+    await xaddFrame("ts", String(Date.now()), "data", JSON.stringify({ ...frame(), extra: 1 }));
+    await xaddFrame("ts", String(Date.now()), "data", JSON.stringify(frame({ emotion: "furious" })));
+    await xaddFrame("ts", String(Date.now()), "data", JSON.stringify(frame({ expression: "x".repeat(65) })));
+    // The newest valid frame of the burst is the one that must arrive, and nothing malformed arrives before it or after it.
+    await publishFrames(JSON.stringify(frame({ mouthOpen: 0.33, expression: "after" })));
+    const text = await arrives(page, (m) => m.includes('"expression":"after"'));
+    await page.barrier();
+    const seen = frameMessages(page).filter((m) => !isProbe(m.frame));
+    assert.deepEqual(seen.map((m) => m.text), [text]);
+    agree(kind, "avatar frame malformed", text);
+    page.ws.close();
+  }));
+
+  // @spec DSRV-WS-013, DASH-AV-AVR-012, BUS-AVF-007
+  test("the newest frame of a burst is the one a page is last sent, on both servers", () => withStream(async () => {
+    const page = await join(server().port);
+    await reading(page);
+    await publishFrames(...[0.11, 0.12, 0.13, 0.14, 0.15].map((m) => JSON.stringify(frame({ mouthOpen: m, expression: "burst" }))));
+    const text = await arrives(page, (m) => m.includes('"mouthOpen":0.15'));
+    await page.barrier();
+    const burst = frameMessages(page).filter((m) => m.frame.expression === "burst");
+    assert.equal(burst.at(-1)!.text, text, "the newest frame is the last one sent");
+    assert.equal(burst.every((m) => (m.frame.mouthOpen as number) >= 0.11), true);
+    agree(kind, "avatar frame burst", text);
+    page.ws.close();
+  }));
 });

@@ -542,3 +542,75 @@ async fn err_008_repeated_close_resolves() {
     );
     fx.cleanup().await;
 }
+
+// @spec BUS-NAT-TRN-015
+#[tokio::test(flavor = "multi_thread")]
+async fn trn_015_read_stream_returns_the_raw_fields_of_the_entries_after_an_id_of_a_key_the_caller_names()
+ {
+    let mut fx = fixture_or_skip!("trn015");
+    let t = open(&fx);
+    let key = format!("{}:any.stream", fx.prefix);
+    let r = t.open_reader();
+
+    // Nothing to read: the block time passes.
+    assert_eq!(r.read_stream(&key, "$", 100, 50).await.unwrap(), None);
+
+    let first: String = q(&fx, &["XADD", &key, "*", "ts", "1", "data", "one"]).await;
+    let second: String = q(&fx, &["XADD", &key, "*", "data", "two", "data", "again"]).await;
+    let got = r
+        .read_stream(&key, "0", 100, 1000)
+        .await
+        .unwrap()
+        .expect("both entries");
+    let b = |s: &str| s.as_bytes().to_vec();
+    assert_eq!(got.len(), 2);
+    assert_eq!(got[0].id, first);
+    assert_eq!(
+        got[0].fields,
+        vec![(b("ts"), b("1")), (b("data"), b("one"))]
+    );
+    assert_eq!(got[1].id, second);
+    assert_eq!(
+        got[1].fields,
+        vec![(b("data"), b("two")), (b("data"), b("again"))],
+        "every field in order, the same name twice included"
+    );
+
+    // From an id: only what follows it, and COUNT bounds the read.
+    let third: String = q(&fx, &["XADD", &key, "*", "data", "three"]).await;
+    let _: String = q(&fx, &["XADD", &key, "*", "data", "four"]).await;
+    let after = r
+        .read_stream(&key, &second, 1, 1000)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].id, third);
+
+    // A value that is not UTF-8 comes back as the bytes it is.
+    let mut conn = fx.raw.clone();
+    let _: String = redis::cmd("XADD")
+        .arg(&key)
+        .arg("*")
+        .arg("data")
+        .arg(&[0xffu8, 0x7b][..])
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    let last = r.read_stream(&key, "$", 100, 100).await.unwrap();
+    assert_eq!(
+        last, None,
+        "`$` is the end of the stream at the time of the call"
+    );
+    let all = r.read_stream(&key, "0", 100, 1000).await.unwrap().unwrap();
+    assert_eq!(
+        all.last().unwrap().fields,
+        vec![(b("data"), vec![0xff, 0x7b])]
+    );
+
+    // A closed reader rejects.
+    r.close();
+    let err = r.read_stream(&key, "0", 100, 100).await.unwrap_err();
+    assert_eq!(err.code, cohost_bus::ErrorCode::Closed);
+    fx.cleanup().await;
+}

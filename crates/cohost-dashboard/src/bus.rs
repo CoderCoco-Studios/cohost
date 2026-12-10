@@ -2,6 +2,7 @@
 //! stream, and the port over `cohost-bus`'s transport. The transport reconnects after a failure, so a call made once Redis is back
 //! succeeds (`ConnectMode::Reconnect` of the control crate's `BusLink`, which has no tail and keeps no entry ids, so the dashboard
 //! opens the transport itself).
+use crate::avatar_frames::{self, RedisFrameReader};
 use cohost_bus::transport::{EntryFields, EventStream, RawEntry, Reader};
 use cohost_bus::{BusError, Transport, TransportOptions};
 use std::future::Future;
@@ -71,6 +72,14 @@ pub struct RedisBus {
     transport: Transport,
     events: Reader,
     health: Reader,
+    prefix: String,
+    /// The runtime the avatar-frame reads run on: `tail_avatar_frames` is a plain call that may be made off the runtime's threads.
+    runtime: tokio::runtime::Handle,
+    /// The log the avatar-frame tails write to: a spawned task has no `tracing` dispatcher of its own, and the caller of
+    /// `tail_avatar_frames` is not the bus's to choose, so the tails use the one in force when the bus was made, as the feed's do.
+    dispatch: tracing::Dispatch,
+    /// Set by `close`: ends every avatar-frame tail, a retry wait included, which `cohost-bus`'s readers do not announce.
+    closed: tokio::sync::watch::Sender<bool>,
 }
 
 impl RedisBus {
@@ -89,14 +98,26 @@ impl RedisBus {
             transport,
             events,
             health,
+            prefix: prefix.into(),
+            runtime: tokio::runtime::Handle::current(),
+            dispatch: tracing::dispatcher::get_default(Clone::clone),
+            closed: tokio::sync::watch::channel(false).0,
         }
     }
 }
 
 impl BusPort for RedisBus {
-    // DSRV-WS-013 (open): `cohost-bus` has no read of the avatar-frame stream, so this source delivers no frame and its stop does nothing.
-    fn tail_avatar_frames(&self, _handler: FrameHandler) -> FrameStop {
-        Arc::new(|| {})
+    // @spec DSRV-WS-013
+    fn tail_avatar_frames(&self, handler: FrameHandler) -> FrameStop {
+        let reader = RedisFrameReader::new(self.transport.open_reader(), &self.prefix);
+        avatar_frames::tail(
+            Arc::new(reader),
+            handler,
+            &self.runtime,
+            self.dispatch.clone(),
+            self.closed.subscribe(),
+        )
+        .0
     }
 
     fn recent(
@@ -141,6 +162,9 @@ impl BusPort for RedisBus {
     }
 
     fn close(&self) -> BoxFut<'_, ()> {
-        Box::pin(async move { self.transport.close().await })
+        Box::pin(async move {
+            self.closed.send_replace(true);
+            self.transport.close().await;
+        })
     }
 }

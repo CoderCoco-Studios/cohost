@@ -5,6 +5,7 @@ pub mod access;
 pub mod applied;
 pub mod args;
 pub mod avatar;
+pub mod avatar_frames;
 pub mod body;
 pub mod bus;
 pub mod config;

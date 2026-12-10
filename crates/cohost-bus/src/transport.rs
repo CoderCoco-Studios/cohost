@@ -51,6 +51,13 @@ pub struct GroupRead {
     pub ack_errors: Vec<AckError>,
 }
 
+/// One entry of a stream as stored: its id and its field list, name and value bytes in order, undecoded (BUS-NAT-TRN-015).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StreamEntry {
+    pub id: String,
+    pub fields: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
 #[derive(Debug, Clone)]
 pub struct TransportOptions {
     pub prefix: String,
@@ -369,6 +376,16 @@ fn raw_entry(id: String, fields: &[Vec<u8>]) -> RawEntry {
         source,
         data,
     }
+}
+
+/// A flat field list as `(name, value)` pairs, moving each name and value; a last name with no value is ignored.
+fn field_pairs(fields: Vec<Vec<u8>>) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut pairs = Vec::with_capacity(fields.len() / 2);
+    let mut it = fields.into_iter();
+    while let (Some(name), Some(value)) = (it.next(), it.next()) {
+        pairs.push((name, value));
+    }
+    pairs
 }
 
 /// The entries of an `XREAD` / `XREADGROUP` reply for one stream; `None` when nothing was read.
@@ -983,6 +1000,29 @@ impl Reader {
         .await
     }
 
+    /// A blocking `XREAD` of the key the caller names, the entries' fields as stored (BUS-NAT-TRN-015).
+    // @spec BUS-NAT-TRN-015, BUS-NAT-CONN-008
+    pub async fn read_stream(
+        &self,
+        key: &str,
+        from_id: &str,
+        count: usize,
+        block_ms: u64,
+    ) -> Result<Option<Vec<StreamEntry>>> {
+        let s = &self.shared;
+        s.guarded(async {
+            Ok(s.xread(key, from_id, count, block_ms).await?.map(|list| {
+                list.into_iter()
+                    .map(|(id, f)| StreamEntry {
+                        id,
+                        fields: field_pairs(f),
+                    })
+                    .collect()
+            }))
+        })
+        .await
+    }
+
     /// Closes this reader's connection, dropping its queued acks; a blocked read rejects `BUS_CLOSED`.
     pub fn close(&self) {
         self.shared.close();
@@ -991,7 +1031,34 @@ impl Reader {
 
 #[cfg(test)]
 mod tests {
-    use super::{ConnSlot, Value, timer_pairs};
+    use super::{ConnSlot, Value, field_pairs, timer_pairs};
+
+    // @spec BUS-NAT-TRN-015
+    #[test]
+    fn field_pairs_keeps_names_and_values_in_order_as_bytes() {
+        let f = |s: &[u8]| s.to_vec();
+        let flat = vec![
+            f(b"ts"),
+            f(b"1"),
+            f(b"data"),
+            f(&[0xff, 0x7b]),
+            f(b"ts"),
+            f(b"2"),
+        ];
+        assert_eq!(
+            field_pairs(flat),
+            vec![
+                (f(b"ts"), f(b"1")),
+                (f(b"data"), f(&[0xff, 0x7b])),
+                (f(b"ts"), f(b"2")),
+            ]
+        );
+        assert_eq!(
+            field_pairs(vec![f(b"a"), f(b"b"), f(b"orphan")]),
+            vec![(f(b"a"), f(b"b"))]
+        );
+        assert!(field_pairs(Vec::new()).is_empty());
+    }
 
     // @spec BUS-TIMER-002
     #[test]

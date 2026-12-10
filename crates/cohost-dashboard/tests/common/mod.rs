@@ -2,6 +2,7 @@
 //! route tests share: a settings store with a control token, the app over it, a raw HTTP client and a captured log.
 #![allow(dead_code)]
 pub mod fake_bus;
+pub mod fake_clock;
 pub mod fake_upstream;
 use cohost_config::egress::ServiceUrls;
 use cohost_dashboard::access::{Gate, UnlockLinks};

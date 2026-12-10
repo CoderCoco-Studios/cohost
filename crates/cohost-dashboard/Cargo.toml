@@ -35,6 +35,9 @@ cohost-bus = { path = "../cohost-bus" }
 futures-util = "0.3.34"
 bytes = "1.12.2"
 icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
+# Held at 0.29, the version of axum 0.8.9's WebSocket library (the latest is 0.30): the typed errors of a socket's stream are downcast
+# to this crate's types, so the versions must be one.
+tungstenite = { version = "0.29.0", default-features = false }
 
 [dev-dependencies]
 futures-util = "0.3.34"

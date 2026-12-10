@@ -511,6 +511,7 @@ const REQUEST_TIMEOUT: &[u8] =
 // @spec DSRV-HTTP-002, DSRV-HTTP-004, DSRV-HTTP-005, DSRV-HTTP-007, DSRV-HTTP-008, DSRV-HTTP-009
 // DSRV-HTTP-004: the 60 s header limit and the 300 s request limit, both on the LAN listener alone.
 async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
+    let peer = stream.peer_addr().ok().map(|a| a.ip().to_string());
     let stream = Arc::new(stream);
     let state = Arc::new(ConnState::new());
     let io = TokioIo::new(Watched {
@@ -520,11 +521,11 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
     let svc = {
         let (shared, state) = (shared.clone(), state.clone());
         service_fn(move |req: Request<Incoming>| {
-            let (shared, state) = (shared.clone(), state.clone());
+            let (shared, state, peer) = (shared.clone(), state.clone(), peer.clone());
             async move {
                 state.headers_done();
                 let kept_alive = keeps_alive(&req);
-                let mut resp = handle(&shared, &state, req).await;
+                let mut resp = handle(&shared, &state, peer, req).await;
                 let body = state.take_body();
                 // An answer written without reading the request's body (a gate refusal, a refusal before the body is read) leaves a
                 // body that has not arrived whole to end the connection, and the answer says so (DSRV-HTTP-009); a body that has is
@@ -644,7 +645,12 @@ impl Shared {
 }
 
 // @spec DASH-HOST-001, DASH-HOST-002, DASH-HOST-004, DASH-HOST-005, DASH-HOST-008, DASH-HOST-009, DASH-HOST-010, DASH-HOST-011, DASH-SRV-HTTP-019, DSRV-LAY-004, DSRV-WS-003
-async fn handle(shared: &Shared, state: &Arc<ConnState>, req: Request<Incoming>) -> Response<Body> {
+async fn handle(
+    shared: &Shared,
+    state: &Arc<ConnState>,
+    peer: Option<String>,
+    req: Request<Incoming>,
+) -> Response<Body> {
     let host = host_text(req.headers());
     let origin = origin_text(req.headers());
     let target = req.uri().to_string();
@@ -658,7 +664,6 @@ async fn handle(shared: &Shared, state: &Arc<ConnState>, req: Request<Incoming>)
         if path != "/ws" && path != "/avatar/ws" {
             return refuse_upgrade(StatusCode::BAD_REQUEST);
         }
-        // The relay accepts its upgrade in a later slice; until then it is a request like any other.
     } else {
         // An HTTP/1.1 request must name its host: the HTTP layer answers 400 before any rule below (DASH-HOST-011).
         if req.version() == Version::HTTP_11 && !req.headers().contains_key(HOST) {
@@ -699,6 +704,15 @@ async fn handle(shared: &Shared, state: &Arc<ConnState>, req: Request<Incoming>)
     req.extensions_mut().insert(WsListener {
         redact: !matches!(shared.kind, Kind::Full { loopback: true }),
         lan: (shared.kind == Kind::Lan).then(|| shared.lan_pages.clone()),
+    });
+    // Where the relay's `/avatar/ws` socket came from (DASH-AV-AVR-003, DASH-AV-AVR-015, DASH-AV-AVR-032).
+    req.extensions_mut().insert(crate::relay_ws::Peer {
+        listener: if shared.kind == Kind::Lan {
+            crate::relay::Listener::Lan
+        } else {
+            crate::relay::Listener::Full
+        },
+        address: peer,
     });
     match shared.router.clone().oneshot(req).await {
         Ok(r) => r,

@@ -30,6 +30,12 @@ struct Memory {
 }
 
 impl BusPort for Memory {
+    fn tail_avatar_frames(
+        &self,
+        h: cohost_dashboard::bus::FrameHandler,
+    ) -> cohost_dashboard::bus::FrameStop {
+        self.inner.tail_avatar_frames(h)
+    }
     fn recent(&self, s: EventStream, n: usize) -> BoxFut<'_, Result<Vec<RawEntry>, BusError>> {
         self.inner.recent(s, n)
     }

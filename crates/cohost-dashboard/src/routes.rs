@@ -58,6 +58,9 @@ pub struct App {
     /// The stack service the action routes run over (DSRV-STK-001); none when the server was given no stack, and then they answer 503
     /// (DSRV-STK-014).
     pub stack: Option<Arc<crate::stack::StackService>>,
+    /// How a save waits out a busy settings store between two attempts (DSRV-RTE-026): the runtime's timer in the server, a recorder in a
+    /// test.
+    pub busy_wait: crate::storewrite::BusyWait,
 }
 
 /// Why a handler did not produce its answer.
@@ -183,6 +186,11 @@ async fn route(
     target: &Target,
 ) -> Result<Response, Fail> {
     let (method, headers) = (&parts.method, &parts.headers);
+    // No other route names a path of these three, so trying them first is not observable; their answer is the Node server's, whose handler
+    // runs on when the client has gone, and a route that awaits another route's check first could be dropped before it began (DSRV-RTE-114).
+    if crate::recovery_routes::is_recovery_route(parts, target) {
+        return crate::recovery_routes::handle_recovery(app.clone(), parts, target).await;
+    }
     let ui = {
         let (dir, name, m, h, t) = (
             app.ui_dir.clone(),

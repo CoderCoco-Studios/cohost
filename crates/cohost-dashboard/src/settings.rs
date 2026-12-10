@@ -224,7 +224,7 @@ async fn put_expressions(app: &Arc<App>, parts: &Parts, body: Body) -> Result<Re
 /// The save of `PUT /avatar/expressions` once its body is read: the write, the projections and the answer.
 async fn save_expressions(app: &App, expressions: &Json, etag: &Text) -> Result<Response, Fail> {
     let written = match expressions_change(expressions, etag) {
-        Ok((change, opts)) => write_with_retry(&app.store, change, opts).await,
+        Ok((change, opts)) => write_with_retry(&app.store, &app.busy_wait, change, opts).await,
         Err(e) => Err(e),
     };
     let revision = match written {
@@ -281,7 +281,7 @@ async fn put_personality(app: &Arc<App>, parts: &Parts, body: Body) -> Result<Re
 async fn save_personality(app: &App, text: &str) -> Result<Response, Fail> {
     let change = change_from_json(&boundary_text(&obj(vec![("personality", s(text))])))
         .map_err(|e| store_failure(&e))?;
-    let written = write_with_retry(&app.store, change, WriteOptions::default())
+    let written = write_with_retry(&app.store, &app.busy_wait, change, WriteOptions::default())
         .await
         .map_err(|e| store_failure(&e))?;
     if let Some(refusal) = refused_write(&written) {

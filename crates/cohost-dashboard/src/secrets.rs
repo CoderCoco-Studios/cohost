@@ -629,7 +629,9 @@ async fn write(app: &App, multi: bool, changes: &Changes) -> Response {
         }
     }
     let written = match change_from_json(&changes.change_text()) {
-        Ok(change) => write_with_retry(&app.store, change, WriteOptions::default()).await,
+        Ok(change) => {
+            write_with_retry(&app.store, &app.busy_wait, change, WriteOptions::default()).await
+        }
         Err(e) => Err(e),
     };
     if let Some(answer) = refusal(multi, &values, written) {

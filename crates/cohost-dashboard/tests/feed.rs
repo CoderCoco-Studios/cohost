@@ -4,15 +4,18 @@
 mod common;
 use cohost_bus::transport::EventStream;
 use cohost_control::health::{HealthTracker, HealthTrackerOptions, HeartbeatData};
+use cohost_control::provision::Redelivered;
+use cohost_dashboard::deliver::{Claim, Redeliver, Redeliverer, RedelivererDeps};
 use cohost_dashboard::events::{Event, Json};
 use cohost_dashboard::feed::{
     BusReach, ClientId, Feed, FeedOptions, IdleStack, LOG_BACKLOG_MAX, LOG_FLUSH_MS, Outbox,
     QUEUE_CAP, StackLogBody, StackSource, redact_event,
 };
+use cohost_dashboard::stack::{StackService, StackServiceOptions};
 use common::fake_bus::FakeBus;
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 // ----------------------------------------------------------------------------------------------------------------- fixtures
@@ -1325,4 +1328,76 @@ async fn the_services_snapshot_is_the_list_a_socket_is_sent_with_the_stacks_rest
     let want: Vec<Value> = list.iter().map(|s| s.to_json()).collect();
     assert_eq!(first, json!({"type": "services", "services": want}));
     assert_eq!(first["services"][0]["containerRestarts"], 2);
+}
+
+// @spec DSRV-FEED-006, DASH-SRV-FEED-008, DSRV-STK-029
+#[tokio::test(start_paused = true)]
+async fn a_bus_flip_refreshes_the_stack_service_so_its_listeners_fire_once_each_a_push_and_a_re_delivery_run()
+ {
+    let bus = FakeBus::new();
+    let cell: Arc<OnceLock<Feed>> = Arc::default();
+    let reach = cell.clone();
+    let svc = StackService::new(StackServiceOptions {
+        bus: Arc::new(move || reach.get().map_or(BusReach::Connected, Feed::bus_state)),
+        lock: None,
+        pid: Some(4242),
+        derive: None,
+        probe: Duration::from_secs(3600),
+        now: Some(Arc::new(|| 5)),
+    });
+    let mut o = FeedOptions::new(bus.clone());
+    o.stack = svc.clone();
+    let feed = Feed::new(o);
+    let _ = cell.set(feed.clone());
+    let runs = Arc::new(AtomicUsize::new(0));
+    let counted = runs.clone();
+    let redeliver: Redeliver = Arc::new(move |_| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async {
+            Ok(Redelivered {
+                delivered: vec![],
+                failures: vec![],
+            })
+        })
+    });
+    let redeliverer = Redeliverer::new(RedelivererDeps {
+        redeliver,
+        acquire: Arc::new(|_| Ok(Box::new(()) as Claim)),
+        log: tracing::Dispatch::none(),
+        now: None,
+    });
+    feed.start().await;
+    redeliverer.start().await;
+    let told = feed.clone();
+    let _push = svc.on_change(Arc::new(move |_| told.stack_changed()));
+    let asked = redeliverer.clone();
+    let _ask = svc.on_change(Arc::new(move |_| asked.ask()));
+    let (_, out) = {
+        let o = Outbox::new(QUEUE_CAP);
+        (feed.connect(false, o.clone()).expect("the feed runs"), o)
+    };
+    until("tails waiting", || bus.reads().len() >= 2).await;
+    let base = runs.load(Ordering::SeqCst);
+    msgs(&out);
+    let pushes = |bus_is: &str, seen: &mut usize| {
+        *seen += msgs(&out)
+            .iter()
+            .filter(|v| v["type"] == "stack" && v["bus"] == bus_is)
+            .count();
+        *seen
+    };
+    let mut unreachable = 0;
+    bus.set_read_fails(true);
+    until("unreachable", || feed.bus_state() == BusReach::Unreachable).await;
+    until("one run", || runs.load(Ordering::SeqCst) > base).await;
+    settle().await;
+    assert_eq!(runs.load(Ordering::SeqCst), base + 1, "one run request");
+    assert_eq!(pushes("unreachable", &mut unreachable), 1, "one stack push");
+    let mut connected = 0;
+    bus.set_read_fails(false);
+    until("connected", || feed.bus_state() == BusReach::Connected).await;
+    until("a second run", || runs.load(Ordering::SeqCst) > base + 1).await;
+    settle().await;
+    assert_eq!(runs.load(Ordering::SeqCst), base + 2, "one run request");
+    assert_eq!(pushes("connected", &mut connected), 1, "one stack push");
 }

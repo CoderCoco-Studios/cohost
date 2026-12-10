@@ -1305,3 +1305,129 @@ async fn the_server_in_a_process_that_is_not_armed_refuses_a_root_a_data_directo
         assert!(rig.port_is_free(), "{what}: nothing was bound");
     }
 }
+
+/// The log entries whose message is one of the control setup's start lines.
+fn control_lines(log: &Watched) -> Vec<Value> {
+    log.entries()
+        .into_iter()
+        .filter(|e| {
+            let m = e["msg"].as_str().unwrap_or("");
+            m.starts_with("the dashboard is bound to a non-loopback address")
+                || m.starts_with("--advanced: ")
+                || m == "service control ready"
+        })
+        .collect()
+}
+
+const CLEARTEXT: &str = "the dashboard is bound to a non-loopback address: the control token and the session cookie travel in cleartext over plain HTTP; use it on a network you trust, or reach it through an SSH tunnel";
+
+// @spec DASH-SRV-CTRL-003, DASH-SRV-CTRL-008
+#[tokio::test]
+async fn a_loopback_start_logs_only_the_service_control_ready_line_with_its_runtime_and_bind() {
+    let rig = usable();
+    let Started::Running(running) = rig.start().await else {
+        panic!("the start ended: {}", rig.log.text());
+    };
+    let lines = control_lines(&rig.log);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["level"], 30);
+    assert_eq!(lines[0]["runtime"], "compose");
+    assert_eq!(lines[0]["bind"], "127.0.0.1");
+    let keys: Vec<&str> = lines[0]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let at = |k: &str| keys.iter().position(|x| *x == k).unwrap();
+    assert!(at("runtime") < at("bind"), "{keys:?}");
+    // It comes before the line that says where the dashboard listens.
+    let messages = rig.log.messages();
+    let ready = messages.iter().position(|m| m == "service control ready");
+    let online = messages
+        .iter()
+        .position(|m| m.starts_with("dashboard online: "));
+    assert!(ready < online, "{messages:?}");
+    running.handle.stop().await;
+}
+
+// @spec DASH-SRV-CTRL-003
+#[tokio::test]
+async fn a_non_loopback_host_logs_the_cleartext_warning_with_the_bind_before_the_ready_line() {
+    let rig = usable();
+    let (mut start, _t) = rig.start_options();
+    start.options.flags.host = Some("0.0.0.0".into());
+    let Started::Running(running) = start_dashboard(start).await else {
+        panic!("the start ended: {}", rig.log.text());
+    };
+    let lines = control_lines(&rig.log);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0]["level"], 40);
+    assert_eq!(lines[0]["msg"], CLEARTEXT);
+    assert_eq!(lines[0]["bind"], "0.0.0.0");
+    assert_eq!(lines[1]["msg"], "service control ready");
+    assert_eq!(lines[1]["bind"], "0.0.0.0");
+    running.handle.stop().await;
+}
+
+// @spec DASH-SRV-CTRL-008
+#[tokio::test]
+async fn the_advanced_flag_logs_its_warning_after_any_cleartext_warning_and_before_the_ready_line()
+{
+    let rig = usable();
+    let (mut start, _t) = rig.start_options();
+    start.options.flags.advanced = true;
+    let Started::Running(running) = start_dashboard(start).await else {
+        panic!("the start ended: {}", rig.log.text());
+    };
+    let lines = control_lines(&rig.log);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0]["level"], 40);
+    assert_eq!(
+        lines[0]["msg"],
+        "--advanced: redis/postgres can be stopped from the dashboard"
+    );
+    assert!(lines[0].get("bind").is_none(), "{:?}", lines[0]);
+    assert_eq!(lines[1]["msg"], "service control ready");
+    running.handle.stop().await;
+
+    let rig = usable();
+    let (mut start, _t) = rig.start_options();
+    start.options.flags.advanced = true;
+    start.options.flags.host = Some("0.0.0.0".into());
+    let Started::Running(running) = start_dashboard(start).await else {
+        panic!("the start ended: {}", rig.log.text());
+    };
+    let msgs: Vec<Value> = control_lines(&rig.log)
+        .iter()
+        .map(|e| e["msg"].clone())
+        .collect();
+    assert_eq!(
+        msgs,
+        vec![
+            json!(CLEARTEXT),
+            json!("--advanced: redis/postgres can be stopped from the dashboard"),
+            json!("service control ready"),
+        ]
+    );
+    running.handle.stop().await;
+}
+
+// @spec DASH-SRV-CTRL-003, DASH-SRV-CTRL-008
+#[tokio::test]
+async fn config_recovery_mode_logs_none_of_the_control_setup_lines_and_normal_operation_logs_them_once()
+ {
+    let rig = Arc::new(damaged(Cause::Invalid, true));
+    let (mut start, _t) = rig.start_options();
+    start.options.flags.advanced = true;
+    start.options.flags.host = Some("0.0.0.0".into());
+    let running = tokio::spawn(start_dashboard(start));
+    rig.log.until(|t| t.contains("config recovery mode")).await;
+    assert_eq!(control_lines(&rig.log), Vec::<Value>::new());
+    fix_invalid(rig.port).await;
+    let Started::Running(running) = running.await.unwrap() else {
+        panic!("{}", rig.log.text());
+    };
+    assert_eq!(control_lines(&rig.log).len(), 3);
+    running.handle.stop().await;
+}

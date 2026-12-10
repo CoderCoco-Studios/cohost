@@ -57,7 +57,7 @@ conformance("config recovery mode", { recovery: "invalid-settings" }, (server, k
     assert.equal((await request(s.port, "/recovery")).text, before.text);
   });
 
-  // @spec DSRV-START-009, DASH-HOST-RCV-011
+  // @spec DSRV-START-009, DASH-HOST-RCV-011, DSRV-RTE-113
   test("a mending write leaves recovery mode: normal mode listens on both ports and answers the routes recovery mode refused", async () => {
     const s = server();
     for (const path of ["llm.retired_key", "llm.temperature"]) {
@@ -67,11 +67,12 @@ conformance("config recovery mode", { recovery: "invalid-settings" }, (server, k
     }
     const end = Date.now() + 30_000;
     for (;;) {
-      const r = await request(s.port, "/services").catch(() => undefined);
-      if (r !== undefined && r.status === 200 && (await accepts(s.lanPort))) break;
+      const r = await request(s.port, "/recovery").catch(() => undefined);
+      if (r !== undefined && r.status === 200 && !(JSON.parse(r.text) as { active: boolean }).active && (await accepts(s.lanPort))) break;
       assert.ok(Date.now() < end, `normal mode did not come up within 30 s: ${JSON.stringify(r?.status)} stdout ${s.stdout.slice(-12).join("\n")} stderr ${s.stderr.join("").slice(-1500)}`);
       await new Promise((r2) => setTimeout(r2, 50));
     }
+    assert.equal((await request(s.port, "/services")).status, 200, "a route recovery mode refused");
     assert.equal((await request(s.port, "/health")).text, "ok");
     assert.ok(s.stdout.filter((l) => l.startsWith("Unlock this browser: ")).length >= 1);
   });

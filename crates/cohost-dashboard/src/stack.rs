@@ -1807,6 +1807,12 @@ impl StackSource for StackService {
         self.build(bus)
     }
 
+    // @spec DSRV-FEED-006, DSRV-STK-029
+    fn refresh_stack(&self) -> bool {
+        self.refresh();
+        true
+    }
+
     // @spec DSRV-STK-023
     fn progress(&self) -> Option<Value> {
         self.progress_value()

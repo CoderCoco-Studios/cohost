@@ -300,7 +300,7 @@ fn bin_with(names: &[&str]) -> (tempfile::TempDir, std::path::PathBuf, std::path
     (t, temp, bin)
 }
 
-// @spec DSRV-LOC-012
+// @spec DSRV-LOC-012, DSRV-LOC-013
 #[test]
 fn an_opener_is_started_only_by_an_armed_process_and_in_a_test_run_only_on_a_path_under_the_temporary_directory()
  {
@@ -323,7 +323,7 @@ fn an_opener_is_started_only_by_an_armed_process_and_in_a_test_run_only_on_a_pat
     );
 }
 
-// @spec DSRV-LOC-012
+// @spec DSRV-LOC-013
 #[test]
 fn an_opener_name_that_links_out_of_the_temporary_directory_is_refused_in_a_test_run() {
     let (_t, temp, bin) = bin_with(&[]);

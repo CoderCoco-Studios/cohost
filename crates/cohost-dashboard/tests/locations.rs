@@ -37,7 +37,7 @@ fn names() -> [(&'static str, Drop); 5] {
     ]
 }
 
-// @spec DSRV-LOC-001
+// @spec DSRV-LOC-019
 #[test]
 fn a_test_run_resolves_no_default_every_location_must_be_named() {
     let temp = tempfile::tempdir().unwrap();
@@ -413,7 +413,7 @@ fn a_temporary_directory_under_the_home_directory_is_refused_wherever_it_lies_th
     assert_eq!(canonical_temp(&b.join("tmp"), &around), Ok(b.join("tmp")));
 }
 
-// @spec DSRV-LOC-008
+// @spec DSRV-LOC-016
 #[test]
 fn a_temporary_directory_that_is_or_holds_or_lies_in_the_key_file_directory_or_the_main_checkout_is_refused()
  {
@@ -442,7 +442,7 @@ fn a_temporary_directory_that_is_or_holds_or_lies_in_the_key_file_directory_or_t
     assert_eq!(canonical_temp(&b.join("tmp"), &around), Ok(b.join("tmp")));
 }
 
-// @spec DSRV-LOC-008
+// @spec DSRV-LOC-017
 #[test]
 fn a_location_that_is_or_holds_or_lies_under_a_real_default_is_refused() {
     let base = tempfile::tempdir().unwrap();
@@ -481,7 +481,7 @@ fn a_location_that_is_or_holds_or_lies_under_a_real_default_is_refused() {
     assert_eq!(refuse_real_default(&b, &Surroundings::default()), Ok(()));
 }
 
-// @spec DSRV-LOC-008
+// @spec DSRV-LOC-016
 #[test]
 fn the_main_checkout_of_a_worktree_is_found_by_reading_files() {
     let base = tempfile::tempdir().unwrap();
@@ -517,7 +517,7 @@ fn the_main_checkout_of_a_worktree_is_found_by_reading_files() {
     assert_eq!(main_checkout_of(&wt), None, "a worktree without commondir");
 }
 
-// @spec DSRV-LOC-008
+// @spec DSRV-LOC-018
 #[test]
 fn a_dangling_link_at_or_above_a_location_is_refused_not_skipped() {
     let base = tempfile::tempdir().unwrap();
@@ -545,7 +545,7 @@ fn a_dangling_link_at_or_above_a_location_is_refused_not_skipped() {
     assert!(resolve_locations(g, true, &temp, Path::new("/"), &around).is_err());
 }
 
-// @spec DSRV-LOC-008
+// @spec DSRV-LOC-017
 #[test]
 fn a_location_resolved_into_a_real_default_is_refused_by_the_guard_itself() {
     let base = tempfile::tempdir().unwrap();
@@ -564,7 +564,7 @@ fn a_location_resolved_into_a_real_default_is_refused_by_the_guard_itself() {
     assert!(resolve_locations(g, true, &temp, Path::new("/"), &around).is_err());
 }
 
-// @spec DSRV-LOC-011
+// @spec DSRV-LOC-014
 #[test]
 fn a_test_run_that_names_no_bus_and_no_redis_url_is_refused_and_one_that_names_either_is_not() {
     assert_eq!(unnamed_bus(true, false, false), Err("bus"));
@@ -577,7 +577,7 @@ fn a_test_run_that_names_no_bus_and_no_redis_url_is_refused_and_one_that_names_e
     );
 }
 
-// @spec DSRV-LOC-011
+// @spec DSRV-LOC-015
 #[test]
 fn the_binary_in_a_test_run_names_the_redis_url_it_was_passed_or_an_address_that_refuses() {
     assert_eq!(test_run_redis_url(None, os("redis://10.0.0.9:6379")), None);

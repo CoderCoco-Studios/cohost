@@ -738,6 +738,51 @@ async fn a_stop_drops_every_relay_socket_without_a_close_frame_stops_the_reader_
     }
 }
 
+// @spec DSRV-PROC-015
+#[tokio::test]
+async fn a_teardown_abandoned_at_its_bound_ends_the_feed_and_the_relay_and_the_listeners_it_had_not_reached()
+ {
+    use cohost_dashboard::relay::Listener;
+    let t = up().await;
+    // A request that was admitted and never joins holds the relay's drain for its 10 s, longer than the teardown's 5 s.
+    let _held = t
+        .handle
+        .relay()
+        .admit(Listener::Full, false, Some("127.0.0.1"))
+        .unwrap_or_else(|_| panic!("the relay refused the request"));
+    assert!(!*t.handle.feed().stopped().borrow());
+    tokio::time::pause();
+    let began = tokio::time::Instant::now();
+    let ended = tokio::time::timeout(Duration::from_secs(5), t.handle.stop_teardown()).await;
+    assert!(
+        ended.is_err(),
+        "the teardown was held by the admitted request"
+    );
+    let took = began.elapsed();
+    assert!(
+        took >= Duration::from_secs(5) && took < Duration::from_secs(6),
+        "the bound, on the paused clock: {took:?}"
+    );
+    assert!(
+        *t.handle.feed().stopped().borrow(),
+        "the feed was left running after the bound passed"
+    );
+    assert!(
+        t.handle
+            .relay()
+            .admit(Listener::Full, false, Some("127.0.0.1"))
+            .is_err(),
+        "the relay admits no request after the bound passed"
+    );
+    tokio::time::resume();
+    for p in [t.port, t.lan_port] {
+        assert!(
+            TcpStream::connect(("127.0.0.1", p)).await.is_err(),
+            "{p} still listens"
+        );
+    }
+}
+
 // @spec DSRV-WS-015
 #[tokio::test]
 async fn with_no_socket_open_at_the_stop_the_reader_was_never_started() {

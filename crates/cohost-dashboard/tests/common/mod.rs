@@ -221,12 +221,11 @@ pub fn build_app_in(
 
 /// A captured terminal: what the server wrote to standard output.
 #[derive(Default)]
-pub struct Capture(pub Mutex<String>, pub tokio::sync::Notify);
+pub struct Capture(pub Mutex<String>);
 
 impl TerminalOut for Capture {
     fn write(&self, text: &str) {
         self.0.lock().unwrap().push_str(text);
-        self.1.notify_waiters();
     }
     fn is_tty(&self) -> bool {
         false
@@ -234,24 +233,6 @@ impl TerminalOut for Capture {
 }
 
 impl Capture {
-    /// The log entries once `want` holds of them, woken by every write; a test that never gets there fails after 30 s.
-    pub async fn until_entries(&self, want: impl Fn(&[Value]) -> bool) -> Vec<Value> {
-        tokio::time::timeout(Duration::from_secs(30), async {
-            loop {
-                let changed = self.1.notified();
-                tokio::pin!(changed);
-                changed.as_mut().enable();
-                let entries = self.entries();
-                if want(&entries) {
-                    return entries;
-                }
-                changed.await;
-            }
-        })
-        .await
-        .unwrap_or_else(|_| panic!("timed out; the log was: {}", self.text()))
-    }
-
     pub fn text(&self) -> String {
         self.0.lock().unwrap().clone()
     }

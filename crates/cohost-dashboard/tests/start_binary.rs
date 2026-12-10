@@ -179,7 +179,7 @@ fn bin_path(w: &World) -> String {
     w.base.path().join("bin").to_string_lossy().into_owned()
 }
 
-// @spec DSRV-LOC-001, DSRV-LOC-004
+// @spec DSRV-LOC-004, DSRV-LOC-019, DSRV-LOC-020
 #[test]
 fn a_test_run_with_no_root_named_ends_with_status_1_and_a_fatal_line_before_anything_is_touched() {
     let w = world(false);
@@ -232,7 +232,7 @@ fn a_sigterm_after_a_normal_start_ends_the_binary_with_status_0() {
     );
 }
 
-// @spec DSRV-LOC-011
+// @spec DSRV-LOC-015
 #[test]
 fn the_binary_in_a_test_run_connects_to_the_redis_it_was_passed_and_to_no_other() {
     let w = world(false);
@@ -261,6 +261,132 @@ fn the_binary_in_a_test_run_connects_to_the_redis_it_was_passed_and_to_no_other(
     let mut run = spawn(c);
     run.line(|l| l.starts_with("Unlock this browser: "));
     assert_eq!(run.terminate_and_wait(), Some(0));
+}
+
+/// Kills the fake `docker` the server's lifecycle action started, by the pid it wrote, and only when that process is the fake script of this
+/// test (its command line names the script): the server is gone by then, so the fake is no child of anyone this test can wait for.
+struct FakeDocker {
+    pid_file: PathBuf,
+    script: PathBuf,
+}
+
+impl FakeDocker {
+    fn pid(&self) -> Option<libc::pid_t> {
+        std::fs::read_to_string(&self.pid_file)
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
+    }
+
+    /// Whether `pid` is a live process whose command line names this test's script.
+    fn is_ours_and_alive(&self, pid: libc::pid_t) -> bool {
+        let Ok(cmdline) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
+            return false;
+        };
+        let ours = cmdline
+            .split(|b| *b == 0)
+            .any(|arg| arg == self.script.to_str().unwrap().as_bytes());
+        let state = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .ok()
+            .and_then(|s| {
+                s.rsplit_once(')')
+                    .map(|(_, rest)| rest.trim_start().chars().next())
+            })
+            .flatten();
+        ours && state != Some('Z')
+    }
+
+    fn kill(&self) {
+        if let Some(pid) = self.pid().filter(|p| self.is_ours_and_alive(*p)) {
+            // SAFETY: the process is the fake script this test wrote, found by its command line just now.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+    }
+}
+
+impl Drop for FakeDocker {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
+// @spec DSRV-PROC-003, DSRV-PROC-009
+#[test]
+fn a_lifecycle_action_still_running_at_a_sigterm_is_not_waited_for_and_its_command_outlives_the_server()
+ {
+    let w = world(false);
+    let bin = w.base.path().join("bin");
+    let (pid_file, ready, hold) = (
+        w.base.path().join("fake-docker.pid"),
+        w.base.path().join("ready.fifo"),
+        w.base.path().join("hold.fifo"),
+    );
+    for fifo in [&ready, &hold] {
+        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        // SAFETY: `c` is a NUL-terminated path under this test's temporary directory.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    }
+    // An inert docker: `up` writes its pid, tells the test, then waits at most 25 s on a FIFO nobody writes (builtins only); every other
+    // command answers an empty list.
+    let script = bin.join("docker");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/bash\nfor a in \"$@\"; do\n  case \"$a\" in\n    up) echo $$ > '{pid}'; echo $$ > '{ready}'; exec 3<>'{hold}'; read -t 25 -u 3 _; exit 0;;\n    ps) echo '[]'; exit 0;;\n  esac\ndone\nexit 0\n",
+            pid = pid_file.display(),
+            ready = ready.display(),
+            hold = hold.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let fake = FakeDocker {
+        pid_file,
+        script: script.clone(),
+    };
+    let mut run = spawn(command(&w, w.root.to_str().unwrap(), &bin_path(&w)));
+    run.line(|l| l.starts_with("Unlock this browser: "));
+    // The request is made on a thread of its own and its answer never read: the server is gone before the action ends.
+    let port = w.port;
+    std::thread::spawn(move || {
+        use std::io::Write;
+        let body = r#"{"mode":"resume"}"#;
+        let request = format!(
+            "POST /services/cortex/start HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {TOKEN}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        if let Ok(mut conn) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+            let _ = conn.write_all(request.as_bytes());
+            let mut sink = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut conn, &mut sink);
+        }
+    });
+    // The fake tells the test through the FIFO when its `up` is running; the read is on a thread so the wait is bounded.
+    let (told, running) = channel();
+    std::thread::spawn(move || {
+        let _ = told.send(std::fs::read_to_string(&ready));
+    });
+    let told = running
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the lifecycle action never reached its docker command")
+        .unwrap();
+    let pid: libc::pid_t = told.trim().parse().unwrap();
+    assert_eq!(fake.pid(), Some(pid));
+    assert!(fake.is_ours_and_alive(pid), "the fake docker is running");
+    let began = Instant::now();
+    assert_eq!(run.terminate_and_wait(), Some(0), "{:#?}", run.seen);
+    assert!(
+        began.elapsed() < Duration::from_secs(10),
+        "the shutdown waited for the running action: {:?}",
+        began.elapsed()
+    );
+    // The server's exit does not kill its child: Node leaves the `docker compose` it started running.
+    assert!(
+        fake.is_ours_and_alive(pid),
+        "the server's exit killed the running command"
+    );
+    fake.kill();
 }
 
 // @spec DSRV-START-010, DSRV-START-008, DSRV-PROC-002
@@ -338,7 +464,7 @@ fn log_over_a_recovery(level: Option<&str>) -> (Vec<String>, String) {
     (run.seen.clone(), file)
 }
 
-// @spec DSRV-START-014, DSRV-START-015
+// @spec DSRV-START-014, DSRV-START-015, DSRV-START-023
 #[test]
 fn the_process_log_uses_the_stores_logging_section_after_recovery_mode_made_it_usable_and_writes_each_entry_once()
  {

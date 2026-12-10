@@ -338,8 +338,8 @@ pub type OpenGate = std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Sync>
 
 /// `Err` with the reason unless a browser opener may be started: only a process that `main` of the binary armed starts one, and in a test run
 /// only when the `PATH` the opener would be found on lies under a temporary directory that vouches for it, as the Docker programs' does
-/// (`refuse_outside_temp`). A pure function of its inputs (DSRV-LOC-012).
-// @spec DSRV-LOC-012
+/// (`refuse_outside_temp`). A pure function of its inputs (DSRV-LOC-012, DSRV-LOC-013).
+// @spec DSRV-LOC-012, DSRV-LOC-013
 pub fn open_refusal(
     armed: bool,
     test_run: bool,
@@ -373,7 +373,7 @@ pub fn process_open_gate() -> Result<(), String> {
 
 /// An opener over `spawn` that asks `gate` first: a refusal starts nothing and is one warning that names the reason and never the link,
 /// which carries a one-time nonce. Allowed, the program runs on a thread of its own, so the server never waits on it.
-// @spec DSRV-LOC-012, DASH-SHELL-UNL-014, DASH-SHELL-UNL-015
+// @spec DSRV-LOC-012, DSRV-LOC-013, DASH-SHELL-UNL-014, DASH-SHELL-UNL-015
 pub fn open_through(spawn: SpawnFn, gate: OpenGate) -> crate::server::Open {
     std::sync::Arc::new(move |url: &str, warn| {
         if let Err(why) = gate() {

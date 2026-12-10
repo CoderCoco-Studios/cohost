@@ -209,7 +209,26 @@ impl Handle {
 
     /// The second phase: the stack's probe and subscriptions, the relay, both listeners and the feed (DASH-SRV-HTTP-010); a stack
     /// action that is running is neither waited for nor cancelled (DSRV-STK-034).
+    ///
+    /// When the caller gives up on this future (the shutdown's bound passed), the listeners' tasks, the relay's sockets and the feed's
+    /// tasks are ended with it, so nothing of the server keeps running after the stop was abandoned (DSRV-PROC-015).
+    // @spec DSRV-PROC-015
     pub async fn stop_teardown(&self) {
+        struct Abandon<'a>(&'a Handle, bool);
+        impl Drop for Abandon<'_> {
+            fn drop(&mut self) {
+                if self.1 {
+                    self.0.relay.stop();
+                    self.0.feed.stop();
+                }
+            }
+        }
+        let mut abandon = Abandon(self, true);
+        self.teardown_steps().await;
+        abandon.1 = false;
+    }
+
+    async fn teardown_steps(&self) {
         if let Some((stack, [change, progress, log], redelivery)) = &self.stack {
             // No change of the snapshot asks for a run from here on.
             if let Some(redelivery) = redelivery {
@@ -330,7 +349,7 @@ pub fn resolve_root(
 }
 
 /// Starts the server: reads the settings, builds the logging sink, binds both listeners and logs where it listens.
-// @spec DSRV-LOC-006, DSRV-LOC-009, DSRV-LOC-011, DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DSRV-PROC-001, DSRV-RTE-003
+// @spec DSRV-LOC-006, DSRV-LOC-009, DSRV-LOC-014, DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DSRV-PROC-001, DSRV-RTE-003
 pub async fn start(options: Options) -> Result<Handle, StartError> {
     let cwd = std::env::current_dir().map_err(|e| StartError::Settings(e.to_string()))?;
     let cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
@@ -393,7 +412,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         .map_err(|e| StartError::Settings(e.to_string()))??;
     let dispatch = match options.log {
         Log::Dispatch(d) => d,
-        Log::Off => Dispatch::none(),
+        Log::Off => crate::logging::silent_dispatch(),
         Log::Process => {
             let sink = Sink::new(SinkOptions::new(
                 "dashboard",

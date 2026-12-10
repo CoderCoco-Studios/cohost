@@ -17,7 +17,7 @@ fn sink(dir: &Path, level: &str) -> (Arc<Sink>, Arc<common::Capture>) {
     (sink, out)
 }
 
-// @spec DSRV-START-014, DSRV-PROC-011, CFG-LOG-023
+// @spec DSRV-START-014, DSRV-START-022, DSRV-PROC-011, CFG-LOG-023
 #[test]
 fn a_second_installed_sink_replaces_the_first_as_the_process_output_and_the_panic_log() {
     let dir = tempfile::tempdir().unwrap();

@@ -1,4 +1,4 @@
-//! The locations the start path resolves (DSRV-LOC-001 to -011), and the rules that keep a test run off the developer's own: the process
+//! The locations the start path resolves (DSRV-LOC-001 to -020), and the rules that keep a test run off the developer's own: the process
 //! is armed only by `main` of the binary, so every other process is a test run, in which no default is resolved, every location is named
 //! and every one lies under a system temporary directory that is not too broad. Each rule is a function over its inputs, so it is tested
 //! without a process, a store or a path outside a temporary directory.
@@ -56,6 +56,7 @@ impl Surroundings {
 /// The main checkout of the repository that `checkout` belongs to, found by reading files alone (no `git` process): `checkout/.git` is
 /// a directory in the main checkout itself, and in a worktree a file `gitdir: <worktree's git directory>`, whose `commondir` file names
 /// the common git directory, which lies in the main checkout (`<main>/.git`). `None` when that cannot be resolved.
+// @spec DSRV-LOC-016
 pub fn main_checkout_of(checkout: &Path) -> Option<PathBuf> {
     let dot_git = checkout.join(".git");
     let meta = std::fs::symlink_metadata(&dot_git).ok()?;
@@ -200,7 +201,7 @@ pub fn read_only_default(
 }
 
 /// The canonical form of the system temporary directory, when it can vouch for what lies under it.
-// @spec DSRV-LOC-008
+// @spec DSRV-LOC-008, DSRV-LOC-016
 pub fn canonical_temp(temp: &Path, around: &Surroundings) -> Result<PathBuf, String> {
     let temp = std::fs::canonicalize(temp).map_err(|e| {
         format!(
@@ -275,8 +276,8 @@ fn under_temp(path: &Path, temp: &Path) -> Result<PathBuf, String> {
 }
 
 /// `Err` when `resolved`, a location already resolved, equals, contains or lies under a place the developer's own files are: the default
-/// key file's directory, the main checkout and the checkout this program was built from (DSRV-LOC-008).
-// @spec DSRV-LOC-008
+/// key file's directory, the main checkout and the checkout this program was built from (DSRV-LOC-017).
+// @spec DSRV-LOC-017
 pub fn refuse_real_default(resolved: &Path, around: &Surroundings) -> Result<(), String> {
     for (what, p) in [
         ("the default key file's directory", &around.key_dir),
@@ -301,8 +302,8 @@ pub const UNREACHABLE_BUS: &str = "redis://127.0.0.1:1";
 
 /// The Redis URL the binary names for the feed: in a test run (`test_env` set and not empty) the `REDIS_URL` the caller passed, or
 /// `UNREACHABLE_BUS` when it passed none, never Redis on its default port; outside one none, and the server reads `REDIS_URL` itself
-/// (DSRV-LOC-011).
-// @spec DSRV-LOC-011
+/// (DSRV-LOC-015).
+// @spec DSRV-LOC-015
 pub fn test_run_redis_url(
     test_env: Option<OsString>,
     redis_url: Option<OsString>,
@@ -315,8 +316,8 @@ pub fn test_run_redis_url(
 }
 
 /// `Err` naming the bus when a test run was given neither a bus nor a Redis URL for the feed: the server would take `REDIS_URL` or
-/// Redis on its default port, a bus the developer's own stack may use (DSRV-LOC-011).
-// @spec DSRV-LOC-011
+/// Redis on its default port, a bus the developer's own stack may use (DSRV-LOC-014).
+// @spec DSRV-LOC-014
 pub fn unnamed_bus(test_run: bool, bus_named: bool, url_named: bool) -> Result<(), &'static str> {
     if test_run && !bus_named && !url_named {
         return Err("bus");
@@ -326,7 +327,7 @@ pub fn unnamed_bus(test_run: bool, bus_named: bool, url_named: bool) -> Result<(
 
 /// The locations of a start: in a test run every one named and under `temp`, outside one the Node server's defaults (DSRV-LOC-001 to
 /// -003, -005). The refusal says which location and why, and nothing has been opened, created, locked or bound.
-// @spec DSRV-LOC-001, DSRV-LOC-002, DSRV-LOC-003, DSRV-LOC-005, DSRV-LOC-008
+// @spec DSRV-LOC-001, DSRV-LOC-002, DSRV-LOC-003, DSRV-LOC-005, DSRV-LOC-008, DSRV-LOC-016, DSRV-LOC-017, DSRV-LOC-018, DSRV-LOC-019, DSRV-LOC-020
 pub fn resolve_locations(
     given: Given,
     test_run: bool,

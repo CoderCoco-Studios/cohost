@@ -8,6 +8,9 @@ description = "The dashboard's HTTP server as a library and a headless binary: l
 [lib]
 name = "cohost_dashboard"
 path = "src/lib.rs"
+# A doctest is compiled to a binary under a temporary directory that no path rule of the location guard recognises as a test process
+# (DSRV-LOC-007), so the crate has none.
+doctest = false
 
 [[bin]]
 name = "cohost-dashboard"

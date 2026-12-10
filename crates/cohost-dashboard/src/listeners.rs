@@ -139,8 +139,22 @@ impl Listeners {
     pub async fn stop(&self) {
         let _ = self.stop.send(true);
         let tasks = std::mem::take(&mut *self.tasks.lock().unwrap_or_else(|e| e.into_inner()));
-        for t in tasks {
+        // A caller that gives up on this wait (a bound that passed) drops the future: the tasks are aborted then, and an accept loop's
+        // connections go with it, so nothing keeps serving once the stop has been abandoned (DSRV-PROC-015).
+        let mut tasks = AbortOnDrop(tasks);
+        for t in &mut tasks.0 {
             let _ = t.await;
+        }
+    }
+}
+
+/// Aborts the tasks it holds when it is dropped; a task that has ended is unaffected.
+struct AbortOnDrop(Vec<JoinHandle<()>>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        for t in &self.0 {
+            t.abort();
         }
     }
 }

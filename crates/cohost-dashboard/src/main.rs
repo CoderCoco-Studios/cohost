@@ -7,7 +7,7 @@ use cohost_dashboard::start::{Shutdown, StartOptions, Started, start_dashboard};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-// @spec DSRV-LAY-002, DSRV-LAY-003, DASH-SRV-CTRL-012, DSRV-RTE-040, DSRV-RTE-041, DSRV-LOC-004, DSRV-LOC-007, DSRV-LOC-011, DSRV-PROC-002, DSRV-PROC-004, DSRV-PROC-011
+// @spec DSRV-LAY-002, DSRV-LAY-003, DASH-SRV-CTRL-012, DSRV-RTE-040, DSRV-RTE-041, DSRV-LOC-004, DSRV-LOC-007, DSRV-LOC-015, DSRV-PROC-002, DSRV-PROC-003, DSRV-PROC-004, DSRV-PROC-009, DSRV-PROC-011
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args_os()
         .skip(1)
@@ -48,7 +48,7 @@ fn main() -> ExitCode {
             options.key_file = given.key_file;
             options.ui_dir = given.ui_dir;
             options.docs_dir = given.docs_dir;
-            // A test run names its bus: the Redis the caller passed, or an address that refuses (DSRV-LOC-011).
+            // A test run names its bus: the Redis the caller passed, or an address that refuses (DSRV-LOC-015).
             options.feed.redis_url = test_run_redis_url(
                 std::env::var_os("COHOST_TEST_ENV"),
                 std::env::var_os("REDIS_URL"),
@@ -75,8 +75,15 @@ fn main() -> ExitCode {
             }
         })
     });
-    // What still runs (a lifecycle action, a credentials delivery) is cut with the runtime and nothing waits for it (DSRV-PROC-003),
-    // as `process.exit(0)` ends the Node process.
-    runtime.shutdown_background();
-    ExitCode::from(u8::try_from(code).unwrap_or(1))
+    // The process ends here as Node's `runShutdown` ends with `process.exit(0)`: the status is the sequence's, and the runtime is neither
+    // shut down nor dropped. A destructor of the runtime would cancel its tasks, and a command a task is waiting for would be killed with
+    // it (the control crate's executor kills its child when the command's future is dropped), where Node leaves the `docker compose` it
+    // started running; a child's standard input closes with the process (DSRV-PROC-003, DSRV-PROC-009). Every log line was written by
+    // the sink as it was made, and standard output and error are flushed here, so nothing is lost by not unwinding.
+    {
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+        let _ = std::io::stderr().flush();
+    }
+    std::process::exit(i32::from(u8::try_from(code).unwrap_or(1)))
 }

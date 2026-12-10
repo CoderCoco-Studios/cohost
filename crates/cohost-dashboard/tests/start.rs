@@ -269,7 +269,7 @@ async fn a_usable_store_starts_normal_operation_with_the_unlock_line_on_standard
     assert!(rig.port_is_free());
 }
 
-// @spec DSRV-LOC-011
+// @spec DSRV-LOC-014
 #[tokio::test]
 async fn a_test_run_that_names_no_bus_and_no_redis_url_is_refused_before_anything_is_bound_by_the_library_and_by_the_start()
  {
@@ -799,7 +799,7 @@ async fn a_shutdown_after_a_normal_start_stops_the_server_and_answers_status_0()
     assert!(rig.port_is_free(), "the listener is closed");
 }
 
-// @spec DSRV-LOC-001, DSRV-LOC-002
+// @spec DSRV-LOC-002, DSRV-LOC-019, DSRV-LOC-020
 #[tokio::test]
 async fn a_location_that_is_not_named_or_not_under_the_temporary_directory_ends_the_start_before_anything_is_touched()
  {
@@ -1008,8 +1008,7 @@ impl cohost_control::exec::Exec for Blocking {
 
 // @spec DSRV-PROC-003, DSRV-PROC-009
 #[test]
-fn a_lifecycle_action_still_running_at_shutdown_is_not_waited_for_and_its_command_is_dropped_with_the_runtime()
- {
+fn a_lifecycle_action_still_running_at_shutdown_is_not_waited_for_and_the_shutdown_cuts_nothing() {
     let rig = usable();
     let (entered, (tx, dropped)) = (Arc::new(Notify::new()), std::sync::mpsc::channel());
     let script = Blocking {
@@ -1075,12 +1074,9 @@ fn a_lifecycle_action_still_running_at_shutdown_is_not_waited_for_and_its_comman
             "nothing cut the command before the runtime ended"
         );
     });
-    // The process ends the runtime without waiting for what still runs: the command's future is dropped, which is what the real
-    // executor answers with killing its child.
+    // The binary ends the process without dropping the runtime, so what still runs is not cut by the server's exit
+    // (`start_binary.rs` runs that); here the runtime ends without waiting.
     runtime.shutdown_background();
-    dropped
-        .recv_timeout(Duration::from_secs(30))
-        .expect("the running command was not dropped with the runtime");
 }
 
 // @spec DSRV-PROC-012

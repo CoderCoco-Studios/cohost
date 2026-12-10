@@ -56,28 +56,87 @@ fn no_test_names_the_real_process_executor() {
     }
 }
 
+/// The path of `p` relative to the crate's directory, with `/` between its parts.
+fn relative(p: &Path) -> String {
+    p.strip_prefix(env!("CARGO_MANIFEST_DIR"))
+        .unwrap()
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 // @spec DSRV-LOC-007, DSRV-LOC-010
 #[test]
 fn only_the_binarys_main_and_the_locations_module_name_the_function_that_arms_the_process() {
     let needle = needle_arm();
+    // Every other place the crate builds a program or a test from: none exists, so nothing there can name the function.
+    for dir in ["examples", "benches"] {
+        assert!(
+            !Path::new(env!("CARGO_MANIFEST_DIR")).join(dir).exists(),
+            "the crate has a `{dir}` directory, which this rule does not scan: scan it and allow nothing there"
+        );
+    }
+    assert!(
+        !Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("build.rs")
+            .exists(),
+        "the crate has a build script, which this rule does not scan"
+    );
     for sub in ["src", "tests"] {
         for (p, text) in sources(sub) {
-            let allowed = sub == "src" && matches!(name(&p).as_str(), "main.rs" | "locations.rs");
+            let rel = relative(&p);
+            let allowed = matches!(rel.as_str(), "src/main.rs" | "src/locations.rs");
             assert!(
                 allowed || !text.contains(&needle),
-                "{} names the function that arms the process; only the binary's main may",
-                p.display()
+                "{rel} names the function that arms the process; only src/main.rs may call it and src/locations.rs define it"
             );
         }
     }
-    let main = sources("src")
-        .into_iter()
-        .find(|(p, _)| name(p) == "main.rs")
+    let src = sources("src");
+    let definition = format!("fn {needle}");
+    let defined: Vec<String> = src
+        .iter()
+        .filter(|(_, text)| text.contains(&definition))
+        .map(|(p, _)| relative(p))
+        .collect();
+    assert_eq!(
+        defined,
+        ["src/locations.rs"],
+        "exactly one definition of the arming function, in src/locations.rs"
+    );
+    assert_eq!(
+        src.iter()
+            .map(|(_, text)| text.matches(&definition).count())
+            .sum::<usize>(),
+        1
+    );
+    let main = src
+        .iter()
+        .find(|(p, _)| relative(p) == "src/main.rs")
         .unwrap();
     assert_eq!(
         main.1.matches(&needle).count(),
         1,
         "main calls it exactly once"
+    );
+}
+
+// @spec DSRV-LOC-007
+#[test]
+fn the_crate_has_no_doctests_because_a_doctest_binary_is_a_test_process_in_a_layout_no_path_rule_recognises()
+ {
+    let manifest =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")).unwrap();
+    let lib = manifest
+        .split("\n[")
+        .find(|section| section.starts_with("lib]"))
+        .expect("a [lib] section");
+    let lib = lib.split("\n[").next().unwrap();
+    assert!(
+        lib.lines()
+            .any(|l| l.trim().replace(' ', "") == "doctest=false"),
+        "[lib] must set `doctest = false`: {lib}"
     );
 }
 

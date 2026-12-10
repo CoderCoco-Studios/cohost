@@ -185,6 +185,11 @@ impl Redeliverer {
         self.run().await;
     }
 
+    /// Whether `start` has been called: the first run has been made or is being made.
+    pub fn is_live(&self) -> bool {
+        self.lock().live
+    }
+
     /// The units waiting and the units ready, by their newest heartbeats.
     // @spec DSRV-STK-028
     pub fn sets(&self) -> Sets {

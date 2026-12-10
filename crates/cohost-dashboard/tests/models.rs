@@ -232,7 +232,14 @@ fn an_extensions_required_entry_that_string_throws_for_has_no_verdict_and_every_
         );
         let got = judge_head(&glb(&json, None));
         match text {
-            None => assert_eq!(got, HeadVerdict::Throws, "{entry}"),
+            None => {
+                let tag = if entry.starts_with('[') {
+                    "[object Array]"
+                } else {
+                    "[object Object]"
+                };
+                assert_eq!(got, HeadVerdict::Throws(tag), "{entry}");
+            }
             Some(t) => assert_eq!(
                 got,
                 HeadVerdict::Error(Text::from(format!(
@@ -381,6 +388,56 @@ fn listings_of_different_uncached_files_judge_one_file_at_a_time_and_each_file_o
             .all(|e| matches!(e, JudgeEvent::Waiting(_))),
         "no file was judged twice"
     );
+}
+
+// @spec DSRV-RTE-085
+#[test]
+fn an_uploads_head_judgement_waits_for_a_listings_and_a_listing_waits_for_an_uploads_one_at_a_time()
+{
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = models_dir(tmp.path());
+    put(&dir, "Aiko.vrm", &model());
+    let r = rig(&dir);
+    let upload = || {
+        let s = r.store.clone();
+        std::thread::spawn(move || s.judge_upload(&model()))
+    };
+    // A listing is judging a file: the upload's head waits for it, and is judged once the listing has finished.
+    let listing = {
+        let s = r.store.clone();
+        std::thread::spawn(move || s.stored().unwrap())
+    };
+    assert_eq!(next(&r), JudgeEvent::Judging("Aiko.vrm".into()));
+    let first = upload();
+    assert_eq!(
+        next(&r),
+        JudgeEvent::Waiting("<upload>".into()),
+        "the upload finds the listing judging"
+    );
+    r.open.send(()).unwrap();
+    assert_eq!(next(&r), JudgeEvent::Judging("<upload>".into()));
+    r.open.send(()).unwrap();
+    assert!(matches!(first.join().unwrap(), HeadVerdict::Ok { .. }));
+    assert!(matches!(listing.join().unwrap()[0].head, Head::Meta(_)));
+    // An upload's head is being judged: a listing of a file not yet cached waits for it.
+    put(&dir, "Bea.vrm", &model());
+    let second = upload();
+    assert_eq!(next(&r), JudgeEvent::Judging("<upload>".into()));
+    let listing = {
+        let s = r.store.clone();
+        std::thread::spawn(move || s.stored().unwrap())
+    };
+    assert_eq!(
+        next(&r),
+        JudgeEvent::Waiting("Bea.vrm".into()),
+        "the listing finds the upload judging"
+    );
+    r.open.send(()).unwrap();
+    assert_eq!(next(&r), JudgeEvent::Judging("Bea.vrm".into()));
+    r.open.send(()).unwrap();
+    assert!(matches!(second.join().unwrap(), HeadVerdict::Ok { .. }));
+    assert_eq!(listing.join().unwrap().len(), 2);
+    assert_eq!(r.most_at_once.load(Ordering::SeqCst), 1);
 }
 
 // @spec DSRV-RTE-085

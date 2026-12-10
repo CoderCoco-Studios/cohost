@@ -1,5 +1,6 @@
 //! The library's entry point over a real settings store (DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-003, DASH-HOST-006, DSRV-RTE-009).
 mod common;
+use common::free_port;
 use cohost_dashboard::args::DashboardFlags;
 use cohost_dashboard::listeners::Timeouts;
 use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
@@ -17,13 +18,6 @@ struct World {
     _base: tempfile::TempDir,
     data: PathBuf,
     key: PathBuf,
-}
-
-/// A port the system just handed out. The settings store cannot hold port 0 (a port is 1 to 65535), so the server has to be told
-/// its ports; `start_on_free_ports` retries when one is taken in between.
-fn free_port() -> u16 {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    l.local_addr().unwrap().port()
 }
 
 /// A store holding the keys the schema requires, the `dashboard` section given and a quiet `logging` section.

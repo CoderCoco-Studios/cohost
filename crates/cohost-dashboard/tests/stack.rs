@@ -6,6 +6,7 @@
 //! No test here runs a program: every status comes from a fake `StackOps` or a scripted `Exec`, the real executor is built only in
 //! the refusal's tests and is never given a probe, and no test starts the server with `StackConfig::process`.
 mod common;
+use common::free_port;
 use cohost_control::compose::{
     OPTIONAL_SERVICES, ServiceDerivation, StackReader, derive_optional_services,
 };
@@ -1570,11 +1571,6 @@ struct World {
 }
 
 const TOKEN: &str = "test-control-token-0123456789abcdef-0123";
-
-fn free_port() -> u16 {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    l.local_addr().unwrap().port()
-}
 
 fn world(dashboard: Value) -> World {
     let base = tempfile::tempdir().unwrap();

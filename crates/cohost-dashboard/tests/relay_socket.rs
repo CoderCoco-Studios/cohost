@@ -14,7 +14,7 @@ use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
 use common::fake_bus::FakeBus;
 use common::fake_clock::FakeClock;
-use common::{Capture, parse_response};
+use common::{Capture, free_port, parse_response};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -29,14 +29,6 @@ struct World {
     _base: tempfile::TempDir,
     data: std::path::PathBuf,
     key: std::path::PathBuf,
-}
-
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 fn world(dashboard: Value) -> World {

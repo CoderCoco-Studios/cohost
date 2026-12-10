@@ -7,6 +7,7 @@
 //! scripted `Exec` (`StackConfig::with_exec`): nothing builds `StackConfig::process`, nothing here starts a process, and no test names
 //! `docker` to anything but the scripted executor's answer.
 mod common;
+use common::free_port;
 use cohost_control::build_events::BuildEvent;
 use cohost_control::controller::{ActionOptions, ControlResult, LifecycleAction, RuntimeResult};
 use cohost_control::exec::{Exec, ExecError, ExecOptions, ExecOutput};
@@ -348,6 +349,41 @@ async fn a_launch_or_rebuild_reads_as_starting_and_a_stop_as_stopping_while_it_r
         ops.finish(ok());
         idle(&svc).await;
         assert_eq!(svc.snapshot_now()["state"], "up");
+    }
+}
+
+/// The application units the manifest holds, which the contract of the module manifest binds one row each (MOD-MAN-010).
+fn application_units() -> Vec<&'static cohost_control::manifest::ServiceDef> {
+    let units: Vec<_> = cohost_control::manifest::service_manifest()
+        .iter()
+        .filter(|u| u.pnpm_filter.is_some())
+        .collect();
+    assert_eq!(units.len(), 12, "one row for each application unit");
+    assert!(units.iter().any(|u| u.id == "tools"), "the tools unit has a row");
+    for u in &units {
+        assert!(
+            !u.config.is_empty() && !u.test.inputs.is_empty(),
+            "{} declares config and test inputs",
+            u.id
+        );
+    }
+    units
+}
+
+// @spec MOD-MAN-010, DASH-SRV-SVC-001
+#[tokio::test]
+async fn a_restart_of_each_application_unit_reaches_the_lifecycle_controller_for_that_unit_alone() {
+    for u in application_units() {
+        let ops = ActionOps::new(up());
+        let s = over_ops(&ops, Setup::default()).await;
+        let r = post(s.port, &format!("/services/{}/restart", u.id), true, "").await;
+        assert_eq!(r.status, 200, "{}: {}", u.id, r.text());
+        assert_eq!(
+            ops.ran(),
+            [format!("restart {} - false", u.id)],
+            "{}: the controller is asked for that unit alone",
+            u.id
+        );
     }
 }
 
@@ -883,11 +919,6 @@ struct World {
     _base: tempfile::TempDir,
     data: PathBuf,
     key: PathBuf,
-}
-
-fn free_port() -> u16 {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    l.local_addr().unwrap().port()
 }
 
 fn world(dashboard: Value) -> World {

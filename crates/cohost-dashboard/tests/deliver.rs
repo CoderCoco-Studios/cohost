@@ -6,6 +6,7 @@
 //! (`StackConfig::with_exec`); nothing builds `StackConfig::process`. Every secret value is `test-value-1`, every file is under a
 //! temporary directory, and the tests order their tasks with notifications and a bounded wait, never with a sleep.
 mod common;
+use common::free_port;
 use cohost_control::compose::StackRead;
 use cohost_control::controller::{ActionOptions, ControlResult, LifecycleAction, RuntimeResult};
 use cohost_control::docker::DOCKER_NOT_FOUND;
@@ -975,14 +976,6 @@ struct World {
     _base: tempfile::TempDir,
     data: PathBuf,
     key: PathBuf,
-}
-
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 fn world(dashboard: Value, secrets: &[(&str, &str)]) -> World {

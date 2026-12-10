@@ -30,6 +30,25 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tracing::Dispatch;
 
+/// A port nothing holds on any address, never handed out before by this test binary: the settings store cannot hold port 0 (a port is 1 to
+/// 65535), so a test names its server's ports before it starts it. A port is read from a listener bound to every address, so it is free on
+/// the loopback address and on the LAN listener's alike, and the listener is dropped only after the port is recorded as handed out: two calls
+/// never return one port, and tests running in parallel never share one, whatever the kernel's next ephemeral port is.
+pub fn free_port() -> u16 {
+    use std::collections::HashSet;
+    use std::sync::OnceLock;
+    static HANDED_OUT: OnceLock<Mutex<HashSet<u16>>> = OnceLock::new();
+    let handed = HANDED_OUT.get_or_init(Mutex::default);
+    for _ in 0..1000 {
+        let listener = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        if handed.lock().unwrap().insert(port) {
+            return port;
+        }
+    }
+    panic!("no port that this test binary has not handed out in a thousand tries");
+}
+
 /// The control token the fixtures' store verifies (32 or more characters, as STORE-TOK-002 asks).
 pub const TOKEN: &str = "test-control-token-0123456789abcdef-0123";
 

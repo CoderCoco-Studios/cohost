@@ -301,11 +301,124 @@ async fn an_upgrade_with_no_origin_or_its_own_host_as_origin_is_accepted_on_both
 
 // @spec DSRV-HTTP-006
 #[tokio::test]
-async fn a_handshake_the_library_refuses_is_refused_after_the_guards_without_an_upgrade() {
+async fn a_handshake_the_library_refuses_is_the_libraries_text_after_the_guards_with_the_connection_kept()
+ {
     let t = up().await;
-    let r = raw_upgrade(t.port, "/ws", &[], false).await;
-    assert_ne!(r.status, 101);
-    assert!((400..500).contains(&r.status), "{}", r.status);
+    let key = "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n";
+    // The text of each refusal is the library's, not the `ws` package's of the Node server (`Invalid Upgrade header`, `Missing or
+    // invalid Sec-WebSocket-Key header`, `Missing or invalid Sec-WebSocket-Version header`, `Invalid HTTP method`, each with
+    // `connection: close` and `content-type: text/html`).
+    let cases = [
+        ("a bad `Upgrade` value", format!("GET /ws HTTP/1.1\r\nHost: H\r\nUpgrade: foo\r\nConnection: Upgrade\r\n{key}Sec-WebSocket-Version: 13\r\n\r\n"), 400, "`Upgrade` header did not include 'websocket'"),
+        ("no key", "GET /ws HTTP/1.1\r\nHost: H\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n\r\n".to_string(), 400, "`Sec-WebSocket-Key` header missing"),
+        ("a wrong version", format!("GET /ws HTTP/1.1\r\nHost: H\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n{key}Sec-WebSocket-Version: 12\r\n\r\n"), 400, "`Sec-WebSocket-Version` header did not include '13'"),
+        ("no version", format!("GET /ws HTTP/1.1\r\nHost: H\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n{key}\r\n"), 400, "`Sec-WebSocket-Version` header did not include '13'"),
+        ("a method other than GET", format!("POST /ws HTTP/1.1\r\nHost: H\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n{key}Sec-WebSocket-Version: 13\r\nContent-Length: 0\r\n\r\n"), 405, "Request method must be `GET`"),
+    ];
+    for port in [t.port, t.lan_port] {
+        for (what, request, status, text) in &cases {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            s.write_all(
+                request
+                    .replace("Host: H", &format!("Host: 127.0.0.1:{port}"))
+                    .as_bytes(),
+            )
+            .await
+            .unwrap();
+            let mut buf = vec![0u8; 2048];
+            let n = s.read(&mut buf).await.unwrap();
+            let r = parse_response(&buf[..n]);
+            assert_eq!(
+                (r.status, r.text().as_str()),
+                (*status, *text),
+                "{what} on {port}"
+            );
+            assert_eq!(
+                r.header("content-type").as_deref(),
+                Some("text/plain; charset=utf-8"),
+                "{what}"
+            );
+            assert!(
+                r.header("connection").is_none(),
+                "{what}: the connection is kept"
+            );
+        }
+    }
+    t.handle.stop().await;
+}
+
+// @spec DSRV-HTTP-006
+#[tokio::test]
+async fn a_handshake_the_library_accepts_chooses_no_subprotocol_and_does_not_check_the_keys_length()
+{
+    let t = up().await;
+    for port in [t.port, t.lan_port] {
+        // Node's `ws` chooses the first subprotocol a client offers and refuses a key that is not 16 bytes in base64.
+        for (what, extra, accept) in [
+            (
+                "a subprotocol offered",
+                "Sec-WebSocket-Protocol: chat, superchat\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n",
+                "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
+            ),
+            (
+                "a short key",
+                "Sec-WebSocket-Key: short\r\n",
+                "JQHdhQRrQ3pd0VAHx7vMGlEiL+4=",
+            ),
+        ] {
+            let request = format!(
+                "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n{extra}Sec-WebSocket-Version: 13\r\n\r\n"
+            );
+            let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            s.write_all(request.as_bytes()).await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let n = s.read(&mut buf).await.unwrap();
+            let r = parse_response(&buf[..n]);
+            assert_eq!(r.status, 101, "{what}");
+            assert!(r.header("sec-websocket-protocol").is_none(), "{what}");
+            assert_eq!(
+                r.header("sec-websocket-accept").as_deref(),
+                Some(accept),
+                "{what}"
+            );
+        }
+    }
+    t.handle.stop().await;
+}
+
+// @spec DSRV-HTTP-006
+#[tokio::test]
+async fn the_answer_to_a_close_frame_is_the_librarys_and_goes_out_as_the_frame_is_read() {
+    let t = up().await;
+    for port in [t.port, t.lan_port] {
+        let mut ws = open(port, None, None).await.unwrap();
+        text(&mut ws).await;
+        text(&mut ws).await;
+        ws.send(Message::Close(Some(
+            tokio_tungstenite::tungstenite::protocol::CloseFrame {
+                code: 4000.into(),
+                reason: "bye".into(),
+            },
+        )))
+        .await
+        .unwrap();
+        let mut answer = None;
+        while let Some(m) = ws.next().await {
+            match m {
+                Ok(Message::Close(f)) => {
+                    answer = Some(f.map(|f| (u16::from(f.code), f.reason.to_string())));
+                    break;
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        assert_eq!(
+            answer,
+            Some(Some((4000, "bye".to_string()))),
+            "the close frame is echoed on {port}"
+        );
+    }
     t.handle.stop().await;
 }
 

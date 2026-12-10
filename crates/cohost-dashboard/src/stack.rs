@@ -615,13 +615,22 @@ pub fn is_test_harness(exe: &Path) -> bool {
     hashed || in_deps
 }
 
-/// The programs a test run must not reach by name outside the temporary directory.
-const GUARDED: [&str; 4] = ["docker", "docker.exe", "nvidia-smi", "nvidia-smi.exe"];
+/// The programs a test run must not reach by name outside the temporary directory: the Docker CLI, the GPU probe and the browser openers.
+const GUARDED: [&str; 8] = [
+    "docker",
+    "docker.exe",
+    "nvidia-smi",
+    "nvidia-smi.exe",
+    "wslview",
+    "cmd.exe",
+    "xdg-open",
+    "open",
+];
 
 /// In a test run, `Err` with the reason unless nothing a program search over `path` (the `PATH` the stack's programs would run with)
 /// can reach is outside the system temporary directory `temp`: `temp` resolves and is not the root, `path` is set and not empty, and
 /// every entry is an absolute path that resolves, links followed, to a directory under `temp`, in which any `docker`, `docker.exe`,
-/// `nvidia-smi` or `nvidia-smi.exe` also resolves under `temp`. The executable bit and the lookup order do not matter: with every
+/// `nvidia-smi`, `nvidia-smi.exe`, `wslview`, `cmd.exe`, `xdg-open` or `open` also resolves under `temp`. The executable bit and the lookup order do not matter: with every
 /// entry under `temp`, no program can come from anywhere else. Outside a test run nothing is judged.
 // @spec DSRV-STK-002, DSRV-STK-005
 pub fn refuse_outside_temp(

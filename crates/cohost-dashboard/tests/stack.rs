@@ -1408,6 +1408,7 @@ fn a_temporary_directory_that_is_too_broad_refuses_every_path() {
     let around = Surroundings {
         home: Some(temp.clone()),
         checkout: None,
+        ..Surroundings::default()
     };
     let why = refuse_outside_temp(Some(inside.to_str().unwrap()), &temp, true, &around)
         .expect_err("a home directory as the temporary directory");
@@ -1415,6 +1416,7 @@ fn a_temporary_directory_that_is_too_broad_refuses_every_path() {
     let around = Surroundings {
         home: Some(temp.join("home")),
         checkout: None,
+        ..Surroundings::default()
     };
     assert!(refuse_outside_temp(Some(inside.to_str().unwrap()), &temp, true, &around).is_err());
 }

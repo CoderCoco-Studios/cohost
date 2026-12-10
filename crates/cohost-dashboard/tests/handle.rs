@@ -352,6 +352,41 @@ async fn the_first_unlock_url_goes_once_to_the_opener_the_binary_set_and_to_none
     h.stop().await;
 }
 
+// @spec DSRV-LOC-012
+#[tokio::test]
+async fn a_start_that_reaches_the_unlock_link_in_a_process_that_is_not_armed_spawns_no_opener_and_warns_without_the_link()
+ {
+    use cohost_dashboard::opener::{SpawnOutcome, open_through, process_open_gate};
+    let spawned: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = spawned.clone();
+    // The seam records what would have been spawned and starts nothing; the gate is the process's own, which refuses an unarmed process.
+    let open = open_through(
+        Arc::new(move |cmd: &str, _args: &[String]| {
+            seen.lock().unwrap().push(cmd.to_string());
+            SpawnOutcome::Exited {
+                code: Some(0),
+                signal: None,
+            }
+        }),
+        Arc::new(process_open_gate),
+    );
+    let out = Arc::new(Capture::default());
+    let (h, _w, _, _) = start_opening(None, json!({}), &out, Some(open)).await;
+    h.stop().await;
+    assert!(
+        spawned.lock().unwrap().is_empty(),
+        "an unarmed process starts no opener"
+    );
+    let log = out.0.lock().unwrap().clone();
+    let warns: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("\"level\":40") && l.contains("--open"))
+        .collect();
+    assert_eq!(warns.len(), 1, "{log:?}");
+    assert!(warns[0].contains("not armed"), "{}", warns[0]);
+    assert!(!warns[0].contains("unlock?n="), "{}", warns[0]);
+}
+
 // @spec DSRV-LAY-003, DSRV-LAY-002
 #[test]
 fn the_binarys_options_set_the_opener_only_for_open_and_the_app_leaves_it_unset() {

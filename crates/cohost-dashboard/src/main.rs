@@ -1,13 +1,13 @@
 //! `cohost-dashboard`: the dashboard server run headless. It parses its arguments and calls the library (DSRV-LAY-003).
 use cohost_dashboard::Options;
 use cohost_dashboard::args::parse_dashboard_args;
-use cohost_dashboard::locations::given_from_env;
+use cohost_dashboard::locations::{given_from_env, test_run_redis_url};
 use cohost_dashboard::stack::StackConfig;
 use cohost_dashboard::start::{Shutdown, StartOptions, Started, start_dashboard};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-// @spec DSRV-LAY-002, DSRV-LAY-003, DASH-SRV-CTRL-012, DSRV-RTE-040, DSRV-RTE-041, DSRV-LOC-004, DSRV-LOC-007, DSRV-PROC-002, DSRV-PROC-004, DSRV-PROC-011
+// @spec DSRV-LAY-002, DSRV-LAY-003, DASH-SRV-CTRL-012, DSRV-RTE-040, DSRV-RTE-041, DSRV-LOC-004, DSRV-LOC-007, DSRV-LOC-011, DSRV-PROC-002, DSRV-PROC-004, DSRV-PROC-011
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args_os()
         .skip(1)
@@ -48,6 +48,11 @@ fn main() -> ExitCode {
             options.key_file = given.key_file;
             options.ui_dir = given.ui_dir;
             options.docs_dir = given.docs_dir;
+            // A test run names its bus: the Redis the caller passed, or an address that refuses (DSRV-LOC-011).
+            options.feed.redis_url = test_run_redis_url(
+                std::env::var_os("COHOST_TEST_ENV"),
+                std::env::var_os("REDIS_URL"),
+            );
             let shutdown = match Shutdown::os() {
                 Ok(s) => s,
                 Err(e) => {

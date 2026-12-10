@@ -11,7 +11,9 @@ use crate::bus::BoxFut;
 use crate::listeners::{
     RecoveryListener, RecoveryListenerOptions, Timeouts, start_recovery_listener,
 };
-use crate::locations::{Given, Locations, Surroundings, armed, resolve_locations, test_run_of};
+use crate::locations::{
+    Given, Locations, Surroundings, armed, resolve_locations, test_run_of, unnamed_bus,
+};
 use crate::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
 use crate::recovery::{
     Cause, NoticeSink, Recovery, RecoveryDeps, StackOpsStop, StopAll, Valid, cause_of,
@@ -506,7 +508,7 @@ async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
 // ----------------------------------------------------------------------------------------------------------------- the start
 
 /// The dashboard's start (DSRV-START-001 to -012): see the module.
-// @spec DSRV-START-001, DSRV-START-002, DSRV-START-003, DSRV-START-004, DSRV-START-005, DSRV-START-011, DSRV-START-013, DSRV-START-014, DSRV-START-015, DSRV-START-016, DSRV-START-017, DSRV-START-018, DSRV-START-019, DSRV-PROC-004, DSRV-PROC-012, DSRV-PROC-013, DSRV-LOC-001, DSRV-LOC-002, DSRV-LOC-003, DSRV-LOC-005, DASH-SRV-HTTP-016, DASH-SRV-CTRL-002, DASH-HOST-RCV-001, DASH-HOST-RCV-011, STORE-PKG-003, STORE-TOK-005, STORE-OUT-002, STORE-DB-008
+// @spec DSRV-START-001, DSRV-START-002, DSRV-START-003, DSRV-START-004, DSRV-START-005, DSRV-START-011, DSRV-START-013, DSRV-START-014, DSRV-START-015, DSRV-START-016, DSRV-START-017, DSRV-START-018, DSRV-START-019, DSRV-PROC-004, DSRV-PROC-012, DSRV-PROC-013, DSRV-LOC-001, DSRV-LOC-002, DSRV-LOC-003, DSRV-LOC-005, DSRV-LOC-011, DASH-SRV-HTTP-016, DASH-SRV-CTRL-002, DASH-HOST-RCV-001, DASH-HOST-RCV-011, STORE-PKG-003, STORE-TOK-005, STORE-OUT-002, STORE-DB-008
 pub async fn start_dashboard(o: StartOptions) -> Started {
     let StartOptions {
         mut options,
@@ -548,6 +550,16 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
             return Started::Exit(1);
         }
     };
+    if let Err(what) = unnamed_bus(
+        test_run,
+        options.feed.bus.is_some(),
+        options.feed.redis_url.is_some(),
+    ) {
+        early.fatal(&format!(
+            "the dashboard cannot start: this is a test run and the {what} was not named: the server takes no default Redis address, so a test names its bus or its Redis URL"
+        ));
+        return Started::Exit(1);
+    }
     if stop_requested(&mut shutdown) {
         return Started::Exit(0);
     }

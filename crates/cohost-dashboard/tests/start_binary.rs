@@ -232,6 +232,37 @@ fn a_sigterm_after_a_normal_start_ends_the_binary_with_status_0() {
     );
 }
 
+// @spec DSRV-LOC-011
+#[test]
+fn the_binary_in_a_test_run_connects_to_the_redis_it_was_passed_and_to_no_other() {
+    let w = world(false);
+    // A listener of this test stands in for the bus: the binary's heartbeat connects to it, which shows the URL it was handed is the one used.
+    let bus = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let bus_port = bus.local_addr().unwrap().port();
+    let (tx, accepted) = channel();
+    std::thread::spawn(move || {
+        if let Ok((conn, _)) = bus.accept() {
+            let _ = tx.send(conn);
+        }
+    });
+    let mut c = command(&w, w.root.to_str().unwrap(), &bin_path(&w));
+    c.env("REDIS_URL", format!("redis://127.0.0.1:{bus_port}"));
+    let mut run = spawn(c);
+    run.line(|l| l.starts_with("Unlock this browser: "));
+    let conn = accepted
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the binary never connected to the Redis it was passed");
+    assert_eq!(run.terminate_and_wait(), Some(0));
+    drop(conn);
+    // The listener that accepted is this test's own: with the thread's accept done, a second binary with no REDIS_URL at all starts and ends
+    // cleanly, naming an address that refuses.
+    let mut c = command(&w, w.root.to_str().unwrap(), &bin_path(&w));
+    c.env_remove("REDIS_URL");
+    let mut run = spawn(c);
+    run.line(|l| l.starts_with("Unlock this browser: "));
+    assert_eq!(run.terminate_and_wait(), Some(0));
+}
+
 // @spec DSRV-START-010, DSRV-START-008, DSRV-PROC-002
 #[test]
 fn a_sigterm_in_config_recovery_mode_ends_the_binary_with_status_0() {

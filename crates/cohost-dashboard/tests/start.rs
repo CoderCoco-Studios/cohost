@@ -269,6 +269,40 @@ async fn a_usable_store_starts_normal_operation_with_the_unlock_line_on_standard
     assert!(rig.port_is_free());
 }
 
+// @spec DSRV-LOC-011
+#[tokio::test]
+async fn a_test_run_that_names_no_bus_and_no_redis_url_is_refused_before_anything_is_bound_by_the_library_and_by_the_start()
+ {
+    // The library's `start`.
+    let rig = usable();
+    let mut options = rig.options();
+    options.feed = FeedConfig::default();
+    match cohost_dashboard::start(options).await {
+        Err(cohost_dashboard::StartError::Root(why)) => {
+            assert!(why.contains("bus") && why.contains("not named"), "{why}");
+        }
+        Err(other) => panic!("another error: {other}"),
+        Ok(handle) => {
+            handle.stop().await;
+            panic!("the server started with the default Redis address");
+        }
+    }
+    assert!(rig.port_is_free(), "nothing was bound");
+    // The start: a fatal line and status 1, before the store is touched.
+    let rig = usable();
+    let (mut o, _t) = rig.start_options();
+    o.options.feed = FeedConfig::default();
+    assert_eq!(exit_code(start_dashboard(o).await), 1);
+    let fatals = rig.fatals();
+    assert_eq!(fatals.len(), 1, "{fatals:?}");
+    assert!(
+        fatals[0].contains("bus") && fatals[0].contains("not named"),
+        "{fatals:?}"
+    );
+    assert!(rig.port_is_free(), "nothing was bound");
+    // A named Redis URL, or a named bus, is accepted: the other tests of this file start with the unreachable address.
+}
+
 // @spec DASH-SRV-CTRL-002, STORE-TOK-005, DSRV-START-002
 #[tokio::test]
 async fn a_control_token_in_the_environment_is_refused_with_nothing_bound_and_a_dot_env_file_is_ignored()

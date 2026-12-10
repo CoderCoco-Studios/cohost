@@ -30,6 +30,11 @@ pub struct Surroundings {
     pub home: Option<PathBuf>,
     /// The repository checkout this program was built from.
     pub checkout: Option<PathBuf>,
+    /// The directory of the default master key file (`~/.config/cohost` under the home directory of the user database).
+    pub key_dir: Option<PathBuf>,
+    /// The main checkout of the repository: the one that holds the real data directory, which differs from `checkout` when the program
+    /// was built in a worktree.
+    pub main_checkout: Option<PathBuf>,
 }
 
 impl Surroundings {
@@ -37,11 +42,34 @@ impl Surroundings {
     /// may set to anything), and the checkout this program was built from.
     pub fn of_process() -> Surroundings {
         let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let checkout = std::fs::canonicalize(checkout).ok();
+        let home = home_of_user();
         Surroundings {
-            home: home_of_user(),
-            checkout: std::fs::canonicalize(checkout).ok(),
+            key_dir: home.as_ref().map(|h| h.join(".config").join("cohost")),
+            main_checkout: checkout.as_deref().and_then(main_checkout_of),
+            home,
+            checkout,
         }
     }
+}
+
+/// The main checkout of the repository that `checkout` belongs to, found by reading files alone (no `git` process): `checkout/.git` is
+/// a directory in the main checkout itself, and in a worktree a file `gitdir: <worktree's git directory>`, whose `commondir` file names
+/// the common git directory, which lies in the main checkout (`<main>/.git`). `None` when that cannot be resolved.
+pub fn main_checkout_of(checkout: &Path) -> Option<PathBuf> {
+    let dot_git = checkout.join(".git");
+    let meta = std::fs::symlink_metadata(&dot_git).ok()?;
+    if meta.is_dir() {
+        return std::fs::canonicalize(checkout).ok();
+    }
+    let text = std::fs::read_to_string(&dot_git).ok()?;
+    let gitdir = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
+    let gitdir = checkout.join(gitdir);
+    let common = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
+    let common = std::fs::canonicalize(gitdir.join(common.trim())).ok()?;
+    (common.file_name()? == ".git")
+        .then(|| common.parent().map(Path::to_path_buf))
+        .flatten()
 }
 
 /// The home directory of the user the process runs as, from the system's user database; `HOME` only when that has no answer.
@@ -186,35 +214,43 @@ pub fn canonical_temp(temp: &Path, around: &Surroundings) -> Result<PathBuf, Str
             temp.display()
         ));
     }
-    // A broad temporary directory vouches for nothing: the home directory, anything above it, and the checkout are never under it.
+    // A broad temporary directory vouches for nothing: the home directory, anything above it or below it, the checkouts and the default key
+    // file's directory are never under it, and it is never under them.
     let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     if let Some(home) = around.home.as_deref().map(real)
-        && home.starts_with(&temp)
+        && (home.starts_with(&temp) || temp.starts_with(&home))
     {
         return Err(format!(
-            "the temporary directory {} is the home directory or contains it, so being under it shows nothing",
+            "the temporary directory {} is the home directory, contains it or lies under it, so being under it shows nothing",
             temp.display()
         ));
     }
-    if let Some(checkout) = around.checkout.as_deref().map(real)
-        && (checkout.starts_with(&temp) || temp.starts_with(&checkout))
-    {
-        return Err(format!(
-            "the temporary directory {} is the repository checkout, lies in it or contains it, so being under it shows nothing",
-            temp.display()
-        ));
+    for (what, p) in [
+        ("the repository checkout", &around.checkout),
+        ("the main checkout of the repository", &around.main_checkout),
+        ("the default key file's directory", &around.key_dir),
+    ] {
+        if let Some(p) = p.as_deref().map(real)
+            && (p.starts_with(&temp) || temp.starts_with(&p))
+        {
+            return Err(format!(
+                "the temporary directory {} is {what}, lies in it or contains it, so being under it shows nothing",
+                temp.display()
+            ));
+        }
     }
     Ok(temp)
 }
 
-/// Whether `path`, which names something that may not exist yet, lies under `temp` (itself canonical): the nearest ancestor that exists is
-/// canonicalised, so a link on the way is followed, and the part below it, which names nothing yet, may not climb with `..`.
-fn under_temp(path: &Path, temp: &Path) -> Result<(), String> {
+/// The resolved form of `path`, which names something that may not exist yet, when it lies under `temp` (itself canonical): the nearest
+/// ancestor that exists as an entry (a link counts, dangling or not) is canonicalised, so a link on the way is followed and a dangling one
+/// is refused, and the part below it, which names nothing yet, may not climb with `..`.
+fn under_temp(path: &Path, temp: &Path) -> Result<PathBuf, String> {
     if !path.is_absolute() {
         return Err("it is not an absolute path".into());
     }
     let mut base = path;
-    while !base.exists() {
+    while std::fs::symlink_metadata(base).is_err() {
         base = base
             .parent()
             .ok_or_else(|| "it has no ancestor that exists".to_string())?;
@@ -223,11 +259,12 @@ fn under_temp(path: &Path, temp: &Path) -> Result<(), String> {
     if rest.components().any(|c| c == Component::ParentDir) {
         return Err("it climbs out with `..` below the part that exists".into());
     }
+    // A dangling link has no target to resolve, so it is refused here, where it would otherwise be created through.
     let real = std::fs::canonicalize(base)
         .map_err(|e| format!("{} cannot be resolved: {e}", base.display()))?;
     // A `..` inside the part that exists is resolved by `canonicalize`; the one below it was refused above.
     if real.starts_with(temp) {
-        Ok(())
+        Ok(real.join(rest))
     } else {
         Err(format!(
             "it resolves to {}, which is not under the temporary directory {}",
@@ -235,6 +272,56 @@ fn under_temp(path: &Path, temp: &Path) -> Result<(), String> {
             temp.display()
         ))
     }
+}
+
+/// `Err` when `resolved`, a location already resolved, equals, contains or lies under a place the developer's own files are: the default
+/// key file's directory, the main checkout and the checkout this program was built from (DSRV-LOC-008).
+// @spec DSRV-LOC-008
+pub fn refuse_real_default(resolved: &Path, around: &Surroundings) -> Result<(), String> {
+    for (what, p) in [
+        ("the default key file's directory", &around.key_dir),
+        ("the main checkout of the repository", &around.main_checkout),
+        ("the repository checkout", &around.checkout),
+    ] {
+        let Some(p) = p.as_deref() else { continue };
+        let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        if resolved.starts_with(&p) || p.starts_with(resolved) {
+            return Err(format!(
+                "it is {what} {}, lies in it or contains it",
+                p.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The Redis address the binary names in a test run that names none: port 1 is reserved and nothing listens on it, so no connection
+/// reaches a bus.
+pub const UNREACHABLE_BUS: &str = "redis://127.0.0.1:1";
+
+/// The Redis URL the binary names for the feed: in a test run (`test_env` set and not empty) the `REDIS_URL` the caller passed, or
+/// `UNREACHABLE_BUS` when it passed none, never Redis on its default port; outside one none, and the server reads `REDIS_URL` itself
+/// (DSRV-LOC-011).
+// @spec DSRV-LOC-011
+pub fn test_run_redis_url(
+    test_env: Option<OsString>,
+    redis_url: Option<OsString>,
+) -> Option<String> {
+    test_env.filter(|v| !v.is_empty())?;
+    Some(redis_url.filter(|u| !u.is_empty()).map_or_else(
+        || UNREACHABLE_BUS.to_string(),
+        |u| u.to_string_lossy().into_owned(),
+    ))
+}
+
+/// `Err` naming the bus when a test run was given neither a bus nor a Redis URL for the feed: the server would take `REDIS_URL` or
+/// Redis on its default port, a bus the developer's own stack may use (DSRV-LOC-011).
+// @spec DSRV-LOC-011
+pub fn unnamed_bus(test_run: bool, bus_named: bool, url_named: bool) -> Result<(), &'static str> {
+    if test_run && !bus_named && !url_named {
+        return Err("bus");
+    }
+    Ok(())
 }
 
 /// The locations of a start: in a test run every one named and under `temp`, outside one the Node server's defaults (DSRV-LOC-001 to
@@ -285,12 +372,14 @@ pub fn resolve_locations(
         ("UI directory", &ui_dir),
         ("docs directory", &docs_dir),
     ] {
-        under_temp(path, &temp).map_err(|why| {
+        let refused = |why: String| {
             format!(
                 "the {what} {} is refused in a test run: {why}",
                 path.display()
             )
-        })?;
+        };
+        let resolved = under_temp(path, &temp).map_err(refused)?;
+        refuse_real_default(&resolved, around).map_err(refused)?;
     }
     Ok(Locations {
         seed_dir: root.join("config"),

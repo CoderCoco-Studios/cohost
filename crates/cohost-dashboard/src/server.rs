@@ -330,7 +330,7 @@ pub fn resolve_root(
 }
 
 /// Starts the server: reads the settings, builds the logging sink, binds both listeners and logs where it listens.
-// @spec DSRV-LOC-006, DSRV-LOC-009, DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DSRV-PROC-001, DSRV-RTE-003
+// @spec DSRV-LOC-006, DSRV-LOC-009, DSRV-LOC-011, DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DSRV-PROC-001, DSRV-RTE-003
 pub async fn start(options: Options) -> Result<Handle, StartError> {
     let cwd = std::env::current_dir().map_err(|e| StartError::Settings(e.to_string()))?;
     let cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
@@ -350,6 +350,16 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
     .map_err(|what| {
         StartError::Root(format!(
             "this is a test run and the {what} was not named: the server resolves no default location, so a test names every one"
+        ))
+    })?;
+    crate::locations::unnamed_bus(
+        test_run,
+        options.feed.bus.is_some(),
+        options.feed.redis_url.is_some(),
+    )
+    .map_err(|what| {
+        StartError::Root(format!(
+            "this is a test run and the {what} was not named: the server takes no default Redis address, so a test names its bus or its Redis URL"
         ))
     })?;
     let root = resolve_root(options.root, test_run, &cwd)?;

@@ -5,8 +5,8 @@
 //   terminal-cases.json  `name`, `scrollback` (the rows the terminals keep), `feed` (what the Rust build terminal needs to render the same frames: see `Feed`), `chunks` (the frames, in order), `cuts` (the numbers of frames written when a serialisation is taken)
 //                        and `rust`: the Rust terminal's serialisation at each cut, which `crates/cohost-dashboard/tests/terminal_golden.rs`
 //                        rewrites (COHOST_BLESS_TERMINAL=1) and otherwise holds the crate to.
-// `services/dashboard/test/build-terminal-diff.test.ts` compares `cases()` with the file's other members, replays the Node serialisation and
-// the recorded Rust one into fresh xterm.js terminals, writes the remaining frames to both and compares the buffers. Run from a checkout with
+// `services/dashboard/test/build-terminal-golden.test.ts` compares `cases()` with the file's other members, replays xterm.js's own serialisation
+// and the recorded Rust one into fresh xterm.js terminals, writes the remaining frames to both and compares the buffers. Run from a checkout with
 // its dependencies built, to write the cases (keeping the recorded `rust` of a case that has not changed):
 //   TSX_TSCONFIG_PATH=tsconfig.test.json pnpm exec tsx crates/cohost-dashboard/tests/golden/terminal.mts
 // then `COHOST_BLESS_TERMINAL=1 cargo test -p cohost-dashboard --test terminal_golden` to record the Rust halves.

@@ -1,8 +1,8 @@
 //! The Rust half of the differential test of the build log's terminal (DSRV-TERM-001, DSRV-TERM-006, DSRV-TERM-012): `golden/terminal-cases.json` holds the
 //! frames the TypeScript build terminal rendered and, for each cut, the serialisation this crate's terminal made of them. This test runs the
 //! frames through the terminal and fails when a serialisation differs from the recorded one; `COHOST_BLESS_TERMINAL=1` records them instead.
-//! `services/dashboard/test/build-terminal-diff.test.ts` replays the recorded serialisations and the Node server's into xterm.js and
-//! compares what each shows.
+//! `services/dashboard/test/build-terminal-golden.test.ts` replays the recorded serialisations, and the one xterm.js's serialize addon makes
+//! of the same frames, into headless xterm.js terminals and compares what each shows.
 use cohost_control::build_events::{BuildEvent, decode_build_line};
 use cohost_control::build_terminal::{BuildTerminal, BuildTerminalOptions};
 use cohost_control::exec::OutputStream;
@@ -58,7 +58,7 @@ fn recording_the_serialisations_is_refused_when_ci_is_set() {
     }
 }
 
-// @spec DSRV-TERM-001, DSRV-TERM-005, DSRV-TERM-006
+// @spec DSRV-TERM-001, DSRV-TERM-005, DSRV-TERM-006, DSRV-TERM-007
 #[test]
 fn the_terminals_serialisations_of_the_recorded_frames_are_the_recorded_ones() {
     let text = std::fs::read_to_string(file()).unwrap();

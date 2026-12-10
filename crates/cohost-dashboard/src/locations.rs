@@ -4,6 +4,96 @@
 use crate::stack::is_test_harness;
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static ARMED: AtomicBool = AtomicBool::new(false);
+
+/// Arms the process: from now on the start path may resolve a default location and build the real Docker executor, subject to the rules
+/// of a test run. Only `main` of the binary calls it, once; no test, and no library code, ever does (a repository test reads the sources
+/// for any other mention).
+#[doc(hidden)]
+pub fn arm_process_defaults_binary_main_only() {
+    ARMED.store(true, Ordering::SeqCst);
+}
+
+/// Whether `main` of the binary armed the process: false in every test process, whatever the build layout or the environment.
+pub fn armed() -> bool {
+    ARMED.load(Ordering::SeqCst)
+}
+
+/// Where the process stands, which a guard needs and which is passed in so the guard stays a pure function.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Surroundings {
+    /// The home directory of the user the process runs as.
+    pub home: Option<PathBuf>,
+    /// The repository checkout this program was built from.
+    pub checkout: Option<PathBuf>,
+}
+
+impl Surroundings {
+    /// The surroundings of this process: the home directory the system records for the user (not the `HOME` variable, which a test
+    /// may set to anything), and the checkout this program was built from.
+    pub fn of_process() -> Surroundings {
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        Surroundings {
+            home: home_of_user(),
+            checkout: std::fs::canonicalize(checkout).ok(),
+        }
+    }
+}
+
+/// The home directory of the user the process runs as, from the system's user database; `HOME` only when that has no answer.
+fn home_of_user() -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut buf = vec![0u8; 16 * 1024];
+    // SAFETY: `pwd` and `buf` outlive the call, `buf.len()` is its size, and `found` is read only when the call reports success.
+    let home = unsafe {
+        let mut pwd: libc::passwd = std::mem::zeroed();
+        let mut found: *mut libc::passwd = std::ptr::null_mut();
+        let rc = libc::getpwuid_r(
+            libc::getuid(),
+            &mut pwd,
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+            &mut found,
+        );
+        (rc == 0 && !found.is_null() && !pwd.pw_dir.is_null())
+            .then(|| std::ffi::CStr::from_ptr(pwd.pw_dir).to_bytes().to_vec())
+    };
+    match home {
+        Some(h) if !h.is_empty() => Some(PathBuf::from(std::ffi::OsStr::from_bytes(&h))),
+        _ => std::env::var_os("HOME")
+            .filter(|h| !h.is_empty())
+            .map(PathBuf::from),
+    }
+}
+
+/// Whether the run is a test run: the process is not armed, or `is_test_run` says so (DSRV-LOC-001).
+pub fn test_run_of(armed: bool, test_env: Option<OsString>, exe: &Path) -> bool {
+    !armed || is_test_run(test_env, exe)
+}
+
+/// `Err` naming the first of the root, the data directory and the key file that is not named, in a test run (DSRV-LOC-006).
+pub fn unnamed_location(
+    test_run: bool,
+    root: Option<&Path>,
+    data_dir: Option<&Path>,
+    key_file: Option<&Path>,
+) -> Result<(), &'static str> {
+    if !test_run {
+        return Ok(());
+    }
+    if root.is_none() {
+        return Err("workspace root");
+    }
+    if data_dir.is_none() {
+        return Err("data directory");
+    }
+    if key_file.is_none() {
+        return Err("key file");
+    }
+    Ok(())
+}
 
 /// The locations a caller names; every one that is absent is a default outside a test run and a refusal inside one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -56,6 +146,41 @@ pub fn given_from_env(test_env: Option<OsString>, test_root: Option<OsString>) -
     }
 }
 
+/// The canonical form of the system temporary directory, when it can vouch for what lies under it.
+pub fn canonical_temp(temp: &Path, around: &Surroundings) -> Result<PathBuf, String> {
+    let temp = std::fs::canonicalize(temp).map_err(|e| {
+        format!(
+            "the temporary directory {} cannot be resolved: {e}",
+            temp.display()
+        )
+    })?;
+    if !temp.components().any(|c| matches!(c, Component::Normal(_))) {
+        return Err(format!(
+            "the temporary directory {} is the root of the file system, so nothing can be shown to be inside it",
+            temp.display()
+        ));
+    }
+    // A broad temporary directory vouches for nothing: the home directory, anything above it, and the checkout are never under it.
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if let Some(home) = around.home.as_deref().map(real)
+        && home.starts_with(&temp)
+    {
+        return Err(format!(
+            "the temporary directory {} is the home directory or contains it, so being under it shows nothing",
+            temp.display()
+        ));
+    }
+    if let Some(checkout) = around.checkout.as_deref().map(real)
+        && (checkout.starts_with(&temp) || temp.starts_with(&checkout))
+    {
+        return Err(format!(
+            "the temporary directory {} is the repository checkout, lies in it or contains it, so being under it shows nothing",
+            temp.display()
+        ));
+    }
+    Ok(temp)
+}
+
 /// Whether `path`, which names something that may not exist yet, lies under `temp` (itself canonical): the nearest ancestor that exists is
 /// canonicalised, so a link on the way is followed, and the part below it, which names nothing yet, may not climb with `..`.
 fn under_temp(path: &Path, temp: &Path) -> Result<(), String> {
@@ -94,6 +219,7 @@ pub fn resolve_locations(
     test_run: bool,
     temp: &Path,
     cwd: &Path,
+    around: &Surroundings,
 ) -> Result<Locations, String> {
     if !test_run {
         let root = given.root.unwrap_or_else(|| {
@@ -125,18 +251,7 @@ pub fn resolve_locations(
     let key_file = named("key file", given.key_file)?;
     let ui_dir = named("UI directory", given.ui_dir)?;
     let docs_dir = named("docs directory", given.docs_dir)?;
-    let temp = std::fs::canonicalize(temp).map_err(|e| {
-        format!(
-            "the temporary directory {} cannot be resolved: {e}",
-            temp.display()
-        )
-    })?;
-    if !temp.components().any(|c| matches!(c, Component::Normal(_))) {
-        return Err(format!(
-            "the temporary directory {} is the root of the file system, so nothing can be shown to be inside it",
-            temp.display()
-        ));
-    }
+    let temp = canonical_temp(temp, around)?;
     for (what, path) in [
         ("workspace root", &root),
         ("data directory", &data_dir),

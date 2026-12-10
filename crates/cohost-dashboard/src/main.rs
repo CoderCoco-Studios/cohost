@@ -22,6 +22,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // The one place the process is armed: from here the start path may resolve the process's default locations and build the real
+    // Docker executor, under the rules of a test run (DSRV-LOC-007).
+    cohost_dashboard::locations::arm_process_defaults_binary_main_only();
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

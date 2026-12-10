@@ -814,7 +814,7 @@ struct Ends {
 }
 
 impl Ends {
-    /// The error `ProcessExec` builds for `docker <args>` (`Command failed: <command line> (<why>)`, the program's output and status).
+    /// The error the process executor builds for `docker <args>` (`Command failed: <command line> (<why>)`, the program's output and status).
     fn error(self, args: &[String]) -> ExecError {
         ExecError {
             stderr: "sh: 1: cannot create /run/cohost: Permission denied\n".into(),

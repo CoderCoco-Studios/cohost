@@ -4,6 +4,7 @@
 use crate::bus::{BoxFut, BusPort};
 use crate::events::Json;
 use crate::feed::{BusReach, StackLogBody, StackSource};
+use crate::locations::{Surroundings, armed, canonical_temp, test_run_of};
 use crate::publish::{now_ms, publish};
 use crate::stack_record::{Ended, FRAME_MS, PROGRESS_MS, Record, WAITING_LINE, is_recorded};
 use cohost_control::build_events::BuildEvent;
@@ -500,14 +501,19 @@ where
 }
 
 impl StackConfig {
-    /// The real Docker CLI, run as a process: the one constructor that does (DSRV-STK-002). Only the binary calls it.
+    /// The real Docker CLI, run as a process: the one constructor that does (DSRV-STK-002). Only the binary calls it, and building the
+    /// executor is refused in every process that `main` of the binary did not arm (DSRV-STK-006).
     pub fn process() -> StackConfig {
         StackConfig {
             env: None,
             probe: None,
             now: None,
             make: Box::new(|ctx| {
-                let test_run = std::env::var_os("COHOST_TEST_ENV").is_some_and(|v| !v.is_empty());
+                let test_run = test_run_of(
+                    armed(),
+                    std::env::var_os("COHOST_TEST_ENV"),
+                    &std::env::current_exe().unwrap_or_default(),
+                );
                 let exe = std::env::current_exe()
                     .map_err(|e| format!("the running program cannot be told: {e}"))?;
                 process_ops(ctx, test_run, &std::env::temp_dir(), &exe)
@@ -539,24 +545,50 @@ impl StackConfig {
     }
 }
 
-/// The real executor's stack. It is refused when `exe`, the running program, is a Rust test harness, whatever the environment says, and
-/// in a test run (`COHOST_TEST_ENV` set) unless `refuse_outside_temp` accepts the `PATH` the programs would run with; building it
-/// starts no process.
+/// Whether the real executor may be built: `Ok` only in a process that `main` of the binary armed, and, in a test run, only when the
+/// program is no Rust test harness binary and the `PATH` the programs would run with (`path`) lies under a temporary directory that
+/// vouches for it (`refuse_outside_temp`). A pure function of its inputs: nothing is read but the paths it is given.
 // @spec DSRV-STK-002, DSRV-STK-006, DSRV-STK-007
-pub fn process_ops(
-    ctx: &StackContext,
+pub fn stack_refusal(
+    armed: bool,
     test_run: bool,
-    temp: &Path,
     exe: &Path,
-) -> Result<Arc<dyn StackOps>, String> {
+    path: Option<&str>,
+    temp: &Path,
+    around: &Surroundings,
+) -> Result<(), String> {
+    if !armed {
+        return Err(
+            "the process is not armed, so it never gets the real Docker executor: only the binary's main arms it".into(),
+        );
+    }
     if is_test_harness(exe) {
         return Err(format!(
             "the running program {} is a Rust test harness, which never gets the real Docker executor",
             exe.display()
         ));
     }
-    refuse_outside_temp(ctx.env.get("PATH").map(String::as_str), temp, test_run)
-        .map_err(|why| format!("COHOST_TEST_ENV is set: {why}"))?;
+    refuse_outside_temp(path, temp, test_run, around)
+        .map_err(|why| format!("COHOST_TEST_ENV is set: {why}"))
+}
+
+/// The real executor's stack, built (not run) when `stack_refusal` accepts. Not public: a test reaches the decision through
+/// `stack_refusal`, never the executor.
+// @spec DSRV-STK-002, DSRV-STK-006, DSRV-STK-007
+pub(crate) fn process_ops(
+    ctx: &StackContext,
+    test_run: bool,
+    temp: &Path,
+    exe: &Path,
+) -> Result<Arc<dyn StackOps>, String> {
+    stack_refusal(
+        armed(),
+        test_run,
+        exe,
+        ctx.env.get("PATH").map(String::as_str),
+        temp,
+        &Surroundings::of_process(),
+    )?;
     Ok(build_ops(ProcessExec::default(), ctx))
 }
 
@@ -592,25 +624,16 @@ const GUARDED: [&str; 4] = ["docker", "docker.exe", "nvidia-smi", "nvidia-smi.ex
 /// `nvidia-smi` or `nvidia-smi.exe` also resolves under `temp`. The executable bit and the lookup order do not matter: with every
 /// entry under `temp`, no program can come from anywhere else. Outside a test run nothing is judged.
 // @spec DSRV-STK-002, DSRV-STK-005
-pub fn refuse_outside_temp(path: Option<&str>, temp: &Path, test_run: bool) -> Result<(), String> {
+pub fn refuse_outside_temp(
+    path: Option<&str>,
+    temp: &Path,
+    test_run: bool,
+    around: &Surroundings,
+) -> Result<(), String> {
     if !test_run {
         return Ok(());
     }
-    let temp = std::fs::canonicalize(temp).map_err(|e| {
-        format!(
-            "the temporary directory {} cannot be resolved: {e}",
-            temp.display()
-        )
-    })?;
-    if !temp
-        .components()
-        .any(|c| matches!(c, std::path::Component::Normal(_)))
-    {
-        return Err(format!(
-            "the temporary directory {} is the root of the file system, so nothing can be shown to be inside it",
-            temp.display()
-        ));
-    }
+    let temp = canonical_temp(temp, around)?;
     let path = path.filter(|p| !p.is_empty()).ok_or_else(|| {
         "PATH is not set or is empty: a program would be found by the system's default search"
             .to_string()

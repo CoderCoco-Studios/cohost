@@ -675,15 +675,14 @@ async fn a_port_recovery_mode_cannot_bind_is_a_fatal_line_and_status_1() {
 #[tokio::test]
 async fn recovery_mode_builds_its_stop_from_the_named_stack_whose_refusals_apply_and_with_none_the_stop_fails()
  {
-    // The real executor is refused inside a test harness, whatever the environment: the start ends before it binds.
+    // The real executor is refused in a process that is not armed, whatever the environment: the start ends before it binds.
     let rig = damaged(Cause::Invalid, true);
     let (mut o, _t) = rig.start_options();
     o.stack = Some(Arc::new(StackConfig::process));
     assert_eq!(exit_code(start_dashboard(o).await), 1);
     let fatals = rig.fatals();
     assert!(
-        fatals[0].starts_with("the dashboard cannot start: ")
-            && fatals[0].contains("Rust test harness"),
+        fatals[0].starts_with("the dashboard cannot start: ") && fatals[0].contains("not armed"),
         "{fatals:?}"
     );
     assert!(rig.port_is_free());
@@ -719,7 +718,7 @@ async fn recovery_mode_builds_its_stop_from_the_named_stack_whose_refusals_apply
 #[tokio::test]
 async fn a_start_that_fails_after_the_store_opened_is_logged_through_the_server_log_and_ends_with_status_1()
  {
-    // A stack the harness refuses ends normal operation's start: an error line `fatal` with the reason, nothing bound.
+    // A stack an unarmed process refuses ends normal operation's start: an error line `fatal` with the reason, nothing bound.
     let rig = usable();
     let (mut o, _t) = rig.start_options();
     o.stack = Some(Arc::new(StackConfig::process));
@@ -731,7 +730,7 @@ async fn a_start_that_fails_after_the_store_opened_is_logged_through_the_server_
         .expect("a `fatal` line");
     assert_eq!(fatal["level"], 50);
     assert!(
-        fatal["err"].as_str().unwrap().contains("Rust test harness"),
+        fatal["err"].as_str().unwrap().contains("not armed"),
         "{fatal}"
     );
     assert!(rig.port_is_free());

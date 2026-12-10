@@ -11,7 +11,7 @@ use crate::bus::BoxFut;
 use crate::listeners::{
     RecoveryListener, RecoveryListenerOptions, Timeouts, start_recovery_listener,
 };
-use crate::locations::{Given, Locations, is_test_run, resolve_locations};
+use crate::locations::{Given, Locations, Surroundings, armed, resolve_locations, test_run_of};
 use crate::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
 use crate::recovery::{
     Cause, NoticeSink, Recovery, RecoveryDeps, StackOpsStop, StopAll, Valid, cause_of,
@@ -468,7 +468,7 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
         false,
     ));
     let exe = std::env::current_exe().unwrap_or_default();
-    let test_run = is_test_run(std::env::var_os("COHOST_TEST_ENV"), &exe);
+    let test_run = test_run_of(armed(), std::env::var_os("COHOST_TEST_ENV"), &exe);
     let cwd = std::env::current_dir().unwrap_or_default();
     let given = Given {
         root: options.root.clone(),
@@ -477,7 +477,13 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
         ui_dir: options.ui_dir.clone(),
         docs_dir: options.docs_dir.clone(),
     };
-    let loc = match resolve_locations(given, test_run, &std::env::temp_dir(), &cwd) {
+    let loc = match resolve_locations(
+        given,
+        test_run,
+        &std::env::temp_dir(),
+        &cwd,
+        &Surroundings::of_process(),
+    ) {
         Ok(l) => l,
         Err(why) => {
             early.fatal(&format!("the dashboard cannot start: {why}"));

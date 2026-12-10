@@ -26,6 +26,7 @@ type Level = "trace" | "debug" | "info" | "warn" | "error" | "fatal";
 type Step =
   | { op: "emit"; msg: string; level?: Level; kb?: number }
   | { op: "write"; path: string; text: string }
+  | { op: "mkdir"; path: string }
   | { op: "rmrf"; path: string }
   | { op: "chmod"; path: string; mode: string }
   | { op: "snapshot" };
@@ -47,6 +48,11 @@ const SCENARIOS: Scenario[] = [
     { op: "rmrf", path: "logs" }, emit("three"), { op: "snapshot" },
     { op: "rmrf", path: "logs" }, { op: "write", path: "logs", text: "broken again" }, emit("four"), emit("five"), { op: "snapshot" },
   ] },
+  { name: "a log file that cannot be opened warns once per episode", settings: { terminal: "json" }, steps: [
+    { op: "mkdir", path: "logs/dashboard.log" }, emit("one"), emit("two"), { op: "snapshot" },
+    { op: "rmrf", path: "logs/dashboard.log" }, emit("three"), { op: "snapshot" },
+    { op: "rmrf", path: "logs/dashboard.log" }, { op: "mkdir", path: "logs/dashboard.log" }, emit("four"), emit("five"), { op: "snapshot" },
+  ] },
   { name: "a rotation that cannot rename warns once, keeps appending and retries", settings: { terminal: "json", file: { max_size_mb: 1, max_files: 3 } }, steps: [
     emit("first", 700), { op: "chmod", path: "logs", mode: "555" }, emit("second", 700), emit("third", 700), { op: "chmod", path: "logs", mode: "755" }, { op: "snapshot" },
     emit("fourth", 700), { op: "snapshot" },
@@ -63,6 +69,7 @@ function snapshot(data: string, stdout: string[]): unknown {
   const names = isDir ? readdirSync(logs).toSorted() : null;
   const files: Record<string, unknown[]> = {};
   for (const n of names ?? []) {
+    if (statSync(join(logs, n)).isDirectory()) { files[n] = ["<directory>"]; continue; }
     files[n] = readFileSync(join(logs, n), "utf8").split("\n").filter(Boolean).map((l) => {
       try {
         const e = JSON.parse(l) as Record<string, unknown>;
@@ -93,7 +100,8 @@ function runScenario(sc: Scenario): unknown[] {
       } else if (step.op === "write") {
         mkdirSync(dirname(join(data, step.path)), { recursive: true });
         writeFileSync(join(data, step.path), step.text);
-      } else if (step.op === "rmrf") rmSync(join(data, step.path), { recursive: true, force: true });
+      } else if (step.op === "mkdir") mkdirSync(join(data, step.path), { recursive: true });
+      else if (step.op === "rmrf") rmSync(join(data, step.path), { recursive: true, force: true });
       else if (step.op === "chmod") chmodSync(join(data, step.path), Number.parseInt(step.mode, 8));
       else out.push(snapshot(data, stdout));
     }

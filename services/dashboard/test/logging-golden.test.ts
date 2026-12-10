@@ -15,7 +15,13 @@ test("the committed golden files of the logging sink equal what the TypeScript l
   const { generate } = (await import(join(golden, "capture.mts"))) as { generate: () => Promise<Record<string, string>> };
   const files = await generate();
   assert.deepEqual(Object.keys(files).toSorted(), ["file-cases.json", "json-cases.json", "pretty-cases.json"]);
+  // Root ignores directory permissions, so a scenario that changes one (a `chmod` step) records another outcome there, as the Rust test
+  // skips it as root; the file's other scenarios are compared as they are.
+  const root = process.geteuid?.() === 0;
+  const withoutChmod = (text: string): unknown => (JSON.parse(text) as { steps: { op: string }[] }[]).filter((sc) => !root || !sc.steps.some((s) => s.op === "chmod"));
   for (const [name, text] of Object.entries(files)) {
-    assert.equal(readFileSync(join(golden, name), "utf8") === text, true, `${name} is stale: run the generator (see this file's header) and commit the result`);
+    const committed = readFileSync(join(golden, name), "utf8");
+    const same = name === "file-cases.json" ? JSON.stringify(withoutChmod(committed)) === JSON.stringify(withoutChmod(text)) : committed === text;
+    assert.equal(same, true, `${name} is stale: run the generator (see this file's header) and commit the result`);
   }
 });

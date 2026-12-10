@@ -386,6 +386,119 @@
     ]
   },
   {
+    "name": "a log file that cannot be opened warns once per episode",
+    "settings": {
+      "terminal": "json"
+    },
+    "steps": [
+      {
+        "op": "mkdir",
+        "path": "logs/dashboard.log"
+      },
+      {
+        "op": "emit",
+        "msg": "one"
+      },
+      {
+        "op": "emit",
+        "msg": "two"
+      },
+      {
+        "op": "snapshot"
+      },
+      {
+        "op": "rmrf",
+        "path": "logs/dashboard.log"
+      },
+      {
+        "op": "emit",
+        "msg": "three"
+      },
+      {
+        "op": "snapshot"
+      },
+      {
+        "op": "rmrf",
+        "path": "logs/dashboard.log"
+      },
+      {
+        "op": "mkdir",
+        "path": "logs/dashboard.log"
+      },
+      {
+        "op": "emit",
+        "msg": "four"
+      },
+      {
+        "op": "emit",
+        "msg": "five"
+      },
+      {
+        "op": "snapshot"
+      }
+    ],
+    "outcomes": [
+      {
+        "names": [
+          "dashboard.log"
+        ],
+        "files": {
+          "dashboard.log": [
+            "<directory>"
+          ]
+        },
+        "warnings": [
+          {
+            "level": 40,
+            "name": "dashboard",
+            "msg": "cannot write the log file <data>/logs/dashboard.log: EISDIR"
+          }
+        ]
+      },
+      {
+        "names": [
+          "dashboard.log"
+        ],
+        "files": {
+          "dashboard.log": [
+            {
+              "msg": "three"
+            }
+          ]
+        },
+        "warnings": [
+          {
+            "level": 40,
+            "name": "dashboard",
+            "msg": "cannot write the log file <data>/logs/dashboard.log: EISDIR"
+          }
+        ]
+      },
+      {
+        "names": [
+          "dashboard.log"
+        ],
+        "files": {
+          "dashboard.log": [
+            "<directory>"
+          ]
+        },
+        "warnings": [
+          {
+            "level": 40,
+            "name": "dashboard",
+            "msg": "cannot write the log file <data>/logs/dashboard.log: EISDIR"
+          },
+          {
+            "level": 40,
+            "name": "dashboard",
+            "msg": "cannot write the log file <data>/logs/dashboard.log: EISDIR"
+          }
+        ]
+      }
+    ]
+  },
+  {
     "name": "a rotation that cannot rename warns once, keeps appending and retries",
     "settings": {
       "terminal": "json",

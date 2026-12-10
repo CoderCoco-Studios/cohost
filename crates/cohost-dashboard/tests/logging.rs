@@ -125,7 +125,7 @@ fn big(n: usize) -> String {
 }
 
 /// What the directory and the terminal hold, as `golden/capture.mts` records it: the log directory's names (`null` when it is not a
-/// directory), each log file's lines (the message and the length of a `big` or `huge` field, or the line itself when it is not JSON),
+/// directory), each log file's lines (the message and the length of a `big` or `huge` field, or the line itself when it is not JSON, or `["<directory>"]` for a name that is a directory),
 /// and the warnings written to the terminal, with the data directory named `<data>`.
 fn snapshot(r: &Rig) -> Value {
     let logs = r.logs();
@@ -139,6 +139,10 @@ fn snapshot(r: &Rig) -> Value {
     });
     let mut files = Map::new();
     for name in names.iter().flatten() {
+        if logs.join(name).is_dir() {
+            files.insert(name.clone(), json!(["<directory>"]));
+            continue;
+        }
         let text = fs::read_to_string(logs.join(name)).unwrap();
         let lines: Vec<Value> = text
             .lines()
@@ -205,6 +209,7 @@ fn the_log_file_ends_as_the_typescript_loggers_ends_after_each_scenario_of_the_g
                     fs::create_dir_all(path().parent().unwrap()).unwrap();
                     fs::write(path(), step["text"].as_str().unwrap()).unwrap();
                 }
+                "mkdir" => fs::create_dir_all(path()).unwrap(),
                 "rmrf" => {
                     if path().is_dir() {
                         fs::remove_dir_all(path()).unwrap();

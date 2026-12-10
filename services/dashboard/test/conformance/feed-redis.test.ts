@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Bus } from "@cohost/bus";
-import { TOKEN } from "./daemon.js";
+import { SELECTION, TOKEN } from "./daemon.js";
 import { openFeed, type FeedClient } from "./feed-client.js";
 import { request, type Json, type Reply } from "./http.js";
 import { REDIS, clean, dropFrames, made, publishFrames, redisRun, uploadKey, xadd, xaddFrame } from "./redis.js";
@@ -560,13 +560,21 @@ const idOf = (r: Reply): string => {
 /** The ids the events stream gave the entries the dashboard published, in order. */
 const dashboardIds = async (): Promise<string[]> => (await entries("cohost:events")).filter((e) => e.fields.source === "dashboard").map((e) => e.id);
 
-/** What the node server published for a case, kept for the rust server's run of it: the two must publish the same entries. */
+/**
+ * What the Node server published for a case, kept for the Rust server's run of it while the Node server runs: the two must publish the same
+ * entries. Nothing is recorded in a file (a file could only be written where a Redis runs): the cases that cannot state every entry
+ * as a fixed text hold each server to the texts they do state, and this comparison is the rest of their check until the Node server is gone.
+ */
 const node = new Map<string, unknown>();
 const agree = (kind: string, name: string, value: unknown): void => {
   if (kind === "node") { node.set(name, value); return; }
+  if (SELECTION.mode === "rust") return;
   assert.ok(node.has(name), `the node server's run of ${name} did not leave its entries to compare`);
   assert.deepEqual(value, node.get(name), name);
 };
+/** The `data` text of an `inject.request` entry as each server writes it (BUS-EVT: the members in the schema's order, `meta` and `remember` as given). */
+const requestRow = (target: string, kind: "image" | "audio", contentType: string, meta?: { user?: string; source?: string }, remember = false): [string, string] =>
+  ["inject.request", `{"id":"<id>","target":"${target}","kind":"${kind}","uploadId":"<upload>","contentType":"${contentType}"${meta === undefined ? "" : `,"meta":${JSON.stringify(meta)}`},"remember":${remember}}`];
 /** The service-level request ids are random: the entries are compared with each id written as `<id>`, after each answer's id was found in its entry. */
 const withoutIds = (rows: [string, string][], ids: string[]): [string, string][] => rows.map(([t, d]) => [t, ids.reduce((s, id) => s.replaceAll(id, "<id>"), d)]);
 
@@ -709,7 +717,7 @@ const injectRequests = async (): Promise<{ parsed: InjectRequest[]; rows: [strin
 };
 
 // What each accepted clip leaves in Redis and on the stream: the key, the bytes, the expiry and the entry's exact `data` text; the node and the rust server must leave the same.
-conformance("the binary injection routes over a Redis", { needsRedis: true }, (server, kind) => {
+conformance("the binary injection routes over a Redis", { needsRedis: true }, (server) => {
   // @spec DASH-SRV-INJ-005, DASH-SRV-INJ-009, DASH-SRV-INJ-010, DASH-SRV-UPL-002, DSRV-RTE-022, DSRV-RTE-023
   test("an accepted image and accepted audio are stored under cohost:upload:<id> with the default expiry, answered 202 {id}, and published as inject.request with the exact data", async () => {
     await clean();
@@ -740,7 +748,6 @@ conformance("the binary injection routes over a Redis", { needsRedis: true }, (s
       '{"id":"<id>","target":"ears","kind":"audio","uploadId":"<upload>","contentType":"audio/x-wav","meta":{"source":"a-1"},"remember":false}',
     ]);
     assert.equal(new Set(parsed.map((d) => d.uploadId)).size, parsed.length, "each upload has its own id");
-    agree(kind, "binary injections", rows);
   });
 
   // Every byte value, so a decoding that alters bytes above 0x7f (UTF-8 replacement characters, a latin-1 round trip) is caught.
@@ -785,7 +792,7 @@ conformance("the binary injection routes over a Redis", { needsRedis: true }, (s
     assert.deepEqual(parsed.map((d) => [d.meta?.user, d.remember]), [
       [undefined, false], [undefined, false], ["a", false], ["a b cé", false], ["%zz", false], [undefined, false], [undefined, true], [undefined, true], [undefined, false], [undefined, false], [undefined, false], [undefined, false],
     ], JSON.stringify(queries));
-    agree(kind, "binary query", rows);
+    assert.deepEqual(rows, parsed.map((d) => requestRow("ears", "audio", "audio/wav", d.meta, d.remember)), "each entry's exact text");
   });
 
   // @spec DASH-SRV-INJ-008, DASH-SRV-INJ-010, DSRV-RTE-020, DSRV-RTE-022
@@ -806,7 +813,7 @@ conformance("the binary injection routes over a Redis", { needsRedis: true }, (s
     idOf(await bin(port, "/inject/image", "PNG", "image/png"));
     const { parsed, rows } = await injectRequests();
     assert.deepEqual(parsed.map((d) => d.target), ["ears", "eyes"]);
-    agree(kind, "binary not running", rows);
+    assert.deepEqual(rows, [requestRow("ears", "audio", "audio/wav"), requestRow("eyes", "image", "image/png")], "each entry's exact text");
   });
 });
 
@@ -814,7 +821,7 @@ conformance("the binary injection routes over a Redis", { needsRedis: true }, (s
 conformance("the binary injection routes' limits over a Redis", {
   needsRedis: true,
   seed: (s) => { for (const [k, v] of [["dashboard.inject.max_image_bytes", 1024], ["dashboard.inject.max_audio_bytes", 2048], ["dashboard.inject.ttl_ms", 90_000]] as const) assert.equal(s.setKey(k, v).ok, true, k); },
-}, (server, kind) => {
+}, (server) => {
   // @spec DASH-SRV-INJ-006, DASH-SRV-UPL-001, DASH-SRV-UPL-002, DSRV-RTE-025
   test("a body at the cap of its kind is stored whole with the configured expiry and one over it is 413 and stores nothing", async () => {
     await clean();
@@ -836,7 +843,7 @@ conformance("the binary injection routes' limits over a Redis", {
     assert.deepEqual([overAudio.status, overAudio.text], [413, "audio exceeds 2048 bytes"]);
     assert.deepEqual(await uploadKeys(), keys, "the refused bodies were not stored");
     assert.equal((await published()).length, 2, "and not published");
-    agree(kind, "binary limits", rows);
+    assert.deepEqual(rows, [requestRow("eyes", "image", "image/png"), requestRow("ears", "audio", "audio/wav")], "each entry's exact text");
   });
 });
 
@@ -882,7 +889,7 @@ conformance("PUT /personality over a Redis", { needsRedis: true }, (server, kind
 // BUS-AVF-008), through what a page on `/avatar/ws` is sent. The crate's own tests hold the read's loop (crates/cohost-dashboard/tests/avatar_frames.rs);
 // these cases hold what only a Redis shows: that the same entries reach a page as the same text on both servers. The batching of a burst is not
 // asserted, since entries that reach the reader in separate reads are sent separately.
-conformance("the avatar relay's frames over a Redis", { needsRedis: true }, (server, kind) => {
+conformance("the avatar relay's frames over a Redis", { needsRedis: true }, (server) => {
   /** A frame in the order of `AvatarFrameSchema` (BUS-AVF-002). */
   const BASE = { mouthOpen: 0.5, mouthSmile: 0.25, headX: 1.5, headY: -2, headZ: 3, eyeX: 0.1, eyeY: -0.1, blink: 0, emotion: "neutral", intensity: 0.5, expression: "" };
   const frame = (o: Record<string, unknown> = {}): Record<string, unknown> => ({ ...BASE, ...o });
@@ -923,7 +930,7 @@ conformance("the avatar relay's frames over a Redis", { needsRedis: true }, (ser
     assert.notEqual(JSON.parse(page.messages[1]!).state, "live", "no frame has been read yet");
     await reading(page);
     const live = await arrives(page, (m) => m.includes('"type":"status"') && m.includes('"state":"live"'));
-    agree(kind, "avatar status live", [page.messages[1], live]);
+    assert.deepEqual([page.messages[1], live], ['{"type":"status","state":"waiting","driver":null}', '{"type":"status","state":"live","driver":null}']);
     page.ws.close();
   }));
 
@@ -936,7 +943,6 @@ conformance("the avatar relay's frames over a Redis", { needsRedis: true }, (ser
     await publishFrames(JSON.stringify(Object.fromEntries(Object.entries(sent).toReversed()), null, 1));
     const text = await arrives(page, (m) => m.includes('"mouthOpen":0.77'));
     assert.equal(text, JSON.stringify({ type: "frame", frame: sent }));
-    agree(kind, "avatar frame text", text);
     page.ws.close();
   }));
 
@@ -956,7 +962,7 @@ conformance("the avatar relay's frames over a Redis", { needsRedis: true }, (ser
     await page.barrier();
     const seen = frameMessages(page).filter((m) => !isProbe(m.frame));
     assert.deepEqual(seen.map((m) => m.text), [text]);
-    agree(kind, "avatar frame malformed", text);
+    assert.equal(text, JSON.stringify({ type: "frame", frame: frame({ mouthOpen: 0.33, expression: "after" }) }));
     page.ws.close();
   }));
 
@@ -970,7 +976,7 @@ conformance("the avatar relay's frames over a Redis", { needsRedis: true }, (ser
     const burst = frameMessages(page).filter((m) => m.frame.expression === "burst");
     assert.equal(burst.at(-1)!.text, text, "the newest frame is the last one sent");
     assert.equal(burst.every((m) => (m.frame.mouthOpen as number) >= 0.11), true);
-    agree(kind, "avatar frame burst", text);
+    assert.equal(text, JSON.stringify({ type: "frame", frame: frame({ mouthOpen: 0.15, expression: "burst" }) }));
     page.ws.close();
   }));
 });

@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { exchange, request } from "./http.js";
-import { sameAsNode, conformance } from "./suite.js";
-import { TOKEN } from "./daemon.js";
+import { sameAsNode, nodeGave, conformance } from "./suite.js";
+import { TOKEN, type Kind } from "./daemon.js";
 
 // The route-parity sweep (dashboard-server DSRV-PAR-001): every request the Node server answers specially and the near misses of each, in
 // every method, on both listeners, sent without a credential, so a gated route answers its refusal and no request changes anything; then
@@ -37,14 +37,14 @@ const PATHS = [
 ];
 /** `W/"<size>-<mtime>"` with the time masked: the size is the content's, the time is the copy's. */
 const maskEtag = (values: string[]): string[] => values.map((v) => v.replace(/^(W\/)?"([0-9a-f]+)-[0-9a-f]+"$/, '$1"$2-*"'));
-/** The length the Node server sent for a request, when it sent one; the Rust server must send the same for it. */
-const nodeLength = new Map<string, string>();
-function lengthOk(kind: string, key: string, r: { all(n: string): string[]; body: Buffer }, method: string): void {
+/** The length the Node server sent for a request, when it sent one (recorded as `null` when it sent none); the Rust server must send the same for it. */
+function lengthOk(kind: Kind, key: string, r: { all(n: string): string[]; body: Buffer }, method: string): void {
   const sent = r.all("content-length");
   if (method !== "HEAD" && sent.length > 0) assert.equal(sent[0], String(r.body.length), `${key}: the length sent is the length of the body`);
-  if (kind === "node") { if (sent.length > 0) nodeLength.set(key, sent[0]!); return; }
-  const node = nodeLength.get(key);
-  if (node !== undefined) assert.deepEqual(sent, [node], `${key}: the Rust server sends the length the Node server sends`);
+  const recorded = `length ${key}`;
+  if (kind === "node") { sameAsNode("node", recorded, sent[0] ?? null); return; }
+  const node = nodeGave(recorded);
+  if (node !== null) assert.deepEqual(sent, [node], `${key}: the Rust server sends the length the Node server sends`);
 }
 const METHODS = ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"];
 const HEADERS = ["content-type", "cache-control", "www-authenticate", "location", "content-security-policy", "x-content-type-options", "retry-after", "content-disposition", "allow", "set-cookie", "etag", "connection"];

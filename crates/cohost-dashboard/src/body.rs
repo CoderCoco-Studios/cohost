@@ -45,7 +45,9 @@ pub async fn read_body(headers: &HeaderMap, mut body: Body, max: usize) -> Resul
     if declared.is_some_and(|n| n > max as f64) {
         return Ok(over);
     }
-    let mut data: Vec<u8> = Vec::new();
+    // The buffer is sized from the declared length, which the cap bounds, so a large body is not held in a doubled buffer.
+    let mut data: Vec<u8> =
+        Vec::with_capacity(declared.map_or(0, |n| n.max(0.0) as usize).min(max));
     while let Some(frame) = body.frame().await {
         let frame = frame.map_err(|e| Fail::Error(e.to_string()))?;
         let Ok(chunk) = frame.into_data() else {

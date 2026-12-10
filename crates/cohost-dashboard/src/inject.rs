@@ -1,12 +1,14 @@
-//! `POST /inject/text` and `POST /inject/event`, answered as the Node server's `inject.ts` answers them: the gate, the 64 KiB read, the
-//! body's UTF-8 and JSON, the route's own checks in `inject.ts`'s order with its texts, the not-running refusal, then the publish
-//! (DSRV-RTE-019). Served on the full surface only (DASH-HOST-002). Where Node's text comes from zod the status and the content type
-//! are Node's and the message is the crate's own (DSRV-EVT-003). The binary routes (`/inject/image`, `/inject/audio`) are a later slice.
+//! `POST /inject/text`, `/inject/event`, `/inject/image` and `/inject/audio`, answered as the Node server's `inject.ts` answers them.
+//! The text and event routes: the gate, the 64 KiB read, the body's UTF-8 and JSON, the route's own checks in `inject.ts`'s order with
+//! its texts, the not-running refusal, then the publish (DSRV-RTE-019). The binary routes: the gate, the query's checks, the content
+//! type, the read up to the cap of the kind, the empty body, the not-running refusal, the store of the upload and the publish
+//! (DSRV-RTE-022). Served on the full surface only (DASH-HOST-002). Where Node's text comes from zod the status and the content type are
+//! Node's and the message is the crate's own (DSRV-EVT-003).
 use crate::access::pass;
 use crate::body::{BODY_LIMIT, body_text, read_body, too_large};
 use crate::events::{EVENT_TYPES, Json, PathSeg, Refusal, Text, has_member, normalise};
-use crate::guards::Target;
-use crate::js::{collapse_whitespace, is_blank};
+use crate::guards::{Target, latin1};
+use crate::js::{collapse_whitespace, is_blank, trim};
 use crate::publish::{now_ms, publish};
 use crate::routes::{App, Fail};
 use axum::body::Body;
@@ -22,10 +24,14 @@ const SERVICE_KINDS: [&str; 3] = ["text", "image", "audio"];
 
 const PLATFORMS: [&str; 3] = ["twitch", "youtube", "discord"];
 
-/// Whether a request is one of the two routes': a `POST` to the exact path (DSRV-RTE-001).
-// @spec DSRV-RTE-001, DSRV-RTE-019, DSRV-RTE-021
+/// Whether a request is one of the four routes': a `POST` to the exact path (DSRV-RTE-001).
+// @spec DSRV-RTE-001, DSRV-RTE-019, DSRV-RTE-021, DSRV-RTE-022
 pub fn is_inject_route(parts: &Parts, target: &Target) -> bool {
-    parts.method == Method::POST && matches!(target.path.as_str(), "/inject/text" | "/inject/event")
+    parts.method == Method::POST
+        && matches!(
+            target.path.as_str(),
+            "/inject/text" | "/inject/event" | "/inject/image" | "/inject/audio"
+        )
 }
 
 /// The answer to a request `is_inject_route` accepted.
@@ -35,6 +41,11 @@ pub async fn handle_inject(
     body: Body,
     target: &Target,
 ) -> Result<Response, Fail> {
+    match target.path.as_str() {
+        "/inject/image" => return inject_binary(app, parts, body, target, Kind::Image).await,
+        "/inject/audio" => return inject_binary(app, parts, body, target, Kind::Audio).await,
+        _ => {}
+    }
     let body = match read_object(app, parts, body).await? {
         Ok(body) => body,
         Err(refusal) => return Ok(refusal),
@@ -137,6 +148,17 @@ async fn publish_accepted(app: &App, event_type: &str, payload: Json) -> Result<
     Ok(accepted(&id))
 }
 
+/// Publishes the event and answers 202 with `id`, the one the event itself carries.
+async fn publish_accepted_as(
+    app: &App,
+    event_type: &str,
+    payload: Json,
+    id: &str,
+) -> Result<Response, Fail> {
+    publish_event(app, event_type, payload).await?;
+    Ok(accepted(id))
+}
+
 fn accepted(id: &str) -> Response {
     json_answer(StatusCode::ACCEPTED, &obj(vec![("id", s(id))]))
 }
@@ -160,9 +182,10 @@ fn uuid() -> Result<String, Fail> {
 
 /// `SOURCE_TAG.test(source)`: `[a-z][a-z0-9-]{0,31}` over the whole text (JavaScript's `$` does not match before a final newline).
 fn is_source_tag(t: &Text) -> bool {
-    let Some(tag) = t.as_str() else {
-        return false;
-    };
+    t.as_str().is_some_and(is_tag)
+}
+
+fn is_tag(tag: &str) -> bool {
     let b = tag.as_bytes();
     (1..=32).contains(&b.len())
         && b[0].is_ascii_lowercase()
@@ -443,4 +466,174 @@ async fn inject_event(app: &App, b: &Json) -> Result<Response, Fail> {
         other => other,
     };
     publish_accepted(app, event_type, payload).await
+}
+
+// ---------------------------------------------------------------------------------------------------------- the binary routes
+
+/// The kind of clip a binary route takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Image,
+    Audio,
+}
+
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Image => "image",
+            Kind::Audio => "audio",
+        }
+    }
+
+    fn types(self) -> &'static [&'static str] {
+        match self {
+            Kind::Image => &["image/png", "image/jpeg", "image/webp"],
+            Kind::Audio => &[
+                "audio/wav",
+                "audio/x-wav",
+                "audio/mpeg",
+                "audio/ogg",
+                "audio/webm",
+                "audio/mp4",
+            ],
+        }
+    }
+}
+
+/// The units an audio injection can be for (DASH-SRV-INJ-010).
+const AUDIO_TARGETS: [&str; 2] = ["ears", "connector-discord"];
+
+/// A random 128-bit id in lower-case hex, the key of a stored upload.
+fn upload_id() -> Result<String, Fail> {
+    let mut b = [0u8; 16];
+    getrandom::fill(&mut b).map_err(|e| Fail::Error(e.to_string()))?;
+    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
+}
+
+/// The 413 of a body over the cap of its kind: `<kind> exceeds <cap> bytes` as `text/plain; charset=utf-8`, with `connection: close`
+/// and the bounded discard of the listener (DSRV-HTTP-008).
+fn over_the_cap(kind: Kind, cap: usize) -> Response {
+    let mut r = too_large();
+    *r.body_mut() = Body::from(format!("{} exceeds {cap} bytes", kind.name()));
+    r.headers_mut().insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
+    r
+}
+
+/// The content type as `inject.ts` reads it: the header's text, one character to a byte, before the first `;`, trimmed with
+/// ECMAScript's `trim` and lower-cased. A missing header is the empty text.
+fn content_type_of(headers: &axum::http::HeaderMap) -> String {
+    let all = headers.get(CONTENT_TYPE).map(latin1).unwrap_or_default();
+    let before = all.split(';').next().unwrap_or_default();
+    trim(before).to_lowercase()
+}
+
+/// `POST /inject/image` and `POST /inject/audio`: the gate, then the refusals of `injectBinary` in its order, the upload's store and
+/// the `inject.request` that names it.
+// @spec DASH-SRV-INJ-005, DASH-SRV-INJ-006, DASH-SRV-INJ-008, DASH-SRV-INJ-009, DASH-SRV-INJ-010, MOD-TEST-005, DASH-SRV-UPL-001, DASH-SRV-UPL-002, DASH-SRV-UPL-003, DSRV-RTE-022, DSRV-RTE-023, DSRV-RTE-024
+async fn inject_binary(
+    app: &App,
+    parts: &Parts,
+    body: Body,
+    target: &Target,
+    kind: Kind,
+) -> Result<Response, Fail> {
+    if let Some(r) = pass(&app.gate, &parts.method, &parts.headers, false).await? {
+        return Ok(r);
+    }
+    let audio = kind == Kind::Audio;
+    match target.param("level").unwrap_or("service") {
+        "service" => {}
+        "bus" => {
+            return Ok(bad(
+                "bus-level injection is text only: use POST /inject/text",
+            ));
+        }
+        _ => return Ok(bad("level must be 'service' or 'bus'")),
+    }
+    let source = target.param("source");
+    if let Some(source) = source
+        && (!audio || !is_tag(source))
+    {
+        return Ok(bad(if audio {
+            "source must match [a-z][a-z0-9-]{0,31}"
+        } else {
+            "source is only for audio"
+        }));
+    }
+    let to = target.param("target");
+    if let Some(to) = to
+        && (!audio || !AUDIO_TARGETS.contains(&to))
+    {
+        return Ok(bad(if audio {
+            "target must be ears or connector-discord"
+        } else {
+            "target is only for audio"
+        }));
+    }
+    if to == Some("connector-discord") && source.is_some() {
+        return Ok(bad("source is for ears, not connector-discord"));
+    }
+    let content_type = content_type_of(&parts.headers);
+    if !kind.types().contains(&content_type.as_str()) {
+        return Ok(refusal(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            &format!("unsupported content type '{content_type}'"),
+        ));
+    }
+    let cap = if audio {
+        app.uploads.max_audio_bytes
+    } else {
+        app.uploads.max_image_bytes
+    };
+    let read = read_body(&parts.headers, body, cap).await?;
+    if read.too_large {
+        return Ok(over_the_cap(kind, cap));
+    }
+    if read.data.is_empty() {
+        return Ok(bad("empty body"));
+    }
+    let unit = if audio { to.unwrap_or("ears") } else { "eyes" };
+    if let Some(r) = not_running(app, unit) {
+        return Ok(r);
+    }
+
+    let id = upload_id()?;
+    if app
+        .bus
+        .put_upload(id.clone(), read.data, app.uploads.ttl_ms)
+        .await
+        .is_err()
+    {
+        return Ok(refusal(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "upload store unavailable",
+        ));
+    }
+    // An empty `user` is none (`|| undefined`).
+    let user = target.param("user").filter(|u| !u.is_empty());
+    let request_id = uuid()?;
+    let mut members = vec![
+        ("id", s(&request_id)),
+        ("target", s(unit)),
+        ("kind", s(kind.name())),
+        ("uploadId", s(&id)),
+        ("contentType", s(&content_type)),
+    ];
+    if user.is_some() || source.is_some() {
+        let mut meta = Vec::new();
+        if let Some(u) = user {
+            meta.push(("user", s(u)));
+        }
+        if let Some(src) = source {
+            meta.push(("source", s(src)));
+        }
+        members.push(("meta", obj(meta)));
+    }
+    let remember = matches!(target.param("remember"), Some("1" | "true"));
+    members.push(("remember", Json::Bool(remember)));
+    // A failed append leaves the stored upload to its expiry, as Node does (DSRV-RTE-024).
+    publish_accepted_as(app, "inject.request", obj(members), &request_id).await
 }

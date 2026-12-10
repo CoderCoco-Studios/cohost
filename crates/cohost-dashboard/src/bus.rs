@@ -44,6 +44,13 @@ pub trait BusPort: Send + Sync + 'static {
         stream: EventStream,
         fields: EntryFields,
     ) -> BoxFut<'_, Result<String, BusError>>;
+    /// Stores an injected upload: `SET <prefix>:upload:<id> <bytes> PX ttl_ms` (BUS-UPL-001).
+    fn put_upload(
+        &self,
+        id: String,
+        bytes: Vec<u8>,
+        ttl_ms: u64,
+    ) -> BoxFut<'_, Result<(), BusError>>;
     /// Ends every blocked read and closes the connection.
     fn close(&self) -> BoxFut<'_, ()>;
 }
@@ -106,6 +113,15 @@ impl BusPort for RedisBus {
         fields: EntryFields,
     ) -> BoxFut<'_, Result<String, BusError>> {
         Box::pin(async move { self.transport.append(stream, fields).await })
+    }
+
+    fn put_upload(
+        &self,
+        id: String,
+        bytes: Vec<u8>,
+        ttl_ms: u64,
+    ) -> BoxFut<'_, Result<(), BusError>> {
+        Box::pin(async move { self.transport.put_upload(&id, &bytes, ttl_ms).await })
     }
 
     fn close(&self) -> BoxFut<'_, ()> {

@@ -526,15 +526,11 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
                 let kept_alive = keeps_alive(&req);
                 let mut resp = handle(&shared, &state, req).await;
                 let body = state.take_body();
-                // A gate refusal is written without reading the request's body. A body that has not arrived whole then ends the
-                // connection, and the answer says so (DSRV-HTTP-009); a body that has is read and the connection is kept.
-                let refused = matches!(
-                    resp.status(),
-                    StatusCode::UNAUTHORIZED | StatusCode::TOO_MANY_REQUESTS
-                );
+                // An answer written without reading the request's body (a gate refusal, a refusal before the body is read) leaves a
+                // body that has not arrived whole to end the connection, and the answer says so (DSRV-HTTP-009); a body that has is
+                // read and the connection is kept.
                 let mut kept_alive = kept_alive;
                 if kept_alive
-                    && refused
                     && !resp.headers().contains_key(CONNECTION)
                     && !state.body_complete(body).await
                 {

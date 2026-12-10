@@ -4,7 +4,7 @@ import { Bus } from "@cohost/bus";
 import { TOKEN } from "./daemon.js";
 import { openFeed, type FeedClient } from "./feed-client.js";
 import { request, type Json, type Reply } from "./http.js";
-import { REDIS, clean, redisRun, xadd } from "./redis.js";
+import { REDIS, clean, made, redisRun, uploadKey, xadd } from "./redis.js";
 import { conformance } from "./suite.js";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -672,5 +672,168 @@ conformance("the injection routes over a Redis", { needsRedis: true }, (server, 
     await bad({ unit: "salience", type: "chat.message" }, [""]);
     await bad({ unit: "voice", type: "brain.say", data: { id: "s", text: "hi", emotion: "neutral", route: ["file", 5] } }, ["route.1"]);
     assert.deepEqual(await published(), []);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------------ the binary injection routes
+
+const redisUrl = (): string => {
+  if (!("url" in REDIS)) throw new Error("no Redis");
+  return REDIS.url;
+};
+/** The bytes of the upload `id` as ASCII text and the time it has left (the helper reads a reply as UTF-8, so the cases send ASCII). */
+const stored = async (id: string): Promise<{ bytes: string | null; pttl: number }> => ({
+  bytes: (await redisRun(redisUrl(), ["GET", uploadKey(id)])) as string | null,
+  pttl: (await redisRun(redisUrl(), ["PTTL", uploadKey(id)])) as number,
+});
+/** Every upload key the suite's database holds: the run's requests made them all, so this is what they stored. */
+const uploadKeys = async (): Promise<string[]> => ((await redisRun(redisUrl(), ["KEYS", uploadKey("*")])) as string[]).toSorted();
+const bin = (port: number, path: string, body: string | Buffer, type?: string): Promise<Reply> =>
+  request(port, path, { method: "POST", headers: { ...(type === undefined ? {} : { "content-type": type }), ...bearer }, body });
+type InjectRequest = { id: string; target: string; kind: string; uploadId: string; contentType: string; meta?: { user?: string; source?: string }; remember: boolean };
+/** The `inject.request` entries a run published, each upload recorded for the clean-up, and the rows with the ids written as `<id>` and `<upload>` for the servers to be compared. */
+const injectRequests = async (): Promise<{ parsed: InjectRequest[]; rows: [string, string][] }> => {
+  const rows = await published();
+  const parsed = rows.map(([type, data]) => {
+    const d = JSON.parse(data) as InjectRequest;
+    // Recorded before anything is asserted on it, so a case that fails after this still has the key deleted by the next clean.
+    made(d.uploadId);
+    assert.equal(type, "inject.request");
+    assert.match(d.uploadId, /^[0-9a-f]{32}$/);
+    return d;
+  });
+  const blind = rows.map(([t, data], i): [string, string] => [t, data.replaceAll(parsed[i]!.id, "<id>").replaceAll(parsed[i]!.uploadId, "<upload>")]);
+  return { parsed, rows: blind };
+};
+
+// What each accepted clip leaves in Redis and on the stream: the key, the bytes, the expiry and the entry's exact `data` text; the node and the rust server must leave the same.
+conformance("the binary injection routes over a Redis", { needsRedis: true }, (server, kind) => {
+  // @spec DASH-SRV-INJ-005, DASH-SRV-INJ-009, DASH-SRV-INJ-010, DASH-SRV-UPL-002, DSRV-RTE-022, DSRV-RTE-023
+  test("an accepted image and accepted audio are stored under cohost:upload:<id> with the default expiry, answered 202 {id}, and published as inject.request with the exact data", async () => {
+    await clean();
+    const port = server().port;
+    await seed(port, ...UP("eyes", "ears", "connector-discord"));
+    const sent = [
+      ["/inject/image?user=bob&remember=1", "PNG-1", "image/png"],
+      ["/inject/audio?user=al&source=desktop", "RIFF-2", "audio/ogg; codecs=opus"],
+      ["/inject/audio", "RIFF-3", "audio/wav"],
+      ["/inject/audio?target=connector-discord&user=cy", "RIFF-4", "AUDIO/MP4"],
+      ["/inject/audio?target=ears&source=a-1", "RIFF-5", "audio/x-wav"],
+    ] as const;
+    const ids: string[] = [];
+    for (const [path, body, type] of sent) ids.push(idOf(await bin(port, path, body, type)));
+    const { parsed, rows } = await injectRequests();
+    assert.deepEqual(parsed.map((d) => d.id), ids, "each answer carries the id of its inject.request");
+    for (const [i, d] of parsed.entries()) {
+      const { bytes, pttl } = await stored(d.uploadId);
+      assert.equal(bytes, sent[i]![1], `the bytes of ${d.uploadId}`);
+      assert.ok(pttl > 290_000 && pttl <= 300_000, `the upload expires within the default 300000 ms, not ${pttl}`);
+    }
+    assert.deepEqual(await uploadKeys(), parsed.map((d) => uploadKey(d.uploadId)).toSorted(), "nothing else was stored");
+    assert.deepEqual(rows.map(([, d]) => d), [
+      '{"id":"<id>","target":"eyes","kind":"image","uploadId":"<upload>","contentType":"image/png","meta":{"user":"bob"},"remember":true}',
+      '{"id":"<id>","target":"ears","kind":"audio","uploadId":"<upload>","contentType":"audio/ogg","meta":{"user":"al","source":"desktop"},"remember":false}',
+      '{"id":"<id>","target":"ears","kind":"audio","uploadId":"<upload>","contentType":"audio/wav","remember":false}',
+      '{"id":"<id>","target":"connector-discord","kind":"audio","uploadId":"<upload>","contentType":"audio/mp4","meta":{"user":"cy"},"remember":false}',
+      '{"id":"<id>","target":"ears","kind":"audio","uploadId":"<upload>","contentType":"audio/x-wav","meta":{"source":"a-1"},"remember":false}',
+    ]);
+    assert.equal(new Set(parsed.map((d) => d.uploadId)).size, parsed.length, "each upload has its own id");
+    agree(kind, "binary injections", rows);
+  });
+
+  // Every byte value, so a decoding that alters bytes above 0x7f (UTF-8 replacement characters, a latin-1 round trip) is caught.
+  // @spec DASH-SRV-UPL-002, DSRV-RTE-022, DSRV-RTE-023
+  test("an image and a clip of all 256 byte values are stored as a Redis string under cohost:upload:<id> with the default expiry and read back byte for byte", async () => {
+    await clean();
+    const port = server().port;
+    await seed(port, ...UP("eyes", "ears"));
+    const everyByte = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
+    idOf(await bin(port, "/inject/image", everyByte, "image/png"));
+    idOf(await bin(port, "/inject/audio", everyByte, "audio/wav"));
+    const { parsed } = await injectRequests();
+    assert.equal(parsed.length, 2);
+    for (const d of parsed) {
+      assert.equal(await redisRun(redisUrl(), ["TYPE", uploadKey(d.uploadId)]), "string", `the type of ${d.uploadId}`);
+      const pttl = (await redisRun(redisUrl(), ["PTTL", uploadKey(d.uploadId)])) as number;
+      assert.ok(pttl > 290_000 && pttl <= 300_000, `the upload expires within the default 300000 ms, not ${pttl}`);
+    }
+    // The key listing comes before the takes, which delete the keys.
+    assert.deepEqual(await uploadKeys(), parsed.map((d) => uploadKey(d.uploadId)).toSorted(), "nothing else was stored");
+    const bus = new Bus("conformance-reader", undefined, redisUrl());
+    try {
+      for (const d of parsed) {
+        const got = await bus.takeUpload(d.uploadId);
+        assert.ok(Buffer.isBuffer(got), `the upload ${d.uploadId} was not stored`);
+        assert.equal(got.length, 256, `the length of ${d.uploadId}`);
+        assert.ok(got.equals(everyByte), `the bytes of ${d.uploadId} are the bytes sent`);
+      }
+    } finally {
+      await bus.stop();
+    }
+  });
+
+  // @spec DASH-SRV-INJ-005, DSRV-RTE-022
+  test("the query is read as URLSearchParams reads it: an empty user is none, the first of a repeated parameter counts, and remember is true for 1 and true alone", async () => {
+    await clean();
+    const port = server().port;
+    await seed(port, ...UP("ears"));
+    const queries = ["user=", "user=&user=a", "user=a&user=b", "user=a+b%20c%C3%A9", "x=1&user=%zz", "remember=TRUE", "remember=true", "remember=1&remember=0", "remember=0&remember=1", "remember=yes", "remember=", "level=service&level=bus"];
+    for (const q of queries) idOf(await bin(port, `/inject/audio?${q}`, "RIFF", "audio/wav"));
+    const { parsed, rows } = await injectRequests();
+    assert.deepEqual(parsed.map((d) => [d.meta?.user, d.remember]), [
+      [undefined, false], [undefined, false], ["a", false], ["a b cé", false], ["%zz", false], [undefined, false], [undefined, true], [undefined, true], [undefined, false], [undefined, false], [undefined, false], [undefined, false],
+    ], JSON.stringify(queries));
+    agree(kind, "binary query", rows);
+  });
+
+  // @spec DASH-SRV-INJ-008, DASH-SRV-INJ-010, DSRV-RTE-020, DSRV-RTE-022
+  test("a clip for a unit whose latest heartbeat is stopping is 409 and stores and publishes nothing, whatever state the other units are in, and a degraded unit is accepted", async () => {
+    await clean();
+    const port = server().port;
+    await seed(port, { eyes: "stopping", ears: "ready", "connector-discord": "stopping" }, { eyes: "down", ears: "up", "connector-discord": "down" });
+    const refused = async (path: string, type: string, unit: string) => {
+      const r = await bin(port, path, "RIFF", type);
+      assert.deepEqual([r.status, r.text, headersOf(r)], [409, JSON.stringify({ ok: false, detail: `service not running: ${unit}` }), { "content-type": "application/json" }], path);
+    };
+    await refused("/inject/image", "image/png", "eyes");
+    await refused("/inject/audio?target=connector-discord", "audio/wav", "connector-discord");
+    assert.deepEqual(await published(), []);
+    assert.deepEqual(await uploadKeys(), [], "nothing was stored");
+    idOf(await bin(port, "/inject/audio", "RIFF", "audio/wav"));
+    await seed(port, { eyes: "degraded" }, { eyes: "degraded" });
+    idOf(await bin(port, "/inject/image", "PNG", "image/png"));
+    const { parsed, rows } = await injectRequests();
+    assert.deepEqual(parsed.map((d) => d.target), ["ears", "eyes"]);
+    agree(kind, "binary not running", rows);
+  });
+});
+
+// The caps and the expiry are the settings' (DSRV-RTE-025), on both servers.
+conformance("the binary injection routes' limits over a Redis", {
+  needsRedis: true,
+  seed: (s) => { for (const [k, v] of [["dashboard.inject.max_image_bytes", 1024], ["dashboard.inject.max_audio_bytes", 2048], ["dashboard.inject.ttl_ms", 90_000]] as const) assert.equal(s.setKey(k, v).ok, true, k); },
+}, (server, kind) => {
+  // @spec DASH-SRV-INJ-006, DASH-SRV-UPL-001, DASH-SRV-UPL-002, DSRV-RTE-025
+  test("a body at the cap of its kind is stored whole with the configured expiry and one over it is 413 and stores nothing", async () => {
+    await clean();
+    const port = server().port;
+    await seed(port, ...UP("eyes", "ears"));
+    idOf(await bin(port, "/inject/image", "a".repeat(1024), "image/png"));
+    idOf(await bin(port, "/inject/audio", "b".repeat(2048), "audio/wav"));
+    const { parsed, rows } = await injectRequests();
+    for (const [i, want] of ["a".repeat(1024), "b".repeat(2048)].entries()) {
+      const { bytes, pttl } = await stored(parsed[i]!.uploadId);
+      assert.equal(bytes, want);
+      assert.ok(pttl > 80_000 && pttl <= 90_000, `the upload expires within ttl_ms 90000, not ${pttl}`);
+    }
+    const keys = await uploadKeys();
+    assert.equal(keys.length, 2);
+    const over = await bin(port, "/inject/image", "a".repeat(1025), "image/png");
+    assert.deepEqual([over.status, over.text, over.header("content-type")], [413, "image exceeds 1024 bytes", "text/plain; charset=utf-8"]);
+    const overAudio = await bin(port, "/inject/audio", "b".repeat(2049), "audio/wav");
+    assert.deepEqual([overAudio.status, overAudio.text], [413, "audio exceeds 2048 bytes"]);
+    assert.deepEqual(await uploadKeys(), keys, "the refused bodies were not stored");
+    assert.equal((await published()).length, 2, "and not published");
+    agree(kind, "binary limits", rows);
   });
 });

@@ -11,6 +11,7 @@ use crate::listeners::{ListenError, ListenerOptions, Listeners, Timeouts, start_
 use crate::logging::{LoggingSettings, Sink, SinkOptions, Stdout, TerminalOut};
 use crate::opener::platform_open;
 use crate::routes::{self, App};
+use crate::uploads::Uploads;
 use crate::urls::service_urls_from_env;
 use crate::viewers::{REPLY_TIMEOUT, Viewers};
 use crate::ws::FeedState;
@@ -148,6 +149,7 @@ struct Settings {
     lan_port: u16,
     allowed_hosts: Vec<String>,
     logging: Option<Value>,
+    uploads: Uploads,
 }
 
 fn read_settings(
@@ -179,6 +181,7 @@ fn read_settings(
             })
             .unwrap_or_default(),
         logging: cfg.get("logging").cloned(),
+        uploads: Uploads::from_config(&cfg).map_err(settings_err)?,
     };
     Ok((settings, store))
 }
@@ -257,6 +260,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         feed: feed.clone(),
         voice_url: crate::urls::voice_url_from_env(),
         upstream: crate::upstream::Upstream::default(),
+        uploads: settings.uploads,
         viewers,
         bus: bus.clone(),
     });

@@ -59,6 +59,14 @@ impl BusPort for Memory {
             Ok(id)
         })
     }
+    fn put_upload(
+        &self,
+        id: String,
+        bytes: Vec<u8>,
+        ttl_ms: u64,
+    ) -> BoxFut<'_, Result<(), BusError>> {
+        self.inner.put_upload(id, bytes, ttl_ms)
+    }
     fn close(&self) -> BoxFut<'_, ()> {
         self.inner.close()
     }

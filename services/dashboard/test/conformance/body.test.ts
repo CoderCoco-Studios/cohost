@@ -67,6 +67,33 @@ conformance("the body reader", {}, (server, kind) => {
     empty.destroy();
   });
 
+  // DSRV-HTTP-009 covers any answer written before the body has arrived whole, so a binary route's 415 is closed the same way as the
+  // gate's refusal: the body is still in flight when the answer is written, and arrives after the answer is read.
+  // @spec DSRV-HTTP-009, DSRV-HTTP-007
+  test("a 415 written while the request's body is still in flight carries connection: close on the Rust server and keep-alive: timeout=5 on the Node server; with the body in it keeps the connection on both", async () => {
+    const port = server().port;
+    const head = (length: number) => `POST /inject/audio HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nauthorization: Bearer ${TOKEN}\r\ncontent-type: image/png\r\nContent-Length: ${length}\r\n\r\n`;
+    const inflight = await Conn.open(port);
+    inflight.write(head(1024 * 1024));
+    const r = await inflight.read();
+    assert.equal(r.status, 415);
+    if (kind === "rust") {
+      assert.deepEqual([r.header("connection"), r.header("keep-alive")], ["close", undefined]);
+      inflight.write("x".repeat(64 * 1024));
+      await Promise.race([inflight.closed, new Promise((_, no) => setTimeout(() => no(new Error("the connection stayed open after the 415")), 5000))]);
+    } else {
+      assert.deepEqual([r.header("connection") === "close", r.header("keep-alive")], [false, "timeout=5"]);
+    }
+    inflight.destroy();
+    const whole = await Conn.open(port);
+    for (let round = 0; round < 2; round++) {
+      whole.write(`${head(3)}abc`);
+      const e = await whole.read();
+      assert.deepEqual([e.status, e.header("connection") === "close", e.header("keep-alive")], [415, false, "timeout=5"], `round ${round}`);
+    }
+    whole.destroy();
+  });
+
   // @spec DASH-SRV-HTTP-018
   test("a body that is not valid UTF-8 is 400 with the issue and nothing is published", async () => {
     const s = server();

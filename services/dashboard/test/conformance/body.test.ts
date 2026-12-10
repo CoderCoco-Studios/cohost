@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TOKEN } from "./daemon.js";
-import { request } from "./http.js";
-import { conformance, todoFor } from "./suite.js";
+import { Conn, request } from "./http.js";
+import { conformance } from "./suite.js";
 
 const bearer = { authorization: `Bearer ${TOKEN}` };
 
@@ -13,23 +13,68 @@ conformance("the body reader", {}, (server, kind) => {
     assert.equal(r.status, 200, r.text);
   });
 
-  // Neither server has a route that reads a body in common yet: `PUT /personality` is the Node server's, and the crate's first body route
-  // lands with the routes of slice 2. These cases run on the Node server and are todo on the crate until then. The accepted body
-  // (exactly 64 KiB, a byte order mark kept) is saved and published on the bus, which needs a Redis, so it waits for the slice that has one.
-  const why = "the crate has no route that reads a body until slice 2 (PUT /personality is a 404 here)";
-
   // @spec DASH-SRV-HTTP-011, DASH-SRV-HTTP-015
-  test("a body over 64 KiB on a route that reads one is 413 body too large", { ...todoFor(kind, "rust", why) }, async () => {
-    const big = await request(server().port, "/personality", { method: "PUT", headers: { ...bearer, "content-type": "text/plain" }, body: "x".repeat(64 * 1024 + 1) });
+  test("a body over 64 KiB on a route that reads one is 413 body too large", async () => {
+    const big = await request(server().port, "/control", { method: "POST", headers: { ...bearer, "content-type": "application/json" }, body: "x".repeat(64 * 1024 + 1) });
     assert.deepEqual([big.status, big.text], [413, "body too large"]);
+    assert.equal(big.header("content-type"), undefined);
+  });
+
+  // DSRV-HTTP-008 is the one place the two servers differ in what our own code decides, by the owner's ruling: past the cap the Rust
+  // server answers at once with `connection: close` and closes, where the Node server reads and discards the rest of the body and keeps
+  // the connection (its answer carries no `connection` header of its own).
+  // @spec DSRV-HTTP-008, DASH-SRV-HTTP-015
+  test("a body over the cap is answered 413 with connection: close and the connection closed by the Rust server, and kept by the Node server", async () => {
+    const port = server().port;
+    const body = "x".repeat(64 * 1024 + 1);
+    const c = await Conn.open(port);
+    c.write(`POST /control HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nauthorization: Bearer ${TOKEN}\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
+    const r = await c.read();
+    assert.deepEqual([r.status, r.text], [413, "body too large"]);
+    if (kind === "rust") {
+      assert.equal(r.header("connection"), "close");
+      await Promise.race([c.closed, new Promise((_, no) => setTimeout(() => no(new Error("the connection stayed open after the 413")), 5000))]);
+    } else {
+      c.write(`GET /health HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`);
+      const h = await c.read();
+      assert.deepEqual([h.status, h.text], [200, "ok"], "the Node server kept the connection");
+    }
+    c.destroy();
+  });
+
+  // DSRV-HTTP-009 is the second place the two servers differ, for the same reason: the gate refuses a request without reading its body,
+  // and the Rust server then closes the connection and says so, where the Node server drains the body and keeps the connection. The
+  // `connection` and `keep-alive` headers are read here, which `headersOf` of the other files strips.
+  // @spec DSRV-HTTP-009, DSRV-HTTP-007
+  test("the gate's refusal of a request whose body is unread carries connection: close on the Rust server and keep-alive: timeout=5 on the Node server; a request with no body keeps the connection on both", async () => {
+    const port = server().port;
+    const unread = await Conn.open(port);
+    unread.write(`POST /control HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Length: ${1024 * 1024}\r\n\r\n${"x".repeat(100 * 1024)}`);
+    const r = await unread.read();
+    assert.equal(r.status, 401);
+    if (kind === "rust") {
+      assert.deepEqual([r.header("connection"), r.header("keep-alive")], ["close", undefined]);
+    } else {
+      assert.deepEqual([r.header("connection") === "close", r.header("keep-alive")], [false, "timeout=5"]);
+    }
+    unread.destroy();
+    const empty = await Conn.open(port);
+    for (let round = 0; round < 2; round++) {
+      empty.write(`POST /control HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Length: 0\r\n\r\n`);
+      const e = await empty.read();
+      assert.deepEqual([e.status, e.header("connection") === "close", e.header("keep-alive")], [401, false, "timeout=5"], `round ${round}`);
+    }
+    empty.destroy();
   });
 
   // @spec DASH-SRV-HTTP-018
-  test("a body that is not valid UTF-8 is 400 with the issue and nothing is saved", { ...todoFor(kind, "rust", why) }, async () => {
+  test("a body that is not valid UTF-8 is 400 with the issue and nothing is published", async () => {
     const s = server();
     for (const bad of [[0x80], [0xc3], [0xc0, 0xaf], [0xed, 0xa0, 0xbd]]) {
-      const r = await request(s.port, "/personality", { method: "PUT", headers: { ...bearer, "content-type": "text/plain" }, body: Buffer.concat([Buffer.from("# Coco "), Buffer.from(bad)]) });
+      const r = await request(s.port, "/control", { method: "POST", headers: { ...bearer, "content-type": "application/json" }, body: Buffer.concat([Buffer.from('{"cmd":"mute","text":"'), Buffer.from(bad)]) });
       assert.equal(r.status, 400, JSON.stringify(bad));
+      assert.equal(r.header("content-type"), "application/json");
+      assert.equal(r.header("cache-control"), "no-store");
       assert.deepEqual(JSON.parse(r.text), { ok: false, issues: [{ path: "", message: "the body is not valid UTF-8" }] });
     }
   });

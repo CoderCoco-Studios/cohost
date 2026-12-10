@@ -830,7 +830,16 @@ fn short() -> Timeouts {
         request: Duration::from_millis(1000),
         idle: Duration::from_millis(300),
         tick: Duration::from_millis(20),
+        ..Timeouts::default()
     }
+}
+
+// @spec DSRV-HTTP-008
+#[test]
+fn the_default_discard_after_an_answer_that_closes_is_5_seconds_or_1_mib() {
+    let t = Timeouts::default();
+    assert_eq!(t.linger, Duration::from_secs(5));
+    assert_eq!(t.linger_bytes, 1024 * 1024);
 }
 
 // @spec DSRV-HTTP-005
@@ -1060,6 +1069,7 @@ async fn the_request_limit_runs_from_each_request_of_a_kept_alive_connection_not
         request: Duration::from_millis(1000),
         idle: Duration::from_secs(5),
         tick: Duration::from_millis(20),
+        ..Timeouts::default()
     };
     let l = boot_with("127.0.0.1", &[], router, timeouts).await;
     let mut s = TcpStream::connect(l.lan_addr).await.unwrap();
@@ -1160,6 +1170,7 @@ fn idle_only() -> Timeouts {
         request: Duration::from_secs(60),
         idle: Duration::from_millis(300),
         tick: Duration::from_millis(20),
+        ..Timeouts::default()
     }
 }
 

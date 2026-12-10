@@ -45,6 +45,12 @@ pub struct Timeouts {
     /// received (or the end of the response) until the next request's header block is whole.
     pub idle: Duration,
     pub tick: Duration,
+    /// How long a connection that ends with a request body unread is read and discarded after its answer, so that the answer
+    /// reaches a sender that is still sending (DSRV-HTTP-008). The discard ends at this time or at `linger_bytes`, whichever
+    /// comes first, and the connection is then dropped.
+    pub linger: Duration,
+    /// How many bytes are discarded during `linger` at most.
+    pub linger_bytes: usize,
 }
 
 impl Default for Timeouts {
@@ -55,6 +61,8 @@ impl Default for Timeouts {
             // Node's keep-alive timeout of 5 s, which its responses advertise, plus its 1 s buffer: the socket closes at 6 s.
             idle: Duration::from_secs(6),
             tick: Duration::from_secs(1),
+            linger: Duration::from_secs(5),
+            linger_bytes: 1024 * 1024,
         }
     }
 }
@@ -174,7 +182,13 @@ struct Phase {
     upgraded: bool,
 }
 
-struct ConnState(Mutex<Phase>);
+/// The awaited request's body, kept where the connection can reach it after the handler has answered without reading it.
+type Slot = Arc<Mutex<Option<Incoming>>>;
+
+struct ConnState {
+    phase: Mutex<Phase>,
+    body: Mutex<Option<Slot>>,
+}
 
 enum Verdict {
     Wait,
@@ -186,20 +200,48 @@ enum Verdict {
 
 impl ConnState {
     fn new() -> Self {
-        ConnState(Mutex::new(Phase {
-            awaiting_since: Instant::now(),
-            last_byte: Instant::now(),
-            headers_done: false,
-            after_response: false,
-            request_started: None,
-            request_done: false,
-            response_started: false,
-            upgraded: false,
-        }))
+        ConnState {
+            phase: Mutex::new(Phase {
+                awaiting_since: Instant::now(),
+                last_byte: Instant::now(),
+                headers_done: false,
+                after_response: false,
+                request_started: None,
+                request_done: false,
+                response_started: false,
+                upgraded: false,
+            }),
+            body: Mutex::new(None),
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Phase> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.phase.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The handler wrapped the awaited request's body.
+    fn keep_body(&self, slot: Slot) {
+        *self.body.lock().unwrap_or_else(|e| e.into_inner()) = Some(slot);
+    }
+
+    fn take_body(&self) -> Option<Slot> {
+        self.body.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    /// Whether the awaited request's body has arrived whole when the handler has answered: it was read, or it is read now, which
+    /// takes only what the connection already holds. A body still on its way is not waited for.
+    async fn body_complete(&self, slot: Option<Slot>) -> bool {
+        if self.lock().request_done {
+            return true;
+        }
+        let Some(slot) = slot else { return true };
+        let drained = tokio::time::timeout(BODY_DRAIN, drain(&slot))
+            .await
+            .unwrap_or(false);
+        if drained {
+            self.request_done();
+        }
+        drained
     }
 
     fn on_read(&self) {
@@ -337,7 +379,7 @@ impl AsyncWrite for Watched {
 
 /// A request body that tells the connection when it has been read to its end.
 struct Tracked {
-    inner: Incoming,
+    inner: Slot,
     state: Arc<ConnState>,
 }
 
@@ -346,7 +388,13 @@ impl Tracked {
         if inner.is_end_stream() {
             state.request_done();
         }
+        let inner = Arc::new(Mutex::new(Some(inner)));
+        state.keep_body(inner.clone());
         Tracked { inner, state }
+    }
+
+    fn body(&self) -> std::sync::MutexGuard<'_, Option<Incoming>> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -355,23 +403,52 @@ impl hyper::body::Body for Tracked {
     type Error = <Incoming as hyper::body::Body>::Error;
 
     fn poll_frame(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
-        let polled = Pin::new(&mut self.inner).poll_frame(cx);
-        if matches!(polled, Poll::Ready(None)) || self.inner.is_end_stream() {
+        let mut body = self.body();
+        let Some(inner) = body.as_mut() else {
+            return Poll::Ready(None);
+        };
+        let polled = Pin::new(&mut *inner).poll_frame(cx);
+        if matches!(polled, Poll::Ready(None)) || inner.is_end_stream() {
             self.state.request_done();
         }
         polled
     }
 
     fn is_end_stream(&self) -> bool {
-        self.inner.is_end_stream()
+        self.body().as_ref().is_none_or(|b| b.is_end_stream())
     }
 
     fn size_hint(&self) -> SizeHint {
-        self.inner.size_hint()
+        self.body()
+            .as_ref()
+            .map_or_else(|| SizeHint::with_exact(0), |b| b.size_hint())
     }
+}
+
+/// How long a refused request's body is given to arrive whole, when the connection holds it already or is about to (a small body
+/// sent with its header block): past that the body is still on its way and the connection is closed after the answer.
+const BODY_DRAIN: Duration = Duration::from_millis(100);
+
+/// Reads a request body to its end; false when it fails.
+async fn drain(slot: &Slot) -> bool {
+    std::future::poll_fn(|cx| {
+        let mut body = slot.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(inner) = body.as_mut() else {
+            return Poll::Ready(true);
+        };
+        loop {
+            match Pin::new(&mut *inner).poll_frame(cx) {
+                Poll::Ready(None) => return Poll::Ready(true),
+                Poll::Ready(Some(Err(_))) => return Poll::Ready(false),
+                Poll::Ready(Some(Ok(_))) => {}
+                Poll::Pending => return Poll::Pending,
+            }
+        }
+    })
+    .await
 }
 
 /// A response body that tells the connection when it has been sent, or dropped with the connection.
@@ -431,7 +508,7 @@ fn keeps_alive(req: &Request<Incoming>) -> bool {
 const REQUEST_TIMEOUT: &[u8] =
     b"HTTP/1.1 408 Request Timeout\r\nconnection: close\r\ncontent-length: 0\r\n\r\n";
 
-// @spec DSRV-HTTP-002, DSRV-HTTP-004, DSRV-HTTP-005, DSRV-HTTP-007
+// @spec DSRV-HTTP-002, DSRV-HTTP-004, DSRV-HTTP-005, DSRV-HTTP-007, DSRV-HTTP-008, DSRV-HTTP-009
 // DSRV-HTTP-004: the 60 s header limit and the 300 s request limit, both on the LAN listener alone.
 async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
     let stream = Arc::new(stream);
@@ -448,6 +525,23 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
                 state.headers_done();
                 let kept_alive = keeps_alive(&req);
                 let mut resp = handle(&shared, &state, req).await;
+                let body = state.take_body();
+                // A gate refusal is written without reading the request's body. A body that has not arrived whole then ends the
+                // connection, and the answer says so (DSRV-HTTP-009); a body that has is read and the connection is kept.
+                let refused = matches!(
+                    resp.status(),
+                    StatusCode::UNAUTHORIZED | StatusCode::TOO_MANY_REQUESTS
+                );
+                let mut kept_alive = kept_alive;
+                if kept_alive
+                    && refused
+                    && !resp.headers().contains_key(CONNECTION)
+                    && !state.body_complete(body).await
+                {
+                    resp.headers_mut()
+                        .insert(CONNECTION, HeaderValue::from_static("close"));
+                    kept_alive = false;
+                }
                 state.response_started();
                 if resp.status() == StatusCode::SWITCHING_PROTOCOLS {
                     state.upgraded();
@@ -482,15 +576,28 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
     if let Verdict::TimedOut = verdict {
         let _ = stream.try_write(REQUEST_TIMEOUT);
     }
-    if let (Verdict::TimedOut, Ok(mut s)) = (verdict, Arc::try_unwrap(stream)) {
-        // Let the 408 reach a client that is still sending, instead of resetting the connection under it.
-        let _ = s.shutdown().await;
-        let mut sink = [0u8; 1024];
-        let _ = tokio::time::timeout(Duration::from_millis(200), async {
-            while matches!(s.read(&mut sink).await, Ok(n) if n > 0) {}
-        })
-        .await;
+    if let (Verdict::TimedOut | Verdict::Wait, Ok(s)) = (verdict, Arc::try_unwrap(stream)) {
+        linger(s, shared.timeouts.linger, shared.timeouts.linger_bytes).await;
     }
+}
+
+/// Lets the 408, or the 413 or the refusal of a request whose body is unread (DSRV-HTTP-008, DSRV-HTTP-009), reach a client that is
+/// still sending, instead of resetting the connection under it: the write side is shut down, what the client sends is read and
+/// discarded until `time` has passed or `bytes` have been discarded, whichever comes first, and the socket is dropped. A connection
+/// its peer closed has nothing to read, so this ends at once.
+async fn linger(mut s: TcpStream, time: Duration, bytes: usize) {
+    let _ = s.shutdown().await;
+    let mut sink = [0u8; 4096];
+    let mut discarded = 0usize;
+    let _ = tokio::time::timeout(time, async {
+        while let Ok(n) = s.read(&mut sink).await {
+            discarded = discarded.saturating_add(n);
+            if n == 0 || discarded >= bytes {
+                break;
+            }
+        }
+    })
+    .await;
 }
 
 // ----------------------------------------------------------------------------------------------------------------- guards

@@ -95,9 +95,10 @@ pub fn build_app(
         voice_url: "http://127.0.0.1:8700".into(),
         upstream: Default::default(),
         viewers: cohost_dashboard::viewers::Viewers::new(
-            bus,
+            bus.clone(),
             cohost_dashboard::viewers::REPLY_TIMEOUT,
         ),
+        bus,
     }
 }
 

@@ -42,6 +42,14 @@ conformance("the /viewers routes that answer without memory", {}, (server) => {
     }
   });
 
+  // @spec DSRV-RTE-013, DASH-VIEWERS-008
+  test("a /viewers request whose publish fails, the server having no bus, is a 500 with no content type whose text begins `Error: `", async () => {
+    const r = await request(server().port, "/viewers", { headers: bearer });
+    assert.equal(r.status, 500);
+    assert.deepEqual(headersOf(r), {});
+    assert.ok(r.text.startsWith("Error: "), r.text);
+  });
+
   // @spec DASH-VIEWERS-007, DASH-SRV-CTRL-011
   test("a session cookie opens a /viewers route as it does any gated route: a read with no Origin or its own, a write with its own Origin only", async () => {
     const s = server();

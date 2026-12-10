@@ -943,14 +943,14 @@ async fn a_request_whose_client_goes_away_or_whose_publish_fails_leaves_nothing_
     assert_eq!(s.viewers.pending(), 0, "the entry went with its client");
 }
 
-// @spec DASH-VIEWERS-008, DSRV-RTE-007, DSRV-RTE-011
+// @spec DASH-VIEWERS-008, DSRV-RTE-007, DSRV-RTE-013
 #[tokio::test]
 async fn a_publish_failure_is_a_500_with_a_request_failed_line_and_leaves_nothing_pending() {
     let s = site().await;
     s.bus.set_fail_append(true);
     let r = s.call("GET", "/viewers", None).await;
     assert_eq!(r.status, 500);
-    assert!(!r.text().is_empty());
+    assert_eq!(r.text(), "Error: connect ECONNREFUSED 127.0.0.1:1");
     assert_eq!(r.header("content-type"), None);
     assert_eq!(s.failed_lines(), 1, "{}", s.log.text());
     assert_eq!(s.viewers.pending(), 0);

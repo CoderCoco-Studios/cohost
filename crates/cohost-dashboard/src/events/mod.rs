@@ -76,6 +76,19 @@ pub fn normalise(event_type: &str, payload: Json) -> Result<Json, Refusal> {
         .map_err(Refusal::Invalid)
 }
 
+/// What the routing patch schema of `packages/bus/src/events.ts` (`RoutingPatch`) returns for the `outputs` of a `POST /mouth/routing`: a
+/// record of output id to `{enabled?, gain_db?}` with no other member, or the issues it reports.
+// @spec DASH-SRV-ROUTE-002
+pub fn parse_routing_patch(outputs: Json) -> Result<Json, Vec<Issue>> {
+    catalog::routing_patch().parse(outputs)
+}
+
+/// Whether a value is a line id: the UUID version 4 that the `control` event's `id` member holds (`LineId` in `events.ts`).
+// @spec DASH-SAY-002
+pub fn is_line_id(value: &Json) -> bool {
+    schema::Schema::Uuid4.parse(value.clone()).is_ok()
+}
+
 /// The structure of the schema of an event type as data, as the fingerprint of `golden/events.mts` records the zod schema's.
 // @spec DSRV-EVT-016
 pub fn describe(event_type: &str) -> Option<serde_json::Value> {

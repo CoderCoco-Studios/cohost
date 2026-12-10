@@ -4,11 +4,11 @@ The dashboard's HTTP server, gate, feed, avatar relay and config recovery mode a
 
 ## Status
 
-**PARTIAL** — 354 specs: 343 implemented, 9 gaps, 2 deferred.
+**PARTIAL** — 361 specs: 349 implemented, 10 gaps, 2 deferred.
 
-Built, in `crates/cohost-dashboard`: every route of the Node server, on both listeners and in config recovery mode; the bus event schemas, the `/ws` feed, the avatar relay, the stack service with its actions, build log and credentials re-delivery, the settings, config and secret writes, the model store, the start path with its location guard, the shutdown and the binary. The conformance suite runs the same assertions against the Node server and the binary (`mise run test:conformance`, run by CI), and against the binary alone with the Node server's answers read from checked-in files (`mise run test:conformance --only rust`, DSRV-PAR-010 to DSRV-PAR-017). The unlock-link CLI carries its own copies of the server rules it used to import and is held to them and to the crate by one table of cases (DSRV-CUT-004 to DSRV-CUT-006).
+Built, in `crates/cohost-dashboard`: every route of the Node server, on both listeners and in config recovery mode; the bus event schemas, the `/ws` feed, the avatar relay, the stack service with its actions, build log and credentials re-delivery, the settings, config and secret writes, the model store, the start path with its location guard, the shutdown and the binary. The conformance suite runs the same assertions against the Node server and the binary (`mise run test:conformance`, run by CI), and against the binary alone with the Node server's answers read from checked-in files (`mise run test:conformance --only rust`, run by CI after the both-servers run, DSRV-PAR-010 to DSRV-PAR-022); a body that is a repository file or a generated schema or manifest is recorded as a token naming it, so the files do not change with a build. The unlock-link CLI carries its own copies of the server rules it used to import and is held to them and to the crate by one table of cases (DSRV-CUT-004 to DSRV-CUT-007).
 
-Open (the `[ ]` specs): the parity umbrella specs DSRV-PAR-001 to -004 (marked when every leaf has a crate test, a conformance case, a crate test per module and reworded leaf text), DSRV-GATE-001 and -002 (the record is below and the script's unit tests hold its reading and comparison; see the owner notes) and DSRV-CUT-001 to -003 (the cutover: `unlock-link.ts` already stands alone, DSRV-CUT-006, but the directory holds the server's files until the cutover deletes them). Deferred: DSRV-PROC-010 (whether a shutdown waits for a credentials delivery) and DSRV-DEF-001 (the pinned and redrawn unlock line, after the cutover). The Node server stays the only server the owner runs until the cutover (DSRV-ORD-001).
+Open (the `[ ]` specs): the parity umbrella specs DSRV-PAR-001 to -004 (marked when every leaf has a crate test, a conformance case, a crate test per module and reworded leaf text), DSRV-PAR-023 (after the cutover a blessing rewrites the recorded files from the binary), DSRV-GATE-001 and -002 (the record is below and the script's unit tests hold its reading and comparison; see the owner notes) and DSRV-CUT-001 to -003 (the cutover: `unlock-link.ts` already stands alone, DSRV-CUT-006, but the directory holds the server's files until the cutover deletes them). Deferred: DSRV-PROC-010 (whether a shutdown waits for a credentials delivery) and DSRV-DEF-001 (the pinned and redrawn unlock line, after the cutover). The Node server stays the only server the owner runs until the cutover (DSRV-ORD-001).
 
 The parity audit of DSRV-PAR-001 (the method is in the design's test plan): of 632 server leaf ids, 291 are cited by a crate test, 14 are retired lines with no behavior, 320 describe the browser's code, the build tooling or the docs site, 1 stays in TypeScript (DASH-SHELL-UNL-007, the `dashboard:unlock` script that DSRV-CUT-003 keeps), 5 are deferred by DSRV-DEF-001 (DASH-SHELL-UNL-009 to -013, the pinned unlock line) and 1 is met in another way by design (DASH-AV-MDL-038: an upload answered mid-body closes after the bounded discard of DSRV-HTTP-008, 5 s or 1 MiB, where the leaf says 2 s; DSRV-RTE-102). No server behavior is missing. The cutover is to reword DASH-AV-MDL-038, move DASH-SHELL-UNL-009 to -013 under the deferral and then mark DSRV-PAR-001.
 
@@ -39,12 +39,12 @@ The leaf specs' `<!-- test: services/dashboard/test/... -->` notes name 55 TypeS
 - docs/intent/dashboard-server/dashboard-server-design.md
 
 ### EARS
-- docs/intent/dashboard-server/dashboard-server-specs.md (354 specs, prefix `DSRV`: 343 `[x]`, 9 `[ ]`, 2 `[D]`)
+- docs/intent/dashboard-server/dashboard-server-specs.md (361 specs, prefix `DSRV`: 349 `[x]`, 10 `[ ]`, 2 `[D]`)
 
 ### Tests
 - crates/cohost-dashboard/tests/, one file per module or route group: `access`, `applied`, `args`, `avatar_frames`, `body`, `build_log`, `callsite_interest`, `config`, `deliver`, `docs`, `events`, `feed`, `files`, `guards`, `handle`, `heartbeat`, `http_parser` (what hyper's parser decides, on each listener), `inject`, `js`, `listener_limits` (the 60 s and 300 s limits of the LAN and recovery listeners, on the paused tokio clock), `listeners`, `locations`, `logging`, `model_routes`, `model_upload`, `models`, `opener`, `process_log`, `publish`, `reads`, `recovery` (the recovery handler over a store broken four ways), `recovery_listener`, `recovery_review`, `recovery_routes` (the three `/recovery` routes of normal mode), `redis_bus` (skips without a Redis, runs in CI), `relay`, `relay_socket`, `routes`, `secrets`, `settings`, `sources`, `stack`, `stack_actions`, `stack_log_route`, `stack_record`, `stack_record_log`, `start`, `start_binary`, `terminal`, `terminal_golden`, `upstreams`, `urls`, `viewers`, `writes`, `ws`. `common/` holds the raw HTTP client, the fixtures, the fake bus and clock, `fake_upstream.rs` and `BusyWaits` (the recorder of a save's waits on a busy store); `recovery_site/` is the recovery rig; `golden/` holds the recorded corpora (the TypeScript logger's lines and log-file scenarios, the event schemas and their fingerprints and the avatar-frame corpus, the JavaScript whitespace table, the model head cases, the build terminal's frames) and the scripts that regenerate them.
 - services/dashboard/test/models-golden.test.ts, event-schemas-golden.test.ts, logging-golden.test.ts and build-terminal-diff.test.ts regenerate or replay the corpora and fail when a committed file differs.
-- services/dashboard/test/conformance-record.test.ts (the recorder, the recorded files' format and contents, the Redis cases' independence of them), services/dashboard/test/unlock-link-cases.test.ts and crates/cohost-dashboard/tests/unlock_link_cases.rs (the table of `golden/unlock-link-cases.json`, DSRV-CUT-004 to DSRV-CUT-006).
+- services/dashboard/test/conformance-record.test.ts (the recorder, the recorded files' format and contents, the Redis cases' independence of them), services/dashboard/test/unlock-link-cases.test.ts and crates/cohost-dashboard/tests/unlock_link_cases.rs (the table of `golden/unlock-link-cases.json`, DSRV-CUT-004 to DSRV-CUT-007).
 - services/dashboard/test/conformance/ (`daemon.ts`, `http.ts`, `suite.ts`, `recorded.ts` with the checked-in answers under `recorded/`, `redis.ts`, `projections.ts`, `feed-client.ts`, `relay-client.ts`, `models-files.ts`, `store-raw.ts` and the cases `basics`, `bind`, `body`, `config`, `docs`, `feed`, `feed-redis`, `guards`, `inject`, `lan`, `listeners`, `models`, `models-upload`, `open`, `reads`, `recovery`, `recovery-routes`, `relay`, `route-matrix`, `secrets`, `settings`, `stack-actions`, `static`, `unlock`, `upstreams`, `viewers`, `writes`): black-box cases that start the Node server and the binary as child processes and hold both to the same assertions. The cases that need a Redis run only where `COHOST_CONFORMANCE_REDIS_URL` names one, as CI does.
 - packages/config/test/dashboard-server-layout.test.ts (DSRV-LAY-001, DSRV-ORD-001).
 
@@ -147,12 +147,12 @@ Each is a spec line of its own or a decision in the design; the conformance suit
 
 Every TypeScript test file under `services/dashboard/test/` (not `conformance/`), by what becomes of it at the cutover. The mapping is by the specs each file cites: every spec a "Ported" file cites is cited by a crate test (`@spec` in `crates/cohost-dashboard/tests` or a `#[cfg(test)]` module of `src`), except the ids each row names, which belong to the page, the store, the config or control crates or are retired; case-by-case equivalence is audited only for the rows marked **NO PORT**. The 65 files under `test/ui` test the page and the dev server's UI code, which the cutover keeps unchanged. The helper files `control-fixture.ts`, `store-fixture.ts`, `started.ts`, `terminal-fixture.ts`, `models-rig.ts` and `relay-rig.ts` import deleted server files and go with their tests; `host-spellings.ts` imports nothing of the server and is imported by the conformance suite's `guards.test.ts`, so it stays.
 
-Of the 63 files: 52 are ported, 7 stay (they test code the cutover keeps: `scripts/dev`, `ui/`, `mise.toml`, `packages/bus`, `packages/config`, Docker), 1 retires with its generator (`models-golden.test.ts`) and 3 have a part with no port.
+Of the 65 files: 53 are ported, 9 stay (they test code the cutover keeps: `scripts/dev`, `ui/`, `mise.toml`, `packages/bus`, `packages/config`, Docker, the conformance recorder, the unlock-link CLI), 1 retires with its generator (`models-golden.test.ts`) and 2 have a part with no port.
 
 **Gaps (NO PORT).**
 
 1. `pinned-line.test.ts` (15 test calls) and the pinned-line wiring of `pinned-wiring.test.ts` (13): the pinned, redrawn unlock line of DASH-SHELL-UNL-009 to -013. Deferred by DSRV-DEF-001; the crate prints the link as a plain line, so there is nothing to test until the line is built.
-2. `unit-contract.test.ts` (4 test calls, 12 units, MOD-MAN-010): for each unit of the manifest it checks that each declared section answers an etag and refuses a stale `PUT` with 409 (the crate's `config.rs` loops over the manifest for this), that `restart` reaches the lifecycle controller for that unit alone, and that each declared test input is accepted while the unit is up and refused 409 while it is down or unknown. No crate test cites MOD-MAN-010 or loops over every unit for the last two; the crate tests them for the units its cases name. A loop over `service_manifest()` through the two routes is a handful of cases and the one piece of porting left.
+
 
 Also to be moved before the cutover deletes their files: the three `freshUnlockLink` and `dashboard:unlock` cases of `recovery-start.test.ts` test the kept `unlock-link.ts`, and the unlock-link cases of `args.test.ts` are covered by the table of DSRV-CUT-004 to DSRV-CUT-006.
 
@@ -162,6 +162,7 @@ Also to be moved before the cutover deletes their files: the three `freshUnlockL
 | `args.test.ts` | 4 | `args.rs`, `start_binary.rs`; the unlock arguments: `unlock_link_cases.rs` | Ported |
 | `body.test.ts` | 5 | `body.rs` | Ported |
 | `build-terminal-diff.test.ts` | 3 | `terminal_golden.rs`, `terminal.rs` | Ported; the TypeScript half replays `src/build-log.ts`, so it retires with it and the golden file stays |
+| `conformance-record.test.ts` | 14 | - | Stays: tests the conformance suite's recorder and the recorded files (DSRV-PAR-010 to DSRV-PAR-022); after the cutover it runs over the binary's blessing (DSRV-PAR-023) |
 | `control.test.ts` | 22 | `stack_actions.rs`, `stack_routes.rs`, `writes.rs`, `sources.rs` | Ported; CFG-ENV-008 and CTRL-STACK-001 are the config and control crates' (no dashboard crate test cites them) |
 | `dashboard-bench.test.ts` | 3 | - | Stays: tests `scripts/dev/dashboard-bench-record.ts` |
 | `deliver.test.ts` | 7 | `deliver.rs` | Ported |
@@ -203,7 +204,7 @@ Also to be moved before the cutover deletes their files: the three `freshUnlockL
 | `routing.test.ts` | 4 | `writes.rs` | Ported |
 | `say-body.test.ts` | 9 | `writes.rs` | Ported |
 | `secrets.test.ts` | 26 | `secrets.rs` | Ported (DASH-SHELL-ACC-004 is the page's) |
-| `service.test.ts` | 8 | `handle.rs`, `access.rs`, `listeners.rs`, `start.rs` | Ported (CFG-SCH-041, the `allowed_hosts` schema, is the config crate's) |
+| `service.test.ts` | 8 | `handle.rs`, `access.rs`, `listeners.rs`, `start.rs`, `sources.rs` (the crate reads no environment variable but an allow-list's, and no port variable) | Ported (CFG-SCH-041, the `allowed_hosts` schema, is the config crate's) |
 | `settings.test.ts` | 34 | `config.rs`, `settings.rs` | Ported (DASH-SET-033 is the page's, MOD-MAN-002 the manifest's) |
 | `stack-derived.test.ts` | 6 | `stack.rs` | Ported |
 | `stack-lock.test.ts` | 6 | `stack_actions.rs`, `stack.rs` | Ported |
@@ -216,7 +217,8 @@ Also to be moved before the cutover deletes their files: the three `freshUnlockL
 | `tools-feed.test.ts` | 10 | `ws.rs`, `feed.rs` | Ported |
 | `tools-secrets.test.ts` | 14 | `secrets.rs` | Ported |
 | `tools.test.ts` | 18 | `writes.rs`, `inject.rs` | Ported |
-| `unit-contract.test.ts` | 4 | `config.rs` (each declared section: etag and stale `PUT`) | **NO PORT** for the per-unit restart case and the per-unit inputs case (MOD-MAN-010): no crate test loops over every unit of the manifest through `POST /services/<id>/restart` and `/inject/event` |
+| `unit-contract.test.ts` | 4 | `config.rs` (each declared section: etag and stale `PUT`), `stack_actions.rs` (`restart` of every application unit reaches the controller for that unit alone), `inject.rs` (every declared input of every application unit: 202 while up, 409 while down or unknown) | Ported (MOD-MAN-010 is cited by the last two, which loop over `service_manifest()`) |
+| `unlock-link-cases.test.ts` | 3 | `unlock_link_cases.rs` | Stays: at the cutover it drops the assertions about the original modules (`args.ts`, `access.ts`, `recovery.ts`), which are gone, and keeps the golden file held to the CLI and the CLI's import list |
 | `unlock.test.ts` | 25 | `access.rs`, `recovery.rs` | Ported (DASH-SHELL-ACC-004 and -007 are the page's, CTRL-RUNTIME-017 the store's) |
 | `uploads.test.ts` | 3 | `uploads.rs`, `inject.rs` | Ported |
 | `viewers.test.ts` | 18 | `viewers.rs` | Ported |

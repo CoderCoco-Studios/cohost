@@ -10,6 +10,9 @@
  */
 import { connect, type Socket } from "node:net";
 
+/** A value `JSON.stringify` keeps whole: a function member would be dropped from a body, so the type refuses it (an `undefined` member is dropped on purpose and allowed). */
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json | undefined };
+
 export interface Reply {
   status: number;
   /** Header names lower-cased, each with every value it came with, in order. */

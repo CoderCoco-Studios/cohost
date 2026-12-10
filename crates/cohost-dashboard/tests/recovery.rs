@@ -91,7 +91,7 @@ async fn get_recovery_with_invalid_settings_lists_every_failing_key_the_actions_
     // The members of a problem, in the order the Node handler writes them.
     let first = by("llm.temperature");
     let keys: Vec<&String> = first.as_object().unwrap().keys().collect();
-    assert_eq!(keys, ["path", "message", "section", "sensitive", "actions"]);
+    assert_eq!(keys, ["path", "message", "sensitive", "section", "actions"]);
     let top: Vec<&String> = st.as_object().unwrap().keys().collect();
     assert_eq!(top, ["active", "cause", "etag", "problems", "backups", "gated"]);
     assert_eq!(site.db(), before, "a read writes nothing");
@@ -804,9 +804,14 @@ fn the_recovery_port_and_allowed_hosts_come_from_the_stored_dashboard_section_wh
 async fn recovery_mode_is_left_once_when_the_answer_that_found_the_store_usable_is_sent_or_its_client_is_gone() {
     use tower::ServiceExt;
     let paths = broken(Cause::Invalid, true, |_| {});
-    let mut llm = serde_json::Map::new();
-    llm.insert("model".into(), json!("test-model"));
-    raw_section(&paths.data, "llm", &Value::Object(llm));
+    let stored: String = rusqlite::Connection::open(cohost_store::paths::store_file(&paths.data))
+        .unwrap()
+        .query_row("SELECT doc FROM sections WHERE path = 'llm'", [], |r| r.get(0))
+        .unwrap();
+    let mut llm: Value = serde_json::from_str(&stored).unwrap();
+    llm.as_object_mut().unwrap().remove("temperature");
+    llm.as_object_mut().unwrap().remove("retired_key");
+    raw_section(&paths.data, "llm", &llm);
     let notices = Default::default();
     let valid = cohost_dashboard::recovery::Valid::new();
     let (deps, _, _) = deps_over(&paths, &Opts::default(), &notices, &valid);

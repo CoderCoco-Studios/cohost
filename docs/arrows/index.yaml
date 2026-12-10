@@ -449,7 +449,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [config, event-bus, control-plane, settings-store, shared-runtime]
     detail: dashboard/server.md
-    next: "93 specs: 93 [x], 0 [ ], 0 [D]. Open: none."
+    next: "93 specs: 92 [x], 1 [ ], 0 [D]. Open: DASH-SRV-CTRL-004, which lists the desktop app's POST /app/raise among the routes outside the gate."
     drift: null
 
   dashboard/host:
@@ -461,7 +461,7 @@ arrows:
     blocks: []
     blockedBy: [config, control-plane, settings-store]
     detail: dashboard/host.md
-    next: "103 specs: 103 [x], 0 [ ], 0 [D]. Open: none."
+    next: "103 specs: 102 [x], 1 [ ], 0 [D]. Open: DASH-HOST-RCV-010, which excepts `/app/` paths from the recovery 503 (dashboard-server DSRV-EMB-013)."
     drift: null
 
   dashboard/shell:
@@ -473,7 +473,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [control-plane, settings-store]
     detail: dashboard/shell.md
-    next: "70 specs: 65 [x], 0 [ ], 5 [D]. Deferred: DASH-SHELL-UNL-009 to -013, the pinned unlock line (dashboard-server DSRV-DEF-001). The visual checks are the design's Manual verification."
+    next: "70 specs: 64 [x], 1 [ ], 5 [D]. Open: DASH-SHELL-UNL-001, which names the exception for a caller that withholds the unlock line (dashboard-server DSRV-EMB-001). Deferred: DASH-SHELL-UNL-009 to -013, the pinned unlock line (dashboard-server DSRV-DEF-001). The visual checks are the design's Manual verification."
     drift: null
 
   dashboard/settings:
@@ -557,7 +557,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "187 specs: 184 [x], 3 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330) and DEPLOY-NET-006."
+    next: "188 specs: 184 [x], 4 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330) and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet."
     drift: null
 
   docs-site:
@@ -593,7 +593,7 @@ arrows:
     blocks: [desktop-app]
     blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
     detail: dashboard-server.md
-    next: "361 specs: 357 [x], 2 [ ], 2 [D]. The binary in crates/cohost-dashboard serves every route on both listeners and in config recovery mode, the /ws feed, the avatar relay, the stack service and the start path; mise run dashboard builds and starts it; services/dashboard/src holds unlock-link.ts alone, which carries its own copies of the address and argument rules, held to them and to the crate by one table of cases; the conformance suite (services/dashboard/test/conformance, mise run test:conformance) runs the binary alone against the recorded files, which --bless rewrites and CI refuses to. Open: DSRV-GATE-001 and -002; deferred DSRV-PROC-010 and DSRV-DEF-001. The route table, the stated differences and the owner notes are in dashboard-server.md."
+    next: "386 specs: 337 [x], 47 [ ], 2 [D]. The crate crates/cohost-dashboard serves every route on both listeners and in config recovery mode, the /ws feed, the avatar relay, the stack service and the start path; the crate still defines the standalone executable that mise run dashboard starts and the conformance suite runs, which the specs replace with the desktop app's windowless build; services/dashboard/src holds unlock-link.ts alone, which carries its own copies of the address and argument rules, held to them and to the crate by one table of cases; the conformance suite (services/dashboard/test/conformance, mise run test:conformance) runs that program alone against the recorded files, which --bless rewrites and CI refuses to. Open: DSRV-GATE-001 and -002; the embedding surface DSRV-EMB-001 to -019; the library with no binary (DSRV-LAY-001, DSRV-ORD-001 to -004, DSRV-CUT-002, DSRV-CUT-008, DSRV-PAR-005) and the rules whose required behaviour changed with the move to the app's main (DSRV-LAY-002, DSRV-PROC-004, -012, -013, DSRV-RTE-117, DSRV-START-002, -003, -006, -008, -010, -011, DSRV-LOC-002, -007, -010, -011, -020, -021, -022); deferred DSRV-PROC-010 and DSRV-DEF-001. The route table, the stated differences and the owner notes are in dashboard-server.md."
     drift: null
 
   desktop-app:
@@ -605,7 +605,7 @@ arrows:
     blocks: [deployment]
     blockedBy: [dashboard-server, dashboard/server, dashboard/host, dashboard/shell]
     detail: desktop-app.md
-    next: "47 specs: 0 [x], 46 [ ], 1 [D]. Design and specs written for #365. Code: crates/cohost-desktop, the decisions that need no Tauri and no server (arguments, window address, navigation policy, start, close and stop rules), with its Rust tests; the shell, the server and the build are not written, so no spec is marked. Tests: crates/cohost-desktop/tests/ and packages/config/test/desktop-app-build.test.ts (DESK-BLD-001 to DESK-BLD-007), todo until the app epic except the ignore rule of DESK-BLD-007 and the pin rules of DESK-BLD-004. The app is the last of three epics (#416 crates, #417 Rust dashboard server), so nothing here is built until the server exists. `mise run app` replaces `mise run dashboard` outright in the app epic, which changes deployment's start-task specs."
+    next: "74 specs: 0 [x], 73 [ ], 1 [D]. Design and specs written for #365: one binary `cohost` built with or without the `window` feature, every rule decided outside Tauri against a window trait. Code: crates/cohost-desktop, the decisions that need no Tauri and no server (arguments, window address, navigation policy, start, close and stop rules), with its Rust tests; the binary, the window trait, the Tauri code, the library calls (dashboard-server DSRV-EMB) and the build are not written, so no spec is marked. Tests: crates/cohost-desktop/tests/ and packages/config/test/desktop-app-build.test.ts (DESK-BLD-001 to DESK-BLD-007), todo until the app epic except the ignore rule of DESK-BLD-007 and the pin rules of DESK-BLD-004. The app is the last of three epics (#416 crates, #417 Rust dashboard server), so nothing here is built until the server exists. `mise run app` replaces `mise run dashboard` outright in the app epic, which changes deployment's start-task specs."
     drift: null
 
   settings-store:

@@ -200,3 +200,32 @@ fn a_pid_that_names_no_process_counts_as_gone_whatever_its_value() {
         g.release();
     }
 }
+
+// @spec CTRL-LOCK-001
+#[test]
+fn a_lock_that_cannot_be_taken_keeps_its_failing_step_its_path_and_its_io_error_beside_the_text_try_acquire_returns()
+ {
+    use cohost_control::lock::LockStep;
+    let (_r, dir, _file) = dirs();
+    let blocker = dir.parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(blocker.parent().unwrap()).unwrap();
+    std::fs::write(&blocker, "a file").unwrap();
+    let lock = LifecycleLock::new(opts("dashboard", &dir, 4242));
+    let Err(e) = lock.try_acquire_detailed("launch") else {
+        panic!("a directory below a file cannot be made");
+    };
+    assert_eq!(e.step, LockStep::CreateDir);
+    assert_eq!(e.path, dir);
+    assert_eq!(
+        e.source.as_ref().unwrap().raw_os_error(),
+        Some(libc::ENOTDIR)
+    );
+    let Err(text) = lock.try_acquire("launch") else {
+        panic!("the same failure");
+    };
+    assert_eq!(text, e.to_string());
+    assert_eq!(
+        text,
+        format!("cannot create {}: {}", dir.display(), e.source.unwrap())
+    );
+}

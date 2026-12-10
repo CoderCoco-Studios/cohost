@@ -322,7 +322,7 @@ pub struct StackController<E, S> {
 }
 
 /// What a caller wraps around the controller's own status reads, as a subclass of the TypeScript controller overrides `status` and
-/// `statusWithRestarts` (CTRL-STACK-058).
+/// `statusWithRestarts` (CTRL-STACK-058). The launch's removal probe and the plain read inside `status_with_restarts` are no such read.
 pub trait StatusHooks: Send + Sync {
     /// Runs one status read of the controller's own, `status` (the launch readiness wait's and a restart-all's included), and may
     /// serialise it and take its result.
@@ -597,7 +597,8 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
             .map(|s| s.service)
             .filter(|s| plan.derivation.iter().any(|d| d.service == *s && !d.on))
             .collect();
-        let st = self.status().await;
+        // The plain read: the removal probe is not one of the reads the hooks observe (CTRL-STACK-058).
+        let st = self.plain_status().await;
         if !st.docker.ok {
             let names = if off.is_empty() {
                 "none".to_string()

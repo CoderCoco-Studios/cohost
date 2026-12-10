@@ -638,6 +638,46 @@ async fn before_up_the_containers_of_services_derived_off_are_removed_in_manifes
     );
 }
 
+/// Counts the reads that reach each hook.
+struct CountingHooks(Mutex<Vec<&'static str>>);
+
+impl cohost_control::stack::StatusHooks for CountingHooks {
+    fn observed<'a>(
+        &'a self,
+        read: BoxFuture<'a, cohost_control::stack::StackStatus>,
+    ) -> BoxFuture<'a, cohost_control::stack::StackStatus> {
+        self.0.lock().unwrap().push("observed");
+        read
+    }
+    fn exclusive<'a>(
+        &'a self,
+        read: BoxFuture<'a, cohost_control::stack::StackStatus>,
+    ) -> BoxFuture<'a, cohost_control::stack::StackStatus> {
+        self.0.lock().unwrap().push("exclusive");
+        read
+    }
+}
+
+// @spec CTRL-STACK-058, CTRL-STACK-034
+#[tokio::test]
+async fn in_a_whole_launch_the_removal_probe_reaches_no_hook_and_each_read_of_the_readiness_wait_goes_through_observed()
+ {
+    let present = rows(&[("redis", "running", "healthy"), ("eyes", "exited", "")]);
+    let starting = rows(&[("redis", "running", "starting"), ("ollama", "running", "")]);
+    let h = harness(Opts {
+        ps_answers: vec![Ok(present), Ok(starting), Ok(ready())],
+        provision: Some(off_engines()),
+        ..Default::default()
+    });
+    let hooks = Arc::new(CountingHooks(Mutex::default()));
+    let stack = h.stack.with_status_hooks(hooks.clone());
+    assert!(stack.launch().await.ok);
+    let calls = h.calls.lock().unwrap().clone();
+    assert_eq!(kinds(&calls), ["ps", "rm", "up", "ps", "ps"]);
+    // Three plain reads in all: the removal probe (not observed) and the wait's two (observed).
+    assert_eq!(*hooks.0.lock().unwrap(), ["observed", "observed"]);
+}
+
 struct CountingProvision {
     inner: Arc<dyn Provisioner + Send + Sync>,
     delivered: Arc<AtomicUsize>,

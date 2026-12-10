@@ -6,7 +6,6 @@
 //! No test here runs a program: every status comes from a fake `StackOps` or a scripted `Exec`, the real executor is built only in
 //! the refusal's tests and is never given a probe, and no test starts the server with `StackConfig::process`.
 mod common;
-use common::free_port;
 use cohost_control::compose::{
     OPTIONAL_SERVICES, ServiceDerivation, StackReader, derive_optional_services,
 };
@@ -30,6 +29,7 @@ use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::error::StoreError;
 use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
 use common::fake_bus::FakeBus;
+use common::free_port;
 use futures_util::FutureExt;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;

@@ -7,7 +7,6 @@
 //! scripted `Exec` (`StackConfig::with_exec`): nothing builds `StackConfig::process`, nothing here starts a process, and no test names
 //! `docker` to anything but the scripted executor's answer.
 mod common;
-use common::free_port;
 use cohost_control::build_events::BuildEvent;
 use cohost_control::controller::{ActionOptions, ControlResult, LifecycleAction, RuntimeResult};
 use cohost_control::exec::{Exec, ExecError, ExecOptions, ExecOutput};
@@ -27,6 +26,7 @@ use cohost_dashboard::stack::{
 use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
 use common::fake_bus::FakeBus;
+use common::free_port;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -359,7 +359,10 @@ fn application_units() -> Vec<&'static cohost_control::manifest::ServiceDef> {
         .filter(|u| u.pnpm_filter.is_some())
         .collect();
     assert_eq!(units.len(), 12, "one row for each application unit");
-    assert!(units.iter().any(|u| u.id == "tools"), "the tools unit has a row");
+    assert!(
+        units.iter().any(|u| u.id == "tools"),
+        "the tools unit has a row"
+    );
     for u in &units {
         assert!(
             !u.config.is_empty() && !u.test.inputs.is_empty(),

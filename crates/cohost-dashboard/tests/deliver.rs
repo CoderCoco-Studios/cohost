@@ -6,7 +6,6 @@
 //! (`StackConfig::with_exec`); nothing builds `StackConfig::process`. Every secret value is `test-value-1`, every file is under a
 //! temporary directory, and the tests order their tasks with notifications and a bounded wait, never with a sleep.
 mod common;
-use common::free_port;
 use cohost_control::compose::StackRead;
 use cohost_control::controller::{ActionOptions, ControlResult, LifecycleAction, RuntimeResult};
 use cohost_control::docker::DOCKER_NOT_FOUND;
@@ -27,6 +26,7 @@ use cohost_dashboard::stack::{Refusal, StackConfig, StackOps, StackService, Stac
 use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
 use common::fake_bus::FakeBus;
+use common::free_port;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;

@@ -1084,7 +1084,13 @@ async fn each_declared_input_of_each_application_unit_is_accepted_while_it_is_up
             let down = site_with(&beats).await;
             for input in u.test.inputs {
                 let (refused, named) = feed_input(&down, u.id, input).await;
-                assert_eq!(refused.status, 409, "{}/{input} while {state}: {}", u.id, refused.text());
+                assert_eq!(
+                    refused.status,
+                    409,
+                    "{}/{input} while {state}: {}",
+                    u.id,
+                    refused.text()
+                );
                 assert_eq!(
                     refused.text(),
                     format!(r#"{{"ok":false,"detail":"service not running: {named}"}}"#),
@@ -1092,9 +1098,19 @@ async fn each_declared_input_of_each_application_unit_is_accepted_while_it_is_up
                     u.id
                 );
                 let (accepted, _) = feed_input(&up, u.id, input).await;
-                assert_eq!(accepted.status, 202, "{}/{input} while up: {}", u.id, accepted.text());
+                assert_eq!(
+                    accepted.status,
+                    202,
+                    "{}/{input} while up: {}",
+                    u.id,
+                    accepted.text()
+                );
             }
-            assert!(down.entries().is_empty(), "{}: a refused injection publishes nothing", u.id);
+            assert!(
+                down.entries().is_empty(),
+                "{}: a refused injection publishes nothing",
+                u.id
+            );
         }
     }
 }

@@ -1,12 +1,12 @@
 //! The library's entry point over a real settings store (DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-003, DASH-HOST-006, DSRV-RTE-009).
 mod common;
-use common::free_port;
 use cohost_dashboard::args::DashboardFlags;
 use cohost_dashboard::listeners::Timeouts;
 use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
 use cohost_dashboard::server::Open;
 use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
+use common::free_port;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

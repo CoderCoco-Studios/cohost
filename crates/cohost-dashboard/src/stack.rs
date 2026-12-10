@@ -801,7 +801,7 @@ pub enum Refusal {
 /// `fs` error of the `mkdir` of the lock's directory or the `open` of its file, a `write` error with no path, or, when three attempts
 /// found the file there and none created it, `Error: cannot take the lifecycle lock <file>`. The two steps that only this lock
 /// implementation has (the directory's `open` and `flock` that serialise processes) are worded the same way.
-fn lock_error_text(e: &LockError) -> String {
+pub(crate) fn lock_error_text(e: &LockError) -> String {
     let syscall = match e.step {
         LockStep::Retries => return format!("Error: {e}"),
         LockStep::CreateDir => "mkdir",

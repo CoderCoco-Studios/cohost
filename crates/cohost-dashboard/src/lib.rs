@@ -26,6 +26,7 @@ pub mod opener;
 pub mod proxy;
 pub mod publish;
 pub mod reads;
+pub mod recovery;
 pub mod relay;
 pub mod relay_ws;
 pub mod routes;

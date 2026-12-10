@@ -218,7 +218,7 @@ async fn route(
     if let Some(r) = docs {
         return r;
     }
-    if let Some(r) = handle_unlock(app, method, headers, target).await {
+    if let Some(r) = handle_unlock(&app.gate, &app.links, method, headers, target).await {
         return r;
     }
     if let Some(r) = crate::reads::handle_reads(app, parts, &target.path).await {

@@ -1,7 +1,7 @@
 //! The gate and the unlock routes (DASH-SRV-CTRL-011, DASH-SHELL-UNL-002 to -008): the one function that decides every
 //! control-token gate, the session cookie, the unlock nonces and their three routes.
 use crate::guards::{Target, host_text, is_state_changing, latin1, origin_allowed, origin_text};
-use crate::routes::{App, Fail};
+use crate::routes::Fail;
 use axum::body::Body;
 use axum::http::header::{AUTHORIZATION, COOKIE, SET_COOKIE};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
@@ -12,12 +12,13 @@ use cohost_control::config::bearer_ok;
 use cohost_control::util::js_trim;
 use cohost_store::error::StoreError;
 use cohost_store::keys::Key;
-use cohost_store::store::Store;
+use cohost_store::store::{Store, peek_store};
 use cohost_store::token::{BearerChecker, BearerResult};
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use std::collections::VecDeque;
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The session cookie the unlock link sets (DASH-SHELL-UNL-003).
@@ -214,28 +215,75 @@ pub const BAD_LINK_PAGE: &str = r##"<!doctype html>
 </html>
 "##;
 
+/// Where the gate reads the verifier and the session key from: the open settings store, or, in config recovery mode, which has no open
+/// store, a read-only look at the store file and the session key its handler read while the stored settings alone were invalid
+/// (DSRV-RCV-005).
+enum Backing {
+    Store(Arc<Mutex<Store>>),
+    Recovery {
+        data_dir: PathBuf,
+        session: SessionCell,
+    },
+}
+
+/// The session key config recovery mode can use now: set by the handler's check, empty whenever the master key cannot be used
+/// (DASH-HOST-RCV-028).
+#[derive(Clone, Default)]
+pub struct SessionCell(Arc<Mutex<Option<Key>>>);
+
+impl SessionCell {
+    pub fn set(&self, key: Option<Key>) {
+        *lock(&self.0) = key;
+    }
+
+    pub fn get(&self) -> Option<Key> {
+        *lock(&self.0)
+    }
+}
+
 /// What the one gate checks against (DASH-SRV-CTRL-011): the settings store's token verifier and its session key.
 pub struct Gate {
-    store: Arc<Mutex<Store>>,
+    backing: Backing,
     checker: Arc<BearerChecker>,
 }
 
 impl Gate {
     pub fn new(store: Arc<Mutex<Store>>) -> Self {
         Gate {
-            store,
+            backing: Backing::Store(store),
             checker: Arc::new(BearerChecker::new()),
         }
     }
 
-    /// Checks a presented bearer value (DSRV-LAY-005): the store is locked to read the verifier before the check and to adopt the
-    /// listener key after a value verifies, the check itself is submitted to the checker's own thread, and this waits for its answer
-    /// holding no thread and no lock.
+    /// The gate of config recovery mode over the store file under `data_dir`, read through the store's read-only peek whatever else is
+    /// wrong with the store; its session key is the one `session` holds (DSRV-RCV-005).
+    pub fn for_recovery(data_dir: PathBuf, session: SessionCell) -> Self {
+        Gate {
+            backing: Backing::Recovery { data_dir, session },
+            checker: Arc::new(BearerChecker::new()),
+        }
+    }
+
+    /// Checks a presented bearer value (DSRV-LAY-005): the verifier is read before the check (the store locked for that read alone, or
+    /// the file peeked), the check itself is submitted to the checker's own thread, and this waits for its answer holding no thread and
+    /// no lock; after a value verifies the store is locked once more, only to keep the ears listener key it derives when it holds none
+    /// (config recovery mode has no store to keep it in).
+    // @spec DSRV-LAY-005, DSRV-RCV-005
     pub async fn verify(&self, token: &str) -> Result<BearerResult, StoreError> {
-        let store = self.store.clone();
-        let verifier = tokio::task::spawn_blocking(move || lock(&store).verifier_text())
-            .await
-            .map_err(|e| StoreError::new("internal", e.to_string()))??;
+        let verifier = match &self.backing {
+            Backing::Store(store) => {
+                let store = store.clone();
+                tokio::task::spawn_blocking(move || lock(&store).verifier_text())
+                    .await
+                    .map_err(|e| StoreError::new("internal", e.to_string()))??
+            }
+            Backing::Recovery { data_dir, .. } => {
+                let dir = data_dir.clone();
+                tokio::task::spawn_blocking(move || peek_store(&dir).and_then(|p| p.verifier))
+                    .await
+                    .map_err(|e| StoreError::new("internal", e.to_string()))?
+            }
+        };
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.checker.submit(verifier, token.to_string(), move |r| {
             let _ = tx.send(r);
@@ -243,9 +291,8 @@ impl Gate {
         let result = rx.await.map_err(|_| {
             StoreError::new("internal", "the bearer check ended without an answer")
         })??;
-        if result == BearerResult::Ok {
-            // The store is locked once more, only to keep the ears listener key a verified value derives when it holds none.
-            let (store, value) = (self.store.clone(), token.to_string());
+        if let (BearerResult::Ok, Backing::Store(store)) = (&result, &self.backing) {
+            let (store, value) = (store.clone(), token.to_string());
             tokio::task::spawn_blocking(move || lock(&store).adopt_listener_key(&value))
                 .await
                 .map_err(|e| StoreError::new("internal", e.to_string()))??;
@@ -258,13 +305,18 @@ impl Gate {
         self.checker.stop();
     }
 
-    /// The store's session key, `None` when none can be read.
+    /// The session key, `None` when none can be read.
     pub async fn session_key(&self) -> Option<Key> {
-        let store = self.store.clone();
-        tokio::task::spawn_blocking(move || lock(&store).session_key().ok().flatten())
-            .await
-            .ok()
-            .flatten()
+        match &self.backing {
+            Backing::Store(store) => {
+                let store = store.clone();
+                tokio::task::spawn_blocking(move || lock(&store).session_key().ok().flatten())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            Backing::Recovery { session, .. } => session.get(),
+        }
     }
 
     /// True when the request carries a valid session cookie, whatever its method and `Origin`.
@@ -273,7 +325,7 @@ impl Gate {
         session_valid(self.session_key().await.as_ref(), cookie.as_deref())
     }
 
-    /// The one decision of DASH-SRV-CTRL-011 over the store.
+/// The one decision of DASH-SRV-CTRL-011 over the store.
     pub async fn authorized(
         &self,
         method: &Method,
@@ -429,20 +481,21 @@ fn json_ok(value: serde_json::Value) -> Response {
 /// `GET /unlock?n=`, `POST /unlock/link` and `POST /unlock/forget`. `None` for any other request.
 // @spec DASH-SHELL-UNL-003, DASH-SHELL-UNL-004, DASH-SHELL-UNL-006, DASH-SHELL-UNL-008
 pub async fn handle_unlock(
-    app: &App,
+    gate: &Gate,
+    links: &UnlockLinks,
     method: &Method,
     headers: &HeaderMap,
     target: &Target,
 ) -> Option<Result<Response, Fail>> {
     match (method.as_str(), target.path.as_str()) {
         ("GET", "/unlock") => {
-            let ok = app.links.consume(target.param("n"));
+            let ok = links.consume(target.param("n"));
             // The browser the link already unlocked may open it again (a second click on the terminal line, a restored tab): it
             // goes on to its unlocked dashboard, keeping the session it holds.
-            if !ok && app.gate.has_session(headers).await {
+            if !ok && gate.has_session(headers).await {
                 return Some(redirect_home(None));
             }
-            let key = app.gate.session_key().await;
+            let key = gate.session_key().await;
             let Some(key) = key.filter(|_| ok) else {
                 return Some(Ok(with_headers(
                     StatusCode::BAD_REQUEST,
@@ -465,18 +518,18 @@ pub async fn handle_unlock(
         }
         ("POST", "/unlock/link") => {
             // The one gate: the token, or the session cookie of an unlocked browser minting a link for another (DASH-SRV-CTRL-011).
-            match pass(&app.gate, method, headers, true).await {
+            match pass(gate, method, headers, true).await {
                 Ok(Some(refusal)) => return Some(Ok(refusal)),
                 Ok(None) => {}
                 Err(e) => return Some(Err(e)),
             }
-            let base = app.links.base().unwrap_or_else(|| {
+            let base = links.base().unwrap_or_else(|| {
                 format!(
                     "http://{}",
                     host_text(headers).unwrap_or_else(|| "127.0.0.1".into())
                 )
             });
-            let nonce = match app.links.issue() {
+            let nonce = match links.issue() {
                 Ok(n) => n,
                 Err(e) => return Some(Err(Fail::Error(format!("Error: {e}")))),
             };

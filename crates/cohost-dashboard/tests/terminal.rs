@@ -97,26 +97,60 @@ fn cursor_up_and_erase_below_redraw_the_lines_the_renderer_drew_before() {
 
 // @spec DSRV-TERM-002, DSRV-TERM-004, DSRV-TERM-005
 #[test]
-fn each_cell_carries_the_escape_for_its_attributes_when_they_differ_from_the_cell_before() {
+fn each_cell_carries_the_shortest_escape_that_changes_the_attributes_of_the_cell_before() {
+    // From the default attributes: only what is set.
     assert_eq!(
         shown("\x1b[1;32mhi\x1b[0m there"),
-        format!("\x1b[0;1;32mhi{END} there{}", tail(1, "\x1b[1;9H"))
+        format!("\x1b[1;32mhi{END} there{}", tail(1, "\x1b[1;9H"))
     );
     assert_eq!(
         shown("\x1b[3;4;7mx"),
-        format!("\x1b[0;3;4;7mx{END}{}", tail(1, "\x1b[1;2H"))
+        format!("\x1b[3;4;7mx{END}{}", tail(1, "\x1b[1;2H"))
     );
     assert_eq!(
         shown("\x1b[38;5;196mA\x1b[91mB\x1b[0m\x1b[48;2;1;2;3mC\x1b[0m"),
         format!(
-            "\x1b[0;38;5;196mA\x1b[0;91mB\x1b[0;48;2;1;2;3mC{END}{}",
+            "\x1b[38;5;196mA\x1b[91mB\x1b[0;48;2;1;2;3mC{END}{}",
             tail(1, "\x1b[1;4H")
         )
     );
     assert_eq!(
         shown("\x1b[2mdim\x1b[0m"),
-        format!("\x1b[0;2mdim{END}{}", tail(1, "\x1b[1;4H"))
+        format!("\x1b[2mdim{END}{}", tail(1, "\x1b[1;4H"))
     );
+}
+
+// @spec DSRV-TERM-005
+#[test]
+fn an_attribute_is_changed_alone_and_the_attributes_are_reset_when_that_is_shorter() {
+    // Added or changed alone.
+    assert_eq!(shown("\x1b[1mA\x1b[3mB").split(END).next().unwrap(), "\x1b[1mA\x1b[3mB");
+    assert_eq!(shown("\x1b[31mA\x1b[32mB").split(END).next().unwrap(), "\x1b[31mA\x1b[32mB");
+    assert_eq!(
+        shown("\x1b[1;3mA\x1b[23mB").split(END).next().unwrap(),
+        "\x1b[1;3mA\x1b[23mB"
+    );
+    assert_eq!(
+        shown("\x1b[4;7;1mA\x1b[24mB\x1b[27mC").split(END).next().unwrap(),
+        "\x1b[1;4;7mA\x1b[24mB\x1b[27mC"
+    );
+    assert_eq!(
+        shown("\x1b[31;42;1mA\x1b[39mB\x1b[49mC").split(END).next().unwrap(),
+        "\x1b[1;31;42mA\x1b[39mB\x1b[49mC"
+    );
+    assert_eq!(
+        shown("\x1b[1;4mA\x1b[22mB").split(END).next().unwrap(),
+        "\x1b[1;4mA\x1b[22mB"
+    );
+    // Bold and dim are cleared together by 22: moving from one to the other is a reset and the attribute, which is the shorter.
+    assert_eq!(shown("\x1b[1mA\x1b[2mB").split(END).next().unwrap(), "\x1b[1mA\x1b[0;2mB");
+    // Several to clear: the reset and what stays is shorter than each one's off code.
+    assert_eq!(
+        shown("\x1b[3;4;31mA\x1b[0;4mB").split(END).next().unwrap(),
+        "\x1b[3;4;31mA\x1b[0;4mB"
+    );
+    // Back to the default attributes: the reset.
+    assert_eq!(shown("\x1b[1;31mA\x1b[0mB").split(END).next().unwrap(), "\x1b[1;31mA");
 }
 
 // @spec DSRV-TERM-004
@@ -133,7 +167,7 @@ fn blink_invisible_strikethrough_and_overline_are_not_held() {
 fn a_row_that_ends_in_attributes_resets_them_before_its_line_break() {
     assert_eq!(
         shown("\x1b[41mred\r\n\x1b[0mplain"),
-        format!("\x1b[0;41mred{END}\r\nplain{}", tail(2, "\x1b[2;6H"))
+        format!("\x1b[41mred{END}\r\nplain{}", tail(2, "\x1b[2;6H"))
     );
 }
 
@@ -240,9 +274,9 @@ fn a_full_size_terminal_written_6000_coloured_lines_serialises_the_newest_5020_r
     let rows: Vec<&str> = out.split("\r\n").collect();
     assert_eq!(rows.len(), SCROLLBACK + ROWS as usize);
     // 6,000 lines leave the screen's last row blank and 19 lines above it: the scrollback holds lines 981 to 5980.
-    assert_eq!(rows[0], format!("\x1b[0;3{}mline 981{END}", 1 + 981 % 6));
-    assert_eq!(rows[SCROLLBACK - 1], format!("\x1b[0;3{}mline 5980{END}", 1 + 5980 % 6));
-    assert_eq!(rows[SCROLLBACK + 18], format!("\x1b[0;3{}mline 5999{END}", 1 + 5999 % 6));
+    assert_eq!(rows[0], format!("\x1b[3{}mline 981{END}", 1 + 981 % 6));
+    assert_eq!(rows[SCROLLBACK - 1], format!("\x1b[3{}mline 5980{END}", 1 + 5980 % 6));
+    assert_eq!(rows[SCROLLBACK + 18], format!("\x1b[3{}mline 5999{END}", 1 + 5999 % 6));
     assert_eq!(rows[SCROLLBACK + 19], format!("{END}\x1b[20;1H"));
     // Only a quadratic walk over the scrollback would take this long.
     assert!(took < std::time::Duration::from_secs(10), "serialising took {took:?}");

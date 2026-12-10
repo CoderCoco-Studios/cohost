@@ -107,39 +107,79 @@ impl Pen {
         }
     }
 
-    /// The escape that sets exactly these attributes from any others.
+    /// The escape that sets exactly these attributes from any others: the reset and what is set.
     fn escape(self) -> String {
         if self == Pen::default() {
             return RESET.to_string();
         }
-        let mut s = String::from("\x1b[0");
-        for (on, code) in [
-            (self.bold, "1"),
-            (self.dim, "2"),
-            (self.italic, "3"),
-            (self.underline, "4"),
-            (self.inverse, "7"),
+        let mut params = vec!["0".to_string()];
+        self.set(Pen::default(), &mut params);
+        sgr(&params)
+    }
+
+    /// The parameters that move from `prev` to these attributes, each set or cleared singly. Bold and dim are cleared together by `22`,
+    /// so clearing one sets the other again when it stays.
+    fn set(self, prev: Pen, params: &mut Vec<String>) {
+        let clears_weight = (prev.bold && !self.bold) || (prev.dim && !self.dim);
+        if clears_weight {
+            params.push("22".into());
+        }
+        if self.bold && (clears_weight || !prev.bold) {
+            params.push("1".into());
+        }
+        if self.dim && (clears_weight || !prev.dim) {
+            params.push("2".into());
+        }
+        for (now, before, on, off) in [
+            (self.italic, prev.italic, "3", "23"),
+            (self.underline, prev.underline, "4", "24"),
+            (self.inverse, prev.inverse, "7", "27"),
         ] {
-            if on {
-                s.push(';');
-                s.push_str(code);
+            if now != before {
+                params.push((if now { on } else { off }).into());
             }
         }
-        colour(&mut s, self.fg, 30, 90, 38);
-        colour(&mut s, self.bg, 40, 100, 48);
-        s.push('m');
-        s
+        for (now, before, low, high, extended, off) in [
+            (self.fg, prev.fg, 30, 90, 38, "39"),
+            (self.bg, prev.bg, 40, 100, 48, "49"),
+        ] {
+            if now != before {
+                if now == Color::Default {
+                    params.push(off.into());
+                } else {
+                    colour(params, now, low, high, extended);
+                }
+            }
+        }
+    }
+
+    /// The shortest escape that moves a cell written in the attributes `prev` to these: the changes alone, or the reset and everything
+    /// set, whichever is shorter (the changes when they are as short).
+    fn escape_from(self, prev: Pen) -> String {
+        let reset = self.escape();
+        let mut params = Vec::new();
+        self.set(prev, &mut params);
+        let changes = sgr(&params);
+        if changes.len() <= reset.len() {
+            changes
+        } else {
+            reset
+        }
     }
 }
 
+fn sgr(params: &[String]) -> String {
+    format!("\x1b[{}m", params.join(";"))
+}
+
 /// A colour's parameters: the basic eight from `low`, the bright eight from `high`, the rest of the palette and RGB after `extended`.
-fn colour(s: &mut String, c: Color, low: u8, high: u8, extended: u8) {
+fn colour(params: &mut Vec<String>, c: Color, low: u8, high: u8, extended: u8) {
     match c {
         Color::Default => {}
-        Color::Idx(n) if n < 8 => s.push_str(&format!(";{}", low + n)),
-        Color::Idx(n) if n < 16 => s.push_str(&format!(";{}", high + n - 8)),
-        Color::Idx(n) => s.push_str(&format!(";{extended};5;{n}")),
-        Color::Rgb(r, g, b) => s.push_str(&format!(";{extended};2;{r};{g};{b}")),
+        Color::Idx(n) if n < 8 => params.push((low + n).to_string()),
+        Color::Idx(n) if n < 16 => params.push((high + n - 8).to_string()),
+        Color::Idx(n) => params.push(format!("{extended};5;{n}")),
+        Color::Rgb(r, g, b) => params.push(format!("{extended};2;{r};{g};{b}")),
     }
 }
 
@@ -163,7 +203,7 @@ fn row(screen: &vt100::Screen, r: u16, out: &mut String, pen: &mut Pen) {
         }
         let next = Pen::of(cell);
         if next != *pen {
-            out.push_str(&next.escape());
+            out.push_str(&next.escape_from(*pen));
             *pen = next;
         }
         if cell.has_contents() {

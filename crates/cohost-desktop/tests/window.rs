@@ -4,28 +4,28 @@ use cohost_desktop::window::{opener_command, window_url};
 // @spec DESK-WIN-001
 #[test]
 fn the_window_opens_on_the_host_address_and_the_dashboard_port() {
-    assert_eq!(window_url(None, 3000), "http://127.0.0.1:3000/");
+    assert_eq!(window_url(None, 4100), "http://127.0.0.1:4100/");
     assert_eq!(
-        window_url(Some("127.0.0.1"), 3000),
-        "http://127.0.0.1:3000/"
+        window_url(Some("127.0.0.1"), 4100),
+        "http://127.0.0.1:4100/"
     );
     assert_eq!(
         window_url(Some("192.168.1.5"), 4000),
         "http://192.168.1.5:4000/"
     );
     assert_eq!(
-        window_url(Some("streampc.local"), 3000),
-        "http://streampc.local:3000/"
+        window_url(Some("streampc.local"), 4100),
+        "http://streampc.local:4100/"
     );
 }
 
 // @spec DESK-WIN-001
 #[test]
 fn an_unspecified_address_is_shown_as_loopback_and_an_ipv6_address_is_bracketed() {
-    assert_eq!(window_url(Some("0.0.0.0"), 3000), "http://127.0.0.1:3000/");
-    assert_eq!(window_url(Some("::"), 3000), "http://[::1]:3000/");
-    assert_eq!(window_url(Some("::1"), 3000), "http://[::1]:3000/");
-    assert_eq!(window_url(Some("fe80::1"), 3000), "http://[fe80::1]:3000/");
+    assert_eq!(window_url(Some("0.0.0.0"), 4100), "http://127.0.0.1:4100/");
+    assert_eq!(window_url(Some("::"), 4100), "http://[::1]:4100/");
+    assert_eq!(window_url(Some("::1"), 4100), "http://[::1]:4100/");
+    assert_eq!(window_url(Some("fe80::1"), 4100), "http://[fe80::1]:4100/");
 }
 
 // @spec DESK-WV-001

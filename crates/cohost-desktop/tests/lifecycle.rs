@@ -52,7 +52,7 @@ fn a_running_app_is_raised_and_a_bind_failure_only_matters_when_none_answered() 
 fn a_bind_failure_reports_every_listener_that_failed_and_exits_one() {
     let failures = vec![
         BindFailure {
-            port: 3000,
+            port: 4100,
             cause: "address in use".into(),
         },
         BindFailure {
@@ -66,7 +66,7 @@ fn a_bind_failure_reports_every_listener_that_failed_and_exits_one() {
     assert_eq!(status, 1);
     assert_eq!(
         lines,
-        ["port 3000: address in use", "port 3001: permission denied"]
+        ["port 4100: address in use", "port 3001: permission denied"]
     );
 }
 

@@ -4,7 +4,7 @@ The desktop app: one Rust process built with Tauri that runs the dashboard's ser
 
 ## Status
 
-**MAPPED** — 74 specs: 5 implemented, 68 gaps, 1 deferred. Design and specs are written (#365). The decisions that need no Tauri (arguments, window address, navigation policy, start, close and stop rules) and the one-instance half (the `/app/` handler of DESK-PROC-006, -008, -012, -013, -020, tested against a real in-process server in normal mode and config recovery mode; the raise nonce, its file and its removal; the probe and the second launch's raise request) are coded and tested in `crates/cohost-desktop`. Those marked implemented are DESK-PROC-006, -008, -012, -013 and -020; DESK-PROC-003, -007, -009, -014 to -017, -019 and -021 have their functions and tests but stay open for what only the binary's `main` and the window slice can do (the order of start, the call at stop, the real window, the log). The window trait, the binary `cohost` and its `main`, the `window` feature with the Tauri code and the build are not written. The build and task tests are written and are `todo` tests until the app epic, except the ignore rule of DESK-BLD-007 and the pin rules of DESK-BLD-004, which run now. The app is the last of three epics: the store, config and control crates (#416), then the Rust dashboard server (#417), then this app, so none of it can be built before the server exists.
+**MAPPED** — 78 specs: 51 implemented, 26 gaps, 1 deferred. Design and specs are written (#365). Every rule of the start, the stop, the window, the unlock, the headless fallback and the webview's navigation is coded and tested in the library crate `crates/cohost-desktop`: the window trait (`shell.rs`: open on a first URL, load, raise, dialog, close) with a fake window in the tests, the session state machine (`session.rs`), the opener (`opener.rs`) and the entry point `run` (`run.rs`), which performs the whole life of the app with every outside effect injected, over a real in-process dashboard server on named temporary locations. The one-instance half (the `/app/` handler, the raise nonce and its file, the probe and the second launch's raise request) was coded before. Still open: DESK-PROC-007 (the real window is brought to the front only by the window layer), DESK-HEAD-007 (the windowless build's `main` choosing the factory that always fails), DESK-LAY-001 to -003, -006, -009 and -010 and DESK-WV-002 and -003 (the binary, the `window` feature, the Tauri code and its configuration) and DESK-BLD-001 to -007 and -009 to -017 (the build); none of these is written. The build and task tests are written and are `todo` tests until the app epic, except the ignore rule of DESK-BLD-007 and the pin rules of DESK-BLD-004, which run now. The app is the last of three epics: the store, config and control crates (#416), then the Rust dashboard server (#417), then this app.
 
 ## Orientation
 
@@ -20,14 +20,14 @@ The desktop app: one Rust process built with Tauri that runs the dashboard's ser
 - docs/intent/desktop-app/desktop-app-design.md
 
 ### EARS
-- docs/intent/desktop-app/desktop-app-specs.md (74 specs, prefix `DESK`: 5 `[x]`, 68 `[ ]`, 1 `[D]`)
+- docs/intent/desktop-app/desktop-app-specs.md (78 specs, prefix `DESK`: 51 `[x]`, 26 `[ ]`, 1 `[D]`)
 
 ### Tests
-- crates/cohost-desktop/tests/ (args, window address, navigation policy and content security policy, start, close and stop decisions, the `/app/` handler, the raise nonce, the probe and raise client, and the one-instance tests against a real in-process server)
+- crates/cohost-desktop/tests/ (args, window address, navigation policy and content security policy, start, close and stop decisions, the `/app/` handler, the raise nonce, the probe and raise client, the one-instance tests against a real in-process server, the session state machine, the opener, the source rules, and the whole-app tests `run_start`, `run_window`, `run_headless` and `run_stop` through `run` with a fake window, a fake opener and a real in-process server; the fake window and the rig are in `tests/common/`)
 - packages/config/test/desktop-app-build.test.ts (DESK-BLD-001 to DESK-BLD-007; todo tests until the app epic; DESK-BLD-009 to DESK-BLD-017 are not written)
 
 ### Code
-- crates/cohost-desktop/src/ (args.rs, window.rs, policy.rs, lifecycle.rs, routes.rs, nonce.rs, instance.rs): the decisions that need no Tauri and no display, and the one-instance I/O under them. The binary's `main`, the window trait with its fake, the Tauri code behind the `window` feature and the build container are not written.
+- crates/cohost-desktop/src/ (args.rs, window.rs, policy.rs, lifecycle.rs, routes.rs, nonce.rs, instance.rs, shell.rs, session.rs, opener.rs, run.rs): the decisions that need no Tauri and no display, the one-instance I/O under them, the window trait, the session state machine and the entry point `run`. The binary's `main`, the Tauri code behind the `window` feature and the build container are not written. The dashboard library gained `ShutdownTrigger::fire_signal`, `Shutdown::os_and_manual`, `Shutdown::before_stop` and `Handle::lan_page_counter` for the app's run loop (crates/cohost-dashboard/src/start.rs, server.rs).
 
 ## Architecture
 

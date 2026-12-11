@@ -4,7 +4,7 @@ The dashboard's HTTP server, gate, feed, avatar relay and config recovery mode a
 
 ## Status
 
-**PARTIAL** — 389 specs: 371 implemented, 16 gaps, 2 deferred.
+**PARTIAL** — 391 specs: 373 implemented, 16 gaps, 2 deferred.
 
 Built, in `crates/cohost-dashboard`: every route, on both listeners and in config recovery mode; the bus event schemas, the `/ws` feed, the avatar relay, the stack service with its actions, build log and credentials re-delivery, the settings, config and secret writes, the model store, the start path with its location guard and the shutdown. The crate still defines the executable `cohost-dashboard`, which `mise run dashboard` builds and starts and the conformance suite runs; the specs make the desktop app's windowless build that one program and the crate a library (DSRV-LAY-001, DSRV-ORD-001, DSRV-ORD-002). The conformance suite starts the program alone and holds each answer to the checked-in recorded files (`mise run test:conformance`, run by CI; `--bless` rewrites the files from the binary and is refused in CI, DSRV-PAR-010 to DSRV-PAR-023); a body that is a repository file or a generated schema or manifest is recorded as a token naming it, so the files do not change with a build. `services/dashboard/src` holds `unlock-link.ts` alone, which carries its own copies of the rules it needs and is held to them and to the crate by one table of cases (DSRV-CUT-003 to DSRV-CUT-007).
 
@@ -39,7 +39,7 @@ The leaf specs' `<!-- test: -->` notes name the crate's test files (`crates/coho
 - docs/intent/dashboard-server/dashboard-server-design.md
 
 ### EARS
-- docs/intent/dashboard-server/dashboard-server-specs.md (389 specs, prefix `DSRV`: 371 `[x]`, 16 `[ ]`, 2 `[D]`)
+- docs/intent/dashboard-server/dashboard-server-specs.md (391 specs, prefix `DSRV`: 373 `[x]`, 16 `[ ]`, 2 `[D]`)
 
 ### Tests
 - crates/cohost-dashboard/tests/, one file per module or route group: `access`, `applied`, `args`, `avatar_frames`, `body`, `build_log`, `callsite_interest`, `config`, `deliver`, `docs`, `embedding` (the embedding surface over the library's start), `embedding_signals` (the real SIGINT and SIGTERM, one at a time), `events`, `feed`, `files`, `guards`, `handle`, `heartbeat`, `http_parser` (what hyper's parser decides, on each listener), `inject`, `js`, `listener_limits` (the 60 s and 300 s limits of the LAN and recovery listeners, on the paused tokio clock), `listeners`, `locations`, `logging`, `model_routes`, `model_upload`, `models`, `opener`, `process_log`, `publish`, `reads`, `recovery` (the recovery handler over a store broken four ways), `recovery_listener`, `recovery_review`, `recovery_routes` (the three `/recovery` routes of normal mode), `redis_bus` (skips without a Redis, runs in CI), `relay`, `relay_socket`, `routes`, `secrets`, `settings`, `sources` (what the crate's sources read, and through which module), `stack`, `stack_actions`, `stack_log_route`, `stack_record`, `stack_record_log`, `start`, `start_binary`, `terminal`, `terminal_golden`, `unlock_link_cases`, `upstreams`, `urls`, `viewers`, `writes`, `ws`. `common/` holds the raw HTTP client, the fixtures, the fake bus and clock, `fake_upstream.rs` and `BusyWaits` (the recorder of a save's waits on a busy store); `recovery_site/` is the recovery rig; `golden/` holds the recorded corpora (the logger's lines and log-file scenarios, the event schemas and their fingerprints and the avatar-frame corpus, the JavaScript whitespace table, the model head cases, the build terminal's frames, the unlock-link cases) and the scripts that regenerate them.

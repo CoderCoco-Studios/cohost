@@ -50,27 +50,52 @@ use tracing::instrument::WithSubscriber;
 /// the binary names the real one (`StackConfig::process`, DSRV-STK-002).
 pub type StackFactory = Arc<dyn Fn() -> StackConfig + Send + Sync>;
 
-/// What ends a start: SIGINT or SIGTERM (`Shutdown::os`), or a trigger a test fires (`Shutdown::manual`).
-pub struct Shutdown(Source);
-
-enum Source {
-    Os(Box<Signals>),
-    Manual(Arc<Notify>),
+/// What ends a start: SIGINT or SIGTERM (`Shutdown::os`), a trigger a test or an embedding app fires (`Shutdown::manual`), or both
+/// (`Shutdown::os_and_manual`).
+pub struct Shutdown {
+    os: Option<Box<Signals>>,
+    manual: Arc<Manual>,
+    before: Option<Hook>,
 }
+
+/// What a caller runs once a shutdown has been asked for, before anything is stopped.
+pub type Hook = Arc<dyn Fn() + Send + Sync>;
 
 struct Signals {
     interrupt: OsSignal,
     terminate: OsSignal,
 }
 
-/// Fires a `Shutdown::manual`.
+/// The trigger's state: a permit for the one waiter, and the signal the trigger named, if any.
+#[derive(Default)]
+struct Manual {
+    notify: Notify,
+    signal: std::sync::Mutex<Option<Signal>>,
+}
+
+impl Manual {
+    fn take_signal(&self) -> Option<Signal> {
+        self.signal.lock().ok().and_then(|mut s| s.take())
+    }
+}
+
+/// Fires a `Shutdown::manual` or the trigger half of `Shutdown::os_and_manual`.
 #[derive(Clone)]
-pub struct ShutdownTrigger(Arc<Notify>);
+pub struct ShutdownTrigger(Arc<Manual>);
 
 impl ShutdownTrigger {
-    /// Asks the start to shut down, once; a call made before the start waits for it is kept.
+    /// Asks the start to shut down, once, naming no signal; a call made before the start waits for it is kept.
     pub fn fire(&self) {
-        self.0.notify_one();
+        self.0.notify.notify_one();
+    }
+
+    /// The same, naming the signal that is reported as having ended the run (DSRV-EMB-009), so that a test or an embedding app that
+    /// takes its signals itself says which one arrived without raising a real one.
+    pub fn fire_signal(&self, signal: Signal) {
+        if let Ok(mut held) = self.0.signal.lock() {
+            *held = Some(signal);
+        }
+        self.0.notify.notify_one();
     }
 }
 
@@ -78,48 +103,85 @@ impl Shutdown {
     /// SIGINT and SIGTERM, handled from now on: a signal that arrives before anything waits for it is kept, and one that arrives after
     /// the shutdown began changes nothing (DSRV-PROC-002).
     pub fn os() -> std::io::Result<Shutdown> {
-        Ok(Shutdown(Source::Os(Box::new(Signals {
-            interrupt: signal(SignalKind::interrupt())?,
-            terminate: signal(SignalKind::terminate())?,
-        }))))
+        Ok(Shutdown::os_and_manual()?.0)
     }
 
     /// A shutdown that nothing but the returned trigger asks for.
     pub fn manual() -> (Shutdown, ShutdownTrigger) {
-        let n = Arc::new(Notify::new());
-        (Shutdown(Source::Manual(n.clone())), ShutdownTrigger(n))
+        let manual = Arc::new(Manual::default());
+        (
+            Shutdown {
+                os: None,
+                manual: manual.clone(),
+                before: None,
+            },
+            ShutdownTrigger(manual),
+        )
+    }
+
+    /// SIGINT and SIGTERM as `os` handles them, and also the returned trigger: an embedding app whose window closing is another end
+    /// of the run asks for the shutdown through it.
+    pub fn os_and_manual() -> std::io::Result<(Shutdown, ShutdownTrigger)> {
+        let (mut shutdown, trigger) = Shutdown::manual();
+        shutdown.os = Some(Box::new(Signals {
+            interrupt: signal(SignalKind::interrupt())?,
+            terminate: signal(SignalKind::terminate())?,
+        }));
+        Ok((shutdown, trigger))
+    }
+
+    /// Runs `hook` once, as soon as the shutdown is asked for and before the run closes anything (a listener, a connection, the store):
+    /// on every stop path (a stop before a phase of the start, in config recovery mode and in normal operation) and not on a start that
+    /// failed with no shutdown asked for. It runs on the thread that took the request, which may be a runtime worker, so it does short
+    /// file work at most (deleting a file) and never waits on another task or on the network.
+    pub fn before_stop(mut self, hook: Hook) -> Shutdown {
+        self.before = Some(hook);
+        self
+    }
+
+    fn asked(&self) {
+        if let Some(hook) = &self.before {
+            hook();
+        }
     }
 
     /// Whether a shutdown has been asked for and not yet taken: a signal that arrived while nothing waited for it, or a fired trigger.
-    /// The answer is the signal that asked, or none for a trigger.
+    /// The answer is the signal that asked, or none for a trigger that named none.
     fn requested(&mut self) -> Option<Option<Signal>> {
         use futures_util::FutureExt;
-        match &mut self.0 {
-            Source::Os(s) => {
-                if s.interrupt.recv().now_or_never().is_some() {
-                    Some(Some(Signal::Interrupt))
-                } else if s.terminate.recv().now_or_never().is_some() {
-                    Some(Some(Signal::Terminate))
-                } else {
-                    None
-                }
+        let mut asked = None;
+        if let Some(s) = &mut self.os {
+            if s.interrupt.recv().now_or_never().is_some() {
+                asked = Some(Some(Signal::Interrupt));
+            } else if s.terminate.recv().now_or_never().is_some() {
+                asked = Some(Some(Signal::Terminate));
             }
-            Source::Manual(n) => n.notified().now_or_never().map(|()| None),
         }
+        if asked.is_none() && self.manual.notify.notified().now_or_never().is_some() {
+            asked = Some(self.manual.take_signal());
+        }
+        if asked.is_some() {
+            self.asked();
+        }
+        asked
     }
 
-    /// Waits for the shutdown and answers the signal that asked, or none for a trigger.
+    /// Waits for the shutdown and answers the signal that asked, or none for a trigger that named none.
     async fn wait(&mut self) -> Option<Signal> {
-        match &mut self.0 {
-            Source::Os(s) => tokio::select! {
+        let manual = self.manual.clone();
+        let signal = match &mut self.os {
+            Some(s) => tokio::select! {
                 _ = s.interrupt.recv() => Some(Signal::Interrupt),
                 _ = s.terminate.recv() => Some(Signal::Terminate),
+                () = manual.notify.notified() => manual.take_signal(),
             },
-            Source::Manual(n) => {
-                n.notified().await;
-                None
+            None => {
+                manual.notify.notified().await;
+                manual.take_signal()
             }
-        }
+        };
+        self.asked();
+        signal
     }
 }
 
@@ -550,7 +612,7 @@ async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
                         .map_err(|e| UnlockRefused::Random(e.to_string()))?;
                     // The run may have ended while the nonce was made: no link is handed out then, and the nonce is dropped.
                     if rec.ended() {
-                        issuing.consume(Some(&nonce));
+                        issuing.revoke(&nonce);
                         return Err(UnlockRefused::Ended);
                     }
                     Ok(unlock_url(&base, &nonce))
@@ -561,6 +623,20 @@ async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
                         held.upgrade()
                             .filter(|r| !r.ended())
                             .map_or(0, |_| links.unused())
+                    }
+                },
+                {
+                    let links = links.clone();
+                    move |link: &str| {
+                        crate::access::nonce_of_link(link).is_some_and(|n| links.redeemed(n))
+                    }
+                },
+                {
+                    let links = links.clone();
+                    move |link: &str| {
+                        if let Some(n) = crate::access::nonce_of_link(link) {
+                            links.revoke(n);
+                        }
                     }
                 },
             )

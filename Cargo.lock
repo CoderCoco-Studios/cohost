@@ -344,9 +344,12 @@ name = "cohost-desktop"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "cohost-bus",
  "cohost-config",
+ "cohost-control",
  "cohost-dashboard",
  "cohost-store",
+ "futures-util",
  "getrandom 0.4.4",
  "http-body-util",
  "hyper",
@@ -355,6 +358,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-tungstenite 0.30.0",
  "url",
 ]
 

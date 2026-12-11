@@ -290,7 +290,7 @@ test("the wrapper that stands in for the AppImage runs it unpacked in the build 
   for (const part of ["--network host", '--user "$(id -u):$(id -g)"', "--env APPIMAGE_EXTRACT_AND_RUN=1", "--env HOME=/home/cohost-smoke", "cohost-app-build:0123456789abcdef", `'${dir}/it'\\''s an image.AppImage'`, '"$@"']) assert.ok(text.includes(part), part);
   assert.ok(text.includes(`--volume '${dir}':'${dir}'`) && text.includes(":ro"), "the daemon's files are visible and the AppImage's directory is read-only");
   assert.ok(text.includes(" /bin/sh -c "), "the shell is named by path: the daemon's PATH holds none");
-  assert.match(text, /--appimage-extract[^\n]*mkdir -p squashfs-root\/usr\/bin squashfs-root\/usr\/sbin squashfs-root\/usr\/games squashfs-root\/bin squashfs-root\/sbin[^\n]*PATH=\$P exec "\$d\/squashfs-root\/AppRun" "\$@"/, "the AppImage is unpacked and its AppRun run");
+  assert.match(text, /--appimage-extract[^\n]*mkdir -p squashfs-root\/usr\/bin squashfs-root\/usr\/sbin squashfs-root\/usr\/games squashfs-root\/bin squashfs-root\/sbin[^\n]*PATH=\$P exec \/bin\/bash "\$d\/squashfs-root\/AppRun" "\$@"/, "the AppImage is unpacked and its AppRun run");
   assert.ok(text.includes('--env PATH="$APP_PATH"') && text.includes('APP_PATH="$PATH"\nPATH='), "the app gets the daemon's PATH, not the system's");
   assert.match(text, /PATH\|HOME\|/, "the daemon's HOME, its temporary directory, is not the container's home");
   assert.match(text, /--env \$name/, "every variable of the daemon's environment is passed by name, never by value on a command line");

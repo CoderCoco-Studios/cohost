@@ -85,20 +85,20 @@ In these specs, the *app* is the desktop app process; the *server* is the dashbo
 
 ## Build and distribution
 
-- [ ] **DESK-BLD-001**: When `mise run app:build` runs, it shall build the app inside a container image that holds the system packages Tauri needs and write the app as one AppImage, and shall install no package on the host system.
-- [ ] **DESK-BLD-002**: The AppImage written by `mise run app:build` shall bundle the webview's shared libraries.
+- [x] **DESK-BLD-001**: When `mise run app:build` runs, it shall build the app inside a container image that holds the system packages Tauri needs and write the app as one AppImage, and shall install no package on the host system.
+- [x] **DESK-BLD-002**: The AppImage written by `mise run app:build` shall bundle the webview's shared libraries.
 - [x] **DESK-BLD-003**: When `mise run app` runs, it shall run the AppImage with its extract-and-run option, so that the app starts on a host with no FUSE library installed.
 - [x] **DESK-BLD-004**: The container image, the Tauri CLI and the Rust toolchain that `mise run app:build` uses shall each be pinned in the repository.
 - [x] **DESK-BLD-005**: When `mise run app` runs, it shall pass every argument after the task name to the AppImage, and shall exit with the status of the app.
 - [x] **DESK-BLD-006**: When `mise run app` runs and the AppImage does not exist, it shall run `mise run app:build` first; when the AppImage exists, it shall not rebuild it.
 - [x] **DESK-BLD-007**: `mise run app:build` shall write the AppImage to `build/app/cohost.AppImage`, a path the repository's ignore rules exclude, and `mise run app` shall run the AppImage at that path.
 - [D] **DESK-BLD-008**: Every build output of the repository (the TypeScript `dist/` directories and `*.tsbuildinfo` files, `services/dashboard/dist-ui/`, `target/`, `packages/bus/native/*.node`, and the docs site's `docs/.vitepress/dist` and `docs/.vitepress/cache`) shall be written under `build/`, in a subfolder per product.
-- [ ] **DESK-BLD-009**: When `mise run app:build` runs, it shall build the app with the cargo feature `window` on.
+- [x] **DESK-BLD-009**: When `mise run app:build` runs, it shall build the app with the cargo feature `window` on.
 - [x] **DESK-BLD-010**: When `mise run app` runs, it shall build the dashboard UI and then the docs site before it runs the AppImage.
 - [x] **DESK-BLD-011**: When `mise run app` runs, it shall run the AppImage with the repository root as its working directory, wherever in the repository the task is started.
-- [ ] **DESK-BLD-012**: The AppImage shall carry no copy of the dashboard UI bundle and none of the docs site, so that the server finds both under the checkout (DSRV-LOC-003).
-- [ ] **DESK-BLD-013**: When CI runs, it shall build the AppImage with `mise run app:build`.
-- [ ] **DESK-BLD-014**: When CI has built the AppImage, it shall start it with no display, as a test run with a seeded test root as the conformance suite starts the server (DSRV-LOC-001, DSRV-LOC-004, DSRV-LOC-019), so that it resolves no default location and builds no real Docker executor, and fail unless `GET /health` on the full-surface listener answers 200.
-- [ ] **DESK-BLD-015**: When CI has built the AppImage, it shall start it with no display, as a test run with a seeded test root as the conformance suite starts the server (DSRV-LOC-001, DSRV-LOC-004, DSRV-LOC-019), so that it resolves no default location and builds no real Docker executor, and fail unless the app has written the warning of DESK-HEAD-001 to standard error.
+- [x] **DESK-BLD-012**: The AppImage shall carry no copy of the dashboard UI bundle and none of the docs site, so that the server finds both under the checkout (DSRV-LOC-003).
+- [x] **DESK-BLD-013**: When CI runs, it shall build the AppImage with `mise run app:build`.
+- [x] **DESK-BLD-014**: When CI has built the AppImage, it shall start it with no display, as a test run with a seeded test root as the conformance suite starts the server (DSRV-LOC-001, DSRV-LOC-004, DSRV-LOC-019), so that it resolves no default location and builds no real Docker executor, and fail unless `GET /health` on the full-surface listener answers 200.
+- [x] **DESK-BLD-015**: When CI has built the AppImage, it shall start it with no display, as a test run with a seeded test root as the conformance suite starts the server (DSRV-LOC-001, DSRV-LOC-004, DSRV-LOC-019), so that it resolves no default location and builds no real Docker executor, and fail unless the app has written the warning of DESK-HEAD-001 to standard error.
 - [x] **DESK-BLD-016**: If the dashboard UI build fails when `mise run app` runs, then the task shall stop with that build's exit status and run no AppImage.
 - [x] **DESK-BLD-017**: If the docs site build fails when `mise run app` runs, then the task shall write the warning `mise run app: the docs build failed (see above); starting the app anyway` to standard error and go on to run the AppImage.

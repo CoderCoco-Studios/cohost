@@ -1,6 +1,7 @@
 //! The two listeners over one handler, with their guards and timers: the full surface on `--host` and the LAN listener on all
 //! interfaces (DASH-HOST-001 to -011, DASH-SRV-HTTP-009, DSRV-LAY-004, DSRV-HTTP-002, -005, DSRV-WS-003, and the 60 s header
 //! limit of DSRV-HTTP-004).
+use crate::embed::{AppHandler, AppRequest};
 use crate::guards::{
     host_allowed, host_permitted, host_text, is_state_changing, lan_allows, origin_allowed,
     origin_text, parse_target, ws_origin_allowed,
@@ -9,7 +10,9 @@ use crate::routes::text;
 use crate::ws::WsListener;
 use axum::Router;
 use axum::body::Body;
-use axum::http::header::{CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, HOST, LOCATION, UPGRADE};
+use axum::http::header::{
+    CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, HOST, LOCATION, TRANSFER_ENCODING, UPGRADE,
+};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode, Version};
 use cohost_control::config::is_loopback;
 use hyper::body::{Body as _, Frame, Incoming, SizeHint};
@@ -202,6 +205,8 @@ struct Shared {
     router: Router,
     allowed_hosts: Vec<String>,
     timeouts: Timeouts,
+    /// The caller's handler for the paths under `/app/`; never set on the LAN listener (DSRV-EMB-005).
+    app: Option<AppHandler>,
 }
 
 // ------------------------------------------------------------------------------------------------------------ connections
@@ -689,7 +694,75 @@ impl Shared {
     }
 }
 
-// @spec DASH-HOST-001, DASH-HOST-002, DASH-HOST-004, DASH-HOST-005, DASH-HOST-008, DASH-HOST-009, DASH-HOST-010, DASH-HOST-011, DASH-SRV-HTTP-019, DSRV-LAY-004, DSRV-WS-003
+/// Whether a normalised request path (DASH-SRV-HTTP-019) begins `/app/`: the paths of the caller's handler. `/app` alone, `/APP/x`, a
+/// path that normalises out of `/app/` (`/app/../x`, `/app/%2e%2e/x`) and `/%61pp/x` (the URL standard decodes no octet of a path) do not.
+pub(crate) fn is_app_path(path: &str) -> bool {
+    path.starts_with("/app/")
+}
+
+/// Gives a request under `/app/` to the caller's handler, outside the routes and so outside the token gate (DASH-SRV-CTRL-011), or
+/// answers it 404 when the caller supplied none. The body is read up to the one cap of the request reader before the handler is
+/// called; the listener's timers watch it as they watch any body.
+// @spec DSRV-EMB-003, DSRV-EMB-004, DSRV-EMB-012, DSRV-EMB-013, DSRV-EMB-019, DSRV-EMB-021, DSRV-EMB-022
+async fn serve_app(
+    app: Option<&AppHandler>,
+    recovery: bool,
+    req: Request<Body>,
+    target: crate::guards::Target,
+) -> Response<Body> {
+    let Some(app) = app else {
+        return text(StatusCode::NOT_FOUND, "not found");
+    };
+    // A failure is answered as any failed request of the mode is: the 500 with its text, or in config recovery mode the 500 of
+    // DASH-HOST-RCV-010 with the generic detail and the error in the log alone.
+    let finish = |path: &str, r| {
+        if recovery {
+            crate::recovery::finish(path, r)
+        } else {
+            crate::routes::finish(path, r)
+        }
+    };
+    let (parts, body) = req.into_parts();
+    let read = match crate::body::read_body(&parts.headers, body, crate::body::BODY_LIMIT).await {
+        Ok(r) => r,
+        Err(e) => return finish(&target.path, Err(e)),
+    };
+    if read.too_large {
+        return crate::body::too_large();
+    }
+    let request = AppRequest {
+        method: parts.method,
+        path: target.path.clone(),
+        query: target.search,
+        headers: parts.headers,
+        body: read.data,
+    };
+    // The handler runs on a task of its own, to its end, as a route's work does; it is called under no lock.
+    let handler = app.clone();
+    let result = crate::routes::to_the_end(async move { Ok(handler(request).await) }).await;
+    finish(
+        &target.path,
+        result.and_then(|a| {
+            if a.status.is_informational() {
+                return Err(crate::routes::Fail::Error(format!(
+                    "Error: the handler for /app/ answered the informational status {}",
+                    a.status.as_u16()
+                )));
+            }
+            let mut r = Response::new(Body::from(a.body));
+            *r.status_mut() = a.status;
+            *r.headers_mut() = a.headers;
+            // The server frames the answer and applies its own connection rules.
+            for name in [CONTENT_LENGTH, TRANSFER_ENCODING, CONNECTION, UPGRADE] {
+                r.headers_mut().remove(name);
+            }
+            r.headers_mut().remove("keep-alive");
+            Ok(r)
+        }),
+    )
+}
+
+// @spec DASH-HOST-001, DASH-HOST-002, DASH-HOST-004, DASH-HOST-005, DASH-HOST-008, DASH-HOST-009, DASH-HOST-010, DASH-HOST-011, DASH-SRV-HTTP-019, DSRV-LAY-004, DSRV-WS-003, DSRV-EMB-011
 async fn handle(
     shared: &Shared,
     state: &Arc<ConnState>,
@@ -699,8 +772,12 @@ async fn handle(
     let host = host_text(req.headers());
     let origin = origin_text(req.headers());
     let target = req.uri().to_string();
-    // Config recovery mode's server has no upgrade handler, so an upgrade request is an ordinary one there (DSRV-RCV-003).
-    if is_upgrade(req.headers()) && !matches!(shared.kind, Kind::Recovery { .. }) {
+    let mut app_path = None;
+    let under_app = parse_target(&target).is_some_and(|t| is_app_path(&t.path));
+    // Config recovery mode's server has no upgrade handler, so an upgrade request is an ordinary one there (DSRV-RCV-003), except under
+    // `/app/`, which no upgrade request reaches the handler of: it is answered as the full surface answers an upgrade off `/ws`
+    // (DSRV-EMB-020).
+    if is_upgrade(req.headers()) && (!matches!(shared.kind, Kind::Recovery { .. }) || under_app) {
         // The Host and Origin guards come first, so a refused upgrade is a 403 whatever the path (DASH-AV-AVR-002).
         let origin_ok = ws_origin_allowed(origin.as_deref(), host.as_deref());
         if !shared.host_ok(host.as_deref()) || !origin_ok {
@@ -719,7 +796,14 @@ async fn handle(
             return forbidden();
         }
         let method = req.method().as_str();
-        if is_state_changing(method)
+        // A request whose path begins `/app/` is the caller's, on a listener that can give it to a handler: with a handler it meets no
+        // Origin rule of the server's (DSRV-EMB-012); with none it is judged as any path and then answered 404 (DSRV-EMB-004). The LAN
+        // listener keeps its rules for it, as for any path outside its allow-list (DSRV-EMB-005).
+        app_path = (shared.kind != Kind::Lan && under_app)
+            .then(|| parse_target(&target))
+            .flatten();
+        if (app_path.is_none() || shared.app.is_none())
+            && is_state_changing(method)
             && origin
                 .as_deref()
                 .is_some_and(|o| !origin_allowed(o, host.as_deref()))
@@ -746,6 +830,15 @@ async fn handle(
         }
     }
     let mut req = req.map(|b| Body::new(Tracked::new(b, state.clone())));
+    if let Some(t) = app_path {
+        return serve_app(
+            shared.app.as_ref(),
+            matches!(shared.kind, Kind::Recovery { .. }),
+            req,
+            t,
+        )
+        .await;
+    }
     // What the `/ws` socket needs to know of the listener it arrived on (DASH-SET-FEED-011, DSRV-LAY-002).
     req.extensions_mut().insert(WsListener {
         redact: !matches!(shared.kind, Kind::Full { loopback: true }),
@@ -836,6 +929,15 @@ async fn accept_loop(listener: TcpListener, shared: Arc<Shared>, mut stop: watch
 /// LAN, and the one that did bind is closed (DASH-HOST-003, DASH-SRV-HTTP-009, DSRV-EMB-006, DSRV-EMB-016, DSRV-EMB-017).
 // @spec DASH-HOST-001, DASH-HOST-003, DASH-SRV-HTTP-009, DSRV-LAY-002, DSRV-LAY-004, DSRV-EMB-006, DSRV-EMB-016, DSRV-EMB-017
 pub async fn start_listeners(o: ListenerOptions) -> Result<Listeners, Vec<ListenError>> {
+    start_listeners_with_app(o, None).await
+}
+
+/// `start_listeners` with the caller's handler for the paths under `/app/` on the full-surface listener (DSRV-EMB-003 to
+/// DSRV-EMB-005); the LAN listener never gets it.
+pub async fn start_listeners_with_app(
+    o: ListenerOptions,
+    app: Option<AppHandler>,
+) -> Result<Listeners, Vec<ListenError>> {
     let loopback = is_loopback(&o.bind);
     let full = bind(Some(&o.bind), o.port, Listener::FullSurface).await;
     let lan = bind(o.lan_host.as_deref(), o.lan_port, Listener::Lan).await;
@@ -866,6 +968,7 @@ pub async fn start_listeners(o: ListenerOptions) -> Result<Listeners, Vec<Listen
     let lan_pages = LanPages::default();
     let shared = |kind| {
         Arc::new(Shared {
+            app: (kind != Kind::Lan).then(|| app.clone()).flatten(),
             kind,
             lan_pages: lan_pages.clone(),
             router: o.router.clone(),
@@ -925,6 +1028,14 @@ impl RecoveryListener {
 pub async fn start_recovery_listener(
     o: RecoveryListenerOptions,
 ) -> Result<RecoveryListener, ListenError> {
+    start_recovery_listener_with_app(o, None).await
+}
+
+/// `start_recovery_listener` with the caller's handler for the paths under `/app/` (DSRV-EMB-013).
+pub async fn start_recovery_listener_with_app(
+    o: RecoveryListenerOptions,
+    app: Option<AppHandler>,
+) -> Result<RecoveryListener, ListenError> {
     let loopback = is_loopback(&o.bind);
     let listener = bind(Some(&o.bind), o.port, Listener::ConfigRecovery).await?;
     let addr = listener.local_addr().map_err(|e| ListenError {
@@ -934,6 +1045,7 @@ pub async fn start_recovery_listener(
         message: e.to_string(),
     })?;
     let shared = Arc::new(Shared {
+        app,
         kind: Kind::Recovery { loopback },
         lan_pages: LanPages::default(),
         router: o.router,

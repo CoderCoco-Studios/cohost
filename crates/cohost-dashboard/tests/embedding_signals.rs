@@ -129,6 +129,7 @@ impl Rig {
                 clock: None,
                 stack: None,
                 withhold_unlock_line: false,
+                app_handler: None,
             },
             env: Some(BTreeMap::new()),
             stack: None,

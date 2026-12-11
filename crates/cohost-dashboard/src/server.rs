@@ -10,7 +10,9 @@ use crate::events::Event;
 use crate::feed::{BusReach, Feed, FeedConfig, FeedOptions, IdleStack, QUEUE_CAP};
 use crate::files::{locate_docs_dir, locate_ui_dir};
 use crate::heartbeat::Heartbeat;
-use crate::listeners::{ListenError, ListenerOptions, Listeners, Timeouts, start_listeners};
+use crate::listeners::{
+    ListenError, ListenerOptions, Listeners, Timeouts, start_listeners_with_app,
+};
 use crate::locations::{Surroundings, armed, read_only_default, test_run_of, unnamed_location};
 use crate::logging::{LoggingSettings, Sink, SinkOptions, Stdout, TerminalOut};
 use crate::models::ModelLimits;
@@ -86,6 +88,9 @@ pub struct Options {
     /// Withholds the unlock line that normal mode and config recovery mode write to `out` (DASH-SHELL-UNL-001), so that a window
     /// consumes a link that nothing printed; the caller asks for one with `Handle::unlock_link` (DSRV-EMB-001, DSRV-EMB-002).
     pub withhold_unlock_line: bool,
+    /// The caller's handler for the paths under `/app/` on the full-surface listener, in normal mode and in config recovery mode
+    /// (DSRV-EMB-003, DSRV-EMB-013). None answers those paths 404 (DSRV-EMB-004); the binary supplies none.
+    pub app_handler: Option<crate::embed::AppHandler>,
 }
 
 impl Options {
@@ -106,6 +111,7 @@ impl Options {
             clock: None,
             stack: None,
             withhold_unlock_line: false,
+            app_handler: None,
             flags,
         }
     }
@@ -654,15 +660,18 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
             queue_cap,
         }))
         .layer(axum::Extension(relay.clone()));
-    let listeners = match start_listeners(ListenerOptions {
-        router,
-        bind: bind.clone(),
-        port: settings.port,
-        lan_port: settings.lan_port,
-        lan_host: options.lan_host,
-        allowed_hosts: settings.allowed_hosts,
-        timeouts: options.timeouts,
-    })
+    let listeners = match start_listeners_with_app(
+        ListenerOptions {
+            router,
+            bind: bind.clone(),
+            port: settings.port,
+            lan_port: settings.lan_port,
+            lan_host: options.lan_host,
+            allowed_hosts: settings.allowed_hosts,
+            timeouts: options.timeouts,
+        },
+        options.app_handler.clone(),
+    )
     .with_subscriber(dispatch.clone())
     .await
     {

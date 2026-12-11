@@ -152,6 +152,8 @@ async fn a_link_the_server_does_not_report_redeemed_is_a_window_that_cannot_be_o
             "{how}: {err}"
         );
         // The window is destroyed, the unredeemed link is revoked (the server refuses it now), and the one unlock line comes from a fresh link.
+        // The close runs on the blocking pool and may land after the line is printed: wait (bounded) for it.
+        next_op(&mut rig.ops, |o| *o == Op::Close).await;
         assert_eq!(rig.window.ops().last(), Some(&Op::Close), "{how}");
         let revoked = raw(
             rig.port,
@@ -431,6 +433,8 @@ async fn a_link_a_later_load_does_not_redeem_closes_the_window_and_takes_the_hea
     let loaded = rig.loaded().await;
     let nonce = loaded.rsplit("n=").next().unwrap().to_string();
     assert!(!out.contains(&nonce));
+    // The close runs on the blocking pool and may land after the line is printed: wait (bounded) for it.
+    next_op(&mut rig.ops, |o| *o == Op::Close).await;
     assert_eq!(rig.window.ops().last(), Some(&Op::Close));
     assert_eq!(rig.stderr.text().lines().count(), 1);
     assert_eq!(rig.stop_and_finish().await, 0);
@@ -451,6 +455,8 @@ async fn a_window_that_ends_inside_open_is_not_forgotten() {
         "{}",
         rig.stderr.text()
     );
+    // The close runs on the blocking pool and may land after the line is printed: wait (bounded) for it.
+    next_op(&mut rig.ops, |o| *o == Op::Close).await;
     assert_eq!(rig.window.ops().last(), Some(&Op::Close));
     assert_eq!(raw(rig.port, "GET", "/health", &[]).await.status, 200);
     assert_eq!(rig.stop_and_finish().await, 0);

@@ -884,35 +884,6 @@ fn the_binary_reads_the_test_root_in_a_test_run_and_ignores_it_outside_one() {
     assert_eq!(root_from_env(Some(OsString::new()), root()), None);
 }
 
-// @spec DSRV-RTE-039, DSRV-RTE-040, DSRV-LOC-001, DSRV-PROC-001
-#[test]
-fn the_binary_in_the_test_environment_without_a_root_refuses_before_it_opens_the_store() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("pnpm-workspace.yaml"), "packages: []\n").unwrap();
-    let data = dir.path().join("data");
-    for named in [None, Some("")] {
-        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_cohost-dashboard"));
-        cmd.current_dir(dir.path())
-            .env_clear()
-            .env("COHOST_TEST_ENV", "1")
-            .env("COHOST_DATA_DIR", &data)
-            .env("COHOST_KEY_FILE", dir.path().join("master.key"));
-        if let Some(root) = named {
-            cmd.env("COHOST_TEST_ROOT", root);
-        }
-        let out = cmd.output().unwrap();
-        // The refusal is a `fatal` line of the server's log, on standard output; standard error stays empty (DSRV-PROC-001).
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        assert_eq!(out.status.code(), Some(1), "{stdout}");
-        assert!(
-            stdout.contains("COHOST_TEST_ENV") && stdout.contains("COHOST_TEST_ROOT"),
-            "{stdout}"
-        );
-        assert!(out.stderr.is_empty());
-        assert!(!data.exists(), "the settings store was not opened");
-    }
-}
-
 // ------------------------------------------------------------------------------------------ the temporary-directory fixture check
 
 #[test]

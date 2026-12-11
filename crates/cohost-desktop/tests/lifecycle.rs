@@ -123,3 +123,9 @@ fn the_apps_stop_runs_no_compose_command() {
     );
     assert_eq!(STOP_STEPS, ["stop the server"]);
 }
+
+// @spec DSRV-LOC-007, DSRV-LOC-011
+#[test]
+fn this_test_process_is_not_armed() {
+    assert!(!cohost_dashboard::locations::armed());
+}

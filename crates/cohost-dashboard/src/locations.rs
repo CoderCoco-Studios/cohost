@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 static ARMED: AtomicBool = AtomicBool::new(false);
 
 /// Arms the process: from now on the start path may resolve a default location and build the real Docker executor, subject to the rules
-/// of a test run. Only `main` of the binary calls it, once; no test, and no library code, ever does (a repository test reads the sources
+/// of a test run. Only `main` of the app's binary (`crates/cohost-desktop/src/main.rs`) calls it, once; no test, and no library code, ever does (a repository test reads the sources
 /// for any other mention).
 // @spec DSRV-LOC-007
 #[doc(hidden)]
@@ -178,6 +178,15 @@ pub fn given_from_env(test_env: Option<OsString>, test_root: Option<OsString>) -
     }
 }
 
+/// The locations the process names, from `COHOST_TEST_ENV` and `COHOST_TEST_ROOT` (`given_from_env`); the one place the app's `main` has them read.
+// @spec DSRV-LOC-004, DSRV-RTE-040, DSRV-RTE-041
+pub fn given_from_process_env() -> Given {
+    given_from_env(
+        std::env::var_os("COHOST_TEST_ENV"),
+        std::env::var_os("COHOST_TEST_ROOT"),
+    )
+}
+
 /// The UI or docs directory: the one named, or the default `default`, which in a test run is accepted only when it lies inside the
 /// repository checkout `checkout`, where it is read and never written (DSRV-LOC-009).
 // @spec DSRV-LOC-009
@@ -313,6 +322,15 @@ pub fn test_run_redis_url(
         || UNREACHABLE_BUS.to_string(),
         |u| u.to_string_lossy().into_owned(),
     ))
+}
+
+/// The Redis URL the process names for the feed, from `COHOST_TEST_ENV` and `REDIS_URL` (`test_run_redis_url`).
+// @spec DSRV-LOC-015
+pub fn process_test_run_redis_url() -> Option<String> {
+    test_run_redis_url(
+        std::env::var_os("COHOST_TEST_ENV"),
+        std::env::var_os("REDIS_URL"),
+    )
 }
 
 /// `Err` naming the bus when a test run was given neither a bus nor a Redis URL for the feed: the server would take `REDIS_URL` or

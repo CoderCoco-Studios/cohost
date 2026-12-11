@@ -107,7 +107,6 @@ async fn up_with(bus: Arc<FakeBus>, host: Option<&str>, queue_cap: Option<usize>
             ui_dir: None,
             docs_dir: None,
             out,
-            open: None,
             feed: FeedConfig {
                 bus: Some(bus.clone() as Arc<dyn BusPort>),
                 queue_cap,

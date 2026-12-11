@@ -383,9 +383,9 @@ test("test:rust runs the Rust tests and the Windows check; test and test:only ru
   assert.deepEqual(task("test:only").depends, []);
   assert.deepEqual(task("test:file").run, ["scripts/test-env.sh node --import tsx --test"], "the files given after the task name are its arguments");
   assert.deepEqual(task("test:launch").run, ["scripts/test-env.sh node --import tsx --test packages/control/test/launch.e2e.ts"]);
-  assert.deepEqual(task("test:live").run, ["cargo build --release -p cohost-dashboard", "scripts/test-env.sh node --import tsx --test services/dashboard/test/live-stack.e2e.ts"]);
+  assert.deepEqual(task("test:live").run, ["cargo build --release -p cohost-desktop", "scripts/test-env.sh node --import tsx --test services/dashboard/test/live-stack.e2e.ts"]);
   assert.match(JSON.stringify(task("test:live").env), /COHOST_LIVE_STACK\W+1/);
-  assert.deepEqual(task("test:conformance").run, ["cargo build -p cohost-dashboard", 'scripts/test-env.sh node --import tsx --test --test-concurrency=2 "services/dashboard/test/conformance/*.test.ts"']);
+  assert.deepEqual(task("test:conformance").run, ["cargo build -p cohost-desktop", 'scripts/test-env.sh node --import tsx --test --test-concurrency=2 "services/dashboard/test/conformance/*.test.ts"']);
   assert.match(JSON.stringify(task("test:conformance").env), /TSX_TSCONFIG_PATH\W+tsconfig\.test\.json/);
   // No file the suite's globs match starts a container: those tests are *.e2e.ts, outside the globs (DEPLOY-TOOL-012).
   const suiteFiles = ["packages", "services"].flatMap((top) => readdirSync(join(repoRoot, top)).flatMap((d) => {
@@ -506,7 +506,7 @@ test("the infra, smoke, lid-check, hooks, bus, perf and stub tasks run their pro
   for (const [name, file] of [["bus:bench", "bus-bench"], ["bench:config", "config-bench"], ["perf:connector", "perf-connector"], ["bus:pub", "bus-pub"], ["bus:tail", "bus-tail"], ["stub:llm", "stub-llm"], ["stub:tts", "stub-tts"]] as const) {
     assert.deepEqual(task(name).run, [`tsx scripts/dev/${file}.ts`], name);
   }
-  assert.deepEqual(task("bench:dashboard").run, ["cargo build --release -p cohost-dashboard", "tsx scripts/dev/dashboard-bench.ts"], "the benchmark measures the release binary it builds first");
+  assert.deepEqual(task("bench:dashboard").run, ["cargo build --release -p cohost-desktop", "tsx scripts/dev/dashboard-bench.ts"], "the benchmark measures the release binary it builds first");
   assert.deepEqual(task("perf:baseline").run, ["scripts/dev/perf-baseline.sh"]);
   // mise appends the arguments after the task name to the task's last command: the program is that command.
   assert.match(task("cohostctl").run.at(-1)!, /^node packages\/control\/dist\/cli\.js$/);
@@ -932,7 +932,7 @@ function envLiterals(text: string): { line: number; body: string; around: string
 }
 
 // The programs that open the settings store, as a test names them to start them.
-const STORE_PROGRAMS = /dashboard["', /]+dist["', /]+unlock-link\.js|target["', /]+release["', /]+cohost-dashboard|store["', /]+dist["', /]+cli|control["', /]+dist["', /]+(?:cli|run-unit)\.js|mise run (?:config:[a-z]|dashboard\b|deliver\b|cohostctl\b)/;
+const STORE_PROGRAMS = /dashboard["', /]+dist["', /]+unlock-link\.js|target["', /]+release["', /]+cohost|store["', /]+dist["', /]+cli|control["', /]+dist["', /]+(?:cli|run-unit)\.js|mise run (?:config:[a-z]|dashboard\b|deliver\b|cohostctl\b)/;
 
 /**
  * The lines of `text` holding an environment built from scratch within 400 characters of a store-opening program (the spawn
@@ -958,7 +958,7 @@ test("a test that starts a store-opening program with an environment of its own 
 
 // @spec DEPLOY-TOOL-022
 test("the environment scan flags a hand-built environment with no COHOST_KEY_FILE beside a store program, and nothing else", () => {
-  const dash = 'spawn(bin, [join(repo, "target", "release", "cohost-dashboard")], {\n  env: { PATH: process.env.PATH, COHOST_DATA_DIR: d },\n});';
+  const dash = 'spawn(bin, [join(repo, "target", "release", "cohost")], {\n  env: { PATH: process.env.PATH, COHOST_DATA_DIR: d },\n});';
   assert.deepEqual(keyFileOffenders(`x;\n${dash}`), [3]);
   assert.deepEqual(keyFileOffenders(dash.replace("COHOST_DATA_DIR: d", "COHOST_DATA_DIR: d, COHOST_KEY_FILE: k")), []);
   assert.deepEqual(keyFileOffenders(dash.replace("PATH: process.env.PATH", "...process.env")), []);

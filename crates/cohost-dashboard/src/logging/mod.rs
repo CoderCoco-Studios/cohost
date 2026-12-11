@@ -188,6 +188,26 @@ impl TerminalOut for Stdout {
     }
 }
 
+/// Standard error, written whole before the call returns.
+pub struct Stderr;
+
+impl TerminalOut for Stderr {
+    fn write(&self, text: &str) {
+        use std::io::Write;
+        let mut err = std::io::stderr().lock();
+        let _ = err.write_all(text.as_bytes()).and_then(|()| err.flush());
+    }
+    fn is_tty(&self) -> bool {
+        // SAFETY: `isatty` only reads the descriptor's state.
+        unsafe { libc::isatty(2) == 1 }
+    }
+}
+
+/// One warning of the process's log, the sink the start installed (nothing before it is installed): how an embedding program writes its own.
+pub fn warn_to_process_log(message: &str) {
+    tracing::warn!("{message}");
+}
+
 pub struct SinkOptions {
     pub service: String,
     pub settings: LoggingSettings,

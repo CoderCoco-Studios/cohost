@@ -1,10 +1,10 @@
-//! The table of cases that holds the unlock-link CLI and this crate to one set of rules (dashboard-server DSRV-CUT-003, DSRV-CUT-005):
+//! The table of cases that holds the unlock-link CLI and this crate to one set of rules (dashboard-server DSRV-CUT-003, DSRV-CUT-005; the app's argument parser is held to the same rows in `crates/cohost-desktop/tests/args.rs`, DSRV-CUT-008):
 //! `golden/unlock-link-cases.json` is what `services/dashboard/src/args.ts`, `access.ts` and `recovery.ts` answer for each row, recorded by
 //! `services/dashboard/test/unlock-link-cases.test.ts`, which also runs the CLI's own copies (`unlock-link.ts`) over the same rows. The crate's
-//! `--host` forms and usage reasons, its address for a wildcard or IPv6 host and its stored port are held to each row here, so the CLI and the
+//! `--host` forms, its address for a wildcard or IPv6 host and its stored port are held to each row here, so the CLI and the
 //! server it calls cannot drift once the TypeScript originals are gone.
 use cohost_dashboard::access::unlock_base;
-use cohost_dashboard::args::{parse_dashboard_args, valid_host};
+use cohost_dashboard::args::valid_host;
 use cohost_dashboard::recovery::recovery_address;
 use cohost_store::store::StorePeek;
 use serde_json::Value;
@@ -48,45 +48,6 @@ fn the_address_called_for_a_wildcard_or_ipv6_host_is_the_tables() {
             "unlock_base({bind:?}, {port})"
         );
     }
-}
-
-// @spec DSRV-CUT-005, DASH-SRV-CTRL-012
-#[test]
-fn the_host_argument_is_read_and_refused_as_the_tables_rows_say() {
-    let t = table();
-    let mut held = 0;
-    for row in rows(&t, "args") {
-        // A row with `--advanced` or `--open` beyond a `--host` value is the CLI's alone: the server takes both switches.
-        if !row["server"].as_bool().unwrap() {
-            continue;
-        }
-        held += 1;
-        let args: Vec<String> = row["args"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|a| a.as_str().unwrap().to_string())
-            .collect();
-        match parse_dashboard_args(&args) {
-            Ok(flags) => {
-                assert!(
-                    row["ok"].as_bool().unwrap(),
-                    "{args:?} is refused by the table and read by the crate"
-                );
-                assert_eq!(flags.host.as_deref(), row["host"].as_str(), "{args:?}");
-                assert!(!flags.advanced && !flags.open, "{args:?}");
-            }
-            Err(refused) => {
-                assert!(
-                    !row["ok"].as_bool().unwrap(),
-                    "{args:?} is read by the table and refused by the crate: {}",
-                    refused.why
-                );
-                assert_eq!(refused.why, row["why"].as_str().unwrap(), "{args:?}");
-            }
-        }
-    }
-    assert!(held >= 20, "the rows the crate is held to: {held}");
 }
 
 // @spec DSRV-CUT-005, DASH-HOST-RCV-002

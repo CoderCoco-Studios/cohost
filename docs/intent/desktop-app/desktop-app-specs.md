@@ -6,7 +6,7 @@ In these specs, the *app* is the desktop app process; the *server* is the dashbo
 
 ## Layout
 
-- [ ] **DESK-LAY-001**: The crate `crates/cohost-desktop` shall build one binary, named `cohost`.
+- [x] **DESK-LAY-001**: The crate `crates/cohost-desktop` shall build one binary, named `cohost`.
 - [ ] **DESK-LAY-002**: The crate shall depend on Tauri only through a cargo feature named `window`, which is off by default, counting development and build dependencies.
 - [ ] **DESK-LAY-003**: Where the feature `window` is off, building the crate shall need no WebKitGTK library and no system development package.
 - [x] **DESK-LAY-004**: The crate shall decide every rule of this segment's specs other than the layout specs (DESK-LAY), the build specs (DESK-BLD) and the configuration values of DESK-LAY-009 in library code that reaches the window only through the window trait, whether or not the feature `window` is on.
@@ -19,7 +19,7 @@ In these specs, the *app* is the desktop app process; the *server* is the dashbo
 
 ## Start and stop
 
-- [x] **DESK-PROC-001**: When the app starts, it shall accept `--host <address>` and `--advanced` and no other argument, the `--host` value taking the forms DASH-SRV-CTRL-012 allows; if an argument is none of these, `--host` has no value or a value of none of those forms, or an option is given twice, then the app shall write a usage line naming the two options to standard error and exit with status 2 before it opens the settings store or binds any listener.
+- [x] **DESK-PROC-001**: When the app starts, it shall accept `--host <address>` and `--advanced` and no other argument, the `--host` value taking the forms DASH-SRV-CTRL-012 allows; if an argument is none of these, `--host` has no value or a value of none of those forms, or an option is given twice, then the app shall write the two lines of DASH-SRV-CTRL-012 to standard error, the reason and the usage line naming the two options, and exit with status 2 before it opens the settings store or binds any listener.
 - [x] **DESK-PROC-002**: The app shall run the dashboard server inside its own process and shall start no Node.js process.
 - [x] **DESK-PROC-003**: When the app has parsed its arguments and, before it binds any listener, the dashboard port answers as a running instance of the app (DESK-PROC-006), the app shall ask that instance to raise its window (DESK-PROC-017), start no server of its own, and exit with status 0 once the instance has answered 204.
 - [x] **DESK-PROC-004**: If the dashboard port did not answer as a running instance of the app and any listener of the server, in normal mode or in config recovery mode, cannot bind, then the app shall open no window, write the port and the cause of every listener that did not bind (DSRV-EMB-006) to standard error, and exit with status 1 without running the server headless (DESK-HEAD-001).
@@ -37,7 +37,7 @@ In these specs, the *app* is the desktop app process; the *server* is the dashbo
 - [x] **DESK-PROC-021**: If the library reports that no data directory is named (DSRV-EMB-018), then the app shall write one warning naming the cause to standard error and to its log, hold no raise nonce, and start the server as it does otherwise.
 - [x] **DESK-PROC-016**: When the app stops (DESK-PROC-005), it shall delete the raise nonce file before it stops the server, while it still holds the listeners, when the file still holds the nonce this process wrote, and shall leave a file that holds anything else.
 - [x] **DESK-PROC-017**: When the app asks a running instance to raise its window (DESK-PROC-003), it shall read `<data directory>/app/raise-nonce` (DESK-PROC-019) and send `POST /app/raise` to the probed address with the file's content as the `X-Cohost-Raise` header and with no `Origin` header; if the file is missing, empty or cannot be read, or the instance does not answer 204 within 2 seconds, then the app shall write an error naming the cause, and not the nonce, to standard error, start no server of its own, and exit with status 1.
-- [x] **DESK-PROC-018**: When the library's start ends with a failure for a reason other than a listener that cannot bind (DESK-PROC-004), the app shall open no window, write nothing of its own to either standard stream and exit with status 1.
+- [x] **DESK-PROC-018**: When the library's start ends with a failure for a reason other than a listener that cannot bind (DESK-PROC-004), the app shall open no window, write no message of its own about that failure to either standard stream, and exit with status 1.
 - [x] **DESK-PROC-019**: The app shall read the stored `dashboard.port`, write the raise nonce file and open the settings store at the locations the library resolves (DSRV-EMB-010, DSRV-EMB-018; DSRV-LOC-001 to DSRV-LOC-020), so that a test run touches no location of the checkout.
 - [x] **DESK-PROC-020**: The handler of DSRV-EMB-003 shall answer with the 404 of DASH-SRV-HTTP-003, in normal mode and in config recovery mode alike (DSRV-EMB-013), a request whose path begins `/app/` and is neither `/app/identity` nor `/app/raise`, and a request to either path whose method is not the one DESK-PROC-006 or DESK-PROC-007 names.
 

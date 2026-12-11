@@ -138,7 +138,7 @@ run = "scripts/test-env.sh node --import tsx --test packages/control/test/launch
 description = "Run the live-stack end-to-end test: the whole stack under Docker with a dashboard in front"
 depends = ["build", "doctor:docker"]
 env = { COHOST_LIVE_STACK = "1" }
-run = ["cargo build --release -p cohost-dashboard", "scripts/test-env.sh node --import tsx --test services/dashboard/test/live-stack.e2e.ts"]
+run = ["cargo build --release -p cohost-desktop", "scripts/test-env.sh node --import tsx --test services/dashboard/test/live-stack.e2e.ts"]
 
 # The conformance suite (dashboard-server DSRV-PAR-002): black-box tests that start the Rust dashboard binary as a child process and hold it to the
 # assertions of each case. The binary is built here, not by `build`; it starts only under this task (DSRV-ORD-001). Nothing it starts needs Docker
@@ -157,7 +157,7 @@ usage = '''
 flag "--bless" help="Rewrite the recorded files from the binary's answers (refused when CI is set)"
 '''
 run = [
-  "cargo build -p cohost-dashboard",
+  "cargo build -p cohost-desktop",
   # Two files at a time: each starts a server of its own.
   'scripts/test-env.sh node --import tsx --test --test-concurrency=2 "services/dashboard/test/conformance/*.test.ts"',
 ]
@@ -191,22 +191,21 @@ run = "scripts/compose-smoke.sh"
 
 [tasks.dashboard]
 description = "Build and start the dashboard on this machine (it brings up the stack)"
-# The server is the `cohost-dashboard` binary, built in release into target/release/; the page it serves is built first (build:ui, which also
+# The server is the app's windowless binary `cohost` (crates/cohost-desktop, no window layer), built in release into target/release/; the page it serves is built first (build:ui, which also
 # builds the workspace the page's build needs).
 depends = ["build:ui"]
 raw = true
-# Each flag given is passed on to the dashboard, which reads it once at start (deployment DEPLOY-TOOL-025, dashboard DASH-SRV-CTRL-012).
+# Each flag given is passed on to the app, which reads it once at start (deployment DEPLOY-TOOL-025, desktop-app DESK-PROC-001).
 # `exec` makes the binary the task's process, so an interrupt reaches it and its shutdown runs.
 # @spec DEPLOY-TOOL-025, DSRV-CUT-001
 usage = '''
 flag "--host <address>" help="The address the full dashboard listens on (default 127.0.0.1); another address lets other machines reach it"
 flag "--advanced" help="Let Redis and Postgres be restarted and stopped from the dashboard"
-flag "--open" help="Open the unlock link in the browser once the dashboard is listening"
 '''
 run = [
   "mise run docs:build || echo 'mise run dashboard: the docs build failed (see above); starting the dashboard anyway' >&2",
-  "cargo build --release -p cohost-dashboard",
-  'exec target/release/cohost-dashboard ${usage_host:+--host "$usage_host"} ${usage_advanced:+--advanced} ${usage_open:+--open}',
+  "cargo build --release -p cohost-desktop",
+  'exec target/release/cohost ${usage_host:+--host "$usage_host"} ${usage_advanced:+--advanced}',
 ]
 
 [tasks."dashboard:unlock"]
@@ -517,7 +516,7 @@ run = "tsx scripts/dev/control-bench.ts"
 [tasks."bench:dashboard"]
 description = "Measure the dashboard binary's start time and resident set (dashboard-server DSRV-GATE-001, DSRV-GATE-002); --cmd measures another build, --compare checks it against the recorded baseline figures"
 depends = ["build:native", "build:ts", "build:ui"]
-run = ["cargo build --release -p cohost-dashboard", "tsx scripts/dev/dashboard-bench.ts"]
+run = ["cargo build --release -p cohost-desktop", "tsx scripts/dev/dashboard-bench.ts"]
 
 [tasks."perf:connector"]
 description = "Play a clip into ears as a test connector"

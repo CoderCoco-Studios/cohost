@@ -539,7 +539,6 @@ pub async fn run(args: &[String], deps: Deps) -> i32 {
         flags: DashboardFlags {
             host: args.host.clone(),
             advanced: args.advanced,
-            open: false,
         },
         data_dir: given.data_dir.clone(),
         key_file: given.key_file.clone(),
@@ -550,7 +549,6 @@ pub async fn run(args: &[String], deps: Deps) -> i32 {
         ui_dir: given.ui_dir.clone(),
         docs_dir: given.docs_dir.clone(),
         out: stdout.clone(),
-        open: None,
         feed,
         clock: None,
         stack: None,

@@ -62,60 +62,223 @@ fn relative(p: &Path) -> String {
         .join("/")
 }
 
-// @spec DSRV-LOC-007, DSRV-LOC-010
-#[test]
-fn only_the_binarys_main_and_the_locations_module_name_the_function_that_arms_the_process() {
-    let needle = needle_arm();
-    // Every other place the crate builds a program or a test from: none exists, so nothing there can name the function.
-    for dir in ["examples", "benches"] {
-        assert!(
-            !Path::new(env!("CARGO_MANIFEST_DIR")).join(dir).exists(),
-            "the crate has a `{dir}` directory, which this rule does not scan: scan it and allow nothing there"
-        );
-    }
-    assert!(
-        !Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("build.rs")
-            .exists(),
-        "the crate has a build script, which this rule does not scan"
-    );
-    for sub in ["src", "tests"] {
-        for (p, text) in sources(sub) {
-            let rel = relative(&p);
-            let allowed = matches!(rel.as_str(), "src/main.rs" | "src/locations.rs");
-            assert!(
-                allowed || !text.contains(&needle),
-                "{rel} names the function that arms the process; only src/main.rs may call it and src/locations.rs define it"
-            );
+/// Every Rust source file under `crates/` of the repository, as `(path relative to crates/, text)`: the library sources, the tests, the
+/// build scripts, the examples, the benches and every binary of every crate.
+fn crates_sources() -> Vec<(String, String)> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut found = Vec::new();
+    files_under(&crates, &mut found);
+    found.sort();
+    found
+        .into_iter()
+        .map(|p| {
+            let text = std::fs::read_to_string(&p).unwrap();
+            let rel = p
+                .strip_prefix(&crates)
+                .unwrap()
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            (rel, text)
+        })
+        .collect()
+}
+
+/// The text of the body of `fn main` in `text`: from its opening brace to the brace that closes it, or `None` when it has none.
+fn main_body(text: &str) -> Option<&str> {
+    let at = text.find("fn main(")?;
+    let open = at + text[at..].find('{')?;
+    let mut depth = 0usize;
+    for (i, c) in text[open..].char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&text[open..open + i + 1]);
+                }
+            }
+            _ => {}
         }
     }
-    let src = sources("src");
-    let definition = format!("fn {needle}");
-    let defined: Vec<String> = src
+    None
+}
+
+// @spec DSRV-LOC-007, DSRV-LOC-010, DSRV-LOC-021
+#[test]
+fn the_function_that_arms_the_process_is_named_in_exactly_two_places_its_definition_and_one_call_in_main_of_the_apps_binary()
+ {
+    let needle = needle_arm();
+    let sources = crates_sources();
+    // Every place a program or a test of any crate is built from is among the files read.
+    assert!(
+        sources.len() > 100,
+        "the scan reads every Rust file under crates/: {}",
+        sources.len()
+    );
+    let named: Vec<(&str, usize)> = sources
         .iter()
-        .filter(|(_, text)| text.contains(&definition))
-        .map(|(p, _)| relative(p))
+        .map(|(rel, text)| (rel.as_str(), text.matches(&needle).count()))
+        .filter(|(_, n)| *n > 0)
         .collect();
     assert_eq!(
-        defined,
-        ["src/locations.rs"],
-        "exactly one definition of the arming function, in src/locations.rs"
+        named,
+        [
+            ("cohost-dashboard/src/locations.rs", 1),
+            ("cohost-desktop/src/main.rs", 1)
+        ],
+        "the name appears in exactly two places: its definition in the dashboard crate's locations.rs and one call in main of the desktop crate's main.rs"
     );
-    assert_eq!(
-        src.iter()
-            .map(|(_, text)| text.matches(&definition).count())
-            .sum::<usize>(),
-        1
+    let text_of = |rel: &str| &sources.iter().find(|(r, _)| r == rel).unwrap().1;
+    assert!(
+        text_of("cohost-dashboard/src/locations.rs").contains(&format!("pub fn {needle}")),
+        "the one mention in locations.rs is the definition"
     );
-    let main = src
-        .iter()
-        .find(|(p, _)| relative(p) == "src/main.rs")
-        .unwrap();
+    let main = text_of("cohost-desktop/src/main.rs");
+    let body = main_body(main).expect("main.rs has a `fn main`");
     assert_eq!(
-        main.1.matches(&needle).count(),
+        body.matches(&needle).count(),
         1,
-        "main calls it exactly once"
+        "the one mention in main.rs is a call inside `fn main`"
     );
+    assert!(
+        body.contains(&format!("{needle}()")),
+        "the mention is a call"
+    );
+    // The arm is the first act after the arguments are collected: before the arguments are parsed (`run`), before a location is read and
+    // before the runtime or the real dependencies are built (DSRV-LOC-007).
+    let at = |what: &str| {
+        body.find(what)
+            .unwrap_or_else(|| panic!("main does not hold `{what}`"))
+    };
+    let arm = at(&needle);
+    assert!(
+        at("process_args()") < arm,
+        "the arguments are collected first"
+    );
+    for later in ["runtime::Builder", "run(", "given_from_process_env", "Deps"] {
+        assert!(arm < at(later), "the arm comes before `{later}`");
+    }
+}
+
+// @spec DSRV-ORD-001
+#[test]
+fn no_program_but_the_apps_binary_calls_the_libraries_entry_point_and_the_binary_does_so_through_run()
+ {
+    let entry = ["start_", "dashboard("].concat();
+    let library_entry = ["cohost_dashboard::", "start("].concat();
+    let mut callers = Vec::new();
+    for (rel, text) in crates_sources() {
+        // A test harness (any file of a `tests` directory) may start a server; the dashboard crate's own sources define it.
+        let in_tests = rel.split('/').any(|part| part == "tests");
+        if in_tests || rel.starts_with("cohost-dashboard/") {
+            continue;
+        }
+        if text.contains(&entry) || text.contains(&library_entry) {
+            callers.push(rel);
+        }
+    }
+    assert_eq!(
+        callers,
+        ["cohost-desktop/src/run.rs"],
+        "the one caller outside a test harness is the app's `run`"
+    );
+    let main = crates_sources()
+        .into_iter()
+        .find(|(rel, _)| rel == "cohost-desktop/src/main.rs")
+        .unwrap()
+        .1;
+    assert!(
+        main.contains("run(\n") || main.contains("run(&args"),
+        "the app's main starts the server through run"
+    );
+}
+
+// @spec DSRV-LOC-021
+#[test]
+fn the_scan_of_the_arming_functions_name_finds_a_call_only_inside_main() {
+    let needle = needle_arm();
+    let inside = format!(
+        "fn helper() {{}}\nfn main() {{ if x {{ y(); }}\n    {needle}();\n}}\nfn after() {{ {needle}(); }}"
+    );
+    let body = main_body(&inside).unwrap();
+    assert_eq!(body.matches(&needle).count(), 1);
+    assert!(!body.contains("after"));
+    assert!(main_body("fn other() {}").is_none());
+}
+
+// @spec DSRV-LOC-011
+#[test]
+fn the_shared_fixtures_and_the_location_tests_assert_that_their_process_is_not_armed() {
+    let armed = ["locations::", "armed()"].concat();
+    for file in ["tests/common/mod.rs", "tests/locations.rs"] {
+        let text =
+            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
+        assert!(
+            text.contains(&format!("!cohost_dashboard::{armed}")) || text.contains("!armed()"),
+            "{file} holds no assertion that its process is not armed"
+        );
+    }
+    // Every test binary that includes the shared fixtures therefore has the canary.
+    let mut including = 0;
+    for (p, text) in sources("tests") {
+        if p.parent() == Some(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests"))
+            && text.contains("mod common;")
+        {
+            including += 1;
+        }
+    }
+    assert!(including > 10, "{including}");
+}
+
+// @spec DSRV-LAY-001
+#[test]
+fn the_crate_is_a_library_that_defines_no_binary_and_the_workspace_has_one_program_that_starts_the_server()
+ {
+    let manifest =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")).unwrap();
+    let lines: Vec<String> = manifest
+        .lines()
+        .map(|l| l.trim().replace(' ', ""))
+        .collect();
+    assert!(
+        !lines.iter().any(|l| l == "[[bin]]"),
+        "the crate defines no binary"
+    );
+    assert!(
+        lines.contains(&"autobins=false".to_string()),
+        "no file is discovered as a binary"
+    );
+    for gone in ["src/main.rs", "src/bin", "examples", "benches", "build.rs"] {
+        assert!(
+            !Path::new(env!("CARGO_MANIFEST_DIR")).join(gone).exists(),
+            "{gone}"
+        );
+    }
+    // Each dependency of the crate on a workspace crate, counting development and build dependencies.
+    let mut workspace: Vec<&str> = manifest
+        .lines()
+        .filter(|l| l.contains("path = \"../"))
+        .filter_map(|l| l.split('=').next())
+        .map(str::trim)
+        .collect();
+    workspace.sort_unstable();
+    assert_eq!(
+        workspace,
+        [
+            "cohost-bus",
+            "cohost-config",
+            "cohost-control",
+            "cohost-store"
+        ]
+    );
+    for gone in ["napi", "tauri", "wry", "tao"] {
+        assert!(
+            !manifest.lines().any(|l| l.trim_start().starts_with(gone)),
+            "{gone} is not a dependency of the crate"
+        );
+    }
 }
 
 // @spec DSRV-LOC-007
@@ -200,8 +363,8 @@ fn environment_reads() -> Vec<(String, String)> {
 #[test]
 fn the_crate_reads_no_environment_variable_but_those_of_the_allow_list_and_never_a_port() {
     // Every read of the process environment in `src` and why it is made. The ports come from the settings store alone: no `PORT`,
-    // `DASHBOARD_PORT` or `DASHBOARD_LAN_PORT` is read, and neither is `DASHBOARD_HOST` (the bind address is the `--host` flag).
-    let allowed: [(&str, &str, &str); 20] = [
+    // `DASHBOARD_PORT` or `DASHBOARD_LAN_PORT` is read, and neither is `DASHBOARD_HOST` (the bind address is the app's `--host` argument).
+    let allowed: [(&str, &str, &str); 18] = [
         ("src/bus.rs", "REDIS_URL", "the bus's address"),
         (
             "src/heartbeat.rs",
@@ -214,44 +377,34 @@ fn the_crate_reads_no_environment_variable_but_those_of_the_allow_list_and_never
             "the home directory, the default location of the key file",
         ),
         (
-            "src/logging/mod.rs",
-            "NO_COLOR",
-            "whether the terminal log is coloured",
-        ),
-        (
-            "src/main.rs",
+            "src/locations.rs",
             "COHOST_TEST_ENV",
-            "whether this is a test run (the locations it may use)",
+            "whether this is a test run (the locations the app's main names)",
         ),
         (
-            "src/main.rs",
+            "src/locations.rs",
             "COHOST_TEST_ENV",
-            "whether this is a test run (the bus it names)",
+            "whether this is a test run (the bus the app's main names)",
         ),
         (
-            "src/main.rs",
+            "src/locations.rs",
             "COHOST_TEST_ROOT",
             "the workspace root a test run is told",
         ),
         (
-            "src/main.rs",
+            "src/locations.rs",
             "REDIS_URL",
-            "the bus's address, given to the start",
+            "the bus's address, given to the start in a test run",
         ),
         (
-            "src/opener.rs",
-            "COHOST_TEST_ENV",
-            "whether this is a test run (no opener is started)",
-        ),
-        (
-            "src/opener.rs",
+            "src/programs.rs",
             "PATH",
             "where the browser opener programs are looked for",
         ),
         (
-            "src/opener.rs",
-            "PATH",
-            "where the browser opener programs are looked for",
+            "src/logging/mod.rs",
+            "NO_COLOR",
+            "whether the terminal log is coloured",
         ),
         (
             "src/server.rs",
@@ -382,21 +535,26 @@ fn the_unlock_task_builds_and_runs_the_one_file_alone() {
 
 // @spec DSRV-CUT-001
 #[test]
-fn the_dashboard_task_builds_the_binary_and_starts_it_with_each_flag_it_was_given() {
+fn the_dashboard_task_builds_the_apps_windowless_binary_and_starts_it_with_each_flag_it_was_given()
+{
     let task = mise_table("tasks.dashboard");
-    for flag in ["--host <address>", "--advanced", "--open"] {
+    for flag in ["--host <address>", "--advanced"] {
         assert!(
             task.contains(&format!("flag \"{flag}\"")),
             "the task declares {flag}"
         );
     }
     assert!(
-        task.contains("\"cargo build --release -p cohost-dashboard\""),
-        "builds the binary in release: {task}"
+        !task.contains("--open"),
+        "--open is not an argument of the app: {task}"
+    );
+    assert!(
+        task.contains("\"cargo build --release -p cohost-desktop\""),
+        "builds the app's windowless binary in release: {task}"
     );
     assert!(
         task.contains(
-            "exec target/release/cohost-dashboard ${usage_host:+--host \"$usage_host\"} ${usage_advanced:+--advanced} ${usage_open:+--open}"
+            "exec target/release/cohost ${usage_host:+--host \"$usage_host\"} ${usage_advanced:+--advanced}"
         ),
         "starts the binary with the flags given: {task}"
     );

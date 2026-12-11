@@ -113,7 +113,7 @@ test("every unit of the isolated stack answers its declared input", { skip, todo
       assert.ok(r.ok, `${path}: ${JSON.stringify(r)}`);
     }
   } finally { store.close(); }
-  const dash: ChildProcess = spawn(join(root, "target/release/cohost-dashboard"), [], { env, cwd: root, stdio: ["ignore", "ignore", "pipe"] });
+  const dash: ChildProcess = spawn(join(root, "target/release/cohost"), [], { env, cwd: root, stdio: ["ignore", "ignore", "pipe"] });
   let stderr = "";
   dash.stderr?.on("data", (chunk: Buffer) => { stderr += chunk.toString(); });
   const exited = new Promise<number | null>((resolve) => dash.once("exit", (code) => resolve(code)));

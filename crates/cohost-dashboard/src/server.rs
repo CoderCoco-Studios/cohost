@@ -16,7 +16,6 @@ use crate::listeners::{
 use crate::locations::{Surroundings, armed, read_only_default, test_run_of, unnamed_location};
 use crate::logging::{LoggingSettings, Sink, SinkOptions, Stdout, TerminalOut};
 use crate::models::ModelLimits;
-use crate::opener::platform_open;
 use crate::relay::{Clock, Relay, RelayDeps, SystemClock};
 use crate::routes::{self, App};
 use crate::stack::{
@@ -49,12 +48,6 @@ pub enum Log {
     Off,
 }
 
-/// Logs one warning of the server's own log (the opener's failure, DASH-SHELL-UNL-015).
-pub type Warn = Arc<dyn Fn(&str) + Send + Sync>;
-
-/// Opens a URL in the owner's browser, once, logging its failure through `Warn` (DASH-SHELL-UNL-014).
-pub type Open = Arc<dyn Fn(&str, Warn) + Send + Sync>;
-
 pub struct Options {
     /// The parsed arguments (DASH-SRV-CTRL-012).
     pub flags: DashboardFlags,
@@ -75,9 +68,6 @@ pub struct Options {
     pub docs_dir: Option<PathBuf>,
     /// Where the unlock line is written (DASH-SHELL-UNL-001): standard output, never the log.
     pub out: Arc<dyn TerminalOut>,
-    /// Opens the first unlock link in a browser (DSRV-LAY-002). Only the binary sets it, from `--open`; the app has a window and
-    /// leaves it unset.
-    pub open: Option<Open>,
     /// The feed's wiring: its bus, stack, hooks and queue cap; every part has a default.
     pub feed: FeedConfig,
     /// The relay's clock (DSRV-WS-011); the system's when absent.
@@ -91,30 +81,6 @@ pub struct Options {
     /// The caller's handler for the paths under `/app/` on the full-surface listener, in normal mode and in config recovery mode
     /// (DSRV-EMB-003, DSRV-EMB-013). None answers those paths 404 (DSRV-EMB-004); the binary supplies none.
     pub app_handler: Option<crate::embed::AppHandler>,
-}
-
-impl Options {
-    /// The options of the binary: the process's data directory, the process's log and the Node server's timers.
-    pub fn headless(flags: DashboardFlags) -> Self {
-        Options {
-            data_dir: None,
-            key_file: None,
-            root: None,
-            lan_host: None,
-            timeouts: Timeouts::default(),
-            log: Log::Process,
-            ui_dir: None,
-            docs_dir: None,
-            out: Arc::new(Stdout),
-            open: flags.open.then(platform_open),
-            feed: FeedConfig::default(),
-            clock: None,
-            stack: None,
-            withhold_unlock_line: false,
-            app_handler: None,
-            flags,
-        }
-    }
 }
 
 #[derive(Debug)]
@@ -725,7 +691,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
     let base = unlock_base(&bind, listeners.full_addr.port());
     app.links.set_base(base.clone());
     // No nonce is made for a line that is withheld when nothing opens it: the caller asks for its own link (DSRV-EMB-001).
-    let nonce = if options.withhold_unlock_line && options.open.is_none() {
+    let nonce = if options.withhold_unlock_line {
         None
     } else {
         match app.links.issue() {
@@ -741,19 +707,12 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
             }
         }
     };
-    if let Some(nonce) = &nonce {
-        if !options.withhold_unlock_line {
-            options
-                .out
-                .write(&format!("{}\n", unlock_line(&base, nonce)));
-        }
-        if let Some(open) = options.open {
-            let warn_dispatch = dispatch.clone();
-            let warn: Warn = Arc::new(move |m: &str| {
-                tracing::dispatcher::with_default(&warn_dispatch, || tracing::warn!("{m}"));
-            });
-            open(&unlock_url(&base, nonce), warn);
-        }
+    if let Some(nonce) = &nonce
+        && !options.withhold_unlock_line
+    {
+        options
+            .out
+            .write(&format!("{}\n", unlock_line(&base, nonce)));
     }
     let withheld = options.withhold_unlock_line;
     tracing::dispatcher::with_default(&dispatch, || {

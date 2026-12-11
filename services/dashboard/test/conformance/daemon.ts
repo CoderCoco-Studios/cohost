@@ -1,13 +1,12 @@
 /**
- * The conformance suite's test daemon (dashboard-server DSRV-PAR-002): starts the Rust dashboard binary (`cohost-dashboard`) as a child
+ * The conformance suite's test daemon (dashboard-server DSRV-PAR-002): starts the app's windowless binary (`cohost`, `cargo build -p cohost-desktop`) as a child
  * process over one environment built here:
  *
  * - a temporary data directory whose settings store is seeded from `config/`, with a known control token, ports this harness chose, and
  *   a known `cohost.name` and `dashboard.allowed_hosts`;
  * - a temporary workspace root that is the server's working directory, holding the built docs site fixture (`docs/.vitepress/dist`) and a
  *   copy of the UI bundle (`services/dashboard/dist-ui`, the real one);
- * - a `PATH` that holds only fakes: a `docker` that answers as a stopped daemon does, and the four browser openers (`wslview`,
- *   `cmd.exe`, `xdg-open`, `open`), which write their arguments to a file instead of opening anything;
+ * - a `PATH` that holds only a fake `docker` that answers as a stopped daemon does;
  * - fake voice, text-to-speech and Ollama upstreams (`VOICE_URL`, `TTS_URL`, `OLLAMA_URL`): small `node:http` servers on ephemeral ports,
  *   each recording what it was asked and answering as the case says (`Fake.use`);
  * - `REDIS_URL` naming `NO_REDIS`, a reserved port nothing listens on and never the caller's, unless a case asks for the Redis of
@@ -17,7 +16,7 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer as createHttpServer, type IncomingHttpHeaders, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
-import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect, createServer, type Server as NetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,13 +39,11 @@ export const NO_REDIS = "redis://127.0.0.1:1";
 /** `dashboard.allowed_hosts` of every server. */
 export const ALLOWED_HOSTS = ["streampc"];
 
-const RUST_BIN = process.env.COHOST_DASHBOARD_BIN ?? join(repo, "target/debug/cohost-dashboard");
+const RUST_BIN = process.env.COHOST_APP_BIN ?? join(repo, "target/debug/cohost");
 
 export interface StartOptions {
   /** `--host <address>`: the full surface's bind address (default loopback). */
   host?: string;
-  /** `--open`, with the fake openers on `PATH`. */
-  open?: boolean;
   /** `dashboard.allowed_hosts`; the default is `ALLOWED_HOSTS`. */
   allowedHosts?: string[];
   /** The `REDIS_URL` of the server; `NO_REDIS` by default, and never the caller's own (see `redis.ts`). */
@@ -103,15 +100,10 @@ export interface Server {
   env: NodeJS.ProcessEnv;
   /** Set when the server was started with `taken` and has exited: its exit status. */
   exit?: { code: number | null; signal: string | null };
-  /** The fake openers' log: one line per call, `<opener> <arguments>`. */
-  openerLog: string;
   /** The temporary workspace root the server runs in. */
   root: string;
   /** The server's process id: the `pid` of its heartbeat. */
   pid: number;
-  /** Resolves with the log's lines once `want(lines)` holds, or rejects after `ms` (default 10 s). */
-  waitForOpener(want: (lines: string[]) => boolean, ms?: number): Promise<string[]>;
-  openerCalls(): string[];
   stop(): Promise<void>;
 }
 
@@ -186,8 +178,8 @@ function writeDocs(root: string): void {
   symlinkSync(join(root, "docs/secret.txt"), join(dist, "link-out.txt"));
 }
 
-/** `docker` as a machine with the daemon stopped answers; the four openers record their arguments. */
-function writeFakes(bin: string, openerLog: string): void {
+/** `docker` as a machine with the daemon stopped answers. */
+function writeFakes(bin: string): void {
   mkdirSync(bin, { recursive: true });
   const script = (name: string, body: string): void => {
     const f = join(bin, name);
@@ -195,7 +187,6 @@ function writeFakes(bin: string, openerLog: string): void {
     chmodSync(f, 0o755);
   };
   script("docker", `echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2\nexit 1`);
-  for (const name of ["wslview", "cmd.exe", "xdg-open", "open"]) script(name, `printf '%s' '${name}' >> '${openerLog}'\nfor a in "$@"; do printf ' %s' "$a" >> '${openerLog}'; done\nprintf '\\n' >> '${openerLog}'`);
 }
 
 async function seedStore(dataDir: string, keyFile: string, ports: { port: number; lanPort: number }, allowedHosts: string[], more?: (store: Store) => void): Promise<void> {
@@ -240,9 +231,7 @@ export async function startServer(o: StartOptions = {}): Promise<Server> {
   }
 
   const bin = join(work, "bin");
-  const openerLog = join(work, "opener.log");
-  writeFileSync(openerLog, "");
-  writeFakes(bin, openerLog);
+  writeFakes(bin);
   // The environment is built here, not inherited: only what the server needs, with the store pointed inside the work directory.
   const env: NodeJS.ProcessEnv = {
     PATH: bin, HOME: work, TMPDIR: work,
@@ -253,7 +242,7 @@ export async function startServer(o: StartOptions = {}): Promise<Server> {
     REDIS_URL: o.redis ?? NO_REDIS,
     VOICE_URL: voice.url, TTS_URL: tts.url, OLLAMA_URL: ollama.url,
   };
-  const args = [...(o.host !== undefined ? ["--host", o.host] : []), ...(o.open ? ["--open"] : [])];
+  const args = o.host !== undefined ? ["--host", o.host] : [];
   let squatter: NetServer | undefined;
   if (o.taken !== undefined) {
     const sq = createServer();
@@ -295,13 +284,13 @@ export async function startServer(o: StartOptions = {}): Promise<Server> {
   if (o.taken !== undefined && spawnError === undefined) {
     const exit = await Promise.race([closed, sleep(20_000).then(() => undefined)]);
     if (exit === undefined) { await stop(); throw new Error(`the server did not exit within 20 s with its ${o.taken} port taken`); }
-    return { voice, tts, ollama, port, lanPort, unlockLine: "", stdout, stderr, dataDir, env, openerLog, root, pid: child.pid ?? 0, exit, openerCalls: () => [], waitForOpener: () => Promise.reject(new Error("not running")), stop };
+    return { voice, tts, ollama, port, lanPort, unlockLine: "", stdout, stderr, dataDir, env, root, pid: child.pid ?? 0, exit, stop };
   }
   const deadline = Date.now() + 60_000;
   for (;;) {
     if (spawnError !== undefined) {
       await stop();
-      throw new Error(`the server could not be started from ${RUST_BIN} (build it with \`cargo build -p cohost-dashboard\`, or name another with COHOST_DASHBOARD_BIN): ${spawnError.message}`);
+      throw new Error(`the server could not be started from ${RUST_BIN} (build it with \`cargo build -p cohost-desktop\`, or name another with COHOST_APP_BIN): ${spawnError.message}`);
     }
     if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
       await stop();
@@ -312,19 +301,8 @@ export async function startServer(o: StartOptions = {}): Promise<Server> {
     await sleep(10);
   }
 
-  const openerCalls = (): string[] => readFileSync(openerLog, "utf8").split("\n").filter((l) => l !== "");
   return {
-    voice, tts, ollama, port, lanPort, unlockLine, stdout, stderr, dataDir, env, openerLog, root, pid: child.pid ?? 0,
-    openerCalls,
-    async waitForOpener(want, ms = 10_000) {
-      const end = Date.now() + ms;
-      for (;;) {
-        const lines = openerCalls();
-        if (want(lines)) return lines;
-        if (Date.now() > end) throw new Error(`the opener was not called as wanted within ${ms} ms: ${JSON.stringify(lines)}`);
-        await sleep(20);
-      }
-    },
+    voice, tts, ollama, port, lanPort, unlockLine, stdout, stderr, dataDir, env, root, pid: child.pid ?? 0,
     stop,
   };
 }

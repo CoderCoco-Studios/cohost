@@ -4,7 +4,7 @@ The operator shell of the dashboard UI: the app's shape, the Aurora theme, heade
 
 ## Status
 
-**MAPPED.** 70 specs: 64 implemented, 1 gap, 5 deferred. The gap is DASH-SHELL-UNL-001, which names the exception for a server whose caller withholds the line. The unlock line is written once at start and opened with `--open` (DASH-SHELL-UNL-014, -015); the pinned and redrawn line (DASH-SHELL-UNL-009 to -013) is deferred (dashboard-server DSRV-DEF-001); `mise run dashboard:unlock --host` finds the dashboard, takes the token at a hidden prompt or from standard input, and refuses `CONTROL_TOKEN` in its environment (DASH-SHELL-UNL-007). The Access dialog names the start flags (DASH-SHELL-ACC-010). The terminal theme tokens of both themes are defined (DASH-SHELL-THEME-001, -007 to -009).
+**MAPPED.** 68 specs: 62 implemented, 1 gap, 5 deferred. The gap is DASH-SHELL-UNL-001, which names the exception for a server whose caller withholds the line. The unlock line is written once at start (the app prints it when it has no window, DESK-HEAD-008); the pinned and redrawn line (DASH-SHELL-UNL-009 to -013) is deferred (dashboard-server DSRV-DEF-001); `mise run dashboard:unlock --host` finds the dashboard, takes the token at a hidden prompt or from standard input, and refuses `CONTROL_TOKEN` in its environment (DASH-SHELL-UNL-007). The Access dialog names the start flags (DASH-SHELL-ACC-010). The terminal theme tokens of both themes are defined (DASH-SHELL-THEME-001, -007 to -009).
 
 Orientation:
 
@@ -118,7 +118,7 @@ Orientation:
 |----------|----------|-------------|----------|------|
 | Web page | DASH-SHELL-UI-001 to DASH-SHELL-UI-033 (20 IDs) | 20 | 0 | 0 |
 | Access dialog | DASH-SHELL-ACC-001 to DASH-SHELL-ACC-012 | 12 | 0 | 0 |
-| Unlock link (UNL) | DASH-SHELL-UNL-001 to DASH-SHELL-UNL-015 | 15 | 0 | 0 |
+| Unlock link (UNL) | DASH-SHELL-UNL-001 to DASH-SHELL-UNL-013 | 13 | 0 | 0 |
 | Navigation and shortcuts | DASH-SHELL-NAV-001 to DASH-SHELL-NAV-004 | 4 | 0 | 0 |
 | Theme | DASH-SHELL-THEME-001 to DASH-SHELL-THEME-011 | 11 | 0 | 0 |
 | Accessibility and layout | DASH-SHELL-A11Y-001 to DASH-SHELL-A11Y-008 | 8 | 0 | 0 |

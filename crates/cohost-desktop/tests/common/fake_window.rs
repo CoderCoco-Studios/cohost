@@ -40,6 +40,8 @@ pub struct Behavior {
     pub end_in_open: bool,
     /// `open` waits for `release` before it loads anything.
     pub gate: bool,
+    /// A `load` waits for `release_load` after it recorded `Load`.
+    pub load_gate: bool,
     /// The factory waits for `release_factory` after it recorded `Made`.
     pub factory_gate: bool,
 }
@@ -55,6 +57,7 @@ impl Default for Behavior {
             end_in_open: false,
             gate: false,
             factory_gate: false,
+            load_gate: false,
         }
     }
 }
@@ -70,6 +73,8 @@ struct Inner {
     answers_rx: Mutex<Receiver<DialogAnswer>>,
     release_tx: Mutex<Sender<()>>,
     release_rx: Mutex<Receiver<()>>,
+    load_tx: Mutex<Sender<()>>,
+    load_rx: Mutex<Receiver<()>>,
     factory_tx: Mutex<Sender<()>>,
     factory_rx: Mutex<Receiver<()>>,
     /// A dialog is showing and waits for an answer.
@@ -85,6 +90,7 @@ pub fn fake_window() -> (FakeWindow, UnboundedReceiver<Op>) {
     let (answers_tx, answers_rx) = channel();
     let (release_tx, release_rx) = channel();
     let (factory_tx, factory_rx) = channel();
+    let (load_tx, load_rx) = channel();
     (
         FakeWindow(Arc::new(Inner {
             behavior: Mutex::new(Behavior::default()),
@@ -96,6 +102,8 @@ pub fn fake_window() -> (FakeWindow, UnboundedReceiver<Op>) {
             answers_rx: Mutex::new(answers_rx),
             release_tx: Mutex::new(release_tx),
             release_rx: Mutex::new(release_rx),
+            load_tx: Mutex::new(load_tx),
+            load_rx: Mutex::new(load_rx),
             factory_tx: Mutex::new(factory_tx),
             factory_rx: Mutex::new(factory_rx),
             dialog_open: std::sync::atomic::AtomicBool::new(false),
@@ -176,6 +184,11 @@ impl FakeWindow {
         let _ = self.0.release_tx.lock().unwrap().send(());
     }
 
+    /// Lets a `load` that is held at its gate go on.
+    pub fn release_load(&self) {
+        let _ = self.0.load_tx.lock().unwrap().send(());
+    }
+
     /// Lets a factory that is held at its gate go on.
     pub fn release_factory(&self) {
         let _ = self.0.factory_tx.lock().unwrap().send(());
@@ -199,7 +212,8 @@ impl FakeWindow {
 impl Window for FakeWindow {
     fn open(&self, first_url: &str, events: Arc<dyn WindowEvents>) -> Result<(), WindowError> {
         *self.0.events.lock().unwrap() = Some(events.clone());
-        self.record(Op::Open(first_url.to_string()));
+        // The behaviour is read before the operation is published: a test that changes it once it saw `Open` changes the loads after it,
+        // never this open.
         let (gate, fails, echo, redeem, end) = {
             let b = self.0.behavior.lock().unwrap();
             (
@@ -210,6 +224,7 @@ impl Window for FakeWindow {
                 b.end_in_open,
             )
         };
+        self.record(Op::Open(first_url.to_string()));
         if gate {
             let _ = self
                 .0
@@ -235,11 +250,19 @@ impl Window for FakeWindow {
     }
 
     fn load(&self, address: &str) -> Result<(), WindowError> {
-        self.record(Op::Load(address.to_string()));
-        let (fails, redeem) = {
+        let (fails, redeem, gate) = {
             let b = self.0.behavior.lock().unwrap();
-            (b.load_fails.clone(), b.redeem)
+            (b.load_fails.clone(), b.redeem, b.load_gate)
         };
+        self.record(Op::Load(address.to_string()));
+        if gate {
+            let _ = self
+                .0
+                .load_rx
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(30));
+        }
         if let Some(c) = fails {
             return Err(WindowError(c));
         }
@@ -254,22 +277,21 @@ impl Window for FakeWindow {
     }
 
     fn show_close_dialog(&self, dialog: &CloseDialog) -> DialogAnswer {
+        // The dialog counts as open before it is published: a `close` that lands once a test saw `Dialog` must end it.
+        self.0.dialog_open.store(true, Ordering::SeqCst);
         self.record(Op::Dialog(dialog.clone()));
-        let answer = match self.0.scripted.lock().unwrap().pop_front() {
+        let scripted = self.0.scripted.lock().unwrap().pop_front();
+        let answer = match scripted {
             Some(a) => a,
-            None => {
-                self.0.dialog_open.store(true, Ordering::SeqCst);
-                let a = self
-                    .0
-                    .answers_rx
-                    .lock()
-                    .unwrap()
-                    .recv_timeout(Duration::from_secs(30))
-                    .unwrap_or(DialogAnswer::Closed);
-                self.0.dialog_open.store(false, Ordering::SeqCst);
-                a
-            }
+            None => self
+                .0
+                .answers_rx
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(30))
+                .unwrap_or(DialogAnswer::Closed),
         };
+        self.0.dialog_open.store(false, Ordering::SeqCst);
         self.record(Op::DialogAnswered(answer));
         answer
     }

@@ -153,6 +153,8 @@ struct Shared {
     /// The app is closing because of the user's close of the window.
     closing: AtomicBool,
     dialog_open: AtomicBool,
+    /// The window was closed by the app: a load that was queued and has not called the window yet does not (no call but `close` after it).
+    window_closed: AtomicBool,
     trigger: ShutdownTrigger,
     events: UnboundedSender<Event>,
     /// The page address and the unlocker of the mode that holds now, read by a window attempt that was planned for an earlier mode.
@@ -509,6 +511,7 @@ pub async fn run(args: &[String], deps: Deps) -> i32 {
         stopping,
         closing: AtomicBool::new(false),
         dialog_open: AtomicBool::new(false),
+        window_closed: AtomicBool::new(false),
         trigger: trigger.clone(),
         events: events.clone(),
         current: Mutex::new(Current::default()),
@@ -633,6 +636,8 @@ pub async fn run(args: &[String], deps: Deps) -> i32 {
                 }
             }
             ended = async { until.as_mut().expect("guarded").await }, if until.is_some() => {
+                // `StopBegan` may still be queued behind this branch: the window is closed here whatever `select!` picked first.
+                me.close_before_exit().await;
                 return match ended {
                     Ok(signal) => exit_of(signal, true),
                     Err(_) => exit_of(None, false),
@@ -642,6 +647,7 @@ pub async fn run(args: &[String], deps: Deps) -> i32 {
                 if let Some(u) = until.take() {
                     u.abort();
                 }
+                me.close_before_exit().await;
                 return exit_of(None, false);
             }
         }
@@ -681,7 +687,18 @@ impl Loop {
     fn close_window(&mut self) {
         self.raiser.set(None);
         if let Some(window) = self.window.take() {
+            self.shared.window_closed.store(true, Ordering::SeqCst);
             drop(tokio::task::spawn_blocking(move || window.close()));
+        }
+    }
+
+    /// Closes a window still held when the run ends, and waits a bounded time for the call: the one call on the window after the stop began.
+    async fn close_before_exit(&mut self) {
+        self.raiser.set(None);
+        if let Some(window) = self.window.take() {
+            self.shared.window_closed.store(true, Ordering::SeqCst);
+            let closing = tokio::task::spawn_blocking(move || window.close());
+            let _ = tokio::time::timeout(Duration::from_secs(2), closing).await;
         }
     }
 
@@ -810,7 +827,11 @@ impl Loop {
                             None
                         };
                         let events = self.events.clone();
+                        let shared = self.shared.clone();
                         drop(tokio::task::spawn_blocking(move || {
+                            if shared.window_closed.load(Ordering::SeqCst) {
+                                return;
+                            }
                             if let Err(fault) = load(&*window, &address, unlocker) {
                                 let _ = events.send(Event::LoadFailed {
                                     generation,

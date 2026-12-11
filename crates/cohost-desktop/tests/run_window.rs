@@ -255,8 +255,18 @@ async fn closing_the_window_with_a_lan_page_cancels_the_close_and_asks_and_decli
         drop(page);
         // Confirming stops it.
         let page = lan_page(rig.lan_port).await;
-        assert_eq!(events.on_close_requested(), CloseAnswer::Cancel);
-        next_op(&mut rig.ops, |o| matches!(o, Op::Dialog(_))).await;
+        // The run loop reopens the question once it has handled the answer to the first dialog: ask again until it is shown.
+        loop {
+            assert_eq!(events.on_close_requested(), CloseAnswer::Cancel);
+            let shown = tokio::time::timeout(
+                Duration::from_millis(500),
+                next_op(&mut rig.ops, |o| matches!(o, Op::Dialog(_))),
+            )
+            .await;
+            if shown.is_ok() {
+                break;
+            }
+        }
         rig.window.answer_dialog(DialogAnswer::Confirm);
         assert_eq!(rig.finish().await, 0, "{decline:?}");
         drop(page);
@@ -438,6 +448,44 @@ async fn a_link_a_later_load_does_not_redeem_closes_the_window_and_takes_the_hea
     assert_eq!(rig.window.ops().last(), Some(&Op::Close));
     assert_eq!(rig.stderr.text().lines().count(), 1);
     assert_eq!(rig.stop_and_finish().await, 0);
+}
+
+// @spec DESK-UNL-007, DESK-HEAD-006
+#[tokio::test(flavor = "multi_thread")]
+async fn a_load_still_in_flight_when_the_window_ends_leaves_one_close_one_line_and_no_call_after_the_close()
+ {
+    let mut rig = Rig::new(true);
+    rig.start(&[]);
+    rig.shown().await;
+    rig.window.set(|b| {
+        b.redeem = false;
+        b.load_gate = true;
+    });
+    fix_invalid(rig.port).await;
+    // The load of normal mode's link is in the window and held there.
+    rig.loaded().await;
+    rig.window.events().on_ended();
+    let out = rig
+        .stdout
+        .until(|t| t.contains("Unlock this browser: "))
+        .await;
+    next_op(&mut rig.ops, |o| *o == Op::Close).await;
+    // The held load returns unredeemed after the window was closed: its outcome is of no account.
+    rig.window.release_load();
+    assert_eq!(rig.stop_and_finish().await, 0);
+    assert_eq!(out.matches("Unlock this browser: ").count(), 1);
+    assert_eq!(
+        rig.stdout.text().matches("Unlock this browser: ").count(),
+        1
+    );
+    let ops = rig.window.ops();
+    assert_eq!(
+        ops.iter().filter(|o| **o == Op::Close).count(),
+        1,
+        "{ops:?}"
+    );
+    assert_eq!(ops.last(), Some(&Op::Close), "{ops:?}");
+    assert_eq!(rig.stderr.text().lines().count(), 1);
 }
 
 // @spec DESK-HEAD-006

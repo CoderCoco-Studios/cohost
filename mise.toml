@@ -47,6 +47,14 @@ run = ["pnpm install --frozen-lockfile", "touch node_modules/.modules.yaml"]
 sources = ["pnpm-lock.yaml", "pnpm-workspace.yaml", "package.json", "packages/*/package.json", "services/*/package.json"]
 outputs = ["node_modules/.modules.yaml"]
 
+# The image's dependency layer (DEPLOY-IMG-009): fills pnpm's store from the lockfile before any workspace package is copied.
+# A fetch leaves node_modules without the links an install makes yet rewrites install's output, so the file is removed and the next
+# `install` runs and links.
+# @spec DEPLOY-TOOL-026
+[tasks."install:fetch"]
+description = "Fetch every package of pnpm-lock.yaml into pnpm's store (the image build's dependency layer); the install still has to be run"
+run = ["pnpm fetch", "rm -f node_modules/.modules.yaml"]
+
 [tasks."build:native"]
 description = "Build the addons (the bus into packages/bus/native/, the native-core wrappers into build/native/) and the files generated from the Rust crates"
 run = [

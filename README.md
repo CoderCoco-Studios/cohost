@@ -18,14 +18,15 @@ shell so mise is active, and run the last line there.
 git clone https://github.com/CoderCoco-Studios/cohost.git
 cd cohost
 ./scripts/install.sh
-mise run dashboard
+mise run app
 ```
 
 The installer prints two things once: the recovery key of your settings store
 and the control token, cohost's one lock. Keep both in your password manager.
-Open the unlock link the dashboard prints (`Unlock this browser:
-http://127.0.0.1:3000/unlock?n=...`), which unlocks your browser without typing
-the token, and press Launch. To reach mock mode, edit no file: on the Services
+`mise run app` opens the dashboard in a window, already unlocked (the first run
+builds the app and takes minutes; with no window it prints an unlock link,
+`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`, for your browser).
+Press Launch. To reach mock mode, edit no file: on the Services
 screen, press Start (or Restart) on `chat`, `memory`, `cortex` and `voice` and
 switch on **Isolated** in each dialog, which gives each a stand-in backend.
 For real accounts, follow

@@ -58,7 +58,7 @@ Open the dashboard's **Viewers** screen. The left side lists every viewer, with 
 
 ### Unlock the screen
 
-Notes can include health and family details, so the screen needs the dashboard's one token, the control token, like every other control. A browser you unlocked with the unlock link the dashboard prints in its terminal opens the Viewers screen without asking; otherwise the Access dialog asks for the token (it stays unlocked for this tab, or for this browser if you choose that). Notes never travel on the live feed, and every viewers request needs the token or the unlocked browser's cookie.
+Notes can include health and family details, so the screen needs the dashboard's one token, the control token, like every other control. The cohost window, and a browser you unlocked with the unlock link cohost prints in its terminal when it runs without a window, open the Viewers screen without asking; otherwise the Access dialog asks for the token (it stays unlocked for this tab, or for this browser if you choose that). Notes never travel on the live feed, and every viewers request needs the token or the unlocked browser's cookie.
 
 The installer sets the token and prints it once; keep it in your password manager. The dashboard does not start without one, and `mise run config:token` sets a new one ([The control token and the unlock link](../operate/settings.md#the-control-token-and-the-unlock-link)). The token is sent over plain HTTP, so keep the dashboard on a trusted network, as the [Install for real](../install/real-install.md) page advises.
 

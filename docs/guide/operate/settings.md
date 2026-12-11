@@ -21,7 +21,7 @@ The settings store is one database file, `data/store/cohost.db` in the cohost fo
 
 Credentials are stored encrypted (AES-256-GCM) under a **master key**, a small file kept outside the cohost folder: `~/.config/cohost/master.key`. Only you can read it (mode 0600). Because the key is outside the folder, a copy of the folder, of `data/` or of a backup carries no usable credential.
 
-Your services never open the store. Before each start cohost hands every service a copy of the settings it reads, and after the start it hands over that service's credentials in memory only; nothing writes a credential to a file or an environment variable. cohost reads no setting from a `.env` file or the environment: even the choices about the stack itself (the [GPU](../../start/glossary.md#gpu) overlay, the speech server images, the Docker program) are the **Stack** section of the store, and where the dashboard listens is the `--host` flag of `mise run dashboard`.
+Your services never open the store. Before each start cohost hands every service a copy of the settings it reads, and after the start it hands over that service's credentials in memory only; nothing writes a credential to a file or an environment variable. cohost reads no setting from a `.env` file or the environment: even the choices about the stack itself (the [GPU](../../start/glossary.md#gpu) overlay, the speech server images, the Docker program) are the **Stack** section of the store, and where the dashboard listens is the `--host` flag of `mise run app`.
 
 The committed files `config/config.example.yaml`, `config/personality.example.md` and `config/expressions.example.yaml` are the starting values of a new store, and the example file documents every setting. Editing them changes nothing in a store that already exists.
 
@@ -91,7 +91,7 @@ mise run config:token -- --stdin
 
 The first makes a new random token and prints it once. The second sets your own token, at least 32 characters, asked for without showing it. Setting a token replaces the one before and locks every browser the dashboard had unlocked, at once.
 
-Most of the time you never type the token. Every time the dashboard starts, it prints an **unlock link** to its terminal (never to its log file):
+Most of the time you never type the token. The cohost window opens already unlocked. When cohost runs without a window, it prints an **unlock link** to its terminal each time it starts (never to its log file):
 
 ```text
 Unlock this browser: http://127.0.0.1:3000/unlock?n=...
@@ -105,7 +105,7 @@ A script or `curl` sends the token as `Authorization: Bearer <token>`. You never
 
 Credentials live only in memory inside the running [containers](../../start/glossary.md#container), so a reboot clears them. [Docker](../../start/glossary.md#docker) restarts the containers by itself, but they wait, showing `waiting for credentials` and unhealthy on the Services screen, until something hands their credentials over again. Either:
 
-- start the dashboard with `mise run dashboard`, which delivers them as it starts and again whenever a service waits; or
+- start cohost with `mise run app`, which delivers them as it starts and again whenever a service waits; or
 - run `mise run deliver`, which delivers them once without the dashboard.
 
 ## Backups and restore
@@ -199,7 +199,7 @@ An install from before the settings store kept its settings in files: `config/co
 
 - `mise run config:check` prints `ok`.
 - The dashboard opens to its usual screens, not **Config recovery**, and **Settings** shows your values marked `saved`.
-- After a reboot and `mise run dashboard`, every service on the Services screen comes back `up`.
+- After a reboot and `mise run app`, every service on the Services screen comes back `up`.
 
 ## If it didn't
 

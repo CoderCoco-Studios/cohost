@@ -38,13 +38,13 @@ By the end of this page you will have the real stack running: a language model a
 
    Running the installer again keeps the store, the key and the token you have, and prints neither again. Backups of the store, moving to a new machine and bringing in settings files from an older install are on [Settings, backups and recovery](../operate/settings.md) ([bringing in settings files from an older install](../operate/settings.md#bringing-in-settings-files-from-an-older-install)).
 
-3. Start the dashboard. It is the one program you start yourself, and you start it before anything else.
+3. Start cohost. It is the one program you start yourself, and you start it before anything else. The first time it builds the app in a container, which takes minutes.
 
    ```bash
-   mise run dashboard
+   mise run app
    ```
 
-4. Open the dashboard at `http://localhost:<dashboard.port>`: `http://localhost:3000` unless you changed the `dashboard.port` setting. The quickest way in is the [unlock link](../../start/glossary.md#unlock-link) the terminal prints (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`; it works once, within 10 minutes), which opens the dashboard with this browser unlocked, so it never asks for the token. If you open the address yourself, enter the control token from your password manager when the Access dialog asks. `mise run dashboard:unlock` prints a fresh link while the dashboard runs.
+4. The dashboard opens in a window, already unlocked, so it never asks for the token. If no window can open, cohost runs without one and prints an [unlock link](../../start/glossary.md#unlock-link) (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`; it works once, within 10 minutes), which opens the dashboard in your browser with that browser unlocked. You can also open the dashboard at `http://localhost:<dashboard.port>` yourself: `http://localhost:3000` unless you changed the `dashboard.port` setting. Enter the control token from your password manager when the Access dialog asks. `mise run dashboard:unlock` prints a fresh link while cohost runs.
 
 5. Enter your settings on the **Settings** screen. Everything has working defaults; these are the ones you will usually look at first:
 

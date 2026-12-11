@@ -447,7 +447,7 @@ The `mouth` service: where her voice goes. Each key under `mouth.outputs` is one
 
 ## `dashboard`
 
-The host-run dashboard. Where it listens is the `--host <address>` flag of `mise run dashboard` (default `127.0.0.1`), and the control token is set with `mise run config:token`; see [Environment and ports](env.md).
+The host-run dashboard. Where it listens is the `--host <address>` flag of `mise run app` (default `127.0.0.1`), and the control token is set with `mise run config:token`; see [Environment and ports](env.md).
 
 | Key | Default | What it does |
 | --- | --- | --- |

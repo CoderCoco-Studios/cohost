@@ -100,7 +100,7 @@ mise run deliver
 
 The first line writes each service's projection of the settings store under `data/projections/`, which a hand-run Compose `up` does not do; the services then wait for their credentials until the last line delivers them into each container's memory. The dashboard and `cohostctl` do both around every start.
 
-Publish a chat message with `mise run bus:pub` ([Fake inputs](inject.md)) and it should travel `salience`, `cortex`, Ollama, Kokoro and `voice.done`. The dashboard is not a Compose service: start it on the host with `mise run dashboard`, and `http://localhost:<dashboard.port>/audio/<id>-<seq>.wav` returns the WAV through the voice service on `127.0.0.1:8700`. Compose sets the containers' voice address, `http://voice:8700`, itself. Leave `chat` out unless you set `chat.twitch.channel` or list `fake` in `chat.sources`.
+Publish a chat message with `mise run bus:pub` ([Fake inputs](inject.md)) and it should travel `salience`, `cortex`, Ollama, Kokoro and `voice.done`. The dashboard is not a Compose service: start it on the host with `mise run app`, and `http://localhost:<dashboard.port>/audio/<id>-<seq>.wav` returns the WAV through the voice service on `127.0.0.1:8700`. Compose sets the containers' voice address, `http://voice:8700`, itself. Leave `chat` out unless you set `chat.twitch.channel` or list `fake` in `chat.sources`.
 
 ## Twitch
 

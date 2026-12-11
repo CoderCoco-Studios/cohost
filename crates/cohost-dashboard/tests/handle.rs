@@ -3,7 +3,6 @@ mod common;
 use cohost_dashboard::args::DashboardFlags;
 use cohost_dashboard::listeners::Timeouts;
 use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
-use cohost_dashboard::server::Open;
 use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
 use common::free_port;
@@ -75,7 +74,7 @@ impl TerminalOut for Capture {
     }
 }
 
-fn options(w: &World, host: Option<&str>, out: &Arc<Capture>, open: Option<Open>) -> Options {
+fn options(w: &World, host: Option<&str>, out: &Arc<Capture>) -> Options {
     let sink = Sink::new(SinkOptions::new(
         "dashboard",
         LoggingSettings::from_section(Some(&json!({"terminal": "json"}))),
@@ -96,7 +95,6 @@ fn options(w: &World, host: Option<&str>, out: &Arc<Capture>, open: Option<Open>
         ui_dir: None,
         docs_dir: None,
         out: out.clone(),
-        open,
         // A port nothing listens on: these tests never reach a Redis, least of all one that a running stack uses.
         feed: cohost_dashboard::feed::FeedConfig {
             redis_url: Some("redis://127.0.0.1:1".into()),
@@ -116,15 +114,6 @@ async fn start_on_free_ports(
     extra: Value,
     out: &Arc<Capture>,
 ) -> (Handle, World, u16, u16) {
-    start_opening(host, extra, out, None).await
-}
-
-async fn start_opening(
-    host: Option<&str>,
-    extra: Value,
-    out: &Arc<Capture>,
-    open: Option<Open>,
-) -> (Handle, World, u16, u16) {
     for _ in 0..10 {
         let (port, lan_port) = (free_port(), free_port());
         if port == lan_port {
@@ -136,7 +125,7 @@ async fn start_opening(
             .unwrap()
             .extend(extra.as_object().cloned().unwrap_or_default());
         let w = world(dashboard);
-        match start(options(&w, host, out, open.clone())).await {
+        match start(options(&w, host, out)).await {
             Ok(h) => return (h, w, port, lan_port),
             Err(StartError::Listen(_)) => continue,
             Err(e) => panic!("{e}"),
@@ -220,7 +209,7 @@ async fn a_port_that_cannot_be_bound_is_an_error_naming_the_address_and_port() {
     let lan_port = if taken > 1 { taken - 1 } else { 2 };
     let w = world(json!({"port": taken, "lan_port": lan_port}));
     let out = Arc::new(Capture::default());
-    let e = start(options(&w, None, &out, None))
+    let e = start(options(&w, None, &out))
         .await
         .err()
         .expect("the port is taken");
@@ -307,96 +296,6 @@ async fn the_unlock_link_names_the_address_it_was_started_on_an_unspecified_one_
     h.stop().await;
 }
 
-// @spec DSRV-LAY-002, DASH-SHELL-UNL-014
-#[tokio::test]
-async fn the_first_unlock_url_goes_once_to_the_opener_the_binary_set_and_to_none_without_one() {
-    let urls: Arc<Mutex<Vec<String>>> = Arc::default();
-    let seen = urls.clone();
-    let open: Open = Arc::new(move |url, warn| {
-        seen.lock().unwrap().push(url.to_string());
-        warn(
-            "--open: the browser opener test could not be started (ENOENT); open the unlock link printed in this terminal",
-        );
-    });
-    let out = Arc::new(Capture::default());
-    let (h, _w, port, _) = start_opening(None, json!({}), &out, Some(open)).await;
-    let (plain, log) = unlock_lines(&out);
-    let line_url = plain[0]
-        .strip_prefix("Unlock this browser: ")
-        .unwrap()
-        .to_string();
-    assert_eq!(
-        *urls.lock().unwrap(),
-        vec![line_url.clone()],
-        "once, the line's own URL"
-    );
-    assert!(line_url.starts_with(&format!("http://127.0.0.1:{port}/unlock?n=")));
-    // Its warning is one log line of level warn that does not hold the link.
-    let warns: Vec<&String> = log.iter().filter(|l| l.contains("\"level\":40")).collect();
-    assert_eq!(warns.len(), 1, "{log:?}");
-    assert!(
-        warns[0].contains("--open: the browser opener test could not be started"),
-        "{}",
-        warns[0]
-    );
-    assert!(!warns[0].contains("unlock?n="));
-    h.stop().await;
-
-    let none = Arc::new(Capture::default());
-    let (h, _w, _, _) = start_on_free_ports(None, json!({}), &none).await;
-    assert_eq!(urls.lock().unwrap().len(), 1, "no opener, nothing opened");
-    h.stop().await;
-}
-
-// @spec DSRV-LOC-012
-#[tokio::test]
-async fn a_start_that_reaches_the_unlock_link_in_a_process_that_is_not_armed_spawns_no_opener_and_warns_without_the_link()
- {
-    use cohost_dashboard::opener::{SpawnOutcome, open_through, process_open_gate};
-    let spawned: Arc<Mutex<Vec<String>>> = Arc::default();
-    let seen = spawned.clone();
-    // The seam records what would have been spawned and starts nothing; the gate is the process's own, which refuses an unarmed process.
-    let open = open_through(
-        Arc::new(move |cmd: &str, _args: &[String]| {
-            seen.lock().unwrap().push(cmd.to_string());
-            SpawnOutcome::Exited {
-                code: Some(0),
-                signal: None,
-            }
-        }),
-        Arc::new(process_open_gate),
-    );
-    let out = Arc::new(Capture::default());
-    let (h, _w, _, _) = start_opening(None, json!({}), &out, Some(open)).await;
-    h.stop().await;
-    assert!(
-        spawned.lock().unwrap().is_empty(),
-        "an unarmed process starts no opener"
-    );
-    let log = out.0.lock().unwrap().clone();
-    let warns: Vec<&str> = log
-        .lines()
-        .filter(|l| l.contains("\"level\":40") && l.contains("--open"))
-        .collect();
-    assert_eq!(warns.len(), 1, "{log:?}");
-    assert!(warns[0].contains("not armed"), "{}", warns[0]);
-    assert!(!warns[0].contains("unlock?n="), "{}", warns[0]);
-}
-
-// @spec DSRV-LAY-003, DSRV-LAY-002
-#[test]
-fn the_binarys_options_set_the_opener_only_for_open_and_the_app_leaves_it_unset() {
-    let flags = |open| DashboardFlags {
-        open,
-        ..DashboardFlags::default()
-    };
-    assert!(
-        Options::headless(flags(true)).open.is_some(),
-        "--open hands the first unlock link to the platform's opener"
-    );
-    assert!(Options::headless(flags(false)).open.is_none());
-}
-
 // @spec DSRV-RTE-009
 #[tokio::test]
 async fn the_started_servers_viewers_route_is_answered_from_the_feeds_bus_and_a_callers_hook_sees_the_same_reply()
@@ -411,7 +310,7 @@ async fn the_started_servers_viewers_route_is_answered_from_the_feeds_bus_and_a_
             continue;
         }
         let w = world(json!({"port": port, "lan_port": lan_port}));
-        let mut o = options(&w, None, &out, None);
+        let mut o = options(&w, None, &out);
         o.feed = cohost_dashboard::feed::FeedConfig {
             bus: Some(fake.clone()),
             ..cohost_dashboard::feed::FeedConfig::default()
@@ -537,7 +436,7 @@ async fn the_start_reads_the_model_folder_of_its_own_data_directory_and_sets_the
         json!({"model": "hana.vrm", "zoom": 1.75, "offset_y": -0.5, "turn": 12}),
     );
     let out = Arc::new(Capture::default());
-    let h = start(options(&w, None, &out, None)).await.unwrap();
+    let h = start(options(&w, None, &out)).await.unwrap();
     let dir = w.data.join("dashboard").join("avatar-models");
     assert!(
         !dir.join(".incoming-0123456789abcdef").exists(),
@@ -568,7 +467,7 @@ async fn a_renderer_model_that_does_not_load_applies_none_and_logs_a_warning_nam
     let (w, _, _) = world_with_models(&[("Broken.vrm", b"not a model, but a file of some length")]);
     seed_renderer(&w, json!({"model": "Broken.vrm"}));
     let out = Arc::new(Capture::default());
-    let h = start(options(&w, None, &out, None)).await.unwrap();
+    let h = start(options(&w, None, &out)).await.unwrap();
     assert_eq!(h.models().applied.get().model, None);
     assert_eq!(h.models().applied.get().configured_model, "Broken.vrm");
     let log = out.0.lock().unwrap().clone();
@@ -589,7 +488,7 @@ async fn a_renderer_model_that_does_not_load_applies_none_and_logs_a_warning_nam
     h.stop().await;
     // A data directory with no model folder starts, and the start makes no folder.
     let w2 = world(json!({"port": free_port(), "lan_port": free_port()}));
-    let h2 = start(options(&w2, None, &out, None)).await.unwrap();
+    let h2 = start(options(&w2, None, &out)).await.unwrap();
     assert!(!w2.data.join("dashboard").join("avatar-models").exists());
     assert_eq!(h2.models().applied.get().model, None);
     h2.stop().await;
@@ -608,7 +507,7 @@ async fn a_model_folder_that_cannot_be_read_fails_the_start_before_either_listen
     std::fs::create_dir_all(w.data.join("dashboard")).unwrap();
     std::fs::write(w.data.join("dashboard").join("avatar-models"), b"a file").unwrap();
     let out = Arc::new(Capture::default());
-    let e = start(options(&w, None, &out, None))
+    let e = start(options(&w, None, &out))
         .await
         .err()
         .expect("the folder cannot be read");

@@ -1023,7 +1023,6 @@ async fn server(plan: Option<Plan>, setup: Setup) -> Up {
             ui_dir: None,
             docs_dir: None,
             out: Arc::new(common::Capture::default()),
-            open: None,
             feed: FeedConfig {
                 bus: Some(bus.clone() as Arc<dyn BusPort>),
                 ..FeedConfig::default()

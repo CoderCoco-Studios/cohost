@@ -23,7 +23,7 @@ use crate::recovery::{
     Cause, NoticeSink, Recovery, RecoveryDeps, StackOpsStop, StopAll, Valid, cause_of,
     recovery_address,
 };
-use crate::server::{Handle, Log, Open, Options, StartError, Warn, start};
+use crate::server::{Handle, Log, Options, StartError, start};
 use crate::stack::{StackConfig, StackContext, lossy_env};
 use cohost_control::deliveries::control_token_refusal;
 use cohost_control::lock::{LifecycleLock, LockOptions};
@@ -39,7 +39,6 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::signal::unix::{Signal as OsSignal, SignalKind, signal};
 use tokio::sync::Notify;
@@ -299,17 +298,6 @@ impl Running {
     }
 }
 
-/// The opener of the whole process: it opens the first link it is given and no other (DASH-SHELL-UNL-014), so config recovery mode and
-/// normal operation share it.
-fn first_only(open: Open) -> Open {
-    let done = Arc::new(AtomicBool::new(false));
-    Arc::new(move |url: &str, warn: Warn| {
-        if !done.swap(true, Ordering::SeqCst) {
-            open(url, warn);
-        }
-    })
-}
-
 // ----------------------------------------------------------------------------------------------------------------- log lines
 
 #[derive(Clone)]
@@ -475,7 +463,6 @@ struct Recover<'a> {
     problems: &'a [StoreProblem],
     notice: NoticeSink,
     out: &'a Arc<dyn TerminalOut>,
-    open: Option<Open>,
     stack: Arc<dyn StopAll>,
     timeouts: Timeouts,
     shutdown: &'a mut Option<Shutdown>,
@@ -486,7 +473,7 @@ struct Recover<'a> {
 
 /// Runs config recovery mode: one full-surface listener with the recovery routes, until a request finds the store usable (or the
 /// shutdown, or a port that cannot be bound).
-// @spec DSRV-START-006, DSRV-START-007, DSRV-START-008, DSRV-START-009, DSRV-START-010, DSRV-START-012, DSRV-EMB-001, DSRV-EMB-006, DSRV-EMB-007, DSRV-EMB-009, DSRV-EMB-014, DASH-HOST-RCV-001, DASH-HOST-RCV-002, DASH-HOST-RCV-003, DASH-HOST-RCV-011, DASH-SHELL-UNL-001, DASH-SHELL-UNL-014
+// @spec DSRV-START-006, DSRV-START-007, DSRV-START-008, DSRV-START-009, DSRV-START-010, DSRV-START-012, DSRV-EMB-001, DSRV-EMB-006, DSRV-EMB-007, DSRV-EMB-009, DSRV-EMB-014, DASH-HOST-RCV-001, DASH-HOST-RCV-002, DASH-HOST-RCV-003, DASH-HOST-RCV-011, DASH-SHELL-UNL-001
 async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
     let bind = r
         .flags
@@ -576,7 +563,7 @@ async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
     links.set_base(base.clone());
     // Only while the session key can be read is a link any use (DASH-SHELL-UNL-001, DASH-HOST-RCV-028), and no nonce is made for a line
     // that is withheld when nothing opens it. It is made before the caller is told, so a notice sees the nonces this mode holds.
-    let first = if cause == Cause::Invalid && (!r.withhold_unlock_line || r.open.is_some()) {
+    let first = if cause == Cause::Invalid && !r.withhold_unlock_line {
         match links.issue() {
             Ok(nonce) => Some(nonce),
             Err(e) => {
@@ -661,15 +648,10 @@ async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
             }),
         );
     }
-    if let Some(nonce) = first {
-        if !r.withhold_unlock_line {
-            r.out.write(&format!("{}\n", unlock_line(&base, &nonce)));
-        }
-        if let Some(open) = &r.open {
-            let lines = r.lines.clone();
-            let warn: Warn = Arc::new(move |m: &str| lines.warn(m));
-            open(&unlock_url(&base, &nonce), warn);
-        }
+    if let Some(nonce) = first
+        && !r.withhold_unlock_line
+    {
+        r.out.write(&format!("{}\n", unlock_line(&base, &nonce)));
     }
     let end = tokio::select! {
         () = valid.wait() => RecoveryEnd::Valid,
@@ -734,7 +716,6 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
     }
     let flags = options.flags.clone();
     let timeouts = options.timeouts;
-    let open = options.open.take().map(first_only);
     let notice = notice.unwrap_or_else(|| {
         let (w, v) = (out.clone(), early.clone());
         NoticeSink {
@@ -827,7 +808,6 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
             problems: &problems,
             notice: notice.clone(),
             out: &out,
-            open: open.clone(),
             stack: stop,
             timeouts,
             shutdown: &mut shutdown,
@@ -923,7 +903,6 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
     options.ui_dir = Some(loc.ui_dir.clone());
     options.docs_dir = Some(loc.docs_dir.clone());
     options.log = Log::Dispatch(dispatch.clone());
-    options.open = open;
     options.stack = stack.as_ref().map(|f| f());
     match start(options).await {
         Ok(handle) => {

@@ -1081,7 +1081,6 @@ async fn server_with(
             ui_dir: None,
             docs_dir: None,
             out: Arc::new(common::Capture::default()),
-            open: None,
             feed: FeedConfig {
                 bus: Some(bus.clone() as Arc<dyn BusPort>),
                 ..FeedConfig::default()

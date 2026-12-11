@@ -121,7 +121,6 @@ impl Rig {
                 ui_dir: Some(self.paths.dir.path().join("ui")),
                 docs_dir: Some(self.paths.dir.path().join("docs")),
                 out: Arc::new(Watched::default()),
-                open: None,
                 feed: FeedConfig {
                     redis_url: Some("redis://127.0.0.1:1".into()),
                     ..FeedConfig::default()

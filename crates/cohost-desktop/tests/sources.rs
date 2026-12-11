@@ -60,6 +60,13 @@ fn fixed_port(call: &str) -> bool {
         .is_some_and(|(before, after)| before.contains('"') && literal(after))
 }
 
+/// Whether `p` is the binary target's one source file, `src/main.rs` of this crate.
+fn is_binary_main(p: &Path) -> bool {
+    p == Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("main.rs")
+}
+
 fn none_of(needles: &[String], what: &str) {
     none_of_in(needles, what, |_| true);
 }
@@ -109,18 +116,26 @@ fn library_code_names_no_compose_command() {
             ["docker", " compose"].concat(),
             ["docker-", "compose"].concat(),
             ["Process", "Exec"].concat(),
-            ["StackConfig::", "process"].concat(),
         ],
         "reaches the Compose stack",
+    );
+    // The real stack is named in one place: `main` of the binary target, which hands the library the factory the dashboard crate builds it
+    // with (the old standalone binary's `main` did the same). Every library module is held to the same rule as before.
+    none_of_in(
+        &[["StackConfig::", "process"].concat()],
+        "names the real stack outside the binary's main",
+        |p| !is_binary_main(p),
     );
 }
 
 // @spec DESK-LAY-006
 #[test]
 fn library_code_names_no_arm_and_no_windowing_crate() {
-    none_of(
+    // The one call is in `fn main` of the binary target, `src/main.rs` (DSRV-LOC-021); no library module names the arm.
+    none_of_in(
         &[["arm_process_defaults", "_binary_main_only"].concat()],
         "names the arm",
+        |p| !is_binary_main(p),
     );
     none_of_in(
         &[["ta", "uri"].concat(), ["webk", "it"].concat()],
@@ -239,4 +254,225 @@ fn a_call_with_a_literal_port_that_is_not_zero_is_a_fixed_port() {
     assert!(!fixed_port("(\"127.0.0.1:0\""));
     assert!(!fixed_port("((\"127.0.0.1\", port"));
     assert!(!fixed_port("(\"127.0.0.1\", rig.port"));
+}
+
+/// The text of the `[[bin]]` tables and the `[package]` keys of `Cargo.toml`, as lines.
+fn manifest_lines() -> Vec<String> {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
+        .unwrap()
+        .lines()
+        .map(|l| l.trim().replace(' ', ""))
+        .collect()
+}
+
+// @spec DSRV-LOC-022, DESK-LAY-001
+#[test]
+fn the_binary_target_is_one_file_main_rs_named_cohost_and_nothing_else_builds_a_program() {
+    let lines = manifest_lines();
+    assert_eq!(
+        lines.iter().filter(|l| *l == "[[bin]]").count(),
+        1,
+        "exactly one binary target"
+    );
+    assert!(lines.contains(&"name=\"cohost\"".to_string()));
+    assert!(lines.contains(&"path=\"src/main.rs\"".to_string()));
+    assert!(
+        lines.contains(&"autobins=false".to_string()),
+        "`autobins = false`: a file under src/bin is never a second program"
+    );
+    for dir in ["src/bin", "examples", "benches"] {
+        assert!(
+            !Path::new(env!("CARGO_MANIFEST_DIR")).join(dir).exists(),
+            "{dir} would build another program or test"
+        );
+    }
+    assert!(
+        !Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("build.rs")
+            .exists(),
+        "a build script is a program no rule here scans"
+    );
+}
+
+// @spec DSRV-LOC-022
+#[test]
+fn the_binary_target_holds_no_test_and_no_module_so_no_test_can_call_main() {
+    let main = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs"))
+        .expect("src/main.rs");
+    for needle in [
+        ["#[", "test]"].concat(),
+        ["cfg(", "test)"].concat(),
+        ["#[tokio::", "test"].concat(),
+        ["mod ", ""].concat(),
+        ["#[", "path"].concat(),
+        ["include", "!"].concat(),
+    ] {
+        assert!(
+            !main.contains(&needle),
+            "src/main.rs holds `{needle}`: the binary target has no test and no module"
+        );
+    }
+    // No attribute at all: nothing in the file can turn it into a test, a module path or a conditionally compiled item.
+    assert!(
+        !main.contains(&["#", "["].concat()) && !main.contains(&["#", "!["].concat()),
+        "src/main.rs holds an attribute"
+    );
+    // The other files of src are the library's: lib.rs names them, main.rs names none.
+    assert!(
+        main.contains("cohost_desktop::"),
+        "main.rs reaches the app through the library"
+    );
+}
+
+// @spec DSRV-LOC-007, DSRV-LOC-010, DSRV-LOC-021
+#[test]
+fn the_binary_main_calls_the_arm_once_and_no_other_source_of_this_crate_names_it() {
+    let needle = ["arm_process_defaults", "_binary_main_only"].concat();
+    let main = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs"))
+        .expect("src/main.rs");
+    assert_eq!(main.matches(&needle).count(), 1, "one call, in main");
+    assert_eq!(
+        main.matches(&["StackConfig::", "process"].concat()).count(),
+        1,
+        "main names the real stack once"
+    );
+    let at = main.find(&needle).unwrap();
+    let before = &main[..at];
+    assert!(
+        before.rfind("fn main(").is_some(),
+        "the call is after `fn main`"
+    );
+    for (p, text) in test_files() {
+        assert!(
+            !text.contains(&needle),
+            "{} names the arm: no test of this crate calls it",
+            p.display()
+        );
+    }
+}
+
+// @spec DSRV-LOC-011
+#[test]
+fn every_test_binary_of_this_crate_asserts_that_its_process_is_not_armed() {
+    let armed = ["locations::", "armed()"].concat();
+    let mut seen = 0;
+    for (p, text) in test_files() {
+        // A test binary is a file directly under tests/; the files of its subdirectories are modules of one.
+        if p.parent() != Some(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests")) {
+            continue;
+        }
+        seen += 1;
+        assert!(
+            text.contains(&armed) || text.contains("mod common;"),
+            "{} asserts nothing about the arm: add a test that its process is not armed, or include the shared fixtures, which hold one",
+            p.display()
+        );
+    }
+    assert!(seen > 10, "the test binaries were found: {seen}");
+    let common =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/common/mod.rs"))
+            .unwrap();
+    assert!(
+        common.contains(&format!("assert!(!cohost_dashboard::{armed})")),
+        "the shared fixtures hold the canary"
+    );
+}
+
+// @spec DSRV-LOC-007, DSRV-LOC-011
+#[test]
+fn this_test_process_is_not_armed() {
+    assert!(!cohost_dashboard::locations::armed());
+}
+
+// @spec DSRV-LOC-022
+#[test]
+fn the_manifest_names_exactly_the_expected_tables() {
+    let headers: Vec<String> = manifest_lines()
+        .into_iter()
+        .filter(|l| l.starts_with('['))
+        .collect();
+    assert_eq!(
+        headers,
+        [
+            "[package]",
+            "[[bin]]",
+            "[lib]",
+            "[dependencies]",
+            "[dev-dependencies]"
+        ],
+        "no [[test]], [[example]], [[bench]] or second [[bin]]"
+    );
+}
+
+/// Every `.rs` file under `crates/` of the repository.
+fn crates_files() -> Vec<(PathBuf, String)> {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                walk(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join(".."),
+        &mut files,
+    );
+    files.sort();
+    files
+        .into_iter()
+        .map(|p| {
+            let t = std::fs::read_to_string(&p).unwrap();
+            (p, t)
+        })
+        .collect()
+}
+
+// @spec DSRV-LOC-010
+#[test]
+fn the_binary_is_started_only_through_one_helper_of_the_desktop_tests_that_builds_a_test_environment()
+ {
+    // The app's own executable (the audio helper's has another name and is not armed by anything).
+    let needle = ["CARGO_BIN_EXE_", "cohost\""].concat();
+    let mut found = Vec::new();
+    for (p, text) in crates_files() {
+        for (at, _) in text.match_indices(&needle) {
+            found.push((
+                p.clone(),
+                text[..at].rfind("\nfn ").map(|i| i + 1),
+                text.clone(),
+                at,
+            ));
+        }
+    }
+    assert_eq!(
+        found.len(),
+        1,
+        "named in exactly one place: {}",
+        found.len()
+    );
+    let (p, start, text, at) = &found[0];
+    assert!(
+        p.ends_with("cohost-desktop/tests/binary.rs"),
+        "{}",
+        p.display()
+    );
+    let body = &text[start.expect("inside a function")..];
+    let end = body[1..].find("\n}\n").map_or(body.len(), |i| i + 1);
+    let body = &body[..end];
+    assert!(
+        body.contains(&["CARGO_BIN_EXE_", "cohost\""].concat()),
+        "{at}"
+    );
+    assert!(
+        body.contains("env_clear()"),
+        "the helper clears the environment"
+    );
+    assert!(
+        body.contains(&[".env(\"COHOST_", "TEST_ENV\""].concat()),
+        "the helper sets the test environment"
+    );
 }

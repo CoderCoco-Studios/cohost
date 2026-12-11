@@ -3,7 +3,8 @@ name = "cohost-dashboard"
 version.workspace = true
 edition = "2024"
 license = "AGPL-3.0-only"
-description = "The dashboard's HTTP server as a library and a headless binary: listeners, guards, logging and, in later slices, every route (dashboard-server DSRV-*)"
+description = "The dashboard's HTTP server as a library, which the desktop app starts: listeners, guards, logging and every route (dashboard-server DSRV-*)"
+autobins = false
 
 [lib]
 name = "cohost_dashboard"
@@ -11,10 +12,6 @@ path = "src/lib.rs"
 # A doctest is compiled to a binary under a temporary directory that no path rule of the location guard recognises as a test process
 # (DSRV-LOC-007), so the crate has none.
 doctest = false
-
-[[bin]]
-name = "cohost-dashboard"
-path = "src/main.rs"
 
 [dependencies]
 cohost-config = { path = "../cohost-config" }

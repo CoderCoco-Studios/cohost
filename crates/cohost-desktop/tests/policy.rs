@@ -109,3 +109,9 @@ fn a_window_address_that_is_not_an_http_origin_is_refused() {
     assert!(Policy::new("not a url").is_err());
     assert!(Policy::new("file:///x").is_err());
 }
+
+// @spec DSRV-LOC-007, DSRV-LOC-011
+#[test]
+fn this_test_process_is_not_armed() {
+    assert!(!cohost_dashboard::locations::armed());
+}

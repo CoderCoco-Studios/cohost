@@ -3,7 +3,7 @@ import net from "node:net";
 /**
  * `Host` values for the loopback-bound full surface (DASH-HOST-004). The first three rows of `LOOPBACK_BROWSER` are what a
  * browser sends for the supported ways of opening the dashboard: `http://localhost:<port>`, `http://127.0.0.1:<port>` (the
- * unlock link and `--open`) and `http://[::1]:<port>` (started with `--host ::1`); a browser writes the host in lower case
+ * unlock link) and `http://[::1]:<port>` (started with `--host ::1`); a browser writes the host in lower case
  * and canonical form whatever was typed, and leaves the port out only for port 80.
  */
 export const LOOPBACK_BROWSER = ["localhost:3000", "127.0.0.1:3000", "[::1]:3000", "localhost", "127.0.0.1", "[::1]"];

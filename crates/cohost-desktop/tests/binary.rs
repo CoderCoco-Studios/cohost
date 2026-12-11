@@ -1,11 +1,10 @@
-//! The binary's start path over a real process (DSRV-LOC-001, -002, -004, DSRV-PROC-002, DSRV-START-010, -011): the locations come
-//! from `COHOST_TEST_ROOT` alone, every one under a fresh temporary directory; `PATH` is one temporary directory holding an inert
-//! `docker`, so the stack the binary names can reach nothing real; the store, the key and the token are fake. A signal goes only to the
-//! child a test spawned, by its process id, and every child is killed and reaped on every path.
+//! The app's windowless binary `cohost` over a real process (DSRV-LOC-001, -002, -004, DSRV-PROC-002, DSRV-START-010, -011, DESK-PROC-001,
+//! DESK-PROC-010, DESK-HEAD-007): the locations come from `COHOST_TEST_ROOT` alone, every one under a fresh temporary directory; `PATH` is
+//! one temporary directory holding an inert `docker`, so the stack the binary names can reach nothing real; the store, the key and the token
+//! are fake. Every run sets `COHOST_TEST_ENV`, so the armed binary is a test run. A signal goes only to the child a test spawned, by its
+//! process id, and every child is killed and reaped on every path.
 mod common;
-mod recovery_site;
 use cohost_store::store::{Notice, Profile, Store, StoreOptions};
-use recovery_site::raw_section;
 use serde_json::json;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -13,7 +12,22 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-const TOKEN: &str = "test-control-token-0123456789abcdef-0123";
+use common::TOKEN;
+
+/// Writes a stored section document as it is, past the store's checks, and bumps the revision.
+fn raw_section(data: &Path, path: &str, doc: &serde_json::Value) {
+    let db = rusqlite::Connection::open(cohost_store::paths::store_file(data)).unwrap();
+    db.execute(
+        "INSERT INTO sections (path, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT (path) DO UPDATE SET doc = excluded.doc",
+        (path, doc.to_string(), "2000-01-01T00:00:00Z"),
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'revision'",
+        [],
+    )
+    .unwrap();
+}
 
 struct Run {
     child: Child,
@@ -140,14 +154,19 @@ fn world_logging(invalid: bool, level: Option<&str>) -> World {
     World { base, root, port }
 }
 
+/// The only place the binary is named: it starts with nothing of the caller's environment and with the test environment set.
+fn base_command() -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_cohost"));
+    c.env_clear().env("COHOST_TEST_ENV", "1");
+    c
+}
+
 /// The binary with an environment built here, holding nothing of the caller's.
 fn command(w: &World, root: &str, path: &str) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_cohost-dashboard"));
-    c.env_clear()
-        .env("PATH", path)
+    let mut c = base_command();
+    c.env("PATH", path)
         .env("HOME", w.base.path())
         .env("TMPDIR", w.base.path())
-        .env("COHOST_TEST_ENV", "1")
         .env("COHOST_TEST_ROOT", root)
         .env("REDIS_URL", "redis://127.0.0.1:1")
         .current_dir(w.base.path())
@@ -179,9 +198,10 @@ fn bin_path(w: &World) -> String {
     w.base.path().join("bin").to_string_lossy().into_owned()
 }
 
-// @spec DSRV-LOC-004, DSRV-LOC-019, DSRV-LOC-020, DSRV-PROC-001
+// @spec DSRV-LOC-004, DSRV-LOC-019, DSRV-LOC-020, DSRV-PROC-001, DESK-PROC-015
 #[test]
-fn a_test_run_with_no_root_named_ends_with_status_1_and_a_fatal_line_before_anything_is_touched() {
+fn a_test_run_with_no_root_named_ends_with_status_1_a_fatal_line_and_the_nonce_warning_before_anything_is_touched()
+ {
     let w = world(false);
     let empty = w.base.path().join("empty");
     std::fs::create_dir_all(&empty).unwrap();
@@ -203,7 +223,13 @@ fn a_test_run_with_no_root_named_ends_with_status_1_and_a_fatal_line_before_anyt
     assert!(!before.iter().any(|n| n == "control.lock"));
     let mut err = String::new();
     std::io::Read::read_to_string(run.child.stderr.as_mut().unwrap(), &mut err).unwrap();
-    assert_eq!(err, "", "nothing on standard error");
+    // The app's own warning (DESK-PROC-015), the one thing it adds to the old binary's output: the raise nonce file has no directory to be
+    // written in when the data directory is not named (DESK-PROC-015, DESK-PROC-019); DESK-PROC-018 says the app writes nothing of its own when the start fails, which the two specs leave open for this case.
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert!(
+        err.starts_with("cohost: no raise nonce file was written"),
+        "{err}"
+    );
 }
 
 // @spec DSRV-LOC-002
@@ -220,8 +246,8 @@ fn a_root_outside_the_temporary_directory_ends_with_status_1_and_creates_nothing
 
 // @spec DSRV-PROC-004, DSRV-EMB-006
 #[test]
-fn a_port_the_binary_cannot_bind_ends_it_with_status_1_a_fatal_line_and_nothing_on_standard_error()
-{
+fn a_port_the_binary_cannot_bind_ends_it_with_status_1_a_fatal_line_and_the_cause_on_standard_error()
+ {
     let w = world(false);
     let squatter = std::net::TcpListener::bind(("127.0.0.1", w.port)).unwrap();
     let mut run = spawn(command(&w, w.root.to_str().unwrap(), &bin_path(&w)));
@@ -230,18 +256,22 @@ fn a_port_the_binary_cannot_bind_ends_it_with_status_1_a_fatal_line_and_nothing_
     assert_eq!(run.wait(20), Some(1));
     let mut err = String::new();
     std::io::Read::read_to_string(run.child.stderr.as_mut().unwrap(), &mut err).unwrap();
-    assert_eq!(err, "", "nothing on standard error");
+    // The app writes the cause of each listener that did not bind to standard error, one line each (DESK-PROC-004).
+    assert!(
+        err.starts_with(&format!("port {}: ", w.port)) && err.lines().count() == 1,
+        "{err}"
+    );
     drop(squatter);
 }
 
 // @spec DSRV-PROC-002, DSRV-LOC-004, DASH-SHELL-UNL-001
 #[test]
-fn a_sigterm_after_a_normal_start_ends_the_binary_with_status_0() {
+fn a_sigterm_after_a_normal_start_ends_the_binary_with_status_143() {
     let w = world(false);
     let mut run = spawn(command(&w, w.root.to_str().unwrap(), &bin_path(&w)));
     let link = run.line(|l| l.starts_with("Unlock this browser: "));
     assert!(link.contains(&format!("127.0.0.1:{}", w.port)), "{link}");
-    assert_eq!(run.terminate_and_wait(), Some(0));
+    assert_eq!(run.terminate_and_wait(), Some(143));
     assert!(
         std::net::TcpListener::bind(("127.0.0.1", w.port)).is_ok(),
         "the listener is closed"
@@ -268,7 +298,7 @@ fn the_binary_in_a_test_run_connects_to_the_redis_it_was_passed_and_to_no_other(
     let conn = accepted
         .recv_timeout(Duration::from_secs(30))
         .expect("the binary never connected to the Redis it was passed");
-    assert_eq!(run.terminate_and_wait(), Some(0));
+    assert_eq!(run.terminate_and_wait(), Some(143));
     drop(conn);
     // The listener that accepted is this test's own: with the thread's accept done, a second binary with no REDIS_URL at all starts and ends
     // cleanly, naming an address that refuses.
@@ -276,7 +306,7 @@ fn the_binary_in_a_test_run_connects_to_the_redis_it_was_passed_and_to_no_other(
     c.env_remove("REDIS_URL");
     let mut run = spawn(c);
     run.line(|l| l.starts_with("Unlock this browser: "));
-    assert_eq!(run.terminate_and_wait(), Some(0));
+    assert_eq!(run.terminate_and_wait(), Some(143));
 }
 
 /// Kills the fake `docker` the server's lifecycle action started, by the pid it wrote, and only when that process is the fake script of this
@@ -391,7 +421,7 @@ fn a_lifecycle_action_still_running_at_a_sigterm_is_not_waited_for_and_its_comma
     assert_eq!(fake.pid(), Some(pid));
     assert!(fake.is_ours_and_alive(pid), "the fake docker is running");
     let began = Instant::now();
-    assert_eq!(run.terminate_and_wait(), Some(0), "{:#?}", run.seen);
+    assert_eq!(run.terminate_and_wait(), Some(143), "{:#?}", run.seen);
     assert!(
         began.elapsed() < Duration::from_secs(10),
         "the shutdown waited for the running action: {:?}",
@@ -407,12 +437,12 @@ fn a_lifecycle_action_still_running_at_a_sigterm_is_not_waited_for_and_its_comma
 
 // @spec DSRV-START-010, DSRV-START-008, DSRV-PROC-002
 #[test]
-fn a_sigterm_in_config_recovery_mode_ends_the_binary_with_status_0() {
+fn a_sigterm_in_config_recovery_mode_ends_the_binary_with_status_143() {
     let w = world(true);
     let mut run = spawn(command(&w, w.root.to_str().unwrap(), &bin_path(&w)));
     run.line(|l| l.contains("config recovery mode: invalid settings, "));
     run.line(|l| l.starts_with("Unlock this browser: "));
-    assert_eq!(run.terminate_and_wait(), Some(0));
+    assert_eq!(run.terminate_and_wait(), Some(143));
     assert!(std::net::TcpListener::bind(("127.0.0.1", w.port)).is_ok());
 }
 
@@ -440,27 +470,7 @@ fn fix_invalid(port: u16) {
         .enable_all()
         .build()
         .unwrap();
-    rt.block_on(async {
-        let a = recovery_site::auth();
-        for path in ["llm.retired_key", "llm.temperature"] {
-            let state =
-                recovery_site::json_of(&common::raw(port, "GET", "/recovery", &[], b"").await);
-            let r = common::raw(
-                port,
-                "POST",
-                "/recovery/reset",
-                &[
-                    ("content-type", "application/json"),
-                    (a[0].0, a[0].1.as_str()),
-                ],
-                json!({"etag": state["etag"], "path": path})
-                    .to_string()
-                    .as_bytes(),
-            )
-            .await;
-            assert_eq!(r.status, 200, "{}", r.text());
-        }
-    });
+    rt.block_on(common::fix_invalid(port));
 }
 
 /// Runs the binary over a damaged store until recovery mode is left and normal operation is up, ends it with SIGTERM and answers every
@@ -472,7 +482,7 @@ fn log_over_a_recovery(level: Option<&str>) -> (Vec<String>, String) {
     run.line(|l| l.starts_with("Unlock this browser: "));
     fix_invalid(w.port);
     run.line(|l| l.starts_with("Unlock this browser: "));
-    assert_eq!(run.terminate_and_wait(), Some(0));
+    assert_eq!(run.terminate_and_wait(), Some(143));
     while let Ok(l) = run.lines.try_recv() {
         run.seen.push(l);
     }
@@ -536,7 +546,7 @@ fn the_process_log_of_a_usable_store_uses_its_logging_section_from_the_first_lin
     let w = world_logging(false, Some("warn"));
     let mut run = spawn(command(&w, w.root.to_str().unwrap(), &bin_path(&w)));
     run.line(|l| l.starts_with("Unlock this browser: "));
-    assert_eq!(run.terminate_and_wait(), Some(0));
+    assert_eq!(run.terminate_and_wait(), Some(143));
     while let Ok(l) = run.lines.try_recv() {
         run.seen.push(l);
     }
@@ -553,4 +563,126 @@ fn the_process_log_of_a_usable_store_uses_its_logging_section_from_the_first_lin
     );
     let file = std::fs::read_to_string(w.root.join("data/logs/dashboard.log")).unwrap_or_default();
     assert!(file.lines().all(|l| !l.contains("\"level\":30")), "{file}");
+}
+
+// @spec DESK-PROC-001, DSRV-CUT-008, DASH-SRV-CTRL-012
+#[test]
+fn a_bad_argument_writes_the_usage_to_standard_error_and_exits_2_before_the_store_is_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    for a in [
+        &["--bogus"][..],
+        &["--host"],
+        &["--host", "not a host"],
+        &["--open"],
+        &["--advanced", "--advanced"],
+    ] {
+        let out = base_command()
+            .args(a)
+            .env("COHOST_DATA_DIR", &data)
+            .env("COHOST_KEY_FILE", dir.path().join("master.key"))
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{a:?}: {stderr}");
+        let lines: Vec<&str> = stderr.lines().collect();
+        assert_eq!(lines.len(), 2, "{a:?}: {stderr}");
+        assert!(lines[0].starts_with("cohost: "), "{stderr}");
+        assert_eq!(lines[1], cohost_desktop::args::USAGE);
+        assert!(out.stdout.is_empty());
+        assert!(!data.exists(), "the settings store was not opened");
+    }
+}
+
+// @spec DSRV-RTE-039, DSRV-RTE-040, DSRV-LOC-001, DSRV-PROC-001
+#[test]
+fn the_binary_in_the_test_environment_without_a_root_refuses_before_it_opens_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("pnpm-workspace.yaml"), "packages: []\n").unwrap();
+    let data = dir.path().join("data");
+    for named in [None, Some("")] {
+        let mut cmd = base_command();
+        cmd.current_dir(dir.path())
+            .env("COHOST_DATA_DIR", &data)
+            .env("COHOST_KEY_FILE", dir.path().join("master.key"));
+        if let Some(root) = named {
+            cmd.env("COHOST_TEST_ROOT", root);
+        }
+        let out = cmd.output().unwrap();
+        // The refusal is a `fatal` line of the server's log, on standard output (DSRV-PROC-001).
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(1), "{stdout}");
+        assert!(
+            stdout.contains("COHOST_TEST_ENV") && stdout.contains("COHOST_TEST_ROOT"),
+            "{stdout}"
+        );
+        // Standard error holds the app's one warning that no raise nonce file could be written (DESK-PROC-015), and nothing else.
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(stderr.lines().count(), 1, "{stderr}");
+        assert!(
+            stderr.starts_with("cohost: no raise nonce file was written"),
+            "{stderr}"
+        );
+        assert!(!data.exists(), "the settings store was not opened");
+    }
+}
+
+// @spec DSRV-STK-002
+#[test]
+fn the_binary_in_a_test_run_refuses_a_path_the_guard_cannot_accept_and_starts_nothing() {
+    let w = world(false);
+    // No real directory is named, and nothing on the PATH but the inert `docker` is executable: a guard that failed could reach no program.
+    let gone = "/nonexistent-cohost-guard-test/bin";
+    let path = format!("{}:{gone}", bin_path(&w));
+    let out = command(&w, w.root.to_str().unwrap(), &path)
+        .output()
+        .unwrap();
+    // The refusal is a line of the server's log on standard output (DSRV-PROC-004).
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("cannot build the stack"), "{stdout}");
+    assert!(stdout.contains("COHOST_TEST_ENV"), "{stdout}");
+    assert!(stdout.contains(gone), "{stdout}");
+    assert!(out.stderr.is_empty());
+}
+
+// @spec DESK-HEAD-007, DESK-HEAD-001, DESK-PROC-002
+#[test]
+fn the_windowless_binary_runs_headless_with_one_warning_the_unlock_line_on_standard_output_and_no_node_process()
+ {
+    let w = world(false);
+    let mut run = spawn(command(&w, w.root.to_str().unwrap(), &bin_path(&w)));
+    let link = run.line(|l| l.starts_with("Unlock this browser: "));
+    assert!(link.contains(&format!("127.0.0.1:{}", w.port)), "{link}");
+    // Its children are the ones the stack names, none of them Node.
+    let children = std::fs::read_to_string(format!("/proc/{0}/task/{0}/children", run.child.id()))
+        .unwrap_or_default();
+    for pid in children.split_whitespace() {
+        let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+        assert!(!comm.trim().starts_with("node"), "a Node process: {comm}");
+    }
+    assert_eq!(run.terminate_and_wait(), Some(143));
+    let mut err = String::new();
+    std::io::Read::read_to_string(run.child.stderr.as_mut().unwrap(), &mut err).unwrap();
+    let warnings: Vec<&str> = err.lines().filter(|l| l.contains("window")).collect();
+    assert_eq!(warnings.len(), 1, "one headless warning: {err}");
+    assert!(warnings[0].starts_with("cohost: "), "{err}");
+    assert!(
+        !err.contains("unlock?n="),
+        "the warning never holds the link: {err}"
+    );
+}
+
+// @spec DESK-PROC-010
+#[test]
+fn a_sigint_ends_the_binary_with_status_130() {
+    let w = world(false);
+    let mut run = spawn(command(&w, w.root.to_str().unwrap(), &bin_path(&w)));
+    run.line(|l| l.starts_with("Unlock this browser: "));
+    // SAFETY: the pid is a child this test spawned and has not reaped.
+    assert_eq!(
+        unsafe { libc::kill(run.child.id() as libc::pid_t, libc::SIGINT) },
+        0
+    );
+    assert_eq!(run.wait(20), Some(130));
 }

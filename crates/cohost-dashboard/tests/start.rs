@@ -8,7 +8,6 @@ use cohost_dashboard::args::DashboardFlags;
 use cohost_dashboard::feed::FeedConfig;
 use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
 use cohost_dashboard::recovery::NoticeSink;
-use cohost_dashboard::server::Open;
 use cohost_dashboard::stack::StackConfig;
 use cohost_dashboard::start::{
     Shutdown, ShutdownBounds, ShutdownTrigger, StartFailure, StartOptions, Started,
@@ -184,7 +183,6 @@ impl Rig {
             ui_dir: Some(self.paths.dir.path().join("ui")),
             docs_dir: Some(self.paths.dir.path().join("docs")),
             out: self.out.clone(),
-            open: None,
             // A port nothing listens on: no test here reaches a Redis.
             feed: FeedConfig {
                 redis_url: Some("redis://127.0.0.1:1".into()),
@@ -635,30 +633,17 @@ async fn fix_invalid(port: u16) {
     }
 }
 
-// @spec DSRV-START-004, DSRV-START-008, DSRV-START-009, DASH-HOST-RCV-001, DASH-HOST-RCV-011, DASH-SHELL-UNL-014
+// @spec DSRV-START-004, DSRV-START-008, DSRV-START-009, DASH-HOST-RCV-001, DASH-HOST-RCV-011
 #[tokio::test]
-async fn invalid_settings_are_fixed_in_recovery_mode_and_the_start_goes_on_with_one_opener_for_both_modes()
- {
+async fn invalid_settings_are_fixed_in_recovery_mode_and_the_start_goes_on_in_normal_operation() {
     let rig = Arc::new(damaged(Cause::Invalid, true));
-    let opened: Arc<Mutex<Vec<String>>> = Arc::default();
-    let o = opened.clone();
-    let open: Open = Arc::new(move |url, _warn| o.lock().unwrap().push(url.to_string()));
-    let (mut start, _t) = rig.start_options();
-    start.options.open = Some(open);
-    start.options.flags.open = true;
+    let (start, _t) = rig.start_options();
     let running = tokio::spawn(start_dashboard(start));
     rig.log.until(|t| t.contains("config recovery mode")).await;
     fix_invalid(rig.port).await;
     let Started::Running(running) = running.await.unwrap() else {
         panic!("{}", rig.log.text());
     };
-    // Recovery mode's link was opened; normal operation's was not (DASH-SHELL-UNL-014).
-    let urls = opened.lock().unwrap().clone();
-    assert_eq!(urls.len(), 1, "{urls:?}");
-    assert!(
-        urls[0].starts_with(&format!("http://127.0.0.1:{}/", rig.port)),
-        "{urls:?}"
-    );
     assert_eq!(
         rig.out.text().lines().count(),
         2,

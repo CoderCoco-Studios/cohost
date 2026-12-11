@@ -1422,43 +1422,6 @@ fn a_temporary_directory_that_is_too_broad_refuses_every_path() {
     assert!(refuse_outside_temp(Some(inside.to_str().unwrap()), &temp, true, &around).is_err());
 }
 
-// @spec DSRV-STK-002
-#[test]
-fn the_binary_in_a_test_run_refuses_a_path_the_guard_cannot_accept_and_starts_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = common::open_store_as(
-        dir.path(),
-        Some(common::TOKEN),
-        true,
-        cohost_store::store::Profile::Dashboard,
-    );
-    drop(store);
-    // The binary names every location below the one root (DSRV-LOC-004): the fixture's store and key are where it looks.
-    let root = dir.path().to_path_buf();
-    std::fs::rename(dir.path().join("key"), dir.path().join("keys")).unwrap();
-    std::fs::write(root.join("pnpm-workspace.yaml"), "packages: []\n").unwrap();
-    let bin = bin_in(dir.path(), "bin", &[]);
-    // No real directory is named, and nothing on the PATH is executable: a guard that failed could reach no program.
-    let gone = "/nonexistent-cohost-guard-test/bin";
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cohost-dashboard"))
-        .current_dir(dir.path())
-        .env_clear()
-        .env("PATH", format!("{}:{gone}", bin.display()))
-        .env("TMPDIR", dir.path())
-        .env("HOME", dir.path())
-        .env("COHOST_TEST_ENV", "1")
-        .env("COHOST_TEST_ROOT", &root)
-        .output()
-        .unwrap();
-    // The refusal is a line of the server's log on standard output (DSRV-PROC-004).
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(out.status.code(), Some(1), "{stdout}");
-    assert!(stdout.contains("cannot build the stack"), "{stdout}");
-    assert!(stdout.contains("COHOST_TEST_ENV"), "{stdout}");
-    assert!(stdout.contains(gone), "{stdout}");
-    assert!(out.stderr.is_empty());
-}
-
 // @spec DSRV-STK-009
 #[test]
 fn the_process_environment_is_taken_without_panicking_on_a_variable_that_is_not_utf_8() {
@@ -1645,7 +1608,6 @@ async fn server(stack: Option<Script>) -> Up {
             ui_dir: None,
             docs_dir: None,
             out: Arc::new(common::Capture::default()),
-            open: None,
             feed: FeedConfig {
                 bus: Some(FakeBus::new() as Arc<dyn BusPort>),
                 ..FeedConfig::default()
@@ -1712,7 +1674,6 @@ async fn the_stack_the_binary_names_is_refused_in_a_process_that_is_not_armed_an
         ui_dir: None,
         docs_dir: None,
         out: Arc::new(common::Capture::default()),
-        open: None,
         feed: FeedConfig {
             bus: Some(FakeBus::new() as Arc<dyn BusPort>),
             ..FeedConfig::default()

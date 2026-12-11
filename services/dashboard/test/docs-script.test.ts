@@ -8,15 +8,15 @@ import { dependencyClosure, repoRoot, task } from "../../../packages/config/test
 
 const dashboard = task("dashboard");
 const NOTICE = "mise run dashboard: the docs build failed (see above); starting the dashboard anyway";
-const BINARY = "target/release/cohost-dashboard";
+const BINARY = "target/release/cohost";
 
 // @spec DEPLOY-HOST-001, DEPLOY-HOST-006, DSRV-CUT-001
 test("the dashboard task depends on build:ui, then runs the docs build, builds the release binary and starts it", () => {
   assert.deepEqual([...dashboard.depends], ["build:ui"]);
   assert.deepEqual(dashboard.run, [
     `mise run docs:build || echo '${NOTICE}' >&2`,
-    "cargo build --release -p cohost-dashboard",
-    `exec ${BINARY} \${usage_host:+--host "$usage_host"} \${usage_advanced:+--advanced} \${usage_open:+--open}`,
+    "cargo build --release -p cohost-desktop",
+    `exec ${BINARY} \${usage_host:+--host "$usage_host"} \${usage_advanced:+--advanced}`,
   ]);
   assert.equal((dashboard.dir ?? "").replace(/\/$/, ""), repoRoot.replace(/\/$/, ""), "runs from the repository root wherever it is started");
   assert.ok(dependencyClosure("dashboard").has("install"), "build:ui installs the workspace first");
@@ -38,7 +38,7 @@ function run(fail: { docs?: boolean; cargo?: boolean }, env: Record<string, stri
   fake(join(dir, "mise"), "mise", fail.docs ? 1 : 0);
   fake(join(dir, "cargo"), "cargo", fail.cargo ? 1 : 0);
   mkdirSync(join(dir, "target/release"), { recursive: true });
-  fake(join(dir, BINARY), "cohost-dashboard", 0);
+  fake(join(dir, BINARY), "cohost", 0);
   let status = 0;
   let stderr = "";
   for (const cmd of dashboard.run) {
@@ -55,23 +55,22 @@ function run(fail: { docs?: boolean; cargo?: boolean }, env: Record<string, stri
 // @spec DEPLOY-HOST-001, DSRV-CUT-001
 test("docs build, then the release build of the binary, then the binary", () => {
   const r = run({});
-  assert.deepEqual(r.calls, ["mise run docs:build", "cargo build --release -p cohost-dashboard", "cohost-dashboard"]);
+  assert.deepEqual(r.calls, ["mise run docs:build", "cargo build --release -p cohost-desktop", "cohost"]);
   assert.equal(r.stderr, "");
 });
 
-// @spec DEPLOY-HOST-001, DEPLOY-TOOL-025, DASH-SHELL-UNL-014, DSRV-CUT-001
-test("the task declares --host <address>, --advanced and --open and passes each to the binary exactly when it was given", () => {
+// @spec DEPLOY-HOST-001, DEPLOY-TOOL-025, DSRV-CUT-001
+test("the task declares --host <address> and --advanced, no --open, and passes each to the binary exactly when it was given", () => {
   const usage = (dashboard as unknown as { usage?: string }).usage ?? "";
   assert.match(usage, /flag "--host <address>"/);
   assert.match(usage, /flag "--advanced"/);
-  assert.match(usage, /flag "--open"/);
+  assert.doesNotMatch(usage, /--open/, "--open is not an argument of the app");
   // mise sets usage_<flag> for each flag given (`true` for a switch, the value for --host) and leaves it unset otherwise.
   const last = (env: Record<string, string>) => run({}, env).calls.at(-1);
-  assert.equal(last({ usage_open: "true" }), "cohost-dashboard --open");
-  assert.equal(last({}), "cohost-dashboard");
-  assert.equal(last({ usage_advanced: "true" }), "cohost-dashboard --advanced");
-  assert.equal(last({ usage_host: "::", usage_advanced: "true", usage_open: "true" }), "cohost-dashboard --host :: --advanced --open");
-  assert.equal(last({ usage_host: "0.0.0.0" }), "cohost-dashboard --host 0.0.0.0");
+  assert.equal(last({}), "cohost");
+  assert.equal(last({ usage_advanced: "true" }), "cohost --advanced");
+  assert.equal(last({ usage_host: "::", usage_advanced: "true" }), "cohost --host :: --advanced");
+  assert.equal(last({ usage_host: "0.0.0.0" }), "cohost --host 0.0.0.0");
 });
 
 // @spec DEPLOY-TOOL-025, DASH-SHELL-UNL-007
@@ -90,7 +89,7 @@ test("dashboard:unlock declares --host <address> and passes it to unlock-link.js
 // @spec DEPLOY-HOST-006
 test("a failed docs build prints the notice to stderr and still builds and starts the dashboard", () => {
   const r = run({ docs: true });
-  assert.deepEqual(r.calls, ["mise run docs:build", "cargo build --release -p cohost-dashboard", "cohost-dashboard"]);
+  assert.deepEqual(r.calls, ["mise run docs:build", "cargo build --release -p cohost-desktop", "cohost"]);
   assert.equal(r.stderr, `${NOTICE}\n`);
   assert.equal(r.status, 0);
 });
@@ -98,7 +97,7 @@ test("a failed docs build prints the notice to stderr and still builds and start
 // @spec DEPLOY-HOST-001
 test("a failed binary build stops the task before the dashboard runs", () => {
   const r = run({ cargo: true });
-  assert.deepEqual(r.calls, ["mise run docs:build", "cargo build --release -p cohost-dashboard"]);
+  assert.deepEqual(r.calls, ["mise run docs:build", "cargo build --release -p cohost-desktop"]);
   assert.notEqual(r.status, 0);
 });
 

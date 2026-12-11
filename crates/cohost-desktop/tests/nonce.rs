@@ -202,3 +202,9 @@ fn the_nonce_is_in_no_debug_output_and_no_warning() {
     assert!(held.nonce().is_none());
     assert_eq!(seen.into_inner().unwrap().len(), 1);
 }
+
+// @spec DSRV-LOC-007, DSRV-LOC-011
+#[test]
+fn this_test_process_is_not_armed() {
+    assert!(!cohost_dashboard::locations::armed());
+}

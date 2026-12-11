@@ -190,7 +190,6 @@ impl Site {
             ui_dir: g.ui_dir,
             docs_dir: g.docs_dir,
             out: Arc::new(Quiet),
-            open: None,
             feed: FeedConfig {
                 redis_url: Some("redis://127.0.0.1:1".into()),
                 ..FeedConfig::default()

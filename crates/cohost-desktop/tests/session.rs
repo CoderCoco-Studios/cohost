@@ -374,3 +374,9 @@ fn recovery_mode_that_ends_while_the_window_is_opening_gives_the_window_a_link_o
     s.step(running(NORMAL));
     assert_eq!(s.step(Input::Opened), vec![load(NORMAL, true, 1)]);
 }
+
+// @spec DSRV-LOC-007, DSRV-LOC-011
+#[test]
+fn this_test_process_is_not_armed() {
+    assert!(!cohost_dashboard::locations::armed());
+}

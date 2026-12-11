@@ -34,3 +34,9 @@ fn the_opener_is_wslview_when_it_exists_and_xdg_open_otherwise() {
     assert_eq!(opener_command(true), "wslview");
     assert_eq!(opener_command(false), "xdg-open");
 }
+
+// @spec DSRV-LOC-007, DSRV-LOC-011
+#[test]
+fn this_test_process_is_not_armed() {
+    assert!(!cohost_dashboard::locations::armed());
+}

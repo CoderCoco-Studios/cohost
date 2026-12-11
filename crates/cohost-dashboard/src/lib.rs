@@ -24,7 +24,7 @@ pub mod locations;
 pub mod logging;
 pub mod model_routes;
 pub mod models;
-pub mod opener;
+pub mod programs;
 pub mod proxy;
 pub mod publish;
 pub mod reads;

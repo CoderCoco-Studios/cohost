@@ -2,8 +2,13 @@
 name = "cohost-desktop"
 version.workspace = true
 edition = "2024"
+autobins = false
 license = "AGPL-3.0-only"
 description = "The desktop app's decisions, kept apart from Tauri and the server so they run and test anywhere (desktop-app DESK-*)"
+
+[[bin]]
+name = "cohost"
+path = "src/main.rs"
 
 [lib]
 # A doctest is compiled to a binary under a temporary directory that no path rule of the dashboard library's location guard recognises
@@ -18,7 +23,7 @@ cohost-config = { path = "../cohost-config" }
 hyper = { version = "1.13.1", features = ["http1", "client"] }
 hyper-util = { version = "0.1.21", features = ["tokio"] }
 http-body-util = "0.1.5"
-tokio = { version = "1.54.1", features = ["rt", "net", "time", "sync", "macros", "io-util"] }
+tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }
 base64 = "0.23.1"
 getrandom = "0.4.4"
 
@@ -31,3 +36,4 @@ tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }
 tokio-tungstenite = "0.30.0"
 futures-util = "0.3.34"
+libc = "0.2.191"

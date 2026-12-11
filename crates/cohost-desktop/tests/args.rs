@@ -74,13 +74,59 @@ fn an_unknown_argument_a_missing_value_or_a_repeat_is_an_error() {
     }
 }
 
-// @spec DESK-PROC-001
+// @spec DESK-PROC-001, DASH-SRV-CTRL-012
 #[test]
 fn the_usage_line_names_the_two_options_and_the_status_is_two() {
+    assert_eq!(USAGE, "usage: mise run app [--host <address>] [--advanced]");
     assert!(
         USAGE.contains("--host <address>")
             && USAGE.contains("--advanced")
             && !USAGE.contains("--open")
     );
     assert_eq!(USAGE_STATUS, 2);
+}
+
+// @spec DSRV-CUT-008, DESK-PROC-001
+#[test]
+fn the_app_reads_and_refuses_the_host_argument_as_the_tables_rows_say() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../cohost-dashboard/tests/golden/unlock-link-cases.json");
+    let table: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    let mut held = 0;
+    for row in table["args"].as_array().unwrap() {
+        // A row with `--advanced` or `--open` beyond a `--host` value is the unlock-link CLI's alone: the table's `server` rows hold only
+        // `--host`. The app need not give the table's reason or usage text (DSRV-CUT-008).
+        if !row["server"].as_bool().unwrap() {
+            continue;
+        }
+        held += 1;
+        let given: Vec<String> = row["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap().to_string())
+            .collect();
+        match parse_args(&given) {
+            Ok(read) => {
+                assert!(
+                    row["ok"].as_bool().unwrap(),
+                    "{given:?} is refused by the table and read by the app"
+                );
+                assert_eq!(read.host.as_deref(), row["host"].as_str(), "{given:?}");
+                assert!(!read.advanced, "{given:?}");
+            }
+            Err(_) => assert!(
+                !row["ok"].as_bool().unwrap(),
+                "{given:?} is read by the table and refused by the app"
+            ),
+        }
+    }
+    assert!(held >= 20, "the rows the app is held to: {held}");
+}
+
+// @spec DSRV-LOC-007, DSRV-LOC-011
+#[test]
+fn this_test_process_is_not_armed() {
+    assert!(!cohost_dashboard::locations::armed());
 }

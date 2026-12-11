@@ -57,6 +57,7 @@ Set these yourself only to point a script or a test somewhere else:
 | `STUB_TTS_PORT` | `8880` | The port of the stand-in TTS server (`mise run stub:tts`) |
 | `STUB_LLM_PORT` | `11434` | The port of the stand-in Ollama chat server (`mise run stub:llm`) |
 | `COHOST_TEST_DATABASE_URL` | unset | A [pgvector](../../start/glossary.md#pgvector) database for the memory store tests. They skip without it |
+| `COHOST_APP_ROOT` | unset | Set by `mise run app` to the checkout root. Outside a test run the app takes it as the workspace root and exits 1 when it is not a directory. Running the AppImage directly without it leaves the root to the launcher's working directory, so start it through `mise run app` |
 | `COHOST_LIVE_STACK` | unset | `1` runs the live-stack end-to-end test, which needs Docker |
 | `COHOST_LIVE_CLAUDE_MODEL` | unset | A Claude model id that, together with the Claude API key the test reads from `ANTHROPIC_API_KEY`, runs the Claude API smoke test. It is the one place that variable is read, and only by that test |
 

@@ -6,7 +6,7 @@
 // container is docker/app-build/Dockerfile, and CI builds and smoke-starts the AppImage in .github/workflows/app.yml.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -141,7 +141,7 @@ function runApp(opts: { hasImage: boolean; appExit?: number; args?: string[]; ui
     if (status !== 0) break;
   }
   const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
-  return { status, calls, stderr };
+  return { status, calls, stderr, dir };
 }
 
 // @spec DESK-BLD-005, DEPLOY-TOOL-025
@@ -195,7 +195,8 @@ test("app names the repository root to the AppImage in COHOST_APP_ROOT", () => {
   const line = r.calls.find((c) => c.startsWith("cwd "))!;
   const m = /^cwd (\S+) extract=1 root=(\S+)$/.exec(line);
   assert.ok(m, line);
-  assert.equal(m![2], m![1], "the variable is the directory the task runs in, the repository root");
+  assert.equal(realpathSync(m![2]!), realpathSync(r.dir), "the variable is the directory the task ran in");
+  assert.equal(m![2], m![1], "the variable is the directory the app starts in");
   assert.match(appTask("app").run.at(-1)!, /\bexec build\/app\/cohost\.AppImage/, "the app is still exec'd");
 });
 

@@ -5,6 +5,7 @@ use crate::args::DashboardFlags;
 use crate::avatar::{AvatarHost, AvatarModels};
 use crate::bus::{BusPort, DEFAULT_PREFIX, RedisBus, redis_url_from_env};
 use crate::config::Framing;
+use crate::embed::{UnlockRefused, Unlocker};
 use crate::events::Event;
 use crate::feed::{BusReach, Feed, FeedConfig, FeedOptions, IdleStack, QUEUE_CAP};
 use crate::files::{locate_docs_dir, locate_ui_dir};
@@ -30,6 +31,7 @@ use cohost_store::store::{Profile, Store, StoreOptions};
 use serde_json::Value;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tracing::Dispatch;
@@ -81,6 +83,9 @@ pub struct Options {
     /// The stack (DSRV-STK-001): with none the server runs no stack service, probes nothing and starts no process. Only the binary
     /// names the real one (DSRV-STK-002).
     pub stack: Option<StackConfig>,
+    /// Withholds the unlock line that normal mode and config recovery mode write to `out` (DASH-SHELL-UNL-001), so that a window
+    /// consumes a link that nothing printed; the caller asks for one with `Handle::unlock_link` (DSRV-EMB-001, DSRV-EMB-002).
+    pub withhold_unlock_line: bool,
 }
 
 impl Options {
@@ -100,6 +105,7 @@ impl Options {
             feed: FeedConfig::default(),
             clock: None,
             stack: None,
+            withhold_unlock_line: false,
             flags,
         }
     }
@@ -109,8 +115,8 @@ impl Options {
 pub enum StartError {
     /// The settings store could not be opened or read.
     Settings(String),
-    /// A listener could not bind (DASH-HOST-003).
-    Listen(ListenError),
+    /// Each listener that could not bind, with its port and cause (DASH-HOST-003, DSRV-EMB-006).
+    Listen(Vec<ListenError>),
     /// No workspace root was named and none may be assumed (DSRV-RTE-030).
     Root(String),
     /// The operating system's random source failed, so no unlock link could be made.
@@ -125,7 +131,15 @@ impl std::fmt::Display for StartError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             StartError::Settings(m) => write!(f, "cannot read the settings store: {m}"),
-            StartError::Listen(e) => e.fmt(f),
+            StartError::Listen(errors) => {
+                for (i, e) in errors.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str("; ")?;
+                    }
+                    e.fmt(f)?;
+                }
+                Ok(())
+            }
             StartError::Root(m) => f.write_str(m),
             StartError::Random(m) => write!(f, "cannot make an unlock link: {m}"),
             StartError::Models(m) => write!(f, "cannot read the avatar model folder: {m}"),
@@ -152,9 +166,29 @@ pub struct Handle {
     relay: Relay,
     heartbeat: Heartbeat,
     bus: Arc<dyn BusPort>,
+    unlocker: Unlocker,
+    /// Set when the server stops, so that an unlocker made over it refuses (DSRV-EMB-002).
+    ended: Arc<AtomicBool>,
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        self.ended.store(true, Ordering::SeqCst);
+    }
 }
 
 impl Handle {
+    /// Asks the running server for a fresh one-time unlock link (DSRV-EMB-002).
+    // @spec DSRV-EMB-002
+    pub fn unlock_link(&self) -> Result<String, UnlockRefused> {
+        self.unlocker.link()
+    }
+
+    /// The same, as a value the caller can keep and call from where it has no handle.
+    pub fn unlocker(&self) -> Unlocker {
+        self.unlocker.clone()
+    }
+
     pub fn full_addr(&self) -> SocketAddr {
         self.listeners.full_addr
     }
@@ -205,6 +239,7 @@ impl Handle {
 
     /// The first phase of a shutdown: the `stopping` heartbeat, Node's pre-shutdown hook (DSRV-HB-003).
     pub async fn stop_hooks(&self) {
+        self.ended.store(true, Ordering::SeqCst);
         self.heartbeat.stop().await;
     }
 
@@ -368,7 +403,7 @@ fn log_control_setup(dispatch: &Dispatch, bind: &str, advanced: bool) {
 }
 
 /// Starts the server: reads the settings, builds the logging sink, binds both listeners and logs where it listens.
-// @spec DSRV-LOC-006, DSRV-LOC-009, DSRV-LOC-014, DSRV-LAY-002, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DSRV-PROC-001, DSRV-RTE-003
+// @spec DSRV-LOC-006, DSRV-LOC-009, DSRV-LOC-014, DSRV-LAY-002, DSRV-EMB-001, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DSRV-PROC-001, DSRV-RTE-003
 pub async fn start(options: Options) -> Result<Handle, StartError> {
     let cwd = std::env::current_dir().map_err(|e| StartError::Settings(e.to_string()))?;
     let cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
@@ -674,35 +709,82 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
     // The first unlock line of the process, on standard output alone and never through the log (DASH-SHELL-UNL-001).
     let base = unlock_base(&bind, listeners.full_addr.port());
     app.links.set_base(base.clone());
-    let nonce = match app.links.issue() {
-        Ok(n) => n,
-        Err(e) => {
-            heartbeat.stop().await;
-            relay.stop();
-            listeners.stop().await;
-            relay.drained().await;
-            feed.stop_and_drain().await;
-            bus.close().await;
-            return Err(StartError::Random(e.to_string()));
+    // No nonce is made for a line that is withheld when nothing opens it: the caller asks for its own link (DSRV-EMB-001).
+    let nonce = if options.withhold_unlock_line && options.open.is_none() {
+        None
+    } else {
+        match app.links.issue() {
+            Ok(n) => Some(n),
+            Err(e) => {
+                heartbeat.stop().await;
+                relay.stop();
+                listeners.stop().await;
+                relay.drained().await;
+                feed.stop_and_drain().await;
+                bus.close().await;
+                return Err(StartError::Random(e.to_string()));
+            }
         }
     };
-    options
-        .out
-        .write(&format!("{}\n", unlock_line(&base, &nonce)));
-    if let Some(open) = options.open {
-        let warn_dispatch = dispatch.clone();
-        let warn: Warn = Arc::new(move |m: &str| {
-            tracing::dispatcher::with_default(&warn_dispatch, || tracing::warn!("{m}"));
-        });
-        open(&unlock_url(&base, &nonce), warn);
+    if let Some(nonce) = &nonce {
+        if !options.withhold_unlock_line {
+            options
+                .out
+                .write(&format!("{}\n", unlock_line(&base, nonce)));
+        }
+        if let Some(open) = options.open {
+            let warn_dispatch = dispatch.clone();
+            let warn: Warn = Arc::new(move |m: &str| {
+                tracing::dispatcher::with_default(&warn_dispatch, || tracing::warn!("{m}"));
+            });
+            open(&unlock_url(&base, nonce), warn);
+        }
     }
+    let withheld = options.withhold_unlock_line;
     tracing::dispatcher::with_default(&dispatch, || {
-        tracing::info!(
-            "the dashboard is locked: open the unlock link printed in this terminal, or paste the control token from your password manager when the page asks"
-        );
+        if withheld {
+            tracing::info!(
+                "the dashboard is locked: paste the control token from your password manager when the page asks"
+            );
+        } else {
+            tracing::info!(
+                "the dashboard is locked: open the unlock link printed in this terminal, or paste the control token from your password manager when the page asks"
+            );
+        }
     });
     let _probe = stack.as_ref().map(|(s, ..)| s.guard());
+    let ended = Arc::new(AtomicBool::new(false));
+    let unlocker = {
+        let (app, flag, base) = (Arc::downgrade(&app), ended.clone(), base.clone());
+        let (counted, counted_flag) = (app.clone(), ended.clone());
+        Unlocker::new(
+            move || {
+                let app = app
+                    .upgrade()
+                    .filter(|_| !flag.load(Ordering::SeqCst))
+                    .ok_or(UnlockRefused::Ended)?;
+                let nonce = app
+                    .links
+                    .issue()
+                    .map_err(|e| UnlockRefused::Random(e.to_string()))?;
+                // The run may have ended while the nonce was made: no link is handed out then, and the nonce is dropped.
+                if flag.load(Ordering::SeqCst) {
+                    app.links.consume(Some(&nonce));
+                    return Err(UnlockRefused::Ended);
+                }
+                Ok(unlock_url(&base, &nonce))
+            },
+            move || {
+                counted
+                    .upgrade()
+                    .filter(|_| !counted_flag.load(Ordering::SeqCst))
+                    .map_or(0, |a| a.links.unused())
+            },
+        )
+    };
     Ok(Handle {
+        unlocker,
+        ended,
         stack,
         redeliverer,
         _probe,

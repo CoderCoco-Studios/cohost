@@ -11,6 +11,7 @@ pub mod build_log;
 pub mod bus;
 pub mod config;
 pub mod deliver;
+pub mod embed;
 pub mod events;
 pub mod feed;
 pub mod files;

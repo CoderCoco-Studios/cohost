@@ -56,6 +56,10 @@ fn classify(file: &Path, e: rusqlite::Error) -> StoreError {
 /// The `file:` URI that names `file` read-only to SQLite: the absolute path with every byte outside the unreserved set and `/`
 /// percent-encoded, so a space, `?`, `#` or `%` in a name stays part of the path, and `mode=ro`.
 fn read_only_uri(file: &Path) -> Result<String, StoreError> {
+    uri_with(file, "mode=ro")
+}
+
+fn uri_with(file: &Path, query: &str) -> Result<String, StoreError> {
     use std::os::unix::ffi::OsStrExt;
     let absolute = std::path::absolute(file)?;
     let mut uri = String::from("file:");
@@ -66,7 +70,8 @@ fn read_only_uri(file: &Path) -> Result<String, StoreError> {
             uri.push_str(&format!("%{b:02X}"));
         }
     }
-    uri.push_str("?mode=ro");
+    uri.push('?');
+    uri.push_str(query);
     Ok(uri)
 }
 
@@ -104,6 +109,28 @@ impl Db {
             file: file.to_path_buf(),
             conn,
         })
+    }
+
+    /// Opens the database at `file` read-only and `immutable`: SQLite takes no lock and makes no file, not even a `-wal` or a `-shm`
+    /// file. It is only sound while nothing writes the database, so a caller checks that after its read
+    /// (`recovery::peek_store_without_side_files`). The file must exist.
+    pub fn open_immutable(file: &Path, busy_timeout_ms: u64) -> Result<Db, StoreError> {
+        if !file.exists() {
+            return Err(StoreError::new(
+                "io",
+                format!("the settings store {} does not exist", file.display()),
+            ));
+        }
+        let uri = uri_with(file, "mode=ro&immutable=1")?;
+        let mut db = Db::open(
+            Path::new(&uri),
+            DbOptions {
+                busy_timeout_ms,
+                read_only: true,
+            },
+        )?;
+        db.file = file.to_path_buf();
+        Ok(db)
     }
 
     /// Opens `<data>/store/cohost.db`, creating the store directory with mode 0700 and the database with mode 0600 when missing

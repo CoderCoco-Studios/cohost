@@ -1,0 +1,256 @@
+//! What the library offers the app that embeds it (dashboard-server design, "What the crate offers the app"; DSRV-EMB-001 to -019): the
+//! unlock link on request, the report of a failed start, the notices of entering and leaving config recovery mode, the signal that ended
+//! the run, and the reads of the stored port and the data directory.
+//!
+//! The library ends no process and names no exit status: every end of a run is reported as a value, and what status the process ends with
+//! is the caller's (DSRV-EMB-015).
+use crate::listeners::ListenError;
+use crate::locations::Given;
+use crate::recovery::Cause;
+use cohost_store::recovery::peek_store_without_side_files;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// The signal that ended a run: SIGINT or SIGTERM (DSRV-EMB-009).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Signal {
+    Interrupt,
+    Terminate,
+}
+
+impl Signal {
+    /// The signal's number, for a caller that ends with the status its own rule gives a signal.
+    pub fn number(self) -> i32 {
+        match self {
+            Signal::Interrupt => libc::SIGINT,
+            Signal::Terminate => libc::SIGTERM,
+        }
+    }
+}
+
+/// A start that failed (DSRV-PROC-004, DSRV-PROC-013, DSRV-START-002): what was logged at `fatal`, and each listener that could not bind
+/// (DSRV-EMB-006). Everything the start opened is closed.
+#[derive(Clone, Debug)]
+pub struct StartFailure {
+    /// The reason, as the log's `fatal` line says it (one `; `-joined line when more than one listener failed).
+    pub message: String,
+    /// Each listener that did not bind, with its port and the cause, in the order full surface, LAN; empty for a failure that is not a
+    /// bind (DSRV-EMB-006).
+    pub listeners: Vec<ListenError>,
+}
+
+impl StartFailure {
+    pub(crate) fn of(message: impl Into<String>) -> StartFailure {
+        StartFailure {
+            message: message.into(),
+            listeners: Vec::new(),
+        }
+    }
+
+    pub(crate) fn binding(listeners: Vec<ListenError>, suffix: &str) -> StartFailure {
+        let message = listeners
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; ");
+        StartFailure {
+            message: format!("{message}{suffix}"),
+            listeners,
+        }
+    }
+}
+
+impl std::fmt::Display for StartFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for StartFailure {}
+
+/// What the caller is told about config recovery mode (DSRV-EMB-007, DSRV-EMB-008).
+#[derive(Clone, Debug)]
+pub enum RecoveryNotice {
+    /// The server entered config recovery mode, or its cause changed while it was in the mode: told once the listener is bound, with
+    /// the cause that holds then and the address and port the listener is bound to. `unlocker` asks for a link (DSRV-EMB-002,
+    /// DSRV-EMB-014).
+    Entered {
+        cause: Cause,
+        address: SocketAddr,
+        unlocker: Unlocker,
+    },
+    /// Normal mode started after config recovery mode, once its listeners are bound.
+    Left,
+}
+
+/// The caller's hook for `RecoveryNotice`s. The notices are queued in the order they happen and the hook is called with them one at a
+/// time on a thread of its own, never under a lock of the library and never on a runtime worker. It may therefore block, take a while,
+/// ask the `Unlocker` for a link, or make a request to the dashboard that is being started, without holding anything up: a slow hook
+/// only delays the notices behind it. A notice of `Entered` that is still queued when config recovery mode ends is dropped, and `Left`
+/// comes after every `Entered` that is delivered. A panic in the hook loses that notice and no other.
+pub type RecoveryNotify = Arc<dyn Fn(RecoveryNotice) + Send + Sync>;
+
+pub(crate) type Job = Box<dyn FnOnce(&RecoveryNotify) + Send>;
+
+/// The queue of notices to one `RecoveryNotify`, drained by one thread in order; the thread ends when the last handle is dropped.
+#[derive(Clone)]
+pub(crate) struct NoticeQueue {
+    tx: std::sync::mpsc::Sender<Job>,
+}
+
+impl NoticeQueue {
+    pub(crate) fn start(notify: RecoveryNotify) -> NoticeQueue {
+        let (tx, rx) = std::sync::mpsc::channel::<Job>();
+        let spawned = std::thread::Builder::new()
+            .name("recovery-notices".into())
+            .spawn(move || {
+                for job in rx {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&notify)));
+                }
+            });
+        // Without a thread there is nothing to drain the queue; the notices are lost, as with a hook that panics.
+        drop(spawned);
+        NoticeQueue { tx }
+    }
+
+    pub(crate) fn push(&self, job: Job) {
+        let _ = self.tx.send(job);
+    }
+}
+
+/// Why no link was made (DSRV-EMB-014).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UnlockRefused {
+    /// The server is in config recovery mode with a cause that leaves it no session key to make a session with (DASH-HOST-RCV-028).
+    NoSession(Cause),
+    /// The mode the unlocker belongs to has ended (recovery mode was left or stopped, or normal mode stopped).
+    Ended,
+    /// The operating system's random source failed.
+    Random(String),
+}
+
+impl std::fmt::Display for UnlockRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            UnlockRefused::NoSession(c) => write!(
+                f,
+                "no unlock link can be made while the cause of config recovery mode is {}",
+                c.name()
+            ),
+            UnlockRefused::Ended => {
+                f.write_str("no unlock link can be made: the mode it belongs to has ended")
+            }
+            UnlockRefused::Random(m) => write!(f, "cannot make an unlock link: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for UnlockRefused {}
+
+/// Asks the running server for a fresh one-time unlock link (DSRV-EMB-002): the URL of DASH-SHELL-UNL-001 over a new nonce of
+/// DASH-SHELL-UNL-002. In config recovery mode it follows the cause that holds when it is asked (DSRV-EMB-014). It holds its mode
+/// weakly: once the mode has ended, a request is refused (`UnlockRefused::Ended`) and makes no nonce, and the unlocker keeps no state
+/// of the mode alive.
+#[derive(Clone)]
+pub struct Unlocker {
+    link: Arc<dyn Fn() -> Result<String, UnlockRefused> + Send + Sync>,
+    unused: Arc<dyn Fn() -> usize + Send + Sync>,
+}
+
+impl Unlocker {
+    pub(crate) fn new(
+        link: impl Fn() -> Result<String, UnlockRefused> + Send + Sync + 'static,
+        unused: impl Fn() -> usize + Send + Sync + 'static,
+    ) -> Self {
+        Unlocker {
+            link: Arc::new(link),
+            unused: Arc::new(unused),
+        }
+    }
+
+    /// A fresh link, or the refusal; a refusal makes no nonce.
+    // @spec DSRV-EMB-002, DSRV-EMB-014
+    pub fn link(&self) -> Result<String, UnlockRefused> {
+        (self.link)()
+    }
+
+    /// How many nonces its mode holds unused; zero once the mode has ended. For tests.
+    #[doc(hidden)]
+    pub fn unused_nonces(&self) -> usize {
+        (self.unused)()
+    }
+}
+
+impl std::fmt::Debug for Unlocker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Unlocker")
+    }
+}
+
+/// The location the start resolves could not be (DSRV-EMB-018): the reason, as the start's own refusal words it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocationRefused(pub String);
+
+impl std::fmt::Display for LocationRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for LocationRefused {}
+
+/// The data directory the start resolves from the locations named (DSRV-LOC-001 to DSRV-LOC-020): the one named, or the default outside
+/// a test run. In a test run whose data directory is not named it is refused and resolves none (DSRV-EMB-018).
+// @spec DSRV-EMB-018
+pub fn resolve_data_dir(given: &Given) -> Result<PathBuf, LocationRefused> {
+    if crate::start::process_is_test_run() && given.data_dir.is_none() {
+        return Err(LocationRefused(
+            "this is a test run and the data directory was not named: no default directory is resolved, so a test names every location"
+                .into(),
+        ));
+    }
+    crate::start::resolve_process_locations(given.clone())
+        .map(|l| l.data_dir)
+        .map_err(LocationRefused)
+}
+
+/// Why the stored port was not read (DSRV-EMB-010): the caller decides what to do, and the library decides no default port.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StoredPortError {
+    /// The store's location could not be resolved (DSRV-EMB-018).
+    Location(String),
+    /// The store cannot be read, or holds no `dashboard.port` that is a port.
+    Unreadable(String),
+}
+
+impl std::fmt::Display for StoredPortError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StoredPortError::Location(m) => f.write_str(m),
+            StoredPortError::Unreadable(m) => {
+                write!(f, "the stored dashboard.port cannot be read: {m}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for StoredPortError {}
+
+/// The stored `dashboard.port`, read through a read-only open of the settings store at the location the start resolves; nothing is
+/// written, created or checked, and no key is needed (DSRV-EMB-010). Blocking: a caller on an async task runs it on the blocking pool.
+// @spec DSRV-EMB-010
+pub fn stored_port(given: &Given) -> Result<u16, StoredPortError> {
+    let data = resolve_data_dir(given).map_err(|e| StoredPortError::Location(e.0))?;
+    let unreadable = |m: &str| StoredPortError::Unreadable(m.to_string());
+    let peek = peek_store_without_side_files(&data)
+        .ok_or_else(|| unreadable("the settings store is missing or cannot be opened read-only"))?;
+    let section = peek
+        .dashboard
+        .ok_or_else(|| unreadable("the store holds no dashboard section"))?;
+    section["port"]
+        .as_u64()
+        .and_then(|p| u16::try_from(p).ok())
+        .filter(|p| *p != 0)
+        .ok_or_else(|| unreadable("dashboard.port is not a port"))
+}

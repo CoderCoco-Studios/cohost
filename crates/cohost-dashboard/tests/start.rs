@@ -11,8 +11,8 @@ use cohost_dashboard::recovery::NoticeSink;
 use cohost_dashboard::server::Open;
 use cohost_dashboard::stack::StackConfig;
 use cohost_dashboard::start::{
-    Shutdown, ShutdownBounds, ShutdownTrigger, StartOptions, Started, shutdown_sequence,
-    start_dashboard,
+    Shutdown, ShutdownBounds, ShutdownTrigger, StartFailure, StartOptions, Started,
+    shutdown_sequence, start_dashboard,
 };
 use cohost_dashboard::{Log, Options};
 use cohost_store::recovery::list_backups;
@@ -192,6 +192,7 @@ impl Rig {
             },
             clock: None,
             stack: None,
+            withhold_unlock_line: false,
         }
     }
 
@@ -204,6 +205,7 @@ impl Rig {
                 stack: None,
                 shutdown: Some(shutdown),
                 notice: Some(quiet_notice()),
+                on_recovery: None,
             },
             trigger,
         )
@@ -236,9 +238,20 @@ type Set = fn(&mut Options, PathBuf);
 
 const NO_TOKEN: &str = "the dashboard cannot start: the settings store holds no control token: run mise run config:token (or mise run config:token -- --stdin with your own) and keep the token in your password manager";
 
-fn exit_code(s: Started) -> i32 {
+/// The failure a start reported to its caller; the library names no exit status (DSRV-EMB-015), so a test asserts the report.
+fn failed(s: Started) -> StartFailure {
     match s {
-        Started::Exit(c) => c,
+        Started::Failed(f) => f,
+        Started::Stopped(signal) => panic!("the start was stopped (signal {signal:?})"),
+        Started::Running(_) => panic!("the start ran normal operation"),
+    }
+}
+
+/// The signal that ended a start that a shutdown stopped; none for a trigger.
+fn stopped(s: Started) -> Option<cohost_dashboard::embed::Signal> {
+    match s {
+        Started::Stopped(signal) => signal,
+        Started::Failed(f) => panic!("the start failed: {}", f.message),
         Started::Running(_) => panic!("the start ran normal operation"),
     }
 }
@@ -258,7 +271,7 @@ async fn a_usable_store_starts_normal_operation_with_the_unlock_line_on_standard
         out.starts_with("Unlock this browser: http://127.0.0.1:"),
         "{out}"
     );
-    let nonce = out.trim().rsplit("nonce=").next().unwrap_or("").to_string();
+    let nonce = out.trim().rsplit("?n=").next().unwrap_or("").to_string();
     assert!(!nonce.is_empty());
     assert!(!rig.log.text().contains(&nonce), "the link is in the log");
     assert!(
@@ -294,7 +307,7 @@ async fn a_test_run_that_names_no_bus_and_no_redis_url_is_refused_before_anythin
     let rig = usable();
     let (mut o, _t) = rig.start_options();
     o.options.feed = FeedConfig::default();
-    assert_eq!(exit_code(start_dashboard(o).await), 1);
+    failed(start_dashboard(o).await);
     let fatals = rig.fatals();
     assert_eq!(fatals.len(), 1, "{fatals:?}");
     assert!(
@@ -316,7 +329,7 @@ async fn a_control_token_in_the_environment_is_refused_with_nothing_bound_and_a_
         "CONTROL_TOKEN".to_string(),
         value.to_string(),
     )]));
-    assert_eq!(exit_code(start_dashboard(o).await), 1);
+    failed(start_dashboard(o).await);
     let fatals = rig.fatals();
     assert_eq!(
         fatals,
@@ -333,7 +346,7 @@ async fn a_control_token_in_the_environment_is_refused_with_nothing_bound_and_a_
         "CONTROL_TOKEN".to_string(),
         value.to_string(),
     )]));
-    assert_eq!(exit_code(start_dashboard(o).await), 1);
+    failed(start_dashboard(o).await);
     assert!(rig.fatals()[0].contains("CONTROL_TOKEN is set in the environment"));
     assert!(
         !rig.log
@@ -359,12 +372,14 @@ async fn a_control_token_in_the_environment_is_refused_with_nothing_bound_and_a_
 #[tokio::test]
 async fn a_store_that_holds_no_token_verifier_is_refused_before_anything_binds_in_both_modes() {
     let rig = usable_with(false, |_| {});
-    assert_eq!(exit_code(rig.start().await), 1);
+    let f = failed(rig.start().await);
+    assert_eq!(f.message, NO_TOKEN, "the failure carries what was logged");
+    assert!(f.listeners.is_empty());
     assert_eq!(rig.fatals(), vec![NO_TOKEN.to_string()]);
     assert!(rig.port_is_free());
 
     let rig = damaged(Cause::Invalid, false);
-    assert_eq!(exit_code(rig.start().await), 1, "{}", rig.log.text());
+    failed(rig.start().await);
     assert_eq!(rig.fatals(), vec![NO_TOKEN.to_string()]);
     assert!(
         rig.port_is_free(),
@@ -420,7 +435,7 @@ async fn a_store_left_with_no_verifier_by_a_restore_of_an_older_backup_is_refuse
     )
     .await;
     assert_eq!(restored.status, 200, "{}", restored.text());
-    assert_eq!(exit_code(running.await.unwrap()), 1);
+    failed(running.await.unwrap());
     assert_eq!(rig.fatals(), vec![NO_TOKEN.to_string()]);
     assert!(
         rig.port_is_free(),
@@ -571,7 +586,7 @@ async fn recovery_mode_writes_the_unlock_line_only_while_the_session_key_can_be_
                 .out
                 .text()
                 .trim()
-                .rsplit("nonce=")
+                .rsplit("?n=")
                 .next()
                 .unwrap()
                 .to_string();
@@ -589,7 +604,7 @@ async fn recovery_mode_writes_the_unlock_line_only_while_the_session_key_can_be_
             rig.log.messages()
         );
         trigger.fire();
-        assert_eq!(exit_code(running.await.unwrap()), 0);
+        assert_eq!(stopped(running.await.unwrap()), None);
         assert!(
             rig.port_is_free(),
             "{cause:?}: the listener and its connections are closed"
@@ -673,7 +688,7 @@ async fn invalid_settings_are_fixed_in_recovery_mode_and_the_start_goes_on_with_
 async fn a_port_recovery_mode_cannot_bind_is_a_fatal_line_and_status_1() {
     let rig = damaged(Cause::Invalid, true);
     let squatter = std::net::TcpListener::bind(("127.0.0.1", rig.port)).unwrap();
-    assert_eq!(exit_code(rig.start().await), 1, "{}", rig.log.text());
+    failed(rig.start().await);
     let fatals = rig.fatals();
     assert_eq!(fatals.len(), 1, "{fatals:?}");
     assert!(
@@ -700,7 +715,7 @@ async fn a_port_recovery_mode_cannot_bind_is_a_fatal_line_and_status_1() {
     let rig = damaged(Cause::Invalid, true);
     raw_section(&rig.paths.data, "dashboard", &json!({"port": "not a port"}));
     let _held = std::net::TcpListener::bind(("127.0.0.1", 3000));
-    assert_eq!(exit_code(rig.start().await), 1, "{}", rig.log.text());
+    failed(rig.start().await);
     let fatals = rig.fatals();
     assert!(
         fatals[0].starts_with("dashboard cannot listen on 127.0.0.1:3000 (config recovery): ")
@@ -718,7 +733,7 @@ async fn recovery_mode_builds_its_stop_from_the_named_stack_whose_refusals_apply
     let rig = damaged(Cause::Invalid, true);
     let (mut o, _t) = rig.start_options();
     o.stack = Some(Arc::new(StackConfig::process));
-    assert_eq!(exit_code(start_dashboard(o).await), 1);
+    failed(start_dashboard(o).await);
     let fatals = rig.fatals();
     assert!(
         fatals[0].starts_with("the dashboard cannot start: ") && fatals[0].contains("not armed"),
@@ -748,7 +763,7 @@ async fn recovery_mode_builds_its_stop_from_the_named_stack_whose_refusals_apply
         stop.text()
     );
     trigger.fire();
-    assert_eq!(exit_code(running.await.unwrap()), 0);
+    assert_eq!(stopped(running.await.unwrap()), None);
 }
 
 // @spec DSRV-PROC-004, DSRV-STK-006
@@ -759,7 +774,7 @@ async fn a_start_that_fails_after_the_store_opened_is_logged_through_the_server_
     let rig = usable();
     let (mut o, _t) = rig.start_options();
     o.stack = Some(Arc::new(StackConfig::process));
-    assert_eq!(exit_code(start_dashboard(o).await), 1);
+    failed(start_dashboard(o).await);
     let entries = rig.log.entries();
     let fatal = entries
         .iter()
@@ -775,7 +790,7 @@ async fn a_start_that_fails_after_the_store_opened_is_logged_through_the_server_
     // A bind failure is a `fatal` line.
     let rig = usable();
     let squatter = std::net::TcpListener::bind(("127.0.0.1", rig.port)).unwrap();
-    assert_eq!(exit_code(rig.start().await), 1);
+    failed(rig.start().await);
     let fatals = rig.fatals();
     assert_eq!(fatals.len(), 1, "{fatals:?}");
     assert!(
@@ -797,7 +812,7 @@ async fn a_shutdown_after_a_normal_start_stops_the_server_and_answers_status_0()
     let until = tokio::spawn(running.until_shutdown());
     assert!(!rig.port_is_free(), "listening");
     trigger.fire();
-    assert_eq!(until.await.unwrap(), 0);
+    assert_eq!(until.await.unwrap(), None);
     assert!(rig.port_is_free(), "the listener is closed");
 }
 
@@ -810,7 +825,7 @@ async fn a_location_that_is_not_named_or_not_under_the_temporary_directory_ends_
     // Not named: the root.
     let (mut o, _t) = rig.start_options();
     o.options.root = None;
-    assert_eq!(exit_code(start_dashboard(o).await), 1);
+    failed(start_dashboard(o).await);
     let fatals = rig.fatals();
     assert!(
         fatals[0].contains("workspace root was not named")
@@ -831,7 +846,7 @@ async fn a_location_that_is_not_named_or_not_under_the_temporary_directory_ends_
         let rig = usable();
         let (mut o, _t) = rig.start_options();
         set(&mut o.options, outside.clone());
-        assert_eq!(exit_code(start_dashboard(o).await), 1, "{what}");
+        failed(start_dashboard(o).await);
         let fatals = rig.fatals();
         assert!(
             fatals[0].contains(what) && fatals[0].contains("temporary directory"),
@@ -848,7 +863,7 @@ async fn a_location_that_is_not_named_or_not_under_the_temporary_directory_ends_
     let (mut o, _t) = rig.start_options();
     o.options.log = Log::Process;
     o.options.root = None;
-    assert_eq!(exit_code(start_dashboard(o).await), 1);
+    failed(start_dashboard(o).await);
     let line = rig.out.text();
     assert!(
         line.contains("the dashboard cannot start: ") && line.contains("workspace root"),
@@ -898,7 +913,7 @@ async fn each_shutdown_phase_has_node_s_own_bound_so_a_hung_phase_takes_nothing_
         hung(&bus),
     )
     .await;
-    assert_eq!(code, 0);
+    assert_eq!(code, None);
     // 2 s for the hooks, 5 s for the teardown, 2 s for the bus: every phase ran, each to its own bound.
     assert_eq!(began.elapsed(), Duration::from_secs(9));
     assert_eq!(
@@ -958,7 +973,7 @@ async fn a_second_signal_while_the_shutdown_runs_changes_nothing() {
         hung(&bus),
     );
     let (code, ()) = tokio::join!(ended, signals);
-    assert_eq!(code, 0);
+    assert_eq!(code, None);
     assert_eq!(began.elapsed(), Duration::from_secs(9));
     assert_eq!(
         [&hooks, &teardown, &bus].map(|c| c.load(Ordering::SeqCst)),
@@ -1063,7 +1078,7 @@ fn a_lifecycle_action_still_running_at_shutdown_is_not_waited_for_and_the_shutdo
         let code = tokio::time::timeout(Duration::from_secs(30), running.until_shutdown())
             .await
             .expect("the shutdown waited for the running action");
-        assert_eq!(code, 0);
+        assert_eq!(code, None);
         assert!(
             began.elapsed() < Duration::from_secs(5),
             "the shutdown took {:?}",
@@ -1089,7 +1104,7 @@ async fn a_shutdown_asked_for_before_the_start_began_ends_it_with_status_0_befor
         let before = rig.db();
         let (o, trigger) = rig.start_options();
         trigger.fire();
-        assert_eq!(exit_code(start_dashboard(o).await), 0, "{}", rig.log.text());
+        assert_eq!(stopped(start_dashboard(o).await), None);
         assert!(rig.port_is_free(), "nothing was bound");
         assert_eq!(rig.out.text(), "", "no unlock line");
         assert_eq!(rig.log.text(), "", "nothing was logged");
@@ -1116,7 +1131,7 @@ async fn a_store_that_cannot_be_checked_is_logged_at_error_as_fatal_with_the_err
     // The data directory is a file: nothing can be read from it.
     std::fs::remove_dir_all(&rig.paths.data).unwrap();
     std::fs::write(&rig.paths.data, "not a directory").unwrap();
-    assert_eq!(exit_code(rig.start().await), 1);
+    failed(rig.start().await);
     let entries = rig.log.entries();
     let fatal = entries
         .iter()
@@ -1273,7 +1288,7 @@ async fn recovery_modes_stop_holds_the_lifecycle_lock_in_data_under_the_workspac
     assert_eq!(answered.status, 200, "{}", answered.text());
     assert!(!lock.exists(), "the lock is released when the Stop ends");
     trigger.fire();
-    assert_eq!(exit_code(running.await.unwrap()), 0);
+    assert_eq!(stopped(running.await.unwrap()), None);
 }
 
 // @spec DSRV-LOC-006

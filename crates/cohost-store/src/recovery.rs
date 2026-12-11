@@ -636,7 +636,6 @@ pub struct StorePeek {
 /// nothing and needing no key: what the dashboard's recovery mode (its gate and its address) and `mise run dashboard:unlock` (its port)
 /// read. `None` when the file is missing or cannot be read.
 pub fn peek_store(data: &Path) -> Option<StorePeek> {
-    use rusqlite::OptionalExtension;
     let file = store_file(data);
     if !file.exists() {
         return None;
@@ -649,6 +648,11 @@ pub fn peek_store(data: &Path) -> Option<StorePeek> {
         },
     )
     .ok()?;
+    read_peek(&db)
+}
+
+fn read_peek(db: &Db) -> Option<StorePeek> {
+    use rusqlite::OptionalExtension;
     let c = db.conn();
     let verifier = meta_get(c, "token_verifier").ok()?;
     let dashboard = c
@@ -666,4 +670,60 @@ pub fn peek_store(data: &Path) -> Option<StorePeek> {
         dashboard,
         revision,
     })
+}
+
+/// How `peek_store_without_side_files` read the store.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeekRoute {
+    /// An immutable read, which takes no lock and makes no file.
+    Immutable,
+    /// The ordinary read-only open of `peek_store`.
+    Ordinary,
+}
+
+/// The file change counter of the database header (bytes 24 to 27 of the main file).
+fn change_counter(file: &Path) -> Option<[u8; 4]> {
+    use std::io::Read;
+    let mut head = [0u8; 28];
+    fs::File::open(file).ok()?.read_exact(&mut head).ok()?;
+    head[24..28].try_into().ok()
+}
+
+/// `peek_store` that, on a cleanly closed store, creates and changes no file, side files included (DSRV-EMB-010): the one read the
+/// dashboard's app makes of the stored port before it opens the store itself. An ordinary read-only connection to a WAL database makes
+/// a `-wal` and a `-shm` file that it cannot remove, so with no `-wal` file the store is opened `immutable`, which takes no lock; that
+/// is safe only while nothing writes, so the read is checked: no `-wal` file may have appeared and the header's file change counter
+/// must be what it was before the read. If either check fails, or the immutable read finds nothing, the store is read again with the
+/// ordinary read-only open. A `-wal` file that was left behind with no `-shm` file (a crash) is taken as a live one and goes down the
+/// ordinary path; that it makes the side files again is accepted. Only this one read uses it: recovery mode's own peeks, which run
+/// beside a writer, use `peek_store`.
+pub fn peek_store_without_side_files(data: &Path) -> Option<StorePeek> {
+    peek_store_without_side_files_traced(data, || {}).0
+}
+
+/// `peek_store_without_side_files`, which also says how it read, and runs `between` after the immutable read and before its checks.
+#[doc(hidden)]
+pub fn peek_store_without_side_files_traced(
+    data: &Path,
+    between: impl FnOnce(),
+) -> (Option<StorePeek>, PeekRoute) {
+    let file = store_file(data);
+    let mut wal = file.as_os_str().to_owned();
+    wal.push("-wal");
+    let wal = PathBuf::from(wal);
+    if !file.exists() {
+        return (None, PeekRoute::Ordinary);
+    }
+    if !wal.exists()
+        && let Some(before) = change_counter(&file)
+        && let Ok(db) = Db::open_immutable(&file, 250)
+    {
+        let read = read_peek(&db);
+        drop(db);
+        between();
+        if read.is_some() && !wal.exists() && change_counter(&file) == Some(before) {
+            return (read, PeekRoute::Immutable);
+        }
+    }
+    (peek_store(data), PeekRoute::Ordinary)
 }

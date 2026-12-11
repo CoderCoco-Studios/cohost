@@ -82,11 +82,34 @@ pub struct ListenerOptions {
     pub timeouts: Timeouts,
 }
 
-/// A listener that could not bind its address and port (DASH-HOST-003).
-#[derive(Debug)]
+/// Which listener of the server: its name in the log lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listener {
+    FullSurface,
+    Lan,
+    ConfigRecovery,
+}
+
+impl std::fmt::Display for Listener {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Listener::FullSurface => "full surface",
+            Listener::Lan => "LAN",
+            Listener::ConfigRecovery => "config recovery",
+        })
+    }
+}
+
+/// A listener that could not bind its address and port (DASH-HOST-003, DSRV-EMB-006).
+#[derive(Clone, Debug)]
 pub struct ListenError {
+    /// The address and port as the log line names them.
     pub address: String,
-    pub label: &'static str,
+    /// The port.
+    pub port: u16,
+    /// Which listener: `full surface`, `LAN` or `config recovery`.
+    pub label: Listener,
+    /// The cause, as the operating system gave it.
     pub message: String,
 }
 
@@ -746,14 +769,11 @@ async fn handle(
 // --------------------------------------------------------------------------------------------------------------- listening
 
 /// Binds `host` (all interfaces when absent) and `port`.
-async fn bind(
-    host: Option<&str>,
-    port: u16,
-    label: &'static str,
-) -> Result<TcpListener, ListenError> {
+async fn bind(host: Option<&str>, port: u16, label: Listener) -> Result<TcpListener, ListenError> {
     let address = format!("{}:{port}", host.unwrap_or("0.0.0.0"));
     let fail = |message: String| ListenError {
         address: address.clone(),
+        port,
         label,
         message,
     };
@@ -811,24 +831,38 @@ async fn accept_loop(listener: TcpListener, shared: Arc<Shared>, mut stop: watch
     conns.shutdown().await;
 }
 
-/// Starts the full-surface listener and the LAN listener over one shared handler. Resolves once both listen; a listener that
-/// cannot bind is an error naming its address and port, and the other is closed (DASH-HOST-003, DASH-SRV-HTTP-009).
-// @spec DASH-HOST-001, DASH-HOST-003, DASH-SRV-HTTP-009, DSRV-LAY-002, DSRV-LAY-004
-pub async fn start_listeners(o: ListenerOptions) -> Result<Listeners, ListenError> {
+/// Starts the full-surface listener and the LAN listener over one shared handler. Resolves once both listen. Both are attempted
+/// whatever the first one's result; each that cannot bind is an error naming its address, port and cause, in the order full surface,
+/// LAN, and the one that did bind is closed (DASH-HOST-003, DASH-SRV-HTTP-009, DSRV-EMB-006, DSRV-EMB-016, DSRV-EMB-017).
+// @spec DASH-HOST-001, DASH-HOST-003, DASH-SRV-HTTP-009, DSRV-LAY-002, DSRV-LAY-004, DSRV-EMB-006, DSRV-EMB-016, DSRV-EMB-017
+pub async fn start_listeners(o: ListenerOptions) -> Result<Listeners, Vec<ListenError>> {
     let loopback = is_loopback(&o.bind);
-    let full = bind(Some(&o.bind), o.port, "full surface").await?;
-    let lan = bind(o.lan_host.as_deref(), o.lan_port, "LAN").await?;
-    let io_err = |address: &str, label, e: io::Error| ListenError {
-        address: address.to_string(),
-        label,
-        message: e.to_string(),
+    let full = bind(Some(&o.bind), o.port, Listener::FullSurface).await;
+    let lan = bind(o.lan_host.as_deref(), o.lan_port, Listener::Lan).await;
+    let (full, lan) = match (full, lan) {
+        (Ok(full), Ok(lan)) => (full, lan),
+        // The listener that bound, if one did, is dropped here: its port is released.
+        (full, lan) => return Err(full.err().into_iter().chain(lan.err()).collect()),
+    };
+    let io_err = |address: &str, port: u16, label, e: io::Error| {
+        vec![ListenError {
+            address: address.to_string(),
+            port,
+            label,
+            message: e.to_string(),
+        }]
     };
     let full_addr = full
         .local_addr()
-        .map_err(|e| io_err(&o.bind, "full surface", e))?;
-    let lan_addr = lan
-        .local_addr()
-        .map_err(|e| io_err(o.lan_host.as_deref().unwrap_or("0.0.0.0"), "LAN", e))?;
+        .map_err(|e| io_err(&o.bind, o.port, Listener::FullSurface, e))?;
+    let lan_addr = lan.local_addr().map_err(|e| {
+        io_err(
+            o.lan_host.as_deref().unwrap_or("0.0.0.0"),
+            o.lan_port,
+            Listener::Lan,
+            e,
+        )
+    })?;
     let lan_pages = LanPages::default();
     let shared = |kind| {
         Arc::new(Shared {
@@ -892,10 +926,11 @@ pub async fn start_recovery_listener(
     o: RecoveryListenerOptions,
 ) -> Result<RecoveryListener, ListenError> {
     let loopback = is_loopback(&o.bind);
-    let listener = bind(Some(&o.bind), o.port, "config recovery").await?;
+    let listener = bind(Some(&o.bind), o.port, Listener::ConfigRecovery).await?;
     let addr = listener.local_addr().map_err(|e| ListenError {
         address: o.bind.clone(),
-        label: "config recovery",
+        port: o.port,
+        label: Listener::ConfigRecovery,
         message: e.to_string(),
     })?;
     let shared = Arc::new(Shared {

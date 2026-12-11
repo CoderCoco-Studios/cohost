@@ -218,6 +218,22 @@ fn a_root_outside_the_temporary_directory_ends_with_status_1_and_creates_nothing
     assert!(!Path::new(outside).exists());
 }
 
+// @spec DSRV-PROC-004, DSRV-EMB-006
+#[test]
+fn a_port_the_binary_cannot_bind_ends_it_with_status_1_a_fatal_line_and_nothing_on_standard_error()
+{
+    let w = world(false);
+    let squatter = std::net::TcpListener::bind(("127.0.0.1", w.port)).unwrap();
+    let mut run = spawn(command(&w, w.root.to_str().unwrap(), &bin_path(&w)));
+    let line = run.line(|l| l.contains("dashboard cannot listen on"));
+    assert!(line.contains(&format!("127.0.0.1:{}", w.port)), "{line}");
+    assert_eq!(run.wait(20), Some(1));
+    let mut err = String::new();
+    std::io::Read::read_to_string(run.child.stderr.as_mut().unwrap(), &mut err).unwrap();
+    assert_eq!(err, "", "nothing on standard error");
+    drop(squatter);
+}
+
 // @spec DSRV-PROC-002, DSRV-LOC-004, DASH-SHELL-UNL-001
 #[test]
 fn a_sigterm_after_a_normal_start_ends_the_binary_with_status_0() {

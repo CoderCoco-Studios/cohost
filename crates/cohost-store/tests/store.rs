@@ -1296,3 +1296,134 @@ fn a_personality_or_a_credential_with_an_unpaired_surrogate_is_refused_at_its_pa
     );
     assert_eq!(s.revision().unwrap(), revision);
 }
+
+/// Every file and directory under `dir`, with its size and modification time.
+fn tree(dir: &std::path::Path) -> Vec<(String, u64, std::time::SystemTime)> {
+    fn walk(
+        base: &std::path::Path,
+        dir: &std::path::Path,
+        out: &mut Vec<(String, u64, std::time::SystemTime)>,
+    ) {
+        for e in fs::read_dir(dir).unwrap() {
+            let e = e.unwrap();
+            let m = e.metadata().unwrap();
+            out.push((
+                e.path().strip_prefix(base).unwrap().display().to_string(),
+                m.len(),
+                m.modified().unwrap(),
+            ));
+            if m.is_dir() {
+                walk(base, &e.path(), out);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(dir, dir, &mut found);
+    found.sort();
+    found
+}
+
+use cohost_store::recovery::{PeekRoute, peek_store_without_side_files_traced};
+
+// @spec STORE-RCV-001
+#[test]
+fn a_quiet_peek_at_a_cleanly_closed_store_creates_and_changes_no_file_not_even_a_side_file() {
+    let env = env();
+    drop(env.open());
+    let before = tree(&env.data);
+    assert!(
+        !before
+            .iter()
+            .any(|(n, ..)| n.ends_with("-wal") || n.ends_with("-shm")),
+        "{before:?}"
+    );
+    let (peek, route) = peek_store_without_side_files_traced(&env.data, || {});
+    assert!(peek.expect("the store is read").revision.is_some());
+    assert_eq!(route, PeekRoute::Immutable);
+    assert_eq!(tree(&env.data), before);
+}
+
+// @spec STORE-RCV-001
+#[test]
+fn a_quiet_peek_at_a_store_another_connection_holds_open_reads_through_the_ordinary_open_and_adds_no_file()
+ {
+    let env = env();
+    let held = env.open();
+    let before = tree(&env.data);
+    assert!(
+        before.iter().any(|(n, ..)| n.ends_with("-wal")),
+        "{before:?}"
+    );
+    let (peek, route) = peek_store_without_side_files_traced(&env.data, || {});
+    assert!(peek.expect("the store is read").revision.is_some());
+    assert_eq!(route, PeekRoute::Ordinary);
+    let kept = |t: Vec<(String, u64, std::time::SystemTime)>| {
+        t.into_iter()
+            .filter(|(n, ..)| !n.ends_with("-shm"))
+            .collect::<Vec<_>>()
+    };
+    let after = tree(&env.data);
+    assert_eq!(
+        after
+            .iter()
+            .map(|(n, l, _)| (n.clone(), *l))
+            .collect::<Vec<_>>(),
+        before
+            .iter()
+            .map(|(n, l, _)| (n.clone(), *l))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(kept(after), kept(before));
+    drop(held);
+}
+
+// @spec STORE-RCV-001
+#[test]
+fn a_quiet_peek_falls_back_to_the_ordinary_open_when_the_change_counter_moved_or_a_wal_file_appeared_during_the_read()
+ {
+    // The file change counter (bytes 24 to 27 of the header) differs after the read.
+    let env = env();
+    drop(env.open());
+    let file = cohost_store::paths::store_file(&env.data);
+    let (peek, route) = peek_store_without_side_files_traced(&env.data, || {
+        use std::io::{Seek, SeekFrom, Write};
+        let mut f = fs::OpenOptions::new().write(true).open(&file).unwrap();
+        f.seek(SeekFrom::Start(24)).unwrap();
+        f.write_all(&[0xde, 0xad, 0xbe, 0xef]).unwrap();
+    });
+    assert_eq!(route, PeekRoute::Ordinary);
+    assert!(peek.expect("read again").revision.is_some());
+    // A `-wal` file appeared.
+    let env = env_closed();
+    let file = cohost_store::paths::store_file(&env.data);
+    let (peek, route) = peek_store_without_side_files_traced(&env.data, || {
+        fs::write(format!("{}-wal", file.display()), b"").unwrap();
+    });
+    assert_eq!(route, PeekRoute::Ordinary);
+    assert!(peek.expect("read again").revision.is_some());
+}
+
+// @spec STORE-RCV-001
+#[test]
+fn a_quiet_peek_at_a_missing_or_damaged_store_reads_nothing() {
+    let env = env();
+    assert!(
+        peek_store_without_side_files_traced(&env.data, || {})
+            .0
+            .is_none()
+    );
+    drop(env.open());
+    let file = cohost_store::paths::store_file(&env.data);
+    fs::write(&file, "broken ".repeat(1000)).unwrap();
+    assert!(
+        peek_store_without_side_files_traced(&env.data, || {})
+            .0
+            .is_none()
+    );
+}
+
+fn env_closed() -> Env {
+    let env = env();
+    drop(env.open());
+    env
+}

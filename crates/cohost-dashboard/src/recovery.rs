@@ -76,7 +76,8 @@ impl Cause {
         })
     }
 
-    fn name(self) -> &'static str {
+    /// The cause as the recovery page names it (DASH-HOST-RCV-004): `damaged-store`, `newer-store`, `missing-key` or `invalid-settings`.
+    pub fn name(self) -> &'static str {
         match self {
             Cause::Damaged => "damaged-store",
             Cause::Newer => "newer-store",
@@ -467,8 +468,8 @@ fn finish(path: &str, result: Result<Response, Fail>) -> Response {
 }
 
 /// What a test sets to break the store between a request's check and the operation that follows it: it is called, in the blocking
-/// closure and before the store is opened or read, with the operation's name (`session-key`, `tree`, `set`, `reset`, `reset-all`,
-/// `key`, `discard` or `peek`). A panic in it is a failed read; a change it makes to the store files is a store that cannot be opened.
+/// closure and before the store is opened or read, with the operation's name (`check`, `session-key`, `tree`, `set`, `reset`,
+/// `reset-all`, `key`, `discard` or `peek`). A panic in it is a failed read; a change it makes to the store files is a store that cannot be opened.
 #[doc(hidden)]
 pub type Fault = Arc<dyn Fn(&'static str) + Send + Sync>;
 
@@ -484,6 +485,60 @@ pub struct Recovery {
     stops: AtomicUsize,
     stops_done: Notify,
     fault: Mutex<Option<Fault>>,
+    cause_watch: CauseWatch,
+    ended: AtomicBool,
+}
+
+/// The hook that is told of a cause.
+type CauseHook = Arc<dyn Fn(Cause) + Send + Sync>;
+
+/// The caller's interest in the cause (DSRV-EMB-007): the cause it was last told of and what to tell it of the next. Its one mutex is the
+/// delivery lock: the current cause is read, compared and told with it held, so notices cannot be lost, repeated or delivered out of
+/// order, whichever task finds a change. The hook runs with the lock held, so it only hands the cause on (the start's hook queues a
+/// notice); it must not block, and must not register or deliver on this watch.
+#[derive(Default)]
+struct CauseWatch {
+    state: Mutex<WatchState>,
+}
+
+#[derive(Default)]
+struct WatchState {
+    told: Option<Cause>,
+    hook: Option<CauseHook>,
+}
+
+impl CauseWatch {
+    /// Starts telling `hook`, from nothing told: the cause that holds now is told at once.
+    fn register(&self, current: impl FnOnce() -> Option<Cause>, hook: CauseHook) {
+        let mut w = lock(&self.state);
+        w.told = None;
+        w.hook = Some(hook);
+        Self::tell(&mut w, current());
+    }
+
+    /// Tells the cause that holds now when it is not the one last told. `current` is read with the delivery lock held, so the cause
+    /// told last is the latest one that any check recorded.
+    fn deliver(&self, current: impl FnOnce() -> Option<Cause>) {
+        let mut w = lock(&self.state);
+        if w.hook.is_some() {
+            Self::tell(&mut w, current());
+        }
+    }
+
+    fn tell(w: &mut WatchState, cause: Option<Cause>) {
+        if let (Some(c), Some(hook)) = (cause, w.hook.clone())
+            && w.told != Some(c)
+        {
+            w.told = Some(c);
+            hook(c);
+        }
+    }
+
+    /// Stops telling, and lets go of the hook.
+    fn clear(&self) {
+        let mut w = lock(&self.state);
+        w.hook = None;
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -508,6 +563,8 @@ impl Recovery {
             stops: AtomicUsize::new(0),
             stops_done: Notify::new(),
             fault: Mutex::new(None),
+            cause_watch: CauseWatch::default(),
+            ended: AtomicBool::new(false),
             d,
         })
     }
@@ -517,8 +574,38 @@ impl Recovery {
         Router::new().fallback(dispatch).with_state(self.clone())
     }
 
-    fn cause(&self) -> Option<Cause> {
+    /// The cause that the latest check of the store found; none before the first request has been answered, and none once the store
+    /// can be used.
+    pub(crate) fn cause(&self) -> Option<Cause> {
         *lock(&self.cause)
+    }
+
+    /// Tells `hook` the cause now, `entry` being the one the start found when it began (nothing has checked the store yet when the
+    /// first request has not been answered), and again each time a check finds another (DSRV-EMB-007).
+    // @spec DSRV-EMB-007
+    pub(crate) fn watch_cause(&self, entry: Cause, hook: CauseHook) {
+        self.cause_watch.register(
+            // Nothing is stored: the entry cause is told, not recorded, so the routes answer from the checks alone.
+            || {
+                let held = *lock(&self.cause);
+                if held.is_none() && !self.first.initialized() {
+                    Some(entry)
+                } else {
+                    held
+                }
+            },
+            hook,
+        );
+    }
+
+    /// Ends the run's interest: no cause is told from here on, the hook is dropped, and an unlocker made over this run refuses.
+    pub(crate) fn end(&self) {
+        self.ended.store(true, Ordering::SeqCst);
+        self.cause_watch.clear();
+    }
+
+    pub(crate) fn ended(&self) -> bool {
+        self.ended.load(Ordering::SeqCst)
     }
 
     /// Installs a `Fault` (a test seam; nothing in the program does).
@@ -582,9 +669,15 @@ impl Recovery {
     /// Checks the store, records the cause and, while the cause is invalid settings (the master key can be used then), the session key.
     async fn check(&self) -> Result<Vec<StoreProblem>, Fail> {
         let at = self.at.clone();
-        let problems = work(move || check_store(&at.opts(true)))
-            .await?
-            .map_err(store_fail)?;
+        let fault = self.fault();
+        let problems = work(move || {
+            if let Some(f) = &fault {
+                f("check");
+            }
+            check_store(&at.opts(true))
+        })
+        .await?
+        .map_err(store_fail)?;
         let cause = cause_of(&problems);
         *lock(&self.cause) = cause;
         self.session.set(None);
@@ -596,6 +689,9 @@ impl Recovery {
                 .flatten();
             self.session.set(key);
         }
+        // Told once the session key is in place, so a link asked for on the notice is one that can be used. The cause told is the one
+        // that holds when the delivery lock is taken, not the one this check found.
+        self.cause_watch.deliver(|| self.cause());
         Ok(problems)
     }
 
@@ -1246,4 +1342,170 @@ async fn discard(rec: &Arc<Recovery>, body: &Json) -> Result<Response, Fail> {
     rec.with_store("discard", move |st| st.reset_credentials(&sink.notice()))
         .await?;
     rec.written("credentials discarded").await
+}
+
+#[cfg(test)]
+mod cause_watch_tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    fn recorder() -> (CauseHook, Arc<Mutex<Vec<Cause>>>) {
+        let told: Arc<Mutex<Vec<Cause>>> = Arc::default();
+        let t = told.clone();
+        (Arc::new(move |c| lock(&t).push(c)), told)
+    }
+
+    // @spec DSRV-EMB-007
+    #[test]
+    fn a_cause_a_check_recorded_before_the_registration_is_told_by_it_and_once() {
+        let (hook, told) = recorder();
+        let watch = CauseWatch::default();
+        let cause = Mutex::new(None);
+        // A check that races the registration records its cause and delivers while no hook is registered: nothing to tell yet.
+        *lock(&cause) = Some(Cause::Invalid);
+        watch.deliver(|| *lock(&cause));
+        assert!(lock(&told).is_empty());
+        // The registration tells the cause that holds, so the notice is not lost.
+        watch.register(|| *lock(&cause), hook);
+        assert_eq!(*lock(&told), [Cause::Invalid]);
+        // The same cause again is no change.
+        watch.deliver(|| *lock(&cause));
+        assert_eq!(*lock(&told), [Cause::Invalid]);
+    }
+
+    // @spec DSRV-EMB-007
+    #[test]
+    fn a_check_that_finds_a_change_while_the_registration_tells_waits_for_it_and_is_told_after() {
+        let watch = Arc::new(CauseWatch::default());
+        let cause = Arc::new(Mutex::new(Some(Cause::MissingKey)));
+        let told: Arc<Mutex<Vec<Cause>>> = Arc::default();
+        let (inside_tx, inside_rx) = channel::<()>();
+        let (go_tx, go_rx) = channel::<()>();
+        let go_rx = Mutex::new(go_rx);
+        let t = told.clone();
+        let hook: CauseHook = Arc::new(move |c| {
+            lock(&t).push(c);
+            if c == Cause::MissingKey {
+                // The first notice is held open until the other task has recorded its change and asked to deliver it.
+                inside_tx.send(()).unwrap();
+                lock(&go_rx).recv().unwrap();
+            }
+        });
+        let registering = {
+            let (watch, cause) = (watch.clone(), cause.clone());
+            std::thread::spawn(move || watch.register(|| *lock(&cause), hook))
+        };
+        inside_rx.recv().unwrap();
+        let checking = {
+            let (watch, cause) = (watch.clone(), cause.clone());
+            std::thread::spawn(move || {
+                *lock(&cause) = Some(Cause::Invalid);
+                watch.deliver(|| *lock(&cause));
+            })
+        };
+        // The delivery cannot run while the registration holds the lock; the hook ends and the change is told after the entry.
+        go_tx.send(()).unwrap();
+        registering.join().unwrap();
+        checking.join().unwrap();
+        assert_eq!(*lock(&told), [Cause::MissingKey, Cause::Invalid]);
+    }
+
+    // @spec DSRV-EMB-007
+    #[test]
+    fn two_checks_cannot_leave_a_stale_cause_told_last() {
+        let (hook, told) = recorder();
+        let watch = CauseWatch::default();
+        let cause = Mutex::new(None);
+        watch.register(|| *lock(&cause), hook);
+        // Check A records X, check B records Y, and B delivers first: A, delivering after, reads Y and tells nothing more.
+        *lock(&cause) = Some(Cause::Newer);
+        *lock(&cause) = Some(Cause::Invalid);
+        watch.deliver(|| *lock(&cause));
+        watch.deliver(|| *lock(&cause));
+        assert_eq!(
+            *lock(&told),
+            [Cause::Invalid],
+            "the cause told is the one that holds"
+        );
+        // And when A delivers between them, in turn, the last told is still the current one.
+        *lock(&cause) = Some(Cause::MissingKey);
+        watch.deliver(|| *lock(&cause));
+        *lock(&cause) = Some(Cause::Newer);
+        watch.deliver(|| *lock(&cause));
+        assert_eq!(lock(&told).last(), Some(&Cause::Newer));
+    }
+
+    // @spec DSRV-EMB-007
+    #[test]
+    fn a_hook_that_reads_the_cause_while_it_is_told_does_not_deadlock_and_a_cleared_watch_tells_nothing()
+     {
+        let watch = Arc::new(CauseWatch::default());
+        let cause = Arc::new(Mutex::new(Some(Cause::Invalid)));
+        let seen: Arc<Mutex<Vec<Option<Cause>>>> = Arc::default();
+        let (c, s) = (cause.clone(), seen.clone());
+        // The hook reads the cause under its own lock, as `Unlocker::link` does through `Recovery::cause`.
+        watch.register(
+            || *lock(&cause),
+            Arc::new(move |_| lock(&s).push(*lock(&c))),
+        );
+        assert_eq!(*lock(&seen), [Some(Cause::Invalid)]);
+        watch.clear();
+        *lock(&cause) = Some(Cause::Newer);
+        watch.deliver(|| *lock(&cause));
+        assert_eq!(lock(&seen).len(), 1);
+    }
+
+    struct NoStack;
+    impl StopAll for NoStack {
+        fn stop_all(&self) -> crate::bus::BoxFut<'_, cohost_control::stack::StackResult> {
+            unreachable!("no stop is asked for")
+        }
+    }
+
+    // @spec DSRV-EMB-007
+    #[tokio::test]
+    async fn registering_a_hook_records_no_cause_so_a_first_check_that_fails_leaves_the_routes_as_they_are_without_one()
+     {
+        let dir = tempfile::tempdir().unwrap();
+        let rec = Recovery::new(RecoveryDeps {
+            data_dir: dir.path().join("data"),
+            key_file: dir.path().join("key"),
+            ui_dir: dir.path().join("ui"),
+            advanced: false,
+            bound_port: None,
+            links: Arc::new(crate::access::UnlockLinks::new()),
+            lock: Arc::new(cohost_control::lock::LifecycleLock::new(
+                cohost_control::lock::LockOptions {
+                    by: "dashboard".into(),
+                    dir: Some(dir.path().join("lock")),
+                    pid: None,
+                    alive: None,
+                    now: None,
+                },
+            )),
+            stack: Arc::new(NoStack),
+            notice: NoticeSink {
+                is_tty: false,
+                write: Arc::new(|_| {}),
+                warn: Arc::new(|_| {}),
+            },
+            on_valid: Arc::new(|| {}),
+        });
+        let (hook, told) = recorder();
+        rec.watch_cause(Cause::Invalid, hook);
+        assert_eq!(*lock(&told), [Cause::Invalid], "the entry cause is told");
+        // What `/recovery` reports and what a write that the cause does not allow answers read the recorded cause: none yet.
+        assert_eq!(rec.cause(), None);
+        assert!(wrong_cause(&rec, &[Cause::MissingKey]).is_none());
+        // The first check fails: nothing is recorded, as with no hook, and nothing more is told.
+        rec.inject_fault(Arc::new(|at| {
+            if at == "check" {
+                panic!("the check cannot be made");
+            }
+        }));
+        assert!(rec.check().await.is_err());
+        assert_eq!(rec.cause(), None);
+        assert!(wrong_cause(&rec, &[Cause::MissingKey]).is_none());
+        assert_eq!(*lock(&told), [Cause::Invalid]);
+    }
 }

@@ -28,11 +28,11 @@ export function smokeFailures(o: Observed): string[] {
 }
 
 /**
- * What runs in the container: the AppImage unpacked (as extract-and-run does) and its `AppRun` run, with the one directory its `AppRun` puts on
- * `PATH` and the bundle does not hold made, because a test run refuses a `PATH` entry it cannot resolve (the stack's executor, DSRV-LOC-001).
+ * What runs in the container: the AppImage unpacked (as extract-and-run does) and its `AppRun` run, with the directories its `AppRun` puts on
+ * `PATH` (`usr/bin`, `usr/sbin`, `usr/games`, `bin`, `sbin`) that the bundle does not hold made, because a test run refuses a `PATH` entry it cannot resolve (the stack's executor, DSRV-LOC-001).
  * `$0` is the AppImage and the arguments are the app's.
  */
-const UNPACK_AND_RUN = 'd=$(mktemp -d) && (cd "$d" && "$0" --appimage-extract >/dev/null && mkdir -p squashfs-root/usr/sbin) && exec "$d/squashfs-root/AppRun" "$@"';
+const UNPACK_AND_RUN = 'd=$(mktemp -d) && (cd "$d" && "$0" --appimage-extract >/dev/null && mkdir -p squashfs-root/usr/bin squashfs-root/usr/sbin squashfs-root/usr/games squashfs-root/bin squashfs-root/sbin) && exec "$d/squashfs-root/AppRun" "$@"';
 
 const quote = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
 

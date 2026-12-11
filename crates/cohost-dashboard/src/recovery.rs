@@ -455,7 +455,7 @@ fn detail(status: StatusCode, message: &str) -> Response {
 /// The failure of a request as the one error rule answers it (DSRV-RCV-006): a body over its cap is 413, a body that is not UTF-8 400,
 /// anything else is logged with the path alone (never the query string) and answered 500 with a fixed text.
 // @spec DSRV-RCV-006, DASH-SRV-HTTP-011, DASH-SRV-HTTP-018
-fn finish(path: &str, result: Result<Response, Fail>) -> Response {
+pub(crate) fn finish(path: &str, result: Result<Response, Fail>) -> Response {
     match result {
         Ok(r) => r,
         Err(Fail::TooLarge) => crate::body::too_large(),

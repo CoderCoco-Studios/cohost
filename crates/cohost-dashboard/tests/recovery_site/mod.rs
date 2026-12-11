@@ -13,7 +13,7 @@ use cohost_control::stack::StackResult;
 use cohost_dashboard::access::UnlockLinks;
 use cohost_dashboard::bus::BoxFut;
 use cohost_dashboard::listeners::{
-    RecoveryListener, RecoveryListenerOptions, Timeouts, start_recovery_listener,
+    RecoveryListener, RecoveryListenerOptions, Timeouts, start_recovery_listener_with_app,
 };
 use cohost_dashboard::recovery::{NoticeSink, Recovery, RecoveryDeps, StopAll, Valid};
 use cohost_dashboard::relay::Listener;
@@ -250,6 +250,8 @@ pub struct Opts {
     pub lock_alive: bool,
     /// Notified, in the poll that starts the handler, when a request arrives.
     pub arrived: Option<Arc<Notify>>,
+    /// The caller's handler for the paths under `/app/` (DSRV-EMB-013).
+    pub app: Option<cohost_dashboard::embed::AppHandler>,
 }
 
 impl Default for Opts {
@@ -263,6 +265,7 @@ impl Default for Opts {
             allowed_hosts: vec![],
             lock_alive: false,
             arrived: None,
+            app: None,
         }
     }
 }
@@ -358,13 +361,16 @@ impl Site {
                 },
             ));
         }
-        let l = start_recovery_listener(RecoveryListenerOptions {
-            router,
-            bind: "127.0.0.1".into(),
-            port: 0,
-            allowed_hosts: o.allowed_hosts.clone(),
-            timeouts: o.timeouts,
-        })
+        let l = start_recovery_listener_with_app(
+            RecoveryListenerOptions {
+                router,
+                bind: "127.0.0.1".into(),
+                port: 0,
+                allowed_hosts: o.allowed_hosts.clone(),
+                timeouts: o.timeouts,
+            },
+            o.app.clone(),
+        )
         .with_subscriber(dispatch)
         .await
         .unwrap();

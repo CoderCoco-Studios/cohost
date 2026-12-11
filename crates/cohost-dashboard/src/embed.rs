@@ -7,9 +7,12 @@
 use crate::listeners::ListenError;
 use crate::locations::Given;
 use crate::recovery::Cause;
+use axum::http::{HeaderMap, Method, StatusCode};
 use cohost_store::recovery::peek_store_without_side_files;
+use std::future::Future;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Arc;
 
 /// The signal that ended a run: SIGINT or SIGTERM (DSRV-EMB-009).
@@ -254,3 +257,35 @@ pub fn stored_port(given: &Given) -> Result<u16, StoredPortError> {
         .filter(|p| *p != 0)
         .ok_or_else(|| unreadable("dashboard.port is not a port"))
 }
+
+/// A request whose path begins `/app/`, as the caller's handler receives it (DSRV-EMB-003): everything the app's own rules read, and no
+/// type of the server's.
+#[derive(Clone, Debug)]
+pub struct AppRequest {
+    pub method: Method,
+    /// The path as the server's routes see it: the URL standard's normalised path (DASH-SRV-HTTP-019), always beginning `/app/`.
+    pub path: String,
+    /// The query string as `URL.search` gives it: empty, or `?` and the query.
+    pub query: String,
+    pub headers: HeaderMap,
+    /// The whole body, which the listener read up to its cap (`body::BODY_LIMIT`) before the handler was called (DSRV-EMB-019).
+    pub body: Vec<u8>,
+}
+
+/// What the caller's handler answers: sent as given (DSRV-EMB-003), except that the server frames the answer and applies its own
+/// connection rules, so it drops the handler's `content-length`, `transfer-encoding`, `connection`, `keep-alive` and `upgrade` headers,
+/// and a 1xx status is answered as the server's 500 (a failed request).
+#[derive(Clone, Debug)]
+pub struct AppResponse {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: Vec<u8>,
+}
+
+/// The answer a handler gives when it has finished.
+pub type AppFuture = Pin<Box<dyn Future<Output = AppResponse> + Send>>;
+
+/// The caller's handler for the paths under `/app/` (DSRV-EMB-003, DSRV-EMB-013): one handler, shared by normal mode's full-surface
+/// listener and config recovery mode's listener. It may be slow or async and is called under no lock of the library, on a task of its
+/// own that runs to its end whether or not the client stays; a panic in it is answered as any request's failure (DASH-SRV-HTTP-004).
+pub type AppHandler = Arc<dyn Fn(AppRequest) -> AppFuture + Send + Sync>;

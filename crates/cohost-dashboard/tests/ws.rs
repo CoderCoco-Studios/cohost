@@ -116,6 +116,7 @@ async fn up_with(bus: Arc<FakeBus>, host: Option<&str>, queue_cap: Option<usize>
             clock: None,
             stack: None,
             withhold_unlock_line: false,
+            app_handler: None,
         };
         match start(options).await {
             Ok(handle) => {

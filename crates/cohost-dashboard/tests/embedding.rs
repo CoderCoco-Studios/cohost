@@ -205,6 +205,7 @@ impl Rig {
             clock: None,
             stack: None,
             withhold_unlock_line: false,
+            app_handler: None,
         }
     }
 
@@ -1155,4 +1156,55 @@ async fn the_locked_line_of_the_log_does_not_point_at_a_link_in_the_terminal_whe
         "the dashboard is locked: open the unlock link printed in this terminal, or paste the control token from your password manager when the page asks"
     ));
     running.handle.stop().await;
+}
+
+/// A handler that answers every request 200 with the path it was given.
+fn echo_path() -> cohost_dashboard::embed::AppHandler {
+    Arc::new(|req| {
+        Box::pin(async move {
+            cohost_dashboard::embed::AppResponse {
+                status: axum::http::StatusCode::OK,
+                headers: Default::default(),
+                body: req.path.into_bytes(),
+            }
+        })
+    })
+}
+
+// @spec DSRV-EMB-003, DSRV-EMB-004, DSRV-EMB-005
+#[tokio::test]
+async fn a_handler_in_the_options_is_given_the_paths_under_app_on_the_full_surface_only_and_no_handler_is_404()
+ {
+    for handler in [Some(echo_path()), None] {
+        let rig = usable();
+        let (mut o, _t, _n) = rig.start_options();
+        o.options.app_handler = handler.clone();
+        let Started::Running(running) = start_dashboard(o).await else {
+            panic!("{}", rig.log.text());
+        };
+        let r = get(rig.port, "/app/identity").await;
+        match handler {
+            Some(_) => assert_eq!((r.status, r.text().as_str()), (200, "/app/identity")),
+            None => assert_eq!(r.status, 404),
+        }
+        assert_eq!(get(rig.lan_port, "/app/identity").await.status, 404);
+        running.handle.stop().await;
+    }
+}
+
+// @spec DSRV-EMB-013, DSRV-RTE-117
+#[tokio::test]
+async fn a_handler_in_the_options_is_given_the_paths_under_app_in_recovery_mode_too() {
+    let rig = Arc::new(damaged(Cause::Invalid));
+    let (mut o, trigger, mut notices) = rig.start_options();
+    o.options.app_handler = Some(echo_path());
+    let starting = tokio::spawn(start_dashboard(o));
+    let RecoveryNotice::Entered { .. } = notices.next().await.notice else {
+        panic!("not an entry");
+    };
+    let r = get(rig.port, "/app/identity").await;
+    assert_eq!((r.status, r.text().as_str()), (200, "/app/identity"));
+    assert_eq!(get(rig.port, "/anything").await.status, 503);
+    trigger.fire();
+    stopped(starting.await.unwrap());
 }

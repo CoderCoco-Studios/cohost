@@ -9,9 +9,11 @@ use crate::access::{UnlockLinks, unlock_base, unlock_line, unlock_url};
 use crate::args::DashboardFlags;
 use crate::bus::BoxFut;
 pub use crate::embed::StartFailure;
-use crate::embed::{NoticeQueue, RecoveryNotice, RecoveryNotify, Signal, UnlockRefused, Unlocker};
+use crate::embed::{
+    AppHandler, NoticeQueue, RecoveryNotice, RecoveryNotify, Signal, UnlockRefused, Unlocker,
+};
 use crate::listeners::{
-    RecoveryListener, RecoveryListenerOptions, Timeouts, start_recovery_listener,
+    RecoveryListener, RecoveryListenerOptions, Timeouts, start_recovery_listener_with_app,
 };
 use crate::locations::{
     Given, Locations, Surroundings, armed, resolve_locations, test_run_of, unnamed_bus,
@@ -416,6 +418,7 @@ struct Recover<'a> {
     timeouts: Timeouts,
     shutdown: &'a mut Option<Shutdown>,
     withhold_unlock_line: bool,
+    app: Option<AppHandler>,
     notify: Option<NoticeQueue>,
 }
 
@@ -462,13 +465,16 @@ async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
         notice: r.notice.clone(),
         on_valid: valid.hook(),
     });
-    let listener: RecoveryListener = match start_recovery_listener(RecoveryListenerOptions {
-        router: rec.router(),
-        bind: bind.clone(),
-        port: address.port,
-        allowed_hosts: address.allowed_hosts.clone(),
-        timeouts: r.timeouts,
-    })
+    let listener: RecoveryListener = match start_recovery_listener_with_app(
+        RecoveryListenerOptions {
+            router: rec.router(),
+            bind: bind.clone(),
+            port: address.port,
+            allowed_hosts: address.allowed_hosts.clone(),
+            timeouts: r.timeouts,
+        },
+        r.app.clone(),
+    )
     .with_subscriber(r.dispatch.clone())
     .await
     {
@@ -750,6 +756,7 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
             timeouts,
             shutdown: &mut shutdown,
             withhold_unlock_line: options.withhold_unlock_line,
+            app: options.app_handler.clone(),
             notify: notices.clone(),
         })
         .await;

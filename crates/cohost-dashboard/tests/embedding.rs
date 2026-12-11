@@ -793,14 +793,11 @@ async fn the_caller_is_told_that_normal_mode_started_after_recovery_mode_once_it
     let Started::Running(running) = starting.await.unwrap() else {
         panic!("{}", rig.log.text());
     };
-    let left = notices.told();
-    assert_eq!(left.len(), 1, "{left:?}");
-    assert!(left[0].reachable, "normal mode's listener was bound");
-    assert!(
-        matches!(left[0].notice, RecoveryNotice::Left),
-        "{:?}",
-        left[0]
-    );
+    // The notice is delivered from the library's own thread and may land after the start returns: wait for it.
+    let left = notices.next().await;
+    assert!(notices.told().is_empty(), "one notice and no more");
+    assert!(left.reachable, "normal mode's listener was bound");
+    assert!(matches!(left.notice, RecoveryNotice::Left), "{left:?}");
     running.handle.stop().await;
 
     // A normal mode that cannot bind after recovery mode is not left: the caller is told nothing more.

@@ -4,7 +4,7 @@
 // repository and against fixtures that break them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -868,7 +868,7 @@ test("the Dockerfile's stages: toolchain from debian with mise, native with Rust
 });
 
 // @spec DEPLOY-IMG-007
-test("the build stage deletes onnxruntime-node's other platforms' binaries in a RUN of its own after build:ts, and fails the build when linux/x64 is absent or nothing was deleted", () => {
+test("the build stage deletes onnxruntime-node's other platforms' binaries in a RUN of its own after build:ts, keeps linux/x64 alone, and fails the build on a layout it does not expect", () => {
   const code = nonComment(readRepo("Dockerfile"));
   const start = code.search(/^FROM toolchain AS build$/m);
   const end = code.search(/^FROM \S+ AS runtime$/m);
@@ -879,11 +879,47 @@ test("the build stage deletes onnxruntime-node's other platforms' binaries in a 
   assert.ok(buildTs >= 0, "the build stage runs build:ts");
   assert.ok(prune > buildTs, "a RUN that names onnxruntime-node follows the build:ts RUN");
   assert.doesNotMatch(instructions[buildTs]!, /onnxruntime-node/, "the deletion is a RUN of its own, not part of build:ts");
-  const run = instructions[prune]!;
-  assert.match(run, /napi-v\*/, "the napi version is matched by a glob");
-  assert.match(run, /linux\/x64/, "linux/x64 is the one kept");
-  assert.match(run, /\brm\b|-delete\b/, "a filesystem command deletes");
-  assert.ok((run.match(/exit 1/g) ?? []).length >= 2, "one failure exit for an absent linux/x64, one for nothing deleted");
+  const command = instructions[prune]!.replace(/^RUN /, "");
+  assert.ok(command.includes("/app/node_modules"), "the command works under the workspace's node_modules");
+
+  /** Run the Dockerfile's command over a fixture workspace: `layouts` maps each `bin/napi-v<N>` directory to the `<platform>/<arch>` directories it holds, each with one file. */
+  const runOver = (layouts: Record<string, string[]> | null, failingRm = false) => {
+    const root = mkdtempSync(join(tmpdir(), "onnx-prune-"));
+    try {
+      const pkg = join(root, "node_modules/.pnpm/onnxruntime-node@1.2.3/node_modules/onnxruntime-node");
+      for (const [napi, dirs] of Object.entries(layouts ?? {})) {
+        for (const d of dirs) {
+          mkdirSync(join(pkg, "bin", napi, d), { recursive: true });
+          writeFileSync(join(pkg, "bin", napi, d, "onnxruntime_binding.node"), "x");
+        }
+      }
+      if (layouts === null) mkdirSync(join(root, "node_modules/.pnpm"), { recursive: true });
+      const bin = join(root, "bin");
+      mkdirSync(bin);
+      if (failingRm) { writeFileSync(join(bin, "rm"), "#!/bin/sh\nexit 1\n"); chmodSync(join(bin, "rm"), 0o755); }
+      const env = { ...process.env, PATH: failingRm ? `${bin}:${process.env.PATH}` : process.env.PATH };
+      const r = spawnSync("sh", ["-c", command.replaceAll("/app/node_modules", join(root, "node_modules"))], { encoding: "utf8", env });
+      const left = existsSync(join(pkg, "bin"))
+        ? readdirSync(join(pkg, "bin"), { recursive: true }).map(String).toSorted()
+        : [];
+      return { status: r.status, left };
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+  const full = ["linux/x64", "linux/arm64", "darwin/arm64", "win32/x64", "win32/arm64"];
+  const kept = ["napi-v6", "napi-v6/linux", "napi-v6/linux/x64", "napi-v6/linux/x64/onnxruntime_binding.node"];
+
+  const all = runOver({ "napi-v6": full });
+  assert.equal(all.status, 0, "the full layout is pruned");
+  assert.deepEqual(all.left, kept, "only linux/x64 and its file remain, and no empty platform directory");
+  assert.notEqual(runOver({ "napi-v6": ["linux/arm64", "darwin/arm64"] }).status, 0, "no linux/x64 fails the build");
+  assert.notEqual(runOver({ "napi-v6": ["linux/x64"] }).status, 0, "nothing to delete fails the build");
+  assert.notEqual(runOver(null).status, 0, "no package directory fails the build");
+  assert.notEqual(runOver({ "napi-v6": full }, true).status, 0, "a delete that fails fails the build");
+  const two = runOver({ "napi-v3": ["linux/x64"], "napi-v6": full });
+  assert.equal(two.status, 0, "nothing to delete in one napi-v directory is no failure while another has something");
+  assert.deepEqual(two.left, ["napi-v3", "napi-v3/linux", "napi-v3/linux/x64", "napi-v3/linux/x64/onnxruntime_binding.node", ...kept].toSorted());
 });
 
 // @spec DEPLOY-TOOL-022

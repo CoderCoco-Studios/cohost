@@ -4,11 +4,11 @@
 // `docker`), then checks `GET /health`, the headless warning on standard error, and the status of a stop by SIGTERM. Exits 1 with every
 // reason when one fails. It never starts the app any other way, so the app resolves no default location and builds no real Docker executor.
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bundlesWebview, smokeFailures, wrapperScript } from "./app-smoke-checks.js";
+import { bundlesWebview, imageTag, smokeFailures, wrapperScript } from "./app-smoke-checks.js";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const appImage = process.argv[2] ?? join(repo, "build/app/cohost.AppImage");
@@ -18,24 +18,36 @@ if (!existsSync(appImage)) {
 }
 
 console.log(`app-smoke: ${appImage} is ${(statSync(appImage).size / 1048576).toFixed(1)} MiB`);
+const imageName = (): string => imageTag(readFileSync(join(repo, "docker/app-build/Dockerfile")));
 const work = mkdtempSync(join(tmpdir(), "app-smoke-"));
 const wrapper = join(work, "cohost");
-writeFileSync(wrapper, wrapperScript(appImage));
+writeFileSync(wrapper, wrapperScript(appImage, imageName(), tmpdir()));
 chmodSync(wrapper, 0o755);
 // The daemon reads the binary's name when it is loaded, so it is named first and loaded after.
 process.env.COHOST_APP_BIN = wrapper;
 const { startServer } = await import("../../services/dashboard/test/conformance/daemon.js");
 
-/** Every file of the AppImage's unpacked tree, as paths below its root (DESK-BLD-002). */
+/** Runs a program of the system with no display and a minimal environment; its standard output, or "" when it fails. */
+function run(program: string, args: string[], cwd: string, env: Record<string, string> = {}): string {
+  try {
+    return execFileSync(program, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: { PATH: "/usr/bin:/bin", ...env } });
+  } catch {
+    return "";
+  }
+}
+
+/** The AppImage unpacked below the work directory: its files as paths below its root (DESK-BLD-002). */
 function unpackedFiles(): string[] {
   const into = join(work, "unpacked");
   mkdirSync(into);
-  execFileSync(appImage, ["--appimage-extract"], { cwd: into, stdio: "ignore", env: { PATH: "/usr/bin:/bin", APPIMAGE_EXTRACT_AND_RUN: "1" } });
-  return readdirSync(join(into, "squashfs-root"), { recursive: true }).map(String);
+  run(appImage, ["--appimage-extract"], into, { APPIMAGE_EXTRACT_AND_RUN: "1" });
+  const root = join(into, "squashfs-root");
+  return existsSync(root) ? readdirSync(root, { recursive: true }).map(String) : [];
 }
 
 let failures: string[];
 try {
+  const files = unpackedFiles();
   const server = await startServer();
   let health: number | undefined;
   try {
@@ -46,7 +58,7 @@ try {
   const exit = await server.stop();
   const stderr = server.stderr.join("");
   failures = smokeFailures({ health, stderr, exit });
-  if (!bundlesWebview(unpackedFiles())) failures.push("the AppImage bundles no WebKitGTK and JavaScriptCore libraries");
+  if (!bundlesWebview(files)) failures.push("the AppImage bundles no WebKitGTK and JavaScriptCore libraries");
   if (failures.length > 0) console.error(`app-smoke: standard error was:\n${stderr}`);
 } catch (e) {
   failures = [`the app did not start as a test run: ${String(e)}`];

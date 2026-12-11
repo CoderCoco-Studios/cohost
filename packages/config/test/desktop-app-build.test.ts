@@ -11,7 +11,8 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readRepo, repoRoot, task } from "./helpers/mise.js";
-import { HEADLESS_WARNING, bundlesWebview, SIGTERM_STATUS, smokeFailures, wrapperScript } from "../../../scripts/dev/app-smoke-checks.js";
+import { createHash } from "node:crypto";
+import { HEADLESS_WARNING, bundlesWebview, imageTag, SIGTERM_STATUS, smokeFailures, wrapperScript } from "../../../scripts/dev/app-smoke-checks.js";
 import { dockerInstructions, installsExactVersion, isPinnedImage, unpinnedImages } from "./helpers/pins.js";
 
 const APPIMAGE = "build/app/cohost.AppImage";
@@ -276,17 +277,20 @@ test("the smoke start fails unless /health answers 200, the headless warning is 
 });
 
 // @spec DESK-BLD-014, DESK-BLD-003
-test("the wrapper that stands in for the AppImage runs it unpacked with the caller's arguments and the system directories on PATH", () => {
+test("the wrapper that stands in for the AppImage runs it unpacked in the build image with the daemon's environment, and execs docker", () => {
   const dir = mkdtempSync(join(tmpdir(), "app-wrapper-"));
   const image = join(dir, "it's an image.AppImage");
-  writeFileSync(image, `#!/bin/sh\necho "args=$* extract=$APPIMAGE_EXTRACT_AND_RUN path=$PATH"\nkill -TERM $$\n`);
-  chmodSync(image, 0o755);
   const wrapper = join(dir, "cohost");
-  writeFileSync(wrapper, wrapperScript(image));
+  writeFileSync(wrapper, wrapperScript(image, "cohost-app-build:0123456789abcdef", dir));
   chmodSync(wrapper, 0o755);
-  const r = spawnSync(wrapper, ["--host", "127.0.0.1"], { env: { PATH: join(dir, "fake") }, encoding: "utf8" });
-  assert.match(r.stdout, /args=--host 127\.0\.0\.1 extract=1 path=[^\n]*\/fake:\/usr\/bin:\/bin/);
-  assert.equal(r.signal, "SIGTERM", "exec: the AppImage's own status is the wrapper's");
+  assert.match(readFileSync(wrapper, "utf8"), /^exec docker run /m);
+  // Docker is never run here: the script is read, not executed.
+  const text = readFileSync(wrapper, "utf8");
+  assert.ok(text.indexOf('PATH="/usr/bin:/bin:$PATH"') < text.indexOf("exec docker run"), "the system directories come before the daemon's fake directory");
+  for (const part of ["--network host", '--user "$(id -u):$(id -g)"', "--env APPIMAGE_EXTRACT_AND_RUN=1", "cohost-app-build:0123456789abcdef", `'${dir}/it'\\''s an image.AppImage'`, '"$@"']) assert.ok(text.includes(part), part);
+  assert.ok(text.includes(`--volume '${dir}':'${dir}'`) && text.includes(":ro"), "the daemon's files are visible and the AppImage's directory is read-only");
+  assert.match(text, /--env \$name/, "every variable of the daemon's environment is passed by name, never by value on a command line");
+  assert.equal(imageTag(Buffer.from("FROM x\n")), "cohost-app-build:" + createHash("sha256").update("FROM x\n").digest("hex").slice(0, 16));
 });
 
 // @spec DESK-BLD-002

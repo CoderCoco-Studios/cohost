@@ -539,17 +539,33 @@ async fn next_linked(
         .unwrap()
 }
 
-/// Wraps the notice hook of `o` so that a test can see when every copy of it is gone: the weak reference upgrades while some state of
-/// the mode that holds the hook is alive.
-fn watch_the_hook(o: &mut StartOptions) -> std::sync::Weak<()> {
-    let guard = Arc::new(());
-    let weak = Arc::downgrade(&guard);
+/// Sends when it is dropped: the last copy of the hook it travels in is gone.
+struct DropSignal(tokio::sync::mpsc::UnboundedSender<()>);
+
+impl Drop for DropSignal {
+    fn drop(&mut self) {
+        let _ = self.0.send(());
+    }
+}
+
+/// Wraps the notice hook of `o` so that a test can wait for every copy of it to be gone. The notice queue's own thread drops its copy
+/// after the start returns, so the test waits on the signal instead of reading the state at once.
+fn watch_the_hook(o: &mut StartOptions) -> UnboundedReceiver<()> {
+    let (tx, rx) = unbounded_channel();
+    let guard = DropSignal(tx);
     let inner = o.on_recovery.take().unwrap();
     o.on_recovery = Some(Arc::new(move |n| {
         let _alive = &guard;
         inner(n);
     }));
-    weak
+    rx
+}
+
+async fn hook_dropped(rx: &mut UnboundedReceiver<()>) {
+    tokio::time::timeout(Duration::from_secs(30), rx.recv())
+        .await
+        .expect("the mode's state, and the hook it held, were dropped")
+        .expect("the guard sent before it went");
 }
 
 // @spec DSRV-EMB-002, DSRV-EMB-014
@@ -559,7 +575,7 @@ async fn a_link_asked_for_after_recovery_mode_was_left_or_stopped_is_refused_and
     // Left: normal mode started.
     let rig = Arc::new(damaged(Cause::Invalid));
     let (mut o, _t, mut notices) = rig.start_options();
-    let weak = watch_the_hook(&mut o);
+    let mut dropped = watch_the_hook(&mut o);
     let starting = tokio::spawn(start_dashboard(o));
     let RecoveryNotice::Entered { unlocker, .. } = notices.next().await.notice else {
         panic!("not an entry");
@@ -570,16 +586,13 @@ async fn a_link_asked_for_after_recovery_mode_was_left_or_stopped_is_refused_and
         panic!("{}", rig.log.text());
     };
     assert_eq!(unlocker.link(), Err(UnlockRefused::Ended));
-    assert!(
-        weak.upgrade().is_none(),
-        "the mode's state, and the hook it held, were dropped"
-    );
+    hook_dropped(&mut dropped).await;
     running.handle.stop().await;
 
     // Stopped by a shutdown in recovery mode.
     let rig = Arc::new(damaged(Cause::Invalid));
     let (mut o, trigger, mut notices) = rig.start_options();
-    let weak = watch_the_hook(&mut o);
+    let mut dropped = watch_the_hook(&mut o);
     let starting = tokio::spawn(start_dashboard(o));
     let RecoveryNotice::Entered { unlocker, .. } = notices.next().await.notice else {
         panic!("not an entry");
@@ -587,7 +600,7 @@ async fn a_link_asked_for_after_recovery_mode_was_left_or_stopped_is_refused_and
     trigger.fire();
     stopped(starting.await.unwrap());
     assert_eq!(unlocker.link(), Err(UnlockRefused::Ended));
-    assert!(weak.upgrade().is_none());
+    hook_dropped(&mut dropped).await;
 }
 
 // @spec DSRV-EMB-002

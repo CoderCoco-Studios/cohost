@@ -490,8 +490,8 @@ flowchart LR
 | platform | event-bus | Typed Redis Streams bus; 36 event types plus 1 health type; consumer groups; test double |
 | platform | config | Config schema, the projection loader every service uses (settings, delivered credentials, start-time overrides), the presentation table that names every setting, personality / expressions readers |
 | platform | settings-store | The SQLite settings store owned by the host-side programs: settings, documents and AES-256-GCM-encrypted credentials, the master key file, the control token's verifier, per-unit projections, in-memory credential delivery, backups, YAML export and import, the `mise run config:*` tasks |
-| platform | native-core | Planned. The configuration loader, the settings store and the control plane's service and stack control as pure Rust crates with thin napi wrappers, so the Rust dashboard server and the TypeScript services share one implementation of each. It owns the crate layout, the napi boundary, the Rust-owned schema with its generated types, the measured gate and the build; the behavior stays with config, settings-store and control-plane |
-| platform | dashboard-server | The dashboard's HTTP server, gate, feed, avatar relay and config recovery mode as one Rust crate that the desktop app links, so the dashboard needs no Node process. It owns the crate layout, the order its routes landed in, the conformance suite that holds it to recorded answers, what the crate supplies itself, the footprint and start-time measurement and the cutover; the behavior stays with the dashboard leaves |
+| platform | native-core | The configuration loader, the settings store and the control plane's service and stack control as pure Rust crates with thin napi wrappers, so the Rust dashboard server and the TypeScript services share one implementation of each. It owns the crate layout, the napi boundary, the Rust-owned schema with its generated types, the measured gate and the build; the behavior stays with config, settings-store and control-plane |
+| platform | dashboard-server | The dashboard's HTTP server, gate, feed, avatar relay and config recovery mode as the Rust library `cohost-dashboard`, which the desktop app links, so the dashboard needs no Node process. It owns the crate layout, what the library offers the app that embeds it, the order its routes landed in, the conformance suite that holds it to recorded answers, what the crate supplies itself, the footprint and start-time measurement and the cutover; the behavior stays with the dashboard leaves |
 | platform | model-backends | Chat + embedding providers: Ollama, OpenAI-compatible, Claude API, Bedrock, and a mock; streamed replies; image input on the chat providers that support it |
 | platform | region-hooks | Pluggable judgement hooks: rules / llm / http with fallback to rules |
 | platform | working-memory | Rolling window of recent events rendered as a prompt transcript |
@@ -509,7 +509,7 @@ flowchart LR
 | body | mouth | `voice.utterance` → the owner's routed outputs (today Discord, through the co-host's bot) as sinks; the spoken fallback line when a line cannot play |
 | body | avatar | Canonical avatar state → VTube Studio / VMC / browser driver; the browser driver writes each frame's canonical parameters to a capped Redis stream of its own |
 | operator | dashboard | Host-run (outside Compose): the Body page (live feed, event flow, a lab per part), mute / say, audio sink, personality editor, settings editor, Services screen, stack launch / stop / restart-all, Viewers page, test-input injection; serves its own UI bundle and the built docs site, and, on its LAN listener, the avatar renderer page, the owner's model file and the avatar frame relay |
-| operator | desktop-app | Planned. A Tauri application, one Rust process that runs the dashboard's server and shows the dashboard in a native window. On WSL2 the owner starts it in the distro and the window appears through WSLg. It owns the window and starting the server; the server's routes, gate and feed stay the dashboard segment's, ported to Rust in staged epics |
+| operator | desktop-app | A Tauri application, the binary `cohost` of `crates/cohost-desktop`: one Rust process that runs the dashboard's server and shows the dashboard in a native window, and runs without the window when none can open. On WSL2 the owner starts it in the distro and the window appears through WSLg. It owns the window and starting the server; the server's routes, gate and feed stay the dashboard segment's, in the `cohost-dashboard` library the app links |
 | operator | control-plane | Service manifest, start / stop / restart runtimes, stack actions (launch, stop-all, restart-all), heartbeat health tracker, `cohostctl` CLI |
 | operator | deployment | Compose topology (every service except the dashboard), single parameterized Dockerfile, host start script, installer, CI |
 | operator | docs-site | The published documentation site: its page tree and two reading tracks, hand-written pages, voice, glossary, theme and personality, the boundary between published pages and the unpublished design tree, and the link, fact and theme checks its build runs; the README as a short pointer to it |
@@ -575,12 +575,20 @@ workspace at the repository root holds the native crates:
 - `crates/cohost-bus-node`: the thin napi-rs wrapper that exposes the events
   path to Node.
 - `crates/cohost-audio` (planned): shared audio framing and resampling.
-- `crates/cohost-store`, `crates/cohost-config`, `crates/cohost-control`
-  (planned): the settings store, the configuration loader and the control
-  plane's service and stack control, each as pure Rust with a thin napi-rs
-  wrapper (the `cohost-bus` and `cohost-bus-node` split), so the Rust
-  dashboard server and the TypeScript services, `cohostctl` and the
-  `mise run config:*` tasks share one implementation of each (tenet 11).
+- `crates/cohost-store`, `crates/cohost-config`, `crates/cohost-control`: the
+  settings store, the configuration loader and the control plane's service and
+  stack control, each as pure Rust with a thin napi-rs wrapper (the
+  `cohost-bus` and `cohost-bus-node` split), so the Rust dashboard server and
+  the TypeScript services, `cohostctl` and the `mise run config:*` tasks share
+  one implementation of each (tenet 11).
+- `crates/cohost-dashboard`: the dashboard's HTTP server, gate, feed, avatar
+  relay and config recovery mode, as a library with no executable of its own.
+- `crates/cohost-desktop`: the desktop app, the binary `cohost`, which links
+  `cohost-dashboard`, starts its server and shows the dashboard in a native
+  window. Tauri is behind the cargo feature `window`, off by default, so host
+  and CI builds compile a windowless build that needs no WebKitGTK or system
+  development package (tenet 14); the container build that makes the AppImage
+  turns the feature on.
 
 Services follow tenet 12, one language each. A Rust service links
 `crates/cohost-bus` directly. A TypeScript service uses `@cohost/bus`, whose
@@ -613,10 +621,10 @@ measurement shows a gain; the dashboard is the one exception, below. Which stay 
 database-bound services (cortex, salience, affect, memory, chat, eyes,
 voice, tools, avatar, `cohostctl`).
 
-**Planned: a Rust dashboard server in the desktop app.** The dashboard is the
-one HTTP- and database-bound service that moves to Rust, as a whole and in
-staged epics: the store, configuration and control crates first, then the
-server, then the Tauri application that runs it. The measured gate of the port
+**A Rust dashboard server in the desktop app.** The dashboard is the
+one HTTP- and database-bound service that is Rust, as a whole: the store,
+configuration and control crates, then the server (`cohost-dashboard`, a
+library), then the Tauri application that runs it (`cohost-desktop`). The measured gate of the port
 rule does not apply to it, since the goal is one process fewer and a smaller
 footprint, not a hot path, so each epic is judged on its specs and tests and on
 the dashboard's memory and start time, measured before and after. The UI
@@ -1159,11 +1167,15 @@ machine that reaches it look local; to reach the dashboard from another
 machine the owner starts it with `--host`, and an `ssh -L` tunnel opened from
 the owner's own machine is fine.
 
-Four things stay outside the lock by design. `POST /sink` on the LAN
+Five things stay outside the lock by design. `POST /sink` on the LAN
 listener is ungated, because an OBS Browser Source cannot authenticate; it
 refuses a foreign `Origin`. The avatar relay accepts renderer status reports
 only from a loopback socket, which keeps a LAN page from misreporting the
 renderer to the owner; that rule protects the data shown, not access.
+The desktop app's `POST /app/raise`, served on the full-surface listener only,
+is ungated because a second launch holds neither the token nor a cookie; the
+app refuses any request with an `Origin` header and requires a nonce held in a
+file only the same user reads (DESK-PROC-008, DESK-PROC-012, DESK-PROC-013).
 `cohostctl` runs as the invoking user, so the operating system's user
 account and its access to the Docker socket are its boundary, not the token.
 The Redis bus has no authentication: every program on it is trusted, and

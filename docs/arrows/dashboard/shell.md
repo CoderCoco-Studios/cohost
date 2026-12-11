@@ -4,7 +4,7 @@ The operator shell of the dashboard UI: the app's shape, the Aurora theme, heade
 
 ## Status
 
-**MAPPED.** 70 specs: 65 implemented, 0 gaps, 5 deferred. The unlock line is written once at start and opened with `--open` (DASH-SHELL-UNL-014, -015); the pinned and redrawn line (DASH-SHELL-UNL-009 to -013) is deferred (dashboard-server DSRV-DEF-001); `mise run dashboard:unlock --host` finds the dashboard, takes the token at a hidden prompt or from standard input, and refuses `CONTROL_TOKEN` in its environment (DASH-SHELL-UNL-007). The Access dialog names the start flags (DASH-SHELL-ACC-010). The terminal theme tokens of both themes are defined (DASH-SHELL-THEME-001, -007 to -009).
+**MAPPED.** 70 specs: 64 implemented, 1 gap, 5 deferred. The gap is DASH-SHELL-UNL-001, which names the exception for a server whose caller withholds the line. The unlock line is written once at start and opened with `--open` (DASH-SHELL-UNL-014, -015); the pinned and redrawn line (DASH-SHELL-UNL-009 to -013) is deferred (dashboard-server DSRV-DEF-001); `mise run dashboard:unlock --host` finds the dashboard, takes the token at a hidden prompt or from standard input, and refuses `CONTROL_TOKEN` in its environment (DASH-SHELL-UNL-007). The Access dialog names the start flags (DASH-SHELL-ACC-010). The terminal theme tokens of both themes are defined (DASH-SHELL-THEME-001, -007 to -009).
 
 Orientation:
 
@@ -21,7 +21,7 @@ Orientation:
 - docs/intent/dashboard/shell/shell-design.md
 
 ### EARS
-- docs/intent/dashboard/shell/shell-specs.md (70 specs, prefix `DASH-SHELL`: 70 `[x]`, 0 `[ ]`, 0 `[D]`)
+- docs/intent/dashboard/shell/shell-specs.md (70 specs, prefix `DASH-SHELL`: 64 `[x]`, 1 `[ ]`, 5 `[D]`)
 
 ### Tests
 `@spec DASH-SHELL-` annotations are in:
@@ -123,7 +123,7 @@ Orientation:
 | Theme | DASH-SHELL-THEME-001 to DASH-SHELL-THEME-011 | 11 | 0 | 0 |
 | Accessibility and layout | DASH-SHELL-A11Y-001 to DASH-SHELL-A11Y-008 | 8 | 0 | 0 |
 
-**Summary:** 70 specs: 70 implemented, 0 deferred, 0 gaps.
+**Summary:** 70 specs: 64 implemented, 5 deferred, 1 gap.
 
 ## Coverage notes
 

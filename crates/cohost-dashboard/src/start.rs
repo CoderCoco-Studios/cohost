@@ -8,6 +8,8 @@
 use crate::access::{UnlockLinks, unlock_base, unlock_line, unlock_url};
 use crate::args::DashboardFlags;
 use crate::bus::BoxFut;
+pub use crate::embed::StartFailure;
+use crate::embed::{NoticeQueue, RecoveryNotice, RecoveryNotify, Signal, UnlockRefused, Unlocker};
 use crate::listeners::{
     RecoveryListener, RecoveryListenerOptions, Timeouts, start_recovery_listener,
 };
@@ -37,7 +39,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use tokio::signal::unix::{Signal, SignalKind, signal};
+use tokio::signal::unix::{Signal as OsSignal, SignalKind, signal};
 use tokio::sync::Notify;
 use tracing::Dispatch;
 use tracing::instrument::WithSubscriber;
@@ -55,8 +57,8 @@ enum Source {
 }
 
 struct Signals {
-    interrupt: Signal,
-    terminate: Signal,
+    interrupt: OsSignal,
+    terminate: OsSignal,
 }
 
 /// Fires a `Shutdown::manual`.
@@ -87,38 +89,53 @@ impl Shutdown {
     }
 
     /// Whether a shutdown has been asked for and not yet taken: a signal that arrived while nothing waited for it, or a fired trigger.
-    fn requested(&mut self) -> bool {
+    /// The answer is the signal that asked, or none for a trigger.
+    fn requested(&mut self) -> Option<Option<Signal>> {
         use futures_util::FutureExt;
         match &mut self.0 {
             Source::Os(s) => {
-                s.interrupt.recv().now_or_never().is_some()
-                    || s.terminate.recv().now_or_never().is_some()
+                if s.interrupt.recv().now_or_never().is_some() {
+                    Some(Some(Signal::Interrupt))
+                } else if s.terminate.recv().now_or_never().is_some() {
+                    Some(Some(Signal::Terminate))
+                } else {
+                    None
+                }
             }
-            Source::Manual(n) => n.notified().now_or_never().is_some(),
+            Source::Manual(n) => n.notified().now_or_never().map(|()| None),
         }
     }
 
-    async fn wait(&mut self) {
+    /// Waits for the shutdown and answers the signal that asked, or none for a trigger.
+    async fn wait(&mut self) -> Option<Signal> {
         match &mut self.0 {
             Source::Os(s) => tokio::select! {
-                _ = s.interrupt.recv() => (),
-                _ = s.terminate.recv() => (),
+                _ = s.interrupt.recv() => Some(Signal::Interrupt),
+                _ = s.terminate.recv() => Some(Signal::Terminate),
             },
-            Source::Manual(n) => n.notified().await,
+            Source::Manual(n) => {
+                n.notified().await;
+                None
+            }
         }
     }
 }
 
-async fn wait_for(shutdown: &mut Option<Shutdown>) {
+/// Waits for the shutdown, forever when there is none, and answers the signal that asked (none for a trigger).
+async fn wait_for(shutdown: &mut Option<Shutdown>) -> Option<Signal> {
     match shutdown {
         Some(s) => s.wait().await,
         None => std::future::pending().await,
     }
 }
 
-/// Whether the start is to end now: a shutdown was asked for before the phase that comes next (DSRV-PROC-012).
-fn stop_requested(shutdown: &mut Option<Shutdown>) -> bool {
-    shutdown.as_mut().is_some_and(Shutdown::requested)
+/// The end of the run when a shutdown was asked for before the phase that comes next (DSRV-PROC-012), reporting the signal that asked
+/// (DSRV-EMB-009).
+fn stop_requested(shutdown: &mut Option<Shutdown>) -> Option<Started> {
+    shutdown
+        .as_mut()
+        .and_then(Shutdown::requested)
+        .map(Started::Stopped)
 }
 
 /// How the start was called.
@@ -134,16 +151,23 @@ pub struct StartOptions {
     pub shutdown: Option<Shutdown>,
     /// Where the recovery key a discarded credential makes goes; the terminal (`options.out`) when absent.
     pub notice: Option<NoticeSink>,
+    /// Told when config recovery mode is entered or its cause changes, and when normal mode starts after it (DSRV-EMB-007,
+    /// DSRV-EMB-008).
+    pub on_recovery: Option<RecoveryNotify>,
 }
 
-/// How the start ended.
+/// How the start ended. The library ends no process and names no exit status (DSRV-EMB-015, DSRV-PROC-004): what status the process
+/// ends with is the caller's.
 #[allow(clippy::large_enum_variant)]
 pub enum Started {
     /// Normal operation runs.
     Running(Running),
-    /// The process is to end with this status (a refusal, a bind failure, a shutdown during config recovery mode); everything the
-    /// start opened is closed.
-    Exit(i32),
+    /// A shutdown ended the run before normal operation began (before a phase of the start or in config recovery mode): the signal
+    /// that asked for it, none when a `ShutdownTrigger` did (DSRV-EMB-009). Everything the start opened is closed.
+    Stopped(Option<Signal>),
+    /// The start failed (a refusal, a bind failure, a store that cannot be used): what was logged and each listener that did not bind
+    /// (DSRV-EMB-006). Everything the start opened is closed.
+    Failed(StartFailure),
 }
 
 /// Normal operation: the server's handle and what ends it.
@@ -173,9 +197,9 @@ impl ShutdownBounds {
     }
 }
 
-/// Waits for the shutdown, then runs the three phases in order, each under its own bound, and answers the exit status 0 as `runShutdown`
-/// ends the Node process. The shutdown is waited for once: a signal that arrives from then on is not waited for again and changes
-/// nothing (DSRV-PROC-005, DSRV-PROC-008).
+/// Waits for the shutdown, then runs the three phases in order, each under its own bound, and answers the signal that asked for the
+/// shutdown (none for a trigger). The shutdown is waited for once: a signal that arrives from then on is not waited for again and
+/// changes nothing (DSRV-PROC-005, DSRV-PROC-008).
 // @spec DSRV-PROC-002, DSRV-PROC-005, DSRV-PROC-006, DSRV-PROC-007, DSRV-PROC-008
 pub async fn shutdown_sequence(
     shutdown: &mut Option<Shutdown>,
@@ -183,19 +207,19 @@ pub async fn shutdown_sequence(
     hooks: BoxFut<'_, ()>,
     teardown: BoxFut<'_, ()>,
     bus: BoxFut<'_, ()>,
-) -> i32 {
-    wait_for(shutdown).await;
+) -> Option<Signal> {
+    let signal = wait_for(shutdown).await;
     let _ = tokio::time::timeout(bounds.hooks, hooks).await;
     let _ = tokio::time::timeout(bounds.teardown, teardown).await;
     let _ = tokio::time::timeout(bounds.bus, bus).await;
-    0
+    signal
 }
 
 impl Running {
-    /// Waits for the shutdown, stops the server as DASH-SRV-HTTP-010 specifies, each phase within `ShutdownBounds::node()`, and answers
-    /// the exit status, 0 as `runShutdown` ends the Node process.
-    // @spec DSRV-PROC-002, DSRV-PROC-005
-    pub async fn until_shutdown(self) -> i32 {
+    /// Waits for the shutdown, stops the server as DASH-SRV-HTTP-010 specifies, each phase within `ShutdownBounds::node()`, and reports
+    /// the signal that asked for it (none for a trigger); the exit status is the caller's (DSRV-EMB-009, DSRV-EMB-015).
+    // @spec DSRV-PROC-002, DSRV-PROC-005, DSRV-EMB-009, DSRV-EMB-015
+    pub async fn until_shutdown(self) -> Option<Signal> {
         let Running {
             handle,
             mut shutdown,
@@ -371,10 +395,12 @@ fn recovery_stop(
 
 // ----------------------------------------------------------------------------------------------------------------- recovery
 
+#[allow(clippy::large_enum_variant)]
 enum RecoveryEnd {
     /// A request found the store usable.
     Valid,
-    Exit(i32),
+    /// A shutdown ended the run, or the mode could not start; the start ends with it.
+    End(Started),
 }
 
 struct Recover<'a> {
@@ -389,11 +415,13 @@ struct Recover<'a> {
     stack: Arc<dyn StopAll>,
     timeouts: Timeouts,
     shutdown: &'a mut Option<Shutdown>,
+    withhold_unlock_line: bool,
+    notify: Option<NoticeQueue>,
 }
 
 /// Runs config recovery mode: one full-surface listener with the recovery routes, until a request finds the store usable (or the
 /// shutdown, or a port that cannot be bound).
-// @spec DSRV-START-006, DSRV-START-007, DSRV-START-008, DSRV-START-009, DSRV-START-010, DSRV-START-012, DASH-HOST-RCV-001, DASH-HOST-RCV-002, DASH-HOST-RCV-003, DASH-HOST-RCV-011, DASH-SHELL-UNL-001, DASH-SHELL-UNL-014
+// @spec DSRV-START-006, DSRV-START-007, DSRV-START-008, DSRV-START-009, DSRV-START-010, DSRV-START-012, DSRV-EMB-001, DSRV-EMB-006, DSRV-EMB-007, DSRV-EMB-009, DSRV-EMB-014, DASH-HOST-RCV-001, DASH-HOST-RCV-002, DASH-HOST-RCV-003, DASH-HOST-RCV-011, DASH-SHELL-UNL-001, DASH-SHELL-UNL-014
 async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
     let bind = r
         .flags
@@ -409,9 +437,9 @@ async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
         None => match default_key_file() {
             Ok(k) => k,
             Err(e) => {
-                r.lines
-                    .fatal(&format!("the dashboard cannot start: {}", e.message));
-                return RecoveryEnd::Exit(1);
+                let why = format!("the dashboard cannot start: {}", e.message);
+                r.lines.fatal(&why);
+                return RecoveryEnd::End(Started::Failed(StartFailure::of(why)));
             }
         },
     };
@@ -456,7 +484,7 @@ async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
                 )
             };
             r.lines.fatal(&format!("{e}{why}"));
-            return RecoveryEnd::Exit(1);
+            return RecoveryEnd::End(Started::Failed(StartFailure::binding(vec![e], &why)));
         }
     };
     let ip = listener.addr.ip();
@@ -478,37 +506,103 @@ async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
     });
     let base = unlock_base(&bind, listener.addr.port());
     links.set_base(base.clone());
-    // Only while the session key can be read is a link any use (DASH-SHELL-UNL-001, DASH-HOST-RCV-028).
-    if cause == Cause::Invalid {
+    // Only while the session key can be read is a link any use (DASH-SHELL-UNL-001, DASH-HOST-RCV-028), and no nonce is made for a line
+    // that is withheld when nothing opens it. It is made before the caller is told, so a notice sees the nonces this mode holds.
+    let first = if cause == Cause::Invalid && (!r.withhold_unlock_line || r.open.is_some()) {
         match links.issue() {
-            Ok(nonce) => {
-                r.out.write(&format!("{}\n", unlock_line(&base, &nonce)));
-                if let Some(open) = &r.open {
-                    let lines = r.lines.clone();
-                    let warn: Warn = Arc::new(move |m: &str| lines.warn(m));
-                    open(&unlock_url(&base, &nonce), warn);
-                }
-            }
+            Ok(nonce) => Some(nonce),
             Err(e) => {
-                r.lines.fatal(&format!("cannot make an unlock link: {e}"));
+                let why = format!("cannot make an unlock link: {e}");
+                r.lines.fatal(&why);
                 listener.stop().await;
-                return RecoveryEnd::Exit(1);
+                rec.end();
+                return RecoveryEnd::End(Started::Failed(StartFailure::of(why)));
             }
+        }
+    } else {
+        None
+    };
+    // The caller is told once the listener is bound, with a means to ask for a link that follows the cause that holds when it asks
+    // (DSRV-EMB-007, DSRV-EMB-014). The unlocker holds this run weakly, so neither the hook below nor a copy the caller keeps keeps the
+    // run alive, and it refuses once the run has ended (DSRV-EMB-002).
+    if let Some(notify) = &r.notify {
+        let unlocker = {
+            let (run, issuing, base) = (Arc::downgrade(&rec), links.clone(), base.clone());
+            let held = run.clone();
+            Unlocker::new(
+                move || {
+                    let rec = run
+                        .upgrade()
+                        .filter(|r| !r.ended())
+                        .ok_or(UnlockRefused::Ended)?;
+                    let held = rec.cause().unwrap_or(cause);
+                    if held != Cause::Invalid {
+                        return Err(UnlockRefused::NoSession(held));
+                    }
+                    let nonce = issuing
+                        .issue()
+                        .map_err(|e| UnlockRefused::Random(e.to_string()))?;
+                    // The run may have ended while the nonce was made: no link is handed out then, and the nonce is dropped.
+                    if rec.ended() {
+                        issuing.consume(Some(&nonce));
+                        return Err(UnlockRefused::Ended);
+                    }
+                    Ok(unlock_url(&base, &nonce))
+                },
+                {
+                    let links = links.clone();
+                    move || {
+                        held.upgrade()
+                            .filter(|r| !r.ended())
+                            .map_or(0, |_| links.unused())
+                    }
+                },
+            )
+        };
+        let (queue, address, run) = (notify.clone(), listener.addr, Arc::downgrade(&rec));
+        // The registration tells the cause that holds now, the entry, and every later change, each with the delivery lock held; the
+        // hook only queues the notice, and the caller's hook runs on the queue's thread, never under that lock. A notice that was
+        // queued before the run ended is dropped.
+        rec.watch_cause(
+            cause,
+            Arc::new(move |cause| {
+                let (unlocker, run) = (unlocker.clone(), run.clone());
+                queue.push(Box::new(move |notify| {
+                    if run.upgrade().is_some_and(|r| !r.ended()) {
+                        notify(RecoveryNotice::Entered {
+                            cause,
+                            address,
+                            unlocker,
+                        });
+                    }
+                }));
+            }),
+        );
+    }
+    if let Some(nonce) = first {
+        if !r.withhold_unlock_line {
+            r.out.write(&format!("{}\n", unlock_line(&base, &nonce)));
+        }
+        if let Some(open) = &r.open {
+            let lines = r.lines.clone();
+            let warn: Warn = Arc::new(move |m: &str| lines.warn(m));
+            open(&unlock_url(&base, &nonce), warn);
         }
     }
     let end = tokio::select! {
         () = valid.wait() => RecoveryEnd::Valid,
-        () = wait_for(r.shutdown) => RecoveryEnd::Exit(0),
+        signal = wait_for(r.shutdown) => RecoveryEnd::End(Started::Stopped(signal)),
     };
-    // The listener and every connection of it are closed before the start goes on (DSRV-START-009).
+    // The listener and every connection of it are closed before the start goes on (DSRV-START-009), and the run's state is let go.
     listener.stop().await;
+    rec.end();
     end
 }
 
 // ----------------------------------------------------------------------------------------------------------------- the start
 
 /// The dashboard's start (DSRV-START-001 to -012): see the module.
-// @spec DSRV-START-001, DSRV-START-002, DSRV-START-003, DSRV-START-004, DSRV-START-005, DSRV-START-011, DSRV-START-013, DSRV-START-014, DSRV-START-015, DSRV-START-016, DSRV-START-017, DSRV-START-018, DSRV-START-019, DSRV-PROC-004, DSRV-PROC-012, DSRV-PROC-013, DSRV-LOC-001, DSRV-LOC-002, DSRV-LOC-003, DSRV-LOC-005, DSRV-LOC-014, DSRV-LOC-019, DSRV-LOC-020, DASH-SRV-HTTP-016, DASH-SRV-CTRL-002, DASH-HOST-RCV-001, DASH-HOST-RCV-011, STORE-PKG-003, STORE-TOK-005, STORE-OUT-002, STORE-DB-008
+// @spec DSRV-EMB-006, DSRV-EMB-008, DSRV-EMB-009, DSRV-EMB-015, DSRV-EMB-016, DSRV-EMB-017, DSRV-START-001, DSRV-START-002, DSRV-START-003, DSRV-START-004, DSRV-START-005, DSRV-START-011, DSRV-START-013, DSRV-START-014, DSRV-START-015, DSRV-START-016, DSRV-START-017, DSRV-START-018, DSRV-START-019, DSRV-PROC-004, DSRV-PROC-012, DSRV-PROC-013, DSRV-LOC-001, DSRV-LOC-002, DSRV-LOC-003, DSRV-LOC-005, DSRV-LOC-014, DSRV-LOC-019, DSRV-LOC-020, DASH-SRV-HTTP-016, DASH-SRV-CTRL-002, DASH-HOST-RCV-001, DASH-HOST-RCV-011, STORE-PKG-003, STORE-TOK-005, STORE-OUT-002, STORE-DB-008
 pub async fn start_dashboard(o: StartOptions) -> Started {
     let StartOptions {
         mut options,
@@ -516,6 +610,7 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
         stack,
         mut shutdown,
         notice,
+        on_recovery,
     } = o;
     let out = options.out.clone();
     // The refusal of a location, and every line before the store can be read, is written on a sink of the defaults that writes no file.
@@ -527,9 +622,7 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
         false,
         false,
     ));
-    let exe = std::env::current_exe().unwrap_or_default();
-    let test_run = test_run_of(armed(), std::env::var_os("COHOST_TEST_ENV"), &exe);
-    let cwd = std::env::current_dir().unwrap_or_default();
+    let test_run = process_is_test_run();
     let given = Given {
         root: options.root.clone(),
         data_dir: options.data_dir.clone(),
@@ -537,31 +630,25 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
         ui_dir: options.ui_dir.clone(),
         docs_dir: options.docs_dir.clone(),
     };
-    let loc = match resolve_locations(
-        given,
-        test_run,
-        &std::env::temp_dir(),
-        &cwd,
-        &Surroundings::of_process(),
-    ) {
+    let loc = match resolve_process_locations(given) {
         Ok(l) => l,
-        Err(why) => {
-            early.fatal(&format!("the dashboard cannot start: {why}"));
-            return Started::Exit(1);
-        }
+        Err(why) => return fail(&early, None, &why),
     };
     if let Err(what) = unnamed_bus(
         test_run,
         options.feed.bus.is_some(),
         options.feed.redis_url.is_some(),
     ) {
-        early.fatal(&format!(
-            "the dashboard cannot start: this is a test run and the {what} was not named: the server takes no default Redis address, so a test names its bus or its Redis URL"
-        ));
-        return Started::Exit(1);
+        return fail(
+            &early,
+            None,
+            &format!(
+                "this is a test run and the {what} was not named: the server takes no default Redis address, so a test names its bus or its Redis URL"
+            ),
+        );
     }
-    if stop_requested(&mut shutdown) {
-        return Started::Exit(0);
+    if let Some(ended) = stop_requested(&mut shutdown) {
+        return ended;
     }
     let flags = options.flags.clone();
     let timeouts = options.timeouts;
@@ -587,8 +674,8 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
         Ok(Err(e)) => return crash(&early, &store_text(&e)),
         Err(e) => return crash(&early, &e),
     };
-    if stop_requested(&mut shutdown) {
-        return Started::Exit(0);
+    if let Some(ended) = stop_requested(&mut shutdown) {
+        return ended;
     }
     let mut store: Option<Store> = None;
     if problems.is_empty() {
@@ -613,11 +700,6 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
         true,
     );
     let mut lines = Lines(dispatch.clone());
-    let fail = |lines: &Lines, store: Option<Store>, message: &str| {
-        lines.fatal(&format!("the dashboard cannot start: {message}"));
-        drop(store);
-        Started::Exit(1)
-    };
 
     let env = env.unwrap_or_else(|| lossy_env(std::env::vars_os()));
     if let Some(refusal) = control_token_refusal(&env) {
@@ -634,6 +716,9 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
     }
 
     let reopened = store.is_none();
+    let mut recovered = false;
+    // The caller's notices, in order, on one thread of their own (DSRV-EMB-007, DSRV-EMB-008).
+    let notices = on_recovery.clone().map(NoticeQueue::start);
     while !problems.is_empty() {
         for p in &problems {
             lines.error(&format!(
@@ -664,11 +749,13 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
             stack: stop,
             timeouts,
             shutdown: &mut shutdown,
+            withhold_unlock_line: options.withhold_unlock_line,
+            notify: notices.clone(),
         })
         .await;
         match end {
-            RecoveryEnd::Exit(code) => return Started::Exit(code),
-            RecoveryEnd::Valid => {}
+            RecoveryEnd::End(ended) => return ended,
+            RecoveryEnd::Valid => recovered = true,
         }
         let w = at.clone();
         problems = match blocking(move || check_store(&w.opts())).await {
@@ -705,8 +792,8 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
         lines = Lines(dispatch.clone());
     }
 
-    if stop_requested(&mut shutdown) {
-        return Started::Exit(0);
+    if let Some(ended) = stop_requested(&mut shutdown) {
+        return ended;
     }
     // The reflection outbox, then the day's backup (DSRV-START-005).
     let (root, l) = (loc.root.clone(), lines.clone());
@@ -744,8 +831,8 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
         Err(e) => return crash(&lines, &e),
     }
 
-    if stop_requested(&mut shutdown) {
-        return Started::Exit(0);
+    if let Some(ended) = stop_requested(&mut shutdown) {
+        return ended;
     }
     options.root = Some(loc.root.clone());
     options.data_dir = Some(loc.data_dir.clone());
@@ -756,10 +843,19 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
     options.open = open;
     options.stack = stack.as_ref().map(|f| f());
     match start(options).await {
-        Ok(handle) => Started::Running(Running { handle, shutdown }),
-        Err(e @ StartError::Listen(_)) => {
-            lines.fatal(&e.to_string());
-            Started::Exit(1)
+        Ok(handle) => {
+            // Told once normal mode's listeners are bound, and only when recovery mode ran (DSRV-EMB-008).
+            if recovered && let Some(queue) = &notices {
+                queue.push(Box::new(|notify| notify(RecoveryNotice::Left)));
+            }
+            Started::Running(Running { handle, shutdown })
+        }
+        Err(StartError::Listen(errors)) => {
+            // One `fatal` line for each listener that did not bind (DSRV-PROC-004, DSRV-EMB-006).
+            for e in &errors {
+                lines.fatal(&e.to_string());
+            }
+            Started::Failed(StartFailure::binding(errors, ""))
         }
         Err(e) => crash(&lines, &e.to_string()),
     }
@@ -773,8 +869,36 @@ pub fn run_to_status(body: impl FnOnce() -> i32) -> i32 {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(1)
 }
 
-/// A failure that is not the store's refusal: logged at `error` as `fatal`, status 1 (DSRV-PROC-004).
+/// A failure that is not the store's refusal: logged at `error` as `fatal` and reported to the caller (DSRV-PROC-004, DSRV-PROC-013).
 fn crash(lines: &Lines, err: &str) -> Started {
     tracing::dispatcher::with_default(&lines.0, || tracing::error!(err = %err, "fatal"));
-    Started::Exit(1)
+    Started::Failed(StartFailure::of(err))
+}
+
+/// A refusal of the start: logged at `fatal` as `the dashboard cannot start: <message>`, the store (when open) closed, and reported to
+/// the caller (DSRV-START-002, DSRV-START-003, DSRV-LOC-002, DSRV-LOC-020).
+fn fail(lines: &Lines, store: Option<Store>, message: &str) -> Started {
+    let why = format!("the dashboard cannot start: {message}");
+    lines.fatal(&why);
+    drop(store);
+    Started::Failed(StartFailure::of(why))
+}
+
+/// Whether this process is a test run (DSRV-LOC-001): not armed, or `COHOST_TEST_ENV` set and not empty, or a Rust test harness.
+pub(crate) fn process_is_test_run() -> bool {
+    let exe = std::env::current_exe().unwrap_or_default();
+    test_run_of(armed(), std::env::var_os("COHOST_TEST_ENV"), &exe)
+}
+
+/// The locations the start resolves from the ones named (DSRV-LOC-001 to DSRV-LOC-020), for the start and for the reads the caller
+/// is offered (DSRV-EMB-010, DSRV-EMB-018).
+pub(crate) fn resolve_process_locations(given: Given) -> Result<Locations, String> {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    resolve_locations(
+        given,
+        process_is_test_run(),
+        &std::env::temp_dir(),
+        &cwd,
+        &Surroundings::of_process(),
+    )
 }

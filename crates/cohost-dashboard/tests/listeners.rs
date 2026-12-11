@@ -1170,15 +1170,21 @@ async fn a_port_that_is_taken_is_an_error_naming_the_address_and_port() {
         .await
         .err()
         .expect("the full surface cannot bind");
-    assert_eq!(e.label, "full surface");
+    assert_eq!(e.len(), 1, "{e:?}");
+    let e = &e[0];
+    assert_eq!(e.label.to_string(), "full surface");
     assert_eq!(e.address, format!("127.0.0.1:{taken}"));
+    assert_eq!(e.port, taken);
     assert!(e.to_string().contains(&format!("127.0.0.1:{taken}")), "{e}");
     let e = start_listeners(opts(0, taken))
         .await
         .err()
         .expect("the LAN listener cannot bind");
-    assert_eq!(e.label, "LAN");
+    assert_eq!(e.len(), 1, "{e:?}");
+    let e = &e[0];
+    assert_eq!(e.label.to_string(), "LAN");
     assert_eq!(e.address, format!("127.0.0.1:{taken}"));
+    assert_eq!(e.port, taken);
     // The full surface listener that was bound is released when the LAN listener fails.
     let again = start_listeners(opts(0, 0)).await.unwrap();
     again.stop().await;

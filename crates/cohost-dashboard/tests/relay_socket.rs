@@ -109,6 +109,7 @@ async fn up() -> Up {
             },
             clock: Some(clock.clone()),
             stack: None,
+            withhold_unlock_line: false,
         };
         match start(options).await {
             Ok(handle) => {

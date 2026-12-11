@@ -1030,6 +1030,7 @@ async fn server(plan: Option<Plan>, setup: Setup) -> Up {
             },
             clock: None,
             stack: config,
+            withhold_unlock_line: false,
         };
         match start(options).await {
             Ok(handle) => {

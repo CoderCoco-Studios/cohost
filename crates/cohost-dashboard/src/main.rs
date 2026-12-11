@@ -67,11 +67,18 @@ fn main() -> ExitCode {
                 stack: Some(Arc::new(StackConfig::process)),
                 shutdown: Some(shutdown),
                 notice: None,
+                on_recovery: None,
             })
             .await;
+            // The library names no exit status (DSRV-EMB-015); this binary's own rule: 0 after a clean stop or a shutdown, 1 after a
+            // refusal or a bind failure that the library has already logged.
             match started {
-                Started::Running(running) => running.until_shutdown().await,
-                Started::Exit(code) => code,
+                Started::Running(running) => {
+                    running.until_shutdown().await;
+                    0
+                }
+                Started::Stopped(_) => 0,
+                Started::Failed(_) => 1,
             }
         })
     });

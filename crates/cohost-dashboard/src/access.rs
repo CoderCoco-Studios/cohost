@@ -141,6 +141,11 @@ impl UnlockLinks {
         Ok(n)
     }
 
+    /// How many nonces are held, unused (expired ones count until they are replaced or consumed).
+    pub fn unused(&self) -> usize {
+        lock(&self.state).held.len()
+    }
+
     /// True, once, for a nonce issued here within its lifetime; it is gone afterwards either way.
     pub fn consume(&self, nonce: Option<&str>) -> bool {
         let Some(n) = nonce.filter(|n| !n.is_empty()) else {

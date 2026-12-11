@@ -1652,6 +1652,7 @@ async fn server(stack: Option<Script>) -> Up {
             },
             clock: None,
             stack: config,
+            withhold_unlock_line: false,
         };
         match start(options).await {
             Ok(handle) => {
@@ -1717,6 +1718,7 @@ async fn the_stack_the_binary_names_is_refused_in_a_process_that_is_not_armed_an
         },
         clock: None,
         stack: Some(config),
+        withhold_unlock_line: false,
     };
     match start(options).await {
         Err(StartError::Stack(why)) => assert!(why.contains("not armed"), "{why}"),

@@ -1088,6 +1088,7 @@ async fn server_with(
             },
             clock: None,
             stack: stack(bin.path()),
+            withhold_unlock_line: false,
         };
         match start(options).await {
             Ok(handle) => {

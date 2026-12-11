@@ -8,6 +8,10 @@ data
 **/*.log
 **/*.node
 target
+build
+.claude
+docs
+graphify-out
 # The plaintext settings and credential files of before the settings store (DEPLOY-REPO-007); the examples stay in the context.
 secrets
 config/*.yaml

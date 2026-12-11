@@ -27,10 +27,17 @@ export function smokeFailures(o: Observed): string[] {
   return out;
 }
 
+/**
+ * What runs in the container: the AppImage unpacked (as extract-and-run does) and its `AppRun` run, with the one directory its `AppRun` puts on
+ * `PATH` and the bundle does not hold made, because a test run refuses a `PATH` entry it cannot resolve (the stack's executor, DSRV-LOC-001).
+ * `$0` is the AppImage and the arguments are the app's.
+ */
+const UNPACK_AND_RUN = 'd=$(mktemp -d) && (cd "$d" && "$0" --appimage-extract >/dev/null && mkdir -p squashfs-root/usr/sbin) && exec "$d/squashfs-root/AppRun" "$@"';
+
 const quote = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
 
 /**
- * The script that stands in for the AppImage as the conformance daemon's binary: it runs the AppImage unpacked (no FUSE) in the build image,
+ * The script that stands in for the AppImage as the conformance daemon's binary: it runs the AppImage unpacked (no FUSE; see UNPACK_AND_RUN) in the build image,
  * on the host's network so the daemon reaches its ports, as the caller's user, with the daemon's environment and nothing else, and `exec`s
  * `docker run` so a signal reaches the app (`docker run` proxies it) and the app's status is the script's. The AppImage leaves some libraries
  * to the host (the graphics ones its webview loads), which the image holds and a bare CI runner does not; the runner installs nothing for it.
@@ -50,7 +57,7 @@ export function wrapperScript(appImage: string, image: string, tmp: string): str
     '  case "$name" in PATH|HOME|_|PWD|SHLVL|OLDPWD) ;; *) args="$args --env $name" ;; esac',
     "done",
     `exec docker run --rm --network host --user "$(id -u):$(id -g)" --workdir "$PWD" --env PATH=/usr/bin:/bin --env HOME=/home/cohost-smoke --env APPIMAGE_EXTRACT_AND_RUN=1 $args \\`,
-    `  --volume ${quote(tmp)}:${quote(tmp)} --volume ${quote(dir)}:${quote(dir)}:ro ${quote(image)} ${quote(appImage)} "$@"`,
+    `  --volume ${quote(tmp)}:${quote(tmp)} --volume ${quote(dir)}:${quote(dir)}:ro ${quote(image)} sh -c ${quote(UNPACK_AND_RUN)} ${quote(appImage)} "$@"`,
     "",
   ].join("\n");
 }

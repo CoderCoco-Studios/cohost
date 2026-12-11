@@ -289,6 +289,7 @@ test("the wrapper that stands in for the AppImage runs it unpacked in the build 
   assert.ok(text.indexOf('PATH="/usr/bin:/bin:$PATH"') < text.indexOf("exec docker run"), "the system directories come before the daemon's fake directory");
   for (const part of ["--network host", '--user "$(id -u):$(id -g)"', "--env APPIMAGE_EXTRACT_AND_RUN=1", "--env HOME=/home/cohost-smoke", "cohost-app-build:0123456789abcdef", `'${dir}/it'\\''s an image.AppImage'`, '"$@"']) assert.ok(text.includes(part), part);
   assert.ok(text.includes(`--volume '${dir}':'${dir}'`) && text.includes(":ro"), "the daemon's files are visible and the AppImage's directory is read-only");
+  assert.match(text, /--appimage-extract[^\n]*mkdir -p squashfs-root\/usr\/sbin[^\n]*exec "\$d\/squashfs-root\/AppRun" "\$@"/, "the AppImage is unpacked and its AppRun run");
   assert.match(text, /PATH\|HOME\|/, "the daemon's HOME, its temporary directory, is not the container's home");
   assert.match(text, /--env \$name/, "every variable of the daemon's environment is passed by name, never by value on a command line");
   assert.equal(imageTag(Buffer.from("FROM x\n")), "cohost-app-build:" + createHash("sha256").update("FROM x\n").digest("hex").slice(0, 16));

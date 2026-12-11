@@ -214,7 +214,8 @@ run = [
 description = "Build the desktop app as an AppImage inside a container: build/app/cohost.AppImage"
 # The image is named by the hash of its Dockerfile and built only when absent; the build runs in it as the caller's user over the checkout, with
 # cargo's registry and target directory under build/app/cache (not the host's target/), so no package is installed on the host and no file of
-# the checkout is root's. The build has the cargo feature `window` on and writes the AppImage (docker/app-build, scripts/app-build-in-container.sh).
+# the checkout is root's. The checkout is mounted read-only; only build/app (the AppImage and the cache) is writable. The build has the cargo
+# feature `window` on, runs with `--locked` and writes the AppImage (docker/app-build, scripts/app-build-in-container.sh).
 # @spec DESK-BLD-001, DESK-BLD-004, DESK-BLD-007, DESK-BLD-009
 dir = "{{config_root}}"
 run = '''
@@ -223,7 +224,7 @@ tag="cohost-app-build:$(sha256sum docker/app-build/Dockerfile | cut -c1-16)"
 docker image inspect "$tag" >/dev/null 2>&1 || docker build --tag "$tag" docker/app-build
 mkdir -p build/app/cache
 docker run --rm --user "$(id -u):$(id -g)" --env HOME=/cache/home \
-  --volume "$PWD:/work" --volume "$PWD/build/app/cache:/cache" --workdir /work \
+  --volume "$PWD:/work:ro" --volume "$PWD/build/app:/work/build/app" --volume "$PWD/build/app/cache:/cache" --workdir /work \
   "$tag" scripts/app-build-in-container.sh
 test -f build/app/cohost.AppImage
 '''

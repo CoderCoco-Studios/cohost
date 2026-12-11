@@ -1,14 +1,15 @@
 // The AppImage's smoke start (desktop-app DESK-BLD-014, DESK-BLD-015), the last step of CI's app job and `mise run app:smoke`: starts
 // build/app/cohost.AppImage with no display as a test run over a seeded test root, exactly as the conformance suite starts the server (its
 // daemon: a cleared environment, a temporary data directory seeded from config/, free ports, `COHOST_TEST_ENV` and `COHOST_TEST_ROOT`, a fake
-// `docker`), then checks `GET /health`, the headless warning on standard error, and the status of a stop by SIGTERM. Exits 1 with every
-// reason when one fails. It never starts the app any other way, so the app resolves no default location and builds no real Docker executor.
-import { execFileSync } from "node:child_process";
+// `docker`), then checks `GET /health`, the headless warning and its display cause on standard error, and the status of a stop by SIGTERM; the
+// AppImage's bundled libraries and that it holds no UI or docs site; and that the AppImage file, run with extract-and-run, answers a bad
+// argument with the usage line and status 2. Exits 1 with every reason when one fails. It never starts the app any other way, so the app resolves no default location and builds no real Docker executor.
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bundlesWebview, imageTag, smokeFailures, wrapperScript } from "./app-smoke-checks.js";
+import { badArgumentDockerArgs, badArgumentFailures, bundlesWebview, imageTag, siteFiles, smokeFailures, wrapperScript } from "./app-smoke-checks.js";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const appImage = process.argv[2] ?? join(repo, "build/app/cohost.AppImage");
@@ -21,7 +22,7 @@ console.log(`app-smoke: ${appImage} is ${(statSync(appImage).size / 1048576).toF
 const imageName = (): string => imageTag(readFileSync(join(repo, "docker/app-build/Dockerfile")));
 const work = mkdtempSync(join(tmpdir(), "app-smoke-"));
 const wrapper = join(work, "cohost");
-writeFileSync(wrapper, wrapperScript(appImage, imageName(), tmpdir()));
+writeFileSync(wrapper, wrapperScript(appImage, imageName()));
 chmodSync(wrapper, 0o755);
 // The daemon reads the binary's name when it is loaded, so it is named first and loaded after.
 process.env.COHOST_APP_BIN = wrapper;
@@ -48,6 +49,9 @@ function unpackedFiles(): string[] {
 let failures: string[];
 try {
   const files = unpackedFiles();
+  // DESK-BLD-003: the AppImage file itself, run with extract-and-run in the build image, answers a bad argument before it needs anything else.
+  const user = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
+  const bad = spawnSync("docker", badArgumentDockerArgs(appImage, imageName(), user), { encoding: "utf8", timeout: 120_000 });
   const server = await startServer();
   let health: number | undefined;
   try {
@@ -59,6 +63,10 @@ try {
   const stderr = server.stderr.join("");
   failures = smokeFailures({ health, stderr, exit });
   if (!bundlesWebview(files)) failures.push("the AppImage bundles no WebKitGTK and JavaScriptCore libraries");
+  for (const f of siteFiles(files).slice(0, 5)) failures.push(`the AppImage carries ${f}, a file of the dashboard UI or the docs site`);
+  const badFailures = badArgumentFailures({ status: bad.status, stderr: bad.stderr ?? "" });
+  if (badFailures.length > 0) console.error(`app-smoke: the bad-argument run's standard error was:\n${bad.stderr ?? ""}${bad.error ? String(bad.error) : ""}`);
+  failures.push(...badFailures);
   if (failures.length > 0) console.error(`app-smoke: standard error was:\n${stderr}`);
 } catch (e) {
   failures = [`the app did not start as a test run: ${String(e)}`];

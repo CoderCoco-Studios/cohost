@@ -6,6 +6,16 @@ import { createHash } from "node:crypto";
 /** The warning the app writes to standard error when it cannot open the window (DESK-HEAD-001, run.rs). */
 export const HEADLESS_WARNING = "the window cannot be opened, so the app runs without one";
 
+/** The cause the window layer gives when no display can be opened (src/window_layer.rs): proof that the build had the cargo feature `window` (DESK-BLD-009). */
+export const DISPLAY_CAUSE = "the display could not be opened";
+
+/** The cause of the windowless build (shell.rs `NO_WINDOW_LAYER`): a smoke start that shows it was not built with the window layer. */
+export const NO_WINDOW_LAYER_CAUSE = "this build has no window layer";
+
+/** The usage line of a bad argument (args.rs `USAGE`) and the status that goes with it (`USAGE_STATUS`). */
+export const USAGE_LINE = "usage: mise run app [--host <address>] [--advanced]";
+export const USAGE_STATUS = 2;
+
 /** The status of an app that stopped on SIGTERM: 128 plus the signal number (DESK-PROC-010). */
 export const SIGTERM_STATUS = 143;
 
@@ -23,6 +33,9 @@ export function smokeFailures(o: Observed): string[] {
   const out: string[] = [];
   if (o.health !== 200) out.push(`GET /health on the full-surface listener answered ${o.health ?? "nothing"}, not 200`);
   if (!o.stderr.includes(HEADLESS_WARNING)) out.push(`standard error holds no warning "${HEADLESS_WARNING}"`);
+  // The cause shows which build it was: only the window layer says the display could not be opened.
+  if (o.stderr.includes(NO_WINDOW_LAYER_CAUSE)) out.push(`the warning's cause is "${NO_WINDOW_LAYER_CAUSE}": the AppImage was built without the cargo feature window`);
+  else if (o.stderr.includes(HEADLESS_WARNING) && !o.stderr.includes(DISPLAY_CAUSE)) out.push(`the warning's cause is not "${DISPLAY_CAUSE}", so the window layer did not try the display`);
   if (o.exit.code !== SIGTERM_STATUS) out.push(`the app ended with status ${o.exit.code ?? "none"}${o.exit.signal ? ` (signal ${o.exit.signal})` : ""} after SIGTERM, not ${SIGTERM_STATUS}`);
   return out;
 }
@@ -45,9 +58,9 @@ const quote = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
  * The container has no passwd entry for the caller, so the library would take the home directory from `HOME`, which the daemon points at its
  * temporary directory, and the location guard refuses a temporary directory that contains the home directory (DSRV-LOC-008): `HOME` is a
  * directory that does not exist, as the runner's own home is not under the daemon's. The daemon's `PATH` holds one fake directory, so the system directories come first: the daemon's fake `docker` must not be the one that runs the app.
- * `tmp` is the directory the daemon's files lie under, and the AppImage's directory is read-only inside.
+ * The container sees the daemon's work directory (its `TMPDIR`) and nothing else of the temporary directory, and the AppImage's directory read-only.
  */
-export function wrapperScript(appImage: string, image: string, tmp: string): string {
+export function wrapperScript(appImage: string, image: string): string {
   const dir = appImage.slice(0, appImage.lastIndexOf("/"));
   return [
     "#!/bin/sh",
@@ -59,9 +72,32 @@ export function wrapperScript(appImage: string, image: string, tmp: string): str
     '  case "$name" in PATH|HOME|_|PWD|SHLVL|OLDPWD) ;; *) args="$args --env $name" ;; esac',
     "done",
     `exec docker run --rm --network host --user "$(id -u):$(id -g)" --workdir "$PWD" --env PATH="$APP_PATH" --env HOME=/home/cohost-smoke --env APPIMAGE_EXTRACT_AND_RUN=1 $args \\`,
-    `  --volume ${quote(tmp)}:${quote(tmp)} --volume ${quote(dir)}:${quote(dir)}:ro ${quote(image)} /bin/sh -c ${quote(UNPACK_AND_RUN)} ${quote(appImage)} "$@"`,
+    `  --volume "$TMPDIR:$TMPDIR" --volume ${quote(dir)}:${quote(dir)}:ro ${quote(image)} /bin/sh -c ${quote(UNPACK_AND_RUN)} ${quote(appImage)} "$@"`,
     "",
   ].join("\n");
+}
+
+/** What a run of the AppImage with a bad argument must show (DESK-BLD-003): the usage line on standard error and status 2. */
+export function badArgumentFailures(o: { status: number | null; stderr: string }): string[] {
+  const out: string[] = [];
+  if (o.status !== USAGE_STATUS) out.push(`the AppImage run with a bad argument ended with status ${o.status ?? "none"}, not ${USAGE_STATUS}`);
+  if (!o.stderr.includes(USAGE_LINE)) out.push(`standard error holds no usage line "${USAGE_LINE}"`);
+  return out;
+}
+
+/**
+ * The `docker run` arguments that run the AppImage file itself with the extract-and-run option (what `mise run app` does; no FUSE in the
+ * container) and one argument the app does not take. The run ends in the app's argument check, before any location or `PATH` rule, so it needs
+ * no test environment. The AppImage's directory is read-only inside.
+ */
+export function badArgumentDockerArgs(appImage: string, image: string, user: string): string[] {
+  const dir = appImage.slice(0, appImage.lastIndexOf("/"));
+  return ["run", "--rm", "--user", user, "--env", "APPIMAGE_EXTRACT_AND_RUN=1", "--env", "HOME=/home/cohost-smoke", "--volume", `${dir}:${dir}:ro`, image, appImage, "--no-such-flag"];
+}
+
+/** The files of an unpacked AppImage that are the dashboard UI bundle or the docs site (DESK-BLD-012): empty when it carries neither. */
+export function siteFiles(files: string[]): string[] {
+  return files.filter((f) => /(^|\/)(dist-ui|\.vitepress|vitepress)(\/|$)/.test(f) || /(^|\/)(index|avatar)\.html$/.test(f));
 }
 
 /** Whether the files of an unpacked AppImage hold the webview's shared libraries (DESK-BLD-002): WebKitGTK and its JavaScript engine. */

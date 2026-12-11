@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readRepo, repoRoot, task } from "./helpers/mise.js";
 import { createHash } from "node:crypto";
-import { HEADLESS_WARNING, bundlesWebview, imageTag, SIGTERM_STATUS, smokeFailures, wrapperScript } from "../../../scripts/dev/app-smoke-checks.js";
+import { DISPLAY_CAUSE, HEADLESS_WARNING, NO_WINDOW_LAYER_CAUSE, USAGE_LINE, badArgumentDockerArgs, badArgumentFailures, bundlesWebview, imageTag, SIGTERM_STATUS, siteFiles, smokeFailures, wrapperScript } from "../../../scripts/dev/app-smoke-checks.js";
 import { dockerInstructions, installsExactVersion, isPinnedImage, unpinnedImages } from "./helpers/pins.js";
 
 const APPIMAGE = "build/app/cohost.AppImage";
@@ -200,10 +200,14 @@ test("app:build runs the build as the caller's user with the window feature, and
   const run = joined("app:build");
   assert.match(run, /--user "\$\(id -u\):\$\(id -g\)"/, "no root-owned file is left in the checkout");
   assert.match(run, /build\/app\/cache/, "the container's cargo cache lives under build/");
+  assert.match(run, /--volume "\$PWD:\/work:ro"/, "the checkout is read-only in the container");
+  const writable = [...run.matchAll(/--volume "\$PWD([^"]*)"/g)].map((m) => m[1]!).filter((v) => !v.endsWith(":ro"));
+  assert.deepEqual(writable, ["/build/app:/work/build/app", "/build/app/cache:/cache"], "only build/app is writable");
   assert.doesNotMatch(run, /\btarget\b(?!\/)|\$PWD\/target/, "the host's target/ is not the container's");
   const script = readRepo("scripts/app-build-in-container.sh");
-  assert.match(script, /cargo-tauri tauri build\b[^\n]*--features window/, "the window feature is on");
+  assert.match(script, /cargo tauri build\b[^\n]*--features window[^\n]*-- --locked/, "the window feature is on");
   assert.match(script, /--bundles appimage/, "the one bundle is the AppImage");
+  assert.match(script, /--features window -- --locked$/m, "the lockfile is not written");
   assert.match(script, /CARGO_TARGET_DIR=\/cache\/target/);
   assert.match(script, /cohost\.AppImage/);
   assert.match(readRepo(".gitignore"), /^build\/$/m);
@@ -253,12 +257,21 @@ test("CI builds the AppImage with mise run app:build and then smoke-starts it wi
   assert.deepEqual(smoke.run, ["tsx scripts/dev/app-smoke.ts"]);
 });
 
+// @spec DESK-BLD-013
+test("the workflow's token may read the repository and nothing else", () => {
+  const text = readRepo(".github/workflows/app.yml");
+  assert.match(text, /^permissions:\n {2}contents: read\n/m);
+  assert.doesNotMatch(text, /^\s*[\w-]+:\s*write\s*$/m);
+});
+
 // @spec DESK-BLD-014, DESK-BLD-015
 test("the smoke script starts the AppImage only through the conformance daemon's test-run start", () => {
   const script = readRepo("scripts/dev/app-smoke.ts");
   assert.match(script, /startServer\(/, "the daemon starts it: a cleared environment, COHOST_TEST_ENV, COHOST_TEST_ROOT, a seeded store, free ports");
   assert.doesNotMatch(script, /\bspawn\(|execSync|DISPLAY/, "no other start, and no display is given");
-  assert.equal(script.match(/execFileSync\(/g)?.length, 1, "the one other process is the AppImage's own unpack");
+  assert.equal(script.match(/execFileSync\(/g)?.length, 1, "one other process is the AppImage's own unpack");
+  assert.equal(script.match(/spawnSync\(/g)?.length, 1, "the other is the AppImage file run with a bad argument");
+  assert.match(script, /spawnSync\("docker", badArgumentDockerArgs\(/);
   const daemon = readRepo("services/dashboard/test/conformance/daemon.ts");
   assert.match(daemon, /COHOST_TEST_ENV: "1"/);
   assert.match(daemon, /COHOST_TEST_ROOT: root/);
@@ -266,7 +279,7 @@ test("the smoke script starts the AppImage only through the conformance daemon's
 
 // @spec DESK-BLD-014, DESK-BLD-015
 test("the smoke start fails unless /health answers 200, the headless warning is on standard error and SIGTERM ends it with 143", () => {
-  const good = { health: 200, stderr: `cohost: ${HEADLESS_WARNING}: no display\n`, exit: { code: SIGTERM_STATUS, signal: null } };
+  const good = { health: 200, stderr: `cohost: ${HEADLESS_WARNING}: ${DISPLAY_CAUSE}: Failed to initialize GTK\n`, exit: { code: SIGTERM_STATUS, signal: null } };
   assert.deepEqual(smokeFailures(good), []);
   assert.equal(smokeFailures({ ...good, health: 503 }).length, 1);
   assert.equal(smokeFailures({ ...good, health: undefined }).length, 1);
@@ -276,19 +289,56 @@ test("the smoke start fails unless /health answers 200, the headless warning is 
   assert.equal(smokeFailures({ health: 404, stderr: "", exit: { code: 1, signal: null } }).length, 3, "every failure is named");
 });
 
+// @spec DESK-BLD-009
+test("the smoke start fails when the warning's cause is the windowless build's, or any cause but the window layer's display", () => {
+  const exit = { code: SIGTERM_STATUS, signal: null };
+  const windowless = smokeFailures({ health: 200, stderr: `cohost: ${HEADLESS_WARNING}: ${NO_WINDOW_LAYER_CAUSE}\n`, exit });
+  assert.equal(windowless.length, 1);
+  assert.match(windowless[0]!, /without the cargo feature window/);
+  const other = smokeFailures({ health: 200, stderr: `cohost: ${HEADLESS_WARNING}: the window toolkit could not start: x\n`, exit });
+  assert.equal(other.length, 1);
+  assert.match(other[0]!, /did not try the display/);
+});
+
+// @spec DESK-BLD-003
+test("the AppImage file run with extract-and-run and a bad argument must end with the usage line and status 2", () => {
+  assert.deepEqual(badArgumentFailures({ status: 2, stderr: `cohost: unknown argument\n${USAGE_LINE}\n` }), []);
+  assert.equal(badArgumentFailures({ status: 0, stderr: USAGE_LINE }).length, 1);
+  assert.equal(badArgumentFailures({ status: 2, stderr: "" }).length, 1);
+  assert.equal(badArgumentFailures({ status: null, stderr: "" }).length, 2);
+  const args = badArgumentDockerArgs("/w/build/app/cohost.AppImage", "img:1", "1000:1000");
+  assert.deepEqual(args.slice(0, 4), ["run", "--rm", "--user", "1000:1000"]);
+  assert.ok(args.includes("APPIMAGE_EXTRACT_AND_RUN=1"), "extract-and-run, so no FUSE is needed");
+  assert.equal(args.at(-2), "/w/build/app/cohost.AppImage", "the AppImage file is the program");
+  assert.ok(!args.includes("sh") && !args.includes("/bin/sh"), "nothing wraps it");
+  assert.ok(args.includes("/w/build/app:/w/build/app:ro"));
+  // The usage text of the app is the one the check expects.
+  assert.ok(readRepo("crates/cohost-desktop/src/args.rs").includes(`pub const USAGE: &str = "${USAGE_LINE}";`));
+});
+
+// @spec DESK-BLD-012
+test("an unpacked AppImage carries no dashboard UI bundle and no docs site", () => {
+  assert.deepEqual(siteFiles(["usr/bin/cohost", "usr/lib/libwebkit2gtk-4.1.so.0", "usr/share/icons/cohost.png", "AppRun"]), []);
+  assert.deepEqual(siteFiles(["usr/bin/cohost", "dist-ui/index.html"]), ["dist-ui/index.html"]);
+  assert.ok(siteFiles(["usr/share/cohost/dist-ui/assets/a.js"]).length === 1);
+  assert.ok(siteFiles(["usr/share/docs/.vitepress/dist/index.html"]).length >= 1);
+  assert.ok(siteFiles(["usr/share/avatar.html"]).length === 1);
+});
+
 // @spec DESK-BLD-014, DESK-BLD-003
 test("the wrapper that stands in for the AppImage runs it unpacked in the build image with the daemon's environment, and execs docker", () => {
   const dir = mkdtempSync(join(tmpdir(), "app-wrapper-"));
   const image = join(dir, "it's an image.AppImage");
   const wrapper = join(dir, "cohost");
-  writeFileSync(wrapper, wrapperScript(image, "cohost-app-build:0123456789abcdef", dir));
+  writeFileSync(wrapper, wrapperScript(image, "cohost-app-build:0123456789abcdef"));
   chmodSync(wrapper, 0o755);
   assert.match(readFileSync(wrapper, "utf8"), /^exec docker run /m);
   // Docker is never run here: the script is read, not executed.
   const text = readFileSync(wrapper, "utf8");
   assert.ok(text.indexOf('PATH="/usr/bin:/bin:$PATH"') < text.indexOf("exec docker run"), "the system directories come before the daemon's fake directory");
   for (const part of ["--network host", '--user "$(id -u):$(id -g)"', "--env APPIMAGE_EXTRACT_AND_RUN=1", "--env HOME=/home/cohost-smoke", "cohost-app-build:0123456789abcdef", `'${dir}/it'\\''s an image.AppImage'`, '"$@"']) assert.ok(text.includes(part), part);
-  assert.ok(text.includes(`--volume '${dir}':'${dir}'`) && text.includes(":ro"), "the daemon's files are visible and the AppImage's directory is read-only");
+  assert.ok(text.includes('--volume "$TMPDIR:$TMPDIR"') && text.includes(":ro"), "the daemon's work directory is visible and the AppImage's directory is read-only");
+  assert.ok(!text.includes(`'${tmpdir()}':'${tmpdir()}'`), "not the whole temporary directory");
   assert.ok(text.includes(" /bin/sh -c "), "the shell is named by path: the daemon's PATH holds none");
   assert.match(text, /--appimage-extract[^\n]*mkdir -p squashfs-root\/usr\/bin squashfs-root\/usr\/sbin squashfs-root\/usr\/games squashfs-root\/bin squashfs-root\/sbin[^\n]*dirname readlink[^\n]*PATH="\$d\/squashfs-root\/usr\/bin:\$P" exec \/bin\/bash "\$d\/squashfs-root\/AppRun" "\$@"/, "the AppImage is unpacked and its AppRun run");
   assert.ok(text.includes('--env PATH="$APP_PATH"') && text.includes('APP_PATH="$PATH"\nPATH='), "the app gets the daemon's PATH, not the system's");

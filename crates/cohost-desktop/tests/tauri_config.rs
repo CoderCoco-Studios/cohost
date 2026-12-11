@@ -65,19 +65,58 @@ fn the_window_is_granted_an_empty_capability_set_and_no_plugin_permission() {
 
 // @spec DESK-WV-002
 #[test]
-fn no_native_command_is_registered() {
-    let adapter = crate_dir().join("src");
-    for name in ["tauri_window.rs", "tauri_window/mod.rs"] {
-        let Ok(text) = std::fs::read_to_string(adapter.join(name)) else {
+fn the_app_registers_no_command_and_no_plugin_and_has_no_capability_file_acl_manifest_or_build_script()
+ {
+    let src = crate_dir().join("src");
+    let mut files = 0;
+    for entry in std::fs::read_dir(&src).unwrap() {
+        let path = entry.unwrap().path();
+        let text = if path.is_dir() {
             continue;
+        } else {
+            std::fs::read_to_string(&path).unwrap_or_default()
         };
+        files += 1;
         for needle in [
             ["invoke_", "handler"].concat(),
             ["generate_", "handler"].concat(),
             ["tauri::", "command"].concat(),
+            ["#[", "command"].concat(),
+            [".plug", "in("].concat(),
+            ["tauri_plug", "in"].concat(),
         ] {
-            assert!(!text.contains(&needle), "{name} holds `{needle}`");
+            assert!(
+                !text.contains(&needle),
+                "{} holds `{needle}`",
+                path.display()
+            );
         }
+    }
+    assert!(files > 10, "the sources were read");
+    // No capability file (read by Tauri when none is named), no permission manifest of the app's own, no generated ACL schemas and no build
+    // script (which is what writes them).
+    for name in ["capabilities", "permissions", "gen", "build.rs"] {
+        assert!(
+            !crate_dir().join(name).exists(),
+            "{name} exists in the crate"
+        );
+    }
+    // The lockfile resolves no Tauri plugin: a plugin is what registers commands a page could call.
+    let lock = std::fs::read_to_string(crate_dir().join("../../Cargo.lock")).unwrap();
+    for line in lock.lines().filter(|l| l.starts_with("name = ")) {
+        assert!(
+            !line.starts_with("name = \"tauri-plugin-"),
+            "the lockfile resolves {line}"
+        );
+    }
+    // And the manifest names none.
+    let deps = manifest()["dependencies"].clone();
+    for d in deps.as_array().unwrap() {
+        assert!(
+            !d["name"].as_str().unwrap().starts_with("tauri-plugin"),
+            "{}",
+            d["name"]
+        );
     }
 }
 
@@ -214,7 +253,7 @@ fn every_toolkit_dependency_is_optional_in_every_table_and_only_the_window_featu
         .iter()
         .filter(|d| is_toolkit(d["name"].as_str().unwrap()))
         .collect();
-    assert!(toolkit.len() >= 3, "the toolkit dependencies were found");
+    assert!(toolkit.len() >= 2, "the toolkit dependencies were found");
     for d in &toolkit {
         assert_eq!(
             d["optional"], true,
@@ -287,6 +326,11 @@ fn the_default_build_resolves_no_toolkit_crate() {
             "tao",
             "gtk",
             "gdk",
+            "glib",
+            "gio",
+            "cairo",
+            "pango",
+            "atk",
             "webkit2gtk",
             "soup3",
             "javascriptcore",

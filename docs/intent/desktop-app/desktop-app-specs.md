@@ -77,11 +77,12 @@ In these specs, the *app* is the desktop app process; the *server* is the dashbo
 ## What the webview may do
 
 - [x] **DESK-WV-001**: The window shall navigate only to the origin of DESK-WIN-001; when a link or script would navigate it to any other address, the app shall instead open that address in the owner's default browser, through `wslview` when it exists and otherwise `xdg-open`, and leave the window where it is.
-- [ ] **DESK-WV-002**: The app shall register no native command for the window's page to call and shall grant the window an empty capability set, as a value of the Tauri configuration (DESK-LAY-009).
+- [x] **DESK-WV-002**: The app shall register no command of its own and no plugin, shall grant the window an empty capability set as a value of the Tauri configuration (DESK-LAY-009), and shall have no capability file, no permission manifest and no build script, so that the window's page can call no command.
 - [ ] **DESK-WV-003**: The app shall serve the window under a content security policy that allows scripts, styles, frames and fetches from the origin of DESK-WIN-001 alone, a WebSocket (`ws:`) to that origin, and `data:` and `blob:` sources for images and media only, as a value of the Tauri configuration (DESK-LAY-009).
 - [x] **DESK-WV-004**: When a link or script would navigate the window to an address whose scheme is neither `http` nor `https`, the app shall drop the navigation, open nothing and leave the window where it is.
 - [x] **DESK-WV-005**: If neither `wslview` nor `xdg-open` exists, or the one the app runs fails, then the app shall write one warning naming the cause and the address's origin to its log and change nothing else.
 - [x] **DESK-WV-006**: When a page asks for a new window (`window.open`, `target=_blank`), the app shall open no second window and shall treat the request as a navigation of the window to that address (DESK-WV-001, DESK-WV-004).
+- [ ] **DESK-WV-007**: The webview shall keep everything it stores in the directory `app/webview` below the data directory that DESK-PROC-019 resolves, so that a test run's lies under its temporary directory, and the library shall hand that directory to the window layer, which shall read no location from the environment.
 
 ## Build and distribution
 

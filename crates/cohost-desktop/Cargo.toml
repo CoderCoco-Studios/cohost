@@ -27,7 +27,6 @@ tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "net", "time"
 base64 = "0.23.1"
 getrandom = "0.4.4"
 tauri = { version = "2.13.0", default-features = false, features = ["wry", "x11"], optional = true }
-tauri-plugin-dialog = { version = "2.9.0", optional = true }
 gtk = { version = "0.19.0", optional = true }
 
 [dev-dependencies]
@@ -45,4 +44,4 @@ libc = "0.2.191"
 # The window layer (DESK-LAY-002): every Tauri crate is optional and named by this one feature alone, so the default build, the host's
 # `cargo test --workspace` and `cargo clippy --workspace` need no WebKitGTK and no system development package (DESK-LAY-003).
 # `mise run app:build` builds with it on, inside the container (DESK-BLD-009).
-window = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:gtk"]
+window = ["dep:tauri", "dep:gtk"]

@@ -1,4 +1,13 @@
-//! The address the window opens on (DESK-WIN-001) and the program that opens other addresses (DESK-WV-001).
+//! The address the window opens on (DESK-WIN-001), the program that opens other addresses (DESK-WV-001) and the directory the webview keeps
+//! its storage in (DESK-WV-007).
+use std::path::{Path, PathBuf};
+
+/// The one directory the webview stores anything in (cookies, caches, local storage): `app/webview` of the data directory that DESK-PROC-019
+/// resolves. The library hands it to the window layer, which reads no location from the environment (DESK-WV-007).
+// @spec DESK-WV-007
+pub fn webview_directory(data_dir: &Path) -> PathBuf {
+    data_dir.join("app").join("webview")
+}
 
 /// `http://<address>:<port>/`: the `--host` address the full-surface listener is bound to (`127.0.0.1` when none was given), with
 /// `0.0.0.0` shown as `127.0.0.1` and `::` as `[::1]`, and an IPv6 address written in brackets.

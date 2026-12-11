@@ -28,10 +28,10 @@ fn sources() -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// The one module that may name the windowing toolkit: the adapter behind the cargo feature, `src/tauri_window.rs` (or a directory of that
+/// The one module that may name the windowing toolkit: the adapter behind the cargo feature, `src/window_layer.rs` (or a directory of that
 /// name). Every other module of the library reaches the window through the trait alone (DESK-LAY-004, DESK-LAY-006).
 fn is_adapter(p: &Path) -> bool {
-    let name = ["tauri", "_window"].concat();
+    let name = ["window", "_layer"].concat();
     let file = format!("{name}.rs");
     p.components().any(|c| {
         let part = c.as_os_str().to_string_lossy();
@@ -137,33 +137,11 @@ fn library_code_names_no_arm_and_no_windowing_crate() {
         "names the arm",
         |p| !is_binary_main(p),
     );
-    // The adapter module is the one place that names the toolkit. `lib.rs` must declare that module and re-export its one entry point, so
-    // those two lines, exactly, are the only other text that may hold the module's name (the toolkit's own crate names stay out of it).
-    let declaration = |p: &Path, line: &str| {
-        p.ends_with("src/lib.rs")
-            && [
-                format!("pub mod {};", ["tauri", "_window"].concat()),
-                format!(
-                    "pub use {}::run_with_window_layer;",
-                    ["tauri", "_window"].concat()
-                ),
-            ]
-            .contains(&line.trim().to_string())
-    };
-    for (p, text) in sources().into_iter().filter(|(p, _)| !is_adapter(p)) {
-        let text: String = text
-            .lines()
-            .filter(|l| !declaration(&p, l))
-            .collect::<Vec<_>>()
-            .join("\n");
-        for needle in [["ta", "uri"].concat(), ["webk", "it"].concat()] {
-            assert!(
-                !text.contains(&needle),
-                "{} names a windowing toolkit outside the adapter module: {needle}",
-                p.display()
-            );
-        }
-    }
+    none_of_in(
+        &[["ta", "uri"].concat(), ["webk", "it"].concat()],
+        "names a windowing toolkit outside the adapter module",
+        |p| !is_adapter(p),
+    );
 }
 
 /// Every test file of this crate.
@@ -234,7 +212,7 @@ fn no_test_names_a_default_port_or_connects_to_a_fixed_port() {
 // @spec DESK-LAY-006
 #[test]
 fn only_a_module_file_or_a_directory_of_exactly_the_adapters_name_is_the_adapter() {
-    let name = ["tauri", "_window"].concat();
+    let name = ["window", "_layer"].concat();
     for yes in [
         format!("src/{name}.rs"),
         format!("src/{name}/mod.rs"),

@@ -79,6 +79,10 @@ struct Inner {
     factory_rx: Mutex<Receiver<()>>,
     /// A dialog is showing and waits for an answer.
     dialog_open: std::sync::atomic::AtomicBool,
+    /// The webview directory each call of the factory was handed.
+    webview_dirs: Mutex<Vec<std::path::PathBuf>>,
+    /// `on_ended` was called by `close`.
+    ended: std::sync::atomic::AtomicBool,
 }
 
 /// The window the factory hands out, one per `FakeWindow`.
@@ -107,6 +111,8 @@ pub fn fake_window() -> (FakeWindow, UnboundedReceiver<Op>) {
             factory_tx: Mutex::new(factory_tx),
             factory_rx: Mutex::new(factory_rx),
             dialog_open: std::sync::atomic::AtomicBool::new(false),
+            webview_dirs: Mutex::new(Vec::new()),
+            ended: std::sync::atomic::AtomicBool::new(false),
         })),
         rx,
     )
@@ -139,7 +145,8 @@ impl FakeWindow {
     /// The factory of the window: records `Made` and hands out this window, or fails.
     pub fn factory(&self) -> WindowFactory {
         let me = self.clone();
-        Arc::new(move || {
+        Arc::new(move |dir: &std::path::Path| {
+            me.0.webview_dirs.lock().unwrap().push(dir.to_path_buf());
             me.record(Op::Made);
             if me.0.behavior.lock().unwrap().factory_gate {
                 let _ =
@@ -153,6 +160,11 @@ impl FakeWindow {
                 None => Ok(Arc::new(me.clone()) as Arc<dyn Window>),
             }
         })
+    }
+
+    /// The webview directory each call of the factory was handed, in order.
+    pub fn webview_dirs(&self) -> Vec<std::path::PathBuf> {
+        self.0.webview_dirs.lock().unwrap().clone()
     }
 
     fn record(&self, op: Op) {
@@ -296,11 +308,18 @@ impl Window for FakeWindow {
         answer
     }
 
-    /// Ends a dialog that is open, which then returns `Closed` (the contract of `Window::close`).
+    /// Ends a dialog that is open, which then returns `Closed`, and ends the window: `on_ended` follows, once (the contract of
+    /// `Window::close`).
     fn close(&self) {
         self.record(Op::Close);
         if self.0.dialog_open.load(Ordering::SeqCst) {
             let _ = self.0.answers_tx.lock().unwrap().send(DialogAnswer::Closed);
+        }
+        let events = self.0.events.lock().unwrap().clone();
+        if let Some(events) = events
+            && !self.0.ended.swap(true, Ordering::SeqCst)
+        {
+            events.on_ended();
         }
     }
 }

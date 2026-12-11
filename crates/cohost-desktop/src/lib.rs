@@ -20,8 +20,8 @@ pub mod window;
 // calling thread (the process's main thread) and `work` runs on another; without it, `work` runs on the calling thread with the factory
 // that always fails. It is the one function `main` calls to choose between the two builds, so `main` holds no attribute.
 #[cfg(feature = "window")]
-pub mod tauri_window;
+pub mod window_layer;
 #[cfg(not(feature = "window"))]
 pub use shell::run_without_window_layer as run_with_window_layer;
 #[cfg(feature = "window")]
-pub use tauri_window::run_with_window_layer;
+pub use window_layer::run_with_window_layer;

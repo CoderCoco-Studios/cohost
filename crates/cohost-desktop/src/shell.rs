@@ -23,6 +23,7 @@
 //!   (an attempt that failed after `open` succeeded, a link that was not redeemed, the confirmed close, the stop).
 
 use crate::lifecycle::DialogAnswer;
+use std::path::Path;
 use std::sync::Arc;
 
 /// Why a window could not be opened or its page not shown: the cause as the warning words it. It holds no unlock link; the run loop also
@@ -98,7 +99,8 @@ pub struct CloseDialog {
     pub default: DialogAnswer,
 }
 
-/// The window. See the module for the threads.
+/// The window. See the module for the threads. `load`, `raise` and `close` post their work to the window's thread: `load` waits for the page
+/// it loads, `raise` and `close` do not wait.
 pub trait Window: Send + Sync {
     /// Creates the window and its webview, sends their events to `events`, and loads `first_url` in it: the one-time unlock link when
     /// one is to be redeemed (the server answers it with a session cookie and a redirect to the page), else the page's address. It
@@ -116,14 +118,17 @@ pub trait Window: Send + Sync {
     /// Shows the native close dialog and returns the user's answer.
     fn show_close_dialog(&self, dialog: &CloseDialog) -> DialogAnswer;
 
-    /// Destroys the window. A close dialog that is open is ended by it and returns `DialogAnswer::Closed`, a decline (DESK-WIN-005), so
-    /// that the call blocked on it returns. Calling it again, or after the window ended, does nothing.
+    /// Destroys the window. The window then ends like any other: `WindowEvents::on_ended` is called for it (by the window's own thread in the
+    /// real window, when the toolkit reports it destroyed), and a method called after that fails or does nothing as the module says. A close
+    /// dialog that is open is ended by it and returns `DialogAnswer::Closed`, a decline (DESK-WIN-005), so that the call blocked on it
+    /// returns. Calling it again, or after the window ended, does nothing.
     fn close(&self);
 }
 
-/// Makes the window object. It fails when no window can be made at all; in the windowless build it always does (DESK-HEAD-007). It is called
-/// from the blocking pool, once for each attempt.
-pub type WindowFactory = Arc<dyn Fn() -> Result<Arc<dyn Window>, WindowError> + Send + Sync>;
+/// Makes the window object. It is handed the directory the webview keeps its storage in (`window::webview_directory`, DESK-WV-007), and it
+/// fails when no window can be made at all; in the windowless build it always does (DESK-HEAD-007). It is called from the blocking pool,
+/// once for each attempt.
+pub type WindowFactory = Arc<dyn Fn(&Path) -> Result<Arc<dyn Window>, WindowError> + Send + Sync>;
 
 /// The cause of every failure in a build with no window layer.
 pub const NO_WINDOW_LAYER: &str = "this build has no window layer";
@@ -132,7 +137,7 @@ pub const NO_WINDOW_LAYER: &str = "this build has no window layer";
 /// layer, so the app takes the headless path.
 // @spec DESK-HEAD-007
 pub fn no_window_layer() -> WindowFactory {
-    Arc::new(|| Err(WindowError(NO_WINDOW_LAYER.to_string())))
+    Arc::new(|_| Err(WindowError(NO_WINDOW_LAYER.to_string())))
 }
 
 /// The windowless build's way to run the app (DESK-HEAD-007): the work runs on the calling thread with the factory that always fails.

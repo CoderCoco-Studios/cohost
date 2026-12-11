@@ -50,13 +50,14 @@ export function wrapperScript(appImage: string, image: string, tmp: string): str
   const dir = appImage.slice(0, appImage.lastIndexOf("/"));
   return [
     "#!/bin/sh",
+    'APP_PATH="$PATH"',
     'PATH="/usr/bin:/bin:$PATH"',
     "export PATH",
     'args=""',
     "for name in $(awk 'BEGIN { for (n in ENVIRON) print n }'); do",
     '  case "$name" in PATH|HOME|_|PWD|SHLVL|OLDPWD) ;; *) args="$args --env $name" ;; esac',
     "done",
-    `exec docker run --rm --network host --user "$(id -u):$(id -g)" --workdir "$PWD" --env PATH=/usr/bin:/bin --env HOME=/home/cohost-smoke --env APPIMAGE_EXTRACT_AND_RUN=1 $args \\`,
+    `exec docker run --rm --network host --user "$(id -u):$(id -g)" --workdir "$PWD" --env PATH="$APP_PATH" --env HOME=/home/cohost-smoke --env APPIMAGE_EXTRACT_AND_RUN=1 $args \\`,
     `  --volume ${quote(tmp)}:${quote(tmp)} --volume ${quote(dir)}:${quote(dir)}:ro ${quote(image)} sh -c ${quote(UNPACK_AND_RUN)} ${quote(appImage)} "$@"`,
     "",
   ].join("\n");

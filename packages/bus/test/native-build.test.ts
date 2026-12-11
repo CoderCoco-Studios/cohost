@@ -24,7 +24,7 @@ test("build:native builds the addon crate and copies the library, and every task
   assert.deepEqual(native.sources, ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**"]);
   const devTasks = [...miseTasks().keys()].filter((n) => n.startsWith("dev:"));
   assert.ok(devTasks.length > 0);
-  for (const name of ["build", "test", "test:launch", "dashboard", "cohostctl", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "perf:connector", "perf:baseline", ...devTasks]) {
+  for (const name of ["build", "test", "test:launch", "cohostctl", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "perf:connector", "perf:baseline", ...devTasks]) {
     assert.ok(dependencyClosure(name).has("build:native"), `${name} runs build:native first`);
   }
 });

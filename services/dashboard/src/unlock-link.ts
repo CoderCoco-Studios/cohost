@@ -106,7 +106,7 @@ export async function freshUnlockLink(d: UnlockLinkDeps = {}): Promise<{ ok: tru
   try {
     res = await fetch(`${base}/unlock/link`, { method: "POST", headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) });
   } catch {
-    return { ok: false, why: `the dashboard is not running at ${base}: start it with mise run dashboard (it prints an unlock link itself)` };
+    return { ok: false, why: `the dashboard is not running at ${base}: start it with mise run app` };
   }
   const body = (await res.json().catch(() => ({}))) as { url?: unknown; detail?: unknown };
   if (res.ok && typeof body.url === "string") return { ok: true, url: body.url };

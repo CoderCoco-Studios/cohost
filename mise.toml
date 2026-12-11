@@ -187,28 +187,7 @@ description = "Build and start a few services in Compose and wait for them to be
 depends = ["doctor:docker"]
 run = "scripts/compose-smoke.sh"
 
-# ------------------------------------------------------------------------------------------ run on the host
-
-[tasks.dashboard]
-description = "Build and start the dashboard on this machine (it brings up the stack)"
-# The server is the app's windowless binary `cohost` (crates/cohost-desktop, no window layer), built in release into target/release/; the page it serves is built first (build:ui, which also
-# builds the workspace the page's build needs).
-depends = ["build:ui"]
-raw = true
-# Each flag given is passed on to the app, which reads it once at start (deployment DEPLOY-TOOL-025, desktop-app DESK-PROC-001).
-# `exec` makes the binary the task's process, so an interrupt reaches it and its shutdown runs.
-# @spec DEPLOY-TOOL-025, DSRV-CUT-001
-usage = '''
-flag "--host <address>" help="The address the full dashboard listens on (default 127.0.0.1); another address lets other machines reach it"
-flag "--advanced" help="Let Redis and Postgres be restarted and stopped from the dashboard"
-'''
-run = [
-  "mise run docs:build || echo 'mise run dashboard: the docs build failed (see above); starting the dashboard anyway' >&2",
-  "cargo build --release -p cohost-desktop",
-  'exec target/release/cohost ${usage_host:+--host "$usage_host"} ${usage_advanced:+--advanced}',
-]
-
-# ------------------------------------------------------------------------------------------ the desktop app (desktop-app DESK-BLD-*)
+# ------------------------------------------------------------------------------------------ run on the host: the desktop app (desktop-app DESK-BLD-*)
 
 [tasks."app:build"]
 description = "Build the desktop app as an AppImage inside a container: build/app/cohost.AppImage"
@@ -230,7 +209,7 @@ test -f build/app/cohost.AppImage
 '''
 
 [tasks.app]
-description = "Build and start the desktop app (the dashboard in a native window; it brings up the stack): --host <address> and --advanced"
+description = "Start cohost: build the UI, the docs and (when missing) the desktop app, then run it (the dashboard in a native window): --host <address> and --advanced"
 # Builds the dashboard UI and the docs site first (a failed UI build stops here with its status, a failed docs build only warns), builds the
 # AppImage only when build/app/cohost.AppImage is missing, and runs it from the checkout root with extract-and-run, so no FUSE library is
 # needed. Every argument after the task name reaches the app (DESK-PROC-001 accepts two and rejects the rest); `exec` makes the app the

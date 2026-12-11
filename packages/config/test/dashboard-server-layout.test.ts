@@ -59,13 +59,12 @@ test("the crate depends on no workspace crate but the bus, config, store and con
 });
 
 // @spec DSRV-ORD-001
-test("the tasks that build the app's binary are the dashboard task, the benchmark, the live test and the conformance suite, and only the conformance task runs the suite", () => {
+test("the tasks that build the app's binary are the benchmark, the live test and the conformance suite, and only the conformance task runs the suite", () => {
   const named = [...miseTasks().values()].filter((t) => t.run.some((line) => /-p cohost-desktop(?!-)/.test(line)) || t.depends.includes("cohost-desktop")).map((t) => t.name).toSorted();
-  assert.deepEqual(named, ["bench:dashboard", "dashboard", "test:conformance", "test:live"], "the tasks that build or start the binary");
+  assert.deepEqual(named, ["bench:dashboard", "test:conformance", "test:live"], "the tasks that build the windowless binary");
   // No other task depends on the conformance task or runs it: only a person or CI starts it.
   const callers = [...miseTasks().values()].filter((t) => t.name !== "test:conformance" && (t.depends.includes("test:conformance") || t.run.some((line) => /\btest:conformance\b/.test(line)))).map((t) => t.name);
   assert.deepEqual(callers, [], "no task depends on test:conformance or runs it");
-  assert.match(task("dashboard").run.join("\n"), /target\/release\/cohost\b/);
 });
 
 // @spec DSRV-ORD-002, DSRV-ORD-003, DSRV-ORD-004

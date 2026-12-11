@@ -26,7 +26,7 @@ fn a_usable_store_has_no_refusal_and_a_broken_one_names_the_count_the_first_prob
     ];
     assert_eq!(
         config_refusal(&two).unwrap(),
-        "the settings store cannot be used (2 problems; first: llm.model): fix it on the dashboard's recovery screen (mise run dashboard) or with mise run config:check, then try again"
+        "the settings store cannot be used (2 problems; first: llm.model): fix it on the dashboard's recovery screen (mise run app) or with mise run config:check, then try again"
     );
     let key = [problem("key", None, "the master key file is missing")];
     assert!(

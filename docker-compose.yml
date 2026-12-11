@@ -1,7 +1,7 @@
 # Base stack. CPU-only by default; the GPU overlay docker-compose.gpu.yml is layered on by the control plane when the
 # setting stack.gpu asks for it (control-plane CTRL-STACK-033).
 #
-#   The dashboard is not a Compose service: it runs on the host (`mise run dashboard`) and its Launch button runs Compose for
+#   The dashboard is not a Compose service: it runs on the host (`mise run app`) and its Launch button runs Compose for
 #   the stack with `-f` for each file and a `--profile` for each optional service the settings call for (eyes, ears, mouth,
 #   discord, pocket, nemotron, kyutai; control-plane CTRL-STACK-025), writing each unit's projection first and delivering each
 #   started unit's credentials into its /run/cohost tmpfs after. By hand, through the same files, profiles and images

@@ -16,7 +16,7 @@ test("configRefusal is undefined for a usable store and otherwise names the coun
   assert.equal(await configRefusal(() => []), undefined);
   assert.equal(
     await configRefusal(() => [{ cause: "settings", path: "llm.model", message: "bad" }, { cause: "settings", path: "cohost.name", message: "bad" }]),
-    "the settings store cannot be used (2 problems; first: llm.model): fix it on the dashboard's recovery screen (mise run dashboard) or with mise run config:check, then try again",
+    "the settings store cannot be used (2 problems; first: llm.model): fix it on the dashboard's recovery screen (mise run app) or with mise run config:check, then try again",
   );
   assert.match((await configRefusal(async () => [{ cause: "key", message: "the master key file is missing" }]))!, /^the settings store cannot be used \(1 problem; first: key\)/);
   await assert.rejects(configRefusal(() => { throw new Error("EACCES"); }), /EACCES/);

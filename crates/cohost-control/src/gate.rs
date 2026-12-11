@@ -19,7 +19,7 @@ pub fn config_refusal(problems: &[StoreProblem]) -> Option<String> {
     .find(|s| !s.is_empty())
     .unwrap_or("");
     Some(format!(
-        "the settings store cannot be used ({n} problem{}; first: {what}): fix it on the dashboard's recovery screen (mise run dashboard) or with mise run config:check, then try again",
+        "the settings store cannot be used ({n} problem{}; first: {what}): fix it on the dashboard's recovery screen (mise run app) or with mise run config:check, then try again",
         if n == 1 { "" } else { "s" }
     ))
 }

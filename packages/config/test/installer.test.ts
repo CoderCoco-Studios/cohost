@@ -99,22 +99,22 @@ const nextSteps = (answer = "echo 3000", extraEnv: Record<string, string> = {}) 
 };
 
 // @spec DEPLOY-INST-008
-test("next steps say open a new shell and mise run dashboard, build the URL from the port mise run config:get prints, and have no compose up step", () => {
+test("next steps say open a new shell and mise run app, build the URL from the port mise run config:get prints, and have no compose up step", () => {
   const out = nextSteps("echo 3100");
   assert.equal(out.status, 0, out.stderr);
   assert.equal(out.calls.trim(), `${out.root} ${PORT_QUERY}`, "the store's own task, run from the checkout");
   assert.match(out.stdout, /http:\/\/localhost:3100\b/);
   const o = out.stdout;
-  assert.match(o, /mise run dashboard/);
+  assert.match(o, /mise run app/);
   assert.match(o, /new shell/i, "a new shell, so the mise activate line applies");
-  assert.ok(o.indexOf("new shell") < o.indexOf("mise run dashboard"));
+  assert.ok(o.indexOf("new shell") < o.indexOf("mise run app"));
   assert.match(o, /recovery key/);
   assert.match(o, /password manager/);
   assert.match(o, /unlock link/);
   assert.match(o, /enter the control token/);
   assert.match(o, /Settings screen/);
   assert.match(o, /Launch/);
-  assert.match(o, /mise run dashboard --host <address>/, "the flag that makes the dashboard reachable from another machine");
+  assert.match(o, /mise run app --host <address>/, "the flag that makes the dashboard reachable from another machine");
   assert.match(o, /startup log[^\n]*URL it actually listens on/);
   assert.doesNotMatch(o, /docker compose\b/, "no compose command to run by hand");
   assert.doesNotMatch(o, /COMPOSE_PROFILES|DASHBOARD_HOST|--profile\b|\.env\b/, "no variable or env file to edit");
@@ -158,7 +158,7 @@ test("when mise run config:get fails its first error line goes to stderr and the
   assert.match(bad.stdout, /http:\/\/localhost(?![:\d])/);
   assert.doesNotMatch(bad.stdout, /localhost:\d/);
   assert.match(bad.stdout, /start output/i, "the dashboard's own start output shows the address it listens on");
-  assert.match(bad.stdout, /mise run dashboard/);
+  assert.match(bad.stdout, /mise run app/);
 });
 
 // @spec DEPLOY-INST-008

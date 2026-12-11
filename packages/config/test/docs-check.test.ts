@@ -500,9 +500,9 @@ const FP = "docs/guide/troubleshooting.md";
 
 // @spec DOCS-FACT-001
 test("mise run and mise watch in shell fences must name a task mise.toml defines", () => {
-  passes(check({ [FP]: shellPage("mise run dashboard\nmise run build\nmise run cohostctl -- status\nmise run cohostctl status\nmise r test\nmise run --jobs 2 dashboard\nmise run example:hook-server:py\nmise install\nmise trust\nmise exec -- node -v") }));
+  passes(check({ [FP]: shellPage("mise run app\nmise run build\nmise run cohostctl -- status\nmise run cohostctl status\nmise r test\nmise run --jobs 2 app\nmise run example:hook-server:py\nmise install\nmise trust\nmise exec -- node -v") }));
   passes(check({ [FP]: shellPage("mise watch --restart dev:chat\nmise watch --restart dev:<service>\nmise run dev:<service>\nmise watch --restart dev:chat ::: dev:cortex\nmise run dev:chat ::: dev:cortex\nmise watch -t dev:chat") }));
-  fails(check({ [FP]: shellPage("mise run dashbord") }), /troubleshooting\.md:11.*DOCS-FACT-001.*mise run dashbord.*dashbord/);
+  fails(check({ [FP]: shellPage("mise run apps") }), /troubleshooting\.md:11.*DOCS-FACT-001.*mise run apps.*apps/);
   fails(check({ [FP]: shellPage("PORT=4000 mise run nope") }), /DOCS-FACT-001.*nope/);
   fails(check({ [FP]: shellPage("cd x && mise run nope") }), /DOCS-FACT-001.*nope/);
   fails(check({ [FP]: shellPage("mise run --jobs 2 nope") }), /DOCS-FACT-001.*nope/);
@@ -515,18 +515,18 @@ test("mise run and mise watch in shell fences must name a task mise.toml defines
   passes(check({ [FP]: shellPage("mise run nope\n$ mise run nope", "console") }));
   passes(check({ [FP]: shellPage("# mise run nope in a comment-first fence\nmise run nope") }));
   passes(check({ [FP]: shellPage("mise run nope", "text") }));
-  fails(check({ "README.md": base("README.md").replace("mise run dashboard", "mise run dashbord") }), /README\.md.*DOCS-FACT-001/);
+  fails(check({ "README.md": base("README.md").replace("mise run app", "mise run apps") }), /README\.md.*DOCS-FACT-001/);
   // with no mise.toml no task is defined
   fails(check({ "mise.toml": null }), /mise\.toml.*DOCS-FACT-001/);
 });
 
 // @spec DOCS-FACT-001
 test("a command that runs pnpm or cargo fails unless it is a dependency edit, or is on an Extend page and names no repository path", () => {
-  for (const cmd of ["pnpm build", "pnpm dashboard", "pnpm install", "pnpm run test", "pnpm -r build", "pnpm --filter x foo", "cargo build", "cargo run -p cohost-bus", "cd x && pnpm test"]) {
+  for (const cmd of ["pnpm build", "pnpm app", "pnpm install", "pnpm run test", "pnpm -r build", "pnpm --filter x foo", "cargo build", "cargo run -p cohost-bus", "cd x && pnpm test"]) {
     fails(check({ [FP]: shellPage(cmd) }), /troubleshooting\.md:11.*DOCS-FACT-001.*runs (pnpm|cargo) directly/);
   }
   fails(check({ [FP]: shellPage("pnpm build") }), /DOCS-FACT-001.*"pnpm build"/);
-  fails(check({ "README.md": base("README.md").replace("mise run dashboard", "pnpm dashboard") }), /README\.md.*DOCS-FACT-001.*pnpm dashboard/);
+  fails(check({ "README.md": base("README.md").replace("mise run app", "pnpm app") }), /README\.md.*DOCS-FACT-001.*pnpm app/);
   passes(check({ [FP]: shellPage("pnpm add x\npnpm add -D x\npnpm --filter @cohost/bus add x\npnpm remove x\ncargo add serde\ncargo remove serde\ncargo add --manifest-path crates/cohost-bus/Cargo.toml serde") }));
   // an Extend page may run pnpm or cargo on code kept outside the checkout, but not on a path inside it
   const extSh = (cmds: string) => check(extendRepo({ [`${EXT}typescript-service.md`]: guide("Add a TypeScript service", `\`\`\`sh\n${cmds}\n\`\`\`\n`) }));
@@ -539,13 +539,13 @@ test("a command that runs pnpm or cargo fails unless it is a dependency edit, or
 
 // @spec DOCS-FACT-002
 test("NAME= assignments in shell and env fences must be named on the environment page", () => {
-  passes(check({ [FP]: shellPage("DASHBOARD_PORT=4000 mise run dashboard\nexport LLM_PROVIDER=mock\ncd x") }));
-  fails(check({ [FP]: shellPage("PORT=4000 mise run dashboard") }), /troubleshooting\.md:11.*DOCS-FACT-002.*PORT/);
+  passes(check({ [FP]: shellPage("DASHBOARD_PORT=4000 mise run app\nexport LLM_PROVIDER=mock\ncd x") }));
+  fails(check({ [FP]: shellPage("PORT=4000 mise run app") }), /troubleshooting\.md:11.*DOCS-FACT-002.*PORT/);
   fails(check({ [FP]: shellPage("export NOPE_X=1") }), /DOCS-FACT-002.*NOPE_X/);
   fails(check({ [FP]: shellPage("NOPE_X=1", "env") }), /DOCS-FACT-002.*NOPE_X/);
   fails(check({ [FP]: shellPage("NOPE_X=1", "dotenv") }), /DOCS-FACT-002.*NOPE_X/);
   passes(check({ [FP]: shellPage("lowercase=1 echo hi\n# NOPE_X=1\nNOPE_X=1", "text") }));
-  fails(check({ "README.md": base("README.md").replace("mise run dashboard\n", "NOPE_Y=1 mise run dashboard\n") }), /README\.md.*DOCS-FACT-002.*NOPE_Y/);
+  fails(check({ "README.md": base("README.md").replace("mise run app\n", "NOPE_Y=1 mise run app\n") }), /README\.md.*DOCS-FACT-002.*NOPE_Y/);
 });
 
 // @spec DOCS-FACT-003
@@ -1086,14 +1086,14 @@ test("the README quick start clones, changes directory, then at most five comman
   fails(check(readmeWith((t) => t.replace("cd cohost\n", ""))), /README\.md.*DOCS-README-003.*cd/);
   fails(check(readmeWith((t) => t.replace("git clone https://github.com/CoderCoco-Studios/cohost.git\n", ""))), /DOCS-README-003.*clone/);
   fails(check(readmeWith((t) => t.replace("scripts/install.sh\n", ""))), /DOCS-README-003.*install\.sh/);
-  fails(check(readmeWith((t) => t.replace("mise run dashboard\n", "mise run build\n"))), /DOCS-README-003.*mise run dashboard/);
-  fails(check(readmeWith((t) => t.replace("mise run dashboard\n", "pnpm dashboard\n"))), /DOCS-README-003.*mise run dashboard/);
-  fails(check(readmeWith((t) => t.replace("mise run dashboard\n", "mise run dashboard:ui\n"))), /DOCS-README-003.*mise run dashboard/);
-  fails(check(readmeWith((t) => t.replace("mise run dashboard\n", "mise run build\nmise run test\nmise run build\nmise run build\nmise run dashboard\n"))), /DOCS-README-003.*(five|5)/);
+  fails(check(readmeWith((t) => t.replace("mise run app\n", "mise run build\n"))), /DOCS-README-003.*mise run app/);
+  fails(check(readmeWith((t) => t.replace("mise run app\n", "pnpm app\n"))), /DOCS-README-003.*mise run app/);
+  fails(check(readmeWith((t) => t.replace("mise run app\n", "mise run dashboard:ui\n"))), /DOCS-README-003.*mise run app/);
+  fails(check(readmeWith((t) => t.replace("mise run app\n", "mise run build\nmise run test\nmise run build\nmise run build\nmise run app\n"))), /DOCS-README-003.*(five|5)/);
   fails(check(readmeWith((t) => t.replace(/\[Install for real\]\([^)]*\)/, "[Install](https://codercoco-studios.github.io/cohost/)"))), /DOCS-README-003.*real-install/);
   // nothing is appended to .env, whatever the form
-  fails(check(readmeWith((t) => t.replace("mise run dashboard\n", "echo X=1 >> .env\nmise run dashboard\n"))), /DOCS-README-003.*\.env/);
-  fails(check(readmeWith((t) => t.replace("mise run dashboard\n", "cp .env.example .env\nmise run dashboard\n"))), /DOCS-README-003.*\.env/);
+  fails(check(readmeWith((t) => t.replace("mise run app\n", "echo X=1 >> .env\nmise run app\n"))), /DOCS-README-003.*\.env/);
+  fails(check(readmeWith((t) => t.replace("mise run app\n", "cp .env.example .env\nmise run app\n"))), /DOCS-README-003.*\.env/);
   fails(check(readmeWith((t) => t.replace(/tick isolated/, "edit .env, then tick isolated"))), /DOCS-README-003.*\.env/);
   // the isolated start is named in the prose of the section
   fails(check(readmeWith((t) => t.replace(/tick isolated[^;]*;/, "start the services;"))), /DOCS-README-003.*isolated/);

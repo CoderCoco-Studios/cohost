@@ -1358,7 +1358,7 @@ export async function runSource(root) {
         }
         const body = fence.lines.map((l) => l.text).join('\n');
         if (!/scripts\/install\.sh/.test(body)) add('README.md', fence.line, 'DOCS-README-003', 'the quick start must run scripts/install.sh');
-        if (!/(^|\n)\s*mise run dashboard(?![\w:-])/.test(body)) add('README.md', fence.line, 'DOCS-README-003', 'the quick start must start the dashboard with mise run dashboard');
+        if (!/(^|\n)\s*mise run app(?![\w:-])/.test(body)) add('README.md', fence.line, 'DOCS-README-003', 'the quick start must start cohost with mise run app');
         if (/\.env\b/.test(body)) add('README.md', fence.line, 'DOCS-README-003', 'the quick start must write nothing to .env: mock mode is an isolated start from the dashboard');
         const sectionText = ra.plain.filter((l) => inSec(l.n)).map((l) => l.text).join('\n');
         if (!/\bisolated\b/i.test(sectionText)) add('README.md', fence.line, 'DOCS-README-003', 'the Quick start prose must reach mock mode by an isolated start from the dashboard');

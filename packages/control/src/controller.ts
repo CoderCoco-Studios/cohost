@@ -62,7 +62,7 @@ export class ServiceController {
   private guard(action: LifecycleAction, id: string): { def: ServiceDef } | { refusal: ControlResult } {
     const def = findService(id, this.manifest);
     if (!def) return { refusal: { ok: false, refused: "unknown", detail: "unknown service" } };
-    if (def.infra && !this.o.advanced) return { refusal: { ok: false, refused: "forbidden", detail: `${id} is infrastructure; start the dashboard with mise run dashboard --advanced, or pass --advanced to cohostctl start, stop or restart, to control it` } };
+    if (def.infra && !this.o.advanced) return { refusal: { ok: false, refused: "forbidden", detail: `${id} is infrastructure; start the dashboard with mise run app --advanced, or pass --advanced to cohostctl start, stop or restart, to control it` } };
     return { def };
   }
 

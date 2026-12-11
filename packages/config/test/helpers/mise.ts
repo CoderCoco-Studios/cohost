@@ -21,6 +21,8 @@ export interface MiseTask {
   env: unknown;
   shell: string | null;
   raw: boolean;
+  /** The file that defines the task. */
+  source?: string;
 }
 
 let cached: Map<string, MiseTask> | undefined;
@@ -29,7 +31,8 @@ let cached: Map<string, MiseTask> | undefined;
 export function miseTasks(): Map<string, MiseTask> {
   if (cached) return cached;
   const out = execFileSync("mise", ["tasks", "ls", "--json", "--hidden"], { cwd: repoRoot, encoding: "utf8", env: { ...process.env, MISE_QUIET: "1" } });
-  const list = JSON.parse(out) as MiseTask[];
+  // mise also reads a mise.toml of a parent directory, as when the checkout is a worktree below another checkout: only this repository's tasks count.
+  const list = (JSON.parse(out) as MiseTask[]).filter((t) => t.source === undefined || t.source.startsWith(repoRoot));
   cached = new Map(list.map((t) => [t.name, t]));
   return cached;
 }

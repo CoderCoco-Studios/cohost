@@ -211,11 +211,12 @@ const LISTENER_KEY_TASK = "config:listener-key";
 // @spec DEPLOY-TOOL-005
 test("mise.toml defines every task of the command surface, one dev:<service> per service but the dashboard", () => {
   const names = new Set(miseTasks().keys());
-  for (const n of ["install", "build:native", "build:ts", "build:ui", "build", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:conformance", "test:rust-example", "dev", "infra:up", "infra:down", "dashboard", "dashboard:ui", "desktop-audio", "cohostctl", ...CONFIG_TASKS, LISTENER_KEY_TASK, "deliver", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "bench:config", "bench:store", "bench:control", "bench:dashboard", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
+  for (const n of ["install", "build:native", "build:ts", "build:ui", "build", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:conformance", "test:rust-example", "dev", "infra:up", "infra:down", "app", "dashboard:ui", "desktop-audio", "cohostctl", ...CONFIG_TASKS, LISTENER_KEY_TASK, "deliver", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "bench:config", "bench:store", "bench:control", "bench:dashboard", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
     assert.ok(names.has(n), `task ${n}`);
   }
   for (const s of devServices) assert.ok(names.has(`dev:${s}`), `dev:${s}`);
-  assert.ok(!names.has("dev:dashboard"), "the dashboard is a task of its own");
+  assert.ok(!names.has("dev:dashboard"), "the dashboard is no service of the unit runner");
+  assert.ok(!names.has("dashboard"), "mise run app is the one command that starts cohost: no task of the old name stays");
 });
 
 // @spec STORE-TASK-001
@@ -328,7 +329,7 @@ test("the task dependencies are exactly the specified graph", () => {
     build: ["build:native", "build:ts", "build:ui"], "lint:ts": ["typecheck"], lint: ["lint:rust", "lint:ts"], test: ["build", "test:rust"],
     "test:launch": ["build", "doctor:docker"], "test:live": ["build", "doctor:docker"], "test:conformance": ["build"], reflect: ["build:native", "build:ts"], consolidate: ["build:native", "build:ts"], reembed: ["build:native", "build:ts"],
     "bus:pub": ["build:native", "build:ts"], "bus:tail": ["build:native", "build:ts"], "bus:bench": ["build:native", "build:ts"], "bench:config": ["build:native", "build:ts"], "bench:store": ["build:native", "build:ts"], "bench:control": ["build:native", "build:ts"], "bench:dashboard": ["build:native", "build:ts", "build:ui"], "perf:connector": ["build:native", "build:ts"],
-    "perf:baseline": ["build:native", "build:ts", "doctor:docker"], "hooks:schemas": ["build:ts"], cohostctl: ["build:native", "install"], dashboard: ["build:ui"],
+    "perf:baseline": ["build:native", "build:ts", "doctor:docker"], "hooks:schemas": ["build:ts"], cohostctl: ["build:native", "install"],
     "infra:up": ["doctor:docker"], "infra:down": ["doctor:docker"], smoke: ["doctor:docker"],
     "test:file": ["build"], "doctor:libatomic": [], install: [], "build:native": [], "lint:rust": [], "test:rust": [], "test:only": [], "lid-check": [], cla: [], doctor: [], "doctor:docker": [],
   };
@@ -943,7 +944,7 @@ function envLiterals(text: string): { line: number; body: string; around: string
 }
 
 // The programs that open the settings store, as a test names them to start them.
-const STORE_PROGRAMS = /dashboard["', /]+dist["', /]+unlock-link\.js|target["', /]+release["', /]+cohost|store["', /]+dist["', /]+cli|control["', /]+dist["', /]+(?:cli|run-unit)\.js|mise run (?:config:[a-z]|dashboard\b|deliver\b|cohostctl\b)/;
+const STORE_PROGRAMS = /dashboard["', /]+dist["', /]+unlock-link\.js|target["', /]+release["', /]+cohost|store["', /]+dist["', /]+cli|control["', /]+dist["', /]+(?:cli|run-unit)\.js|mise run (?:config:[a-z]|app\b|dashboard:unlock\b|deliver\b|cohostctl\b)/;
 
 /**
  * The lines of `text` holding an environment built from scratch within 400 characters of a store-opening program (the spawn
@@ -979,7 +980,7 @@ test("the environment scan flags a hand-built environment with no COHOST_KEY_FIL
   const viaName = 'const childEnv: Record<string, string> = { COHOST_DATA_DIR: d };\nconst x = 1;\nspawn(node, [join(repo, "packages", "control", "dist", "cli.js")], { env: childEnv });';
   assert.deepEqual(keyFileOffenders(viaName), [1], "a literal passed by name as env");
   assert.deepEqual(keyFileOffenders(viaName.replace("COHOST_DATA_DIR: d", "COHOST_KEY_FILE: k")), []);
-  for (const t of ["mise run dashboard", "mise run deliver", "mise run cohostctl -- launch"]) assert.match(t, STORE_PROGRAMS, t);
+  for (const t of ["mise run app", "mise run deliver", "mise run cohostctl -- launch"]) assert.match(t, STORE_PROGRAMS, t);
   assert.deepEqual(keyFileOffenders('runBlock("t", "x", { env: { MISE: stub.mise } }); // mise run config:token'), [], "a stub mise");
   assert.deepEqual(keyFileOffenders(dash.replace("PATH: process.env.PATH", "...d.env")), [], "a test's own environment, already checked");
 });
@@ -1028,7 +1029,7 @@ test("the test-environment scan flags a data directory or key file set without C
 });
 
 // The tasks that open the settings store and may print the recovery key or ask for a value without echo.
-const RAW_TASKS = [...CONFIG_TASKS, LISTENER_KEY_TASK, "dashboard", "dashboard:unlock", "desktop-audio", "deliver", "cohostctl", "reflect", "consolidate", "reembed"];
+const RAW_TASKS = [...CONFIG_TASKS, LISTENER_KEY_TASK, "app", "dashboard:unlock", "desktop-audio", "deliver", "cohostctl", "reflect", "consolidate", "reembed"];
 
 // @spec DEPLOY-TOOL-024, STORE-KEY-002
 test("the tasks that open the settings store are raw, so mise gives them the terminal", () => {

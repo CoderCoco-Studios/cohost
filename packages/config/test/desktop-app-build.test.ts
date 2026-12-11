@@ -144,7 +144,7 @@ function runApp(opts: { hasImage: boolean; appExit?: number; args?: string[]; ui
   return { status, calls, stderr };
 }
 
-// @spec DESK-BLD-005
+// @spec DESK-BLD-005, DEPLOY-TOOL-025
 test("app passes every argument after the task name to the app and exits with the app's status", () => {
   const r = runApp({ hasImage: true, appExit: 7, args: ["--host", "0.0.0.0", "--advanced"] });
   assert.equal(r.status, 7);

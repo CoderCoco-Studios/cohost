@@ -513,7 +513,7 @@ async fn while_index_html_is_not_a_regular_file_every_docs_request_is_a_503_page
             assert!(b.contains("<title>Docs not built</title>"));
             assert!(b.contains("not been built"));
             assert!(b.contains("mise run docs:build"));
-            assert!(b.contains("<code>mise run dashboard</code> builds them when it starts"));
+            assert!(b.contains("<code>mise run app</code> builds them when it starts"));
             for banned in [
                 "<script", "<link", "<img", "src=", "href=", "@import", "url(",
             ] {

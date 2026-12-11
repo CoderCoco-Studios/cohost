@@ -86,7 +86,7 @@ export function TokenForm({ kind, action, rejected, onStored, onCancel }: TokenF
       ) : null}
       <p className="help">{UNLOCKS[kind]}</p>
       <p className="help">The <code>{env}</code> you keep in your password manager. Set a new one with <code>mise run config:token</code> on the machine that runs cohost.</p>
-      <p className="help">Or open the unlock link printed in the terminal running <code>mise run dashboard</code> (a fresh one: <code>mise run dashboard:unlock</code>): it unlocks this browser without the token.</p>
+      <p className="help">Or open the unlock link printed in the terminal running <code>mise run app</code> (a fresh one: <code>mise run dashboard:unlock</code>): it unlocks this browser without the token.</p>
 
       <div>
         <label className="label" htmlFor={`${id}-field`}>{label}</label>
@@ -132,7 +132,7 @@ export function TokenForm({ kind, action, rejected, onStored, onCancel }: TokenF
         <summary>Where these are set</summary>
         <p className="help">
           <code>--host</code> (the address other machines reach the dashboard at) and <code>--advanced</code> (Redis and Postgres
-          can be restarted and stopped here) are flags of <code>mise run dashboard</code>. The dashboard reads them once when it
+          can be restarted and stopped here) are flags of <code>mise run app</code>. The dashboard reads them once when it
           starts, so each is changed by restarting it with or without the flag; neither is on the Settings screen. The token is set with
           <code> mise run config:token</code> and takes effect at once; it ends every unlocked browser session.
           This dialog never sets anything: it only checks a token you paste and remembers it for this page.

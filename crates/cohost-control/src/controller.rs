@@ -184,7 +184,7 @@ impl<R: Runtime, G: GroupResetter, A: Audit> ServiceController<R, G, A> {
             return Err(ControlResult::refused(
                 Refusal::Forbidden,
                 format!(
-                    "{id} is infrastructure; start the dashboard with mise run dashboard --advanced, or pass --advanced to cohostctl start, stop or restart, to control it"
+                    "{id} is infrastructure; start the dashboard with mise run app --advanced, or pass --advanced to cohostctl start, stop or restart, to control it"
                 ),
             ));
         }

@@ -252,7 +252,7 @@ pub const BAD_LINK_PAGE: &str = r##"<!doctype html>
 <body style="font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5">
 <h1>This unlock link is not valid</h1>
 <p>It was already used, it expired (a link lasts 10 minutes), or it is from an earlier start of the dashboard.</p>
-<p>Get a new one: run <code>mise run dashboard:unlock</code> in the cohost folder, or restart the dashboard (<code>mise run dashboard</code>) and open the link it prints in its terminal.</p>
+<p>Get a new one: run <code>mise run dashboard:unlock</code> in the cohost folder, or restart the dashboard (<code>mise run app</code>): its window opens unlocked, and without a window it prints the link in its terminal.</p>
 <p>If this browser is already unlocked, <a href="/">open the dashboard</a>.</p>
 </body>
 </html>

@@ -148,7 +148,7 @@ conformance("the docs site, not built", { docs: false }, (server) => {
         assert.match(r.text, /<title>Docs not built<\/title>/);
         assert.match(r.text, /not been built/);
         assert.match(r.text, /mise run docs:build/);
-        assert.match(r.text, /mise run dashboard<\/code> builds them when it starts/);
+        assert.match(r.text, /mise run app<\/code> builds them when it starts/);
         assert.doesNotMatch(r.text, /<script|<link|<img|src=|href=|@import|url\(/i);
       } else assert.equal(r.body.length, 0);
     }

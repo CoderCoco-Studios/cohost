@@ -457,6 +457,6 @@ test("the .env scan catches every way a script or a doc's code names one, and pa
   assert.deepEqual(dotenvUses("examples/x.ts", 'readFileSync(join(root, ".env"))'), ["examples/x.ts:1"]);
   for (const fine of ['if [ -e .env ] || [ -L .env ]; then echo "$(pwd)/.env exists: cohost reads no .env and Compose would apply it; delete it" >&2; exit 1; fi', 'if [[ -e "$ROOT/.env" || -L "$ROOT/.env" ]]; then', "process.env.PATH", "const e = import.meta.env;", "# a comment about .env", "// cohost reads no .env", "x = foo.env.bar"]) assert.deepEqual(sh(fine), [], fine);
   assert.deepEqual(dotenvUses("docs/x.md", "Text.\n\n```bash\nsource .env\n```\n"), ["docs/x.md:4"], "a fenced command");
-  assert.deepEqual(dotenvUses("docs/x.md", "cohost reads no `.env` file.\n\n```bash\nmise run dashboard\n```\n"), [], "prose that says there is none");
+  assert.deepEqual(dotenvUses("docs/x.md", "cohost reads no `.env` file.\n\n```bash\nmise run app\n```\n"), [], "prose that says there is none");
   assert.deepEqual(dotenvUses("docs/x.md", "Run `cp .env.example .env`.\n"), ["docs/x.md:1"], "a command in prose");
 });

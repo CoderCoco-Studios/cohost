@@ -533,7 +533,7 @@ arrows:
     blocks: []
     blockedBy: [config, event-bus]
     detail: dashboard/avatar.md
-    next: "125 specs: 114 [x], 11 [ ], 0 [D]. Open: the renderer page specs that need a browser or GPU (DASH-AV-AVP-006 to -008, -016 to -019, -025, -031, -034, -037)."
+    next: "125 specs: 114 [x], 10 [ ], 0 [D]. Open: the renderer page specs that need a browser or GPU (DASH-AV-AVP-006 to -008, -016 to -019, -025, -031, -034, -037)."
     drift: null
 
   control-plane:
@@ -557,7 +557,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "194 specs: 183 [x], 11 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330) and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet; the image dependency layer (DEPLOY-TOOL-005, -006, -026, DEPLOY-IMG-001, -009 to -011), specified with no test or code yet."
+    next: "193 specs: 183 [x], 10 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330) and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet; the image dependency layer (DEPLOY-TOOL-005, -006, -026, DEPLOY-IMG-001, -009, -010), specified with no test or code yet."
     drift: null
 
   docs-site:

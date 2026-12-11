@@ -56,9 +56,11 @@ RUN MISE_TASK_RUN_AUTO_INSTALL=false mise run build:ts
 RUN set -e; deleted=0; \
     for d in /app/node_modules/.pnpm/onnxruntime-node@*/node_modules/onnxruntime-node/bin/napi-v*; do \
       [ -d "$d/linux/x64" ] || { echo "onnxruntime-node: no linux/x64 under $d" >&2; exit 1; }; \
-      n=$(find "$d" -mindepth 2 -maxdepth 2 ! -path "$d/linux/x64" -print -exec rm -rf {} + | wc -l); \
-      deleted=$((deleted + n)); \
+      others=$(find "$d" -mindepth 2 -maxdepth 2 ! -path "$d/linux/x64"); \
+      for o in $others; do rm -rf "$o"; deleted=$((deleted + 1)); done; \
       find "$d" -mindepth 1 -maxdepth 1 -type d -empty -delete; \
+      left=$(find "$d" -mindepth 1 ! -path "$d/linux" ! -path "$d/linux/x64" ! -path "$d/linux/x64/*"); \
+      [ -z "$left" ] || { echo "onnxruntime-node: left under $d: $left" >&2; exit 1; }; \
     done; \
     [ "$deleted" -gt 0 ] || { echo "onnxruntime-node: no other platform's binaries found to delete" >&2; exit 1; }
 

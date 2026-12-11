@@ -72,19 +72,25 @@ if [ $fail -eq 0 ]; then
 fi
 
 # The onnxruntime-node binaries (DEPLOY-IMG-007, DEPLOY-IMG-008): in a built service image, which holds every service's code, only the
-# linux/x64 directory is left under the package's bin/napi-v*/, and services/ears can load the package. The check overrides the
-# entrypoint of an already built service and starts no service.
+# linux/x64 directory is left under the package's bin/napi-v*/, and services/ears can load the package. The checks override the
+# entrypoint of an already built service and start no service. The service is the first named one built from the root Dockerfile
+# (mouth and redis are not).
 # @spec DEPLOY-IMG-007, DEPLOY-IMG-008
 if [ $fail -eq 0 ]; then
-  img=${SERVICES[0]}
-  onnx='const fs = require("node:fs"), path = require("node:path");
-    const pkg = path.dirname(require.resolve("onnxruntime-node/package.json", { paths: ["/app/services/ears"] }));
-    const left = [];
-    for (const v of fs.readdirSync(path.join(pkg, "bin")).filter((d) => d.startsWith("napi-v")))
-      for (const p of fs.readdirSync(path.join(pkg, "bin", v))) for (const a of fs.readdirSync(path.join(pkg, "bin", v, p))) left.push(`${p}/${a}`);
-    process.stdout.write(left.join(" ") + "\n");
-    process.exit(left.length > 0 && left.every((x) => x === "linux/x64") ? 0 : 1);'
-  if left=$(dc run --rm --no-deps -T --entrypoint node "$img" -e "$onnx"); then echo "ok   onnxruntime-node keeps only linux/x64 ($left)"; else echo "FAIL onnxruntime-node binaries left: ${left:-none}"; fail=1; fi
-  if dc run --rm --no-deps -T --entrypoint node -w /app/services/ears "$img" -e 'require("onnxruntime-node")'; then echo "ok   services/ears loads onnxruntime-node"; else echo "FAIL services/ears cannot load onnxruntime-node"; fail=1; fi
+  img=""
+  for s in "${SERVICES[@]}"; do case "$s" in mouth|redis) ;; *) img=$s; break ;; esac; done
+  if [ -z "$img" ]; then
+    echo "skip onnxruntime-node checks (no named service is built from the root Dockerfile)"
+  else
+    onnx='const fs = require("node:fs"), path = require("node:path");
+      const pkg = path.dirname(require.resolve("onnxruntime-node/package.json", { paths: ["/app/services/ears"] }));
+      const left = [];
+      for (const v of fs.readdirSync(path.join(pkg, "bin")).filter((d) => d.startsWith("napi-v")))
+        for (const p of fs.readdirSync(path.join(pkg, "bin", v))) for (const a of fs.readdirSync(path.join(pkg, "bin", v, p))) left.push(`${p}/${a}`);
+      process.stdout.write(left.join(" ") + "\n");
+      process.exit(left.length > 0 && left.every((x) => x === "linux/x64") ? 0 : 1);'
+    if left=$(dc run --rm --no-deps -T --entrypoint node "$img" -e "$onnx"); then echo "ok   onnxruntime-node keeps only linux/x64 ($left)"; else echo "FAIL onnxruntime-node binaries: ${left:-the listing failed (see above)}"; fail=1; fi
+    if dc run --rm --no-deps -T --entrypoint node -w /app/services/ears "$img" -e 'require("onnxruntime-node")'; then echo "ok   services/ears loads onnxruntime-node"; else echo "FAIL services/ears cannot load onnxruntime-node"; fail=1; fi
+  fi
 fi
 exit $fail

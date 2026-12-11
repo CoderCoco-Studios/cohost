@@ -240,22 +240,22 @@ impl std::fmt::Display for StoredPortError {
 
 impl std::error::Error for StoredPortError {}
 
-/// The stored `dashboard.port`, read through a read-only open of the settings store at the location the start resolves; nothing is
-/// written, created or checked, and no key is needed (DSRV-EMB-010). Blocking: a caller on an async task runs it on the blocking pool.
+/// The stored `dashboard.port` that the start would bind, read through a read-only open of the settings store at the location the start
+/// resolves; nothing is written, created or checked, and no key is needed (DSRV-EMB-010). It is the port of the stored `dashboard`
+/// section when that section validates against the schema (the rule config recovery mode's address uses, `recovery::recovery_address`),
+/// and none otherwise, since the server then binds the schema default. Blocking: a caller on an async task runs it on the blocking pool.
 // @spec DSRV-EMB-010
 pub fn stored_port(given: &Given) -> Result<u16, StoredPortError> {
     let data = resolve_data_dir(given).map_err(|e| StoredPortError::Location(e.0))?;
     let unreadable = |m: &str| StoredPortError::Unreadable(m.to_string());
     let peek = peek_store_without_side_files(&data)
         .ok_or_else(|| unreadable("the settings store is missing or cannot be opened read-only"))?;
-    let section = peek
-        .dashboard
-        .ok_or_else(|| unreadable("the store holds no dashboard section"))?;
-    section["port"]
-        .as_u64()
-        .and_then(|p| u16::try_from(p).ok())
-        .filter(|p| *p != 0)
-        .ok_or_else(|| unreadable("dashboard.port is not a port"))
+    if peek.dashboard.is_none() {
+        return Err(unreadable("the store holds no dashboard section"));
+    }
+    crate::recovery::stored_dashboard_port(Some(&peek)).ok_or_else(|| {
+        unreadable("the stored dashboard section is not valid, so its port is not the one the server binds")
+    })
 }
 
 /// A request whose path begins `/app/`, as the caller's handler receives it (DSRV-EMB-003): everything the app's own rules read, and no

@@ -1005,6 +1005,36 @@ fn a_store_that_cannot_be_read_is_reported_and_no_default_port_is_decided() {
     ));
 }
 
+// @spec DSRV-EMB-010
+#[test]
+fn the_stored_port_is_the_one_the_start_would_bind_so_an_invalid_dashboard_section_has_none() {
+    let rig = usable();
+    // A valid section: its port is the one both modes bind.
+    raw_section(&rig.paths.data, "dashboard", &json!({"port": 4321}));
+    assert_eq!(stored_port(&rig.given()).unwrap(), 4321);
+    // The same port in a section that fails the schema (a scheme in an allowed host name): recovery mode listens on the schema default,
+    // so the stored port is not the one the start binds and is reported as unreadable.
+    raw_section(
+        &rig.paths.data,
+        "dashboard",
+        &json!({"port": 4321, "allowed_hosts": ["http://bad"]}),
+    );
+    assert!(matches!(
+        stored_port(&rig.given()),
+        Err(StoredPortError::Unreadable(_))
+    ));
+    // The port and the LAN port may not be one port (the schema's rule), which is also a section that fails.
+    raw_section(
+        &rig.paths.data,
+        "dashboard",
+        &json!({"port": 4321, "lan_port": 4321}),
+    );
+    assert!(matches!(
+        stored_port(&rig.given()),
+        Err(StoredPortError::Unreadable(_))
+    ));
+}
+
 // @spec DSRV-EMB-010, DSRV-EMB-018
 #[test]
 fn the_locations_are_resolved_as_the_start_resolves_them() {

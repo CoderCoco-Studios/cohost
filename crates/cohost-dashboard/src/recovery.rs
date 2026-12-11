@@ -217,24 +217,39 @@ pub struct RecoveryAddress {
     pub from_store: bool,
 }
 
+/// The stored `dashboard` section, normalised, when the store can be read and the section validates against the `dashboard` schema;
+/// none otherwise. The one rule that decides whether the stored section is the one the server binds (recovery mode's address and the
+/// port a second launch of the app probes, DSRV-EMB-010).
+pub fn validated_dashboard(peek: Option<&StorePeek>) -> Option<Value> {
+    peek.and_then(|p| p.dashboard.as_ref())
+        .and_then(|d| parse_section("dashboard", Some(d)).ok())
+        .filter(|r| r.issues.is_empty() && r.value.is_some())
+        .and_then(|r| r.value)
+}
+
+fn port_of(section: &Value) -> Option<u16> {
+    section["port"]
+        .as_u64()
+        .and_then(|p| u16::try_from(p).ok())
+        .filter(|p| *p != 0)
+}
+
+/// The port of the validated stored `dashboard` section, none when there is none (DSRV-EMB-010).
+pub fn stored_dashboard_port(peek: Option<&StorePeek>) -> Option<u16> {
+    validated_dashboard(peek).as_ref().and_then(port_of)
+}
+
 /// The stored `dashboard` section when the store can be read and the section validates against the `dashboard` schema, else the
 /// schema defaults.
 // @spec DASH-HOST-RCV-002
 pub fn recovery_address(peek: Option<&StorePeek>) -> RecoveryAddress {
-    let stored = peek
-        .and_then(|p| p.dashboard.as_ref())
-        .and_then(|d| parse_section("dashboard", Some(d)).ok())
-        .filter(|r| r.issues.is_empty() && r.value.is_some());
+    let stored = validated_dashboard(peek);
     let from_store = stored.is_some();
     let value = stored
-        .and_then(|r| r.value)
         .or_else(|| parse_section("dashboard", None).ok().and_then(|r| r.value))
         .unwrap_or(Value::Null);
     RecoveryAddress {
-        port: value["port"]
-            .as_u64()
-            .and_then(|p| u16::try_from(p).ok())
-            .unwrap_or(3000),
+        port: port_of(&value).unwrap_or(3000),
         allowed_hosts: value["allowed_hosts"]
             .as_array()
             .map(|a| {

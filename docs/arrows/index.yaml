@@ -449,7 +449,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [config, event-bus, control-plane, settings-store, shared-runtime]
     detail: dashboard/server.md
-    next: "93 specs: 92 [x], 1 [ ], 0 [D]. Open: DASH-SRV-CTRL-004, which lists the desktop app's POST /app/raise among the routes outside the gate."
+    next: "93 specs: 93 [x], 0 [ ], 0 [D]. DASH-SRV-CTRL-004's exception for the desktop app's POST /app/raise is met by the app's handler (crates/cohost-desktop/tests/one_instance.rs)."
     drift: null
 
   dashboard/host:
@@ -605,7 +605,7 @@ arrows:
     blocks: [deployment]
     blockedBy: [dashboard-server, dashboard/server, dashboard/host, dashboard/shell]
     detail: desktop-app.md
-    next: "74 specs: 0 [x], 73 [ ], 1 [D]. Design and specs written for #365: one binary `cohost` built with or without the `window` feature, every rule decided outside Tauri against a window trait. Code: crates/cohost-desktop, the decisions that need no Tauri and no server (arguments, window address, navigation policy, start, close and stop rules), with its Rust tests; the binary, the window trait, the Tauri code, the library calls (dashboard-server DSRV-EMB) and the build are not written, so no spec is marked. Tests: crates/cohost-desktop/tests/ and packages/config/test/desktop-app-build.test.ts (DESK-BLD-001 to DESK-BLD-007), todo until the app epic except the ignore rule of DESK-BLD-007 and the pin rules of DESK-BLD-004. The app is the last of three epics (#416 crates, #417 Rust dashboard server), so nothing here is built until the server exists. `mise run app` replaces `mise run dashboard` outright in the app epic, which changes deployment's start-task specs."
+    next: "74 specs: 5 [x], 68 [ ], 1 [D]. Design and specs written for #365: one binary `cohost` built with or without the `window` feature, every rule decided outside Tauri against a window trait. Code: crates/cohost-desktop, the decisions that need no Tauri (arguments, window address, navigation policy, start, close and stop rules) and the one-instance half (the `/app/` handler, the raise nonce and its file, the probe and the raise client), with Rust tests that start a real in-process server; marked [x]: DESK-PROC-006, -008, -012, -013, -020. The binary, the window trait, the Tauri code and the build are not written; the specs that need their wiring (DESK-PROC-003, -007, -009, -014 to -017, -019, -021) stay [ ]. Tests: crates/cohost-desktop/tests/ and packages/config/test/desktop-app-build.test.ts (DESK-BLD-001 to DESK-BLD-007), todo until the app epic except the ignore rule of DESK-BLD-007 and the pin rules of DESK-BLD-004. The app is the last of three epics (#416 crates, #417 Rust dashboard server), so nothing here is built until the server exists. `mise run app` replaces `mise run dashboard` outright in the app epic, which changes deployment's start-task specs."
     drift: null
 
   settings-store:

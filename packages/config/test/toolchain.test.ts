@@ -295,8 +295,8 @@ test("install:fetch runs pnpm fetch and then removes the install task's output, 
   const t = task("install:fetch");
   assert.deepEqual(t.run, ["pnpm fetch", "rm -f node_modules/.modules.yaml"]);
   assert.deepEqual(t.depends ?? [], []);
-  assert.equal(t.sources, undefined);
-  assert.equal(t.outputs, undefined);
+  assert.deepEqual(t.sources, []);
+  assert.deepEqual(t.outputs, []);
   assert.deepEqual(task("install").outputs, ["node_modules/.modules.yaml"], "the file it removes is the install task's output");
 });
 

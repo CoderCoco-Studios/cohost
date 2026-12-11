@@ -111,7 +111,8 @@ test("every base image named by a Dockerfile under docker/ carries an exact vers
         const tag = image.slice(image.lastIndexOf("/") + 1).split(":")[1];
         assert.ok(tag, `${f}: ${image} has a tag`);
         assert.doesNotMatch(tag, /^latest/, `${f}: ${image} is not latest`);
-        assert.match(tag, /\d+\.\d+\.\d+/, `${f}: ${image} names an exact version`);
+        // A digest names one image exactly, as a three-number tag does (the Ubuntu images carry no such tag).
+        if (!/@sha256:[0-9a-f]{64}$/.test(image)) assert.match(tag, /\d+\.\d+\.\d+/, `${f}: ${image} names an exact version`);
       }
       if (m[2]) stages.add(m[2].toLowerCase());
     }

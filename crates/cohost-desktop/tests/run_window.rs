@@ -627,3 +627,32 @@ async fn an_attempt_planned_for_recovery_mode_that_ended_before_open_uses_the_li
     assert_eq!(rig.stderr.text(), "");
     assert_eq!(rig.close_and_finish().await, 0);
 }
+
+// @spec DESK-WV-007
+#[tokio::test(flavor = "multi_thread")]
+async fn the_factory_is_handed_the_webview_directory_below_the_resolved_data_directory_on_every_attempt()
+ {
+    let mut rig = Rig::new(false);
+    rig.start(&[]);
+    rig.shown().await;
+    let expected = std::fs::canonicalize(&rig.data)
+        .unwrap()
+        .join("app")
+        .join("webview");
+    let dirs = rig.window.webview_dirs();
+    assert_eq!(dirs.len(), 1, "{dirs:?}");
+    assert_eq!(
+        std::fs::canonicalize(dirs[0].parent().unwrap().parent().unwrap())
+            .unwrap()
+            .join("app")
+            .join("webview"),
+        expected
+    );
+    assert!(dirs[0].ends_with("app/webview"), "{dirs:?}");
+    assert!(
+        dirs[0].starts_with(rig.dir.path())
+            || dirs[0].starts_with(std::fs::canonicalize(rig.dir.path()).unwrap()),
+        "a test run's webview directory lies under its temporary directory: {dirs:?}"
+    );
+    assert_eq!(rig.close_and_finish().await, 0);
+}

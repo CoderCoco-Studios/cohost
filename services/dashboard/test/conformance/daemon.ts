@@ -104,7 +104,8 @@ export interface Server {
   root: string;
   /** The server's process id: the `pid` of its heartbeat. */
   pid: number;
-  stop(): Promise<void>;
+  /** Stops the server with SIGTERM (SIGKILL after 3 s) and removes its directories; resolves with how it ended. */
+  stop(): Promise<{ code: number | null; signal: string | null }>;
 }
 
 // ---------------------------------------------------------------------------------------------- children and clean-up
@@ -268,7 +269,7 @@ export async function startServer(o: StartOptions = {}): Promise<Server> {
   });
   child.stderr!.setEncoding("utf8").on("data", (d: string) => { stderr.push(d); });
 
-  const stop = async (): Promise<void> => {
+  const stop = async (): Promise<{ code: number | null; signal: string | null }> => {
     if (child.exitCode === null && child.signalCode === null) {
       child.kill("SIGTERM");
       await Promise.race([exited, sleep(3000).then(() => { child.kill("SIGKILL"); return exited; })]);
@@ -278,6 +279,7 @@ export async function startServer(o: StartOptions = {}): Promise<Server> {
     live.delete(child);
     dirs.delete(work);
     rmSync(work, { recursive: true, force: true });
+    return { code: child.exitCode, signal: child.signalCode };
   };
 
   await new Promise<void>((r) => { child.once("spawn", () => r()); child.once("error", () => r()); });

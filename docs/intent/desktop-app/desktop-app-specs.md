@@ -7,15 +7,15 @@ In these specs, the *app* is the desktop app process; the *server* is the dashbo
 ## Layout
 
 - [x] **DESK-LAY-001**: The crate `crates/cohost-desktop` shall build one binary, named `cohost`.
-- [ ] **DESK-LAY-002**: The crate shall depend on Tauri only through a cargo feature named `window`, which is off by default, counting development and build dependencies.
-- [ ] **DESK-LAY-003**: Where the feature `window` is off, building the crate shall need no WebKitGTK library and no system development package.
+- [x] **DESK-LAY-002**: The crate shall depend on Tauri only through a cargo feature named `window`, which is off by default, counting development and build dependencies.
+- [x] **DESK-LAY-003**: Where the feature `window` is off, building the crate shall need no WebKitGTK library and no system development package.
 - [x] **DESK-LAY-004**: The crate shall decide every rule of this segment's specs other than the layout specs (DESK-LAY), the build specs (DESK-BLD) and the configuration values of DESK-LAY-009 in library code that reaches the window only through the window trait, whether or not the feature `window` is on.
 - [x] **DESK-LAY-005**: The window trait shall offer these operations: open the window on a first URL and return when that load has finished or failed, load an address in the open window, raise the window, show the close dialog (DESK-WIN-003) and return the user's answer, and close the window.
 - [ ] **DESK-LAY-006**: Where the feature `window` is on, the Tauri code shall implement the window trait, forward the window's events to the library and apply the library's answers, and shall hold no branch of its own on a rule of this segment.
 - [x] **DESK-LAY-007**: A test of a rule that depends on the window shall run against a fake implementation of the window trait and shall need no display and no Tauri crate.
 - [x] **DESK-LAY-008**: The window trait shall let the window report a request to close it, a navigation request, a request for a new window and that it ended, and shall let the library answer a request to close it, a navigation request and a request for a new window.
-- [ ] **DESK-LAY-009**: The capability set of DESK-WV-002 and the content security policy of DESK-WV-003 shall be values of the Tauri configuration, and a test shall read the configuration and hold them to those specs.
-- [ ] **DESK-LAY-010**: The crate `crates/cohost-desktop` shall hold `tauri.conf.json` beside its `Cargo.toml`.
+- [x] **DESK-LAY-009**: The capability set of DESK-WV-002 and the content security policy of DESK-WV-003 shall be values of the Tauri configuration, and a test shall read the configuration and hold them to those specs.
+- [x] **DESK-LAY-010**: The crate `crates/cohost-desktop` shall hold `tauri.conf.json` beside its `Cargo.toml`.
 
 ## Start and stop
 
@@ -69,7 +69,7 @@ In these specs, the *app* is the desktop app process; the *server* is the dashbo
 - [x] **DESK-HEAD-003**: While the app runs without a window, the full-surface listener and the LAN listener shall answer exactly as they do while a window is open.
 - [x] **DESK-HEAD-005**: When the window cannot be opened after the app made the unlock link of DESK-UNL-001, the app shall revoke that link (DSRV-EMB-024) and shall not print it.
 - [x] **DESK-HEAD-006**: When the webview ends without the user closing the window, including while the first load is still returning, the app shall treat the window as one that cannot be opened (DESK-HEAD-001).
-- [ ] **DESK-HEAD-007**: Where the app is built without the feature `window`, every attempt to open the window shall fail with the cause that the build has no window layer, so that the app takes the path of DESK-HEAD-001.
+- [x] **DESK-HEAD-007**: Where the app is built without the feature `window`, every attempt to open the window shall fail with the cause that the build has no window layer, so that the app takes the path of DESK-HEAD-001.
 - [x] **DESK-HEAD-008**: When the app falls back to running without a window while the server is in normal mode or in config recovery mode with cause `invalid-settings`, it shall write the unlock line of DASH-SHELL-UNL-001 to its standard output from a fresh link (DSRV-EMB-002).
 - [x] **DESK-HEAD-010**: When the app falls back to running without a window while the server is in config recovery mode with cause `damaged-store`, `newer-store` or `missing-key`, it shall write no unlock line (DSRV-EMB-014), as DESK-UNL-003 has it open the window without a link.
 - [x] **DESK-HEAD-009**: While the app runs without a window, which begins only after an attempt to open it failed or the webview ended (DESK-HEAD-001, DESK-HEAD-006), each time the server reports that normal mode started (DSRV-EMB-008) or that config recovery mode was entered with cause `invalid-settings` (DSRV-EMB-007, which also reports a change to that cause), the app shall write the unlock line of DASH-SHELL-UNL-001 to its standard output from a fresh link (DSRV-EMB-002).
@@ -77,28 +77,29 @@ In these specs, the *app* is the desktop app process; the *server* is the dashbo
 ## What the webview may do
 
 - [x] **DESK-WV-001**: The window shall navigate only to the origin of DESK-WIN-001; when a link or script would navigate it to any other address, the app shall instead open that address in the owner's default browser, through `wslview` when it exists and otherwise `xdg-open`, and leave the window where it is.
-- [ ] **DESK-WV-002**: The app shall register no native command for the window's page to call and shall grant the window an empty capability set, as a value of the Tauri configuration (DESK-LAY-009).
+- [x] **DESK-WV-002**: The app shall register no command of its own and no plugin, shall grant the window an empty capability set as a value of the Tauri configuration (DESK-LAY-009), and shall have no capability file, no permission manifest and no build script, so that the window's page can call no command.
 - [ ] **DESK-WV-003**: The app shall serve the window under a content security policy that allows scripts, styles, frames and fetches from the origin of DESK-WIN-001 alone, a WebSocket (`ws:`) to that origin, and `data:` and `blob:` sources for images and media only, as a value of the Tauri configuration (DESK-LAY-009).
 - [x] **DESK-WV-004**: When a link or script would navigate the window to an address whose scheme is neither `http` nor `https`, the app shall drop the navigation, open nothing and leave the window where it is.
 - [x] **DESK-WV-005**: If neither `wslview` nor `xdg-open` exists, or the one the app runs fails, then the app shall write one warning naming the cause and the address's origin to its log and change nothing else.
 - [x] **DESK-WV-006**: When a page asks for a new window (`window.open`, `target=_blank`), the app shall open no second window and shall treat the request as a navigation of the window to that address (DESK-WV-001, DESK-WV-004).
+- [ ] **DESK-WV-007**: The webview shall keep everything it stores in the directory `app/webview` below the data directory that DESK-PROC-019 resolves, so that a test run's lies under its temporary directory, and the library shall hand that directory to the window layer, which shall read no location from the environment.
 
 ## Build and distribution
 
-- [ ] **DESK-BLD-001**: When `mise run app:build` runs, it shall build the app inside a container image that holds the system packages Tauri needs and write the app as one AppImage, and shall install no package on the host system.
-- [ ] **DESK-BLD-002**: The AppImage written by `mise run app:build` shall bundle the webview's shared libraries.
-- [ ] **DESK-BLD-003**: When `mise run app` runs, it shall run the AppImage with its extract-and-run option, so that the app starts on a host with no FUSE library installed.
-- [ ] **DESK-BLD-004**: The container image, the Tauri CLI and the Rust toolchain that `mise run app:build` uses shall each be pinned in the repository.
-- [ ] **DESK-BLD-005**: When `mise run app` runs, it shall pass every argument after the task name to the AppImage, and shall exit with the status of the app.
-- [ ] **DESK-BLD-006**: When `mise run app` runs and the AppImage does not exist, it shall run `mise run app:build` first; when the AppImage exists, it shall not rebuild it.
-- [ ] **DESK-BLD-007**: `mise run app:build` shall write the AppImage to `build/app/cohost.AppImage`, a path the repository's ignore rules exclude, and `mise run app` shall run the AppImage at that path.
+- [x] **DESK-BLD-001**: When `mise run app:build` runs, it shall build the app inside a container image that holds the system packages Tauri needs and write the app as one AppImage, and shall install no package on the host system.
+- [x] **DESK-BLD-002**: The AppImage written by `mise run app:build` shall bundle the webview's shared libraries.
+- [x] **DESK-BLD-003**: When `mise run app` runs, it shall run the AppImage with its extract-and-run option, so that the app starts on a host with no FUSE library installed.
+- [x] **DESK-BLD-004**: The container image, the Tauri CLI and the Rust toolchain that `mise run app:build` uses shall each be pinned in the repository.
+- [x] **DESK-BLD-005**: When `mise run app` runs, it shall pass every argument after the task name to the AppImage, and shall exit with the status of the app.
+- [x] **DESK-BLD-006**: When `mise run app` runs and the AppImage does not exist, it shall run `mise run app:build` first; when the AppImage exists, it shall not rebuild it.
+- [x] **DESK-BLD-007**: `mise run app:build` shall write the AppImage to `build/app/cohost.AppImage`, a path the repository's ignore rules exclude, and `mise run app` shall run the AppImage at that path.
 - [D] **DESK-BLD-008**: Every build output of the repository (the TypeScript `dist/` directories and `*.tsbuildinfo` files, `services/dashboard/dist-ui/`, `target/`, `packages/bus/native/*.node`, and the docs site's `docs/.vitepress/dist` and `docs/.vitepress/cache`) shall be written under `build/`, in a subfolder per product.
-- [ ] **DESK-BLD-009**: When `mise run app:build` runs, it shall build the app with the cargo feature `window` on.
-- [ ] **DESK-BLD-010**: When `mise run app` runs, it shall build the dashboard UI and then the docs site before it runs the AppImage.
-- [ ] **DESK-BLD-011**: When `mise run app` runs, it shall run the AppImage with the repository root as its working directory, wherever in the repository the task is started.
-- [ ] **DESK-BLD-012**: The AppImage shall carry no copy of the dashboard UI bundle and none of the docs site, so that the server finds both under the checkout (DSRV-LOC-003).
-- [ ] **DESK-BLD-013**: When CI runs, it shall build the AppImage with `mise run app:build`.
-- [ ] **DESK-BLD-014**: When CI has built the AppImage, it shall start it with no display, as a test run with a seeded test root as the conformance suite starts the server (DSRV-LOC-001, DSRV-LOC-004, DSRV-LOC-019), so that it resolves no default location and builds no real Docker executor, and fail unless `GET /health` on the full-surface listener answers 200.
-- [ ] **DESK-BLD-015**: When CI has built the AppImage, it shall start it with no display, as a test run with a seeded test root as the conformance suite starts the server (DSRV-LOC-001, DSRV-LOC-004, DSRV-LOC-019), so that it resolves no default location and builds no real Docker executor, and fail unless the app has written the warning of DESK-HEAD-001 to standard error.
-- [ ] **DESK-BLD-016**: If the dashboard UI build fails when `mise run app` runs, then the task shall stop with that build's exit status and run no AppImage.
-- [ ] **DESK-BLD-017**: If the docs site build fails when `mise run app` runs, then the task shall write the warning `mise run app: the docs build failed (see above); starting the app anyway` to standard error and go on to run the AppImage.
+- [x] **DESK-BLD-009**: When `mise run app:build` runs, it shall build the app with the cargo feature `window` on.
+- [x] **DESK-BLD-010**: When `mise run app` runs, it shall build the dashboard UI and then the docs site before it runs the AppImage.
+- [x] **DESK-BLD-011**: When `mise run app` runs, it shall run the AppImage with the repository root as its working directory, wherever in the repository the task is started.
+- [x] **DESK-BLD-012**: The AppImage shall carry no copy of the dashboard UI bundle and none of the docs site, so that the server finds both under the checkout (DSRV-LOC-003).
+- [x] **DESK-BLD-013**: When CI runs, it shall build the AppImage with `mise run app:build`.
+- [x] **DESK-BLD-014**: When CI has built the AppImage, it shall start it with no display, as a test run with a seeded test root as the conformance suite starts the server (DSRV-LOC-001, DSRV-LOC-004, DSRV-LOC-019), so that it resolves no default location and builds no real Docker executor, and fail unless `GET /health` on the full-surface listener answers 200.
+- [x] **DESK-BLD-015**: When CI has built the AppImage, it shall start it with no display, as a test run with a seeded test root as the conformance suite starts the server (DSRV-LOC-001, DSRV-LOC-004, DSRV-LOC-019), so that it resolves no default location and builds no real Docker executor, and fail unless the app has written the warning of DESK-HEAD-001 to standard error.
+- [x] **DESK-BLD-016**: If the dashboard UI build fails when `mise run app` runs, then the task shall stop with that build's exit status and run no AppImage.
+- [x] **DESK-BLD-017**: If the docs site build fails when `mise run app` runs, then the task shall write the warning `mise run app: the docs build failed (see above); starting the app anyway` to standard error and go on to run the AppImage.

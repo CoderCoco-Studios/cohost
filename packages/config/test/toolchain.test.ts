@@ -421,8 +421,14 @@ const taskDefined = (names: Set<string>, ref: string): boolean => {
   const ph = /^([^<]*)<[^>]+>$/.exec(ref);
   return ph !== null && [...names].some((n) => n.startsWith(ph[1]!) && n.length > ph[1]!.length);
 };
+/**
+ * The one script that may run `cargo` directly: it is the body of `mise run app:build` and runs inside the app build image
+ * (docker/app-build), where there is no mise to run a task. Its task names are still checked.
+ */
+const RUNS_IN_THE_APP_BUILD_IMAGE = "scripts/app-build-in-container.sh";
+
 /** Unknown task names and direct pnpm/cargo commands in the shell scripts, the workflows, the Dockerfile and the dashboard's sources. */
-function commandProblems(files: [string, string][], names: Set<string>): string[] {
+function commandProblems(files: [string, string][], names: Set<string>, directOk: ReadonlySet<string> = new Set([RUNS_IN_THE_APP_BUILD_IMAGE])): string[] {
   const out: string[] = [];
   for (const [file, text] of files) {
     text.split("\n").forEach((line, i) => {
@@ -430,7 +436,7 @@ function commandProblems(files: [string, string][], names: Set<string>): string[
       const t = line.trimStart();
       if (t.startsWith("#") || t.startsWith("//") || t.startsWith("*")) return;
       const m = /(?:^|[\s;&|(`$"'])(pnpm|cargo)\s+([a-z-]+)/.exec(line);
-      if (m) out.push(`${file}:${i + 1}: runs ${m[1]} ${m[2]} directly; use a mise task`);
+      if (m && !directOk.has(file)) out.push(`${file}:${i + 1}: runs ${m[1]} ${m[2]} directly; use a mise task`);
     });
   }
   return out;
@@ -465,6 +471,11 @@ test("every task the shell scripts, the workflows, the Dockerfile and the dashbo
     "Dockerfile:1: mise.toml defines no task dev:nope",
   ]);
   assert.deepEqual(commandProblems([["scripts/install.sh", "mise watch --restart dev:<service>\n"]], names), [], "a placeholder matches the tasks it stands for");
+  // The exemption is that one file's, for the direct command only.
+  assert.ok(scripts.some(([p]) => p === RUNS_IN_THE_APP_BUILD_IMAGE), `${RUNS_IN_THE_APP_BUILD_IMAGE} is scanned`);
+  assert.deepEqual(commandProblems([[RUNS_IN_THE_APP_BUILD_IMAGE, "cargo tauri build\n"]], names), []);
+  assert.deepEqual(commandProblems([[RUNS_IN_THE_APP_BUILD_IMAGE, "mise run nope\n"]], names), [`${RUNS_IN_THE_APP_BUILD_IMAGE}:1: mise.toml defines no task nope`]);
+  assert.deepEqual(commandProblems([["scripts/other.sh", "cargo tauri build\n"]], names), ["scripts/other.sh:1: runs cargo tauri directly; use a mise task"]);
 });
 
 // @spec DEPLOY-TOOL-014

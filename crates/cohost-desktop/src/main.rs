@@ -26,57 +26,64 @@ impl Opener for Machine {
 }
 
 // @spec DSRV-LOC-007, DSRV-LOC-021, DSRV-LOC-022, DSRV-ORD-001, DSRV-LAY-002, DSRV-RTE-040, DSRV-RTE-041, DSRV-LOC-004, DSRV-LOC-015
-// @spec DSRV-PROC-002, DSRV-PROC-003, DSRV-PROC-004, DSRV-PROC-009, DSRV-PROC-011, DESK-LAY-001, DESK-PROC-001, DESK-PROC-019
+// @spec DSRV-PROC-002, DSRV-PROC-003, DSRV-PROC-004, DSRV-PROC-009, DSRV-PROC-011, DESK-LAY-001, DESK-LAY-002, DESK-PROC-001, DESK-PROC-019
 fn main() {
     let args = process_args();
     cohost_dashboard::locations::arm_process_defaults_binary_main_only();
-    let runtime = match tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("cohost: cannot start the runtime: {e}");
-            std::process::exit(1);
-        }
-    };
-    let status = cohost_dashboard::start::run_to_status(|| {
-        runtime.block_on(async {
-            let shutdown = match Shutdown::os_and_manual() {
-                Ok(s) => s,
-                Err(e) => {
-                    eprintln!("cohost: cannot handle signals: {e}");
-                    return 1;
-                }
-            };
-            run(
-                &args,
-                Deps {
-                    default_port: cohost_desktop::instance::schema_default_port(),
-                    given: given_from_process_env(),
-                    env: None,
-                    lan_host: None,
-                    log: cohost_dashboard::Log::Process,
-                    feed: FeedConfig {
-                        redis_url: process_test_run_redis_url(),
-                        ..FeedConfig::default()
+    // With the window layer the toolkit owns this (the main) thread and the closure runs on another; without it the closure runs here.
+    let status = cohost_desktop::run_with_window_layer(move |window| {
+        let runtime = match tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+        {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("cohost: cannot start the runtime: {e}");
+                return 1;
+            }
+        };
+        let status = cohost_dashboard::start::run_to_status(|| {
+            runtime.block_on(async {
+                let shutdown = match Shutdown::os_and_manual() {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("cohost: cannot handle signals: {e}");
+                        return 1;
+                    }
+                };
+                run(
+                    &args,
+                    Deps {
+                        default_port: cohost_desktop::instance::schema_default_port(),
+                        given: given_from_process_env(),
+                        env: None,
+                        lan_host: None,
+                        log: cohost_dashboard::Log::Process,
+                        feed: FeedConfig {
+                            redis_url: process_test_run_redis_url(),
+                            ..FeedConfig::default()
+                        },
+                        stack: Some(Arc::new(StackConfig::process)),
+                        window,
+                        opener: Arc::new(Machine),
+                        stdout: Arc::new(Stdout),
+                        stderr: Arc::new(Stderr),
+                        log_warn: Arc::new(warn_to_process_log),
+                        shutdown,
+                        probe_limit: Duration::from_millis(PROBE_TIMEOUT_MS),
+                        stop_limit: Duration::from_secs(STOP_TIMEOUT_SECS),
                     },
-                    stack: Some(Arc::new(StackConfig::process)),
-                    window: cohost_desktop::shell::no_window_layer(),
-                    opener: Arc::new(Machine),
-                    stdout: Arc::new(Stdout),
-                    stderr: Arc::new(Stderr),
-                    log_warn: Arc::new(warn_to_process_log),
-                    shutdown,
-                    probe_limit: Duration::from_millis(PROBE_TIMEOUT_MS),
-                    stop_limit: Duration::from_secs(STOP_TIMEOUT_SECS),
-                },
-            )
-            .await
-        })
+                )
+                .await
+            })
+        });
+        // The runtime is not dropped: a destructor would cancel its tasks, and a command a task waits for would be killed with it
+        // (DSRV-PROC-003, DSRV-PROC-009), and would wait for a blocking call that never returns (a close dialog nobody answers).
+        // The process ends right after; every log line was written as it was made.
+        std::mem::forget(runtime);
+        status
     });
-    // The process ends here without dropping the runtime: a destructor would cancel its tasks, and a command a task waits for would be
-    // killed with it (DSRV-PROC-003, DSRV-PROC-009). Every log line was written as it was made; the standard streams are flushed.
+    // The standard streams are flushed.
     {
         use std::io::Write;
         let _ = std::io::stdout().flush();

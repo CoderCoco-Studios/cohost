@@ -208,6 +208,67 @@ run = [
   'exec target/release/cohost ${usage_host:+--host "$usage_host"} ${usage_advanced:+--advanced}',
 ]
 
+# ------------------------------------------------------------------------------------------ the desktop app (desktop-app DESK-BLD-*)
+
+[tasks."app:build"]
+description = "Build the desktop app as an AppImage inside a container: build/app/cohost.AppImage"
+# The image is named by the hash of its Dockerfile and built only when absent; the build runs in it as the caller's user over the checkout, with
+# cargo's registry and target directory under build/app/cache (not the host's target/), so no package is installed on the host and no file of
+# the checkout is root's. The checkout is mounted read-only; only build/app (the AppImage and the cache) is writable. The build has the cargo
+# feature `window` on, runs with `--locked` and writes the AppImage (docker/app-build, scripts/app-build-in-container.sh).
+# @spec DESK-BLD-001, DESK-BLD-004, DESK-BLD-007, DESK-BLD-009
+dir = "{{config_root}}"
+run = '''
+set -eu
+tag="cohost-app-build:$(sha256sum docker/app-build/Dockerfile | cut -c1-16)"
+docker image inspect "$tag" >/dev/null 2>&1 || docker build --tag "$tag" docker/app-build
+mkdir -p build/app/cache
+docker run --rm --user "$(id -u):$(id -g)" --env HOME=/cache/home \
+  --volume "$PWD:/work:ro" --volume "$PWD/build/app:/work/build/app" --volume "$PWD/build/app/cache:/cache" --workdir /work \
+  "$tag" scripts/app-build-in-container.sh
+test -f build/app/cohost.AppImage
+'''
+
+[tasks.app]
+description = "Build and start the desktop app (the dashboard in a native window; it brings up the stack): --host <address> and --advanced"
+# Builds the dashboard UI and the docs site first (a failed UI build stops here with its status, a failed docs build only warns), builds the
+# AppImage only when build/app/cohost.AppImage is missing, and runs it from the checkout root with extract-and-run, so no FUSE library is
+# needed. Every argument after the task name reaches the app (DESK-PROC-001 accepts two and rejects the rest); `exec` makes the app the
+# task's process, so its status is the task's and an interrupt reaches its shutdown. Raw: the app may print to a terminal (DEPLOY-TOOL-024).
+# @spec DESK-BLD-003, DESK-BLD-005, DESK-BLD-006, DESK-BLD-007, DESK-BLD-010, DESK-BLD-011, DESK-BLD-016, DESK-BLD-017
+dir = "{{config_root}}"
+raw = true
+run = [
+  "mise run build:ui",
+  "mise run docs:build || echo 'mise run app: the docs build failed (see above); starting the app anyway' >&2",
+  "test -x build/app/cohost.AppImage || mise run app:build",
+  "APPIMAGE_EXTRACT_AND_RUN=1 exec build/app/cohost.AppImage",
+]
+
+# CI keeps the build image between runs (.github/workflows/app.yml): the image is named by the hash of its Dockerfile, so a loaded copy is the
+# image `app:build` looks for. Both tasks are no-ops when there is nothing to do.
+[tasks."app:image:load"]
+description = "Load the build image from build/app/image.tar.gz when that file exists"
+dir = "{{config_root}}"
+run = 'test ! -f build/app/image.tar.gz || gunzip --stdout build/app/image.tar.gz | docker load'
+
+[tasks."app:image:save"]
+description = "Save the build image to build/app/image.tar.gz"
+dir = "{{config_root}}"
+run = '''
+set -eu
+mkdir -p build/app
+docker save "cohost-app-build:$(sha256sum docker/app-build/Dockerfile | cut -c1-16)" | gzip > build/app/image.tar.gz
+'''
+
+# The AppImage started as CI starts it (DESK-BLD-014, DESK-BLD-015): no display, a test run over a seeded test root, as the conformance suite
+# starts the server; it needs the built UI and the built workspace the daemon seeds its store with.
+# @spec DESK-BLD-014, DESK-BLD-015
+[tasks."app:smoke"]
+description = "Start build/app/cohost.AppImage with no display as a test run and check /health, the headless warning and the status of a SIGTERM"
+depends = ["build"]
+run = "tsx scripts/dev/app-smoke.ts"
+
 [tasks."dashboard:unlock"]
 description = "Print a fresh unlock link for the running dashboard (the control token at a hidden prompt, or piped to standard input)"
 depends = ["build:native"]

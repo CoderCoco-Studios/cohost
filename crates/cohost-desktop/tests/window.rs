@@ -1,5 +1,5 @@
 //! The address the window opens on (DESK-WIN-001) and the opener the app uses for other addresses (DESK-WV-001).
-use cohost_desktop::window::{opener_command, window_url};
+use cohost_desktop::window::{opener_command, webview_directory, window_url};
 
 // @spec DESK-WIN-001
 #[test]
@@ -39,4 +39,13 @@ fn the_opener_is_wslview_when_it_exists_and_xdg_open_otherwise() {
 #[test]
 fn this_test_process_is_not_armed() {
     assert!(!cohost_dashboard::locations::armed());
+}
+
+// @spec DESK-WV-007
+#[test]
+fn the_webview_keeps_its_storage_in_app_webview_below_the_data_directory() {
+    assert_eq!(
+        webview_directory(std::path::Path::new("/data/cohost")),
+        std::path::PathBuf::from("/data/cohost/app/webview")
+    );
 }

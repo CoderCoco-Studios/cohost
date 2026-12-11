@@ -64,7 +64,9 @@ fn the_trait_is_object_safe_has_the_five_operations_and_the_four_events_and_a_fa
 fn the_windowless_build_fails_every_attempt_with_the_cause_that_it_has_no_window_layer() {
     let factory = no_window_layer();
     for _ in 0..3 {
-        let e = factory().err().expect("it fails");
+        let e = factory(std::path::Path::new("/webview"))
+            .err()
+            .expect("it fails");
         assert_eq!(e.0, NO_WINDOW_LAYER);
         assert!(e.0.contains("no window layer"));
     }
@@ -157,4 +159,50 @@ fn closing_the_window_ends_an_open_dialog_with_a_decline() {
     }
     window.close();
     assert_eq!(shown.join().unwrap(), DialogAnswer::Closed);
+}
+
+// @spec DESK-LAY-005, DESK-LAY-008
+#[test]
+fn closing_the_window_is_followed_by_one_end_event() {
+    struct Count(Mutex<u32>);
+    impl WindowEvents for Count {
+        fn on_close_requested(&self) -> CloseAnswer {
+            CloseAnswer::Allow
+        }
+        fn on_navigation(&self, _: &str) -> NavigationAnswer {
+            NavigationAnswer::Allow
+        }
+        fn on_new_window(&self, _: &str) -> NewWindowAnswer {
+            NewWindowAnswer::Deny
+        }
+        fn on_ended(&self) {
+            *self.0.lock().unwrap() += 1;
+        }
+    }
+    let (fake, _rx) = fake_window();
+    let events = Arc::new(Count(Mutex::new(0)));
+    let window: Arc<dyn Window> = Arc::new(fake);
+    window
+        .open("http://127.0.0.1:4100/", events.clone())
+        .unwrap();
+    window.close();
+    window.close();
+    assert_eq!(*events.0.lock().unwrap(), 1);
+}
+
+// @spec DESK-HEAD-007, DESK-LAY-002
+#[test]
+fn the_windowless_build_runs_the_work_on_the_calling_thread_with_the_factory_that_always_fails() {
+    let caller = std::thread::current().id();
+    let status = cohost_desktop::run_with_window_layer(move |factory| {
+        assert_eq!(std::thread::current().id(), caller);
+        match factory(std::path::Path::new("/webview")) {
+            Err(e) => {
+                assert_eq!(e.0, NO_WINDOW_LAYER);
+                7
+            }
+            Ok(_) => 0,
+        }
+    });
+    assert_eq!(status, 7);
 }

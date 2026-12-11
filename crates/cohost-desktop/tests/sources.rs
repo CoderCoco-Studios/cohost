@@ -28,10 +28,10 @@ fn sources() -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// The one module that may name the windowing toolkit: the adapter behind the cargo feature, `src/tauri_window.rs` (or a directory of that
+/// The one module that may name the windowing toolkit: the adapter behind the cargo feature, `src/window_layer.rs` (or a directory of that
 /// name). Every other module of the library reaches the window through the trait alone (DESK-LAY-004, DESK-LAY-006).
 fn is_adapter(p: &Path) -> bool {
-    let name = ["tauri", "_window"].concat();
+    let name = ["window", "_layer"].concat();
     let file = format!("{name}.rs");
     p.components().any(|c| {
         let part = c.as_os_str().to_string_lossy();
@@ -212,7 +212,7 @@ fn no_test_names_a_default_port_or_connects_to_a_fixed_port() {
 // @spec DESK-LAY-006
 #[test]
 fn only_a_module_file_or_a_directory_of_exactly_the_adapters_name_is_the_adapter() {
-    let name = ["tauri", "_window"].concat();
+    let name = ["window", "_layer"].concat();
     for yes in [
         format!("src/{name}.rs"),
         format!("src/{name}/mod.rs"),
@@ -398,7 +398,8 @@ fn the_manifest_names_exactly_the_expected_tables() {
             "[[bin]]",
             "[lib]",
             "[dependencies]",
-            "[dev-dependencies]"
+            "[dev-dependencies]",
+            "[features]"
         ],
         "no [[test]], [[example]], [[bench]] or second [[bin]]"
     );

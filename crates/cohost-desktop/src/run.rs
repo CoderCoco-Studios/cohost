@@ -42,7 +42,7 @@ use crate::shell::{
     CloseAnswer, CloseDialog, NavigationAnswer, NewWindowAnswer, Window, WindowEvents,
     WindowFactory,
 };
-use crate::window::{shown_address, window_url};
+use crate::window::{shown_address, webview_directory, window_url};
 use cohost_dashboard::args::DashboardFlags;
 use cohost_dashboard::embed::{
     RecoveryNotice, RecoveryNotify, Signal, UnlockRefused, Unlocker, resolve_data_dir, stored_port,
@@ -56,6 +56,7 @@ use cohost_dashboard::start::{
 };
 use cohost_dashboard::{Log, Options};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -146,6 +147,8 @@ impl WindowRaiser for Raiser {
 
 /// What the window's events and the run loop share.
 struct Shared {
+    /// The directory the webview keeps its storage in (DESK-WV-007), or why the data directory cannot be resolved.
+    webview_dir: Result<PathBuf, String>,
     policy: Mutex<Option<Policy>>,
     lan: Mutex<Option<LanPages>>,
     /// The shutdown was asked for: the window's end is no fallback, and a close is allowed.
@@ -344,7 +347,8 @@ fn attempt(
     shared: &Shared,
     events: Arc<dyn WindowEvents>,
 ) -> Result<Arc<dyn Window>, String> {
-    let window = factory().map_err(|e| e.0)?;
+    let directory = shared.webview_dir.clone()?;
+    let window = factory(&directory).map_err(|e| e.0)?;
     let (url, link, unlocker) = shared.first_url()?;
     let opened = window.open(&url, events).map_err(|e| match &link {
         Some(l) => without_link(&e.0, l),
@@ -506,6 +510,9 @@ pub async fn run(args: &[String], deps: Deps) -> i32 {
         stopped: stopping.clone(),
     });
     let shared = Arc::new(Shared {
+        webview_dir: resolve_data_dir(&given)
+            .map(|d| webview_directory(&d))
+            .map_err(|e| e.0),
         policy: Mutex::new(None),
         lan: Mutex::new(None),
         stopping,

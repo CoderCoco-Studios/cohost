@@ -211,7 +211,7 @@ const LISTENER_KEY_TASK = "config:listener-key";
 // @spec DEPLOY-TOOL-005
 test("mise.toml defines every task of the command surface, one dev:<service> per service but the dashboard", () => {
   const names = new Set(miseTasks().keys());
-  for (const n of ["install", "build:native", "build:ts", "build:ui", "build", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:conformance", "test:rust-example", "dev", "infra:up", "infra:down", "app", "dashboard:ui", "desktop-audio", "cohostctl", ...CONFIG_TASKS, LISTENER_KEY_TASK, "deliver", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "bench:config", "bench:store", "bench:control", "bench:dashboard", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
+  for (const n of ["install", "install:fetch", "build:native", "build:ts", "build:ui", "build", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:conformance", "test:rust-example", "dev", "infra:up", "infra:down", "app", "dashboard:ui", "desktop-audio", "cohostctl", ...CONFIG_TASKS, LISTENER_KEY_TASK, "deliver", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "bench:config", "bench:store", "bench:control", "bench:dashboard", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
     assert.ok(names.has(n), `task ${n}`);
   }
   for (const s of devServices) assert.ok(names.has(`dev:${s}`), `dev:${s}`);
@@ -262,7 +262,7 @@ function runLineProblems(name: string, line: string): string[] {
   const out: string[] = [];
   for (const seg of line.split(/&&|\|\||;|\n/)) {
     const words = seg.trim().replace(/^([A-Z_][A-Z0-9_]*=\S*\s+)+/, "").split(/\s+/);
-    if (words[0] === "pnpm" && !(words[1] === "install" && words.includes("--frozen-lockfile"))) out.push(`task ${name}: runs "${seg.trim()}"; pnpm is only the installer (pnpm install --frozen-lockfile)`);
+    if (words[0] === "pnpm" && !(words[1] === "install" && words.includes("--frozen-lockfile")) && !(words.length === 2 && words[1] === "fetch")) out.push(`task ${name}: runs "${seg.trim()}"; pnpm is only the installer (pnpm install --frozen-lockfile)`);
     if (words[0] === "npm" || words[0] === "npx" || words[0] === "yarn") out.push(`task ${name}: runs ${words[0]}`);
     if (/\bpnpm\s+(run|exec|--filter|-r|-C|--dir)\b/.test(seg)) out.push(`task ${name}: runs a pnpm script`);
   }
@@ -278,6 +278,9 @@ test("every task runs its tool directly, never a package.json script, and vite r
   assert.ok(runLineProblems("x", "pnpm build").length > 0);
   assert.ok(runLineProblems("x", "tsc -b && pnpm -r build").length > 0);
   assert.deepEqual(runLineProblems("install", "pnpm install --frozen-lockfile"), []);
+  assert.deepEqual(runLineProblems("install:fetch", "pnpm fetch"), []);
+  assert.ok(runLineProblems("x", "pnpm fetch --prod").length > 0, "pnpm fetch takes no arguments");
+  assert.ok(runLineProblems("x", "pnpm add x").length > 0);
   for (const name of ["build:ui", "dashboard:ui"]) {
     const t = task(name);
     assert.equal(rel(t.dir ?? ""), "services/dashboard", `${name} runs in services/dashboard`);
@@ -285,6 +288,16 @@ test("every task runs its tool directly, never a package.json script, and vite r
   }
   const dash = JSON.parse(readRepo("services/dashboard/package.json")) as { devDependencies?: Record<string, string> };
   assert.ok(dash.devDependencies?.vite, "vite is the dashboard package's devDependency");
+});
+
+// @spec DEPLOY-TOOL-026
+test("install:fetch runs pnpm fetch and then removes the install task's output, and declares no dependency, sources or outputs", () => {
+  const t = task("install:fetch");
+  assert.deepEqual(t.run, ["pnpm fetch", "rm -f node_modules/.modules.yaml"]);
+  assert.deepEqual(t.depends ?? [], []);
+  assert.equal(t.sources, undefined);
+  assert.equal(t.outputs, undefined);
+  assert.ok(task("install").outputs?.includes("node_modules/.modules.yaml"), "the file it removes is the install task's output");
 });
 
 // @spec DEPLOY-TOOL-007
@@ -865,6 +878,36 @@ test("the Dockerfile's stages: toolchain from debian with mise, native with Rust
   assert.match(runtime, /^FROM node:\S+-trixie-slim AS runtime$/m);
   assert.match(runtime, /COPY --from=build \/app \/app/);
   assert.doesNotMatch(runtime, /mise|cargo|zig/i);
+});
+
+// @spec DEPLOY-IMG-001, DEPLOY-IMG-009
+test("the build stage fetches the lockfile's packages after copying only the lockfile and the workspace file, and before the sources; build:ts follows, with no --force", () => {
+  const code = nonComment(readRepo("Dockerfile"));
+  const start = code.search(/^FROM toolchain AS build$/m);
+  const end = code.search(/^FROM \S+ AS runtime$/m);
+  const ins = code.slice(start, end).replace(/\\\n/g, " ").split("\n").filter(Boolean);
+  const at = (re: RegExp) => ins.findIndex((i) => re.test(i));
+  const tools = at(/^RUN mise install --locked node pnpm$/), fetch = at(/^RUN .*mise run install:fetch$/);
+  const packages = at(/^COPY packages /), services = at(/^COPY services /), buildTs = at(/^RUN .*mise run build:ts$/);
+  assert.ok(tools >= 0 && fetch > tools, "install:fetch follows the tool install");
+  const between = ins.slice(tools + 1, fetch);
+  assert.equal(between.length, 1, "one instruction between the tool install and the fetch");
+  assert.match(between[0]!, /^COPY pnpm-lock\.yaml pnpm-workspace\.yaml \.\/$|^COPY pnpm-workspace\.yaml pnpm-lock\.yaml \.\/$/, "only the lockfile and the workspace file are copied");
+  assert.ok(packages > fetch && services > fetch, "packages/ and services/ are copied after the fetch");
+  assert.ok(buildTs > packages && buildTs > services, "build:ts runs after the sources are copied");
+  assert.match(ins[fetch]!, /MISE_TASK_RUN_AUTO_INSTALL=false mise run install:fetch$/);
+  assert.doesNotMatch(code.slice(start, end), /--force/, "no forced task run");
+});
+
+// @spec DEPLOY-IMG-010
+test("the Dockerfile keeps pnpm's store at its default location: no cache mount, --store-dir or store-moving variable", () => {
+  const code = nonComment(readRepo("Dockerfile")).replace(/\\\n/g, " ");
+  const start = code.search(/^FROM toolchain AS build$/m);
+  const end = code.search(/^FROM \S+ AS runtime$/m);
+  const build = code.slice(start, end);
+  for (const i of build.split("\n").filter((l) => /^RUN .*(install:fetch|build:ts)/.test(l))) assert.doesNotMatch(i, /--mount=type=cache/, i);
+  assert.doesNotMatch(code, /--store-dir|store-dir/i);
+  assert.doesNotMatch(code, /\b(PNPM_HOME|PNPM_STORE_DIR|PNPM_CONFIG_\w+|npm_config_\w+|XDG_DATA_HOME|XDG_CACHE_HOME)\b/);
 });
 
 // @spec DEPLOY-IMG-007

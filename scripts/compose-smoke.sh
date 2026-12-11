@@ -71,11 +71,11 @@ if [ $fail -eq 0 ]; then
   fi
 fi
 
-# The onnxruntime-node binaries (DEPLOY-IMG-007, DEPLOY-IMG-008): in a built service image, which holds every service's code, only the
-# linux/x64 directory is left under the package's bin/napi-v*/, and services/ears can load the package. The checks override the
+# The onnxruntime-node binaries (DEPLOY-IMG-007, DEPLOY-IMG-008) and the pnpm store (DEPLOY-IMG-010): in a built service image, which holds every service's code, only the
+# linux/x64 directory is left under the package's bin/napi-v*/, and services/ears can load the package, and the image holds no pnpm store (the build stage's, outside /app). The checks override the
 # entrypoint of an already built service and start no service. The service is the first named one built from the root Dockerfile
 # (mouth and redis are not).
-# @spec DEPLOY-IMG-007, DEPLOY-IMG-008
+# @spec DEPLOY-IMG-007, DEPLOY-IMG-008, DEPLOY-IMG-010
 if [ $fail -eq 0 ]; then
   img=""
   for s in "${SERVICES[@]}"; do case "$s" in mouth|redis) ;; *) img=$s; break ;; esac; done
@@ -91,6 +91,7 @@ if [ $fail -eq 0 ]; then
       process.exit(left.length > 0 && left.every((x) => x === "linux/x64") ? 0 : 1);'
     if left=$(dc run --rm --no-deps -T --entrypoint node "$img" -e "$onnx"); then echo "ok   onnxruntime-node keeps only linux/x64 ($left)"; else echo "FAIL onnxruntime-node binaries: ${left:-the listing failed (see above)}"; fail=1; fi
     if dc run --rm --no-deps -T --entrypoint node -w /app/services/ears "$img" -e 'require("onnxruntime-node")'; then echo "ok   services/ears loads onnxruntime-node"; else echo "FAIL services/ears cannot load onnxruntime-node"; fail=1; fi
+    if dc run --rm --no-deps -T --entrypoint sh "$img" -c 'test ! -e /root/.local/share/pnpm && test ! -e /root/.cache/pnpm'; then echo "ok   the image holds no store of pnpm's"; else echo "FAIL the image holds a store of pnpm's (/root/.local/share/pnpm or /root/.cache/pnpm)"; fail=1; fi
   fi
 fi
 exit $fail

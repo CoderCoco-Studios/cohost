@@ -30,9 +30,10 @@ export function smokeFailures(o: Observed): string[] {
 /**
  * What runs in the container: the AppImage unpacked (as extract-and-run does) and its `AppRun` run, with the directories its `AppRun` puts on
  * `PATH` (`usr/bin`, `usr/sbin`, `usr/games`, `bin`, `sbin`) that the bundle does not hold made, because a test run refuses a `PATH` entry it cannot resolve (the stack's executor, DSRV-LOC-001).
- * `$0` is the AppImage and the arguments are the app's.
+ * `$0` is the AppImage and the arguments are the app's. The container's `PATH` is the daemon's, which holds no `sh`, so the script names its own tools
+ * and hands the app the daemon's `PATH` again.
  */
-const UNPACK_AND_RUN = 'd=$(mktemp -d) && (cd "$d" && "$0" --appimage-extract >/dev/null && mkdir -p squashfs-root/usr/bin squashfs-root/usr/sbin squashfs-root/usr/games squashfs-root/bin squashfs-root/sbin) && exec "$d/squashfs-root/AppRun" "$@"';
+const UNPACK_AND_RUN = 'P=$PATH; PATH=/usr/bin:/bin; d=$(mktemp -d) && (cd "$d" && "$0" --appimage-extract >/dev/null && mkdir -p squashfs-root/usr/bin squashfs-root/usr/sbin squashfs-root/usr/games squashfs-root/bin squashfs-root/sbin) && PATH=$P exec "$d/squashfs-root/AppRun" "$@"';
 
 const quote = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
 
@@ -58,7 +59,7 @@ export function wrapperScript(appImage: string, image: string, tmp: string): str
     '  case "$name" in PATH|HOME|_|PWD|SHLVL|OLDPWD) ;; *) args="$args --env $name" ;; esac',
     "done",
     `exec docker run --rm --network host --user "$(id -u):$(id -g)" --workdir "$PWD" --env PATH="$APP_PATH" --env HOME=/home/cohost-smoke --env APPIMAGE_EXTRACT_AND_RUN=1 $args \\`,
-    `  --volume ${quote(tmp)}:${quote(tmp)} --volume ${quote(dir)}:${quote(dir)}:ro ${quote(image)} sh -c ${quote(UNPACK_AND_RUN)} ${quote(appImage)} "$@"`,
+    `  --volume ${quote(tmp)}:${quote(tmp)} --volume ${quote(dir)}:${quote(dir)}:ro ${quote(image)} /bin/sh -c ${quote(UNPACK_AND_RUN)} ${quote(appImage)} "$@"`,
     "",
   ].join("\n");
 }

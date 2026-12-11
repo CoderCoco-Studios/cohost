@@ -3,8 +3,8 @@
 mod common;
 use axum::http::{HeaderMap, HeaderValue, Method};
 use cohost_dashboard::access::{
-    BAD_LINK_PAGE, SESSION_COOKIE, UnlockLinks, authorize, new_session, session_cookie,
-    session_valid, unlock_base, unlock_line,
+    BAD_LINK_PAGE, Gate, SESSION_COOKIE, SessionCell, UnlockLinks, authorize, handle_unlock,
+    new_session, nonce_of_link, session_cookie, session_valid, unlock_base, unlock_line,
 };
 use cohost_dashboard::listeners::{ListenerOptions, Listeners, Timeouts, start_listeners};
 use cohost_dashboard::routes::{self, App};
@@ -865,4 +865,80 @@ async fn a_store_failure_in_the_gate_is_a_500_whose_body_is_the_error_as_node_pr
     .await;
     assert_eq!(r.status, 500);
     assert_eq!(r.text(), "StoreError: the bearer checker is stopped");
+}
+
+// ------------------------------------------------------------------------------------------------------------------- DSRV-EMB-023
+
+/// Answers `GET /unlock?n=<query>` the way a mode's gate does, and returns the status.
+async fn open_link(gate: &Gate, links: &UnlockLinks, query: &str) -> u16 {
+    let target = cohost_dashboard::guards::parse_target(&format!("/unlock?n={query}")).unwrap();
+    let answer = handle_unlock(gate, links, &Method::GET, &HeaderMap::new(), &target)
+        .await
+        .expect("the unlock route answers");
+    answer.map_or(500, |r| r.status().as_u16())
+}
+
+// @spec DSRV-EMB-023
+#[tokio::test]
+async fn a_link_is_redeemed_only_once_the_answer_carried_a_session_cookie() {
+    let dir = tempfile::tempdir().unwrap();
+    let cell = SessionCell::default();
+    let gate = Gate::for_recovery(dir.path().to_path_buf(), cell.clone());
+    let links = UnlockLinks::new();
+    // A cause that allows no session between making the link and loading it: the answer is the bad-link page and the link is not redeemed.
+    let n = links.issue().unwrap();
+    assert_eq!(open_link(&gate, &links, &n).await, 400);
+    assert!(!links.redeemed(&n), "no cookie was set");
+    // With a key the same kind of link is answered with the cookie and is redeemed.
+    cell.set(Some(KEY));
+    let n = links.issue().unwrap();
+    assert!(!links.redeemed(&n));
+    assert_eq!(open_link(&gate, &links, &n).await, 303);
+    assert!(links.redeemed(&n));
+}
+
+// @spec DSRV-EMB-023
+#[tokio::test]
+async fn only_the_most_recent_64_redemptions_are_remembered() {
+    let dir = tempfile::tempdir().unwrap();
+    let cell = SessionCell::default();
+    cell.set(Some(KEY));
+    let gate = Gate::for_recovery(dir.path().to_path_buf(), cell);
+    let links = UnlockLinks::new();
+    let mut all = Vec::new();
+    for _ in 0..70 {
+        let n = links.issue().unwrap();
+        assert_eq!(open_link(&gate, &links, &n).await, 303);
+        all.push(n);
+    }
+    assert!(!links.redeemed(&all[0]), "the oldest fell out");
+    assert!(!links.redeemed(&all[5]));
+    assert!(links.redeemed(&all[6]), "the 64th most recent stays");
+    assert!(links.redeemed(&all[69]));
+}
+
+// @spec DSRV-EMB-023, DSRV-EMB-024
+#[test]
+fn text_that_is_no_exact_link_of_a_nonce_names_nothing_redeemed() {
+    let links = UnlockLinks::new();
+    let n = links.issue().unwrap();
+    let base = "http://127.0.0.1:1";
+    let encoded: String = n.bytes().map(|b| format!("%{b:02X}")).collect();
+    for bad in [
+        format!("{base}/unlock?n={n}&x=1"),
+        format!("{base}/unlock?n={n}#frag"),
+        format!("{base}/unlock?n={encoded}"),
+    ] {
+        let named = nonce_of_link(&bad).map(str::to_string);
+        assert!(named.as_deref() != Some(n.as_str()), "{bad}");
+        assert!(!links.redeemed(named.as_deref().unwrap_or("")));
+        if let Some(named) = named {
+            links.revoke(&named);
+        }
+        assert_eq!(links.unused(), 1, "revoke did nothing for {bad}");
+    }
+    assert_eq!(
+        nonce_of_link(&format!("{base}/unlock?n={n}")),
+        Some(n.as_str())
+    );
 }

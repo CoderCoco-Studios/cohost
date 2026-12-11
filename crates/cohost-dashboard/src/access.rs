@@ -93,7 +93,19 @@ fn cookie_text(headers: &HeaderMap) -> Option<String> {
 struct Nonces {
     /// Oldest first, each with the time it stops being accepted.
     held: VecDeque<(String, i64)>,
+    /// The most recent nonces whose link `/unlock` answered with a session cookie, newest last; bounded.
+    redeemed: VecDeque<String>,
     base: Option<String>,
+}
+
+/// How many redeemed nonces are remembered, for `UnlockLinks::redeemed`.
+const REDEEMED_KEPT: usize = 64;
+
+/// The nonce of a link of DASH-SHELL-UNL-001 (`.../unlock?n=<nonce>`), none for text that is no such link.
+pub fn nonce_of_link(link: &str) -> Option<&str> {
+    link.rsplit_once("/unlock?n=")
+        .map(|(_, n)| n)
+        .filter(|n| !n.is_empty())
 }
 
 /// The nonces of the unlock link: 32 random bytes each, accepted once within 10 minutes, at most 16 unused (DASH-SHELL-UNL-002).
@@ -124,6 +136,7 @@ impl UnlockLinks {
             max,
             state: Mutex::new(Nonces {
                 held: VecDeque::new(),
+                redeemed: VecDeque::new(),
                 base: None,
             }),
         }
@@ -163,6 +176,31 @@ impl UnlockLinks {
             s.held.remove(i).map_or(0, |(_, until)| until)
         };
         (self.now)() <= until
+    }
+
+    /// Records that the server answered `nonce`'s link with a session cookie; only the most recent `REDEEMED_KEPT` are kept.
+    pub fn mark_redeemed(&self, nonce: &str) {
+        let mut s = lock(&self.state);
+        s.redeemed.push_back(nonce.to_string());
+        while s.redeemed.len() > REDEEMED_KEPT {
+            s.redeemed.pop_front();
+        }
+    }
+
+    /// Whether `/unlock` answered `nonce`'s link with a session cookie (`mark_redeemed`): true from then on (for the most recent
+    /// `REDEEMED_KEPT` nonces), false for one that is unused, expired, revoked, refused a session or unknown.
+    pub fn redeemed(&self, nonce: &str) -> bool {
+        lock(&self.state)
+            .redeemed
+            .iter()
+            .any(|r| same_bytes(r.as_bytes(), nonce.as_bytes()))
+    }
+
+    /// Makes an unused nonce unusable; a nonce already accepted stays accepted.
+    pub fn revoke(&self, nonce: &str) {
+        let mut s = lock(&self.state);
+        s.held
+            .retain(|(held, _)| !same_bytes(held.as_bytes(), nonce.as_bytes()));
     }
 
     /// The full-surface address and port links name, set once the listener is bound (DASH-SHELL-UNL-001, DASH-SHELL-UNL-006).
@@ -516,6 +554,9 @@ pub async fn handle_unlock(
                 Ok(s) => s,
                 Err(e) => return Some(Err(Fail::Error(format!("Error: {e}")))),
             };
+            if let Some(n) = target.param("n") {
+                links.mark_redeemed(n);
+            }
             Some(redirect_home(Some(session_set_cookie(
                 &session,
                 SESSION_MAX_AGE,

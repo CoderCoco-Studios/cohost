@@ -347,6 +347,87 @@ async fn the_unlock_line_is_withheld_in_normal_mode_and_in_recovery_mode_and_wri
     assert!(!rig.log.text().contains("/unlock?n="), "{}", rig.log.text());
 }
 
+// ------------------------------------------------------------------------------------------------------------------- DSRV-EMB-023, -024
+
+// @spec DSRV-EMB-023, DSRV-EMB-024
+#[tokio::test]
+async fn a_link_is_reported_redeemed_once_the_server_accepted_it_and_a_revoked_link_is_unusable_in_both_modes()
+ {
+    let rig = usable();
+    let (mut o, _t, _n) = rig.start_options();
+    o.options.withhold_unlock_line = true;
+    let Started::Running(running) = start_dashboard(o).await else {
+        panic!("{}", rig.log.text());
+    };
+    let unlocker = running.handle.unlocker();
+    let (used, revoked, untouched) = (
+        unlocker.link().unwrap(),
+        unlocker.link().unwrap(),
+        unlocker.link().unwrap(),
+    );
+    assert!(!unlocker.redeemed(&used) && !unlocker.redeemed(&revoked));
+    assert_eq!(get(rig.port, &path_of(&used)).await.status, 303);
+    assert!(unlocker.redeemed(&used));
+    assert!(!unlocker.redeemed(&untouched));
+    assert!(!unlocker.redeemed("not a link"));
+    unlocker.revoke(&revoked);
+    assert!(!unlocker.redeemed(&revoked));
+    let r = get(rig.port, &path_of(&revoked)).await;
+    assert_ne!(r.status, 303);
+    assert!(r.header("set-cookie").is_none());
+    assert!(!unlocker.redeemed(&revoked));
+    // A link already redeemed stays redeemed after a revoke; one never made here is not redeemed.
+    unlocker.revoke(&used);
+    assert!(unlocker.redeemed(&used));
+    assert_eq!(get(rig.port, &path_of(&untouched)).await.status, 303);
+    running.handle.stop().await;
+
+    let rig = Arc::new(damaged(Cause::Invalid));
+    let (mut o, trigger, mut notices) = rig.start_options();
+    o.options.withhold_unlock_line = true;
+    let running = tokio::spawn(start_dashboard(o));
+    let RecoveryNotice::Entered { unlocker, .. } = notices.next().await.notice else {
+        panic!("not an entry");
+    };
+    let (used, revoked) = (unlocker.link().unwrap(), unlocker.link().unwrap());
+    assert_eq!(get(rig.port, &path_of(&used)).await.status, 303);
+    assert!(unlocker.redeemed(&used));
+    unlocker.revoke(&revoked);
+    assert_ne!(get(rig.port, &path_of(&revoked)).await.status, 303);
+    assert!(!unlocker.redeemed(&revoked));
+    trigger.fire();
+    let _ = running.await;
+}
+
+// @spec DSRV-EMB-023, DSRV-EMB-024
+#[tokio::test]
+async fn one_modes_unlocker_neither_reports_nor_revokes_the_other_modes_link() {
+    let rig = Arc::new(damaged(Cause::Invalid));
+    let (mut o, _t, mut notices) = rig.start_options();
+    o.options.withhold_unlock_line = true;
+    let starting = tokio::spawn(start_dashboard(o));
+    let RecoveryNotice::Entered {
+        unlocker: recovery, ..
+    } = notices.next().await.notice
+    else {
+        panic!("not an entry");
+    };
+    let recovery_link = recovery.link().unwrap();
+    fix_invalid(rig.port).await;
+    let Started::Running(running) = starting.await.unwrap() else {
+        panic!("{}", rig.log.text());
+    };
+    let normal = running.handle.unlocker();
+    let normal_link = normal.link().unwrap();
+    assert!(!normal.redeemed(&recovery_link) && !recovery.redeemed(&normal_link));
+    // The other mode's revoke does nothing: the link still opens and is then reported by its own mode only.
+    recovery.revoke(&normal_link);
+    assert_eq!(get(rig.port, &path_of(&normal_link)).await.status, 303);
+    assert!(normal.redeemed(&normal_link));
+    assert!(!recovery.redeemed(&normal_link));
+    running.handle.stop().await;
+}
+
 // ------------------------------------------------------------------------------------------------------------------- DSRV-EMB-002
 
 // @spec DSRV-EMB-002

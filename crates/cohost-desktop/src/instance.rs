@@ -239,7 +239,7 @@ pub async fn ask_to_raise(
     found: &FoundApp,
     data_dir: Result<PathBuf, LocationRefused>,
     limit: Duration,
-    stderr: &mut dyn Write,
+    stderr: &mut (dyn Write + Send),
 ) -> i32 {
     let outcome = async {
         let nonce = nonce_header(data_dir)?;

@@ -208,6 +208,12 @@ impl Handle {
         self.listeners.lan_pages.count()
     }
 
+    /// The LAN page count as a value the caller can keep and read from where it has no handle (the close rule of an app's window reads it
+    /// on the window's own thread).
+    pub fn lan_page_counter(&self) -> crate::listeners::LanPages {
+        self.listeners.lan_pages.clone()
+    }
+
     /// The avatar model store and the applied view the server built at start (DSRV-RTE-084).
     pub fn models(&self) -> &Arc<AvatarModels> {
         &self.models
@@ -766,6 +772,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
     let unlocker = {
         let (app, flag, base) = (Arc::downgrade(&app), ended.clone(), base.clone());
         let (counted, counted_flag) = (app.clone(), ended.clone());
+        let (redeem_app, revoke_app) = (app.clone(), app.clone());
         Unlocker::new(
             move || {
                 let app = app
@@ -778,7 +785,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
                     .map_err(|e| UnlockRefused::Random(e.to_string()))?;
                 // The run may have ended while the nonce was made: no link is handed out then, and the nonce is dropped.
                 if flag.load(Ordering::SeqCst) {
-                    app.links.consume(Some(&nonce));
+                    app.links.revoke(&nonce);
                     return Err(UnlockRefused::Ended);
                 }
                 Ok(unlock_url(&base, &nonce))
@@ -788,6 +795,23 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
                     .upgrade()
                     .filter(|_| !counted_flag.load(Ordering::SeqCst))
                     .map_or(0, |a| a.links.unused())
+            },
+            {
+                let app = redeem_app;
+                move |link: &str| {
+                    app.upgrade().is_some_and(|a| {
+                        crate::access::nonce_of_link(link).is_some_and(|n| a.links.redeemed(n))
+                    })
+                }
+            },
+            {
+                let app = revoke_app;
+                move |link: &str| {
+                    if let (Some(a), Some(n)) = (app.upgrade(), crate::access::nonce_of_link(link))
+                    {
+                        a.links.revoke(n);
+                    }
+                }
             },
         )
     };

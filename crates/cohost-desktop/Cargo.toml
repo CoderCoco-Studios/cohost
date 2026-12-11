@@ -24,6 +24,10 @@ getrandom = "0.4.4"
 
 [dev-dependencies]
 cohost-store = { path = "../cohost-store" }
+cohost-bus = { path = "../cohost-bus" }
+cohost-control = { path = "../cohost-control" }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }
+tokio-tungstenite = "0.30.0"
+futures-util = "0.3.34"

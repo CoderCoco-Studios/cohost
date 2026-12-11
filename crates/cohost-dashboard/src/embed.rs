@@ -159,17 +159,36 @@ impl std::error::Error for UnlockRefused {}
 pub struct Unlocker {
     link: Arc<dyn Fn() -> Result<String, UnlockRefused> + Send + Sync>,
     unused: Arc<dyn Fn() -> usize + Send + Sync>,
+    redeemed: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+    revoke: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
 impl Unlocker {
     pub(crate) fn new(
         link: impl Fn() -> Result<String, UnlockRefused> + Send + Sync + 'static,
         unused: impl Fn() -> usize + Send + Sync + 'static,
+        redeemed: impl Fn(&str) -> bool + Send + Sync + 'static,
+        revoke: impl Fn(&str) + Send + Sync + 'static,
     ) -> Self {
         Unlocker {
             link: Arc::new(link),
             unused: Arc::new(unused),
+            redeemed: Arc::new(redeemed),
+            revoke: Arc::new(revoke),
         }
+    }
+
+    /// Whether a link this unlocker made was redeemed: true once the server accepted its nonce at `/unlock` (DSRV-EMB-023), false for a link
+    /// not yet used, revoked, expired, made by another mode, or text that is no link.
+    // @spec DSRV-EMB-023
+    pub fn redeemed(&self, link: &str) -> bool {
+        (self.redeemed)(link)
+    }
+
+    /// Makes a link this unlocker made, and nobody used, unusable (DSRV-EMB-024); a link already redeemed is unchanged.
+    // @spec DSRV-EMB-024
+    pub fn revoke(&self, link: &str) {
+        (self.revoke)(link);
     }
 
     /// A fresh link, or the refusal; a refusal makes no nonce.

@@ -3,6 +3,8 @@
 //! named temporary directory, every port is one nothing holds, and an order is made by a channel, never by a sleep.
 //! Copied in small from `crates/cohost-dashboard/tests/{common,recovery_site,embedding}`.
 #![allow(dead_code)]
+pub mod fake_window;
+pub mod rig;
 use cohost_dashboard::args::DashboardFlags;
 use cohost_dashboard::embed::{AppHandler, RecoveryNotice};
 use cohost_dashboard::feed::FeedConfig;
@@ -328,7 +330,12 @@ impl Drop for Fake {
 }
 
 pub async fn fake(reply: Reply) -> Fake {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    fake_at(0, reply).await
+}
+
+/// The same on `port` (0 for any free one).
+pub async fn fake_at(port: u16, reply: Reply) -> Fake {
+    let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let (tx, requests) = unbounded_channel();
     let reply = Arc::new(reply);
@@ -387,4 +394,102 @@ pub fn http(status: &str, headers: &[(&str, &str)], body: &str) -> Vec<u8> {
         body.len()
     );
     t.into_bytes()
+}
+
+/// A raw request with a body and `Connection: close`.
+pub async fn raw_body(
+    port: u16,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> Resp {
+    let mut t = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n");
+    for (k, v) in headers {
+        t += &format!("{k}: {v}\r\n");
+    }
+    t += &format!(
+        "Content-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    s.write_all(t.as_bytes()).await.unwrap();
+    s.write_all(body).await.unwrap();
+    let mut buf = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(20), s.read_to_end(&mut buf)).await;
+    parse_response(&buf)
+}
+
+/// Fixes the two invalid keys of the store that `site(true)` breaks, through recovery mode's listener: the server then starts normal mode.
+pub async fn fix_invalid(port: u16) {
+    let auth = format!("Bearer {TOKEN}");
+    for path in ["llm.retired_key", "llm.temperature"] {
+        let state: serde_json::Value =
+            serde_json::from_slice(&body_of(&raw(port, "GET", "/recovery", &[]).await)).unwrap();
+        let body = json!({"etag": state["etag"], "path": path}).to_string();
+        let r = raw_body(
+            port,
+            "POST",
+            "/recovery/reset",
+            &[
+                ("content-type", "application/json"),
+                ("authorization", &auth),
+            ],
+            body.as_bytes(),
+        )
+        .await;
+        assert_eq!(r.status, 200, "{}", r.text());
+    }
+}
+
+/// Holds `port` on loopback without ever accepting, so that a bind of it fails and a probe of it is never answered.
+pub fn occupy(port: u16) -> std::net::TcpListener {
+    std::net::TcpListener::bind(("127.0.0.1", port)).expect("the port is free to occupy")
+}
+
+/// Every file under `dir` with its size and modification time, to see that nothing was written.
+pub fn listing(dir: &Path) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
+    fn walk(dir: &Path, out: &mut Vec<(PathBuf, u64, std::time::SystemTime)>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in entries {
+            let e = e.unwrap();
+            let m = e.metadata().unwrap();
+            if m.is_dir() {
+                walk(&e.path(), out);
+            } else {
+                out.push((e.path(), m.len(), m.modified().unwrap()));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, &mut out);
+    out.sort();
+    out
+}
+
+/// The body of a response, with chunked framing removed when the head says it is chunked.
+pub fn body_of(r: &Resp) -> Vec<u8> {
+    if !r
+        .head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
+        return r.body.clone();
+    }
+    let (mut out, mut rest) = (Vec::new(), r.body.as_slice());
+    loop {
+        let Some(line_end) = rest.windows(2).position(|w| w == b"\r\n") else {
+            return out;
+        };
+        let size = usize::from_str_radix(String::from_utf8_lossy(&rest[..line_end]).trim(), 16)
+            .unwrap_or(0);
+        if size == 0 {
+            return out;
+        }
+        let start = line_end + 2;
+        out.extend_from_slice(&rest[start..start + size]);
+        rest = &rest[start + size + 2..];
+    }
 }

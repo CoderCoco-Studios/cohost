@@ -36,6 +36,8 @@ In these specs, the *crate* is `crates/cohost-dashboard`; the *app* is the deskt
 - [x] **DSRV-EMB-020**: The listeners of normal mode and of config recovery mode shall not give an upgrade request whose path begins `/app/` to the handler, and shall answer it as the full-surface listener answers an upgrade request for any path other than `/ws` and `/avatar/ws`: 403 where the Host or Origin rule refuses it, otherwise 400 (DSRV-WS-003).
 - [x] **DSRV-EMB-021**: When the handler for the paths under `/app/` returns an answer, the server shall send it without the `content-length`, `transfer-encoding`, `connection`, `keep-alive` and `upgrade` headers the handler set, framing the answer and deciding the connection as it does for any other answer.
 - [x] **DSRV-EMB-022**: If the handler for the paths under `/app/` returns a status below 200, then the server shall answer the request with the 500 it gives a request that failed.
+- [x] **DSRV-EMB-023**: When the caller asks whether a link it made was redeemed, the library shall report true once the server answered that link with a session cookie, and false for a link not yet used, revoked, expired, refused a session, or made by another mode's unlocker.
+- [x] **DSRV-EMB-024**: When the caller revokes a link it made that has not been redeemed, the server shall refuse that link's nonce from then on and leave every other link and a redeemed link unchanged.
 
 ## Parity
 

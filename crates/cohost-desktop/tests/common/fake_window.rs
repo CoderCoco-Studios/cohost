@@ -1,0 +1,298 @@
+//! A fake implementation of the window trait (DESK-LAY-007): no display and no Tauri crate. It records every operation in order on a
+//! channel, answers as it is told, redeems an unlock link the way a webview does (by requesting it from the server), and lets a test play
+//! the window's events (a close, a navigation, a new-window request, the end).
+#![allow(dead_code)]
+use cohost_desktop::lifecycle::DialogAnswer;
+use cohost_desktop::shell::{CloseDialog, Window, WindowError, WindowEvents, WindowFactory};
+use std::collections::VecDeque;
+use std::io::{Read, Write};
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Op {
+    Made,
+    /// `open(first_url)` was called.
+    Open(String),
+    Load(String),
+    Raise,
+    Dialog(CloseDialog),
+    /// The dialog returned this answer.
+    DialogAnswered(DialogAnswer),
+    Close,
+}
+
+pub struct Behavior {
+    /// The factory fails with this cause.
+    pub factory_fails: Option<String>,
+    /// `open` fails with this cause.
+    pub open_fails: Option<String>,
+    /// The failure of `open` quotes the first URL.
+    pub echo_url: bool,
+    /// A load of an unlock link requests it from the server, as a webview does; false leaves it unredeemed.
+    pub redeem: bool,
+    /// Every `load` fails with this cause.
+    pub load_fails: Option<String>,
+    /// The window ends (`on_ended`) inside `open`, before it returns.
+    pub end_in_open: bool,
+    /// `open` waits for `release` before it loads anything.
+    pub gate: bool,
+    /// The factory waits for `release_factory` after it recorded `Made`.
+    pub factory_gate: bool,
+}
+
+impl Default for Behavior {
+    fn default() -> Self {
+        Behavior {
+            factory_fails: None,
+            open_fails: None,
+            echo_url: false,
+            redeem: true,
+            load_fails: None,
+            end_in_open: false,
+            gate: false,
+            factory_gate: false,
+        }
+    }
+}
+
+struct Inner {
+    behavior: Mutex<Behavior>,
+    ops: UnboundedSender<Op>,
+    log: Mutex<Vec<Op>>,
+    events: Mutex<Option<Arc<dyn WindowEvents>>>,
+    /// The dialog's answers, in order; with none left the dialog waits for `answer_dialog`.
+    scripted: Mutex<VecDeque<DialogAnswer>>,
+    answers_tx: Mutex<Sender<DialogAnswer>>,
+    answers_rx: Mutex<Receiver<DialogAnswer>>,
+    release_tx: Mutex<Sender<()>>,
+    release_rx: Mutex<Receiver<()>>,
+    factory_tx: Mutex<Sender<()>>,
+    factory_rx: Mutex<Receiver<()>>,
+    /// A dialog is showing and waits for an answer.
+    dialog_open: std::sync::atomic::AtomicBool,
+}
+
+/// The window the factory hands out, one per `FakeWindow`.
+#[derive(Clone)]
+pub struct FakeWindow(Arc<Inner>);
+
+pub fn fake_window() -> (FakeWindow, UnboundedReceiver<Op>) {
+    let (ops, rx) = unbounded_channel();
+    let (answers_tx, answers_rx) = channel();
+    let (release_tx, release_rx) = channel();
+    let (factory_tx, factory_rx) = channel();
+    (
+        FakeWindow(Arc::new(Inner {
+            behavior: Mutex::new(Behavior::default()),
+            ops,
+            log: Mutex::new(Vec::new()),
+            events: Mutex::new(None),
+            scripted: Mutex::new(VecDeque::new()),
+            answers_tx: Mutex::new(answers_tx),
+            answers_rx: Mutex::new(answers_rx),
+            release_tx: Mutex::new(release_tx),
+            release_rx: Mutex::new(release_rx),
+            factory_tx: Mutex::new(factory_tx),
+            factory_rx: Mutex::new(factory_rx),
+            dialog_open: std::sync::atomic::AtomicBool::new(false),
+        })),
+        rx,
+    )
+}
+
+/// What a webview does with an unlock link: requests it from the server. The answer is ignored; the server records the redemption.
+fn request(url: &str) {
+    let Some(rest) = url
+        .strip_prefix("http://")
+        .filter(|_| url.contains("/unlock?n="))
+    else {
+        return;
+    };
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    if let Ok(mut s) = std::net::TcpStream::connect(host) {
+        let _ = write!(
+            s,
+            "GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+        );
+        let mut sink = Vec::new();
+        let _ = s.read_to_end(&mut sink);
+    }
+}
+
+impl FakeWindow {
+    pub fn set(&self, f: impl FnOnce(&mut Behavior)) {
+        f(&mut self.0.behavior.lock().unwrap());
+    }
+
+    /// The factory of the window: records `Made` and hands out this window, or fails.
+    pub fn factory(&self) -> WindowFactory {
+        let me = self.clone();
+        Arc::new(move || {
+            me.record(Op::Made);
+            if me.0.behavior.lock().unwrap().factory_gate {
+                let _ =
+                    me.0.factory_rx
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(30));
+            }
+            match me.0.behavior.lock().unwrap().factory_fails.clone() {
+                Some(cause) => Err(WindowError(cause)),
+                None => Ok(Arc::new(me.clone()) as Arc<dyn Window>),
+            }
+        })
+    }
+
+    fn record(&self, op: Op) {
+        self.0.log.lock().unwrap().push(op.clone());
+        let _ = self.0.ops.send(op);
+    }
+
+    /// Every operation so far, in order.
+    pub fn ops(&self) -> Vec<Op> {
+        self.0.log.lock().unwrap().clone()
+    }
+
+    /// The answers the dialog gives, one for each time it is shown.
+    pub fn script_dialog(&self, answers: &[DialogAnswer]) {
+        self.0
+            .scripted
+            .lock()
+            .unwrap()
+            .extend(answers.iter().copied());
+    }
+
+    /// Answers a dialog that is waiting.
+    pub fn answer_dialog(&self, a: DialogAnswer) {
+        let _ = self.0.answers_tx.lock().unwrap().send(a);
+    }
+
+    /// Lets an `open` that is held at the gate go on.
+    pub fn release(&self) {
+        let _ = self.0.release_tx.lock().unwrap().send(());
+    }
+
+    /// Lets a factory that is held at its gate go on.
+    pub fn release_factory(&self) {
+        let _ = self.0.factory_tx.lock().unwrap().send(());
+    }
+
+    /// The events the library handed over with `open`, to play the window's side.
+    pub fn events(&self) -> Arc<dyn WindowEvents> {
+        self.0
+            .events
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("the window was opened")
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.0.events.lock().unwrap().is_some()
+    }
+}
+
+impl Window for FakeWindow {
+    fn open(&self, first_url: &str, events: Arc<dyn WindowEvents>) -> Result<(), WindowError> {
+        *self.0.events.lock().unwrap() = Some(events.clone());
+        self.record(Op::Open(first_url.to_string()));
+        let (gate, fails, echo, redeem, end) = {
+            let b = self.0.behavior.lock().unwrap();
+            (
+                b.gate,
+                b.open_fails.clone(),
+                b.echo_url,
+                b.redeem,
+                b.end_in_open,
+            )
+        };
+        if gate {
+            let _ = self
+                .0
+                .release_rx
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(30));
+        }
+        if let Some(cause) = fails {
+            return Err(WindowError(if echo {
+                format!("{cause} (the url was {first_url})")
+            } else {
+                cause
+            }));
+        }
+        if redeem {
+            request(first_url);
+        }
+        if end {
+            events.on_ended();
+        }
+        Ok(())
+    }
+
+    fn load(&self, address: &str) -> Result<(), WindowError> {
+        self.record(Op::Load(address.to_string()));
+        let (fails, redeem) = {
+            let b = self.0.behavior.lock().unwrap();
+            (b.load_fails.clone(), b.redeem)
+        };
+        if let Some(c) = fails {
+            return Err(WindowError(c));
+        }
+        if redeem {
+            request(address);
+        }
+        Ok(())
+    }
+
+    fn raise(&self) {
+        self.record(Op::Raise);
+    }
+
+    fn show_close_dialog(&self, dialog: &CloseDialog) -> DialogAnswer {
+        self.record(Op::Dialog(dialog.clone()));
+        let answer = match self.0.scripted.lock().unwrap().pop_front() {
+            Some(a) => a,
+            None => {
+                self.0.dialog_open.store(true, Ordering::SeqCst);
+                let a = self
+                    .0
+                    .answers_rx
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(30))
+                    .unwrap_or(DialogAnswer::Closed);
+                self.0.dialog_open.store(false, Ordering::SeqCst);
+                a
+            }
+        };
+        self.record(Op::DialogAnswered(answer));
+        answer
+    }
+
+    /// Ends a dialog that is open, which then returns `Closed` (the contract of `Window::close`).
+    fn close(&self) {
+        self.record(Op::Close);
+        if self.0.dialog_open.load(Ordering::SeqCst) {
+            let _ = self.0.answers_tx.lock().unwrap().send(DialogAnswer::Closed);
+        }
+    }
+}
+
+/// Waits (bounded) for the next operation that satisfies `want`, skipping the others.
+pub async fn next_op(rx: &mut UnboundedReceiver<Op>, want: impl Fn(&Op) -> bool) -> Op {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let op = rx.recv().await.expect("the window's channel is open");
+            if want(&op) {
+                return op;
+            }
+        }
+    })
+    .await
+    .expect("the operation happened within 30 s")
+}

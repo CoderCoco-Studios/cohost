@@ -25,6 +25,7 @@ Adding or removing a dependency is the one thing that is not a task: run `pnpm a
 | Task | What it does |
 | --- | --- |
 | `install` | `pnpm install --frozen-lockfile`; skipped while `pnpm-lock.yaml` and the `package.json` files are unchanged |
+| `install:fetch` | `pnpm fetch`, then removes `node_modules/.modules.yaml` so the next `install` runs: fills pnpm's store from the lockfile alone. The `Dockerfile` runs it before it copies the sources; a person has no use for it |
 | `build:native` | Builds `crates/cohost-bus-node` with `cargo build --release` and copies the library to `packages/bus/native/cohost-bus.linux-x64-gnu.node`. `@cohost/bus` cannot be imported without it, so every task that starts a host program depends on it. Skipped while no Rust source changed |
 | `build:ts` | `install`, then `tsc -b`: every package and service, incrementally |
 | `build:ui` | `build:ts` (the UI imports `@cohost/shared/head-rotation`, which resolves to the built `packages/shared/dist/`), then the dashboard's web UI into `services/dashboard/dist-ui/`; skipped while `services/dashboard/ui` and `packages/shared/src` are unchanged |

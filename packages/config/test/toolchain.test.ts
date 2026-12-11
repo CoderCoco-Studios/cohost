@@ -297,7 +297,7 @@ test("install:fetch runs pnpm fetch and then removes the install task's output, 
   assert.deepEqual(t.depends ?? [], []);
   assert.equal(t.sources, undefined);
   assert.equal(t.outputs, undefined);
-  assert.ok(task("install").outputs?.includes("node_modules/.modules.yaml"), "the file it removes is the install task's output");
+  assert.deepEqual(task("install").outputs, ["node_modules/.modules.yaml"], "the file it removes is the install task's output");
 });
 
 // @spec DEPLOY-TOOL-007

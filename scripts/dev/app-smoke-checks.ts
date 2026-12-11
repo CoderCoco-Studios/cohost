@@ -31,9 +31,9 @@ export function smokeFailures(o: Observed): string[] {
  * What runs in the container: the AppImage unpacked (as extract-and-run does) and its `AppRun` run, with the directories its `AppRun` puts on
  * `PATH` (`usr/bin`, `usr/sbin`, `usr/games`, `bin`, `sbin`) that the bundle does not hold made, because a test run refuses a `PATH` entry it cannot resolve (the stack's executor, DSRV-LOC-001).
  * `$0` is the AppImage and the arguments are the app's. The container's `PATH` is the daemon's, which holds no `sh`, so the script names its own tools
- * and hands the app the daemon's `PATH` again (`AppRun` starts with `env bash`, which that `PATH` cannot find, so bash is named too).
+ * and hands the app the daemon's `PATH` again (`AppRun` starts with `env bash` and calls `dirname` and `readlink` before it sets `PATH`, which the daemon's `PATH` cannot find: bash is named by path, and the few system tools it needs are linked into the unpacked `usr/bin`, a directory under the temporary directory, so the app's `PATH` still names nothing outside it).
  */
-const UNPACK_AND_RUN = 'P=$PATH; PATH=/usr/bin:/bin; d=$(mktemp -d) && (cd "$d" && "$0" --appimage-extract >/dev/null && mkdir -p squashfs-root/usr/bin squashfs-root/usr/sbin squashfs-root/usr/games squashfs-root/bin squashfs-root/sbin) && PATH=$P exec /bin/bash "$d/squashfs-root/AppRun" "$@"';
+const UNPACK_AND_RUN = 'P=$PATH; PATH=/usr/bin:/bin; d=$(mktemp -d) && (cd "$d" && "$0" --appimage-extract >/dev/null && mkdir -p squashfs-root/usr/bin squashfs-root/usr/sbin squashfs-root/usr/games squashfs-root/bin squashfs-root/sbin && for t in dirname readlink basename cat sed grep uname id ls env; do ln -s "/usr/bin/$t" "squashfs-root/usr/bin/$t" 2>/dev/null || :; done) && PATH="$d/squashfs-root/usr/bin:$P" exec /bin/bash "$d/squashfs-root/AppRun" "$@"';
 
 const quote = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
 

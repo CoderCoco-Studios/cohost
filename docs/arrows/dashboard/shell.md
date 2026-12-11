@@ -118,12 +118,12 @@ Orientation:
 |----------|----------|-------------|----------|------|
 | Web page | DASH-SHELL-UI-001 to DASH-SHELL-UI-033 (20 IDs) | 20 | 0 | 0 |
 | Access dialog | DASH-SHELL-ACC-001 to DASH-SHELL-ACC-012 | 12 | 0 | 0 |
-| Unlock link (UNL) | DASH-SHELL-UNL-001 to DASH-SHELL-UNL-013 | 13 | 0 | 0 |
+| Unlock link (UNL) | DASH-SHELL-UNL-001 to DASH-SHELL-UNL-013 | 7 | 5 | 1 |
 | Navigation and shortcuts | DASH-SHELL-NAV-001 to DASH-SHELL-NAV-004 | 4 | 0 | 0 |
 | Theme | DASH-SHELL-THEME-001 to DASH-SHELL-THEME-011 | 11 | 0 | 0 |
 | Accessibility and layout | DASH-SHELL-A11Y-001 to DASH-SHELL-A11Y-008 | 8 | 0 | 0 |
 
-**Summary:** 70 specs: 64 implemented, 5 deferred, 1 gap.
+**Summary:** 68 specs: 62 implemented, 5 deferred, 1 gap.
 
 ## Coverage notes
 

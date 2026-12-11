@@ -111,7 +111,7 @@ The infrastructure runs in containers; the services run on your host and are reb
    mise run app
    ```
 
-   The [dashboard](../guide/operate/dashboard.md) is a host process. It builds the page and the docs first, and the app itself the first time (minutes), then opens the dashboard in a window, already unlocked. With no window it prints a one-time unlock link to its terminal (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`): open it to unlock that browser, or enter the control token when the page asks. The port is the setting `dashboard.port` (3000 by default).
+   The [dashboard](../guide/operate/dashboard.md) is a host process. It builds the page and the docs first, and the app itself the first time and after an update (minutes), then opens the dashboard in a window, already unlocked. With no window it prints a one-time unlock link to its terminal (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`): open it to unlock that browser, or enter the control token when the page asks. The port is the setting `dashboard.port` (3000 by default).
 
 To work on one service, start only that one:
 

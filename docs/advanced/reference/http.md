@@ -102,7 +102,7 @@ The two `GET /options/...` routes are served on the full dashboard only. They fe
 
 ## Dashboard: unlock
 
-The unlock link lets the owner's browser act with the control token without the token being pasted into it. When the dashboard starts, in normal mode and in config recovery mode for invalid settings, it prints one line to its terminal (its standard output, never `data/logs/dashboard.log` and never the bus):
+The unlock link lets the owner's browser act with the control token without the token being pasted into it. When cohost runs without a window (no display, or a window that cannot open), in normal mode and in config recovery mode for invalid settings, `mise run app` prints one line to its terminal (its standard output, never `data/logs/dashboard.log` and never the bus); when the window opens, no line is printed and the window is already unlocked:
 
 ```text
 Unlock this browser: http://127.0.0.1:3000/unlock?n=<nonce>

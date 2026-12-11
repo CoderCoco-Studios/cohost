@@ -324,10 +324,11 @@ test("Lock in a browser the unlock link unlocked sends POST /unlock/forget and t
 });
 
 // @spec DASH-SHELL-ACC-003
-test("the control token's dialog points at the unlock link printed in the terminal", async () => {
+test("the control token's dialog points at an unlock link printed in the terminal when cohost runs without a window", async () => {
   const { app } = mount();
   void ask(app, "control");
-  await within(dlg()).findByText(/unlock link printed in the terminal running/);
+  await within(dlg()).findByText(/unlock link, printed by/);
+  assert.match(dlg().textContent!, /mise run app<?.*when it runs without a window/);
   assert.match(dlg().textContent!, /mise run dashboard:unlock/);
 });
 

@@ -9,7 +9,7 @@ The desktop app: one Rust process built with Tauri that runs the dashboard's ser
 ## Orientation
 
 - Design: [desktop-app-design.md](../intent/desktop-app/desktop-app-design.md), with the HLD's Native layer and tenets 12 and 14.
-- Cross-segment edges: the server, its gate, its listeners and config recovery mode are the dashboard segment's (`DASH-SRV-*`, `DASH-HOST-*`, `DASH-SHELL-UNL-*`); the app cites them and decides none of them. `mise run app` is the one start command: the `dashboard` task is gone, and deployment's start-task specs (DEPLOY-HOST-001 and DEPLOY-HOST-006 retired, DEPLOY-HOST-002 retired earlier, DEPLOY-TOOL-025), DASH-SHELL-ACC-010, the design text and the docs name `mise run app`.
+- Cross-segment edges: the server, its gate, its listeners and config recovery mode are the dashboard segment's (`DASH-SRV-*`, `DASH-HOST-*`, `DASH-SHELL-UNL-*`); the app cites them and decides none of them. `mise run app` is the one start command; deployment's start-task specs (DEPLOY-HOST-001, -002 and -006 are retired; DEPLOY-TOOL-025), DASH-SHELL-ACC-010, the design text and the docs name it.
 
 ## References
 
@@ -48,4 +48,4 @@ Made with the layout specs:
 - The raise nonce file is in `data/app/`, which no Compose service mounts: DEPLOY-COMPOSE-039.
 - The standalone `cohost-dashboard` binary is not kept: the dashboard crate is a library, and its safety arm has one caller, this crate's `main` (dashboard-server DSRV-LAY-001, DSRV-LOC-007, DSRV-LOC-021, DSRV-ORD-001, DSRV-ORD-002).
 
-Made with the cutover, which makes `mise run app` the one start command: DEPLOY-HOST-001 and DEPLOY-HOST-006 are retired (DESK-BLD-010, DESK-BLD-016 and DESK-BLD-017 hold what they required), DEPLOY-TOOL-025 and DASH-SHELL-ACC-010 name `mise run app`, and so do the deployment, host and dashboard design text and the docs pages that named the old task.
+The start command is `mise run app`: DEPLOY-HOST-001 and DEPLOY-HOST-006 are retired (DESK-BLD-006, DESK-BLD-010, DESK-BLD-016 and DESK-BLD-017 hold what they required), DEPLOY-TOOL-025 and DASH-SHELL-ACC-010 name it, and so do the deployment, host and dashboard design text and the docs pages.

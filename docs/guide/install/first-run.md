@@ -58,7 +58,7 @@ Mock mode means my answers are canned echoes and my voice is silence. Think of i
    mise run app
    ```
 
-   It builds the dashboard page and the documentation first, and the first time it also builds the app in a container, which takes minutes. Then a window opens with the dashboard in it, already unlocked, so you never type the control token.
+   It builds the dashboard page and the documentation first, and the first time (and the first time after you update cohost) it also builds the app in a container, which takes minutes. Then a window opens with the dashboard in it, already unlocked, so you never type the control token.
 
 4. If no window opens (your PC has no display, or the window cannot open), cohost warns you, keeps running without one, and prints a line `Unlock this browser: http://127.0.0.1:3000/unlock?n=...`. Open that [unlock link](../../start/glossary.md#unlock-link) in your browser. It works once, within 10 minutes, and opens the dashboard with this browser unlocked, so you never type the control token. If the link has expired, `mise run dashboard:unlock` prints a fresh one. You can instead open `http://localhost:3000` and, when the Access dialog asks for a token, paste the control token from your password manager.
 

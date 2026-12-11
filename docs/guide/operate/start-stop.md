@@ -35,7 +35,7 @@ Press **Stop stack** on the **Stack** card and confirm. Every container stops, i
 
 After a successful Stop, a **Run consolidation pass** button appears. It tidies the co-host's viewer notes and is optional; see [After a stream](after-stream.md).
 
-Stopping the stack leaves cohost running; stop it by closing its window (it asks first when a page on another machine is connected) or with Ctrl+C in its terminal. After a reboot, Docker starts the containers again on its own, but they wait for their credentials until you start the dashboard or run `mise run deliver`; see [After a reboot](settings.md#after-a-reboot).
+Stopping the stack leaves cohost running; stop it by closing its window (it asks first when a page is connected through the LAN listener) or with Ctrl+C in its terminal. After a reboot, Docker starts the containers again on its own, but they wait for their credentials until you start the dashboard or run `mise run deliver`; see [After a reboot](settings.md#after-a-reboot).
 
 ## Restart one part, or all of them
 

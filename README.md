@@ -23,7 +23,7 @@ mise run app
 
 The installer prints two things once: the recovery key of your settings store
 and the control token, cohost's one lock. Keep both in your password manager.
-`mise run app` opens the dashboard in a window, already unlocked (the first run
+`mise run app` opens the dashboard in a window, already unlocked (the first run, and the first after an update,
 builds the app and takes minutes; with no window it prints an unlock link,
 `Unlock this browser: http://127.0.0.1:3000/unlock?n=...`, for your browser).
 Press Launch. To reach mock mode, edit no file: on the Services

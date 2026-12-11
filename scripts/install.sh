@@ -272,7 +272,7 @@ Done. Next:
   0. Open a new shell, so the mise activate line applies and the project's tools and tasks are on its path,
      or activate mise in this one:  eval "\$(~/.local/bin/mise activate ${shell_name})"
   1. Keep the recovery key and the control token printed above in your password manager.
-  2. mise run app                      # start cohost on this machine; the first run builds the app (minutes) and it opens the dashboard in a window
+  2. mise run app                      # start cohost on this machine; the first run (and the first after an update) builds the app (minutes) and it opens the dashboard in a window
   3. in the window (it opens unlocked), or with no window by the unlock link the app prints (or ${url} and enter the control token
      when asked), set your values on the Settings screen (models, voice, Twitch channel, OBS host, API keys, ...), then press Launch
 ${port_note:+${port_note}

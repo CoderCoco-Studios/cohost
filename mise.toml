@@ -194,9 +194,13 @@ description = "Build the desktop app as an AppImage inside a container: build/ap
 # The image is named by the hash of its Dockerfile and built only when absent; the build runs in it as the caller's user over the checkout, with
 # cargo's registry and target directory under build/app/cache (not the host's target/), so no package is installed on the host and no file of
 # the checkout is root's. The checkout is mounted read-only; only build/app (the AppImage and the cache) is writable. The build has the cargo
-# feature `window` on, runs with `--locked` and writes the AppImage (docker/app-build, scripts/app-build-in-container.sh).
-# @spec DESK-BLD-001, DESK-BLD-004, DESK-BLD-007, DESK-BLD-009
+# feature `window` on, runs with `--locked` and writes the AppImage (docker/app-build, scripts/app-build-in-container.sh). Like `docs:build`, it
+# declares what it builds from and what it writes, so mise skips it while the AppImage is newer than every source and `mise run -f app:build`
+# forces a rebuild.
+# @spec DESK-BLD-001, DESK-BLD-004, DESK-BLD-006, DESK-BLD-007, DESK-BLD-009
 dir = "{{config_root}}"
+sources = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**", "docker/app-build/**", "scripts/app-build-in-container.sh"]
+outputs = ["build/app/cohost.AppImage"]
 run = '''
 set -eu
 tag="cohost-app-build:$(sha256sum docker/app-build/Dockerfile | cut -c1-16)"
@@ -209,10 +213,10 @@ test -f build/app/cohost.AppImage
 '''
 
 [tasks.app]
-description = "Start cohost: build the UI, the docs and (when missing) the desktop app, then run it (the dashboard in a native window): --host <address> and --advanced"
-# Builds the dashboard UI and the docs site first (a failed UI build stops here with its status, a failed docs build only warns), builds the
-# AppImage only when build/app/cohost.AppImage is missing, and runs it from the checkout root with extract-and-run, so no FUSE library is
-# needed. Every argument after the task name reaches the app (DESK-PROC-001 accepts two and rejects the rest); `exec` makes the app the
+description = "Start cohost: build the UI, the docs and (when out of date) the desktop app, then run it (the dashboard in a native window): --host <address> and --advanced"
+# Builds the dashboard UI and the docs site first (a failed UI build stops here with its status, a failed docs build only warns), runs
+# `app:build` (which mise skips while the AppImage is newer than what it is built from; a failed build stops here with its status), and runs the
+# AppImage from the checkout root with extract-and-run, so no FUSE library is needed. Every argument after the task name reaches the app (DESK-PROC-001 accepts two and rejects the rest); `exec` makes the app the
 # task's process, so its status is the task's and an interrupt reaches its shutdown. Raw: the app may print to a terminal (DEPLOY-TOOL-024).
 # @spec DESK-BLD-003, DESK-BLD-005, DESK-BLD-006, DESK-BLD-007, DESK-BLD-010, DESK-BLD-011, DESK-BLD-016, DESK-BLD-017
 dir = "{{config_root}}"
@@ -220,7 +224,7 @@ raw = true
 run = [
   "mise run build:ui",
   "mise run docs:build || echo 'mise run app: the docs build failed (see above); starting the app anyway' >&2",
-  "test -x build/app/cohost.AppImage || mise run app:build",
+  "mise run app:build",
   "APPIMAGE_EXTRACT_AND_RUN=1 exec build/app/cohost.AppImage",
 ]
 

@@ -86,7 +86,7 @@ export function TokenForm({ kind, action, rejected, onStored, onCancel }: TokenF
       ) : null}
       <p className="help">{UNLOCKS[kind]}</p>
       <p className="help">The <code>{env}</code> you keep in your password manager. Set a new one with <code>mise run config:token</code> on the machine that runs cohost.</p>
-      <p className="help">Or open the unlock link printed in the terminal running <code>mise run app</code> (a fresh one: <code>mise run dashboard:unlock</code>): it unlocks this browser without the token.</p>
+      <p className="help">Or open an unlock link, printed by <code>mise run app</code> in its terminal when it runs without a window (a fresh one: <code>mise run dashboard:unlock</code>): it unlocks this browser without the token.</p>
 
       <div>
         <label className="label" htmlFor={`${id}-field`}>{label}</label>

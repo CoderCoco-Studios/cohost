@@ -38,7 +38,7 @@ By the end of this page you will have the real stack running: a language model a
 
    Running the installer again keeps the store, the key and the token you have, and prints neither again. Backups of the store, moving to a new machine and bringing in settings files from an older install are on [Settings, backups and recovery](../operate/settings.md) ([bringing in settings files from an older install](../operate/settings.md#bringing-in-settings-files-from-an-older-install)).
 
-3. Start cohost. It is the one program you start yourself, and you start it before anything else. The first time it builds the app in a container, which takes minutes.
+3. Start cohost. It is the one program you start yourself, and you start it before anything else. The first time, and the first time after you update cohost, it builds the app in a container, which takes minutes.
 
    ```bash
    mise run app

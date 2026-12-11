@@ -206,7 +206,7 @@ test("compose-smoke.sh no longer expects a compose dashboard", () => {
 // @spec DEPLOY-IMG-004, DEPLOY-IMG-005
 test(".dockerignore keeps data/ (the settings store, its backups and the projections) and the build outputs out of the build context, names no .env, and keeps the examples in", () => {
   const lines = readFileSync(root(".dockerignore"), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
-  for (const f of ["node_modules", "**/dist", ".git", "data", "**/*.tsbuildinfo", "**/*.log", "**/*.node", "target"]) assert.ok(lines.includes(f), `${f} is excluded`);
+  for (const f of ["node_modules", "**/dist", ".git", "data", "**/*.tsbuildinfo", "**/*.log", "**/*.node", "target", "build", ".claude", "docs", "graphify-out"]) assert.ok(lines.includes(f), `${f} is excluded`);
   assert.ok(!lines.some((l) => /(^|\/)\.env\b/.test(l)), "no .env pattern: there is no such file (DEPLOY-REPO-008)");
   assert.ok(!lines.some((l) => l === "config" || l === "config/*" || (/example/.test(l) && !l.startsWith("!"))), "the config/*.example.* files stay in the context");
 });

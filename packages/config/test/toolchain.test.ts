@@ -867,6 +867,25 @@ test("the Dockerfile's stages: toolchain from debian with mise, native with Rust
   assert.doesNotMatch(runtime, /mise|cargo|zig/i);
 });
 
+// @spec DEPLOY-IMG-007
+test("the build stage deletes onnxruntime-node's other platforms' binaries in a RUN of its own after build:ts, and fails the build when linux/x64 is absent or nothing was deleted", () => {
+  const code = nonComment(readRepo("Dockerfile"));
+  const start = code.search(/^FROM toolchain AS build$/m);
+  const end = code.search(/^FROM \S+ AS runtime$/m);
+  assert.ok(start >= 0 && end > start, "the build stage precedes the runtime stage");
+  const instructions = code.slice(start, end).replace(/\\\n/g, " ").split("\n").filter(Boolean);
+  const buildTs = instructions.findIndex((i) => /^RUN .*mise run build:ts\b/.test(i));
+  const prune = instructions.findIndex((i) => /^RUN .*onnxruntime-node/.test(i));
+  assert.ok(buildTs >= 0, "the build stage runs build:ts");
+  assert.ok(prune > buildTs, "a RUN that names onnxruntime-node follows the build:ts RUN");
+  assert.doesNotMatch(instructions[buildTs]!, /onnxruntime-node/, "the deletion is a RUN of its own, not part of build:ts");
+  const run = instructions[prune]!;
+  assert.match(run, /napi-v\*/, "the napi version is matched by a glob");
+  assert.match(run, /linux\/x64/, "linux/x64 is the one kept");
+  assert.match(run, /\brm\b|-delete\b/, "a filesystem command deletes");
+  assert.ok((run.match(/exit 1/g) ?? []).length >= 2, "one failure exit for an absent linux/x64, one for nothing deleted");
+});
+
 // @spec DEPLOY-TOOL-022
 test("the test tasks run through test-env.sh, which gives the run temporary data and config directories and removes them", () => {
   for (const name of ["test", "test:only", "test:file", "test:launch", "test:live", "test:conformance"]) {

@@ -137,11 +137,33 @@ fn library_code_names_no_arm_and_no_windowing_crate() {
         "names the arm",
         |p| !is_binary_main(p),
     );
-    none_of_in(
-        &[["ta", "uri"].concat(), ["webk", "it"].concat()],
-        "names a windowing toolkit outside the adapter module",
-        |p| !is_adapter(p),
-    );
+    // The adapter module is the one place that names the toolkit. `lib.rs` must declare that module and re-export its one entry point, so
+    // those two lines, exactly, are the only other text that may hold the module's name (the toolkit's own crate names stay out of it).
+    let declaration = |p: &Path, line: &str| {
+        p.ends_with("src/lib.rs")
+            && [
+                format!("pub mod {};", ["tauri", "_window"].concat()),
+                format!(
+                    "pub use {}::run_with_window_layer;",
+                    ["tauri", "_window"].concat()
+                ),
+            ]
+            .contains(&line.trim().to_string())
+    };
+    for (p, text) in sources().into_iter().filter(|(p, _)| !is_adapter(p)) {
+        let text: String = text
+            .lines()
+            .filter(|l| !declaration(&p, l))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for needle in [["ta", "uri"].concat(), ["webk", "it"].concat()] {
+            assert!(
+                !text.contains(&needle),
+                "{} names a windowing toolkit outside the adapter module: {needle}",
+                p.display()
+            );
+        }
+    }
 }
 
 /// Every test file of this crate.
@@ -398,7 +420,8 @@ fn the_manifest_names_exactly_the_expected_tables() {
             "[[bin]]",
             "[lib]",
             "[dependencies]",
-            "[dev-dependencies]"
+            "[dev-dependencies]",
+            "[features]"
         ],
         "no [[test]], [[example]], [[bench]] or second [[bin]]"
     );

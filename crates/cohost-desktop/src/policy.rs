@@ -55,8 +55,24 @@ impl Policy {
     pub fn content_security_policy(&self) -> String {
         let http = self.origin.origin().ascii_serialization();
         let ws = http.replacen("http://", "ws://", 1);
-        format!(
-            "default-src 'none'; script-src {http}; style-src {http}; frame-src {http}; connect-src {http} {ws}; img-src {http} data: blob:; media-src {http} data: blob:"
-        )
+        policy_of(&http, Some(&ws))
     }
+}
+
+/// The policy as the Tauri configuration file holds it (DESK-LAY-009): a file is fixed text and the server's port is the owner's setting,
+/// so the origin is written `'self'`, which a CSP resolves against the page's own origin. A WebSocket to the origin is covered by the same
+/// `'self'` (CSP level 3), so the file names no `ws:` source. Every other part is `Policy::content_security_policy`'s.
+// @spec DESK-WV-003, DESK-LAY-009
+pub fn configured_content_security_policy() -> String {
+    policy_of("'self'", None)
+}
+
+fn policy_of(http: &str, ws: Option<&str>) -> String {
+    let connect = match ws {
+        Some(ws) => format!("{http} {ws}"),
+        None => http.to_string(),
+    };
+    format!(
+        "default-src 'none'; script-src {http}; style-src {http}; frame-src {http}; connect-src {connect}; img-src {http} data: blob:; media-src {http} data: blob:"
+    )
 }

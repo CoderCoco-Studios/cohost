@@ -90,6 +90,19 @@ pub enum DialogAnswer {
     Closed,
 }
 
+impl DialogAnswer {
+    /// The answer of a toolkit dialog that reports only whether the confirming button was pressed: any other way of ending it (the decline
+    /// button, Escape, closing it) is a decline (DESK-WIN-005).
+    // @spec DESK-WIN-003, DESK-WIN-005
+    pub fn of_confirmed(confirmed: bool) -> Self {
+        if confirmed {
+            DialogAnswer::Confirm
+        } else {
+            DialogAnswer::Decline
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum DialogOutcome {
     Stop,

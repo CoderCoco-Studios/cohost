@@ -134,3 +134,11 @@ pub const NO_WINDOW_LAYER: &str = "this build has no window layer";
 pub fn no_window_layer() -> WindowFactory {
     Arc::new(|| Err(WindowError(NO_WINDOW_LAYER.to_string())))
 }
+
+/// The windowless build's way to run the app (DESK-HEAD-007): the work runs on the calling thread with the factory that always fails.
+/// With the cargo feature `window`, `crate::run_with_window_layer` is the window layer's own function of the same shape, which gives the
+/// calling (main) thread to the GUI toolkit and runs the work on another.
+// @spec DESK-HEAD-007, DESK-LAY-002
+pub fn run_without_window_layer(work: impl FnOnce(WindowFactory) -> i32 + Send + 'static) -> i32 {
+    work(no_window_layer())
+}

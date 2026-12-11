@@ -2,12 +2,8 @@
 // builds the AppImage in a container and writes it to build/app/cohost.AppImage, and `mise run app` runs it unpacked, with
 // the owner's flags, building it first only when it is missing.
 //
-// Phase 5 of #365: the app crate and its build container do not exist yet (they land with the app epic, after the settings
-// store and dashboard server epics, #416 and #417), so each test that needs them is a node:test `todo`: it runs, its failure
-// is printed and does not fail the suite, and it becomes an ordinary test when the todo option is removed in the app epic.
-//
-// Layout these tests fix for the app epic: the app crate is crates/cohost-desktop (its Tauri config beside it,
-// tauri.conf.json) and the build container is docker/app-build/Dockerfile.
+// Layout these tests hold: the app crate is crates/cohost-desktop (its Tauri config beside it, tauri.conf.json), the build
+// container is docker/app-build/Dockerfile, and CI builds and smoke-starts the AppImage in .github/workflows/app.yml.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -15,10 +11,10 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readRepo, repoRoot, task } from "./helpers/mise.js";
+import { HEADLESS_WARNING, bundlesWebview, SIGTERM_STATUS, smokeFailures, wrapperScript } from "../../../scripts/dev/app-smoke-checks.js";
 import { dockerInstructions, installsExactVersion, isPinnedImage, unpinnedImages } from "./helpers/pins.js";
 
 const APPIMAGE = "build/app/cohost.AppImage";
-const TODO = "the app crate and its build container land with the app epic (#365 after #416 and #417)";
 const appTask = (name: string) => task(name);
 const joined = (name: string): string => appTask(name).run.join("\n");
 
@@ -28,7 +24,7 @@ test("build/ is git-ignored", () => {
 });
 
 // @spec DESK-BLD-001
-test("app:build builds inside a container and installs no package on the host", { todo: TODO }, () => {
+test("app:build builds inside a container and installs no package on the host", () => {
   const run = joined("app:build");
   assert.match(run, /\bdocker\b/, "the build runs through the container runtime the repository already uses");
   assert.doesNotMatch(run, /\b(?:sudo|apt-get|apt|dnf|yum|pacman)\b/, "no host package is installed");
@@ -37,12 +33,12 @@ test("app:build builds inside a container and installs no package on the host", 
 });
 
 // @spec DESK-BLD-001, DESK-BLD-007
-test("app:build writes one AppImage at build/app/cohost.AppImage", { todo: TODO }, () => {
+test("app:build writes one AppImage at build/app/cohost.AppImage", () => {
   assert.ok(joined("app:build").includes(APPIMAGE), "the task names the output path");
 });
 
 // @spec DESK-BLD-002
-test("the Tauri config builds an AppImage that bundles the webview's libraries", { todo: TODO }, () => {
+test("the Tauri config builds an AppImage that bundles the webview's libraries", () => {
   const conf = JSON.parse(readRepo("crates/cohost-desktop/tauri.conf.json")) as { bundle?: { targets?: unknown; linux?: { appimage?: Record<string, unknown> } } };
   const targets = conf.bundle?.targets;
   assert.ok(targets === "appimage" || (Array.isArray(targets) && targets.length === 1 && targets[0] === "appimage"), "the one bundle target is appimage");
@@ -50,7 +46,7 @@ test("the Tauri config builds an AppImage that bundles the webview's libraries",
 });
 
 // @spec DESK-BLD-003
-test("app runs the AppImage with its extract-and-run option", { todo: TODO }, () => {
+test("app runs the AppImage with its extract-and-run option", () => {
   assert.match(joined("app"), /--appimage-extract-and-run|APPIMAGE_EXTRACT_AND_RUN=1/);
 });
 
@@ -101,7 +97,7 @@ test("a Dockerfile's instructions are read with their continuation lines joined 
 });
 
 // @spec DESK-BLD-004
-test("the build container, the Tauri CLI and the Rust toolchain are each pinned", { todo: TODO }, () => {
+test("the build container, the Tauri CLI and the Rust toolchain are each pinned", () => {
   const dockerfile = readRepo("docker/app-build/Dockerfile");
   assert.deepEqual(unpinnedImages(dockerfile), [], "every image is pinned");
   const installs = dockerInstructions(dockerfile).filter((l) => /cargo install/.test(l) && /tauri-cli/.test(l));
@@ -118,11 +114,11 @@ test("the build container, the Tauri CLI and the Rust toolchain are each pinned"
  * with a fake mise (that builds the AppImage when asked to) and a fake AppImage (that records its arguments and exits as
  * told). `args` are appended to the last command, as mise appends the arguments after the task name.
  */
-function runApp(opts: { hasImage: boolean; appExit?: number; args?: string[] }) {
+function runApp(opts: { hasImage: boolean; appExit?: number; args?: string[]; uiExit?: number; docsExit?: number }) {
   const dir = mkdtempSync(join(tmpdir(), "app-task-"));
   const log = join(dir, "calls");
   const image = join(dir, APPIMAGE);
-  const fakeImage = `#!/bin/sh\necho "app $*" >> "${log}"\nexit ${opts.appExit ?? 0}\n`;
+  const fakeImage = `#!/bin/sh\necho "app $*" >> "${log}"\necho "cwd $PWD extract=$APPIMAGE_EXTRACT_AND_RUN" >> "${log}"\nexit ${opts.appExit ?? 0}\n`;
   mkdirSync(join(dir, "build/app"), { recursive: true });
   if (opts.hasImage) {
     writeFileSync(image, fakeImage);
@@ -130,30 +126,32 @@ function runApp(opts: { hasImage: boolean; appExit?: number; args?: string[] }) 
   }
   const bin = join(dir, "bin");
   mkdirSync(bin);
-  writeFileSync(join(bin, "mise"), `#!/bin/sh\necho "mise $*" >> "${log}"\nif [ "$2" = app:build ]; then printf '%s' '${fakeImage.replace(/'/g, "'\\''")}' > "${image}"; chmod 755 "${image}"; fi\n`);
+  writeFileSync(join(bin, "mise"), `#!/bin/sh\necho "mise $*" >> "${log}"\nif [ "$2" = build:ui ]; then exit ${opts.uiExit ?? 0}; fi\nif [ "$2" = docs:build ]; then echo "docs output" >&2; exit ${opts.docsExit ?? 0}; fi\nif [ "$2" = app:build ]; then printf '%s' '${fakeImage.replace(/'/g, "'\\''")}' > "${image}"; chmod 755 "${image}"; fi\n`);
   chmodSync(join(bin, "mise"), 0o755);
   const cmds = [...appTask("app").run];
   const extra = (opts.args ?? []).map((a) => `'${a}'`).join(" ");
   if (extra) cmds[cmds.length - 1] += ` ${extra}`;
   let status = 0;
+  let stderr = "";
   for (const cmd of cmds) {
     const r = spawnSync("sh", ["-c", cmd], { cwd: dir, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir }, encoding: "utf8" });
+    stderr += r.stderr;
     status = r.status ?? 1;
     if (status !== 0) break;
   }
   const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
-  return { status, calls };
+  return { status, calls, stderr };
 }
 
 // @spec DESK-BLD-005
-test("app passes every argument after the task name to the app and exits with the app's status", { todo: TODO }, () => {
+test("app passes every argument after the task name to the app and exits with the app's status", () => {
   const r = runApp({ hasImage: true, appExit: 7, args: ["--host", "0.0.0.0", "--advanced"] });
   assert.equal(r.status, 7);
   assert.ok(r.calls.some((c) => c.startsWith("app ") && c.includes("--host 0.0.0.0 --advanced")), `the app received the flags: ${r.calls.join(" | ")}`);
 });
 
 // @spec DESK-BLD-006
-test("app builds the AppImage first when it does not exist", { todo: TODO }, () => {
+test("app builds the AppImage first when it does not exist", () => {
   const r = runApp({ hasImage: false });
   const build = r.calls.findIndex((c) => c === "mise run app:build");
   const start = r.calls.findIndex((c) => c.startsWith("app "));
@@ -162,8 +160,138 @@ test("app builds the AppImage first when it does not exist", { todo: TODO }, () 
 });
 
 // @spec DESK-BLD-006
-test("app does not rebuild an AppImage that exists", { todo: TODO }, () => {
+test("app does not rebuild an AppImage that exists", () => {
   const r = runApp({ hasImage: true });
   assert.ok(!r.calls.includes("mise run app:build"), `no rebuild: ${r.calls.join(" | ")}`);
   assert.ok(r.calls.some((c) => c.startsWith("app ")));
+});
+
+// @spec DESK-BLD-003, DESK-BLD-011
+test("app runs the AppImage unpacked, from the repository root, wherever mise was started", () => {
+  assert.equal(appTask("app").dir, repoRoot.replace(/\/$/, ""), "the task runs from the repository root");
+  assert.ok(joined("app").split("\n").every((c) => !/\bcd\b/.test(c)), "no command changes the directory");
+  const r = runApp({ hasImage: true });
+  assert.ok(r.calls.some((c) => /^cwd \S+ extract=1$/.test(c)), `the app ran with extract-and-run: ${r.calls.join(" | ")}`);
+});
+
+// @spec DESK-BLD-010, DESK-BLD-016
+test("app builds the UI, then the docs, then runs the app; a failed UI build stops it with that status and starts no app", () => {
+  const ok = runApp({ hasImage: true });
+  const at = (c: string) => ok.calls.findIndex((l) => l === c);
+  assert.ok(at("mise run build:ui") >= 0 && at("mise run build:ui") < at("mise run docs:build"), ok.calls.join(" | "));
+  assert.ok(at("mise run docs:build") < ok.calls.findIndex((l) => l.startsWith("app ")), ok.calls.join(" | "));
+  const failed = runApp({ hasImage: true, uiExit: 3 });
+  assert.equal(failed.status, 3);
+  assert.ok(!failed.calls.some((l) => l.startsWith("app ") || l === "mise run docs:build" || l === "mise run app:build"), failed.calls.join(" | "));
+});
+
+// @spec DESK-BLD-017
+test("app warns and goes on when the docs build fails", () => {
+  const r = runApp({ hasImage: true, docsExit: 1, appExit: 5 });
+  assert.ok(r.stderr.split("\n").includes("mise run app: the docs build failed (see above); starting the app anyway"), r.stderr);
+  assert.ok(r.calls.some((l) => l.startsWith("app ")), "the app started");
+  assert.equal(r.status, 5, "and the task's status is the app's");
+  assert.ok(!runApp({ hasImage: true }).stderr.includes("the docs build failed"), "no warning when the docs build passes");
+});
+
+// @spec DESK-BLD-001, DESK-BLD-007, DESK-BLD-009
+test("app:build runs the build as the caller's user with the window feature, and its cache is not the host's target directory", () => {
+  const run = joined("app:build");
+  assert.match(run, /--user "\$\(id -u\):\$\(id -g\)"/, "no root-owned file is left in the checkout");
+  assert.match(run, /build\/app\/cache/, "the container's cargo cache lives under build/");
+  assert.doesNotMatch(run, /\btarget\b(?!\/)|\$PWD\/target/, "the host's target/ is not the container's");
+  const script = readRepo("scripts/app-build-in-container.sh");
+  assert.match(script, /cargo-tauri tauri build\b[^\n]*--features window/, "the window feature is on");
+  assert.match(script, /--bundles appimage/, "the one bundle is the AppImage");
+  assert.match(script, /CARGO_TARGET_DIR=\/cache\/target/);
+  assert.match(script, /cohost\.AppImage/);
+  assert.match(readRepo(".gitignore"), /^build\/$/m);
+});
+
+// @spec DESK-BLD-012
+test("the AppImage build bundles no UI and no docs", () => {
+  const script = readRepo("scripts/app-build-in-container.sh");
+  assert.doesNotMatch(script, /dist-ui|vitepress|--config|resources/i);
+  const conf = JSON.parse(readRepo("crates/cohost-desktop/tauri.conf.json")) as { build: Record<string, unknown>; bundle: { resources?: unknown } };
+  assert.deepEqual(Object.keys(conf.build), [], "no frontend is named");
+  assert.equal(conf.bundle.resources, undefined);
+});
+
+// @spec DESK-BLD-004
+test("the container's Rust version is the toolchain file's and the rustup installer is checked against its checksum", () => {
+  const dockerfile = readRepo("docker/app-build/Dockerfile");
+  const toolchain = /channel\s*=\s*"(\d+\.\d+\.\d+)"/.exec(readRepo("rust-toolchain.toml"))?.[1];
+  assert.ok(toolchain);
+  assert.match(dockerfile, new RegExp(`^ARG RUST_VERSION=${toolchain.replace(/\./g, "\\.")}$`, "m"));
+  assert.match(dockerfile, /sha256sum --check/, "the rustup installer is checked against its checksum");
+});
+
+/** The workflow's steps as `[name or uses, run]`, in order. */
+function steps(): { uses?: string; run?: string; if?: string }[] {
+  const text = readRepo(".github/workflows/app.yml");
+  const out: { uses?: string; run?: string; if?: string }[] = [];
+  for (const block of text.split(/^\s+- /m).slice(1)) {
+    out.push({
+      uses: /uses:\s*(\S+)/.exec(block)?.[1],
+      run: /^\s*(?:- )?run:\s*(.+)$/m.exec(block)?.[1]?.trim(),
+      if: /^\s*(?:if:)\s*(.+)$/m.exec(block)?.[1]?.trim(),
+    });
+  }
+  return out;
+}
+
+// @spec DESK-BLD-013, DESK-BLD-014, DESK-BLD-015
+test("CI builds the AppImage with mise run app:build and then smoke-starts it with mise run app:smoke", () => {
+  const runs = steps().map((s) => s.run).filter((r): r is string => r !== undefined);
+  assert.ok(runs.includes("mise run app:build"));
+  assert.ok(runs.includes("mise run app:smoke"));
+  assert.ok(runs.indexOf("mise run app:build") < runs.indexOf("mise run app:smoke"), "built before it is started");
+  assert.ok(runs.every((r) => /^mise run \S+$/.test(r)), `every run step is one mise run: ${runs.join(" | ")}`);
+  const smoke = task("app:smoke");
+  assert.ok(smoke.depends.includes("build"), "the smoke start has the built workspace and UI the daemon needs");
+  assert.deepEqual(smoke.run, ["tsx scripts/dev/app-smoke.ts"]);
+});
+
+// @spec DESK-BLD-014, DESK-BLD-015
+test("the smoke script starts the AppImage only through the conformance daemon's test-run start", () => {
+  const script = readRepo("scripts/dev/app-smoke.ts");
+  assert.match(script, /startServer\(/, "the daemon starts it: a cleared environment, COHOST_TEST_ENV, COHOST_TEST_ROOT, a seeded store, free ports");
+  assert.doesNotMatch(script, /\bspawn\(|execSync|DISPLAY/, "no other start, and no display is given");
+  assert.equal(script.match(/execFileSync\(/g)?.length, 1, "the one other process is the AppImage's own unpack");
+  const daemon = readRepo("services/dashboard/test/conformance/daemon.ts");
+  assert.match(daemon, /COHOST_TEST_ENV: "1"/);
+  assert.match(daemon, /COHOST_TEST_ROOT: root/);
+});
+
+// @spec DESK-BLD-014, DESK-BLD-015
+test("the smoke start fails unless /health answers 200, the headless warning is on standard error and SIGTERM ends it with 143", () => {
+  const good = { health: 200, stderr: `cohost: ${HEADLESS_WARNING}: no display\n`, exit: { code: SIGTERM_STATUS, signal: null } };
+  assert.deepEqual(smokeFailures(good), []);
+  assert.equal(smokeFailures({ ...good, health: 503 }).length, 1);
+  assert.equal(smokeFailures({ ...good, health: undefined }).length, 1);
+  assert.equal(smokeFailures({ ...good, stderr: "cohost: something else\n" }).length, 1);
+  assert.equal(smokeFailures({ ...good, exit: { code: 0, signal: null } }).length, 1);
+  assert.equal(smokeFailures({ ...good, exit: { code: null, signal: "SIGKILL" } }).length, 1);
+  assert.equal(smokeFailures({ health: 404, stderr: "", exit: { code: 1, signal: null } }).length, 3, "every failure is named");
+});
+
+// @spec DESK-BLD-014, DESK-BLD-003
+test("the wrapper that stands in for the AppImage runs it unpacked with the caller's arguments and the system directories on PATH", () => {
+  const dir = mkdtempSync(join(tmpdir(), "app-wrapper-"));
+  const image = join(dir, "it's an image.AppImage");
+  writeFileSync(image, `#!/bin/sh\necho "args=$* extract=$APPIMAGE_EXTRACT_AND_RUN path=$PATH"\nkill -TERM $$\n`);
+  chmodSync(image, 0o755);
+  const wrapper = join(dir, "cohost");
+  writeFileSync(wrapper, wrapperScript(image));
+  chmodSync(wrapper, 0o755);
+  const r = spawnSync(wrapper, ["--host", "127.0.0.1"], { env: { PATH: join(dir, "fake") }, encoding: "utf8" });
+  assert.match(r.stdout, /args=--host 127\.0\.0\.1 extract=1 path=[^\n]*\/fake:\/usr\/bin:\/bin/);
+  assert.equal(r.signal, "SIGTERM", "exec: the AppImage's own status is the wrapper's");
+});
+
+// @spec DESK-BLD-002
+test("an AppImage bundles the webview when its tree holds WebKitGTK and JavaScriptCore", () => {
+  assert.ok(bundlesWebview(["usr/bin/cohost", "usr/lib/libwebkit2gtk-4.1.so.0", "usr/lib/x86_64-linux-gnu/libjavascriptcoregtk-4.1.so.0"]));
+  assert.ok(!bundlesWebview(["usr/bin/cohost", "usr/lib/libwebkit2gtk-4.1.so.0"]));
+  assert.ok(!bundlesWebview(["usr/bin/cohost"]));
 });

@@ -158,3 +158,20 @@ fn closing_the_window_ends_an_open_dialog_with_a_decline() {
     window.close();
     assert_eq!(shown.join().unwrap(), DialogAnswer::Closed);
 }
+
+// @spec DESK-HEAD-007, DESK-LAY-002
+#[test]
+fn the_windowless_build_runs_the_work_on_the_calling_thread_with_the_factory_that_always_fails() {
+    let caller = std::thread::current().id();
+    let status = cohost_desktop::run_with_window_layer(move |factory| {
+        assert_eq!(std::thread::current().id(), caller);
+        match factory() {
+            Err(e) => {
+                assert_eq!(e.0, NO_WINDOW_LAYER);
+                7
+            }
+            Ok(_) => 0,
+        }
+    });
+    assert_eq!(status, 7);
+}

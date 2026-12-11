@@ -129,3 +129,19 @@ fn the_apps_stop_runs_no_compose_command() {
 fn this_test_process_is_not_armed() {
     assert!(!cohost_dashboard::locations::armed());
 }
+
+// @spec DESK-WIN-003, DESK-WIN-005
+#[test]
+fn a_toolkit_dialog_that_reports_only_confirmation_answers_decline_for_every_other_ending() {
+    use cohost_desktop::lifecycle::{DialogAnswer, DialogOutcome, on_dialog};
+    assert_eq!(DialogAnswer::of_confirmed(true), DialogAnswer::Confirm);
+    assert_eq!(DialogAnswer::of_confirmed(false), DialogAnswer::Decline);
+    assert_eq!(
+        on_dialog(DialogAnswer::of_confirmed(true)),
+        DialogOutcome::Stop
+    );
+    assert_eq!(
+        on_dialog(DialogAnswer::of_confirmed(false)),
+        DialogOutcome::KeepOpen
+    );
+}

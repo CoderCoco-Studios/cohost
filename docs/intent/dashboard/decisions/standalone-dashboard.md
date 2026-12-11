@@ -78,7 +78,7 @@ when the stack is down.
 
 ### Where it runs: a host process (chosen)
 
-The owner starts the dashboard on the host (`mise run dashboard`).
+The owner starts the dashboard on the host (`mise run app`).
 It uses the owner's own `docker` CLI access, so it needs no privilege of its
 own, and it is up before anything else. Compose drops its `dashboard` service.
 Consequences: the dashboard reaches Redis on the loopback port Compose already
@@ -101,7 +101,7 @@ to the LAN with only the cleartext token in front of it.
 
 ### How it listens: two listeners (chosen)
 
-The full surface on the address of `mise run dashboard --host <address>`
+The full surface on the address of `mise run app --host <address>`
 (default `127.0.0.1`; `--host 0.0.0.0` makes it reachable from another machine) at the dashboard port (default 3000); a second
 listener on all interfaces at `dashboard.lan_port`
 (default 3001) whose handler knows only the ungated routes a sink page

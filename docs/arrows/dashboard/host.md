@@ -9,7 +9,7 @@ The dashboard as a host program: starting it outside Compose, its listeners and 
 Orientation:
 
 - Design: [host-design.md](../../intent/dashboard/host/host-design.md); the shared process, listener and gate model is the sub-HLD's.
-- Cross-segment edges: Stack and lifecycle actions are control-plane's (CTRL-STACK-*, CTRL-LOCK-*); the store check, backups, restore, import and the recovery key are settings-store's (STORE-RCV-*, STORE-DB-*, STORE-KEY-*); the start task and its flags are deployment's (DEPLOY-HOST-001 to -006, DEPLOY-TOOL-025); the egress destinations are config's (CFG-EGR-*); the consolidate offer runs memory's one-shot (MEM-NOTES-CONSOL-012).
+- Cross-segment edges: Stack and lifecycle actions are control-plane's (CTRL-STACK-*, CTRL-LOCK-*); the store check, backups, restore, import and the recovery key are settings-store's (STORE-RCV-*, STORE-DB-*, STORE-KEY-*); the start task is the desktop app's (DESK-BLD-*) and its flags are deployment's (DEPLOY-TOOL-025); the egress destinations are config's (CFG-EGR-*); the consolidate offer runs memory's one-shot (MEM-NOTES-CONSOL-012).
 
 ## References
 

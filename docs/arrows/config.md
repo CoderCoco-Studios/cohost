@@ -15,7 +15,7 @@ Orientation:
 
 - Design: LLD § Files, directory resolution and seeding; Loading pipeline; Schema key groups; Environment variables; Decisions & Alternatives.
 - Keys owned by other segments live in the config schema and are specified here (CFG-SCH-*), but the behaviour that reads them is the reader's: salience (SAL-*), affect (AFF-*), eyes (EYES-*), ears (EARS-*), mouth (MOUTH-*, see [mouth.md](mouth.md)), voice (VOICE-*), model-backends (LLM-*), connections (CONN-*).
-- No operator setting is an environment variable: the one environment input to a setting is `COHOST_ISOLATION` (CFG-ISO-007), the service addresses are internal wiring (CFG-ENV-013), and the dashboard's exposure switches are `mise run dashboard` flags (CFG-ENV-008); CFG-ENV-012 lists every variable cohost source reads.
+- No operator setting is an environment variable: the one environment input to a setting is `COHOST_ISOLATION` (CFG-ISO-007), the service addresses are internal wiring (CFG-ENV-013), and the dashboard's exposure switches are `mise run app` flags (CFG-ENV-008); CFG-ENV-012 lists every variable cohost source reads.
 
 ## References
 

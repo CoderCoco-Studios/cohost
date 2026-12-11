@@ -34,7 +34,9 @@ const quote = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
  * on the host's network so the daemon reaches its ports, as the caller's user, with the daemon's environment and nothing else, and `exec`s
  * `docker run` so a signal reaches the app (`docker run` proxies it) and the app's status is the script's. The AppImage leaves some libraries
  * to the host (the graphics ones its webview loads), which the image holds and a bare CI runner does not; the runner installs nothing for it.
- * The daemon's `PATH` holds one fake directory, so the system directories come first: the daemon's fake `docker` must not be the one that runs the app.
+ * The container has no passwd entry for the caller, so the library would take the home directory from `HOME`, which the daemon points at its
+ * temporary directory, and the location guard refuses a temporary directory that contains the home directory (DSRV-LOC-008): `HOME` is a
+ * directory that does not exist, as the runner's own home is not under the daemon's. The daemon's `PATH` holds one fake directory, so the system directories come first: the daemon's fake `docker` must not be the one that runs the app.
  * `tmp` is the directory the daemon's files lie under, and the AppImage's directory is read-only inside.
  */
 export function wrapperScript(appImage: string, image: string, tmp: string): string {
@@ -45,9 +47,9 @@ export function wrapperScript(appImage: string, image: string, tmp: string): str
     "export PATH",
     'args=""',
     "for name in $(awk 'BEGIN { for (n in ENVIRON) print n }'); do",
-    '  case "$name" in PATH|_|PWD|SHLVL|OLDPWD) ;; *) args="$args --env $name" ;; esac',
+    '  case "$name" in PATH|HOME|_|PWD|SHLVL|OLDPWD) ;; *) args="$args --env $name" ;; esac',
     "done",
-    `exec docker run --rm --network host --user "$(id -u):$(id -g)" --workdir "$PWD" --env PATH=/usr/bin:/bin --env APPIMAGE_EXTRACT_AND_RUN=1 $args \\`,
+    `exec docker run --rm --network host --user "$(id -u):$(id -g)" --workdir "$PWD" --env PATH=/usr/bin:/bin --env HOME=/home/cohost-smoke --env APPIMAGE_EXTRACT_AND_RUN=1 $args \\`,
     `  --volume ${quote(tmp)}:${quote(tmp)} --volume ${quote(dir)}:${quote(dir)}:ro ${quote(image)} ${quote(appImage)} "$@"`,
     "",
   ].join("\n");

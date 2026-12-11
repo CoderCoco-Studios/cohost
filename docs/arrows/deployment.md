@@ -97,7 +97,7 @@ Cited from the specs, not annotated: docs/guide/tune/model.md (DEPLOY-README-002
 | Documentation consistency | DEPLOY-README-001 to DEPLOY-README-007 | 7 | 7 | 0 | 0 |
 | Dev helpers | DEPLOY-DEV-001 to DEPLOY-DEV-003 | 3 | 3 | 0 | 0 |
 
-**Summary:** 183 of 193 specs implemented; 0 deferred; 11 open: DEPLOY-ENG-018, -020 and DEPLOY-NET-006 (manual checks, `[ ]` by design until a Docker host run), DEPLOY-COMPOSE-039, and DEPLOY-TOOL-005, -006, -026 and DEPLOY-IMG-001, -009, -010 (the image's dependency layer: specified, awaiting tests and code). The logging lines (DEPLOY-COMPOSE-002, -003, -018, -020, -022, -023 and -028 to -031, DEPLOY-INST-017 and DEPLOY-TOOL-022) are built: `docker-compose.yml`, `scripts/install.sh`, `scripts/test-env.sh` and the test tasks in `mise.toml`. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 183 of 193 specs implemented; 0 deferred; 10 open: DEPLOY-ENG-018, -020 and DEPLOY-NET-006 (manual checks, `[ ]` by design until a Docker host run), DEPLOY-COMPOSE-039, and DEPLOY-TOOL-005, -006, -026 and DEPLOY-IMG-001, -009, -010 (the image's dependency layer: specified, awaiting tests and code). The logging lines (DEPLOY-COMPOSE-002, -003, -018, -020, -022, -023 and -028 to -031, DEPLOY-INST-017 and DEPLOY-TOOL-022) are built: `docker-compose.yml`, `scripts/install.sh`, `scripts/test-env.sh` and the test tasks in `mise.toml`. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Work Required
 

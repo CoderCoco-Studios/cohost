@@ -119,7 +119,7 @@ function runApp(opts: { hasImage: boolean; appExit?: number; args?: string[]; ui
   const dir = mkdtempSync(join(tmpdir(), "app-task-"));
   const log = join(dir, "calls");
   const image = join(dir, APPIMAGE);
-  const fakeImage = `#!/bin/sh\necho "app $*" >> "${log}"\necho "cwd $PWD extract=$APPIMAGE_EXTRACT_AND_RUN" >> "${log}"\nexit ${opts.appExit ?? 0}\n`;
+  const fakeImage = `#!/bin/sh\necho "app $*" >> "${log}"\necho "cwd $PWD extract=$APPIMAGE_EXTRACT_AND_RUN root=$COHOST_APP_ROOT" >> "${log}"\nexit ${opts.appExit ?? 0}\n`;
   mkdirSync(join(dir, "build/app"), { recursive: true });
   if (opts.hasImage) {
     writeFileSync(image, fakeImage);
@@ -186,7 +186,17 @@ test("app runs the AppImage unpacked, from the repository root, wherever mise wa
   assert.equal(appTask("app").dir, repoRoot.replace(/\/$/, ""), "the task runs from the repository root");
   assert.ok(joined("app").split("\n").every((c) => !/\bcd\b/.test(c)), "no command changes the directory");
   const r = runApp({ hasImage: true });
-  assert.ok(r.calls.some((c) => /^cwd \S+ extract=1$/.test(c)), `the app ran with extract-and-run: ${r.calls.join(" | ")}`);
+  assert.ok(r.calls.some((c) => /^cwd \S+ extract=1 root=\S+$/.test(c)), `the app ran with extract-and-run: ${r.calls.join(" | ")}`);
+});
+
+// @spec DESK-BLD-018
+test("app names the repository root to the AppImage in COHOST_APP_ROOT", () => {
+  const r = runApp({ hasImage: true });
+  const line = r.calls.find((c) => c.startsWith("cwd "))!;
+  const m = /^cwd (\S+) extract=1 root=(\S+)$/.exec(line);
+  assert.ok(m, line);
+  assert.equal(m![2], m![1], "the variable is the directory the task runs in, the repository root");
+  assert.match(appTask("app").run.at(-1)!, /\bexec build\/app\/cohost\.AppImage/, "the app is still exec'd");
 });
 
 // @spec DESK-BLD-010, DESK-BLD-016

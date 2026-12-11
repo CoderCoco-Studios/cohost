@@ -187,6 +187,46 @@ pub fn given_from_process_env() -> Given {
     )
 }
 
+/// `given` with the workspace root the caller names in `COHOST_APP_ROOT` (`app_root`): outside a test run (`test_env` unset or empty)
+/// a value that is set and not empty must name an existing directory, which becomes the root (DSRV-LOC-003), every other location
+/// deriving from it; a value that does not is refused with a message naming the variable (DESK-PROC-023). A test run and an unset or
+/// empty value leave `given` as it is (DESK-PROC-022).
+// @spec DESK-PROC-022, DESK-PROC-023
+pub fn given_with_app_root(
+    given: Given,
+    test_env: Option<OsString>,
+    app_root: Option<OsString>,
+) -> Result<Given, String> {
+    if test_env.is_some_and(|v| !v.is_empty()) {
+        return Ok(given);
+    }
+    let Some(root) = app_root.filter(|v| !v.is_empty()) else {
+        return Ok(given);
+    };
+    let root = PathBuf::from(root);
+    if !root.is_dir() {
+        return Err(format!(
+            "COHOST_APP_ROOT is {}, which is not an existing directory",
+            root.display()
+        ));
+    }
+    Ok(Given {
+        root: Some(root),
+        ..given
+    })
+}
+
+/// The locations the process names: `given_from_process_env` with `COHOST_APP_ROOT` (`given_with_app_root`); the one place the app's
+/// `main` has them read.
+// @spec DESK-PROC-022, DESK-PROC-023
+pub fn given_from_process_env_and_app_root() -> Result<Given, String> {
+    given_with_app_root(
+        given_from_process_env(),
+        std::env::var_os("COHOST_TEST_ENV"),
+        std::env::var_os("COHOST_APP_ROOT"),
+    )
+}
+
 /// The UI or docs directory: the one named, or the default `default`, which in a test run is accepted only when it lies inside the
 /// repository checkout `checkout`, where it is read and never written (DSRV-LOC-009).
 // @spec DSRV-LOC-009

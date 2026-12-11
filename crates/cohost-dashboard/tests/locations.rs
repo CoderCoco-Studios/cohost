@@ -597,3 +597,56 @@ fn the_binary_in_a_test_run_names_the_redis_url_it_was_passed_or_an_address_that
     }
     assert!(!UNREACHABLE_BUS.contains("6379"));
 }
+
+// @spec DESK-PROC-022, DESK-PROC-023
+#[test]
+fn app_root_names_the_workspace_root_outside_a_test_run_and_is_refused_when_it_is_no_directory() {
+    use cohost_dashboard::locations::given_with_app_root;
+    let dir = std::env::temp_dir().join(format!("cohost-app-root-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // Named, existing, outside a test run: the root stands and nothing else is named, so every location derives from it.
+    let got = given_with_app_root(Given::default(), None, Some(dir.clone().into())).unwrap();
+    assert_eq!(got.root.as_deref(), Some(dir.as_path()));
+    assert!(
+        got.data_dir.is_none()
+            && got.key_file.is_none()
+            && got.ui_dir.is_none()
+            && got.docs_dir.is_none()
+    );
+    let t = std::env::temp_dir();
+    let located = resolve_locations(
+        got,
+        false,
+        &t,
+        Path::new("/somewhere/usr"),
+        &Surroundings::of_process(),
+    )
+    .unwrap();
+    assert_eq!(located.seed_dir, dir.join("config"));
+    assert_eq!(located.data_dir, dir.join("data"));
+    assert_eq!(located.ui_dir, dir.join("services/dashboard/dist-ui"));
+    assert_eq!(located.docs_dir, dir.join("docs/.vitepress/dist"));
+    // Unset or empty: ignored.
+    for v in [None, os("")] {
+        assert_eq!(
+            given_with_app_root(Given::default(), None, v).unwrap(),
+            Given::default()
+        );
+    }
+    // A test run ignores it, even a bad one.
+    assert_eq!(
+        given_with_app_root(Given::default(), os("1"), os("/no/such/cohost-dir")).unwrap(),
+        Given::default()
+    );
+    // Not an existing directory (missing, or a file): refused, naming the variable and the value.
+    let file = dir.join("a-file");
+    std::fs::write(&file, "x").unwrap();
+    for bad in [PathBuf::from("/no/such/cohost-dir"), file] {
+        let e = given_with_app_root(Given::default(), None, Some(bad.clone().into())).unwrap_err();
+        assert!(
+            e.contains("COHOST_APP_ROOT") && e.contains(&bad.display().to_string()),
+            "{e}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

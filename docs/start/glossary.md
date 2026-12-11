@@ -273,7 +273,7 @@ Text-to-speech: turning written words into spoken audio. cohost uses [Kokoro](#k
 
 ### unlock link {#unlock-link}
 
-A one-time address the [dashboard](#dashboard) prints to its terminal each time it starts (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`). Opening it within 10 minutes unlocks that browser, so you never type the [control token](#control-token) there. `mise run dashboard:unlock` prints a fresh one.
+A one-time address the [dashboard](#dashboard) prints to its terminal each time cohost starts without a window (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`). Opening it within 10 minutes unlocks that browser, so you never type the [control token](#control-token) there. `mise run dashboard:unlock` prints a fresh one.
 
 ### valence and arousal {#valence-arousal}
 

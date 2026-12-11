@@ -150,7 +150,7 @@ test("freshUnlockLink takes the token from standard input (a hidden prompt or a 
   } finally { server.close(); }
   const down = await freshUnlockLink({ env: {}, readToken: async () => TOKEN, store });
   assert.equal(down.ok, false);
-  assert.match((down as { why: string }).why, /not running/);
+  assert.match((down as { why: string }).why, new RegExp(["not running.*start it with", "mise run", "app\\b"].join(" ")));
 });
 
 // @spec DASH-SHELL-UNL-007

@@ -16,5 +16,5 @@ export async function configRefusal(check: () => readonly GateProblem[] | Promis
   const first = problems[0]!;
   const n = problems.length;
   const what = first.path || first.cause || first.file || first.message;
-  return `the settings store cannot be used (${n} problem${n === 1 ? "" : "s"}; first: ${what}): fix it on the dashboard's recovery screen (mise run dashboard) or with mise run config:check, then try again`;
+  return `the settings store cannot be used (${n} problem${n === 1 ? "" : "s"}; first: ${what}): fix it on the dashboard's recovery screen (mise run app) or with mise run config:check, then try again`;
 }

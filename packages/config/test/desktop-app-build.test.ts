@@ -10,7 +10,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readRepo, repoRoot, task } from "./helpers/mise.js";
+import { readRepo, rel, repoRoot, task } from "./helpers/mise.js";
 import { createHash } from "node:crypto";
 import { DISPLAY_CAUSE, HEADLESS_WARNING, NO_WINDOW_LAYER_CAUSE, USAGE_LINE, badArgumentDockerArgs, badArgumentFailures, bundlesWebview, imageTag, SIGTERM_STATUS, siteFiles, smokeFailures, wrapperScript } from "../../../scripts/dev/app-smoke-checks.js";
 import { dockerInstructions, installsExactVersion, isPinnedImage, unpinnedImages } from "./helpers/pins.js";
@@ -115,7 +115,7 @@ test("the build container, the Tauri CLI and the Rust toolchain are each pinned"
  * with a fake mise (that builds the AppImage when asked to) and a fake AppImage (that records its arguments and exits as
  * told). `args` are appended to the last command, as mise appends the arguments after the task name.
  */
-function runApp(opts: { hasImage: boolean; appExit?: number; args?: string[]; uiExit?: number; docsExit?: number }) {
+function runApp(opts: { hasImage: boolean; appExit?: number; args?: string[]; uiExit?: number; docsExit?: number; buildExit?: number }) {
   const dir = mkdtempSync(join(tmpdir(), "app-task-"));
   const log = join(dir, "calls");
   const image = join(dir, APPIMAGE);
@@ -127,7 +127,7 @@ function runApp(opts: { hasImage: boolean; appExit?: number; args?: string[]; ui
   }
   const bin = join(dir, "bin");
   mkdirSync(bin);
-  writeFileSync(join(bin, "mise"), `#!/bin/sh\necho "mise $*" >> "${log}"\nif [ "$2" = build:ui ]; then exit ${opts.uiExit ?? 0}; fi\nif [ "$2" = docs:build ]; then echo "docs output" >&2; exit ${opts.docsExit ?? 0}; fi\nif [ "$2" = app:build ]; then printf '%s' '${fakeImage.replace(/'/g, "'\\''")}' > "${image}"; chmod 755 "${image}"; fi\n`);
+  writeFileSync(join(bin, "mise"), `#!/bin/sh\necho "mise $*" >> "${log}"\nif [ "$2" = build:ui ]; then exit ${opts.uiExit ?? 0}; fi\nif [ "$2" = docs:build ]; then echo "docs output" >&2; exit ${opts.docsExit ?? 0}; fi\nif [ "$2" = app:build ]; then if [ ${opts.buildExit ?? 0} -ne 0 ]; then exit ${opts.buildExit ?? 0}; fi; printf '%s' '${fakeImage.replace(/'/g, "'\\''")}' > "${image}"; chmod 755 "${image}"; fi\n`);
   chmodSync(join(bin, "mise"), 0o755);
   const cmds = [...appTask("app").run];
   const extra = (opts.args ?? []).map((a) => `'${a}'`).join(" ");
@@ -144,7 +144,7 @@ function runApp(opts: { hasImage: boolean; appExit?: number; args?: string[]; ui
   return { status, calls, stderr };
 }
 
-// @spec DESK-BLD-005
+// @spec DESK-BLD-005, DEPLOY-TOOL-025
 test("app passes every argument after the task name to the app and exits with the app's status", () => {
   const r = runApp({ hasImage: true, appExit: 7, args: ["--host", "0.0.0.0", "--advanced"] });
   assert.equal(r.status, 7);
@@ -152,19 +152,33 @@ test("app passes every argument after the task name to the app and exits with th
 });
 
 // @spec DESK-BLD-006
-test("app builds the AppImage first when it does not exist", () => {
-  const r = runApp({ hasImage: false });
-  const build = r.calls.findIndex((c) => c === "mise run app:build");
-  const start = r.calls.findIndex((c) => c.startsWith("app "));
-  assert.ok(build >= 0, "app:build ran");
-  assert.ok(start > build, "the app started after the build");
+test("app runs app:build on every start, before the AppImage, whether or not an AppImage exists", () => {
+  for (const hasImage of [false, true]) {
+    const r = runApp({ hasImage });
+    const build = r.calls.findIndex((c) => c === "mise run app:build");
+    const start = r.calls.findIndex((c) => c.startsWith("app "));
+    assert.ok(build >= 0, `app:build ran (image present: ${hasImage})`);
+    assert.ok(start > build, "the app started after the build");
+  }
+  assert.doesNotMatch(joined("app"), /\btest -[a-z]\b/, "the task does not decide by itself whether the AppImage is current: app:build does");
 });
 
 // @spec DESK-BLD-006
-test("app does not rebuild an AppImage that exists", () => {
-  const r = runApp({ hasImage: true });
-  assert.ok(!r.calls.includes("mise run app:build"), `no rebuild: ${r.calls.join(" | ")}`);
-  assert.ok(r.calls.some((c) => c.startsWith("app ")));
+test("a failed app build stops the task with the build's status and runs no AppImage", () => {
+  for (const hasImage of [false, true]) {
+    const r = runApp({ hasImage, buildExit: 4 });
+    assert.equal(r.status, 4);
+    assert.ok(!r.calls.some((l) => l.startsWith("app ")), r.calls.join(" | "));
+  }
+});
+
+// @spec DESK-BLD-006
+test("app:build is skipped by mise while nothing it builds from changed since the AppImage was written: it declares its sources and its output", () => {
+  const build = appTask("app:build");
+  assert.deepEqual(build.outputs, [APPIMAGE]);
+  assert.deepEqual(build.sources.map(rel), ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**", "docker/app-build/**", "scripts/app-build-in-container.sh"]);
+  assert.ok(existsSync(join(repoRoot, "crates/cohost-desktop/tauri.conf.json")), "the app crate's config and icons are under crates/**");
+  assert.ok(!build.sources.some((x) => rel(x).startsWith("build/")), "the output is not among the sources");
 });
 
 // @spec DESK-BLD-003, DESK-BLD-011

@@ -4,7 +4,7 @@
  * as a mise task.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,6 +21,8 @@ export interface MiseTask {
   env: unknown;
   shell: string | null;
   raw: boolean;
+  /** The file that defines the task. */
+  source?: string;
 }
 
 let cached: Map<string, MiseTask> | undefined;
@@ -29,8 +31,13 @@ let cached: Map<string, MiseTask> | undefined;
 export function miseTasks(): Map<string, MiseTask> {
   if (cached) return cached;
   const out = execFileSync("mise", ["tasks", "ls", "--json", "--hidden"], { cwd: repoRoot, encoding: "utf8", env: { ...process.env, MISE_QUIET: "1" } });
-  const list = JSON.parse(out) as MiseTask[];
-  cached = new Map(list.map((t) => [t.name, t]));
+  // mise also reads a mise.toml of a parent directory, as when the checkout is a worktree below another checkout: only this repository's tasks count.
+  const roots = [repoRoot, realpathSync(repoRoot) + "/"];
+  const list = (JSON.parse(out) as MiseTask[]).filter((t) => t.source === undefined || roots.some((r) => t.source!.startsWith(r)));
+  const found = new Map(list.map((t) => [t.name, t]));
+  // A filter that dropped every task of this repository would make the tests below pass or fail for the wrong reason.
+  if (!found.has("app")) throw new Error(`mise reports no task app from ${repoRoot}: the tasks are filtered by their source file (${[...new Set((JSON.parse(out) as MiseTask[]).map((t) => t.source))].join(", ")})`);
+  cached = found;
   return cached;
 }
 

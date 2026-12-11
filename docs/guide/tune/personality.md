@@ -12,7 +12,7 @@ Your co-host is whoever its personality says it is. The personality is one plain
 ## What you need
 
 - A running co-host: [Try it with no accounts](../install/first-run.md) or [Install for real](../install/real-install.md).
-- The dashboard open in your browser (`http://localhost:3000`). The [dashboard tour](../operate/dashboard.md) shows where everything is.
+- The dashboard open in the cohost window or your browser (`http://localhost:3000`). The [dashboard tour](../operate/dashboard.md) shows where everything is.
 
 ## Where it lives
 

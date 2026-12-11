@@ -533,30 +533,22 @@ fn the_unlock_task_builds_and_runs_the_one_file_alone() {
     );
 }
 
-// @spec DSRV-CUT-001
+// @spec DSRV-CUT-001, DSRV-CUT-002
 #[test]
-fn the_dashboard_task_builds_the_apps_windowless_binary_and_starts_it_with_each_flag_it_was_given()
-{
-    let task = mise_table("tasks.dashboard");
-    for flag in ["--host <address>", "--advanced"] {
-        assert!(
-            task.contains(&format!("flag \"{flag}\"")),
-            "the task declares {flag}"
-        );
-    }
+fn mise_run_app_is_the_one_task_that_starts_the_server_and_no_dashboard_task_remains() {
+    let mise = std::fs::read_to_string(repo_root().join("mise.toml")).unwrap();
     assert!(
-        !task.contains("--open"),
-        "--open is not an argument of the app: {task}"
+        !mise.lines().any(|l| l.trim_end() == "[tasks.dashboard]"),
+        "the dashboard task is removed: the app is started with `mise run app`"
+    );
+    let task = mise_table("tasks.app");
+    assert!(
+        task.contains("exec build/app/cohost.AppImage"),
+        "starts the app's AppImage: {task}"
     );
     assert!(
-        task.contains("\"cargo build --release -p cohost-desktop\""),
-        "builds the app's windowless binary in release: {task}"
-    );
-    assert!(
-        task.contains(
-            "exec target/release/cohost ${usage_host:+--host \"$usage_host\"} ${usage_advanced:+--advanced}"
-        ),
-        "starts the binary with the flags given: {task}"
+        task.contains("\"mise run build:ui\""),
+        "the page is built first: {task}"
     );
     for entry in task
         .lines()
@@ -569,10 +561,6 @@ fn the_dashboard_task_builds_the_apps_windowless_binary_and_starts_it_with_each_
             );
         }
     }
-    assert!(
-        task.contains("\"build:ui\""),
-        "the page is built first: {task}"
-    );
 }
 
 // @spec DSRV-CUT-001

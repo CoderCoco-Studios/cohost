@@ -52,15 +52,15 @@ Mock mode means my answers are canned echoes and my voice is silence. Think of i
    The first `mise run` task that opens the settings store creates it, seeded with the defaults, along with the master key, and prints the recovery key once; `mise run config:token` then prints the token once. Save both in your password manager. Run no separate build: each task installs the packages it needs, and the next step builds the bus connection before it starts anything.
    </details>
 
-3. Start the dashboard.
+3. Start cohost.
 
    ```bash
-   mise run dashboard
+   mise run app
    ```
 
-   It builds itself first, so the first start takes a minute. It prints the address it is listening on and a line `Unlock this browser: http://127.0.0.1:3000/unlock?n=...`.
+   It builds the dashboard page and the documentation first, and the first time (and the first time after you update cohost) it also builds the app in a container, which takes minutes. Then a window opens with the dashboard in it, already unlocked, so you never type the control token.
 
-4. Open that [unlock link](../../start/glossary.md#unlock-link) in your browser. It works once, within 10 minutes, and opens the dashboard with this browser unlocked, so you never type the control token. The line stays pinned at the bottom of the terminal, renewed every 10 minutes, until a browser is unlocked. If the link has expired, `mise run dashboard:unlock` prints a fresh one. You can instead open `http://localhost:3000` and, when the Access dialog asks for a token, paste the control token from your password manager.
+4. If no window opens (your PC has no display, or the window cannot open), cohost warns you, keeps running without one, and prints a line `Unlock this browser: http://127.0.0.1:3000/unlock?n=...`. Open that [unlock link](../../start/glossary.md#unlock-link) in your browser. It works once, within 10 minutes, and opens the dashboard with this browser unlocked, so you never type the control token. If the link has expired, `mise run dashboard:unlock` prints a fresh one. You can instead open `http://localhost:3000` and, when the Access dialog asks for a token, paste the control token from your password manager.
 
 5. Press **Launch**. This builds and starts everything else. Be patient: the first time it downloads images and, through the `models` service, the language models.
 
@@ -80,7 +80,7 @@ Optional pieces (`eyes`, `ears`, `mouth` and the Discord [connector](../../start
 ## If it didn't
 
 - **The installer stopped after installing Docker.** That is expected: it needs you to log out and back in so your user is in the `docker` group. Run it again.
-- **`mise run dashboard` says a tool is missing or `mise` is not found.** Open a new terminal so the mise activate line the installer added takes effect, or run `mise install` in the cohost folder. `mise run doctor` lists any system prerequisite that is missing and how to fix it.
+- **`mise run app` says a tool is missing or `mise` is not found.** Open a new terminal so the mise activate line the installer added takes effect, or run `mise install` in the cohost folder. `mise run doctor` lists any system prerequisite that is missing and how to fix it.
 - **The dashboard says `docker` is not found on WSL2.** Docker Desktop's WSL integration is probably off for your distribution. Either turn it on in Docker Desktop (Settings, Resources, WSL integration) or set `stack.docker_bin` to `docker.exe` (Settings screen, **Stack** section) so cohost runs every Docker command through the Windows program, and press Launch again. At its default, `auto`, it runs `docker.exe` when `docker` is not on the WSL path. The [Single-PC checklist](../../advanced/testing/single-pc.md) walks a whole run on one WSL2 machine.
 - **A service stays `degraded` or `down`.** Open the Services screen, read its note, and see [service health](../operate/health.md).
 - **The first Launch seems stuck.** It is probably downloading models. That can take a long time on a slow connection.

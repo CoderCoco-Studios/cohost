@@ -9,7 +9,7 @@ The dashboard server: process wiring, the one HTTP handler and its gate, the Web
 Orientation:
 
 - Design: [server-design.md](../../intent/dashboard/server/server-design.md); the shared process, listener and gate model is the sub-HLD's.
-- Cross-segment edges: The service and stack controllers, `HealthTracker` and the heartbeat contract are control-plane's (CTRL-*); uploads are read by eyes, ears and the Discord connector (SHARED-INJ-005); the settings editor's routes and the test side sheet are module-contract's (MOD-CFG-*, MOD-TEST-*); `POST /mouth/routing` feeds mouth (MOUTH-LIVE-*); the served docs are docs-site's build (DOCS-*), rebuilt when they changed by deployment's `mise run dashboard` (DEPLOY-HOST-001); docs-site's live health component reads `GET /services` (DOCS-LIVE-*).
+- Cross-segment edges: The service and stack controllers, `HealthTracker` and the heartbeat contract are control-plane's (CTRL-*); uploads are read by eyes, ears and the Discord connector (SHARED-INJ-005); the settings editor's routes and the test side sheet are module-contract's (MOD-CFG-*, MOD-TEST-*); `POST /mouth/routing` feeds mouth (MOUTH-LIVE-*); the served docs are docs-site's build (DOCS-*), rebuilt when they changed by `mise run app` (DESK-BLD-010); docs-site's live health component reads `GET /services` (DOCS-LIVE-*).
 
 ## References
 

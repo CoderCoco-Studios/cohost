@@ -12,7 +12,7 @@ A checklist for one machine and no second PC. The [dashboard](../../guide/operat
 ## What you need
 
 - Docker Desktop with the WSL2 backend, and WSL integration switched on for your distro (Settings, Resources, WSL integration). Without the integration, `docker` is not on the distro's path; step 1 covers that.
-- mise inside the distro, with the toolchains from `mise install`; `mise run dashboard` builds the workspace itself. See [Developer setup](../dev-setup.md) and [What you need](../../guide/install/prerequisites.md).
+- mise inside the distro, with the toolchains from `mise install`; `mise run app` builds the workspace itself. See [Developer setup](../dev-setup.md) and [What you need](../../guide/install/prerequisites.md).
 - For the real Discord and OBS steps, a Discord bot and OBS on the same PC. Do those after the mock path below is healthy.
 
 ## The checklist
@@ -21,14 +21,14 @@ A checklist for one machine and no second PC. The [dashboard](../../guide/operat
 
    ```bash
    ./scripts/install.sh --no-pull
-   mise run dashboard
+   mise run app
    ```
 
    Leave `stack.docker_bin` at `auto`: when `docker` is not on the distro's path, the dashboard and `cohostctl` run every [Compose](../../start/glossary.md#docker-compose) command through `docker.exe`. To force it, set `stack.docker_bin` to `docker.exe` on the Settings screen (**Stack** section) before you press Launch.
 
    You should see the dashboard log the URL it listens on.
 
-2. In a Windows browser open the unlock link the dashboard printed (`http://127.0.0.1:3000/unlock?n=...`), or open <http://localhost:3000> (the setting `dashboard.port`) and enter the control token from your password manager when the page asks. WSL forwards `localhost` to the distro.
+2. Use the window the app opens, already unlocked, or in a Windows browser open the unlock link the app printed when it ran without a window (`http://127.0.0.1:3000/unlock?n=...`), or open <http://localhost:3000> (the setting `dashboard.port`) and enter the control token from your password manager when the page asks. WSL forwards `localhost` to the distro.
 
 3. Press **Launch** and wait for the stack to reach `up` on the Services screen.
 

@@ -324,10 +324,11 @@ test("Lock in a browser the unlock link unlocked sends POST /unlock/forget and t
 });
 
 // @spec DASH-SHELL-ACC-003
-test("the control token's dialog points at the unlock link printed in the terminal", async () => {
+test("the control token's dialog points at an unlock link printed in the terminal when cohost runs without a window", async () => {
   const { app } = mount();
   void ask(app, "control");
-  await within(dlg()).findByText(/unlock link printed in the terminal running/);
+  await within(dlg()).findByText(/unlock link, printed by/);
+  assert.match(dlg().textContent!, /mise run app<?.*when it runs without a window/);
   assert.match(dlg().textContent!, /mise run dashboard:unlock/);
 });
 
@@ -360,12 +361,12 @@ test("Change token in the panel opens the field for that token, checks it, and r
 });
 
 // @spec DASH-SHELL-ACC-010
-test("the dialog explains that --host and --advanced are flags of mise run dashboard read once at start and changed by restarting it, not on the Settings screen, and that the token is set with mise run config:token at once", () => {
+test("the dialog explains that --host and --advanced are flags of mise run app read once at start and changed by restarting it, not on the Settings screen, and that the token is set with mise run config:token at once", () => {
   const { app } = mount();
   ask(app, "control");
   const where = within(dlg()).getByText(/Where these are set/i).closest("details")!;
   const t = where.textContent!;
-  for (const flag of ["--host", "--advanced", "mise run dashboard"]) assert.ok(t.includes(flag), flag);
+  for (const flag of ["--host", "--advanced", "mise run app"]) assert.ok(t.includes(flag), flag);
   for (const gone of ["CONTROL_ADVANCED", "DASHBOARD_HOST", ".env", "CONTROL_ENABLED", "VIEWERS_TOKEN"]) assert.ok(!dlg().textContent!.includes(gone), gone);
   assert.match(t, /once when it starts/i);
   assert.match(t, /restart(ing)? (it|the dashboard) with or without the flag/i);

@@ -156,7 +156,7 @@ run = "x"
 [tasks.test]
 run = "x"
 
-[tasks.dashboard] # the dashboard
+[tasks.app] # cohost
 run = "x"
 
 [tasks.cohostctl]
@@ -242,7 +242,7 @@ A co-host.
 git clone https://github.com/CoderCoco-Studios/cohost.git
 cd cohost
 scripts/install.sh
-mise run dashboard
+mise run app
 \`\`\`
 
 Open the dashboard, tick isolated on the Services screen and press Start on chat, memory, cortex and voice; edit no file. For real accounts see [Install for real](https://codercoco-studios.github.io/cohost/guide/install/real-install).

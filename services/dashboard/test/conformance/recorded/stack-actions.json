@@ -28,6 +28,6 @@
   "life id %E0%A4%A": {"status":404,"headers":{"content-type":"application/json"},"text":"{\"ok\":false,\"detail\":\"unknown service\"}"},
   "life id cortex%zz": {"status":404,"headers":{"content-type":"application/json"},"text":"{\"ok\":false,\"detail\":\"unknown service\"}"},
   "life id dashboard": {"status":404,"headers":{"content-type":"application/json"},"text":"{\"ok\":false,\"detail\":\"unknown service\"}"},
-  "life infra": {"status":403,"headers":{"content-type":"application/json"},"text":"{\"ok\":false,\"detail\":\"redis is infrastructure; start the dashboard with mise run dashboard --advanced, or pass --advanced to cohostctl start, stop or restart, to control it\"}"},
+  "life infra": {"status":403,"headers":{"content-type":"application/json"},"text":"{\"ok\":false,\"detail\":\"redis is infrastructure; start the dashboard with mise run app --advanced, or pass --advanced to cohostctl start, stop or restart, to control it\"}"},
   "life unknown": {"status":404,"headers":{"content-type":"application/json"},"text":"{\"ok\":false,\"detail\":\"unknown service\"}"}
 }

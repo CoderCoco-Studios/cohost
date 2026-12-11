@@ -12,17 +12,17 @@ You start, stop and restart the co-host from the dashboard with a click, or from
 ## What you need
 
 - A finished install: [Install for real](../install/real-install.md), or [Try it with no accounts](../install/first-run.md) for [mock mode](../../start/glossary.md#mock-mode).
-- The dashboard running on your PC with `mise run dashboard`. The dashboard is not part of the stack it controls, so it must be started by hand first.
+- cohost running on your PC with `mise run app`. The dashboard is not part of the stack it controls, so it must be started by hand first.
 
 ## Start everything
 
-1. Run the dashboard.
+1. Start cohost.
 
    ```bash
-   mise run dashboard
+   mise run app
    ```
 
-2. Open the unlock link the terminal prints (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`), or `http://localhost:<dashboard.port>` (3000 by default) in a browser that is already unlocked, and open the **Services** screen. A browser that is not unlocked asks for the control token from your password manager in the [Access dialog](dashboard.md#the-access-dialog); `mise run dashboard:unlock` prints a fresh link if the first one has expired.
+2. Open the **Services** screen in the window that opens, which is already unlocked. With no window, open the unlock link the terminal prints (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`), or `http://localhost:<dashboard.port>` (3000 by default) in a browser that is already unlocked. A browser that is not unlocked asks for the control token from your password manager in the [Access dialog](dashboard.md#the-access-dialog); `mise run dashboard:unlock` prints a fresh link if the first one has expired.
 3. Press **Launch** and confirm.
 
 Launch rebuilds any service whose code changed (a quick no-op when nothing did, several minutes when something did), hands each service its settings from the [settings store](settings.md#where-your-settings-live), starts every [container](../../start/glossary.md#container) of the stack, passes each one its credentials, and waits until they are ready. The **Stack** card shows the phase and a timer while it works. A progress window opens over the dashboard, on whichever screen you are on, with a row per service being built (building, cached or built, its current step and the steps done; a finished image reads `complete`) and a **Build log** you can open: a terminal that shows the build as it runs, in colour, with the steps running now and their progress bars at the bottom. Its **Copy** and **Download .log** buttons take the whole log as text, and **Text view** shows it as plain text, which a screen reader can read. If a build fails, the window names the image and shows its last error lines. The window cannot be closed while Launch runs, and it comes back if you reload the page or open the dashboard in another tab. It has its own **Mute** button (the `m` key works too), and a tool call waiting for your answer shows inside it, so you can still mute the co-host or answer during a long build. When Launch finishes or fails it shows the outcome and gets a **Close** button; afterwards **Last launch: details** on the Stack card opens it again, until the next Launch, Rebuild or Restart all. The same output goes to the dashboard's log, `data/logs/dashboard.log`. While images build, a container left over from the previous run reads as "from the previous run" in the **Infrastructure** rows of the Services table rather than `exited`: Launch recreates it once the builds are done. The very first Launch is the slowest, because images are built and models are downloaded. The `models` job downloads the configured models and stops: after a good Launch its row reads `completed`.
@@ -35,7 +35,7 @@ Press **Stop stack** on the **Stack** card and confirm. Every container stops, i
 
 After a successful Stop, a **Run consolidation pass** button appears. It tidies the co-host's viewer notes and is optional; see [After a stream](after-stream.md).
 
-Stopping the stack leaves the dashboard running; stop it with Ctrl+C in its terminal. After a reboot, Docker starts the containers again on its own, but they wait for their credentials until you start the dashboard or run `mise run deliver`; see [After a reboot](settings.md#after-a-reboot).
+Stopping the stack leaves cohost running; stop it by closing its window (it asks first when a page is connected through the LAN listener) or with Ctrl+C in its terminal. After a reboot, Docker starts the containers again on its own, but they wait for their credentials until you start the dashboard or run `mise run deliver`; see [After a reboot](settings.md#after-a-reboot).
 
 ## Restart one part, or all of them
 
@@ -48,7 +48,7 @@ The **Start** and **Restart** dialog holds two options that change how a start b
 
 The three brain parts [salience](../../start/glossary.md#salience), [affect](../../start/glossary.md#affect) and [cortex](../../start/glossary.md#cortex) also have **Pause** and **Resume**. Pausing idles one in place without stopping its container.
 
-The [Redis](../../start/glossary.md#redis) and [Postgres](../../start/glossary.md#postgres) rows are read-only unless the dashboard was started with `mise run dashboard --advanced` (`--advanced` on `cohostctl start`, `stop` or `restart` does the same from a terminal); either still needs the control token on the dashboard. The dashboard can never stop itself.
+The [Redis](../../start/glossary.md#redis) and [Postgres](../../start/glossary.md#postgres) rows are read-only unless the dashboard was started with `mise run app --advanced` (`--advanced` on `cohostctl start`, `stop` or `restart` does the same from a terminal); either still needs the control token on the dashboard. The dashboard can never stop itself.
 
 ## Do it from a terminal
 

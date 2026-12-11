@@ -37,8 +37,8 @@ Every program also writes its full log to `data/logs/<program>.log` in the check
 
 The full message continues `(...): looked for cohost-bus.linux-x64-gnu.node for platform ... at <path>. Build it with mise run build:native.`
 
-- **Cause:** the [bus](../start/glossary.md#bus) client has a small compiled part, and it has not been built on this machine (or this machine is not 64-bit Linux, the only kind it supports). Every `mise run` task that starts a program on your machine, such as `mise run dashboard` or `mise run cohostctl`, builds it first, so this message means the program was started some other way, or the build failed.
-- **Fix:** start the program through its task (`mise run dashboard`, `mise run cohostctl`), or build the part with `mise run build:native` and read the error it prints. The build uses the Rust and Zig that mise installs from `mise.toml`; if `mise run doctor` or `mise install` reports a problem, fix that first. See [What you need](install/prerequisites.md).
+- **Cause:** the [bus](../start/glossary.md#bus) client has a small compiled part, and it has not been built on this machine (or this machine is not 64-bit Linux, the only kind it supports). Every `mise run` task that starts a program on your machine, such as `mise run cohostctl` or `mise run dev:chat`, builds it first, so this message means the program was started some other way, or the build failed.
+- **Fix:** start the program through its task (`mise run cohostctl`, `mise run dev:chat`), or build the part with `mise run build:native` and read the error it prints. The build uses the Rust and Zig that mise installs from `mise.toml`; if `mise run doctor` or `mise install` reports a problem, fix that first. See [What you need](install/prerequisites.md).
 
 ### The dashboard will not start, mentioning `CONTROL_TOKEN`
 
@@ -72,7 +72,7 @@ The page shows **Config recovery** instead of the usual screens, and the termina
 ### The unlock link says it is not valid
 
 - **Cause:** each unlock link works once and only for 10 minutes, and a restart of the dashboard ends the links it printed before. The link was already opened, is older than 10 minutes, or came from an earlier start.
-- **Fix:** while the dashboard runs, run `mise run dashboard:unlock` and open the link it prints, or restart the dashboard and open the link in its terminal.
+- **Fix:** while the dashboard runs, run `mise run dashboard:unlock` and open the link it prints, or restart cohost (`mise run app`): its window opens unlocked, and with no window it prints a new link in its terminal.
 
 ### I forgot the control token
 
@@ -97,7 +97,7 @@ The page shows **Config recovery** instead of the usual screens, and the termina
 ### Services say `waiting for credentials` after a reboot
 
 - **Cause:** Docker restarted the containers, but a container gets its credentials only from the control plane, into memory that a restart empties. Until then each service reports `waiting for credentials` and shows as unhealthy. The same happens after a Compose `up` run by hand with `mise run cohostctl -- compose up`.
-- **Fix:** start the dashboard with `mise run dashboard`, which hands every waiting service its credentials when it starts and whenever one waits, or run `mise run deliver` without the dashboard. See [after a reboot](operate/settings.md#after-a-reboot).
+- **Fix:** start cohost with `mise run app`, which hands every waiting service its credentials when it starts and whenever one waits, or run `mise run deliver` without it. See [after a reboot](operate/settings.md#after-a-reboot).
 
 ### The master key is lost
 

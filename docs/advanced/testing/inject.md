@@ -13,7 +13,7 @@ Every service that talks to the outside world is a publisher and subscriber of [
 
 - A built workspace (`mise run build`) and [Redis](../../start/glossary.md#redis) running (`mise run infra:up`). See [Developer setup](../dev-setup.md).
 - The services you want to watch running. [One service on its own](isolated.md) shows how to start them with no accounts.
-- For the dashboard routes: the [dashboard](../../guide/operate/dashboard.md) running (`mise run dashboard`) and the [control token](../../start/glossary.md#control-token) from your password manager, to paste at a hidden prompt (never into a shell profile, a file or a command line).
+- For the dashboard routes: the [dashboard](../../guide/operate/dashboard.md) running (`mise run app`) and the [control token](../../start/glossary.md#control-token) from your password manager, to paste at a hidden prompt (never into a shell profile, a file or a command line).
 
 ## Injection surfaces
 
@@ -95,7 +95,7 @@ chat.message -> affect.state (mood: happy)
 
 `cortex` logs `memory region did not answer in time` because no `memory` is running. That is expected.
 
-Add the dashboard (`mise run dashboard`, then <http://localhost:3000>, the port being `dashboard.port`) to watch the same events in a browser. Its controls are plain HTTP, so they script well. The route needs the control token (`mise run config:token` sets it and the installer runs it; the dashboard does not start without one). Paste it at the hidden prompt; `curl` reads the header from its standard input, so the token is in no command's arguments and no environment variable:
+Add the dashboard (`mise run app`, then <http://localhost:3000>, the port being `dashboard.port`) to watch the same events in a browser. Its controls are plain HTTP, so they script well. The route needs the control token (`mise run config:token` sets it and the installer runs it; the dashboard does not start without one). Paste it at the hidden prompt; `curl` reads the header from its standard input, so the token is in no command's arguments and no environment variable:
 
 ```bash
 read -rs -p 'control token: ' token; echo

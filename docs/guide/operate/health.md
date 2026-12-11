@@ -65,7 +65,7 @@ A `—` in the column means no heartbeat has been seen.
 
 ## Infrastructure rows
 
-Below the services, an **Infrastructure** group lists the containers that send no heartbeat: Redis, [Postgres](../../start/glossary.md#postgres), [Ollama](../../start/glossary.md#ollama), the speech servers and the `models` job. Their state is what Docker reports (`running`, `running, healthy`, `exited`, ...), and the why and last-seen cells read "n/a — container only", since there is no heartbeat to show; the restart count is Docker's, as for the other rows. `models` downloads the configured models and stops, so after a good Launch it reads `completed`, and `failed (exit n)` if the download failed. Ollama, the speech servers and, when the dashboard was started with `mise run dashboard --advanced`, Redis and Postgres have a **Restart** button.
+Below the services, an **Infrastructure** group lists the containers that send no heartbeat: Redis, [Postgres](../../start/glossary.md#postgres), [Ollama](../../start/glossary.md#ollama), the speech servers and the `models` job. Their state is what Docker reports (`running`, `running, healthy`, `exited`, ...), and the why and last-seen cells read "n/a — container only", since there is no heartbeat to show; the restart count is Docker's, as for the other rows. `models` downloads the configured models and stops, so after a good Launch it reads `completed`, and `failed (exit n)` if the download failed. Ollama, the speech servers and, when the dashboard was started with `mise run app --advanced`, Redis and Postgres have a **Restart** button.
 
 ## Live, from your dashboard
 
@@ -124,6 +124,6 @@ After **Launch**, the **Services** screen fills up: every row turns `up` within 
 ## If it didn't
 
 - Everything `unknown`: nothing has been started, or the dashboard cannot reach Redis (the bus). Press **Launch**, and see [Starting and stopping](start-stop.md).
-- Services stay `degraded` with `waiting for credentials`: start the dashboard with `mise run dashboard`, or run `mise run deliver`.
+- Services stay `degraded` with `waiting for credentials`: start the dashboard with `mise run app`, or run `mise run deliver`.
 - One service `down` or `crash-looping`: see [Troubleshooting](../troubleshooting.md), then read that service's logs.
 - Services `degraded` with a `down` dependency: that dependency is the thing to fix. A hook that is `down` means its model server is not reachable; see [Choose a model](../tune/model.md).

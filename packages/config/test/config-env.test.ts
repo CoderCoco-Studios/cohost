@@ -114,7 +114,7 @@ test("CONTROL_TOKEN is read only by the function that refuses it, and neither th
   assert.deepEqual(named("examples/audio-in"), []);
   assert.deepEqual(found.filter((r) => r.endsWith("::CONTROL_ENABLED")), []);
   assert.deepEqual(found.filter((r) => r.endsWith("::HEARTBEAT_INTERVAL_MS")), [], "the heartbeat interval is fixed (shared-runtime SHARED-LIFE-007)");
-  assert.deepEqual(found.filter((r) => /::(CONTROL_ADVANCED|DASHBOARD_HOST|COHOST_DOCKER_BIN)$/.test(r)), [], "the exposure switches are flags of mise run dashboard (dashboard DASH-SRV-CTRL-012)");
+  assert.deepEqual(found.filter((r) => /::(CONTROL_ADVANCED|DASHBOARD_HOST|COHOST_DOCKER_BIN)$/.test(r)), [], "the exposure switches are flags of mise run app (dashboard DASH-SRV-CTRL-012)");
 });
 
 // @spec CFG-ENV-012

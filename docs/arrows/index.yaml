@@ -557,7 +557,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "188 specs: 184 [x], 4 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330) and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet."
+    next: "190 specs: 186 [x], 4 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330) and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet."
     drift: null
 
   docs-site:

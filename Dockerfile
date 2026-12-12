@@ -49,6 +49,21 @@ COPY --from=native /app/packages/bus/native/cohost-bus.linux-x64-gnu.node ./pack
 COPY --from=native /app/build/native ./build/native
 RUN MISE_TASK_RUN_AUTO_INSTALL=false mise run build:ts
 
+# The image is linux/x64 only and only services/ears loads onnxruntime-node, a package that holds every platform's binaries
+# under bin/napi-v<N>/<platform>/<arch>: keep linux/x64 alone. A plain filesystem command, not a build step, so no mise task.
+# The build fails when linux/x64 is absent or nothing was deleted, so a changed package layout is not shipped whole.
+# @spec DEPLOY-IMG-007
+RUN set -e; deleted=0; \
+    for d in /app/node_modules/.pnpm/onnxruntime-node@*/node_modules/onnxruntime-node/bin/napi-v*; do \
+      [ -d "$d/linux/x64" ] || { echo "onnxruntime-node: no linux/x64 under $d" >&2; exit 1; }; \
+      others=$(find "$d" -mindepth 2 -maxdepth 2 ! -path "$d/linux/x64"); \
+      for o in $others; do rm -rf "$o"; deleted=$((deleted + 1)); done; \
+      find "$d" -mindepth 1 -maxdepth 1 -type d -empty -delete; \
+      left=$(find "$d" -mindepth 1 ! -path "$d/linux" ! -path "$d/linux/x64" ! -path "$d/linux/x64/*"); \
+      [ -z "$left" ] || { echo "onnxruntime-node: left under $d: $left" >&2; exit 1; }; \
+    done; \
+    [ "$deleted" -gt 0 ] || { echo "onnxruntime-node: no other platform's binaries found to delete" >&2; exit 1; }
+
 # The runtime carries neither mise, pnpm, Zig nor a Rust toolchain. Its Node is exactly mise.toml's.
 FROM node:26.13.1-trixie-slim AS runtime
 ARG SERVICE

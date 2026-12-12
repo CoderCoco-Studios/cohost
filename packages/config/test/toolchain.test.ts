@@ -899,15 +899,41 @@ test("the build stage fetches the lockfile's packages after copying only the loc
   assert.doesNotMatch(code.slice(start, end), /--force/, "no forced task run");
 });
 
-// @spec DEPLOY-IMG-010
-test("the Dockerfile keeps pnpm's store at its default location: no cache mount, --store-dir or store-moving variable", () => {
-  const code = nonComment(readRepo("Dockerfile")).replace(/\\\n/g, " ");
+/** What moves pnpm's store or cache: a cache mount on the build's fetch or install, a store option, an environment variable, or a setting of the workspace file or an `.npmrc`. */
+function storeProblems(dockerfile: string, workspaceYaml: string, npmrc: string | null): string[] {
+  const out: string[] = [];
+  const code = nonComment(dockerfile).replace(/\\\n/g, " ");
   const start = code.search(/^FROM toolchain AS build$/m);
   const end = code.search(/^FROM \S+ AS runtime$/m);
-  const build = code.slice(start, end);
-  for (const i of build.split("\n").filter((l) => /^RUN .*(install:fetch|build:ts)/.test(l))) assert.doesNotMatch(i, /--mount=type=cache/, i);
-  assert.doesNotMatch(code, /--store-dir|store-dir/i);
-  assert.doesNotMatch(code, /\b(PNPM_HOME|PNPM_STORE_DIR|PNPM_CONFIG_\w+|npm_config_\w+|XDG_DATA_HOME|XDG_CACHE_HOME)\b/);
+  for (const i of code.slice(start, end).split("\n").filter((l) => /^RUN .*(install:fetch|build:ts)/.test(l))) {
+    if (/--mount=type=cache/.test(i)) out.push(`a cache mount on: ${i}`);
+  }
+  if (/store-dir/i.test(code)) out.push("the Dockerfile names store-dir");
+  const env = /\b(HOME|PNPM_\w+|XDG_\w+)\b|\bnpm_config_\w+/i.exec(code);
+  if (env) out.push(`the Dockerfile names ${env[0]}`);
+  for (const [file, text] of [["pnpm-workspace.yaml", workspaceYaml], [".npmrc", npmrc ?? ""]] as const) {
+    if (/^\s*(store-?dir|cache-?dir)\s*[:=]/im.test(text)) out.push(`${file} sets a store or cache directory`);
+  }
+  return out;
+}
+
+// @spec DEPLOY-IMG-010
+test("the Dockerfile keeps pnpm's store at its default location: no cache mount, store option, store-moving variable or setting", () => {
+  const npmrc = existsSync(join(repoRoot, ".npmrc")) ? readRepo(".npmrc") : null;
+  assert.deepEqual(storeProblems(readRepo("Dockerfile"), readRepo("pnpm-workspace.yaml"), npmrc), []);
+  const df = "FROM toolchain AS build\nRUN mise run install:fetch\nFROM node:1.2.3 AS runtime\n";
+  assert.deepEqual(storeProblems(df, "packages:\n", null), []);
+  const bad = (text: string) => storeProblems(df.replace("RUN mise run install:fetch", text), "packages:\n", null).length;
+  assert.ok(bad("RUN --mount=type=cache,target=/x mise run install:fetch") > 0, "a cache mount");
+  assert.ok(bad("RUN mise run install:fetch --store-dir /app/s") > 0, "--store-dir");
+  assert.ok(bad("ENV HOME=/app\nRUN mise run install:fetch") > 0, "HOME");
+  assert.ok(bad("ENV PNPM_HOME=/app/p\nRUN mise run install:fetch") > 0, "PNPM_HOME");
+  assert.ok(bad("ENV NPM_CONFIG_STORE_DIR=/app/s\nRUN mise run install:fetch") > 0, "an upper-case npm_config variable");
+  assert.ok(bad("ENV npm_config_cache=/app/c\nRUN mise run install:fetch") > 0, "a lower-case npm_config variable");
+  assert.ok(storeProblems(df, "storeDir: /app/store\n", null).length > 0, "storeDir in pnpm-workspace.yaml");
+  assert.ok(storeProblems(df, "cacheDir: /app/c\n", null).length > 0, "cacheDir in pnpm-workspace.yaml");
+  assert.ok(storeProblems(df, "packages:\n", "store-dir=/app/s\n").length > 0, "store-dir in .npmrc");
+  assert.ok(storeProblems(df, "packages:\n", "cache-dir = /app/c\n").length > 0, "cache-dir in .npmrc");
 });
 
 // @spec DEPLOY-IMG-007

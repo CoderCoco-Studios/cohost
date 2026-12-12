@@ -95,6 +95,23 @@ export function badArgumentDockerArgs(appImage: string, image: string, user: str
   return ["run", "--rm", "--user", user, "--env", "APPIMAGE_EXTRACT_AND_RUN=1", "--env", "HOME=/home/cohost-smoke", "--volume", `${dir}:${dir}:ro`, image, appImage, "--no-such-flag"];
 }
 
+/**
+ * The `docker run` arguments that check the build image itself, run as the caller's user (DESK-BLD-019, DESK-BLD-020): the Tauri CLI runs, and
+ * the registry directory of the CLI's install does not exist. Each passing check prints its marker.
+ * @spec DESK-BLD-019, DESK-BLD-020
+ */
+export function imageContentsDockerArgs(image: string, user: string): string[] {
+  return ["run", "--rm", "--user", user, image, "/bin/sh", "-c", "cargo tauri --version >/dev/null && echo cli-runs; test ! -e /opt/cargo/registry && echo no-registry"];
+}
+
+/** What the image check must show: both markers. */
+export function imageContentsFailures(o: { status: number | null; stdout: string }): string[] {
+  const out: string[] = [];
+  if (!o.stdout.split("\n").includes("cli-runs")) out.push("the build image does not run `cargo tauri --version` as the caller's user");
+  if (!o.stdout.split("\n").includes("no-registry")) out.push("the build image holds /opt/cargo/registry, the cargo registry of the Tauri CLI's install");
+  return out;
+}
+
 /** The files of an unpacked AppImage that are the dashboard UI bundle or the docs site (DESK-BLD-012): empty when it carries neither. */
 export function siteFiles(files: string[]): string[] {
   return files.filter((f) => /(^|\/)(dist-ui|\.vitepress|vitepress)(\/|$)/.test(f) || /(^|\/)(index|avatar)\.html$/.test(f));

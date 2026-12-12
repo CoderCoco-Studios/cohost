@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readRepo, rel, repoRoot, task } from "./helpers/mise.js";
 import { createHash } from "node:crypto";
-import { DISPLAY_CAUSE, HEADLESS_WARNING, NO_WINDOW_LAYER_CAUSE, USAGE_LINE, badArgumentDockerArgs, badArgumentFailures, bundlesWebview, imageTag, SIGTERM_STATUS, siteFiles, smokeFailures, wrapperScript } from "../../../scripts/dev/app-smoke-checks.js";
+import { DISPLAY_CAUSE, HEADLESS_WARNING, NO_WINDOW_LAYER_CAUSE, USAGE_LINE, badArgumentDockerArgs, badArgumentFailures, bundlesWebview, imageContentsDockerArgs, imageContentsFailures, imageTag, SIGTERM_STATUS, siteFiles, smokeFailures, wrapperScript } from "../../../scripts/dev/app-smoke-checks.js";
 import { dockerInstructions, installsExactVersion, isPinnedImage, unpinnedImages } from "./helpers/pins.js";
 
 const APPIMAGE = "build/app/cohost.AppImage";
@@ -108,6 +108,81 @@ test("the build container, the Tauri CLI and the Rust toolchain are each pinned"
     assert.match(l, /--locked/);
   }
   assert.match(readRepo("rust-toolchain.toml"), /channel\s*=\s*"\d+\.\d+\.\d+"/, "the Rust toolchain is one exact version");
+});
+
+/** The mounts of a `RUN` instruction: its leading `--mount=` options, each as its key=value fields. */
+function mountsOf(run: string): Map<string, string>[] {
+  const options = /^RUN((?:\s+--\S+)*)/.exec(run)?.[1] ?? "";
+  return options.split(/\s+/).filter((o) => o.startsWith("--mount=")).map((o) => new Map(o.slice("--mount=".length).split(",").map((f) => { const [k = "", ...v] = f.split("="); return [k, v.join("=")] as [string, string]; })));
+}
+const targetOf = (m: Map<string, string>): string => (m.get("target") ?? m.get("dst") ?? m.get("destination") ?? "").replace(/(?<=.)\/+$/, "");
+
+/**
+ * What is wrong with how a Dockerfile installs the Tauri CLI, as the specs that own each rule name it: every `RUN` that installs
+ * the CLI (DESK-BLD-020) mounts a cache on `registry` below the `CARGO_HOME` in force at that `RUN` (the last `ENV` before it) and sets
+ * no `CARGO_HOME` of its own, and (DESK-BLD-019) mounts nothing over `CARGO_HOME`, its `bin` or a parent of either, since a mount
+ * there would leave the image without the CLI.
+ */
+function installProblems(dockerfile: string): string[] {
+  const out: string[] = [];
+  let home: string | undefined;
+  let installs = 0;
+  for (const line of dockerInstructions(dockerfile)) {
+    if (/^ENV\b/.test(line)) home = /\bCARGO_HOME=(\S+)/.exec(line)?.[1] ?? home;
+    if (!/^RUN\b/.test(line) || !/cargo install/.test(line) || !/tauri-cli/.test(line)) continue;
+    installs += 1;
+    const mounts = mountsOf(line);
+    if (home === undefined) { out.push("DESK-BLD-020: no ENV CARGO_HOME before the install"); continue; }
+    const bin = `${home}/bin`;
+    if (/\bCARGO_HOME=/.test(line.replace(/^RUN(\s+--\S+)*/, ""))) out.push("DESK-BLD-020: the install sets its own CARGO_HOME");
+    if (!mounts.some((m) => m.get("type") === "cache" && targetOf(m) === `${home}/registry`)) out.push(`DESK-BLD-020: no cache mount on ${home}/registry`);
+    for (const m of mounts) {
+      const t = targetOf(m);
+      if (t === home || t === bin || t.startsWith(`${bin}/`) || home.startsWith(`${t === "/" ? "" : t}/`)) out.push(`DESK-BLD-019: a mount on ${t} hides the CLI`);
+    }
+  }
+  if (installs === 0) out.push("DESK-BLD-020: the container does not install the Tauri CLI");
+  return out;
+}
+
+const INSTALL_ENV = "ENV RUSTUP_HOME=/opt/rustup \\\n    CARGO_HOME=/opt/cargo \\\n    PATH=/opt/cargo/bin:$PATH\n";
+const installRun = (opts: string, tail = " && chmod -R a+rX /opt/cargo", env = INSTALL_ENV) => `${env}RUN ${opts}cargo install tauri-cli --version =2.13.0 --locked \\\n   ${tail}\n`;
+const REGISTRY_MOUNT = "--mount=type=cache,target=/opt/cargo/registry \\\n    ";
+
+// @spec DESK-BLD-019
+test("no mount on the Tauri CLI's install hides the CLI", () => {
+  const p = (d: string) => installProblems(d).filter((x) => x.startsWith("DESK-BLD-019"));
+  assert.deepEqual(p(installRun(REGISTRY_MOUNT)), []);
+  assert.deepEqual(p(installRun("--mount=type=cache,target=/opt/cargo/registry,sharing=locked --mount=type=cache,target=/opt/cargo/git ")), [], "a sibling of bin is no obstacle");
+  for (const target of ["/opt/cargo/bin", "/opt/cargo/bin/", "/opt/cargo", "/opt", "/", "/opt/cargo/bin/sub"]) {
+    assert.equal(p(installRun(`${REGISTRY_MOUNT}--mount=type=cache,target=${target} `)).length, 1, `a mount on ${target}`);
+  }
+  assert.equal(p(installRun("--mount=type=tmpfs,dst=/opt/cargo/bin ")).length, 1, "any mount type, spelled dst=");
+  assert.equal(p(installRun("--mount=type=cache,destination=/opt/cargo ")).length, 1, "spelled destination=");
+});
+
+// @spec DESK-BLD-020
+test("every install of the Tauri CLI keeps cargo's registry out of its layer", () => {
+  const p = (d: string) => installProblems(d).filter((x) => x.startsWith("DESK-BLD-020"));
+  assert.deepEqual(p(installRun(REGISTRY_MOUNT)), []);
+  assert.deepEqual(p(installRun("--mount=target=/opt/cargo/registry,type=cache,sharing=locked ")), []);
+  assert.deepEqual(p(installRun(REGISTRY_MOUNT) + installRun(REGISTRY_MOUNT, undefined, "")), [], "two installs, both mounted");
+  assert.equal(p(installRun("")).length, 1, "an install with no mount leaves the registry in the layer");
+  assert.equal(p(installRun("", "&& rm -rf /opt/cargo/registry")).length, 1, "a deletion in the same RUN is not the mount chosen");
+  assert.equal(p(installRun("--mount=type=cache,target=/opt/cargo/git ")).length, 1, "a mount on another path");
+  assert.equal(p(installRun("--mount=type=cache,target=/root/.cargo/registry ")).length, 1, "a mount on the default CARGO_HOME");
+  assert.equal(p(installRun("--mount=type=bind,target=/opt/cargo/registry ")).length, 1, "a mount that is not a cache");
+  assert.equal(p(installRun(REGISTRY_MOUNT) + installRun("", undefined, "")).length, 1, "a second install without the mount");
+  assert.equal(p(`${INSTALL_ENV}RUN --mount=type=cache,target=/opt/cargo/registry apt-get update\nRUN cargo install tauri-cli --version =2.13.0 --locked\n`).length, 1, "a mount on another RUN");
+  assert.equal(p(`RUN ${REGISTRY_MOUNT}cargo install tauri-cli --version =2.13.0 --locked\n`).length, 1, "no CARGO_HOME to name the registry");
+  assert.equal(p(`${INSTALL_ENV}ENV CARGO_HOME=/other\n${installRun(REGISTRY_MOUNT, undefined, "")}`).length, 1, "the CARGO_HOME in force at the install is the last ENV before it");
+  assert.equal(p(`${INSTALL_ENV}RUN ${REGISTRY_MOUNT}CARGO_HOME=/other cargo install tauri-cli --version =2.13.0 --locked\n`).length, 1, "an inline CARGO_HOME moves the registry");
+  assert.equal(p("RUN true\n").length, 1, "no install at all");
+});
+
+// @spec DESK-BLD-019, DESK-BLD-020
+test("the container file installs the Tauri CLI with its registry outside the layer and the CLI in place", () => {
+  assert.deepEqual(installProblems(readRepo("docker/app-build/Dockerfile")), []);
 });
 
 /**
@@ -295,8 +370,9 @@ test("the smoke script starts the AppImage only through the conformance daemon's
   assert.match(script, /startServer\(/, "the daemon starts it: a cleared environment, COHOST_TEST_ENV, COHOST_TEST_ROOT, a seeded store, free ports");
   assert.doesNotMatch(script, /\bspawn\(|execSync|DISPLAY/, "no other start, and no display is given");
   assert.equal(script.match(/execFileSync\(/g)?.length, 1, "one other process is the AppImage's own unpack");
-  assert.equal(script.match(/spawnSync\(/g)?.length, 1, "the other is the AppImage file run with a bad argument");
+  assert.equal(script.match(/spawnSync\(/g)?.length, 2, "the others are the AppImage file run with a bad argument and the build image's contents check");
   assert.match(script, /spawnSync\("docker", badArgumentDockerArgs\(/);
+  assert.match(script, /spawnSync\("docker", imageContentsDockerArgs\(/);
   const daemon = readRepo("services/dashboard/test/conformance/daemon.ts");
   assert.match(daemon, /COHOST_TEST_ENV: "1"/);
   assert.match(daemon, /COHOST_TEST_ROOT: root/);
@@ -339,6 +415,20 @@ test("the AppImage file run with extract-and-run and a bad argument must end wit
   assert.ok(args.includes("/w/build/app:/w/build/app:ro"));
   // The usage text of the app is the one the check expects.
   assert.ok(readRepo("crates/cohost-desktop/src/args.rs").includes(`pub const USAGE: &str = "${USAGE_LINE}";`));
+});
+
+// @spec DESK-BLD-019, DESK-BLD-020
+test("the build image, run as the caller, must run the Tauri CLI and hold no cargo registry", () => {
+  assert.deepEqual(imageContentsFailures({ status: 0, stdout: "cli-runs\nno-registry\n" }), []);
+  assert.equal(imageContentsFailures({ status: 1, stdout: "no-registry\n" }).length, 1, "the CLI is missing or does not run");
+  assert.equal(imageContentsFailures({ status: 1, stdout: "cli-runs\n" }).length, 1, "a registry directory is in the image");
+  assert.equal(imageContentsFailures({ status: null, stdout: "" }).length, 2, "nothing ran");
+  const args = imageContentsDockerArgs("img:1", "1000:1000");
+  assert.deepEqual(args.slice(0, 5), ["run", "--rm", "--user", "1000:1000", "img:1"]);
+  const script = args.at(-1) ?? "";
+  assert.match(script, /cargo tauri --version/, "the CLI is run, not only found");
+  assert.match(script, /\/opt\/cargo\/registry/, "the registry directory is the one the install would have left");
+  assert.match(script, /! -e/, "it must not exist");
 });
 
 // @spec DESK-BLD-012

@@ -110,8 +110,8 @@ description = "Build everything: the bus addon, the TypeScript workspace and the
 depends = ["build:native", "build:ts", "build:ui"]
 
 [tasks.clean]
-description = "Remove the TypeScript build output"
-run = "rm -rf packages/*/dist services/*/dist services/dashboard/dist-ui"
+description = "Remove the TypeScript build output and the runtime staging directory derived from it"
+run = "rm -rf packages/*/dist services/*/dist services/dashboard/dist-ui build/runtime"
 
 # ------------------------------------------------------------------------------------------ lint and test
 

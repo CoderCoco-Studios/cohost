@@ -15,7 +15,7 @@ if (!dest) { console.error("usage: stage-runtime.mjs <dest>"); process.exit(2); 
 // Under dist only: declarations, source maps, incremental-build state, and the compiled-test directories next to the output.
 const leftOutOfDist = (distDir, path) => {
   const name = path.slice(path.lastIndexOf(sep) + 1);
-  if (/\.d\.ts$|\.d\.ts\.map$|\.js\.map$|\.tsbuildinfo$/.test(name)) return true;
+  if (/\.d\.[mc]?ts$|\.d\.[mc]?ts\.map$|\.[mc]?js\.map$|\.tsbuildinfo$/.test(name)) return true;
   const [top] = relative(distDir, path).split(sep);
   return top.startsWith("test-") && statSync(join(distDir, top)).isDirectory();
 };
@@ -26,12 +26,15 @@ rmSync(dest, { recursive: true, force: true });
 mkdirSync(dest, { recursive: true });
 for (const group of ["packages", "services"]) {
   for (const entry of readdirSync(group, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !existsSync(join(group, entry.name, "package.json"))) continue;
     const dist = join(group, entry.name, "dist");
-    if (entry.isDirectory() && existsSync(dist)) copyTo(dist, dist, (path) => !leftOutOfDist(dist, path));
+    if (!existsSync(dist)) { console.error(`stage-runtime: the project ${group}/${entry.name} has a package.json and no dist (was it built?)`); process.exit(1); }
+    copyTo(dist, dist, (path) => !leftOutOfDist(dist, path));
   }
 }
 for (const dir of ASSET_DIRECTORIES) {
   if (!existsSync(dir)) { console.error(`stage-runtime: the asset directory ${dir} does not exist`); process.exit(1); }
   copyTo(dir, dir);
 }
+if (!existsSync("build/native")) { console.error("stage-runtime: the directory build/native does not exist"); process.exit(1); }
 for (const file of readdirSync("build/native")) if (/\.(node|js)$/.test(file)) copyTo(join("build/native", file), join("build/native", file));

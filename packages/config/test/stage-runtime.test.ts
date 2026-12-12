@@ -17,7 +17,9 @@ const tree = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { re
 /** A workspace in a temporary directory, with the files of `extra`, the three asset directories and the native build directory. */
 function workspace(extra: string[], assets = ASSETS): string {
   const root = mkdtempSync(join(tmpdir(), "stage-runtime-"));
-  put(root, [...assets, "build/native/constants.js", ...extra]);
+  // Every project with a dist has its package.json, as the workspace's projects do.
+  const manifests = new Set(extra.flatMap((f) => (/^((?:packages|services)\/[^/]+)\/dist\//.exec(f) ?? []).slice(1)).map((p) => `${p}/package.json`));
+  put(root, [...assets, "build/native/constants.js", ...manifests, ...extra]);
   return root;
 }
 const run = (root: string) => spawnSync("node", [script, "build/runtime"], { cwd: root, encoding: "utf8" });
@@ -50,7 +52,7 @@ test("stage-runtime leaves out, under dist only, declarations, source maps, tsbu
   ]);
   try {
     assert.equal(run(root).status, 0);
-    assert.deepEqual(tree(join(root, "build/runtime")).filter((f) => f.startsWith("packages/a/")), ["packages/a/dist/index.js", "packages/a/dist/lib.d.tsx.js", "packages/a/dist/x.cjs", "packages/a/dist/x.mjs", "packages/a/dist/sub/test-helper/keep.js", "packages/a/dist/test-data.js"],
+    assert.deepEqual(tree(join(root, "build/runtime")).filter((f) => f.startsWith("packages/a/")), ["packages/a/dist/index.js", "packages/a/dist/lib.d.tsx.js", "packages/a/dist/x.cjs", "packages/a/dist/x.mjs", "packages/a/dist/sub/test-helper/keep.js", "packages/a/dist/test-data.js"].toSorted(),
       "a file named test-… and a nested test-… directory stay: only a directory directly under dist whose name begins test- goes");
     assert.ok(!existsSync(join(root, "build/runtime/build/native/store.constants.d.ts")), "build/native contributes .node and .js files only");
     assert.ok(existsSync(join(root, "build/runtime/services/ears/models/types.d.ts")), "an asset directory is copied whole: the leaving-out rule is for dist");

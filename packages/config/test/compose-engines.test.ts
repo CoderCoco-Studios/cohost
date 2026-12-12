@@ -336,18 +336,19 @@ test("tts-pocket mounts no projection and nothing under ./data (only its cache a
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// The two-stage engine images (DEPLOY-ENG-006, -021 to -027, -030 to -033, -036). Each check parses a Dockerfile into stages
-// and judges the build stage or the final stage, never the whole file, and each is run against a bad fixture it must refuse.
+// The two-stage engine images (DEPLOY-ENG-006, -021 to -027, -030 to -033, -036, -037). Each check parses a Dockerfile into
+// stages and judges the build stage (the stage that builds the server) or the final stage, never the whole file, and each is run
+// against a bad fixture it must refuse.
 
 interface Instruction { op: string; args: string }
 interface Stage { base: string; name: string | undefined; ins: Instruction[] }
 
-/** A Dockerfile as stages: comments dropped, `\` continuations joined, one entry per instruction. */
+/** A Dockerfile as stages: comment and blank lines dropped (also inside a continuation, as Docker does), `\` continuations joined, one entry per instruction. */
 function parseStages(text: string): Stage[] {
   const out: Stage[] = [];
   let pending = "";
   for (const raw of text.split("\n")) {
-    if (pending === "" && (raw.trim() === "" || raw.trimStart().startsWith("#"))) continue;
+    if (raw.trim() === "" || raw.trimStart().startsWith("#")) continue;
     const line = pending + raw.trim();
     if (line.endsWith("\\")) { pending = `${line.slice(0, -1).trim()} `; continue; }
     pending = "";
@@ -362,39 +363,55 @@ function parseStages(text: string): Stage[] {
   return out;
 }
 const dockerStages = (rel: string) => parseStages(read(rel));
-/** The command text of each RUN, with its leading `--mount=...` style options kept apart (see `cacheMounts`, which reads them from the RUN's whole text). */
 const runs = (s: Stage) => s.ins.filter((i) => i.op === "RUN").map((i) => i.args);
+/** A RUN's command text, without its leading `--mount=...` style options (which `cacheMounts` and `bindSources` read from the whole RUN). */
 const runBody = (run: string) => run.replace(/^(?:--\S+\s+)+/, "");
-const idx = (s: Stage, pred: (i: Instruction) => boolean) => s.ins.findIndex(pred);
-const hasCmd = (args: string, re: RegExp) => runBody(args).split(/&&|;/).some((c) => re.test(c.trim()));
+/** The commands of a RUN: split on `&&`, `||`, `;` and `|`, each with its leading `VAR=value` words dropped. */
+const commands = (run: string) => runBody(run).split(/&&|\|\||;|\|/).map((c) => c.trim().replace(/^(?:\w+=\S*\s+)+/, "")).filter((c) => c !== "");
+const hasCmd = (run: string, re: RegExp) => commands(run).some((c) => re.test(c));
+/** The stage that builds the server, wherever it is. */
+const buildStageOf = (st: Stage[], builds: (run: string) => boolean): Stage | undefined => st.find((s) => runs(s).some(builds));
 
-/** The packages an `apt-get install` RUN names (flags and the `-y` style options dropped) and whether it passes --no-install-recommends. */
+/** The packages each `apt-get install` or `apt install` command of a stage names (options dropped), whatever its option order or separators. */
 function aptInstalls(s: Stage): { packages: string[]; noRecommends: boolean }[] {
-  return runs(s).flatMap((r) => runBody(r).split("&&").map((c) => c.trim()).filter((c) => /^apt-get\s+install\b/.test(c)).map((c) => {
-    const toks = c.split(/\s+/).slice(2);
-    return { packages: toks.filter((t) => !t.startsWith("-")), noRecommends: toks.includes("--no-install-recommends") };
+  return runs(s).flatMap((r) => commands(r).flatMap((c) => {
+    const toks = c.split(/\s+/);
+    if (toks[0] !== "apt-get" && toks[0] !== "apt") return [];
+    const sub = toks.slice(1).findIndex((t) => !t.startsWith("-"));
+    if (sub < 0 || toks[sub + 1] !== "install") return [];
+    const rest = toks.slice(sub + 2);
+    return [{ packages: rest.filter((t) => !t.startsWith("-")), noRecommends: rest.includes("--no-install-recommends") || toks.includes("--no-install-recommends") }];
   }));
 }
 const aptPackages = (s: Stage) => aptInstalls(s).flatMap((i) => i.packages);
 
 const DEFAULT_PATH = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"];
-/** The directories a final stage's PATH holds: the system defaults plus those its `ENV PATH=` instructions put first. */
+/** The directories a stage's PATH holds: the system defaults, changed by its `ENV PATH=` instructions (a value without `$PATH` replaces it). */
 function pathDirs(s: Stage): string[] {
-  const dirs = [...DEFAULT_PATH];
+  let dirs = [...DEFAULT_PATH];
   for (const i of s.ins.filter((x) => x.op === "ENV")) {
     const m = /(?:^|\s)PATH=(\S+)/.exec(i.args);
-    if (m) dirs.unshift(...m[1]!.split(":").filter((d) => d !== "" && !d.startsWith("$")));
+    if (m) dirs = m[1]!.split(":").flatMap((d) => (d === "$PATH" || d === "${PATH}" ? dirs : d === "" ? [] : [d]));
   }
   return dirs;
 }
-const fromCopies = (s: Stage) => s.ins.filter((i) => i.op === "COPY" && /--from=/.test(i.args)).map((i) => {
-  const t = i.args.replace(/--\S+\s+/g, "").trim().split(/\s+/);
-  return { src: t.slice(0, -1), dest: t.at(-1)! };
-});
+/** What a stage takes from another stage: its `COPY --from` sources and its `RUN --mount=type=bind,from=` sources. */
+function takes(s: Stage): { src: string[]; dest: string }[] {
+  const copies = s.ins.filter((i) => i.op === "COPY" && /--from=/.test(i.args)).map((i) => {
+    const t = i.args.replace(/--\S+\s+/g, "").trim().split(/\s+/);
+    return { src: t.slice(0, -1), dest: t.at(-1)! };
+  });
+  const mounts = s.ins.filter((i) => i.op === "RUN").flatMap((i) => [...i.args.matchAll(/--mount=(\S+)/g)].map((m) => Object.fromEntries(m[1]!.split(",").map((kv) => kv.split("=") as [string, string])))
+    .filter((m) => m.from !== undefined).map((m) => ({ src: [m.source ?? "/"], dest: m.target ?? "" })));
+  return [...copies, ...mounts];
+}
 const dirOf = (p: string) => p.slice(0, p.lastIndexOf("/")) || "/";
 
 const DEVEL = /^nvidia\/cuda:12\.8\.\d+-devel-ubuntu\d+\.\d+$/;
-const cacheMounts = (run: string) => [...run.matchAll(/--mount=type=cache,([^\s]+)/g)].map((m) => Object.fromEntries(m[1]!.split(",").map((kv) => kv.split("=") as [string, string])));
+const cacheMounts = (run: string) => [...run.matchAll(/--mount=type=cache,(\S+)/g)].map((m) => Object.fromEntries(m[1]!.split(",").map((kv) => kv.split("=") as [string, string])));
+const withinMount = (dir: string, target: string) => dir === target || dir.startsWith(`${target.replace(/\/$/, "")}/`);
+/** A reference to a shell or build variable: `$NAME` not followed by a name character, or `${NAME}`. */
+const refs = (text: string, name: string) => new RegExp(`\\$\\{${name}\\}|\\$${name}(?![A-Za-z0-9_])`).test(text);
 
 /** ENG-006 and ENG-021: the stage that builds the server is not the final one and sits on a CUDA 12.8 development base at an exact tag. */
 function buildStageProblems(st: Stage[], builds: (run: string) => boolean): string[] {
@@ -405,33 +422,33 @@ function buildStageProblems(st: Stage[], builds: (run: string) => boolean): stri
   if (!DEVEL.test(st[at]!.base)) problems.push(`the build stage's base ${st[at]!.base} is not an exact CUDA 12.8 devel tag`);
   return problems;
 }
-const installsMoshi = (r: string) => hasCmd(r, /^(?:\w+=\S+\s+)*cargo\s+install\b/) && /\bmoshi-server\b/.test(r) && /--version\s+=0\.6\.4\b/.test(r) && /--locked\b/.test(r);
-const buildsNemo = (r: string) => /scripts\/configure\.sh\s+cuda-server\b/.test(r) || /cmake\s+--preset\s+cuda-server\b/.test(r) || /cmake\s+--build\s+--preset\s+cuda-server\b/.test(r);
+const installsMoshi = (r: string) => hasCmd(r, /^cargo\s+install\b/) && /\bmoshi-server\b/.test(r) && /--version\s+=0\.6\.4\b/.test(r) && /--locked\b/.test(r);
+const buildsNemo = (r: string) => hasCmd(r, /^(?:\S*\/)?scripts\/configure\.sh\s+cuda-server\b|^cmake\s+--preset\s+cuda-server\b|^cmake\s+--build\s+--preset\s+cuda-server\b/);
 
-/** ENG-022. */
-function finalBaseProblems(st: Stage[]): string[] {
-  if (st.length < 2) return ["the Dockerfile has one stage"];
-  const want = st[0]!.base.replace("-devel-", "-base-");
-  return st.at(-1)!.base === want && want !== st[0]!.base ? [] : [`the final stage's base ${st.at(-1)!.base} is not ${want}`];
+/** ENG-022: the last stage's base is the build stage's base with devel replaced by base. */
+function finalBaseProblems(st: Stage[], builds: (run: string) => boolean): string[] {
+  const build = buildStageOf(st, builds);
+  if (st.length < 2 || !build) return ["the Dockerfile has one stage or no stage that builds the server"];
+  const want = build.base.replace("-devel-", "-base-");
+  return st.at(-1)!.base === want && want !== build.base ? [] : [`the final stage's base ${st.at(-1)!.base} is not ${want}`];
 }
 /** ENG-023 and ENG-025: the final stage takes one thing from the build stage, and the server resolves on PATH. */
-function copyProblems(st: Stage[], source: RegExp, resolves: (s: Stage, copied: { src: string[]; dest: string }) => boolean): string[] {
+function copyProblems(st: Stage[], source: RegExp, resolves: (s: Stage, taken: { src: string[]; dest: string }) => boolean): string[] {
   if (st.length < 2) return ["the Dockerfile has one stage"];
-  const copies = fromCopies(st.at(-1)!);
-  if (copies.length !== 1 || copies[0]!.src.length !== 1 || !source.test(copies[0]!.src[0]!)) return [`the final stage's COPY --from lines are ${JSON.stringify(copies)}`];
-  return resolves(st.at(-1)!, copies[0]!) ? [] : ["the server is not on the final stage's PATH"];
+  const taken = takes(st.at(-1)!);
+  if (taken.length !== 1 || taken[0]!.src.length !== 1 || !source.test(taken[0]!.src[0]!)) return [`the final stage takes ${JSON.stringify(taken)} from other stages`];
+  return resolves(st.at(-1)!, taken[0]!) ? [] : ["the server is not on the final stage's PATH"];
 }
 const kyutaiOnPath = (s: Stage, c: { src: string[]; dest: string }) => pathDirs(s).includes(c.dest.endsWith("moshi-server") ? dirOf(c.dest) : c.dest.replace(/\/$/, ""));
 const nemoOnPath = (s: Stage) => pathDirs(s).includes("/opt/nemo-speech/bin");
-/** ENG-026 and ENG-027: the final stage's one apt-get install, with --no-install-recommends, names exactly these packages. */
+/** ENG-026 and ENG-027: the final stage's one apt install, with --no-install-recommends, names exactly these packages. */
 function packageProblems(st: Stage[], expected: (string | RegExp)[]): string[] {
   if (st.length < 2) return ["the Dockerfile has one stage"];
   const installs = aptInstalls(st.at(-1)!);
-  if (installs.length !== 1) return [`the final stage has ${installs.length} apt-get install commands`];
+  if (installs.length !== 1) return [`the final stage has ${installs.length} apt install commands`];
   const problems: string[] = [];
   if (!installs[0]!.noRecommends) problems.push("no --no-install-recommends");
-  const got = installs[0]!.packages;
-  const left = [...got];
+  const left = [...installs[0]!.packages];
   for (const e of expected) {
     const at = left.findIndex((p) => (typeof e === "string" ? p === e : e.test(p)));
     if (at < 0) problems.push(`missing ${String(e)}`); else left.splice(at, 1);
@@ -441,17 +458,18 @@ function packageProblems(st: Stage[], expected: (string | RegExp)[]): string[] {
 }
 /** ENG-031. */
 function kyutaiCacheProblems(st: Stage[]): string[] {
-  const run = runs(st[0]!).find(installsMoshi);
+  const build = buildStageOf(st, installsMoshi);
+  const run = build && runs(build).find(installsMoshi);
   if (st.length < 2 || !run) return ["no build stage installs moshi-server"];
   const mounts = cacheMounts(run);
   const problems: string[] = [];
   if (!mounts.some((m) => /^\/usr\/local\/cargo\/registry\/?$/.test(m.target ?? ""))) problems.push("no cache mount for the cargo registry");
   const dir = /--target-dir[= ]\s*(\S+)/.exec(run)?.[1] ?? /CARGO_TARGET_DIR=(\S+)/.exec(run)?.[1] ?? "";
-  if (!dir.includes("CUDA_COMPUTE_CAP")) problems.push(`the target directory ${dir || "(none)"} is not named by CUDA_COMPUTE_CAP`);
-  else if (!mounts.some((m) => m.target !== undefined && dir.startsWith(m.target) && !/registry/.test(m.target))) problems.push("the target directory is under no cache mount");
+  if (!refs(dir, "CUDA_COMPUTE_CAP") || !refs(dir, "CUDA_VERSION")) problems.push(`the target directory ${dir || "(none)"} is not named by CUDA_VERSION and CUDA_COMPUTE_CAP`);
+  else if (!mounts.some((m) => m.target !== undefined && !/registry/.test(m.target) && withinMount(dir, m.target))) problems.push("the target directory is under no cache mount");
   return problems;
 }
-const nemoRun = (st: Stage[]) => runs(st[0]!).find(buildsNemo);
+const nemoRun = (st: Stage[]) => { const b = buildStageOf(st, buildsNemo); return b && runs(b).find(buildsNemo); };
 /** ENG-032. */
 function nemoCacheProblems(st: Stage[]): string[] {
   const run = nemoRun(st);
@@ -460,26 +478,44 @@ function nemoCacheProblems(st: Stage[]): string[] {
   if (!m) return ["no cache mount at /src/build/cuda-server"];
   return m.sharing === "locked" ? [] : ["the cache mount is not sharing=locked"];
 }
-/** ENG-036: the cache file is removed before the configure. */
-function nemoCleanProblems(st: Stage[]): string[] {
+/** ENG-036: before the configure, the RUN compares a stamp of commit, CUDA version and architecture, empties the directory when it differs, and writes the stamp. */
+function nemoStampProblems(st: Stage[]): string[] {
   const run = nemoRun(st);
   if (!run) return ["no build stage builds NeMo-Speech.cpp"];
-  const parts = runBody(run).split("&&").map((c) => c.trim());
-  const rm = parts.findIndex((c) => /^rm\s+-f\s+\S*build\/cuda-server\/CMakeCache\.txt$/.test(c));
-  const configure = parts.findIndex((c) => /configure\.sh\s+cuda-server\b|cmake\s+--preset\s+cuda-server\b/.test(c));
-  return rm >= 0 && configure > rm ? [] : ["CMakeCache.txt is not removed before the configure"];
+  const body = runBody(run);
+  const at = body.search(/configure\.sh\s+cuda-server\b|cmake\s+--preset\s+cuda-server\b/);
+  const before = at < 0 ? "" : body.slice(0, at);
+  const problems: string[] = [];
+  if (!/git\b[^;&|]*\brev-parse\b/.test(before)) problems.push("the stamp before the configure holds no source commit");
+  if (!refs(before, "CUDA_VERSION")) problems.push("the stamp holds no CUDA_VERSION");
+  if (!refs(before, "CUDA_ARCH")) problems.push("the stamp holds no CUDA_ARCH");
+  if (!/(?:^|[\s;&(])(?:\[\[?|test|if|cmp)\s/.test(before)) problems.push("nothing compares the stamp");
+  if (!/-delete\b|\brm\s+-\w*r\w*f?\s+\S*cuda-server/.test(before)) problems.push("nothing empties the build directory");
+  if (!/>\s*\S*cuda-server\/\S+/.test(before)) problems.push("the stamp is not written into the build directory");
+  return problems;
 }
 /** ENG-030. */
 function cmakeProblems(st: Stage[]): string[] {
-  return st.length >= 2 && aptPackages(st[0]!).includes("cmake") ? [] : ["the build stage does not install cmake"];
+  const build = buildStageOf(st, installsMoshi);
+  return st.length >= 2 && build && aptPackages(build).includes("cmake") ? [] : ["the build stage does not install cmake"];
 }
-/** ENG-033: every ARG comes after the build stage's package RUN. */
-function argProblems(st: Stage[], arg: string): string[] {
-  const s = st[0]!;
-  const a = idx(s, (i) => i.op === "ARG" && i.args.startsWith(`${arg}=`));
-  const apt = idx(s, (i) => i.op === "RUN" && /apt-get\s+install/.test(i.args));
+/** ENG-033: the ARG (with or without a default) comes after the build stage's package RUN. */
+function argProblems(st: Stage[], arg: string, builds: (run: string) => boolean): string[] {
+  const s = buildStageOf(st, builds);
+  if (!s) return ["no build stage"];
+  const a = s.ins.findIndex((i) => i.op === "ARG" && new RegExp(`^${arg}(?:=|$)`).test(i.args.trim()));
+  const apt = s.ins.findIndex((i) => i.op === "RUN" && aptInstalls({ base: "", name: undefined, ins: [i] }).length > 0);
   if (a < 0 || apt < 0) return [`the build stage has no ${arg} ARG or no package RUN`];
   return a > apt ? [] : [`ARG ${arg} is declared above the package RUN`];
+}
+/** ENG-037: the final stage sets DEBIAN_FRONTEND with ARG and never with ENV. */
+function frontendProblems(st: Stage[]): string[] {
+  if (st.length < 2) return ["the Dockerfile has one stage"];
+  const f = st.at(-1)!;
+  const problems: string[] = [];
+  if (f.ins.some((i) => i.op === "ENV" && /(?:^|\s)DEBIAN_FRONTEND[=\s]/.test(i.args))) problems.push("the final stage sets DEBIAN_FRONTEND with ENV");
+  if (!f.ins.some((i) => i.op === "ARG" && /^DEBIAN_FRONTEND=noninteractive$/.test(i.args.trim()))) problems.push("the final stage has no ARG DEBIAN_FRONTEND=noninteractive");
+  return problems;
 }
 
 const KYUTAI_FILE = "docker/stt-kyutai/Dockerfile";
@@ -493,8 +529,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends cmake build-ess
 ARG CUDA_COMPUTE_CAP=120
 RUN --mount=type=cache,target=/usr/local/cargo/registry \\
     --mount=type=cache,target=/tmp/moshi-target,sharing=locked \\
-    cargo install --locked --version =0.6.4 --features cuda --target-dir /tmp/moshi-target/sm\${CUDA_COMPUTE_CAP} moshi-server --root /usr/local
+    cargo install --locked --version =0.6.4 --features cuda --target-dir /tmp/moshi-target/cuda\${CUDA_VERSION}-sm\${CUDA_COMPUTE_CAP} moshi-server --root /usr/local
 FROM nvidia/cuda:12.8.2-base-ubuntu24.04
+ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends libpython3.12t64 libcublas-12-8 libcurand-12-8 && rm -rf /var/lib/apt/lists/*
 COPY --from=build /usr/local/bin/moshi-server /usr/local/bin/moshi-server
 COPY stt.toml /etc/moshi/stt.toml
@@ -504,19 +541,24 @@ FROM nvidia/cuda:12.8.2-devel-ubuntu24.04 AS build
 RUN apt-get update && apt-get install -y --no-install-recommends cmake git && rm -rf /var/lib/apt/lists/*
 ARG CUDA_ARCH=120
 RUN --mount=type=cache,target=/src/build/cuda-server,sharing=locked \\
-    rm -f build/cuda-server/CMakeCache.txt \\
+    stamp="$(git -C /src rev-parse HEAD) \${CUDA_VERSION} \${CUDA_ARCH}" \\
+    && { [ "$(cat build/cuda-server/.stamp 2>/dev/null)" = "$stamp" ] || find build/cuda-server -mindepth 1 -delete; } \\
+    && echo "$stamp" > build/cuda-server/.stamp \\
     && scripts/configure.sh cuda-server -DCMAKE_CUDA_ARCHITECTURES=\${CUDA_ARCH} \\
     && cmake --build --preset cuda-server
 FROM nvidia/cuda:12.8.2-base-ubuntu24.04
+ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends curl libsentencepiece0 libgomp1 libcublas-12-8 libnccl2=2.26.2-1+cuda12.8 && rm -rf /var/lib/apt/lists/*
 COPY --from=build /opt/nemo-speech /opt/nemo-speech
 ENV PATH=/opt/nemo-speech/bin:\${PATH}
 `;
-/** A fixture changed by one replacement, which must make \`check\` report a problem. */
+/** A fixture changed by one replacement, which a check must then report a problem for. */
 const mutate = (good: string, from: string | RegExp, to: string) => { const bad = good.replace(from, to); assert.notEqual(bad, good, "the mutation changed the fixture"); return parseStages(bad); };
 const KYUTAI_PACKAGES = ["libpython3.12t64", "libcublas-12-8", "libcurand-12-8"];
-const NEMOTRON_PACKAGES = ["curl", "libsentencepiece0", "libgomp1", "libcublas-12-8", /^libnccl2=\S+\+cuda12\.8$/];
+const NEMOTRON_PACKAGES = ["curl", "libsentencepiece0", "libgomp1", "libcublas-12-8", /^libnccl2=\d+(?:\.\d+)*-\d+\+cuda12\.8$/];
 const SINGLE_STAGE_KYUTAI = `FROM nvidia/cuda:12.8.2-devel-ubuntu24.04\nRUN apt-get install -y --no-install-recommends build-essential\nARG CUDA_COMPUTE_CAP=120\nRUN cargo install --locked --version =0.6.4 --features cuda moshi-server --root /usr/local\n`;
+const kyutaiPkgs = (st: Stage[]) => packageProblems(st, KYUTAI_PACKAGES);
+const nemoPkgs = (st: Stage[]) => packageProblems(st, NEMOTRON_PACKAGES);
 
 // @spec DEPLOY-ENG-006
 test("the stt-kyutai build stage, not the final stage, installs moshi-server =0.6.4 --locked on an exact CUDA 12.8 devel base", () => {
@@ -525,6 +567,8 @@ test("the stt-kyutai build stage, not the final stage, installs moshi-server =0.
   assert.notDeepEqual(buildStageProblems(parseStages(SINGLE_STAGE_KYUTAI), installsMoshi), [], "a single-stage file");
   assert.notDeepEqual(buildStageProblems(mutate(GOOD_KYUTAI, "devel-ubuntu24.04 AS build", "runtime-ubuntu24.04 AS build"), installsMoshi), [], "a runtime build base");
   assert.notDeepEqual(buildStageProblems(parseStages(GOOD_KYUTAI), () => false), [], "no stage builds the server");
+  const early = GOOD_KYUTAI.replace("FROM nvidia/cuda:12.8.2-devel-ubuntu24.04 AS build", "FROM scratch AS assets\nFROM nvidia/cuda:12.8.2-devel-ubuntu24.04 AS build");
+  assert.deepEqual(buildStageProblems(parseStages(early), installsMoshi), [], "the build stage need not be the first");
 });
 
 // @spec DEPLOY-ENG-021
@@ -534,26 +578,35 @@ test("the stt-nemotron build stage, not the final stage, builds NeMo-Speech.cpp 
   const single = "FROM nvidia/cuda:12.8.2-devel-ubuntu24.04\nRUN scripts/configure.sh cuda-server && cmake --build --preset cuda-server\n";
   assert.notDeepEqual(buildStageProblems(parseStages(single), buildsNemo), [], "a single-stage file");
   assert.notDeepEqual(buildStageProblems(mutate(GOOD_NEMOTRON, "devel-ubuntu24.04 AS build", "runtime-ubuntu24.04 AS build"), buildsNemo), [], "a runtime build base");
+  const preset = GOOD_NEMOTRON.replace("scripts/configure.sh cuda-server", "cmake --preset cuda-server");
+  assert.deepEqual(buildStageProblems(parseStages(preset), buildsNemo), [], "the preset by cmake is an equivalent form");
 });
 
 // @spec DEPLOY-ENG-022
 test("each engine's final stage is the build stage's base image with devel replaced by base", () => {
-  for (const st of [kyutaiStages(), nemotronStages()]) assert.deepEqual(finalBaseProblems(st), []);
-  assert.deepEqual(finalBaseProblems(parseStages(GOOD_KYUTAI)), []);
-  assert.notDeepEqual(finalBaseProblems(mutate(GOOD_KYUTAI, "12.8.2-base-ubuntu24.04", "12.8.2-runtime-ubuntu24.04")), [], "a runtime final base");
-  assert.notDeepEqual(finalBaseProblems(mutate(GOOD_KYUTAI, "12.8.2-base-ubuntu24.04", "12.8.1-base-ubuntu24.04")), [], "another CUDA version");
-  assert.notDeepEqual(finalBaseProblems(mutate(GOOD_KYUTAI, "12.8.2-base-ubuntu24.04", "12.8.2-base-ubuntu22.04")), [], "another Ubuntu release");
-  assert.notDeepEqual(finalBaseProblems(parseStages(SINGLE_STAGE_KYUTAI)), [], "a single-stage file");
+  assert.deepEqual(finalBaseProblems(kyutaiStages(), installsMoshi), []);
+  assert.deepEqual(finalBaseProblems(nemotronStages(), buildsNemo), []);
+  assert.deepEqual(finalBaseProblems(parseStages(GOOD_KYUTAI), installsMoshi), []);
+  assert.notDeepEqual(finalBaseProblems(mutate(GOOD_KYUTAI, "12.8.2-base-ubuntu24.04", "12.8.2-runtime-ubuntu24.04"), installsMoshi), [], "a runtime final base");
+  assert.notDeepEqual(finalBaseProblems(mutate(GOOD_KYUTAI, "12.8.2-base-ubuntu24.04", "12.8.1-base-ubuntu24.04"), installsMoshi), [], "another CUDA version");
+  assert.notDeepEqual(finalBaseProblems(mutate(GOOD_KYUTAI, "12.8.2-base-ubuntu24.04", "12.8.2-base-ubuntu22.04"), installsMoshi), [], "another Ubuntu release");
+  assert.notDeepEqual(finalBaseProblems(parseStages(SINGLE_STAGE_KYUTAI), installsMoshi), [], "a single-stage file");
+  const early = GOOD_KYUTAI.replace("FROM nvidia/cuda:12.8.2-devel-ubuntu24.04 AS build", "FROM ubuntu:24.04 AS assets\nFROM nvidia/cuda:12.8.2-devel-ubuntu24.04 AS build");
+  assert.deepEqual(finalBaseProblems(parseStages(early), installsMoshi), [], "compared with the build stage, not the first stage");
 });
 
 // @spec DEPLOY-ENG-023
-test("the stt-kyutai final stage copies only moshi-server from the build stage, into a PATH directory", () => {
+test("the stt-kyutai final stage takes only moshi-server from the build stage, into a PATH directory", () => {
   const good = (st: Stage[]) => copyProblems(st, /(^|\/)moshi-server$/, kyutaiOnPath);
   assert.deepEqual(good(kyutaiStages()), []);
   assert.deepEqual(good(parseStages(GOOD_KYUTAI)), []);
   assert.notDeepEqual(good(mutate(GOOD_KYUTAI, "COPY --from=build /usr/local/bin/moshi-server /usr/local/bin/moshi-server", "COPY --from=build /usr/local /usr/local")), [], "copies a whole tree");
   assert.notDeepEqual(good(mutate(GOOD_KYUTAI, "moshi-server /usr/local/bin/moshi-server", "moshi-server /opt/moshi/moshi-server")), [], "a directory not on PATH");
   assert.notDeepEqual(good(parseStages(SINGLE_STAGE_KYUTAI)), [], "a single-stage file");
+  const bind = GOOD_KYUTAI.replace("COPY stt.toml", "RUN --mount=type=bind,from=build,source=/usr/local/cargo,target=/mnt cp -r /mnt /opt/cargo\nCOPY stt.toml");
+  assert.notDeepEqual(good(parseStages(bind)), [], "a bind mount from the build stage is a second take");
+  const bindOnly = GOOD_KYUTAI.replace("COPY --from=build /usr/local/bin/moshi-server /usr/local/bin/moshi-server", "RUN --mount=type=bind,from=build,source=/usr/local/bin/moshi-server,target=/mnt cp /mnt /usr/local/bin/moshi-server");
+  assert.notDeepEqual(good(parseStages(bindOnly)), [], "a bind mount to nowhere on PATH is not the copy");
 });
 
 // @spec DEPLOY-ENG-024
@@ -564,38 +617,54 @@ test("the stt-kyutai final stage copies the committed configuration file to /etc
   assert.ok(existsSync(root("docker/stt-kyutai/stt.toml")));
   assert.ok(joined(KYUTAI.command).includes("/etc/moshi/stt.toml"));
   assert.ok(!placed(mutate(GOOD_KYUTAI, "COPY stt.toml /etc/moshi/stt.toml", "COPY stt.toml /etc/stt.toml")), "another path");
-  assert.ok(!placed(mutate(GOOD_KYUTAI, "COPY stt.toml /etc/moshi/stt.toml\n", "")) , "no copy");
-  assert.ok(!placed(parseStages(GOOD_KYUTAI.replace("FROM nvidia/cuda:12.8.2-base-ubuntu24.04", "FROM nvidia/cuda:12.8.2-base-ubuntu24.04\nWORKDIR /\n").replace("COPY stt.toml /etc/moshi/stt.toml\n", "").replace("RUN --mount", "COPY stt.toml /etc/moshi/stt.toml\nRUN --mount"))), "copied in the build stage only");
+  assert.ok(!placed(mutate(GOOD_KYUTAI, "COPY stt.toml /etc/moshi/stt.toml\n", "")), "no copy");
+  const buildOnly = GOOD_KYUTAI.replace("COPY stt.toml /etc/moshi/stt.toml\n", "").replace("ARG CUDA_COMPUTE_CAP=120", "COPY stt.toml /etc/moshi/stt.toml\nARG CUDA_COMPUTE_CAP=120");
+  assert.ok(!placed(parseStages(buildOnly)), "copied in the build stage only");
 });
 
 // @spec DEPLOY-ENG-025
-test("the stt-nemotron final stage copies only /opt/nemo-speech from the build stage and puts its bin on PATH", () => {
+test("the stt-nemotron final stage takes only /opt/nemo-speech from the build stage and puts its bin on PATH", () => {
   const good = (st: Stage[]) => copyProblems(st, /^\/opt\/nemo-speech\/?$/, nemoOnPath);
   assert.deepEqual(good(nemotronStages()), []);
   assert.deepEqual(good(parseStages(GOOD_NEMOTRON)), []);
   assert.notDeepEqual(good(mutate(GOOD_NEMOTRON, "COPY --from=build /opt/nemo-speech /opt/nemo-speech", "COPY --from=build /src /src")), [], "copies the source tree");
   assert.notDeepEqual(good(mutate(GOOD_NEMOTRON, "ENV PATH=/opt/nemo-speech/bin:${PATH}\n", "")), [], "bin is not on PATH");
   assert.notDeepEqual(good(parseStages("FROM nvidia/cuda:12.8.2-devel-ubuntu24.04\nRUN true\n")), [], "a single-stage file");
+  const bind = GOOD_NEMOTRON.replace("ENV PATH", "RUN --mount=type=bind,from=build,source=/src,target=/mnt cp -r /mnt /src\nENV PATH");
+  assert.notDeepEqual(good(parseStages(bind)), [], "a bind mount from the build stage is a second take");
+  assert.deepEqual(good(parseStages(GOOD_NEMOTRON.replace("ENV PATH=/opt/nemo-speech/bin:${PATH}", "ENV PATH=${PATH}:/opt/nemo-speech/bin"))), [], "PATH after the existing value");
+  assert.notDeepEqual(good(parseStages(GOOD_NEMOTRON.replace("ENV PATH=/opt/nemo-speech/bin:${PATH}", "ENV PATH=/usr/bin"))), [], "a PATH without $PATH replaces the old one");
+  assert.deepEqual(good(parseStages(GOOD_NEMOTRON.replace("ENV PATH=/opt/nemo-speech/bin:${PATH}", "ENV PATH=/opt/nemo-speech/bin"))), [], "PATH set without $PATH holds the directory");
 });
 
 // @spec DEPLOY-ENG-026
-test("the stt-kyutai final stage's apt-get install names exactly libpython3.12t64, libcublas-12-8 and libcurand-12-8, with --no-install-recommends", () => {
-  assert.deepEqual(packageProblems(kyutaiStages(), KYUTAI_PACKAGES), []);
-  assert.deepEqual(packageProblems(parseStages(GOOD_KYUTAI), KYUTAI_PACKAGES), []);
-  assert.notDeepEqual(packageProblems(mutate(GOOD_KYUTAI, "libcurand-12-8 &&", "libcurand-12-8 build-essential &&"), KYUTAI_PACKAGES), [], "an extra package");
-  assert.notDeepEqual(packageProblems(mutate(GOOD_KYUTAI, "libpython3.12t64 libcublas-12-8", "libcublas-12-8"), KYUTAI_PACKAGES), [], "a missing package");
-  assert.notDeepEqual(packageProblems(mutate(GOOD_KYUTAI, /install -y --no-install-recommends libpython/, "install -y libpython"), KYUTAI_PACKAGES), [], "recommends allowed");
-  assert.notDeepEqual(packageProblems(parseStages(SINGLE_STAGE_KYUTAI), KYUTAI_PACKAGES), [], "a single-stage file");
+test("the stt-kyutai final stage's apt install names exactly libpython3.12t64, libcublas-12-8 and libcurand-12-8, with --no-install-recommends", () => {
+  assert.deepEqual(kyutaiPkgs(kyutaiStages()), []);
+  assert.deepEqual(kyutaiPkgs(parseStages(GOOD_KYUTAI)), []);
+  assert.notDeepEqual(kyutaiPkgs(mutate(GOOD_KYUTAI, "libcurand-12-8 &&", "libcurand-12-8 build-essential &&")), [], "an extra package");
+  assert.notDeepEqual(kyutaiPkgs(mutate(GOOD_KYUTAI, "libpython3.12t64 libcublas-12-8", "libcublas-12-8")), [], "a missing package");
+  assert.notDeepEqual(kyutaiPkgs(mutate(GOOD_KYUTAI, /install -y --no-install-recommends libpython/, "install -y libpython")), [], "recommends allowed");
+  assert.notDeepEqual(kyutaiPkgs(parseStages(SINGLE_STAGE_KYUTAI)), [], "a single-stage file");
+  const form = (cmd: string) => parseStages(GOOD_KYUTAI.replace("apt-get install -y --no-install-recommends libpython3.12t64 libcublas-12-8 libcurand-12-8", cmd));
+  assert.deepEqual(kyutaiPkgs(form("apt-get -y install --no-install-recommends libpython3.12t64 libcublas-12-8 libcurand-12-8")), [], "options before install");
+  assert.deepEqual(kyutaiPkgs(form("apt install -y --no-install-recommends libpython3.12t64 libcublas-12-8 libcurand-12-8")), [], "apt");
+  assert.deepEqual(kyutaiPkgs(form("DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libpython3.12t64 libcublas-12-8 libcurand-12-8")), [], "an env prefix");
+  assert.notDeepEqual(kyutaiPkgs(form("apt-get install -y --no-install-recommends libpython3.12t64 libcublas-12-8 libcurand-12-8; apt-get install -y gcc")), [], "a second install after ;");
+  assert.notDeepEqual(kyutaiPkgs(form("apt-get -y install --no-install-recommends libpython3.12t64 libcublas-12-8 libcurand-12-8 gcc")), [], "an extra package after options before install");
+  assert.notDeepEqual(kyutaiPkgs(form("apt install -y --no-install-recommends libpython3.12t64 libcublas-12-8 libcurand-12-8 gcc")), [], "an extra package with apt");
 });
 
 // @spec DEPLOY-ENG-027
-test("the stt-nemotron final stage's apt-get install names exactly curl, libsentencepiece0, libgomp1, libcublas-12-8 and libnccl2 pinned to a +cuda12.8 build", () => {
-  assert.deepEqual(packageProblems(nemotronStages(), NEMOTRON_PACKAGES), []);
-  assert.deepEqual(packageProblems(parseStages(GOOD_NEMOTRON), NEMOTRON_PACKAGES), []);
-  assert.notDeepEqual(packageProblems(mutate(GOOD_NEMOTRON, "libnccl2=2.26.2-1+cuda12.8", "libnccl2"), NEMOTRON_PACKAGES), [], "an unpinned libnccl2");
-  assert.notDeepEqual(packageProblems(mutate(GOOD_NEMOTRON, "libnccl2=2.26.2-1+cuda12.8", "libnccl2=2.32.7-1+cuda13.5"), NEMOTRON_PACKAGES), [], "a CUDA 13 libnccl2");
-  assert.notDeepEqual(packageProblems(mutate(GOOD_NEMOTRON, "libgomp1 libcublas", "libgomp1 git libcublas"), NEMOTRON_PACKAGES), [], "an extra package");
-  assert.notDeepEqual(packageProblems(mutate(GOOD_NEMOTRON, "curl libsentencepiece0", "libsentencepiece0"), NEMOTRON_PACKAGES), [], "no curl");
+test("the stt-nemotron final stage's apt install names exactly curl, libsentencepiece0, libgomp1, libcublas-12-8 and libnccl2 pinned to an exact +cuda12.8 version", () => {
+  assert.deepEqual(nemoPkgs(nemotronStages()), []);
+  assert.deepEqual(nemoPkgs(parseStages(GOOD_NEMOTRON)), []);
+  assert.notDeepEqual(nemoPkgs(mutate(GOOD_NEMOTRON, "libnccl2=2.26.2-1+cuda12.8", "libnccl2")), [], "an unpinned libnccl2");
+  assert.notDeepEqual(nemoPkgs(mutate(GOOD_NEMOTRON, "libnccl2=2.26.2-1+cuda12.8", "libnccl2=2.32.7-1+cuda13.5")), [], "a CUDA 13 libnccl2");
+  assert.notDeepEqual(nemoPkgs(mutate(GOOD_NEMOTRON, "libnccl2=2.26.2-1+cuda12.8", "libnccl2=2.*+cuda12.8")), [], "a wildcard version");
+  assert.notDeepEqual(nemoPkgs(mutate(GOOD_NEMOTRON, "libnccl2=2.26.2-1+cuda12.8", "libnccl2=+cuda12.8")), [], "no version number");
+  assert.notDeepEqual(nemoPkgs(mutate(GOOD_NEMOTRON, "libgomp1 libcublas", "libgomp1 git libcublas")), [], "an extra package");
+  assert.notDeepEqual(nemoPkgs(mutate(GOOD_NEMOTRON, "curl libsentencepiece0", "libsentencepiece0")), [], "no curl");
+  assert.notDeepEqual(nemoPkgs(parseStages(GOOD_NEMOTRON.replace("apt-get install -y", "apt-get -y install").replace("libgomp1 libcublas", "libgomp1 git libcublas"))), [], "an extra package after options before install");
 });
 
 // @spec DEPLOY-ENG-030
@@ -604,18 +673,27 @@ test("the stt-kyutai build stage installs cmake", () => {
   assert.deepEqual(cmakeProblems(parseStages(GOOD_KYUTAI)), []);
   assert.notDeepEqual(cmakeProblems(mutate(GOOD_KYUTAI, "cmake build-essential", "build-essential")), [], "no cmake");
   assert.notDeepEqual(cmakeProblems(parseStages(SINGLE_STAGE_KYUTAI)), [], "a single-stage file");
+  const final = GOOD_KYUTAI.replace("cmake build-essential", "build-essential").replace("libpython3.12t64 libcublas-12-8", "libpython3.12t64 cmake libcublas-12-8");
+  assert.notDeepEqual(cmakeProblems(parseStages(final)), [], "cmake in the final stage is not the build stage's");
 });
 
 // @spec DEPLOY-ENG-031
-test("the moshi-server install mounts cache mounts for the cargo registry and a target directory named by CUDA_COMPUTE_CAP", () => {
+test("the moshi-server install mounts cache mounts for the cargo registry and a target directory named by CUDA_VERSION and CUDA_COMPUTE_CAP", () => {
+  const dir = "/tmp/moshi-target/cuda${CUDA_VERSION}-sm${CUDA_COMPUTE_CAP}";
   assert.deepEqual(kyutaiCacheProblems(kyutaiStages()), []);
   assert.deepEqual(kyutaiCacheProblems(parseStages(GOOD_KYUTAI)), []);
-  assert.notDeepEqual(kyutaiCacheProblems(mutate(GOOD_KYUTAI, "--target-dir /tmp/moshi-target/sm${CUDA_COMPUTE_CAP}", "--target-dir /tmp/moshi-target")), [], "a shared target directory");
+  assert.notDeepEqual(kyutaiCacheProblems(mutate(GOOD_KYUTAI, `--target-dir ${dir}`, "--target-dir /tmp/moshi-target")), [], "a shared target directory");
+  assert.notDeepEqual(kyutaiCacheProblems(mutate(GOOD_KYUTAI, `--target-dir ${dir}`, "--target-dir /tmp/moshi-target/sm${CUDA_COMPUTE_CAP}")), [], "no CUDA version");
+  assert.notDeepEqual(kyutaiCacheProblems(mutate(GOOD_KYUTAI, `--target-dir ${dir}`, "--target-dir /tmp/moshi-target/cuda${CUDA_VERSION}")), [], "no capability");
+  assert.notDeepEqual(kyutaiCacheProblems(mutate(GOOD_KYUTAI, `--target-dir ${dir}`, "--target-dir /tmp/moshi-target/cuda-CUDA_VERSION-sm-CUDA_COMPUTE_CAP")), [], "the names, not the variables");
+  assert.notDeepEqual(kyutaiCacheProblems(mutate(GOOD_KYUTAI, `--target-dir ${dir}`, "--target-dir /tmp/moshi-target/cuda${CUDA_VERSION_X}-sm${CUDA_COMPUTE_CAP_X}")), [], "other variables");
+  assert.deepEqual(kyutaiCacheProblems(mutate(GOOD_KYUTAI, `--target-dir ${dir}`, "--target-dir /tmp/moshi-target/cuda$CUDA_VERSION-sm$CUDA_COMPUTE_CAP")), [], "$NAME is a reference");
   assert.notDeepEqual(kyutaiCacheProblems(mutate(GOOD_KYUTAI, "--mount=type=cache,target=/usr/local/cargo/registry \\\n    ", "")), [], "no registry mount");
   assert.notDeepEqual(kyutaiCacheProblems(mutate(GOOD_KYUTAI, "--mount=type=cache,target=/tmp/moshi-target,sharing=locked", "--mount=type=cache,target=/tmp/other")), [], "the target directory is under no mount");
+  assert.notDeepEqual(kyutaiCacheProblems(mutate(GOOD_KYUTAI, "--mount=type=cache,target=/tmp/moshi-target,sharing=locked", "--mount=type=cache,target=/tmp/moshi,sharing=locked")), [], "a mount that only shares a name prefix");
   assert.notDeepEqual(kyutaiCacheProblems(parseStages(SINGLE_STAGE_KYUTAI)), [], "no mounts at all");
-  assert.notDeepEqual(kyutaiCacheProblems(mutate(GOOD_KYUTAI, "--target-dir /tmp/moshi-target/sm${CUDA_COMPUTE_CAP} ", "")), [], "no target directory");
-  const viaEnv = GOOD_KYUTAI.replace(/--target-dir \S+ /, "").replace("cargo install", "CARGO_TARGET_DIR=/tmp/moshi-target/sm${CUDA_COMPUTE_CAP} cargo install");
+  assert.notDeepEqual(kyutaiCacheProblems(mutate(GOOD_KYUTAI, `--target-dir ${dir} `, "")), [], "no target directory");
+  const viaEnv = GOOD_KYUTAI.replace(/--target-dir \S+ /, "").replace("cargo install", `CARGO_TARGET_DIR=${dir} cargo install`);
   assert.deepEqual(kyutaiCacheProblems(parseStages(viaEnv)), [], "CARGO_TARGET_DIR is an equivalent form");
 });
 
@@ -629,18 +707,48 @@ test("the NeMo-Speech.cpp build mounts /src/build/cuda-server as a locked cache 
 });
 
 // @spec DEPLOY-ENG-036
-test("the NeMo-Speech.cpp build removes CMakeCache.txt before it configures", () => {
-  assert.deepEqual(nemoCleanProblems(nemotronStages()), []);
-  assert.deepEqual(nemoCleanProblems(parseStages(GOOD_NEMOTRON)), []);
-  assert.notDeepEqual(nemoCleanProblems(mutate(GOOD_NEMOTRON, "    rm -f build/cuda-server/CMakeCache.txt \\\n    && scripts", "    scripts")), [], "never removed");
-  assert.notDeepEqual(nemoCleanProblems(mutate(GOOD_NEMOTRON, /rm -f build\/cuda-server\/CMakeCache\.txt \\\n\s+&& (scripts\/configure\.sh[^\n]*\\\n\s+&& cmake --build --preset cuda-server)/, "$1 && rm -f build/cuda-server/CMakeCache.txt")), [], "removed after the configure");
+test("the NeMo-Speech.cpp build stamps the build directory with the source commit, CUDA_VERSION and CUDA_ARCH and empties it when the stamp differs, before it configures", () => {
+  assert.deepEqual(nemoStampProblems(nemotronStages()), []);
+  assert.deepEqual(nemoStampProblems(parseStages(GOOD_NEMOTRON)), []);
+  const g = GOOD_NEMOTRON;
+  assert.notDeepEqual(nemoStampProblems(mutate(g, /    stamp=[^\n]*\n[^\n]*\n[^\n]*\n    && scripts/, "    scripts")), [], "no stamp at all");
+  assert.notDeepEqual(nemoStampProblems(mutate(g, "$(git -C /src rev-parse HEAD) ", "")), [], "no commit");
+  assert.notDeepEqual(nemoStampProblems(mutate(g, "${CUDA_VERSION} ", "")), [], "no CUDA_VERSION");
+  assert.notDeepEqual(nemoStampProblems(mutate(g, ' ${CUDA_ARCH}"\n', '"\n')), [], "no CUDA_ARCH");
+  assert.notDeepEqual(nemoStampProblems(mutate(g, " || find build/cuda-server -mindepth 1 -delete", "")), [], "nothing empties the directory");
+  assert.notDeepEqual(nemoStampProblems(mutate(g, '[ "$(cat build/cuda-server/.stamp 2>/dev/null)" = "$stamp" ] || ', "")), [], "nothing compares the stamp");
+  assert.notDeepEqual(nemoStampProblems(mutate(g, ' > build/cuda-server/.stamp', "")), [], "the stamp is never written");
+  const after = g.replace(/    stamp=[^\n]*\n[^\n]*\n[^\n]*\n/, "").replace("    && cmake --build --preset cuda-server", "    && cmake --build --preset cuda-server \\\n    ; stamp=\"$(git -C /src rev-parse HEAD) ${CUDA_VERSION} ${CUDA_ARCH}\" ; [ -f x ] || find build/cuda-server -mindepth 1 -delete ; echo $stamp > build/cuda-server/.stamp");
+  assert.notDeepEqual(nemoStampProblems(parseStages(after)), [], "the stamp after the configure");
+  const semi = g.replace(/ \\\n    && \{/, " ;\n    {").replace(/ \\\n    && echo "\$stamp"/, " ;\n    echo \"$stamp\"");
+  assert.deepEqual(nemoStampProblems(parseStages(semi)), [], "; between the commands is equivalent");
 });
 
 // @spec DEPLOY-ENG-033
-test("each engine Dockerfile declares its build ARG after the build stage's package RUN", () => {
-  assert.deepEqual(argProblems(kyutaiStages(), "CUDA_COMPUTE_CAP"), []);
-  assert.deepEqual(argProblems(nemotronStages(), "CUDA_ARCH"), []);
+test("each engine Dockerfile declares its build ARG, with or without a default, after the build stage's package RUN", () => {
+  assert.deepEqual(argProblems(kyutaiStages(), "CUDA_COMPUTE_CAP", installsMoshi), []);
+  assert.deepEqual(argProblems(nemotronStages(), "CUDA_ARCH", buildsNemo), []);
   const above = GOOD_KYUTAI.replace("ARG CUDA_COMPUTE_CAP=120\n", "").replace("RUN apt-get", "ARG CUDA_COMPUTE_CAP=120\nRUN apt-get");
-  assert.notDeepEqual(argProblems(parseStages(above), "CUDA_COMPUTE_CAP"), [], "ARG above the package RUN");
-  assert.notDeepEqual(argProblems(mutate(GOOD_NEMOTRON, "ARG CUDA_ARCH=120\n", ""), "CUDA_ARCH"), [], "no ARG");
+  assert.notDeepEqual(argProblems(parseStages(above), "CUDA_COMPUTE_CAP", installsMoshi), [], "ARG above the package RUN");
+  assert.notDeepEqual(argProblems(mutate(GOOD_NEMOTRON, "ARG CUDA_ARCH=120\n", ""), "CUDA_ARCH", buildsNemo), [], "no ARG");
+  assert.deepEqual(argProblems(mutate(GOOD_NEMOTRON, "ARG CUDA_ARCH=120", "ARG CUDA_ARCH"), "CUDA_ARCH", buildsNemo), [], "an ARG with no default");
+  const early = GOOD_NEMOTRON.replace("FROM nvidia/cuda:12.8.2-devel-ubuntu24.04 AS build", "FROM ubuntu:24.04 AS assets\nARG CUDA_ARCH=120\nFROM nvidia/cuda:12.8.2-devel-ubuntu24.04 AS build").replace("ARG CUDA_ARCH=120\nRUN --mount", "RUN --mount");
+  assert.notDeepEqual(argProblems(parseStages(early), "CUDA_ARCH", buildsNemo), [], "an ARG in another stage is not the build stage's");
+});
+
+// @spec DEPLOY-ENG-037
+test("each engine's final stage sets DEBIAN_FRONTEND with ARG and not ENV", () => {
+  assert.deepEqual(frontendProblems(kyutaiStages()), []);
+  assert.deepEqual(frontendProblems(nemotronStages()), []);
+  assert.deepEqual(frontendProblems(parseStages(GOOD_KYUTAI)), []);
+  assert.notDeepEqual(frontendProblems(mutate(GOOD_KYUTAI, "ARG DEBIAN_FRONTEND=noninteractive", "ENV DEBIAN_FRONTEND=noninteractive")), [], "ENV");
+  assert.notDeepEqual(frontendProblems(mutate(GOOD_KYUTAI, "ARG DEBIAN_FRONTEND=noninteractive\n", "")), [], "neither");
+  assert.notDeepEqual(frontendProblems(mutate(GOOD_KYUTAI, "ARG DEBIAN_FRONTEND=noninteractive", "ARG DEBIAN_FRONTEND=noninteractive\nENV DEBIAN_FRONTEND=noninteractive")), [], "both");
+  assert.notDeepEqual(frontendProblems(parseStages(SINGLE_STAGE_KYUTAI)), [], "a single-stage file");
+});
+
+// @spec DEPLOY-ENG-001
+test("parseStages drops a comment line inside a continuation, as Docker does", () => {
+  const st = parseStages("FROM a AS b\nRUN one \\\n    # a comment\n    && two\n");
+  assert.deepEqual(st[0]!.ins.map((i) => i.args), ["one && two"]);
 });

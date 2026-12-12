@@ -327,6 +327,12 @@ test("stage:runtime builds the TypeScript, then runs the staging script into bui
   assert.deepEqual(runLineProblems("stage:runtime", t.run[0]!), []);
 });
 
+// @spec DEPLOY-TOOL-028
+test("clean removes every dist, the dashboard's UI output and build/runtime, which is derived from the dists", () => {
+  const t = task("clean");
+  assert.deepEqual(t.run, ["rm -rf packages/*/dist services/*/dist services/dashboard/dist-ui build/runtime"]);
+});
+
 // @spec DEPLOY-TOOL-007
 test("install runs the frozen pnpm install over the manifests; build:native builds and copies the addon over the Rust sources", () => {
   const install = task("install");

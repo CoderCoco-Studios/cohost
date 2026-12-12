@@ -8,9 +8,9 @@
 // On the host: node scripts/check-image-imports.mjs --entries < <(docker compose config --format json)
 // prints the entry modules of every service built from this directory's Dockerfile, one per line.
 // @spec DEPLOY-IMG-015
-import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { builtinModules, findPackageJSON } from "node:module";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const args = process.argv.slice(2);
@@ -23,10 +23,15 @@ const nodeFiles = (text) => [...text.matchAll(/\bnode\s+(?:-{1,2}\S+\s+)*([^\s"'
 function entries(config) {
   const out = new Set();
   const here = realpathSync(process.cwd());
+  /** True when `path` (absolute, or relative to the working directory) is the same file or directory as `target`, by real path where it exists. */
+  const real = (path) => { try { return realpathSync(resolve(path)); } catch { return resolve(path); } };
+  const same = (path, target) => real(path) === real(target);
   for (const service of Object.values(config.services ?? {})) {
     const build = service.build;
     if (!build || typeof build.context !== "string" || /^[a-z][a-z+.-]*:\/\//i.test(build.context)) continue;
-    if (!existsSync(build.context) || realpathSync(resolve(build.context)) !== here || (build.dockerfile && build.dockerfile !== "Dockerfile")) continue;
+    if (!same(build.context, here)) continue;
+    // The root Dockerfile, named as Compose prints it: absent, `Dockerfile`, `./Dockerfile` or an absolute path.
+    if (build.dockerfile && !same(resolve(build.context, build.dockerfile), join(here, "Dockerfile"))) continue;
     const name = build.args?.SERVICE;
     const words = (v) => (Array.isArray(v) ? v.join(" ") : typeof v === "string" ? v : "");
     const command = words(service.command), health = words(service.healthcheck?.test);
@@ -39,7 +44,9 @@ function entries(config) {
 
 if (args[0] === "--entries") {
   const text = readFileSync(0, "utf8");
-  for (const e of entries(JSON.parse(text))) console.log(e);
+  const found = entries(JSON.parse(text));
+  if (found.length === 0) { console.error("check-image-imports: no entry module: no service of the Compose config is built from this directory's Dockerfile with a node file to run"); process.exit(1); }
+  for (const e of found) console.log(e);
   process.exit(0);
 }
 
@@ -147,7 +154,9 @@ function walk(file) {
     if (spec.startsWith("node:") || builtins.has(spec)) continue;
     if (spec.startsWith(".")) {
       const target = resolve(dirname(file), spec);
-      if (existsSync(target)) walk(target); else problems.push(`${file}: "${spec}" does not exist`);
+      if (!existsSync(target)) problems.push(`${file}: "${spec}" does not exist`);
+      else if (statSync(target).isDirectory()) problems.push(`${file}: "${spec}" is a directory, which Node's ESM loader does not import`);
+      else walk(target);
       continue;
     }
     let target;
@@ -166,6 +175,7 @@ function walk(file) {
   }
 }
 
+if (args.length === 0) { console.error("check-image-imports: no entry module given"); process.exit(1); }
 for (const entry of args) {
   if (existsSync(entry)) walk(resolve(entry));
   else problems.push(`the entry module ${entry} does not exist`);

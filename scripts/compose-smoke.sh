@@ -76,11 +76,12 @@ fi
 # linux/x64 is left under onnxruntime-node's bin/napi-v*/, services/ears can load the package, no pnpm store and none of the
 # development-only packages are in the image, and every entry module of every service the Compose file builds from the root
 # Dockerfile, in every profile, resolves what it imports. The checks override the entrypoint of an already built service and start
-# no service. The service is the first named one built from the root Dockerfile (mouth and redis are not).
+# no service. The service is the first named one built from the root Dockerfile: every service is, redis alone is not. (`deliver`
+# skips mouth for another reason: its unit declares no credential, so it waits for no message.)
 # @spec DEPLOY-IMG-002, DEPLOY-IMG-007, DEPLOY-IMG-008, DEPLOY-IMG-010, DEPLOY-IMG-011, DEPLOY-IMG-013, DEPLOY-IMG-015
 if [ $fail -eq 0 ]; then
   img=""
-  for s in "${SERVICES[@]}"; do case "$s" in mouth|redis) ;; *) img=$s; break ;; esac; done
+  for s in "${SERVICES[@]}"; do case "$s" in redis) ;; *) img=$s; break ;; esac; done
   if [ -z "$img" ]; then
     echo "skip the built-image checks (no named service is built from the root Dockerfile)"
   else
@@ -99,9 +100,12 @@ if [ $fail -eq 0 ]; then
     if dc run --rm --no-deps -T --entrypoint sh "$img" -c 'left=$(find /app -name node_modules -prune -o \( -name src -o -name "tsconfig*.json" -o -name "*.tsbuildinfo" -o -name "*.d.ts" -o -name dist-ui \) -print); [ -z "$left" ] || { echo "$left"; exit 1; }'; then echo "ok   the image holds no sources, tsconfig, declaration or build-state files"; else echo "FAIL the image holds sources, tsconfig, declaration or build-state files (listed above)"; fail=1; fi
     if dc run --rm --no-deps -T --entrypoint sh "$img" -c 'for d in /app/services/*; do [ -d "$d/dist" ] || { echo "no dist in $d"; exit 1; }; done'; then echo "ok   every service directory holds its built code"; else echo "FAIL a service directory holds no built code (listed above)"; fail=1; fi
     # The entry modules come from the Compose file itself: the file each service's command and healthcheck run, every profile listed (config starts nothing).
-    entries=$(dc --profile '*' config --format json | node scripts/check-image-imports.mjs --entries)
+    # An empty list is a failure: a check over no entry proves nothing.
+    entries=$(dc --profile '*' config --format json | node scripts/check-image-imports.mjs --entries) || entries=""
+    if [ -z "$entries" ]; then
+      echo "FAIL no entry modules found in the Compose config: the import check would check nothing"; fail=1
     # The check's source goes in on standard input; it is not in the image. It starts no service and needs no Redis.
-    if out=$(dc run --rm --no-deps -T --entrypoint node "$img" --experimental-import-meta-resolve --input-type=module - $entries < scripts/check-image-imports.mjs 2>&1); then echo "ok   $(printf '%s\n' "$out" | tail -n 1)"; else echo "FAIL the import check of every service's entry modules:"; echo "$out"; fail=1; fi
+    elif out=$(dc run --rm --no-deps -T --entrypoint node "$img" --experimental-import-meta-resolve --input-type=module - $entries < scripts/check-image-imports.mjs 2>&1); then echo "ok   $(printf '%s\n' "$out" | tail -n 1)"; else echo "FAIL the import check of every service's entry modules:"; echo "$out"; fail=1; fi
   fi
 fi
 exit $fail

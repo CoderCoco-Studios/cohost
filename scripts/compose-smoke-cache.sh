@@ -16,8 +16,9 @@ docker buildx inspect
 docker buildx bake --allow "fs=$(dirname "$dir")" -f docker-compose.yml \
   --set "*.cache-from=type=local,src=$dir" \
   --set "*.cache-to=type=local,dest=$dir.new,mode=max" \
-  --set '*.output=type=cacheonly' \
+  --load \
   "${SERVICES[@]}"
+# --load makes every result the smoke's build needs a local one in the builder, not a lazy entry of the imported cache.
 # The export goes to a new directory and replaces the old one, so the cache holds only what this build used and wrote.
 rm -rf "$dir"
 mv "$dir.new" "$dir"

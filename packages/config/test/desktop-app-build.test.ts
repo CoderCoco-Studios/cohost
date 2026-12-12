@@ -110,46 +110,79 @@ test("the build container, the Tauri CLI and the Rust toolchain are each pinned"
   assert.match(readRepo("rust-toolchain.toml"), /channel\s*=\s*"\d+\.\d+\.\d+"/, "the Rust toolchain is one exact version");
 });
 
+/** The mounts of a `RUN` instruction: its leading `--mount=` options, each as its key=value fields. */
+function mountsOf(run: string): Map<string, string>[] {
+  const options = /^RUN((?:\s+--\S+)*)/.exec(run)?.[1] ?? "";
+  return options.split(/\s+/).filter((o) => o.startsWith("--mount=")).map((o) => new Map(o.slice("--mount=".length).split(",").map((f) => { const [k = "", ...v] = f.split("="); return [k, v.join("=")] as [string, string]; })));
+}
+const targetOf = (m: Map<string, string>): string => (m.get("target") ?? m.get("dst") ?? m.get("destination") ?? "").replace(/(?<=.)\/+$/, "");
+
 /**
- * Whether the instruction that installs the Tauri CLI keeps cargo's registry out of its layer: a cache mount on the registry
- * directory of `CARGO_HOME`, given as an option of that `RUN` itself.
+ * What is wrong with how a Dockerfile installs the Tauri CLI, as the specs that own each rule name it: every `RUN` that installs
+ * the CLI (DESK-BLD-020) mounts a cache on `registry` below the `CARGO_HOME` in force at that `RUN` (the last `ENV` before it) and sets
+ * no `CARGO_HOME` of its own, and (DESK-BLD-019) mounts nothing over `CARGO_HOME`, its `bin` or a parent of either, since a mount
+ * there would leave the image without the CLI.
  */
-function installKeepsRegistryOutOfLayer(dockerfile: string): boolean {
-  const lines = dockerInstructions(dockerfile);
-  const cargoHome = lines.map((l) => /\bCARGO_HOME=(\S+)/.exec(l)?.[1]).find((v) => v !== undefined);
-  const install = lines.find((l) => /^RUN\b/.test(l) && /cargo install/.test(l) && /tauri-cli/.test(l));
-  if (cargoHome === undefined || install === undefined) return false;
-  const options = /^RUN((?:\s+--\S+)*)/.exec(install)?.[1] ?? "";
-  return options.split(/\s+/).some((o) => {
-    const fields = o.replace(/^--mount=/, "").split(",");
-    return o.startsWith("--mount=") && fields.includes("type=cache") && fields.some((f) => f === `target=${cargoHome}/registry` || f === `dst=${cargoHome}/registry` || f === `destination=${cargoHome}/registry`);
-  });
+function installProblems(dockerfile: string): string[] {
+  const out: string[] = [];
+  let home: string | undefined;
+  let installs = 0;
+  for (const line of dockerInstructions(dockerfile)) {
+    if (/^ENV\b/.test(line)) home = /\bCARGO_HOME=(\S+)/.exec(line)?.[1] ?? home;
+    if (!/^RUN\b/.test(line) || !/cargo install/.test(line) || !/tauri-cli/.test(line)) continue;
+    installs += 1;
+    const mounts = mountsOf(line);
+    if (home === undefined) { out.push("DESK-BLD-020: no ENV CARGO_HOME before the install"); continue; }
+    const bin = `${home}/bin`;
+    if (/\bCARGO_HOME=/.test(line.replace(/^RUN(\s+--\S+)*/, ""))) out.push("DESK-BLD-020: the install sets its own CARGO_HOME");
+    if (!mounts.some((m) => m.get("type") === "cache" && targetOf(m) === `${home}/registry`)) out.push(`DESK-BLD-020: no cache mount on ${home}/registry`);
+    for (const m of mounts) {
+      const t = targetOf(m);
+      if (t === home || t === bin || t.startsWith(`${bin}/`) || home.startsWith(`${t === "/" ? "" : t}/`)) out.push(`DESK-BLD-019: a mount on ${t} hides the CLI`);
+    }
+  }
+  if (installs === 0) out.push("DESK-BLD-020: the container does not install the Tauri CLI");
+  return out;
 }
 
+const INSTALL_ENV = "ENV RUSTUP_HOME=/opt/rustup \\\n    CARGO_HOME=/opt/cargo \\\n    PATH=/opt/cargo/bin:$PATH\n";
+const installRun = (opts: string, tail = " && chmod -R a+rX /opt/cargo", env = INSTALL_ENV) => `${env}RUN ${opts}cargo install tauri-cli --version =2.13.0 --locked \\\n   ${tail}\n`;
+const REGISTRY_MOUNT = "--mount=type=cache,target=/opt/cargo/registry \\\n    ";
+
 // @spec DESK-BLD-019
-test("the Tauri CLI lives under the cargo home's bin, which is on the PATH and readable by any user", () => {
-  const lines = dockerInstructions(readRepo("docker/app-build/Dockerfile"));
-  const install = lines.find((l) => /^RUN\b/.test(l) && /cargo install/.test(l) && /tauri-cli/.test(l));
-  assert.ok(install, "the container installs the Tauri CLI");
-  assert.ok(lines.some((l) => /^ENV\b/.test(l) && /\bCARGO_HOME=\/opt\/cargo\b/.test(l) && /\bPATH=\/opt\/cargo\/bin:/.test(l)), "cargo's bin directory is on the PATH");
-  assert.match(install, /chmod -R a\+rX \/opt\/cargo\b/, "the install's RUN makes /opt/cargo readable and executable by any user");
+test("no mount on the Tauri CLI's install hides the CLI", () => {
+  const p = (d: string) => installProblems(d).filter((x) => x.startsWith("DESK-BLD-019"));
+  assert.deepEqual(p(installRun(REGISTRY_MOUNT)), []);
+  assert.deepEqual(p(installRun("--mount=type=cache,target=/opt/cargo/registry,sharing=locked --mount=type=cache,target=/opt/cargo/git ")), [], "a sibling of bin is no obstacle");
+  for (const target of ["/opt/cargo/bin", "/opt/cargo/bin/", "/opt/cargo", "/opt", "/", "/opt/cargo/bin/sub"]) {
+    assert.equal(p(installRun(`${REGISTRY_MOUNT}--mount=type=cache,target=${target} `)).length, 1, `a mount on ${target}`);
+  }
+  assert.equal(p(installRun("--mount=type=tmpfs,dst=/opt/cargo/bin ")).length, 1, "any mount type, spelled dst=");
+  assert.equal(p(installRun("--mount=type=cache,destination=/opt/cargo ")).length, 1, "spelled destination=");
 });
 
 // @spec DESK-BLD-020
-test("the Tauri CLI's install keeps cargo's registry out of its layer", () => {
-  const env = "ENV RUSTUP_HOME=/opt/rustup \\\n    CARGO_HOME=/opt/cargo \\\n    PATH=/opt/cargo/bin:$PATH\n";
-  const run = (opts: string, tail = " && chmod -R a+rX /opt/cargo") => `${env}RUN ${opts}cargo install tauri-cli --version =2.13.0 --locked \\\n   ${tail}\n`;
-  const good = "--mount=type=cache,target=/opt/cargo/registry \\\n    ";
-  assert.ok(installKeepsRegistryOutOfLayer(run(good)));
-  assert.ok(installKeepsRegistryOutOfLayer(run("--mount=target=/opt/cargo/registry,type=cache,sharing=locked ")));
-  assert.ok(!installKeepsRegistryOutOfLayer(run("")), "an install with no mount leaves the registry in the layer");
-  assert.ok(!installKeepsRegistryOutOfLayer(run("", "&& rm -rf /opt/cargo/registry")), "a deletion in the same RUN is not the mount chosen");
-  assert.ok(!installKeepsRegistryOutOfLayer(run("--mount=type=cache,target=/opt/cargo/git ")), "a mount on another path");
-  assert.ok(!installKeepsRegistryOutOfLayer(run("--mount=type=cache,target=/root/.cargo/registry ")), "a mount on the default CARGO_HOME");
-  assert.ok(!installKeepsRegistryOutOfLayer(run("--mount=type=bind,target=/opt/cargo/registry ")), "a mount that is not a cache");
-  assert.ok(!installKeepsRegistryOutOfLayer(`${env}RUN --mount=type=cache,target=/opt/cargo/registry apt-get update\nRUN cargo install tauri-cli --version =2.13.0 --locked\n`), "a mount on another RUN");
-  assert.ok(!installKeepsRegistryOutOfLayer(`RUN ${good}cargo install tauri-cli --version =2.13.0 --locked\n`), "no CARGO_HOME to name the registry");
-  assert.ok(installKeepsRegistryOutOfLayer(readRepo("docker/app-build/Dockerfile")), "the container file mounts a cache on the registry for the CLI's install");
+test("every install of the Tauri CLI keeps cargo's registry out of its layer", () => {
+  const p = (d: string) => installProblems(d).filter((x) => x.startsWith("DESK-BLD-020"));
+  assert.deepEqual(p(installRun(REGISTRY_MOUNT)), []);
+  assert.deepEqual(p(installRun("--mount=target=/opt/cargo/registry,type=cache,sharing=locked ")), []);
+  assert.deepEqual(p(installRun(REGISTRY_MOUNT) + installRun(REGISTRY_MOUNT, undefined, "")), [], "two installs, both mounted");
+  assert.equal(p(installRun("")).length, 1, "an install with no mount leaves the registry in the layer");
+  assert.equal(p(installRun("", "&& rm -rf /opt/cargo/registry")).length, 1, "a deletion in the same RUN is not the mount chosen");
+  assert.equal(p(installRun("--mount=type=cache,target=/opt/cargo/git ")).length, 1, "a mount on another path");
+  assert.equal(p(installRun("--mount=type=cache,target=/root/.cargo/registry ")).length, 1, "a mount on the default CARGO_HOME");
+  assert.equal(p(installRun("--mount=type=bind,target=/opt/cargo/registry ")).length, 1, "a mount that is not a cache");
+  assert.equal(p(installRun(REGISTRY_MOUNT) + installRun("", undefined, "")).length, 1, "a second install without the mount");
+  assert.equal(p(`${INSTALL_ENV}RUN --mount=type=cache,target=/opt/cargo/registry apt-get update\nRUN cargo install tauri-cli --version =2.13.0 --locked\n`).length, 1, "a mount on another RUN");
+  assert.equal(p(`RUN ${REGISTRY_MOUNT}cargo install tauri-cli --version =2.13.0 --locked\n`).length, 1, "no CARGO_HOME to name the registry");
+  assert.equal(p(`${INSTALL_ENV}ENV CARGO_HOME=/other\n${installRun(REGISTRY_MOUNT, undefined, "")}`).length, 1, "the CARGO_HOME in force at the install is the last ENV before it");
+  assert.equal(p(`${INSTALL_ENV}RUN ${REGISTRY_MOUNT}CARGO_HOME=/other cargo install tauri-cli --version =2.13.0 --locked\n`).length, 1, "an inline CARGO_HOME moves the registry");
+  assert.equal(p("RUN true\n").length, 1, "no install at all");
+});
+
+// @spec DESK-BLD-019, DESK-BLD-020
+test("the container file installs the Tauri CLI with its registry outside the layer and the CLI in place", () => {
+  assert.deepEqual(installProblems(readRepo("docker/app-build/Dockerfile")), []);
 });
 
 /**

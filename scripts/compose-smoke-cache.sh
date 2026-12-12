@@ -18,14 +18,7 @@ docker buildx bake --allow "fs=$(dirname "$dir")" -f docker-compose.yml \
   --set "*.cache-to=type=local,dest=$dir.new,mode=max" \
   --load \
   "${SERVICES[@]}"
-# --load makes the runtime image's inputs (the prod and build stages) local results in the builder, not lazy entries of the imported cache.
-# A COPY --from reads the content of its source stage, so the smoke's own build needs the native stage's result in the builder too; it is
-# not an input of the runtime image, so a second build brings it in: the first service's native stage, exported to nowhere.
-docker buildx bake --allow "fs=$(dirname "$dir")" -f docker-compose.yml \
-  --set "*.cache-from=type=local,src=$dir" \
-  --set "${SERVICES[0]}.target=native" \
-  --set "${SERVICES[0]}.output=type=tar,dest=/dev/null" \
-  "${SERVICES[0]}"
+# --load makes every result the smoke's build needs a local one in the builder, not a lazy entry of the imported cache.
 # The export goes to a new directory and replaces the old one, so the cache holds only what this build used and wrote.
 rm -rf "$dir"
 mv "$dir.new" "$dir"

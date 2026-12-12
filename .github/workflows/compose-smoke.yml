@@ -27,6 +27,11 @@ jobs:
           path: ~/.cache/cohost-smoke-buildx
           key: smoke-buildx-${{ runner.os }}-${{ hashFiles('Dockerfile', 'mise.toml', 'mise.lock', 'rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock', 'crates/**', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
           restore-keys: smoke-buildx-${{ runner.os }}-
+      - run: mise run smoke:cache
+      - run: mise run smoke
+      # The launch end-to-end test (CTRL-STACK-015): StackController.launch and stopAll on a real Compose project.
+      # test:launch builds through build, the bus addon included (BUS-NAT-BLD-002).
+      # @spec DEPLOY-CI-007
       - uses: actions/cache@v6.1.0
         with:
           path: |
@@ -36,9 +41,4 @@ jobs:
             target
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'mise.lock') }}
           restore-keys: cargo-${{ runner.os }}-
-      - run: mise run smoke:cache
-      - run: mise run smoke
-      # The launch end-to-end test (CTRL-STACK-015): StackController.launch and stopAll on a real Compose project.
-      # test:launch builds through build, the bus addon included (BUS-NAT-BLD-002).
-      # @spec DEPLOY-CI-007
       - run: mise run test:launch

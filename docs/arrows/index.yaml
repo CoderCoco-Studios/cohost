@@ -533,7 +533,7 @@ arrows:
     blocks: []
     blockedBy: [config, event-bus]
     detail: dashboard/avatar.md
-    next: "125 specs: 114 [x], 10 [ ], 0 [D]. Open: the renderer page specs that need a browser or GPU (DASH-AV-AVP-006 to -008, -016 to -019, -025, -031, -034, -037)."
+    next: "125 specs: 114 [x], 11 [ ], 0 [D]. Open: the renderer page specs that need a browser or GPU (DASH-AV-AVP-006 to -008, -016 to -019, -025, -031, -034, -037)."
     drift: null
 
   control-plane:

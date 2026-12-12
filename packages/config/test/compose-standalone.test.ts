@@ -516,7 +516,7 @@ test("the .env scan catches every way a script or a doc's code names one, and pa
 /** The `compose-smoke` job's steps that matter to the Cargo cache: the index of the one that restores it (`actions/cache` whose path holds `target`) and of the smoke. */
 function smokeCacheOrder(workflow: string): { cache: number; smoke: number; paths: string } {
   const steps = (parse(workflow) as { jobs: { smoke: { steps: Array<{ uses?: string; run?: string; with?: { path?: string } }> } } }).jobs.smoke.steps;
-  const cache = steps.findIndex((s) => /^actions\/cache@/.test(s.uses ?? "") && /(^|\s)target(\s|$)/.test(s.with?.path ?? ""));
+  const cache = steps.findIndex((s) => (s.uses ?? "").startsWith("actions/cache@") && /(^|\s)target(\s|$)/.test(s.with?.path ?? ""));
   const smoke = steps.findIndex((s) => s.run?.trim() === "mise run smoke");
   return { cache, smoke, paths: steps[cache]?.with?.path ?? "" };
 }

@@ -362,13 +362,15 @@ function parseStages(text: string): Stage[] {
   return out;
 }
 const dockerStages = (rel: string) => parseStages(read(rel));
+/** The command text of each RUN, with its leading `--mount=...` style options kept apart (see `cacheMounts`, which reads them from the RUN's whole text). */
 const runs = (s: Stage) => s.ins.filter((i) => i.op === "RUN").map((i) => i.args);
+const runBody = (run: string) => run.replace(/^(?:--\S+\s+)+/, "");
 const idx = (s: Stage, pred: (i: Instruction) => boolean) => s.ins.findIndex(pred);
-const hasCmd = (args: string, re: RegExp) => args.split(/&&|;/).some((c) => re.test(c.trim()));
+const hasCmd = (args: string, re: RegExp) => runBody(args).split(/&&|;/).some((c) => re.test(c.trim()));
 
 /** The packages an `apt-get install` RUN names (flags and the `-y` style options dropped) and whether it passes --no-install-recommends. */
 function aptInstalls(s: Stage): { packages: string[]; noRecommends: boolean }[] {
-  return runs(s).flatMap((r) => r.split("&&").map((c) => c.trim()).filter((c) => /^apt-get\s+install\b/.test(c)).map((c) => {
+  return runs(s).flatMap((r) => runBody(r).split("&&").map((c) => c.trim()).filter((c) => /^apt-get\s+install\b/.test(c)).map((c) => {
     const toks = c.split(/\s+/).slice(2);
     return { packages: toks.filter((t) => !t.startsWith("-")), noRecommends: toks.includes("--no-install-recommends") };
   }));
@@ -462,7 +464,7 @@ function nemoCacheProblems(st: Stage[]): string[] {
 function nemoCleanProblems(st: Stage[]): string[] {
   const run = nemoRun(st);
   if (!run) return ["no build stage builds NeMo-Speech.cpp"];
-  const parts = run.split("&&").map((c) => c.trim());
+  const parts = runBody(run).split("&&").map((c) => c.trim());
   const rm = parts.findIndex((c) => /^rm\s+-f\s+\S*build\/cuda-server\/CMakeCache\.txt$/.test(c));
   const configure = parts.findIndex((c) => /configure\.sh\s+cuda-server\b|cmake\s+--preset\s+cuda-server\b/.test(c));
   return rm >= 0 && configure > rm ? [] : ["CMakeCache.txt is not removed before the configure"];

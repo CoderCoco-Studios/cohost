@@ -85,6 +85,12 @@ test("a first-party relative import that does not exist fails, naming the import
 });
 
 // @spec DEPLOY-IMG-015
+test("a relative import whose target is a directory fails, as Node's ESM loader rejects it, naming the importing file and the specifier", () => {
+  withImage({ entry: 'import "./sub";\n', files: { "services/a/dist/sub/index.js": "export const sub = 1;\n" } }, (root) => failsWith(root, "services/a/dist/index.js", "./sub"));
+  withImage({ entry: 'import "./sub/index.js";\n', files: { "services/a/dist/sub/index.js": "export const sub = 1;\n" } }, (root) => assert.equal(check(root).status, 0));
+});
+
+// @spec DEPLOY-IMG-015
 test("a bare import no node_modules provides fails: a lost workspace link, a package the install lacks, and a dynamic import with a literal", () => {
   withImage({ without: ["services/a/node_modules/@cohost"] }, (root) => failsWith(root, "services/a/dist/index.js", "@cohost/lib"));
   withImage({ without: ["services/a/node_modules/tp"] }, (root) => failsWith(root, "services/a/dist/index.js", '"tp"'));
@@ -121,6 +127,15 @@ test("an entry module that does not exist fails, naming it", () => {
     const r = check(root, ["services/a/dist/index.js", "services/b/dist/index.js"]);
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /services\/b\/dist\/index\.js/);
+  });
+});
+
+// @spec DEPLOY-IMG-015
+test("the check fails when it is given no entry module, so an empty list never passes", () => {
+  withImage({}, (root) => {
+    const r = check(root, []);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /no entry module/i);
   });
 });
 
@@ -163,4 +178,39 @@ test("--entries over the repository's own Compose file names the entry module of
   for (const s of ["chat", "salience", "affect", "memory", "cortex", "voice", "tools", "avatar", "eyes", "ears", "mouth", "connector-discord"]) assert.ok(got.includes(`services/${s}/dist/index.js`), `services/${s}/dist/index.js`);
   for (const f of ["services/memory/dist/consolidate.js", "services/memory/dist/reembed.js", "packages/config/dist/pull-models.js", "packages/control/dist/healthcheck.js"]) assert.ok(got.includes(f), f);
   assert.deepEqual(got.filter((f) => !/^(services\/[a-z-]+\/dist\/(index|consolidate|reembed)|packages\/(config\/dist\/pull-models|control\/dist\/healthcheck))\.js$/.test(f)), []);
+});
+
+// @spec DEPLOY-IMG-015
+test("--entries exits non-zero with a message when no service is built from the context, and for a Compose file with no service", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "entries-none-"));
+  try {
+    for (const config of [composeJson(cwd, { redis: { image: "redis:8" }, other: { build: { context: join(cwd, "docker/x") } } }), composeJson(cwd, {}), "{}"]) {
+      const r = spawnSync("node", [join(repoRoot, "scripts/check-image-imports.mjs"), "--entries"], { cwd, input: config, encoding: "utf8" });
+      assert.notEqual(r.status, 0);
+      assert.equal(r.stdout, "");
+      assert.match(r.stderr, /no entry module/i);
+    }
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+// @spec DEPLOY-IMG-015
+test("--entries finds a service whatever way Compose prints its build: a dockerfile of Dockerfile, ./Dockerfile or an absolute path to the root Dockerfile, and a context that is the working directory by any path", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "entries-shapes-"));
+  const via = join(tmpdir(), `entries-link-${process.pid}`);
+  try {
+    writeFileSync(join(cwd, "Dockerfile"), "FROM scratch\n");
+    symlinkSync(cwd, via);
+    const svc = (name: string, build: Record<string, unknown>) => ({ build: { args: { SERVICE: name }, ...build }, command: ["node", `services/${name}/dist/index.js`] });
+    const config = composeJson(cwd, {
+      plain: svc("plain", { context: cwd, dockerfile: "Dockerfile" }),
+      dotted: svc("dotted", { context: cwd, dockerfile: "./Dockerfile" }),
+      absolute: svc("absolute", { context: cwd, dockerfile: join(cwd, "Dockerfile") }),
+      unset: svc("unset", { context: cwd }),
+      relative: svc("relative", { context: ".", dockerfile: "Dockerfile" }),
+      trailing: svc("trailing", { context: `${cwd}/`, dockerfile: "Dockerfile" }),
+      linked: svc("linked", { context: via, dockerfile: "Dockerfile" }),
+      elsewhere: svc("elsewhere", { context: cwd, dockerfile: "docker/Other.Dockerfile" }),
+    });
+    assert.deepEqual(entries(cwd, config).toSorted(), ["absolute", "dotted", "linked", "plain", "relative", "trailing", "unset"].map((n) => `services/${n}/dist/index.js`));
+  } finally { rmSync(via, { force: true }); rmSync(cwd, { recursive: true, force: true }); }
 });

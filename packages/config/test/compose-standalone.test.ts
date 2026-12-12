@@ -313,10 +313,10 @@ function smoke(env: Record<string, string> = {}) {
   // The Compose config of the services built from the root Dockerfile, as `docker compose config --format json` prints them (contexts absolute, `$` doubled).
   const built = (service: string, extra: Record<string, unknown> = {}) => ({ build: { context: work, dockerfile: "Dockerfile", args: { SERVICE: service } }, command: ["sh", "-c", "exec node services/$$SERVICE/dist/index.js --config-dir /app/config"], healthcheck: { test: ["CMD-SHELL", "node packages/control/dist/healthcheck.js $$SERVICE"] }, ...extra });
   writeFileSync(join(work, "config.json"), JSON.stringify({ name: "cohost", services: {
-    redis: { image: "redis:8" }, salience: built("salience"), affect: built("affect"), avatar: built("avatar"), ears: built("ears"), mouth: built("mouth"),
+    redis: { image: "redis:8" }, ...(env.EMPTY_CONFIG ? {} : { salience: built("salience"), affect: built("affect"), avatar: built("avatar"), ears: built("ears"), mouth: built("mouth"),
     consolidate: built("memory", { command: ["node", "services/memory/dist/consolidate.js", "--config-dir", "/app/config"] }),
     models: built("memory", { command: ["node", "packages/config/dist/pull-models.js", "--config-dir", "/app/config"], healthcheck: undefined }),
-    pocket: { build: { context: "https://github.com/x/y.git#abc" } },
+    pocket: { build: { context: "https://github.com/x/y.git#abc" } } }),
   } }));
   writeFileSync(join(bin, "docker"), [
     "#!/bin/bash",
@@ -378,6 +378,14 @@ test("compose-smoke.sh runs the import check in a built image over the entry mod
   assert.ok(readFileSync(join(work, "scripts", "compose-smoke.sh"), "utf8").includes("scripts/check-image-imports.mjs"), "the script's source is what it sends");
   assert.equal(smoke({ IMPORTS_EXIT: "1" }).r.status, 1, "a failing check fails the smoke");
   assert.match(smoke({ IMPORTS_EXIT: "1" }).r.stdout, /FAIL .*import/i);
+});
+
+// @spec DEPLOY-IMG-015
+test("compose-smoke.sh fails, naming the entry modules, when the Compose config yields none, and never runs the import check", () => {
+  const { r, log } = smoke({ EMPTY_CONFIG: "1" });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /FAIL .*entry modules/i);
+  assert.ok(!log.some((l) => l.includes("--input-type=module")), "the check is not run with no entry");
 });
 
 // @spec DEPLOY-IMG-011, DEPLOY-IMG-013, DEPLOY-IMG-002

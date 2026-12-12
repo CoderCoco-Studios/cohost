@@ -44,13 +44,13 @@ test("stage-runtime copies every project's dist, the three asset directories and
 // @spec DEPLOY-TOOL-028
 test("stage-runtime leaves out, under dist only, declarations, source maps, tsbuildinfo files and the test- directories directly under dist", () => {
   const root = workspace([
-    "packages/a/dist/index.js", "packages/a/dist/index.d.ts", "packages/a/dist/index.d.ts.map", "packages/a/dist/index.js.map", "packages/a/dist/tsconfig.tsbuildinfo",
+    "packages/a/dist/index.js", "packages/a/dist/index.d.ts", "packages/a/dist/index.d.ts.map", "packages/a/dist/index.js.map", "packages/a/dist/x.d.mts", "packages/a/dist/x.d.cts", "packages/a/dist/x.mjs.map", "packages/a/dist/x.cjs.map", "packages/a/dist/x.mjs", "packages/a/dist/x.cjs", "packages/a/dist/tsconfig.tsbuildinfo",
     "packages/a/dist/test-build/x.test.js", "packages/a/dist/test-check/y.d.ts", "packages/a/dist/sub/test-helper/keep.js", "packages/a/dist/test-data.js", "packages/a/dist/lib.d.tsx.js",
     "services/ears/models/types.d.ts", "build/native/store.constants.d.ts",
   ]);
   try {
     assert.equal(run(root).status, 0);
-    assert.deepEqual(tree(join(root, "build/runtime")).filter((f) => f.startsWith("packages/a/")), ["packages/a/dist/index.js", "packages/a/dist/lib.d.tsx.js", "packages/a/dist/sub/test-helper/keep.js", "packages/a/dist/test-data.js"],
+    assert.deepEqual(tree(join(root, "build/runtime")).filter((f) => f.startsWith("packages/a/")), ["packages/a/dist/index.js", "packages/a/dist/lib.d.tsx.js", "packages/a/dist/x.cjs", "packages/a/dist/x.mjs", "packages/a/dist/sub/test-helper/keep.js", "packages/a/dist/test-data.js"],
       "a file named test-… and a nested test-… directory stay: only a directory directly under dist whose name begins test- goes");
     assert.ok(!existsSync(join(root, "build/runtime/build/native/store.constants.d.ts")), "build/native contributes .node and .js files only");
     assert.ok(existsSync(join(root, "build/runtime/services/ears/models/types.d.ts")), "an asset directory is copied whole: the leaving-out rule is for dist");
@@ -68,16 +68,38 @@ test("stage-runtime empties its output directory first, so a file left by an ear
 });
 
 // @spec DEPLOY-TOOL-028
-test("stage-runtime fails naming the path when an asset directory does not exist, and a project without dist contributes nothing", () => {
-  const root = workspace(["packages/nodist/package.json", "packages/a/dist/index.js"], ASSETS.filter((a) => !a.startsWith("services/ears")));
+test("stage-runtime fails naming the path when an asset directory does not exist", () => {
+  const root = workspace(["packages/a/dist/index.js"], ASSETS.filter((a) => !a.startsWith("services/ears")));
   try {
     const r = run(root);
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /services\/ears\/models/);
   } finally { rmSync(root, { recursive: true, force: true }); }
-  const ok = workspace(["packages/nodist/package.json", "packages/a/dist/index.js"]);
+});
+
+// @spec DEPLOY-TOOL-028
+test("stage-runtime fails naming build/native when it does not exist", () => {
+  const root = workspace(["packages/a/dist/index.js"]);
+  try {
+    rmSync(join(root, "build/native"), { recursive: true, force: true });
+    const r = run(root);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /build\/native/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// @spec DEPLOY-TOOL-028
+test("stage-runtime fails naming a project that has a package.json and no dist, and ignores a directory with no package.json", () => {
+  const root = workspace(["packages/nodist/package.json", "packages/a/package.json", "packages/a/dist/index.js"]);
+  try {
+    const r = run(root);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /packages\/nodist/);
+    assert.doesNotMatch(r.stderr, /packages\/a\b/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+  const ok = workspace(["packages/a/package.json", "packages/a/dist/index.js", "packages/scratch/notes.txt"]);
   try {
     assert.equal(run(ok).status, 0);
-    assert.ok(!existsSync(join(ok, "build/runtime/packages/nodist")));
+    assert.ok(!existsSync(join(ok, "build/runtime/packages/scratch")));
   } finally { rmSync(ok, { recursive: true, force: true }); }
 });

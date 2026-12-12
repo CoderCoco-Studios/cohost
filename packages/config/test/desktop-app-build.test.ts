@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readRepo, rel, repoRoot, task } from "./helpers/mise.js";
 import { createHash } from "node:crypto";
-import { DISPLAY_CAUSE, HEADLESS_WARNING, NO_WINDOW_LAYER_CAUSE, USAGE_LINE, badArgumentDockerArgs, badArgumentFailures, bundlesWebview, imageTag, SIGTERM_STATUS, siteFiles, smokeFailures, wrapperScript } from "../../../scripts/dev/app-smoke-checks.js";
+import { DISPLAY_CAUSE, HEADLESS_WARNING, NO_WINDOW_LAYER_CAUSE, USAGE_LINE, badArgumentDockerArgs, badArgumentFailures, bundlesWebview, imageContentsDockerArgs, imageContentsFailures, imageTag, SIGTERM_STATUS, siteFiles, smokeFailures, wrapperScript } from "../../../scripts/dev/app-smoke-checks.js";
 import { dockerInstructions, installsExactVersion, isPinnedImage, unpinnedImages } from "./helpers/pins.js";
 
 const APPIMAGE = "build/app/cohost.AppImage";
@@ -370,8 +370,9 @@ test("the smoke script starts the AppImage only through the conformance daemon's
   assert.match(script, /startServer\(/, "the daemon starts it: a cleared environment, COHOST_TEST_ENV, COHOST_TEST_ROOT, a seeded store, free ports");
   assert.doesNotMatch(script, /\bspawn\(|execSync|DISPLAY/, "no other start, and no display is given");
   assert.equal(script.match(/execFileSync\(/g)?.length, 1, "one other process is the AppImage's own unpack");
-  assert.equal(script.match(/spawnSync\(/g)?.length, 1, "the other is the AppImage file run with a bad argument");
+  assert.equal(script.match(/spawnSync\(/g)?.length, 2, "the others are the AppImage file run with a bad argument and the build image's contents check");
   assert.match(script, /spawnSync\("docker", badArgumentDockerArgs\(/);
+  assert.match(script, /spawnSync\("docker", imageContentsDockerArgs\(/);
   const daemon = readRepo("services/dashboard/test/conformance/daemon.ts");
   assert.match(daemon, /COHOST_TEST_ENV: "1"/);
   assert.match(daemon, /COHOST_TEST_ROOT: root/);
@@ -414,6 +415,20 @@ test("the AppImage file run with extract-and-run and a bad argument must end wit
   assert.ok(args.includes("/w/build/app:/w/build/app:ro"));
   // The usage text of the app is the one the check expects.
   assert.ok(readRepo("crates/cohost-desktop/src/args.rs").includes(`pub const USAGE: &str = "${USAGE_LINE}";`));
+});
+
+// @spec DESK-BLD-019, DESK-BLD-020
+test("the build image, run as the caller, must run the Tauri CLI and hold no cargo registry", () => {
+  assert.deepEqual(imageContentsFailures({ status: 0, stdout: "cli-runs\nno-registry\n" }), []);
+  assert.equal(imageContentsFailures({ status: 1, stdout: "no-registry\n" }).length, 1, "the CLI is missing or does not run");
+  assert.equal(imageContentsFailures({ status: 1, stdout: "cli-runs\n" }).length, 1, "a registry directory is in the image");
+  assert.equal(imageContentsFailures({ status: null, stdout: "" }).length, 2, "nothing ran");
+  const args = imageContentsDockerArgs("img:1", "1000:1000");
+  assert.deepEqual(args.slice(0, 5), ["run", "--rm", "--user", "1000:1000", "img:1"]);
+  const script = args.at(-1) ?? "";
+  assert.match(script, /cargo tauri --version/, "the CLI is run, not only found");
+  assert.match(script, /\/opt\/cargo\/registry/, "the registry directory is the one the install would have left");
+  assert.match(script, /! -e/, "it must not exist");
 });
 
 // @spec DESK-BLD-012

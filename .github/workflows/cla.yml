@@ -4,8 +4,9 @@ name: cla
 # Every contributor to a pull request must have signed CLA.md. pull_request_target and issue_comment run this
 # workflow, and the checkout below, from the base repository's own commit (github.sha), so the script that holds
 # the write token is already merged code: a pull request cannot change what runs here, and its code is never
-# checked out, built or run. The workflow runs only while the repository's Actions policy allows
-# pull_request_target for cla.yml.
+# checked out, built or run. GitHub blocks pull_request_target in public repositories by default: the workflow
+# runs only while an Actions event policy allows pull_request_target for cla.yml, and without one every such run
+# ends as a startup failure with no jobs.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, closed]

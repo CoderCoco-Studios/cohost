@@ -512,3 +512,27 @@ test("the .env scan catches every way a script or a doc's code names one, and pa
   assert.deepEqual(dotenvUses("docs/x.md", "cohost reads no `.env` file.\n\n```bash\nmise run app\n```\n"), [], "prose that says there is none");
   assert.deepEqual(dotenvUses("docs/x.md", "Run `cp .env.example .env`.\n"), ["docs/x.md:1"], "a command in prose");
 });
+
+/** The `compose-smoke` job's steps that matter to the Cargo cache: the index of the one that restores it (`actions/cache` whose path holds `target`) and of the smoke. */
+function smokeCacheOrder(workflow: string): { cache: number; smoke: number; paths: string } {
+  const steps = (parse(workflow) as { jobs: { smoke: { steps: Array<{ uses?: string; run?: string; with?: { path?: string } }> } } }).jobs.smoke.steps;
+  const cache = steps.findIndex((s) => (s.uses ?? "").startsWith("actions/cache@") && /(^|\s)target(\s|$)/.test(s.with?.path ?? ""));
+  const smoke = steps.findIndex((s) => s.run?.trim() === "mise run smoke");
+  return { cache, smoke, paths: steps[cache]?.with?.path ?? "" };
+}
+
+// @spec DEPLOY-CI-018
+test("the compose-smoke workflow restores the Cargo cache before it runs mise run smoke, whose projection step builds the addons on the runner", () => {
+  const { cache, smoke, paths } = smokeCacheOrder(readFileSync(root(".github/workflows/compose-smoke.yml"), "utf8"));
+  assert.ok(smoke >= 0, "a `mise run smoke` step");
+  assert.ok(cache >= 0, "an actions/cache step whose path holds target");
+  assert.ok(cache < smoke, `the Cargo cache step (${cache}) comes before the smoke step (${smoke})`);
+  for (const p of ["~/.local/share/mise/cargo/registry/index", "~/.local/share/mise/cargo/registry/cache", "~/.local/share/mise/cargo/git/db"]) assert.ok(paths.includes(p), `the cache holds ${p}`);
+  // The smoke reaches build:native through config:project, so the cache is not an arbitrary step: the dependency is what the order serves.
+  const toml = readFileSync(root("mise.toml"), "utf8");
+  assert.match(toml, /\[tasks\."config:project"\][^[]*depends = \[[^\]]*"build:native"/);
+  // The check itself fails on the other order.
+  const swapped = "jobs:\n  smoke:\n    steps:\n      - run: mise run smoke\n      - uses: actions/cache@v6.1.0\n        with:\n          path: |\n            target\n";
+  const bad = smokeCacheOrder(swapped);
+  assert.ok(bad.cache > bad.smoke, "the checker sees the cache after the smoke in the swapped text");
+});

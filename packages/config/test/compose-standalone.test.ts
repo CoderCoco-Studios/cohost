@@ -297,7 +297,9 @@ test("the root tsconfig.json is a solution file referencing the 9 packages, the 
  * The stand-in logs every command to `cmds.txt`: a Compose command run as `docker compose -f docker-compose.yml <args>` is
  * logged as `compose <args>`, any other Compose command as `BARE compose ...`. It answers every health probe healthy (the container of service `tools` as
  * `TOOLS_STATE`), and answers `compose exec ... <name>`: a name containing `salience` exits SALIENCE_EXIT (default 1: it does
- * not resolve), one containing `redis` exits REDIS_EXIT (default 0: it resolves). `compose config` fails here.
+ * not resolve), one containing `redis` exits REDIS_EXIT (default 0: it resolves). `compose --profile * config --format json` prints the
+ * services of CONFIG (a JSON file in the work directory), any other `compose config` fails. `compose run` of the import check
+ * exits IMPORTS_EXIT (default 0) and `compose run` of the development-package check exits SENTINEL_EXIT (default 0).
  */
 function smoke(env: Record<string, string> = {}) {
   const work = mkdtempSync(join(tmpdir(), "cohost-smoke-"));
@@ -307,6 +309,14 @@ function smoke(env: Record<string, string> = {}) {
   const bin = join(work, "bin");
   mkdirSync(bin);
   const cmds = join(work, "cmds.txt");
+  // The Compose config of the services built from the root Dockerfile, as `docker compose config --format json` prints them (contexts absolute, `$` doubled).
+  const built = (service: string, extra: Record<string, unknown> = {}) => ({ build: { context: work, dockerfile: "Dockerfile", args: { SERVICE: service } }, command: ["sh", "-c", "exec node services/$$SERVICE/dist/index.js --config-dir /app/config"], healthcheck: { test: ["CMD-SHELL", "node packages/control/dist/healthcheck.js $$SERVICE"] }, ...extra });
+  writeFileSync(join(work, "config.json"), JSON.stringify({ name: "cohost", services: {
+    redis: { image: "redis:8" }, salience: built("salience"), affect: built("affect"), avatar: built("avatar"), ears: built("ears"), mouth: built("mouth"),
+    consolidate: built("memory", { command: ["node", "services/memory/dist/consolidate.js", "--config-dir", "/app/config"] }),
+    models: built("memory", { command: ["node", "packages/config/dist/pull-models.js", "--config-dir", "/app/config"], healthcheck: undefined }),
+    pocket: { build: { context: "https://github.com/x/y.git#abc" } },
+  } }));
   writeFileSync(join(bin, "docker"), [
     "#!/bin/bash",
     'if [ "$1" = compose ]; then if [ "$2" = -p ] && [ "$3" = cohost-smoke ] && [ "$4" = -f ] && [ "$5" = docker-compose.yml ] && [ "$6" != -f ]; then set -- compose "${@:6}"; else echo "BARE $*" >> "' + cmds + '"; exit 0; fi; fi',
@@ -316,6 +326,8 @@ function smoke(env: Record<string, string> = {}) {
     '  "compose up") exit 0;;',
     '  "compose ps") echo "cid-$4"; exit 0;;',
     '  "compose config") exit 1;;',
+    '  "compose --profile") if [ "$*" = "compose --profile * config --format json" ]; then cat "' + join(work, "config.json") + '"; exit 0; fi; exit 1;;',
+    '  "compose run") case "$*" in *--input-type=module*) exit "${IMPORTS_EXIT:-0}";; *typescript*) exit "${SENTINEL_EXIT:-0}";; esac; exit 0;;',
     '  "compose exec") case "$*" in *salience*) exit "${SALIENCE_EXIT:-1}";; *redis*) exit "${REDIS_EXIT:-0}";; esac; exit 0;;',
     "esac",
     'case "$1" in inspect) if [ "$4" = "cid-tools" ]; then echo "${TOOLS_STATE:-running healthy restarts=0}"; else echo "running healthy restarts=0"; fi; exit 0;; esac',
@@ -348,7 +360,38 @@ test("compose-smoke.sh runs every Compose command as docker compose -p cohost-sm
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(log.filter((l) => l.startsWith("BARE")), [], "a Compose command without -p cohost-smoke -f docker-compose.yml alone");
   assert.ok(log.some((l) => l.startsWith("compose up")) && log.some((l) => l.startsWith("compose down -v")), log.join(" | "));
-  assert.ok(!log.some((l) => /--profile|docker-compose\.gpu/.test(l)));
+  assert.ok(!log.some((l) => /docker-compose\.gpu/.test(l)));
+  assert.deepEqual(log.filter((l) => /--profile/.test(l)), ["compose --profile * config --format json"], "the one profile is the wildcard of the config listing, which starts nothing");
+});
+
+// @spec DEPLOY-IMG-015, DEPLOY-CI-002
+test("compose-smoke.sh runs the import check in a built image over the entry modules of every service the Compose file builds from the root Dockerfile, in every profile, with the check's source on standard input", () => {
+  const { r, log, work } = smoke();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const run = log.find((l) => /^compose run .*--input-type=module/.test(l));
+  assert.ok(run, `an import check ran: ${log.join(" | ")}`);
+  assert.match(run!, /--no-deps -T --entrypoint node salience /, "in an image the smoke built, without starting a service");
+  assert.match(run!, /--experimental-import-meta-resolve --input-type=module - /);
+  const entries = run!.split(" - ")[1]!.split(" ").toSorted();
+  assert.deepEqual(entries, ["packages/config/dist/pull-models.js", "packages/control/dist/healthcheck.js", "services/affect/dist/index.js", "services/avatar/dist/index.js", "services/ears/dist/index.js", "services/memory/dist/consolidate.js", "services/mouth/dist/index.js", "services/salience/dist/index.js"]);
+  assert.ok(readFileSync(join(work, "scripts", "compose-smoke.sh"), "utf8").includes("scripts/check-image-imports.mjs"), "the script's source is what it sends");
+  assert.equal(smoke({ IMPORTS_EXIT: "1" }).r.status, 1, "a failing check fails the smoke");
+  assert.match(smoke({ IMPORTS_EXIT: "1" }).r.stdout, /FAIL .*import/i);
+});
+
+// @spec DEPLOY-IMG-011, DEPLOY-IMG-013, DEPLOY-IMG-002
+test("compose-smoke.sh checks a built image for the development-only packages typescript, vite and three, for src, tsconfig, declaration and tsbuildinfo files outside node_modules, and for every service's dist", () => {
+  const { r, log } = smoke();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const sentinel = log.find((l) => /^compose run .*typescript/.test(l));
+  assert.ok(sentinel, `a check of the virtual store ran: ${log.join(" | ")}`);
+  assert.match(sentinel!, /node_modules\/\.pnpm/);
+  for (const w of ["typescript", "vite", "three"]) assert.match(sentinel!, new RegExp(w));
+  const files = log.find((l) => /^compose run .*tsbuildinfo/.test(l));
+  assert.ok(files, "a check of the files outside node_modules ran");
+  for (const w of ["src", "tsconfig", "\\.d\\.ts"]) assert.match(files!, new RegExp(w));
+  assert.ok(log.some((l) => /^compose run .*\/app\/services\/\*\/dist/.test(l)), "every service directory has its dist");
+  assert.equal(smoke({ SENTINEL_EXIT: "1" }).r.status, 1, "a development package in the image fails the smoke");
 });
 
 // @spec DEPLOY-CI-002

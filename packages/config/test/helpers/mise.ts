@@ -13,6 +13,7 @@ export const readRepo = (rel: string): string => readFileSync(join(repoRoot, rel
 
 export interface MiseTask {
   name: string;
+  description: string;
   run: string[];
   depends: string[];
   sources: string[];

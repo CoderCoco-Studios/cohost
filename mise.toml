@@ -211,12 +211,6 @@ run = "node scripts/lid-check.mjs"
 description = "Check a pull request's CLA signatures (run by the cla workflow; needs its event and GITHUB_TOKEN)"
 run = "node scripts/cla/cla.mjs"
 
-# @spec DEPLOY-CI-018
-[tasks."smoke:cache"]
-description = "Build the images the smoke builds, importing and exporting a layer cache directory (CI runs it before smoke on a docker-container builder)"
-depends = ["doctor:docker"]
-run = "scripts/compose-smoke-cache.sh"
-
 [tasks.smoke]
 description = "Build and start a few services in Compose and wait for them to be healthy"
 depends = ["doctor:docker"]

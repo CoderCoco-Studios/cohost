@@ -17,7 +17,7 @@ const tree = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { re
 /** A workspace in a temporary directory, with the files of `extra`, the three asset directories and the native build directory. */
 function workspace(extra: string[], assets = ASSETS): string {
   const root = mkdtempSync(join(tmpdir(), "stage-runtime-"));
-  put(root, [...assets, ...extra]);
+  put(root, [...assets, "build/native/constants.js", ...extra]);
   return root;
 }
 const run = (root: string) => spawnSync("node", [script, "build/runtime"], { cwd: root, encoding: "utf8" });

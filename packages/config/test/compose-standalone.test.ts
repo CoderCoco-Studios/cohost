@@ -305,6 +305,7 @@ function smoke(env: Record<string, string> = {}) {
   const work = mkdtempSync(join(tmpdir(), "cohost-smoke-"));
   mkdirSync(join(work, "scripts"));
   copyFileSync(root("scripts/compose-smoke.sh"), join(work, "scripts", "compose-smoke.sh"));
+  copyFileSync(root("scripts/check-image-imports.mjs"), join(work, "scripts", "check-image-imports.mjs"));
   copyFileSync(root("docker-compose.yml"), join(work, "docker-compose.yml"));
   const bin = join(work, "bin");
   mkdirSync(bin);
@@ -390,7 +391,7 @@ test("compose-smoke.sh checks a built image for the development-only packages ty
   const files = log.find((l) => /^compose run .*tsbuildinfo/.test(l));
   assert.ok(files, "a check of the files outside node_modules ran");
   for (const w of ["src", "tsconfig", "\\.d\\.ts"]) assert.match(files!, new RegExp(w));
-  assert.ok(log.some((l) => /^compose run .*\/app\/services\/\*\/dist/.test(l)), "every service directory has its dist");
+  assert.ok(log.some((l) => /^compose run .*for d in \/app\/services\/\*; do .*\/dist/.test(l)), "every service directory has its dist");
   assert.equal(smoke({ SENTINEL_EXIT: "1" }).r.status, 1, "a development package in the image fails the smoke");
 });
 

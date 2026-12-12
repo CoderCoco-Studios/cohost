@@ -55,6 +55,19 @@ outputs = ["node_modules/.modules.yaml"]
 description = "Fetch every package of pnpm-lock.yaml into pnpm's store (the image build's dependency layer); the install still has to be run"
 run = ["pnpm fetch", "rm -f node_modules/.modules.yaml"]
 
+# The image's production dependencies (DEPLOY-IMG-011): the services Compose runs (every project under services/ but the
+# dashboard) and packages/control, with their workspace dependencies, from the store the fetch layer filled. node_modules is removed
+# first because a fetch leaves a virtual store of every package of the lockfile, which an install over it does not prune; the file
+# removed last is `install`'s output, so a tree that is no development install is never judged current.
+# @spec DEPLOY-TOOL-027
+[tasks."install:prod"]
+description = "For the image build: replaces the workspace's node_modules with the production dependencies of what Compose runs; run `install` again for a development tree"
+run = [
+  "rm -rf node_modules",
+  "pnpm install --prod --frozen-lockfile --filter-prod '{./services/*}...' --filter-prod '!{./services/dashboard}' --filter-prod '{./packages/control}...'",
+  "rm -f node_modules/.modules.yaml",
+]
+
 [tasks."build:native"]
 description = "Build the addons (the bus into packages/bus/native/, the native-core wrappers into build/native/) and the files generated from the Rust crates"
 run = [
@@ -83,6 +96,14 @@ dir = "{{config_root}}/services/dashboard"
 run = "node_modules/.bin/vite build --config ui/vite.config.ts"
 sources = ["{{config_root}}/services/dashboard/ui/**", "{{config_root}}/packages/shared/src/**"]
 outputs = ["{{config_root}}/services/dashboard/dist-ui/index.html"]
+
+# The built output the runtime image holds, in one directory (DEPLOY-IMG-013): every project's dist, the files the code reads by
+# position and build/native's run-time files. The Dockerfile's runtime stage copies it over the production dependencies.
+# @spec DEPLOY-TOOL-028
+[tasks."stage:runtime"]
+description = "Copy the built output the runtime image holds into build/runtime/ (the image's output layer)"
+depends = ["build:ts"]
+run = "node scripts/stage-runtime.mjs build/runtime"
 
 [tasks.build]
 description = "Build everything: the bus addon, the TypeScript workspace and the dashboard UI"

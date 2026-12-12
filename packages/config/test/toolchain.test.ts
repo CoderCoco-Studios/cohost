@@ -864,7 +864,8 @@ test("the Dockerfile runs no cargo, pnpm, npm, corepack or tsc of its own and bu
   const runs = code.split(/\n(?=[A-Z]+\s)/).filter((i) => i.startsWith("RUN "));
   for (const r of runs) assert.doesNotMatch(r.replace(/MISE_[A-Z_]+=\S+\s+/g, ""), /(^|[\s;&|])(cargo|pnpm|npm|npx|corepack|tsc)\s/, r);
   assert.match(code, /mise run build:native/);
-  assert.match(code, /mise run build:ts/);
+  assert.match(code, /mise run stage:runtime/);
+  assert.match(code, /mise run install:prod/);
   // versions: only ARG MISE_VERSION and the runtime node: tag (both held by DEPLOY-TOOL-002)
   const versions = [...code.matchAll(/\b\d+\.\d+\.\d+\b/g)].map((m) => m[0]);
   const min = tomlString(miseToml, "min_version"), node = tomlString(miseToml, "node", "tools");
@@ -931,7 +932,7 @@ test("the fetch stage fetches the lockfile's packages after copying only the loc
   assert.match(fetch[run]!, /MISE_TASK_RUN_AUTO_INSTALL=false mise run install:fetch$/);
   assert.ok(!fetch.some((i) => /^COPY (packages|services) /.test(i)), "no workspace package is copied into the fetch stage");
   const build = dockerStage("build").split("\n").filter(Boolean);
-  assert.ok(build.findIndex((i) => /^COPY packages /.test(i)) > 0 && build.findIndex((i) => /^COPY services /.test(i)) > 0, "the build stage copies packages/ and services/ itself");
+  assert.ok(build.findIndex((i) => i.startsWith("COPY packages ")) > 0 && build.findIndex((i) => i.startsWith("COPY services ")) > 0, "the build stage copies packages/ and services/ itself");
   assert.doesNotMatch(dockerStage("build"), /--force/, "no forced task run");
   assert.match(dockerStage("build"), /^FROM fetch AS build$/m);
   assert.match(dockerStage("prod"), /^FROM fetch AS prod$/m);
@@ -951,13 +952,13 @@ test("the prod stage copies the manifests over the fetch stage's files and runs 
 test("the manifests stage keeps the package.json directly under each packages/* and services/* directory and nothing else", () => {
   const stage = dockerStage("manifests").split("\n").filter(Boolean);
   assert.match(stage[0]!, /^FROM toolchain AS manifests$/);
-  const copies = stage.filter((i) => /^COPY /.test(i));
+  const copies = stage.filter((i) => i.startsWith("COPY "));
   assert.deepEqual(copies.map((c) => c.split(/\s+/).slice(1, -1).join(" ")).toSorted(), ["packages", "services"], "it copies packages/ and services/ and nothing else");
-  assert.ok(stage.every((i) => !/^COPY --from/.test(i)), "from the build context");
-  const run = stage.find((i) => /^RUN /.test(i));
+  assert.ok(stage.every((i) => !i.startsWith("COPY --from")), "from the build context");
+  const run = stage.find((i) => i.startsWith("RUN "));
   assert.ok(run, "a RUN filters the copies");
   assert.doesNotMatch(run!, /\b(mise|pnpm|npm|cargo)\b/, "a filesystem command, not a build step");
-  const dest = /^COPY packages (\S+)$/.exec(copies.find((c) => /^COPY packages /.test(c))!)![1]!.replace(/\/packages\/?$/, "");
+  const dest = /^COPY packages (\S+)$/.exec(copies.find((c) => c.startsWith("COPY packages "))!)![1]!.replace(/\/packages\/?$/, "");
   const root = mkdtempSync(join(tmpdir(), "manifests-"));
   try {
     const put = (f: string) => { mkdirSync(join(root, f, ".."), { recursive: true }); writeFileSync(join(root, f), f.endsWith(".json") ? "{}" : "x"); };

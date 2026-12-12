@@ -4,7 +4,7 @@ Compose topology, the single parameterised Dockerfile, the project's toolchains 
 
 ## Status
 
-**MAPPED.** 200 specs: 181 `[x]`, 19 `[ ]`, 0 `[D]`. The gaps are the manual Docker-host checks DEPLOY-ENG-018, -020 and DEPLOY-NET-006, DEPLOY-COMPOSE-039 (no service mounts `data/app`; no test yet), and the production-only runtime image, specified and not yet built: DEPLOY-IMG-001, -003, -007 and -009 to -015 and DEPLOY-TOOL-005, -006, -009, -027 and -028.
+**MAPPED.** 200 specs: 196 `[x]`, 4 `[ ]`, 0 `[D]`. The gaps are the manual Docker-host checks DEPLOY-ENG-018, -020 and DEPLOY-NET-006, and DEPLOY-COMPOSE-039 (no service mounts `data/app`; no test yet).
 
 - **One version.** The root `package.json`'s `version` is the version of the workspace, the nine crates under `crates/` take theirs from the root `Cargo.toml`'s `[workspace.package]`, and the toolchain test holds that line, every workspace `package.json` and the two example crates to it (DEPLOY-REPO-009; `versionProblems` in `packages/config/test/toolchain.test.ts`).
 - **Compose.** `docker-compose.yml` declares `name: cohost` and the GPU overlay names none, so a worktree or a checkout under another folder name addresses the same `cohost-*` containers and `cohost_*` volumes (DEPLOY-COMPOSE-036). Every built service names its image `cohost-<service>:<version>` (the root `package.json` version, or an engine's upstream version), so a build under any project tags the same images (DEPLOY-COMPOSE-037). Compose mounts each unit's projection and a `/run/cohost` tmpfs, carries no operator credential, and has no `.env`, `.env.example` or `env_file` (DEPLOY-COMPOSE-035, DEPLOY-REPO-008); the environment blocks carry constants only and no `COHOST_DATA_DIR` (DEPLOY-COMPOSE-002, -003). The `x-ts-service-base` anchor's `command` and the one-shots' own commands end with `--config-dir /app/config`, and no Compose file sets `CONFIG_DIR` (DEPLOY-COMPOSE-038, -002, -003, -026). The GPU overlay, the optional services' profiles and the engine images are passed by the control plane at Launch from the settings (control-plane CTRL-STACK-025 to -034). `tools` joins only a `tools-redis` network holding `redis` (DEPLOY-NET-001 to -006; DEPLOY-NET-005 is met by `docs/guide/connect/mcp.md`). The operator credentials file and its mounts are retired (DEPLOY-SECRET-*); `.gitignore` and `.dockerignore` keep plaintext settings and credential files out (DEPLOY-REPO-007).
@@ -57,7 +57,7 @@ Files carrying `@spec DEPLOY-` annotations (trailing comments on mapping keys in
 - docker-compose.yml, docker-compose.gpu.yml, Dockerfile, .dockerignore
 - docker/tts-pocket/entrypoint.sh, docker/stt-nemotron/Dockerfile, docker/stt-kyutai/Dockerfile (the engine servers, DEPLOY-ENG-*)
 - mise.toml, scripts/zig-cc, scripts/zig-cxx, scripts/zig-ar, scripts/fetch-mise.sh, scripts/doctor.sh
-- scripts/install.sh, scripts/compose-smoke.sh, scripts/lid-check.mjs, scripts/cla/cla.mjs, scripts/dev/bus-pub.ts, scripts/dev/bus-tail.ts, scripts/dev/stub-llm.ts, scripts/dev/stub-tts.ts
+- scripts/install.sh, scripts/compose-smoke.sh, scripts/stage-runtime.mjs, scripts/check-image-imports.mjs, scripts/lid-check.mjs, scripts/cla/cla.mjs, scripts/dev/bus-pub.ts, scripts/dev/bus-tail.ts, scripts/dev/stub-llm.ts, scripts/dev/stub-tts.ts
 - .github/workflows/test.yml, .github/workflows/compose-smoke.yml, .github/workflows/lid-check.yml, .github/workflows/pages.yml, .github/workflows/cla.yml, .github/workflows/docs-build.yml
 
 Cited from the specs with `<!-- impl: -->` (files owned elsewhere or plain data): package.json, pnpm-workspace.yaml, tsconfig.json, tsconfig.base.json, services/dashboard/tsconfig.json, .gitignore, LICENSE, CONTRIBUTING.md, CLA.md, COMMERCIAL.md, README.md, .github/workflows/cla.yml, docs/.vitepress/config.ts (DEPLOY-LIC-004's footer), packages/control/src/healthcheck.ts
@@ -88,9 +88,9 @@ Cited from the specs, not annotated: docs/guide/tune/model.md (DEPLOY-README-002
 | The tools network | DEPLOY-NET-001 to DEPLOY-NET-006 | 6 | 5 | 0 | 1 |
 | Speech engine servers | DEPLOY-ENG-001 to DEPLOY-ENG-020 | 20 | 18 | 0 | 2 |
 | Container health | DEPLOY-HC-001 to DEPLOY-HC-002 | 2 | 2 | 0 | 0 |
-| Toolchains and commands | DEPLOY-TOOL-001 to DEPLOY-TOOL-028 | 28 | 23 | 0 | 5 |
+| Toolchains and commands | DEPLOY-TOOL-001 to DEPLOY-TOOL-028 | 28 | 28 | 0 | 0 |
 | Linting | DEPLOY-LINT-001 to DEPLOY-LINT-010 | 10 | 10 | 0 | 0 |
-| Image build | DEPLOY-IMG-001 to DEPLOY-IMG-015 | 15 | 5 | 0 | 10 |
+| Image build | DEPLOY-IMG-001 to DEPLOY-IMG-015 | 15 | 15 | 0 | 0 |
 | Installer | DEPLOY-INST-001 to DEPLOY-INST-019 | 19 | 19 | 0 | 0 |
 | Continuous integration | DEPLOY-CI-001 to DEPLOY-CI-017 | 17 | 17 | 0 | 0 |
 | Licensing and contribution | DEPLOY-LIC-001 to DEPLOY-LIC-007 | 7 | 7 | 0 | 0 |
@@ -99,7 +99,7 @@ Cited from the specs, not annotated: docs/guide/tune/model.md (DEPLOY-README-002
 | Documentation consistency | DEPLOY-README-001 to DEPLOY-README-007 | 7 | 7 | 0 | 0 |
 | Dev helpers | DEPLOY-DEV-001 to DEPLOY-DEV-003 | 3 | 3 | 0 | 0 |
 
-**Summary:** 181 of 200 specs implemented; 0 deferred; 19 open: DEPLOY-ENG-018, -020 and DEPLOY-NET-006 (manual checks, `[ ]` by design until a Docker host run), DEPLOY-COMPOSE-039, and the 15 lines of the production-only runtime image listed under Status. The logging lines (DEPLOY-COMPOSE-002, -003, -018, -020, -022, -023 and -028 to -031, DEPLOY-INST-017 and DEPLOY-TOOL-022) are built: `docker-compose.yml`, `scripts/install.sh`, `scripts/test-env.sh` and the test tasks in `mise.toml`. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 196 of 200 specs implemented; 0 deferred; 4 open: DEPLOY-ENG-018, -020 and DEPLOY-NET-006 (manual checks, `[ ]` by design until a Docker host run), and DEPLOY-COMPOSE-039. The logging lines (DEPLOY-COMPOSE-002, -003, -018, -020, -022, -023 and -028 to -031, DEPLOY-INST-017 and DEPLOY-TOOL-022) are built: `docker-compose.yml`, `scripts/install.sh`, `scripts/test-env.sh` and the test tasks in `mise.toml`. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Work Required
 

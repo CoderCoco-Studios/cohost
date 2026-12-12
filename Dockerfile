@@ -1,11 +1,13 @@
 # One Dockerfile for every TypeScript service. Select with --build-arg SERVICE=<name>.
-# The whole workspace is built once (layer-cached across services) and shipped as-is.  @spec DEPLOY-IMG-001
+# The workspace is built once and the production dependencies installed once; every service image holds the same runtime tree,
+# in layers ordered so that a source edit changes only the last, small one.  @spec DEPLOY-IMG-001, DEPLOY-IMG-014
 # The build stages run the same mise.toml tasks a developer runs; this file runs no cargo, pnpm, npm, corepack
 # or tsc command of its own and names no toolchain version except ARG MISE_VERSION and the runtime's node: tag,
 # both held to mise.toml by the toolchain test (DEPLOY-TOOL-002).  @spec DEPLOY-IMG-006
 # Do NOT `pnpm prune --prod` here: on pnpm 10 it empties services/*/node_modules and drops the
-# @cohost/* workspace links, so every service dies with ERR_MODULE_NOT_FOUND (#6).
-# (`pnpm deploy --prod` was tried instead; it needs inject-workspace-packages lockfile settings.)  @spec DEPLOY-IMG-003
+# @cohost/* workspace links, so every service dies with ERR_MODULE_NOT_FOUND (#6). The production dependencies come from a
+# production install in the prod stage, whose links are made by the install itself, and no per-service `pnpm deploy`
+# gives an image a tree of its own.  @spec DEPLOY-IMG-003
 
 # mise itself: the release mise.toml's min_version names, signature- and checksum-verified before it is unpacked.
 # Debian 13 (trixie) is the release the runtime's node image is built on. No C toolchain: Zig links the addon.
@@ -35,24 +37,42 @@ RUN --mount=type=cache,target=/root/.local/share/mise/cargo/registry \
     --mount=type=cache,target=/app/target \
     MISE_TASK_RUN_AUTO_INSTALL=false mise run build:native
 
-# The TypeScript workspace: Node (mise.toml) and pnpm (package.json packageManager) through mise, then every package of the
-# lockfile into pnpm's store in a layer that only the lockfile, the workspace file, the tool files and the toolchain stage key
-# (a source edit under packages/ or services/ downloads no package), then build:ts, whose install dependency runs
-# pnpm install --frozen-lockfile and links from that store. The store stays at pnpm's default location, outside /app, in this
-# stage's layers.
+# Node (mise.toml) and pnpm (package.json packageManager) through mise, then every package of the lockfile into pnpm's store in a
+# layer that only the lockfile, the workspace file, the tool files and the toolchain stage key (a source edit under packages/ or
+# services/ downloads no package). The store stays at pnpm's default location, outside /app, in this stage's layers.
 # @spec DEPLOY-IMG-001, DEPLOY-IMG-009, DEPLOY-IMG-010, DEPLOY-TOOL-018
-FROM toolchain AS build
+FROM toolchain AS fetch
 ENV CI=true
 COPY mise.toml mise.lock package.json ./
 RUN mise install --locked node pnpm
 COPY pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN MISE_TASK_RUN_AUTO_INSTALL=false mise run install:fetch
+
+# The whole workspace, built: stage:runtime runs build:ts (whose install dependency runs pnpm install --frozen-lockfile and links
+# from the store, then tsc -b) and copies the built output into build/runtime/, the one directory of this stage the runtime keeps.
+# @spec DEPLOY-IMG-001, DEPLOY-TOOL-028
+FROM fetch AS build
 COPY tsconfig.base.json tsconfig.json ./
+COPY scripts/stage-runtime.mjs ./scripts/
 COPY packages ./packages
 COPY services ./services
 COPY --from=native /app/packages/bus/native/cohost-bus.linux-x64-gnu.node ./packages/bus/native/cohost-bus.linux-x64-gnu.node
 COPY --from=native /app/build/native ./build/native
-RUN MISE_TASK_RUN_AUTO_INSTALL=false mise run build:ts
+RUN MISE_TASK_RUN_AUTO_INSTALL=false mise run stage:runtime
+
+# The package.json of each project and nothing else, so an edit that touches no manifest leaves this stage's output, and the
+# production install keyed on it, unchanged. A plain filesystem command, not a build step, so no mise task.  @spec DEPLOY-IMG-012
+FROM toolchain AS manifests
+COPY packages /src/packages
+COPY services /src/services
+RUN find /src -type f ! -regex '/src/[^/]*/[^/]*/package\.json' -delete && find /src -mindepth 2 -type d -empty -delete
+
+# The production dependencies of what Compose runs, installed over the manifests from the store the fetch stage filled: no source
+# is in this stage, so a source edit reuses it. install:prod replaces the fetch stage's node_modules, which holds every package.
+# @spec DEPLOY-IMG-011, DEPLOY-TOOL-027, DEPLOY-TOOL-018
+FROM fetch AS prod
+COPY --from=manifests /src/ ./
+RUN MISE_TASK_RUN_AUTO_INSTALL=false mise run install:prod
 
 # The image is linux/x64 only and only services/ears loads onnxruntime-node, a package that holds every platform's binaries
 # under bin/napi-v<N>/<platform>/<arch>: keep linux/x64 alone. A plain filesystem command, not a build step, so no mise task.
@@ -69,12 +89,18 @@ RUN set -e; deleted=0; \
     done; \
     [ "$deleted" -gt 0 ] || { echo "onnxruntime-node: no other platform's binaries found to delete" >&2; exit 1; }
 
-# The runtime carries neither mise, pnpm, Zig nor a Rust toolchain. Its Node is exactly mise.toml's.
+# The runtime carries neither mise, pnpm, Zig nor a Rust toolchain. Its Node is exactly mise.toml's. The layers hold, in order of
+# how rarely they change: the manifests and the workspace file, the production node_modules, each project's manifest and its
+# node_modules (the @cohost/* links), then the built output. @spec DEPLOY-IMG-013, DEPLOY-IMG-014
 FROM node:26.13.1-trixie-slim AS runtime
 ARG SERVICE
 ENV NODE_ENV=production SERVICE=${SERVICE}
 WORKDIR /app
-COPY --from=build /app /app
+COPY --from=prod /app/package.json /app/pnpm-workspace.yaml ./
+COPY --from=prod /app/node_modules ./node_modules
+COPY --from=prod /app/packages ./packages
+COPY --from=prod /app/services ./services
+COPY --from=build /app/build/runtime ./
 # The unit's projection is bind-mounted at /app/config at runtime, and the Compose file's command names that folder with
 # --config-dir (see docker-compose.yml); this default command names none, so it reads /app/config, `config` under the
 # image's workspace root. @spec DEPLOY-IMG-002

@@ -35,7 +35,7 @@ test("typecheck also type-checks the UI and its tests without emitting, and lint
 
 // @spec DEPLOY-REPO-002
 test("clean removes the UI bundle too", () => {
-  assert.deepEqual(task("clean").run, ["rm -rf packages/*/dist services/*/dist services/dashboard/dist-ui"]);
+  assert.deepEqual(task("clean").run, ["rm -rf packages/*/dist services/*/dist services/dashboard/dist-ui build/runtime"]);
 });
 
 // @spec DASH-SRV-BUILD-007

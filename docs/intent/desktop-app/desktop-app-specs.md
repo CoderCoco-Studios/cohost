@@ -106,5 +106,5 @@ In these specs, the *app* is the desktop app process; the *server* is the dashbo
 - [x] **DESK-BLD-016**: If the dashboard UI build fails when `mise run app` runs, then the task shall stop with that build's exit status and run no AppImage.
 - [x] **DESK-BLD-017**: If the docs site build fails when `mise run app` runs, then the task shall write the warning `mise run app: the docs build failed (see above); starting the app anyway` to standard error and go on to run the AppImage.
 - [x] **DESK-BLD-018**: When `mise run app` runs the AppImage, it shall set `COHOST_APP_ROOT` (DESK-PROC-022) to the repository root for that process, so that the app finds the checkout although the AppImage's launcher changes the working directory.
-- [ ] **DESK-BLD-019**: The container image that `mise run app:build` builds in shall hold the Tauri CLI, runnable by any user.
-- [ ] **DESK-BLD-020**: The container image that `mise run app:build` builds in shall hold none of the cargo registry's crate sources, its download cache or the build tree of the Tauri CLI's installation.
+- [x] **DESK-BLD-019**: The container image that `mise run app:build` builds in shall hold the Tauri CLI, runnable by any user.
+- [x] **DESK-BLD-020**: The container image that `mise run app:build` builds in shall hold none of the cargo registry's crate sources, its download cache or the build tree of the Tauri CLI's installation.

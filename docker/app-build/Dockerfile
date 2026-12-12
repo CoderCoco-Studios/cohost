@@ -30,8 +30,12 @@ RUN curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
     && rm /tmp/rustup-init \
     && chmod -R a+rX /opt/rustup /opt/cargo
 
-# The Tauri CLI, at the version of the `tauri` crate the app depends on.
-RUN cargo install tauri-cli --version =2.13.0 --locked \
+# The Tauri CLI, at the version of the `tauri` crate the app depends on (desktop-app DESK-BLD-004, DESK-BLD-019, DESK-BLD-020). The install's
+# registry (crate sources and the download cache) is a cache mount, so the layer holds the `cargo-tauri` binary and not the registry; the app
+# build keeps its own registry under /cache.
+# @spec DESK-BLD-019, DESK-BLD-020
+RUN --mount=type=cache,target=/opt/cargo/registry \
+    cargo install tauri-cli --version =2.13.0 --locked \
     && chmod -R a+rX /opt/cargo
 
 # The toolchain the build uses, whatever rust-toolchain.toml of the mounted checkout says: that file also names a Windows target the app build

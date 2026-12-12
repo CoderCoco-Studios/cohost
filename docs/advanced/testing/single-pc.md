@@ -62,7 +62,7 @@ Run these after step 7 with an engine selected in the settings: `voice.engine: p
 | Press **Launch** while the engine is still downloading its weights (first start, or a cleared cache) and it has not passed its healthcheck within the 180 s readiness wait | Launch reports the engine not ready by name (for example `tts-pocket (running, starting)`). Nothing is stopped or restarted: `mise run cohostctl -- compose ps` still shows the container, and it turns `healthy` when the download ends (DEPLOY-ENG-018). |
 | The same window | `voice` (for `pocket`) or `ears` (for `nemotron` or `kyutai`) is `up` and reports `deps.tts` or `deps.stt` `down` until the engine serves; neither is restarted (DEPLOY-ENG-020). |
 | Inside the `stt-kyutai` container (`mise run cohostctl -- compose exec stt-kyutai bash`) run `ldd /usr/local/bin/moshi-server`; inside the `stt-nemotron` container run `ldd` on `/opt/nemo-speech/bin/nemo-speech` and on each shared library under `/opt/nemo-speech/lib` | No library is reported `not found`; `libcuda.so.1` resolves because the GPU overlay mounts it (DEPLOY-ENG-034). |
-| After the weights have downloaded, send the engine a short spoken clip over the route `ears` uses (select the engine and speak into a connector source) | The container passes its healthcheck and `ears` publishes a transcript of what was said (DEPLOY-ENG-035). |
+| After the weights have downloaded, send the engine a short spoken clip over the route `ears` uses (select the engine and speak where `ears` is listening) | The container passes its healthcheck and `ears` publishes a transcript of what was said (DEPLOY-ENG-035). |
 
 ## How you know it worked
 

@@ -557,7 +557,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "216 specs: 205 [x], 11 [ ], 0 [D]. Open: DEPLOY-ENG-027, -031, -032, -036, -037 (tests and Dockerfiles to come); the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet."
+    next: "216 specs: 210 [x], 6 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet."
     drift: null
 
   docs-site:

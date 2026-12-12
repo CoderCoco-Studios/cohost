@@ -714,13 +714,14 @@ test("the NeMo-Speech.cpp build stamps the build directory with the source commi
   assert.notDeepEqual(nemoStampProblems(mutate(g, /    stamp=[^\n]*\n[^\n]*\n[^\n]*\n    && scripts/, "    scripts")), [], "no stamp at all");
   assert.notDeepEqual(nemoStampProblems(mutate(g, "$(git -C /src rev-parse HEAD) ", "")), [], "no commit");
   assert.notDeepEqual(nemoStampProblems(mutate(g, "${CUDA_VERSION} ", "")), [], "no CUDA_VERSION");
-  assert.notDeepEqual(nemoStampProblems(mutate(g, ' ${CUDA_ARCH}"\n', '"\n')), [], "no CUDA_ARCH");
+  assert.notDeepEqual(nemoStampProblems(mutate(g, / \$\{CUDA_ARCH\}"( \\\n)/, '"$1')), [], "no CUDA_ARCH");
   assert.notDeepEqual(nemoStampProblems(mutate(g, " || find build/cuda-server -mindepth 1 -delete", "")), [], "nothing empties the directory");
   assert.notDeepEqual(nemoStampProblems(mutate(g, '[ "$(cat build/cuda-server/.stamp 2>/dev/null)" = "$stamp" ] || ', "")), [], "nothing compares the stamp");
   assert.notDeepEqual(nemoStampProblems(mutate(g, ' > build/cuda-server/.stamp', "")), [], "the stamp is never written");
   const after = g.replace(/    stamp=[^\n]*\n[^\n]*\n[^\n]*\n/, "").replace("    && cmake --build --preset cuda-server", "    && cmake --build --preset cuda-server \\\n    ; stamp=\"$(git -C /src rev-parse HEAD) ${CUDA_VERSION} ${CUDA_ARCH}\" ; [ -f x ] || find build/cuda-server -mindepth 1 -delete ; echo $stamp > build/cuda-server/.stamp");
   assert.notDeepEqual(nemoStampProblems(parseStages(after)), [], "the stamp after the configure");
-  const semi = g.replace(/ \\\n    && \{/, " ;\n    {").replace(/ \\\n    && echo "\$stamp"/, " ;\n    echo \"$stamp\"");
+  const semi = g.replace(/ \\\n    && \{/, " ; \\\n    {").replace(/ \\\n    && echo "\$stamp"/, " ; \\\n    echo \"$stamp\"");
+  assert.notEqual(semi, g, "the ; fixture differs");
   assert.deepEqual(nemoStampProblems(parseStages(semi)), [], "; between the commands is equivalent");
 });
 

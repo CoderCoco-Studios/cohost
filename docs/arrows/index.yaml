@@ -557,7 +557,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "201 specs: 180 [x], 21 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330) and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet; the production-only runtime image (DEPLOY-IMG-001, -002, -003, -007, -009 to -016, DEPLOY-TOOL-005, -006, -009, -027, -028), specified and not yet built."
+    next: "200 specs: 181 [x], 19 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330) and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet; the production-only runtime image (DEPLOY-IMG-001, -003, -007, -009 to -015, DEPLOY-TOOL-005, -006, -009, -027, -028), specified and not yet built."
     drift: null
 
   docs-site:

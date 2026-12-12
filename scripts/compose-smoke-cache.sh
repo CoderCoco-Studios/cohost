@@ -12,8 +12,7 @@ SERVICES=("$@"); [ ${#SERVICES[@]} -gt 0 ] || SERVICES=(salience affect avatar t
 dir=${COHOST_SMOKE_CACHE_DIR:-$HOME/.cache/cohost-smoke-buildx}
 docker buildx version
 docker buildx inspect
-# Bake asks for filesystem entitlements to read and write the cache directories; grant the cache directory's parent only.
-docker buildx bake --allow "fs=$(dirname "$dir")" -f docker-compose.yml \
+docker buildx bake -f docker-compose.yml \
   --set "*.cache-from=type=local,src=$dir" \
   --set "*.cache-to=type=local,dest=$dir.new,mode=max" \
   --set '*.output=type=cacheonly' \

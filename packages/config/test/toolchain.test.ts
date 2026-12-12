@@ -211,7 +211,7 @@ const LISTENER_KEY_TASK = "config:listener-key";
 // @spec DEPLOY-TOOL-005
 test("mise.toml defines every task of the command surface, one dev:<service> per service but the dashboard", () => {
   const names = new Set(miseTasks().keys());
-  for (const n of ["install", "install:fetch", "build:native", "build:ts", "build:ui", "build", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:conformance", "test:rust-example", "dev", "infra:up", "infra:down", "app", "dashboard:ui", "desktop-audio", "cohostctl", ...CONFIG_TASKS, LISTENER_KEY_TASK, "deliver", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "bench:config", "bench:store", "bench:control", "bench:dashboard", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
+  for (const n of ["install", "install:fetch", "install:prod", "build:native", "build:ts", "build:ui", "build", "stage:runtime", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:conformance", "test:rust-example", "dev", "infra:up", "infra:down", "app", "dashboard:ui", "desktop-audio", "cohostctl", ...CONFIG_TASKS, LISTENER_KEY_TASK, "deliver", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "bench:config", "bench:store", "bench:control", "bench:dashboard", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
     assert.ok(names.has(n), `task ${n}`);
   }
   for (const s of devServices) assert.ok(names.has(`dev:${s}`), `dev:${s}`);
@@ -300,6 +300,33 @@ test("install:fetch runs pnpm fetch and then removes the install task's output, 
   assert.deepEqual(task("install").outputs, ["node_modules/.modules.yaml"], "the file it removes is the install task's output");
 });
 
+// @spec DEPLOY-TOOL-027
+test("install:prod replaces node_modules with a frozen production install of what Compose runs, then removes the install task's output, and declares no dependency, sources or outputs", () => {
+  const t = task("install:prod");
+  assert.equal(t.run.length, 3);
+  assert.equal(t.run[0], "rm -rf node_modules");
+  assert.equal(t.run[2], "rm -f node_modules/.modules.yaml");
+  const install = t.run[1]!;
+  assert.match(install, /^pnpm install --prod --frozen-lockfile /);
+  assert.deepEqual([...install.matchAll(/--filter-prod '([^']+)'/g)].map((m) => m[1]), ["{./services/*}...", "!{./services/dashboard}", "{./packages/control}..."]);
+  assert.doesNotMatch(install, /(^|\s)--filter\s/, "production edges only");
+  assert.deepEqual(runLineProblems("install:prod", install), []);
+  assert.deepEqual(t.depends ?? [], []);
+  assert.deepEqual(t.sources, []);
+  assert.deepEqual(t.outputs, []);
+  assert.match(t.description, /image build/i);
+  assert.match(t.description, /replaces/i);
+  assert.deepEqual(task("install").outputs, ["node_modules/.modules.yaml"], "the file it removes is the install task's output");
+});
+
+// @spec DEPLOY-TOOL-028
+test("stage:runtime builds the TypeScript, then runs the staging script into build/runtime", () => {
+  const t = task("stage:runtime");
+  assert.deepEqual(t.run, ["node scripts/stage-runtime.mjs build/runtime"]);
+  assert.deepEqual([...t.depends], ["build:ts"]);
+  assert.deepEqual(runLineProblems("stage:runtime", t.run[0]!), []);
+});
+
 // @spec DEPLOY-TOOL-007
 test("install runs the frozen pnpm install over the manifests; build:native builds and copies the addon over the Rust sources", () => {
   const install = task("install");
@@ -339,7 +366,7 @@ test("the task dependencies are exactly the specified graph", () => {
   const want: Record<string, string[]> = {
     "build:ts": ["build:native", "install"], "build:ui": ["build:ts"], typecheck: ["build:native", "install"], "dashboard:ui": ["build:ts"], deliver: ["build:native", "install"],
     "stub:llm": ["install"], "stub:tts": ["install"], "docs:build": ["install"], "docs:dev": ["install"], "docs:preview": ["install"],
-    build: ["build:native", "build:ts", "build:ui"], "lint:ts": ["typecheck"], lint: ["lint:rust", "lint:ts"], test: ["build", "test:rust"],
+    build: ["build:native", "build:ts", "build:ui"], "stage:runtime": ["build:ts"], "install:prod": [], "install:fetch": [], "lint:ts": ["typecheck"], lint: ["lint:rust", "lint:ts"], test: ["build", "test:rust"],
     "test:launch": ["build", "doctor:docker"], "test:live": ["build", "doctor:docker"], "test:conformance": ["build"], reflect: ["build:native", "build:ts"], consolidate: ["build:native", "build:ts"], reembed: ["build:native", "build:ts"],
     "bus:pub": ["build:native", "build:ts"], "bus:tail": ["build:native", "build:ts"], "bus:bench": ["build:native", "build:ts"], "bench:config": ["build:native", "build:ts"], "bench:store": ["build:native", "build:ts"], "bench:control": ["build:native", "build:ts"], "bench:dashboard": ["build:native", "build:ts", "build:ui"], "perf:connector": ["build:native", "build:ts"],
     "perf:baseline": ["build:native", "build:ts", "doctor:docker"], "hooks:schemas": ["build:ts"], cohostctl: ["build:native", "install"],
@@ -647,6 +674,7 @@ test("a build that installs only some tools on purpose runs its task with auto-i
   const runs = docker.split("\n").filter((l) => /mise run /.test(l));
   assert.ok(runs.length >= 2);
   for (const l of runs) assert.match(l, /MISE_TASK_RUN_AUTO_INSTALL=false mise run /, l);
+  for (const name of ["native", "fetch", "build", "prod"]) assert.ok(dockerStage(name).split("\n").some((l) => /mise run /.test(l)), `the ${name} stage runs a task`);
   for (const [file, text] of Object.entries(workflows)) {
     const wf = parseYaml(text) as { jobs?: Record<string, { steps?: { uses?: string; run?: string; with?: Record<string, unknown> }[] }> };
     for (const job of Object.values(wf.jobs ?? {})) {
@@ -843,22 +871,26 @@ test("the Dockerfile runs no cargo, pnpm, npm, corepack or tsc of its own and bu
   assert.deepEqual([...new Set(versions)].toSorted(), [min, node].toSorted(), "no other toolchain version");
 });
 
+/** The Dockerfile's instructions of one stage (comments dropped, continuation lines joined), one per line. */
+function dockerStage(name: string, dockerfile = readRepo("Dockerfile")): string {
+  const code = nonComment(dockerfile).replace(/\\\n/g, " ");
+  const at = code.search(new RegExp(`^FROM \\S+ AS ${name}$`, "m"));
+  assert.ok(at >= 0, `stage ${name}`);
+  const rest = code.slice(at + 1);
+  const next = rest.search(/^FROM /m);
+  return next < 0 ? code.slice(at) : code.slice(at, at + 1 + next);
+}
+const dockerStageNames = (dockerfile = readRepo("Dockerfile")): string[] => [...nonComment(dockerfile).matchAll(/^FROM \S+ AS (\S+)$/gm)].map((m) => m[1]!);
+
 // @spec DEPLOY-IMG-001
-test("the Dockerfile's stages: toolchain from debian with mise, native with Rust and Zig only, build with Node and pnpm, runtime from node", () => {
-  const code = nonComment(readRepo("Dockerfile"));
-  const stage = (name: string) => {
-    const at = code.search(new RegExp(`^FROM \\S+ AS ${name}$`, "m"));
-    assert.ok(at >= 0, `stage ${name}`);
-    const rest = code.slice(at + 1);
-    const next = rest.search(/^FROM /m);
-    return next < 0 ? code.slice(at) : code.slice(at, at + 1 + next);
-  };
-  const toolchain = stage("toolchain");
+test("the Dockerfile's stages, in order: toolchain, native, fetch, build, manifests, prod and runtime, each from the stage it needs", () => {
+  assert.deepEqual(dockerStageNames(), ["toolchain", "native", "fetch", "build", "manifests", "prod", "runtime"]);
+  const toolchain = dockerStage("toolchain");
   assert.match(toolchain, /^FROM debian:13\.\d+-slim AS toolchain$/m);
   assert.match(toolchain, /apt-get install -y --no-install-recommends ca-certificates curl gnupg libatomic1/);
   assert.match(toolchain, /fetch-mise\.sh "\$MISE_VERSION" \/usr\/local\/bin\/mise/);
   assert.doesNotMatch(toolchain, /build-essential|gcc|clang/);
-  const native = stage("native");
+  const native = dockerStage("native");
   assert.match(native, /^FROM toolchain AS native$/m);
   assert.match(native, /^RUN mise install --locked rust zig$/m);
   // mise install reads Zig's version and the locked downloads from mise.toml and mise.lock, so they are copied first.
@@ -870,42 +902,94 @@ test("the Dockerfile's stages: toolchain from debian with mise, native with Rust
   assert.match(native, /COPY scripts\/zig-cc scripts\/zig-cxx scripts\/zig-ar/);
   for (const c of ["/root/.local/share/mise/cargo/registry", "/root/.local/share/mise/zig-cache", "/app/target"]) assert.ok(native.includes(`--mount=type=cache,target=${c}`), c);
   assert.doesNotMatch(native, /package\.json|install --locked node|napi/);
-  const build = stage("build");
-  assert.match(build, /^FROM toolchain AS build$/m);
-  assert.match(build, /^RUN mise install --locked node pnpm$/m);
+  const fetch = dockerStage("fetch");
+  assert.match(fetch, /^FROM toolchain AS fetch$/m);
+  assert.match(fetch, /^RUN mise install --locked node pnpm$/m);
+  const build = dockerStage("build");
+  assert.match(build, /^FROM fetch AS build$/m);
   assert.match(build, /COPY --from=native \/app\/packages\/bus\/native\/cohost-bus\.linux-x64-gnu\.node \.\/packages\/bus\/native\//);
-  const runtime = stage("runtime");
+  assert.match(build, /COPY --from=native \/app\/build\/native \.\/build\/native/);
+  assert.match(build, /^COPY scripts\/stage-runtime\.mjs \.\/scripts\/$/m, "the script the task runs is copied into the stage");
+  assert.match(build, /^RUN .*mise run stage:runtime$/m);
+  assert.match(dockerStage("manifests"), /^FROM toolchain AS manifests$/m);
+  assert.match(dockerStage("prod"), /^FROM fetch AS prod$/m);
+  const runtime = dockerStage("runtime");
   assert.match(runtime, /^FROM node:\S+-trixie-slim AS runtime$/m);
-  assert.match(runtime, /COPY --from=build \/app \/app/);
+  assert.doesNotMatch(runtime, /COPY --from=build \/app \/app|COPY --from=\S+ \/app \/app/, "no copy of the whole workspace");
   assert.doesNotMatch(runtime, /mise|cargo|zig/i);
 });
 
-// @spec DEPLOY-IMG-001, DEPLOY-IMG-009
-test("the build stage fetches the lockfile's packages after copying only the lockfile and the workspace file, and before the sources; build:ts follows, with no --force", () => {
-  const code = nonComment(readRepo("Dockerfile"));
-  const start = code.search(/^FROM toolchain AS build$/m);
-  const end = code.search(/^FROM \S+ AS runtime$/m);
-  const ins = code.slice(start, end).replace(/\\\n/g, " ").split("\n").filter(Boolean);
-  const at = (re: RegExp) => ins.findIndex((i) => re.test(i));
-  const tools = at(/^RUN mise install --locked node pnpm$/), fetch = at(/^RUN .*mise run install:fetch$/);
-  const packages = at(/^COPY packages /), services = at(/^COPY services /), buildTs = at(/^RUN .*mise run build:ts$/);
-  assert.ok(tools >= 0 && fetch > tools, "install:fetch follows the tool install");
-  const between = ins.slice(tools + 1, fetch);
+// @spec DEPLOY-IMG-009
+test("the fetch stage fetches the lockfile's packages after copying only the lockfile and the workspace file, before any workspace package; build and prod start from it", () => {
+  const fetch = dockerStage("fetch").split("\n").filter(Boolean);
+  const at = (re: RegExp) => fetch.findIndex((i) => re.test(i));
+  const tools = at(/^RUN mise install --locked node pnpm$/), run = at(/^RUN .*mise run install:fetch$/);
+  assert.ok(tools >= 0 && run > tools, "install:fetch follows the tool install");
+  const between = fetch.slice(tools + 1, run);
   assert.equal(between.length, 1, "one instruction between the tool install and the fetch");
   assert.match(between[0]!, /^COPY pnpm-lock\.yaml pnpm-workspace\.yaml \.\/$|^COPY pnpm-workspace\.yaml pnpm-lock\.yaml \.\/$/, "only the lockfile and the workspace file are copied");
-  assert.ok(packages > fetch && services > fetch, "packages/ and services/ are copied after the fetch");
-  assert.ok(buildTs > packages && buildTs > services, "build:ts runs after the sources are copied");
-  assert.match(ins[fetch]!, /MISE_TASK_RUN_AUTO_INSTALL=false mise run install:fetch$/);
-  assert.doesNotMatch(code.slice(start, end), /--force/, "no forced task run");
+  assert.match(fetch[run]!, /MISE_TASK_RUN_AUTO_INSTALL=false mise run install:fetch$/);
+  assert.ok(!fetch.some((i) => /^COPY (packages|services) /.test(i)), "no workspace package is copied into the fetch stage");
+  const build = dockerStage("build").split("\n").filter(Boolean);
+  assert.ok(build.findIndex((i) => /^COPY packages /.test(i)) > 0 && build.findIndex((i) => /^COPY services /.test(i)) > 0, "the build stage copies packages/ and services/ itself");
+  assert.doesNotMatch(dockerStage("build"), /--force/, "no forced task run");
+  assert.match(dockerStage("build"), /^FROM fetch AS build$/m);
+  assert.match(dockerStage("prod"), /^FROM fetch AS prod$/m);
+});
+
+// @spec DEPLOY-IMG-011, DEPLOY-IMG-003
+test("the prod stage copies the manifests over the fetch stage's files and runs install:prod, and the Dockerfile never prunes or deploys", () => {
+  const prod = dockerStage("prod").split("\n").filter(Boolean);
+  const copy = prod.findIndex((i) => /^COPY --from=manifests \S+ \.\/?$/.test(i));
+  const install = prod.findIndex((i) => /^RUN MISE_TASK_RUN_AUTO_INSTALL=false mise run install:prod$/.test(i));
+  assert.ok(copy >= 0 && install > copy, `install:prod runs after the manifests are copied: ${prod.join(" | ")}`);
+  assert.ok(!prod.some((i) => /^COPY (packages|services) /.test(i)), "no source reaches the prod stage");
+  assert.doesNotMatch(nonComment(readRepo("Dockerfile")), /\bprune\b|pnpm deploy|\bdeploy --prod/);
+});
+
+// @spec DEPLOY-IMG-012
+test("the manifests stage keeps the package.json directly under each packages/* and services/* directory and nothing else", () => {
+  const stage = dockerStage("manifests").split("\n").filter(Boolean);
+  assert.match(stage[0]!, /^FROM toolchain AS manifests$/);
+  const copies = stage.filter((i) => /^COPY /.test(i));
+  assert.deepEqual(copies.map((c) => c.split(/\s+/).slice(1, -1).join(" ")).toSorted(), ["packages", "services"], "it copies packages/ and services/ and nothing else");
+  assert.ok(stage.every((i) => !/^COPY --from/.test(i)), "from the build context");
+  const run = stage.find((i) => /^RUN /.test(i));
+  assert.ok(run, "a RUN filters the copies");
+  assert.doesNotMatch(run!, /\b(mise|pnpm|npm|cargo)\b/, "a filesystem command, not a build step");
+  const dest = /^COPY packages (\S+)$/.exec(copies.find((c) => /^COPY packages /.test(c))!)![1]!.replace(/\/packages\/?$/, "");
+  const root = mkdtempSync(join(tmpdir(), "manifests-"));
+  try {
+    const put = (f: string) => { mkdirSync(join(root, f, ".."), { recursive: true }); writeFileSync(join(root, f), f.endsWith(".json") ? "{}" : "x"); };
+    for (const f of ["packages/a/package.json", "packages/a/src/x.ts", "packages/a/dist/x.js", "packages/a/test/fixtures/package.json", "packages/a/native/x.node", "services/b/package.json", "services/b/proto/p.proto", "services/b/ui/src/y.tsx", "services/c/readme.md", "services/c/tsconfig.json"]) put(f);
+    const r = spawnSync("sh", ["-c", run!.replace(/^RUN /, "").replaceAll(dest, root)], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    const left = readdirSync(root, { recursive: true, withFileTypes: true }).map((e) => ({ p: join(e.parentPath, e.name).slice(root.length + 1), dir: e.isDirectory() }));
+    assert.deepEqual(left.filter((e) => !e.dir).map((e) => e.p).toSorted(), ["packages/a/package.json", "services/b/package.json"]);
+    assert.deepEqual(left.filter((e) => e.dir).map((e) => e.p).toSorted(), ["packages", "packages/a", "services", "services/b"], "directories left empty are gone, the project directories stay");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// @spec DEPLOY-IMG-014
+test("the runtime stage copies the production node_modules and the manifests from prod before the built output from build", () => {
+  const runtime = dockerStage("runtime").split("\n").filter(Boolean);
+  const from = (stage: string, what: RegExp) => runtime.findIndex((i) => new RegExp(`^COPY --from=${stage} `).test(i) && what.test(i));
+  const nodeModules = from("prod", /\/app\/node_modules /), manifests = from("prod", /\/app\/package\.json /), packages = from("prod", /\/app\/packages /), services = from("prod", /\/app\/services /);
+  const output = from("build", /\/app\/build\/runtime /);
+  for (const [n, i] of Object.entries({ nodeModules, manifests, packages, services, output })) assert.ok(i >= 0, `the runtime stage copies ${n}: ${runtime.join(" | ")}`);
+  assert.ok(Math.max(nodeModules, manifests, packages, services) < output, "the built output is the last copy");
+  assert.match(runtime[manifests]!, /pnpm-workspace\.yaml/, "the workspace file marks the workspace root");
 });
 
 /** What moves pnpm's store or cache: a cache mount on the build's fetch or install, a store option, an environment variable, or a setting of the workspace file or an `.npmrc`. */
 function storeProblems(dockerfile: string, workspaceYaml: string, npmrc: string | null): string[] {
   const out: string[] = [];
   const code = nonComment(dockerfile).replace(/\\\n/g, " ");
-  const start = code.search(/^FROM toolchain AS build$/m);
+  const start = code.search(/^FROM toolchain AS fetch$/m);
   const end = code.search(/^FROM \S+ AS runtime$/m);
-  for (const i of code.slice(start, end).split("\n").filter((l) => /^RUN .*(install:fetch|build:ts)/.test(l))) {
+  for (const i of code.slice(start, end).split("\n").filter((l) => /^RUN .*(install:fetch|install:prod|stage:runtime|build:ts)/.test(l))) {
     if (/--mount=type=cache/.test(i)) out.push(`a cache mount on: ${i}`);
   }
   if (/store-dir/i.test(code)) out.push("the Dockerfile names store-dir");
@@ -921,7 +1005,7 @@ function storeProblems(dockerfile: string, workspaceYaml: string, npmrc: string 
 test("the Dockerfile keeps pnpm's store at its default location: no cache mount, store option, store-moving variable or setting", () => {
   const npmrc = existsSync(join(repoRoot, ".npmrc")) ? readRepo(".npmrc") : null;
   assert.deepEqual(storeProblems(readRepo("Dockerfile"), readRepo("pnpm-workspace.yaml"), npmrc), []);
-  const df = "FROM toolchain AS build\nRUN mise run install:fetch\nFROM node:1.2.3 AS runtime\n";
+  const df = "FROM toolchain AS fetch\nRUN mise run install:fetch\nFROM node:1.2.3 AS runtime\n";
   assert.deepEqual(storeProblems(df, "packages:\n", null), []);
   const bad = (text: string) => storeProblems(df.replace("RUN mise run install:fetch", text), "packages:\n", null).length;
   assert.ok(bad("RUN --mount=type=cache,target=/x mise run install:fetch") > 0, "a cache mount");
@@ -937,17 +1021,13 @@ test("the Dockerfile keeps pnpm's store at its default location: no cache mount,
 });
 
 // @spec DEPLOY-IMG-007
-test("the build stage deletes onnxruntime-node's other platforms' binaries in a RUN of its own after build:ts, keeps linux/x64 alone, and fails the build on a layout it does not expect", () => {
-  const code = nonComment(readRepo("Dockerfile"));
-  const start = code.search(/^FROM toolchain AS build$/m);
-  const end = code.search(/^FROM \S+ AS runtime$/m);
-  assert.ok(start >= 0 && end > start, "the build stage precedes the runtime stage");
-  const instructions = code.slice(start, end).replace(/\\\n/g, " ").split("\n").filter(Boolean);
-  const buildTs = instructions.findIndex((i) => /^RUN .*mise run build:ts\b/.test(i));
+test("the prod stage deletes onnxruntime-node's other platforms' binaries in a RUN of its own after install:prod, keeps linux/x64 alone, and fails the build on a layout it does not expect", () => {
+  const instructions = dockerStage("prod").split("\n").filter(Boolean);
+  const buildTs = instructions.findIndex((i) => /^RUN .*mise run install:prod\b/.test(i));
   const prune = instructions.findIndex((i) => /^RUN .*onnxruntime-node/.test(i));
-  assert.ok(buildTs >= 0, "the build stage runs build:ts");
-  assert.ok(prune > buildTs, "a RUN that names onnxruntime-node follows the build:ts RUN");
-  assert.doesNotMatch(instructions[buildTs]!, /onnxruntime-node/, "the deletion is a RUN of its own, not part of build:ts");
+  assert.ok(buildTs >= 0, "the prod stage runs install:prod");
+  assert.ok(prune > buildTs, "a RUN that names onnxruntime-node follows the install:prod RUN");
+  assert.doesNotMatch(instructions[buildTs]!, /onnxruntime-node/, "the deletion is a RUN of its own, not part of install:prod");
   const command = instructions[prune]!.replace(/^RUN /, "");
   assert.ok(command.includes("/app/node_modules"), "the command works under the workspace's node_modules");
 

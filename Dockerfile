@@ -35,14 +35,19 @@ RUN --mount=type=cache,target=/root/.local/share/mise/cargo/registry \
     --mount=type=cache,target=/app/target \
     MISE_TASK_RUN_AUTO_INSTALL=false mise run build:native
 
-# The TypeScript workspace: Node (mise.toml) and pnpm (package.json packageManager) through mise, then build:ts,
-# whose install dependency runs pnpm install --frozen-lockfile.
-# @spec DEPLOY-IMG-001, DEPLOY-TOOL-018
+# The TypeScript workspace: Node (mise.toml) and pnpm (package.json packageManager) through mise, then every package of the
+# lockfile into pnpm's store in a layer that only the lockfile, the workspace file, the tool files and the toolchain stage key
+# (a source edit under packages/ or services/ downloads no package), then build:ts, whose install dependency runs
+# pnpm install --frozen-lockfile and links from that store. The store stays at pnpm's default location, outside /app, in this
+# stage's layers.
+# @spec DEPLOY-IMG-001, DEPLOY-IMG-009, DEPLOY-IMG-010, DEPLOY-TOOL-018
 FROM toolchain AS build
 ENV CI=true
 COPY mise.toml mise.lock package.json ./
 RUN mise install --locked node pnpm
-COPY pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json tsconfig.json ./
+COPY pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN MISE_TASK_RUN_AUTO_INSTALL=false mise run install:fetch
+COPY tsconfig.base.json tsconfig.json ./
 COPY packages ./packages
 COPY services ./services
 COPY --from=native /app/packages/bus/native/cohost-bus.linux-x64-gnu.node ./packages/bus/native/cohost-bus.linux-x64-gnu.node

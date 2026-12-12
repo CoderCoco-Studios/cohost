@@ -33,7 +33,7 @@ Compose topology, the single parameterised Dockerfile, the project's toolchains 
 - docs/intent/deployment/deployment-design.md
 
 ### EARS
-- docs/intent/deployment/deployment-specs.md (193 specs, prefix `DEPLOY`: 183 `[x]`, 10 `[ ]`, 0 `[D]`)
+- docs/intent/deployment/deployment-specs.md (193 specs, prefix `DEPLOY`: 189 `[x]`, 4 `[ ]`, 0 `[D]`)
 
 ### Tests
 - packages/config/test/compose-standalone.test.ts

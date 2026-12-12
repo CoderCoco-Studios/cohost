@@ -90,7 +90,7 @@ mise run cohostctl -- compose exec ollama ollama ps
 
 ### The services as containers
 
-`mise run cohostctl -- compose build` builds every service image, and `mise run smoke` (run in CI) checks that `salience`, `affect` and `avatar` come up healthy, then starts `tools` and checks from inside it that `redis` resolves and `salience` does not. The Dockerfile deliberately does not run `pnpm prune --prod`. To run the talking path in containers:
+`mise run cohostctl -- compose build` builds every service image, and `mise run smoke` (run in CI) checks that `salience`, `affect` and `avatar` come up healthy, then starts `tools` and checks from inside it that `redis` resolves and `salience` does not. It also checks one built image, which every service shares: the production set only (no `typescript`, `vite` or `three`, no sources or declaration files outside `node_modules`), only linux/x64 binaries in `onnxruntime-node`, no pnpm store, and an import check that resolves the imports of the entry modules of every service in every profile, so a missing production dependency of a service the smoke does not start still fails it. The Dockerfile deliberately does not run `pnpm prune --prod`. To run the talking path in containers:
 
 ```bash
 mise run config:project

@@ -49,7 +49,7 @@ Compose topology, the single parameterised Dockerfile, the project's toolchains 
 - packages/config/test/toolchain.test.ts (the `mise.toml` pins and tasks, `mise.lock`, the Zig wrappers, the `Dockerfile` stages and the workflows' `mise run` steps)
 - packages/control/test/compose.test.ts
 - packages/control/test/healthcheck.test.ts (control-plane's file, cited from DEPLOY-HC-002 by a `<!-- test: -->` pointer, not annotated here)
-- scripts/compose-smoke.sh (run by `.github/workflows/compose-smoke.yml`; guards DEPLOY-IMG-002, DEPLOY-IMG-003 and, in a built image, DEPLOY-IMG-007, -008, -010, -014 and -015)
+- scripts/compose-smoke.sh (run by `.github/workflows/compose-smoke.yml`; guards DEPLOY-IMG-002, DEPLOY-IMG-003 and, in a built image, DEPLOY-IMG-007, -008, -010, -011, -013 and -015)
 - packages/config/test/cla.test.ts (`scripts/cla/cla.mjs` against a mocked GitHub API, and the `cla` workflow's shape; the workflow itself runs only on `pull_request_target` from the base branch)
 
 ### Code

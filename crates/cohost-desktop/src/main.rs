@@ -2,7 +2,9 @@
 //! Every effect it names is a helper of the dashboard crate, so this file reads no environment variable and starts no process, and holds
 //! no module and no test (DSRV-LOC-022).
 use cohost_dashboard::feed::FeedConfig;
-use cohost_dashboard::locations::{given_from_process_env, process_test_run_redis_url};
+use cohost_dashboard::locations::{
+    given_from_process_env_and_app_root, process_test_run_redis_url,
+};
 use cohost_dashboard::logging::{Stderr, Stdout, warn_to_process_log};
 use cohost_dashboard::programs::{process_args, program_on_path, spawn_with_address};
 use cohost_dashboard::stack::StackConfig;
@@ -26,10 +28,19 @@ impl Opener for Machine {
 }
 
 // @spec DSRV-LOC-007, DSRV-LOC-021, DSRV-LOC-022, DSRV-ORD-001, DSRV-LAY-002, DSRV-RTE-040, DSRV-RTE-041, DSRV-LOC-004, DSRV-LOC-015
-// @spec DSRV-PROC-002, DSRV-PROC-003, DSRV-PROC-004, DSRV-PROC-009, DSRV-PROC-011, DESK-LAY-001, DESK-LAY-002, DESK-PROC-001, DESK-PROC-019
+// @spec DSRV-PROC-002, DSRV-PROC-003, DSRV-PROC-004, DSRV-PROC-009, DSRV-PROC-011, DESK-LAY-001, DESK-LAY-002, DESK-PROC-001, DESK-PROC-019, DESK-PROC-022, DESK-PROC-023
 fn main() {
     let args = process_args();
     cohost_dashboard::locations::arm_process_defaults_binary_main_only();
+    // A `COHOST_APP_ROOT` that names no directory ends the start before the port is probed, the store opened or a listener bound
+    // (DESK-PROC-023).
+    let given = match given_from_process_env_and_app_root() {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("cohost: {e}");
+            std::process::exit(1);
+        }
+    };
     // With the window layer the toolkit owns this (the main) thread and the closure runs on another; without it the closure runs here.
     let status = cohost_desktop::run_with_window_layer(move |window| {
         let runtime = match tokio::runtime::Builder::new_multi_thread()
@@ -55,7 +66,7 @@ fn main() {
                     &args,
                     Deps {
                         default_port: cohost_desktop::instance::schema_default_port(),
-                        given: given_from_process_env(),
+                        given: given.clone(),
                         env: None,
                         lan_host: None,
                         log: cohost_dashboard::Log::Process,

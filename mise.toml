@@ -218,14 +218,15 @@ description = "Start cohost: build the UI, the docs and (when out of date) the d
 # `app:build` (which mise skips while the AppImage is newer than what it is built from; a failed build stops here with its status), and runs the
 # AppImage from the checkout root with extract-and-run, so no FUSE library is needed. Every argument after the task name reaches the app (DESK-PROC-001 accepts two and rejects the rest); `exec` makes the app the
 # task's process, so its status is the task's and an interrupt reaches its shutdown. Raw: the app may print to a terminal (DEPLOY-TOOL-024).
-# @spec DESK-BLD-003, DESK-BLD-005, DESK-BLD-006, DESK-BLD-007, DESK-BLD-010, DESK-BLD-011, DESK-BLD-016, DESK-BLD-017
+# The AppImage's launcher changes into the image, so the checkout is named to the app in COHOST_APP_ROOT (DESK-BLD-018).
+# @spec DESK-BLD-003, DESK-BLD-005, DESK-BLD-006, DESK-BLD-007, DESK-BLD-010, DESK-BLD-011, DESK-BLD-016, DESK-BLD-017, DESK-BLD-018
 dir = "{{config_root}}"
 raw = true
 run = [
   "mise run build:ui",
   "mise run docs:build || echo 'mise run app: the docs build failed (see above); starting the app anyway' >&2",
   "mise run app:build",
-  "APPIMAGE_EXTRACT_AND_RUN=1 exec build/app/cohost.AppImage",
+  "COHOST_APP_ROOT=\"$PWD\" APPIMAGE_EXTRACT_AND_RUN=1 exec build/app/cohost.AppImage",
 ]
 
 # CI keeps the build image between runs (.github/workflows/app.yml): the image is named by the hash of its Dockerfile, so a loaded copy is the

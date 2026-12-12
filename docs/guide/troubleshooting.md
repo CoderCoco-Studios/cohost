@@ -86,7 +86,7 @@ The page shows **Config recovery** instead of the usual screens, and the termina
 
 ### My settings are not being read
 
-- **Cause:** the co-host reads the settings store, `data/store/cohost.db`, from the workspace root, the nearest folder above where it runs that holds `pnpm-workspace.yaml` (the cohost checkout's top folder). A store in some other folder is ignored, and no environment variable or file overrides a setting. The example files under `config/` are only the seed of a new store: editing them changes nothing in a store that exists.
+- **Cause:** the co-host reads the settings store, `data/store/cohost.db`, from the workspace root: `COHOST_APP_ROOT`, which `mise run app` sets to the cohost checkout's top folder, else the nearest folder above where it runs that holds `pnpm-workspace.yaml`. A store in some other folder is ignored, and no environment variable or file overrides a setting. The example files under `config/` are only the seed of a new store: editing them changes nothing in a store that exists.
 - **Fix:** change settings on the **Settings** screen or with `mise run config:set -- <path> <value>`; `mise run config:get -- <path>` prints the stored value. The data folder is always `data/` under the workspace root. A changed setting applies when the service that reads it next starts.
 
 ### A program on my PC cannot reach the voice service

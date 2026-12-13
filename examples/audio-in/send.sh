@@ -25,7 +25,7 @@ else
 fi
 key="$(printf '%s' "$key" | tr -d '[:space:]')"
 if [ -z "$key" ]; then
-  echo "send.sh: no listener key on standard input: pipe it in with mise run config:listener-key" >&2
+  echo "send.sh: no listener key on standard input: the app's Store page, under Settings, shows the listener key" >&2
   exit 1
 fi
 

@@ -161,7 +161,7 @@ The tests run each converter on a generated clip. `sox` and `ffmpeg` do not come
 ## If it didn't
 
 - **The client says it cannot connect.** `ears` is not running, `http` is not in `ears.sources`, or the port differs. Check the address, and that `ears` was restarted after the change.
-- **The client exits 1 naming `mise run config:listener-key`.** Nothing came in on its standard input. Run `mise run config:listener-key` on its own: it says so when the store holds no key, which `mise run config:token` fixes by setting a control token.
+- **The client exits 1 saying no listener key came on standard input.** Nothing was piped in. The app's Store page, under Settings, shows the listener key. Run `mise run config:listener-key` on its own: it says so when the store holds no key, which `mise run config:token` fixes by setting a control token.
 - **The helper exits at once saying `no listener key`.** It was started without `--key-stdin`, or with nothing piped in. Start it with `mise run desktop-audio`, or pipe `mise run config:listener-key` into it.
 - **401 with a message about the listener key.** The key the client sent is not the one ears holds. After the control token is set again, press **Restart all** so ears gets the new key, and start the helper again so it reads it. If ears' health shows `deps.http` down with the listener key missing, ears was started without one: start it through the dashboard or `cohostctl`. A key typed or pasted at a client's prompt must be the whole line `mise run config:listener-key` prints.
 - **400 with `unknown source`.** The `source` you gave is not an enabled connector source. Leave `--source` out for plain `http`.

@@ -192,7 +192,12 @@ test("every published port is loopback-only, and voice publishes 8700", () => {
   const all = Object.entries(compose.services).flatMap(([n, s]) => (s.ports ?? []).map((p) => [n, p] as const));
   for (const [n, p] of all) assert.match(p, /^127\.0\.0\.1:/, `${n} publishes ${p}`);
   assert.deepEqual(compose.services.voice!.ports, ["127.0.0.1:8700:8700"]);
-  assert.deepEqual(all.map(([n]) => n).toSorted(), ["ollama", "postgres", "redis", "stt", "stt-kyutai", "stt-nemotron", "tts", "tts-pocket", "voice"]); // the engine servers publish on loopback too (DEPLOY-ENG-008)
+  assert.deepEqual(all.map(([n]) => n).toSorted(), ["ears", "ollama", "postgres", "redis", "stt", "stt-kyutai", "stt-nemotron", "tts", "tts-pocket", "voice"]); // the engine servers publish on loopback too (DEPLOY-ENG-008), and ears its audio listener (DEPLOY-COMPOSE-042)
+});
+
+// @spec DEPLOY-COMPOSE-042
+test("ears publishes its audio listener on the host's loopback at the default of ears.http.port, and nowhere else", () => {
+  assert.deepEqual(compose.services.ears!.ports, ["127.0.0.1:8765:8765"]);
 });
 
 // @spec DEPLOY-CI-002

@@ -4,7 +4,7 @@ Compose topology, the single parameterised Dockerfile, the project's toolchains 
 
 ## Status
 
-**MAPPED.** 224 specs: 205 `[x]`, 19 `[ ]`, 0 `[D]`. The gaps are the manual Docker-host checks DEPLOY-ENG-018, -020, -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts `data/app`; no test yet); and the one-operator-surface work ([decision](../decisions/one-operator-surface.md)), not built yet: the Compose comments (DEPLOY-COMPOSE-041) and ears' loopback port (DEPLOY-COMPOSE-042), the smoke run's own projection step (DEPLOY-SECRET-011), the task surface (DEPLOY-TOOL-009, -022, -024, -029, -031) and the installer (DEPLOY-INST-007, -008, -011, -019, -020).
+**MAPPED.** 224 specs: 206 `[x]`, 18 `[ ]`, 0 `[D]`. The gaps are the manual Docker-host checks DEPLOY-ENG-018, -020, -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts `data/app`; no test yet); and the one-operator-surface work ([decision](../decisions/one-operator-surface.md)), not built yet: the Compose comments (DEPLOY-COMPOSE-041), the smoke run's own projection step (DEPLOY-SECRET-011), the task surface (DEPLOY-TOOL-009, -022, -024, -029, -031) and the installer (DEPLOY-INST-007, -008, -011, -019, -020). Of that work, ears publishes its audio listener on `127.0.0.1:8765` (DEPLOY-COMPOSE-042), and the task `build:helper` is defined, a dependency of `build` and a step of `app` that only warns when it fails; DEPLOY-TOOL-031 stays open for its last clause, no task starting the helper, while the `desktop-audio` task is in `mise.toml`, and DEPLOY-TOOL-009 for the dependencies of the operating tasks that are still there.
 
 - **One version.** The root `package.json`'s `version` is the version of the workspace, the nine crates under `crates/` take theirs from the root `Cargo.toml`'s `[workspace.package]`, and the toolchain test holds that line, every workspace `package.json` and the two example crates to it (DEPLOY-REPO-009; `versionProblems` in `packages/config/test/toolchain.test.ts`).
 - **Compose.** `docker-compose.yml` declares `name: cohost` and the GPU overlay names none, so a worktree or a checkout under another folder name addresses the same `cohost-*` containers and `cohost_*` volumes (DEPLOY-COMPOSE-036). Every built service names its image `cohost-<service>:<version>` (the root `package.json` version, or an engine's upstream version), so a build under any project tags the same images (DEPLOY-COMPOSE-037). Compose mounts each unit's projection and a `/run/cohost` tmpfs, carries no operator credential, and has no `.env`, `.env.example` or `env_file` (DEPLOY-COMPOSE-035, DEPLOY-REPO-008); the environment blocks carry constants only and no `COHOST_DATA_DIR` (DEPLOY-COMPOSE-002, -003). The `x-ts-service-base` anchor's `command` and the one-shots' own commands end with `--config-dir /app/config`, and no Compose file sets `CONFIG_DIR` (DEPLOY-COMPOSE-038, -002, -003, -026). The GPU overlay, the optional services' profiles and the engine images are passed by the control plane at Launch from the settings (control-plane CTRL-STACK-025 to -034). `tools` joins only a `tools-redis` network holding `redis` (DEPLOY-NET-001 to -006; DEPLOY-NET-005 is met by `docs/guide/connect/mcp.md`). The operator credentials file and its mounts are retired (DEPLOY-SECRET-*); `.gitignore` and `.dockerignore` keep plaintext settings and credential files out (DEPLOY-REPO-007).
@@ -85,7 +85,7 @@ Cited from the specs, not annotated: docs/guide/tune/model.md (DEPLOY-README-002
 
 | Category | Spec IDs | Specs | Implemented | Deferred | Gaps |
 |----------|----------|-------|-------------|----------|------|
-| Compose topology | DEPLOY-COMPOSE-001 to DEPLOY-COMPOSE-042 (no 016) | 41 | 38 | 0 | 3 |
+| Compose topology | DEPLOY-COMPOSE-001 to DEPLOY-COMPOSE-042 (no 016) | 41 | 39 | 0 | 2 |
 | Secret scoping | DEPLOY-SECRET-001 to DEPLOY-SECRET-013 | 13 | 12 | 0 | 1 |
 | The tools network | DEPLOY-NET-001 to DEPLOY-NET-006 | 6 | 5 | 0 | 1 |
 | Speech engine servers | DEPLOY-ENG-001 to DEPLOY-ENG-037 (no 028, 029) | 35 | 31 | 0 | 4 |
@@ -101,12 +101,12 @@ Cited from the specs, not annotated: docs/guide/tune/model.md (DEPLOY-README-002
 | Documentation consistency | DEPLOY-README-001 to DEPLOY-README-007 | 7 | 7 | 0 | 0 |
 | Dev helpers | DEPLOY-DEV-001 to DEPLOY-DEV-003 | 3 | 3 | 0 | 0 |
 
-**Summary:** 204 of 224 specs implemented; 0 deferred; 20 open: DEPLOY-ENG-018, -020, -034, -035 and DEPLOY-NET-006 (manual checks, `[ ]` by design until a Docker host run), DEPLOY-COMPOSE-039, and the fourteen of the one-operator-surface work listed under Status. The logging lines (DEPLOY-COMPOSE-002, -003, -018, -020, -022, -023 and -028 to -031) are built: `docker-compose.yml`, `scripts/test-env.sh` and the test tasks in `mise.toml`. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 206 of 224 specs implemented; 0 deferred; 18 open: DEPLOY-ENG-018, -020, -034, -035 and DEPLOY-NET-006 (manual checks, `[ ]` by design until a Docker host run), DEPLOY-COMPOSE-039, and the twelve of the one-operator-surface work listed under Status. The logging lines (DEPLOY-COMPOSE-002, -003, -018, -020, -022, -023 and -028 to -031) are built: `docker-compose.yml`, `scripts/test-env.sh` and the test tasks in `mise.toml`. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Work Required
 
 ### Must Fix
-- Build the one-operator-surface gaps: remove the operating tasks from `mise.toml` and add `build:helper` (DEPLOY-TOOL-009, -024, -029, -031), cut the installer down to install and build (DEPLOY-INST-007, -008, -011, -019, -020), reword the Compose comments (DEPLOY-COMPOSE-041) and ears' loopback port (DEPLOY-COMPOSE-042), give the smoke run its own projection step (DEPLOY-SECRET-011), and shorten the store-opening list of the test-isolation check (DEPLOY-TOOL-022).
+- Build the one-operator-surface gaps: remove the operating tasks from `mise.toml`, the `desktop-audio` task among them (DEPLOY-TOOL-009, -024, -029, -031), cut the installer down to install and build (DEPLOY-INST-007, -008, -011, -019, -020), reword the Compose comments (DEPLOY-COMPOSE-041), give the smoke run its own projection step (DEPLOY-SECRET-011), and shorten the store-opening list of the test-isolation check (DEPLOY-TOOL-022).
 
 ### Should Fix
 - Run `scripts/install.sh` once on a clean machine to observe DEPLOY-INST-007 and DEPLOY-INST-014 end to end (their tests check the script's source, not a run).

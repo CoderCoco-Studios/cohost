@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 pub mod fake_bus;
 pub mod fake_clock;
+pub mod fake_helper;
 pub mod fake_upstream;
 
 /// The canary of every test binary that includes this module: no test process is armed, so none resolves a default location or builds
@@ -258,8 +259,10 @@ pub fn build_app_in(
         &root.join("model-data"),
         cohost_dashboard::models::ModelLimits::default(),
     ));
+    let feed = Feed::new(FeedOptions::new(bus.clone()));
     App {
         root,
+        helpers: cohost_dashboard::helpers::Helpers::none(store.clone(), feed.clone()),
         gate: Gate::new(store.clone(), owner_key()),
         links: UnlockLinks::new(),
         ui_dir,
@@ -268,7 +271,7 @@ pub fn build_app_in(
         store,
         advanced: false,
         urls: default_urls(),
-        feed: Feed::new(FeedOptions::new(bus.clone())),
+        feed,
         voice_url: "http://127.0.0.1:8700".into(),
         upstream: Default::default(),
         uploads: Default::default(),

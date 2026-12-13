@@ -1187,6 +1187,8 @@ struct Setup {
     lock_blocked: bool,
     /// Where the server's log goes; nowhere by default.
     log: Option<tracing::Dispatch>,
+    /// The host helpers; none by default.
+    helpers: Option<cohost_dashboard::helpers::HelpersConfig>,
 }
 
 /// A server on two free ports and an in-memory bus, over the given stack (`None`: no stack).
@@ -1225,6 +1227,7 @@ async fn server(plan: Option<Plan>, setup: Setup) -> Up {
             stack: config,
             withhold_unlock_line: false,
             app_handler: None,
+            helpers: setup.helpers.clone(),
         };
         match start(options).await {
             Ok(handle) => {
@@ -2336,7 +2339,7 @@ async fn a_restart_all_over_the_real_controller_restarts_each_running_applicatio
     assert!(events.iter().all(|e| e["action"] == "restart"));
 }
 
-// @spec DSRV-STK-023, DASH-HOST-FEED-013, DASH-HOST-FEED-014, DASH-HOST-FEED-017
+// @spec DSRV-STK-023, DASH-HOST-FEED-013, DASH-HOST-FEED-014, DASH-HOST-FEED-017, DASH-HOST-HELPER-009
 #[tokio::test]
 async fn a_launch_on_a_started_server_reaches_a_page_as_an_empty_reset_then_stack_progress_and_a_page_that_joins_gets_both_after_the_stack()
  {
@@ -2360,7 +2363,7 @@ async fn a_launch_on_a_started_server_reaches_a_page_as_an_empty_reset_then_stac
     };
     assert_eq!(
         kinds(first.drain()),
-        ["services", "stack"],
+        ["services", "stack", "helpers"],
         "no record, no progress and no log"
     );
     let r = post(s.port, "/stack/launch", true, "").await;
@@ -2382,16 +2385,65 @@ async fn a_launch_on_a_started_server_reaches_a_page_as_an_empty_reset_then_stac
     feed.connect(false, late.clone()).expect("the feed runs");
     assert_eq!(
         kinds(late.drain()),
-        ["services", "stack", "stack-progress", "reset 0"]
+        ["services", "stack", "helpers", "stack-progress", "reset 0"]
     );
     let lan = Outbox::new(QUEUE_CAP);
     feed.connect(true, lan.clone()).expect("the feed runs");
     assert_eq!(
         kinds(lan.drain()),
-        ["services", "stack"],
+        ["services", "stack", "helpers"],
         "a redacted page gets neither"
     );
     ops.finish(ok());
     let svc = s.handle.stack().unwrap().clone();
     idle(&svc).await;
+}
+
+// @spec DASH-HOST-HELPER-003
+#[tokio::test]
+async fn a_helper_start_takes_neither_the_action_slot_nor_the_lifecycle_lock_and_runs_while_a_stack_action_runs()
+ {
+    let ops = ActionOps::new(up());
+    let runner = common::fake_helper::FakeRunner::new();
+    let bin = bin_with(&["cohost-desktop-audio"]);
+    let helpers = cohost_dashboard::helpers::HelpersConfig::with_runner(Arc::new(
+        common::fake_helper::Runner(runner.clone()),
+    ))
+    .at(Some(bin.path().join("cohost-desktop-audio")));
+    let s = over_ops(
+        &ops,
+        Setup {
+            helpers: Some(helpers),
+            ..Setup::default()
+        },
+    )
+    .await;
+    // A launch that holds the slot and the lifecycle lock until the test ends it.
+    assert_eq!(post(s.port, "/stack/launch", true, "").await.status, 202);
+    tokio::time::timeout(Duration::from_secs(30), ops.entered.notified())
+        .await
+        .expect("the launch runs");
+    let svc = s.handle.stack().unwrap().clone();
+    assert_eq!(svc.busy_kind().as_deref(), Some("launch"));
+    let started = post(s.port, "/helpers/desktop-audio/start", true, "").await;
+    assert_eq!(started.status, 200, "{}", started.text());
+    assert_eq!(runner.starts(), 1);
+    assert_eq!(
+        svc.busy_kind().as_deref(),
+        Some("launch"),
+        "the slot is the launch's still"
+    );
+    assert_eq!(svc.snapshot_now()["action"]["kind"], "launch");
+    let stopped = post(s.port, "/helpers/desktop-audio/stop", true, "").await;
+    assert_eq!(stopped.status, 200, "{}", stopped.text());
+    // And a stack action is not refused for a running helper.
+    assert_eq!(
+        post(s.port, "/helpers/desktop-audio/start", true, "")
+            .await
+            .status,
+        200
+    );
+    ops.finish(ok());
+    idle(&svc).await;
+    assert_eq!(post(s.port, "/stack/restart", true, "").await.status, 202);
 }

@@ -37,6 +37,7 @@ pub const SECTION_PATHS: &[&str] = &[
     "chat",
     "vision",
     "ears",
+    "desktop_audio",
     "voice",
     "mouth",
     "avatar",

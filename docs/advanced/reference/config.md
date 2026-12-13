@@ -486,6 +486,16 @@ How the dashboard runs Docker Compose on this machine. No service reads it. `doc
 | `stack.images.speaches` | `""` | The `stt` ([speaches](../../start/glossary.md#speaches)) image, as a tag or digest; `latest` is refused. Blank runs the Compose file's pinned image |
 | `stack.docker_bin` | `auto` | The Docker program: `auto` uses `docker` on PATH, else `docker.exe`; or `docker` or `docker.exe` |
 
+## `desktop_audio`
+
+The helper that sends this machine's desktop audio to ears. The app starts and stops it from the Host helpers group of the Services screen. No service reads the section, and a save restarts nothing.
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `desktop_audio` | unset | The optional section; each key takes its default when absent |
+| `desktop_audio.autostart` | `false` | Whether the app starts the helper when the app starts. A change applies at the app's next start |
+| `desktop_audio.device` | `""` | The capture source: blank captures the default output; a value is the name of a Linux PulseAudio or PipeWire source, at most 256 characters. A change applies the next time the helper starts |
+
 ## `logging`
 
 How each program logs. Every program's logger reads this section before the rest of the configuration, so a change applies at each program's next start; while the section cannot be read the defaults apply. A save on the Settings screen offers to restart every running service.

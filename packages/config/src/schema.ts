@@ -84,7 +84,7 @@ function run<T>(section: string, input: unknown): SafeParse<T> {
 export interface SectionTypes {
   cohost: Config["cohost"]; llm: Config["llm"]; vision: Config["vision"]; chat: Config["chat"]; brain: Config["brain"]; viewer_text: Config["viewer_text"];
   voice: Config["voice"]; avatar: Config["avatar"]; renderer: Config["renderer"]; ears: Config["ears"]; mouth: Config["mouth"]; connections: Config["connections"];
-  network: Config["network"]; tools: Config["tools"]; logging: Config["logging"]; stack: Config["stack"]; dashboard: Config["dashboard"];
+  network: Config["network"]; tools: Config["tools"]; logging: Config["logging"]; stack: Config["stack"]; desktop_audio: Config["desktop_audio"]; dashboard: Config["dashboard"];
   "brain.salience": Config["brain"]["salience"]; "brain.affect": Config["brain"]["affect"]; "brain.memory": Config["brain"]["memory"]; "brain.cortex": Config["brain"]["cortex"];
   "brain.input_limits": Config["brain"]["input_limits"]; "brain.salience.module": ModuleConfig;
 }

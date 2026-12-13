@@ -221,6 +221,7 @@ impl Rig {
             stack: None,
             withhold_unlock_line: false,
             app_handler: None,
+            helpers: None,
         }
     }
 

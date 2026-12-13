@@ -113,7 +113,7 @@ export function knownSources(names: Readonly<Record<string, string>>): Source[] 
   // The two generated bodies are what the server's routes write: `JSON.stringify` of the same functions' results.
   // The manifest is the generated file of the control crate (control-plane CTRL-MANIFEST-007), read as data.
   const { units: SERVICE_MANIFEST, descriptors } = controlManifest();
-  const sections = [...new Set(SERVICE_MANIFEST.flatMap((s) => s.config)), "dashboard", "renderer", "stack"];
+  const sections = [...new Set(SERVICE_MANIFEST.flatMap((s) => s.config)), "dashboard", "renderer", "stack", "desktop_audio"];
   sources.push({
     token: "<generated config schema>",
     text: once(() => JSON.stringify({

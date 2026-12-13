@@ -98,7 +98,7 @@ arrows:
     blocks: [event-bus, model-backends, region-hooks, working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory/episodes, memory/viewers, memory/notes, memory/reflection, memory/runtime, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, cortex/checks, voice, avatar, dashboard/server, dashboard/host, dashboard/settings, dashboard/avatar]
     blockedBy: []
     detail: config.md
-    next: "285 specs: 276 [x], 9 [ ], 0 [D]. Open: CFG-SCH-054 (a `chat.twitch` default test), CFG-RCV-001's store-write clause, and the one-operator-surface work: the `desktop_audio` section (CFG-SCH-122, CFG-PRES-023, CFG-USR-024, CFG-PRES-007) and three texts and lists that still name a removed program (CFG-ENV-012, CFG-LOAD-007, CFG-PRES-022). The specs added since the last audit are not covered by it."
+    next: "285 specs: 280 [x], 5 [ ], 0 [D]. Open: CFG-SCH-054 (a `chat.twitch` default test), CFG-RCV-001's store-write clause, and the one-operator-surface work: three texts and lists that still name a removed program (CFG-ENV-012, CFG-LOAD-007, CFG-PRES-022). The specs added since the last audit are not covered by it."
     drift: null
 
   event-bus:
@@ -194,7 +194,7 @@ arrows:
     blocks: [dashboard/say]
     blockedBy: [config, event-bus, connections]
     detail: ears.md
-    next: "198 specs: 189 [x], 7 [ ], 2 [D]. Open: the desktop capture helper's capture back ends, compiled but not verified on hardware (EARS-SRC-014, 018, 019, 022; #231), and the messages that name the app in place of a removed task as the remedy (EARS-SRC-021, EARS-SRC-025, EARS-EX-002). Deferred: EARS-PART-015 and EARS-SRC-016. The live run of the Nemotron and Kyutai adapters against their servers is manual."
+    next: "198 specs: 191 [x], 5 [ ], 2 [D]. Open: the desktop capture helper's capture back ends, compiled but not verified on hardware (EARS-SRC-014, 018, 019, 022; #231), and the messages of ears itself that name the app in place of a removed task as the remedy (EARS-SRC-025). Deferred: EARS-PART-015 and EARS-SRC-016. The live run of the Nemotron and Kyutai adapters against their servers is manual."
     drift: null
 
   salience:
@@ -461,7 +461,7 @@ arrows:
     blocks: []
     blockedBy: [config, control-plane, settings-store]
     detail: dashboard/host.md
-    next: "134 specs: 120 [x], 14 [ ], 0 [D]. Open, all for the one operator surface: the desktop audio helper as a host helper (DASH-HOST-HELPER-001 to -011) and its row on the Services screen (DASH-HOST-UI-081 to -083)."
+    next: "134 specs: 133 [x], 1 [ ], 0 [D]. Open: the helper row's line on the device the next start captures (DASH-HOST-UI-083), which reads the entry's `device`, the running process's while the helper runs."
     drift: null
 
   dashboard/shell:
@@ -473,7 +473,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [control-plane, settings-store]
     detail: dashboard/shell.md
-    next: "79 specs: 72 [x], 2 [ ], 5 [D]. One [x] line is a retired number (DASH-SHELL-UNL-007). Open, for the one operator surface: the desktop audio helper in a token replacement, `helper` in the answer and its restart on the page (DASH-SHELL-ACC-013, -015). Deferred: DASH-SHELL-UNL-009 to -013, the pinned unlock line (dashboard-server DSRV-DEF-001). The visual checks are the design's Manual verification."
+    next: "79 specs: 74 [x], 0 [ ], 5 [D]. One [x] line is a retired number (DASH-SHELL-UNL-007). Deferred: DASH-SHELL-UNL-009 to -013, the pinned unlock line (dashboard-server DSRV-DEF-001). The visual checks are the design's Manual verification."
     drift: null
 
   dashboard/settings:
@@ -557,7 +557,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "224 specs: 205 [x], 19 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet; and the one-operator-surface work, not built: the Compose comments and ears' loopback port (DEPLOY-COMPOSE-041, -042), the smoke run's own projection step (DEPLOY-SECRET-011), the task surface with `app` as the only operating task and `build:helper` (DEPLOY-TOOL-009, -022, -024, -029, -031), and the installer cut down to install and build (DEPLOY-INST-007, -008, -011, -019, -020)."
+    next: "224 specs: 206 [x], 18 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet; and the one-operator-surface work, not built: the Compose comments (DEPLOY-COMPOSE-041), the smoke run's own projection step (DEPLOY-SECRET-011), the task surface with `app` as the only operating task (DEPLOY-TOOL-009, -022, -024, -029, and -031, whose `build:helper` is built and whose last clause waits for the `desktop-audio` task to go), and the installer cut down to install and build (DEPLOY-INST-007, -008, -011, -019, -020)."
     drift: null
 
   docs-site:
@@ -593,7 +593,7 @@ arrows:
     blocks: [desktop-app]
     blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
     detail: dashboard-server.md
-    next: "409 specs: 396 [x], 11 [ ], 2 [D]. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the one-operator-surface work (the stop of a running helper in the start run again after a restore or an import, DSRV-START-024, which comes with the helper; the helper routes' answer on the LAN listener, DSRV-RTE-119; the desktop audio helper, DSRV-HLP-001 to -006; the emptied services/dashboard/src and the dashboard package without `@cohost/control`, DSRV-CUT-001) and the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
+    next: "409 specs: 404 [x], 3 [ ], 2 [D]. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the one-operator-surface work (the emptied services/dashboard/src and the dashboard package without `@cohost/control`, DSRV-CUT-001) and the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
     drift: null
 
   desktop-app:
@@ -605,7 +605,7 @@ arrows:
     blocks: [deployment]
     blockedBy: [dashboard-server, dashboard/server, dashboard/host, dashboard/shell]
     detail: desktop-app.md
-    next: "86 specs: 80 [x], 5 [ ], 1 [D]. Built for #365: the library crate crates/cohost-desktop, the binary `cohost`, the Tauri window layer behind the cargo feature `window`, the container build and the tasks `app` and `app:build`. Open: the window layer's own lines until an owner run on a display (DESK-LAY-006, DESK-PROC-007, DESK-WV-007), the content security policy, which does not reach a page served from the dashboard's own origin (DESK-WV-003), and, for the one operator surface, the helper build before the app starts (DESK-BLD-021). Deferred: DESK-BLD-008, build output under build/."
+    next: "86 specs: 81 [x], 4 [ ], 1 [D]. Built for #365: the library crate crates/cohost-desktop, the binary `cohost`, the Tauri window layer behind the cargo feature `window`, the container build and the tasks `app` and `app:build`. Open: the window layer's own lines until an owner run on a display (DESK-LAY-006, DESK-PROC-007, DESK-WV-007), and the content security policy, which does not reach a page served from the dashboard's own origin (DESK-WV-003). Deferred: DESK-BLD-008, build output under build/."
     drift: null
 
   settings-store:

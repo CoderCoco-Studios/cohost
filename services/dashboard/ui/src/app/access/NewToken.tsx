@@ -4,7 +4,9 @@ import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { TextField } from "../../components/Field";
 import { SegmentedGroup } from "../../components/SegmentedGroup";
-import { useAccess, useApi } from "../../state/hooks";
+import { ActionStatus } from "../../components/ActionStatus";
+import { useAccess, useAction, useApi } from "../../state/hooks";
+import { lifecycleResult } from "../../screens/services/ServiceRow";
 import { settingsFor } from "../../screens/settings/store";
 import { useRuntime } from "../providers";
 import { LOST_TOKEN, TOKEN_MIN } from "./text";
@@ -15,11 +17,35 @@ interface Replaced { ok: true; token?: string; restart: string[]; helper: boolea
 /** What a replacement left to do, shown once it is made. */
 interface Done { generated: string | null; restart: string[]; helper: boolean }
 
+const HELPER_LINE = "The desktop audio helper holds the old listener key until its restart.";
+const HELPER_ACTION = "Restart the desktop audio helper";
+
+/**
+ * The offer to restart the desktop audio helper after a replacement it ran through (DASH-SHELL-ACC-015): Stop, then Start, which
+ * gives the new process the new listener key (DASH-HOST-HELPER-003). A helper that ended in the meantime (409) is started all the same.
+ */
+// @spec DASH-SHELL-ACC-015
+function RestartHelper() {
+  const api = useApi();
+  const act = useAction();
+  const run = () => void act.run(async () => {
+    const stopped = await api.helper("desktop-audio", "stop", HELPER_ACTION);
+    if (!stopped.ok && stopped.status !== 409) return stopped;
+    return lifecycleResult(await api.helper("desktop-audio", "start", HELPER_ACTION));
+  }, "The desktop audio helper was restarted with the new listener key.");
+  return (
+    <div className="row">
+      <Button size="sm" disabled={act.state.kind === "pending"} onClick={run}>{HELPER_ACTION}</Button>
+      <ActionStatus state={act.state} onDismiss={act.dismiss} />
+    </div>
+  );
+}
+
 function After({ done }: { done: Done }) {
   return (
     <>
       {done.restart.length > 0 ? <p className="help">{`Restart ${done.restart.join(", ")} to apply the new listener key: the restart banner on the Settings screen offers it.`}</p> : null}
-      {done.helper ? <p className="help">The desktop audio helper holds the old listener key until its restart.</p> : null}
+      {done.helper ? <><p className="help">{HELPER_LINE}</p><RestartHelper /></> : null}
     </>
   );
 }
@@ -48,6 +74,7 @@ export function NewToken({ owner, onReplaced }: { owner: boolean; onReplaced: ()
   const [error, setError] = useState("");
   const [done, setDone] = useState<Done | null>(null);
   const [note, setNote] = useState("");
+  const [helper, setHelper] = useState(false);
   const [copied, setCopied] = useState("");
 
   const reset = (): void => { setChoice("generate"); setCurrent(""); setOwn(""); setAgain(""); setConfirming(false); setBusy(false); setError(""); setCopied(""); };
@@ -92,7 +119,8 @@ export function NewToken({ owner, onReplaced }: { owner: boolean; onReplaced: ()
     reset();
     if (result.generated) { setDone(result); return; }
     setOpen(false);
-    setNote(`The control token was replaced.${restart.length > 0 ? ` Restart ${restart.join(", ")} to apply the new listener key.` : ""}${result.helper ? " The desktop audio helper holds the old listener key until its restart." : ""}`);
+    setNote(`The control token was replaced.${restart.length > 0 ? ` Restart ${restart.join(", ")} to apply the new listener key.` : ""}${result.helper ? ` ${HELPER_LINE}` : ""}`);
+    setHelper(result.helper);
   };
 
   const copy = async (): Promise<void> => {
@@ -110,7 +138,8 @@ export function NewToken({ owner, onReplaced }: { owner: boolean; onReplaced: ()
       <div className="row"><strong>Set a new control token</strong></div>
       <p className="help">Replaces the token, for one that may have leaked or is lost. Every browser is locked afterwards.</p>
       {note ? <p className="help" role="status">{note}</p> : null}
-      <div className="row"><Button onClick={() => { setNote(""); setOpen(true); }}>Set a new control token</Button></div>
+      {note && helper ? <RestartHelper /> : null}
+      <div className="row"><Button onClick={() => { setNote(""); setHelper(false); setOpen(true); }}>Set a new control token</Button></div>
       <Dialog open={open} title="Set a new control token" onClose={close} dismissible={!done && !busy}>
         {done ? (
           <div className="new-token-form">

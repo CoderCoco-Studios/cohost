@@ -377,6 +377,12 @@ stack:
     speaches: ""               # blank runs the Compose file's image; otherwise an image with a tag (not latest) or a sha256 digest
   docker_bin: auto             # auto runs docker, else docker.exe (Docker Desktop's Windows program from WSL); docker or docker.exe picks one
 
+# The desktop audio helper, which the app starts and stops on this machine to send what it plays to ears. Read by the app
+# alone, by no service: a save restarts nothing.
+desktop_audio:
+  autostart: false             # true starts the helper when the app starts; applies at the app's next start
+  device: ""                   # blank is the default output's monitor; otherwise the name of a PulseAudio or PipeWire source (Linux), used the next time the helper starts
+
 # The MCP servers the co-host may call and the tools it may use. No tool is enabled until tools.allow names it; a server
 # listed here is called only for an allowed tool. A server's token is kept in the settings store, never here.
 tools:

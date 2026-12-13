@@ -427,6 +427,9 @@ services:  # @spec DEPLOY-COMPOSE-001
     <<: *ts-service
     image: cohost-ears:0.1.0
     build: { context: ., args: { SERVICE: ears } }
+    # The audio listener, on the host's loopback only: the desktop audio helper the app starts on the host, and an example client,
+    # post to http://127.0.0.1:8765 (the default of ears.http.port); no other machine reaches it.
+    ports: ["127.0.0.1:8765:8765"]  # @spec DEPLOY-COMPOSE-042
     volumes:
       - ./data/logs:/app/data/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose

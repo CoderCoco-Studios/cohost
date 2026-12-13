@@ -81,6 +81,9 @@ pub struct Options {
     /// The caller's handler for the paths under `/app/` on the full-surface listener, in normal mode and in config recovery mode
     /// (DSRV-EMB-003, DSRV-EMB-013). None answers those paths 404 (DSRV-EMB-004); the binary supplies none.
     pub app_handler: Option<crate::embed::AppHandler>,
+    /// The host helpers (DSRV-HLP-001): the desktop audio helper's program and the runner that starts it. With none the server starts
+    /// no process and reports the helper `unavailable`. Only the binary names the real runner (DSRV-HLP-003).
+    pub helpers: Option<crate::helpers::HelpersConfig>,
 }
 
 #[derive(Debug)]
@@ -99,6 +102,8 @@ pub enum StartError {
     Models(String),
     /// The stack could not be built (DSRV-STK-002).
     Stack(String),
+    /// The host helpers could not be built: the program's location or the real runner was refused (DSRV-HLP-002, DSRV-HLP-003).
+    Helpers(String),
 }
 
 impl std::fmt::Display for StartError {
@@ -119,6 +124,7 @@ impl std::fmt::Display for StartError {
             StartError::OwnerKey(m) => write!(f, "cannot make the owner key: {m}"),
             StartError::Models(m) => write!(f, "cannot read the avatar model folder: {m}"),
             StartError::Stack(m) => write!(f, "cannot build the stack: {m}"),
+            StartError::Helpers(m) => write!(f, "cannot build the host helpers: {m}"),
         }
     }
 }
@@ -142,6 +148,9 @@ pub struct Handle {
     heartbeat: Heartbeat,
     bus: Arc<dyn BusPort>,
     unlocker: Unlocker,
+    /// The host helpers (DSRV-HLP-001), and what kills a running one when the handle is dropped without a stop (DSRV-HLP-006).
+    helpers: Arc<crate::helpers::Helpers>,
+    _helper: crate::helpers::KillOnDrop,
     /// Asked by a restore or an import that left a store normal mode would not have started on (DSRV-START-024).
     again: RunAgain,
     /// Set when the server stops, so that an unlocker made over it refuses (DSRV-EMB-002).
@@ -216,6 +225,11 @@ impl Handle {
         self.redeliverer.as_ref()
     }
 
+    /// The host helpers (DSRV-HLP-001).
+    pub fn helpers(&self) -> &Arc<crate::helpers::Helpers> {
+        &self.helpers
+    }
+
     /// The live feed, which the stack controller tells of the stack's changes.
     pub fn feed(&self) -> &Feed {
         &self.feed
@@ -238,11 +252,12 @@ impl Handle {
     }
 
     /// The second phase: the stack's probe and subscriptions, the relay, both listeners and the feed (DASH-SRV-HTTP-010); a stack
-    /// action that is running is neither waited for nor cancelled (DSRV-STK-034).
+    /// action that is running is neither waited for nor cancelled (DSRV-STK-034). A running host helper is stopped beside them and
+    /// the phase ends only once its process has been reaped (DSRV-HLP-006): the one process the server waits for.
     ///
     /// When the caller gives up on this future (the shutdown's bound passed), the listeners' tasks, the relay's sockets and the feed's
     /// tasks are ended with it, so nothing of the server keeps running after the stop was abandoned (DSRV-PROC-015).
-    // @spec DSRV-PROC-015
+    // @spec DSRV-PROC-015, DSRV-HLP-006, DASH-HOST-HELPER-010
     pub async fn stop_teardown(&self) {
         struct Abandon<'a>(&'a Handle, bool);
         impl Drop for Abandon<'_> {
@@ -254,7 +269,8 @@ impl Handle {
             }
         }
         let mut abandon = Abandon(self, true);
-        self.teardown_steps().await;
+        // The helper is stopped before the bus is (the next phase), while the rest of the teardown runs.
+        tokio::join!(self.helpers.shutdown(), self.teardown_steps());
         abandon.1 = false;
     }
 
@@ -294,6 +310,9 @@ struct Settings {
     /// `renderer.model`, `zoom`, `offset_y` and `turn`, which the applied view starts from (DASH-AV-AVR-023).
     renderer: Framing,
     models: ModelLimits,
+    /// `desktop_audio.device` and `desktop_audio.autostart`, which the helper's entry shows (DASH-HOST-HELPER-002).
+    helper_device: String,
+    helper_autostart: bool,
 }
 
 fn read_settings(
@@ -336,6 +355,11 @@ fn read_settings(
             turn: cfg["renderer"]["turn"].as_f64().unwrap_or(f64::NAN),
         },
         models: ModelLimits::from_config(&cfg).map_err(settings_err)?,
+        helper_device: cfg["desktop_audio"]["device"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
+        helper_autostart: cfg["desktop_audio"]["autostart"].as_bool().unwrap_or(false),
     };
     Ok((settings, store))
 }
@@ -439,6 +463,24 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
         ))
     })?;
     let root = resolve_root(options.root, test_run, &cwd)?;
+    // The host helpers, when the options carry them: the program's place and the runner are settled before anything is opened, so a
+    // refusal (DSRV-HLP-002, DSRV-HLP-003) ends the start with nothing started.
+    let helper_stop_wait = options.helpers.as_ref().and_then(|h| h.stop_wait);
+    let helper = match &options.helpers {
+        None => None,
+        Some(config) => {
+            let program = crate::locations::helper_program(
+                config.program.as_deref(),
+                test_run,
+                &root,
+                &std::env::temp_dir(),
+                &Surroundings::of_process(),
+            )
+            .map_err(StartError::Helpers)?;
+            let runner = (config.make)(program.as_deref()).map_err(StartError::Helpers)?;
+            program.zip(runner)
+        }
+    };
     let checkout = Surroundings::of_process().checkout;
     let ui_dir = read_only_default(
         options.ui_dir,
@@ -564,77 +606,93 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
     };
     // The bus, the dashboard's own heartbeat (`starting` now) and the feed, which seeds and follows the bus in the background; they
     // keep trying while Redis is down (DASH-SRV-HTTP-012).
-    let (bus, heartbeat, feed, viewers) = tracing::dispatcher::with_default(&dispatch, || {
-        let feed_config = options.feed;
-        let bus: Arc<dyn BusPort> = feed_config.bus.unwrap_or_else(|| {
-            let url = feed_config.redis_url.unwrap_or_else(redis_url_from_env);
-            Arc::new(RedisBus::new(&url, DEFAULT_PREFIX))
-        });
-        let heartbeat = Heartbeat::start(bus.clone());
-        let mut feed_options = FeedOptions::new(bus.clone());
-        feed_options.stack = match &stack {
-            Some(s) => s.clone(),
-            None => feed_config.stack.unwrap_or_else(|| Arc::new(IdleStack)),
-        };
-        // The viewers client sees every reply first; a hook the caller supplied sees it after (DSRV-RTE-009).
-        let viewers = Viewers::new(bus.clone(), REPLY_TIMEOUT);
-        feed_options.hooks = feed_config.hooks;
-        let own = viewers.hook();
-        feed_options.hooks.viewers_reply = Some(match feed_options.hooks.viewers_reply.take() {
-            Some(theirs) => Arc::new(move |e: &Event| {
-                own(e);
-                theirs(e);
-            }),
-            None => own,
-        });
-        // The relay takes the driver of each `avatar.state` the feed sees, before a hook the caller supplied (DASH-AV-AVR-020).
-        let relay = Relay::new(RelayDeps {
-            bus: bus.clone(),
-            applied: models.applied.clone(),
-            clock: options.clock.unwrap_or_else(|| SystemClock::new()),
-        });
-        let observer = relay.clone();
-        feed_options.hooks.avatar_state = Some(match feed_options.hooks.avatar_state.take() {
-            Some(theirs) => Arc::new(move |driver: &str| {
-                observer.observe_state(driver);
-                theirs(driver);
-            }),
-            None => Arc::new(move |driver: &str| observer.observe_state(driver)),
-        });
-        // Every heartbeat, seeded and live, reaches the re-delivery, before a hook the caller supplied.
-        if let Some(redeliverer) = redeliverer.clone() {
-            feed_options.hooks.heartbeat = Some(match feed_options.hooks.heartbeat.take() {
-                Some(theirs) => Arc::new(move |hb: &HeartbeatData| {
-                    redeliverer.observe(hb);
-                    theirs(hb);
-                }),
-                None => Arc::new(move |hb: &HeartbeatData| redeliverer.observe(hb)),
+    let (bus, heartbeat, feed, viewers, redis_url) =
+        tracing::dispatcher::with_default(&dispatch, || {
+            let feed_config = options.feed;
+            // The Redis URL the bus is built with, which a host helper is handed for its own registration (DSRV-HLP-005).
+            let redis_url = feed_config.redis_url.unwrap_or_else(redis_url_from_env);
+            let bus: Arc<dyn BusPort> = feed_config
+                .bus
+                .unwrap_or_else(|| Arc::new(RedisBus::new(&redis_url, DEFAULT_PREFIX)));
+            let heartbeat = Heartbeat::start(bus.clone());
+            let mut feed_options = FeedOptions::new(bus.clone());
+            feed_options.stack = match &stack {
+                Some(s) => s.clone(),
+                None => feed_config.stack.unwrap_or_else(|| Arc::new(IdleStack)),
+            };
+            // The viewers client sees every reply first; a hook the caller supplied sees it after (DSRV-RTE-009).
+            let viewers = Viewers::new(bus.clone(), REPLY_TIMEOUT);
+            feed_options.hooks = feed_config.hooks;
+            let own = viewers.hook();
+            feed_options.hooks.viewers_reply =
+                Some(match feed_options.hooks.viewers_reply.take() {
+                    Some(theirs) => Arc::new(move |e: &Event| {
+                        own(e);
+                        theirs(e);
+                    }),
+                    None => own,
+                });
+            // The relay takes the driver of each `avatar.state` the feed sees, before a hook the caller supplied (DASH-AV-AVR-020).
+            let relay = Relay::new(RelayDeps {
+                bus: bus.clone(),
+                applied: models.applied.clone(),
+                clock: options.clock.unwrap_or_else(|| SystemClock::new()),
             });
-        }
-        let queue_cap = feed_config.queue_cap.unwrap_or(QUEUE_CAP);
-        let feed = Feed::new(feed_options);
-        let _ = feed_cell.set(feed.clone());
-        let seeding = feed.clone();
-        let first = redeliverer.clone();
-        tokio::spawn(
-            async move {
-                seeding.start().await;
-                // The first run waits for the seed, so a unit already ready is skipped; a server stopped meanwhile makes none
-                // (DSRV-STK-027).
-                if let Some(redeliverer) = first
-                    && !*seeding.stopped().borrow()
-                {
-                    redeliverer.start().await;
-                }
+            let observer = relay.clone();
+            feed_options.hooks.avatar_state = Some(match feed_options.hooks.avatar_state.take() {
+                Some(theirs) => Arc::new(move |driver: &str| {
+                    observer.observe_state(driver);
+                    theirs(driver);
+                }),
+                None => Arc::new(move |driver: &str| observer.observe_state(driver)),
+            });
+            // Every heartbeat, seeded and live, reaches the re-delivery, before a hook the caller supplied.
+            if let Some(redeliverer) = redeliverer.clone() {
+                feed_options.hooks.heartbeat = Some(match feed_options.hooks.heartbeat.take() {
+                    Some(theirs) => Arc::new(move |hb: &HeartbeatData| {
+                        redeliverer.observe(hb);
+                        theirs(hb);
+                    }),
+                    None => Arc::new(move |hb: &HeartbeatData| redeliverer.observe(hb)),
+                });
             }
-            .with_subscriber(dispatch.clone()),
-        );
-        (bus, heartbeat, (feed, queue_cap, relay), viewers)
-    });
+            let queue_cap = feed_config.queue_cap.unwrap_or(QUEUE_CAP);
+            let feed = Feed::new(feed_options);
+            let _ = feed_cell.set(feed.clone());
+            let seeding = feed.clone();
+            let first = redeliverer.clone();
+            tokio::spawn(
+                async move {
+                    seeding.start().await;
+                    // The first run waits for the seed, so a unit already ready is skipped; a server stopped meanwhile makes none
+                    // (DSRV-STK-027).
+                    if let Some(redeliverer) = first
+                        && !*seeding.stopped().borrow()
+                    {
+                        redeliverer.start().await;
+                    }
+                }
+                .with_subscriber(dispatch.clone()),
+            );
+            (bus, heartbeat, (feed, queue_cap, relay), viewers, redis_url)
+        });
     let (feed, queue_cap, relay) = feed;
     let _ = bus_cell.set(bus.clone());
     let again = RunAgain::new();
+    let helpers = crate::helpers::Helpers::new(crate::helpers::HelpersSetup {
+        configured: helper,
+        store: store.clone(),
+        root: root.clone(),
+        redis_url,
+        prefix: DEFAULT_PREFIX.to_string(),
+        feed: feed.clone(),
+        dispatch: dispatch.clone(),
+        device: settings.helper_device,
+        autostart: settings.helper_autostart,
+        stop_wait: helper_stop_wait.unwrap_or(crate::helpers::STOP_WAIT),
+    });
     let app = Arc::new(App {
+        helpers: helpers.clone(),
         stack: stack.clone(),
         gate: Gate::new(store.clone(), owner),
         links: UnlockLinks::new(),
@@ -761,6 +819,12 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
         }
     });
     let _probe = stack.as_ref().map(|(s, ..)| s.guard());
+    // Normal operation has started: the helper starts with it when `desktop_audio.autostart` says so, and a start that is refused or
+    // fails is a warning and never a failed start of the server (DASH-HOST-HELPER-008).
+    {
+        let helpers = helpers.clone();
+        tokio::spawn(async move { helpers.autostart().await }.with_subscriber(dispatch.clone()));
+    }
     let ended = Arc::new(AtomicBool::new(false));
     let unlocker = {
         let (app, flag, base) = (Arc::downgrade(&app), ended.clone(), base.clone());
@@ -815,6 +879,8 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
         )
     };
     Ok(Handle {
+        _helper: crate::helpers::KillOnDrop(helpers.clone()),
+        helpers,
         unlocker,
         again,
         ended,

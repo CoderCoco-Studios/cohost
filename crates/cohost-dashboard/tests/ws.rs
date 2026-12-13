@@ -113,6 +113,7 @@ async fn up_with(bus: Arc<FakeBus>, host: Option<&str>, queue_cap: Option<usize>
             stack: None,
             withhold_unlock_line: false,
             app_handler: None,
+            helpers: None,
         };
         match start(options).await {
             Ok(handle) => {
@@ -430,7 +431,7 @@ async fn a_plain_get_of_the_path_is_an_ordinary_request_and_a_404() {
 
 // ------------------------------------------------------------------------------------------------------------- on connect
 
-// @spec DASH-SRV-FEED-001, DASH-SRV-FEED-008
+// @spec DASH-SRV-FEED-001, DASH-SRV-FEED-008, DASH-HOST-HELPER-009
 #[tokio::test]
 async fn a_client_gets_services_then_stack_then_the_replay_on_either_listener() {
     let bus = FakeBus::new();
@@ -440,6 +441,10 @@ async fn a_client_gets_services_then_stack_then_the_replay_on_either_listener() 
         let mut ws = open(port, None, None).await.unwrap();
         let a = text(&mut ws).await.unwrap();
         let b = text(&mut ws).await.unwrap();
+        // The host helpers follow the stack (DASH-HOST-HELPER-009), and the replay comes after the snapshots.
+        let h = text(&mut ws).await.unwrap();
+        assert_eq!(h["type"], "helpers");
+        assert_eq!(h["helpers"][0]["id"], "desktop-audio");
         let c = text(&mut ws).await.unwrap();
         assert_eq!(
             (a["type"].as_str(), b["type"].as_str(), c["type"].as_str()),
@@ -485,6 +490,7 @@ async fn a_socket_of_the_lan_listener_is_redacted_even_from_the_loopback_address
     for ws in [&mut lan, &mut full] {
         text(ws).await;
         text(ws).await;
+        text(ws).await;
     }
     let l = text(&mut lan).await.unwrap();
     assert_eq!(l["data"]["arguments"], json!({}));
@@ -503,6 +509,7 @@ async fn the_full_surface_bound_beyond_loopback_redacts_too() {
     let mut ws = open(t.port, None, None).await.unwrap();
     text(&mut ws).await;
     text(&mut ws).await;
+    text(&mut ws).await;
     assert_eq!(text(&mut ws).await.unwrap()["data"]["redacted"], true);
     t.handle.stop().await;
 }
@@ -514,6 +521,7 @@ async fn the_full_surface_bound_beyond_loopback_redacts_too() {
 async fn messages_a_client_sends_are_ignored_whatever_their_size_and_live_events_keep_coming() {
     let t = up().await;
     let mut ws = open(t.lan_port, None, None).await.unwrap();
+    text(&mut ws).await;
     text(&mut ws).await;
     text(&mut ws).await;
     ws.send(Message::text("x".repeat(10_000))).await.unwrap();

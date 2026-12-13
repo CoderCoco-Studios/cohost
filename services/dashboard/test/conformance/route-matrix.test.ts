@@ -28,6 +28,7 @@ const PATHS = [
   "/config", "/config/", "/config/schema", "/config/llm", "/config/nope", "/config/llm/x",
   "/services", "/services/", "/services/manifest", "/services/control", "/services/x/start", "/services/x/stop", "/services/x/restart", "/services/x/bad", "/services/x",
   "/stack", "/stack/", "/stack/log", "/stack/launch", "/stack/rebuild", "/stack/stop", "/stack/restart", "/stack/consolidate", "/stack/reembed", "/stack/reflect", "/stack/x",
+  "/helpers", "/helpers/", "/helpers/desktop-audio", "/helpers/desktop-audio/start", "/helpers/desktop-audio/stop", "/helpers/desktop-audio/bad", "/helpers/x/start", "/helpers/x/stop",
   "/personality", "/personality/", "/control", "/control/", "/sink", "/sink/", "/health", "/health/", "/health/x", "/ws", "/nope", "/x/../health", "/audio/../health",
   // A query string, which no route reads (a write's `dryRun` is read by its own route), a `%2F` and a `%2e` that no server decodes into a route,
   // a `//` prefix, and capitals.
@@ -78,7 +79,8 @@ conformance("the route matrix", {}, (server) => {
             if (auth && (method === "POST" || method === "PUT")) continue; // with the token these would act
             const headers = auth ? { authorization: `Bearer ${TOKEN}` } : undefined;
             const r = await request(port, path, { method, ...(hosts ? { hosts } : {}), ...(headers ? { headers } : {}) });
-            const text = method === "HEAD" ? "" : r.status === 500 && r.text.startsWith("SyntaxError: ") ? "SyntaxError: ..." : r.text;
+            // `GET /helpers` names where the helper's program would be, under the run's own workspace root.
+            const text = method === "HEAD" ? "" : r.status === 500 && r.text.startsWith("SyntaxError: ") ? "SyntaxError: ..." : r.text.split(s.root).join("<workspace root>");
             if (method === "HEAD") assert.equal(r.body.length, 0, `${listener} HEAD ${path}: a HEAD answer carries no body`);
             const key = `${listener} ${auth ? "token" : "none"} ${method} ${path}`;
             lengthOk(key, r, method, `${listener} ${auth} ${path}`);

@@ -371,7 +371,7 @@ fn declared() -> Vec<String> {
             }
         }
     }
-    out.extend(["dashboard", "renderer", "stack"].map(String::from));
+    out.extend(["dashboard", "renderer", "stack", "desktop_audio"].map(String::from));
     out
 }
 
@@ -430,6 +430,9 @@ async fn the_schema_lists_every_declared_section_with_its_readers_schema_and_sec
     assert_eq!(props, ["docker_bin", "gpu", "images"]);
     assert_eq!(by("renderer")["services"], json!([]));
     assert_eq!(by("dashboard")["services"], json!([]));
+    // The section the app alone reads on the host (CFG-SCH-122): no unit, so a save of it restarts nothing.
+    assert_eq!(by("desktop_audio")["services"], json!([]));
+    assert_eq!(by("desktop_audio")["secrets"], json!([]));
     assert_eq!(by("llm")["services"], json!(readers("llm")));
     let mut llm: Vec<String> = by("llm")["secrets"]
         .as_array()

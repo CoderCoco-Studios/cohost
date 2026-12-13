@@ -8,6 +8,7 @@ import { attentionCount, offServices } from "../../state/derive";
 import { useEgress, type EgressEntry } from "../../state/egress";
 import type { UnitDescriptor } from "../../state/types";
 import { blockReason, infraContainers, sortServices } from "./model";
+import { HelperRow } from "./HelperRow";
 import { InfraRow, OffInfraRow } from "./InfraRow";
 import { ServiceRow } from "./ServiceRow";
 import { StackCard } from "./StackCard";
@@ -43,15 +44,16 @@ function useControlAndManifest(): [Loaded, () => void] {
 /**
  * The Services screen: the always-visible stack card, then the service list as a real table (one row per service, keyed
  * by name, needing-attention rows first) with the lifecycle, pause and Test actions of the manifest's units, then the
- * Infrastructure group of the containers that send no heartbeat (and the engine servers the settings turn off), and the
- * per-unit test side sheet. An optional service the stack derives off and that has no container reads Off (DASH-HOST-UI-071). Loading, empty, error
+ * Infrastructure group of the containers that send no heartbeat (and the engine servers the settings turn off), the Host
+ * helpers group of the programs the app runs on the host (DASH-HOST-UI-081), and the per-unit test side sheet. An optional service the stack derives off and that has no container reads Off (DASH-HOST-UI-071). Loading, empty, error
  * and stale (socket closed) states follow the design.
  */
-// @spec DASH-SHELL-UI-007, DASH-HOST-UI-059, DASH-SHELL-UI-021, DASH-SHELL-UI-025, DASH-SHELL-UI-030, DASH-SHELL-UI-031, DASH-SHELL-UI-032, DASH-SHELL-UI-001, DASH-HOST-UI-065, DASH-HOST-UI-071
+// @spec DASH-SHELL-UI-007, DASH-HOST-UI-059, DASH-SHELL-UI-021, DASH-SHELL-UI-025, DASH-SHELL-UI-030, DASH-SHELL-UI-031, DASH-SHELL-UI-032, DASH-SHELL-UI-001, DASH-HOST-UI-065, DASH-HOST-UI-071, DASH-HOST-UI-081
 export function Screen(_props: ScreenProps) {
   const [load, reload] = useControlAndManifest();
   const services = useFeed((f) => f.services);
   const stack = useFeed((f) => f.stack);
+  const helpers = useFeed((f) => f.helpers);
   const stale = useStale();
   const [testing, setTesting] = useState<string | null>(null);
   const blocked = blockReason(stack);
@@ -81,7 +83,7 @@ export function Screen(_props: ScreenProps) {
         </div>
         {load.status === "error" ? <ErrorState message={load.message} onRetry={reload} />
           : services === null || load.status === "loading" ? <LoadingState label="Loading services…" />
-          : rows!.length === 0 && infra.length === 0 ? <EmptyState title="No services reported yet">Services appear here once they send their first heartbeat.</EmptyState>
+          : rows!.length === 0 && infra.length === 0 && helpers.length === 0 ? <EmptyState title="No services reported yet">Services appear here once they send their first heartbeat.</EmptyState>
           : (
             <div className="svc-scroll">
               <table className="svc-table" aria-label="Services">
@@ -100,6 +102,12 @@ export function Screen(_props: ScreenProps) {
                       const unit = load.units.get(e.c.service);
                       return <InfraRow key={e.c.service} c={e.c} action={stack?.action?.kind} restartable={unit !== undefined && (!unit.infra || load.advanced)} blocked={blocked} />;
                     })}
+                  </tbody>
+                ) : null}
+                {helpers.length ? (
+                  <tbody className="svc-group">
+                    <tr className="svc-group-h"><th scope="colgroup" colSpan={5}>Host helpers</th></tr>
+                    {helpers.map((h) => <HelperRow key={h.id} h={h} />)}
                   </tbody>
                 ) : null}
               </table>

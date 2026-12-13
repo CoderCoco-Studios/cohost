@@ -4,7 +4,7 @@
 
 ## Status
 
-**MAPPED.** 285 specs: 276 `[x]`, 9 `[ ]`, 0 `[D]`. The gaps are CFG-SCH-054 (a `chat.twitch` default test), CFG-RCV-001's clause on a store write, which reports issues as a write result, not a `ConfigError`, and the one-operator-surface work ([decision](../decisions/one-operator-surface.md)), not built yet: the desktop audio helper's section `desktop_audio` (`autostart`, `device`; CFG-SCH-122, CFG-PRES-023, CFG-USR-024, and its place in CFG-PRES-007's section list), and three texts and lists that still name a removed program (CFG-ENV-012's `EDITOR`, CFG-LOAD-007's message, CFG-PRES-022's `about`). The specs added since the last audit are not covered by it.
+**MAPPED.** 285 specs: 280 `[x]`, 5 `[ ]`, 0 `[D]`. The gaps are CFG-SCH-054 (a `chat.twitch` default test), CFG-RCV-001's clause on a store write, which reports issues as a write result, not a `ConfigError`, and the one-operator-surface work ([decision](../decisions/one-operator-surface.md)): three texts and lists that still name a removed program (CFG-ENV-012's `EDITOR`, CFG-LOAD-007's message, CFG-PRES-022's `about`). The specs added since the last audit are not covered by it.
 
 - **Loading.** Services read their unit's projection through `loadConfig` (CFG-LOAD-*) with the credentials delivered in memory (CFG-SEC-*); the loader reads literals only, and no YAML file or credentials file is read at run time (the CFG-DIR, CFG-SEC, CFG-RCV and CFG-USR lines that described them are retired). The folder of a unit's projection is the `--config-dir` argument of the process, read by `configDir()` from `process.argv` and parsed by `config_dir_arg` in `crates/cohost-config/src/paths.rs` (CFG-DIR-001, -010); a malformed argument is an error, never a fallback (CFG-DIR-009), and `CONFIG_DIR` names the folder only in the test environment, below the argument (CFG-DIR-008).
 - **Texts and patterns.** A text with an unpaired UTF-16 surrogate is refused at its key by the schema (CFG-SCH-120), a map key or an emotion name that holds one too (CFG-SCH-121), so no write of the store produces a projection with one, and a `settings.json` that holds one fails the load naming that cause (CFG-LOAD-009); the check is `parse_str` in `crates/cohost-config/src/schema/engine.rs`, and the crate reads the escape from boundary JSON in `crates/cohost-config/src/json_text.rs`. A reflex's `match` longer than 4096 UTF-16 code units, or with groups nested more than 255 deep, is refused with a problem that names the limit (CFG-SCH-118, CFG-SCH-119; `crates/cohost-config/src/schema/js_regex.rs`).
@@ -81,7 +81,7 @@ Orientation:
 | Environment handling | CFG-ENV-001 to CFG-ENV-013 | 12 | 0 | 1 |
 | Loading and validation pipeline | CFG-LOAD-001 to CFG-LOAD-009 | 8 | 0 | 1 |
 | Credentials | CFG-SEC-001 to CFG-SEC-021 | 21 | 0 | 0 |
-| Presentation table | CFG-PRES-001 to CFG-PRES-014 | 13 | 0 | 1 |
+| Presentation table | CFG-PRES-001 to CFG-PRES-014 | 14 | 0 | 0 |
 | Renderer presentation | CFG-PRES-018 to CFG-PRES-020 | 3 | 0 | 0 |
 | Tools presentation | CFG-PRES-016 to CFG-PRES-017 | 2 | 0 | 0 |
 | Clause settings presentation | CFG-PRES-015 | 1 | 0 | 0 |
@@ -99,12 +99,12 @@ Orientation:
 | User-owned files | CFG-USR-001 to CFG-USR-021 (CFG-USR-005 does not exist) | 20 | 0 | 0 |
 | Early-reply settings | CFG-SCH-102 to CFG-SCH-112 | 11 | 0 | 0 |
 | Stack settings | CFG-SCH-115 to CFG-SCH-117, CFG-PRES-022, CFG-USR-023 | 4 | 0 | 1 |
-| Desktop audio helper settings | CFG-SCH-122, CFG-PRES-023, CFG-USR-024 | 0 | 0 | 3 |
+| Desktop audio helper settings | CFG-SCH-122, CFG-PRES-023, CFG-USR-024 | 3 | 0 | 0 |
 | Reflex pattern limits | CFG-SCH-118 to CFG-SCH-119 | 2 | 0 | 0 |
 | Texts | CFG-SCH-120 to CFG-SCH-121 | 2 | 0 | 0 |
 | Structured errors and recovery editing | CFG-RCV-001 to CFG-RCV-006 | 5 | 0 | 1 |
 
-**Summary:** 285 specs: 276 implemented, 9 gaps (CFG-SCH-054, CFG-RCV-001, CFG-ENV-012, CFG-LOAD-007, CFG-PRES-007, CFG-PRES-022, CFG-PRES-023, CFG-SCH-122, CFG-USR-024), 0 deferred. Logging (readable terminal lines, a rotated JSON log file per program, the `logging` section) is built and pinned by packages/config/test/logging.test.ts and crates/cohost-dashboard/tests/logging.rs. CFG-SEC-018 (a wildcard clear always works) is held by the dashboard's secret route (DASH-SET-SECRET-014); the early-reply settings (CFG-SCH-102 to 112) are built and pinned by packages/config/test/config-early.test.ts. The `live` flag is carried by `sectionPresentation` and the `GET /config/schema` answer only (CFG-PRES-019, MOD-CFG-022).
+**Summary:** 285 specs: 280 implemented, 5 gaps (CFG-SCH-054, CFG-RCV-001, CFG-ENV-012, CFG-LOAD-007, CFG-PRES-022), 0 deferred. The desktop audio helper's section `desktop_audio` (`autostart`, `device`) is built: the schema in `crates/cohost-config/src/schema/sections.rs`, its presentation entry and its block in `config/config.example.yaml`, pinned by packages/config/test/config-desktop-audio.test.ts and crates/cohost-config/tests/schema.rs (CFG-SCH-122, CFG-PRES-023, CFG-USR-024, CFG-PRES-007). Logging (readable terminal lines, a rotated JSON log file per program, the `logging` section) is built and pinned by packages/config/test/logging.test.ts and crates/cohost-dashboard/tests/logging.rs. CFG-SEC-018 (a wildcard clear always works) is held by the dashboard's secret route (DASH-SET-SECRET-014); the early-reply settings (CFG-SCH-102 to 112) are built and pinned by packages/config/test/config-early.test.ts. The `live` flag is carried by `sectionPresentation` and the `GET /config/schema` answer only (CFG-PRES-019, MOD-CFG-022).
 
 ## Coverage notes
 

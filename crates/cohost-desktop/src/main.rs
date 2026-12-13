@@ -2,6 +2,8 @@
 //! Every effect it names is a helper of the dashboard crate, so this file reads no environment variable and starts no process, and holds
 //! no module and no test (DSRV-LOC-022).
 use cohost_dashboard::feed::FeedConfig;
+use cohost_dashboard::helpers::HelpersConfig;
+use cohost_dashboard::locations::helper_program_from_process_env;
 use cohost_dashboard::locations::{
     given_from_process_env_and_app_root, process_test_run_redis_url,
 };
@@ -75,6 +77,11 @@ fn main() {
                             ..FeedConfig::default()
                         },
                         stack: Some(Arc::new(StackConfig::process)),
+                        // The desktop audio helper, started by the real runner; a test run names its program under its own
+                        // root (dashboard-server DSRV-HLP-002, DSRV-HLP-003).
+                        helpers: Some(
+                            HelpersConfig::process().at(helper_program_from_process_env()),
+                        ),
                         window,
                         opener: Arc::new(Machine),
                         stdout: Arc::new(Stdout),

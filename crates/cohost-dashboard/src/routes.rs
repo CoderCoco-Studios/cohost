@@ -58,6 +58,8 @@ pub struct App {
     /// The stack service the action routes run over (DSRV-STK-001); none when the server was given no stack, and then they answer 503
     /// (DSRV-STK-014).
     pub stack: Option<Arc<crate::stack::StackService>>,
+    /// The host helpers the helper routes run over (DSRV-HLP-001); a server given none reports the helper `unavailable`.
+    pub helpers: Arc<crate::helpers::Helpers>,
     /// How a save waits out a busy settings store between two attempts (DSRV-RTE-026): the runtime's timer in the server, a recorder in a
     /// test.
     pub busy_wait: crate::storewrite::BusyWait,
@@ -299,6 +301,9 @@ async fn route(
     }
     if crate::stack_routes::is_stack_route(parts, target) {
         return crate::stack_routes::handle_stack(app, parts, body, target).await;
+    }
+    if crate::helpers::is_helpers_route(parts, target) {
+        return crate::helpers::handle_helpers(app, parts, target).await;
     }
     if let Some(r) = crate::viewers::handle_viewers(app, parts, body, target).await {
         return r;

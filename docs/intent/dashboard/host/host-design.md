@@ -294,7 +294,7 @@ Recorded follow-ups, none of which blocks the design:
 ## References
 
 Files in leaf:
-- `crates/cohost-dashboard/src/listeners.rs` (the listeners), `stack.rs` and `stack_record.rs` (the stack service and progress record), `build_log.rs`, `reads.rs` (egress), `recovery.rs`, `opener.rs`; the host helpers are not built yet (DASH-HOST-HELPER-001 to DASH-HOST-HELPER-011)
+- `crates/cohost-dashboard/src/listeners.rs` (the listeners), `stack.rs` and `stack_record.rs` (the stack service and progress record), `build_log.rs`, `reads.rs` (egress), `recovery.rs`, `opener.rs`, `helpers.rs` (the host helpers, DASH-HOST-HELPER-001 to DASH-HOST-HELPER-011)
 - `services/dashboard/ui/src/screens/services/StackCard.tsx`, `InfraRow.tsx`, `services/dashboard/ui/src/app/LaunchDialog.tsx`, `RecoveryScreen.tsx`, `services/dashboard/ui/src/state/build-log.ts`, `egress.ts`
 - `crates/cohost-dashboard/tests/listeners.rs`, `stack*.rs`, `reads.rs`, `recovery*.rs`, `ws.rs`, `guards.rs`, and `services/dashboard/test/ui/launch-modal.test.tsx`, `build-log.test.tsx`, `services-stack.test.tsx`, `services-infra.test.tsx`, `recovery.test.tsx`
 - Decision doc: [standalone-dashboard.md](../decisions/standalone-dashboard.md)

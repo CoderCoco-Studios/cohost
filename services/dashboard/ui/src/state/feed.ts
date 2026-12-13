@@ -1,6 +1,6 @@
 import { createStore, type Store } from "./store";
 import { parseCatalog, type CatalogState, type PendingConfirm } from "./tools";
-import type { FeedEvent, ServiceHealth, StackLog, StackProgress, StackSnapshot } from "./types";
+import type { FeedEvent, HelperEntry, ServiceHealth, StackLog, StackProgress, StackSnapshot } from "./types";
 
 /** The event types that get a row in every feed (DASH-SHELL-UI-002). */
 // @spec DASH-SHELL-UI-002, DASH-SAY-UI-042
@@ -58,6 +58,8 @@ export interface FeedState {
   /** When that snapshot arrived (page clock); a service's age is `lastSeenAgeMs + (now - servicesAt)`. */
   servicesAt: number;
   stack: StackSnapshot | null;
+  /** The host helpers of the latest `helpers` message; empty until one arrives (DASH-HOST-UI-081). */
+  helpers: HelperEntry[];
   /** The latest `stack-progress` record, or null until one arrives (the launch progress dialog, DASH-HOST-UI-060). */
   progress: StackProgress | null;
   /**
@@ -115,7 +117,7 @@ export function feedUrl(loc: Pick<Location, "protocol" | "host"> = location): st
   return `${loc.protocol === "https:" ? "wss:" : "ws:"}//${loc.host}/ws`;
 }
 
-const initial = (): FeedState => ({ status: "connecting", services: null, servicesAt: 0, stack: null, progress: null, events: [], latest: {}, muted: false, lines: {}, confirms: [], tick: 0, catalog: null });
+const initial = (): FeedState => ({ status: "connecting", services: null, servicesAt: 0, stack: null, helpers: [], progress: null, events: [], latest: {}, muted: false, lines: {}, confirms: [], tick: 0, catalog: null });
 
 /** The line rows after one `brain.say` or `brain.clause` (DASH-SAY-UI-038..040); undefined when the event changes no row. */
 // @spec DASH-SAY-UI-038, DASH-SAY-UI-039, DASH-SAY-UI-040, DASH-SAY-UI-041
@@ -235,6 +237,7 @@ export function createFeed(deps: FeedDeps): Feed {
         return { ...s, stack, progress: keep ? s.progress : null, progressUnconfirmed: false };
       });
     }
+    else if (m.type === "helpers" && Array.isArray(m.helpers)) state.set((s) => ({ ...s, helpers: m.helpers as HelperEntry[] }));
     else if (m.type === "stack-progress" && Array.isArray(m.rows) && typeof m.logLines === "number") {
       const { type: _t, ...rec } = m; state.set((s) => ({ ...s, progress: rec as unknown as StackProgress, progressUnconfirmed: false })); }
     else if (m.type === "stack-log") {

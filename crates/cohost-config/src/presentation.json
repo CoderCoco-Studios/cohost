@@ -20,6 +20,7 @@
   "chat",
   "vision",
   "ears",
+  "desktop_audio",
   "voice",
   "mouth",
   "avatar",
@@ -98,6 +99,11 @@
    "title": "Hearing",
    "group": "Senses",
    "about": "Where the co-host's audio comes from and how it is cut into sentences and turned into text."
+  },
+  "desktop_audio": {
+   "title": "Desktop audio",
+   "group": "Senses",
+   "about": "The app starts and stops the helper that sends this machine's desktop audio to ears, from the Host helpers group of the Services screen. These settings say whether it starts with the app and which source it captures; a save restarts no service."
   },
   "voice": {
    "title": "Voice",
@@ -1127,6 +1133,14 @@
   "ears.drop_phrases": {
    "help": "Transcripts that equal one of these lines are thrown away, ignoring capitals, spacing and punctuation at the ends. Use it for phrases the speech model invents out of silence, such as \"Thanks for watching!\". Empty drops nothing.",
    "label": "Phrases to ignore"
+  },
+  "desktop_audio.autostart": {
+   "help": "When on, the desktop audio helper starts with the app; when off you start it yourself on the Services screen. The change applies at the app's next start.",
+   "label": "Start with the app"
+  },
+  "desktop_audio.device": {
+   "help": "Which sound source the helper captures. Blank captures the default output, which is what this machine plays; a value is a Linux source name of PulseAudio or PipeWire. The change applies the next time the helper starts.",
+   "label": "Capture source"
   },
   "tools.mode": {
    "help": "Whether the co-host's tools call the MCP servers you configured (live) or get canned results and call no server (mock, for testing). Live is the default; in mock mode no private data leaves this machine."

@@ -109,7 +109,8 @@ for (const c of clients) {
         for (const env of [{}, { CONTROL_TOKEN: TOKEN }] as Record<string, string>[]) {
           const r = await run(c.cmd, to(c, url), { stdin, env });
           assert.equal(r.code, 1, JSON.stringify([stdin, env]));
-          assert.match(r.stderr, /mise run config:listener-key/);
+          assert.match(r.stderr, /the app's Store page, under Settings, shows the listener key/);
+          assert.doesNotMatch(r.stderr, /mise run/);
           assert.doesNotMatch(r.stderr, /CONTROL_TOKEN/);
         }
       }

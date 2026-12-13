@@ -135,7 +135,7 @@ pub fn disposition(err: &PostError) -> Disposition {
         Disposition::Retry
     } else if *err == PostError::Status(401) {
         Disposition::Drop(format!(
-            "dropped a clip: {err}: ears refused the listener key; start the helper again so it reads the current key (mise run desktop-audio, or the pipe from mise run config:listener-key), and restart ears if the control token was set since ears started"
+            "dropped a clip: {err}: ears refused the listener key; stop the helper and start it again in the cohost app, from its Services screen, to get the current key: the key changes when the control token does, and ears takes the new one at its next start"
         ))
     } else {
         Disposition::Drop(format!("dropped a clip: {err}"))

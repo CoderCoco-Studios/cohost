@@ -48,6 +48,8 @@ export interface Api {
   lifecycle(id: string, op: "start" | "stop" | "restart", body: { mode?: "resume" | "fresh"; isolated?: boolean } | undefined, action: string): Promise<ApiResult<{ ok: boolean; detail?: string }>>;
   /** `POST /stack/(launch|stop|restart|consolidate|rebuild|reembed|reflect)`. */
   stackAction(kind: StackActionKind, action: string): Promise<ApiResult<{ ok: true; action: StackActionKind }>>;
+  /** `POST /helpers/:id/(start|stop)`, with no body (DASH-HOST-UI-082). */
+  helper(id: string, op: "start" | "stop", action: string): Promise<ApiResult<{ ok: boolean; detail?: string }>>;
   /** `POST /sink`, the audio sink's playing/done report (no token). */
   sink(report: SinkReport, opts?: { keepalive?: boolean }): Promise<ApiResult<undefined>>;
 }
@@ -126,6 +128,7 @@ export function createApi(deps: ApiDeps): Api {
     control: (body, action) => request("POST", "/control", body, { auth: "control", action }),
     lifecycle: (id, op, body, action) => request("POST", `/services/${encodeURIComponent(id)}/${op}`, body, { auth: "control", action }),
     stackAction: (kind, action) => request("POST", `/stack/${kind}`, undefined, { auth: "control", action }),
+    helper: (id, op, action) => request("POST", `/helpers/${encodeURIComponent(id)}/${op}`, undefined, { auth: "control", action }),
     sink: (report, opts) => request("POST", "/sink", report, { keepalive: opts?.keepalive }),
   };
   return api;

@@ -95,6 +95,11 @@ fn trim_slashes(v: Value, _: &mut Vec<(Vec<Seg>, String)>) -> Value {
 fn nonblank(s: &str) -> bool {
     !s.trim().is_empty()
 }
+/// A text that becomes an argument of a program the app starts: no control character (a NUL would end it, a newline would break a log line).
+// @spec CFG-SCH-122
+fn no_control(s: &str) -> bool {
+    !s.chars().any(char::is_control)
+}
 fn relative_dir(d: &str) -> bool {
     let drive = d.len() >= 2 && d.as_bytes()[0].is_ascii_alphabetic() && d.as_bytes()[1] == b':';
     !d.is_empty() && !d.starts_with('/') && !drive && !d.split(['/', '\\']).any(|seg| seg == "..")
@@ -772,6 +777,14 @@ fn build_config() -> Node {
                 ("docker_bin", choice_or(&["auto", "docker", "docker.exe"], "auto")),
             ])
             .optional(),
+        ),
+        (
+            "desktop_audio",
+            object(vec![
+                ("autostart", d_bool(false)),
+                ("device", string().max(256.0).check(no_control, "must not hold a control character").default(json!(""))),
+            ])
+            .prefault(),
         ),
         (
             "dashboard",

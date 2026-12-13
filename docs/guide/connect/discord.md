@@ -74,7 +74,7 @@ mouth:
     min_interval_ms: 20000   # at most one fallback line per 20 s on an output
 ```
 
-The `guild_id` and `voice_channel_id` shown are placeholders for your own IDs. To change a key from a terminal, use its path, such as `mise run config:set -- mouth.outputs.discord.gain_db -6`. A change applies at the service's next start, so restart it from the Services screen: `mouth` for a routing key, the connector for `connections.discord`. A change that turns one of the three services on or off applies at the next Launch.
+The `guild_id` and `voice_channel_id` shown are placeholders for your own IDs. Each key is a field of the Settings screen, under the path shown here; the Discord gain (`mouth.outputs.discord.gain_db`) can also be moved live in the Mouth lab's **Outputs**. A change applies at the service's next start, so restart it from the Services screen: `mouth` for a routing key, the connector for `connections.discord`. A change that turns one of the three services on or off applies at the next Launch.
 
 The dashboard's sink page in a browser (often an [OBS](../../start/glossary.md#obs) [Browser Source](../../start/glossary.md#browser-source)) is a different [sink](../../start/glossary.md#sink), not one of these outputs: open it wherever else you want the voice. See [OBS and the voice on stream](obs.md).
 
@@ -90,10 +90,10 @@ Listening is a list of [audio sources](../../start/glossary.md#audio-source) in 
 ## If it didn't
 
 - **`discord` shows as an `Off` row.** Its reason names what is missing: `connections.discord.enabled` is off, the credential `connections.discord.token` is not set, or the server or voice channel is empty. Fill it in (steps 5 to 7) and press Launch.
-- **`discord` stays unhealthy after a reboot, its log saying `waiting for credentials`.** [Docker](../../start/glossary.md#docker) restarted the [container](../../start/glossary.md#container), but only the dashboard or `mise run deliver` hands it the token. Start the dashboard; see [after a reboot](../operate/settings.md#after-a-reboot).
+- **`discord` stays unhealthy after a reboot, its log saying `waiting for credentials`.** [Docker](../../start/glossary.md#docker) restarted the [container](../../start/glossary.md#container), but only cohost hands it the token, when it starts and while it runs. Start cohost with `mise run app`; see [after a reboot](../operate/settings.md#after-a-reboot).
 - **It joins but nothing is heard.** Check you turned on the **Server Members** intent, that the bot has **Connect** and **Speak** in that channel, and that the guild and channel IDs are the right ones.
 - **It hears you but never speaks.** Check that `mouth` is running and that `mouth.outputs.discord.enabled` is `true`.
-- **Voice quality or joining problems.** The Discord voice path depends on native audio libraries that have not yet been run against a real Discord server. If it fails to join, read the connector's log with `mise run cohostctl -- compose logs connector-discord` and open an issue.
+- **Voice quality or joining problems.** The Discord voice path depends on native audio libraries that have not yet been run against a real Discord server. If it fails to join, read the **Why** of the `connector-discord` row on the Services screen, then the connector's log ([Reading a container's log](../../advanced/dev-setup.md#reading-a-container-s-log)), and open an issue.
 
 More cases are on the [troubleshooting page](../troubleshooting.md).
 

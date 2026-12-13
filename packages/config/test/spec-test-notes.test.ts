@@ -67,6 +67,7 @@ const EXEMPT: Record<string, string> = {
   "DASH-SRV-DOCS-013": "the content of a documentation page",
   "DASH-SRV-DOCS-014": "the content of a documentation page",
   "DASH-SRV-DOCS-015": "the content of a documentation page",
+  "DASH-SRV-DOCS-016": "the content of a documentation page",
 };
 
 function testSources(): string[] {

@@ -1,6 +1,6 @@
 ---
 title: One service on its own
-description: Isolation overrides, the mock backends, and how to start a single service from the dashboard, cohostctl or its mise task with only Redis running.
+description: Isolation overrides, the mock backends, and how to start a single service from the dashboard or its mise task with only Redis running.
 track: advanced
 verified: a86e930
 ---
@@ -11,7 +11,7 @@ Every service can run with only [Redis](../../start/glossary.md#redis) beside it
 
 ## What you need
 
-- A built workspace and Redis on `127.0.0.1:6379`. See [Developer setup](../dev-setup.md): `mise run build`, then `mise run cohostctl -- compose up -d redis`, or `mise run infra:up` for all the infrastructure.
+- A built workspace and Redis on `127.0.0.1:6379`. See [Developer setup](../dev-setup.md): `mise run build`, then start the app with `mise run app --advanced` and start `redis` on its Services screen (and the other infrastructure rows when you need them).
 - A [settings store](../../start/glossary.md#settings-store), which the first program you start creates, seeded from `config/config.example.yaml` when there is none. Every setting has a default, so the seed is fine for local runs.
 
 ## The overrides

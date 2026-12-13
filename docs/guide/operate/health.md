@@ -22,7 +22,7 @@ Every service sends a small "I am alive" message, a [heartbeat](../../start/glos
 - its **dependencies**: the things it relies on, each marked `ok`, `down` or `n/a`;
 - an optional **detail** note, such as `paused`.
 
-The dashboard watches those heartbeats and works out a verdict for each service. It reflects the same signal in `mise run cohostctl -- compose ps`, where each application [container](../../start/glossary.md#container)'s health check passes only while its heartbeat is fresh.
+The dashboard watches those heartbeats and works out a verdict for each service. Docker sees the same signal: each application [container](../../start/glossary.md#container)'s health check passes only while its heartbeat is fresh.
 
 ## The states
 
@@ -105,6 +105,6 @@ After **Launch**, the **Services** screen fills up: every row turns `up` within 
 ## If it didn't
 
 - Everything `unknown`: nothing has been started, or the dashboard cannot reach Redis (the bus). Press **Launch**, and see [Starting and stopping](start-stop.md).
-- Services stay `degraded` with `waiting for credentials`: start the dashboard with `mise run app`, or run `mise run deliver`.
+- Services stay `degraded` with `waiting for credentials`: start cohost with `mise run app`, which hands every running service its credentials when it starts.
 - One service `down` or `crash-looping`: see [Troubleshooting](../troubleshooting.md), then read that service's logs.
 - Services `degraded` with a `down` dependency: that dependency is the thing to fix. A hook that is `down` means its model server is not reachable; see [Choose a model](../tune/model.md).

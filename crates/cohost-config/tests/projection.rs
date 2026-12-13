@@ -215,7 +215,7 @@ fn an_isolation_override_applies_only_to_a_held_section() {
     assert!(loaded.config.get("llm").is_none());
 }
 
-// @spec CFG-LOAD-001
+// @spec CFG-LOAD-001, CORE-SCH-008
 #[test]
 fn the_rule_across_two_brain_sections_runs_only_where_both_are_held() {
     let dir = tempfile::tempdir().unwrap();

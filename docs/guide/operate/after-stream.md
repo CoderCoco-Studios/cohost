@@ -12,15 +12,15 @@ When the stream ends you do not have to do anything but press Stop. Two optional
 ## What you need
 
 - A co-host that ran for a while with real [memory](../tune/memory.md). In [mock mode](../../start/glossary.md#mock-mode) the memory is not kept, so the passes have nothing to work on.
-- The stack still up for the reflection pass. A [Stop](start-stop.md) comes before the consolidation pass.
+- The `memory` service stopped for the reflection pass, or the whole stack: both passes run as one-shot jobs beside it. A [Stop](start-stop.md) comes before the consolidation pass.
 
 ## The reflection pass
 
 Reflection lets the co-host update its own [personality](../tune/personality.md). It reads what was said since the last reflection (up to 600 memories, oldest first), asks the [language model](../../start/glossary.md#llm) for three to six short bullet points about what it learned, and adds them under a dated heading in the personality's `## Learned` section.
 
-Run it while the stack is up: on the dashboard's **Services** screen, press **Run reflection pass**.
+Run it from the dashboard's **Services** screen: stop the `memory` service (**Stop** on its row; the button waits with **Stop the memory service first** until you do), then press **Run reflection pass** under **Memory maintenance** in the **Stack** card and confirm. The Persona lab's **Reflection** section has the same button. It can take up to 30 minutes.
 
-It runs once as the memory service, with the memory service's settings and credentials, and reaches the database and models the stack's [containers](../../start/glossary.md#container) run. The pass does not write the personality itself: it leaves its new text in an outbox, and the dashboard stores it in the [settings store](settings.md#where-your-settings-live) when the pass ends well, or at its next start if the pass was cut short. If you edited the personality between the pass reading it and the outbox being stored, your edit wins: the bullets are not stored, and a warning says so.
+It runs once as a one-shot [container](../../start/glossary.md#container) of the memory service, with the memory service's settings and credentials, and reaches the database and models the stack's containers run. The pass does not write the personality itself: it leaves its new text in an outbox, and the dashboard stores it in the [settings store](settings.md#where-your-settings-live) when the pass ends well, or at its next start if the pass was cut short. If you edited the personality between the pass reading it and the outbox being stored, your edit wins: the bullets are not stored, and a warning says so.
 
 The pass is careful about when to do nothing:
 
@@ -56,11 +56,11 @@ Two places show what the co-host kept:
 
 ## How you know it worked
 
-- Reflection printed its bullets, and the personality (on the dashboard, or `mise run config:personality`) has a new dated block under `## Learned`.
-- Consolidation finished with exit code 0, or the dashboard stack panel shows `consolidate: ok`.
+- The **Stack** card says `Reflection finished`, and the personality (**Settings**, **Personality**) has a new dated block under `## Learned`.
+- The **Stack** card says `Consolidation finished`.
 
 ## If it didn't
 
 - Reflection says it did nothing: that is usually the rule about fewer than 5 new memories. Run a longer stream first.
-- The command cannot connect to the database: the stack is not up. See [Starting and stopping](start-stop.md).
+- The card says `Reflection failed` or `Consolidation failed` with a reason: read it. A pass that cannot reach the database usually means [Docker](../../start/glossary.md#docker) is not running. See [Starting and stopping](start-stop.md).
 - Anything else: [Troubleshooting](../troubleshooting.md).

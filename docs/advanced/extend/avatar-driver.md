@@ -87,4 +87,4 @@ Two details matter for what you write. `connect` and `disconnect` bracket the ti
 - **The avatar service logs `udp-json send failed`.** The host or port is wrong, or the address does not resolve. The driver logs the reason and keeps going, so the service stays up; fix the address in the settings and restart it.
 - **cohost refuses to start with an `avatar.driver` error.** The name is missing from the list in `packages/config/src/schema.ts`. The config schema rejects any value it does not list.
 - **Packets arrive but the model does not change expression.** The map has no entry for that emotion, so the canonical name went out. Add it to your emotion map, as step 3 does.
-- **Nothing arrives and nothing is logged.** UDP never says whether anyone is listening. Check that the service picked the driver (`mise run config:get -- avatar.driver`) and that your program listens on the port from the settings.
+- **Nothing arrives and nothing is logged.** UDP never says whether anyone is listening. Check that the service picked the driver (`avatar.driver` on the Settings screen's Avatar page) and that your program listens on the port from the settings.

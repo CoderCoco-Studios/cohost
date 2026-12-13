@@ -16,7 +16,7 @@ Your co-host is whoever its personality says it is. The personality is one plain
 
 ## Where it lives
 
-The personality lives in the [settings store](../operate/settings.md#where-your-settings-live), with every other setting. When the installer creates the store, it starts the personality from the committed example, `config/personality.example.md`. From then on the personality is yours: pulling new code never changes it, and editing the example changes nothing.
+The personality lives in the [settings store](../operate/settings.md#where-your-settings-live), with every other setting. When cohost's first start creates the store, it starts the personality from the committed example, `config/personality.example.md`. From then on the personality is yours: pulling new code never changes it, and editing the example changes nothing.
 
 Edit it on the dashboard, or from a terminal (both below). The example is a good map of what goes in:
 
@@ -53,12 +53,12 @@ If the dashboard asks for a token in the Access dialog, it is the control token 
 
 At the end of the personality is `## Learned`. After a stream you can run a reflection pass that reads what the co-host heard and said, asks the language model for three to six short bullet points about what it learned, and adds them under a dated heading such as `### 2026-11-15`. Next time the co-host reads its personality, those bullets are part of it.
 
-You are in charge of that section: delete lines you do not like, rewrite the ones that are almost right, or empty it, in the dashboard's editor or with `mise run config:personality -- --edit`. It is just text. If you edit the personality while a reflection pass is running, your edit wins and that pass's bullets are not stored. [After a stream](../operate/after-stream.md) shows how to run the pass and why you might skip it.
+You are in charge of that section: delete lines you do not like, rewrite the ones that are almost right, or empty it, in the dashboard's editor. It is just text. If you edit the personality while a reflection pass is running, your edit wins and that pass's bullets are not stored. [After a stream](../operate/after-stream.md) shows how to run the pass and why you might skip it.
 
 ## How you know it worked
 
 - After **Save** the co-host's next lines follow the new instructions. Try it with **Pretend to be a viewer** in the Nerves lab or **Give it something to react to** in the Thinking lab, described in the [dashboard tour](../operate/dashboard.md).
-- `mise run config:personality` prints your change.
+- The editor (**Settings**, **Personality**) shows your change after a reload of the page.
 
 ## If it didn't
 

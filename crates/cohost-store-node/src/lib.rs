@@ -1,7 +1,8 @@
 //! The napi wrapper of `cohost-store`: it converts between napi values and the functions of the pure crate and holds no logic of its own
 //! (CORE-LAY-003). A failure is thrown as an error whose message is the JSON of `json_api::error_json` (CORE-BND-002). The store is the one
 //! object that stays live across the boundary (CORE-BND-001); calls on it run one at a time in call order (CORE-BND-010), and a call on a
-//! closed handle fails as kind `closed` (CORE-BND-008). A bearer check is settled from its checker's own thread through a deferred
+//! closed handle fails as kind `closed` (CORE-BND-008). A handle that was never closed is closed when it is collected and when the
+//! process exits (CORE-BND-009). A bearer check is settled from its checker's own thread through a deferred
 //! promise, so it takes no thread of Node's shared pool (STORE-TOK-006).
 
 use std::path::Path;
@@ -13,6 +14,7 @@ use cohost_store::json_api::{self as api, Sink};
 use cohost_store::projection::ProjectionUnit;
 use cohost_store::store::Store;
 use cohost_store::token::{BearerChecker, BearerResult, NewToken};
+use cohost_store::turns::Turns;
 use napi::bindgen_prelude::{AsyncTask, Object};
 use napi::{Env, Error, JsDeferred, Result, Status, Task};
 use napi_derive::napi;
@@ -95,9 +97,55 @@ fn promised(env: &Env) -> Result<(Settle, Object<'_>)> {
     Ok((Settle(deferred), promise))
 }
 
+/// A store as its handle and the jobs of its calls share it: `None` once it is closed.
+type Shared = Mutex<Option<Store>>;
+
 /// The bearer checkers of each Node environment, by the environment's address, and the environments that have a cleanup hook.
 static CHECKERS: Mutex<Vec<(usize, Weak<BearerChecker>)>> = Mutex::new(Vec::new());
 static HOOKED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+/// The open stores of each Node environment, by the environment's address, which the cleanup hook closes (CORE-BND-009).
+static STORES: Mutex<Vec<(usize, Weak<Shared>)>> = Mutex::new(Vec::new());
+
+/// Closes the open stores of one Node environment, or of every one. Closing a store rolls back a transaction it had open; a call
+/// still running finishes first.
+fn close_stores(env: Option<usize>) {
+    let open: Vec<Arc<Shared>> = {
+        let mut all = lock(&STORES);
+        let open = all
+            .iter()
+            .filter(|(e, _)| env.is_none_or(|id| *e == id))
+            .filter_map(|(_, s)| s.upgrade())
+            .collect();
+        all.retain(|(e, _)| env.is_some_and(|id| *e != id));
+        open
+    };
+    for store in open {
+        lock(&store).take();
+    }
+}
+
+/// What the C library runs when the process exits: `process.exit`, and a signal Node turns into one, end the process without
+/// tearing its environment down, so no cleanup hook runs.
+extern "C" fn close_every_store() {
+    close_stores(None);
+}
+
+/// Notes an open store, so that it is closed when the process exits by any path Node handles: a normal exit tears the environment
+/// down and runs its cleanup hook, and every other exit runs `close_every_store`.
+// @spec CORE-BND-009
+fn close_at_exit(env: &Env, store: &Arc<Shared>) {
+    static AT_EXIT: std::sync::Once = std::sync::Once::new();
+    AT_EXIT.call_once(|| {
+        // SAFETY: `atexit` takes a function of the C calling convention that takes nothing, returns nothing and never unwinds;
+        // `close_every_store` is one, and it is a static item, so it outlives the process's exit.
+        unsafe {
+            libc::atexit(close_every_store);
+        }
+    });
+    let mut all = lock(&STORES);
+    all.retain(|(_, s)| s.strong_count() > 0);
+    all.push((env.raw() as usize, Arc::downgrade(store)));
+}
 
 /// A bearer checker that is stopped when its Node environment is torn down, so no thread of it outlives the environment
 /// (STORE-TOK-006).
@@ -126,6 +174,7 @@ fn new_checker(env: &Env) -> Result<Arc<BearerChecker>> {
             for checker in mine {
                 checker.stop();
             }
+            close_stores(Some(id));
         })?;
         hooked.push(id);
     }
@@ -141,16 +190,22 @@ pub fn version() -> String {
 /// The open settings store.
 #[napi]
 pub struct StoreHandle {
-    inner: Arc<Mutex<Option<Store>>>,
+    inner: Arc<Shared>,
+    /// The line of this handle's calls: each runs when the calls made before it have ended (CORE-BND-010).
+    turns: Arc<Turns>,
     checker: Arc<BearerChecker>,
     out: Sink,
 }
 
 impl StoreHandle {
+    /// Runs a call on the open store when the calls made before it have ended; a closed handle fails as `closed`.
+    // @spec CORE-BND-008, CORE-BND-010
     fn with<T>(
         &self,
         f: impl FnOnce(&mut Store) -> std::result::Result<T, StoreError>,
     ) -> Result<T> {
+        let turn = self.turns.take();
+        turn.wait();
         let mut guard = lock(&self.inner);
         match guard.as_mut() {
             Some(s) => f(s).map_err(fail),
@@ -173,9 +228,13 @@ impl StoreHandle {
         };
         let opts = api::options_from_json(&options, &out).map_err(|e| failed(e, &out))?;
         let store = Store::open(&opts).map_err(|e| failed(e, &out))?;
+        let inner = Arc::new(Mutex::new(Some(store)));
+        let checker = new_checker(env)?;
+        close_at_exit(env, &inner);
         Ok(Self {
-            inner: Arc::new(Mutex::new(Some(store))),
-            checker: new_checker(env)?,
+            inner,
+            turns: Turns::new(),
+            checker,
             out,
         })
     }
@@ -189,6 +248,8 @@ impl StoreHandle {
     /// Closes the store; a second close does nothing, and a call that was running finishes first.
     #[napi]
     pub fn close(&self) {
+        let turn = self.turns.take();
+        turn.wait();
         lock(&self.inner).take();
     }
 
@@ -332,6 +393,8 @@ impl StoreHandle {
     #[napi]
     pub fn check_bearer<'env>(&self, env: &'env Env, value: String) -> Result<Object<'env>> {
         let (settle, promise) = promised(env)?;
+        let turn = self.turns.take();
+        turn.wait();
         let verifier = match lock(&self.inner).as_ref().map(Store::verifier_text) {
             Some(Ok(verifier)) => verifier,
             Some(Err(e)) => {
@@ -346,13 +409,16 @@ impl StoreHandle {
                 return Ok(promise);
             }
         };
-        let (inner, verified) = (self.inner.clone(), value.clone());
+        drop(turn);
+        let (inner, turns, verified) = (self.inner.clone(), self.turns.clone(), value.clone());
         self.checker.submit(verifier, value, move |r| {
             settle.settle(r.and_then(|r| {
-                if r == BearerResult::Ok
-                    && let Some(s) = lock(&inner).as_mut()
-                {
-                    s.adopt_listener_key(&verified)?;
+                if r == BearerResult::Ok {
+                    let turn = turns.take();
+                    turn.wait();
+                    if let Some(s) = lock(&inner).as_mut() {
+                        s.adopt_listener_key(&verified)?;
+                    }
                 }
                 Ok(answer(r))
             }));
@@ -414,12 +480,15 @@ impl StoreHandle {
     /// Takes a backup off the Node thread; resolves with the file written.
     #[napi]
     pub fn backup(&self, keep: Option<String>) -> AsyncTask<JsonTask> {
-        let inner = self.inner.clone();
-        job(move || match lock(&inner).as_ref() {
-            Some(s) => s
-                .backup(keep.as_deref().map(Path::new))
-                .map(|p| p.to_string_lossy().into_owned()),
-            None => Err(StoreError::new("closed", "the settings store is closed")),
+        let (inner, turn) = (self.inner.clone(), self.turns.take());
+        job(move || {
+            turn.wait();
+            match lock(&inner).as_ref() {
+                Some(s) => s
+                    .backup(keep.as_deref().map(Path::new))
+                    .map(|p| p.to_string_lossy().into_owned()),
+                None => Err(StoreError::new("closed", "the settings store is closed")),
+            }
         })
     }
 
@@ -518,8 +587,9 @@ impl StoreHandle {
     /// Imports a plan: validates, takes a backup unless `dry_run`, writes. Resolves with `{result, summary}`.
     #[napi]
     pub fn import_plan(&self, plan: String, dry_run: bool) -> AsyncTask<JsonTask> {
-        let inner = self.inner.clone();
+        let (inner, turn) = (self.inner.clone(), self.turns.take());
         job(move || {
+            turn.wait();
             let plan = ImportPlan::from_json(&api::parse(&plan, "the import plan")?)?;
             match lock(&inner).as_mut() {
                 Some(s) => {

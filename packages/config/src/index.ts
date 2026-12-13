@@ -24,10 +24,9 @@ export {
 export { OLLAMA_MODEL_SECTIONS } from "./models.js";
 export { outboxPath, writePersonalityOutbox, readPersonalityOutbox, sha256Hex, type PersonalityOutbox } from "./outbox.js";
 /**
- * The YAML reader and writer of this package, for `@cohost/store`'s export and import, which depends on no package outside the
- * workspace (settings-store STORE-PKG-002).
+ * The crate's YAML reader and writer, for the tests and scripts that read the example files and an export as the loader does.
  */
-export { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+export { nativeParseYaml as parseYaml, nativeDumpYaml as stringifyYaml } from "./native.js";
 
 /**
  * The JSON text of the napi boundary, written and read with the markers of the numbers JSON cannot write, for `@cohost/store`'s

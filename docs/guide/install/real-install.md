@@ -1,6 +1,6 @@
 ---
 title: Install for real
-description: Run the installer, save the recovery key and control token, start the dashboard, enter your settings and credentials on its Settings screen and launch the real stack with real models.
+description: Run the installer, start cohost, finish first-run setup in its window (the control token and the recovery key), enter your settings and credentials on the Settings screen and launch the real stack with real models.
 track: simple
 verified: a86e930
 ---
@@ -13,7 +13,7 @@ By the end of this page you will have the real stack running: a language model a
 
 - A working [mock-mode run](first-run.md), or at least a machine that meets [What you need](prerequisites.md).
 - If you did the mock run, there is nothing to undo: the real run starts every service without the **Isolated** option, so each one uses its real backend.
-- Good internet and patience. The installer downloads [container](../../start/glossary.md#container) images and the default models, several gigabytes in all.
+- Good internet and patience. The first Launch downloads the [container](../../start/glossary.md#container) images and the default models, several gigabytes in all.
 
 ## Steps
 
@@ -24,27 +24,27 @@ By the end of this page you will have the real stack running: a language model a
    cd cohost
    ```
 
-2. Run the installer without options, so it also pulls the images and the models.
+2. Run the installer. It takes no option.
 
    ```bash
    ./scripts/install.sh
    ```
 
-   This installs [Docker](../../start/glossary.md#docker) and mise if they are missing, installs the project's Node, pnpm, Rust, Zig and Python through mise, builds the code and the connection to the [bus](../../start/glossary.md#bus), and downloads the images and models. If it installs Docker, it stops and asks you to log out and back in; do that and run it again. [What you need](prerequisites.md#what-the-installer-does) lists every step. Along the way it sets up three things you need to know about:
+   This installs [Docker](../../start/glossary.md#docker) and mise if they are missing, installs the project's Node, pnpm, Rust, Zig and Python through mise, and builds the code, the connection to the [bus](../../start/glossary.md#bus) and the app. It downloads no image and no model and starts nothing. If it installs Docker, it stops and asks you to log out and back in; do that and run it again. [What you need](prerequisites.md#what-the-installer-does) lists every step. When it finishes, open a new terminal, so mise is active there.
 
-   - **The [settings store](../../start/glossary.md#settings-store)**, `data/store/cohost.db`, seeded with the default settings, personality and avatar expressions from the examples in `config/`. Every setting and credential lives here; you change them on the dashboard, never by editing a file.
-   - **The [master key](../../start/glossary.md#master-key)**, which encrypts your credentials in the store. It lives in your home folder, outside the checkout. When it is made, the installer prints its [recovery key](../../start/glossary.md#recovery-key) once. Save it in your password manager: it is the only way to get your credentials back if the key file is lost. See [the recovery key](../operate/settings.md#the-recovery-key).
-   - **The [control token](../../start/glossary.md#control-token)**, cohost's one lock: the password the dashboard asks for. The installer makes one and prints it once. Save it in your password manager too; the store keeps only a check value, so no file on the machine holds it. If you lose it, `mise run config:token` makes a new one.
-
-   Running the installer again keeps the store, the key and the token you have, and prints neither again. Backups of the store and moving to a new machine are on [Settings, backups and recovery](../operate/settings.md).
-
-3. Start cohost. It is the one program you start yourself, and you start it before anything else. The first time, and the first time after you update cohost, it builds the app in a container, which takes minutes.
+3. Start cohost. It is the one program you start yourself, and the one command you type from here on. The first time, and the first time after you update cohost, it builds the app in a container, which takes minutes.
 
    ```bash
    mise run app
    ```
 
-4. The dashboard opens in a window, already unlocked, so it never asks for the token. If no window can open, cohost runs without one and prints an [unlock link](../../start/glossary.md#unlock-link) (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`; it works once, within 10 minutes), which opens the dashboard in your browser with that browser unlocked. You can also open the dashboard at `http://localhost:<dashboard.port>` yourself: `http://localhost:3000` unless you changed the `dashboard.port` setting. Enter the control token from your password manager when the Access dialog asks. `mise run dashboard:unlock` prints a fresh link while cohost runs.
+4. Finish first-run setup in the window that opens. If you did the [mock-mode run](first-run.md) you have done this already, and the window opens on the dashboard instead. The first start sets up three things you need to know about:
+
+   - **The [settings store](../../start/glossary.md#settings-store)**, `data/store/cohost.db`, seeded with the default settings, personality and avatar expressions from the examples in `config/`. Every setting and credential lives here; you change them on the dashboard, never by editing a file.
+   - **The [control token](../../start/glossary.md#control-token)**, cohost's one lock: what a browser other than the cohost window must give before it may change anything. On the **Set up cohost** screen, under **Control token**, leave **Generate a token** chosen and press **Set** (or choose **Use my own** and type one of at least 32 characters, twice). A generated token is shown once. Save it in your password manager; the store keeps only a check value, so no file on the machine holds it.
+   - **The [master key](../../start/glossary.md#master-key)**, which encrypts your credentials in the store. It lives in your home folder, outside the checkout. The same screen shows its [recovery key](../../start/glossary.md#recovery-key) under **Recovery key**. Save it in your password manager too, then press **I have saved it**: it is the only way to get your credentials back if the key file is lost. See [the recovery key](../operate/settings.md#the-recovery-key).
+
+   Press **Finish**. The dashboard starts in the same window, already unlocked, so it never asks for the token there. If no window can open, cohost runs without one and prints an [unlock link](../../start/glossary.md#unlock-link) (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`; it works once, within 10 minutes). Open it in a browser on the same machine: that browser stands in for the window, setup included. Any other browser opens the dashboard at `http://localhost:<dashboard.port>` (`http://localhost:3000` unless you changed the `dashboard.port` setting) and asks for the control token in its Access dialog. Backups of the store and moving to a new machine are on [Settings, backups and recovery](../operate/settings.md).
 
 5. Enter your settings on the **Settings** screen. Everything has working defaults; these are the ones you will usually look at first:
 
@@ -55,11 +55,11 @@ By the end of this page you will have the real stack running: a language model a
    | `ears.stt_model` | Hearing | The speech-to-text model name | Rarely. |
    | `chat.twitch.channel`, `connections.discord.*`, `vision.obs.*`, `avatar.*` | Chat, Discord, Vision, Avatar | Your accounts and apps | Fill each in on its own page under Connect. |
 
-   Each section has a Save button, and a value you saved is marked `saved`. Credentials (tokens, API keys, the OBS password) sit in the same sections as write-only fields: each shows **Set** or **Not set**, never the value, and is kept encrypted in the store. The Connect pages say which ones each account needs. From a shell, `mise run config:set -- cohost.name Coco` sets a setting and `mise run config:secret -- <path>` asks for a credential without showing it; [Settings, backups and recovery](../operate/settings.md) has every command.
+   Each section has a Save button, and a value you saved is marked `saved`. Credentials (tokens, API keys, the OBS password) sit in the same sections as write-only fields: each shows **Set** or **Not set**, never the value, and is kept encrypted in the store. The Connect pages say which ones each account needs. [Settings, backups and recovery](../operate/settings.md) covers the store behind the screen.
 
    [Configuration](../../advanced/reference/config.md) lists every setting, and the Tune pages explain the ones you will actually want.
 
-6. Press **Launch**. The first Launch pulls anything the installer did not and the models through the `models` service, so it can take a while. Every later Launch rebuilds the images, which is quick when nothing changed. A setting you change later applies when the service that reads it next starts: the Settings screen names those services and offers to restart them.
+6. Press **Launch**, on the Services screen. The first Launch pulls the images, and the models through the `models` service, so it takes a long while; the **Stack** card shows the phase it is in and its build log. Every later Launch rebuilds the images, which is quick when nothing changed. A setting you change later applies when the service that reads it next starts: the Settings screen names those services and offers to restart them.
 
 7. Press **Audio off** in the header (it then reads **Audio on**) so your browser may play sound.
 
@@ -105,8 +105,9 @@ Real model, real voice, real me. Try not to get attached. I will remember it if 
 - **Launch fails or `models` exits with an error.** A model download failed, usually the network. Check your connection and press Launch again. The models are the ones the `llm.model`, `llm.embed_model` and `vision.model` settings name; a failed download of a [hook](../../start/glossary.md#hook) model is only a warning.
 - **A service shows `degraded`.** That usually means it is waiting for an account you have not filled in. Fill it in on its Connect page (the setting or credential on the **Settings** screen), then restart that service from the Services screen.
 - **Replies are very slow.** There is no GPU, or the model is too big for it. Pick a smaller `llm.model`; see [choose a model](../tune/model.md).
-- **The dashboard refuses to start, naming `CONTROL_TOKEN`.** Either no control token is set, so run `mise run config:token` and save the token it prints, or the shell that started it defines `CONTROL_TOKEN`, for example from a shell profile, which the dashboard refuses: the token belongs only in your password manager, so remove that variable. See [troubleshooting](../troubleshooting.md#the-dashboard-will-not-start-mentioning-control-token).
-- **Services show `waiting for credentials` after a reboot.** Docker restarted them, and they wait until the dashboard hands them their credentials. Start the dashboard, or run `mise run deliver`. See [after a reboot](../operate/settings.md#after-a-reboot).
+- **The dashboard refuses to start, naming `CONTROL_TOKEN`.** The shell that started it defines `CONTROL_TOKEN`, for example from a shell profile, which the dashboard refuses: the token belongs only in your password manager, so remove that variable. See [troubleshooting](../troubleshooting.md#the-dashboard-will-not-start-mentioning-control-token).
+- **The window shows Set up cohost again.** The store holds no control token yet: setup was not finished. Set the token and press **Finish**.
+- **Services show `waiting for credentials` after a reboot.** Docker restarted them, and they wait until cohost hands them their credentials. Start cohost with `mise run app`: it delivers them when it starts. See [after a reboot](../operate/settings.md#after-a-reboot).
 
 More cases are on the [troubleshooting page](../troubleshooting.md).
 

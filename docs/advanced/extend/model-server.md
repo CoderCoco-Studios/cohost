@@ -89,7 +89,7 @@ The settings are these three, shown here with the stub's address. Set them on th
 - `llm.model`: `stub`
 - `llm.provider`: `openai`
 
-`model` is the name the server knows its model by, and the stub accepts any. A real server wants its own model id there. When the server needs a key, set the credential `llm.openai.api_key` on the Settings screen or with `mise run config:secret -- llm.openai.api_key`, as [Choose a model](../../guide/tune/model.md) describes. From inside a [container](../../start/glossary.md#container) the services cannot reach your machine as `127.0.0.1`; use `host.docker.internal` in the address instead. Then restart the services that read the `llm` section: `cortex`, `memory`, `salience` and `affect`, and `eyes` when `vision.provider` is `openai`.
+`model` is the name the server knows its model by, and the stub accepts any. A real server wants its own model id there. When the server needs a key, set the credential `llm.openai.api_key` on the Settings screen, as [Choose a model](../../guide/tune/model.md) describes. From inside a [container](../../start/glossary.md#container) the services cannot reach your machine as `127.0.0.1`; use `host.docker.internal` in the address instead. Then restart the services that read the `llm` section: `cortex`, `memory`, `salience` and `affect`, and `eyes` when `vision.provider` is `openai`.
 
 ## How you know it worked
 

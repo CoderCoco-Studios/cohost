@@ -141,7 +141,7 @@ A packaged program that runs in isolation from the rest of your machine, with ev
 
 ### control token {#control-token}
 
-cohost's one lock: a long random password that every control on the [dashboard](#dashboard) and every command that changes something asks for. `mise run config:token` makes one and prints it once, so it lives in your password manager; the [settings store](#settings-store) keeps only a check value that can tell the right token from a wrong one, never the token itself. An [unlock link](#unlock-link) unlocks a browser without typing it. See [Settings, backups and recovery](../guide/operate/settings.md).
+cohost's one lock: a long random password that every control on the [dashboard](#dashboard) asks for in a browser. You set it on the setup screen at first run, which shows a generated one once, so it lives in your password manager; the cohost window needs none and replaces a lost one; the [settings store](#settings-store) keeps only a check value that can tell the right token from a wrong one, never the token itself. An [unlock link](#unlock-link) unlocks a browser without typing it. See [Settings, backups and recovery](../guide/operate/settings.md).
 
 ### cortex {#cortex}
 
@@ -233,7 +233,7 @@ A database. cohost uses it, in a [container](#container), to keep memories and v
 
 ### recovery key {#recovery-key}
 
-The text of the [master key](#master-key), printed once when the key is made. Keep it in your password manager: it is the only way to get your stored credentials back if the key file is lost, and `mise run config:key -- --restore` writes the key file again from it. See [Settings, backups and recovery](../guide/operate/settings.md#the-recovery-key).
+The text of the [master key](#master-key), shown on the setup screen at first run and, in the cohost window, on the Settings screen's Store page. Keep it in your password manager: it is the only way to get your stored credentials back if the key file is lost, and the recovery screen writes the key file again from it. See [Settings, backups and recovery](../guide/operate/settings.md#the-recovery-key).
 
 ### Redis {#redis}
 
@@ -253,7 +253,7 @@ How much an [event](#event) deserves a reaction. The `salience` [brain region](#
 
 ### settings store {#settings-store}
 
-The one database file, `data/store/cohost.db` in the checkout, that holds every cohost setting, the personality, the avatar's expression map and every credential (the credentials encrypted with the [master key](#master-key)). You change it on the [dashboard](#dashboard)'s Settings screen or with the `mise run config:*` commands, never by editing a file. See [Settings, backups and recovery](../guide/operate/settings.md).
+The one database file, `data/store/cohost.db` in the checkout, that holds every cohost setting, the personality, the avatar's expression map and every credential (the credentials encrypted with the [master key](#master-key)). You change it on the [dashboard](#dashboard)'s Settings screen, never by editing a file. See [Settings, backups and recovery](../guide/operate/settings.md).
 
 ### sink {#sink}
 
@@ -273,7 +273,7 @@ Text-to-speech: turning written words into spoken audio. cohost uses [Kokoro](#k
 
 ### unlock link {#unlock-link}
 
-A one-time address the [dashboard](#dashboard) prints to its terminal each time cohost starts without a window (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`). Opening it within 10 minutes unlocks that browser, so you never type the [control token](#control-token) there. `mise run dashboard:unlock` prints a fresh one.
+A one-time address that unlocks one browser. The cohost window, or any unlocked browser, makes one (Access, "Unlock another browser"), and cohost prints one to its terminal each time it starts without a window (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`). Opening it within 10 minutes unlocks that browser, so you never type the [control token](#control-token) there.
 
 ### valence and arousal {#valence-arousal}
 

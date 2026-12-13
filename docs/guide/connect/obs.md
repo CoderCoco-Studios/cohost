@@ -58,7 +58,7 @@ Use this when OBS runs on the same computer as the dashboard.
    http://localhost:3000/?sink=1
    ```
 
-   The port is the setting `dashboard.port`, in the Settings screen's **Dashboard** section (or `mise run config:get -- dashboard.port`).
+   The port is the setting `dashboard.port`, in the Settings screen's **Dashboard** section.
 
 3. Tick **Control audio via OBS**.
 
@@ -76,7 +76,7 @@ Use this when OBS runs on a different computer (a gaming PC, say) from the one r
    http://<ai-pc-ip>:3001/?sink=1
    ```
 
-   Replace `<ai-pc-ip>` with the AI PC's IP address, such as `192.168.1.20`. To use the computer's name instead (`http://streampc:3001/?sink=1`), add the name to the setting `dashboard.allowed_hosts`: the **Allowed host names** field in the Settings screen's **Dashboard** section, or `mise run config:set -- dashboard.allowed_hosts "[streampc]"`. Then restart the dashboard, because the setting applies at its next start. The dashboard answers every other name with a refusal, because a web page you visit could otherwise pose as the dashboard under a name it controls, and an IP address cannot be posed as. Port 3001 is the setting `dashboard.lan_port`. It serves only the sink page and its files, the live feed, the audio and the playback reports, never the controls, so it is safe to reach from the network.
+   Replace `<ai-pc-ip>` with the AI PC's IP address, such as `192.168.1.20`. To use the computer's name instead (`http://streampc:3001/?sink=1`), add the name to the setting `dashboard.allowed_hosts`: the **Allowed host names** field in the Settings screen's **Dashboard** section. Then restart the dashboard, because the setting applies at its next start. The dashboard answers every other name with a refusal, because a web page you visit could otherwise pose as the dashboard under a name it controls, and an IP address cannot be posed as. Port 3001 is the setting `dashboard.lan_port`. It serves only the sink page and its files, the live feed, the audio and the playback reports, never the controls, so it is safe to reach from the network.
 
 3. Tick **Control audio via OBS**.
 

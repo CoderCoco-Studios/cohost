@@ -39,7 +39,7 @@ No. Discord is one way to carry voice in and out. For a stream you can use the d
 
 ## Can I give it a different voice?
 
-Yes. Set `voice.voice` to another voice name on the **Settings** screen (Voice), or with `mise run config:set -- voice.voice <name>`, and restart the voice service; the speed is `voice.speed`. Everything about its character, as opposed to its sound, lives in the [personality](tune/personality.md).
+Yes. Set `voice.voice` to another voice name on the **Settings** screen (Voice), and restart the voice service; the speed is `voice.speed`. Everything about its character, as opposed to its sound, lives in the [personality](tune/personality.md).
 
 ## Can I rename it, or change what it calls me?
 
@@ -59,7 +59,7 @@ Yes, with the optional screenshot sense, which looks at a source in OBS every fe
 
 ## Why is it slow to answer?
 
-Each reply passes through hearing, deciding, writing and speaking, and the writing step dominates. A bigger model or a slower GPU takes longer. `mise run cohostctl latency` prints how long each stage took over recent history, which shows where the time goes. A smaller or hosted model is the usual cure; see [Choose a model](tune/model.md).
+Each reply passes through hearing, deciding, writing and speaking, and the writing step dominates. A bigger model or a slower GPU takes longer. The Spine lab's **Latency** section, on the Body page, shows how long each stage took over the newest [events](../start/glossary.md#event) on the [bus](../start/glossary.md#bus) (press **Refresh**), which shows where the time goes. A smaller or hosted model is the usual cure; see [Choose a model](tune/model.md).
 
 ## Is it safe to open the dashboard to other computers?
 
@@ -67,7 +67,7 @@ Only the sink page (the audio for a second PC's OBS) listens on the network, on 
 
 ## Where are my files?
 
-- `data/store/cohost.db`: the [settings store](../start/glossary.md#settings-store), one database file with your settings, personality, avatar expressions and credentials (the credentials encrypted). Git ignores it. Change it on the **Settings** screen or with the `mise run config:*` commands, never by hand.
+- `data/store/cohost.db`: the [settings store](../start/glossary.md#settings-store), one database file with your settings, personality, avatar expressions and credentials (the credentials encrypted). Git ignores it. Change it on the **Settings** screen, never by hand.
 - `~/.config/cohost/master.key`: the [master key](../start/glossary.md#master-key) that encrypts those credentials, kept in your home folder, outside the checkout. Never share it; its text is the [recovery key](../start/glossary.md#recovery-key) you saved when it was made.
 - `data/store/backups/`: the store's automatic backups, the ten newest. They hold credentials only encrypted, so they need the master key.
 - `data/`: everything else the co-host must remember between runs, such as refreshed Twitch tokens (encrypted) and the logs. It is always `data/` in the checkout.

@@ -29,13 +29,13 @@ Mock mode means my answers are canned echoes and my voice is silence. Think of i
    cd cohost
    ```
 
-2. Run the installer. It installs what is missing, including mise and the project's toolchains (see [what the installer does](prerequisites.md#what-the-installer-does)), builds the code and the connection to the [bus](../../start/glossary.md#bus), and creates the [settings store](../../start/glossary.md#settings-store) with the default settings. If it installs [Docker](../../start/glossary.md#docker) for you, it will ask you to log out and back in and run it again.
+2. Run the installer. It installs what is missing, including mise and the project's toolchains (see [what the installer does](prerequisites.md#what-the-installer-does)), and builds the code, the connection to the [bus](../../start/glossary.md#bus) and the app. It takes no option and starts nothing. If it installs [Docker](../../start/glossary.md#docker) for you, it will ask you to log out and back in and run it again.
 
    ```bash
-   ./scripts/install.sh --no-pull
+   ./scripts/install.sh
    ```
 
-   On the way it prints two things once: the [recovery key](../../start/glossary.md#recovery-key) of the store's [master key](../../start/glossary.md#master-key), and the [control token](../../start/glossary.md#control-token), cohost's one lock. Save both in your password manager now. You will not see them again, and the try-out needs neither, but the real install does.
+   When it finishes, open a new terminal, so mise is active there.
 
    <details>
    <summary>Already have Docker and mise?</summary>
@@ -48,7 +48,7 @@ Mock mode means my answers are canned echoes and my voice is silence. Think of i
    mise install
    ```
 
-   The app's setup, at its first start, creates the settings store, seeded with the defaults, along with the master key, and sets the control token; it shows the recovery key and the token once. Save both in your password manager. Run no separate build: each task installs the packages it needs, and the next step builds the app before it starts anything.
+   Run no separate build: the next step builds what is missing before it starts anything.
    </details>
 
 3. Start cohost.
@@ -57,9 +57,16 @@ Mock mode means my answers are canned echoes and my voice is silence. Think of i
    mise run app
    ```
 
-   It builds the dashboard page and the documentation first, and the first time (and the first time after you update cohost) it also builds the app in a container, which takes minutes. Then a window opens with the dashboard in it, already unlocked, so you never type the control token.
+   It builds the dashboard page and the documentation first, and the first time (and the first time after you update cohost) it also builds the app in a container, which takes minutes. Then a window opens.
 
-4. If no window opens (your PC has no display, or the window cannot open), cohost warns you, keeps running without one, and prints a line `Unlock this browser: http://127.0.0.1:3000/unlock?n=...`. Open that [unlock link](../../start/glossary.md#unlock-link) in your browser. It works once, within 10 minutes, and opens the dashboard with this browser unlocked, so you never type the control token. If the link has expired, `mise run dashboard:unlock` prints a fresh one. You can instead open `http://localhost:3000` and, when the Access dialog asks for a token, paste the control token from your password manager.
+4. Finish first-run setup in the window. The first start creates the [settings store](../../start/glossary.md#settings-store) with the default settings and the [master key](../../start/glossary.md#master-key) that protects your credentials, and the window shows **Set up cohost** with two parts:
+
+   - **Control token.** The [control token](../../start/glossary.md#control-token) is cohost's one lock: what a browser other than this window needs before it may change anything. Leave **Generate a token** chosen and press **Set**; the token is shown once, with a **Copy** button. Or choose **Use my own** and type one of at least 32 characters, twice.
+   - **Recovery key.** The [recovery key](../../start/glossary.md#recovery-key) is the only way to read your stored credentials again if the key file is lost. Copy it, then press **I have saved it**.
+
+   Save both in your password manager now, then press **Finish**. The dashboard starts in the same window, already unlocked, so you never type the control token there. The try-out needs neither again, but the real install does.
+
+   If no window opens (your PC has no display, or the window cannot open), cohost warns you, keeps running without one, and prints a line `Unlock this browser: http://127.0.0.1:3000/unlock?n=...`. Open that [unlock link](../../start/glossary.md#unlock-link) in a browser on the same machine: it works once, within 10 minutes, and that browser then stands in for the window, setup included. If the link has expired, stop cohost with Ctrl+C and start it again for a fresh one.
 
 5. Press **Launch**. This builds and starts everything else. Be patient: the first time it downloads images and, through the `models` service, the language models.
 

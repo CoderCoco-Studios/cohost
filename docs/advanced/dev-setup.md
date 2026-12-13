@@ -31,7 +31,7 @@ mise run doctor
 
 Linux x64 is the only native target: the bus addon is built for `linux-x64-gnu`, and importing `@cohost/bus` on anything else fails with an error that names the platform it looked for. On a Windows PC, work inside [WSL2](../start/glossary.md#wsl2).
 
-`scripts/install.sh` installs mise and the system prerequisites on Ubuntu and Debian. See [Install for real](../guide/install/real-install.md).
+`scripts/install.sh` installs mise and the system prerequisites on Ubuntu and Debian, then builds cohost and its app. See [Install for real](../guide/install/real-install.md).
 
 ## The workspace
 
@@ -42,12 +42,15 @@ cohost is a pnpm workspace (`pnpm-workspace.yaml` lists `packages/*` and `servic
 | `services/*` | One folder per service. Each is one `src/index.ts` that builds a `Bus` and runs on the shared runtime: `chat`, `eyes`, `ears`, `mouth`, `connector-discord`, `salience`, `affect`, `memory`, `cortex`, `tools`, `voice`, `avatar`, `dashboard` |
 | `packages/bus` | `@cohost/bus`: the typed bus client, the zod [event](../start/glossary.md#event) registry (`src/events.ts`) and the loader for the native addon |
 | `packages/config` | `@cohost/config`: the config schema (`src/schema.ts`), the projection loader, the settings editor and `src/units.ts` (what each unit may read) |
-| `packages/store` | `@cohost/store`: the [settings store](../start/glossary.md#settings-store), its keys, projections, credential delivery and the `config:*` tasks |
-| `packages/control` | `@cohost/control`: the service manifest, the [Compose](../start/glossary.md#docker-compose) runtime, the stack controller, the health tracker and the `cohostctl` command |
+| `packages/store` | `@cohost/store`: the [settings store](../start/glossary.md#settings-store), its keys, projections and credential delivery, a facade over `crates/cohost-store` |
+| `packages/control` | `@cohost/control`: the container healthcheck and the unit runner, the two entry scripts a unit starts through |
 | `packages/shared` | `@cohost/shared`: service start-up, shutdown, [heartbeats](../start/glossary.md#heartbeat), retry, the idle plan and the `control` and `inject.request` handlers every service shares |
 | `packages/llm`, `modules`, `working-memory` | The model backends, the [hook](../start/glossary.md#hook) runner and the rolling prompt window |
 | `packages/testing` | `@cohost/testing`: the test helpers, see [Unit-test helpers](testing/helpers.md) |
 | `crates/cohost-bus`, `crates/cohost-bus-node` | The [bus](../start/glossary.md#bus) client in Rust, and the thin napi wrapper that Node loads |
+| `crates/cohost-config`, `crates/cohost-store` and their `-node` wrappers | The config schema and the settings store in Rust, loaded by `@cohost/config` and `@cohost/store` |
+| `crates/cohost-control` | The control plane: the service manifest (`src/manifest.rs`), the [Compose](../start/glossary.md#docker-compose) runtime, the stack controller and the health tracker |
+| `crates/cohost-dashboard`, `crates/cohost-desktop`, `crates/cohost-desktop-audio` | The dashboard server, the desktop app that runs it, and the desktop audio helper |
 | `config/` | `config.example.yaml`, `personality.example.md`, `expressions.example.yaml`: the seed of a new settings store and the documentation of every setting. Editing them changes nothing for a store that exists |
 | `data/` | Git-ignored: the settings store (`data/store/`), the projections (`data/projections/`), the logs and what services keep across restarts |
 | `scripts/` | The installer, the programs behind the developer tasks in `scripts/dev/` and the checks CI runs |
@@ -62,7 +65,7 @@ mise run build
 
 `mise run build` runs three tasks. `build:native` compiles `crates/cohost-bus-node` with `cargo build --release` and copies the result to `packages/bus/native/cohost-bus.linux-x64-gnu.node`. `build:ts` installs the workspace's dependencies (the `install` task) and compiles every package and service with `tsc -b`. `build:ui` builds the dashboard's web UI.
 
-You never run a separate addon build before a host program. `@cohost/bus` loads that `.node` file when it is imported and has no fallback, so every task that starts a host program (`dashboard`, `cohostctl`, `dev` and each `dev:<service>`, the memory passes, the `bus:*` tools and `test`) depends on `build:native` and builds the addon first. `build:native` is skipped while no Rust source changed, so it costs one cargo build after a Rust change and nothing otherwise. The first build compiles Rust from scratch and takes a few minutes.
+You never run a separate addon build before a host program. `@cohost/bus` loads that `.node` file when it is imported and has no fallback, so every task that starts a host program (`app`, `dev` and each `dev:<service>`, the `bus:*` tools and `test`) depends on `build:native` and builds the addon first. `build:native` is skipped while no Rust source changed, so it costs one cargo build after a Rust change and nothing otherwise. The first build compiles Rust from scratch and takes a few minutes.
 
 | Command | What it does |
 | --- | --- |
@@ -80,7 +83,7 @@ The infrastructure runs in containers; the services run on your host and are reb
 
 2. The app's setup has created the settings store and set the control token.
 
-   cohost reads no setting from a `.env` file or the environment. Every setting, the personality, the emotion map and every credential live in the [settings store](../start/glossary.md#settings-store), one SQLite file at `data/store/cohost.db` under the workspace root. The first program that opens it creates it, seeded from the committed `config/*.example.*` files, and creates the master key at `~/.config/cohost/master.key` (outside the checkout). On a terminal it prints the master key's text once: that is the recovery key, the only way to recover the stored credentials if the key file is lost, so save it in your password manager. The app's setup sets the control token, shows it once for your password manager, and keeps only its verifier in the store; the unit runner does not start a service without one. `./scripts/install.sh` does both for you.
+   cohost reads no setting from a `.env` file or the environment. Every setting, the personality, the emotion map and every credential live in the [settings store](../start/glossary.md#settings-store), one SQLite file at `data/store/cohost.db` under the workspace root. The first program that opens it creates it, seeded from the committed `config/*.example.*` files, and creates the master key at `~/.config/cohost/master.key` (outside the checkout). The master key's text is the recovery key, the only way to recover the stored credentials if the key file is lost: the app's setup screen shows it, so save it in your password manager. The same screen sets the control token, shows a generated one once, and keeps only its verifier in the store; the unit runner does not start a service without one.
 
    Change a setting on the dashboard's Settings screen; a credential has a masked field there. The [Configuration](reference/config.md) page lists every setting.
 
@@ -92,7 +95,7 @@ The infrastructure runs in containers; the services run on your host and are reb
 
    This is one `mise watch --restart` over every `dev:<service>` task. Each runs its service through the unit runner (`packages/control/dist/run-unit.js`), which opens the settings store, writes the unit's projection (`data/projections/<unit>/settings.json`: the sections and documents the unit declares, no credential), starts the service's built `dist/index.js` with `--config-dir` naming that projection's folder, and hands it its credentials on a pipe (`COHOST_CREDENTIALS_FD`), so a host-run service reads what its container would and never opens the store itself. A saved change under a service's `src/` or any package's `src/` rebuilds what changed (`build:ts`, and `build:native` after a Rust change) and restarts the services.
 
-   mise puts each task's name in front of its lines, so a log line reads `[dev:chat] 14:03:22.519 INFO  chat: joined channel channel=cocostream`, and the indented lines below an entry (the rest of a long message, an error's stack) carry the same prefix. Each service also writes its full log, one JSON line per entry, to `data/logs/<service>.log` in the checkout. Setting `logging.level` to `debug` shows more (`mise run config:set -- logging.level debug`); `logging.terminal` set to `json` prints the raw JSON lines instead. A setting applies at each service's next start, which under `mise watch` is the next restart.
+   mise puts each task's name in front of its lines, so a log line reads `[dev:chat] 14:03:22.519 INFO  chat: joined channel channel=cocostream`, and the indented lines below an entry (the rest of a long message, an error's stack) carry the same prefix. Each service also writes its full log, one JSON line per entry, to `data/logs/<service>.log` in the checkout. Setting `logging.level` to `debug` shows more (the Logging section of the Settings screen); `logging.terminal` set to `json` prints the raw JSON lines instead. A setting applies at each service's next start, which under `mise watch` is the next restart.
 
 4. Run the dashboard on the host in a second terminal:
 
@@ -114,9 +117,34 @@ mise watch --restart dev:salience
 `mise run dev` starts everything at once, including services you have no account for. They sulk in "degraded" and the rest carry on, which is more than I can say for most group projects.
 :::
 
+## Docker by hand
+
+The app runs every Docker Compose command of an installed cohost, with the stack's files, profiles and images. Two things a developer still does with Docker directly; both read or delete and neither starts anything. `cohost` is the Compose project name, whatever folder the checkout is in.
+
+### Reading a container's log
+
+Each service writes its log to `data/logs/<service>.log`; a container's own output, which is all the `tools` service and the infrastructure containers have, comes from Docker:
+
+```bash
+docker compose -p cohost logs --tail 50 cortex
+```
+
+Swap `cortex` for the service you are chasing.
+
+### Deleting the memory database
+
+This deletes every stored message, memory and viewer note. Stop the stack on the app's Services screen first, then remove the stopped containers and the database's volume:
+
+```bash
+docker compose -p cohost down
+docker volume rm cohost_pg18-data
+```
+
+The next Launch creates an empty database. A volume named `cohost_pg-data` belongs to an older Postgres version and is not used; `docker volume rm cohost_pg-data` removes it.
+
 ## Adding or changing a service
 
-Every service meets the same four obligations (the [module contract](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/module-contract/module-contract-design.md)): it is configurable from the dashboard, operable on its own, injectable with a test input, and built on the shared runtime. A service declares how it meets them in one entry of `packages/control/src/manifest.ts` and one of `packages/config/src/units.ts`: the settings sections it reads (`config`), its credentials (`secrets`), the stored documents it reads (`documents`) and whether it gets a state key (`stateKey`). The projection and the credential delivery hold exactly what those lists name, and the dashboard and `cohostctl` read the same entries. See [Ways to extend cohost](extend/index.md) for the routes that are supported.
+Every service meets the same four obligations (the [module contract](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/module-contract/module-contract-design.md)): it is configurable from the dashboard, operable on its own, injectable with a test input, and built on the shared runtime. A service declares how it meets them in one entry of `crates/cohost-control/src/manifest.rs` and one of `packages/config/src/units.ts`: the settings sections it reads (`config`), its credentials (`secrets`), the stored documents it reads (`documents`) and whether it gets a state key (`stateKey`). The projection and the credential delivery hold exactly what those lists name, and the dashboard reads the same entries. See [Ways to extend cohost](extend/index.md) for the routes that are supported.
 
 ## Checks before you push
 

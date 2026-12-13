@@ -7,6 +7,7 @@ description = "The napi wrapper that exposes cohost-store to Node (native-core, 
 
 [dependencies]
 cohost-store = { version = "0.1.0", path = "../cohost-store" }
+libc = "0.2"
 napi = { version = "3.16.2", features = ["napi9"] }
 napi-derive = "3.7.1"
 serde_json = "1"

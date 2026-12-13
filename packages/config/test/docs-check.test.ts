@@ -332,7 +332,7 @@ test("frontmatter title, description and a valid track are required", () => {
 // @spec DOCS-PAGE-002
 test("a page with a fenced code block needs a verified SHA of 7 to 40 lowercase hex characters", () => {
   const p = "docs/guide/troubleshooting.md";
-  const body = "# T\n\n```sh\nmise run build\n```\n";
+  const body = "# T\n\n```sh\nmise run app\n```\n";
   fails(check({ [p]: frontmatter("T", "simple") + body }), /troubleshooting\.md.*DOCS-PAGE-002/);
   fails(check({ [p]: frontmatter("T", "simple", "verified: ABCDEF1\n") + body }), /DOCS-PAGE-002/);
   fails(check({ [p]: frontmatter("T", "simple", "verified: abc12\n") + body }), /DOCS-PAGE-002/);
@@ -495,14 +495,15 @@ test("README and examples links to the published site must map to a built file h
 
 // ---------------------------------------------------------------- Facts
 
-const shellPage = (fence: string, lang = "sh") => frontmatter("T", "simple", "verified: 1a2b3c4\n") + `# T\n\n\`\`\`${lang}\n${fence}\n\`\`\`\n`;
-const FP = "docs/guide/troubleshooting.md";
+const shellPage = (fence: string, lang = "sh", track = "advanced") => frontmatter("T", track, "verified: 1a2b3c4\n") + `# T\n\n\`\`\`${lang}\n${fence}\n\`\`\`\n`;
+// A page outside the guide, where any defined task may be run (DOCS-FACT-007 holds the guide to `mise run app`).
+const FP = "docs/advanced/dev-setup.md";
 
 // @spec DOCS-FACT-001
 test("mise run and mise watch in shell fences must name a task mise.toml defines", () => {
   passes(check({ [FP]: shellPage("mise run app\nmise run build\nmise run bus:tail -- --replay 5\nmise run bus:tail --replay 5\nmise r test\nmise run --jobs 2 app\nmise run example:hook-server:py\nmise install\nmise trust\nmise exec -- node -v") }));
   passes(check({ [FP]: shellPage("mise watch --restart dev:chat\nmise watch --restart dev:<service>\nmise run dev:<service>\nmise watch --restart dev:chat ::: dev:cortex\nmise run dev:chat ::: dev:cortex\nmise watch -t dev:chat") }));
-  fails(check({ [FP]: shellPage("mise run apps") }), /troubleshooting\.md:11.*DOCS-FACT-001.*mise run apps.*apps/);
+  fails(check({ [FP]: shellPage("mise run apps") }), /dev-setup\.md:11.*DOCS-FACT-001.*mise run apps.*apps/);
   fails(check({ [FP]: shellPage("PORT=4000 mise run nope") }), /DOCS-FACT-001.*nope/);
   fails(check({ [FP]: shellPage("cd x && mise run nope") }), /DOCS-FACT-001.*nope/);
   fails(check({ [FP]: shellPage("mise run --jobs 2 nope") }), /DOCS-FACT-001.*nope/);
@@ -523,7 +524,7 @@ test("mise run and mise watch in shell fences must name a task mise.toml defines
 // @spec DOCS-FACT-001
 test("a command that runs pnpm or cargo fails unless it is a dependency edit, or is on an Extend page and names no repository path", () => {
   for (const cmd of ["pnpm build", "pnpm app", "pnpm install", "pnpm run test", "pnpm -r build", "pnpm --filter x foo", "cargo build", "cargo run -p cohost-bus", "cd x && pnpm test"]) {
-    fails(check({ [FP]: shellPage(cmd) }), /troubleshooting\.md:11.*DOCS-FACT-001.*runs (pnpm|cargo) directly/);
+    fails(check({ [FP]: shellPage(cmd) }), /dev-setup\.md:11.*DOCS-FACT-001.*runs (pnpm|cargo) directly/);
   }
   fails(check({ [FP]: shellPage("pnpm build") }), /DOCS-FACT-001.*"pnpm build"/);
   fails(check({ "README.md": base("README.md").replace("mise run app", "pnpm app") }), /README\.md.*DOCS-FACT-001.*pnpm app/);
@@ -534,18 +535,74 @@ test("a command that runs pnpm or cargo fails unless it is a dependency edit, or
   assert.match(extSh("cargo run --manifest-path examples/Cargo.toml -p cohost-example-bus").err, /typescript-service\.md.*DOCS-FACT-001.*cargo run --manifest-path examples/);
   assert.match(extSh("pnpm exec tsc -p examples/tsconfig.json").err, /DOCS-FACT-001.*pnpm exec tsc/);
   // the allowance is the Extend pages' alone
-  fails(check({ [FP]: shellPage("cargo run") }), /troubleshooting\.md.*DOCS-FACT-001.*cargo run/);
+  fails(check({ [FP]: shellPage("cargo run") }), /dev-setup\.md.*DOCS-FACT-001.*cargo run/);
 });
 
 // @spec DOCS-FACT-002
 test("NAME= assignments in shell and env fences must be named on the environment page", () => {
   passes(check({ [FP]: shellPage("DASHBOARD_PORT=4000 mise run app\nexport LLM_PROVIDER=mock\ncd x") }));
-  fails(check({ [FP]: shellPage("PORT=4000 mise run app") }), /troubleshooting\.md:11.*DOCS-FACT-002.*PORT/);
+  fails(check({ [FP]: shellPage("PORT=4000 mise run app") }), /dev-setup\.md:11.*DOCS-FACT-002.*PORT/);
   fails(check({ [FP]: shellPage("export NOPE_X=1") }), /DOCS-FACT-002.*NOPE_X/);
   fails(check({ [FP]: shellPage("NOPE_X=1", "env") }), /DOCS-FACT-002.*NOPE_X/);
   fails(check({ [FP]: shellPage("NOPE_X=1", "dotenv") }), /DOCS-FACT-002.*NOPE_X/);
   passes(check({ [FP]: shellPage("lowercase=1 echo hi\n# NOPE_X=1\nNOPE_X=1", "text") }));
   fails(check({ "README.md": base("README.md").replace("mise run app\n", "NOPE_Y=1 mise run app\n") }), /README\.md.*DOCS-FACT-002.*NOPE_Y/);
+});
+
+// @spec DOCS-FACT-007
+test("a guide page runs no mise task but app, and no docker command; install pages may also run doctor and build", () => {
+  const GP = "docs/guide/troubleshooting.md";
+  const IP = "docs/guide/install/prerequisites.md";
+  const guidePage = (fence: string, lang = "sh") => shellPage(fence, lang, "simple");
+  const prose = (text: string, title = "Troubleshooting") => frontmatter(title, "simple") + `# ${title}\n\n${text}\n`;
+  passes(check({ [GP]: guidePage("mise run app\nmise run app --host 0.0.0.0\nDASHBOARD_PORT=4000 mise run app --advanced\nscripts/install.sh\nmise install\ngit pull") }));
+  passes(check({ [GP]: prose("Start it with `mise run app`, or `mise run app --host <address>`; `docker compose` is what Launch runs.") }));
+  // a shell fence
+  fails(check({ [GP]: guidePage("mise run build") }), /troubleshooting\.md:11.*DOCS-FACT-007.*mise run build/);
+  fails(check({ [GP]: guidePage("mise run doctor") }), /troubleshooting\.md:11.*DOCS-FACT-007.*doctor/);
+  fails(check({ [GP]: guidePage("mise run app\ncd x && mise run bus:tail -- --replay 5") }), /troubleshooting\.md:12.*DOCS-FACT-007.*bus:tail/);
+  fails(check({ [GP]: guidePage("mise run app ::: dev") }), /DOCS-FACT-007.*dev/);
+  fails(check({ [GP]: guidePage("mise watch --restart dev:chat") }), /DOCS-FACT-007.*dev:chat/);
+  fails(check({ [GP]: guidePage("$ mise run test\nok", "console") }), /troubleshooting\.md:11.*DOCS-FACT-007.*test/);
+  fails(check({ [GP]: guidePage("# logs\ndocker compose -p cohost logs voice") }), /troubleshooting\.md:12.*DOCS-FACT-007.*docker compose -p cohost logs voice/);
+  fails(check({ [GP]: guidePage("COMPOSE_PROJECT_NAME=cohost docker ps") }), /DOCS-FACT-007.*docker ps/);
+  fails(check({ [GP]: guidePage("docker \\\n  compose up") }), /troubleshooting\.md:11.*DOCS-FACT-007.*docker/);
+  // a code span in prose that starts with `mise run `
+  fails(check({ [GP]: prose("Then run `mise run doctor` again.") }), /troubleshooting\.md:9.*DOCS-FACT-007.*mise run doctor/);
+  fails(check({ [GP]: prose("Line one.\n\n| Do | How |\n| --- | --- |\n| Tail | `mise run bus:tail -- --replay 5` |") }), /troubleshooting\.md:13.*DOCS-FACT-007.*bus:tail/);
+  fails(check({ [GP]: prose("Run `mise run <task>`.") }), /DOCS-FACT-007.*<task>/);
+  // only a span that starts with it, and only a shell fence
+  passes(check({ [GP]: prose("The task is named `build`, and `sudo mise run build` is no such span; nor is `docker compose up`.") }));
+  passes(check({ [GP]: guidePage("mise run build\ndocker ps", "text") }));
+  passes(check({ [GP]: guidePage("sudo docker ps\necho docker") }));
+  // install pages: doctor and build too, nothing else, and docker still not
+  passes(check({ [IP]: guidePage("scripts/install.sh\nmise run doctor\nmise run build\nmise run app").replace("title: T", "title: What you need") + "\nRun `mise run doctor` and `mise run build`.\n" }));
+  fails(check({ [IP]: guidePage("mise run test").replace("title: T", "title: What you need") }), /prerequisites\.md:11.*DOCS-FACT-007.*test/);
+  fails(check({ [IP]: guidePage("mise run doctor:docker").replace("title: T", "title: What you need") }), /DOCS-FACT-007.*doctor:docker/);
+  fails(check({ [IP]: guidePage("docker run hello-world").replace("title: T", "title: What you need") }), /prerequisites\.md:11.*DOCS-FACT-007.*docker run hello-world/);
+  fails(check({ [IP]: prose("Run `mise run install`.", "What you need") }), /prerequisites\.md:9.*DOCS-FACT-007.*mise run install/);
+  // pages under docs/advanced/ and the README are outside the rule
+  const r = check({ [FP]: shellPage("mise run build\ndocker compose ps") + "\nRun `mise run test`.\n" });
+  assert.doesNotMatch(r.out + r.err, /DOCS-FACT-007/);
+  passes(r);
+});
+
+// @spec DOCS-FACT-008
+test("the Commands page names mise run app with its two flags and lists the tasks a developer runs", () => {
+  const page = read("docs/advanced/reference/commands.md");
+  const spans = new Set([...page.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]));
+  for (const span of ["mise run app", "--host <address>", "--advanced"]) assert.ok(spans.has(span), `the Commands page does not name \`${span}\``);
+  assert.match(page, /the one command that operates cohost/i);
+  assert.match(page, /everything else is done in the app/i);
+  // every task of mise.toml is named, a `dev:<service>` row standing for the per-service tasks
+  const missing = miseTasks().map((t) => t.name).filter((name) => !spans.has(name) && !(name.startsWith("dev:") && spans.has("dev:<service>")));
+  assert.deepEqual(missing, [], "tasks of mise.toml the Commands page does not name");
+  // no shell fence starts, stops or changes cohost with another program: only mise tasks a developer runs
+  const fences = [...page.matchAll(/```(?:sh|bash|shell|zsh|console)\n([\s\S]*?)```/g)].flatMap((m) => m[1]!.split("\n")).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  for (const line of fences) assert.match(line, /^mise run (?!app\b)/, `the Commands page runs "${line}" in a shell fence`);
+  for (const gone of ["cohostctl", "docker compose up", "docker compose down", "docker compose stop", "docker compose start", "docker compose restart", "--profile"]) {
+    assert.ok(!page.includes(gone), `the Commands page names ${gone}`);
+  }
 });
 
 // @spec DOCS-FACT-003

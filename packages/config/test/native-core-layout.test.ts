@@ -1,11 +1,7 @@
 // The native-core segment's repository-level checks (specs CORE-*): the crate layout and dependencies, where TypeScript may
 // load an addon, what the config package may still implement, and the build tasks. Read from the repository's files and
-// tasks, as the toolchain test does.
-//
-// Phase 5 of #416: the six crates, the facades' addon loading and the generated files land with the crate passes (config,
-// then store, then control), so each test that needs them is a node:test `todo`: it runs, its failure is printed and does not
-// fail the suite, and it becomes an ordinary test when the todo option is removed in the crate's pass. The Rust-side specs
-// are in the design's test plan.
+// tasks, as the toolchain test does. The rules read from the sources of the wrappers and the facades are in
+// native-core-rules.test.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -15,7 +11,6 @@ import { dirname, join } from "node:path";
 import { addonLoaders } from "./helpers/addon-loaders.js";
 import { dependencyClosure, readRepo, repoRoot, task } from "./helpers/mise.js";
 
-const TODO = "the native-core crates land with the crate passes (#416: config, then store, then control)";
 const PURE = ["cohost-config", "cohost-store", "cohost-control"] as const;
 const WRAPPERS = ["cohost-config-node", "cohost-store-node"];
 const FACADES = { "cohost-config": "packages/config", "cohost-store": "packages/store" } as const;
@@ -48,14 +43,14 @@ test("the two facade packages keep their names and import paths", () => {
 });
 
 // @spec CORE-LAY-001
-test("the workspace holds the three pure crates and the two wrappers, and no wrapper of cohost-control", { todo: TODO }, () => {
+test("the workspace holds the three pure crates and the two wrappers, and no wrapper of cohost-control", () => {
   for (const c of [...PURE, ...WRAPPERS]) assert.ok(existsSync(join(repoRoot, "crates", c, "Cargo.toml")), `crates/${c}/Cargo.toml`);
   assert.match(readRepo("Cargo.toml"), /members\s*=\s*\["crates\/\*"\]/);
   assert.ok(!existsSync(join(repoRoot, "crates", "cohost-control-node")), "cohost-control has no wrapper");
 });
 
 // @spec CORE-LAY-001
-test("no pure crate depends on napi or a wrapper, in any dependency table", { todo: TODO }, () => {
+test("no pure crate depends on napi or a wrapper, in any dependency table", () => {
   for (const c of PURE) {
     const bad = cargoDeps(c).filter((d) => d === "napi" || d === "napi-derive" || d === "napi-build" || WRAPPERS.includes(d));
     assert.deepEqual(bad, [], `${c} depends on ${bad.join(", ")}`);
@@ -63,7 +58,7 @@ test("no pure crate depends on napi or a wrapper, in any dependency table", { to
 });
 
 // @spec CORE-LAY-002
-test("the crates depend on each other exactly as designed", { todo: TODO }, () => {
+test("the crates depend on each other exactly as designed", () => {
   const own = (c: string) => cargoDeps(c).filter((d) => d.startsWith("cohost-")).toSorted();
   assert.deepEqual(own("cohost-config"), []);
   assert.deepEqual(own("cohost-store"), ["cohost-config"]);
@@ -163,13 +158,21 @@ test("the addon check reads every script of a checkout, tests and benchmarks inc
 });
 
 // @spec CORE-LAY-005, CORE-BND-005
-test("only a facade's native.ts loads a native-core addon, from build/native by createRequire", { todo: TODO }, () => {
+test("only a facade's native.ts loads a native-core addon, from build/native by createRequire", () => {
   const facades = Object.values(FACADES).map((d) => `${d}/src/native.ts`);
   for (const f of facades) {
     const text = readRepo(f);
     assert.match(text, /createRequire\(import\.meta\.url\)/, `${f} loads through createRequire`);
     assert.match(text, /build\/native/, `${f} names build/native`);
     assert.match(text, /-gnu\.node/, `${f} names the addon file`);
+    // One file, named for the running process, resolved from the facade file's own place: no environment variable, no second try.
+    const wrapper = `${f.split("/")[1] === "config" ? "cohost-config" : "cohost-store"}-node`;
+    assert.match(text, /const \{ platform, arch \} = process;/, `${f} reads the platform and the architecture of the running process`);
+    assert.ok(text.includes(`const file = \`${wrapper}.\${platform}-\${arch}-gnu.node\`;`), `${f} names ${wrapper}.<platform>-<arch>-gnu.node`);
+    assert.ok(text.includes("const path = fileURLToPath(new URL(`../../../build/native/${file}`, import.meta.url));"), `${f} resolves the addon from its own location`);
+    assert.equal(text.split("createRequire(import.meta.url)(").length - 1, 1, `${f} loads once`);
+    assert.ok(text.includes("createRequire(import.meta.url)(path)"), `${f} loads that path`);
+    assert.doesNotMatch(text, /process\.env|NODE_PATH|require\.resolve|\.paths\b/, `${f} reads no override and no search path`);
   }
   // This file is left out: the check's own examples above are written in it.
   assert.deepEqual(addonLoaders(repoRoot).filter((f) => !facades.includes(f) && f !== "packages/config/test/native-core-layout.test.ts"), []);
@@ -229,13 +232,17 @@ test("nothing under build/ is tracked by git: the addons and the generated files
 });
 
 // @spec CORE-BLD-001, CORE-BLD-002
-test("build:native builds the two wrappers in release mode into build/native", { todo: TODO }, () => {
+test("build:native builds the two wrappers in release mode into build/native", () => {
   const run = task("build:native").run.join("\n");
   for (const w of WRAPPERS) {
     assert.match(run, new RegExp(`cargo build --release[^\\n]*-p ${w}`), `builds ${w}`);
     assert.ok(run.includes(`build/native/${w}.linux-x64-gnu.node`), `writes ${w}'s addon`);
   }
-  assert.doesNotMatch(run, /\b(?:sudo|apt-get|apt|dnf|yum)\b/);
+  // The generated files are written anew on every run, and nothing is installed through a system package manager.
+  for (const crate of ["cohost-config", "cohost-store"]) assert.ok(run.includes(`cargo run --release -q -p ${crate} --bin generate -- build/native`), `runs ${crate}'s generate program`);
+  assert.doesNotMatch(run, /\b(?:sudo|apt-get|apt|dnf|yum|pacman|brew|apk)\b/);
+  // The addons exist where the task writes them, for the platform this suite runs on.
+  for (const w of WRAPPERS) assert.ok(existsSync(join(repoRoot, "build/native", `${w}.${process.platform}-${process.arch}-gnu.node`)), `${w}'s addon is built`);
 });
 
 // @spec CORE-BLD-004

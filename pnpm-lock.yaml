@@ -224,6 +224,7 @@ importers:
       pino:
         specifier: ^10.4.0
         version: 10.4.0
+    devDependencies:
       yaml:
         specifier: ^2.9.1
         version: 2.9.1

@@ -58,7 +58,7 @@ Every guide shows one complete example that a test runs. This table says, for ea
 A process that talks to [Redis](../../start/glossary.md#redis) on its own, using neither `@cohost/bus` nor `crates/cohost-bus`, is not a supported way to add a service. A service written in Python that reads and writes the stream directly is the usual example. Such a process gets no event validation, no dashboard control and no health reporting:
 
 - **No validation.** Nothing checks its payloads against the schemas, so a typo is silently ignored by every subscriber instead of failing at the publisher. The bus also reads each event back through the schema, so a malformed one is skipped.
-- **No dashboard control.** It is not in the service manifest, so the dashboard and `cohostctl` cannot start, stop, restart, configure or inject into it, and it is outside the isolation presets.
+- **No dashboard control.** It is not in the service manifest, so the dashboard cannot start, stop, restart, configure or inject into it, and it is outside the isolation presets.
 - **No health reporting.** It does not publish heartbeats, so the Services screen shows it as `unknown` or not at all, and [Compose](../../start/glossary.md#docker-compose) health checks cannot see it.
 
 A hook server, an audio client and a model server are not services, so they are the way another language joins in. They keep cohost in charge of validation and health, and your code in charge of the judgement.

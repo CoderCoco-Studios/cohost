@@ -16,7 +16,7 @@ The words your co-host says are written by a [language model](../../start/glossa
 
 ## How the choice works
 
-Which model answers is the setting `llm.provider`, in the **Language model** section of the dashboard's **Settings** screen. The model's name goes in `llm.model`, written the way that provider names it. Credentials such as API keys are set apart from the other settings: on the Settings screen they have a masked field marked **Set** or **Not set**, and from a terminal `mise run config:secret -- <path>` asks for one without showing it. Both store it encrypted in the [settings store](../operate/settings.md#where-your-settings-live); it never goes in a file.
+Which model answers is the setting `llm.provider`, in the **Language model** section of the dashboard's **Settings** screen. The model's name goes in `llm.model`, written the way that provider names it. Credentials such as API keys are set apart from the other settings: on the Settings screen they have a masked field marked **Set** or **Not set**, which stores the value encrypted in the [settings store](../operate/settings.md#where-your-settings-live); it never goes in a file.
 
 Each recipe below is a few settings and, for a hosted model, one or two credentials, all in that section of the Settings screen. [Changing a setting](../operate/settings.md#changing-a-setting) has the details.
 
@@ -144,6 +144,6 @@ A bigger brain will not make me funnier on its own. It will just make me wrong i
 
 ## If it didn't
 
-- `cortex` is `degraded` or the replies never come: the model server may be unreachable or the key wrong. Check `llm.openai.base_url`, that the key is set (`mise run config:get -- llm.openai.api_key` prints `set` or `not set`) and the [cortex](../../start/glossary.md#cortex)'s detail in the **Why** column of the Services screen. See [Troubleshooting](../troubleshooting.md).
+- `cortex` is `degraded` or the replies never come: the model server may be unreachable or the key wrong. Check `llm.openai.base_url`, that the key is set (its field on the Settings screen reads **Set**) and the [cortex](../../start/glossary.md#cortex)'s detail in the **Why** column of the Services screen. See [Troubleshooting](../troubleshooting.md).
 - The download is stuck or failed: the `models` one-shot exits with an error if the main, vision or embedding model fails to download. Check your disk space and connection and press **Launch** again.
 - Replies are cut short or empty on Claude: raise `llm.claude.max_tokens`, since thinking and the reply share it.

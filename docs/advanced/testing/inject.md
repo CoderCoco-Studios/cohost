@@ -11,7 +11,7 @@ Every service that talks to the outside world is a publisher and subscriber of [
 
 ## What you need
 
-- A built workspace (`mise run build`) and [Redis](../../start/glossary.md#redis) running (`mise run infra:up`). See [Developer setup](../dev-setup.md).
+- A built workspace (`mise run build`) and [Redis](../../start/glossary.md#redis) running (the `redis` row on the Services screen of an app started with `mise run app --advanced`). See [Developer setup](../dev-setup.md).
 - The services you want to watch running. [One service on its own](isolated.md) shows how to start them with no accounts.
 - For the dashboard routes: the [dashboard](../../guide/operate/dashboard.md) running (`mise run app`) and the [control token](../../start/glossary.md#control-token) from your password manager, to paste at a hidden prompt (never into a shell profile, a file or a command line).
 
@@ -24,7 +24,7 @@ Every service that talks to the outside world is a publisher and subscriber of [
 | Any bus event | `mise run bus:pub -- <type> '<json>'` | A zod-validated publish with source `dev-pub` | Redis only |
 | Operator controls | `POST /control` with `say` (which needs `text` and an `id`, a new UUID version 4 for each line), `mute`, `unmute`, `forget_context`, `reload_personality`, `pause` or `resume`, and an optional `target` | The `control` event | Redis and the dashboard |
 | A unit's declared input | The **Test** side panel on a service's row on the **Services** screen, or `POST /inject/event` with `{ unit, type, data }` | One bus event the service declares as an input, refused when that service is not running | The service running |
-| Stub backends | An isolated start of the unit (the **Isolated** switch in the **Start** dialog, or `mise run cohostctl -- start <service> --isolated`), or the real keys `vision.provider: stub`, `ears.stt_engine: stub`, `voice.engine: stub`, `llm.provider: mock`, `chat.sources: [fake]`, `mouth.outputs.dryrun.enabled: true` | The service's own code with the outside call replaced | Nothing outside |
+| Stub backends | An isolated start of the unit (the **Isolated** switch in the **Start** dialog), or the real keys `vision.provider: stub`, `ears.stt_engine: stub`, `voice.engine: stub`, `llm.provider: mock`, `chat.sources: [fake]`, `mouth.outputs.dryrun.enabled: true` | The service's own code with the outside call replaced | Nothing outside |
 
 Injected events carry `injected: true`, so they are easy to tell apart on the feed. `remember` (off by default) decides whether `memory` keeps them. An injected `brain.say` is a test input only through `POST /inject/event`; the dashboard's `say` control is the operator's.
 
@@ -95,7 +95,7 @@ chat.message -> affect.state (mood: happy)
 
 `cortex` logs `memory region did not answer in time` because no `memory` is running. That is expected.
 
-Add the dashboard (`mise run app`, then <http://localhost:3000>, the port being `dashboard.port`) to watch the same events in a browser. Its controls are plain HTTP, so they script well. The route needs the control token (`mise run config:token` sets it and the installer runs it; the dashboard does not start without one). Paste it at the hidden prompt; `curl` reads the header from its standard input, so the token is in no command's arguments and no environment variable:
+Add the dashboard (`mise run app`, then <http://localhost:3000>, the port being `dashboard.port`) to watch the same events in a browser. Its controls are plain HTTP, so they script well. The route needs the control token (set on the app's setup screen at first run). Paste it at the hidden prompt; `curl` reads the header from its standard input, so the token is in no command's arguments and no environment variable:
 
 ```bash
 read -rs -p 'control token: ' token; echo
@@ -126,7 +126,7 @@ mise run bus:pub -- control '{"cmd":"mute"}'
 
 The first three stand in for `chat`, `eyes` and `ears`; the last is an operator command (`unmute`, `say` with `text`, `forget_context` and `reload_personality` also work). These payloads validate, but whether salience acts on one depends on its score against `brain.salience.speak_threshold` (0.6 by default). A mention scores 1.0, speech 0.9, a question 0.55, a mod or subscriber 0.35, a screen change 0.3 and plain chat 0.15.
 
-To force a line without scoring, add a `brain.salience.reflexes` entry on the Settings screen (section `brain.salience`) or with `mise run config:set`: a [reflex](../../start/glossary.md#reflex) goes straight to `brain.say`. Or publish `brain.say` yourself, as in the first command of this recipe.
+To force a line without scoring, add a `brain.salience.reflexes` entry on the Settings screen (section `brain.salience`): a [reflex](../../start/glossary.md#reflex) goes straight to `brain.say`. Or publish `brain.say` yourself, as in the first command of this recipe.
 
 ## How you know it worked
 

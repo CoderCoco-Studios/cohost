@@ -517,6 +517,46 @@ function miseTasks(words) {
   return tasks;
 }
 
+const GUIDE_DIR = 'guide/';
+const GUIDE_INSTALL_DIR = 'guide/install/';
+const INSTALL_TASKS = new Set(['app', 'doctor', 'build']);
+const OPERATING_TASKS = new Set(['app']);
+
+/**
+ * The one operator surface on a guide page: a command line of a shell fence, or a code span that starts with `mise run `, runs
+ * no mise task but `app` (on an install page also `doctor` and `build`), and no command line of a shell fence starts with `docker`.
+ */
+// @spec DOCS-FACT-007
+function operatingCommandChecks(p, add) {
+  const allowed = p.rel.startsWith(GUIDE_INSTALL_DIR) ? INSTALL_TASKS : OPERATING_TASKS;
+  const only = [...allowed].map((t) => `mise run ${t}`).join(', ');
+  const tasksOf = (text) => {
+    const out = [];
+    for (const all of shellCommands(text)) {
+      const words = all.slice(commandStart(all));
+      if (words[0] !== 'mise') continue;
+      for (const t of miseTasks(words) ?? []) if (!allowed.has(t)) out.push(t);
+    }
+    return out;
+  };
+  for (const fence of p.a.fences) {
+    if (!SHELL_LANGS.has(fence.lang)) continue;
+    for (const { n, text } of logicalLines(fence)) {
+      const shown = text.trim().replace(/\s+/g, ' ');
+      for (const t of tasksOf(text)) add(p.file, n, 'DOCS-FACT-007', `command "${shown}" runs the task ${t}; a page of the guide runs only ${only}, and everything else is done in the app`);
+      const first = shellCommands(text)[0] ?? [];
+      if (first[commandStart(first)] === 'docker') add(p.file, n, 'DOCS-FACT-007', `command "${shown}" runs docker; a page of the guide operates cohost in the app (mise run app)`);
+    }
+  }
+  for (const { n, text } of p.a.plain) {
+    for (const m of text.matchAll(/(`+)([\s\S]*?[^`])\1(?!`)/g)) {
+      const span = m[2].trim();
+      if (!span.startsWith('mise run ')) continue;
+      for (const t of tasksOf(span)) add(p.file, n, 'DOCS-FACT-007', `code span "${span}" runs the task ${t}; a page of the guide runs only ${only}, and everything else is done in the app`);
+    }
+  }
+}
+
 /** The task names `mise.toml` defines (`[tasks.name]` and `[tasks."name:x"]` headers), or null when it does not exist. */
 function miseTaskNames(root) {
   const text = readIf(join(root, 'mise.toml'));
@@ -948,7 +988,7 @@ function extendChecks(root, pages, lldText, add) {
  * Runs the source pass over the repository at `root`; returns problems `{ file, line, spec, msg }`.
  * @spec DOCS-BUILD-005, DOCS-PUB-001, DOCS-PUB-002, DOCS-PUB-004, DOCS-IA-001, DOCS-IA-002, DOCS-IA-003, DOCS-IA-004, DOCS-IA-005, DOCS-IA-006, DOCS-IA-007, DOCS-IA-008, DOCS-IA-009,
  * DOCS-PAGE-001, DOCS-PAGE-002, DOCS-PAGE-003, DOCS-PAGE-004, DOCS-PAGE-005, DOCS-PAGE-006, DOCS-PAGE-007, DOCS-GLOSS-001, DOCS-GLOSS-002, DOCS-GLOSS-003, DOCS-GLOSS-004,
- * DOCS-LINK-002, DOCS-FACT-001, DOCS-FACT-002, DOCS-FACT-003, DOCS-FACT-004, DOCS-FACT-005, DOCS-FACT-006, DOCS-ARCH-004, DOCS-ARCH-009,
+ * DOCS-LINK-002, DOCS-FACT-001, DOCS-FACT-002, DOCS-FACT-003, DOCS-FACT-004, DOCS-FACT-005, DOCS-FACT-006, DOCS-FACT-007, DOCS-ARCH-004, DOCS-ARCH-009,
  * DOCS-README-001, DOCS-README-002, DOCS-README-003, DOCS-README-004, DOCS-EX-001, DOCS-EX-002, DOCS-EX-003, DOCS-EX-004, DOCS-EX-005, DOCS-PAGE-006
  * (the Extend group's DOCS-GUIDE-* rules are in extendChecks)
  */
@@ -1206,6 +1246,7 @@ export async function runSource(root) {
   if (readme !== null) factTargets.push({ rel: 'README.md', file: 'README.md', a: analyze(readme), text: readme, fm: {}, readme: true });
   for (const p of factTargets) {
     const onExtend = !p.readme && p.rel.startsWith(EXTEND_DIR);
+    if (!p.readme && p.rel.startsWith(GUIDE_DIR)) operatingCommandChecks(p, add);
     for (const fence of p.a.fences) {
       if (SHELL_LANGS.has(fence.lang)) {
         for (const { n, cmd } of commandLines(fence)) {

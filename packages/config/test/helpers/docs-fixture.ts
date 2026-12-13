@@ -153,6 +153,9 @@ run = "x"
 [tasks.build]
 run = "x"
 
+[tasks.doctor]
+run = "x"
+
 [tasks.test]
 run = "x"
 

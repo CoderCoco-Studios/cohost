@@ -29,14 +29,14 @@ Your machine needs only a few things of its own, the system prerequisites. Every
 
 | Tool | Why cohost needs it |
 | --- | --- |
-| [mise](https://mise.jdx.dev/) | The tool manager and task runner. It installs the exact versions of Node, pnpm, Rust, Zig and Python that `mise.toml` names, for this project only, with `mise install`, and every cohost command is a mise task: `mise run <task>`. The installer installs it for you. |
+| [mise](https://mise.jdx.dev/) | The tool manager and task runner. It installs the exact versions of Node, pnpm, Rust, Zig and Python that `mise.toml` names, for this project only, with `mise install`, and it runs the one command that starts cohost, `mise run app`. The installer installs it for you. |
 | [Docker](../../start/glossary.md#docker) with the Compose plugin | Almost every cohost service runs in a [container](../../start/glossary.md#container). Docker runs them and [Docker Compose](../../start/glossary.md#docker-compose) starts the whole set. On WSL2 you can use Docker Desktop for Windows with its WSL integration turned on for your distribution, or Docker installed inside the distribution. |
 | The NVIDIA driver and container toolkit | Only if you have an NVIDIA GPU: the driver runs the card and the toolkit lets containers use it. |
 | `git` and `curl` | To get the code and to download mise. |
 
 Node, pnpm, Rust, Zig and Python come from `mise.toml` through `mise install`; `mise run doctor` checks the rest and prints the command that fixes anything missing. Install no Node, pnpm, Rust or C toolchain of your own: the project's versions live in their own directory and never touch, or depend on, any you already have.
 
-cohost's connection to the shared message channel (the [bus](../../start/glossary.md#bus)) is a small compiled program. You never build it as a separate step: every task that starts a program on your machine (the dashboard, `cohostctl`, the development loop) builds it first when it is missing or out of date.
+cohost's connection to the shared message channel (the [bus](../../start/glossary.md#bus)) is a small compiled program. You never build it as a separate step: the installer builds it, and `mise run app` builds it again when it is missing or out of date.
 
 ## What the installer does
 
@@ -47,12 +47,10 @@ cohost's connection to the shared message channel (the [bus](../../start/glossar
 3. Installs the NVIDIA container toolkit when it finds a GPU.
 4. Installs `curl`, `gnupg` and the CA certificates if any is missing, then mise itself, to `~/.local/bin/mise`, checking its signature and checksum.
 5. Runs `mise install`, which installs the project's Node, pnpm, Rust, Zig and Python, and adds the mise activate line to your shell's startup file so a new terminal has them.
-6. Runs `mise run build` (the packages, the bus connection, the code and the dashboard page), then `mise run config:project`, which creates the [settings store](../../start/glossary.md#settings-store) (seeded with the default settings, personality and expressions) and the [master key](../../start/glossary.md#master-key) that protects your credentials, and prepares each service's settings. Creating the key prints its [recovery key](../../start/glossary.md#recovery-key) once: save it in your password manager. Then it runs `mise run config:token -- --if-unset`, which makes the [control token](../../start/glossary.md#control-token) and prints it once: save it too. Last it runs `mise run docs:build`, which builds this documentation for the dashboard to serve.
-7. Unless you pass `--no-pull`, downloads the container images and the models.
-8. Starts [Redis](../../start/glossary.md#redis) and [Postgres](../../start/glossary.md#postgres) and checks they answer.
-9. Prints what to do next.
+6. Runs `mise run build`, which builds the packages, the bus connection, the code and the dashboard page, then builds the desktop app in a container of its own, so no package for it lands on your PC, and this documentation for the app to serve.
+7. Prints what to do next: open a new terminal and run `mise run app`.
 
-It writes no file of per-machine settings: whether the stack uses the GPU is the setting `stack.gpu`, which at its default, `auto`, follows whether Docker reports an NVIDIA runtime. It is safe to run more than once: it keeps the settings store, the master key and the control token you already have, and prints neither key nor token again. [Settings, backups and recovery](../operate/settings.md) covers the store and the keys in full.
+It takes no option. It downloads no [container](../../start/glossary.md#container) image and no model, starts nothing and never opens the [settings store](../../start/glossary.md#settings-store): the first `mise run app` sets cohost up in its window, where you choose the [control token](../../start/glossary.md#control-token) and save the [recovery key](../../start/glossary.md#recovery-key), and the first Launch downloads the images and the models. It writes no file of per-machine settings: whether the stack uses the GPU is the setting `stack.gpu`, which at its default, `auto`, follows whether Docker reports an NVIDIA runtime. It is safe to run more than once. [Settings, backups and recovery](../operate/settings.md) covers the store and the keys in full.
 
 ## Accounts and apps
 

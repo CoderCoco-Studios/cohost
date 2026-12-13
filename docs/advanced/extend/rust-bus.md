@@ -71,7 +71,7 @@ If you want a service that has all of those without writing them, [Add a TypeScr
 
 ## If it didn't
 
-- **`rust-example: ...` and exit status 1.** The program could not reach Redis, or the connection dropped. The message names the cause. Start Redis (`mise run infra:up`) so it answers at `redis://127.0.0.1:6379`, and run it again.
+- **`rust-example: ...` and exit status 1.** The program could not reach Redis, or the connection dropped. The message names the cause. Start Redis (the `redis` row on the Services screen of an app started with `mise run app --advanced`) so it answers at `redis://127.0.0.1:6379`, and run it again.
 - **It runs but prints nothing.** The consumer group starts at the end of the stream, so it shows events published after it started. Publish one, as in step 6.
 - **The Services screen does not list it.** The dashboard reads the health stream under the prefix `cohost`, and the program uses that prefix. Check that both use the same Redis.
-- **`test:rust-example: the round trip was skipped`.** Nothing answers at `redis://127.0.0.1:6379`, the address a host-run program uses, so the test printed `SKIP`, which the task counts as a failure. Start Redis (`mise run infra:up`) and run it again.
+- **`test:rust-example: the round trip was skipped`.** Nothing answers at `redis://127.0.0.1:6379`, the address a host-run program uses, so the test printed `SKIP`, which the task counts as a failure. Start Redis (the `redis` row on the Services screen of an app started with `mise run app --advanced`) and run it again.

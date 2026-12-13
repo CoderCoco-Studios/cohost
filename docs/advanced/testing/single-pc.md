@@ -17,14 +17,14 @@ A checklist for one machine and no second PC. The [dashboard](../../guide/operat
 
 ## The checklist
 
-1. In the distro, run `./scripts/install.sh --no-pull`, which creates the settings store, the master key (printing the recovery key: save it) and the control token (printing it once: save it), then start the dashboard:
+1. In the distro, run the installer, which installs the toolchain and builds cohost and its app, then start the app. Its first start creates the settings store and the master key, and its window shows the setup screen: set the control token, save it and the recovery key in your password manager, and press **Finish**.
 
    ```bash
-   ./scripts/install.sh --no-pull
+   ./scripts/install.sh
    mise run app
    ```
 
-   Leave `stack.docker_bin` at `auto`: when `docker` is not on the distro's path, the dashboard and `cohostctl` run every [Compose](../../start/glossary.md#docker-compose) command through `docker.exe`. To force it, set `stack.docker_bin` to `docker.exe` on the Settings screen (**Stack** section) before you press Launch.
+   Leave `stack.docker_bin` at `auto`: when `docker` is not on the distro's path, the app runs every [Compose](../../start/glossary.md#docker-compose) command through `docker.exe`. To force it, set `stack.docker_bin` to `docker.exe` on the Settings screen (**Stack** section) before you press Launch.
 
    You should see the dashboard log the URL it listens on.
 
@@ -55,9 +55,9 @@ Run these after step 7 with an engine selected in the settings: `voice.engine: p
 
 | Check | You should see |
 | --- | --- |
-| Press **Launch** while the engine is still downloading its weights (first start, or a cleared cache) and it has not passed its healthcheck within the 180 s readiness wait | Launch reports the engine not ready by name (for example `tts-pocket (running, starting)`). Nothing is stopped or restarted: `mise run cohostctl -- compose ps` still shows the container, and it turns `healthy` when the download ends (DEPLOY-ENG-018). |
+| Press **Launch** while the engine is still downloading its weights (first start, or a cleared cache) and it has not passed its healthcheck within the 180 s readiness wait | Launch reports the engine not ready by name (for example `tts-pocket (running, starting)`). Nothing is stopped or restarted: the Services screen's **Infrastructure** group (or `docker compose -p cohost ps`) still shows the container, and it turns `healthy` when the download ends (DEPLOY-ENG-018). |
 | The same window | `voice` (for `pocket`) or `ears` (for `nemotron` or `kyutai`) is `up` and reports `deps.tts` or `deps.stt` `down` until the engine serves; neither is restarted (DEPLOY-ENG-020). |
-| Inside the `stt-kyutai` container (`mise run cohostctl -- compose exec stt-kyutai bash`) run `ldd /usr/local/bin/moshi-server`; inside the `stt-nemotron` container run `ldd` on `/opt/nemo-speech/bin/nemo-speech` and on each shared library under `/opt/nemo-speech/lib` | No library is reported `not found`; `libcuda.so.1` resolves because the GPU overlay mounts it (DEPLOY-ENG-034). |
+| Inside the `stt-kyutai` container (`docker compose -p cohost exec stt-kyutai bash`) run `ldd /usr/local/bin/moshi-server`; inside the `stt-nemotron` container run `ldd` on `/opt/nemo-speech/bin/nemo-speech` and on each shared library under `/opt/nemo-speech/lib` | No library is reported `not found`; `libcuda.so.1` resolves because the GPU overlay mounts it (DEPLOY-ENG-034). |
 | After the weights have downloaded, send the engine a short spoken clip over the route `ears` uses (select the engine and speak where `ears` is listening) | The container passes its healthcheck and `ears` publishes a transcript of what was said (DEPLOY-ENG-035). |
 
 ## How you know it worked
@@ -73,5 +73,5 @@ Run these after step 7 with an engine selected in the settings: `voice.engine: p
 - **`docker: command not found` in the distro.** Turn on Docker Desktop's WSL integration for this distro, or set `stack.docker_bin` to `docker.exe` on the Settings screen and press Launch.
 - **Windows `docker.exe` and a [GPU](../../start/glossary.md#gpu).** The GPU comes from the Windows NVIDIA driver; install only the container toolkit in Linux. `stack.gpu` chooses the GPU overlay (`auto` uses it when Docker reports an NVIDIA runtime).
 - **The browser cannot reach port 3000.** Check the dashboard's startup log for the URL it actually uses: the port is the setting `dashboard.port`, and the address differs when the dashboard was started with `--host`.
-- **Launch hangs.** The first Launch pulls infrastructure images and models, several gigabytes even in [mock mode](../../start/glossary.md#mock-mode). Watch the **Stack** card on the Services screen, or `mise run cohostctl -- compose ps`.
+- **Launch hangs.** The first Launch pulls infrastructure images and models, several gigabytes even in [mock mode](../../start/glossary.md#mock-mode). Watch the **Stack** card on the Services screen and its **Build log**.
 - **Anything else.** See [Troubleshooting](../../guide/troubleshooting.md).

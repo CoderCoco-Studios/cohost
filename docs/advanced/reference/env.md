@@ -66,7 +66,8 @@ Set these yourself only to point a script or a test somewhere else:
 | Variable | What cohost reads it for |
 | --- | --- |
 | `PATH` | Finding `docker` when `stack.docker_bin` is `auto` |
-| `HOME` | The home directory that holds the master key, `~/.config/cohost/master.key` |
+| `HOME` | The home directory that holds the master key, `~/.config/cohost/master.key`, and, unless `XDG_DATA_HOME` names it, the data folder `~/.local/share/cohost` |
+| `XDG_DATA_HOME` | When it is an absolute path, the data folder is `cohost` under it |
 | `HOSTNAME` | The prefix of a service's bus consumer name (`local` when unset) |
 | `WSLENV` | Forwarding the variables the control plane sets on `docker compose` to a Windows `docker.exe` on [WSL2](../../start/glossary.md#wsl2): the control plane adds their names to it |
 | `NO_COLOR` | When set to anything non-empty, log lines in a terminal carry no colour ([no-color.org](https://no-color.org)). Colour is only ever used when the output is a terminal, never under `docker compose logs` or a redirect |

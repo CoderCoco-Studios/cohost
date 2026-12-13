@@ -437,7 +437,7 @@ arrows:
     blocks: []
     blockedBy: []
     detail: ../intent/dashboard/dashboard-design.md
-    next: "Sub-HLD over eight leaves; owns no specs. The leaves hold 746 specs: 655 [x], 85 [ ], 6 [D]; each leaf's entry names what is open."
+    next: "Sub-HLD over eight leaves; owns no specs. The leaves hold 746 specs: 662 [x], 78 [ ], 6 [D]; each leaf's entry names what is open."
     drift: null
 
   dashboard/server:
@@ -449,7 +449,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [config, event-bus, control-plane, settings-store, shared-runtime]
     detail: dashboard/server.md
-    next: "96 specs: 92 [x], 4 [ ], 0 [D]. Open: the latency report route `GET /latency` (DASH-SRV-HTTP-022 to -024) and, for the one operator surface, the HTTP routes page naming the setup, token and store routes (DASH-SRV-DOCS-016)."
+    next: "96 specs: 95 [x], 1 [ ], 0 [D]. Open, for the one operator surface: the HTTP routes page naming the setup, token and store routes (DASH-SRV-DOCS-016)."
     drift: null
 
   dashboard/host:
@@ -509,7 +509,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [event-bus, salience, chat]
     detail: dashboard/body.md
-    next: "125 specs: 118 [x], 6 [ ], 1 [D]. Open: the Spine lab's latency view over `GET /latency` (DASH-BODY-LAB-053 to -056), and the figure's Holo Classic look and parallax (DASH-BODY-011, -044), checked by eye. Deferred: per-line pitch (DASH-BODY-LAB-016), which waits on voice."
+    next: "125 specs: 122 [x], 2 [ ], 1 [D]. Open: the figure's Holo Classic look and parallax (DASH-BODY-011, -044), checked by eye. Deferred: per-line pitch (DASH-BODY-LAB-016), which waits on voice."
     drift: null
 
   dashboard/say:
@@ -557,7 +557,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "224 specs: 204 [x], 20 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet; and the one-operator-surface work, not built: the Compose comments and ears' loopback port (DEPLOY-COMPOSE-041, -042), the smoke run's own projection step (DEPLOY-SECRET-011), the task surface with `app` as the only operating task, `build:helper` and the baseline harness on the app's latency route (DEPLOY-TOOL-009, -022, -024, -029 to -031), and the installer cut down to install and build (DEPLOY-INST-007, -008, -011, -019, -020)."
+    next: "224 specs: 205 [x], 19 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet; and the one-operator-surface work, not built: the Compose comments and ears' loopback port (DEPLOY-COMPOSE-041, -042), the smoke run's own projection step (DEPLOY-SECRET-011), the task surface with `app` as the only operating task and `build:helper` (DEPLOY-TOOL-009, -022, -024, -029, -031), and the installer cut down to install and build (DEPLOY-INST-007, -008, -011, -019, -020)."
     drift: null
 
   docs-site:
@@ -593,7 +593,7 @@ arrows:
     blocks: [desktop-app]
     blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
     detail: dashboard-server.md
-    next: "409 specs: 395 [x], 12 [ ], 2 [D]. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the one-operator-surface work (the stop of a running helper in the start run again after a restore or an import, DSRV-START-024, which comes with the helper; `GET /latency` and the helper routes' answer on the LAN listener, DSRV-RTE-118, -119; the desktop audio helper, DSRV-HLP-001 to -006; the emptied services/dashboard/src and the dashboard package without `@cohost/control`, DSRV-CUT-001) and the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
+    next: "409 specs: 396 [x], 11 [ ], 2 [D]. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the one-operator-surface work (the stop of a running helper in the start run again after a restore or an import, DSRV-START-024, which comes with the helper; the helper routes' answer on the LAN listener, DSRV-RTE-119; the desktop audio helper, DSRV-HLP-001 to -006; the emptied services/dashboard/src and the dashboard package without `@cohost/control`, DSRV-CUT-001) and the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
     drift: null
 
   desktop-app:

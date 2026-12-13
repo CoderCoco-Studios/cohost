@@ -601,10 +601,12 @@ description = "Play a clip into ears as a test connector"
 depends = ["build:native", "build:ts"]
 run = "tsx scripts/dev/perf-connector.ts"
 
+# The baseline harness reads the latency report from the app's `GET /latency`, so the task builds the app's windowless build first, as
+# `test:live` does; the arguments after the task name reach the script, the last command (DEPLOY-TOOL-030).
 [tasks."perf:baseline"]
-description = "Measure the end-to-end latency baseline against the running stack"
-depends = ["build:native", "build:ts", "doctor:docker"]
-run = "scripts/dev/perf-baseline.sh"
+description = "Measure the end-to-end latency baseline: plain Compose for the stack, the app's windowless build for the report"
+depends = ["build", "doctor:docker"]
+run = ["cargo build --release -p cohost-desktop", "scripts/dev/perf-baseline.sh"]
 
 [tasks."stub:llm"]
 description = "Run the stub LLM server on :11434"

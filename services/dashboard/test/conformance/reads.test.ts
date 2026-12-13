@@ -191,3 +191,32 @@ conformance("GET /stack against the daemon's fake docker", {}, (server) => {
     assert.deepEqual([body.state, body.docker, body.action, body.last, body.services], ["docker-unavailable", { ok: false, detail: DAEMON_STOPPED }, null, null, []]);
   });
 });
+
+conformance("GET /latency over a Redis that cannot be reached", {}, (server) => {
+  // @spec DASH-SRV-HTTP-022, DASH-SRV-HTTP-024
+  test("answers 503 with the bus error after `cannot reach Redis: `, no-store, without a token and with no URL in it", async () => {
+    const r = await request(server().port, "/latency");
+    assert.equal(r.status, 503);
+    assert.deepEqual(headersOf(r), JSON_NO_STORE);
+    const body = canonical(r) as { ok: boolean; detail: string };
+    assert.equal(body.ok, false);
+    assert.match(body.detail, /^cannot reach Redis: .+/);
+    assert.doesNotMatch(body.detail, /redis:\/\//);
+  });
+
+  // @spec DASH-SRV-HTTP-023
+  test("refuses a count that is not a whole number from 1 to 100000 before it reads anything", async () => {
+    for (const q of ["count=abc", "count=0", "count=100001", "count=", "count=1.5"]) {
+      const r = await request(server().port, `/latency?${q}`);
+      assert.equal(r.status, 400, q);
+      assert.equal(r.text, '{"ok":false,"detail":"count must be a whole number from 1 to 100000"}', q);
+      assert.deepEqual(headersOf(r), JSON_NO_STORE);
+    }
+  });
+
+  // @spec DASH-SRV-HTTP-022
+  test("is not served on the LAN listener", async () => {
+    const r = await request(server().lanPort, "/latency", { hosts: ["127.0.0.1"] });
+    assert.equal(r.status, 404);
+  });
+});

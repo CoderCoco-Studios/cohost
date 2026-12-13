@@ -110,7 +110,7 @@ mise run config:key -- --show
 | `bus:tail` | Prints bus events as they arrive |
 | `bus:bench` | Benchmarks the bus, the TypeScript client against the native one |
 | `perf:connector` | Plays a clip into `ears` as a test connector |
-| `perf:baseline` | Measures the end-to-end latency baseline against the running stack |
+| `perf:baseline` | A developer's measuring rig: starts the stack with plain Compose, starts the app's windowless build over the checkout's set-up settings store, drives the speech path and prints the latency report of the app's `GET /latency`. Needs a cohost whose first-run setup is finished |
 | `stub:llm` | A stand-in for Ollama's chat API on port 11434; see [One service on its own](../testing/isolated.md) |
 | `stub:tts` | A stand-in for the [Kokoro](../../start/glossary.md#kokoro) TTS server on port 8880 |
 | `hooks:schemas` | Regenerates the [hook](../../start/glossary.md#hook) reply JSON Schemas in `examples/modules/schemas/` |

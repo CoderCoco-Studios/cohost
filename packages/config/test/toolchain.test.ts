@@ -383,7 +383,7 @@ test("the task dependencies are exactly the specified graph", () => {
     build: ["build:native", "build:ts", "build:ui"], "stage:runtime": ["build:ts"], "install:prod": [], "install:fetch": [], "lint:ts": ["typecheck"], lint: ["lint:rust", "lint:ts"], test: ["build", "test:rust"],
     "test:launch": ["doctor:docker"], "test:live": ["build", "doctor:docker"], "test:conformance": ["build"], reflect: ["build:native", "build:ts"], consolidate: ["build:native", "build:ts"], reembed: ["build:native", "build:ts"],
     "bus:pub": ["build:native", "build:ts"], "bus:tail": ["build:native", "build:ts"], "bus:bench": ["build:native", "build:ts"], "bench:config": ["build:native", "build:ts"], "bench:store": ["build:native", "build:ts"], "bench:control": ["build:native", "build:ts"], "bench:dashboard": ["build:native", "build:ts", "build:ui"], "perf:connector": ["build:native", "build:ts"],
-    "perf:baseline": ["build:native", "build:ts", "doctor:docker"], "hooks:schemas": ["build:ts"], cohostctl: ["build:native", "install"],
+    "perf:baseline": ["build", "doctor:docker"], "hooks:schemas": ["build:ts"], cohostctl: ["build:native", "install"],
     "infra:up": ["doctor:docker"], "infra:down": ["doctor:docker"], smoke: ["doctor:docker"],
     "test:file": ["build"], "doctor:libatomic": [], install: [], "build:native": [], "lint:rust": [], "test:rust": [], "test:only": [], "lid-check": [], cla: [], doctor: [], "doctor:docker": [],
   };
@@ -579,7 +579,7 @@ test("the infra, smoke, lid-check, hooks, bus, perf and stub tasks run their pro
     assert.deepEqual(task(name).run, [`tsx scripts/dev/${file}.ts`], name);
   }
   assert.deepEqual(task("bench:dashboard").run, ["cargo build --release -p cohost-desktop", "tsx scripts/dev/dashboard-bench.ts"], "the benchmark measures the release binary it builds first");
-  assert.deepEqual(task("perf:baseline").run, ["scripts/dev/perf-baseline.sh"]);
+  assert.deepEqual(task("perf:baseline").run, ["cargo build --release -p cohost-desktop", "scripts/dev/perf-baseline.sh"]);
   // mise appends the arguments after the task name to the task's last command: the program is that command.
   assert.match(task("cohostctl").run.at(-1)!, /^node packages\/control\/dist\/cli\.js$/);
   for (const name of [...miseTasks().keys()].filter((n) => /^(bus|perf|stub|example):/.test(n))) {

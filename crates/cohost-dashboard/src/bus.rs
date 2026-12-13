@@ -5,6 +5,7 @@
 use crate::avatar_frames::{self, RedisFrameReader};
 use cohost_bus::transport::{EntryFields, EventStream, RawEntry, Reader};
 use cohost_bus::{BusError, Transport, TransportOptions};
+use cohost_control::bus::BusLink;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -72,13 +73,24 @@ pub trait BusPort: Send + Sync + 'static {
             ))
         })
     }
+    /// The newest `count` events of the events stream, oldest first, as the control crate's bus link reads them
+    /// (`BusLink::recent_events`, CTRL-LAT-002): what the latency route hands to the report (DSRV-RTE-118). A port that holds entries
+    /// and no connection decodes them as the link does.
+    fn recent_events(&self, count: usize) -> BoxFut<'_, Result<Vec<serde_json::Value>, BusError>> {
+        Box::pin(async move {
+            let raw = self.recent(EventStream::Events, count).await?;
+            Ok(BusLink::events_of(raw))
+        })
+    }
     /// Ends every blocked read and closes the connection.
     fn close(&self) -> BoxFut<'_, ()>;
 }
 
 /// The port over a Redis connection: one shared connection for commands and one reader for each stream the feed follows.
 pub struct RedisBus {
-    transport: Transport,
+    transport: Arc<Transport>,
+    /// The control crate's link over the same connection, which reads the event history for the latency report (DSRV-RTE-118).
+    link: BusLink,
     events: Reader,
     health: Reader,
     prefix: String,
@@ -101,9 +113,11 @@ impl RedisBus {
                 fail_fast: false,
             },
         );
+        let transport = Arc::new(transport);
         let events = transport.open_reader();
         let health = transport.open_reader();
         RedisBus {
+            link: BusLink::over(transport.clone(), "dashboard"),
             transport,
             events,
             health,
@@ -178,6 +192,11 @@ impl BusPort for RedisBus {
             }
             Ok(())
         })
+    }
+
+    // @spec DSRV-RTE-118
+    fn recent_events(&self, count: usize) -> BoxFut<'_, Result<Vec<serde_json::Value>, BusError>> {
+        Box::pin(async move { self.link.recent_events(count).await })
     }
 
     fn close(&self) -> BoxFut<'_, ()> {

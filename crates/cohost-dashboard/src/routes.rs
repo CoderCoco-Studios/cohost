@@ -273,7 +273,7 @@ async fn route(
     if let Some(r) = handle_unlock(&app.gate, &app.links, &Asked::of(parts), target).await {
         return r;
     }
-    if let Some(r) = crate::reads::handle_reads(app, parts, &target.path).await {
+    if let Some(r) = crate::reads::handle_reads(app, parts, target).await {
         return r;
     }
     if let Some(r) = crate::proxy::handle_proxies(app, parts, &target.path).await {

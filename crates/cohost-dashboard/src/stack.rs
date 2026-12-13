@@ -44,7 +44,7 @@ use tokio::task::JoinHandle;
 pub const PROBE_MS: u64 = 5000;
 pub const NOT_PROBED: &str = "stack status has not been probed yet";
 
-/// The slice of the stack controller the service drives: the status reads, the five stack actions and the service controller's
+/// The slice of the stack controller the service drives: the status reads, the seven stack actions and the service controller's
 /// lifecycle verbs (the Node server's `StackOps`, with the restart-all's service controller and the lifecycle's inside it).
 pub trait StackOps: Send + Sync {
     fn status(&self) -> BoxFut<'_, StackStatus>;
@@ -55,6 +55,10 @@ pub trait StackOps: Send + Sync {
     /// Restarts every running application unit through the service controller.
     fn restart_all(&self) -> BoxFut<'_, StackResult>;
     fn consolidate(&self) -> BoxFut<'_, RuntimeResult>;
+    /// The memory re-embedding one-shot (DSRV-STK-039).
+    fn reembed(&self) -> BoxFut<'_, RuntimeResult>;
+    /// The reflection pass one-shot (DSRV-STK-039).
+    fn reflect(&self) -> BoxFut<'_, RuntimeResult>;
     /// Delivers credentials to the running units that wait for them or were started since their last delivery (STORE-DLV-005); the
     /// scripted operations of a test deliver nothing unless they say otherwise.
     fn redeliver(
@@ -196,6 +200,14 @@ where
     fn consolidate(&self) -> BoxFut<'_, RuntimeResult> {
         Box::pin(self.stack.consolidate())
     }
+    // @spec DSRV-STK-039
+    fn reembed(&self) -> BoxFut<'_, RuntimeResult> {
+        Box::pin(self.stack.reembed())
+    }
+    // @spec DSRV-STK-039
+    fn reflect(&self) -> BoxFut<'_, RuntimeResult> {
+        Box::pin(self.stack.reflect())
+    }
     fn lifecycle(
         &self,
         action: LifecycleAction,
@@ -259,6 +271,70 @@ pub fn store_derivation(store: Arc<Mutex<Store>>) -> Derive {
     derivation_over(Arc::new(move || {
         store.lock().unwrap_or_else(|e| e.into_inner()).stack_read()
     }))
+}
+
+/// What the stack service runs after a reflect that ended `ok`: the start's own outbox function (`start::apply_outbox`) on the store the
+/// server holds open, with the personality projections rewritten under `root`, and after an applied block the `reload_personality`
+/// control event, as `PUT /personality` sends it. A failed publish is a warning. A store that cannot be read or written is a warning
+/// too, and reads as an outbox kept: the block was not applied and the dashboard's next start tries it again.
+// @spec DSRV-STK-040, DASH-HOST-STACK-028, STORE-OUT-002
+pub fn outbox_after_reflect(
+    store: Arc<Mutex<Store>>,
+    root: PathBuf,
+    bus: BusCell,
+    log: tracing::Dispatch,
+) -> AfterReflect {
+    use cohost_store::outbox::OutboxResult;
+    use tracing::instrument::WithSubscriber;
+    Arc::new(move || {
+        let (store, root, bus, log) = (store.clone(), root.clone(), bus.clone(), log.clone());
+        Box::pin(async move {
+            let l = log.clone();
+            let applied = tokio::task::spawn_blocking(move || {
+                tracing::dispatcher::with_default(&l, || {
+                    let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
+                    crate::start::apply_outbox(&mut store, &root)
+                })
+            })
+            .await;
+            let failed = |err: &str| {
+                tracing::dispatcher::with_default(&log, || {
+                    tracing::warn!(err = %err, "the reflection pass's personality block could not be applied");
+                });
+                Personality::Kept
+            };
+            match applied {
+                Ok(Ok(OutboxResult::None)) => Personality::None,
+                Ok(Ok(OutboxResult::Kept { .. })) => Personality::Kept,
+                Ok(Ok(OutboxResult::Applied { .. })) => {
+                    let sent = match bus.get() {
+                        None => Err("the bus is not up yet".to_string()),
+                        Some(bus) => publish(
+                            bus.as_ref(),
+                            "control",
+                            crate::settings::obj(vec![(
+                                "cmd",
+                                crate::settings::s("reload_personality"),
+                            )]),
+                            now_ms(),
+                        )
+                        .with_subscriber(log.clone())
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| e.text()),
+                    };
+                    if let Err(err) = sent {
+                        tracing::dispatcher::with_default(&log, || {
+                            tracing::warn!(err = %err, "could not publish control reload_personality after the reflection pass");
+                        });
+                    }
+                    Personality::Applied
+                }
+                Ok(Err(e)) => failed(&e.message),
+                Err(e) => failed(&e.to_string()),
+            }
+        })
+    })
 }
 
 /// The observe-scope read of the `stack` section from one read of the store: its settings, none when the store cannot be used (the
@@ -761,6 +837,8 @@ struct State {
     listeners: Vec<(Subscription, Listener)>,
     next_id: Subscription,
     timer: Option<JoinHandle<()>>,
+    /// What applies the personality outbox once a reflect has ended `ok` (DSRV-STK-040); none means no outbox is read.
+    after_reflect: Option<AfterReflect>,
 }
 
 struct Action {
@@ -774,15 +852,53 @@ struct Last {
     ok: bool,
     detail: Option<String>,
     services: Vec<ContainerStatus>,
+    /// What became of the personality outbox after a reflect that ended `ok` (DASH-HOST-STACK-028); no other action has it.
+    personality: Option<Personality>,
     finished_at: u64,
 }
 
-/// What an action's end carries, from a stack action's result or the consolidation's.
+/// What applying the reflection pass's personality outbox did, as `last.personality` names it (DASH-HOST-STACK-028).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Personality {
+    /// The outbox's text is the stored personality now.
+    Applied,
+    /// There was an outbox and it was not applied.
+    Kept,
+    /// There was no outbox.
+    None,
+}
+
+impl Personality {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Personality::Applied => "applied",
+            Personality::Kept => "kept",
+            Personality::None => "none",
+        }
+    }
+}
+
+/// Applies the personality outbox after a reflect that ended `ok`, and says what it did; the service runs it while the action still
+/// holds the slot and the lifecycle lock.
+pub type AfterReflect = Arc<dyn Fn() -> BoxFut<'static, Personality> + Send + Sync>;
+
+/// What an action's end carries, from a stack action's result or a one-shot's.
 struct Outcome {
     ok: bool,
     detail: Option<String>,
     services: Option<Vec<ContainerStatus>>,
     restarts: Vec<RestartOutcome>,
+}
+
+impl From<RuntimeResult> for Outcome {
+    fn from(r: RuntimeResult) -> Outcome {
+        Outcome {
+            ok: r.ok,
+            detail: r.detail,
+            services: None,
+            restarts: vec![],
+        }
+    }
 }
 
 impl From<StackResult> for Outcome {
@@ -950,6 +1066,9 @@ fn last_json(l: &Last) -> Value {
         });
         m.insert("services".into(), Value::Array(list.collect()));
     }
+    if let Some(p) = l.personality {
+        m.insert("personality".into(), p.as_str().into());
+    }
     m.insert("finishedAt".into(), l.finished_at.into());
     Value::Object(m)
 }
@@ -1014,6 +1133,11 @@ impl StackService {
 
     pub fn attach(&self, ops: Arc<dyn StackOps>) {
         self.lock().ops = Some(ops);
+    }
+
+    /// Gives the service what applies the personality outbox after a reflect that ended `ok` (DSRV-STK-040).
+    pub fn apply_outbox_with(&self, apply: AfterReflect) {
+        self.lock().after_reflect = Some(apply);
     }
 
     fn build(&self, bus: BusReach) -> Value {
@@ -1537,7 +1661,7 @@ impl StackService {
     /// Validates a stack action and, when allowed, starts it on its own task (DASH-HOST-STACK-002 to -005, -009). The refusals are
     /// checked in this order: the slot, Docker, the precondition, the lifecycle lock. `Err` is a lifecycle lock that cannot be taken at
     /// all (DSRV-STK-017).
-    // @spec DASH-HOST-STACK-002, DASH-HOST-STACK-003, DASH-HOST-STACK-004, DASH-HOST-STACK-005, DASH-HOST-STACK-009
+    // @spec DASH-HOST-STACK-002, DASH-HOST-STACK-003, DASH-HOST-STACK-004, DASH-HOST-STACK-005, DASH-HOST-STACK-009, DASH-HOST-STACK-025, DASH-HOST-STACK-026
     pub fn request(self: &Arc<Self>, kind: StackActionKind) -> Result<StackRequest, String> {
         let refuse = |status: u16, detail: String| Ok(StackRequest::Refused { status, detail });
         let ops = {
@@ -1557,16 +1681,26 @@ impl StackService {
                     "the stack is down: nothing to restart; launch it first".into(),
                 );
             }
-            if kind == StackActionKind::Consolidate
+            // DASH-HOST-STACK-005, DASH-HOST-STACK-026: no memory one-shot runs beside the memory service.
+            let beside_memory = match kind {
+                StackActionKind::Consolidate => Some(
+                    "the memory service is running and consolidates on its own; stop the stack (or memory) first",
+                ),
+                StackActionKind::Reembed => Some(
+                    "the memory service is running and reads the vectors a re-embed rewrites; stop the stack (or memory) first",
+                ),
+                StackActionKind::Reflect => Some(
+                    "the memory service is running and writes the memories the reflection pass reads; stop the stack (or memory) first",
+                ),
+                _ => None,
+            };
+            if let Some(why) = beside_memory
                 && status
                     .services
                     .iter()
                     .any(|c| c.service == "memory" && c.status == "running")
             {
-                return refuse(
-                    409,
-                    "the memory service is running and consolidates on its own; stop the stack (or memory) first".into(),
-                );
+                return refuse(409, why.into());
             }
             ops
         };
@@ -1619,7 +1753,7 @@ impl StackService {
 
     /// The action's work to its end, and what follows it: `last`, the slot and the lock freed, the log, the snapshot and a probe. A
     /// panic of the work is a failed result.
-    // @spec DASH-HOST-STACK-006, DASH-HOST-STACK-009, DSRV-STK-016
+    // @spec DASH-HOST-STACK-006, DASH-HOST-STACK-009, DASH-HOST-STACK-027, DASH-HOST-STACK-028, DSRV-STK-016, DSRV-STK-040
     async fn run(self: Arc<Self>, kind: StackActionKind, ops: Arc<dyn StackOps>, guard: SlotGuard) {
         use futures_util::FutureExt;
         let work = async {
@@ -1628,15 +1762,9 @@ impl StackService {
                 StackActionKind::Rebuild => Outcome::from(ops.rebuild().await),
                 StackActionKind::Stop => Outcome::from(ops.stop_all().await),
                 StackActionKind::Restart => Outcome::from(ops.restart_all().await),
-                StackActionKind::Consolidate => {
-                    let r = ops.consolidate().await;
-                    Outcome {
-                        ok: r.ok,
-                        detail: r.detail,
-                        services: None,
-                        restarts: vec![],
-                    }
-                }
+                StackActionKind::Consolidate => Outcome::from(ops.consolidate().await),
+                StackActionKind::Reembed => Outcome::from(ops.reembed().await),
+                StackActionKind::Reflect => Outcome::from(ops.reflect().await),
             }
         };
         let res = match std::panic::AssertUnwindSafe(work).catch_unwind().await {
@@ -1647,6 +1775,24 @@ impl StackService {
                 services: None,
                 restarts: vec![],
             },
+        };
+        // A reflect that ended `ok` has its personality outbox applied here, while the slot and the lock are still this action's, so
+        // nothing runs between the one-shot and the apply and the outcome is in `last` (DASH-HOST-STACK-028). A failed one reads none.
+        let after_reflect = self.lock().after_reflect.clone();
+        let personality = match after_reflect {
+            Some(apply) if kind == StackActionKind::Reflect && res.ok => {
+                match std::panic::AssertUnwindSafe(apply()).catch_unwind().await {
+                    Ok(p) => Some(p),
+                    Err(p) => {
+                        tracing::warn!(
+                            err = %panic_message(p.as_ref()),
+                            "the reflection pass's personality block could not be applied"
+                        );
+                        Some(Personality::Kept)
+                    }
+                }
+            }
+            _ => None,
         };
         // The record's end sequence (DASH-HOST-STACK-024): its last frame goes out before the final progress, and a failure of it is
         // logged and does not keep the slot (DSRV-STK-016).
@@ -1695,6 +1841,7 @@ impl StackService {
                 ok: res.ok,
                 detail: res.detail.clone(),
                 services: not_ready,
+                personality,
                 finished_at: self.now(),
             });
             st.action = None;

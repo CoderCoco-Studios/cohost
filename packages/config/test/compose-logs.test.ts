@@ -13,7 +13,7 @@ const text = readFileSync(fileURLToPath(new URL("../../../docker-compose.yml", i
 const compose = parse(text, { merge: true }) as { services: Record<string, Svc>; "x-ts-service-base": Svc; "x-ts-service": Svc };
 
 const LOGS = "./data/logs:/app/data/logs";
-const WITH_LOGS = ["affect", "avatar", "chat", "connector-discord", "consolidate", "cortex", "ears", "eyes", "memory", "mouth", "reembed", "salience", "voice"];
+const WITH_LOGS = ["affect", "avatar", "chat", "connector-discord", "consolidate", "cortex", "ears", "eyes", "memory", "mouth", "reembed", "reflect", "salience", "voice"];
 const sourceOf = (m: Mount): string => (typeof m === "string" ? m.split(":")[0]! : (m.source ?? ""));
 
 // @spec DEPLOY-COMPOSE-029

@@ -242,7 +242,7 @@ impl<D: DockerRun + Send + Sync + 'static, S: CredentialSource + Send + Sync + '
 
     /// The unit whose message a container of Compose service `service` gets: its manifest unit, `memory` for the one-shots.
     fn unit_of(&self, service: &str) -> Option<String> {
-        if service == "consolidate" || service == "reembed" {
+        if matches!(service, "consolidate" | "reembed" | "reflect") {
             return Some("memory".into());
         }
         self.0
@@ -452,7 +452,7 @@ impl<D: DockerRun + Send + Sync + 'static, S: CredentialSource + Send + Sync + '
             }
         };
         for c in &all {
-            if !c.running || c.service == "consolidate" || c.service == "reembed" {
+            if !c.running || matches!(c.service.as_str(), "consolidate" | "reembed" | "reflect") {
                 continue;
             }
             let unit = if c.service == "tts-pocket" {

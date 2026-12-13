@@ -34,8 +34,8 @@ test("every x-ts-service application service runs the heartbeat healthcheck on t
     interval: "10s", timeout: "5s", retries: 3, start_period: "30s",
   });
   for (const [name, s] of appServices) {
-    // consolidate and reembed are one-shots that never join the bus; they disable the inherited check
-    if (name === "consolidate" || name === "reembed") continue;
+    // consolidate, reembed and reflect are one-shots that never join the bus; they disable the inherited check
+    if (["consolidate", "reembed", "reflect"].includes(name)) continue;
     assert.deepEqual(s.healthcheck, anchor.healthcheck, `${name} inherits the healthcheck`);
   }
   assert.ok(appServices.length >= 10);
@@ -114,7 +114,7 @@ const mountsOf = (s: Svc): { source: string; target: string; raw: string | LongM
   ((s.volumes ?? []) as (string | LongMount)[]).map((raw) =>
     typeof raw === "string" ? { raw, source: raw.split(":")[0]!, target: raw.split(":")[1] ?? "" } : { raw, source: raw.source ?? "", target: raw.target ?? "" });
 /** The unit whose projection a service mounts: the one-shots built as `memory` mount `memory`'s, `models` the `models` one (DEPLOY-COMPOSE-025). */
-const unitOf = (name: string): string => (name === "consolidate" || name === "reembed" ? "memory" : name);
+const unitOf = (name: string): string => (["consolidate", "reembed", "reflect"].includes(name) ? "memory" : name);
 const projectionMount = (unit: string): LongMount => ({ type: "bind", source: `./data/projections/${unit}`, target: "/app/config", read_only: true, bind: { create_host_path: false } });
 const isProjection = (source: string): boolean => /^(\.\/)?data\/projections(\/|$)/.test(source);
 
@@ -125,7 +125,7 @@ test("every application service mounts exactly its own unit's ./data/projections
     assert.deepEqual(atConfig.map((m) => m.raw), [projectionMount(unitOf(name))], `${name} mounts its own projection, and nothing else, at /app/config`);
     assert.deepEqual(mountsOf(s).filter((m) => isProjection(m.source)).map((m) => m.source), [`./data/projections/${unitOf(name)}`], `${name} mounts no other projection`);
   }
-  for (const name of ["consolidate", "reembed"]) assert.equal(mountsOf(base.services[name]!).find((m) => isProjection(m.source))?.source, "./data/projections/memory", name);
+  for (const name of ["consolidate", "reembed", "reflect"]) assert.equal(mountsOf(base.services[name]!).find((m) => isProjection(m.source))?.source, "./data/projections/memory", name);
   assert.deepEqual(mountsOf(base.services.models!).map((m) => m.raw), [projectionMount("models")]);
 
   // The environment names an operator credential (a SECRET_PATHS key) never get: each key's leaf, as an environment name.
@@ -197,7 +197,7 @@ const runCohostTmpfs = (s: Hardened): Record<string, string> | undefined => {
 // @spec DEPLOY-COMPOSE-033, DEPLOY-COMPOSE-034
 test("every application service (tools and the one-shots included, through the anchors) and tts-pocket mount /run/cohost as a tmpfs with mode 0700 and at most 1 MiB, and set ulimits core 0", () => {
   const hardened = [...appServices.map(([n]) => n), "tts-pocket"];
-  for (const n of ["tools", "consolidate", "reembed", "chat", "memory", "voice", "mouth", "connector-discord"]) assert.ok(hardened.includes(n), `${n} is covered`);
+  for (const n of ["tools", "consolidate", "reembed", "reflect", "chat", "memory", "voice", "mouth", "connector-discord"]) assert.ok(hardened.includes(n), `${n} is covered`);
   for (const name of hardened) {
     const s = hardenedBase.services[name]!;
     const opts = runCohostTmpfs(s);

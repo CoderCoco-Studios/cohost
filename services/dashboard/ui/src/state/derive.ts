@@ -18,3 +18,7 @@ export function offServices(stack: Pick<StackSnapshot, "services" | "derived"> |
 /** The services needing attention (DASH-SHELL-UI-007), an Off one never among them (DASH-HOST-UI-071). */
 export const attentionCount = (services: readonly Pick<ServiceHealth, "service" | "state">[] | null, off: ReadonlyMap<string, string> = new Map()): number =>
   (services ?? []).filter((s) => !off.has(s.service) && needsAttention(s)).length;
+
+/** Whether the latest stack message holds a `memory` container that is running: no memory one-shot runs beside it (DASH-HOST-UI-079). */
+// @spec DASH-HOST-UI-079
+export const memoryRunning = (stack: StackSnapshot | null): boolean => !!stack?.services.some((c) => c.service === "memory" && c.status === "running");

@@ -1,6 +1,7 @@
 //! Whole-stack actions and the Compose status probe, shared by the dashboard and `cohostctl` (CTRL-STACK-*). Every command is a fixed
 //! argv run without a shell; nothing a caller passes reaches one (CTRL-STACK-009). This module holds the status probe, the restart
-//! counts and isolation overrides, launch, rebuild, consolidate, stop-all, restart-all and the stack state.
+//! counts and isolation overrides, launch, rebuild, the one-shots (consolidate, reembed, reflect), stop-all, restart-all and the stack
+//! state.
 
 use crate::build_events::{BuildEvent, decode_build_line};
 use crate::compose::{OPTIONAL_SERVICES, StackReader, StartPlan};
@@ -55,6 +56,8 @@ pub enum StackActionKind {
     Stop,
     Restart,
     Consolidate,
+    Reembed,
+    Reflect,
 }
 
 impl StackActionKind {
@@ -65,6 +68,8 @@ impl StackActionKind {
             StackActionKind::Stop => "stop",
             StackActionKind::Restart => "restart",
             StackActionKind::Consolidate => "consolidate",
+            StackActionKind::Reembed => "reembed",
+            StackActionKind::Reflect => "reflect",
         }
     }
 }
@@ -117,7 +122,8 @@ pub struct StackResult {
 }
 
 /// Containers that run to completion; they are never waited for and never count as down or degraded.
-pub const ONE_SHOTS: [&str; 3] = ["models", "consolidate", "reembed"];
+// @spec CTRL-STACK-060
+pub const ONE_SHOTS: [&str; 4] = ["models", "consolidate", "reembed", "reflect"];
 
 pub const LAUNCH_TIMEOUT_MS: u64 = 30 * 60_000;
 pub const READY_TIMEOUT_MS: u64 = 180_000;
@@ -828,10 +834,24 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
     }
 
     /// The viewer-note one-shot through the per-unit runtime, which already runs the same docker binary and cwd.
-    // @spec CTRL-STACK-009
+    // @spec CTRL-STACK-009, CTRL-STACK-059
     pub async fn consolidate(&self) -> RuntimeResult {
         self.phase(StackActionKind::Consolidate, "running");
         self.runtime.consolidate().await
+    }
+
+    /// The memory re-embedding one-shot, run as `consolidate` is.
+    // @spec CTRL-STACK-059
+    pub async fn reembed(&self) -> RuntimeResult {
+        self.phase(StackActionKind::Reembed, "running");
+        self.runtime.reembed().await
+    }
+
+    /// The reflection pass one-shot, run as `consolidate` is. Applying the personality outbox it leaves is the caller's.
+    // @spec CTRL-STACK-059
+    pub async fn reflect(&self) -> RuntimeResult {
+        self.phase(StackActionKind::Reflect, "running");
+        self.runtime.reflect().await
     }
 
     // @spec CTRL-STACK-006

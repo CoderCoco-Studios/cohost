@@ -833,6 +833,92 @@ test("Consolidation offers Run consolidation pass while the stack is stopped aft
   assert.ok(within(section("Consolidation")).getByRole("button", { name: "Run consolidation pass" }));
 });
 
+const stackFrame = (over: Record<string, unknown> = {}) => ({ type: "stack", state: "down", docker: { ok: true }, bus: "connected", action: null, last: null, services: [], ...over });
+
+// @spec DASH-BODY-LAB-133
+test("the Long-term memory lab's Re-embed section offers Re-embed memory with its explanation, the stack card's dialog and conditions, and posts /stack/reembed", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/brain/long-term-memory", (a) => a.fetch.on("POST /stack/reembed", { status: 202, json: { ok: true, action: "reembed" } }));
+  inLab("Long-term memory");
+  assert.ok(regionNames().indexOf("Re-embed") > regionNames().indexOf("Consolidation"), "beside Consolidation");
+  const re = () => section("Re-embed");
+  const btn = () => within(re()).getByRole("button", { name: "Re-embed memory" }) as HTMLButtonElement;
+  assert.match(re().textContent!, /Every stored memory is embedded again with the configured embedder/);
+  assert.match(re().textContent!, /needed after the embedder was changed to one with another vector size/);
+  act(() => { app.socket().message(stackFrame({ state: "up", services: [{ service: "memory", status: "running" }] })); });
+  assert.equal(btn().disabled, true);
+  assert.match(re().textContent!, /Stop the memory service first/);
+  act(() => { app.socket().message(stackFrame({ state: "starting", action: { kind: "launch", phase: "waiting", startedAt: 1 } })); });
+  assert.equal(btn().disabled, true, "while an action runs");
+  act(() => { app.socket().message(stackFrame({ state: "docker-unavailable", docker: { ok: false, detail: "no docker" } })); });
+  assert.equal(within(re()).queryByRole("button", { name: "Re-embed memory" }), null, "not offered while Docker is unavailable");
+  act(() => { app.socket().message(stackFrame({ services: [{ service: "memory", status: "exited" }] })); });
+  assert.equal(btn().disabled, false);
+  assert.doesNotMatch(re().textContent!, /Stop the memory service first/);
+  await user.click(btn());
+  const dialog = screen.getByRole("dialog", { name: "Re-embed the memory store?" });
+  assert.match(dialog.textContent!, /Every stored memory is embedded again with the configured embedder/);
+  assert.match(dialog.textContent!, /another vector size/);
+  assert.match(dialog.textContent!, /up to 30 minutes/);
+  assert.equal(app.fetch.callsTo("POST /stack/reembed").length, 0, "nothing sent before confirming");
+  await user.click(within(dialog).getByRole("button", { name: "Re-embed memory" }));
+  await settle();
+  assert.equal(app.fetch.callsTo("POST /stack/reembed").length, 1);
+  assert.match(re().textContent!, /Re-embed started/);
+  assert.ok((WIRING["long-term-memory"] ?? []).some((e) => e.call.startsWith("POST /stack/reembed") && e.status === "Exists today"));
+});
+
+// @spec DASH-BODY-LAB-111
+test("the Persona lab's Reflection section offers Run reflection pass with its explanation, the stack card's dialog and conditions, posts /stack/reflect and words the outcome", async () => {
+  const user = userEvent.setup();
+  const { app } = boot("#body/brain/persona", (a) => {
+    a.fetch.on("GET /personality", { text: "# Coco\n" });
+    a.fetch.on("POST /stack/reflect", { status: 202, json: { ok: true, action: "reflect" } });
+  });
+  inLab("Persona");
+  await settle();
+  assert.ok(regionNames().indexOf("Reflection") > regionNames().indexOf("Who the co-host is"), "beside the personality editor");
+  const rf = () => section("Reflection");
+  const btn = () => within(rf()).getByRole("button", { name: "Run reflection pass" }) as HTMLButtonElement;
+  assert.match(rf().textContent!, /The co-host reads its recent memories and may rewrite the block of the personality the pass owns/);
+  act(() => { app.socket().message(stackFrame({ state: "up", services: [{ service: "memory", status: "running" }] })); });
+  assert.equal(btn().disabled, true);
+  assert.match(rf().textContent!, /Stop the memory service first/);
+  act(() => { app.socket().message(stackFrame({ state: "docker-unavailable", docker: { ok: false } })); });
+  assert.equal(within(rf()).queryByRole("button", { name: "Run reflection pass" }), null, "not offered while Docker is unavailable");
+  act(() => { app.socket().message(stackFrame()); });
+  assert.equal(btn().disabled, false);
+  await user.click(btn());
+  const dialog = screen.getByRole("dialog", { name: "Run the reflection pass?" });
+  assert.match(dialog.textContent!, /may rewrite the block of the personality the pass owns/);
+  assert.match(dialog.textContent!, /up to 30 minutes/);
+  await user.click(within(dialog).getByRole("button", { name: "Run reflection pass" }));
+  await settle();
+  assert.equal(app.fetch.callsTo("POST /stack/reflect").length, 1);
+  assert.match(rf().textContent!, /Reflection started/);
+  act(() => { app.socket().message(stackFrame({ action: { kind: "reflect", phase: "running", startedAt: 1 } })); });
+  assert.equal(btn().disabled, true, "while it runs");
+  act(() => { app.socket().message(stackFrame({ last: { kind: "reflect", ok: true, personality: "none", finishedAt: 5 } })); });
+  await settle();
+  assert.match(rf().textContent!, /Reflection finished: the personality needed no change/);
+  assert.ok((WIRING.persona ?? []).some((e) => e.call.startsWith("POST /stack/reflect") && e.status === "Exists today"));
+});
+
+// @spec DASH-SET-041, DASH-BODY-LAB-110
+test("in the Persona lab an editor with no unsaved text reads the personality again when a reflect's block was applied", async () => {
+  const { app } = boot("#body/brain/persona", (a) => a.fetch.on("GET /personality", { text: "# Coco\n" }));
+  inLab("Persona");
+  await settle();
+  const editor = () => screen.getByRole("textbox", { name: /personality/i }) as HTMLTextAreaElement;
+  assert.equal(editor().value, "# Coco\n");
+  app.fetch.on("GET /personality", { text: "# Coco\n\n## Learned\n- likes tea\n" });
+  act(() => { app.socket().message(stackFrame({ last: { kind: "reflect", ok: true, personality: "applied", finishedAt: 7 } })); });
+  await settle();
+  await settle();
+  assert.equal(editor().value, "# Coco\n\n## Learned\n- likes tea\n");
+  assert.equal(app.fetch.callsTo("GET /personality").length, 2);
+});
+
 // --- Every lab (LAB-001) ----------------------------------------------------------------------------------------------------------
 
 // @spec DASH-BODY-LAB-001

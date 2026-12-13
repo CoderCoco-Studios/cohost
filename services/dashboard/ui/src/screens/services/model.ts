@@ -122,7 +122,55 @@ export function restartLine(s: Pick<ServiceHealth, "containerRestarts">): string
   return n === undefined ? "" : `${n} ${n === 1 ? "restart" : "restarts"}`;
 }
 
-export const KIND_LABEL: Record<StackActionKind, string> = { launch: "Launch", rebuild: "Rebuild", restart: "Restart all", stop: "Stop", consolidate: "Consolidation" };
+// @spec DASH-HOST-UI-080
+export const KIND_LABEL: Record<StackActionKind, string> = { launch: "Launch", rebuild: "Rebuild", restart: "Restart all", stop: "Stop", consolidate: "Consolidation", reembed: "Re-embed", reflect: "Reflection" };
+/** What a control says once its stack action was accepted. */
+export const STARTED: Record<StackActionKind, string> = { launch: "Launch started", rebuild: "Rebuild started", restart: "Restart started", stop: "Stop started", consolidate: "Consolidation started", reembed: "Re-embed started", reflect: "Reflection started" };
+
+type Last = StackSnapshot["last"];
+/** A stack action a control sent and that was accepted, with the `last` result shown when it was sent. */
+export interface SentAction { kind: StackActionKind; before: Last }
+
+/** What a finished reflection did to the personality, from its `last.personality` (DASH-HOST-UI-080). */
+const REFLECTED: Record<NonNullable<NonNullable<Last>["personality"]>, string> = {
+  applied: "the personality was updated",
+  kept: "the personality was edited while the pass ran, so its block was not applied",
+  none: "the personality needed no change",
+};
+
+/**
+ * The result of a sent action once a later `last` names its kind: `Launch finished`, `Rebuild failed: <detail>` (DASH-HOST-UI-068),
+ * and after `Reflection finished` what the pass did to the personality (DASH-HOST-UI-080).
+ */
+// @spec DASH-HOST-UI-068, DASH-HOST-UI-080
+export function sentOutcome(sent: SentAction | null, last: Last): string | undefined {
+  if (!sent || !last || last.kind !== sent.kind) return undefined;
+  const b = sent.before;
+  if (b && b.kind === last.kind && b.finishedAt === last.finishedAt && b.ok === last.ok) return undefined; // the result shown when it was sent
+  if (!last.ok) return `${KIND_LABEL[sent.kind]} failed${last.detail ? `: ${last.detail}` : ""}`;
+  const did = last.kind === "reflect" && last.personality ? REFLECTED[last.personality] : undefined;
+  return `${KIND_LABEL[sent.kind]} finished${did ? `: ${did}` : ""}`;
+}
+
+/** The two memory one-shots the stack card's Memory maintenance group and the labs offer. */
+export type MaintenanceKind = "reembed" | "reflect";
+export interface Ask { title: string; body: string; confirm: string; danger?: boolean }
+/** Each maintenance action's button, what it does in a sentence, and its confirmation dialog (DASH-HOST-UI-078). */
+// @spec DASH-HOST-UI-078
+export const MAINTENANCE: Record<MaintenanceKind, { button: string; about: string; ask: Ask }> = {
+  reembed: {
+    button: "Re-embed memory",
+    about: "Every stored memory is embedded again with the configured embedder. This is needed after the embedder was changed to one with another vector size.",
+    ask: { title: "Re-embed the memory store?", body: "Every stored memory is embedded again with the configured embedder. This is needed after the embedder was changed to one with another vector size. It can take up to 30 minutes.", confirm: "Re-embed memory" },
+  },
+  reflect: {
+    button: "Run reflection pass",
+    about: "The co-host reads its recent memories and may rewrite the block of the personality the pass owns.",
+    ask: { title: "Run the reflection pass?", body: "The co-host reads its recent memories and may rewrite the block of the personality the pass owns. It can take up to 30 minutes.", confirm: "Run reflection pass" },
+  },
+};
+
+export const MEMORY_RUNNING = "Stop the memory service first";
 
 /** The sentence of cause under the stack's state (DASH-HOST-UI-018). */
 export function stackCause(s: StackSnapshot): string[] {

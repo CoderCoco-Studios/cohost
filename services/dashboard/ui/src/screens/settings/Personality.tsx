@@ -3,6 +3,7 @@ import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/Dialog";
 import { ActionStatus } from "../../components/ActionStatus";
 import { ErrorState, LoadingState } from "../../components/StateBlocks";
+import { useFeed } from "../../state/hooks";
 import { PERSONALITY_CAP, personalityBytes, useSettings, useSettingsState } from "./store";
 
 const lineCount = (t: string): number => (t === "" ? 0 : t.split("\n").length - (t.endsWith("\n") ? 1 : 0));
@@ -10,15 +11,20 @@ const lineCount = (t: string): number => (t === "" ? 0 : t.split("\n").length - 
 /**
  * The personality editor, a page of the Settings screen (design: Personality). While the load has not succeeded the editor
  * is empty and locked with the reason and Retry, and Save is off, so an empty editor can never overwrite the file; it shows
- * the line count and the size against the 64 KiB cap; Save (or Ctrl+S) reports success only after a 2xx.
+ * the line count and the size against the 64 KiB cap; Save (or Ctrl+S) reports success only after a 2xx. When the stack's
+ * Reflect action has changed the stored personality, an editor with no unsaved text reads it again, and one with unsaved text
+ * keeps it and says so, with a Reload that discards it.
  */
-// @spec DASH-SET-014, DASH-SET-015, DASH-SHELL-NAV-004
+// @spec DASH-SET-014, DASH-SET-015, DASH-SET-041, DASH-SHELL-NAV-004
 export function Personality() {
   const settings = useSettings();
   const p = useSettingsState((s) => s.personality);
   const id = useId();
   const [confirming, setConfirming] = useState(false);
   useEffect(() => { void settings.loadPersonality(); }, [settings]);
+  // The `finishedAt` of the latest stack result when it is a reflect whose block was applied (DASH-SET-041).
+  const reflected = useFeed((f) => { const l = f.stack?.last; return l && l.kind === "reflect" && l.ok && l.personality === "applied" ? l.finishedAt : undefined; });
+  useEffect(() => { if (reflected !== undefined) settings.reflectionApplied(reflected); }, [settings, reflected]);
   const ready = p.status === "ready";
   const bytes = ready ? personalityBytes(p.text) : 0;
   const over = bytes > PERSONALITY_CAP;
@@ -34,6 +40,12 @@ export function Personality() {
       </div>
       <div className="card-b stack-y">
         <p className="note note-ok"><b>Applies at once.</b> Saving reloads the co-host's brain with the new text. No service restarts, unlike the other sections.</p>
+        {ready && p.changedByReflection ? (
+          <div className="note note-warn row" role="status">
+            <span className="grow">The reflection pass changed the stored personality. Your unsaved text is kept; Reload reads the stored text and discards it.</span>
+            <Button size="sm" onClick={() => void reload()}>Reload</Button>
+          </div>
+        ) : null}
         {p.status === "loading" ? <LoadingState label="Loading personality…" /> : null}
         {p.status === "error" ? <ErrorState message={`Could not load the personality: ${p.error}`} onRetry={() => void settings.loadPersonality()} /> : null}
         <div>

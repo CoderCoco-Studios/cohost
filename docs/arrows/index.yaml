@@ -1,5 +1,5 @@
 schema_version: 2
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 
 # Taxonomy is navigational only and lists the top-level nodes of the design tree.
 #
@@ -279,7 +279,7 @@ arrows:
     blocks: []
     blockedBy: [config, model-backends, settings-store]
     detail: memory/reflection.md
-    next: "18 specs: 16 [x], 2 [ ], 0 [D]. Open: MEM-REFLECT-017 and -018, the pass as the Compose one-shot `reflect` that the app's Reflect action starts, ending with a line the action shows as its detail; today it runs on the host through the unit runner."
+    next: "18 specs: 18 [x], 0 [ ], 0 [D]. Open: none."
     drift: null
 
   memory/runtime:
@@ -461,7 +461,7 @@ arrows:
     blocks: []
     blockedBy: [config, control-plane, settings-store]
     detail: dashboard/host.md
-    next: "134 specs: 113 [x], 21 [ ], 0 [D]. Open, all for the one operator surface: the Re-embed and Reflect stack actions with the outbox applied after a reflect (DASH-HOST-STACK-025 to -028) and their buttons (DASH-HOST-UI-078 to -080); the desktop audio helper as a host helper (DASH-HOST-HELPER-001 to -011) and its row on the Services screen (DASH-HOST-UI-081 to -083)."
+    next: "134 specs: 120 [x], 14 [ ], 0 [D]. Open, all for the one operator surface: the desktop audio helper as a host helper (DASH-HOST-HELPER-001 to -011) and its row on the Services screen (DASH-HOST-UI-081 to -083)."
     drift: null
 
   dashboard/shell:
@@ -485,7 +485,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [config, tools, settings-store, avatar]
     detail: dashboard/settings.md
-    next: "108 specs: 106 [x], 2 [ ], 0 [D]. Open: the `stack` section's line naming only the app's own actions (DASH-SET-035) and the personality editor reading the personality again after a Reflect (DASH-SET-041)."
+    next: "108 specs: 107 [x], 1 [ ], 0 [D]. Open: the `stack` section's line naming only the app's own actions (DASH-SET-035)."
     drift: null
 
   dashboard/viewers:
@@ -509,7 +509,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [event-bus, salience, chat]
     detail: dashboard/body.md
-    next: "125 specs: 116 [x], 8 [ ], 1 [D]. Open: the Spine lab's latency view over `GET /latency` (DASH-BODY-LAB-053 to -056), Reflect in the Persona lab (DASH-BODY-LAB-111), Re-embed in the Long-term memory lab (DASH-BODY-LAB-133), and the figure's Holo Classic look and parallax (DASH-BODY-011, -044), checked by eye. Deferred: per-line pitch (DASH-BODY-LAB-016), which waits on voice."
+    next: "125 specs: 118 [x], 6 [ ], 1 [D]. Open: the Spine lab's latency view over `GET /latency` (DASH-BODY-LAB-053 to -056), and the figure's Holo Classic look and parallax (DASH-BODY-011, -044), checked by eye. Deferred: per-line pitch (DASH-BODY-LAB-016), which waits on voice."
     drift: null
 
   dashboard/say:
@@ -545,7 +545,7 @@ arrows:
     blocks: [dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, event-bus]
     detail: control-plane.md
-    next: "171 specs: 165 [x], 4 [ ], 2 [D]. Implemented in crates/cohost-control, which the dashboard server links; the app is its only caller (decision: one operator surface). 22 of the [x] lines are retired numbers (the removed command line among them) that stay defined while code still cites them. Open: the `reflect` one-shot, the Re-embed and Reflect stack actions and `data/memory` made before a reflect (CTRL-RUNTIME-023, CTRL-STACK-059 to -061), and deleting the TypeScript control plane and command line from packages/control. Deferred: CTRL-LAT-009 and -010."
+    next: "171 specs: 169 [x], 0 [ ], 2 [D]. Implemented in crates/cohost-control, which the dashboard server links; the app is its only caller (decision: one operator surface). 22 of the [x] lines are retired numbers (the removed command line among them) that stay defined while code still cites them. Open: deleting the TypeScript control plane and command line from packages/control. Deferred: CTRL-LAT-009 and -010."
     drift: null
 
   deployment:
@@ -557,7 +557,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "224 specs: 203 [x], 21 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet; and the one-operator-surface work, not built: the `reflect` one-shot, the Compose comments and ears' loopback port (DEPLOY-COMPOSE-040 to -042), the smoke run's own projection step (DEPLOY-SECRET-011), the task surface with `app` as the only operating task, `build:helper` and the baseline harness on the app's latency route (DEPLOY-TOOL-009, -022, -024, -029 to -031), and the installer cut down to install and build (DEPLOY-INST-007, -008, -011, -019, -020)."
+    next: "224 specs: 204 [x], 20 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet; and the one-operator-surface work, not built: the Compose comments and ears' loopback port (DEPLOY-COMPOSE-041, -042), the smoke run's own projection step (DEPLOY-SECRET-011), the task surface with `app` as the only operating task, `build:helper` and the baseline harness on the app's latency route (DEPLOY-TOOL-009, -022, -024, -029 to -031), and the installer cut down to install and build (DEPLOY-INST-007, -008, -011, -019, -020)."
     drift: null
 
   docs-site:
@@ -593,7 +593,7 @@ arrows:
     blocks: [desktop-app]
     blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
     detail: dashboard-server.md
-    next: "409 specs: 393 [x], 14 [ ], 2 [D]. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the one-operator-surface work (the stop of a running helper in the start run again after a restore or an import, DSRV-START-024, which comes with the helper; the Re-embed and Reflect actions with the outbox applied, DSRV-STK-039, -040; `GET /latency` and the helper routes' answer on the LAN listener, DSRV-RTE-118, -119; the desktop audio helper, DSRV-HLP-001 to -006; the emptied services/dashboard/src and the dashboard package without `@cohost/control`, DSRV-CUT-001) and the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
+    next: "409 specs: 395 [x], 12 [ ], 2 [D]. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the one-operator-surface work (the stop of a running helper in the start run again after a restore or an import, DSRV-START-024, which comes with the helper; `GET /latency` and the helper routes' answer on the LAN listener, DSRV-RTE-118, -119; the desktop audio helper, DSRV-HLP-001 to -006; the emptied services/dashboard/src and the dashboard package without `@cohost/control`, DSRV-CUT-001) and the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
     drift: null
 
   desktop-app:
@@ -617,7 +617,7 @@ arrows:
     blocks: [control-plane, dashboard/server, dashboard/host, dashboard/shell, dashboard/settings, deployment, module-contract, shared-runtime, memory/reflection, memory/runtime, chat, avatar]
     blockedBy: [config]
     detail: settings-store.md
-    next: "84 specs: 75 [x], 9 [ ], 0 [D]. 6 of the [x] lines are retired numbers. Open: the rest of the one-operator-surface pass (no command-line program in packages/store, so the listener-key read is for tests only and no TypeScript program asks for the token; the app alone refusing CONTROL_TOKEN, applying the outbox and creating data/memory before a reflect; the unit runner setting up no store; every store operation in the app and none in a command: STORE-PKG-001, -003, STORE-TOK-005, -007, STORE-DLV-007, STORE-OUT-001, -002, STORE-APP-001) and STORE-DB-007, whose mechanism is built and which has no migration until schema version 2."
+    next: "84 specs: 77 [x], 7 [ ], 0 [D]. 6 of the [x] lines are retired numbers. Open: the rest of the one-operator-surface pass (no command-line program in packages/store, so the listener-key read is for tests only and no TypeScript program asks for the token; the app alone refusing CONTROL_TOKEN; the unit runner setting up no store; every store operation in the app and none in a command: STORE-PKG-001, -003, STORE-TOK-005, -007, STORE-DLV-007, STORE-APP-001) and STORE-DB-007, whose mechanism is built and which has no migration until schema version 2."
     drift: null
 
 

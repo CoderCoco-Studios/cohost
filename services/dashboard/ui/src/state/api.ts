@@ -46,7 +46,7 @@ export interface Api {
   control(body: { cmd: string; id?: string; text?: string; target?: string; route?: string[]; voice?: string; speed?: number; preview?: true }, action: string): Promise<ApiResult<{ id: string } | undefined>>;
   /** `POST /services/:id/(start|stop|restart)`. */
   lifecycle(id: string, op: "start" | "stop" | "restart", body: { mode?: "resume" | "fresh"; isolated?: boolean } | undefined, action: string): Promise<ApiResult<{ ok: boolean; detail?: string }>>;
-  /** `POST /stack/(launch|stop|restart|consolidate|rebuild)`. */
+  /** `POST /stack/(launch|stop|restart|consolidate|rebuild|reembed|reflect)`. */
   stackAction(kind: StackActionKind, action: string): Promise<ApiResult<{ ok: true; action: StackActionKind }>>;
   /** `POST /sink`, the audio sink's playing/done report (no token). */
   sink(report: SinkReport, opts?: { keepalive?: boolean }): Promise<ApiResult<undefined>>;

@@ -84,6 +84,12 @@ impl StackOps for Ops {
             }
         })
     }
+    fn reembed(&self) -> BoxFut<'_, RuntimeResult> {
+        Box::pin(async { RuntimeResult::ok() })
+    }
+    fn reflect(&self) -> BoxFut<'_, RuntimeResult> {
+        Box::pin(async { RuntimeResult::ok() })
+    }
     fn lifecycle(
         &self,
         _: LifecycleAction,

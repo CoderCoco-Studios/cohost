@@ -616,6 +616,12 @@ impl StackOps for FakeOps {
     fn consolidate(&self) -> BoxFut<'_, RuntimeResult> {
         Box::pin(async { RuntimeResult::ok() })
     }
+    fn reembed(&self) -> BoxFut<'_, RuntimeResult> {
+        Box::pin(async { RuntimeResult::ok() })
+    }
+    fn reflect(&self) -> BoxFut<'_, RuntimeResult> {
+        Box::pin(async { RuntimeResult::ok() })
+    }
     fn lifecycle(
         &self,
         _action: LifecycleAction,

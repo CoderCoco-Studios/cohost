@@ -127,6 +127,12 @@ impl StackOps for FakeOps {
     fn consolidate(&self) -> BoxFut<'_, RuntimeResult> {
         unreachable!("this fake runs no action")
     }
+    fn reembed(&self) -> BoxFut<'_, RuntimeResult> {
+        unreachable!("this fake runs no action")
+    }
+    fn reflect(&self) -> BoxFut<'_, RuntimeResult> {
+        unreachable!("this fake runs no action")
+    }
     fn lifecycle(
         &self,
         _action: LifecycleAction,
@@ -239,7 +245,7 @@ async fn after_a_probe_the_snapshot_carries_the_derived_state_and_each_container
     );
 }
 
-// @spec DASH-HOST-STACK-001
+// @spec DASH-HOST-STACK-001, DASH-HOST-STACK-027
 #[tokio::test]
 async fn a_one_shot_container_carries_one_shot_and_its_exit_code_once_it_has_exited() {
     let exited = |name: &str, code| ContainerStatus {
@@ -249,6 +255,7 @@ async fn a_one_shot_container_carries_one_shot_and_its_exit_code_once_it_has_exi
     let (svc, _ops, _bus) = service(status(vec![
         exited("models", 0),
         exited("reembed", 3),
+        exited("reflect", 0),
         container("consolidate", "running"),
         container("cortex", "running"),
     ]));
@@ -260,6 +267,7 @@ async fn a_one_shot_container_carries_one_shot_and_its_exit_code_once_it_has_exi
             {"service": "cortex", "status": "running"},
             {"service": "models", "status": "exited", "oneShot": true, "exitCode": 0},
             {"service": "reembed", "status": "exited", "oneShot": true, "exitCode": 3},
+            {"service": "reflect", "status": "exited", "oneShot": true, "exitCode": 0},
         ])
     );
 }

@@ -115,3 +115,70 @@ test("unsaved personality text asks before the page is closed; saved text does n
   await settle();
   assert.equal(ask(), false);
 });
+
+// --- the reflection pass changes the stored personality (DASH-SET-041)
+
+const reflected = (over: Record<string, unknown> = {}) => ({
+  type: "stack", state: "down", docker: { ok: true }, bus: "connected", action: null, services: [],
+  last: { kind: "reflect", ok: true, personality: "applied", finishedAt: 7, ...over },
+});
+const say = (b: { app: { socket(): { open(): void; message(m: unknown): void } } }, m: unknown) => act(() => { b.app.socket().message(m); });
+
+// @spec DASH-SET-041
+test("when a reflect's block was applied, an editor with no unsaved text reads GET /personality again and shows the answer, once for that result", async () => {
+  const b = await open();
+  act(() => { b.app.socket().open(); });
+  assert.equal(b.app.fetch.callsTo("GET /personality").length, 1);
+  b.app.fetch.on("GET /personality", { text: "# Coco\n\n## Learned\n- likes tea\n" });
+  for (const last of [{ personality: "none" }, { personality: "kept" }, { kind: "reembed", personality: undefined }, { ok: false, personality: undefined }]) {
+    say(b, reflected(last));
+    await settle();
+  }
+  assert.equal(b.app.fetch.callsTo("GET /personality").length, 1, "only an applied block is a change");
+  say(b, reflected());
+  await settle();
+  assert.equal(editor().value, "# Coco\n\n## Learned\n- likes tea\n");
+  assert.equal(b.app.fetch.callsTo("GET /personality").length, 2);
+  assert.equal(screen.queryByText(/reflection pass changed the stored personality/i), null);
+  say(b, { ...reflected(), state: "up" });
+  await settle();
+  assert.equal(b.app.fetch.callsTo("GET /personality").length, 2, "the same finishedAt is acted on once");
+  say(b, reflected({ finishedAt: 9 }));
+  await settle();
+  assert.equal(b.app.fetch.callsTo("GET /personality").length, 3, "a later reflect is a new change");
+});
+
+// @spec DASH-SET-041
+test("an editor with unsaved text keeps it when a reflect's block was applied, and shows a notice whose Reload reads the personality again and discards it", async () => {
+  const b = await open();
+  act(() => { b.app.socket().open(); });
+  const user = userEvent.setup();
+  await user.type(editor(), "mine");
+  b.app.fetch.on("GET /personality", { text: "# Coco\n\n## Learned\n- likes tea\n" });
+  say(b, reflected());
+  await settle();
+  assert.equal(editor().value, "# Coco\nmine", "the unsaved text is kept");
+  assert.equal(b.app.fetch.callsTo("GET /personality").length, 1, "nothing is read over the unsaved text");
+  const notice = screen.getByText(/The reflection pass changed the stored personality/).closest("[role=status]") as HTMLElement;
+  assert.ok(notice, "the notice is a status");
+  await user.click(within(notice).getByRole("button", { name: "Reload" }));
+  await settle();
+  assert.equal(editor().value, "# Coco\n\n## Learned\n- likes tea\n");
+  assert.equal(screen.queryByText(/The reflection pass changed the stored personality/), null, "the notice is gone");
+});
+
+// @spec DASH-SET-041, DASH-SET-014
+test("an editor opened after the message of an applied reflect loads the stored text as always, with no notice and no second read", async () => {
+  const b = boot({ section: "demo" });
+  act(() => { b.app.socket().open(); });
+  say(b, reflected());
+  await settle();
+  assert.equal(b.app.fetch.callsTo("GET /personality").length, 0);
+  b.unmount();
+  const again = boot({ section: "personality", app: b.app });
+  await screen.findByRole("heading", { level: 1, name: "Personality" });
+  await settle();
+  assert.equal(editor().value, "# Coco\n");
+  assert.equal(again.app.fetch.callsTo("GET /personality").length, 1);
+  assert.equal(screen.queryByText(/The reflection pass changed the stored personality/), null);
+});

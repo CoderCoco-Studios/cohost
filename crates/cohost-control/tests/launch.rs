@@ -404,6 +404,8 @@ async fn the_one_shots_are_not_waited_for() {
             ("redis", "running", "healthy"),
             ("models", "running", ""),
             ("consolidate", "created", ""),
+            ("reembed", "exited", ""),
+            ("reflect", "exited", ""),
         ]))],
         ..Default::default()
     });
@@ -1066,6 +1068,42 @@ async fn consolidate_runs_the_fixed_one_shot_through_the_runtime_with_the_runnin
         .find(|c| c.args.iter().any(|a| a == "run"))
         .unwrap();
     assert!(run.args.iter().any(|a| a == "consolidate") && run.args.iter().any(|a| a == "--rm"));
+}
+
+// @spec CTRL-STACK-059
+#[tokio::test]
+async fn each_one_shot_reports_running_under_its_own_kind_and_runs_the_runtimes_one_shot_of_that_name()
+ {
+    for kind in ["consolidate", "reembed", "reflect"] {
+        let h = harness(Opts::default());
+        let r = match kind {
+            "consolidate" => h.stack.consolidate().await,
+            "reembed" => h.stack.reembed().await,
+            _ => h.stack.reflect().await,
+        };
+        assert!(r.ok, "{kind}: {:?}", r.detail);
+        assert_eq!(
+            *h.phases.lock().unwrap(),
+            [(kind.to_string(), "running".to_string())]
+        );
+        let calls = h.calls.lock().unwrap().clone();
+        let runs: Vec<_> = calls
+            .iter()
+            .filter(|c| c.args.iter().any(|a| a == "run"))
+            .collect();
+        assert_eq!(runs.len(), 1, "{kind}");
+        assert_eq!(runs[0].args.last().map(String::as_str), Some(kind));
+        assert!(runs[0].args.iter().any(|a| a == "--rm"));
+    }
+}
+
+// @spec CTRL-STACK-060
+#[test]
+fn the_one_shots_are_models_consolidate_reembed_and_reflect() {
+    assert_eq!(
+        cohost_control::stack::ONE_SHOTS,
+        ["models", "consolidate", "reembed", "reflect"]
+    );
 }
 
 // @spec CTRL-STACK-020

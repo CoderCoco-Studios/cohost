@@ -526,6 +526,13 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
                 probe: config.probe.unwrap_or(Duration::from_millis(PROBE_MS)),
                 now: config.now,
             });
+            // A reflect's personality outbox is applied on this server's own store, under its root (DSRV-STK-040).
+            service.apply_outbox_with(crate::stack::outbox_after_reflect(
+                store.clone(),
+                root.clone(),
+                bus_cell.clone(),
+                dispatch.clone(),
+            ));
             let _ = service_cell.set(Arc::downgrade(&service));
             stack_ops = Some(ops.clone());
             service.attach(ops);

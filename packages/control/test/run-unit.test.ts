@@ -65,8 +65,8 @@ test("a unit that gets no message is started with no descriptor; a CONTROL_TOKEN
   assert.equal(await runUnit(["redis"], { root: w.root, err: () => {} }), 2, "a unit with no settings does not run on the host");
 });
 
-// @spec STORE-OUT-002, MEM-REFLECT-007
-test("after reflect exits 0 the runner applies the personality outbox and rewrites the personality projections", async () => {
+// @spec STORE-OUT-002, STORE-DLV-007
+test("the runner applies no outbox: after reflect exits 0 the outbox is still there, the personality is unchanged and no other projection is written", async () => {
   const w = await world("memory", "reflect.js", 0);
   const s = await openStore(w.store);
   const before = s.personality()!;
@@ -74,12 +74,14 @@ test("after reflect exits 0 the runner applies the personality outbox and rewrit
   const text = `${before}\n## Learned\n\n### 2026-11-27\n- likes frogs\n`;
   const file = outboxPath(w.data);
   mkdirSync(join(w.data, "memory"), { recursive: true });
-  writeFileSync(file, JSON.stringify({ base: sha256Hex(before), text }));
-  assert.equal(await runUnit(["memory", w.entry], { root: w.root, env: { PATH: process.env.PATH }, store: w.store, err: () => {}, onSignal: () => {} }), 0);
-  assert.equal(existsSync(file), false, "the outbox is applied and deleted");
+  const outbox = JSON.stringify({ base: sha256Hex(before), text });
+  writeFileSync(file, outbox);
+  const errs: string[] = [];
+  assert.equal(await runUnit(["memory", w.entry], { root: w.root, env: { PATH: process.env.PATH }, store: w.store, err: (l) => errs.push(l), onSignal: () => {} }), 0);
+  assert.equal(readFileSync(file, "utf8"), outbox, "the outbox is left for the app, which alone applies it");
   const after = await openStore(w.store);
-  assert.equal(after.personality(), text);
+  assert.equal(after.personality(), before);
   after.close();
-  const cortex = JSON.parse(readFileSync(join(w.root, "data", "projections", "cortex", "settings.json"), "utf8")) as { documents: { personality: string } };
-  assert.equal(cortex.documents.personality, text, "the personality projections are rewritten");
+  assert.equal(existsSync(join(w.root, "data", "projections", "cortex")), false, "only the unit's own projection is written");
+  assert.deepEqual(errs, []);
 });

@@ -98,7 +98,7 @@ arrows:
     blocks: [event-bus, model-backends, region-hooks, working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory/episodes, memory/viewers, memory/notes, memory/reflection, memory/runtime, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, cortex/checks, voice, avatar, dashboard/server, dashboard/host, dashboard/settings, dashboard/avatar]
     blockedBy: []
     detail: config.md
-    next: "287 specs: 281 [x], 6 [ ], 0 [D]. Open: CFG-SCH-054 (a `chat.twitch` default test) and CFG-RCV-001's store-write clause. The specs added since the last audit are not covered by it."
+    next: "287 specs: 281 [x], 6 [ ], 0 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. Open: CFG-SCH-054 (a `chat.twitch` default test) and CFG-RCV-001's store-write clause. The specs added since the last audit are not covered by it."
     drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; CFG-DIR specs and code follow in the same stack."
 
   event-bus:
@@ -279,7 +279,7 @@ arrows:
     blocks: []
     blockedBy: [config, model-backends, settings-store]
     detail: memory/reflection.md
-    next: "18 specs: 18 [x], 0 [ ], 0 [D]. Open: none."
+    next: "18 specs: 18 [x], 0 [ ], 0 [D]."
     drift: null
 
   memory/runtime:
@@ -449,7 +449,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [config, event-bus, control-plane, settings-store, shared-runtime]
     detail: dashboard/server.md
-    next: "96 specs: 95 [x], 1 [ ], 0 [D]. Open: none."
+    next: "96 specs: 92 [x], 4 [ ], 0 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535."
     drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design (the docs directory per layout, DASH-SRV-DOCS-001); specs and code follow in the same stack."
 
   dashboard/host:
@@ -461,7 +461,7 @@ arrows:
     blocks: []
     blockedBy: [config, control-plane, settings-store]
     detail: dashboard/host.md
-    next: "138 specs: 133 [x], 5 [ ], 0 [D]. No open spec."
+    next: "138 specs: 133 [x], 5 [ ], 0 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. No open spec."
     drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; DASH-HOST-STACK, DASH-HOST-UI specs and code follow in the same stack."
 
   dashboard/shell:
@@ -545,7 +545,7 @@ arrows:
     blocks: [dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, event-bus]
     detail: control-plane.md
-    next: "158 specs: 139 [x], 17 [ ], 2 [D]. Implemented in crates/cohost-control, which the dashboard server links; the app is its only caller (decision: one operator surface), and `@cohost/control` holds the container healthcheck and the unit runner alone. 2 of the [x] lines are retired numbers (CTRL-RUNTIME-015, CTRL-STACK-019). Open: none. Deferred: CTRL-LAT-009 and -010."
+    next: "159 specs: 134 [x], 23 [ ], 2 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. Implemented in crates/cohost-control, which the dashboard server links; the app is its only caller (decision: one operator surface), and `@cohost/control` holds the container healthcheck and the unit runner alone. 2 of the [x] lines are retired numbers (CTRL-RUNTIME-015, CTRL-STACK-019). Deferred: CTRL-LAT-009 and -010."
     drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; CTRL-STACK specs and code follow in the same stack."
 
   deployment:
@@ -557,7 +557,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "240 specs: 196 [x], 44 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet."
+    next: "241 specs: 192 [x], 49 [ ], 0 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet."
     drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; DEPLOY-COMPOSE, DEPLOY-IMG, DEPLOY-REL specs and code follow in the same stack."
 
   docs-site:
@@ -569,7 +569,7 @@ arrows:
     blocks: [deployment]
     blockedBy: [region-hooks, model-backends, ears, avatar, module-contract, event-bus]
     detail: docs-site.md
-    next: "161 specs: 160 [x], 1 [ ], 0 [D]. Open: DOCS-THEME-017 until the favicon is viewed in a browser. No audit pass has run on it."
+    next: "161 specs: 159 [x], 2 [ ], 0 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. Open: DOCS-THEME-017 until the favicon is viewed in a browser. No audit pass has run on it."
     drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; the install pages specs and code follow in the same stack."
 
   native-core:
@@ -593,7 +593,7 @@ arrows:
     blocks: [desktop-app]
     blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
     detail: dashboard-server.md
-    next: "409 specs: 394 [x], 13 [ ], 2 [D]. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
+    next: "409 specs: 393 [x], 14 [ ], 2 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
     drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; DSRV-LOC, DSRV-HLP specs and code follow in the same stack."
 
   desktop-app:
@@ -605,7 +605,7 @@ arrows:
     blocks: [deployment]
     blockedBy: [dashboard-server, dashboard/server, dashboard/host, dashboard/shell]
     detail: desktop-app.md
-    next: "91 specs: 81 [x], 9 [ ], 1 [D]. Built for #365: the library crate crates/cohost-desktop, the binary `cohost`, the Tauri window layer behind the cargo feature `window`, the container build and the tasks `app` and `app:build`. Open: the window layer's own lines until an owner run on a display (DESK-LAY-006, DESK-PROC-007, DESK-WV-007), and the content security policy, which does not reach a page served from the dashboard's own origin (DESK-WV-003). Deferred: DESK-BLD-008, build output under build/."
+    next: "91 specs: 81 [x], 9 [ ], 1 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. Built for #365: the library crate crates/cohost-desktop, the binary `cohost`, the Tauri window layer behind the cargo feature `window`, the container build and the tasks `app` and `app:build`. Open: the window layer's own lines until an owner run on a display (DESK-LAY-006, DESK-PROC-007, DESK-WV-007), and the content security policy, which does not reach a page served from the dashboard's own origin (DESK-WV-003). Deferred: DESK-BLD-008, build output under build/."
     drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; DESK-PROC, DESK-BLD specs and code follow in the same stack."
 
   settings-store:
@@ -617,7 +617,7 @@ arrows:
     blocks: [control-plane, dashboard/server, dashboard/host, dashboard/shell, dashboard/settings, deployment, module-contract, shared-runtime, memory/reflection, memory/runtime, chat, avatar]
     blockedBy: [config]
     detail: settings-store.md
-    next: "78 specs: 75 [x], 3 [ ], 0 [D]. Open: STORE-DB-007, whose mechanism is built and which has no migration until schema version 2."
+    next: "78 specs: 73 [x], 5 [ ], 0 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. Open: STORE-DB-007, whose mechanism is built and which has no migration until schema version 2."
     drift: null
 
 

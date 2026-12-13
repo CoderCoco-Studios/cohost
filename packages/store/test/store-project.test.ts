@@ -134,7 +134,7 @@ test("with no credential stored a messaged unit still gets a message with no cre
   s.close();
 });
 
-// @spec STORE-TOK-001, DEPLOY-INST-013
+// @spec STORE-TOK-001
 test("config:token --if-unset sets a token only when the store holds no verifier", async () => {
   const sb = sandbox();
   let io = fakeIo();

@@ -7,7 +7,7 @@ import type { HelperEntry } from "../../ui/src/state/types";
 const table = () => screen.getByRole("table", { name: "Services" });
 const rowOf = (name: string) => within(table()).getByRole("row", { name: new RegExp(`^${name}\\b`) });
 const cells = (name: string) => [...rowOf(name).querySelectorAll("td")];
-const helper = (over: Partial<HelperEntry> = {}): HelperEntry => ({ id: "desktop-audio", state: "stopped", device: "", autostart: false, ...over });
+const helper = (over: Partial<HelperEntry> = {}): HelperEntry => ({ id: "desktop-audio", state: "stopped", device: "", storedDevice: "", autostart: false, ...over });
 const time = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
 const STARTED = Date.UTC(2026, 0, 2, 10, 20, 30);
 /** A fake token: long enough for the store, and plainly not real. */
@@ -126,7 +126,13 @@ test("the desktop audio row says what the next start captures and whether it sta
   assert.match(next().textContent!, /^Next start captures the default output · started by hand · Change$/);
   const link = within(rowOf("Desktop audio")).getByRole("link", { name: /Change/ });
   assert.equal(link.getAttribute("href"), "#settings/desktop_audio");
-  push(app, { type: "helpers", helpers: [helper({ device: "alsa_output.usb.monitor", autostart: true })] });
+  push(app, { type: "helpers", helpers: [helper({ device: "alsa_output.usb.monitor", storedDevice: "alsa_output.usb.monitor", autostart: true })] });
   assert.match(next().textContent!, /^Next start captures alsa_output\.usb\.monitor · starts with the app · Change$/);
+  // While the helper runs with one device and another is stored, the line names the stored one and the why sentence the running one.
+  push(app, { type: "helpers", helpers: [helper({ state: "running", pid: 7, startedAt: 1_700_000_000_000, device: "alsa_output.usb.monitor", storedDevice: "headset.monitor", autostart: true })] });
+  assert.match(next().textContent!, /^Next start captures headset\.monitor · starts with the app · Change$/);
+  assert.match(rowOf("Desktop audio").querySelector(".svc-helper-why")!.textContent!, /^capturing alsa_output\.usb\.monitor since /);
+  push(app, { type: "helpers", helpers: [helper({ state: "running", pid: 7, startedAt: 1_700_000_000_000, device: "alsa_output.usb.monitor", storedDevice: "", autostart: true })] });
+  assert.match(next().textContent!, /^Next start captures the default output · /);
   assert.equal(rowOf("Desktop audio").querySelector("input, select, textarea"), null, "no device field of its own");
 });

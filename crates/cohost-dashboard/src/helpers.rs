@@ -473,6 +473,8 @@ impl Helpers {
         }
         let device = live.map_or(&st.device, |(_, l)| &l.device);
         e.insert("device".into(), device.as_str().into());
+        // The stored device under its own member, which the next start captures whatever the running process captures.
+        e.insert("storedDevice".into(), st.device.as_str().into());
         e.insert("autostart".into(), st.autostart.into());
         if let Some(l) = &st.last {
             let mut last = Map::new();

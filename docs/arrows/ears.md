@@ -4,7 +4,7 @@ The listening half of the co-host: it consumes connector audio sources (`discord
 
 ## Status
 
-**PARTIAL.** 198 specs: 191 `[x]`, 5 `[ ]`, 2 `[D]`. The gaps are the desktop capture helper's back ends, compiled but not verified on hardware (EARS-SRC-014, 018, 019, 022), and the messages of ears itself that still name a removed task as a remedy (EARS-SRC-025; [one operator surface](../decisions/one-operator-surface.md)). The helper's and the example clients' messages name the app (EARS-SRC-021, EARS-EX-002).
+**PARTIAL.** 199 specs: 192 `[x]`, 5 `[ ]`, 2 `[D]`. The gaps are the desktop capture helper's back ends, compiled but not verified on hardware (EARS-SRC-014, 018, 019, 022), and the messages of ears itself that still name a removed task as a remedy (EARS-SRC-025; [one operator surface](../decisions/one-operator-surface.md)). The helper's and the example clients' messages name the app (EARS-SRC-021, EARS-EX-002).
 
 - **Engines.** The STT engine contract is built (`services/ears/src/engines.ts`, `stt.ts`, `health.ts`): batch engines `speaches`, `openai` and `stub`, engine selection and the batch fallback, streaming sessions with the batch fallback, streamed partials and the engine-aware `deps.stt` (EARS-ENG-001 to 012, EARS-SES-001 to 013, EARS-HLTH-003 to 012); an engine's credentials come from the unit's credentials message (EARS-ENG-008; [settings-store.md](settings-store.md)). A buffered start the server does not accept within `ears.stt_timeout_ms` fails the session, tested through the router (EARS-SES-003). The Nemotron and Kyutai adapters are built (`services/ears/src/nemotron.ts`, `kyutai.ts`; wired by `buildEngines`), with the Kyutai end of turn closing an utterance in `connector-source.ts` (EARS-NEM-001 to 007, EARS-KYU-001 to 014, tested against local fake servers; the live run against `stt-nemotron` and `stt-kyutai` is manual). The Nemotron publishes no partials (EARS-NEM-004: the wire cannot tell a suffix from a corrected whole text).
 - **Early reply** (`services/ears/src/connector-source.ts`, EARS-EARLY-001 to 026): one early snapshot per pause of a connector utterance under a batch engine, `speech.early`, `speech.retracted` on resumption, reuse of the early transcript as the final (`earlySeq`, `earlySttMs`), `earlyLate` for a call the close waited for, `closedAt` on every utterance ears closes itself, and the heartbeat counts (EARS-HEAR-012, EARS-PART-009); a streaming engine, an echo-suppressed source, `http`, `dir` and injection take no early snapshot.
@@ -20,7 +20,7 @@ LLD: [ears-design.md](../intent/ears/ears-design.md) (Startup plans, Capture sou
 
 - `ears.sources` is a list (default `[discord]`; empty is `off`), every entry started concurrently as its own `CaptureAdapter` with its own `deps.<source>` health (EARS-SRC-001 to 008, CFG-SCH-030). the isolation override `EARS_SOURCES` replaces it by key path (a flow-syntax value such as `[http, dir]` or `[]`, CFG-ISO-007).
 - A connector source consumes `audio.in.<source>` frames and cuts utterances with the endpointing engine `ears.vad.engine` names, `silero` (default) or the `ears.silence_ms` frame gap (EARS-CON-001 to 005, EARS-VAD-001 to 008); ears reads no Discord token and never loads `discord.js` (EARS-CON-002).
-- `http` takes POSTed 16-bit PCM or WAV, `dir` takes WAV files dropped in a polled directory, both bounded by the shared inject limits and both working with `ears.stt_engine: stub` (EARS-CAP-*). A container serving `http` needs `ears.http.host: 0.0.0.0` and a published port, left to the operator.
+- `http` takes POSTed 16-bit PCM or WAV, `dir` takes WAV files dropped in a polled directory, both bounded by the shared inject limits and both working with `ears.stt_engine: stub` (EARS-CAP-*). The listener binds `ears.http.host` unless the command line names an address with `--http-host`; the Compose file gives `0.0.0.0` and publishes the port on the host's loopback (EARS-CAP-013, DEPLOY-COMPOSE-042, DEPLOY-COMPOSE-043).
 - The `desktop` source is a connector whose clips arrive over the `http` listener until the capture helper writes frames (EARS-SRC-009 to 024, CONN-DESK-*).
 - Injection (`inject.request`, kind `audio`) works in every plan (EARS-INJ-*, SHARED-INJ-*).
 - Early reply (`ears.early.enabled`, off by default): a batch engine takes a snapshot of an open connector utterance `ears.early.after_ms` into a pause, publishes `speech.early` and retracts it when the speaker resumes; an unretracted transcript is reused as the final with no second call (EARS-EARLY-*, design section Early transcripts).
@@ -39,7 +39,7 @@ EARS-ECHO-001 to EARS-ECHO-009 are the echo gate for `ears.echo_suppress_sources
 - docs/intent/ears/ears-design.md
 
 ### EARS
-- docs/intent/ears/ears-specs.md (198 specs: 191 `[x]`, 5 `[ ]`, 2 `[D]`; the gaps are the desktop helper's hardware-only parts, EARS-SRC-014, 018, 019 and 022, and the remedy texts of EARS-SRC-025; the Silero loader runs `onnxruntime-node` over the Silero VAD v5.1.2 model committed under `services/ears/models/`, pinned by `services/ears/test/silero.test.ts`)
+- docs/intent/ears/ears-specs.md (199 specs: 192 `[x]`, 5 `[ ]`, 2 `[D]`; the gaps are the desktop helper's hardware-only parts, EARS-SRC-014, 018, 019 and 022, and the remedy texts of EARS-SRC-025; the Silero loader runs `onnxruntime-node` over the Silero VAD v5.1.2 model committed under `services/ears/models/`, pinned by `services/ears/test/silero.test.ts`)
 
 ### Spec Coverage
 
@@ -49,7 +49,7 @@ EARS-ECHO-001 to EARS-ECHO-009 are the echo gate for `ears.echo_suppress_sources
 | EARS-HEAR-001 to 012 | listening and transcription, audio-end stamp | 11 | 11 `[x]` |
 | EARS-VAD-001 to 008 | endpointing | 8 | 8 `[x]` |
 | EARS-PART-001 to 022 | partial transcripts | 22 | 21 `[x]`, 1 `[D]` |
-| EARS-CAP-001 to 012 | capture sources (`http`, `dir`) | 12 | 12 `[x]` |
+| EARS-CAP-001 to 013 | capture sources (`http`, `dir`), the listener's address from the command line | 13 | 13 `[x]` |
 | EARS-SRC-001 to 016 | multiple sources, desktop source | 15 | 13 `[x]`, 1 `[ ]`, 1 `[D]` |
 | EARS-SRC-017 to 025 | desktop helper: clip cutting, delivery, listener key, CI, messages that name no task (024 retired) | 9 | 5 `[x]`, 4 `[ ]` |
 | EARS-CON-001 to 005 | connector sources | 5 | 5 `[x]` |

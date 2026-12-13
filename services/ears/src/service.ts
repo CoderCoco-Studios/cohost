@@ -30,6 +30,8 @@ export interface EarsServiceOptions {
   streamingEngine?: StreamingSttEngine;
   /** The re-probe period of EARS-HLTH-008 (default `STT_PING_INTERVAL_MS`). */
   pingIntervalMs?: number;
+  /** The address the audio listener binds in place of `ears.http.host`: the `--http-host` argument (EARS-CAP-013). */
+  httpHost?: string;
 }
 
 export function createEarsService(opts: EarsServiceOptions = {}): {
@@ -129,8 +131,9 @@ export function createEarsService(opts: EarsServiceOptions = {}): {
       // It binds when `http` is enabled or when such a registration is first seen (EARS-SRC-009).
       // @spec EARS-SRC-013: the listener checks the delivered listener key; ears never reads CONTROL_TOKEN.
       const verifier = earsListenerVerifier(cfg);
+      // @spec EARS-CAP-013: the command line's address wins over the stored one.
       const httpCapture = createHttpCapture({
-        host: cfg.ears.http.host, port: cfg.ears.http.port, hear, log, ...(verifier !== undefined ? { verifier } : {}),
+        host: opts.httpHost ?? cfg.ears.http.host, port: cfg.ears.http.port, hear, log, ...(verifier !== undefined ? { verifier } : {}),
         accepts: (tag) => connectorNames.includes(tag) && registry.offer("audio-in", tag)?.cap.transport === "http",
       });
       let httpStart: Promise<void> | undefined;

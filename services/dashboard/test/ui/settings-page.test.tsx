@@ -949,3 +949,15 @@ test("the stack section's page says, in place of its readers, when docker_bin, g
   assert.match(header, /saving restarts nothing/);
   assert.doesNotMatch(header, /read by the dashboard itself|applies at its next start|changes apply when they restart/);
 });
+
+// @spec DASH-SET-043
+test("the desktop_audio section's page says, in place of its readers, that autostart applies at the app's next start and device at the helper's next start", async () => {
+  const plain = schemaPayload.sections.find((s) => s.path === "plain")!;
+  const schema = { ...schemaPayload, sections: [...schemaPayload.sections, { ...plain, path: "desktop_audio", title: "Desktop audio", group: "Senses", services: [] }] };
+  await open("desktop_audio", { schema, routes: { "GET /config/desktop_audio": { json: { section: "desktop_audio", etag: "d1", unknown: [], keys: { speak_rate_ms: { source: "default", editable: true, value: 10 }, deep_thing: { source: "default", editable: true, value: false } } } } } });
+  const header = text(screen.getByRole("heading", { level: 1, name: "Desktop audio" }).closest(".card-h"));
+  assert.match(header, /settings · desktop_audio · \d+ settings?/);
+  assert.match(header, /read by the app · autostart applies at the app's next start, device at the desktop audio helper's next start \(Start in Services\)/);
+  assert.match(header, /saving starts and stops nothing/);
+  assert.doesNotMatch(header, /read by the dashboard itself|applies at its next start|changes apply when they restart/);
+});

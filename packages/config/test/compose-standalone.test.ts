@@ -66,6 +66,8 @@ const IN_NETWORK = {
 const TOOLS_ENVIRONMENT = ["COHOST_ISOLATION", "REDIS_URL"];
 /** The command of every application service: the image's start command with the config directory argument (DEPLOY-COMPOSE-038). */
 const SERVICE_COMMAND = ["sh", "-c", "exec node services/$$SERVICE/dist/index.js --config-dir /app/config"];
+/** The command a service states: the anchor's, which `ears` restates with its listener's address after it (DEPLOY-COMPOSE-043). */
+const commandOf = (name: string): string[] => (name === "ears" ? [...SERVICE_COMMAND.slice(0, 2), `${SERVICE_COMMAND[2]} --http-host 0.0.0.0`] : SERVICE_COMMAND);
 /** The long-syntax mount of a unit's projection, read-only at /app/config and never created by Compose (DEPLOY-COMPOSE-025). */
 const projectionMount = (unit: string) => ({ type: "bind", source: `./data/projections/${unit}`, target: "/app/config", read_only: true, bind: { create_host_path: false } });
 
@@ -90,7 +92,7 @@ test("every application service builds the root Dockerfile with SERVICE set to i
     assert.equal(svc.depends_on?.redis?.condition, "service_healthy", `${name}: redis healthy`);
     assert.ok(svc.healthcheck?.test?.join(" ").includes("healthcheck.js $$SERVICE"), `${name}: the container healthcheck`);
     assert.equal(svc.environment?.DASHBOARD_URL, undefined, `${name}: no dashboard address`);
-    assert.deepEqual(svc.command, SERVICE_COMMAND, `${name}: the anchor's command (DEPLOY-COMPOSE-038)`);
+    assert.deepEqual(svc.command, commandOf(name), `${name}: the anchor's command (DEPLOY-COMPOSE-038)`);
   }
   // the memory image's one-shots build the memory directory's image too
   for (const name of ["consolidate", "reembed", "reflect"]) assert.equal(compose.services[name]!.build?.args.SERVICE, "memory", name);
@@ -123,7 +125,7 @@ test("every service that mounts a projection names /app/config once as the --con
       assert.equal(svc.command?.[0], "node", name);
       assert.deepEqual(svc.command?.slice(-2), ["--config-dir", "/app/config"], `${name}: its own command ends with the argument`);
     } else {
-      assert.deepEqual(svc.command, SERVICE_COMMAND, `${name}: the anchor's command`);
+      assert.deepEqual(svc.command, commandOf(name), `${name}: the anchor's command`);
     }
     const words = (svc.command ?? []).flatMap((part) => part.split(/\s+/));
     assert.equal(words.filter((w) => w === "--config-dir" || w.startsWith("--config-dir=")).length, 1, `${name}: the argument is given once`);
@@ -198,6 +200,17 @@ test("every published port is loopback-only, and voice publishes 8700", () => {
 // @spec DEPLOY-COMPOSE-042
 test("ears publishes its audio listener on the host's loopback at the default of ears.http.port, and nowhere else", () => {
   assert.deepEqual(compose.services.ears!.ports, ["127.0.0.1:8765:8765"]);
+});
+
+// @spec DEPLOY-COMPOSE-043
+test("ears alone restates the anchor's command with --http-host 0.0.0.0, so its listener binds every interface of the container behind the loopback port", () => {
+  assert.deepEqual(compose.services.ears!.command, ["sh", "-c", "exec node services/$$SERVICE/dist/index.js --config-dir /app/config --http-host 0.0.0.0"]);
+  for (const file of ["docker-compose.yml", "docker-compose.gpu.yml"]) {
+    const doc = parse(readFileSync(root(file), "utf8"), { merge: true }) as { services?: Record<string, { command?: string[] | string }> };
+    for (const [name, svc] of Object.entries(doc.services ?? {})) {
+      if (name !== "ears") assert.ok(![svc.command ?? []].flat().join(" ").includes("--http-host"), `${file} ${name}: no --http-host`);
+    }
+  }
 });
 
 // @spec DEPLOY-CI-002

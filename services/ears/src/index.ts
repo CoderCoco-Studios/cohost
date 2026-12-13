@@ -6,7 +6,10 @@
  * client: the Discord connector holds the one bot login and serves the source `discord`.
  */
 import { runService } from "@cohost/shared";
+import { httpHostArg } from "./args.js";
 import { createEarsService } from "./service.js";
 
+// @spec EARS-CAP-013: the address the command line names for the audio listener, which the Compose file gives and a host run does not.
+const httpHost = httpHostArg(process.argv.slice(2));
 // @spec EARS-START-008
-await runService({ service: "ears", ...createEarsService() });
+await runService({ service: "ears", ...createEarsService(httpHost !== undefined ? { httpHost } : {}) });

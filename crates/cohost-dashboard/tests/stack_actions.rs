@@ -2391,8 +2391,8 @@ async fn a_launch_on_a_started_server_reaches_a_page_as_an_empty_reset_then_stac
     feed.connect(true, lan.clone()).expect("the feed runs");
     assert_eq!(
         kinds(lan.drain()),
-        ["services", "stack", "helpers"],
-        "a redacted page gets neither"
+        ["services", "stack"],
+        "a redacted page gets neither, and no host helpers (DASH-HOST-HELPER-009)"
     );
     ops.finish(ok());
     let svc = s.handle.stack().unwrap().clone();

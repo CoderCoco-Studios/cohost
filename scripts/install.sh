@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # cohost installer — Ubuntu/Debian (native) and WSL2.
-#   ./scripts/install.sh            # install docker + nvidia toolkit, build, create the settings store, pull images
-#   ./scripts/install.sh --no-pull  # skip image/model pulls
+#   ./scripts/install.sh    # install Docker, the NVIDIA toolkit and the project's toolchain, then build cohost and its desktop app
+# It takes no flag and operates nothing: no Docker Compose command, no image of the stack, no container, no probe, and the
+# settings store is never opened. `mise run app` does the rest: its first run sets cohost up and its Launch pulls and starts
+# the stack.  @spec DEPLOY-INST-020
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
-PULL=1
-for a in "$@"; do [[ "$a" == "--no-pull" ]] && PULL=0; done
 
 log()  { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*"; }
@@ -63,7 +63,7 @@ if ! command -v docker >/dev/null 2>&1; then
   sudo apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   sudo usermod -aG docker "$USER" || true
   if [[ $IS_WSL -eq 1 ]]; then sudo service docker start || true; else sudo systemctl enable --now docker; fi
-  # This shell does not have the new group yet, so the docker commands below would fail part-way.
+  # This shell does not have the new group yet, so the app build below, which runs in a container, would fail.
   die "Installed Docker and added $USER to the docker group — log out and back in, then re-run ./scripts/install.sh."
 fi
 docker compose version >/dev/null 2>&1 || die "docker compose plugin missing"
@@ -92,7 +92,7 @@ fi
 check_gpu_runtime() {
   [[ $HAS_NVIDIA -eq 1 ]] || return 0
   if ! docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"nvidia"'; then
-    warn "Docker lists no nvidia runtime, so the GPU overlay will not be detected automatically (stack.gpu auto). Once installed, turn it on with: mise run config:set -- stack.gpu on (or the Stack section of the dashboard's Settings screen)."
+    warn "Docker lists no nvidia runtime, so the GPU overlay will not be detected automatically (stack.gpu auto). Setting stack.gpu to on in the Stack section of the app's Settings screen turns it on."
   fi
 }
 # end gpu-runtime
@@ -170,126 +170,57 @@ activate_shell() {
 # end shell-activate
 activate_shell
 
-# ---------------------------------------------------------------- data/logs  @spec DEPLOY-INST-017
-# begin seed-files
-# The installer writes no configuration file: every setting and credential lives in the settings store, created and seeded from
-# the committed examples at its first open (mise run config:project below). Whether the GPU overlay is used is the setting
-# stack.gpu, decided at each Launch (control-plane CTRL-STACK-033).
-seed_files() {
-  # Every program's log file lives in data/logs; made here as the user running the installer, so Compose never creates it as root.
-  mkdir -p data/logs  # @spec DEPLOY-INST-017
-}
-# end seed-files
-seed_files
-
-# begin control-token
-# The control token is cohost's one lock and the owner keeps it: the settings store holds only its verifier, and no file holds it.
-# @spec DEPLOY-INST-013
-# Sets a control token when the settings store holds none: the token is printed once, straight to the owner's terminal, and
-# written to no file and no log. A store that already holds a verifier is left alone.
-set_control_token() {
-  log "Setting the control token when none is set (mise run config:token -- --if-unset)"
-  "$MISE" run config:token -- --if-unset || die "mise run config:token failed (see the message above)."
-}
-# end control-token
-
 # ---------------------------------------------------------------- build  @spec DEPLOY-INST-007, DEPLOY-INST-012, DEPLOY-INST-014
-# One task builds everything: its install dependency runs pnpm install --frozen-lockfile (a lockfile mismatch
-# stops here with pnpm's own error, never a non-frozen install, like CI and the Dockerfile), then the bus addon
-# (Rust linked through Zig, both from mise.toml), tsc -b and the dashboard UI.
-log "Building the workspace (mise run build)"
-"$MISE" run build || die "mise run build failed (see the error above); a pnpm-lock.yaml mismatch is fixed in the repository, never by a non-frozen install."
-# The first task that opens the settings store creates it (seeded from the committed examples) and the master key when they
-# are missing, printing the recovery key once; it writes one projection per service under data/projections/, so every
-# directory Compose mounts exists before any Compose command.
-# @spec DEPLOY-INST-007, DEPLOY-INST-013
-log "Writing the settings projections (mise run config:project)"
-"$MISE" run config:project || die "mise run config:project failed (see the message above); mise run config:check lists what stops the settings store."
-set_control_token
-# The docs the dashboard serves. A failure is a warning: the dashboard still starts and shows a not-built page.
+# begin build
+# task_failed <status> <message>: stops the installer with the failed task's own status.
+task_failed() {
+  printf '\033[1;31mxx\033[0m %s\n' "$2"
+  exit "$1"
+}
+# Everything the first `mise run app` runs is built here. The build task's install dependency runs
+# pnpm install --frozen-lockfile (a lockfile mismatch stops here with pnpm's own error, never a non-frozen install, like CI
+# and the Dockerfile), then the native addons and the desktop audio helper (Rust linked through Zig, both from mise.toml),
+# tsc -b and the dashboard UI; app:build builds the desktop app's AppImage in its own build container.
+# @spec DEPLOY-INST-007
+build_all() {
+  local status=0
+  log "Building the workspace (mise run build)"
+  "$MISE" run build || status=$?
+  [[ $status -eq 0 ]] || task_failed "$status" "mise run build failed (see the error above); a pnpm-lock.yaml mismatch is fixed in the repository, never by a non-frozen install."
+  log "Building the desktop app (mise run app:build)"
+  "$MISE" run app:build || status=$?
+  [[ $status -eq 0 ]] || task_failed "$status" "mise run app:build failed (see the error above)."
+}
+# end build
+build_all
+# The docs the app serves. A failure is a warning: the app still starts and shows a not-built page.
 # @spec DEPLOY-INST-015
 log "Building the docs site (mise run docs:build)"
-"$MISE" run docs:build || warn "mise run docs:build failed (see above); the dashboard serves a 'docs not built' page until it succeeds. Continuing."
-
-# ---------------------------------------------------------------- pull  @spec DEPLOY-INST-007
-# Every Compose command from here on runs as mise run cohostctl -- compose (control-plane CTRL-CLI-020), so the GPU overlay and
-# the engine images are the ones Launch uses; the store exists by now, so the command's config gate passes.
-if [[ $PULL -eq 1 ]]; then
-  log "Pulling images (this is the slow part)"
-  "$MISE" run -q cohostctl -- compose pull --ignore-buildable
-  log "Starting ollama + model pull"
-  "$MISE" run -q cohostctl -- compose up -d ollama models
-  # The log follow runs in its own session, so stopping it stops mise and the docker process it started.
-  setsid "$MISE" run -q cohostctl -- compose logs -f models &
-  LOGPID=$!
-  "$MISE" run -q cohostctl -- compose wait models >/dev/null 2>&1 || true
-  kill -- -"$LOGPID" 2>/dev/null || kill "$LOGPID" 2>/dev/null || true
-fi
-
-# ---------------------------------------------------------------- smoke test  @spec DEPLOY-INST-007
-# probe <name> <timeout-seconds> <command...>: poll until the command passes; a probe that never
-# passes prints one failure line naming it and stops the installer.
-probe() {
-  local name=$1 timeout=$2 deadline; shift 2
-  deadline=$((SECONDS + timeout))
-  until "$@" >/dev/null 2>&1; do
-    (( SECONDS < deadline )) || die "smoke probe failed: $name did not pass within ${timeout}s"
-    sleep 1
-  done
-  echo "  $name ok"
-}
-# Each attempt is bounded (timeout / --max-time) so a stalled command cannot starve the deadline check.
-probe_redis()    { [[ "$(timeout 30 "$MISE" run -q cohostctl -- compose exec -T redis redis-cli ping)" == *PONG* ]]; }
-probe_postgres() { [[ "$(timeout 30 "$MISE" run -q cohostctl -- compose exec -T postgres pg_isready -U cohost)" == *accepting* ]]; }
-probe_ollama()   { [[ "$(curl -sf --max-time 5 http://127.0.0.1:11434/api/tags)" == *models* ]]; }
-
-log "Smoke test"
-"$MISE" run -q cohostctl -- compose up -d redis postgres
-probe redis 60 probe_redis
-probe postgres 60 probe_postgres
-if [[ $PULL -eq 1 ]]; then probe ollama 60 probe_ollama; fi
+"$MISE" run docs:build || warn "mise run docs:build failed (see above); the app serves a 'docs not built' page until it succeeds. Continuing."
 
 # ---------------------------------------------------------------- next steps  @spec DEPLOY-INST-008, DEPLOY-INST-011
 # begin next-steps
-# @spec DEPLOY-INST-008
+# @spec DEPLOY-INST-008, DEPLOY-INST-011
 print_next_steps() {
-  # The dashboard's port is dashboard.port as the settings store's own task prints it; the installer never reads the store's
-  # file itself. When the task fails its first error line goes to stderr and the URL carries no port.
-  local url="http://localhost" port_note="" port shell_name out errf
-  errf=$(mktemp)
+  local shell_name
   shell_name=$(basename "${SHELL:-}")
   case "$shell_name" in zsh|bash) ;; *) shell_name="<shell>" ;; esac
-  if out=$(cd "$ROOT" && "$MISE" run -q config:get -- dashboard.port 2>"$errf") && port=$(printf '%s\n' "$out" | grep -E '^[0-9]+$' | tail -1) && [[ -n "$port" ]]; then
-    url="http://localhost:${port}"
-  else
-    head -1 "$errf" >&2 2>/dev/null || true
-    port_note="     (mise run config:get -- dashboard.port failed, see above; the dashboard's own start output shows the address it listens on)"
-  fi
-  rm -f "$errf"
   cat <<EOF
 
 Done. Next:
-  0. Open a new shell, so the mise activate line applies and the project's tools and tasks are on its path,
+  1. Open a new shell, so the mise activate line applies and the project's tools and tasks are on its path,
      or activate mise in this one:  eval "\$(~/.local/bin/mise activate ${shell_name})"
-  1. Keep the recovery key and the control token printed above in your password manager.
-  2. mise run app                      # start cohost on this machine; the first run (and the first after an update) builds the app (minutes) and it opens the dashboard in a window
-  3. in the window (it opens unlocked), or with no window by the unlock link the app prints (or ${url} and enter the control token
-     when asked), set your values on the Settings screen (models, voice, Twitch channel, OBS host, API keys, ...), then press Launch
-${port_note:+${port_note}
-}     (the dashboard's startup log shows the URL it actually listens on; mise run app --host <address> makes the
-     dashboard reachable from another machine)
-  4. the optional services run at the next Launch once their settings are set, on the Settings screen:
-     # the Discord connector: connections.discord.enabled on, the one Discord bot's token connections.discord.token set
-     #   (on the Settings screen or with mise run config:secret -- connections.discord.token), and
-     #   connections.discord.guild_id and connections.discord.voice_channel_id filled in
-     # ears (listening) and mouth (speaking): when a source of ears.sources or an enabled output of mouth.outputs needs them
-     # eyes (OBS vision): when vision.enabled is on
-  5. optional speech engines: select voice.engine: pocket, or ears.stt_engine: nemotron or kyutai, on the Settings screen
-     and press Launch again; Launch then builds and starts that engine's server.
-     The first build of such a server takes minutes; later launches reuse it.
+  2. mise run app
 
-Dev loop without Docker for the TS services:
-  mise run infra:up                       # the infrastructure containers: redis postgres ollama tts stt
+mise run app is the one command that operates cohost. Its window walks through first-run setup, where the control token
+and the recovery key are shown once: keep both in your password manager. Then press Launch: it pulls the images and the
+models and starts the stack, which takes a long while the first time; the app's build log shows the progress.
+mise run app --host <address> makes the dashboard reachable from another machine; the app's start output shows the
+address it listens on.
+
+For developers, the dev loop without Docker for the TS services:
+  mise run app --advanced                 # then start the infrastructure units on the app's Services screen:
+                                          #   redis postgres ollama tts stt (--advanced lets redis and postgres be started there)
   mise run dev                            # every service, rebuilt and restarted when its code changes
   mise watch --restart dev:<service>      # or one service, e.g. dev:cortex
 

@@ -1,15 +1,15 @@
 # Arrow: dashboard/host
 
-The dashboard as a host program: starting it outside Compose, its listeners and their Origin and Host rules, the stack routes and launch progress record, the stack card, service rows and launch progress dialog, the egress note, and config recovery mode. A leaf of the [dashboard](../../intent/dashboard/dashboard-design.md) sub-HLD.
+The dashboard as a host program: starting it outside Compose, its listeners and their Origin and Host rules, the stack routes and launch progress record, the stack card, service rows and launch progress dialog, the host helpers, the egress note, and config recovery mode. A leaf of the [dashboard](../../intent/dashboard/dashboard-design.md) sub-HLD.
 
 ## Status
 
-**MAPPED.** 103 specs: 103 implemented, 0 gaps, 0 deferred. Config recovery mode's 503 for every other request leaves a request whose path begins `/app/` to the embedding caller's handler (DASH-HOST-RCV-010; dashboard-server DSRV-EMB-013). While bound to loopback, the full surface judges the `Host` header's own text by the control plane's `isLoopback`, so a spelling a URL parser would rewrite to a loopback address is refused like a foreign name (DASH-HOST-004, `hostAllowed` in `crates/cohost-dashboard/src/listeners.rs`; control-plane CTRL-CONFIG-002). The launch progress record keeps a headless terminal fed by the control plane's `BuildTerminal` (DASH-HOST-STACK-019) and a 2 MiB plain-text log (DASH-HOST-STACK-020) served at `GET /stack/log` (DASH-HOST-STACK-021, -022); `/ws` carries it as `stack-log` snapshots and 100 ms deltas (DASH-HOST-FEED-013 to -018). Launch, rebuild and restart-all progress shows in a launch progress dialog over every operator screen, not dismissible while the action runs (DASH-HOST-UI-055 to -057, DASH-HOST-UI-060 to -064), with an xterm.js Build log offering Copy, Download .log and Text view (DASH-HOST-UI-057, DASH-HOST-UI-072 to -077). The containers without a heartbeat are Infrastructure rows of the Services table, the one-shot `models` read as completed (DASH-HOST-UI-058, DASH-HOST-UI-065, -066); services the settings turn off show as Off rows (DASH-HOST-UI-071). `GET /egress` answers the engine and chat-model destinations of the saved config (DASH-HOST-EGR-001 to -004) and the Services screen marks the rows that leave the LAN (DASH-HOST-UI-037). Config recovery mode covers the four causes `checkStore()` reports (DASH-HOST-RCV-001 to -029).
+**PARTIAL.** 134 specs: 98 implemented, 36 gaps, 0 deferred. Open (the `[ ]` specs), all part of making the app the one operator surface ([decision](../../decisions/one-operator-surface.md)): the Re-embed and Reflect stack actions, with the personality outbox applied after a reflect (DASH-HOST-STACK-025 to -028) and their buttons on the stack card (DASH-HOST-UI-078 to -080); the desktop audio helper as a host helper the app starts and stops (DASH-HOST-HELPER-001 to -011) and its row on the Services screen (DASH-HOST-UI-081 to -083); setup mode, which a store with no control token starts and whose screen sets the token and shows the recovery key to the owner session (DASH-HOST-SETUP-001 to -010); and recovery mode with the owner session in place of host commands and a terminal's recovery key (DASH-HOST-RCV-013, -026 to -029). Config recovery mode's 503 for every other request leaves a request whose path begins `/app/` to the embedding caller's handler (DASH-HOST-RCV-010; dashboard-server DSRV-EMB-013). While bound to loopback, the full surface judges the `Host` header's own text by the control plane's `isLoopback`, so a spelling a URL parser would rewrite to a loopback address is refused like a foreign name (DASH-HOST-004, `hostAllowed` in `crates/cohost-dashboard/src/listeners.rs`; control-plane CTRL-CONFIG-002). The launch progress record keeps a headless terminal fed by the control plane's `BuildTerminal` (DASH-HOST-STACK-019) and a 2 MiB plain-text log (DASH-HOST-STACK-020) served at `GET /stack/log` (DASH-HOST-STACK-021, -022); `/ws` carries it as `stack-log` snapshots and 100 ms deltas (DASH-HOST-FEED-013 to -018). Launch, rebuild and restart-all progress shows in a launch progress dialog over every operator screen, not dismissible while the action runs (DASH-HOST-UI-055 to -057, DASH-HOST-UI-060 to -064), with an xterm.js Build log offering Copy, Download .log and Text view (DASH-HOST-UI-057, DASH-HOST-UI-072 to -077). The containers without a heartbeat are Infrastructure rows of the Services table, the one-shot `models` read as completed (DASH-HOST-UI-058, DASH-HOST-UI-065, -066); services the settings turn off show as Off rows (DASH-HOST-UI-071). `GET /egress` answers the engine and chat-model destinations of the saved config (DASH-HOST-EGR-001 to -004) and the Services screen marks the rows that leave the LAN (DASH-HOST-UI-037). Config recovery mode covers the four causes `checkStore()` reports (DASH-HOST-RCV-001 to -029).
 
 Orientation:
 
 - Design: [host-design.md](../../intent/dashboard/host/host-design.md); the shared process, listener and gate model is the sub-HLD's.
-- Cross-segment edges: Stack and lifecycle actions are control-plane's (CTRL-STACK-*, CTRL-LOCK-*); the store check, backups, restore, import and the recovery key are settings-store's (STORE-RCV-*, STORE-DB-*, STORE-KEY-*); the start task is the desktop app's (DESK-BLD-*) and its flags are deployment's (DEPLOY-TOOL-025); the egress destinations are config's (CFG-EGR-*); the consolidate offer runs memory's one-shot (MEM-NOTES-CONSOL-012).
+- Cross-segment edges: Stack and lifecycle actions are control-plane's (CTRL-STACK-*, CTRL-LOCK-*); the store check, backups, restore, import and the recovery key are settings-store's (STORE-RCV-*, STORE-DB-*, STORE-KEY-*); the start task is the desktop app's (DESK-BLD-*) and its flags are deployment's (DEPLOY-TOOL-025); the egress destinations are config's (CFG-EGR-*); the consolidate offer runs memory's one-shot (MEM-NOTES-CONSOL-012), and Re-embed and Reflect run memory's `reembed` and `reflect` one-shots through the control plane; the reflection's outbox is settings-store's (STORE-OUT-001, STORE-OUT-002); the desktop audio helper is ears' and its registration connections' (EARS-SRC-014 to EARS-SRC-022, CONN-DESK-001, CONN-DESK-004), and its settings (`desktop_audio.autostart`, `desktop_audio.device`) are config's.
 
 ## References
 
@@ -21,7 +21,7 @@ Orientation:
 - docs/intent/dashboard/host/host-design.md
 
 ### EARS
-- docs/intent/dashboard/host/host-specs.md (103 specs, prefix `DASH-HOST`: 102 `[x]`, 1 `[ ]`, 0 `[D]`)
+- docs/intent/dashboard/host/host-specs.md (134 specs, prefix `DASH-HOST`: 98 `[x]`, 36 `[ ]`, 0 `[D]`)
 
 ### Tests
 `@spec DASH-HOST-` annotations are in:
@@ -71,14 +71,16 @@ Orientation:
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Host process and listeners | DASH-HOST-001 to DASH-HOST-010 | 10 | 0 | 0 |
-| Stack control | DASH-HOST-STACK-001 to DASH-HOST-STACK-024 | 24 | 0 | 0 |
+| Host process and listeners | DASH-HOST-001 to DASH-HOST-011 | 11 | 0 | 0 |
+| Stack control | DASH-HOST-STACK-001 to DASH-HOST-STACK-028 | 24 | 0 | 4 |
 | Launch progress on the feed | DASH-HOST-FEED-013 to DASH-HOST-FEED-018 | 6 | 0 | 0 |
-| Stack card, service rows and the launch progress dialog | DASH-HOST-UI-017 to DASH-HOST-UI-077 (29 IDs) | 29 | 0 | 0 |
+| Stack card, service rows and the launch progress dialog | DASH-HOST-UI-017 to DASH-HOST-UI-083 (35 IDs) | 29 | 0 | 6 |
+| Host helpers (HELPER) | DASH-HOST-HELPER-001 to DASH-HOST-HELPER-011 | 0 | 0 | 11 |
 | Egress marks (EGR) | DASH-HOST-EGR-001 to DASH-HOST-EGR-004 | 4 | 0 | 0 |
-| Config recovery mode (RCV) | DASH-HOST-RCV-001 to DASH-HOST-RCV-029 | 29 | 0 | 0 |
+| Config recovery mode (RCV) | DASH-HOST-RCV-001 to DASH-HOST-RCV-029 | 24 | 0 | 5 |
+| Setup mode (SETUP) | DASH-HOST-SETUP-001 to DASH-HOST-SETUP-010 | 0 | 0 | 10 |
 
-**Summary:** 103 specs: 103 implemented, 0 deferred, 0 gaps.
+**Summary:** 134 specs: 98 implemented, 0 deferred, 36 gaps.
 
 ## Coverage notes
 

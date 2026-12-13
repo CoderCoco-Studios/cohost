@@ -1,19 +1,19 @@
 # Arrow: native-core
 
-The configuration loader, the settings store and the control plane's service and stack control as pure Rust crates with napi wrappers, so the Rust dashboard server and the TypeScript services share one implementation of each.
+The configuration loader, the settings store and the control plane's service and stack control as pure Rust crates, the first two with napi wrappers, so the Rust dashboard server and the TypeScript services share one implementation of the configuration and the store, and the app links the control plane.
 
 ## Status
 
-**MAPPED.** 38 specs: 0 `[x]`, 38 `[ ]`, 0 `[D]`. The CORE specs stay `[ ]` until the control pass is complete. The first of three epics for the desktop app (#365): these crates, then the Rust dashboard server (#417), then the app. Delivery order: config, store, control.
+**MAPPED.** 37 specs: 8 `[x]`, 29 `[ ]`, 0 `[D]`. The first of three epics for the desktop app (#365): these crates, then the Rust dashboard server (#417), then the app. Delivery order: config, store, control. The config and the store passes are built; the control pass is the crate, which the app links, and has no wrapper ([the desktop app is the only operator surface](../decisions/one-operator-surface.md)). What each open line waits for is under Work Required.
 
 - **Config pass, built.** The crates `cohost-config` and `cohost-config-node`, the facade's addon loader and the generated constants. In Rust: paths and atomic writes; the schema (every section, default, bound and rule), `validate`-style parsing, the generated JSON Schema, types and constants; the YAML reader and a YAML writer in the style of the `yaml` package; the isolation overrides, the placeholder and unknown-key checks, the pipeline on a YAML text, the secret-path helpers, the unit declarations, the projection loader and the document readers; the egress judgement, the Ollama model list, the personality outbox and the presentation table (`crates/cohost-config/src/presentation.json`, the table's source); and the settings editor (the JSON Schema of a section, the key lists, the presentation join, reading and applying a section, the typed-input rules). The cache, the section guard and the logging of the loader's warnings are in the TypeScript facade. `ConfigSchema` and its relatives are the Rust schema behind `parseConfig`, `safeParseConfig` and `configSection`, and the bus builds its `Emotion` enum from the generated `EMOTIONS` (CORE-SCH-004). The gate's figures are below.
 - **Store pass, built** (`cohost-store` and `cohost-store-node`, with Rust tests and the package's TypeScript tests running against the facade): the database module, the master key and AES-256-GCM values, the one write with its validation through `cohost-config`, the reads, recovery and backups, the control token with its scrypt verifier and bearer gate, projections, credentials messages, the reflection outbox, export, import and seeding, and `peekStore` and `checkStore`. The facade `@cohost/store` loads the addon from `build/native/`, passes JSON, rethrows `StoreError`s and writes the recovery-key notice and warnings the addon collected; there is no TypeScript store implementation. The store's gate figures are below and the gate passes.
-- **Control pass, in progress.** The design and specs are written (jobs and polling for long actions, the controller linking `cohost-bus`, the tracker handle, CORE-BND-011 to 013 and CORE-TS-003). The `cohost-control` crate holds the pure ports (manifest, controller, Compose builder, exec, runtime, stack, lock, provisioner, build events, progress and terminal, health tracker and healthcheck, latency report, config gate and configuration helpers, and the bus link). Not built: the wrapper, the facade swap, the deletion of the TypeScript and the crate's gate figures, which wait for the Rust dashboard server's cutover (the Node dashboard, the package's main caller, is deleted there).
+- **Control pass, in progress.** The `cohost-control` crate holds the control plane (manifest, controller, Compose builder, exec, runtime, stack, lock, provisioner, build events, progress and terminal, health tracker, latency report, config gate and configuration helpers, and the bus link), and the dashboard server links it. Not built: the crate's `generate` program and `build/native/control.manifest.json` (CORE-SCH-009), the TypeScript tests and UI fixtures reading that file, and the deletion of the TypeScript implementation in `packages/control`, which today still holds the command line and a copy of the control plane beside the healthcheck and the unit runner (CORE-LAY-006, CORE-TS-002, CORE-PAR-003). The crate also still holds a copy of the container health test (`healthcheck.rs`), of which only the `waiting for credentials` constant stays (control-plane).
 
 ## Orientation
 
 - Design: [native-core-design.md](../intent/native-core/native-core-design.md), with the HLD's Native layer and tenets 11, 12 and 14.
-- Cross-segment edges: the behavior stays with config (`CFG-*`), settings-store (`STORE-*`) and control-plane (`CTRL-*`); this segment owns layout, the boundary, generated types and build wiring. Each crate's pass updates its segment's design and specs for the language change: the designs of config, settings-store and control-plane describe the Rust implementation, control-plane's with the facade over the wrapper, which is not built yet (Status).
+- Cross-segment edges: the behavior stays with config (`CFG-*`), settings-store (`STORE-*`) and control-plane (`CTRL-*`); this segment owns layout, the boundary, generated types and build wiring. Each crate's pass updates its segment's design and specs for the language change: the designs of config, settings-store and control-plane describe the Rust implementation.
 - The gate baseline (CORE-GATE-002): the TypeScript figures recorded here before each crate's code lands.
 
   **Config** (`@cohost/config`), measured at commit `2063891` on Node 26.13.1, x86_64 Linux, 4 cores; the projection is `config/config.example.yaml` split into the 23 sections of `SECTION_PATHS`, unit `dashboard`:
@@ -59,18 +59,7 @@ The configuration loader, the settings store and the control plane's service and
 
   The gate passes. A write is dominated by SQLite's commit, so `setKey` has the smallest margin (1.035 against 1.12 ms); rerun on a quiet machine before reading a failure as a regression. A test that needs another program to hold the store's lock or change it runs that program as a child process: the addon's SQLite and `node:sqlite` are two library copies, and their file locks do not see each other inside one process.
 
-  **Control** (`@cohost/control`), the TypeScript implementation as it stands at commit `500d454` (the config and store packages already running Rust), Node 26.13.1, x86_64 Linux, 4 cores (Intel Xeon, 2.10 GHz), Redis on the same host; six consecutive runs of `scripts/dev/control-bench.ts`, each of 30 start-time launches, 50 `cohostctl latency` calls and 200 of each other call, and the table is one of the six, the one with the largest start-time median:
-
-  | Figure | Median | 95th percentile | Runs |
-  |---|---|---|---|
-  | Process start to the first Compose observe command built, importing `@cohost/control` | 178.2 ms | 208.9 ms | 30 |
-  | `cohostctl latency` over 5000 events read from Redis, in process | 49.558 ms | 57.508 ms | 50 |
-  | `ComposeBuilder.observe` in process | 0.016 ms | 0.041 ms | 200 |
-  | `deriveOptionalServices` on the example configuration, in process | 0.003 ms | 0.006 ms | 200 |
-  | `HealthTracker` ingest of 20 services and one snapshot, in process | 0.020 ms | 0.041 ms | 200 |
-  | `unitDescriptors()` in process | 0.002 ms | 0.006 ms | 200 |
-
-  The benchmark is `mise run bench:control` (`scripts/dev/control-bench.ts`), which needs a reachable Redis. The first two rows gate: it exits 1 when a median or a 95th percentile of either is greater than its row (CORE-GATE-003). It prints the other four beside their rows and they do not fail it. Which figures gate and why, and how the `cohostctl latency` row is measured, are in the design ([Boundary and gate](../intent/native-core/native-core-design.md#boundary-and-gate)). `--index <file>` benchmarks another build without comparing. Across the six runs the start-time median was 169.6 to 178.2 ms and its 95th percentile 186.5 to 221.5 ms, and the `cohostctl latency` median 47.5 to 49.9 ms and its 95th percentile 53.7 to 57.5 ms, so the TypeScript implementation run against its own row can land on either side of it. The two rows stand as recorded, with no tolerance, and the gate judges the Rust-backed package against them; a run of the TypeScript implementation over a row is not a failure of the gate.
+  `cohost-control` has no wrapper and so no baseline and no gate.
 
 ## References
 
@@ -81,16 +70,61 @@ The configuration loader, the settings store and the control plane's service and
 - docs/intent/native-core/native-core-design.md
 
 ### EARS
-- docs/intent/native-core/native-core-specs.md (38 specs, prefix `CORE`: 0 `[x]`, 38 `[ ]`, 0 `[D]`)
+- docs/intent/native-core/native-core-specs.md (37 specs, prefix `CORE`: 8 `[x]`, 29 `[ ]`, 0 `[D]`)
 
 ### Tests
-- packages/config/test/native-core-layout.test.ts (layout and build; todo tests until each crate's pass), packages/config/test/native-facade.test.ts (addon loading), packages/config/test/native-numbers.test.ts (a number that is not finite across the boundary), packages/config/test/native-text.test.ts and crates/cohost-config/tests/json_text.rs (a text with an unpaired surrogate across the boundary), packages/config/test/native-schema.test.ts (the schema), packages/config/test/native-reflex-pattern.test.ts (a reflex's pattern), packages/config/test/native-yaml.test.ts (the YAML reader), packages/config/test/native-generated.test.ts (the generated files), crates/cohost-config/tests/ (errors, paths, atomic, schema, pipeline, projection, the YAML reader's rules)
+- packages/config/test/native-core-layout.test.ts (layout and build; the tests of the crate list, the dependency edges, the addon loaders and the wrapper builds are `todo` and name three wrappers), packages/config/test/native-facade.test.ts (addon loading), packages/config/test/native-numbers.test.ts (a number that is not finite across the boundary), packages/config/test/native-text.test.ts and crates/cohost-config/tests/json_text.rs (a text with an unpaired surrogate across the boundary), packages/config/test/native-schema.test.ts (the schema), packages/config/test/native-reflex-pattern.test.ts (a reflex's pattern), packages/config/test/native-yaml.test.ts (the YAML reader), packages/config/test/native-generated.test.ts (the generated files), packages/store/test/store-facade.test.ts (a closed handle), crates/cohost-config/tests/ (errors, paths, atomic, schema, pipeline, projection, the YAML reader's rules), crates/cohost-store/tests/json_api.rs (the store's JSON calls and errors)
 
 ### Code
-- crates/cohost-config, crates/cohost-config-node, packages/config/src/native.ts; crates/cohost-store, crates/cohost-store-node, packages/store/src/native.ts (the facade's loader, the error rethrow and the notice outlets)
+- crates/cohost-config, crates/cohost-config-node, packages/config/src/native.ts; crates/cohost-store, crates/cohost-store-node, packages/store/src/native.ts (the facade's loader, the error rethrow and the notice outlets); crates/cohost-control (no wrapper)
 
 ## Architecture
 
-**Purpose:** Give each of the three TypeScript packages one Rust implementation that the Rust server links directly and TypeScript calls through a thin addon.
+**Purpose:** Give the configuration, the settings store and the control plane one Rust implementation each: the first two the Rust server links directly and TypeScript calls through a thin addon, the third the app alone links.
 
-**Key components:** the three pure crates, the three wrappers and their facades, the Rust-owned schema with its generated JSON Schema and types, the one validate call, the error and load rules of the boundary, and the measured gate.
+**Key components:** the three pure crates, the two wrappers and their facades, the Rust-owned schema with its generated JSON Schema and types, the generated control manifest file, the one validate call, the error and load rules of the boundary, and the measured gate of the two wrapped crates.
+
+## Spec Coverage
+
+| Category | Spec IDs | Specs | Implemented | Gaps |
+|----------|----------|-------|-------------|------|
+| Crates and wrappers | CORE-LAY-001 to CORE-LAY-006 | 6 | 1 | 5 |
+| Schema and generated files | CORE-SCH-001 to CORE-SCH-009 | 9 | 3 | 6 |
+| The napi boundary | CORE-BND-001 to CORE-BND-010 | 10 | 2 | 8 |
+| What stays TypeScript | CORE-TS-001, CORE-TS-002 | 2 | 0 | 2 |
+| The measured gate | CORE-GATE-001 to CORE-GATE-003 | 3 | 0 | 3 |
+| Parity | CORE-PAR-001 to CORE-PAR-003 | 3 | 0 | 3 |
+| Build | CORE-BLD-001 to CORE-BLD-004 | 4 | 2 | 2 |
+
+**Summary:** 37 specs: 8 implemented, 29 open. A line is `[x]` only where a test that runs and can fail cites it: CORE-LAY-004, CORE-SCH-002, -004 and -005, CORE-BND-006 and -007, CORE-BLD-003 and -004. `node scripts/lid-check.mjs` finds no reverse orphans.
+
+## Key Findings
+
+1. **Partial coverage behind the `[x]` lines.** CORE-BND-006 and -007 are tested for the config facade and not the store's; CORE-SCH-004's test asserts the constants and not that the bus builds its enum from them (`packages/bus/src/events.ts` does); CORE-BLD-003's test asserts the bundled SQLite and not the compiler; CORE-BLD-004's test asserts `typecheck`, `build:ts`, `lint:ts` and `test:rust` and not every task that imports a facade.
+2. **Much of what is open is built and lacks only a test that can fail.** The config and the store passes meet the lines of group B below in code; their layout tests are `todo`, which cannot fail, and were written for three wrappers.
+
+## Work Required
+
+Each open line and what closes it.
+
+A. Waits for code that does not exist:
+
+- CORE-SCH-009, CORE-BLD-001: the control crate's `generate` program, `build/native/control.manifest.json`, and `build:native` running it and building two wrappers.
+- CORE-LAY-006, CORE-TS-002, CORE-PAR-003: the deletion of the TypeScript control plane and the command line from `packages/control`, leaving the healthcheck and the unit runner, with the TypeScript tests that import `@cohost/control` reading the manifest file.
+
+B. Built, and closes when its test can fail and states two wrappers:
+
+- CORE-LAY-001, CORE-LAY-002, CORE-LAY-005, CORE-BND-005, CORE-BLD-002: the `todo` tests of `native-core-layout.test.ts` (the crate list, the dependency edges, the one addon loader per facade and its path, the addons written under `build/native/`) made ordinary tests over the two wrappers and the three pure crates.
+- CORE-SCH-001, CORE-TS-001: the layout test asserts that the config package holds no zod and that its former implementation files call the addon; it closes them when it also asserts that no other package depends on zod for the settings and that the package implements nothing else.
+
+C. Built, with no test that cites the whole line:
+
+- CORE-LAY-003: a check that each wrapper function only converts (today a review, with the error encoding tested in `crates/cohost-config/tests/errors.rs`).
+- CORE-SCH-003: a test that the package's exported types are re-exports of `build/native/config.d.ts`.
+- CORE-SCH-006, CORE-SCH-007, CORE-SCH-008: tests citing them for the one validation inside Rust on a store write, the unknown-key paths returned as data and logged once, and the cross-section rule run by the loader.
+- CORE-BND-001: the marker texts are tested (`native-numbers.test.ts`, `native-text.test.ts`, `json_text.rs`, `json_api.rs`); no test asserts that no wrapper function takes a callback, a stream or a buffer and that the store handle is the only live object.
+- CORE-BND-002: the error JSON is tested in Rust (`errors.rs`, `json_api.rs`); the facades' rethrow as the same class, and as `internal` for a message that is not that JSON, has no test citing it.
+- CORE-BND-003, CORE-BND-004, CORE-BND-009, CORE-BND-010: no test cites the unchanged export shapes, the worker pool, the close at collection and exit, or the call order on one handle.
+- CORE-BND-008: `store-facade.test.ts` tests the `closed` error and the second close; a call still running at `close` is not tested.
+- CORE-GATE-001 to CORE-GATE-003: met by `mise run bench:config` and `mise run bench:store` and the tables above, which are a record and not a test; they close when the owner accepts the record as the verification, or a test asserts that each benchmark task exists and compares with its recorded rows.
+- CORE-PAR-001, CORE-PAR-002: the packages' tests run against the facades and the crates have Rust tests; no test asserts the rule itself (every public function the server calls has a Rust test).

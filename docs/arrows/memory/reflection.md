@@ -4,7 +4,7 @@ The reflection pass: the one-shot `reflect` run that appends what it learned fro
 
 ## Status
 
-**MAPPED.** 16 specs: 16 implemented, 0 gaps, 0 deferred. A save the outbox refuses (a reply with an unpaired UTF-16 surrogate, settings-store STORE-OUT-003) fails the run with `reflect failed` and exit 1, the cursor unmoved and no block printed (MEM-REFLECT-016). Built: `reflect` writes the personality outbox (MEM-REFLECT-007, settings-store STORE-OUT-001), which the unit runner and the dashboard's start apply.
+**MAPPED.** 18 specs: 16 implemented, 2 gaps, 0 deferred. The gaps are MEM-REFLECT-017 and -018: the pass runs as the Compose one-shot `reflect`, started by the app's Reflect action, and ends with a line the action shows as its detail ([one operator surface](../../decisions/one-operator-surface.md)); today it runs on the host through the unit runner. A save the outbox refuses (a reply with an unpaired UTF-16 surrogate, settings-store STORE-OUT-003) fails the run with `reflect failed` and exit 1, the cursor unmoved and no block printed (MEM-REFLECT-016). Built: `reflect` writes the personality outbox (MEM-REFLECT-007, settings-store STORE-OUT-001), which the app applies after the one-shot and at its start.
 
 Orientation:
 
@@ -27,7 +27,7 @@ Orientation:
 - docs/intent/memory/reflection/reflection-design.md
 
 ### EARS
-- docs/intent/memory/reflection/reflection-specs.md (16 specs, prefix `MEM-REFLECT`: 16 `[x]`, 0 `[ ]`, 0 `[D]`)
+- docs/intent/memory/reflection/reflection-specs.md (18 specs, prefix `MEM-REFLECT`: 16 `[x]`, 2 `[ ]`, 0 `[D]`)
 
 ### Tests
 `@spec MEM-REFLECT-` annotations are in:
@@ -51,9 +51,9 @@ Orientation:
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| Reflection | MEM-REFLECT-001 to MEM-REFLECT-016 | 16 | 0 | 0 |
+| Reflection | MEM-REFLECT-001 to MEM-REFLECT-018 | 16 | 0 | 2 |
 
-**Summary:** 16 specs: 16 implemented, 0 deferred, 0 gaps.
+**Summary:** 18 specs: 16 implemented, 0 deferred, 2 gaps (MEM-REFLECT-017, -018).
 
 ## Work Required
 

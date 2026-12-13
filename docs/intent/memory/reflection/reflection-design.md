@@ -15,8 +15,10 @@ It shares the [memory](../memory-design.md) sub-HLD's store and its one advisory
 
 ## Reflection pass (`reflect.ts`, `learned.ts`)
 
-A CLI run between streams (`mise run reflect`, which runs `tsx src/reflect.ts` in `services/memory`, or
-`node services/memory/dist/reflect.js`). It is not a bus region. It takes the
+A one-shot run between streams: `node services/memory/dist/reflect.js`, which the Compose one-shot
+`reflect` runs (deployment DEPLOY-COMPOSE-040). The owner starts it with the app's Reflect action, which
+is refused while the memory service runs (control-plane CTRL-STACK-059, CTRL-RUNTIME-023; `MEM-REFLECT-017`). The last line it prints on a
+clean exit says what the pass did, and the app shows it as the action's detail (`MEM-REFLECT-018`). It is not a bus region. It takes the
 consolidation advisory lock (`withConsolidationLock`, the one the service's note
 passes and the `consolidate` one-shot share), so it never overlaps them.
 
@@ -43,10 +45,12 @@ passes and the `consolidate` one-shot share), so it never overlaps them.
    personality outbox, `<dataDir()>/memory/personality-outbox.json`, with the
    SHA-256 of the personality text it read (settings-store STORE-OUT-001), then
    `meta.last_reflection` advances (below), and the block is printed
-   (`reflect-run.ts`). `reflect` runs under the unit runner with the `memory` unit,
-   and the runner, after `reflect` exits 0, saves the outbox's text as the store's
-   `personality` document when the document still has that hash (STORE-OUT-002); a
-   service never writes the store.
+   (`reflect-run.ts`). `reflect` runs in its container as the `memory` unit, with that
+   unit's projection and credentials, and the container mounts the host's `data/memory/`,
+   so the outbox is a file on the host. After the container exits 0, the app saves the
+   outbox's text as the store's `personality` document when the document still has that
+   hash, and rewrites the projections of the units that read the personality (STORE-OUT-002);
+   a service never writes the store.
 7. Failures (including missing tables at `connect`) log `reflect failed` and
    set `process.exitCode = 1`; the store is closed in `finally` (`runReflectCommand` in `reflect-run.ts`; `MEM-REFLECT-009`).
    A save that fails is one of them (`MEM-REFLECT-016`): the outbox refuses a text
@@ -86,7 +90,7 @@ How each memory reaches the model, under the sub-HLD's [untrusted-text policy](.
 
 | Decision | Chosen | Alternatives Considered | Rationale |
 |----------|--------|------------------------|-----------|
-| Reflection placement | Offline CLI, writes the new personality to the outbox the unit runner applies to the settings store (settings-store STORE-OUT-001) | in-service timer; DB-only learned facts; `reflect` opening the store itself | Comments `index.ts` ("Consolidation (\"sleep\") is reflect.ts, run between streams") and `reflect.ts` ("This is how the personality drifts over time instead of resetting every stream"). The owner edits the personality on the dashboard or with `mise run config:personality`; services never open the store, so the outbox is the one-shot's write path. |
+| Reflection placement | Offline one-shot, a Compose service the app's Reflect action runs; it writes the new personality to the outbox the app applies to the settings store (settings-store STORE-OUT-001) | in-service timer; DB-only learned facts; `reflect` opening the store itself | Comments `index.ts` ("Consolidation (\"sleep\") is reflect.ts, run between streams") and `reflect.ts` ("This is how the personality drifts over time instead of resetting every stream"). The owner edits the personality on the dashboard; services never open the store, so the outbox is the one-shot's write path. |
 | Reflection's access to the store | `connect()` (tables exist, no DDL, no embedder) and the consolidation lock | `init()` with its embed probe; no lock | Reflection reads rows and a cursor and calls the chat model, so an unreachable embedder must not stop it; the lock keeps it from overlapping a note pass or another reflection. `MEM-REFLECT-011`, `MEM-REFLECT-012` |
 | Reflection with the in-memory store | Logged no-op | reflect over the fake | Commit `719ce5a`: "`reflect` still uses the Postgres store (it runs in a separate process, so a fake would be empty)"; `reflect.ts` |
 | Reflection input cap | Oldest 600 rows since last reflection; the cursor `(ts, id)` advances to the newest row read; fewer than 5 rows leaves it unchanged | newest 600; jump the cursor to now; timestamp-only cursor; paginate within one run | Cap: 600 rows bounds the size of one reflection prompt; rows beyond it are read in the next pass. The cap is a row count, not a token budget, so whether 600 rows fit depends on line length and the model's context (`llm.num_ctx`) (`reflect-run.ts`). Cursor: owner decision 2026-11-01, so no memory is skipped permanently; `MEM-REFLECT-008` |

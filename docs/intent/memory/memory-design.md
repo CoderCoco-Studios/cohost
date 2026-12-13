@@ -97,6 +97,6 @@ None at this level; each leaf lists its own.
   consumes `memory.recall.reply`, `memory.notes.reply` and `memory.viewer`), tools (sends `memory.recall.request` for `memory_lookup` and consumes `memory.recall.reply`),
   dashboard (test injection of chat and speech reaches memory with
   `injected`/`remember` flags; Viewers page through `memory.viewers.*`),
-  deployment (compose service `memory`, reflect and consolidate invocation, the
+  deployment (compose service `memory`, the one-shot services `consolidate`, `reembed` and `reflect`, the
   notes model pull)
 - External: PostgreSQL with the pgvector extension (`pg` ^8.13), Ollama embeddings, Redis streams

@@ -1,5 +1,5 @@
 schema_version: 2
-last_updated: 2026-12-05
+last_updated: 2026-12-12
 
 # Taxonomy is navigational only and lists the top-level nodes of the design tree.
 #
@@ -98,7 +98,7 @@ arrows:
     blocks: [event-bus, model-backends, region-hooks, working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory/episodes, memory/viewers, memory/notes, memory/reflection, memory/runtime, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, cortex/checks, voice, avatar, dashboard/server, dashboard/host, dashboard/settings, dashboard/avatar]
     blockedBy: []
     detail: config.md
-    next: "282 specs: 280 [x], 2 [ ], 0 [D]. Open: CFG-SCH-054 (a `chat.twitch` default test) and CFG-RCV-001's store-write clause; the specs added since the last audit are not covered by it."
+    next: "285 specs: 276 [x], 9 [ ], 0 [D]. Open: CFG-SCH-054 (a `chat.twitch` default test), CFG-RCV-001's store-write clause, and the one-operator-surface work: the `desktop_audio` section (CFG-SCH-122, CFG-PRES-023, CFG-USR-024, CFG-PRES-007) and three texts and lists that still name a removed program (CFG-ENV-012, CFG-LOAD-007, CFG-PRES-022). The specs added since the last audit are not covered by it."
     drift: null
 
   event-bus:
@@ -110,7 +110,7 @@ arrows:
     blocks: [working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory/episodes, memory/viewers, memory/notes, memory/runtime, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, voice, avatar, dashboard/server, dashboard/viewers, dashboard/body, dashboard/say, dashboard/avatar, shared-runtime, connections, module-contract]
     blockedBy: [config]
     detail: event-bus.md
-    next: "224 specs: 219 [x], 0 [ ], 5 [D]. Deferred: the merge-gate procedure (BUS-NAT-GATE-001, 004, 005, 006) and BUS-NAT-RS-009. Open: annotated tests for the six [x] lines that have none (event-bus.md)."
+    next: "224 specs: 218 [x], 1 [ ], 5 [D]. Open: BUS-NAT-BLD-002, whose list of tasks that build the addon first leaves out `test:launch` (a Rust test, deployment DEPLOY-TOOL-012). Deferred: the merge-gate procedure (BUS-NAT-GATE-001, 004, 005, 006) and BUS-NAT-RS-009. Also open: annotated tests for the six [x] lines that have none (event-bus.md)."
     drift: null
 
   model-backends:
@@ -194,7 +194,7 @@ arrows:
     blocks: [dashboard/say]
     blockedBy: [config, event-bus, connections]
     detail: ears.md
-    next: "197 specs: 191 [x], 4 [ ], 2 [D]. Open: the desktop capture helper's capture back ends, compiled but not verified on hardware (EARS-SRC-014, 018, 019, 022; #231). The live run of the Nemotron and Kyutai adapters against their servers is manual."
+    next: "198 specs: 189 [x], 7 [ ], 2 [D]. Open: the desktop capture helper's capture back ends, compiled but not verified on hardware (EARS-SRC-014, 018, 019, 022; #231), and the messages that name the app in place of a removed task as the remedy (EARS-SRC-021, EARS-SRC-025, EARS-EX-002). Deferred: EARS-PART-015 and EARS-SRC-016. The live run of the Nemotron and Kyutai adapters against their servers is manual."
     drift: null
 
   salience:
@@ -279,7 +279,7 @@ arrows:
     blocks: []
     blockedBy: [config, model-backends, settings-store]
     detail: memory/reflection.md
-    next: "16 specs: 16 [x], 0 [ ], 0 [D]. Open: none."
+    next: "18 specs: 16 [x], 2 [ ], 0 [D]. Open: MEM-REFLECT-017 and -018, the pass as the Compose one-shot `reflect` that the app's Reflect action starts, ending with a line the action shows as its detail; today it runs on the host through the unit runner."
     drift: null
 
   memory/runtime:
@@ -449,11 +449,11 @@ arrows:
     blocks: [module-contract]
     blockedBy: [config, event-bus, control-plane, settings-store, shared-runtime]
     detail: dashboard/server.md
-    next: "93 specs: 93 [x], 0 [ ], 0 [D]. DASH-SRV-CTRL-004's exception for the desktop app's POST /app/raise is met by the app's handler (crates/cohost-desktop/tests/one_instance.rs)."
+    next: "96 specs: 89 [x], 7 [ ], 0 [D]. Open: the latency report route `GET /latency` (DASH-SRV-HTTP-022 to -024) and, for the one operator surface, a start that enters setup mode where a store holds no token (DASH-SRV-CTRL-002), the gate with the owner session and its stricter tiers (DASH-SRV-CTRL-004, -011), and the HTTP routes page naming them (DASH-SRV-DOCS-016)."
     drift: null
 
   dashboard/host:
-    status: MAPPED
+    status: PARTIAL
     parent: dashboard
     sampled: 2026-10-31
     audited: 2026-11-14
@@ -461,7 +461,7 @@ arrows:
     blocks: []
     blockedBy: [config, control-plane, settings-store]
     detail: dashboard/host.md
-    next: "103 specs: 103 [x], 0 [ ], 0 [D]."
+    next: "134 specs: 98 [x], 36 [ ], 0 [D]. Open, all for the one operator surface: the Re-embed and Reflect stack actions with the outbox applied after a reflect (DASH-HOST-STACK-025 to -028) and their buttons (DASH-HOST-UI-078 to -080); the desktop audio helper as a host helper (DASH-HOST-HELPER-001 to -011) and its row on the Services screen (DASH-HOST-UI-081 to -083); setup mode (DASH-HOST-SETUP-001 to -010); and recovery mode with the owner session (DASH-HOST-RCV-013, -026 to -029)."
     drift: null
 
   dashboard/shell:
@@ -473,7 +473,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [control-plane, settings-store]
     detail: dashboard/shell.md
-    next: "68 specs: 62 [x], 1 [ ], 5 [D]. Open: DASH-SHELL-UNL-001, which names the exception for a caller that withholds the unlock line (dashboard-server DSRV-EMB-001). Deferred: DASH-SHELL-UNL-009 to -013, the pinned unlock line (dashboard-server DSRV-DEF-001). The visual checks are the design's Manual verification."
+    next: "79 specs: 56 [x], 18 [ ], 5 [D]. One [x] line is a retired number (DASH-SHELL-UNL-007). Open, for the one operator surface: the owner session and the app link (DASH-SHELL-OWN-001 to -006), replacing the control token from the Access panel (DASH-SHELL-ACC-013 to -016), the link an unlocked page shows for another browser (DASH-SHELL-UNL-006, -014), the forget route expiring the owner cookie (DASH-SHELL-UNL-008), the Access dialog and the invalid-link page naming the app (DASH-SHELL-ACC-003, -005, -010, DASH-SHELL-UNL-004), and DASH-SHELL-UNL-001's exception for a caller that withholds the unlock line. Deferred: DASH-SHELL-UNL-009 to -013, the pinned unlock line (dashboard-server DSRV-DEF-001). The visual checks are the design's Manual verification."
     drift: null
 
   dashboard/settings:
@@ -485,7 +485,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [config, tools, settings-store, avatar]
     detail: dashboard/settings.md
-    next: "93 specs: 93 [x], 0 [ ], 0 [D]. Open: none."
+    next: "108 specs: 92 [x], 16 [ ], 0 [D]. Open: the `stack` section's line naming only the app's own actions (DASH-SET-035), the personality editor reading the personality again after a Reflect (DASH-SET-041), Reset to default beside a saved key (DASH-SET-042) and the Store screen with its routes (DASH-SET-STORE-001 to -013)."
     drift: null
 
   dashboard/viewers:
@@ -509,7 +509,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [event-bus, salience, chat]
     detail: dashboard/body.md
-    next: "119 specs: 116 [x], 2 [ ], 1 [D]. Open: the figure's Holo Classic look and parallax (DASH-BODY-011, -044), checked by eye. Deferred: per-line pitch (DASH-BODY-LAB-016), which waits on voice."
+    next: "125 specs: 116 [x], 8 [ ], 1 [D]. Open: the Spine lab's latency view over `GET /latency` (DASH-BODY-LAB-053 to -056), Reflect in the Persona lab (DASH-BODY-LAB-111), Re-embed in the Long-term memory lab (DASH-BODY-LAB-133), and the figure's Holo Classic look and parallax (DASH-BODY-011, -044), checked by eye. Deferred: per-line pitch (DASH-BODY-LAB-016), which waits on voice."
     drift: null
 
   dashboard/say:
@@ -545,7 +545,7 @@ arrows:
     blocks: [dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, event-bus]
     detail: control-plane.md
-    next: "166 specs: 163 [x], 1 [ ], 2 [D]. Implemented in packages/control and ported to crates/cohost-control, which no program links until the facade swap (native-core). Open: CTRL-LOCK-005, which closes when the facade runs the Rust lock; an audit pass that re-verifies the specs against the code. Deferred: CTRL-LAT-009 and -010."
+    next: "171 specs: 162 [x], 7 [ ], 2 [D]. Implemented in crates/cohost-control, which the dashboard server links; the app is its only caller (decision: one operator surface). 22 of the [x] lines are retired numbers (the removed command line among them) that stay defined while code still cites them. Open: the generated manifest file (CTRL-MANIFEST-007), the `reflect` one-shot, the Re-embed and Reflect stack actions and `data/memory` made before a reflect (CTRL-RUNTIME-023, CTRL-STACK-059 to -061), the launch end-to-end test as a Rust test of the crate (CTRL-STACK-015), the refusal text naming the app's recovery screen (CTRL-GATE-001), and deleting the TypeScript control plane and command line from packages/control. Deferred: CTRL-LAT-009 and -010."
     drift: null
 
   deployment:
@@ -557,7 +557,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "216 specs: 210 [x], 6 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet."
+    next: "224 specs: 200 [x], 24 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet; and the one-operator-surface work, not built: the `reflect` one-shot, the Compose comments and ears' loopback port (DEPLOY-COMPOSE-040 to -042), the smoke run's own projection step (DEPLOY-SECRET-011), the task surface with `app` as the only operating task, `build:helper`, the baseline harness on the app's latency route and the launch test as a Rust test (DEPLOY-TOOL-009, -012, -022, -024, -029 to -032; DEPLOY-CI-007), and the installer cut down to install and build (DEPLOY-INST-007, -008, -011, -019, -020)."
     drift: null
 
   docs-site:
@@ -569,7 +569,7 @@ arrows:
     blocks: [deployment]
     blockedBy: [region-hooks, model-backends, ears, avatar, module-contract, event-bus]
     detail: docs-site.md
-    next: "159 specs: 158 [x], 1 [ ], 0 [D]. Open: DOCS-THEME-017 until the favicon is viewed in a browser; an audit pass, none has run on it."
+    next: "161 specs: 157 [x], 4 [ ], 0 [D]. Open: DOCS-THEME-017 until the favicon is viewed in a browser, and the one-operator-surface rules: no guide page gives an operating command other than `mise run app` (DOCS-FACT-007), the Commands page (DOCS-FACT-008) and the README's wording of what the installer does (DOCS-README-003). No audit pass has run on it."
     drift: null
 
   native-core:
@@ -581,7 +581,7 @@ arrows:
     blocks: [dashboard-server, desktop-app, dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, settings-store, control-plane, event-bus]
     detail: native-core.md
-    next: "38 specs: 0 [x], 38 [ ], 0 [D]; the CORE specs stay [ ] until the control pass is complete. Built for #416: the config pass (`cohost-config`, `cohost-config-node`) and the store pass (`cohost-store`, `cohost-store-node`), each with its facade and its gate passing, and the pure `cohost-control` crate. Not built: the control wrapper `cohost-control-node`, the control facade swap, the deletion of the TypeScript control code and the control gate figures. Tests: packages/config/test/native-core-layout.test.ts, where each test that needs all six crates is todo until the control pass lands the last of them. Delivery order config, store, control, one pass each; each pass also updates its segment's design and specs for the language change. dashboard-server needs the pure crates only; the last control slice (the wrapper, the facade swap and the deletion of the TypeScript) follows dashboard-server's cutover and nothing of dashboard-server waits for it."
+    next: "37 specs: 8 [x], 29 [ ], 0 [D]. The config and the store passes are built (`cohost-config`, `cohost-store`, their wrappers and facades); the control pass is the pure crate `cohost-control`, which the app links and which has no wrapper (decision: one operator surface). A line is [x] only where a test that runs and can fail cites it. Open: what each [ ] line waits for is under Work Required in native-core.md, the `generate` program of the control crate and the deletion of the TypeScript control plane among them."
     drift: null
 
   dashboard-server:
@@ -593,7 +593,7 @@ arrows:
     blocks: [desktop-app]
     blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
     detail: dashboard-server.md
-    next: "388 specs: 384 [x], 2 [ ], 2 [D]. The crate crates/cohost-dashboard is a library with no executable; it serves every route on both listeners and in config recovery mode, the /ws feed, the avatar relay, the stack service and the start path, and the one program that starts it is the desktop app's windowless binary cohost (crates/cohost-desktop/src/main.rs), which mise run app starts as the AppImage built with the window, and the conformance suite, the benchmark and test:live run its windowless build; services/dashboard/src holds unlock-link.ts alone, which carries its own copies of the address and argument rules, held to them and to the crate by one table of cases (the app's argument parser is held to the same rows, DSRV-CUT-008); the conformance suite (services/dashboard/test/conformance, mise run test:conformance) runs the binary alone against the recorded files, which --bless rewrites and CI refuses to. Open: DSRV-GATE-001 and -002; built: the handler for the paths under /app/ and the rules around it (DSRV-EMB-003 to -005, -011 to -013, -019 to -022), the unlock line withheld and asked for, every listener that did not bind reported, the notices of recovery mode, the signal that ended the run, the stored port and the data directory (DSRV-EMB-001, -002, -006 to -010, -014 to -018, -023, -024); the library with no binary and the app's binary as the one program (DSRV-LAY-001, -002, DSRV-ORD-001 to -004, DSRV-CUT-002, -008, DSRV-PAR-005) and the arm and its guards (DSRV-LOC-007, -010, -011, -021, -022); deferred DSRV-PROC-010 and DSRV-DEF-001. The route table, the stated differences and the owner notes are in dashboard-server.md."
+    next: "409 specs: 377 [x], 30 [ ], 2 [D]. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the one-operator-surface work (the app link and the owner session, DSRV-EMB-023, -025, -026, DSRV-OWN-001 to -006; setup mode and the start that enters it, DSRV-SETUP-001, DSRV-START-002, -003, -024, -025; recovery with the owner session, DSRV-RCV-001, -005; the Re-embed and Reflect actions with the outbox applied, DSRV-STK-039, -040; `GET /latency` and the helper routes' answer on the LAN listener, DSRV-RTE-118, -119; the desktop audio helper, DSRV-HLP-001 to -006; the generated manifest for tests and the emptied services/dashboard/src, DSRV-PAR-021, DSRV-CUT-001) and the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
     drift: null
 
   desktop-app:
@@ -605,7 +605,7 @@ arrows:
     blocks: [deployment]
     blockedBy: [dashboard-server, dashboard/server, dashboard/host, dashboard/shell]
     detail: desktop-app.md
-    next: "84 specs: 79 [x], 4 [ ], 1 [D]. Built for #365: the library crate crates/cohost-desktop (every rule decided outside Tauri against a window trait, tested against a fake window and a real in-process server), the binary `cohost` (src/main.rs), the Tauri window layer behind the cargo feature `window` (src/window_layer.rs, compiled only by the container build), tauri.conf.json, the AppImage build (docker/app-build, mise run app:build) and its CI job, which starts the AppImage with no display. The four gaps need a display or a decision: DESK-LAY-006, DESK-PROC-007 (its window half) and DESK-WV-007 (an owner run in a display), and DESK-WV-003 (the configured policy does not reach a page served from the server's own origin; the server's response header would have to carry it). DESK-BLD-008 is deferred. Tests: crates/cohost-desktop/tests/ and packages/config/test/desktop-app-build.test.ts. `mise run app` is the one start command; deployment's DEPLOY-HOST-001 and DEPLOY-HOST-006 are retired in its favour."
+    next: "86 specs: 72 [x], 13 [ ], 1 [D]. Built for #365: the library crate crates/cohost-desktop, the binary `cohost`, the Tauri window layer behind the cargo feature `window`, the container build and the tasks `app` and `app:build`. Open: the window layer's own lines until an owner run on a display (DESK-LAY-006, DESK-PROC-007, DESK-WV-007), the content security policy, which does not reach a page served from the dashboard's own origin (DESK-WV-003), and the one-operator-surface work: setup mode in the window (DESK-WIN-008), the app link and the owner session in every mode (DESK-UNL-001, -003, -006, -008), the printed app link without a window (DESK-HEAD-008 to -010) and the helper build before the app starts (DESK-BLD-021). Deferred: DESK-BLD-008, build output under build/."
     drift: null
 
   settings-store:
@@ -617,7 +617,7 @@ arrows:
     blocks: [control-plane, dashboard/server, dashboard/host, dashboard/shell, dashboard/settings, deployment, module-contract, shared-runtime, memory/reflection, memory/runtime, chat, avatar]
     blockedBy: [config]
     detail: settings-store.md
-    next: "77 specs: 76 [x], 1 [ ], 0 [D]. Open: STORE-DB-007, whose mechanism is built and which has no migration until schema version 2."
+    next: "84 specs: 63 [x], 21 [ ], 0 [D]. 6 of the [x] lines are retired numbers. Open: the one-operator-surface pass (no command-line program in packages/store, the token set and replaced from the app, the listener-key read, the backup list without an open, rotate and reset that set the unconfirmed flag and print nothing, the outbox written 0644 and applied by the app with an outcome, the short-passphrase refusal in the store, and first-run setup: STORE-PKG-001, -003, STORE-DB-008, -012, STORE-KEY-002, -003, -007, -009, -010, STORE-TOK-001, -005, -007, -008, STORE-DLV-007, STORE-OUT-001, -002, STORE-IO-008, STORE-APP-001 to -003) and STORE-DB-007, whose mechanism is built and which has no migration until schema version 2."
     drift: null
 
 

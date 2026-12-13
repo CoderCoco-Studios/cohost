@@ -63,10 +63,10 @@ Weighted criteria:
 
 ## Options in the Domain
 
-### Where it runs: in Compose (monitor-only), control from a host-run copy or `cohostctl`
+### Where it runs: in Compose (monitor-only), control from a host-run copy
 
 The dashboard stays a Compose service with control pinned off; stack actions
-come from `cohostctl` or a second, host-run copy of the dashboard. Fails the
+come from a second, host-run copy of the dashboard. Fails the
 first gate: nothing in Compose can be the first thing started, and two
 dashboards is two things to start.
 

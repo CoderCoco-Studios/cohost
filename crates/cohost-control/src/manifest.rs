@@ -351,3 +351,63 @@ pub fn unit_descriptors() -> Value {
             .collect(),
     )
 }
+
+/// The name of the file `control_manifest_json` is written to, in `build/native/`.
+pub const CONTROL_MANIFEST_FILE: &str = "control.manifest.json";
+
+/// One unit with every field, under the names the TypeScript readers use; a Compose-only unit has no `pnpmFilter` key.
+fn unit_json(s: &ServiceDef) -> Value {
+    let mut unit = serde_json::Map::new();
+    unit.insert("id".into(), json!(s.id));
+    unit.insert("composeName".into(), json!(s.compose_name));
+    if let Some(filter) = s.pnpm_filter {
+        unit.insert("pnpmFilter".into(), json!(filter));
+    }
+    unit.insert("groups".into(), json!(s.groups));
+    unit.insert("defaultMode".into(), json!(s.default_mode.as_str()));
+    unit.insert("infra".into(), json!(s.infra));
+    unit.insert("requires".into(), json!(s.requires));
+    let env: serde_json::Map<String, Value> = s
+        .isolated_env
+        .iter()
+        .map(|(k, v)| (k.to_string(), json!(v)))
+        .collect();
+    unit.insert("isolatedEnv".into(), Value::Object(env));
+    unit.insert("config".into(), json!(s.config));
+    unit.insert("secrets".into(), json!(s.secrets));
+    unit.insert("documents".into(), json!(s.documents));
+    unit.insert("stateKey".into(), json!(s.state_key));
+    unit.insert("uses".into(), json!(s.uses));
+    unit.insert("pause".into(), json!(s.pause));
+    unit.insert(
+        "test".into(),
+        json!({"inputs": s.test.inputs, "observe": s.test.observe}),
+    );
+    Value::Object(unit)
+}
+
+/// The text of `control.manifest.json`, what a TypeScript test or a fixture of the dashboard UI reads of this crate: `units` (the whole
+/// manifest in order), `descriptors` (`unit_descriptors`), `appServiceIds`, `oneShots` and `dockerPrograms`. It holds nothing of the
+/// machine, the settings store or the time, so it is the same text for every build of one commit.
+// @spec CTRL-MANIFEST-007
+pub fn control_manifest_json() -> String {
+    let doc = json!({
+        "units": service_manifest().iter().map(unit_json).collect::<Vec<_>>(),
+        "descriptors": unit_descriptors(),
+        "appServiceIds": app_service_ids(),
+        "oneShots": crate::stack::ONE_SHOTS,
+        "dockerPrograms": crate::docker::DOCKER_PROGRAMS,
+    });
+    let mut text = serde_json::to_string_pretty(&doc).expect("a JSON value serialises");
+    text.push('\n');
+    text
+}
+
+/// Writes `control.manifest.json` into `dir`, which is created when it does not exist, replacing what the file held; the path written.
+// @spec CTRL-MANIFEST-007
+pub fn write_control_manifest(dir: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(CONTROL_MANIFEST_FILE);
+    std::fs::write(&path, control_manifest_json())?;
+    Ok(path)
+}

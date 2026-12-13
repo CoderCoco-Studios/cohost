@@ -111,6 +111,11 @@ test("the sources the suite knows are the built page under each name, the built 
   const page = knownSources({ n: `A & "B"` }).find((s) => s.token === "<file services/dashboard/dist-ui/index.html as n>")!.text();
   assert.match(page, /content="A &amp; &quot;B&quot;"/);
   assert.doesNotMatch(page, /__COHOST_NAME__/);
+  // The manifest source is the descriptors of the control crate's generated file, as `GET /services/manifest` wraps them.
+  const generated = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../build/native/control.manifest.json"), "utf8")) as { descriptors: { id: string }[] };
+  assert.ok(generated.descriptors.length > 0 && generated.descriptors.every((d) => typeof d.id === "string"));
+  assert.equal(knownSources({}).find((s) => s.token === "<generated services manifest>")!.text(), JSON.stringify({ units: generated.descriptors }));
+  assert.doesNotMatch(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "conformance/recorded.ts"), "utf8"), /from "@cohost\/control"/, "the manifest is read from the generated file, not imported");
 });
 
 // @spec DSRV-PAR-022

@@ -8,7 +8,7 @@ The configuration loader, the settings store and the control plane's service and
 
 - **Config pass, built.** The crates `cohost-config` and `cohost-config-node`, the facade's addon loader and the generated constants. In Rust: paths and atomic writes; the schema (every section, default, bound and rule), `validate`-style parsing, the generated JSON Schema, types and constants; the YAML reader and a YAML writer in the style of the `yaml` package; the isolation overrides, the placeholder and unknown-key checks, the pipeline on a YAML text, the secret-path helpers, the unit declarations, the projection loader and the document readers; the egress judgement, the Ollama model list, the personality outbox and the presentation table (`crates/cohost-config/src/presentation.json`, the table's source); and the settings editor (the JSON Schema of a section, the key lists, the presentation join, reading and applying a section, the typed-input rules). The cache, the section guard and the logging of the loader's warnings are in the TypeScript facade. `ConfigSchema` and its relatives are the Rust schema behind `parseConfig`, `safeParseConfig` and `configSection`, and the bus builds its `Emotion` enum from the generated `EMOTIONS` (CORE-SCH-004). The gate's figures are below.
 - **Store pass, built** (`cohost-store` and `cohost-store-node`, with Rust tests and the package's TypeScript tests running against the facade): the database module, the master key and AES-256-GCM values, the one write with its validation through `cohost-config`, the reads, recovery and backups, the control token with its scrypt verifier and bearer gate, projections, credentials messages, the reflection outbox, export, import and seeding, and `peekStore` and `checkStore`. The facade `@cohost/store` loads the addon from `build/native/`, passes JSON, rethrows `StoreError`s and writes the recovery-key notice and warnings the addon collected; there is no TypeScript store implementation. The store's gate figures are below and the gate passes.
-- **Control pass, in progress.** The `cohost-control` crate holds the control plane (manifest, controller, Compose builder, exec, runtime, stack, lock, provisioner, build events, progress and terminal, health tracker, latency report, config gate and configuration helpers, and the bus link), and the dashboard server links it. Not built: the crate's `generate` program and `build/native/control.manifest.json` (CORE-SCH-009), the TypeScript tests and UI fixtures reading that file, and the deletion of the TypeScript implementation in `packages/control`, which today still holds the command line and a copy of the control plane beside the healthcheck and the unit runner (CORE-LAY-006, CORE-TS-002, CORE-PAR-003). The crate also still holds a copy of the container health test (`healthcheck.rs`), of which only the `waiting for credentials` constant stays (control-plane).
+- **Control pass, in progress.** The `cohost-control` crate holds the control plane (manifest, controller, Compose builder, exec, runtime, stack, lock, provisioner, build events, progress and terminal, health tracker, latency report, config gate and configuration helpers, and the bus link), and the dashboard server links it. Its `generate` program writes `build/native/control.manifest.json` on every `build:native` (CORE-SCH-009), and the TypeScript tests that need only the manifest read that file through `packages/config/test/helpers/control-manifest.ts`: the module contract's checks, the presentation test, the dashboard conformance suite's sources and the Services screen test. Not built: the deletion of the TypeScript implementation in `packages/control`, which today still holds the command line and a copy of the control plane, with the tests of that copy, beside the healthcheck and the unit runner (CORE-LAY-006, CORE-TS-002, CORE-PAR-003). The crate also still holds a copy of the container health test (`healthcheck.rs`), of which only the `waiting for credentials` constant stays (control-plane).
 
 ## Orientation
 
@@ -89,14 +89,14 @@ The configuration loader, the settings store and the control plane's service and
 | Category | Spec IDs | Specs | Implemented | Gaps |
 |----------|----------|-------|-------------|------|
 | Crates and wrappers | CORE-LAY-001 to CORE-LAY-006 | 6 | 1 | 5 |
-| Schema and generated files | CORE-SCH-001 to CORE-SCH-009 | 9 | 3 | 6 |
+| Schema and generated files | CORE-SCH-001 to CORE-SCH-009 | 9 | 4 | 5 |
 | The napi boundary | CORE-BND-001 to CORE-BND-010 | 10 | 2 | 8 |
 | What stays TypeScript | CORE-TS-001, CORE-TS-002 | 2 | 0 | 2 |
 | The measured gate | CORE-GATE-001 to CORE-GATE-003 | 3 | 0 | 3 |
 | Parity | CORE-PAR-001 to CORE-PAR-003 | 3 | 0 | 3 |
 | Build | CORE-BLD-001 to CORE-BLD-004 | 4 | 2 | 2 |
 
-**Summary:** 37 specs: 8 implemented, 29 open. A line is `[x]` only where a test that runs and can fail cites it: CORE-LAY-004, CORE-SCH-002, -004 and -005, CORE-BND-006 and -007, CORE-BLD-003 and -004. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 37 specs: 9 implemented, 28 open. A line is `[x]` only where a test that runs and can fail cites it: CORE-LAY-004, CORE-SCH-002, -004, -005 and -009, CORE-BND-006 and -007, CORE-BLD-003 and -004. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Key Findings
 
@@ -109,12 +109,11 @@ Each open line and what closes it.
 
 A. Waits for code that does not exist:
 
-- CORE-SCH-009, CORE-BLD-001: the control crate's `generate` program, `build/native/control.manifest.json`, and `build:native` running it and building two wrappers.
-- CORE-LAY-006, CORE-TS-002, CORE-PAR-003: the deletion of the TypeScript control plane and the command line from `packages/control`, leaving the healthcheck and the unit runner, with the TypeScript tests that import `@cohost/control` reading the manifest file.
+- CORE-LAY-006, CORE-TS-002, CORE-PAR-003: the deletion of the TypeScript control plane and the command line from `packages/control`, with the TypeScript tests of that copy, leaving the healthcheck and the unit runner.
 
 B. Built, and closes when its test can fail and states two wrappers:
 
-- CORE-LAY-001, CORE-LAY-002, CORE-LAY-005, CORE-BND-005, CORE-BLD-002: the `todo` tests of `native-core-layout.test.ts` (the crate list, the dependency edges, the one addon loader per facade and its path, the addons written under `build/native/`) made ordinary tests over the two wrappers and the three pure crates.
+- CORE-LAY-001, CORE-LAY-002, CORE-LAY-005, CORE-BND-005, CORE-BLD-001, CORE-BLD-002: the `todo` tests of `native-core-layout.test.ts` (the crate list, the dependency edges, the one addon loader per facade and its path, `build:native` building the wrappers in release mode, the addons written under `build/native/`) made ordinary tests over the two wrappers and the three pure crates.
 - CORE-SCH-001, CORE-TS-001: the layout test asserts that the config package holds no zod and that its former implementation files call the addon; it closes them when it also asserts that no other package depends on zod for the settings and that the package implements nothing else.
 
 C. Built, with no test that cites the whole line:

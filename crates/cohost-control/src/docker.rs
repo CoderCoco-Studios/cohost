@@ -32,6 +32,9 @@ fn executable_by_me(path: &std::path::Path) -> bool {
 
 pub const DOCKER_NOT_FOUND: &str = "Docker not found: neither docker nor docker.exe is on PATH (the setting stack.docker_bin is auto); install Docker, or set stack.docker_bin to the one you have";
 
+/// The executable names `stack.docker_bin` may select, in the order `auto` looks for them.
+pub const DOCKER_PROGRAMS: [&str; 2] = ["docker", "docker.exe"];
+
 /// The executable `stack.docker_bin` names (`docker` or `docker.exe`), and under `auto` `docker` when it is on the path, else
 /// `docker.exe` (the Windows Docker Desktop CLI seen from WSL2). The setting is a choice of two names, never a path.
 // @spec CTRL-STACK-012
@@ -50,7 +53,7 @@ pub fn resolve_docker_bin(
         Some(name) => DockerBin::Missing(format!(
             "Docker not found: {name} is not on PATH (the setting stack.docker_bin is {name})"
         )),
-        None => ["docker", "docker.exe"]
+        None => DOCKER_PROGRAMS
             .into_iter()
             .find(|n| on_path(n, env))
             .map(|n| DockerBin::Found(n.to_string()))

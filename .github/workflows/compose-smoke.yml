@@ -20,7 +20,7 @@ jobs:
         with:
           version: 2026.11.14
       # The Cargo cache: the smoke's projection step builds the native addons on the runner (config:project depends on build:native), and the
-      # restored target serves that build and test:launch's build after it.
+      # restored target serves that build and test:launch's test build after it.
       # @spec DEPLOY-CI-018
       - uses: actions/cache@v6.1.0
         with:
@@ -32,7 +32,7 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'mise.lock') }}
           restore-keys: cargo-${{ runner.os }}-
       - run: mise run smoke
-      # The launch end-to-end test (CTRL-STACK-015): StackController.launch and stopAll on a real Compose project.
-      # test:launch builds through build, the bus addon included (BUS-NAT-BLD-002).
+      # The launch end-to-end test (CTRL-STACK-015): the control crate's StackController::launch and stop_all on a real Compose
+      # project, a Rust test that the restored target serves (DEPLOY-TOOL-012).
       # @spec DEPLOY-CI-007
       - run: mise run test:launch

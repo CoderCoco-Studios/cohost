@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { SERVICE_MANIFEST } from "@cohost/control";
+import { SERVICE_MANIFEST } from "../../../../packages/config/test/helpers/control-manifest.js";
 import { act, makeApp, screen, userEvent, waitFor, within } from "./helpers/render";
 import { UNITS, beat, mountServices, push, stackMsg, svc } from "./services-fixtures";
 

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SERVICE_MANIFEST } from "../src/index.js";
+import { SERVICE_MANIFEST } from "../../config/test/helpers/control-manifest.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const sources = (dir: string): string[] =>

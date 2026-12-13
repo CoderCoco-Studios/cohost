@@ -16,7 +16,7 @@
  * | `<file services/dashboard/dist-ui/index.html as <name>>`               | the built page with `__COHOST_NAME__` replaced by the HTML-escaped name the suite gave it   |
  * | `<file config/*.example.*>`                                            | an example file of `config/` (the personality example is the text `GET /personality` gives) |
  * | `<generated config schema>`                                            | what `GET /config/schema` serialises: `@cohost/config`'s groups and section presentations   |
- * | `<generated services manifest>`                                        | what `GET /services/manifest` serialises: `@cohost/control`'s unit descriptors              |
+ * | `<generated services manifest>`                                        | what `GET /services/manifest` serialises: the descriptors of `control.manifest.json`        |
  *
  * The token stands only for a body equal to the source byte for byte; any other body is recorded as itself, so a regression shows in the
  * recorded file. The texts of a library (zod's messages, `TypeError: Invalid URL`) are recorded as the binary answers them.
@@ -29,7 +29,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GROUPS, sectionJsonSchema, sectionPresentation, sectionSecrets } from "@cohost/config";
-import { SERVICE_MANIFEST, unitDescriptors } from "@cohost/control";
+import { controlManifest } from "../../../../packages/config/test/helpers/control-manifest.js";
 
 /** Whether the environment is a CI run's (`CI` set to anything but empty, `0` or `false`), where nothing is rewritten. */
 // @spec DSRV-PAR-022
@@ -111,6 +111,8 @@ export function knownSources(names: Readonly<Record<string, string>>): Source[] 
   const page = "services/dashboard/dist-ui/index.html";
   for (const [label, name] of Object.entries(names)) sources.push({ token: `<file ${page} as ${label}>`, text: once(() => (textOf(page) ?? "").split("__COHOST_NAME__").join(escapeHtml(name))) });
   // The two generated bodies are what the server's routes write: `JSON.stringify` of the same functions' results.
+  // The manifest is the generated file of the control crate (control-plane CTRL-MANIFEST-007), read as data.
+  const { units: SERVICE_MANIFEST, descriptors } = controlManifest();
   const sections = [...new Set(SERVICE_MANIFEST.flatMap((s) => s.config)), "dashboard", "renderer", "stack"];
   sources.push({
     token: "<generated config schema>",
@@ -119,7 +121,7 @@ export function knownSources(names: Readonly<Record<string, string>>): Source[] 
       sections: sections.map((path) => ({ path, ...sectionPresentation(path), services: SERVICE_MANIFEST.filter((s) => s.config.includes(path)).map((s) => s.id), schema: sectionJsonSchema(path), secrets: sectionSecrets(path) })),
     })),
   });
-  sources.push({ token: "<generated services manifest>", text: once(() => JSON.stringify({ units: unitDescriptors() })) });
+  sources.push({ token: "<generated services manifest>", text: once(() => JSON.stringify({ units: descriptors })) });
   return sources;
 }
 

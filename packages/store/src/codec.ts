@@ -4,20 +4,19 @@
  */
 import { EXPORT_SCRYPT as GENERATED_EXPORT_SCRYPT, MIN_PASSPHRASE_LENGTH as GENERATED_MIN_PASSPHRASE } from "../../../build/native/store.constants.js";
 import { StoreError, type StoreIssue } from "./errors.js";
-import type { NoticeOut } from "./keys.js";
 import { binding, call, callAsync, json, toJson, type Output } from "./native.js";
 import { nativeOptions, type Store, type StoreChange, type StoreOptions, type WriteResult } from "./store.js";
 
 /** The scrypt parameters of an export's passphrase key (STORE-IO-002). */
 export const EXPORT_SCRYPT = GENERATED_EXPORT_SCRYPT;
-/** The shortest passphrase an export of credentials takes. */
+/** The shortest passphrase an export of credentials takes (STORE-IO-008). */
 export const MIN_PASSPHRASE_LENGTH: number = GENERATED_MIN_PASSPHRASE;
 
 /** The `secrets` block of an export: the key derivation and each credential sealed under it. */
 export interface ExportSecrets { kdf: { alg: "scrypt"; N: number; r: number; p: number; maxmem: number; salt: string }; values: Record<string, string> }
 
-/** The export format (STORE-IO-001, -002). */
-// @spec STORE-IO-001, STORE-IO-002
+/** The export format (STORE-IO-001, -002). With a passphrase shorter than `MIN_PASSPHRASE_LENGTH` the store refuses and returns no text (STORE-IO-008). */
+// @spec STORE-IO-001, STORE-IO-002, STORE-IO-008
 export function exportStore(store: Store, opts: { passphrase?: string } = {}): string { return store.exportText(opts.passphrase); }
 
 /** What an import replaces: each part present is replaced whole; an absent part is left as it is. */
@@ -80,18 +79,14 @@ async function importToStoreNative(plan: ImportPlan, opts: StoreOptions, dryRun:
   const o = nativeOptions(opts);
   const r = json<{ value: { result: WriteResult; summary: ImportSummary; moved?: string; damaged?: string }; out: Output[] }>(
     await callAsync(() => binding.importToStore(toJson(plan), o.text, dryRun)).catch((e: unknown) => {
-      if (e instanceof StoreError) writeOut(e.out, o.notice, o.warn);
+      if (e instanceof StoreError) writeOut(e.out, o.warn);
       throw e;
     }),
   );
-  writeOut(r.out, o.notice, o.warn);
+  writeOut(r.out, o.warn);
   return r.value;
 }
 
-function writeOut(out: readonly Output[], notice: NoticeOut, warn: (message: string) => void): void {
-  for (const o of out) {
-    if (o.stream === "write") notice.write(o.text);
-    else if (o.stream === "warn") notice.warn(o.text);
-    else warn(o.text);
-  }
+function writeOut(out: readonly Output[], warn: (message: string) => void): void {
+  for (const o of out) warn(o.text);
 }

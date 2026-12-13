@@ -1,8 +1,8 @@
 /**
  * The settings store's facade. The store itself (the SQLite tables, the one write, the reads, the master key, backups and recovery) is the
  * Rust crate `cohost-store` (native-core, STORE-PKG-*): this file opens it through the addon and is the API its TypeScript callers use.
- * Calls cross the boundary as JSON; a failure is rethrown as a `StoreError`; what the recovery-key notice and the warnings write is
- * collected by the addon and written here to the outlets the caller named, so no callback crosses (CORE-BND-001).
+ * Calls cross the boundary as JSON; a failure is rethrown as a `StoreError`; the store's warnings are collected by the addon and
+ * written here to the outlet the caller named, so no callback crosses (CORE-BND-001).
  */
 import { dataDir, parseExpressionMap, type Config, type ExpressionMap } from "@cohost/config";
 import {
@@ -10,7 +10,6 @@ import {
   SCHEMA_VERSION as GENERATED_SCHEMA_VERSION, SEED_FILES as GENERATED_SEED_FILES,
 } from "../../../build/native/store.constants.js";
 import { StoreError, type StoreIssue } from "./errors.js";
-import type { NoticeOut } from "./keys.js";
 import { binding, call, callAsync, json, toJson, type NativeHandle, type Output } from "./native.js";
 import { keyFilePath } from "./paths.js";
 
@@ -36,8 +35,6 @@ export interface StoreOptions {
   seedDir?: string;
   /** Whether a store this call creates is seeded; false for the new store that replaces a damaged one (STORE-TASK-006). */
   seed?: boolean;
-  /** Where the recovery-key notice goes: standard output by default, never a logger (STORE-KEY-002). */
-  notice?: NoticeOut;
   /** Where the store's warnings go (a loose file mode); standard error by default. */
   warn?: (message: string) => void;
   /**
@@ -84,44 +81,33 @@ export type WriteResult =
 /** A problem that stops the store's use (STORE-RCV-001). */
 export interface StoreProblem { cause: "damaged" | "newer" | "key" | "settings"; message: string; path?: string }
 
-/** The process's own outlets for the recovery-key notice: the key to a terminal on standard output, the pointer to standard error. */
-const defaultNotice = (): NoticeOut => ({
-  isTTY: process.stdout.isTTY,
-  write: (t: string) => process.stdout.write(t),
-  warn: (t: string) => process.stderr.write(t),
-});
 const defaultWarn = (m: string): void => { process.stderr.write(`${m}\n`); };
 
-/** Writes what a call collected to the outlets the caller named. */
-function flush(text: string, notice: NoticeOut, warn: (message: string) => void): void {
-  for (const o of json<Output[]>(text)) {
-    if (o.stream === "write") notice.write(o.text);
-    else if (o.stream === "warn") notice.warn(o.text);
-    else warn(o.text);
-  }
+/** Gives the warnings a call collected to the outlet the caller named. */
+function flush(text: string, warn: (message: string) => void): void {
+  for (const o of json<Output[]>(text)) warn(o.text);
 }
 
-/** Writes what a failed call had already written to the outlets, then rethrows the failure. */
-function flushThenThrow(e: unknown, notice: NoticeOut, warn: (message: string) => void): never {
-  if (e instanceof StoreError) flush(JSON.stringify(e.out), notice, warn);
+/** Gives the warnings a failed call had already collected to the outlet, then rethrows the failure. */
+function flushThenThrow(e: unknown, warn: (message: string) => void): never {
+  if (e instanceof StoreError) flush(JSON.stringify(e.out), warn);
   throw e;
 }
 
 /** The options as the addon reads them (CORE-BND-001). */
-export function nativeOptions(opts: StoreOptions): { text: string; notice: NoticeOut; warn: (m: string) => void } {
-  const notice = opts.notice ?? defaultNotice();
+export function nativeOptions(opts: StoreOptions): { text: string; warn: (m: string) => void } {
   const text = JSON.stringify({
     dataDir: opts.dataDir ?? dataDir(), keyFile: opts.keyFile ?? keyFilePath(), profile: opts.profile, keyOptional: opts.keyOptional, createKey: opts.createKey,
-    seed: opts.seed, seedDir: opts.seedDir, isTTY: !!notice.isTTY,
+    seed: opts.seed, seedDir: opts.seedDir,
   });
-  return { text, notice, warn: opts.warn ?? defaultWarn };
+  return { text, warn: opts.warn ?? defaultWarn };
 }
 
-/** Runs a call that returns `{value, out}` and writes `out` to the outlets. */
+/** Runs a call that returns `{value, out}` and gives `out` to the warning outlet. */
 async function withOutlets<T>(run: (options: string) => Promise<string>, opts: StoreOptions): Promise<T> {
   const o = nativeOptions(opts);
-  const r = json<{ value: T; out: Output[] }>(await callAsync(() => run(o.text)).catch((e: unknown) => flushThenThrow(e, o.notice, o.warn)));
-  flush(JSON.stringify(r.out), o.notice, o.warn);
+  const r = json<{ value: T; out: Output[] }>(await callAsync(() => run(o.text)).catch((e: unknown) => flushThenThrow(e, o.warn)));
+  flush(JSON.stringify(r.out), o.warn);
   return r.value;
 }
 
@@ -134,11 +120,11 @@ export function openStore(opts: StoreOptions = {}): Promise<Store> {
     try {
       handle = call(() => new binding.StoreHandle(o.text));
     } catch (e) {
-      return flushThenThrow(e, o.notice, o.warn);
+      return flushThenThrow(e, o.warn);
     }
     try {
-      flush(handle.takeOutput(), o.notice, o.warn);
-      return new Store(handle, o.notice, o.warn);
+      flush(handle.takeOutput(), o.warn);
+      return new Store(handle);
     } catch (e) {
       handle.close();
       throw e;
@@ -159,7 +145,7 @@ interface Info { file: string; keyFile: string; dataDir: string; storeId: string
 export class Store {
   private readonly info: Info;
 
-  constructor(private readonly handle: NativeHandle, private readonly notice: NoticeOut, private readonly warn: (m: string) => void) {
+  constructor(private readonly handle: NativeHandle) {
     this.info = json<Info>(call(() => handle.info()));
     this.lastStoreId = this.info.storeId;
   }
@@ -195,8 +181,6 @@ export class Store {
 
   /** Closes the store; a second close does nothing (CORE-BND-008). */
   close(): void { this.handle.close(); }
-
-  private out(): void { flush(this.handle.takeOutput(), this.notice, this.warn); }
 
   /** `meta.revision`: incremented by every committed write (STORE-DB-006); the settings editor's etag. */
   revision(): number { return call(() => this.handle.revision()); }
@@ -305,11 +289,13 @@ export class Store {
   hasVerifier(): boolean { return call(() => this.handle.hasVerifier()); }
 
   /**
-   * Sets the control token (STORE-TOK-002): in one transaction the scrypt verifier, a new session key and the ears listener key derived
-   * from it. The token itself is stored nowhere. Refuses one shorter than 32 characters after trimming, never naming it.
+   * Sets the control token (STORE-TOK-001, STORE-TOK-002, STORE-TOK-008): in one transaction the scrypt verifier, a new session key and
+   * the ears listener key derived from it, and nothing else. The token itself is stored nowhere. With `token`, sets it trimmed and
+   * returns nothing, refusing one shorter than 32 characters without naming it; with none, sets a token the store generates and
+   * returns it, the one time anything does.
    */
-  // @spec STORE-TOK-002
-  setToken(token: string): number { return call(() => this.handle.setToken(token)); }
+  // @spec STORE-TOK-001, STORE-TOK-002, STORE-TOK-008
+  setToken(token?: string): string | undefined { return call(() => this.handle.setToken(token)) ?? undefined; }
 
   /**
    * Checks a presented bearer value against the verifier (STORE-TOK-003), on the checker's own thread (STORE-TOK-006). When it verifies
@@ -327,7 +313,11 @@ export class Store {
     return k === null ? undefined : Buffer.from(k, "base64url");
   }
 
-  /** The ears listener key (`keys.ears-listener`) as 64 lowercase hex, or undefined when none is stored. */
+  /**
+   * The stored ears listener key (`keys.ears-listener`) as 64 lowercase hex, or undefined when none is stored (STORE-TOK-007). For
+   * tests: the app reads the key from the crate.
+   */
+  // @spec STORE-TOK-007
   earsListenerKey(): string | undefined { return call(() => this.handle.earsListenerKey()) ?? undefined; }
 
   /** The state key of `unit` (`keys.state:<unit>`, STORE-STATE-001): 32 bytes, created at random when the store holds none. */
@@ -342,10 +332,11 @@ export class Store {
 
   // ---------------------------------------------------------------- the master key
 
-  /** The key file's text, which is the recovery key (STORE-KEY-008 `--show`). */
+  /** The key file's text, which is the recovery key, for the caller to show (STORE-KEY-008). */
   recoveryKey(): string { return call(() => this.handle.recoveryKey()); }
 
-  /** Whether `meta.recovery_key_unconfirmed` is set (STORE-KEY-002, -010). */
+  /** Whether `meta.recovery_key_unconfirmed` is set (STORE-KEY-010): a key was created and not yet confirmed as saved. */
+  // @spec STORE-KEY-010
   recoveryKeyUnconfirmed(): boolean { return call(() => this.handle.recoveryKeyUnconfirmed()); }
 
   /** Clears `meta.recovery_key_unconfirmed` (STORE-KEY-010). */
@@ -353,34 +344,22 @@ export class Store {
 
   /**
    * Rotates the master key (STORE-KEY-007): every row of `secrets` and `keys` re-encrypted under a new key, the old key file kept as
-   * `master.key.rotated-<stamp>`. The new recovery key is shown as STORE-KEY-002 shows one. Returns it.
+   * `master.key.rotated-<stamp>`, and `meta.recovery_key_unconfirmed` set. Nothing is printed; `recoveryKey()` reads the new key.
    */
   // @spec STORE-KEY-007
-  rotateKey(notice: NoticeOut): string {
-    try {
-      return call(() => this.handle.rotateKey(!!notice.isTTY));
-    } finally {
-      flush(this.handle.takeOutput(), notice, this.warn);
-    }
-  }
+  rotateKey(): void { call(() => { this.handle.rotateKey(); }); }
 
   /** Restores the key file from a recovery key (STORE-KEY-008). */
   // @spec STORE-KEY-008
   restoreKey(text: string): void { call(() => { this.handle.restoreKey(text); }); }
 
   /**
-   * Discards every credential and generated key (STORE-KEY-009): after a backup, every row of `secrets` and `keys` is deleted and a new
-   * key file made, with a new session key under it.
+   * Resets the credentials (STORE-KEY-009): after a backup, every row of `secrets` and `keys` is deleted and a new key file made, with a
+   * new session key under it and `meta.recovery_key_unconfirmed` set. Nothing is printed.
    */
   // @spec STORE-KEY-009
-  resetCredentials(notice: NoticeOut): Promise<void> {
-    return Promise.resolve().then(() => {
-      try {
-        call(() => { this.handle.resetCredentials(!!notice.isTTY); });
-      } finally {
-        flush(this.handle.takeOutput(), notice, this.warn);
-      }
-    });
+  resetCredentials(): Promise<void> {
+    return Promise.resolve().then(() => { call(() => { this.handle.resetCredentials(); }); });
   }
 
   /**
@@ -491,8 +470,12 @@ export function peekStore(opts: Pick<StoreOptions, "dataDir"> = {}): StorePeek |
   return { verifier: p.verifier ?? undefined, dashboard: p.dashboard ?? undefined, revision: p.revision ?? undefined };
 }
 
-/** One backup file (STORE-DB-008): its name and the UTC time its name records. */
+/** One backup file (STORE-DB-012): its name and the UTC time its name states. */
 export interface BackupFile { name: string; time: string }
 
-/** The backups of the store under `data`, newest first (STORE-DB-008); none when the directory is missing. */
+/**
+ * The backups of the store under `data`, newest first (STORE-DB-012): read from `<data>/store/backups/` alone, without opening the
+ * database or the key file; none when the directory is missing.
+ */
+// @spec STORE-DB-012
 export function listBackups(data: string = dataDir()): BackupFile[] { return json(call(() => binding.listBackups(data))); }

@@ -94,8 +94,8 @@ export async function runUnit(argv: readonly string[], o: RunUnitOptions = {}): 
   if (status === 0 && isReflect(entry)) {
     try {
       const r = applyPersonalityOutbox(store, store.dataDir);
-      if (r.applied) writeProjections(store, root, personalityUnits());
-      else if (r.reason !== "none") err(`run-unit: ${r.message}`);
+      if (r.outcome === "applied") writeProjections(store, root, personalityUnits());
+      else if (r.outcome === "kept") err(`run-unit: ${r.message}`);
     } catch (e) {
       err(`run-unit: the personality outbox could not be applied: ${(e as Error).message}`);
     }

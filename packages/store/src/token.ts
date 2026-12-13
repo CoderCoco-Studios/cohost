@@ -62,5 +62,5 @@ export class BearerChecker {
 // @spec STORE-TOK-005
 export function controlTokenRefusal(env: NodeJS.ProcessEnv = process.env): string | undefined {
   if ((env.CONTROL_TOKEN ?? "").trim() === "") return undefined;
-  return "CONTROL_TOKEN is set in the environment: the control token belongs in your password manager and is set with mise run config:token -- --stdin; the settings store keeps only its verifier";
+  return "CONTROL_TOKEN is set in the environment: the control token belongs in your password manager and is set in the app; the settings store keeps only its verifier";
 }

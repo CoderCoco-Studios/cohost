@@ -332,7 +332,7 @@ async fn a_control_token_in_the_environment_is_refused_with_nothing_bound_and_a_
     let fatals = rig.fatals();
     assert_eq!(
         fatals,
-        vec!["the dashboard cannot start: CONTROL_TOKEN is set in the environment: the control token belongs in your password manager and is set with mise run config:token -- --stdin; the settings store keeps only its verifier; unset it once the token is in your password manager".to_string()]
+        vec!["the dashboard cannot start: CONTROL_TOKEN is set in the environment: the control token belongs in your password manager and is set in the app; the settings store keeps only its verifier; unset it once the token is in your password manager".to_string()]
     );
     assert!(!rig.log.text().contains("s3cret"), "{}", rig.log.text());
     assert!(!rig.out.text().contains("s3cret"));
@@ -411,7 +411,8 @@ async fn a_store_left_with_no_verifier_by_a_restore_of_an_older_backup_is_refuse
             .unwrap()
             .to_string_lossy()
             .into_owned();
-        s.set_token(TOKEN).unwrap();
+        s.set_token(cohost_store::token::NewToken::Given(TOKEN))
+            .unwrap();
     });
     let port = *port.lock().unwrap();
     let rig = Arc::new(rig_over(paths, port));

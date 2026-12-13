@@ -290,14 +290,15 @@ test("mise.toml's config:listener-key has no dependency and sends its build outp
 });
 
 // @spec STORE-KEY-002, STORE-IO-002
-test("without a terminal the recovery-key pointer goes to standard error, so config:export to standard output is pure YAML", async () => {
+test("a task that creates the store prints no recovery key, so config:export to standard output is pure YAML", async () => {
   const sb = sandbox();
-  const { notice: _ignored, ...opts } = sb.opts;
-  const io = fakeIo();
-  assert.equal(await runCli(["export"], io, opts), 0);
-  assert.match(io.stderr, /a recovery key was created; run mise run config:key -- --show/);
-  assert.ok(!io.stdout.includes("recovery key"));
-  assert.equal((parseYaml(io.stdout) as { cohost_export: number }).cohost_export, 1);
+  for (const tty of [false, true]) {
+    const io = fakeIo({ tty });
+    assert.equal(await runCli(["export"], io, sb.opts), 0);
+    assert.equal(io.stderr, "");
+    assert.ok(!io.stdout.includes("cohost-key-1:"));
+    assert.equal((parseYaml(io.stdout) as { cohost_export: number }).cohost_export, 1);
+  }
 });
 
 // @spec STORE-IO-003
@@ -315,17 +316,18 @@ test("config:import --dry-run with no store yet creates neither the store nor th
 });
 
 // @spec STORE-KEY-007
-test("config:key --rotate keeps the old key file and, without a terminal, points at --show instead of printing the key", async () => {
+test("config:key --rotate keeps the old key file, prints no key on a terminal or off one, and leaves the new key unconfirmed", async () => {
   const sb = sandbox();
   await runCli(["secret", "llm.openai.api_key"], fakeIo({ stdin: "sk-1" }), sb.opts);
-  const { notice: _ignored, ...opts } = sb.opts;
-  const before = readFileSync(sb.keyFile, "utf8").trim();
-  const io = fakeIo();
-  assert.equal(await runCli(["key", "--rotate"], io, opts), 0, io.stderr);
-  const after = readFileSync(sb.keyFile, "utf8").trim();
-  assert.notEqual(after, before);
-  assert.ok(!io.stdout.includes(after) && !io.stderr.includes(after));
-  assert.match(io.stderr, /config:key -- --show/);
+  for (const tty of [false, true]) {
+    const before = readFileSync(sb.keyFile, "utf8").trim();
+    const io = fakeIo({ tty });
+    assert.equal(await runCli(["key", "--rotate"], io, sb.opts), 0, io.stderr);
+    const after = readFileSync(sb.keyFile, "utf8").trim();
+    assert.notEqual(after, before);
+    assert.ok(!io.stdout.includes(after) && !io.stderr.includes(after));
+    assert.match(io.stdout, /The new recovery key is unconfirmed/);
+  }
 });
 
 // Bytes that are not valid UTF-8: a lone continuation byte, and a lead byte with nothing after it.

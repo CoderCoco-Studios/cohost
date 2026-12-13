@@ -7,9 +7,8 @@ import { exportStore, importToStore, MIN_PASSPHRASE_LENGTH, openSecrets, readExp
 import { StoreError, type StoreIssue } from "../errors.js";
 import { storeFile } from "../paths.js";
 import { checkStore, openStore, restoreBackup, sectionOf, type Store, type StoreOptions, type WriteResult } from "../store.js";
-import { generateToken, MIN_TOKEN_LENGTH } from "../token.js";
+import { MIN_TOKEN_LENGTH } from "../token.js";
 import { writeProjections } from "../project.js";
-import type { NoticeOut } from "../keys.js";
 import { utf8Text, type CliIo } from "./io.js";
 
 /** The commands of the `config:*` tasks (STORE-TASK-001), each `mise run config:<command> -- <arguments>`. */
@@ -76,9 +75,7 @@ const getIn = (root: unknown, segs: readonly string[]): unknown =>
 // @spec STORE-TASK-002, STORE-TASK-003, STORE-TASK-004, STORE-TASK-005, STORE-TASK-006, STORE-TASK-008, STORE-TOK-001, STORE-KEY-007, STORE-KEY-008, STORE-KEY-009, STORE-IO-002, STORE-IO-003, STORE-IO-004
 export async function runCli(argv: readonly string[], io: CliIo, opts: StoreOptions = {}): Promise<number> {
   const [command, ...args] = argv;
-  // The recovery key goes to standard output only when it is a terminal; the pointer that replaces it goes to standard error.
-  const notice: NoticeOut = { isTTY: io.stdoutIsTTY, write: (t: string) => io.out(t), warn: (t: string) => io.err(t) };
-  const base: StoreOptions = { ...opts, notice, warn: opts.warn ?? ((m) => io.err(`${m}\n`)) };
+  const base: StoreOptions = { ...opts, warn: opts.warn ?? ((m) => io.err(`${m}\n`)) };
   try {
     switch (command) {
       case "get": return await withStore(base, (s) => get(s, args, io));
@@ -235,8 +232,7 @@ async function token(s: Store, args: readonly string[], io: CliIo): Promise<numb
     io.out("the control token is set; every browser session has ended\n");
     return 0;
   }
-  const t = generateToken();
-  s.setToken(t);
+  const t = s.setToken();
   io.out(`The control token is:\n\n  ${t}\n\nIt is shown once: keep it in a password manager. Every browser session has ended.\n`);
   return 0;
 }
@@ -255,8 +251,8 @@ async function key(args: readonly string[], io: CliIo, opts: StoreOptions): Prom
         io.out("the recovery key is marked as saved\n");
         return 0;
       case "rotate":
-        s.rotateKey(opts.notice!);
-        io.out(`the master key was rotated; the old key file is kept beside ${s.keyFile} for backups taken before now\n`);
+        s.rotateKey();
+        io.out(`the master key was rotated; the old key file is kept beside ${s.keyFile} for backups taken before now. The new recovery key is unconfirmed: key --show prints it\n`);
         return 0;
       default:
         s.restoreKey(await io.askHidden("recovery key: "));
@@ -292,7 +288,7 @@ async function resetCredentials(io: CliIo, opts: StoreOptions): Promise<number> 
   return withStore({ ...opts, keyOptional: true }, async (s) => {
     const answer = await io.ask(`This deletes every stored credential and generated key of ${s.file}. Type "${RESET_CONFIRMATION}" to go on: `);
     if (answer.trim() !== RESET_CONFIRMATION) { io.err("nothing was changed\n"); return 1; }
-    await s.resetCredentials(opts.notice!);
+    await s.resetCredentials();
     io.out("every credential was deleted and a new master key made. ears has no listener key until the next bearer check that succeeds or the next mise run config:token.\n");
     return 0;
   });
@@ -300,7 +296,6 @@ async function resetCredentials(io: CliIo, opts: StoreOptions): Promise<number> 
 
 async function passphraseTwice(io: CliIo): Promise<string> {
   const a = await io.askHidden(`passphrase (at least ${MIN_PASSPHRASE_LENGTH} characters): `);
-  if (a.length < MIN_PASSPHRASE_LENGTH) throw new StoreError("usage", `the passphrase must be at least ${MIN_PASSPHRASE_LENGTH} characters long`);
   const b = await io.askHidden("the passphrase again: ");
   if (a !== b) throw new StoreError("usage", "the two passphrases differ");
   return a;
@@ -340,7 +335,7 @@ async function importCmd(args: readonly string[], io: CliIo, opts: StoreOptions,
     const tmp = mkdtempSync(join(tmpdir(), "cohost-dry-run-"));
     try {
       io.err(`there is no settings store at ${storeFile(opts.dataDir)} yet: comparing with a new, seeded store; nothing is created\n`);
-      return await importCmd(args, io, { ...opts, dataDir: join(tmp, "data"), keyFile: join(tmp, "master.key"), notice: { isTTY: false, write: () => undefined, warn: () => undefined } }, true);
+      return await importCmd(args, io, { ...opts, dataDir: join(tmp, "data"), keyFile: join(tmp, "master.key") }, true);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

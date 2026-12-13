@@ -4,7 +4,7 @@
 //! are fake. Every run sets `COHOST_TEST_ENV`, so the armed binary is a test run. A signal goes only to the child a test spawned, by its
 //! process id, and every child is killed and reaped on every path.
 mod common;
-use cohost_store::store::{Notice, Profile, Store, StoreOptions};
+use cohost_store::store::{Profile, Store, StoreOptions};
 use serde_json::json;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -114,14 +114,10 @@ fn world_logging(invalid: bool, level: Option<&str>) -> World {
     o.key_file = Some(keys.join("master.key"));
     o.profile = Profile::Dashboard;
     o.seed_dir = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config"));
-    o.notice = Some(Notice {
-        is_tty: false,
-        write: Box::new(|_| {}),
-        warn: Box::new(|_| {}),
-    });
     o.warn = Some(Box::new(|_| {}));
     let mut s = Store::open(&o).unwrap();
-    s.set_token(TOKEN).unwrap();
+    s.set_token(cohost_store::token::NewToken::Given(TOKEN))
+        .unwrap();
     let port = free_port();
     for (k, v) in [
         ("dashboard.port", port),

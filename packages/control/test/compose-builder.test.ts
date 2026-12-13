@@ -310,7 +310,7 @@ test("the profile list is the Compose file's: a test fails when a Compose file d
 
 // ---- review fixes: the observe read, WSLENV, the GPU cache, an uninspectable .env
 
-const quiet = { notice: { isTTY: false, write: () => {}, warn: () => {} }, warn: () => {} };
+const quiet = { warn: () => {} };
 
 /** A store under a temporary data directory, and a reader over it whose opens are counted. */
 async function readerWorld() {

@@ -1,5 +1,5 @@
 /**
- * The master key's text forms and the recovery-key notice's outlets. The key file, its checks and the encryption of a value are the Rust
+ * The master key's text forms. The key file, its checks and the encryption of a value are the Rust
  * crate `cohost-store`'s (native-core); this file holds what the facade's callers name.
  */
 import { binding, call, json } from "./native.js";
@@ -30,9 +30,3 @@ export function createKeyFile(file: string): { key: Buffer; created: boolean } {
   const r = json<{ key: string; created: boolean }>(call(() => binding.createKeyFile(file)));
   return { key: Buffer.from(r.key, "base64url"), created: r.created };
 }
-
-/**
- * Where the recovery-key notice goes: standard output when it is a terminal (`write`), and the pointer that replaces the key
- * otherwise on standard error (`warn`), so a redirected standard output (`config:export > file`) never receives it.
- */
-export interface NoticeOut { isTTY?: boolean | undefined; write(text: string): unknown; warn(text: string): unknown }

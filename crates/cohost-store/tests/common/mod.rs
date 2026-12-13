@@ -1,17 +1,14 @@
 //! Helpers the store's integration tests share: a temporary data directory and key file, a store with the keys the schema requires.
 #![allow(dead_code)]
-use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
+use cohost_store::store::{Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
 use serde_json::{Value, json};
-use std::cell::RefCell;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::rc::Rc;
 
 pub struct Env {
     pub _dir: tempfile::TempDir,
     pub data: std::path::PathBuf,
     pub key: std::path::PathBuf,
-    pub shown: Rc<RefCell<Vec<String>>>,
 }
 
 pub fn env() -> Env {
@@ -24,7 +21,6 @@ pub fn env() -> Env {
         key: keys.join("master.key"),
         data,
         _dir: dir,
-        shown: Rc::new(RefCell::new(Vec::new())),
     }
 }
 
@@ -32,13 +28,6 @@ impl Env {
     pub fn opts(&self) -> StoreOptions {
         let mut o = StoreOptions::new(&self.data);
         o.key_file = Some(self.key.clone());
-        let out = self.shown.clone();
-        let warn = self.shown.clone();
-        o.notice = Some(Notice {
-            is_tty: true,
-            write: Box::new(move |t| out.borrow_mut().push(t.to_string())),
-            warn: Box::new(move |t| warn.borrow_mut().push(t.to_string())),
-        });
         o.warn = Some(Box::new(|_| {}));
         o.seed = false;
         o

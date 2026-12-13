@@ -4,7 +4,7 @@ use cohost_control::provision::{
     ComposeProvisioner, CredentialSource, Provisioner, ProvisionerOptions,
 };
 use cohost_control::store_source::StoreSource;
-use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
+use cohost_store::store::{Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -21,11 +21,6 @@ struct World {
 fn options(data: &Path, key: &Path) -> StoreOptions {
     let mut o = StoreOptions::new(data);
     o.key_file = Some(key.to_path_buf());
-    o.notice = Some(Notice {
-        is_tty: false,
-        write: Box::new(|_| {}),
-        warn: Box::new(|_| {}),
-    });
     o.warn = Some(Box::new(|_| {}));
     o.seed = false;
     o

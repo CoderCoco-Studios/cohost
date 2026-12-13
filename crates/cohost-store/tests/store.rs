@@ -2,7 +2,7 @@
 //! STORE-KEY-002 to -006): the contract the TypeScript store gave, now through the Rust crate.
 use cohost_store::error::StoreIssue;
 use cohost_store::store::{
-    ExpectedRevision, Notice, Profile, Store, StoreChange, WriteOptions, WriteResult, check_store,
+    ExpectedRevision, Profile, Store, StoreChange, WriteOptions, WriteResult, check_store,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -454,23 +454,133 @@ fn the_stack_read_gives_the_configuration_and_the_secret_paths_never_a_value() {
     assert!(!json!(r.config).to_string().contains("sk-hidden"));
 }
 
-// @spec STORE-KEY-002, STORE-KEY-003
+// @spec STORE-KEY-002, STORE-KEY-010
 #[test]
-fn a_new_store_creates_the_master_key_and_shows_the_recovery_key_once() {
+fn a_new_store_creates_the_master_key_0600_and_flags_it_unconfirmed() {
     let e = env();
-    drop(e.open());
-    let shown = e.shown.borrow().join("");
-    assert!(shown.contains("cohost-key-1:"), "{shown}");
+    let s = e.open();
     assert_eq!(
         fs::metadata(&e.key).unwrap().permissions().mode() & 0o777,
         0o600
     );
-    e.shown.borrow_mut().clear();
-    drop(e.open());
+    let made = read_key_file(&e.key).unwrap().unwrap();
+    assert_eq!(parse_key(&s.recovery_key().unwrap()), Some(made));
     assert!(
-        e.shown.borrow().is_empty(),
-        "a key that exists is not shown again"
+        s.recovery_key_unconfirmed().unwrap(),
+        "the flag is set whatever started the program"
     );
+    assert_eq!(
+        fs::read_dir(e.key.parent().unwrap()).unwrap().count(),
+        1,
+        "the temporary file is removed"
+    );
+    drop(s);
+    // A second open finds the key: it makes none and the flag stands until the caller confirms.
+    let mut s = e.open();
+    assert_eq!(read_key_file(&e.key).unwrap(), Some(made));
+    s.confirm_recovery_key().unwrap();
+    drop(s);
+    assert!(!e.open().recovery_key_unconfirmed().unwrap());
+}
+
+/// The store writes a key it makes to the key file alone (STORE-KEY-002, -007, -009): a child process, this test started again
+/// with both standard streams captured, creates a store and its key, rotates the key and resets the credentials, and neither
+/// stream holds a key.
+// @spec STORE-KEY-002, STORE-KEY-007, STORE-KEY-009
+#[test]
+fn creating_rotating_and_resetting_write_no_key_to_a_standard_stream() {
+    const DIR: &str = "COHOST_TEST_KEY_STREAMS_DIR";
+    if let Some(dir) = std::env::var_os(DIR) {
+        let dir = std::path::PathBuf::from(dir);
+        let mut o = cohost_store::store::StoreOptions::new(&dir.join("data"));
+        o.key_file = Some(dir.join("keys").join("master.key"));
+        o.seed = false;
+        let mut s = Store::open(&o).unwrap();
+        s.rotate_key().unwrap();
+        s.reset_credentials().unwrap();
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "creating_rotating_and_resetting_write_no_key_to_a_standard_stream",
+            "--nocapture",
+        ])
+        .env(DIR, dir.path())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let key_dir = dir.path().join("keys");
+    let mut keys = 0;
+    for f in fs::read_dir(&key_dir).unwrap() {
+        let text = fs::read_to_string(f.unwrap().path()).unwrap();
+        let body = text
+            .trim()
+            .strip_prefix("cohost-key-1:")
+            .unwrap()
+            .to_string();
+        keys += 1;
+        for stream in [&out.stdout, &out.stderr] {
+            assert!(!String::from_utf8_lossy(stream).contains(&body));
+        }
+    }
+    assert_eq!(keys, 3, "the first key, the rotated one and the reset's");
+    for stream in [&out.stdout, &out.stderr] {
+        assert!(!String::from_utf8_lossy(stream).contains("cohost-key-1:"));
+    }
+}
+
+// @spec STORE-KEY-003
+#[test]
+fn a_missing_key_with_credentials_is_refused_naming_the_files_the_count_the_kept_keys_and_the_recovery_screen()
+ {
+    let e = env();
+    let mut s = e.open();
+    s.write(
+        &with_secret("llm.claude.api_key", "sk-1"),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    drop(s);
+    let key_text = fs::read_to_string(&e.key).unwrap();
+    fs::remove_file(&e.key).unwrap();
+    let refused = |e: &Env| {
+        let err = Store::open(&e.opts()).err().unwrap();
+        assert_eq!(err.kind, "key-missing");
+        assert!(!e.key.exists(), "no key is created");
+        err.message
+    };
+    let m = refused(&e);
+    for part in [
+        e.key.display().to_string(),
+        e.data.join("store/cohost.db").display().to_string(),
+        "1 stored credential ".to_string(),
+        "No kept key file (master.key.rotated-…, .replaced-…, .discarded-…) is beside it".to_string(),
+        "The app's recovery screen restores the key from the recovery key, which is a key file's text, or resets the credentials".to_string(),
+    ] {
+        assert!(m.contains(&part), "{part}: {m}");
+    }
+    assert!(
+        !m.contains("mise") && !m.contains("config:"),
+        "no command: {m}"
+    );
+    // A kept key file beside the key file is listed by its path.
+    let kept = e.key.with_file_name("master.key.rotated-20250101T000000Z");
+    fs::write(&kept, "x").unwrap();
+    let m = refused(&e);
+    assert!(m.contains(&kept.display().to_string()), "{m}");
+    assert!(!m.contains("No kept key file"), "{m}");
+    // A restore creates no key either: the backup's key is neither the key file's nor a kept one's.
+    let backup = e.data.join("elsewhere.db");
+    fs::copy(e.data.join("store/cohost.db"), &backup).unwrap();
+    assert!(restore_backup(&backup, &e.opts()).is_err());
+    assert!(!e.key.exists(), "a restore creates no key");
+    // With the key the backup was made under kept beside it, the restore installs that key and makes none.
+    fs::write(&kept, &key_text).unwrap();
+    fs::set_permissions(&kept, fs::Permissions::from_mode(0o600)).unwrap();
+    restore_backup(&backup, &e.opts()).unwrap();
+    assert_eq!(fs::read_to_string(&e.key).unwrap(), key_text);
 }
 
 // @spec STORE-KEY-004
@@ -628,6 +738,7 @@ fn a_write_blocked_by_another_writer_fails_naming_the_store_and_applies_nothing(
     let mut o = e.opts();
     o.profile = Profile::Dashboard;
     let mut s = Store::open(&o).unwrap();
+    let revision = s.revision().unwrap();
     let other = rusqlite::Connection::open(e.data.join("store/cohost.db")).unwrap();
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
     let err = s
@@ -644,7 +755,7 @@ fn a_write_blocked_by_another_writer_fails_naming_the_store_and_applies_nothing(
         err.message
     );
     other.execute_batch("ROLLBACK").unwrap();
-    assert_eq!(s.revision().unwrap(), 0);
+    assert_eq!(s.revision().unwrap(), revision);
 }
 
 // ---------------------------------------------------------------------------------------------- recovery and backups
@@ -725,13 +836,16 @@ fn rotating_the_master_key_reencrypts_every_row_and_keeps_the_old_key_file() {
     )
     .unwrap();
     let before = read_key_file(&e.key).unwrap().unwrap();
+    s.confirm_recovery_key().unwrap();
     let revision = s.revision().unwrap();
-    e.shown.borrow_mut().clear();
-    let shown = s.rotate_key(&e.opts().notice.unwrap()).unwrap();
+    s.rotate_key().unwrap();
     let after = read_key_file(&e.key).unwrap().unwrap();
     assert_ne!(before, after);
-    assert_eq!(parse_key(&shown), Some(after));
-    assert!(e.shown.borrow().join("").contains("rotated"));
+    assert_eq!(parse_key(&s.recovery_key().unwrap()), Some(after));
+    assert!(
+        s.recovery_key_unconfirmed().unwrap(),
+        "the new key is unconfirmed, in the rotation's own transaction"
+    );
     assert_eq!(s.revision().unwrap(), revision + 1);
     assert_eq!(
         s.secret("llm.claude.api_key").unwrap().as_deref(),
@@ -792,9 +906,39 @@ fn discarding_the_credentials_backs_up_deletes_every_secret_and_key_and_makes_a_
         &WriteOptions::default(),
     )
     .unwrap();
+    s.set_token(cohost_store::token::NewToken::Given(
+        "a control token that is long enough to be accepted",
+    ))
+    .unwrap();
+    s.state_key("memory").unwrap();
+    s.confirm_recovery_key().unwrap();
+    let verifier = s.verifier_text().unwrap();
+    let session = s.session_key().unwrap().unwrap();
     let old = read_key_file(&e.key).unwrap().unwrap();
-    s.reset_credentials(&e.opts().notice.unwrap()).unwrap();
+    s.reset_credentials().unwrap();
     assert!(s.secret_paths().unwrap().is_empty());
+    let names: Vec<String> = raw(&e)
+        .prepare("SELECT name FROM keys")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        names,
+        ["session"],
+        "every generated key went, and a new session key was made"
+    );
+    assert_ne!(s.session_key().unwrap().unwrap(), session);
+    assert!(
+        s.ears_listener_key().unwrap().is_none(),
+        "ears has no listener key"
+    );
+    assert_eq!(s.verifier_text().unwrap(), verifier, "the verifier stays");
+    assert!(
+        s.recovery_key_unconfirmed().unwrap(),
+        "the new key is unconfirmed"
+    );
     let new = read_key_file(&e.key).unwrap().unwrap();
     assert_ne!(old, new);
     assert_eq!(kept(&e, "discarded").len(), 1);
@@ -808,18 +952,169 @@ fn discarding_the_credentials_backs_up_deletes_every_secret_and_key_and_makes_a_
 
 // @spec STORE-KEY-010
 #[test]
-fn an_unshown_recovery_key_is_remembered_until_it_is_confirmed() {
+fn the_unconfirmed_flag_is_reported_until_the_caller_confirms_and_each_new_key_sets_it_again() {
     let e = env();
-    let mut o = e.opts();
-    o.notice = Some(Notice {
-        is_tty: false,
-        write: Box::new(|_| {}),
-        warn: Box::new(|_| {}),
-    });
-    let mut s = Store::open(&o).unwrap();
-    assert!(s.recovery_key_unconfirmed().unwrap());
+    let s = e.open();
+    assert!(s.recovery_key_unconfirmed().unwrap(), "a first key");
+    drop(s);
+    let mut s = e.open();
+    assert!(
+        s.recovery_key_unconfirmed().unwrap(),
+        "reported at every open"
+    );
+    let revision = s.revision().unwrap();
     s.confirm_recovery_key().unwrap();
     assert!(!s.recovery_key_unconfirmed().unwrap());
+    assert_eq!(
+        s.revision().unwrap(),
+        revision + 1,
+        "a program that has the store open sees the change"
+    );
+    s.confirm_recovery_key().unwrap();
+    assert_eq!(
+        s.revision().unwrap(),
+        revision + 1,
+        "confirming a confirmed key changes nothing"
+    );
+    s.rotate_key().unwrap();
+    assert!(s.recovery_key_unconfirmed().unwrap(), "a rotated key");
+    s.confirm_recovery_key().unwrap();
+    s.reset_credentials().unwrap();
+    assert!(s.recovery_key_unconfirmed().unwrap(), "a reset's key");
+    s.confirm_recovery_key().unwrap();
+    drop(s);
+    assert!(!e.open().recovery_key_unconfirmed().unwrap());
+}
+
+// @spec STORE-KEY-007
+#[test]
+fn a_rotation_whose_transaction_fails_leaves_the_key_file_and_no_temporary_file() {
+    let e = env();
+    let mut s = e.open();
+    s.write(
+        &with_secret("llm.claude.api_key", "sk-1"),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    s.confirm_recovery_key().unwrap();
+    let before = fs::read(&e.key).unwrap();
+    // A row no key opens makes the re-encryption fail inside the transaction.
+    raw(&e)
+        .execute("UPDATE secrets SET ciphertext = x'00'", [])
+        .unwrap();
+    assert!(s.rotate_key().is_err());
+    assert_eq!(
+        fs::read(&e.key).unwrap(),
+        before,
+        "the key file is unchanged"
+    );
+    assert_eq!(
+        fs::read_dir(e.key.parent().unwrap()).unwrap().count(),
+        1,
+        "the temporary file is removed and no key file was kept"
+    );
+    assert!(
+        !s.recovery_key_unconfirmed().unwrap(),
+        "the flag rolled back with the rest"
+    );
+}
+
+// @spec STORE-KEY-007
+#[test]
+fn a_rotation_that_cannot_move_the_key_files_after_its_commit_names_the_file_that_holds_the_new_key()
+ {
+    let e = env();
+    let mut s = e.open();
+    s.write(
+        &with_secret("llm.claude.api_key", "sk-1"),
+        &WriteOptions::default(),
+    )
+    .unwrap();
+    // The key file goes once the transaction has committed, so it cannot be kept as `rotated` and the new key is not moved.
+    let key = e.key.clone();
+    let err = s
+        .rotate_key_between(|| fs::remove_file(&key).unwrap())
+        .unwrap_err();
+    assert_eq!(err.kind, "key-missing");
+    let left: Vec<_> = fs::read_dir(e.key.parent().unwrap())
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .collect();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert!(
+        err.message.contains(&left[0].display().to_string()),
+        "{}",
+        err.message
+    );
+    let new = read_key_file(&left[0]).unwrap().unwrap();
+    assert!(
+        !err.message.contains(&format_key(&new)[13..]),
+        "never the key"
+    );
+    let recorded: String = raw(&e)
+        .query_row("SELECT value FROM meta WHERE key = 'key_id'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(
+        recorded,
+        key_id(&new),
+        "the store is under the key that file holds"
+    );
+    // Moved to the key file's name, as the message says, it opens the store.
+    drop(s);
+    fs::rename(&left[0], &e.key).unwrap();
+    assert_eq!(
+        e.open().secret("llm.claude.api_key").unwrap().as_deref(),
+        Some("sk-1")
+    );
+}
+
+// @spec STORE-DB-012
+#[test]
+fn the_backups_are_listed_newest_first_from_the_directory_alone_whether_or_not_the_store_can_be_used()
+ {
+    let e = env();
+    assert!(list_backups(&e.data).is_empty(), "no directory, no backup");
+    let dir = e.data.join("store/backups");
+    fs::create_dir_all(&dir).unwrap();
+    for name in [
+        "cohost-20250102T030405Z.db",
+        "cohost-20260708T091011Z.db",
+        "cohost-20240101T000000Z.db",
+        // Not a backup's name: none of these is listed.
+        "cohost-20250102T030405Z.db-journal",
+        "cohost-2025010T030405Z.db",
+        "cohost-20250102t030405z.db",
+        "other-20250102T030405Z.db",
+        "cohost.db",
+        "notes.txt",
+    ] {
+        fs::write(dir.join(name), b"not a database").unwrap();
+    }
+    fs::create_dir(dir.join("cohost-20270101T000000Z.db")).unwrap();
+    let listed = list_backups(&e.data);
+    let expected = [
+        ("cohost-20260708T091011Z.db", "2026-07-08T09:10:11Z"),
+        ("cohost-20250102T030405Z.db", "2025-01-02T03:04:05Z"),
+        ("cohost-20240101T000000Z.db", "2024-01-01T00:00:00Z"),
+    ];
+    assert_eq!(
+        listed
+            .iter()
+            .map(|b| (b.name.as_str(), b.time.as_str()))
+            .collect::<Vec<_>>(),
+        expected
+    );
+    // Neither the database nor the key file exists, and listing made neither: it read the directory alone.
+    assert!(!e.data.join("store/cohost.db").exists());
+    assert!(!e.key.exists());
+    // The same list beside a store that cannot be used: a damaged database, no key file.
+    fs::write(e.data.join("store/cohost.db"), b"this is not a database").unwrap();
+    let before = tree(&e.data);
+    assert_eq!(list_backups(&e.data), listed);
+    assert_eq!(tree(&e.data), before, "listing changes no file");
+    assert!(!e.key.exists());
 }
 
 // @spec STORE-TASK-005, STORE-DB-011
@@ -871,7 +1166,7 @@ fn a_backup_made_under_a_rotated_key_installs_the_kept_key_file() {
     )
     .unwrap();
     let backup = s.backup(None).unwrap();
-    s.rotate_key(&e.opts().notice.unwrap()).unwrap();
+    s.rotate_key().unwrap();
     drop(s);
     restore_backup(&backup, &e.opts()).unwrap();
     let s = e.open();

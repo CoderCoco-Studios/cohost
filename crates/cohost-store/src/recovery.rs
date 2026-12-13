@@ -6,14 +6,11 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::Connection;
-
 use crate::db::{Db, DbOptions};
 use crate::error::StoreError;
 use crate::keys::{
-    Key, NEW_KEY_HEADLINE, Notice, check_private_dir, create_key_file, format_key, keep_key_file,
-    key_id, link_key_file, move_key_aside, new_key, parse_key, read_key_file, recovery_notice,
-    stage_key_file,
+    Key, check_private_dir, create_key_file, format_key, keep_key_file, key_id, link_key_file,
+    move_key_aside, new_key, parse_key, read_key_file, stage_key_file,
 };
 use crate::paths::{backup_dir, iso, stamp, store_dir, store_file};
 use crate::store::{
@@ -60,20 +57,24 @@ fn is_backup_name(n: &str) -> bool {
         })
 }
 
-/// One backup file (STORE-DB-008): its name and the UTC time its name records.
+/// One backup file (STORE-DB-012): its name and the UTC time its name states.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BackupFile {
     pub name: String,
     pub time: String,
 }
 
-/// The backups of the store under `data`, newest first (STORE-DB-008); none when the directory is missing.
+/// The backups of the store under `data`, newest first (STORE-DB-012): read from `<data>/store/backups/` alone, so the list is the
+/// same whether or not the store can be used. It opens neither the database nor the key file; a file whose name is not a backup's
+/// is not listed, and a missing directory holds none.
+// @spec STORE-DB-012
 pub fn list_backups(data: &Path) -> Vec<BackupFile> {
     let Ok(read) = fs::read_dir(backup_dir(data)) else {
         return Vec::new();
     };
     let mut names: Vec<String> = read
         .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|n| is_backup_name(n))
         .collect();
@@ -147,12 +148,6 @@ pub fn daily_backup(store: &Store, now_unix_secs: i64) -> Result<Option<PathBuf>
     store.backup(None).map(Some)
 }
 
-fn mark_unconfirmed(c: &Connection) -> Result<(), StoreError> {
-    meta_set(c, "recovery_key_unconfirmed", "1")?;
-    let r = revision_of(c)?;
-    bump(c, r).map(|_| ())
-}
-
 impl Store {
     /// Takes a backup with SQLite's online backup to `<data>/store/backups/cohost-<yyyymmddThhmmssZ>.db`, mode 0600, then keeps the
     /// ten newest (STORE-DB-008). Returns the file written.
@@ -183,12 +178,14 @@ impl Store {
         }
     }
 
-    /// The key file's text, which is the recovery key (STORE-KEY-008 `--show`).
+    /// The key file's text, which is the recovery key, for the caller to show (STORE-KEY-008).
     pub fn recovery_key(&self) -> Result<String, StoreError> {
         Ok(format_key(self.vault().key()?))
     }
 
-    /// Whether `meta.recovery_key_unconfirmed` is set (STORE-KEY-002, -010).
+    /// Whether `meta.recovery_key_unconfirmed` is set (STORE-KEY-010): a key was created, by a first open, a rotation or a reset
+    /// of the credentials, and its caller has not confirmed that it is saved.
+    // @spec STORE-KEY-010
     pub fn recovery_key_unconfirmed(&self) -> Result<bool, StoreError> {
         Ok(meta_get(self.db.conn(), "recovery_key_unconfirmed")?.is_some())
     }
@@ -209,13 +206,20 @@ impl Store {
         })
     }
 
-    /// Rotates the master key (STORE-KEY-007): a new key, every row of `secrets` and `keys` re-encrypted under it and `meta.key_id`
-    /// set in one transaction; then the old key file is kept as `master.key.rotated-<stamp>` (mode 0600, so backups taken before the
-    /// rotation stay restorable) and the new key, staged in a temporary file before the transaction, is renamed over the key file.
-    /// When the transaction fails the key file is unchanged; when the rename fails after the commit, the error names the temporary
-    /// file that holds the new key. The new recovery key is shown as STORE-KEY-002 shows one. Returns it.
+    /// Rotates the master key (STORE-KEY-007): a new key, every row of `secrets` and `keys` re-encrypted under it, and `meta.key_id`
+    /// and `meta.recovery_key_unconfirmed` set, in one transaction; then the old key file is kept as `master.key.rotated-<stamp>`
+    /// (mode 0600, so backups taken before the rotation stay restorable) and the new key, staged in a temporary file before the
+    /// transaction, is renamed over the key file. When the transaction fails the key file is unchanged; when the rename fails after
+    /// the commit, the error names the temporary file that holds the new key. The key is written to the key file alone: the caller
+    /// reads it with `recovery_key` to show it.
     // @spec STORE-KEY-007
-    pub fn rotate_key(&mut self, notice: &Notice) -> Result<String, StoreError> {
+    pub fn rotate_key(&mut self) -> Result<(), StoreError> {
+        self.rotate_key_between(|| {})
+    }
+
+    /// `rotate_key` with a hook run once the transaction has committed, before the key files are moved: where a failure leaves the
+    /// new key in the temporary file alone, so that case can be tested exactly.
+    pub fn rotate_key_between(&mut self, committed: impl FnOnce()) -> Result<(), StoreError> {
         let old = *self.vault().key()?;
         let fresh = new_key()?;
         let staged = stage_key_file(&self.key_file, &fresh)?;
@@ -243,6 +247,7 @@ impl Store {
                 }
             }
             meta_set(c, "key_id", &key_id(&fresh))?;
+            meta_set(c, "recovery_key_unconfirmed", "1")?;
             let after = Vault {
                 key: Some(&fresh),
                 problem: None,
@@ -260,6 +265,7 @@ impl Store {
             return Err(e);
         }
         self.key = Some(fresh);
+        committed();
         let staged_path = staged.path.clone();
         let moved = keep_key_file(&self.key_file, "rotated").and_then(|_| staged.commit());
         if let Err(e) = moved {
@@ -275,14 +281,7 @@ impl Store {
                 ),
             ));
         }
-        if !recovery_notice(
-            notice,
-            &fresh,
-            "The master key was rotated; the old key file is kept beside it for older backups.",
-        ) {
-            self.immediate(mark_unconfirmed)?;
-        }
-        Ok(format_key(&fresh))
+        Ok(())
     }
 
     /// Installs `key` as the key file, the current one kept as `master.key.replaced-<stamp>` (a restore under a kept key).
@@ -339,11 +338,13 @@ impl Store {
         Ok(())
     }
 
-    /// Discards every credential and generated key (STORE-KEY-009): after a backup, one transaction deletes every row of `secrets`
-    /// and `keys` and `meta.key_id`; then a new key file is made (the old one moved aside), with a new session key under it. The
-    /// token verifier stays; ears has no listener key until the next bearer check that succeeds or the next token.
+    /// Resets the credentials (STORE-KEY-009): after a backup, one transaction deletes every row of `secrets` and `keys` and
+    /// `meta.key_id`; then a new key file is made as a first open makes one (the old one kept as `master.key.discarded-<stamp>`),
+    /// with a new session key under it and `meta.recovery_key_unconfirmed` set. Nothing is printed: the caller shows the new key.
+    /// The token verifier stays; ears has no listener key until the next bearer check that succeeds or the next token. The typed
+    /// confirmation is the caller's to ask for.
     // @spec STORE-KEY-009
-    pub fn reset_credentials(&mut self, notice: &Notice) -> Result<(), StoreError> {
+    pub fn reset_credentials(&mut self) -> Result<(), StoreError> {
         self.backup(None)?;
         self.immediate(|c| {
             c.execute("DELETE FROM secrets", [])?;
@@ -353,10 +354,9 @@ impl Store {
             bump(c, r).map(|_| ())
         })?;
         move_key_aside(&self.key_file, "discarded")?;
-        let (made, created) = create_key_file(&self.key_file)?;
+        let (made, _) = create_key_file(&self.key_file)?;
         self.key = Some(made);
         self.key_problem = None;
-        let shown = created && recovery_notice(notice, &made, NEW_KEY_HEADLINE);
         let session = new_key()?;
         let (store_id, file) = (self.store_id.clone(), self.file.clone());
         self.immediate(|c| {
@@ -367,9 +367,7 @@ impl Store {
                 file: &file,
             }
             .put(c, "keys", "session", &session)?;
-            if created && !shown {
-                meta_set(c, "recovery_key_unconfirmed", "1")?;
-            }
+            meta_set(c, "recovery_key_unconfirmed", "1")?;
             let r = revision_of(c)?;
             bump(c, r).map(|_| ())
         })
@@ -499,11 +497,6 @@ fn quiet(opts: &StoreOptions) -> StoreOptions {
     o.create_key = false;
     o.seed = false;
     o.warn = Some(Box::new(|_| {}));
-    o.notice = Some(Notice {
-        is_tty: false,
-        write: Box::new(|_| {}),
-        warn: Box::new(|_| {}),
-    });
     o
 }
 

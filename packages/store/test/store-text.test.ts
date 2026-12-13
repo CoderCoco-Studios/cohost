@@ -79,7 +79,7 @@ test("a reflection outbox whose text holds an unpaired surrogate is kept and the
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify({ base: sha256Hex("Be kind."), text: "Be kind.\n\ud83d" }));
     const r = applyPersonalityOutbox(s, sb.data);
-    assert.equal(r.applied, false);
+    assert.equal(r.outcome, "kept");
     assert.equal(s.personality(), "Be kind.");
   } finally { s.close(); }
 });

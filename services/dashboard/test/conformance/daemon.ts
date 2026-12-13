@@ -191,8 +191,7 @@ function writeFakes(bin: string): void {
 }
 
 async function seedStore(dataDir: string, keyFile: string, ports: { port: number; lanPort: number }, allowedHosts: string[], more?: (store: Store) => void): Promise<void> {
-  const quiet = { isTTY: false, write: () => undefined, warn: () => undefined };
-  const store = await openStore({ dataDir, keyFile, seedDir: join(repo, "config"), notice: quiet, warn: () => undefined });
+  const store = await openStore({ dataDir, keyFile, seedDir: join(repo, "config"), warn: () => undefined });
   try {
     store.setToken(TOKEN);
     for (const [k, v] of [["dashboard.port", ports.port], ["dashboard.lan_port", ports.lanPort], ["dashboard.allowed_hosts", allowedHosts], ["cohost.name", COHOST_NAME]] as const) {

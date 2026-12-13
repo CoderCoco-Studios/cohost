@@ -455,6 +455,23 @@ fn key_of(plain: Vec<u8>, what: &str) -> Result<Key, StoreError> {
     })
 }
 
+/// The token a `set_token` sets: one the store generates and returns once, or one its caller gives (STORE-TOK-001).
+#[derive(Clone, Copy)]
+pub enum NewToken<'a> {
+    Generated,
+    Given(&'a str),
+}
+
+/// A token to set never prints: a `Given` one is the owner's.
+impl std::fmt::Debug for NewToken<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            NewToken::Generated => "NewToken::Generated",
+            NewToken::Given(_) => "NewToken::Given(…)",
+        })
+    }
+}
+
 impl Store {
     /// The text of `meta.token_verifier`, which a `BearerChecker` checks against.
     pub fn verifier_text(&self) -> Result<Option<String>, StoreError> {
@@ -466,12 +483,19 @@ impl Store {
         Ok(parse_verifier(self.verifier_text()?.as_deref()).is_some())
     }
 
-    /// Sets the control token (STORE-TOK-002): in one transaction the scrypt verifier, a new session key and the ears listener key
-    /// derived from it. The token itself is stored nowhere. Refuses one shorter than 32 characters after trimming, never naming it.
-    /// Returns the new revision.
-    // @spec STORE-TOK-002
-    pub fn set_token(&mut self, token: &str) -> Result<i64, StoreError> {
-        let t = token.trim();
+    /// Sets the control token (STORE-TOK-001, STORE-TOK-002, STORE-TOK-008), the one operation for a first token and for a new one:
+    /// in one transaction the scrypt verifier, a new session key and the ears listener key derived from the token, and nothing
+    /// else: no credential, state key, setting or document changes, and the master key stays. The token itself is stored nowhere.
+    /// `NewToken::Generated` sets 32 random bytes in base64url and returns them, the one time the store gives the token to anyone;
+    /// `NewToken::Given` sets the caller's token, trimmed, returns nothing, and refuses one shorter than 32 characters with a
+    /// message that never includes it, changing nothing.
+    // @spec STORE-TOK-001, STORE-TOK-002, STORE-TOK-008
+    pub fn set_token(&mut self, token: NewToken<'_>) -> Result<Option<String>, StoreError> {
+        let (generated, given) = match token {
+            NewToken::Generated => (Some(generate_token()?), None),
+            NewToken::Given(given) => (None, Some(given.trim())),
+        };
+        let t = generated.as_deref().or(given).unwrap_or_default();
         if t.encode_utf16().count() < MIN_TOKEN_LENGTH {
             return Err(StoreError::new(
                 "usage",
@@ -496,8 +520,9 @@ impl Store {
             vault.put(c, "keys", "session", &session)?;
             vault.put(c, "keys", "ears-listener", listener.as_bytes())?;
             let r = revision_of(c)?;
-            bump(c, r)
-        })
+            bump(c, r).map(|_| ())
+        })?;
+        Ok(generated)
     }
 
     /// Checks a presented bearer value (STORE-TOK-003). When it verifies while the store holds no ears listener key (after the
@@ -564,7 +589,10 @@ impl Store {
         Ok(key)
     }
 
-    /// The ears listener key (`keys.ears-listener`) as 64 lowercase hex, or `None` when none is stored.
+    /// The stored ears listener key (`keys.ears-listener`) as 64 lowercase hex, for the program that holds the store open, or
+    /// `None` when none is stored: no token was ever set, or the credentials were reset (STORE-TOK-007). A read: it changes
+    /// nothing and logs nothing.
+    // @spec STORE-TOK-007
     pub fn ears_listener_key(&self) -> Result<Option<String>, StoreError> {
         Ok(self
             .vault()

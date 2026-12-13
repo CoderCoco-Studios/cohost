@@ -2,8 +2,8 @@
 mod common;
 use cohost_config::yaml::{dump_yaml, parse_yaml};
 use cohost_store::codec::{
-    ExportSecrets, ImportParts, MIN_PASSPHRASE_LENGTH, export_store, import_plan, import_to_store,
-    open_secrets, plan_change, read_export, read_parts,
+    ExportSecrets, ImportParts, MIN_PASSPHRASE_LENGTH, check_export_passphrase, export_store,
+    import_plan, import_to_store, open_secrets, plan_change, read_export, read_parts,
 };
 use cohost_store::store::{Store, WriteOptions, WriteResult, split_settings};
 use common::*;
@@ -46,8 +46,10 @@ fn populated(e: &Env) -> Store {
     c.sections = Some(merged);
     let r = s.write(&c, &WriteOptions::default()).unwrap();
     assert!(matches!(r, WriteResult::Committed { .. }), "{r:?}");
-    s.set_token("token-that-is-long-enough-for-the-store-32")
-        .unwrap();
+    s.set_token(cohost_store::token::NewToken::Given(
+        "token-that-is-long-enough-for-the-store-32",
+    ))
+    .unwrap();
     s
 }
 
@@ -84,13 +86,43 @@ fn an_export_without_credentials_holds_the_settings_and_documents_and_a_comment_
     assert_eq!(doc["personality"], "# Ava\nWarm.\n");
 }
 
-// @spec STORE-IO-002
+// @spec STORE-IO-008
 #[test]
-fn an_export_with_a_passphrase_seals_each_value_under_its_path_and_a_short_one_is_refused() {
+fn an_export_with_credentials_under_a_passphrase_shorter_than_12_characters_is_refused_with_no_text()
+ {
     let e = env();
     let s = populated(&e);
-    assert_eq!(export_store(&s, Some("short")).err().unwrap().kind, "usage");
     assert_eq!(MIN_PASSPHRASE_LENGTH, 12);
+    for short in ["", "short", "elevenchars", "ünïcödé-11é"] {
+        assert!(short.chars().count() < 12);
+        let refused = export_store(&s, Some(short));
+        let err = refused.expect_err("no text is returned");
+        assert_eq!(err.kind, "usage");
+        assert_eq!(
+            err.message,
+            "the passphrase must be at least 12 characters long"
+        );
+        assert!(short.is_empty() || !err.message.contains(short));
+        assert_eq!(
+            check_export_passphrase(short).err().map(|e| e.message),
+            Some(err.message)
+        );
+    }
+    // Twelve characters are enough, and an export without credentials needs no passphrase.
+    assert!(check_export_passphrase("twelve chars").is_ok());
+    assert!(
+        export_store(&s, Some("twelve chars"))
+            .unwrap()
+            .contains("secrets:")
+    );
+    assert!(!export_store(&s, None).unwrap().contains("\nsecrets:"));
+}
+
+// @spec STORE-IO-002
+#[test]
+fn an_export_with_a_passphrase_seals_each_value_under_its_path() {
+    let e = env();
+    let s = populated(&e);
     let text = export_store(&s, Some(PASS)).unwrap();
     for v in ["sk-OPENAI", "yt-KEY", "srv-TOKEN"] {
         assert!(!text.contains(v), "{v}");
@@ -351,7 +383,11 @@ fn a_new_store_is_seeded_from_the_examples_and_one_that_exists_is_not() {
         Some("seeded personality\n")
     );
     assert!(s.expressions_raw().unwrap().is_some());
-    assert_eq!(s.revision().unwrap(), 1);
+    assert_eq!(
+        s.revision().unwrap(),
+        2,
+        "the new key's unconfirmed flag, then the seed"
+    );
     drop(s);
     fs::write(
         seeds.path().join("config.example.yaml"),

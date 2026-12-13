@@ -16,7 +16,7 @@ export const sha256Hex = (text: string): string => nativeSha256Hex(text);
 export const outboxPath = (data: string = dataDir()): string => nativeOutboxPath(data);
 
 /**
- * Writes `{base, text}` to the outbox with mode 0600 through a rename, `base` the SHA-256 of `readText`, the personality the
+ * Writes `{base, text}` to the outbox with mode 0644 through a rename, `base` the SHA-256 of `readText`, the personality the
  * pass read from its projection, and `text` the new whole text. Returns the file written. A text that holds an unpaired UTF-16
  * surrogate is refused, and nothing is written (STORE-OUT-003).
  */

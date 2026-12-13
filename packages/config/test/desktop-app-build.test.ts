@@ -190,11 +190,11 @@ test("the container file installs the Tauri CLI with its registry outside the la
  * with a fake mise (that builds the AppImage when asked to) and a fake AppImage (that records its arguments and exits as
  * told). `args` are appended to the last command, as mise appends the arguments after the task name.
  */
-function runApp(opts: { hasImage: boolean; appExit?: number; args?: string[]; uiExit?: number; docsExit?: number; buildExit?: number; helperExit?: number }) {
+function runApp(opts: { hasImage: boolean; appExit?: number; args?: string[]; uiExit?: number; docsExit?: number; buildExit?: number; helperExit?: number; env?: Record<string, string> }) {
   const dir = mkdtempSync(join(tmpdir(), "app-task-"));
   const log = join(dir, "calls");
   const image = join(dir, APPIMAGE);
-  const fakeImage = `#!/bin/sh\necho "app $*" >> "${log}"\necho "cwd $PWD extract=$APPIMAGE_EXTRACT_AND_RUN root=$COHOST_APP_ROOT" >> "${log}"\nexit ${opts.appExit ?? 0}\n`;
+  const fakeImage = `#!/bin/sh\necho "app $*" >> "${log}"\necho "cwd $PWD extract=$APPIMAGE_EXTRACT_AND_RUN root=$COHOST_APP_ROOT" >> "${log}"\necho "gfx gallium=$GALLIUM_DRIVER gdk=$GDK_BACKEND" >> "${log}"\nexit ${opts.appExit ?? 0}\n`;
   mkdirSync(join(dir, "build/app"), { recursive: true });
   if (opts.hasImage) {
     writeFileSync(image, fakeImage);
@@ -210,7 +210,7 @@ function runApp(opts: { hasImage: boolean; appExit?: number; args?: string[]; ui
   let status = 0;
   let stderr = "";
   for (const cmd of cmds) {
-    const r = spawnSync("sh", ["-c", cmd], { cwd: dir, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir }, encoding: "utf8" });
+    const r = spawnSync("sh", ["-c", cmd], { cwd: dir, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir, ...opts.env }, encoding: "utf8" });
     stderr += r.stderr;
     status = r.status ?? 1;
     if (status !== 0) break;
@@ -273,6 +273,14 @@ test("app names the repository root to the AppImage in COHOST_APP_ROOT", () => {
   assert.equal(realpathSync(m![2]!), realpathSync(r.dir), "the variable is the directory the task ran in");
   assert.equal(m![2], m![1], "the variable is the directory the app starts in");
   assert.match(appTask("app").run.at(-1)!, /\bexec build\/app\/cohost\.AppImage/, "the app is still exec'd");
+});
+
+// @spec DESK-BLD-022
+test("app sets the GPU renderer and the X11 backend inside WSL, keeps the caller's values and sets neither outside WSL", () => {
+  const gfx = (r: ReturnType<typeof runApp>) => r.calls.find((c) => c.startsWith("gfx "));
+  assert.equal(gfx(runApp({ hasImage: true, env: { WSL_DISTRO_NAME: "Ubuntu" } })), "gfx gallium=d3d12 gdk=x11");
+  assert.equal(gfx(runApp({ hasImage: true, env: { WSL_DISTRO_NAME: "Ubuntu", GALLIUM_DRIVER: "llvmpipe", GDK_BACKEND: "wayland" } })), "gfx gallium=llvmpipe gdk=wayland");
+  assert.equal(gfx(runApp({ hasImage: true })), "gfx gallium= gdk=");
 });
 
 // @spec DESK-BLD-010, DESK-BLD-016

@@ -43,6 +43,7 @@ export const WIRING: Readonly<Record<PartId, readonly WiringEntry[]>> = {
   spine: [
     { call: "POST /inject/event: a raw event to one unit", status: EXISTS },
     { call: "/ws stack and services snapshots: bus reachability and the units on the bus", status: EXISTS },
+    { call: "GET /latency: the per-stage latency report over the newest bus events", status: EXISTS },
   ],
   nerves: [
     { call: "POST /inject/text: a fake viewer message", status: EXISTS },

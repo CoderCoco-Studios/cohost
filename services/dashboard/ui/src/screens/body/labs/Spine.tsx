@@ -1,5 +1,5 @@
 // The Spine lab (design: Labs, Spine): the unscoped feed sits below it; send a raw event to one part, follow one line, and
-// the bus reachability and the services on the bus.
+// the bus reachability and the services on the bus, and the latency report.
 import { useEffect, useId, useMemo, useState } from "react";
 import { ActionStatus } from "../../../components/ActionStatus";
 import { Button } from "../../../components/Button";
@@ -13,6 +13,7 @@ import { sampleFor } from "../../services/samples";
 import { isBusInput, unitTest } from "../../services/model";
 import { formatHash } from "../../../app/routes";
 import { LabSection, Wiring } from "./common";
+import { Latency } from "./Latency";
 
 /** Bus test inputs are event types (`chat.message`); the other inputs (`text`, `image`, `audio`) go through the real pipeline. */
 const busInputs = (u: UnitDescriptor): string[] => unitTest(u).inputs.filter(isBusInput);
@@ -125,6 +126,7 @@ export function SpineLab({ model, pick }: { model: BodyModel; pick?: { unit?: st
       <RawEvent pick={pick} />
       <FollowLine model={model} />
       <OnTheBus />
+      <Latency />
       <Wiring id="spine" />
     </>
   );

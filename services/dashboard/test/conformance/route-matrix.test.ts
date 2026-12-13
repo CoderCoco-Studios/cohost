@@ -14,7 +14,8 @@ import { TOKEN } from "./daemon.js";
 // length the server sends must be the length of the body it sent. A HEAD answer carries no body.
 // Not here: `POST` and `PUT` with the control token (they would change what the server holds), and the accepted answers of `POST /stack/<action>`,
 // `POST /services/<id>/<action>` (200 and the 409 busy) and `GET /stack/log` with a log, which need a Docker that answers as a running daemon;
-// the suite's fake `docker` answers as a stopped one. The crate's own tests cover them (design doc, test plan).
+// the suite's fake `docker` answers as a stopped one. The crate's own tests cover them (design doc, test plan). `GET /latency` itself is in
+// `reads.test.ts`: its answer over the suite's unreachable Redis carries the operating system's words for a refused connection.
 const PATHS = [
   "/", "/index.html", "/assets/", "/assets/app.abc123.js", "/assets/nope.js", "/favicon.svg", "/favicon.svg/",
   "/avatar", "/avatar/", "/avatar/renderer", "/avatar/ws", "/avatar/model", "/avatar/model/", "/avatar/models", "/avatar/models/", "/avatar/models/x.vrm",
@@ -23,7 +24,7 @@ const PATHS = [
   "/audio", "/audio/", "/audio/x.wav", "/viewers", "/viewers/", "/viewers/x", "/viewers/regular", "/viewers/x/y",
   "/tools/answer", "/tools/answer/", "/inject", "/inject/text", "/inject/image", "/inject/audio", "/inject/event", "/inject/x",
   "/mouth/routing", "/mouth/routing/", "/secrets", "/secrets/", "/secrets/tools.servers.x.token", "/options/voices", "/options/models", "/options/x",
-  "/egress", "/egress/", "/recovery", "/recovery/", "/recovery/key-confirmed", "/recovery/key-confirmed/", "/recovery/set", "/recovery/x/y",
+  "/egress", "/egress/", "/latency/", "/latency?count=abc", "/recovery", "/recovery/", "/recovery/key-confirmed", "/recovery/key-confirmed/", "/recovery/set", "/recovery/x/y",
   "/config", "/config/", "/config/schema", "/config/llm", "/config/nope", "/config/llm/x",
   "/services", "/services/", "/services/manifest", "/services/control", "/services/x/start", "/services/x/stop", "/services/x/restart", "/services/x/bad", "/services/x",
   "/stack", "/stack/", "/stack/log", "/stack/launch", "/stack/rebuild", "/stack/stop", "/stack/restart", "/stack/consolidate", "/stack/reembed", "/stack/reflect", "/stack/x",

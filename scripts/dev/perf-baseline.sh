@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # One-command speech-path latency baseline (backlog item 6): real Kokoro TTS -> ears -> speaches STT ->
-# salience -> cortex (Ollama) -> voice (Kokoro) -> mouth dry-run sink, then `cohostctl latency`.
+# salience -> cortex (Ollama) -> voice (Kokoro) -> mouth dry-run sink, then the latency report of the app's `GET /latency`.
 # No Discord, OBS or accounts. Uses the GPU overlay when nvidia-smi works. Leaves the stack up; `--down` stops it.
+# A developer's measuring rig, not a way to operate cohost: it runs plain `docker compose` itself, starts the app's windowless
+# build (`target/release/cohost`, built by the task) over the checkout's data directory for the credentials delivery and the
+# report, and stops that app when it exits. It needs a cohost that first-run setup has finished and never sets one up.
 # Modes: `http` (default) posts whole clips to the http source; `connector` registers a test connector `perf` and
 # streams the clip onto audio.in.perf at real time, then silence, so ears closes the utterance itself and the samples
 # carry an `endpoint` row (scripts/dev/perf-connector.ts, CTRL-LAT-030). Which source ears listens to is set through
@@ -45,11 +48,58 @@ export COHOST_ISOLATION
 # down sees every container of the project only with every profile active, whatever an earlier run started.
 if [ "$DOWN" = 1 ]; then docker compose "${files[@]}" --profile eyes --profile ears --profile mouth --profile discord --profile pocket --profile nemotron --profile kyutai down; exit 0; fi
 
+# @spec DEPLOY-TOOL-030
+NOT_SET_UP="cohost is not set up in this checkout: start the app with 'mise run app', finish its first-run setup, close it, and run this again"
+# The app would create and seed a missing store: stop before a container or the app is started.
+if [ ! -f data/store/cohost.db ]; then echo "$NOT_SET_UP" >&2; exit 1; fi
+
+APP_PID=""; APP_LOG="$(mktemp)"; BASE=""
+stop_app() {
+  if [ -n "$APP_PID" ]; then kill -TERM "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  rm -f "$APP_LOG"
+}
+# The app this script started is stopped on every exit, a failure included.
+trap stop_app EXIT
+# One member of a JSON answer on standard input, by path (`keys.stt_model.value`); nothing when it is absent.
+json() { node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{let v;try{v=JSON.parse(s)}catch{return}for(const k of process.argv[1].split("."))v=v==null?undefined:v[k];if(v!==undefined)console.log(typeof v==="string"?v:JSON.stringify(v))})' "$1"; }
+# Starts the windowless app over the checkout's data directory and waits until it answers `GET /health` at the address it prints.
+start_app() {
+  env -u COHOST_ISOLATION -u KOKORO_IMAGE -u SPEACHES_IMAGE target/release/cohost >"$APP_LOG" 2>&1 &
+  APP_PID=$!
+  for _ in $(seq 1 120); do
+    if ! kill -0 "$APP_PID" 2>/dev/null; then
+      wait "$APP_PID" 2>/dev/null || true; APP_PID=""
+      cat "$APP_LOG" >&2
+      echo "the app exited before it answered: an app already runs on this data directory; close the running app and run this again" >&2
+      exit 1
+    fi
+    BASE="$(grep -oE 'http://(\[[0-9a-fA-F:.]+\]|[0-9A-Za-z.-]+):[0-9]+' "$APP_LOG" | head -1 || true)"
+    if [ -n "$BASE" ] && curl -sf "$BASE/health" >/dev/null 2>&1; then
+      # A store with no control token: the app is in setup mode and has no latency report to give.
+      if [ "$(curl -s "$BASE/setup" | json active)" = true ]; then stop_app; echo "$NOT_SET_UP" >&2; exit 1; fi
+      return 0
+    fi
+    sleep 1
+  done
+  cat "$APP_LOG" >&2
+  echo "the app did not answer GET /health within 120 s" >&2
+  exit 1
+}
+# The latency report of the app's `GET /latency?count=5000`: each entry of `lines`, unchanged.
+report() {
+  local answer
+  answer="$(curl -s "$BASE/latency?count=5000")" || { echo "the app did not answer GET /latency" >&2; return 1; }
+  printf '%s' "$answer" | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{let v;try{v=JSON.parse(s)}catch{v=undefined}if(!v||!Array.isArray(v.lines)){console.error("GET /latency: "+(v&&v.detail?v.detail:s));process.exit(1)}for(const l of v.lines)console.log(l)})'
+}
+
 echo "== starting stack (first run pulls images and models: can take a long while)"
 dc up -d --build
-dc wait models >/dev/null 2>&1 || { echo "model pull failed: mise run cohostctl -- compose logs models" >&2; exit 1; }
+# The app delivers the credentials the started containers wait for (settings-store STORE-DLV-005).
+echo "== starting the app (target/release/cohost) for the credentials and the latency report"
+start_app
+dc wait models >/dev/null 2>&1 || { echo "model pull failed: docker compose logs models" >&2; exit 1; }
 
-STT_MODEL="$(mise run -q config:get -- ears.stt_model 2>/dev/null | tail -1 || true)"; STT_MODEL="${STT_MODEL:-Systran/faster-whisper-small}"
+STT_MODEL="$(curl -s "$BASE/config/ears" | json keys.stt_model.value || true)"; STT_MODEL="${STT_MODEL:-Systran/faster-whisper-small}"
 echo "== waiting for stt/tts, downloading $STT_MODEL"
 until curl -sf -XPOST "localhost:8000/v1/models/$STT_MODEL" >/dev/null 2>&1; do sleep 3; done
 
@@ -57,7 +107,7 @@ DIR="$(mktemp -d)"; CLIP="$DIR/clip.wav"
 echo "== making a speech clip"
 for _ in $(seq 1 40); do curl -sf localhost:8880/v1/audio/speech -H 'content-type: application/json' \
   -d '{"model":"kokoro","input":"Hey, what do you think about this game so far?","voice":"af_heart","response_format":"wav"}' -o "$CLIP" && break; sleep 3; done
-[ -s "$CLIP" ] || { echo "tts never answered: mise run cohostctl -- compose logs tts" >&2; exit 1; }
+[ -s "$CLIP" ] || { echo "tts never answered: docker compose logs tts" >&2; exit 1; }
 
 if [ "$MODE" = http ]; then dc cp "$CLIP" ears:/tmp/clip.wav >/dev/null; fi
 send() {
@@ -73,9 +123,9 @@ send() {
 
 echo "== cold run (models loading), mode $MODE"
 send; sleep 40
-echo; echo "######## COLD (1 sample)"; mise run -q cohostctl latency --count 5000 || true
+echo; echo "######## COLD (1 sample)"; report || true
 
 echo; echo "== $RUNS warm runs"
 for i in $(seq 1 "$RUNS"); do send; sleep 15; done
-echo; echo "######## ALL ($((RUNS + 1)) samples; first is cold)"; mise run -q cohostctl latency --count 5000
+echo; echo "######## ALL ($((RUNS + 1)) samples; first is cold)"; report
 echo; echo "Stack still up. Stop it: scripts/dev/perf-baseline.sh --down"

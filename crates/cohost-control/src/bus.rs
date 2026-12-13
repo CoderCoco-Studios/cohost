@@ -6,7 +6,7 @@ use crate::health::HeartbeatData;
 use crate::healthcheck::{HealthSource, HeartbeatEvent};
 use crate::util::js_trim;
 use cohost_bus::codec::parse_heartbeat;
-use cohost_bus::transport::{EntryFields, EventStream};
+use cohost_bus::transport::{EntryFields, EventStream, RawEntry};
 use cohost_bus::{BusError, Transport, TransportOptions};
 use serde_json::{Map, Value};
 use std::sync::Arc;
@@ -105,14 +105,26 @@ impl BusLink {
         self.transport.close().await;
     }
 
+    /// A link over a transport another owner opened: the dashboard server's, whose one connection the link shares.
+    pub fn over(transport: Arc<Transport>, source: &str) -> Self {
+        Self {
+            transport,
+            source: source.into(),
+        }
+    }
+
     /// The newest `count` events of the events stream, oldest first, each as `{id, type, ts, source, data}`. An entry whose type is missing or
     /// whose data is not JSON is left out, as the TypeScript `Bus.recent` leaves out an entry it cannot decode (the payload schemas are not
     /// checked here).
     // @spec CTRL-LAT-002
     pub async fn recent_events(&self, count: usize) -> Result<Vec<Value>, BusError> {
         let raw = self.transport.recent(EventStream::Events, count).await?;
-        Ok(raw
-            .into_iter()
+        Ok(Self::events_of(raw))
+    }
+
+    /// The entries of the events stream as `recent_events` gives them: the decoding alone, for a caller that holds the entries.
+    pub fn events_of(raw: Vec<RawEntry>) -> Vec<Value> {
+        raw.into_iter()
             .filter_map(|e| {
                 let kind = e.r#type.filter(|t| !t.is_empty())?;
                 let data: Value = serde_json::from_str(e.data.as_deref().unwrap_or("{}")).ok()?;
@@ -127,7 +139,7 @@ impl BusLink {
                 m.insert("data".into(), data);
                 Some(Value::Object(m))
             })
-            .collect())
+            .collect()
     }
 
     /// The Redis server's clock in ms (`TIME`).

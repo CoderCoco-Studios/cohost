@@ -63,3 +63,11 @@
 .inject-status.action-ok { color: var(--ok); }
 .say-row { flex-wrap: nowrap; align-items: flex-end; }
 .wipe-row { justify-content: space-between; }
+
+/* The Spine lab's latency report: one table per path, numbers right-aligned in tabular figures. */
+.latency-table { width: 100%; max-width: 460px; border-collapse: collapse; font-size: 13px; }
+.latency-table caption { text-align: left; font-weight: 650; padding-bottom: 6px; }
+.latency-table th, .latency-table td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); }
+.latency-table thead th { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--faint); }
+.latency-table tbody th { font-weight: 500; font-family: var(--mono, ui-monospace, monospace); }
+.latency-table .lat-num { text-align: right; font-variant-numeric: tabular-nums; }

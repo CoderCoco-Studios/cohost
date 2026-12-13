@@ -211,3 +211,45 @@ test("a browser session the replacement ended is shown as locked", async () => {
   await flush();
   await within(within(access()).getByRole("group", { name: "Control token" })).findByText("Locked");
 });
+
+// @spec DASH-SHELL-ACC-015
+test("a replacement the helper ran through offers its restart: Stop, then Start, with the outcome beside the button", async () => {
+  const { app, user, dlg } = await panel(true, { json: { ok: true, token: GENERATED, restart: [], helper: true } });
+  const order: string[] = [];
+  app.fetch.on("POST /helpers/desktop-audio/stop", () => { order.push("stop"); return { json: { ok: true, state: "stopped" } }; });
+  app.fetch.on("POST /helpers/desktop-audio/start", () => { order.push("start"); return { json: { ok: true, state: "running", pid: 5 } }; });
+  await user.click(button(dlg, "Set a new token"));
+  await user.click(button(dlg, "Replace the token"));
+  await flush();
+  await user.click(button(dlg, "Restart the desktop audio helper"));
+  await flush();
+  assert.deepEqual(order, ["stop", "start"]);
+  assert.match(dlg().textContent!, /The desktop audio helper was restarted with the new listener key\./);
+  assert.ok(!app.fetch.calls.some((c) => c.path.startsWith("/helpers") && c.raw !== undefined), "neither request has a body");
+});
+
+// @spec DASH-SHELL-ACC-015
+test("the helper's restart is offered beside the note of a typed token, starts a helper that already ended, and none is offered when no helper ran", async () => {
+  const { app, user, dlg, access } = await panel(true, { json: { ok: true, restart: [], helper: true } });
+  app.fetch.on("POST /helpers/desktop-audio/stop", { status: 409, json: { ok: false, detail: "the desktop audio helper is not running" } });
+  app.fetch.on("POST /helpers/desktop-audio/start", { status: 502, json: { ok: false, detail: "No such file or directory" } });
+  await user.click(within(dlg()).getByLabelText("Use my own"));
+  await user.type(field(dlg, "New token"), OWN);
+  await user.type(field(dlg, "New token again"), OWN);
+  await user.click(button(dlg, "Set a new token"));
+  await user.click(button(dlg, "Replace the token"));
+  await flush();
+  await user.click(within(access()).getByRole("button", { name: "Restart the desktop audio helper" }));
+  await flush();
+  assert.equal(app.fetch.callsTo("POST /helpers/desktop-audio/start").length, 1, "a 409 from Stop does not end the restart");
+  assert.match(access().textContent!, /502 No such file or directory/);
+});
+
+// @spec DASH-SHELL-ACC-015
+test("no helper restart is offered when the helper did not run", async () => {
+  const { user, dlg } = await panel(true, { json: { ok: true, token: GENERATED, restart: ["ears"], helper: false } });
+  await user.click(button(dlg, "Set a new token"));
+  await user.click(button(dlg, "Replace the token"));
+  await flush();
+  assert.equal(within(dlg()).queryByRole("button", { name: "Restart the desktop audio helper" }), null);
+});

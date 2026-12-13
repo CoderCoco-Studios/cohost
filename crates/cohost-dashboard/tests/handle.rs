@@ -101,6 +101,7 @@ fn options(w: &World, host: Option<&str>, out: &Arc<Capture>) -> Options {
         stack: None,
         withhold_unlock_line: false,
         app_handler: None,
+        helpers: None,
     }
 }
 

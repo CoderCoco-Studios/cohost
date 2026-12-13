@@ -37,6 +37,20 @@ export interface StackSnapshot {
   derived?: { service: string; on: boolean; reason?: string }[];
 }
 
+/** One host helper of `GET /helpers` and the `helpers` message (DASH-HOST-HELPER-002): a program the app runs on the host, outside Compose. */
+export interface HelperEntry {
+  id: string;
+  state: "unavailable" | "stopped" | "running" | "stopping";
+  /** Why the helper is `unavailable`. */
+  detail?: string;
+  pid?: number;
+  startedAt?: number;
+  /** The device the running process captures, else the stored one; empty for the default output. */
+  device: string;
+  autostart: boolean;
+  last?: { ok: boolean; exitCode?: number; signal?: string; detail?: string; finishedAt: number };
+}
+
 export type ProgressRowState =
   | "pulling" | "pulled" | "building" | "cached" | "built"
   | "creating" | "created" | "starting" | "started" | "waiting" | "healthy"

@@ -949,6 +949,19 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
         Ok(l) => l,
         Err(why) => return fail(&early, None, &why),
     };
+    // The helper's program is a location like the others: one named in a test run lies under the temporary directory, or the start is
+    // refused before anything is opened (DSRV-HLP-002, DSRV-LOC-002).
+    if let Some(helpers) = &options.helpers
+        && let Err(why) = crate::locations::helper_program(
+            helpers.program.as_deref(),
+            test_run,
+            &loc.root,
+            &std::env::temp_dir(),
+            &Surroundings::of_process(),
+        )
+    {
+        return fail(&early, None, &why);
+    }
     if let Err(what) = unnamed_bus(
         test_run,
         options.feed.bus.is_some(),
@@ -1033,6 +1046,7 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
         app_handler: options.app_handler,
         log: options.log,
         stack,
+        helpers: options.helpers,
         loc,
         at,
         dispatch,
@@ -1063,6 +1077,8 @@ struct Run {
     app_handler: Option<AppHandler>,
     log: Log,
     stack: Option<StackFactory>,
+    /// The host helpers of normal operation (DSRV-HLP-001); config recovery mode and setup mode start none.
+    helpers: Option<crate::helpers::HelpersConfig>,
     loc: Locations,
     at: Where,
     dispatch: Dispatch,
@@ -1097,6 +1113,7 @@ impl Run {
             stack: self.stack.as_ref().map(|f| f()),
             withhold_unlock_line: self.withhold_unlock_line,
             app_handler: self.app_handler.clone(),
+            helpers: self.helpers.clone(),
         }
     }
 

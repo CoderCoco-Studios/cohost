@@ -186,6 +186,7 @@ impl Rig {
                 ..FeedConfig::default()
             }),
             stack: s.stack.take(),
+            helpers: None,
             window: s.factory.clone().unwrap_or_else(|| window.factory()),
             opener: s.opener.clone(),
             stdout: stdout.clone(),

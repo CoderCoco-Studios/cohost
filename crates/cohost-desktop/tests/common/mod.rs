@@ -194,6 +194,7 @@ impl Site {
             stack: None,
             withhold_unlock_line: true,
             app_handler: handler,
+            helpers: None,
         };
         let (shutdown, trigger) = Shutdown::manual();
         let (tx, mut rx) = unbounded_channel();

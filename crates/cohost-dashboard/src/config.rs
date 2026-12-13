@@ -116,8 +116,8 @@ pub fn is_config_route(parts: &Parts, target: &Target) -> bool {
     }
 }
 
-/// The distinct `config` entries of the manifest's units in manifest order, then `dashboard`, `renderer` and `stack`, which no unit's
-/// start-up configuration reads (MOD-CFG-001).
+/// The distinct `config` entries of the manifest's units in manifest order, then `dashboard`, `renderer`, `stack` and
+/// `desktop_audio`, which no unit's start-up configuration reads (MOD-CFG-001, CFG-SCH-122).
 // @spec DSRV-RTE-045
 pub fn declared_sections() -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
@@ -128,7 +128,7 @@ pub fn declared_sections() -> Vec<&'static str> {
             }
         }
     }
-    out.extend(["dashboard", "renderer", "stack"]);
+    out.extend(["dashboard", "renderer", "stack", "desktop_audio"]);
     out
 }
 
@@ -425,6 +425,10 @@ async fn save(app: &App, name: &str, dry_run: bool, edit: Edit) -> Result<Respon
     let outcome = run_save(app, name, dry_run, edit, Vec::new()).await?;
     if outcome.committed.is_some() {
         app.host.saved().await;
+        // The helper's entry shows the stored device and autostart: a save of them is pushed, and starts nothing (DASH-HOST-HELPER-009).
+        if name == "desktop_audio" {
+            app.helpers.settings_changed().await;
+        }
     }
     Ok(outcome.response)
 }

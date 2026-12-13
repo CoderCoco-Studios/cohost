@@ -79,6 +79,8 @@ pub struct Deps {
     pub feed: FeedConfig,
     /// The stack of the server; `None` runs none (a test).
     pub stack: Option<StackFactory>,
+    /// The host helpers of the server (dashboard-server DSRV-HLP-001); `None` runs none (a test).
+    pub helpers: Option<cohost_dashboard::helpers::HelpersConfig>,
     /// Makes the window, or fails (`shell::no_window_layer` in the windowless build).
     pub window: WindowFactory,
     /// Opens an address in the owner's browser.
@@ -440,6 +442,7 @@ pub async fn run(args: &[String], deps: Deps) -> i32 {
         log,
         feed,
         stack,
+        helpers,
         window: factory,
         opener,
         stdout,
@@ -562,6 +565,7 @@ pub async fn run(args: &[String], deps: Deps) -> i32 {
         stack: None,
         withhold_unlock_line: true,
         app_handler: Some(app_handler(held.nonce().cloned(), raiser.clone())),
+        helpers,
     };
     let mut start = Box::pin(start_dashboard(StartOptions {
         options,

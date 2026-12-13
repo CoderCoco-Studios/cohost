@@ -324,6 +324,65 @@ fn under_temp(path: &Path, temp: &Path) -> Result<PathBuf, String> {
     }
 }
 
+/// `under_temp` for the other modules of the crate: the resolved form of `path` when it lies under `temp`, itself canonical.
+pub(crate) fn resolved_under_temp(path: &Path, temp: &Path) -> Result<PathBuf, String> {
+    under_temp(path, temp)
+}
+
+/// Where the desktop audio helper's program is, relative to the workspace root (DSRV-HLP-002): what the build tasks build.
+pub const HELPER_PROGRAM: &str = "target/release/cohost-desktop-audio";
+
+/// The desktop audio helper's program (DSRV-HLP-002): outside a test run the one named, or `HELPER_PROGRAM` under the workspace root
+/// `root`; in a test run no default is resolved, and a named program is refused unless it lies under the system temporary directory
+/// `temp`, as DSRV-LOC-002 states for the other locations. Whether the file exists is not judged here: a program that is not built
+/// is the helper's `unavailable` state, not a refusal.
+// @spec DSRV-HLP-002
+pub fn helper_program(
+    named: Option<&Path>,
+    test_run: bool,
+    root: &Path,
+    temp: &Path,
+    around: &Surroundings,
+) -> Result<Option<PathBuf>, String> {
+    if !test_run {
+        return Ok(Some(
+            named.map_or_else(|| root.join(HELPER_PROGRAM), Path::to_path_buf),
+        ));
+    }
+    let Some(named) = named else {
+        return Ok(None);
+    };
+    let refused = |why: String| {
+        format!(
+            "the desktop audio helper's program {} is refused in a test run: {why}",
+            named.display()
+        )
+    };
+    let temp = canonical_temp(temp, around).map_err(refused)?;
+    let resolved = under_temp(named, &temp).map_err(refused)?;
+    refuse_real_default(&resolved, around).map_err(refused)?;
+    Ok(Some(named.to_path_buf()))
+}
+
+/// The helper's program the binary names: in a test run (`test_env` set and not empty) with `test_root` set and not empty,
+/// `HELPER_PROGRAM` below that directory, as every other location is (DSRV-LOC-004); otherwise none, and the default applies.
+// @spec DSRV-HLP-002
+pub fn helper_program_from_env(
+    test_env: Option<OsString>,
+    test_root: Option<OsString>,
+) -> Option<PathBuf> {
+    crate::server::root_from_env(test_env, test_root).map(|root| root.join(HELPER_PROGRAM))
+}
+
+/// `helper_program_from_env` over the process's `COHOST_TEST_ENV` and `COHOST_TEST_ROOT`; the one place the app's `main` has it read.
+// @spec DSRV-HLP-002
+pub fn helper_program_from_process_env() -> Option<PathBuf> {
+    helper_program_from_env(
+        std::env::var_os("COHOST_TEST_ENV"),
+        std::env::var_os("COHOST_TEST_ROOT"),
+    )
+}
+
 /// `Err` when `resolved`, a location already resolved, equals, contains or lies under a place the developer's own files are: the default
 /// key file's directory, the main checkout and the checkout this program was built from (DSRV-LOC-017).
 // @spec DSRV-LOC-017

@@ -194,6 +194,7 @@ impl Rig {
             stack: None,
             withhold_unlock_line: false,
             app_handler: None,
+            helpers: None,
         }
     }
 
@@ -1933,4 +1934,159 @@ async fn a_restore_that_leaves_no_token_stops_normal_operation_and_runs_the_star
         .unwrap();
     assert_eq!(ended, None);
     assert!(rig.port_is_free());
+}
+
+// ------------------------------------------------------------------------------------------------------------------ the host helpers
+
+/// The helpers of a start: a scripted runner over an empty file under the rig's temporary directory, which nothing executes.
+fn scripted_helpers(
+    rig: &Rig,
+) -> (
+    cohost_dashboard::helpers::HelpersConfig,
+    Arc<common::fake_helper::FakeRunner>,
+) {
+    let runner = common::fake_helper::FakeRunner::new();
+    let program = rig.paths.dir.path().join("cohost-desktop-audio");
+    std::fs::write(&program, "never executed").unwrap();
+    let config = cohost_dashboard::helpers::HelpersConfig::with_runner(Arc::new(
+        common::fake_helper::Runner(runner.clone()),
+    ))
+    .at(Some(program));
+    (config, runner)
+}
+
+// @spec DSRV-RTE-119, DASH-HOST-HELPER-008, DASH-HOST-HELPER-011
+#[tokio::test]
+async fn config_recovery_mode_serves_no_helper_route_and_starts_no_helper_even_with_autostart_stored()
+ {
+    let rig = damaged(Cause::Invalid, true);
+    raw_section(
+        &rig.paths.data,
+        "desktop_audio",
+        &json!({"autostart": true, "device": ""}),
+    );
+    let (mut o, trigger) = rig.start_options();
+    let (helpers, runner) = scripted_helpers(&rig);
+    o.options.helpers = Some(helpers);
+    let running = tokio::spawn(start_dashboard(o));
+    rig.log.until(|t| t.contains("config recovery mode")).await;
+    let a = auth();
+    let headers = [(a[0].0, a[0].1.as_str())];
+    // What the recovery handler answers a request it does not serve.
+    let unserved = raw(rig.port, "GET", "/no-such-route", &headers, b"").await;
+    let unserved_post = raw(rig.port, "POST", "/no-such-route/start", &headers, b"").await;
+    for (method, path) in [
+        ("GET", "/helpers"),
+        ("POST", "/helpers/desktop-audio/start"),
+        ("POST", "/helpers/desktop-audio/stop"),
+    ] {
+        let r = raw(rig.port, method, path, &headers, b"").await;
+        let like = if method == "GET" {
+            &unserved
+        } else {
+            &unserved_post
+        };
+        assert_eq!(
+            (r.status, r.text()),
+            (like.status, like.text()),
+            "{method} {path}"
+        );
+        assert_ne!(r.status, 200, "{method} {path}");
+    }
+    assert_eq!(runner.starts(), 0);
+    trigger.fire();
+    assert_eq!(stopped(running.await.unwrap()), None);
+    assert_eq!(runner.starts(), 0);
+}
+
+// @spec DSRV-START-024, DSRV-HLP-006, DASH-HOST-HELPER-010
+#[tokio::test]
+async fn a_start_run_again_stops_a_running_helper_through_the_stop_phases_before_it_enters_the_next_mode()
+ {
+    let rig = Arc::new(usable_with(false, |s| {
+        // A backup older than the token.
+        s.backup(None).unwrap();
+        s.set_token(cohost_store::token::NewToken::Given(TOKEN))
+            .unwrap();
+    }));
+    let (mut start, trigger, mut told) = rig.start_told();
+    let (helpers, runner) = scripted_helpers(&rig);
+    start.options.helpers = Some(helpers);
+    let Started::Running(running) = start_dashboard(start).await else {
+        panic!("{}", rig.log.text());
+    };
+    let run = tokio::spawn(running.until_shutdown());
+    let a = auth();
+    let headers = [(a[0].0, a[0].1.as_str())];
+    let started = raw(
+        rig.port,
+        "POST",
+        "/helpers/desktop-audio/start",
+        &headers,
+        b"",
+    )
+    .await;
+    assert_eq!(started.status, 200, "{}", started.text());
+    let listed = json_of(&raw(rig.port, "GET", "/store", &[], b"").await);
+    let name = listed["backups"].as_array().unwrap().last().unwrap()["name"].clone();
+    let restored = raw(
+        rig.port,
+        "POST",
+        "/store/restore",
+        &headers,
+        json!({"backup": name}).to_string().as_bytes(),
+    )
+    .await;
+    assert_eq!(restored.status, 200, "{}", restored.text());
+    assert_eq!(json_of(&restored)["again"], json!(true));
+    // Setup mode is entered only after normal operation has stopped, and the helper with it.
+    let RecoveryNotice::Setup { .. } = next_notice(&mut told).await else {
+        panic!("setup mode was not told: {}", rig.log.text());
+    };
+    assert_eq!(
+        runner.signalled(),
+        [cohost_dashboard::helpers::HelperSignal::Term],
+        "the helper was asked to stop as at any stop of the server"
+    );
+    assert!(
+        rig.log
+            .messages()
+            .iter()
+            .any(|m| m == "the desktop audio helper exited with code 0"),
+        "{:?}",
+        rig.log.messages()
+    );
+    // Setup mode serves no helper route and starts no helper.
+    let r = raw(rig.port, "GET", "/helpers", &[], b"").await;
+    assert_ne!(r.status, 200, "{}", r.text());
+    assert_eq!(runner.starts(), 1);
+    trigger.fire();
+    let ended = tokio::time::timeout(Duration::from_secs(30), run)
+        .await
+        .expect("the shutdown ends the run")
+        .unwrap();
+    assert_eq!(ended, None);
+    assert_eq!(runner.starts(), 1);
+}
+
+// @spec DSRV-HLP-002, DSRV-LOC-002
+#[tokio::test]
+async fn a_helper_program_named_outside_the_temporary_directory_ends_the_start_before_anything_is_touched()
+ {
+    let rig = usable();
+    let before = rig.db();
+    let (mut o, _trigger) = rig.start_options();
+    let (helpers, runner) = scripted_helpers(&rig);
+    o.options.helpers = Some(helpers.at(Some(PathBuf::from("/usr/bin/true"))));
+    let failure = failed(start_dashboard(o).await);
+    assert!(
+        failure.message.contains("/usr/bin/true")
+            && failure.message.contains("refused in a test run"),
+        "{}",
+        failure.message
+    );
+    assert_eq!(rig.fatals().len(), 1, "{:?}", rig.fatals());
+    assert_eq!(rig.db(), before, "the store was not touched");
+    assert!(rig.port_is_free());
+    assert_eq!(runner.starts(), 0);
 }

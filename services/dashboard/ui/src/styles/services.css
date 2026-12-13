@@ -26,6 +26,10 @@
 /* The Infrastructure group: the containers that send no heartbeat (DASH-HOST-UI-065). */
 .svc-group { border-top: 1px solid var(--line); }
 .svc-table .svc-group-h th { padding-top: 14px; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--faint); }
+/* A host helper's row (DASH-HOST-UI-081, DASH-HOST-UI-083): its why sentence, its last output, and what its next start does. */
+.svc-helper p { margin: 0; }
+.svc-helper-last > summary { cursor: pointer; }
+.svc-helper-last .launch-pre { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; max-height: 200px; }
 .svc-state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .svc-state .needs { flex-basis: 100%; }
 .tag-iso { color: var(--build); background: var(--build-tint); border-color: transparent; }

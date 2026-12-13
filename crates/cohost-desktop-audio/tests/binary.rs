@@ -55,11 +55,13 @@ fn without_key_stdin_the_helper_exits_2_naming_the_task_and_the_pipe_whatever_th
     ] {
         let (code, err) = run_with(&[], b"", env);
         assert_eq!(code, 2, "{err}");
-        assert!(err.contains("mise run desktop-audio"), "{err}");
         assert!(
-            err.contains("mise run config:listener-key | cohost-desktop-audio --key-stdin"),
+            err.contains(
+                "the cohost app starts the helper, from its Services screen, and hands it the key"
+            ),
             "{err}"
         );
+        assert!(!err.contains("mise run"), "{err}");
         assert_eq!(err.trim_end().lines().count(), 1, "one line: {err}");
     }
 }
@@ -77,12 +79,16 @@ fn the_token_flag_is_gone() {
 
 // @spec EARS-SRC-021
 #[test]
-fn an_empty_standard_input_exits_2_before_capture_naming_the_key_task() {
+fn an_empty_standard_input_exits_2_before_capture_saying_no_key_was_written() {
     for input in [&b""[..], &b"\n"[..]] {
         let (code, err) = run_with(&["--key-stdin"], input, &[]);
         assert_eq!(code, 2, "{err}");
-        assert!(err.contains("printed no"), "{err}");
-        assert!(err.contains("mise run config:listener-key"), "{err}");
+        assert!(err.contains("no key was written to it"), "{err}");
+        assert!(
+            err.contains("the control token") && err.contains("is set in the cohost app"),
+            "{err}"
+        );
+        assert!(!err.contains("mise run"), "{err}");
         assert_eq!(err.trim_end().lines().count(), 1, "one line: {err}");
     }
 }

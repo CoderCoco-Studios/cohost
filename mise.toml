@@ -83,6 +83,15 @@ run = [
 sources = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**"]
 outputs = ["packages/bus/native/cohost-bus.linux-x64-gnu.node", "build/native/cohost-config-node.linux-x64-gnu.node", "build/native/cohost-store-node.linux-x64-gnu.node", "build/native/config.schema.json", "build/native/config.d.ts", "build/native/constants.js", "build/native/constants.d.ts", "build/native/store.constants.js", "build/native/store.constants.d.ts", "build/native/control.manifest.json"]
 
+# The desktop audio helper, built on the host: the app starts and stops it from `target/release/cohost-desktop-audio` under the checkout
+# (dashboard-server DSRV-HLP-002). No task starts it.
+# @spec DEPLOY-TOOL-031
+[tasks."build:helper"]
+description = "Build the desktop audio helper the app starts and stops (target/release/cohost-desktop-audio)"
+run = "cargo build --release -p cohost-desktop-audio"
+sources = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**"]
+outputs = ["target/release/cohost-desktop-audio"]
+
 [tasks."build:ts"]
 description = "Compile every package and service (tsc -b, incremental)"
 depends = ["build:native", "install"]
@@ -107,8 +116,8 @@ depends = ["build:ts"]
 run = "node scripts/stage-runtime.mjs build/runtime"
 
 [tasks.build]
-description = "Build everything: the bus addon, the TypeScript workspace and the dashboard UI"
-depends = ["build:native", "build:ts", "build:ui"]
+description = "Build everything: the bus addon, the desktop audio helper, the TypeScript workspace and the dashboard UI"
+depends = ["build:native", "build:helper", "build:ts", "build:ui"]
 
 [tasks.clean]
 description = "Remove the TypeScript build output and the runtime staging directory derived from it"
@@ -245,18 +254,20 @@ test -f build/app/cohost.AppImage
 '''
 
 [tasks.app]
-description = "Start cohost: build the UI, the docs and (when out of date) the desktop app, then run it (the dashboard in a native window): --host <address> and --advanced"
-# Builds the dashboard UI and the docs site first (a failed UI build stops here with its status, a failed docs build only warns), runs
+description = "Start cohost: build the UI, the docs, the desktop audio helper and (when out of date) the desktop app, then run it (the dashboard in a native window): --host <address> and --advanced"
+# Builds the dashboard UI, the docs site and the desktop audio helper first (a failed UI build stops here with its status, a failed docs or
+# helper build only warns: the helper then shows as unavailable on the Services screen), runs
 # `app:build` (which mise skips while the AppImage is newer than what it is built from; a failed build stops here with its status), and runs the
 # AppImage from the checkout root with extract-and-run, so no FUSE library is needed. Every argument after the task name reaches the app (DESK-PROC-001 accepts two and rejects the rest); `exec` makes the app the
 # task's process, so its status is the task's and an interrupt reaches its shutdown. Raw: the app may print to a terminal (DEPLOY-TOOL-024).
 # The AppImage's launcher changes into the image, so the checkout is named to the app in COHOST_APP_ROOT (DESK-BLD-018).
-# @spec DESK-BLD-003, DESK-BLD-005, DESK-BLD-006, DESK-BLD-007, DESK-BLD-010, DESK-BLD-011, DESK-BLD-016, DESK-BLD-017, DESK-BLD-018
+# @spec DESK-BLD-003, DESK-BLD-005, DESK-BLD-006, DESK-BLD-007, DESK-BLD-010, DESK-BLD-011, DESK-BLD-016, DESK-BLD-017, DESK-BLD-018, DESK-BLD-021, DEPLOY-TOOL-031
 dir = "{{config_root}}"
 raw = true
 run = [
   "mise run build:ui",
   "mise run docs:build || echo 'mise run app: the docs build failed (see above); starting the app anyway' >&2",
+  "mise run build:helper || echo 'mise run app: the desktop audio helper build failed (see above); starting the app anyway, the helper shows as unavailable' >&2",
   "mise run app:build",
   "COHOST_APP_ROOT=\"$PWD\" APPIMAGE_EXTRACT_AND_RUN=1 exec build/app/cohost.AppImage",
 ]

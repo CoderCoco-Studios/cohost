@@ -63,8 +63,9 @@ fn bounded(flag: &str, value: u32, min: u32, max: u32) -> Result<u32, UsageError
 /// The most standard input may hold: a key is 64 characters, so anything longer is not one.
 pub const MAX_KEY_INPUT: usize = 4096;
 
-/// The two ways to hand the helper its key, named by every message about a missing one.
-const KEY_REMEDY: &str = "start the helper with mise run desktop-audio, or pipe the key to it: mise run config:listener-key | cohost-desktop-audio --key-stdin";
+/// Who hands the helper its key, named by every message about a key that was not handed over.
+const KEY_REMEDY: &str =
+    "the cohost app starts the helper, from its Services screen, and hands it the key";
 
 /// What standard input gave when `--key-stdin` asked for the listener key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,7 +100,7 @@ pub fn listener_key_from(input: KeyInput) -> Result<String, UsageError> {
     let key = text.trim_ascii();
     if key.is_empty() {
         return Err(UsageError(
-            "standard input held no listener key: the command piped to the helper printed no key (run mise run config:listener-key on its own to see why)"
+            "standard input held no listener key: no key was written to it; the control token, which the key is made with, is set in the cohost app"
                 .into(),
         ));
     }
@@ -110,7 +111,7 @@ pub fn listener_key_from(input: KeyInput) -> Result<String, UsageError> {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b));
     if !is_key {
         return Err(UsageError(
-            "standard input did not hold a listener key: it must be 64 lowercase hex characters, the output of mise run config:listener-key and nothing else"
+            "standard input did not hold a listener key: it must be 64 lowercase hex characters and nothing else"
                 .into(),
         ));
     }

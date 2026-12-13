@@ -322,13 +322,22 @@ fn a_colon_in_the_host_must_be_bracketed_and_the_path_takes_no_space_hash_or_con
 
 // @spec EARS-SRC-021, EARS-SRC-020
 #[test]
-fn a_401_is_dropped_with_a_line_that_says_to_start_the_helper_again_for_the_current_key() {
+fn a_401_is_dropped_with_a_line_that_says_to_stop_and_start_the_helper_in_the_app_for_the_current_key()
+ {
     match disposition(&PostError::Status(401)) {
         Disposition::Drop(line) => {
             assert!(line.contains("401"), "{line}");
             assert!(line.contains("refused the listener key"), "{line}");
-            assert!(line.contains("mise run desktop-audio"), "{line}");
-            assert!(line.contains("mise run config:listener-key"), "{line}");
+            assert!(
+                line.contains("stop the helper and start it again in the cohost app"),
+                "{line}"
+            );
+            assert!(
+                line.contains("the key changes when the control token does")
+                    && line.contains("ears takes the new one at its next start"),
+                "{line}"
+            );
+            assert!(!line.contains("mise run"), "{line}");
         }
         Disposition::Retry => panic!("401 must be dropped"),
     }

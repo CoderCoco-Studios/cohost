@@ -211,14 +211,9 @@ async fn replace_token(app: &Arc<App>, parts: &Parts, body: Body) -> Result<Resp
         };
         app.gate.forget();
         tracing::info!("the control token was replaced");
-        replaced(generated, &app.feed.running_units(), helper_runs())
+        replaced(generated, &app.feed.running_units(), app.helpers.runs())
     })
     .await
-}
-
-/// Whether the desktop audio helper runs: the server starts none, so none does.
-fn helper_runs() -> bool {
-    false
 }
 
 // ------------------------------------------------------------------------------------------------------------- the Store screen
@@ -365,6 +360,8 @@ async fn replaced_store(app: &App, again: bool) -> Result<Response, Fail> {
     app.gate.forget();
     if !again {
         app.host.saved().await;
+        // The replaced store may hold other `desktop_audio` settings, which the helper's entry shows (DASH-HOST-HELPER-009).
+        app.helpers.settings_changed().await;
     }
     let answer = json_response(
         StatusCode::OK,

@@ -80,7 +80,7 @@ async function send(file: string, url: string, key: string, speaker?: string, so
 
 const { file, options } = parse(process.argv.slice(2));
 const key = await readKey();
-if (key === "") fail("send-clip.ts: no listener key on standard input: pipe it in with mise run config:listener-key");
+if (key === "") fail("send-clip.ts: no listener key on standard input: the app's Store page, under Settings, shows the listener key");
 try {
   const { status, text } = await send(file, options["--url"]!, key, options["--speaker"], options["--source"]);
   console.log(text);

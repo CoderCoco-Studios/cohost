@@ -75,7 +75,7 @@ def main():
     path, options = parse(sys.argv[1:])
     key = read_key()
     if not key:
-        fail("send_clip.py: no listener key on standard input: pipe it in with mise run config:listener-key")
+        fail("send_clip.py: no listener key on standard input: the app's Store page, under Settings, shows the listener key")
     try:
         status, text = send(path, options["--url"], key, options.get("--speaker"), options.get("--source"))
     except (OSError, ValueError) as err:

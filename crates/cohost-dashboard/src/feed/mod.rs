@@ -222,6 +222,8 @@ struct Inner {
     bus: BusReach,
     /// The last `stack` message told, so an unchanged state is told once.
     last_stack: Option<String>,
+    /// The latest `helpers` message the host helpers told (DASH-HOST-HELPER-009); none before a server tells one.
+    helpers: Option<String>,
     flush: Option<JoinHandle<()>>,
     tasks: Vec<JoinHandle<()>>,
     stopped: bool,
@@ -360,6 +362,7 @@ impl Feed {
                 observing: false,
                 bus: BusReach::Connected,
                 last_stack: None,
+                helpers: None,
                 flush: None,
                 tasks: Vec::new(),
                 stopped: false,
@@ -451,6 +454,10 @@ impl Feed {
         }
         out.send(self.services_text(&g));
         out.send(typed("stack", &self.0.stack.snapshot(g.bus)));
+        // The host helpers, after the stack (DASH-HOST-HELPER-009); a feed no server told of any sends none.
+        if let Some(helpers) = &g.helpers {
+            out.send(helpers.clone());
+        }
         if !redact && let Some(p) = self.0.stack.progress() {
             out.send(typed("stack-progress", &p));
             if let Some(s) = self.0.stack.log_snapshot() {
@@ -542,6 +549,22 @@ impl Feed {
         g.last_stack = Some(text);
         let services = self.services_text(&g);
         Self::broadcast(&g, &services);
+    }
+
+    /// Takes the host helpers' list (the `GET /helpers` body's `helpers`), which a connecting client is sent after the `stack`
+    /// snapshot, and pushes it to every open client when it differs from the last one told (DASH-HOST-HELPER-009). The helpers call
+    /// it for each change, without holding a lock of their own that the feed's callers take.
+    // @spec DASH-HOST-HELPER-009
+    pub fn helpers_changed(&self, helpers: &Value) {
+        let mut g = self.lock();
+        let text = json!({"type": "helpers", "helpers": helpers}).to_string();
+        if g.helpers.as_deref() == Some(text.as_str()) {
+            return;
+        }
+        if !g.stopped {
+            Self::broadcast(&g, &text);
+        }
+        g.helpers = Some(text);
     }
 
     /// Pushes the progress record to every open client that is not redacted (DASH-HOST-FEED-013).

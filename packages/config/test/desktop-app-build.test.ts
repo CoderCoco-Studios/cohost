@@ -190,7 +190,7 @@ test("the container file installs the Tauri CLI with its registry outside the la
  * with a fake mise (that builds the AppImage when asked to) and a fake AppImage (that records its arguments and exits as
  * told). `args` are appended to the last command, as mise appends the arguments after the task name.
  */
-function runApp(opts: { hasImage: boolean; appExit?: number; args?: string[]; uiExit?: number; docsExit?: number; buildExit?: number }) {
+function runApp(opts: { hasImage: boolean; appExit?: number; args?: string[]; uiExit?: number; docsExit?: number; buildExit?: number; helperExit?: number }) {
   const dir = mkdtempSync(join(tmpdir(), "app-task-"));
   const log = join(dir, "calls");
   const image = join(dir, APPIMAGE);
@@ -202,7 +202,7 @@ function runApp(opts: { hasImage: boolean; appExit?: number; args?: string[]; ui
   }
   const bin = join(dir, "bin");
   mkdirSync(bin);
-  writeFileSync(join(bin, "mise"), `#!/bin/sh\necho "mise $*" >> "${log}"\nif [ "$2" = build:ui ]; then exit ${opts.uiExit ?? 0}; fi\nif [ "$2" = docs:build ]; then echo "docs output" >&2; exit ${opts.docsExit ?? 0}; fi\nif [ "$2" = app:build ]; then if [ ${opts.buildExit ?? 0} -ne 0 ]; then exit ${opts.buildExit ?? 0}; fi; printf '%s' '${fakeImage.replace(/'/g, "'\\''")}' > "${image}"; chmod 755 "${image}"; fi\n`);
+  writeFileSync(join(bin, "mise"), `#!/bin/sh\necho "mise $*" >> "${log}"\nif [ "$2" = build:ui ]; then exit ${opts.uiExit ?? 0}; fi\nif [ "$2" = docs:build ]; then echo "docs output" >&2; exit ${opts.docsExit ?? 0}; fi\nif [ "$2" = build:helper ]; then echo "helper output" >&2; exit ${opts.helperExit ?? 0}; fi\nif [ "$2" = app:build ]; then if [ ${opts.buildExit ?? 0} -ne 0 ]; then exit ${opts.buildExit ?? 0}; fi; printf '%s' '${fakeImage.replace(/'/g, "'\\''")}' > "${image}"; chmod 755 "${image}"; fi\n`);
   chmodSync(join(bin, "mise"), 0o755);
   const cmds = [...appTask("app").run];
   const extra = (opts.args ?? []).map((a) => `'${a}'`).join(" ");
@@ -293,6 +293,19 @@ test("app warns and goes on when the docs build fails", () => {
   assert.ok(r.calls.some((l) => l.startsWith("app ")), "the app started");
   assert.equal(r.status, 5, "and the task's status is the app's");
   assert.ok(!runApp({ hasImage: true }).stderr.includes("the docs build failed"), "no warning when the docs build passes");
+});
+
+// @spec DESK-BLD-021, DEPLOY-TOOL-031
+test("app builds the desktop audio helper before it runs the AppImage, and only warns, once, when that build fails", () => {
+  const ok = runApp({ hasImage: true });
+  const helper = ok.calls.findIndex((l) => l === "mise run build:helper");
+  assert.ok(helper >= 0 && helper < ok.calls.findIndex((l) => l.startsWith("app ")), ok.calls.join(" | "));
+  assert.ok(!ok.stderr.includes("helper build failed"), "no warning when the helper build passes");
+  const r = runApp({ hasImage: true, helperExit: 101, appExit: 5 });
+  const warnings = r.stderr.split("\n").filter((l) => l.startsWith("mise run app:"));
+  assert.deepEqual(warnings, ["mise run app: the desktop audio helper build failed (see above); starting the app anyway, the helper shows as unavailable"]);
+  assert.ok(r.calls.some((l) => l === "mise run app:build") && r.calls.some((l) => l.startsWith("app ")), "the app was built and started all the same");
+  assert.equal(r.status, 5, "and the task's status is the app's");
 });
 
 // @spec DESK-BLD-001, DESK-BLD-007, DESK-BLD-009

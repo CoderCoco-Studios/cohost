@@ -120,7 +120,7 @@ fn the_key_is_read_from_standard_input_with_key_stdin_trimmed_of_whitespace_and_
 
 // @spec EARS-SRC-021
 #[test]
-fn without_key_stdin_parsing_fails_naming_the_task_and_the_pipe_and_reads_nothing() {
+fn without_key_stdin_parsing_fails_saying_the_app_starts_the_helper_and_reads_nothing() {
     for env in [
         &[][..],
         &[("CONTROL_TOKEN", "f00dfeedf00dfeedf00dfeedf00dfeedf00dfeed")][..],
@@ -128,11 +128,13 @@ fn without_key_stdin_parsing_fails_naming_the_task_and_the_pipe_and_reads_nothin
         let err = Options::parse(&[], env, || panic!("standard input is not read"))
             .unwrap_err()
             .to_string();
-        assert!(err.contains("mise run desktop-audio"), "{err}");
         assert!(
-            err.contains("mise run config:listener-key | cohost-desktop-audio --key-stdin"),
+            err.contains(
+                "the cohost app starts the helper, from its Services screen, and hands it the key"
+            ),
             "{err}"
         );
+        assert!(!err.contains("mise run"), "{err}");
         assert!(!err.contains('\n'), "one line: {err}");
         assert!(!err.contains("CONTROL_TOKEN"), "{err}");
     }
@@ -152,26 +154,32 @@ fn the_helper_has_no_token_flag_and_takes_no_credential_from_the_environment() {
 
 // @spec EARS-SRC-021
 #[test]
-fn a_terminal_as_standard_input_is_a_usage_error_that_names_the_remedies() {
+fn a_terminal_as_standard_input_is_a_usage_error_with_the_same_remedy() {
     let err = with_input(KeyInput::Terminal).unwrap_err().to_string();
     assert!(err.contains("terminal"), "{err}");
-    assert!(err.contains("mise run desktop-audio"), "{err}");
     assert!(
-        err.contains("mise run config:listener-key | cohost-desktop-audio --key-stdin"),
+        err.contains(
+            "the cohost app starts the helper, from its Services screen, and hands it the key"
+        ),
         "{err}"
     );
+    assert!(!err.contains("mise run"), "{err}");
     assert!(!err.contains('\n'), "one line: {err}");
 }
 
 // @spec EARS-SRC-021
 #[test]
-fn an_empty_or_blank_standard_input_is_a_usage_error_naming_the_key_task() {
+fn an_empty_or_blank_standard_input_is_a_usage_error_saying_no_key_was_written() {
     for input in ["", "\n", " \r\n\t", "\u{feff}\n"] {
         let err = with_input(KeyInput::Piped(input.as_bytes().to_vec()))
             .unwrap_err()
             .to_string();
-        assert!(err.contains("printed no"), "{input:?}: {err}");
-        assert!(err.contains("mise run config:listener-key"), "{err}");
+        assert!(err.contains("no key was written to it"), "{input:?}: {err}");
+        assert!(
+            err.contains("the control token") && err.contains("is set in the cohost app"),
+            "{err}"
+        );
+        assert!(!err.contains("mise run"), "{err}");
         assert!(!err.contains('\n'), "one line: {err}");
     }
 }

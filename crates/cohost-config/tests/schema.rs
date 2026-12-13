@@ -555,3 +555,26 @@ fn a_key_of_a_map_with_an_unpaired_surrogate_is_an_invalid_key() {
         [(json!(["vmc", "happy"]), UNPAIRED.to_string())]
     );
 }
+
+// @spec CFG-SCH-122
+#[test]
+fn the_desktop_audio_section_is_optional_and_refuses_a_device_that_cannot_be_an_argument() {
+    let r = parse_section("desktop_audio", None).unwrap();
+    assert!(r.issues.is_empty());
+    assert_eq!(r.value.unwrap(), json!({"autostart": false, "device": ""}));
+    let (ok, v, _) = parse(
+        "desktop_audio",
+        json!({"autostart": true, "device": "alsa_output.pci.monitor"}),
+    );
+    assert!(ok);
+    assert_eq!(
+        v,
+        json!({"autostart": true, "device": "alsa_output.pci.monitor"})
+    );
+    for bad in ["a\nb".to_string(), "a\0b".into(), "d".repeat(257)] {
+        let (ok, _, issues) = parse("desktop_audio", json!({ "device": bad }));
+        assert!(!ok, "{bad:?}");
+        assert!(issues[0].contains("device"), "{issues:?}");
+    }
+    assert!(parse("desktop_audio", json!({"device": "d".repeat(256)})).0);
+}

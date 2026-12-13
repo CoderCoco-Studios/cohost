@@ -36,14 +36,14 @@ test("every unit has a Compose service named for its composeName, and every Comp
 });
 
 // @spec MOD-MAN-008
-test("every declared section is a path of ConfigSchema, and every section ConfigSchema defines is declared by a unit or is dashboard, renderer or stack", () => {
+test("every declared section is a path of ConfigSchema, and every section ConfigSchema defines is declared by a unit or is dashboard, renderer, stack or desktop_audio", () => {
   for (const u of units) for (const sec of u.config) assert.ok(sectionExists(sec), `${u.id}: ${sec} is not a config path`);
   const declared = new Set(units.flatMap((u) => u.config));
   const sections = CONFIG_SECTIONS.flatMap((k) => (k === "brain" ? BRAIN_SECTIONS.map((c) => `brain.${c}`) : [k]));
   assert.ok(sections.length >= 10, `read ${sections.join(", ")}`);
-  // `dashboard` is host-run, not a unit, `renderer` is read by the dashboard alone and `stack` by the control plane on the host:
-  // the three sections no unit declares (config CFG-PRES-007).
-  const hostRun = new Set(["dashboard", "renderer", "stack"]);
+  // `dashboard` is host-run, not a unit, `renderer` is read by the dashboard alone, and `stack` and `desktop_audio` are read on the
+  // host by the app alone: the four sections no unit declares (config CFG-PRES-007).
+  const hostRun = new Set(["dashboard", "renderer", "stack", "desktop_audio"]);
   // TEMPORARY (#204): the `tools` unit and its section declaration arrive with #208, which removes this allowance.
   hostRun.add("tools");
   for (const sec of sections) assert.ok(declared.has(sec) || hostRun.has(sec), `section ${sec} is declared by no unit`);

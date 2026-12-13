@@ -682,3 +682,268 @@ fn a_sigint_ends_the_binary_with_status_130() {
     );
     assert_eq!(run.wait(20), Some(130));
 }
+
+// ------------------------------------------------------------------------------------------------------------------ the host helper
+
+/// One request to the binary on a connection of its own: the status and the body.
+fn http(port: u16, method: &str, path: &str, token: bool) -> (u16, String) {
+    use std::io::{Read, Write};
+    let auth = if token {
+        format!("Authorization: Bearer {TOKEN}\r\n")
+    } else {
+        String::new()
+    };
+    let request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Content-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    let mut conn = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    conn.set_read_timeout(Some(Duration::from_secs(60)))
+        .unwrap();
+    conn.write_all(request.as_bytes()).unwrap();
+    let mut raw = Vec::new();
+    let _ = conn.read_to_end(&mut raw);
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let status = text
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| panic!("no status line: {text:?}"));
+    let body = text
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b.to_string())
+        .unwrap_or_default();
+    (status, body)
+}
+
+fn helper_entry(port: u16) -> serde_json::Value {
+    let (status, body) = http(port, "GET", "/helpers", false);
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str::<serde_json::Value>(&body).unwrap()["helpers"][0].clone()
+}
+
+/// A fake desktop audio helper where the binary looks for it in a test run, `target/release/cohost-desktop-audio` under the test
+/// root: a shell script of builtins that records its arguments, its standard input and its environment in its working directory,
+/// writes a line to each output, and ends with status 0 on SIGTERM. It opens no audio device and reaches nothing.
+fn fake_helper(w: &World) -> PathBuf {
+    let program = w.root.join("target/release/cohost-desktop-audio");
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    std::fs::write(
+        &program,
+        "#!/bin/sh\n\
+         trap 'echo term > helper.term; echo stopping; exit 0' TERM\n\
+         echo $$ > helper.pid\n\
+         printf '%s\\n' \"$@\" > helper.args\n\
+         export -p > helper.env\n\
+         IFS= read -r key\n\
+         printf '%s' \"$key\" > helper.stdin\n\
+         if IFS= read -r more; then echo more > helper.extra; fi\n\
+         echo 'capturing fake'\n\
+         echo 'a line on standard error' >&2\n\
+         echo ready > helper.ready\n\
+         while :; do /bin/sleep 0.05; done\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        &program,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    program
+}
+
+fn until_file(path: &Path) -> String {
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Ok(text) = std::fs::read_to_string(path)
+            && !text.is_empty()
+        {
+            return text;
+        }
+        assert!(Instant::now() < end, "{} never appeared", path.display());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Whether the process `pid` has ended: gone, or a zombie that only waits to be reaped.
+fn ended(pid: libc::pid_t) -> bool {
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Err(_) => true,
+        Ok(stat) => stat
+            .rsplit_once(") ")
+            .is_some_and(|(_, rest)| rest.starts_with('Z')),
+    }
+}
+
+fn stored_listener_key(w: &World) -> String {
+    let mut o = StoreOptions::new(&w.root.join("data"));
+    o.key_file = Some(w.root.join("keys/master.key"));
+    o.warn = Some(Box::new(|_| {}));
+    Store::open(&o)
+        .unwrap()
+        .ears_listener_key()
+        .unwrap()
+        .expect("a store with a token holds a listener key")
+}
+
+// @spec DSRV-HLP-002, DSRV-HLP-003, DSRV-HLP-004, DASH-HOST-HELPER-004, DASH-HOST-HELPER-005, DASH-HOST-HELPER-007
+#[test]
+fn the_binary_starts_the_helper_with_the_key_on_standard_input_alone_reads_both_outputs_and_stops_it_with_sigterm()
+ {
+    let w = world_logging(false, Some("info"));
+    let mut run = spawn(command(&w, w.root.to_str().unwrap(), &bin_path(&w)));
+    run.line(|l| l.starts_with("Unlock this browser: "));
+    // Not built yet: the place the binary looks for it, under its test root.
+    let program = w.root.join("target/release/cohost-desktop-audio");
+    let e = helper_entry(w.port);
+    assert_eq!(e["state"], "unavailable");
+    assert_eq!(
+        e["detail"],
+        format!(
+            "the desktop audio helper is not built: {}",
+            program.display()
+        )
+    );
+    assert_eq!(
+        http(w.port, "POST", "/helpers/desktop-audio/start", true).0,
+        503
+    );
+    fake_helper(&w);
+    assert_eq!(helper_entry(w.port)["state"], "stopped");
+    assert_eq!(
+        http(w.port, "POST", "/helpers/desktop-audio/start", false).0,
+        401
+    );
+    let (status, body) = http(w.port, "POST", "/helpers/desktop-audio/start", true);
+    assert_eq!(status, 200, "{body}");
+    until_file(&w.root.join("helper.ready"));
+    let pid: u64 = until_file(&w.root.join("helper.pid"))
+        .trim()
+        .parse()
+        .unwrap();
+    let started: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(started, json!({"ok": true, "state": "running", "pid": pid}));
+    // The key reached the helper on standard input, which was then closed, and nowhere else.
+    let key = stored_listener_key(&w);
+    assert_eq!(
+        std::fs::read_to_string(w.root.join("helper.stdin")).unwrap(),
+        key
+    );
+    assert!(
+        !w.root.join("helper.extra").exists(),
+        "one line, then the end of the input"
+    );
+    let args = std::fs::read_to_string(w.root.join("helper.args")).unwrap();
+    assert_eq!(
+        args.lines().collect::<Vec<_>>(),
+        [
+            "--key-stdin",
+            "--redis-url",
+            "redis://127.0.0.1:1",
+            "--prefix",
+            "cohost",
+            "--url",
+            "http://127.0.0.1:8765/audio?source=desktop",
+        ]
+    );
+    let env = std::fs::read_to_string(w.root.join("helper.env")).unwrap();
+    assert!(
+        !args.contains(&key) && !env.contains(&key),
+        "the key is in no argument and no variable"
+    );
+    assert!(
+        env.contains("COHOST_TEST_ENV"),
+        "the helper has the dashboard's own environment"
+    );
+    // Its working directory is the workspace root: the files it wrote by relative names are there.
+    let e = helper_entry(w.port);
+    assert_eq!(
+        (e["state"].as_str(), e["pid"].as_u64()),
+        (Some("running"), Some(pid))
+    );
+    // Both outputs are logged line by line.
+    run.line(|l| l.contains("desktop-audio | capturing fake"));
+    let (status, body) = http(w.port, "POST", "/helpers/desktop-audio/stop", true);
+    assert_eq!(
+        (status, body.as_str()),
+        (200, r#"{"ok":true,"state":"stopped"}"#)
+    );
+    assert_eq!(
+        std::fs::read_to_string(w.root.join("helper.term"))
+            .unwrap()
+            .trim(),
+        "term"
+    );
+    assert!(
+        ended(pid as libc::pid_t),
+        "the helper was reaped before the answer"
+    );
+    let e = helper_entry(w.port);
+    assert_eq!(e["state"], "stopped");
+    assert_eq!(
+        (e["last"]["ok"].as_bool(), e["last"]["exitCode"].as_i64()),
+        (Some(true), Some(0))
+    );
+    let detail = e["last"]["detail"].as_str().unwrap();
+    for line in ["capturing fake", "a line on standard error", "stopping"] {
+        assert!(detail.lines().any(|l| l == line), "{line} in {detail:?}");
+    }
+    assert_eq!(run.terminate_and_wait(), Some(143));
+    assert!(
+        run.seen.iter().all(|l| !l.contains(&key))
+            && !body.contains(&key)
+            && !e.to_string().contains(&key),
+        "the key is in no log line and no answer"
+    );
+}
+
+// @spec DASH-HOST-HELPER-010, DSRV-HLP-006
+#[test]
+fn a_sigterm_to_the_binary_stops_the_running_helper_before_the_binary_ends() {
+    let w = world(false);
+    fake_helper(&w);
+    let mut run = spawn(command(&w, w.root.to_str().unwrap(), &bin_path(&w)));
+    run.line(|l| l.starts_with("Unlock this browser: "));
+    assert_eq!(
+        http(w.port, "POST", "/helpers/desktop-audio/start", true).0,
+        200
+    );
+    until_file(&w.root.join("helper.ready"));
+    let pid: libc::pid_t = until_file(&w.root.join("helper.pid"))
+        .trim()
+        .parse()
+        .unwrap();
+    assert_eq!(run.terminate_and_wait(), Some(143), "{:#?}", run.seen);
+    assert!(
+        w.root.join("helper.term").exists(),
+        "the helper was sent SIGTERM"
+    );
+    assert!(ended(pid), "the helper ended before the binary did");
+}
+
+// @spec DASH-HOST-HELPER-010, DSRV-HLP-004
+#[test]
+fn a_binary_that_is_killed_leaves_no_helper_behind_the_system_sends_it_sigterm() {
+    let w = world(false);
+    fake_helper(&w);
+    let mut run = spawn(command(&w, w.root.to_str().unwrap(), &bin_path(&w)));
+    run.line(|l| l.starts_with("Unlock this browser: "));
+    assert_eq!(
+        http(w.port, "POST", "/helpers/desktop-audio/start", true).0,
+        200
+    );
+    until_file(&w.root.join("helper.ready"));
+    let pid: libc::pid_t = until_file(&w.root.join("helper.pid"))
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(!ended(pid));
+    // SIGKILL: the binary runs no stop of its own.
+    run.child.kill().unwrap();
+    run.child.wait().unwrap();
+    assert_eq!(until_file(&w.root.join("helper.term")).trim(), "term");
+    let end = Instant::now() + Duration::from_secs(30);
+    while !ended(pid) {
+        assert!(Instant::now() < end, "the helper outlived the binary");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}

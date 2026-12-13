@@ -1091,6 +1091,7 @@ async fn server_with(
             stack: stack(bin.path()),
             withhold_unlock_line: false,
             app_handler: None,
+            helpers: None,
         };
         match start(options).await {
             Ok(handle) => {

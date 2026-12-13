@@ -18,6 +18,14 @@ and `cargo add`/`cargo remove`, run directly.
 - `mise run test:only` — skip the build
 - `mise run test:file -- <file>…` — build, then the given test files
 
+## Mintlify docs
+
+User docs for the CoderCoco Studios docs site (https://coder-coco.mintlify.app/cohost/) live in `mintlify/` as MDX; the
+parent repo `codercoco-studios/docs` aggregates that folder. Keep `mintlify/docs.json` to `$schema` and `navigation`
+only: the parent supplies theme, name, colours and logo. Preview with `mise run docs:mintlify` (`bin/mint-preview.mjs`),
+not plain `mint dev`, which refuses the navigation-only `docs.json`. Run `npx mint broken-links` from `mintlify/`
+before committing a change there.
+
 ## Pre-alpha: no backward compatibility
 
 cohost is pre-alpha and has never been deployed. Do not keep legacy config keys,

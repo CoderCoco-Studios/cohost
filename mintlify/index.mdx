@@ -1,0 +1,57 @@
+---
+title: "cohost"
+description: "An AI co-host for your stream that runs on your own computer. Start here to learn what it is, set it up, or build on it."
+---
+
+An AI co-host that lives on your computer. It reads your chat, listens in Discord, remembers your regulars and answers out loud through an avatar. Nothing is hosted for you, and you can swap any piece.
+
+<CardGroup cols={3}>
+  <Card title="Start here" href="/start/what-is-cohost">
+    Never heard of a VTuber co-host? Learn what cohost does, what it is not and how one chat line becomes speech.
+  </Card>
+  <Card title="Set it up" href="/guide/install/prerequisites">
+    A step-by-step path in plain language, from checking your machine to a co-host on your stream. Every step says what you will see when it worked.
+  </Card>
+  <Card title="Build on it" href="/advanced/dev-setup">
+    The architecture, every setting and event, how to test one service alone, and how to extend cohost.
+  </Card>
+</CardGroup>
+
+## How a chat line becomes speech
+
+Somebody types a message. A moment later your co-host answers out loud. In between, six small steps happen, one after another.
+
+<Steps>
+  <Step title="Chat">
+    hears the line. A viewer types in your Twitch chat, or says something in Discord.
+  </Step>
+  <Step title="Salience">
+    decides it is worth answering. Not every line gets a reply, and that is on purpose.
+  </Step>
+  <Step title="Cortex">
+    remembers who is talking and writes a reply.
+  </Step>
+  <Step title="Voice">
+    turns the reply into speech.
+  </Step>
+  <Step title="The sink or Discord">
+    plays it, on your stream or in your voice channel.
+  </Step>
+  <Step title="The avatar">
+    moves its mouth in time with the words.
+  </Step>
+</Steps>
+
+Want the whole journey, one line at a time? Read [How it works](/start/how-it-works).
+
+## What to do first
+
+1. Read [What is cohost?](/start/what-is-cohost) for two minutes, so you know what you are about to install.
+2. Skim [How it works](/start/how-it-works). It follows one chat line from a viewer's keyboard to the co-host's voice.
+3. Follow [What you need](/guide/install/prerequisites), then [Try it with no accounts](/guide/install/first-run). In half an hour you will have a talking co-host on a web page, with no accounts and no graphics card.
+
+Unfamiliar word? Every technical term is explained in the [glossary](/start/glossary), and each page links the first use.
+
+<Callout icon="microphone">
+Welcome. I have been told I should say something warm here. Consider it said. Now go and install me.
+</Callout>

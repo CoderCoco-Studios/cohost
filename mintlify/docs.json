@@ -1,0 +1,138 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Guide",
+        "groups": [
+          {
+            "group": "Start here",
+            "pages": [
+              "index",
+              "start/what-is-cohost",
+              "start/how-it-works",
+              "start/glossary"
+            ]
+          },
+          {
+            "group": "Install",
+            "pages": [
+              "guide/install/prerequisites",
+              "guide/install/first-run",
+              "guide/install/real-install"
+            ]
+          },
+          {
+            "group": "Connect",
+            "pages": [
+              "guide/connect/twitch",
+              "guide/connect/youtube",
+              "guide/connect/discord",
+              "guide/connect/obs",
+              "guide/connect/avatar",
+              "guide/connect/mcp",
+              "guide/connect/built-in-tools"
+            ]
+          },
+          {
+            "group": "Tune",
+            "pages": [
+              "guide/tune/personality",
+              "guide/tune/talkativeness",
+              "guide/tune/mood",
+              "guide/tune/memory",
+              "guide/tune/model",
+              "guide/tune/voice-engine"
+            ]
+          },
+          {
+            "group": "Operate",
+            "pages": [
+              "guide/operate/dashboard",
+              "guide/operate/health",
+              "guide/operate/start-stop",
+              "guide/operate/after-stream",
+              "guide/operate/settings"
+            ]
+          },
+          {
+            "group": "Help",
+            "pages": [
+              "guide/troubleshooting",
+              "guide/faq"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Build on it",
+        "groups": [
+          {
+            "group": "Developer setup",
+            "pages": [
+              "advanced/dev-setup"
+            ]
+          },
+          {
+            "group": "Testing",
+            "pages": [
+              "advanced/testing/index",
+              "advanced/testing/isolated",
+              "advanced/testing/inject",
+              "advanced/testing/real-backends",
+              "advanced/testing/single-pc",
+              "advanced/testing/helpers"
+            ]
+          },
+          {
+            "group": "Extend",
+            "pages": [
+              "advanced/extend/index",
+              "advanced/extend/hooks",
+              "advanced/extend/hook-server-python",
+              "advanced/extend/hook-server-typescript",
+              "advanced/extend/hook-server-rust",
+              "advanced/extend/model-server",
+              "advanced/extend/audio-in",
+              "advanced/extend/avatar-driver",
+              "advanced/extend/new-hook",
+              "advanced/extend/typescript-service",
+              "advanced/extend/rust-bus",
+              "advanced/extend/connector-protocol"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "advanced/reference/config",
+              "advanced/reference/env",
+              "advanced/reference/events",
+              "advanced/reference/http",
+              "advanced/reference/commands"
+            ]
+          },
+          {
+            "group": "Architecture",
+            "pages": [
+              "advanced/architecture/index"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Project",
+        "groups": [
+          {
+            "group": "Project",
+            "pages": [
+              "project/spec-driven",
+              "project/license",
+              "project/contributing",
+              "project/status"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

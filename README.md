@@ -33,16 +33,20 @@ models. To reach mock mode, edit no file: on the Services screen, press Start
 (or Restart) on `chat`, `memory`, `cortex` and `voice` and switch on
 **Isolated** in each dialog, which gives each a stand-in backend.
 For real accounts, follow
-[Install for real](https://codercoco-studios.github.io/cohost/guide/install/real-install).
+[Install for real](https://coder-coco.mintlify.app/cohost/guide/install/real-install).
 
 ## Documentation
 
-Everything else lives on the [docs site](https://codercoco-studios.github.io/cohost/).
+The docs live in `mintlify/` and are published at
+[coder-coco.mintlify.app/cohost](https://coder-coco.mintlify.app/cohost/).
+Preview them locally with `mise run docs:mintlify`.
 
-- [What is cohost?](https://codercoco-studios.github.io/cohost/start/what-is-cohost)
-- [What you need](https://codercoco-studios.github.io/cohost/guide/install/prerequisites)
-- [Developer setup](https://codercoco-studios.github.io/cohost/advanced/dev-setup)
-- [How specs work](https://codercoco-studios.github.io/cohost/project/spec-driven)
+- [What is cohost?](https://coder-coco.mintlify.app/cohost/start/what-is-cohost)
+- [What you need](https://coder-coco.mintlify.app/cohost/guide/install/prerequisites)
+- [Developer setup](https://coder-coco.mintlify.app/cohost/advanced/dev-setup)
+- [How specs work](https://coder-coco.mintlify.app/cohost/project/spec-driven)
+
+The same docs are also on [GitHub Pages](https://codercoco-studios.github.io/cohost/).
 
 ## License
 

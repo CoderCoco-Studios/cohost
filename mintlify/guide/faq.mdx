@@ -1,0 +1,85 @@
+---
+title: "FAQ"
+description: "Short answers to the questions that come up most, from whether you need a graphics card to what leaves your machine."
+---
+
+# Frequently asked questions
+
+Short answers, with a link to the page that has the rest. If something is broken rather than unclear, try [Troubleshooting](/guide/troubleshooting).
+
+## Do I need a graphics card?
+
+No, but it helps. The models that write, hear and speak run much faster on an NVIDIA [GPU](/start/glossary#gpu). Without one, run on the processor, which is slower, or [choose a hosted model](/guide/tune/model) for the writing and keep the rest local. [What you need](/guide/install/prerequisites) has the details.
+
+## Does it cost money?
+
+cohost itself is free software. Running models on your own PC costs only electricity. A rented GPU box or a hosted model such as Claude is billed by that provider; see [Choose a model](/guide/tune/model).
+
+## Which computers does it run on?
+
+Linux, including Ubuntu and Debian, or Windows through [WSL2](/start/glossary#wsl2), which is Linux inside Windows. The compiled part of its message system is built for 64-bit Linux only. [What you need](/guide/install/prerequisites) covers the rest.
+
+## Can I try it before I set up accounts?
+
+Yes. [Try it with no accounts](/guide/install/first-run) runs the whole thing in [mock mode](/start/glossary#mock-mode): a pretend language model, voice and chat, so you can see the dashboard working without any account or download.
+
+## What leaves my computer?
+
+By default, only what you connect on purpose, such as Twitch chat and the Discord voice channel. The models run locally, the memory lives in your own database, and the full dashboard listens only on your own PC. If you pick a hosted model, the prompts the co-host writes (recent chat, memories, its personality) go to that provider, and so does the reflection pass after a stream. [Embeddings](/start/glossary#embedding) and the small model that writes viewer notes stay local unless you point them elsewhere. See [Choose a model](/guide/tune/model).
+
+## Which chat platforms work?
+
+Twitch chat, or scripted fake messages for testing. Voice comes from a Discord voice channel, or from audio you send in directly. See [Twitch chat](/guide/connect/twitch) and [Discord](/guide/connect/discord).
+
+## Does it need Discord?
+
+No. Discord is one way to carry voice in and out. For a stream you can use the dashboard's [sink](/start/glossary#sink) page in an [OBS](/start/glossary#obs) [Browser Source](/start/glossary#browser-source) instead; see [OBS and the voice on stream](/guide/connect/obs).
+
+## Can I give it a different voice?
+
+Yes. Set `voice.voice` to another voice name on the **Settings** screen (Voice), and restart the voice service; the speed is `voice.speed`. Everything about its character, as opposed to its sound, lives in the [personality](/guide/tune/personality).
+
+## Can I rename it, or change what it calls me?
+
+Yes: the `cohost.name` and `cohost.streamer` settings, in the Identity section of the **Settings** screen.
+
+## Does it remember viewers between streams?
+
+Yes, with the database running. It remembers who is a regular and keeps short, fading notes, and you can read, correct and delete all of it on the Viewers screen. See [Memory and viewer notes](/guide/tune/memory). In mock mode nothing is kept.
+
+## How do I make it talk less, or more?
+
+Raise or lower `speak_threshold`, `cooldown_ms` and `idle_chatter_ms`. See [When it talks](/guide/tune/talkativeness).
+
+## Can it see my game?
+
+Yes, with the optional screenshot sense, which looks at a source in OBS every few seconds and describes it. See [OBS and the voice on stream](/guide/connect/obs).
+
+## Why is it slow to answer?
+
+Each reply passes through hearing, deciding, writing and speaking, and the writing step dominates. A bigger model or a slower GPU takes longer. The Spine lab's **Latency** section, on the Body page, shows how long each stage took over the newest [events](/start/glossary#event) on the [bus](/start/glossary#bus) (press **Refresh**), which shows where the time goes. A smaller or hosted model is the usual cure; see [Choose a model](/guide/tune/model).
+
+## Is it safe to open the dashboard to other computers?
+
+Only the sink page (the audio for a second PC's OBS) listens on the network, on `dashboard.lan_port` (3001 by default). The full dashboard listens on your own PC unless you start it with `mise run app --host <address>`. Either listener answers only requests that address it by IP address, `localhost` or a name you list in `dashboard.allowed_hosts`. If you open the full dashboard to the network, the [control token](/start/glossary#control-token) guards it as it always does, and the token travels over plain HTTP, so do it only on a network you trust. To reach the dashboard from another machine, start it with `mise run app --host <address>`, such as `--host 0.0.0.0`; never put a port forward or a proxy in front of the dashboard's port on your own PC, because that makes every machine that reaches it look local to the dashboard. An `ssh -L` tunnel opened from your own machine is fine.
+
+## Where are my files?
+
+- `data/store/cohost.db`: the [settings store](/start/glossary#settings-store), one database file with your settings, personality, avatar expressions and credentials (the credentials encrypted). Git ignores it. Change it on the **Settings** screen, never by hand.
+- `~/.config/cohost/master.key`: the [master key](/start/glossary#master-key) that encrypts those credentials, kept in your home folder, outside the checkout. Never share it; its text is the [recovery key](/start/glossary#recovery-key) you saved when it was made.
+- `data/store/backups/`: the store's automatic backups, the ten newest. They hold credentials only encrypted, so they need the master key.
+- `data/`: everything else the co-host must remember between runs, such as refreshed Twitch tokens (encrypted) and the logs. It is always `data/` in the checkout.
+
+[Settings, backups and recovery](/guide/operate/settings) covers backups, moving to a new machine and settings files from an older install.
+
+## What has been tested against the real services?
+
+The [Status page](/project/status) says which real accounts and apps it has run against and which it has not, and the [Verification log](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/project/verification-log.md) has the dated records.
+
+## Can I change how it works or add to it?
+
+Yes. The [Advanced track](/advanced/dev-setup) shows how it is built and how to extend it, and the [Brain hooks page](/advanced/extend/hooks) shows how to put your own model in its decision-making.
+
+<Callout icon="microphone">
+You can ask me anything. I will answer in character, and you will regret it exactly as often as you deserve.
+</Callout>

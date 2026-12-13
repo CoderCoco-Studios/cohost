@@ -91,12 +91,6 @@ test("the screen after replaying xterm.js's serialisation and the recorded Rust 
 });
 
 // @spec DSRV-TERM-001
-test("the committed cases are what the generator renders from the captured Compose output and the synthetic lines now", async () => {
-  const { cases } = (await import(join(golden, "terminal.mts"))) as { cases: () => Omit<Recorded, "rust">[] };
-  assert.deepEqual(recorded().map(({ name, scrollback, feed, chunks, cuts }) => ({ name, scrollback, feed, chunks, cuts })), cases(), "terminal-cases.json is stale: run the generator (see terminal.mts)");
-});
-
-// @spec DSRV-TERM-001
 test("the cases reach the scrollback, wrapped rows, wide characters, every attribute the terminal holds, and a live block cut to 12 lines", () => {
   const all = recorded().map((c) => c.chunks.join("")).join("");
   for (const [what, found] of [

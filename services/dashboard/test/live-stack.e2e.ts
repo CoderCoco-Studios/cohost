@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { dirname, join } from "node:path";
+import { accessSync, constants, statSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
-import { resolveDockerBin } from "@cohost/control";
+import { controlManifest } from "../../../packages/config/test/helpers/control-manifest.js";
 import { openStore } from "@cohost/store";
 
 // MOD-TEST-007 end to end: the whole stack under Docker with every unit's isolation preset, a real dashboard process
@@ -32,7 +33,17 @@ delete env.CONTROL_TOKEN;
 /** This run's control token, set in the test environment's store before the dashboard starts: never the owner's. */
 const TOKEN = randomBytes(24).toString("hex");
 const BASE = "http://127.0.0.1:3000";
-const docker = resolveDockerBin("auto", env);
+/** True when `name` is an executable file in a directory of the test's `PATH`. */
+function onPath(name: string): boolean {
+  return (env.PATH ?? "").split(delimiter).some((dir) => {
+    try { const p = join(dir, name); if (!dir || !statSync(p).isFile()) return false; accessSync(p, constants.X_OK); return true; } catch { return false; }
+  });
+}
+/** The Docker executable the test's own commands run: the first of the manifest's Docker programs on `PATH`, as the setting `auto` picks one. */
+const dockerBin = controlManifest().dockerPrograms.find(onPath);
+const docker: { ok: true; bin: string } | { ok: false; detail: string } = dockerBin === undefined
+  ? { ok: false, detail: `Docker not found: none of ${controlManifest().dockerPrograms.join(", ")} is on PATH` }
+  : { ok: true, bin: dockerBin };
 
 const sh = (args: string[]) => new Promise<string>((resolve, reject) => {
   if (!docker.ok) return reject(new Error(docker.detail));

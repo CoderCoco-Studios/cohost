@@ -4,7 +4,7 @@
 # Only services that need no models/credentials: redis + salience affect avatar (the dashboard runs on the host, not in Compose), then tools to check its redis-only network (DEPLOY-NET-004).
 # Each service must reach Compose health status `healthy` with restarts=0 within SMOKE_WAIT seconds (default 60).
 # A test of the base Compose file alone: every Compose command is `docker compose -p cohost-smoke -f docker-compose.yml`, run
-# directly and not through cohostctl compose, so the GPU overlay, the derived profiles and the Stack settings play no part. Its
+# directly and not by the app, so the GPU overlay, the derived profiles and the Stack settings play no part. Its
 # own project, cohost-smoke, keeps the closing `down -v` away from the owner's cohost stack and its volumes.
 # Usage: scripts/compose-smoke.sh [service...]
 # @spec DEPLOY-CI-002
@@ -13,14 +13,12 @@ cd "$(dirname "$0")/.."
 SERVICES=("$@"); [ ${#SERVICES[@]} -gt 0 ] || SERVICES=(salience affect avatar)
 dc() { docker compose -p cohost-smoke -f docker-compose.yml "$@"; }
 
-# The run uses no credential: a temporary settings store seeded from the committed examples, with its master key beside it,
-# gives every unit its projection under ./data/projections/ (the directories the Compose file mounts), so `up` finds them.
+# The run uses no credential: scripts/dev/smoke-project.ts opens a temporary settings store of its own, seeded from the committed
+# examples, and writes every unit's projection under ./data/projections/ (the directories the Compose file mounts), so `up` finds them.
 # @spec DEPLOY-SECRET-011
-store=$(mktemp -d)
-cleanup() { dc down -v >/dev/null 2>&1 || true; rm -rf "$store"; }
+cleanup() { dc down -v >/dev/null 2>&1 || true; }
 trap cleanup EXIT
-# COHOST_TEST_ENV makes the temporary store and key count (config CFG-DIR-006, settings-store STORE-KEY-001).
-COHOST_TEST_ENV=1 COHOST_DATA_DIR="$store/data" COHOST_KEY_FILE="$store/master.key" mise run config:project >/dev/null
+tsx scripts/dev/smoke-project.ts >/dev/null
 
 # deliver <service>...: every waiting service gets an empty credentials message for its own unit through `docker exec -i`
 # into its /run/cohost tmpfs, as the control plane delivers one (settings-store STORE-DLV-003); a unit that declares no
@@ -98,7 +96,17 @@ if [ $fail -eq 0 ]; then
     # typescript (a development dependency of the root package), vite (the build tool of the UI and of the docs) and three (the UI's 3D library) stand for the development-only packages.
     if dc run --rm --no-deps -T --entrypoint sh "$img" -c 'test -d /app/node_modules/.pnpm && ! ls /app/node_modules/.pnpm | grep -E "^(typescript|vite|three)@"'; then echo "ok   the image holds no typescript, vite or three"; else echo "FAIL the image holds a development-only package (typescript, vite or three) or no virtual store"; fail=1; fi
     if dc run --rm --no-deps -T --entrypoint sh "$img" -c 'left=$(find /app -name node_modules -prune -o \( -name src -o -name "tsconfig*.json" -o -name "*.tsbuildinfo" -o -name "*.d.ts" -o -name dist-ui \) -print); [ -z "$left" ] || { echo "$left"; exit 1; }'; then echo "ok   the image holds no sources, tsconfig, declaration or build-state files"; else echo "FAIL the image holds sources, tsconfig, declaration or build-state files (listed above)"; fail=1; fi
-    if dc run --rm --no-deps -T --entrypoint sh "$img" -c 'for d in /app/services/*; do [ -d "$d/dist" ] || { echo "no dist in $d"; exit 1; }; done'; then echo "ok   every service directory holds its built code"; else echo "FAIL a service directory holds no built code (listed above)"; fail=1; fi
+    # A service's built code is the entry module its package.json names; a package that names none (the web UI and tests of the
+    # Rust server) builds no dist.
+    built='const fs = require("node:fs"), path = require("node:path");
+      const missing = [];
+      for (const d of fs.readdirSync("/app/services")) {
+        const { main } = JSON.parse(fs.readFileSync(path.join("/app/services", d, "package.json"), "utf8"));
+        if (main && !fs.existsSync(path.join("/app/services", d, main))) missing.push(`${d}/${main}`);
+      }
+      process.stdout.write(missing.join("\n") + (missing.length ? "\n" : ""));
+      process.exit(missing.length ? 1 : 0);'
+    if dc run --rm --no-deps -T --entrypoint node "$img" -e "$built"; then echo "ok   every service directory holds the entry module its package.json names"; else echo "FAIL a service directory holds no built code (listed above)"; fail=1; fi
     # The entry modules come from the Compose file itself: the file each service's command and healthcheck run, every profile listed (config starts nothing).
     # An empty list is a failure: a check over no entry proves nothing.
     entries=$(dc --profile '*' config --format json | node scripts/check-image-imports.mjs --entries) || entries=""

@@ -69,7 +69,7 @@ fn release_leaves_a_file_that_now_names_another_holder() {
     );
     std::fs::write(
         &file,
-        json!({"pid": 2, "by": "cohostctl", "action": "stop-all", "startedAt": 5}).to_string(),
+        json!({"pid": 2, "by": "another", "action": "stop-all", "startedAt": 5}).to_string(),
     )
     .unwrap();
     g.release();
@@ -80,7 +80,7 @@ fn release_leaves_a_file_that_now_names_another_holder() {
 #[test]
 fn a_live_holder_refuses_the_second_action_naming_it_and_leaves_the_file_alone() {
     let (_r, dir, file) = dirs();
-    let mut first = opts("cohostctl", &dir, 77);
+    let mut first = opts("another", &dir, 77);
     first.alive = Some(Box::new(|_| true));
     let _g = guard(LifecycleLock::new(first).try_acquire("stop-all").unwrap());
     let before = std::fs::read_to_string(&file).unwrap();
@@ -88,7 +88,7 @@ fn a_live_holder_refuses_the_second_action_naming_it_and_leaves_the_file_alone()
     second.alive = Some(Box::new(|_| true));
     match LifecycleLock::new(second).try_acquire("launch").unwrap() {
         Acquire::Busy { holder, detail } => {
-            assert_eq!(detail, "busy: stop-all held by cohostctl (pid 77)");
+            assert_eq!(detail, "busy: stop-all held by another (pid 77)");
             assert_eq!(holder.pid, 77);
         }
         Acquire::Acquired(_) => panic!("acquired a held lock"),
@@ -101,7 +101,7 @@ fn a_live_holder_refuses_the_second_action_naming_it_and_leaves_the_file_alone()
 fn the_default_liveness_check_treats_a_running_process_as_live() {
     let (_r, dir, _f) = dirs();
     let own = LockOptions {
-        by: "cohostctl".into(),
+        by: "another".into(),
         dir: Some(dir.clone()),
         pid: None,
         alive: None,
@@ -126,7 +126,7 @@ fn the_default_liveness_check_treats_a_running_process_as_live() {
 fn a_file_whose_process_is_gone_or_that_does_not_parse_is_replaced() {
     let (_r, dir, file) = dirs();
     std::mem::forget(guard(
-        LifecycleLock::new(opts("cohostctl", &dir, 9))
+        LifecycleLock::new(opts("another", &dir, 9))
             .try_acquire("launch")
             .unwrap(),
     ));
@@ -188,7 +188,7 @@ fn a_pid_that_names_no_process_counts_as_gone_whatever_its_value() {
         )
         .unwrap();
         let g = guard(
-            LifecycleLock::new(opts("cohostctl", &dir, 4242))
+            LifecycleLock::new(opts("another", &dir, 4242))
                 .try_acquire("launch")
                 .unwrap(),
         );

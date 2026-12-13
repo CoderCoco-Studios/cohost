@@ -1,4 +1,4 @@
-//! Whole-stack actions and the Compose status probe, shared by the dashboard and `cohostctl` (CTRL-STACK-*). Every command is a fixed
+//! Whole-stack actions and the Compose status probe, run by the dashboard server (CTRL-STACK-*). Every command is a fixed
 //! argv run without a shell; nothing a caller passes reaches one (CTRL-STACK-009). This module holds the status probe, the restart
 //! counts and isolation overrides, launch, rebuild, the one-shots (consolidate, reembed, reflect), stop-all, restart-all and the stack
 //! state.
@@ -224,7 +224,7 @@ fn parse_ps(stdout: &str) -> Result<Vec<ContainerStatus>, String> {
         .collect()
 }
 
-/// The one stack state a status and the running action (if any) add up to. Pure, so the dashboard and `cohostctl launch` share the
+/// The one stack state a status and the running action (if any) add up to. Pure, so every reader of the stack state shares the
 /// readiness test.
 // @spec CTRL-STACK-011
 pub fn stack_state(status: &StackStatus, running: Option<RunningAction>) -> StackState {

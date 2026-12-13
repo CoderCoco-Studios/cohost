@@ -9,7 +9,7 @@
 import { mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import {
   Bus, EventPayloads, type BusEvent, type BusReader, type EntryFields, type EventInput, type EventStream, type EventType, type GroupRead, type RawEntry,
 } from "@cohost/bus";
@@ -27,10 +27,14 @@ const getIn = (root: unknown, segs: readonly string[]): unknown => segs.reduce<u
 /** What the boot test takes from a unit's manifest entry: its isolation preset and its declared test inputs. */
 export interface ManifestEntry { id: string; isolatedEnv: Readonly<Record<string, string>>; test: { inputs: readonly string[]; observe: readonly string[] } }
 
-/** The manifest entry of `unit`, loaded from the built control package by path so no service needs a dependency on it. */
+/** The units of the control plane's manifest, from the file the `cohost-control` crate generates on `build:native` (native-core CORE-SCH-009). */
+export function manifestUnits<T extends { id: string }>(): (T & { pnpmFilter?: string })[] {
+  return (JSON.parse(readFileSync(repoPath("build/native/control.manifest.json"), "utf8")) as { units: (T & { pnpmFilter?: string })[] }).units;
+}
+
+/** The manifest entry of `unit`, read from the generated manifest so no service needs a dependency on the control plane. */
 export async function manifestEntry(unit: string): Promise<ManifestEntry> {
-  const mod = (await import(pathToFileURL(repoPath("packages/control/dist/manifest.js")).href)) as { SERVICE_MANIFEST: (ManifestEntry & { pnpmFilter?: string })[] };
-  const entry = mod.SERVICE_MANIFEST.find((s) => s.id === unit && s.pnpmFilter !== undefined);
+  const entry = manifestUnits<ManifestEntry>().find((s) => s.id === unit && s.pnpmFilter !== undefined);
   if (entry === undefined) throw new Error(`${unit} is not an application unit of the manifest`);
   return entry;
 }

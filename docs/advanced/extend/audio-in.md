@@ -13,27 +13,25 @@ You will send a clip of speech to the ears service from your own program and wat
 
 - A running `ears` service with its `http` [audio source](../../start/glossary.md#audio-source) turned on. [One service on its own](../testing/isolated.md) shows how to start a service with no accounts.
 - A clip: a WAV file. For anything else (MP3, M4A, Ogg), the converters below turn it into a WAV.
-- A [control token](../../start/glossary.md#control-token) set in the settings store (the installer sets one; `mise run config:token` sets a new one). ears checks a key derived from it, the listener key, on every clip, on loopback too. The clients are given that key, never the token, and you set no environment variable.
+- A [control token](../../start/glossary.md#control-token) set in the settings store (the app's setup sets one). ears checks a key derived from it, the listener key, on every clip, on loopback too. The clients are given that key, never the token, and you set no environment variable.
 - A checkout of cohost with mise: each client runs from it through an `example:audio-send:*` task, with the Python and Node from `mise.toml`. A copy of a client outside the checkout needs Python 3 (standard library only), Node 22.18 or later, or `curl`. The TypeScript client runs with `node` on Node 22.18 or later, which strips the types, so there is nothing to install.
 - For the converters: `sox` or `ffmpeg`, whichever you already have.
 
 ## Turn on the `http` source
 
-The source is a setting of `ears`. Set it on the dashboard's Settings screen (section `ears`), or with these commands, which turn it on and name where it listens:
+The source is a setting of `ears`. Set it on the dashboard's Settings screen (section `ears`), with these values, which turn it on and name where it listens:
 
-```bash
-mise run config:set -- ears.sources '[http]'
-mise run config:set -- ears.http.host 127.0.0.1
-mise run config:set -- ears.http.port 8765
-```
+- `ears.sources`: `[http]`
+- `ears.http.host`: `127.0.0.1`
+- `ears.http.port`: `8765`
 
 With `stt_engine: stub` the clip is "transcribed" by a stand-in, so nothing else needs to be running. Restart `ears` after the change. In [Docker](../../start/glossary.md#docker) the stack's `ears` [container](../../start/glossary.md#container) listens on every address it has whatever `host` holds, and Docker publishes port 8765 on this computer's `127.0.0.1` only; `host` is for an ears run outside Docker. ears refuses any clip that does not carry the listener key: `Authorization: Bearer <key>`, where the key is HMAC-SHA256 keyed with the trimmed control token of the label `cohost/ears-listener/v1`, written as 64 lowercase hex digits. The settings store derives the key whenever the token is set, and the control plane delivers it to `ears` after it starts it, so start `ears` through the dashboard or `cohostctl` (or `mise run dev:ears`, whose unit runner passes it on a pipe); ears itself never sees the token, and neither does a client. `mise run config:listener-key` prints the key from the settings store, alone on standard output, and every client below reads it from its standard input, so one pipe hands it over, and exits 1 with a message naming `CONTROL_TOKEN` when the variable is empty or unset:
 
 ```sh
-mise run config:listener-key | mise run example:audio-send:py -- clip.wav
+mise run example:audio-send:py -- clip.wav
 ```
 
-The key is in no command's arguments and no environment variable. Run with nothing piped in, a client asks for the key without showing it; `mise run config:listener-key` on its own prints it to the terminal for that. The key lets a program send audio to ears and nothing else, and it changes when the control token is set again.
+The key is in no command's arguments and no environment variable: a client asks for it without showing it, and one whose standard input is not a terminal reads it from there instead. The key lets a program send audio to ears and nothing else, and it changes when the control token is set again.
 
 ## What a request looks like
 
@@ -62,7 +60,7 @@ Each client shows the same call. In every one, the reply is printed, and the exi
    Run it with a file, and optionally `--url`, `--speaker` and `--source`, in any order:
 
    ```sh
-   mise run config:listener-key | mise run example:audio-send:py -- clip.wav --speaker Chris
+   mise run example:audio-send:py -- clip.wav --speaker Chris
    ```
 
 2. From TypeScript. The sending part of `send-clip.ts`, which takes the same arguments:
@@ -72,7 +70,7 @@ Each client shows the same call. In every one, the reply is printed, and the exi
    The task runs it with `node`, which on Node 22.18 or later strips the types:
 
    ```sh
-   mise run config:listener-key | mise run example:audio-send:ts -- clip.wav --speaker Chris
+   mise run example:audio-send:ts -- clip.wav --speaker Chris
    ```
 
 3. From any language with `curl`. A program in a language with no example here can make the same request. `send.sh` is that request as a script, and it is tested like the two clients. It gives `curl` the `Authorization` header on `curl`'s standard input (`-H @-`), so the key is in no command line that another user of the machine could read in the process list:
@@ -82,7 +80,7 @@ Each client shows the same call. In every one, the reply is printed, and the exi
    Give it a file and, optionally, the URL:
 
    ```sh
-   mise run config:listener-key | mise run example:audio-send:sh -- clip.wav
+   mise run example:audio-send:sh -- clip.wav
    ```
 
 The clients leave out `--url` when ears is on its default address, `http://127.0.0.1:8765/audio`. Give `--url` (or the second argument of `send.sh`) for any other address.
@@ -90,12 +88,12 @@ The clients leave out `--url` when ears is on its default address, `http://127.0
 To use a client in your own program, copy its file out of the checkout and run the copy with its own tool:
 
 ```sh
-mise run config:listener-key | python3 send_clip.py clip.wav --speaker Chris
-mise run config:listener-key | node send-clip.ts clip.wav --speaker Chris
-mise run config:listener-key | sh send.sh clip.wav
+python3 send_clip.py clip.wav --speaker Chris
+node send-clip.ts clip.wav --speaker Chris
+sh send.sh clip.wav
 ```
 
-`mise run config:listener-key` runs in the checkout; the copy only needs the key on its standard input.
+The copy needs only the key, at its prompt or on its standard input.
 
 ## Capture this computer's audio
 
@@ -103,31 +101,23 @@ The desktop capture helper, `cohost-desktop-audio`, sends what a computer is pla
 
 Add `desktop` to the sources ears listens to, keeping the ones you already use, and restart `ears`:
 
-```bash
-mise run config:set -- ears.sources '[discord, desktop]'
-```
+- `ears.sources`: `[discord, desktop]`
 
-**On Linux, from the checkout.** One task builds the helper and starts it:
+**On Linux.** The app starts and stops the helper: its row on the Services screen has **Start** and **Stop**. The app hands the helper the listener key, so you set nothing, and the key is in no argument, environment variable or file. Under [WSL2](../../start/glossary.md#wsl2) the helper reaches WSLg's sound server and hears what Linux programs play; for the sound of Windows programs, run the helper on Windows.
 
-```bash
-mise run desktop-audio
-```
-
-The task reads the listener key from the settings store and pipes it straight into the helper. You set nothing, and the key is in no argument, environment variable or file. Flags for the helper go after `--`, for example `mise run desktop-audio -- --device <source name>` to capture a named PulseAudio or PipeWire source instead of the monitor of the default output. Under [WSL2](../../start/glossary.md#wsl2) the helper reaches WSLg's sound server and hears what Linux programs play; for the sound of Windows programs, run the helper on Windows.
-
-**On Windows, with cohost in WSL.** The helper is a Windows program and the settings store stays in WSL, so the key crosses in a pipe. Build the helper once in a checkout on Windows, with Rust installed there (no download is published):
+**On Windows, with cohost in WSL.** The helper is a Windows program and the settings store stays in WSL, so you paste the key. Build the helper once in a checkout on Windows, with Rust installed there (no download is published):
 
 ```console
 cargo build --release -p cohost-desktop-audio
 ```
 
-Then start it from PowerShell, with `~/cohost` standing for where your checkout is in WSL:
+Then copy the listener key from the app's Store page, start the helper from PowerShell and paste the key on its standard input:
 
 ```console
-wsl -- bash -lc 'cd ~/cohost && mise run config:listener-key' | .\target\release\cohost-desktop-audio.exe --key-stdin
+.\target\release\cohost-desktop-audio.exe --key-stdin
 ```
 
-`mise run config:listener-key` writes the key and nothing else to standard output; its build lines and mise's own go to standard error, so they show in the terminal and stay out of the pipe. The helper reaches ears on `127.0.0.1:8765` and [Redis](../../start/glossary.md#redis) on `127.0.0.1:6379`, which Windows forwards to WSL. This Windows form follows from how the pieces work and has not been run on a Windows machine.
+The helper reaches ears on `127.0.0.1:8765` and [Redis](../../start/glossary.md#redis) on `127.0.0.1:6379`, which Windows forwards to WSL. This Windows form follows from how the pieces work and has not been run on a Windows machine.
 
 The helper takes the key only this way: `--key-stdin` reads it from standard input. It has no flag or environment variable for a credential, never asks for one, and never sees the control token. Its other flags are `--url` (default `http://127.0.0.1:8765/audio?source=desktop`), `--redis-url`, `--prefix`, `--silence-ms`, `--max-clip-ms`, `--silence-level` and `--allow-remote`. Stop it with ctrl-c. While it runs, `ears` reports the `desktop` dependency as `ok` on the Services screen.
 

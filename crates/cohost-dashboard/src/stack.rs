@@ -783,7 +783,7 @@ pub fn lossy_env(
 pub struct StackServiceOptions {
     /// The feed's bus reachability (DASH-SRV-FEED-009).
     pub bus: Arc<dyn Fn() -> BusReach + Send + Sync>,
-    /// The control plane's lifecycle lock, shared with cohostctl (DASH-HOST-STACK-009); none means no cross-process lock.
+    /// The control plane's lifecycle lock (DASH-HOST-STACK-009); none means no cross-process lock.
     pub lock: Option<Arc<LifecycleLock>>,
     /// This process's pid, named as the holder in an in-process busy refusal.
     pub pid: Option<u32>,

@@ -393,7 +393,7 @@ async fn a_one_shot_gets_the_memory_message_by_its_name_and_a_failed_exec_names_
     assert!(!d.contains("sk-llm-secret"));
 }
 
-// @spec STORE-DLV-005, CTRL-CLI-019
+// @spec STORE-DLV-005
 #[tokio::test]
 async fn redeliver_goes_to_a_waiting_unit_and_one_whose_start_differs_from_its_record_and_skips_a_ready_unit_with_no_record()
  {
@@ -516,13 +516,17 @@ async fn an_inspect_that_fails_is_named_and_stops_the_start() {
 
 // @spec STORE-DLV-003
 #[tokio::test]
-async fn containers_after_a_start_that_cannot_be_listed_name_mise_run_deliver() {
+async fn containers_after_a_start_that_cannot_be_listed_say_the_app_delivers_and_name_no_command() {
     let w = world();
     let before = provisioner(&w, &[]).before().await.unwrap();
     *w.docker.ps_fails.lock().unwrap() = Some("daemon gone".into());
     let r = before.after(None).await;
     assert!(!r.ok);
-    assert!(r.detail.unwrap().contains("run mise run deliver"));
+    let detail = r.detail.unwrap();
+    assert!(detail.contains(
+        "the started units were not delivered to: the app delivers to them while it runs"
+    ));
+    assert!(!detail.contains("mise run"));
 }
 
 // @spec STORE-DLV-001

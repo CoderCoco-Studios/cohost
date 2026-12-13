@@ -732,7 +732,7 @@ async fn a_run_is_skipped_while_a_lifecycle_action_or_another_process_holds_the_
     assert_eq!(ops.calls(), vec![]);
     drop(guard);
     // Another process holds the lock.
-    let other = lock_in(dir.path(), "cohostctl");
+    let other = lock_in(dir.path(), "another");
     let held = other
         .try_acquire_detailed("launch")
         .expect("the lock is free");

@@ -15,7 +15,7 @@ test("a settings write holding a ${NAME} placeholder fails with one issue per pl
   const issues = (r as { issues: { path: string; message: string }[] }).issues;
   assert.deepEqual(issues.filter((i) => /placeholder/.test(i.message)).map((i) => i.path).toSorted(), ["cohost.name", "dashboard.allowed_hosts[1]"]);
   assert.equal(s.revision(), before);
-  assert.equal(s.setKey("llm.model", "${LLM_MODEL}").ok, false, "config:set refuses it too");
+  assert.equal(s.setKey("llm.model", "${LLM_MODEL}").ok, false, "a single setting is refused too");
   s.close();
 });
 

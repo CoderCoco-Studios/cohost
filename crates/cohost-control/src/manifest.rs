@@ -326,7 +326,7 @@ pub fn find_in<'a>(manifest: &'a [ServiceDef], id: &str) -> Option<&'a ServiceDe
 }
 
 /// The ids of the application units (those with a pnpm filter, which publish a heartbeat): the one list the health tracker's known
-/// names and `cohostctl status` use. The host-run dashboard is not a unit.
+/// names use. The host-run dashboard is not a unit.
 // @spec CTRL-MANIFEST-005, MOD-MAN-006
 pub fn app_service_ids() -> Vec<&'static str> {
     service_manifest()

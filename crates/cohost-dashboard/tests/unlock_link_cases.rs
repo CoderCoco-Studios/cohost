@@ -1,8 +1,6 @@
-//! The table of cases that holds the unlock-link CLI and this crate to one set of rules (dashboard-server DSRV-CUT-003, DSRV-CUT-005; the app's argument parser is held to the same rows in `crates/cohost-desktop/tests/args.rs`, DSRV-CUT-008):
-//! `golden/unlock-link-cases.json` is what `services/dashboard/src/args.ts`, `access.ts` and `recovery.ts` answer for each row, recorded by
-//! `services/dashboard/test/unlock-link-cases.test.ts`, which also runs the CLI's own copies (`unlock-link.ts`) over the same rows. The crate's
-//! `--host` forms, its address for a wildcard or IPv6 host and its stored port are held to each row here, so the CLI and the
-//! server it calls cannot drift once the TypeScript originals are gone.
+//! The table of address and argument cases the crate is held to (dashboard-server DSRV-CUT-005; the app's argument parser is held to the
+//! same rows in `crates/cohost-desktop/tests/args.rs`, DSRV-CUT-008): `golden/unlock-link-cases.json` is a fixture that no test rewrites.
+//! The crate's `--host` forms, its address for a wildcard or IPv6 host and its stored port are held to each row here.
 use cohost_dashboard::access::unlock_base;
 use cohost_dashboard::args::valid_host;
 use cohost_dashboard::recovery::recovery_address;
@@ -36,7 +34,7 @@ fn the_host_forms_are_the_tables() {
     }
 }
 
-// @spec DSRV-CUT-005, DASH-SHELL-UNL-007
+// @spec DSRV-CUT-005
 #[test]
 fn the_address_called_for_a_wildcard_or_ipv6_host_is_the_tables() {
     let t = table();

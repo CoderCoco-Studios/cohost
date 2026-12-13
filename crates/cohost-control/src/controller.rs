@@ -1,5 +1,5 @@
 //! The controller: the safety guards (manifest-only ids, infrastructure) and the resume/fresh orchestration (stop, reset groups, start)
-//! on top of a runtime. UI-agnostic: the dashboard and `cohostctl` share it. The runtime, the consumer-group reset and the audit sink
+//! on top of a runtime. UI-agnostic: the dashboard server is its caller. The runtime, the consumer-group reset and the audit sink
 //! are traits so a test needs no Docker and no Redis.
 
 use crate::manifest::{ServiceDef, StartMode, find_in, service_manifest};
@@ -126,7 +126,7 @@ pub struct ControllerOptions<R, G, A> {
     pub runtime: R,
     pub groups: G,
     pub audit: Option<A>,
-    /// `dashboard` or `cohostctl`, recorded in the audit event.
+    /// Who asked, recorded in the audit event: `dashboard`.
     pub by: String,
     /// The program's `--advanced` flag: allow infrastructure mutations.
     pub advanced: bool,
@@ -184,7 +184,7 @@ impl<R: Runtime, G: GroupResetter, A: Audit> ServiceController<R, G, A> {
             return Err(ControlResult::refused(
                 Refusal::Forbidden,
                 format!(
-                    "{id} is infrastructure; start the dashboard with mise run app --advanced, or pass --advanced to cohostctl start, stop or restart, to control it"
+                    "{id} is infrastructure; start the app with mise run app --advanced to control it"
                 ),
             ));
         }

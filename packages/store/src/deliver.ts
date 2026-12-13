@@ -1,6 +1,6 @@
 /**
  * The credentials message of a unit (settings-store STORE-DLV-002): what the control plane hands a started unit in memory, never on disk.
- * Built in the Rust crate, because only the store can decrypt; carried by `@cohost/control`.
+ * Built in the Rust crate, because only the store can decrypt; carried by the app, and by the unit runner of `@cohost/control` for the one unit it starts.
  */
 import type { UnitSettings } from "@cohost/config";
 import { MAX_MESSAGE_BYTES as GENERATED_MAX, POCKET_TOKEN_PATH as GENERATED_POCKET } from "../../../build/native/store.constants.js";

@@ -1456,7 +1456,7 @@ async fn stop_runs_the_stack_with_no_usable_store_behind_the_gate_and_the_lifecy
     assert!(on.infos().contains(&"config recovery: stop".to_string()));
     // Another process holds the lock.
     let other = cohost_control::lock::LifecycleLock::new(cohost_control::lock::LockOptions {
-        by: "cohostctl".into(),
+        by: "another".into(),
         dir: Some(on.lock_dir.clone()),
         pid: None,
         alive: None,
@@ -1475,7 +1475,7 @@ async fn stop_runs_the_stack_with_no_usable_store_behind_the_gate_and_the_lifecy
     assert_eq!(busy.status, 409);
     let detail = s(&json_of(&busy), "detail");
     assert!(
-        detail.starts_with("busy: launch held by cohostctl"),
+        detail.starts_with("busy: launch held by another"),
         "{detail}"
     );
     assert_eq!(on.stack.calls(), 1, "nothing runs while the lock is held");

@@ -36,7 +36,7 @@ By the end of this page you will have the real stack running: a language model a
    - **The [master key](../../start/glossary.md#master-key)**, which encrypts your credentials in the store. It lives in your home folder, outside the checkout. When it is made, the installer prints its [recovery key](../../start/glossary.md#recovery-key) once. Save it in your password manager: it is the only way to get your credentials back if the key file is lost. See [the recovery key](../operate/settings.md#the-recovery-key).
    - **The [control token](../../start/glossary.md#control-token)**, cohost's one lock: the password the dashboard asks for. The installer makes one and prints it once. Save it in your password manager too; the store keeps only a check value, so no file on the machine holds it. If you lose it, `mise run config:token` makes a new one.
 
-   Running the installer again keeps the store, the key and the token you have, and prints neither again. Backups of the store, moving to a new machine and bringing in settings files from an older install are on [Settings, backups and recovery](../operate/settings.md) ([bringing in settings files from an older install](../operate/settings.md#bringing-in-settings-files-from-an-older-install)).
+   Running the installer again keeps the store, the key and the token you have, and prints neither again. Backups of the store and moving to a new machine are on [Settings, backups and recovery](../operate/settings.md).
 
 3. Start cohost. It is the one program you start yourself, and you start it before anything else. The first time, and the first time after you update cohost, it builds the app in a container, which takes minutes.
 
@@ -84,9 +84,7 @@ The setting `stack.gpu` (Settings screen, **Stack** section) chooses the GPU ove
 
 The GPU overlay runs the [TTS](../../start/glossary.md#tts) engine, [Kokoro](../../start/glossary.md#kokoro), from its CUDA 12.8 build, `ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu128`. That build is the one RTX 50-series cards need, and it needs an NVIDIA driver of the R570 series or newer (on [WSL2](../../start/glossary.md#wsl2), the Windows driver). If the Services screen shows `tts` restarting, or its log says "no kernel image is available" or names an unsupported driver, update the driver, or switch to the CUDA 12.6 build by setting `stack.images.kokoro` on the **Stack** section of the Settings screen and pressing Launch again. Use the CUDA 12.6 build from the start on a GTX 9xx or 10xx card (Maxwell or Pascal), which the CUDA 12.8 build does not support, or on an arm64 host, for which the CUDA 12.8 build is not published:
 
-```bash
-mise run config:set -- stack.images.kokoro ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu126
-```
+- `stack.images.kokoro`: `ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu126`
 
 The CUDA 12.6 build does not run on RTX 50-series cards.
 

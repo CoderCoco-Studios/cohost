@@ -7,8 +7,7 @@ import { EARS_VERIFIER_PATH, OLLAMA_MODEL_SECTIONS, UNIT_SETTINGS, loadConfig, s
 import {
   credentialsMessage, getsMessage, messageText, pocketToken, projectedUnits, projectionDir, projectionsDir, writeProjections, MODELS_PROJECTION,
 } from "../src/index.js";
-import { runCli } from "../src/cli/run.js";
-import { fakeIo, sandbox } from "./helpers.js";
+import { sandbox } from "./helpers.js";
 
 const TOKEN = "an-owner-chosen-control-token-long-enough";
 const root = (): string => mkdtempSync(join(tmpdir(), "cohost-ws-"));
@@ -65,22 +64,6 @@ test("a projection directory that names no unit is removed; a symbolic link fail
   s.close();
 });
 
-// @spec STORE-PROJ-004
-test("config:project writes every unit's projection and the models projection, and exits 1 with the reason when it cannot", async () => {
-  const sb = sandbox();
-  const ws = root();
-  let io = fakeIo();
-  assert.equal(await runCli(["project"], io, { ...sb.opts, workspaceRoot: ws }), 0, io.stderr);
-  assert.ok(existsSync(join(projectionDir(ws, "models"), "settings.json")));
-  assert.ok(existsSync(join(projectionDir(ws, "chat"), "settings.json")));
-  const bad = root();
-  mkdirSync(join(bad, "data"), { recursive: true });
-  symlinkSync(mkdtempSync(join(tmpdir(), "elsewhere-")), join(bad, "data", "projections"));
-  io = fakeIo();
-  assert.equal(await runCli(["project"], io, { ...sb.opts, workspaceRoot: bad }), 1);
-  assert.match(io.stderr, /projections were not written: .*symbolic link/);
-});
-
 // @spec STORE-DLV-002, STORE-DLV-008, STORE-STATE-001
 test("a unit's message holds exactly the declared credentials the store holds, the listener key for ears alone, and a state key for a stateKey unit", async () => {
   const sb = sandbox();
@@ -132,16 +115,4 @@ test("with no credential stored a messaged unit still gets a message with no cre
   assert.equal(credentialsMessage(s, "mouth"), undefined);
   assert.equal(pocketToken(s), "");
   s.close();
-});
-
-// @spec STORE-TOK-001
-test("config:token --if-unset sets a token only when the store holds no verifier", async () => {
-  const sb = sandbox();
-  let io = fakeIo();
-  assert.equal(await runCli(["token", "--if-unset"], io, sb.opts), 0);
-  assert.match(io.stdout, /The control token is:\n\n {2}\S{43}\n/);
-  io = fakeIo();
-  assert.equal(await runCli(["token", "--if-unset"], io, sb.opts), 0);
-  assert.match(io.stdout, /already set; nothing was changed/);
-  assert.doesNotMatch(io.stdout, /The control token is/);
 });

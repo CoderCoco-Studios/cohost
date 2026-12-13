@@ -136,8 +136,8 @@ let source: LoggingSource | undefined;
 export type LoggingSource = () => unknown;
 
 /**
- * Registers the `logging` section's source for this process (CFG-LOG-002): the dashboard, `cohostctl`, the unit runner and the
- * `config:*` tasks register the settings store's stored section before their first log line (settings-store STORE-PKG-003).
+ * Registers the `logging` section's source for this process (CFG-LOG-002): the dashboard and the unit runner, the programs
+ * that open the settings store, register its stored section before their first log line (settings-store STORE-PKG-003).
  * A process that registers none reads the section from its projection.
  */
 // @spec CFG-LOG-002

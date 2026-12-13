@@ -650,7 +650,7 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
         self.build(&stack, &COMPOSE_PROFILES, args, None).await
     }
 
-    /// A start-scope command (`up`, a recreate, a one-shot's `run`, `cohostctl compose`): the profiles of the services `plan`
+    /// A start-scope command (`up`, a recreate, a one-shot's `run`): the profiles of the services `plan`
     /// derives on and, when `named` is a service whose profile is not among them, that profile too.
     pub async fn start<A: AsRef<str>>(
         &self,

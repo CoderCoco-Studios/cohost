@@ -18,6 +18,7 @@ async function world(unit: string, entryName = "probe.js", exit = 7) {
   const store: StoreOptions = { ...quiet, dataDir: data, keyFile: join(base, "key", "master.key") };
   const s = await openStore(store);
   assert.ok(s.write({ secrets: { "voice.openai.api_key": "sk-voice" } }).ok);
+  s.setToken();
   s.close();
   const report = join(base, "report.json");
   const entry = join(base, entryName);
@@ -84,4 +85,32 @@ test("the runner applies no outbox: after reflect exits 0 the outbox is still th
   after.close();
   assert.equal(existsSync(join(w.root, "data", "projections", "cortex")), false, "only the unit's own projection is written");
   assert.deepEqual(errs, []);
+});
+
+// @spec STORE-DLV-007
+test("with no store, or a store that holds no control token, the runner creates nothing, starts nothing and exits 1 saying cohost is set up in the app", async () => {
+  const base = mkdtempSync(join(tmpdir(), "cohost-run-unit-none-"));
+  const root = join(base, "ws");
+  mkdirSync(join(root, "services", "voice"), { recursive: true });
+  const data = join(base, "data");
+  const keyFile = join(base, "key", "master.key");
+  const started: string[] = [];
+  const spawn = ((cmd: string) => { started.push(cmd); throw new Error("nothing is started"); }) as never;
+  const run = async (): Promise<string[]> => {
+    const errs: string[] = [];
+    assert.equal(await runUnit(["voice"], { root, env: { PATH: process.env.PATH }, store: { ...quiet, dataDir: data, keyFile }, spawn, err: (l) => errs.push(l), onSignal: () => {} }), 1);
+    return errs;
+  };
+
+  assert.deepEqual(await run(), ["run-unit: cohost is not set up yet: it is set up in the app. Start the app, finish its setup, then run this again"]);
+  assert.equal(existsSync(data), false, "no store is created");
+  assert.equal(existsSync(keyFile), false, "no master key is created");
+
+  // A store the app's setup has not finished: seeded, with no control token.
+  (await openStore({ ...quiet, dataDir: data, keyFile })).close();
+  const errs = await run();
+  assert.match(errs.join("\n"), /set up in the app/);
+  assert.doesNotMatch(errs.join("\n"), /mise run/);
+  assert.equal(existsSync(join(root, "data", "projections")), false, "no projection is written");
+  assert.deepEqual(started, []);
 });

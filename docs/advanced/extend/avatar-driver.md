@@ -60,18 +60,11 @@ Two details matter for what you write. `connect` and `disconnect` bracket the ti
        wave: "Wave"
    ```
 
-   The example file seeds only a new settings store, so add the same block to your own emotion map too: copy the `expressions:` block that `mise run config:export` prints into a file, add `udp-json` to it, and import that file as the emotion map alone (`--expressions` replaces that part and nothing else):
+   The example file seeds only a new settings store, so add the same block to your own emotion map too: add `udp-json` to the emotion map on the dashboard (**Settings**, then **Avatar**, the **Emotion map** card).
 
-   ```bash
-   mise run config:import -- --dry-run --expressions expressions.yaml
-   mise run config:import -- --expressions expressions.yaml
-   ```
+4. Choose the driver and restart the avatar service from the dashboard, so it reads the new setting. The setting is `avatar.driver`, on the Settings screen (section `avatar`), and it accepts the name once step 3 has added it to the schema:
 
-4. Choose the driver and restart the avatar service from the dashboard, so it reads the new setting. The setting is `avatar.driver`, on the Settings screen (section `avatar`) or from a shell, and it accepts the name once step 3 has added it to the schema:
-
-   ```bash
-   mise run config:set -- avatar.driver udp-json
-   ```
+   - `avatar.driver`: `udp-json`
 
 ## How you know it worked
 

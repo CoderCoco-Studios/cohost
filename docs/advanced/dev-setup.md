@@ -76,24 +76,13 @@ You never run a separate addon build before a host program. `@cohost/bus` loads 
 
 The infrastructure runs in containers; the services run on your host and are rebuilt and restarted when you save a change.
 
-1. Start the infrastructure only:
+1. Start the infrastructure only: start the app with `mise run app --advanced`, finish its setup if it asks, and on the Services screen start `redis`, `postgres`, `ollama`, `tts` and `stt`. Compose publishes them on `127.0.0.1` at the ports the services default to: Redis on 6379, Postgres on 5432, Ollama on 11434, the [TTS](../start/glossary.md#tts) server on 8880 and the [STT](../start/glossary.md#stt) server on 8000. The [Environment and ports](reference/env.md) page lists them all.
 
-   ```bash
-   mise run infra:up
-   ```
+2. The app's setup has created the settings store and set the control token.
 
-   This runs `mise run cohostctl -- compose up -d redis postgres ollama tts stt`, which starts the containers `redis`, `postgres`, `ollama`, `tts` and `stt`. Compose publishes them on `127.0.0.1` at the ports the services default to: Redis on 6379, Postgres on 5432, Ollama on 11434, the [TTS](../start/glossary.md#tts) server on 8880 and the [STT](../start/glossary.md#stt) server on 8000. The [Environment and ports](reference/env.md) page lists them all. `mise run infra:down` stops them.
+   cohost reads no setting from a `.env` file or the environment. Every setting, the personality, the emotion map and every credential live in the [settings store](../start/glossary.md#settings-store), one SQLite file at `data/store/cohost.db` under the workspace root. The first program that opens it creates it, seeded from the committed `config/*.example.*` files, and creates the master key at `~/.config/cohost/master.key` (outside the checkout). On a terminal it prints the master key's text once: that is the recovery key, the only way to recover the stored credentials if the key file is lost, so save it in your password manager. The app's setup sets the control token, shows it once for your password manager, and keeps only its verifier in the store; the unit runner does not start a service without one. `./scripts/install.sh` does both for you.
 
-2. Create the settings store and the control token:
-
-   ```bash
-   mise run config:check
-   mise run config:token
-   ```
-
-   cohost reads no setting from a `.env` file or the environment. Every setting, the personality, the emotion map and every credential live in the [settings store](../start/glossary.md#settings-store), one SQLite file at `data/store/cohost.db` under the workspace root. The first program that opens it creates it, seeded from the committed `config/*.example.*` files, and creates the master key at `~/.config/cohost/master.key` (outside the checkout). On a terminal it prints the master key's text once: that is the recovery key, the only way to recover the stored credentials if the key file is lost, so save it in your password manager. `mise run config:check` prints `ok` once the store can be used. `mise run config:token` generates the control token, prints it once for your password manager, and keeps only its verifier in the store; the dashboard does not start without one. `./scripts/install.sh` does both for you.
-
-   Change a setting on the dashboard's Settings screen, or from a shell with `mise run config:set -- <path> <value>`; set a credential with `mise run config:secret -- <path>`, which reads it without echo. The [Configuration](reference/config.md) page lists every setting and every `config:*` task.
+   Change a setting on the dashboard's Settings screen; a credential has a masked field there. The [Configuration](reference/config.md) page lists every setting.
 
 3. Run every service:
 

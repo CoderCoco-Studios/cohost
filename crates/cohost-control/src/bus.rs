@@ -18,15 +18,15 @@ pub const DEFAULT_PREFIX: &str = "cohost";
 /// What a link does when Redis cannot be reached or its connection drops; each caller of `BusLink::new` names its choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectMode {
-    /// One connect attempt, ever: once it failed, every later command is refused at once with `BUS_CONNECTION` (BUS-STREAM-009). `cohostctl`'s
-    /// choice, so a command against a stopped stack ends with one line instead of waiting (CTRL-CLI-017).
+    /// One connect attempt, ever: once it failed, every later command is refused at once with `BUS_CONNECTION` (BUS-STREAM-009): the
+    /// choice of a caller that must end at once against a stopped stack instead of waiting.
     FailFast,
     /// The connection is opened again after a failure, so a later command succeeds once Redis is back: the choice of a long-running caller
     /// (the dashboard server) and of the container healthcheck.
     Reconnect,
 }
 
-/// A connection to the bus with the source name its events are published under (`cohostctl` or `dashboard`).
+/// A connection to the bus with the source name its events are published under (`dashboard`).
 #[derive(Clone)]
 pub struct BusLink {
     transport: Arc<Transport>,
@@ -85,7 +85,7 @@ fn ts_value(n: f64) -> Value {
 
 impl BusLink {
     /// Begins opening the connection in the background; never blocks or fails. Must be called inside a tokio runtime.
-    // @spec CTRL-CLI-017
+    // @spec BUS-STREAM-009
     pub fn new(url: &str, prefix: &str, source: &str, connect: ConnectMode) -> Self {
         let transport = Transport::new(
             url,
@@ -177,7 +177,7 @@ fn action_text(a: LifecycleAction) -> &'static str {
 
 impl Audit for BusLink {
     /// Publishes the `service.lifecycle` event; its members are in the payload schema's order, and an absent detail is left out.
-    // @spec CTRL-CLI-004, BUS-EVT-008
+    // @spec BUS-EVT-008
     async fn record(&self, rec: &LifecycleRecord) -> Result<(), String> {
         let mut data = Map::new();
         data.insert("service".into(), rec.service.clone().into());

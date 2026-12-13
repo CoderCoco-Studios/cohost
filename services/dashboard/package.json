@@ -5,17 +5,13 @@
   "private": true,
   "type": "module",
   "files": [
-    "dist",
     "dist-ui"
   ],
-  "dependencies": {
-    "@cohost/config": "workspace:*",
-    "@cohost/store": "workspace:*"
-  },
   "devDependencies": {
     "@cohost/bus": "workspace:*",
-    "@cohost/control": "workspace:*",
+    "@cohost/config": "workspace:*",
     "@cohost/shared": "workspace:*",
+    "@cohost/store": "workspace:*",
     "@cohost/testing": "workspace:*",
     "@happy-dom/global-registrator": "^21.0.4",
     "@pixiv/three-vrm": "3.5.5",

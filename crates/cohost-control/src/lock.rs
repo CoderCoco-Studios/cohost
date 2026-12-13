@@ -1,4 +1,4 @@
-//! The lifecycle lock (CTRL-LOCK-001 to 003, CTRL-LOCK-005): one lock across the dashboard and `cohostctl`, so two lifecycle actions (stack or service)
+//! The lifecycle lock (CTRL-LOCK-001 to 003, CTRL-LOCK-005): one lock for every lifecycle action, held by the dashboard, so two lifecycle actions (stack or service)
 //! never run at once. A file under the data directory names the holder; a file whose process is gone is stale and is replaced. It is
 //! taken at the entry point, around a whole action, never inside the controllers.
 
@@ -42,7 +42,7 @@ type Alive = Box<dyn Fn(u32) -> bool + Send + Sync>;
 type Now = Box<dyn Fn() -> i64 + Send + Sync>;
 
 pub struct LockOptions {
-    /// The entry point taking the lock: `dashboard` or `cohostctl`.
+    /// The entry point taking the lock: `dashboard`.
     pub by: String,
     /// The directory of the lock file; `data/` under the workspace root by default (under the working directory outside a workspace),
     /// so every entry point takes the same file whatever directory it is started from.

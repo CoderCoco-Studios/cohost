@@ -237,7 +237,7 @@ The `voice` service answers `GET` and `HEAD` only (`405` otherwise) on port 8700
 
 Active when `ears.sources` includes `http`. It listens on `ears.http.host` and `ears.http.port` (`127.0.0.1:8765` by default) and answers one clip at a time. In the stack's container it listens on every address of the container, and Docker publishes port 8765 on this computer's `127.0.0.1` only.
 
-`POST /audio` carries one clip. The body is a 16-bit WAV (`audio/wav`, `audio/x-wav` or `audio/wave`) or raw 16-bit PCM (`audio/L16` or `audio/pcm`) whose `rate` and `channels` parameters default to 16000 and 1, such as `audio/L16; rate=24000; channels=1`. Bodies are capped at 25 MiB. Query parameters: `speaker` (a name; defaults to the source) and `source` (a [connector](../../start/glossary.md#connector) tag that takes audio over HTTP; defaults to `http`). Every request needs `Authorization: Bearer <listener key>`, on loopback too. The listener key is HMAC-SHA256 keyed with the trimmed control token of the label `cohost/ears-listener/v1`, written as 64 lowercase hex digits. The settings store derives it whenever the token is set and keeps it encrypted, and the control plane delivers it to `ears` alone after the container starts, so ears never holds the token and no request carries it. A client is given the key, never the token: `mise run config:listener-key` prints it, alone on standard output, for a pipe into the client (see [Audio in](../extend/audio-in.md)). Without a delivered key every clip is answered `401`, ears logs one warning that a start through the control plane delivers the key, and `deps.http` is down. After the token is set again, **Restart all** gives ears the new key.
+`POST /audio` carries one clip. The body is a 16-bit WAV (`audio/wav`, `audio/x-wav` or `audio/wave`) or raw 16-bit PCM (`audio/L16` or `audio/pcm`) whose `rate` and `channels` parameters default to 16000 and 1, such as `audio/L16; rate=24000; channels=1`. Bodies are capped at 25 MiB. Query parameters: `speaker` (a name; defaults to the source) and `source` (a [connector](../../start/glossary.md#connector) tag that takes audio over HTTP; defaults to `http`). Every request needs `Authorization: Bearer <listener key>`, on loopback too. The listener key is HMAC-SHA256 keyed with the trimmed control token of the label `cohost/ears-listener/v1`, written as 64 lowercase hex digits. The settings store derives it whenever the token is set and keeps it encrypted, and the control plane delivers it to `ears` alone after the container starts, so ears never holds the token and no request carries it. A client is given the key, never the token: the app shows it on the **Store** page, under **Settings**, for copying into the client (see [Audio in](../extend/audio-in.md)). Without a delivered key every clip is answered `401`, ears logs one warning that a start through the control plane delivers the key, and `deps.http` is down. After the token is set again, **Restart all** gives ears the new key.
 
 | Status | Meaning |
 | --- | --- |
@@ -251,6 +251,8 @@ Active when `ears.sources` includes `http`. It listens on `ears.http.host` and `
 | `502` | The [STT](../../start/glossary.md#stt) server failed |
 | `503` | Too many clips are waiting |
 
+Copy the key from the Store page, then run this and paste it at the hidden prompt:
+
 ```bash
-mise run config:listener-key | sed 's/^/Authorization: Bearer /' | curl -X POST -H @- -H 'Content-Type: audio/wav' --data-binary @clip.wav 'http://127.0.0.1:8765/audio?speaker=Chris'
+(read -rs key && printf 'Authorization: Bearer %s\n' "$key") | curl -X POST -H @- -H 'Content-Type: audio/wav' --data-binary @clip.wav 'http://127.0.0.1:8765/audio?speaker=Chris'
 ```

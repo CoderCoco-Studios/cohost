@@ -46,7 +46,7 @@ test("a placeholder is never substituted, a placeholder in a comment is not chec
 const ALLOWED = new Set([
   "COHOST_ISOLATION", "CONFIG_DIR", "COHOST_TEST_ENV", "COHOST_DATA_DIR", "COHOST_KEY_FILE", "COHOST_CREDENTIALS_FD",
   "REDIS_URL", "DATABASE_URL", "OLLAMA_URL", "TTS_URL", "STT_URL", "VOICE_URL", "VOICE_PORT",
-  "CONTROL_TOKEN", "EDITOR", "PATH", "HOME", "HOSTNAME", "WSLENV", "NO_COLOR",
+  "CONTROL_TOKEN", "PATH", "HOME", "HOSTNAME", "WSLENV", "NO_COLOR",
 ]);
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
@@ -141,7 +141,7 @@ test("a settings syntax error is reported by line, column and reason code only: 
   writeFileSync(join(dir, "settings.json"), `{"format": 1, "note": ${MARKER}`);
   let thrown = "";
   const warnings = captureWarnings(() => { try { loadConfig({ dir, force: true }); } catch (e) { thrown = (e as Error).message; } });
-  assert.match(thrown, /settings\.json is not JSON: .*dashboard, cohostctl or the unit runner/);
+  assert.match(thrown, /settings\.json is not JSON: .*dashboard or the unit runner/);
   assert.doesNotMatch(thrown + warnings.join("\n"), /LEFTOVER|MARKER/);
 });
 

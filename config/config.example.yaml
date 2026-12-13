@@ -1,9 +1,9 @@
 # Every operator setting: models, hooks, timings, voice, avatar, senses, addresses and ports. The settings store imports this
-# file as its seed when it is created (`mise run config:import` takes the same shape); the owner changes settings on the
-# dashboard's Settings screen or with `mise run config:set`, never by editing a file. Every value is a literal: no environment
+# file as its seed when it is created (the app's import takes the same shape); the owner changes settings on the
+# dashboard's Settings screen, never by editing a file. Every value is a literal: no environment
 # variable is read and a placeholder written as a dollar sign and braces is refused.
 # Credentials (API keys, tokens, passwords) are not settings: they are kept encrypted in the settings store, set on the Settings
-# screen or with `mise run config:secret`. No setting is read from an environment variable or an env file.
+# screen. No setting is read from an environment variable or an env file.
 cohost:
   name: "Coco"                 # how the co-host refers to itself / is addressed in chat
   streamer: "Chris"            # your name as the LLM should know it
@@ -285,7 +285,7 @@ ears:
     host: 127.0.0.1
     port: 8765
     # Every POST /audio, on this computer too, must carry Authorization: Bearer <listener key>. The settings store derives the key
-    # from the control token and `mise run config:listener-key` prints it for a pipe into an audio client (ears and the clients get only that key, never the token). A clip names its source with ?source=<tag> (default http).
+    # from the control token and the app's Store page, under Settings, shows it for copying into an audio client (ears and the clients get only that key, never the token). A clip names its source with ?source=<tag> (default http).
   # The `dir` source: the directory to watch (created if missing) and how often to look. Empty path = not configured (ears idles degraded).
   dir:
     path: ""
@@ -368,7 +368,7 @@ dashboard:
   models:                      # the model store for browser-renderer .vrm files
     max_bytes: 104857600       # largest .vrm file accepted (100 MiB; 1 MiB to 1 GiB)
 
-# How the dashboard and cohostctl run Docker Compose. Read on this machine, by no service: the Docker program applies at the next
+# How the app runs Docker Compose. Read on this machine, by no service: the Docker program applies at the next
 # Docker command, the GPU and the images at the next command that creates or starts a container; a save restarts nothing.
 stack:
   gpu: auto                    # auto uses the GPU overlay when Docker reports an NVIDIA runtime; on always; off never

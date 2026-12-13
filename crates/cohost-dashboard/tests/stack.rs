@@ -963,19 +963,16 @@ fn a_claim_takes_the_lifecycle_lock_and_frees_it_with_the_slot() {
 
 // @spec DASH-HOST-STACK-009
 #[test]
-fn a_lock_held_by_cohostctl_refuses_the_claim_naming_the_holder_and_takes_no_slot() {
+fn a_lock_held_by_another_refuses_the_claim_naming_the_holder_and_takes_no_slot() {
     let dir = tempfile::tempdir().unwrap();
-    let other = lock_in(dir.path(), "cohostctl", 777);
-    let Ok(Acquire::Acquired(_cohostctl)) = other.try_acquire("launch") else {
+    let other = lock_in(dir.path(), "another", 777);
+    let Ok(Acquire::Acquired(_another)) = other.try_acquire("launch") else {
         panic!("the first holder takes the lock");
     };
     let svc = with_lock(lock_in(dir.path(), "dashboard", 4242));
     assert!(svc.try_acquire("service-start").is_err());
     assert_eq!(svc.busy_kind(), None, "a refused claim holds no slot");
-    assert_eq!(
-        svc.busy_detail(),
-        "busy: launch held by cohostctl (pid 777)"
-    );
+    assert_eq!(svc.busy_detail(), "busy: launch held by another (pid 777)");
 }
 
 // @spec DSRV-STK-013

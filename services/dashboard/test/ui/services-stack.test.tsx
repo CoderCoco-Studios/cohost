@@ -107,10 +107,10 @@ test("Rebuild says the images are rebuilt first; Restart all and Stop stack each
 // @spec DASH-HOST-UI-017
 test("a non-2xx answer shows its detail in the dialog, which stays open; a later 2xx clears it", async () => {
   const { app } = await mountServices({ control: ON, stack: stackMsg({ state: "down" }) });
-  app.fetch.on("POST /stack/launch", { status: 409, json: { ok: false, detail: "busy: launch held by cohostctl (pid 4)" } });
+  app.fetch.on("POST /stack/launch", { status: 409, json: { ok: false, detail: "busy: launch held by dashboard (pid 4)" } });
   await press("Launch"); await confirm("Launch");
   const alert = await within(screen.getByRole("dialog")).findByRole("alert");
-  assert.match(alert.textContent ?? "", /409 busy: launch held by cohostctl/);
+  assert.match(alert.textContent ?? "", /409 busy: launch held by dashboard/);
   app.fetch.on("POST /stack/launch", { status: 202, json: { ok: true, action: "launch" } });
   await confirm("Launch");
   await waitFor(() => assert.ok(screen.queryByRole("dialog") === null));

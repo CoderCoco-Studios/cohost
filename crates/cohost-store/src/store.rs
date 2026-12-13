@@ -1364,7 +1364,7 @@ impl Store {
         if secret_path_of(path).is_some() {
             return Ok(refuse(
                 path,
-                "is a credential: set it with mise run config:secret",
+                "is a credential: set it in its masked field on the Settings screen",
             ));
         }
         let only = WriteOptions {
@@ -1600,7 +1600,7 @@ fn apply(
                 issues.push(StoreIssue {
                     path: p,
                     message:
-                        "is a credential: set it with mise run config:secret, not as a setting"
+                        "is a credential: set it in its masked field on the Settings screen, not as a setting"
                             .into(),
                 });
             }

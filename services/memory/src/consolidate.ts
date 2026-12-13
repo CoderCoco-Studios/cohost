@@ -1,6 +1,6 @@
 /**
- * consolidate — run once after the AI is shut down (`mise run consolidate`, or
- * `node services/memory/dist/consolidate.js`; `cohostctl consolidate`, which runs the `consolidate` container and delivers the memory unit's credentials to it).
+ * consolidate — run once after the AI is shut down: the app's Consolidate action runs the `consolidate` container
+ * (`node services/memory/dist/consolidate.js`) and delivers the memory unit's credentials to it.
  *
  * Tidies every viewer note that has not been looked at yet: fades and promotes
  * notes, drops what the owner asked to forget, and has the consolidator model merge

@@ -119,7 +119,7 @@ fn setting_the_token_replaces_the_session_key_and_ends_every_session() {
         .lock()
         .unwrap()
         .set_token(cohost_store::token::NewToken::Given(TOKEN))
-        .unwrap(); // mise run config:token, even with the same token
+        .unwrap(); // a new control token set, even the same one
     let next = store.lock().unwrap().session_key().unwrap().unwrap();
     assert_ne!(next, key, "a new session key");
     assert!(

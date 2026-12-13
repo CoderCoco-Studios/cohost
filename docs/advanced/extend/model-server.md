@@ -85,11 +85,9 @@ The reply is in the `[emotion] text` form, so a whole co-host pointed at the stu
 
 The settings are these three, shown here with the stub's address. Set them on the dashboard's Settings screen (section `llm`), or from a shell; every other `llm` setting stays as it was:
 
-```bash
-mise run config:set -- llm.openai.base_url http://127.0.0.1:8901/v1
-mise run config:set -- llm.model stub
-mise run config:set -- llm.provider openai
-```
+- `llm.openai.base_url`: `http://127.0.0.1:8901/v1`
+- `llm.model`: `stub`
+- `llm.provider`: `openai`
 
 `model` is the name the server knows its model by, and the stub accepts any. A real server wants its own model id there. When the server needs a key, set the credential `llm.openai.api_key` on the Settings screen or with `mise run config:secret -- llm.openai.api_key`, as [Choose a model](../../guide/tune/model.md) describes. From inside a [container](../../start/glossary.md#container) the services cannot reach your machine as `127.0.0.1`; use `host.docker.internal` in the address instead. Then restart the services that read the `llm` section: `cortex`, `memory`, `salience` and `affect`, and `eyes` when `vision.provider` is `openai`.
 

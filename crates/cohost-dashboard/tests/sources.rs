@@ -527,34 +527,21 @@ fn mise_table(table: &str) -> String {
         .join("\n")
 }
 
-// @spec DSRV-CUT-003
+// @spec DSRV-CUT-001
 #[test]
-fn the_dashboard_services_src_holds_the_unlock_link_cli_and_no_other_file() {
-    let mut found = Vec::new();
-    for e in std::fs::read_dir(repo_root().join("services/dashboard/src")).unwrap() {
-        found.push(e.unwrap().file_name().to_string_lossy().into_owned());
-    }
-    found.sort();
-    assert_eq!(found, ["unlock-link.ts"]);
-}
-
-// @spec DSRV-CUT-003
-#[test]
-fn the_unlock_task_builds_and_runs_the_one_file_alone() {
-    let unlock = mise_table("tasks.\"dashboard:unlock\"");
+fn the_dashboard_package_holds_no_server_source_and_no_task_asks_a_running_server_for_a_link() {
+    let src = repo_root().join("services/dashboard/src");
+    let found: Vec<String> = std::fs::read_dir(&src)
+        .map(|d| {
+            d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(found.is_empty(), "services/dashboard/src holds {found:?}");
+    let mise = std::fs::read_to_string(repo_root().join("mise.toml")).unwrap();
     assert!(
-        unlock.contains("\"tsc -b services/dashboard\""),
-        "builds the dashboard package: {unlock}"
-    );
-    assert!(
-        unlock.contains("node services/dashboard/dist/unlock-link.js"),
-        "runs the built CLI: {unlock}"
-    );
-    let tsconfig =
-        std::fs::read_to_string(repo_root().join("services/dashboard/tsconfig.json")).unwrap();
-    assert!(
-        tsconfig.contains("\"include\": [\"src\"]"),
-        "the package builds src, which holds the CLI alone: {tsconfig}"
+        !mise.contains("dashboard:unlock"),
+        "mise.toml defines no dashboard:unlock task"
     );
 }
 
@@ -606,6 +593,10 @@ fn the_dashboard_package_keeps_none_of_the_servers_dependencies() {
             "{gone} is not a runtime dependency of the dashboard package"
         );
     }
+    assert!(
+        manifest["devDependencies"].get("@cohost/control").is_none(),
+        "the package's tests read the generated manifest, not @cohost/control"
+    );
     assert!(manifest.get("main").is_none(), "no entry point is named");
 }
 

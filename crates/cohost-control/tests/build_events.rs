@@ -334,8 +334,7 @@ fn base64_is_read_as_node_reads_it_missing_padding_url_safe_letters_and_stray_ch
 // @spec CTRL-STACK-039
 #[test]
 fn every_line_of_the_captured_compose_output_decodes_to_a_structured_event() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../packages/control/test/fixtures/compose-json");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/compose-json");
     let mut files = 0;
     for entry in std::fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();

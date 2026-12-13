@@ -88,30 +88,20 @@ Use this when OBS runs on a different computer (a gaming PC, say) from the one r
 
 2. Check that your scene has a source that can produce a screenshot, and note its exact name. The default the co-host looks for is `Game Capture`.
 
-3. Put OBS's details in the Settings screen's **Vision** section, or set them from a terminal in the cohost folder:
+3. Put OBS's details in the Settings screen's **Vision** section:
 
-   ```bash
-   mise run config:set -- vision.enabled true
-   mise run config:set -- vision.obs.host host.docker.internal
-   mise run config:set -- vision.obs.port 4455
-   mise run config:set -- vision.obs.source "Game Capture"
-   ```
+   - `vision.enabled`: `true`
+   - `vision.obs.host`: `host.docker.internal`
+   - `vision.obs.port`: `4455`
+   - `vision.obs.source`: `Game Capture`
 
    `host.docker.internal` is how a [container](../../start/glossary.md#container) reaches OBS running on the same machine. If OBS is on a second PC, put that PC's address in `vision.obs.host` instead, and make sure obs-websocket listens on the network and the firewall allows port 4455.
 
-   The OBS WebSocket password is the credential `vision.obs.password`. Set it in the write-only **OBS password** field of the same **Vision** section, which never shows it again once saved, or from the terminal, which asks for it without showing it:
-
-   ```bash
-   mise run config:secret -- vision.obs.password
-   ```
+   The OBS WebSocket password is the credential `vision.obs.password`. Set it in the write-only **OBS password** field of the same **Vision** section, which never shows it again once saved.
 
 4. With `vision.enabled` on, the `eyes` service runs at the next Launch. Until then the Services screen shows it as an `Off` row with the reason.
 
-5. Press **Launch** in the dashboard again, or from a terminal:
-
-   ```bash
-   mise run cohostctl launch
-   ```
+5. Press **Launch** in the dashboard again.
 
    Launch starts `eyes` and hands it the OBS password. With the default `vision.provider: ollama`, the vision model (the setting `vision.model`) is downloaded by the first Launch, through [Ollama](../../start/glossary.md#ollama). A graphics card helps a lot with how quickly it answers. If `vision.provider` names a hosted provider, the screenshots leave your machine for it instead; see [Pictures for the vision model](../tune/model.md#pictures-for-the-vision-model).
 

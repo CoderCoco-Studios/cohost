@@ -4,7 +4,7 @@ The operator shell of the dashboard UI: the app's shape, the Aurora theme, heade
 
 ## Status
 
-**MAPPED.** 79 specs: 74 implemented (one a retired number, DASH-SHELL-UNL-007), 0 gaps, 5 deferred. Replacing the control token is built: `helper` in the answer of `POST /access/token` is true while the desktop audio helper runs, and the dialog then offers its restart, a Stop followed by a Start (DASH-SHELL-ACC-013, -015); `POST /access/token` answers the current token as a bearer or the owner session and refuses a session cookie alone, in normal mode and in config recovery mode while the stored settings alone are invalid, and answers 409 in setup mode and under every other recovery cause (`store_routes.rs`, `recovery.rs`, `setup.rs`); the Access panel's "Set a new control token" dialog sends it after a confirmation, shows a generated token once and keeps the page's stored token in step (`NewToken.tsx`; DASH-SHELL-ACC-014, -016). The Access dialog names the Access panel and the app's window where a token is set or replaced, and no task (DASH-SHELL-ACC-003, -005, -010). The owner session is built for setup mode, config recovery mode and normal mode: the owner key made once in memory for the run, the app link made only by the in-process call, the `cohost_owner` cookie a local peer gets for it, the owner request passing the gate in every recovery cause, the owner-only tier that answers 403 to everything else on `POST /setup/token`, `POST /setup/finish`, `GET /store/recovery-key` and `POST /store/rotate-key`, and `owner` in `GET /services/control` (`access.rs`, `embed.rs`, `reads.rs`, `setup.rs`, `store_routes.rs`; DASH-SHELL-OWN-001 to -006). `POST /unlock/link` answers `expiresAt`, `POST /unlock/forget` expires both cookies, the invalid-link page names the app's window, and the Access panel's "Unlock another browser" shows a link with Copy and a countdown (DASH-SHELL-UNL-004, -006, -008, -014; `UnlockLink.tsx`). The unlock line is written once at start (the app prints it when it has no window, DESK-HEAD-008); the pinned and redrawn line (DASH-SHELL-UNL-009 to -013) is deferred (dashboard-server DSRV-DEF-001). The Access dialog names the start flags (DASH-SHELL-ACC-010). The terminal theme tokens of both themes are defined (DASH-SHELL-THEME-001, -007 to -009).
+**MAPPED.** 78 specs: 73 implemented, 0 gaps, 5 deferred. Replacing the control token is built: `helper` in the answer of `POST /access/token` is true while the desktop audio helper runs, and the dialog then offers its restart, a Stop followed by a Start (DASH-SHELL-ACC-013, -015); `POST /access/token` answers the current token as a bearer or the owner session and refuses a session cookie alone, in normal mode and in config recovery mode while the stored settings alone are invalid, and answers 409 in setup mode and under every other recovery cause (`store_routes.rs`, `recovery.rs`, `setup.rs`); the Access panel's "Set a new control token" dialog sends it after a confirmation, shows a generated token once and keeps the page's stored token in step (`NewToken.tsx`; DASH-SHELL-ACC-014, -016). The Access dialog names the Access panel and the app's window where a token is set or replaced, and no task (DASH-SHELL-ACC-003, -005, -010). The owner session is built for setup mode, config recovery mode and normal mode: the owner key made once in memory for the run, the app link made only by the in-process call, the `cohost_owner` cookie a local peer gets for it, the owner request passing the gate in every recovery cause, the owner-only tier that answers 403 to everything else on `POST /setup/token`, `POST /setup/finish`, `GET /store/recovery-key` and `POST /store/rotate-key`, and `owner` in `GET /services/control` (`access.rs`, `embed.rs`, `reads.rs`, `setup.rs`, `store_routes.rs`; DASH-SHELL-OWN-001 to -006). `POST /unlock/link` answers `expiresAt`, `POST /unlock/forget` expires both cookies, the invalid-link page names the app's window, and the Access panel's "Unlock another browser" shows a link with Copy and a countdown (DASH-SHELL-UNL-004, -006, -008, -014; `UnlockLink.tsx`). The unlock line is written once at start (the app prints it when it has no window, DESK-HEAD-008); the pinned and redrawn line (DASH-SHELL-UNL-009 to -013) is deferred (dashboard-server DSRV-DEF-001). The Access dialog names the start flags (DASH-SHELL-ACC-010). The terminal theme tokens of both themes are defined (DASH-SHELL-THEME-001, -007 to -009).
 
 Orientation:
 
@@ -21,7 +21,7 @@ Orientation:
 - docs/intent/dashboard/shell/shell-design.md
 
 ### EARS
-- docs/intent/dashboard/shell/shell-specs.md (79 specs, prefix `DASH-SHELL`: 72 `[x]`, 2 `[ ]`, 5 `[D]`)
+- docs/intent/dashboard/shell/shell-specs.md (78 specs, prefix `DASH-SHELL`: 73 `[x]`, 0 `[ ]`, 5 `[D]`)
 
 ### Tests
 `@spec DASH-SHELL-` annotations are in:
@@ -81,7 +81,6 @@ Orientation:
 - crates/cohost-dashboard/src/recovery.rs
 - crates/cohost-dashboard/src/routes.rs
 - crates/cohost-dashboard/src/start.rs
-- services/dashboard/src/unlock-link.ts
 - services/dashboard/ui/src/app/AccessDialog.tsx
 - services/dashboard/ui/src/app/App.tsx
 - services/dashboard/ui/src/app/Header.tsx
@@ -134,7 +133,7 @@ Orientation:
 | Theme | DASH-SHELL-THEME-001 to DASH-SHELL-THEME-011 | 11 | 0 | 0 |
 | Accessibility and layout | DASH-SHELL-A11Y-001 to DASH-SHELL-A11Y-008 | 8 | 0 | 0 |
 
-**Summary:** 79 specs: 74 implemented, 5 deferred, 0 gaps.
+**Summary:** 78 specs: 73 implemented, 5 deferred, 0 gaps.
 
 ## Coverage notes
 

@@ -28,7 +28,7 @@ const run = (root: string) => spawnSync("node", [script, "build/runtime"], { cwd
 test("stage-runtime copies every project's dist, the three asset directories and build/native's addons and JavaScript, at the same relative paths", () => {
   const root = workspace([
     "packages/a/dist/index.js", "packages/a/dist/sub/deep.js", "packages/a/package.json", "packages/a/src/index.ts",
-    "services/dashboard/dist/index.js", "services/dashboard/dist-ui/index.html", "packages/testing/dist/index.js",
+    "services/dashboard/package.json", "services/dashboard/dist-ui/index.html", "packages/testing/dist/index.js",
     "services/ears/dist/index.js", "services/ears/dist/vad.js",
     "build/native/cohost-config-node.linux-x64-gnu.node", "build/native/constants.js", "build/native/config.d.ts", "build/native/config.schema.json",
   ]);
@@ -38,7 +38,7 @@ test("stage-runtime copies every project's dist, the three asset directories and
     assert.deepEqual(tree(join(root, "build/runtime")), [
       "build/native/cohost-config-node.linux-x64-gnu.node", "build/native/constants.js",
       "packages/a/dist/index.js", "packages/a/dist/sub/deep.js", "packages/bus/native/cohost-bus.linux-x64-gnu.node", "packages/testing/dist/index.js",
-      "services/chat/proto/stream_list.proto", "services/dashboard/dist/index.js", "services/ears/dist/index.js", "services/ears/dist/vad.js", "services/ears/models/silero_vad.onnx",
+      "services/chat/proto/stream_list.proto", "services/ears/dist/index.js", "services/ears/dist/vad.js", "services/ears/models/silero_vad.onnx",
     ].toSorted());
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -104,4 +104,16 @@ test("stage-runtime fails naming a project that has a package.json and no dist, 
     assert.equal(run(ok).status, 0);
     assert.ok(!existsSync(join(ok, "build/runtime/packages/scratch")));
   } finally { rmSync(ok, { recursive: true, force: true }); }
+});
+
+// @spec DEPLOY-TOOL-028
+test("stage-runtime skips the dashboard package, which builds no dist, and copies nothing of it even when a dist is there", () => {
+  for (const extra of [[], ["services/dashboard/dist/stale.js"]]) {
+    const root = workspace(["services/ears/dist/index.js", "services/dashboard/package.json", "services/dashboard/dist-ui/index.html", ...extra]);
+    try {
+      const r = run(root);
+      assert.equal(r.status, 0, r.stderr);
+      assert.ok(!tree(join(root, "build/runtime")).some((f) => f.startsWith("services/dashboard/")), "nothing of the dashboard is staged");
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }
 });

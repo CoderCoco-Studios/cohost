@@ -32,7 +32,7 @@ fn a_missing_or_malformed_projection_names_the_file_and_who_writes_it() {
         err.message.contains("does not exist")
             && err
                 .message
-                .contains("written by the dashboard, cohostctl or the unit runner"),
+                .contains("written by the dashboard or the unit runner"),
         "{}",
         err.message
     );
@@ -79,7 +79,7 @@ fn a_projection_with_an_unpaired_surrogate_is_refused_as_that_and_not_as_not_jso
                     file.display()
                 )) && err
                     .message
-                    .contains("written by the dashboard, cohostctl or the unit runner")
+                    .contains("written by the dashboard or the unit runner")
                     && !err.message.contains("not JSON"),
                 "{}",
                 err.message

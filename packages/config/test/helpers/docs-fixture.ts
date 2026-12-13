@@ -159,7 +159,7 @@ run = "x"
 [tasks.app] # cohost
 run = "x"
 
-[tasks.cohostctl]
+[tasks."bus:tail"]
 run = "x"
 
 [tasks."dev:chat"]
@@ -195,7 +195,7 @@ export function baseFiles(): Record<string, string> {
   return {
     "package.json": JSON.stringify({ devDependencies: { "beautiful-mermaid": "1.1.3", vitepress: "1.6.4" } }),
     "mise.toml": MISE_TOML,
-    "docs/intent/config/config-specs.md": "# config specs\n\n- [x] **CFG-ENV-011**: Not this line: `NOT_LISTED`.\n- [ ] **CFG-ENV-012**: The system shall read from the environment only `COHOST_ISOLATION` (CFG-ISO-007), `CONFIG_DIR` and `COHOST_TEST_ENV` (`mise run config:get` is no variable).\n",
+    "docs/intent/config/config-specs.md": "# config specs\n\n- [x] **CFG-ENV-011**: Not this line: `NOT_LISTED`.\n- [ ] **CFG-ENV-012**: The system shall read from the environment only `COHOST_ISOLATION` (CFG-ISO-007), `CONFIG_DIR` and `COHOST_TEST_ENV` (`lower_case` is no variable).\n",
     "docker-compose.yml": `services:\n  redis:\n    ports: ["127.0.0.1:6379:6379"]\n  models:\n    ports: ["127.0.0.1:\${OLLAMA_PORT:-11434}:11434"]\n`,
     "config/config.example.yaml": `llm:\n  provider: x\n  openai:\n    base_url: y\nmouth:\n  outputs:\n    discord:\n      gain_db: 1\n  list:\n    - a: 1\n      b: 2\n`,
     "packages/bus/src/events.ts": `export const EventPayloads = {\n  "chat.message": z.object({\n    text: z.string(),\n  }),\n  "speech.heard": z.object({}),\n} as const;\n`,

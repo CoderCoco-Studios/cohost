@@ -26,7 +26,7 @@ start (`CTX-THINK-EVT-001`), so nothing published while the cortex was down or w
 for its backend is delivered: a stale `attention.focus` must never trigger an LLM
 call and a late `brain.say`. Delivery across a restart is at-most-once (event-bus).
 The control plane's `fresh` start, cortex's default manifest mode
-(`packages/control/src/manifest.ts`), resets the group as well; `latest` makes a
+(`crates/cohost-control/src/manifest.rs`), resets the group as well; `latest` makes a
 plain crash or container restart behave the same.
 
 `ready` is reported once the `cortex` group exists (`CTX-THINK-START-003`): `startCortex`

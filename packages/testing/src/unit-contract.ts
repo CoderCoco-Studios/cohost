@@ -1,12 +1,13 @@
 /**
  * Per-unit contract checks shared by each service's `contract.test.ts` and the derived-lists test: the entry-file
- * check (MOD-MAN-009) and the declared-sections check (MOD-MAN-011). The manifest is loaded from the built control
- * package by path so no service needs a dependency on it.
+ * check (MOD-MAN-009) and the declared-sections check (MOD-MAN-011). The manifest is read from the file the control
+ * plane's crate generates, so no service needs a dependency on it.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { manifestUnits } from "./boot-projection.js";
 import { parseConfigText, safeParseSectionAt, sectionExists } from "@cohost/config";
 
 const repoPath = (rel: string): string => fileURLToPath(new URL(`../../../${rel}`, import.meta.url));
@@ -33,8 +34,7 @@ export function entryProblem(id: string): string | undefined {
 interface Unit { id: string; config: readonly string[] }
 
 async function manifestUnit(id: string): Promise<Unit> {
-  const mod = (await import(pathToFileURL(repoPath("packages/control/dist/manifest.js")).href)) as { SERVICE_MANIFEST: (Unit & { pnpmFilter?: string })[] };
-  const u = mod.SERVICE_MANIFEST.find((s) => s.id === id && s.pnpmFilter);
+  const u = manifestUnits<Unit>().find((s) => s.id === id && s.pnpmFilter);
   assert.ok(u, `${id} is not a unit of the manifest`);
   return u;
 }

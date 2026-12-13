@@ -56,8 +56,8 @@ export class BearerChecker {
 
 /**
  * Why `CONTROL_TOKEN` stops a program (STORE-TOK-005): its own process environment defines it with a value that is not empty after
- * trimming. Names the environment, never the value; undefined when it does not. No file is read. The control plane, the dashboard's
- * recovery check and `mise run dashboard:unlock` all refuse with this text.
+ * trimming. Names the environment, never the value; undefined when it does not. No file is read. The unit runner refuses with this text, as
+ * the app does.
  */
 // @spec STORE-TOK-005
 export function controlTokenRefusal(env: NodeJS.ProcessEnv = process.env): string | undefined {

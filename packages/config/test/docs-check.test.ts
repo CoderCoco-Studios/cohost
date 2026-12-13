@@ -500,7 +500,7 @@ const FP = "docs/guide/troubleshooting.md";
 
 // @spec DOCS-FACT-001
 test("mise run and mise watch in shell fences must name a task mise.toml defines", () => {
-  passes(check({ [FP]: shellPage("mise run app\nmise run build\nmise run cohostctl -- status\nmise run cohostctl status\nmise r test\nmise run --jobs 2 app\nmise run example:hook-server:py\nmise install\nmise trust\nmise exec -- node -v") }));
+  passes(check({ [FP]: shellPage("mise run app\nmise run build\nmise run bus:tail -- --replay 5\nmise run bus:tail --replay 5\nmise r test\nmise run --jobs 2 app\nmise run example:hook-server:py\nmise install\nmise trust\nmise exec -- node -v") }));
   passes(check({ [FP]: shellPage("mise watch --restart dev:chat\nmise watch --restart dev:<service>\nmise run dev:<service>\nmise watch --restart dev:chat ::: dev:cortex\nmise run dev:chat ::: dev:cortex\nmise watch -t dev:chat") }));
   fails(check({ [FP]: shellPage("mise run apps") }), /troubleshooting\.md:11.*DOCS-FACT-001.*mise run apps.*apps/);
   fails(check({ [FP]: shellPage("PORT=4000 mise run nope") }), /DOCS-FACT-001.*nope/);
@@ -557,7 +557,7 @@ test("the environment page names every variable config CFG-ENV-012 lets cohost r
   passes(check({ "docs/advanced/reference/env.md": env.replace("- `COHOST_TEST_ENV`\n", "- `COHOST_TEST_ENV=1`\n") }));
   // only the CFG-ENV-012 line counts, and a lower-case code span on it is no variable
   const r = check({});
-  assert.doesNotMatch(r.out + r.err, /NOT_LISTED|config:get/);
+  assert.doesNotMatch(r.out + r.err, /NOT_LISTED|lower_case/);
   fails(check({ "docs/intent/config/config-specs.md": "# config specs\n" }), /config-specs\.md.*DOCS-FACT-003.*CFG-ENV-012/);
 });
 

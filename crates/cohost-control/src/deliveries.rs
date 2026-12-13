@@ -45,7 +45,7 @@ pub fn read_deliveries(root: &Path) -> BTreeMap<String, DeliveryRecord> {
         .collect()
 }
 
-/// Rewrites the whole record with mode 0600 through a temporary file and a rename: the dashboard and `cohostctl deliver` both write it.
+/// Rewrites the whole record with mode 0600 through a temporary file and a rename: a lifecycle action and the app's re-delivery both write it.
 // @spec STORE-DLV-003
 pub fn write_deliveries(
     root: &Path,

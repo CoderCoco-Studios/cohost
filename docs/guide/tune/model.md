@@ -18,7 +18,7 @@ The words your co-host says are written by a [language model](../../start/glossa
 
 Which model answers is the setting `llm.provider`, in the **Language model** section of the dashboard's **Settings** screen. The model's name goes in `llm.model`, written the way that provider names it. Credentials such as API keys are set apart from the other settings: on the Settings screen they have a masked field marked **Set** or **Not set**, and from a terminal `mise run config:secret -- <path>` asks for one without showing it. Both store it encrypted in the [settings store](../operate/settings.md#where-your-settings-live); it never goes in a file.
 
-Each recipe below is a few `mise run config:set -- <path> <value>` lines and, for a hosted model, one or two `mise run config:secret` lines. Type the same values on the Settings screen if you prefer. [Changing a setting](../operate/settings.md#changing-a-setting) has the details.
+Each recipe below is a few settings and, for a hosted model, one or two credentials, all in that section of the Settings screen. [Changing a setting](../operate/settings.md#changing-a-setting) has the details.
 
 | `llm.provider` | What it is | Credential |
 | --- | --- | --- |
@@ -31,15 +31,7 @@ Two things stay local whatever you choose. The [embeddings](../../start/glossary
 
 What does leave the machine with a hosted choice is the text the co-host's brain sends to the model: the prompt with recent chat, memories and the [personality](personality.md), and the reflection pass after a stream.
 
-A change applies when the parts that read the `llm` section next start, so restart them. Each is one command:
-
-```bash
-mise run cohostctl restart cortex
-mise run cohostctl restart memory
-mise run cohostctl restart salience
-mise run cohostctl restart affect
-mise run cohostctl restart eyes
-```
+A change applies when the parts that read the `llm` section next start, so restart them from the Services screen: `cortex`, `memory`, `salience` and `affect`.
 
 Restart `eyes` too when it describes the screen with a hosted provider (`vision.provider` `openai`, `anthropic` or `bedrock`), because it then uses the same keys.
 
@@ -57,14 +49,10 @@ The same goes for pictures: a model for [vision](#pictures-for-the-vision-model)
 
 ## Local GPU (the default)
 
-```bash
-mise run config:set -- llm.provider ollama
-mise run config:set -- llm.model "qwen2.5:7b-instruct-q4_K_M"
-# 12 GB of VRAM or more:
-mise run config:set -- llm.model "qwen2.5:14b-instruct-q4_K_M"
-```
+- `llm.provider`: `ollama`
+- `llm.model`: `qwen2.5:7b-instruct-q4_K_M`, or with 12 GB of VRAM or more `qwen2.5:14b-instruct-q4_K_M`
 
-The stack's `models` one-shot downloads the model `llm.model` names on Launch. Pick a size to match your card's video memory (VRAM). The first model suits an 8 GB card; run only the line for your card. To upgrade your card later, set `llm.model` again, press **Launch** and restart the services above. Nothing else changes. The first download is several gigabytes, so give it a few minutes.
+The stack's `models` one-shot downloads the model `llm.model` names on Launch. Pick a size to match your card's video memory (VRAM). The first model suits an 8 GB card. To upgrade your card later, set `llm.model` again, press **Launch** and restart the services above. Nothing else changes. The first download is several gigabytes, so give it a few minutes.
 
 ## A GPU box you rent by the hour
 
@@ -76,40 +64,34 @@ vllm serve meta-llama/Llama-3.3-70B-Instruct --port 8000 --api-key change-me
 
 On your machine, point the co-host at it, with the box's address in place of `<box-ip>`, and store the key:
 
-```bash
-mise run config:set -- llm.provider openai
-mise run config:set -- llm.model meta-llama/Llama-3.3-70B-Instruct
-mise run config:set -- llm.openai.base_url "http://<box-ip>:8000/v1"
-mise run config:secret -- llm.openai.api_key
-```
+- `llm.provider`: `openai`
+- `llm.model`: `meta-llama/Llama-3.3-70B-Instruct`
+- `llm.openai.base_url`: `http://<box-ip>:8000/v1`
+- `llm.openai.api_key`: a credential, typed into its masked field
 
-The last line asks for the key without showing it. Use a real secret instead of `change-me`, and the same one on both sides. A plain `http://` address sends that key and your chat over the open internet; put the box behind HTTPS or an SSH tunnel if it is not on your own network.
+The last line is the key's masked field, which never shows it again. Use a real secret instead of `change-me`, and the same one on both sides. A plain `http://` address sends that key and your chat over the open internet; put the box behind HTTPS or an SSH tunnel if it is not on your own network.
 
 ### A hosted router
 
 The same shape works for hosted routers (OpenRouter, Groq, Together, Fireworks): their base URL, your key, and their model id. For OpenRouter:
 
-```bash
-mise run config:set -- llm.provider openai
-mise run config:set -- llm.model meta-llama/llama-3.3-70b-instruct
-mise run config:set -- llm.openai.base_url "https://openrouter.ai/api/v1"
-mise run config:secret -- llm.openai.api_key
-```
+- `llm.provider`: `openai`
+- `llm.model`: `meta-llama/llama-3.3-70b-instruct`
+- `llm.openai.base_url`: `https://openrouter.ai/api/v1`
+- `llm.openai.api_key`: a credential, typed into its masked field
 
-and type your OpenRouter key at the last line's prompt.
+and type your OpenRouter key into the last line's field.
 
 ## Claude through the Claude API
 
-```bash
-mise run config:set -- llm.provider anthropic
-mise run config:set -- llm.model claude-opus-5-5
-mise run config:set -- llm.claude.effort low
-mise run config:set -- llm.claude.max_tokens 2048
-mise run config:set -- llm.claude.fallbacks true
-mise run config:secret -- llm.claude.api_key
-```
+- `llm.provider`: `anthropic`
+- `llm.model`: `claude-opus-5-5`
+- `llm.claude.effort`: `low`
+- `llm.claude.max_tokens`: `2048`
+- `llm.claude.fallbacks`: `true`
+- `llm.claude.api_key`: a credential, typed into its masked field
 
-The last line asks for your Claude API key (it starts `sk-ant-`). The other `claude` settings tune how Claude answers:
+The last line is your Claude API key (it starts `sk-ant-`). The other `claude` settings tune how Claude answers:
 
 | Key | Meaning |
 | --- | --- |
@@ -121,13 +103,11 @@ The last line asks for your Claude API key (it starts `sk-ant-`). The other `cla
 
 Bedrock bills to your AWS account. In the Bedrock console, enable the model for your region first.
 
-```bash
-mise run config:set -- llm.provider bedrock
-mise run config:set -- llm.model anthropic.claude-opus-5-5
-mise run config:set -- llm.bedrock.region us-east-1
-mise run config:secret -- llm.bedrock.access_key_id
-mise run config:secret -- llm.bedrock.secret_access_key
-```
+- `llm.provider`: `bedrock`
+- `llm.model`: `anthropic.claude-opus-5-5`
+- `llm.bedrock.region`: `us-east-1`
+- `llm.bedrock.access_key_id`: a credential, typed into its masked field
+- `llm.bedrock.secret_access_key`: a credential, typed into its masked field
 
 The two credentials, `llm.bedrock.access_key_id` (it starts `AKIA`) and `llm.bedrock.secret_access_key`, are your AWS access key, and they are the only way Bedrock is given credentials. Set both before you restart anything. With only one set, the services that build the model client (cortex, memory, [salience](../../start/glossary.md#salience) and [affect](../../start/glossary.md#affect)) refuse to start; the Settings screen saves the two together, so it never leaves just one. The stack's [containers](../../start/glossary.md#container) mount no home directory, and no AWS profile or `~/.aws` file is read. Create the key pair for an IAM user that may invoke Bedrock. `llm.bedrock.region` is required with the two keys; set it to the region of the Bedrock endpoint, such as `us-east-1`.
 

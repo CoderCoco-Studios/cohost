@@ -150,7 +150,7 @@
   "stack": {
    "title": "Stack",
    "group": "System",
-   "about": "Whether the containers use your NVIDIA GPU, which speech engine images run and which Docker program is called. The Docker program applies at the next Docker command, the GPU and images at the next command that creates or starts a container (Launch, Rebuild, a service's Start or Restart, cohostctl compose up, mise run infra:up); a save restarts nothing."
+   "about": "Whether the containers use your NVIDIA GPU, which speech engine images run and which Docker program is called. The Docker program applies at the next Docker command, the GPU and images at the next command that creates or starts a container (Launch, Rebuild, a service's Start or Restart, the run of a one-shot); a save restarts nothing."
   },
   "network": {
    "title": "Network",
@@ -990,7 +990,7 @@
    }
   },
   "ears.http.host": {
-   "help": "The network address the http audio source listens on when ears runs on this computer outside Docker. 127.0.0.1 accepts clips only from this computer; 0.0.0.0 accepts them from other devices too. In the stack's container this setting changes nothing: there ears listens on every address of the container and Docker publishes the port on this computer only. Every clip must carry the ears listener key, on this computer too; mise run config:listener-key prints it for a pipe into the program that sends the clip.",
+   "help": "The network address the http audio source listens on when ears runs on this computer outside Docker. 127.0.0.1 accepts clips only from this computer; 0.0.0.0 accepts them from other devices too. In the stack's container this setting changes nothing: there ears listens on every address of the container and Docker publishes the port on this computer only. Every clip must carry the ears listener key, on this computer too; the Store page, under Settings, shows it for copying into the program that sends the clip.",
    "label": "HTTP listen address"
   },
   "ears.http.port": {

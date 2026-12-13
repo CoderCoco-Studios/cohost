@@ -40,16 +40,15 @@ Mock mode means my answers are canned echoes and my voice is silence. Think of i
    <details>
    <summary>Already have Docker and mise?</summary>
 
-   You can skip the installer. Check the system prerequisites, install the project's toolchains and set the control token:
+   You can skip the installer. Check the system prerequisites and install the project's toolchains:
 
    ```bash
    mise run doctor
    mise trust
    mise install
-   mise run config:token
    ```
 
-   The first `mise run` task that opens the settings store creates it, seeded with the defaults, along with the master key, and prints the recovery key once; `mise run config:token` then prints the token once. Save both in your password manager. Run no separate build: each task installs the packages it needs, and the next step builds the bus connection before it starts anything.
+   The app's setup, at its first start, creates the settings store, seeded with the defaults, along with the master key, and sets the control token; it shows the recovery key and the token once. Save both in your password manager. Run no separate build: each task installs the packages it needs, and the next step builds the app before it starts anything.
    </details>
 
 3. Start cohost.

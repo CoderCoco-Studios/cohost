@@ -3,7 +3,7 @@ name = "cohost-control"
 version.workspace = true
 edition = "2024"
 license = "AGPL-3.0-only"
-description = "The control plane's service manifest, controller, runtime and stack control: one implementation shared by the dashboard server and the TypeScript tools (native-core CORE-LAY-001)"
+description = "The control plane's service manifest, controller, runtime and stack control: one implementation, linked by the dashboard server (native-core CORE-LAY-001, CORE-LAY-006)"
 
 [dependencies]
 cohost-bus = { path = "../cohost-bus" }

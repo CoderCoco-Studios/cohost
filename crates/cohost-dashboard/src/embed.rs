@@ -1,6 +1,6 @@
 //! What the library offers the app that embeds it (dashboard-server design, "What the crate offers the app"; DSRV-EMB-001 to -019): the
-//! unlock link on request, the report of a failed start, the notices of entering and leaving config recovery mode, the signal that ended
-//! the run, and the reads of the stored port and the data directory.
+//! unlock link on request, the report of a failed start, the notices of entering and leaving setup mode and config recovery mode, the
+//! signal that ended the run, and the reads of the stored port and the data directory.
 //!
 //! The library ends no process and names no exit status: every end of a run is reported as a value, and what status the process ends with
 //! is the caller's (DSRV-EMB-015).
@@ -72,9 +72,17 @@ impl std::fmt::Display for StartFailure {
 
 impl std::error::Error for StartFailure {}
 
-/// What the caller is told about config recovery mode (DSRV-EMB-007, DSRV-EMB-008).
+/// What the caller is told about the modes that come before normal mode: setup mode and config recovery mode (DSRV-EMB-007,
+/// DSRV-EMB-008, DSRV-EMB-026).
 #[derive(Clone, Debug)]
 pub enum RecoveryNotice {
+    /// The server entered setup mode (DASH-HOST-SETUP-001): told once the listener is bound, with the address and port it is bound to.
+    /// `unlocker` makes app links (DSRV-EMB-025) and refuses an ordinary link, since setup mode can make no session. The mode is left
+    /// when `Left` is told (normal mode started) or `Entered` (the store's check failed after setup was finished).
+    Setup {
+        address: SocketAddr,
+        unlocker: Unlocker,
+    },
     /// The server entered config recovery mode, or its cause changed while it was in the mode: told once the listener is bound, with
     /// the cause that holds then and the address and port the listener is bound to. `unlocker` asks for a link (DSRV-EMB-002,
     /// DSRV-EMB-014).
@@ -83,11 +91,11 @@ pub enum RecoveryNotice {
         address: SocketAddr,
         unlocker: Unlocker,
     },
-    /// Normal mode started after config recovery mode, once its listeners are bound.
+    /// Normal mode started after setup mode or config recovery mode, once its listeners are bound.
     Left,
 }
 
-/// The caller's hook for `RecoveryNotice`s. The notices are queued in the order they happen and the hook is called with them one at a
+/// The caller's hook for `RecoveryNotice`s. A notice of `Setup` follows the rules given here for `Entered`. The notices are queued in the order they happen and the hook is called with them one at a
 /// time on a thread of its own, never under a lock of the library and never on a runtime worker. It may therefore block, take a while,
 /// ask the `Unlocker` for a link, or make a request to the dashboard that is being started, without holding anything up: a slow hook
 /// only delays the notices behind it. A notice of `Entered` that is still queued when config recovery mode ends is dropped, and `Left`
@@ -127,6 +135,8 @@ impl NoticeQueue {
 pub enum UnlockRefused {
     /// The server is in config recovery mode with a cause that leaves it no session key to make a session with (DASH-HOST-RCV-028).
     NoSession(Cause),
+    /// The server is in setup mode, which has no session key to make a session with (DASH-HOST-SETUP-002).
+    Setup,
     /// The mode the unlocker belongs to has ended (recovery mode was left or stopped, or normal mode stopped).
     Ended,
     /// The operating system's random source failed.
@@ -141,6 +151,7 @@ impl std::fmt::Display for UnlockRefused {
                 "no unlock link can be made while the cause of config recovery mode is {}",
                 c.name()
             ),
+            UnlockRefused::Setup => f.write_str("no unlock link can be made in setup mode"),
             UnlockRefused::Ended => {
                 f.write_str("no unlock link can be made: the mode it belongs to has ended")
             }
@@ -318,7 +329,7 @@ pub struct AppResponse {
 /// The answer a handler gives when it has finished.
 pub type AppFuture = Pin<Box<dyn Future<Output = AppResponse> + Send>>;
 
-/// The caller's handler for the paths under `/app/` (DSRV-EMB-003, DSRV-EMB-013): one handler, shared by normal mode's full-surface
-/// listener and config recovery mode's listener. It may be slow or async and is called under no lock of the library, on a task of its
+/// The caller's handler for the paths under `/app/` (DSRV-EMB-003, DSRV-EMB-013, DSRV-EMB-026): one handler, shared by normal mode's
+/// full-surface listener, config recovery mode's listener and setup mode's. It may be slow or async and is called under no lock of the library, on a task of its
 /// own that runs to its end whether or not the client stays; a panic in it is answered as any request's failure (DASH-SRV-HTTP-004).
 pub type AppHandler = Arc<dyn Fn(AppRequest) -> AppFuture + Send + Sync>;

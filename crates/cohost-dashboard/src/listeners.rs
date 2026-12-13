@@ -91,6 +91,8 @@ pub enum Listener {
     FullSurface,
     Lan,
     ConfigRecovery,
+    /// Setup mode's one listener (DSRV-START-025).
+    Setup,
 }
 
 impl std::fmt::Display for Listener {
@@ -99,6 +101,7 @@ impl std::fmt::Display for Listener {
             Listener::FullSurface => "full surface",
             Listener::Lan => "LAN",
             Listener::ConfigRecovery => "config recovery",
+            Listener::Setup => "setup",
         })
     }
 }
@@ -110,7 +113,7 @@ pub struct ListenError {
     pub address: String,
     /// The port.
     pub port: u16,
-    /// Which listener: `full surface`, `LAN` or `config recovery`.
+    /// Which listener: `full surface`, `LAN`, `config recovery` or `setup`.
     pub label: Listener,
     /// The cause, as the operating system gave it.
     pub message: String,
@@ -193,9 +196,11 @@ enum Kind {
     },
     Lan,
     /// Config recovery mode's one listener (DSRV-RCV-003): the full surface's Host rule, an upgrade request served as an ordinary
-    /// one, and the request limits of the LAN listener (DSRV-HTTP-004).
+    /// one, and the request limits of the LAN listener (DSRV-HTTP-004). Setup mode's listener is of this kind too (DSRV-SETUP-001),
+    /// `setup` saying which of the two handlers answers a failed request.
     Recovery {
         loopback: bool,
+        setup: bool,
     },
 }
 
@@ -693,7 +698,9 @@ impl Shared {
     /// listener other machines can reach (DASH-HOST-004, DASH-HOST-009).
     fn host_ok(&self, host: Option<&str>) -> bool {
         match self.kind {
-            Kind::Full { loopback: true } | Kind::Recovery { loopback: true } => host_allowed(host),
+            Kind::Full { loopback: true } | Kind::Recovery { loopback: true, .. } => {
+                host_allowed(host)
+            }
             _ => host_permitted(host, &self.allowed_hosts),
         }
     }
@@ -711,21 +718,19 @@ pub(crate) fn is_app_path(path: &str) -> bool {
 // @spec DSRV-EMB-003, DSRV-EMB-004, DSRV-EMB-012, DSRV-EMB-013, DSRV-EMB-019, DSRV-EMB-021, DSRV-EMB-022
 async fn serve_app(
     app: Option<&AppHandler>,
-    recovery: bool,
+    kind: Kind,
     req: Request<Body>,
     target: crate::guards::Target,
 ) -> Response<Body> {
     let Some(app) = app else {
         return text(StatusCode::NOT_FOUND, "not found");
     };
-    // A failure is answered as any failed request of the mode is: the 500 with its text, or in config recovery mode the 500 of
-    // DASH-HOST-RCV-010 with the generic detail and the error in the log alone.
-    let finish = |path: &str, r| {
-        if recovery {
-            crate::recovery::finish(path, r)
-        } else {
-            crate::routes::finish(path, r)
-        }
+    // A failure is answered as any failed request of the mode is: the 500 with its text, or in config recovery mode and in setup mode
+    // the 500 with the generic detail and the error in the log alone (DASH-HOST-RCV-010).
+    let finish = |path: &str, r| match kind {
+        Kind::Recovery { setup: true, .. } => crate::setup::finish(path, r),
+        Kind::Recovery { setup: false, .. } => crate::recovery::finish(path, r),
+        Kind::Full { .. } | Kind::Lan => crate::routes::finish(path, r),
     };
     let (parts, body) = req.into_parts();
     let read = match crate::body::read_body(&parts.headers, body, crate::body::BODY_LIMIT).await {
@@ -836,13 +841,7 @@ async fn handle(
     }
     let mut req = req.map(|b| Body::new(Tracked::new(b, state.clone())));
     if let Some(t) = app_path {
-        return serve_app(
-            shared.app.as_ref(),
-            matches!(shared.kind, Kind::Recovery { .. }),
-            req,
-            t,
-        )
-        .await;
+        return serve_app(shared.app.as_ref(), shared.kind, req, t).await;
     }
     // What the `/ws` socket needs to know of the listener it arrived on (DASH-SET-FEED-011, DSRV-LAY-002).
     req.extensions_mut().insert(WsListener {
@@ -1001,9 +1000,9 @@ pub async fn start_listeners_with_app(
     })
 }
 
-/// What config recovery mode's listener serves and where (DSRV-RCV-003).
+/// What config recovery mode's listener, or setup mode's, serves and where (DSRV-RCV-003).
 pub struct RecoveryListenerOptions {
-    /// The recovery handler's router (`recovery::Recovery::router`).
+    /// The handler's router (`recovery::Recovery::router`, `setup::Setup::router`).
     pub router: Router,
     /// The full-surface address (DASH-SRV-CTRL-003).
     pub bind: String,
@@ -1014,7 +1013,7 @@ pub struct RecoveryListenerOptions {
     pub timeouts: Timeouts,
 }
 
-/// Config recovery mode's one listener.
+/// The one listener of config recovery mode or of setup mode.
 pub struct RecoveryListener {
     pub addr: SocketAddr,
     stop: watch::Sender<bool>,
@@ -1043,17 +1042,39 @@ pub async fn start_recovery_listener_with_app(
     o: RecoveryListenerOptions,
     app: Option<AppHandler>,
 ) -> Result<RecoveryListener, ListenError> {
+    start_one_listener(o, app, Listener::ConfigRecovery).await
+}
+
+/// Binds setup mode's listener and serves its handler (`setup::Setup::router`): the listener kind of config recovery mode
+/// (DSRV-RCV-003), named `setup` in the error of a port that cannot be bound (DSRV-START-025), with the caller's handler for the paths
+/// under `/app/` (DSRV-EMB-026).
+// @spec DSRV-SETUP-001, DSRV-START-025, DSRV-EMB-026, DASH-HOST-SETUP-001, DASH-HOST-SETUP-002
+pub async fn start_setup_listener(
+    o: RecoveryListenerOptions,
+    app: Option<AppHandler>,
+) -> Result<RecoveryListener, ListenError> {
+    start_one_listener(o, app, Listener::Setup).await
+}
+
+async fn start_one_listener(
+    o: RecoveryListenerOptions,
+    app: Option<AppHandler>,
+    label: Listener,
+) -> Result<RecoveryListener, ListenError> {
     let loopback = is_loopback(&o.bind);
-    let listener = bind(Some(&o.bind), o.port, Listener::ConfigRecovery).await?;
+    let listener = bind(Some(&o.bind), o.port, label).await?;
     let addr = listener.local_addr().map_err(|e| ListenError {
         address: o.bind.clone(),
         port: o.port,
-        label: Listener::ConfigRecovery,
+        label,
         message: e.to_string(),
     })?;
     let shared = Arc::new(Shared {
         app,
-        kind: Kind::Recovery { loopback },
+        kind: Kind::Recovery {
+            loopback,
+            setup: label == Listener::Setup,
+        },
         lan_pages: LanPages::default(),
         router: o.router,
         allowed_hosts: o.allowed_hosts,

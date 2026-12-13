@@ -46,3 +46,13 @@ export function readSectionText(dataDir: string, path: string): string | undefin
   `, file(dataDir), path], { encoding: "utf8" });
   return out === "" ? undefined : out.slice(1);
 }
+
+/** Removes the control token's verifier, as a store that was never given a token holds none (settings-store STORE-TOK-002). */
+export function dropVerifier(dataDir: string): void {
+  execFileSync(process.execPath, ["-e", `
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(process.argv[1], { timeout: 5000 });
+    db.exec("DELETE FROM meta WHERE key = 'token_verifier'");
+    db.close();
+  `, file(dataDir)], { stdio: ["ignore", "ignore", "inherit"] });
+}

@@ -1,5 +1,6 @@
 //! The gate and the unlock routes (DASH-SRV-CTRL-011, DASH-SHELL-UNL-002 to -008, DASH-SHELL-OWN-001 to -006): the one function that
-//! decides every control-token gate, the session cookie, the owner session, the unlock nonces and their three routes.
+//! decides every control-token gate, in setup mode, in config recovery mode and in normal mode, the session cookie, the owner
+//! session, the unlock nonces and their three routes.
 use crate::guards::{Target, host_text, is_state_changing, latin1, origin_allowed, origin_text};
 use crate::routes::Fail;
 use axum::body::Body;
@@ -425,13 +426,15 @@ pub const BAD_LINK_PAGE: &str = r##"<!doctype html>
 
 /// Where the gate reads the verifier and the session key from: the open settings store, or, in config recovery mode, which has no open
 /// store, a read-only look at the store file and the session key its handler read while the stored settings alone were invalid
-/// (DSRV-RCV-005).
+/// (DSRV-RCV-005), or, in setup mode, nowhere: no bearer and no session cookie counts there, so the owner session alone passes
+/// (DASH-HOST-SETUP-009).
 enum Backing {
     Store(Arc<Mutex<Store>>),
     Recovery {
         data_dir: PathBuf,
         session: SessionCell,
     },
+    Setup,
 }
 
 /// The session key config recovery mode can use now: set by the handler's check, empty whenever the master key cannot be used
@@ -477,6 +480,17 @@ impl Gate {
         }
     }
 
+    /// The gate of setup mode: the owner session alone passes it. It reads no verifier and no session key, so a bearer is refused
+    /// without a check, even once the setup screen has set a token, and no session cookie counts (DASH-HOST-SETUP-009).
+    // @spec DASH-SRV-CTRL-011, DASH-HOST-SETUP-009
+    pub fn for_setup(owner: OwnerKey) -> Self {
+        Gate {
+            backing: Backing::Setup,
+            checker: Arc::new(BearerChecker::new()),
+            owner,
+        }
+    }
+
     /// The owner key this gate judges an owner session by.
     pub fn owner_key(&self) -> &OwnerKey {
         &self.owner
@@ -501,6 +515,8 @@ impl Gate {
                     .await
                     .map_err(|e| StoreError::new("internal", e.to_string()))?
             }
+            // Setup mode checks no bearer: nothing is read and no check is submitted.
+            Backing::Setup => return Ok(BearerResult::Bad),
         };
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.checker.submit(verifier, token.to_string(), move |r| {
@@ -534,6 +550,7 @@ impl Gate {
                     .flatten()
             }
             Backing::Recovery { session, .. } => session.get(),
+            Backing::Setup => None,
         }
     }
 

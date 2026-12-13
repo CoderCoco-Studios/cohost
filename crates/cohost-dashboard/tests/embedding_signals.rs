@@ -208,6 +208,36 @@ async fn a_signal_in_recovery_mode_closes_its_listener_and_ends_the_run_reportin
     }
 }
 
+// @spec DASH-HOST-SETUP-010, DSRV-START-025, DSRV-EMB-009
+#[tokio::test]
+async fn a_signal_in_setup_mode_closes_its_listener_and_ends_the_run_reporting_which_signal_it_was()
+{
+    let _one = ONE_AT_A_TIME.lock().await;
+    for signal in BOTH {
+        let rig = rig(false);
+        // A store that can be used and holds no control token: the start runs setup mode.
+        let db =
+            rusqlite::Connection::open(cohost_store::paths::store_file(&rig.paths.data)).unwrap();
+        assert_eq!(
+            db.execute("DELETE FROM meta WHERE key = 'token_verifier'", [])
+                .unwrap(),
+            1
+        );
+        drop(db);
+        let shutdown = Shutdown::os().unwrap();
+        let starting = tokio::spawn(start_dashboard(rig.start_options(shutdown)));
+        rig.log.until(|t| t.contains("setup mode: ")).await;
+        assert!(!rig.port_is_free(), "setup mode listens");
+        raise(signal);
+        match starting.await.unwrap() {
+            Started::Stopped(got) => assert_eq!(got, Some(signal)),
+            Started::Failed(f) => panic!("failed: {}", f.message),
+            Started::Running(_) => panic!("ran"),
+        }
+        assert!(rig.port_is_free(), "the listener was closed");
+    }
+}
+
 // @spec DSRV-EMB-009, DSRV-EMB-015
 #[tokio::test]
 async fn a_signal_in_normal_mode_ends_the_run_after_the_stop_reporting_which_signal_it_was() {

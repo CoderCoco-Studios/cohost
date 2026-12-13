@@ -414,7 +414,7 @@ fn exit_of(signal: Option<Signal>, clean: bool) -> i32 {
     exit_status(stop, clean)
 }
 
-/// The app's address of the full-surface listener of recovery mode, as the window shows it.
+/// The app's address of the one listener of recovery mode or setup mode, as the window shows it.
 fn recovery_url(address: std::net::SocketAddr) -> String {
     window_url(Some(&address.ip().to_string()), address.port())
 }
@@ -735,6 +735,14 @@ impl Loop {
                     address: recovery_url(address),
                 });
             }
+            // Setup mode is treated as recovery mode is (DESK-WIN-008): its unlocker makes the app links, its address is the window's.
+            Event::Notice(RecoveryNotice::Setup { address, unlocker }) => {
+                self.shared.set_unlocker(unlocker.clone());
+                self.unlocker = Some(unlocker);
+                self.step(Input::SetupEntered {
+                    address: recovery_url(address),
+                });
+            }
             Event::Notice(RecoveryNotice::Left) => self.step(Input::Left),
             Event::Attempt(Ok(window)) => {
                 self.raiser.set(Some(window.clone()));
@@ -871,7 +879,11 @@ impl Loop {
                             Err(UnlockRefused::Random(e)) => {
                                 (self.say)(&format!("cannot make an unlock link: {e}"));
                             }
-                            Err(UnlockRefused::NoSession(_) | UnlockRefused::Ended) => {}
+                            Err(
+                                UnlockRefused::NoSession(_)
+                                | UnlockRefused::Setup
+                                | UnlockRefused::Ended,
+                            ) => {}
                         }
                     }
                 }

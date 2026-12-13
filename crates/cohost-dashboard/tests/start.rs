@@ -5,6 +5,7 @@
 mod common;
 mod recovery_site;
 use cohost_dashboard::args::DashboardFlags;
+use cohost_dashboard::embed::RecoveryNotice;
 use cohost_dashboard::feed::FeedConfig;
 use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
 use cohost_dashboard::recovery::NoticeSink;
@@ -24,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
+use tokio::sync::mpsc::UnboundedReceiver;
 
 /// A terminal that wakes a waiter on every write: a test waits for a line instead of sleeping.
 #[derive(Default)]
@@ -210,6 +212,22 @@ impl Rig {
         )
     }
 
+    /// The options of a start whose mode notices a test reads.
+    fn start_told(
+        &self,
+    ) -> (
+        StartOptions,
+        ShutdownTrigger,
+        UnboundedReceiver<RecoveryNotice>,
+    ) {
+        let (mut o, trigger) = self.start_options();
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        o.on_recovery = Some(Arc::new(move |notice| {
+            let _ = tx.send(notice);
+        }));
+        (o, trigger, rx)
+    }
+
     async fn start(&self) -> Started {
         start_dashboard(self.start_options().0).await
     }
@@ -234,8 +252,6 @@ impl Rig {
 }
 
 type Set = fn(&mut Options, PathBuf);
-
-const NO_TOKEN: &str = "the dashboard cannot start: the settings store holds no control token: run mise run config:token (or mise run config:token -- --stdin with your own) and keep the token in your password manager";
 
 /// The failure a start reported to its caller; the library names no exit status (DSRV-EMB-015), so a test asserts the report.
 fn failed(s: Started) -> StartFailure {
@@ -356,6 +372,18 @@ async fn a_control_token_in_the_environment_is_refused_with_nothing_bound_and_a_
     assert!(rig.port_is_free());
     assert_eq!(rig.out.text(), "", "no unlock line");
 
+    // The same with a store that holds no verifier: refused before setup mode binds.
+    let rig = usable_with(false, |_| {});
+    let (mut o, _t) = rig.start_options();
+    o.env = Some(BTreeMap::from([(
+        "CONTROL_TOKEN".to_string(),
+        value.to_string(),
+    )]));
+    failed(start_dashboard(o).await);
+    assert!(rig.fatals()[0].contains("CONTROL_TOKEN is set in the environment"));
+    assert!(!rig.log.messages().iter().any(|m| m == SETUP_MODE));
+    assert!(rig.port_is_free());
+
     // A `.env` in the workspace root that defines one is read by nobody.
     let rig = usable();
     std::fs::create_dir_all(&rig.root).unwrap();
@@ -367,34 +395,260 @@ async fn a_control_token_in_the_environment_is_refused_with_nothing_bound_and_a_
     running.handle.stop().await;
 }
 
-// @spec DASH-SRV-CTRL-002, STORE-TOK-005, DSRV-START-003
-#[tokio::test]
-async fn a_store_that_holds_no_token_verifier_is_refused_before_anything_binds_in_both_modes() {
-    let rig = usable_with(false, |_| {});
-    let f = failed(rig.start().await);
-    assert_eq!(f.message, NO_TOKEN, "the failure carries what was logged");
-    assert!(f.listeners.is_empty());
-    assert_eq!(rig.fatals(), vec![NO_TOKEN.to_string()]);
-    assert!(rig.port_is_free());
+/// The warning setup mode logs when it starts (DASH-HOST-SETUP-001).
+const SETUP_MODE: &str = "setup mode: no control token is set; finish setup in the app's window";
 
-    let rig = damaged(Cause::Invalid, false);
-    failed(rig.start().await);
-    assert_eq!(rig.fatals(), vec![NO_TOKEN.to_string()]);
-    assert!(
-        rig.port_is_free(),
-        "a broken store with no verifier is refused before recovery mode binds"
+/// The owner's session of a start in setup mode or recovery mode: the cookie an app link of the mode's notice gives, and the
+/// `Origin` its writes carry.
+struct Owner {
+    port: u16,
+    cookie: String,
+    origin: String,
+}
+
+impl Owner {
+    /// Waits for the next notice of a mode and opens an app link of it.
+    async fn of(rig: &Rig, told: &mut UnboundedReceiver<RecoveryNotice>) -> Owner {
+        let notice = tokio::time::timeout(Duration::from_secs(30), told.recv())
+            .await
+            .expect("a notice within 30 s")
+            .expect("the sender lives with the start");
+        let unlocker = match notice {
+            RecoveryNotice::Setup { unlocker, .. } | RecoveryNotice::Entered { unlocker, .. } => {
+                unlocker
+            }
+            RecoveryNotice::Left => panic!("the mode was left"),
+        };
+        let link = unlocker.app_link().unwrap();
+        let path = &link[link.find("/unlock").unwrap()..];
+        let opened = raw(rig.port, "GET", path, &[], b"").await;
+        assert_eq!(opened.status, 303, "{}", opened.text());
+        let cookie = opened
+            .all("set-cookie")
+            .iter()
+            .find(|c| c.starts_with("cohost_owner="))
+            .map(|c| c.split(';').next().unwrap().to_string())
+            .expect("the owner cookie");
+        Owner {
+            port: rig.port,
+            cookie,
+            origin: format!("http://127.0.0.1:{}", rig.port),
+        }
+    }
+
+    async fn post(&self, path: &str, body: &Value) -> common::Resp {
+        raw(
+            self.port,
+            "POST",
+            path,
+            &[
+                ("content-type", "application/json"),
+                ("cookie", &self.cookie),
+                ("origin", &self.origin),
+            ],
+            body.to_string().as_bytes(),
+        )
+        .await
+    }
+}
+
+/// Whether the control token passes the gate of the normal dashboard on `port`.
+async fn token_unlocks(port: u16) -> bool {
+    let a = auth();
+    let r = raw(
+        port,
+        "POST",
+        "/unlock/link",
+        &[(a[0].0, a[0].1.as_str())],
+        b"",
+    )
+    .await;
+    assert!(r.status == 200 || r.status == 401, "{}", r.text());
+    r.status == 200
+}
+
+// @spec DASH-HOST-SETUP-001, DASH-HOST-SETUP-005, DASH-SRV-CTRL-002, DSRV-START-003, STORE-APP-002
+#[tokio::test]
+async fn a_usable_store_that_holds_no_token_verifier_starts_setup_mode_and_finishing_it_goes_on_to_normal_operation()
+ {
+    let rig = Arc::new(usable_with(false, |_| {}));
+    let (start, _t, mut told) = rig.start_told();
+    let running = tokio::spawn(start_dashboard(start));
+    let owner = Owner::of(&rig, &mut told).await;
+    assert_eq!(rig.fatals(), Vec::<String>::new(), "no refusal");
+    let warned: Vec<Value> = warnings(&rig)
+        .into_iter()
+        .filter(|e| e["msg"] == SETUP_MODE)
+        .collect();
+    assert_eq!(warned.len(), 1, "{}", rig.log.text());
+    assert_eq!(
+        warned[0]["url"],
+        json!(format!("http://127.0.0.1:{}", rig.port))
     );
+    assert_eq!(rig.out.text(), "", "nothing is printed");
+    let messages = rig.log.messages();
     assert!(
-        !rig.log
+        !messages
+            .iter()
+            .any(|m| m.starts_with("dashboard online: ") || m.starts_with("config recovery mode")),
+        "{messages:?}"
+    );
+    // The mode is not left before a token is set.
+    assert_eq!(owner.post("/setup/finish", &json!({})).await.status, 409);
+    assert!(!running.is_finished());
+    let set = owner.post("/setup/token", &json!({"token": TOKEN})).await;
+    assert_eq!(set.status, 200, "{}", set.text());
+    let done = owner.post("/setup/finish", &json!({})).await;
+    assert_eq!(done.status, 200, "{}", done.text());
+    assert_eq!(json_of(&done), json!({"ok": true}));
+    let Started::Running(running) = running.await.unwrap() else {
+        panic!("{}", rig.log.text());
+    };
+    assert_eq!(
+        running.handle.full_addr().port(),
+        rig.port,
+        "normal operation listens where setup mode did"
+    );
+    let messages = rig.log.messages();
+    let finished = messages.iter().position(|m| m == "setup is finished");
+    let online = messages
+        .iter()
+        .position(|m| m.starts_with("dashboard online: "));
+    assert!(
+        finished.is_some() && online.is_some() && finished < online,
+        "{messages:?}"
+    );
+    assert!(token_unlocks(rig.port).await, "the token set in setup mode");
+    assert!(!rig.log.text().contains(TOKEN) && !rig.out.text().contains(TOKEN));
+    running.handle.stop().await;
+}
+
+// @spec STORE-APP-002, DASH-HOST-SETUP-001, DSRV-START-003
+#[tokio::test]
+async fn a_start_with_no_store_creates_and_seeds_one_and_runs_setup_mode_setting_no_token_of_its_own()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let port = free_port();
+    let paths = Paths {
+        data: dir.path().join("data"),
+        key: dir.path().join("key/master.key"),
+        dir,
+    };
+    let rig = Arc::new(rig_over(paths, port));
+    // The seed examples of the repository, with the dashboard's ports moved off the defaults.
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config");
+    let seed = rig.root.join("config");
+    std::fs::create_dir_all(&seed).unwrap();
+    for entry in std::fs::read_dir(&examples).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_type().unwrap().is_file() {
+            std::fs::copy(entry.path(), seed.join(entry.file_name())).unwrap();
+        }
+    }
+    let example = std::fs::read_to_string(seed.join("config.example.yaml")).unwrap();
+    assert!(example.contains("\n  port: 3000 ") && example.contains("\n  lan_port: 3001 "));
+    std::fs::write(
+        seed.join("config.example.yaml"),
+        example
+            .replace("\n  port: 3000 ", &format!("\n  port: {port} "))
+            .replace(
+                "\n  lan_port: 3001 ",
+                &format!("\n  lan_port: {} ", free_port()),
+            ),
+    )
+    .unwrap();
+    assert!(!rig.paths.data.exists() && !rig.paths.key.exists());
+
+    let (start, trigger, mut told) = rig.start_told();
+    let running = tokio::spawn(start_dashboard(start));
+    let owner = Owner::of(&rig, &mut told).await;
+    assert_eq!(rig.fatals(), Vec::<String>::new(), "{}", rig.log.text());
+    assert!(rig.log.messages().iter().any(|m| m == SETUP_MODE));
+    assert!(rig.paths.key.exists(), "the key file was made");
+    let state = json_of(&raw(port, "GET", "/setup", &[("cookie", &owner.cookie)], b"").await);
+    assert_eq!(
+        state,
+        json!({"active": true, "owner": true, "tokenSet": false}),
+        "the start set no token of its own"
+    );
+    // Seeded: the stored port is the example's.
+    let stored = json_of(&raw(port, "GET", "/recovery", &[], b"").await);
+    assert_eq!(stored["active"], json!(false));
+    assert_eq!(owner.post("/setup/finish", &json!({})).await.status, 409);
+    trigger.fire();
+    assert_eq!(stopped(running.await.unwrap()), None);
+    let store = Store::open(&{
+        let mut o = cohost_store::store::StoreOptions::new(&rig.paths.data);
+        o.key_file = Some(rig.paths.key.clone());
+        o.seed = false;
+        o.create_key = false;
+        o
+    })
+    .unwrap();
+    assert!(!store.has_verifier().unwrap());
+    assert_eq!(
+        store.sections().unwrap()["dashboard"]["port"],
+        json!(port),
+        "the store was seeded from the examples"
+    );
+}
+
+// @spec DASH-SRV-CTRL-002, DASH-HOST-RCV-028, DSRV-START-003, DSRV-START-004
+#[tokio::test]
+async fn a_broken_store_with_no_verifier_starts_recovery_mode_where_the_owner_alone_repairs_it_and_setup_mode_follows()
+ {
+    let rig = Arc::new(damaged(Cause::Invalid, false));
+    let (start, trigger, mut told) = rig.start_told();
+    let running = tokio::spawn(start_dashboard(start));
+    let owner = Owner::of(&rig, &mut told).await;
+    assert_eq!(rig.fatals(), Vec::<String>::new(), "no refusal");
+    assert!(
+        rig.log
             .messages()
             .iter()
             .any(|m| m.starts_with("config recovery mode"))
     );
+    let state = json_of(&raw(rig.port, "GET", "/recovery", &[], b"").await);
+    assert_eq!(state["gated"], json!(false));
+    // No bearer can be checked, so none passes; the owner session does.
+    let a = auth();
+    let refused = raw(
+        rig.port,
+        "POST",
+        "/recovery/reset-all",
+        &[
+            ("content-type", "application/json"),
+            (a[0].0, a[0].1.as_str()),
+        ],
+        json!({"etag": state["etag"]}).to_string().as_bytes(),
+    )
+    .await;
+    assert_eq!(refused.status, 409, "{}", refused.text());
+    assert_eq!(
+        json_of(&refused)["detail"],
+        json!(cohost_dashboard::recovery::UNGATED_DETAIL)
+    );
+    let fixed = owner
+        .post("/recovery/reset-all", &json!({"etag": state["etag"]}))
+        .await;
+    assert_eq!(fixed.status, 200, "{}", fixed.text());
+    // The store can be used and still holds no verifier: setup mode, on the same port, with the same owner session.
+    let _ = Owner::of(&rig, &mut told).await;
+    assert!(rig.log.messages().iter().any(|m| m == SETUP_MODE));
+    let state = json_of(&raw(rig.port, "GET", "/setup", &[("cookie", &owner.cookie)], b"").await);
+    assert_eq!(
+        state,
+        json!({"active": true, "owner": true, "tokenSet": false})
+    );
+    assert_eq!(rig.fatals(), Vec::<String>::new());
+    trigger.fire();
+    assert_eq!(stopped(running.await.unwrap()), None);
+    assert!(rig.port_is_free());
 }
 
 // @spec DASH-SRV-CTRL-002, DSRV-START-003, DSRV-START-004, DSRV-START-009
 #[tokio::test]
-async fn a_store_left_with_no_verifier_by_a_restore_of_an_older_backup_is_refused_when_recovery_mode_leaves()
+async fn a_store_left_with_no_verifier_by_a_restore_of_an_older_backup_runs_setup_mode_when_recovery_mode_leaves()
  {
     let backup = Arc::new(Mutex::new(String::new()));
     let b = backup.clone();
@@ -416,11 +670,9 @@ async fn a_store_left_with_no_verifier_by_a_restore_of_an_older_backup_is_refuse
     });
     let port = *port.lock().unwrap();
     let rig = Arc::new(rig_over(paths, port));
-    let running = tokio::spawn({
-        let rig = rig.clone();
-        async move { rig.start().await }
-    });
-    rig.log.until(|t| t.contains("config recovery mode")).await;
+    let (start, _t, mut told) = rig.start_told();
+    let running = tokio::spawn(start_dashboard(start));
+    let _ = Owner::of(&rig, &mut told).await;
     let name = backup.lock().unwrap().clone();
     let a = auth();
     let restored = raw(
@@ -435,12 +687,124 @@ async fn a_store_left_with_no_verifier_by_a_restore_of_an_older_backup_is_refuse
     )
     .await;
     assert_eq!(restored.status, 200, "{}", restored.text());
-    failed(running.await.unwrap());
-    assert_eq!(rig.fatals(), vec![NO_TOKEN.to_string()]);
-    assert!(
-        rig.port_is_free(),
-        "the listener was closed before the refusal"
+    let owner = Owner::of(&rig, &mut told).await;
+    assert_eq!(rig.fatals(), Vec::<String>::new(), "no refusal");
+    assert!(rig.log.messages().iter().any(|m| m == SETUP_MODE));
+    // The token of the store that was replaced opens nothing: setup mode checks no bearer.
+    assert_eq!(
+        raw(
+            port,
+            "POST",
+            "/setup/finish",
+            &[(a[0].0, a[0].1.as_str())],
+            b"{}"
+        )
+        .await
+        .status,
+        403
     );
+    let set = owner.post("/setup/token", &json!({"generate": true})).await;
+    assert_eq!(set.status, 200, "{}", set.text());
+    assert_eq!(owner.post("/setup/finish", &json!({})).await.status, 200);
+    let Started::Running(running) = running.await.unwrap() else {
+        panic!("{}", rig.log.text());
+    };
+    assert!(
+        !token_unlocks(port).await,
+        "the old token is not the one setup made"
+    );
+    let made = json_of(&set)["token"].as_str().unwrap().to_string();
+    assert!(!rig.log.text().contains(&made) && !rig.out.text().contains(&made));
+    running.handle.stop().await;
+}
+
+// @spec DASH-HOST-SETUP-010, DSRV-START-025, DSRV-START-010
+#[tokio::test]
+async fn a_shutdown_during_setup_mode_closes_the_listener_and_a_token_already_set_makes_the_next_start_a_normal_one()
+ {
+    let rig = Arc::new(usable_with(false, |_| {}));
+    let (start, trigger, mut told) = rig.start_told();
+    let running = tokio::spawn(start_dashboard(start));
+    let owner = Owner::of(&rig, &mut told).await;
+    let set = owner.post("/setup/token", &json!({"token": TOKEN})).await;
+    assert_eq!(set.status, 200, "{}", set.text());
+    // A connection held open is closed with the listener.
+    let held = tokio::net::TcpStream::connect(("127.0.0.1", rig.port))
+        .await
+        .unwrap();
+    trigger.fire();
+    assert_eq!(stopped(running.await.unwrap()), None);
+    drop(held);
+    assert!(rig.port_is_free(), "the listener is closed");
+    assert_eq!(rig.fatals(), Vec::<String>::new());
+
+    let Started::Running(running) = rig.start().await else {
+        panic!("{}", rig.log.text());
+    };
+    assert!(token_unlocks(rig.port).await);
+    assert_eq!(
+        rig.log
+            .messages()
+            .iter()
+            .filter(|m| *m == SETUP_MODE)
+            .count(),
+        1,
+        "the second start is a normal one"
+    );
+    running.handle.stop().await;
+}
+
+// @spec DSRV-START-025, DASH-HOST-SETUP-001
+#[tokio::test]
+async fn a_port_setup_mode_cannot_bind_is_a_fatal_line_that_reads_setup_and_a_failed_start() {
+    let rig = usable_with(false, |_| {});
+    let squatter = std::net::TcpListener::bind(("127.0.0.1", rig.port)).unwrap();
+    let f = failed(rig.start().await);
+    let fatals = rig.fatals();
+    assert_eq!(fatals.len(), 1, "{fatals:?}");
+    assert!(
+        fatals[0].starts_with(&format!(
+            "dashboard cannot listen on 127.0.0.1:{} (setup): ",
+            rig.port
+        )),
+        "{}",
+        fatals[0]
+    );
+    assert_eq!(f.message, fatals[0]);
+    assert!(!fatals[0].contains("default port"));
+    assert!(!rig.log.messages().iter().any(|m| m == SETUP_MODE));
+    drop(squatter);
+}
+
+// @spec DASH-HOST-SETUP-005, DSRV-START-003, DSRV-START-004
+#[tokio::test]
+async fn a_store_that_fails_its_check_once_setup_is_finished_starts_recovery_mode_instead_of_normal_operation()
+ {
+    let rig = Arc::new(usable_with(false, |_| {}));
+    let (start, trigger, mut told) = rig.start_told();
+    let running = tokio::spawn(start_dashboard(start));
+    let owner = Owner::of(&rig, &mut told).await;
+    let set = owner.post("/setup/token", &json!({"token": TOKEN})).await;
+    assert_eq!(set.status, 200, "{}", set.text());
+    raw_section(&rig.paths.data, "llm", &json!({"temperature": 99}));
+    let done = owner.post("/setup/finish", &json!({})).await;
+    assert_eq!(done.status, 200, "{}", done.text());
+    let _ = Owner::of(&rig, &mut told).await;
+    let messages = rig.log.messages();
+    let finished = messages.iter().position(|m| m == "setup is finished");
+    let recovery = messages
+        .iter()
+        .position(|m| m.starts_with("config recovery mode"));
+    assert!(
+        finished.is_some() && recovery.is_some() && finished < recovery,
+        "{messages:?}"
+    );
+    assert!(!messages.iter().any(|m| m.starts_with("dashboard online: ")));
+    let state = json_of(&raw(rig.port, "GET", "/recovery", &[], b"").await);
+    assert_eq!(state["active"], json!(true));
+    assert_eq!(state["gated"], json!(true), "the token set in setup mode");
+    trigger.fire();
+    assert_eq!(stopped(running.await.unwrap()), None);
 }
 
 // @spec STORE-OUT-002, STORE-PROJ-006, DSRV-START-005, DSRV-START-018

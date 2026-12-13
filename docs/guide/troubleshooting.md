@@ -44,8 +44,8 @@ The full message continues `(...): looked for cohost-bus.linux-x64-gnu.node for 
 
 The terminal shows `the dashboard cannot start:` followed by the reason.
 
-- **Cause:** one of two things. The environment of the shell that started the dashboard defines `CONTROL_TOKEN`, for example from a shell profile: the [control token](../start/glossary.md#control-token) belongs only in your password manager, so the dashboard refuses to start while a copy sits in its environment, and names the variable (never the value). Or the [settings store](../start/glossary.md#settings-store) holds no control token yet. The control plane refuses a `CONTROL_TOKEN` in its own environment the same way, before it starts any container.
-- **Fix:** for a `CONTROL_TOKEN` in the environment, keep the token: run `mise run config:token -- --stdin` and paste it at the hidden prompt, save it in your password manager, then `unset CONTROL_TOKEN` in that shell and remove it from any shell profile that sets it. When no token is set, run `mise run config:token`, which makes one and prints it once: save it. Then start the dashboard again and open the [unlock link](../start/glossary.md#unlock-link) it prints.
+- **Cause:** the environment of the shell that started the dashboard defines `CONTROL_TOKEN`, for example from a shell profile: the [control token](../start/glossary.md#control-token) belongs only in your password manager, so the dashboard refuses to start while a copy sits in its environment, and names the variable (never the value). A [settings store](../start/glossary.md#settings-store) that holds no control token yet is not a refusal: cohost starts on its setup screen, where you set one. The control plane refuses a `CONTROL_TOKEN` in its own environment the same way, before it starts any container.
+- **Fix:** keep the token: save it in your password manager, then `unset CONTROL_TOKEN` in that shell and remove it from any shell profile that sets it. Start cohost again; when the store holds no token yet, choose "Use my own" on the setup screen and enter the one you kept.
 
 ### The dashboard shows Config recovery
 

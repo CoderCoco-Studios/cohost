@@ -14,13 +14,27 @@ function open(answer: unknown) {
 }
 
 // @spec DASH-HOST-RCV-029
-test("the banner shows while the store says the recovery key is unconfirmed, naming the command that prints it and never a key", async () => {
+test("the banner shows while the store says the recovery key is unconfirmed, says where the key is shown on a page that is not the owner's, and names no command and no key", async () => {
   const app = open({ active: false, recoveryKeyUnconfirmed: true });
+  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: true, owner: false } });
   await screen.findByText(TITLE);
-  assert.match(document.body.textContent ?? "", /mise run config:key -- --show/);
+  assert.match(document.body.textContent ?? "", /The key is shown in the cohost app's window, on the machine cohost runs on\./);
+  assert.doesNotMatch(document.body.textContent ?? "", /mise run|config:key/);
   assert.doesNotMatch(document.body.textContent ?? "", /cohost-key-1:/);
   assert.ok(screen.getByRole("button", { name: "I have saved it" }));
   assert.equal(app.fetch.callsTo("GET /recovery").length, 1);
+});
+
+// @spec DASH-HOST-RCV-029
+test("the owner's page is not sent to the app's window for the key", async () => {
+  const app = makeApp();
+  app.fetch.on("GET /recovery", { json: { active: false, recoveryKeyUnconfirmed: true } });
+  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: true, owner: true } });
+  renderApp(<RecoveryKeyBanner />, app);
+  await screen.findByText(TITLE);
+  await waitFor(() => assert.equal(app.fetch.callsTo("GET /services/control").length, 1));
+  await waitFor(() => assert.doesNotMatch(document.body.textContent ?? "", /shown in the cohost app's window/));
+  assert.doesNotMatch(document.body.textContent ?? "", /mise run|config:key/);
 });
 
 // @spec DASH-HOST-RCV-029

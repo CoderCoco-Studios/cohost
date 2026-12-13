@@ -2,3 +2,8 @@
 .recovery-list { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .recovery-list .card-h h2 { overflow-wrap: anywhere; }
 .recovery-list form.row { align-items: flex-end; flex-wrap: wrap; }
+
+/* Setup mode's one screen (DASH-HOST-SETUP-006): its two steps are cards with their own padding. */
+.setup > .card { padding: 16px; margin-top: 16px; }
+.setup .copy-command .field { flex: 1 1 320px; min-width: 0; }
+.setup > .row { margin-top: 16px; }

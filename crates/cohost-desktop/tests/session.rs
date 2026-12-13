@@ -426,6 +426,102 @@ fn recovery_mode_that_ends_while_the_window_is_opening_gives_the_window_a_link_o
     assert_eq!(s.step(Input::Opened), vec![load(NORMAL, 1)]);
 }
 
+const SETUP: &str = "http://127.0.0.1:3002/";
+
+fn setup(a: &str) -> Input {
+    Input::SetupEntered { address: a.into() }
+}
+
+// @spec DESK-WIN-008, DESK-UNL-001, DESK-UNL-003
+#[test]
+fn setup_mode_ready_tries_the_window_once_on_its_address_with_an_app_link() {
+    let mut s = Session::new();
+    assert_eq!(s.step(setup(SETUP)), vec![origin(SETUP), open(SETUP)]);
+    assert_eq!(s.phase(), Phase::Opening);
+    assert_eq!(s.step(Input::Opened), vec![]);
+    assert_eq!(s.phase(), Phase::Windowed);
+}
+
+// @spec DESK-WIN-008, DESK-WIN-006, DESK-UNL-006
+#[test]
+fn the_mode_that_follows_setup_mode_reloads_an_open_window_on_a_fresh_link_of_that_mode() {
+    // Setup is finished and normal mode starts: one load, whichever of the two reports comes first.
+    for left_first in [true, false] {
+        let mut s = Session::new();
+        s.step(setup(SETUP));
+        s.step(Input::Opened);
+        let (first, second) = if left_first {
+            (Input::Left, running(NORMAL))
+        } else {
+            (running(NORMAL), Input::Left)
+        };
+        let mut actions = s.step(first);
+        actions.extend(s.step(second));
+        assert_eq!(
+            actions,
+            vec![origin(NORMAL), load(NORMAL, 1)],
+            "left first: {left_first}"
+        );
+    }
+    // The store fails its check once setup is finished: recovery mode is entered in place of normal mode.
+    let mut s = Session::new();
+    s.step(setup(SETUP));
+    s.step(Input::Opened);
+    assert_eq!(
+        s.step(entered(Cause::Invalid, RECOVERY)),
+        vec![origin(RECOVERY), load(RECOVERY, 1)]
+    );
+    // Recovery mode made the store usable and it holds no token: setup mode is entered from recovery mode.
+    assert_eq!(s.step(setup(SETUP)), vec![origin(SETUP), load(SETUP, 2)]);
+    assert_eq!(s.step(Input::Left), vec![]);
+    assert_eq!(
+        s.step(running(NORMAL)),
+        vec![origin(NORMAL), load(NORMAL, 3)]
+    );
+}
+
+// @spec DESK-WIN-008, DESK-WIN-006
+#[test]
+fn setup_mode_entered_while_the_window_is_still_opening_is_loaded_when_it_has_opened() {
+    let mut s = Session::new();
+    s.step(entered(Cause::Invalid, RECOVERY));
+    assert_eq!(s.step(setup(SETUP)), vec![origin(SETUP)]);
+    assert_eq!(s.step(Input::Opened), vec![load(SETUP, 1)]);
+}
+
+// @spec DESK-HEAD-008, DESK-HEAD-009, DESK-HEAD-010
+#[test]
+fn without_a_window_setup_mode_writes_the_unlock_line_with_the_note_that_it_opens_the_setup_screen()
+{
+    const LINE_SETUP: Action = Action::PrintUnlockLine {
+        only_here: Some(Screen::Setup),
+    };
+    // The window cannot open in setup mode.
+    let mut s = Session::new();
+    s.step(setup(SETUP));
+    assert_eq!(
+        s.step(fail("no display")),
+        vec![warn("no display"), LINE_SETUP]
+    );
+    assert_eq!(s.phase(), Phase::Headless);
+    // Normal mode after setup: a line with no note.
+    assert_eq!(s.step(Input::Left), vec![]);
+    assert_eq!(s.step(running(NORMAL)), vec![origin(NORMAL), LINE]);
+    // Setup mode reported while the app already runs without a window: a fresh line with the note.
+    let mut s = Session::new();
+    s.step(entered(Cause::Invalid, RECOVERY));
+    s.step(fail("no display"));
+    assert_eq!(s.step(setup(SETUP)), vec![origin(SETUP), LINE_SETUP]);
+
+    assert_eq!(Mode::Setup.only_here(), Some(Screen::Setup));
+    let line = Screen::Setup.line();
+    assert_eq!(
+        line,
+        "This link works only in a browser on this machine: it opens the setup screen."
+    );
+    assert!(!line.contains('\n'), "one line");
+}
+
 // @spec DSRV-LOC-007, DSRV-LOC-011
 #[test]
 fn this_test_process_is_not_armed() {

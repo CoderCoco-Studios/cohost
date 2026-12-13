@@ -36,6 +36,7 @@ pub mod routes;
 pub mod secrets;
 pub mod server;
 pub mod settings;
+pub mod setup;
 pub mod stack;
 pub mod stack_record;
 pub mod stack_routes;

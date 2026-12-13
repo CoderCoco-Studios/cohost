@@ -1,7 +1,7 @@
 //! Config recovery mode's request handler (dashboard-server slice 7a, DSRV-RCV-001 to -009): what the server answers when the settings
 //! store cannot be used, as DASH-HOST-RCV specifies. The routes are the UI, `/health`, `GET /services/control`, the
-//! unlock routes, `GET /recovery`, the seven recovery writes and, with the control token, the Stop; every other stack and lifecycle
-//! `POST` is refused (409) and everything else is 503.
+//! unlock routes, `GET /recovery`, `GET /setup`, the seven recovery writes and, behind the gate, the Stop; every other stack and
+//! lifecycle `POST` is refused (409) and everything else is 503.
 //!
 //! The handler resolves no default location (DSRV-RCV-001): the store's directory, its key file, the UI directory, the lifecycle lock and
 //! the stack are all in `RecoveryDeps`, and only the binary's start path (slice 7b) names defaults for them.
@@ -42,8 +42,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::{Notify, OnceCell};
 use tracing::instrument::WithSubscriber;
 
-/// The host commands that fix a store whose verifier cannot be read (DASH-HOST-RCV-028).
-pub const HOST_COMMANDS: &str = "mise run config:restore -- <backup>, mise run config:import -- <export file>, or mise run config:key -- --restore";
+/// What a recovery write and the Stop answer a request that is not the owner's while the store's token verifier cannot be read
+/// (DASH-HOST-RCV-028): no token can be checked, so only the owner session repairs the store.
+pub const UNGATED_DETAIL: &str = "the settings store is too damaged to check a token: it is repaired in the cohost app's window, on the machine cohost runs on";
+/// What `POST /recovery/key` answers a peer that is not local (DASH-HOST-RCV-026).
+pub const KEY_ELSEWHERE_DETAIL: &str = "the recovery key is accepted only from the machine cohost runs on: enter it in the cohost app's window, or in a browser on that machine";
 /// The cap on a `POST /recovery/import` body, which carries a whole export (DASH-SRV-HTTP-015).
 pub const IMPORT_LIMIT: usize = 1024 * 1024;
 /// What `POST /recovery/discard-credentials` needs typed (DASH-HOST-RCV-027).
@@ -343,7 +346,6 @@ pub struct RecoveryDeps {
     /// The lifecycle lock the Stop takes (DASH-HOST-STACK-009), over a directory its caller names.
     pub lock: Arc<LifecycleLock>,
     pub stack: Arc<dyn StopAll>,
-    pub notice: NoticeSink,
     /// Called once a response that found the store usable has been sent, or its client has gone, and every running Stop was answered.
     pub on_valid: Arc<dyn Fn() + Send + Sync>,
 }
@@ -367,8 +369,14 @@ impl Where {
     }
 }
 
-/// A closure that runs when it is dropped: leaving recovery mode when a response is finished or gone, a Stop answered.
-struct Guard(Option<Box<dyn FnOnce() + Send>>);
+/// A closure that runs when it is dropped: leaving recovery mode or setup mode when a response is finished or gone, a Stop answered.
+pub(crate) struct Guard(Option<Box<dyn FnOnce() + Send>>);
+
+impl Guard {
+    pub(crate) fn new(f: impl FnOnce() + Send + 'static) -> Guard {
+        Guard(Some(Box::new(f)))
+    }
+}
 
 impl Drop for Guard {
     fn drop(&mut self) {
@@ -386,7 +394,7 @@ tokio::task_local! {
 }
 
 /// The response with its body holding `guards`: they drop when the body is sent to its end or dropped (the client gone).
-fn guarded(resp: Response, guards: Vec<Guard>) -> Response {
+pub(crate) fn guarded(resp: Response, guards: Vec<Guard>) -> Response {
     let (parts, body) = resp.into_parts();
     let body = body.map_frame(move |f| {
         let _held = &guards;
@@ -780,6 +788,20 @@ impl Recovery {
         Ok(json_reply(StatusCode::OK, &obj(m)))
     }
 
+    /// The gate of a recovery write and of the Stop (DASH-HOST-RCV-003, DASH-HOST-RCV-028): the one gate, except that while the
+    /// store's token verifier cannot be read no token can be checked, so only an owner request passes and every other request is
+    /// answered 409, whatever it carries; a request is never let through on another ground.
+    // @spec DASH-HOST-RCV-028, DSRV-RCV-005
+    async fn pass(&self, parts: &Parts) -> Result<Option<Response>, Fail> {
+        let asked = Asked::of(parts);
+        if self.peek().await?.and_then(|p| p.verifier).is_none() {
+            return Ok(
+                (!self.gate.is_owner(&asked)).then(|| detail(StatusCode::CONFLICT, UNGATED_DETAIL))
+            );
+        }
+        pass(&self.gate, &asked, true).await
+    }
+
     /// `POST /stack/stop`: `docker compose stop` through the injected stack, under the lifecycle lock, answered with its result since
     /// this mode has no feed to carry it (DASH-HOST-RCV-019). Recovery mode is not left while it runs.
     // @spec DASH-HOST-RCV-019, DSRV-RCV-002, DSRV-RCV-008
@@ -894,8 +916,12 @@ async fn handle(
     if *method == Method::GET && path == "/recovery" {
         return state(rec).await;
     }
+    // Setup is not active here, and its writes are the owner's alone in every mode (DASH-HOST-SETUP-003, DASH-HOST-SETUP-004).
+    if crate::setup::is_setup_route(&parts, &target) {
+        return crate::setup::handle_outside_setup(&rec.gate, &parts).await;
+    }
     if *method == Method::POST && path == "/stack/stop" {
-        if let Some(refusal) = pass(&rec.gate, &Asked::of(&parts), true).await? {
+        if let Some(refusal) = rec.pass(&parts).await? {
             return Ok(refusal);
         }
         return rec.stop().await;
@@ -1010,17 +1036,8 @@ fn wrong_cause(rec: &Recovery, want: &[Cause]) -> Option<Response> {
 // @spec DASH-HOST-RCV-005, DASH-HOST-RCV-006, DASH-HOST-RCV-007, DASH-HOST-RCV-024, DASH-HOST-RCV-025, DASH-HOST-RCV-026, DASH-HOST-RCV-027, DASH-HOST-RCV-028
 // @spec DSRV-RCV-009, DSRV-RCV-010, DSRV-RCV-011, DASH-SRV-HTTP-015, DASH-SRV-HTTP-018
 async fn write(rec: &Arc<Recovery>, op: &str, parts: &Parts, body: Body) -> Result<Response, Fail> {
-    // A store whose verifier cannot be read (or holds none) is fixed on the host, as the owner's OS user (DASH-HOST-RCV-028).
-    if rec.peek().await?.and_then(|p| p.verifier).is_none() {
-        return Ok(detail(
-            StatusCode::CONFLICT,
-            &format!(
-                "the settings store's token verifier cannot be read, so the dashboard cannot check the control token: fix it on the host with {HOST_COMMANDS}"
-            ),
-        ));
-    }
     // Every recovery write passes the one gate, whatever address the full surface is bound to: no write is exempt (DASH-HOST-RCV-003).
-    if let Some(refusal) = pass(&rec.gate, &Asked::of(parts), true).await? {
+    if let Some(refusal) = rec.pass(parts).await? {
         return Ok(refusal);
     }
     let limit = if op == "import" {
@@ -1300,18 +1317,12 @@ async fn import(rec: &Arc<Recovery>, body: &Json) -> Result<Response, Fail> {
     rec.written("imported").await
 }
 
-/// `key`: the recovery key restores the key file, accepted from this machine only, whatever the Host header says.
+/// `key`: the recovery key restores the key file, accepted from a local peer only (DASH-SHELL-OWN-003: the socket's two addresses,
+/// whatever the Host header says), since the key must not cross the LAN in cleartext.
 // @spec DASH-HOST-RCV-026
 async fn key(rec: &Arc<Recovery>, parts: &Parts, body: &Json) -> Result<Response, Fail> {
-    let peer = parts
-        .extensions
-        .get::<crate::relay_ws::Peer>()
-        .and_then(|p| p.address.as_deref());
-    if !cohost_control::config::is_loopback_peer(peer) {
-        return Ok(detail(
-            StatusCode::FORBIDDEN,
-            "the recovery key is accepted only from this machine: restore it on the host with mise run config:key -- --restore",
-        ));
+    if !crate::access::is_local(&parts.extensions) {
+        return Ok(detail(StatusCode::FORBIDDEN, KEY_ELSEWHERE_DETAIL));
     }
     let Some(key) = body.get("recoveryKey").and_then(store_text) else {
         return Ok(refuse(vec![issue(
@@ -1490,11 +1501,6 @@ mod cause_watch_tests {
                 },
             )),
             stack: Arc::new(NoStack),
-            notice: NoticeSink {
-                is_tty: false,
-                write: Arc::new(|_| {}),
-                warn: Arc::new(|_| {}),
-            },
             on_valid: Arc::new(|| {}),
         });
         let (hook, told) = recorder();

@@ -6,7 +6,7 @@ use cohost_desktop::lifecycle::{DIALOG_DEFAULT, DialogAnswer};
 use cohost_desktop::shell::{CloseAnswer, NavigationAnswer, NewWindowAnswer};
 use common::fake_window::{Op, next_op};
 use common::rig::{FakeOpener, Rig};
-use common::{fix_invalid, raw, raw_body};
+use common::{drop_token, finish_setup, fix_invalid, raw, raw_body};
 use std::time::Duration;
 
 // @spec DESK-WIN-001, DESK-UNL-001, DESK-LAY-007
@@ -708,4 +708,74 @@ async fn the_factory_is_handed_the_webview_directory_below_the_resolved_data_dir
         "a test run's webview directory lies under its temporary directory: {dirs:?}"
     );
     assert_eq!(rig.close_and_finish().await, 0);
+}
+
+// @spec DESK-WIN-008, DESK-UNL-001, DESK-UNL-003, DESK-UNL-006
+#[tokio::test(flavor = "multi_thread")]
+async fn in_setup_mode_the_window_opens_on_an_app_link_of_the_setup_listener_and_loads_normal_mode_when_setup_is_finished()
+ {
+    let mut rig = Rig::new(false);
+    drop_token(&rig.data);
+    rig.start(&[]);
+    let shown = rig.shown().await;
+    assert!(
+        shown.starts_with(&format!("http://127.0.0.1:{}/unlock?n=", rig.port)),
+        "an app link of the setup listener, not a page of the app's own: {shown}"
+    );
+    assert_eq!(rig.window.ops(), vec![Op::Made, Op::Open(shown.clone())]);
+    // The server answered the window's link with the owner cookie alone, which counts as the redemption: the window stays.
+    let owner = rig.owner().await;
+    let again = raw(
+        rig.port,
+        "GET",
+        shown
+            .strip_prefix(&format!("http://127.0.0.1:{}", rig.port))
+            .unwrap(),
+        &[],
+    )
+    .await;
+    assert_eq!(again.status, 400, "the window consumed the link");
+    let state = raw(rig.port, "GET", "/setup", &[("cookie", &owner)]).await;
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&common::body_of(&state)).unwrap(),
+        serde_json::json!({"active": true, "owner": true, "tokenSet": false}),
+        "the window reaches the setup screen with its controls working"
+    );
+    // The `/app/` handler answers in setup mode as in the other modes.
+    assert_eq!(raw(rig.port, "GET", "/app/identity", &[]).await.status, 200);
+    assert_eq!(rig.stderr.text(), "", "no warning: the window is open");
+    assert_eq!(rig.stdout.text(), "", "nothing is printed for a window");
+
+    finish_setup(rig.port, &owner).await;
+    let next = rig.loaded().await;
+    assert!(
+        next.starts_with(&format!("http://127.0.0.1:{}/unlock?n=", rig.port)),
+        "{next}"
+    );
+    assert_ne!(next, shown);
+    assert_eq!(raw(rig.lan_port, "GET", "/health", &[]).await.status, 200);
+    assert_eq!(rig.stdout.text(), "");
+    assert_eq!(rig.stderr.text(), "");
+    assert!(!rig.window.ops().contains(&Op::Close));
+    for link in [&shown, &next] {
+        let nonce = link.rsplit("n=").next().unwrap().to_string();
+        assert!(
+            !rig.everything().contains(&nonce),
+            "the link is in no stream and no log"
+        );
+    }
+    assert!(!rig.everything().contains(common::TOKEN));
+    assert_eq!(rig.close_and_finish().await, 0);
+}
+
+// @spec DESK-WIN-008, DESK-PROC-004
+#[tokio::test(flavor = "multi_thread")]
+async fn a_setup_listener_that_cannot_bind_ends_the_app_with_status_1_and_no_window() {
+    let mut rig = Rig::new(false);
+    drop_token(&rig.data);
+    let _held = common::occupy(rig.port);
+    rig.start(&[]);
+    assert_eq!(rig.finish().await, 1);
+    assert!(!rig.window.ops().iter().any(|o| matches!(o, Op::Open(_))));
+    assert_eq!(rig.stdout.text(), "", "no unlock line");
 }

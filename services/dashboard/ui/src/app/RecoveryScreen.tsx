@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Banner } from "../components/Banner";
 import { Button } from "../components/Button";
 import { PageHeading } from "../components/PageHeading";
@@ -7,6 +7,9 @@ import { FilePicker } from "../components/FilePicker";
 import type { Api, ApiResult } from "../state/api";
 import { useApi } from "../state/hooks";
 import { AccessDialog } from "./AccessDialog";
+import { DashboardWait, movedTo, useDashboardWait, type WaitDeps } from "./dashboardWait";
+
+export { WAIT_NOTICE_AFTER, type PageLocation } from "./dashboardWait";
 
 /** Why the settings store cannot be used (dashboard DASH-HOST-RCV-004). */
 export type RecoveryCause = "damaged-store" | "newer-store" | "missing-key" | "invalid-settings";
@@ -31,25 +34,12 @@ export interface RecoveryState {
   etag?: string;
   problems: RecoveryProblem[];
   backups: RecoveryBackup[];
-  /** False when the token verifier cannot be read: the fix is a host command (DASH-HOST-RCV-028). */
+  /** False when the token verifier cannot be read: only the owner session repairs the store then (DASH-HOST-RCV-028). */
   gated: boolean;
 }
 
 type WriteResult = { ok: true; etag?: string; problems: RecoveryProblem[]; valid: boolean; moved?: true; port?: number };
 
-/** The port the normal dashboard moves to, when the server says it moves; otherwise it comes up where the page is. */
-const movedTo = (r: { moved?: true; port?: number }): { port?: number } => (r.moved && r.port !== undefined ? { port: r.port } : {});
-
-/** Where the page is: the parts the wait for the normal dashboard compares and builds addresses from. */
-export interface PageLocation { protocol: string; hostname: string; port: string }
-
-const defaultReload = (): void => location.reload();
-const defaultNavigate = (url: string): void => location.assign(url);
-/** Resolves when anything answers at `url` (an opaque answer is enough), rejects on a network error. */
-const defaultProbe = async (url: string): Promise<void> => { await fetch(url, { mode: "no-cors", cache: "no-store" }); };
-
-/** Polls that fail before the screen names the address it is waiting for. */
-export const WAIT_NOTICE_AFTER = 10;
 /** What the owner types before the stored credentials are discarded (DASH-HOST-RCV-027). */
 export const DISCARD_CONFIRMATION = "delete credentials";
 
@@ -71,8 +61,8 @@ const CAUSE: Record<RecoveryCause, string> = {
   "invalid-settings": "the stored settings do not pass this build's checks",
 };
 
-/** The host commands that fix a store whose token verifier cannot be read (DASH-HOST-RCV-028). */
-const HOST_COMMANDS = ["mise run config:restore -- <backup>", "mise run config:import -- <export file>", "mise run config:key -- --restore"];
+/** What a page that is not the owner's shows in place of the controls when no token can be checked (DASH-HOST-RCV-028). */
+export const UNGATED = "The settings store is too damaged to check a token: it is repaired in the cohost app's window, on the machine cohost runs on.";
 
 /** What a refused write says, from its `issues` when it has them. */
 function failure(r: Extract<ApiResult<unknown>, { ok: false }>): string {
@@ -85,18 +75,12 @@ function failure(r: Extract<ApiResult<unknown>, { ok: false }>): string {
 /**
  * The screen config recovery mode shows in place of the shell: the cause, Check again, Stop the stack, and by cause the
  * failing keys with Set and Reset (invalid settings), the backups and an import (damaged store), the recovery key and the
- * discard of the credentials (missing key), or the host commands when the token cannot be checked; once the store can be used,
- * a wait for the normal dashboard and a reload.
+ * discard of the credentials (missing key); once the store can be used, a wait for the normal dashboard and a reload. When
+ * the token cannot be checked (`gated` false) the controls are the owner's alone: the app's window keeps them, and its writes
+ * carry the owner session and no bearer; any other page shows where the store is repaired in their place.
  */
 // @spec DASH-HOST-RCV-013, DASH-HOST-RCV-015, DASH-HOST-RCV-021, DASH-HOST-RCV-028
-export function RecoveryScreen({ initial, reload = defaultReload, navigate = defaultNavigate, probe = defaultProbe, here = location, pollMs = 1000 }: {
-  initial: RecoveryState;
-  reload?: () => void;
-  navigate?: (url: string) => void;
-  probe?: (url: string) => Promise<void>;
-  here?: PageLocation;
-  pollMs?: number;
-}) {
+export function RecoveryScreen({ initial, ...wait }: { initial: RecoveryState } & WaitDeps) {
   const api = useApi();
   const [state, setState] = useState(initial);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -104,35 +88,30 @@ export function RecoveryScreen({ initial, reload = defaultReload, navigate = def
   const [busy, setBusy] = useState<string | null>(null);
   // Set once the store can be used: the port the normal dashboard moves to, when the server says it moves (else it comes up here).
   const [valid, setValid] = useState<{ port?: number } | null>(null);
-  const [misses, setMisses] = useState(0);
+  // Whether this page is the owner's (the app's window): asked only when no token can be checked.
+  const [owner, setOwner] = useState<boolean | null>(null);
   const [stopped, setStopped] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
   const [passphrase, setPassphrase] = useState("");
   const [recoveryKey, setRecoveryKey] = useState("");
   const [confirm, setConfirm] = useState("");
 
-  const target = valid?.port !== undefined ? `${here.protocol}//${here.hostname}:${valid.port}/` : undefined;
-  const ownAddress = `${here.protocol}//${here.hostname}${here.port ? `:${here.port}` : ""}/`;
+  const ungated = !state.gated;
+  useEffect(() => {
+    if (!ungated) return;
+    let live = true;
+    void api.controlInfo().then((r) => { if (live) setOwner(r.ok && r.data.owner); });
+    return () => { live = false; };
+  }, [api, ungated]);
+  // The controls work where a token can be checked, and for the owner session where none can.
+  const usable = state.gated || owner === true;
+  // A write of the owner's page carries the owner session alone: a bearer would make it no owner request (DASH-SHELL-OWN-004).
+  const gate = (action: string) => (ungated ? { action } : { auth: "control" as const, action });
 
   // The wait for the normal dashboard: on this origin, until GET /recovery answers inactive, then a reload; on a new port,
   // until anything answers there, then a move to it.
-  useEffect(() => {
-    if (!valid) return;
-    let done = false;
-    const id = setInterval(() => {
-      const tick = target
-        ? probe(`${target}health`).then(() => true, () => false)
-        : api.get<{ active: boolean }>("/recovery").then((r) => r.ok && !r.data.active);
-      void tick.then((up) => {
-        if (done) return;
-        if (!up) { setMisses((m) => m + 1); return; }
-        done = true;
-        clearInterval(id);
-        if (target) navigate(target); else reload();
-      });
-    }, pollMs);
-    return () => { done = true; clearInterval(id); };
-  }, [valid, target, api, reload, navigate, probe, pollMs]);
+  const up = useCallback(() => api.get<{ active: boolean }>("/recovery").then((r) => r.ok && !r.data.active), [api]);
+  const { target, ownAddress, misses } = useDashboardWait(valid, up, wait);
 
   const refresh = async (): Promise<void> => {
     const r = await api.get<RecoveryState | { active: false; moved?: true; port?: number }>("/recovery");
@@ -144,7 +123,7 @@ export function RecoveryScreen({ initial, reload = defaultReload, navigate = def
 
   const send = async (key: string, op: string, body: Record<string, unknown>, action: string): Promise<void> => {
     setBusy(key);
-    const r = await api.post<WriteResult>(`/recovery/${op}`, body, { auth: "control", action });
+    const r = await api.post<WriteResult>(`/recovery/${op}`, body, gate(action));
     setBusy(null);
     if (r.ok) {
       setState((s) => ({ ...s, ...(r.data.etag !== undefined ? { etag: r.data.etag } : {}), problems: r.data.problems }));
@@ -163,7 +142,7 @@ export function RecoveryScreen({ initial, reload = defaultReload, navigate = def
 
   const stopStack = async (): Promise<void> => {
     setBusy("stop");
-    const r = await api.post<{ ok: true; action: "stop" }>("/stack/stop", undefined, { auth: "control", action: "Stop the stack" });
+    const r = await api.post<{ ok: true; action: "stop" }>("/stack/stop", undefined, gate("Stop the stack"));
     setBusy(null);
     setStopped(r.ok);
     setErrors(r.ok ? {} : { stop: failure(r) });
@@ -175,19 +154,7 @@ export function RecoveryScreen({ initial, reload = defaultReload, navigate = def
     await send("import", "import", { text, ...(passphrase ? { passphrase } : {}) }, "Import the settings");
   };
 
-  if (valid) {
-    return (
-      <main id="main" className="page" tabIndex={-1}>
-        <PageHeading>Config recovery</PageHeading>
-        <Banner tone="ok" title="The settings are valid. Starting the dashboard…">
-          {target ? (
-            <span>The saved settings move the dashboard to a new address: <a href={target}>{target}</a>. This page goes there as soon as it answers; the link works too once it is up.</span>
-          ) : "The page reloads as soon as the dashboard is up."}
-        </Banner>
-        {misses >= WAIT_NOTICE_AFTER ? <Banner tone="warn">Still waiting for the dashboard at {target ?? ownAddress}. Check the terminal it runs in; you can open that address yourself once it is up.</Banner> : null}
-      </main>
-    );
-  }
+  if (valid) return <DashboardWait heading="Config recovery" title="The settings are valid. Starting the dashboard…" target={target} ownAddress={ownAddress} misses={misses} />;
   const busyAny = busy !== null;
   return (
     <>
@@ -195,26 +162,21 @@ export function RecoveryScreen({ initial, reload = defaultReload, navigate = def
         <PageHeading>Config recovery</PageHeading>
         <p>The dashboard started in recovery mode because {CAUSE[state.cause]}. Services cannot be started until it is fixed; nothing changes in the store until you press a button.</p>
         <div className="row">
-          {state.cause === "invalid-settings" && state.gated ? (
+          {state.cause === "invalid-settings" && usable ? (
             <Button variant="primary" busy={busy === "all"} disabled={busyAny} onClick={() => void send("all", "reset-all", { etag: state.etag }, "Reset all failing keys")}>Reset all failing keys</Button>
           ) : null}
           <Button disabled={busyAny} onClick={() => void refresh()}>Check again</Button>
-          <Button busy={busy === "stop"} disabled={busyAny} onClick={() => void stopStack()}>Stop the stack</Button>
+          {usable ? <Button busy={busy === "stop"} disabled={busyAny} onClick={() => void stopStack()}>Stop the stack</Button> : null}
         </div>
         {errors.all ? <Banner tone="bad">{errors.all}</Banner> : null}
         {errors.stop ? <Banner tone="bad">{errors.stop}</Banner> : null}
         {stopped ? <Banner tone="ok">The stack is stopped.</Banner> : null}
 
-        {!state.gated ? (
-          <Banner tone="warn" title="Fix this on the host">
-            <p>The store cannot be read, so the dashboard cannot check the control token and offers no action here. In the cohost folder, run one of:</p>
-            <ul>{HOST_COMMANDS.map((c) => <li key={c}><code>{c}</code></li>)}</ul>
-          </Banner>
-        ) : null}
+        {ungated && owner === false ? <Banner tone="warn" title="Repair this in the cohost app's window"><p>{UNGATED}</p></Banner> : null}
 
         {state.cause !== "invalid-settings" ? state.problems.map((p, i) => <Banner key={i} tone="bad">{p.message}</Banner>) : null}
 
-        {state.gated && state.cause === "invalid-settings" ? (
+        {usable && state.cause === "invalid-settings" ? (
           <ul className="recovery-list" aria-label="Failing keys">
             {state.problems.map((p, i) => {
               const key = `${p.path}:${i}`;
@@ -246,7 +208,7 @@ export function RecoveryScreen({ initial, reload = defaultReload, navigate = def
           </ul>
         ) : null}
 
-        {state.gated && state.cause === "damaged-store" ? (
+        {usable && state.cause === "damaged-store" ? (
           <section className="card stack-y" aria-label="Restore or import">
             <h2>Restore a backup</h2>
             {state.backups.length === 0 ? <p>The store has no backups.</p> : (
@@ -271,7 +233,7 @@ export function RecoveryScreen({ initial, reload = defaultReload, navigate = def
           </section>
         ) : null}
 
-        {state.gated && state.cause === "missing-key" ? (
+        {usable && state.cause === "missing-key" ? (
           <section className="card stack-y" aria-label="Master key">
             <h2>Restore the master key</h2>
             <form className="row" onSubmit={(e) => { e.preventDefault(); void send("key", "key", { recoveryKey }, "Save the recovery key"); }}>

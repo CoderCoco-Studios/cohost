@@ -275,9 +275,8 @@ async fn recovery_mode_is_left_only_after_the_answer_is_sent_when_the_answer_is_
  {
     let paths = broken(Cause::Invalid, true, |_| {});
     let first = peek_store(&paths.data).unwrap().revision.unwrap();
-    let notices = Default::default();
     let valid = cohost_dashboard::recovery::Valid::new();
-    let (deps, _, _) = deps_over(&paths, &Opts::default(), &notices, &valid);
+    let (deps, _, _) = deps_over(&paths, &Opts::default(), &valid);
     let rec: Arc<Recovery> = Recovery::new(deps);
     // The read of the revision that follows the write fails: the store is usable, and the answer cannot say so.
     let data = paths.data.clone();

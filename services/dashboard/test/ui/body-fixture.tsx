@@ -12,7 +12,7 @@ export const settle = () => act(async () => { await new Promise((r) => setTimeou
 export function boot(hash = "#body", setup: (app: TestApp) => void = () => {}, over: Parameters<typeof makeApp>[0] = {}) {
   location.hash = hash;
   const app = makeApp(over);
-  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false } });
+  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false, owner: false } });
   app.fetch.on("POST /control", { status: 204 });
   app.fetch.on("GET /viewers", { json: { viewers: [{ key: "1", display: "Ada" }, { key: "2", display: "Bo" }] } });
   app.fetch.on("GET /config/brain", { json: { section: "brain", etag: "e", keys: { working_memory_events: { value: 24 } } } });

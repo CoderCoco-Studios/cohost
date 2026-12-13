@@ -100,6 +100,8 @@ export interface ControlInfo {
   advanced: boolean;
   /** The request carried a valid session cookie: this browser was unlocked by the unlock link (DASH-SRV-CTRL-007). */
   unlocked: boolean;
+  /** The request is an owner request: this page is in the app's window (DASH-SHELL-OWN-006). */
+  owner: boolean;
 }
 
 /** The `GET /services/manifest` unit descriptors (only what the shell and screens read). */

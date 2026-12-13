@@ -961,7 +961,7 @@ async fn stack_posts_other_than_stop_and_every_lifecycle_post_are_refused_other_
     assert_eq!(site.get("/health").await.text(), "ok");
     assert_eq!(
         json_of(&site.get("/services/control").await),
-        json!({"runtime": "compose", "advanced": false, "unlocked": false})
+        json!({"runtime": "compose", "advanced": false, "unlocked": false, "owner": false})
     );
     for path in ["/stack/launch", "/services/voice/start"] {
         assert_eq!(
@@ -1835,4 +1835,95 @@ async fn a_write_whose_client_closes_the_connection_after_sending_it_is_carried_
     );
     assert_eq!(site.valid.count(), 1);
     site.stop().await;
+}
+
+// @spec DASH-SHELL-OWN-004, DASH-SHELL-OWN-006, DASH-HOST-RCV-028
+#[tokio::test]
+async fn an_owner_request_passes_the_gate_in_every_cause_those_that_accept_no_session_cookie_included()
+ {
+    for cause in [
+        Cause::Invalid,
+        Cause::Newer,
+        Cause::MissingKey,
+        Cause::Damaged,
+    ] {
+        let site = Site::start(cause, Opts::default()).await;
+        // An owner session under the key the fixture's handler was built with, sent from this machine.
+        let owner = format!(
+            "cohost_owner={}",
+            cohost_dashboard::access::new_owner_session(&common::owner_key()).unwrap()
+        );
+        let origin = format!("http://127.0.0.1:{}", site.port);
+        let control = json_of(
+            &raw(
+                site.port,
+                "GET",
+                "/services/control",
+                &[("cookie", &owner)],
+                b"",
+            )
+            .await,
+        );
+        assert_eq!(
+            control,
+            json!({"runtime": "compose", "advanced": false, "unlocked": false, "owner": true}),
+            "{cause:?}"
+        );
+        // The Access dialog's check is a gated route that writes nothing: 404 behind the gate, 401 in front of it.
+        let passed = raw(
+            site.port,
+            "PUT",
+            "/secrets/access-check",
+            &[("cookie", &owner), ("origin", &origin)],
+            b"{\"value\":null}",
+        )
+        .await;
+        assert_eq!(passed.status, 404, "{cause:?}: {}", passed.text());
+        for headers in [
+            vec![("origin", origin.as_str())],
+            vec![("cookie", owner.as_str())],
+            vec![
+                ("cookie", "cohost_owner=forged.value"),
+                ("origin", origin.as_str()),
+            ],
+            vec![
+                ("cookie", owner.as_str()),
+                ("origin", origin.as_str()),
+                ("authorization", "Bearer typo"),
+            ],
+        ] {
+            let refused = raw(
+                site.port,
+                "PUT",
+                "/secrets/access-check",
+                &headers,
+                b"{\"value\":null}",
+            )
+            .await;
+            assert_eq!(refused.status, 401, "{cause:?} {headers:?}");
+            assert_eq!(
+                refused.header("www-authenticate").as_deref(),
+                Some("Bearer")
+            );
+        }
+        // The forget route expires the owner cookie in recovery mode as in normal mode.
+        let forget = raw(
+            site.port,
+            "POST",
+            "/unlock/forget",
+            &[("origin", &origin)],
+            b"",
+        )
+        .await;
+        assert_eq!(forget.status, 204);
+        assert_eq!(
+            forget.all("set-cookie"),
+            vec![
+                "cohost_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0".to_string(),
+                "cohost_owner=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0".to_string(),
+            ],
+            "{cause:?}"
+        );
+        site.stop().await;
+    }
 }

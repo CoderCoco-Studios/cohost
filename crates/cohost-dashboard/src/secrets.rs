@@ -541,7 +541,7 @@ pub async fn handle_secrets(
     body: Body,
     target: &Target,
 ) -> Result<Response, Fail> {
-    if let Some(refusal) = pass(&app.gate, &parts.method, &parts.headers, true).await? {
+    if let Some(refusal) = pass(&app.gate, &crate::access::Asked::of(parts), true).await? {
         return Ok(refusal);
     }
     let raw = match read_text(&parts.headers, body).await {

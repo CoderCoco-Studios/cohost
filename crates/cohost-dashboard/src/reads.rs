@@ -95,13 +95,15 @@ fn stack(app: &App) -> Result<Response, Fail> {
     json_response(StatusCode::OK, &app.feed.stack_snapshot(), true)
 }
 
-/// The runtime (always `compose`), whether `--advanced` was given, and whether the request holds a valid session.
-// @spec DASH-SRV-CTRL-007
+/// The runtime (always `compose`), whether `--advanced` was given, whether the request holds a valid session, and whether it is an
+/// owner request; nothing else about the owner session (DASH-SHELL-OWN-006).
+// @spec DASH-SRV-CTRL-007, DASH-SHELL-OWN-006
 async fn control(app: &App, parts: &Parts) -> Result<Response, Fail> {
     let unlocked = app.gate.has_session(&parts.headers).await;
+    let owner = app.gate.is_owner(&crate::access::Asked::of(parts));
     json_response(
         StatusCode::OK,
-        &json!({"runtime": "compose", "advanced": app.advanced, "unlocked": unlocked}),
+        &json!({"runtime": "compose", "advanced": app.advanced, "unlocked": unlocked, "owner": owner}),
         true,
     )
 }

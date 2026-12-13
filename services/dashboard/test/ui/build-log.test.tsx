@@ -11,7 +11,7 @@ import type { RuntimeDeps } from "../../ui/src/state/runtime";
 async function boot(over: Partial<RuntimeDeps> = {}, hash = "#body") {
   location.hash = hash;
   const app = makeApp(over);
-  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false } });
+  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false, owner: false } });
   app.fetch.on("GET /services/manifest", { json: { units: UNITS } });
   const r = renderApp(<App sink={false} />, app);
   act(() => { app.socket().open(); });

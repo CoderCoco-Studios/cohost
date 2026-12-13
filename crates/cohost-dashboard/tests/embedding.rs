@@ -1315,3 +1315,197 @@ async fn a_handler_in_the_options_is_given_the_paths_under_app_in_recovery_mode_
     trigger.fire();
     stopped(starting.await.unwrap());
 }
+
+// ------------------------------------------------------------------------------------------------------------------- DSRV-EMB-025, DSRV-OWN-001
+
+/// The owner cookie among the cookies an answer sets, as a `Cookie` header value.
+fn owner_of(r: &common::Resp) -> Option<String> {
+    r.all("set-cookie")
+        .iter()
+        .find(|c| c.starts_with("cohost_owner="))
+        .map(|c| c.split(';').next().unwrap().to_string())
+}
+
+/// Whether `GET /services/control` says the request that carries `cookie` is the owner's.
+async fn is_owner(port: u16, cookie: &str) -> bool {
+    let r = raw(port, "GET", "/services/control", &[("cookie", cookie)], b"").await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    recovery_site::json_of(&r)["owner"] == json!(true)
+}
+
+// @spec DSRV-EMB-025, DSRV-EMB-023, DSRV-EMB-024, DASH-SHELL-OWN-002
+#[tokio::test]
+async fn an_app_link_is_made_on_request_in_normal_mode_and_is_redeemed_by_the_owner_cookie() {
+    let rig = usable();
+    let (mut o, _t, _n) = rig.start_options();
+    o.options.withhold_unlock_line = true;
+    let Started::Running(running) = start_dashboard(o).await else {
+        panic!("{}", rig.log.text());
+    };
+    let unlocker = running.handle.unlocker();
+    let link = running.handle.app_link().unwrap();
+    let nonce = link
+        .strip_prefix(&format!("http://127.0.0.1:{}/unlock?n=", rig.port))
+        .unwrap_or_else(|| panic!("{link}"));
+    assert_eq!(
+        nonce.len(),
+        43,
+        "the URL of an unlock link, over a nonce of its own"
+    );
+    assert_eq!(unlocker.unused_nonces(), 1);
+    assert!(!unlocker.redeemed(&link));
+    let opened = get(rig.port, &path_of(&link)).await;
+    assert_eq!(opened.status, 303);
+    let cookies = opened.all("set-cookie");
+    assert_eq!(
+        cookies.len(),
+        2,
+        "the owner cookie and the session cookie: {cookies:?}"
+    );
+    let owner = owner_of(&opened).expect("the owner cookie");
+    assert!(unlocker.redeemed(&link));
+    assert!(is_owner(rig.port, &owner).await);
+    // An ordinary link the caller asks for gives no owner cookie.
+    let ordinary = unlocker.link().unwrap();
+    let r = get(rig.port, &path_of(&ordinary)).await;
+    assert_eq!(r.status, 303);
+    assert!(owner_of(&r).is_none(), "{:?}", r.all("set-cookie"));
+    // A revoked app link is refused, and reported not redeemed.
+    let revoked = unlocker.app_link().unwrap();
+    unlocker.revoke(&revoked);
+    assert_eq!(get(rig.port, &path_of(&revoked)).await.status, 400);
+    assert!(!unlocker.redeemed(&revoked));
+    assert!(unlocker.redeemed(&link), "a redeemed link is unchanged");
+    assert!(
+        !rig.out.text().contains("/unlock?n="),
+        "nothing printed a link"
+    );
+    assert!(
+        !rig.log.text().contains(nonce),
+        "the nonce is in no log line"
+    );
+    running.handle.stop().await;
+    assert_eq!(
+        unlocker.app_link(),
+        Err(UnlockRefused::Ended),
+        "no app link once the mode has ended"
+    );
+}
+
+// @spec DSRV-EMB-025, DSRV-EMB-023, DSRV-EMB-014, DASH-SHELL-OWN-003
+#[tokio::test]
+async fn an_app_link_is_made_in_every_cause_of_recovery_mode_and_the_owner_cookie_alone_redeems_it_where_no_session_can_be_made()
+ {
+    for (cause, sessions) in [
+        (Cause::Invalid, true),
+        // Not a damaged store: its stored port cannot be read, so recovery mode would listen on the default port, 3000.
+        (Cause::Newer, false),
+        (Cause::MissingKey, false),
+    ] {
+        let rig = Arc::new(damaged(cause));
+        let (mut o, trigger, mut notices) = rig.start_options();
+        o.options.withhold_unlock_line = true;
+        let running = tokio::spawn(start_dashboard(o));
+        let RecoveryNotice::Entered { unlocker, .. } = notices.next().await.notice else {
+            panic!("not an entry");
+        };
+        assert_eq!(
+            unlocker.link().is_ok(),
+            sessions,
+            "{cause:?}: an ordinary link only where a session can be made"
+        );
+        let link = unlocker
+            .app_link()
+            .unwrap_or_else(|e| panic!("{cause:?}: {e}"));
+        assert!(
+            link.starts_with(&format!("http://127.0.0.1:{}/unlock?n=", rig.port)),
+            "{link}"
+        );
+        assert!(!unlocker.redeemed(&link));
+        let opened = get(rig.port, &path_of(&link)).await;
+        assert_eq!(opened.status, 303, "{cause:?}");
+        let cookies = opened.all("set-cookie");
+        assert_eq!(
+            cookies.len(),
+            if sessions { 2 } else { 1 },
+            "{cause:?}: {cookies:?}"
+        );
+        let owner = owner_of(&opened).expect("the owner cookie");
+        assert!(unlocker.redeemed(&link), "{cause:?}");
+        assert!(is_owner(rig.port, &owner).await, "{cause:?}");
+        let revoked = unlocker.app_link().unwrap();
+        unlocker.revoke(&revoked);
+        assert_eq!(get(rig.port, &path_of(&revoked)).await.status, 400);
+        assert!(!unlocker.redeemed(&revoked));
+        assert_eq!(rig.out.text(), "", "nothing printed a link");
+        trigger.fire();
+        stopped(running.await.unwrap());
+        assert_eq!(unlocker.app_link(), Err(UnlockRefused::Ended), "{cause:?}");
+    }
+}
+
+// @spec DSRV-OWN-001, DASH-SHELL-OWN-001, DASH-SHELL-OWN-004
+#[tokio::test]
+async fn an_owner_session_made_in_recovery_mode_is_valid_in_the_normal_mode_that_follows_and_in_no_other_run()
+ {
+    let rig = Arc::new(damaged(Cause::Invalid));
+    let (mut o, _t, mut notices) = rig.start_options();
+    o.options.withhold_unlock_line = true;
+    let starting = tokio::spawn(start_dashboard(o));
+    let RecoveryNotice::Entered { unlocker, .. } = notices.next().await.notice else {
+        panic!("not an entry");
+    };
+    let opened = get(rig.port, &path_of(&unlocker.app_link().unwrap())).await;
+    let owner = owner_of(&opened).expect("the owner cookie");
+    assert!(is_owner(rig.port, &owner).await);
+    // The owner session alone, with no token and no browser session, repairs the store through recovery mode's gate.
+    let origin = format!("http://127.0.0.1:{}", rig.port);
+    for path in ["llm.retired_key", "llm.temperature"] {
+        let state = recovery_site::json_of(&get(rig.port, "/recovery").await);
+        let r = raw(
+            rig.port,
+            "POST",
+            "/recovery/reset",
+            &[
+                ("content-type", "application/json"),
+                ("cookie", &owner),
+                ("origin", &origin),
+            ],
+            json!({"etag": state["etag"], "path": path})
+                .to_string()
+                .as_bytes(),
+        )
+        .await;
+        assert_eq!(r.status, 200, "{}", r.text());
+    }
+    let Started::Running(running) = starting.await.unwrap() else {
+        panic!("{}", rig.log.text());
+    };
+    // Normal mode's handler was given the same key: the session made in recovery mode is still the owner's.
+    assert!(
+        is_owner(rig.port, &owner).await,
+        "one key serves the whole run"
+    );
+    let minted = raw(
+        rig.port,
+        "POST",
+        "/unlock/link",
+        &[("cookie", &owner), ("origin", &origin)],
+        b"",
+    )
+    .await;
+    assert_eq!(minted.status, 200, "{}", minted.text());
+    running.handle.stop().await;
+
+    // Another start is another run with a key of its own: no owner session outlives the run that made it.
+    let (mut o, _t, _n) = rig.start_options();
+    o.options.withhold_unlock_line = true;
+    let Started::Running(again) = start_dashboard(o).await else {
+        panic!("{}", rig.log.text());
+    };
+    assert!(!is_owner(rig.port, &owner).await);
+    again.handle.stop().await;
+    // The key is in no line of the log or the output, and neither is an owner session.
+    let value = owner.strip_prefix("cohost_owner=").unwrap();
+    assert!(!rig.log.text().contains(value) && !rig.out.text().contains(value));
+}

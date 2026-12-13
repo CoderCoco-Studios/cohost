@@ -304,6 +304,7 @@ pub fn deps_over(
         advanced: false,
         bound_port: o.bound_port,
         links: Arc::new(UnlockLinks::new()),
+        owner: super::common::owner_key(),
         lock: Arc::new(LifecycleLock::new(LockOptions {
             by: "dashboard".into(),
             dir: Some(lock_dir.clone()),

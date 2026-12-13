@@ -5,7 +5,7 @@ import { act, fireEvent, screen, userEvent, waitFor, within } from "./helpers/re
 import { sampleFor } from "../../ui/src/screens/services/samples";
 import { UNITS, mountServices, push, svc } from "./services-fixtures";
 
-const ON = { runtime: "compose", advanced: false, unlocked: false } as const;
+const ON = { runtime: "compose", advanced: false, unlocked: false, owner: false } as const;
 const rowOf = (name: string): HTMLElement => {
   const row = within(screen.getByRole("table", { name: "Services" })).getAllByRole("row").find((r) => within(r).queryByRole("rowheader", { name }) !== null);
   assert.ok(row !== undefined, `no row for ${name}`);

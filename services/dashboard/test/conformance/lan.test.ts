@@ -64,7 +64,7 @@ conformance("the LAN listener's allow-list", {}, (server) => {
     // The same requests on the full surface are answered by their routes.
     const unlock = await request(s.port, "/unlock?n=made-up");
     assert.equal(unlock.status, 400);
-    assert.match(unlock.text, /mise run dashboard:unlock/);
+    assert.match(unlock.text, /Unlock another browser/);
     const docs = await request(s.port, "/cohost/");
     assert.deepEqual([docs.status, docs.text], [200, DOCS["index.html"]]);
   });

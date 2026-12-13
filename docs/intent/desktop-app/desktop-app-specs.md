@@ -63,7 +63,7 @@ In these specs, the *app* is the desktop app process; the *server* is the dashbo
 - [x] **DESK-UNL-005**: If the server does not report the unlock link of DESK-UNL-001 redeemed (DSRV-EMB-023) once the window's first load has finished, then the app shall revoke the link (DSRV-EMB-024), close the window, treat it as one that cannot be opened (DESK-HEAD-001), and name the cause and not the link in the warning.
 - [ ] **DESK-UNL-006**: While the window is open, each time the server reports a mode (setup mode entered, config recovery mode entered or its cause changed, normal mode started; DSRV-EMB-007, DSRV-EMB-008, DSRV-EMB-026), the app shall have the window load a fresh app link of that mode (DSRV-EMB-025).
 - [x] **DESK-UNL-007**: If the server does not report a link loaded under DESK-UNL-006 redeemed (DSRV-EMB-023) once that load has finished, then the app shall revoke the link (DSRV-EMB-024), close the window and treat it as one that cannot be opened (DESK-HEAD-001).
-- [ ] **DESK-UNL-008**: When the server reports config recovery mode with cause `damaged-store`, `newer-store` or `missing-key` while the window is open, the app shall have the window load a fresh app link as DESK-UNL-006 states, never the bare page address, so that the window keeps the owner session's page in front of the owner.
+- [x] **DESK-UNL-008**: When the server reports config recovery mode with cause `damaged-store`, `newer-store` or `missing-key` while the window is open, the app shall have the window load a fresh app link as DESK-UNL-006 states, never the bare page address, so that the window keeps the owner session's page in front of the owner.
 
 ## Running without a window
 

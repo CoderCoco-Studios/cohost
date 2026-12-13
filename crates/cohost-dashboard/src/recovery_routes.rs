@@ -70,8 +70,14 @@ async fn state(app: &App) -> Result<Response, Fail> {
 /// it are one task: Node's handler runs on when the client has gone, so a confirm that began is finished (DSRV-RTE-042).
 async fn key_confirmed(app: Arc<App>, parts: &Parts) -> Result<Response, Fail> {
     let (method, headers) = (parts.method.clone(), parts.headers.clone());
+    let local = crate::access::is_local(&parts.extensions);
     let refused = to_the_end(async move {
-        if let Some(refusal) = pass(&app.gate, &method, &headers, true).await? {
+        let asked = crate::access::Asked {
+            method: &method,
+            headers: &headers,
+            local,
+        };
+        if let Some(refusal) = pass(&app.gate, &asked, true).await? {
             return Ok(Some(refusal));
         }
         let store = app.store.clone();

@@ -96,7 +96,7 @@ fn json_answer(status: StatusCode, body: &Json) -> Response {
 /// The gate, the read and the parse that both routes share: the body as an object, or the answer to refuse it with.
 // @spec DSRV-RTE-017, DSRV-RTE-019, DASH-SRV-HTTP-011, DASH-SRV-HTTP-018, DSRV-HTTP-008
 async fn read_object(app: &App, parts: &Parts, body: Body) -> Result<Result<Json, Response>, Fail> {
-    if let Some(r) = pass(&app.gate, &parts.method, &parts.headers, false).await? {
+    if let Some(r) = pass(&app.gate, &crate::access::Asked::of(parts), false).await? {
         return Ok(Err(r));
     }
     let read = read_body(&parts.headers, body, BODY_LIMIT).await?;
@@ -541,7 +541,7 @@ async fn inject_binary(
     target: &Target,
     kind: Kind,
 ) -> Result<Response, Fail> {
-    if let Some(r) = pass(&app.gate, &parts.method, &parts.headers, false).await? {
+    if let Some(r) = pass(&app.gate, &crate::access::Asked::of(parts), false).await? {
         return Ok(r);
     }
     let audio = kind == Kind::Audio;

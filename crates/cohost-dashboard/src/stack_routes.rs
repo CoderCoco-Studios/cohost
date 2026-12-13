@@ -96,7 +96,7 @@ pub async fn handle_stack(
 /// (the LAN listener never reaches it, DASH-HOST-002).
 // @spec DASH-HOST-STACK-021, DASH-HOST-STACK-022, DSRV-STK-024
 async fn build_log(app: &App, parts: &Parts) -> Result<Response, Fail> {
-    if let Some(refusal) = pass(&app.gate, &parts.method, &parts.headers, true).await? {
+    if let Some(refusal) = pass(&app.gate, &crate::access::Asked::of(parts), true).await? {
         return Ok(refusal);
     }
     let Some(file) = app.stack.as_ref().and_then(|s| s.log_file()) else {
@@ -132,7 +132,7 @@ fn answer_no_store(status: u16, body: &Value) -> Result<Response, Fail> {
 /// A stack action: the gate, then the service's checks. The body is never read, and the action runs on its own task after the answer.
 // @spec DASH-HOST-STACK-002, DASH-HOST-STACK-003, DASH-HOST-STACK-004, DASH-HOST-STACK-005, DASH-HOST-STACK-009, DSRV-STK-014, DSRV-STK-017
 async fn action(app: &App, parts: &Parts, kind: StackActionKind) -> Result<Response, Fail> {
-    if let Some(refusal) = pass(&app.gate, &parts.method, &parts.headers, false).await? {
+    if let Some(refusal) = pass(&app.gate, &crate::access::Asked::of(parts), false).await? {
         return Ok(refusal);
     }
     let Some(svc) = &app.stack else {
@@ -180,7 +180,7 @@ async fn lifecycle_request(
     raw_id: &str,
     verb: LifecycleAction,
 ) -> Result<Response, Fail> {
-    if let Some(refusal) = pass(&app.gate, &parts.method, &parts.headers, false).await? {
+    if let Some(refusal) = pass(&app.gate, &crate::access::Asked::of(parts), false).await? {
         return Ok(refusal);
     }
     let Some(id) = decode_uri_component(raw_id) else {

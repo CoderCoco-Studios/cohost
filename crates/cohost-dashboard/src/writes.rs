@@ -84,7 +84,7 @@ async fn publish_event(app: &App, event_type: &str, payload: Json) -> Result<(),
 
 /// The gate's refusal, or `None` when the request may go on.
 async fn gated(app: &App, parts: &Parts, json: bool) -> Result<Option<Response>, Fail> {
-    pass(&app.gate, &parts.method, &parts.headers, json).await
+    pass(&app.gate, &crate::access::Asked::of(parts), json).await
 }
 
 /// Whether a body's member `key` is present as the string `want`.

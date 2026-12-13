@@ -79,12 +79,12 @@ conformance("the services reads and the 404 rules of the read routes", {}, (serv
   test("GET /services/control reports compose, no --advanced and no session, with no-store", async () => {
     const r = await request(server().port, "/services/control");
     assert.equal(r.status, 200);
-    assert.equal(r.text, '{"runtime":"compose","advanced":false,"unlocked":false}');
+    assert.equal(r.text, '{"runtime":"compose","advanced":false,"unlocked":false,"owner":false}');
     assert.deepEqual(headersOf(r), JSON_NO_STORE);
     const bearer = await request(server().port, "/services/control", { headers: { authorization: `Bearer ${TOKEN}` } });
-    assert.equal(bearer.text, '{"runtime":"compose","advanced":false,"unlocked":false}', "a bearer token is not a session");
+    assert.equal(bearer.text, '{"runtime":"compose","advanced":false,"unlocked":false,"owner":false}', "a bearer token is not a session");
     const garbage = await request(server().port, "/services/control", { headers: { cookie: "cohost_session=garbage" } });
-    assert.equal(garbage.text, '{"runtime":"compose","advanced":false,"unlocked":false}');
+    assert.equal(garbage.text, '{"runtime":"compose","advanced":false,"unlocked":false,"owner":false}');
   });
 
   // @spec DASH-SRV-CTRL-007
@@ -95,7 +95,7 @@ conformance("the services reads and the 404 rules of the read routes", {}, (serv
     const unlocked = await request(s.port, url.pathname + url.search);
     const cookie = (unlocked.one("set-cookie") ?? "").split(";")[0]!;
     const r = await request(s.port, "/services/control", { headers: { cookie } });
-    assert.equal(r.text, '{"runtime":"compose","advanced":false,"unlocked":true}');
+    assert.equal(r.text, '{"runtime":"compose","advanced":false,"unlocked":true,"owner":false}');
   });
 
   // @spec DSRV-RTE-001, DASH-SRV-HTTP-003

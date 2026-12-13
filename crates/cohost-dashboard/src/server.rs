@@ -1,6 +1,6 @@
 //! The library's entry point (DSRV-LAY-002): starts the server from parsed options and returns a handle that reports the bound
 //! addresses and the number of LAN pages, and stops it.
-use crate::access::{Gate, UnlockLinks, unlock_base, unlock_line, unlock_url};
+use crate::access::{Gate, OwnerKey, UnlockLinks, unlock_base, unlock_line, unlock_url};
 use crate::args::DashboardFlags;
 use crate::avatar::{AvatarHost, AvatarModels};
 use crate::bus::{BusPort, DEFAULT_PREFIX, RedisBus, redis_url_from_env};
@@ -93,6 +93,8 @@ pub enum StartError {
     Root(String),
     /// The operating system's random source failed, so no unlock link could be made.
     Random(String),
+    /// The operating system's random source failed, so no owner key could be made (DASH-SHELL-OWN-001).
+    OwnerKey(String),
     /// The avatar model folder could not be read (DSRV-RTE-084).
     Models(String),
     /// The stack could not be built (DSRV-STK-002).
@@ -114,6 +116,7 @@ impl std::fmt::Display for StartError {
             }
             StartError::Root(m) => f.write_str(m),
             StartError::Random(m) => write!(f, "cannot make an unlock link: {m}"),
+            StartError::OwnerKey(m) => write!(f, "cannot make the owner key: {m}"),
             StartError::Models(m) => write!(f, "cannot read the avatar model folder: {m}"),
             StartError::Stack(m) => write!(f, "cannot build the stack: {m}"),
         }
@@ -154,6 +157,12 @@ impl Handle {
     // @spec DSRV-EMB-002
     pub fn unlock_link(&self) -> Result<String, UnlockRefused> {
         self.unlocker.link()
+    }
+
+    /// Asks the running server for a fresh app link (DSRV-EMB-025): the one way a nonce marked as an app link's is made.
+    // @spec DSRV-EMB-025
+    pub fn app_link(&self) -> Result<String, UnlockRefused> {
+        self.unlocker.app_link()
     }
 
     /// The same, as a value the caller can keep and call from where it has no handle.
@@ -383,6 +392,15 @@ fn log_control_setup(dispatch: &Dispatch, bind: &str, advanced: bool) {
 /// Starts the server: reads the settings, builds the logging sink, binds both listeners and logs where it listens.
 // @spec DSRV-LOC-006, DSRV-LOC-009, DSRV-LOC-014, DSRV-LAY-002, DSRV-EMB-001, DASH-SRV-HTTP-009, DASH-HOST-001, DASH-HOST-003, DASH-HOST-006, DSRV-PROC-001, DSRV-RTE-003
 pub async fn start(options: Options) -> Result<Handle, StartError> {
+    // The owner key is made here, once, before the one mode this start runs (DASH-SHELL-OWN-001, DSRV-OWN-001).
+    let owner = OwnerKey::generate().map_err(|e| StartError::OwnerKey(e.to_string()))?;
+    start_with_owner(options, owner).await
+}
+
+/// `start` with the run's owner key, which a start that ran another mode first made before it (DSRV-OWN-001): an owner session made in
+/// that mode is valid in this one.
+// @spec DSRV-OWN-001
+pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handle, StartError> {
     let cwd = std::env::current_dir().map_err(|e| StartError::Settings(e.to_string()))?;
     let cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
     // A process that `main` of the binary did not arm is a test run, whatever its environment says: it resolves no default location
@@ -603,7 +621,7 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
     let _ = bus_cell.set(bus.clone());
     let app = Arc::new(App {
         stack: stack.clone(),
-        gate: Gate::new(store.clone()),
+        gate: Gate::new(store.clone(), owner),
         links: UnlockLinks::new(),
         ui_dir,
         docs_dir,
@@ -732,23 +750,29 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
         let (app, flag, base) = (Arc::downgrade(&app), ended.clone(), base.clone());
         let (counted, counted_flag) = (app.clone(), ended.clone());
         let (redeem_app, revoke_app) = (app.clone(), app.clone());
+        // A fresh link of either kind: an ordinary one, or an app link's marked nonce (DSRV-EMB-025).
+        let make = move |app_link: bool| {
+            let app = app
+                .upgrade()
+                .filter(|_| !flag.load(Ordering::SeqCst))
+                .ok_or(UnlockRefused::Ended)?;
+            let nonce = if app_link {
+                app.links.issue_app()
+            } else {
+                app.links.issue()
+            }
+            .map_err(|e| UnlockRefused::Random(e.to_string()))?;
+            // The run may have ended while the nonce was made: no link is handed out then, and the nonce is dropped.
+            if flag.load(Ordering::SeqCst) {
+                app.links.revoke(&nonce);
+                return Err(UnlockRefused::Ended);
+            }
+            Ok(unlock_url(&base, &nonce))
+        };
+        let make_app = make.clone();
         Unlocker::new(
-            move || {
-                let app = app
-                    .upgrade()
-                    .filter(|_| !flag.load(Ordering::SeqCst))
-                    .ok_or(UnlockRefused::Ended)?;
-                let nonce = app
-                    .links
-                    .issue()
-                    .map_err(|e| UnlockRefused::Random(e.to_string()))?;
-                // The run may have ended while the nonce was made: no link is handed out then, and the nonce is dropped.
-                if flag.load(Ordering::SeqCst) {
-                    app.links.revoke(&nonce);
-                    return Err(UnlockRefused::Ended);
-                }
-                Ok(unlock_url(&base, &nonce))
-            },
+            move || make(false),
+            move || make_app(true),
             move || {
                 counted
                     .upgrade()

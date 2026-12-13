@@ -433,7 +433,7 @@ test("a 401 opens the one Access dialog, for the control token, naming the actio
 // @spec DASH-VIEWERS-016
 test("in a browser the unlock link unlocked, the screen opens with no prompt: the request carries the session cookie, not a token", async () => {
   const app = makeApp();
-  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: true } });
+  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: true, owner: false } });
   // The server lets the cookie through; the fake sees no Authorization header, as the browser sends none.
   app.fetch.on("GET /viewers", (c) => c.headers.authorization === undefined ? { json: LIST } : { status: 400, text: "unexpected header" });
   app.fetch.on("GET /config/brain.memory", { json: CONFIG });

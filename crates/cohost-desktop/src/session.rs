@@ -1,5 +1,6 @@
-//! The window's session as a pure state machine (DESK-WIN-001, DESK-WIN-006, DESK-UNL-001, DESK-UNL-003, DESK-HEAD-001, DESK-HEAD-005,
-//! DESK-HEAD-006, DESK-HEAD-008 to DESK-HEAD-010): what the server's modes and the window's fortunes ask of the app. `Session::step` takes one
+//! The window's session as a pure state machine (DESK-WIN-001, DESK-WIN-006, DESK-UNL-001, DESK-UNL-003, DESK-UNL-006, DESK-UNL-008,
+//! DESK-HEAD-001, DESK-HEAD-005, DESK-HEAD-006, DESK-HEAD-008 to DESK-HEAD-010): what the server's modes and the window's fortunes ask
+//! of the app. `Session::step` takes one
 //! input and answers the actions the run loop carries out; it does no I/O, so every rule is tested without a server or a window.
 
 use cohost_dashboard::recovery::Cause;
@@ -13,9 +14,36 @@ pub enum Mode {
 
 impl Mode {
     /// Whether the server can make a session cookie in this mode: normal mode, and recovery mode with the cause `invalid-settings`
-    /// (DASH-HOST-RCV-028); a link is made, opened and printed only then.
+    /// (DASH-HOST-RCV-028). An app link is made, opened and printed in every mode; where no session can be made it gives the owner
+    /// session alone, and so nothing to a browser on another machine.
     pub fn allows_session(self) -> bool {
         matches!(self, Mode::Normal | Mode::Recovery(Cause::Invalid))
+    }
+
+    /// What a printed link opens in a mode where it works only in a browser on this machine (DESK-HEAD-010); none in a mode whose
+    /// link gives a browser on another machine a session.
+    pub fn only_here(self) -> Option<Screen> {
+        match self {
+            Mode::Recovery(_) if !self.allows_session() => Some(Screen::Recovery),
+            Mode::Normal | Mode::Recovery(_) => None,
+        }
+    }
+}
+
+/// The screen a printed link opens where the link gives nothing to a browser on another machine (DESK-HEAD-010).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    Recovery,
+}
+
+impl Screen {
+    /// The line written under the unlock line (DESK-HEAD-010).
+    pub fn line(self) -> &'static str {
+        match self {
+            Screen::Recovery => {
+                "This link works only in a browser on this machine: it opens the recovery screen."
+            }
+        }
     }
 }
 
@@ -52,23 +80,22 @@ pub enum Input {
 /// What the run loop does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    /// Try to open the window on `address`; open it on a link, made when the mode holds then can make a session (the plan names the mode it was made for; `with_link` is that mode's answer).
-    OpenWindow { address: String, with_link: bool },
-    /// Have the open window load `address`, or a fresh unlock link when `with_link` (DESK-UNL-006): the server's mode changed.
-    /// `generation` numbers the loads in the order they were asked for; only the outcome of the latest counts (DESK-WIN-006).
-    Load {
-        address: String,
-        with_link: bool,
-        generation: u64,
-    },
+    /// Try to open the window, on a fresh app link of the mode that holds when the attempt gets to the window (DESK-UNL-001);
+    /// `address` is the page address of the mode the plan was made for.
+    OpenWindow { address: String },
+    /// Have the open window load a fresh app link of the mode that holds, whose page address is `address` (DESK-UNL-006,
+    /// DESK-UNL-008): the server reported a mode. `generation` numbers the loads in the order they were asked for; only the outcome of
+    /// the latest counts (DESK-WIN-006).
+    Load { address: String, generation: u64 },
     /// Write the one warning that a load failed and the window stays open (DESK-WIN-007).
     WarnLoad { cause: String },
     /// The navigation policy's origin is now `address`.
     Origin { address: String },
     /// Write the one warning that the app runs without a window, naming `cause`.
     WarnHeadless { cause: String },
-    /// Write the unlock line from a fresh link.
-    PrintUnlockLine,
+    /// Write the unlock line from a fresh app link (DESK-HEAD-008, DESK-HEAD-009) and, when `only_here` names a screen, the line
+    /// under it saying that the link works only in a browser on this machine and what it opens (DESK-HEAD-010).
+    PrintUnlockLine { only_here: Option<Screen> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,8 +152,11 @@ impl Session {
         self.phase
     }
 
-    fn allows_session(&self) -> bool {
-        self.mode.is_some_and(Mode::allows_session)
+    /// The unlock line of the mode that holds.
+    fn print_line(&self) -> Action {
+        Action::PrintUnlockLine {
+            only_here: self.mode.and_then(Mode::only_here),
+        }
     }
 
     /// The window's attempt starts on the mode that holds now.
@@ -136,7 +166,6 @@ impl Session {
         self.attempted = Some((mode, self.address.clone()));
         actions.push(Action::OpenWindow {
             address: self.address.clone(),
-            with_link: mode.allows_session(),
         });
     }
 
@@ -154,32 +183,28 @@ impl Session {
         }];
         match self.phase {
             Phase::Windowed => {
-                let load = self.load(true);
+                let load = self.load();
                 actions.push(load);
             }
-            Phase::Headless => actions.push(Action::PrintUnlockLine),
+            Phase::Headless => actions.push(self.print_line()),
             Phase::Waiting | Phase::Opening => {}
         }
         actions
     }
 
-    /// A load of `address` for the mode that holds, numbered after the ones before it.
-    fn load(&mut self, with_link: bool) -> Action {
+    /// A load of a fresh app link for the mode that holds, numbered after the ones before it.
+    fn load(&mut self) -> Action {
         self.generation += 1;
         Action::Load {
             address: self.address.clone(),
-            with_link,
             generation: self.generation,
         }
     }
 
+    /// The fall back to running without a window, in any mode: the one warning, then the unlock line (DESK-HEAD-008).
     fn headless(&mut self, cause: String) -> Vec<Action> {
         self.phase = Phase::Headless;
-        let mut actions = vec![Action::WarnHeadless { cause }];
-        if self.allows_session() {
-            actions.push(Action::PrintUnlockLine);
-        }
-        actions
+        vec![Action::WarnHeadless { cause }, self.print_line()]
     }
 
     /// One input in, the actions out.
@@ -197,14 +222,10 @@ impl Session {
                     Phase::Waiting => self.first_ready(&mut actions),
                     Phase::Opening => {}
                     Phase::Windowed => {
-                        let load = self.load(cause == Cause::Invalid);
+                        let load = self.load();
                         actions.push(load);
                     }
-                    Phase::Headless => {
-                        if cause == Cause::Invalid {
-                            actions.push(Action::PrintUnlockLine);
-                        }
-                    }
+                    Phase::Headless => actions.push(self.print_line()),
                 }
                 actions
             }
@@ -240,8 +261,7 @@ impl Session {
                 }
                 let latest = self.mode.map(|m| (m, self.address.clone()));
                 if latest != self.attempted {
-                    let with_link = self.allows_session();
-                    return vec![self.load(with_link)];
+                    return vec![self.load()];
                 }
                 Vec::new()
             }

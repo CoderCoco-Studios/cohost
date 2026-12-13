@@ -196,8 +196,8 @@ impl Shared {
     }
 
     /// The URL the window's first load is to name and the link it holds, from the mode that holds now (DESK-WIN-001, DESK-UNL-001): a fresh
-    /// link when the mode can make a session, else its page address. A mode that ended before the attempt got here is waited out, a bounded
-    /// time, for the one that follows. Blocking.
+    /// app link, made in process, in every mode. A mode that ended before the attempt got here is waited out, a bounded time, for the one
+    /// that follows. Blocking.
     fn first_url(&self) -> Result<(String, Option<String>, Option<Unlocker>), String> {
         let started = std::time::Instant::now();
         loop {
@@ -205,7 +205,7 @@ impl Shared {
                 let c = self.current.lock().map_err(|e| e.to_string())?;
                 (c.address.clone(), c.unlocker.clone(), c.version)
             };
-            match unlocker.as_ref().map(Unlocker::link) {
+            match unlocker.as_ref().map(Unlocker::app_link) {
                 Some(Err(UnlockRefused::Ended))
                     if !self.stopping.load(Ordering::SeqCst) && started.elapsed() < MODE_WAIT =>
                 {
@@ -313,11 +313,11 @@ fn without_link(cause: &str, link: &str) -> String {
     text
 }
 
-/// The URL a window is to load and the link it holds, when the mode can make a session (DESK-UNL-001, DESK-UNL-006): a fresh link from the
-/// unlocker of the mode that holds, else the page's address. A mode that ended (`Ended`) or that makes no session (`NoSession`) gives the
-/// address; the session loads a link when the next mode is reported.
+/// The URL a window is to load and the link it holds (DESK-UNL-001, DESK-UNL-006, DESK-UNL-008): a fresh app link from the unlocker of
+/// the mode that holds, whatever the mode. Only a mode that ended (`Ended`) gives the page's address; the session loads a link when the
+/// next mode is reported.
 fn url_for(address: &str, unlocker: Option<&Unlocker>) -> Result<(String, Option<String>), String> {
-    url_from(address, unlocker.map(Unlocker::link))
+    url_from(address, unlocker.map(Unlocker::app_link))
 }
 
 fn url_from(
@@ -340,8 +340,9 @@ fn check_redeemed(unlocker: &Unlocker, link: &str) -> Result<(), String> {
     Err("the webview did not redeem the unlock link, so it holds no session".to_string())
 }
 
-/// One attempt to open the window (DESK-WIN-001, DESK-UNL-001, DESK-UNL-005): make it, open it on a fresh link when the mode can make a
-/// session (else on the page), and ask the server whether the link was redeemed. The window is closed on every failure. Blocking.
+/// One attempt to open the window (DESK-WIN-001, DESK-UNL-001, DESK-UNL-003, DESK-UNL-005): make it, open it on a fresh app link, and ask
+/// the server whether the link was redeemed, which the owner cookie alone counts as where the mode can make no session. The window is
+/// closed on every failure. Blocking.
 fn attempt(
     factory: &WindowFactory,
     shared: &Shared,
@@ -377,8 +378,8 @@ struct LoadFault {
     unredeemed: bool,
 }
 
-/// Loads the page of a new mode in the open window: the unlock link when the mode can make a session, checked for redemption. A link the
-/// server does not report redeemed is revoked, whatever the load answered. Blocking.
+/// Loads a fresh app link of a new mode in the open window, checked for redemption. A link the server does not report redeemed is
+/// revoked, whatever the load answered. Blocking.
 fn load(window: &dyn Window, address: &str, unlocker: Option<Unlocker>) -> Result<(), LoadFault> {
     let (url, link) = url_for(address, unlocker.as_ref()).map_err(|cause| LoadFault {
         cause,
@@ -822,15 +823,10 @@ impl Loop {
                 }
                 Action::Load {
                     address,
-                    with_link,
                     generation,
                 } => {
                     if let Some(window) = self.window.clone() {
-                        let unlocker = if with_link {
-                            self.unlocker.clone()
-                        } else {
-                            None
-                        };
+                        let unlocker = self.unlocker.clone();
                         let events = self.events.clone();
                         let shared = self.shared.clone();
                         drop(tokio::task::spawn_blocking(move || {
@@ -861,11 +857,16 @@ impl Loop {
                         "the window cannot be opened, so the app runs without one: {cause}"
                     ));
                 }
-                Action::PrintUnlockLine => {
+                // The line goes to standard output and to no log, from a fresh app link (DESK-HEAD-008); where the link gives nothing to
+                // a browser on another machine, the line under it says so (DESK-HEAD-010).
+                Action::PrintUnlockLine { only_here } => {
                     if let Some(unlocker) = &self.unlocker {
-                        match unlocker.link() {
+                        match unlocker.app_link() {
                             Ok(link) => {
-                                self.stdout.write(&format!("Unlock this browser: {link}\n"))
+                                let note =
+                                    only_here.map_or(String::new(), |s| format!("{}\n", s.line()));
+                                self.stdout
+                                    .write(&format!("Unlock this browser: {link}\n{note}"));
                             }
                             Err(UnlockRefused::Random(e)) => {
                                 (self.say)(&format!("cannot make an unlock link: {e}"));

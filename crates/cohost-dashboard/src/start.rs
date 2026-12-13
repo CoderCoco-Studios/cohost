@@ -5,7 +5,7 @@
 //! the environment and a store with no verifier, runs config recovery mode while the check finds problems, applies the personality
 //! outbox, takes the day's backup and starts normal operation (`server::start`). Every default of the process is a value its caller
 //! may name; in a test run none is resolved (`locations`).
-use crate::access::{UnlockLinks, unlock_base, unlock_line, unlock_url};
+use crate::access::{OwnerKey, UnlockLinks, unlock_base, unlock_line, unlock_url};
 use crate::args::DashboardFlags;
 use crate::bus::BoxFut;
 pub use crate::embed::StartFailure;
@@ -23,7 +23,7 @@ use crate::recovery::{
     Cause, NoticeSink, Recovery, RecoveryDeps, StackOpsStop, StopAll, Valid, cause_of,
     recovery_address,
 };
-use crate::server::{Handle, Log, Options, StartError, start};
+use crate::server::{Handle, Log, Options, StartError, start_with_owner};
 use crate::stack::{StackConfig, StackContext, lossy_env};
 use cohost_control::deliveries::control_token_refusal;
 use cohost_control::lock::{LifecycleLock, LockOptions};
@@ -468,6 +468,8 @@ struct Recover<'a> {
     withhold_unlock_line: bool,
     app: Option<AppHandler>,
     notify: Option<NoticeQueue>,
+    /// The run's owner key, the one every mode's handler is given (DSRV-OWN-001).
+    owner: OwnerKey,
 }
 
 /// Runs config recovery mode: one full-surface listener with the recovery routes, until a request finds the store usable (or the
@@ -502,6 +504,7 @@ async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
         advanced: r.flags.advanced,
         bound_port: Some(address.port),
         links: links.clone(),
+        owner: r.owner.clone(),
         lock: Arc::new(LifecycleLock::new(LockOptions {
             by: "dashboard".into(),
             dir: Some(r.loc.root.join("data")),
@@ -583,26 +586,34 @@ async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
         let unlocker = {
             let (run, issuing, base) = (Arc::downgrade(&rec), links.clone(), base.clone());
             let held = run.clone();
+            // A fresh link of either kind. An ordinary link is refused while the cause leaves no session key (DSRV-EMB-014); an app
+            // link is made whatever the cause, since the owner session needs nothing of the store (DSRV-EMB-025).
+            let make = move |app_link: bool| {
+                let rec = run
+                    .upgrade()
+                    .filter(|r| !r.ended())
+                    .ok_or(UnlockRefused::Ended)?;
+                let held = rec.cause().unwrap_or(cause);
+                if !app_link && held != Cause::Invalid {
+                    return Err(UnlockRefused::NoSession(held));
+                }
+                let nonce = if app_link {
+                    issuing.issue_app()
+                } else {
+                    issuing.issue()
+                }
+                .map_err(|e| UnlockRefused::Random(e.to_string()))?;
+                // The run may have ended while the nonce was made: no link is handed out then, and the nonce is dropped.
+                if rec.ended() {
+                    issuing.revoke(&nonce);
+                    return Err(UnlockRefused::Ended);
+                }
+                Ok(unlock_url(&base, &nonce))
+            };
+            let make_app = make.clone();
             Unlocker::new(
-                move || {
-                    let rec = run
-                        .upgrade()
-                        .filter(|r| !r.ended())
-                        .ok_or(UnlockRefused::Ended)?;
-                    let held = rec.cause().unwrap_or(cause);
-                    if held != Cause::Invalid {
-                        return Err(UnlockRefused::NoSession(held));
-                    }
-                    let nonce = issuing
-                        .issue()
-                        .map_err(|e| UnlockRefused::Random(e.to_string()))?;
-                    // The run may have ended while the nonce was made: no link is handed out then, and the nonce is dropped.
-                    if rec.ended() {
-                        issuing.revoke(&nonce);
-                        return Err(UnlockRefused::Ended);
-                    }
-                    Ok(unlock_url(&base, &nonce))
-                },
+                move || make(false),
+                move || make_app(true),
                 {
                     let links = links.clone();
                     move || {
@@ -685,6 +696,12 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
         false,
         false,
     ));
+    // The owner key of the run: made once, before the first mode, held in memory alone and handed to the handler of each mode in turn,
+    // so an owner session made in one mode is valid in the next (DASH-SHELL-OWN-001, DSRV-OWN-001).
+    let owner = match OwnerKey::generate() {
+        Ok(key) => key,
+        Err(e) => return fail(&early, None, &format!("cannot make the owner key: {e}")),
+    };
     let test_run = process_is_test_run();
     let given = Given {
         root: options.root.clone(),
@@ -813,6 +830,7 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
             withhold_unlock_line: options.withhold_unlock_line,
             app: options.app_handler.clone(),
             notify: notices.clone(),
+            owner: owner.clone(),
         })
         .await;
         match end {
@@ -903,7 +921,7 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
     options.docs_dir = Some(loc.docs_dir.clone());
     options.log = Log::Dispatch(dispatch.clone());
     options.stack = stack.as_ref().map(|f| f());
-    match start(options).await {
+    match start_with_owner(options, owner).await {
         Ok(handle) => {
             // Told once normal mode's listeners are bound, and only when recovery mode ran (DSRV-EMB-008).
             if recovered && let Some(queue) = &notices {

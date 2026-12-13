@@ -1,5 +1,5 @@
 //! Running without a window, end to end through `run` (DESK-HEAD-001 to -003, -005 to -010, DESK-UNL-005): the one warning, the unlock line the
-//! app writes itself and when, and the listeners answering as they do with a window.
+//! app writes itself from an app link and when, the line under it, and the listeners answering as they do with a window.
 mod common;
 use cohost_desktop::shell::no_window_layer;
 use common::fake_window::Op;
@@ -178,17 +178,136 @@ async fn without_a_window_a_fresh_unlock_line_is_written_each_time_normal_mode_s
     assert_eq!(rig.stop_and_finish().await, 0);
 }
 
-// @spec DESK-HEAD-010
+/// The cookies the server sets for `link`, opened from this machine.
+async fn cookies_of(rig: &Rig, link: &str) -> Vec<String> {
+    let r = raw(
+        rig.port,
+        "GET",
+        link.strip_prefix(&format!("http://127.0.0.1:{}", rig.port))
+            .unwrap(),
+        &[],
+    )
+    .await;
+    assert_eq!(r.status, 303, "{}", r.head);
+    r.head
+        .lines()
+        .filter_map(|l| {
+            let (name, value) = l.split_once(':')?;
+            name.eq_ignore_ascii_case("set-cookie").then(|| {
+                value
+                    .trim()
+                    .split('=')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string()
+            })
+        })
+        .collect()
+}
+
+// @spec DESK-HEAD-008, DESK-UNL-001
 #[tokio::test(flavor = "multi_thread")]
-async fn without_a_window_in_a_recovery_mode_that_allows_no_session_no_unlock_line_is_written() {
+async fn the_line_the_app_writes_is_from_an_app_link_which_gives_the_owner_session_on_this_machine()
+{
+    let mut rig = Rig::new(false);
+    rig.window
+        .set(|b| b.factory_fails = Some("no display".into()));
+    rig.start(&[]);
+    let out = rig
+        .stdout
+        .until(|t| t.contains("Unlock this browser: "))
+        .await;
+    assert_eq!(
+        out.lines().count(),
+        1,
+        "normal mode: the unlock line and no line under it: {out}"
+    );
+    let links = line_links(&out);
+    assert_eq!(
+        cookies_of(&rig, &links[0]).await,
+        vec!["cohost_owner".to_string(), "cohost_session".to_string()],
+        "the terminal stands in for the window"
+    );
+    // The line is on standard output alone: not in the app's log, and not on standard error.
+    let nonce = links[0].rsplit("n=").next().unwrap().to_string();
+    assert!(!rig.stderr.text().contains(&nonce));
+    assert!(rig.log_lines().iter().all(|l| !l.contains(&nonce)));
+    assert_eq!(rig.stop_and_finish().await, 0);
+}
+
+// @spec DESK-HEAD-008, DESK-HEAD-010
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_window_in_a_recovery_mode_that_allows_no_session_the_line_is_written_with_the_line_under_it()
+ {
     let mut rig = Rig::new(true);
     std::fs::remove_file(rig.dir.path().join("key/master.key")).unwrap();
     rig.window
         .set(|b| b.factory_fails = Some("no display".into()));
     rig.start(&[]);
-    rig.stderr.until(|t| t.contains("no display")).await;
-    // The warning is written when the line would be, so the absence is settled.
-    assert_eq!(rig.stdout.text(), "");
+    let out = rig.stdout.until(|t| t.contains("recovery screen")).await;
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 2, "{out}");
+    assert!(
+        lines[0].starts_with(&format!(
+            "Unlock this browser: http://127.0.0.1:{}/unlock?n=",
+            rig.port
+        )),
+        "{out}"
+    );
+    assert_eq!(
+        lines[1],
+        "This link works only in a browser on this machine: it opens the recovery screen."
+    );
+    // On this machine the link gives the owner session, and no browser session, which this cause cannot make.
+    let links = line_links(&out);
+    assert_eq!(
+        cookies_of(&rig, &links[0]).await,
+        vec!["cohost_owner".to_string()]
+    );
+    // Neither line is in the app's log or on standard error, which hold the one warning.
+    assert_eq!(
+        rig.stderr.text().lines().count(),
+        1,
+        "{}",
+        rig.stderr.text()
+    );
+    assert!(!rig.stderr.text().contains("only in a browser"));
+    assert!(
+        rig.log_lines()
+            .iter()
+            .all(|l| !l.contains("only in a browser") && !l.contains("unlock?n=")),
+        "{:?}",
+        rig.log_lines()
+    );
     assert_eq!(rig.stop_and_finish().await, 0);
-    assert_eq!(rig.stdout.text(), "");
+}
+
+// @spec DESK-HEAD-009, DESK-HEAD-010
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_window_a_change_of_the_cause_writes_a_fresh_line_of_that_mode() {
+    let mut rig = Rig::new(true);
+    rig.window
+        .set(|b| b.factory_fails = Some("no display".into()));
+    rig.start(&[]);
+    let out = rig
+        .stdout
+        .until(|t| t.contains("Unlock this browser: "))
+        .await;
+    assert_eq!(
+        out.lines().count(),
+        1,
+        "invalid settings: no line under it: {out}"
+    );
+    // The key file goes: the next check reports the cause `missing-key`, and the app writes a line of that mode.
+    std::fs::remove_file(rig.dir.path().join("key/master.key")).unwrap();
+    assert_eq!(raw(rig.port, "GET", "/recovery", &[]).await.status, 200);
+    let out = rig.stdout.until(|t| t.contains("recovery screen")).await;
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 3, "{out}");
+    let links = line_links(&out);
+    assert_eq!(links.len(), 2);
+    assert_ne!(links[0], links[1], "a fresh link each time");
+    assert!(lines[2].starts_with("This link works only in a browser on this machine"));
+    assert_eq!(rig.stderr.text().lines().count(), 1, "one warning only");
+    assert_eq!(rig.stop_and_finish().await, 0);
 }

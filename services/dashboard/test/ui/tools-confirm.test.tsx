@@ -14,7 +14,7 @@ type Screen = "body" | "services" | "viewers" | "settings";
 function boot(view: Screen = "body") {
   location.hash = view === "body" ? "" : `#${view}`;
   const app = makeApp();
-  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false } });
+  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false, owner: false } });
   app.fetch.on("POST /tools/answer", { status: 202, text: "" });
   document.head.innerHTML = `<meta name="cohost-name" content="Coco">`;
   renderApp(<App />, app);

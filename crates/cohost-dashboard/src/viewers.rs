@@ -260,7 +260,7 @@ pub async fn handle_viewers(
 }
 
 async fn serve(app: &App, parts: &Parts, body: Body, target: &Target) -> Result<Response, Fail> {
-    match app.gate.authorized(&parts.method, &parts.headers).await {
+    match app.gate.authorized(&crate::access::Asked::of(parts)).await {
         Ok(BearerResult::Ok) => {}
         Ok(other) => return Ok(refusal(other == BearerResult::Busy)),
         Err(e) => return Err(Fail::Error(format!("StoreError: {}", e.message))),

@@ -11,3 +11,5 @@
 .token-panel { display: flex; flex-direction: column; gap: 16px; }
 .token-row { display: flex; flex-direction: column; gap: 6px; padding-bottom: 14px; border-bottom: 1px solid var(--line); min-width: 0; }
 .token-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.unlock-link { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.unlock-link .copy-command .field { flex: 1 1 240px; min-width: 0; }

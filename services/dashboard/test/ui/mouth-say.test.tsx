@@ -158,7 +158,7 @@ test("the card's switch and the header's Audio button are one state", async () =
   const user = userEvent.setup();
   location.hash = "#body/mouth";
   const app = makeApp();
-  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false } });
+  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false, owner: false } });
   renderApp(<App />, app);
   act(() => { app.socket().open(); });
   await user.click(within(region()).getByRole("switch", { name: /Audio in this tab/ }));

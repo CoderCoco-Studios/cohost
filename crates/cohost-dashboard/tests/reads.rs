@@ -249,7 +249,7 @@ async fn control_reports_compose_advanced_and_whether_the_request_holds_a_sessio
     assert_eq!(r.status, 200);
     assert_eq!(
         r.text(),
-        r#"{"runtime":"compose","advanced":false,"unlocked":false}"#
+        r#"{"runtime":"compose","advanced":false,"unlocked":false,"owner":false}"#
     );
     assert_eq!(
         r.header("content-type").as_deref(),
@@ -268,7 +268,7 @@ async fn control_reports_compose_advanced_and_whether_the_request_holds_a_sessio
     .await;
     assert_eq!(
         r.text(),
-        r#"{"runtime":"compose","advanced":false,"unlocked":true}"#
+        r#"{"runtime":"compose","advanced":false,"unlocked":true,"owner":false}"#
     );
     let bad = raw(
         s.port(),
@@ -280,7 +280,7 @@ async fn control_reports_compose_advanced_and_whether_the_request_holds_a_sessio
     .await;
     assert_eq!(
         bad.text(),
-        r#"{"runtime":"compose","advanced":false,"unlocked":false}"#
+        r#"{"runtime":"compose","advanced":false,"unlocked":false,"owner":false}"#
     );
     // A bearer token alone is not a session.
     let r = raw(
@@ -293,7 +293,7 @@ async fn control_reports_compose_advanced_and_whether_the_request_holds_a_sessio
     .await;
     assert_eq!(
         r.text(),
-        r#"{"runtime":"compose","advanced":false,"unlocked":false}"#
+        r#"{"runtime":"compose","advanced":false,"unlocked":false,"owner":false}"#
     );
 }
 
@@ -303,7 +303,7 @@ async fn control_reports_advanced_when_the_dashboard_started_with_it() {
     let s = site_with(|a| a.advanced = true).await;
     assert_eq!(
         get(s.port(), "/services/control").await.text(),
-        r#"{"runtime":"compose","advanced":true,"unlocked":false}"#
+        r#"{"runtime":"compose","advanced":true,"unlocked":false,"owner":false}"#
     );
 }
 

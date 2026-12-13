@@ -10,7 +10,7 @@ import type { StackSnapshot } from "../../ui/src/state/types";
 async function boot(hash = "#body", opts: { sink?: boolean } = {}) {
   location.hash = hash;
   const app = makeApp({ sink: opts.sink });
-  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false } });
+  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false, owner: false } });
   app.fetch.on("GET /services/manifest", { json: { units: UNITS } });
   document.head.innerHTML = `<meta name="cohost-name" content="Coco">`;
   const r = renderApp(<App sink={!!opts.sink} />, app);

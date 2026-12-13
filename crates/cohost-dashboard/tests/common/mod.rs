@@ -17,7 +17,7 @@ fn no_test_process_in_this_binary_is_armed() {
 }
 
 use cohost_config::egress::ServiceUrls;
-use cohost_dashboard::access::{Gate, UnlockLinks};
+use cohost_dashboard::access::{Gate, OwnerKey, UnlockLinks};
 use cohost_dashboard::feed::{Feed, FeedOptions};
 use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
 use cohost_dashboard::routes::App;
@@ -51,6 +51,14 @@ pub fn free_port() -> u16 {
 
 /// The control token the fixtures' store verifies (32 or more characters, as STORE-TOK-002 asks).
 pub const TOKEN: &str = "test-control-token-0123456789abcdef-0123";
+
+/// The bytes of the owner key every fixture's handler is built with (DSRV-OWN-001): a test that makes an owner session names them.
+pub const OWNER_KEY: [u8; 32] = [0x4f; 32];
+
+/// The fixtures' owner key.
+pub fn owner_key() -> OwnerKey {
+    OwnerKey::from_bytes(OWNER_KEY)
+}
 
 /// A settings store in `dir` holding no sections, with `token` set when given.
 pub fn open_store(dir: &Path, token: Option<&str>) -> Arc<Mutex<Store>> {
@@ -252,7 +260,7 @@ pub fn build_app_in(
     ));
     App {
         root,
-        gate: Gate::new(store.clone()),
+        gate: Gate::new(store.clone(), owner_key()),
         links: UnlockLinks::new(),
         ui_dir,
         docs_dir,

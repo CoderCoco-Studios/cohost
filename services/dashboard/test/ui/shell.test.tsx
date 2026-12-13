@@ -10,7 +10,7 @@ function boot(hash = "", opts: { sink?: boolean; unlocked?: boolean } = {}) {
   location.hash = hash;
   const app = makeApp({ sink: opts.sink });
   const unlocked = !!opts.unlocked;
-  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked } });
+  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked, owner: false } });
   app.fetch.on("POST /control", { status: 204 });
   document.head.innerHTML = `<meta name="cohost-name" content="Coco">`;
   const r = renderApp(<App sink={!!opts.sink} />, app);

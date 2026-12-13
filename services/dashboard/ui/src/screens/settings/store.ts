@@ -100,6 +100,8 @@ export interface Settings {
   run(paths: string[], dryRun: boolean): Promise<void>;
   /** `offerRestart: false` keeps the units the write names out of the restart offer (a write that is part of a save that later fails). */
   setSecrets(section: string, values: Record<string, string | null>, action: string, options?: { offerRestart?: boolean }): Promise<{ ok: true } | { ok: false; detail: string; paths?: string[] }>;
+  /** Adds units to the restart banner: a write outside the Settings screen whose answer names units to restart (DASH-SHELL-ACC-015). */
+  offerRestart(units: string[]): void;
   restartUnits(): Promise<void>;
   dismissRestart(): void;
   /** Removes the stored keys the schema does not define from each of `paths` (DASH-SET-033), one section after another. */
@@ -377,6 +379,7 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
       }
       state.set((st) => ({ ...st, restart: { ...st.restart, running: false, warnings: st.restart.units.length === 0 ? [] : st.restart.warnings } }));
     },
+    offerRestart(units) { if (units.length > 0) addRestart(units, []); },
     dismissRestart() { state.set((st) => ({ ...st, restart: { units: [], warnings: [], running: false, results: {} } })); },
     async loadPersonality(force) {
       const cur = state.get().personality;

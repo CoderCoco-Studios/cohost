@@ -245,7 +245,6 @@ async fn setup_mode_serves_its_own_routes_and_answers_every_other_route_503_with
         ("POST", "/services/voice/restart"),
         ("POST", "/recovery/set"),
         ("POST", "/recovery/key"),
-        ("POST", "/access/token"),
         ("POST", "/store/rotate-key"),
         ("PUT", "/secrets/access-check"),
         ("PUT", "/config"),

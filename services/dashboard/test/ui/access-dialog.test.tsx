@@ -5,7 +5,8 @@ import { act, fireEvent, renderApp, makeApp, screen, userEvent, within, type Tes
 import { FakeStorage } from "./helpers/fakes";
 import { AccessDialog } from "../../ui/src/app/AccessDialog";
 
-const CONTROL_CMD = "mise run config:token";
+/** The commands the Access dialog no longer names: the token is set and the link made in the app (DASH-SHELL-ACC-003). */
+const GONE = /mise run config:token|dashboard:unlock/;
 const REJECTED = "The dashboard rejected this token. Nothing was changed.";
 
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
@@ -40,7 +41,7 @@ function spyConsole() { for (const k of Object.keys(orig) as (keyof typeof orig)
 afterEach(() => { Object.assign(console, orig); consoleCalls.length = 0; });
 
 // @spec DASH-SHELL-ACC-003
-test("the dialog shows a masked field (password, autocomplete off) with Show, Hide and Paste, the variable's name, the command and what the token unlocks", async () => {
+test("the dialog shows a masked field (password, autocomplete off) with Show, Hide and Paste, the token's name, where a new one is set and what the token unlocks", async () => {
   const user = userEvent.setup();
   const { app } = mount();
   ask(app, "control");
@@ -55,37 +56,13 @@ test("the dialog shows a masked field (password, autocomplete off) with Show, Hi
   assert.ok(within(dlg()).getByRole("button", { name: "Paste" }));
   const text = dlg().textContent!;
   assert.match(text, /CONTROL_TOKEN/);
-  assert.ok(text.includes(CONTROL_CMD), "the command is shown");
+  assert.match(text, /set a new one from the Access panel/i);
+  assert.doesNotMatch(text, GONE, "no command sets the token");
+  assert.equal(within(dlg()).queryByRole("button", { name: /^Copy/ }), null, "there is no command to copy");
   assert.match(text, /password manager/i, "the owner keeps it in a password manager");
   assert.doesNotMatch(text, /in the \.env file|grep \^CONTROL_TOKEN/, "no token in .env");
   assert.match(text, /mute, say lines, save settings, send test inputs, control services, and read and edit viewer notes/i);
   assert.match(text, /Restart voice/);
-});
-
-// @spec DASH-SHELL-ACC-003
-test("Copy writes the command to the clipboard when the API exists", async () => {
-  const user = userEvent.setup();
-  const written: string[] = [];
-  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { written.push(t); }, readText: async () => "" } });
-  try {
-    const { app } = mount();
-    ask(app, "control");
-    await user.click(within(dlg()).getByRole("button", { name: /^Copy/ }));
-    await flush();
-    assert.deepEqual(written, [CONTROL_CMD]);
-  } finally { Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }); }
-});
-
-// @spec DASH-SHELL-ACC-003
-test("without the clipboard API, Copy selects the command's text so it can be copied by hand", async () => {
-  const user = userEvent.setup();
-  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
-  const { app } = mount();
-  ask(app, "control");
-  await user.click(within(dlg()).getByRole("button", { name: /^Copy/ }));
-  await flush();
-  assert.equal(window.getSelection()!.toString().trim(), CONTROL_CMD);
-  assert.match(dlg().textContent!, /copy it by hand|press Ctrl\+C/i);
 });
 
 // @spec DASH-SHELL-ACC-003
@@ -156,7 +133,9 @@ test("a rejected control token is not stored: the dialog stays open, says so and
   assert.equal(result(), undefined, "the waiting request keeps waiting");
   assert.ok(dlg().textContent!.includes(REJECTED));
   assert.match(dlg().textContent!, /whole value from your password manager, with no spaces or quotes/i);
-  assert.match(dlg().textContent!, /set with mise run config:token after the one you copied replaces it/i);
+  assert.match(dlg().textContent!, /a token set after the one you copied replaces it/i);
+  assert.match(dlg().textContent!, /a lost token is replaced in the cohost app's window, which needs none/i);
+  assert.doesNotMatch(dlg().textContent!, GONE);
   assert.equal(app.rt.access.state.get().control.present, false);
 });
 
@@ -268,7 +247,7 @@ test("a stored token the server rejects is cleared, the button state follows, an
   assert.equal(app.session.getItem("cohost.controlToken"), null);
   assert.match(dlg().textContent!, /rejected/i);
   assert.match(dlg().textContent!, /Mute co-host/);
-  assert.match(dlg().textContent!, /set with mise run config:token after the one you copied replaces it/i);
+  assert.match(dlg().textContent!, /a token set after the one you copied replaces it/i);
 });
 
 // @spec DASH-SHELL-ACC-008
@@ -277,7 +256,7 @@ test("the Access panel shows the one token with its state and what it unlocks, v
   const { app } = mount();
   app.rt.access.setToken("control", "c", "browser");
   act(() => app.rt.access.openPanel());
-  assert.equal(within(dlg()).getAllByRole("group").filter((g) => (g.getAttribute("aria-label") ?? "").endsWith("token")).length, 1, "one token");
+  assert.equal(dlg().querySelectorAll(".token-row").length, 1, "one token");
   const control = within(dlg()).getByRole("group", { name: "Control token" });
   assert.match(control.textContent!, /Unlocked/);
   assert.match(control.textContent!, /this browser/i);
@@ -325,12 +304,15 @@ test("Lock in a browser the unlock link unlocked sends POST /unlock/forget and t
 });
 
 // @spec DASH-SHELL-ACC-003
-test("the control token's dialog points at an unlock link printed in the terminal when cohost runs without a window", async () => {
+test("the control token's dialog points at an unlock link shown in the app's window and in any unlocked browser, or printed in the terminal when cohost runs without a window", async () => {
   const { app } = mount();
   void ask(app, "control");
-  await within(dlg()).findByText(/unlock link, printed by/);
-  assert.match(dlg().textContent!, /mise run app<?.*when it runs without a window/);
-  assert.match(dlg().textContent!, /mise run dashboard:unlock/);
+  await within(dlg()).findByText(/open an unlock link/);
+  const text = dlg().textContent!;
+  assert.match(text, /shown in the cohost app's window and in any unlocked browser/);
+  assert.match(text, /printed by mise run app in its terminal when it runs without a window/);
+  assert.match(text, /unlocks this browser without the token/);
+  assert.doesNotMatch(text, GONE);
 });
 
 // @spec DASH-SHELL-ACC-007, DASH-SHELL-ACC-008
@@ -362,7 +344,7 @@ test("Change token in the panel opens the field for that token, checks it, and r
 });
 
 // @spec DASH-SHELL-ACC-010
-test("the dialog explains that --host and --advanced are flags of mise run app read once at start and changed by restarting it, not on the Settings screen, and that the token is set with mise run config:token at once", () => {
+test("the dialog explains that --host and --advanced are flags of mise run app read once at start and changed by restarting it, not on the Settings screen, and that the token is set from the Access panel at once", () => {
   const { app } = mount();
   ask(app, "control");
   const where = within(dlg()).getByText(/Where these are set/i).closest("details")!;
@@ -372,7 +354,8 @@ test("the dialog explains that --host and --advanced are flags of mise run app r
   assert.match(t, /once when it starts/i);
   assert.match(t, /restart(ing)? (it|the dashboard) with or without the flag/i);
   assert.match(t, /neither is on the Settings screen/i);
-  assert.match(t, /mise run config:token and takes effect at once/i);
+  assert.match(t, /the token is set from the Access panel .*and takes effect at once/i);
+  assert.doesNotMatch(dlg().textContent!, GONE);
   assert.match(t, /never sets anything/i);
 });
 

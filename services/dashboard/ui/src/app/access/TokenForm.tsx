@@ -5,8 +5,7 @@ import { useAccess, useApi } from "../../state/hooks";
 import type { Scope } from "../../state/access";
 import type { TokenKind } from "../../state/types";
 import { checkToken } from "./check";
-import { CopyCommand } from "./CopyCommand";
-import { CONTROL_NEW, ENV_NAME, TOKEN_LABEL, UNLOCKS } from "./text";
+import { ENV_NAME, LOST_TOKEN, TOKEN_LABEL, UNLOCKS } from "./text";
 
 export interface TokenFormProps {
   kind: TokenKind;
@@ -25,7 +24,8 @@ function Checks() {
   return (
     <ul className="checks">
       <li>Copy the whole value from your password manager, with no spaces or quotes.</li>
-      <li>A token set with <code>mise run config:token</code> after the one you copied replaces it: use the newest.</li>
+      <li>A token set after the one you copied replaces it: use the newest.</li>
+      <li>{LOST_TOKEN}</li>
     </ul>
   );
 }
@@ -85,8 +85,8 @@ export function TokenForm({ kind, action, rejected, onStored, onCancel }: TokenF
         </Banner>
       ) : null}
       <p className="help">{UNLOCKS[kind]}</p>
-      <p className="help">The <code>{env}</code> you keep in your password manager. Set a new one with <code>mise run config:token</code> on the machine that runs cohost.</p>
-      <p className="help">Or open an unlock link, printed by <code>mise run app</code> in its terminal when it runs without a window (a fresh one: <code>mise run dashboard:unlock</code>): it unlocks this browser without the token.</p>
+      <p className="help">The <code>{env}</code> you keep in your password manager. Set a new one from the Access panel ("Set a new control token").</p>
+      <p className="help">Or open an unlock link, shown in the cohost app's window and in any unlocked browser (Access, "Unlock another browser"), or printed by <code>mise run app</code> in its terminal when it runs without a window: it unlocks this browser without the token.</p>
 
       <div>
         <label className="label" htmlFor={`${id}-field`}>{label}</label>
@@ -124,8 +124,7 @@ export function TokenForm({ kind, action, rejected, onStored, onCancel }: TokenF
 
       <details open={!!action || undefined} className="find">
         <summary>Where do I find it?</summary>
-        <p className="help">The installer printed it once and asked you to keep it in your password manager. If it is lost, set a new one: in the cohost folder, run this command and keep what it prints.</p>
-        <CopyCommand text={CONTROL_NEW} />
+        <p className="help">The setup screen showed it once and asked you to keep it in your password manager. If it is lost, set a new one from the Access panel in the cohost app's window, which needs no token. A new token locks every browser.</p>
       </details>
 
       <details className="where">
@@ -133,9 +132,9 @@ export function TokenForm({ kind, action, rejected, onStored, onCancel }: TokenF
         <p className="help">
           <code>--host</code> (the address other machines reach the dashboard at) and <code>--advanced</code> (Redis and Postgres
           can be restarted and stopped here) are flags of <code>mise run app</code>. The dashboard reads them once when it
-          starts, so each is changed by restarting it with or without the flag; neither is on the Settings screen. The token is set with
-          <code> mise run config:token</code> and takes effect at once; it ends every unlocked browser session.
-          This dialog never sets anything: it only checks a token you paste and remembers it for this page.
+          starts, so each is changed by restarting it with or without the flag; neither is on the Settings screen. The token is set
+          from the Access panel ("Set a new control token") and takes effect at once; it locks every browser.
+          This form never sets anything: it only checks a token you paste and remembers it for this page.
         </p>
       </details>
 

@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "../../components/Button";
 import { useAccess, useApi } from "../../state/hooks";
 import type { TokenKind } from "../../state/types";
+import { NewToken } from "./NewToken";
 import { TokenForm } from "./TokenForm";
 import { TOKEN_LABEL, UNLOCKS } from "./text";
 import { UnlockLink } from "./UnlockLink";
@@ -44,24 +45,27 @@ function TokenRow({ kind }: { kind: TokenKind }) {
  * The Access panel: the dashboard's one token with its state (Unlocked with its storage scope, Unlocked (this browser) when
  * the unlock link's session cookie unlocked the browser, or Locked), what it unlocks, and Change token and Lock (DASH-SHELL-ACC-008);
  * and, while the page is unlocked (it holds the token, or the browser carries a session or the owner session), "Unlock another
- * browser" (DASH-SHELL-UNL-014).
+ * browser" (DASH-SHELL-UNL-014); and "Set a new control token" (DASH-SHELL-ACC-014).
  */
-// @spec DASH-SHELL-ACC-008, DASH-SHELL-ACC-007
+// @spec DASH-SHELL-ACC-008, DASH-SHELL-ACC-007, DASH-SHELL-ACC-014
 export function TokenPanel() {
   const { state, access } = useAccess();
   const api = useApi();
   // Whether this is the app's window: its owner session passes the gate in every mode (DASH-SHELL-OWN-006).
   const [owner, setOwner] = useState(false);
   // Whether this browser is unlocked by the unlock link's session cookie, which the page cannot read (HttpOnly).
+  const read = useCallback((live: () => boolean = () => true) => api.controlInfo().then((r) => { if (live() && r.ok) { access.markUnlocked(r.data.unlocked); setOwner(r.data.owner); } }), [api, access]);
   useEffect(() => {
     let live = true;
-    void api.controlInfo().then((r) => { if (live && r.ok) { access.markUnlocked(r.data.unlocked); setOwner(r.data.owner); } });
+    void read(() => live);
     return () => { live = false; };
-  }, [api, access]);
+  }, [read]);
   return (
     <div className="token-panel">
       <TokenRow kind="control" />
       {state.control.present || state.unlocked || owner ? <UnlockLink /> : null}
+      {/* A replacement ends every browser session, so what unlocks this browser is read again (DASH-SHELL-ACC-015). */}
+      <NewToken owner={owner} onReplaced={() => void read()} />
       {state.memoryOnly ? <p className="help">Storage is blocked in this browser, so tokens are kept in memory and you will be asked again after a reload.</p> : null}
     </div>
   );

@@ -6,10 +6,11 @@
 .token-form details[open] > summary { margin-bottom: 6px; }
 .token-form .checks { margin: 6px 0 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 6px; }
 .copy-command { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
-.cmd { font-family: var(--mono); font-size: 12.5px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); user-select: all; overflow-wrap: anywhere; min-width: 0; }
 .form-actions { justify-content: flex-start; }
 .token-panel { display: flex; flex-direction: column; gap: 16px; }
 .token-row { display: flex; flex-direction: column; gap: 6px; padding-bottom: 14px; border-bottom: 1px solid var(--line); min-width: 0; }
 .token-row:last-child { border-bottom: 0; padding-bottom: 0; }
 .unlock-link { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.unlock-link .copy-command .field { flex: 1 1 240px; min-width: 0; }
+.unlock-link .copy-command .field, .new-token .copy-command .field { flex: 1 1 240px; min-width: 0; }
+.new-token { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.new-token-form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }

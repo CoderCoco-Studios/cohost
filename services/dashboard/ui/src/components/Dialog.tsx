@@ -120,7 +120,12 @@ function ModalDialog({ title, onClose, children, footer, className, initialFocus
   }, [initialFocus]);
   return (
     <dialog ref={ref} className={`dialog${className ? ` ${className}` : ""}`} aria-labelledby={headingId} aria-modal="true" tabIndex={-1} data-mute-shortcut={muteShortcut ? "" : undefined}
-      onCancel={(e) => { e.preventDefault(); if (dismissibleRef.current) closeRef.current("cancel"); }} onClose={(e) => {
+      onCancel={(e) => {
+        // React hands a dialog the cancel and close events of a dialog rendered inside it: each dialog answers its own alone.
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault(); if (dismissibleRef.current) closeRef.current("cancel");
+      }} onClose={(e) => {
+        if (e.target !== e.currentTarget) return;
         // A browser queues the close event of `close()`: in development the double run of the effect (setup, cleanup, setup)
         // reopens the dialog before the event of the first cleanup fires. A close event of a dialog that is open is stale.
         if (unmounting.current || e.currentTarget.open) return;

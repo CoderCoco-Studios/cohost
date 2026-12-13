@@ -4,7 +4,7 @@ The settings routes (the config editor, the secret write, the emotion map, the p
 
 ## Status
 
-**MAPPED.** 93 specs: 93 implemented, 0 gaps, 0 deferred. The emotion map, the store's `expressions` document, is read and written whole through `GET` and `PUT /avatar/expressions`, validated by `ExpressionMapSchema` against the store's revision as the etag, with the projections of its units rewritten after a save (DASH-SET-EXP-001 to -005, settings-store STORE-PROJ-007), and edited on the Avatar page's Emotion map card (DASH-SET-036 to -040). The secret route writes the settings store's encrypted credentials and offers restarts by the manifest's `secrets` lists (DASH-SET-SECRET-001, -002, -008, -009, -012, -013). The Settings screen repeats the egress note beside the engine keys (DASH-SET-034), and the `stack` section has its page line (DASH-SET-035, MOD-CFG-001). `GET /options/voices` is a Kokoro list only (DASH-SET-OPT-001, -005). Tool events reach the loopback full surface as Tool rows (DASH-SET-FEED-011, -012).
+**MAPPED.** 108 specs: 92 implemented, 16 gaps, 0 deferred. Open: the `stack` section's line names only the app's own actions (DASH-SET-035), the personality editor reads the personality again after a Reflect applied its block (DASH-SET-041), and, for the one operator surface ([decision](../../decisions/one-operator-surface.md)), "Reset to default" beside a saved key (DASH-SET-042) and the Store screen with its routes: the check, backups, export, import with its plan, the recovery key and the master key for the owner session, deleting the credentials, and the ears listener key (DASH-SET-STORE-001 to -013). The emotion map, the store's `expressions` document, is read and written whole through `GET` and `PUT /avatar/expressions`, validated by `ExpressionMapSchema` against the store's revision as the etag, with the projections of its units rewritten after a save (DASH-SET-EXP-001 to -005, settings-store STORE-PROJ-007), and edited on the Avatar page's Emotion map card (DASH-SET-036 to -040). The secret route writes the settings store's encrypted credentials and offers restarts by the manifest's `secrets` lists (DASH-SET-SECRET-001, -002, -008, -009, -012, -013). The Settings screen repeats the egress note beside the engine keys (DASH-SET-034), and the `stack` section has its page line (DASH-SET-035, MOD-CFG-001). `GET /options/voices` is a Kokoro list only (DASH-SET-OPT-001, -005). Tool events reach the loopback full surface as Tool rows (DASH-SET-FEED-011, -012).
 
 Orientation:
 
@@ -21,7 +21,7 @@ Orientation:
 - docs/intent/dashboard/settings/settings-design.md
 
 ### EARS
-- docs/intent/dashboard/settings/settings-specs.md (93 specs, prefix `DASH-SET`: 93 `[x]`, 0 `[ ]`, 0 `[D]`)
+- docs/intent/dashboard/settings/settings-specs.md (108 specs, prefix `DASH-SET`: 92 `[x]`, 16 `[ ]`, 0 `[D]`)
 
 ### Tests
 `@spec DASH-SET-` annotations are in:
@@ -88,10 +88,11 @@ Orientation:
 | Secret write | DASH-SET-SECRET-001 to DASH-SET-SECRET-015 | 15 | 0 | 0 |
 | Emotion map (EXP) | DASH-SET-EXP-001 to DASH-SET-EXP-005 | 5 | 0 | 0 |
 | Pick lists | DASH-SET-OPT-001 to DASH-SET-OPT-005 | 5 | 0 | 0 |
-| Settings screen | DASH-SET-001 to DASH-SET-040 | 40 | 0 | 0 |
+| Settings screen | DASH-SET-001 to DASH-SET-042 | 39 | 0 | 3 |
 | Tools settings and confirmation (TOOL) | DASH-SET-TOOL-001 to DASH-SET-TOOL-026, DASH-SET-FEED-011 to DASH-SET-FEED-012 | 28 | 0 | 0 |
+| The Store screen (STORE) | DASH-SET-STORE-001 to DASH-SET-STORE-013 | 0 | 0 | 13 |
 
-**Summary:** 93 specs: 93 implemented, 0 deferred, 0 gaps.
+**Summary:** 108 specs: 92 implemented, 0 deferred, 16 gaps.
 
 ## Coverage notes
 

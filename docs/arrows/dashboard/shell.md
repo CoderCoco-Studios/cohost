@@ -4,7 +4,7 @@ The operator shell of the dashboard UI: the app's shape, the Aurora theme, heade
 
 ## Status
 
-**MAPPED.** 68 specs: 62 implemented, 1 gap, 5 deferred. The gap is DASH-SHELL-UNL-001, which names the exception for a server whose caller withholds the line. The unlock line is written once at start (the app prints it when it has no window, DESK-HEAD-008); the pinned and redrawn line (DASH-SHELL-UNL-009 to -013) is deferred (dashboard-server DSRV-DEF-001); `mise run dashboard:unlock --host` finds the dashboard, takes the token at a hidden prompt or from standard input, and refuses `CONTROL_TOKEN` in its environment (DASH-SHELL-UNL-007). The Access dialog names the start flags (DASH-SHELL-ACC-010). The terminal theme tokens of both themes are defined (DASH-SHELL-THEME-001, -007 to -009).
+**MAPPED.** 79 specs: 56 implemented (one a retired number, DASH-SHELL-UNL-007), 18 gaps, 5 deferred. The gaps are the one-operator-surface pass ([decision](../../decisions/one-operator-surface.md)): the owner session and the app link (DASH-SHELL-OWN-001 to -006), replacing the control token from the Access panel (DASH-SHELL-ACC-013 to -016), the link an unlocked page shows for another browser with its expiry (DASH-SHELL-UNL-006, DASH-SHELL-UNL-014), the forget route expiring the owner cookie (DASH-SHELL-UNL-008), and the Access dialog and the invalid-link page naming the app in place of a task (DASH-SHELL-ACC-003, -005, -010, DASH-SHELL-UNL-004); DASH-SHELL-UNL-001 names the exception for a server whose caller withholds the line. The unlock line is written once at start (the app prints it when it has no window, DESK-HEAD-008); the pinned and redrawn line (DASH-SHELL-UNL-009 to -013) is deferred (dashboard-server DSRV-DEF-001). The Access dialog names the start flags (DASH-SHELL-ACC-010). The terminal theme tokens of both themes are defined (DASH-SHELL-THEME-001, -007 to -009).
 
 Orientation:
 
@@ -21,7 +21,7 @@ Orientation:
 - docs/intent/dashboard/shell/shell-design.md
 
 ### EARS
-- docs/intent/dashboard/shell/shell-specs.md (70 specs, prefix `DASH-SHELL`: 64 `[x]`, 1 `[ ]`, 5 `[D]`)
+- docs/intent/dashboard/shell/shell-specs.md (79 specs, prefix `DASH-SHELL`: 56 `[x]`, 18 `[ ]`, 5 `[D]`)
 
 ### Tests
 `@spec DASH-SHELL-` annotations are in:
@@ -117,13 +117,15 @@ Orientation:
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
 | Web page | DASH-SHELL-UI-001 to DASH-SHELL-UI-033 (20 IDs) | 20 | 0 | 0 |
-| Access dialog | DASH-SHELL-ACC-001 to DASH-SHELL-ACC-012 | 12 | 0 | 0 |
-| Unlock link (UNL) | DASH-SHELL-UNL-001 to DASH-SHELL-UNL-013 | 7 | 5 | 1 |
+| Access dialog | DASH-SHELL-ACC-001 to DASH-SHELL-ACC-012 | 9 | 0 | 3 |
+| Unlock link (UNL) | DASH-SHELL-UNL-001 to DASH-SHELL-UNL-014 | 4 | 5 | 5 |
+| Owner session (OWN) | DASH-SHELL-OWN-001 to DASH-SHELL-OWN-006 | 0 | 0 | 6 |
+| Replacing the control token | DASH-SHELL-ACC-013 to DASH-SHELL-ACC-016 | 0 | 0 | 4 |
 | Navigation and shortcuts | DASH-SHELL-NAV-001 to DASH-SHELL-NAV-004 | 4 | 0 | 0 |
 | Theme | DASH-SHELL-THEME-001 to DASH-SHELL-THEME-011 | 11 | 0 | 0 |
 | Accessibility and layout | DASH-SHELL-A11Y-001 to DASH-SHELL-A11Y-008 | 8 | 0 | 0 |
 
-**Summary:** 68 specs: 62 implemented, 5 deferred, 1 gap.
+**Summary:** 79 specs: 56 implemented, 5 deferred, 18 gaps.
 
 ## Coverage notes
 

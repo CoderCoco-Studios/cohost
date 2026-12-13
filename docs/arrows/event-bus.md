@@ -4,7 +4,7 @@ The typed Redis Streams bus (`@cohost/bus`) that is the only channel between coh
 
 ## Status
 
-**AUDITED** (date and commit in `index.yaml`). Spec file: 224 specs, 219 `[x]`, 0 `[ ]`, 5 `[D]`. Every `[x]` line is observed in code. Of the 219 `[x]` specs, 213 have an `@spec` annotation in a test (a test file, a Rust `#[cfg(test)]` module beside the crate code, as for BUS-NAT-ERR-001 in `error.rs` and BUS-NAT-RS-008 in `codec.rs`, or, for BUS-TEST-001 to BUS-TEST-010, the test double `packages/testing/src`), and 6 do not (listed under Work Required; counted 2026-11-29). A `<!-- test: -->` pointer in the spec file names the test file that carries the annotation. The `[D]` lines are listed under Work Required.
+**AUDITED** (date and commit in `index.yaml`). Spec file: 224 specs, 218 `[x]`, 1 `[ ]`, 5 `[D]`. Every `[x]` line is observed in code; the open line is BUS-NAT-BLD-002, whose list of tasks that build the addon first leaves out `test:launch`, a Rust test since the control plane's launch test moved into the crate (deployment DEPLOY-TOOL-009, DEPLOY-TOOL-012). Of the 218 `[x]` specs, 212 have an `@spec` annotation in a test (a test file, a Rust `#[cfg(test)]` module beside the crate code, as for BUS-NAT-ERR-001 in `error.rs` and BUS-NAT-RS-008 in `codec.rs`, or, for BUS-TEST-001 to BUS-TEST-010, the test double `packages/testing/src`), and 6 do not (listed under Work Required; counted 2026-11-29). A `<!-- test: -->` pointer in the spec file names the test file that carries the annotation. The `[D]` lines are listed under Work Required.
 
 - BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 name the mise tasks and are built through them.
 - The Rust example client `cohost-example-bus` is BUS-NAT-EX-001 to BUS-NAT-EX-005; BUS-NAT-EX-001 is verified by a manifest test. `examples/rust-bus/tests/round_trip.rs` runs against the Redis service of `test.yml` and fails, not skips, when `REDIS_URL` is set and Redis is unreachable; `packages/bus/test/example-rust-bus.test.ts` asserts the same under `mise run test`, and a dedicated `test.yml` step fails on a `SKIP` line.
@@ -18,7 +18,7 @@ Design: LLD § Native transport (Rust crate `crates/cohost-bus` behind napi-rs f
 - **Wire conventions.** The frame codec, tag grammar and connector protocol constants are TypeScript in `connector.ts`; the audio stream names are built by `audioStreamName` in `frames.ts` (BUS-NAT-RS-006). The crate exports none of the protocol constants and keeps a private registration version (1) for its registration codec (BUS-NAT-RS-004, BUS-NAT-RS-008).
 - **Frames path.** Lazy connections: the publish connection opens at the first `appendFrame` or `appendAvatarFrame`, each frame reader at its first `readFrames` or `readAvatarFrames` (BUS-NAT-FRM-005). Failures reject `BUS_REDIS` for a Redis error and `BUS_CONNECTION` for a connection failure (BUS-NAT-FRM-008).
 - **Retired, numbers not reused:** BUS-STOP-002 to BUS-STOP-006 (now SHARED-LIFE-001 to SHARED-LIFE-005), BUS-EVT-011, BUS-NAT-BLD-008, BUS-NAT-CI-001, BUS-NAT-CI-003 (superseded by deployment DEPLOY-IMG-001, DEPLOY-CI-001), BUS-NAT-TRN-006, BUS-NAT-TRN-012 (LLD constraints N1, N3), BUS-NAT-GATE-002, BUS-NAT-GATE-003 (frames-path gate conditions).
-- **Cross-segment specs of this change:** control-plane CTRL-CHECK-004, CTRL-CLI-017; connections CONN-AUD-002; shared-runtime SHARED-BOOT-005, SHARED-BOOT-006, SHARED-LIFE-001, SHARED-LIFE-004; avatar AVATAR-BUS-008, AVATAR-STATE-002; deployment DEPLOY-IMG-001, DEPLOY-IMG-004, DEPLOY-CI-006.
+- **Cross-segment specs of this change:** control-plane CTRL-CHECK-004, CTRL-LAT-002; connections CONN-AUD-002; shared-runtime SHARED-BOOT-005, SHARED-BOOT-006, SHARED-LIFE-001, SHARED-LIFE-004; avatar AVATAR-BUS-008, AVATAR-STATE-002; deployment DEPLOY-IMG-001, DEPLOY-IMG-004, DEPLOY-CI-006.
 
 ## Other built areas
 
@@ -39,7 +39,7 @@ Design: LLD § Native transport (Rust crate `crates/cohost-bus` behind napi-rs f
 - docs/intent/event-bus/event-bus-design.md
 
 ### EARS
-- docs/intent/event-bus/event-bus-specs.md (224 specs: 219 `[x]`, 0 `[ ]`, 5 `[D]`; retired numbers listed in the spec file are not reused)
+- docs/intent/event-bus/event-bus-specs.md (224 specs: 218 `[x]`, 1 `[ ]`, 5 `[D]`; retired numbers listed in the spec file are not reused)
 
 ### Tests
 - packages/bus/test/: early.test.ts, bus.test.ts, clauses.test.ts, tool-events.test.ts, timers.test.ts, resilience.test.ts, native-api.test.ts, native-loops.test.ts, native-binding.test.ts, native-integration.test.ts, native-panic.test.ts, native-build.test.ts, native-bench.test.ts, frames.test.ts, contract.test.ts, connector.test.ts, upload.test.ts, partial.test.ts, timing.test.ts, control-routing.test.ts
@@ -98,15 +98,18 @@ Design: LLD § Native transport (Rust crate `crates/cohost-bus` behind napi-rs f
 | Avatar frames | BUS-AVF-001 to 012 | 12 | 0 | 0 |
 | Native: crate | BUS-NAT-RS-001 to 009 | 8 | 0 | 1 |
 | Native: contract fixtures | BUS-NAT-FIX-001 to 004 | 4 | 0 | 0 |
-| Native: build | BUS-NAT-BLD-001 to 009 (008 retired) | 8 | 0 | 0 |
+| Native: build | BUS-NAT-BLD-001 to 009 (008 retired) | 7 | 1 | 0 |
 | Native: CI | BUS-NAT-CI-002 (001, 003 retired) | 1 | 0 | 0 |
 | Native: measurement gate | BUS-NAT-GATE-001, 004 to 007 (002, 003 retired) | 1 | 0 | 4 |
 | Test double | BUS-TEST-001 to 015 | 15 | 0 | 0 |
 | Tool timer hash | BUS-TIMER-001 to 002 | 2 | 0 | 0 |
 
-**Summary:** 224 specs: 219 implemented, 0 gaps, 5 deferred. The early-reply specs (BUS-EVT-052 to 060) and the 37-payload catalogue (BUS-EVT-001) are built. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 224 specs: 218 implemented, 1 gap (BUS-NAT-BLD-002), 5 deferred. The early-reply specs (BUS-EVT-052 to 060) and the 37-payload catalogue (BUS-EVT-001) are built. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Work Required
+
+### Must Fix
+- BUS-NAT-BLD-002: drop `build:native` from the dependencies of `test:launch` when its test becomes the control crate's Rust test (deployment DEPLOY-TOOL-009, DEPLOY-TOOL-012), and the task from `packages/bus/test/native-build.test.ts`.
 
 ### Should Fix
 - `attention.resolve` (BUS-EVT-056 to 057) is a discriminated union, so it has no `.shape`, and `crates/cohost-dashboard/src/inject.rs` would not mark an injected one `injected`. No unit declares it as a test input; the mark has to be handled before one does.

@@ -4,7 +4,7 @@ The dashboard server: process wiring, the one HTTP handler and its gate, the Web
 
 ## Status
 
-**MAPPED.** 93 specs: 93 implemented, 0 gaps, 0 deferred. Every text or JSON body is decoded as UTF-8 strictly, and one that is not valid UTF-8 is answered `400` with one issue, in normal and in recovery mode (DASH-SRV-HTTP-018; `bodyText` in `body.ts`). The dashboard takes `--host <address>` and `--advanced` as its own arguments and reads no environment variable for them (DASH-SRV-CTRL-003, -007, -008, -012); the gate checks a bearer against the settings store's verifier and accepts an unlocked browser's session cookie (DASH-SRV-CTRL-004, -011). The entry makes one call to the shared bootstrap `runService` after the store check (DASH-SRV-HTTP-016). The stack snapshot sent on connect carries each optional service's `derived` decision (DASH-SRV-FEED-008). The HTTP routes page of the docs site names the flags (DASH-SRV-DOCS-016).
+**MAPPED.** 96 specs: 89 implemented, 7 gaps, 0 deferred. Open: the latency report route `GET /latency` (DASH-SRV-HTTP-022 to -024), which serves the control crate's report (CTRL-LAT-*) to the Spine lab's latency view and the baseline harness; and, for the one operator surface, a start that enters setup mode where a store holds no token (DASH-SRV-CTRL-002), the gate with the owner session and its two stricter tiers over the setup, token and store routes (DASH-SRV-CTRL-004, -011), and the HTTP routes page naming them (DASH-SRV-DOCS-016). Every text or JSON body is decoded as UTF-8 strictly, and one that is not valid UTF-8 is answered `400` with one issue, in normal and in recovery mode (DASH-SRV-HTTP-018; `bodyText` in `body.ts`). The dashboard takes `--host <address>` and `--advanced` as its own arguments and reads no environment variable for them (DASH-SRV-CTRL-003, -007, -008, -012); the gate checks a bearer against the settings store's verifier and accepts an unlocked browser's session cookie (DASH-SRV-CTRL-004, -011). The entry makes one call to the shared bootstrap `runService` after the store check (DASH-SRV-HTTP-016). The stack snapshot sent on connect carries each optional service's `derived` decision (DASH-SRV-FEED-008). The HTTP routes page of the docs site names the flags (DASH-SRV-DOCS-016).
 
 Orientation:
 
@@ -21,7 +21,7 @@ Orientation:
 - docs/intent/dashboard/server/server-design.md
 
 ### EARS
-- docs/intent/dashboard/server/server-specs.md (93 specs, prefix `DASH-SRV`: 93 `[x]`, 0 `[ ]`, 0 `[D]`)
+- docs/intent/dashboard/server/server-specs.md (96 specs, prefix `DASH-SRV`: 89 `[x]`, 7 `[ ]`, 0 `[D]`)
 
 ### Tests
 `@spec DASH-SRV-` annotations are in:
@@ -66,19 +66,19 @@ Orientation:
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |----------|----------|-------------|----------|------|
-| HTTP routes | DASH-SRV-HTTP-001 to DASH-SRV-HTTP-018 | 18 | 0 | 0 |
+| HTTP routes | DASH-SRV-HTTP-001 to DASH-SRV-HTTP-024 | 21 | 0 | 3 |
 | Audio proxy and sink | DASH-SRV-SINK-001 to DASH-SRV-SINK-004 | 4 | 0 | 0 |
 | WebSocket feed | DASH-SRV-FEED-001 to DASH-SRV-FEED-010 | 10 | 0 | 0 |
-| Control gating | DASH-SRV-CTRL-001 to DASH-SRV-CTRL-012 (11 IDs) | 11 | 0 | 0 |
+| Control gating | DASH-SRV-CTRL-001 to DASH-SRV-CTRL-012 (11 IDs) | 8 | 0 | 3 |
 | Service lifecycle | DASH-SRV-SVC-001 to DASH-SRV-SVC-004 | 4 | 0 | 0 |
 | Mouth routing | DASH-SRV-ROUTE-001 to DASH-SRV-ROUTE-003 | 3 | 0 | 0 |
 | Test-input injection | DASH-SRV-INJ-001 to DASH-SRV-INJ-012 | 12 | 0 | 0 |
 | Upload store (Redis) | DASH-SRV-UPL-001 to DASH-SRV-UPL-003 | 3 | 0 | 0 |
-| Docs site | DASH-SRV-DOCS-001 to DASH-SRV-DOCS-016 | 16 | 0 | 0 |
+| Docs site | DASH-SRV-DOCS-001 to DASH-SRV-DOCS-016 | 15 | 0 | 1 |
 | Build and serving | DASH-SRV-BUILD-001 to DASH-SRV-BUILD-008 | 8 | 0 | 0 |
 | Health | DASH-SRV-HEALTH-001 | 1 | 0 | 0 |
 
-**Summary:** 93 specs: 93 implemented, 0 deferred, 0 gaps.
+**Summary:** 96 specs: 89 implemented, 0 deferred, 7 gaps.
 
 ## Coverage notes
 

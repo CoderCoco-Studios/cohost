@@ -160,7 +160,7 @@ processed it. A pass is triggered:
   state from `brain.status`; `muted` counts as idle, and so does no status seen
   since memory started (no cortex running means nothing to compete with).
 - **Once after the owner shuts the AI down**, by a separate one-shot command,
-  `consolidate` (`mise run consolidate`, `node services/memory/dist/consolidate.js`),
+  `consolidate` (`node services/memory/dist/consolidate.js`),
   started once the services are down. It processes every dirty note, ignores the
   threshold and does not wait for idle (`MEM-NOTES-CONSOL-012`). The memory service has already created the
   tables, so the one-shot opens the store with `connect()` (tables exist, no DDL, no embedding-size probe;
@@ -169,9 +169,8 @@ processed it. A pass is triggered:
   `beforeShutdown` cap (event-bus SHARED-LIFE-001), are far too short for a model
   pass. The owner stops the stack in several ways (`docker compose down`,
   Ctrl-C, the dashboard), so the design depends on none of them: the one-shot is
-  a best-effort extra, reachable from Compose (the `consolidate` one-shot service, deployment
-  DEPLOY-COMPOSE-018) and from `cohostctl consolidate` (control-plane
-  CTRL-CLI-008), and the guaranteed path is
+  a best-effort extra, run as the Compose one-shot service `consolidate` (deployment
+  DEPLOY-COMPOSE-018) by the app's Consolidate action (control-plane CTRL-STACK-059), and the guaranteed path is
   the catch-up pass at the next start described below.
 
 Missing a run is safe. Dirty flags are the catch-up state, mirroring the reflection
@@ -323,7 +322,7 @@ How the design handles the interactions a cold reader is likely to ask about:
 | Suppression matching | Embedding similarity (`suppress_similarity`, default 0.8) against the same viewer's reason-carrying deletions, plus the reasons in the hook prompts | exact text match; leave it to the model |. Exact text misses rewordings; a model alone is the component whose mistakes suppression exists to stop. `MEM-NOTES-CAPTURE-006`, `MEM-NOTES-CONSOL-009` |
 | Consolidation trigger | Dirty-note count reaches `dirty_threshold` (default 20), plus one run after the owner shuts the AI down; dirty flags are the catch-up state | nightly schedule; every N minutes; after every write | Owner decision: no nightly schedule (the box may be off); work scales with what was captured; a missed run is caught up by the next one, as the reflection cursor does. `MEM-NOTES-CONSOL-001`, `MEM-NOTES-CONSOL-012`, `MEM-NOTES-CONSOL-015` |
 | Mid-stream pacing | Start only while the cortex is idle (from `brain.status`), pause between viewers when it gets busy | run immediately; run only between streams |. On one GPU a consolidation call competing with a reply call delays the co-host's line; between-viewer pauses bound the delay to one hook call. `MEM-NOTES-CONSOL-002`, `MEM-NOTES-CONSOL-003` |
-| Shutdown run placement | Guaranteed: memory leaves `notes.shutdown_run_owed` on every graceful stop and the next start runs an idle-gated catch-up pass. Best-effort extra: a one-shot `consolidate` command reachable from Compose and `cohostctl` | run in memory's `beforeShutdown` with a long Compose `stop_grace_period`; depend on one stop path launching the one-shot | Owner decision: the owner stops the stack in several ways (Compose `down`, Ctrl-C, the dashboard), so no single path may be required. The bus caps `beforeShutdown` hooks at 2 s (SHARED-LIFE-001) and Docker's default stop grace is 10 s; a model pass can take minutes, and a hung model would block every shutdown. Running only at the next start would not be "after shutdown". `MEM-NOTES-CONSOL-012`, `MEM-NOTES-CONSOL-013` |
+| Shutdown run placement | Guaranteed: memory leaves `notes.shutdown_run_owed` on every graceful stop and the next start runs an idle-gated catch-up pass. Best-effort extra: a one-shot `consolidate` command, a Compose service the app's Consolidate action runs | run in memory's `beforeShutdown` with a long Compose `stop_grace_period`; depend on one stop path launching the one-shot | Owner decision: the owner stops the stack in several ways (Compose `down`, Ctrl-C, the dashboard), so no single path may be required. The bus caps `beforeShutdown` hooks at 2 s (SHARED-LIFE-001) and Docker's default stop grace is 10 s; a model pass can take minutes, and a hung model would block every shutdown. Running only at the next start would not be "after shutdown". `MEM-NOTES-CONSOL-012`, `MEM-NOTES-CONSOL-013` |
 | Pass vs live writes | Per-viewer transaction that commits only notes whose version is unchanged since the pass read them | hold row locks across the model call; pause capture during a pass |. Locks held across a model call would stall capture and owner deletions for seconds; a version check lets the newer write win and leaves the note dirty for the next pass. `MEM-NOTES-CONSOL-007` |
 | One pass at a time | Postgres advisory lock shared by the service and the one-shot | a `meta` flag |. An advisory lock is released when its session ends, so a crashed pass never leaves a stale lock behind. `MEM-NOTES-CONSOL-010` |
 | Passes cover dirty viewers only | A pass processes only viewers with at least one dirty note, so a quiet viewer's fade, demotion and drop are persisted when they next get a dirty note | a pass that sweeps every viewer's notes | Owner decision. Persisting a fade is housekeeping, not correctness: effective strength is computed from the stored strength and `strength_at` whenever a note is read, so a quiet viewer's stale rows are never shown stronger than they are (notes below `drop_below` are not surfaced, `MEM-NOTES-SURF-003`). `MEM-NOTES-CONSOL-004`, `MEM-NOTES-NOTE-003` |
@@ -348,4 +347,4 @@ Other segments (direction):
 - shared-runtime: `boundText`, `quoteUntrusted`, `speakerLabel` and `untrustedNotice` (`@cohost/shared/untrusted`).
 - event-bus: `chat.message` and `speech.heard` in the `memory-notes` group; `brain.status`, read to pace consolidation; `memory.notes.request` and `memory.notes.reply`; `memory.viewers.request` and `memory.viewers.reply`.
 - config: `brain.memory.notes.*`.
-- cortex asks for notes at reply time; the dashboard's Viewers page sends the owner operations; deployment and control-plane start the `consolidate` one-shot (DEPLOY-COMPOSE-018, CTRL-CLI-008).
+- cortex asks for notes at reply time; the dashboard's Viewers page sends the owner operations; deployment and control-plane start the `consolidate` one-shot (DEPLOY-COMPOSE-018, CTRL-STACK-059).

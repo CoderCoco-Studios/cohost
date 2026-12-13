@@ -693,6 +693,20 @@ async fn for_docker_exe_wslenv_lists_the_forwarded_names_once_and_keeps_other_en
         "FOO/u:COHOST_ISOLATION:KOKORO_IMAGE:SPEACHES_IMAGE:COHOST_DATA_DIR/p:COHOST_VERSION",
         "the data folder is a path, translated for Windows"
     );
+    let inherited = harness(HOpts {
+        settings: Some(StackSettings {
+            docker_bin: DockerSetting::DockerExe,
+            ..off()
+        }),
+        on_path: Arc::new(|n| n == "docker.exe"),
+        env: vec![("WSLENV", "COHOST_DATA_DIR:BAR/l")],
+        ..Default::default()
+    });
+    assert_eq!(
+        ok(inherited.b.observe(&["ps"]).await).env["WSLENV"],
+        "BAR/l:COHOST_ISOLATION:KOKORO_IMAGE:SPEACHES_IMAGE:COHOST_DATA_DIR/p:COHOST_VERSION",
+        "an inherited entry of the data folder without /p is replaced by one with it"
+    );
     let linux = harness(HOpts {
         env: vec![("WSLENV", "FOO")],
         ..Default::default()

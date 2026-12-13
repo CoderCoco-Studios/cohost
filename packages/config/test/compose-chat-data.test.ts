@@ -23,13 +23,13 @@ const compose = parse(composeText(readFileSync(root("docker-compose.yml"), "utf8
 };
 
 // @spec DEPLOY-COMPOSE-022
-test("chat mounts $DATA/chat beside its projection and $DATA/logs, and no other built service mounts the data folder beyond $DATA/logs, its own projection, avatar's $DATA/avatar and reflect's $DATA/memory", () => {
+test("chat mounts $DATA/chat beside its projection and $DATA/logs, and no other service mounts the data folder beyond $DATA/logs, its own projection, avatar's $DATA/avatar and reflect's $DATA/memory", () => {
   assert.deepEqual(compose.services.chat!.volumes, ["$DATA/logs:/var/lib/cohost/logs", "$DATA/chat:/var/lib/cohost/chat", projectionMount("chat")]);
   for (const [name, svc] of Object.entries(compose.services)) {
-    if (name === "chat" || !svc.build) continue;
+    if (name === "chat") continue;
     const allowed = new Set(["$DATA/logs", `$DATA/projections/${unitOf(name)}`, ...(name === "avatar" ? ["$DATA/avatar"] : []), ...(name === "reflect" ? ["$DATA/memory"] : [])]);
-    const extra = (svc.volumes ?? []).map(sourceOf).filter((s) => /^(\.\/)?data(\/|$)/.test(s) && !allowed.has(s));
-    assert.deepEqual(extra, [], `${name} mounts no other part of ./data`);
+    const extra = (svc.volumes ?? []).map(sourceOf).filter((s) => /^\$DATA(\/|$)/.test(s) && !allowed.has(s));
+    assert.deepEqual(extra, [], `${name} mounts no other part of the data folder`);
   }
 });
 

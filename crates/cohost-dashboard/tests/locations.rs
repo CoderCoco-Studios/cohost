@@ -189,20 +189,36 @@ fn outside_a_test_run_the_defaults_are_the_node_servers_and_a_named_location_sta
     std::fs::write(c.join("pnpm-workspace.yaml"), "packages: []\n").unwrap();
     std::fs::create_dir_all(c.join("sub/deeper")).unwrap();
     let temp = Path::new("/tmp");
-    let got = resolve_locations(
-        Given::default(),
-        false,
-        temp,
-        &c.join("sub/deeper"),
-        &Surroundings::default(),
-    )
-    .unwrap();
+    let owner = Surroundings {
+        home_env: Some("/home/owner".into()),
+        ..Surroundings::default()
+    };
+    let got =
+        resolve_locations(Given::default(), false, temp, &c.join("sub/deeper"), &owner).unwrap();
     assert_eq!(got.root, c);
     assert_eq!(
         got.data_dir,
-        cohost_config::paths::data_dir().unwrap(),
+        Path::new("/home/owner/.local/share/cohost"),
         "the per-user data folder, never one under the checkout"
     );
+    // XDG_DATA_HOME names the folder; with no HOME, the user database's home stands.
+    let xdg = Surroundings {
+        xdg_data_home: Some("/xdg".into()),
+        ..owner.clone()
+    };
+    let at = |around: &Surroundings| {
+        resolve_locations(Given::default(), false, temp, &c, around).map(|l| l.data_dir)
+    };
+    assert_eq!(at(&xdg).unwrap(), Path::new("/xdg/cohost"));
+    let db = Surroundings {
+        home: Some("/from/passwd".into()),
+        ..Surroundings::default()
+    };
+    assert_eq!(
+        at(&db).unwrap(),
+        Path::new("/from/passwd/.local/share/cohost")
+    );
+    assert!(at(&Surroundings::default()).unwrap_err().contains("HOME"));
     assert_eq!(got.key_file, None);
     assert_eq!(got.ui_dir, c.join("services/dashboard/dist-ui"));
     assert_eq!(got.docs_dir, c.join("docs/.vitepress/dist"));
@@ -213,14 +229,17 @@ fn outside_a_test_run_the_defaults_are_the_node_servers_and_a_named_location_sta
         ..Given::default()
     };
     let got = resolve_locations(given, false, temp, &c, &Surroundings::default()).unwrap();
-    assert_eq!(got.data_dir, Path::new("/var/elsewhere/data"));
+    assert_eq!(
+        got.data_dir,
+        Path::new("/var/elsewhere/data"),
+        "a named one stands, with no home"
+    );
     assert_eq!(got.key_file, Some(PathBuf::from("/var/elsewhere/key")));
     assert_eq!(got.root, c);
     // With no workspace above, the working directory stands for the root.
     let bare = tempfile::tempdir().unwrap();
     let b = std::fs::canonicalize(bare.path()).unwrap();
-    let got =
-        resolve_locations(Given::default(), false, temp, &b, &Surroundings::default()).unwrap();
+    let got = resolve_locations(Given::default(), false, temp, &b, &owner).unwrap();
     assert_eq!(got.root, b);
 }
 
@@ -627,9 +646,19 @@ fn app_root_names_the_workspace_root_outside_a_test_run_and_is_refused_when_it_i
     )
     .unwrap();
     assert_eq!(located.seed_dir, dir.join("config"));
+    let around = Surroundings::of_process();
+    let home =
+        cohost_config::paths::home_dir_of(around.home_env.as_deref(), || around.home.clone());
     assert_eq!(
         located.data_dir,
-        cohost_config::paths::data_dir().unwrap(),
+        cohost_config::paths::data_dir_in(
+            false,
+            None,
+            around.xdg_data_home.as_deref(),
+            home.as_deref(),
+            Path::new("/")
+        )
+        .unwrap(),
         "the per-user data folder, never one under the checkout"
     );
     assert_eq!(located.ui_dir, dir.join("services/dashboard/dist-ui"));

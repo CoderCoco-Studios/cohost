@@ -21,7 +21,10 @@ function rig(t: { after(fn: () => void): void }, o: { store: boolean; app?: "run
   const bin = join(dir, "bin");
   for (const d of ["scripts/dev", "bin", "target/release", "answers", "logs"]) mkdirSync(join(dir, d), { recursive: true });
   cpSync(join(repoRoot, "scripts/dev/perf-baseline.sh"), join(dir, "scripts/dev/perf-baseline.sh"));
-  if (o.store) { mkdirSync(join(dir, "data/store"), { recursive: true }); writeFileSync(join(dir, "data/store/cohost.db"), "x"); }
+  cpSync(join(repoRoot, "package.json"), join(dir, "package.json"));
+  // HOME is the rig's directory, so the user's data folder is .local/share/cohost under it.
+  const store = join(dir, ".local/share/cohost/store");
+  if (o.store) { mkdirSync(store, { recursive: true }); writeFileSync(join(store, "cohost.db"), "x"); }
   const exe = (path: string, text: string) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); chmodSync(path, 0o755); };
   const logTo = (name: string) => `printf '%s\\n' "$*" >> "${dir}/logs/${name}"`;
   const started = `printf 'started%s\\n' "$*" >> "${dir}/logs/app"`;

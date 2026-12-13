@@ -18,6 +18,8 @@ dc() { docker compose -p cohost-smoke -f docker-compose.yml "$@"; }
 COHOST_DATA_DIR=$(mktemp -d "${TMPDIR:-/tmp}/cohost-smoke-data.XXXXXX")
 COHOST_VERSION=$(node -p 'require("./package.json").version')
 export COHOST_DATA_DIR COHOST_VERSION
+# The folders the services write to are made here, as the app makes them, so they belong to this user and not to root.
+mkdir -p "$COHOST_DATA_DIR/logs" "$COHOST_DATA_DIR/chat" "$COHOST_DATA_DIR/avatar"
 
 # The run uses no credential: scripts/dev/smoke-project.ts opens a temporary settings store of its own, seeded from the committed
 # examples, and writes every unit's projection under projections/ in that data folder (the directories the Compose file mounts),

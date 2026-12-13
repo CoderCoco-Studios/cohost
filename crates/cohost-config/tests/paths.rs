@@ -160,7 +160,10 @@ fn data_dir_is_the_per_user_folder_outside_the_test_environment() {
         );
     }
     let err = data_dir_in(false, None, None, None, cwd.path()).unwrap_err();
-    assert!(err.message.contains("HOME"), "{}", err.message);
+    assert_eq!(err.kind, "data-dir-home");
+    assert!(err.message.contains(" HOME "), "{}", err.message);
+    let err = data_dir_in(false, None, None, Some(Path::new("rel")), cwd.path()).unwrap_err();
+    assert_eq!(err.kind, "data-dir-home", "a relative home is no home");
     assert_eq!(
         data_dir_in(false, None, Some("/x"), None, cwd.path()).unwrap(),
         Path::new("/x/cohost"),
@@ -173,13 +176,32 @@ fn data_dir_is_the_per_user_folder_outside_the_test_environment() {
 fn the_home_directory_is_an_absolute_home_else_the_user_database() {
     let db = Some(PathBuf::from("/from/passwd"));
     assert_eq!(
-        home_dir_of(Some("/h"), db.clone()),
+        home_dir_of(Some("/h"), || panic!(
+            "the user database is not read when HOME decides"
+        )),
         Some(PathBuf::from("/h"))
     );
-    assert_eq!(home_dir_of(Some(""), db.clone()), db);
-    assert_eq!(home_dir_of(Some("rel"), db.clone()), db);
-    assert_eq!(home_dir_of(None, db.clone()), db);
-    assert_eq!(home_dir_of(None, None), None);
+    assert_eq!(home_dir_of(Some(""), || db.clone()), db);
+    assert_eq!(home_dir_of(Some("rel"), || db.clone()), db);
+    assert_eq!(home_dir_of(None, || db.clone()), db);
+    assert_eq!(home_dir_of(None, || None), None);
+}
+
+// @spec CFG-DIR-007
+#[cfg(unix)]
+#[test]
+fn the_user_database_home_is_the_passwd_entry_of_the_running_user() {
+    let uid = std::process::Command::new("id").arg("-u").output().unwrap();
+    let uid = String::from_utf8(uid.stdout).unwrap();
+    let entry = std::process::Command::new("getent")
+        .args(["passwd", uid.trim()])
+        .output()
+        .unwrap();
+    let entry = String::from_utf8(entry.stdout).unwrap();
+    let expected = entry.trim().split(':').nth(5).unwrap();
+    let got = cohost_config::paths::user_database_home().expect("the running user has an entry");
+    assert!(got.is_absolute());
+    assert_eq!(got, Path::new(expected));
 }
 
 // @spec CFG-DIR-006, CFG-DIR-007

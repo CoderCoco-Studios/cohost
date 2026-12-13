@@ -253,7 +253,7 @@ fn alone(
             Arc::new(Runner(runner.clone())) as Arc<dyn HelperRunner>,
         )),
         store,
-        root: dir.path().to_path_buf(),
+        cwd: dir.path().to_path_buf(),
         redis_url: REDIS.into(),
         prefix: "cohost".into(),
         feed: feed.clone(),

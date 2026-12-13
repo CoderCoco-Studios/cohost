@@ -329,7 +329,7 @@ test("the GPU overlay's tts defaults to Kokoro-FastAPI v0.10.0-cu128 with a date
 test("tts-pocket mounts no projection and nothing under the data folder (only its cache and the read-only entrypoint), and has the /run/cohost tmpfs and no core file", () => {
   const vols = POCKET.volumes!;
   for (const v of vols) assert.equal(typeof v, "string", "no long-syntax mount: no projection bind");
-  for (const v of vols) assert.doesNotMatch(v, /(^|:)\.\/config\b|\/app\/config|projections|^\.\/data\b|\/run\/cohost/, `mount ${v}`);
+  for (const v of vols) assert.doesNotMatch(v, /(^|:)\.\/config\b|\/app\/config|projections|^\.\/data\b|^\$DATA\b|\/run\/cohost/, `mount ${v}`);
   assert.deepEqual(vols.toSorted(), ["./docker/tts-pocket/entrypoint.sh:/cohost/entrypoint.sh:ro", "tts-pocket-cache:/root/.cache"]);
   const pocket = POCKET as Svc & { tmpfs?: string[]; ulimits?: { core?: unknown } };
   assert.deepEqual(pocket.tmpfs, ["/run/cohost:mode=0700,size=1m"], "the token arrives in RAM");

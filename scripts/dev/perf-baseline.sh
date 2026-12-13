@@ -3,7 +3,7 @@
 # salience -> cortex (Ollama) -> voice (Kokoro) -> mouth dry-run sink, then the latency report of the app's `GET /latency`.
 # No Discord, OBS or accounts. Uses the GPU overlay when nvidia-smi works. Leaves the stack up; `--down` stops it.
 # A developer's measuring rig, not a way to operate cohost: it runs plain `docker compose` itself, starts the app's windowless
-# build (`target/release/cohost`, built by the task) over the checkout's data directory for the credentials delivery and the
+# build (`target/release/cohost`, built by the task) over the user's data folder for the credentials delivery and the
 # report, and stops that app when it exits. It needs a cohost that first-run setup has finished and never sets one up.
 # Modes: `http` (default) posts whole clips to the http source; `connector` registers a test connector `perf` and
 # streams the clip onto audio.in.perf at real time, then silence, so ears closes the utterance itself and the samples
@@ -44,6 +44,10 @@ dc() { docker compose "${files[@]}" --profile ears --profile mouth "$@"; }
 # GPU overlay's CUDA 12.8 build is unconfirmed on the owner's RTX 5080 (#235); pass --kokoro-image <ref> to measure it.
 export KOKORO_IMAGE="$KOKORO" SPEACHES_IMAGE=""
 export COHOST_ISOLATION
+# The user's data folder, as the app finds it (config CFG-DIR-007), and the workspace version: the Compose files need both.
+case "${XDG_DATA_HOME:-}" in /*) COHOST_DATA_DIR="$XDG_DATA_HOME/cohost" ;; *) COHOST_DATA_DIR="$HOME/.local/share/cohost" ;; esac
+COHOST_VERSION=$(node -p 'require("./package.json").version')
+export COHOST_DATA_DIR COHOST_VERSION
 
 # down sees every container of the project only with every profile active, whatever an earlier run started.
 if [ "$DOWN" = 1 ]; then docker compose "${files[@]}" --profile eyes --profile ears --profile mouth --profile discord --profile pocket --profile nemotron --profile kyutai down; exit 0; fi
@@ -51,7 +55,7 @@ if [ "$DOWN" = 1 ]; then docker compose "${files[@]}" --profile eyes --profile e
 # @spec DEPLOY-TOOL-030
 NOT_SET_UP="cohost is not set up in this checkout: start the app with 'mise run app', finish its first-run setup, close it, and run this again"
 # The app would create and seed a missing store: stop before a container or the app is started.
-if [ ! -f data/store/cohost.db ]; then echo "$NOT_SET_UP" >&2; exit 1; fi
+if [ ! -f "$COHOST_DATA_DIR/store/cohost.db" ]; then echo "$NOT_SET_UP" >&2; exit 1; fi
 
 APP_PID=""; APP_LOG="$(mktemp)"; BASE=""
 stop_app() {
@@ -62,7 +66,7 @@ stop_app() {
 trap stop_app EXIT
 # One member of a JSON answer on standard input, by path (`keys.stt_model.value`); nothing when it is absent.
 json() { node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{let v;try{v=JSON.parse(s)}catch{return}for(const k of process.argv[1].split("."))v=v==null?undefined:v[k];if(v!==undefined)console.log(typeof v==="string"?v:JSON.stringify(v))})' "$1"; }
-# Starts the windowless app over the checkout's data directory and waits until it answers `GET /health` at the address it prints.
+# Starts the windowless app over the user's data folder and waits until it answers `GET /health` at the address it prints.
 start_app() {
   env -u COHOST_ISOLATION -u KOKORO_IMAGE -u SPEACHES_IMAGE target/release/cohost >"$APP_LOG" 2>&1 &
   APP_PID=$!

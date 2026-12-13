@@ -492,6 +492,11 @@ pub fn compose_env(
         }
         return out;
     }
+    // An inherited entry of a path variable is dropped, so the variable is listed once and always with its `/p` translation.
+    let have: Vec<&str> = have
+        .into_iter()
+        .filter(|e| !PATH_VARS.contains(&e.split('/').next().unwrap_or("")))
+        .collect();
     let known: Vec<&str> = have
         .iter()
         .map(|e| e.split('/').next().unwrap_or(""))
@@ -547,7 +552,8 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
         Self {
             exec: o.exec,
             cwd: o.cwd,
-            data_dir: o.data_dir,
+            // COHOST_DATA_DIR is an absolute path (CTRL-STACK-063): a relative one is taken from the working directory.
+            data_dir: std::path::absolute(&o.data_dir).unwrap_or(o.data_dir),
             version: o.version,
             env: o.env,
             on_path: o.on_path.unwrap_or_else(|| Box::new(on_path_default)),

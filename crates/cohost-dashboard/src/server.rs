@@ -59,8 +59,9 @@ pub struct Options {
     pub lan_host: Option<String>,
     pub timeouts: Timeouts,
     pub log: Log,
-    /// The workspace root the projections are written under (DSRV-RTE-029). Without one the nearest workspace root above the working
-    /// directory is used, and a start with `COHOST_TEST_ENV` set is refused (DSRV-RTE-039).
+    /// The workspace root the UI, the docs, the seed directory and the Compose files are under; every write goes to the data
+    /// directory instead. Without one the nearest workspace root above the working directory is used, and a start with
+    /// `COHOST_TEST_ENV` set is refused (DSRV-RTE-039).
     pub root: Option<PathBuf>,
     /// The directory of the built UI; `services/dashboard/dist-ui` under the workspace root when absent (DASH-SRV-BUILD-001).
     pub ui_dir: Option<PathBuf>,
@@ -681,7 +682,7 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
     let helpers = crate::helpers::Helpers::new(crate::helpers::HelpersSetup {
         configured: helper,
         store: store.clone(),
-        root: models_data_dir.clone(),
+        cwd: models_data_dir.clone(),
         redis_url,
         prefix: DEFAULT_PREFIX.to_string(),
         feed: feed.clone(),

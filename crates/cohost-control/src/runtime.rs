@@ -29,7 +29,7 @@ pub struct ComposeRuntimeOptions<E, S> {
     pub manifest: Option<Vec<ServiceDef>>,
     /// What runs around a command that may start a container: the projections and the delivery.
     pub provision: Arc<dyn Provisioner + Send + Sync>,
-    /// Where a warning goes (the `data/logs` directory could not be created); standard error by default.
+    /// Where a warning goes (the data folder's `logs` directory could not be created); standard error by default.
     pub warn: Option<Warn>,
 }
 
@@ -200,7 +200,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Comp
         self.one_shot("reembed").await
     }
 
-    /// Runs the one-shot memory reflection pass, a fixed job like `consolidate`. The pass leaves the personality outbox in `data/memory`,
+    /// Runs the one-shot memory reflection pass, a fixed job like `consolidate`. The pass leaves the personality outbox in the data folder's `memory`,
     /// which is created here first so it belongs to the user running the control plane and not to Compose's root.
     // @spec CTRL-RUNTIME-023, CTRL-STACK-061
     pub async fn reflect(&self) -> RuntimeResult {

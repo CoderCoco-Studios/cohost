@@ -2,7 +2,7 @@
 //! CTRL-RUNTIME-014, CTRL-RUNTIME-018). Before a `docker compose` command that may start a container, the control plane
 //! refuses a `CONTROL_TOKEN` in its own process environment, writes every unit's projection and reads each container's
 //! `State.StartedAt`; after it, it delivers each started unit's credentials message into the container's `/run/cohost` tmpfs through
-//! `docker exec -i` with the message on standard input, and records the delivery (never a credential) in `data/control/deliveries.json`.
+//! `docker exec -i` with the message on standard input, and records the delivery (never a credential) in `control/deliveries.json` under the data folder.
 
 use crate::compose::{StackRead, StartPlan, start_plan};
 use crate::controller::RuntimeResult;

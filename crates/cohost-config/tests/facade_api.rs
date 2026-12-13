@@ -45,7 +45,7 @@ fn the_directories_of_the_running_process_are_the_pure_functions_over_its_argume
             test_env,
             var("COHOST_DATA_DIR").as_deref(),
             var("XDG_DATA_HOME").as_deref(),
-            home_dir_of(var("HOME").as_deref(), user_database_home()).as_deref(),
+            home_dir_of(var("HOME").as_deref(), user_database_home).as_deref(),
             &cwd
         )
         .unwrap()

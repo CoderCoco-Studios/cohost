@@ -145,7 +145,7 @@
   "logging": {
    "title": "Logging",
    "group": "System",
-   "about": "How much each program logs, how its lines look in the terminal and how large its log files under data/logs may grow. A change applies at each program's next start."
+   "about": "How much each program logs, how its lines look in the terminal and how large its log files under logs/ in the data folder may grow. A change applies at each program's next start."
   },
   "stack": {
    "title": "Stack",
@@ -1287,7 +1287,7 @@
    }
   },
   "logging.file.enabled": {
-   "help": "When on, every program also writes its full log to data/logs/<program>.log, kept as JSON lines with every detail. Off, the log reaches only the terminal.",
+   "help": "When on, every program also writes its full log to logs/<program>.log in the data folder, kept as JSON lines with every detail. Off, the log reaches only the terminal.",
    "label": "Write log files"
   },
   "logging.file.max_size_mb": {

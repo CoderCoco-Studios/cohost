@@ -261,7 +261,7 @@ pub fn build_app_in(
     ));
     let feed = Feed::new(FeedOptions::new(bus.clone()));
     App {
-        root,
+        data_dir: root.join("data"),
         helpers: cohost_dashboard::helpers::Helpers::none(store.clone(), feed.clone()),
         gate: Gate::new(store.clone(), owner_key()),
         links: UnlockLinks::new(),

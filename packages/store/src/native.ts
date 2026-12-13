@@ -47,8 +47,8 @@ export interface NativeHandle {
   backup(keep?: string): Promise<string>;
   dailyBackup(nowUnixSecs: number): string | null;
   projectionOf(unit: string): string;
-  writeProjections(root: string, only?: string): void;
-  projectStack(root: string): string;
+  writeProjections(data: string, only?: string): void;
+  projectStack(data: string): string;
   credentialsMessage(unit: string): string | null;
   pocketToken(): string;
   applyPersonalityOutbox(data: string): string;

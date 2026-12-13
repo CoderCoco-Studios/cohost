@@ -73,7 +73,7 @@ fn world(extra_sections: Value, secrets: &[(&str, &str)]) -> World {
 
 fn source(w: &World) -> StoreSource {
     let (data, key) = (w.data.clone(), w.key.clone());
-    StoreSource::new(w.root.clone(), Arc::new(move || options(&data, &key)))
+    StoreSource::new(w.root.join("data"), Arc::new(move || options(&data, &key)))
 }
 
 const SECRETS: &[(&str, &str)] = &[
@@ -151,7 +151,7 @@ fn counting_source(w: &World) -> (StoreSource, Arc<AtomicUsize>) {
     let opens = Arc::new(AtomicUsize::new(0));
     let (data, key, n) = (w.data.clone(), w.key.clone(), opens.clone());
     let s = StoreSource::new(
-        w.root.clone(),
+        w.root.join("data"),
         Arc::new(move || {
             n.fetch_add(1, Ordering::SeqCst);
             options(&data, &key)
@@ -193,7 +193,7 @@ async fn a_store_that_could_not_be_opened_is_tried_again_at_the_next_call() {
     let opens = Arc::new(AtomicUsize::new(0));
     let (data, key, n) = (w.data.clone(), w.key.clone(), opens.clone());
     let s = StoreSource::new(
-        w.root.clone(),
+        w.root.join("data"),
         Arc::new(move || {
             if n.fetch_add(1, Ordering::SeqCst) == 0 {
                 // The first open has no master key to read and may not create one.
@@ -265,7 +265,7 @@ async fn the_provisioner_over_the_store_writes_the_projections_and_derives_the_p
         }
     }
     let p = ComposeProvisioner::new(ProvisionerOptions {
-        root: w.root.clone(),
+        data_dir: w.root.join("data"),
         docker: NoDocker,
         env: BTreeMap::new(),
         source: source(&w),
@@ -289,7 +289,7 @@ async fn a_call_that_panicked_leaves_no_store_behind_and_the_next_call_opens_a_f
     let opens = Arc::new(AtomicUsize::new(0));
     let (data, key, n) = (w.data.clone(), w.key.clone(), opens.clone());
     let s = StoreSource::new(
-        w.root.clone(),
+        w.root.join("data"),
         Arc::new(move || {
             n.fetch_add(1, Ordering::SeqCst);
             options(&data, &key)
@@ -322,7 +322,7 @@ async fn after_a_call_that_panicked_the_store_is_reopened_once_and_then_kept_ope
     let opens = Arc::new(AtomicUsize::new(0));
     let (data, key, n) = (w.data.clone(), w.key.clone(), opens.clone());
     let s = StoreSource::new(
-        w.root.clone(),
+        w.root.join("data"),
         Arc::new(move || {
             n.fetch_add(1, Ordering::SeqCst);
             options(&data, &key)

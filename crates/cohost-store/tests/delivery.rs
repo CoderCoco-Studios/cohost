@@ -106,16 +106,16 @@ fn the_units_that_declare_a_document_are_listed_for_the_rewrite_after_a_save() {
 fn projections_are_written_privately_from_one_revision_and_stale_directories_are_removed() {
     let e = env();
     let mut s = e.open();
-    let root = e.data.parent().unwrap().join("workspace");
-    fs::create_dir_all(root.join("data/projections/old-unit")).unwrap();
-    write_projections(&mut s, &root, None).unwrap();
-    let base = root.join("data/projections");
+    let data = e.data.parent().unwrap().join("data-folder");
+    fs::create_dir_all(data.join("projections/old-unit")).unwrap();
+    write_projections(&mut s, &data, None).unwrap();
+    let base = data.join("projections");
     assert!(
         !base.join("old-unit").exists(),
         "a directory that names no unit is removed"
     );
-    fs::remove_dir_all(root.join("data")).unwrap();
-    write_projections(&mut s, &root, None).unwrap();
+    fs::remove_dir_all(&data).unwrap();
+    write_projections(&mut s, &data, None).unwrap();
     assert_eq!(
         mode(&base),
         0o700,
@@ -126,7 +126,7 @@ fn projections_are_written_privately_from_one_revision_and_stale_directories_are
         "a directory that names no unit is removed"
     );
     for u in projected_units() {
-        let dir = projection_dir(&root, &u.compose_name);
+        let dir = projection_dir(&data, &u.compose_name);
         assert_eq!(mode(&dir), 0o700, "{}", u.id);
         let file = dir.join("settings.json");
         assert_eq!(mode(&file), 0o600);
@@ -140,7 +140,7 @@ fn projections_are_written_privately_from_one_revision_and_stale_directories_are
         .into_iter()
         .filter(|u| u.id == "chat")
         .collect();
-    write_projections(&mut s, &root, Some(&chat)).unwrap();
+    write_projections(&mut s, &data, Some(&chat)).unwrap();
     assert!(base.join("keep-me").exists());
 }
 
@@ -149,17 +149,17 @@ fn projections_are_written_privately_from_one_revision_and_stale_directories_are
 fn a_unit_name_that_could_leave_the_projections_directory_and_a_symbolic_link_are_refused() {
     let e = env();
     let mut s = e.open();
-    let root = e.data.parent().unwrap().join("workspace");
+    let data = e.data.parent().unwrap().join("data-folder");
     let mut bad = projected_units().remove(0);
     bad.compose_name = "../escape".into();
-    let err = write_projections(&mut s, &root, Some(&[bad]))
+    let err = write_projections(&mut s, &data, Some(&[bad]))
         .err()
         .unwrap();
     assert!(err.message.contains("not a unit name"), "{}", err.message);
-    assert!(!root.join("data").exists(), "nothing was written");
-    fs::create_dir_all(root.join("data")).unwrap();
-    std::os::unix::fs::symlink(e.data.parent().unwrap(), root.join("data/projections")).unwrap();
-    let err = write_projections(&mut s, &root, None).err().unwrap();
+    assert!(!data.exists(), "nothing was written");
+    fs::create_dir_all(&data).unwrap();
+    std::os::unix::fs::symlink(e.data.parent().unwrap(), data.join("projections")).unwrap();
+    let err = write_projections(&mut s, &data, None).err().unwrap();
     assert!(err.message.contains("symbolic link"), "{}", err.message);
 }
 

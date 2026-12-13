@@ -774,7 +774,7 @@ async fn an_action_that_panics_ends_as_a_failed_result_with_the_panics_message_a
 fn lock_in(dir: &Path, by: &str, pid: u32) -> Arc<LifecycleLock> {
     Arc::new(LifecycleLock::new(LockOptions {
         by: by.into(),
-        dir: Some(dir.to_path_buf()),
+        dir: dir.to_path_buf(),
         pid: Some(pid),
         alive: Some(Box::new(|_| true)),
         now: Some(Box::new(|| 1_700_000_000_000)),
@@ -1201,7 +1201,8 @@ async fn server(plan: Option<Plan>, setup: Setup) -> Up {
         let w = world(json!({"port": port, "lan_port": lan_port, "allowed_hosts": ["streampc"]}));
         let bin = bin_with(&["docker"]);
         if setup.lock_blocked {
-            std::fs::write(w.data.join("data"), "not a directory").unwrap();
+            // A directory where the lock file belongs: it can be neither created nor read, so the lock cannot be taken.
+            std::fs::create_dir_all(w.data.join("control.lock")).unwrap();
         }
         let bus = FakeBus::new();
         let config = plan.clone().map(|p| stack_config(p, bin.path()));
@@ -1570,7 +1571,8 @@ async fn a_lock_that_cannot_be_taken_at_all_is_a_500_with_the_errors_text_for_a_
         assert_eq!(r.status, 500, "{path}");
         assert!(
             r.text()
-                .starts_with("Error: EEXIST: file already exists, mkdir '"),
+                .starts_with("Error: cannot take the lifecycle lock ")
+                && r.text().contains("control.lock"),
             "{}",
             r.text()
         );
@@ -1921,10 +1923,10 @@ async fn a_restart_of_a_fresh_unit_stops_resets_its_group_through_the_bus_starts
         lifecycle_events(&s.bus),
         [json!({"service": "cortex", "action": "restart", "by": "dashboard", "ok": true})]
     );
-    let projections = s.root.join("data").join("projections");
+    let projections = s._world.data.join("projections");
     assert!(
         std::fs::read_dir(&projections).is_ok_and(|mut d| d.next().is_some()),
-        "a start writes the projections under <root>/data/projections"
+        "a start writes the projections under the data folder's projections"
     );
     let source = s
         .bus
@@ -2112,9 +2114,9 @@ async fn a_reflect_that_exited_0_applies_the_outbox_on_the_servers_store_rewrite
         control_events(&s.bus),
         [json!({"cmd": "reload_personality"})]
     );
-    let projections = s.root.join("data").join("projections");
+    let projections = s._world.data.join("projections");
     let found: Vec<_> = std::fs::read_dir(&projections)
-        .expect("the personality projections were rewritten under <root>/data/projections")
+        .expect("the personality projections were rewritten under the data folder's projections")
         .map(Result::unwrap)
         .collect();
     assert!(!found.is_empty());
@@ -2272,12 +2274,11 @@ async fn a_reembed_and_a_reflect_over_the_real_controller_run_the_one_shot_of_th
         );
     }
     assert!(
-        std::fs::read_dir(s.root.join("data").join("projections"))
-            .is_ok_and(|mut d| d.next().is_some()),
-        "a one-shot writes the projections under <root>/data/projections"
+        std::fs::read_dir(s._world.data.join("projections")).is_ok_and(|mut d| d.next().is_some()),
+        "a one-shot writes the projections under the data folder's projections"
     );
     assert!(
-        s.root.join("data").join("memory").is_dir(),
+        s._world.data.join("memory").is_dir(),
         "created before the reflect"
     );
     assert_eq!(

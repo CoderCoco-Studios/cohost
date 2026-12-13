@@ -46,7 +46,7 @@ test("a placeholder is never substituted, a placeholder in a comment is not chec
 const ALLOWED = new Set([
   "COHOST_ISOLATION", "CONFIG_DIR", "COHOST_TEST_ENV", "COHOST_DATA_DIR", "COHOST_KEY_FILE", "COHOST_CREDENTIALS_FD",
   "REDIS_URL", "DATABASE_URL", "OLLAMA_URL", "TTS_URL", "STT_URL", "VOICE_URL", "VOICE_PORT",
-  "CONTROL_TOKEN", "PATH", "HOME", "HOSTNAME", "WSLENV", "NO_COLOR",
+  "CONTROL_TOKEN", "PATH", "HOME", "XDG_DATA_HOME", "HOSTNAME", "WSLENV", "NO_COLOR",
 ]);
 
 function sourceFiles(dir: string, out: string[] = []): string[] {

@@ -114,8 +114,8 @@ pub trait Provisioner {
 }
 
 pub struct ProvisionerOptions<D, S> {
-    /// The workspace root: `data/projections/` and `data/control/` are under it.
-    pub root: PathBuf,
+    /// The data folder: `projections/` and `control/` are under it.
+    pub data_dir: PathBuf,
     pub docker: D,
     pub env: BTreeMap<String, String>,
     pub source: S,
@@ -150,7 +150,7 @@ fn parse_start(line: &str) -> Option<ContainerStart> {
 }
 
 struct Inner<D, S> {
-    root: PathBuf,
+    data_dir: PathBuf,
     docker: D,
     env: BTreeMap<String, String>,
     source: S,
@@ -178,7 +178,7 @@ impl<D: DockerRun + Send + Sync + 'static, S: CredentialSource + Send + Sync + '
 {
     pub fn new(o: ProvisionerOptions<D, S>) -> Self {
         Self(Arc::new(Inner {
-            root: o.root,
+            data_dir: o.data_dir,
             docker: o.docker,
             env: o.env,
             source: o.source,
@@ -380,7 +380,7 @@ impl<D: DockerRun + Send + Sync + 'static, S: CredentialSource + Send + Sync + '
         seen: HashMap<String, String>,
         one_shot: Option<OneShot>,
     ) -> RuntimeResult {
-        let mut records = read_deliveries(&self.0.root);
+        let mut records = read_deliveries(&self.0.data_dir);
         let mut failures: Vec<String> = Vec::new();
         if let Some(o) = &one_shot {
             match self.0.source.message(&o.unit).await {
@@ -418,7 +418,7 @@ impl<D: DockerRun + Send + Sync + 'static, S: CredentialSource + Send + Sync + '
                 }
             }
         }
-        if let Err(e) = write_deliveries(&self.0.root, &records) {
+        if let Err(e) = write_deliveries(&self.0.data_dir, &records) {
             failures.push(format!(
                 "cannot record the deliveries: {}",
                 first_line(&e.to_string())
@@ -440,7 +440,7 @@ impl<D: DockerRun + Send + Sync + 'static, S: CredentialSource + Send + Sync + '
         waiting: &BTreeSet<String>,
         ready: &BTreeSet<String>,
     ) -> Redelivered {
-        let mut records = read_deliveries(&self.0.root);
+        let mut records = read_deliveries(&self.0.data_dir);
         let mut out = Redelivered::default();
         let all = match self.containers().await {
             Ok(a) => a,
@@ -488,7 +488,7 @@ impl<D: DockerRun + Send + Sync + 'static, S: CredentialSource + Send + Sync + '
                 None => {}
             }
         }
-        if let Err(e) = write_deliveries(&self.0.root, &records) {
+        if let Err(e) = write_deliveries(&self.0.data_dir, &records) {
             out.failures.push(format!(
                 "cannot record the deliveries: {}",
                 first_line(&e.to_string())

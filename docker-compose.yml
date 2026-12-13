@@ -25,7 +25,7 @@ x-ts-service-base: &ts-base  # @spec DEPLOY-COMPOSE-026, DEPLOY-COMPOSE-031
   # argument (config CFG-DIR-001). $SERVICE is baked into the image (see Dockerfile). A service that states its own command
   # (the one-shots) passes the same argument.
   command: ["sh", "-c", "exec node services/$$SERVICE/dist/index.js --config-dir /app/config"]  # @spec DEPLOY-COMPOSE-038
-  # A bounded copy of the output in the Docker daemon, which Docker's own log reader shows; the full log is data/logs/<program>.log.
+  # A bounded copy of the output in the Docker daemon, which Docker's own log reader shows; the full log is logs/<program>.log in the data folder.
   logging: { driver: local, options: { max-size: 10m, max-file: "3" } }
   extra_hosts:
     - "host.docker.internal:host-gateway"   # reach OBS / VTube Studio on the host (Linux)
@@ -51,9 +51,9 @@ x-ts-service: &ts-service  # @spec DEPLOY-COMPOSE-002, DEPLOY-COMPOSE-015, DEPLO
   <<: *ts-base
   # The environment every application service gets: the in-network addresses as constants (internal wiring, config
   # CFG-ENV-013), and the one pass-through for an isolated start. Operator settings and credentials
-  # live in the settings store (data/store/), which no container mounts: each service mounts its own projection and receives
-  # its credentials in memory. No service reads an env file. A container's data directory is /app/data, `data` under the
-  # image's workspace root, so each program's log file lands in the ./data/logs mount (DEPLOY-COMPOSE-029).
+  # live in the settings store (store/ in the data folder), which no container mounts: each service mounts its own projection and
+  # receives its credentials in memory. No service reads an env file. A container's data folder is /var/lib/cohost (the image sets
+  # XDG_DATA_HOME=/var/lib, DEPLOY-IMG-017), so each program's log file lands in the logs mount (DEPLOY-COMPOSE-029).
   environment:  # @spec DEPLOY-COMPOSE-003
     REDIS_URL: redis://redis:6379
     DATABASE_URL: postgres://cohost:cohost@postgres:5432/cohost
@@ -64,10 +64,11 @@ x-ts-service: &ts-service  # @spec DEPLOY-COMPOSE-002, DEPLOY-COMPOSE-015, DEPLO
     # The JSON preset the control plane sets on the `docker compose` process for an isolated start; empty leaves the
     # stored settings in charge (CTRL-RUNTIME-009).
     COHOST_ISOLATION: ${COHOST_ISOLATION:-}  # @spec DEPLOY-COMPOSE-017
-  # ./data/logs holds each program's log file (config CFG-LOG-012). Every service lists its own volumes, restating this mount
+  # Every bind source is under the data folder the app names in COHOST_DATA_DIR; an unset variable stops Compose before any
+  # service starts (DEPLOY-COMPOSE-047). logs/ there holds each program's log file (config CFG-LOG-012). Every service lists its own volumes, restating this mount
   # beside its projection (DEPLOY-COMPOSE-025).
   volumes:  # @spec DEPLOY-COMPOSE-029, DEPLOY-COMPOSE-030
-    - ./data/logs:/app/data/logs
+    - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
 
 # The network `tools` lives on: it holds `redis` and `tools` and nothing else, so `tools` can name no other container
 # (DEPLOY-NET-001, DEPLOY-NET-002). It is not `internal`: the bridge's outbound route carries `tools` to the MCP servers the
@@ -129,7 +130,7 @@ services:  # @spec DEPLOY-COMPOSE-001
       OLLAMA_URL: http://ollama:11434
     volumes:
       - type: bind   # DEPLOY-COMPOSE-025: the models projection (STORE-PROJ-005) (no credential), read-only, never created by Compose
-        source: ./data/projections/models
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/models
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
@@ -209,17 +210,17 @@ services:  # @spec DEPLOY-COMPOSE-001
       start_period: 10m
 
   # ---------- co-host services ----------
-  # chat also mounts ./data/chat: the refreshed Twitch token it persists there must survive the container being recreated.
-  # It is the one service with a ./data mount besides ./data/logs.
+  # chat also mounts the data folder's chat/: the refreshed Twitch token it persists there must survive the container being recreated.
+  # It is the one service with a data-folder mount besides logs/ and its projection.
   chat:  # @spec DEPLOY-COMPOSE-022
     <<: *ts-service
     image: cohost-chat:0.1.0
     build: { context: ., args: { SERVICE: chat } }
     volumes:
-      - ./data/logs:/app/data/logs
-      - ./data/chat:/app/data/chat
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/chat:/var/lib/cohost/chat
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
-        source: ./data/projections/chat
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/chat
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
@@ -232,9 +233,9 @@ services:  # @spec DEPLOY-COMPOSE-001
     image: cohost-salience:0.1.0
     build: { context: ., args: { SERVICE: salience } }
     volumes:
-      - ./data/logs:/app/data/logs
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
-        source: ./data/projections/salience
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/salience
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
@@ -244,9 +245,9 @@ services:  # @spec DEPLOY-COMPOSE-001
     image: cohost-affect:0.1.0
     build: { context: ., args: { SERVICE: affect } }
     volumes:
-      - ./data/logs:/app/data/logs
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
-        source: ./data/projections/affect
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/affect
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
@@ -256,9 +257,9 @@ services:  # @spec DEPLOY-COMPOSE-001
     image: cohost-memory:0.1.0
     build: { context: ., args: { SERVICE: memory } }
     volumes:
-      - ./data/logs:/app/data/logs
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
-        source: ./data/projections/memory
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/memory
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
@@ -271,15 +272,15 @@ services:  # @spec DEPLOY-COMPOSE-001
   # it after the AI is shut down and delivers the memory unit's credentials it waits for. Profile `maintenance`
   # keeps it out of a Launch. Best-effort: memory catches up at its next start if it never runs.
   # No redis: the entry point never opens the bus. Inherits the anchor's environment and extra_hosts, and restates
-  # its volumes (./data/logs and the memory unit's projection); depends_on is restated because a service's own map replaces the anchor's.
+  # its volumes (logs/ and the memory unit's projection); depends_on is restated because a service's own map replaces the anchor's.
   consolidate:  # @spec DEPLOY-COMPOSE-018, DEPLOY-COMPOSE-019
     <<: *ts-service
     image: cohost-consolidate:0.1.0
     build: { context: ., args: { SERVICE: memory } }
     volumes:
-      - ./data/logs:/app/data/logs
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
-        source: ./data/projections/memory
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/memory
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
@@ -299,9 +300,9 @@ services:  # @spec DEPLOY-COMPOSE-001
     image: cohost-reembed:0.1.0
     build: { context: ., args: { SERVICE: memory } }
     volumes:
-      - ./data/logs:/app/data/logs
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
-        source: ./data/projections/memory
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/memory
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
@@ -316,22 +317,22 @@ services:  # @spec DEPLOY-COMPOSE-001
   # One-shot reflection pass (the memory image, `reflect` entry point): the co-host reads its recent memories and may rewrite the
   # block of the personality the pass owns. The app's Reflect action runs it and delivers the memory unit's credentials it waits
   # for. Profile `maintenance`, no redis. The pass cannot write the settings store: it leaves the new personality in
-  # ./data/memory/personality-outbox.json, which the app applies once the container has exited 0. The app creates ./data/memory as
+  # memory/personality-outbox.json in the data folder, which the app applies once the container has exited 0. The app creates memory/ as
   # its own user before the run, so Compose never creates it (as root).
   reflect:  # @spec DEPLOY-COMPOSE-040
     <<: *ts-service
     image: cohost-reflect:0.1.0
     build: { context: ., args: { SERVICE: memory } }
     volumes:
-      - ./data/logs:/app/data/logs
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
-        source: ./data/projections/memory
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/memory
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
       - type: bind   # the personality outbox, written here for the app to read; the directory is the app's (CTRL-STACK-061)
-        source: ./data/memory
-        target: /app/data/memory
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/memory
+        target: /var/lib/cohost/memory
         bind: { create_host_path: false }
     command: ["node", "services/memory/dist/reflect.js", "--config-dir", "/app/config"]  # @spec DEPLOY-COMPOSE-038
     restart: "no"
@@ -346,9 +347,9 @@ services:  # @spec DEPLOY-COMPOSE-001
     image: cohost-cortex:0.1.0
     build: { context: ., args: { SERVICE: cortex } }
     volumes:
-      - ./data/logs:/app/data/logs
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
-        source: ./data/projections/cortex
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/cortex
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
@@ -361,9 +362,9 @@ services:  # @spec DEPLOY-COMPOSE-001
     image: cohost-voice:0.1.0
     build: { context: ., args: { SERVICE: voice } }
     volumes:
-      - ./data/logs:/app/data/logs
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
-        source: ./data/projections/voice
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/voice
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
@@ -386,7 +387,7 @@ services:  # @spec DEPLOY-COMPOSE-001
       COHOST_ISOLATION: ${COHOST_ISOLATION:-}  # @spec DEPLOY-COMPOSE-017
     volumes:
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
-        source: ./data/projections/tools
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/tools
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
@@ -397,10 +398,10 @@ services:  # @spec DEPLOY-COMPOSE-001
     image: cohost-avatar:0.1.0
     build: { context: ., args: { SERVICE: avatar } }
     volumes:
-      - ./data/logs:/app/data/logs
-      - ./data/avatar:/app/data/avatar
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/avatar:/var/lib/cohost/avatar
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
-        source: ./data/projections/avatar
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/avatar
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
@@ -410,9 +411,9 @@ services:  # @spec DEPLOY-COMPOSE-001
     image: cohost-eyes:0.1.0
     build: { context: ., args: { SERVICE: eyes } }
     volumes:
-      - ./data/logs:/app/data/logs
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
-        source: ./data/projections/eyes
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/eyes
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
@@ -429,9 +430,9 @@ services:  # @spec DEPLOY-COMPOSE-001
     # ears.http.host is stored, because a listener on the container's own loopback is out of reach of the published port.
     command: ["sh", "-c", "exec node services/$$SERVICE/dist/index.js --config-dir /app/config --http-host 0.0.0.0"]  # @spec DEPLOY-COMPOSE-043
     volumes:
-      - ./data/logs:/app/data/logs
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
-        source: ./data/projections/ears
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/ears
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
@@ -444,15 +445,15 @@ services:  # @spec DEPLOY-COMPOSE-001
 
   # The speaking half (writes her voice to the connectors' sinks). Off by default like ears: profile `mouth`. Waits for
   # redis only (the anchor's depends_on): it reaches voice by URL and covers a voice outage with its cached fallback clip.
-  # No port and no volume of its own beyond its projection, ./data/logs and the /run/cohost tmpfs: the clip cache lives in the container's filesystem.
+  # No port and no volume of its own beyond its projection, logs/ and the /run/cohost tmpfs: the clip cache lives in the container's filesystem.
   mouth:  # @spec DEPLOY-COMPOSE-020
     <<: *ts-service
     image: cohost-mouth:0.1.0
     build: { context: ., args: { SERVICE: mouth } }
     volumes:
-      - ./data/logs:/app/data/logs
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
-        source: ./data/projections/mouth
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/mouth
         target: /app/config
         read_only: true
         bind: { create_host_path: false }
@@ -466,9 +467,9 @@ services:  # @spec DEPLOY-COMPOSE-001
     image: cohost-connector-discord:0.1.0
     build: { context: ., args: { SERVICE: connector-discord } }
     volumes:
-      - ./data/logs:/app/data/logs
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
-        source: ./data/projections/connector-discord
+        source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/connector-discord
         target: /app/config
         read_only: true
         bind: { create_host_path: false }

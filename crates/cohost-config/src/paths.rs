@@ -37,9 +37,60 @@ pub fn find_workspace_root(start: &Path) -> Option<PathBuf> {
     }
 }
 
-fn root_or(cwd: &Path) -> PathBuf {
-    let cwd = resolved(cwd, cwd);
-    find_workspace_root(&cwd).unwrap_or(cwd)
+/// The user's home directory: `home_env` (the process's `HOME`) when it is an absolute path, else `user_db`, the home directory
+/// of the user's entry in the system's user database (CFG-DIR-007).
+// @spec CFG-DIR-007
+pub fn home_dir_of(home_env: Option<&str>, user_db: Option<PathBuf>) -> Option<PathBuf> {
+    match home_env {
+        Some(h) if Path::new(h).is_absolute() => Some(PathBuf::from(h)),
+        _ => user_db,
+    }
+}
+
+/// The home directory of the user the process runs as, from the system's user database.
+#[cfg(unix)]
+pub fn user_database_home() -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut buf = vec![0u8; 16 * 1024];
+    // SAFETY: `pwd` and `buf` outlive the call, `buf.len()` is its size, and `found` is read only when the call reports success.
+    let home = unsafe {
+        let mut pwd: libc::passwd = std::mem::zeroed();
+        let mut found: *mut libc::passwd = std::ptr::null_mut();
+        let rc = libc::getpwuid_r(
+            libc::getuid(),
+            &mut pwd,
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+            &mut found,
+        );
+        (rc == 0 && !found.is_null() && !pwd.pw_dir.is_null())
+            .then(|| std::ffi::CStr::from_ptr(pwd.pw_dir).to_bytes().to_vec())
+    }?;
+    (!home.is_empty()).then(|| PathBuf::from(std::ffi::OsStr::from_bytes(&home)))
+}
+
+/// No user database is read outside Unix.
+#[cfg(not(unix))]
+pub fn user_database_home() -> Option<PathBuf> {
+    None
+}
+
+/// The per-user data folder: `cohost` under `xdg_data_home` when that is an absolute path, else `.local/share/cohost` under
+/// `home`; an error naming `HOME` when neither gives one.
+fn per_user_data_dir(
+    xdg_data_home: Option<&str>,
+    home: Option<&Path>,
+) -> Result<PathBuf, CoreError> {
+    if let Some(x) = xdg_data_home.filter(|x| Path::new(x).is_absolute()) {
+        return Ok(resolved(Path::new(x), Path::new("/")).join("cohost"));
+    }
+    match home {
+        Some(h) => Ok(h.join(".local").join("share").join("cohost")),
+        None => Err(CoreError::new(
+            "data-dir-home",
+            "no data folder: XDG_DATA_HOME is not an absolute path and HOME names no home directory (nor does the user database)",
+        )),
+    }
 }
 
 /// The command-line argument that names the configuration directory.
@@ -91,8 +142,8 @@ pub fn config_dir_arg(args: &[String]) -> Result<Option<String>, CoreError> {
 }
 
 /// The configuration directory: `arg` (the `--config-dir` argument) when given; else, in the test environment only, `named`
-/// (the process's `CONFIG_DIR`) when it is not empty; else `config` under the workspace root. A relative directory is taken
-/// from `cwd`. Outside the test environment `named` has no effect.
+/// (the process's `CONFIG_DIR`) when it is not empty; else `config` under `cwd`. A relative directory is taken from `cwd`.
+/// Outside the test environment `named` has no effect.
 // @spec CFG-DIR-001, CFG-DIR-002, CFG-DIR-008
 pub fn config_dir_in(
     arg: Option<&str>,
@@ -103,27 +154,37 @@ pub fn config_dir_in(
     let named = if test_env { named } else { None };
     match arg.or(named) {
         Some(dir) if !dir.is_empty() => resolved(Path::new(dir), cwd),
-        _ => root_or(cwd).join("config"),
+        _ => resolved(cwd, cwd).join("config"),
     }
 }
 
-/// The data directory: `data` under the workspace root, or, in the test environment, the directory `named` (the process's
-/// `COHOST_DATA_DIR`), with no default there.
+/// The data directory: the per-user data folder (`xdg_data_home`, the process's `XDG_DATA_HOME`, else `home`), or, in the test
+/// environment, the directory `named` (the process's `COHOST_DATA_DIR`, a relative one taken from `cwd`), with no default there.
 // @spec CFG-DIR-006, CFG-DIR-007
-pub fn data_dir_in(test_env: bool, named: Option<&str>, cwd: &Path) -> Result<PathBuf, CoreError> {
-    let fixed = root_or(cwd).join("data");
+pub fn data_dir_in(
+    test_env: bool,
+    named: Option<&str>,
+    xdg_data_home: Option<&str>,
+    home: Option<&Path>,
+    cwd: &Path,
+) -> Result<PathBuf, CoreError> {
     if !test_env {
-        return Ok(fixed);
+        return per_user_data_dir(xdg_data_home, home);
     }
     match named {
         Some(dir) if !dir.is_empty() => Ok(resolved(Path::new(dir), cwd)),
-        _ => Err(CoreError::new(
-            "data-dir-required",
-            format!(
-                "COHOST_TEST_ENV is set but COHOST_DATA_DIR is not: refusing the default data directory {}; a test must point COHOST_DATA_DIR at a temporary directory",
-                fixed.display()
-            ),
-        )),
+        _ => {
+            let fixed = per_user_data_dir(xdg_data_home, home).map_or_else(
+                |_| "the per-user data folder".to_string(),
+                |d| d.display().to_string(),
+            );
+            Err(CoreError::new(
+                "data-dir-required",
+                format!(
+                    "COHOST_TEST_ENV is set but COHOST_DATA_DIR is not: refusing the default data directory {fixed}; a test must point COHOST_DATA_DIR at a temporary directory"
+                ),
+            ))
+        }
     }
 }
 
@@ -153,5 +214,12 @@ pub fn config_dir(args: &[String]) -> Result<PathBuf, CoreError> {
 
 /// `data_dir_in` for the running process.
 pub fn data_dir() -> Result<PathBuf, CoreError> {
-    data_dir_in(test_env(), env("COHOST_DATA_DIR").as_deref(), &cwd())
+    let home = home_dir_of(env("HOME").as_deref(), user_database_home());
+    data_dir_in(
+        test_env(),
+        env("COHOST_DATA_DIR").as_deref(),
+        env("XDG_DATA_HOME").as_deref(),
+        home.as_deref(),
+        &cwd(),
+    )
 }

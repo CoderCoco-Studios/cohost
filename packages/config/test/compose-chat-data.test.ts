@@ -4,10 +4,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { PRESENTATION } from "../src/presentation.js";
+import { composeText } from "./helpers/compose-data.js";
 
 type Mount = string | { type?: string; source?: string; target?: string; read_only?: boolean; bind?: { create_host_path?: boolean } };
 /** The long-syntax mount of a unit's projection, read-only at /app/config and never created by Compose (DEPLOY-COMPOSE-025). */
-const projectionMount = (unit: string) => ({ type: "bind", source: `./data/projections/${unit}`, target: "/app/config", read_only: true, bind: { create_host_path: false } });
+const projectionMount = (unit: string) => ({ type: "bind", source: `$DATA/projections/${unit}`, target: "/app/config", read_only: true, bind: { create_host_path: false } });
 /** The host path a mount binds, whichever syntax it is written in. */
 const sourceOf = (m: Mount): string => (typeof m === "string" ? m.split(":")[0]! : (m.source ?? ""));
 /** The unit whose projection a service mounts: the memory image's one-shots mount `memory`'s (DEPLOY-COMPOSE-025). */
@@ -17,25 +18,25 @@ const TMPFS = ["/run/cohost:mode=0700,size=1m"];
 // Structural check of chat's data mount. Docker is not run: the file is parsed as YAML with merge keys resolved.
 
 const root = (rel: string) => fileURLToPath(new URL(`../../../${rel}`, import.meta.url));
-const compose = parse(readFileSync(root("docker-compose.yml"), "utf8"), { merge: true }) as {
+const compose = parse(composeText(readFileSync(root("docker-compose.yml"), "utf8")), { merge: true }) as {
   services: Record<string, { volumes?: Mount[]; build?: unknown; environment?: Record<string, string>; env_file?: string | string[]; ports?: string[]; depends_on?: Record<string, unknown>; profiles?: string[]; tmpfs?: string[] }>;
 };
 
 // @spec DEPLOY-COMPOSE-022
-test("chat mounts ./data/chat beside its projection and ./data/logs, and no other built service mounts ./data beyond ./data/logs, its own projection, avatar's ./data/avatar and reflect's ./data/memory", () => {
-  assert.deepEqual(compose.services.chat!.volumes, ["./data/logs:/app/data/logs", "./data/chat:/app/data/chat", projectionMount("chat")]);
+test("chat mounts $DATA/chat beside its projection and $DATA/logs, and no other built service mounts the data folder beyond $DATA/logs, its own projection, avatar's $DATA/avatar and reflect's $DATA/memory", () => {
+  assert.deepEqual(compose.services.chat!.volumes, ["$DATA/logs:/var/lib/cohost/logs", "$DATA/chat:/var/lib/cohost/chat", projectionMount("chat")]);
   for (const [name, svc] of Object.entries(compose.services)) {
     if (name === "chat" || !svc.build) continue;
-    const allowed = new Set(["./data/logs", `./data/projections/${unitOf(name)}`, ...(name === "avatar" ? ["./data/avatar"] : []), ...(name === "reflect" ? ["./data/memory"] : [])]);
+    const allowed = new Set(["$DATA/logs", `$DATA/projections/${unitOf(name)}`, ...(name === "avatar" ? ["$DATA/avatar"] : []), ...(name === "reflect" ? ["$DATA/memory"] : [])]);
     const extra = (svc.volumes ?? []).map(sourceOf).filter((s) => /^(\.\/)?data(\/|$)/.test(s) && !allowed.has(s));
     assert.deepEqual(extra, [], `${name} mounts no other part of ./data`);
   }
 });
 
 // @spec DEPLOY-COMPOSE-020, DEPLOY-COMPOSE-033
-test("mouth mounts only its projection and ./data/logs beside its /run/cohost tmpfs, publishes no port and waits for redis alone", () => {
+test("mouth mounts only its projection and $DATA/logs beside its /run/cohost tmpfs, publishes no port and waits for redis alone", () => {
   const mouth = compose.services.mouth!;
-  assert.deepEqual(mouth.volumes, ["./data/logs:/app/data/logs", projectionMount("mouth")]);
+  assert.deepEqual(mouth.volumes, ["$DATA/logs:/var/lib/cohost/logs", projectionMount("mouth")]);
   assert.deepEqual(mouth.tmpfs, TMPFS);
   assert.equal(mouth.ports, undefined);
   assert.deepEqual(Object.keys(mouth.depends_on ?? {}), ["redis"]);
@@ -43,12 +44,12 @@ test("mouth mounts only its projection and ./data/logs beside its /run/cohost tm
 });
 
 // @spec DEPLOY-COMPOSE-023, DEPLOY-COMPOSE-033
-test("connector-discord waits for redis alone, publishes no port, mounts only its projection and ./data/logs beside its /run/cohost tmpfs, and no service has a Discord token entry (ears and mouth inherit the shared environment)", () => {
+test("connector-discord waits for redis alone, publishes no port, mounts only its projection and $DATA/logs beside its /run/cohost tmpfs, and no service has a Discord token entry (ears and mouth inherit the shared environment)", () => {
   const c = compose.services["connector-discord"]!;
   assert.deepEqual(Object.keys(c.depends_on ?? {}), ["redis"]);
   assert.deepEqual(c.depends_on!.redis, { condition: "service_healthy" });
   assert.equal(c.ports, undefined);
-  assert.deepEqual(c.volumes, ["./data/logs:/app/data/logs", projectionMount("connector-discord")]);
+  assert.deepEqual(c.volumes, ["$DATA/logs:/var/lib/cohost/logs", projectionMount("connector-discord")]);
   assert.deepEqual(c.tmpfs, TMPFS);
   assert.deepEqual(c.profiles, ["discord"]);
   const shared = (parse(readFileSync(root("docker-compose.yml"), "utf8"), { merge: true }) as { "x-ts-service": { environment: Record<string, string> } })["x-ts-service"].environment;

@@ -44,9 +44,9 @@ type Now = Box<dyn Fn() -> i64 + Send + Sync>;
 pub struct LockOptions {
     /// The entry point taking the lock: `dashboard`.
     pub by: String,
-    /// The directory of the lock file; `data/` under the workspace root by default (under the working directory outside a workspace),
-    /// so every entry point takes the same file whatever directory it is started from.
-    pub dir: Option<PathBuf>,
+    /// The directory of the lock file: the data folder (CTRL-LOCK-001), so every entry point takes the same file whatever directory
+    /// it is started from.
+    pub dir: PathBuf,
     pub pid: Option<u32>,
     /// Whether a process exists (tests); a signal 0 to the pid by default.
     pub alive: Option<Alive>,
@@ -189,12 +189,7 @@ impl LifecycleLock {
     pub fn new(o: LockOptions) -> Self {
         Self {
             by: o.by,
-            dir: o.dir.unwrap_or_else(|| {
-                let cwd = std::env::current_dir().unwrap_or_default();
-                cohost_config::paths::find_workspace_root(&cwd)
-                    .unwrap_or(cwd)
-                    .join("data")
-            }),
+            dir: o.dir,
             pid: o.pid.unwrap_or_else(std::process::id),
             alive: o.alive.unwrap_or_else(|| Box::new(process_alive)),
             now: o.now.unwrap_or_else(|| {

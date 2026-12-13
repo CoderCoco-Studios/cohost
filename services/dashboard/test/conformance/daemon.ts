@@ -243,7 +243,7 @@ export async function startServer(o: StartOptions = {}): Promise<Server> {
   const env: NodeJS.ProcessEnv = {
     PATH: bin, HOME: work, TMPDIR: work,
     COHOST_TEST_ENV: "1", COHOST_DATA_DIR: dataDir, COHOST_KEY_FILE: keyFile, CONFIG_DIR: configDir,
-    // The workspace root the projections are written under: the binary refuses to guess one in the test environment (DSRV-RTE-030), so it is
+    // The workspace root the UI, the docs and the Compose files are under: the binary refuses to guess one in the test environment (DSRV-RTE-030), so it is
     // told it. It is the temporary directory the daemon made, never the repository.
     COHOST_TEST_ROOT: root,
     REDIS_URL: o.redis ?? NO_REDIS,

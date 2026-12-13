@@ -1000,7 +1000,9 @@ function storeProblems(dockerfile: string, workspaceYaml: string, npmrc: string 
     if (/--mount=type=cache/.test(i)) out.push(`a cache mount on: ${i}`);
   }
   if (/store-dir/i.test(code)) out.push("the Dockerfile names store-dir");
-  const env = /\b(HOME|PNPM_\w+|XDG_\w+)\b|\bnpm_config_\w+/i.exec(code);
+  // The runtime stage's data folder (DEPLOY-IMG-017) is the one exception: no pnpm command runs there.
+  const runtime = end < 0 ? "" : code.slice(end).replace(/^ENV XDG_DATA_HOME=\/var\/lib$/m, "");
+  const env = /\b(HOME|PNPM_\w+|XDG_\w+)\b|\bnpm_config_\w+/i.exec(end < 0 ? code : code.slice(0, end) + runtime);
   if (env) out.push(`the Dockerfile names ${env[0]}`);
   for (const [file, text] of [["pnpm-workspace.yaml", workspaceYaml], [".npmrc", npmrc ?? ""]] as const) {
     if (/^\s*(store-?dir|cache-?dir)\s*[:=]/im.test(text)) out.push(`${file} sets a store or cache directory`);
@@ -1019,12 +1021,22 @@ test("the Dockerfile keeps pnpm's store at its default location: no cache mount,
   assert.ok(bad("RUN mise run install:fetch --store-dir /app/s") > 0, "--store-dir");
   assert.ok(bad("ENV HOME=/app\nRUN mise run install:fetch") > 0, "HOME");
   assert.ok(bad("ENV PNPM_HOME=/app/p\nRUN mise run install:fetch") > 0, "PNPM_HOME");
+  assert.ok(bad("ENV XDG_DATA_HOME=/var/lib\nRUN mise run install:fetch") > 0, "XDG_DATA_HOME outside the runtime stage");
+  assert.equal(storeProblems(`${df}ENV XDG_DATA_HOME=/var/lib\n`, "packages:\n", null).length, 0, "the runtime stage's data folder");
+  assert.ok(storeProblems(`${df}ENV XDG_CACHE_HOME=/x\n`, "packages:\n", null).length > 0, "another XDG variable in the runtime stage");
   assert.ok(bad("ENV NPM_CONFIG_STORE_DIR=/app/s\nRUN mise run install:fetch") > 0, "an upper-case npm_config variable");
   assert.ok(bad("ENV npm_config_cache=/app/c\nRUN mise run install:fetch") > 0, "a lower-case npm_config variable");
   assert.ok(storeProblems(df, "storeDir: /app/store\n", null).length > 0, "storeDir in pnpm-workspace.yaml");
   assert.ok(storeProblems(df, "cacheDir: /app/c\n", null).length > 0, "cacheDir in pnpm-workspace.yaml");
   assert.ok(storeProblems(df, "packages:\n", "store-dir=/app/s\n").length > 0, "store-dir in .npmrc");
   assert.ok(storeProblems(df, "packages:\n", "cache-dir = /app/c\n").length > 0, "cache-dir in .npmrc");
+});
+
+// @spec DEPLOY-IMG-017
+test("the runtime stage sets XDG_DATA_HOME=/var/lib, so a program's data folder in a container is /var/lib/cohost", () => {
+  const code = nonComment(readRepo("Dockerfile"));
+  const runtime = code.slice(code.search(/^FROM \S+ AS runtime$/m));
+  assert.match(runtime, /^ENV XDG_DATA_HOME=\/var\/lib$/m);
 });
 
 // @spec DEPLOY-IMG-007

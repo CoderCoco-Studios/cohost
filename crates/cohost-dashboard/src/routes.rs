@@ -43,9 +43,9 @@ pub struct App {
     pub viewers: Arc<crate::viewers::Viewers>,
     /// The caps and the expiry of an injected upload, from the settings at start (DSRV-RTE-025).
     pub uploads: crate::uploads::Uploads,
-    /// The workspace root the projections are written under, `<root>/data/projections/<unit>/settings.json` (DSRV-RTE-029). Required, with
+    /// The data directory the projections are written under, `<data>/projections/<unit>/settings.json` (DSRV-RTE-029). Required, with
     /// no default: a state built without naming one would write the projections a developer's running containers mount.
-    pub root: PathBuf,
+    pub data_dir: PathBuf,
     /// The server's one bus port, which the routes that publish append to (DSRV-RTE-004).
     pub bus: Arc<dyn crate::bus::BusPort>,
     /// What the config routes take from the avatar and stack slices (DSRV-RTE-054).

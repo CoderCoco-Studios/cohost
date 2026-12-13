@@ -509,7 +509,7 @@ impl StoreHandle {
     }
 
     #[napi]
-    pub fn write_projections(&self, root: String, only: Option<String>) -> Result<()> {
+    pub fn write_projections(&self, data: String, only: Option<String>) -> Result<()> {
         self.with(|s| {
             let only: Option<Vec<ProjectionUnit>> = match only {
                 None => None,
@@ -522,15 +522,15 @@ impl StoreHandle {
                     _ => return Err(StoreError::new("usage", "the units must be a list")),
                 },
             };
-            cohost_store::projection::write_projections(s, Path::new(&root), only.as_deref())
+            cohost_store::projection::write_projections(s, Path::new(&data), only.as_deref())
         })
     }
 
     /// The stack read and every projection from one read transaction; writes the projections and returns the stack read.
     #[napi]
-    pub fn project_stack(&self, root: String) -> Result<String> {
+    pub fn project_stack(&self, data: String) -> Result<String> {
         self.with(|s| {
-            cohost_store::projection::project_stack(s, Path::new(&root))
+            cohost_store::projection::project_stack(s, Path::new(&data))
                 .map(|r| text(&json!({"config": r.config, "credentials": r.credentials})))
         })
     }

@@ -13,7 +13,7 @@ fn dirs() -> (tempfile::TempDir, PathBuf, PathBuf) {
 fn opts(by: &str, dir: &std::path::Path, pid: u32) -> LockOptions {
     LockOptions {
         by: by.into(),
-        dir: Some(dir.to_path_buf()),
+        dir: dir.to_path_buf(),
         pid: Some(pid),
         alive: None,
         now: Some(Box::new(|| 1700)),
@@ -102,7 +102,7 @@ fn the_default_liveness_check_treats_a_running_process_as_live() {
     let (_r, dir, _f) = dirs();
     let own = LockOptions {
         by: "another".into(),
-        dir: Some(dir.clone()),
+        dir: dir.clone(),
         pid: None,
         alive: None,
         now: None,
@@ -110,7 +110,7 @@ fn the_default_liveness_check_treats_a_running_process_as_live() {
     let _g = guard(LifecycleLock::new(own).try_acquire("launch").unwrap());
     let other = LockOptions {
         by: "dashboard".into(),
-        dir: Some(dir),
+        dir,
         pid: None,
         alive: None,
         now: None,

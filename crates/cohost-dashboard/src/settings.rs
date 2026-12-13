@@ -144,13 +144,13 @@ pub(crate) fn write_failed(e: &StoreError) -> Response {
     )
 }
 
-/// Writes the projections of `units` under the app's root on the blocking pool; the message of a failure.
+/// Writes the projections of `units` under the app's data directory on the blocking pool; the message of a failure.
 async fn project(app: &App, units: Vec<ProjectionUnit>) -> Result<Option<String>, Fail> {
-    let (store, root) = (app.store.clone(), app.root.clone());
+    let (store, data_dir) = (app.store.clone(), app.data_dir.clone());
     let done = blocking(move || {
         write_projections(
             &mut store.lock().unwrap_or_else(|e| e.into_inner()),
-            &root,
+            &data_dir,
             Some(&units),
         )
     })

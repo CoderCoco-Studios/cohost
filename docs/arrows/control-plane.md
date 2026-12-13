@@ -36,7 +36,7 @@ The behavior is the crate's, and the dashboard server runs it: the lifecycle loc
 - docs/intent/control-plane/control-plane-specs.md (151 specs, prefix `CTRL`: 149 `[x]`, 0 `[ ]`, 2 `[D]`; CTRL-LAT-030 and -031 name the `perf:baseline` mise task)
 
 ### Tests
-- crates/cohost-control/tests/: manifest.rs, runtime.rs, provision.rs, provision_files.rs, store_source.rs, controller.rs, bus_link.rs, compose.rs, docker.rs, stack.rs, launch.rs, process.rs, lines.rs, build_events.rs, build_progress.rs, build_terminal.rs (the last four over the captured Compose output in `crates/cohost-control/tests/fixtures/compose-json/`), lock.rs, lock_default_dir.rs, gate.rs, stack_scope.rs, health.rs, latency.rs
+- crates/cohost-control/tests/: manifest.rs, runtime.rs, provision.rs, provision_files.rs, store_source.rs, controller.rs, bus_link.rs, compose.rs, docker.rs, stack.rs, launch.rs, process.rs, lines.rs, build_events.rs, build_progress.rs, build_terminal.rs (the last four over the captured Compose output in `crates/cohost-control/tests/fixtures/compose-json/`), lock.rs, gate.rs, stack_scope.rs, health.rs, latency.rs
 - packages/control/test/healthcheck.test.ts (CTRL-CHECK-001, -002, -004)
 - packages/control/test/compose.test.ts (the Compose file's healthcheck, CTRL-CHECK-003)
 - packages/control/test/perf-baseline.test.ts

@@ -181,7 +181,7 @@ fn a_test_run_refuses_every_location_when_the_temporary_directory_is_the_root_of
     assert!(why.contains("temporary directory"), "{why}");
 }
 
-// @spec DSRV-LOC-003
+// @spec DSRV-LOC-003, DSRV-RTE-030
 #[test]
 fn outside_a_test_run_the_defaults_are_the_node_servers_and_a_named_location_stands() {
     let cwd = tempfile::tempdir().unwrap();
@@ -198,7 +198,11 @@ fn outside_a_test_run_the_defaults_are_the_node_servers_and_a_named_location_sta
     )
     .unwrap();
     assert_eq!(got.root, c);
-    assert_eq!(got.data_dir, c.join("data"));
+    assert_eq!(
+        got.data_dir,
+        cohost_config::paths::data_dir().unwrap(),
+        "the per-user data folder, never one under the checkout"
+    );
     assert_eq!(got.key_file, None);
     assert_eq!(got.ui_dir, c.join("services/dashboard/dist-ui"));
     assert_eq!(got.docs_dir, c.join("docs/.vitepress/dist"));
@@ -623,7 +627,11 @@ fn app_root_names_the_workspace_root_outside_a_test_run_and_is_refused_when_it_i
     )
     .unwrap();
     assert_eq!(located.seed_dir, dir.join("config"));
-    assert_eq!(located.data_dir, dir.join("data"));
+    assert_eq!(
+        located.data_dir,
+        cohost_config::paths::data_dir().unwrap(),
+        "the per-user data folder, never one under the checkout"
+    );
     assert_eq!(located.ui_dir, dir.join("services/dashboard/dist-ui"));
     assert_eq!(located.docs_dir, dir.join("docs/.vitepress/dist"));
     // Unset or empty: ignored.

@@ -15,16 +15,16 @@ pub struct DeliveryRecord {
     pub started_at: String,
 }
 
-/// `data/control/deliveries.json` under the workspace root.
-pub fn deliveries_file(root: &Path) -> PathBuf {
-    root.join("data").join("control").join("deliveries.json")
+/// `control/deliveries.json` in the data folder `data`.
+pub fn deliveries_file(data: &Path) -> PathBuf {
+    data.join("control").join("deliveries.json")
 }
 
 /// The recorded deliveries by Compose service name; an absent or unreadable file records none, and a record of the wrong shape is
 /// skipped.
 // @spec STORE-DLV-003
-pub fn read_deliveries(root: &Path) -> BTreeMap<String, DeliveryRecord> {
-    let Ok(text) = std::fs::read_to_string(deliveries_file(root)) else {
+pub fn read_deliveries(data: &Path) -> BTreeMap<String, DeliveryRecord> {
+    let Ok(text) = std::fs::read_to_string(deliveries_file(data)) else {
         return BTreeMap::new();
     };
     let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&text) else {
@@ -48,10 +48,10 @@ pub fn read_deliveries(root: &Path) -> BTreeMap<String, DeliveryRecord> {
 /// Rewrites the whole record with mode 0600 through a temporary file and a rename: a lifecycle action and the app's re-delivery both write it.
 // @spec STORE-DLV-003
 pub fn write_deliveries(
-    root: &Path,
+    data: &Path,
     records: &BTreeMap<String, DeliveryRecord>,
 ) -> std::io::Result<()> {
-    let file = deliveries_file(root);
+    let file = deliveries_file(data);
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)

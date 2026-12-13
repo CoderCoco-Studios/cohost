@@ -53,6 +53,8 @@ fn harness(reader: Reader, env: &[(&str, &str)], programs: &'static [&'static st
             compose: ComposeBuilderOptions {
                 exec: exec.clone(),
                 cwd: cwd.path().to_path_buf(),
+                data_dir: cwd.path().to_path_buf().join("data"),
+                version: "0.0.0-test".into(),
                 env: env
                     .iter()
                     .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -192,7 +194,7 @@ async fn the_controllers_take_no_lifecycle_lock_of_their_own() {
     // While the caller holds the lock for an action made of several controller calls, each call runs: none asks for the lock again.
     let lock = LifecycleLock::new(LockOptions {
         by: "dashboard".into(),
-        dir: Some(data.clone()),
+        dir: data.clone(),
         pid: None,
         alive: None,
         now: None,

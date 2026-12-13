@@ -9,7 +9,7 @@ import { runUnit } from "../src/run-unit.js";
 
 const quiet = { warn: () => {} };
 
-/** A workspace root with `services/<unit>/`, a sandboxed store and an entry script that reports what it was started with. */
+/** A checkout root with `services/<unit>/`, a sandboxed store and an entry script that reports what it was started with. */
 async function world(unit: string, entryName = "probe.js", exit = 7) {
   const base = mkdtempSync(join(tmpdir(), "cohost-run-unit-"));
   const root = join(base, "ws");
@@ -42,7 +42,7 @@ test("the unit runner writes the projection, starts the entry in the service dir
   assert.equal(code, 7, errs.join("\n"));
   const r = w.read();
   assert.equal(r.cwd, join(w.root, "services", "voice"));
-  const configDir = join(w.root, "data", "projections", "voice");
+  const configDir = join(w.data, "projections", "voice");
   assert.deepEqual(r.args, ["--config-dir", configDir], "the projection directory is the entry's one argument, as an absolute path");
   assert.equal(r.envConfigDir, null, "the runner sets no CONFIG_DIR");
   assert.ok(existsSync(join(configDir, "settings.json")));
@@ -83,7 +83,7 @@ test("the runner applies no outbox: after reflect exits 0 the outbox is still th
   const after = await openStore(w.store);
   assert.equal(after.personality(), before);
   after.close();
-  assert.equal(existsSync(join(w.root, "data", "projections", "cortex")), false, "only the unit's own projection is written");
+  assert.equal(existsSync(join(w.data, "projections", "cortex")), false, "only the unit's own projection is written");
   assert.deepEqual(errs, []);
 });
 
@@ -111,6 +111,6 @@ test("with no store, or a store that holds no control token, the runner creates 
   const errs = await run();
   assert.match(errs.join("\n"), /set up in the app/);
   assert.doesNotMatch(errs.join("\n"), /mise run/);
-  assert.equal(existsSync(join(root, "data", "projections")), false, "no projection is written");
+  assert.equal(existsSync(join(data, "projections")), false, "no projection is written");
   assert.deepEqual(started, []);
 });

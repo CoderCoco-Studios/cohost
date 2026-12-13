@@ -293,7 +293,7 @@ pub struct HelpersSetup {
     pub configured: Option<(PathBuf, Arc<dyn HelperRunner>)>,
     /// The server's one settings store (DSRV-HLP-005).
     pub store: Arc<Mutex<Store>>,
-    /// The workspace root, the helper's working directory.
+    /// The data directory, the helper's working directory (DASH-HOST-HELPER-004).
     pub root: PathBuf,
     /// The Redis URL and the prefix the server's own bus was built with.
     pub redis_url: String,

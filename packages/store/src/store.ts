@@ -222,11 +222,11 @@ export class Store {
   stackRead(): { config: Config; credentials: string[] } { return json(call(() => this.handle.stackRead())); }
 
   /**
-   * The stack read and every unit's projection from one read transaction (STORE-PROJ-003): writes `data/projections/` under `root` and
+   * The stack read and every unit's projection from one read transaction (STORE-PROJ-003): writes `projections/` under the data folder `data` and
    * returns the stack read.
    */
   // @spec STORE-PROJ-003, STORE-SET-008
-  projectStack(root: string): { config: Config; credentials: string[] } { return json(call(() => this.handle.projectStack(root))); }
+  projectStack(data: string): { config: Config; credentials: string[] } { return json(call(() => this.handle.projectStack(data))); }
 
   /** The secret paths the store holds a credential for, sorted. */
   secretPaths(): string[] { return json(call(() => this.handle.secretPaths())); }
@@ -384,9 +384,9 @@ export class Store {
     return json(call(() => this.handle.projectionOf(JSON.stringify(unit))));
   }
 
-  /** Writes the projections of `only` (default every projected unit) under the workspace root `root` (STORE-PROJ-002, STORE-PROJ-003). */
-  writeProjections(root: string, only?: readonly unknown[]): void {
-    call(() => { this.handle.writeProjections(root, only === undefined ? undefined : JSON.stringify(only)); });
+  /** Writes the projections of `only` (default every projected unit) under the data folder `data` (STORE-PROJ-002, STORE-PROJ-003). */
+  writeProjections(data: string, only?: readonly unknown[]): void {
+    call(() => { this.handle.writeProjections(data, only === undefined ? undefined : JSON.stringify(only)); });
   }
 
   /** The credentials message of a unit, or undefined for a unit that gets none (STORE-DLV-002). */

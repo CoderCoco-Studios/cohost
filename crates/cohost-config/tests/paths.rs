@@ -1,7 +1,10 @@
 //! The directories the loader and the services resolve (CFG-DIR-001, CFG-DIR-002, CFG-DIR-006 to CFG-DIR-010).
-use cohost_config::paths::{config_dir_arg, config_dir_in, data_dir_in, find_workspace_root};
+use cohost_config::paths::{
+    config_dir_arg, config_dir_in, data_dir_in, find_workspace_root, home_dir_of,
+};
 use std::fs;
 use std::path::Path;
+use std::path::PathBuf;
 
 fn workspace(dir: &Path) {
     fs::write(dir.join("pnpm-workspace.yaml"), "packages: []\n").unwrap();
@@ -30,12 +33,15 @@ fn args(list: &[&str]) -> Vec<String> {
 
 // @spec CFG-DIR-001, CFG-DIR-002
 #[test]
-fn config_dir_is_the_argument_else_config_under_the_root() {
+fn config_dir_is_the_argument_else_config_under_the_working_directory() {
     let root = tempfile::tempdir().unwrap();
     workspace(root.path());
+    let below = root.path().join("services/cortex");
+    fs::create_dir_all(&below).unwrap();
     assert_eq!(
-        config_dir_in(None, false, None, root.path()),
-        root.path().join("config")
+        config_dir_in(None, false, None, &below),
+        below.join("config"),
+        "no workspace file above the working directory is looked for"
     );
     assert_eq!(
         config_dir_in(Some("/etc/cohost"), false, None, root.path()),
@@ -127,35 +133,73 @@ fn an_argument_with_no_value_an_empty_value_or_given_twice_is_an_error() {
     assert!(fault(&["--config-dir=/a", "--config-dir"]).contains("has no value"));
 }
 
-// @spec CFG-DIR-006
+fn home() -> PathBuf {
+    PathBuf::from("/home/owner")
+}
+
+// @spec CFG-DIR-006, CFG-DIR-007
 #[test]
-fn data_dir_is_data_under_the_root_outside_the_test_environment() {
-    let root = tempfile::tempdir().unwrap();
-    workspace(root.path());
+fn data_dir_is_the_per_user_folder_outside_the_test_environment() {
+    let cwd = tempfile::tempdir().unwrap();
+    workspace(cwd.path());
     assert_eq!(
-        data_dir_in(false, Some("/ignored"), root.path()).unwrap(),
-        root.path().join("data")
+        data_dir_in(false, Some("/ignored"), None, Some(&home()), cwd.path()).unwrap(),
+        Path::new("/home/owner/.local/share/cohost"),
+        "COHOST_DATA_DIR has no effect and no workspace is looked for"
     );
+    assert_eq!(
+        data_dir_in(false, None, Some("/var/lib"), Some(&home()), cwd.path()).unwrap(),
+        Path::new("/var/lib/cohost"),
+        "an absolute XDG_DATA_HOME wins"
+    );
+    for ignored in ["", "relative/share"] {
+        assert_eq!(
+            data_dir_in(false, None, Some(ignored), Some(&home()), cwd.path()).unwrap(),
+            Path::new("/home/owner/.local/share/cohost"),
+            "XDG_DATA_HOME {ignored:?} is ignored"
+        );
+    }
+    let err = data_dir_in(false, None, None, None, cwd.path()).unwrap_err();
+    assert!(err.message.contains("HOME"), "{}", err.message);
+    assert_eq!(
+        data_dir_in(false, None, Some("/x"), None, cwd.path()).unwrap(),
+        Path::new("/x/cohost"),
+        "no home is needed when XDG_DATA_HOME names the folder"
+    );
+}
+
+// @spec CFG-DIR-007
+#[test]
+fn the_home_directory_is_an_absolute_home_else_the_user_database() {
+    let db = Some(PathBuf::from("/from/passwd"));
+    assert_eq!(
+        home_dir_of(Some("/h"), db.clone()),
+        Some(PathBuf::from("/h"))
+    );
+    assert_eq!(home_dir_of(Some(""), db.clone()), db);
+    assert_eq!(home_dir_of(Some("rel"), db.clone()), db);
+    assert_eq!(home_dir_of(None, db.clone()), db);
+    assert_eq!(home_dir_of(None, None), None);
 }
 
 // @spec CFG-DIR-006, CFG-DIR-007
 #[test]
 fn the_test_environment_names_its_own_data_dir_and_has_no_default() {
     let root = tempfile::tempdir().unwrap();
-    workspace(root.path());
     assert_eq!(
-        data_dir_in(true, Some("/tmp/t"), root.path()).unwrap(),
+        data_dir_in(true, Some("/tmp/t"), None, Some(&home()), root.path()).unwrap(),
         Path::new("/tmp/t")
     );
-    let err = data_dir_in(true, None, root.path()).unwrap_err();
+    let err = data_dir_in(true, None, None, Some(&home()), root.path()).unwrap_err();
     assert!(
-        err.message.contains("COHOST_DATA_DIR is not:"),
+        err.message.contains("COHOST_DATA_DIR is not:")
+            && err.message.contains("/home/owner/.local/share/cohost"),
         "{}",
         err.message
     );
     assert_eq!(err.kind, "data-dir-required");
     assert!(
-        data_dir_in(true, Some(""), root.path()).is_err(),
+        data_dir_in(true, Some(""), None, Some(&home()), root.path()).is_err(),
         "an empty name is no name"
     );
 }
@@ -205,7 +249,7 @@ fn a_directory_named_with_dot_segments_or_relative_to_the_working_directory_is_r
     );
     assert_eq!(
         config_dir_in(None, false, None, &cwd.join("..")),
-        root.path().join("config")
+        root.path().join("services/config")
     );
     assert_eq!(
         config_dir_in(None, true, Some("rel/./t"), &cwd),
@@ -213,11 +257,11 @@ fn a_directory_named_with_dot_segments_or_relative_to_the_working_directory_is_r
         "CONFIG_DIR is resolved as the argument is"
     );
     assert_eq!(
-        data_dir_in(true, Some("a/../t"), &cwd).unwrap(),
+        data_dir_in(true, Some("a/../t"), None, None, &cwd).unwrap(),
         cwd.join("t")
     );
     assert_eq!(
-        data_dir_in(false, None, &cwd.join("../cortex")).unwrap(),
-        root.path().join("data")
+        data_dir_in(false, None, Some("/a/./b/../c"), None, &cwd).unwrap(),
+        Path::new("/a/c/cohost")
     );
 }

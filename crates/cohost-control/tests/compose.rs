@@ -385,6 +385,8 @@ fn build(
 ) -> ComposeBuilder<FakeExec, Reader> {
     ComposeBuilder::new(ComposeBuilderOptions {
         exec: exec.clone(),
+        data_dir: cwd.join("data"),
+        version: "0.0.0-test".into(),
         cwd,
         env: env
             .into_iter()
@@ -408,6 +410,17 @@ fn s(v: &[&str]) -> Vec<String> {
 fn ok(c: Result<ComposeCommand, String>) -> ComposeCommand {
     c.unwrap_or_else(|e| panic!("refused: {e}"))
 }
+/// `pairs` with the data folder and the version every command carries.
+fn with_data(h: &H, pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    let mut m = env(pairs);
+    m.insert(
+        "COHOST_DATA_DIR".into(),
+        h.root.path().join("data").display().to_string(),
+    );
+    m.insert("COHOST_VERSION".into(), "0.0.0-test".into());
+    m
+}
+
 fn env(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
     pairs
         .iter()
@@ -591,12 +604,15 @@ async fn the_environment_keeps_the_base_drops_compose_variables_and_sets_the_iso
     let o = ok(h.b.observe(&["stop"]).await);
     assert_eq!(
         o.env,
-        env(&[
-            ("BASE", "1"),
-            ("COHOST_ISOLATION", ""),
-            ("KOKORO_IMAGE", ""),
-            ("SPEACHES_IMAGE", "")
-        ])
+        with_data(
+            &h,
+            &[
+                ("BASE", "1"),
+                ("COHOST_ISOLATION", ""),
+                ("KOKORO_IMAGE", ""),
+                ("SPEACHES_IMAGE", "")
+            ]
+        )
     );
     let mut stack = off();
     stack.images.kokoro = "ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu126".into();
@@ -618,15 +634,18 @@ async fn the_environment_keeps_the_base_drops_compose_variables_and_sets_the_iso
         .await);
     assert_eq!(
         st.env,
-        env(&[
-            ("BASE", "1"),
-            ("COHOST_ISOLATION", "{\"LLM_PROVIDER\":\"mock\"}"),
-            (
-                "KOKORO_IMAGE",
-                "ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu126"
-            ),
-            ("SPEACHES_IMAGE", "")
-        ])
+        with_data(
+            &h,
+            &[
+                ("BASE", "1"),
+                ("COHOST_ISOLATION", "{\"LLM_PROVIDER\":\"mock\"}"),
+                (
+                    "KOKORO_IMAGE",
+                    "ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0-cu126"
+                ),
+                ("SPEACHES_IMAGE", "")
+            ]
+        )
     );
 }
 
@@ -671,7 +690,8 @@ async fn for_docker_exe_wslenv_lists_the_forwarded_names_once_and_keeps_other_en
     assert_eq!(c.bin, "docker.exe");
     assert_eq!(
         c.env["WSLENV"],
-        "FOO/u:COHOST_ISOLATION:KOKORO_IMAGE:SPEACHES_IMAGE"
+        "FOO/u:COHOST_ISOLATION:KOKORO_IMAGE:SPEACHES_IMAGE:COHOST_DATA_DIR/p:COHOST_VERSION",
+        "the data folder is a path, translated for Windows"
     );
     let linux = harness(HOpts {
         env: vec![("WSLENV", "FOO")],
@@ -682,6 +702,32 @@ async fn for_docker_exe_wslenv_lists_the_forwarded_names_once_and_keeps_other_en
         "FOO",
         "another executable: WSLENV untouched"
     );
+}
+
+// @spec CTRL-STACK-063
+#[tokio::test]
+async fn every_command_carries_the_data_folder_and_the_version_over_any_ambient_value() {
+    let h = harness(HOpts {
+        env: vec![
+            ("COHOST_DATA_DIR", "/elsewhere"),
+            ("COHOST_VERSION", "9.9.9"),
+        ],
+        ..Default::default()
+    });
+    let data = h.root.path().join("data").display().to_string();
+    for c in [
+        ok(h.b.observe(&["ps"]).await),
+        ok(h.b
+            .start(
+                &start_plan(&read("", &[])),
+                &["up", "-d"],
+                StartOpts::default(),
+            )
+            .await),
+    ] {
+        assert_eq!(c.env["COHOST_DATA_DIR"], data);
+        assert_eq!(c.env["COHOST_VERSION"], "0.0.0-test");
+    }
 }
 
 // @spec CTRL-STACK-036

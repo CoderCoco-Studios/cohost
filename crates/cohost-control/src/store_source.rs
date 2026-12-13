@@ -1,5 +1,5 @@
 //! The settings store as the control plane's credential source (CTRL-RUNTIME-019 to -022): opened at first use with the control
-//! plane's busy timeout (STORE-DB-003) and kept open for the process; projections go under the workspace root. The store is
+//! plane's busy timeout (STORE-DB-003) and kept open for the process; projections go under the data folder. The store is
 //! synchronous, so each call runs on a blocking thread, one at a time.
 
 use crate::compose::StackRead;
@@ -15,15 +15,15 @@ use std::sync::{Arc, Mutex};
 pub type MakeOptions = Arc<dyn Fn() -> StoreOptions + Send + Sync>;
 
 pub struct StoreSource {
-    root: PathBuf,
+    data_dir: PathBuf,
     make: MakeOptions,
     store: Arc<Mutex<Option<Store>>>,
 }
 
 impl StoreSource {
-    pub fn new(root: PathBuf, make: MakeOptions) -> Self {
+    pub fn new(data_dir: PathBuf, make: MakeOptions) -> Self {
         Self {
-            root,
+            data_dir,
             make,
             store: Arc::new(Mutex::new(None)),
         }
@@ -70,8 +70,8 @@ impl StoreSource {
 impl CredentialSource for StoreSource {
     // @spec STORE-PROJ-003, STORE-SET-008
     async fn project(&self) -> Result<StackRead, String> {
-        let root = self.root.clone();
-        self.with_store(move |s| project_stack(s, &root)).await
+        let data_dir = self.data_dir.clone();
+        self.with_store(move |s| project_stack(s, &data_dir)).await
     }
 
     // @spec STORE-DLV-002

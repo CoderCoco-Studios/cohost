@@ -54,9 +54,13 @@ fn observe_prefix() -> Vec<String> {
     v
 }
 
-fn base_env() -> BTreeMap<String, String> {
+/// The environment of every command over the workspace `cwd`: the base, the cleared overrides, the data folder and the version.
+fn base_env(cwd: &std::path::Path) -> BTreeMap<String, String> {
+    let data = cwd.join("data").display().to_string();
     [
         ("BASE", "1"),
+        ("COHOST_DATA_DIR", data.as_str()),
+        ("COHOST_VERSION", "0.0.0-test"),
         ("COHOST_ISOLATION", ""),
         ("KOKORO_IMAGE", ""),
         ("SPEACHES_IMAGE", ""),
@@ -114,6 +118,8 @@ fn harness(
             compose: ComposeBuilderOptions {
                 exec: exec.clone(),
                 cwd: cwd.path().to_path_buf(),
+                data_dir: cwd.path().to_path_buf().join("data"),
+                version: "0.0.0-test".into(),
                 env: [("BASE".to_string(), "1".to_string())].into(),
                 on_path: Some(Box::new(|n, _| n == "docker")),
                 observe: NoGpu,
@@ -186,7 +192,7 @@ async fn status_runs_a_fixed_argv_with_a_10_second_timeout_and_parses_a_json_arr
         vec![Run {
             file: "docker".into(),
             args,
-            env: base_env(),
+            env: base_env(h.cwd.path()),
             cwd: h.cwd.path().to_path_buf(),
             timeout_ms: Some(10_000)
         }]
@@ -605,7 +611,7 @@ async fn stop_all_reports_stopping_and_runs_compose_stop_with_300_seconds() {
         vec![Run {
             file: "docker".into(),
             args,
-            env: base_env(),
+            env: base_env(h.cwd.path()),
             cwd: h.cwd.path().to_path_buf(),
             timeout_ms: Some(300_000)
         }]

@@ -843,7 +843,7 @@ async fn a_reflection_outbox_present_at_start_is_applied_and_the_personality_pro
         !cohost_config::outbox::outbox_path(&rig.paths.data).exists(),
         "the outbox is gone"
     );
-    let projections = rig.root.join("data/projections");
+    let projections = rig.paths.data.join("projections");
     let found: Vec<_> = std::fs::read_dir(&projections)
         .unwrap()
         .map(Result::unwrap)
@@ -1520,9 +1520,8 @@ async fn personality_projections_that_cannot_be_rewritten_are_a_warning_with_the
         &rig.paths.data,
     )
     .unwrap();
-    // A file where the workspace root's `data` directory belongs: the projections cannot be made under it.
-    std::fs::create_dir_all(&rig.root).unwrap();
-    std::fs::write(rig.root.join("data"), "not a directory").unwrap();
+    // A file where the data folder's `projections` directory belongs: the projections cannot be made under it.
+    std::fs::write(rig.paths.data.join("projections"), "not a directory").unwrap();
     let Started::Running(running) = rig.start().await else {
         panic!("{}", rig.log.text());
     };
@@ -1595,7 +1594,7 @@ impl cohost_control::exec::Exec for Holding {
 
 // @spec DSRV-START-012
 #[tokio::test]
-async fn recovery_modes_stop_holds_the_lifecycle_lock_in_data_under_the_workspace_root_while_it_runs_and_releases_it()
+async fn recovery_modes_stop_holds_the_lifecycle_lock_in_the_data_folder_while_it_runs_and_releases_it()
  {
     let rig = Arc::new(damaged(Cause::Invalid, true));
     let held = Holding {
@@ -1617,7 +1616,7 @@ async fn recovery_modes_stop_holds_the_lifecycle_lock_in_data_under_the_workspac
     }));
     let running = tokio::spawn(start_dashboard(o));
     rig.log.until(|t| t.contains("config recovery mode")).await;
-    let lock = rig.root.join("data/control.lock");
+    let lock = rig.paths.data.join("control.lock");
     assert!(!lock.exists(), "no lock before the Stop");
     let a = auth();
     let port = rig.port;

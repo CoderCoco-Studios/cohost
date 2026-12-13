@@ -815,8 +815,8 @@ fn the_binary_starts_the_helper_with_the_key_on_standard_input_alone_reads_both_
     );
     let (status, body) = http(w.port, "POST", "/helpers/desktop-audio/start", true);
     assert_eq!(status, 200, "{body}");
-    until_file(&w.root.join("helper.ready"));
-    let pid: u64 = until_file(&w.root.join("helper.pid"))
+    until_file(&w.root.join("data/helper.ready"));
+    let pid: u64 = until_file(&w.root.join("data/helper.pid"))
         .trim()
         .parse()
         .unwrap();
@@ -825,14 +825,14 @@ fn the_binary_starts_the_helper_with_the_key_on_standard_input_alone_reads_both_
     // The key reached the helper on standard input, which was then closed, and nowhere else.
     let key = stored_listener_key(&w);
     assert_eq!(
-        std::fs::read_to_string(w.root.join("helper.stdin")).unwrap(),
+        std::fs::read_to_string(w.root.join("data/helper.stdin")).unwrap(),
         key
     );
     assert!(
-        !w.root.join("helper.extra").exists(),
+        !w.root.join("data/helper.extra").exists(),
         "one line, then the end of the input"
     );
-    let args = std::fs::read_to_string(w.root.join("helper.args")).unwrap();
+    let args = std::fs::read_to_string(w.root.join("data/helper.args")).unwrap();
     assert_eq!(
         args.lines().collect::<Vec<_>>(),
         [
@@ -845,7 +845,7 @@ fn the_binary_starts_the_helper_with_the_key_on_standard_input_alone_reads_both_
             "http://127.0.0.1:8765/audio?source=desktop",
         ]
     );
-    let env = std::fs::read_to_string(w.root.join("helper.env")).unwrap();
+    let env = std::fs::read_to_string(w.root.join("data/helper.env")).unwrap();
     assert!(
         !args.contains(&key) && !env.contains(&key),
         "the key is in no argument and no variable"
@@ -868,7 +868,7 @@ fn the_binary_starts_the_helper_with_the_key_on_standard_input_alone_reads_both_
         (200, r#"{"ok":true,"state":"stopped"}"#)
     );
     assert_eq!(
-        std::fs::read_to_string(w.root.join("helper.term"))
+        std::fs::read_to_string(w.root.join("data/helper.term"))
             .unwrap()
             .trim(),
         "term"
@@ -907,14 +907,14 @@ fn a_sigterm_to_the_binary_stops_the_running_helper_before_the_binary_ends() {
         http(w.port, "POST", "/helpers/desktop-audio/start", true).0,
         200
     );
-    until_file(&w.root.join("helper.ready"));
-    let pid: libc::pid_t = until_file(&w.root.join("helper.pid"))
+    until_file(&w.root.join("data/helper.ready"));
+    let pid: libc::pid_t = until_file(&w.root.join("data/helper.pid"))
         .trim()
         .parse()
         .unwrap();
     assert_eq!(run.terminate_and_wait(), Some(143), "{:#?}", run.seen);
     assert!(
-        w.root.join("helper.term").exists(),
+        w.root.join("data/helper.term").exists(),
         "the helper was sent SIGTERM"
     );
     assert!(ended(pid), "the helper ended before the binary did");
@@ -931,8 +931,8 @@ fn a_binary_that_is_killed_leaves_no_helper_behind_the_system_sends_it_sigterm()
         http(w.port, "POST", "/helpers/desktop-audio/start", true).0,
         200
     );
-    until_file(&w.root.join("helper.ready"));
-    let pid: libc::pid_t = until_file(&w.root.join("helper.pid"))
+    until_file(&w.root.join("data/helper.ready"));
+    let pid: libc::pid_t = until_file(&w.root.join("data/helper.pid"))
         .trim()
         .parse()
         .unwrap();
@@ -940,7 +940,7 @@ fn a_binary_that_is_killed_leaves_no_helper_behind_the_system_sends_it_sigterm()
     // SIGKILL: the binary runs no stop of its own.
     run.child.kill().unwrap();
     run.child.wait().unwrap();
-    assert_eq!(until_file(&w.root.join("helper.term")).trim(), "term");
+    assert_eq!(until_file(&w.root.join("data/helper.term")).trim(), "term");
     let end = Instant::now() + Duration::from_secs(30);
     while !ended(pid) {
         assert!(Instant::now() < end, "the helper outlived the binary");

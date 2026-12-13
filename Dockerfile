@@ -95,6 +95,9 @@ RUN set -e; deleted=0; \
 FROM node:26.13.1-trixie-slim AS runtime
 ARG SERVICE
 ENV NODE_ENV=production SERVICE=${SERVICE}
+# A program's data folder is cohost under XDG_DATA_HOME: /var/lib/cohost, where the Compose files mount the host data folder's
+# logs, chat, avatar and memory directories. No pnpm command runs in this stage. @spec DEPLOY-IMG-017
+ENV XDG_DATA_HOME=/var/lib
 WORKDIR /app
 COPY --from=prod /app/package.json /app/pnpm-workspace.yaml ./
 COPY --from=prod /app/node_modules ./node_modules
@@ -103,5 +106,5 @@ COPY --from=prod /app/services ./services
 COPY --from=build /app/build/runtime ./
 # The unit's projection is bind-mounted at /app/config at runtime, and the Compose file's command names that folder with
 # --config-dir (see docker-compose.yml); this default command names none, so it reads /app/config, `config` under the
-# image's workspace root. @spec DEPLOY-IMG-002
+# image's working directory. @spec DEPLOY-IMG-002
 CMD ["sh", "-c", "exec node services/${SERVICE}/dist/index.js"]

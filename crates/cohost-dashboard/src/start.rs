@@ -431,20 +431,19 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 }
 
 /// Applies the reflection pass's personality outbox on `store` (STORE-OUT-002) and logs what it did to the current log: an applied
-/// block at `info`, after which the personality projections under `root` are rewritten, a failure of that being a warning; a kept outbox
+/// block at `info`, after which the personality projections under the store's data directory are rewritten, a failure of that being a warning; a kept outbox
 /// as its message at `warn`; nothing when there is no outbox. The start calls it once the store is usable, and the stack service after a
 /// reflect that ended `ok` (DSRV-STK-040).
 // @spec DSRV-START-005, DSRV-START-016, DSRV-START-018, STORE-OUT-002
 pub(crate) fn apply_outbox(
     store: &mut cohost_store::store::Store,
-    root: &std::path::Path,
 ) -> Result<OutboxResult, StoreError> {
     let data = store.data_dir().to_path_buf();
     let done = apply_personality_outbox(store, &data)?;
     match &done {
         OutboxResult::Applied { .. } => {
             tracing::info!("applied the reflection pass's personality block");
-            if let Err(e) = write_projections(store, root, Some(&personality_units())) {
+            if let Err(e) = write_projections(store, &data, Some(&personality_units())) {
                 tracing::warn!(err = %e.message, "the personality projections could not be rewritten");
             }
         }
@@ -572,7 +571,7 @@ async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
         owner: r.owner.clone(),
         lock: Arc::new(LifecycleLock::new(LockOptions {
             by: "dashboard".into(),
-            dir: Some(r.loc.root.join("data")),
+            dir: r.loc.data_dir.clone(),
             pid: None,
             alive: None,
             now: None,
@@ -1259,11 +1258,9 @@ impl Run {
             return Err(ended);
         }
         // The reflection outbox, then the day's backup (DSRV-START-005).
-        let (root, l) = (self.loc.root.clone(), self.lines.clone());
+        let l = self.lines.clone();
         let done = blocking(move || {
-            if let Err(e) =
-                tracing::dispatcher::with_default(&l.0, || apply_outbox(&mut store, &root))
-            {
+            if let Err(e) = tracing::dispatcher::with_default(&l.0, || apply_outbox(&mut store)) {
                 return Err(store_text(&e));
             }
             let now = std::time::SystemTime::now()

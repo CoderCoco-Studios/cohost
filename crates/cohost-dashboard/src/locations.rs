@@ -445,6 +445,7 @@ pub fn unnamed_bus(test_run: bool, bus_named: bool, url_named: bool) -> Result<(
 /// The locations of a start: in a test run every one named and under `temp`, outside one the Node server's defaults (DSRV-LOC-001 to
 /// -003, -005). The refusal says which location and why, and nothing has been opened, created, locked or bound.
 // @spec DSRV-LOC-001, DSRV-LOC-002, DSRV-LOC-003, DSRV-LOC-005, DSRV-LOC-008, DSRV-LOC-016, DSRV-LOC-017, DSRV-LOC-018, DSRV-LOC-019, DSRV-LOC-020
+// @spec DSRV-RTE-030
 pub fn resolve_locations(
     given: Given,
     test_run: bool,
@@ -457,7 +458,10 @@ pub fn resolve_locations(
             cohost_config::paths::find_workspace_root(cwd).unwrap_or_else(|| cwd.to_path_buf())
         });
         return Ok(Locations {
-            data_dir: given.data_dir.unwrap_or_else(|| root.join("data")),
+            data_dir: match given.data_dir {
+                Some(d) => d,
+                None => cohost_config::paths::data_dir().map_err(|e| e.message)?,
+            },
             key_file: given.key_file,
             ui_dir: given
                 .ui_dir

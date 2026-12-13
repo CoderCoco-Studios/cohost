@@ -13,12 +13,19 @@ cd "$(dirname "$0")/.."
 SERVICES=("$@"); [ ${#SERVICES[@]} -gt 0 ] || SERVICES=(salience affect avatar)
 dc() { docker compose -p cohost-smoke -f docker-compose.yml "$@"; }
 
+# The data folder the Compose file mounts from is a new temporary directory, and the version is the workspace's: the app sets both
+# on every Compose command it runs, and the run sets them itself.
+COHOST_DATA_DIR=$(mktemp -d "${TMPDIR:-/tmp}/cohost-smoke-data.XXXXXX")
+COHOST_VERSION=$(node -p 'require("./package.json").version')
+export COHOST_DATA_DIR COHOST_VERSION
+
 # The run uses no credential: scripts/dev/smoke-project.ts opens a temporary settings store of its own, seeded from the committed
-# examples, and writes every unit's projection under ./data/projections/ (the directories the Compose file mounts), so `up` finds them.
+# examples, and writes every unit's projection under projections/ in that data folder (the directories the Compose file mounts),
+# so `up` finds them.
 # @spec DEPLOY-SECRET-011
-cleanup() { dc down -v >/dev/null 2>&1 || true; }
+cleanup() { dc down -v >/dev/null 2>&1 || true; rm -rf "$COHOST_DATA_DIR" 2>/dev/null || true; }
 trap cleanup EXIT
-tsx scripts/dev/smoke-project.ts >/dev/null
+tsx scripts/dev/smoke-project.ts "$COHOST_DATA_DIR" >/dev/null
 
 # deliver <service>...: every waiting service gets an empty credentials message for its own unit through `docker exec -i`
 # into its /run/cohost tmpfs, as the control plane delivers one (settings-store STORE-DLV-003); a unit that declares no

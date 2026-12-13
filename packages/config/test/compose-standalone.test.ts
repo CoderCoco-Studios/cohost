@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+import { composeText } from "./helpers/compose-data.js";
 
 // Structural checks of the deployment half of the standalone dashboard: Compose has no dashboard
 // service, voice is published on loopback, containers reach the host dashboard through the host
@@ -28,7 +29,7 @@ interface Svc {
   command?: string[];
   entrypoint?: unknown;
 }
-const compose = parse(readFileSync(root("docker-compose.yml"), "utf8"), { merge: true }) as { services: Record<string, Svc> };
+const compose = parse(composeText(readFileSync(root("docker-compose.yml"), "utf8")), { merge: true }) as { services: Record<string, Svc> };
 const names = Object.keys(compose.services).toSorted();
 
 // @spec DEPLOY-COMPOSE-001
@@ -69,7 +70,7 @@ const SERVICE_COMMAND = ["sh", "-c", "exec node services/$$SERVICE/dist/index.js
 /** The command a service states: the anchor's, which `ears` restates with its listener's address after it (DEPLOY-COMPOSE-043). */
 const commandOf = (name: string): string[] => (name === "ears" ? [...SERVICE_COMMAND.slice(0, 2), `${SERVICE_COMMAND[2]} --http-host 0.0.0.0`] : SERVICE_COMMAND);
 /** The long-syntax mount of a unit's projection, read-only at /app/config and never created by Compose (DEPLOY-COMPOSE-025). */
-const projectionMount = (unit: string) => ({ type: "bind", source: `./data/projections/${unit}`, target: "/app/config", read_only: true, bind: { create_host_path: false } });
+const projectionMount = (unit: string) => ({ type: "bind", source: `$DATA/projections/${unit}`, target: "/app/config", read_only: true, bind: { create_host_path: false } });
 
 // @spec DEPLOY-COMPOSE-002
 test("every application service builds the root Dockerfile with SERVICE set to its directory name and inherits the shared x-ts-service settings", () => {
@@ -87,7 +88,7 @@ test("every application service builds the root Dockerfile with SERVICE set to i
     }
     assert.deepEqual(svc.volumes?.filter((m) => typeof m !== "string"), [projectionMount(name)], `${name}: its own projection, read-only at /app/config`);
     assert.ok(!svc.volumes?.some((m) => typeof m === "string" && m.includes("/app/config")), `${name}: no other mount at /app/config`);
-    assert.equal(svc.volumes?.includes("./data/logs:/app/data/logs"), name !== "tools", `${name}: the logs bind mount`);
+    assert.equal(svc.volumes?.includes("$DATA/logs:/var/lib/cohost/logs"), name !== "tools", `${name}: the logs bind mount`);
     assert.ok(svc.extra_hosts?.includes("host.docker.internal:host-gateway"), `${name}: host-gateway`);
     assert.equal(svc.depends_on?.redis?.condition, "service_healthy", `${name}: redis healthy`);
     assert.ok(svc.healthcheck?.test?.join(" ").includes("healthcheck.js $$SERVICE"), `${name}: the container healthcheck`);
@@ -108,7 +109,7 @@ test("the in-network addresses are literal constants in each application service
     }
   }
   for (const [name, svc] of Object.entries(compose.services)) {
-    assert.equal(svc.environment?.COHOST_DATA_DIR, undefined, `${name}: the data directory is /app/data, the image's own (config CFG-DIR-007)`);
+    assert.equal(svc.environment?.COHOST_DATA_DIR, undefined, `${name}: the data folder is /var/lib/cohost, the image's own (config CFG-DIR-007, DEPLOY-IMG-017)`);
     assert.equal(svc.environment?.CONFIG_DIR, undefined, `${name}: the config directory is an argument of the command (DEPLOY-COMPOSE-038)`);
   }
 });
@@ -171,14 +172,14 @@ test("every built service names its image cohost-<service>:<version>, the shared
 });
 
 // @spec DEPLOY-COMPOSE-035
-test("no Compose file carries an env_file key, and the only variables they interpolate are COHOST_ISOLATION, KOKORO_IMAGE and SPEACHES_IMAGE", () => {
+test("no Compose file carries an env_file key, and the only variables they interpolate are COHOST_ISOLATION, KOKORO_IMAGE, SPEACHES_IMAGE, COHOST_DATA_DIR and COHOST_VERSION", () => {
   for (const file of ["docker-compose.yml", "docker-compose.gpu.yml"]) {
     const text = readFileSync(root(file), "utf8");
     const envFile = text.split("\n").map((l, i) => [i + 1, l.replace(/(^|\s)#.*$/, "")] as const).filter(([, l]) => /^\s*env_file\s*:/.test(l));
     assert.deepEqual(envFile.map(([n]) => `${file}:${n}`), [], "no env_file key");
     const parsed = parse(text, { merge: true }) as { services: Record<string, Svc> };
     for (const [n, s] of Object.entries(parsed.services)) assert.equal(s.env_file, undefined, `${file}: ${n}`);
-    const other = interpolated(text).filter((v) => !["COHOST_ISOLATION", "KOKORO_IMAGE", "SPEACHES_IMAGE"].includes(v.name));
+    const other = interpolated(text).filter((v) => !["COHOST_ISOLATION", "KOKORO_IMAGE", "SPEACHES_IMAGE", "COHOST_DATA_DIR", "COHOST_VERSION"].includes(v.name));
     assert.deepEqual(other.map((v) => `${file}:${v.line} ${v.name}`), [], "an interpolation of another variable");
   }
   assert.deepEqual(interpolated("a: ${COHOST_ISOLATION:-}\nb: $$SERVICE # ${NOT_THIS}\nc: ${OTHER}\nd: $BARE").map((v) => v.name), ["COHOST_ISOLATION", "OTHER", "BARE"], "the scan itself");
@@ -287,7 +288,7 @@ test("tools gets no more host access than the other application services: no pri
   const tools = compose.services.tools as Svc & Record<string, unknown>;
   assert.ok(tools, "tools is a compose service");
   for (const k of ["privileged", "cap_add", "network_mode", "pid", "ipc", "devices", "security_opt"]) assert.equal(tools[k], undefined, `tools sets no ${k}`);
-  assert.ok(!(tools.volumes ?? []).some((v) => ((s) => /docker\.sock|^\//.test(s) || (/\.\/data/.test(s) && s !== "./data/projections/tools"))(String(typeof v === "string" ? v : (v as { source?: string }).source))), "no docker socket, no ./data beyond its projection and no absolute host path");
+  assert.ok(!(tools.volumes ?? []).some((v) => ((s) => /docker\.sock|^\//.test(s) || (/\$DATA/.test(s) && s !== "$DATA/projections/tools"))(String(typeof v === "string" ? v : (v as { source?: string }).source))), "no docker socket, no data-folder mount beyond its projection and no absolute host path");
 });
 
 // @spec DEPLOY-COMPOSE-027
@@ -325,6 +326,7 @@ function smoke(env: Record<string, string> = {}) {
   copyFileSync(root("scripts/compose-smoke.sh"), join(work, "scripts", "compose-smoke.sh"));
   copyFileSync(root("scripts/check-image-imports.mjs"), join(work, "scripts", "check-image-imports.mjs"));
   copyFileSync(root("docker-compose.yml"), join(work, "docker-compose.yml"));
+  copyFileSync(root("package.json"), join(work, "package.json"));
   const bin = join(work, "bin");
   mkdirSync(bin);
   const cmds = join(work, "cmds.txt");
@@ -340,6 +342,7 @@ function smoke(env: Record<string, string> = {}) {
     "#!/bin/bash",
     'if [ "$1" = compose ]; then if [ "$2" = -p ] && [ "$3" = cohost-smoke ] && [ "$4" = -f ] && [ "$5" = docker-compose.yml ] && [ "$6" != -f ]; then set -- compose "${@:6}"; else echo "BARE $*" >> "' + cmds + '"; exit 0; fi; fi',
     `echo "$*" >> "${cmds}"`,
+    'if [ "$1 $2" = "compose up" ]; then echo "DATA $COHOST_DATA_DIR VERSION $COHOST_VERSION" >> "' + join(work, "data.txt") + '"; fi',
     'if [ "$1" = exec ]; then cat > /dev/null; fi',
     'case "$1 $2" in',
     '  "compose up") exit 0;;',
@@ -368,7 +371,7 @@ function smoke(env: Record<string, string> = {}) {
 test("compose-smoke.sh runs scripts/dev/smoke-project.ts through tsx before its first up, runs no mise task, and delivers an empty message to each waiting service", () => {
   const { r, log } = smoke();
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const project = log.indexOf("tsx scripts/dev/smoke-project.ts");
+  const project = log.findIndex((l) => l.startsWith("tsx scripts/dev/smoke-project.ts "));
   const up = log.findIndex((l) => l.startsWith("compose up"));
   assert.ok(project >= 0 && project < up, `the projection step runs before the first up: ${log.join(" | ")}`);
   assert.deepEqual(log.filter((l) => l.startsWith("mise ")), [], "the script runs no mise task");
@@ -376,10 +379,24 @@ test("compose-smoke.sh runs scripts/dev/smoke-project.ts through tsx before its 
   assert.deepEqual(delivered, ["cid-salience", "cid-affect", "cid-avatar", "cid-tools"]);
 });
 
+// @spec DEPLOY-CI-002, DEPLOY-COMPOSE-047
+test("compose-smoke.sh gives Compose a new temporary data folder and the workspace version, projects into that folder, and removes it at the end", () => {
+  const { work, r, log } = smoke();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const seen = readFileSync(join(work, "data.txt"), "utf8").trim().split("\n");
+  const version = (JSON.parse(readFileSync(root("package.json"), "utf8")) as { version: string }).version;
+  const dirs = new Set(seen.map((l) => /^DATA (\S+) VERSION (\S+)$/.exec(l)).map((m) => { assert.equal(m?.[2], version, "the workspace version"); return m![1]!; }));
+  assert.equal(dirs.size, 1, "one data folder for the whole run");
+  const [data] = [...dirs];
+  assert.match(data!, /cohost-smoke-data\./);
+  assert.ok(log.includes(`tsx scripts/dev/smoke-project.ts ${data}`), log.join(" | "));
+  assert.equal(existsSync(data!), false, "the temporary data folder is removed");
+});
+
 // @spec DEPLOY-SECRET-011
 test("smoke-project.ts writes, from a temporary store seeded from the examples, the projection of every directory the Compose file mounts, and leaves no store behind", () => {
   const work = mkdtempSync(join(tmpdir(), "cohost-smoke-project-"));
-  const target = join(work, "root");
+  const target = join(work, "data-folder");
   const temp = join(work, "tmp");
   mkdirSync(target);
   mkdirSync(temp);
@@ -388,16 +405,18 @@ test("smoke-project.ts writes, from a temporary store seeded from the examples, 
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const mounted = new Set<string>();
   for (const svc of Object.values(compose.services)) for (const v of (svc.volumes ?? []) as unknown[]) {
-    const m = /^\.\/data\/projections\/([^:/]+)$/.exec(typeof v === "string" ? "" : String((v as { source?: string }).source));
+    const m = /^\$DATA\/projections\/([^:/]+)$/.exec(typeof v === "string" ? "" : String((v as { source?: string }).source));
     if (m) mounted.add(m[1]!);
   }
   assert.ok(mounted.size > 10, `the Compose file mounts ${mounted.size} projection directories`);
-  for (const name of mounted) assert.ok(existsSync(join(target, "data", "projections", name, "settings.json")), `the projection of ${name}`);
+  for (const name of mounted) assert.ok(existsSync(join(target, "projections", name, "settings.json")), `the projection of ${name}`);
   // tsx keeps a cache directory of its own under TMPDIR.
   assert.deepEqual(readdirSync(temp).filter((n) => !n.startsWith("tsx-")), [], "the temporary store and its key are removed");
   assert.ok(!existsSync(join(work, "unused.key")) && !existsSync(join(work, ".config")), "no key is created outside the temporary store");
-  assert.deepEqual(readdirSync(target), ["data"]);
-  assert.deepEqual(readdirSync(join(target, "data")), ["projections"], "the store is not under the target");
+  assert.deepEqual(readdirSync(target), ["projections"], "the store is not under the data folder");
+  const bare = spawnSync(root("node_modules/.bin/tsx"), [root("scripts/dev/smoke-project.ts")], { cwd: root("."), encoding: "utf8", env: { PATH: process.env.PATH, HOME: work, TMPDIR: temp } });
+  assert.equal(bare.status, 2, "the data folder is required");
+  assert.match(bare.stderr, /usage: smoke-project\.ts <data folder>/);
 });
 
 // @spec DEPLOY-CI-002

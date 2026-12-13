@@ -84,7 +84,6 @@ process.on("exit", () => {
 for (const [sig, n] of [["SIGINT", 2], ["SIGTERM", 15], ["SIGHUP", 1]] as const) process.on(sig, () => process.exit(128 + n));
 
 process.env.COHOST_TEST_ENV = "1";
-const quiet = { isTTY: false, write: () => undefined, warn: () => undefined };
 
 async function freePort(): Promise<number> {
   return new Promise((resolve) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = (s.address() as { port: number }).port; s.close(() => resolve(p)); }); });
@@ -114,7 +113,7 @@ async function rig(): Promise<Rig> {
   writeFileSync(join(bin, "docker"), `#!/bin/sh\necho "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2\nexit 1\n`);
   chmodSync(join(bin, "docker"), 0o755);
   const [port, lan] = [await freePort(), await freePort()];
-  const store = await openStore({ dataDir, keyFile, seedDir: join(root, "config"), notice: quiet, warn: () => undefined });
+  const store = await openStore({ dataDir, keyFile, seedDir: join(root, "config"), warn: () => undefined });
   store.setToken("token-that-is-long-enough-for-the-dashboard-bench-32");
   for (const [k, v] of [["dashboard.port", port], ["dashboard.lan_port", lan]] as const) if (!store.setKey(k, v).ok) throw new Error(`cannot set ${k}`);
   store.close();

@@ -435,11 +435,6 @@ impl Site {
         o.key_file = Some(self.paths.key.clone());
         o.key_optional = true;
         o.seed = false;
-        o.notice = Some(cohost_store::store::Notice {
-            is_tty: false,
-            write: Box::new(|_| {}),
-            warn: Box::new(|_| {}),
-        });
         o.warn = Some(Box::new(|_| {}));
         Store::open(&o).unwrap()
     }

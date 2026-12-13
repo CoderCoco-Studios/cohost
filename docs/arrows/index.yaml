@@ -545,7 +545,7 @@ arrows:
     blocks: [dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, event-bus]
     detail: control-plane.md
-    next: "171 specs: 164 [x], 5 [ ], 2 [D]. Implemented in crates/cohost-control, which the dashboard server links; the app is its only caller (decision: one operator surface). 22 of the [x] lines are retired numbers (the removed command line among them) that stay defined while code still cites them. Open: the `reflect` one-shot, the Re-embed and Reflect stack actions and `data/memory` made before a reflect (CTRL-RUNTIME-023, CTRL-STACK-059 to -061), the refusal text naming the app's recovery screen (CTRL-GATE-001), and deleting the TypeScript control plane and command line from packages/control. Deferred: CTRL-LAT-009 and -010."
+    next: "171 specs: 165 [x], 4 [ ], 2 [D]. Implemented in crates/cohost-control, which the dashboard server links; the app is its only caller (decision: one operator surface). 22 of the [x] lines are retired numbers (the removed command line among them) that stay defined while code still cites them. Open: the `reflect` one-shot, the Re-embed and Reflect stack actions and `data/memory` made before a reflect (CTRL-RUNTIME-023, CTRL-STACK-059 to -061), and deleting the TypeScript control plane and command line from packages/control. Deferred: CTRL-LAT-009 and -010."
     drift: null
 
   deployment:
@@ -617,7 +617,7 @@ arrows:
     blocks: [control-plane, dashboard/server, dashboard/host, dashboard/shell, dashboard/settings, deployment, module-contract, shared-runtime, memory/reflection, memory/runtime, chat, avatar]
     blockedBy: [config]
     detail: settings-store.md
-    next: "84 specs: 63 [x], 21 [ ], 0 [D]. 6 of the [x] lines are retired numbers. Open: the one-operator-surface pass (no command-line program in packages/store, the token set and replaced from the app, the listener-key read, the backup list without an open, rotate and reset that set the unconfirmed flag and print nothing, the outbox written 0644 and applied by the app with an outcome, the short-passphrase refusal in the store, and first-run setup: STORE-PKG-001, -003, STORE-DB-008, -012, STORE-KEY-002, -003, -007, -009, -010, STORE-TOK-001, -005, -007, -008, STORE-DLV-007, STORE-OUT-001, -002, STORE-IO-008, STORE-APP-001 to -003) and STORE-DB-007, whose mechanism is built and which has no migration until schema version 2."
+    next: "84 specs: 73 [x], 11 [ ], 0 [D]. 6 of the [x] lines are retired numbers. Open: the rest of the one-operator-surface pass (no command-line program in packages/store, so the listener-key read is for tests only and no TypeScript program asks for the token; the app alone refusing CONTROL_TOKEN, applying the outbox and creating data/memory before a reflect; the unit runner setting up no store; and first-run setup: STORE-PKG-001, -003, STORE-TOK-005, -007, STORE-DLV-007, STORE-OUT-001, -002, STORE-APP-001 to -003) and STORE-DB-007, whose mechanism is built and which has no migration until schema version 2."
     drift: null
 
 

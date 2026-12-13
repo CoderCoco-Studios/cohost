@@ -170,8 +170,7 @@ test("a process whose bearer checks were all answered exits on its own, and one 
 // @spec STORE-TOK-006, CORE-BND-008
 test("checks waiting when the store is closed are still answered, a check after the close fails as closed, and the process exits on its own", () => {
   const r = runScript(`
-    const quiet = { isTTY: false, write: () => undefined, warn: () => undefined };
-    const s = await store.openStore({ dataDir: process.env.SCRIPT_DATA, keyFile: process.env.SCRIPT_KEY, seedDir: process.env.SCRIPT_SEED, notice: quiet, warn: () => undefined });
+    const s = await store.openStore({ dataDir: process.env.SCRIPT_DATA, keyFile: process.env.SCRIPT_KEY, seedDir: process.env.SCRIPT_SEED, warn: () => undefined });
     s.setToken(process.env.SCRIPT_TOKEN);
     const waiting = Array.from({ length: 5 }, (_, i) => s.checkBearer("bad-" + i));
     s.close();
@@ -208,7 +207,7 @@ test("a bearer that verifies while the store has no listener key re-derives it",
   const sb = sandbox();
   const s = await sb.open();
   s.setToken(TOKEN);
-  await s.resetCredentials({ isTTY: false, write: () => undefined, warn: () => undefined });
+  await s.resetCredentials();
   assert.equal(s.earsListenerKey(), undefined);
   assert.equal(await s.checkBearer("not-the-token-at-all-not-the-token"), "bad");
   assert.equal(s.earsListenerKey(), undefined);

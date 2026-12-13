@@ -10,12 +10,12 @@ test("the outbox is applied when the stored personality still hashes to its base
   const sb = sandbox();
   const store = await sb.open();
   try {
-    assert.deepEqual(applyPersonalityOutbox(store, sb.data), { applied: false, reason: "none" });
+    assert.deepEqual(applyPersonalityOutbox(store, sb.data), { outcome: "none" });
     const before = store.personality()!;
     const revision = store.revision();
     writePersonalityOutbox(before, `${before}\n## Learned\n- likes frogs\n`, sb.data);
     const r = applyPersonalityOutbox(store, sb.data);
-    assert.equal(r.applied, true);
+    assert.equal(r.outcome, "applied");
     assert.equal(store.personality(), `${before}\n## Learned\n- likes frogs\n`);
     assert.ok(store.revision() > revision);
     assert.equal(existsSync(outboxPath(sb.data)), false, "the outbox is deleted");
@@ -33,8 +33,8 @@ test("when the personality changed after the pass read it, the outbox is kept an
     writePersonalityOutbox(before, `${before}\n## Learned\n- x\n`, sb.data);
     assert.equal(store.write({ personality: "# Edited by the owner\n" }).ok, true);
     const r = applyPersonalityOutbox(store, sb.data);
-    assert.equal(r.applied, false);
-    assert.ok(!r.applied && r.reason === "conflict" && /was not applied because the personality changed/.test(r.message));
+    assert.equal(r.outcome, "kept");
+    assert.ok(r.outcome === "kept" && r.reason === "conflict" && /was not applied because the personality changed/.test(r.message));
     assert.equal(store.personality(), "# Edited by the owner\n");
     assert.equal(existsSync(outboxPath(sb.data)), true, "the outbox is kept");
   } finally {
@@ -50,7 +50,7 @@ test("a corrupt outbox is reported invalid, not thrown, and kept", async () => {
     writePersonalityOutbox("x", "y", sb.data);
     writeFileSync(outboxPath(sb.data), "{not json");
     const r = applyPersonalityOutbox(store, sb.data);
-    assert.ok(!r.applied && r.reason === "invalid" && /is not a personality outbox/.test(r.message), JSON.stringify(r));
+    assert.ok(r.outcome === "kept" && r.reason === "invalid" && /is not a personality outbox/.test(r.message), JSON.stringify(r));
     assert.equal(readFileSync(outboxPath(sb.data), "utf8"), "{not json");
   } finally {
     store.close();

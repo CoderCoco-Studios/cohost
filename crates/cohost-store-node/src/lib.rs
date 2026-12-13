@@ -12,7 +12,7 @@ use cohost_store::error::StoreError;
 use cohost_store::json_api::{self as api, Sink};
 use cohost_store::projection::ProjectionUnit;
 use cohost_store::store::Store;
-use cohost_store::token::{BearerChecker, BearerResult};
+use cohost_store::token::{BearerChecker, BearerResult, NewToken};
 use napi::bindgen_prelude::{AsyncTask, Object};
 use napi::{Env, Error, JsDeferred, Result, Status, Task};
 use napi_derive::napi;
@@ -147,26 +147,6 @@ pub struct StoreHandle {
 }
 
 impl StoreHandle {
-    /// `with`, the failure carrying what the call wrote to the outlets before it failed.
-    fn with_out<T>(
-        &self,
-        f: impl FnOnce(&mut Store) -> std::result::Result<T, StoreError>,
-    ) -> Result<T> {
-        let mut guard = lock(&self.inner);
-        match guard.as_mut() {
-            Some(s) => f(s).map_err(|e| {
-                Error::new(
-                    Status::GenericFailure,
-                    api::error_json_with_out(&e, &self.out),
-                )
-            }),
-            None => Err(fail(StoreError::new(
-                "closed",
-                "the settings store is closed",
-            ))),
-        }
-    }
-
     fn with<T>(
         &self,
         f: impl FnOnce(&mut Store) -> std::result::Result<T, StoreError>,
@@ -184,7 +164,7 @@ impl StoreHandle {
 
 #[napi]
 impl StoreHandle {
-    /// Opens the store (`api::options_from_json` names the options); what it wrote to the notice and warning outlets waits in `take_output`.
+    /// Opens the store (`api::options_from_json` names the options); the warnings it gave wait in `take_output`.
     #[napi(constructor)]
     pub fn new(env: &Env, options: String) -> Result<Self> {
         let out: Sink = Arc::new(Mutex::new(Vec::new()));
@@ -200,7 +180,7 @@ impl StoreHandle {
         })
     }
 
-    /// What calls wrote to the notice and warning outlets since the last call, as a JSON list of `{stream, text}`.
+    /// The warnings calls gave since the last call, as a JSON list of `{stream, text}`.
     #[napi]
     pub fn take_output(&self) -> String {
         text(&json!(std::mem::take(&mut *lock(&self.out))))
@@ -335,9 +315,16 @@ impl StoreHandle {
         self.with(|s| s.has_verifier())
     }
 
+    /// Sets the control token: the one given, or with none a token the store generates, which is the value returned
+    /// (settings-store STORE-TOK-001).
     #[napi]
-    pub fn set_token(&self, token: String) -> Result<f64> {
-        self.with(|s| s.set_token(&token).map(|r| r as f64))
+    pub fn set_token(&self, token: Option<String>) -> Result<Option<String>> {
+        self.with(|s| {
+            s.set_token(match &token {
+                Some(given) => NewToken::Given(given),
+                None => NewToken::Generated,
+            })
+        })
     }
 
     /// Checks a presented bearer value: answered at once when it cannot verify, was remembered or finds the line full, else from the
@@ -378,6 +365,7 @@ impl StoreHandle {
         self.with(|s| s.session_key().map(|k| k.map(|k| api::b64(&k))))
     }
 
+    /// The stored ears listener key, for tests: the app reads it from the crate (settings-store STORE-TOK-007).
     #[napi]
     pub fn ears_listener_key(&self) -> Result<Option<String>> {
         self.with(|s| s.ears_listener_key())
@@ -404,9 +392,8 @@ impl StoreHandle {
     }
 
     #[napi]
-    pub fn rotate_key(&self, is_tty: bool) -> Result<String> {
-        let notice = api::notice(is_tty, &self.out);
-        self.with_out(|s| s.rotate_key(&notice))
+    pub fn rotate_key(&self) -> Result<()> {
+        self.with(|s| s.rotate_key())
     }
 
     #[napi]
@@ -415,9 +402,8 @@ impl StoreHandle {
     }
 
     #[napi]
-    pub fn reset_credentials(&self, is_tty: bool) -> Result<()> {
-        let notice = api::notice(is_tty, &self.out);
-        self.with_out(|s| s.reset_credentials(&notice))
+    pub fn reset_credentials(&self) -> Result<()> {
+        self.with(|s| s.reset_credentials())
     }
 
     #[napi]
@@ -499,12 +485,12 @@ impl StoreHandle {
             use cohost_store::outbox::{OutboxResult, apply_personality_outbox};
             Ok(text(
                 &match apply_personality_outbox(s, Path::new(&data))? {
-                    OutboxResult::None => json!({"applied": false, "reason": "none"}),
+                    OutboxResult::None => json!({"outcome": "none"}),
                     OutboxResult::Applied { revision } => {
-                        json!({"applied": true, "revision": revision})
+                        json!({"outcome": "applied", "revision": revision})
                     }
                     OutboxResult::Kept { reason, message } => {
-                        json!({"applied": false, "reason": reason, "message": message})
+                        json!({"outcome": "kept", "reason": reason, "message": message})
                     }
                 },
             ))

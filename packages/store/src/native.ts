@@ -32,7 +32,7 @@ export interface NativeHandle {
   resetKey(path: string, options: string): string;
   resetKeys(paths: string, options: string): string;
   hasVerifier(): boolean;
-  setToken(token: string): number;
+  setToken(token?: string): string | null;
   checkBearer(value: string): Promise<string>;
   sessionKey(): string | null;
   earsListenerKey(): string | null;
@@ -40,9 +40,9 @@ export interface NativeHandle {
   recoveryKey(): string;
   recoveryKeyUnconfirmed(): boolean;
   confirmRecoveryKey(): void;
-  rotateKey(isTTY: boolean): string;
+  rotateKey(): void;
   restoreKey(recovery: string): void;
-  resetCredentials(isTTY: boolean): void;
+  resetCredentials(): void;
   replaceFrom(source: string): number;
   backup(keep?: string): Promise<string>;
   dailyBackup(nowUnixSecs: number): string | null;
@@ -159,5 +159,5 @@ export const json = <T>(text: string): T => fromBoundaryJson(text) as T;
 // @spec CORE-BND-001
 export const toJson = toBoundaryJson;
 
-/** What a call wrote to the notice and warning outlets: `{stream, text}`, in order. */
-export interface Output { stream: "write" | "warn" | "warning"; text: string }
+/** A warning a call gave: `{stream, text}`, in order. */
+export interface Output { stream: "warning"; text: string }

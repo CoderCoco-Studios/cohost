@@ -212,7 +212,7 @@ pub struct StartOptions {
     pub stack: Option<StackFactory>,
     /// What ends the start; none installs nothing.
     pub shutdown: Option<Shutdown>,
-    /// Where the recovery key a discarded credential makes goes; the terminal (`options.out`) when absent.
+    /// Where the store's warnings go; the terminal (`options.out`) when absent.
     pub notice: Option<NoticeSink>,
     /// Told when config recovery mode is entered or its cause changes, and when normal mode starts after it (DSRV-EMB-007,
     /// DSRV-EMB-008).
@@ -373,7 +373,6 @@ impl Where {
         o.profile = Profile::Dashboard;
         o.seed_dir = Some(self.seed.clone());
         if let Some(n) = &self.notice {
-            o.notice = Some(n.notice());
             let warn = n.warn.clone();
             o.warn = Some(Box::new(move |m| warn(m)));
         }

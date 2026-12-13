@@ -42,8 +42,10 @@ fn a_projection_holds_the_declared_sections_and_documents_and_never_a_credential
         &WriteOptions::default(),
     )
     .unwrap();
-    s.set_token("a control token that is long enough to be accepted")
-        .unwrap();
+    s.set_token(cohost_store::token::NewToken::Given(
+        "a control token that is long enough to be accepted",
+    ))
+    .unwrap();
     let units = projected_units();
     let chat = units.iter().find(|u| u.id == "chat").unwrap();
     let p = projection_of(&mut s, chat).unwrap();
@@ -176,8 +178,10 @@ fn a_units_message_holds_the_credentials_it_declares_and_the_ears_verifier_and_a
         &WriteOptions::default(),
     )
     .unwrap();
-    s.set_token("a control token that is long enough to be accepted")
-        .unwrap();
+    s.set_token(cohost_store::token::NewToken::Given(
+        "a control token that is long enough to be accepted",
+    ))
+    .unwrap();
     let m = credentials_message(&mut s, "chat").unwrap().unwrap();
     assert_eq!(
         (m.unit.as_str(), m.revision),

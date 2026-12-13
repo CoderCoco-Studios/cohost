@@ -24,7 +24,7 @@ use cohost_dashboard::stack::{
     NOT_PROBED, StackConfig, StackOps, StackRequest, StackService, StackServiceOptions,
 };
 use cohost_dashboard::{Handle, Log, Options, StartError, start};
-use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
+use cohost_store::store::{Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
 use common::fake_bus::FakeBus;
 use common::free_port;
 use serde_json::{Value, json};
@@ -933,11 +933,6 @@ fn world(dashboard: Value) -> World {
     let key = keys.join("master.key");
     let mut o = StoreOptions::new(&data);
     o.key_file = Some(key.clone());
-    o.notice = Some(Notice {
-        is_tty: false,
-        write: Box::new(|_| {}),
-        warn: Box::new(|_| {}),
-    });
     o.warn = Some(Box::new(|_| {}));
     o.seed = false;
     let mut s = Store::open(&o).unwrap();
@@ -957,7 +952,8 @@ fn world(dashboard: Value) -> World {
         s.write(&change, &WriteOptions::default()).unwrap(),
         WriteResult::Committed { .. }
     ));
-    s.set_token(TOKEN).unwrap();
+    s.set_token(cohost_store::token::NewToken::Given(TOKEN))
+        .unwrap();
     World {
         _base: base,
         data,

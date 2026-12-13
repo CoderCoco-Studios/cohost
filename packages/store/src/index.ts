@@ -9,7 +9,7 @@ export {
 } from "./store.js";
 export { StoreError, NEWER_MESSAGE, type StoreErrorKind, type StoreIssue } from "./errors.js";
 export { keyFilePath, storeFile, storeDir, backupDir } from "./paths.js";
-export { KEY_PREFIX, formatKey, parseKey, keyId, type NoticeOut } from "./keys.js";
+export { KEY_PREFIX, formatKey, parseKey, keyId } from "./keys.js";
 export {
   BearerChecker, MIN_TOKEN_LENGTH, controlTokenRefusal, TOKEN_SCRYPT, EARS_LISTENER_LABEL, earsListenerKey, generateToken, makeVerifier, parseVerifier,
   type BearerResult, type TokenVerifier,

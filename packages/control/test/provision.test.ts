@@ -9,7 +9,7 @@ import {
 } from "../src/index.js";
 
 const TOKEN = "an-owner-chosen-control-token-long-enough";
-const quiet = { notice: { isTTY: false, write: () => {}, warn: () => {} }, warn: () => {} };
+const quiet = { warn: () => {} };
 
 /** A sandboxed store holding a few credentials and a token, and a workspace root for the projections. */
 async function world() {
@@ -50,7 +50,8 @@ test("CONTROL_TOKEN in the process environment is refused, naming the environmen
   const e = controlTokenRefusal({ CONTROL_TOKEN: ` ${TOKEN} ` })!;
   assert.match(e, /CONTROL_TOKEN is set in the environment/);
   assert.match(e, /password manager/);
-  assert.match(e, /mise run config:token -- --stdin/);
+  assert.match(e, /is set in the app/);
+  assert.doesNotMatch(e, /mise run/, "no command");
   assert.doesNotMatch(e, new RegExp(TOKEN));
   assert.equal(controlTokenRefusal({ CONTROL_TOKEN: "  " }), undefined, "a value empty after trimming is no token");
   assert.equal(controlTokenRefusal({}), undefined);

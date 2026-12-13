@@ -44,12 +44,29 @@ fn derive_key(passphrase: &str, salt: &[u8], n: u64, r: u32, p: u32) -> Result<K
         .map_err(|_| StoreError::new("usage", "the derived key is not 32 bytes"))
 }
 
+/// Refuses a passphrase too short for an export with credentials (STORE-IO-008): fewer than `MIN_PASSPHRASE_LENGTH` characters. The
+/// message never includes the passphrase. `export_store` checks it before it reads anything, so a refused export returns no text,
+/// whoever asked for it.
+// @spec STORE-IO-008
+pub fn check_export_passphrase(passphrase: &str) -> Result<(), StoreError> {
+    if passphrase.encode_utf16().count() < MIN_PASSPHRASE_LENGTH {
+        return Err(StoreError::new(
+            "usage",
+            format!("the passphrase must be at least {MIN_PASSPHRASE_LENGTH} characters long"),
+        ));
+    }
+    Ok(())
+}
+
 /// The export format (STORE-IO-001, -002): one YAML document with `cohost_export: 1`, the stored settings nested as the schema nests
 /// them, the personality and the emotion map; with a passphrase also `secrets`, each value sealed under a scrypt key with the path as
 /// associated data, written `enc1:<nonce>.<ciphertext and tag>`. Without one, a comment lists the secret paths that are set and no value.
 /// The token verifier and the generated keys are never exported.
-// @spec STORE-IO-001, STORE-IO-002
+// @spec STORE-IO-001, STORE-IO-002, STORE-IO-008
 pub fn export_store(store: &Store, passphrase: Option<&str>) -> Result<String, StoreError> {
+    if let Some(pass) = passphrase {
+        check_export_passphrase(pass)?;
+    }
     let mut doc = Map::new();
     doc.insert("cohost_export".into(), json!(1));
     doc.insert("settings".into(), Value::Object(store.settings_tree()?));
@@ -60,12 +77,6 @@ pub fn export_store(store: &Store, passphrase: Option<&str>) -> Result<String, S
         doc.insert("expressions".into(), e);
     }
     if let Some(pass) = passphrase {
-        if pass.encode_utf16().count() < MIN_PASSPHRASE_LENGTH {
-            return Err(StoreError::new(
-                "usage",
-                format!("the passphrase must be at least {MIN_PASSPHRASE_LENGTH} characters long"),
-            ));
-        }
         let mut salt = [0u8; 16];
         getrandom::fill(&mut salt)
             .map_err(|e| StoreError::new("io", format!("no randomness: {e}")))?;

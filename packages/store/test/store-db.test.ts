@@ -20,7 +20,7 @@ const rejection = async (p: Promise<unknown>): Promise<StoreError> => {
 
 // @spec STORE-DB-002, STORE-DB-009
 test("a new store is <dataDir>/store/cohost.db in a 0700 directory, its files 0600, with schema version 1, a store id, revision and created_at", async () => {
-  const sb = sandbox(true);
+  const sb = sandbox();
   const s = await sb.open();
   s.close();
   const file = storeFile(sb.data);
@@ -31,7 +31,7 @@ test("a new store is <dataDir>/store/cohost.db in a 0700 directory, its files 06
   assert.equal(meta.schema_version, "1");
   assert.match(meta.store_id!, /^[0-9a-f]{32}$/);
   assert.ok(!Number.isNaN(Date.parse(meta.created_at!)));
-  assert.equal(meta.revision, "1", "revision 0 at creation, then one write: the seed");
+  assert.equal(meta.revision, "2", "revision 0 at creation, then two writes: the new key's unconfirmed flag and the seed");
   assert.deepEqual(sb.warnings, []);
 });
 
@@ -324,7 +324,7 @@ test("a backup taken before a rotation restores with the kept rotated key, which
   s.write({ secrets: { "llm.openai.api_key": "sk-before" } });
   const backup = await s.backup();
   const oldKey = readFileSync(sb.keyFile, "utf8");
-  s.rotateKey({ isTTY: false, write: () => undefined, warn: () => undefined });
+  s.rotateKey();
   s.write({ secrets: { "llm.openai.api_key": "sk-after" } });
   s.close();
   await restoreBackup(backup, sb.opts);
@@ -336,7 +336,7 @@ test("a backup taken before a rotation restores with the kept rotated key, which
 });
 
 // @spec STORE-TASK-005, STORE-KEY-003
-test("a restore with the key file missing creates no key and prints no recovery key: it installs the backup's kept key", async () => {
+test("a restore with the key file missing creates no key: it installs the backup's kept key", async () => {
   const sb = sandbox();
   const s = await sb.open();
   s.write({ secrets: { "llm.openai.api_key": "sk-kept" } });
@@ -344,14 +344,10 @@ test("a restore with the key file missing creates no key and prints no recovery 
   const oldKey = readFileSync(sb.keyFile, "utf8");
   // The live store holds no credential, so opening it with the key file missing would otherwise make a new key.
   s.write({ secrets: { "llm.openai.api_key": null } });
-  s.rotateKey({ isTTY: false, write: () => undefined, warn: () => undefined });
+  s.rotateKey();
   s.close();
   rmSync(sb.keyFile);
-  sb.notices.length = 0;
-  sb.pointers.length = 0;
   await restoreBackup(backup, sb.opts);
-  assert.deepEqual(sb.notices, []);
-  assert.deepEqual(sb.pointers, []);
   assert.ok(!readdirSync(join(sb.keyFile, "..")).some((n) => n.startsWith("master.key.replaced-")), "no key was made and then replaced");
   assert.equal(readFileSync(sb.keyFile, "utf8"), oldKey);
   const r = await sb.open();

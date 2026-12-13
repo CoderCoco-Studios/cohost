@@ -6,8 +6,8 @@ export interface GateProblem { path?: string; message: string; cause?: string; f
 /**
  * The refusal of a start, restart, launch or delivery while the settings store cannot be used: undefined when `check` (the
  * store's `checkStore`, read fresh on every call) finds nothing, otherwise one line naming the problem count and the first
- * problem (its path, or for a store or key problem its cause) and pointing at the dashboard's recovery screen and
- * `mise run config:check`. A failure `check` throws propagates.
+ * problem (its path, or for a store or key problem its cause) and pointing at the app's recovery screen. A failure
+ * `check` throws propagates.
  */
 // @spec CTRL-GATE-001
 export async function configRefusal(check: () => readonly GateProblem[] | Promise<readonly GateProblem[]> = () => checkStore()): Promise<string | undefined> {
@@ -16,5 +16,5 @@ export async function configRefusal(check: () => readonly GateProblem[] | Promis
   const first = problems[0]!;
   const n = problems.length;
   const what = first.path || first.cause || first.file || first.message;
-  return `the settings store cannot be used (${n} problem${n === 1 ? "" : "s"}; first: ${what}): fix it on the dashboard's recovery screen (mise run app) or with mise run config:check, then try again`;
+  return `the settings store cannot be used (${n} problem${n === 1 ? "" : "s"}; first: ${what}): fix it on the app's recovery screen, then try again`;
 }

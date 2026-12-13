@@ -182,13 +182,13 @@ test("the documents are read from the projection on every call; an absent person
 });
 
 // @spec STORE-OUT-001
-test("the reflection outbox holds {base, text}, base the SHA-256 of the text read, written 0600 through a rename under <data>/memory", () => {
+test("the reflection outbox holds {base, text}, base the SHA-256 of the text read, written 0644 through a rename under <data>/memory", () => {
   const data = mkdtempSync(join(tmpdir(), "cohost-data-"));
   assert.equal(readPersonalityOutbox(data), undefined);
   const file = writePersonalityOutbox("# Coco\n", "# Coco\n\n## Learned\n- likes frogs\n", data);
   assert.equal(file, outboxPath(data));
   assert.equal(file, join(data, "memory", "personality-outbox.json"));
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.equal(statSync(file).mode & 0o777, 0o644);
   assert.deepEqual(readdirSync(join(data, "memory")), ["personality-outbox.json"], "no temporary file left");
   const o = readPersonalityOutbox(data)!;
   assert.equal(o.base, sha256Hex("# Coco\n"));

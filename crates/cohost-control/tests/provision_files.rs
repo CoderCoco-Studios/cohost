@@ -58,7 +58,8 @@ fn a_control_token_in_the_environment_is_refused_naming_the_environment_and_neve
     let e = control_token_refusal(&env(" tok-hunter2 ")).unwrap();
     assert!(e.contains("CONTROL_TOKEN is set in the environment"));
     assert!(e.contains("password manager"));
-    assert!(e.contains("mise run config:token -- --stdin"));
+    assert!(e.contains("is set in the app"));
+    assert!(!e.contains("mise run"), "no command: {e}");
     assert!(!e.contains("hunter2"));
     assert_eq!(
         control_token_refusal(&env("  ")),

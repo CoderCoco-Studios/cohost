@@ -28,7 +28,6 @@ use cohost_control::lock::{Acquire, LifecycleLock};
 use cohost_control::stack::StackResult;
 use cohost_store::codec::{import_to_store, open_secrets, read_export};
 use cohost_store::error::{StoreError, StoreIssue};
-use cohost_store::keys::Notice;
 use cohost_store::paths::backup_dir;
 use cohost_store::recovery::{list_backups, restore_backup};
 use cohost_store::store::{
@@ -262,23 +261,12 @@ pub fn recovery_address(peek: Option<&StorePeek>) -> RecoveryAddress {
     }
 }
 
-/// Where a recovery key made by discarding the credentials goes: the terminal only (DASH-HOST-RCV-027).
+/// The terminal's outlets of the start: `warn` takes the store's warnings.
 #[derive(Clone)]
 pub struct NoticeSink {
     pub is_tty: bool,
     pub write: Arc<dyn Fn(&str) + Send + Sync>,
     pub warn: Arc<dyn Fn(&str) + Send + Sync>,
-}
-
-impl NoticeSink {
-    pub(crate) fn notice(&self) -> Notice {
-        let (w, v) = (self.write.clone(), self.warn.clone());
-        Notice {
-            is_tty: self.is_tty,
-            write: Box::new(move |t| w(t)),
-            warn: Box::new(move |t| v(t)),
-        }
-    }
 }
 
 /// What the Stop runs: `docker compose stop` of the whole stack, which needs no usable store (CTRL-GATE-002).
@@ -362,7 +350,6 @@ pub struct RecoveryDeps {
 struct Where {
     data: PathBuf,
     key: PathBuf,
-    notice: NoticeSink,
 }
 
 impl Where {
@@ -374,7 +361,6 @@ impl Where {
         o.seed = false;
         o.key_optional = key_optional;
         o.warn = Some(Box::new(|_| {}));
-        o.notice = Some(self.notice.notice());
         o
     }
 }
@@ -568,7 +554,6 @@ impl Recovery {
             at: Where {
                 data: d.data_dir.clone(),
                 key: d.key_file.clone(),
-                notice: d.notice.clone(),
             },
             gate: Gate::for_recovery(d.data_dir.clone(), session.clone()),
             session,
@@ -1340,7 +1325,8 @@ async fn key(rec: &Arc<Recovery>, parts: &Parts, body: &Json) -> Result<Response
     rec.written("key restored").await
 }
 
-/// `discard-credentials`: every stored credential and generated key is deleted under a new key, which is shown on the terminal alone.
+/// `discard-credentials`: every stored credential and generated key is deleted under a new key, which the store flags as
+/// unconfirmed and prints nowhere (settings-store STORE-KEY-009).
 // @spec DASH-HOST-RCV-027
 async fn discard(rec: &Arc<Recovery>, body: &Json) -> Result<Response, Fail> {
     let confirmed = body
@@ -1353,8 +1339,7 @@ async fn discard(rec: &Arc<Recovery>, body: &Json) -> Result<Response, Fail> {
             &format!("type \"{DISCARD_CONFIRMATION}\" to confirm"),
         ));
     }
-    let sink = rec.d.notice.clone();
-    rec.with_store("discard", move |st| st.reset_credentials(&sink.notice()))
+    rec.with_store("discard", move |st| st.reset_credentials())
         .await?;
     rec.written("credentials discarded").await
 }

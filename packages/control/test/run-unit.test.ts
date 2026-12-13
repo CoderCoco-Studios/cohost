@@ -7,7 +7,7 @@ import { outboxPath, sha256Hex } from "@cohost/config";
 import { openStore, type StoreOptions } from "@cohost/store";
 import { runUnit } from "../src/run-unit.js";
 
-const quiet = { notice: { isTTY: false, write: () => {}, warn: () => {} }, warn: () => {} };
+const quiet = { warn: () => {} };
 
 /** A workspace root with `services/<unit>/`, a sandboxed store and an entry script that reports what it was started with. */
 async function world(unit: string, entryName = "probe.js", exit = 7) {

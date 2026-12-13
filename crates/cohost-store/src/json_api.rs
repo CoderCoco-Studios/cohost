@@ -1,5 +1,5 @@
 //! The JSON forms the napi wrapper and the facade exchange (CORE-BND-001, CORE-BND-002): options, changes and results as JSON text, and the
-//! recovery-key notice and warnings collected into a list the facade writes out, so no callback crosses the boundary.
+//! store's warnings collected into a list the facade writes out, so no callback crosses the boundary.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -8,12 +8,11 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Map, Value, json};
 
 use crate::error::StoreError;
-use crate::keys::Notice;
 use crate::store::{
     ExpectedRevision, Profile, StoreChange, StoreOptions, WriteOptions, WriteResult,
 };
 
-/// What a call wrote to the notice and warning outlets, in order: `{stream: "write" | "warn" | "warning", text}`.
+/// The warnings a call gave, in order: `{stream: "warning", text}`.
 pub type Sink = Arc<Mutex<Vec<Value>>>;
 
 fn usage(message: impl Into<String>) -> StoreError {
@@ -42,8 +41,8 @@ pub fn error_json(e: &StoreError) -> String {
     v.to_string()
 }
 
-/// `StoreOptions` from JSON: `dataDir` (required), `keyFile`, `profile`, `keyOptional`, `createKey`, `seed`, `seedDir`, `isTTY`. The notice and
-/// the warnings go to `sink`.
+/// `StoreOptions` from JSON: `dataDir` (required), `keyFile`, `profile`, `keyOptional`, `createKey`, `seed`, `seedDir`. The warnings go to
+/// `sink`.
 pub fn options_from_json(text: &str, sink: &Sink) -> Result<StoreOptions, StoreError> {
     let v = parse(text, "the store options")?;
     let data = v
@@ -64,24 +63,17 @@ pub fn options_from_json(text: &str, sink: &Sink) -> Result<StoreOptions, StoreE
     o.create_key = v.get("createKey").and_then(Value::as_bool).unwrap_or(true);
     o.seed = v.get("seed").and_then(Value::as_bool).unwrap_or(true);
     o.seed_dir = v.get("seedDir").and_then(Value::as_str).map(PathBuf::from);
-    let push = |stream: &'static str, sink: &Sink| {
-        let sink = sink.clone();
-        move |t: &str| {
-            sink.lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(json!({"stream": stream, "text": t}))
-        }
-    };
-    o.warn = Some(Box::new(push("warning", sink)));
-    o.notice = Some(Notice {
-        is_tty: v.get("isTTY").and_then(Value::as_bool).unwrap_or(false),
-        write: Box::new(push("write", sink)),
-        warn: Box::new(push("warn", sink)),
-    });
+    let warnings = sink.clone();
+    o.warn = Some(Box::new(move |t: &str| {
+        warnings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(json!({"stream": "warning", "text": t}))
+    }));
     Ok(o)
 }
 
-/// `{value, out}`: a result with what the call wrote to the outlets.
+/// `{value, out}`: a result with the warnings the call gave.
 pub fn with_out(value: Value, sink: &Sink) -> String {
     let out = std::mem::take(
         &mut *sink
@@ -210,23 +202,6 @@ pub fn issues_json(issues: &[crate::error::StoreIssue]) -> Value {
     )
 }
 
-/// A notice that collects what it is given into `sink`, whether or not standard output is a terminal.
-pub fn notice(is_tty: bool, sink: &Sink) -> Notice {
-    let make = |stream: &'static str| {
-        let sink = sink.clone();
-        Box::new(move |t: &str| {
-            sink.lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(json!({"stream": stream, "text": t}))
-        }) as Box<dyn Fn(&str)>
-    };
-    Notice {
-        is_tty,
-        write: make("write"),
-        warn: make("warn"),
-    }
-}
-
 /// Base64url without padding, the form a key crosses the boundary in.
 pub fn b64(bytes: &[u8]) -> String {
     use base64::Engine;
@@ -243,7 +218,7 @@ pub fn key_id_of_b64(key: &str) -> Option<String> {
     Some(crate::keys::key_id(&key))
 }
 
-/// The error as JSON with what the call wrote to the outlets before it failed, so a notice already given (a new recovery key) is never lost.
+/// The error as JSON with the warnings the call gave before it failed.
 pub fn error_json_with_out(e: &StoreError, sink: &Sink) -> String {
     let mut v: Value = serde_json::from_str(&error_json(e)).unwrap_or(Value::Null);
     let out = std::mem::take(

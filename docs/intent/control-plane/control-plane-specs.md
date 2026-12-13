@@ -120,7 +120,7 @@ Specs for the control plane: the Rust crate `crates/cohost-control`, which the d
 
 ## Config gate (CTRL-GATE)
 
-- [ ] **CTRL-GATE-001**: When `configRefusal(check = checkStore)` is called, the system shall return undefined when `check` returns no problem, and otherwise the text `the settings store cannot be used (<n> problem(s); first: <problem>): fix it on the app's recovery screen, then try again`, `<problem>` being the first problem's path or, for a store or key problem, its cause; a failure `check` throws shall propagate.
+- [x] **CTRL-GATE-001**: When `configRefusal(check = checkStore)` is called, the system shall return undefined when `check` returns no problem, and otherwise the text `the settings store cannot be used (<n> problem(s); first: <problem>): fix it on the app's recovery screen, then try again`, `<problem>` being the first problem's path or, for a store or key problem, its cause; a failure `check` throws shall propagate. <!-- test: crates/cohost-control/tests/gate.rs, packages/control/test/config-gate.test.ts -->
 - [x] **CTRL-GATE-002**: The system shall build a `StackController` and run its `stopAll` whether or not the settings store can be used, reading at most the `stack` section through a read that writes nothing and using the defaults of CTRL-STACK-035 when the store cannot be used (STORE-RCV-001), so that the `stop` of the project runs, through the Compose argv builder (CTRL-STACK-031) and the executable of CTRL-STACK-012, while the store cannot be used (the dashboard's recovery-mode Stop, dashboard DASH-HOST-RCV-019).
 
 ## Control configuration (CTRL-CONFIG)

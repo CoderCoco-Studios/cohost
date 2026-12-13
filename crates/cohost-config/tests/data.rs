@@ -156,9 +156,39 @@ fn the_models_ollama_must_pull_are_the_required_and_the_hooks_optional_ones() {
     );
 }
 
+/// The outbox's mode is its own, whatever the umask of the process that writes it. The umask belongs to the whole process, so the
+/// write runs in a child: this test started again under `umask 077`, with the directory to write in named in its environment.
+// @spec STORE-OUT-001
+#[test]
+fn the_outbox_is_0644_under_a_private_umask() {
+    const DIR: &str = "COHOST_TEST_OUTBOX_DATA";
+    if let Some(data) = std::env::var_os(DIR) {
+        write_personality_outbox("old text", "new text", std::path::Path::new(&data)).unwrap();
+        return;
+    }
+    let data = tempfile::tempdir().unwrap();
+    let status = std::process::Command::new("sh")
+        .args([
+            "-c",
+            "umask 077 && exec \"$0\" --exact the_outbox_is_0644_under_a_private_umask",
+        ])
+        .arg(std::env::current_exe().unwrap())
+        .env(DIR, data.path())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let file = outbox_path(data.path());
+    assert_eq!(
+        std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
+}
+
 // @spec STORE-OUT-001, STORE-OUT-002
 #[test]
-fn the_outbox_is_written_private_and_read_back_and_a_malformed_one_is_refused() {
+fn the_outbox_is_written_0644_through_a_rename_and_read_back_and_a_malformed_one_is_refused() {
     let data = tempfile::tempdir().unwrap();
     assert_eq!(
         sha256_hex("abc"),
@@ -171,7 +201,14 @@ fn the_outbox_is_written_private_and_read_back_and_a_malformed_one_is_refused() 
     let file = write_personality_outbox("old text", "new text", data.path()).unwrap();
     assert_eq!(
         std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
-        0o600
+        0o644
+    );
+    assert_eq!(
+        std::fs::read_dir(data.path().join("memory"))
+            .unwrap()
+            .count(),
+        1,
+        "no temporary file is left"
     );
     assert_eq!(
         std::fs::metadata(data.path().join("memory"))

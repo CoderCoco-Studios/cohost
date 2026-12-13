@@ -7,10 +7,12 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::atomic::write_file_atomic;
 use crate::error::CoreError;
 use crate::json_text::holds_unpaired_surrogate;
 use crate::schema::engine::UNPAIRED_SURROGATE;
+
+/// The outbox's mode (STORE-OUT-001): readable by every user of the host.
+const OUTBOX_MODE: u32 = 0o644;
 
 /// The SHA-256 of a text's UTF-8 bytes, as lower-case hex.
 pub fn sha256_hex(text: &str) -> String {
@@ -22,8 +24,10 @@ pub fn outbox_path(data: &Path) -> PathBuf {
     data.join("memory").join("personality-outbox.json")
 }
 
-/// Write `{base, text}` to the outbox with mode 0600 through a rename, `base` the SHA-256 of `read_text`, the personality the pass
-/// read from its projection, and `text` the new whole text. Returns the file written. A text that holds an unpaired UTF-16
+/// Write `{base, text}` to the outbox with mode 0644 through a rename, `base` the SHA-256 of `read_text`, the personality the pass
+/// read from its projection, and `text` the new whole text. Returns the file written. The mode is set on the temporary file,
+/// whatever the process's umask: the pass runs in a container as root and the app, which applies the outbox, runs as the owner and
+/// must read it; personality text is not a credential (STORE-OUT-001). A text that holds an unpaired UTF-16
 /// surrogate, as the crate's reader of boundary JSON marks one, is refused with the store write's problem, and nothing is written
 /// (STORE-OUT-003).
 // @spec STORE-OUT-001, STORE-OUT-003
@@ -32,7 +36,8 @@ pub fn write_personality_outbox(
     text: &str,
     data: &Path,
 ) -> Result<PathBuf, CoreError> {
-    use std::os::unix::fs::DirBuilderExt;
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
     if holds_unpaired_surrogate(text) || holds_unpaired_surrogate(read_text) {
         return Err(CoreError::new(
             "plain",
@@ -45,7 +50,28 @@ pub fn write_personality_outbox(
         .mode(0o700)
         .create(data.join("memory"))?;
     let body = format!("{}\n", json!({"base": sha256_hex(read_text), "text": text}));
-    write_file_atomic(&file, &body, Some(0o600))?;
+    // The mode a file is created with is cut by the umask, and this file's is stated: it is set on the temporary file itself,
+    // before the rename, so the outbox appears whole and readable at once.
+    let tmp = file.with_file_name(format!(
+        ".personality-outbox.json.{}.tmp",
+        std::process::id()
+    ));
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(OUTBOX_MODE)
+        .open(&tmp)
+        .and_then(|mut f| {
+            f.set_permissions(std::fs::Permissions::from_mode(OUTBOX_MODE))?;
+            f.write_all(body.as_bytes())?;
+            f.flush()
+        })
+        .and_then(|()| std::fs::rename(&tmp, &file));
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.into());
+    }
     Ok(file)
 }
 

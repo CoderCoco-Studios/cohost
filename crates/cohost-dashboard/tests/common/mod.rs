@@ -21,7 +21,7 @@ use cohost_dashboard::access::{Gate, UnlockLinks};
 use cohost_dashboard::feed::{Feed, FeedOptions};
 use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
 use cohost_dashboard::routes::App;
-use cohost_store::store::{Notice, Profile, Store, StoreOptions};
+use cohost_store::store::{Profile, Store, StoreOptions};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -75,18 +75,14 @@ pub fn open_store_as(
     std::fs::set_permissions(&keys, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     let mut o = StoreOptions::new(&dir.join("data"));
     o.key_file = Some(keys.join("master.key"));
-    o.notice = Some(Notice {
-        is_tty: false,
-        write: Box::new(|_| {}),
-        warn: Box::new(|_| {}),
-    });
     o.warn = Some(Box::new(|_| {}));
     o.seed = seed;
     o.profile = profile;
     o.seed_dir = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config"));
     let mut s = Store::open(&o).unwrap();
     if let Some(t) = token {
-        s.set_token(t).unwrap();
+        s.set_token(cohost_store::token::NewToken::Given(t))
+            .unwrap();
     }
     Arc::new(Mutex::new(s))
 }

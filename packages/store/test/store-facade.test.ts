@@ -3,13 +3,6 @@ import assert from "node:assert/strict";
 import { exportStore, readExport, importPlan, StoreError } from "../src/index.js";
 import { sandbox } from "./helpers.js";
 
-// @spec STORE-KEY-002, STORE-IO-005
-test("a recovery key already shown is not lost when the seed then fails: the notice reaches the terminal before the error is thrown", async () => {
-  const sb = sandbox(true);
-  await assert.rejects(sb.open({ seedDir: `${sb.data}/no-such-dir` }), (e: unknown) => e instanceof StoreError && /no seed/.test(e.message));
-  assert.match(sb.notices.join(""), /cohost-key-1:/, "the recovery key was written");
-});
-
 // @spec STORE-IO-001, STORE-IO-006
 test("a personality an export's block scalar cannot carry (leading indent, tabs, control characters, CRLF) still exports and imports as the same text", async () => {
   const sb = sandbox();

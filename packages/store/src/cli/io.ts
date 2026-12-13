@@ -23,7 +23,7 @@ function stdinText(bytes: Uint8Array): string {
 export interface CliIo {
   out(text: string): void;
   err(text: string): void;
-  /** Whether standard output is a terminal (the recovery-key notice goes there only then). */
+  /** Whether standard output is a terminal. */
   stdoutIsTTY: boolean;
   /** Whether standard input is a terminal (a credential is then read without echo). */
   stdinIsTTY: boolean;

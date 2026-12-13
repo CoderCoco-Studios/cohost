@@ -4,7 +4,7 @@ Service manifest, heartbeat contract and health derivation, start/stop/restart c
 
 ## Status
 
-**MAPPED.** 171 specs: 164 `[x]`, 5 `[ ]`, 2 `[D]`. Of the `[x]` lines, 22 are retired numbers that specify nothing: CTRL-RUNTIME-015, CTRL-STACK-019, and the twenty numbers of the removed command line (CTRL-CLI-001 to -005 and -008 to -021, CTRL-LAT-001), which stay defined only while `@spec` annotations in `packages/control/src/cli.ts`, its tests and four files of the crate cite them, and go with that code. The gaps: CTRL-RUNTIME-023, CTRL-STACK-059, CTRL-STACK-060 and CTRL-STACK-061 (the `reembed` and `reflect` stack actions, the `reflect` one-shot and the `data/memory` directory made before it) and CTRL-GATE-001 (the refusal text names the app's recovery screen alone). The deferred lines are CTRL-LAT-009 and CTRL-LAT-010.
+**MAPPED.** 171 specs: 165 `[x]`, 4 `[ ]`, 2 `[D]`. Of the `[x]` lines, 22 are retired numbers that specify nothing: CTRL-RUNTIME-015, CTRL-STACK-019, and the twenty numbers of the removed command line (CTRL-CLI-001 to -005 and -008 to -021, CTRL-LAT-001), which stay defined only while `@spec` annotations in `packages/control/src/cli.ts`, its tests and four files of the crate cite them, and go with that code. The gaps: CTRL-RUNTIME-023, CTRL-STACK-059, CTRL-STACK-060 and CTRL-STACK-061 (the `reembed` and `reflect` stack actions, the `reflect` one-shot and the `data/memory` directory made before it). The deferred lines are CTRL-LAT-009 and CTRL-LAT-010.
 
 The behavior is the crate's, and the dashboard server runs it: the lifecycle lock it takes is the Rust one, with the advisory lock on the data directory (CTRL-LOCK-005, `crates/cohost-control/tests/lock.rs`). A spec's test pointer names a Rust test, except the container healthcheck's and the Compose file's, whose tests are TypeScript. `packages/control` still holds the TypeScript implementation and the command line beside the healthcheck and the unit runner; they are deleted with the code change that follows this design ([native-core](native-core.md)), and so is the crate's copy of the health test (`healthcheck.rs`, of which the `waiting for credentials` constant stays).
 
@@ -33,7 +33,7 @@ The behavior is the crate's, and the dashboard server runs it: the lifecycle loc
 - docs/intent/control-plane/control-plane-design.md
 
 ### EARS
-- docs/intent/control-plane/control-plane-specs.md (171 specs, prefix `CTRL`: 162 `[x]`, 7 `[ ]`, 2 `[D]`; CTRL-LAT-030 and -031 name the `perf:baseline` mise task)
+- docs/intent/control-plane/control-plane-specs.md (171 specs, prefix `CTRL`: 165 `[x]`, 4 `[ ]`, 2 `[D]`; CTRL-LAT-030 and -031 name the `perf:baseline` mise task)
 
 ### Tests
 - crates/cohost-control/tests/: manifest.rs, runtime.rs, provision.rs, provision_files.rs, store_source.rs, controller.rs, bus_link.rs, compose.rs, docker.rs, stack.rs, launch.rs, process.rs, lines.rs, build_events.rs, build_progress.rs, build_terminal.rs (the last four over the captured Compose output in `packages/control/test/fixtures/compose-json/`), lock.rs, lock_default_dir.rs, gate.rs, health.rs, latency.rs
@@ -76,12 +76,12 @@ The behavior is the crate's, and the dashboard server runs it: the lifecycle loc
 | Health derivation | CTRL-HEALTH-001 to CTRL-HEALTH-011 | 11 | 11 | 0 | 0 |
 | Container healthcheck | CTRL-CHECK-001 to CTRL-CHECK-004 | 4 | 4 | 0 | 0 |
 | Retired command-line numbers | CTRL-CLI-001 to -005, -008 to -021 | 19 | 19 | 0 | 0 |
-| Config gate | CTRL-GATE-001 to CTRL-GATE-002 | 2 | 1 | 0 | 1 |
+| Config gate | CTRL-GATE-001 to CTRL-GATE-002 | 2 | 2 | 0 | 0 |
 | Latency report | CTRL-LAT-001 to CTRL-LAT-014 (CTRL-LAT-001 a retired number) | 14 | 12 | 2 | 0 |
 | Early-reply latency | CTRL-LAT-018 to CTRL-LAT-033 | 16 | 16 | 0 | 0 |
 | Streamed-line latency | CTRL-LAT-015 to CTRL-LAT-017 | 3 | 3 | 0 | 0 |
 
-**Summary:** 171 specs: 164 implemented (22 of them retired numbers), 5 gaps (CTRL-RUNTIME-023, CTRL-STACK-059, -060, -061, CTRL-GATE-001), 2 deferred (CTRL-LAT-009, -010). `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 171 specs: 165 implemented (22 of them retired numbers), 4 gaps (CTRL-RUNTIME-023, CTRL-STACK-059, -060, -061), 2 deferred (CTRL-LAT-009, -010). `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Key Findings
 
@@ -94,8 +94,7 @@ The behavior is the crate's, and the dashboard server runs it: the lifecycle loc
 
 ### Must Fix
 1. CTRL-RUNTIME-023, CTRL-STACK-059, CTRL-STACK-060, CTRL-STACK-061: `ComposeRuntime.reflect`, the `reembed` and `reflect` stack actions and kinds, `reflect` among `ONE_SHOTS`, and `data/memory` created before the `reflect` run, with Rust tests. The `reflect` Compose service is deployment's, the routes and the refusal while memory runs are the dashboard host's, and applying the outbox after a Reflect is the dashboard server's.
-2. CTRL-GATE-001: the refusal text in `gate.rs` and its test (`crates/cohost-control/tests/gate.rs` asserts the text that names `mise run config:check`).
-3. Delete the TypeScript control plane and the command line from `packages/control`, the crate's `healthcheck.rs` but for the constant, and with them the retired numbers' lines and annotations.
+2. Delete the TypeScript control plane and the command line from `packages/control`, the crate's `healthcheck.rs` but for the constant, and with them the retired numbers' lines and annotations.
 
 ### Should Fix
 None.

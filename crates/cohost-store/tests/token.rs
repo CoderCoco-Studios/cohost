@@ -1,7 +1,7 @@
 //! The control token, the bearer check, the session and listener keys and the units' state keys (STORE-TOK-001 to -004, STORE-STATE-001).
 mod common;
 use cohost_store::token::{
-    BearerChecker, BearerResult, MIN_TOKEN_LENGTH, ears_listener_key, generate_token,
+    BearerChecker, BearerResult, MIN_TOKEN_LENGTH, NewToken, ears_listener_key, generate_token,
     make_verifier, make_verifier_with_salt, parse_verifier,
 };
 use common::*;
@@ -69,7 +69,7 @@ fn setting_the_token_writes_the_verifier_the_session_key_and_the_listener_key_in
     let e = env();
     let mut s = e.open();
     assert!(!s.has_verifier().unwrap());
-    let err = s.set_token("too short").err().unwrap();
+    let err = s.set_token(NewToken::Given("too short")).err().unwrap();
     assert_eq!(err.kind, "usage");
     assert!(err.message.contains("at least 32"), "{}", err.message);
     assert!(
@@ -77,8 +77,12 @@ fn setting_the_token_writes_the_verifier_the_session_key_and_the_listener_key_in
         "the token is never named"
     );
     assert_eq!(s.revision().unwrap(), 0);
-    let revision = s.set_token(&format!("  {TOKEN}  ")).unwrap();
-    assert_eq!(revision, 1);
+    assert_eq!(
+        s.set_token(NewToken::Given(&format!("  {TOKEN}  ")))
+            .unwrap(),
+        None
+    );
+    assert_eq!(s.revision().unwrap(), 1, "one transaction, one revision");
     assert!(s.has_verifier().unwrap());
     assert_eq!(s.session_key().unwrap().map(|k| k.len()), Some(32));
     assert_eq!(
@@ -90,12 +94,204 @@ fn setting_the_token_writes_the_verifier_the_session_key_and_the_listener_key_in
     assert!(!String::from_utf8_lossy(&dump).contains(TOKEN));
 }
 
+/// Every row and file a token write must leave alone, as raw bytes: the `secrets` rows, the `keys.state:<unit>` rows, the sections,
+/// the documents and the key file.
+fn untouched_by_a_token(e: &Env) -> Vec<Vec<u8>> {
+    let c = raw(e);
+    let mut found = vec![std::fs::read(&e.key).unwrap()];
+    for sql in [
+        "SELECT path || '|' || hex(nonce) || hex(tag) || hex(ciphertext) || key_id || updated_at FROM secrets ORDER BY path",
+        "SELECT name || '|' || hex(nonce) || hex(tag) || hex(ciphertext) || key_id || updated_at FROM keys WHERE name LIKE 'state:%' ORDER BY name",
+        "SELECT path || '|' || doc || updated_at FROM sections ORDER BY path",
+        "SELECT name || '|' || body || updated_at FROM documents ORDER BY name",
+        "SELECT key || '|' || value FROM meta WHERE key NOT IN ('token_verifier', 'revision') ORDER BY key",
+    ] {
+        let mut stmt = c.prepare(sql).unwrap();
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0)).unwrap();
+        found.extend(rows.map(|r| r.unwrap().into_bytes()));
+    }
+    found
+}
+
+// @spec STORE-TOK-001
+#[test]
+fn a_generated_token_is_returned_once_by_the_write_that_set_it_and_a_given_one_to_nobody() {
+    let e = env();
+    let mut s = e.open();
+    let made = s.set_token(NewToken::Generated).unwrap().unwrap();
+    assert_eq!(made.len(), 43, "32 random bytes in base64url");
+    assert!(
+        made.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    );
+    let checker = BearerChecker::new();
+    assert_eq!(s.check_bearer(&checker, &made).unwrap(), BearerResult::Ok);
+    assert_eq!(
+        s.ears_listener_key().unwrap().as_deref(),
+        Some(ears_listener_key(&made).as_str())
+    );
+    let again = s.set_token(NewToken::Generated).unwrap().unwrap();
+    assert_ne!(again, made, "a new token each time");
+    assert_eq!(s.check_bearer(&checker, &made).unwrap(), BearerResult::Bad);
+    // A caller's own token is set, trimmed, and returned to nobody.
+    assert_eq!(
+        s.set_token(NewToken::Given(&format!(" {TOKEN}\n")))
+            .unwrap(),
+        None
+    );
+    assert_eq!(s.check_bearer(&checker, TOKEN).unwrap(), BearerResult::Ok);
+    // One shorter than 32 characters after trimming is refused, never named, and nothing changes.
+    let before = (s.revision().unwrap(), s.verifier_text().unwrap());
+    let short = format!("   {}   ", "s".repeat(31));
+    let err = s.set_token(NewToken::Given(&short)).err().unwrap();
+    assert_eq!(err.kind, "usage");
+    assert!(!err.message.contains("sss"), "{}", err.message);
+    assert!(!format!("{:?}", NewToken::Given(TOKEN)).contains(TOKEN));
+    assert_eq!((s.revision().unwrap(), s.verifier_text().unwrap()), before);
+    assert_eq!(s.check_bearer(&checker, TOKEN).unwrap(), BearerResult::Ok);
+    // Neither token is stored anywhere.
+    drop(s);
+    let dump = String::from_utf8_lossy(&std::fs::read(e.data.join("store/cohost.db")).unwrap())
+        .into_owned();
+    for t in [made.as_str(), again.as_str(), TOKEN] {
+        assert!(!dump.contains(t));
+    }
+}
+
+// @spec STORE-TOK-008
+#[test]
+fn a_new_token_replaces_the_verifier_the_session_key_and_the_listener_key_and_nothing_else() {
+    let e = env();
+    let mut s = e.open();
+    let mut c = change_sections(serde_json::json!({"logging": {"level": "debug"}}));
+    c.personality = Some(Some("# Coco\n".into()));
+    c.secrets = Some(
+        [
+            ("llm.claude.api_key".to_string(), Some("sk-1".to_string())),
+            ("chat.youtube.api_key".to_string(), Some("yt-1".to_string())),
+        ]
+        .into(),
+    );
+    assert!(matches!(
+        s.write(&c, &cohost_store::store::WriteOptions::default())
+            .unwrap(),
+        cohost_store::store::WriteResult::Committed { .. }
+    ));
+    s.set_token(NewToken::Given(TOKEN)).unwrap();
+    let state = (
+        s.state_key("memory").unwrap(),
+        s.state_key("cortex").unwrap(),
+    );
+    let (verifier, session, listener) = (
+        s.verifier_text().unwrap(),
+        s.session_key().unwrap().unwrap(),
+        s.ears_listener_key().unwrap().unwrap(),
+    );
+    let (kept, revision) = (untouched_by_a_token(&e), s.revision().unwrap());
+    assert!(kept.len() >= 11, "{}", kept.len());
+
+    const NEXT: &str = "another control token, long enough to be accepted";
+    s.set_token(NewToken::Given(NEXT)).unwrap();
+    assert_eq!(s.revision().unwrap(), revision + 1, "one transaction");
+    assert_ne!(s.verifier_text().unwrap(), verifier);
+    assert_ne!(s.session_key().unwrap().unwrap(), session);
+    assert_ne!(s.ears_listener_key().unwrap().unwrap(), listener);
+    assert_eq!(
+        s.ears_listener_key().unwrap().unwrap(),
+        ears_listener_key(NEXT)
+    );
+    let checker = BearerChecker::new();
+    assert_eq!(s.check_bearer(&checker, TOKEN).unwrap(), BearerResult::Bad);
+    assert_eq!(s.check_bearer(&checker, NEXT).unwrap(), BearerResult::Ok);
+    // Every credential, state key, setting and document and the master key are as they were, byte for byte.
+    assert_eq!(untouched_by_a_token(&e), kept);
+    assert_eq!(
+        (
+            s.state_key("memory").unwrap(),
+            s.state_key("cortex").unwrap()
+        ),
+        state
+    );
+    assert_eq!(
+        s.secret("llm.claude.api_key").unwrap().as_deref(),
+        Some("sk-1")
+    );
+    // The same holds for a generated token.
+    s.set_token(NewToken::Generated).unwrap().unwrap();
+    assert_eq!(untouched_by_a_token(&e), kept);
+    let names: Vec<String> = raw(&e)
+        .prepare("SELECT name FROM keys ORDER BY name")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        names,
+        ["ears-listener", "session", "state:cortex", "state:memory"]
+    );
+}
+
+// @spec STORE-TOK-007
+#[test]
+fn the_listener_key_is_read_without_changing_or_logging_anything_and_none_is_reported_as_none() {
+    let e = env();
+    let mut s = e.open();
+    assert_eq!(
+        s.ears_listener_key().unwrap(),
+        None,
+        "no token was ever set"
+    );
+    s.set_token(NewToken::Given(TOKEN)).unwrap();
+    drop(s);
+    // The read changes no row and no file: the store's files are the same bytes, and the revision stands.
+    let mut o = e.opts();
+    let warned = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let w = warned.clone();
+    o.warn = Some(Box::new(move |m| w.borrow_mut().push(m.to_string())));
+    let mut s = cohost_store::store::Store::open(&o).unwrap();
+    warned.borrow_mut().clear();
+    let files = |e: &Env| {
+        let dir = e.data.join("store");
+        let mut found: Vec<(String, Vec<u8>)> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|f| f.unwrap())
+            .filter(|f| {
+                f.file_type().unwrap().is_file()
+                    && !f.file_name().to_string_lossy().ends_with("-shm")
+            })
+            .map(|f| {
+                (
+                    f.file_name().to_string_lossy().into_owned(),
+                    std::fs::read(f.path()).unwrap(),
+                )
+            })
+            .collect();
+        found.sort();
+        found
+    };
+    let (before, revision) = (files(&e), s.revision().unwrap());
+    for _ in 0..3 {
+        assert_eq!(
+            s.ears_listener_key().unwrap().as_deref(),
+            Some(ears_listener_key(TOKEN).as_str())
+        );
+    }
+    assert_eq!((files(&e), s.revision().unwrap()), (before, revision));
+    assert!(warned.borrow().is_empty(), "{:?}", warned.borrow());
+    // After the credentials are reset none is stored, until a bearer check that succeeds.
+    s.reset_credentials().unwrap();
+    let revision = s.revision().unwrap();
+    assert_eq!(s.ears_listener_key().unwrap(), None);
+    assert_eq!(s.revision().unwrap(), revision);
+}
+
 // @spec STORE-TOK-003
 #[test]
 fn a_bearer_value_is_checked_against_the_verifier_and_a_verified_one_is_remembered() {
     let e = env();
     let mut s = e.open();
-    s.set_token(TOKEN).unwrap();
+    s.set_token(NewToken::Given(TOKEN)).unwrap();
     let checker = BearerChecker::new();
     let text = s.verifier_text().unwrap();
     assert_eq!(
@@ -118,8 +314,10 @@ fn a_bearer_value_is_checked_against_the_verifier_and_a_verified_one_is_remember
     assert_eq!(checker.check(text.as_deref(), TOKEN), BearerResult::Ok);
     assert_eq!(checker.computed(), 2, "a remembered value skips scrypt");
     // A new verifier forgets what the old one verified.
-    s.set_token("another token that is long enough to be accepted")
-        .unwrap();
+    s.set_token(NewToken::Given(
+        "another token that is long enough to be accepted",
+    ))
+    .unwrap();
     let newer = s.verifier_text().unwrap();
     assert_eq!(checker.check(newer.as_deref(), TOKEN), BearerResult::Bad);
 }
@@ -129,7 +327,7 @@ fn a_bearer_value_is_checked_against_the_verifier_and_a_verified_one_is_remember
 fn one_check_runs_at_a_time_four_wait_and_a_fifth_waiter_is_busy() {
     let e = env();
     let mut s = e.open();
-    s.set_token(TOKEN).unwrap();
+    s.set_token(NewToken::Given(TOKEN)).unwrap();
     let text = s.verifier_text().unwrap();
     let checker = Arc::new(BearerChecker::new());
     let handles: Vec<_> = (0..9)
@@ -175,7 +373,7 @@ fn submitted(
 fn submitted_checks_run_in_order_on_one_thread_of_the_checker_and_a_sixth_is_busy_at_once() {
     let e = env();
     let mut s = e.open();
-    s.set_token(TOKEN).unwrap();
+    s.set_token(NewToken::Given(TOKEN)).unwrap();
     let text = s.verifier_text().unwrap();
     let checker = Arc::new(BearerChecker::new());
     let order = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -227,7 +425,7 @@ fn submitted_checks_run_in_order_on_one_thread_of_the_checker_and_a_sixth_is_bus
 fn the_checkers_thread_ends_when_no_check_is_left_and_starts_again_for_the_next() {
     let e = env();
     let mut s = e.open();
-    s.set_token(TOKEN).unwrap();
+    s.set_token(NewToken::Given(TOKEN)).unwrap();
     let text = s.verifier_text().unwrap();
     let checker = Arc::new(BearerChecker::new());
     assert!(!checker.working(), "no thread before the first check");
@@ -255,7 +453,7 @@ fn the_checkers_thread_ends_when_no_check_is_left_and_starts_again_for_the_next(
 fn a_panic_while_a_check_is_answered_leaves_the_next_check_answered() {
     let e = env();
     let mut s = e.open();
-    s.set_token(TOKEN).unwrap();
+    s.set_token(NewToken::Given(TOKEN)).unwrap();
     let text = s.verifier_text().unwrap();
     let checker = Arc::new(BearerChecker::new());
     checker.submit(
@@ -274,7 +472,7 @@ fn a_panic_while_a_check_is_answered_leaves_the_next_check_answered() {
 fn a_stopped_checker_answers_its_waiting_checks_and_every_later_one_closed() {
     let e = env();
     let mut s = e.open();
-    s.set_token(TOKEN).unwrap();
+    s.set_token(NewToken::Given(TOKEN)).unwrap();
     let text = s.verifier_text().unwrap();
     let checker = Arc::new(BearerChecker::new());
     let pending: Vec<_> = (0..5)
@@ -313,8 +511,8 @@ fn a_stopped_checker_answers_its_waiting_checks_and_every_later_one_closed() {
 fn a_verified_bearer_restores_a_missing_listener_key() {
     let e = env();
     let mut s = e.open();
-    s.set_token(TOKEN).unwrap();
-    s.reset_credentials(&e.opts().notice.unwrap()).unwrap();
+    s.set_token(NewToken::Given(TOKEN)).unwrap();
+    s.reset_credentials().unwrap();
     assert!(s.ears_listener_key().unwrap().is_none());
     let checker = BearerChecker::new();
     assert_eq!(
@@ -335,11 +533,13 @@ fn a_verified_bearer_restores_a_missing_listener_key() {
 fn the_session_key_is_read_again_when_the_revision_changed() {
     let e = env();
     let mut s = e.open();
-    s.set_token(TOKEN).unwrap();
+    s.set_token(NewToken::Given(TOKEN)).unwrap();
     let first = s.session_key().unwrap().unwrap();
     assert_eq!(s.session_key().unwrap().unwrap(), first);
-    s.set_token("another token that is long enough to be accepted")
-        .unwrap();
+    s.set_token(NewToken::Given(
+        "another token that is long enough to be accepted",
+    ))
+    .unwrap();
     assert_ne!(
         s.session_key().unwrap().unwrap(),
         first,

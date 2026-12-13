@@ -13,7 +13,7 @@ use cohost_dashboard::logging::TerminalOut;
 use cohost_dashboard::start::{Shutdown, ShutdownTrigger, StartOptions, Started, start_dashboard};
 use cohost_dashboard::{Log, Options};
 use cohost_desktop::routes::WindowRaiser;
-use cohost_store::store::{Notice, Profile, Store, StoreOptions};
+use cohost_store::store::{Profile, Store, StoreOptions};
 use serde_json::json;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -82,17 +82,13 @@ fn open_store(dir: &Path) -> Arc<Mutex<Store>> {
     std::fs::set_permissions(&keys, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     let mut o = StoreOptions::new(&dir.join("data"));
     o.key_file = Some(keys.join("master.key"));
-    o.notice = Some(Notice {
-        is_tty: false,
-        write: Box::new(|_| {}),
-        warn: Box::new(|_| {}),
-    });
     o.warn = Some(Box::new(|_| {}));
     o.seed = true;
     o.profile = Profile::Dashboard;
     o.seed_dir = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config"));
     let mut s = Store::open(&o).unwrap();
-    s.set_token(TOKEN).unwrap();
+    s.set_token(cohost_store::token::NewToken::Given(TOKEN))
+        .unwrap();
     Arc::new(Mutex::new(s))
 }
 

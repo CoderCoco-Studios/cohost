@@ -21,10 +21,9 @@ use serde_json::{Map, Value};
 
 use crate::db::{Db, DbOptions, is_busy};
 use crate::error::{StoreError, StoreIssue};
-pub use crate::keys::Notice;
 use crate::keys::{
-    Key, NEW_KEY_HEADLINE, Sealed, aad_of, check_private_dir, create_key_file, key_file_path,
-    key_id, loose_mode, open as open_sealed, read_key_file, recovery_notice, seal,
+    Key, Sealed, aad_of, check_private_dir, create_key_file, key_file_path, key_id, loose_mode,
+    open as open_sealed, read_key_file, seal,
 };
 use crate::paths::{iso, store_dir, store_file};
 pub use crate::recovery::{
@@ -83,8 +82,6 @@ pub struct StoreOptions {
     /// The master key file; the default of STORE-KEY-001 when absent.
     pub key_file: Option<PathBuf>,
     pub profile: Profile,
-    /// Where the recovery-key notice goes: the process's own outlets by default (STORE-KEY-002), never a logger.
-    pub notice: Option<Notice>,
     /// Where the store's warnings go (a loose file mode); standard error by default.
     pub warn: Option<Warn>,
     /// Open even when the master key is missing, wrong or readable by others: `key_problem` then says why, and every operation
@@ -104,7 +101,6 @@ impl StoreOptions {
             data_dir: data_dir.to_path_buf(),
             key_file: None,
             profile: Profile::Other,
-            notice: None,
             warn: None,
             key_optional: false,
             create_key: true,
@@ -946,9 +942,7 @@ impl Store {
             key_problem: None,
             session: None,
         };
-        let process = Notice::process();
-        let notice = opts.notice.as_ref().unwrap_or(&process);
-        store.load_key(notice, opts.key_optional, opts.create_key)?;
+        store.load_key(opts.key_optional, opts.create_key)?;
         if created && opts.seed {
             let dir = match &opts.seed_dir {
                 Some(d) => d.clone(),
@@ -1099,13 +1093,8 @@ impl Store {
     }
 
     /// Reads, or creates, the master key, and checks it against `meta.key_id` (STORE-KEY-002 to -005).
-    fn load_key(
-        &mut self,
-        notice: &Notice,
-        optional: bool,
-        create: bool,
-    ) -> Result<(), StoreError> {
-        match self.try_load_key(notice, create) {
+    fn load_key(&mut self, optional: bool, create: bool) -> Result<(), StoreError> {
+        match self.try_load_key(create) {
             Ok(key) => {
                 self.key = Some(key);
                 self.key_problem = None;
@@ -1120,7 +1109,9 @@ impl Store {
         }
     }
 
-    fn try_load_key(&mut self, notice: &Notice, create: bool) -> Result<Key, StoreError> {
+    /// A key this call creates is written to the key file alone: the store sets `meta.recovery_key_unconfirmed` and its caller shows
+    /// the key (STORE-KEY-002, STORE-KEY-010).
+    fn try_load_key(&mut self, create: bool) -> Result<Key, StoreError> {
         if let Some(dir) = self.key_file.parent() {
             check_private_dir(dir, "master key")?;
         }
@@ -1133,8 +1124,7 @@ impl Store {
                         "key-missing",
                         format!(
                             "the master key file {} is missing and the settings store {} holds {secrets} stored credential{} and {keys} generated key{} encrypted under it. {}\
-                             Restore the key with mise run config:key -- --restore (it asks for the recovery key, which is a key file's text), restore a backup \
-                             with mise run config:restore -- <file> (it uses a kept key file the backup was made under), or discard them with mise run config:reset-credentials",
+                             The app's recovery screen restores the key from the recovery key, which is a key file's text, or resets the credentials",
                             self.key_file.display(),
                             self.file.display(),
                             if secrets == 1 { "" } else { "s" },
@@ -1156,7 +1146,7 @@ impl Store {
                     Ok(())
                 })?;
                 let (made, created) = create_key_file(&self.key_file)?;
-                if created && !recovery_notice(notice, &made, NEW_KEY_HEADLINE) {
+                if created {
                     self.immediate(|c| {
                         meta_set(c, "recovery_key_unconfirmed", "1")?;
                         let r = revision_of(c)?;
@@ -1173,7 +1163,7 @@ impl Store {
                 "key-wrong",
                 format!(
                     "the master key file {} holds the key {}, but the settings store {} was encrypted under the key {recorded}: \
-                     restore the right key with mise run config:key -- --restore, or discard the credentials with mise run config:reset-credentials",
+                     the app's recovery screen restores the right key from the recovery key, or resets the credentials",
                     self.key_file.display(),
                     key_id(&key),
                     self.file.display()
@@ -1771,11 +1761,6 @@ pub fn check_store(opts: &StoreOptions) -> Result<Vec<StoreProblem>, StoreError>
         o.create_key = false;
         o.seed = false;
         o.warn = Some(Box::new(|_| {}));
-        o.notice = Some(Notice {
-            is_tty: false,
-            write: Box::new(|_| {}),
-            warn: Box::new(|_| {}),
-        });
         match Store::open(&o) {
             Ok(s) => s,
             Err(e) if e.kind == "damaged" => return Ok(vec![problem("damaged", &e)]),
@@ -1833,11 +1818,6 @@ mod tests {
             o.key_file = Some(keys.join("master.key"));
             o.seed = seed;
             o.warn = Some(Box::new(|_| {}));
-            o.notice = Some(Notice {
-                is_tty: false,
-                write: Box::new(|_| {}),
-                warn: Box::new(|_| {}),
-            });
             Store::open(&o).unwrap()
         };
         let mut reader = open(false);

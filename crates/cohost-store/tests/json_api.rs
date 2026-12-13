@@ -25,15 +25,8 @@ fn an_error_is_json_with_its_kind_message_issues_and_what_the_outlets_were_given
     );
     assert_eq!(v["issues"][0]["path"], "a.b");
     let sink: Sink = Arc::new(Mutex::new(Vec::new()));
-    let o = options_from_json(
-        r#"{"dataDir":"/x","isTTY":true,"profile":"dashboard"}"#,
-        &sink,
-    )
-    .unwrap();
+    let o = options_from_json(r#"{"dataDir":"/x","profile":"dashboard"}"#, &sink).unwrap();
     assert_eq!(o.profile, Profile::Dashboard);
-    let notice = o.notice.unwrap();
-    (notice.write)("the key");
-    (notice.warn)("a pointer");
     (o.warn.unwrap())("a loose mode");
     let v: Value =
         serde_json::from_str(&error_json_with_out(&StoreError::new("usage", "x"), &sink)).unwrap();
@@ -45,8 +38,8 @@ fn an_error_is_json_with_its_kind_message_issues_and_what_the_outlets_were_given
         .collect();
     assert_eq!(
         streams,
-        ["write", "warn", "warning"],
-        "a notice given before a failure is not lost"
+        ["warning"],
+        "a warning given before a failure is not lost"
     );
     assert!(
         options_from_json("{}", &sink)

@@ -1,13 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { chmodSync, existsSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { KEY_PREFIX, StoreError, checkStore, formatKey, keyFilePath, keyId, parseKey, storeFile } from "../src/index.js";
 import { createKeyFile } from "../src/keys.js";
-import { sandbox } from "./helpers.js";
+import { repo, sandbox } from "./helpers.js";
 
 const mode = (f: string): number => statSync(f).mode & 0o777;
 const rejection = async (p: Promise<unknown>): Promise<StoreError> => {
@@ -60,26 +62,43 @@ test("a missing key is created on open: 0700 directory, 0600 file holding cohost
   assert.deepEqual(readdirSync(dirname(sb.keyFile)), ["master.key"]);
 });
 
-// @spec STORE-KEY-002
-test("on a terminal the recovery key is printed with why to keep it; otherwise only a pointer is printed and the unconfirmed flag set", async () => {
-  const tty = sandbox(true);
-  const a = await tty.open();
-  const notice = tty.notices.join("");
-  assert.ok(notice.includes(readFileSync(tty.keyFile, "utf8").trim()));
-  assert.match(notice, /only way to recover the stored credentials.*password manager/s);
-  assert.equal(a.recoveryKeyUnconfirmed(), false);
-  a.close();
+// @spec STORE-KEY-002, STORE-KEY-010
+test("a program that creates the key prints it to no standard stream, whatever its standard output is, and the unconfirmed flag is set until the caller confirms", { skip: process.platform === "win32" }, async () => {
+  // A child process opens a new store with a pipe as its standard output, then with a terminal (util-linux `script` gives it a
+  // pseudo-terminal): neither run's output holds the key.
+  const index = pathToFileURL(join(repo, "packages/store/src/index.ts")).href;
+  const dir = mkdtempSync(join(tmpdir(), "cohost-key-streams-"));
+  const file = join(dir, "open.mjs");
+  writeFileSync(file, `const store = await import(${JSON.stringify(index)});
+const s = await store.openStore({ dataDir: process.env.SCRIPT_DATA, keyFile: process.env.SCRIPT_KEY, seedDir: process.env.SCRIPT_SEED });
+process.stdout.write(JSON.stringify({ tty: !!process.stdout.isTTY, unconfirmed: s.recoveryKeyUnconfirmed() }));
+s.close();
+`);
+  const hasScript = spawnSync("script", ["--version"], { encoding: "utf8" }).status === 0;
+  for (const tty of hasScript ? [false, true] : [false]) {
+    const sb = sandbox();
+    const env = { ...process.env, SCRIPT_DATA: sb.data, SCRIPT_KEY: sb.keyFile, SCRIPT_SEED: sb.opts.seedDir };
+    const node = [process.execPath, "--import", "tsx", file];
+    const r = tty
+      ? spawnSync("script", ["-qec", node.map((a) => `'${a}'`).join(" "), "/dev/null"], { cwd: repo, encoding: "utf8", env, timeout: 120_000 })
+      : spawnSync(node[0]!, node.slice(1), { cwd: repo, encoding: "utf8", env, timeout: 120_000 });
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(r.stdout.includes(JSON.stringify({ tty, unconfirmed: true })), `tty ${tty}: ${r.stdout}`);
+    const key = readFileSync(sb.keyFile, "utf8").trim();
+    for (const stream of [r.stdout, r.stderr]) {
+      assert.ok(!stream.includes(KEY_PREFIX), `tty ${tty}: ${stream}`);
+      assert.ok(!stream.includes(key.slice(KEY_PREFIX.length)), `tty ${tty}`);
+    }
+  }
 
-  const piped = sandbox(false);
-  const b = await piped.open();
-  assert.deepEqual(piped.notices, [], "nothing reaches standard output");
-  assert.deepEqual(piped.pointers, ["a recovery key was created; run mise run config:key -- --show\n"]);
-  assert.ok(!piped.pointers.join("").includes(KEY_PREFIX));
+  const sb = sandbox();
+  const b = await sb.open();
   assert.equal(b.recoveryKeyUnconfirmed(), true);
+  assert.equal(b.recoveryKey(), readFileSync(sb.keyFile, "utf8").trim(), "the caller reads the key to show it");
   b.confirmRecoveryKey();
   assert.equal(b.recoveryKeyUnconfirmed(), false);
   b.close();
-  assert.deepEqual(piped.warnings, [], "the notice never goes through the warning (logger) path");
+  assert.deepEqual(sb.warnings, [], "the key never goes through the warning path");
 });
 
 // @spec STORE-KEY-002
@@ -101,7 +120,7 @@ test("a missing key while the store holds credentials is refused, naming the key
   unlinkSync(sb.keyFile);
   const e = await rejection(sb.open());
   assert.equal(e.kind, "key-missing");
-  for (const part of [sb.keyFile, storeFile(sb.data), "2 stored credentials", "mise run config:key -- --restore", "mise run config:restore", "mise run config:reset-credentials", "No kept key file"]) assert.ok(e.message.includes(part), part);
+  for (const part of [sb.keyFile, storeFile(sb.data), "2 stored credentials", "The app's recovery screen restores the key from the recovery key", "or resets the credentials", "No kept key file"]) assert.ok(e.message.includes(part), part);
   assert.equal(existsSync(sb.keyFile), false);
   assert.deepEqual((await checkStore(sb.opts)).map((p) => p.cause), ["key"]);
   assert.equal(existsSync(sb.keyFile), false);
@@ -171,8 +190,8 @@ test("each credential is AES-256-GCM with a fresh nonce, bound to store, table a
   assert.equal((await checkStore(sb.opts))[0]?.cause, "damaged");
 });
 
-// @spec STORE-KEY-007
-test("rotation re-encrypts every row under a new key, keeps the old key file as rotated-<stamp> 0600, and shows the new recovery key", async () => {
+// @spec STORE-KEY-007, STORE-KEY-010
+test("rotation re-encrypts every row under a new key, keeps the old key file as rotated-<stamp> 0600, sets the unconfirmed flag and returns nothing", async () => {
   const sb = sandbox();
   const s = await sb.open();
   s.confirmRecoveryKey();
@@ -180,11 +199,10 @@ test("rotation re-encrypts every row under a new key, keeps the old key file as 
   s.setToken("t".repeat(40));
   const oldText = readFileSync(sb.keyFile, "utf8").trim();
   const session = s.sessionKey();
-  const shown: string[] = [];
-  const text = s.rotateKey({ isTTY: true, write: (t) => { shown.push(t); }, warn: () => undefined });
+  assert.equal(s.rotateKey(), undefined, "the new key is not returned: the caller reads it");
+  const text = s.recoveryKey();
   assert.notEqual(text, oldText);
-  assert.ok(shown.join("").includes(text), "the new recovery key is shown on a terminal");
-  assert.equal(s.recoveryKeyUnconfirmed(), false);
+  assert.equal(s.recoveryKeyUnconfirmed(), true);
   assert.equal(readFileSync(sb.keyFile, "utf8").trim(), text);
   assert.equal(mode(sb.keyFile), 0o600);
   assert.equal(s.secret("llm.openai.api_key"), "sk-r");
@@ -199,20 +217,7 @@ test("rotation re-encrypts every row under a new key, keeps the old key file as 
   assert.match(kept, /master\.key\.rotated-\d{8}T\d{6}Z$/);
   assert.equal(mode(kept), 0o600);
   assert.equal(readFileSync(kept, "utf8").trim(), oldText);
-});
-
-// @spec STORE-KEY-007, STORE-KEY-002
-test("without a terminal, rotation prints only the pointer, on standard error, and sets the unconfirmed flag", async () => {
-  const sb = sandbox();
-  const s = await sb.open();
-  s.confirmRecoveryKey();
-  const out: string[] = [];
-  const err: string[] = [];
-  s.rotateKey({ isTTY: false, write: (t) => { out.push(t); }, warn: (t) => { err.push(t); } });
-  assert.deepEqual(out, []);
-  assert.deepEqual(err, ["a recovery key was created; run mise run config:key -- --show\n"]);
-  assert.equal(s.recoveryKeyUnconfirmed(), true);
-  s.close();
+  assert.deepEqual(sb.warnings, []);
 });
 
 // @spec STORE-KEY-006
@@ -292,7 +297,7 @@ test("a recovery key restores a lost key file; a malformed one or one with anoth
 });
 
 // @spec STORE-KEY-009
-test("discarding credentials deletes every secret and key row, makes a new key and session key, keeps the verifier, and backs up first", async () => {
+test("resetting the credentials deletes every secret and key row, makes a new key and session key, keeps the verifier, sets the unconfirmed flag and backs up first", async () => {
   const sb = sandbox();
   const s = await sb.open();
   s.write({ secrets: { "llm.openai.api_key": "sk-d" } });
@@ -300,13 +305,14 @@ test("discarding credentials deletes every secret and key row, makes a new key a
   s.close();
   unlinkSync(sb.keyFile);
   const r = await sb.open({ keyOptional: true });
-  const notices: string[] = [];
-  await r.resetCredentials({ isTTY: true, write: (t) => { notices.push(t); }, warn: () => undefined });
+  await r.resetCredentials();
   assert.deepEqual(r.secretPaths(), []);
   assert.ok(r.sessionKey());
   assert.equal(r.earsListenerKey(), undefined);
   assert.equal(r.hasVerifier(), true);
-  assert.ok(notices.join("").includes(readFileSync(sb.keyFile, "utf8").trim()));
+  assert.equal(r.recoveryKeyUnconfirmed(), true, "the new key is unconfirmed");
+  assert.equal(r.recoveryKey(), readFileSync(sb.keyFile, "utf8").trim());
+  assert.deepEqual(sb.warnings, [], "nothing is printed");
   assert.equal(readdirSync(join(sb.data, "store", "backups")).length, 1);
   r.close();
   // The key file present at the reset is kept beside it, 0600, so the pre-reset backup still decrypts with it.
@@ -314,7 +320,7 @@ test("discarding credentials deletes every secret and key row, makes a new key a
   const s2 = await sb2.open();
   s2.write({ secrets: { "llm.openai.api_key": "sk-old" } });
   const oldKey = readFileSync(sb2.keyFile, "utf8");
-  await s2.resetCredentials({ isTTY: false, write: () => undefined, warn: () => undefined });
+  await s2.resetCredentials();
   s2.close();
   const kept = readdirSync(dirname(sb2.keyFile)).filter((n) => /^master\.key\.discarded-\d{8}T\d{6}Z$/.test(n));
   assert.equal(kept.length, 1);
@@ -328,7 +334,7 @@ test("the missing-key refusal lists the kept key files beside the key file", asy
   const sb = sandbox();
   const s = await sb.open();
   s.write({ secrets: { "llm.openai.api_key": "sk-a" } });
-  s.rotateKey({ isTTY: false, write: () => undefined, warn: () => undefined });
+  s.rotateKey();
   s.close();
   unlinkSync(sb.keyFile);
   const e = await rejection(sb.open());

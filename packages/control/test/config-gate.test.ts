@@ -16,7 +16,7 @@ test("configRefusal is undefined for a usable store and otherwise names the coun
   assert.equal(await configRefusal(() => []), undefined);
   assert.equal(
     await configRefusal(() => [{ cause: "settings", path: "llm.model", message: "bad" }, { cause: "settings", path: "cohost.name", message: "bad" }]),
-    "the settings store cannot be used (2 problems; first: llm.model): fix it on the dashboard's recovery screen (mise run app) or with mise run config:check, then try again",
+    "the settings store cannot be used (2 problems; first: llm.model): fix it on the app's recovery screen, then try again",
   );
   assert.match((await configRefusal(async () => [{ cause: "key", message: "the master key file is missing" }]))!, /^the settings store cannot be used \(1 problem; first: key\)/);
   await assert.rejects(configRefusal(() => { throw new Error("EACCES"); }), /EACCES/);
@@ -32,7 +32,7 @@ test("configRefusal checks the settings store fresh by default", async () => {
     process.env.COHOST_DATA_DIR = mkdtempSync(join(tmpdir(), "cohost-gate-"));
     // Never the owner's key file, even when this file runs outside scripts/test-env.sh.
     process.env.COHOST_KEY_FILE = join(process.env.COHOST_DATA_DIR, "master.key");
-    (await openStore({ notice: { isTTY: false, write: () => {}, warn: () => {} }, warn: () => {} })).close();
+    (await openStore({ warn: () => {} })).close();
     assert.equal(await configRefusal(), undefined, "a store seeded from the shipped examples can be used");
     const damaged = mkdtempSync(join(tmpdir(), "cohost-gate-"));
     mkdirSync(join(damaged, "store"));
@@ -132,7 +132,7 @@ test("while the store is damaged a StackController still stops the stack, with e
 test("with a usable store an observe-scope command reads its stack section, and the read writes nothing", async () => {
   const data = mkdtempSync(join(tmpdir(), "cohost-gate-read-"));
   await inStore(data, async () => {
-    const store = await openStore({ notice: { isTTY: false, write: () => {}, warn: () => {} }, warn: () => {} });
+    const store = await openStore({ warn: () => {} });
     assert.ok(store.setKey("stack", { gpu: "off", docker_bin: "docker.exe" }).ok);
     const revision = store.revision();
     store.close();
@@ -140,7 +140,7 @@ test("with a usable store an observe-scope command reads its stack section, and 
     const stack = new StackController({ exec, cwd: "/ws", gpu: new GpuState(), onPath: () => true, env: {} });
     assert.deepEqual(await stack.stopAll(), { ok: true });
     assert.deepEqual(calls.map((c) => [c.file, ...c.args]), [["docker.exe", ...OBSERVE, "stop"]]);
-    const after = await openStore({ notice: { isTTY: false, write: () => {}, warn: () => {} }, warn: () => {} });
+    const after = await openStore({ warn: () => {} });
     assert.equal(after.revision(), revision, "nothing was written");
     after.close();
     assert.equal(await storeStackSettings().then((s) => s?.docker_bin), "docker.exe");

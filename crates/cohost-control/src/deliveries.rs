@@ -93,5 +93,5 @@ pub fn control_token_refusal(env: &BTreeMap<String, String>) -> Option<String> {
     let set = env
         .get("CONTROL_TOKEN")
         .is_some_and(|v| !crate::util::js_trim(v).is_empty());
-    set.then(|| "CONTROL_TOKEN is set in the environment: the control token belongs in your password manager and is set with mise run config:token -- --stdin; the settings store keeps only its verifier".to_string())
+    set.then(|| "CONTROL_TOKEN is set in the environment: the control token belongs in your password manager and is set in the app; the settings store keeps only its verifier".to_string())
 }

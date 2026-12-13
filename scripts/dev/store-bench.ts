@@ -22,8 +22,7 @@ const work = mkdtempSync(join(tmpdir(), "store-bench-"));
 const dataDir = join(work, "data");
 const keyFile = join(work, "keys", "master.key");
 process.env.COHOST_KEY_FILE = keyFile;
-const quiet = { isTTY: false, write: () => undefined, warn: () => undefined };
-const opts = { dataDir, keyFile, seedDir: join(root, "config"), notice: quiet, warn: () => undefined };
+const opts = { dataDir, keyFile, seedDir: join(root, "config"), warn: () => undefined };
 
 /** The recorded TypeScript figures: the rows of the store baseline table of the arrow document, by their label. */
 function recorded(): Record<string, { median: number; p95: number }> {

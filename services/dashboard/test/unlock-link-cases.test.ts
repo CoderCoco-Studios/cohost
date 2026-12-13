@@ -103,11 +103,10 @@ test("unlock-link.ts imports @cohost/store, @cohost/config and Node's own module
   assert.deepEqual(specs.filter((s) => s.startsWith("node:")).toSorted(), ["node:net"]);
 });
 
-const quiet = { isTTY: false, write: () => undefined, warn: () => undefined };
 /** A store of its own in a temporary directory whose `dashboard` section holds `port`, closed again: the CLI reads the port from it. */
 async function storeWithPort(port: number): Promise<{ dataDir: string }> {
   const dir = mkdtempSync(join(tmpdir(), "cohost-unlock-store-"));
-  const opts = { dataDir: join(dir, "data"), keyFile: join(dir, "key", "master.key"), seedDir: join(repo, "config"), notice: quiet, warn: () => undefined };
+  const opts = { dataDir: join(dir, "data"), keyFile: join(dir, "key", "master.key"), seedDir: join(repo, "config"), warn: () => undefined };
   const store = await openStore({ ...opts, profile: "dashboard" });
   store.setToken(TOKEN);
   if (!store.setKey("dashboard.port", port).ok) throw new Error("cannot set dashboard.port");

@@ -4,7 +4,7 @@ use cohost_dashboard::args::DashboardFlags;
 use cohost_dashboard::listeners::Timeouts;
 use cohost_dashboard::logging::{LoggingSettings, Sink, SinkOptions, TerminalOut};
 use cohost_dashboard::{Handle, Log, Options, StartError, start};
-use cohost_store::store::{Notice, Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
+use cohost_store::store::{Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
 use common::free_port;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -29,11 +29,6 @@ fn world(dashboard: Value) -> World {
     let key = keys.join("master.key");
     let mut o = StoreOptions::new(&data);
     o.key_file = Some(key.clone());
-    o.notice = Some(Notice {
-        is_tty: false,
-        write: Box::new(|_| {}),
-        warn: Box::new(|_| {}),
-    });
     o.warn = Some(Box::new(|_| {}));
     o.seed = false;
     let mut s = Store::open(&o).unwrap();
@@ -53,8 +48,10 @@ fn world(dashboard: Value) -> World {
         s.write(&change, &WriteOptions::default()).unwrap(),
         WriteResult::Committed { .. }
     ));
-    s.set_token("test-control-token-0123456789abcdef-0123")
-        .unwrap();
+    s.set_token(cohost_store::token::NewToken::Given(
+        "test-control-token-0123456789abcdef-0123",
+    ))
+    .unwrap();
     World {
         _base: base,
         data,
@@ -371,11 +368,6 @@ async fn the_started_servers_viewers_route_is_answered_from_the_feeds_bus_and_a_
 fn seed_renderer(w: &World, renderer: Value) {
     let mut o = StoreOptions::new(&w.data);
     o.key_file = Some(w.key.clone());
-    o.notice = Some(Notice {
-        is_tty: false,
-        write: Box::new(|_| {}),
-        warn: Box::new(|_| {}),
-    });
     o.warn = Some(Box::new(|_| {}));
     o.seed = false;
     let mut s = Store::open(&o).unwrap();

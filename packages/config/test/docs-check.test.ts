@@ -111,7 +111,11 @@ test("a clean tree exits 0 and a problem line names the file and line and exits 
 
 // @spec DOCS-BUILD-006
 test("no docs task writes a markdown page", () => {
-  const docs = miseTasks().filter((t) => t.name.startsWith("docs:"));
+  // docs:mintlify previews mintlify/ with a launcher script and docs:notify asks the parent Mintlify site to re-aggregate;
+  // neither is a VitePress task and neither writes anything under docs/
+  assert.deepEqual(miseTask("docs:mintlify").run, ["node bin/mint-preview.mjs"]);
+  assert.deepEqual(miseTask("docs:notify").run, ["gh api repos/codercoco-studios/docs/dispatches -f event_type=docs-updated"]);
+  const docs = miseTasks().filter((t) => t.name.startsWith("docs:") && t.name !== "docs:mintlify" && t.name !== "docs:notify");
   assert.deepEqual(docs.map((t) => t.name).toSorted(), ["docs:build", "docs:dev", "docs:preview"]);
   for (const t of docs) {
     for (const step of t.run) assert.match(step.trim(), /^(vitepress (dev|build|preview) docs|node scripts\/docs-check\.mjs( --dist)?)$/, t.name);
@@ -482,15 +486,16 @@ test("a GitHub blob or tree link to this repository must name an existing file o
 test("README and examples links to the published site must map to a built file holding the fragment", () => {
   const built = { "index.html": "<html></html>", "guide/install/real-install.html": '<h2 id="x">x</h2>', "advanced/extend/hooks.html": "<html></html>" };
   passes(check({}, ["--dist"], distRaw(built)));
-  fails(check({}, ["--dist"], distRaw({ "index.html": "", "advanced/extend/hooks.html": "" })), /README\.md.*DOCS-LINK-003.*real-install/);
-  const frag = { "README.md": base("README.md").replace("real-install)", "real-install#nope)") };
-  fails(check(frag, ["--dist"], distRaw(built)), /DOCS-LINK-003.*#nope/);
-  passes(check({ "README.md": base("README.md").replace("real-install)", "real-install#x)") }, ["--dist"], distRaw(built)));
+  const gh = (frag: string) => ({ "README.md": base("README.md") + `\n[Install](https://codercoco-studios.github.io/cohost/guide/install/real-install${frag})\n` });
+  fails(check(gh(""), ["--dist"], distRaw({ "index.html": "", "advanced/extend/hooks.html": "" })), /README\.md.*DOCS-LINK-003.*real-install/);
+  fails(check(gh("#nope"), ["--dist"], distRaw(built)), /DOCS-LINK-003.*#nope/);
+  passes(check(gh("#x"), ["--dist"], distRaw(built)));
+  // links to the Mintlify host are external: never mapped to a file in docs/.vitepress/dist
+  passes(check({}, ["--dist"], distRaw({ "index.html": "<html></html>", "advanced/extend/hooks.html": "" })));
   // path ending in / maps to index.html
   const idx = { "examples/README.md": base("examples/README.md") + "[t](https://codercoco-studios.github.io/cohost/advanced/testing/)\n" };
   fails(check(idx, ["--dist"], distRaw(built)), /examples\/README\.md.*DOCS-LINK-003.*testing/);
   passes(check(idx, ["--dist"], distRaw({ ...built, "advanced/testing/index.html": "<html></html>" })));
-  fails(check({}, ["--dist"], distRaw({ "index.html": "" , "advanced/extend/hooks.html": "" })), /DOCS-LINK-003/);
 });
 
 // ---------------------------------------------------------------- Facts
@@ -1147,7 +1152,9 @@ test("the README quick start clones, changes directory, then at most five comman
   fails(check(readmeWith((t) => t.replace("mise run app\n", "pnpm app\n"))), /DOCS-README-003.*mise run app/);
   fails(check(readmeWith((t) => t.replace("mise run app\n", "mise run dashboard:ui\n"))), /DOCS-README-003.*mise run app/);
   fails(check(readmeWith((t) => t.replace("mise run app\n", "mise run build\nmise run test\nmise run build\nmise run build\nmise run app\n"))), /DOCS-README-003.*(five|5)/);
-  fails(check(readmeWith((t) => t.replace(/\[Install for real\]\([^)]*\)/, "[Install](https://codercoco-studios.github.io/cohost/)"))), /DOCS-README-003.*real-install/);
+  fails(check(readmeWith((t) => t.replace(/\[Install for real\]\([^)]*\)/, "[Install](https://coder-coco.mintlify.app/cohost/)"))), /DOCS-README-003.*real-install/);
+  fails(check(readmeWith((t) => t.replace(/\[Install for real\]\([^)]*\)/, "[Install for real](https://codercoco-studios.github.io/cohost/guide/install/real-install)"))), /DOCS-README-003.*real-install/);
+  passes(check(readmeWith((t) => t)));
   // nothing is appended to .env, whatever the form
   fails(check(readmeWith((t) => t.replace("mise run app\n", "echo X=1 >> .env\nmise run app\n"))), /DOCS-README-003.*\.env/);
   fails(check(readmeWith((t) => t.replace("mise run app\n", "cp .env.example .env\nmise run app\n"))), /DOCS-README-003.*\.env/);
@@ -1158,8 +1165,9 @@ test("the README quick start clones, changes directory, then at most five comman
 });
 
 // @spec DOCS-README-004
-test("README.md links the docs site", () => {
-  fails(check(readmeWith((t) => t.replace("Read the [docs](https://codercoco-studios.github.io/cohost/).", "Read the docs."))), /README\.md.*DOCS-README-004/);
+test("README.md links the Mintlify site and the GitHub Pages site", () => {
+  fails(check(readmeWith((t) => t.replace("[docs](https://coder-coco.mintlify.app/cohost/)", "docs"))), /README\.md.*DOCS-README-004.*mintlify/);
+  fails(check(readmeWith((t) => t.replace("[GitHub Pages](https://codercoco-studios.github.io/cohost/)", "GitHub Pages"))), /README\.md.*DOCS-README-004.*github\.io/);
 });
 
 // ---------------------------------------------------------------- Examples

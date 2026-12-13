@@ -551,6 +551,14 @@ description = "Serve the built docs site"
 depends = ["install"]
 run = "vitepress preview docs"
 
+[tasks."docs:mintlify"]
+description = "Preview mintlify/, this project's pages on the CoderCoco Studios Mintlify site"
+run = "node bin/mint-preview.mjs"
+
+[tasks."docs:notify"]
+description = "Ask the CoderCoco Studios docs site to re-aggregate (CI only; needs GH_TOKEN from the docs GitHub App)"
+run = "gh api repos/codercoco-studios/docs/dispatches -f event_type=docs-updated"
+
 # ------------------------------------------------------------------------------------------ host prerequisites
 # Checks only; installs nothing. @spec DEPLOY-TOOL-017
 

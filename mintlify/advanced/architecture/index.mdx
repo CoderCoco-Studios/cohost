@@ -1,0 +1,81 @@
+---
+title: "Reading the design"
+description: "How cohost's design record is organised, and how each segment maps onto the code."
+---
+
+cohost is built from a written design before it is built from code. This section of the site shows the interesting part of that record: why the system is shaped the way it is. This page explains how the record is organised and how to find your way from an idea to the code that implements it.
+
+## What you are reading
+
+The design documents live in the repository, not on this site. The links on this page open them on GitHub, shown as written. They are not held to the wording and glossary-link rules of the rest of the site, so they use the design's own working vocabulary, cite specification IDs and link to other files in the repository. When a term is unfamiliar, the [glossary](/start/glossary) defines every term the rest of the site uses.
+
+## How the design record is organised
+
+The design flows in one direction, from the vision to the code:
+
+| Layer | What it holds | Where it is |
+| --- | --- | --- |
+| High-level design | The problem, the approach, the tenets, the system design and the key decisions | `docs/high-level-design.md` |
+| Low-level designs | One document per segment: what it owns, how it works and the alternatives considered. A segment too large for one document has a parent design holding what its parts share, with a design per part in a folder beneath it | `docs/intent/<segment>/<segment>-design.md`, and `docs/intent/<segment>/<part>/<part>-design.md` for a part |
+| Specs | One-line requirements in a fixed sentence pattern, each with an ID, marked as implemented, a gap or deferred, beside each design that has no parts | `docs/intent/<segment>/<segment>-specs.md`, or `<part>-specs.md` beside a part's design |
+| Tests | Tests that cite the spec IDs they exercise | `packages/*/test` and `services/*/test` |
+| Code | Code annotated with the same IDs at the entry point of each behaviour | `packages/*`, `services/*` and `crates/*` |
+
+A change starts at the top and flows down, with each layer checked before the next. [How specs work](/project/spec-driven) describes the method, and `mise run lid-check` confirms that every ID cited in code and tests exists. Because the layers cite each other by ID, you can start from a behaviour you see in the code and find the sentence that requires it, or start from a requirement and find the tests and code.
+
+## The design pages
+
+The Design pages are the five sections of the high-level design:
+
+| Page | What it answers |
+| --- | --- |
+| [Problem](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/high-level-design.md#problem) | The problem cohost sets out to solve |
+| [Approach](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/high-level-design.md#approach) | The shape of the solution |
+| [Tenets](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/high-level-design.md#tenets) | Tests a reviewer can apply to a design or a pull request |
+| [System design](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/high-level-design.md#system-design) | The services, the [bus](/start/glossary#bus) and how they fit together |
+| [Key decisions](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/high-level-design.md#key-design-decisions) | The decisions that shaped the rest of the design |
+
+## Segments
+
+A segment is the territory of one low-level design: the design, its specs, and the tests and code that cite them. The Segments pages hold each design's context and philosophy, grouped as the high-level design groups them. A segment split into parts has a page for its parent design and one for each part, listed after it and named by its folder path, such as `dashboard/server`. The service names below are the `services/` folders and `packages/` that hold each segment's code.
+
+| Group | Segment | Where its code lives |
+| --- | --- | --- |
+| Platform | [event-bus](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/event-bus/event-bus-design.md) | `packages/bus`, `crates/cohost-bus`, `crates/cohost-bus-node` |
+| Platform | [config](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/config/config-design.md) | `packages/config` |
+| Platform | [model-backends](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/model-backends/model-backends-design.md) | `packages/llm` |
+| Platform | [region-hooks](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/region-hooks/region-hooks-design.md) | `packages/modules` |
+| Platform | [working-memory](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/working-memory/working-memory-design.md) | `packages/working-memory` |
+| Platform | [connections](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/connections/connections-design.md) | `packages/bus` (the [connector](/start/glossary#connector) protocol), `services/connector-discord` |
+| Platform | [shared-runtime](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/shared-runtime/shared-runtime-design.md) | `packages/shared` |
+| Senses | [chat](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/chat/chat-design.md) | `services/chat` |
+| Senses | [eyes](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/eyes/eyes-design.md) | `services/eyes` |
+| Senses | [ears](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/ears/ears-design.md) | `services/ears` |
+| Brain | [salience](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/salience/salience-design.md) | `services/salience` |
+| Brain | [affect](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/affect/affect-design.md) | `services/affect` |
+| Brain | [memory](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/memory/memory-design.md) | `services/memory` |
+| Brain | [cortex](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/cortex/cortex-design.md) | `services/cortex` |
+| Brain | [tools](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/tools/tools-design.md) | `services/tools` |
+| Body | [voice](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/voice/voice-design.md) | `services/voice` |
+| Body | [mouth](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/mouth/mouth-design.md) | `services/mouth` |
+| Body | [avatar](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/avatar/avatar-design.md) | `services/avatar` |
+| Operator | [dashboard](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/dashboard/dashboard-design.md) | `services/dashboard` |
+| Operator | [control-plane](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/control-plane/control-plane-design.md) | `packages/control` |
+| Operator | [deployment](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/deployment/deployment-design.md) | `docker-compose.yml`, `Dockerfile`, `scripts/install.sh`, `.github/workflows` |
+| Operator | [docs-site](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/docs-site/docs-site-design.md) | `docs/` and `scripts/docs-check.mjs` |
+| Operator | [module-contract](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/module-contract/module-contract-design.md) | `packages/control/src/manifest.ts`, `packages/config/src/units.ts` and the dashboard's settings editor |
+
+Some segments cross package boundaries. The [module contract](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/module-contract/module-contract-design.md), for example, is a set of obligations that every service meets, implemented across the control plane, the config package and the dashboard.
+
+## Decisions
+
+The Decisions pages hold the design's decision documents in full. Each records a choice that was hard to reverse or easy to forget the reason for, with the alternatives that were weighed. Two are published today: [external services attach through a connector protocol](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/connections/decisions/connector-protocol.md) and [the dashboard as a standalone host program](https://github.com/CoderCoco-Studios/cohost/blob/main/docs/intent/dashboard/decisions/standalone-dashboard.md). A decision that a later one replaces is not published, so the pages show the current choice only.
+
+## Mapping the design onto a running stack
+
+If you want to see the architecture working rather than read about it:
+
+- The [Bus events](/advanced/reference/events) page lists every message the services exchange, which is the first tenet, "the bus is the only seam", made concrete.
+- The Services screen of the [dashboard](/guide/operate/dashboard) shows each service's health, mode and dependencies live.
+- [Fake inputs](/advanced/testing/inject) shows how to feed the system a single [event](/start/glossary#event) and watch it travel through the regions.
+- [Ways to extend cohost](/advanced/extend/index) lists which parts you can swap or add, and how.

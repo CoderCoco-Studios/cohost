@@ -16,6 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadDesign, parseYaml, splitFrontmatter } from '../docs/.vitepress/design-excerpts.mjs';
 
 const SITE = 'https://codercoco-studios.github.io/cohost/';
+const MINT_SITE = 'https://coder-coco.mintlify.app/cohost/';
 const GH = 'https://github.com/CoderCoco-Studios/cohost';
 const BASE = '/cohost/';
 const TRACKS = ['start', 'simple', 'advanced', 'project'];
@@ -1405,10 +1406,12 @@ export async function runSource(root) {
         if (!/\bisolated\b/i.test(sectionText)) add('README.md', fence.line, 'DOCS-README-003', 'the Quick start prose must reach mock mode by an isolated start from the dashboard');
         if (/\.env\b/.test(sectionText)) add('README.md', fence.line, 'DOCS-README-003', 'the Quick start names a .env file; cohost has none (deployment DEPLOY-REPO-008)');
         const after = ra.links.filter((l) => l.n > (fence.end ?? fence.line) && inSec(l.n));
-        if (!after.some((l) => l.href.replace(/[#?].*$/, '').replace(/\/$/, '') === `${SITE}guide/install/real-install`)) add('README.md', fence.end ?? fence.line, 'DOCS-README-003', `the fence must be followed by a link to ${SITE}guide/install/real-install`);
+        if (!after.some((l) => l.href.replace(/[#?].*$/, '').replace(/\/$/, '') === `${MINT_SITE}guide/install/real-install`)) add('README.md', fence.end ?? fence.line, 'DOCS-README-003', `the fence must be followed by a link to ${MINT_SITE}guide/install/real-install`);
       }
     }
-    if (!ra.links.some((l) => l.href.replace(/[#?].*$/, '').replace(/\/$/, '') === SITE.replace(/\/$/, ''))) add('README.md', 0, 'DOCS-README-004', `must link the docs site at ${SITE}`);
+    for (const [url, what] of [[MINT_SITE, 'Mintlify docs site'], [SITE, 'GitHub Pages docs site']]) {
+      if (!ra.links.some((l) => l.href.replace(/[#?].*$/, '').replace(/\/$/, '') === url.replace(/\/$/, ''))) add('README.md', 0, 'DOCS-README-004', `must link the ${what} at ${url}`);
+    }
   }
 
   // ---- examples

@@ -248,11 +248,11 @@ scripts/install.sh
 mise run app
 \`\`\`
 
-Open the dashboard, tick isolated on the Services screen and press Start on chat, memory, cortex and voice; edit no file. For real accounts see [Install for real](https://codercoco-studios.github.io/cohost/guide/install/real-install).
+Open the dashboard, tick isolated on the Services screen and press Start on chat, memory, cortex and voice; edit no file. For real accounts see [Install for real](https://coder-coco.mintlify.app/cohost/guide/install/real-install).
 
 ## Documentation
 
-Read the [docs](https://codercoco-studios.github.io/cohost/).
+Read the [docs](https://coder-coco.mintlify.app/cohost/), also on [GitHub Pages](https://codercoco-studios.github.io/cohost/).
 
 ## License
 

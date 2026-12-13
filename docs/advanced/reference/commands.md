@@ -105,6 +105,8 @@ Each program under `examples/` that a page tells you to run has a task; the [Ext
 | `docs:build` | Checks and builds the documentation site; skipped while its sources are unchanged |
 | `docs:dev` | Starts the documentation site's dev server |
 | `docs:preview` | Serves the built site |
+| `docs:mintlify` | Previews `mintlify/`, the pages as published on the Mintlify site |
+| `docs:notify` | Asks the CoderCoco Studios docs site to re-aggregate `mintlify/`; run by the `notify-docs` workflow, which supplies the token |
 | `doctor` | Checks the host's system prerequisites (Docker with Compose, the NVIDIA runtime when a GPU is present, `git`, `curl`, `libatomic1`, and the glibc floor), printing the fix for each that fails; installs nothing |
 | `doctor:docker`, `doctor:gpu`, `doctor:fetch`, `doctor:libatomic`, `doctor:glibc` | One of those checks each |
 

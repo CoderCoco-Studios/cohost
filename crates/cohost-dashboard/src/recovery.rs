@@ -923,6 +923,9 @@ async fn handle(
     if *method == Method::POST && path == "/access/token" {
         return replace_token(rec, &parts, body).await;
     }
+    if *method == Method::GET && path == "/store/recovery-key" {
+        return recovery_key(rec, &parts).await;
+    }
     if *method == Method::POST && path == "/stack/stop" {
         if let Some(refusal) = rec.pass(&parts).await? {
             return Ok(refusal);
@@ -957,6 +960,38 @@ async fn handle(
         return Ok(detail(StatusCode::SERVICE_UNAVAILABLE, RECOVERY_DETAIL));
     };
     write(rec, &op, &parts, body).await
+}
+
+/// `GET /store/recovery-key` in config recovery mode (DASH-SET-STORE-008): the owner's alone, and answered with the key only while
+/// the stored settings alone are invalid, when the key file can be read; under any other cause the owner is answered the mode's 503.
+/// The key goes from the store's return value into the response body and is held nowhere else (DSRV-OWN-005).
+// @spec DASH-SET-STORE-008, DASH-SHELL-OWN-005, DSRV-OWN-005
+async fn recovery_key(rec: &Arc<Recovery>, parts: &Parts) -> Result<Response, Fail> {
+    if let Some(refusal) = crate::access::pass_tier(
+        &rec.gate,
+        &Asked::of(parts),
+        crate::access::Tier::Owner,
+        true,
+    )
+    .await?
+    {
+        return Ok(refusal);
+    }
+    if rec.cause() != Some(Cause::Invalid) {
+        return Ok(detail(StatusCode::SERVICE_UNAVAILABLE, RECOVERY_DETAIL));
+    }
+    Ok(
+        match rec
+            .with_store_raw("recovery-key", |st| st.recovery_key())
+            .await?
+        {
+            Ok(key) => json_reply(
+                StatusCode::OK,
+                &obj(vec![("ok", Json::Bool(true)), ("recoveryKey", s(&key))]),
+            ),
+            Err(_) => detail(StatusCode::CONFLICT, crate::setup::NO_KEY),
+        },
+    )
 }
 
 /// What `POST /access/token` answers while the store's keys cannot be written (DASH-SHELL-ACC-016).

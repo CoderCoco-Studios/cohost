@@ -117,3 +117,58 @@ test("a Not set save whose answer was lost after it landed is confirmed by the r
   assert.deepEqual(screen.queryAllByRole("alert").map((a) => a.textContent), [], "the lost answer was confirmed, not reported as unknown");
   assert.ok(screen.getByText("Saved."));
 });
+
+const row = (key: string) => document.querySelector<HTMLElement>(`[data-key="${key}"][data-section="voice"]`)!;
+
+// @spec DASH-SET-042
+test("Reset to default beside a saved key marks it reset, shows what the save leaves, and the save leaves the store holding no value for it", async () => {
+  const { f, get, put } = realFile("voice");
+  boot({ section: "voice", schema: real, routes: { "GET /config/voice": get, "PUT /config/voice": put } });
+  await screen.findByRole("heading", { level: 1 });
+  await settle(3);
+  const stored = () => ((f.tree.voice ?? {}) as Tree);
+  assert.equal(stored().speed, 1.05, "the example stores a speed");
+  assert.equal(within(row("speed")).getByText("saved").className, "tag");
+  assert.equal(within(row("lang_code")).queryByRole("button", { name: /^Reset to default/ }), null, "a key whose source is default has no control");
+  assert.equal(within(row("lang_code")).getByText("default").className, "tag");
+  const fallback = sectionJsonSchema("voice") as { properties: { speed: { default?: number } } };
+  const user = userEvent.setup();
+  await user.click(within(row("speed")).getByRole("button", { name: /^Reset to default/ }));
+  assert.ok(within(row("speed")).getByText(`Reset to default: saving leaves ${fallback.properties.speed.default ?? "Not set"}.`));
+  assert.ok(screen.getByText("1 edit in this section"));
+  assert.equal(stored().speed, 1.05, "nothing is written before the save");
+  // The reset is an unsaved edit like any other: it can be taken back.
+  await user.click(within(row("speed")).getByRole("button", { name: /^Keep the saved value/ }));
+  assert.ok(screen.getByText("0 edits in this section"));
+  await user.click(within(row("speed")).getByRole("button", { name: /^Reset to default/ }));
+  await user.click(saveBar().getByRole("button", { name: "Save" }));
+  await settle();
+  assert.deepEqual(screen.queryAllByRole("alert").map((a) => a.textContent), []);
+  const sent = JSON.parse(f.puts.at(-1)!) as { values: Record<string, unknown>; remove?: string[] };
+  assert.deepEqual(sent.remove, ["voice.speed"]);
+  assert.deepEqual(sent.values, {}, "a reset key sends no value");
+  assert.equal("speed" in stored(), false, "the store holds no value for the key");
+  assert.equal(readSection(f.tree, "voice", []).keys.speed?.source, "default");
+  assert.equal(within(row("speed")).getByText("default").className, "tag", "the source reads default afterwards");
+  assert.equal(within(row("speed")).queryByRole("button", { name: /^Reset to default/ }), null);
+  assert.ok(screen.getByText("0 edits in this section"));
+});
+
+// @spec DASH-SET-042
+test("a key without a schema default shows Not set as what a reset leaves, and a secret has no reset control", async () => {
+  const { f, get, put } = realFile("voice");
+  f.tree = withSection(f.tree, "voice", { ...(f.tree.voice as Tree), lang_code: "a" });
+  boot({ section: "voice", schema: real, routes: { "GET /config/voice": get, "PUT /config/voice": put } });
+  await screen.findByRole("heading", { level: 1 });
+  await settle(3);
+  const user = userEvent.setup();
+  await user.click(within(row("lang_code")).getByRole("button", { name: /^Reset to default/ }));
+  assert.ok(within(row("lang_code")).getByText("Reset to default: saving leaves Not set."));
+  for (const el of document.querySelectorAll<HTMLElement>(".srow")) {
+    if (within(el).queryByText("secret")?.className === "tag") assert.equal(within(el).queryByRole("button", { name: /^Reset to default/ }), null);
+  }
+  await user.click(saveBar().getByRole("button", { name: "Save" }));
+  await settle();
+  assert.deepEqual(screen.queryAllByRole("alert").map((a) => a.textContent), []);
+  assert.equal("lang_code" in (f.tree.voice as Tree), false);
+});

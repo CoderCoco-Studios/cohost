@@ -587,6 +587,7 @@ pub async fn run(args: &[String], deps: Deps) -> i32 {
         log_warn,
         events,
         pending_close: None,
+        host: args.host.clone(),
     };
     let mut start_done = false;
     let mut until: Option<tokio::task::JoinHandle<Option<Signal>>> = None;
@@ -677,6 +678,8 @@ struct Loop {
     events: UnboundedSender<Event>,
     /// A close request with LAN pages that arrived while the window was opening, answered once it is open.
     pending_close: Option<usize>,
+    /// The `--host` address, which the window's address of normal mode is made from.
+    host: Option<String>,
 }
 
 impl Loop {
@@ -744,6 +747,22 @@ impl Loop {
                 });
             }
             Event::Notice(RecoveryNotice::Left) => self.step(Input::Left),
+            // Normal mode started again after a restore or an import ran the start again (DSRV-START-024): what the first start's
+            // handle gave is taken from the notice, and the session is told as it is told of the first normal start.
+            Event::Notice(RecoveryNotice::Restarted {
+                address,
+                unlocker,
+                lan_pages,
+            }) => {
+                self.shared.set_unlocker(unlocker.clone());
+                self.unlocker = Some(unlocker);
+                if let Ok(mut lan) = self.shared.lan.lock() {
+                    *lan = Some(lan_pages);
+                }
+                self.step(Input::Running {
+                    address: window_url(self.host.as_deref(), address.port()),
+                });
+            }
             Event::Attempt(Ok(window)) => {
                 self.raiser.set(Some(window.clone()));
                 self.window = Some(window);

@@ -4,7 +4,7 @@ The settings routes (the config editor, the secret write, the emotion map, the p
 
 ## Status
 
-**MAPPED.** 108 specs: 92 implemented, 16 gaps, 0 deferred. Open: the `stack` section's line names only the app's own actions (DASH-SET-035), the personality editor reads the personality again after a Reflect applied its block (DASH-SET-041), and, for the one operator surface ([decision](../../decisions/one-operator-surface.md)), "Reset to default" beside a saved key (DASH-SET-042) and the Store screen with its routes: the check, backups, export, import with its plan, the recovery key and the master key for the owner session, deleting the credentials, and the ears listener key (DASH-SET-STORE-001 to -013). The emotion map, the store's `expressions` document, is read and written whole through `GET` and `PUT /avatar/expressions`, validated by `ExpressionMapSchema` against the store's revision as the etag, with the projections of its units rewritten after a save (DASH-SET-EXP-001 to -005, settings-store STORE-PROJ-007), and edited on the Avatar page's Emotion map card (DASH-SET-036 to -040). The secret route writes the settings store's encrypted credentials and offers restarts by the manifest's `secrets` lists (DASH-SET-SECRET-001, -002, -008, -009, -012, -013). The Settings screen repeats the egress note beside the engine keys (DASH-SET-034), and the `stack` section has its page line (DASH-SET-035, MOD-CFG-001). `GET /options/voices` is a Kokoro list only (DASH-SET-OPT-001, -005). Tool events reach the loopback full surface as Tool rows (DASH-SET-FEED-011, -012).
+**MAPPED.** 108 specs: 106 implemented, 2 gaps, 0 deferred. Open: the `stack` section's line names only the app's own actions (DASH-SET-035), and the personality editor reads the personality again after a Reflect applied its block (DASH-SET-041). The Store screen and its routes are built for the one operator surface ([decision](../../decisions/one-operator-surface.md)): `GET /store` and the `/store/*` routes in `store_routes.rs` (the check, backups and restore, export, import with its dry-run plan and etag, the recovery key and the master key's rotation for the owner session, deleting the credentials, and the ears listener key), their 503 in setup mode and config recovery mode, and the Store page of the System group, `StorePage.tsx` (DASH-SET-STORE-001 to -013). A restore and an import reopen the server's one store, end every session, and, when the replaced store holds no token verifier or fails its check, ask for the start to run again once answered (DASH-SET-STORE-003, -005; dashboard-server DSRV-START-024). "Reset to default" beside a saved key that is no secret marks it reset in the unsaved edit, and the save sends the key in `remove` (DASH-SET-042; `SectionPage.tsx`, `store.ts`). The emotion map, the store's `expressions` document, is read and written whole through `GET` and `PUT /avatar/expressions`, validated by `ExpressionMapSchema` against the store's revision as the etag, with the projections of its units rewritten after a save (DASH-SET-EXP-001 to -005, settings-store STORE-PROJ-007), and edited on the Avatar page's Emotion map card (DASH-SET-036 to -040). The secret route writes the settings store's encrypted credentials and offers restarts by the manifest's `secrets` lists (DASH-SET-SECRET-001, -002, -008, -009, -012, -013). The Settings screen repeats the egress note beside the engine keys (DASH-SET-034), and the `stack` section has its page line (DASH-SET-035, MOD-CFG-001). `GET /options/voices` is a Kokoro list only (DASH-SET-OPT-001, -005). Tool events reach the loopback full surface as Tool rows (DASH-SET-FEED-011, -012).
 
 Orientation:
 
@@ -21,11 +21,14 @@ Orientation:
 - docs/intent/dashboard/settings/settings-design.md
 
 ### EARS
-- docs/intent/dashboard/settings/settings-specs.md (108 specs, prefix `DASH-SET`: 92 `[x]`, 16 `[ ]`, 0 `[D]`)
+- docs/intent/dashboard/settings/settings-specs.md (108 specs, prefix `DASH-SET`: 106 `[x]`, 2 `[ ]`, 0 `[D]`)
 
 ### Tests
 `@spec DASH-SET-` annotations are in:
 - crates/cohost-dashboard/tests/secrets.rs
+- crates/cohost-dashboard/tests/setup.rs
+- crates/cohost-dashboard/tests/start.rs
+- crates/cohost-dashboard/tests/store_screen.rs
 - services/dashboard/test/conformance/secrets.test.ts
 - services/dashboard/test/ui/api.test.tsx
 - services/dashboard/test/ui/components-form.test.tsx
@@ -39,6 +42,7 @@ Orientation:
 - services/dashboard/test/ui/settings-real.test.tsx
 - services/dashboard/test/ui/settings-save-outcomes.test.tsx
 - services/dashboard/test/ui/settings-secrets.test.tsx
+- services/dashboard/test/ui/settings-store-page.test.tsx
 - services/dashboard/test/ui/settings-unset.test.tsx
 - services/dashboard/test/ui/stylesheet.test.tsx
 - services/dashboard/test/ui/tools-confirm.test.tsx
@@ -49,6 +53,9 @@ Orientation:
 ### Code
 `@spec DASH-SET-` annotations are in:
 - crates/cohost-dashboard/src/settings.rs
+- crates/cohost-dashboard/src/store_routes.rs
+- crates/cohost-dashboard/src/recovery.rs
+- crates/cohost-dashboard/src/setup.rs
 - crates/cohost-dashboard/src/feed/mod.rs
 - crates/cohost-dashboard/src/listeners.rs
 - crates/cohost-dashboard/src/upstream.rs
@@ -88,11 +95,11 @@ Orientation:
 | Secret write | DASH-SET-SECRET-001 to DASH-SET-SECRET-015 | 15 | 0 | 0 |
 | Emotion map (EXP) | DASH-SET-EXP-001 to DASH-SET-EXP-005 | 5 | 0 | 0 |
 | Pick lists | DASH-SET-OPT-001 to DASH-SET-OPT-005 | 5 | 0 | 0 |
-| Settings screen | DASH-SET-001 to DASH-SET-042 | 39 | 0 | 3 |
+| Settings screen | DASH-SET-001 to DASH-SET-042 | 40 | 0 | 2 |
 | Tools settings and confirmation (TOOL) | DASH-SET-TOOL-001 to DASH-SET-TOOL-026, DASH-SET-FEED-011 to DASH-SET-FEED-012 | 28 | 0 | 0 |
-| The Store screen (STORE) | DASH-SET-STORE-001 to DASH-SET-STORE-013 | 0 | 0 | 13 |
+| The Store screen (STORE) | DASH-SET-STORE-001 to DASH-SET-STORE-013 | 13 | 0 | 0 |
 
-**Summary:** 108 specs: 92 implemented, 0 deferred, 16 gaps.
+**Summary:** 108 specs: 106 implemented, 0 deferred, 2 gaps.
 
 ## Coverage notes
 

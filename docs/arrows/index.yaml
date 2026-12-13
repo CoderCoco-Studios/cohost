@@ -449,7 +449,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [config, event-bus, control-plane, settings-store, shared-runtime]
     detail: dashboard/server.md
-    next: "96 specs: 90 [x], 6 [ ], 0 [D]. Open: the latency report route `GET /latency` (DASH-SRV-HTTP-022 to -024) and, for the one operator surface, the gate's stricter tiers over the token and store routes (DASH-SRV-CTRL-004, -011) and the HTTP routes page naming the setup, token and store routes (DASH-SRV-DOCS-016)."
+    next: "96 specs: 92 [x], 4 [ ], 0 [D]. Open: the latency report route `GET /latency` (DASH-SRV-HTTP-022 to -024) and, for the one operator surface, the HTTP routes page naming the setup, token and store routes (DASH-SRV-DOCS-016)."
     drift: null
 
   dashboard/host:
@@ -461,7 +461,7 @@ arrows:
     blocks: []
     blockedBy: [config, control-plane, settings-store]
     detail: dashboard/host.md
-    next: "134 specs: 112 [x], 22 [ ], 0 [D]. Open, all for the one operator surface: the Re-embed and Reflect stack actions with the outbox applied after a reflect (DASH-HOST-STACK-025 to -028) and their buttons (DASH-HOST-UI-078 to -080); the desktop audio helper as a host helper (DASH-HOST-HELPER-001 to -011) and its row on the Services screen (DASH-HOST-UI-081 to -083); and the recovery-key banner's Show the recovery key, which opens the key on the Store screen (DASH-HOST-RCV-029)."
+    next: "134 specs: 113 [x], 21 [ ], 0 [D]. Open, all for the one operator surface: the Re-embed and Reflect stack actions with the outbox applied after a reflect (DASH-HOST-STACK-025 to -028) and their buttons (DASH-HOST-UI-078 to -080); the desktop audio helper as a host helper (DASH-HOST-HELPER-001 to -011) and its row on the Services screen (DASH-HOST-UI-081 to -083)."
     drift: null
 
   dashboard/shell:
@@ -473,7 +473,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [control-plane, settings-store]
     detail: dashboard/shell.md
-    next: "79 specs: 71 [x], 3 [ ], 5 [D]. One [x] line is a retired number (DASH-SHELL-UNL-007). Open, for the one operator surface: the owner-only tier over the Store screen's two routes, which wait for that screen (DASH-SHELL-OWN-005), and the desktop audio helper in a token replacement, `helper` in the answer and its restart on the page (DASH-SHELL-ACC-013, -015). Deferred: DASH-SHELL-UNL-009 to -013, the pinned unlock line (dashboard-server DSRV-DEF-001). The visual checks are the design's Manual verification."
+    next: "79 specs: 72 [x], 2 [ ], 5 [D]. One [x] line is a retired number (DASH-SHELL-UNL-007). Open, for the one operator surface: the desktop audio helper in a token replacement, `helper` in the answer and its restart on the page (DASH-SHELL-ACC-013, -015). Deferred: DASH-SHELL-UNL-009 to -013, the pinned unlock line (dashboard-server DSRV-DEF-001). The visual checks are the design's Manual verification."
     drift: null
 
   dashboard/settings:
@@ -485,7 +485,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [config, tools, settings-store, avatar]
     detail: dashboard/settings.md
-    next: "108 specs: 92 [x], 16 [ ], 0 [D]. Open: the `stack` section's line naming only the app's own actions (DASH-SET-035), the personality editor reading the personality again after a Reflect (DASH-SET-041), Reset to default beside a saved key (DASH-SET-042) and the Store screen with its routes (DASH-SET-STORE-001 to -013)."
+    next: "108 specs: 106 [x], 2 [ ], 0 [D]. Open: the `stack` section's line naming only the app's own actions (DASH-SET-035) and the personality editor reading the personality again after a Reflect (DASH-SET-041)."
     drift: null
 
   dashboard/viewers:
@@ -593,7 +593,7 @@ arrows:
     blocks: [desktop-app]
     blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
     detail: dashboard-server.md
-    next: "409 specs: 390 [x], 17 [ ], 2 [D]. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the one-operator-surface work (the store routes, with which the rules of DSRV-OWN-004 and -005 are whole; the start run again after a restore or an import and its notice, DSRV-START-024, DSRV-EMB-026; the Re-embed and Reflect actions with the outbox applied, DSRV-STK-039, -040; `GET /latency` and the helper routes' answer on the LAN listener, DSRV-RTE-118, -119; the desktop audio helper, DSRV-HLP-001 to -006; the emptied services/dashboard/src and the dashboard package without `@cohost/control`, DSRV-CUT-001) and the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
+    next: "409 specs: 393 [x], 14 [ ], 2 [D]. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the one-operator-surface work (the stop of a running helper in the start run again after a restore or an import, DSRV-START-024, which comes with the helper; the Re-embed and Reflect actions with the outbox applied, DSRV-STK-039, -040; `GET /latency` and the helper routes' answer on the LAN listener, DSRV-RTE-118, -119; the desktop audio helper, DSRV-HLP-001 to -006; the emptied services/dashboard/src and the dashboard package without `@cohost/control`, DSRV-CUT-001) and the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
     drift: null
 
   desktop-app:
@@ -617,7 +617,7 @@ arrows:
     blocks: [control-plane, dashboard/server, dashboard/host, dashboard/shell, dashboard/settings, deployment, module-contract, shared-runtime, memory/reflection, memory/runtime, chat, avatar]
     blockedBy: [config]
     detail: settings-store.md
-    next: "84 specs: 74 [x], 10 [ ], 0 [D]. 6 of the [x] lines are retired numbers. Open: the rest of the one-operator-surface pass (no command-line program in packages/store, so the listener-key read is for tests only and no TypeScript program asks for the token; the app alone refusing CONTROL_TOKEN, applying the outbox and creating data/memory before a reflect; the unit runner setting up no store; every store operation in the app and none in a command: STORE-PKG-001, -003, STORE-TOK-005, -007, STORE-DLV-007, STORE-OUT-001, -002, STORE-APP-001, -003) and STORE-DB-007, whose mechanism is built and which has no migration until schema version 2."
+    next: "84 specs: 75 [x], 9 [ ], 0 [D]. 6 of the [x] lines are retired numbers. Open: the rest of the one-operator-surface pass (no command-line program in packages/store, so the listener-key read is for tests only and no TypeScript program asks for the token; the app alone refusing CONTROL_TOKEN, applying the outbox and creating data/memory before a reflect; the unit runner setting up no store; every store operation in the app and none in a command: STORE-PKG-001, -003, STORE-TOK-005, -007, STORE-DLV-007, STORE-OUT-001, -002, STORE-APP-001) and STORE-DB-007, whose mechanism is built and which has no migration until schema version 2."
     drift: null
 
 

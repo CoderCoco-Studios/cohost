@@ -61,6 +61,43 @@ pub struct App {
     /// How a save waits out a busy settings store between two attempts (DSRV-RTE-026): the runtime's timer in the server, a recorder in a
     /// test.
     pub busy_wait: crate::storewrite::BusyWait,
+    /// Asks the start to stop normal operation and run again (DSRV-START-024): a restore or an import that left a store normal mode
+    /// would not have started on asks through it once its answer is sent. Nothing waits for it in a server no start runs.
+    pub again: RunAgain,
+}
+
+/// The request for the start to run again (DSRV-START-024): asked once by a store route, waited for by `start::Running`.
+#[derive(Clone, Default)]
+pub struct RunAgain(Arc<(std::sync::atomic::AtomicBool, tokio::sync::Notify)>);
+
+impl RunAgain {
+    pub fn new() -> RunAgain {
+        RunAgain::default()
+    }
+
+    /// Asks for the start to run again; asking twice is asking once.
+    pub fn ask(&self) {
+        self.0.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.0.1.notify_waiters();
+    }
+
+    /// Whether it was asked for.
+    pub fn asked(&self) -> bool {
+        self.0.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Returns once it was asked for, at once when it already was.
+    pub async fn wait(&self) {
+        loop {
+            let n = self.0.1.notified();
+            tokio::pin!(n);
+            n.as_mut().enable();
+            if self.asked() {
+                return;
+            }
+            n.await;
+        }
+    }
 }
 
 /// Why a handler did not produce its answer.

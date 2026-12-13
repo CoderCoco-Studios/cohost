@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Banner } from "../components/Banner";
 import { Button } from "../components/Button";
 import { TextField } from "../components/Field";
 import { PageHeading } from "../components/PageHeading";
 import { SegmentedGroup } from "../components/SegmentedGroup";
+import { Shown } from "../components/Shown";
 import type { Api } from "../state/api";
 import { useApi } from "../state/hooks";
 import { DashboardWait, movedTo, useDashboardWait, type WaitDeps } from "./dashboardWait";
@@ -65,29 +66,6 @@ function SetupElsewhere({ reload = () => location.reload(), pollMs = SETUP_POLL_
       <p>cohost is not set up yet. Setup is finished in the cohost app's window, on the machine cohost runs on. Where the app runs without a window, open the link it printed in its terminal on that machine.</p>
       <p className="help">This page reloads when setup is finished.</p>
     </main>
-  );
-}
-
-/** Copies a field's value, or selects it where the clipboard cannot be written, and says which. */
-async function copyFrom(input: RefObject<HTMLInputElement | null>, value: string): Promise<string> {
-  try {
-    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(value); return "Copied."; }
-  } catch { /* fall through to selecting the text */ }
-  input.current?.focus();
-  input.current?.select();
-  return "Selected. Press Ctrl+C to copy it by hand.";
-}
-
-/** A secret shown once in a read-only field with Copy. Its value lives in the caller's state alone (DASH-HOST-SETUP-008). */
-function Shown({ label, value }: { label: string; value: string }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [note, setNote] = useState("");
-  return (
-    <div className="copy-command">
-      <input ref={input} className="field mono" type="text" readOnly aria-label={label} value={value} autoComplete="off" spellCheck={false} onFocus={(e) => e.target.select()} />
-      <Button size="sm" onClick={() => void copyFrom(input, value).then(setNote)}>Copy</Button>
-      <span className="help" role="status">{note}</span>
-    </div>
   );
 }
 

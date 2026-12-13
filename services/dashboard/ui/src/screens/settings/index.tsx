@@ -8,14 +8,15 @@ import { Personality } from "./Personality";
 import { RestartBanner } from "./RestartBanner";
 import { PERSONALITY, SectionNav } from "./SectionNav";
 import { SectionPage } from "./SectionPage";
+import { STORE, StorePage } from "./StorePage";
 import { navGroups, pageOf } from "./schemaModel";
 import { useSettings, useSettingsState } from "./store";
 
 /**
  * The Settings screen (design: Settings screen). It names no section or setting: the navigation, each page's heading,
- * about line, groups, controls and help all come from `GET /config/schema`. Personality is the one page it provides itself.
+ * about line, groups, controls and help all come from `GET /config/schema`. Personality and Store are the pages it provides itself.
  */
-// @spec DASH-SET-001, DASH-SET-002, DASH-SET-004, DASH-SET-006, DASH-SET-007, DASH-SET-036, DASH-SHELL-NAV-004
+// @spec DASH-SET-001, DASH-SET-002, DASH-SET-004, DASH-SET-006, DASH-SET-007, DASH-SET-036, DASH-SET-STORE-007, DASH-SHELL-NAV-004
 export function Screen({ route }: ScreenProps) {
   const settings = useSettings();
   const schema = useSettingsState((s) => s.schema);
@@ -31,8 +32,9 @@ export function Screen({ route }: ScreenProps) {
   const model = schema.model;
   const first = navGroups(model)[0]?.sections[0]?.path;
   const wanted = route.section ?? PERSONALITY;
-  const page = wanted === PERSONALITY ? undefined : pageOf(model, wanted);
-  const current = wanted === PERSONALITY ? PERSONALITY : page?.primary.path ?? "";
+  const own = wanted === PERSONALITY || wanted === STORE;
+  const page = own ? undefined : pageOf(model, wanted);
+  const current = own ? wanted : page?.primary.path ?? "";
   void first;
   return (
     <>
@@ -41,6 +43,7 @@ export function Screen({ route }: ScreenProps) {
         <SectionNav model={model} current={current} />
         <div className="settings-main" {...stale}>
           {wanted === PERSONALITY ? <><PageHeading>Personality</PageHeading><Personality /></>
+            : wanted === STORE ? <StorePage />
             : page ? (
               <>
                 <SectionPage key={page.primary.path} primary={page.primary} members={page.members} />

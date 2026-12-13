@@ -90,7 +90,7 @@ The existing data under a checkout is not migrated: cohost is pre-alpha. The own
 
 ### Compose
 
-Compose runs with the data folder as its project directory and is given the Compose files by absolute path. The bind mounts that point at data (`./data/logs` and the rest) name the data folder through a variable the app sets on every Compose command (for example `COHOST_DATA_DIR`), so the same Compose file works whatever the two folders are.
+Compose runs from a copy of its files in the data folder (below), as its project directory, with the files named relative to it. The bind mounts that point at data (`./data/logs` and the rest) name the data folder through a variable the app sets on every Compose command (for example `COHOST_DATA_DIR`), so the same Compose file works whatever the two folders are.
 
 No container mounts a path inside the resources folder. An AppImage's resources live in a mount or an unpacked cache whose path changes on every start and that the Docker daemon may not be able to read, and the stack outlives the app (DESK-PROC-005), so a container bound to the old path would break. Before every Compose command the app copies the Compose files and the container files from the resources into `<data>/runtime/<version>/` (rewriting them when that version's copy is missing or differs) and runs Compose from that copy. Build contexts are sent by the Compose client, so they are read from the copy too.
 

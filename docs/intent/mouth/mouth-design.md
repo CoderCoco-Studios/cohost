@@ -104,7 +104,7 @@ Environment and config read by mouth:
 | config | `mouth.outputs.file.{enabled, dir, max_files}` | the file output (CFG-SCH-031) |
 | config | `mouth.outputs.http.{enabled, url, timeout_ms, retries, max_queue}` | the HTTP output (CFG-SCH-031) |
 | config | `mouth.fallback.min_interval_ms` (20000) | the storm limit (CFG-SCH-018) |
-| bootstrap | `dataDir()` | the workspace's `data` directory (config CFG-DIR-007; `/app/data` in the container): the clip cache under `<dataDir()>/mouth/fallback-clips` |
+| bootstrap | `dataDir()` | the workspace's `data` directory (config CFG-DIR-007; `/var/lib/cohost` in the container): the clip cache under `<dataDir()>/mouth/fallback-clips` |
 
 ## Discord Output
 

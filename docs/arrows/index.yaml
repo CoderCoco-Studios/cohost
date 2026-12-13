@@ -99,7 +99,7 @@ arrows:
     blockedBy: []
     detail: config.md
     next: "286 specs: 284 [x], 2 [ ], 0 [D]. Open: CFG-SCH-054 (a `chat.twitch` default test) and CFG-RCV-001's store-write clause. The specs added since the last audit are not covered by it."
-    drift: null
+    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; CFG-DIR specs and code follow in the same stack."
 
   event-bus:
     status: AUDITED
@@ -462,7 +462,7 @@ arrows:
     blockedBy: [config, control-plane, settings-store]
     detail: dashboard/host.md
     next: "134 specs: 134 [x], 0 [ ], 0 [D]. No open spec."
-    drift: null
+    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; DASH-HOST-STACK, DASH-HOST-UI specs and code follow in the same stack."
 
   dashboard/shell:
     status: MAPPED
@@ -546,7 +546,7 @@ arrows:
     blockedBy: [config, event-bus]
     detail: control-plane.md
     next: "151 specs: 149 [x], 0 [ ], 2 [D]. Implemented in crates/cohost-control, which the dashboard server links; the app is its only caller (decision: one operator surface), and `@cohost/control` holds the container healthcheck and the unit runner alone. 2 of the [x] lines are retired numbers (CTRL-RUNTIME-015, CTRL-STACK-019). Open: none. Deferred: CTRL-LAT-009 and -010."
-    drift: null
+    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; CTRL-STACK specs and code follow in the same stack."
 
   deployment:
     status: MAPPED
@@ -558,7 +558,7 @@ arrows:
     blockedBy: [docs-site]
     detail: deployment.md
     next: "223 specs: 217 [x], 6 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet."
-    drift: null
+    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; DEPLOY-COMPOSE, DEPLOY-IMG, DEPLOY-REL specs and code follow in the same stack."
 
   docs-site:
     status: MAPPED
@@ -570,7 +570,7 @@ arrows:
     blockedBy: [region-hooks, model-backends, ears, avatar, module-contract, event-bus]
     detail: docs-site.md
     next: "161 specs: 160 [x], 1 [ ], 0 [D]. Open: DOCS-THEME-017 until the favicon is viewed in a browser. No audit pass has run on it."
-    drift: null
+    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; the install pages specs and code follow in the same stack."
 
   native-core:
     status: MAPPED
@@ -594,7 +594,7 @@ arrows:
     blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
     detail: dashboard-server.md
     next: "405 specs: 401 [x], 2 [ ], 2 [D]. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
-    drift: null
+    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; DSRV-LOC, DSRV-HLP specs and code follow in the same stack."
 
   desktop-app:
     status: MAPPED
@@ -606,7 +606,7 @@ arrows:
     blockedBy: [dashboard-server, dashboard/server, dashboard/host, dashboard/shell]
     detail: desktop-app.md
     next: "86 specs: 81 [x], 4 [ ], 1 [D]. Built for #365: the library crate crates/cohost-desktop, the binary `cohost`, the Tauri window layer behind the cargo feature `window`, the container build and the tasks `app` and `app:build`. Open: the window layer's own lines until an owner run on a display (DESK-LAY-006, DESK-PROC-007, DESK-WV-007), and the content security policy, which does not reach a page served from the dashboard's own origin (DESK-WV-003). Deferred: DESK-BLD-008, build output under build/."
-    drift: null
+    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; DESK-PROC, DESK-BLD specs and code follow in the same stack."
 
   settings-store:
     status: MAPPED

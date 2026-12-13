@@ -340,6 +340,15 @@ impl BearerChecker {
         }
     }
 
+    /// Forgets every value that verified: the next check of each computes again. For the program that has just set a new token, so
+    /// nothing it remembered stands in for the replaced verifier (STORE-TOK-003).
+    // @spec STORE-TOK-003
+    pub fn forget(&self) {
+        let mut g = self.lock();
+        g.remembered.clear();
+        g.remembered_for = None;
+    }
+
     /// Ends the checker for good: the checks still waiting are answered `closed` without being computed, the one being computed is
     /// answered as it ends, and this returns when the thread has ended. A later `submit` is answered `closed`. It is for the owner
     /// whose environment is going away (a Node environment being torn down), and is not called from an answer.
@@ -522,6 +531,8 @@ impl Store {
             let r = revision_of(c)?;
             bump(c, r).map(|_| ())
         })?;
+        // The session key this store read before is the replaced one: the next read takes the new one.
+        self.session = None;
         Ok(generated)
     }
 

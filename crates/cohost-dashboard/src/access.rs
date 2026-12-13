@@ -534,6 +534,16 @@ impl Gate {
         Ok(result)
     }
 
+    /// Drops what the gate holds of the token that was just replaced (DSRV-OWN-006): the bearers the checker remembered, and, in config
+    /// recovery mode, the session key its handler read. The open store drops its own session key when it sets a token.
+    // @spec DSRV-OWN-006
+    pub fn forget(&self) {
+        self.checker.forget();
+        if let Backing::Recovery { session, .. } = &self.backing {
+            session.set(None);
+        }
+    }
+
     /// Ends the checker for good; a later check is answered as a store error (STORE-TOK-006).
     pub fn stop(&self) {
         self.checker.stop();

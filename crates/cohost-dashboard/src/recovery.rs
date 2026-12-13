@@ -920,6 +920,9 @@ async fn handle(
     if crate::setup::is_setup_route(&parts, &target) {
         return crate::setup::handle_outside_setup(&rec.gate, &parts).await;
     }
+    if *method == Method::POST && path == "/access/token" {
+        return replace_token(rec, &parts, body).await;
+    }
     if *method == Method::POST && path == "/stack/stop" {
         if let Some(refusal) = rec.pass(&parts).await? {
             return Ok(refusal);
@@ -954,6 +957,53 @@ async fn handle(
         return Ok(detail(StatusCode::SERVICE_UNAVAILABLE, RECOVERY_DETAIL));
     };
     write(rec, &op, &parts, body).await
+}
+
+/// What `POST /access/token` answers while the store's keys cannot be written (DASH-SHELL-ACC-016).
+pub const TOKEN_NEEDS_STORE: &str = "the control token cannot be set while the settings store is being recovered: set it once the settings store can be used";
+
+/// `POST /access/token` in config recovery mode (DASH-SHELL-ACC-013, DASH-SHELL-ACC-016): while the stored settings alone are invalid
+/// the keys can be written, so the token is replaced as in normal mode, by the current token as a bearer or the owner session; under
+/// any other cause the answer is a 409 and nothing is read. This mode has no stack state, so the answer names no unit to restart.
+// @spec DASH-SHELL-ACC-013, DASH-SHELL-ACC-016, DSRV-OWN-004, DSRV-OWN-005, DSRV-OWN-006
+async fn replace_token(rec: &Arc<Recovery>, parts: &Parts, body: Body) -> Result<Response, Fail> {
+    use crate::store_routes::{replaced, set_outcome, token_body};
+    if rec.cause() != Some(Cause::Invalid) {
+        return Ok(detail(StatusCode::CONFLICT, TOKEN_NEEDS_STORE));
+    }
+    let asked = Asked::of(parts);
+    if let Some(refused) =
+        crate::access::pass_tier(&rec.gate, &asked, crate::access::Tier::Token, true).await?
+    {
+        return Ok(refused);
+    }
+    let wanted = match token_body(&parts.headers, body).await? {
+        Ok(w) => w,
+        Err(answer) => return Ok(answer),
+    };
+    // The cause as it is now, not as an earlier request found it.
+    let problems = rec.check().await?;
+    if problems.is_empty() {
+        return Ok(detail(
+            StatusCode::CONFLICT,
+            "the settings store can be used: reload the page",
+        ));
+    }
+    if rec.cause() != Some(Cause::Invalid) {
+        return Ok(detail(StatusCode::CONFLICT, TOKEN_NEEDS_STORE));
+    }
+    let set = rec
+        .with_store_raw("token", move |st| wanted.set(st))
+        .await?;
+    let generated = match set_outcome(set)? {
+        Ok(generated) => generated,
+        Err(answer) => return Ok(answer),
+    };
+    // The replaced session key and the remembered bearers go before the answer; the check reads the new session key.
+    rec.gate.forget();
+    let _ = rec.check().await;
+    tracing::info!("the control token was replaced");
+    replaced(generated, &[], false)
 }
 
 fn is_stack_post(path: &str) -> bool {

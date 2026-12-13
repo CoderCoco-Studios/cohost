@@ -195,6 +195,9 @@ async fn route(
     if crate::setup::is_setup_route(parts, target) {
         return crate::setup::handle_outside_setup(&app.gate, parts).await;
     }
+    if crate::store_routes::is_store_route(parts, target) {
+        return crate::store_routes::handle_store(app, parts, body, target).await;
+    }
     let ui = {
         let (dir, name, m, h, t) = (
             app.ui_dir.clone(),

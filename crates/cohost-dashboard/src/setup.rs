@@ -38,9 +38,12 @@ pub const NOT_IN_SETUP: &str = "the dashboard is not in setup mode: a control to
 const NO_TOKEN_YET: &str = "no control token is set yet: set one before finishing setup";
 const FINISHED: &str = "setup is finished: the dashboard is starting";
 const NO_KEY: &str = "the recovery key cannot be shown: the key file cannot be read";
-const BAD_TOKEN_BODY: &str = "the body must be { generate: true } or { token: string }, the token at least 32 characters long";
+pub(crate) const BAD_TOKEN_BODY: &str = "the body must be { generate: true } or { token: string }, the token at least 32 characters long";
 const FAILED: &str = "the request failed; the dashboard's log has the details";
-const BODY_LIMIT: usize = 64 * 1024;
+pub(crate) const BODY_LIMIT: usize = 64 * 1024;
+/// What `POST /access/token` answers in setup mode (DASH-SHELL-ACC-016).
+pub const TOKEN_IN_SETUP: &str =
+    "no control token is set yet: the token is set on the setup screen, in the cohost app's window";
 
 /// What the handler runs over. Every location is named here (DSRV-SETUP-001).
 pub struct SetupDeps {
@@ -175,7 +178,7 @@ impl Setup {
     }
 }
 
-// @spec DASH-HOST-SETUP-002, DASH-HOST-SETUP-009
+// @spec DASH-HOST-SETUP-002, DASH-HOST-SETUP-009, DASH-SHELL-ACC-016
 async fn dispatch(State(setup): State<Arc<Setup>>, req: Request) -> Response {
     let target = parse_target(&req.uri().to_string());
     let path = target
@@ -232,6 +235,8 @@ async fn handle(
         return r;
     }
     match (method.as_str(), path) {
+        // The token is this mode's own to set, on the setup screen (DASH-SHELL-ACC-016): nothing is read and nothing changes.
+        ("POST", "/access/token") => detail(StatusCode::CONFLICT, TOKEN_IN_SETUP),
         ("GET", "/setup") => state(setup, &asked).await,
         ("GET", "/recovery") => recovery_state(setup).await,
         ("POST", "/setup/token") => {
@@ -289,12 +294,22 @@ async fn recovery_state(setup: &Setup) -> Result<Response, Fail> {
 }
 
 /// The token a body asks for: `{generate: true}` or `{token: <string>}` and nothing else.
-enum Wanted {
+pub(crate) enum Wanted {
     Generated,
     Given(String),
 }
 
-fn wanted(text: &str) -> Option<Wanted> {
+impl Wanted {
+    /// Sets this token through the store's one operation (STORE-TOK-001): the generated token, when the store made one.
+    pub(crate) fn set(&self, store: &mut Store) -> Result<Option<String>, StoreError> {
+        match self {
+            Wanted::Generated => store.set_token(NewToken::Generated),
+            Wanted::Given(t) => store.set_token(NewToken::Given(t)),
+        }
+    }
+}
+
+pub(crate) fn wanted(text: &str) -> Option<Wanted> {
     let Ok(Value::Object(body)) = serde_json::from_str::<Value>(text) else {
         return None;
     };
@@ -323,12 +338,7 @@ async fn set_token(setup: &Arc<Setup>, parts: &Parts, body: Body) -> Result<Resp
     if setup.finished.load(Ordering::SeqCst) {
         return detail(StatusCode::CONFLICT, FINISHED);
     }
-    let set = setup
-        .with_store(move |st| match &wanted {
-            Wanted::Generated => st.set_token(NewToken::Generated),
-            Wanted::Given(t) => st.set_token(NewToken::Given(t)),
-        })
-        .await?;
+    let set = setup.with_store(move |st| wanted.set(st)).await?;
     let generated = match set {
         Ok(generated) => generated,
         // The store's refusal of a short token names no token (STORE-TOK-001).

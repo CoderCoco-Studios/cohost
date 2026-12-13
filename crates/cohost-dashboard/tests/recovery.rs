@@ -5,7 +5,7 @@
 mod common;
 mod recovery_site;
 use cohost_dashboard::recovery::{
-    DISCARD_CONFIRMATION, HOST_COMMANDS, RecoveryAddress, recovery_address,
+    DISCARD_CONFIRMATION, KEY_ELSEWHERE_DETAIL, RecoveryAddress, UNGATED_DETAIL, recovery_address,
 };
 use cohost_store::store::{StoreChange, StorePeek};
 use common::*;
@@ -111,7 +111,7 @@ async fn get_recovery_with_invalid_settings_lists_every_failing_key_the_actions_
 
 // @spec DASH-HOST-RCV-004, DASH-HOST-RCV-028
 #[tokio::test]
-async fn a_readable_store_that_holds_no_verifier_is_not_gated_and_every_write_is_409_naming_the_host_commands()
+async fn a_readable_store_that_holds_no_verifier_is_not_gated_and_every_write_but_the_owners_is_409_naming_the_apps_window()
  {
     let site = Site::start(
         Cause::Invalid,
@@ -127,8 +127,14 @@ async fn a_readable_store_that_holds_no_verifier_is_not_gated_and_every_write_is
     let before = site.db();
     let r = site.post("reset-all", &json!({"etag": st["etag"]})).await;
     assert_eq!(r.status, 409);
-    assert!(s(&json_of(&r), "detail").contains(HOST_COMMANDS));
+    assert_eq!(json_of(&r), json!({"ok": false, "detail": UNGATED_DETAIL}));
     assert_eq!(site.db(), before);
+    // The owner session needs no token: it repairs the store, which then holds no token and is set up.
+    let r = site
+        .post_as_owner("reset-all", &json!({"etag": st["etag"]}))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(json_of(&r)["valid"], true);
     site.stop().await;
 }
 
@@ -709,8 +715,7 @@ async fn key_with_the_wrong_shape_of_body_is_400_naming_the_member() {
 
 // @spec DASH-HOST-RCV-026
 #[tokio::test]
-async fn key_from_a_peer_that_is_not_loopback_is_403_whatever_the_host_header_says_writing_nothing()
-{
+async fn key_from_a_peer_that_is_not_local_is_403_whatever_the_host_header_says_writing_nothing() {
     let mut recovery_key = String::new();
     let site = Site::start_with(
         Cause::MissingKey,
@@ -732,15 +737,49 @@ async fn key_from_a_peer_that_is_not_loopback_is_403_whatever_the_host_header_sa
         )
         .await;
     assert_eq!(r.status, 403);
-    assert!(s(&json_of(&r), "detail").contains("mise run config:key -- --restore"));
+    assert_eq!(
+        json_of(&r),
+        json!({"ok": false, "detail": KEY_ELSEWHERE_DETAIL})
+    );
+    assert!(
+        KEY_ELSEWHERE_DETAIL.contains("cohost app's window")
+            && KEY_ELSEWHERE_DETAIL.contains("in a browser on that machine")
+            && !KEY_ELSEWHERE_DETAIL.contains("mise"),
+        "the refusal names the window and a browser on the machine, and no command"
+    );
     assert!(!site.paths.key.exists());
+    site.assert_absent(&[recovery_key.split(':').nth(1).unwrap()], &[&r]);
+    site.stop().await;
+}
+
+// @spec DASH-HOST-RCV-026, DASH-SHELL-OWN-003
+#[tokio::test]
+async fn key_is_accepted_from_the_machine_itself_reaching_its_own_lan_address() {
+    let mut recovery_key = String::new();
+    // The socket's remote address equals its local one: a browser on the machine itself, opened on the machine's LAN address.
+    let site = Site::start_with(
+        Cause::MissingKey,
+        Opts {
+            peer: Some(recovery_site::LAN_ADDRESS),
+            ..Opts::default()
+        },
+        |s| {
+            recovery_key = s.recovery_key().unwrap();
+        },
+    )
+    .await;
+    let r = site
+        .post("key", &json!({"recoveryKey": recovery_key}))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert!(site.paths.key.exists());
     site.assert_absent(&[recovery_key.split(':').nth(1).unwrap()], &[&r]);
     site.stop().await;
 }
 
 // @spec DASH-HOST-RCV-027, DASH-HOST-RCV-009, DSRV-RCV-009
 #[tokio::test]
-async fn discard_credentials_needs_the_typed_confirmation_then_makes_a_new_key_shown_only_on_the_terminal()
+async fn discard_credentials_needs_the_typed_confirmation_then_makes_a_new_key_printed_nowhere_and_flagged_unconfirmed()
  {
     let site = Site::start_with(Cause::MissingKey, Opts::default(), |s| {
         let mut secrets = BTreeMap::new();
@@ -791,15 +830,7 @@ async fn discard_credentials_needs_the_typed_confirmation_then_makes_a_new_key_s
     assert!(store.secret_paths().unwrap().is_empty());
     assert!(
         store.recovery_key_unconfirmed().unwrap(),
-        "no terminal: the banner flag is set"
-    );
-    assert!(
-        site.notices
-            .lock()
-            .unwrap()
-            .iter()
-            .all(|n| !n.contains("cohost-key-1:")),
-        "no terminal: only the pointer"
+        "the banner flag is set"
     );
     site.stop().await;
 }
@@ -907,11 +938,13 @@ async fn with_invalid_settings_the_session_key_is_read_and_a_link_unlocks_a_brow
     site.stop().await;
 }
 
-// @spec DASH-HOST-RCV-028
+// @spec DASH-HOST-RCV-028, DSRV-RCV-005
 #[tokio::test]
-async fn while_the_verifier_cannot_be_read_every_write_is_409_naming_the_host_commands_whatever_the_bearer()
+async fn while_the_verifier_cannot_be_read_every_write_and_the_stop_are_409_naming_the_apps_window_whatever_the_bearer()
  {
     let site = Site::start(Cause::Damaged, Opts::default()).await;
+    let a = auth();
+    let origin = format!("http://127.0.0.1:{}", site.port);
     for op in [
         "set",
         "reset",
@@ -921,16 +954,75 @@ async fn while_the_verifier_cannot_be_read_every_write_is_409_naming_the_host_co
         "key",
         "discard-credentials",
     ] {
-        let a = auth();
-        for headers in [vec![(a[0].0, a[0].1.as_str())], vec![]] {
+        for headers in [
+            vec![(a[0].0, a[0].1.as_str())],
+            vec![],
+            vec![("cookie", "cohost_owner=forged.value"), ("origin", &origin)],
+        ] {
             let r = site.post_with(op, b"{}", &headers).await;
             assert_eq!(r.status, 409, "{op}");
-            let detail = s(&json_of(&r), "detail");
-            assert!(detail.contains(HOST_COMMANDS), "{detail}");
-            assert!(detail.contains("mise run config:restore"));
+            assert_eq!(
+                json_of(&r),
+                json!({"ok": false, "detail": UNGATED_DETAIL}),
+                "{op}"
+            );
+            assert_eq!(r.header("www-authenticate"), None);
         }
     }
+    for headers in [vec![(a[0].0, a[0].1.as_str())], vec![]] {
+        let r = raw(site.port, "POST", "/stack/stop", &headers, b"").await;
+        assert_eq!(r.status, 409);
+        assert_eq!(json_of(&r), json!({"ok": false, "detail": UNGATED_DETAIL}));
+    }
+    assert_eq!(site.stack.calls(), 0, "nothing was stopped");
+    assert!(
+        UNGATED_DETAIL.contains("too damaged to check a token")
+            && UNGATED_DETAIL.contains("cohost app's window")
+            && UNGATED_DETAIL.contains("on the machine cohost runs on")
+            && !UNGATED_DETAIL.contains("mise"),
+        "the sentence names the app's window and no command"
+    );
     assert_eq!(site.valid.count(), 0);
+    site.stop().await;
+}
+
+// @spec DASH-HOST-RCV-028, DASH-SHELL-OWN-004, DSRV-RCV-005
+#[tokio::test]
+async fn while_the_verifier_cannot_be_read_the_owner_session_alone_stops_the_stack_and_restores_a_backup()
+ {
+    let mut backup = String::new();
+    let site = Site::start_with(Cause::Damaged, Opts::default(), |s| {
+        backup = s
+            .backup(None)
+            .unwrap()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+    })
+    .await;
+    assert_eq!(site.state().await["gated"], false);
+    let (cookie, origin) = site.owner();
+    let stop = raw(
+        site.port,
+        "POST",
+        "/stack/stop",
+        &[("cookie", &cookie), ("origin", &origin)],
+        b"",
+    )
+    .await;
+    assert_eq!(stop.status, 200, "{}", stop.text());
+    assert_eq!(site.stack.calls(), 1);
+    // The owner cookie from a request that names no origin of its own does not count, here as anywhere.
+    let r = site
+        .post_with("restore", b"{}", &[("cookie", &cookie)])
+        .await;
+    assert_eq!(r.status, 409);
+    let r = site
+        .post_as_owner("restore", &json!({"backup": backup}))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(json_of(&r)["valid"], true);
     site.stop().await;
 }
 
@@ -1161,9 +1253,8 @@ async fn recovery_mode_is_left_once_when_the_answer_that_found_the_store_usable_
     llm.as_object_mut().unwrap().remove("temperature");
     llm.as_object_mut().unwrap().remove("retired_key");
     raw_section(&paths.data, "llm", &llm);
-    let notices = Default::default();
     let valid = cohost_dashboard::recovery::Valid::new();
-    let (deps, _, _) = deps_over(&paths, &Opts::default(), &notices, &valid);
+    let (deps, _, _) = deps_over(&paths, &Opts::default(), &valid);
     let rec = cohost_dashboard::recovery::Recovery::new(deps);
     // The router is driven directly, so the answer is held by the test: the response exists, its body is not yet sent.
     let req = axum::http::Request::builder()
@@ -1323,7 +1414,7 @@ async fn a_stop_running_when_the_store_becomes_usable_is_answered_before_recover
 // @spec DASH-HOST-RCV-019, DASH-HOST-RCV-010, DSRV-RCV-001
 #[tokio::test]
 async fn stop_runs_the_stack_with_no_usable_store_behind_the_gate_and_the_lifecycle_lock() {
-    // A damaged store's verifier cannot be read, so no bearer passes: the Stop is then made from the host.
+    // A damaged store's verifier cannot be read, so no bearer passes: the Stop is the owner session's.
     let damaged = Site::start(Cause::Damaged, Opts::default()).await;
     let a = auth();
     assert_eq!(
@@ -1336,7 +1427,7 @@ async fn stop_runs_the_stack_with_no_usable_store_behind_the_gate_and_the_lifecy
         )
         .await
         .status,
-        401
+        409
     );
     assert_eq!(damaged.stack.calls(), 0);
     damaged.stop().await;
@@ -1461,14 +1552,13 @@ async fn a_lifecycle_lock_that_cannot_be_taken_runs_nothing_and_answers_the_gene
     let file = paths.dir.path().join("a-file");
     std::fs::write(&file, "x").unwrap();
     let (dispatch, log) = logged_at(paths.dir.path(), Some("trace"));
-    let notices = Default::default();
     let valid = cohost_dashboard::recovery::Valid::new();
     let stack = Scripted::ok();
     let opts = Opts {
         stack: stack.clone(),
         ..Opts::default()
     };
-    let (mut deps, _, _) = deps_over(&paths, &opts, &notices, &valid);
+    let (mut deps, _, _) = deps_over(&paths, &opts, &valid);
     let lock_dir = file.join("lock");
     deps.lock = std::sync::Arc::new(cohost_control::lock::LifecycleLock::new(
         cohost_control::lock::LockOptions {

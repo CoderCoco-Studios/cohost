@@ -415,6 +415,39 @@ pub async fn raw_body(
     parse_response(&buf)
 }
 
+/// Takes the control token's verifier out of the store under `data`: the next start runs setup mode (DASH-HOST-SETUP-001).
+pub fn drop_token(data: &Path) {
+    let db = rusqlite::Connection::open(cohost_store::paths::store_file(data)).unwrap();
+    let n = db
+        .execute("DELETE FROM meta WHERE key = 'token_verifier'", [])
+        .unwrap();
+    assert_eq!(n, 1, "the store held a verifier");
+}
+
+/// Sets the control token and finishes setup through setup mode's listener, as the owner session `owner` (a `Cookie` header value):
+/// the server then starts normal mode.
+pub async fn finish_setup(port: u16, owner: &str) {
+    let origin = format!("http://127.0.0.1:{port}");
+    for (path, body) in [
+        ("/setup/token", json!({"token": TOKEN})),
+        ("/setup/finish", json!({})),
+    ] {
+        let r = raw_body(
+            port,
+            "POST",
+            path,
+            &[
+                ("content-type", "application/json"),
+                ("cookie", owner),
+                ("origin", &origin),
+            ],
+            body.to_string().as_bytes(),
+        )
+        .await;
+        assert_eq!(r.status, 200, "{path}: {}", r.text());
+    }
+}
+
 /// Fixes the two invalid keys of the store that `site(true)` breaks, through recovery mode's listener: the server then starts normal mode.
 pub async fn fix_invalid(port: u16) {
     let auth = format!("Bearer {TOKEN}");

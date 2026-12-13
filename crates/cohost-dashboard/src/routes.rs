@@ -191,6 +191,10 @@ async fn route(
     if crate::recovery_routes::is_recovery_route(parts, target) {
         return crate::recovery_routes::handle_recovery(app.clone(), parts, target).await;
     }
+    // Setup is not active in normal mode, and its writes are the owner's alone in every mode (DASH-HOST-SETUP-003, DASH-HOST-SETUP-004).
+    if crate::setup::is_setup_route(parts, target) {
+        return crate::setup::handle_outside_setup(&app.gate, parts).await;
+    }
     let ui = {
         let (dir, name, m, h, t) = (
             app.ui_dir.clone(),

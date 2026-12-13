@@ -1,4 +1,4 @@
-//! The window's session as a pure state machine (DESK-WIN-001, DESK-WIN-006, DESK-UNL-001, DESK-UNL-003, DESK-UNL-006, DESK-UNL-008,
+//! The window's session as a pure state machine (DESK-WIN-001, DESK-WIN-006, DESK-WIN-008, DESK-UNL-001, DESK-UNL-003, DESK-UNL-006, DESK-UNL-008,
 //! DESK-HEAD-001, DESK-HEAD-005, DESK-HEAD-006, DESK-HEAD-008 to DESK-HEAD-010): what the server's modes and the window's fortunes ask
 //! of the app. `Session::step` takes one
 //! input and answers the actions the run loop carries out; it does no I/O, so every rule is tested without a server or a window.
@@ -10,11 +10,13 @@ use cohost_dashboard::recovery::Cause;
 pub enum Mode {
     Normal,
     Recovery(Cause),
+    /// Setup mode: the settings store holds no control token (DASH-HOST-SETUP-001).
+    Setup,
 }
 
 impl Mode {
     /// Whether the server can make a session cookie in this mode: normal mode, and recovery mode with the cause `invalid-settings`
-    /// (DASH-HOST-RCV-028). An app link is made, opened and printed in every mode; where no session can be made it gives the owner
+    /// (DASH-HOST-RCV-028); never setup mode, which has no session key. An app link is made, opened and printed in every mode; where no session can be made it gives the owner
     /// session alone, and so nothing to a browser on another machine.
     pub fn allows_session(self) -> bool {
         matches!(self, Mode::Normal | Mode::Recovery(Cause::Invalid))
@@ -24,6 +26,7 @@ impl Mode {
     /// link gives a browser on another machine a session.
     pub fn only_here(self) -> Option<Screen> {
         match self {
+            Mode::Setup => Some(Screen::Setup),
             Mode::Recovery(_) if !self.allows_session() => Some(Screen::Recovery),
             Mode::Normal | Mode::Recovery(_) => None,
         }
@@ -34,6 +37,7 @@ impl Mode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Recovery,
+    Setup,
 }
 
 impl Screen {
@@ -42,6 +46,9 @@ impl Screen {
         match self {
             Screen::Recovery => {
                 "This link works only in a browser on this machine: it opens the recovery screen."
+            }
+            Screen::Setup => {
+                "This link works only in a browser on this machine: it opens the setup screen."
             }
         }
     }
@@ -55,7 +62,11 @@ pub enum Input {
         cause: Cause,
         address: String,
     },
-    /// The library told the app that normal mode started after recovery mode (DSRV-EMB-008).
+    /// The library told the app that setup mode was entered (DSRV-EMB-026); `address` is the window's address.
+    SetupEntered {
+        address: String,
+    },
+    /// The library told the app that normal mode started after setup mode or recovery mode (DSRV-EMB-008).
     Left,
     /// The start returned normal operation; `address` is the window's address.
     Running {
@@ -119,7 +130,7 @@ pub struct Session {
     ended_early: bool,
     /// What the window's attempt opened on.
     attempted: Option<(Mode, String)>,
-    /// Recovery mode holds, and the two reports that end it have been told or not.
+    /// Setup mode or recovery mode holds, and the two reports that end it for normal mode have been told or not.
     in_recovery: bool,
     left_told: bool,
     running: Option<String>,
@@ -169,7 +180,7 @@ impl Session {
         });
     }
 
-    /// Normal mode follows recovery mode once both reports of it are in: the address is the normal one.
+    /// Normal mode follows setup mode or recovery mode once both reports of it are in: the address is the normal one.
     fn try_leave(&mut self) -> Vec<Action> {
         if !(self.in_recovery && self.left_told && self.running.is_some()) {
             return Vec::new();
@@ -207,28 +218,34 @@ impl Session {
         vec![Action::WarnHeadless { cause }, self.print_line()]
     }
 
+    /// The server reported setup mode, or recovery mode or a change of its cause: the mode holds, and the window, or the terminal
+    /// line, follows it (DESK-WIN-006, DESK-WIN-008, DESK-UNL-006, DESK-HEAD-009).
+    fn entered(&mut self, mode: Mode, address: String) -> Vec<Action> {
+        self.mode = Some(mode);
+        self.address = address.clone();
+        self.in_recovery = true;
+        self.left_told = false;
+        self.running = None;
+        let mut actions = vec![Action::Origin { address }];
+        match self.phase {
+            Phase::Waiting => self.first_ready(&mut actions),
+            Phase::Opening => {}
+            Phase::Windowed => {
+                let load = self.load();
+                actions.push(load);
+            }
+            Phase::Headless => actions.push(self.print_line()),
+        }
+        actions
+    }
+
     /// One input in, the actions out.
+    // @spec DESK-WIN-008
     // @spec DESK-WIN-001, DESK-WIN-004, DESK-WIN-006, DESK-UNL-001, DESK-UNL-003, DESK-HEAD-001, DESK-HEAD-005, DESK-HEAD-006, DESK-HEAD-008, DESK-HEAD-009, DESK-HEAD-010, DESK-UNL-005, DESK-UNL-006, DESK-UNL-007, DESK-UNL-008, DESK-WIN-007
     pub fn step(&mut self, input: Input) -> Vec<Action> {
         match input {
-            Input::Entered { cause, address } => {
-                self.mode = Some(Mode::Recovery(cause));
-                self.address = address.clone();
-                self.in_recovery = true;
-                self.left_told = false;
-                self.running = None;
-                let mut actions = vec![Action::Origin { address }];
-                match self.phase {
-                    Phase::Waiting => self.first_ready(&mut actions),
-                    Phase::Opening => {}
-                    Phase::Windowed => {
-                        let load = self.load();
-                        actions.push(load);
-                    }
-                    Phase::Headless => actions.push(self.print_line()),
-                }
-                actions
-            }
+            Input::Entered { cause, address } => self.entered(Mode::Recovery(cause), address),
+            Input::SetupEntered { address } => self.entered(Mode::Setup, address),
             Input::Running { address } => {
                 if self.in_recovery {
                     self.running = Some(address);

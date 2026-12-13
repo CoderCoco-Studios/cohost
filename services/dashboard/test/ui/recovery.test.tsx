@@ -2,7 +2,7 @@ import "./helpers/dom";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeApp, renderApp, screen, userEvent, waitFor, within } from "./helpers/render";
-import { RecoveryScreen, recoveryState, type RecoveryProblem, type RecoveryState } from "../../ui/src/app/RecoveryScreen";
+import { RecoveryScreen, recoveryState, UNGATED, type RecoveryProblem, type RecoveryState } from "../../ui/src/app/RecoveryScreen";
 
 const none = { set: false, reset: false };
 const PROBLEMS: RecoveryProblem[] = [
@@ -231,21 +231,52 @@ test("a newer store says to update cohost and offers no fix but Check again and 
   assert.deepEqual(screen.getAllByRole("button").map((x) => x.textContent), ["Check again", "Stop the stack"]);
 });
 
+const SENTENCE = "The settings store is too damaged to check a token: it is repaired in the cohost app's window, on the machine cohost runs on.";
+const control = (owner: boolean) => ({ json: { runtime: "compose", advanced: false, unlocked: false, owner } });
+
 // @spec DASH-HOST-RCV-028, DASH-HOST-RCV-013
-test("while the token cannot be checked (gated false) the screen shows the host commands instead of the controls", () => {
-  open({ ...DAMAGED, gated: false, etag: undefined });
-  const host = screen.getByText("Fix this on the host").closest("[role=status]")!;
-  assert.ok(host);
-  for (const c of ["mise run config:restore -- <backup>", "mise run config:import -- <export file>", "mise run config:key -- --restore"]) {
-    assert.ok(within(host as HTMLElement).getByText(c), c);
-  }
-  assert.equal(screen.queryByRole("button", { name: "Restore" }), null);
-  assert.equal(screen.queryByRole("button", { name: "Import" }), null);
-  assert.equal(screen.queryByRole("button", { name: "Reset all failing keys" }), null);
+test("while the token cannot be checked (gated false) a page that is not the owner's shows where the store is repaired in place of the controls, naming no command", async () => {
+  const app = makeApp();
+  app.fetch.on("GET /services/control", control(false));
+  renderApp(<RecoveryScreen initial={{ ...DAMAGED, gated: false, etag: undefined }} reload={() => {}} navigate={() => {}} probe={async () => {}} here={HERE} pollMs={5} />, app);
+  await screen.findByText(SENTENCE);
+  assert.equal(SENTENCE, UNGATED);
+  assert.doesNotMatch(text(), /mise run|cohostctl|config:/);
+  assert.deepEqual(screen.getAllByRole("button").map((x) => x.textContent), ["Check again"]);
+  assert.equal(screen.queryByRole("region", { name: "Restore or import" }), null);
+  assert.equal(app.fetch.calls.filter((c) => c.method !== "GET").length, 0);
+});
+
+// @spec DASH-HOST-RCV-028, DASH-SHELL-OWN-004
+test("while the token cannot be checked the owner's page keeps the controls, and its writes carry the owner session and no bearer", async () => {
+  const app = makeApp();
+  // A token the page holds from an earlier unlock is not sent: a bearer would make the request no owner request.
+  app.rt.access.setToken("control", "a-token-the-page-held-before-0123456789", "tab");
+  app.fetch.on("GET /services/control", control(true));
+  renderApp(<RecoveryScreen initial={{ ...DAMAGED, gated: false, etag: undefined }} reload={() => {}} navigate={() => {}} probe={async () => {}} here={HERE} pollMs={5} />, app);
+  const restore = (await screen.findAllByRole("button", { name: "Restore" }))[0]!;
+  assert.equal(screen.queryByText(SENTENCE), null);
+  assert.ok(screen.getByRole("button", { name: "Import" }));
+  app.fetch.on("POST /recovery/restore", { json: { ok: true, etag: "8", problems: [], valid: true } });
+  await userEvent.click(restore);
+  await screen.findByText("The settings are valid. Starting the dashboard…");
+  assert.equal(app.fetch.callsTo("POST /recovery/restore")[0]!.headers.authorization, undefined);
+});
+
+// @spec DASH-HOST-RCV-028
+test("the owner's Stop of a store whose token cannot be checked carries no bearer either", async () => {
+  const app = makeApp();
+  app.rt.access.setToken("control", "a-token-the-page-held-before-0123456789", "tab");
+  app.fetch.on("GET /services/control", control(true));
+  app.fetch.on("POST /stack/stop", { json: { ok: true, action: "stop" } });
+  renderApp(<RecoveryScreen initial={{ ...DAMAGED, gated: false, etag: undefined }} reload={() => {}} navigate={() => {}} probe={async () => {}} here={HERE} pollMs={5} />, app);
+  await userEvent.click(await screen.findByRole("button", { name: "Stop the stack" }));
+  await screen.findByText("The stack is stopped.");
+  assert.equal(app.fetch.callsTo("POST /stack/stop")[0]!.headers.authorization, undefined);
 });
 
 // @spec DASH-HOST-RCV-021
-test("Stop the stack is always offered, with no control-info read first, and reports its result", async () => {
+test("Stop the stack is offered with no control-info read first, and reports its result", async () => {
   const app = makeApp();
   renderApp(<RecoveryScreen initial={STATE} reload={() => {}} navigate={() => {}} probe={async () => {}} here={HERE} pollMs={5} />, app);
   const stop = screen.getByRole("button", { name: "Stop the stack" });

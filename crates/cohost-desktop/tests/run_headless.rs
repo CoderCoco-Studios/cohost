@@ -311,3 +311,86 @@ async fn without_a_window_a_change_of_the_cause_writes_a_fresh_line_of_that_mode
     assert_eq!(rig.stderr.text().lines().count(), 1, "one warning only");
     assert_eq!(rig.stop_and_finish().await, 0);
 }
+
+// @spec DESK-HEAD-008, DESK-HEAD-009, DESK-HEAD-010, DESK-WIN-008
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_window_in_setup_mode_the_line_is_written_with_the_setup_note_and_a_fresh_one_when_normal_mode_starts()
+ {
+    let mut rig = Rig::new(false);
+    common::drop_token(&rig.data);
+    rig.window
+        .set(|b| b.factory_fails = Some("no display".into()));
+    rig.start(&[]);
+    let out = rig.stdout.until(|t| t.contains("setup screen")).await;
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 2, "{out}");
+    assert!(
+        lines[0].starts_with(&format!(
+            "Unlock this browser: http://127.0.0.1:{}/unlock?n=",
+            rig.port
+        )),
+        "{out}"
+    );
+    assert_eq!(
+        lines[1],
+        "This link works only in a browser on this machine: it opens the setup screen."
+    );
+    assert_eq!(
+        rig.stderr.text().lines().count(),
+        1,
+        "the one warning: {}",
+        rig.stderr.text()
+    );
+    assert!(
+        rig.log_lines()
+            .iter()
+            .all(|l| !l.contains("only in a browser") && !l.contains("unlock?n=")),
+        "{:?}",
+        rig.log_lines()
+    );
+    // On this machine the link gives the owner session and nothing else: setup mode makes no browser session.
+    let links = line_links(&out);
+    let opened = raw(
+        rig.port,
+        "GET",
+        links[0]
+            .strip_prefix(&format!("http://127.0.0.1:{}", rig.port))
+            .unwrap(),
+        &[],
+    )
+    .await;
+    assert_eq!(opened.status, 303, "{}", opened.head);
+    let cookies: Vec<String> = opened
+        .head
+        .lines()
+        .filter_map(|l| {
+            let (name, value) = l.split_once(':')?;
+            name.eq_ignore_ascii_case("set-cookie").then(|| {
+                value
+                    .trim()
+                    .split(';')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string()
+            })
+        })
+        .collect();
+    assert_eq!(cookies.len(), 1, "{cookies:?}");
+    assert!(cookies[0].starts_with("cohost_owner="), "{cookies:?}");
+
+    // Setup is finished with that session: normal mode starts and a fresh line is written, with no note under it.
+    common::finish_setup(rig.port, &cookies[0]).await;
+    let out = rig.stdout.until(|t| t.lines().count() >= 3).await;
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 3, "{out}");
+    assert!(
+        lines[2].starts_with(&format!(
+            "Unlock this browser: http://127.0.0.1:{}/unlock?n=",
+            rig.port
+        )),
+        "{out}"
+    );
+    assert_ne!(lines[2], lines[0]);
+    assert!(!rig.everything().contains(common::TOKEN));
+    assert_eq!(rig.stop_and_finish().await, 0);
+}

@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { openStore, type Store } from "@cohost/store";
 import { reservePort } from "@cohost/testing";
 import { select } from "./recorded.js";
-import { readSection, writeSection } from "./store-raw.js";
+import { dropVerifier, readSection, writeSection } from "./store-raw.js";
 
 /** The environment's choice (`recorded.ts`): whether the recorded files are rewritten from the binary's answers (DSRV-PAR-013, DSRV-PAR-023). */
 export const SELECTION = select(process.env);
@@ -63,6 +63,12 @@ export interface StartOptions {
    * until a request finds the store usable. `startServer` resolves once the unlock line is written and that port accepts connections.
    */
   recovery?: "invalid-settings";
+  /**
+   * Starts the server in setup mode: once the store is seeded, its control-token verifier is removed, so the store can be used and holds no
+   * token, and the server runs setup mode on the stored full-surface port, with no LAN listener, until setup is finished. `startServer`
+   * resolves once the unlock line is written and that port accepts connections.
+   */
+  setup?: true;
 }
 
 /** One request a fake upstream received. */
@@ -225,6 +231,7 @@ export async function startServer(o: StartOptions = {}): Promise<Server> {
   const [voice, tts, ollama] = [await startFake(), await startFake(), await startFake()];
   const [port, lanPort] = [await reservePort(), await reservePort()];
   await seedStore(dataDir, keyFile, { port, lanPort }, o.allowedHosts ?? ALLOWED_HOSTS, o.seed);
+  if (o.setup) dropVerifier(dataDir);
   if (o.recovery === "invalid-settings") {
     const llm = readSection(dataDir, "llm") as Record<string, unknown>;
     writeSection(dataDir, "llm", { ...llm, temperature: 99, retired_key: true });
@@ -297,7 +304,7 @@ export async function startServer(o: StartOptions = {}): Promise<Server> {
       await stop();
       throw new Error(`the server exited during start (${child.exitCode ?? child.signalCode}): ${stderr.join("").slice(-2000)}${stdout.join("\n").slice(-1000)}`);
     }
-    if (unlockLine !== undefined && (await accepts(port)) && (o.recovery !== undefined || (await accepts(lanPort)))) break;
+    if (unlockLine !== undefined && (await accepts(port)) && (o.recovery !== undefined || o.setup === true || (await accepts(lanPort)))) break;
     if (Date.now() > deadline) { await stop(); throw new Error(`the server was not listening within 60 s: ${stderr.join("").slice(-2000)}`); }
     await sleep(10);
   }

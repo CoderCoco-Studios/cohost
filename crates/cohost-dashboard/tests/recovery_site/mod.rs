@@ -10,14 +10,12 @@ use super::common::{Capture, Resp, TOKEN, logged_at, open_store_as, raw};
 use axum::extract::Request;
 use cohost_control::lock::{LifecycleLock, LockOptions};
 use cohost_control::stack::StackResult;
-use cohost_dashboard::access::UnlockLinks;
+use cohost_dashboard::access::{PeerSocket, UnlockLinks};
 use cohost_dashboard::bus::BoxFut;
 use cohost_dashboard::listeners::{
     RecoveryListener, RecoveryListenerOptions, Timeouts, start_recovery_listener_with_app,
 };
-use cohost_dashboard::recovery::{NoticeSink, Recovery, RecoveryDeps, StopAll, Valid};
-use cohost_dashboard::relay::Listener;
-use cohost_dashboard::relay_ws::Peer;
+use cohost_dashboard::recovery::{Recovery, RecoveryDeps, StopAll, Valid};
 use cohost_store::paths::store_file;
 use cohost_store::store::{Profile, Store};
 use serde_json::{Value, json};
@@ -29,6 +27,8 @@ use tracing::instrument::WithSubscriber;
 
 /// The one fake secret every test submits.
 pub const FAKE: &str = "test-value-1";
+/// The local address of the socket a test's handler is told of when `Opts::peer` names the remote one.
+pub const LAN_ADDRESS: &str = "192.168.1.20";
 /// A fake export passphrase.
 pub const FAKE_PASSPHRASE: &str = "test-passphrase-1";
 
@@ -243,7 +243,7 @@ pub struct Opts {
     pub token: bool,
     pub stack: Arc<Scripted>,
     pub bound_port: Option<u16>,
-    /// The peer address the handler is told of instead of the connection's.
+    /// The remote address of the socket the handler is told of instead of the connection's; its local address is `LAN_ADDRESS`.
     pub peer: Option<&'static str>,
     pub timeouts: Timeouts,
     pub allowed_hosts: Vec<String>,
@@ -276,7 +276,6 @@ pub struct Site {
     pub listener: Option<RecoveryListener>,
     pub rec: Arc<Recovery>,
     pub log: Arc<Capture>,
-    pub notices: Arc<Mutex<Vec<String>>>,
     pub valid: Valid,
     pub stack: Arc<Scripted>,
     pub lock_dir: PathBuf,
@@ -284,19 +283,9 @@ pub struct Site {
 }
 
 /// The handler's dependencies over `paths`, with everything it needs under the site's temporary directory.
-pub fn deps_over(
-    paths: &Paths,
-    o: &Opts,
-    notices: &Arc<Mutex<Vec<String>>>,
-    valid: &Valid,
-) -> (RecoveryDeps, PathBuf, PathBuf) {
+pub fn deps_over(paths: &Paths, o: &Opts, valid: &Valid) -> (RecoveryDeps, PathBuf, PathBuf) {
     let lock_dir = paths.dir.path().join("lock");
     let ui_dir = paths.dir.path().join("no-ui");
-    let sink = |n: &Arc<Mutex<Vec<String>>>| {
-        let n = n.clone();
-        Arc::new(move |t: &str| n.lock().unwrap().push(t.to_string()))
-            as Arc<dyn Fn(&str) + Send + Sync>
-    };
     let deps = RecoveryDeps {
         data_dir: paths.data.clone(),
         key_file: paths.key.clone(),
@@ -313,11 +302,6 @@ pub fn deps_over(
             now: None,
         })),
         stack: o.stack.clone(),
-        notice: NoticeSink {
-            is_tty: false,
-            write: sink(notices),
-            warn: sink(notices),
-        },
         on_valid: valid.hook(),
     };
     (deps, lock_dir, ui_dir)
@@ -335,17 +319,19 @@ impl Site {
     pub async fn start_over(paths: Paths, o: Opts) -> Site {
         // The most verbose level, so the secrecy assertions read every line the server can write.
         let (dispatch, log) = logged_at(paths.dir.path(), Some("trace"));
-        let notices = Arc::new(Mutex::new(Vec::new()));
         let valid = Valid::new();
-        let (deps, lock_dir, ui_dir) = deps_over(&paths, &o, &notices, &valid);
+        let (deps, lock_dir, ui_dir) = deps_over(&paths, &o, &valid);
         let rec = Recovery::new(deps);
         let mut router = rec.router();
         if let Some(addr) = o.peer {
             router = router.layer(tower::util::MapRequestLayer::new(
                 move |mut req: Request| {
-                    req.extensions_mut().insert(Peer {
-                        listener: Listener::Full,
-                        address: Some(addr.to_string()),
+                    // The socket's two addresses as the listener attaches them (DSRV-OWN-002): the remote one named, the local one
+                    // the address the machine has on its LAN.
+                    req.extensions_mut().insert(PeerSocket {
+                        remote: Some(format!("{addr}:5555").parse().unwrap()),
+                        local: Some(format!("{LAN_ADDRESS}:3000").parse().unwrap()),
+                        lan: false,
                     });
                     req
                 },
@@ -381,7 +367,6 @@ impl Site {
             paths,
             rec,
             log,
-            notices,
             valid,
             stack: o.stack,
             lock_dir,
@@ -401,6 +386,28 @@ impl Site {
 
     pub async fn state(&self) -> Value {
         json_of(&self.get("/recovery").await)
+    }
+
+    /// `POST /recovery/<op>` as the owner's page sends it: an owner session under the handler's key, the page's own origin, no token.
+    pub async fn post_as_owner(&self, op: &str, body: &Value) -> Resp {
+        let (cookie, origin) = self.owner();
+        self.post_with(
+            op,
+            body.to_string().as_bytes(),
+            &[("cookie", &cookie), ("origin", &origin)],
+        )
+        .await
+    }
+
+    /// The `Cookie` and `Origin` header values of an owner request.
+    pub fn owner(&self) -> (String, String) {
+        (
+            format!(
+                "cohost_owner={}",
+                cohost_dashboard::access::new_owner_session(&super::common::owner_key()).unwrap()
+            ),
+            format!("http://127.0.0.1:{}", self.port),
+        )
     }
 
     /// `POST /recovery/<op>` with the control token and a JSON body.

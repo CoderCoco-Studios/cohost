@@ -130,6 +130,22 @@ fn usable() -> Rig {
     )
 }
 
+/// A store the start can use that holds no control token, on free ports: the start runs setup mode over it.
+fn untokened() -> Rig {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store_as(dir.path(), None, true, Profile::Dashboard);
+    let ports = point_at_free_ports(&mut store.lock().unwrap());
+    drop(store);
+    rig_over(
+        Paths {
+            data: dir.path().join("data"),
+            key: dir.path().join("key/master.key"),
+            dir,
+        },
+        ports,
+    )
+}
+
 /// A store that `check_store` finds a problem with, on free ports.
 fn damaged(cause: Cause) -> Rig {
     let ports = Arc::new(Mutex::new((0u16, 0u16)));
@@ -222,7 +238,8 @@ impl Rig {
             on_recovery: Some(Arc::new(move |notice| {
                 // Whether the address that a notice names accepts a connection at the moment the caller is told: the listener is bound.
                 let address = match &notice {
-                    RecoveryNotice::Entered { address, .. } => *address,
+                    RecoveryNotice::Entered { address, .. }
+                    | RecoveryNotice::Setup { address, .. } => *address,
                     RecoveryNotice::Left => SocketAddr::from(([127, 0, 0, 1], port)),
                 };
                 let reachable = std::net::TcpStream::connect(address).is_ok();
@@ -1176,6 +1193,7 @@ async fn a_hook_that_waits_for_a_request_to_the_recovery_listener_does_not_deadl
                 c.read_to_string(&mut answer).unwrap();
                 answer.lines().next().unwrap_or("").to_string()
             }
+            RecoveryNotice::Setup { .. } => "setup".into(),
             RecoveryNotice::Left => "left".into(),
         };
         let _ = tx.send(told);
@@ -1508,4 +1526,135 @@ async fn an_owner_session_made_in_recovery_mode_is_valid_in_the_normal_mode_that
     // The key is in no line of the log or the output, and neither is an owner session.
     let value = owner.strip_prefix("cohost_owner=").unwrap();
     assert!(!rig.log.text().contains(value) && !rig.out.text().contains(value));
+}
+
+// ------------------------------------------------------------------------------------------------------------------- DSRV-EMB-026
+
+// @spec DSRV-EMB-026, DSRV-EMB-025, DSRV-EMB-023, DSRV-OWN-001, DASH-SHELL-OWN-001, DASH-SHELL-OWN-002, DASH-HOST-SETUP-001
+#[tokio::test]
+async fn the_caller_is_told_of_setup_mode_with_its_address_gets_app_links_alone_and_is_told_when_it_is_left()
+ {
+    let rig = Arc::new(untokened());
+    let (mut o, _t, mut notices) = rig.start_options();
+    o.options.app_handler = Some(echo_path());
+    let starting = tokio::spawn(start_dashboard(o));
+    let told = notices.next().await;
+    let RecoveryNotice::Setup { address, unlocker } = told.notice else {
+        panic!("not setup mode: {:?}", told.notice);
+    };
+    assert_eq!(
+        address,
+        format!("127.0.0.1:{}", rig.port).parse().unwrap(),
+        "the bound address"
+    );
+    assert!(told.reachable, "told once the listener is bound");
+    assert!(rig.lan_port_is_free(), "no LAN listener");
+    // Setup mode can make no session, so no ordinary link; an app link gives the owner cookie alone.
+    assert_eq!(unlocker.link(), Err(UnlockRefused::Setup));
+    assert_eq!(unlocker.unused_nonces(), 0, "a refusal makes no nonce");
+    let link = unlocker.app_link().unwrap();
+    assert!(
+        link.starts_with(&format!("http://127.0.0.1:{}/unlock?n=", rig.port)),
+        "{link}"
+    );
+    let opened = get(rig.port, &path_of(&link)).await;
+    assert_eq!(opened.status, 303);
+    let cookies = opened.all("set-cookie");
+    assert_eq!(cookies.len(), 1, "{cookies:?}");
+    let owner = owner_of(&opened).expect("the owner cookie");
+    assert!(unlocker.redeemed(&link));
+    assert!(is_owner(rig.port, &owner).await);
+    let revoked = unlocker.app_link().unwrap();
+    unlocker.revoke(&revoked);
+    assert_eq!(get(rig.port, &path_of(&revoked)).await.status, 400);
+    // The caller's handler has the paths under /app/ in setup mode too.
+    let r = get(rig.port, "/app/identity").await;
+    assert_eq!((r.status, r.text().as_str()), (200, "/app/identity"));
+    assert_eq!(get(rig.port, "/anything").await.status, 503);
+    assert_eq!(
+        rig.out.text(),
+        "",
+        "the library prints nothing in setup mode"
+    );
+
+    let origin = format!("http://127.0.0.1:{}", rig.port);
+    for (path, body) in [
+        ("/setup/token", json!({"token": TOKEN})),
+        ("/setup/finish", json!({})),
+    ] {
+        let r = raw(
+            rig.port,
+            "POST",
+            path,
+            &[
+                ("content-type", "application/json"),
+                ("cookie", &owner),
+                ("origin", &origin),
+            ],
+            body.to_string().as_bytes(),
+        )
+        .await;
+        assert_eq!(r.status, 200, "{path}: {}", r.text());
+    }
+    let left = notices.next().await;
+    assert!(
+        matches!(left.notice, RecoveryNotice::Left),
+        "{:?}",
+        left.notice
+    );
+    let Started::Running(running) = starting.await.unwrap() else {
+        panic!("{}", rig.log.text());
+    };
+    assert_eq!(unlocker.app_link(), Err(UnlockRefused::Ended));
+    // One owner key serves the run: the session made in setup mode is the owner's in normal mode.
+    assert!(is_owner(rig.port, &owner).await);
+    assert!(!rig.log.text().contains(TOKEN) && !rig.out.text().contains(TOKEN));
+    running.handle.stop().await;
+}
+
+// @spec DSRV-EMB-026, DASH-HOST-SETUP-005
+#[tokio::test]
+async fn a_store_that_fails_its_check_after_setup_is_told_as_recovery_mode_entered_in_place_of_left()
+ {
+    let rig = Arc::new(untokened());
+    let (o, trigger, mut notices) = rig.start_options();
+    let starting = tokio::spawn(start_dashboard(o));
+    let RecoveryNotice::Setup { unlocker, .. } = notices.next().await.notice else {
+        panic!("not setup mode");
+    };
+    let owner = owner_of(&get(rig.port, &path_of(&unlocker.app_link().unwrap())).await).unwrap();
+    let origin = format!("http://127.0.0.1:{}", rig.port);
+    let post = |path: &'static str, body: Value| {
+        let (owner, origin, port) = (owner.clone(), origin.clone(), rig.port);
+        async move {
+            raw(
+                port,
+                "POST",
+                path,
+                &[
+                    ("content-type", "application/json"),
+                    ("cookie", &owner),
+                    ("origin", &origin),
+                ],
+                body.to_string().as_bytes(),
+            )
+            .await
+        }
+    };
+    assert_eq!(
+        post("/setup/token", json!({"token": TOKEN})).await.status,
+        200
+    );
+    raw_section(&rig.paths.data, "llm", &json!({"temperature": 99}));
+    assert_eq!(post("/setup/finish", json!({})).await.status, 200);
+    let next = notices.next().await;
+    let RecoveryNotice::Entered { cause, address, .. } = next.notice else {
+        panic!("not an entry: {:?}", next.notice);
+    };
+    assert_eq!(cause, Rc::Invalid);
+    assert_eq!(address.port(), rig.port);
+    assert!(next.reachable);
+    assert_eq!(unlocker.app_link(), Err(UnlockRefused::Ended));
+    trigger.fire();
+    stopped(starting.await.unwrap());
 }

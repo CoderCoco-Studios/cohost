@@ -1,9 +1,9 @@
 //! The library's start path (dashboard-server slice 7b, DSRV-START-001 to -012, DSRV-PROC-002 to -004): the normal start,
-//! recovery mode's start and the process's shutdown.
+//! recovery mode's start, setup mode's and the process's shutdown.
 //!
 //! The start checks the settings store, opens it when it can, builds the log from its `logging` section, refuses a `CONTROL_TOKEN` in
-//! the environment and a store with no verifier, runs config recovery mode while the check finds problems, applies the personality
-//! outbox, takes the day's backup and starts normal operation (`server::start`). Every default of the process is a value its caller
+//! the environment, runs config recovery mode while the check finds problems and setup mode while a usable store holds no token
+//! verifier, applies the personality outbox, takes the day's backup and starts normal operation (`server::start`). Every default of the process is a value its caller
 //! may name; in a test run none is resolved (`locations`).
 use crate::access::{OwnerKey, UnlockLinks, unlock_base, unlock_line, unlock_url};
 use crate::args::DashboardFlags;
@@ -14,6 +14,7 @@ use crate::embed::{
 };
 use crate::listeners::{
     RecoveryListener, RecoveryListenerOptions, Timeouts, start_recovery_listener_with_app,
+    start_setup_listener,
 };
 use crate::locations::{
     Given, Locations, Surroundings, armed, resolve_locations, test_run_of, unnamed_bus,
@@ -24,6 +25,7 @@ use crate::recovery::{
     recovery_address,
 };
 use crate::server::{Handle, Log, Options, StartError, start_with_owner};
+use crate::setup::{Setup, SetupDeps};
 use crate::stack::{StackConfig, StackContext, lossy_env};
 use cohost_control::deliveries::control_token_refusal;
 use cohost_control::lock::{LifecycleLock, LockOptions};
@@ -214,8 +216,8 @@ pub struct StartOptions {
     pub shutdown: Option<Shutdown>,
     /// Where the store's warnings go; the terminal (`options.out`) when absent.
     pub notice: Option<NoticeSink>,
-    /// Told when config recovery mode is entered or its cause changes, and when normal mode starts after it (DSRV-EMB-007,
-    /// DSRV-EMB-008).
+    /// Told when setup mode is entered, when config recovery mode is entered or its cause changes, and when normal mode starts after
+    /// either (DSRV-EMB-007, DSRV-EMB-008, DSRV-EMB-026).
     pub on_recovery: Option<RecoveryNotify>,
 }
 
@@ -390,8 +392,6 @@ fn store_text(e: &StoreError) -> String {
     format!("StoreError: {}", e.message)
 }
 
-const NO_VERIFIER: &str = "the settings store holds no control token: run mise run config:token (or mise run config:token -- --stdin with your own) and keep the token in your password manager";
-
 /// What config recovery mode's Stop does when the start was given no stack.
 struct NoStack;
 
@@ -460,7 +460,6 @@ struct Recover<'a> {
     flags: &'a DashboardFlags,
     loc: &'a Locations,
     problems: &'a [StoreProblem],
-    notice: NoticeSink,
     out: &'a Arc<dyn TerminalOut>,
     stack: Arc<dyn StopAll>,
     timeouts: Timeouts,
@@ -513,7 +512,6 @@ async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
             now: None,
         })),
         stack: r.stack.clone(),
-        notice: r.notice.clone(),
         on_valid: valid.hook(),
     });
     let listener: RecoveryListener = match start_recovery_listener_with_app(
@@ -673,10 +671,175 @@ async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
     end
 }
 
+// ----------------------------------------------------------------------------------------------------------------- setup
+
+#[allow(clippy::large_enum_variant)]
+enum SetupEnd {
+    /// `POST /setup/finish` was answered.
+    Finished,
+    /// A shutdown ended the run, or the mode could not start; the start ends with it.
+    End(Started),
+}
+
+struct SetUp<'a> {
+    lines: &'a Lines,
+    dispatch: &'a Dispatch,
+    flags: &'a DashboardFlags,
+    loc: &'a Locations,
+    timeouts: Timeouts,
+    shutdown: &'a mut Option<Shutdown>,
+    app: Option<AppHandler>,
+    notify: Option<NoticeQueue>,
+    /// The run's owner key, the one every mode's handler is given (DSRV-OWN-001).
+    owner: OwnerKey,
+}
+
+/// Runs setup mode: one listener, bound as config recovery mode binds its own, with the setup routes, until `POST /setup/finish` is
+/// answered (or the shutdown, or a port that cannot be bound). No LAN listener, bus, heartbeat, feed or stack probe is started.
+// @spec DSRV-START-003, DSRV-START-025, DSRV-EMB-025, DSRV-EMB-026, DSRV-OWN-001, DASH-HOST-SETUP-001, DASH-HOST-SETUP-010, STORE-APP-002
+async fn run_setup(r: SetUp<'_>) -> SetupEnd {
+    let bind = r
+        .flags
+        .host
+        .clone()
+        .unwrap_or_else(|| "127.0.0.1".to_string());
+    let links = Arc::new(UnlockLinks::new());
+    let data = r.loc.data_dir.clone();
+    let peek = blocking(move || peek_store(&data)).await.ok().flatten();
+    let address = recovery_address(peek.as_ref());
+    let key_file = match &r.loc.key_file {
+        Some(k) => k.clone(),
+        None => match default_key_file() {
+            Ok(k) => k,
+            Err(e) => {
+                let why = format!("the dashboard cannot start: {}", e.message);
+                r.lines.fatal(&why);
+                return SetupEnd::End(Started::Failed(StartFailure::of(why)));
+            }
+        },
+    };
+    let finished = Valid::new();
+    let setup = Setup::new(SetupDeps {
+        data_dir: r.loc.data_dir.clone(),
+        key_file,
+        ui_dir: r.loc.ui_dir.clone(),
+        advanced: r.flags.advanced,
+        bound_port: Some(address.port),
+        links: links.clone(),
+        owner: r.owner.clone(),
+        on_finish: finished.hook(),
+    });
+    let listener: RecoveryListener = match start_setup_listener(
+        RecoveryListenerOptions {
+            router: setup.router(),
+            bind: bind.clone(),
+            port: address.port,
+            allowed_hosts: address.allowed_hosts.clone(),
+            timeouts: r.timeouts,
+        },
+        r.app.clone(),
+    )
+    .with_subscriber(r.dispatch.clone())
+    .await
+    {
+        Ok(l) => l,
+        Err(e) => {
+            let why = if address.from_store {
+                String::new()
+            } else {
+                format!(
+                    "; the stored dashboard section could not be used, so the default port {} was used: free that port",
+                    address.port
+                )
+            };
+            r.lines.fatal(&format!("{e}{why}"));
+            return SetupEnd::End(Started::Failed(StartFailure::binding(vec![e], &why)));
+        }
+    };
+    let ip = listener.addr.ip();
+    let host = if ip.is_ipv6() {
+        format!("[{ip}]")
+    } else {
+        ip.to_string()
+    };
+    let url = format!("http://{host}:{}", listener.addr.port());
+    tracing::dispatcher::with_default(r.dispatch, || {
+        tracing::warn!(
+            url = %url,
+            "setup mode: no control token is set; finish setup in the app's window"
+        );
+    });
+    let base = unlock_base(&bind, listener.addr.port());
+    links.set_base(base.clone());
+    // The caller is told once the listener is bound, with a means to ask for an app link (DSRV-EMB-026, DSRV-EMB-025). The unlocker
+    // holds this run weakly and refuses once the run has ended; an ordinary link is refused, setup mode having no session to give.
+    if let Some(notify) = &r.notify {
+        let unlocker = {
+            let (run, issuing, base) = (Arc::downgrade(&setup), links.clone(), base.clone());
+            let held = run.clone();
+            Unlocker::new(
+                || Err(UnlockRefused::Setup),
+                move || {
+                    let setup = run
+                        .upgrade()
+                        .filter(|s| !s.ended())
+                        .ok_or(UnlockRefused::Ended)?;
+                    let nonce = issuing
+                        .issue_app()
+                        .map_err(|e| UnlockRefused::Random(e.to_string()))?;
+                    // The run may have ended while the nonce was made: no link is handed out then, and the nonce is dropped.
+                    if setup.ended() {
+                        issuing.revoke(&nonce);
+                        return Err(UnlockRefused::Ended);
+                    }
+                    Ok(unlock_url(&base, &nonce))
+                },
+                {
+                    let links = links.clone();
+                    move || {
+                        held.upgrade()
+                            .filter(|s| !s.ended())
+                            .map_or(0, |_| links.unused())
+                    }
+                },
+                {
+                    let links = links.clone();
+                    move |link: &str| {
+                        crate::access::nonce_of_link(link).is_some_and(|n| links.redeemed(n))
+                    }
+                },
+                {
+                    let links = links.clone();
+                    move |link: &str| {
+                        if let Some(n) = crate::access::nonce_of_link(link) {
+                            links.revoke(n);
+                        }
+                    }
+                },
+            )
+        };
+        let (address, run) = (listener.addr, Arc::downgrade(&setup));
+        // A notice still queued when the run has ended is dropped.
+        notify.push(Box::new(move |notify| {
+            if run.upgrade().is_some_and(|s| !s.ended()) {
+                notify(RecoveryNotice::Setup { address, unlocker });
+            }
+        }));
+    }
+    let end = tokio::select! {
+        () = finished.wait() => SetupEnd::Finished,
+        signal = wait_for(r.shutdown) => SetupEnd::End(Started::Stopped(signal)),
+    };
+    // The listener and every connection of it are closed before the start goes on (DASH-HOST-SETUP-005, DSRV-START-025).
+    listener.stop().await;
+    setup.end();
+    end
+}
+
 // ----------------------------------------------------------------------------------------------------------------- the start
 
 /// The dashboard's start (DSRV-START-001 to -012): see the module.
-// @spec DSRV-EMB-006, DSRV-EMB-008, DSRV-EMB-009, DSRV-EMB-015, DSRV-EMB-016, DSRV-EMB-017, DSRV-START-001, DSRV-START-002, DSRV-START-003, DSRV-START-004, DSRV-START-005, DSRV-START-011, DSRV-START-013, DSRV-START-014, DSRV-START-015, DSRV-START-016, DSRV-START-017, DSRV-START-018, DSRV-START-019, DSRV-PROC-004, DSRV-PROC-012, DSRV-PROC-013, DSRV-LOC-001, DSRV-LOC-002, DSRV-LOC-003, DSRV-LOC-005, DSRV-LOC-014, DSRV-LOC-019, DSRV-LOC-020, DASH-SRV-HTTP-016, DASH-SRV-CTRL-002, DASH-HOST-RCV-001, DASH-HOST-RCV-011, STORE-PKG-003, STORE-TOK-005, STORE-OUT-002, STORE-DB-008
+// @spec DSRV-EMB-006, DSRV-EMB-008, DSRV-EMB-009, DSRV-EMB-015, DSRV-EMB-016, DSRV-EMB-017, DSRV-START-001, DSRV-START-002, DSRV-START-003, DSRV-START-004, DSRV-START-005, DSRV-START-011, DSRV-START-013, DSRV-START-014, DSRV-START-015, DSRV-START-016, DSRV-START-017, DSRV-START-018, DSRV-START-019, DSRV-PROC-004, DSRV-PROC-012, DSRV-PROC-013, DSRV-LOC-001, DSRV-LOC-002, DSRV-LOC-003, DSRV-LOC-005, DSRV-LOC-014, DSRV-LOC-019, DSRV-LOC-020, DASH-SRV-HTTP-016, DASH-SRV-CTRL-002, DASH-HOST-RCV-001, DASH-HOST-RCV-011, DASH-HOST-SETUP-001, DASH-HOST-SETUP-005, STORE-APP-002, STORE-PKG-003, STORE-TOK-005, STORE-OUT-002, STORE-DB-008
 pub async fn start_dashboard(o: StartOptions) -> Started {
     let StartOptions {
         mut options,
@@ -788,54 +951,109 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
             &format!("{refusal}; unset it once the token is in your password manager"),
         );
     }
-    match store.as_ref().map(Store::has_verifier) {
-        Some(Ok(false)) => return fail(&lines, store, NO_VERIFIER),
-        Some(Err(e)) => return fail(&lines, store, &store_text(&e)),
-        _ => {}
-    }
-
-    let reopened = store.is_none();
-    let mut recovered = false;
-    // The caller's notices, in order, on one thread of their own (DSRV-EMB-007, DSRV-EMB-008).
+    // The log is built from the store's own `logging` section once the store can be used (DSRV-START-001).
+    let mut log_from_defaults = store.is_none();
+    let mut left_a_mode = false;
+    // The caller's notices, in order, on one thread of their own (DSRV-EMB-007, DSRV-EMB-008, DSRV-EMB-026).
     let notices = on_recovery.clone().map(NoticeQueue::start);
-    while !problems.is_empty() {
-        for p in &problems {
-            lines.error(&format!(
-                "{}: {}{}",
-                p.cause,
-                p.path.as_ref().map_or(String::new(), |p| format!("{p}: ")),
-                p.message
-            ));
+    // Config recovery mode while the check finds problems, setup mode while a usable store holds no token verifier, in whatever order
+    // the store's state asks for them: a recovery that restores a backup older than its token leads to setup, and a setup finished
+    // over a store that has since been broken leads to recovery (DSRV-START-003, DASH-HOST-SETUP-005).
+    let mut store = loop {
+        if !problems.is_empty() {
+            drop(store.take());
+            for p in &problems {
+                lines.error(&format!(
+                    "{}: {}{}",
+                    p.cause,
+                    p.path.as_ref().map_or(String::new(), |p| format!("{p}: ")),
+                    p.message
+                ));
+            }
+            let stop = match recovery_stop(&stack, &loc, flags.advanced) {
+                Ok(s) => s,
+                Err(why) => return fail(&lines, None, &why),
+            };
+            let end = run_recovery(Recover {
+                lines: &lines,
+                dispatch: &dispatch,
+                flags: &flags,
+                loc: &loc,
+                problems: &problems,
+                out: &out,
+                stack: stop,
+                timeouts,
+                shutdown: &mut shutdown,
+                withhold_unlock_line: options.withhold_unlock_line,
+                app: options.app_handler.clone(),
+                notify: notices.clone(),
+                owner: owner.clone(),
+            })
+            .await;
+            match end {
+                RecoveryEnd::End(ended) => return ended,
+                RecoveryEnd::Valid => left_a_mode = true,
+            }
+            let w = at.clone();
+            problems = match blocking(move || check_store(&w.opts())).await {
+                Ok(Ok(p)) => p,
+                Ok(Err(e)) => return crash(&lines, &store_text(&e)),
+                Err(e) => return crash(&lines, &e),
+            };
+            continue;
         }
-        let data = loc.data_dir.clone();
-        let peek = blocking(move || peek_store(&data)).await.ok().flatten();
-        if peek.as_ref().is_some_and(|p| p.verifier.is_none()) {
-            return fail(&lines, None, NO_VERIFIER);
-        }
-        let stop = match recovery_stop(&stack, &loc, flags.advanced) {
-            Ok(s) => s,
-            Err(why) => return fail(&lines, None, &why),
+        let open = match store.take() {
+            Some(s) => s,
+            None => {
+                let w = at.clone();
+                match blocking(move || Store::open(&w.opts())).await {
+                    Ok(Ok(s)) => s,
+                    Ok(Err(e)) => return crash(&lines, &store_text(&e)),
+                    Err(e) => return crash(&lines, &e),
+                }
+            }
         };
-        let end = run_recovery(Recover {
+        // Recovery mode made the store usable: the log reads the store's own `logging` section from here on (DSRV-START-001).
+        if log_from_defaults {
+            log_from_defaults = false;
+            if matches!(options.log, Log::Process) {
+                dispatch = dispatch_of(
+                    &options.log,
+                    logging_of(Some(&open)).as_ref(),
+                    &loc.data_dir,
+                    &out,
+                    true,
+                    true,
+                );
+                lines = Lines(dispatch.clone());
+            }
+        }
+        match open.has_verifier() {
+            Ok(true) => break open,
+            Ok(false) => {}
+            Err(e) => return fail(&lines, Some(open), &store_text(&e)),
+        }
+        // A store that can be used and holds no control token is not a failure: setup mode, whose handler opens the store for each
+        // request, runs until the owner finishes it, and then the store is checked again (DSRV-START-003).
+        drop(open);
+        if let Some(ended) = stop_requested(&mut shutdown) {
+            return ended;
+        }
+        let end = run_setup(SetUp {
             lines: &lines,
             dispatch: &dispatch,
             flags: &flags,
             loc: &loc,
-            problems: &problems,
-            notice: notice.clone(),
-            out: &out,
-            stack: stop,
             timeouts,
             shutdown: &mut shutdown,
-            withhold_unlock_line: options.withhold_unlock_line,
             app: options.app_handler.clone(),
             notify: notices.clone(),
             owner: owner.clone(),
         })
         .await;
         match end {
-            RecoveryEnd::End(ended) => return ended,
-            RecoveryEnd::Valid => recovered = true,
+            SetupEnd::End(ended) => return ended,
+            SetupEnd::Finished => left_a_mode = true,
         }
         let w = at.clone();
         problems = match blocking(move || check_store(&w.opts())).await {
@@ -843,34 +1061,7 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
             Ok(Err(e)) => return crash(&lines, &store_text(&e)),
             Err(e) => return crash(&lines, &e),
         };
-    }
-    if store.is_none() {
-        let w = at.clone();
-        match blocking(move || Store::open(&w.opts())).await {
-            Ok(Ok(s)) => store = Some(s),
-            Ok(Err(e)) => return crash(&lines, &store_text(&e)),
-            Err(e) => return crash(&lines, &e),
-        }
-    }
-    let mut store = store.expect("the store is open once the check finds no problem");
-    // A recovery import into a new store, or a restore of a backup taken before the token was set, can leave no verifier.
-    match store.has_verifier() {
-        Ok(true) => {}
-        Ok(false) => return fail(&lines, Some(store), NO_VERIFIER),
-        Err(e) => return fail(&lines, Some(store), &store_text(&e)),
-    }
-    // Recovery mode made the store usable: the log reads the store's own `logging` section from here on (DSRV-START-001).
-    if reopened && matches!(options.log, Log::Process) {
-        dispatch = dispatch_of(
-            &options.log,
-            logging_of(Some(&store)).as_ref(),
-            &loc.data_dir,
-            &out,
-            true,
-            true,
-        );
-        lines = Lines(dispatch.clone());
-    }
+    };
 
     if let Some(ended) = stop_requested(&mut shutdown) {
         return ended;
@@ -923,8 +1114,8 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
     options.stack = stack.as_ref().map(|f| f());
     match start_with_owner(options, owner).await {
         Ok(handle) => {
-            // Told once normal mode's listeners are bound, and only when recovery mode ran (DSRV-EMB-008).
-            if recovered && let Some(queue) = &notices {
+            // Told once normal mode's listeners are bound, and only when setup mode or recovery mode ran (DSRV-EMB-008, DSRV-EMB-026).
+            if left_a_mode && let Some(queue) = &notices {
                 queue.push(Box::new(|notify| notify(RecoveryNotice::Left)));
             }
             Started::Running(Running { handle, shutdown })
@@ -955,7 +1146,7 @@ fn crash(lines: &Lines, err: &str) -> Started {
 }
 
 /// A refusal of the start: logged at `fatal` as `the dashboard cannot start: <message>`, the store (when open) closed, and reported to
-/// the caller (DSRV-START-002, DSRV-START-003, DSRV-LOC-002, DSRV-LOC-020).
+/// the caller (DSRV-START-002, DSRV-LOC-002, DSRV-LOC-020).
 fn fail(lines: &Lines, store: Option<Store>, message: &str) -> Started {
     let why = format!("the dashboard cannot start: {message}");
     lines.fatal(&why);

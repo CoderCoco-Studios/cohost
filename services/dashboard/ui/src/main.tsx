@@ -15,7 +15,9 @@ import "./styles/tools.css";
 import "./styles/recovery.css";
 import "./styles/narrow.css";
 import { App } from "./app/App";
-import { RecoveryScreen, recoveryState } from "./app/RecoveryScreen";
+import { RecoveryScreen } from "./app/RecoveryScreen";
+import { SetupScreen } from "./app/SetupScreen";
+import { firstMode } from "./app/firstMode";
 import { isSinkLocation } from "./app/SinkView";
 import { AppProviders } from "./app/providers";
 import { createXtermTerminal } from "./app/xterm";
@@ -26,12 +28,13 @@ const sink = isSinkLocation(location.search);
 const runtime = createRuntime({ sink, createTerminal: createXtermTerminal });
 const root = createRoot(document.getElementById("root")!);
 
-// The page asks whether the dashboard is in config recovery mode before the feed socket opens (DASH-HOST-RCV-013).
-void (sink ? Promise.resolve(null) : recoveryState(runtime.api)).then((recovery) => {
+// The page asks which mode the dashboard is in before the feed socket opens (DASH-HOST-SETUP-006, DASH-HOST-RCV-013): the
+// screen of setup mode or of config recovery mode takes the place of the shell and opens no socket.
+void firstMode(runtime.api, sink).then((first) => {
   root.render(
     <StrictMode>
-      <AppProviders runtime={runtime} startFeed={!recovery}>
-        {recovery ? <RecoveryScreen initial={recovery} /> : <App sink={sink} />}
+      <AppProviders runtime={runtime} startFeed={!first}>
+        {first?.mode === "setup" ? <SetupScreen initial={first.state} /> : first?.mode === "recovery" ? <RecoveryScreen initial={first.state} /> : <App sink={sink} />}
       </AppProviders>
     </StrictMode>,
   );

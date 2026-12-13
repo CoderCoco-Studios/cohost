@@ -86,7 +86,7 @@ arrows:
     blockedBy: [config, event-bus, control-plane, dashboard/server, dashboard/shell, dashboard/settings, dashboard/body, shared-runtime]
     detail: module-contract.md
     next: "65 specs: 63 [x], 2 [ ], 0 [D]. Open: MOD-TEST-007 and -008, the live-stack tools run, which needs Docker (owner hands-on check, #330)."
-    drift: null
+    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design (MOD-TEST-007's test data folder); specs and code follow in the same stack."
 
 
   config:
@@ -450,7 +450,7 @@ arrows:
     blockedBy: [config, event-bus, control-plane, settings-store, shared-runtime]
     detail: dashboard/server.md
     next: "96 specs: 96 [x], 0 [ ], 0 [D]. Open: none."
-    drift: null
+    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design (the docs directory per layout, DASH-SRV-DOCS-001); specs and code follow in the same stack."
 
   dashboard/host:
     status: MAPPED

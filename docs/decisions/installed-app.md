@@ -90,7 +90,7 @@ The existing data under a checkout is not migrated: cohost is pre-alpha. The own
 
 ### Compose
 
-Compose runs from a copy of its files in the data folder (below), as its project directory, with the files named relative to it. The bind mounts that point at data (`./data/logs` and the rest) name the data folder through a variable the app sets on every Compose command (for example `COHOST_DATA_DIR`), so the same Compose file works whatever the two folders are.
+Compose runs from a copy of its files in the data folder (below), as its project directory, with the files named relative to it. The bind mounts that point at data (the logs folder and the rest) name the data folder through a variable the app sets on every Compose command (for example `COHOST_DATA_DIR`), so the same Compose file works whatever the two folders are.
 
 No container mounts a path inside the resources folder. An AppImage's resources live in a mount or an unpacked cache whose path changes on every start and that the Docker daemon may not be able to read, and the stack outlives the app (DESK-PROC-005), so a container bound to the old path would break. Before every Compose command the app copies the Compose files and the container files from the resources into `<data>/runtime/<version>/` (rewriting them when that version's copy is missing or differs) and runs Compose from that copy. Build contexts are sent by the Compose client, so they are read from the copy too.
 
@@ -104,7 +104,7 @@ Service images:
 ### Launch, Rebuild and versions in an install
 
 - **Launch** in an install pulls the published images it does not have and starts the stack; the stack card reports the pull as its own phase, as it reports a build in a checkout.
-- **Rebuild** in an install pulls the published images again and recreates their containers, and builds the three locally built engine images as now. In a checkout it is unchanged.
+- **Rebuild** in an install pulls the published images again, recreates the containers whose image changed, and builds the three locally built engine images as now. In a checkout it is unchanged.
 - **A stack from another version.** The stack keeps running when the app quits (DESK-PROC-005), so after the app is updated the running containers can be of the previous version. Every cohost image carries its version as a label. When the app starts, or attaches to a running stack, and a cohost container's version differs from the app's, the stack card says so and offers Launch, which recreates the stack on the app's version. The app does not recreate it unasked.
 
 ### Publishing images

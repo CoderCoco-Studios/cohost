@@ -1,5 +1,5 @@
 //! The Rust half of the differential test of the build log's terminal (DSRV-TERM-001, DSRV-TERM-006, DSRV-TERM-012): `golden/terminal-cases.json` holds the
-//! frames the TypeScript build terminal rendered and, for each cut, the serialisation this crate's terminal made of them. This test runs the
+//! frames of each case (a fixture no test rewrites) and, for each cut, the serialisation this crate's terminal made of them. This test runs the
 //! frames through the terminal and fails when a serialisation differs from the recorded one; `COHOST_BLESS_TERMINAL=1` records them instead.
 //! `services/dashboard/test/build-terminal-golden.test.ts` replays the recorded serialisations, and the one xterm.js's serialize addon makes
 //! of the same frames, into headless xterm.js terminals and compares what each shows.
@@ -115,7 +115,7 @@ fn part_events(part: &Value) -> Vec<BuildEvent> {
     if let Some(name) = part["fixture"].as_str() {
         let stream = part["stream"].as_str().unwrap();
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../packages/control/test/fixtures/compose-json");
+            .join("../cohost-control/tests/fixtures/compose-json");
         let text = std::fs::read_to_string(dir.join(format!("{name}.{stream}.ndjson"))).unwrap();
         return text
             .split('\n')
@@ -144,7 +144,7 @@ fn interleave<T: Clone>(a: &[T], b: &[T], n: usize) -> Vec<T> {
     out
 }
 
-/// The frames of the control crate's build terminal fed a case's feed as the generator feeds the TypeScript one.
+/// The frames of the control crate's build terminal fed a case's feed.
 fn rust_frames(feed: &Value) -> Vec<String> {
     let parts: Vec<Vec<BuildEvent>> = feed["parts"]
         .as_array()

@@ -945,7 +945,8 @@ test("the stack section's page says, in place of its readers, when docker_bin, g
   const header = text(screen.getByRole("heading", { level: 1, name: "Stack" }).closest(".card-h"));
   assert.match(header, /settings · stack · \d+ settings?/);
   assert.match(header, /docker_bin applies at the next Docker command/);
-  assert.match(header, /gpu and images at the next command that creates or starts a container \(Launch, Rebuild, a service's Start or Restart, cohostctl compose up, mise run infra:up\)/);
+  assert.match(header, /gpu and images at the next command that creates or starts a container \(Launch, Rebuild, a service's Start or Restart\); saving restarts nothing/);
+  assert.doesNotMatch(header, /cohostctl|mise run|infra:/, "names no command and no task");
   assert.match(header, /saving restarts nothing/);
   assert.doesNotMatch(header, /read by the dashboard itself|applies at its next start|changes apply when they restart/);
 });

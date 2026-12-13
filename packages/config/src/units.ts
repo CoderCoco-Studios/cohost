@@ -4,10 +4,9 @@ import { nativeUnitSettings, nativeUnitsReadingSection } from "./native.js";
  * What each unit of the control plane's manifest may read of the settings: its id and Compose name, the sections (`config`),
  * the credentials (`secrets`), the stored documents (`documents`) and whether it gets a per-unit state key (`stateKey`).
  *
- * This is data only, in this leaf package, so both `@cohost/control` (whose `SERVICE_MANIFEST` takes each unit's settings
- * declarations from here and adds its runtime fields) and `@cohost/store` (which depends on `@cohost/config` alone,
- * settings-store STORE-PKG-002) read the one copy: `config:set` names the units a change reaches (STORE-TASK-002), and the
- * projection loader and the credentials receiver check a unit's reads against it.
+ * This is data only, in this leaf package, so the unit runner of `@cohost/control` and `@cohost/store` (which depends on
+ * `@cohost/config` alone, settings-store STORE-PKG-002) read the one copy: a write names the units a change reaches
+ * (STORE-TASK-002), and the projection loader and the credentials receiver check a unit's reads against it.
  */
 
 /** A stored document a unit may read besides its sections (module-contract MOD-MAN-016). */

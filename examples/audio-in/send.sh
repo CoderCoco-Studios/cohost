@@ -1,8 +1,8 @@
 #!/bin/sh
 # Send one WAV clip to cohost's ears `http` source with curl, print the reply, and exit 0 only on a 200.
-#   mise run config:listener-key | mise run example:audio-send:sh -- <file> [<url>]
+#   mise run example:audio-send:sh -- <file> [<url>]
 #   (default url http://127.0.0.1:8765/audio)
-# The ears listener key comes on standard input. Run from a terminal with nothing piped in, the script asks for it without
+# The ears listener key, which the app shows on the Store page under Settings, comes on standard input. Run from a terminal with nothing piped in, the script asks for it without
 # echo. The key is never an argument of a command, so it does not show in the process list.
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
   echo "usage: sh send.sh <file> [<url>]" >&2

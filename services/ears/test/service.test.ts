@@ -142,7 +142,7 @@ test("the service checks the delivered listener key, and CONTROL_TOKEN in its en
   } finally { if (old === undefined) delete process.env.CONTROL_TOKEN; else process.env.CONTROL_TOKEN = old; }
 });
 
-// @spec EARS-SRC-013
+// @spec EARS-SRC-013, EARS-SRC-025
 test("with no listener key delivered: every clip 401, one warning at start, deps.http down with that detail, other sources still run", async () => {
   const dir = await mkdtemp(join(tmpdir(), "ears-nokey-"));
   const r = await boot({ sources: ["http", "dir"], stt_engine: "stub", http: { host: "127.0.0.1", port: 0 }, dir: { path: dir, poll_ms: 20 } }, undefined, { verifier: null });
@@ -153,10 +153,14 @@ test("with no listener key delivered: every clip 401, one warning at start, deps
     assert.match(r.last().detail ?? "", /listener key/);
     const warnings = r.rec.msgs("warn").filter((m) => /listener key/.test(String(m)));
     assert.equal(warnings.length, 1, "one warning");
-    assert.match(String(warnings[0]), /control plane/);
+    assert.match(String(warnings[0]), /the control token is set in the app, and a start of ears through the app .* delivers the key/);
+    assert.doesNotMatch(`${String(warnings[0])}\n${r.last().detail ?? ""}`, /mise run|cohostctl|config:/, "names no task as the remedy");
     const port = (r.rec.lines.find((l) => /http listening/.test(String(l.msg)))!.obj as { port: number }).port;
     const res = await fetch(`http://127.0.0.1:${port}/audio`, { method: "POST", body: wavWrap(Buffer.alloc(32000), 16000, 1), headers: { "content-type": "audio/wav", ...AUTH } });
     assert.equal(res.status, 401);
+    const body = await res.text();
+    assert.match(body, /the control token is set in the app, and the app shows the listener key/);
+    assert.doesNotMatch(body, /mise run|config:/);
   } finally {
     await r.stop();
     await rm(dir, { recursive: true, force: true });

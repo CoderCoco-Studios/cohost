@@ -96,7 +96,7 @@ test("nulls are dropped so defaults apply; unknown keys and unknown sections loa
 // @spec CFG-LOAD-007
 test("a missing settings.json, one that is not JSON or not a format-1 projection fails naming the file and who writes it", () => {
   const empty = mkdtempSync(join(tmpdir(), "cohost-proj-"));
-  assert.throws(() => loadConfig({ dir: empty, force: true }), /settings\.json does not exist: .*written by the dashboard, cohostctl or the unit runner/);
+  assert.throws(() => loadConfig({ dir: empty, force: true }), /settings\.json does not exist: .*written by the dashboard or the unit runner/);
   writeFileSync(join(empty, "settings.json"), "{not json");
   assert.throws(() => loadConfig({ dir: empty, force: true }), /settings\.json is not JSON/);
   writeFileSync(join(empty, "settings.json"), JSON.stringify({ format: 2, unit: "voice", revision: 1, sections: {} }));

@@ -98,7 +98,7 @@ arrows:
     blocks: [event-bus, model-backends, region-hooks, working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory/episodes, memory/viewers, memory/notes, memory/reflection, memory/runtime, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, cortex/checks, voice, avatar, dashboard/server, dashboard/host, dashboard/settings, dashboard/avatar]
     blockedBy: []
     detail: config.md
-    next: "286 specs: 281 [x], 5 [ ], 0 [D]. Open: CFG-SCH-054 (a `chat.twitch` default test), CFG-RCV-001's store-write clause, and the one-operator-surface work: three texts and lists that still name a removed program (CFG-ENV-012, CFG-LOAD-007, CFG-PRES-022). The specs added since the last audit are not covered by it."
+    next: "286 specs: 284 [x], 2 [ ], 0 [D]. Open: CFG-SCH-054 (a `chat.twitch` default test) and CFG-RCV-001's store-write clause. The specs added since the last audit are not covered by it."
     drift: null
 
   event-bus:
@@ -194,7 +194,7 @@ arrows:
     blocks: [dashboard/say]
     blockedBy: [config, event-bus, connections]
     detail: ears.md
-    next: "199 specs: 192 [x], 5 [ ], 2 [D]. Open: the desktop capture helper's capture back ends, compiled but not verified on hardware (EARS-SRC-014, 018, 019, 022; #231), and the messages of ears itself that name the app in place of a removed task as the remedy (EARS-SRC-025). Deferred: EARS-PART-015 and EARS-SRC-016. The live run of the Nemotron and Kyutai adapters against their servers is manual."
+    next: "198 specs: 192 [x], 4 [ ], 2 [D]. Open: the desktop capture helper's capture back ends, compiled but not verified on hardware (EARS-SRC-014, 018, 019, 022; #231). Deferred: EARS-PART-015 and EARS-SRC-016. The live run of the Nemotron and Kyutai adapters against their servers is manual."
     drift: null
 
   salience:
@@ -437,7 +437,7 @@ arrows:
     blocks: []
     blockedBy: []
     detail: ../intent/dashboard/dashboard-design.md
-    next: "Sub-HLD over eight leaves; owns no specs. The leaves hold 746 specs: 662 [x], 78 [ ], 6 [D]; each leaf's entry names what is open."
+    next: "Sub-HLD over eight leaves; owns no specs. The leaves hold 746 specs: 726 [x], 14 [ ], 6 [D]; each leaf's entry names what is open."
     drift: null
 
   dashboard/server:
@@ -473,7 +473,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [control-plane, settings-store]
     detail: dashboard/shell.md
-    next: "79 specs: 74 [x], 0 [ ], 5 [D]. One [x] line is a retired number (DASH-SHELL-UNL-007). Deferred: DASH-SHELL-UNL-009 to -013, the pinned unlock line (dashboard-server DSRV-DEF-001). The visual checks are the design's Manual verification."
+    next: "78 specs: 73 [x], 0 [ ], 5 [D]. Deferred: DASH-SHELL-UNL-009 to -013, the pinned unlock line (dashboard-server DSRV-DEF-001). The visual checks are the design's Manual verification."
     drift: null
 
   dashboard/settings:
@@ -485,7 +485,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [config, tools, settings-store, avatar]
     detail: dashboard/settings.md
-    next: "109 specs: 108 [x], 1 [ ], 0 [D]. Open: the `stack` section's line naming only the app's own actions (DASH-SET-035)."
+    next: "109 specs: 109 [x], 0 [ ], 0 [D]. Open: none."
     drift: null
 
   dashboard/viewers:
@@ -545,7 +545,7 @@ arrows:
     blocks: [dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, event-bus]
     detail: control-plane.md
-    next: "171 specs: 169 [x], 0 [ ], 2 [D]. Implemented in crates/cohost-control, which the dashboard server links; the app is its only caller (decision: one operator surface). 22 of the [x] lines are retired numbers (the removed command line among them) that stay defined while code still cites them. Open: deleting the TypeScript control plane and command line from packages/control. Deferred: CTRL-LAT-009 and -010."
+    next: "151 specs: 149 [x], 0 [ ], 2 [D]. Implemented in crates/cohost-control, which the dashboard server links; the app is its only caller (decision: one operator surface), and `@cohost/control` holds the container healthcheck and the unit runner alone. 2 of the [x] lines are retired numbers (CTRL-RUNTIME-015, CTRL-STACK-019). Open: none. Deferred: CTRL-LAT-009 and -010."
     drift: null
 
   deployment:
@@ -557,7 +557,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "223 specs: 210 [x], 13 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet; and the one-operator-surface work, not built: the Compose comments (DEPLOY-COMPOSE-041), the smoke run's own projection step (DEPLOY-SECRET-011), the task surface with `app` as the only operating task (DEPLOY-TOOL-009, -022, -024, -029, and -031, whose `build:helper` is built and whose last clause waits for the `desktop-audio` task to go)."
+    next: "223 specs: 217 [x], 6 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet."
     drift: null
 
   docs-site:
@@ -581,7 +581,7 @@ arrows:
     blocks: [dashboard-server, desktop-app, dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, settings-store, control-plane, event-bus]
     detail: native-core.md
-    next: "37 specs: 9 [x], 28 [ ], 0 [D]. The config and the store passes are built (`cohost-config`, `cohost-store`, their wrappers and facades); the control pass is the pure crate `cohost-control`, which the app links and which has no wrapper (decision: one operator surface). A line is [x] only where a test that runs and can fail cites it. Open: what each [ ] line waits for is under Work Required in native-core.md, the deletion of the TypeScript control plane among them."
+    next: "37 specs: 11 [x], 26 [ ], 0 [D]. The config and the store passes are built (`cohost-config`, `cohost-store`, their wrappers and facades); the control pass is the pure crate `cohost-control`, which the app links and which has no wrapper (decision: one operator surface). A line is [x] only where a test that runs and can fail cites it. Open: what each [ ] line waits for is under Work Required in native-core.md."
     drift: null
 
   dashboard-server:
@@ -593,7 +593,7 @@ arrows:
     blocks: [desktop-app]
     blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
     detail: dashboard-server.md
-    next: "409 specs: 404 [x], 3 [ ], 2 [D]. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the one-operator-surface work (the emptied services/dashboard/src and the dashboard package without `@cohost/control`, DSRV-CUT-001) and the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
+    next: "405 specs: 401 [x], 2 [ ], 2 [D]. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
     drift: null
 
   desktop-app:
@@ -617,7 +617,7 @@ arrows:
     blocks: [control-plane, dashboard/server, dashboard/host, dashboard/shell, dashboard/settings, deployment, module-contract, shared-runtime, memory/reflection, memory/runtime, chat, avatar]
     blockedBy: [config]
     detail: settings-store.md
-    next: "84 specs: 77 [x], 7 [ ], 0 [D]. 6 of the [x] lines are retired numbers. Open: the rest of the one-operator-surface pass (no command-line program in packages/store, so the listener-key read is for tests only and no TypeScript program asks for the token; the app alone refusing CONTROL_TOKEN; the unit runner setting up no store; every store operation in the app and none in a command: STORE-PKG-001, -003, STORE-TOK-005, -007, STORE-DLV-007, STORE-APP-001) and STORE-DB-007, whose mechanism is built and which has no migration until schema version 2."
+    next: "78 specs: 77 [x], 1 [ ], 0 [D]. Open: STORE-DB-007, whose mechanism is built and which has no migration until schema version 2."
     drift: null
 
 

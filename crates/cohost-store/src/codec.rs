@@ -549,7 +549,7 @@ pub struct ImportOutcome {
     pub damaged: Option<String>,
 }
 
-/// Imports a plan into the store at `opts` (STORE-IO-003, STORE-TASK-006), as `config:import` and the dashboard's recovery import do: a
+/// Imports a plan into the store at `opts` (STORE-IO-003, STORE-TASK-006), as the dashboard's import and its recovery import do: a
 /// damaged store is never written, but moved aside for a new, unseeded store that takes the import; a dry run never moves anything.
 // @spec STORE-IO-003, STORE-TASK-006
 pub fn import_to_store(

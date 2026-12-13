@@ -18,40 +18,14 @@ Terms used in the tables, defined once in the [glossary](../../start/glossary.md
 | Sections | Settings are stored per section (`cohost`, `llm`, `brain.salience`, `voice` and so on), each holding only the settings you set. A setting a section does not hold takes the schema's default (`packages/config/src/schema.ts`), so a default changed in a later build reaches every setting you never set |
 | The seed | A new store is seeded from the committed `config/config.example.yaml`, `config/personality.example.md` and `config/expressions.example.yaml`. They stay in the repository as the seed and as the documentation of every setting; editing them changes nothing for a store that exists. Where this page says "in the example", it means the seed's value |
 | Validation | Every write validates the whole configuration against the schema and is refused, naming each key, when it fails; nothing is half-written. A setting the schema does not know, or a value at a credential's path, is refused too. Stored settings that fail a later build's schema start the dashboard in [config recovery mode](http.md#config-recovery-mode), where each failing key is set or reset |
-| When it applies | A change applies at the next start of each unit that reads the section. The Settings screen and `config:set` name those units; restart them from the dashboard. Before every start the control plane writes the unit's projection, `data/projections/<unit>/settings.json`: the sections and documents the unit declares, never a credential. A container reads it read-only at `/app/config`; a host-run service reads it through the unit runner (see [Developer setup](../dev-setup.md)) |
-| Editing | The dashboard's Settings screen edits one section at a time from the schema: a stored value is labelled `saved`, a credential shows only as set or not set and is written through its own write-only field, a warning sits beside a sensitive key (one that decides where a credential or private data goes, or who may reach the dashboard; the warning is a hint, and a save is gated by the control token like any other), and a save is refused when the store changed since the screen read it. From a shell, use the tasks below |
+| When it applies | A change applies at the next start of each unit that reads the section. The Settings screen names those units; restart them from the dashboard. Before every start the control plane writes the unit's projection, `data/projections/<unit>/settings.json`: the sections and documents the unit declares, never a credential. A container reads it read-only at `/app/config`; a host-run service reads it through the unit runner (see [Developer setup](../dev-setup.md)) |
+| Editing | The dashboard's Settings screen edits one section at a time from the schema: a stored value is labelled `saved`, a credential shows only as set or not set and is written through its own write-only field, a warning sits beside a sensitive key (one that decides where a credential or private data goes, or who may reach the dashboard; the warning is a hint, and a save is gated by the control token like any other), and a save is refused when the store changed since the screen read it. Backups, export and import, the recovery key and the master key are on its **Store** page |
 | Credentials | The paths under [Credentials](#credentials) are stored encrypted (AES-256-GCM) under the [master key](../../start/glossary.md#master-key) and never in a section. A unit receives only the credentials it declares, in memory, after it starts |
 | Documents | The personality (Markdown, at most 64 KiB) and the emotion map (`expressions`) are stored documents beside the sections. The units that declare one get it in their projection |
 
-## The `config:*` tasks
+## Backups
 
-Each task opens the settings store (creating and seeding it when there is none), takes its arguments after `--`, prints no credential except where its purpose is to print one, and exits 0 on success and 1 with one message otherwise. A settings or credential change applies to running units at their next start, and the task names the units that read what it changed.
-
-```bash
-mise run config:get -- llm.provider
-mise run config:set -- llm.provider ollama
-mise run config:secret -- llm.claude.api_key
-```
-
-| Task | What it does |
-| --- | --- |
-| `config:get -- <path>` | Prints the effective value of a setting as YAML: the stored value, or the default marked `# default`. A credential's path prints `set` or `not set` |
-| `config:set -- <path> <yaml value>` | Sets one setting, validating the whole configuration. A credential's path is refused, naming `config:secret` |
-| `config:reset -- <path>` | Removes one stored setting so its default applies |
-| `config:secret -- <path> [--clear]` | Sets a credential, read from standard input without echo (never from an argument), or clears it with `--clear` |
-| `config:personality -- [--edit]` | Prints the personality, or with `--edit` opens it in `$EDITOR` and saves it when the editor exits |
-| `config:token -- [--stdin]` | Sets the control token: a generated one, printed once for your password manager, or with `--stdin` your own, at least 32 characters, read without echo on a terminal. The store keeps only its verifier. Setting it again ends every browser session. The installer runs it with `--if-unset` |
-| `config:key -- --show \| --confirm \| --rotate \| --restore` | The master key. `--show` prints the recovery key; `--confirm` prints it once more and marks it saved, which clears the dashboard's banner; `--rotate` makes a new key, re-encrypts every credential, keeps the old file as `master.key.rotated-<stamp>` and shows the new recovery key; `--restore` asks for the recovery key without echo and writes the key file |
-| `config:reset-credentials` | After you type `delete credentials`, deletes every stored credential and generated key and makes a new master key. Re-enter the credentials afterwards, and run `config:token` again for the `ears` listener key |
-| `config:export -- [file] [--secrets]` | Writes the settings, the personality and the emotion map as YAML to the file (mode 0600) or standard output; a comment lists which credentials are set, never a value. `--secrets` also exports the credentials, encrypted with a passphrase of at least 12 characters asked twice |
-| `config:import -- <file> [--dry-run]` | Replaces the settings, the documents and, when the file holds them, the credentials (asking the passphrase) with the file's, after a backup, so the store equals the file. `--dry-run` prints what would change and writes nothing. It also takes parts: `--settings`, `--personality`, `--expressions` and `--secrets` (see [Settings, backups and recovery](../../guide/operate/settings.md)) |
-| `config:backup` | Takes a backup now, to `data/store/backups/cohost-<yyyymmddThhmmssZ>.db` |
-| `config:restore -- <file>` | Restores a backup, after backing up the live store |
-| `config:check` | Lists every problem that stops the store's use (integrity, the master key, settings that fail the schema) and prints `ok` when there is none |
-| `config:project` | Writes every unit's projection under `data/projections/`, which a hand-run `mise run cohostctl -- compose up` needs first |
-| `deliver` | Runs `cohostctl deliver`: delivers credentials to every running unit that waits for them, as after a reboot when the dashboard is not running |
-
-Backups are also taken at the dashboard's first start of each UTC day and before an import, a restore or a migration; the ten newest are kept. They hold credentials only encrypted, so they need the master key, or a rotated key file kept beside it, to be of use.
+**Back up now**, on the Store page, takes a backup to `data/store/backups/cohost-<yyyymmddThhmmssZ>.db`. Backups are also taken at the dashboard's first start of each UTC day and before an import, a restore or a migration; the ten newest are kept. They hold credentials only encrypted, so they need the master key, or a rotated key file kept beside it, to be of use.
 
 ## `cohost`
 
@@ -447,7 +421,7 @@ The `mouth` service: where her voice goes. Each key under `mouth.outputs` is one
 
 ## `dashboard`
 
-The host-run dashboard. Where it listens is the `--host <address>` flag of `mise run app` (default `127.0.0.1`), and the control token is set with `mise run config:token`; see [Environment and ports](env.md).
+The host-run dashboard. Where it listens is the `--host <address>` flag of `mise run app` (default `127.0.0.1`), and the control token is set in the app; see [Environment and ports](env.md).
 
 | Key | Default | What it does |
 | --- | --- | --- |

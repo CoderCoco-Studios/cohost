@@ -49,15 +49,6 @@ The co-host's name and yours come from the settings `cohost.name` and `cohost.st
 
 If the dashboard asks for a token in the Access dialog, it is the control token you keep in your password manager, or open the unlock link the dashboard prints. Saving stores the text and tells the [cortex](../../start/glossary.md#cortex), the part that writes replies, to read it again before its next reply.
 
-## Edit it from a terminal
-
-```bash
-mise run config:personality
-mise run config:personality -- --edit
-```
-
-The first prints the personality. The second opens it in your `$EDITOR` and stores it when you save and close the editor. The cortex reads text stored this way at its next start, so restart it afterwards (the [Starting and stopping](../operate/start-stop.md) page shows how). A restart from the dashboard or `cohostctl` writes the cortex's settings for it first; a hand-run `docker compose restart cortex` does not, so run `mise run config:project` before it (and `mise run deliver` after it, unless the dashboard is running to deliver its credentials).
-
 ## The Learned section
 
 At the end of the personality is `## Learned`. After a stream you can run a reflection pass that reads what the co-host heard and said, asks the language model for three to six short bullet points about what it learned, and adds them under a dated heading such as `### 2026-11-15`. Next time the co-host reads its personality, those bullets are part of it.

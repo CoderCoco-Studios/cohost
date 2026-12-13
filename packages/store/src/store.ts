@@ -44,8 +44,6 @@ export interface StoreOptions {
   keyOptional?: boolean;
   /** Whether a missing key file may be created (STORE-KEY-002); true by default. */
   createKey?: boolean;
-  /** The workspace root `config:project` writes `data/projections/` under; the root found from the working directory by default. */
-  workspaceRoot?: string;
 }
 
 /** A change for `write`: sections, documents and credentials to set (a value) or remove (`null`). */

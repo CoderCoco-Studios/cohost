@@ -69,7 +69,7 @@ export const LineRoute = z.array(z.string());
 
 /**
  * Epoch-millisecond stamps along the speech path and the vision path, each stage adding its own and never changing a
- * received one (BUS-EVT-024, BUS-EVT-025). Every member is optional; the report that reads them is `cohostctl latency`.
+ * received one (BUS-EVT-024, BUS-EVT-025). Every member is optional; the report that reads them is the app's latency view.
  */
 const Stamp = z.number().int().nonnegative();
 // @spec BUS-EVT-024
@@ -672,7 +672,7 @@ export const EventPayloads = {
   "service.lifecycle": z.object({
     service: z.string(),
     action: z.enum(["start", "stop", "restart"]),
-    /** Who asked: "dashboard" for HTTP callers, "cohostctl" for the CLI. */
+    /** Who asked: "dashboard", the control plane's one caller. */
     by: z.string(),
     ok: z.boolean(),
     detail: z.string().optional(),

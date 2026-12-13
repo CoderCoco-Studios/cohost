@@ -353,24 +353,51 @@ function smoke(env: Record<string, string> = {}) {
     "exit 0",
   ].join("\n"));
   chmodSync(join(bin, "docker"), 0o755);
-  // The store task the script runs before its first `up` (DEPLOY-SECRET-011): recorded, with the store and key it is given.
-  writeFileSync(join(bin, "mise"), ["#!/bin/bash", `echo "mise $* data=\${COHOST_DATA_DIR:-} key=\${COHOST_KEY_FILE:-} test=\${COHOST_TEST_ENV:-}" >> "${cmds}"`, "exit 0"].join("\n"));
-  chmodSync(join(bin, "mise"), 0o755);
+  // The projection step the script runs before its first `up` (DEPLOY-SECRET-011): `tsx` is recorded with its arguments, and `mise`, which
+  // the script has no use for, is recorded too.
+  for (const name of ["tsx", "mise"]) {
+    writeFileSync(join(bin, name), ["#!/bin/bash", `echo "${name} $*" >> "${cmds}"`, "exit 0"].join("\n"));
+    chmodSync(join(bin, name), 0o755);
+  }
   const r = spawnSync("bash", [join(work, "scripts", "compose-smoke.sh")], { cwd: work, encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH}`, HOME: process.env.HOME ?? "/", SMOKE_WAIT: "3", ...env } });
   const log = existsSync(cmds) ? readFileSync(cmds, "utf8").trim().split("\n") : [];
   return { work, r, log };
 }
 
 // @spec DEPLOY-SECRET-011
-test("compose-smoke.sh writes the projections from a temporary store before its first up, and delivers an empty message to each waiting service", () => {
+test("compose-smoke.sh runs scripts/dev/smoke-project.ts through tsx before its first up, runs no mise task, and delivers an empty message to each waiting service", () => {
   const { r, log } = smoke();
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const project = log.findIndex((l) => /^mise run config:project data=\/\S+ key=\/\S+master\.key test=1$/.test(l));
+  const project = log.indexOf("tsx scripts/dev/smoke-project.ts");
   const up = log.findIndex((l) => l.startsWith("compose up"));
-  assert.ok(project >= 0 && project < up, `config:project runs against a temporary store, in the test environment (COHOST_TEST_ENV=1, so the store and key named count), before the first up: ${log.join(" | ")}`);
-  assert.ok(!/data=.*\/cohost-smoke-/.test(log[project]!), "the store is not the checkout's");
+  assert.ok(project >= 0 && project < up, `the projection step runs before the first up: ${log.join(" | ")}`);
+  assert.deepEqual(log.filter((l) => l.startsWith("mise ")), [], "the script runs no mise task");
   const delivered = log.filter((l) => /^exec -i cid-\S+ sh -c umask 077 && cat > \/run\/cohost\/\.credentials\.json\.tmp && mv /.test(l)).map((l) => l.split(" ")[2]);
   assert.deepEqual(delivered, ["cid-salience", "cid-affect", "cid-avatar", "cid-tools"]);
+});
+
+// @spec DEPLOY-SECRET-011
+test("smoke-project.ts writes, from a temporary store seeded from the examples, the projection of every directory the Compose file mounts, and leaves no store behind", () => {
+  const work = mkdtempSync(join(tmpdir(), "cohost-smoke-project-"));
+  const target = join(work, "root");
+  const temp = join(work, "tmp");
+  mkdirSync(target);
+  mkdirSync(temp);
+  // An environment of the test's own: no owner's store or key is named in it, and the script names its own (DEPLOY-TOOL-022).
+  const r = spawnSync(root("node_modules/.bin/tsx"), [root("scripts/dev/smoke-project.ts"), target], { cwd: root("."), encoding: "utf8", env: { PATH: process.env.PATH, HOME: work, TMPDIR: temp, COHOST_TEST_ENV: "1", COHOST_KEY_FILE: join(work, "unused.key") } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const mounted = new Set<string>();
+  for (const svc of Object.values(compose.services)) for (const v of (svc.volumes ?? []) as unknown[]) {
+    const m = /^\.\/data\/projections\/([^:/]+)$/.exec(typeof v === "string" ? "" : String((v as { source?: string }).source));
+    if (m) mounted.add(m[1]!);
+  }
+  assert.ok(mounted.size > 10, `the Compose file mounts ${mounted.size} projection directories`);
+  for (const name of mounted) assert.ok(existsSync(join(target, "data", "projections", name, "settings.json")), `the projection of ${name}`);
+  // tsx keeps a cache directory of its own under TMPDIR.
+  assert.deepEqual(readdirSync(temp).filter((n) => !n.startsWith("tsx-")), [], "the temporary store and its key are removed");
+  assert.ok(!existsSync(join(work, "unused.key")) && !existsSync(join(work, ".config")), "no key is created outside the temporary store");
+  assert.deepEqual(readdirSync(target), ["data"]);
+  assert.deepEqual(readdirSync(join(target, "data")), ["projections"], "the store is not under the target");
 });
 
 // @spec DEPLOY-CI-002
@@ -407,7 +434,7 @@ test("compose-smoke.sh fails, naming the entry modules, when the Compose config 
 });
 
 // @spec DEPLOY-IMG-011, DEPLOY-IMG-013, DEPLOY-IMG-002
-test("compose-smoke.sh checks a built image for the development-only packages typescript, vite and three, for src, tsconfig, declaration and tsbuildinfo files outside node_modules, and for every service's dist", () => {
+test("compose-smoke.sh checks a built image for the development-only packages typescript, vite and three, for src, tsconfig, declaration and tsbuildinfo files outside node_modules, and for the entry module every service's package.json names", () => {
   const { r, log } = smoke();
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const sentinel = log.find((l) => /^compose run .*typescript/.test(l));
@@ -417,7 +444,7 @@ test("compose-smoke.sh checks a built image for the development-only packages ty
   const files = log.find((l) => /^compose run .*tsbuildinfo/.test(l));
   assert.ok(files, "a check of the files outside node_modules ran");
   for (const w of ["src", "tsconfig", "\\.d\\.ts"]) assert.match(files!, new RegExp(w));
-  assert.ok(log.some((l) => /^compose run .*for d in \/app\/services\/\*; do .*\/dist/.test(l)), "every service directory has its dist");
+  assert.ok(log.some((l) => /readdirSync\("\/app\/services"\)/.test(l)) && log.some((l) => /if \(main && !fs\.existsSync/.test(l)), "every service directory holds the entry module its package.json names");
   assert.equal(smoke({ SENTINEL_EXIT: "1" }).r.status, 1, "a development package in the image fails the smoke");
 });
 
@@ -546,11 +573,51 @@ test("the compose-smoke workflow restores the Cargo cache before it runs mise ru
   assert.ok(cache >= 0, "an actions/cache step whose path holds target");
   assert.ok(cache < smoke, `the Cargo cache step (${cache}) comes before the smoke step (${smoke})`);
   for (const p of ["~/.local/share/mise/cargo/registry/index", "~/.local/share/mise/cargo/registry/cache", "~/.local/share/mise/cargo/git/db"]) assert.ok(paths.includes(p), `the cache holds ${p}`);
-  // The smoke reaches build:native through config:project, so the cache is not an arbitrary step: the dependency is what the order serves.
+  // The smoke task depends on build:native (its projection step imports @cohost/store), so the cache is not an arbitrary step: the
+  // dependency is what the order serves.
   const toml = readFileSync(root("mise.toml"), "utf8");
-  assert.match(toml, /\[tasks\."config:project"\][^[]*depends = \[[^\]]*"build:native"/);
+  assert.match(toml, /\[tasks\.smoke\][^[]*depends = \[[^\]]*"build:native"/);
   // The check itself fails on the other order.
   const swapped = "jobs:\n  smoke:\n    steps:\n      - run: mise run smoke\n      - uses: actions/cache@v6.1.0\n        with:\n          path: |\n            target\n";
   const bad = smokeCacheOrder(swapped);
   assert.ok(bad.cache > bad.smoke, "the checker sees the cache after the smoke in the swapped text");
+});
+
+/**
+ * The comment lines of a Compose file that give the reader a command: `mise run ` followed by a task other than `app`, or a
+ * `docker compose ` command line (the program's name with a subcommand or a flag after it). `file:line` each.
+ */
+function commandComments(file: string, text: string): string[] {
+  const out: string[] = [];
+  text.split("\n").forEach((line, i) => {
+    const at = line.indexOf("#");
+    if (at < 0) return;
+    // A whole-line comment, or one after a value: a `#` inside a quoted value is not a comment, and no value of these files holds " #".
+    const comment = line.slice(0, at).trim() === "" || /\s$/.test(line.slice(0, at)) ? line.slice(at) : "";
+    const task = [...comment.matchAll(/mise run (?:-\S+ )*([A-Za-z0-9:_-]+)/g)].some((m) => m[1] !== "app");
+    if (task || /docker compose\s+-{0,2}[a-z]/.test(comment)) out.push(`${file}:${i + 1}`);
+  });
+  return out;
+}
+
+// @spec DEPLOY-COMPOSE-041
+test("the Compose files' comments name the app as what runs Compose and give no command for a person to run", () => {
+  for (const file of ["docker-compose.yml", "docker-compose.gpu.yml"]) {
+    const text = readFileSync(root(file), "utf8");
+    assert.deepEqual(commandComments(file, text), [], "a comment that names a mise task other than app, or a docker compose command line");
+    assert.match(text, /^#.*The app \(`mise run app`\)[^\n]*run/m, `${file} names the app as what runs Compose`);
+    assert.doesNotMatch(text, /cohostctl/, file);
+  }
+  // The check itself, by file and line.
+  const sample = [
+    "# The app (`mise run app`) runs Compose.",
+    "#   mise run cohostctl -- compose up -d",
+    "services:",
+    "  redis:  # for `mise run dev` outside docker",
+    "    image: redis  # see `docker compose logs`",
+    "    # the `docker compose` process gets the preset",
+    "    # docker compose --profile ears up -d",
+    '    command: ["sh", "-c", "docker compose up"]',
+  ].join("\n");
+  assert.deepEqual(commandComments("x.yml", sample), ["x.yml:2", "x.yml:4", "x.yml:5", "x.yml:7"]);
 });

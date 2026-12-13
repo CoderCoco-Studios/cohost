@@ -5,7 +5,9 @@
  * 3 x its intervalMs (by the Redis server's clock), is not `stopping` and is not `starting` while waiting for its credentials.
  */
 import { Bus, type HeartbeatEvent } from "@cohost/bus";
-import { STALE_FACTOR } from "./health.js";
+
+/** A heartbeat older than this many of its own intervals is stale (control-plane CTRL-HEALTH-004 holds the tracker to the same factor). */
+export const STALE_FACTOR = 3;
 
 /**
  * The heartbeat detail of a unit waiting for its credentials message: shared-runtime's `WAITING_FOR_CREDENTIALS`

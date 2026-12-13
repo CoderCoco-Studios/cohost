@@ -83,7 +83,8 @@ test("the stack section is shown in group System as Stack, says when each key ap
   assert.match(s.about, /docker_bin|Docker program/i);
   assert.match(s.about, /next Docker command/);
   assert.match(s.about, /next command that creates or starts a container/);
-  for (const w of ["Launch", "Rebuild", "Start", "Restart", "cohostctl compose up", "mise run infra:up"]) assert.ok(s.about.includes(w), `about names ${w}`);
+  for (const w of ["Launch", "Rebuild", "Start", "Restart", "the run of a one-shot"]) assert.ok(s.about.includes(w), `about names ${w}`);
+  assert.doesNotMatch(s.about, /cohostctl|mise run|infra:/, "names no command and no task");
   assert.match(s.about, /restarts nothing/);
   for (const k of ["stack.gpu", "stack.images.kokoro", "stack.images.speaches", "stack.docker_bin"]) assert.ok(PRESENTATION.keys[k]?.help, k);
   const kokoro = PRESENTATION.keys["stack.images.kokoro"]!.help;

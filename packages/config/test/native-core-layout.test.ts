@@ -17,8 +17,8 @@ import { dependencyClosure, readRepo, repoRoot, task } from "./helpers/mise.js";
 
 const TODO = "the native-core crates land with the crate passes (#416: config, then store, then control)";
 const PURE = ["cohost-config", "cohost-store", "cohost-control"] as const;
-const WRAPPERS = PURE.map((c) => `${c}-node`);
-const FACADES = { "cohost-config": "packages/config", "cohost-store": "packages/store", "cohost-control": "packages/control" } as const;
+const WRAPPERS = ["cohost-config-node", "cohost-store-node"];
+const FACADES = { "cohost-config": "packages/config", "cohost-store": "packages/store" } as const;
 
 /** The crates named in a Cargo.toml's dependency tables (normal, build and development), by crate name. */
 function cargoDeps(crate: string): string[] {
@@ -40,7 +40,7 @@ function cargoDeps(crate: string): string[] {
 }
 
 // @spec CORE-LAY-004
-test("the three packages keep their names and import paths", () => {
+test("the two facade packages keep their names and import paths", () => {
   for (const [, dir] of Object.entries(FACADES)) {
     const pkg = JSON.parse(readRepo(`${dir}/package.json`)) as { name: string; main?: string };
     assert.equal(pkg.name, `@cohost/${dir.split("/")[1]}`);
@@ -48,9 +48,10 @@ test("the three packages keep their names and import paths", () => {
 });
 
 // @spec CORE-LAY-001
-test("the workspace holds the three pure crates and the three wrappers", { todo: TODO }, () => {
+test("the workspace holds the three pure crates and the two wrappers, and no wrapper of cohost-control", { todo: TODO }, () => {
   for (const c of [...PURE, ...WRAPPERS]) assert.ok(existsSync(join(repoRoot, "crates", c, "Cargo.toml")), `crates/${c}/Cargo.toml`);
   assert.match(readRepo("Cargo.toml"), /members\s*=\s*\["crates\/\*"\]/);
+  assert.ok(!existsSync(join(repoRoot, "crates", "cohost-control-node")), "cohost-control has no wrapper");
 });
 
 // @spec CORE-LAY-001
@@ -69,7 +70,55 @@ test("the crates depend on each other exactly as designed", { todo: TODO }, () =
   assert.deepEqual(own("cohost-control"), ["cohost-bus", "cohost-config", "cohost-store"]);
   assert.deepEqual(own("cohost-config-node"), ["cohost-config"]);
   assert.deepEqual(own("cohost-store-node"), ["cohost-store"]);
-  assert.deepEqual(own("cohost-control-node"), ["cohost-control"]);
+});
+
+// @spec CORE-LAY-006
+test("@cohost/control holds the container healthcheck and the unit runner alone: no addon, no entry point, no wrapper crate, and only the app links cohost-control", () => {
+  assert.deepEqual(readdirSync(join(repoRoot, "packages/control/src")).toSorted(), ["healthcheck.ts", "run-unit.ts"]);
+  const pkg = JSON.parse(readRepo("packages/control/package.json")) as Record<string, unknown>;
+  for (const key of ["main", "types", "exports", "bin"]) assert.equal(pkg[key], undefined, `packages/control/package.json names no ${key}: nothing imports the package`);
+  assert.deepEqual(addonLoaders(repoRoot).filter((f) => f.startsWith("packages/control/")), [], "the package loads no addon");
+  for (const f of ["healthcheck.ts", "run-unit.ts"]) assert.doesNotMatch(readRepo(`packages/control/src/${f}`), /build\/native|control\.manifest/, `${f} reads nothing the crate generates`);
+  assert.ok(!existsSync(join(repoRoot, "crates", "cohost-control-node")), "no wrapper carries the crate across the language boundary");
+  // The crate's callers: the dashboard server, and the app's binary that embeds it.
+  const callers = readdirSync(join(repoRoot, "crates")).filter((c) => c !== "cohost-control" && cargoDeps(c).includes("cohost-control")).toSorted();
+  assert.deepEqual(callers, ["cohost-dashboard", "cohost-desktop"]);
+  // No package imports @cohost/control: its two files are entry scripts, run by path.
+  for (const group of ["packages", "services"]) for (const dir of readdirSync(join(repoRoot, group))) {
+    const file = `${group}/${dir}/package.json`;
+    if (!existsSync(join(repoRoot, file))) continue;
+    const p = JSON.parse(readRepo(file)) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+    assert.ok(!("@cohost/control" in { ...p.dependencies, ...p.devDependencies }), `${file} depends on @cohost/control`);
+  }
+});
+
+// The CTRL specs that `cohost-control` does not implement: the container healthcheck (TypeScript, the one the containers run), the
+// baseline harness's script, and the listener key's derivation, which is the store's.
+const NOT_THE_CRATES = new Set(["CTRL-CHECK-001", "CTRL-CHECK-002", "CTRL-CHECK-003", "CTRL-CHECK-004", "CTRL-LAT-030", "CTRL-LAT-031", "CTRL-RUNTIME-017"]);
+
+// @spec CORE-PAR-003
+test("a control-plane spec the crate implements is cited by Rust tests alone: no TypeScript test cites one, and no test note of one names a TypeScript file", () => {
+  const files = execFileSync("git", ["ls-files", "-co", "--exclude-standard", "packages", "services", "scripts", "examples"], { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 26 })
+    .split("\n").filter((f) => /\.(?:ts|tsx|mts|cts|mjs)$/.test(f) && existsSync(join(repoRoot, f)));
+  const found: string[] = [];
+  for (const f of files) {
+    if (f === "packages/config/test/native-core-layout.test.ts") continue;
+    let inSpec = false;
+    for (const line of readRepo(f).split("\n")) {
+      if (line.includes("@spec")) inSpec = true;
+      else if (inSpec && !/^\s*(?:\/\/|\*)/.test(line)) inSpec = false;
+      if (inSpec) for (const id of line.match(/\bCTRL-[A-Z]+-\d{3}\b/g) ?? []) if (!NOT_THE_CRATES.has(id)) found.push(`${f}: ${id}`);
+    }
+  }
+  assert.deepEqual(found, [], "a TypeScript file cites a spec the crate implements");
+  const notes: string[] = [];
+  for (const line of readRepo("docs/intent/control-plane/control-plane-specs.md").split("\n")) {
+    const m = /^- \[.\] \*\*(CTRL-[A-Z]+-\d{3})\*\*/.exec(line);
+    if (!m || NOT_THE_CRATES.has(m[1]!)) continue;
+    for (const note of line.matchAll(/<!--\s*tests?:\s*(.*?)-->/g)) for (const p of note[1]!.split(",").map((s) => s.trim()).filter(Boolean))
+      if (!/^crates\/cohost-(?:control|dashboard)\/tests\/[\w-]+\.rs$/.test(p)) notes.push(`${m[1]}: ${p}`);
+  }
+  assert.deepEqual(notes, [], "a test note of a spec the crate implements names a file that is no Rust test of the crate or of the server");
 });
 
 // @spec CORE-LAY-005
@@ -163,10 +212,10 @@ test("build:native generates the control manifest, which is ignored by git, read
   const doc = JSON.parse(readRepo("build/native/control.manifest.json")) as Record<string, unknown[]>;
   assert.deepEqual(Object.keys(doc), ["units", "descriptors", "appServiceIds", "oneShots", "dockerPrograms"]);
   for (const [k, v] of Object.entries(doc)) assert.ok(Array.isArray(v) && v.length > 0, k);
-  // No production code names the file: only tests (and their helpers) read it.
+  // No production code names the file: only tests and their helpers (the test-only package `@cohost/testing` among them) read it.
   const tracked = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "--", "packages", "services", "scripts", "crates", "docker", "Dockerfile", "docker-compose.yml", "docker-compose.gpu.yml"], { cwd: repoRoot, encoding: "utf8" }).trim().split("\n");
   const readers = tracked.filter((f) => /\.(?:[cm]?[jt]sx?|rs|sh|ya?ml|json)$|Dockerfile/.test(f) && existsSync(join(repoRoot, f)) && readFileSync(join(repoRoot, f), "utf8").includes("control.manifest.json"));
-  const production = readers.filter((f) => !/^(?:packages|services)\/[^/]+\/test\//.test(f) && !/^crates\/cohost-control\/(?:tests\/|src\/bin\/generate\.rs$|src\/manifest\.rs$)/.test(f));
+  const production = readers.filter((f) => !/^(?:packages|services)\/[^/]+\/test\//.test(f) && !f.startsWith("packages/testing/src/") && !/^crates\/cohost-control\/(?:tests\/|src\/bin\/generate\.rs$|src\/manifest\.rs$)/.test(f));
   assert.deepEqual(production, [], "only tests read the generated manifest; the crate's generate program writes it");
   assert.ok(readers.some((f) => /\/test\//.test(f)), "a test reads the file");
   // Every task that runs the TypeScript tests through its dependencies builds the file first.
@@ -180,7 +229,7 @@ test("nothing under build/ is tracked by git: the addons and the generated files
 });
 
 // @spec CORE-BLD-001, CORE-BLD-002
-test("build:native builds the three wrappers in release mode into build/native", { todo: TODO }, () => {
+test("build:native builds the two wrappers in release mode into build/native", { todo: TODO }, () => {
   const run = task("build:native").run.join("\n");
   for (const w of WRAPPERS) {
     assert.match(run, new RegExp(`cargo build --release[^\\n]*-p ${w}`), `builds ${w}`);

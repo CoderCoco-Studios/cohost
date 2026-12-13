@@ -143,7 +143,7 @@ In these specs, the *crate* is `crates/cohost-dashboard`; the *app* is the deskt
 - [x] **DSRV-TERM-009**: The terminal shall hold bold and dim as exclusive, the one set later clearing the other, where xterm.js holds both together: a cell written after SGR `1;2` is dim and not bold; this is the behavior of the terminal library, which the server does not alter.
 - [x] **DSRV-TERM-010**: The terminal shall ignore an SGR parameter written with colons (`CSI 4:3 m`), where xterm.js reads it as an underline style; this is the behavior of the terminal library, which the server does not alter.
 - [x] **DSRV-TERM-011**: When an SGR 38 or 48 names a palette index above 255, the terminal shall act on none of the parameters from that colour to the end of the sequence, where xterm.js clamps the index and acts on the rest; this is the behavior of the terminal library, which the server does not alter.
-- [x] **DSRV-TERM-012**: The control crate's build terminal, fed the events of each case of the differential test's file in the batches, at the times and with the outcome the file records for it, shall write frames equal, byte for byte, to the frames of the TypeScript build terminal that the file holds, so that the frames the differential test replays are the frames the server writes.
+- [x] **DSRV-TERM-012**: The control crate's build terminal, fed the events of each case of the differential test's file in the batches, at the times and with the outcome the file records for it, shall write frames equal, byte for byte, to the frames that the file holds, a fixture no test rewrites, so that the frames the differential test replays are the frames the server writes.
 
 ## Process
 
@@ -450,12 +450,8 @@ In these specs, the *crate* is `crates/cohost-dashboard`; the *app* is the deskt
 - [x] **DSRV-ORD-002**: The conformance suite shall run the windowless build of the binary.
 - [x] **DSRV-ORD-003**: The benchmark shall run the windowless build of the binary.
 - [x] **DSRV-ORD-004**: `mise run test:live` shall run the windowless build of the binary.
-- [ ] **DSRV-CUT-001**: `services/dashboard/src` shall hold no file and the dashboard package no `ws`, xterm or `@cohost/control` dependency, its tests and UI fixtures reading the services manifest from `build/native/control.manifest.json` (DSRV-PAR-021), while `services/dashboard/ui` and its built bundle are the server's UI; `mise.toml` shall define no `dashboard:unlock` task.
+- [x] **DSRV-CUT-001**: `services/dashboard/src` shall hold no file and the dashboard package no `ws`, xterm or `@cohost/control` dependency, its tests and UI fixtures reading the services manifest from `build/native/control.manifest.json` (DSRV-PAR-021), while `services/dashboard/ui` and its built bundle are the server's UI; `mise.toml` shall define no `dashboard:unlock` task. <!-- test: crates/cohost-dashboard/tests/sources.rs, packages/config/test/toolchain.test.ts -->
 - [x] **DSRV-CUT-002**: No task, flag or environment variable shall select any server but the binary's, and the conformance suite shall run against the binary alone.
-- [x] **DSRV-CUT-003**: Retired. No program asks a running server for an unlock link (DSRV-CUT-001; DASH-SHELL-UNL-014). Number not reused.
-- [x] **DSRV-CUT-004**: Retired. DSRV-CUT-005 holds the crate to the recorded table. Number not reused.
 - [x] **DSRV-CUT-005**: The crate's `valid_host`, `unlock_base` and `recovery_address` shall give, for every row of the recorded table of address and argument cases `golden/unlock-link-cases.json`, what the table records.
-- [x] **DSRV-CUT-006**: Retired. `unlock-link.ts` does not exist (DSRV-CUT-001). Number not reused.
-- [x] **DSRV-CUT-007**: Retired. The table of DSRV-CUT-005 is a fixture that no test rewrites. Number not reused.
 - [x] **DSRV-CUT-008**: The app's argument parser (DESK-PROC-001) shall give, for every row of the table of DSRV-CUT-005 that holds only `--host`, the table's accept or refuse and the parsed host, and need not give the table's reason or usage text.
 - [D] **DSRV-DEF-001**: Where the app runs without a window on a terminal, the pinned and redrawn unlock line of DASH-SHELL-UNL-009 to DASH-SHELL-UNL-013 shall be kept as specified; deferred, the app printing the link as a plain line until then (DESK-HEAD-008, DESK-HEAD-009).

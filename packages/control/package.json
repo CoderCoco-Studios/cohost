@@ -4,15 +4,10 @@
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
   "dependencies": {
     "@cohost/bus": "workspace:*",
     "@cohost/config": "workspace:*",
     "@cohost/store": "workspace:*"
-  },
-  "bin": {
-    "cohostctl": "dist/cli.js"
   },
   "devDependencies": {
     "yaml": "^2.9.1"

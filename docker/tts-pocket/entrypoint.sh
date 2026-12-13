@@ -2,8 +2,8 @@
 # Entrypoint of the tts-pocket container (DEPLOY-ENG-014). Waits, with no timeout (a stop while it waits ends it with 143), for the Pocket token the control plane
 # delivers into the /run/cohost tmpfs (settings-store STORE-DLV-006; the file is always written, empty when no token is set),
 # exports a non-empty value as HF_TOKEN for the server process alone, deletes the file and replaces this shell with the
-# command the service names. A container Docker restarts by itself waits here until the dashboard or `mise run deliver`
-# delivers again.
+# command the service names. A container Docker restarts by itself waits here until the app, which re-delivers
+# while it runs, delivers again.
 # @spec DEPLOY-ENG-014
 set -eu
 TOKEN_FILE=/run/cohost/hf_token

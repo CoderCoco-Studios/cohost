@@ -18,7 +18,7 @@ Specs for the control plane: the Rust crate `crates/cohost-control`, which the d
 - [x] **CTRL-RUNTIME-002**: When `ComposeRuntime.restart` receives a non-empty env override, the system shall run `docker compose up -d --force-recreate <composeName>` instead of `restart`, and shall merge the override over the base environment of the spawned `docker` process. <!-- openspec: service-control § Runtime interface and adapters --> <!-- test: crates/cohost-control/tests/runtime.rs -->
 - [x] **CTRL-RUNTIME-003**: If a `docker compose` command fails, then `ComposeRuntime` shall resolve `ok: false` with `detail` set to the trimmed stderr (else the error message), truncated to 500 characters, rather than throwing. <!-- test: crates/cohost-control/tests/runtime.rs -->
 - [x] **CTRL-RUNTIME-004**: If `ComposeRuntime` is asked to act on an id that is not in its manifest, then it shall resolve `ok: false` with an `unknown service` detail without executing anything. <!-- openspec: service-control § Manifest-only service ids --> <!-- test: crates/cohost-control/tests/runtime.rs -->
-- [x] **CTRL-RUNTIME-009**: Where `ComposeRuntime` starts or recreates a service with an isolation preset, the system shall make the preset visible inside the started container as one variable, `COHOST_ISOLATION`, whose value is the JSON object of the preset's names and values (for example `{"AVATAR_DRIVER":"null"}`), set on the spawned `docker compose` process and passed to the container by a single pass-through entry `COHOST_ISOLATION: ${COHOST_ISOLATION:-}` in the compose `x-ts-service` environment; the system shall set no per-name variable (`CHAT_SOURCES`, `LLM_PROVIDER` and the rest). <!-- openspec: service-control § Runtime interface and adapters --> <!-- test: crates/cohost-control/tests/runtime.rs, packages/control/test/compose.test.ts -->
+- [x] **CTRL-RUNTIME-009**: Where `ComposeRuntime` starts or recreates a service with an isolation preset, the system shall make the preset visible inside the started container as one variable, `COHOST_ISOLATION`, whose value is the JSON object of the preset's names and values (for example `{"AVATAR_DRIVER":"null"}`), set on the spawned `docker compose` process and passed to the container by a single pass-through entry `COHOST_ISOLATION: ${COHOST_ISOLATION:-}` in the compose `x-ts-service` environment; the system shall set no per-name variable (`CHAT_SOURCES`, `LLM_PROVIDER` and the rest). <!-- openspec: service-control § Runtime interface and adapters --> <!-- test: crates/cohost-control/tests/runtime.rs -->
 - [x] **CTRL-RUNTIME-010**: When `ComposeRuntime.consolidate` is called, the system shall run `docker compose run -d --rm --name <name> consolidate` through the injected exec (argv only, no shell, cwd and env as for the other verbs), deliver the `memory` unit's credentials message to that container (CTRL-RUNTIME-018), then follow its output and wait for it to exit, with a 30 minute timeout instead of the 120 s default, and resolve `ok: true` with the last non-empty line of its output as `detail` when it exits 0, or `ok: false` with the trimmed output tail (else the error message), cut to 500 characters, as `detail` when it fails or times out; a container whose wait fails or times out is removed (`docker rm -f <name>`) and the detail says so. The argv is fixed apart from the generated container name: the `consolidate` job is not in the manifest and no caller input reaches it. <!-- test: crates/cohost-control/tests/provision.rs, crates/cohost-control/tests/runtime.rs -->
 - [x] **CTRL-RUNTIME-011**: When `ComposeRuntime.reembed` is called, the system shall behave as for `consolidate` (CTRL-RUNTIME-010) with the service `reembed` in place of `consolidate`. <!-- test: crates/cohost-control/tests/runtime.rs -->
 - [x] **CTRL-RUNTIME-012**: Where the Docker executable is a Windows binary seen from WSL2 (its name ends in `.exe`), the system shall list `COHOST_ISOLATION`, `KOKORO_IMAGE` and `SPEACHES_IMAGE` in the `WSLENV` of every `docker compose` process it spawns (appended to any existing `WSLENV`, each name once), including when a value is the empty string (CTRL-RUNTIME-013, CTRL-STACK-017, CTRL-STACK-031), because WSL interop forwards only the variables `WSLENV` names to a Windows process, and the preset and the images would otherwise never reach Compose; for any other executable the environment shall be passed as CTRL-STACK-031 sets it. <!-- test: crates/cohost-control/tests/compose.rs, crates/cohost-control/tests/runtime.rs -->
@@ -120,7 +120,7 @@ Specs for the control plane: the Rust crate `crates/cohost-control`, which the d
 
 ## Config gate (CTRL-GATE)
 
-- [x] **CTRL-GATE-001**: When `configRefusal(check = checkStore)` is called, the system shall return undefined when `check` returns no problem, and otherwise the text `the settings store cannot be used (<n> problem(s); first: <problem>): fix it on the app's recovery screen, then try again`, `<problem>` being the first problem's path or, for a store or key problem, its cause; a failure `check` throws shall propagate. <!-- test: crates/cohost-control/tests/gate.rs, packages/control/test/config-gate.test.ts -->
+- [x] **CTRL-GATE-001**: When `configRefusal(check = checkStore)` is called, the system shall return undefined when `check` returns no problem, and otherwise the text `the settings store cannot be used (<n> problem(s); first: <problem>): fix it on the app's recovery screen, then try again`, `<problem>` being the first problem's path or, for a store or key problem, its cause; a failure `check` throws shall propagate. <!-- test: crates/cohost-control/tests/gate.rs -->
 - [x] **CTRL-GATE-002**: The system shall build a `StackController` and run its `stopAll` whether or not the settings store can be used, reading at most the `stack` section through a read that writes nothing and using the defaults of CTRL-STACK-035 when the store cannot be used (STORE-RCV-001), so that the `stop` of the project runs, through the Compose argv builder (CTRL-STACK-031) and the executable of CTRL-STACK-012, while the store cannot be used (the dashboard's recovery-mode Stop, dashboard DASH-HOST-RCV-019).
 
 ## Control configuration (CTRL-CONFIG)
@@ -153,31 +153,6 @@ The heartbeat publisher lives in `@cohost/shared`, and its mechanics are shared-
 - [x] **CTRL-CHECK-002**: When `healthcheck.js <service>` runs, the system shall read `recentHealth(200)` and exit 0 if healthy and 1 otherwise, shall exit 2 with a usage message when no service argument is given, and shall exit 1 if the run takes longer than 4 s or throws. <!-- openspec: service-health § Compose healthcheck --> <!-- test: packages/control/test/healthcheck.test.ts -->
 - [x] **CTRL-CHECK-003**: Where a service is declared through the `x-ts-service` or `x-ts-service-base` anchor in `docker-compose.yml` (every application service, `tools` included), the system shall run `node packages/control/dist/healthcheck.js $$SERVICE` as its container healthcheck every 10 s with a 5 s timeout, 3 retries and a 30 s start period. The optional engine servers of DEPLOY-ENG-001..003 are not application services: they are built from their own sources and do not use the `x-ts-service` anchor. <!-- openspec: service-health § Compose healthcheck --> <!-- test: packages/control/test/compose.test.ts -->
 - [x] **CTRL-CHECK-004**: When `healthcheck.js` evaluates freshness, it shall take the current time from the Redis server (`TIME`, via `Bus.serverTime`), not from the container clock, so a container whose clock is off cannot flap its own health; if the server time cannot be read the check shall exit 1. The test of `Bus.serverTime` supplies a fake `BusTransport` through `BusOptions.transport` (event-bus BUS-NAT-API-011). <!-- test: packages/control/test/healthcheck.test.ts -->
-
-## Retired numbers (CTRL-CLI, CTRL-LAT-001)
-
-The control plane has no command line ([the desktop app is the only operator surface](../../decisions/one-operator-surface.md)). The numbers below specify nothing: each stays defined only while a `@spec` annotation in the code still cites it, and its line goes with that code. None is reused.
-
-- [x] **CTRL-CLI-001**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-002**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-003**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-004**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-005**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-008**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-009**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-010**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-011**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-012**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-013**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-014**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-015**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-016**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-017**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-018**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-019**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-020**: Retired with the command line. Number not reused.
-- [x] **CTRL-CLI-021**: Retired with the command line. Number not reused.
-- [x] **CTRL-LAT-001**: Retired with the command line; the count of events the report reads is its caller's (CTRL-LAT-002). Number not reused.
 
 ## Latency report (CTRL-LAT)
 

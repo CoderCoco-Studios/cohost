@@ -1,6 +1,7 @@
 /**
- * `@cohost/store`: the settings store (docs/intent/settings-store/). Imported only by the dashboard, `@cohost/control` and the
- * package's own task entry points (STORE-PKG-001).
+ * `@cohost/store`: the settings store's facade over the Rust crate (docs/intent/settings-store/). Imported only by `@cohost/control`,
+ * for the unit runner, and by tests and the scripts under `scripts/dev/` (STORE-PKG-001). It holds no command-line entry point: every
+ * operation the owner performs on the store is the app's (STORE-APP-001).
  */
 export {
   openStore, restoreBackup, checkStore, moveDamagedAside, peekStore, listBackups, dailyBackup, sectionOf, splitSettings, assembleSettings, Store, SCHEMA_VERSION, PERSONALITY_MAX_BYTES,
@@ -23,4 +24,3 @@ export {
   writeProjections, projectionOf, projectedUnits, personalityUnits, expressionsUnits, projectionsDir, projectionDir, MODELS_PROJECTION, type ProjectionUnit,
 } from "./project.js";
 export { credentialsMessage, messageText, pocketToken, getsMessage, MAX_MESSAGE_BYTES, POCKET_TOKEN_PATH, type CredentialsMessage } from "./deliver.js";
-export { processIo, type CliIo } from "./cli/io.js";

@@ -10,7 +10,7 @@ verified: a86e930
 Find the step you were on, then the symptom. Each entry gives the likely cause and what to do. When a service misbehaves, two tools help every time: the **Services** screen of the [dashboard](operate/dashboard.md) (read it with [Service health](operate/health.md)) and a service's [container](../start/glossary.md#container) log:
 
 ```bash
-mise run cohostctl -- compose logs --tail 50 cortex
+docker compose -p cohost logs --tail 50 cortex
 ```
 
 Swap `cortex` for the service you are chasing. The images for every service build and start, so a service that will not run almost always has a setting or an outside dependency to fix, and its log says which.

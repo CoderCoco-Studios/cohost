@@ -629,7 +629,7 @@ async fn a_reflect_that_exited_0_has_its_outbox_applied_before_the_slot_is_freed
         // What the service looked like while the outbox was being applied: the slot, the lock file and `last`.
         type Seen = (Option<String>, bool, Value);
         let seen: Arc<Mutex<Vec<Seen>>> = Default::default();
-        let other = lock_in(dir.path(), "cohostctl", 4321);
+        let other = lock_in(dir.path(), "another", 4321);
         let (s, weak, held) = (seen.clone(), Arc::downgrade(&svc), other.clone());
         svc.apply_outbox_with(Arc::new(move || {
             let svc = weak.upgrade().unwrap();
@@ -764,7 +764,7 @@ async fn an_action_that_panics_ends_as_a_failed_result_with_the_panics_message_a
     assert_eq!(svc.busy_kind(), None);
     assert!(
         matches!(
-            lock_in(dir.path(), "cohostctl", 4321).try_acquire("launch"),
+            lock_in(dir.path(), "another", 4321).try_acquire("launch"),
             Ok(Acquire::Acquired(_))
         ),
         "the lock file is gone"
@@ -783,7 +783,7 @@ fn lock_in(dir: &Path, by: &str, pid: u32) -> Arc<LifecycleLock> {
 
 // @spec DASH-HOST-STACK-009
 #[tokio::test]
-async fn a_stack_action_holds_the_lifecycle_lock_until_it_ends_and_a_lock_cohostctl_holds_refuses_it_naming_the_holder()
+async fn a_stack_action_holds_the_lifecycle_lock_until_it_ends_and_a_lock_another_holds_refuses_it_naming_the_holder()
  {
     let dir = tempfile::tempdir().unwrap();
     let mut o = options();
@@ -792,13 +792,13 @@ async fn a_stack_action_holds_the_lifecycle_lock_until_it_ends_and_a_lock_cohost
     let ops = ActionOps::new(up());
     svc.attach(ops.clone());
     svc.probe().await;
-    let other = lock_in(dir.path(), "cohostctl", 4321);
+    let other = lock_in(dir.path(), "another", 4321);
     let Ok(Acquire::Acquired(held)) = other.try_acquire("stop-all") else {
         panic!("the lock was free")
     };
     assert_eq!(
         svc.request(Stop).unwrap(),
-        refused(409, "busy: stop-all held by cohostctl (pid 4321)")
+        refused(409, "busy: stop-all held by another (pid 4321)")
     );
     assert!(svc.snapshot_now()["action"].is_null());
     assert_eq!(

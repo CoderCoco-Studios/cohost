@@ -41,28 +41,15 @@ Because only the connector logs in, `ears` and `mouth` need no Discord token, an
 
 4. In Discord's advanced settings, turn on Developer Mode. Then right-click your server and choose to copy its ID, and do the same for the voice channel.
 
-5. Set the bot's token as the credential `connections.discord.token`. On the dashboard's Settings screen, section **Discord**, paste it in the **Bot token** field and save: the field then shows **Set** and never shows the value. Or, from a terminal in the cohost folder, run this and paste the token at the prompt, which does not show it:
-
-   ```bash
-   mise run config:secret -- connections.discord.token
-   ```
+5. Set the bot's token as the credential `connections.discord.token`. On the dashboard's Settings screen, section **Discord**, paste it in the **Bot token** field and save: the field then shows **Set** and never shows the value.
 
    cohost keeps the token encrypted in its [settings store](../operate/settings.md), never in a file of yours.
 
-6. Set the server and voice channel IDs as the settings `connections.discord.guild_id` and `connections.discord.voice_channel_id`, in the same **Discord** section, or from the terminal. An ID is text: on the terminal keep the inner double quotes, because a YAML number loses digits:
-
-   ```bash
-   mise run config:set -- connections.discord.guild_id '"your-server-id"'
-   mise run config:set -- connections.discord.voice_channel_id '"your-voice-channel-id"'
-   ```
+6. Set the server and voice channel IDs as the settings `connections.discord.guild_id` and `connections.discord.voice_channel_id`, in the same **Discord** section. An ID is text, so every digit of it is kept.
 
 7. Make sure `connections.discord.enabled` is on (it is by default) in the **Discord** section. With it on, the bot token set and the server and voice channel filled in, the connector runs at the next Launch. `ears` runs when a source of `ears.sources` needs it, and the default `[discord]` does once the connector runs; `mouth` runs when an enabled output of `mouth.outputs` needs it, and the default `discord` output does too. Until then the Services screen shows each as an `Off` row with the reason.
 
-8. Start them. In the dashboard press **Launch** again, or from a terminal:
-
-   ```bash
-   mise run cohostctl launch
-   ```
+8. Start them: in the dashboard press **Launch** again.
 
    Launch starts each service and hands it its credentials, so the connector receives the bot token as it starts.
 

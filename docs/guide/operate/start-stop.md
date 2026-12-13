@@ -89,11 +89,7 @@ A service your settings leave off shows on the Services screen as an `Off` row w
 
 ## Change the embedding model
 
-If you change the `llm.embed_model` setting to one that produces a different vector size (from `nomic-embed-text` to `mxbai-embed-large`, say), the memory service refuses to start, because the stored vectors no longer fit. Stop memory, then re-embed every stored row in place:
-
-```bash
-mise run cohostctl reembed
-```
+If you change the `llm.embed_model` setting to one that produces a different vector size (from `nomic-embed-text` to `mxbai-embed-large`, say), the memory service refuses to start, because the stored vectors no longer fit. Stop memory, then re-embed every stored row in place: on the **Services** screen, press **Re-embed**.
 
 An interrupted run changes nothing, and running it again resumes where it stopped. Start memory again afterwards.
 

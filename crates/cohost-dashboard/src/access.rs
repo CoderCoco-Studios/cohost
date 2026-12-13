@@ -387,7 +387,7 @@ impl Default for UnlockLinks {
 
 /// Where the dashboard bound to `bind` is reached from this machine: the bound address, an unspecified one at the loopback address of
 /// its family, an IPv6 address in brackets.
-// @spec DASH-SHELL-UNL-001, DASH-SHELL-UNL-007
+// @spec DASH-SHELL-UNL-001
 pub fn unlock_base(bind: &str, port: u16) -> String {
     let host = match bind {
         "0.0.0.0" | "" => "127.0.0.1",

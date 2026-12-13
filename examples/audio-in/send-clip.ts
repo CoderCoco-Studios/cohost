@@ -1,6 +1,6 @@
 // Send one audio clip to cohost's ears `http` source. Node built-ins only.
-//   mise run config:listener-key | mise run example:audio-send:ts -- <file> [--url <url>] [--speaker <name>] [--source <tag>]
-// The ears listener key comes on standard input. Run from a terminal with nothing piped in, the script asks for it without
+//   mise run example:audio-send:ts -- <file> [--url <url>] [--speaker <name>] [--source <tag>]
+// The ears listener key, which the app shows on the Store page under Settings, comes on standard input. Run from a terminal with nothing piped in, the script asks for it without
 // echo. It is never an argument or an environment variable.
 // A copy outside the checkout runs as `node send-clip.ts <file> ...`.
 // Runs with `node` on Node 22.18 or later, which strips the types.

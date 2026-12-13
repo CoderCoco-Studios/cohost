@@ -40,11 +40,9 @@ You will have a small Rust server that answers the three brain [hooks](../../sta
 
 3. Point a hook at it: on the dashboard's Settings screen (the sections `brain.salience`, `brain.affect` and `brain.cortex`), or with these commands. The services run in containers, so they reach a server on your machine by the name `host.docker.internal`, not `localhost`.
 
-   ```bash
-   mise run config:set -- brain.salience.module '{kind: http, url: "http://host.docker.internal:8900/salience"}'
-   mise run config:set -- brain.affect.module '{kind: http, url: "http://host.docker.internal:8900/affect"}'
-   mise run config:set -- brain.cortex.critic '{kind: http, url: "http://host.docker.internal:8900/critic", timeout_ms: 2500}'
-   ```
+   - `brain.salience.module`: `{kind: http, url: "http://host.docker.internal:8900/salience"}`
+   - `brain.affect.module`: `{kind: http, url: "http://host.docker.internal:8900/affect"}`
+   - `brain.cortex.critic`: `{kind: http, url: "http://host.docker.internal:8900/critic", timeout_ms: 2500}`
 
 4. Restart the service that owns each hook, so it reads the new address. The dashboard's Services screen has a Restart button on its row.
 

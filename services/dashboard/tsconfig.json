@@ -1,6 +1,8 @@
 {
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "rootDir": "src", "outDir": "dist" },
-  "include": ["src"],
-  "references": [{ "path": "../../packages/config" }, { "path": "../../packages/store" }]
+  // The dashboard package holds no TypeScript program: the server is the Rust crate cohost-dashboard, and this package is its web UI
+  // (ui/, type-checked and built by Vite through ui/tsconfig.json) and the tests under test/ (dashboard-server DSRV-CUT-001). This
+  // file keeps the package in the root solution (deployment DEPLOY-REPO-001) with no file of its own; it references the shared
+  // package, whose built output the UI imports, so `tsc -b` builds that first.
+  "files": [],
+  "references": [{ "path": "../../packages/shared" }]
 }

@@ -84,7 +84,7 @@ test("a settings.json with an unpaired surrogate fails naming the file and the c
   const text = JSON.stringify({ format: 1, unit: "chat", revision: 1, sections: { cohost: { name: `a${HIGH}`, streamer: "x" } }, documents: { personality: "p", expressions: {} } });
   assert.match(text, /\\ud83d/);
   writeFileSync(join(dir, "settings.json"), text);
-  const expected = /settings\.json holds a text with an unpaired UTF-16 surrogate, which no write of the settings store produces: .*written by the dashboard, cohostctl or the unit runner/;
+  const expected = /settings\.json holds a text with an unpaired UTF-16 surrogate, which no write of the settings store produces: .*written by the dashboard or the unit runner/;
   assert.throws(() => loadConfig({ dir, force: true }), expected);
   assert.throws(() => loadPersonality(dir), expected);
   assert.throws(() => loadExpressions(dir), expected);

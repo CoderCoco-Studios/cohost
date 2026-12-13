@@ -1,6 +1,5 @@
-//! The control plane (native-core CORE-LAY-001): the service manifest, the controller and, in later slices, the Compose runtime and
-//! the stack control, as one implementation the dashboard server and the TypeScript tools share. The facade `@cohost/control` is the
-//! TypeScript side.
+//! The control plane (native-core CORE-LAY-001): the service manifest, the controller, the Compose runtime and the stack control, as
+//! one implementation. The desktop app's dashboard server, which links this crate, is its only caller (CORE-LAY-006).
 
 pub mod build_events;
 pub mod build_progress;

@@ -37,9 +37,10 @@ To test the service itself, rely on its unit tests; the network and hardware edg
 
 About 1 GB of images plus two small models. The base [compose](../../start/glossary.md#docker-compose) file has CPU images.
 
+Start the app with `mise run app --advanced` and, on the Services screen, start `redis`, `postgres`, `ollama`, `tts` and `stt`. Then:
+
 ```bash
-mise run infra:up
-mise run cohostctl -- compose ps
+docker compose -p cohost ps
 curl -s localhost:11434/api/pull -d '{"name":"nomic-embed-text"}'
 curl -s localhost:11434/api/pull -d '{"name":"qwen2.5:0.5b-instruct"}'
 curl -s localhost:8880/v1/audio/speech -H 'content-type: application/json' \
@@ -47,9 +48,9 @@ curl -s localhost:8880/v1/audio/speech -H 'content-type: application/json' \
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8000/health
 ```
 
-`mise run cohostctl -- compose ps` should show Postgres and [Redis](../../start/glossary.md#redis) `healthy`. The first pull is the 768-dimension embedding model; the second is a tiny chat model that answers fast and says silly things. It is for checking the plumbing; use the default `llm.model` for real quality. The speech request should return a WAV, and the health check should print `200`.
+`docker compose -p cohost ps` should show Postgres and [Redis](../../start/glossary.md#redis) `healthy`. The first pull is the 768-dimension embedding model; the second is a tiny chat model that answers fast and says silly things. It is for checking the plumbing; use the default `llm.model` for real quality. The speech request should return a WAV, and the health check should print `200`.
 
-Then run the services on the host against them. Set the model first with `mise run config:set -- llm.model qwen2.5:0.5b-instruct`:
+Then run the services on the host against them. Set `llm.model` to `qwen2.5:0.5b-instruct` on the Settings screen first:
 
 ```bash
 mise run --jobs 6 dev:salience ::: dev:affect ::: dev:memory ::: dev:cortex ::: dev:voice ::: dev:avatar
@@ -58,12 +59,12 @@ mise run --jobs 6 dev:salience ::: dev:affect ::: dev:memory ::: dev:cortex ::: 
 `memory` logs `memory ready` with `dims: 768` and creates its tables (`memories`, `viewers`, `viewer_notes`, `viewer_note_deletions`, `viewer_links` and `meta`) in Postgres. Publish the chat message from [Recipe B](inject.md#recipe-b-the-full-talking-loop-no-gpu-no-accounts) and you get a real reply, real Kokoro audio in `voice.utterance`, a `memory.viewer` for the new user and an on-time, empty `memory.recall.reply`. Afterwards the exchange is in the database:
 
 ```bash
-mise run cohostctl -- compose exec postgres psql -U cohost -c 'select kind, who, text from memories'
+docker compose -p cohost exec postgres psql -U cohost -c 'select kind, who, text from memories'
 ```
 
 It shows the chat line (kind `chat`) and the reply (kind `self`).
 
-Stop the services with ctrl-c, then everything else with `mise run cohostctl -- compose down`; add `-v` to drop the Postgres and model volumes too.
+Stop the services with ctrl-c, then the infrastructure from the Services screen.
 
 ### Speech to text with real audio
 
@@ -78,25 +79,17 @@ The transcription should come back as `{"text":"Hello there."}`. The default `ea
 
 ### The GPU overlay
 
-With the NVIDIA container toolkit installed, `docker run --rm --gpus all ubuntu nvidia-smi -L` lists the card. Set `stack.gpu` to `on` (or leave it at `auto`, which uses the overlay when Docker reports an NVIDIA runtime), start Ollama with the GPU overlay and check that it uses it:
+With the NVIDIA container toolkit installed, `docker run --rm --gpus all ubuntu nvidia-smi -L` lists the card. Set `stack.gpu` to `on` (or leave it at `auto`, which uses the overlay when Docker reports an NVIDIA runtime), start `ollama` from the Services screen and check that it uses the card:
 
 ```bash
-mise run config:set -- stack.gpu on
-mise run cohostctl -- compose up -d ollama
-mise run cohostctl -- compose exec ollama ollama ps
+docker compose -p cohost exec ollama ollama ps
 ```
 
-`ollama ps` reports the loaded model's processor, `100% GPU` when it fits. Launch and `mise run cohostctl -- compose` pass both files whenever `stack.gpu` selects the overlay. The overlay also switches the `tts` and `stt` images to their CUDA builds.
+`ollama ps` reports the loaded model's processor, `100% GPU` when it fits. Every Compose command of the app passes both files whenever `stack.gpu` selects the overlay. The overlay also switches the `tts` and `stt` images to their CUDA builds.
 
 ### The services as containers
 
-`mise run cohostctl -- compose build` builds every service image, and `mise run smoke` (run in CI) checks that `salience`, `affect` and `avatar` come up healthy, then starts `tools` and checks from inside it that `redis` resolves and `salience` does not. It also checks one built image, which every service shares: the production set only (no `typescript`, `vite` or `three`, no sources or declaration files outside `node_modules`), only linux/x64 binaries in `onnxruntime-node`, no pnpm store, and an import check that resolves the imports of the entry modules of every service in every profile, so a missing production dependency of a service the smoke does not start still fails it. The Dockerfile deliberately does not run `pnpm prune --prod`. To run the talking path in containers:
-
-```bash
-mise run config:project
-mise run cohostctl -- compose up -d redis postgres ollama tts stt salience affect memory cortex voice avatar
-mise run deliver
-```
+The app's **Rebuild** builds every service image, and `mise run smoke` (run in CI) checks that `salience`, `affect` and `avatar` come up healthy, then starts `tools` and checks from inside it that `redis` resolves and `salience` does not. It also checks one built image, which every service shares: the production set only (no `typescript`, `vite` or `three`, no sources or declaration files outside `node_modules`), only linux/x64 binaries in `onnxruntime-node`, no pnpm store, and an import check that resolves the imports of the entry modules of every service in every profile, so a missing production dependency of a service the smoke does not start still fails it. The Dockerfile deliberately does not run `pnpm prune --prod`. To run the talking path in containers, press **Launch** on the Services screen.
 
 The first line writes each service's projection of the settings store under `data/projections/`, which a hand-run Compose `up` does not do; the services then wait for their credentials until the last line delivers them into each container's memory. The dashboard and `cohostctl` do both around every start.
 

@@ -11,7 +11,7 @@ In these specs, a *pure crate* is one of `cohost-config`, `cohost-store` and `co
 - [ ] **CORE-LAY-003**: Every behavior a wrapper exposes shall be a public function of its pure crate with a Rust test of that behavior, and a wrapper's functions shall only convert between napi values and that function's arguments and results; the encoding of an error as the JSON of CORE-BND-002 is a public function of the pure crate.
 - [x] **CORE-LAY-004**: The packages `@cohost/config` and `@cohost/store` shall keep their names and import paths. <!-- test: packages/config/test/native-core-layout.test.ts -->
 - [ ] **CORE-LAY-005**: Only the facade of a crate shall load its addon, and a test shall fail when any other file of the repository, a test or a benchmark included, loads an addon.
-- [ ] **CORE-LAY-006**: `@cohost/control` shall load no addon and be no facade: it shall hold the container healthcheck and the unit runner alone (control-plane), and no TypeScript file of the repository shall implement, or call across a language boundary, a behavior of `cohost-control`; the desktop app's dashboard server, which links the crate, is its only caller.
+- [x] **CORE-LAY-006**: `@cohost/control` shall load no addon and be no facade: it shall hold the container healthcheck and the unit runner alone (control-plane), and no TypeScript file of the repository shall implement, or call across a language boundary, a behavior of `cohost-control`; the desktop app's dashboard server, which links the crate, is its only caller. <!-- test: packages/config/test/native-core-layout.test.ts -->
 
 ## Schema and generated files
 
@@ -53,7 +53,7 @@ In these specs, a *pure crate* is one of `cohost-config`, `cohost-store` and `co
 
 - [ ] **CORE-PAR-001**: When a wrapped crate lands, every test that cites a `CFG-` or `STORE-` spec for the behavior it implements shall pass against the Rust implementation, through the facade or as a Rust test asserting the same behavior; a test may move from TypeScript to Rust, or be deleted, only when the facade no longer exposes the behavior it asserts.
 - [ ] **CORE-PAR-002**: Every public function of a pure crate that the Rust dashboard server calls shall have a Rust test, whether or not a facade test covers the same behavior.
-- [ ] **CORE-PAR-003**: Every `CTRL-` spec that `cohost-control` implements and that has a test shall be tested by a Rust test, of the crate or of the dashboard server that calls it, and no TypeScript test shall assert a control-plane behavior other than those of the container healthcheck and the unit runner; a TypeScript test that needs the manifest reads the generated file of CORE-SCH-009.
+- [x] **CORE-PAR-003**: Every `CTRL-` spec that `cohost-control` implements and that has a test shall be tested by a Rust test, of the crate or of the dashboard server that calls it, and no TypeScript test shall assert a control-plane behavior other than those of the container healthcheck and the unit runner; a TypeScript test that needs the manifest reads the generated file of CORE-SCH-009. <!-- test: packages/config/test/native-core-layout.test.ts -->
 
 ## Build
 

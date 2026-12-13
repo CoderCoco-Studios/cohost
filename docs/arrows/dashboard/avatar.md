@@ -25,7 +25,7 @@ Orientation:
 
 ### Tests
 `@spec DASH-AV-` annotations are in:
-- packages/control/test/config.test.ts
+- crates/cohost-control/tests/gate.rs
 - crates/cohost-dashboard/tests/models.rs (the Rust model store, cited by DASH-AV-MDL-012, -014, -018, -026, -031)
 - crates/cohost-dashboard/tests/model_routes.rs and services/dashboard/test/conformance/models.test.ts (the Rust model read and delete routes and the avatar page, cited by DASH-AV-MDL-004 to -010, -033 to -036 and DASH-AV-AVP-001)
 - crates/cohost-dashboard/tests/relay.rs, relay_socket.rs and services/dashboard/test/conformance/relay.test.ts (the Rust avatar relay and GET /avatar/renderer, cited by DASH-AV-AVR-001 to -003, -005 to -007, -016, -018, -019, -021, -024, -030, -033)
@@ -43,7 +43,7 @@ Orientation:
 
 ### Code
 `@spec DASH-AV-` annotations are in:
-- packages/control/src/config.ts
+- crates/cohost-control/src/config.rs
 - crates/cohost-dashboard/src/applied.rs
 - crates/cohost-dashboard/src/relay.rs
 - crates/cohost-dashboard/src/feed/mod.rs

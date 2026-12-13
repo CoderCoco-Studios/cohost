@@ -1,6 +1,6 @@
 /**
- * reembed — run once after changing the embedder (`mise run reembed`, or `node services/memory/dist/reembed.js`;
- * `docker compose run --rm reembed`, or `cohostctl reembed`) with the memory service stopped.
+ * reembed — run once after changing the embedder, with the memory service stopped: the app's Re-embed action runs the
+ * `reembed` container (`node services/memory/dist/reembed.js`) and delivers the memory unit's credentials to it.
  *
  * Re-embeds every stored memory, viewer note and deletion record with the configured embedder and moves the vector
  * columns to its dimension, so a database the service refuses to start on ("memories table has vector(N)") becomes usable.

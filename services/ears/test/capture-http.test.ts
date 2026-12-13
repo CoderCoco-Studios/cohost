@@ -211,7 +211,7 @@ test("an unknown or mistyped source tag is refused 400 and nothing is heard", as
   }
 });
 
-// @spec EARS-SRC-013
+// @spec EARS-SRC-013, EARS-SRC-025
 test("POST /audio needs Bearer <the delivered listener key>, exactly 64 lowercase hex, on a loopback listener too; 401 otherwise", async () => {
   const r = await rig();
   try {
@@ -220,6 +220,10 @@ test("POST /audio needs Bearer <the delivered listener key>, exactly 64 lowercas
     const refused = await send({ authorization: "Bearer wrong" });
     assert.equal(refused.status, 401);
     assert.equal(refused.headers.get("www-authenticate"), "Bearer");
+    // EARS-SRC-025: the body names the app, never a task.
+    const body = ((await refused.json()) as { error: string }).error;
+    assert.match(body, /the control token is set in the app, and the app shows the listener key/);
+    assert.doesNotMatch(body, /mise run|config:/);
     assert.equal((await send({ authorization: `Basic ${KEY}` })).status, 401);
     assert.equal((await send({ authorization: `Bearer ${KEY.toUpperCase()}` })).status, 401, "uppercase hex is not the key");
     assert.equal((await send({ authorization: `Bearer ${KEY}0` })).status, 401, "65 characters");

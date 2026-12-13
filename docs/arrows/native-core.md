@@ -4,7 +4,7 @@ The configuration loader, the settings store and the control plane's service and
 
 ## Status
 
-**MAPPED.** 37 specs: 8 `[x]`, 29 `[ ]`, 0 `[D]`. The first of three epics for the desktop app (#365): these crates, then the Rust dashboard server (#417), then the app. Delivery order: config, store, control. The config and the store passes are built; the control pass is the crate, which the app links, and has no wrapper ([the desktop app is the only operator surface](../decisions/one-operator-surface.md)). What each open line waits for is under Work Required.
+**MAPPED.** 37 specs: 11 `[x]`, 26 `[ ]`, 0 `[D]`. The first of three epics for the desktop app (#365): these crates, then the Rust dashboard server (#417), then the app. Delivery order: config, store, control. The config and the store passes are built; the control pass is the crate, which the app links, and has no wrapper ([the desktop app is the only operator surface](../decisions/one-operator-surface.md)). What each open line waits for is under Work Required.
 
 - **Config pass, built.** The crates `cohost-config` and `cohost-config-node`, the facade's addon loader and the generated constants. In Rust: paths and atomic writes; the schema (every section, default, bound and rule), `validate`-style parsing, the generated JSON Schema, types and constants; the YAML reader and a YAML writer in the style of the `yaml` package; the isolation overrides, the placeholder and unknown-key checks, the pipeline on a YAML text, the secret-path helpers, the unit declarations, the projection loader and the document readers; the egress judgement, the Ollama model list, the personality outbox and the presentation table (`crates/cohost-config/src/presentation.json`, the table's source); and the settings editor (the JSON Schema of a section, the key lists, the presentation join, reading and applying a section, the typed-input rules). The cache, the section guard and the logging of the loader's warnings are in the TypeScript facade. `ConfigSchema` and its relatives are the Rust schema behind `parseConfig`, `safeParseConfig` and `configSection`, and the bus builds its `Emotion` enum from the generated `EMOTIONS` (CORE-SCH-004). The gate's figures are below.
 - **Store pass, built** (`cohost-store` and `cohost-store-node`, with Rust tests and the package's TypeScript tests running against the facade): the database module, the master key and AES-256-GCM values, the one write with its validation through `cohost-config`, the reads, recovery and backups, the control token with its scrypt verifier and bearer gate, projections, credentials messages, the reflection outbox, export, import and seeding, and `peekStore` and `checkStore`. The facade `@cohost/store` loads the addon from `build/native/`, passes JSON, rethrows `StoreError`s and writes the recovery-key notice and warnings the addon collected; there is no TypeScript store implementation. The store's gate figures are below and the gate passes.
@@ -70,7 +70,7 @@ The configuration loader, the settings store and the control plane's service and
 - docs/intent/native-core/native-core-design.md
 
 ### EARS
-- docs/intent/native-core/native-core-specs.md (37 specs, prefix `CORE`: 8 `[x]`, 29 `[ ]`, 0 `[D]`)
+- docs/intent/native-core/native-core-specs.md (37 specs, prefix `CORE`: 11 `[x]`, 26 `[ ]`, 0 `[D]`)
 
 ### Tests
 - packages/config/test/native-core-layout.test.ts (layout and build; the tests of the crate list, the dependency edges, the addon loaders and the wrapper builds are `todo` and name three wrappers), packages/config/test/native-facade.test.ts (addon loading), packages/config/test/native-numbers.test.ts (a number that is not finite across the boundary), packages/config/test/native-text.test.ts and crates/cohost-config/tests/json_text.rs (a text with an unpaired surrogate across the boundary), packages/config/test/native-schema.test.ts (the schema), packages/config/test/native-reflex-pattern.test.ts (a reflex's pattern), packages/config/test/native-yaml.test.ts (the YAML reader), packages/config/test/native-generated.test.ts (the generated files), packages/store/test/store-facade.test.ts (a closed handle), crates/cohost-config/tests/ (errors, paths, atomic, schema, pipeline, projection, the YAML reader's rules), crates/cohost-store/tests/json_api.rs (the store's JSON calls and errors)
@@ -88,32 +88,32 @@ The configuration loader, the settings store and the control plane's service and
 
 | Category | Spec IDs | Specs | Implemented | Gaps |
 |----------|----------|-------|-------------|------|
-| Crates and wrappers | CORE-LAY-001 to CORE-LAY-006 | 6 | 1 | 5 |
+| Crates and wrappers | CORE-LAY-001 to CORE-LAY-006 | 6 | 2 | 4 |
 | Schema and generated files | CORE-SCH-001 to CORE-SCH-009 | 9 | 4 | 5 |
 | The napi boundary | CORE-BND-001 to CORE-BND-010 | 10 | 2 | 8 |
 | What stays TypeScript | CORE-TS-001, CORE-TS-002 | 2 | 0 | 2 |
 | The measured gate | CORE-GATE-001 to CORE-GATE-003 | 3 | 0 | 3 |
-| Parity | CORE-PAR-001 to CORE-PAR-003 | 3 | 0 | 3 |
+| Parity | CORE-PAR-001 to CORE-PAR-003 | 3 | 1 | 2 |
 | Build | CORE-BLD-001 to CORE-BLD-004 | 4 | 2 | 2 |
 
-**Summary:** 37 specs: 9 implemented, 28 open. A line is `[x]` only where a test that runs and can fail cites it: CORE-LAY-004, CORE-SCH-002, -004, -005 and -009, CORE-BND-006 and -007, CORE-BLD-003 and -004. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 37 specs: 11 implemented, 26 open. A line is `[x]` only where a test that runs and can fail cites it: CORE-LAY-004 and -006, CORE-PAR-003, CORE-SCH-002, -004, -005 and -009, CORE-BND-006 and -007, CORE-BLD-003 and -004. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Key Findings
 
 1. **Partial coverage behind the `[x]` lines.** CORE-BND-006 and -007 are tested for the config facade and not the store's; CORE-SCH-004's test asserts the constants and not that the bus builds its enum from them (`packages/bus/src/events.ts` does); CORE-BLD-003's test asserts the bundled SQLite and not the compiler; CORE-BLD-004's test asserts `typecheck`, `build:ts`, `lint:ts` and `test:rust` and not every task that imports a facade.
-2. **Much of what is open is built and lacks only a test that can fail.** The config and the store passes meet the lines of group B below in code; their layout tests are `todo`, which cannot fail, and were written for three wrappers.
+2. **Much of what is open is built and lacks only a test that can fail.** The config and the store passes meet the lines of group B below in code; their layout tests are `todo`, which cannot fail.
 
 ## Work Required
 
 Each open line and what closes it.
 
-A. Waits for code that does not exist:
+A. Waits for a test:
 
-- CORE-LAY-006, CORE-TS-002, CORE-PAR-003: the deletion of the TypeScript control plane and the command line from `packages/control`, with the TypeScript tests of that copy, leaving the healthcheck and the unit runner.
+- CORE-TS-002: the TypeScript control plane is deleted (`@cohost/control` holds the healthcheck and the unit runner alone, CORE-LAY-006); the line closes with a test that fails on a TypeScript implementation of a crate's behavior in production code.
 
-B. Built, and closes when its test can fail and states two wrappers:
+B. Built, and closes when its test can fail:
 
-- CORE-LAY-001, CORE-LAY-002, CORE-LAY-005, CORE-BND-005, CORE-BLD-001, CORE-BLD-002: the `todo` tests of `native-core-layout.test.ts` (the crate list, the dependency edges, the one addon loader per facade and its path, `build:native` building the wrappers in release mode, the addons written under `build/native/`) made ordinary tests over the two wrappers and the three pure crates.
+- CORE-LAY-001, CORE-LAY-002, CORE-LAY-005, CORE-BND-005, CORE-BLD-001, CORE-BLD-002: the `todo` tests of `native-core-layout.test.ts` (the crate list, the dependency edges, the one addon loader per facade and its path, `build:native` building the wrappers in release mode, the addons written under `build/native/`) made ordinary tests.
 - CORE-SCH-001, CORE-TS-001: the layout test asserts that the config package holds no zod and that its former implementation files call the addon; it closes them when it also asserts that no other package depends on zod for the settings and that the package implements nothing else.
 
 C. Built, with no test that cites the whole line:

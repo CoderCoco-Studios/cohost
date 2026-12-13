@@ -204,14 +204,10 @@ test("the installer installs system-wide only Docker, the NVIDIA container toolk
 
 // ---------------------------------------------------------------------------------------------- the task surface (DEPLOY-TOOL-005 to -016)
 
-const CONFIG_TASKS = ["get", "set", "reset", "secret", "personality", "token", "key", "reset-credentials", "export", "import", "backup", "restore", "check", "project"].map((c) => `config:${c}`);
-// config:listener-key is a config:* task with a run of its own shape (settings-store STORE-TASK-007).
-const LISTENER_KEY_TASK = "config:listener-key";
-
 // @spec DEPLOY-TOOL-005
 test("mise.toml defines every task of the command surface, one dev:<service> per service but the dashboard", () => {
   const names = new Set(miseTasks().keys());
-  for (const n of ["install", "install:fetch", "install:prod", "build:native", "build:helper", "build:ts", "build:ui", "build", "stage:runtime", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:conformance", "test:rust-example", "dev", "infra:up", "infra:down", "app", "dashboard:ui", "desktop-audio", "cohostctl", ...CONFIG_TASKS, LISTENER_KEY_TASK, "deliver", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "bench:config", "bench:store", "bench:control", "bench:dashboard", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
+  for (const n of ["install", "install:fetch", "install:prod", "build:native", "build:helper", "build:ts", "build:ui", "build", "stage:runtime", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:conformance", "test:rust-example", "dev", "app", "dashboard:ui", "bus:pub", "bus:tail", "bus:bench", "bench:config", "bench:store", "bench:dashboard", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
     assert.ok(names.has(n), `task ${n}`);
   }
   for (const s of devServices) assert.ok(names.has(`dev:${s}`), `dev:${s}`);
@@ -219,37 +215,22 @@ test("mise.toml defines every task of the command surface, one dev:<service> per
   assert.ok(!names.has("dashboard"), "mise run app is the one command that starts cohost: no task of the old name stays");
 });
 
-// @spec STORE-TASK-001
-test("the config:* tasks and deliver run their entry points after building their package, and no secrets:project task exists", () => {
-  const names = new Set(miseTasks().keys());
-  assert.ok(!names.has("secrets:project"), "no task named secrets:project");
-  for (const n of CONFIG_TASKS) {
-    assert.deepEqual(task(n).run, ["tsc -b packages/store", `node packages/store/dist/cli/index.js ${n.slice("config:".length)}`], n);
+/** The tasks of `names` that operate an installed cohost from a command line: only `app` may (DEPLOY-TOOL-029). */
+const OPERATING_TASKS = ["cohostctl", "deliver", "infra:up", "infra:down", "reflect", "consolidate", "reembed", "dashboard:unlock", "desktop-audio", "bench:control"];
+const operatingTasks = (names: Iterable<string>): string[] => [...names].filter((n) => OPERATING_TASKS.includes(n) || n.startsWith("config:"));
+
+// @spec DEPLOY-TOOL-029, DEPLOY-TOOL-031, STORE-PKG-001, STORE-APP-001, DSRV-CUT-001
+test("app is the only task that operates an installed cohost: no cohostctl, deliver, infra, memory one-shot, unlock, helper, control benchmark or config:* task", () => {
+  assert.deepEqual(operatingTasks(miseTasks().keys()), [], "a task that operates an installed cohost from a command line; everything but `mise run app` is done in the app");
+  // The check names each one.
+  assert.deepEqual(operatingTasks([...OPERATING_TASKS, "config:get", "config:listener-key", "config:anything", "app", "build", "bench:config", "dev:memory", "dashboard:ui"]), [...OPERATING_TASKS, "config:get", "config:listener-key", "config:anything"]);
+  // No task runs the store's or the control plane's command line, a Compose command against the stack, or the helper.
+  for (const [name, t] of miseTasks()) {
+    const run = t.run.join("\n");
+    assert.doesNotMatch(run, /store\/dist\/cli|control\/dist\/cli|unlock-link/, `${name} runs a removed command line`);
+    assert.doesNotMatch(run, /target\/release\/cohost-desktop-audio/, `${name} starts the desktop audio helper`);
+    if (!name.startsWith("dev:")) assert.doesNotMatch(run, /run-unit\.js/, `${name}: the unit runner is the dev loop's alone`);
   }
-  assert.deepEqual(task("config:project").run, ["tsc -b packages/store", "node packages/store/dist/cli/index.js project"]);
-  assert.deepEqual(task("deliver").run, ["tsc -b packages/control", "node packages/control/dist/cli.js deliver"], "deliver runs cohostctl deliver");
-  assert.equal(task(LISTENER_KEY_TASK).run.at(-1), "node packages/store/dist/cli/index.js listener-key");
-});
-
-// @spec STORE-TASK-007
-test("config:listener-key has no dependency and every run line before its last sends standard output to standard error", () => {
-  const t = task(LISTENER_KEY_TASK);
-  assert.deepEqual(t.depends ?? [], [], "mise prints a dependency's standard output on its own");
-  assert.deepEqual(t.run, ["mise run build:native install >&2", "tsc -b packages/store >&2", "node packages/store/dist/cli/index.js listener-key"]);
-  for (const line of t.run.slice(0, -1)) assert.match(line, / >&2$/, line);
-});
-
-// @spec EARS-SRC-024
-test("desktop-audio builds the store package and the helper, then pipes the listener key from the store into the helper's --key-stdin", () => {
-  const t = task("desktop-audio");
-  assert.deepEqual(t.depends, ["build:native", "install"]);
-  assert.equal(t.raw, true);
-  assert.deepEqual(t.run, [
-    "tsc -b packages/store",
-    "cargo build --release -p cohost-desktop-audio",
-    "node packages/store/dist/cli/index.js listener-key | target/release/cohost-desktop-audio --key-stdin",
-  ]);
-  assert.doesNotMatch(JSON.stringify(t.env ?? null), /KEY|TOKEN|SECRET/i, "no credential in the task's environment");
 });
 
 // @spec EARS-EX-002
@@ -378,16 +359,15 @@ test("docs:build declares the docs, the docs check, the examples and the README 
 // @spec DEPLOY-TOOL-009
 test("the task dependencies are exactly the specified graph", () => {
   const want: Record<string, string[]> = {
-    "build:ts": ["build:native", "install"], "build:ui": ["build:ts"], typecheck: ["build:native", "install"], "dashboard:ui": ["build:ts"], deliver: ["build:native", "install"],
+    "build:ts": ["build:native", "install"], "build:ui": ["build:ts"], typecheck: ["build:native", "install"], "dashboard:ui": ["build:ts"],
     "stub:llm": ["install"], "stub:tts": ["install"], "docs:build": ["install"], "docs:dev": ["install"], "docs:preview": ["install"],
     build: ["build:native", "build:helper", "build:ts", "build:ui"], "build:helper": [], "stage:runtime": ["build:ts"], "install:prod": [], "install:fetch": [], "lint:ts": ["typecheck"], lint: ["lint:rust", "lint:ts"], test: ["build", "test:rust"],
-    "test:launch": ["doctor:docker"], "test:live": ["build", "doctor:docker"], "test:conformance": ["build"], reflect: ["build:native", "build:ts"], consolidate: ["build:native", "build:ts"], reembed: ["build:native", "build:ts"],
-    "bus:pub": ["build:native", "build:ts"], "bus:tail": ["build:native", "build:ts"], "bus:bench": ["build:native", "build:ts"], "bench:config": ["build:native", "build:ts"], "bench:store": ["build:native", "build:ts"], "bench:control": ["build:native", "build:ts"], "bench:dashboard": ["build:native", "build:ts", "build:ui"], "perf:connector": ["build:native", "build:ts"],
-    "perf:baseline": ["build", "doctor:docker"], "hooks:schemas": ["build:ts"], cohostctl: ["build:native", "install"],
-    "infra:up": ["doctor:docker"], "infra:down": ["doctor:docker"], smoke: ["doctor:docker"],
+    "test:launch": ["doctor:docker"], "test:live": ["build", "doctor:docker"], "test:conformance": ["build"],
+    "bus:pub": ["build:native", "build:ts"], "bus:tail": ["build:native", "build:ts"], "bus:bench": ["build:native", "build:ts"], "bench:config": ["build:native", "build:ts"], "bench:store": ["build:native", "build:ts"], "bench:dashboard": ["build:native", "build:ts", "build:ui"], "perf:connector": ["build:native", "build:ts"],
+    "perf:baseline": ["build", "doctor:docker"], "hooks:schemas": ["build:ts"],
+    smoke: ["build:native", "build:ts", "doctor:docker"],
     "test:file": ["build"], "doctor:libatomic": [], install: [], "build:native": [], "lint:rust": [], "test:rust": [], "test:only": [], "lid-check": [], cla: [], doctor: [], "doctor:docker": [],
   };
-  for (const n of CONFIG_TASKS) want[n] = ["build:native", "install"];
   for (const s of devServices) want[`dev:${s}`] = ["build:native", "build:ts"];
   for (const [name, deps] of Object.entries(want)) assert.deepEqual([...task(name).depends].toSorted(), [...deps].toSorted(), name);
   // The UI bundles @cohost/shared from its dist/, so a change to the shared sources must rebuild it.
@@ -521,13 +501,13 @@ const shellScripts = (): [string, string][] => {
   return walk(join(repoRoot, "scripts")).filter((f) => f.endsWith(".sh")).map((f) => [rel(f), readFileSync(f, "utf8")]);
 };
 const dashboardSources = (): [string, string][] => {
-  const dir = join(repoRoot, "services/dashboard/src");
+  const dir = join(repoRoot, "services/dashboard/ui/src");
   const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
   return walk(dir).filter((f) => /\.(ts|tsx|html)$/.test(f)).map((f) => [rel(f), readFileSync(f, "utf8")]);
 };
 
 // @spec DEPLOY-TOOL-013
-test("every task the shell scripts, the workflows, the Dockerfile and the dashboard name exists, and none runs pnpm or cargo directly", () => {
+test("every task the shell scripts, the workflows, the Dockerfile and the dashboard's page name exists, and none runs pnpm or cargo directly", () => {
   const names = new Set(miseTasks().keys());
   const scripts = shellScripts();
   for (const f of ["scripts/install.sh", "scripts/dev/perf-baseline.sh"]) assert.ok(scripts.some(([p]) => p === f), `${f} is scanned`);
@@ -536,7 +516,7 @@ test("every task the shell scripts, the workflows, the Dockerfile and the dashbo
   assert.deepEqual(taskRefs('"$MISE" run build || die'), ["build"]);
   assert.deepEqual(taskRefs("run: MISE_TASK_RUN_AUTO_INSTALL=false mise run docs:build"), ["docs:build"]);
   assert.deepEqual(taskRefs("MISE_JOBS=2 mise watch --restart dev:a ::: dev:b"), ["dev:a", "dev:b"]);
-  assert.deepEqual(taskRefs("mise run -q cohostctl latency --count 5"), ["cohostctl"]);
+  assert.deepEqual(taskRefs("mise run -q bus:tail --replay 5"), ["bus:tail"]);
   const bad = commandProblems([["scripts/install.sh", "x\nmise run buidl\n"], [".github/workflows/x.yml", "      - run: pnpm install --frozen-lockfile\n      - run: cargo test\n"], ["Dockerfile", "RUN mise watch --restart dev:nope\n"]], names);
   assert.deepEqual(bad, [
     "scripts/install.sh:2: mise.toml defines no task buidl",
@@ -567,10 +547,6 @@ test("each dev:<service> runs the unit runner with its unit over its and the pac
     assert.deepEqual(t.sources.map(rel), [`services/${s}/src/**`, "packages/*/src/**"]);
     assert.deepEqual(t.outputs, [], `dev:${s} declares outputs = []`);
   }
-  for (const n of ["reflect", "consolidate", "reembed"]) {
-    assert.deepEqual(task(n).run, [`node packages/control/dist/run-unit.js memory services/memory/dist/${n}.js`], `${n} runs the unit runner as the memory unit`);
-    assert.doesNotMatch(tableText(miseToml, `tasks.${n}`), /^\s*(dir|env)\s*=/m, `${n} has no dir and no env`);
-  }
   assert.match(miseToml, /^\[tasks\."dev:affect"\][\s\S]*?^outputs = \[\]$/m, "outputs = [] is written, not left to mise's default");
   const dev = task("dev").run.join("\n");
   const m = /^MISE_JOBS=(\d+) mise watch --restart (.*)$/.exec(dev);
@@ -582,9 +558,7 @@ test("each dev:<service> runs the unit runner with its unit over its and the pac
 });
 
 // @spec DEPLOY-TOOL-015
-test("the infra, smoke, lid-check, hooks, bus, perf and stub tasks run their programs, last, so arguments after the task name reach them", () => {
-  assert.deepEqual(task("infra:up").run, ["mise run cohostctl -- compose up -d redis postgres ollama tts stt"], "the overlay and engine images Launch uses (control-plane CTRL-CLI-020)");
-  assert.deepEqual(task("infra:down").run, ["mise run cohostctl -- compose stop redis postgres ollama tts stt"], "an observe-scope command, usable while the store cannot be");
+test("the smoke, lid-check, hooks, bus, perf and stub tasks run their programs, last, so arguments after the task name reach them", () => {
   assert.deepEqual(task("smoke").run, ["scripts/compose-smoke.sh"]);
   assert.deepEqual(task("lid-check").run, ["node scripts/lid-check.mjs"]);
   assert.deepEqual(task("hooks:schemas").run, ["node scripts/gen-hook-schemas.mjs"]);
@@ -594,7 +568,6 @@ test("the infra, smoke, lid-check, hooks, bus, perf and stub tasks run their pro
   assert.deepEqual(task("bench:dashboard").run, ["cargo build --release -p cohost-desktop", "tsx scripts/dev/dashboard-bench.ts"], "the benchmark measures the release binary it builds first");
   assert.deepEqual(task("perf:baseline").run, ["cargo build --release -p cohost-desktop", "scripts/dev/perf-baseline.sh"]);
   // mise appends the arguments after the task name to the task's last command: the program is that command.
-  assert.match(task("cohostctl").run.at(-1)!, /^node packages\/control\/dist\/cli\.js$/);
   for (const name of [...miseTasks().keys()].filter((n) => /^(bus|perf|stub|example):/.test(n))) {
     const last = task(name).run.at(-1)!;
     assert.doesNotMatch(last, /[|;&]|\|\|/, `${name}: the program is the last command, so it gets the arguments`);
@@ -1182,7 +1155,7 @@ function envLiterals(text: string): { line: number; body: string; around: string
 }
 
 // The programs that open the settings store, as a test names them to start them.
-const STORE_PROGRAMS = /dashboard["', /]+dist["', /]+unlock-link\.js|target["', /]+release["', /]+cohost|store["', /]+dist["', /]+cli|control["', /]+dist["', /]+(?:cli|run-unit)\.js|mise run (?:config:[a-z]|app\b|dashboard:unlock\b|deliver\b|cohostctl\b)/;
+const STORE_PROGRAMS = /target["', /]+release["', /]+cohost|control["', /]+dist["', /]+run-unit\.js|mise run app\b/;
 
 /**
  * The lines of `text` holding an environment built from scratch within 400 characters of a store-opening program (the spawn
@@ -1213,13 +1186,13 @@ test("the environment scan flags a hand-built environment with no COHOST_KEY_FIL
   assert.deepEqual(keyFileOffenders(dash.replace("COHOST_DATA_DIR: d", "COHOST_DATA_DIR: d, COHOST_KEY_FILE: k")), []);
   assert.deepEqual(keyFileOffenders(dash.replace("PATH: process.env.PATH", "...process.env")), []);
   assert.deepEqual(keyFileOffenders('spawnSync("sh", [script], { env: { PATH: process.env.PATH } });'), [], "no store program nearby");
-  assert.deepEqual(keyFileOffenders('const env = {\n  PATH: process.env.PATH,\n};\nspawnSync("mise", ["run", "x"]); // mise run config:import'), [1]);
-  assert.deepEqual(keyFileOffenders('spawnSync("sh", ["-c", "mise run deliver"], { env: { HOME: h } });'), [1], "an environment with no PATH counts too");
-  const viaName = 'const childEnv: Record<string, string> = { COHOST_DATA_DIR: d };\nconst x = 1;\nspawn(node, [join(repo, "packages", "control", "dist", "cli.js")], { env: childEnv });';
+  assert.deepEqual(keyFileOffenders('const env = {\n  PATH: process.env.PATH,\n};\nspawnSync("mise", ["run", "x"]); // mise run app'), [1]);
+  assert.deepEqual(keyFileOffenders('spawnSync("sh", ["-c", "mise run app"], { env: { HOME: h } });'), [1], "an environment with no PATH counts too");
+  const viaName = 'const childEnv: Record<string, string> = { COHOST_DATA_DIR: d };\nconst x = 1;\nspawn(node, [join(repo, "packages", "control", "dist", "run-unit.js")], { env: childEnv });';
   assert.deepEqual(keyFileOffenders(viaName), [1], "a literal passed by name as env");
   assert.deepEqual(keyFileOffenders(viaName.replace("COHOST_DATA_DIR: d", "COHOST_KEY_FILE: k")), []);
-  for (const t of ["mise run app", "mise run deliver", "mise run cohostctl -- launch"]) assert.match(t, STORE_PROGRAMS, t);
-  assert.deepEqual(keyFileOffenders('runBlock("t", "x", { env: { MISE: stub.mise } }); // mise run config:token'), [], "a stub mise");
+  for (const t of ["mise run app", "mise run app -- --advanced", 'join("target", "release", "cohost")', "packages/control/dist/run-unit.js"]) assert.match(t, STORE_PROGRAMS, t);
+  assert.deepEqual(keyFileOffenders('runBlock("t", "x", { env: { MISE: stub.mise } }); // mise run app'), [], "a stub mise");
   assert.deepEqual(keyFileOffenders(dash.replace("PATH: process.env.PATH", "...d.env")), [], "a test's own environment, already checked");
 });
 
@@ -1266,16 +1239,12 @@ test("the test-environment scan flags a data directory or key file set without C
   assert.deepEqual(testEnvOffenders('if (process.env.COHOST_DATA_DIR === d) x();'), [], "a comparison is no assignment");
 });
 
-// The tasks that open the settings store and may print the recovery key or ask for a value without echo.
-const RAW_TASKS = [...CONFIG_TASKS, LISTENER_KEY_TASK, "app", "dashboard:unlock", "desktop-audio", "deliver", "cohostctl", "reflect", "consolidate", "reembed"];
-
-// @spec DEPLOY-TOOL-024, STORE-KEY-002
-test("the tasks that open the settings store are raw, so mise gives them the terminal", () => {
-  const notRaw = RAW_TASKS.filter((n) => !task(n).raw);
-  assert.deepEqual(notRaw, [], "mise reads a task's output by line through a pipe unless the task is raw");
+// @spec DEPLOY-TOOL-024
+test("app, the one task that starts a program a person talks to through the terminal, is raw, so mise gives it the terminal", () => {
+  assert.equal(task("app").raw, true, "mise reads a task's output by line through a pipe unless the task is raw");
 });
 
-// @spec DEPLOY-TOOL-024, STORE-KEY-002
+// @spec DEPLOY-TOOL-024
 test("under a pseudo-terminal, mise run gives a raw task with dependencies a terminal and a plain one a pipe", (t) => {
   if (spawnSync("script", ["--version"], { encoding: "utf8" }).status !== 0) { t.skip("util-linux script is not installed"); return; }
   const dir = mkdtempSync(join(tmpdir(), "cohost-mise-raw-"));

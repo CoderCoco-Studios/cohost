@@ -82,7 +82,7 @@ pub struct Projection {
 fn not_written(file: &Path, why: &str) -> CoreError {
     let file = file.display().to_string();
     let message = format!(
-        "{file} {why}: it is the unit's settings projection, written by the dashboard, cohostctl or the unit runner when they start the unit"
+        "{file} {why}: it is the unit's settings projection, written by the dashboard or the unit runner when it starts the unit"
     );
     let mut err = CoreError::new("config", message.clone());
     err.problems.push(ConfigProblem {

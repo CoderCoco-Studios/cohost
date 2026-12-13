@@ -32,17 +32,11 @@ A face is optional. A voice with no face is a podcast. A face with no voice is a
 
 1. In VTube Studio, open Settings, General, and turn on **Start API (allow plugins)**.
 
-2. Choose the driver in the Settings screen's **Avatar** section, or from a terminal in the cohost folder. `avatar.vtube_studio.host` and `avatar.vtube_studio.port` are where VTube Studio listens; the defaults (`host.docker.internal` and `8001`) already work for VTube Studio on the same machine as [Docker](../../start/glossary.md#docker), and `8001` is its default port:
+2. Choose the driver in the Settings screen's **Avatar** section. `avatar.vtube_studio.host` and `avatar.vtube_studio.port` are where VTube Studio listens; the defaults (`host.docker.internal` and `8001`) already work for VTube Studio on the same machine as [Docker](../../start/glossary.md#docker), and `8001` is its default port:
 
-   ```bash
-   mise run config:set -- avatar.driver vtube-studio
-   ```
+   - `avatar.driver`: `vtube-studio`
 
-3. Restart the `avatar` service from the Services screen, because a setting applies at the service's next start. Or, from a terminal:
-
-   ```bash
-   mise run cohostctl restart avatar
-   ```
+3. Restart the `avatar` service from the Services screen, because a setting applies at the service's next start.
 
 4. VTube Studio pops up an **Allow plugin** request. Click **Allow**. cohost saves the token VTube Studio gives it in `data/avatar/vts-token.enc`, encrypted under a key only the `avatar` service is given, so no readable token is kept on disk and you will only be asked once.
 
@@ -52,19 +46,13 @@ A face is optional. A voice with no face is a podcast. A face with no voice is a
 
 1. In your VRM app, turn on a VMC receiver and note its port. cohost's default is `39539`.
 
-2. Choose the driver in the **Avatar** section, or from a terminal:
+2. Choose the driver in the **Avatar** section:
 
-   ```bash
-   mise run config:set -- avatar.driver vmc
-   ```
+   - `avatar.driver`: `vmc`
 
    `avatar.vmc.host` defaults to `host.docker.internal` and `avatar.vmc.port` to `39539`. If the app runs on another machine, put its address in `avatar.vmc.host`.
 
-3. Restart the `avatar` service from the Services screen, or:
-
-   ```bash
-   mise run cohostctl restart avatar
-   ```
+3. Restart the `avatar` service from the Services screen.
 
 4. In the emotion map, under `vmc`, set each emotion to the name of the VRM expression (blendshape) it should use. The defaults use the standard VRM presets, such as `Joy`, `Angry`, `Sorrow` and `Surprised`.
 
@@ -76,9 +64,9 @@ The dashboard tells the owner's own renderer pages from remote ones by the addre
 
 On Windows with [WSL2](../../start/glossary.md#wsl2) there are two ways a forward does this. A `netsh interface portproxy` rule that listens on `localhost:3001` makes every LAN client arrive at the dashboard as `127.0.0.1`, so any of them can send model reports that the owner sees. A portproxy that targets the WSL VM's IP address makes every LAN page arrive from one address, so they all count against the two-page cap for a non-loopback address and only two can draw. Create no portproxy rule for the dashboard's ports.
 
-```bash
-mise run config:set -- avatar.driver browser
-```
+To use the page, choose the driver in the **Avatar** section:
+
+- `avatar.driver`: `browser`
 
 Under `browser` in the emotion map, each emotion names the VRM expression the page should show. The built-in names are the VRM 1.0 presets, so a model with the standard presets needs no block. An emotion you leave out takes the built-in name, and an empty string means no expression for that emotion. A name is at most 64 characters. `neutral` always shows no expression.
 
@@ -113,18 +101,6 @@ Open **Settings**, then **Avatar**. Below the avatar settings is the **Emotion m
 - **Save** stores the whole map and needs the control token; **Discard** puts back the saved map. The map is read when `avatar` starts, so after a save the restart banner offers to restart `avatar`.
 
 If someone else changed the settings since you opened the page, Save says so and keeps your edits; **Reload** reads the map again and discards them.
-
-### From a file
-
-To edit your map as a file instead, export your settings to a file and copy the block under its `expressions:` key into a file of its own, `my-expressions.yaml`, moved left so the driver names start the lines. Edit that file, check the import with a dry run, and import it as the emotion map alone:
-
-```bash
-mise run config:export -- my-settings.yaml
-mise run config:import -- --dry-run --expressions my-expressions.yaml
-mise run config:import -- --expressions my-expressions.yaml
-```
-
-The dry run shows what would change and writes nothing. The import takes a backup first and replaces only the emotion map; your settings, personality and credentials stay as they are. The map is read when `avatar` starts, so restart `avatar` after an import.
 
 ## Getting the avatar into OBS
 

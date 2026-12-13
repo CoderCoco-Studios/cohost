@@ -17,32 +17,17 @@ By the end of this page the co-host will be reading the chat of the Twitch chann
 
 ## Steps
 
-1. Set the channel name, without the `#`: on the dashboard's Settings screen, section **Chat**, fill in the Twitch channel and save. Or, from a terminal in the cohost folder:
+1. Set the channel name, without the `#`: on the dashboard's Settings screen, section **Chat**, fill in the Twitch channel (the setting `chat.twitch.channel`) and save.
 
-   ```bash
-   mise run config:set -- chat.twitch.channel yourchannel
-   ```
+2. Check that `chat.sources` lists `twitch` (the **Chat** section). To read Twitch alone, set `chat.sources` to `[twitch]`. Every source listed is read at once, so a `fake` in the list also plays scripted messages alongside Twitch.
 
-2. Check that `chat.sources` lists `twitch` (the **Chat** section, or `mise run config:get -- chat.sources`). To read Twitch alone, run `mise run config:set -- chat.sources "[twitch]"`. Every source listed is read at once, so a `fake` in the list also plays scripted messages alongside Twitch.
-
-3. Restart the `chat` service, because a setting applies at the service's next start. In the dashboard, open the Services screen and restart `chat`. Or, from a terminal in the cohost folder:
-
-   ```bash
-   mise run cohostctl restart chat
-   ```
+3. Restart the `chat` service, because a setting applies at the service's next start. In the dashboard, open the Services screen and restart `chat`.
 
 4. Say something in your channel's chat from another account or browser tab.
 
 ## Logging in (optional)
 
-Without a login the co-host reads chat anonymously. That works for reading. If you also want the logged-in connection, create an application at the Twitch developer console (`https://dev.twitch.tv/console`), authorise it for the scopes `chat:read` and `chat:edit`, and set what you get as the credentials `chat.twitch.client_id`, `chat.twitch.client_secret`, `chat.twitch.access_token` and `chat.twitch.refresh_token`. On the dashboard's Settings screen, section **Chat**, each has a write-only field that shows **Set** or **Not set** and never shows the value. Or set each from a terminal, which asks for the value without showing it:
-
-```bash
-mise run config:secret -- chat.twitch.client_id
-mise run config:secret -- chat.twitch.client_secret
-mise run config:secret -- chat.twitch.access_token
-mise run config:secret -- chat.twitch.refresh_token
-```
+Without a login the co-host reads chat anonymously. That works for reading. If you also want the logged-in connection, create an application at the Twitch developer console (`https://dev.twitch.tv/console`), authorise it for the scopes `chat:read` and `chat:edit`, and set what you get as the credentials `chat.twitch.client_id`, `chat.twitch.client_secret`, `chat.twitch.access_token` and `chat.twitch.refresh_token`. On the dashboard's Settings screen, section **Chat**, each has a write-only field that shows **Set** or **Not set** and never shows the value.
 
 cohost keeps credentials encrypted in its [settings store](../operate/settings.md), never in a file of yours. Both tokens are required together: the refresh token must be set whenever the access token is. Twitch tokens expire, and cohost renews them itself. It keeps the renewed token on your machine in `data/chat/twitch-token.enc`, encrypted under a key only the `chat` service is given, so the folder holds no readable token and a restart does not lose it. If you generate a new pair, set it as above and restart `chat`: cohost notices and uses the new pair.
 

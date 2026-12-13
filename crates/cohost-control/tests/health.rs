@@ -732,3 +732,18 @@ fn the_json_of_an_entry_has_the_typescript_shape() {
         serde_json::json!({"service": "voice", "state": "unknown", "restarts": 0})
     );
 }
+
+// @spec MOD-MAN-006
+#[test]
+fn the_default_known_services_are_the_manifests_application_unit_ids_with_no_list_of_the_trackers_own()
+ {
+    let c = clocks(0.0, 0.0);
+    let t = c.tracker_known(None);
+    let known: Vec<String> = t.snapshot().into_iter().map(|s| s.service).collect();
+    assert_eq!(known, app_service_ids());
+    // The manifest is the source: every unit known by default is one of its units, and none is infrastructure.
+    for id in &known {
+        let def = service_manifest().iter().find(|d| d.id == id.as_str());
+        assert!(def.is_some_and(|d| !d.infra), "{id}");
+    }
+}

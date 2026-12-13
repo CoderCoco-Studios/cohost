@@ -626,7 +626,7 @@ pub struct StorePeek {
 }
 
 /// Reads the token verifier, the stored `dashboard` section and the revision through a read-only connection, running no check, creating
-/// nothing and needing no key: what the dashboard's recovery mode (its gate and its address) and `mise run dashboard:unlock` (its port)
+/// nothing and needing no key: what the dashboard's recovery mode (its gate and its address)
 /// read. `None` when the file is missing or cannot be read.
 pub fn peek_store(data: &Path) -> Option<StorePeek> {
     let file = store_file(data);

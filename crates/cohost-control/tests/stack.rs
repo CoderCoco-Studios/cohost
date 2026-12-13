@@ -669,7 +669,7 @@ fn ctl() -> (Controller, Arc<Mutex<Vec<String>>>) {
             runtime: f.clone(),
             groups: f.clone(),
             audit: None::<Fake>,
-            by: "cohostctl".into(),
+            by: "another".into(),
             advanced: false,
             manifest: None,
         }),

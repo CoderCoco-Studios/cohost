@@ -66,9 +66,10 @@ test("the presentation help of connections.discord.token names the one bot and t
 });
 
 // @spec DEPLOY-README-004
-test("secrets.example.yaml, the credentials part of config:import, carries the Discord bot token as the one bot, and config.example.yaml its guild and channel", () => {
+test("secrets.example.yaml, the credentials part of an import, carries the Discord bot token as the one bot, and config.example.yaml its guild and channel", () => {
   const secrets = readFileSync(root("config/secrets.example.yaml"), "utf8");
-  assert.match(secrets, /config:import -- --secrets/, "its header names the import it is the input of");
+  assert.match(secrets, /^# The credentials part of an import, the file the app's import takes as its secrets/, "its header names the import it is the input of");
+  assert.doesNotMatch(secrets, /mise run|config:[a-z]/, "no command");
   assert.doesNotMatch(secrets, /secrets\/secrets\.yaml|secrets\/units/, "no credentials file of before the settings store");
   const tokenLine = secrets.split("\n").find((l) => /^\s+token: ""/.test(l) && /Discord|bot/i.test(l))!;
   assert.ok(tokenLine, "connections.discord.token has a comment");
@@ -92,7 +93,8 @@ test("the Discord page describes ears, mouth and the Discord connector as separa
   assert.match(md, /`connections\.discord\.enabled`/, "the connector's switch");
   assert.match(md, /next Launch/);
   assert.doesNotMatch(md, /COMPOSE_PROFILES|--profile\b|\.env\b/, "no profile list to edit");
-  assert.match(md, /mise run config:secret -- connections\.discord\.token/, "the bot token is a credential set with config:secret or on the Settings screen");
+  assert.match(md, /credential `connections\.discord\.token`[^\n]*Settings screen[^\n]*\*\*Bot token\*\* field/, "the bot token is a credential set in its field on the Settings screen");
+  assert.doesNotMatch(md, /config:secret/, "no task sets it");
   assert.match(md, /Settings/);
   assert.doesNotMatch(md, /secrets\.yaml|config\.yaml|DISCORD_TOKEN/);
   assert.match(md, /`connections\.discord\.guild_id`[\s\S]*?`connections\.discord\.voice_channel_id`/);

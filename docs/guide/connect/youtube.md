@@ -17,26 +17,16 @@ By the end of this page the co-host will be reading the live chat of a YouTube b
 
 ## Steps
 
-1. Set the key as the credential `chat.youtube.api_key`: in the write-only field of the dashboard's Settings screen, section **Chat**, which never shows it again once saved, or from a terminal in the cohost folder, which asks for it without showing it:
+1. Set the key as the credential `chat.youtube.api_key`: in the write-only field of the dashboard's Settings screen, section **Chat**, which never shows it again once saved.
 
-   ```bash
-   mise run config:secret -- chat.youtube.api_key
-   ```
+2. Set the broadcast and list `youtube` in the sources, in the same **Chat** section:
 
-2. Set the broadcast and list `youtube` in the sources, in the same **Chat** section or from the terminal:
-
-   ```bash
-   mise run config:set -- chat.youtube.video "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-   mise run config:set -- chat.sources "[youtube]"
-   ```
+   - `chat.youtube.video`: `https://www.youtube.com/watch?v=dQw4w9WgXcQ`
+   - `chat.sources`: `[youtube]`
 
    The video value accepts a bare id, a `watch`, `youtu.be`, `live`, `embed` or `live_chat` link. A channel URL, a playlist or a search phrase names no video and leaves the source off with a gap message in the dashboard.
 
-3. Restart the `chat` service from the Services screen, because a setting applies at the service's next start. A new broadcast has a new video id, so set it and restart chat for each stream. From a terminal:
-
-   ```bash
-   mise run cohostctl restart chat
-   ```
+3. Restart the `chat` service from the Services screen, because a setting applies at the service's next start. A new broadcast has a new video id, so set it and restart chat for each stream.
 
 4. Check the Services screen: the `youtube` source reads when the broadcast is live. A broadcast that has not started is `waiting` and is looked up again every `recheck_ms`.
 

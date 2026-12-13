@@ -4,7 +4,7 @@
 
 ## Status
 
-**MAPPED.** 286 specs: 281 `[x]`, 5 `[ ]`, 0 `[D]`. The gaps are CFG-SCH-054 (a `chat.twitch` default test), CFG-RCV-001's clause on a store write, which reports issues as a write result, not a `ConfigError`, and the one-operator-surface work ([decision](../decisions/one-operator-surface.md)): three texts and lists that still name a removed program (CFG-ENV-012's `EDITOR`, CFG-LOAD-007's message, CFG-PRES-022's `about`). The specs added since the last audit are not covered by it.
+**MAPPED.** 286 specs: 284 `[x]`, 2 `[ ]`, 0 `[D]`. The gaps are CFG-SCH-054 (a `chat.twitch` default test) and CFG-RCV-001's clause on a store write, which reports issues as a write result, not a `ConfigError`. The specs added since the last audit are not covered by it.
 
 - **Loading.** Services read their unit's projection through `loadConfig` (CFG-LOAD-*) with the credentials delivered in memory (CFG-SEC-*); the loader reads literals only, and no YAML file or credentials file is read at run time (the CFG-DIR, CFG-SEC, CFG-RCV and CFG-USR lines that described them are retired). The folder of a unit's projection is the `--config-dir` argument of the process, read by `configDir()` from `process.argv` and parsed by `config_dir_arg` in `crates/cohost-config/src/paths.rs` (CFG-DIR-001, -010); a malformed argument is an error, never a fallback (CFG-DIR-009), and `CONFIG_DIR` names the folder only in the test environment, below the argument (CFG-DIR-008).
 - **Texts and patterns.** A text with an unpaired UTF-16 surrogate is refused at its key by the schema (CFG-SCH-120), a map key or an emotion name that holds one too (CFG-SCH-121), so no write of the store produces a projection with one, and a `settings.json` that holds one fails the load naming that cause (CFG-LOAD-009); the check is `parse_str` in `crates/cohost-config/src/schema/engine.rs`, and the crate reads the escape from boundary JSON in `crates/cohost-config/src/json_text.rs`. A reflex's `match` longer than 4096 UTF-16 code units, or with groups nested more than 255 deep, is refused with a problem that names the limit (CFG-SCH-118, CFG-SCH-119; `crates/cohost-config/src/schema/js_regex.rs`).
@@ -26,7 +26,7 @@ Orientation:
 - docs/intent/config/config-design.md
 
 ### EARS
-- docs/intent/config/config-specs.md (286 specs, prefix `CFG`: 281 `[x]`, 5 `[ ]`, 0 `[D]`; CFG-URL-003 is a retired placeholder, CFG-USR-005 does not exist, and no number is reused)
+- docs/intent/config/config-specs.md (286 specs, prefix `CFG`: 284 `[x]`, 2 `[ ]`, 0 `[D]`; CFG-URL-003 is a retired placeholder, CFG-USR-005 does not exist, and no number is reused)
 
 ### Tests
 `@spec CFG-` annotations are in:

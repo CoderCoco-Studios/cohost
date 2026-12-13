@@ -112,17 +112,17 @@ fn heartbeat(service: &str, state: &str, interval: u64) -> String {
     .to_string()
 }
 
-// @spec CTRL-CLI-004, BUS-EVT-008
+// @spec BUS-EVT-008
 #[tokio::test]
 async fn the_audit_publishes_a_service_lifecycle_event_from_its_source() {
     let Some(mut f) = Fixture::connect("audit").await else {
         return;
     };
-    let link = f.link("cohostctl");
+    let link = f.link("another");
     link.record(&LifecycleRecord {
         service: "brain".into(),
         action: LifecycleAction::Restart,
-        by: "cohostctl".into(),
+        by: "another".into(),
         ok: false,
         detail: Some("boom".into()),
     })
@@ -140,7 +140,7 @@ async fn the_audit_publishes_a_service_lifecycle_event_from_its_source() {
     let events = link.recent_events(10).await.unwrap();
     assert_eq!(events.len(), 2);
     assert_eq!(events[0]["type"], "service.lifecycle");
-    assert_eq!(events[0]["source"], "cohostctl");
+    assert_eq!(events[0]["source"], "another");
     assert!(
         events[0]["ts"].as_f64().unwrap() > 1.0e12,
         "the envelope ts is the publisher's wall clock in ms"
@@ -148,7 +148,7 @@ async fn the_audit_publishes_a_service_lifecycle_event_from_its_source() {
     // The member order is the schema's, and an absent detail is absent.
     assert_eq!(
         events[0]["data"].to_string(),
-        r#"{"service":"brain","action":"restart","by":"cohostctl","ok":false,"detail":"boom"}"#
+        r#"{"service":"brain","action":"restart","by":"another","ok":false,"detail":"boom"}"#
     );
     assert_eq!(
         events[1]["data"].to_string(),
@@ -164,7 +164,7 @@ async fn reset_group_creates_a_missing_group_and_moves_an_existing_one_to_the_ne
     let Some(mut f) = Fixture::connect("group").await else {
         return;
     };
-    let link = f.link("cohostctl");
+    let link = f.link("another");
     let stream = format!("{}:events", f.prefix);
     link.reset_group("g1").await.unwrap();
     let groups: Vec<redis::streams::StreamInfoGroupsReply> = vec![
@@ -213,7 +213,7 @@ async fn recent_health_returns_valid_heartbeats_oldest_first_and_check_health_re
     let Some(mut f) = Fixture::connect("health").await else {
         return;
     };
-    let link = f.link("cohostctl");
+    let link = f.link("another");
     let t = now_ms();
     f.xadd(
         "health",
@@ -276,7 +276,7 @@ async fn recent_events_decodes_the_envelope_and_skips_what_it_cannot_read() {
     let Some(mut f) = Fixture::connect("recent").await else {
         return;
     };
-    let link = f.link("cohostctl");
+    let link = f.link("another");
     f.xadd(
         "events",
         "brain.say",
@@ -304,7 +304,7 @@ async fn a_failed_group_reset_gives_redis_s_message_without_the_error_code() {
     let Some(mut f) = Fixture::connect("resetfail").await else {
         return;
     };
-    let link = f.link("cohostctl");
+    let link = f.link("another");
     // The events key holds a string, so Redis refuses a stream command on it.
     let _: () = f
         .raw
@@ -327,7 +327,7 @@ async fn recent_events_reads_the_envelope_ts_as_javascript_s_number_does() {
     let Some(mut f) = Fixture::connect("ts").await else {
         return;
     };
-    let link = f.link("cohostctl");
+    let link = f.link("another");
     let texts: [Option<&str>; 9] = [
         None,
         Some(""),
@@ -412,13 +412,13 @@ async fn a_heartbeat_whose_ts_is_not_a_number_is_kept_and_is_not_fresh() {
     f.cleanup().await;
 }
 
-// @spec CTRL-CLI-017
+// @spec BUS-STREAM-009
 #[tokio::test]
 async fn an_unreachable_redis_is_an_error_value_with_a_connection_code() {
     let link = BusLink::new(
         "redis://127.0.0.1:1",
         "ctltest-unreachable",
-        "cohostctl",
+        "another",
         ConnectMode::FailFast,
     );
     let err = link.recent_events(5).await.unwrap_err();
@@ -454,7 +454,7 @@ async fn pass_through(port: u16, target: String) -> tokio::task::JoinHandle<()> 
 
 const STEP: std::time::Duration = std::time::Duration::from_secs(15);
 
-// @spec CTRL-CLI-017, BUS-STREAM-009
+// @spec BUS-STREAM-009
 #[tokio::test]
 async fn a_fail_fast_link_never_reconnects_and_a_reconnecting_link_recovers() {
     let Some(f) = Fixture::connect("failfast").await else {
@@ -462,7 +462,7 @@ async fn a_fail_fast_link_never_reconnects_and_a_reconnecting_link_recovers() {
     };
     let port = free_port();
     let url = format!("redis://127.0.0.1:{port}");
-    let fail_fast = BusLink::new(&url, &f.prefix, "cohostctl", ConnectMode::FailFast);
+    let fail_fast = BusLink::new(&url, &f.prefix, "another", ConnectMode::FailFast);
     let reconnecting = BusLink::new(&url, &f.prefix, "dashboard", ConnectMode::Reconnect);
     // Nothing listens on the port: the first command of either link is refused.
     for link in [&fail_fast, &reconnecting] {

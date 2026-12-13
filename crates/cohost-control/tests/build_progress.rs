@@ -1,5 +1,5 @@
 //! The per-service rows a build's events add up to (CTRL-STACK-022 to 024, 040, 045 to 048, 054). Ported from the `BuildProgress` cases of
-//! `build-progress.test.ts`, against the Compose 5.6.1 output captured in `packages/control/test/fixtures/compose-json/`.
+//! `build-progress.test.ts`, against the Compose 5.6.1 output captured in `tests/fixtures/compose-json/`.
 use cohost_control::build_events::{BuildEvent, SolveLog, SolveVertex, decode_build_line};
 use cohost_control::build_progress::{
     BuildFailure, BuildProgress, BuildRow, BuildRowState, container_service,
@@ -10,8 +10,7 @@ const T0: &str = "2026-11-28T10:00:00.000Z";
 const T1: &str = "2026-11-28T10:00:01.500Z";
 
 fn fixture(name: &str, stream: OutputStream) -> Vec<BuildEvent> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../packages/control/test/fixtures/compose-json");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/compose-json");
     let ext = if stream == OutputStream::Stdout {
         "stdout"
     } else {

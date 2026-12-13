@@ -1,5 +1,5 @@
 //! Projections and credential delivery around every start (settings-store STORE-PROJ-003, STORE-DLV-001 to -006; control-plane
-//! CTRL-RUNTIME-014, CTRL-RUNTIME-018, CTRL-CLI-019). Before a `docker compose` command that may start a container, the control plane
+//! CTRL-RUNTIME-014, CTRL-RUNTIME-018). Before a `docker compose` command that may start a container, the control plane
 //! refuses a `CONTROL_TOKEN` in its own process environment, writes every unit's projection and reads each container's
 //! `State.StartedAt`; after it, it delivers each started unit's credentials message into the container's `/run/cohost` tmpfs through
 //! `docker exec -i` with the message on standard input, and records the delivery (never a credential) in `data/control/deliveries.json`.
@@ -397,7 +397,7 @@ impl<D: DockerRun + Send + Sync + 'static, S: CredentialSource + Send + Sync + '
         }
         match self.containers().await {
             Err(e) => failures.push(format!(
-                "{e}; the started units were not delivered to: run mise run deliver"
+                "{e}; the started units were not delivered to: the app delivers to them while it runs, and a Restart of a unit that still waits delivers to it"
             )),
             Ok(now) => {
                 for c in &now {
@@ -433,8 +433,8 @@ impl<D: DockerRun + Send + Sync + 'static, S: CredentialSource + Send + Sync + '
 
     /// Delivers to every running unit that gets a message and either is in `waiting` (its heartbeat says `waiting for credentials`) or
     /// whose `StartedAt` differs from its recorded delivery, skipping a unit in `ready` with no recorded delivery (it already holds its
-    /// credentials); `tts-pocket` by `StartedAt` alone (STORE-DLV-005, CTRL-CLI-019).
-    // @spec STORE-DLV-005, STORE-DLV-006, CTRL-CLI-019
+    /// credentials); `tts-pocket` by `StartedAt` alone (STORE-DLV-005).
+    // @spec STORE-DLV-005, STORE-DLV-006
     pub async fn redeliver(
         &self,
         waiting: &BTreeSet<String>,

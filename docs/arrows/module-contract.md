@@ -48,7 +48,7 @@ The four obligations every application service meets (dashboard-configurable thr
 - crates/cohost-dashboard/src/routes.rs, inject.ts, settings.ts, services/dashboard/ui/src/screens/services/, services/dashboard/ui/src/screens/settings/
 
 ### Tests
-- packages/control/test/manifest.test.ts, manifest-contract.test.ts, derived-lists.test.ts, needs.test.ts, independence.test.ts
+- packages/control/test/manifest-contract.test.ts, derived-lists.test.ts, independence.test.ts; crates/cohost-control/tests/manifest.rs, health.rs
 - packages/config/test/editor.test.ts
 - crates/cohost-dashboard/tests/settings.rs, inject.rs, stack_actions.rs, reads.rs, services/dashboard/test/live-stack.e2e.ts
 - services/dashboard/test/ui/services.test.tsx, services-test-sheet.test.tsx

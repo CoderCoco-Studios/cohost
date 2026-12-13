@@ -84,7 +84,7 @@ test("the Docker-free dev loop starts the infrastructure units on the app's Serv
   const page = readFileSync(fileURLToPath(new URL("../../../docs/advanced/dev-setup.md", import.meta.url)), "utf8");
   const infra = "redis postgres ollama tts stt";
   assert.ok(out.includes(infra), "the installer names the infrastructure units");
-  assert.ok(page.includes(infra), "the Developer setup page lists the same ones");
+  assert.ok(page.includes("start `redis`, `postgres`, `ollama`, `tts` and `stt`") && page.includes("mise run app --advanced"), "the Developer setup page lists the same ones, started on the Services screen");
   assert.match(out, /mise run app --advanced\s+# then start the infrastructure units on the app's Services screen/);
   assert.match(out, /--advanced lets redis and postgres be started there/);
   assert.ok(out.indexOf("mise run app --advanced") < out.indexOf("mise run dev"));

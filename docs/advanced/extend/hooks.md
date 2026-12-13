@@ -88,11 +88,9 @@ Hook calls are cut off at `timeout_ms`. The default is 8000 for every hook, long
 
 cohost `POST`s the hook's input as a JSON body to exactly the `url` you configured, with `Content-Type: application/json`, and expects a successful (2xx) status with a JSON reply. Any other status, a body that is not JSON, or a reply that fails the checks below makes the region use its rules for that call. The path in the URL is yours to design; the example server routes on it. Each hook is one setting, so a whole hook is set at once (a `url` alone fails while `kind` is not `http`, and `kind: http` fails without a `url`):
 
-```bash
-mise run config:set -- brain.salience.module '{kind: http, url: "http://host.docker.internal:8900/salience"}'
-mise run config:set -- brain.affect.module '{kind: http, url: "http://host.docker.internal:8900/affect"}'
-mise run config:set -- brain.cortex.critic '{kind: http, url: "http://host.docker.internal:8900/critic", timeout_ms: 2500}'
-```
+- `brain.salience.module`: `{kind: http, url: "http://host.docker.internal:8900/salience"}`
+- `brain.affect.module`: `{kind: http, url: "http://host.docker.internal:8900/affect"}`
+- `brain.cortex.critic`: `{kind: http, url: "http://host.docker.internal:8900/critic", timeout_ms: 2500}`
 
 Mix freely: affect on `http` with a sentiment model you fine-tuned, the critic on `llm`, salience on `rules`.
 

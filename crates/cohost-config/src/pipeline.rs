@@ -237,7 +237,7 @@ pub fn placeholder_issues(raw: &Value, path: &str) -> Vec<PathIssue> {
                 message: format!(
                     "uses the placeholder ${{{}}}; {} (${{...}} is not supported in the settings and no environment variable is substituted; there is no escape, so to keep this text literal write the name in lower-case or reword it)",
                     &c[1],
-                    if SECRET_PATHS.contains(&path) { "set the credential through its masked field on the Settings screen or with mise run config:secret" } else { "write the value as a literal" }
+                    if SECRET_PATHS.contains(&path) { "set the credential through its masked field on the Settings screen" } else { "write the value as a literal" }
                 ),
             })
             .collect(),

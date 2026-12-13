@@ -21,7 +21,7 @@ export const LIVE_LINE = "a save applies at once, open pages included, and resta
  * What the `stack` section's page says in place of its readers: the control plane reads it when it builds a Docker command, so
  * each key applies at the next command that uses it and a save restarts nothing (DASH-SET-035).
  */
-export const STACK_LINE = "read by the control plane · docker_bin applies at the next Docker command, gpu and images at the next command that creates or starts a container (Launch, Rebuild, a service's Start or Restart, cohostctl compose up, mise run infra:up); saving restarts nothing";
+export const STACK_LINE = "read by the control plane · docker_bin applies at the next Docker command, gpu and images at the next command that creates or starts a container (Launch, Rebuild, a service's Start or Restart); saving restarts nothing";
 
 /**
  * What the `desktop_audio` section's page says in place of its readers: the app reads `autostart` once, at its own start, and

@@ -1,17 +1,12 @@
 # Base stack. CPU-only by default; the GPU overlay docker-compose.gpu.yml is layered on by the control plane when the
 # setting stack.gpu asks for it (control-plane CTRL-STACK-033).
 #
-#   The dashboard is not a Compose service: it runs on the host (`mise run app`) and its Launch button runs Compose for
-#   the stack with `-f` for each file and a `--profile` for each optional service the settings call for (eyes, ears, mouth,
-#   discord, pocket, nemotron, kyutai; control-plane CTRL-STACK-025), writing each unit's projection first and delivering each
-#   started unit's credentials into its /run/cohost tmpfs after. By hand, through the same files, profiles and images
-#   (`mise run config:project` first; the services then wait for their credentials until the dashboard or `mise run deliver`
-#   delivers them):
-#   mise run cohostctl -- compose up -d          # everything the settings call for
-#   mise run cohostctl -- compose up -d --build  # the same, rebuilding the service images first (cohostctl rebuild)
-#   mise run cohostctl -- compose up -d chat salience affect memory cortex voice avatar   # minimal talking path
-#   cohostctl consolidate                        # one-shot viewer-note pass (profile maintenance; best-effort, see below)
-#   cohostctl reembed                            # one-shot vector migration after changing the embedder (memory stopped first)
+#   The app (`mise run app`) is what runs Compose for the stack and its one-shots: the dashboard is not a Compose service, it
+#   runs on the host inside the app, and its Launch, Rebuild, service and one-shot actions run Compose with `-f` for each file
+#   and a `--profile` for each optional service the settings call for (eyes, ears, mouth, discord, pocket, nemotron, kyutai;
+#   control-plane CTRL-STACK-025), writing each unit's projection first and delivering each started unit's credentials into
+#   its /run/cohost tmpfs after. A container started any other way has no projection to mount and waits for credentials that
+#   nothing delivers, so nothing here is a command to run by hand (deployment DEPLOY-COMPOSE-041).
 
 # The Compose project is always cohost, whatever the directory Compose runs in (a checkout under another folder name or a
 # git worktree), so every checkout addresses the same cohost-<service>-<n> containers and cohost_<volume> volumes.
@@ -30,7 +25,7 @@ x-ts-service-base: &ts-base  # @spec DEPLOY-COMPOSE-026, DEPLOY-COMPOSE-031
   # argument (config CFG-DIR-001). $SERVICE is baked into the image (see Dockerfile). A service that states its own command
   # (the one-shots) passes the same argument.
   command: ["sh", "-c", "exec node services/$$SERVICE/dist/index.js --config-dir /app/config"]  # @spec DEPLOY-COMPOSE-038
-  # A bounded copy of the output in the Docker daemon, which `docker compose logs` reads; the full log is data/logs/<program>.log.
+  # A bounded copy of the output in the Docker daemon, which Docker's own log reader shows; the full log is data/logs/<program>.log.
   logging: { driver: local, options: { max-size: 10m, max-file: "3" } }
   extra_hosts:
     - "host.docker.internal:host-gateway"   # reach OBS / VTube Studio on the host (Linux)
@@ -90,7 +85,7 @@ services:  # @spec DEPLOY-COMPOSE-001
     networks: [default, tools-redis]   # @spec DEPLOY-NET-002: the one service on both networks
     command: ["redis-server", "--save", "60", "1", "--appendonly", "no"]
     volumes: [redis-data:/data]
-    ports: ["127.0.0.1:6379:6379"]   # for `mise run dev` outside docker
+    ports: ["127.0.0.1:6379:6379"]   # for services run on the host in the dev loop
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -124,7 +119,7 @@ services:  # @spec DEPLOY-COMPOSE-001
 
   # Pulls the Ollama models the settings name (llm.model, llm.embed_model, vision.model and the hook models) once ollama is
   # up, then exits (the config package's pull-models entry, built into the memory image). It exits non-zero if a pull of the
-  # LLM, vision or embedding model fails (no restart policy: a failed run stays visible in `docker compose ps`); a hook model
+  # LLM, vision or embedding model fails (no restart policy: a failed run stays visible as an exited container); a hook model
   # that fails to pull is a warning, that hook then falls back to its rules. The model names come from the models projection only.
   models:  # @spec DEPLOY-COMPOSE-008, DEPLOY-COMPOSE-011
     image: cohost-models:0.1.0
@@ -272,9 +267,9 @@ services:  # @spec DEPLOY-COMPOSE-001
       postgres: { condition: service_healthy }
       ollama: { condition: service_started }
 
-  # One-shot viewer-note consolidation (the memory image, `consolidate` entry point): run it by hand after
-  # shutting the AI down, `cohostctl consolidate`, which delivers the memory unit's credentials it waits for. Profile `maintenance`
-  # keeps it out of `docker compose up`. Best-effort: memory catches up at its next start if it never runs.
+  # One-shot viewer-note consolidation (the memory image, `consolidate` entry point): the app's Consolidate action runs
+  # it after the AI is shut down and delivers the memory unit's credentials it waits for. Profile `maintenance`
+  # keeps it out of a Launch. Best-effort: memory catches up at its next start if it never runs.
   # No redis: the entry point never opens the bus. Inherits the anchor's environment and extra_hosts, and restates
   # its volumes (./data/logs and the memory unit's projection); depends_on is restated because a service's own map replaces the anchor's.
   consolidate:  # @spec DEPLOY-COMPOSE-018, DEPLOY-COMPOSE-019
@@ -297,8 +292,8 @@ services:  # @spec DEPLOY-COMPOSE-001
       ollama: { condition: service_started }
 
   # One-shot vector migration (the memory image, `reembed` entry point): after changing the embedder to one with another
-  # vector size the memory service refuses to start ("memories table has vector(N)"); stop it, then run
-  # `cohostctl reembed` to re-embed every stored row (it delivers the credentials the run waits for). Profile `maintenance`, no redis.
+  # vector size the memory service refuses to start ("memories table has vector(N)"); stop it, then the
+  # app's Re-embed action re-embeds every stored row (it delivers the credentials the run waits for). Profile `maintenance`, no redis.
   reembed:  # @spec DEPLOY-COMPOSE-021
     <<: *ts-service
     image: cohost-reembed:0.1.0

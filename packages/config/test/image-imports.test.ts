@@ -176,8 +176,8 @@ test("--entries over the repository's own Compose file names the entry module of
   const resolved = Object.fromEntries(Object.entries(compose.services).map(([n, s]) => [n, s.build?.context === "." ? { ...s, build: { ...s.build, context: repoRoot.replace(/\/$/, "") } } : s]));
   const got = entries(repoRoot, composeJson(repoRoot, resolved));
   for (const s of ["chat", "salience", "affect", "memory", "cortex", "voice", "tools", "avatar", "eyes", "ears", "mouth", "connector-discord"]) assert.ok(got.includes(`services/${s}/dist/index.js`), `services/${s}/dist/index.js`);
-  for (const f of ["services/memory/dist/consolidate.js", "services/memory/dist/reembed.js", "packages/config/dist/pull-models.js", "packages/control/dist/healthcheck.js"]) assert.ok(got.includes(f), f);
-  assert.deepEqual(got.filter((f) => !/^(services\/[a-z-]+\/dist\/(index|consolidate|reembed)|packages\/(config\/dist\/pull-models|control\/dist\/healthcheck))\.js$/.test(f)), []);
+  for (const f of ["services/memory/dist/consolidate.js", "services/memory/dist/reembed.js", "services/memory/dist/reflect.js", "packages/config/dist/pull-models.js", "packages/control/dist/healthcheck.js"]) assert.ok(got.includes(f), f);
+  assert.deepEqual(got.filter((f) => !/^(services\/[a-z-]+\/dist\/(index|consolidate|reembed|reflect)|packages\/(config\/dist\/pull-models|control\/dist\/healthcheck))\.js$/.test(f)), []);
 });
 
 // @spec DEPLOY-IMG-015

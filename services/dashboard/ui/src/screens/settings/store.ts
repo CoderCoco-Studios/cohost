@@ -50,7 +50,9 @@ export interface RestartState {
 
 export type PersonalityState =
   | { status: "loading" | "error"; error?: string; loaded: ""; text: ""; saving: false; message?: undefined; failure?: undefined }
-  | { status: "ready"; error?: undefined; loaded: string; text: string; saving: boolean; message?: string; failure?: string };
+  | { status: "ready"; error?: undefined; loaded: string; text: string; saving: boolean; message?: string; failure?: string;
+      /** The reflection pass changed the stored personality while this text held unsaved edits, which were kept (DASH-SET-041). */
+      changedByReflection?: boolean };
 
 /** The Emotion map card's state (DASH-SET-036 to DASH-SET-040): the `expressions` document as loaded, the card's draft of it and its save. */
 export interface ExpressionsState {
@@ -116,6 +118,12 @@ export interface Settings {
   /** Removes the stored keys the schema does not define from each of `paths` (DASH-SET-033), one section after another. */
   removeUnknown(paths: string[]): Promise<{ ok: true } | { ok: false; detail: string }>;
   loadPersonality(force?: boolean): Promise<void>;
+  /**
+   * A reflect whose block was applied finished at `finishedAt` (DASH-SET-041). The first time a `finishedAt` is seen, a loaded text with
+   * no unsaved edits is read again, and one with unsaved edits is kept and marked as changed by the reflection pass; a text that
+   * is not loaded yet is left to its load.
+   */
+  reflectionApplied(finishedAt: number): void;
   setPersonalityText(text: string): void;
   savePersonality(): Promise<void>;
   /** Reads the emotion map; a map that holds edits keeps them, and the map and etag they were made on, unless `force`. */
@@ -257,6 +265,8 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
     propagateEtag(from, to);
   }
 
+  /** The `finishedAt` of the last applied reflect the personality editor acted on (DASH-SET-041). */
+  let reflectionActedOn: number | undefined;
   const self: Settings = {
     state,
     async loadSchema() {
@@ -420,6 +430,15 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
       if (!r.ok) { state.set((st) => ({ ...st, personality: { status: "error", error: detailOf(r), loaded: "", text: "", saving: false } })); return; }
       const text = typeof r.data === "string" ? r.data : "";
       state.set((st) => ({ ...st, personality: { status: "ready", loaded: text, text, saving: false } }));
+    },
+    // @spec DASH-SET-041
+    reflectionApplied(finishedAt) {
+      if (reflectionActedOn === finishedAt) return;
+      reflectionActedOn = finishedAt;
+      const cur = state.get().personality;
+      if (cur.status !== "ready") return;
+      if (cur.text === cur.loaded) void self.loadPersonality(true);
+      else state.set((st) => st.personality.status === "ready" ? { ...st, personality: { ...st.personality, changedByReflection: true } } : st);
     },
     setPersonalityText(text) {
       state.set((st) => st.personality.status === "ready" ? { ...st, personality: { ...st.personality, text, message: undefined, failure: undefined } } : st);

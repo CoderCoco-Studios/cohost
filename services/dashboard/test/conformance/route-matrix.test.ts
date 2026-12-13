@@ -26,7 +26,7 @@ const PATHS = [
   "/egress", "/egress/", "/recovery", "/recovery/", "/recovery/key-confirmed", "/recovery/key-confirmed/", "/recovery/set", "/recovery/x/y",
   "/config", "/config/", "/config/schema", "/config/llm", "/config/nope", "/config/llm/x",
   "/services", "/services/", "/services/manifest", "/services/control", "/services/x/start", "/services/x/stop", "/services/x/restart", "/services/x/bad", "/services/x",
-  "/stack", "/stack/", "/stack/log", "/stack/launch", "/stack/rebuild", "/stack/stop", "/stack/restart", "/stack/consolidate", "/stack/x",
+  "/stack", "/stack/", "/stack/log", "/stack/launch", "/stack/rebuild", "/stack/stop", "/stack/restart", "/stack/consolidate", "/stack/reembed", "/stack/reflect", "/stack/x",
   "/personality", "/personality/", "/control", "/control/", "/sink", "/sink/", "/health", "/health/", "/health/x", "/ws", "/nope", "/x/../health", "/audio/../health",
   // A query string, which no route reads (a write's `dryRun` is read by its own route), a `%2F` and a `%2e` that no server decodes into a route,
   // a `//` prefix, and capitals.

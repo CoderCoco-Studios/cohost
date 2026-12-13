@@ -1,14 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readPersonalityOutbox, writePersonalityOutbox } from "@cohost/config";
+import { outboxPath, readPersonalityOutbox, sha256Hex, writePersonalityOutbox } from "@cohost/config";
 import { testConfig } from "@cohost/testing";
 import { untrustedNotice } from "@cohost/shared/untrusted";
 import { InMemoryStore } from "../src/fake-store.js";
 import { formatCursor, parseCursor } from "../src/cursor.js";
-import { runReflect, runReflectCommand } from "../src/reflect-run.js";
+import { personalityThroughOutbox, runReflect, runReflectCommand } from "../src/reflect-run.js";
 
 const T0 = Date.parse("2026-01-01T00:00:00Z");
 
@@ -236,7 +236,7 @@ test("a reply with an unpaired surrogate fails the save: no outbox, the cursor s
   assert.equal(asked, 2);
   assert.deepEqual(codes, [1]);
   assert.equal(readPersonalityOutbox(data)!.text, "# Coco\n\n## Learned\n\n### 2026-03-04\n- likes 😀 frogs\n");
-  assert.equal(printed.length, 1);
+  assert.deepEqual(printed, ["\n### 2026-03-04\n- likes 😀 frogs\n", "reflect: wrote a block of 1 bullet for the app to apply"]);
   assert.notEqual(await memory.getMeta("last_reflection"), undefined);
 });
 
@@ -291,4 +291,85 @@ test("speech and self lines are bounded by speech_max_chars and not quoted", asy
   assert.equal([...lines[1]!.slice("Coco: ".length)].length, 30);
   assert.equal(lines[2], "Chris: short one");
   assert.ok(!lines.slice(0, 3).join("").includes("«"));
+});
+
+// ---- the Compose one-shot the app's Reflect action runs (issue #509)
+
+/** One `reflect` command over a seeded in-memory store: what it printed, in order, and the exit codes it set. */
+async function command(o: { rows?: number; reply?: string; store?: "memory"; held?: boolean; fail?: boolean } = {}) {
+  const cfg = testConfig(o.store ? { brain: { memory: { store: o.store } } } : {});
+  let now = T0;
+  const memory = new InMemoryStore(cfg.brain.memory, () => now);
+  for (let i = 0; i < (o.rows ?? 6); i++) { await memory.remember("chat", "bob", `line ${i}`); now += 1000; }
+  const printed: string[] = [];
+  const codes: number[] = [];
+  const log = { warn() {}, info() {}, error() {}, debug() {} } as never;
+  const run = () => runReflectCommand({
+    cfg, llm: { name: "ollama", chat: async () => { if (o.fail) throw new Error("llm down"); return o.reply ?? "- a\n- b\n- c"; } }, memory, log,
+    loadPersonality: () => "# Coco\n\n## Learned\n", savePersonality: () => {}, now: () => new Date("2026-03-04T05:06:07Z"),
+    print: (line) => printed.push(line), setExitCode: (c) => codes.push(c),
+  });
+  if (o.held) await memory.withConsolidationLock(run);
+  else await run();
+  return { printed, codes };
+}
+
+// @spec MEM-REFLECT-018
+test("a clean reflect ends its output with one line saying what the pass did, after the printed block", async () => {
+  const wrote = await command();
+  assert.deepEqual(wrote.codes, []);
+  assert.deepEqual(wrote.printed, ["\n### 2026-03-04\n- a\n- b\n- c\n", "reflect: wrote a block of 3 bullets for the app to apply"]);
+  assert.equal((await command({ reply: "- only one" })).printed.at(-1), "reflect: wrote a block of 1 bullet for the app to apply");
+  const cases: [Parameters<typeof command>[0], string][] = [
+    [{ rows: 4 }, "reflect: nothing written: 4 new memories, fewer than the 5 a pass needs"],
+    [{ rows: 1 }, "reflect: nothing written: 1 new memory, fewer than the 5 a pass needs"],
+    [{ reply: "I have nothing to add." }, "reflect: nothing written: the model returned no bullets"],
+    [{ held: true }, "reflect: nothing written: another memory pass held the lock; run it again later"],
+    [{ store: "memory" }, "reflect: nothing written: the memory store is the in-memory one, which keeps nothing to reflect on"],
+  ];
+  for (const [o, line] of cases) {
+    const r = await command(o);
+    assert.deepEqual(r.codes, [], line);
+    assert.deepEqual(r.printed, [line], "the one line is all that is printed");
+    assert.doesNotMatch(line, /\n/, "one line");
+  }
+});
+
+// @spec MEM-REFLECT-018, MEM-REFLECT-009
+test("a reflect that fails prints no closing line", async () => {
+  const r = await command({ fail: true });
+  assert.deepEqual(r.codes, [1]);
+  assert.deepEqual(r.printed, []);
+});
+
+// @spec MEM-REFLECT-017, STORE-OUT-001
+test("the one-shot saves through the outbox of the data directory it runs with: memory/personality-outbox.json, mode 0644, with the hash of the text it read", async () => {
+  const data = mkdtempSync(join(tmpdir(), "cohost-reflect-data-"));
+  // The data directory counts only in a test run (COHOST_TEST_ENV), so the test sets both and puts both back.
+  const before = { data: process.env.COHOST_DATA_DIR, test: process.env.COHOST_TEST_ENV };
+  process.env.COHOST_TEST_ENV = "1";
+  process.env.COHOST_DATA_DIR = data;
+  try {
+    const cfg = testConfig();
+    let now = T0;
+    const memory = new InMemoryStore(cfg.brain.memory, () => now);
+    for (let i = 0; i < 6; i++) { await memory.remember("chat", "bob", `line ${i}`); now += 1000; }
+    const read = "# Coco\n\n## Learned\n";
+    let loads = 0;
+    await runReflect({
+      cfg, llm: { name: "ollama", chat: async () => "- likes tea" }, memory, log: { warn() {}, info() {}, error() {}, debug() {} } as never,
+      ...personalityThroughOutbox(() => { loads++; return read; }),
+      now: () => new Date("2026-03-04T05:06:07Z"), print() {},
+    });
+    const file = join(data, "memory", "personality-outbox.json");
+    assert.equal(outboxPath(data), file);
+    assert.equal(statSync(file).mode & 0o777, 0o644);
+    assert.deepEqual(readPersonalityOutbox(data), { base: sha256Hex(read), text: "# Coco\n\n## Learned\n\n### 2026-03-04\n- likes tea\n" });
+    assert.equal(loads, 1, "the hash is of the text the pass read, read once");
+  } finally {
+    if (before.data === undefined) delete process.env.COHOST_DATA_DIR;
+    else process.env.COHOST_DATA_DIR = before.data;
+    if (before.test === undefined) delete process.env.COHOST_TEST_ENV;
+    else process.env.COHOST_TEST_ENV = before.test;
+  }
 });

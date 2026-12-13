@@ -11,7 +11,7 @@ const projectionMount = (unit: string) => ({ type: "bind", source: `./data/proje
 /** The host path a mount binds, whichever syntax it is written in. */
 const sourceOf = (m: Mount): string => (typeof m === "string" ? m.split(":")[0]! : (m.source ?? ""));
 /** The unit whose projection a service mounts: the memory image's one-shots mount `memory`'s (DEPLOY-COMPOSE-025). */
-const unitOf = (name: string): string => (name === "consolidate" || name === "reembed" ? "memory" : name);
+const unitOf = (name: string): string => (["consolidate", "reembed", "reflect"].includes(name) ? "memory" : name);
 const TMPFS = ["/run/cohost:mode=0700,size=1m"];
 
 // Structural check of chat's data mount. Docker is not run: the file is parsed as YAML with merge keys resolved.
@@ -22,11 +22,11 @@ const compose = parse(readFileSync(root("docker-compose.yml"), "utf8"), { merge:
 };
 
 // @spec DEPLOY-COMPOSE-022
-test("chat mounts ./data/chat beside its projection and ./data/logs, and no other built service mounts ./data beyond ./data/logs, its own projection and avatar's ./data/avatar", () => {
+test("chat mounts ./data/chat beside its projection and ./data/logs, and no other built service mounts ./data beyond ./data/logs, its own projection, avatar's ./data/avatar and reflect's ./data/memory", () => {
   assert.deepEqual(compose.services.chat!.volumes, ["./data/logs:/app/data/logs", "./data/chat:/app/data/chat", projectionMount("chat")]);
   for (const [name, svc] of Object.entries(compose.services)) {
     if (name === "chat" || !svc.build) continue;
-    const allowed = new Set(["./data/logs", `./data/projections/${unitOf(name)}`, ...(name === "avatar" ? ["./data/avatar"] : [])]);
+    const allowed = new Set(["./data/logs", `./data/projections/${unitOf(name)}`, ...(name === "avatar" ? ["./data/avatar"] : []), ...(name === "reflect" ? ["./data/memory"] : [])]);
     const extra = (svc.volumes ?? []).map(sourceOf).filter((s) => /^(\.\/)?data(\/|$)/.test(s) && !allowed.has(s));
     assert.deepEqual(extra, [], `${name} mounts no other part of ./data`);
   }

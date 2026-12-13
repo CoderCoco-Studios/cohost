@@ -1,4 +1,4 @@
-//! The stack actions: `POST /stack/(launch|rebuild|stop|restart|consolidate)`, `POST /services/:id/(start|stop|restart)` and the stack
+//! The stack actions: `POST /stack/(launch|rebuild|stop|restart|consolidate|reembed|reflect)`, `POST /services/:id/(start|stop|restart)` and the stack
 //! service's action side (the slot, the phases, the stale marks, `last`, the lifecycle lock). Ported from `services/dashboard/test/
 //! {stack,stack-lock,stack-rebuild,stack-progress,control}.test.ts` (DASH-HOST-STACK-001 to -009, -014, DASH-SRV-CTRL-001, -004,
 //! DASH-SRV-SVC-001 to -004, DSRV-STK-014 to -020).
@@ -21,7 +21,7 @@ use cohost_dashboard::bus::{BoxFut, BusPort};
 use cohost_dashboard::feed::{BusReach, FeedConfig};
 use cohost_dashboard::listeners::Timeouts;
 use cohost_dashboard::stack::{
-    NOT_PROBED, StackConfig, StackOps, StackRequest, StackService, StackServiceOptions,
+    NOT_PROBED, Personality, StackConfig, StackOps, StackRequest, StackService, StackServiceOptions,
 };
 use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::store::{Store, StoreChange, StoreOptions, WriteOptions, WriteResult};
@@ -214,6 +214,24 @@ impl StackOps for ActionOps {
             }
         })
     }
+    fn reembed(&self) -> BoxFut<'_, RuntimeResult> {
+        Box::pin(async {
+            let r = self.park("reembed").await;
+            RuntimeResult {
+                ok: r.ok,
+                detail: r.detail,
+            }
+        })
+    }
+    fn reflect(&self) -> BoxFut<'_, RuntimeResult> {
+        Box::pin(async {
+            let r = self.park("reflect").await;
+            RuntimeResult {
+                ok: r.ok,
+                detail: r.detail,
+            }
+        })
+    }
     fn lifecycle(
         &self,
         action: LifecycleAction,
@@ -284,7 +302,7 @@ async fn idle(svc: &Arc<StackService>) {
     until_snapshot(svc, |s| s["action"].is_null()).await;
 }
 
-use StackActionKind::{Consolidate, Launch, Rebuild, Restart, Stop};
+use StackActionKind::{Consolidate, Launch, Rebuild, Reembed, Reflect, Restart, Stop};
 
 fn started(kind: StackActionKind) -> StackRequest {
     StackRequest::Started(kind)
@@ -485,6 +503,186 @@ async fn restart_while_the_stack_is_down_and_consolidate_while_memory_runs_are_4
         .await
         .unwrap();
     assert_eq!(ops.ran(), ["consolidate"]);
+}
+
+// @spec DASH-HOST-STACK-025, DASH-HOST-STACK-026
+#[tokio::test]
+async fn a_reembed_and_a_reflect_are_409_while_memory_runs_and_otherwise_run_their_one_shot_under_their_own_kind()
+ {
+    for (kind, name, why) in [
+        (
+            Reembed,
+            "reembed",
+            "the memory service is running and reads the vectors a re-embed rewrites; stop the stack (or memory) first",
+        ),
+        (
+            Reflect,
+            "reflect",
+            "the memory service is running and writes the memories the reflection pass reads; stop the stack (or memory) first",
+        ),
+    ] {
+        let (svc, ops) = probed(status(vec![
+            container("cortex", "running"),
+            container("memory", "running"),
+        ]))
+        .await;
+        assert_eq!(svc.request(kind).unwrap(), refused(409, why));
+        assert_eq!(ops.ran(), Vec::<String>::new(), "nothing runs");
+        assert_eq!(svc.busy_kind(), None);
+        ops.set(status(vec![
+            container("cortex", "running"),
+            container("memory", "exited"),
+        ]));
+        svc.probe().await;
+        ops.clear();
+        assert_eq!(svc.request(kind).unwrap(), started(kind));
+        assert_eq!(
+            svc.snapshot_now()["action"],
+            json!({"kind": name, "phase": "starting", "startedAt": 5})
+        );
+        tokio::time::timeout(Duration::from_secs(30), ops.entered.notified())
+            .await
+            .unwrap();
+        svc.on_phase(kind, "running");
+        assert_eq!(
+            svc.snapshot_now()["action"],
+            json!({"kind": name, "phase": "running", "startedAt": 5})
+        );
+        // The slot is the one every stack action shares.
+        assert_eq!(
+            svc.request(Launch).unwrap(),
+            refused(409, &format!("busy: {name} held by dashboard (pid 4242)"))
+        );
+        assert_eq!(ops.ran(), [name]);
+        ops.finish(ok());
+        idle(&svc).await;
+    }
+    // The slot comes before Docker, and Docker before the memory check, as for a consolidate.
+    let (svc, ops) = probed(no_docker()).await;
+    assert_eq!(
+        svc.request(Reflect).unwrap(),
+        refused(503, "docker: command not found")
+    );
+    assert_eq!(ops.ran(), Vec::<String>::new());
+}
+
+// @spec DASH-HOST-STACK-027, DASH-HOST-STACK-028
+#[tokio::test]
+async fn a_finished_reembed_or_failed_reflect_sets_last_from_the_one_shots_result_with_no_personality_and_reads_no_outbox()
+ {
+    let (svc, ops) = probed(down()).await;
+    let asked = Arc::new(AtomicUsize::new(0));
+    let a = asked.clone();
+    svc.apply_outbox_with(Arc::new(move || {
+        a.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async { Personality::Applied })
+    }));
+    svc.request(Reembed).unwrap();
+    tokio::time::timeout(Duration::from_secs(30), ops.entered.notified())
+        .await
+        .unwrap();
+    ops.finish(StackResult {
+        ok: true,
+        detail: Some("reembed: 12 rows embedded again".into()),
+        ..Default::default()
+    });
+    idle(&svc).await;
+    assert_eq!(
+        svc.snapshot_now()["last"],
+        json!({"kind": "reembed", "ok": true, "detail": "reembed: 12 rows embedded again", "finishedAt": 5})
+    );
+    assert!(svc.snapshot_now().get("progress").is_none());
+    svc.request(Reflect).unwrap();
+    tokio::time::timeout(Duration::from_secs(30), ops.entered.notified())
+        .await
+        .unwrap();
+    ops.finish(StackResult {
+        ok: false,
+        detail: Some("exit 1".into()),
+        ..Default::default()
+    });
+    idle(&svc).await;
+    assert_eq!(
+        svc.snapshot_now()["last"],
+        json!({"kind": "reflect", "ok": false, "detail": "exit 1", "finishedAt": 5})
+    );
+    assert_eq!(asked.load(Ordering::SeqCst), 0, "no outbox was read");
+    assert_eq!(svc.busy_kind(), None);
+}
+
+// @spec DASH-HOST-STACK-028, DSRV-STK-040
+#[tokio::test]
+async fn a_reflect_that_exited_0_has_its_outbox_applied_before_the_slot_is_freed_and_last_carries_the_outcome_before_finished_at()
+ {
+    for (outcome, word) in [
+        (Personality::Applied, "applied"),
+        (Personality::Kept, "kept"),
+        (Personality::None, "none"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut o = options();
+        o.lock = Some(lock_in(dir.path(), "dashboard", 4242));
+        let svc = StackService::new(o);
+        let ops = ActionOps::new(down());
+        svc.attach(ops.clone());
+        svc.probe().await;
+        // What the service looked like while the outbox was being applied: the slot, the lock file and `last`.
+        type Seen = (Option<String>, bool, Value);
+        let seen: Arc<Mutex<Vec<Seen>>> = Default::default();
+        let other = lock_in(dir.path(), "cohostctl", 4321);
+        let (s, weak, held) = (seen.clone(), Arc::downgrade(&svc), other.clone());
+        svc.apply_outbox_with(Arc::new(move || {
+            let svc = weak.upgrade().unwrap();
+            s.lock().unwrap().push((
+                svc.busy_kind(),
+                matches!(held.try_acquire("x"), Ok(Acquire::Busy { .. })),
+                svc.snapshot_now()["last"].clone(),
+            ));
+            Box::pin(async move { outcome })
+        }));
+        svc.request(Reflect).unwrap();
+        tokio::time::timeout(Duration::from_secs(30), ops.entered.notified())
+            .await
+            .unwrap();
+        ops.finish(StackResult {
+            ok: true,
+            detail: Some("reflect: wrote a block of 3 bullets for the app to apply".into()),
+            ..Default::default()
+        });
+        idle(&svc).await;
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [(Some("reflect".to_string()), true, Value::Null)],
+            "{word}: applied once, with the slot and the lock held and `last` not yet set"
+        );
+        let last = svc.snapshot_now()["last"].clone();
+        assert_eq!(
+            last,
+            json!({"kind": "reflect", "ok": true, "detail": "reflect: wrote a block of 3 bullets for the app to apply",
+                   "personality": word, "finishedAt": 5})
+        );
+        let members: Vec<&String> = last.as_object().unwrap().keys().collect();
+        assert_eq!(
+            members,
+            ["kind", "ok", "detail", "personality", "finishedAt"]
+        );
+        assert_eq!(svc.busy_kind(), None);
+        let Ok(Acquire::Acquired(free)) = other.try_acquire("x") else {
+            panic!("the lock is freed")
+        };
+        free.release();
+        // No other kind's `last` carries the member.
+        svc.request(Consolidate).unwrap();
+        tokio::time::timeout(Duration::from_secs(30), ops.entered.notified())
+            .await
+            .unwrap();
+        ops.finish(ok());
+        idle(&svc).await;
+        assert_eq!(
+            svc.snapshot_now()["last"],
+            json!({"kind": "consolidate", "ok": true, "finishedAt": 5})
+        );
+    }
 }
 
 // @spec DASH-HOST-STACK-006
@@ -1091,13 +1289,21 @@ fn json_of(r: &common::Resp) -> Value {
     serde_json::from_str(&r.text()).unwrap()
 }
 
-// @spec DASH-HOST-STACK-002, DASH-SRV-CTRL-001, DASH-SRV-CTRL-004
+// @spec DASH-HOST-STACK-002, DASH-HOST-STACK-025, DASH-SRV-CTRL-001, DASH-SRV-CTRL-004
 #[tokio::test]
 async fn every_stack_post_needs_the_bearer_token_401_with_www_authenticate_nothing_runs_and_a_token_in_the_query_or_body_does_not_count()
  {
     let ops = ActionOps::new(up());
     let s = over_ops(&ops, Setup::default()).await;
-    for k in ["launch", "rebuild", "stop", "restart", "consolidate"] {
+    for k in [
+        "launch",
+        "rebuild",
+        "stop",
+        "restart",
+        "consolidate",
+        "reembed",
+        "reflect",
+    ] {
         let r = post(s.port, &format!("/stack/{k}"), false, "").await;
         assert_eq!(r.status, 401, "{k}");
         assert_eq!(r.header("www-authenticate").as_deref(), Some("Bearer"));
@@ -1131,7 +1337,7 @@ async fn every_stack_post_needs_the_bearer_token_401_with_www_authenticate_nothi
     assert_eq!(ops.ran(), Vec::<String>::new());
 }
 
-// @spec DASH-HOST-STACK-002, DASH-HOST-STACK-008
+// @spec DASH-HOST-STACK-002, DASH-HOST-STACK-008, DASH-HOST-STACK-025, DSRV-STK-039
 #[tokio::test]
 async fn an_authorized_stack_post_answers_202_at_once_ignores_any_body_and_the_action_keeps_running()
  {
@@ -1158,6 +1364,8 @@ async fn an_authorized_stack_post_answers_202_at_once_ignores_any_body_and_the_a
         ("stop", "stop"),
         ("restart", "restart"),
         ("consolidate", "consolidate"),
+        ("reembed", "reembed"),
+        ("reflect", "reflect"),
     ] {
         ops.finish(ok());
         idle(&svc).await;
@@ -1167,7 +1375,15 @@ async fn an_authorized_stack_post_answers_202_at_once_ignores_any_body_and_the_a
     }
     assert_eq!(
         ops.ran(),
-        ["launch", "rebuild", "stop", "restart", "consolidate"]
+        [
+            "launch",
+            "rebuild",
+            "stop",
+            "restart",
+            "consolidate",
+            "reembed",
+            "reflect"
+        ]
     );
 }
 
@@ -1276,13 +1492,19 @@ async fn unknown_stack_routes_and_a_get_on_a_stack_action_are_404() {
     assert_eq!(ops.ran(), Vec::<String>::new());
 }
 
-// @spec DSRV-STK-014
+// @spec DSRV-STK-014, DSRV-STK-039
 #[tokio::test]
 async fn a_server_with_no_stack_answers_503_to_a_stack_post_and_a_lifecycle_post_that_pass_their_checks()
  {
     let s = server(None, Setup::default()).await;
     let body = r#"{"ok":false,"detail":"stack status has not been probed yet"}"#;
-    for path in ["/stack/launch", "/stack/stop", "/services/cortex/restart"] {
+    for path in [
+        "/stack/launch",
+        "/stack/stop",
+        "/stack/reembed",
+        "/stack/reflect",
+        "/services/cortex/restart",
+    ] {
         let r = post(s.port, path, true, "").await;
         assert_eq!(r.status, 503, "{path}");
         assert_eq!(r.text(), body);
@@ -1823,6 +2045,242 @@ async fn a_failed_audit_publish_is_logged_as_a_warning_with_the_error_and_the_re
     assert_eq!(
         serde_json::from_str::<Value>(warned[0]["rec"].as_str().unwrap()).unwrap(),
         json!({"service": "voice", "action": "stop", "by": "dashboard", "ok": true})
+    );
+}
+
+/// The stored personality, as `GET /personality` answers it.
+async fn stored_personality(port: u16) -> String {
+    let headers = authed();
+    let refs: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let r = common::raw(port, "GET", "/personality", &refs, b"").await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    r.text()
+}
+
+fn control_events(bus: &FakeBus) -> Vec<Value> {
+    bus.appended()
+        .iter()
+        .filter(|(_, f)| f.r#type == "control")
+        .map(|(_, f)| serde_json::from_str(&f.data).unwrap())
+        .collect()
+}
+
+/// Runs `POST /stack/reflect` over the fake operations to its end with `result`, and gives `last`.
+async fn reflect_to_its_end(s: &Up, ops: &Arc<ActionOps>, result: StackResult) -> Value {
+    let svc = s.handle.stack().unwrap().clone();
+    let r = post(s.port, "/stack/reflect", true, "").await;
+    assert_eq!(
+        (r.status, r.text()),
+        (202, r#"{"ok":true,"action":"reflect"}"#.to_string())
+    );
+    tokio::time::timeout(Duration::from_secs(30), ops.entered.notified())
+        .await
+        .expect("the reflect ran");
+    ops.finish(result);
+    idle(&svc).await;
+    svc.snapshot_now()["last"].clone()
+}
+
+// @spec DSRV-STK-040, DASH-HOST-STACK-028, STORE-OUT-002, STORE-PROJ-006
+#[tokio::test]
+async fn a_reflect_that_exited_0_applies_the_outbox_on_the_servers_store_rewrites_the_projections_and_tells_cortex_to_reload()
+ {
+    let log_dir = tempfile::tempdir().unwrap();
+    let (dispatch, out) = common::logged(log_dir.path());
+    let ops = ActionOps::new(down());
+    let s = over_ops(
+        &ops,
+        Setup {
+            log: Some(dispatch),
+            ..Setup::default()
+        },
+    )
+    .await;
+    let current = stored_personality(s.port).await;
+    let new = format!("{current}\n## Learned\n- likes tea\n");
+    let outbox = cohost_config::outbox::outbox_path(&s.root);
+    cohost_config::outbox::write_personality_outbox(&current, &new, &s.root).unwrap();
+    let last = reflect_to_its_end(&s, &ops, ok()).await;
+    assert_eq!(last["ok"], true);
+    assert_eq!(last["personality"], "applied", "{last}");
+    assert_eq!(stored_personality(s.port).await, new);
+    assert!(!outbox.exists(), "the outbox is gone");
+    assert_eq!(
+        control_events(&s.bus),
+        [json!({"cmd": "reload_personality"})]
+    );
+    let projections = s.root.join("data").join("projections");
+    let found: Vec<_> = std::fs::read_dir(&projections)
+        .expect("the personality projections were rewritten under <root>/data/projections")
+        .map(Result::unwrap)
+        .collect();
+    assert!(!found.is_empty());
+    for d in found {
+        let text = std::fs::read_to_string(d.path().join("settings.json")).unwrap();
+        assert!(text.contains("likes tea"), "{}", d.path().display());
+    }
+    let messages: Vec<String> = out
+        .entries()
+        .iter()
+        .filter_map(|e| e["msg"].as_str().map(String::from))
+        .collect();
+    assert!(
+        messages.contains(&"applied the reflection pass's personality block".to_string()),
+        "{messages:?}"
+    );
+
+    // No outbox: nothing changes, nothing is published, nothing is logged about it.
+    let before = out.entries().len();
+    let last = reflect_to_its_end(&s, &ops, ok()).await;
+    assert_eq!(
+        (&last["ok"], &last["personality"]),
+        (&json!(true), &json!("none"))
+    );
+    assert_eq!(stored_personality(s.port).await, new);
+    assert_eq!(control_events(&s.bus).len(), 1);
+    assert!(
+        out.entries()[before..]
+            .iter()
+            .all(|e| e["level"].as_u64().is_some_and(|l| l < 40)),
+        "{:?}",
+        &out.entries()[before..]
+    );
+
+    // An outbox written against another personality is kept, with its message at `warn`; `ok` stays true.
+    cohost_config::outbox::write_personality_outbox("not what is stored", "other text", &s.root)
+        .unwrap();
+    let before = out.entries().len();
+    let last = reflect_to_its_end(&s, &ops, ok()).await;
+    assert_eq!(
+        (&last["ok"], &last["personality"]),
+        (&json!(true), &json!("kept"))
+    );
+    assert_eq!(stored_personality(s.port).await, new);
+    assert!(outbox.exists(), "the outbox is kept");
+    assert_eq!(control_events(&s.bus).len(), 1, "nothing is published");
+    let warns: Vec<Value> = out.entries()[before..]
+        .iter()
+        .filter(|e| e["level"] == 40)
+        .cloned()
+        .collect();
+    assert_eq!(warns.len(), 1, "{warns:?}");
+
+    // A reflect that fails reads and changes no outbox.
+    let last = reflect_to_its_end(
+        &s,
+        &ops,
+        StackResult {
+            ok: false,
+            detail: Some("exit 1".into()),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(
+        last,
+        json!({"kind": "reflect", "ok": false, "detail": "exit 1", "finishedAt": last["finishedAt"]})
+    );
+    assert!(outbox.exists());
+}
+
+// @spec DSRV-STK-040
+#[tokio::test]
+async fn a_failed_reload_publish_after_an_applied_block_is_a_warning_and_the_block_stays_applied() {
+    let log_dir = tempfile::tempdir().unwrap();
+    let (dispatch, out) = common::logged(log_dir.path());
+    let ops = ActionOps::new(down());
+    let s = over_ops(
+        &ops,
+        Setup {
+            log: Some(dispatch),
+            ..Setup::default()
+        },
+    )
+    .await;
+    let current = stored_personality(s.port).await;
+    cohost_config::outbox::write_personality_outbox(&current, "a new personality", &s.root)
+        .unwrap();
+    s.bus.set_fail_append(true);
+    let last = reflect_to_its_end(&s, &ops, ok()).await;
+    assert_eq!(
+        (&last["ok"], &last["personality"]),
+        (&json!(true), &json!("applied"))
+    );
+    assert_eq!(stored_personality(s.port).await, "a new personality");
+    let warned: Vec<Value> = out
+        .entries()
+        .into_iter()
+        .filter(|e| {
+            e["msg"] == "could not publish control reload_personality after the reflection pass"
+        })
+        .collect();
+    assert_eq!(warned.len(), 1, "{:?}", out.entries());
+    assert_eq!(warned[0]["level"], 40);
+    assert!(warned[0]["err"].as_str().is_some_and(|e| !e.is_empty()));
+}
+
+// @spec DSRV-STK-039, CTRL-STACK-061
+#[tokio::test]
+async fn a_reembed_and_a_reflect_over_the_real_controller_run_the_one_shot_of_their_name_after_the_projections()
+ {
+    let script = Script::new(ps_rows());
+    let s = over_script(&script, Setup::default()).await;
+    let svc = s.handle.stack().unwrap().clone();
+    for kind in ["reembed", "reflect"] {
+        // The credentials re-delivery that follows an action's end holds the slot for a moment: the request is sent once it is free.
+        let r = tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                let r = post(s.port, &format!("/stack/{kind}"), true, "").await;
+                if r.status != 409 {
+                    return r;
+                }
+                assert!(r.text().contains("busy: deliver"), "{}", r.text());
+                s.handle.redeliverer().expect("a stack").idle().await;
+            }
+        })
+        .await
+        .expect("the slot was freed");
+        assert_eq!(
+            (r.status, r.text()),
+            (202, format!(r#"{{"ok":true,"action":"{kind}"}}"#))
+        );
+        until_snapshot(&svc, |v| v["last"]["kind"] == kind).await;
+        let last = svc.snapshot_now()["last"].clone();
+        assert_eq!(last["ok"], true, "{last}");
+        let runs: Vec<Argv> = script
+            .calls()
+            .into_iter()
+            .filter(|(_, a)| {
+                a.iter().any(|x| x == "run") && a.last().map(String::as_str) == Some(kind)
+            })
+            .collect();
+        assert_eq!(runs.len(), 1, "{kind}: {:?}", script.calls());
+        let args = &runs[0].1;
+        let at = args.iter().position(|x| x == "run").unwrap();
+        assert_eq!(args[at..at + 4], ["run", "-d", "--rm", "--name"]);
+        assert!(
+            args.windows(2).any(|w| w == ["--profile", "maintenance"]),
+            "{args:?}"
+        );
+        assert_eq!(
+            last.get("personality").cloned(),
+            (kind == "reflect").then(|| json!("none")),
+            "{last}"
+        );
+    }
+    assert!(
+        std::fs::read_dir(s.root.join("data").join("projections"))
+            .is_ok_and(|mut d| d.next().is_some()),
+        "a one-shot writes the projections under <root>/data/projections"
+    );
+    assert!(
+        s.root.join("data").join("memory").is_dir(),
+        "created before the reflect"
+    );
+    assert_eq!(
+        control_events(&s.bus),
+        Vec::<Value>::new(),
+        "neither publishes a bus event"
     );
 }
 

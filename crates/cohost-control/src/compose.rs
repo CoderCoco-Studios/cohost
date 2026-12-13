@@ -55,7 +55,7 @@ pub const OPTIONAL_SERVICES: [OptionalService; 7] = [
     },
 ];
 
-/// Every profile the Compose file defines: the optional services' and `maintenance` (the one-shots `consolidate`, `reembed`).
+/// Every profile the Compose file defines: the optional services' and `maintenance` (the one-shots `consolidate`, `reembed`, `reflect`).
 pub const COMPOSE_PROFILES: [&str; 8] = [
     "eyes",
     "ears",
@@ -70,7 +70,7 @@ pub const COMPOSE_PROFILES: [&str; 8] = [
 /// The profile of a Compose service that has one.
 fn profile_of(service: &str) -> Option<&'static str> {
     match service {
-        "consolidate" | "reembed" => Some("maintenance"),
+        "consolidate" | "reembed" | "reflect" => Some("maintenance"),
         _ => OPTIONAL_SERVICES
             .iter()
             .find(|s| s.service == service)

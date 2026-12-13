@@ -1,4 +1,4 @@
-//! The stack action routes: `POST /stack/(launch|rebuild|stop|restart|consolidate)` and the lifecycle routes
+//! The stack action routes: `POST /stack/(launch|rebuild|stop|restart|consolidate|reembed|reflect)` and the lifecycle routes
 //! `POST /services/:id/(start|stop|restart)`, as `routes.ts` serves them. Both pass the one gate (DASH-SRV-CTRL-004) and share the
 //! stack service's one action slot (DASH-HOST-STACK-003).
 use crate::access::pass;
@@ -18,7 +18,8 @@ use cohost_control::manifest::StartMode;
 use cohost_control::stack::StackActionKind;
 use serde_json::{Value, json};
 
-/// The kind a path names under `/stack/`, as `^/stack/(launch|rebuild|stop|restart|consolidate)$` matches it.
+/// The kind a path names under `/stack/`, as `^/stack/(launch|rebuild|stop|restart|consolidate|reembed|reflect)$` matches it.
+// @spec DSRV-STK-039, DASH-HOST-STACK-025
 fn stack_action(path: &str) -> Option<StackActionKind> {
     Some(match path.strip_prefix("/stack/")? {
         "launch" => StackActionKind::Launch,
@@ -26,6 +27,8 @@ fn stack_action(path: &str) -> Option<StackActionKind> {
         "stop" => StackActionKind::Stop,
         "restart" => StackActionKind::Restart,
         "consolidate" => StackActionKind::Consolidate,
+        "reembed" => StackActionKind::Reembed,
+        "reflect" => StackActionKind::Reflect,
         _ => return None,
     })
 }

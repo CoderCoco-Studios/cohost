@@ -14,7 +14,7 @@ import { conformance, sameAsRecorded } from "./suite.js";
  */
 const DAEMON_STOPPED = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?";
 const bearer = { authorization: `Bearer ${TOKEN}` };
-const STACK = ["launch", "rebuild", "stop", "restart", "consolidate"];
+const STACK = ["launch", "rebuild", "stop", "restart", "consolidate", "reembed", "reflect"];
 const LIFE = ["start", "stop", "restart"];
 
 /** What the recorded answer holds: the status, the headers that state the content and the challenge, and the text. */
@@ -28,7 +28,7 @@ const post = (port: number, path: string, o: { body?: string; token?: boolean } 
   request(port, path, { method: "POST", ...(o.body !== undefined ? { body: o.body } : {}), headers: o.token === false ? {} : bearer });
 
 conformance("stack and lifecycle POSTs against the daemon's fake docker", {}, (server) => {
-  // @spec DASH-HOST-STACK-002, DASH-SRV-CTRL-001, DASH-SRV-CTRL-004, DASH-SRV-SVC-001
+  // @spec DASH-HOST-STACK-002, DASH-HOST-STACK-025, DASH-SRV-CTRL-001, DASH-SRV-CTRL-004, DASH-SRV-SVC-001
   test("every stack and lifecycle POST without the token is the plain 401 with its challenge, and a token in the query does not count", async () => {
     for (const k of STACK) {
       const r = await post(server().port, `/stack/${k}`, { token: false });

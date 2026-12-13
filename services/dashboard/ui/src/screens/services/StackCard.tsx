@@ -6,12 +6,10 @@ import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/Dialog";
 import { Status, stackStatus } from "../../components/Status";
 import { useAction, useApi, useFeed } from "../../state/hooks";
-import type { StackActionKind, StackSnapshot } from "../../state/types";
-import { offServices } from "../../state/derive";
-import { KIND_LABEL, blockReason, healthySummary, phaseWords, stackCause, stackStep } from "./model";
+import type { StackActionKind } from "../../state/types";
+import { memoryRunning, offServices } from "../../state/derive";
+import { KIND_LABEL, MAINTENANCE, MEMORY_RUNNING, STARTED, blockReason, healthySummary, phaseWords, sentOutcome, stackCause, stackStep, type Ask, type MaintenanceKind, type SentAction } from "./model";
 import { Since } from "./Since";
-
-interface Ask { title: string; body: string; confirm: string; danger?: boolean }
 
 const ASK: Record<StackActionKind, Ask> = {
   launch: { title: "Launch the stack?", body: "This runs docker compose up --build: the service images are rebuilt first from the current code (an unchanged image is a quick cache hit, changed code takes minutes), then it waits for every service to be ready.", confirm: "Launch" },
@@ -19,30 +17,22 @@ const ASK: Record<StackActionKind, Ask> = {
   restart: { title: "Restart every running service?", body: "Each running application service restarts in its default mode. Redis and Postgres are left alone.", confirm: "Restart all" },
   stop: { title: "Stop the whole stack?", body: "Every container stops, Redis and Postgres included. Containers, networks and volumes are kept.", confirm: "Stop stack", danger: true },
   consolidate: { title: "Run the consolidation pass?", body: "The viewer-note consolidation pass runs now and can take up to 30 minutes.", confirm: "Run consolidation pass" },
+  reembed: MAINTENANCE.reembed.ask,
+  reflect: MAINTENANCE.reflect.ask,
 };
-const STARTED: Record<StackActionKind, string> = { launch: "Launch started", rebuild: "Rebuild started", restart: "Restart started", stop: "Stop started", consolidate: "Consolidation started" };
+const isMaintenance = (kind: StackActionKind): kind is MaintenanceKind => kind === "reembed" || kind === "reflect";
 const DETAILS: Partial<Record<StackActionKind, string>> = { launch: "Last launch: details", rebuild: "Last rebuild: details", restart: "Last restart all: details" };
-
-type Last = StackSnapshot["last"];
-/** The stack action this card sent and that was accepted, with the `last` result shown when it was sent. */
-interface Sent { kind: StackActionKind; before: Last }
-
-/** The result of a sent action once a later `last` names its kind: `Launch finished`, `Rebuild failed: <detail>` (DASH-HOST-UI-068). */
-function outcome(sent: Sent | null, last: Last): string | undefined {
-  if (!sent || !last || last.kind !== sent.kind) return undefined;
-  const b = sent.before;
-  if (b && b.kind === last.kind && b.finishedAt === last.finishedAt && b.ok === last.ok) return undefined; // the result shown when it was sent
-  return last.ok ? `${KIND_LABEL[sent.kind]} finished` : `${KIND_LABEL[sent.kind]} failed${last.detail ? `: ${last.detail}` : ""}`;
-}
 
 /**
  * The stack card, always shown: the stack's state as a status with a sentence of cause, the running action's kind, phase,
  * step and elapsed time, the last result with each not-ready service, the link that reopens the launch progress dialog, the
- * Launch, Restart all, Rebuild and Stop stack buttons (each behind a confirmation dialog) with the sent action's result, and
- * the consolidation pass offered after a successful stop. A button is disabled while an action runs or Docker is unavailable.
+ * Launch, Restart all, Rebuild and Stop stack buttons (each behind a confirmation dialog) with the sent action's result,
+ * the consolidation pass offered after a successful stop, and, while Docker answers, the Memory maintenance group: Re-embed
+ * memory and Run reflection pass, disabled with the reason while the memory service runs. A button is disabled while an action
+ * runs or Docker is unavailable.
  * The containers that send no heartbeat are rows of the Services table, not listed here (DASH-HOST-UI-065).
  */
-// @spec DASH-HOST-UI-017, DASH-HOST-UI-018, DASH-HOST-UI-019, DASH-HOST-UI-020, DASH-HOST-UI-063, DASH-HOST-UI-068
+// @spec DASH-HOST-UI-017, DASH-HOST-UI-018, DASH-HOST-UI-019, DASH-HOST-UI-020, DASH-HOST-UI-063, DASH-HOST-UI-068, DASH-HOST-UI-078, DASH-HOST-UI-079, DASH-HOST-UI-080
 export function StackCard() {
   const api = useApi();
   const stack = useFeed((f) => f.stack);
@@ -53,10 +43,12 @@ export function StackCard() {
   const stale = useStale();
   const act = useAction();
   const [asking, setAsking] = useState<StackActionKind | null>(null);
-  const [sent, setSent] = useState<Sent | null>(null);
+  const [sent, setSent] = useState<SentAction | null>(null);
 
   const info = stack ? stackStatus(stack.state) : null;
   const blocked = blockReason(stack);
+  // The server refuses a memory one-shot while the memory service runs; the card shows that before the click (DASH-HOST-UI-079).
+  const besideMemory = memoryRunning(stack) ? MEMORY_RUNNING : undefined;
   const last = stack?.last ?? null;
   const offerConsolidate = stack !== null && !stack.action && last !== null && last.kind === "stop" && last.ok;
   const details = progress && !progress.running ? DETAILS[progress.kind] : undefined;
@@ -70,12 +62,13 @@ export function StackCard() {
     if (r.ok) { setAsking(null); setSent({ kind, before }); }
   };
   // While a dialog is open its failure shows inside it; the card shows only a failure that outlived the dialog.
-  const ended = act.state.kind === "ok" ? outcome(sent, last) : undefined;
+  const ended = act.state.kind === "ok" ? sentOutcome(sent, last) : undefined;
   const shown = asking !== null && act.state.kind === "error" ? { kind: "idle" as const } : ended ? { kind: "ok" as const, message: ended } : act.state;
   const ask = asking ? ASK[asking] : null;
 
+  const refusal = (kind: StackActionKind): string | undefined => blocked ?? (isMaintenance(kind) ? besideMemory : undefined);
   const button = (kind: StackActionKind, label: string, variant?: "primary" | "danger") => (
-    <Button key={kind} size="sm" variant={variant} disabled={blocked !== undefined} onClick={() => open(kind)}>{label}</Button>
+    <Button key={kind} size="sm" variant={variant} disabled={refusal(kind) !== undefined} onClick={() => open(kind)}>{label}</Button>
   );
 
   return (
@@ -124,10 +117,20 @@ export function StackCard() {
               <ActionStatus state={shown} onDismiss={act.dismiss} />
             </div>
           ) : null}
+          {stack !== null && stack.docker.ok ? (
+            <div role="group" aria-labelledby="stack-maintenance-h" className="stack-y">
+              <h3 id="stack-maintenance-h" className="small">Memory maintenance</h3>
+              <div className="row">
+                {button("reembed", MAINTENANCE.reembed.button)}
+                {button("reflect", MAINTENANCE.reflect.button)}
+                {besideMemory ? <span className="small muted">{besideMemory}</span> : null}
+              </div>
+            </div>
+          ) : null}
         </div>
       </section>
       <ConfirmDialog open={ask !== null} title={ask?.title ?? ""} confirmLabel={ask?.confirm ?? ""} danger={ask?.danger}
-        disabledReason={blocked} busy={act.state.kind === "pending"} error={act.state.kind === "error" ? act.state.message : undefined}
+        disabledReason={asking ? refusal(asking) : blocked} busy={act.state.kind === "pending"} error={act.state.kind === "error" ? act.state.message : undefined}
         onConfirm={() => void submit()} onCancel={() => setAsking(null)}>
         <p>{ask?.body}</p>
       </ConfirmDialog>

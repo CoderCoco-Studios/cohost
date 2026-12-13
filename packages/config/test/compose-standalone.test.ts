@@ -35,7 +35,7 @@ const names = Object.keys(compose.services).toSorted();
 test("compose defines infra, one-shots and one app service per services/ directory except dashboard, and no dashboard", () => {
   assert.deepEqual(
     names,
-    ["affect", "avatar", "chat", "connector-discord", "consolidate", "cortex", "ears", "eyes", "memory", "models", "mouth", "ollama", "postgres", "redis", "reembed", "salience", "stt", "stt-kyutai", "stt-nemotron", "tools", "tts", "tts-pocket", "voice"],
+    ["affect", "avatar", "chat", "connector-discord", "consolidate", "cortex", "ears", "eyes", "memory", "models", "mouth", "ollama", "postgres", "redis", "reembed", "reflect", "salience", "stt", "stt-kyutai", "stt-nemotron", "tools", "tts", "tts-pocket", "voice"],
   );
   assert.equal(compose.services.dashboard, undefined);
 });
@@ -93,7 +93,7 @@ test("every application service builds the root Dockerfile with SERVICE set to i
     assert.deepEqual(svc.command, SERVICE_COMMAND, `${name}: the anchor's command (DEPLOY-COMPOSE-038)`);
   }
   // the memory image's one-shots build the memory directory's image too
-  for (const name of ["consolidate", "reembed"]) assert.equal(compose.services[name]!.build?.args.SERVICE, "memory", name);
+  for (const name of ["consolidate", "reembed", "reflect"]) assert.equal(compose.services[name]!.build?.args.SERVICE, "memory", name);
 });
 
 // @spec DEPLOY-COMPOSE-003
@@ -115,10 +115,10 @@ test("the in-network addresses are literal constants in each application service
 test("every service that mounts a projection names /app/config once as the --config-dir argument of its command, the healthcheck takes none and no Compose file sets CONFIG_DIR", () => {
   const mountsProjection = (svc: Svc): boolean => (svc.volumes ?? []).some((m) => typeof m !== "string" && (m as { target?: string }).target === "/app/config");
   const readers = Object.entries(compose.services).filter(([, svc]) => mountsProjection(svc));
-  assert.deepEqual(readers.map(([n]) => n).toSorted(), [...appServices, "consolidate", "models", "reembed"].toSorted(), "the application services and the three one-shots");
+  assert.deepEqual(readers.map(([n]) => n).toSorted(), [...appServices, "consolidate", "models", "reembed", "reflect"].toSorted(), "the application services and the four one-shots");
   for (const [name, svc] of readers) {
     assert.equal(svc.entrypoint, undefined, `${name}: the command is the whole start line`);
-    const own = ["models", "consolidate", "reembed"].includes(name);
+    const own = ["models", "consolidate", "reembed", "reflect"].includes(name);
     if (own) {
       assert.equal(svc.command?.[0], "node", name);
       assert.deepEqual(svc.command?.slice(-2), ["--config-dir", "/app/config"], `${name}: its own command ends with the argument`);

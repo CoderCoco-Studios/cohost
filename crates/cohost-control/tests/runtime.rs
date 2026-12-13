@@ -559,6 +559,114 @@ async fn a_one_shot_whose_docker_wait_fails_or_times_out_is_removed_and_reported
     );
 }
 
+// @spec CTRL-RUNTIME-023
+#[tokio::test]
+async fn reflect_behaves_as_consolidate_with_the_reflect_service_and_the_memory_units_message() {
+    let d = one_shot_docker(Docker {
+        stdout: "the block\nreflect: wrote a block of 3 bullets for the app to apply\n",
+        ..Default::default()
+    });
+    let (p, seen, _) = recording(None, None);
+    let (rt, _ws) = runtime_with(&d, Arc::new(p), &[], has_docker);
+    assert_eq!(
+        rt.reflect().await,
+        RuntimeResult {
+            ok: true,
+            detail: Some("reflect: wrote a block of 3 bullets for the app to apply".into())
+        }
+    );
+    let runs = d.runs();
+    let n = base().len() + 2;
+    assert_eq!(
+        runs[0].args[..n],
+        with(base(), &["--profile", "maintenance"])[..],
+        "the one-shot's own profile"
+    );
+    let tail = &runs[0].args[n..];
+    assert_eq!(tail[..4], s(&["run", "-d", "--rm", "--name"])[..]);
+    let name = tail[4].clone();
+    assert!(name.starts_with("cohost-reflect-"), "{name}");
+    assert_eq!(tail[5..], s(&["reflect"])[..]);
+    let one = seen.lock().unwrap()[0].clone().unwrap();
+    assert_eq!(
+        (one.name.as_str(), one.unit.as_str()),
+        (name.as_str(), "memory")
+    );
+    let wait = runs.iter().find(|r| r.args[0] == "wait").unwrap();
+    assert_eq!(wait.args, s(&["wait", &name]));
+    assert_eq!(wait.timeout_ms, Some(30 * 60_000));
+    let failed = one_shot_docker(Docker {
+        status: Some("1"),
+        stderr: " boom \n",
+        ..Default::default()
+    });
+    let (rt, _ws) = runtime(&failed);
+    assert_eq!(rt.reflect().await, RuntimeResult::fail("boom"));
+}
+
+// @spec CTRL-STACK-061, STORE-OUT-001
+#[tokio::test]
+async fn data_memory_exists_before_the_reflect_one_shot_runs_and_no_other_action_creates_it() {
+    let ws_seen = Arc::new(Mutex::new(None::<bool>));
+    let exec = quiet();
+    let (rt, ws) = runtime(&exec);
+    rt.start("memory", &StartOptions::default()).await;
+    rt.consolidate().await;
+    rt.reembed().await;
+    assert!(
+        !ws.path().join("data/memory").exists(),
+        "only a reflect creates data/memory"
+    );
+    // The directory is there when `docker compose run` is called, not only afterwards.
+    let (dir, seen) = (ws.path().join("data/memory"), ws_seen.clone());
+    let d = ScriptExec::new(move |_f, args| {
+        if args[0] == "compose" && args.iter().any(|a| a == "run") {
+            *seen.lock().unwrap() = Some(dir.is_dir());
+        }
+        out(if args[0] == "wait" { "0\n" } else { "" })
+    });
+    let rt = ComposeRuntime::new(ComposeRuntimeOptions {
+        compose: ComposeBuilderOptions {
+            exec: d.clone(),
+            cwd: ws.path().to_path_buf(),
+            env: BTreeMap::new(),
+            on_path: Some(Box::new(|n, _| n == "docker")),
+            observe: NoGpu,
+            gpu: None,
+        },
+        manifest: None,
+        provision: Arc::new(NoProvision::new()),
+        warn: Some(Arc::new(|_| {})),
+    });
+    assert!(rt.reflect().await.ok);
+    assert_eq!(*ws_seen.lock().unwrap(), Some(true));
+    assert!(ws.path().join("data/memory").is_dir());
+    assert!(rt.reflect().await.ok, "an existing directory is kept");
+}
+
+// @spec CTRL-STACK-061
+#[tokio::test]
+async fn a_data_memory_that_cannot_be_created_runs_no_docker_command_and_names_the_directory_and_the_cause()
+ {
+    let exec = quiet();
+    let (rt, ws) = runtime(&exec);
+    std::fs::create_dir(ws.path().join("data")).unwrap();
+    std::fs::write(
+        ws.path().join("data/memory"),
+        "a file where the directory belongs",
+    )
+    .unwrap();
+    let r = rt.reflect().await;
+    assert!(!r.ok);
+    let detail = r.detail.unwrap();
+    assert!(
+        detail.contains(&ws.path().join("data/memory").display().to_string())
+            && detail.contains("EEXIST"),
+        "{detail}"
+    );
+    assert!(exec.runs().is_empty(), "{:?}", files_and_args(&exec));
+}
+
 // @spec CTRL-RUNTIME-014
 #[tokio::test]
 async fn a_refusal_or_a_projection_failure_runs_no_docker_command_and_stop_asks_no_provisioner() {
@@ -573,6 +681,7 @@ async fn a_refusal_or_a_projection_failure_runs_no_docker_command_and_stop_asks_
         rt.restart("cortex", &StartOptions::default()).await,
         rt.consolidate().await,
         rt.reembed().await,
+        rt.reflect().await,
     ] {
         assert_eq!(
             r,
@@ -581,7 +690,7 @@ async fn a_refusal_or_a_projection_failure_runs_no_docker_command_and_stop_asks_
     }
     assert!(d.runs().is_empty());
     assert!(rt.stop("cortex").await.ok);
-    assert_eq!(*asked.lock().unwrap(), 4, "stop asks nothing");
+    assert_eq!(*asked.lock().unwrap(), 5, "stop asks nothing");
     assert_eq!(
         d.runs().iter().map(|c| c.args.clone()).collect::<Vec<_>>(),
         vec![with(observe(), &["stop", "cortex"])]

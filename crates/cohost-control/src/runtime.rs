@@ -1,13 +1,13 @@
 //! `docker compose up -d|stop|restart <composeName>` through the docker CLI, each built by the Compose argv builder: `up` and a recreate
 //! as start-scope commands, `stop` and a native `restart` as observe-scope commands (CTRL-STACK-032), and the one-shot jobs
-//! `consolidate` and `reembed` (CTRL-RUNTIME-010, CTRL-RUNTIME-011).
+//! `consolidate`, `reembed` and `reflect` (CTRL-RUNTIME-010, CTRL-RUNTIME-011, CTRL-RUNTIME-023).
 
 use crate::compose::{
     ComposeBuilder, ComposeBuilderOptions, ComposeCommand, StackReader, StartOpts,
 };
 use crate::controller::{Runtime, RuntimeResult, StartOptions};
 use crate::exec::{Exec, ExecOptions};
-use crate::logs_dir::{ensure_logs_dir, stderr_warn};
+use crate::logs_dir::{ensure_logs_dir, ensure_memory_dir, stderr_warn};
 use crate::manifest::{ServiceDef, find_in, service_manifest};
 use crate::process::AbortOnDrop;
 use crate::provision::{OneShot, Provisioner};
@@ -198,7 +198,14 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Comp
         self.one_shot("reembed").await
     }
 
-    // @spec CTRL-RUNTIME-010, CTRL-RUNTIME-011, CTRL-RUNTIME-018, CTRL-STACK-032
+    /// Runs the one-shot memory reflection pass, a fixed job like `consolidate`. The pass leaves the personality outbox in `data/memory`,
+    /// which is created here first so it belongs to the user running the control plane and not to Compose's root.
+    // @spec CTRL-RUNTIME-023, CTRL-STACK-061
+    pub async fn reflect(&self) -> RuntimeResult {
+        self.one_shot("reflect").await
+    }
+
+    // @spec CTRL-RUNTIME-010, CTRL-RUNTIME-011, CTRL-RUNTIME-023, CTRL-RUNTIME-018, CTRL-STACK-032
     async fn one_shot(&self, job: &str) -> RuntimeResult {
         if let Some(r) = self.builder.dot_env_refusal() {
             return RuntimeResult::fail(r); // CTRL-STACK-037
@@ -208,6 +215,11 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Comp
             Err(d) => return RuntimeResult::fail(d),
         };
         self.ensure_logs(); // CTRL-RUNTIME-016
+        if job == "reflect"
+            && let Err(d) = ensure_memory_dir(&self.root)
+        {
+            return RuntimeResult::fail(d); // CTRL-STACK-061
+        }
         let name = one_shot_name(job);
         let cmd = match self
             .builder

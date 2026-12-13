@@ -1,4 +1,5 @@
-//! `data/logs` under the workspace root, created before a Compose command that can create a container (CTRL-RUNTIME-016).
+//! The directories under the workspace root that the control plane creates itself, so they belong to its user: `data/logs` before a
+//! Compose command that can create a container (CTRL-RUNTIME-016) and `data/memory` before the `reflect` one-shot (CTRL-STACK-061).
 
 use crate::util::errno_name;
 use std::path::Path;
@@ -20,4 +21,19 @@ pub fn ensure_logs_dir(root: &Path, warn: &dyn Fn(&str)) {
             errno_name(&e)
         ));
     }
+}
+
+/// Creates `data/memory` under `root` (`mkdir -p`, as the user running the control plane) before the `reflect` one-shot: Compose does
+/// not create the directory its `./data/memory` bind mount names, and the app's user reads and removes the personality outbox the pass
+/// leaves there. A failure stops the one-shot; the message names the directory and the cause.
+// @spec CTRL-STACK-061
+pub fn ensure_memory_dir(root: &Path) -> Result<(), String> {
+    let dir = root.join("data").join("memory");
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        format!(
+            "cannot create {} ({}), where the reflection pass leaves the personality outbox",
+            dir.display(),
+            errno_name(&e)
+        )
+    })
 }

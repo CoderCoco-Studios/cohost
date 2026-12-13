@@ -318,6 +318,34 @@ services:  # @spec DEPLOY-COMPOSE-001
       postgres: { condition: service_healthy }
       ollama: { condition: service_started }
 
+  # One-shot reflection pass (the memory image, `reflect` entry point): the co-host reads its recent memories and may rewrite the
+  # block of the personality the pass owns. The app's Reflect action runs it and delivers the memory unit's credentials it waits
+  # for. Profile `maintenance`, no redis. The pass cannot write the settings store: it leaves the new personality in
+  # ./data/memory/personality-outbox.json, which the app applies once the container has exited 0. The app creates ./data/memory as
+  # its own user before the run, so Compose never creates it (as root).
+  reflect:  # @spec DEPLOY-COMPOSE-040
+    <<: *ts-service
+    image: cohost-reflect:0.1.0
+    build: { context: ., args: { SERVICE: memory } }
+    volumes:
+      - ./data/logs:/app/data/logs
+      - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
+        source: ./data/projections/memory
+        target: /app/config
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind   # the personality outbox, written here for the app to read; the directory is the app's (CTRL-STACK-061)
+        source: ./data/memory
+        target: /app/data/memory
+        bind: { create_host_path: false }
+    command: ["node", "services/memory/dist/reflect.js", "--config-dir", "/app/config"]  # @spec DEPLOY-COMPOSE-038
+    restart: "no"
+    profiles: [maintenance]  # @spec DEPLOY-COMPOSE-004
+    healthcheck: { disable: true }  # no heartbeat to check: the one-shot never joins the bus
+    depends_on:
+      postgres: { condition: service_healthy }
+      ollama: { condition: service_started }
+
   cortex:
     <<: *ts-service
     image: cohost-cortex:0.1.0

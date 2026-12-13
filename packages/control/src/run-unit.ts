@@ -4,14 +4,14 @@
  * service and one-shot starts (`mise run dev:<service>`, `reflect`, `consolidate`, `reembed`): it opens the settings store,
  * writes the unit's projection, starts `node <entry> --config-dir <the projection directory>` with the service directory as
  * working directory and, when the unit gets a credentials message, `COHOST_CREDENTIALS_FD=3` and a pipe on descriptor 3
- * that carries the message and is then closed. It forwards SIGINT and SIGTERM and exits with the child's status. After a
- * `reflect` child exits 0 it applies the personality outbox (STORE-OUT-002).
+ * that carries the message and is then closed. It forwards SIGINT and SIGTERM and exits with the child's status. It applies no
+ * personality outbox: the app alone does (STORE-OUT-002).
  */
 import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { join, resolve } from "node:path";
 import { findWorkspaceRoot, setLoggingSource, unitSettings } from "@cohost/config";
 import {
-  applyPersonalityOutbox, credentialsMessage, messageText, openStore, personalityUnits, projectionDir, writeProjections, type Store, type StoreOptions,
+  credentialsMessage, messageText, openStore, projectionDir, writeProjections, type Store, type StoreOptions,
 } from "@cohost/store";
 import { controlTokenRefusal } from "./provision.js";
 
@@ -30,9 +30,6 @@ export interface RunUnitOptions {
 }
 
 export const RUN_UNIT_USAGE = "usage: node packages/control/dist/run-unit.js <unit> [entry]";
-
-/** Whether `entry` is the reflection pass, whose clean exit applies the personality outbox. */
-const isReflect = (entry: string): boolean => /(^|[\\/])reflect\.js$/.test(entry);
 
 /**
  * Runs `unit`'s `entry` (default `services/<unit>/dist/index.js`) as STORE-DLV-007 says. Resolves with the exit status: the
@@ -91,15 +88,6 @@ export async function runUnit(argv: readonly string[], o: RunUnitOptions = {}): 
     child.on("exit", (code, signal) => { done(code ?? (signal ? 128 + (signalNumber(signal) ?? 0) : 1)); });
   });
 
-  if (status === 0 && isReflect(entry)) {
-    try {
-      const r = applyPersonalityOutbox(store, store.dataDir);
-      if (r.outcome === "applied") writeProjections(store, root, personalityUnits());
-      else if (r.outcome === "kept") err(`run-unit: ${r.message}`);
-    } catch (e) {
-      err(`run-unit: the personality outbox could not be applied: ${(e as Error).message}`);
-    }
-  }
   store.close();
   return status;
 }

@@ -66,6 +66,8 @@ export const WIRING: Readonly<Record<PartId, readonly WiringEntry[]>> = {
   ],
   persona: [
     { call: "GET /personality and PUT /personality: the personality editor", status: EXISTS },
+    { call: "POST /stack/reflect: the reflection pass", status: EXISTS },
+    { call: "/ws stack: whether the reflection pass may run, and what it did to the personality", status: EXISTS },
   ],
   "short-term-memory": [
     { call: "GET /config/brain: the working_memory_* settings", status: EXISTS },
@@ -75,5 +77,6 @@ export const WIRING: Readonly<Record<PartId, readonly WiringEntry[]>> = {
     { call: "GET /viewers?q=: what it knows about a viewer", status: EXISTS },
     { call: "POST /inject/event memory.recall.request: the recall test", status: EXISTS },
     { call: "POST /stack/consolidate: the consolidation pass", status: EXISTS },
+    { call: "POST /stack/reembed: the re-embed pass", status: EXISTS },
   ],
 };

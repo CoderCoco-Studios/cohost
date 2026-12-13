@@ -4,7 +4,7 @@ Service manifest, heartbeat contract and health derivation, start/stop/restart c
 
 ## Status
 
-**MAPPED.** 171 specs: 165 `[x]`, 4 `[ ]`, 2 `[D]`. Of the `[x]` lines, 22 are retired numbers that specify nothing: CTRL-RUNTIME-015, CTRL-STACK-019, and the twenty numbers of the removed command line (CTRL-CLI-001 to -005 and -008 to -021, CTRL-LAT-001), which stay defined only while `@spec` annotations in `packages/control/src/cli.ts`, its tests and four files of the crate cite them, and go with that code. The gaps: CTRL-RUNTIME-023, CTRL-STACK-059, CTRL-STACK-060 and CTRL-STACK-061 (the `reembed` and `reflect` stack actions, the `reflect` one-shot and the `data/memory` directory made before it). The deferred lines are CTRL-LAT-009 and CTRL-LAT-010.
+**MAPPED.** 171 specs: 169 `[x]`, 0 `[ ]`, 2 `[D]`. Of the `[x]` lines, 22 are retired numbers that specify nothing: CTRL-RUNTIME-015, CTRL-STACK-019, and the twenty numbers of the removed command line (CTRL-CLI-001 to -005 and -008 to -021, CTRL-LAT-001), which stay defined only while `@spec` annotations in `packages/control/src/cli.ts`, its tests and four files of the crate cite them, and go with that code. There are no gaps. The deferred lines are CTRL-LAT-009 and CTRL-LAT-010.
 
 The behavior is the crate's, and the dashboard server runs it: the lifecycle lock it takes is the Rust one, with the advisory lock on the data directory (CTRL-LOCK-005, `crates/cohost-control/tests/lock.rs`). A spec's test pointer names a Rust test, except the container healthcheck's and the Compose file's, whose tests are TypeScript. `packages/control` still holds the TypeScript implementation and the command line beside the healthcheck and the unit runner; they are deleted with the code change that follows this design ([native-core](native-core.md)), and so is the crate's copy of the health test (`healthcheck.rs`, of which the `waiting for credentials` constant stays).
 
@@ -12,7 +12,7 @@ The behavior is the crate's, and the dashboard server runs it: the lifecycle loc
 - **Compose commands.** The optional services are derived from one store read (CTRL-STACK-025 to -030, `compose.ts`); every Compose command goes through one argv builder with start and observe scopes (CTRL-STACK-031 to -037) and passes no `-p`, so it addresses the project the Compose file names, `cohost`, from any checkout or git worktree (CTRL-STACK-053; deployment DEPLOY-COMPOSE-036). Launch removes the containers of services derived off before `up` (CTRL-STACK-034). Isolation presets are delivered as `COHOST_ISOLATION`, and the stack status reports each running container's overrides (CTRL-STACK-014, -016). Redis and Postgres are behind the app's `--advanced` start flag (CTRL-GUARD-003, CTRL-CONFIG-002).
 - **Exec.** A call of the default exec with no `onOutput` is buffered: it resolves on code 0 with no signal and otherwise rejects with the output, the code and the signal (CTRL-STACK-055), one stream holds at most 16 MiB (CTRL-STACK-056), and a command that ends with code 0 after its timeout's signal was sent has succeeded (CTRL-STACK-057).
 - **Build output.** The launch and rebuild `up` runs with `--progress json` (CTRL-STACK-002); its lines are capped at 1 MiB and decoded into build events (CTRL-STACK-020, -038, -039), a layer event keeping its `parent_id`, `current`, `total` and `percent`. `BuildProgress` reads rows from BuildKit's step records, single-target builds attributed through Compose's `Image` events (CTRL-STACK-022 to 024, -040, -045 to -048), and adds a `pulling` row per image Compose pulls, summing its layers' bytes and marking it `pulled` or `failed` (CTRL-STACK-054); the first container event ends a row still pulling (CTRL-STACK-024). The pure `BuildTerminal` renders the same events as a 120-column ANSI stream with a live block and a plain-text log (CTRL-STACK-041 to 044, -049 to -052). The launch end-to-end test is an ignored Rust test of the crate (`tests/launch_e2e.rs`, run by `mise run test:launch`): it runs `StackController::launch` and `stop_all` against a one-container Compose project on a real daemon, removes the project however it ends, and first removes the projects of killed earlier runs (CTRL-STACK-015).
-- **One-shots.** Consolidate, Re-embed and Reflect are stack actions over three Compose one-shots of the `maintenance` profile (CTRL-RUNTIME-010, -011, -023, CTRL-STACK-059, -060); before a Reflect the crate creates `data/memory`, the directory the one-shot mounts for the personality outbox (CTRL-STACK-061). The crate has the `consolidate` and `reembed` runtime one-shots and the `consolidate` stack action; `reflect` and the `reembed` stack action are not built.
+- **One-shots.** Consolidate, Re-embed and Reflect are stack actions over three Compose one-shots of the `maintenance` profile (CTRL-RUNTIME-010, -011, -023, CTRL-STACK-059, -060); before a Reflect the crate creates `data/memory`, the directory the one-shot mounts for the personality outbox (CTRL-STACK-061). `runtime.rs` holds the three one-shots and `logs_dir.rs` the directory's creation; `stack.rs` holds the three actions and `ONE_SHOTS`.
 - **Latency.** The report is the crate's `latency_report` over `BusLink::recent_events` (CTRL-LAT-002 to -033); the dashboard serves it on the read route `GET /latency` (dashboard DASH-SRV-HTTP-022 to -024) and the baseline harness reads that route (deployment DEPLOY-TOOL-030). CTRL-LAT-030 and -031 run through the `perf:baseline` mise task.
 
 ## Orientation
@@ -68,9 +68,9 @@ The behavior is the crate's, and the dashboard server runs it: the lifecycle loc
 | Category | Spec IDs | Specs | Implemented | Deferred | Gaps |
 |----------|----------|-------|-------------|----------|------|
 | Service manifest | CTRL-MANIFEST-001 to CTRL-MANIFEST-007 | 7 | 7 | 0 | 0 |
-| Runtime adapters | CTRL-RUNTIME-001 to -004, CTRL-RUNTIME-009 to -023 | 19 | 18 | 0 | 1 |
+| Runtime adapters | CTRL-RUNTIME-001 to -004, CTRL-RUNTIME-009 to -023 | 19 | 19 | 0 | 0 |
 | Controller guards and orchestration | CTRL-GUARD-001, -003 to -008 | 7 | 7 | 0 | 0 |
-| Stack controller | CTRL-STACK-001 to CTRL-STACK-061 | 61 | 58 | 0 | 3 |
+| Stack controller | CTRL-STACK-001 to CTRL-STACK-061 | 61 | 61 | 0 | 0 |
 | Lifecycle lock | CTRL-LOCK-001 to CTRL-LOCK-005 | 5 | 5 | 0 | 0 |
 | Control configuration | CTRL-CONFIG-001 to CTRL-CONFIG-003 | 3 | 3 | 0 | 0 |
 | Health derivation | CTRL-HEALTH-001 to CTRL-HEALTH-011 | 11 | 11 | 0 | 0 |
@@ -81,7 +81,7 @@ The behavior is the crate's, and the dashboard server runs it: the lifecycle loc
 | Early-reply latency | CTRL-LAT-018 to CTRL-LAT-033 | 16 | 16 | 0 | 0 |
 | Streamed-line latency | CTRL-LAT-015 to CTRL-LAT-017 | 3 | 3 | 0 | 0 |
 
-**Summary:** 171 specs: 165 implemented (22 of them retired numbers), 4 gaps (CTRL-RUNTIME-023, CTRL-STACK-059, -060, -061), 2 deferred (CTRL-LAT-009, -010). `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 171 specs: 169 implemented (22 of them retired numbers), 0 gaps, 2 deferred (CTRL-LAT-009, -010). `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Key Findings
 
@@ -93,8 +93,7 @@ The behavior is the crate's, and the dashboard server runs it: the lifecycle loc
 ## Work Required
 
 ### Must Fix
-1. CTRL-RUNTIME-023, CTRL-STACK-059, CTRL-STACK-060, CTRL-STACK-061: `ComposeRuntime.reflect`, the `reembed` and `reflect` stack actions and kinds, `reflect` among `ONE_SHOTS`, and `data/memory` created before the `reflect` run, with Rust tests. The `reflect` Compose service is deployment's, the routes and the refusal while memory runs are the dashboard host's, and applying the outbox after a Reflect is the dashboard server's.
-2. Delete the TypeScript control plane and the command line from `packages/control`, the crate's `healthcheck.rs` but for the constant, and with them the retired numbers' lines and annotations.
+1. Delete the TypeScript control plane and the command line from `packages/control`, the crate's `healthcheck.rs` but for the constant, and with them the retired numbers' lines and annotations.
 
 ### Should Fix
 None.

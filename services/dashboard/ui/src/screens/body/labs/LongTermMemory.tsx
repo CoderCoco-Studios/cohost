@@ -1,4 +1,4 @@
-// The Long-term memory lab (design: Labs, Long-term memory): what it knows about a viewer, the recall test, consolidation.
+// The Long-term memory lab (design: Labs, Long-term memory): what it knows about a viewer, the recall test, consolidation, re-embed.
 import { useEffect, useId, useState } from "react";
 import { useRuntime } from "../../../app/providers";
 import type { FeedEvent } from "../../../state/types";
@@ -7,6 +7,7 @@ import { ActionStatus } from "../../../components/ActionStatus";
 import { Button } from "../../../components/Button";
 import { ConfirmDialog } from "../../../components/Dialog";
 import { useAction, useApi, useFeed } from "../../../state/hooks";
+import { MaintenanceAction } from "../../services/MaintenanceAction";
 import { LabSection, Wiring } from "./common";
 
 /** A search whose text opens the Viewers screen filtered by it (DASH-BODY-LAB-130). */
@@ -91,13 +92,14 @@ function Consolidation() {
   );
 }
 
-// @spec DASH-BODY-LAB-130, DASH-BODY-LAB-131, DASH-BODY-LAB-132
+// @spec DASH-BODY-LAB-130, DASH-BODY-LAB-131, DASH-BODY-LAB-132, DASH-BODY-LAB-133
 export function LongTermMemoryLab() {
   return (
     <>
       <ViewerSearch />
       <RecallTest />
       <Consolidation />
+      <LabSection title="Re-embed"><MaintenanceAction kind="reembed" /></LabSection>
       <Wiring id="long-term-memory" />
     </>
   );

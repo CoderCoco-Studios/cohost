@@ -6,7 +6,8 @@ import { mountServices, push, stackMsg, svc } from "./services-fixtures";
 
 const ON = { runtime: "compose", advanced: false, unlocked: false, owner: false } as const;
 const card = () => screen.getByRole("region", { name: "Stack" });
-const buttons = () => within(card()).queryAllByRole("button").map((b) => b.textContent);
+/** The card's stack buttons; the Memory maintenance group's two are listed by its own tests. */
+const buttons = () => within(card()).queryAllByRole("button").filter((b) => !b.closest("[aria-labelledby=stack-maintenance-h]")).map((b) => b.textContent);
 const press = async (name: string) => userEvent.setup().click(within(card()).getByRole("button", { name }));
 const confirm = (name: string) => userEvent.setup().click(within(screen.getByRole("dialog")).getByRole("button", { name }));
 
@@ -159,6 +160,100 @@ test("after a successful stop, and only then, the card offers Run consolidation 
   await waitFor(() => assert.equal(app.fetch.callsTo("POST /stack/consolidate").length, 1));
   push(app, { type: "stack", ...stackMsg({ state: "starting", action: { kind: "launch", phase: "compose-build", startedAt: 4 }, last: last({}) }) });
   assert.equal(shown(), false, "not while another action runs");
+});
+
+const maintenance = () => within(card()).getByRole("group", { name: "Memory maintenance" });
+const maintenanceButton = (name: string) => within(maintenance()).getByRole("button", { name }) as HTMLButtonElement;
+
+// @spec DASH-HOST-UI-078
+test("while Docker answers, the card's Memory maintenance group offers Re-embed memory and Run reflection pass, each behind its own dialog, then posts its route", async () => {
+  const { app } = await mountServices({ control: ON, stack: stackMsg({ state: "docker-unavailable", docker: { ok: false, detail: "docker: command not found" } }) });
+  assert.equal(within(card()).queryByRole("group", { name: "Memory maintenance" }), null, "not while Docker is unavailable");
+  push(app, { type: "stack", ...stackMsg({ state: "down" }) });
+  assert.deepEqual(within(maintenance()).getAllByRole("button").map((b) => b.textContent), ["Re-embed memory", "Run reflection pass"]);
+  push(app, { type: "stack", ...stackMsg({ state: "up" }) });
+  assert.ok(maintenance(), "also while the stack is up");
+  app.fetch.on("POST /stack/reembed", { status: 202, json: { ok: true, action: "reembed" } });
+  app.fetch.on("POST /stack/reflect", { status: 202, json: { ok: true, action: "reflect" } });
+
+  await userEvent.setup().click(maintenanceButton("Re-embed memory"));
+  const re = screen.getByRole("dialog", { name: "Re-embed the memory store?" });
+  assert.match(re.textContent ?? "", /Every stored memory is embedded again with the configured embedder/);
+  assert.match(re.textContent ?? "", /needed after the embedder was changed to one with another vector size/);
+  assert.match(re.textContent ?? "", /up to 30 minutes/);
+  assert.equal(app.fetch.callsTo("POST /stack/reembed").length, 0, "nothing is sent before the confirmation");
+  await confirm("Re-embed memory");
+  await waitFor(() => assert.equal(app.fetch.callsTo("POST /stack/reembed").length, 1));
+  assert.equal(app.fetch.callsTo("POST /stack/reembed")[0]!.body, undefined, "no body");
+  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+
+  await userEvent.setup().click(maintenanceButton("Run reflection pass"));
+  const rf = screen.getByRole("dialog", { name: "Run the reflection pass?" });
+  assert.match(rf.textContent ?? "", /The co-host reads its recent memories and may rewrite the block of the personality the pass owns/);
+  assert.match(rf.textContent ?? "", /up to 30 minutes/);
+  await confirm("Run reflection pass");
+  await waitFor(() => assert.equal(app.fetch.callsTo("POST /stack/reflect").length, 1));
+});
+
+// @spec DASH-HOST-UI-079
+test("the maintenance buttons are disabled while an action runs and, with the reason beside the group, while the memory container runs; a refusal shows its detail", async () => {
+  const { app } = await mountServices({ control: ON, stack: stackMsg({ state: "up", services: [{ service: "memory", status: "running" }, { service: "cortex", status: "running" }] }) });
+  assert.equal(maintenanceButton("Re-embed memory").disabled, true);
+  assert.equal(maintenanceButton("Run reflection pass").disabled, true);
+  assert.match(maintenance().textContent ?? "", /Stop the memory service first/);
+  push(app, { type: "stack", ...stackMsg({ state: "up", services: [{ service: "memory", status: "exited" }, { service: "cortex", status: "running" }] }) });
+  assert.equal(maintenanceButton("Re-embed memory").disabled, false);
+  assert.equal(maintenanceButton("Run reflection pass").disabled, false);
+  assert.doesNotMatch(maintenance().textContent ?? "", /Stop the memory service first/);
+  push(app, { type: "stack", ...stackMsg({ state: "starting", action: { kind: "launch", phase: "waiting", startedAt: 1 } }) });
+  assert.equal(maintenanceButton("Re-embed memory").disabled, true, "an action runs");
+  assert.equal(maintenanceButton("Run reflection pass").disabled, true);
+  assert.doesNotMatch(maintenance().textContent ?? "", /Stop the memory service first/, "the reason is the memory service's alone");
+  push(app, { type: "stack", ...stackMsg({ state: "down" }) });
+  app.fetch.on("POST /stack/reflect", { status: 409, json: { ok: false, detail: "the memory service is running" } });
+  await userEvent.setup().click(maintenanceButton("Run reflection pass"));
+  await confirm("Run reflection pass");
+  await waitFor(() => assert.match(screen.getByRole("dialog").textContent ?? "", /the memory service is running/));
+});
+
+// @spec DASH-HOST-UI-080
+test("the card names a reembed Re-embed and a reflect Reflection, while it runs and in its result, and says what a finished reflection did to the personality", async () => {
+  const { app } = await mountServices({ control: ON, stack: stackMsg({ state: "down" }) });
+  app.fetch.on("POST /stack/reembed", { status: 202, json: { ok: true, action: "reembed" } });
+  app.fetch.on("POST /stack/reflect", { status: 202, json: { ok: true, action: "reflect" } });
+  const running = () => within(card()).getByRole("group", { name: "Running action" }).textContent ?? "";
+  const result = () => card().querySelector("output")!.textContent ?? "";
+
+  await userEvent.setup().click(maintenanceButton("Re-embed memory"));
+  await confirm("Re-embed memory");
+  await waitFor(() => assert.match(result(), /Re-embed started/));
+  push(app, { type: "stack", ...stackMsg({ state: "down", action: { kind: "reembed", phase: "running", startedAt: app.clock.now - 5000 } }) });
+  assert.match(running(), /^Re-embed/);
+  assert.match(running(), /running/);
+  push(app, { type: "stack", ...stackMsg({ state: "down", last: { kind: "reembed", ok: true, detail: "reembed completed", finishedAt: 10 } }) });
+  await waitFor(() => assert.match(result(), /Re-embed finished/));
+
+  await userEvent.setup().click(maintenanceButton("Re-embed memory"));
+  await confirm("Re-embed memory");
+  await waitFor(() => assert.match(result(), /Re-embed started/));
+  push(app, { type: "stack", ...stackMsg({ state: "down", last: { kind: "reembed", ok: false, detail: "exit 1", finishedAt: 11 } }) });
+  await waitFor(() => assert.equal(result(), "Re-embed failed: exit 1"));
+
+  const words = { applied: "the personality was updated", kept: "the personality was edited while the pass ran, so its block was not applied", none: "the personality needed no change" } as const;
+  let at = 20;
+  for (const [personality, said] of Object.entries(words)) {
+    await userEvent.setup().click(maintenanceButton("Run reflection pass"));
+    await confirm("Run reflection pass");
+    await waitFor(() => assert.match(result(), /Reflection started/));
+    push(app, { type: "stack", ...stackMsg({ state: "down", action: { kind: "reflect", phase: "running", startedAt: app.clock.now } }) });
+    assert.match(running(), /^Reflection/);
+    push(app, { type: "stack", ...stackMsg({ state: "down", last: { kind: "reflect", ok: true, personality, finishedAt: ++at } as StackSnapshot["last"] }) });
+    await waitFor(() => assert.equal(result(), `Reflection finished: ${said}`));
+  }
+  await userEvent.setup().click(maintenanceButton("Run reflection pass"));
+  await confirm("Run reflection pass");
+  push(app, { type: "stack", ...stackMsg({ state: "down", last: { kind: "reflect", ok: false, detail: "exit 1", finishedAt: ++at } }) });
+  await waitFor(() => assert.equal(result(), "Reflection failed: exit 1"));
 });
 
 // @spec DASH-HOST-UI-020

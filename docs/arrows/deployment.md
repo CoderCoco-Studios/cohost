@@ -4,7 +4,7 @@ Compose topology, the single parameterised Dockerfile, the project's toolchains 
 
 ## Status
 
-**MAPPED.** 224 specs: 203 `[x]`, 21 `[ ]`, 0 `[D]`. The gaps are the manual Docker-host checks DEPLOY-ENG-018, -020, -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts `data/app`; no test yet); and the one-operator-surface work ([decision](../decisions/one-operator-surface.md)), not built yet: the `reflect` one-shot and the Compose comments (DEPLOY-COMPOSE-040, -041) and ears' loopback port (DEPLOY-COMPOSE-042), the smoke run's own projection step (DEPLOY-SECRET-011), the task surface (DEPLOY-TOOL-009, -022, -024, -029, -030, -031) and the installer (DEPLOY-INST-007, -008, -011, -019, -020).
+**MAPPED.** 224 specs: 204 `[x]`, 20 `[ ]`, 0 `[D]`. The gaps are the manual Docker-host checks DEPLOY-ENG-018, -020, -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts `data/app`; no test yet); and the one-operator-surface work ([decision](../decisions/one-operator-surface.md)), not built yet: the Compose comments (DEPLOY-COMPOSE-041) and ears' loopback port (DEPLOY-COMPOSE-042), the smoke run's own projection step (DEPLOY-SECRET-011), the task surface (DEPLOY-TOOL-009, -022, -024, -029, -030, -031) and the installer (DEPLOY-INST-007, -008, -011, -019, -020).
 
 - **One version.** The root `package.json`'s `version` is the version of the workspace, the nine crates under `crates/` take theirs from the root `Cargo.toml`'s `[workspace.package]`, and the toolchain test holds that line, every workspace `package.json` and the two example crates to it (DEPLOY-REPO-009; `versionProblems` in `packages/config/test/toolchain.test.ts`).
 - **Compose.** `docker-compose.yml` declares `name: cohost` and the GPU overlay names none, so a worktree or a checkout under another folder name addresses the same `cohost-*` containers and `cohost_*` volumes (DEPLOY-COMPOSE-036). Every built service names its image `cohost-<service>:<version>` (the root `package.json` version, or an engine's upstream version), so a build under any project tags the same images (DEPLOY-COMPOSE-037). Compose mounts each unit's projection and a `/run/cohost` tmpfs, carries no operator credential, and has no `.env`, `.env.example` or `env_file` (DEPLOY-COMPOSE-035, DEPLOY-REPO-008); the environment blocks carry constants only and no `COHOST_DATA_DIR` (DEPLOY-COMPOSE-002, -003). The `x-ts-service-base` anchor's `command` and the one-shots' own commands end with `--config-dir /app/config`, and no Compose file sets `CONFIG_DIR` (DEPLOY-COMPOSE-038, -002, -003, -026). The GPU overlay, the optional services' profiles and the engine images are passed by the control plane at Launch from the settings (control-plane CTRL-STACK-025 to -034). `tools` joins only a `tools-redis` network holding `redis` (DEPLOY-NET-001 to -006; DEPLOY-NET-005 is met by `docs/guide/connect/mcp.md`). The operator credentials file and its mounts are retired (DEPLOY-SECRET-*); `.gitignore` and `.dockerignore` keep plaintext settings and credential files out (DEPLOY-REPO-007).
@@ -33,11 +33,12 @@ Compose topology, the single parameterised Dockerfile, the project's toolchains 
 - docs/intent/deployment/deployment-design.md
 
 ### EARS
-- docs/intent/deployment/deployment-specs.md (224 specs, prefix `DEPLOY`: 200 `[x]`, 24 `[ ]`, 0 `[D]`)
+- docs/intent/deployment/deployment-specs.md (224 specs, prefix `DEPLOY`: 204 `[x]`, 20 `[ ]`, 0 `[D]`)
 
 ### Tests
 - packages/config/test/compose-standalone.test.ts
 - packages/config/test/compose-consolidate.test.ts
+- packages/config/test/compose-reflect.test.ts (DEPLOY-COMPOSE-040: the `reflect` one-shot, its mounts and the `./data/memory` directory no other service mounts)
 - packages/config/test/compose-models.test.ts
 - packages/config/test/compose-chat-data.test.ts
 - packages/config/test/compose-avatar.test.ts (DEPLOY-COMPOSE-028: the avatar service publishes no port and mounts only `./config`)
@@ -69,7 +70,7 @@ Cited from the specs, not annotated: docs/guide/tune/model.md (DEPLOY-README-002
 **Purpose:** Turn the repository into a running stack (Compose), a verified build (CI), a published site (Pages) and a licensed, contributable project (AGPL-3.0-only plus a commercial licence; CLA). Owns no cohost runtime logic.
 
 **Key Components:**
-1. `docker-compose.yml` — 5 infra services (redis, postgres, ollama, tts, stt), the one-shot `models`, the `maintenance`-profile one-shots `consolidate`, `reembed` and `reflect` (memory image; `reflect` not built yet, DEPLOY-COMPOSE-040), and 12 application services: eleven from the `x-ts-service` anchor (which passes the isolation env through) and `tools`, which takes the base anchor, a least-privilege environment of its own and a read-only `./config` mount (DEPLOY-COMPOSE-026); `eyes` / `ears` / `mouth` / `connector-discord` behind profiles (`eyes`, `ears`, `mouth`, `discord`).
+1. `docker-compose.yml` — 5 infra services (redis, postgres, ollama, tts, stt), the one-shot `models`, the `maintenance`-profile one-shots `consolidate`, `reembed` and `reflect` (memory image; `reflect` alone mounts `./data/memory`, for the personality outbox, DEPLOY-COMPOSE-040), and 12 application services: eleven from the `x-ts-service` anchor (which passes the isolation env through) and `tools`, which takes the base anchor, a least-privilege environment of its own and a read-only `./config` mount (DEPLOY-COMPOSE-026); `eyes` / `ears` / `mouth` / `connector-discord` behind profiles (`eyes`, `ears`, `mouth`, `discord`).
 2. `Dockerfile` — a `toolchain` stage (Debian 13 with a verified mise), `native` (Rust and Zig through mise, `mise run build:native`), `fetch` (`mise run install:fetch` in a layer keyed on the lockfile), `build` (`mise run stage:runtime`: `build:ts`, then the built output into `build/runtime/`), `manifests` (the `package.json` files alone), `prod` (`mise run install:prod`, the production dependencies of what Compose runs, with only linux/x64 `onnxruntime-node` binaries) and `runtime` on `node:<x.y.z>-trixie-slim` (the production `node_modules`, then the built output; `SERVICE` selects the entrypoint); no prune.
 3. Container healthcheck — `node packages/control/dist/healthcheck.js $SERVICE` from `@cohost/control`.
 4. `docker-compose.gpu.yml` — NVIDIA overlay for ollama, tts, stt and the streaming STT servers, layered by the control plane at Launch from `stack.gpu`.
@@ -83,7 +84,7 @@ Cited from the specs, not annotated: docs/guide/tune/model.md (DEPLOY-README-002
 
 | Category | Spec IDs | Specs | Implemented | Deferred | Gaps |
 |----------|----------|-------|-------------|----------|------|
-| Compose topology | DEPLOY-COMPOSE-001 to DEPLOY-COMPOSE-042 (no 016) | 41 | 37 | 0 | 4 |
+| Compose topology | DEPLOY-COMPOSE-001 to DEPLOY-COMPOSE-042 (no 016) | 41 | 38 | 0 | 3 |
 | Secret scoping | DEPLOY-SECRET-001 to DEPLOY-SECRET-013 | 13 | 12 | 0 | 1 |
 | The tools network | DEPLOY-NET-001 to DEPLOY-NET-006 | 6 | 5 | 0 | 1 |
 | Speech engine servers | DEPLOY-ENG-001 to DEPLOY-ENG-037 (no 028, 029) | 35 | 31 | 0 | 4 |
@@ -99,12 +100,12 @@ Cited from the specs, not annotated: docs/guide/tune/model.md (DEPLOY-README-002
 | Documentation consistency | DEPLOY-README-001 to DEPLOY-README-007 | 7 | 7 | 0 | 0 |
 | Dev helpers | DEPLOY-DEV-001 to DEPLOY-DEV-003 | 3 | 3 | 0 | 0 |
 
-**Summary:** 203 of 224 specs implemented; 0 deferred; 21 open: DEPLOY-ENG-018, -020, -034, -035 and DEPLOY-NET-006 (manual checks, `[ ]` by design until a Docker host run), DEPLOY-COMPOSE-039, and the fifteen of the one-operator-surface work listed under Status. The logging lines (DEPLOY-COMPOSE-002, -003, -018, -020, -022, -023 and -028 to -031) are built: `docker-compose.yml`, `scripts/test-env.sh` and the test tasks in `mise.toml`. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 204 of 224 specs implemented; 0 deferred; 20 open: DEPLOY-ENG-018, -020, -034, -035 and DEPLOY-NET-006 (manual checks, `[ ]` by design until a Docker host run), DEPLOY-COMPOSE-039, and the fourteen of the one-operator-surface work listed under Status. The logging lines (DEPLOY-COMPOSE-002, -003, -018, -020, -022, -023 and -028 to -031) are built: `docker-compose.yml`, `scripts/test-env.sh` and the test tasks in `mise.toml`. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Work Required
 
 ### Must Fix
-- Build the one-operator-surface gaps: remove the operating tasks from `mise.toml` and add `build:helper` (DEPLOY-TOOL-009, -024, -029, -031), cut the installer down to install and build (DEPLOY-INST-007, -008, -011, -019, -020), add the `reflect` one-shot and reword the Compose comments (DEPLOY-COMPOSE-040, -041) and ears' loopback port (DEPLOY-COMPOSE-042), give the smoke run its own projection step (DEPLOY-SECRET-011), move the baseline harness onto the app's latency route, stopping where no set-up store exists (DEPLOY-TOOL-030), and shorten the store-opening list of the test-isolation check (DEPLOY-TOOL-022).
+- Build the one-operator-surface gaps: remove the operating tasks from `mise.toml` and add `build:helper` (DEPLOY-TOOL-009, -024, -029, -031), cut the installer down to install and build (DEPLOY-INST-007, -008, -011, -019, -020), reword the Compose comments (DEPLOY-COMPOSE-041) and ears' loopback port (DEPLOY-COMPOSE-042), give the smoke run its own projection step (DEPLOY-SECRET-011), move the baseline harness onto the app's latency route, stopping where no set-up store exists (DEPLOY-TOOL-030), and shorten the store-opening list of the test-isolation check (DEPLOY-TOOL-022).
 
 ### Should Fix
 - Run `scripts/install.sh` once on a clean machine to observe DEPLOY-INST-007 and DEPLOY-INST-014 end to end (their tests check the script's source, not a run).

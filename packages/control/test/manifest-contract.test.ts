@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ISOLATION_OVERRIDES, SECRET_PATHS, UNIT_SETTINGS, sectionExists, unitsReadingSection } from "@cohost/config";
-import { SERVICE_MANIFEST, findService } from "../src/index.js";
+import { SERVICE_MANIFEST, findService } from "../../config/test/helpers/control-manifest.js";
 
 const units = SERVICE_MANIFEST.filter((s) => s.pnpmFilter);
 const SERVICE_LEVEL = ["text", "image", "audio"];

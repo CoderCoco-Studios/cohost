@@ -46,7 +46,7 @@ Adding or removing a dependency is the one thing that is not a task: run `pnpm a
 | `test` | `test:rust` and `build`, then every `test/*.test.ts` under `packages/*` and `services/*` (and the dashboard UI's `.test.tsx` files) with Node's runner through `tsx`; it starts no container |
 | `test:only` | The same TypeScript tests with no build first |
 | `test:file` | Builds, then runs the test files given after the task name (`mise run test:file -- services/voice/test/wav.test.ts`); runner flags such as `--test-name-pattern` go before the files |
-| `test:launch` | `build` and `doctor:docker`, then the launch end-to-end test against Docker (one container of its own project); `test` does not run it |
+| `test:launch` | `doctor:docker`, then the launch end-to-end test against Docker, a Rust test of the control crate (one container of its own project); `test` does not run it |
 | `test:live` | `build` and `doctor:docker`, then builds the app's windowless binary and runs the live-stack end-to-end test: the whole stack under Docker with a dashboard in front; `test` does not run it |
 | `test:conformance` | `build`, then builds the app's windowless binary and runs the conformance suite: the binary started as a child process and held to the black-box cases, each answer compared with the recorded one in the files under `services/dashboard/test/conformance/recorded/` (no container and no Redis needed); `test` does not run it, CI does. `--bless` rewrites those files from the binary's answers (refused when `CI` is set); read the diff of the files before committing it |
 | `test:rust-example` | The Rust bus example's round trip against Redis; fails when the round trip is skipped |

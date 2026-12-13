@@ -24,9 +24,11 @@ test("build:native builds the addon crate and copies the library, and every task
   assert.deepEqual(native.sources, ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/**"]);
   const devTasks = [...miseTasks().keys()].filter((n) => n.startsWith("dev:"));
   assert.ok(devTasks.length > 0);
-  for (const name of ["build", "test", "test:launch", "cohostctl", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "perf:connector", "perf:baseline", ...devTasks]) {
+  for (const name of ["build", "test", "cohostctl", "reflect", "consolidate", "reembed", "bus:pub", "bus:tail", "bus:bench", "perf:connector", "perf:baseline", ...devTasks]) {
     assert.ok(dependencyClosure(name).has("build:native"), `${name} runs build:native first`);
   }
+  // The launch end-to-end test is a Rust test that imports no package: its task builds no addon (deployment DEPLOY-TOOL-012).
+  assert.ok(!dependencyClosure("test:launch").has("build:native"), "test:launch runs no addon build");
 });
 
 // @spec BUS-NAT-BLD-004, BUS-NAT-BLD-006

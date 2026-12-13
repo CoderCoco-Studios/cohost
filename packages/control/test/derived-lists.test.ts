@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { EVENT_TYPES } from "@cohost/bus";
 import { BRAIN_SECTIONS, CONFIG_SECTIONS, sectionExists } from "@cohost/config";
-import { SERVICE_MANIFEST } from "../src/index.js";
+import { SERVICE_MANIFEST } from "../../config/test/helpers/control-manifest.js";
 import { entryProblem, OWN_BOOTSTRAP } from "../../testing/src/unit-contract.js";
 
 // The checks that keep the manifest and the files derived from it in step: Compose, the config schema, the bus

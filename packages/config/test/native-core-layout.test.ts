@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { addonLoaders } from "./helpers/addon-loaders.js";
-import { readRepo, repoRoot, task } from "./helpers/mise.js";
+import { dependencyClosure, readRepo, repoRoot, task } from "./helpers/mise.js";
 
 const TODO = "the native-core crates land with the crate passes (#416: config, then store, then control)";
 const PURE = ["cohost-config", "cohost-store", "cohost-control"] as const;
@@ -151,6 +151,26 @@ test("build:native generates the schema and constants into build/native and git 
   assert.match(native.run.at(-1)!, /--bin generate -- build\/native$/);
   for (const f of ["config.schema.json", "config.d.ts", "constants.js", "constants.d.ts"]) assert.ok((native.outputs as string[]).includes(`build/native/${f}`), `${f} is an output`);
   assert.match(readRepo(".gitignore"), /^build\/$/m);
+});
+
+// @spec CORE-SCH-009
+test("build:native generates the control manifest, which is ignored by git, read by tests alone, and built before every task that runs them", () => {
+  const native = task("build:native");
+  assert.ok(native.run.includes("cargo run --release -q -p cohost-control --bin generate -- build/native"), "build:native runs the control crate's generate program");
+  assert.ok((native.outputs as string[]).includes("build/native/control.manifest.json"), "the manifest file is an output");
+  assert.match(readRepo(".gitignore"), /^build\/$/m);
+  // The file build:native wrote is one JSON object with the five values of control-plane CTRL-MANIFEST-007.
+  const doc = JSON.parse(readRepo("build/native/control.manifest.json")) as Record<string, unknown[]>;
+  assert.deepEqual(Object.keys(doc), ["units", "descriptors", "appServiceIds", "oneShots", "dockerPrograms"]);
+  for (const [k, v] of Object.entries(doc)) assert.ok(Array.isArray(v) && v.length > 0, k);
+  // No production code names the file: only tests (and their helpers) read it.
+  const tracked = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "--", "packages", "services", "scripts", "crates", "docker", "Dockerfile", "docker-compose.yml", "docker-compose.gpu.yml"], { cwd: repoRoot, encoding: "utf8" }).trim().split("\n");
+  const readers = tracked.filter((f) => /\.(?:[cm]?[jt]sx?|rs|sh|ya?ml|json)$|Dockerfile/.test(f) && existsSync(join(repoRoot, f)) && readFileSync(join(repoRoot, f), "utf8").includes("control.manifest.json"));
+  const production = readers.filter((f) => !/^(?:packages|services)\/[^/]+\/test\//.test(f) && !/^crates\/cohost-control\/(?:tests\/|src\/bin\/generate\.rs$|src\/manifest\.rs$)/.test(f));
+  assert.deepEqual(production, [], "only tests read the generated manifest; the crate's generate program writes it");
+  assert.ok(readers.some((f) => /\/test\//.test(f)), "a test reads the file");
+  // Every task that runs the TypeScript tests through its dependencies builds the file first.
+  for (const name of ["test", "test:file", "test:conformance"]) assert.ok(dependencyClosure(name).has("build:native"), `${name} runs build:native first`);
 });
 
 // @spec CORE-SCH-002, CORE-BLD-002

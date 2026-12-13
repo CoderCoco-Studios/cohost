@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CONFIG_SECTIONS, GROUPS, PRESENTATION, SECTION_PATHS, SECRET_PATHS, sectionJsonSchema, sectionKeyPaths, sectionPresentation } from "../src/index.js";
-import { SERVICE_MANIFEST } from "../../control/src/manifest.js";
+import { SERVICE_MANIFEST } from "./helpers/control-manifest.js";
 
 // The presentation table beside the schema (config design, Presentation table): every section and key is named and
 // explained, and a setting cannot ship without it.

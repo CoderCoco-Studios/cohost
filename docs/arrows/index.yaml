@@ -110,7 +110,7 @@ arrows:
     blocks: [working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory/episodes, memory/viewers, memory/notes, memory/runtime, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, voice, avatar, dashboard/server, dashboard/viewers, dashboard/body, dashboard/say, dashboard/avatar, shared-runtime, connections, module-contract]
     blockedBy: [config]
     detail: event-bus.md
-    next: "224 specs: 218 [x], 1 [ ], 5 [D]. Open: BUS-NAT-BLD-002, whose list of tasks that build the addon first leaves out `test:launch` (a Rust test, deployment DEPLOY-TOOL-012). Deferred: the merge-gate procedure (BUS-NAT-GATE-001, 004, 005, 006) and BUS-NAT-RS-009. Also open: annotated tests for the six [x] lines that have none (event-bus.md)."
+    next: "224 specs: 219 [x], 0 [ ], 5 [D]. Deferred: the merge-gate procedure (BUS-NAT-GATE-001, 004, 005, 006) and BUS-NAT-RS-009. Also open: annotated tests for the six [x] lines that have none (event-bus.md)."
     drift: null
 
   model-backends:
@@ -545,7 +545,7 @@ arrows:
     blocks: [dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, event-bus]
     detail: control-plane.md
-    next: "171 specs: 162 [x], 7 [ ], 2 [D]. Implemented in crates/cohost-control, which the dashboard server links; the app is its only caller (decision: one operator surface). 22 of the [x] lines are retired numbers (the removed command line among them) that stay defined while code still cites them. Open: the generated manifest file (CTRL-MANIFEST-007), the `reflect` one-shot, the Re-embed and Reflect stack actions and `data/memory` made before a reflect (CTRL-RUNTIME-023, CTRL-STACK-059 to -061), the launch end-to-end test as a Rust test of the crate (CTRL-STACK-015), the refusal text naming the app's recovery screen (CTRL-GATE-001), and deleting the TypeScript control plane and command line from packages/control. Deferred: CTRL-LAT-009 and -010."
+    next: "171 specs: 164 [x], 5 [ ], 2 [D]. Implemented in crates/cohost-control, which the dashboard server links; the app is its only caller (decision: one operator surface). 22 of the [x] lines are retired numbers (the removed command line among them) that stay defined while code still cites them. Open: the `reflect` one-shot, the Re-embed and Reflect stack actions and `data/memory` made before a reflect (CTRL-RUNTIME-023, CTRL-STACK-059 to -061), the refusal text naming the app's recovery screen (CTRL-GATE-001), and deleting the TypeScript control plane and command line from packages/control. Deferred: CTRL-LAT-009 and -010."
     drift: null
 
   deployment:
@@ -557,7 +557,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "224 specs: 200 [x], 24 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet; and the one-operator-surface work, not built: the `reflect` one-shot, the Compose comments and ears' loopback port (DEPLOY-COMPOSE-040 to -042), the smoke run's own projection step (DEPLOY-SECRET-011), the task surface with `app` as the only operating task, `build:helper`, the baseline harness on the app's latency route and the launch test as a Rust test (DEPLOY-TOOL-009, -012, -022, -024, -029 to -032; DEPLOY-CI-007), and the installer cut down to install and build (DEPLOY-INST-007, -008, -011, -019, -020)."
+    next: "224 specs: 203 [x], 21 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet; and the one-operator-surface work, not built: the `reflect` one-shot, the Compose comments and ears' loopback port (DEPLOY-COMPOSE-040 to -042), the smoke run's own projection step (DEPLOY-SECRET-011), the task surface with `app` as the only operating task, `build:helper` and the baseline harness on the app's latency route (DEPLOY-TOOL-009, -022, -024, -029 to -031), and the installer cut down to install and build (DEPLOY-INST-007, -008, -011, -019, -020)."
     drift: null
 
   docs-site:
@@ -581,7 +581,7 @@ arrows:
     blocks: [dashboard-server, desktop-app, dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, settings-store, control-plane, event-bus]
     detail: native-core.md
-    next: "37 specs: 8 [x], 29 [ ], 0 [D]. The config and the store passes are built (`cohost-config`, `cohost-store`, their wrappers and facades); the control pass is the pure crate `cohost-control`, which the app links and which has no wrapper (decision: one operator surface). A line is [x] only where a test that runs and can fail cites it. Open: what each [ ] line waits for is under Work Required in native-core.md, the `generate` program of the control crate and the deletion of the TypeScript control plane among them."
+    next: "37 specs: 9 [x], 28 [ ], 0 [D]. The config and the store passes are built (`cohost-config`, `cohost-store`, their wrappers and facades); the control pass is the pure crate `cohost-control`, which the app links and which has no wrapper (decision: one operator surface). A line is [x] only where a test that runs and can fail cites it. Open: what each [ ] line waits for is under Work Required in native-core.md, the deletion of the TypeScript control plane among them."
     drift: null
 
   dashboard-server:
@@ -593,7 +593,7 @@ arrows:
     blocks: [desktop-app]
     blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
     detail: dashboard-server.md
-    next: "409 specs: 377 [x], 30 [ ], 2 [D]. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the one-operator-surface work (the app link and the owner session, DSRV-EMB-023, -025, -026, DSRV-OWN-001 to -006; setup mode and the start that enters it, DSRV-SETUP-001, DSRV-START-002, -003, -024, -025; recovery with the owner session, DSRV-RCV-001, -005; the Re-embed and Reflect actions with the outbox applied, DSRV-STK-039, -040; `GET /latency` and the helper routes' answer on the LAN listener, DSRV-RTE-118, -119; the desktop audio helper, DSRV-HLP-001 to -006; the generated manifest for tests and the emptied services/dashboard/src, DSRV-PAR-021, DSRV-CUT-001) and the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
+    next: "409 specs: 378 [x], 29 [ ], 2 [D]. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the one-operator-surface work (the app link and the owner session, DSRV-EMB-023, -025, -026, DSRV-OWN-001 to -006; setup mode and the start that enters it, DSRV-SETUP-001, DSRV-START-002, -003, -024, -025; recovery with the owner session, DSRV-RCV-001, -005; the Re-embed and Reflect actions with the outbox applied, DSRV-STK-039, -040; `GET /latency` and the helper routes' answer on the LAN listener, DSRV-RTE-118, -119; the desktop audio helper, DSRV-HLP-001 to -006; the emptied services/dashboard/src and the dashboard package without `@cohost/control`, DSRV-CUT-001) and the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
     drift: null
 
   desktop-app:

@@ -357,7 +357,15 @@ test("install runs the frozen pnpm install over the manifests; build:native buil
     "build/native/constants.d.ts",
     "build/native/store.constants.js",
     "build/native/store.constants.d.ts",
+    "build/native/control.manifest.json",
   ]);
+});
+
+// @spec DEPLOY-TOOL-032
+test("build:native also runs the control crate's generate program into build/native and declares the manifest file as an output", () => {
+  const native = task("build:native");
+  assert.ok(native.run.includes("cargo run --release -q -p cohost-control --bin generate -- build/native"));
+  assert.ok((native.outputs as string[]).includes("build/native/control.manifest.json"));
 });
 
 // @spec DEPLOY-TOOL-008
@@ -373,7 +381,7 @@ test("the task dependencies are exactly the specified graph", () => {
     "build:ts": ["build:native", "install"], "build:ui": ["build:ts"], typecheck: ["build:native", "install"], "dashboard:ui": ["build:ts"], deliver: ["build:native", "install"],
     "stub:llm": ["install"], "stub:tts": ["install"], "docs:build": ["install"], "docs:dev": ["install"], "docs:preview": ["install"],
     build: ["build:native", "build:ts", "build:ui"], "stage:runtime": ["build:ts"], "install:prod": [], "install:fetch": [], "lint:ts": ["typecheck"], lint: ["lint:rust", "lint:ts"], test: ["build", "test:rust"],
-    "test:launch": ["build", "doctor:docker"], "test:live": ["build", "doctor:docker"], "test:conformance": ["build"], reflect: ["build:native", "build:ts"], consolidate: ["build:native", "build:ts"], reembed: ["build:native", "build:ts"],
+    "test:launch": ["doctor:docker"], "test:live": ["build", "doctor:docker"], "test:conformance": ["build"], reflect: ["build:native", "build:ts"], consolidate: ["build:native", "build:ts"], reembed: ["build:native", "build:ts"],
     "bus:pub": ["build:native", "build:ts"], "bus:tail": ["build:native", "build:ts"], "bus:bench": ["build:native", "build:ts"], "bench:config": ["build:native", "build:ts"], "bench:store": ["build:native", "build:ts"], "bench:control": ["build:native", "build:ts"], "bench:dashboard": ["build:native", "build:ts", "build:ui"], "perf:connector": ["build:native", "build:ts"],
     "perf:baseline": ["build:native", "build:ts", "doctor:docker"], "hooks:schemas": ["build:ts"], cohostctl: ["build:native", "install"],
     "infra:up": ["doctor:docker"], "infra:down": ["doctor:docker"], smoke: ["doctor:docker"],
@@ -429,7 +437,7 @@ test("test:rust runs the Rust tests and the Windows check; test and test:only ru
   }
   assert.deepEqual(task("test:only").depends, []);
   assert.deepEqual(task("test:file").run, ["scripts/test-env.sh node --import tsx --test"], "the files given after the task name are its arguments");
-  assert.deepEqual(task("test:launch").run, ["scripts/test-env.sh node --import tsx --test packages/control/test/launch.e2e.ts"]);
+  assert.deepEqual(task("test:launch").run, ["scripts/test-env.sh cargo test -p cohost-control --test launch_e2e -- --ignored"]);
   assert.deepEqual(task("test:live").run, ["cargo build --release -p cohost-desktop", "scripts/test-env.sh node --import tsx --test services/dashboard/test/live-stack.e2e.ts"]);
   assert.match(JSON.stringify(task("test:live").env), /COHOST_LIVE_STACK\W+1/);
   assert.deepEqual(task("test:conformance").run, ["cargo build -p cohost-desktop", 'scripts/test-env.sh node --import tsx --test --test-concurrency=2 "services/dashboard/test/conformance/*.test.ts"']);
@@ -442,7 +450,13 @@ test("test:rust runs the Rust tests and the Windows check; test and test:only ru
   assert.ok(suiteFiles.length > 100, "the scan saw the suite");
   const real = suiteFiles.filter((f) => /\bresolveDockerBin\(/.test(readRepo(f)));
   assert.deepEqual(real, [], "a suite file that resolves the real docker binary (a container test belongs in a *.e2e.ts file)");
-  for (const f of ["packages/control/test/launch.e2e.ts", "services/dashboard/test/live-stack.e2e.ts"]) assert.ok(existsSync(join(repoRoot, f)), f);
+  assert.ok(existsSync(join(repoRoot, "services/dashboard/test/live-stack.e2e.ts")));
+  // The Rust container test is ignored, so `cargo test --workspace` leaves it out, and it is the only test of its file.
+  const launch = readRepo("crates/cohost-control/tests/launch_e2e.rs");
+  const tests = launch.match(/#\[(?:tokio::)?test\]/g) ?? [];
+  assert.equal(tests.length, 1, "launch_e2e.rs holds one test");
+  assert.match(launch, /#\[tokio::test\]\n#\[ignore\b/, "the launch end-to-end test is marked #[ignore]");
+  assert.ok(!existsSync(join(repoRoot, "packages/control/test/launch.e2e.ts")), "the launch end-to-end test is the Rust one");
   assert.match(JSON.stringify(task("test:file").env), /TSX_TSCONFIG_PATH\W+tsconfig\.test\.json/);
 });
 
@@ -1081,7 +1095,7 @@ test("the prod stage deletes onnxruntime-node's other platforms' binaries in a R
 // @spec DEPLOY-TOOL-022
 test("the test tasks run through test-env.sh, which gives the run temporary data and config directories and removes them", () => {
   for (const name of ["test", "test:only", "test:file", "test:launch", "test:live", "test:conformance"]) {
-    for (const line of name === "test:conformance" || name === "test:live" ? task(name).run.slice(-1) : task(name).run) assert.match(line, /^scripts\/test-env\.sh node /, `${name}: ${line}`);
+    for (const line of name === "test:conformance" || name === "test:live" ? task(name).run.slice(-1) : task(name).run) assert.match(line, name === "test:launch" ? /^scripts\/test-env\.sh cargo test / : /^scripts\/test-env\.sh node /, `${name}: ${line}`);
   }
   const script = join(repoRoot, "scripts", "test-env.sh");
   const probe = "for k in COHOST_DATA_DIR CONFIG_DIR COHOST_ENV_FILE COHOST_KEY_FILE COHOST_TEST_ENV; do printf '%s=%s\\n' \"$k\" \"${!k}\"; done; ls \"$CONFIG_DIR\"; exit 3";

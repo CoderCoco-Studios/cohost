@@ -4,7 +4,7 @@ The typed Redis Streams bus (`@cohost/bus`) that is the only channel between coh
 
 ## Status
 
-**AUDITED** (date and commit in `index.yaml`). Spec file: 224 specs, 218 `[x]`, 1 `[ ]`, 5 `[D]`. Every `[x]` line is observed in code; the open line is BUS-NAT-BLD-002, whose list of tasks that build the addon first leaves out `test:launch`, a Rust test since the control plane's launch test moved into the crate (deployment DEPLOY-TOOL-009, DEPLOY-TOOL-012). Of the 218 `[x]` specs, 212 have an `@spec` annotation in a test (a test file, a Rust `#[cfg(test)]` module beside the crate code, as for BUS-NAT-ERR-001 in `error.rs` and BUS-NAT-RS-008 in `codec.rs`, or, for BUS-TEST-001 to BUS-TEST-010, the test double `packages/testing/src`), and 6 do not (listed under Work Required; counted 2026-11-29). A `<!-- test: -->` pointer in the spec file names the test file that carries the annotation. The `[D]` lines are listed under Work Required.
+**AUDITED** (date and commit in `index.yaml`). Spec file: 224 specs, 219 `[x]`, 0 `[ ]`, 5 `[D]`. Every `[x]` line is observed in code. Of the 219 `[x]` specs, 213 have an `@spec` annotation in a test (a test file, a Rust `#[cfg(test)]` module beside the crate code, as for BUS-NAT-ERR-001 in `error.rs` and BUS-NAT-RS-008 in `codec.rs`, or, for BUS-TEST-001 to BUS-TEST-010, the test double `packages/testing/src`), and 6 do not (listed under Work Required; counted 2026-11-29). A `<!-- test: -->` pointer in the spec file names the test file that carries the annotation. The `[D]` lines are listed under Work Required.
 
 - BUS-NAT-BLD-001, -002, -005, -009, BUS-NAT-ERR-011 and BUS-NAT-GATE-007 name the mise tasks and are built through them.
 - The Rust example client `cohost-example-bus` is BUS-NAT-EX-001 to BUS-NAT-EX-005; BUS-NAT-EX-001 is verified by a manifest test. `examples/rust-bus/tests/round_trip.rs` runs against the Redis service of `test.yml` and fails, not skips, when `REDIS_URL` is set and Redis is unreachable; `packages/bus/test/example-rust-bus.test.ts` asserts the same under `mise run test`, and a dedicated `test.yml` step fails on a `SKIP` line.
@@ -98,18 +98,18 @@ Design: LLD § Native transport (Rust crate `crates/cohost-bus` behind napi-rs f
 | Avatar frames | BUS-AVF-001 to 012 | 12 | 0 | 0 |
 | Native: crate | BUS-NAT-RS-001 to 009 | 8 | 0 | 1 |
 | Native: contract fixtures | BUS-NAT-FIX-001 to 004 | 4 | 0 | 0 |
-| Native: build | BUS-NAT-BLD-001 to 009 (008 retired) | 7 | 1 | 0 |
+| Native: build | BUS-NAT-BLD-001 to 009 (008 retired) | 8 | 0 | 0 |
 | Native: CI | BUS-NAT-CI-002 (001, 003 retired) | 1 | 0 | 0 |
 | Native: measurement gate | BUS-NAT-GATE-001, 004 to 007 (002, 003 retired) | 1 | 0 | 4 |
 | Test double | BUS-TEST-001 to 015 | 15 | 0 | 0 |
 | Tool timer hash | BUS-TIMER-001 to 002 | 2 | 0 | 0 |
 
-**Summary:** 224 specs: 218 implemented, 1 gap (BUS-NAT-BLD-002), 5 deferred. The early-reply specs (BUS-EVT-052 to 060) and the 37-payload catalogue (BUS-EVT-001) are built. `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 224 specs: 219 implemented, 0 gaps, 5 deferred. The early-reply specs (BUS-EVT-052 to 060) and the 37-payload catalogue (BUS-EVT-001) are built. `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Work Required
 
 ### Must Fix
-- BUS-NAT-BLD-002: drop `build:native` from the dependencies of `test:launch` when its test becomes the control crate's Rust test (deployment DEPLOY-TOOL-009, DEPLOY-TOOL-012), and the task from `packages/bus/test/native-build.test.ts`.
+None.
 
 ### Should Fix
 - `attention.resolve` (BUS-EVT-056 to 057) is a discriminated union, so it has no `.shape`, and `crates/cohost-dashboard/src/inject.rs` would not mark an injected one `injected`. No unit declares it as a test input; the mark has to be handled before one does.

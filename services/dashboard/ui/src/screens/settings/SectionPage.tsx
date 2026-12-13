@@ -10,7 +10,7 @@ import { SaveBar } from "./SaveBar";
 import { SecretPair, SecretRow, pairOf } from "./secrets";
 import { SensitiveNote } from "./SensitiveNote";
 import { McpServers, ToolList } from "./ToolSettings";
-import { keyGroups, matchIssue, noteFor, sourceLabel, type JsonSchema, type KeyModel, type KeyRead, type SectionModel } from "./schemaModel";
+import { defaultText, keyGroups, keyPath, matchIssue, noteFor, sourceLabel, type JsonSchema, type KeyModel, type KeyRead, type SectionModel } from "./schemaModel";
 import { useSettings, useSettingsState, type SectionState } from "./store";
 import { egressNote, useEgress, type EgressEntry } from "../../state/egress";
 import { validateKey, type Errors } from "./validate";
@@ -45,14 +45,16 @@ function keysOf(section: SectionModel, st: SectionState | undefined): SectionMod
   return extra.length ? { ...section, keys: [...section.keys, ...extra] } : section;
 }
 
-// @spec DASH-SET-034
+// @spec DASH-SET-034, DASH-SET-042
 function Row({ section, km, st, picks, egress }: { section: SectionModel; km: KeyModel; st: SectionState; picks: ReturnType<typeof usePickLists>; egress: EgressEntry[] }) {
   const settings = useSettings();
   const id = useId();
   const info = st.keys[km.key];
   const edit = st.edits[km.key];
   const value = edit ? edit.value : info?.value;
-  const path = km.key === section.path.split(".").pop() && section.keys.length === 1 ? section.path : `${section.path}.${km.key}`;
+  const path = keyPath(section, km.key);
+  // A saved key that is no secret can be cleared, so its default applies and follows later changes of the default (DASH-SET-042).
+  const resettable = !km.secret && !info?.secret && sourceLabel(info) === "saved";
   const embedded = isEmbedded(km.control);
   const errors: Errors = { ...(edit ? validateKey(km, value) : {}) };
   for (const i of st.issues) {
@@ -76,6 +78,14 @@ function Row({ section, km, st, picks, egress }: { section: SectionModel; km: Ke
         onChange={(v, error) => settings.edit(section.path, km.key, v, error)} />}
       {!embedded && km.help ? <p className="help" id={ids.help}>{km.help}</p> : null}
       {note ? <p className="help" id={ids.note}>{note}</p> : null}
+      {edit?.reset ? (
+        <div className="row">
+          <p className="help" role="status">{`Reset to default: saving leaves ${defaultText(km.schema)}.`}</p>
+          <Button size="sm" aria-label={`Keep the saved value: ${km.label}`} onClick={() => settings.revert(section.path, km.key)}>Keep the saved value</Button>
+        </div>
+      ) : resettable ? (
+        <div className="row"><Button size="sm" aria-label={`Reset to default: ${km.label}`} onClick={() => settings.reset(section.path, km.key)}>Reset to default</Button></div>
+      ) : null}
       {egressNotes.map((n, i) => <p className="help egress-note" key={i}>{n}</p>)}
       {km.sensitive ? <SensitiveNote id={ids.sens} /> : null}
       {overriders.length > 0 ? (

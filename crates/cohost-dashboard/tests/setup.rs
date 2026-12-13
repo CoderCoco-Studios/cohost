@@ -172,7 +172,7 @@ fn refusal(r: &Resp) -> (u16, Value, Option<String>, Option<String>) {
 
 const OWNER_ONLY: &str = "this is done in the cohost app's window, on the machine cohost runs on";
 
-// @spec DASH-HOST-SETUP-002, DASH-HOST-SETUP-009, DSRV-SETUP-001
+// @spec DASH-HOST-SETUP-002, DASH-HOST-SETUP-009, DSRV-SETUP-001, DASH-SET-STORE-013
 #[tokio::test]
 async fn setup_mode_serves_its_own_routes_and_answers_every_other_route_503_with_the_host_and_origin_checks_of_the_full_surface()
  {
@@ -245,7 +245,13 @@ async fn setup_mode_serves_its_own_routes_and_answers_every_other_route_503_with
         ("POST", "/services/voice/restart"),
         ("POST", "/recovery/set"),
         ("POST", "/recovery/key"),
+        ("POST", "/store/backups"),
+        ("POST", "/store/restore"),
+        ("POST", "/store/export"),
+        ("POST", "/store/import"),
+        ("POST", "/store/reset-credentials"),
         ("POST", "/store/rotate-key"),
+        ("GET", "/store/listener-key"),
         ("PUT", "/secrets/access-check"),
         ("PUT", "/config"),
         ("POST", "/setup"),

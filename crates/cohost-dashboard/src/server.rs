@@ -17,7 +17,7 @@ use crate::locations::{Surroundings, armed, read_only_default, test_run_of, unna
 use crate::logging::{LoggingSettings, Sink, SinkOptions, Stdout, TerminalOut};
 use crate::models::ModelLimits;
 use crate::relay::{Clock, Relay, RelayDeps, SystemClock};
-use crate::routes::{self, App};
+use crate::routes::{self, App, RunAgain};
 use crate::stack::{
     PROBE_MS, StackConfig, StackContext, StackService, StackServiceOptions, store_derivation,
 };
@@ -142,6 +142,8 @@ pub struct Handle {
     heartbeat: Heartbeat,
     bus: Arc<dyn BusPort>,
     unlocker: Unlocker,
+    /// Asked by a restore or an import that left a store normal mode would not have started on (DSRV-START-024).
+    again: RunAgain,
     /// Set when the server stops, so that an unlocker made over it refuses (DSRV-EMB-002).
     ended: Arc<AtomicBool>,
 }
@@ -163,6 +165,11 @@ impl Handle {
     // @spec DSRV-EMB-025
     pub fn app_link(&self) -> Result<String, UnlockRefused> {
         self.unlocker.app_link()
+    }
+
+    /// The request for the start to run again (DSRV-START-024), which `start::Running` waits for beside the shutdown.
+    pub fn run_again(&self) -> RunAgain {
+        self.again.clone()
     }
 
     /// The same, as a value the caller can keep and call from where it has no handle.
@@ -619,6 +626,7 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
     });
     let (feed, queue_cap, relay) = feed;
     let _ = bus_cell.set(bus.clone());
+    let again = RunAgain::new();
     let app = Arc::new(App {
         stack: stack.clone(),
         gate: Gate::new(store.clone(), owner),
@@ -643,6 +651,7 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
         models: models.clone(),
         secret_hooks: crate::secrets::no_hooks(),
         busy_wait: crate::storewrite::timer_wait(),
+        again: again.clone(),
     });
     let router = routes::router(app.clone())
         .layer(axum::Extension(FeedState {
@@ -800,6 +809,7 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
     };
     Ok(Handle {
         unlocker,
+        again,
         ended,
         stack,
         redeliverer,

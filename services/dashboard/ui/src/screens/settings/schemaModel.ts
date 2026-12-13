@@ -272,6 +272,17 @@ export function noteFor(key: KeyModel, info: KeyRead | undefined): string {
   return parts.join(" ");
 }
 
+/** A key's path dotted from the settings root: the section's own path for a section that is one key, else the section's path and the key. */
+export function keyPath(section: SectionModel, key: string): string {
+  return key === section.path.split(".").pop() && section.keys.length === 1 ? section.path : `${section.path}.${key}`;
+}
+
+/** What a reset key's save leaves: the schema default as text, or "Not set" for a key without one (DASH-SET-042). */
+export function defaultText(schema: JsonSchema): string {
+  if (schema.default === undefined) return "Not set";
+  return fmtDefault(schema.default) ?? JSON.stringify(schema.default);
+}
+
 /** The source column: `secret`, `default` for a key the store does not hold, `saved` for every other key (DASH-SET-004). */
 export function sourceLabel(info: KeyRead | undefined): string {
   if (info?.secret) return "secret";

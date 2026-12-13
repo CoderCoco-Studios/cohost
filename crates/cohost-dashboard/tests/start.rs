@@ -417,7 +417,7 @@ impl Owner {
             RecoveryNotice::Setup { unlocker, .. } | RecoveryNotice::Entered { unlocker, .. } => {
                 unlocker
             }
-            RecoveryNotice::Left => panic!("the mode was left"),
+            RecoveryNotice::Left | RecoveryNotice::Restarted { .. } => panic!("the mode was left"),
         };
         let link = unlocker.app_link().unwrap();
         let path = &link[link.find("/unlock").unwrap()..];
@@ -1798,4 +1798,139 @@ async fn config_recovery_mode_logs_none_of_the_control_setup_lines_and_normal_op
     };
     assert_eq!(control_lines(&rig.log).len(), 3);
     running.handle.stop().await;
+}
+
+/// The next notice of a start, within 30 s.
+async fn next_notice(told: &mut UnboundedReceiver<RecoveryNotice>) -> RecoveryNotice {
+    tokio::time::timeout(Duration::from_secs(30), told.recv())
+        .await
+        .expect("a notice within 30 s")
+        .expect("the sender lives with the start")
+}
+
+// @spec DSRV-START-024, DSRV-EMB-026, DASH-SET-STORE-003, DSRV-OWN-001
+#[tokio::test]
+async fn a_restore_that_leaves_no_token_stops_normal_operation_and_runs_the_start_again_into_setup_mode_with_the_same_owner_key()
+ {
+    let rig = Arc::new(usable_with(false, |s| {
+        // A backup older than the token.
+        s.backup(None).unwrap();
+        s.set_token(cohost_store::token::NewToken::Given(TOKEN))
+            .unwrap();
+    }));
+    let (start, trigger, mut told) = rig.start_told();
+    let Started::Running(running) = start_dashboard(start).await else {
+        panic!("{}", rig.log.text());
+    };
+    // The owner session of the first normal mode, which the modes that follow must still accept.
+    let link = running.handle.unlocker().app_link().unwrap();
+    let opened = raw(
+        rig.port,
+        "GET",
+        &link[link.find("/unlock").unwrap()..],
+        &[],
+        b"",
+    )
+    .await;
+    let owner_cookie = opened
+        .all("set-cookie")
+        .iter()
+        .find(|c| c.starts_with("cohost_owner="))
+        .map(|c| c.split(';').next().unwrap().to_string())
+        .expect("the owner cookie");
+    let run = tokio::spawn(running.until_shutdown());
+    let listed = json_of(&raw(rig.port, "GET", "/store", &[], b"").await);
+    let name = listed["backups"]
+        .as_array()
+        .unwrap()
+        .last()
+        .expect("the backup taken before the token")["name"]
+        .clone();
+    let a = auth();
+    let restored = raw(
+        rig.port,
+        "POST",
+        "/store/restore",
+        &[(a[0].0, a[0].1.as_str())],
+        json!({"backup": name}).to_string().as_bytes(),
+    )
+    .await;
+    assert_eq!(restored.status, 200, "{}", restored.text());
+    assert_eq!(json_of(&restored)["again"], json!(true));
+    // The caller is told of setup mode, as at a first start, on the same port.
+    let RecoveryNotice::Setup { address, .. } = next_notice(&mut told).await else {
+        panic!("setup mode was not told: {}", rig.log.text());
+    };
+    assert_eq!(address.port(), rig.port);
+    let state = raw(rig.port, "GET", "/setup", &[("cookie", &owner_cookie)], b"").await;
+    assert_eq!(
+        json_of(&state),
+        json!({"active": true, "owner": true, "tokenSet": false}),
+        "the owner session of the first normal mode is the owner's in setup mode"
+    );
+    let messages = rig.log.messages();
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|m| m.starts_with("dashboard online: "))
+            .count(),
+        1,
+        "{messages:?}"
+    );
+    assert!(!run.is_finished(), "the run goes on in the same process");
+    let origin = format!("http://127.0.0.1:{}", rig.port);
+    let post = |path: &'static str, body: Value| {
+        let (cookie, origin) = (owner_cookie.clone(), origin.clone());
+        let port = rig.port;
+        async move {
+            raw(
+                port,
+                "POST",
+                path,
+                &[
+                    ("content-type", "application/json"),
+                    ("cookie", &cookie),
+                    ("origin", &origin),
+                ],
+                body.to_string().as_bytes(),
+            )
+            .await
+        }
+    };
+    let set = post("/setup/token", json!({"token": TOKEN})).await;
+    assert_eq!(set.status, 200, "{}", set.text());
+    let done = post("/setup/finish", json!({})).await;
+    assert_eq!(done.status, 200, "{}", done.text());
+    // Normal mode starts again: `Left`, then what the first start's handle gave.
+    assert!(matches!(next_notice(&mut told).await, RecoveryNotice::Left));
+    let RecoveryNotice::Restarted {
+        address, unlocker, ..
+    } = next_notice(&mut told).await
+    else {
+        panic!("the new normal mode was not told");
+    };
+    assert_eq!(address.port(), rig.port);
+    assert!(token_unlocks(rig.port).await);
+    assert!(unlocker.link().is_ok(), "the unlocker is the new server's");
+    let control = raw(
+        rig.port,
+        "GET",
+        "/services/control",
+        &[("cookie", &owner_cookie)],
+        b"",
+    )
+    .await;
+    assert_eq!(
+        json_of(&control)["owner"],
+        json!(true),
+        "the same owner key"
+    );
+    assert_eq!(rig.fatals(), Vec::<String>::new());
+    trigger.fire();
+    let ended = tokio::time::timeout(Duration::from_secs(30), run)
+        .await
+        .expect("the shutdown ends the run")
+        .unwrap();
+    assert_eq!(ended, None);
+    assert!(rig.port_is_free());
 }

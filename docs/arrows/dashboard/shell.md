@@ -4,7 +4,7 @@ The operator shell of the dashboard UI: the app's shape, the Aurora theme, heade
 
 ## Status
 
-**MAPPED.** 79 specs: 71 implemented (one a retired number, DASH-SHELL-UNL-007), 3 gaps, 5 deferred. The gaps are the one-operator-surface pass ([decision](../../decisions/one-operator-surface.md)): the owner-only tier over the Store screen's two routes, `GET /store/recovery-key` in normal mode and `POST /store/rotate-key`, which wait for that screen (DASH-SHELL-OWN-005; the tier is built and holds `POST /setup/token`, `POST /setup/finish` and setup mode's `GET /store/recovery-key`), and the desktop audio helper in a token replacement: `helper` in the answer of `POST /access/token` is true only once the server runs the helper, and the page offers its restart then (DASH-SHELL-ACC-013, -015). Replacing the control token is built: `POST /access/token` answers the current token as a bearer or the owner session and refuses a session cookie alone, in normal mode and in config recovery mode while the stored settings alone are invalid, and answers 409 in setup mode and under every other recovery cause (`store_routes.rs`, `recovery.rs`, `setup.rs`); the Access panel's "Set a new control token" dialog sends it after a confirmation, shows a generated token once and keeps the page's stored token in step (`NewToken.tsx`; DASH-SHELL-ACC-014, -016). The Access dialog names the Access panel and the app's window where a token is set or replaced, and no task (DASH-SHELL-ACC-003, -005, -010). The owner session is built for setup mode, config recovery mode and normal mode: the owner key made once in memory for the run, the app link made only by the in-process call, the `cohost_owner` cookie a local peer gets for it, the owner request passing the gate in every recovery cause, the owner-only tier that answers 403 to everything else, and `owner` in `GET /services/control` (`access.rs`, `embed.rs`, `reads.rs`, `setup.rs`; DASH-SHELL-OWN-001 to -004 and -006). `POST /unlock/link` answers `expiresAt`, `POST /unlock/forget` expires both cookies, the invalid-link page names the app's window, and the Access panel's "Unlock another browser" shows a link with Copy and a countdown (DASH-SHELL-UNL-004, -006, -008, -014; `UnlockLink.tsx`). The unlock line is written once at start (the app prints it when it has no window, DESK-HEAD-008); the pinned and redrawn line (DASH-SHELL-UNL-009 to -013) is deferred (dashboard-server DSRV-DEF-001). The Access dialog names the start flags (DASH-SHELL-ACC-010). The terminal theme tokens of both themes are defined (DASH-SHELL-THEME-001, -007 to -009).
+**MAPPED.** 79 specs: 72 implemented (one a retired number, DASH-SHELL-UNL-007), 2 gaps, 5 deferred. The gaps are the one-operator-surface pass ([decision](../../decisions/one-operator-surface.md)), the desktop audio helper in a token replacement: `helper` in the answer of `POST /access/token` is true only once the server runs the helper, and the page offers its restart then (DASH-SHELL-ACC-013, -015). Replacing the control token is built: `POST /access/token` answers the current token as a bearer or the owner session and refuses a session cookie alone, in normal mode and in config recovery mode while the stored settings alone are invalid, and answers 409 in setup mode and under every other recovery cause (`store_routes.rs`, `recovery.rs`, `setup.rs`); the Access panel's "Set a new control token" dialog sends it after a confirmation, shows a generated token once and keeps the page's stored token in step (`NewToken.tsx`; DASH-SHELL-ACC-014, -016). The Access dialog names the Access panel and the app's window where a token is set or replaced, and no task (DASH-SHELL-ACC-003, -005, -010). The owner session is built for setup mode, config recovery mode and normal mode: the owner key made once in memory for the run, the app link made only by the in-process call, the `cohost_owner` cookie a local peer gets for it, the owner request passing the gate in every recovery cause, the owner-only tier that answers 403 to everything else on `POST /setup/token`, `POST /setup/finish`, `GET /store/recovery-key` and `POST /store/rotate-key`, and `owner` in `GET /services/control` (`access.rs`, `embed.rs`, `reads.rs`, `setup.rs`, `store_routes.rs`; DASH-SHELL-OWN-001 to -006). `POST /unlock/link` answers `expiresAt`, `POST /unlock/forget` expires both cookies, the invalid-link page names the app's window, and the Access panel's "Unlock another browser" shows a link with Copy and a countdown (DASH-SHELL-UNL-004, -006, -008, -014; `UnlockLink.tsx`). The unlock line is written once at start (the app prints it when it has no window, DESK-HEAD-008); the pinned and redrawn line (DASH-SHELL-UNL-009 to -013) is deferred (dashboard-server DSRV-DEF-001). The Access dialog names the start flags (DASH-SHELL-ACC-010). The terminal theme tokens of both themes are defined (DASH-SHELL-THEME-001, -007 to -009).
 
 Orientation:
 
@@ -21,7 +21,7 @@ Orientation:
 - docs/intent/dashboard/shell/shell-design.md
 
 ### EARS
-- docs/intent/dashboard/shell/shell-specs.md (79 specs, prefix `DASH-SHELL`: 66 `[x]`, 8 `[ ]`, 5 `[D]`)
+- docs/intent/dashboard/shell/shell-specs.md (79 specs, prefix `DASH-SHELL`: 72 `[x]`, 2 `[ ]`, 5 `[D]`)
 
 ### Tests
 `@spec DASH-SHELL-` annotations are in:
@@ -128,13 +128,13 @@ Orientation:
 | Web page | DASH-SHELL-UI-001 to DASH-SHELL-UI-033 (20 IDs) | 20 | 0 | 0 |
 | Access dialog | DASH-SHELL-ACC-001 to DASH-SHELL-ACC-012 | 12 | 0 | 0 |
 | Unlock link (UNL) | DASH-SHELL-UNL-001 to DASH-SHELL-UNL-014 | 9 | 5 | 0 |
-| Owner session (OWN) | DASH-SHELL-OWN-001 to DASH-SHELL-OWN-006 | 5 | 0 | 1 |
+| Owner session (OWN) | DASH-SHELL-OWN-001 to DASH-SHELL-OWN-006 | 6 | 0 | 0 |
 | Replacing the control token | DASH-SHELL-ACC-013 to DASH-SHELL-ACC-016 | 2 | 0 | 2 |
 | Navigation and shortcuts | DASH-SHELL-NAV-001 to DASH-SHELL-NAV-004 | 4 | 0 | 0 |
 | Theme | DASH-SHELL-THEME-001 to DASH-SHELL-THEME-011 | 11 | 0 | 0 |
 | Accessibility and layout | DASH-SHELL-A11Y-001 to DASH-SHELL-A11Y-008 | 8 | 0 | 0 |
 
-**Summary:** 79 specs: 66 implemented, 5 deferred, 8 gaps.
+**Summary:** 79 specs: 72 implemented, 5 deferred, 2 gaps.
 
 ## Coverage notes
 

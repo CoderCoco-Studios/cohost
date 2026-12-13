@@ -241,6 +241,7 @@ impl Rig {
                     RecoveryNotice::Entered { address, .. }
                     | RecoveryNotice::Setup { address, .. } => *address,
                     RecoveryNotice::Left => SocketAddr::from(([127, 0, 0, 1], port)),
+                    RecoveryNotice::Restarted { address, .. } => *address,
                 };
                 let reachable = std::net::TcpStream::connect(address).is_ok();
                 let _ = tx.send(Told { notice, reachable });
@@ -680,12 +681,16 @@ async fn a_link_asked_for_after_recovery_mode_was_left_or_stopped_is_refused_and
     };
     assert!(unlocker.link().is_ok());
     fix_invalid(rig.port).await;
-    let Started::Running(running) = starting.await.unwrap() else {
-        panic!("{}", rig.log.text());
-    };
-    assert_eq!(unlocker.link(), Err(UnlockRefused::Ended));
+    {
+        let Started::Running(running) = starting.await.unwrap() else {
+            panic!("{}", rig.log.text());
+        };
+        assert_eq!(unlocker.link(), Err(UnlockRefused::Ended));
+        running.handle.stop().await;
+    }
+    // Normal operation keeps the hook, to tell its caller of a start run again (DSRV-START-024); it goes with the run, and the mode
+    // that was left holds no copy.
     hook_dropped(&mut dropped).await;
-    running.handle.stop().await;
 
     // Stopped by a shutdown in recovery mode.
     let rig = Arc::new(damaged(Cause::Invalid));
@@ -1195,6 +1200,7 @@ async fn a_hook_that_waits_for_a_request_to_the_recovery_listener_does_not_deadl
             }
             RecoveryNotice::Setup { .. } => "setup".into(),
             RecoveryNotice::Left => "left".into(),
+            RecoveryNotice::Restarted { .. } => "restarted".into(),
         };
         let _ = tx.send(told);
     }));

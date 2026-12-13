@@ -4,6 +4,8 @@ import { navGroups, type SchemaModel } from "./schemaModel";
 import { useSettingsState } from "./store";
 
 export const PERSONALITY = "personality";
+/** The Store page (DASH-SET-STORE-007), listed last in the System group. */
+const STORE_ENTRY = { path: "store", title: "Store", members: [] as string[] };
 
 const NARROW = "(max-width: 719.98px)";
 const narrowQuery = (): MediaQueryList | null => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(NARROW) : null);
@@ -15,7 +17,7 @@ const useNarrow = (): boolean => useSyncExternalStore(subscribeNarrow, () => nar
  * The section list beside the form, grouped under the schema's group names, with Personality first in Identity and the
  * number of edited keys beside each entry (DASH-SET-001). On phones it sits above the page and collapses to the current entry. A section with `page` is not listed.
  */
-// @spec DASH-SET-001
+// @spec DASH-SET-001, DASH-SET-STORE-007
 export function SectionNav({ model, current }: { model: SchemaModel; current: string }) {
   const sections = useSettingsState((s) => s.sections);
   const personality = useSettingsState((s) => s.personality);
@@ -23,6 +25,8 @@ export function SectionNav({ model, current }: { model: SchemaModel; current: st
   const identity = groups.find((g) => g.group === "Identity");
   const personalityEntry = { path: PERSONALITY, title: "Personality", members: [] as string[] };
   if (identity) identity.entries.unshift(personalityEntry); else groups.unshift({ group: "Identity", entries: [personalityEntry] });
+  const system = groups.find((g) => g.group === "System");
+  if (system) system.entries.push(STORE_ENTRY); else groups.push({ group: "System", entries: [STORE_ENTRY] });
   const narrow = useNarrow();
   const [picking, setPicking] = useState(false);
   useEffect(() => setPicking(false), [current]); // choosing a section closes the list again

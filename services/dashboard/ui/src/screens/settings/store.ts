@@ -4,12 +4,19 @@
 import { createStore, useStore, type Store } from "../../state/store";
 import type { Api, ApiResult } from "../../state/api";
 import { useRuntime } from "../../app/providers";
-import { parseSchema, matchIssue, type KeyRead, type SchemaModel, type SectionModel } from "./schemaModel";
+import { keyPath, parseSchema, matchIssue, type KeyRead, type SchemaModel, type SectionModel } from "./schemaModel";
 import { toWire, validateKey } from "./validate";
 import { docOf, draftOf, issueField, sameDoc, validateDraft, type ExprDoc, type ExprDraft } from "./expressionsModel";
 
 export interface Issue { path: string; message: string }
-export interface EditedKey { value: unknown; /** A message the control raised itself (text that is not JSON). */ error?: string }
+export interface EditedKey {
+  /** The value the save leaves. For a reset it is the schema default, or `undefined` for a key without one. */
+  value: unknown;
+  /** A message the control raised itself (text that is not JSON). */
+  error?: string;
+  /** The key is reset to its default: the save removes its stored value instead of writing one (DASH-SET-042). */
+  reset?: true;
+}
 
 export interface SectionState {
   status: "loading" | "ready" | "error";
@@ -81,8 +88,8 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
  * Whether a key as read holds `value`. "Not set" is written as an empty string, which the file's reader takes for no value at all:
  * it reads back as a literal with no `value` and a raw text of `""`.
  */
-const holds = (read: KeyRead | undefined, value: unknown): boolean =>
-  same(read?.value, value) || (value === "" && read?.source === "literal" && read.value === undefined && /^(""|'')$/.test(read.raw ?? ""));
+const holds = (read: KeyRead | undefined, value: unknown, reset?: boolean): boolean =>
+  reset ? read?.source === "default" : same(read?.value, value) || (value === "" && read?.source === "literal" && read.value === undefined && /^(""|'')$/.test(read.raw ?? ""));
 const blankExpressions = (): ExpressionsState => ({ status: "loading", loaded: {}, draft: draftOf({}), saving: false, warnings: [], conflict: false, issues: [] });
 const blankSection = (): SectionState => ({ status: "loading", keys: {}, unknown: [], edits: {}, issues: [], conflict: false });
 const detailOf = (r: Extract<ApiResult<unknown>, { ok: false }>): string => (r.status === 0 ? r.detail : `${r.status} ${r.detail}`);
@@ -94,6 +101,8 @@ export interface Settings {
   loadSection(path: string, force?: boolean): Promise<void>;
   edit(section: string, key: string, value: unknown, error?: string): void;
   revert(section: string, key: string): void;
+  /** Marks a key as reset to its default in the unsaved edit; the save removes its stored value (DASH-SET-042). */
+  reset(section: string, key: string): void;
   discard(paths: string[]): void;
   /** Reload after a 409: reads the section again and drops its edits. */
   reload(path: string): Promise<void>;
@@ -127,14 +136,20 @@ export interface Settings {
 /** The values a section's edits send: only the changed keys. */
 export function changedValues(s: SectionState, model: SectionModel | undefined): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const [k, e] of Object.entries(s.edits)) out[k] = toWire(model?.keys.find((x) => x.key === k) ?? ({} as never), e.value);
+  for (const [k, e] of Object.entries(s.edits)) if (!e.reset) out[k] = toWire(model?.keys.find((x) => x.key === k) ?? ({} as never), e.value);
   return out;
+}
+
+/** The paths a section's edits remove, dotted from the settings root: the keys reset to their default (DASH-SET-042). */
+export function removedPaths(s: SectionState, model: SectionModel | undefined, section: string): string[] {
+  return Object.entries(s.edits).filter(([, e]) => e.reset).map(([k]) => (model ? keyPath(model, k) : `${section}.${k}`));
 }
 
 /** Whether every edit in a section passes validation and raised no error of its own. */
 export function sectionValid(s: SectionState, model: SectionModel | undefined): boolean {
   return Object.entries(s.edits).every(([k, e]) => {
     if (e.error) return false;
+    if (e.reset) return true;
     const km = model?.keys.find((x) => x.key === k);
     return !km || Object.keys(validateKey(km, e.value)).length === 0;
   });
@@ -225,10 +240,17 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
       const edits = { ...cur.edits };
       for (const [k, e] of Object.entries(sent)) {
         const old = keys[k];
+        if (e.reset) {
+          // The store holds no value for the key now: it reads as its default (DASH-SET-042).
+          const { raw: _raw, value: _value, ...rest } = old ?? {};
+          keys[k] = { ...rest, source: "default", ...(e.value === undefined ? {} : { value: e.value }) };
+          if (edits[k]?.reset) delete edits[k];
+          continue;
+        }
         keys[k] = { ...old, source: "literal", value: e.value };
         const now = edits[k];
         if (now === undefined) { if (old && "value" in old && !same(old.value, e.value)) edits[k] = { value: old.value }; }
-        else if (!now.error && same(now.value, e.value)) delete edits[k];
+        else if (!now.error && !now.reset && same(now.value, e.value)) delete edits[k];
       }
       return { ...cur, keys, edits, issues: [], conflict: false };
     });
@@ -259,6 +281,14 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
         else edits[key] = error ? { value, error } : { value };
         return { ...s, edits, issues: s.issues.filter((i) => matchIssue(section, Object.keys(s.keys), i.path)?.key !== key), conflict: s.conflict };
       });
+    },
+    // @spec DASH-SET-042
+    reset(section, key) {
+      const km = sectionModel(section)?.keys.find((x) => x.key === key);
+      patchSection(section, (s) => ({
+        ...s, edits: { ...s.edits, [key]: { value: km?.schema.default, reset: true } },
+        issues: s.issues.filter((i) => matchIssue(section, Object.keys(s.keys), i.path)?.key !== key),
+      }));
     },
     revert(section, key) { patchSection(section, (s) => { const edits = { ...s.edits }; delete edits[key]; return { ...s, edits }; }); },
     discard(paths) {
@@ -295,9 +325,10 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
         const m = sectionModel(path);
         const sent = s.edits; // what this request carries; edits made while it is in flight are not part of it
         const values = changedValues(s, m);
+        const remove = removedPaths(s, m, path);
         // A save is gated like every write, a sensitive key included; Check, a dry run, is never gated (DASH-SET-028).
         const r = await api.put<{ etag?: string; restart?: string[]; warnings?: string[] }>(
-          `/config/${encodeURIComponent(path)}${dryRun ? "?dryRun=1" : ""}`, { etag: s.etag, values },
+          `/config/${encodeURIComponent(path)}${dryRun ? "?dryRun=1" : ""}`, { etag: s.etag, values, ...(remove.length > 0 ? { remove } : {}) },
           dryRun ? {} : { auth: "control", action: `Save ${m?.title ?? path} settings` },
         );
         if (r.ok) {
@@ -326,8 +357,8 @@ export function createSettings(api: Api, win: Pick<Window, "addEventListener" | 
           // The answer was lost: read the section again and see whether the save happened (DASH-SET-012).
           const ok = await readSection(path, true);
           const after = state.get().sections[path]!;
-          if (ok && Object.entries(sent).every(([k, e]) => holds(after.keys[k], e.value))) {
-            patchSection(path, (cur) => ({ ...cur, edits: Object.fromEntries(Object.entries(cur.edits).filter(([k, e]) => !holds(after.keys[k], e.value))) }));
+          if (ok && Object.entries(sent).every(([k, e]) => holds(after.keys[k], e.value, e.reset))) {
+            patchSection(path, (cur) => ({ ...cur, edits: Object.fromEntries(Object.entries(cur.edits).filter(([k, e]) => !holds(after.keys[k], e.value, e.reset))) }));
             saved.push(path); // the section now holds the file's etag and values; no other section's etag is derived from a read
             continue; // nothing to restart is known; the read shows the saved values
           }

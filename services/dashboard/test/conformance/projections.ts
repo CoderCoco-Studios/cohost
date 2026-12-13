@@ -18,7 +18,8 @@ export const projections = (s: Server): Record<string, string> => {
 export const breakProjections = (s: Server): (() => void) => {
   if (!s.root.startsWith(tmpdir())) throw new Error(`the server's root ${s.root} is not inside the temporary directory`);
   const elsewhere = mkdtempSync(join(tmpdir(), "conformance-elsewhere-"));
-  rmSync(join(s.root, "data"), { recursive: true, force: true });
+  // The running server can write a file into data/ while it is being removed (ENOTEMPTY): the removal is retried, as rmSync retries it.
+  rmSync(join(s.root, "data"), { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   mkdirSync(s.root, { recursive: true });
   symlinkSync(elsewhere, join(s.root, "data"));
   return () => { rmSync(join(s.root, "data"), { force: true }); rmSync(elsewhere, { recursive: true, force: true }); };

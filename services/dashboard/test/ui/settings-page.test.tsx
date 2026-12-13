@@ -24,7 +24,7 @@ test("the navigation lists the schema's sections under its group names with Pers
   const groups = within(nav).getAllByRole("heading", { level: 2 }).map(text);
   assert.deepEqual(groups, ["Identity", "Brain", "System"]);
   const links = within(nav).getAllByRole("link").map(text);
-  assert.deepEqual(links, ["Personality", "Plain", "Demo", "Account"]);
+  assert.deepEqual(links, ["Personality", "Plain", "Demo", "Account", "Store"], "the Store screen closes the System group (DASH-SET-STORE-001)");
   assert.equal(within(nav).queryByRole("link", { name: "Extra" }), null, "Extra has page: demo");
   assert.equal(within(nav).getByRole("link", { name: "Demo" }).getAttribute("aria-current"), "page");
   assert.equal(within(nav).getByRole("link", { name: "Plain" }).getAttribute("href"), "#settings/plain");

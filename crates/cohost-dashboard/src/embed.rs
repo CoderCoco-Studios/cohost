@@ -93,6 +93,14 @@ pub enum RecoveryNotice {
     },
     /// Normal mode started after setup mode or config recovery mode, once its listeners are bound.
     Left,
+    /// Normal mode started again in a start run again after a restore or an import (DSRV-START-024), once its listeners are bound and
+    /// after any `Left`: what the handle of the first start gave the caller, of the server that runs now. The address of the full
+    /// surface, the means to ask for links, and the count of the LAN listener's pages.
+    Restarted {
+        address: SocketAddr,
+        unlocker: Unlocker,
+        lan_pages: crate::listeners::LanPages,
+    },
 }
 
 /// The caller's hook for `RecoveryNotice`s. A notice of `Setup` follows the rules given here for `Entered`. The notices are queued in the order they happen and the hook is called with them one at a

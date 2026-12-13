@@ -282,6 +282,7 @@ pub fn build_app_in(
         models,
         stack: None,
         busy_wait: cohost_dashboard::storewrite::timer_wait(),
+        again: cohost_dashboard::routes::RunAgain::new(),
     }
 }
 

@@ -132,7 +132,7 @@ impl std::fmt::Display for ListenError {
 impl std::error::Error for ListenError {}
 
 /// The number of LAN pages: open `/ws` and `/avatar/ws` sockets that came through the LAN listener (DSRV-LAY-002).
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct LanPages(Arc<AtomicUsize>);
 
 /// One LAN page; it counts while it is held.

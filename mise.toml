@@ -262,7 +262,8 @@ description = "Start cohost: build the UI, the docs, the desktop audio helper an
 # AppImage from the checkout root with extract-and-run, so no FUSE library is needed. Every argument after the task name reaches the app (DESK-PROC-001 accepts two and rejects the rest); `exec` makes the app the
 # task's process, so its status is the task's and an interrupt reaches its shutdown. Raw: the app may print to a terminal (DEPLOY-TOOL-024).
 # The AppImage's launcher changes into the image, so the checkout is named to the app in COHOST_APP_ROOT (DESK-BLD-018).
-# @spec DESK-BLD-003, DESK-BLD-005, DESK-BLD-006, DESK-BLD-007, DESK-BLD-010, DESK-BLD-011, DESK-BLD-016, DESK-BLD-017, DESK-BLD-018, DESK-BLD-021, DEPLOY-TOOL-031
+# In WSL the window renders on the GPU through Mesa's d3d12 driver and takes a Windows frame through X11, unless the caller set either (DESK-BLD-022).
+# @spec DESK-BLD-003, DESK-BLD-005, DESK-BLD-006, DESK-BLD-007, DESK-BLD-010, DESK-BLD-011, DESK-BLD-016, DESK-BLD-017, DESK-BLD-018, DESK-BLD-021, DESK-BLD-022, DEPLOY-TOOL-031
 dir = "{{config_root}}"
 raw = true
 run = [
@@ -270,7 +271,7 @@ run = [
   "mise run docs:build || echo 'mise run app: the docs build failed (see above); starting the app anyway' >&2",
   "mise run build:helper || echo 'mise run app: the desktop audio helper build failed (see above); starting the app anyway, the helper shows as unavailable' >&2",
   "mise run app:build",
-  "COHOST_APP_ROOT=\"$PWD\" APPIMAGE_EXTRACT_AND_RUN=1 exec build/app/cohost.AppImage",
+  "if [ -n \"$WSL_DISTRO_NAME\" ]; then export GALLIUM_DRIVER=\"${GALLIUM_DRIVER:-d3d12}\" GDK_BACKEND=\"${GDK_BACKEND:-x11}\"; fi; COHOST_APP_ROOT=\"$PWD\" APPIMAGE_EXTRACT_AND_RUN=1 exec build/app/cohost.AppImage",
 ]
 
 # CI keeps the build image between runs (.github/workflows/app.yml): the image is named by the hash of its Dockerfile, so a loaded copy is the

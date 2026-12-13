@@ -19,7 +19,7 @@ All commands run from the repository root.
 | [Redis](../../start/glossary.md#redis) 6.2 or newer at `redis://127.0.0.1:6379` | The bus round-trip tests. Without it they skip themselves |
 | [Postgres](../../start/glossary.md#postgres) with [pgvector](../../start/glossary.md#pgvector), pointed to by `COHOST_TEST_DATABASE_URL` | The memory store tests against a real database. Without the variable they skip themselves |
 
-The easiest Redis is the [Compose](../../start/glossary.md#docker-compose) one: `mise run cohostctl -- compose up -d redis`, or `mise run infra:up` for all the infrastructure. It binds `127.0.0.1:6379`, which is where the suite looks. Any Redis 6.2 or newer on that port works too.
+The easiest Redis is the [Compose](../../start/glossary.md#docker-compose) one: the app's: start the app with `mise run app --advanced` and start `redis` on its Services screen (and the other infrastructure rows when you need them). It binds `127.0.0.1:6379`, which is where the suite looks. Any Redis 6.2 or newer on that port works too.
 
 ## Run everything
 
@@ -86,5 +86,5 @@ On pull requests the `cla` workflow also runs `mise run cla`, which checks that 
 
 ## Known problems
 
-- **Bus state persists in Redis between runs.** Services that subscribe from `latest` ignore old [events](../../start/glossary.md#event), but `mise run bus:tail -- --replay 20` shows them. Reset the stream with `mise run cohostctl -- compose exec redis redis-cli DEL cohost:events`.
+- **Bus state persists in Redis between runs.** Services that subscribe from `latest` ignore old [events](../../start/glossary.md#event), but `mise run bus:tail -- --replay 20` shows them. Reset the stream with `docker compose -p cohost exec redis redis-cli DEL cohost:events`.
 - **Real integrations are not run by the suite.** The suite never touches the [Kokoro](../../start/glossary.md#kokoro) GPU image, [OBS](../../start/glossary.md#obs), Discord, the authenticated Twitch path or [VTube Studio](../../start/glossary.md#vtube-studio). [Real hardware and accounts](real-backends.md) says which of those have been run and how to check the rest, and [Status](../../project/status.md) lists what has run against the real services.

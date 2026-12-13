@@ -1,19 +1,19 @@
 ---
 title: Settings, backups and recovery
-description: Where cohost keeps its settings and credentials, how to change them, the recovery key and the control token, what to do after a reboot, backups, export and import, moving to another PC, and recovery mode.
+description: Where cohost keeps its settings and credentials, how to change them in the app, the Store page, the recovery key, the control token and what to do when it is lost, what happens after a reboot, backups, export and import, moving to another PC, and recovery mode.
 track: simple
 verified: a86e930
 ---
 
 # Settings, backups and recovery
 
-Every setting, the co-host's personality, its emotion map and every credential (API keys, bot tokens, passwords) live in one place on your PC: the **settings store**. There is no settings file to edit by hand. You change things on the dashboard's **Settings** screen or with a short `mise run config:*` command, and cohost backs the store up for you. This page covers where it all lives, how to change it, how to keep it safe and how to get it back when something goes wrong.
+Every setting, the co-host's personality, its emotion map and every credential (API keys, bot tokens, passwords) live in one place on your PC: the **settings store**. There is no settings file to edit by hand. You change things on the dashboard's **Settings** screen, and cohost backs the store up for you. Everything on this page is done in the app. This page covers where it all lives, how to change it, how to keep it safe and how to get it back when something goes wrong.
 
 ## What you need
 
-- A finished install: [Install for real](../install/real-install.md) or [Try it with no accounts](../install/first-run.md). The installer creates the settings store, the master key and the control token.
-- A password manager, for the two things the installer shows you once: the recovery key and the control token.
-- A terminal in the cohost folder for the `mise run` commands on this page.
+- A finished install: [Install for real](../install/real-install.md) or [Try it with no accounts](../install/first-run.md). The first start of cohost creates the settings store and the master key, and its setup screen sets the control token.
+- A password manager, for the two things setup shows you: the recovery key and the control token.
+- cohost running (`mise run app`). The recovery key and the master key's rotation are shown only in the cohost window, on the PC cohost runs on.
 
 ## Where your settings live
 
@@ -39,26 +39,36 @@ Each setting has a dotted path, such as `llm.model`, which the pages of this gui
 
 **The emotion map** (the `expressions` document) is a document in the store too. Edit it on the dashboard (**Settings**, then **Avatar**, the **Emotion map** card). See [Editing the emotion map](../connect/avatar.md#editing-the-emotion-map).
 
-The **Store** page, under **Settings**, has a **Check** card that lists every problem that stops the store from being used, and says so when there is none.
+## The Store page
+
+**Store** is the last entry of the Settings screen's System group. It holds the tools for the store as a whole, as cards in this order: **Check**, **Backups**, **Export**, **Import**, **Recovery key**, **Master key**, **Credentials** and **Ears listener key**. The sections below cover each. Everything on it that changes something needs the control token, as a save does; the cohost window needs none.
+
+The **Check** card lists every problem that stops the store from being used, and says so when there is none; **Check again** reads it afresh.
+
+The **Ears listener key** card shows, with **Show**, the key a program needs to send audio to `ears` and nothing else. The desktop audio helper is given it by the app, so you need it only for a program of your own ([Send audio to ears](../../advanced/extend/audio-in.md)). It changes when the control token is replaced.
 
 ## The recovery key
 
-The master key's text is your **recovery key**. The app shows it once, when the store is created. **Save it in your password manager.** It is the only way to get your stored credentials back if the key file is lost, for example after a disk failure or a reinstall of the operating system.
+The master key's text is your **recovery key**. The setup screen shows it at first run. **Save it in your password manager.** It is the only way to get your stored credentials back if the key file is lost, for example after a disk failure or a reinstall of the operating system.
 
-The **Store** page's **Recovery key** card shows the key again (**Show**). Until you confirm you saved it, the dashboard shows a banner; the banner's **I have saved it** button, or the card's, clears it.
+In the cohost window, the **Store** page's **Recovery key** card shows the key again (**Show**, then **Hide**); in any other browser the card says that the key is shown in the cohost app's window. Until you confirm you saved it, the dashboard shows a banner; the banner's **I have saved it** button, or the card's, clears it.
 
 The same page has two more cards:
 
-- **Master key**: **Rotate the master key** makes a new master key, re-encrypts every credential under it and shows the new recovery key, which you save in place of the old one. The old key file is kept beside the new one as `master.key.rotated-<stamp>`, so backups taken before the rotation still open.
-- **Credentials**: **Delete every stored credential** deletes them and makes a new master key (save the new recovery key it shows). Enter your credentials again afterwards.
+- **Master key**: **Rotate the master key**, in the cohost window only and after you type `rotate key`, makes a new master key, re-encrypts every credential under it and shows the new recovery key, which you save in place of the old one. The old key file is kept beside the new one as `master.key.rotated-<stamp>`, so backups taken before the rotation still open.
+- **Credentials**: **Delete every stored credential**, after you type `delete credentials`, takes a backup, deletes them, ends every browser session and makes a new master key (save the new recovery key the cohost window shows). Enter your credentials again afterwards on the Settings screen.
 
 If the key file is missing and the store holds credentials, cohost never makes a new key on its own: the app opens in [recovery mode](#recovery-mode), where you enter the recovery key to write the key file from it, restore a backup or, as a last resort, start the credentials over.
 
 ## The control token and the unlock link
 
-The **control token** is the one password of the dashboard: every button that changes something needs it. The app's setup sets one and shows it once. Keep it in your password manager. The store keeps only a check value (an scrypt hash), never the token, and the token never goes in a file or a shell profile: the app refuses to start if your shell's environment defines `CONTROL_TOKEN`.
+The **control token** is the one password of the dashboard: every button that changes something needs it. You set it on the setup screen at first run, which shows a generated one once. Keep it in your password manager. The store keeps only a check value (an scrypt hash), never the token, and the token never goes in a file or a shell profile: the app refuses to start if your shell's environment defines `CONTROL_TOKEN`.
 
-The app's window, which needs no token, replaces a lost one. Setting a token replaces the one before and locks every browser the dashboard had unlocked, at once.
+To replace it, open the Access panel (the **Locked** or **Unlocked** button in the header) and choose **Set a new control token**. A browser must give the current token to do that. Setting a token replaces the one before and locks every browser the dashboard had unlocked, at once; `ears` and the desktop audio helper need a restart afterwards, which the app offers.
+
+### A lost control token
+
+The cohost window needs no token, so it is where a lost one is replaced: on the PC cohost runs on, open the Access panel in the window, choose **Set a new control token**, and save the new token in your password manager. Where cohost runs without a window, do the same in the browser that opened the link it printed in its terminal, on that PC. Nothing else is lost: settings, credentials and backups stay as they are.
 
 Most of the time you never type the token. The cohost window opens already unlocked. When cohost runs without a window, it prints an **unlock link** to its terminal each time it starts (never to its log file):
 
@@ -66,7 +76,7 @@ Most of the time you never type the token. The cohost window opens already unloc
 Unlock this browser: http://127.0.0.1:3000/unlock?n=...
 ```
 
-Opening it unlocks that browser for 90 days. Each link works once, within 10 minutes. For another browser, or once the link expired, the app's window shows a fresh link. A browser that is not unlocked asks for the token in the [Access dialog](dashboard.md#the-access-dialog).
+Opening it unlocks that browser for 90 days. Each link works once, within 10 minutes. For another browser, or once the link expired, make a fresh one in the cohost window or any unlocked browser: Access, **Unlock another browser**. A browser that is not unlocked asks for the token in the [Access dialog](dashboard.md#the-access-dialog).
 
 A script or `curl` sends the token as `Authorization: Bearer <token>`. You never export the token to run one: the examples take it at a hidden prompt and hand it to `curl` on standard input, so it is in no environment variable, no command line and no file ([HTTP routes](../../advanced/reference/http.md#dashboard-operator-controls) shows the form).
 
@@ -100,7 +110,7 @@ The simple way is an export with credentials:
 
 The new PC keeps the control token its setup showed.
 
-The other way moves the store itself. Before you run the installer on the new PC, put the master key file in the same place there (`~/.config/cohost/master.key`, mode 0600), so the installer does not make a new one. Install cohost, copy a backup from the old PC's `data/store/backups/` to the same folder on the new PC, and restore it from the **Backups** card. The store then holds the old settings, credentials and control token.
+The other way moves the store itself. Before you first start cohost on the new PC, put the master key file in the same place there (`~/.config/cohost/master.key`, mode 0600), so its first start does not make a new one. Install cohost, start it and finish setup, copy a backup from the old PC's `data/store/backups/` to the same folder on the new PC, and restore it from the **Backups** card. The store then holds the old settings, credentials and control token.
 
 ## Recovery mode
 
@@ -112,10 +122,10 @@ There are four causes:
 | --- | --- | --- |
 | Damaged store | The database fails its integrity check. | Restore one of the listed backups, or import an export file (with its passphrase, if it carries credentials). The damaged file is kept aside as `cohost.db.damaged-<stamp>`. |
 | Newer store | The store was made by a newer build of cohost. | Update cohost to that build or a later one. |
-| Missing key | The master key file is missing, is the wrong key, or can be read by other users. | Enter the recovery key (only from a browser on the same PC), or discard the stored credentials after typing `delete credentials`. For a permissions problem, run the `chmod 600` the message names. |
+| Missing key | The master key file is missing, is the wrong key, or can be read by other users. | Enter the recovery key under **Restore the master key** and press **Save key** (in the cohost window, or a browser on the same PC), or discard the stored credentials after typing `delete credentials`. For a permissions problem, run the `chmod 600` the message names. |
 | Invalid settings | A stored setting fails this build's checks, typically after an update. | Set or reset each failing setting, or **Reset all failing keys**. |
 
-For the first three causes, the unlock link and unlocked browsers do not work, because the browser's unlock is itself protected by the master key: the screen asks for the control token from your password manager. If even the token's check value cannot be read, the app's own window, which needs no token, is where the fix is made.
+For the first three causes, the unlock link and unlocked browsers do not work, because the browser's unlock is itself protected by the master key: the screen asks for the control token from your password manager. The cohost window needs no token for any cause. If even the token's check value cannot be read, the window is the only place the fix is made, and a browser's screen says so.
 
 ## How you know it worked
 

@@ -527,7 +527,7 @@ test("a class instance whose toJSON throws on the censored copy is written as it
 // @spec CFG-LOG-025
 test("logging adds no dependency, uses no pino transport and starts no worker thread", () => {
   const pkg = JSON.parse(readFileSync(join(repo, "packages", "config", "package.json"), "utf8")) as { dependencies: Record<string, string> };
-  assert.deepEqual(Object.keys(pkg.dependencies).toSorted(), ["pino", "yaml"]);
+  assert.deepEqual(Object.keys(pkg.dependencies).toSorted(), ["pino"]);
   const src = join(repo, "packages", "config", "src");
   for (const f of readdirSync(src)) {
     const text = readFileSync(join(src, f), "utf8");

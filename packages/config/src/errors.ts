@@ -22,11 +22,3 @@ export class ConfigError extends Error {
     super(message);
   }
 }
-
-/** A dotted issue path with every all-digit segment (a list index from the schema's path) written as `[i]`. */
-export const bracketIndexes = (path: string): string =>
-  path === "" ? "" : path.split(".").reduce((acc, seg) => (/^\d+$/.test(seg) ? `${acc}[${seg}]` : acc === "" ? seg : `${acc}.${seg}`), "");
-
-/** The `Invalid <file>:` message of a list of problems of one file (the issue lines name the file as a whole `(file)`). */
-export const invalidMessage = (file: string, lines: readonly { path: string; message: string }[]): string =>
-  `Invalid ${file}:\n${lines.map((l) => `  ${l.path || "(file)"}: ${l.message}`).join("\n")}`;

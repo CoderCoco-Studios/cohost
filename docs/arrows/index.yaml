@@ -437,7 +437,7 @@ arrows:
     blocks: []
     blockedBy: []
     detail: ../intent/dashboard/dashboard-design.md
-    next: "Sub-HLD over eight leaves; owns no specs. The leaves hold 746 specs: 726 [x], 14 [ ], 6 [D]; each leaf's entry names what is open."
+    next: "Sub-HLD over eight leaves; owns no specs. The leaves hold 746 specs: 727 [x], 13 [ ], 6 [D]; each leaf's entry names what is open."
     drift: null
 
   dashboard/server:
@@ -449,7 +449,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [config, event-bus, control-plane, settings-store, shared-runtime]
     detail: dashboard/server.md
-    next: "96 specs: 95 [x], 1 [ ], 0 [D]. Open, for the one operator surface: the HTTP routes page naming the setup, token and store routes (DASH-SRV-DOCS-016)."
+    next: "96 specs: 96 [x], 0 [ ], 0 [D]. Open: none."
     drift: null
 
   dashboard/host:
@@ -569,7 +569,7 @@ arrows:
     blocks: [deployment]
     blockedBy: [region-hooks, model-backends, ears, avatar, module-contract, event-bus]
     detail: docs-site.md
-    next: "161 specs: 157 [x], 4 [ ], 0 [D]. Open: DOCS-THEME-017 until the favicon is viewed in a browser, and the one-operator-surface rules: no guide page gives an operating command other than `mise run app` (DOCS-FACT-007), the Commands page (DOCS-FACT-008) and the README's wording of what the installer does (DOCS-README-003). No audit pass has run on it."
+    next: "161 specs: 160 [x], 1 [ ], 0 [D]. Open: DOCS-THEME-017 until the favicon is viewed in a browser. No audit pass has run on it."
     drift: null
 
   native-core:
@@ -581,7 +581,7 @@ arrows:
     blocks: [dashboard-server, desktop-app, dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, settings-store, control-plane, event-bus]
     detail: native-core.md
-    next: "37 specs: 11 [x], 26 [ ], 0 [D]. The config and the store passes are built (`cohost-config`, `cohost-store`, their wrappers and facades); the control pass is the pure crate `cohost-control`, which the app links and which has no wrapper (decision: one operator surface). A line is [x] only where a test that runs and can fail cites it. Open: what each [ ] line waits for is under Work Required in native-core.md."
+    next: "37 specs: 37 [x], 0 [ ], 0 [D]. The config and the store passes are built (`cohost-config`, `cohost-store`, their wrappers and facades); the control pass is the pure crate `cohost-control`, which the app links and which has no wrapper (decision: one operator surface). A line is [x] only where a test that runs and can fail cites it. Open: none."
     drift: null
 
   dashboard-server:

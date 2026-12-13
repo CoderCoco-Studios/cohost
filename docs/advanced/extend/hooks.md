@@ -7,7 +7,7 @@ verified: a86e930
 
 # Brain hooks: rules, a model call, or your own server
 
-A [hook](../../start/glossary.md#hook) is the one place in a [brain region](../../start/glossary.md#brain-region) where its judgement lives. [Salience](../../start/glossary.md#salience) scores [events](../../start/glossary.md#event), [affect](../../start/glossary.md#affect) works out how a line moves the mood, the [cortex](../../start/glossary.md#cortex)'s critic vets a reply before it is spoken, and memory captures and tidies notes about viewers. Each hook can run one of three kinds, and you pick per hook in the settings, on the dashboard's Settings screen or with `mise run config:set`. This page is the contract. It is plain HTTP and JSON, so a server in any language works, and a short `curl` script checks one. To build a server in Python, TypeScript or Rust, follow the guide for that language: [Python](hook-server-python.md), [TypeScript](hook-server-typescript.md) or [Rust](hook-server-rust.md).
+A [hook](../../start/glossary.md#hook) is the one place in a [brain region](../../start/glossary.md#brain-region) where its judgement lives. [Salience](../../start/glossary.md#salience) scores [events](../../start/glossary.md#event), [affect](../../start/glossary.md#affect) works out how a line moves the mood, the [cortex](../../start/glossary.md#cortex)'s critic vets a reply before it is spoken, and memory captures and tidies notes about viewers. Each hook can run one of three kinds, and you pick per hook in the settings, on the dashboard's Settings screen. This page is the contract. It is plain HTTP and JSON, so a server in any language works, and a short `curl` script checks one. To build a server in Python, TypeScript or Rust, follow the guide for that language: [Python](hook-server-python.md), [TypeScript](hook-server-typescript.md) or [Rust](hook-server-rust.md).
 
 ## What you need
 
@@ -25,7 +25,7 @@ A [hook](../../start/glossary.md#hook) is the one place in a [brain region](../.
 | `brain.memory.notes.capture` | `memory` | Does this chat line reveal something worth a viewer note? |
 | `brain.memory.notes.consolidator` | `memory` | How should these notes be merged, reworded or dropped? |
 
-Every hook has the same shape in the settings, shown here as YAML, the form `mise run config:export` writes:
+Every hook has the same shape in the settings, shown here as YAML, the form an export from the Settings screen's Store page writes:
 
 ```yaml
 brain:

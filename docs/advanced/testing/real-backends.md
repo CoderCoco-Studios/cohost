@@ -91,23 +91,23 @@ docker compose -p cohost exec ollama ollama ps
 
 The app's **Rebuild** builds every service image, and `mise run smoke` (run in CI) checks that `salience`, `affect` and `avatar` come up healthy, then starts `tools` and checks from inside it that `redis` resolves and `salience` does not. It also checks one built image, which every service shares: the production set only (no `typescript`, `vite` or `three`, no sources or declaration files outside `node_modules`), only linux/x64 binaries in `onnxruntime-node`, no pnpm store, and an import check that resolves the imports of the entry modules of every service in every profile, so a missing production dependency of a service the smoke does not start still fails it. The Dockerfile deliberately does not run `pnpm prune --prod`. To run the talking path in containers, press **Launch** on the Services screen.
 
-The first line writes each service's projection of the settings store under `data/projections/`, which a hand-run Compose `up` does not do; the services then wait for their credentials until the last line delivers them into each container's memory. The dashboard and `cohostctl` do both around every start.
+Launch writes each service's projection of the settings store under `data/projections/` before it starts a container and delivers each service's credentials into its container's memory after, which a hand-run Compose `up` does not do; the app does both around every start.
 
 Publish a chat message with `mise run bus:pub` ([Fake inputs](inject.md)) and it should travel `salience`, `cortex`, Ollama, Kokoro and `voice.done`. The dashboard is not a Compose service: start it on the host with `mise run app`, and `http://localhost:<dashboard.port>/audio/<id>-<seq>.wav` returns the WAV through the voice service on `127.0.0.1:8700`. Compose sets the containers' voice address, `http://voice:8700`, itself. Leave `chat` out unless you set `chat.twitch.channel` or list `fake` in `chat.sources`.
 
 ## Twitch
 
-Reading a channel needs only its name, with no login. Set the channel with `mise run config:set -- chat.twitch.channel somechannel`, then run:
+Reading a channel needs only its name, with no login. Set `chat.twitch.channel` to the channel's name on the Settings screen, then run:
 
 ```bash
 mise run dev:chat
 ```
 
-`chat` logs `connected to twitch chat` with `authenticated: false` and publishes `chat.message` [events](../../start/glossary.md#event) as people talk, so pick a busy channel. With `chat.twitch.channel` empty it idles `degraded` instead of exiting. Posting back and the authenticated path need the `chat.twitch` credentials, set on the Settings screen or with `mise run config:secret`; see [Twitch chat](../../guide/connect/twitch.md).
+`chat` logs `connected to twitch chat` with `authenticated: false` and publishes `chat.message` [events](../../start/glossary.md#event) as people talk, so pick a busy channel. With `chat.twitch.channel` empty it idles `degraded` instead of exiting. Posting back and the authenticated path need the `chat.twitch` credentials, set on the Settings screen; see [Twitch chat](../../guide/connect/twitch.md).
 
 ## VMC avatar driver
 
-Point the `vmc` driver at a UDP listener to see its packets without an avatar app. Set `avatar.driver` to `vmc` and `avatar.vmc.host` to `127.0.0.1` (on the Settings screen, or with `mise run config:set`), then run:
+Point the `vmc` driver at a UDP listener to see its packets without an avatar app. Set `avatar.driver` to `vmc` and `avatar.vmc.host` to `127.0.0.1` (on the Settings screen), then run:
 
 ```bash
 mise run dev:avatar
@@ -119,7 +119,7 @@ With a listener on UDP port 39539, a `brain.say` produces `/VMC/Ext/Blend/Val`, 
 
 Needed only by `eyes` with `vision.enabled: true`, and for the stream itself; every other service ignores OBS.
 
-- OBS 28 or newer, where obs-websocket v5 is built in. Under Tools, WebSocket Server Settings, enable the server on port 4455 (`vision.obs.port`) and set a password, stored as the credential `vision.obs.password` (Settings screen, or `mise run config:secret -- vision.obs.password`).
+- OBS 28 or newer, where obs-websocket v5 is built in. Under Tools, WebSocket Server Settings, enable the server on port 4455 (`vision.obs.port`) and set a password, stored as the credential `vision.obs.password` (Settings screen).
 - A source named exactly as `vision.obs.source` (default `Game Capture`) that can produce a screenshot.
 - Reachable from the `eyes` container: `vision.obs.host: host.docker.internal` for OBS on the same Windows PC as Docker Desktop, or the gaming PC's LAN address for two PCs, with obs-websocket listening on the LAN and the firewall open on 4455.
 - A vision model pulled into Ollama (`vision.model`); `vision.provider: stub` replaces it with fixed text.
@@ -138,7 +138,7 @@ One Discord connector holds the bot's login and its voice connection. `ears` (he
 
 | | Discord connector |
 | --- | --- |
-| Credential | `connections.discord.token`, the only Discord token, set on the Settings screen or with `mise run config:secret -- connections.discord.token` |
+| Credential | `connections.discord.token`, the only Discord token, set on the Settings screen |
 | Bot permissions in the voice channel | Connect and Speak |
 | Privileged intents | Server Members |
 | When Launch runs it | `connections.discord.enabled` on, the token set, and the server and voice channel filled in; `ears` and `mouth` follow `ears.sources` and `mouth.outputs` |

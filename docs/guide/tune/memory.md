@@ -12,7 +12,7 @@ The co-host remembers. It recalls things people said earlier, it knows regulars 
 ## What you need
 
 - A running co-host. [Install for real](../install/real-install.md) sets up the database that keeps memory. In [mock mode](../../start/glossary.md#mock-mode) memory lives in the computer's RAM and is lost when you stop.
-- For the Viewers page: the dashboard's control token, which the installer prints once for your password manager, or the unlock link the dashboard prints (see below).
+- For the Viewers page: the dashboard's control token, which you set at first run and keep in your password manager, or an unlock link (see below). The cohost window needs neither.
 
 ## What it remembers
 
@@ -60,7 +60,7 @@ Open the dashboard's **Viewers** screen. The left side lists every viewer, with 
 
 Notes can include health and family details, so the screen needs the dashboard's one token, the control token, like every other control. The cohost window, and a browser you unlocked with the unlock link cohost prints in its terminal when it runs without a window, open the Viewers screen without asking; otherwise the Access dialog asks for the token (it stays unlocked for this tab, or for this browser if you choose that). Notes never travel on the live feed, and every viewers request needs the token or the unlocked browser's cookie.
 
-The installer sets the token and prints it once; keep it in your password manager. The dashboard does not start without one, and `mise run config:token` sets a new one ([The control token and the unlock link](../operate/settings.md#the-control-token-and-the-unlock-link)). The token is sent over plain HTTP, so keep the dashboard on a trusted network, as the [Install for real](../install/real-install.md) page advises.
+You set the token on the setup screen at first run; keep it in your password manager. The Access panel's **Set a new control token** replaces it ([The control token and the unlock link](../operate/settings.md#the-control-token-and-the-unlock-link)). The token is sent over plain HTTP, so keep the dashboard on a trusted network, as the [Install for real](../install/real-install.md) page advises.
 
 ::: aside
 I do like knowing my regulars. I do not enjoy being asked to forget them. But yes, the delete button is there, and it works.
@@ -72,14 +72,7 @@ I do like knowing my regulars. I do not enjoy being asked to forget them. But ye
 - **Everything about a viewer:** **Clear all notes**.
 - **The current conversation only:** the **Wipe context** button in the dashboard's Short-term memory lab clears what the co-host is holding in mind right now. It does not delete stored memories or notes.
 - **The reflection notes in the personality:** edit the `## Learned` block of [the personality](personality.md).
-- **Everything:** stop the stack and remove the database's volume with [Docker](../../start/glossary.md#docker). That is a deliberate, destructive step: it deletes every stored message, memory and note.
-
-  ```bash
-  docker compose -p cohost down
-  docker volume rm cohost_pg18-data
-  ```
-
-  `cohost` is the [Compose](../../start/glossary.md#docker-compose) project name, whatever the folder the repository is in. The next launch creates an empty database. A volume named `cohost_pg-data` belongs to an older Postgres version and is not used; remove it by hand with `docker volume rm cohost_pg-data`.
+- **Everything:** there is no button for it, on purpose: it deletes every stored message, memory and note. Stop the stack on the Services screen, then remove the database's volume with [Docker](../../start/glossary.md#docker), as [Deleting the memory database](../../advanced/dev-setup.md#deleting-the-memory-database) shows. The next Launch creates an empty database.
 
 ## Changing the embedding model
 
@@ -93,6 +86,6 @@ If you switch the embedding model to one with a different vector size, the memor
 
 ## If it didn't
 
-- The Viewers screen asks for the token: this browser is locked. Enter the control token from your password manager in the Access dialog, or open the unlock link the dashboard prints (`mise run dashboard:unlock` prints a fresh one).
+- The Viewers screen asks for the token: this browser is locked. Enter the control token from your password manager in the Access dialog, or open an unlock link made in the cohost window (Access, **Unlock another browser**).
 - No notes ever appear: the notes model may not have downloaded. A failed download of the model named by `brain.memory.notes.capture.llm.model` is only a warning, and capture then writes no notes. See [Troubleshooting](../troubleshooting.md).
 - The memory service will not start after you changed the embedder: see "Changing the embedding model" above.

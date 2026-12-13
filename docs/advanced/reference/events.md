@@ -61,8 +61,8 @@ Every event has the same envelope: `id` (the stream id, such as `1718000000000-0
 | `control` | The dashboard | `affect`, `salience`, `cortex`, `mouth` | `cmd` (`mute`, `unmute`, `say`, `forget_context`, `reload_personality`, `pause`, `resume` or `set_routing`), `text` (for `say`), `target` (the service it is for; absent means every service), `routing` (for `set_routing`: output id to `enabled` and `gain_db`), `route` (for `say`; `["dashboard"]` only for a preview), `id` (for `say`: the line id, a UUID version 4, that the line's `brain.say` and `voice.*` events carry), `voice` and `speed` (for `say`: the line's own voice and speed, carried onto its `brain.say`; they change no setting), `preview` (for `say`: `true` or absent, carried onto its `brain.say`) |
 | `inject.request` | The dashboard | The target service | `id`, `target` (`eyes`, `ears`, `chat`, `connector-discord` or `tools`), `kind` (`image`, `audio` or `text`), `uploadId` (the bytes the dashboard stored in [Redis](../../start/glossary.md#redis)), `contentType`, `text`, `meta` (`user`, `platform`, `isMod`, `isSub`, `source`), `remember`. Binaries never ride the stream |
 | `inject.result` | `eyes`, `ears`, `chat`, `connector-discord`, `tools` | The dashboard | `id` (the request's id), `ok`, `detail` (optional), `eventId` (optional: the bus id of the event the service published for the request; `chat` names its `chat.message`) |
-| `service.lifecycle` | The dashboard, `cohostctl` | The dashboard feed | `service`, `action` (`start`, `stop` or `restart`), `by` (`dashboard` or `cohostctl`), `ok`, `detail` (optional). An audit record of each attempt |
-| `service.heartbeat` | Every service, on `cohost:health` | The dashboard's health tracker, `cohostctl status` | `service`, `instance` (unique per process), `pid`, `version`, `startedAt`, `state` (`starting`, `ready`, `degraded` or `stopping`), `deps` (name to `ok`, `down` or `n/a`), `mode` (`live`, `mock` or `off` by convention), `detail` (optional), `intervalMs` |
+| `service.lifecycle` | The dashboard | The dashboard feed | `service`, `action` (`start`, `stop` or `restart`), `by` (`dashboard`), `ok`, `detail` (optional). An audit record of each attempt |
+| `service.heartbeat` | Every service, on `cohost:health` | The dashboard's health tracker | `service`, `instance` (unique per process), `pid`, `version`, `startedAt`, `state` (`starting`, `ready`, `degraded` or `stopping`), `deps` (name to `ok`, `down` or `n/a`), `mode` (`live`, `mock` or `off` by convention), `detail` (optional), `intervalMs` |
 
 ## Tools
 
@@ -77,7 +77,7 @@ Every event has the same envelope: `id` (the stream id, such as `1718000000000-0
 
 ## Timing stamps
 
-`timing` carries epoch-millisecond stamps along the speech and vision paths. Each stage adds its own stamp and never changes one it received, and every member is optional: `audioEndedAt`, `closedAt`, `heardAt`, `capturedAt`, `describedAt`, `focusedAt`, `llmStartedAt`, `llmEndedAt`, `criticEndedAt`, `toolStartedAt`, `toolEndedAt`, `confirmedAt` and `heldAt`. `cohostctl latency` turns them into per-stage percentiles; see [Commands](commands.md).
+`timing` carries epoch-millisecond stamps along the speech and vision paths. Each stage adds its own stamp and never changes one it received, and every member is optional: `audioEndedAt`, `closedAt`, `heardAt`, `capturedAt`, `describedAt`, `focusedAt`, `llmStartedAt`, `llmEndedAt`, `criticEndedAt`, `toolStartedAt`, `toolEndedAt`, `confirmedAt` and `heldAt`. The app's latency report (`GET /latency`, the Spine lab's Latency section) turns them into per-stage percentiles; see [HTTP routes](http.md#dashboard-services-and-stack).
 
 ## Reading the table
 

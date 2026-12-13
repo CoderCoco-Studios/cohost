@@ -369,7 +369,7 @@ The `ears` service: audio in, speech-to-text, `speech.heard` out.
 | `ears` | map | The ears service |
 | `ears.sources` | `[discord]` | The listening sources, all started at once and read at start: `discord`, `http`, `dir`, or another connector's source tag. An empty list idles. Written in flow syntax such as `[http, dir]` |
 | `ears.http` | map | The `http` source's listener. Every `POST /audio` needs `Authorization: Bearer <listener key>`, on loopback too: the key is derived from the control token when it is set and delivered to `ears` alone after the control plane starts it (see [HTTP routes](http.md#ears-capture-endpoint)) |
-| `ears.http.host` | `127.0.0.1` | The address to bind. In [Docker](../../start/glossary.md#docker) bind `0.0.0.0` and publish the port yourself |
+| `ears.http.host` | `127.0.0.1` | The address to bind when ears runs outside [Docker](../../start/glossary.md#docker). The stack's container listens on every address of the container, and Compose publishes the port on `127.0.0.1` only |
 | `ears.http.port` | `8765` | The port. 0 picks a free one |
 | `ears.dir` | map | The `dir` source |
 | `ears.dir.path` | empty | The directory to watch, created if missing. Empty means not configured, and `ears` idles as `degraded` |

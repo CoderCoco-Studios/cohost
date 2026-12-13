@@ -204,7 +204,8 @@ enum LogState {
 
 struct Client {
     out: Arc<Outbox>,
-    /// Whether its tool events go redacted and it is sent no progress or build log (DASH-SET-FEED-011).
+    /// Whether its tool events go redacted and it is sent no progress, build log or host helpers (DASH-SET-FEED-011,
+    /// DASH-HOST-HELPER-009).
     redact: bool,
     /// While its replay is read: the live events that landed meanwhile, and the bytes of their text, which the socket's queue counts
     /// toward its cap (`Outbox::hold`) so that a replay read that hangs cannot grow them without end (DSRV-WS-004).
@@ -454,8 +455,9 @@ impl Feed {
         }
         out.send(self.services_text(&g));
         out.send(typed("stack", &self.0.stack.snapshot(g.bus)));
-        // The host helpers, after the stack (DASH-HOST-HELPER-009); a feed no server told of any sends none.
-        if let Some(helpers) = &g.helpers {
+        // The host helpers, after the stack, to a socket that is not redacted (DASH-HOST-HELPER-009); a feed no server told of any
+        // sends none.
+        if !redact && let Some(helpers) = &g.helpers {
             out.send(helpers.clone());
         }
         if !redact && let Some(p) = self.0.stack.progress() {
@@ -551,9 +553,10 @@ impl Feed {
         Self::broadcast(&g, &services);
     }
 
-    /// Takes the host helpers' list (the `GET /helpers` body's `helpers`), which a connecting client is sent after the `stack`
-    /// snapshot, and pushes it to every open client when it differs from the last one told (DASH-HOST-HELPER-009). The helpers call
-    /// it for each change, without holding a lock of their own that the feed's callers take.
+    /// Takes the host helpers' list (the `GET /helpers` body's `helpers`), which a connecting client that is not redacted is sent
+    /// after the `stack` snapshot, and pushes it to every open client that is not redacted when it differs from the last one told
+    /// (DASH-HOST-HELPER-009): a socket of the LAN listener, where `GET /helpers` is a 404, and one of a full surface bound beyond
+    /// loopback are sent none. The helpers call it for each change, without holding a lock of their own that the feed's callers take.
     // @spec DASH-HOST-HELPER-009
     pub fn helpers_changed(&self, helpers: &Value) {
         let mut g = self.lock();
@@ -562,7 +565,11 @@ impl Feed {
             return;
         }
         if !g.stopped {
-            Self::broadcast(&g, &text);
+            for c in g.clients.values() {
+                if c.out.is_open() && !c.redact {
+                    c.out.send(text.clone());
+                }
+            }
         }
         g.helpers = Some(text);
     }

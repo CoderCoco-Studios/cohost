@@ -35,8 +35,8 @@ export function endedLine(last: NonNullable<HelperEntry["last"]>): string {
 /**
  * One host helper, under the Services table's Host helpers group (DASH-HOST-UI-081): its state as a status, what it captures
  * and since when while it runs, how its last process ended while it is stopped after a failure, with that process's last
- * output in a collapsed disclosure; the device its next start captures, whether it starts with the app, and the link to the
- * settings that hold both (DASH-HOST-UI-083); and Start or Stop, sent with no confirmation (DASH-HOST-UI-082).
+ * output in a collapsed disclosure; the stored device, which its next start captures also while a process captures another,
+ * whether it starts with the app, and the link to the settings that hold both (DASH-HOST-UI-083); and Start or Stop, sent with no confirmation (DASH-HOST-UI-082).
  */
 // @spec DASH-HOST-UI-081, DASH-HOST-UI-082, DASH-HOST-UI-083
 export const HelperRow = memo(function HelperRow({ h }: { h: HelperEntry }) {
@@ -65,7 +65,7 @@ export const HelperRow = memo(function HelperRow({ h }: { h: HelperEntry }) {
         ) : null}
         {h.id === "desktop-audio" ? (
           <p className="svc-helper-next small muted">
-            {`Next start captures ${deviceName(h.device)} · ${h.autostart ? "starts with the app" : "started by hand"} · `}
+            {`Next start captures ${deviceName(h.storedDevice)} · ${h.autostart ? "starts with the app" : "started by hand"} · `}
             <a href="#settings/desktop_audio" aria-label={`Change the ${name} settings`}>Change</a>
           </p>
         ) : null}

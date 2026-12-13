@@ -430,6 +430,9 @@ services:  # @spec DEPLOY-COMPOSE-001
     # The audio listener, on the host's loopback only: the desktop audio helper the app starts on the host, and an example client,
     # post to http://127.0.0.1:8765 (the default of ears.http.port); no other machine reaches it.
     ports: ["127.0.0.1:8765:8765"]  # @spec DEPLOY-COMPOSE-042
+    # The anchor's command with one more argument: inside the container the listener binds every interface, whatever
+    # ears.http.host is stored, because a listener on the container's own loopback is out of reach of the published port.
+    command: ["sh", "-c", "exec node services/$$SERVICE/dist/index.js --config-dir /app/config --http-host 0.0.0.0"]  # @spec DEPLOY-COMPOSE-043
     volumes:
       - ./data/logs:/app/data/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose

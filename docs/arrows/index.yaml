@@ -98,7 +98,7 @@ arrows:
     blocks: [event-bus, model-backends, region-hooks, working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory/episodes, memory/viewers, memory/notes, memory/reflection, memory/runtime, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, cortex/checks, voice, avatar, dashboard/server, dashboard/host, dashboard/settings, dashboard/avatar]
     blockedBy: []
     detail: config.md
-    next: "285 specs: 280 [x], 5 [ ], 0 [D]. Open: CFG-SCH-054 (a `chat.twitch` default test), CFG-RCV-001's store-write clause, and the one-operator-surface work: three texts and lists that still name a removed program (CFG-ENV-012, CFG-LOAD-007, CFG-PRES-022). The specs added since the last audit are not covered by it."
+    next: "286 specs: 281 [x], 5 [ ], 0 [D]. Open: CFG-SCH-054 (a `chat.twitch` default test), CFG-RCV-001's store-write clause, and the one-operator-surface work: three texts and lists that still name a removed program (CFG-ENV-012, CFG-LOAD-007, CFG-PRES-022). The specs added since the last audit are not covered by it."
     drift: null
 
   event-bus:
@@ -194,7 +194,7 @@ arrows:
     blocks: [dashboard/say]
     blockedBy: [config, event-bus, connections]
     detail: ears.md
-    next: "198 specs: 191 [x], 5 [ ], 2 [D]. Open: the desktop capture helper's capture back ends, compiled but not verified on hardware (EARS-SRC-014, 018, 019, 022; #231), and the messages of ears itself that name the app in place of a removed task as the remedy (EARS-SRC-025). Deferred: EARS-PART-015 and EARS-SRC-016. The live run of the Nemotron and Kyutai adapters against their servers is manual."
+    next: "199 specs: 192 [x], 5 [ ], 2 [D]. Open: the desktop capture helper's capture back ends, compiled but not verified on hardware (EARS-SRC-014, 018, 019, 022; #231), and the messages of ears itself that name the app in place of a removed task as the remedy (EARS-SRC-025). Deferred: EARS-PART-015 and EARS-SRC-016. The live run of the Nemotron and Kyutai adapters against their servers is manual."
     drift: null
 
   salience:
@@ -453,7 +453,7 @@ arrows:
     drift: null
 
   dashboard/host:
-    status: PARTIAL
+    status: MAPPED
     parent: dashboard
     sampled: 2026-10-31
     audited: 2026-11-14
@@ -461,7 +461,7 @@ arrows:
     blocks: []
     blockedBy: [config, control-plane, settings-store]
     detail: dashboard/host.md
-    next: "134 specs: 133 [x], 1 [ ], 0 [D]. Open: the helper row's line on the device the next start captures (DASH-HOST-UI-083), which reads the entry's `device`, the running process's while the helper runs."
+    next: "134 specs: 134 [x], 0 [ ], 0 [D]. No open spec."
     drift: null
 
   dashboard/shell:
@@ -485,7 +485,7 @@ arrows:
     blocks: [module-contract]
     blockedBy: [config, tools, settings-store, avatar]
     detail: dashboard/settings.md
-    next: "108 specs: 107 [x], 1 [ ], 0 [D]. Open: the `stack` section's line naming only the app's own actions (DASH-SET-035)."
+    next: "109 specs: 108 [x], 1 [ ], 0 [D]. Open: the `stack` section's line naming only the app's own actions (DASH-SET-035)."
     drift: null
 
   dashboard/viewers:
@@ -557,7 +557,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "224 specs: 206 [x], 18 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet; and the one-operator-surface work, not built: the Compose comments (DEPLOY-COMPOSE-041), the smoke run's own projection step (DEPLOY-SECRET-011), the task surface with `app` as the only operating task (DEPLOY-TOOL-009, -022, -024, -029, and -031, whose `build:helper` is built and whose last clause waits for the `desktop-audio` task to go), and the installer cut down to install and build (DEPLOY-INST-007, -008, -011, -019, -020)."
+    next: "223 specs: 210 [x], 13 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035 and DEPLOY-NET-006; DEPLOY-COMPOSE-039 (no service mounts data/app), which has no test yet; and the one-operator-surface work, not built: the Compose comments (DEPLOY-COMPOSE-041), the smoke run's own projection step (DEPLOY-SECRET-011), the task surface with `app` as the only operating task (DEPLOY-TOOL-009, -022, -024, -029, and -031, whose `build:helper` is built and whose last clause waits for the `desktop-audio` task to go)."
     drift: null
 
   docs-site:

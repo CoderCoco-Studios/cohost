@@ -47,6 +47,8 @@ export interface HelperEntry {
   startedAt?: number;
   /** The device the running process captures, else the stored one; empty for the default output. */
   device: string;
+  /** The stored `desktop_audio.device`, which the next start captures whatever a running process captures; empty for the default output. */
+  storedDevice: string;
   autostart: boolean;
   last?: { ok: boolean; exitCode?: number; signal?: string; detail?: string; finishedAt: number };
 }

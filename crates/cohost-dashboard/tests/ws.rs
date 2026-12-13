@@ -441,10 +441,13 @@ async fn a_client_gets_services_then_stack_then_the_replay_on_either_listener() 
         let mut ws = open(port, None, None).await.unwrap();
         let a = text(&mut ws).await.unwrap();
         let b = text(&mut ws).await.unwrap();
-        // The host helpers follow the stack (DASH-HOST-HELPER-009), and the replay comes after the snapshots.
-        let h = text(&mut ws).await.unwrap();
-        assert_eq!(h["type"], "helpers");
-        assert_eq!(h["helpers"][0]["id"], "desktop-audio");
+        // The host helpers follow the stack on the loopback full surface and are not sent on the LAN listener
+        // (DASH-HOST-HELPER-009); the replay comes after the snapshots.
+        if port == t.port {
+            let h = text(&mut ws).await.unwrap();
+            assert_eq!(h["type"], "helpers");
+            assert_eq!(h["helpers"][0]["id"], "desktop-audio");
+        }
         let c = text(&mut ws).await.unwrap();
         assert_eq!(
             (a["type"].as_str(), b["type"].as_str(), c["type"].as_str()),
@@ -490,8 +493,9 @@ async fn a_socket_of_the_lan_listener_is_redacted_even_from_the_loopback_address
     for ws in [&mut lan, &mut full] {
         text(ws).await;
         text(ws).await;
-        text(ws).await;
     }
+    // The full surface on loopback is sent the host helpers too; the LAN socket is not (DASH-HOST-HELPER-009).
+    assert_eq!(text(&mut full).await.unwrap()["type"], "helpers");
     let l = text(&mut lan).await.unwrap();
     assert_eq!(l["data"]["arguments"], json!({}));
     assert_eq!(l["data"]["redacted"], true);
@@ -500,7 +504,7 @@ async fn a_socket_of_the_lan_listener_is_redacted_even_from_the_loopback_address
     t.handle.stop().await;
 }
 
-// @spec DASH-SET-FEED-011
+// @spec DASH-SET-FEED-011, DASH-HOST-HELPER-009
 #[tokio::test]
 async fn the_full_surface_bound_beyond_loopback_redacts_too() {
     let bus = FakeBus::new();
@@ -509,7 +513,7 @@ async fn the_full_surface_bound_beyond_loopback_redacts_too() {
     let mut ws = open(t.port, None, None).await.unwrap();
     text(&mut ws).await;
     text(&mut ws).await;
-    text(&mut ws).await;
+    // No `helpers` message on a redacted socket (DASH-HOST-HELPER-009): the event follows the two snapshots.
     assert_eq!(text(&mut ws).await.unwrap()["data"]["redacted"], true);
     t.handle.stop().await;
 }

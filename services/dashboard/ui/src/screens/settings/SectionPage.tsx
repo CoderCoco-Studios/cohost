@@ -23,6 +23,12 @@ export const LIVE_LINE = "a save applies at once, open pages included, and resta
  */
 export const STACK_LINE = "read by the control plane · docker_bin applies at the next Docker command, gpu and images at the next command that creates or starts a container (Launch, Rebuild, a service's Start or Restart, cohostctl compose up, mise run infra:up); saving restarts nothing";
 
+/**
+ * What the `desktop_audio` section's page says in place of its readers: the app reads `autostart` once, at its own start, and
+ * `device` at each start of the desktop audio helper, so a save starts and stops nothing (DASH-SET-043).
+ */
+export const DESKTOP_AUDIO_LINE = "read by the app · autostart applies at the app's next start, device at the desktop audio helper's next start (Start in Services); saving starts and stops nothing";
+
 /** The settings keys whose engine or provider sends private data somewhere, and the service that sends it (DASH-SET-034). */
 const EGRESS_KEYS: Record<string, EgressEntry["service"]> = {
   "voice.engine": "voice", "ears.stt_engine": "ears", "ears.stt_fallback_engine": "ears", "vision.provider": "eyes", "llm.provider": "cortex",
@@ -181,7 +187,7 @@ export function SectionPage({ primary, members, only, embedded }: {
         {primary.about ? <p className="muted">{primary.about}</p> : null}
         <p className="small muted">
           {`settings · `}<code className="mono">{primary.path}</code>{` · ${count} ${count === 1 ? "setting" : "settings"} · `}
-          {primary.path === "stack" ? STACK_LINE : (
+          {primary.path === "stack" ? STACK_LINE : primary.path === "desktop_audio" ? DESKTOP_AUDIO_LINE : (
             <>
               {primary.services.length > 0 ? `read by ${primary.services.join(", ")}` : "read by the dashboard itself"}
               {primary.live ? ` · ${LIVE_LINE}` : primary.services.length > 0 ? " · changes apply when they restart" : " · applies at its next start"}

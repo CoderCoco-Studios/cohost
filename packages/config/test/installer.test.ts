@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync, chmodSync, statSync, symlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, chmodSync, symlinkSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,157 +37,60 @@ const stubMise = (body: string): { mise: string; calls: () => string } => {
   return { mise, calls: () => (existsSync(calls) ? readFileSync(calls, "utf8") : "") };
 };
 
-// @spec DEPLOY-INST-013
-test("set_control_token runs mise run config:token -- --if-unset, its output reaching the terminal unchanged and nothing written", () => {
-  const dir = mkdtempSync(join(tmpdir(), "cohost-inst-"));
-  const ok = stubMise('echo "control token: tok-123 (shown once)"');
-  const r = runBlock("control-token", "set_control_token", { cwd: dir, env: { MISE: ok.mise } });
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(ok.calls().trim(), `${dir} run config:token -- --if-unset`);
-  assert.match(r.stdout, /^control token: tok-123 \(shown once\)$/m, "the task's output is not captured or rewritten");
-  assert.deepEqual(readdirSync(dir), [], "no file written");
-
-  const failing = stubMise("echo 'store locked' >&2; exit 4");
-  const bad = runBlock("control-token", "set_control_token", { cwd: dir, env: { MISE: failing.mise } });
-  assert.notEqual(bad.status, 0, "a failing token task stops the installer");
-  assert.match(bad.stderr, /^DIE mise run config:token failed/m);
-});
-
-/** A directory shaped like a fresh checkout: the example files and nothing else. */
-const checkout = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), "cohost-seed-"));
-  mkdirSync(join(dir, "config"));
-  for (const f of ["config.example.yaml", "secrets.example.yaml", "personality.example.md", "expressions.example.yaml"]) writeFileSync(join(dir, "config", f), `# ${f}\n`);
-  return dir;
-};
-
-// @spec DEPLOY-INST-017, DEPLOY-REPO-008
-test("seeding writes no configuration file: no .env and no settings, personality, expressions or credentials file, only data/logs", () => {
-  const dir = checkout();
-  const first = runBlock("seed-files", "seed_files", { cwd: dir });
-  assert.equal(first.status, 0, first.stderr);
-  for (const f of ["config.yaml", "personality.md", "expressions.yaml", "secrets.yaml"]) assert.equal(existsSync(join(dir, "config", f)), false, `config/${f} is not created`);
-  assert.equal(existsSync(join(dir, "secrets")), false, "no credentials directory");
-  assert.deepEqual(readdirSync(dir).toSorted(), ["config", "data"], "only data/ is new");
-  assert.deepEqual(readdirSync(join(dir, "data")), ["logs"]);
-  const code = block("seed-files").split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n");
-  assert.doesNotMatch(code, /\.env\b|config\.yaml|personality|expressions|secrets/, "the block names no env, settings or credentials file");
-});
-
-// @spec DEPLOY-INST-017
-test("seeding creates data/logs as the user running it, without sudo, and leaves an existing one alone", () => {
-  const dir = checkout();
-  const r = runBlock("seed-files", "seed_files", { cwd: dir });
-  assert.equal(r.status, 0, r.stderr);
-  assert.ok(statSync(join(dir, "data", "logs")).isDirectory());
-  assert.equal(statSync(join(dir, "data", "logs")).uid, process.getuid!(), "owned by the user running the installer");
-  writeFileSync(join(dir, "data", "logs", "chat.log"), "{}\n");
-  assert.equal(runBlock("seed-files", "seed_files", { cwd: dir }).status, 0);
-  assert.equal(readFileSync(join(dir, "data", "logs", "chat.log"), "utf8"), "{}\n");
-  const block = readFileSync(join(repo, "scripts", "install.sh"), "utf8").split("# begin seed-files")[1]!.split("# end seed-files")[0]!;
-  assert.match(block, /^\s*mkdir -p data\/logs\b/m);
-  assert.doesNotMatch(block, /sudo/);
-});
-
-const PORT_QUERY = "run -q config:get -- dashboard.port";
-/** print_next_steps with a stub mise whose `run -q config:get -- dashboard.port` runs `answer`; ROOT is a temp checkout. */
-const nextSteps = (answer = "echo 3000", extraEnv: Record<string, string> = {}) => {
+/** print_next_steps with `$MISE` a stub that fails when run: the text is printed from the script alone. */
+const nextSteps = (extraEnv: Record<string, string> = {}) => {
   const root = mkdtempSync(join(tmpdir(), "cohost-next-"));
-  const stub = stubMise(`if [ "$*" = "${PORT_QUERY}" ]; then ${answer}; else exit 3; fi`);
+  const stub = stubMise("exit 3");
   const cwd = mkdtempSync(join(tmpdir(), "cohost-cwd-"));
   return { ...runBlock("next-steps", "print_next_steps", { cwd, root, env: { MISE: stub.mise, ...extraEnv } }), root, calls: stub.calls() };
 };
 
 // @spec DEPLOY-INST-008
-test("next steps say open a new shell and mise run app, build the URL from the port mise run config:get prints, and have no compose up step", () => {
-  const out = nextSteps("echo 3100");
+test("next steps say open a new shell and run mise run app, the one command that operates cohost, and what its first run and Launch do", () => {
+  const out = nextSteps();
   assert.equal(out.status, 0, out.stderr);
-  assert.equal(out.calls.trim(), `${out.root} ${PORT_QUERY}`, "the store's own task, run from the checkout");
-  assert.match(out.stdout, /http:\/\/localhost:3100\b/);
+  assert.equal(out.calls, "", "the text is printed without running a task or reading the settings store");
   const o = out.stdout;
-  assert.match(o, /mise run app/);
   assert.match(o, /new shell/i, "a new shell, so the mise activate line applies");
+  assert.match(o, /^\s*2\. mise run app$/m);
   assert.ok(o.indexOf("new shell") < o.indexOf("mise run app"));
-  assert.match(o, /recovery key/);
+  assert.match(o, /mise run app is the one command that operates cohost/);
+  assert.match(o, /window walks through first-run setup/);
+  assert.match(o, /control token\s+and the recovery key are shown once/);
   assert.match(o, /password manager/);
-  assert.match(o, /unlock link/);
-  assert.match(o, /enter the control token/);
-  assert.match(o, /Settings screen/);
-  assert.match(o, /Launch/);
-  assert.match(o, /mise run app --host <address>/, "the flag that makes the dashboard reachable from another machine");
-  assert.match(o, /startup log[^\n]*URL it actually listens on/);
-  assert.doesNotMatch(o, /docker compose\b/, "no compose command to run by hand");
+  assert.match(o, /Launch: it pulls the images and the\s+models and starts the stack/);
+  assert.match(o, /takes a long while the first time/);
+  assert.match(o, /build log shows the progress/);
+  assert.match(o, /mise run app --host <address> makes the dashboard reachable from another machine/);
+  assert.match(o, /start output shows the\s+address it listens on/);
+});
+
+// @spec DEPLOY-INST-008
+test("next steps name no other command that operates cohost, no URL, no docker compose command and no Compose variable", () => {
+  const o = nextSteps().stdout;
+  const named = [...o.matchAll(/mise (?:run|watch --restart) ([\w:<>-]+)/g)].map((m) => m[1]!);
+  assert.deepEqual([...new Set(named)].toSorted(), ["app", "dev", "dev:<service>", "doctor"], "the app, and the developer's build-loop and doctor tasks (DEPLOY-INST-011)");
+  assert.doesNotMatch(o, /https?:\/\/|localhost|:\d{4}\b/, "no URL and no port");
+  assert.doesNotMatch(o, /docker compose\b|docker pull\b/, "no compose command to run by hand");
   assert.doesNotMatch(o, /COMPOSE_PROFILES|DASHBOARD_HOST|--profile\b|\.env\b/, "no variable or env file to edit");
-  assert.doesNotMatch(o, /secrets\.yaml|config\.yaml/, "no settings or credentials file is named");
-  assert.doesNotMatch(o, /DISCORD_TOKEN|DASHBOARD_PORT/i, "no retired variable");
-});
-
-// @spec DEPLOY-INST-008
-test("next steps say the optional services run at the next Launch once their settings are set, naming the settings each one needs", () => {
-  const o = nextSteps().stdout;
-  const at = o.indexOf("connections.discord.enabled");
-  assert.ok(at >= 0, "the optional services step exists");
-  const step = o.slice(at - 300 > 0 ? at - 300 : 0, o.search(/\boptional speech engines\b/));
-  assert.match(step, /next Launch/);
-  assert.match(step, /Discord connector/);
-  for (const key of ["connections.discord.token", "connections.discord.guild_id", "connections.discord.voice_channel_id", "ears.sources", "mouth.outputs", "vision.enabled"]) assert.ok(step.includes(key), key);
-  assert.match(step, /Settings screen/);
-  assert.match(step, /mise run config:secret/, "the token is set on the Settings screen or with mise run config:secret");
-});
-
-// @spec DEPLOY-INST-008
-test("next steps name the engine keys voice.engine pocket and ears.stt_engine nemotron or kyutai, whose server Launch builds and starts, with the first-build warning", () => {
-  const o = nextSteps().stdout;
-  const at = o.search(/\bpocket\b/);
-  assert.ok(at >= 0, "the engine step exists");
-  const step = o.slice(at - 200 > 0 ? at - 200 : 0);
-  for (const name of ["pocket", "nemotron", "kyutai"]) assert.match(step, new RegExp(`\\b${name}\\b`), name);
-  assert.match(step, /voice\.engine: pocket/);
-  assert.match(step, /ears\.stt_engine: nemotron/);
-  assert.match(step, /Launch/);
-  assert.match(step, /first build[^\n]*(minutes|several)|(minutes|several)[^\n]*first build/i, "the first build of such a server takes minutes");
-  assert.doesNotMatch(step, /COMPOSE_PROFILES|--profile\b/);
-});
-
-// @spec DEPLOY-INST-008
-test("when mise run config:get fails its first error line goes to stderr and the URL has no port; the installer still finishes", () => {
-  const bad = nextSteps("echo 'Error: the settings store is locked' >&2; echo 'second line' >&2; exit 1");
-  assert.equal(bad.status, 0);
-  assert.equal(bad.stderr.split("\n")[0], "Error: the settings store is locked");
-  assert.doesNotMatch(bad.stderr, /second line/, "only the first error line");
-  assert.match(bad.stdout, /http:\/\/localhost(?![:\d])/);
-  assert.doesNotMatch(bad.stdout, /localhost:\d/);
-  assert.match(bad.stdout, /start output/i, "the dashboard's own start output shows the address it listens on");
-  assert.match(bad.stdout, /mise run app/);
-});
-
-// @spec DEPLOY-INST-008
-test("the installer reads the port only from the task's output: no file is parsed or imported, and a hostile output runs nothing", () => {
-  const dir = mkdtempSync(join(tmpdir(), "cohost-next-"));
-  const hostile = nextSteps(`echo '3100; $(touch ${dir}/pwned)'`);
-  assert.equal(hostile.status, 0, hostile.stderr);
-  assert.ok(!existsSync(join(dir, "pwned")));
-  assert.doesNotMatch(hostile.stdout, /localhost:\d/, "an output that is not a port gives the URL without one");
+  assert.doesNotMatch(o, /cohostctl|config:|infra:|secrets\.yaml|config\.yaml|DISCORD_TOKEN|DASHBOARD_PORT/i, "no removed command, file or variable");
   const steps = block("next-steps").split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n");
-  assert.ok(steps.includes(`"$MISE" ${PORT_QUERY}`), "the port comes from mise run config:get");
-  assert.doesNotMatch(steps, /packages\/(config|store)\/dist|\bnode\b|\b(sed|awk|source)\b|^\s*\.\s|config\.yaml|\.db\b/m, "no import, no file parsing, no sourcing");
+  assert.doesNotMatch(steps, /"\$MISE"|\bmktemp\b|\bnode\b|\b(sed|awk|source)\b/, "the block runs no task and reads no file");
 });
-
 
 // @spec DEPLOY-INST-011
-test("the Docker-free dev loop is mise run infra:up then mise run dev or one service's watch, and doctor checks the host", () => {
+test("the Docker-free dev loop starts the infrastructure units on the app's Services screen, with --advanced for redis and postgres, then mise run dev or one service's watch, and doctor checks the host", () => {
   const out = nextSteps().stdout;
   const page = readFileSync(fileURLToPath(new URL("../../../docs/advanced/dev-setup.md", import.meta.url)), "utf8");
   const infra = "redis postgres ollama tts stt";
-  assert.match(out, /mise run infra:up/);
-  assert.ok(out.includes(infra), "the installer names the infrastructure containers");
-  assert.ok(out.indexOf("mise run infra:up") < out.indexOf("mise run dev"));
+  assert.ok(out.includes(infra), "the installer names the infrastructure units");
+  assert.ok(page.includes(infra), "the Developer setup page lists the same ones");
+  assert.match(out, /mise run app --advanced\s+# then start the infrastructure units on the app's Services screen/);
+  assert.match(out, /--advanced lets redis and postgres be started there/);
+  assert.ok(out.indexOf("mise run app --advanced") < out.indexOf("mise run dev"));
   assert.match(out, /mise watch --restart dev:<service>/);
   assert.match(out, /mise run doctor/);
-  assert.match(page, /mise run infra:up/, "the Developer setup page starts the same containers through the same task");
-  assert.ok(page.includes(infra), "and lists the same ones");
-  const toml = readFileSync(join(repo, "mise.toml"), "utf8");
-  assert.ok(toml.includes(`run = "mise run cohostctl -- compose up -d ${infra}"`), "infra:up starts exactly those, through cohostctl compose");
+  assert.doesNotMatch(out, /infra:up|infra:down/);
 });
 
 const code = src.split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n");
@@ -196,48 +99,34 @@ const at = (s: string, from = code) => {
   assert.ok(i >= 0, `install.sh runs ${s}`);
   return i;
 };
-/** The installer's Compose command after the build: cohostctl compose (control-plane CTRL-CLI-020), through mise. */
-const COMPOSE = '"$MISE" run -q cohostctl -- compose';
-/** The first Compose command that is not the version check: the first to pull, create or start anything. */
-const firstCompose = (): number => {
-  const i = code.search(/^\s*(?:timeout \d+ )?(?:docker compose (?!version\b)|"\$MISE" run -q cohostctl -- compose\b|setsid "\$MISE")/m);
-  assert.ok(i >= 0);
-  return i;
-};
-/** The top-level call of set_control_token (its definition is in the control-token block, before the build). */
-const setTokenCall = (): number => {
-  const i = code.search(/^set_control_token$/m);
-  assert.ok(i >= 0, "install.sh calls set_control_token");
-  return i;
+/** build_all with a stub mise that exits with `fail[task]` for a task named there and 0 otherwise. */
+const buildAll = (fail: Record<string, number> = {}) => {
+  const dir = mkdtempSync(join(tmpdir(), "cohost-build-"));
+  const stub = stubMise(`case "$2" in ${Object.entries(fail).map(([t, n]) => `${t}) echo "${t} broke" >&2; exit ${n};;`).join(" ")} esac`);
+  const r = runBlock("build", "build_all; echo AFTER", { cwd: dir, env: { MISE: stub.mise } });
+  return { ...r, tasks: stub.calls().split("\n").filter(Boolean).map((l) => l.slice(dir.length + 1)) };
 };
 
-// Source checks of the installer's order and wording; the apt and docker steps themselves are exercised only by running the
-// installer (a manual verification item of the segment).
 // @spec DEPLOY-INST-007
-test("install.sh builds through mise run build, writes the projections, then probes redis and postgres (and ollama when pulling) for 60 s", () => {
-  assert.ok(at('"$MISE" run build') < at('"$MISE" run config:project'));
-  assert.ok(at('"$MISE" run config:project') < at(`${COMPOSE} pull --ignore-buildable`));
-  assert.ok(at(`${COMPOSE} pull --ignore-buildable`) < at(`${COMPOSE} up -d ollama models`));
-  assert.ok(at(`${COMPOSE} logs -f models`) < at(`${COMPOSE} wait models`));
-  assert.ok(at(`${COMPOSE} wait models`) < at(`${COMPOSE} up -d redis postgres`));
-  for (const probe of [`${COMPOSE} exec -T redis redis-cli ping`, `${COMPOSE} exec -T postgres pg_isready`]) at(probe);
-  for (const probe of ["redis-cli ping", "pg_isready", "/api/tags"]) at(probe);
-  assert.match(src, /probe redis 60 /);
-  assert.match(src, /probe postgres 60 /);
-  assert.match(src, /if \[\[ \$PULL -eq 1 \]\]; then probe ollama 60 /);
-  assert.match(src, /echo "  \$name ok"/);
-  assert.match(src, /die "smoke probe failed: \$name did not pass within/);
-  assert.match(code.slice(at('"$MISE" run build')).split("\n")[0]!, /\|\|\s*die\b/, "a failed build stops the installer");
-});
-
-// @spec DEPLOY-INST-007
-test("every Compose command after the build runs as mise run cohostctl -- compose, so the overlay and the engine images are the ones Launch uses; no COMPOSE_FILE and no .env", () => {
-  const after = code.slice(at('"$MISE" run build'));
-  assert.deepEqual(after.split("\n").filter((l) => /\bdocker compose\b/.test(l)), [], "no plain docker compose after the build");
-  assert.deepEqual(code.split("\n").filter((l) => /\bdocker compose\b/.test(l)).map((l) => l.trim()), ['docker compose version >/dev/null 2>&1 || die "docker compose plugin missing"'], "only the plugin check runs docker compose itself");
-  const withoutRefusal = src.replace(block("leftover-env"), "").replace(/^# -+ leftover \.env .*$/m, "");
-  assert.doesNotMatch(withoutRefusal, /COMPOSE_FILE|COMPOSE_PROFILES|\.env\b/, "the installer writes and names no env file or Compose variable, beyond refusing a leftover one");
-  assert.doesNotMatch(code, /\bsed -i\b/, "no file is edited in place");
+test("the installer runs mise run build and then mise run app:build, and stops with the failing task's status when either fails", () => {
+  const ok = buildAll();
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.deepEqual(ok.tasks, ["run build", "run app:build"]);
+  assert.match(ok.stdout, /^AFTER$/m);
+  const build = buildAll({ build: 7 });
+  assert.equal(build.status, 7, "the build task's own status");
+  assert.deepEqual(build.tasks, ["run build"], "the app is not built after a failed build");
+  assert.match(build.stdout, /mise run build failed/);
+  assert.match(build.stderr, /build broke/, "the task's own error is not swallowed");
+  assert.doesNotMatch(build.stdout, /^AFTER$/m);
+  const app = buildAll({ "app:build": 9 });
+  assert.equal(app.status, 9, "the app build's own status");
+  assert.deepEqual(app.tasks, ["run build", "run app:build"]);
+  assert.match(app.stdout, /mise run app:build failed/);
+  assert.doesNotMatch(app.stdout, /^AFTER$/m);
+  // The build runs once the toolchains are installed, and the next steps come last.
+  const call = code.search(/^build_all$/m);
+  assert.ok(call > at('"$MISE" install --locked') && call < code.search(/^print_next_steps$/m));
 });
 
 // @spec DEPLOY-INST-012
@@ -245,30 +134,42 @@ test("the installer installs the workspace only through the build task's frozen 
   assert.doesNotMatch(code, /\bpnpm\s+(install|i)\b/, "no pnpm install of its own, frozen or not");
   const toml = readFileSync(join(repo, "mise.toml"), "utf8");
   assert.match(toml, /\[tasks\.install\][\s\S]*?run = \["pnpm install --frozen-lockfile"/, "the install task is frozen");
-  assert.match(code.slice(at('"$MISE" run build')).split("\n")[0]!, /\|\|\s*die\b/);
+  const failed = buildAll({ build: 1 });
+  assert.equal(failed.status, 1);
+  assert.match(failed.stdout, /never by a non-frozen install/);
 });
 
-// @spec DEPLOY-INST-007, DEPLOY-INST-013
-test("install.sh runs config:project, then the control token, after the build and before any Compose command, and stops naming mise run config:check when the projection fails", () => {
-  const proj = at('"$MISE" run config:project');
-  assert.ok(at('"$MISE" run build') < proj, "after the workspace is built");
-  assert.ok(proj < setTokenCall() && setTokenCall() < firstCompose(), "the token is set once the store exists, before any Compose command");
-  assert.ok(proj < firstCompose());
-  const line = code.slice(proj).split("\n")[0]!;
-  assert.match(line, /\|\|\s*die\b.*mise run config:check/, "a failing projection stops the installer, naming mise run config:check");
-  assert.doesNotMatch(line, />\s*\/dev\/null|2>\s*\/dev\/null/, "the projection's message is not swallowed");
-  const token = block("control-token").split("\n").find((l) => l.includes('"$MISE" run config:token'));
-  assert.ok(token, "set_control_token runs the token task");
-  assert.match(token!, /"\$MISE" run config:token -- --if-unset\s*\|\|\s*die\b/);
-  assert.doesNotMatch(token!, />|\|\s*tee|\$\(/, "the token's output goes straight to the terminal");
-  assert.doesNotMatch(src, /secrets:project/, "no secrets:project");
+/** The `mise run` tasks a line names, as a command (`"$MISE" run [-q] <task>`) or in text (`mise run <task>`). */
+const tasksOn = (line: string): string[] => [...line.matchAll(/(?:"\$MISE"|\bmise) run (?:-q )?"?([\w:$-]+)/g)].map((m) => m[1]!);
+
+// @spec DEPLOY-INST-020
+test("install.sh takes no flag, holds no docker compose or docker pull command beyond the plugin check, and names no task that opens the settings store", () => {
+  const lines = src.split("\n").map((text, i) => ({ text, n: i + 1 }));
+  const isComment = (t: string) => t.trimStart().startsWith("#");
+  // Every task the script runs or names: the two builds and the docs build, and in its text the app, the developer's dev loop
+  // and doctor. Every other task of mise.toml that operates cohost opens the settings store.
+  const allowed = new Set(["build", "app:build", "docs:build", "app", "dev", "doctor"]);
+  for (const { text, n } of lines) {
+    for (const task of tasksOn(text)) assert.ok(allowed.has(task), `scripts/install.sh:${n} names the task ${task}: ${text.trim()}`);
+    if (isComment(text)) continue;
+    assert.doesNotMatch(text, /\bdocker pull\b|\bdocker (?:image|images)\b/, `scripts/install.sh:${n} pulls an image: ${text.trim()}`);
+    if (/\bdocker compose\b/.test(text)) assert.equal(text.trim(), 'docker compose version >/dev/null 2>&1 || die "docker compose plugin missing"', `scripts/install.sh:${n} runs a docker compose command: ${text.trim()}`);
+    assert.doesNotMatch(text, /\bcohostctl\b|\bconfig:[a-z-]+|\binfra:(up|down)\b|packages\/(store|control)\/dist|data\/(store|projections|logs)\b/, `scripts/install.sh:${n} names a program or a path of the settings store or the stack: ${text.trim()}`);
+    assert.doesNotMatch(text, /(?<!service )\bdocker (?:run|start|exec)\b|redis-cli|pg_isready|\/api\/tags|\bprobe\b/, `scripts/install.sh:${n} starts or probes something: ${text.trim()}`);
+    assert.doesNotMatch(text, /\$@|\$#|--no-pull|\bgetopts\b|\bPULL\b/, `scripts/install.sh:${n} reads an argument: ${text.trim()}`);
+  }
+  assert.deepEqual([...new Set(code.split("\n").flatMap(tasksOn))].toSorted(), ["app", "app:build", "build", "dev", "docs:build", "doctor"], "the tasks the script runs or prints");
+  const withoutRefusal = src.replace(block("leftover-env"), "").replace(/^# -+ leftover \.env .*$/m, "");
+  assert.doesNotMatch(withoutRefusal, /COMPOSE_FILE|COMPOSE_PROFILES|\.env\b/, "the installer writes and names no env file or Compose variable, beyond refusing a leftover one");
+  assert.doesNotMatch(code, /\bsed -i\b|\bmkdir -p data\b/, "no file is edited in place and no directory is made under data/");
+  for (const gone of ["seed-files", "control-token"]) assert.doesNotMatch(src, new RegExp(`# begin ${gone}\\b`), `no ${gone} block`);
 });
 
 // @spec DEPLOY-INST-015
-test("install.sh builds the docs after the workspace, and a docs failure is a warning naming mise run docs:build", () => {
+test("install.sh builds the docs after the workspace and the app, and a docs failure is a warning naming mise run docs:build", () => {
   const docs = at('"$MISE" run docs:build');
-  assert.ok(at('"$MISE" run build') < docs && at('"$MISE" run config:project') < docs && setTokenCall() < docs);
-  assert.ok(docs < firstCompose());
+  assert.ok(code.search(/^build_all$/m) < docs, "after the builds");
+  assert.ok(docs < code.search(/^print_next_steps$/m));
   const line = code.slice(docs).split("\n")[0]!;
   assert.match(line, /\|\|\s*warn\s+"mise run docs:build failed/, "a warning naming the command, not a stop");
   assert.doesNotMatch(line, /\bdie\b|\bexit\b/);
@@ -321,7 +222,7 @@ test("every mise command runs ~/.local/bin/mise by its full path: trust, install
   const trust = at('"$MISE" trust "$ROOT/mise.toml"');
   const install = at('"$MISE" install --locked');
   const shims = at('eval "$("$MISE" activate bash --shims)"');
-  assert.ok(trust < install && install < shims && shims < at('"$MISE" run build'));
+  assert.ok(trust < install && install < shims && shims < code.search(/^build_all$/m));
   // nothing before the shims runs node, pnpm or cargo
   assert.doesNotMatch(code.slice(0, shims), /(^|[\s;&|(])(node|pnpm|cargo|npm|npx)\s/m);
 });
@@ -360,8 +261,8 @@ test("the installer appends the mise activate line to the login shell's rc file 
 
 // @spec DEPLOY-INST-008, DEPLOY-INST-016
 test("next steps also give the line that activates mise in the current shell", () => {
-  assert.match(nextSteps(undefined, { SHELL: "/usr/bin/zsh" }).stdout, /eval "\$\(~\/\.local\/bin\/mise activate zsh\)"/);
-  assert.match(nextSteps(undefined, { SHELL: "/usr/bin/fish" }).stdout, /eval "\$\(~\/\.local\/bin\/mise activate <shell>\)"/);
+  assert.match(nextSteps({ SHELL: "/usr/bin/zsh" }).stdout, /eval "\$\(~\/\.local\/bin\/mise activate zsh\)"/);
+  assert.match(nextSteps({ SHELL: "/usr/bin/fish" }).stdout, /eval "\$\(~\/\.local\/bin\/mise activate <shell>\)"/);
 });
 
 // @spec DEPLOY-TOOL-004
@@ -522,8 +423,8 @@ test("on a GPU machine whose Docker lists no nvidia runtime the installer warns 
   const warning = missing.stderr.split("\n").filter((l) => l.startsWith("WARN")).join(" ");
   assert.match(warning, /nvidia/i);
   assert.match(warning, /stack\.gpu/);
-  assert.match(warning, /mise run config:set -- stack\.gpu on/);
-  assert.match(warning, /Settings/);
+  assert.match(warning, /Setting stack\.gpu to on in the Stack section of the app's Settings screen turns it on/);
+  assert.doesNotMatch(warning, /mise run|config:set/, "the setting is named where the app edits it, never as a command");
   const present = gpuCheck(1, '{"nvidia":{"path":"nvidia-container-runtime"},"runc":{"path":"runc"}}');
   assert.equal(present.status, 0);
   assert.doesNotMatch(present.stderr, /WARN/);

@@ -8,6 +8,7 @@ import { ConnectorFakeBus, recordingLog, testConfig, waitFor } from "@cohost/tes
 import type { Config } from "@cohost/config";
 import { runService, wavWrap, type Heartbeat } from "@cohost/shared";
 import { createEarsService } from "../src/service.js";
+import { httpHostArg } from "../src/args.js";
 import { stopAll } from "../src/sources.js";
 
 /** The listener key a booted ears holds (its delivered `ears.http.verifier`), and the header that carries it. */
@@ -21,7 +22,7 @@ const withVerifier = (cfg: Config, verifier: string | null): Config => {
 };
 
 /** runService with no Redis, no signals and no process exit; `main` is the real ears main. */
-async function boot(ears: Record<string, unknown>, setup?: (bus: ConnectorFakeBus) => void, o: { verifier?: string | null } = {}) {
+async function boot(ears: Record<string, unknown>, setup?: (bus: ConnectorFakeBus) => void, o: { verifier?: string | null; httpHost?: string } = {}) {
   const order: string[] = [];
   const rec = recordingLog();
   const subs: { group: string; types: readonly string[]; start?: string }[] = [];
@@ -35,7 +36,7 @@ async function boot(ears: Record<string, unknown>, setup?: (bus: ConnectorFakeBu
   bus.stop = () => { order.push("bus.stop"); stopBus(); };
   setup?.(bus);
   const health = bus.health as { state: string; mode: string; deps: Record<string, string>; detail?: string }[];
-  const svc = createEarsService({ registryIntervalMs: 20, refreshMs: 20 });
+  const svc = createEarsService({ registryIntervalMs: 20, refreshMs: 20, ...(o.httpHost !== undefined ? { httpHost: o.httpHost } : {}) });
   let hb: Heartbeat | undefined;
   await runService({
     service: "ears",
@@ -194,6 +195,31 @@ test("http plan: inject.request only, ready with deps.http ok, stopped before th
   }
   assert.deepEqual(r.order, ["resetGroup:ears", "bus.stop"]);
   assert.deepEqual(r.exits, []);
+});
+
+// @spec EARS-CAP-007, EARS-CAP-013
+test("the listener binds the address the command line names in place of ears.http.host, and the stored address when it names none", async () => {
+  const bound = async (stored: string, httpHost?: string): Promise<{ host: string; port: number }> => {
+    const r = await boot({ sources: ["http"], stt_engine: "stub", http: { host: stored, port: 0 } }, undefined, httpHost !== undefined ? { httpHost } : {});
+    try {
+      await waitFor(() => r.rec.lines.some((l) => /http listening/.test(String(l.msg))), "http listening");
+      return r.rec.lines.find((l) => /http listening/.test(String(l.msg)))!.obj as { host: string; port: number };
+    } finally {
+      await r.stop();
+    }
+  };
+  assert.equal((await bound("127.0.0.1", "0.0.0.0")).host, "0.0.0.0", "the argument wins over the stored address");
+  assert.equal((await bound("127.0.0.1")).host, "127.0.0.1", "no argument: the stored address");
+});
+
+// @spec EARS-CAP-013
+test("--http-host is read in both forms wherever it stands, every other argument is left alone, and a missing address is an error", () => {
+  assert.equal(httpHostArg([]), undefined);
+  assert.equal(httpHostArg(["--config-dir", "/app/config"]), undefined);
+  assert.equal(httpHostArg(["--config-dir", "/app/config", "--http-host", "0.0.0.0"]), "0.0.0.0");
+  assert.equal(httpHostArg(["--http-host=::", "--config-dir=/x"]), "::");
+  assert.equal(httpHostArg(["--http-hostname", "x"]), undefined, "a name that only starts with it is not the argument");
+  for (const bad of [["--http-host"], ["--http-host="], ["--http-host", "--config-dir", "/x"]]) assert.throws(() => httpHostArg(bad), /--http-host needs an address/);
 });
 
 // @spec EARS-CAP-007

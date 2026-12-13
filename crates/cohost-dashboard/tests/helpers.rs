@@ -295,7 +295,7 @@ async fn a_server_given_no_helpers_reports_the_helper_unavailable_ungated_and_st
     assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
     assert_eq!(
         json_of(&r),
-        json!({"helpers": [{"id": "desktop-audio", "state": "unavailable", "detail": NOT_CONFIGURED, "device": "", "autostart": false}]})
+        json!({"helpers": [{"id": "desktop-audio", "state": "unavailable", "detail": NOT_CONFIGURED, "device": "", "storedDevice": "", "autostart": false}]})
     );
     let started = s.start().await;
     assert_eq!(started.status, 503);
@@ -878,7 +878,70 @@ async fn a_connecting_client_is_sent_the_helpers_after_the_stack_and_every_chang
     assert_eq!(e, s.entry().await);
 }
 
-// @spec DASH-HOST-HELPER-009, DASH-HOST-HELPER-008, DSRV-RTE-045
+// @spec DASH-HOST-HELPER-009
+#[tokio::test]
+async fn a_redacted_socket_is_sent_no_helpers_message_at_its_connect_or_on_a_change() {
+    use cohost_dashboard::feed::{Outbox, QUEUE_CAP};
+    let s = site(Setup::default()).await;
+    let feed = s.handle.as_ref().unwrap().feed();
+    let kinds = |texts: Vec<String>| -> Vec<String> {
+        texts
+            .iter()
+            .map(|t| {
+                let v: Value = serde_json::from_str(t).unwrap();
+                v["type"].as_str().unwrap().to_string()
+            })
+            .collect()
+    };
+    // A socket of the LAN listener or of a full surface bound beyond loopback is one the feed redacts.
+    let redacted = Outbox::new(QUEUE_CAP);
+    feed.connect(true, redacted.clone()).expect("the feed runs");
+    let plain = Outbox::new(QUEUE_CAP);
+    feed.connect(false, plain.clone()).expect("the feed runs");
+    assert_eq!(kinds(redacted.drain()), ["services", "stack"]);
+    assert_eq!(kinds(plain.drain()), ["services", "stack", "helpers"]);
+    assert_eq!(s.start().await.status, 200);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if kinds(plain.drain()).iter().any(|k| k == "helpers") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the change is pushed to the socket that is not redacted");
+    assert!(
+        !kinds(redacted.drain()).iter().any(|k| k == "helpers"),
+        "the change is not pushed to the redacted socket"
+    );
+    // The LAN listener's own socket: the snapshots, and the next message is not the helpers.
+    let (mut lan, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{}/ws", s.lan))
+        .await
+        .unwrap();
+    assert_eq!(next(&mut lan).await["type"], "services");
+    assert_eq!(next(&mut lan).await["type"], "stack");
+    s.runner.exit(code(0));
+    let mut full = s.ws().await;
+    next_helpers(&mut full, |e| e["state"] == "stopped").await;
+    s.bus.event(
+        "chat.message",
+        r#"{"user":"a","text":"hi","platform":"twitch"}"#,
+    );
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let m = next(&mut lan).await;
+            assert_ne!(m["type"], "helpers", "the LAN socket is sent no helpers");
+            if m["type"] == "chat.message" {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("the later event reaches the LAN socket");
+}
+
+// @spec DASH-HOST-HELPER-002, DASH-HOST-HELPER-009, DASH-HOST-HELPER-008, DSRV-RTE-045
 #[tokio::test]
 async fn a_save_of_the_desktop_audio_section_is_pushed_and_starts_stops_and_restarts_nothing() {
     let s = site(Setup::default()).await;
@@ -921,14 +984,45 @@ async fn a_save_of_the_desktop_audio_section_is_pushed_and_starts_stops_and_rest
         (e["state"].as_str(), e["device"].as_str()),
         (Some("running"), Some(""))
     );
+    // The stored device is carried beside it while the helper runs (DASH-HOST-HELPER-002).
+    assert_eq!(e["storedDevice"], "headset.monitor");
     assert_eq!(s.runner.starts(), 1);
     assert_eq!(s.runner.signalled(), []);
     // Once it has stopped the entry shows the stored device, which the next start captures.
     assert_eq!(s.stop().await.status, 200);
     let e = next_helpers(&mut ws, |e| e["state"] == "stopped").await;
     assert_eq!(e["device"], "headset.monitor");
+    assert_eq!(e["storedDevice"], "headset.monitor");
     assert_eq!(s.start().await.status, 200);
     assert_eq!(s.runner.last().args[7..], ["--device", "headset.monitor"]);
+    // A save of the device alone while the helper runs changes `storedDevice` only, and is pushed.
+    let got = raw(
+        s.port,
+        "GET",
+        "/config/desktop_audio",
+        &[("Authorization", auth.as_str())],
+        b"",
+    )
+    .await;
+    let etag = json_of(&got)["etag"].clone();
+    let body = json!({"etag": etag, "values": {"device": "speakers.monitor"}}).to_string();
+    let put = raw(
+        s.port,
+        "PUT",
+        "/config/desktop_audio",
+        &[
+            ("Authorization", auth.as_str()),
+            ("content-type", "application/json"),
+        ],
+        body.as_bytes(),
+    )
+    .await;
+    assert_eq!(put.status, 200, "{}", put.text());
+    let e = next_helpers(&mut ws, |e| e["storedDevice"] == "speakers.monitor").await;
+    assert_eq!(
+        (e["state"].as_str(), e["device"].as_str()),
+        (Some("running"), Some("headset.monitor"))
+    );
 }
 
 // ------------------------------------------------------------------------------------------------------------------ with the server

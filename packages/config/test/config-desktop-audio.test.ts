@@ -81,3 +81,13 @@ test("the shipped example writes the desktop_audio section as commented literals
   assert.deepEqual(warnings, []);
   assert.equal(loadSettings(MINIMAL_YAML).cohost.name, "Coco");
 });
+
+// @spec CFG-PRES-024
+test("the help of ears.http.host says the address is for an ears run outside Docker and that the stack's container ignores it", () => {
+  const help = PRESENTATION.keys["ears.http.host"]!.help;
+  assert.match(help, /outside Docker/);
+  assert.match(help, /In the stack's container this setting changes nothing/);
+  assert.match(help, /every address of the container/);
+  assert.match(help, /publishes the port on this computer only/);
+  assert.doesNotMatch(help, /use 0\.0\.0\.0|publish the port\b/);
+});

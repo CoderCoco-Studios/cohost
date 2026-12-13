@@ -5,7 +5,7 @@
 //!
 //! The handler resolves no default location (DSRV-RCV-001): the store's directory, its key file, the UI directory, the lifecycle lock and
 //! the stack are all in `RecoveryDeps`, and only the binary's start path (slice 7b) names defaults for them.
-use crate::access::{Gate, SessionCell, UnlockLinks, handle_unlock, pass};
+use crate::access::{Asked, Gate, OwnerKey, SessionCell, UnlockLinks, handle_unlock, pass};
 use crate::body::{body_text, read_body};
 use crate::bus::BoxFut;
 use crate::events::{Json, Text};
@@ -338,6 +338,8 @@ pub struct RecoveryDeps {
     /// The port the recovery listener is bound to: a valid answer says `moved` when the normal dashboard will listen elsewhere.
     pub bound_port: Option<u16>,
     pub links: Arc<UnlockLinks>,
+    /// The run's owner key (DASH-SHELL-OWN-001), which the start hands to each mode's handler in turn (DSRV-OWN-001).
+    pub owner: OwnerKey,
     /// The lifecycle lock the Stop takes (DASH-HOST-STACK-009), over a directory its caller names.
     pub lock: Arc<LifecycleLock>,
     pub stack: Arc<dyn StopAll>,
@@ -555,7 +557,7 @@ impl Recovery {
                 data: d.data_dir.clone(),
                 key: d.key_file.clone(),
             },
-            gate: Gate::for_recovery(d.data_dir.clone(), session.clone()),
+            gate: Gate::for_recovery(d.data_dir.clone(), session.clone(), d.owner.clone()),
             session,
             cause: Mutex::new(None),
             first: OnceCell::new(),
@@ -868,20 +870,23 @@ async fn handle(
     }
     if *method == Method::GET && path == "/services/control" {
         let unlocked = rec.gate.has_session(headers).await;
+        // Whether the request is the owner's (DASH-SHELL-OWN-006), so the page shows the owner-only controls only where they work.
+        let owner = rec.gate.is_owner(&Asked::of(&parts));
         let body = obj(vec![
             ("runtime", s("compose")),
             ("advanced", Json::Bool(rec.d.advanced)),
             ("unlocked", Json::Bool(unlocked)),
+            ("owner", Json::Bool(owner)),
         ]);
         return Ok(json_reply(StatusCode::OK, &body));
     }
-    if let Some(r) = handle_unlock(&rec.gate, &rec.d.links, method, headers, &target).await {
+    if let Some(r) = handle_unlock(&rec.gate, &rec.d.links, &Asked::of(&parts), &target).await {
         return r;
     }
     // The Access dialog's token check (DASH-HOST-RCV-022): the gate, then "unknown secret" for every path. It reads no body and writes
     // nothing; a secret is set on the Settings screen once the dashboard is back.
     if *method == Method::PUT && path.starts_with("/secrets/") {
-        if let Some(refusal) = pass(&rec.gate, method, headers, true).await? {
+        if let Some(refusal) = pass(&rec.gate, &Asked::of(&parts), true).await? {
             return Ok(refusal);
         }
         return Ok(detail(StatusCode::NOT_FOUND, "unknown secret"));
@@ -890,7 +895,7 @@ async fn handle(
         return state(rec).await;
     }
     if *method == Method::POST && path == "/stack/stop" {
-        if let Some(refusal) = pass(&rec.gate, method, headers, true).await? {
+        if let Some(refusal) = pass(&rec.gate, &Asked::of(&parts), true).await? {
             return Ok(refusal);
         }
         return rec.stop().await;
@@ -1015,7 +1020,7 @@ async fn write(rec: &Arc<Recovery>, op: &str, parts: &Parts, body: Body) -> Resu
         ));
     }
     // Every recovery write passes the one gate, whatever address the full surface is bound to: no write is exempt (DASH-HOST-RCV-003).
-    if let Some(refusal) = pass(&rec.gate, &parts.method, &parts.headers, true).await? {
+    if let Some(refusal) = pass(&rec.gate, &Asked::of(parts), true).await? {
         return Ok(refusal);
     }
     let limit = if op == "import" {
@@ -1474,6 +1479,7 @@ mod cause_watch_tests {
             advanced: false,
             bound_port: None,
             links: Arc::new(crate::access::UnlockLinks::new()),
+            owner: OwnerKey::from_bytes([9; 32]),
             lock: Arc::new(cohost_control::lock::LifecycleLock::new(
                 cohost_control::lock::LockOptions {
                     by: "dashboard".into(),

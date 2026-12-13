@@ -8,11 +8,14 @@ import { conformance } from "./suite.js";
 
 const bearer = { authorization: `Bearer ${TOKEN}` };
 const COOKIE = /^cohost_session=[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+; HttpOnly; SameSite=Strict; Path=\/; Max-Age=7776000$/;
-const cookieOf = (r: Reply): string => (r.one("set-cookie") ?? "").split(";")[0]!;
+const OWNER = /^cohost_owner=[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}; HttpOnly; SameSite=Strict; Path=\/$/;
+/** The `name=value` of the cookie `name` a reply sets, as a `Cookie` header value. */
+const cookieNamed = (r: Reply, name: string): string => (r.all("set-cookie").find((c) => c.startsWith(`${name}=`)) ?? "").split(";")[0]!;
+const cookieOf = (r: Reply): string => cookieNamed(r, "cohost_session");
 const nonceOf = (url: string): string => new URL(url).searchParams.get("n")!;
 
 conformance("the gate and the unlock routes", {}, (server) => {
-  /** A fresh link through the token, as `mise run dashboard:unlock` asks for one. */
+  /** A fresh ordinary link through the token, as an unlocked page asks for one. */
   const mint = async (port: number): Promise<{ path: string; url: string }> => {
     const r = await request(port, "/unlock/link", { method: "POST", headers: bearer });
     assert.equal(r.status, 200, r.text);
@@ -26,8 +29,8 @@ conformance("the gate and the unlock routes", {}, (server) => {
     return cookieOf(r);
   };
 
-  // @spec DASH-SHELL-UNL-001, DASH-SHELL-UNL-003
-  test("the start writes one `Unlock this browser: <url>` line to standard output alone, and the link unlocks once with an HttpOnly SameSite=Strict 90-day cookie", async () => {
+  // @spec DASH-SHELL-UNL-001, DASH-SHELL-UNL-003, DASH-SHELL-OWN-003, DESK-HEAD-008
+  test("the start writes one `Unlock this browser: <url>` line to standard output alone, and the link, an app link, unlocks once from this machine with the owner cookie and an HttpOnly SameSite=Strict 90-day session cookie", async () => {
     const s = server();
     const lines = s.stdout.filter((l) => l.startsWith("Unlock this browser: "));
     assert.equal(lines.length, 1);
@@ -39,8 +42,11 @@ conformance("the gate and the unlock routes", {}, (server) => {
     assert.equal(ok.header("location"), "/", "no nonce in the final address");
     assert.equal(ok.one("cache-control"), "no-store");
     assert.equal(ok.header("referrer-policy"), "no-referrer");
-    assert.match(ok.one("set-cookie") ?? "", COOKIE);
-    assert.doesNotMatch(ok.one("set-cookie") ?? "", /Secure/);
+    const [owner, session, ...more] = ok.all("set-cookie");
+    assert.match(owner ?? "", OWNER, "the owner cookie: no Max-Age, so it ends with the browser session");
+    assert.match(session ?? "", COOKIE);
+    assert.deepEqual(more, []);
+    assert.doesNotMatch(ok.all("set-cookie").join(), /Secure/);
     const again = await request(s.port, new URL(url).pathname + new URL(url).search);
     assert.equal(again.status, 400, "a used link");
   });
@@ -62,8 +68,8 @@ conformance("the gate and the unlock routes", {}, (server) => {
     }
     assert.equal(pages.size, 1, "the same bytes for every request, nothing from the request");
     const [page] = [...pages];
-    assert.match(page!, /mise run dashboard:unlock/);
-    assert.match(page!, /restart the dashboard/);
+    assert.match(page!, /in the cohost app's window, or in a browser that is already unlocked, open Access and choose "Unlock another browser"/);
+    assert.match(page!, /start it again \(<code>mise run app<\/code>\): it prints a new link in its terminal/);
     assert.match(page!, /<a href="\/">/);
     assert.match(page!, /not valid/);
     assert.doesNotMatch(page!, /script/);
@@ -93,10 +99,15 @@ conformance("the gate and the unlock routes", {}, (server) => {
     assert.equal(r.status, 200);
     assert.equal(r.one("cache-control"), "no-store");
     assert.equal(r.header("content-type"), "application/json");
-    const body = JSON.parse(r.text) as { ok: boolean; url: string };
+    const before = Date.now();
+    const body = JSON.parse(r.text) as { ok: boolean; url: string; expiresAt: number };
+    assert.deepEqual(Object.keys(body), ["ok", "url", "expiresAt"]);
     assert.equal(body.ok, true);
+    assert.ok(Number.isInteger(body.expiresAt) && Math.abs(body.expiresAt - (before + 600_000)) < 30_000, `expiresAt is ten minutes on, in milliseconds: ${body.expiresAt}`);
     assert.match(body.url, new RegExp(`^http://127\\.0\\.0\\.1:${s.port}/unlock\\?n=[A-Za-z0-9_-]{43}$`));
-    assert.equal((await request(s.port, new URL(body.url).pathname + new URL(body.url).search)).status, 303, "the link unlocks");
+    const opened = await request(s.port, new URL(body.url).pathname + new URL(body.url).search);
+    assert.equal(opened.status, 303, "the link unlocks");
+    assert.match(opened.one("set-cookie") ?? "", COOKIE, "an ordinary link: the session cookie alone, no owner cookie, from this machine too");
 
     const cookie = await unlock(s.port);
     const same = { origin: `http://127.0.0.1:${s.port}` };
@@ -127,7 +138,7 @@ conformance("the gate and the unlock routes", {}, (server) => {
     const r = await request(s.port, "/unlock/forget", { method: "POST", headers: { origin: `http://127.0.0.1:${s.port}` } });
     assert.equal(r.status, 204);
     assert.equal(r.one("cache-control"), "no-store");
-    assert.equal(r.one("set-cookie"), "cohost_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0");
+    assert.deepEqual(r.all("set-cookie"), ["cohost_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0", "cohost_owner=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"]);
     assert.equal((await request(s.port, "/unlock/forget", { method: "POST", headers: { origin: "http://evil.example" } })).status, 403, "another site cannot send it");
     assert.equal((await request(s.port, "/unlock/forget", { method: "POST" })).status, 204, "a client without an Origin may drop its own cookie");
   });
@@ -164,6 +175,35 @@ conformance("the gate and the unlock routes", {}, (server) => {
     const s = server();
     const r = await request(s.port, "/unlock/link", { method: "POST", headers: bearer });
     assert.equal(r.status, 200);
+  });
+});
+
+// A server of its own: the app link its start printed is unused.
+conformance("the owner session", {}, (server) => {
+  // @spec DASH-SHELL-OWN-003, DASH-SHELL-OWN-004, DASH-SHELL-OWN-006, DASH-SRV-CTRL-011
+  test("the owner cookie the printed app link leaves passes the gate from this machine with no token and no session, and GET /services/control names it; a forged one, one beside an Authorization header, or one with no Origin on a POST does not", async () => {
+    const s = server();
+    const line = s.stdout.find((l) => l.startsWith("Unlock this browser: "))!;
+    const url = new URL(line.slice("Unlock this browser: ".length));
+    const cookie = cookieNamed(await request(s.port, url.pathname + url.search), "cohost_owner");
+    assert.match(cookie, /^cohost_owner=./);
+    const same = { origin: `http://127.0.0.1:${s.port}` };
+    const control = async (headers: Record<string, string>): Promise<string> => (await request(s.port, "/services/control", { headers })).text;
+    assert.equal(await control({ cookie }), '{"runtime":"compose","advanced":false,"unlocked":false,"owner":true}');
+    assert.equal(await control({ cookie: "cohost_owner=forged.value" }), '{"runtime":"compose","advanced":false,"unlocked":false,"owner":false}');
+    assert.equal(await control({ cookie, ...bearer }), '{"runtime":"compose","advanced":false,"unlocked":false,"owner":false}', "a request with Authorization is judged by that header alone");
+    assert.equal(await control({ cookie, origin: "http://evil.example" }), '{"runtime":"compose","advanced":false,"unlocked":false,"owner":false}');
+    const made = await request(s.port, "/unlock/link", { method: "POST", headers: { cookie, ...same } });
+    assert.equal(made.status, 200, made.text);
+    const link = new URL((JSON.parse(made.text) as { url: string }).url);
+    const opened = await request(s.port, link.pathname + link.search);
+    assert.match(opened.one("set-cookie") ?? "", COOKIE, "the link the owner's page makes is an ordinary one");
+    for (const headers of [{ cookie }, { cookie: "cohost_owner=forged.value", ...same }, { cookie, ...same, authorization: "Bearer nope" }] as Record<string, string>[]) {
+      const refused = await request(s.port, "/unlock/link", { method: "POST", headers });
+      assert.equal(refused.status, 401, JSON.stringify(headers));
+      assert.equal(refused.header("www-authenticate"), "Bearer");
+    }
+    assert.ok(!s.stdout.some((l) => l.includes(cookie.split("=")[1]!)), "the owner session is in no line of the output");
   });
 });
 

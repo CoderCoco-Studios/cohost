@@ -560,7 +560,12 @@ const REQUEST_TIMEOUT: &[u8] =
 // @spec DSRV-HTTP-002, DSRV-HTTP-004, DSRV-HTTP-005, DSRV-HTTP-007, DSRV-HTTP-008, DSRV-HTTP-009
 // DSRV-HTTP-004: the 60 s header limit and the 300 s request limit, on the LAN listener and config recovery mode's.
 async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
-    let peer = stream.peer_addr().ok().map(|a| a.ip().to_string());
+    // The socket's two addresses, read once from the accepted connection and attached to each of its requests (DSRV-OWN-002).
+    let peer = crate::access::PeerSocket {
+        remote: stream.peer_addr().ok(),
+        local: stream.local_addr().ok(),
+        lan: shared.kind == Kind::Lan,
+    };
     let stream = Arc::new(stream);
     let state = Arc::new(ConnState::new());
     let io = TokioIo::new(Watched {
@@ -570,7 +575,7 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
     let svc = {
         let (shared, state) = (shared.clone(), state.clone());
         service_fn(move |req: Request<Incoming>| {
-            let (shared, state, peer) = (shared.clone(), state.clone(), peer.clone());
+            let (shared, state) = (shared.clone(), state.clone());
             async move {
                 state.headers_done();
                 let kept_alive = keeps_alive(&req);
@@ -762,11 +767,11 @@ async fn serve_app(
     )
 }
 
-// @spec DASH-HOST-001, DASH-HOST-002, DASH-HOST-004, DASH-HOST-005, DASH-HOST-008, DASH-HOST-009, DASH-HOST-010, DASH-HOST-011, DASH-SRV-HTTP-019, DSRV-LAY-004, DSRV-WS-003, DSRV-EMB-011
+// @spec DASH-HOST-001, DASH-HOST-002, DASH-HOST-004, DASH-HOST-005, DASH-HOST-008, DASH-HOST-009, DASH-HOST-010, DASH-HOST-011, DASH-SRV-HTTP-019, DSRV-LAY-004, DSRV-WS-003, DSRV-EMB-011, DSRV-OWN-002
 async fn handle(
     shared: &Shared,
     state: &Arc<ConnState>,
-    peer: Option<String>,
+    peer: crate::access::PeerSocket,
     req: Request<Incoming>,
 ) -> Response<Body> {
     let host = host_text(req.headers());
@@ -851,8 +856,10 @@ async fn handle(
         } else {
             crate::relay::Listener::Full
         },
-        address: peer,
+        address: peer.remote.map(|a| a.ip().to_string()),
     });
+    // The addresses of the socket the request arrived on, from which alone a local peer is judged (DSRV-OWN-002).
+    req.extensions_mut().insert(peer);
     match shared.router.clone().oneshot(req).await {
         Ok(r) => r,
         Err(never) => match never {},

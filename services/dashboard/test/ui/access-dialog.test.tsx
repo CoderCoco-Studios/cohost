@@ -27,7 +27,8 @@ function ask(app: TestApp, kind: "control", action = "Restart voice") {
 
 const dlg = () => screen.getByRole("dialog", { name: "Access" });
 const field = () => within(dlg()).getByLabelText(/token$/i, { selector: "input" }) as HTMLInputElement;
-const unlock = () => within(dlg()).getByRole("button", { name: /^(Unlock|Try again)/ });
+/** The token form's submit button; the panel's "Unlock another browser" (DASH-SHELL-UNL-014) is another control. */
+const unlock = () => within(dlg()).getByRole("button", { name: /^(Unlock(?! another browser)|Try again)/ });
 
 const checkRoutes = (app: TestApp, good = "good") => {
   app.fetch.on("PUT /secrets/access-check", (c) => c.headers.authorization === `Bearer ${good}` ? { status: 404, json: { ok: false, detail: "unknown secret" } } : { status: 401, text: "unauthorized" });
@@ -295,13 +296,13 @@ test("the Access panel shows the one token with its state and what it unlocks, v
 // @spec DASH-SHELL-ACC-008, DASH-SRV-CTRL-007
 test("a browser unlocked by the unlock link shows the control token as Unlocked (this browser); without the session it is Locked", async () => {
   const unlocked = makeApp();
-  unlocked.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: true } });
+  unlocked.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: true, owner: false } });
   const a = mount(unlocked);
   act(() => unlocked.rt.access.openPanel());
   await within(within(dlg()).getByRole("group", { name: "Control token" })).findByText("Unlocked (this browser)");
   a.unmount();
   const locked = makeApp();
-  locked.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false } });
+  locked.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false, owner: false } });
   mount(locked);
   act(() => locked.rt.access.openPanel());
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
@@ -312,7 +313,7 @@ test("a browser unlocked by the unlock link shows the control token as Unlocked 
 test("Lock in a browser the unlock link unlocked sends POST /unlock/forget and the panel shows Locked", async () => {
   const user = userEvent.setup();
   const app = makeApp();
-  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: true } });
+  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: true, owner: false } });
   app.fetch.on("POST /unlock/forget", { status: 204 });
   mount(app);
   act(() => app.rt.access.openPanel());

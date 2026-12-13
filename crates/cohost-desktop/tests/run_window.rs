@@ -73,17 +73,70 @@ async fn in_recovery_mode_with_invalid_settings_the_window_opens_on_the_recovery
     assert_eq!(rig.stop_and_finish().await, 0);
 }
 
-// @spec DESK-UNL-003, DESK-WIN-004
+// @spec DESK-UNL-001, DESK-UNL-003, DESK-WIN-004
 #[tokio::test(flavor = "multi_thread")]
-async fn in_recovery_mode_with_no_session_to_make_the_window_opens_without_a_link() {
+async fn in_recovery_mode_with_no_session_to_make_the_window_still_opens_on_an_app_link_that_the_owner_cookie_alone_redeems()
+ {
     let mut rig = Rig::new(true);
     // The key file is gone: the cause is `missing-key`, which can make no session cookie.
     std::fs::remove_file(rig.dir.path().join("key/master.key")).unwrap();
     rig.start(&[]);
     let shown = rig.shown().await;
-    assert_eq!(shown, format!("http://127.0.0.1:{}/", rig.port));
+    assert!(
+        shown.starts_with(&format!("http://127.0.0.1:{}/unlock?n=", rig.port)),
+        "an app link, not the bare page address: {shown}"
+    );
     assert_eq!(rig.window.ops(), vec![Op::Made, Op::Open(shown.clone())]);
-    assert!(!rig.everything().contains("unlock?n="));
+    // The link was used up by the window, which the server answered with the owner cookie alone: it counts as the redemption, so
+    // the window stays and the app does not fall back to running without one.
+    rig.owner().await;
+    let again = raw(
+        rig.port,
+        "GET",
+        shown
+            .strip_prefix(&format!("http://127.0.0.1:{}", rig.port))
+            .unwrap(),
+        &[],
+    )
+    .await;
+    assert_eq!(again.status, 400, "the window consumed the link");
+    assert_eq!(raw(rig.port, "GET", "/recovery", &[]).await.status, 200);
+    assert_eq!(rig.stderr.text(), "", "no warning: the window is open");
+    assert_eq!(
+        rig.stdout.text(),
+        "",
+        "no line: nothing is printed for a window"
+    );
+    assert!(!rig.window.ops().contains(&Op::Close));
+    let nonce = shown.rsplit("n=").next().unwrap().to_string();
+    assert!(
+        !rig.everything().contains(&nonce),
+        "the link is in no stream and no log"
+    );
+    assert_eq!(rig.stop_and_finish().await, 0);
+}
+
+// @spec DESK-UNL-006, DESK-UNL-008
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cause_that_can_make_no_session_reported_while_the_window_is_open_loads_a_fresh_app_link_never_the_bare_page()
+ {
+    let mut rig = Rig::new(true);
+    rig.start(&[]);
+    let first = rig.shown().await;
+    // The key file goes while recovery mode holds with invalid settings: the next check finds the cause `missing-key`.
+    std::fs::remove_file(rig.dir.path().join("key/master.key")).unwrap();
+    assert_eq!(raw(rig.port, "GET", "/recovery", &[]).await.status, 200);
+    let next = rig.loaded().await;
+    assert!(
+        next.starts_with(&format!("http://127.0.0.1:{}/unlock?n=", rig.port)),
+        "a fresh app link, never the bare page address: {next}"
+    );
+    assert_ne!(next, first);
+    // The owner cookie alone redeemed it: the window stays, and nothing is printed.
+    assert_eq!(raw(rig.port, "GET", "/health", &[]).await.status, 200);
+    assert_eq!(rig.stderr.text(), "");
+    assert_eq!(rig.stdout.text(), "");
+    assert!(!rig.window.ops().contains(&Op::Close));
     assert_eq!(rig.stop_and_finish().await, 0);
 }
 

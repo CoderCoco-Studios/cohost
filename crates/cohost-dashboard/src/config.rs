@@ -321,7 +321,8 @@ async fn put(
 ) -> Result<Response, Fail> {
     // A dry run (the first `dryRun` parameter is exactly `1`) writes nothing and is not gated; every other save passes the one gate.
     let dry_run = target.param("dryRun") == Some("1");
-    if !dry_run && let Some(refusal) = pass(&app.gate, &parts.method, &parts.headers, false).await?
+    if !dry_run
+        && let Some(refusal) = pass(&app.gate, &crate::access::Asked::of(parts), false).await?
     {
         return Ok(refusal);
     }

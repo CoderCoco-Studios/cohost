@@ -4,7 +4,7 @@ import { act, screen, userEvent, waitFor, within } from "./helpers/render";
 import type { StackSnapshot } from "../../ui/src/state/types";
 import { mountServices, push, stackMsg, svc } from "./services-fixtures";
 
-const ON = { runtime: "compose", advanced: false, unlocked: false } as const;
+const ON = { runtime: "compose", advanced: false, unlocked: false, owner: false } as const;
 const card = () => screen.getByRole("region", { name: "Stack" });
 const buttons = () => within(card()).queryAllByRole("button").map((b) => b.textContent);
 const press = async (name: string) => userEvent.setup().click(within(card()).getByRole("button", { name }));

@@ -17,7 +17,7 @@ const open = async (control: ControlInfo) => {
   await userEvent.setup().click(within(row).getByRole("button", { name: "Test tools" }));
   return { ...m, sheet: screen.getByRole("dialog", { name: "Test tools" }) };
 };
-const ON = { runtime: "compose", advanced: false, unlocked: false } as const;
+const ON = { runtime: "compose", advanced: false, unlocked: false, owner: false } as const;
 
 async function fill(sheet: HTMLElement, toolName: string, args: string) {
   const user = userEvent.setup();

@@ -202,7 +202,7 @@ fn expressions_change(
 /// `PUT /avatar/expressions`: replaces the whole document, then rewrites the projections of the units that declare it.
 // @spec DSRV-RTE-032, DSRV-RTE-033, DSRV-RTE-034, DSRV-RTE-043, DSRV-RTE-027, DASH-SET-EXP-002, DASH-SET-EXP-003, DASH-SET-EXP-004, DASH-SET-EXP-005, DSRV-RTE-042, STORE-PROJ-007
 async fn put_expressions(app: &Arc<App>, parts: &Parts, body: Body) -> Result<Response, Fail> {
-    if let Some(refusal) = pass(&app.gate, &parts.method, &parts.headers, false).await? {
+    if let Some(refusal) = pass(&app.gate, &crate::access::Asked::of(parts), false).await? {
         return Ok(refusal);
     }
     let raw = read_text(&parts.headers, body).await?;
@@ -268,7 +268,7 @@ async fn save_expressions(app: &App, expressions: &Json, etag: &Text) -> Result<
 /// cortex to read it again.
 // @spec DSRV-RTE-035, DSRV-RTE-036, DSRV-RTE-037, DASH-SRV-HTTP-006, DSRV-RTE-042, STORE-PROJ-006
 async fn put_personality(app: &Arc<App>, parts: &Parts, body: Body) -> Result<Response, Fail> {
-    if let Some(refusal) = pass(&app.gate, &parts.method, &parts.headers, false).await? {
+    if let Some(refusal) = pass(&app.gate, &crate::access::Asked::of(parts), false).await? {
         return Ok(refusal);
     }
     let text = read_text(&parts.headers, body).await?;

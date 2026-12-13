@@ -1,7 +1,7 @@
-//! The window's session as a state machine (DESK-WIN-001, -004, -006; DESK-UNL-001, -003; DESK-HEAD-001, -005, -006, -008, -009, -010): what each
+//! The window's session as a state machine (DESK-WIN-001, -004, -006; DESK-UNL-001, -003, -006, -008; DESK-HEAD-001, -005, -006, -008, -009, -010): what each
 //! mode and each fortune of the window asks of the app, with no server and no window.
 use cohost_dashboard::recovery::Cause;
-use cohost_desktop::session::{Action, Input, Phase, Session};
+use cohost_desktop::session::{Action, Input, Mode, Phase, Screen, Session};
 
 const NORMAL: &str = "http://127.0.0.1:4100/";
 const RECOVERY: &str = "http://127.0.0.1:3001/";
@@ -10,20 +10,23 @@ fn origin(a: &str) -> Action {
     Action::Origin { address: a.into() }
 }
 
-fn open(a: &str, with_link: bool) -> Action {
-    Action::OpenWindow {
-        address: a.into(),
-        with_link,
-    }
+fn open(a: &str) -> Action {
+    Action::OpenWindow { address: a.into() }
 }
 
-fn load(a: &str, with_link: bool, generation: u64) -> Action {
+fn load(a: &str, generation: u64) -> Action {
     Action::Load {
         address: a.into(),
-        with_link,
         generation,
     }
 }
+
+/// The unlock line of a mode whose link gives a browser on another machine a session.
+const LINE: Action = Action::PrintUnlockLine { only_here: None };
+/// The unlock line of a recovery cause that can make no session, with the line under it.
+const LINE_HERE: Action = Action::PrintUnlockLine {
+    only_here: Some(Screen::Recovery),
+};
 
 /// The failure of the load of `generation`: the server did not redeem its link, or the load failed in some other way.
 fn load_failed(generation: u64, unredeemed: bool) -> Input {
@@ -66,10 +69,7 @@ fn windowed() -> Session {
 #[test]
 fn normal_mode_ready_tries_the_window_once_on_its_address_with_a_link_to_consume() {
     let mut s = Session::new();
-    assert_eq!(
-        s.step(running(NORMAL)),
-        vec![origin(NORMAL), open(NORMAL, true)]
-    );
+    assert_eq!(s.step(running(NORMAL)), vec![origin(NORMAL), open(NORMAL)]);
     assert_eq!(s.phase(), Phase::Opening);
     assert_eq!(s.step(Input::Opened), vec![]);
     assert_eq!(s.phase(), Phase::Windowed);
@@ -77,19 +77,20 @@ fn normal_mode_ready_tries_the_window_once_on_its_address_with_a_link_to_consume
 
 // @spec DESK-WIN-001, DESK-UNL-001, DESK-UNL-003
 #[test]
-fn recovery_mode_ready_tries_the_window_and_makes_a_link_only_where_a_session_can_be_made() {
-    for (cause, link) in [
-        (Cause::Invalid, true),
-        (Cause::Damaged, false),
-        (Cause::Newer, false),
-        (Cause::MissingKey, false),
+fn recovery_mode_ready_tries_the_window_on_an_app_link_whatever_the_cause() {
+    for cause in [
+        Cause::Invalid,
+        Cause::Damaged,
+        Cause::Newer,
+        Cause::MissingKey,
     ] {
         let mut s = Session::new();
         assert_eq!(
             s.step(entered(cause, RECOVERY)),
-            vec![origin(RECOVERY), open(RECOVERY, link)],
+            vec![origin(RECOVERY), open(RECOVERY)],
             "{cause:?}"
         );
+        assert_eq!(s.phase(), Phase::Opening);
     }
 }
 
@@ -100,11 +101,11 @@ fn entering_recovery_mode_or_a_change_of_its_cause_reloads_an_open_window_from_t
     let mut s = windowed();
     assert_eq!(
         s.step(entered(Cause::Invalid, RECOVERY)),
-        vec![origin(RECOVERY), load(RECOVERY, true, 1)]
+        vec![origin(RECOVERY), load(RECOVERY, 1)]
     );
     assert_eq!(
         s.step(entered(Cause::Damaged, RECOVERY)),
-        vec![origin(RECOVERY), load(RECOVERY, false, 2)]
+        vec![origin(RECOVERY), load(RECOVERY, 2)]
     );
 }
 
@@ -124,7 +125,7 @@ fn leaving_recovery_mode_reloads_an_open_window_once_whichever_of_the_two_report
         actions.extend(s.step(second));
         assert_eq!(
             actions,
-            vec![origin(NORMAL), load(NORMAL, true, 1)],
+            vec![origin(NORMAL), load(NORMAL, 1)],
             "left first: {left_first}"
         );
         // A later report of the same kind is a new leave only after another entry.
@@ -139,7 +140,7 @@ fn a_mode_change_while_the_window_is_still_opening_reloads_the_page_when_it_has_
     s.step(entered(Cause::Invalid, RECOVERY));
     assert_eq!(s.step(Input::Left), vec![]);
     assert_eq!(s.step(running(NORMAL)), vec![origin(NORMAL)]);
-    assert_eq!(s.step(Input::Opened), vec![load(NORMAL, true, 1)]);
+    assert_eq!(s.step(Input::Opened), vec![load(NORMAL, 1)]);
 }
 
 // @spec DESK-HEAD-001, DESK-HEAD-005, DESK-HEAD-008
@@ -148,34 +149,29 @@ fn a_window_that_cannot_open_warns_once_and_writes_the_unlock_line_in_normal_mod
  {
     let mut s = Session::new();
     s.step(running(NORMAL));
-    assert_eq!(
-        s.step(fail("no display")),
-        vec![warn("no display"), Action::PrintUnlockLine]
-    );
+    assert_eq!(s.step(fail("no display")), vec![warn("no display"), LINE]);
     assert_eq!(s.phase(), Phase::Headless);
     // One warning: a second failure changes nothing.
     assert_eq!(s.step(fail("again")), vec![]);
 
     let mut s = Session::new();
     s.step(entered(Cause::Invalid, RECOVERY));
-    assert_eq!(
-        s.step(fail("no display")),
-        vec![warn("no display"), Action::PrintUnlockLine]
-    );
+    assert_eq!(s.step(fail("no display")), vec![warn("no display"), LINE]);
 }
 
-// @spec DESK-HEAD-001, DESK-HEAD-010
+// @spec DESK-HEAD-001, DESK-HEAD-008, DESK-HEAD-010
 #[test]
-fn a_window_that_cannot_open_in_a_recovery_mode_that_allows_no_session_warns_and_writes_no_unlock_line()
+fn a_window_that_cannot_open_in_a_recovery_mode_that_allows_no_session_warns_and_writes_the_line_with_the_note_under_it()
  {
     for cause in [Cause::Damaged, Cause::Newer, Cause::MissingKey] {
         let mut s = Session::new();
         s.step(entered(cause, RECOVERY));
         assert_eq!(
             s.step(fail("no display")),
-            vec![warn("no display")],
+            vec![warn("no display"), LINE_HERE],
             "{cause:?}"
         );
+        assert_eq!(s.phase(), Phase::Headless);
     }
 }
 
@@ -185,7 +181,31 @@ fn the_mode_that_holds_when_the_attempt_fails_decides_the_line() {
     let mut s = Session::new();
     s.step(entered(Cause::Invalid, RECOVERY));
     s.step(entered(Cause::Damaged, RECOVERY));
-    assert_eq!(s.step(fail("x")), vec![warn("x")]);
+    assert_eq!(s.step(fail("x")), vec![warn("x"), LINE_HERE]);
+    let mut s = Session::new();
+    s.step(entered(Cause::Damaged, RECOVERY));
+    s.step(entered(Cause::Invalid, RECOVERY));
+    assert_eq!(s.step(fail("x")), vec![warn("x"), LINE]);
+}
+
+// @spec DESK-HEAD-010
+#[test]
+fn the_line_under_the_unlock_line_says_the_link_works_only_on_this_machine_and_what_it_opens() {
+    assert_eq!(Mode::Normal.only_here(), None);
+    assert_eq!(Mode::Recovery(Cause::Invalid).only_here(), None);
+    for cause in [Cause::Damaged, Cause::Newer, Cause::MissingKey] {
+        assert_eq!(
+            Mode::Recovery(cause).only_here(),
+            Some(Screen::Recovery),
+            "{cause:?}"
+        );
+    }
+    let line = Screen::Recovery.line();
+    assert_eq!(
+        line,
+        "This link works only in a browser on this machine: it opens the recovery screen."
+    );
+    assert!(!line.contains('\n'), "one line");
 }
 
 // @spec DESK-HEAD-006
@@ -195,34 +215,59 @@ fn a_window_that_ends_without_being_closed_is_a_window_that_cannot_be_opened() {
     let actions = s.step(Input::WindowEnded);
     assert_eq!(actions.len(), 2, "{actions:?}");
     assert!(matches!(&actions[0], Action::WarnHeadless { .. }));
-    assert_eq!(actions[1], Action::PrintUnlockLine);
+    assert_eq!(actions[1], LINE);
     assert_eq!(s.phase(), Phase::Headless);
     assert_eq!(s.step(Input::WindowEnded), vec![]);
 }
 
-// @spec DESK-HEAD-009
+// @spec DESK-HEAD-009, DESK-HEAD-010
 #[test]
-fn without_a_window_each_normal_mode_start_and_each_entry_with_invalid_settings_writes_a_fresh_unlock_line()
- {
+fn without_a_window_each_mode_the_server_reports_writes_a_fresh_unlock_line() {
     let mut s = Session::new();
     s.step(entered(Cause::Damaged, RECOVERY));
     s.step(fail("no display"));
-    // A change of the cause to invalid settings: a line.
+    // A change of the cause to invalid settings: a line, and no note, since the link gives another machine a session.
     assert_eq!(
         s.step(entered(Cause::Invalid, RECOVERY)),
-        vec![origin(RECOVERY), Action::PrintUnlockLine]
+        vec![origin(RECOVERY), LINE]
     );
-    // A change to a cause that allows no session: none.
-    assert_eq!(
-        s.step(entered(Cause::Newer, RECOVERY)),
-        vec![origin(RECOVERY)]
-    );
-    // Normal mode starts after recovery mode: a line, whichever report comes first.
+    // A change to a cause that allows no session: a line with the note under it.
+    for cause in [Cause::Newer, Cause::MissingKey, Cause::Damaged] {
+        assert_eq!(
+            s.step(entered(cause, RECOVERY)),
+            vec![origin(RECOVERY), LINE_HERE],
+            "{cause:?}"
+        );
+    }
+    // Normal mode starts after recovery mode: a line, once both reports are in.
     assert_eq!(s.step(Input::Left), vec![]);
-    assert_eq!(
-        s.step(running(NORMAL)),
-        vec![origin(NORMAL), Action::PrintUnlockLine]
-    );
+    assert_eq!(s.step(running(NORMAL)), vec![origin(NORMAL), LINE]);
+}
+
+// @spec DESK-HEAD-009
+#[test]
+fn no_unlock_line_is_written_before_the_window_was_tried_or_while_it_is_open() {
+    // Running without a window begins only after an attempt to open it failed or the webview ended: no report writes a line before.
+    let mut s = Session::new();
+    for input in [
+        entered(Cause::Damaged, RECOVERY),
+        entered(Cause::Invalid, RECOVERY),
+        Input::Left,
+        running(NORMAL),
+        Input::Opened,
+        entered(Cause::Newer, RECOVERY),
+        Input::Left,
+        running(NORMAL),
+    ] {
+        let actions = s.step(input.clone());
+        assert!(
+            !actions
+                .iter()
+                .any(|a| matches!(a, Action::PrintUnlockLine { .. })),
+            "{input:?}: {actions:?}"
+        );
+    }
+    assert_eq!(s.phase(), Phase::Windowed);
 }
 
 // @spec DESK-WIN-004
@@ -232,35 +277,41 @@ fn the_window_in_recovery_mode_is_asked_for_the_servers_page_and_nothing_of_the_
     // The only page the session ever asks the window for is an address of the server: the opening and each reload carry it.
     assert_eq!(
         s.step(entered(Cause::Invalid, RECOVERY)),
-        vec![origin(RECOVERY), open(RECOVERY, true)]
+        vec![origin(RECOVERY), open(RECOVERY)]
     );
     s.step(Input::Opened);
     assert_eq!(
         s.step(entered(Cause::Damaged, RECOVERY)),
-        vec![origin(RECOVERY), load(RECOVERY, false, 1)]
+        vec![origin(RECOVERY), load(RECOVERY, 1)]
     );
 }
 
-// @spec DESK-UNL-006
+// @spec DESK-UNL-006, DESK-UNL-008
 #[test]
-fn a_fresh_link_is_loaded_only_in_the_modes_that_can_make_a_session() {
+fn a_fresh_app_link_is_loaded_on_each_mode_the_server_reports_whatever_the_cause() {
     let mut s = windowed();
-    for (n, (cause, link)) in [
-        (Cause::Invalid, true),
-        (Cause::Newer, false),
-        (Cause::MissingKey, false),
-        (Cause::Damaged, false),
-        (Cause::Invalid, true),
+    for (n, cause) in [
+        Cause::Invalid,
+        Cause::Newer,
+        Cause::MissingKey,
+        Cause::Damaged,
+        Cause::Invalid,
     ]
     .into_iter()
     .enumerate()
     {
         assert_eq!(
             s.step(entered(cause, RECOVERY)),
-            vec![origin(RECOVERY), load(RECOVERY, link, n as u64 + 1)],
+            vec![origin(RECOVERY), load(RECOVERY, n as u64 + 1)],
             "{cause:?}"
         );
     }
+    // Normal mode started: a fresh link of it.
+    s.step(Input::Left);
+    assert_eq!(
+        s.step(running(NORMAL)),
+        vec![origin(NORMAL), load(NORMAL, 6)]
+    );
 }
 
 // @spec DESK-UNL-005, DESK-UNL-007
@@ -270,14 +321,14 @@ fn a_load_whose_link_is_not_redeemed_is_a_window_that_cannot_be_opened() {
     s.step(entered(Cause::Invalid, RECOVERY));
     assert_eq!(
         s.step(load_failed(1, true)),
-        vec![warn("the load failed"), Action::PrintUnlockLine]
+        vec![warn("the load failed"), LINE]
     );
     assert_eq!(s.phase(), Phase::Headless);
 }
 
 // @spec DESK-WIN-007
 #[test]
-fn a_load_of_a_page_address_or_one_whose_link_was_redeemed_that_fails_is_one_warning_and_the_window_stays()
+fn a_load_whose_link_was_redeemed_or_that_carried_none_that_fails_is_one_warning_and_the_window_stays()
  {
     let mut s = windowed();
     s.step(entered(Cause::Damaged, RECOVERY));
@@ -304,12 +355,12 @@ fn the_outcome_of_a_load_that_is_no_longer_the_latest_is_ignored() {
     let mut s = windowed();
     assert_eq!(
         s.step(entered(Cause::Invalid, RECOVERY)),
-        vec![origin(RECOVERY), load(RECOVERY, true, 1)]
+        vec![origin(RECOVERY), load(RECOVERY, 1)]
     );
     s.step(Input::Left);
     assert_eq!(
         s.step(running(NORMAL)),
-        vec![origin(NORMAL), load(NORMAL, true, 2)]
+        vec![origin(NORMAL), load(NORMAL, 2)]
     );
     // The recovery mode's load fails after the normal mode's was issued: the window stays open and unlocked.
     assert_eq!(s.step(load_failed(1, true)), vec![]);
@@ -318,7 +369,7 @@ fn the_outcome_of_a_load_that_is_no_longer_the_latest_is_ignored() {
     // The latest one still counts.
     assert_eq!(
         s.step(load_failed(2, true)),
-        vec![warn("the load failed"), Action::PrintUnlockLine]
+        vec![warn("the load failed"), LINE]
     );
 }
 
@@ -347,7 +398,7 @@ fn modes_that_flap_end_with_the_window_on_the_last_mode_whatever_order_the_loads
     }
     assert_eq!(
         s.step(load_failed(4, true)),
-        vec![warn("the load failed"), Action::PrintUnlockLine]
+        vec![warn("the load failed"), LINE]
     );
 }
 
@@ -360,7 +411,7 @@ fn an_end_that_arrives_before_the_attempt_is_handled_is_acted_on_when_it_is() {
     let actions = s.step(Input::Opened);
     assert_eq!(actions.len(), 2, "{actions:?}");
     assert!(matches!(&actions[0], Action::WarnHeadless { .. }));
-    assert_eq!(actions[1], Action::PrintUnlockLine);
+    assert_eq!(actions[1], LINE);
     assert_eq!(s.phase(), Phase::Headless);
 }
 
@@ -372,7 +423,7 @@ fn recovery_mode_that_ends_while_the_window_is_opening_gives_the_window_a_link_o
     s.step(entered(Cause::Invalid, RECOVERY));
     s.step(Input::Left);
     s.step(running(NORMAL));
-    assert_eq!(s.step(Input::Opened), vec![load(NORMAL, true, 1)]);
+    assert_eq!(s.step(Input::Opened), vec![load(NORMAL, 1)]);
 }
 
 // @spec DSRV-LOC-007, DSRV-LOC-011

@@ -4,6 +4,7 @@ import { useAccess, useApi } from "../../state/hooks";
 import type { TokenKind } from "../../state/types";
 import { TokenForm } from "./TokenForm";
 import { TOKEN_LABEL, UNLOCKS } from "./text";
+import { UnlockLink } from "./UnlockLink";
 
 function stateText(t: { present: boolean; scope: "tab" | "browser" | null }, session: boolean): string {
   if (t.present) return `Unlocked · ${t.scope === "browser" ? "this browser" : "this tab"}`;
@@ -41,21 +42,26 @@ function TokenRow({ kind }: { kind: TokenKind }) {
 
 /**
  * The Access panel: the dashboard's one token with its state (Unlocked with its storage scope, Unlocked (this browser) when
- * the unlock link's session cookie unlocked the browser, or Locked), what it unlocks, and Change token and Lock (DASH-SHELL-ACC-008).
+ * the unlock link's session cookie unlocked the browser, or Locked), what it unlocks, and Change token and Lock (DASH-SHELL-ACC-008);
+ * and, while the page is unlocked (it holds the token, or the browser carries a session or the owner session), "Unlock another
+ * browser" (DASH-SHELL-UNL-014).
  */
 // @spec DASH-SHELL-ACC-008, DASH-SHELL-ACC-007
 export function TokenPanel() {
   const { state, access } = useAccess();
   const api = useApi();
+  // Whether this is the app's window: its owner session passes the gate in every mode (DASH-SHELL-OWN-006).
+  const [owner, setOwner] = useState(false);
   // Whether this browser is unlocked by the unlock link's session cookie, which the page cannot read (HttpOnly).
   useEffect(() => {
     let live = true;
-    void api.controlInfo().then((r) => { if (live && r.ok) access.markUnlocked(r.data.unlocked); });
+    void api.controlInfo().then((r) => { if (live && r.ok) { access.markUnlocked(r.data.unlocked); setOwner(r.data.owner); } });
     return () => { live = false; };
   }, [api, access]);
   return (
     <div className="token-panel">
       <TokenRow kind="control" />
+      {state.control.present || state.unlocked || owner ? <UnlockLink /> : null}
       {state.memoryOnly ? <p className="help">Storage is blocked in this browser, so tokens are kept in memory and you will be asked again after a reload.</p> : null}
     </div>
   );

@@ -74,7 +74,7 @@ test("an infrastructure unit has Restart, Redis and Postgres only with advanced 
   assert.equal(within(rowOf("redis")).queryByRole("button"), null, "redis needs --advanced");
   assert.equal(within(rowOf("models")).queryByRole("button"), null, "models is not a unit");
   a.unmount();
-  await mountServices({ manifest: MANIFEST, control: { runtime: "compose", advanced: true, unlocked: false }, services: [svc("chat")], stack: stackMsg({ services: containers }) });
+  await mountServices({ manifest: MANIFEST, control: { runtime: "compose", advanced: true, unlocked: false, owner: false }, services: [svc("chat")], stack: stackMsg({ services: containers }) });
   assert.ok(within(rowOf("redis")).getByRole("button", { name: "Restart redis" }));
   assert.deepEqual(within(rowOf("ollama")).getAllByRole("button").map((b) => b.textContent), ["Restart"], "Restart only");
 });

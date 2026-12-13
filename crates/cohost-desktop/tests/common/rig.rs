@@ -269,6 +269,21 @@ impl Rig {
         }
     }
 
+    /// Waits until the server has answered an app link the window requested, and answers the owner cookie it gave (a `Cookie`
+    /// header value): the link is redeemed by then.
+    pub async fn owner(&self) -> String {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                if let Some(c) = self.window.owner_cookie() {
+                    return c;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the window's app link was answered with the owner cookie")
+    }
+
     /// Waits for the next `Load` the window is given and answers its URL.
     pub async fn loaded(&mut self) -> String {
         match super::fake_window::next_op(&mut self.ops, |o| matches!(o, Op::Load(_))).await {

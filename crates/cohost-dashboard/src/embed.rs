@@ -152,12 +152,14 @@ impl std::fmt::Display for UnlockRefused {
 impl std::error::Error for UnlockRefused {}
 
 /// Asks the running server for a fresh one-time unlock link (DSRV-EMB-002): the URL of DASH-SHELL-UNL-001 over a new nonce of
-/// DASH-SHELL-UNL-002. In config recovery mode it follows the cause that holds when it is asked (DSRV-EMB-014). It holds its mode
+/// DASH-SHELL-UNL-002, an ordinary link (`link`) or an app link (`app_link`, DSRV-EMB-025). In config recovery mode an ordinary link
+/// follows the cause that holds when it is asked (DSRV-EMB-014). It holds its mode
 /// weakly: once the mode has ended, a request is refused (`UnlockRefused::Ended`) and makes no nonce, and the unlocker keeps no state
 /// of the mode alive.
 #[derive(Clone)]
 pub struct Unlocker {
     link: Arc<dyn Fn() -> Result<String, UnlockRefused> + Send + Sync>,
+    app_link: Arc<dyn Fn() -> Result<String, UnlockRefused> + Send + Sync>,
     unused: Arc<dyn Fn() -> usize + Send + Sync>,
     redeemed: Arc<dyn Fn(&str) -> bool + Send + Sync>,
     revoke: Arc<dyn Fn(&str) + Send + Sync>,
@@ -166,20 +168,23 @@ pub struct Unlocker {
 impl Unlocker {
     pub(crate) fn new(
         link: impl Fn() -> Result<String, UnlockRefused> + Send + Sync + 'static,
+        app_link: impl Fn() -> Result<String, UnlockRefused> + Send + Sync + 'static,
         unused: impl Fn() -> usize + Send + Sync + 'static,
         redeemed: impl Fn(&str) -> bool + Send + Sync + 'static,
         revoke: impl Fn(&str) + Send + Sync + 'static,
     ) -> Self {
         Unlocker {
             link: Arc::new(link),
+            app_link: Arc::new(app_link),
             unused: Arc::new(unused),
             redeemed: Arc::new(redeemed),
             revoke: Arc::new(revoke),
         }
     }
 
-    /// Whether a link this unlocker made was redeemed: true once the server accepted its nonce at `/unlock` (DSRV-EMB-023), false for a link
-    /// not yet used, revoked, expired, made by another mode, or text that is no link.
+    /// Whether a link this unlocker made was redeemed (DSRV-EMB-023): true once the server answered it with a session cookie or, for an
+    /// app link, with the owner cookie; false for a link not yet used, revoked, expired, refused a cookie (an app link opened by a peer
+    /// that is not local, in a mode that can make no session), made by another mode, or text that is no link.
     // @spec DSRV-EMB-023
     pub fn redeemed(&self, link: &str) -> bool {
         (self.redeemed)(link)
@@ -195,6 +200,15 @@ impl Unlocker {
     // @spec DSRV-EMB-002, DSRV-EMB-014
     pub fn link(&self) -> Result<String, UnlockRefused> {
         (self.link)()
+    }
+
+    /// A fresh app link (DSRV-EMB-025): the URL of DASH-SHELL-UNL-001 over a new nonce marked as an app link's (DASH-SHELL-OWN-002).
+    /// It is made in every mode, whatever the cause of config recovery mode, since the owner session it gives needs nothing of the
+    /// settings store; this call is the only way a marked nonce is made. `redeemed` and `revoke` hold for it as for any link. Once
+    /// the mode has ended it is refused (`UnlockRefused::Ended`) and makes no nonce.
+    // @spec DSRV-EMB-025, DASH-SHELL-OWN-002
+    pub fn app_link(&self) -> Result<String, UnlockRefused> {
+        (self.app_link)()
     }
 
     /// How many nonces its mode holds unused; zero once the mode has ended. For tests.

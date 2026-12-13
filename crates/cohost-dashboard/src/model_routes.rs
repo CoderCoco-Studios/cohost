@@ -327,9 +327,15 @@ async fn delete_named(
     app: Arc<App>,
     method: Method,
     headers: HeaderMap,
+    local: bool,
     raw: String,
 ) -> Result<Response, Fail> {
-    match app.gate.authorized(&method, &headers).await {
+    let asked = crate::access::Asked {
+        method: &method,
+        headers: &headers,
+        local,
+    };
+    match app.gate.authorized(&asked).await {
         Ok(BearerResult::Ok) => {}
         Ok(other) => return Ok(gate_refusal(other == BearerResult::Busy)),
         Err(e) => return Err(Fail::Error(format!("StoreError: {}", e.message))),
@@ -379,7 +385,8 @@ async fn delete(app: &Arc<App>, parts: &Parts, raw: &str) -> Result<Response, Fa
         parts.headers.clone(),
         raw.to_string(),
     );
-    to_the_end(async move { delete_named(app, method, headers, raw).await }).await
+    let local = crate::access::is_local(&parts.extensions);
+    to_the_end(async move { delete_named(app, method, headers, local, raw).await }).await
 }
 
 // ---------------------------------------------------------------------------------------------------------------------- upload
@@ -662,7 +669,7 @@ pub async fn upload(
     body: Body,
     target: &Target,
 ) -> Result<Response, Fail> {
-    match app.gate.authorized(&parts.method, &parts.headers).await {
+    match app.gate.authorized(&crate::access::Asked::of(parts)).await {
         Ok(BearerResult::Ok) => {}
         Ok(other) => return Ok(gate_refusal(other == BearerResult::Busy)),
         Err(e) => return Err(Fail::Error(format!("StoreError: {}", e.message))),

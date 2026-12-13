@@ -4,11 +4,11 @@ The dashboard's HTTP server, gate, feed, avatar relay and config recovery mode a
 
 ## Status
 
-**PARTIAL** — 409 specs: 378 implemented (retired numbers among them), 29 gaps, 2 deferred.
+**PARTIAL** — 409 specs: 382 implemented (retired numbers among them), 25 gaps, 2 deferred.
 
 Built, in `crates/cohost-dashboard`: every route, on both listeners and in config recovery mode; the bus event schemas, the `/ws` feed, the avatar relay, the stack service with its actions, build log and credentials re-delivery, the settings, config and secret writes, the model store, the start path with its location guard and the shutdown. The crate is a library that defines no executable (DSRV-LAY-001); the one program that starts the server is the desktop app's windowless binary `cohost` (`crates/cohost-desktop/src/main.rs`), which `mise run app` starts as the AppImage built with the window; the conformance suite, the benchmark and `mise run test:live` run its windowless build (DSRV-ORD-001 to -004). The conformance suite starts the program alone and holds each answer to the checked-in recorded files (`mise run test:conformance`, run by CI; `--bless` rewrites the files from the binary and is refused in CI, DSRV-PAR-010 to DSRV-PAR-023); a body that is a repository file or a generated schema or manifest is recorded as a token naming it, so the files do not change with a build. The crate's address rules and the app's argument parser are held to one recorded table of cases (DSRV-CUT-005, DSRV-CUT-008).
 
-Open (the `[ ]` specs): DSRV-GATE-001 and -002 (the record is below and the script's unit tests hold its reading and comparison; see the owner notes); slice 10, the settings store in the app (the owner session in the gate, DSRV-OWN-001 to -006 and DSRV-EMB-023, -025, -026; setup mode and the start, DSRV-SETUP-001, DSRV-START-002, -003, -024, -025; recovery with the owner key, DSRV-RCV-001, -005; no program under `services/dashboard/src` and no `ws`, xterm or `@cohost/control` dependency of the dashboard package, DSRV-CUT-001; its conformance suite and UI tests already read the manifest from `build/native/control.manifest.json`, DSRV-PAR-021); and slice 9, the app as the one operator surface: the Re-embed and Reflect actions with the outbox applied after a reflect (DSRV-STK-039, -040), the latency route (DSRV-RTE-118), and the desktop audio helper with its runner, program location and stop (DSRV-RTE-119, DSRV-HLP-001 to -006). Built: the embedding surface (the handler for the paths under `/app/` and the rules around it, DSRV-EMB-003 to -005, -011 to -013, -019, -020; the unlock line withheld and asked for, every listener that did not bind reported, the notices of recovery mode, the signal that ended the run, the stored port and the data directory: DSRV-EMB-001, -002, -006 to -010, -014 to -018); the library with no binary and the app's binary as the one program that starts the server (DSRV-LAY-001, DSRV-LAY-002, DSRV-ORD-001 to -004, DSRV-CUT-002, DSRV-CUT-008, DSRV-PAR-005); and the arm and its guards (DSRV-LOC-007, -010, -011, -021, -022). Deferred: DSRV-PROC-010 (whether a shutdown waits for a credentials delivery) and DSRV-DEF-001 (the pinned and redrawn unlock line, DASH-SHELL-UNL-009 to -013).
+Open (the `[ ]` specs): DSRV-GATE-001 and -002 (the record is below and the script's unit tests hold its reading and comparison; see the owner notes); slice 10, the settings store in the app (the app link in setup mode and its notice, DSRV-EMB-025, -026; the setup, access and store routes, DSRV-OWN-004 to -006; the owner key made once by the start and handed to each mode, the local peer judged from the socket's two addresses, the one classification of a request with its three tiers, and a redeemed app link are built, DSRV-OWN-001 to -003 and DSRV-EMB-023; setup mode and the start, DSRV-SETUP-001, DSRV-START-002, -003, -024, -025; recovery with the owner key, DSRV-RCV-001, -005; no program under `services/dashboard/src` and no `ws`, xterm or `@cohost/control` dependency of the dashboard package, DSRV-CUT-001; its conformance suite and UI tests already read the manifest from `build/native/control.manifest.json`, DSRV-PAR-021); and slice 9, the app as the one operator surface: the Re-embed and Reflect actions with the outbox applied after a reflect (DSRV-STK-039, -040), the latency route (DSRV-RTE-118), and the desktop audio helper with its runner, program location and stop (DSRV-RTE-119, DSRV-HLP-001 to -006). Built: the embedding surface (the handler for the paths under `/app/` and the rules around it, DSRV-EMB-003 to -005, -011 to -013, -019, -020; the unlock line withheld and asked for, every listener that did not bind reported, the notices of recovery mode, the signal that ended the run, the stored port and the data directory: DSRV-EMB-001, -002, -006 to -010, -014 to -018); the library with no binary and the app's binary as the one program that starts the server (DSRV-LAY-001, DSRV-LAY-002, DSRV-ORD-001 to -004, DSRV-CUT-002, DSRV-CUT-008, DSRV-PAR-005); and the arm and its guards (DSRV-LOC-007, -010, -011, -021, -022). Deferred: DSRV-PROC-010 (whether a shutdown waits for a credentials delivery) and DSRV-DEF-001 (the pinned and redrawn unlock line, DASH-SHELL-UNL-009 to -013).
 
 Server leaf specs are held by DSRV-PAR-003: every one marked `[x]` and not retired is cited by an `@spec` annotation in a crate test or a TypeScript test under `services/dashboard/test`, except DASH-SRV-DOCS-013 to -016 (the content of documentation pages) and DASH-AV-BUILD-011 (a rule of the renderer page), which `packages/config/test/spec-test-notes.test.ts` lists by id. The same test holds every `<!-- test: -->` note of the dashboard segments to files that exist and cite their id. The server leaves that stay outside the crate: the page's behavior (its tests are under `test/ui`), the build tooling and the docs site; DASH-SHELL-UNL-009 to -013 are deferred by DSRV-DEF-001.
 
@@ -39,7 +39,7 @@ The leaf specs' `<!-- test: -->` notes name the crate's test files (`crates/coho
 - docs/intent/dashboard-server/dashboard-server-design.md
 
 ### EARS
-- docs/intent/dashboard-server/dashboard-server-specs.md (409 specs, prefix `DSRV`: 378 `[x]`, 29 `[ ]`, 2 `[D]`)
+- docs/intent/dashboard-server/dashboard-server-specs.md (409 specs, prefix `DSRV`: 382 `[x]`, 25 `[ ]`, 2 `[D]`)
 
 ### Tests
 - crates/cohost-dashboard/tests/, one file per module or route group: `access`, `applied`, `avatar_frames`, `body`, `build_log`, `callsite_interest`, `config`, `deliver`, `docs`, `embedding` (the embedding surface over the library's start), `embedding_signals` (the real SIGINT and SIGTERM, one at a time), `events`, `feed`, `files`, `guards`, `handle`, `heartbeat`, `http_parser` (what hyper's parser decides, on each listener), `inject`, `js`, `listener_limits` (the 60 s and 300 s limits of the LAN and recovery listeners, on the paused tokio clock), `listeners`, `locations`, `logging`, `model_routes`, `model_upload`, `models`, `process_log`, `publish`, `reads`, `recovery` (the recovery handler over a store broken four ways), `recovery_listener`, `recovery_review`, `recovery_routes` (the three `/recovery` routes of normal mode), `redis_bus` (skips without a Redis, runs in CI), `relay`, `relay_socket`, `routes`, `secrets`, `settings`, `sources` (what the crate's sources read, and through which module), `stack`, `stack_actions`, `stack_log_route`, `stack_record`, `stack_record_log`, `start`, `terminal`, `terminal_golden`, `unlock_link_cases`, `upstreams`, `urls`, `viewers`, `writes`, `ws`. `common/` holds the raw HTTP client, the fixtures, the fake bus and clock, `fake_upstream.rs` and `BusyWaits` (the recorder of a save's waits on a busy store); `recovery_site/` is the recovery rig; `golden/` holds the recorded corpora (the logger's lines and log-file scenarios, the event schemas and their fingerprints and the avatar-frame corpus, the JavaScript whitespace table, the model head cases, the build terminal's frames, the unlock-link cases) and the scripts that regenerate them.
@@ -63,9 +63,9 @@ The matrix does not send `POST` or `PUT` with the control token, and it has no c
 | 3 | `GET`, `HEAD /avatar` | F, L | none | `files::handle_avatar_page` |
 | 4 | `GET /avatar/renderer` | F | none | `relay_ws::handle_renderer` |
 | 5 | `GET`, `HEAD /cohost`, `/cohost/*` | F | none | `files::handle_docs` |
-| 6 | `GET /unlock?n=` | F | none | `access::handle_unlock` |
+| 6 | `GET /unlock?n=` (an app link from a local peer sets the owner cookie) | F | none | `access::handle_unlock` |
 | 7 | `POST /unlock/link` | F | Gate, JSON 401 | `access::handle_unlock` |
-| 8 | `POST /unlock/forget` | F | none | `access::handle_unlock` |
+| 8 | `POST /unlock/forget` (expires the session cookie and the owner cookie) | F | none | `access::handle_unlock` |
 | 9 | `GET /audio/*` | F, L | none | `proxy::handle_proxies` |
 | 10 | `GET`, `POST /viewers`, `/viewers/*` (every method gated) | F | Gate | `viewers::handle_viewers` |
 | 11 | `GET /avatar/expressions` | F | none | `settings::handle_settings` |
@@ -174,7 +174,7 @@ Which crate test file cites which leaf segments, by the `@spec` annotations it h
 
 | Crate test file | Leaf segments it cites (specs) |
 |---|---|
-| `access.rs` | `DASH-SHELL-UNL` (7), `DASH-SRV-CTRL` (2), `DASH-SRV-HTTP` (1), `DSRV-EMB` (2), `DSRV-LAY` (1), `STORE-TOK` (4) |
+| `access.rs` | `DASH-SHELL-OWN` (6), `DASH-SHELL-UNL` (7), `DASH-SRV-CTRL` (2), `DASH-SRV-HTTP` (1), `DSRV-EMB` (2), `DSRV-LAY` (1), `DSRV-OWN` (2), `STORE-TOK` (4) |
 | `app_routes.rs` | `DASH-HOST-RCV` (1), `DASH-SRV-CTRL` (1), `DSRV-EMB` (10), `DSRV-RTE` (1) |
 | `applied.rs` | `DASH-AV-AVR` (5), `DASH-AV-MDL` (2), `DSRV-RTE` (5) |
 | `avatar_frames.rs` | `DSRV-EVT` (1), `DSRV-RTE` (1), `DSRV-WS` (9) |
@@ -184,7 +184,7 @@ Which crate test file cites which leaf segments, by the `@spec` annotations it h
 | `config.rs` | `DASH-AV-AVR` (2), `DASH-AV-MDL` (2), `DASH-SET` (2), `DASH-SRV-CTRL` (1), `DSRV-RTE` (20), `MOD-CFG` (20) |
 | `deliver.rs` | `DASH-HOST-STACK` (1), `DASH-SRV-HTTP` (1), `DSRV-STK` (14), `STORE-DLV` (1) |
 | `docs.rs` | `DASH-SRV-DOCS` (11) |
-| `embedding.rs` | `DSRV-EMB` (17), `DSRV-PROC` (2), `DSRV-RTE` (1), `DSRV-START` (3) |
+| `embedding.rs` | `DASH-SHELL-OWN` (4), `DSRV-EMB` (18), `DSRV-OWN` (1), `DSRV-PROC` (2), `DSRV-RTE` (1), `DSRV-START` (3) |
 | `embedding_signals.rs` | `DSRV-EMB` (2), `DSRV-PROC` (1), `DSRV-START` (1) |
 | `events.rs` | `DSRV-EVT` (14), `MOD-TEST` (1) |
 | `feed.rs` | `DASH-HOST-FEED` (5), `DASH-SET-FEED` (2), `DASH-SRV-FEED` (10), `DASH-SRV-HTTP` (1), `DSRV-FEED` (5), `DSRV-RTE` (1), `DSRV-STK` (1), `DSRV-WS` (4) |
@@ -205,7 +205,7 @@ Which crate test file cites which leaf segments, by the `@spec` annotations it h
 | `process_log.rs` | `CFG-LOG` (1), `DSRV-PROC` (1), `DSRV-START` (2) |
 | `publish.rs` | `DSRV-RTE` (1) |
 | `reads.rs` | `DASH-HOST` (1), `DASH-HOST-EGR` (4), `DASH-SRV-CTRL` (1), `DASH-SRV-FEED` (1), `DASH-SRV-HTTP` (4), `DSRV-RTE` (4), `MOD-MAN` (1) |
-| `recovery.rs` | `DASH-HOST-RCV` (18), `DASH-SHELL-UNL` (2), `DASH-SRV-HTTP` (2), `DSRV-HTTP` (1), `DSRV-LAY` (1), `DSRV-RCV` (8), `DSRV-RTE` (1) |
+| `recovery.rs` | `DASH-HOST-RCV` (18), `DASH-SHELL-OWN` (2), `DASH-SHELL-UNL` (2), `DASH-SRV-HTTP` (2), `DSRV-HTTP` (1), `DSRV-LAY` (1), `DSRV-RCV` (8), `DSRV-RTE` (1) |
 | `recovery_listener.rs` | `DASH-HOST` (1), `DASH-HOST-RCV` (3), `DSRV-HTTP` (2), `DSRV-RCV` (1) |
 | `recovery_review.rs` | `DASH-HOST-RCV` (6), `DSRV-RCV` (3), `DSRV-RTE` (1) |
 | `recovery_routes.rs` | `DASH-HOST-RCV` (3), `DASH-SRV-HTTP` (1), `DSRV-HTTP` (1), `DSRV-RTE` (6), `STORE-KEY` (1) |

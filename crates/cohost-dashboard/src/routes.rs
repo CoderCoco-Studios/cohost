@@ -1,6 +1,6 @@
 //! The routes: one request handler both listeners serve (DSRV-LAY-004), the gate and unlock routes, `GET /health`, the UI bundle, the
 //! docs site, the 404 and the one error rule of DASH-SRV-HTTP-004.
-use crate::access::{Gate, UnlockLinks, handle_unlock};
+use crate::access::{Asked, Gate, UnlockLinks, handle_unlock};
 use crate::body::not_utf8;
 use crate::feed::Feed;
 use crate::files::{handle_docs, handle_ui};
@@ -226,7 +226,7 @@ async fn route(
     if let Some(r) = docs {
         return r;
     }
-    if let Some(r) = handle_unlock(&app.gate, &app.links, method, headers, target).await {
+    if let Some(r) = handle_unlock(&app.gate, &app.links, &Asked::of(parts), target).await {
         return r;
     }
     if let Some(r) = crate::reads::handle_reads(app, parts, &target.path).await {

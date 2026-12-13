@@ -1,10 +1,12 @@
-//! The gate, the session cookie and the unlock routes. Ported from `services/dashboard/test/unlock.test.ts` (DASH-SRV-CTRL-011,
-//! DASH-SHELL-UNL-001 to -006, -008, DSRV-LAY-005).
+//! The gate, the session cookie, the owner session and the unlock routes (DASH-SRV-CTRL-011, DASH-SHELL-UNL-001 to -006, -008,
+//! DASH-SHELL-OWN-001 to -006, DSRV-LAY-005, DSRV-OWN-001 to -003).
 mod common;
 use axum::http::{HeaderMap, HeaderValue, Method};
 use cohost_dashboard::access::{
-    BAD_LINK_PAGE, Gate, SESSION_COOKIE, SessionCell, UnlockLinks, authorize, handle_unlock,
-    new_session, nonce_of_link, session_cookie, session_valid, unlock_base, unlock_line,
+    Asked, BAD_LINK_PAGE, Caller, Gate, Judged, LinkKind, OWNER_COOKIE, OWNER_ONLY_DETAIL,
+    OwnerKey, PeerSocket, SESSION_COOKIE, SessionCell, Tier, UnlockLinks, admits, classify,
+    handle_unlock, local_peer, new_owner_session, new_session, nonce_of_link, owner_cookie,
+    owner_session_valid, pass_tier, session_cookie, session_valid, unlock_base, unlock_line,
 };
 use cohost_dashboard::listeners::{ListenerOptions, Listeners, Timeouts, start_listeners};
 use cohost_dashboard::routes::{self, App};
@@ -155,14 +157,22 @@ fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
     h
 }
 
-/// The gate's decision with a verifier that accepts `TOKEN` (or answers `busy`) and a session key of `KEY`; whether it asked the
-/// verifier at all comes back with the answer.
-async fn decide(method: &str, pairs: &[(&str, &str)], busy: bool) -> (BearerResult, bool) {
+/// What the gate says a request is, with a verifier that accepts `TOKEN` (or answers `busy`), a session key of `KEY` and the
+/// fixtures' owner key; `local` is whether the request came from a local peer. Whether it asked the verifier at all comes back too.
+async fn judge(method: &str, pairs: &[(&str, &str)], local: bool, busy: bool) -> (Judged, bool) {
     let asked = Arc::new(AtomicBool::new(false));
     let seen = asked.clone();
-    let r = authorize::<(), _, _, _, _>(
-        &Method::from_bytes(method.as_bytes()).unwrap(),
-        &headers(pairs),
+    let (method, headers) = (
+        Method::from_bytes(method.as_bytes()).unwrap(),
+        headers(pairs),
+    );
+    let r = classify::<(), _, _, _, _>(
+        &Asked {
+            method: &method,
+            headers: &headers,
+            local,
+        },
+        &owner_key(),
         move |t| async move {
             seen.store(true, Ordering::SeqCst);
             Ok(if busy {
@@ -178,6 +188,17 @@ async fn decide(method: &str, pairs: &[(&str, &str)], busy: bool) -> (BearerResu
     .await
     .unwrap();
     (r, asked.load(Ordering::SeqCst))
+}
+
+/// The gate's decision for a request that is not from a local peer, as the bearer check words it.
+async fn decide(method: &str, pairs: &[(&str, &str)], busy: bool) -> (BearerResult, bool) {
+    let (judged, asked) = judge(method, pairs, false, busy).await;
+    let r = match judged {
+        Judged::Busy => BearerResult::Busy,
+        Judged::Is(caller) if admits(Tier::Gate, caller) => BearerResult::Ok,
+        Judged::Is(_) => BearerResult::Bad,
+    };
+    (r, asked)
 }
 
 // @spec DASH-SRV-CTRL-011
@@ -363,7 +384,7 @@ const BAD_PAGE_TEXT: &str = "<!doctype html>
 <body style=\"font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5\">
 <h1>This unlock link is not valid</h1>
 <p>It was already used, it expired (a link lasts 10 minutes), or it is from an earlier start of the dashboard.</p>
-<p>Get a new one: run <code>mise run dashboard:unlock</code> in the cohost folder, or restart the dashboard (<code>mise run app</code>): its window opens unlocked, and without a window it prints the link in its terminal.</p>
+<p>Get a new one: in the cohost app's window, or in a browser that is already unlocked, open Access and choose \"Unlock another browser\". If the app runs without a window, start it again (<code>mise run app</code>): it prints a new link in its terminal.</p>
 <p>If this browser is already unlocked, <a href=\"/\">open the dashboard</a>.</p>
 </body>
 </html>
@@ -636,10 +657,11 @@ async fn post_unlock_link_answers_a_fresh_link_through_the_one_gate() {
         .strip_prefix(&format!("http://127.0.0.1:{}/unlock?n=", w.port))
         .unwrap_or_else(|| panic!("{url}"));
     assert_eq!(rest.len(), 43);
+    let expires = v["expiresAt"].as_i64().unwrap();
     assert_eq!(
         r.text(),
-        format!("{{\"ok\":true,\"url\":\"{url}\"}}"),
-        "compact JSON, ok first"
+        format!("{{\"ok\":true,\"url\":\"{url}\",\"expiresAt\":{expires}}}"),
+        "compact JSON: ok, url, expiresAt"
     );
     let path = url
         .strip_prefix(&format!("http://127.0.0.1:{}", w.port))
@@ -736,8 +758,12 @@ async fn post_unlock_forget_expires_the_cookie_with_no_token_behind_the_origin_g
     assert_eq!(r.status, 204);
     assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
     assert_eq!(
-        r.header("set-cookie").as_deref(),
-        Some("cohost_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0")
+        r.all("set-cookie"),
+        vec![
+            "cohost_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0".to_string(),
+            "cohost_owner=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0".to_string(),
+        ],
+        "the session cookie and the owner cookie are both expired"
     );
     assert!(r.body.is_empty());
     assert_eq!(
@@ -875,11 +901,33 @@ async fn a_store_failure_in_the_gate_is_a_500_whose_body_is_the_error_as_node_pr
 
 /// Answers `GET /unlock?n=<query>` the way a mode's gate does, and returns the status.
 async fn open_link(gate: &Gate, links: &UnlockLinks, query: &str) -> u16 {
+    open_from(gate, links, query, false).await.0
+}
+
+/// Answers `GET /unlock?n=<query>` for a peer that is local or not, and returns the status and the cookies the answer sets.
+async fn open_from(
+    gate: &Gate,
+    links: &UnlockLinks,
+    query: &str,
+    local: bool,
+) -> (u16, Vec<String>) {
     let target = cohost_dashboard::guards::parse_target(&format!("/unlock?n={query}")).unwrap();
-    let answer = handle_unlock(gate, links, &Method::GET, &HeaderMap::new(), &target)
+    let asked = Asked {
+        method: &Method::GET,
+        headers: &HeaderMap::new(),
+        local,
+    };
+    let answer = handle_unlock(gate, links, &asked, &target)
         .await
-        .expect("the unlock route answers");
-    answer.map_or(500, |r| r.status().as_u16())
+        .expect("the unlock route answers")
+        .expect("the unlock route does not fail");
+    let cookies = answer
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .map(|v| v.to_str().unwrap().to_string())
+        .collect();
+    (answer.status().as_u16(), cookies)
 }
 
 // @spec DSRV-EMB-023
@@ -887,7 +935,7 @@ async fn open_link(gate: &Gate, links: &UnlockLinks, query: &str) -> u16 {
 async fn a_link_is_redeemed_only_once_the_answer_carried_a_session_cookie() {
     let dir = tempfile::tempdir().unwrap();
     let cell = SessionCell::default();
-    let gate = Gate::for_recovery(dir.path().to_path_buf(), cell.clone());
+    let gate = Gate::for_recovery(dir.path().to_path_buf(), cell.clone(), owner_key());
     let links = UnlockLinks::new();
     // A cause that allows no session between making the link and loading it: the answer is the bad-link page and the link is not redeemed.
     let n = links.issue().unwrap();
@@ -907,7 +955,7 @@ async fn only_the_most_recent_64_redemptions_are_remembered() {
     let dir = tempfile::tempdir().unwrap();
     let cell = SessionCell::default();
     cell.set(Some(KEY));
-    let gate = Gate::for_recovery(dir.path().to_path_buf(), cell);
+    let gate = Gate::for_recovery(dir.path().to_path_buf(), cell, owner_key());
     let links = UnlockLinks::new();
     let mut all = Vec::new();
     for _ in 0..70 {
@@ -945,4 +993,935 @@ fn text_that_is_no_exact_link_of_a_nonce_names_nothing_redeemed() {
         nonce_of_link(&format!("{base}/unlock?n={n}")),
         Some(n.as_str())
     );
+}
+
+// ------------------------------------------------------------------------------------------------------ the owner session
+
+const SESSION_ATTRS: &str = "; HttpOnly; SameSite=Strict; Path=/; Max-Age=7776000";
+const OWNER_ATTRS: &str = "; HttpOnly; SameSite=Strict; Path=/";
+
+/// The value of the cookie `name` among `cookies`, which must carry exactly `attrs` after it.
+fn value_of(cookies: &[String], name: &str, attrs: &str) -> Option<String> {
+    let c = cookies
+        .iter()
+        .find(|c| c.starts_with(&format!("{name}=")))?;
+    let value = c
+        .strip_prefix(&format!("{name}="))
+        .and_then(|v| v.strip_suffix(attrs))
+        .unwrap_or_else(|| panic!("{c} does not end with exactly {attrs:?}"));
+    assert!(!value.contains(';'), "{c}");
+    Some(value.to_string())
+}
+
+/// A `Cookie` header value holding an owner session made under the fixtures' owner key.
+fn owner_header() -> String {
+    format!(
+        "{OWNER_COOKIE}={}",
+        new_owner_session(&owner_key()).unwrap()
+    )
+}
+
+// @spec DASH-SHELL-OWN-001
+#[test]
+fn an_owner_session_is_an_id_and_its_mac_under_the_owner_key_and_is_valid_under_that_key_alone() {
+    let key = owner_key();
+    let s = new_owner_session(&key).unwrap();
+    let (id, mac) = s.split_once('.').unwrap();
+    assert_eq!(
+        (id.len(), mac.len()),
+        (22, 43),
+        "16 random bytes and an HMAC-SHA256, both in base64url: {s}"
+    );
+    assert!(url_safe(id) && url_safe(mac));
+    assert!(owner_session_valid(&key, Some(&s)));
+    assert_ne!(new_owner_session(&key).unwrap(), s, "a fresh id each time");
+    // The MAC is HMAC-SHA256 of the id under the key's 32 bytes: the same construction as a session under those bytes.
+    assert!(session_valid(Some(&OWNER_KEY), Some(&s)));
+    assert!(!owner_session_valid(
+        &OwnerKey::from_bytes([0x50; 32]),
+        Some(&s)
+    ));
+    assert!(!owner_session_valid(
+        &key,
+        Some(&format!("{id}.{}", "A".repeat(43)))
+    ));
+    for bad in [Some("garbage"), Some(".mac"), Some(""), None] {
+        assert!(!owner_session_valid(&key, bad), "{bad:?}");
+    }
+    // A session made under the store's session key is no owner session, and the other way round.
+    assert!(!owner_session_valid(
+        &key,
+        Some(&new_session(&KEY).unwrap())
+    ));
+    assert!(!session_valid(Some(&KEY), Some(&s)));
+}
+
+// @spec DASH-SHELL-OWN-001
+#[test]
+fn each_owner_key_made_is_32_fresh_random_bytes_and_shows_nothing_of_itself() {
+    let (a, b) = (OwnerKey::generate().unwrap(), OwnerKey::generate().unwrap());
+    let s = new_owner_session(&a).unwrap();
+    assert!(owner_session_valid(&a, Some(&s)));
+    assert!(
+        !owner_session_valid(&b, Some(&s)),
+        "another process's key accepts no session of this one"
+    );
+    assert_eq!(
+        format!("{a:?}"),
+        "OwnerKey",
+        "the key's bytes are never printed"
+    );
+    assert_eq!(
+        format!("{:?}", OwnerKey::from_bytes([0x41; 32])),
+        "OwnerKey"
+    );
+}
+
+// @spec DASH-SHELL-OWN-001
+#[test]
+fn the_owner_cookie_is_read_by_its_own_name() {
+    assert_eq!(
+        owner_cookie(Some("cohost_session=s; cohost_owner=o")).as_deref(),
+        Some("o")
+    );
+    assert_eq!(owner_cookie(Some("cohost_session=s")), None);
+    assert_eq!(session_cookie(Some("cohost_owner=o")), None);
+}
+
+// @spec DASH-SHELL-OWN-003, DSRV-OWN-002
+#[test]
+fn a_local_peer_is_a_loopback_remote_address_or_one_equal_to_the_sockets_own_address() {
+    let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
+    for (remote, local, expect) in [
+        ("127.0.0.1", "127.0.0.1", true),
+        ("127.8.9.10", "127.0.0.1", true),
+        ("::1", "::1", true),
+        ("192.168.1.5", "192.168.1.5", true),
+        ("fe80::1", "fe80::1", true),
+        ("192.168.1.9", "192.168.1.5", false),
+        ("192.168.1.9", "127.0.0.1", false),
+        ("10.0.0.2", "0.0.0.0", false),
+        ("172.17.0.2", "172.17.0.1", false),
+        ("2001:db8::2", "2001:db8::1", false),
+        // An IPv4-mapped IPv6 address is read as its IPv4 address.
+        ("::ffff:127.0.0.1", "::ffff:192.168.1.5", true),
+        ("::ffff:192.168.1.5", "192.168.1.5", true),
+        ("192.168.1.5", "::ffff:192.168.1.5", true),
+        ("::ffff:192.168.1.9", "::ffff:192.168.1.5", false),
+        ("::ffff:192.168.1.9", "::1", false),
+    ] {
+        assert_eq!(
+            local_peer(ip(remote), ip(local)),
+            expect,
+            "{remote} to {local}"
+        );
+    }
+    assert!(
+        !local_peer(ip("0.0.0.0"), ip("0.0.0.0")),
+        "an unspecified address is no machine's own"
+    );
+    let at = |s: &str| Some(s.parse::<std::net::SocketAddr>().unwrap());
+    let socket = |remote, local, lan| PeerSocket { remote, local, lan };
+    assert!(socket(at("127.0.0.1:5000"), at("127.0.0.1:3000"), false).is_local());
+    assert!(
+        !socket(at("127.0.0.1:5000"), at("127.0.0.1:3001"), true).is_local(),
+        "no request on the LAN listener is the owner's"
+    );
+    assert!(!socket(None, at("127.0.0.1:3000"), false).is_local());
+    assert!(!socket(at("192.168.1.5:5000"), None, false).is_local());
+}
+
+// @spec DASH-SHELL-OWN-004, DASH-SRV-CTRL-011, DSRV-OWN-003
+#[tokio::test]
+async fn an_owner_request_is_a_local_peer_with_a_valid_owner_cookie_no_authorization_and_the_cookies_origin_rule()
+ {
+    let owner = owner_header();
+    let host = ("host", "127.0.0.1:3000");
+    let ck = ("cookie", owner.as_str());
+    let same = ("origin", "http://127.0.0.1:3000");
+    let foreign = ("origin", "http://evil.example");
+    let is = |c| (Judged::Is(c), false);
+    assert_eq!(
+        judge("GET", &[host, ck], true, false).await,
+        is(Caller::Owner)
+    );
+    assert_eq!(
+        judge("GET", &[host, ck, same], true, false).await,
+        is(Caller::Owner)
+    );
+    assert_eq!(
+        judge("POST", &[host, ck, same], true, false).await,
+        is(Caller::Owner)
+    );
+    assert_eq!(
+        judge("POST", &[host, ck], true, false).await,
+        is(Caller::Nothing),
+        "a write with no Origin: the cookie does not count"
+    );
+    for m in ["GET", "POST", "PUT", "DELETE"] {
+        assert_eq!(
+            judge(m, &[host, ck, foreign], true, false).await,
+            is(Caller::Nothing),
+            "{m} with a foreign Origin"
+        );
+        assert_eq!(
+            judge(m, &[host, ck, same], false, false).await,
+            is(Caller::Nothing),
+            "{m} from a peer that is not local: the owner cookie is nothing there"
+        );
+    }
+    // A request that carries Authorization is judged by that header alone, whatever cookie comes with it.
+    let bearer = format!("Bearer {TOKEN}");
+    assert_eq!(
+        judge(
+            "POST",
+            &[host, ck, same, ("authorization", bearer.as_str())],
+            true,
+            false
+        )
+        .await,
+        (Judged::Is(Caller::Bearer), true)
+    );
+    assert_eq!(
+        judge(
+            "POST",
+            &[host, ck, same, ("authorization", "Bearer typo")],
+            true,
+            false
+        )
+        .await,
+        (Judged::Is(Caller::Nothing), true)
+    );
+    assert_eq!(
+        judge(
+            "POST",
+            &[host, ck, same, ("authorization", "Basic abc")],
+            true,
+            false
+        )
+        .await,
+        is(Caller::Nothing)
+    );
+    assert_eq!(
+        judge(
+            "POST",
+            &[host, ck, same, ("authorization", bearer.as_str())],
+            true,
+            true
+        )
+        .await,
+        (Judged::Busy, true)
+    );
+    // A cookie that is no owner session of this process: forged, made under another key, or a browser session under the owner's name.
+    let other = format!(
+        "{OWNER_COOKIE}={}",
+        new_owner_session(&OwnerKey::from_bytes([1; 32])).unwrap()
+    );
+    let session_as_owner = format!("{OWNER_COOKIE}={}", new_session(&KEY).unwrap());
+    for bad in [
+        "cohost_owner=forged.value",
+        other.as_str(),
+        session_as_owner.as_str(),
+    ] {
+        assert_eq!(
+            judge("POST", &[host, ("cookie", bad), same], true, false).await,
+            is(Caller::Nothing),
+            "{bad}"
+        );
+    }
+    // A local peer with no owner cookie is whatever else it carries: a session, or nothing.
+    let session = format!("{SESSION_COOKIE}={}", new_session(&KEY).unwrap());
+    assert_eq!(
+        judge(
+            "POST",
+            &[host, ("cookie", session.as_str()), same],
+            true,
+            false
+        )
+        .await,
+        is(Caller::Session)
+    );
+    assert_eq!(
+        judge("POST", &[host, same], true, false).await,
+        is(Caller::Nothing),
+        "a loopback peer alone lifts no gate"
+    );
+    // Both cookies, as the app's window holds them: the owner.
+    let both = format!("{session}; {owner}");
+    assert_eq!(
+        judge(
+            "POST",
+            &[host, ("cookie", both.as_str()), same],
+            true,
+            false
+        )
+        .await,
+        is(Caller::Owner)
+    );
+    assert_eq!(
+        judge(
+            "POST",
+            &[host, ("cookie", both.as_str()), same],
+            false,
+            false
+        )
+        .await,
+        is(Caller::Session),
+        "from another machine the same cookies are a session"
+    );
+}
+
+// @spec DASH-SRV-CTRL-011, DSRV-OWN-003
+#[test]
+fn every_tier_is_one_comparison_on_what_the_request_is() {
+    use Caller::{Bearer, Nothing, Owner, Session};
+    for (tier, caller, expect) in [
+        (Tier::Gate, Nothing, false),
+        (Tier::Gate, Session, true),
+        (Tier::Gate, Bearer, true),
+        (Tier::Gate, Owner, true),
+        (Tier::Token, Nothing, false),
+        (Tier::Token, Session, false),
+        (Tier::Token, Bearer, true),
+        (Tier::Token, Owner, true),
+        (Tier::Owner, Nothing, false),
+        (Tier::Owner, Session, false),
+        (Tier::Owner, Bearer, false),
+        (Tier::Owner, Owner, true),
+    ] {
+        assert_eq!(admits(tier, caller), expect, "{tier:?} {caller:?}");
+    }
+}
+
+/// The answer of a route of `tier` to a request, over the app's gate: `None` when it may go on, else the refusal's status, its
+/// `www-authenticate`, its `cache-control` and its body.
+async fn tier_answer(
+    app: &App,
+    tier: Tier,
+    pairs: &[(&str, &str)],
+    local: bool,
+) -> Option<(u16, Option<String>, Option<String>, String)> {
+    let (method, headers) = (Method::POST, headers(pairs));
+    let asked = Asked {
+        method: &method,
+        headers: &headers,
+        local,
+    };
+    let refusal = pass_tier(&app.gate, &asked, tier, true).await.unwrap()?;
+    let text = |name: &str| {
+        refusal
+            .headers()
+            .get(name)
+            .map(|v| v.to_str().unwrap().to_string())
+    };
+    let (status, challenge, cache) = (
+        refusal.status().as_u16(),
+        text("www-authenticate"),
+        text("cache-control"),
+    );
+    let body = axum::body::to_bytes(refusal.into_body(), 1 << 16)
+        .await
+        .unwrap();
+    Some((
+        status,
+        challenge,
+        cache,
+        String::from_utf8(body.to_vec()).unwrap(),
+    ))
+}
+
+// @spec DASH-SRV-CTRL-011, DASH-SHELL-OWN-004, DASH-SHELL-OWN-005, DSRV-OWN-003
+#[tokio::test]
+async fn the_stricter_tiers_refuse_a_session_alone_and_the_owner_tier_everything_but_an_owner_request()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let app = test_app(dir.path());
+    let key = app.gate.session_key().await.unwrap();
+    let session = format!("{SESSION_COOKIE}={}", new_session(&key).unwrap());
+    let owner = owner_header();
+    let bearer = format!("Bearer {TOKEN}");
+    let host = ("host", "127.0.0.1:3000");
+    let same = ("origin", "http://127.0.0.1:3000");
+    let by_session = [host, same, ("cookie", session.as_str())];
+    let by_owner = [host, same, ("cookie", owner.as_str())];
+    let by_bearer = [host, ("authorization", bearer.as_str())];
+    let unauthorized = Some((
+        401,
+        Some("Bearer".to_string()),
+        Some("no-store".to_string()),
+        "{\"ok\":false,\"detail\":\"unauthorized\"}".to_string(),
+    ));
+    let owner_only = Some((
+        403,
+        None,
+        Some("no-store".to_string()),
+        format!("{{\"ok\":false,\"detail\":\"{OWNER_ONLY_DETAIL}\"}}"),
+    ));
+    assert_eq!(
+        OWNER_ONLY_DETAIL,
+        "this is done in the cohost app's window, on the machine cohost runs on"
+    );
+
+    // The gate: a session, a bearer or the owner session.
+    assert_eq!(
+        tier_answer(&app, Tier::Gate, &by_session, false).await,
+        None
+    );
+    assert_eq!(tier_answer(&app, Tier::Gate, &by_bearer, false).await, None);
+    assert_eq!(tier_answer(&app, Tier::Gate, &by_owner, true).await, None);
+    assert_eq!(
+        tier_answer(&app, Tier::Gate, &by_owner, false).await,
+        unauthorized,
+        "the owner cookie from a peer that is not local"
+    );
+    assert_eq!(
+        tier_answer(&app, Tier::Gate, &[host, same], true).await,
+        unauthorized
+    );
+
+    // `POST /access/token`'s tier: never a session cookie alone.
+    assert_eq!(
+        tier_answer(&app, Tier::Token, &by_session, true).await,
+        unauthorized
+    );
+    assert_eq!(
+        tier_answer(&app, Tier::Token, &by_bearer, false).await,
+        None
+    );
+    assert_eq!(tier_answer(&app, Tier::Token, &by_owner, true).await, None);
+
+    // The owner-only tier: an owner request alone, and 403 with no challenge for anything else, whatever it carries.
+    assert_eq!(tier_answer(&app, Tier::Owner, &by_owner, true).await, None);
+    let with_token = [
+        host,
+        same,
+        ("cookie", owner.as_str()),
+        ("authorization", bearer.as_str()),
+    ];
+    for (pairs, local) in [
+        (&by_session[..], true),
+        (&by_bearer[..], true),
+        (&by_owner[..], false),
+        (&with_token[..], true),
+        (&[host, same][..], true),
+        (&[host, ("authorization", "Bearer typo")][..], true),
+    ] {
+        assert_eq!(
+            tier_answer(&app, Tier::Owner, pairs, local).await,
+            owner_only,
+            "{pairs:?} local={local}"
+        );
+    }
+    // No bearer is checked for an owner-only route: a stopped checker, which fails every check, changes nothing there.
+    app.gate.stop();
+    assert_eq!(
+        tier_answer(&app, Tier::Owner, &by_bearer, true).await,
+        owner_only
+    );
+}
+
+// @spec DASH-SHELL-OWN-002
+#[test]
+fn only_the_call_for_an_app_link_marks_a_nonce() {
+    let links = UnlockLinks::new();
+    let ordinary = links.issue().unwrap();
+    let (timed, _) = links.issue_until().unwrap();
+    let app = links.issue_app().unwrap();
+    assert_eq!(app.len(), 43, "32 random bytes in base64url");
+    assert!(url_safe(&app));
+    assert_eq!(links.unused(), 3, "one table holds both kinds");
+    assert_eq!(
+        links.consume_if(Some(&ordinary), |_| true),
+        Some(LinkKind::Ordinary)
+    );
+    assert_eq!(
+        links.consume_if(Some(&timed), |_| true),
+        Some(LinkKind::Ordinary)
+    );
+    // A refusal of the kind leaves a good nonce where it is; taking it uses it up.
+    assert_eq!(links.consume_if(Some(&app), |k| k != LinkKind::App), None);
+    assert_eq!(links.unused(), 1);
+    assert_eq!(links.consume_if(Some(&app), |_| true), Some(LinkKind::App));
+    assert_eq!(links.consume_if(Some(&app), |_| true), None, "single use");
+}
+
+// @spec DASH-SHELL-OWN-002
+#[test]
+fn an_app_links_nonce_follows_the_rules_of_every_nonce() {
+    let now = Arc::new(AtomicI64::new(0));
+    let clock = now.clone();
+    let links =
+        UnlockLinks::with_clock(Arc::new(move || clock.load(Ordering::SeqCst)), 600_000, 16);
+    let late = links.issue_app().unwrap();
+    now.store(600_001, Ordering::SeqCst);
+    assert_eq!(links.consume_if(Some(&late), |_| true), None, "expired");
+    assert_eq!(
+        links.unused(),
+        0,
+        "an expired nonce is gone once it was tried"
+    );
+    let kept = links.issue_app().unwrap();
+    now.fetch_add(600_000, Ordering::SeqCst);
+    assert_eq!(
+        links.consume_if(Some(&kept), |_| true),
+        Some(LinkKind::App),
+        "good at the last millisecond"
+    );
+    let first = links.issue_app().unwrap();
+    for _ in 0..16 {
+        links.issue().unwrap();
+    }
+    assert_eq!(
+        links.consume_if(Some(&first), |_| true),
+        None,
+        "the oldest is dropped past 16, whatever its kind"
+    );
+    let revoked = links.issue_app().unwrap();
+    links.revoke(&revoked);
+    assert_eq!(links.consume_if(Some(&revoked), |_| true), None);
+}
+
+// @spec DASH-SHELL-OWN-003, DSRV-EMB-023
+#[tokio::test]
+async fn an_app_link_opened_from_the_machine_itself_sets_the_owner_cookie_and_the_session_cookie_as_well()
+ {
+    let w = normal().await;
+    let n = w.app.links.issue_app().unwrap();
+    let ok = get(w.port, &format!("/unlock?n={n}")).await;
+    assert_eq!(ok.status, 303);
+    assert_eq!(ok.header("location").as_deref(), Some("/"));
+    assert_eq!(ok.header("cache-control").as_deref(), Some("no-store"));
+    assert_eq!(ok.header("referrer-policy").as_deref(), Some("no-referrer"));
+    assert!(ok.body.is_empty());
+    let cookies = ok.all("set-cookie");
+    assert_eq!(cookies.len(), 2, "{cookies:?}");
+    let owner = value_of(&cookies, OWNER_COOKIE, OWNER_ATTRS).expect("the owner cookie");
+    assert!(
+        owner_session_valid(&owner_key(), Some(&owner)),
+        "an owner session under the key the handler was built with"
+    );
+    let session = value_of(&cookies, SESSION_COOKIE, SESSION_ATTRS).expect("the session cookie");
+    let key = w.app.gate.session_key().await.unwrap();
+    assert!(session_valid(Some(&key), Some(&session)));
+    for c in &cookies {
+        assert!(!c.contains("Secure"), "{c}");
+    }
+    assert!(w.app.links.redeemed(&n));
+    // Single use, like any link.
+    let again = get(w.port, &format!("/unlock?n={n}")).await;
+    assert_eq!(again.status, 400);
+    assert_eq!(again.all("set-cookie"), Vec::<String>::new());
+    // An ordinary link opened from the machine itself gives the session and never the owner cookie.
+    let ordinary = w.app.links.issue().unwrap();
+    let r = get(w.port, &format!("/unlock?n={ordinary}")).await;
+    let cookies = r.all("set-cookie");
+    assert_eq!(cookies.len(), 1, "{cookies:?}");
+    assert!(cookies[0].starts_with("cohost_session="), "{cookies:?}");
+}
+
+// @spec DASH-SHELL-OWN-003, DSRV-EMB-023
+#[tokio::test]
+async fn an_app_link_gives_the_owner_cookie_alone_where_no_session_can_be_made_and_nothing_to_a_peer_that_is_not_local()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let cell = SessionCell::default();
+    let gate = Gate::for_recovery(dir.path().to_path_buf(), cell.clone(), owner_key());
+    let links = UnlockLinks::new();
+
+    // No session key (setup mode, or a recovery cause that cannot read it). A peer that is not local is answered the bad-link page
+    // and the nonce is not consumed: the link still works on the machine itself.
+    let n = links.issue_app().unwrap();
+    let (status, cookies) = open_from(&gate, &links, &n, false).await;
+    assert_eq!((status, cookies.len()), (400, 0));
+    assert!(!links.redeemed(&n), "refused a cookie");
+    assert_eq!(links.unused(), 1, "the nonce is not consumed");
+    let (status, cookies) = open_from(&gate, &links, &n, true).await;
+    assert_eq!(status, 303);
+    assert_eq!(cookies.len(), 1, "the owner cookie alone: {cookies:?}");
+    let owner = value_of(&cookies, OWNER_COOKIE, OWNER_ATTRS).unwrap();
+    assert!(owner_session_valid(&owner_key(), Some(&owner)));
+    assert!(links.redeemed(&n), "the owner cookie alone counts");
+    assert_eq!(links.unused(), 0);
+
+    // A mode that can make a session. A peer that is not local is answered as for an ordinary link: the session cookie, no owner
+    // cookie, and the nonce is consumed.
+    cell.set(Some(KEY));
+    let n = links.issue_app().unwrap();
+    let (status, cookies) = open_from(&gate, &links, &n, false).await;
+    assert_eq!(status, 303);
+    assert_eq!(cookies.len(), 1, "{cookies:?}");
+    let session = value_of(&cookies, SESSION_COOKIE, SESSION_ATTRS).unwrap();
+    assert!(session_valid(Some(&KEY), Some(&session)));
+    assert!(links.redeemed(&n));
+    assert_eq!(open_from(&gate, &links, &n, true).await.0, 400, "used");
+
+    // An ordinary link gives no owner cookie to anyone, and where no session can be made it is used up and gives nothing.
+    let n = links.issue().unwrap();
+    let (_, cookies) = open_from(&gate, &links, &n, true).await;
+    assert_eq!(cookies.len(), 1);
+    assert!(cookies[0].starts_with("cohost_session="));
+    cell.set(None);
+    let n = links.issue().unwrap();
+    assert_eq!(open_from(&gate, &links, &n, true).await, (400, vec![]));
+    assert!(!links.redeemed(&n));
+    assert_eq!(links.unused(), 0);
+}
+
+/// The cookies an app link opened over loopback leaves, as one `Cookie` header value, and the owner cookie alone.
+async fn open_app_link(w: &World) -> (String, String) {
+    let n = w.app.links.issue_app().unwrap();
+    let r = get(w.port, &format!("/unlock?n={n}")).await;
+    assert_eq!(r.status, 303);
+    let pairs: Vec<String> = r
+        .all("set-cookie")
+        .iter()
+        .map(|c| c.split(';').next().unwrap().to_string())
+        .collect();
+    let owner = pairs
+        .iter()
+        .find(|c| c.starts_with("cohost_owner="))
+        .unwrap()
+        .clone();
+    (pairs.join("; "), owner)
+}
+
+// @spec DASH-SHELL-OWN-004, DASH-SRV-CTRL-011, DASH-SHELL-OWN-002, DASH-SHELL-UNL-006
+#[tokio::test]
+async fn an_owner_request_passes_the_gate_and_the_link_it_asks_the_route_for_is_an_ordinary_one() {
+    let w = normal().await;
+    let (_, owner) = open_app_link(&w).await;
+    let origin = w.origin();
+    // The owner cookie alone, with no session cookie and no token, passes the gate from this machine.
+    let minted = raw(
+        w.port,
+        "POST",
+        "/unlock/link",
+        &[("cookie", &owner), ("origin", &origin)],
+        b"",
+    )
+    .await;
+    assert_eq!(minted.status, 200, "{}", minted.text());
+    assert_eq!(
+        raw(w.port, "POST", "/unlock/link", &[("cookie", &owner)], b"")
+            .await
+            .status,
+        401,
+        "the owner cookie without an Origin does not count on a mutation"
+    );
+    assert_eq!(
+        raw(
+            w.port,
+            "POST",
+            "/unlock/link",
+            &[
+                ("cookie", &owner),
+                ("origin", &origin),
+                ("authorization", "Bearer typo")
+            ],
+            b"",
+        )
+        .await
+        .status,
+        401,
+        "judged by the Authorization header alone"
+    );
+    assert_eq!(
+        raw(
+            w.port,
+            "POST",
+            "/unlock/link",
+            &[("cookie", "cohost_owner=forged.value"), ("origin", &origin)],
+            b"",
+        )
+        .await
+        .status,
+        401
+    );
+    // No route makes an app link: the link the owner asked for gives a session and no owner cookie, even opened from this machine.
+    let v: serde_json::Value = serde_json::from_slice(&minted.body).unwrap();
+    let path = v["url"]
+        .as_str()
+        .unwrap()
+        .strip_prefix(&format!("http://127.0.0.1:{}", w.port))
+        .unwrap()
+        .to_string();
+    let opened = get(w.port, &path).await;
+    assert_eq!(opened.status, 303);
+    let cookies = opened.all("set-cookie");
+    assert_eq!(cookies.len(), 1, "{cookies:?}");
+    assert!(cookies[0].starts_with("cohost_session="), "{cookies:?}");
+    // Nothing a request carries makes one either: a header, a query parameter or a body.
+    let bearer = format!("Bearer {TOKEN}");
+    for (path, extra, body) in [
+        ("/unlock/link?app=1", ("x-cohost-app", "1"), &b""[..]),
+        (
+            "/unlock/link?kind=app",
+            ("x-app-link", "true"),
+            b"{\"app\":true}",
+        ),
+    ] {
+        let r = raw(
+            w.port,
+            "POST",
+            path,
+            &[("authorization", &bearer), extra],
+            body,
+        )
+        .await;
+        assert_eq!(r.status, 200);
+        let v: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+        let p = v["url"]
+            .as_str()
+            .unwrap()
+            .strip_prefix(&format!("http://127.0.0.1:{}", w.port))
+            .unwrap()
+            .to_string();
+        let cookies = get(w.port, &p).await.all("set-cookie");
+        assert_eq!(cookies.len(), 1, "{path}: {cookies:?}");
+        assert!(cookies[0].starts_with("cohost_session="));
+    }
+}
+
+// @spec DASH-SHELL-OWN-004
+#[tokio::test]
+async fn the_owner_cookie_is_nothing_on_the_lan_listener() {
+    let w = normal().await;
+    let (cookies, _) = open_app_link(&w).await;
+    let lan = w.listeners.lan_addr.port();
+    let host = format!("127.0.0.1:{lan}");
+    // The one read both listeners serve that says who the request is: the full surface says the owner, the LAN listener does not.
+    let full = raw(
+        w.port,
+        "GET",
+        "/services/control",
+        &[("cookie", &cookies)],
+        b"",
+    )
+    .await;
+    assert_eq!(
+        full.text(),
+        "{\"runtime\":\"compose\",\"advanced\":false,\"unlocked\":true,\"owner\":true}"
+    );
+    let r = raw(
+        lan,
+        "GET",
+        "/services/control",
+        &[("cookie", &cookies), ("host", &host)],
+        b"",
+    )
+    .await;
+    assert!(
+        !r.text().contains("\"owner\":true"),
+        "the LAN listener answered {} {}",
+        r.status,
+        r.text()
+    );
+}
+
+// @spec DASH-SHELL-OWN-006
+#[tokio::test]
+async fn get_services_control_says_owner_true_for_an_owner_request_and_false_otherwise() {
+    let w = normal().await;
+    let (both, owner) = open_app_link(&w).await;
+    let origin = w.origin();
+    let control = |h: Vec<(&'static str, String)>| {
+        let port = w.port;
+        async move {
+            let h: Vec<(&str, &str)> = h.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            let r = raw(port, "GET", "/services/control", &h, b"").await;
+            assert_eq!(r.status, 200);
+            assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
+            r.text()
+        }
+    };
+    let answer = |unlocked: bool, owner: bool| {
+        format!(
+            "{{\"runtime\":\"compose\",\"advanced\":false,\"unlocked\":{unlocked},\"owner\":{owner}}}"
+        )
+    };
+    assert_eq!(control(vec![]).await, answer(false, false));
+    assert_eq!(
+        control(vec![("cookie", both.clone())]).await,
+        answer(true, true)
+    );
+    assert_eq!(
+        control(vec![("cookie", owner.clone())]).await,
+        answer(false, true),
+        "the owner session without a browser session"
+    );
+    assert_eq!(
+        control(vec![("cookie", owner.clone()), ("origin", origin)]).await,
+        answer(false, true)
+    );
+    assert_eq!(
+        control(vec![
+            ("cookie", owner.clone()),
+            ("origin", "http://evil.example".into())
+        ])
+        .await,
+        answer(false, false),
+        "a foreign Origin"
+    );
+    assert_eq!(
+        control(vec![
+            ("cookie", owner.clone()),
+            ("authorization", format!("Bearer {TOKEN}"))
+        ])
+        .await,
+        answer(false, false),
+        "a request that carries Authorization is no owner request"
+    );
+    assert_eq!(
+        control(vec![("cookie", "cohost_owner=forged.value".into())]).await,
+        answer(false, false)
+    );
+    let session = w.unlock().await;
+    assert_eq!(
+        control(vec![("cookie", session)]).await,
+        answer(true, false),
+        "a browser session is not the owner's"
+    );
+    // The answer carries nothing else about the owner session.
+    let v: serde_json::Value =
+        serde_json::from_str(&control(vec![("cookie", both)]).await).unwrap();
+    let names: Vec<&String> = v.as_object().unwrap().keys().collect();
+    assert_eq!(names, ["runtime", "advanced", "unlocked", "owner"]);
+}
+
+// @spec DASH-SHELL-UNL-006
+#[tokio::test]
+async fn post_unlock_link_answers_the_time_its_nonce_stops_being_accepted() {
+    let dir = tempfile::tempdir().unwrap();
+    let now = Arc::new(AtomicI64::new(1_700_000_000_000));
+    let clock = now.clone();
+    let mut app = build_app(
+        open_store(dir.path(), Some(TOKEN)),
+        dir.path().join("ui"),
+        dir.path().join("docs"),
+    );
+    app.links =
+        UnlockLinks::with_clock(Arc::new(move || clock.load(Ordering::SeqCst)), 600_000, 16);
+    let w = world_over(dir, Arc::new(app)).await;
+    let r = raw(
+        w.port,
+        "POST",
+        "/unlock/link",
+        &[("authorization", &format!("Bearer {TOKEN}"))],
+        b"",
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
+    let v: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+    assert_eq!(
+        v["expiresAt"],
+        serde_json::json!(1_700_000_600_000_i64),
+        "epoch milliseconds, ten minutes after the nonce was made"
+    );
+    let path = v["url"]
+        .as_str()
+        .unwrap()
+        .strip_prefix(&format!("http://127.0.0.1:{}", w.port))
+        .unwrap()
+        .to_string();
+    // The nonce is accepted up to that time and not after it.
+    now.store(1_700_000_600_001, Ordering::SeqCst);
+    assert_eq!(get(w.port, &path).await.status, 400, "past expiresAt");
+    let r = raw(
+        w.port,
+        "POST",
+        "/unlock/link",
+        &[("authorization", &format!("Bearer {TOKEN}"))],
+        b"",
+    )
+    .await;
+    let v: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+    let at = v["expiresAt"].as_i64().unwrap();
+    assert_eq!(at, 1_700_001_200_001);
+    let path = v["url"]
+        .as_str()
+        .unwrap()
+        .strip_prefix(&format!("http://127.0.0.1:{}", w.port))
+        .unwrap()
+        .to_string();
+    now.store(at, Ordering::SeqCst);
+    assert_eq!(
+        get(w.port, &path).await.status,
+        303,
+        "still good at expiresAt"
+    );
+}
+
+// @spec DASH-SHELL-UNL-004
+#[test]
+fn the_page_for_a_link_that_is_not_valid_names_the_apps_window_and_no_command_that_asks_for_a_link()
+{
+    assert!(BAD_LINK_PAGE.contains("in the cohost app's window"));
+    assert!(BAD_LINK_PAGE.contains("a browser that is already unlocked"));
+    assert!(BAD_LINK_PAGE.contains("\"Unlock another browser\""));
+    assert!(BAD_LINK_PAGE.contains("start it again"));
+    assert!(BAD_LINK_PAGE.contains("<a href=\"/\">"));
+    assert!(!BAD_LINK_PAGE.contains("dashboard:unlock"));
+}
+
+// @spec DSRV-OWN-002
+#[tokio::test]
+async fn every_listener_attaches_the_sockets_two_addresses_to_each_request_and_no_header_changes_them()
+ {
+    use axum::extract::Request;
+    let echo = axum::Router::new().fallback(|req: Request| async move {
+        let s = req.extensions().get::<PeerSocket>().copied();
+        match s {
+            Some(s) => format!(
+                "{} {} {} {}",
+                s.remote.map(|a| a.ip().to_string()).unwrap_or_default(),
+                s.local.map(|a| a.to_string()).unwrap_or_default(),
+                s.lan,
+                s.is_local()
+            ),
+            None => "none".to_string(),
+        }
+    });
+    let listeners = start_listeners(ListenerOptions {
+        router: echo,
+        bind: "127.0.0.1".into(),
+        port: 0,
+        lan_port: 0,
+        lan_host: Some("127.0.0.1".into()),
+        allowed_hosts: vec![],
+        timeouts: Timeouts::default(),
+    })
+    .await
+    .unwrap();
+    let (full, lan) = (listeners.full_addr, listeners.lan_addr);
+    let r = get(full.port(), "/health").await;
+    assert_eq!(r.text(), format!("127.0.0.1 {full} false true"));
+    // A header that names another address changes nothing: the addresses are the socket's.
+    let r = raw(
+        full.port(),
+        "GET",
+        "/health",
+        &[
+            ("x-forwarded-for", "203.0.113.9"),
+            ("forwarded", "for=203.0.113.9"),
+            ("x-real-ip", "203.0.113.9"),
+        ],
+        b"",
+    )
+    .await;
+    assert_eq!(r.text(), format!("127.0.0.1 {full} false true"));
+    let r = raw(
+        lan.port(),
+        "GET",
+        "/health",
+        &[("host", &format!("127.0.0.1:{}", lan.port()))],
+        b"",
+    )
+    .await;
+    assert_eq!(
+        r.text(),
+        format!("127.0.0.1 {lan} true false"),
+        "the LAN listener marks its requests, which are never the owner's"
+    );
+    listeners.stop().await;
 }

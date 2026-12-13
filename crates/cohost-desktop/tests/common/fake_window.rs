@@ -81,6 +81,7 @@ struct Inner {
     dialog_open: std::sync::atomic::AtomicBool,
     /// The webview directory each call of the factory was handed.
     webview_dirs: Mutex<Vec<std::path::PathBuf>>,
+    owner: Mutex<Option<String>>,
     /// `on_ended` was called by `close`.
     ended: std::sync::atomic::AtomicBool,
 }
@@ -112,20 +113,19 @@ pub fn fake_window() -> (FakeWindow, UnboundedReceiver<Op>) {
             factory_rx: Mutex::new(factory_rx),
             dialog_open: std::sync::atomic::AtomicBool::new(false),
             webview_dirs: Mutex::new(Vec::new()),
+            owner: Mutex::new(None),
             ended: std::sync::atomic::AtomicBool::new(false),
         })),
         rx,
     )
 }
 
-/// What a webview does with an unlock link: requests it from the server. The answer is ignored; the server records the redemption.
-fn request(url: &str) {
-    let Some(rest) = url
+/// What a webview does with an unlock link: requests it from the server, which records the redemption. The owner cookie the answer
+/// sets, as a `Cookie` header value, is what the webview would keep.
+fn request(url: &str) -> Option<String> {
+    let rest = url
         .strip_prefix("http://")
-        .filter(|_| url.contains("/unlock?n="))
-    else {
-        return;
-    };
+        .filter(|_| url.contains("/unlock?n="))?;
     let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
     if let Ok(mut s) = std::net::TcpStream::connect(host) {
         let _ = write!(
@@ -134,7 +134,15 @@ fn request(url: &str) {
         );
         let mut sink = Vec::new();
         let _ = s.read_to_end(&mut sink);
+        let head = String::from_utf8_lossy(&sink).into_owned();
+        return head.lines().find_map(|l| {
+            let (name, value) = l.split_once(':')?;
+            let value = value.trim().split(';').next()?;
+            (name.eq_ignore_ascii_case("set-cookie") && value.starts_with("cohost_owner="))
+                .then(|| value.to_string())
+        });
     }
+    None
 }
 
 impl FakeWindow {
@@ -216,6 +224,11 @@ impl FakeWindow {
             .expect("the window was opened")
     }
 
+    /// The owner cookie the server last gave the window for an app link, as a `Cookie` header value.
+    pub fn owner_cookie(&self) -> Option<String> {
+        self.0.owner.lock().unwrap().clone()
+    }
+
     pub fn is_open(&self) -> bool {
         self.0.events.lock().unwrap().is_some()
     }
@@ -252,8 +265,8 @@ impl Window for FakeWindow {
                 cause
             }));
         }
-        if redeem {
-            request(first_url);
+        if redeem && let Some(owner) = request(first_url) {
+            *self.0.owner.lock().unwrap() = Some(owner);
         }
         if end {
             events.on_ended();
@@ -278,8 +291,8 @@ impl Window for FakeWindow {
         if let Some(c) = fails {
             return Err(WindowError(c));
         }
-        if redeem {
-            request(address);
+        if redeem && let Some(owner) = request(address) {
+            *self.0.owner.lock().unwrap() = Some(owner);
         }
         Ok(())
     }

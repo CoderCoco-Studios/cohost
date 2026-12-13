@@ -15,7 +15,7 @@ import { mountServices, stackMsg } from "./services-fixtures";
 function boot() {
   location.hash = "";
   const app = makeApp();
-  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false } });
+  app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false, owner: false } });
   document.head.innerHTML = `<meta name="cohost-name" content="Coco">`;
   const r = renderApp(<App sink={false} />, app);
   act(() => { app.socket().open(); });
@@ -88,7 +88,7 @@ test("a stored token shows as Unlocked with its scope, never as not set up", () 
 
 // @spec DASH-HOST-UI-020
 test("the running-action note's phase line starts with the phase, not a stray separator", async () => {
-  const { app } = await mountServices({ control: { runtime: "compose", advanced: false, unlocked: false }, stack: stackMsg({ state: "starting" }) });
+  const { app } = await mountServices({ control: { runtime: "compose", advanced: false, unlocked: false, owner: false }, stack: stackMsg({ state: "starting" }) });
   act(() => app.socket().message({ type: "stack", ...stackMsg({ state: "starting", action: { kind: "launch", phase: "compose-build", startedAt: app.clock.now - 1000 } }) }));
   const group = screen.getByRole("group", { name: "Running action" });
   const phase = [...group.querySelectorAll("span")].find((s) => /building images/.test(s.textContent ?? ""))!;
